@@ -3,24 +3,15 @@ import XCTest
 
 final class ShippedFlowsTests: XCTestCase {
   @MainActor
-  func testPrivacyPixelsRejectVisibleContent() throws {
-    let space = try XCTUnwrap(CGColorSpace(name: CGColorSpace.sRGB))
-    let context = try XCTUnwrap(
-      CGContext(
-        data: nil, width: 8, height: 8, bitsPerComponent: 8, bytesPerRow: 32,
-        space: space, bitmapInfo: CGImageAlphaInfo.noneSkipLast.rawValue))
-    context.setFillColor(red: 246.0 / 255, green: 235.0 / 255, blue: 217.0 / 255, alpha: 1)
-    context.fill(CGRect(x: 0, y: 0, width: 8, height: 8))
-    XCTAssertTrue(try QATour.isLightCover(XCTUnwrap(context.makeImage())))
-
-    context.setFillColor(red: 0.2, green: 0.2, blue: 0.2, alpha: 1)
-    context.fill(CGRect(x: 4, y: 4, width: 1, height: 1))
-    XCTAssertFalse(try QATour.isLightCover(XCTUnwrap(context.makeImage())))
-  }
-
-  @MainActor
   func testShippedFlows() throws {
     let tour = try QATour()
+    if tour.appearance == "dark" {
+      practiceWidgetFaces(tour)
+      customize(tour)
+      sharedFlows(tour)
+      pumpStopOunces(tour)
+      return try tour.finish()
+    }
     tour.launch("light", interval: nil, extra: automaticEstimateArguments)
     tour.step("empty-today") {
       try tour.require(tour.app.staticTexts["Nothing here yet. Your first entry starts the day."])
@@ -37,30 +28,20 @@ final class ShippedFlowsTests: XCTestCase {
     widgetDayLine(tour)
     quickLogWidget(tour)
     settings(tour)
-    automaticEstimate(tour)
-    account(tour)
-    practiceSync(tour)
-    practiceStaleStop(tour)
-    quickLog(tour)
-    radialQuickLog(tour)
-    todayEnd(tour)
+    sharedFlows(tour)
     tour.assertQuickLogReachable("quick-log-reach")
 
-    for mode in ["light", "night"] {
-      tour.launch(mode)
-      corrections(tour)
-    }
     for mode in ["light", "ax5"] {
       tour.launch(mode, interval: 150, extra: ["-qaFailSaves", "YES"])
       retryStop(tour)
     }
     tour.estimate("estimate-around", prefix: "Next feed estimate: around ")
 
-    tour.launch("night", night: "automatic", hour: "03")
-    tour.step("automatic-night") {
+    tour.launch("light", automaticAppearance: true, hour: "03")
+    tour.step("automatic-dark") {
       try tour.require(tour.app.navigationBars["Tonight"])
       try tour.require(tour.app.buttons["logBottle"])
-      try tour.requireNightPixels()
+      try tour.requireDarkPixels()
     }
     accessibilitySettings(tour)
     shortcuts(tour)
@@ -71,6 +52,23 @@ final class ShippedFlowsTests: XCTestCase {
     widgetLatestFeed(tour)
     pumpStopOunces(tour)
     try tour.finish()
+  }
+}
+
+extension ShippedFlowsTests {
+  @MainActor
+  private func sharedFlows(_ tour: QATour) {
+    automaticEstimate(tour)
+    account(tour)
+    if tour.appearance == "light" {
+      practiceSync(tour)
+      practiceStaleStop(tour)
+      quickLog(tour)
+    }
+    radialQuickLog(tour)
+    todayEnd(tour)
+    tour.launch(tour.appearance)
+    corrections(tour)
   }
 }
 
@@ -186,31 +184,29 @@ extension ShippedFlowsTests {
   private func todayEnd(_ tour: QATour) {
     let journal = UUID()
     let app = tour.app
-    for mode in ["light", "night"] {
-      tour.launch(mode, journal: journal, interval: 150, hour: "12")
-      tour.step("today-end") {
-        let bottle = app.buttons["logBottle"]
-        try tour.require(bottle)
-        let stop = app.buttons["stopNursing"]
-        if mode == "light", !stop.exists {
-          try tour.press(app.buttons["logNursing"])
-          try tour.press(app.buttons["Left"])
-          try tour.require(stop)
-        }
-        if stop.exists {
-          try tour.press(stop)
-          let saved = tour.banner("Feed saved")
-          try tour.require(saved)
-          try tour.check(saved.waitForNonExistence(timeout: 12), "Feed banner still visible.")
-        }
-        let estimate = tour.element("nextFeedEstimate")
-        try tour.require(estimate)
-        try tour.check(estimate.label.hasPrefix("Next feed estimate: around "), "No finished feed.")
-        try assertTodayBottom(tour, estimate: estimate, bottle: bottle)
-        let version = app.staticTexts
-          .matching(NSPredicate(format: "label BEGINSWITH %@", "Version "))
-        try tour.check(!version.firstMatch.exists, "Today must not show the app version.")
+    tour.launch(tour.appearance, journal: journal, interval: 150, hour: "12")
+    tour.step("today-end") {
+      let bottle = app.buttons["logBottle"]
+      try tour.require(bottle)
+      let stop = app.buttons["stopNursing"]
+      if !stop.exists {
+        try tour.press(app.buttons["logNursing"])
+        try tour.press(app.buttons["Left"])
+        try tour.require(stop)
       }
+      if stop.exists {
+        try tour.press(stop)
+        let saved = tour.banner("Feed saved")
+        try tour.require(saved)
+        try tour.check(saved.waitForNonExistence(timeout: 12), "Feed banner still visible.")
+      }
+      let estimate = tour.element("nextFeedEstimate")
+      try tour.require(estimate)
+      try tour.check(estimate.label.hasPrefix("Next feed estimate: around "), "No finished feed.")
+      try assertTodayBottom(tour, estimate: estimate, bottle: bottle)
+      let version = app.staticTexts
+        .matching(NSPredicate(format: "label BEGINSWITH %@", "Version "))
+      try tour.check(!version.firstMatch.exists, "Today must not show the app version.")
     }
   }
 
@@ -246,6 +242,9 @@ extension ShippedFlowsTests {
     try tour.check(false, "Could not reach the bottom of Today.")
   }
 
+}
+
+extension ShippedFlowsTests {
   @MainActor
   private func corrections(_ tour: QATour) {
     let app = tour.app
@@ -355,42 +354,4 @@ extension ShippedFlowsTests {
     }
   }
 
-  @MainActor
-  private func shortcuts(_ tour: QATour) {
-    let journal = UUID()
-    for (id, reply, evidence) in [
-      ("bottle", "Bottle saved.", "lastBottle"),
-      ("start", "Feed saved.", "runningFeed"),
-      ("stop", "Nursing stopped.", "lastNursing"),
-      ("diaper", "Wet diaper saved.", "lastDiaper"),
-      ("last-feed", "Nursing, left side, ended ", "lastNursing"),
-    ] {
-      tour.launch("light", journal: journal, extra: ["-qaShortcut", id])
-      tour.step("shortcut-\(id)") {
-        try tour.requireProbe("reply=\(reply)")
-        try tour.reveal([tour.element(evidence)])
-      }
-    }
-  }
-
-  @MainActor
-  private func privacy(_ tour: QATour) {
-    for id in ["privacy-today", "privacy-bottle"] {
-      tour.launch("light")
-      tour.step(id, capture: false) {
-        let bottle = tour.app.buttons["logBottle"]
-        try tour.press(bottle)
-        try tour.press(tour.app.buttons["Formula"])
-        try tour.press(tour.app.buttons["amountChip120"])
-        let save = tour.app.buttons["saveBottle"]
-        if id == "privacy-bottle" {
-          try tour.require(save)
-        } else {
-          try tour.press(save)
-          try tour.require(tour.banner("Bottle saved"))
-        }
-        try tour.checkInactiveCover()
-      }
-    }
-  }
 }

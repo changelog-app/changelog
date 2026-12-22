@@ -9,6 +9,7 @@ import subprocess
 import tempfile
 import unittest
 
+from scripts.ci_paths import shares
 from tests.test_assignment_isolation import WORKFLOWS, load_workflow
 
 
@@ -105,6 +106,7 @@ fi
 case " $* " in *" test-without-building "*) [ -f booted ] || echo "tested before boot" >> build-args ;; esac
 printf '%s\\n' "$@" >> build-args
 case " $* " in *QuickLogUnit.xcresult*) [ -z "$UNIT_FAILS" ] || exit 65 ;; esac
+case " $* " in *QuickLogDark.xcresult*) [ -z "$DARK_FAILS" ] || exit 65 ;; esac
 """,
                 "codesign": '#!/bin/sh\n[ "$1" = --verify ] && printf "verify %s\\n" "${2##*/}" >> build-args\n',
             }.items():
@@ -178,63 +180,79 @@ case " $* " in *QuickLogUnit.xcresult*) [ -z "$UNIT_FAILS" ] || exit 65 ;; esac
         self.assertEqual(args[:len(head)], head)
         return common, args[len(head):]
 
-    def test_pull_request_test_shard_captures_light_and_night_and_leaves_night_ax_dark_and_contrast_to_screens(self):
+    @staticmethod
+    def area_tests(areas, dark):
+        sets = [json.loads(p.read_text()) for p in (SCRIPT.parent / "screenshot-sets").glob("*.json")]
+        return sorted({t for data in sets if areas == "all" or data["area"] in areas.split(",")
+                       for t in data.get("tests", []) if t.endswith("Dark") == dark})
+
+    def dark_pass(self, common, areas):
+        return [*common, *(f"-only-testing:QuickLogUITests/{t}" for t in self.area_tests(areas, True)),
+                "-resultBundlePath", "/runner-temp/QuickLogDark.xcresult", "test-without-building"]
+
+    def test_test_shard_captures_light_then_dark_and_leaves_dark_ax_and_contrast_to_screens(self):
         # #214: fresh-simulator app launch timed out, passed on rerun of the same SHA.
         common, args = self.capture_args("test")
-        night_ax = "QuickLogUITests/QuickLogScreenshotTests/testSyntheticQuickLogNightAX"
-        dark = [f"QuickLogUITests/QuickLogScreenshotTests/test{name}Dark" for name in
-                ("SyntheticQuickLog", "BackupExport", "BackupRestore", "BackupHuckleberry")]
+        dark_ax = "QuickLogUITests/QuickLogScreenshotTests/testSyntheticQuickLogDarkAX"
         contrast = "QuickLogUITests/QuickLogScreenshotTests/testSyntheticQuickLogIncreasedContrast"
         units = ["CoreAppTests", "ControlIntentTests", "ControlIntentAppTests"]
         # Unit tests alone first (review 2026-12-21 item 3): a Swift Testing failure ends the shard before UI tests.
         unit = [*common, *(f"-only-testing:{t}" for t in units),
                 "-resultBundlePath", "/runner-temp/QuickLogUnit.xcresult", "test-without-building"]
-        self.assertEqual(args, [
-            "appearance light", *unit, *common, *(f"-skip-testing:{t}" for t in units), f"-skip-testing:{night_ax}",
-            *(f"-skip-testing:{t}" for t in dark), f"-skip-testing:{contrast}", "-skip-testing:QATour",
+        light = [
+            "appearance light", *unit, *common, *(f"-skip-testing:{t}" for t in units), f"-skip-testing:{dark_ax}",
+            f"-skip-testing:{contrast}", *(f"-skip-testing:QuickLogUITests/{t}" for t in self.area_tests("all", True)),
+            "-skip-testing:QATour",
             "-resultBundlePath", "/runner-temp/QuickLog.xcresult", "test-without-building",
-        ])
+        ]
+        self.assertEqual(args, [*light, "appearance dark", *self.dark_pass(common, "all"), "appearance light"])
+        _, full = self.capture_args("test", AREAS="Settings", FULL="true")
+        self.assertEqual(full, [*light, "appearance dark", *self.dark_pass(common, shares("all")[0]), "appearance light"])
         image = phone("iPhone 17", 1)
         result, _, _, failed = self.run_build({"devices": {IOS + "27-10": [image]}}, capture=True, shard="test",
                                               UNIT_FAILS="1")
         self.assertNotEqual(result.returncode, 0)
-        self.assertEqual(failed[-len(unit) - 1:], ["appearance light", *unit])
+        self.assertEqual(failed[-len(unit) - 2:], ["appearance light", *unit, "appearance light"])
+        result, _, _, failed = self.run_build({"devices": {IOS + "27-10": [image]}}, capture=True, shard="test",
+                                              DARK_FAILS="1")
+        self.assertNotEqual(result.returncode, 0)
+        self.assertEqual(failed[failed.index("appearance dark"):],
+                         ["appearance dark", *self.dark_pass(common, "all"), "appearance light"])
 
     def test_pull_request_round_skips_the_tests_of_areas_its_paths_leave_out(self):
         # Owner test-time plan A (coordinator 2026-12-19): unit and app tests always; only changed areas capture.
         common, args = self.capture_args("test", AREAS="Backup,Settings")
-        sets = [json.loads(p.read_text()) for p in sorted((SCRIPT.parent / "screenshot-sets").glob("*.json"))]
-        others = sorted({t for data in sets if data["area"] not in ("Backup", "Settings") for t in data.get("tests", [])})
+        others = sorted((set(self.area_tests("all", False)) - set(self.area_tests("Backup,Settings", False)))
+                        | set(self.area_tests("all", True)))
         self.assertIn("QuickLogScreenshotTests/testTodayLight", others)
         self.assertIn("TimerFailureTests/testTimerControlsPreserveFailedDiaperUntilRetry", others)
         skips = [a.removeprefix("-skip-testing:QuickLogUITests/") for a in args if a.startswith("-skip-testing:")]
         self.assertEqual(skips[-len(others) - 1:], [*others, "-skip-testing:QATour"])
-        self.assertFalse({"QuickLogScreenshotTests/testSettingsLight", "QuickLogScreenshotTests/testBackupExportNight"}
-                         & set(skips))
+        self.assertNotIn("QuickLogScreenshotTests/testSettingsLight", skips)
+        self.assertIn("QuickLogScreenshotTests/testBackupExportDark", skips)
+        self.assertEqual(args[args.index("appearance dark"):],
+                         ["appearance dark", *self.dark_pass(common, "Backup,Settings"), "appearance light"])
         self.assertEqual(self.capture_args("test", AREAS="all"), self.capture_args("test"))
-        self.assertEqual(self.capture_args("test", AREAS="Settings", FULL="true"), self.capture_args("test"))
+        self.assertNotIn("appearance dark", self.capture_args("test", AREAS="none")[1])
 
-    def test_screens_shard_captures_night_ax_then_dark_then_increased_contrast_then_widgets(self):
+    def test_screens_shard_captures_dark_ax_then_dark_then_increased_contrast_then_widgets(self):
         # PR rounds when widget paths changed and no screens area ran: widgets first on a fresh simulator went red 3/3
         # on #491. Main full suite: the same without contrast (owner, #79 comment 7904776029).
         common, args = self.capture_args("screens", AREAS="none")
-        night_ax = "QuickLogUITests/QuickLogScreenshotTests/testSyntheticQuickLogNightAX"
-        dark = [f"QuickLogUITests/QuickLogScreenshotTests/test{name}Dark" for name in
-                ("SyntheticQuickLog", "BackupExport", "BackupRestore", "BackupHuckleberry")]
+        dark_ax = "QuickLogUITests/QuickLogScreenshotTests/testSyntheticQuickLogDarkAX"
         contrast = "QuickLogUITests/QuickLogScreenshotTests/testSyntheticQuickLogIncreasedContrast"
         # Lock Screen face labels first (review 2026-12-21 item 1; #509), retried for a fresh-simulator launch
         # timeout (#214). Widgets last and once, never retried (a retry finds them placed); their SpringBoard
         # appearance switch left later launches light.
         self.assertEqual(args, [
-            "appearance light", *self.faces(common), *common, f"-only-testing:{night_ax}",
-            "-resultBundlePath", "/runner-temp/QuickLogNightAX.xcresult", "test-without-building",
-            "appearance dark", *common, *(f"-only-testing:{t}" for t in dark),
-            "-resultBundlePath", "/runner-temp/QuickLogDark.xcresult", "test-without-building",
+            "appearance light", *self.faces(common), "appearance dark", *common, f"-only-testing:{dark_ax}",
+            "-resultBundlePath", "/runner-temp/QuickLogDarkAX.xcresult", "test-without-building",
+            *self.dark_pass(common, shares("all")[1]),
             "increase_contrast enabled", "capture increased contrast", *common, f"-only-testing:{contrast}",
             "-resultBundlePath", "/runner-temp/QuickLogContrast.xcresult", "test-without-building",
             "increase_contrast disabled", "appearance light",
             "capture widgets", *common[:-3], "-only-testing:QuickLogUITests/WidgetScreenshotTests/testSyntheticWidgets",
-            "-resultBundlePath", "/runner-temp/Widget.xcresult", "test-without-building",
+            "-resultBundlePath", "/runner-temp/Widget.xcresult", "test-without-building", "appearance light",
         ])
         start = args.index("increase_contrast enabled")
         contrast_pass = args[start:args.index("increase_contrast disabled") + 1]
@@ -248,16 +266,17 @@ case " $* " in *QuickLogUnit.xcresult*) [ -z "$UNIT_FAILS" ] || exit 65 ;; esac
     def test_pull_request_screens_shard_runs_its_area_share_then_widgets(self):
         # Balance (#491 round 4: 54 min of UI tests on ci-ios-test): its areas first, which also warm the simulator.
         common, args = self.capture_args("screens", AREAS="Backup,Settings")
-        sets = [json.loads(p.read_text()) for p in sorted((SCRIPT.parent / "screenshot-sets").glob("*.json"))]
-        mine = sorted({t for data in sets if data["area"] in ("Backup", "Settings") for t in data.get("tests", [])})
-        self.assertIn("QuickLogScreenshotTests/testSettingsNight", mine)
+        mine = self.area_tests("Backup,Settings", False)
+        self.assertIn("QuickLogScreenshotTests/testSettingsLight", mine)
+        self.assertIn("QuickLogScreenshotTests/testSettingsDark", self.area_tests("Backup,Settings", True))
         areas = [*common, *(f"-only-testing:QuickLogUITests/{t}" for t in mine),
-                 "-resultBundlePath", "/runner-temp/QuickLog.xcresult", "test-without-building"]
+                 "-resultBundlePath", "/runner-temp/QuickLog.xcresult", "test-without-building",
+                 "appearance dark", *self.dark_pass(common, "Backup,Settings")]
         self.assertEqual(args, ["appearance light", *self.faces(common), *areas, "appearance light", "capture widgets",
                                 *common[:-3], "-only-testing:QuickLogUITests/WidgetScreenshotTests/testSyntheticWidgets",
-                                "-resultBundlePath", "/runner-temp/Widget.xcresult", "test-without-building"])
+                                "-resultBundlePath", "/runner-temp/Widget.xcresult", "test-without-building", "appearance light"])
         self.assertEqual(self.capture_args("screens", AREAS="Backup,Settings", WIDGETS="false"),
-                         (common, ["appearance light", *areas]))
+                         (common, ["appearance light", *areas, "appearance light"]))
 
     def test_missing_app_group_stops_screens_before_any_test(self):
         for groups, bundle in (((GROUP, []), "ChangelogWidgets.appex"), (([], GROUP), "Changelog.app")):
@@ -362,16 +381,16 @@ case " $* " in *QuickLogUnit.xcresult*) [ -z "$UNIT_FAILS" ] || exit 65 ;; esac
 
 class QuickLogScreenshotExportTests(unittest.TestCase):
     shots = [f"{screen}-{mode}-1" for screen in ("quick-log", "timeline", "growth")
-             for mode in ("light", "dark", "night", "ax")]
-    shots += ["growth-light-2", "growth-night-2"]
-    shots += [f"quick-log-{mode}-{state}" for mode in ("light", "dark", "night") for state in
+             for mode in ("light", "dark", "ax")]
+    shots += ["growth-light-2", "growth-dark-2"]
+    shots += [f"quick-log-{mode}-{state}" for mode in ("light", "dark") for state in
               ("idle", "nursing", "pumping", "pumping-bottom", "both", "both-bottom",
                "bottle-sheet", "pump-sheet", "pump-after-stop")]
-    shots += [f"quick-log-{mode}-save-failed" for mode in ("light", "night")]
+    shots += [f"quick-log-{mode}-save-failed" for mode in ("light", "dark")]
     shots += ["quick-log-ax-nursing", "quick-log-ax-both-bottom"]
-    shots += ["quick-log-night-ax-1", "timeline-night-ax-1", "growth-night-ax-1"]
-    shots += ["quick-log-night-ax-both-bottom", "quick-log-night-ax-idle-bottom"]
-    shots += [f"backup-{mode}-{screen}" for mode in ("light", "dark", "night") for screen in ("export", "restore", "huckleberry")]
+    shots += ["quick-log-dark-ax-1", "timeline-dark-ax-1", "growth-dark-ax-1"]
+    shots += ["quick-log-dark-ax-both-bottom", "quick-log-dark-ax-idle-bottom"]
+    shots += [f"backup-{mode}-{screen}" for mode in ("light", "dark") for screen in ("export", "restore", "huckleberry")]
     # Named sets (#366 run 50159071357 dropped every Settings capture): scripts/screenshot-sets/*.json, name → mode.
     registry, areas = {}, {}
     for path in sorted((SCRIPT.parent / "screenshot-sets").glob("*.json")):
@@ -381,7 +400,7 @@ class QuickLogScreenshotExportTests(unittest.TestCase):
                 registry |= dict.fromkeys(names, mode)
                 areas |= dict.fromkeys(names, data["area"])
     shots += sorted(registry)
-    shots += ["quick-log-contrast-light-1", "quick-log-contrast-night-1"]
+    shots += ["quick-log-contrast-light-1", "quick-log-contrast-dark-1"]
     shots += [f"widget-{source}-{size}-{state}-{mode}" for source in ("home", "face")
               for size in ("small", "medium", "large")
               for state in ("idle", "running") for mode in ("light", "dark")]
@@ -391,16 +410,16 @@ class QuickLogScreenshotExportTests(unittest.TestCase):
               for state in ("idle", "running", "practice") for mode in ("light", "dark")]
     shots += [f"widget-face-lock-{kind}-{family}-{state}-{mode}" for kind in ("feed", "diaper")
               for family in ("circular", "inline") for state in ("idle", "running") for mode in ("light", "dark")]
-    shots += ["widget-face-lock-feed-inline-idle-night", "widget-face-lock-feed-inline-idle-ax5"]
+    shots += ["widget-face-lock-feed-inline-idle-ax5"]
     shots += [f"widget-face-lock-estimate-{family}-{state}-{mode}"
               for family in ("circular", "inline") for state in ("around", "no-estimate") for mode in ("light", "dark")]
     shots += [f"widget-quick-log-{size}-{state}-{mode}" for size in ("small", "medium")
               for state in ("idle", "running", "both") for mode in ("light", "dark")]
     shots += [f"{screen}-{mode}-practice" for screen in ("quick-log", "timeline")
-              for mode in ("light", "dark", "night", "ax")]
+              for mode in ("light", "dark", "ax")]
 
     def area(self, name):
-        """The per-area test that captures a light, AX or night shot (step 3)."""
+        """The per-area test that captures a light, AX or dark shot."""
         if name in self.areas:
             return self.areas[name]
         if name.endswith("-practice"):
@@ -409,12 +428,14 @@ class QuickLogScreenshotExportTests(unittest.TestCase):
             return "FailedSave"
         if name.startswith(("timeline-", "growth-")):
             return "Timeline"
-        return "Today" if re.fullmatch(r"quick-log-(?:light|night|ax)-\d+|quick-log-ax-.+", name) else "Timers"
+        if name.startswith("backup-"):
+            return "Backup"
+        return "Today" if re.fullmatch(r"quick-log-(?:light|dark|ax)-\d+|quick-log-ax-.+", name) else "Timers"
 
     def bundle(self, name):
         if name in self.registry:
             mode = self.registry[name]
-            return {"dark": "-QuickLogDark", "night-ax": "-QuickLogNightAX"}.get(
+            return {"dark": "-QuickLogDark", "dark-ax": "-QuickLogDarkAX"}.get(
                 mode, "-QuickLogContrast" if mode.startswith("contrast-") else "-QuickLog")
         if re.fullmatch(r"widget-face-lock-(feed|diaper|estimate)-.+", name):
             return "-WidgetFaces"
@@ -422,8 +443,8 @@ class QuickLogScreenshotExportTests(unittest.TestCase):
             return "-Widget"
         if name.startswith(("quick-log-contrast-", "timeline-contrast-", "account-contrast-")):
             return "-QuickLogContrast"
-        if "-night-ax-" in name:
-            return "-QuickLogNightAX"
+        if "-dark-ax-" in name:
+            return "-QuickLogDarkAX"
         if "-dark-" in name + "-":
             return "-QuickLogDark"
         return "-QuickLog"
@@ -441,7 +462,7 @@ case "$5:$7" in
     "$RUNNER_TEMP/QuickLog.xcresult:$RUNNER_TEMP/quick-log-attachments-QuickLog"|\
 "$RUNNER_TEMP/QuickLogDark.xcresult:$RUNNER_TEMP/quick-log-attachments-QuickLogDark"|\
 "$RUNNER_TEMP/QuickLogContrast.xcresult:$RUNNER_TEMP/quick-log-attachments-QuickLogContrast"|\
-"$RUNNER_TEMP/QuickLogNightAX.xcresult:$RUNNER_TEMP/quick-log-attachments-QuickLogNightAX"|\
+"$RUNNER_TEMP/QuickLogDarkAX.xcresult:$RUNNER_TEMP/quick-log-attachments-QuickLogDarkAX"|\
 "$RUNNER_TEMP/Widget.xcresult:$RUNNER_TEMP/quick-log-attachments-Widget"|\
 "$RUNNER_TEMP/WidgetFaces.xcresult:$RUNNER_TEMP/quick-log-attachments-WidgetFaces") exit 0 ;;
     *) exit 1 ;;
@@ -453,7 +474,7 @@ esac
                 "ScLbtAAAAABJRU5ErkJggg=="
             )
             bundle = self.bundle
-            for suffix in ("-QuickLog", "-QuickLogNightAX", "-QuickLogDark", "-QuickLogContrast", "-Widget",
+            for suffix in ("-QuickLog", "-QuickLogDarkAX", "-QuickLogDark", "-QuickLogContrast", "-Widget",
                            "-WidgetFaces"):
                 attachments = root / f"quick-log-attachments{suffix}"
                 attachments.mkdir()
@@ -463,16 +484,13 @@ esac
                     filename = f"{index}.png"
                     (attachments / filename).write_bytes(png)
                     test = {
-                        "-QuickLogDark": "testSyntheticQuickLogDark",
+                        "-QuickLogDark": f"test{self.area(name)}Dark",
                         "-QuickLogContrast": "testSyntheticQuickLogIncreasedContrast",
-                        # Step 3 (coordinator 2026-12-19): light and night shots come from per-area tests.
                         "-QuickLog": f"test{self.area(name)}Light",
-                        "-QuickLogNightAX": "testSyntheticQuickLogNightAX",
+                        "-QuickLogDarkAX": "testSyntheticQuickLogDarkAX",
                         "-Widget": "testSyntheticWidgets",
                         "-WidgetFaces": "testLockWidgetFaces",
                     }[suffix]
-                    if suffix == "-QuickLog" and ("-night-" in name + "-" or self.registry.get(name) == "night"):
-                        test = f"test{self.area(name)}Night"
                     if name.startswith("backup-"):
                         _, mode, screen = name.split("-")
                         test = f"testBackup{screen.title()}{mode.title()}"
@@ -501,23 +519,23 @@ esac
             result = next((r for r in results if r.returncode), results[0])
             return result, sorted(path.name for path in (root / "quick-log-shots").glob("*.png"))
 
-    # Screens as a PR widget round with no area: night-AX, dark, contrast, widgets. With FULL on the test shard every
-    # set is expected, contrast included (the main full suite drops contrast: test_full_suite_skips_contrast).
+    # Screens as a PR widget round with no area: dark-AX, screens share dark, contrast, widgets. With FULL on the test
+    # shard every set is expected, contrast included (the main full suite drops contrast: test_full_suite_skips_contrast).
     WARM = {"FULL": "", "AREAS": "none", "WIDGETS": "true"}
 
     def test_full_suite_skips_contrast(self):
         # Owner, #79 comment 7904776029: no contrast captures in the main full suite; stray ones are ignored.
         contrast = [n for n in self.shots if self.bundle(n) == "-QuickLogContrast"]
-        self.assertEqual(len(contrast), 5)
+        self.assertEqual(len(contrast), 4)
         rest = [n for n in self.shots if n not in contrast]
         for names in (rest, self.shots):
             result, exported = self.export(names)
             self.assertEqual((result.returncode, exported), (0, sorted(f"{n}.png" for n in rest)))
 
     def test_exports_all_numbered_pages_and_excludes_automatic_attachments(self):
-        names = [*self.shots, "quick-log-dark-2", "timeline-ax-2", "growth-night-3"]
+        names = [*self.shots, "quick-log-dark-2", "timeline-ax-2", "growth-dark-3"]
         result, exported = self.export([
-            *reversed(names), "Screenshot", "quick-log-dark-10", "timeline-night-19", "growth-light-idle",
+            *reversed(names), "Screenshot", "quick-log-dark-10", "timeline-dark-19", "growth-light-idle",
         ], screens=self.WARM)
         self.assertEqual(result.returncode, 0, result.stderr)
         self.assertEqual(exported, sorted(f"{name}.png" for name in names))
@@ -528,21 +546,22 @@ esac
             root = Path(directory)
             shutil.copy(SCRIPT, root / "ci-ios.sh")
             shutil.copy(SCRIPT.with_name("app-group.sh"), root)
+            shutil.copy(SCRIPT.with_name("ci_paths.py"), root)
             shutil.copytree(SCRIPT.parent / "screenshot-sets", root / "screenshot-sets")
             new = root / "screenshot-sets" / "caregivers.json"
-            new.write_text(json.dumps({"area": "Settings", "light": ["caregiver-invite"], "night": ["caregiver-invite-night"]}))
-            self.registry = {**type(self).registry, "caregiver-invite": "light", "caregiver-invite-night": "night"}
-            self.areas = {**type(self).areas, "caregiver-invite": "Settings", "caregiver-invite-night": "Settings"}
-            result, exported = self.export([*self.shots, "caregiver-invite", "caregiver-invite-night"], script=root / "ci-ios.sh",
+            new.write_text(json.dumps({"area": "Settings", "light": ["caregiver-invite"], "dark": ["caregiver-invite-dark"]}))
+            self.registry = {**type(self).registry, "caregiver-invite": "light", "caregiver-invite-dark": "dark"}
+            self.areas = {**type(self).areas, "caregiver-invite": "Settings", "caregiver-invite-dark": "Settings"}
+            result, exported = self.export([*self.shots, "caregiver-invite", "caregiver-invite-dark"], script=root / "ci-ios.sh",
                                            screens=self.WARM)
             self.assertEqual(result.returncode, 0, result.stderr)
-            self.assertIn("caregiver-invite-night.png", exported)
-            result, _ = self.export([*self.shots, "caregiver-invite"], script=root / "ci-ios.sh")  # Night capture missing.
+            self.assertIn("caregiver-invite-dark.png", exported)
+            result, _ = self.export([*self.shots, "caregiver-invite"], script=root / "ci-ios.sh")  # Dark capture missing.
             self.assertNotEqual(result.returncode, 0)
             for bad in ({"area": "Settings", "sepia": ["caregiver-invite"]}, {"area": "Settings", "light": ["settings-gear"]},
                         {"area": "Settings", "light": ["Caregiver Invite"]}, {"light": ["caregiver-invite"]},
                         {"area": "Settings", "paths": "App/"},
-                        # A new area names its light and night captures, else a selected area could ship none.
+                        # A new area names its light and dark captures, else a selected area could ship none.
                         {"area": "Caregivers", "tests": ["QuickLogScreenshotTests/testCaregiversLight"]},
                         {"area": "Caregivers", "light": ["caregiver-invite"]}):
                 with self.subTest(bad=bad):
@@ -561,11 +580,11 @@ esac
             with self.subTest(missing=missing):
                 result, _ = self.export([name for name in self.shots if name != missing], screens=self.WARM)
                 self.assertNotEqual(result.returncode, 0)
-        for invalid in ("quick-log-night-3", "timeline-night-1", "growth-ax-3",
+        for invalid in ("quick-log-dark-3", "timeline-dark-1", "growth-ax-3",
                         "quick-log-light-both-bottom", "quick-log-dark-pumping-bottom",
                         "quick-log-light-both", "quick-log-dark-pumping", "quick-log-dark-save-failed",
-                        "quick-log-contrast-light-1", "quick-log-contrast-night-2", "backup-night-export", "account-ax-delete",
-                        "settings-night", "widget-home-medium-running-dark", "widget-face-large-dense-dark",
+                        "quick-log-contrast-light-1", "quick-log-contrast-dark-2", "backup-dark-export", "account-ax-delete",
+                        "settings-dark", "widget-home-medium-running-dark", "widget-face-large-dense-dark",
                         "widget-face-medium-dense-dark", "widget-quick-log-medium-both-dark",
                         "widget-quick-log-large-idle-light"):
             with self.subTest(invalid=invalid):
@@ -573,15 +592,14 @@ esac
                 self.assertNotEqual(result.returncode, 0)
 
     def test_pull_request_round_expects_each_shards_area_share_and_widgets(self):
-        # Owner test-time plan A (coordinator 2026-12-19): PR rounds capture changed areas light + night, each shard its
-        # share (ci_paths.shares). Widget paths add widgets on screens, after its areas (or night-AX, dark, contrast).
-        def light_night(*areas):
-            return [n for n in self.shots if self.bundle(n) == "-QuickLog"
-                    and ("Backup" if n.startswith("backup-") else self.area(n)) in areas]
-        mine, today = light_night("Settings", "Backup"), light_night("Today")
+        # PR rounds capture changed areas light + dark, each shard its share. Widgets follow areas or the warm-up.
+        def selected(*areas):
+            return [n for n in self.shots if self.bundle(n) in ("-QuickLog", "-QuickLogDark") and self.area(n) in areas]
+        mine, today = selected("Settings", "Backup"), selected("Today")
         widgets = [n for n in self.shots if n.startswith("widget-")]
-        warm = [n for n in self.shots if self.bundle(n) not in ("-QuickLog", "-Widget", "-WidgetFaces")]
-        self.assertTrue(any(n.startswith("account-ax-") for n in mine) and any("-night" in n for n in mine))
+        warm = [n for n in self.shots if self.bundle(n) in ("-QuickLogDarkAX", "-QuickLogContrast")
+                or (self.bundle(n) == "-QuickLogDark" and self.area(n) in shares("all")[1].split(","))]
+        self.assertTrue(any(n.startswith("account-ax-") for n in mine) and any("-dark" in n for n in mine))
         self.assertTrue(today and warm and widgets)
         pr = {"FULL": "", "AREAS": "Today", "screens": {"AREAS": "Backup,Settings", "WIDGETS": "true"}}
         result, exported = self.export([*mine, *today, *widgets], **pr)
@@ -589,7 +607,7 @@ esac
         self.assertEqual(exported, sorted(f"{name}.png" for name in mine + today + widgets))
         result, exported = self.export([*self.shots], **pr)  # Other areas' and warm-up captures are ignored.
         self.assertEqual((result.returncode, exported), (0, sorted(f"{name}.png" for name in mine + today + widgets)))
-        for missing in ("settings-night", "account-ax-signin", "backup-light-restore", today[0], widgets[0],
+        for missing in ("settings-dark", "account-ax-signin", "backup-light-restore", today[0], widgets[0],
                         "widget-face-lock-diaper-inline-running-dark", "widget-face-lock-feed-inline-idle-ax5"):
             with self.subTest(missing=missing):
                 result, _ = self.export([n for n in mine + today + widgets if n != missing], **pr)
@@ -634,12 +652,12 @@ class QATourManifestTests(unittest.TestCase):
             build = next(step for step in jobs[f"ci-ios-{shard}"]["steps"] if step.get("name") == "Build and test simulator")
             self.assertNotIn("CAPTURE_QA_TOUR", build["env"])
         config = json.loads((WORKFLOWS.parent / "factory/qa-tour.json").read_text())
-        self.assertEqual(config["modes"], ["light", "ax5"])  # Coordinator 2026-12-19; dark and night paused.
+        self.assertEqual(config["modes"], ["light", "ax5"])
+        self.assertEqual(config["paused"]["modes"], ["dark"])
         for job, part, modes in (("shipped", "shipped", None), ("light", "modes", "light"), ("ax5", "modes", "ax5")):
             run = next(step for step in jobs[f"qa-tour-{job}"]["steps"] if step.get("run") == "bash scripts/qa-tour.sh")
             self.assertEqual((run["env"]["QA_TOUR_PART"], run["env"].get("QA_TOUR_MODES")), (part, modes))
         self.assertNotIn("qa-tour-dark", jobs)
-        self.assertNotIn("qa-tour-night", jobs)
 
     def test_tour_status_bar_override_uses_values_simctl_accepts(self):
         # Main run 49973716778: `--batteryState unplugged` → "Invalid batteryState", exit 117 after a green tour.
@@ -678,7 +696,7 @@ class QATourManifestTests(unittest.TestCase):
             change(rows, out)
             env, script = {}, validate["run"]
             if split:
-                # One artifact per enabled mode (light, ax5); paused dark and night never ran.
+                # One artifact per enabled mode (light, ax5). Only shipped flows run dark steps.
                 for mode in ("light", "ax5"):
                     part = Path(directory) / f"artifacts/qa-tour-{mode}"
                     part.mkdir()
@@ -688,7 +706,7 @@ class QATourManifestTests(unittest.TestCase):
                             (out / row["screenshot"]).rename(part / row["screenshot"])
                     (part / "modes.json").write_text(json.dumps({"steps": mine}))
                     rows = [row for row in rows if row not in mine]
-                rows = [row for row in rows if row["mode"] not in ("dark", "night")]
+                rows = [row for row in rows if row["mode"] != "dark" or row["id"].startswith("tab-")]
                 (Path(directory) / "bin").mkdir()
                 gh = Path(directory) / "bin/gh"  # gh run download <run> -n <name> -D <dir>
                 gh.write_text('#!/bin/sh\nmkdir -p "$7" && cp -R "$ARTIFACTS/$5/." "$7"\n')

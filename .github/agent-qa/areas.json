@@ -29,8 +29,6 @@
     {"area": "Dark mode", "product": "Cross-cutting",
      "check": "Settings app > Developer > Dark Appearance on; check Quick log, Timeline and Growth; off after."},
     {"area": "Largest text", "product": "Cross-cutting",
-     "check": "Settings app > Accessibility > Display & Text Size > Larger Text at maximum; check Quick log, a running timer and Timeline; back to default after."},
-    {"area": "Night palette", "product": "Cross-cutting",
-     "check": "Today > Settings (gear) > Display > Night palette On, Off, Automatic; check Quick log each time."}
+     "check": "Settings app > Accessibility > Display & Text Size > Larger Text at maximum; check Quick log, a running timer and Timeline; back to default after."}
   ]
 }

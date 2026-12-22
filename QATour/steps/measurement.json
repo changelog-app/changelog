@@ -10,9 +10,5 @@
   "light:measurement-editor",
   "light:measurement-imperial",
   "light:measurement-imperial-editor",
-  "light:measurement-save",
-  "night:measurement-editor",
-  "night:measurement-imperial",
-  "night:measurement-imperial-editor",
-  "night:measurement-save"
+  "light:measurement-save"
 ]
