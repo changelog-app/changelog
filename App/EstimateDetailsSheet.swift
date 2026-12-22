@@ -88,25 +88,26 @@ struct EstimateDetailsSheet: View {
           palette.surfaceRecessed, in: RoundedRectangle(cornerRadius: Pebble.Radius.estimateBox))
       sentence(copy.learned(spoken: false), spoken: copy.learned(spoken: true))
         .accessibilitySortPriority(1)
-      copy.mergeSentence
+      if let merge = copy.mergeSentence { Text(merge) }
     }
   }
 
   private var learningDetails: some View {
     VStack(alignment: .leading, spacing: 10) {
-      copy.fallbackHeading(spoken: false)
+      Text(copy.fallbackHeading(spoken: false))
         .font(.headline)
         .accessibilityAddTraits(.isHeader)
-        .accessibilityLabel(copy.fallbackHeading(spoken: true))
+        .accessibilityLabel(Text(copy.fallbackHeading(spoken: true)))
       if let overall = evidence.overallMedian, let cutoff = evidence.longGapCutoff {
         longGapStats(overall: overall, cutoff: cutoff)
       } else {
-        startsTray
+        EstimateStartStrip(copy: copy)
       }
       Group {
-        sentence(copy.learningReason(spoken: false), spoken: copy.learningReason(spoken: true))
-        sentence(copy.fallback(spoken: false), spoken: copy.fallback(spoken: true))
-        copy.mergeSentence
+        sentence(
+          Text(copy.learningReason(spoken: false)), spoken: Text(copy.learningReason(spoken: true)))
+        sentence(Text(copy.fallback(spoken: false)), spoken: Text(copy.fallback(spoken: true)))
+        if let merge = copy.mergeSentence { Text(merge) }
       }
       .foregroundStyle(palette.textSecondary)
     }
@@ -146,74 +147,6 @@ struct EstimateDetailsSheet: View {
     }
     .accessibilityElement(children: .ignore)
     .accessibilityLabel(spoken)
-  }
-
-  private var startsTray: some View {
-    let count = evidence.countedStarts.count
-    let allToday = evidence.countedStarts.allSatisfy(copy.isToday)
-    return VStack(alignment: .leading, spacing: 10) {
-      (count == 1
-        ? Text("1 feed in \(FeedEstimate.windowHours) hours")
-        : Text("\(count) feeds in \(FeedEstimate.windowHours) hours"))
-        .font(.subheadline.weight(.semibold))
-      if typeSize.isAccessibilitySize {
-        verticalStarts
-      } else {
-        ViewThatFits(in: .horizontal) {
-          HStack(alignment: .top, spacing: 8) {
-            ForEach(evidence.countedStarts, id: \.self) { date in
-              start(date, vertical: false, reserveDate: !allToday)
-                .fixedSize(horizontal: true, vertical: false)
-                .frame(maxWidth: .infinity)
-            }
-          }
-          verticalStarts
-        }
-      }
-      (allToday ? Text("Feed starts today") : Text("Feed starts"))
-        .font(.caption)
-        .foregroundStyle(palette.textSecondary)
-    }
-    .frame(maxWidth: .infinity, alignment: .leading)
-    .padding(12)
-    .background(
-      palette.surfaceRecessed, in: RoundedRectangle(cornerRadius: Pebble.Radius.estimateBox))
-  }
-
-  private var verticalStarts: some View {
-    VStack(alignment: .leading, spacing: 8) {
-      ForEach(evidence.countedStarts, id: \.self) { date in
-        start(date, vertical: true, reserveDate: false)
-      }
-    }
-  }
-
-  private func start(_ date: Date, vertical: Bool, reserveDate: Bool) -> some View {
-    let today = copy.isToday(date)
-    let time = copy.time(date)
-    let layout =
-      vertical ? AnyLayout(HStackLayout(spacing: 8)) : AnyLayout(VStackLayout(spacing: 4))
-    return layout {
-      Circle()
-        .fill(palette.textPrimary)
-        .frame(width: 12, height: 12)
-        .accessibilityHidden(true)
-      VStack(alignment: vertical ? .leading : .center, spacing: 0) {
-        if !today {
-          Text(copy.startDay(date))
-            .foregroundStyle(palette.textSecondary)
-            .accessibilityHidden(true)
-        } else if reserveDate {
-          Text(" ").hidden()
-        }
-        Text(time)
-          .accessibilityLabel(
-            today
-              ? Text("Feed start, \(time)")
-              : Text("Feed start, \(copy.startDay(date, spoken: true)) at \(time)"))
-      }
-      .font(.caption.monospacedDigit())
-    }
   }
 
   private func sentence(_ visual: Text, spoken: Text) -> some View {

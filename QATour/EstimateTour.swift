@@ -157,19 +157,32 @@ extension ShippedFlowsTests {
         let starts = app.staticTexts.matching(NSPredicate(format: "label BEGINSWITH 'Feed start,'"))
         try tour.check(starts.count == 4, "Expected four counted starts")
         if mode == "ax5" {
-          try tour.check(starts.element(boundBy: 0).label.contains("December 14"), "Missing date")
+          let labels = starts.allElementsBoundByIndex.map {
+            $0.label.split(whereSeparator: \.isWhitespace).joined(separator: " ")
+          }
           try tour.check(
-            !starts.element(boundBy: 3).label.contains("December"), "Today has a date prefix")
+            labels == [
+              "Feed start, December 14 at 6:00 PM", "Feed start, December 14 at 8:25 PM",
+              "Feed start, December 14 at 11:00 PM", "Feed start, 2:41 AM",
+            ], "Incorrect spoken start labels across midnight: \(labels)")
         }
       }
 
       guard mode != "ax5" else { continue }
+      let lastFixed = mode == "night"
       tour.launch(
         mode, interval: nil,
-        extra: ["-qaEstimateFixture", "long", "-qaNow", "2026-12-15T14:41"])
+        extra: (lastFixed ? automaticEstimateArguments : [])
+          + ["-qaEstimateFixture", "long", "-qaNow", "2026-12-15T14:41"])
       tour.step("estimate-details-long", flow: "estimate") {
         try openEstimateDetails(tour)
-        try tour.require(app.staticTexts["Why the default 3 hours?"])
+        let title = lastFixed ? "Why 3 hours?" : "Why the default 3 hours?"
+        try tour.require(app.staticTexts[title])
+        let source = lastFixed ? "your last fixed interval of 3 hours" : "the default 3 hours"
+        let fallback = """
+          With fewer than 10 feeds, Automatic adds \(source) to the latest feed start.
+          """
+        try tour.require(app.staticTexts[fallback])
         try tour.check(!tour.element("estimateGapStrip").exists, "Fallback has a learned chart")
       }
     }

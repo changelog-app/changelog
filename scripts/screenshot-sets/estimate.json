@@ -9,6 +9,7 @@
     "App/EstimateDetailsCopy.swift",
     "App/EstimateDetailsSheet.swift",
     "App/EstimateGapStrip.swift",
+    "App/EstimateStartStrip.swift",
     "App/QAEstimateFixture.swift",
     "App/SettingsPreferences.swift",
     "QuickLogUITests/EstimateScreens.swift"

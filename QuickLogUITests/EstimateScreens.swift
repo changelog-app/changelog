@@ -69,7 +69,7 @@ extension QuickLogScreenshotTests {
     let explanation = app.descendants(matching: .any)
       .matching(NSPredicate(format: "label CONTAINS %@", reason)).firstMatch
     XCTAssertTrue(explanation.exists, reason)
-    assertFallbackDetails(state, in: app)
+    try assertFallbackDetails(state, in: app)
     addEstimateScreenshot(app, named: "estimate-\(palette.rawValue)-details-\(state)")
     guard state == "band" else { return }
     tapWhenEnabled(navigation.buttons["Close"])
@@ -91,9 +91,11 @@ extension QuickLogScreenshotTests {
   }
 
   @MainActor
-  private func assertFallbackDetails(_ state: String, in app: XCUIApplication) {
+  private func assertFallbackDetails(_ state: String, in app: XCUIApplication) throws {
+    let visibleTitle: String
     switch state {
     case "sparse":
+      visibleTitle = "Why2h30min"
       let heading = app.staticTexts.matching(
         NSPredicate(format: "label BEGINSWITH 'Why 2 hours' AND label ENDSWITH '30 minutes?'"))
       XCTAssertTrue(heading.firstMatch.exists)
@@ -106,14 +108,18 @@ extension QuickLogScreenshotTests {
       XCTAssertEqual(
         labels, ["6:00 AM", "8:25 AM", "11:00 AM", "2:41 PM"].map { "Feed start, \($0)" })
     case "long":
+      visibleTitle = "Whythedefault3h"
       XCTAssertTrue(app.staticTexts["Why the default 3 hours?"].exists)
-      XCTAssertTrue(app.descendants(matching: .any)["The typical gap was 5 hours."].exists)
+      let lead = "The typical gap of 5 hours exceeds 4 hours"
+      let reason = app.staticTexts.matching(NSPredicate(format: "label BEGINSWITH %@", lead))
+      XCTAssertTrue(reason.firstMatch.exists)
       XCTAssertTrue(
         app.staticTexts[
           "With fewer than 10 feeds, Automatic adds the default 3 hours to the latest feed start."
         ].exists)
-    default: break
+    default: return
     }
+    XCTAssertTrue(try renderedText(in: app).filter { !$0.isWhitespace }.contains(visibleTitle))
   }
 
   @MainActor
