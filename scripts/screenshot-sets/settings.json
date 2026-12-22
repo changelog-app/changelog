@@ -2,7 +2,7 @@
   "area": "Settings",
   "tests": [
     "QuickLogScreenshotTests/testSettingsLight",
-    "QuickLogScreenshotTests/testSettingsNight",
+    "QuickLogScreenshotTests/testSettingsDark",
     "QuickLogScreenshotTests/testSettingsStaysOpenDuringDynamicTypeAudit",
     "QuickLogScreenshotTests/testSheetsStayOpenAcrossDynamicTypeBoundary"
   ],
@@ -45,12 +45,8 @@
   ],
   "dark": [
     "settings-dark",
+    "settings-customize-dark",
+    "settings-time-shortcuts-dark",
     "settings-about-dark"
-  ],
-  "night": [
-    "settings-night",
-    "settings-customize-night",
-    "settings-time-shortcuts-night",
-    "settings-about-night"
   ]
 }

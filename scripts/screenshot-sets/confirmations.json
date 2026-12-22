@@ -5,9 +5,9 @@
     "quick-log-light-wet-diaper-saved",
     "quick-log-light-radial-saved"
   ],
-  "night": [
-    "quick-log-night-bottle-saved",
-    "quick-log-night-wet-diaper-saved",
-    "quick-log-night-radial-saved"
+  "dark": [
+    "quick-log-dark-bottle-saved",
+    "quick-log-dark-wet-diaper-saved",
+    "quick-log-dark-radial-saved"
   ]
 }

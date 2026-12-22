@@ -11,9 +11,9 @@ Every mockup sits in the real app, never a hand-drawn imitation.
 
 - Setup fetched `docs/design/mockups/baseline/` (gitignored): newest green
   `main` CI screenshots, synthetic data. Names like
-  `quick-log-light-idle.png`, `estimate-night-learned.png`,
+  `quick-log-light-idle.png`, `estimate-dark-learned.png`,
   `log-sheets-light-bottle.png`, `timeline-light-1.png`,
-  `settings-night.png`. `SOURCE.json` = source run. Missing →
+  `settings-dark.png`. `SOURCE.json` = source run. Missing →
   `python3 scripts/design/baseline.py`.
 - Link `../../chrome.css` after `pebble.css`. Name the screenshot on
   `.phone`, path relative to `chrome.css` (same from any folder):
@@ -27,7 +27,7 @@ Every mockup sits in the real app, never a hand-drawn imitation.
   `.nav-title` for its title, content in `.content` (116–778 pt).
 - Never hand-draw status bar, nav row, tab bar or sheet header. No large
   titles; the app uses inline ones.
-- Light render on a `-light-` screenshot, night on `-night-`.
+- Match screenshot to render: light on light, dark on dark.
 - Before pushing, compare each PNG with its real screenshot side by side.
 
 ## Each round
@@ -35,8 +35,8 @@ Every mockup sits in the real app, never a hand-drawn imitation.
 1. Pick one kebab-case topic slug; keep it for every round.
 2. Write `docs/design/mockups/<topic>/r<N>/` (N = 1, 2, …):
    - One HTML file per screen, state and palette. Link
-     `../../pebble.css`; set `<html class="light">` or `"night"` (also
-     `"dark"`). Use its variables (`var(--surface-raised)`,
+     `../../pebble.css`; set `<html class="light">` or `<html class="dark">`.
+     Use its variables (`var(--surface-raised)`,
      `var(--radius-card)`, `var(--font-rounded)`) over raw hex.
    - Viewport 402×874 pt; body `width: 402px; height: 874px`.
    - Self-contained: no `http`, `//`, `@import`, remote fonts or scripts.
@@ -50,14 +50,14 @@ Every mockup sits in the real app, never a hand-drawn imitation.
 
    ```json
    {"round": 2, "changes": "Three blue-gradient takes on variant 2.",
-    "variants": [{"title": "Gradient card", "images": ["v1-light.png", "v1-night.png"]}],
+    "variants": [{"title": "Gradient card", "images": ["v1-light.png", "v1-dark.png"]}],
     "baseline": {"run": 50757739672, "sha": "e665becaadcdf6a5a8852588d9179c9353bb0fea"}}
    ```
 
    - `round` = N. `changes`: what changed since last round, one line.
    - `variants`: 1–6 alternatives the owner chooses between, numbered in
      order. Each: `title` (one line) and 1–4 PNG names from this folder,
-     light first, then night. Name PNGs `<state>-<mode>.png`
+     light first, then dark. Name PNGs `<state>-<mode>.png`
      (`sparse-light.png`). A state shared by several variants goes in
      each one's list: only the picked variant's images count as approved,
      get kept at finalize and bind the build (#528: shared `sparse` sat

@@ -4,7 +4,7 @@
 python3 scripts/design/baseline.py [dest]   (default docs/design/mockups/baseline, gitignored)
 
 Downloads the `quick-log-screenshots` and `quick-log-screenshots-screens` artifacts of the newest successful CI run on
-`main` (synthetic data; the full suite renders light, night, dark, AX and widgets) and flattens their PNGs into dest.
+`main` (synthetic data; the full suite renders light, dark, AX and widgets) and flattens their PNGs into dest.
 Writes dest/SOURCE.json {"run", "sha", "created_at"}; copy it into each round.json as `baseline`. Copilot setup steps
 run this before the agent firewall. Never fails the caller: no artifact → SOURCE.json says "unavailable".
 """

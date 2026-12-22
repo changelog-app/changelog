@@ -16,14 +16,6 @@
     "account-dark-signin",
     "account-dark-tabs"
   ],
-  "night": [
-    "account-night-delete",
-    "account-night-delete-erase",
-    "account-night-settings",
-    "account-night-signed-in",
-    "account-night-signin",
-    "account-night-tabs"
-  ],
   "ax": [
     "account-ax-delete",
     "account-ax-signin"
@@ -33,8 +25,5 @@
   ],
   "contrast-dark": [
     "account-contrast-dark-delete"
-  ],
-  "contrast-night": [
-    "account-contrast-night-delete"
   ]
 }

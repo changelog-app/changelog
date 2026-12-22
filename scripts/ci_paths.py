@@ -8,11 +8,11 @@ debounce: pull_request → hold the macOS shards on this cheap job (retro 2026-1
        to PR runs a newer push cancelled). Wait QUIET, then while the PR's Copilot session still works, up to
        SESSION_CAP. A newer push cancels the run here, before any Mac. Then wait for this run's ci-core: failed →
        `core=failed`, no Mac (owner 2026-12-18 Mac budget: 12 of 191 PR runs, 171 Mac-min/day). Doubt → proceed.
-areas, widgets: owner test-time plan A (coordinator 2026-12-19). PR rounds capture light + night only for UI areas
+areas, widgets: owner test-time plan A (coordinator 2026-12-19). PR rounds capture light + dark for UI areas
        whose paths changed (scripts/screenshot-sets/*.json `area` + `paths`); a changed path no area claims → `all`;
        NO_AREA paths select none. `shares` splits them: SCREENS_AREAS on ci-ios-screens, the rest on ci-ios-test.
-       ci-ios-screens runs for those areas or WIDGETS paths (widgets last; night-AX, dark, contrast warm the simulator
-       when no area ran). Untouched areas run in the main full suite (owner 2026-12-20).
+       ci-ios-screens runs for those areas or WIDGETS paths (widgets last; dark-AX, screens share dark, contrast warm
+       the simulator when no area ran). Main full suite: all light on test, dark split by `shares`.
 merge first: pull_request → after the hold, PR shards wait (≤ MERGE_FIRST_CAP) while a merge group's shard is
        queued for a Mac, so the group takes the next free Mac (coordinator 2026-12-21, Mac queue).
 tested: merge_group → `skip=true` also when the group's PR head passed its iOS round (ci-ios-test + the ci-ios gate)
@@ -43,7 +43,7 @@ TRIGGERS = (
 APP = ("App/", "Widgets/", "Shared/", "Packages/", "Config/", "project.yml", "Package.resolved",
        "scripts/install-xcodegen.sh", "scripts/testflight-upload.sh")
 PR_FILES_CAP, COMPARE_CAP = 3000, 300
-# Paths no light/night screen area renders: unit tests run on every round; widget code has its own shard.
+# Paths no light/dark screen area renders: unit tests run on every round; widget code has its own shard.
 NO_AREA = ("AppTests/", "Packages/Core/Tests/", "QATour/", "Widgets/",
            "App/QALockWidgetFaces.swift", "QuickLogUITests/WidgetScreenshotTests.swift",
            "QuickLogUITests/HomeWidgetEvidence.swift")

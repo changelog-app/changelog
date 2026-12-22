@@ -2,7 +2,7 @@
   "area": "Practice",
   "tests": [
     "QuickLogScreenshotTests/testPracticeLight",
-    "QuickLogScreenshotTests/testPracticeNight"
+    "QuickLogScreenshotTests/testPracticeDark"
   ],
   "paths": [
     "App/DayLine.swift",

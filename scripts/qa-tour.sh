@@ -35,6 +35,18 @@ cleanup() {
 }
 trap cleanup EXIT
 
+merge_pass() {
+  local destination="$1" pass="$2"
+  jq -e --slurpfile pass "$pass/manifest.json" '
+    select(any($pass[0].steps[]; .mode == "dark"))
+    | .steps += [$pass[0].steps[] | . + {device: $pass[0].device}]
+  ' "$destination/manifest.json" > "$destination/manifest-merged.json"
+  mv "$destination/manifest-merged.json" "$destination/manifest.json"
+  mv "$pass"/*.png "$destination/"
+  rm "$pass/manifest.json"
+  rmdir "$pass"
+}
+
 compact_simulator() {
   local model type
   # Rank smaller screen widths first; create also checks that the type supports this runtime.
@@ -81,18 +93,19 @@ tab_titles() {
 
   local capture_only="${QA_TOUR_TAB_TITLES_CAPTURE_ONLY:-0}"
   export TEST_RUNNER_QA_TOUR_COMMIT="${QA_TOUR_COMMIT:-${GITHUB_SHA:-local}}"
-  xcrun simctl ui "$compact_udid" appearance light
-  TEST_RUNNER_QA_TOUR_DIR="$destination" TEST_RUNNER_QA_TOUR_DEVICE="$compact_name, iOS $sim_os" \
-    TEST_RUNNER_QA_TOUR_TAB_TITLES_CAPTURE_ONLY="$capture_only" \
-    xcodebuild "${compact_args[@]}" -parallel-testing-enabled NO \
-      -only-testing:QATour/TabTitlesTour/testEvidence \
-      -resultBundlePath "$RUNNER_TEMP/QATour-tab-titles.xcresult" test-without-building
-  if [[ "$capture_only" != 1 ]]; then
-    xcrun simctl ui "$compact_udid" appearance dark
-    TEST_RUNNER_QA_TOUR_DIR="$destination" xcodebuild "${compact_args[@]}" \
-      -parallel-testing-enabled NO -only-testing:QATour/TabTitlesTour/testDarkTitleColor \
-      -resultBundlePath "$RUNNER_TEMP/QATour-tab-titles-dark.xcresult" test-without-building
-  fi
+  local mode dir
+  for mode in light dark; do
+    dir="$destination"
+    if [[ "$mode" == dark ]]; then dir="$destination/dark"; fi
+    xcrun simctl ui "$compact_udid" appearance "$mode"
+    TEST_RUNNER_QA_TOUR_MODE="$mode" TEST_RUNNER_QA_TOUR_DIR="$dir" \
+      TEST_RUNNER_QA_TOUR_DEVICE="$compact_name, iOS $sim_os" \
+      TEST_RUNNER_QA_TOUR_TAB_TITLES_CAPTURE_ONLY="$capture_only" \
+      xcodebuild "${compact_args[@]}" -parallel-testing-enabled NO \
+        -only-testing:QATour/TabTitlesTour/testEvidence \
+        -resultBundlePath "$RUNNER_TEMP/QATour-tab-titles-$mode.xcresult" test-without-building
+  done
+  merge_pass "$destination" "$destination/dark"
 }
 
 # For before evidence, keep this harness and fixture; build the base App with capture-only set.
@@ -114,19 +127,18 @@ check_app_group "$RUNNER_TEMP/qa-derived/Build/Products/Debug-iphonesimulator/Ch
 export TEST_RUNNER_QA_TOUR_COMMIT="${GITHUB_SHA:-local}"
 export TEST_RUNNER_QA_TOUR_DEVICE="$sim_name, iOS $sim_os"
 if [[ "$part" != modes ]]; then
-  xcrun simctl ui "$udid" appearance light
-  TEST_RUNNER_QA_TOUR_DIR="$out" xcodebuild "${args[@]}" -parallel-testing-enabled NO \
-    -only-testing:QATour/ShippedFlowsTests \
-    -resultBundlePath "$RUNNER_TEMP/QATour-shipped.xcresult" test-without-building
-
+  for mode in light dark; do
+    dir="$out"
+    if [[ "$mode" == dark ]]; then dir="$out/dark"; fi
+    xcrun simctl ui "$udid" appearance "$mode"
+    TEST_RUNNER_QA_TOUR_MODE="$mode" TEST_RUNNER_QA_TOUR_DIR="$dir" \
+      xcodebuild "${args[@]}" -parallel-testing-enabled NO \
+        -only-testing:QATour/ShippedFlowsTests \
+        -resultBundlePath "$RUNNER_TEMP/QATour-shipped-$mode.xcresult" test-without-building
+  done
+  merge_pass "$out" "$out/dark"
   tab_titles "$out/tab-titles"
-  jq --slurpfile tab "$out/tab-titles/manifest.json" '
-    .steps += [$tab[0].steps[] | . + {device: $tab[0].device}]
-  ' "$out/manifest.json" > "$out/manifest-merged.json"
-  mv "$out/manifest-merged.json" "$out/manifest.json"
-  mv "$out"/tab-titles/*.png "$out/"
-  rm "$out/tab-titles/manifest.json"
-  rmdir "$out/tab-titles"
+  merge_pass "$out" "$out/tab-titles"
   if [[ "$part" == shipped ]]; then exit; fi
 fi
 
@@ -134,7 +146,7 @@ export TEST_RUNNER_QA_TOUR_DIR="$out/baseline"
 status=0
 # One run per mode: XCUIDevice appearance alone leaves the app light (#211), so set it on the simulator first.
 # QA_TOUR_MODES: modes to run (coordinator 2026-12-19: nightly runs light and AX5 as separate jobs).
-read -r -a modes <<< "${QA_TOUR_MODES:-light dark night ax5}"
+read -r -a modes <<< "${QA_TOUR_MODES:-light dark ax5}"
 for mode in "${modes[@]}"; do
   xcrun simctl ui "$udid" appearance "$([ "$mode" = dark ] && echo dark || echo light)"
   TEST_RUNNER_QA_TOUR_MODE="$mode" xcodebuild "${args[@]}" -parallel-testing-enabled NO \

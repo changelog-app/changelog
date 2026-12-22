@@ -4,30 +4,28 @@ extension ShippedFlowsTests {
   @MainActor
   func pumpStopOunces(_ tour: QATour) {
     let app = tour.app
-    for mode in ["light", "night"] {
-      tour.launch(mode)
-      tour.step("pump-stop-ounces") {
-        try setPumpUnit("Milliliters", in: tour)
-        tour.relaunch()
-        try setPumpUnit("Fluid ounces", in: tour)
-        try tour.press(app.buttons["logPump"])
-        try tour.press(app.buttons["Start pumping"])
-        try tour.press(app.buttons["stopPumping"])
-        try tour.require(app.buttons["skipPumpAmount"])
-        let ounces = app.buttons["Fluid ounces"]
-        try tour.require(ounces)
-        try tour.check(ounces.isSelected, "Pump sheet did not inherit fluid ounces")
-        try checkPumpPresets(tour, unit: "fl oz", spokenUnit: "fluid ounces", values: [2, 3, 4])
-        try tour.check(
-          !app.buttons["amountChip60"].exists, "Milliliter preset shown in fluid ounces")
-        try tour.press(app.buttons["amountChip2"])
-        tour.preserveEvidence()
-        try tour.press(app.buttons["addPumpAmount"])
-        try tour.require(tour.banner("Pump amount saved"))
-        try tour.press(tour.tab("Timeline"))
-        // Timeline exposes the spoken form of the visual title “Pump, 2 fl oz”.
-        try tour.require(tour.row("Pump, 2 fluid ounces"))
-      }
+    tour.launch(tour.appearance)
+    tour.step("pump-stop-ounces") {
+      try setPumpUnit("Milliliters", in: tour)
+      tour.relaunch()
+      try setPumpUnit("Fluid ounces", in: tour)
+      try tour.press(app.buttons["logPump"])
+      try tour.press(app.buttons["Start pumping"])
+      try tour.press(app.buttons["stopPumping"])
+      try tour.require(app.buttons["skipPumpAmount"])
+      let ounces = app.buttons["Fluid ounces"]
+      try tour.require(ounces)
+      try tour.check(ounces.isSelected, "Pump sheet did not inherit fluid ounces")
+      try checkPumpPresets(tour, unit: "fl oz", spokenUnit: "fluid ounces", values: [2, 3, 4])
+      try tour.check(
+        !app.buttons["amountChip60"].exists, "Milliliter preset shown in fluid ounces")
+      try tour.press(app.buttons["amountChip2"])
+      tour.preserveEvidence()
+      try tour.press(app.buttons["addPumpAmount"])
+      try tour.require(tour.banner("Pump amount saved"))
+      try tour.press(tour.tab("Timeline"))
+      // Timeline exposes the spoken form of the visual title “Pump, 2 fl oz”.
+      try tour.require(tour.row("Pump, 2 fluid ounces"))
     }
   }
 

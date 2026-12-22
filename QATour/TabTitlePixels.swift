@@ -37,7 +37,6 @@ struct TabTitlePixels {
     let expected: RGB
     switch mode {
     case "dark": expected = RGB(red: 0xF5, green: 0xEA, blue: 0xDB)
-    case "night": expected = RGB(red: 0xE8, green: 0xA1, blue: 0x5E)
     default: expected = RGB(red: 0x2E, green: 0x24, blue: 0x18)
     }
     let left = max(0, column(frame.minX))

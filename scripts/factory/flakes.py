@@ -16,7 +16,7 @@ from .watchdog import BOT_ID, GitHubOperationError, api, read, write_json
 STATUS, SHARDS = 147, ("ci-ios-test", "ci-ios-screens")
 CASE = re.compile(r"Test Case '-\[[\w.]+ (\w+)\]' (started|failed|passed)(?: \(([\d.]+) seconds\))?")
 SITE = re.compile(r"/([\w+]+\.swift):(\d+): error: -\[[\w.]+ (\w+)\]")
-MODES = (("NightAX", "night-ax"), ("IncreasedContrast", "contrast"), ("Dark", "dark"), ("Night", "night"))
+MODES = (("DarkAX", "dark-ax"), ("IncreasedContrast", "contrast"), ("Dark", "dark"))
 
 
 def attempts(log):

@@ -25,7 +25,7 @@ The two medians explain the weighting in words, not as a second chart.
 
 Open over the dimmed Last feed card. Keep the inline Today or Tonight
 title between Settings and Log. Match entry sheets: content-height detent,
-grabber, leading Close (×), centered inline title and night top edge.
+grabber, leading Close (×) and centered inline title.
 On Today, keep the dashed box, clock, position and line count (§10).
 If the cue would force a wrap, replace the clock with a chevron.
 Never truncate the basis. One button,
@@ -112,7 +112,7 @@ Automatic needs at least 6. We used your last fixed interval of 2 hours
 
 At accessibility sizes expand to a scrolling full sheet. Stack labels and
 values; replace the strip with a list. Keep text independent of color.
-Before shipping, check each state in light and night with synthetic data,
+Before shipping, check each state in light and dark with synthetic data,
 including VoiceOver order, AX5, Increase Contrast and a nursing start during review.
 
 ## Rejected
