@@ -1,0 +1,20 @@
+{
+  "round": 2,
+  "changes": "Both layouts now follow the iPhone in light and Dark Mode. Settings goes straight from Customize to Units. I used Bottle instead of Diaper because main has real Bottle sheet captures in both appearances.",
+  "variants": [
+    {
+      "title": "Open: aligned rows and separate flat actions",
+      "images": ["open-app-light.png", "open-faces-light.png", "open-app-dark.png", "open-faces-dark.png"]
+    },
+    {
+      "title": "Bands: centered timer and shared action strip",
+      "images": ["bands-app-light.png", "bands-faces-light.png", "bands-app-dark.png", "bands-faces-dark.png"]
+    }
+  ],
+  "baseline": {
+    "run": 50948696522,
+    "sha": "3f681fe189a42c9ab506eed1e5047d2d8bac03ec",
+    "created_at": "2026-12-22T01:52:58Z",
+    "images": 277
+  }
+}
