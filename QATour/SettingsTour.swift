@@ -34,6 +34,8 @@ extension ShippedFlowsTests {
         tour.note =
           "Lock Screen: check both heads above the Practice capsule, with only the axis and now dot."
           + " VoiceOver reads both times and Practice in one stop."
+          + " On device, install both Care widgets with Sync practice entries active. Save a feed"
+          + " or diaper, go Home and lock immediately. Old times must stay until new times appear."
       }
     }
     lockScreenWidgets(tour)

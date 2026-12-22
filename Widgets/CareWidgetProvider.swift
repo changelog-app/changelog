@@ -95,15 +95,28 @@ struct CareWidgetProvider: TimelineProvider {
       let unavailable = CareWidgetEntry(date: .now, content: .practiceUnavailable)
       guard !SyncPolicy.realDataEnabled, let member = selected.member else { return unavailable }
       var server: PracticeWidgetTimes?
+      var beforeFetch: CareWidgetFile.Fallback?
+      var accessUnchanged = false
       if let access = try? sources.access(), member == access.member {
+        beforeFetch = try? sources.fallback(member)
         server = try? await sources.fetch(access.endpoint, access.key)
-        if (try? sources.access()) != access { server = nil }
+        accessUnchanged = (try? sources.access()) == access
+        if !accessUnchanged { server = nil }
       }
       // Re-read after the network wait. A save, account switch or removal may have won the race.
-      let fallback = try? sources.fallback(member)
+      let fallback: CareWidgetFile.Fallback?
+      do {
+        fallback = try sources.fallback(member)
+      } catch {
+        // A failed read is not an explicit clear. Reuse only within the verified enrollment.
+        fallback = accessUnchanged ? beforeFetch : nil
+        if fallback != nil { server = nil }
+      }
       guard selected == (try sources.selection()) else {
         return CareWidgetEntry(date: .now, content: .unavailable)
       }
+      // Uploads can finish during the fetch, after the server read its old summary.
+      if beforeFetch != fallback { server = nil }
       guard
         let snapshot = PracticeWidgetTimes.choose(
           server: server, fallback: fallback?.snapshot,
