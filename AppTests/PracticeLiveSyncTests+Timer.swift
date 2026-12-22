@@ -12,9 +12,11 @@ import Testing
       let live = PracticeLiveSync(
         timerResult: { await FeedTimers.startResult(after: $0, in: $1) },
         makeTransport: { _, _ in probe })
-      _ = try await launch(
+      // `PracticeLiveSync` holds the flow weakly; keep it for the whole test.
+      let flow = try await launch(
         live, scope: SyncScope(accountID: UUID(), logID: UUID()), directory: directory, probe: probe
       )
+      defer { withExtendedLifetime(flow) {} }
       let none = "This iPhone didn’t request a Lock Screen timer."
       #expect(await live.addPracticeEntry() == "Wet diaper saved on this iPhone.")
       let started = await live.addPracticeTimer(.nursingStart(side: nil))
