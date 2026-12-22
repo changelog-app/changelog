@@ -1,3 +1,4 @@
+import UIKit
 import Vision
 import XCTest
 
@@ -67,8 +68,8 @@ extension XCTestCase {
         let value = CGRect(
           x: left + 20 * scale, y: 0, width: half - 20 * scale, height: 28 * scale
         ).integral
-        let (text, width) = try careTimesText(image, in: value)
-        XCTAssertEqual(text, expected, "\(id) column \(column)")
+        let width = try careTimesTextWidth(
+          image, in: value, expected: expected, probe: "\(id) column \(column)")
         if column == 0 { widths[id] = width }
       }
       if id == "hours" || id == "swapped" {
@@ -93,15 +94,44 @@ extension XCTestCase {
     XCTAssertGreaterThan(ink, 8, id)
   }
 
-  private func careTimesText(_ image: CGImage, in rect: CGRect) throws -> (String, CGFloat) {
+  private func careTimesTextWidth(
+    _ image: CGImage, in rect: CGRect, expected: String, probe: String
+  ) throws -> CGFloat {
     let value = try XCTUnwrap(image.cropping(to: rect))
+    // Vision can confuse the half-size "h" with "n" at the native crop size.
+    let format = UIGraphicsImageRendererFormat()
+    format.scale = 1
+    let size = CGSize(width: value.width * 2, height: value.height * 2)
+    let enlarged = UIGraphicsImageRenderer(size: size, format: format).image { _ in
+      UIImage(cgImage: value).draw(in: CGRect(origin: .zero, size: size))
+    }
+    let normalized: (String) -> String = { $0.lowercased().filter { !$0.isWhitespace } }
+    var readings: [[String]] = []
+    for candidate in [value, try XCTUnwrap(enlarged.cgImage)] {
+      let lines = try careTimesTextLines(candidate)
+      guard lines.count == 1, let line = lines.first else {
+        readings += lines.map { $0.topCandidates(1).map(\.string) }
+        continue
+      }
+      let alternatives = line.topCandidates(5).map(\.string)
+      if alternatives.contains(where: { normalized($0) == expected }) {
+        return line.boundingBox.width * rect.width
+      }
+      readings.append(alternatives)
+    }
+    let attachment = XCTAttachment(image: enlarged)
+    attachment.name = "Care times OCR: \(probe), expected \(expected)"
+    attachment.lifetime = .keepAlways
+    add(attachment)
+    return try XCTUnwrap(
+      nil as CGFloat?, "\(probe): expected \(expected) on one line; Vision read \(readings)")
+  }
+
+  private func careTimesTextLines(_ value: CGImage) throws -> [VNRecognizedTextObservation] {
     let request = VNRecognizeTextRequest()
     request.usesLanguageCorrection = false
     try VNImageRequestHandler(cgImage: value).perform([request])
-    let lines = request.results ?? []
-    let text = lines.compactMap { $0.topCandidates(1).first?.string }.joined()
-    let bounds = lines.map(\.boundingBox).reduce(CGRect.null) { $0.union($1) }
-    return (text.lowercased().filter { !$0.isWhitespace }, bounds.width * rect.width)
+    return request.results ?? []
   }
 
   func renderedText(in element: XCUIElement) throws -> String {
