@@ -49,7 +49,8 @@ class CiPathsTests(unittest.TestCase):
             self.assertTrue(ci_paths.hit(path.rstrip("/") + "/x", ci_paths.APP) or ci_paths.hit(path, ci_paths.APP), path)
         steps = load_workflow(WORKFLOWS / "ci.yml")["jobs"]["testflight"]["steps"]
         scripts = {m for s in steps for m in re.findall(r"scripts/[\w./-]+", s.get("run", ""))}
-        self.assertEqual(scripts - set(ci_paths.APP), {"scripts/require-xcode.sh"})  # Checks the version only.
+        # require-xcode checks the version; ci_paths picks which commit to build (owner 2026-12-22). Neither ships.
+        self.assertEqual(scripts - set(ci_paths.APP), {"scripts/require-xcode.sh", "scripts/ci_paths.py"})
 
     def test_touches(self):
         for paths, hit in ((["docs/PRODUCT.md", "scripts/factory/admission.py", ".github/workflows/factory-controller.yml"], False),
@@ -213,6 +214,39 @@ class CiPathsTests(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+    def test_testflight_builds_the_newest_tested_app_commit_and_skips_only_when_it_is_uploaded(self):
+        # Owner 2026-12-22: "by the time we get [a Mac], we should just upload the latest change we have".
+        own, app, docs, untested, side, old = "a" * 40, "b" * 40, "e" * 40, "c" * 40, "f" * 40, "9" * 40
+        def push(n, sha):
+            return {"id": n, "run_number": n, "head_sha": sha, "event": "push", "head_branch": "main"}
+        def uploaded(sha, conclusion="success"):
+            return [{"jobs": [{"name": "testflight", "steps": [
+                {"name": "Archive, cloud-sign and upload to TestFlight", "conclusion": conclusion},
+                {"name": ci_paths.UPLOADED + sha, "conclusion": conclusion}]}]}]
+        def responses(group="success", records=None):
+            records = records or {}
+            found = {f"compare/{own}...main": [{"status": "ahead", "commits": [{"sha": s} for s in (app, side, docs, untested)]}],
+                     "actions/workflows/ci.yml/runs?event=push&branch=main": [{"workflow_runs": [
+                         push(13, untested), push(12, docs), push(11, app), push(10, own), push(9, old)]}]}
+            for sha, run, conclusion in ((untested, 23, "failure"), (docs, 22, "success"), (app, 21, group)):
+                found[f"actions/workflows/ci.yml/runs?event=merge_group&head_sha={sha}"] = [{"workflow_runs": [
+                    {"id": run, "head_sha": sha}]}]
+                found[f"actions/runs/{run}/jobs"] = [{"jobs": [{"name": "ci-ios", "conclusion": conclusion}]}]
+                found[f"commits/{sha}"] = [{"parents": [{"sha": "d" * 40}, {"sha": side}]}]
+            found[f"compare/{'d' * 40}...{app}"] = [{"status": "ahead", "files": [{"filename": "App/a.swift"}]}]
+            found[f"compare/{'d' * 40}...{docs}"] = [{"status": "ahead", "files": [{"filename": "docs/a.md"}]}]
+            for n in (13, 12, 11, 10, 9):
+                found[f"actions/runs/{n}/jobs"] = records.get(n, [{"jobs": [{"name": "proof", "steps": []}]}])
+            return found
+        latest = lambda **k: self.run_mode("latest", responses(**k), HEAD_SHA=own)  # noqa: E731
+        self.assertEqual(latest(), [f"sha={app}", "built="])  # Past the docs push and the untested one.
+        self.assertEqual(latest(records={9: uploaded(app)}), [f"sha={app}", "built=9"])  # Superseded: skip green.
+        self.assertEqual(latest(records={9: uploaded(app, "failure")}), [f"sha={app}", "built="])
+        self.assertEqual(latest(records={9: uploaded(own)}), [f"sha={app}", "built="])  # Older upload: newer app wins.
+        self.assertEqual(latest(group="failure"), [f"sha={own}", "built="])  # Nothing newer passed the gate.
+        self.assertEqual(latest(group="failure", records={12: uploaded(own)}), [f"sha={own}", "built=12"])
+        self.assertEqual(self.run_mode("latest", {}, HEAD_SHA=own), [f"sha={own}", "built="])  # Doubt: upload own.
 
 
 class DebounceTests(unittest.TestCase):

@@ -13,6 +13,13 @@ done
 [[ "$ASC_KEY_ID" =~ ^[A-Z0-9]{10}$ && "$TEAM_ID" =~ ^[A-Z0-9]{10}$ && "$BUILD_NUMBER" =~ ^[1-9][0-9]*$ &&
    "$ASC_ISSUER_ID" =~ ^[0-9A-Fa-f]{8}(-[0-9A-Fa-f]{4}){3}-[0-9A-Fa-f]{12}$ &&
    "${ASC_APP_ID:-1}" =~ ^[1-9][0-9]*$ ]] || { echo "::error::Invalid TestFlight configuration format."; exit 1; }
+# Settings checked first: a superseded job still fails red on missing settings. Owner 2026-12-22: an earlier job
+# that got a Mac already uploaded this commit (ci_paths.py latest), so skip green.
+if [[ -n "${SUPERSEDED_BY:-}" ]]; then
+  [[ "$SUPERSEDED_BY" =~ ^[1-9][0-9]*$ ]] || { echo "::error::Invalid superseding build number."; exit 1; }
+  echo "Superseded by TestFlight build $SUPERSEDED_BY, which already has this commit or a newer one."
+  exit 0
+fi
 
 umask 077
 dir="$RUNNER_TEMP/asc"

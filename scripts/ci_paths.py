@@ -4,6 +4,9 @@ skip:  pull_request / merge_group → `skip=true` only when no changed path is i
 proof: main push → `tested=true` (TestFlight may upload) when the merge group for this SHA passed ci-ios, or skipped it
        and nothing in TRIGGERS changed since the newest main ancestor whose ci-ios passed. `app=false` when this push
        changed nothing in APP: TestFlight skips (owner, #79 comment 7904776029: same binary as the last build).
+latest: TestFlight job on its Mac → `sha` = newest main push commit at or after this one that passes the same gate
+       (owner 2026-12-22: "by the time we get one, we should just upload the latest change"); `built` = run number
+       of an earlier job that already uploaded it (skip green), else empty. Doubt → this commit, upload.
 debounce: pull_request → hold the macOS shards on this cheap job (retro 2026-12-17: 878 Mac-min in 2 days went
        to PR runs a newer push cancelled). Wait QUIET, then while the PR's Copilot session still works, up to
        SESSION_CAP. A newer push cancels the run here, before any Mac. Then wait for this run's ci-core: failed →
@@ -335,8 +338,8 @@ def tested_head(sha):
     return paths is not None and not touches(paths) and shards_passed(parents[1])
 
 
-def proof():
-    sha = os.environ["HEAD_SHA"]
+def proof(sha=None):
+    sha = sha or os.environ["HEAD_SHA"]
     groups = [r for page in gh(f"actions/workflows/ci.yml/runs?event=merge_group&head_sha={sha}&per_page=20")
               for r in page["workflow_runs"] if r["head_sha"] == sha]
     seen = [c for r in groups for c in ios(r["id"])]
@@ -355,18 +358,57 @@ def proof():
     return tested_head(sha)
 
 
-def shipped():
+def shipped(before=None, head=None):
     """Main push: BEFORE_SHA...HEAD_SHA changed a path in APP. Doubt → True (upload)."""
-    before = os.environ.get("BEFORE_SHA", "")
+    before = os.environ.get("BEFORE_SHA", "") if before is None else before
     if not re.fullmatch(r"[0-9a-f]{40}", before) or not before.strip("0"):
         return True
-    paths = changed(before, os.environ["HEAD_SHA"])
+    paths = changed(before, head or os.environ["HEAD_SHA"])
     return paths is None or any(hit(path, APP) for path in paths)
+
+
+UPLOADED = "TestFlight uploaded "  # ci.yml testflight: the step after a successful upload, named with its commit.
+
+
+def latest():
+    """(sha, built): newest main push commit ahead of HEAD_SHA with `proof` and an APP change since its first parent,
+    else HEAD_SHA; run number of a testflight job whose upload step for it passed, else "". Skip only on that proof."""
+    head = os.environ["HEAD_SHA"]
+    ahead = {c["sha"] for page in gh(f"compare/{head}...main") if page.get("status") == "ahead"
+             for c in page.get("commits") or []}
+    runs = [r for page in gh("actions/workflows/ci.yml/runs?event=push&branch=main&per_page=30")
+            for r in page["workflow_runs"] if r["event"] == "push" and r["head_branch"] == "main"]
+    target = head
+    for run in runs:  # Newest first.
+        if run["head_sha"] in ahead:
+            [commit, *_] = gh(f"commits/{run['head_sha']}")
+            if proof(run["head_sha"]) and shipped(commit["parents"][0]["sha"], run["head_sha"]):
+                target = run["head_sha"]
+                break
+    if not re.fullmatch(r"[0-9a-f]{40}", target):
+        raise ValueError("invalid commit")
+    for run in runs:
+        for page in gh(f"actions/runs/{int(run['id'])}/jobs?per_page=100"):
+            for job in page["jobs"]:
+                if job["name"] == "testflight" and any(step.get("name") == UPLOADED + target and
+                                                       step.get("conclusion") == "success" for step in job["steps"]):
+                    return target, str(int(run["run_number"]))
+    return target, ""
 
 
 def main(mode):
     if mode == "debounce":
         debounce()
+        return
+    if mode == "latest":
+        try:
+            sha, built = latest()
+        except (KeyError, IndexError, OSError, TypeError, ValueError, subprocess.SubprocessError) as error:
+            print(f"::warning::TestFlight latest check failed ({type(error).__name__}); uploading this commit.",
+                  file=sys.stderr)
+            sha, built = os.environ["HEAD_SHA"], ""
+        print(f"sha={sha}")
+        print(f"built={built}")
         return
     checks = {"tested": proof, "app": shipped} if mode == "proof" else {"paths": changed_paths}
     doubt = {"tested": False, "app": True, "paths": None}

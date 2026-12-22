@@ -268,7 +268,9 @@ on `main` fails and names the setting it needs.
    add them to the same group.
 6. Install the TestFlight app on both phones and accept the invites. New
    builds arrive on their own; the build number is the CI run number, so
-   you can match a build to its run.
+   you can match a build to its run. When several changes merge while the
+   upload waits for a Mac, you get one build with the newest of them, not
+   one build per change.
 
 The key can manage your whole developer team, so revoke it in App Store
 Connect right away if you suspect a leak, then replace the secrets. The
