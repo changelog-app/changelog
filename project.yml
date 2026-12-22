@@ -19,6 +19,7 @@ targets:
           - Changelog.entitlements
       - Shared/CareWidgetFile.swift
       - Shared/FeedTimerAttributes.swift
+      - Shared/FeedTimerFaces.swift
       - Shared/MinuteText.swift
       - Shared/VolumeText.swift
       - Shared/WidgetCredentials.swift
@@ -70,6 +71,8 @@ targets:
           - ChangelogWidgets.entitlements
       - Shared/CareWidgetFile.swift
       - Shared/FeedTimerAttributes.swift
+      - Shared/FeedTimerFaces.swift
+      - App/FeedTimerIntents.swift
       - Shared/MinuteText.swift
       - Shared/VolumeText.swift
       - Shared/WidgetCredentials.swift
@@ -124,6 +127,7 @@ targets:
       - App/EstimateDetailsCopy.swift
       - App/FeedText.swift
       - App/FeedTimerPlan.swift
+      - App/FeedTimerIntents.swift
       - App/FeedTimers.swift
       - App/GrowthEntryFields.swift
       - App/JournalSyncFeedback.swift
@@ -140,6 +144,7 @@ targets:
       - App/QuickLogStore+Commit.swift
       - App/QuickLogStore+Estimate.swift
       - App/QuickLogStore+Loading.swift
+      - App/QuickLogStore+TimerActions.swift
       - App/SettingsPreferences.swift
       - App/SettingsSyncSetup.swift
       - App/SheetVolume.swift
@@ -149,6 +154,7 @@ targets:
       - App/Sync
       - Shared/CareWidgetFile.swift
       - Shared/FeedTimerAttributes.swift
+      - Shared/FeedTimerFaces.swift
       - Shared/WidgetCredentials.swift
       - Shared/MinuteText.swift
       - Shared/VolumeText.swift
@@ -174,6 +180,7 @@ targets:
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: com.kivarsha.changelog.coretests
+        SWIFT_ACTIVE_COMPILATION_CONDITIONS: $(inherited) CORE_APP_TESTS
         GENERATE_INFOPLIST_FILE: YES
         SWIFT_VERSION: "6.0"
   QuickLogUITests:

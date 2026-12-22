@@ -1,0 +1,202 @@
+import AppIntents
+import SwiftUI
+import WidgetKit
+
+struct FeedTimerFormat {
+  let state: FeedTimerAttributes.ContentState
+
+  var start: Date { Date(timeIntervalSince1970: Double(state.startedAtMs) / 1_000) }
+
+  func confirmsSwitch(isStale: Bool, now: Date = .now) -> Bool {
+    isStale && state.endedAtMs == nil && now.timeIntervalSince(start) < 3 * 60 * 60
+  }
+
+  static func style(spoken: Bool) -> Duration.UnitsFormatStyle {
+    .units(
+      allowed: [.hours, .minutes], width: spoken ? .wide : .narrow,
+      fractionalPart: .hide(rounded: .towardZero))
+  }
+
+  var frozen: Duration? {
+    state.endedAtMs.map { .milliseconds(max($0, state.startedAtMs) - state.startedAtMs) }
+  }
+
+  func text(spoken: Bool = false) -> Text {
+    let style = Self.style(spoken: spoken)
+    if let frozen {
+      return Text(frozen, format: style)
+    }
+    // SpringBoard decodes system format styles, not extension-defined formatters.
+    return Text(.durationOffset(to: start), format: style)
+  }
+}
+
+extension FeedTimerKind {
+  fileprivate var label: LocalizedStringKey { self == .nursing ? "Nursing" : "Pumping" }
+  fileprivate var glyph: String { self == .nursing ? "glyph-nurse" : "glyph-pump" }
+  fileprivate var stopLabel: LocalizedStringKey {
+    self == .nursing ? "Stop nursing" : "Stop pumping"
+  }
+}
+
+@MainActor
+struct FeedTimerFace {
+  let sessionID: String
+  let kind: FeedTimerKind?
+  let state: FeedTimerAttributes.ContentState
+  var switched = false
+
+  var elapsed: FeedTimerFormat { FeedTimerFormat(state: state) }
+
+  func card(expanded: Bool) -> some View {
+    FeedTimerCard(face: self, expanded: expanded)
+  }
+
+  @ViewBuilder var compactLeading: some View {
+    if let kind {
+      glyph(kind, palette: .dark, size: 21)
+        .accessibilityHidden(true)
+    }
+  }
+
+  var compactTrailing: some View {
+    elapsed.text()
+      .font(.system(.footnote, design: .rounded, weight: .bold))
+      .foregroundStyle(PebblePalette.dark.timer)
+      .monospacedDigit()
+      .lineLimit(1)
+      .minimumScaleFactor(0.55)
+      .frame(maxWidth: 58)
+      .accessibilityLabel(Text(kind?.label ?? "Elapsed time"))
+      .accessibilityValue(elapsed.text(spoken: true))
+      .privacySensitive()
+  }
+
+  @ViewBuilder var minimal: some View {
+    if let kind {
+      glyph(kind, palette: .dark, size: 21)
+        .accessibilityLabel(Text(kind.label))
+        .accessibilityValue(elapsed.text(spoken: true))
+    } else {
+      compactTrailing
+    }
+  }
+
+  fileprivate func glyph(
+    _ kind: FeedTimerKind, palette: PebblePalette, size: CGFloat
+  ) -> some View {
+    Image(kind.glyph)
+      .renderingMode(.template)
+      .resizable()
+      .scaledToFit()
+      .frame(width: size, height: size)
+      .foregroundStyle(palette.chipGlyph)
+      .privacySensitive()
+  }
+}
+
+private struct FeedTimerCard: View {
+  @Environment(\.colorScheme) private var colorScheme
+  @Environment(\.dynamicTypeSize) private var typeSize
+  let face: FeedTimerFace
+  let expanded: Bool
+
+  private var palette: PebblePalette { expanded || colorScheme == .dark ? .dark : .light }
+  private var large: Bool { typeSize.isAccessibilitySize }
+
+  var body: some View {
+    Group {
+      if face.kind == .nursing && face.state.endedAtMs == nil {
+        VStack(spacing: 12) {
+          summary
+          HStack(spacing: 10) {
+            switchSide
+            stop(.nursing)
+          }
+        }
+      } else if face.kind == .pumping && face.state.endedAtMs == nil {
+        HStack(spacing: 10) {
+          summary
+          stop(.pumping)
+        }
+      } else {
+        summary
+      }
+    }
+    .font(.system(.headline, design: .rounded))
+    .lineLimit(1)
+    .minimumScaleFactor(0.55)
+    .padding(.horizontal, expanded ? 0 : large ? 12 : 16)
+    .padding(.vertical, expanded ? 0 : large ? 12 : 14)
+    .activityBackgroundTint(expanded ? .black : palette.surfaceRaised)
+  }
+
+  private var summary: some View {
+    HStack(spacing: 10) {
+      if let kind = face.kind {
+        if !large {
+          face.glyph(kind, palette: palette, size: 24)
+            .frame(width: 36, height: 36)
+            .background(expanded ? Color.clear : palette.chipFill, in: Circle())
+            .accessibilityHidden(true)
+        }
+        if kind == .pumping {
+          VStack(alignment: .leading, spacing: 0) {
+            Text(kind.label).foregroundStyle(palette.textPrimary)
+            time
+          }
+        } else {
+          Text(kind.label).foregroundStyle(palette.textPrimary)
+          Spacer(minLength: 0)
+          time
+        }
+      } else {
+        time
+      }
+    }
+    .frame(maxWidth: .infinity, alignment: face.kind == nil ? .center : .leading)
+    .accessibilityElement(children: .ignore)
+    .accessibilityLabel(Text(face.kind?.label ?? "Elapsed time"))
+    .accessibilityValue(face.elapsed.text(spoken: true))
+    .accessibilityIdentifier(expanded ? "feedTimerExpanded" : "feedTimerLockScreen")
+    .privacySensitive()
+  }
+
+  private var time: some View {
+    face.elapsed.text()
+      .font(.system(.title, design: .rounded, weight: .bold))
+      .foregroundStyle(palette.timer)
+      .monospacedDigit()
+  }
+
+  private var switchSide: some View {
+    Button(intent: SwitchFeedSideIntent(sessionID: face.sessionID)) {
+      HStack(spacing: 6) {
+        if face.switched { Image(systemName: "checkmark").accessibilityHidden(true) }
+        Text(face.switched ? "Switched" : "Switch side")
+      }
+      .foregroundStyle(palette.chipGlyph)
+      .frame(maxWidth: .infinity, minHeight: large ? 56 : 46)
+      .background(palette.chipFill, in: Capsule())
+    }
+    .buttonStyle(.plain)
+    .disabled(face.switched)
+    .privacySensitive()
+  }
+
+  private func stop(_ kind: FeedTimerKind) -> some View {
+    Button(intent: StopFeedTimerIntent(sessionID: face.sessionID)) {
+      HStack(spacing: 10) {
+        RoundedRectangle(cornerRadius: 3).frame(width: 12, height: 12)
+        Text("Stop")
+      }
+      .foregroundStyle(palette.stopLabel)
+      .frame(width: large ? 112 : 128)
+      .frame(minHeight: large ? 56 : 46)
+      .background(palette.stopFill, in: Capsule())
+    }
+    .buttonStyle(.plain)
+    .accessibilityLabel(Text(kind.stopLabel))
+    .privacySensitive()
+  }
+}

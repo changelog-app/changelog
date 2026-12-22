@@ -23,7 +23,9 @@
     var body: some View {
       let updated = QAHooks.date(.now)
       Group {
-        if UserDefaults.standard.bool(forKey: "qaLockWidgets") {
+        if let board = UserDefaults.standard.string(forKey: "qaLiveActivity") {
+          QALiveActivity(board: board)
+        } else if UserDefaults.standard.bool(forKey: "qaLockWidgets") {
           QALockWidgetFaces(now: updated, light: appearance == "light")
         } else if UserDefaults.standard.bool(forKey: "qaLockCareTimes") {
           lockTour(updated)

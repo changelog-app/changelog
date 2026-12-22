@@ -89,7 +89,7 @@ class CiPathsTests(unittest.TestCase):
         self.assertEqual(skip({compare: [{"status": "ahead", "files": docs[0]}]}, **group), "skip=true")
         self.assertEqual(skip({compare: [{"status": "ahead", "files": docs[0] * 150}]}, **group), "skip=false")
         self.assertEqual(skip({compare: [{"status": "diverged", "files": docs[0]}]}, **group), "skip=false")
-        self.assertEqual(self.run_mode("skip", {}, **pr), ["skip=false", "widgets=true", "test_areas=FailedSave,LogSheets,Timers,Today", "screens_areas=Backup,DayLine,Practice,Settings,Timeline",
+        self.assertEqual(self.run_mode("skip", {}, **pr), ["skip=false", "widgets=true", "test_areas=FailedSave,LiveActivity,LogSheets,Timers,Today", "screens_areas=Backup,DayLine,Practice,Settings,Timeline",
                                                           "screens=true", "timer=true"])  # API error.
 
     def test_pr_rounds_capture_changed_areas_and_widgets_only_for_widget_paths(self):
@@ -99,6 +99,8 @@ class CiPathsTests(unittest.TestCase):
                 (["App/QuickLogStore.swift"], "all", False), (["App/Gone.swift", "App/SettingsView.swift"], "all", False),
                 (["AppTests/SettingsTests.swift", "Packages/Core/Tests/CoreTests/A.swift", "docs/a.md"], "none", False),
                 (["Widgets/ChangelogWidget.swift"], "none", True), (["Shared/MinuteText.swift"], "Today", True),
+                (["Widgets/FeedTimerLiveActivity.swift"], "LiveActivity", True),
+                (["Shared/FeedTimerFaces.swift"], "LiveActivity", True),
                 (["Packages/Core/Sources/Core/DurationText.swift"], "LogSheets,Settings,Timeline,Today", True),
                 (["App/QALockWidgetFaces.swift"], "none", True), (["App/QAHooks.swift"], "all", True),
                 (["App/QAPracticeWidget.swift"], "none", True),
@@ -124,7 +126,7 @@ class CiPathsTests(unittest.TestCase):
         # Balance (#491 round 4: 54 min of UI tests on ci-ios-test): SCREENS_AREAS run on ci-ios-screens.
         self.assertEqual(self.run_mode("skip", files, **pr), ["skip=false", "widgets=false", "test_areas=none",
                                                              "screens_areas=Backup,Settings", "screens=true", "timer=false"])
-        self.assertEqual(ci_paths.shares("all"), ("FailedSave,LogSheets,Timers,Today",
+        self.assertEqual(ci_paths.shares("all"), ("FailedSave,LiveActivity,LogSheets,Timers,Today",
                                                   "Backup,DayLine,Practice,Settings,Timeline"))
         self.assertEqual(ci_paths.shares("Today,Zoo,Timeline", {}), ("Today,Zoo", "Timeline"))
         self.assertEqual(ci_paths.shares("none"), ("none", "none"))
@@ -132,6 +134,9 @@ class CiPathsTests(unittest.TestCase):
             self.assertEqual(self.run_mode("skip", files, **pr), ["skip=false", "widgets=false", "test_areas=all",
                                                                  "screens_areas=all", "screens=true", "timer=false"])
         # #288 feed-timer evidence: its own path-gated job.
+        for path in ("App/FeedTimerIntents.swift", "App/QuickLogStore+TimerActions.swift",
+                     "Shared/FeedTimerFaces.swift", "Widgets/FeedTimerLiveActivity.swift"):
+            self.assertIn(path, ci_paths.TIMER)
         self.assertEqual(self.run_mode("skip", {"pulls/7/files": [[{"filename": "QATour/FeedTimerTour.swift"}]]}, **pr),
                          ["skip=false", "widgets=false", "test_areas=none", "screens_areas=none", "screens=false",
                           "timer=true"])

@@ -1,0 +1,56 @@
+import Core
+import Foundation
+
+enum FeedTimerAction {
+  case stop, switchSide
+
+  enum Outcome: Equatable { case ignored, openToday, saved }
+
+  func matches(_ event: CareEvent, sessionID: UUID) -> Bool {
+    switch (self, event.kind) {
+    case (.stop, .nursingStop(let id)), (.stop, .pumpStop(let id)),
+      (.switchSide, .nursingSwitch(let id, _)):
+      id == sessionID
+    default: false
+    }
+  }
+}
+
+extension QuickLogStore {
+  private static var switching = Set<UUID>()
+
+  func performTimerAction(
+    _ action: FeedTimerAction, attributes: FeedTimerAttributes,
+    enabled: () -> Bool, switched: () async -> Void
+  ) async -> FeedTimerAction.Outcome {
+    guard enabled(), let id = UUID(uuidString: attributes.sessionID) else { return .ignored }
+    guard UUID(uuidString: attributes.byID) == id, !syncEnabled else { return .openToday }
+    guard phase != .working, !Task.isCancelled else { return .ignored }
+    if action == .switchSide, !Self.switching.insert(id).inserted { return .ignored }
+    defer { if action == .switchSide { Self.switching.remove(id) } }
+
+    // Retry replays and validates on the journal actor. Refreshing first could
+    // confirm a failed read-back and then switch a second time.
+    if let pending = failures.first(where: { action.matches($0, sessionID: id) }) {
+      guard await retry(pending.id) else { return .ignored }
+    } else {
+      await refresh()
+      guard phase == .ready, enabled(), !Task.isCancelled,
+        let timer = timeline.session(id), timer.end == nil
+      else { return .ignored }
+      let kind: CareEvent.Kind
+      switch action {
+      case .stop:
+        kind = timer.kind == .nursing ? .nursingStop(startID: id) : .pumpStop(startID: id)
+      case .switchSide:
+        guard timer.kind == .nursing else { return .ignored }
+        let next = FeedText.sideAction(current: timer.side?.rawValue)
+        guard next != .set else { return .openToday }
+        kind = .nursingSwitch(startID: id, side: next == .switchLeft ? .left : .right)
+      }
+      guard await save(kind) else { return .ignored }
+    }
+    if action == .switchSide, !Task.isCancelled { await switched() }
+    return .saved
+  }
+}

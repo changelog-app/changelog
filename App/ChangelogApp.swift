@@ -259,7 +259,9 @@ struct PebbleRoot: View {
       announceSync(from: previous, to: status)
     }
     .onChange(of: store.failedCount) { announceFailedSave() }
-    .task(id: store.savedCount) { await showSavedBanner() }
+    .task(id: scenePhase == .active ? store.savedCount : nil) {
+      if scenePhase == .active { await showSavedBanner() }
+    }
     .onChange(of: store.banner) { announceBannerFailure() }
   }
 }

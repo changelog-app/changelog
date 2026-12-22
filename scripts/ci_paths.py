@@ -43,14 +43,14 @@ TRIGGERS = (
 APP = ("App/", "Widgets/", "Shared/", "Packages/", "Config/", "project.yml", "Package.resolved",
        "scripts/install-xcodegen.sh", "scripts/testflight-upload.sh")
 PR_FILES_CAP, COMPARE_CAP = 3000, 300
-# Paths no light/dark screen area renders: unit tests run on every round; widget code has its own shard.
+# Skip unclaimed paths here: unit tests run on every round; widgets have their own shard.
 NO_AREA = ("AppTests/", "Packages/Core/Tests/", "QATour/", "Widgets/",
            "App/QALockWidgetFaces.swift", "App/QAPracticeWidget.swift", "QuickLogUITests/WidgetScreenshotTests.swift",
            "QuickLogUITests/HomeWidgetEvidence.swift")
 # Widget capture inputs: every widget target source (tests/test_ci_paths.py pins project.yml), Core widget snapshot
 # and day-line models, widget test code, and the build and capture plumbing.
 WIDGETS = ("Widgets/", "Shared/", "App/SyntheticWidget.swift", "App/QAHooks.swift", "App/QALockWidgetFaces.swift",
-           "App/QAPracticeWidget.swift",
+           "App/QAPracticeWidget.swift", "App/FeedTimerIntents.swift",
            "App/Pebble/PebbleTokens.swift",
            "App/Pebble/PebbleWidgetTokens.swift", "App/QuickLogIntent.swift", "App/OpenQuickLogIntents.swift",
            "App/Assets.xcassets/", "Packages/Core/Sources/Core/WidgetSnapshot.swift",
@@ -62,6 +62,7 @@ WIDGETS = ("Widgets/", "Shared/", "App/SyntheticWidget.swift", "App/QAHooks.swif
            "scripts/app-group.sh")
 # #288 feed-timer capture inputs: the path-gated ci-ios-timer job.
 TIMER = ("App/FeedTimers.swift", "App/FeedTimerPlan.swift", "Shared/FeedTimerAttributes.swift",
+         "App/FeedTimerIntents.swift", "App/QuickLogStore+TimerActions.swift", "Shared/FeedTimerFaces.swift",
          "Widgets/FeedTimerLiveActivity.swift", "QATour/FeedTimerTour.swift", "scripts/capture-feed-timer.sh",
          "scripts/ocr-lines.swift")
 SETS = Path(__file__).resolve().parent / "screenshot-sets"
@@ -110,10 +111,12 @@ def areas(paths, claims=None):
         return "all"
     found = set()
     for path in paths:
-        if not touches([path]) or hit(path, NO_AREA):
+        if not touches([path]):
             continue
         owners = {area for area, own in claims.items() if hit(path, own)}
         if not owners:
+            if hit(path, NO_AREA):
+                continue
             return "all"
         found |= owners
     return ",".join(sorted(found)) or "none"
