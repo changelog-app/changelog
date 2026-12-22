@@ -33,6 +33,7 @@ struct WidgetProviderTests {
 
   enum RefreshRace: CaseIterable {
     case switchLog, signedOut, removed, pending, synced, unreadable, revoked, unchanged
+    case partner, failedFetch, secondSave
   }
 
   @Test(arguments: RefreshRace.allCases)
@@ -40,31 +41,34 @@ struct WidgetProviderTests {
     let member = CareWidgetFile.Member(user: UUID(), log: UUID(), join: UUID())
     let selected = Mutex<CareWidgetFile.Selection?>(
       .init(mode: .membershipPractice, member: member))
-    let endpoint = try #require(URL(string: "https://example.invalid/functions/v1/widget-summary"))
-    let access = WidgetCredentials.Access(
-      device: UUID(), user: member.user, log: member.log, join: member.join, endpoint: endpoint,
-      key: Data(repeating: 0, count: 32))
+    let access = try widgetAccess(member)
     let previous = WidgetSnapshot(
       practiceRunningFeedStart: nil, lastFeedStart: nil, lastDiaper: now - 60,
       generatedAt: now - 60)
     let saved = WidgetSnapshot(
-      practiceRunningFeedStart: nil, lastFeedStart: now, lastDiaper: nil, generatedAt: now)
+      practiceRunningFeedStart: nil, lastFeedStart: now, lastDiaper: now - 60, generatedAt: now)
     let local = Mutex<CareWidgetFile.Fallback?>(
       .init(member: member, snapshot: previous, hasPendingUploads: false))
-    let fetched = Mutex(false)
+    let fetches = Mutex(0)
     let sources = CareWidgetProvider.Sources(
       selection: { selected.withLock { $0 } },
-      access: { race == .revoked && fetched.withLock { $0 } ? nil : access },
+      access: { race == .revoked && fetches.withLock { $0 > 0 } ? nil : access },
       fallback: { scope in
         #expect(scope == member)
-        if (race == .unreadable || race == .revoked) && fetched.withLock({ $0 }) {
+        if (race == .unreadable || race == .revoked) && fetches.withLock({ $0 > 0 }) {
           throw CocoaError(.fileReadNoPermission)
         }
         return local.withLock { $0 }
       },
       fetch: { url, key in
-        #expect(url == endpoint && key == access.key)
-        fetched.withLock { $0 = true }
+        #expect(url == access.endpoint && key == access.key)
+        let attempt = fetches.withLock { count in
+          count += 1
+          return count
+        }
+        if attempt > 1 {
+          return try Self.followUp(race, local: local, member: member, snapshot: previous)
+        }
         switch race {
         case .switchLog:
           selected.withLock { $0?.member = .init(user: member.user, log: UUID(), join: UUID()) }
@@ -72,39 +76,70 @@ struct WidgetProviderTests {
           selected.withLock { $0 = nil }
         case .removed:
           local.withLock { $0 = nil }
-        case .pending, .synced:
+        case .pending, .synced, .partner, .failedFetch, .secondSave:
           local.withLock {
             $0 = .init(member: member, snapshot: saved, hasPendingUploads: race == .pending)
           }
         case .unreadable, .revoked, .unchanged: break
         }
-        let json =
-          #"{"last_feed_at_ms":null,"last_diaper_at_ms":null,"nursing_since_ms":null,"updated_at_ms":3}"#
-        return try JSONDecoder().decode(PracticeWidgetTimes.self, from: Data(json.utf8))
+        return try Self.practiceReply(failed: race == .failedFetch)
       })
-    let result = await CareWidgetProvider(sources: sources) {
+    let result = await refreshedPractice(sources)
+    let retried = [.pending, .synced, .partner, .failedFetch, .secondSave].contains(race)
+    #expect(fetches.withLock { $0 } == (retried ? 2 : 1))
+    checkRefresh(result, race: race, previous: previous, saved: saved)
+  }
+
+  private func widgetAccess(_ member: CareWidgetFile.Member) throws -> WidgetCredentials.Access {
+    let endpoint = try #require(URL(string: "https://example.invalid/functions/v1/widget-summary"))
+    return WidgetCredentials.Access(
+      device: UUID(), user: member.user, log: member.log, join: member.join, endpoint: endpoint,
+      key: Data(repeating: 0, count: 32))
+  }
+
+  private func refreshedPractice(_ sources: CareWidgetProvider.Sources) async -> CareWidgetEntry {
+    await CareWidgetProvider(sources: sources) {
       Issue.record("Membership request opened the real snapshot")
       return nil
     }.refreshedEntry(isPreview: false)
-    checkRefresh(result, race: race, previous: previous, saved: saved)
+  }
+
+  private static func followUp(
+    _ race: RefreshRace, local: borrowing Mutex<CareWidgetFile.Fallback?>,
+    member: CareWidgetFile.Member, snapshot: WidgetSnapshot
+  ) throws -> PracticeWidgetTimes {
+    if race == .secondSave {
+      local.withLock { $0 = .init(member: member, snapshot: snapshot, hasPendingUploads: false) }
+    }
+    return try practiceReply(
+      partnerDiaper: race == .partner ? snapshot.generatedAt + 120 : nil,
+      failed: race == .synced || race == .failedFetch)
+  }
+
+  private static func practiceReply(
+    partnerDiaper: Date? = nil, failed: Bool
+  ) throws -> PracticeWidgetTimes {
+    if failed { throw URLError(.timedOut) }
+    let updated = partnerDiaper.map { Int64($0.timeIntervalSince1970 * 1000) }
+    let json =
+      #"{"last_feed_at_ms":null,"last_diaper_at_ms":\#(updated.map { String($0) } ?? "null"),"#
+      + #""nursing_since_ms":null,"updated_at_ms":\#(updated ?? 3)}"#
+    return try JSONDecoder().decode(PracticeWidgetTimes.self, from: Data(json.utf8))
   }
 
   private func checkRefresh(
     _ result: CareWidgetEntry, race: RefreshRace, previous: WidgetSnapshot, saved: WidgetSnapshot
   ) {
     switch race {
-    case .pending, .synced:
+    case .pending, .synced, .failedFetch:
       #expect(result.content.snapshot == saved)
-    case .unreadable:
+    case .secondSave:
       #expect(result.content.snapshot == previous)
+    case .partner:
+      #expect(result.content.snapshot?.lastDiaper == saved.generatedAt + 60)
     case .unchanged:
       #expect(result.isEmptyPractice)
-    case .removed, .revoked:
-      guard case .practiceUnavailable = result.content else {
-        Issue.record("Cleared fallback must not be restored")
-        return
-      }
-    case .switchLog, .signedOut:
+    case .switchLog, .signedOut, .removed, .unreadable, .revoked:
       guard case .unavailable = result.content else {
         Issue.record("Changed enrollment must not display the previous enrollment's times")
         return

@@ -45,11 +45,12 @@ APP = ("App/", "Widgets/", "Shared/", "Packages/", "Config/", "project.yml", "Pa
 PR_FILES_CAP, COMPARE_CAP = 3000, 300
 # Paths no light/dark screen area renders: unit tests run on every round; widget code has its own shard.
 NO_AREA = ("AppTests/", "Packages/Core/Tests/", "QATour/", "Widgets/",
-           "App/QALockWidgetFaces.swift", "QuickLogUITests/WidgetScreenshotTests.swift",
+           "App/QALockWidgetFaces.swift", "App/QAPracticeWidget.swift", "QuickLogUITests/WidgetScreenshotTests.swift",
            "QuickLogUITests/HomeWidgetEvidence.swift")
 # Widget capture inputs: every widget target source (tests/test_ci_paths.py pins project.yml), Core widget snapshot
 # and day-line models, widget test code, and the build and capture plumbing.
 WIDGETS = ("Widgets/", "Shared/", "App/SyntheticWidget.swift", "App/QAHooks.swift", "App/QALockWidgetFaces.swift",
+           "App/QAPracticeWidget.swift",
            "App/Pebble/PebbleTokens.swift",
            "App/Pebble/PebbleWidgetTokens.swift", "App/QuickLogIntent.swift", "App/OpenQuickLogIntents.swift",
            "App/Assets.xcassets/", "Packages/Core/Sources/Core/WidgetSnapshot.swift",
