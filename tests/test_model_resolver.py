@@ -61,10 +61,12 @@ class ResolverTests(unittest.TestCase):
             run = lambda *args: subprocess.run(  # noqa: E731
                 ["ruby", f"{root}/scripts/factory/models.rb", f"{tmp}/.github/factory/models.yml", *args],
                 capture_output=True, text=True)
+            # The daily bump edits the live models.yml, so expected pins come from the copy, never a literal.
+            opus = json.loads(run("--families").stdout)["opus"]
             self.assertEqual(run("--set", json.dumps({"astra": "gpt-9.1-astra"})).returncode, 0)
             self.assertEqual(run("--write", tmp).returncode, 0)
             self.assertEqual(run("plan_critic").stdout.strip(), "gpt-9.1-astra")
-            self.assertEqual(run("planner").stdout.strip(), "claude-opus-5.5?effort=high")
+            self.assertEqual(run("planner").stdout.strip(), f"{opus}?effort=high")
             self.assertEqual(run("--check", tmp).returncode, 0)
             with open(f"{tmp}/.github/workflows/factory-planner.md", encoding="utf-8") as text:
                 self.assertEqual(text.read().count("gpt-9.1-astra"), 2)
