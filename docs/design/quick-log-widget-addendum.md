@@ -1,17 +1,17 @@
 # Pebble addendum: Quick log widget
 
-**Approved design: pending.** [#573](https://github.com/changelog-app/changelog/issues/573), round 1 draft.
-Extends [Pebble §11](pebble-spec.md#11-components). Proposes changes to
-[widgets §6](widgets-addendum.md#6-quick-log-360) only. Care times and Today stay unchanged.
+**Approved design:** [Round 1, variant 1](https://github.com/changelog-app/changelog/issues/573#issuecomment-7970808460), 2026-12-22.
+Extends [Pebble §11](pebble-spec.md#11-components). The rules below supersede
+conflicting guidance in [widgets §6](widgets-addendum.md#6-quick-log-360). Care times and Today stay unchanged.
 
 | Synthetic previews | Light | Dark |
 |---|---|---|
-| Edit Widget, both sizes | [Light](mockups/quick-log-widget/r1/edit-light.png) | [Dark](mockups/quick-log-widget/r1/edit-dark.png) |
-| Two and four buttons, Stop, confirmations, privacy | [Light](mockups/quick-log-widget/r1/faces-light.png) | [Dark](mockups/quick-log-widget/r1/faces-dark.png) |
+| Edit Widget, both sizes | <img src="mockups/quick-log-widget/edit-light.png" width="200" alt="Small and medium editors in light mode"> | <img src="mockups/quick-log-widget/edit-dark.png" width="200" alt="Small and medium editors in dark mode"> |
+| Two and four buttons, Stop, confirmations, privacy | <img src="mockups/quick-log-widget/faces-light.png" width="200" alt="Quick log states in light mode"> | <img src="mockups/quick-log-widget/faces-dark.png" width="200" alt="Quick log states in dark mode"> |
 
 ## A. Which buttons?
 
-**Recommend ordered slots per widget.** Long-press Quick log, choose Edit Widget.
+Each widget has its own ordered slots. Long-press Quick log and choose Edit Widget.
 iOS owns the sheet and pickers. The edit board stacks two separate App Intent configurations.
 Small has four positions in reading order. Medium has five numbered buttons.
 Choose Bottle, Wet, Dirty, Nursing or Pump. Today's Diaper supplies Wet and Dirty separately, so neither needs a second tap.
@@ -25,7 +25,7 @@ Choose Bottle, Wet, Dirty, Nursing or Pump. Today's Diaper supplies Wet and Dirt
 
 ## B. Where does Stop go?
 
-**Recommend keeping each selected timer in place.** Start with Today's defaults. While running, show the session glyph and Stop.
+Keep each selected timer in place. Start with Today's defaults. While running, show the session glyph and Stop.
 For an unselected session, append Stop if space permits. Otherwise replace the last non-running action.
 Keep both stops reachable, nursing first when both need space. Restore displaced buttons when sessions end. Never rewrite preferences.
 
@@ -36,12 +36,12 @@ Keep order across rows. Show “Stop nursing” or “Stop pumping” with elaps
 
 ## C. What does a tap save?
 
-**Recommend repeating the last bottle.** The app process reads the most recent valid bottle for the current log at tap time.
+Bottle repeats the last bottle. The app process reads the most recent valid bottle for the current log at tap time.
 Reuse its amount and milk type together, like the radial middle slot. Never guess from a feed total or unit preset.
 Without a usable bottle, open Changelog's Bottle sheet. Save only on submission.
 Wet and Dirty log their own kind immediately. Nursing and Pump start or stop their respective timer.
 
-**Recommend confirmation on the tile** ([Pebble §§14–16](pebble-spec.md#14-copy)).
+Confirm on the tapped tile ([Pebble §§14–16](pebble-spec.md#14-copy)).
 Only after a verified save, keep the glyph and replace Bottle, Wet or Dirty with “Logged”.
 A second verified tap on that action reads “Logged 2”. Count separately per action, not daily totals.
 The board combines independent examples. Keep buttons tappable. Restore labels on the next ordinary refresh.
@@ -49,7 +49,7 @@ Timer changes confirm themselves. No success on failure, cancellation or pending
 
 ## D. What stays private and accessible?
 
-**Recommend transient feedback only.** Keep [ADR 0002](../decisions/0002-storage.md#widget-snapshot) unchanged.
+Keep confirmations transient per [ADR 0002](../decisions/0002-storage.md#widget-snapshot).
 No milk type or confirmation fields in the widget file. No Logged text, counts or spoken confirmations under privacy redaction,
 on the Lock Screen or in StandBy. Keep care data times-only on those last two surfaces.
 Practice and unavailable states keep their existing open-app behavior.
@@ -61,3 +61,7 @@ Use text and glyphs without relying on color.
 Check VoiceOver in slot order. “Log bottle” hints “Repeats the last amount and milk type. If there’s no previous bottle, opens Changelog.”
 Keep the action name and add the value “Logged” or “Logged twice”. Check “Log wet diaper” and “Log dirty diaper” the same way.
 Confirm Stop names the session and elapsed time. Verify redaction clears spoken state too.
+
+## Rejected
+
+- None. The owner approved the only variant in round 1.
