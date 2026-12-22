@@ -2,7 +2,7 @@
   "area": "DayLine",
   "tests": [
     "QuickLogScreenshotTests/testDayLineLight",
-    "QuickLogScreenshotTests/testDayLineNight"
+    "QuickLogScreenshotTests/testDayLineDark"
   ],
   "paths": [
     "App/DayLine.swift",
@@ -12,8 +12,8 @@
   "light": [
     "timeline-light-near-hour"
   ],
-  "night": [
-    "timeline-night-near-hour"
+  "dark": [
+    "timeline-dark-near-hour"
   ],
   "ax": [
     "timeline-ax-near-hour"

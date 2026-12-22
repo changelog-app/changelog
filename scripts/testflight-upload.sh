@@ -68,12 +68,9 @@ cat > "$dir/ExportOptions.plist" <<PLIST
 </dict>
 </plist>
 PLIST
-if ! xcodebuild -exportArchive -archivePath "$archive" \
+xcodebuild -exportArchive -archivePath "$archive" \
   -exportOptionsPlist "$dir/ExportOptions.plist" -exportPath "$dir/export" "${auth[@]}" \
-  2>&1 | tee "$dir/export.log"; then
-  python3 -I scripts/testflight_sync_gate.py export-error < "$dir/export.log"
-  exit 1
-fi
+  2>&1 | tee "$dir/export.log"
 
 shopt -s nullglob
 ipa=("$dir"/export/*.ipa)

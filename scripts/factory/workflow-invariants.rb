@@ -225,7 +225,7 @@ module FactoryWorkflowInvariants
         purge = steps.index { |s| s["run"].to_s.include?('rm -rf "$build/Intermediates.noindex/Changelog.build"') }
         traced = init && steps[init..].find { |s| s["run"].to_s.include?("xcodebuild") }
         raise ArgumentError, "CodeQL cache without full repo recompile" unless id == "build" && purge && init &&
-          purge < init && traced["run"].include?("for target in Changelog ChangelogWidgets ChangelogControls Core; do")
+          purge < init && traced["run"].include?("for target in Changelog ChangelogWidgets Core; do")
       end
       perm = mapping(job.fetch("permissions", {}))
       raise ArgumentError, "invalid permissions" unless (perm.values - %w[none read write]).empty?

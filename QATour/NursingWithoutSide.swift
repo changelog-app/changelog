@@ -19,9 +19,9 @@ extension QATourTests {
       XCTAssertTrue(app.buttons["Right"].exists)
     }
     step("nursing-set-side", flow: "nursing", restore: { self.stopNursing() }, {
-      let side = mode == .night ? "Right" : "Left"
+      let side = mode == .dark ? "Right" : "Left"
       app.buttons[side].tap()
-      expectSidePill(mode == .night ? "Switch to left" : "Switch to right")
+      expectSidePill(mode == .dark ? "Switch to left" : "Switch to right")
       XCTAssertEqual(feed.label, "Nursing, \(side.lowercased()) side")
     })
     step("nursing-last-feed-short", flow: "nursing") {

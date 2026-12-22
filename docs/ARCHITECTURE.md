@@ -3,7 +3,7 @@ Quick log, Timeline, Growth, imports and Siri use one app-private journal. Widge
 [local care summary](decisions/0002-storage.md#widget-snapshot); they cannot read the journal.
 Quick log sends explicit starts, stops and diapers to the app process. The app checks
 real mode, resolves open sessions by kind and uses the same verified commit as Siri.
-Publication reloads both widgets and the nursing control. Bottle requests the Today sheet.
+Publication reloads widgets. Bottle requests the Today sheet.
 Caregiver sync ([ADR 0017](decisions/0017-two-caregiver-sync-supabase.md), [design](sync-design.md)) connects only the membership practice journal to Supabase. The debug demo uses an in-memory transport.
 CodeQL default setup covers actions, python and ruby. Swift: CI job `build`
 nightly on main tip (owner 2026-12-18 Mac budget; `macos-26` + Xcode 26.6: CodeQL can't trace Xcode 27 or analyze Swift 6.4,
@@ -15,7 +15,7 @@ no upload: code scanning rejects advanced CodeQL while default setup is on);
 default-setup autobuild saw only `Packages/Core` (#97). Package outputs come from an
 `actions/cache` entry (key: `Package.resolved` hash + Xcode 26.6, ~0.75–1.5 GB) saved by the
 first traced build; repo targets are purged before `codeql init` and a tripwire fails the job
-if any of Changelog, ChangelogWidgets, ChangelogControls, Core compiled no Swift file (invariant
+if any of Changelog, ChangelogWidgets, Core compiled no Swift file (invariant
 pinned). Traced build 1742 s cold → 1100–1367 s warm, same 16,850 baseline LoC; 17.9 min on 12-19 (50419238343).
 ~10k LoC later the runner stopped answering mid traced build twice (50740704693, 50755060764: cancel unacknowledged
 5 min, log lost): since 2026-12-21 2 compiles at a time (`-jobs 2`), a watchdog logs disk/swap each minute and stops
@@ -32,15 +32,12 @@ flowchart LR
     Person[Caregiver] --> App[SwiftUI app]
     Person --> Siri[Siri and Shortcuts]
     Siri --> Intent[App Intents in app target]
-    Controls[Bottle, nursing and diaper controls] -. background intents .-> Intent
     App --> Save[CareLog commit]
     Intent --> Save
     Save --> Core[Core package]
     Intent -->|Last feed| Core
     Core --> Journal[On-device JSON Lines journal]
     Save -->|Verified care summary| Snapshot[App Group snapshot]
-    Save -->|Verified running state| Flag[App Group nursingRunning Boolean]
-    Flag --> Controls
     Snapshot --> Widget[Home and Lock Screen widgets]
     Core --> PracticeJournal[Separate practice journal]
     PracticeJournal <--> Cloud[Supabase: Postgres RLS, Realtime, Auth, Edge Functions]
@@ -167,7 +164,7 @@ Signing in never shares the real journal. Returning members resume their
 practice log after enrollment checks. The `delete-account` function revokes
 Apple authorization before deleting server data. For device-only erase,
 Core orders the steps; the app supplies the sync drain, Keychain, journal and
-widget operations. Settings and Caregivers both offer erase. It never deletes
+widget operations. Only Settings > Data offers device erase. It never deletes
 a server account or membership. About shows account status. Copy diagnostics includes only the state
 word for the account ([#383 choice A](https://github.com/changelog-app/changelog/issues/383#issuecomment-7824527330)).
 Neither includes an email, Apple subject or account ID.
@@ -181,6 +178,9 @@ nonces, device registrations and activity tokens for that log in one transaction
 With real-data sync off,
 the join flow uses a separate practice journal. Add merges shared lines by
 event ID. Archive keeps a local copy for export outside the active journal.
+The journal checks the confirmed count and dates before writing the receipt.
+On Archive retries it checks again until the file moves. A changed summary
+requires a new choice. The moved file marks the cutoff even when empty.
 Signing out clears the membership cache. Local write receipts stay with the
 journal so signing back in cannot repeat an archive. Recovery requires the
 same membership from the server.
@@ -194,13 +194,10 @@ same membership from the server.
   Other entries can still save. Retry checks the journal before appending.
   [Discard](https://github.com/changelog-app/changelog/issues/262#issuecomment-7750072097) drops the retry immediately; it never appends or undoes a journal entry.
 - `App/Pebble` owns shared [Pebble tokens and styles](design/pebble-spec.md).
-  The root resolves the palette ([ADR 0016](decisions/0016-design-language.md)).
-- Quick log, Siri and controls use the app's `CareLog.commit` read-back path.
-  The controls extension refuses writes and never opens a journal.
-  After each verified save or readable launch, the app writes `nursingRunning`
-  from the journal and calls `ControlCenter.shared.reloadControls(ofKind:)`.
-  An unreadable journal leaves the last Boolean untouched.
-  [ADR 0002](decisions/0002-storage.md#control-center-and-action-button) defines the shared data.
+  The root resolves light or dark from system appearance and local time
+  ([ADR 0016](decisions/0016-design-language.md)). It uses dark from 10 PM to 6 AM
+  and whenever iOS is dark. No stored preference.
+- Quick log, Siri and the Quick log widget use the app's `CareLog.commit` read-back path.
 - Data stays private; examples and tests use synthetic data.
 - Accepted ADRs bind changes unless superseded by a decision.
 
@@ -245,8 +242,8 @@ and eight `widget-face-lock-estimate-{circular,inline}-{around,no-estimate}-{lig
 Own QATour journal, no SpringBoard; retried like area tests (fresh-simulator first launch, #214).
 SwiftUI still exposes leaf texts and images to XCUITest under a face's ignored children:
 hide each leaf, not just the container. It then runs `WidgetScreenshotTests/testSyntheticWidgets`
-once and without retry, after night-AX (whose retry absorbs the #214 first
-launch timeout). Widgets are never placed before it. The shard signs
+once and without retry, after the area tests or widget warm-up.
+Widgets are never placed before it. The shard signs
 the app and widget ad hoc and checks both App Group entitlements before any
 test. Capture all three Home sizes through SpringBoard with
 fresh synthetic data, idle and nursing, in system light and dark. The
@@ -305,56 +302,6 @@ Keep the run link, commit, simulator model and runtime. Missing images stay pend
 partial artifacts and passing in-app tests do not meet the screenshot requirement.
 PR #428’s [reviewed run](https://github.com/changelog-app/changelog/actions/runs/50434718066)
 produced no screenshots. Verification of all four surfaces remains pending on #288.
-
-### Locked-device check for controls
-
-Use an Action-button iPhone and synthetic entries only. Test with no real feed running.
-
-1. In TestFlight, install the internal Changelog build that includes the controls.
-   Note the TestFlight build number and iOS build.
-2. Find Log bottle, Nursing and Log diaper in both the Control Center gallery and
-   **Settings > Action Button > Controls**. Allow Control Center access while locked.
-3. Run each row below on **both surfaces** on iOS 27 (iOS 27 only: owner decision 2026-12-17).
-   Set up the starting state and configure the control, including diaper kind.
-   Note the relevant Timeline rows and times privately. Restart, unlock once, and
-   lock again without opening Changelog. Press once, away from Face ID.
-4. Before unlocking, note any error, prompt, unlock, app launch or toggle refresh.
-   The phone must stay locked, and Changelog must not open or ask for input.
-5. Unlock and open **Timeline**. For a new entry, confirm exactly one new row
-   with the expected kind and a start time matching the press. For a stop,
-   open the existing nursing entry in the editor. Check that kind and start
-   time are unchanged, **Feed has ended** is on, and **End** matches the press.
-   Cancel without saving. Check that no new row appeared. For a no-op, confirm
-   the rows and the relevant entry's end state are unchanged.
-
-| Control and starting state | Expected result |
-| --- | --- |
-| Log bottle | One bottle without an amount |
-| Nursing off, no open feed; request on | One nursing start without a side; toggle refreshes to on |
-| Request on again with that feed still running | No event; same feed stays open |
-| Nursing on, feed running; request off | Existing nursing entry gets an end time; toggle refreshes to off |
-| Request off again with no open feed | No event; no open feed |
-| Wet diaper | One wet diaper |
-| Dirty diaper | One dirty diaper |
-| Mixed diaper | One mixed diaper |
-
-A second press on a refreshed toggle requests the **opposite** value. Run a
-repeat-value row only if the locked surface still shows the stale state needed
-for it: off with a feed running, or on with no feed running. If you cannot
-observe that state, record “repeat not exercised” for that row and surface.
-Do not count a normal toggle as a pass.
-
-Report TestFlight build, OS build, surface, control and result, including any
-error, prompt, unlock or app launch. Do not share timestamps or screenshots.
-Keep [Product](PRODUCT.md) unchecked until the owner reports both
-surface runs passed or overrides the gate. CI does not count as a device pass.
-Intents set the iOS 27 main-process execution target. Run in the
-[extension](https://developer.apple.com/documentation/appintents/configuring-the-runtime-behavior-of-your-app-intents)
-instead, all three refuse writes and report an error. A refusal with no
-Timeline change is a safe failure, not a pass. If any surface confirms this failure,
-stop and file a `needs:decision` issue and a #79 card for #229 plan B.
-A pass elsewhere does not clear the failure
-([#267 choice A](https://github.com/changelog-app/changelog/issues/267#issuecomment-7750070678)).
 
 ## Factory
 
@@ -752,18 +699,17 @@ Owner ideas still use gh-aw sanitized text.
 `CI` runs `ci-core` and `ci-ios` on PRs, merge groups and `main` pushes;
 completion wakes controller. Required `ci-ios` (ubuntu) passes only when macOS
 shards did (coordinator 2026-12-16: PR wall time ≤ 30 min, full coverage; one
-job took 32–38 min, #313 hit 50): `ci-ios-test` (build, unit, light/AX/night
-capture: PR rounds their share of touched areas, the main full suite every area; merge groups compile only) and
-`ci-ios-screens` (PR: Lock Screen face labels for widget paths, its share of touched areas, then widgets; `main` full
-suite: faces, night-AX, dark, then widgets last, since its appearance switch left later launches light; never merge
-groups).
+job took 32–38 min, #313 hit 50). PRs split touched areas across both shards in light and dark.
+`ci-ios-test` builds and runs unit tests; merge groups compile only.
+`ci-ios-screens` adds Lock Screen faces and widgets for widget paths; never runs for merge groups.
+Full suite: test runs every light area including AX5. Both shards split dark areas by PR share.
+Screens also runs faces and dark AX5. Widgets go last; their appearance switch left later launches light.
 PR share (`ci_paths.shares`, `SCREENS_AREAS`): Timeline, Settings, DayLine, Practice, Backup on screens (~28 min),
 the rest on test with unlisted tests (~37 min); one shard held all of them in 54 min (#491 run 50627281217), and 19
 of the last 21 iOS PRs touched every area. With LogSheets on screens: test 48 min, screens 60 (run 50656588382). Balance: with both night tests in
 screens, run 49835436960 took test 15.5 min, screens 27.9; widgets add ~1.5. iOS 27.2 is slower:
 test 48.8 min, screens 40.8 (run 50153075478); timeouts leave room for one retry of the longest capture
-(PR `ci-ios-test` 75 min, `ci-ios-screens` 80: #398 test hit 60:00 and #397 screens 50:03, each in a passing retry.
-Full suite 110 and 100: every area on the test shard, 67–75 min clean; run 50679067605 hit 90 with three retries.)
+(PR `ci-ios-test` 90 min, `ci-ios-screens` 95; full suite 110 and 100 respectively).
 Both run `scripts/ci-ios.sh`. Each pays the ~7–11 min first-boot data
 migration floor (runs 49780087643, 49794305943), so splitting the ~20 min of
 UI capture is the lever; fewer relaunches would save < 2 min (7 launches =
@@ -778,8 +724,8 @@ this app), builds, then boots and tests while migration finishes. Migration besi
 9.3 → 16.7 min (run 50590962621), so step 2 was reverted. Owner 2026-12-15:
 factory/docs-only PRs skip ci-ios: job `paths` (PRs, merge groups) skips it
 when no changed path is in `TRIGGERS` (`scripts/ci_paths.py`: app, widget,
-controls, shared, tests, Core, `project.yml`, `Package.resolved`, `ci.yml`,
-scripts ci-ios runs; pinned by test, grows only); any doubt runs it. PR shards wait
+shared, tests, Core, `project.yml`, `Package.resolved`, `ci.yml`,
+scripts ci-ios runs; pinned by test); any doubt runs it. PR shards wait
 on ubuntu `paths` (retro 2026-12-17: 878 Mac-min/2 days on superseded pushes): 4 min,
 then while Copilot's session still works (≤60 min); a newer push cancels the run
 before any Mac. Session check fails → start. Owner 2026-12-18 Mac budget: then `paths` waits for
@@ -795,19 +741,19 @@ Then merge first (coordinator 2026-12-21, Mac queue; 24 h to 17Z: merge-group sh
 `supabase/`-only PRs skip ci-ios (not in TRIGGERS); `Packages/` runs it.
 Owner test-time plan A (coordinator 2026-12-19, owner-authorized rigor change; UI tests 73 of ~94 Mac-min per round,
 run 50553359416; 24 h: PR screens 1,497 Mac-min, half not green): PR rounds always run unit and app tests; light +
-night capture only for areas whose `paths` changed (`scripts/screenshot-sets/*.json` `area`, `paths`, `tests`;
+dark capture only for areas whose `paths` changed (`scripts/screenshot-sets/*.json` `area`, `paths`, `tests`;
 `ci_paths.areas`). Changed iOS path no area claims (shared app code, `ci.yml`, `ci-ios.sh`, the registry) → every
-area; `NO_AREA` (unit and Core tests, Controls, QATour, widget code) → none. Widget capture only for
+area; `NO_AREA` (unit and Core tests, QATour, widget code) → none. Widget capture only for
 `ci_paths.WIDGETS` (widget target sources, Core widget snapshot and day-line models, widget test code, build and
-capture plumbing). Dark, night
-AX5 and untouched areas: main full suite. Increase Contrast: PR widget warm-up only (owner,
+capture plumbing). Dark AX5 and untouched areas run in the main full suite.
+Increase Contrast: PR widget warm-up only (owner,
 [#79 comment 7904776029](https://github.com/changelog-app/changelog/issues/79#issuecomment-7904776029): ~7 Mac-min a
 full run, no catch in 3 runs). Widgets need a warm simulator (first on a fresh one: 3/3 red on #491, stale
 medium timeline or missed banner; after ~30 min of other UI tests ~1/96): on PRs they follow screens' area share, or
-night-AX, dark and contrast when that share is empty. Owner 2026-12-20 (rigor change; 100 merge groups since 12-16: 7 red,
+dark AX5, screens' dark areas and contrast when that share is empty. Owner 2026-12-20 (rigor change; 100 merge groups since 12-16: 7 red,
 2 real `ci-ios-test` failures, 0 in 48 h): merge groups compile only (`ci-ios-test` = unsigned `build-for-testing` of
 app, widgets and every test target for a generic simulator, no boot, no tests; #470's tested-head skip skips it too).
-Main pushes run `ci-core` + `testflight` only. Full suite (every area and mode, widgets) = ci.yml dispatch
+Main pushes run `ci-core` + `testflight` only. Full suite (every area, AX5, widgets) = ci.yml dispatch
 `suite: full` (title "CI full suite") from the controller's autonomy wake (`autonomy.dispatch_full`, sweep or main CI
 wake; Actions cron is unreliable): ≥2 h after the last full run (≥12 h while `.github/factory/drain.json` exists: owner
 B, [#79 comment 7925401172](https://github.com/changelog-app/changelog/issues/79#issuecomment-7925401172), was 6 h), only when main changed TRIGGERS since it, never while
@@ -815,14 +761,14 @@ one runs; per-shard concurrency keeps one. A due run waits while a PR or merge-g
 6 h past its gap (`FULL_YIELD`; so ≤18 h in drain; it held 0.6–0.7 of 5 Macs while PR shards queued). Red full run → fix idea naming
 the commits since the last green run;
 `testflight` never waits for it.
-Light and night captures run one test per area (coordinator 2026-12-19, step 3; `AreaScreenshotTests.swift`):
-Today (with its AX5 pass), Timeline (corrections, entries, AX entries), Timers, Practice, FailedSave, Settings
-(with Account), DayLine. Seeded areas start from the shared synthetic journal. `ci-ios.sh extract` gathers each
-mode's shots from all its area tests; dark, night-AX and contrast stay one test each.
+Light and dark captures run by area (`AreaScreenshotTests.swift`). Seeded areas share a synthetic journal.
+Set simulator appearance before dark launches and restore light on exit, including failure.
+`ci-ios.sh extract` gathers each pass from its own result bundle: `QuickLog`, `QuickLogDark`,
+`QuickLogDarkAX`, `QuickLogContrast`.
 Fast fail (coordinator 2026-12-19, owner test-time plan step 1): `scripts/xcfail.py` runs every shard test call,
 stops (SIGINT; partial xcresult kept) at a test's last failed attempt (2 with PR retry, else 1) or once the sibling
 shard failed (`actions: read`), and annotates `Fast fail: <test>`; the run ends red at once for repair.
-`ci-ios-test` runs unit targets (CoreAppTests, ControlIntentTests, ControlIntentAppTests) alone first, same build,
+`ci-ios-test` runs CoreAppTests alone first, same build,
 boot and retry: a red unit pass, Swift Testing included, ends the shard in minutes (throughput review 2026-12-21 item 3;
 run 50705471833 printed one at 01:31, UI tests ran to 02:03). Drop the split if green overhead beats the catches.
 Owner drain 2026-12-19: a merge group also skips ci-ios when its PR head (second parent) passed its iOS round
@@ -832,7 +778,7 @@ about half qualified.
 Owner 2026-12-18 (10 of 14 merge-main conflict
 pushes hit `tests/test_ci_ios.py` or `ci-ios.sh`, 2 `qa-tour-steps.json`; each a Mac round): a PR capture set is one
 file `scripts/screenshot-sets/<set>.json` (`area`, mode → exact names; extract merges, rejects unknown modes, bad names,
-names in two sets and a new area without light and night names; fixtures read the same files); QA tour expected steps live in `QATour/steps/<first word of the
+names in two sets and a new area without light and dark names; fixtures read the same files); QA tour expected steps live in `QATour/steps/<first word of the
 step id>.json`. Adding a set or steps edits no shared list.
 TestFlight proof
 (coordinator 2026-12-15): job `proof` finds a merge-group CI run on the same SHA whose `ci-ios` passed (or skipped,
@@ -902,7 +848,7 @@ QA tour: CI job `qa-tour` runs on the nightly main dispatch (backstop for PRs th
 as a required check. Coordinator 2026-12-18 (option B; run 50419238343 stopped at 60 min before the modes): Mac jobs
 `qa-tour-shipped` (shipped flows + tab titles + Release hook check, 80 min: measured 68) and one job per enabled
 mode (`QA_TOUR_PART=modes`, `QA_TOUR_MODES`); ubuntu `qa-tour` merges the artifacts and validates, so its success means
-all passed. Coordinator 2026-12-19: enabled modes light and AX5 (`.github/factory/qa-tour.json`); dark and night
+all passed. Shipped flows run a separate dark pass. Enabled modes: light and AX5 (`.github/factory/qa-tour.json`); dark remains
 paused until the caregiver dialog failures are fixed (light and dark had stopped at the bottle step since 2026-12-16;
 only AX5 ran in full). Validation skips paused-mode steps that did not run; #147's daily QA line names the pause. `scripts/qa-tour.sh` runs target `QATour` on a fresh
 simulator with synthetic entries. `ci-ios` builds the target without running it.

@@ -13,26 +13,9 @@ final class QuickLogScreenshotTests: XCTestCase {
   }
 
   @MainActor
-  func testSyntheticQuickLogDark() throws {
-    let app = try launchWithSyntheticJournal(.dark)
-    try checkDarkAXTray(app)
-    let pages = try captureJournal(app, named: "quick-log-dark", palette: .dark)
-    let entries = try captureEntries(app, mode: "dark", palette: .dark)
-    let estimate = try captureEstimate(
-      app, named: "quick-log-dark-\(pages.count + 1)", palette: .dark)
-    app.terminate()
-    app.launch()
-    let timers = try exerciseConcurrentTimers(app, mode: "dark", palette: .dark)
-    let practice = try capturePractice(app, mode: "dark", palette: .dark)
-    try captureSettings(.dark)
-    let account = try captureAccount(.dark)
-    (pages + [estimate] + entries + timers + practice + account).forEach(add)
-  }
-
-  @MainActor
-  func testSyntheticQuickLogNightAX() throws {
-    try captureNightAX()
-    try captureLogSheets(.night, ax5: true).forEach(add)
+  func testSyntheticQuickLogDarkAX() throws {
+    try captureDarkAX()
+    try captureLogSheets(.dark, ax5: true).forEach(add)
   }
 
   @MainActor
@@ -81,12 +64,12 @@ final class QuickLogScreenshotTests: XCTestCase {
     // Publish the batch only after all captures succeed so XCTest retries do not duplicate evidence.
     let light = try captureIncreasedContrastEstimate(
       .light, named: "quick-log-contrast-light-1", rgb: 0x62513C)
-    let night = try captureIncreasedContrastEstimate(
-      .night, named: "quick-log-contrast-night-1", rgb: 0xB47C45)
-    let accounts = try [Palette.light, .dark, .night].flatMap {
+    let dark = try captureIncreasedContrastEstimate(
+      .dark, named: "quick-log-contrast-dark-1", rgb: 0xC2B29C)
+    let accounts = try [Palette.light, .dark].flatMap {
       try captureIncreasedContrastDelete($0)
     }
-    ([light, night] + accounts).forEach(add)
+    ([light, dark] + accounts).forEach(add)
   }
 
   @MainActor
@@ -291,7 +274,6 @@ extension QuickLogScreenshotTests {
     case .light: XCTAssertGreaterThan(red, 180, "\(name) missing light background (red \(red))")
     case .dark:
       XCTAssertTrue((12...60).contains(red), "\(name) missing dark background (red \(red))")
-    case .night: XCTAssertLessThan(red, 8, "\(name) missing black night background (red \(red))")
     }
     let attachment = XCTAttachment(screenshot: screenshot)
     attachment.name = name

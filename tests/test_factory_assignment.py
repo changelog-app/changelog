@@ -246,7 +246,7 @@ class AssignmentTests(unittest.TestCase):
         excluded = {
             "sync": (setup({1: [tour], 2: [tour]}, title={2: "Sync caregiver feed"}), grants),
             "data": (setup({1: [tour], 2: [tour, "Packages/Core/Sources/Core/Journal.swift"]}), grants),
-            "signing": (setup({1: [tour], 2: [tour, "Shared/CareWidgets.entitlements"]}), grants),
+            "signing": (setup({1: [tour], 2: [tour, "Widgets/ChangelogWidgets.entitlements"]}), grants),
             "sensitive or decided": (setup({1: [tour], 2: [tour]}),
                                      grants | {2: {"role": "implementer_sensitive", "plan": 102, "receipt": 5}}),
             "not small": (setup({1: [tour], 2: [tour]}, risk={2: "medium"}), grants),

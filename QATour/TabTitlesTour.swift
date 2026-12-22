@@ -33,22 +33,20 @@ final class TabTitlesTour: XCTestCase {
   func testEvidence() throws {
     let tour = try QATour()
     let before = ProcessInfo.processInfo.environment["QA_TOUR_TAB_TITLES_CAPTURE_ONLY"] == "1"
-    for mode in ["light", "night"] {
-      tour.launch(mode, journal: Self.journal, hour: "12")
-      for tab in Tab.allCases {
-        tour.step("tab-title-\(tab.rawValue.lowercased())", audit: true, flow: Self.flow) {
-          tour.note = (before ? "Base capture; inline checks disabled. " : "") + Self.voiceOver
-          if tab == .today && !before {
-            try tour.require(tour.tab(tab.rawValue))
-            let labels = tour.app.tabBars.buttons.allElementsBoundByIndex.map(\.label)
-            try tour.check(labels == Tab.allCases.map(\.rawValue), "Unexpected tab bar: \(labels)")
-          }
-          try select(tab, in: tour)
-          try assertTitle(tab.rawValue, on: tab, in: tour, before: before)
+    tour.launch(tour.appearance, journal: Self.journal, hour: "12")
+    for tab in Tab.allCases {
+      tour.step("tab-title-\(tab.rawValue.lowercased())", audit: true, flow: Self.flow) {
+        tour.note = (before ? "Base capture; inline checks disabled. " : "") + Self.voiceOver
+        if tab == .today && !before {
+          try tour.require(tour.tab(tab.rawValue))
+          let labels = tour.app.tabBars.buttons.allElementsBoundByIndex.map(\.label)
+          try tour.check(labels == Tab.allCases.map(\.rawValue), "Unexpected tab bar: \(labels)")
         }
+        try select(tab, in: tour)
+        try assertTitle(tab.rawValue, on: tab, in: tour, before: before)
       }
     }
-
+    guard tour.appearance == "light" else { return try tour.finish() }
     tour.launch("ax5", journal: Self.journal, hour: "12")
     tour.step("tab-title-today", audit: true, flow: Self.flow) {
       let width = tour.app.frame.width
@@ -87,16 +85,6 @@ final class TabTitlesTour: XCTestCase {
   }
 
   @MainActor
-  func testDarkTitleColor() throws {
-    let tour = try QATour()
-    tour.launch("dark", journal: Self.journal, hour: "12")
-    for tab in Tab.allCases {
-      try select(tab, in: tour)
-      try assertTitle(tab.rawValue, on: tab, in: tour, before: false, geometry: false)
-    }
-  }
-
-  @MainActor
   private func assertAX5(_ tour: QATour) throws {
     try tour.requireProbe("ax5=true")
   }
@@ -109,7 +97,7 @@ final class TabTitlesTour: XCTestCase {
 
   @MainActor
   private func assertTitle(
-    _ label: String, on tab: Tab, in tour: QATour, before: Bool, geometry: Bool = true
+    _ label: String, on tab: Tab, in tour: QATour, before: Bool
   ) throws {
     let bar = tour.app.navigationBars[label]
     let title = bar.staticTexts[label]
@@ -139,9 +127,7 @@ final class TabTitlesTour: XCTestCase {
     }
     let pixels = try TabTitlePixels(screen: tour.app.frame)
     try pixels.assertTextPrimary(in: titleFrame, mode: tour.mode, title: label, tour: tour)
-    if geometry {
-      try assertGaps(tab, around: cards, below: barFrame, pixels: pixels, tour: tour)
-    }
+    try assertGaps(tab, around: cards, below: barFrame, pixels: pixels, tour: tour)
   }
 
   @MainActor

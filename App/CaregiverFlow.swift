@@ -178,9 +178,7 @@ final class CaregiverFlow {
     try check(scope)
     guard let membership else {
       if let old = cached ?? record {
-        guard try await scope.client.membership(logID: old.logID) == .none else {
-          throw MembershipError.unavailable
-        }
+        try await verifyEnded(scope, old)
         try check(scope)
         try await endSharing(scope, old)
         return true
@@ -233,10 +231,23 @@ extension CaregiverFlow {
     try check(scope)
     if let receipt {
       value.choice = receipt.choice
+      value.summary = receipt.summary
       value.completed = receipt.completed
     } else if saved.completed {
       value.choice = nil
+      value.summary = nil
       value.completed = false
+    }
+    if !value.completed, value.choice != nil {
+      do {
+        try await journal.checkJoinHistory(
+          logID: value.logID, joinID: value.joinID, summary: value.summary)
+        try check(scope)
+      } catch let change as JoinHistoryChanged {
+        let cleared = try requestChoice(scope, value, change.latest)
+        try await refreshRoster(scope, cleared)
+        return
+      }
     }
     if saved != value { try scope.file.write(value) }
     record = value

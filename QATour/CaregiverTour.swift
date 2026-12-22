@@ -14,7 +14,6 @@ extension QATourTests {
       interruptedUpgrade(mode)
     case .dark:
       ownerInvite(mode: mode)
-    case .night:
       joinInvite(mode: mode, archive: true)
     case .ax5:
       ownerInvite(mode: mode)
@@ -71,7 +70,7 @@ extension QATourTests {
   private func syncStatus(at mode: Mode) {
     launchCaregivers(
       mode, role: "owner", extra: ["-qaSyncOutage", "YES", "-qaSharingStatus", "failed"])
-    let captureHome = mode == .light || mode == .night
+    let captureHome = mode != .ax5
     if captureHome { caregiverHome() }
     step("caregiver-sync-outage", flow: "caregivers") {
       if !captureHome { openCaregivers() }
@@ -217,7 +216,9 @@ extension QATourTests {
       XCTAssertTrue(element("caregiverOwner").waitForExistence(timeout: 5))
     }
   }
+}
 
+extension QATourTests {
   @MainActor
   func launchCaregivers(
     _ mode: Mode, role: String, journal: UUID = UUID(), signedOut: Bool = false,
@@ -238,9 +239,7 @@ extension QATourTests {
     pressSettingsRow("settingsCaregivers")
     XCTAssertTrue(app.navigationBars["Caregivers"].waitForExistence(timeout: 5))
   }
-}
 
-extension QATourTests {
   @MainActor
   private func sameAccount(_ mode: Mode) {
     launchCaregivers(mode, role: "join", extra: ["-qaSameAccount", "YES"])
@@ -273,16 +272,37 @@ extension QATourTests {
       XCTAssertEqual(submit.label, "Join log")
       XCTAssertFalse(element("caregiverMemberPeer").exists)
       press(submit)
-      let summary = element("caregiverSummary")
-      XCTAssertTrue(summary.waitForExistence(timeout: 5))
-      for word in ["132 entries", "Jan 3", "Jan 5"] {
-        XCTAssertTrue(summary.label.contains(word), "Practice history summary missing \(word)")
-      }
-      XCTAssertTrue(app.buttons["caregiverAdd"].exists)
-      XCTAssertTrue(app.buttons["caregiverArchive"].exists)
+      requireJoinChoice()
     }
     if archive { interruptArchive(mode, journal: journal) }
     finishJoin(archive: archive)
+  }
+
+  @MainActor
+  func requireJoinChoice(count: Int = 132) {
+    requireJoinSummary(count: count)
+    let add = app.buttons["caregiverAdd"]
+    let archive = app.buttons["caregiverArchive"]
+    XCTAssertEqual(add.label, "Add to the log")
+    XCTAssertEqual(
+      add.value as? String, "Keep samples in your practice timeline. Earlier samples stay local.")
+    XCTAssertEqual(archive.label, "Archive on this iPhone")
+    XCTAssertEqual(
+      archive.value as? String, "Keep for export only. These won’t appear in the timeline.")
+    XCTAssertLessThan(element("caregiverSummary").frame.minY, add.frame.minY)
+    XCTAssertLessThan(add.frame.minY, archive.frame.minY)
+    XCTAssertFalse(app.buttons["caregiverResume"].exists)
+  }
+
+  @MainActor
+  private func requireJoinSummary(count: Int) {
+    let summary = element("caregiverSummary")
+    XCTAssertTrue(summary.waitForExistence(timeout: 10))
+    XCTAssertEqual(summary.label, "\(count) practice entries · Jan 3 to Jan 5")
+    let status = element("caregiverSharingStatus").value as? String
+    XCTAssertTrue(status?.contains("You joined. Sync hasn’t started.") == true)
+    XCTAssertFalse(status?.contains("Last synced") == true)
+    XCTAssertFalse(app.buttons["erase-phone"].exists)
   }
 
   @MainActor
@@ -298,7 +318,9 @@ extension QATourTests {
       openCaregivers()
       let choice = element("caregiverResumeChoice")
       XCTAssertTrue(choice.waitForExistence(timeout: 5))
-      XCTAssertEqual(choice.label, "Finish archiving your entries.")
+      requireJoinSummary(count: 132)
+      XCTAssertEqual(choice.label, "Archive on this iPhone")
+      XCTAssertEqual(app.buttons["caregiverResume"].label, "Continue")
       XCTAssertFalse(app.buttons["caregiverAdd"].exists)
       XCTAssertFalse(app.buttons["caregiverArchive"].exists)
     }

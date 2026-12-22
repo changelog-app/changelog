@@ -5,8 +5,7 @@
   ],
   "paused": {
     "modes": [
-      "dark",
-      "night"
+      "dark"
     ],
     "until": 450,
     "why": "text size change closes Settings mid-tour"

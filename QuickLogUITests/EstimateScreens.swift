@@ -14,14 +14,14 @@ extension QuickLogScreenshotTests {
     for (state, reason) in states {
       try captureDetailsState(state, reason: reason, palette: palette)
     }
-    if palette == .night {
-      let axApp = try launchEstimateDetails("band", palette: .night, ax5: true)
+    if palette == .dark {
+      let axApp = try launchEstimateDetails("band", palette: .dark, ax5: true)
       defer { axApp.terminate() }
       tapWhenEnabled(try revealEstimate(in: axApp))
       XCTAssertTrue(
         axApp.navigationBars["Next feed estimate"].waitForExistence(timeout: Self.busyTimeout))
       XCTAssertFalse(element("estimateGapStrip", in: axApp).exists)
-      addEstimateScreenshot(axApp, named: "estimate-night-details-ax5")
+      addEstimateScreenshot(axApp, named: "estimate-dark-details-ax5")
     }
 
     let off = try launchEstimateDetails("off", palette: palette)

@@ -15,7 +15,7 @@ extension QuickLogScreenshotTests {
       ]
     }
     let app = try launchOnFreshSimulator(palette, arguments: arguments)
-    let mode = ax5 ? (palette == .night ? "night-ax" : "ax") : palette.rawValue
+    let mode = ax5 ? (palette == .dark ? "dark-ax" : "ax") : palette.rawValue
     let toolbar = app.buttons["logAnything"]
     let picker = app.buttons["logPicker.bottle"]
     var shots: [XCTAttachment] = []

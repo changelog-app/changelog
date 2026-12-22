@@ -2,7 +2,7 @@
   "area": "Timeline",
   "tests": [
     "QuickLogScreenshotTests/testTimelineLight",
-    "QuickLogScreenshotTests/testTimelineNight",
+    "QuickLogScreenshotTests/testTimelineDark",
     "QuickLogScreenshotTests/testTimelineNoteCanBeEditedAndRemoved",
     "QuickLogScreenshotTests/testMeasurementSaveRejectsFiniteInputOutsideBaseUnitRange"
   ],

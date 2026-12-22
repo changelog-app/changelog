@@ -37,12 +37,11 @@ struct ShortcutEnvironment {
   }
 
   func saveVerified(
-    _ kind: CareEvent.Kind, label: String, noun: String, at date: Date = .now,
-    includeStartTime: Bool = true
+    _ kind: CareEvent.Kind, label: String, noun: String, at date: Date = .now
   ) async throws -> String {
     var result = await commitVerified(kind, at: date)
     if case .alreadyStopped = result {
-      // Siri and control replies keep their copy; the "already stopped" banner lands in idea 5.
+      // Siri replies keep their copy; the "already stopped" banner lands in idea 5.
       let summary = try? await Core.Summary(events: journal.load())
       let open = if case .pumpStop = kind { summary?.openPump } else { summary?.openNursing }
       result = open == nil ? .notRunning : .feedChanged
@@ -53,9 +52,7 @@ struct ShortcutEnvironment {
     case (.pumpStart, .alreadyRunning): "Pumping is already running."
     case (.pumpStart, _), (.pump, _): throw CareIntentError(message: Self.saveFailed)
     case (_, .alreadyRunning(let start)):
-      includeStartTime
-        ? "A feed is already running, started \(start.date.formatted(date: .omitted, time: .shortened))."
-        : "A feed is already running."
+      "A feed is already running, started \(start.date.formatted(date: .omitted, time: .shortened))."
     case (_, .notRunning): "No feed is running."
     case (_, .feedChanged), (_, .alreadyStopped):
       "The running feed changed. Open Changelog to check."

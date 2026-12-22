@@ -4,7 +4,6 @@ import SwiftUI
 struct RadialOverlay: View {
   let radial: RadialInteraction
   @Environment(\.pebblePalette) private var palette
-  @Environment(\.pebbleMode) private var mode
   @Environment(\.scenePhase) private var scenePhase
   @Environment(\.colorSchemeContrast) private var contrast
   @Environment(\.accessibilityReduceMotion) private var reduceMotion
@@ -60,30 +59,27 @@ struct RadialOverlay: View {
       if scenePhase == .active, let state = presentation {
         palette.radialScrim.ignoresSafeArea()
         if contrast == .increased {
-          palette.background.opacity(mode == .night ? 0.68 : 0.408).ignoresSafeArea()
+          palette.background.opacity(0.408).ignoresSafeArea()
         }
         heldButton(state, offset: offset)
         RadialFan(state: state, offset: offset, frame: frame)
           .transition(
-            mode == .night
-              ? .identity
-              : .asymmetric(
-                insertion: reduceMotion
-                  ? .opacity
-                  : .opacity.combined(
-                    with: .scale(
-                      scale: 0.6,
-                      anchor: UnitPoint(
-                        x: (state.layout.origin.x + offset.x) / max(1, frame.width),
-                        y: (state.layout.origin.y + offset.y) / max(1, frame.height)))),
-                removal: .opacity))
+            .asymmetric(
+              insertion: reduceMotion
+                ? .opacity
+                : .opacity.combined(
+                  with: .scale(
+                    scale: 0.6,
+                    anchor: UnitPoint(
+                      x: (state.layout.origin.x + offset.x) / max(1, frame.width),
+                      y: (state.layout.origin.y + offset.y) / max(1, frame.height)))),
+              removal: .opacity))
       }
     }
     .frame(maxWidth: .infinity, maxHeight: .infinity)
   }
 
   private var openCloseAnimation: Animation? {
-    if mode == .night { return nil }
     if reduceMotion { return .easeOut(duration: 0.12) }
     return presentation != nil
       ? .spring(response: 0.28, dampingFraction: 0.82) : .easeOut(duration: 0.18)
@@ -119,7 +115,6 @@ private struct RadialFan: View {
   let offset: CGPoint
   let frame: CGRect
   @Environment(\.pebblePalette) private var palette
-  @Environment(\.pebbleMode) private var mode
   @Environment(\.colorSchemeContrast) private var contrast
   @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
@@ -149,7 +144,7 @@ private struct RadialFan: View {
     }
     .frame(maxWidth: .infinity, maxHeight: .infinity)
     .animation(
-      mode.isStill(reduceMotion: reduceMotion) ? nil : .easeOut(duration: 0.12), value: hit)
+      reduceMotion ? nil : .easeOut(duration: 0.12), value: hit)
   }
 
   private func primarySegment(at index: Int) -> some View {

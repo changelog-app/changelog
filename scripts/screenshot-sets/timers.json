@@ -2,7 +2,7 @@
   "area": "Timers",
   "tests": [
     "QuickLogScreenshotTests/testTimersLight",
-    "QuickLogScreenshotTests/testTimersNight",
+    "QuickLogScreenshotTests/testTimersDark",
     "QuickLogScreenshotTests/testPumpStopBannerKeepsEstimateAboveTray",
     "TimerFailureTests/testTimerControlsPreserveFailedDiaperUntilRetry"
   ],

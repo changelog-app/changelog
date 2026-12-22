@@ -35,7 +35,7 @@ private final class PracticeJournals: @unchecked Sendable {
 
 public enum JoinChoice: String, Codable, Sendable { case add, archive }
 
-public struct JoinSummary: Equatable, Sendable {
+public struct JoinSummary: Codable, Equatable, Sendable {
   public let count: Int
   public let firstDay: Date?
   public let lastDay: Date?
@@ -48,14 +48,19 @@ public struct JoinSummary: Equatable, Sendable {
   }
 }
 
+public struct JoinHistoryChanged: Error {
+  public let latest: JoinSummary
+}
+
 public struct JoinReceipt: Codable, Sendable {
   enum CodingKeys: String, CodingKey {
-    case logID, choice, conflictCount
+    case logID, choice, conflictCount, summary
     case completed = "complete"
   }
 
   let logID: UUID
   public let choice: JoinChoice
+  public let summary: JoinSummary?
   public let completed: Bool
   public let conflictCount: Int?
 }
@@ -134,21 +139,43 @@ extension Journal {
     return receipt
   }
 
+  /// Add can change the count during merge. Archive starts only once the file has moved.
+  @discardableResult
+  public func checkJoinHistory(
+    logID: UUID, joinID: UUID, summary: JoinSummary?
+  ) throws -> JoinReceipt? {
+    let receipt = try joinReceipt(logID: logID, joinID: joinID)
+    if let receipt {
+      if receipt.completed || (receipt.choice == .add && receipt.summary != nil) { return receipt }
+      if receipt.choice == .archive, try verifiedSidecar(archiveURL(joinID)) != nil {
+        return receipt
+      }
+    }
+    let latest = try joinSummary()
+    let confirmed = receipt == nil ? summary : receipt?.summary
+    guard confirmed == latest else {
+      if receipt != nil { try FileManager.default.removeItem(at: receiptURL(joinID)) }
+      throw JoinHistoryChanged(latest: latest)
+    }
+    return receipt
+  }
+
   /// Call only after server approval and explicit choice. Never sends a line.
   /// Moving the verified source to its final archive name is the durable cutoff: a retry
   /// can neither archive a second time nor mistake newly saved entries for pre-join history.
   @discardableResult
   public func finishJoin(
-    logID: UUID, joinID: UUID, choice: JoinChoice, lines: [String]
+    logID: UUID, joinID: UUID, choice: JoinChoice, summary: JoinSummary?, lines: [String]
   ) throws -> Int? {
     try prepareSharing()
     guard lines.allSatisfy({ Self.remoteID($0) != nil }) else { throw JournalError.corrupted }
     let receiptURL = receiptURL(joinID)
-    let previous = try joinReceipt(logID: logID, joinID: joinID)
+    let previous = try checkJoinHistory(logID: logID, joinID: joinID, summary: summary)
     if let previous, previous.choice != choice { throw JournalError.restoreConflict }
     if previous == nil {
       try record(
-        JoinReceipt(logID: logID, choice: choice, completed: false, conflictCount: nil),
+        JoinReceipt(
+          logID: logID, choice: choice, summary: summary, completed: false, conflictCount: nil),
         at: receiptURL)
     }
     if previous?.completed != true {
@@ -161,7 +188,9 @@ extension Journal {
     if let previous, previous.completed { return previous.conflictCount }
     let conflicts = choice == .add ? merged.conflictCount : nil
     try record(
-      JoinReceipt(logID: logID, choice: choice, completed: true, conflictCount: conflicts),
+      JoinReceipt(
+        logID: logID, choice: choice, summary: previous?.summary ?? summary, completed: true,
+        conflictCount: conflicts),
       at: receiptURL)
     return conflicts
   }
@@ -188,9 +217,12 @@ extension Journal {
     try requireSharing()
     guard try existingSharingDirectory() else { return [] }
     let names = try FileManager.default.contentsOfDirectory(atPath: sharingDirectory.path)
-    return names.sorted().compactMap { name in
-      guard name.hasPrefix("archive-"), name.hasSuffix(".jsonl") else { return nil }
-      return UUID(uuidString: String(name.dropFirst("archive-".count).dropLast(".jsonl".count)))
+    return try names.sorted().compactMap { name in
+      guard name.hasPrefix("archive-"), name.hasSuffix(".jsonl"),
+        let id = UUID(uuidString: String(name.dropFirst("archive-".count).dropLast(".jsonl".count)))
+      else { return nil }
+      let attributes = try FileManager.default.attributesOfItem(atPath: archiveURL(id).path)
+      return (attributes[.size] as? NSNumber)?.intValue == 0 ? nil : id
     }
   }
 

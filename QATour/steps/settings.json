@@ -23,15 +23,8 @@
   "light:settings-open",
   "light:settings-text-size",
   "light:settings-time-shortcuts",
-  "night:settings",
-  "night:settings-about",
-  "night:settings-automatic",
-  "night:settings-customize",
-  "night:settings-erase-cleared",
-  "night:settings-erase-data",
-  "night:settings-erase-dialog",
-  "night:settings-erase-result",
-  "night:settings-log-buttons",
-  "night:settings-night-on",
-  "night:settings-time-shortcuts"
+  "dark:settings-automatic",
+  "dark:settings-customize",
+  "dark:settings-log-buttons",
+  "dark:settings-time-shortcuts"
 ]

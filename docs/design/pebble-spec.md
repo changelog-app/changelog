@@ -16,7 +16,7 @@ Target: iPhone only, iOS 27 or later, SwiftUI, Liquid Glass system bars. All siz
 ## 1. Principles
 
 1. **Raised means you can press it. Recessed means it is a record.** Buttons, the Switch pill and banners are raised. The running-feed card, the record tray and timeline rows are recessed.
-2. **Soft by day, flat at night.** Light mode has depth and a faint grain. Dark mode has depth and no grain. Night has no shadows or grain: controls get a thin outline, and records get a slightly lighter fill.
+2. **Depth in both modes.** Only light mode has a faint grain.
 3. **What is happening now comes first.** A running feed is the first thing on Today and on Timeline. The next-feed estimate comes after it, never before.
 4. **One Stop per screen, low in reach.** On Today it is the middle log button. On every other tab it is in the bottom accessory, above the tab bar.
 5. **Words over color.** Who logged an entry, sync state and estimates are always written out. Color never carries meaning alone.
@@ -25,76 +25,55 @@ Target: iPhone only, iOS 27 or later, SwiftUI, Liquid Glass system bars. All siz
 
 ## 2. Modes
 
-There are three palettes:
+Resolve appearance at the app root using local time and system appearance ([ADR 0016](../decisions/0016-design-language.md)).
 
 | Mode | When | Notes |
 |---|---|---|
-| `light` | System light appearance, night off | Depth and grain |
-| `dark` | System dark appearance, night off | Depth, no grain |
-| `night` | Night palette active | App-owned. Flat, warm amber on black |
+| `light` | System light, 06:00 inclusive to 22:00 exclusive | Depth and grain |
+| `dark` | System dark at any hour, or system light from 22:00 until 06:00 | Depth, no grain |
 
-Set Night palette in Changelog's [Settings](#settings) › Display.
-Choose **Off**, **On** or **Automatic** (default). Automatic runs from
-10:00 PM to 6:00 AM local time. Keep `@AppStorage("nightPalette")`.
-
-Resolve the mode once at the root and pass it down:
-
-```swift
-enum PebbleMode { case light, dark, night }
-
-// At the root view:
-@Environment(\.colorScheme) private var colorScheme
-@AppStorage("nightPalette") private var nightSetting = NightSetting.automatic
-// nightActive = nightSetting == .on || (nightSetting == .automatic && (hour >= 22 || hour < 6))
-// mode = nightActive ? .night : (colorScheme == .dark ? .dark : .light)
-// Apply .preferredColorScheme(nightActive ? .dark : nil) so sheets, keyboards and menus are dark at night.
-// Inject: .environment(\.pebbleMode, mode) and .environment(\.pebblePalette, Pebble.palette(for: mode))
-```
-
-Re-check Automatic every minute, for example with `TimelineView(.everyMinute)` at the root.
-
-The night palette can't change the status bar, widgets or Control Center. It applies to app content only.
+Switch automatically, including while open. Keep sheets and menus consistent with the app.
+No appearance setting. Widgets and Control Center follow iOS. “Tonight” and day-line bands still start at 8 PM.
 
 ## 3. Color
 
-Names match `pebble-tokens.json > color`. Build a `PebblePalette` struct with one instance per mode. Don't put these colors in the asset catalog's Any/Dark slots, because night is a third mode.
+Names match `pebble-tokens.json > color`. Use one `PebblePalette` instance per mode.
 
-| Token | Light | Dark | Night | Use |
-|---|---|---|---|---|
-| `background` | `#F6EBD9` | `#1A150F` | `#000000` | Screen background |
-| `surfaceRaised` | `#FFF8EC` | `#272018` | `#000000` | Raised surfaces: Switch pill, banners, nav buttons |
-| `surfaceRecessed` | `#EEDFC6` | `#120E09` | `#140D06` | Running card, record tray, Timeline running row |
-| `textPrimary` | `#2E2418` | `#F5EADB` | `#E8A15E` | Titles, values |
-| `textSecondary` | `#62513C` | `#C2B29C` | `#B47C45` | Subtitles, status, times, section headers |
-| `separator` | `#E0CEAF` | `#362D22` | `#26190C` | Row separators inside trays |
-| `timer` | `#643B0D` | `#F2B565` | `#F0AC68` | Today timer digits |
-| `chipFill` | `#F2DAB0` | `#3A2C18` | `#1F1409` | Glyph chip background |
-| `chipGlyph` | `#6B3F0E` | `#F2B565` | `#E8A15E` | Glyph inside chips |
-| `logButtonFill` | `#FFF8EC` | `#272018` | `#000000` | Bottle, Nursing, Diaper buttons |
-| `logButtonLabel` | `#2E2418` | `#F5EADB` | `#E8A15E` | Their labels |
-| `logButtonGlyph` | `#8E5212` | `#F2B565` | `#E8A15E` | Their glyphs |
-| `stopFill` | `#9A4C1C` | `#F2B565` | `#2C1B0B` | Stop button and accessory Stop |
-| `stopLabel` | `#FFFFFF` | `#2A1A06` | `#F0AC68` | Stop label and glyph |
-| `estimateOutline` | `#957F62` | `#756650` | `#7C5634` | Dashed estimate outline (Increase Contrast: `textSecondary`); accessory Start outline |
-| `tabInactive` | `#62513C` | `#C2B29C` | `#A87244` | Tab labels (mockup) |
-| `tabSelected` | `#2E2418` | `#F5EADB` | `#E8A15E` | Tab tint |
+| Token | Light | Dark | Use |
+|---|---|---|---|
+| `background` | `#F6EBD9` | `#1A150F` | Screen background |
+| `surfaceRaised` | `#FFF8EC` | `#272018` | Raised surfaces: Switch pill, banners, nav buttons |
+| `surfaceRecessed` | `#EEDFC6` | `#120E09` | Running card, record tray, Timeline running row |
+| `textPrimary` | `#2E2418` | `#F5EADB` | Titles, values |
+| `textSecondary` | `#62513C` | `#C2B29C` | Subtitles, status, times, section headers |
+| `separator` | `#E0CEAF` | `#362D22` | Row separators inside trays |
+| `timer` | `#643B0D` | `#F2B565` | Today timer digits |
+| `chipFill` | `#F2DAB0` | `#3A2C18` | Glyph chip background |
+| `chipGlyph` | `#6B3F0E` | `#F2B565` | Glyph inside chips |
+| `logButtonFill` | `#FFF8EC` | `#272018` | Bottle, Nursing, Diaper buttons |
+| `logButtonLabel` | `#2E2418` | `#F5EADB` | Their labels |
+| `logButtonGlyph` | `#8E5212` | `#F2B565` | Their glyphs |
+| `stopFill` | `#9A4C1C` | `#F2B565` | Stop button and accessory Stop |
+| `stopLabel` | `#FFFFFF` | `#2A1A06` | Stop label and glyph |
+| `estimateOutline` | `#957F62` | `#756650` | Dashed estimate outline (Increase Contrast: `textSecondary`); accessory Start outline |
+| `tabInactive` | `#62513C` | `#C2B29C` | Tab labels (mockup) |
+| `tabSelected` | `#2E2418` | `#F5EADB` | Tab tint |
 
 Other colors:
-- The Delete account confirmation uses `stopLabel` on `stopFill` at both contrast settings, with the Stop outline at night.
+- The Delete account confirmation uses `stopLabel` on `stopFill` at both contrast settings.
 - `tabSelectedFill` is the selected-tab highlight used in the mockups. With the native tab bar, set only `.tint(palette.tabSelected)` and let the system draw the selection.
 - `mockGlassBar` is how the mockups fake the Liquid Glass bar. Use the native bar.
-- `controlOutline` (night only, `#7F5227`) is the 1.5 pt outline drawn inside every raised control at night.
 - Warm shadow color, light mode only: `#5A3C28`, used at the opacities listed in section 4.
 
 ## 4. Depth
 
 ### Recipes per mode
 
-| Style | Light | Dark | Night |
-|---|---|---|---|
-| Raised (buttons, Switch pill, banner, nav buttons) | Fill `surfaceRaised`, or `logButtonFill` / `stopFill`. Top inner highlight: white 85%, 1 pt. Drop shadow `#5A3C28` 14%, y 6, radius 7. Drop shadow `#5A3C28` 10%, y 1, radius 1 | Same fills. Top inner highlight: white 7%, 1 pt. Drop shadow black 45%, y 8, radius 9 | Fill as listed, plus `controlOutline` stroke 1.5 pt inside the shape. No shadow |
-| Raised, pressed | Scale 0.97. Shadows replaced by one drop shadow `#5A3C28` 12%, y 2, radius 2 | Scale 0.97. Drop shadow black 35%, y 2, radius 2 | No scale. Opacity 0.7 |
-| Recessed (running card, tray, timeline running row) | Fill `surfaceRecessed`. Inner shadow `#5A3C28` 14%, y 2, radius 2.5. Inner highlight white 60%, y -1, radius 0 | Fill `surfaceRecessed`. Inner shadow black 50%, y 2, radius 3 | Fill `surfaceRecessed` only. No outline |
+| Style | Light | Dark |
+|---|---|---|
+| Raised (buttons, Switch pill, banner, nav buttons) | Fill `surfaceRaised`, or `logButtonFill` / `stopFill`. Top inner highlight: white 85%, 1 pt. Drop shadow `#5A3C28` 14%, y 6, radius 7. Drop shadow `#5A3C28` 10%, y 1, radius 1 | Same fills. Top inner highlight: white 7%, 1 pt. Drop shadow black 45%, y 8, radius 9 |
+| Raised, pressed | Scale 0.97. Shadows replaced by one drop shadow `#5A3C28` 12%, y 2, radius 2 | Scale 0.97. Drop shadow black 35%, y 2, radius 2 |
+| Recessed (running card, tray, timeline running row) | Fill `surfaceRecessed`. Inner shadow `#5A3C28` 14%, y 2, radius 2.5. Inner highlight white 60%, y -1, radius 0 | Fill `surfaceRecessed`. Inner shadow black 50%, y 2, radius 3 |
 
 Shadow radii above are SwiftUI `radius` values. The tokens also list the CSS blur, which is about twice the SwiftUI radius.
 
@@ -116,10 +95,6 @@ shape.fill(palette.surfaceRaised)
         LinearGradient(colors: [.white.opacity(0.85), .clear],
                        startPoint: .top, endPoint: UnitPoint(x: 0.5, y: 0.15)),
         lineWidth: 1))
-
-// Raised, night
-shape.fill(palette.logButtonFill)
-    .overlay(shape.strokeBorder(palette.controlOutline, lineWidth: 1.5))
 ```
 
 `ShapeStyle.shadow(.inner(...))` requires iOS 16 or later, so it is available. Wrap these in two view modifiers, `.pebbleRaised(radius:)` and `.pebbleRecessed(radius:)`, that switch on `pebbleMode`.
@@ -135,7 +110,7 @@ Performance: depth must not redraw every second. Keep the ticking timer text out
       .overlay(Image("PebbleGrain").resizable(resizingMode: .tile))
       .ignoresSafeArea()
   ```
-- Off in dark and night modes, and off when Reduce Transparency or Increase Contrast is on.
+- Off in dark mode or when Reduce Transparency or Increase Contrast is on.
 
 ## 6. Type
 
@@ -415,7 +390,7 @@ confirmation. Use the active Pebble palette throughout.
 - Each button is at least 106 × 106 (about a third of the width minus gaps), well above 44.
 
 ### Stop
-- The same component as the log buttons, with `stopFill` and `stopLabel`. Raised in light and dark, outlined at night.
+- The same component as the log buttons, with `stopFill` and `stopLabel`. Raised in both modes.
 - VoiceOver label "Stop nursing", hint "Ends and saves the feed".
 - Tapping Stop ends the feed at the tap time, writes it locally, then shows the saved banner. There is no confirmation dialog; the entry can be edited later.
 
@@ -438,7 +413,7 @@ confirmation. Use the active Pebble palette throughout.
 - Attach `.tabViewBottomAccessory { ... }` to the `TabView`.
 - Content: two equal capsules, 46 tall, 8 apart, with 7 pt inner padding:
   - "Switch to right" (outlined).
-  - "Stop nursing" (`stopFill`, `stopLabel`, `stop.fill` glyph). At night it also gets the `controlOutline` stroke.
+  - "Stop nursing" (`stopFill`, `stopLabel`, `stop.fill` glyph).
 - Set `.tabBarMinimizeBehavior(.never)` while a feed is running, so the accessory stays above the tab bar instead of moving inline.
 - If your SDK shows an empty accessory when there is no content, use `.safeAreaInset(edge: .bottom)` on those tab roots instead.
 
@@ -466,8 +441,7 @@ confirmation. Use the active Pebble palette throughout.
 ### Tab bar
 - Native `TabView` with the `Tab` API: Today, Timeline and Growth.
   The Today gear opens Settings ([#345](https://github.com/changelog-app/changelog/issues/345)).
-- `.tint(palette.tabSelected)`. At night, set inactive icons and labels to `tabInactive` (`#A87244`) in all tab item layouts, for both standard and scroll-edge appearances. Restore both appearances when leaving night. Keep the native glass background.
-- iOS 26 Liquid Glass ignores `unselectedItemTintColor` and normal-state appearance colours. Unselected items keep system vibrancy, near-white over the night background. #300 measured 3600 near-white pixels in Timeline and Growth, unchanged across image swap, glyph tint and appearance. The night tab check covers app-drawn pixels: the selected item is amber, and the bar outside unselected items has no near-white.
+- Use `.tint(palette.tabSelected)`. Keep native glass and system styling for inactive tabs.
 
 ### Home Screen widget
 Care times uses the [12-hour day line](widgets-addendum.md#5-care-times-per-family)
@@ -494,9 +468,9 @@ No feed or diaper kind, side, amounts, totals or names. The estimate stays dashe
 | What | How |
 |---|---|
 | Press (light, dark) | `.scaleEffect(isPressed ? 0.97 : 1)` and pressed shadows, `.animation(.spring(response: 0.4, dampingFraction: 0.85), value: isPressed)` |
-| Press (night, or Reduce Motion on) | No scale. `.opacity(isPressed ? 0.7 : 1)`, `.easeOut(duration: 0.12)` |
-| Timer digits | `.contentTransition(.numericText(countsDown: false))` with `.animation(.default, value: seconds)`; no animation at night or with Reduce Motion |
-| Today banner in and out | Opacity transition, `.spring(response: 0.4, dampingFraction: 0.9)`; no animation at night or with Reduce Motion. |
+| Press (Reduce Motion on) | No scale. `.opacity(isPressed ? 0.7 : 1)`, `.easeOut(duration: 0.12)` |
+| Timer digits | `.contentTransition(.numericText(countsDown: false))` with `.animation(.default, value: seconds)`; no animation with Reduce Motion |
+| Today banner in and out | Opacity transition, `.spring(response: 0.4, dampingFraction: 0.9)`; no animation with Reduce Motion. |
 | New Timeline row | `.transition(.opacity.combined(with: .move(edge: .top)))`, 0.25 s |
 | Partner's entry arriving | Same as a new row, with no other highlight |
 
@@ -507,7 +481,7 @@ Read Reduce Motion with `@Environment(\.accessibilityReduceMotion)`.
 | Event | SwiftUI | UIKit equivalent |
 |---|---|---|
 | Press a log button, Switch or Stop | None | None |
-| Save committed (any entry, also at night) | `.sensoryFeedback(.success, trigger: savedCount)` | `UINotificationFeedbackGenerator().notificationOccurred(.success)` |
+| Save committed (any entry, both modes) | `.sensoryFeedback(.success, trigger: savedCount)` | `UINotificationFeedbackGenerator().notificationOccurred(.success)` |
 | Save failed | `.sensoryFeedback(.warning, trigger: failedCount)` | `UINotificationFeedbackGenerator().notificationOccurred(.warning)` |
 | Partner's entry synced in | None | None |
 
@@ -574,24 +548,21 @@ Voice: plain, short and calm. No exclamation marks. Never cute about the baby, a
 
 Measured with the WCAG 2.x formula on the token colors. Targets are this product's: 7:1 for primary text and running timers, 4.5:1 for other text, and 3:1 for outlines and glyphs that carry meaning.
 
-| Pair | Target | Light | Dark | Night |
-|---|---|---|---|---|
-| Primary text on background | 7:1 | 12.9 | 15.3 | 9.7 |
-| Primary text on recessed | 7:1 | 11.6 | 16.2 | 8.9 |
-| Secondary text on background | 4.5:1 | 6.4 | 8.8 | 5.9 |
-| Secondary text on recessed | 4.5:1 | 5.8 | 9.3 | 5.4 |
-| Running timer on recessed card | 7:1 | 7.4 | 10.6 | 9.9 |
-| Chip glyph on chip | 3:1 | 6.6 | 7.5 | 8.3 |
-| Log button label | 4.5:1 | 14.4 | 13.5 | 9.7 |
-| Log button glyph | 3:1 | 5.9 | 8.9 | 9.7 |
-| Stop or Delete account label on Stop fill | 4.5:1 | 6.1 | 9.3 | 8.5 |
-| Estimate outline on background | 3:1 | 3.2 | 3.3 | 3.2 |
-| Inactive tab label on mock glass bar | 4.5:1 | 7.2 | 7.7 | 4.9 |
-| Night control outline on background | 3:1 | n/a | n/a | 3.1 |
+| Pair | Target | Light | Dark |
+|---|---|---|---|
+| Primary text on background | 7:1 | 12.9 | 15.3 |
+| Primary text on recessed | 7:1 | 11.6 | 16.2 |
+| Secondary text on background | 4.5:1 | 6.4 | 8.8 |
+| Secondary text on recessed | 4.5:1 | 5.8 | 9.3 |
+| Running timer on recessed card | 7:1 | 7.4 | 10.6 |
+| Chip glyph on chip | 3:1 | 6.6 | 7.5 |
+| Log button label | 4.5:1 | 14.4 | 13.5 |
+| Log button glyph | 3:1 | 5.9 | 8.9 |
+| Stop or Delete account label on Stop fill | 4.5:1 | 6.1 | 9.3 |
+| Estimate outline on background | 3:1 | 3.2 | 3.3 |
+| Inactive tab label on mock glass bar | 4.5:1 | 7.2 | 7.7 |
 
-Use `tabInactive` for unselected glyphs and labels at night where the system honours it (not iOS 26 Liquid Glass, see Tab bar). Check contrast and glare on the native bar.
-
-These are ratios, not a glare test. Check the night palette on a real phone at low brightness, including a cold launch.
+Check tab visibility and selected tint in both modes. Check glare on a real phone at low brightness, including a cold launch.
 
 ### Targets
 - 44 × 44 minimum everywhere.
@@ -624,14 +595,13 @@ All text uses text styles. At accessibility sizes (`dynamicTypeSize.isAccessibil
 - **Reduce Transparency** (`accessibilityReduceTransparency`): turn grain off. The system handles the glass bars.
 - **Increase Contrast** (`colorSchemeContrast == .increased`):
   - Grain off.
-  - Night `controlOutline` width 2.
   - Estimate outline uses `textSecondary`.
   - Light-mode recessed surfaces get a 1 pt `separator` stroke.
 - **Reduce Motion:** see section 12.
 
 ## 16. Behavior rules that affect the design
 
-- **Saving:** the app, Siri, Action button, Control Center and Quick log widget use the same save function. Care times is read-only. Quick log refreshes after verification without a banner. In the app, the banner and success haptic fire only after the save returns success. On failure, keep the entry, show the failed banner and play the warning haptic.
+- **Saving:** the app, Siri, App Shortcuts on the Action button and Quick log widget use the same save function. Care times is read-only. Quick log refreshes after verification without a banner. In the app, the banner and success haptic fire only after the save returns success. On failure, keep the entry, show the failed banner and play the warning haptic.
 - **Sync states,** always in words:
   - "Synced" (or "All entries synced, 1min ago").
   - "Waiting to sync".
@@ -650,12 +620,12 @@ All text uses text styles. At accessibility sizes (`dynamicTypeSize.isAccessibil
   local band, weight that band's median twice and the overall median once.
   Bands start at 06:00, 17:00 and 21:00. Keep "around" even after the time
   passes. No countdown or notifications.
-- **Night palette:** see section 2. It changes colors, depth and press motion, never journal data.
 
 ## 17. Mockups
 
 All are iPhone 17 Pro size (402 × 874 pt) rendered at 3x, and all use the same synthetic data.
-Mockups predate inline tab titles. Follow the spec.
+Mockups predate inline tab titles. All `night` mockups here and in addenda show the retired palette.
+Use them for layout history only. Follow §§2–4 for current colors and depth; omit Settings › Display.
 
 | File | Shows |
 |---|---|

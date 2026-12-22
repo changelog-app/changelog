@@ -90,7 +90,7 @@ the `factory:critic-skipped` label, which Factory status shows.
 When an idea changes what people see and no merged design covers it, the
 planner labels it `design:needed`. You or the coordinator can add that label
 too. A designer then posts rounds on the idea: pictures of each variant in
-light and night, numbered, with what changed. Decisions gets a short ping per
+light and dark, numbered, with what changed. Decisions gets a short ping per
 round; answer on the idea, not on Decisions.
 
 Reply in your own words, for example "I like 2, make three more with a blue
@@ -240,10 +240,9 @@ on `main` fails and names the setting it needs.
    iOS, bundle ID `com.kivarsha.changelog`, name Changelog, any SKU. If the
    bundle ID isn't offered, register it first under **Certificates,
    Identifiers & Profiles > Identifiers**. In the same place, register the
-   widget bundle ID `com.kivarsha.changelog.widgets`, the controls bundle ID
-   `com.kivarsha.changelog.controls`, and the App Group
-   `group.com.kivarsha.changelog`. Enable **App Groups** on all three App IDs
-   and assign that group to each. TestFlight needs all three to sign the build.
+   widget bundle ID `com.kivarsha.changelog.widgets` and the App Group
+   `group.com.kivarsha.changelog`. Enable **App Groups** on both App IDs
+   and assign that group to each.
 3. Create the signing key under **Users and Access > Integrations > App
    Store Connect API > Team Keys** with the **Admin** role. Apple only lets
    Account Holder or Admin use
