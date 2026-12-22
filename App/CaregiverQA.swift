@@ -267,6 +267,14 @@
       try await phone.deleteLog(logID: logID)
     }
 
+    func endedPracticeLogs() async throws -> [EndedPracticeLog] {
+      try await phone.endedPracticeLogs()
+    }
+
+    func deleteEndedPracticeLog(logID: UUID) async throws {
+      try await phone.deleteEndedPracticeLog(logID: logID)
+    }
+
     func membership(logID: UUID) async throws -> MembershipStatus {
       let status = try await phone.membership(logID: logID)
       // Revoke immediately after a successful read. Only a later check can see the removal.

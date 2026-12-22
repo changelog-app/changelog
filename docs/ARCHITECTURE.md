@@ -175,6 +175,11 @@ registers its own recovery nonce under the same membership. Even a second
 owner device must choose Add or Archive before upload. Leave and Remove use
 the `leave_or_remove` policy. Foreign keys delete all the member's recovery
 nonces, device registrations and activity tokens for that log in one transaction.
+The practice switch follows `liveMembership`. Partner Off confirms Leave. Owner Off
+confirms `end_sharing`, which keeps the server log. Recheck the device enrollment
+after an exit attempt. Remove also checks the target join ID against the refreshed roster.
+Manage sharing queries ended practice logs by owner and deletes only the confirmed ID.
+The phone keeps no list of ended logs on disk.
 With real-data sync off,
 the join flow uses a separate practice journal. Add merges shared lines by
 event ID. Archive keeps a local copy for export outside the active journal.

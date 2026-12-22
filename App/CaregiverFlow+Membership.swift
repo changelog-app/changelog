@@ -26,7 +26,7 @@ extension CaregiverFlow {
   }
 
   enum Exit {
-    case leave, delete
+    case leave, end, delete
     case remove(PendingCaregiver)
   }
 
@@ -122,30 +122,43 @@ extension CaregiverFlow {
   func confirm(_ action: Exit, enrollment: UUID) async {
     await run("Couldn’t update sharing. Refresh to check it.") {
       let scope = try self.scope()
-      guard let record = self.record, record.joinID == enrollment else {
+      guard let record = self.record, record.joinID == enrollment,
+        self.binding(scope, record) != self.endedMembership, self.disconnectingUser != scope.user
+      else {
         throw MembershipError.forbidden
       }
+      // An RPC can commit before its reply is lost. Only recovery determines the outcome.
       switch (action, self.page) {
       case (.leave, .choice), (.leave, .resuming), (.leave, .joined):
         guard !self.isOwner else { throw MembershipError.forbidden }
-        try await scope.client.leave(logID: record.logID, joinID: enrollment)
+        try? await scope.client.leave(logID: record.logID, joinID: enrollment)
+      case (.end, .owner) where self.isOwner:
+        try? await scope.client.endSharing(logID: record.logID)
       case (.delete, .owner):
-        try await scope.client.deleteLog(logID: record.logID)
+        try? await scope.client.deleteLog(logID: record.logID)
       case (.remove(let target), .owner)
       where self.roster?.contains(where: { $0.removalTarget == target }) == true:
-        try await scope.client.removeMember(
+        try? await scope.client.removeMember(
           logID: record.logID, userID: target.id, joinID: target.joinID)
-        try self.check(scope)
-        self.roster = nil
-        try await self.refreshRoster(scope, record)
-        return
       default: throw MembershipError.forbidden
       }
-      guard try await scope.client.membership(logID: record.logID) == .none else {
-        throw MembershipError.unavailable
-      }
       try self.check(scope)
-      try await self.endSharing(scope, record)
+      do {
+        try await self.restoreAfterExit(scope)
+      } catch {
+        try self.check(scope)
+        self.membershipFailure = .check(SyncFailure.classify(error))
+        throw error
+      }
+      guard self.record?.logID == record.logID, self.enrollment == enrollment else { return }
+      if case .remove(let target) = action {
+        guard self.isOwner, let roster = self.roster else { throw MembershipError.unavailable }
+        if roster.contains(where: { $0.joinID == target.joinID }) {
+          self.message = "This caregiver still has access. Try again."
+        }
+      } else {
+        self.message = "Sharing is still on. Try again."
+      }
     }
   }
 
@@ -169,33 +182,42 @@ extension CaregiverFlow {
     page = .ended
   }
 
-  func showStatus(_ scope: Scope, _ record: CaregiverMembershipRecord) async throws {
+  func showStatus(
+    _ scope: Scope, _ record: CaregiverMembershipRecord, checkingExit: Bool
+  ) async throws {
     let status = try await scope.client.membership(logID: record.logID)
     try check(scope)
+    if checkingExit && status == .pending { throw MembershipError.unavailable }
     membershipFailure = nil
     isOwner = status == .owner
     switch status {
     case .owner where record.wasOwner == true:
       enableSync(scope, record)
       page = .owner
-      try await refreshRoster(scope, record)
     case .pending:
       roster = nil
       eligibleMembership = nil
       page = .opening
+      return
     case .active, .owner: try await showActive(scope, record)
     case .none:
       try await endSharing(scope, record)
+      return
     }
+    guard let current = self.record else { throw MembershipError.unavailable }
+    try await refreshRoster(scope, current, checkingExit: checkingExit)
   }
 
-  func refreshRoster(_ scope: Scope, _ old: CaregiverMembershipRecord) async throws {
+  func refreshRoster(
+    _ scope: Scope, _ old: CaregiverMembershipRecord, checkingExit: Bool = false
+  ) async throws {
     let start = revision
     let active: [RosterEntry]
     do {
       active = try await scope.client.roster(logID: old.logID)
     } catch {
       try check(scope)
+      if checkingExit { throw error }
       guard revision == start, record == old, endedMembership != binding(scope, old) else { return }
       if eligibleMembership != nil, SyncFailure.classify(error) == .offline {
         membershipFailure = .offlineRoster
@@ -208,7 +230,13 @@ extension CaregiverFlow {
     try check(scope)
     guard revision == start, record == old, endedMembership != binding(scope, old) else { return }
     membershipFailure = nil
-    guard let join = active.first(where: { $0.id == scope.user })?.joinID else {
+    let ownJoin = active.first(where: { $0.id == scope.user })?.joinID
+    if checkingExit {
+      guard ownJoin == old.joinID, !isOwner || active.allSatisfy({ $0.joinID != nil }) else {
+        throw MembershipError.unavailable
+      }
+    }
+    guard let join = ownJoin else {
       roster = nil
       invite = nil
       eligibleMembership = nil
