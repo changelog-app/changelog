@@ -20,6 +20,7 @@ public struct SharingStatus: Equatable, Sendable {
     }
   }
 
+  public let phase: Phase
   public let relationship: String?
   public let health: String
   public let lastSuccess: String
@@ -36,6 +37,7 @@ public struct SharingStatus: Equatable, Sendable {
     phase: Phase, roster: [Member]?, diagnostics: SyncDiagnostics?,
     failure: SyncFailure? = nil, now: Date = Date()
   ) {
+    self.phase = phase
     let report = phase == .active ? diagnostics : nil
     let line = Self.summary(phase, roster, report, failure)
     relationship = line.relationship

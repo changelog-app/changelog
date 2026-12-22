@@ -75,21 +75,76 @@ struct SharingJournalTests {
       }
       let logID = UUID()
       let joinID = UUID()
+      let summary = try await journal.joinSummary()
       let conflicts = try await journal.finishJoin(
-        logID: logID, joinID: joinID, choice: .add, lines: lines)
+        logID: logID, joinID: joinID, choice: .add, summary: summary, lines: lines)
       #expect(conflicts == 1)
       let reopened = Journal(practiceURL: url, readBack: nil)
       #expect(try await reopened.joinReceipt(logID: logID, joinID: joinID)?.conflictCount == 1)
-      try await reopened.finishJoin(logID: logID, joinID: joinID, choice: .add, lines: lines)
+      try await reopened.finishJoin(
+        logID: logID, joinID: joinID, choice: .add, summary: summary, lines: lines)
       #expect(try await reopened.load() == [local, incoming])
       #expect(try await reopened.pendingIDs() == [local.id])
       #expect(try await reopened.integrityConflictCount() == 1)
       await #expect(throws: JournalError.restoreConflict) {
-        try await reopened.finishJoin(logID: logID, joinID: joinID, choice: .archive, lines: lines)
+        try await reopened.finishJoin(
+          logID: logID, joinID: joinID, choice: .archive, summary: summary, lines: lines)
       }
       let next = try await reopened.finishJoin(
-        logID: UUID(), joinID: UUID(), choice: .add, lines: [])
+        logID: UUID(), joinID: UUID(), choice: .add, summary: reopened.joinSummary(), lines: [])
       #expect(next == 0)
+    }
+  }
+
+  @Test func addKeepsPracticeSamplesLocalAndEmptyArchiveIsOnlyACutoff() async throws {
+    try await withJournalFile { url in
+      let journal = Journal(practiceURL: url, readBack: nil)
+      try await journal.prepareSharing()
+      let summary = try await journal.joinSummary()
+      let scope = SyncScope(accountID: UUID(), logID: UUID())
+      let join = UUID()
+      let samples = try SyncSession.practiceSeedLines()
+      try await journal.finishJoin(
+        logID: scope.logID, joinID: join, choice: .add, summary: summary, lines: samples)
+      #expect(try await journal.joinSummary() == summary)
+      #expect(try await journal.scopedPending(scope, author: join, only: nil).isEmpty)
+      let first = UUID()
+      try await journal.finishJoin(
+        logID: scope.logID, joinID: first, choice: .archive, summary: summary, lines: [])
+      #expect(try await journal.load().isEmpty)
+      let empty = UUID()
+      try await journal.finishJoin(
+        logID: scope.logID, joinID: empty, choice: .archive, summary: JoinSummary(entries: []),
+        lines: [])
+      #expect(try await journal.archivedLogIDs() == [first])
+      #expect(try await journal.archivedEvents(logID: empty).isEmpty)
+    }
+  }
+
+  @Test func changedHistoryWithdrawsArchiveReceiptBeforeMove() async throws {
+    try await withJournalFile { url in
+      let journal = Journal(practiceURL: url, readBack: nil)
+      try await journal.prepareSharing()
+      let summary = try await journal.joinSummary()
+      let log = UUID()
+      let join = UUID()
+      let receipt = JoinReceipt(
+        logID: log, choice: .archive, summary: summary, completed: false, conflictCount: nil)
+      let file = url.deletingLastPathComponent().appendingPathComponent(
+        "join-\(join.uuidString).json")
+      try JSONEncoder().encode(receipt).write(
+        to: file, options: .completeFileProtectionUntilFirstUserAuthentication)
+      try await journal.append(CareEvent(kind: .diaper(.wet)))
+      let reopened = Journal(practiceURL: url, readBack: nil)
+      for choice in [JoinChoice.archive, .add] {
+        await #expect(throws: JoinHistoryChanged.self) {
+          try await reopened.finishJoin(
+            logID: log, joinID: join, choice: choice, summary: summary, lines: [])
+        }
+        #expect(try await reopened.joinReceipt(logID: log, joinID: join) == nil)
+        #expect(try await reopened.archivedLogIDs().isEmpty)
+        #expect(try await reopened.joinSummary().count == summary.count + 1)
+      }
     }
   }
 
@@ -123,25 +178,29 @@ struct SharingJournalTests {
       }
       let old = CareEvent(kind: .note("Synthetic old entry"))
       try await interrupted.append(old)
+      let summary = try await interrupted.joinSummary()
       let logID = UUID()
       let joinID = UUID()
       await #expect(throws: JournalError.verificationFailed) {
         try await interrupted.finishJoin(
-          logID: logID, joinID: joinID, choice: .archive, lines: [line])
+          logID: logID, joinID: joinID, choice: .archive, summary: summary, lines: [line])
       }
       let reopened = Journal(practiceURL: url, readBack: nil)
       let new = CareEvent(kind: .diaper(.mixed))
       let receipt = try #require(try await reopened.joinReceipt(logID: logID, joinID: joinID))
       #expect(receipt.choice == .archive && !receipt.completed)
       try await reopened.append(new)
-      try await reopened.finishJoin(logID: logID, joinID: joinID, choice: .archive, lines: [line])
+      try await reopened.finishJoin(
+        logID: logID, joinID: joinID, choice: .archive, summary: summary, lines: [line])
       #expect(try await reopened.archivedLogIDs() == [joinID])
       #expect(try await reopened.archivedEvents(logID: joinID) == [old])
       #expect(try await reopened.load() == [incoming, new])
       #expect(try await reopened.pendingIDs() == [new.id])
       #expect(try await reopened.joinReceipt(logID: logID, joinID: joinID)?.completed == true)
       let nextJoin = UUID()
-      try await reopened.finishJoin(logID: logID, joinID: nextJoin, choice: .archive, lines: [])
+      try await reopened.finishJoin(
+        logID: logID, joinID: nextJoin, choice: .archive, summary: reopened.joinSummary(), lines: []
+      )
       #expect(try await reopened.pendingIDs().isEmpty)
       #expect(try await reopened.archivedEvents(logID: nextJoin) == [incoming, new])
       #expect(try await reopened.archivedEvents(logID: joinID) == [old])

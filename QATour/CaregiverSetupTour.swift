@@ -85,8 +85,10 @@ extension QATourTests {
       press(app.buttons["caregiverFakeScan"])
       XCTAssertTrue(app.textFields["caregiverName"].waitForExistence(timeout: 5))
       press(app.buttons["caregiverSubmit"])
-      XCTAssertTrue(app.buttons["caregiverAdd"].waitForExistence(timeout: 10))
-      XCTAssertTrue(app.buttons["caregiverArchive"].exists)
+      requireJoinChoice()
+      let archive = app.buttons["caregiverArchive"]
+      for _ in 0..<5 where !archive.isHittable { app.scrollViews.firstMatch.swipeUp() }
+      XCTAssertTrue(archive.isHittable)
     }
   }
 }
