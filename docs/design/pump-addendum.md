@@ -99,7 +99,7 @@ Behavior:
 - **AX sizes:** the accessory shows only Stops, stacked if they don't fit side by side; starts stay on Today.
 - **Day summary:** "3 feeds, 2 pumps, 2 diapers, 1 in progress." or "2 in progress". Use "1 pump" for one, and omit the pumps part when there are none.
 
-## 6. Siri, Action button, Control Center
+## 6. Siri and Action button
 
 Rule: **never stop a session by guessing.** Every reply comes after the save commits. Each stop acts on the session IDs observed when the intent resolved; a session closed in the meantime is skipped.
 
@@ -116,10 +116,6 @@ Rule: **never stop a session by guessing.** Every reply comes after the save com
   - "Both stopped and saved."
   - On failure: "Couldn't save. Open Changelog to try again."
 - **Action button:** the user assigns one intent in Settings. Recommend the named intents. If the generic intent runs where a choice can't be shown, open the app to Today (`OpensIntent`) and stop nothing. If the app can't come to the foreground either, stop nothing and reply "Open Changelog to choose which timer to stop."
-- **Control Center:** two controls, "Nursing" and "Pumping", each a `ControlWidgetToggle` whose on state means running. There is no generic Stop control.
-  - Each toggle's action is a `SetValueIntent`. Act on the requested `value` (false means stop, true means start), never by inverting cached state. Stop only if that kind is open; start only if it isn't.
-  - After any start or stop, in the app or by intent, call `ControlCenter.shared.reloadControls(ofKind:)` so both controls show the shared state.
-  - Starting from a control keeps the existing start behavior; Pumping mirrors Nursing.
 - **App Shortcuts phrases:** "Stop nursing in \(.applicationName)", "Stop pumping in \(.applicationName)", "Start pumping in \(.applicationName)", "Stop timer in \(.applicationName)".
 
 ## 7. Pump sheet

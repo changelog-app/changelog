@@ -19,7 +19,7 @@ night_ax_test=$suite/testSyntheticQuickLogNightAX
 dark_tests=("$suite/testSyntheticQuickLogDark" "$suite/testBackupExportDark" "$suite/testBackupRestoreDark"
             "$suite/testBackupHuckleberryDark")
 contrast_test=QuickLogUITests/QuickLogScreenshotTests/testSyntheticQuickLogIncreasedContrast
-unit_tests=(CoreAppTests ControlIntentTests ControlIntentAppTests)
+unit_tests=(CoreAppTests)
 sets_dir="${BASH_SOURCE[0]%/*}/screenshot-sets"
 
 bundles() {

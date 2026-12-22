@@ -25,9 +25,21 @@ struct AccountJournalFiles: Sendable {
   ) {
     try CareWidgetFile.erase()
     try WidgetCredentials.eraseStaged()
-    try NursingRunningFlag.erase()
+    try removeLegacyNursingFlag(in: appGroupDefaults)
     try LogButtonDefaults.erase()
     SnapshotPublisher.reloadNow()
+  }
+
+  static var appGroupDefaults: UserDefaults? {
+    UserDefaults(suiteName: "group.com.kivarsha.changelog")
+  }
+
+  static func removeLegacyNursingFlag(in defaults: UserDefaults?) throws {
+    guard let defaults else { throw CocoaError(.fileWriteNoPermission) }
+    defaults.removeObject(forKey: "nursingRunning")
+    guard defaults.object(forKey: "nursingRunning") == nil else {
+      throw CocoaError(.fileWriteUnknown)
+    }
   }
 
   func cleanUp(

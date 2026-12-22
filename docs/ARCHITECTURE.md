@@ -3,7 +3,7 @@ Quick log, Timeline, Growth, imports and Siri use one app-private journal. Widge
 [local care summary](decisions/0002-storage.md#widget-snapshot); they cannot read the journal.
 Quick log sends explicit starts, stops and diapers to the app process. The app checks
 real mode, resolves open sessions by kind and uses the same verified commit as Siri.
-Publication reloads both widgets and the nursing control. Bottle requests the Today sheet.
+Publication reloads widgets. Bottle requests the Today sheet.
 Caregiver sync ([ADR 0017](decisions/0017-two-caregiver-sync-supabase.md), [design](sync-design.md)) connects only the membership practice journal to Supabase. The debug demo uses an in-memory transport.
 CodeQL default setup covers actions, python and ruby. Swift: CI job `build`
 nightly on main tip (owner 2026-12-18 Mac budget; `macos-26` + Xcode 26.6: CodeQL can't trace Xcode 27 or analyze Swift 6.4,
@@ -15,7 +15,7 @@ no upload: code scanning rejects advanced CodeQL while default setup is on);
 default-setup autobuild saw only `Packages/Core` (#97). Package outputs come from an
 `actions/cache` entry (key: `Package.resolved` hash + Xcode 26.6, ~0.75–1.5 GB) saved by the
 first traced build; repo targets are purged before `codeql init` and a tripwire fails the job
-if any of Changelog, ChangelogWidgets, ChangelogControls, Core compiled no Swift file (invariant
+if any of Changelog, ChangelogWidgets, Core compiled no Swift file (invariant
 pinned). Traced build 1742 s cold → 1100–1367 s warm, same 16,850 baseline LoC; 17.9 min on 12-19 (50419238343).
 ~10k LoC later the runner stopped answering mid traced build twice (50740704693, 50755060764: cancel unacknowledged
 5 min, log lost): since 2026-12-21 2 compiles at a time (`-jobs 2`), a watchdog logs disk/swap each minute and stops
@@ -32,15 +32,12 @@ flowchart LR
     Person[Caregiver] --> App[SwiftUI app]
     Person --> Siri[Siri and Shortcuts]
     Siri --> Intent[App Intents in app target]
-    Controls[Bottle, nursing and diaper controls] -. background intents .-> Intent
     App --> Save[CareLog commit]
     Intent --> Save
     Save --> Core[Core package]
     Intent -->|Last feed| Core
     Core --> Journal[On-device JSON Lines journal]
     Save -->|Verified care summary| Snapshot[App Group snapshot]
-    Save -->|Verified running state| Flag[App Group nursingRunning Boolean]
-    Flag --> Controls
     Snapshot --> Widget[Home and Lock Screen widgets]
     Core --> PracticeJournal[Separate practice journal]
     PracticeJournal <--> Cloud[Supabase: Postgres RLS, Realtime, Auth, Edge Functions]
@@ -198,12 +195,7 @@ same membership from the server.
   [Discard](https://github.com/changelog-app/changelog/issues/262#issuecomment-7750072097) drops the retry immediately; it never appends or undoes a journal entry.
 - `App/Pebble` owns shared [Pebble tokens and styles](design/pebble-spec.md).
   The root resolves the palette ([ADR 0016](decisions/0016-design-language.md)).
-- Quick log, Siri and controls use the app's `CareLog.commit` read-back path.
-  The controls extension refuses writes and never opens a journal.
-  After each verified save or readable launch, the app writes `nursingRunning`
-  from the journal and calls `ControlCenter.shared.reloadControls(ofKind:)`.
-  An unreadable journal leaves the last Boolean untouched.
-  [ADR 0002](decisions/0002-storage.md#control-center-and-action-button) defines the shared data.
+- Quick log, Siri and the Quick log widget use the app's `CareLog.commit` read-back path.
 - Data stays private; examples and tests use synthetic data.
 - Accepted ADRs bind changes unless superseded by a decision.
 
@@ -304,56 +296,6 @@ Keep the run link, commit, simulator model and runtime. Missing images stay pend
 partial artifacts and passing in-app tests do not meet the screenshot requirement.
 PR #428’s [reviewed run](https://github.com/changelog-app/changelog/actions/runs/50434718066)
 produced no screenshots. Verification of all four surfaces remains pending on #288.
-
-### Locked-device check for controls
-
-Use an Action-button iPhone and synthetic entries only. Test with no real feed running.
-
-1. In TestFlight, install the internal Changelog build that includes the controls.
-   Note the TestFlight build number and iOS build.
-2. Find Log bottle, Nursing and Log diaper in both the Control Center gallery and
-   **Settings > Action Button > Controls**. Allow Control Center access while locked.
-3. Run each row below on **both surfaces** on iOS 27 (iOS 27 only: owner decision 2026-12-17).
-   Set up the starting state and configure the control, including diaper kind.
-   Note the relevant Timeline rows and times privately. Restart, unlock once, and
-   lock again without opening Changelog. Press once, away from Face ID.
-4. Before unlocking, note any error, prompt, unlock, app launch or toggle refresh.
-   The phone must stay locked, and Changelog must not open or ask for input.
-5. Unlock and open **Timeline**. For a new entry, confirm exactly one new row
-   with the expected kind and a start time matching the press. For a stop,
-   open the existing nursing entry in the editor. Check that kind and start
-   time are unchanged, **Feed has ended** is on, and **End** matches the press.
-   Cancel without saving. Check that no new row appeared. For a no-op, confirm
-   the rows and the relevant entry's end state are unchanged.
-
-| Control and starting state | Expected result |
-| --- | --- |
-| Log bottle | One bottle without an amount |
-| Nursing off, no open feed; request on | One nursing start without a side; toggle refreshes to on |
-| Request on again with that feed still running | No event; same feed stays open |
-| Nursing on, feed running; request off | Existing nursing entry gets an end time; toggle refreshes to off |
-| Request off again with no open feed | No event; no open feed |
-| Wet diaper | One wet diaper |
-| Dirty diaper | One dirty diaper |
-| Mixed diaper | One mixed diaper |
-
-A second press on a refreshed toggle requests the **opposite** value. Run a
-repeat-value row only if the locked surface still shows the stale state needed
-for it: off with a feed running, or on with no feed running. If you cannot
-observe that state, record “repeat not exercised” for that row and surface.
-Do not count a normal toggle as a pass.
-
-Report TestFlight build, OS build, surface, control and result, including any
-error, prompt, unlock or app launch. Do not share timestamps or screenshots.
-Keep [Product](PRODUCT.md) unchecked until the owner reports both
-surface runs passed or overrides the gate. CI does not count as a device pass.
-Intents set the iOS 27 main-process execution target. Run in the
-[extension](https://developer.apple.com/documentation/appintents/configuring-the-runtime-behavior-of-your-app-intents)
-instead, all three refuse writes and report an error. A refusal with no
-Timeline change is a safe failure, not a pass. If any surface confirms this failure,
-stop and file a `needs:decision` issue and a #79 card for #229 plan B.
-A pass elsewhere does not clear the failure
-([#267 choice A](https://github.com/changelog-app/changelog/issues/267#issuecomment-7750070678)).
 
 ## Factory
 
@@ -777,8 +719,8 @@ this app), builds, then boots and tests while migration finishes. Migration besi
 9.3 → 16.7 min (run 50590962621), so step 2 was reverted. Owner 2026-12-15:
 factory/docs-only PRs skip ci-ios: job `paths` (PRs, merge groups) skips it
 when no changed path is in `TRIGGERS` (`scripts/ci_paths.py`: app, widget,
-controls, shared, tests, Core, `project.yml`, `Package.resolved`, `ci.yml`,
-scripts ci-ios runs; pinned by test, grows only); any doubt runs it. PR shards wait
+shared, tests, Core, `project.yml`, `Package.resolved`, `ci.yml`,
+scripts ci-ios runs; pinned by test); any doubt runs it. PR shards wait
 on ubuntu `paths` (retro 2026-12-17: 878 Mac-min/2 days on superseded pushes): 4 min,
 then while Copilot's session still works (≤60 min); a newer push cancels the run
 before any Mac. Session check fails → start. Owner 2026-12-18 Mac budget: then `paths` waits for
@@ -796,7 +738,7 @@ Owner test-time plan A (coordinator 2026-12-19, owner-authorized rigor change; U
 run 50553359416; 24 h: PR screens 1,497 Mac-min, half not green): PR rounds always run unit and app tests; light +
 night capture only for areas whose `paths` changed (`scripts/screenshot-sets/*.json` `area`, `paths`, `tests`;
 `ci_paths.areas`). Changed iOS path no area claims (shared app code, `ci.yml`, `ci-ios.sh`, the registry) → every
-area; `NO_AREA` (unit and Core tests, Controls, QATour, widget code) → none. Widget capture only for
+area; `NO_AREA` (unit and Core tests, QATour, widget code) → none. Widget capture only for
 `ci_paths.WIDGETS` (widget target sources, Core widget snapshot and day-line models, widget test code, build and
 capture plumbing). Dark, night
 AX5 and untouched areas: main full suite. Increase Contrast: PR widget warm-up only (owner,
@@ -821,7 +763,7 @@ mode's shots from all its area tests; dark, night-AX and contrast stay one test 
 Fast fail (coordinator 2026-12-19, owner test-time plan step 1): `scripts/xcfail.py` runs every shard test call,
 stops (SIGINT; partial xcresult kept) at a test's last failed attempt (2 with PR retry, else 1) or once the sibling
 shard failed (`actions: read`), and annotates `Fast fail: <test>`; the run ends red at once for repair.
-`ci-ios-test` runs unit targets (CoreAppTests, ControlIntentTests, ControlIntentAppTests) alone first, same build,
+`ci-ios-test` runs CoreAppTests alone first, same build,
 boot and retry: a red unit pass, Swift Testing included, ends the shard in minutes (throughput review 2026-12-21 item 3;
 run 50705471833 printed one at 01:31, UI tests ran to 02:03). Drop the split if green overhead beats the catches.
 Owner drain 2026-12-19: a merge group also skips ci-ios when its PR head (second parent) passed its iOS round

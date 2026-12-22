@@ -185,7 +185,7 @@ case " $* " in *QuickLogUnit.xcresult*) [ -z "$UNIT_FAILS" ] || exit 65 ;; esac
         dark = [f"QuickLogUITests/QuickLogScreenshotTests/test{name}Dark" for name in
                 ("SyntheticQuickLog", "BackupExport", "BackupRestore", "BackupHuckleberry")]
         contrast = "QuickLogUITests/QuickLogScreenshotTests/testSyntheticQuickLogIncreasedContrast"
-        units = ["CoreAppTests", "ControlIntentTests", "ControlIntentAppTests"]
+        units = ["CoreAppTests"]
         # Unit tests alone first (review 2026-12-21 item 3): a Swift Testing failure ends the shard before UI tests.
         unit = [*common, *(f"-only-testing:{t}" for t in units),
                 "-resultBundlePath", "/runner-temp/QuickLogUnit.xcresult", "test-without-building"]
