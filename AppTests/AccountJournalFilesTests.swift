@@ -139,7 +139,8 @@ struct AccountJournalFilesTests {
     let joinID = UUID()
     let logID = UUID()
     _ = try await sharing.prepareSharing()
-    try await sharing.finishJoin(logID: logID, joinID: joinID, choice: .archive, lines: [])
+    try await sharing.finishJoin(
+      logID: logID, joinID: joinID, choice: .archive, summary: sharing.joinSummary(), lines: [])
     let checkpoint = directory.appending(
       path: "MembershipPracticeJournal", directoryHint: .isDirectory
     )

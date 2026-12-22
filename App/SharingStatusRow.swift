@@ -13,12 +13,16 @@ extension CaregiverFlow {
 extension SharingStatus {
   var aboutHealth: String { reportState == .off ? "Off" : health }
 
-  private var lines: [String] { ["Last synced: \(lastSuccess)"] + details }
+  private var lines: [String] {
+    if phase == .redeemedUnresolved { return ["You joined. Sync hasn’t started."] }
+    return ["Last synced: \(lastSuccess)"] + details
+  }
 
   var spokenValue: String { ([value] + lines).joined(separator: ". ") }
 
   fileprivate var announcement: String {
     if retry == .membership { return "Couldn’t check sharing. Retry available." }
+    if phase == .redeemedUnresolved { return spokenValue }
     return ([value] + details).joined(separator: ". ")
   }
 

@@ -48,29 +48,14 @@ extension CaregiversScreen {
     }
   }
 
-  var dataTray: some View {
-    ErasePhoneControl { erase, busy, result in
-      if exit != nil || erase != nil {
-        VStack(alignment: .leading, spacing: Size.footnoteGap) {
-          SettingsTray(title: "Data") {
-            if let exit {
-              let deleting = if case .delete = exit.action { true } else { false }
-              let symbol = deleting ? "trash" : "rectangle.portrait.and.arrow.right"
-              settingsButton(exit.label, symbol: symbol, destructive: true) { confirmation = exit }
-                .accessibilityIdentifier(exit.identifier)
-                .accessibilityHint(deleting ? "Asks before deleting" : "Asks before leaving")
-            }
-            if let erase {
-              settingsButton("Erase this iPhone", symbol: "trash", destructive: true, action: erase)
-                .disabled(busy)
-                .accessibilityIdentifier("erase-phone")
-                .accessibilityHint("Asks before erasing")
-            }
-          }
-          if busy || result != nil {
-            SettingsFootnote { ErasePhoneStatus(busy: busy, result: result) }
-          }
-        }
+  @ViewBuilder var exitTray: some View {
+    if let exit {
+      let deleting = if case .delete = exit.action { true } else { false }
+      SettingsTray(title: deleting ? "Manage sharing" : "Membership") {
+        let symbol = deleting ? "trash" : "rectangle.portrait.and.arrow.right"
+        settingsButton(exit.label, symbol: symbol, destructive: true) { confirmation = exit }
+          .accessibilityIdentifier(exit.identifier)
+          .accessibilityHint(deleting ? "Asks before deleting" : "Asks before leaving")
       }
     }
   }

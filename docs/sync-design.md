@@ -227,17 +227,22 @@ legacy `null` shows no attribution. "By" means who logged it.
 ## 5. Deletion semantics
 
 - Join: scan, sign in with Apple, then enter a name or confirm “Join as (name)”
-  for an existing account in this log. After redemption, show the count and
-  date range of visible local entries. Each joining device needs its own
-  Add/Archive receipt before upload, including a second owner device.
-  Add merges by event ID. Archive retains the pre-join journal for export on
-  this iPhone. Archived entries stay off the timeline and never upload.
+  for an existing account in this log. Show the journal, visible entry count
+  and date range. Every joining device chooses, even at zero or on a second
+  owner device. Require a completed receipt for this enrollment before upload.
+  Continue resumes the saved choice. Recheck count and dates before the first
+  receipt and until Archive moves the file. Ask again on change.
+  Add merges by event ID. Earlier practice samples stay local. Archive keeps
+  a copy for export on this iPhone, outside the timeline and upload source.
+  Hide empty archives from export. Later entries stay in the timeline.
 - Delete one entry: correction with `replacement: null`. Payload remains in
   journals, device backups and the server (`events` is append-only).
 - Leave (non-owner) or remove a caregiver (owner): delete the non-owner’s
   membership. This deletes all their recovery nonces and `devices` for that
   log, including each device's `activity_tokens`. Each iPhone keeps its local entries. The owner
-  keeps the shared log.
+  keeps the shared log. If another device rejoins first, the old phone checks
+  its own roster ID after nonce recovery misses. A different join ID ends only
+  the old local enrollment. Scan a new invite and choose history again.
 - Owner Off ([S4 B](https://github.com/changelog-app/changelog/issues/79#issuecomment-7905398900)):
   confirm End sharing. Stop future sync for everyone. Keep the server log
   and all local copies. Call `end_sharing` (§7), never Delete.
@@ -742,7 +747,11 @@ Deploy: `.github/workflows/supabase-deploy.yml`
   Relaunch before choosing Add or Archive. Check no upload until the choice,
   then owner controls with no Leave.
 - Remove the partner once. Check that neither their phone nor their iPad can
-  read new entries or upload. Both keep their local copies.
+  read new entries or upload. Both keep their local copies. Rejoin on the
+  phone. On the iPad, check “Scan a new invite”, scan and choose again.
+  Interrupt a choice before the first fetch finishes. Relaunch and check
+  the saved choice and Continue. Repeat with changed history and check
+  that both choices return with the new count and dates.
 - Open **Caregivers > Practice journal** on both enrolled phones. Log a practice
   wet diaper. “Saved on this iPhone” confirms only the local write. Find that
   new entry on the other phone by type and time. Earlier samples and totals may differ.

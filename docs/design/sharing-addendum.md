@@ -1,7 +1,7 @@
 # Pebble addendum: sharing a log
 
 [Owner decision, 2026-12-21](https://github.com/changelog-app/changelog/issues/79#issuecomment-7905398900).
-Practice status, direct Practice journal entry and setup steps 1–5 shipped. Remaining redesign approved, not shipped.
+Practice status, direct Practice journal entry and setup steps 1–6 shipped. Remaining redesign approved, not shipped.
 Extends [Settings](settings-addendum.md) and [Account](account-addendum.md).
 Keep [ADR 0017](../decisions/0017-two-caregiver-sync-supabase.md).
 Real entries stay local until the redesign ships and the owner passes the [trial](../sync-design.md#15-practice-trial-gate) again.
@@ -68,6 +68,8 @@ Show Owner or Partner once per account. Clear names on account, log or enrollmen
    Add merges by ID. Earlier practice samples stay local. Archive keeps a device copy for export outside the timeline and upload source.
    Every joining device chooses, even with zero entries, after rejoining or on a second owner device.
    Recheck changed counts and dates. Resume a saved choice with Continue. Never carry a receipt into a new enrollment.
+   If history changes before the archive file moves, show the new summary and ask again
+   ([owner choice A](https://github.com/changelog-app/changelog/issues/521#issuecomment-7946876002)).
 7. **Return.** Show one row per caregiver, self marked “You” and owner marked “Owner”.
    Owner gets invite and Manage sharing. Partner gets Leave. Keep Erase this iPhone in Settings > Data.
 

@@ -5,6 +5,7 @@ struct CaregiverMembershipRecord: Codable, Equatable {
   let logID: UUID
   let joinID: UUID
   var choice: JoinChoice?
+  var summary: JoinSummary?
   var completed = false
   var wasOwner: Bool?
 }
