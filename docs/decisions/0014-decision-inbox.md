@@ -64,3 +64,14 @@ coordinator watches #147. #79 and its @mention stay for owner classes: decisions
 
 Owner 2026-12-21 (coordinator relay, [ADR 0020](0020-factory-designer.md)): design round pings join #79 (design
 class), one per round with @mention; owner answers on the idea, not #79. Not a card: no receipt, no `#N` parse.
+
+Owner 2026-12-22 (verbatim via coordinator: "the decisions issue is so full that it's hard for me to track what needs
+a response … i would rather the decisions come from the source issues"): the hub is retired; #79 closes, its comments
+stay as receipts. One card per plan on the idea itself: @owner, the ask, 1-4 lines of context (what is being built,
+why it needs him, what each option changes for people), options with a one-line tradeoff each, recommendation. Any
+owner reply on the idea after the card answers it (letter, `ok`/👍, `no`/👎, `?`, or own words ≤1000 chars); no
+`#<source>` parsing. Notes go on the idea. Same receipts (`source` kind); old `inbox` receipts stay valid; card marker
+v3. Owner classes narrow: `product` = a brand-new product direction (design and UX are the factory's,
+[ADR 0020](0020-factory-designer.md)); `architecture` retired (factory decides, one-way doors too); `reversal` added
+(undoing an owner answer or owner ADR). High risk alone no longer asks; checked sensitive areas still do. Privacy
+revert and Firebase-major cards move to their PR; Agent QA redesigns become #147 lines with no @mention.

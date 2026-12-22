@@ -29,7 +29,7 @@ hold. Owner heartbeat comment on #147 (owner decision 2026-12-13, option A)
 = wake only: sweep jobs recheck live state; grants no admission, assignment
 or merge authority. Replacement: controller scans each push to `main` for denylist terms
 and non-noreply commit addresses; hit → halted revert PR (`factory:halt` +
-`factory:privacy`) + one #79 card. Workflow invariants still run in CI.
+`factory:privacy`) + one owner card on that PR (was #79; owner 2026-12-22). Workflow invariants still run in CI.
 Report merged guardrail changes in Factory status and weekly digest
 ([#144 decision receipt](https://github.com/changelog-app/changelog/issues/144#issuecomment-7669699095)).
 `factory:halt` kill switch remains. Rulesets, repository settings and

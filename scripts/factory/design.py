@@ -2,7 +2,8 @@
 
 `design:needed` idea → one bot task issue `factory:design` (native blocker of the idea) → relay assigns Copilot with
 the `designer` model. Each round the designer pushes `docs/design/mockups/<topic>/r<K>/` (HTML, PNGs, round.json) to
-its docs PR. Session over → this job posts the round on the idea, one #79 ping. Owner comments on the idea → relay
+its docs PR. Session over → this job posts the round on the idea, mentioning the owner (owner 2026-12-22: no #79
+hub). Owner comments on the idea → relay
 `@copilot` feedback on the PR. Exact owner approval (`approved 2`) or owner-added `design:approved` ends rounds →
 receipt, finalize request. Admission holds the PR until then; merge closes the task, the idea unblocks, planner runs.
 
@@ -26,7 +27,6 @@ from scripts.factory.watchdog import BOT_ID, COPILOT_ID, api, run, write_json
 NEEDED, ITERATING, APPROVED, TASK = "design:needed", "design:iterating", "design:approved", "factory:design"
 HOLD = {NEEDED, ITERATING}
 STOPS = {"factory:halt", "factory:parked", "factory:rejected", "factory:blocked", "blocked"}
-INBOX = 79
 # Open design tasks at once; more `design:needed` ideas wait, oldest first.
 OPEN_MAX = 2
 VARIANTS_MAX, IMAGES_MAX, TEXT_MAX, MANIFEST_MAX, FEEDBACK_MAX = 6, 4, 400, 16384, 10
@@ -149,7 +149,8 @@ def baseline_line(repo, found):
 
 def round_body(repo, n, k, pr, sha, found):
     raw = f"https://raw.githubusercontent.com/{repo}/{sha}/"
-    parts = [f"Design round {k} is ready. What changed: {found['changes']}", "", baseline_line(repo, found), ""]
+    parts = [f"@{owner_login()} Design round {k} is ready. What changed: {found['changes']}", "",
+             baseline_line(repo, found), ""]
     for i, (title, paths) in enumerate(found["variants"], 1):
         parts += [f"**{i}. {title}**", " ".join(f'<img src="{raw}{p}" width="180" alt="Variant {i}, image {j}">'
                                                for j, p in enumerate(paths, 1)), ""]
@@ -381,7 +382,7 @@ def finish(repo, idea, pr, k, variant, source, actions):
     actions.append({"kind": "final", "pr": pr["number"], "idea": n, "round": k, "variant": variant, "source": source})
 
 
-def publish(repo, idea, pr, entries, inbox, actions):
+def publish(repo, idea, pr, entries, actions):
     """Post the PR's newest round on the idea once its session ended; or ask for a manifest fix once per head."""
     n, sha = idea["number"], pr["head"]["sha"]
     if not re.fullmatch(r"[a-f0-9]{40}", sha) or working(api(f"repos/{repo}/issues/{pr['number']}/timeline?per_page=100",
@@ -401,10 +402,6 @@ def publish(repo, idea, pr, entries, inbox, actions):
         return
     post(repo, n, body)
     set_labels(repo, n, labels(idea), add=[ITERATING], drop=[NEEDED])
-    if inbox is not None and not any(bot(c) and c["body"].endswith(f"<!-- factory-design-ping:v1:{n}:{k} -->")
-                                     for c in inbox):
-        post(repo, INBOX, f"@{owner_login()} Design round {k} is ready on #{n}. Reply there, not here.\n\n"
-                          f"<!-- factory-design-ping:v1:{n}:{k} -->")
 
 
 COLORS = {NEEDED: "d4c5f9", ITERATING: "c5def5", APPROVED: "0e8a16", TASK: "5319e7"}
@@ -485,9 +482,6 @@ def gate(read, p):
 
 def reconcile(repo, allowed, model):
     actions = []
-    inbox = api(f"repos/{repo}/issues/{INBOX}")
-    cards = (comments(repo, INBOX) if bot(inbox) and inbox["state"] == "open"
-             and "factory:halt" not in labels(inbox) else None)
     issues = api(f"repos/{repo}/issues?state=open&per_page=100", paginate=True)
     pulls = api(f"repos/{repo}/pulls?state=open&per_page=100", paginate=True)
     ideas = {i["number"]: i for i in issues if "pull_request" not in i}
@@ -516,7 +510,7 @@ def reconcile(repo, allowed, model):
                 write_json(f"repos/{repo}/issues/{pr['number']}/labels", "POST", {"labels": [TASK]})
             entries = comments(repo, n)
             if not approval(entries, n) or APPROVED not in labels(idea):
-                publish(repo, idea, pr, entries, cards, actions)
+                publish(repo, idea, pr, entries, actions)
                 entries = comments(repo, n)
                 idea = api(f"repos/{repo}/issues/{n}")
             converse(repo, idea, task, pr, entries, actions)

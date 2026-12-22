@@ -11,7 +11,8 @@ from .privacy import denylisted
 
 SHA = re.compile(r"[0-9a-f]{40}")
 NOREPLY = re.compile(r"[^@\s]+@users\.noreply\.github\.com|noreply@github\.com")
-LABELS = ["factory:halt", "factory:privacy"]
+# needs:decision: the owner's open asks are one label filter (owner 2026-12-22); closing the revert answers it.
+LABELS = ["factory:halt", "factory:privacy", "needs:decision"]
 
 
 def git(*args):
@@ -68,7 +69,7 @@ def revert(repo, before, after):
             "body": "Privacy check failed on a push to `main`. This PR restores the previous tree. Owner review required.",
         })["number"]
     app("POST", f"{root}/issues/{number}/labels", {"labels": LABELS})
-    card(repo, f"privacy:{after}", "privacy check failed", f"Opened #{number} to restore the previous tree.", owner=True)
+    card(repo, f"privacy:{after}", "privacy check failed", "Opened this PR to restore the previous tree.", on=number)
     return number
 
 

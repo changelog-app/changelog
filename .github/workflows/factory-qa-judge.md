@@ -7,8 +7,8 @@ on:
         required: true
   roles: [admin, maintain, write]
   status-comment: false
-# Coordinator 2026-12-15, following the owner's ask for fully-GitHub QA: findings are auto-planned; redesigns go
-# to #79 (ADR 0018). Each Agent QA run dispatches its judge once.
+# Coordinator 2026-12-15, following the owner's ask for fully-GitHub QA: findings are auto-planned; redesigns are
+# the factory's (owner 2026-12-22, no #79 hub; ADR 0018). Each Agent QA run dispatches its judge once.
 if: >-
   vars.FACTORY_PLANNER_ENABLED == 'true' &&
   github.ref == 'refs/heads/main' && github.event_name == 'workflow_dispatch' &&

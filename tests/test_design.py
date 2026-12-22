@@ -209,20 +209,19 @@ class DesignTests(unittest.TestCase):
         self.assertEqual(d.binding(self.hub.comments[12]), (11, 10))
         self.assertTrue(any("factory-design-round:v1:10:1:12" in c["body"] for c in self.hub.comments[10]))
 
-    def test_round_posts_on_the_idea_with_thumbnails_and_pings_79_once(self):
+    def test_round_posts_on_the_idea_with_thumbnails_and_mentions_the_owner_there(self):
+        # Owner 2026-12-22: no #79 hub; the round on the idea is the ping.
         found = self.posted()
         body = found["body"]
-        self.assertIn("Design round 1 is ready. What changed: First round.", body)
+        self.assertIn("@fixture-owner Design round 1 is ready. What changed: First round.", body)
         self.assertIn("Drawn on the real app from main eeeeeee (2026-12-21).", body)
         self.assertNotIn("changed since", body)
         self.assertIn(f'<img src="https://raw.githubusercontent.com/{REPO}/{SHA}/{FOLDER}/v2-dark.png" width="180"', body)
         self.assertIn("reply `approved 2` with its number", body)
-        pings = [c["body"] for c in self.hub.comments[79]]
-        self.assertEqual(pings, ["@fixture-owner Design round 1 is ready on #10. Reply there, not here.\n\n"
-                                 "<!-- factory-design-ping:v1:10:1 -->"])
+        self.assertFalse(self.hub.comments.get(79))
         self.assertEqual(self.hub.labels(12), {d.TASK})
         self.reconcile()
-        self.assertEqual(len(self.hub.comments[79]), 1)
+        self.assertEqual(sum("factory-design-round:v1" in c["body"] for c in self.hub.comments[10]), 1)
         self.assertEqual(d.binding(self.hub.comments[12]), (11, 10))
         self.assertEqual(sum("factory-design-pr:v1" in c["body"] for c in self.hub.comments[12]), 1)
 

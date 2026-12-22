@@ -409,7 +409,7 @@ def reconcile_red(request, pr, repo, allowed, log=None):
         return None
     owned = [c for c in raw if _owned(c)]
     seen = {m.groups()[1:] for c in owned if (m := ROUND.fullmatch(c["body"])) and m[1] == str(n)}
-    # No @mention: the owner is pinged only through #79 cards (coordinator 2026-12-15).
+    # No @mention: the owner is pinged only by an owner-class ask on its source item (owner 2026-12-22).
     stalled = f"{STALL}\n#{n} stopped after two red CI rounds. Please review the failed checks."
     notices = [_time(c["created_at"]) for c in owned if (m := stalled_notice(c["body"])) and m[1] == str(n)]
     # Diagnose before stall (coordinator 2026-12-16): round 2 requests one diagnosis per PR; a stall from before
@@ -457,7 +457,7 @@ def reconcile_red(request, pr, repo, allowed, log=None):
             return
         if not current(finish=True):
             return
-        # Not needs:decision: that label means a #79 card.
+        # Not needs:decision: that label means an owner card on the source issue.
         if not any(label["name"] == STALLED for label in pr["labels"]):
             request("POST", f"issues/{n}/labels", {"labels": [STALLED]})
         if not current(finish=True):

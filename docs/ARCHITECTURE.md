@@ -414,30 +414,27 @@ planner, review, diagnose or QA judge run): `resolve` (env `factory`) lists and 
 github-actions receipt for its head and pin-only `.md`/`models.yml` lines; ci-core recompiles all
 four locks. A closed bump PR is not reopened for the same change set.
 
-Decisions go to pinned [#79](https://github.com/changelog-app/changelog/issues/79)
-as cards, for ideas assignment admits (allowlisted author, verified canary/CodeQL/red-main or
-Agent QA judge idea; 2026-12-17: #303 had none). Owner replies on #79 (letter, `ok`/👍 recommendation, or own words
-≤300 chars; `#<source> …` when several wait, one per line for several; other lines beside
-two `#N` lines or one `#N <letter>` line are ignored);
-reply wakes controller. Card
-emoji still count on next wake. Controller records one final `Recorded your
-choice: X` (or quoted `Recorded your answer`) receipt on the source issue and
-flips `needs:decision` → `decision:made`. A reply answers any still-waiting card older
-than it; a `#N` reply that answers nothing gets a note unless #N is decided.
-`assignment-plan` runs after `decisions`: receipt and assignment share a run.
-#79 also gets privacy-revert and Agent QA redesign cards (owner classes) and design round pings (ADR 0020; answered on the idea). Owner 2026-12-18: stall and
-autonomy-gate notes go to #147 as one line, no @mention (coordinator watches #147). Labels show status, never
-authorization ([receipt checks](THREAT-MODEL.md#credentials-and-admission));
-kickoff names choice + receipt link. High risk and checked sensitive areas
-still require a decision pending #38. Owner 2026-12-15: cards only for owner
-classes (`decision_class`: product/design/UX, privacy or where data lives,
-money, health wording, irreversible data, lowering rigor, architecture = new
-or reversed ADR, new vendor/service/SDK, one-way door in server data model or
-sync protocol). Planner decides the rest from PRODUCT, ADRs, design docs and
-recorded owner answers (supplied by `deduplicate`), writes `Decided by
-factory: X (why, cites)`; plan-critic checks each; disagreement shows both
-cases, pick stands unless owner class. Other question → `planner_decides`
-retry. Parking rules: `AGENTS.md`.
+Owner asks live on the source issue (owner 2026-12-22: no Decisions hub; #79 closed, its comments stay as
+receipts). For ideas assignment admits (allowlisted author, verified canary/CodeQL/red-main or Agent QA judge idea;
+2026-12-17: #303 had none), `decisions` posts one card on the idea: @owner, the ask, 1-4 lines of context (what is
+being built, why it needs him, what each option changes for people), options with a one-line tradeoff each, and a
+recommendation. Owner replies on the idea after the card (letter, `ok`/👍 recommendation, `no`/👎 hold, `?` pause, or
+own words ≤1000 chars); reply wakes controller. Card emoji still count on next wake. Controller records one final
+`Recorded your choice: X` (or quoted `Recorded your answer`) receipt beside the card, collapses the card and flips
+`needs:decision` → `decision:made`. Hold, question, bad letter or too-long reply → one note on the idea.
+`assignment-plan` runs after `decisions`: receipt and assignment share a run. Owner cards elsewhere sit on their
+item too: a privacy revert pings on its revert PR, a Firebase major on its Dependabot PR; design rounds mention the
+owner in the round post on the idea (ADR 0020). Owner 2026-12-18: stall, autonomy-gate and Agent QA redesign notes go
+to #147 as one line, no @mention. Labels show status, never authorization
+([receipt checks](THREAT-MODEL.md#credentials-and-admission)); kickoff names choice + receipt link. Checked
+sensitive areas still require a decision pending #38; high risk alone does not (owner 2026-12-22). Owner classes
+(`decision_class`, owner 2026-12-22, narrowing 2026-12-15): `product` = brand-new product direction (never layout,
+visuals or UX), `privacy` (or where real data lives), `money` (or recurring cost), `health-wording`,
+`irreversible-data`, `rigor` (lowering checks, tests or review), `reversal` (undoing an owner answer or owner ADR).
+Planner decides the rest, architecture, vendors, design and UX included, from PRODUCT, ADRs, design docs and
+recorded owner answers (supplied by `deduplicate`), writes `Decided by factory: X (why, cites)`; plan-critic checks
+each; disagreement shows both cases, pick stands unless owner class (one-way doors outside the classes too). Other
+question → `planner_decides` retry; an ask without context → `decision_context`. retry. Parking rules: `AGENTS.md`.
 
 ### Design rounds
 
@@ -456,7 +453,7 @@ Guide: [`docs/design/designer.md`](design/designer.md).
   `design:iterating`; at most 2 open; no build seat (assignment `occupied`
   skips the bot task and the Copilot PR closing it). Copilot session over and
   a new `r<N>/round.json` at head → round comment on the idea (thumbnails at
-  head SHA, numbered variants, changes) + one #79 ping. Bad manifest → fix
+  head SHA, numbered variants, changes; @owner, no #79 hub since 2026-12-22). Bad manifest → fix
   code, once per head. Owner comments after a round → feedback relay; exact
   approval (`approved 2`; one variant: `approved`) or owner-labeled
   `design:approved` → labels, receipt, finalize relay. Ambiguous approval →
@@ -583,8 +580,8 @@ repair first, merge = new head (coordinator 2026-12-18; #409 stalled on stale re
 finished after the hold: newer green head or green re-run (coordinator 2026-12-18; #313, #366
 waited 8.7 h, 3.0 h for a hand). Owner-applied holds and `factory:halt` stay. Parks and stalls from before #311 get the same one
 diagnosis (parked stays parked until it is ready) (coordinator decision
-2026-12-16, measured: about 8 hand nudges on 12-15; coordinator 2026-12-15: owner is pinged only through #79
-cards). ci-core test `test_target_sources`: a `Stem+Part.swift` beside a
+2026-12-16, measured: about 8 hand nudges on 12-15; owner 2026-12-22: owner is pinged only by an owner-class
+ask on its source item). ci-core test `test_target_sources`: a `Stem+Part.swift` beside a
 `Stem.swift` listed explicitly in a `project.yml` target must be listed too
 (#291). Run red only
 from failed or timed-out jobs; jobs cancelled before any runner = automatic
@@ -609,8 +606,8 @@ lines, touched paths and commit messages of `before..after` against
 `*@users.noreply.github.com` or `noreply@github.com`. Output = boolean;
 matches and addresses never logged. Hit → `privacy-revert` (env
 `factory-write`, App token) opens `fix/privacy-revert-<sha>` restoring the
-pre-push tree, labels it `factory:halt` + `factory:privacy`, posts one #79
-card "privacy check failed". Owner reviews and merges the revert. Residual:
+pre-push tree, labels it `factory:halt` + `factory:privacy`, posts one
+@owner card "privacy check failed" on that PR. Owner reviews and merges the revert. Residual:
 content public until revert merges; no PR-time privacy or scope gate.
 
 ### Dependabot
@@ -622,7 +619,7 @@ Dependabot commit, then labels from `main` (credential isolation forbids
 `pull_request` write tokens). Patch/minor → normal admission. Major →
 `factory:major-pending` until Copilot reviews that head; release notes
 untrusted; old review cannot clear a newer head. Owner decision 2026-12-13:
-Firebase SDK major → one #79 card per head; 🚀 → Copilot review → ready; 🎉
+Firebase SDK major → one card on the Dependabot PR per head (owner 2026-12-22: was #79); 🚀 → Copilot review → ready; 🎉
 or no answer → stays `needs:decision`. Live assignment isolation coverage
 dropped with isolation canary ([#168](https://github.com/changelog-app/changelog/pull/168);
 [#28](https://github.com/changelog-app/changelog/issues/28) closed, not planned).
@@ -679,8 +676,8 @@ canaries ≤7 days apart (22-day window); skipped days never FAIL. Drill stays
 weekly.
 [#153](https://github.com/changelog-app/changelog/issues/153) automates
 canary, drill and verdict (evidence on #147, verdict changes on #84, FAIL →
-#147 line, owner 2026-12-18); interventions = owner labels, assignments, comments outside #79
-(heartbeat comment on #147 excluded), human dispatches; read gap → unknown. Controller writes with the owner token
+#147 line, owner 2026-12-18); interventions = owner labels, assignments, comments (answers after a factory
+decision card or design round on the same item, old #79 replies and the heartbeat comment on #147 excluded), human dispatches; read gap → unknown. Controller writes with the owner token
 are excluded only with proof (retro 2026-12-19): GitHub names an App, an unedited comment is exactly a controller
 template (nudge, conflict, review fix, diagnosis fix, batch; retry = earlier owner ask + marker), or Copilot's agent
 assigned its own PR within 60 s of creation and its app logged the session within 10 min, or a successful controller
@@ -847,8 +844,8 @@ Run dispatches gh-aw `factory-qa-judge`: at most 5 `factory:qa` ideas
 (structured fields), one #147 summary with `Last covered` per area. Verifier takes gh-aw's normalized body
 (spaced step list, `[url](url)` artifact link, `model:` in marker; #303, #353 sat unplanned 30 h). Recovery names the
 owner in `aw_context` for gh-aw's role gate (judge author github-actions has none; run 50023707175). Planner admits them only after API
-verification of judge + QA runs (planner recovery, FIFO). Redesigns → #79
-cards (controller). Controller sweep wake dispatches Agent QA once per UTC day
+verification of judge + QA runs (planner recovery, FIFO). Redesigns → #147
+lines (controller; owner 2026-12-22: design is the factory's, no owner ping). Controller sweep wake dispatches Agent QA once per UTC day
 when `App/` or `Packages/` changed since the last run.
 
 QA tour: CI job `qa-tour` runs on the nightly main dispatch (backstop for PRs that skip

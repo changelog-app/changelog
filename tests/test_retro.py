@@ -147,9 +147,9 @@ class ReportTests(unittest.TestCase):
 
     def test_only_owner_class_cards_ping_the_owner(self):
         # Owner 2026-12-18: "got a no progress ping - should we remove those?" Stalls and autonomy-gate failures go to
-        # #147 as one line for the coordinator; privacy reverts and Agent QA redesigns still ping on #79.
+        # #147 as one line for the coordinator. Owner 2026-12-22 (no #79 hub): a privacy revert pings on its PR.
         from scripts.factory import health_cards
-        posts, comments, halted = [], {79: [], 147: []}, []
+        posts, comments, halted = [], {31: [], 147: []}, []
         def api(path, paginate=False):
             n = int(path.split("/issues/")[1].split("/")[0].split("?")[0])
             if path.endswith(f"/issues/{n}"):
@@ -165,12 +165,15 @@ class ReportTests(unittest.TestCase):
             self.assertTrue(health_cards.card(REPO, "stall:385:t", "No progress on #385.", "Checked the open PR.",
                                               ["Stalled since: t"]))
             self.assertFalse(health_cards.card(REPO, "stall:385:t", "No progress on #385.", "Checked the open PR."))
-            self.assertTrue(health_cards.card(REPO, "privacy:x", "privacy check failed", "Opened #31.", owner=True))
+            self.assertTrue(health_cards.card(REPO, "privacy:x", "privacy check failed", "Opened this PR.", on=31))
             halted.append("factory:halt")
             self.assertFalse(health_cards.card(REPO, "stall:386:t", "No progress on #386.", "Checked."))
+            # The revert PR carries factory:halt on purpose; its owner card still posts.
+            self.assertTrue(health_cards.card(REPO, "privacy:y", "privacy check failed", "Opened this PR.", on=31))
         self.assertEqual(posts, [
             (147, "No progress on #385. Stalled since: t Tried: Checked the open PR.\n\n<!-- factory-health:v1:stall:385:t -->"),
-            (79, "@lead privacy check failed\n\nTried: Opened #31.\n\n<!-- factory-health:v1:privacy:x -->")])
+            (31, "@lead privacy check failed\n\nTried: Opened this PR.\n\n<!-- factory-health:v1:privacy:x -->"),
+            (31, "@lead privacy check failed\n\nTried: Opened this PR.\n\n<!-- factory-health:v1:privacy:y -->")])
 
     def test_guardrail_categories_cover_control_plane_paths_only(self):
         self.assertEqual(guardrail_report.categories([".github/workflows/ci.yml", "App/View.swift"]), "workflow configuration")

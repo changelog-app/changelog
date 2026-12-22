@@ -274,7 +274,7 @@ class JudgeSupportTests(unittest.TestCase):
             self.assertEqual(q.redesigns(REPO, lambda run_id: RUNS[str(run_id)]), 1)
             self.assertEqual(cards[0][1:4], (f"qa-redesign:{QA_RUN}:0", "Agent QA: Timeline needs redesign.",
                                               f"Agent QA run {QA_RUN}, judged in synthetic"))
-            self.assertEqual(cards[0][-1], {"owner": True})  # Design is an owner class (ADR 0014, 0018).
+            self.assertEqual(cards[0][-1], {})  # Owner 2026-12-22: design is the factory's; no owner ping.
             cards.clear()
             wrong = RUNS | {JUDGE_RUN: RUNS[JUDGE_RUN] | {"path": c.QA}}
             self.assertEqual(q.redesigns(REPO, lambda run_id: wrong[str(run_id)]), 0)

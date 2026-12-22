@@ -39,12 +39,11 @@ Mockups and previews use synthetic data only ("Partner" placeholder).
 Coordinator QA decision, 2026-12-15 ([#263](https://github.com/changelog-app/changelog/issues/263)):
 pin Today’s timer controls at AX sizes, scale its glyphs and reserve banner
 space. See Pebble
-spec §§8, 11, 12 and 15. Owner can override in
-[#79](https://github.com/changelog-app/changelog/issues/79).
+spec §§8, 11, 12 and 15. Owner can override on the idea.
 
 Coordinator QA decision, 2026-12-16 ([#252 screenshots](https://github.com/changelog-app/changelog/actions/runs/49690576421)):
 replace the square AX Stop backing with the Pebble recessed tray. Use
-radius 34 and `screenMargin` from the spec. Owner can override in #79.
+radius 34 and `screenMargin` from the spec. Owner can override on the idea.
 
 Owner decision, 2026-12-19 ([#422, choice A](https://github.com/changelog-app/changelog/issues/422#issuecomment-7863074801)):
 at AX1–AX5, put Today log buttons before cards so parents can log without

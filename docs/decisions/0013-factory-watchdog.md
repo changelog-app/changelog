@@ -95,8 +95,8 @@ from before #311 get the same one diagnosis: a red repair-parked PR gets
 the request and stays parked until it is ready, then unparks for its
 round; a stall notice without a request drops the label and requests
 (coordinator 2026-12-16, #296/#300/#301). Then `factory:stalled`, not
-`needs:decision`, and no @mention: owner is pinged only through #79 cards
-(coordinator 2026-12-15; diagnose: coordinator decision 2026-12-16,
+`needs:decision`, and no @mention: owner is pinged only by an owner-class
+ask on its source item (owner 2026-12-22, was #79 cards; coordinator 2026-12-15; diagnose: coordinator decision 2026-12-16,
 measured: about 8 hand nudges on 12-15).
 
 Parked issues: verify one unedited bot notice bound to current parking

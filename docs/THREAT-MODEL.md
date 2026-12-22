@@ -252,9 +252,10 @@ Issue-form headings and checkboxes show input shape, not proof of which UI
 created the issue. Assignment accepts only allowlisted authors; rechecks
 input hash, last edit and labels; decisions also need source plan and exact
 controller receipt (Actions bot, unedited, bound to plan + card). Only the
-controller writes receipts, after verified owner emoji on the #79 card or
-owner reply on #79 newer than card (bare reply only when one card waits).
-Free-text reply → quoted custom receipt (≤300 chars, no HTML comments);
+controller writes receipts, after verified owner emoji on the card or an
+owner reply on the same source issue newer than the card (owner 2026-12-22:
+cards live on the idea; #79 hub closed). Free-text reply → quoted custom
+receipt (≤1000 chars, no HTML comments);
 assign tells Copilot to follow the owner's words.
 Label or collapsed card alone cannot authorize. Reads and assignment not
 atomic: hold blocks next assignment, cannot cancel a started session.
@@ -288,8 +289,8 @@ larger blast radius; must be revocable.
 Controller opens or reuses a PR restoring the pre-push tree. It applies
 `factory:halt` and `factory:privacy` to the revert PR, not the whole
 factory. The [card helper](../scripts/factory/health_cards.py) posts one
-generic `privacy check failed` card per push in #79 unless the inbox is
-halted. The [status reporter](../scripts/factory/retro.py) shows a generic
+generic `privacy check failed` card per push on the revert PR, mentioning
+the owner. The [status reporter](../scripts/factory/retro.py) shows a generic
 row for the open revert on the next #147 refresh. Owner reviews the revert.
 Only the owner clears `factory:halt`. No private notification channel is
 configured. Never include matched content in reports.

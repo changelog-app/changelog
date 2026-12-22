@@ -1,6 +1,6 @@
-"""One note per incident. Owner 2026-12-18: only owner-class cards (privacy revert, Agent QA redesign: design is an
-owner class, ADR 0014/0018) ping the owner on #79; factory health (four-hour stall, failed autonomy gate) is one
-#147 line without a mention, for the coordinator."""
+"""One note per incident. Owner 2026-12-22 (no #79 hub): an owner card (privacy revert) mentions the owner on the item
+it concerns; factory health (four-hour stall, failed autonomy gate, Agent QA redesign) is one #147 line without a
+mention, for the coordinator."""
 
 from datetime import timedelta
 
@@ -8,23 +8,23 @@ from .owner_identity import owner_login
 from .watchdog import BOT_ID, api, write_json
 
 STALL = timedelta(hours=4)
-INBOX, STATUS = 79, 147
+STATUS = 147
 
 
-def card(repo, key, headline, tried, details=(), owner=False):
-    """One note per incident key unless the inbox is halted: an owner card on #79, else one #147 line."""
+def card(repo, key, headline, tried, details=(), on=None):
+    """One note per incident key: an owner card on item `on` (a privacy revert PR is halted on purpose), else one #147
+    line unless #147 is halted."""
     root = f"repos/{repo}/issues"
-    inbox = api(f"{root}/{INBOX}")
-    if any(label["name"] == "factory:halt" for label in inbox["labels"]):
+    target = on or STATUS
+    if not on and any(label["name"] == "factory:halt" for label in api(f"{root}/{target}")["labels"]):
         return False
-    target = INBOX if owner else STATUS
     marker = f"<!-- factory-health:v1:{key} -->"
     source = f"https://api.github.com/{root}/{target}"
     comments = api(f"{root}/{target}/comments?per_page=100", paginate=True)
     if any(c["user"]["id"] == BOT_ID and c["issue_url"] == source and c["body"].endswith("\n\n" + marker)
            for c in comments):
         return False
-    if owner:
+    if on:
         body = "\n\n".join([f"@{owner_login()} {headline}", *details, f"Tried: {tried}", marker])
     else:
         body = " ".join([headline, *details, f"Tried: {tried}"]).replace("\n", " ") + "\n\n" + marker

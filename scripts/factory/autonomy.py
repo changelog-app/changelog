@@ -26,6 +26,8 @@ LEAD, RECOVERY, WINDOW = timedelta(hours=2), timedelta(hours=25), timedelta(hour
 HEARTBEAT = "<!-- factory-heartbeat:v1 -->"
 DRILL = re.compile(r"<!-- factory-drill:v1:(\d{4}-W\d\d):(armed|skipped|recovered)(?::(\d+):([a-z_]+))? -->\Z")
 ACTIONS = {"labeled", "unlabeled", "assigned", "unassigned"}
+# Owner 2026-12-22: the factory asks on the item itself (decision card, design round); answers there are intended input.
+ASK = re.compile(r"<!-- factory-(?:decision:v3|design-round:v1):")
 ERRORS = (OSError, KeyError, TypeError, ValueError, RuntimeError, IndexError, subprocess.SubprocessError)
 
 
@@ -526,12 +528,17 @@ def interventions(repo, now):
             return proven[(n, when)]
         for issue in api(f"{root}/issues?state=all&since={stamp(since)}&per_page=100", paginate=True):
             rows = api(f"{root}/issues/{issue['number']}/timeline?per_page=100", paginate=True)
+            asked = min((timestamp(r["created_at"]) for r in rows if r.get("event") == "commented"
+                         and (r.get("actor") or r.get("user") or {}).get("id") == BOT_ID
+                         and ASK.search(r.get("body") or "")), default=None)
             for row in rows:
                 actor = row.get("actor") or row.get("user") or {}
                 if not row.get("created_at") or timestamp(row["created_at"]) < since or not is_owner(actor):
                     continue
-                # Decisions answers and the heartbeat are intended owner input, not interventions.
+                # Answers to a factory ask (and, until #79's replies age out, the retired hub) and the heartbeat are
+                # intended owner input, not interventions.
                 if row["event"] in ACTIONS or (row["event"] == "commented" and issue["number"] != INBOX and not (
+                        asked is not None and asked <= timestamp(row["created_at"])) and not (
                         issue["number"] == STATUS and (row.get("body") or "").startswith(HEARTBEAT))):
                     if automated(issue, row, rows, controller):
                         excluded += 1

@@ -706,6 +706,11 @@ class InterventionTests(unittest.TestCase):
                 {"event": "labeled", "actor": bot, "created_at": recent},
                 {"event": "closed", "actor": owner, "created_at": recent}],
             79: [{"event": "commented", "actor": owner, "user": owner, "body": "A", "created_at": recent}],
+            # Owner 2026-12-22: the ask lives on the idea; a reply after the card is an answer, one before it is not.
+            6: [{"event": "commented", "actor": owner, "user": owner, "body": "drop this?", "created_at": "2026-12-16T07:00:00Z"},
+                {"event": "commented", "actor": {"id": a.BOT_ID}, "created_at": "2026-12-16T08:00:00Z",
+                 "body": "@lead Which?\n\n<!-- factory-decision:v3:1 -->"},
+                {"event": "commented", "actor": owner, "user": owner, "body": "B", "created_at": recent}],
             147: [{"event": "commented", "actor": owner, "user": owner, "created_at": recent,
                    "body": a.HEARTBEAT + "\nHeartbeat 2026-12-16T09:00:00Z"}],
         }
@@ -713,12 +718,13 @@ class InterventionTests(unittest.TestCase):
         def api(path, **_):
             if "/timeline" in path:
                 return timelines[int(path.split("/issues/")[1].split("/")[0])]
-            return [{"number": 5}, {"number": 79}, {"number": 147}] if "/issues?" in path else [{"user": owner, "created_at": recent}]
+            return ([{"number": 5}, {"number": 6}, {"number": 79}, {"number": 147}] if "/issues?" in path
+                    else [{"user": owner, "created_at": recent}])
 
         with patch.dict(os.environ, FACTORY_OWNER_LOGIN="lead"), patch.object(a, "api", api), \
                 patch.object(a, "recent_human_dispatches", return_value=1), \
                 patch.object(a, "controller_assigned", return_value=False):
-            self.assertEqual(a.interventions(REPO, NOW), (5, 0))
+            self.assertEqual(a.interventions(REPO, NOW), (6, 0))
             with patch.object(a, "recent_human_dispatches", return_value=None):
                 self.assertIsNone(a.interventions(REPO, NOW))
             with patch.object(a, "api", side_effect=RuntimeError):
