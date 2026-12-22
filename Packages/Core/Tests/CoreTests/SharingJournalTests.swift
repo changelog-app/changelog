@@ -7,6 +7,21 @@ struct SharingJournalTests {
   private let legacy = Data(
     #"{"id":"AAAAAAAA-0000-4000-8000-000000000003","date":25,"kind":{"pumpStart":{}}}"#.utf8)
 
+  @Test func historyTitleHandlesEmptySingleDayAndCrossYear() throws {
+    var calendar = Calendar(identifier: .gregorian)
+    calendar.timeZone = .gmt
+    func title(_ dates: [Date]) -> String {
+      let entries = dates.map { TimelineEntry(id: UUID(), value: .diaper(date: $0, kind: .wet)) }
+      return JoinSummary(entries: entries, calendar: calendar)
+        .historyTitle(calendar: calendar, locale: Locale(identifier: "en_US"))
+    }
+    let first = try #require(calendar.date(from: DateComponents(year: 2025, month: 12, day: 31)))
+    let last = try #require(calendar.date(from: DateComponents(year: 2026, month: 1, day: 1)))
+    #expect(title([]) == "No practice entries")
+    #expect(title([first]) == "1 practice entry · Dec 31")
+    #expect(title([first, last]) == "2 practice entries · Dec 31, 2025 to Jan 1, 2026")
+  }
+
   @Test func summaryCountsVisibleRowsAndUsesCalendarDays() {
     var calendar = Calendar(identifier: .gregorian)
     calendar.timeZone = TimeZone(secondsFromGMT: 3_600)!

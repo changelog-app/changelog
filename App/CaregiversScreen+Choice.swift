@@ -3,7 +3,7 @@ import SwiftUI
 
 extension CaregiversScreen {
   func historyTray(summary: JoinSummary?, saved: JoinChoice? = nil) -> some View {
-    let title = summary.map { Self.historyTitle($0) } ?? "Entries on this iPhone"
+    let title = summary?.historyTitle() ?? "Entries on this iPhone"
     return VStack(alignment: .leading, spacing: Size.headerGap) {
       Text(title)
         .textCase(.uppercase)
@@ -52,22 +52,6 @@ extension CaregiversScreen {
     .accessibilityLabel(choice.title)
     .accessibilityValue(choice.subtitle)
     .accessibilityIdentifier(choice == .add ? "caregiverAdd" : "caregiverArchive")
-  }
-
-  private static func historyTitle(_ summary: JoinSummary) -> String {
-    let journal = SyncPolicy.realDataEnabled ? "" : "practice "
-    guard let first = summary.firstDay, let last = summary.lastDay else {
-      return "No \(journal)entries"
-    }
-    let style = Date.FormatStyle().month(.abbreviated).day()
-    let dateStyle =
-      Calendar.current.isDate(first, equalTo: last, toGranularity: .year) ? style : style.year()
-    let range =
-      first == last
-      ? first.formatted(dateStyle)
-      : "\(first.formatted(dateStyle)) to \(last.formatted(dateStyle))"
-    let entries = summary.count == 1 ? "entry" : "entries"
-    return "\(summary.count) \(journal)\(entries) · \(range)"
   }
 }
 

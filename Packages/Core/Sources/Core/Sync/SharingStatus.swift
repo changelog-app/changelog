@@ -1,5 +1,22 @@
 import Foundation
 
+extension JoinSummary {
+  public func historyTitle(calendar: Calendar = .current, locale: Locale = .current) -> String {
+    let journal = SyncPolicy.realDataEnabled ? "" : "practice "
+    guard let first = firstDay, let last = lastDay else { return "No \(journal)entries" }
+    let style = Date.FormatStyle(locale: locale, calendar: calendar, timeZone: calendar.timeZone)
+      .month(.abbreviated).day()
+    let dateStyle =
+      calendar.isDate(first, equalTo: last, toGranularity: .year) ? style : style.year()
+    let range =
+      first == last
+      ? first.formatted(dateStyle)
+      : "\(first.formatted(dateStyle)) to \(last.formatted(dateStyle))"
+    let entries = count == 1 ? "entry" : "entries"
+    return "\(count) \(journal)\(entries) · \(range)"
+  }
+}
+
 public struct SharingStatus: Equatable, Sendable {
   public enum Phase: Sendable {
     case opening, checkFailed, notEnrolled, redeemedUnresolved, active, ended
