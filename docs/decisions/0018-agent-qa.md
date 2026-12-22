@@ -15,12 +15,12 @@ parent. gh-aw agents need Linux + Docker (AWF); iOS simulators need macOS.
   One Copilot CLI session (`--model` = `qa_agent` in
   `.github/factory/models.yml`) drives a fresh simulator through pinned
   `ios-simulator-mcp` + idb. Tools: simulator + file write; shell denied, so
-  the agent never reads `COPILOT_GITHUB_TOKEN` from its environment. Agent
-  changes dark mode, text size, night palette and feed interval through the
-  Settings app, like a parent.
+  the agent never reads `COPILOT_GITHUB_TOKEN` from its environment.
 - Amendment 2026-12-16 ([owner decision in #345](https://github.com/changelog-app/changelog/issues/345)):
-  Remove `Settings.bundle`. The QA agent sets night palette and feed interval
-  in Changelog Settings. Dark mode and text size stay in iOS Settings.
+  Remove `Settings.bundle`. The QA agent sets feed interval in Changelog Settings.
+  Dark mode and text size stay in iOS Settings.
+- Amendment 2026-12-22 ([owner answer #578](https://github.com/changelog-app/changelog/issues/578#issuecomment-7951241700)):
+  retire the Night palette QA area. App appearance switches automatically per [ADR 0016](0016-design-language.md).
 - Output: artifact `agent-qa` (14 days): `report.json` (verdict per flow:
   works, needs improvement, needs redesign, broken, not covered),
   `report.md`, PNGs. `check` validates the schema; never blocks merges.

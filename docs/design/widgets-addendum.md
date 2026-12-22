@@ -26,7 +26,7 @@ Extends [`pebble-spec.md`](pebble-spec.md). Section numbers (§) refer to that f
 - **Day line B2, "Last 12 hours".** A dial was tried first and took too much space. The owner asked for the timeline in the app as well.
 - **Today stays uncluttered.** The in-app line lives on Timeline (section 7).
 - **Whole minutes only.** One timeline entry per minute (existing). No seconds, no ticking text, no countdowns.
-- **System appearance only** in widgets. The night palette applies to the in-app line only (§2). Widgets must read in tinted and clear Home Screen styles.
+- **System appearance only** in widgets. Widgets must read in tinted and clear Home Screen styles.
 - **Pumps.** Nursing and pumping can run together. Pumps are not feeds and stay off Care times (pump addendum §1). Quick log and Timeline show them.
 - **Units** follow `volumeUnit`.
 
@@ -79,7 +79,7 @@ The 2 h after now holds the next-feed estimate.
 
 ### Drawing, back to front
 
-1. **Night band:** 8 PM to 6 AM. A rectangle the full lane height, radius 5. `separator` at 55 % (light) or 70 % (dark, night). Decorative.
+1. **Night band:** 8 PM to 6 AM. A rectangle the full lane height, radius 5. `separator` at 55 % (light) or 70 % (dark). Decorative.
 2. **Axis, past:**
    - From window start to now: 2 pt `separator`, round caps, on the vertical centre of the lanes.
    - Hour ticks every hour: 5 pt tall, 1.1 pt wide, `textSecondary` at 40 %.
@@ -91,7 +91,7 @@ The 2 h after now holds the next-feed estimate.
    - **Offset:** a mark's centre is chip/2 + `lift` from the axis.
 6. **Running feed:**
    - A bar from the feed start to now on the axis, `max(4, chip × 0.3)` thick, round caps, in `runBar` (section 10).
-   - Its mark sits above the start: `stopFill` chip with the side glyph in `stopLabel`. At night, add a 1.5 pt `stopLabel` ring.
+   - Its mark sits above the start: `stopFill` chip with the side glyph in `stopLabel`.
    - The stem is `runBar`.
 7. **Estimate marker:**
    - A hollow circle (chip − 1.5) at `nextFeedAround` on the feed side, `surface` fill, 1.5 pt dashed [2.6, 2] `dayLineEstimate`, with a dashed stem.
@@ -241,18 +241,13 @@ Three blocks with two equal flexible gaps:
   - The row gets a `chipFill` highlight that fades after 1.5 s.
   - The mark gets a 2 pt `textPrimary` ring until the highlight fades.
   - No popover; the row is the detail.
-- **Motion:** light and dark use `.easeInOut(duration: 0.3)` for the scroll. At night or with Reduce Motion, jump and show the highlight without a fade.
+- **Motion:** light and dark use `.easeInOut(duration: 0.3)` for the scroll. With Reduce Motion, jump and show the highlight without a fade.
 - **Running mark:** tapping it opens the running row's editor (§10: running feeds are editable).
 - **Haptics:** none.
 
 **Today.** Unchanged (owner rule).
 - A slim 12-hour line inside Today's running card was considered and rejected. It adds a third visual layer to the screen that must stay calm at 3 AM.
 - Today already answers "what's happening now"; the line answers "how has the day gone", which belongs on Timeline.
-
-**Night palette** (section 10 colours):
-- The running bar and stem use `timer` (`#F0AC68`) instead of `stopFill`, whose night value is near-black.
-- The running chip gets a 1.5 pt `stopLabel` ring.
-- No shadows. Night bands are drawn but are faint by design.
 
 **Accessibility sizes** (`dynamicTypeSize.isAccessibilitySize`):
 - The line folds into two rows, "AM" and "PM" (each 12 h).
@@ -318,20 +313,20 @@ SF Pro Rounded; `.monospacedDigit()` on numbers.
 
 ### Colour per appearance
 
-| Element | Token | Light | Dark | Night (app only) |
-|---|---|---|---|---|
-| Care times background | `surfaceRaised` | `#FFF8EC` | `#272018` | n/a |
-| Quick log background | `background` | `#F6EBD9` | `#1A150F` | n/a |
-| Large tray, Timeline tray | `surfaceRecessed` | `#EEDFC6` | `#120E09` | `#140D06` |
-| Axis, stems, night band | `separator` | `#E0CEAF` | `#362D22` | `#26190C` |
-| Hour ticks, labels | `textSecondary` | `#62513C` | `#C2B29C` | `#B47C45` |
-| Mark chip / glyph | `chipFill` / `chipGlyph` | `#F2DAB0` / `#6B3F0E` | `#3A2C18` / `#F2B565` | `#1F1409` / `#E8A15E` |
-| Running bar, running stem (new `runBar`) | `stopFill` in light and dark; `timer` at night | `#9A4C1C` | `#F2B565` | `#F0AC68` |
-| Running chip | `stopFill` / `stopLabel` | `#9A4C1C` / `#FFFFFF` | `#F2B565` / `#2A1A06` | `#2C1B0B` / `#F0AC68` + 1.5 pt `stopLabel` ring |
-| Estimate marker (new `dayLineEstimate`) | | `#887358` | `#897860` | `#8A6A48` |
-| Future axis | `estimateOutline` | `#957F62` | `#756650` | `#7C5634` |
-| Now dot (idle) | `textPrimary` | `#2E2418` | `#F5EADB` | `#E8A15E` |
-| Hero idle / running | `textPrimary` / `timer` | `#2E2418` / `#643B0D` | `#F5EADB` / `#F2B565` | n/a |
+| Element | Token | Light | Dark |
+|---|---|---|---|
+| Care times background | `surfaceRaised` | `#FFF8EC` | `#272018` |
+| Quick log background | `background` | `#F6EBD9` | `#1A150F` |
+| Large tray, Timeline tray | `surfaceRecessed` | `#EEDFC6` | `#120E09` |
+| Axis, stems, night band | `separator` | `#E0CEAF` | `#362D22` |
+| Hour ticks, labels | `textSecondary` | `#62513C` | `#C2B29C` |
+| Mark chip / glyph | `chipFill` / `chipGlyph` | `#F2DAB0` / `#6B3F0E` | `#3A2C18` / `#F2B565` |
+| Running bar, running stem (new `runBar`) | `stopFill` | `#9A4C1C` | `#F2B565` |
+| Running chip | `stopFill` / `stopLabel` | `#9A4C1C` / `#FFFFFF` | `#F2B565` / `#2A1A06` |
+| Estimate marker (new `dayLineEstimate`) | | `#887358` | `#897860` |
+| Future axis | `estimateOutline` | `#957F62` | `#756650` |
+| Now dot (idle) | `textPrimary` | `#2E2418` | `#F5EADB` |
+| Hero idle / running | `textPrimary` / `timer` | `#2E2418` / `#643B0D` | `#F5EADB` / `#F2B565` |
 
 **Why `dayLineEstimate`:** `estimateOutline` is 2.9:1 on `surfaceRecessed` (light) and on `surfaceRaised` (dark), below the 3:1 target. The new values clear 3:1 on both surfaces (section 11).
 
@@ -353,21 +348,21 @@ Branch on `@Environment(\.widgetRenderingMode)`.
 
 Targets as §15: 7:1 for primary text and timers, 4.5:1 for other text, 3:1 for meaningful marks.
 
-| Pair | Target | Light | Dark | Night |
-|---|---|---|---|---|
-| Hero idle (`textPrimary` on `surfaceRaised`) | 7:1 | 14.4 | 13.5 | n/a |
-| Hero running (`timer` on `surfaceRaised`) | 7:1 | 9.2 | 8.9 | n/a |
-| Detail, labels on widget (`textSecondary` on `surfaceRaised`) | 4.5:1 | 7.2 | 7.8 | n/a |
-| Labels on tray (`textSecondary` on `surfaceRecessed`) | 4.5:1 | 5.8 | 9.3 | 5.4 |
-| Mark glyph (`chipGlyph` on `chipFill`) | 3:1 | 6.6 | 7.5 | 8.3 |
-| Silhouette, feed (`logButtonGlyph` on `surfaceRaised`) | 3:1 | 5.9 | 8.9 | n/a |
-| Silhouette, diaper (`textSecondary` on `surfaceRaised`) | 3:1 | 7.2 | 7.8 | n/a |
-| Running bar on widget (`runBar` on `surfaceRaised`) | 3:1 | 5.8 | 8.9 | n/a |
-| Running bar on tray (`runBar` on `surfaceRecessed`) | 3:1 | 4.7 | 10.6 | 9.9 |
-| Estimate marker on widget (`dayLineEstimate` on `surfaceRaised`) | 3:1 | 4.3 | 3.8 | n/a |
-| Estimate marker on tray (`dayLineEstimate` on `surfaceRecessed`) | 3:1 | 3.5 | 4.5 | 3.9 |
-| Now dot (`textPrimary` on surface) | 3:1 | 14.4 | 13.5 | 8.9 |
-| Selected-mark ring (`textPrimary` on `surfaceRecessed`) | 3:1 | 11.6 | 16.2 | 8.9 |
+| Pair | Target | Light | Dark |
+|---|---|---|---|
+| Hero idle (`textPrimary` on `surfaceRaised`) | 7:1 | 14.4 | 13.5 |
+| Hero running (`timer` on `surfaceRaised`) | 7:1 | 9.2 | 8.9 |
+| Detail, labels on widget (`textSecondary` on `surfaceRaised`) | 4.5:1 | 7.2 | 7.8 |
+| Labels on tray (`textSecondary` on `surfaceRecessed`) | 4.5:1 | 5.8 | 9.3 |
+| Mark glyph (`chipGlyph` on `chipFill`) | 3:1 | 6.6 | 7.5 |
+| Silhouette, feed (`logButtonGlyph` on `surfaceRaised`) | 3:1 | 5.9 | 8.9 |
+| Silhouette, diaper (`textSecondary` on `surfaceRaised`) | 3:1 | 7.2 | 7.8 |
+| Running bar on widget (`runBar` on `surfaceRaised`) | 3:1 | 5.8 | 8.9 |
+| Running bar on tray (`runBar` on `surfaceRecessed`) | 3:1 | 4.7 | 10.6 |
+| Estimate marker on widget (`dayLineEstimate` on `surfaceRaised`) | 3:1 | 4.3 | 3.8 |
+| Estimate marker on tray (`dayLineEstimate` on `surfaceRecessed`) | 3:1 | 3.5 | 4.5 |
+| Now dot (`textPrimary` on surface) | 3:1 | 14.4 | 13.5 |
+| Selected-mark ring (`textPrimary` on `surfaceRecessed`) | 3:1 | 11.6 | 16.2 |
 
 - **The axis is decorative** (`separator` on the surface is 1.1–1.5:1). Position comes from the marks and labels.
 - **Chips** are 1.1–1.3:1 against the surface, as in the app; the glyph identifies them.
@@ -410,8 +405,8 @@ Add them with the implementation: `tests/test_pebble_tokens.py` requires the `co
 ```json
 {
   "color": {
-    "runBar":          { "light": "#9A4C1C", "dark": "#F2B565", "night": "#F0AC68" },
-    "dayLineEstimate": { "light": "#887358", "dark": "#897860", "night": "#8A6A48" }
+    "runBar":          { "light": "#9A4C1C", "dark": "#F2B565" },
+    "dayLineEstimate": { "light": "#887358", "dark": "#897860" }
   },
   "dayLine": {
     "window": { "widgetPastMinutes": 720, "widgetFutureMinutes": 120, "quickLogPastMinutes": 180, "quickLogFutureMinutes": 30,
@@ -560,9 +555,9 @@ struct DayLine: View {
   - Quick log with nursing and pumping together; check both widgets update within seconds.
   - Cross midnight: today's counters reset, and the 12-hour line doesn't.
 - **Timeline:**
-  - At 06:05, keep "now" and the 6 AM tick. Hide the colliding hour label. Capture the full-day axis in light, night and AX5.
+  - At 06:05, keep "now" and the 6 AM tick. Hide the colliding hour label. Capture the full-day axis in light, dark and AX5.
   - Tap marks and clusters; check the row highlight.
-  - Night palette at low brightness.
+  - Dark mode at low brightness.
   - AX5 with both timers on the smallest iPhone.
   - VoiceOver: the summary element, then the rows; "Go to latest entry".
 

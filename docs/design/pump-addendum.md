@@ -24,7 +24,7 @@ Replaces "Log buttons" in §10 and §11, and the "log buttons are not capsules" 
 | Button | `Capsule()`, height 60, `.pebbleRaised` (§4). Leading glyph 26, gap 10, label `logButtonLabel` |
 | Row 1 | Bottle, Diaper by default. Order and visibility follow Settings › Log buttons ([settings addendum](settings-addendum.md) §2, §7); hidden buttons: [quick-log addendum](quick-log-addendum.md) §5.1 |
 | Row 2 (lowest) | **Nursing** left, **Pump** right by default. Slots follow the user's order (settings addendum §2, §7). A Stop replaces its own session's button in place; nothing moves while a session runs |
-| Stop | A running session's slot becomes its Stop even when its button is hidden: `stopFill`, then the **session glyph** (nursing or pump, 24, in `stopLabel`) and "Stop nursing" or "Stop pumping" (`logButtonLabel` size, `stopLabel` color). The glyph shows which timer; `stop.fill` is not used here. At night, a 2 pt `nightStopOutline` (section 11) |
+| Stop | A running session's slot becomes its Stop even when its button is hidden: `stopFill`, then the **session glyph** (nursing or pump, 24, in `stopLabel`) and "Stop nursing" or "Stop pumping" (`logButtonLabel` size, `stopLabel` color). The glyph shows which timer; `stop.fill` is not used here. |
 | Block height | 132 pt for two rows, 60 pt for one. Pinned 24 pt above the tab bar |
 | Pinning | Reserve the measured dock height plus `Pebble.Spacing.sectionGapToday`. Use `.safeAreaInset(edge: .bottom)` with `.scrollEdgeEffectStyle(.soft, for: .bottom)` (§10). At AX sizes, give the pinned timer controls their own space below the scroll view. Every row must scroll fully clear of the dock |
 
@@ -43,7 +43,7 @@ Behavior:
   - "Start pumping" (`play.fill`): saves a pump start at the tap time.
   - "Log a past pump" (`plus`): opens the Pump sheet in log mode (section 7).
 - **Each Stop** ends only its own session at the tap time (§16 rule, unchanged). There is no "stop both" button in the app.
-- **Slot swap:** in light and dark, use a spring (0.35 s, damping 0.9) with an opacity transition per slot. Swap without animation at night or with Reduce Motion, VoiceOver or Switch Control.
+- **Slot swap:** in light and dark, use a spring (0.35 s, damping 0.9) with an opacity transition per slot. Swap without animation with Reduce Motion, VoiceOver or Switch Control.
 - **VoiceOver order:** slot order, row by row (Bottle, Diaper, then the left and right slots by default). After a non-radial start saves, post `.layoutChanged` for the visible Stop once it joins a window. Pinning chooses the tray over the grid. Labels: "Stop nursing" and "Stop pumping", never just "Stop".
 - **AX sizes** (§15): pin running Stops in slot order and the nursing Switch above the tab bar. Stack them when they do not fit side by side. The other shown buttons and available starts stay in the scroll view, in slot order.
 - **Glyphs:** the table gives base sizes. Scale Today glyphs up to the caps in Pebble spec §8.
@@ -51,7 +51,7 @@ Behavior:
 
 ## 3. Today running cards and tray
 
-- **Running cards:** one per running session, in a **fixed order: Nursing, then Pumping**, regardless of which started first. This matches the slots (Nursing left, Pump right) and the tray order, so each timer always sits in the same place. When a session starts, its card is inserted at its place (light and dark: `.transition(.opacity.combined(with: .move(edge: .top)))`; night and Reduce Motion: no motion). 12 pt between cards.
+- **Running cards:** one per running session, in a **fixed order: Nursing, then Pumping**, regardless of which started first. This matches the slots (Nursing left, Pump right) and the tray order, so each timer always sits in the same place. When a session starts, its card is inserted at its place (light and dark: `.transition(.opacity.combined(with: .move(edge: .top)))`; Reduce Motion: no motion). 12 pt between cards.
 - **Pump card:** same component as the running-feed card (§11).
   - Header: chip with the pump glyph and "Pumping".
   - Timer: "14m 10s" plus "elapsed".
@@ -95,7 +95,7 @@ Behavior:
 | Pumping | Nursing (outlined, opens the Nursing menu) | **Stop pumping** |
 | Both | **Stop nursing** | **Stop pumping** |
 
-- **Capsules:** 46 tall. Stop is `stopFill` plus the session glyph (17) and label in `stopLabel`; at night it adds the 2 pt `nightStopOutline`. Start is outlined with a 1.5 pt `estimateOutline`, no fill, session glyph in `logButtonGlyph`, label in `textPrimary`.
+- **Capsules:** 46 tall. Stop is `stopFill` plus the session glyph (17) and label in `stopLabel`. Start is outlined with a 1.5 pt `estimateOutline`, no fill, session glyph in `logButtonGlyph`, label in `textPrimary`.
 - **AX sizes:** the accessory shows only Stops, stacked if they don't fit side by side; starts stay on Today.
 - **Day summary:** "3 feeds, 2 pumps, 2 diapers, 1 in progress." or "2 in progress". Use "1 pump" for one, and omit the pumps part when there are none.
 
@@ -204,9 +204,7 @@ The editor accepts an unchanged legacy amount, even above the limit, so other fi
 ```json
 {
   "color": {
-    "sheetBackground": { "light": "#F6EBD9", "dark": "#211B14", "night": "#000000" },
-    "sheetTopEdge":    { "light": null, "dark": null, "night": "#7F5227" },
-    "nightStopOutline": { "night": "#F0AC68" }
+    "sheetBackground": { "light": "#F6EBD9", "dark": "#211B14" }
   },
   "size": {
     "logButtonGrid": { "height": 60, "columnGap": 12, "rowGap": 12, "glyph": 26, "glyphGap": 10, "stopGlyph": 24, "aboveTabBar": 24 },
@@ -224,8 +222,6 @@ The editor accepts an unchanged legacy amount, even above the limit, so other fi
 }
 ```
 
-- **`nightStopOutline` is a change to §4.** At night, every Stop (Today slots, accessory) and the sheet primary use a 2 pt `stopLabel` stroke instead of the 1.5 pt `controlOutline`. Night `stopFill` against black is 1.27:1, and every night button shares `controlOutline`, so the stroke is what tells Stop apart. The new stroke is 10.8:1 on black.
-- **`sheetTopEdge`:** a 1 pt line inside the sheet's top edge at night, so a black sheet separates from the dimmed black screen. It is 3.1:1 on black.
 
 ## 12. Glyph
 
@@ -237,17 +233,15 @@ The editor accepts an unchanged legacy amount, even above the limit, so other fi
 
 ## 13. Contrast (new pairs)
 
-| Pair | Target | Light | Dark | Night |
-|---|---|---|---|---|
-| Primary text on sheet background | 7:1 | 12.9 | 14.4 | 9.7 |
-| Secondary text on sheet background | 4.5:1 | 6.4 | 8.2 | 5.9 |
-| Selected milk option text on raised | 7:1 | 14.4 | 13.5 | 9.7 |
-| Unselected option text on recessed | 4.5:1 | 5.8 | 9.3 | 5.4 |
-| Selected chip text on `chipFill` | 4.5:1 | 6.6 | 7.5 | 8.3 |
-| Night Stop stroke on black | 3:1 | n/a | n/a | 10.8 |
-| Night sheet top edge on black | 3:1 | n/a | n/a | 3.1 |
+| Pair | Target | Light | Dark |
+|---|---|---|---|
+| Primary text on sheet background | 7:1 | 12.9 | 14.4 |
+| Secondary text on sheet background | 4.5:1 | 6.4 | 8.2 |
+| Selected milk option text on raised | 7:1 | 14.4 | 13.5 |
+| Unselected option text on recessed | 4.5:1 | 5.8 | 9.3 |
+| Selected chip text on `chipFill` | 4.5:1 | 6.6 | 7.5 |
 
-- **Menus:** Nursing, Diaper and Pump menus are system menus. With `.preferredColorScheme(.dark)` at night (§2) they render dark with near-white labels, not amber. This is a known limit, as the night mockup shows.
+- **Menus:** Nursing, Diaper and Pump menus are system menus.
 
 ## 14. Notes for Core (suggestion, implementer's call)
 

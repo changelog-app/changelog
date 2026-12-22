@@ -55,7 +55,7 @@ Show Owner or Partner once per account. Clear names on account, log or enrollmen
 2. **Create.** Require Sign in with Apple. Ask for a display name, 1 to 40 trimmed Unicode scalars.
    Before Create, show what uploads: new practice entries during trial, existing and new journal entries at launch.
 3. **Invite.** Owner only. Before revealing the QR, explain: “Anyone who scans and signs in with Apple can read this log immediately.”
-   One use, ten minutes. QR holds only the code. Keep a white quiet zone at night.
+   One use, ten minutes. QR holds only the code. Keep a white quiet zone in both modes.
    Show expiry above the QR. Replace expired QR with Show a new code. Dismissing the QR doesn’t revoke it.
 4. **Scan.** Request camera access in context. Link to Settings if denied. Sign in with Apple if needed.
    Checking a code doesn’t consume it. New caregiver enters a name. Existing caregiver confirms “Join as Sage” without retyping.

@@ -172,8 +172,6 @@ Offline reconciliation and privacy: [sync design](../sync-design.md).
 Phase 1A shipped no backend.
 
 ## Prototype display preferences
-[ADR 0016](0016-design-language.md) replaces the proposed synthetic
-appearance override with Pebble. Follow system light/dark unless night is
-active. Store only `off`, `on` or `automatic` (default) in
-`@AppStorage("nightPalette")`. Keep this preference local to the app.
-Do not sync it or send it as telemetry.
+Amendment 2026-12-22 ([owner answer #578](https://github.com/changelog-app/changelog/issues/578#issuecomment-7951241700)):
+[ADR 0016](0016-design-language.md) resolves appearance without a stored preference.
+Leave any legacy `nightPalette` value untouched. Never read, write, delete, sync or transmit it.
