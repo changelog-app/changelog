@@ -107,21 +107,21 @@ for mode in light dark; do
       exit 1
     fi
   done
-
-  # Tap the actual Pumping Stop, not a fixed coordinate. Nursing must remain on the locked phone.
-  read -r x y <<< "$pump_stop"
-  idb ui tap --udid "$udid" "$x" "$y"
-  for _ in {1..15}; do
-    sleep 1
-    shot="$RUNNER_TEMP/lock-after-stop.png"
-    xcrun simctl io "$udid" screenshot "$shot" >/dev/null 2>&1 || continue
-    result="$(read_text "$shot")" || continue
-    if [[ "$result" == nursing-only ]]; then
-      mv "$shot" "$out/lock-pump-stopped.png"
-      exit 0
-    fi
-  done
-  xcrun simctl io "$udid" screenshot "$out/lock-stop-miss.png" || true
-  echo "::error::Lock Screen Stop did not leave only Nursing."
-  exit 1
 done
+
+# Stop only after both appearances. Nursing must remain on the locked phone.
+read -r x y <<< "$pump_stop"
+idb ui tap --udid "$udid" "$x" "$y"
+for _ in {1..15}; do
+  sleep 1
+  shot="$RUNNER_TEMP/lock-after-stop.png"
+  xcrun simctl io "$udid" screenshot "$shot" >/dev/null 2>&1 || continue
+  result="$(read_text "$shot")" || continue
+  if [[ "$result" == nursing-only ]]; then
+    mv "$shot" "$out/lock-pump-stopped.png"
+    exit 0
+  fi
+done
+xcrun simctl io "$udid" screenshot "$out/lock-stop-miss.png" || true
+echo "::error::Lock Screen Stop did not leave only Nursing."
+exit 1

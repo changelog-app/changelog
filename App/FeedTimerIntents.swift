@@ -77,7 +77,9 @@ struct SwitchFeedSideIntent: LiveActivityIntent {
       return .result()
     }
 
+    @MainActor
     private static func confirmSwitch(activityID: String) async {
+      AccessibilityNotification.Announcement("Switched").post()
       await FeedTimers.drain()
       guard let normal = FeedTimers.Timer.activities.first(where: { $0.id == activityID })?.content,
         normal.state.endedAtMs == nil, let staleDate = normal.staleDate, staleDate > .now,
@@ -92,7 +94,6 @@ struct SwitchFeedSideIntent: LiveActivityIntent {
         let confirmation = ActivityContent<FeedTimerAttributes.ContentState>(
           state: normal.state, staleDate: .distantPast, relevanceScore: normal.relevanceScore)
         await timer.update(confirmation)
-        await MainActor.run { AccessibilityNotification.Announcement("Switched").post() }
       }.value
       // Never hold the reconciliation queue while the label is visible. Stop
       // must still be able to end this activity before the delay expires.
