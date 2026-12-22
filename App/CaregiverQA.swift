@@ -45,6 +45,16 @@
         ? scenario.emptyPracticeJournal : journal
     }
 
+    // The fixture journal never reaches ActivityKit. Tours choose the timer result it reports.
+    static var practiceTimer: FeedTimers.StartResult? {
+      guard QAHooks.enabled else { return nil }
+      switch defaults.string(forKey: "qaPracticeTimer") {
+      case "started": return .started
+      case "disabled": return .disabled
+      default: return nil
+      }
+    }
+
     static var fakeScanner: Bool { QAHooks.enabled && scenario?.joining == true }
     static var camera: String? { fakeScanner ? defaults.string(forKey: "qaCamera") : nil }
     static var pollForRemoval: Bool { fakeScanner && defaults.bool(forKey: "qaMemberRemoved") }

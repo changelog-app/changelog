@@ -286,7 +286,7 @@ import Testing
   }
 
   extension PracticeLiveSyncTests {
-    private func launch(
+    func launch(
       _ live: PracticeLiveSync, scope: SyncScope, directory: URL, probe: ListenerProbe
     ) async throws -> CaregiverFlow {
       let flow = makeFlow(live, directory: directory, user: scope.accountID)
