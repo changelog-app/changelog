@@ -92,14 +92,16 @@ jobs:
           comments="$(gh api --paginate --slurp "repos/$GH_REPO/issues/$ISSUE_NUMBER/comments?per_page=100")"
           # Just-in-time planning: wait while a native blocked_by is open; recovery plans it once the last closes.
           # Design rounds first (owner 2026-12-21, ADR 0020): no plan while design:needed or design:iterating.
-          open="$(jq 'all(.labels[]; .name != "factory:plan-failed" and .name != "design:needed" and
-            .name != "design:iterating") and ((.issue_dependencies_summary.blocked_by // 0) == 0)' <<< "$issue")"
+          # Closed or shelved (owner 2026-12-22): never planned; a reopened shelved idea plans after the controller revives it.
+          open="$(jq '.state == "open" and all(.labels[]; .name != "factory:plan-failed" and .name != "design:needed" and
+            .name != "design:iterating" and .name != "shelved") and
+            ((.issue_dependencies_summary.blocked_by // 0) == 0)' <<< "$issue")"
           fresh="$(jq '[.[][] | select(.user.id == 41898282 and
             ((.body | contains("Factory plan (v1)")) or
              (.body | contains("<!-- factory-decision:v")) or
              (.body | contains("<!-- factory-inbox:v1:"))))] | length == 0' <<< "$comments")"
           reason=""
-          [[ "$open" == true ]] || reason="plan failed, design open or blocked"
+          [[ "$open" == true ]] || reason="closed, shelved, plan failed, design open or blocked"
           [[ "$fresh" == true ]] || reason="plan, decision brief or inbox link exists"
           # A refusal skips activation quietly: duplicate open/label events turned planner runs red (#358, #360).
           if [[ -n "$reason" ]]; then

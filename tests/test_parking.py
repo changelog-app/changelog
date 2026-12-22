@@ -1,4 +1,6 @@
+from contextlib import redirect_stdout
 from datetime import datetime, timedelta, timezone
+from io import StringIO
 import json
 import unittest
 from unittest.mock import patch
@@ -214,3 +216,95 @@ class ParkingTests(unittest.TestCase):
                     self.assertTrue(write.call_args_list[1].args[0].endswith("/factory-diagnose.lock.yml/dispatches"))
                 if unparked:
                     self.assertIn("has a factory diagnosis; one fix round", write.call_args.args[2]["body"])
+
+
+FORM = ("### Problem\nx\n### Desired outcome\nx\n### Acceptance criteria\nx\n### Sensitive areas\n"
+        "- [ ] Data or privacy\n- [ ] Money or billing\n- [ ] Authentication or authorization\n")
+
+
+class ShelvingTests(unittest.TestCase):
+    """Owner 2026-12-22: shelved = closed not planned + `shelved`; the owner reopening it re-plans from scratch."""
+
+    def setUp(self):
+        bot, self.owner = {"id": watchdog.BOT_ID}, {"id": 5, "login": "Owner"}
+        self.issue = {"number": 9, "state": "open", "title": "Synthetic idea", "body": FORM, "user": self.owner,
+                      "assignees": [], "created_at": ago(400),
+                      "labels": [{"name": n} for n in ("plan:posted", "factory:parked", "shelved", "factory:qa")]}
+
+        def note(i, body, user=bot):
+            return {"id": i, "user": user, "created_at": ago(300 - i), "updated_at": ago(300 - i), "body": body}
+        self.comments = [
+            note(1, "Factory plan (v1): Synthetic idea\n\nSteps.\n\n<!-- factory-decision:v3:1:abc -->"),
+            note(2, "<!-- factory-input:v2:" + "a" * 64 + ":" + "b" * 64 + " -->"),
+            note(3, "<!-- factory-plan-retry:v1:2:" + "a" * 64 + ":" + "b" * 64 + " -->"),
+            note(4, "Parked: Waiting.\nResume when: issue #7 is completed.\n<!-- factory-parked:v1:33 -->"),
+            note(5, "Shelved (owner): not planned now. Revive: reopen this issue.", user=self.owner),
+        ]
+        self.events = [{"event": "closed", "id": 60, "created_at": ago(2), "actor": self.owner},
+                       {"event": "reopened", "id": 70, "created_at": ago(1), "actor": self.owner}]
+        self.writes = []
+
+    def api(self, path, paginate=False):
+        if path == "repos/org/repo/issues/9/events?per_page=100":
+            return self.events
+        if path == "repos/org/repo/issues/9/comments?per_page=100":
+            return [dict(c) for c in self.comments]
+        if path == "repos/org/repo/issues/9":
+            return self.issue | {"issue_dependencies_summary": {"blocked_by": 0}}
+        raise AssertionError(path)
+
+    def write(self, path, method, body):
+        self.writes.append((method, path, body))
+        if method == "PATCH":
+            row = next(c for c in self.comments if path.endswith(f"/comments/{c['id']}"))
+            row.update(body=body["body"], updated_at=ago(0))
+        return "{}"
+
+    def gh_run(self, *args, allowed=(0,)):
+        self.assertEqual((args[:3], allowed), (("api", "--method", "DELETE"), (0, 1)))
+        self.writes.append(("DELETE", args[3], None))
+        name = args[3].rsplit("/", 1)[1].replace("%3A", ":")
+        self.issue["labels"] = [x for x in self.issue["labels"] if x["name"] != name]
+        return ""
+
+    def revive(self, allowed=frozenset({"owner"})):
+        with patch.object(parking, "api", self.api), patch.object(parking, "write_json", self.write), \
+             patch.object(parking, "run", self.gh_run):
+            parking.revive("org/repo", self.issue, allowed)
+
+    def test_reopened_shelved_idea_retires_old_factory_comments_and_replans_from_scratch(self):
+        from scripts.factory import planner_recovery
+        self.assertFalse(planner_recovery.eligible(self.issue, frozenset({"Owner"})))  # Shelved: untouched.
+        self.revive()
+        self.assertEqual([p for m, p, _ in self.writes if m == "DELETE"],
+                         [f"repos/org/repo/issues/9/labels/{x}" for x in ("factory%3Aparked", "plan%3Aposted", "shelved")])
+        self.assertEqual({x["name"] for x in self.issue["labels"]}, {"factory:qa"})
+        for c in self.comments[:4]:
+            self.assertTrue(c["body"].startswith("Retired: this idea was shelved and reopened"))
+            self.assertNotIn("Factory plan (v1)", c["body"])
+            self.assertEqual(c["body"].count("<!-- factory-"), 1)  # Only the retired marker.
+            self.assertTrue(c["body"].endswith(parking.RETIRED))
+        self.assertEqual(self.comments[4]["body"], "Shelved (owner): not planned now. Revive: reopen this issue.")
+        self.writes.clear()
+        with patch.dict("os.environ", GITHUB_REPOSITORY="org/repo"):
+            planner_recovery.reconcile("org/repo", self.issue, NOW, frozenset({"Owner"}), self.api, self.write)
+        retry, dispatch = self.writes
+        self.assertTrue(retry[2]["body"].startswith("<!-- factory-plan-retry:v1:1:"))  # Full budget again.
+        self.assertEqual((dispatch[1], dispatch[2]["inputs"]["issue_number"], dispatch[2]["inputs"]["reason"]),
+                         (f"repos/org/repo/{planner_recovery.WORKFLOW}/dispatches", "9", "missing_plan"))
+        self.writes.clear()
+        self.revive()  # Revived: nothing left to do.
+        self.assertEqual(self.writes, [])
+
+    def test_only_an_allowlisted_reopen_of_an_open_shelved_idea_revives(self):
+        self.events[-1]["actor"] = {"id": 6, "login": "someone"}
+        with redirect_stdout(StringIO()) as out:
+            self.revive()
+        self.assertIn("left shelved", out.getvalue())
+        self.events.pop()
+        with redirect_stdout(StringIO()):
+            self.revive()
+        self.issue["state"] = "closed"
+        self.revive()
+        self.assertEqual(self.writes, [])
+        self.assertIn("shelved", {x["name"] for x in self.issue["labels"]})

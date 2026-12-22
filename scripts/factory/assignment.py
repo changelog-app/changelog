@@ -27,7 +27,7 @@ def canary_day(issue):
 COPILOT = 198982749
 BOT = 41898282
 FIXES = re.compile(r"(?im)^\s*(?:- )?(?:fix(?:es|ed)?|clos(?:e|es|ed)|resolv(?:e|es|ed)) +#([1-9]\d*)[. \t]*$")
-STOP = {"factory:halt", "factory:parked", "factory:rejected", "factory:blocked", "blocked"}
+STOP = {"factory:halt", "factory:parked", "factory:rejected", "factory:blocked", "blocked", "shelved"}
 UNBLOCKER = "factory:unblocker"
 # Owner 2026-12-21 (ADR 0020): no build while the design is open. Design tasks (bot issue + its Copilot PR) take no
 # build seat: they use no Mac and wait on the owner between rounds; scripts/factory/design.py caps them.
