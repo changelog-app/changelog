@@ -12,9 +12,14 @@ struct EstimateDetailsCopy {
 
   var evidence: FeedEstimateExplanation { result.explanation }
 
+  private var estimatedTime: String? {
+    guard case .around(let date) = result.estimate else { return nil }
+    return clock(date, dateStyle: .omitted)
+  }
+
   var cardTitle: Text {
-    if case .around(let date) = result.estimate {
-      return Text("Next feed estimate: around \(Text(clock(date)).bold())")
+    if let estimatedTime {
+      return Text("Next feed estimate: around \(Text(estimatedTime).bold())")
     }
     return Text("Next feed estimate: after the first feed")
   }
@@ -43,8 +48,8 @@ struct EstimateDetailsCopy {
   }
 
   var heading: Text {
-    guard case .around(let date) = result.estimate else { return Text("After the first feed") }
-    return Text("Around \(clock(date))")
+    guard let estimatedTime else { return Text("After the first feed") }
+    return Text("Around \(estimatedTime)")
   }
 
   var anchorSentence: Text? {
@@ -138,9 +143,13 @@ struct EstimateDetailsCopy {
   }
 
   func clock(_ date: Date, relativeTo reference: Date? = nil) -> String {
+    let sameDay = calendar.isDate(date, inSameDayAs: reference ?? now)
+    return clock(date, dateStyle: sameDay ? .omitted : .abbreviated)
+  }
+
+  private func clock(_ date: Date, dateStyle: Date.FormatStyle.DateStyle) -> String {
     var style = Date.FormatStyle(
-      date: calendar.isDate(date, inSameDayAs: reference ?? now) ? .omitted : .abbreviated,
-      time: .shortened)
+      date: dateStyle, time: .shortened, locale: calendar.locale ?? .autoupdatingCurrent)
     style.calendar = calendar
     style.timeZone = timeZone
     return date.formatted(style)

@@ -1,11 +1,16 @@
 """Build critic (owner decision 2026-12-14): one cross-family review per Copilot PR, fail open, one fix round."""
 
 from datetime import timedelta
+import io
 import json
 import os
+from pathlib import Path
 import re
 import secrets
+import shutil
+import subprocess
 import sys
+import zipfile
 
 from .owner_identity import is_owner, owner_login
 from .watchdog import BOT_ID, GitHubOperationError, api, run, timestamp
@@ -90,8 +95,9 @@ def pull(repo, n, head):
     return pr
 
 
-def screenshot_status(repo, n, head):
-    """Artifact URLs from both ci-ios shards (space-joined: a GITHUB_OUTPUT line), "pending" or None."""
+def screenshot_status(repo, n, head, success=True):
+    """Artifact URLs from both ci-ios shards (space-joined: a GITHUB_OUTPUT line), "pending" or None. `success=False`
+    (design fidelity) also reads a completed run whose optional job failed: its screenshots still exist."""
     names = ("quick-log-screenshots", "quick-log-screenshots-screens")
     runs = api(f"repos/{repo}/actions/workflows/ci.yml/runs?event=pull_request&head_sha={head}")
     pending = False
@@ -103,7 +109,7 @@ def screenshot_status(repo, n, head):
         if row["status"] != "completed":
             pending = True
             continue
-        if row["conclusion"] != "success":
+        if success and row["conclusion"] != "success":
             continue
         urls = []
         for name in names:
@@ -117,6 +123,99 @@ def screenshot_status(repo, n, head):
         if urls:
             return " ".join(urls)
     return "pending" if pending else None
+
+
+LINKS = re.compile(r"(?im)^\s*(?:- )?(?:fix(?:es|ed)?|clos(?:e|es|ed)|resolv(?:e|es|ed)) +#([1-9]\d*)[. \t]*$")
+
+
+def design_shots(repo, body):
+    """[(approved mockup path, screenshot stem)] from the published plans of the ideas this PR closes (≤3)."""
+    from .planner import InvalidPlan, parse_comment
+
+    links = list(dict.fromkeys(LINKS.findall(body or "")))
+    pairs = []
+    for link in links if len(links) <= 3 else ():
+        rows = api(f"repos/{repo}/issues/{link}/comments?per_page=100", paginate=True)
+        plans = [c["body"] for c in rows if bot(c) and c["body"].startswith("Factory plan (v1)")]
+        try:
+            pairs += list(parse_comment(plans[0]).design_shots) if len(plans) == 1 else []
+        except InvalidPlan:
+            continue
+    return pairs
+
+
+def ci_running(repo, n, head):
+    """True while this head's PR CI run exists and has not completed. Completed with any conclusion (an optional job
+    may fail beside green required checks), or no run at all: False, so the critic is never held forever."""
+    runs = [r for r in api(f"repos/{repo}/actions/workflows/ci.yml/runs?event=pull_request&head_sha={head}")["workflow_runs"]
+            if r["head_sha"] == head and any(pr["number"] == n for pr in r["pull_requests"])]
+    return any(r["status"] != "completed" for r in runs)
+
+
+# Design fidelity pairs for the critic: written by collect, uploaded as `design-fidelity`, opened by the agent here.
+FIDELITY_DIR = "/tmp/gh-aw/fidelity"
+PAIR = """<!doctype html><meta charset="utf-8"><style>
+body{{margin:0;width:830px;height:930px;background:#fff;display:flex;gap:10px;padding:0 8px;box-sizing:border-box;
+font:600 15px/20px sans-serif;color:#222}}figure{{margin:0;width:402px;flex:none}}
+img{{width:402px;height:874px;display:block;outline:1px solid #ccc}}
+figcaption{{height:48px;display:flex;align-items:center;justify-content:center;text-align:center}}
+</style><figure><figcaption>Approved mockup</figcaption><img src="a.png"></figure>
+<figure><figcaption>This PR: {stem}</figcaption><img src="b.png"></figure>"""
+
+
+def compose(approved, shot, target):
+    """Approved mockup left, PR screenshot right, 1660x1860 PNG (headless Chrome, Linux runner)."""
+    sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "design"))
+    import render
+
+    work = target.parent / f".pair-{target.stem}"
+    work.mkdir()
+    try:
+        shutil.copyfile(approved, work / "a.png")
+        (work / "b.png").write_bytes(shot)
+        (work / "pair.html").write_text(PAIR.format(stem=target.stem.split("-", 1)[1]), encoding="utf-8")
+        shutil.move(str(render.render(work / "pair.html", (830, 930), render.browser(), True, scale=2)), target)
+    finally:
+        shutil.rmtree(work, ignore_errors=True)
+
+
+def artifact_pngs(urls, wanted):
+    """{stem: PNG bytes} for the wanted stems in this head's screenshot artifacts."""
+    found = {}
+    for url in urls.split():
+        run_id, artifact_id = re.fullmatch(r"https://github\.com/[^/]+/[^/]+/actions/runs/([1-9]\d*)/artifacts/([1-9]\d*)",
+                                           url).groups()
+        repo = url.split("/")[3] + "/" + url.split("/")[4]
+        blob = subprocess.run(["gh", "api", f"repos/{repo}/actions/artifacts/{artifact_id}/zip"], capture_output=True,
+                              check=True, timeout=300).stdout
+        with zipfile.ZipFile(io.BytesIO(blob)) as z:
+            for info in z.infolist():
+                stem = info.filename.rsplit("/", 1)[-1].removesuffix(".png")
+                if stem in wanted and info.filename.endswith(".png") and stem not in found:
+                    found[stem] = z.read(info)
+    return found
+
+
+def fidelity(pairs, evidence, out, root, shots=artifact_pngs, pair=compose):
+    """Critic context for design-bound PRs: one line per approved mockup, pairs composed into `out`."""
+    if not pairs:
+        return ""
+    lines = ["Design fidelity (approved mockup left, this head's screenshot right; the plan maps each):"]
+    if not evidence or evidence == "pending":
+        why = "CI still running" if evidence == "pending" else "none found"
+        return "\n".join(lines + [f"Screenshots unavailable ({why}). Check from the code that each mapped screenshot "
+                                   "is captured: " + ", ".join(f"`{stem}`" for _, stem in pairs) + "."])
+    found = shots(evidence, {stem for _, stem in pairs})
+    for i, (mockup, stem) in enumerate(pairs, 1):
+        approved = root / mockup
+        if not approved.is_file():
+            lines.append(f"{i}. `{mockup}` vs `{stem}.png`: mockup no longer on main; skip.")
+        elif stem not in found:
+            lines.append(f"{i}. `{mockup}` vs `{stem}.png`: MISSING from this head's screenshots.")
+        else:
+            pair(approved, found[stem], out / f"{i:02d}-{stem}.png")
+            lines.append(f"{i}. `{mockup}` vs `{stem}.png`: open `{FIDELITY_DIR}/{i:02d}-{stem}.png`.")
+    return "\n".join(lines)
 
 
 def rank(path):
@@ -173,7 +272,7 @@ def collect():
     if n <= 0 or not SHA.fullmatch(head):
         raise ValueError("Invalid review input")
     pr = pull(repo, n, head)
-    links = re.findall(r"(?im)^\s*(?:- )?(?:fix(?:es|ed)?|clos(?:e|es|ed)|resolv(?:e|es|ed)) +#([1-9]\d*)[. \t]*$", pr["body"] or "")
+    links = LINKS.findall(pr["body"] or "")
     found, decisions = [], []
     # A batch (coordinator 2026-12-16) closes up to 3 ideas; the critic checks every plan, delivery per issue.
     for link in dict.fromkeys(links) if len(set(links)) <= 3 else ():
@@ -191,8 +290,8 @@ def collect():
     files = api(f"repos/{repo}/pulls/{n}/files?per_page=100", paginate=True)
     diffs, unreviewed = diff_sections(files)
     try:
-        # One look, no 10-min poll: the critic reads no images; admission links them on green (factory review
-        # 2026-12-18: 10 of 14 reviews spent >=10 min in collect).
+        # One look, no 10-min poll (factory review 2026-12-18: 10 of 14 reviews spent >=10 min in collect). Design-
+        # bound PRs are requested only after green CI, so their screenshots are here (fidelity below).
         evidence = screenshot_status(repo, n, head)
     except GitHubOperationError:
         print("::warning::Quick Log screenshot artifact lookup failed.")
@@ -204,10 +303,23 @@ def collect():
              ". Light and night captures only: no changed path draws, so the dark, night-AX, contrast and widget "
              "shard skipped by design; do not require those captures"))
     adds, dels = sum(f["additions"] for f in files), sum(f["deletions"] for f in files)
+    # Coordinator 2026-12-21 (#541 built #528's sparse and long-gap states off the approved mockups).
+    out = Path(os.environ.get("RUNNER_TEMP", "/tmp")) / "design-fidelity"
+    out.mkdir(parents=True, exist_ok=True)
+    try:
+        pairs = design_shots(repo, pr["body"])
+        design = fidelity(pairs, screenshot_status(repo, n, head, success=False) if pairs else None, out,
+                          Path(__file__).resolve().parents[2])
+    except (OSError, ValueError, KeyError, TypeError, RuntimeError, AttributeError, SystemExit,
+            subprocess.SubprocessError, zipfile.BadZipFile) as error:  # Fail open like every critic input.
+        print(f"::warning::Design fidelity pairs unavailable ({type(error).__name__}).")
+        design = "Design fidelity: the factory could not prepare the comparison images this run."
+    (out / "index.txt").write_text(design + "\n", encoding="utf-8")
     text = (f"Head SHA: {head}\n\nPublished plan:\n\n{plan}\n\n"
             f"Owner decision on the plan (overrides its options):\n\n{decision}\n\n"
             f"Pull request description:\n\n{body}\n\n"
             f"Quick Log screenshots artifact (found by the factory in this PR's CI): {shots}\n\n"
+            + (f"{design}\n\n" if design else "") +
             f"Changed files ({len(files)}, +{adds} -{dels}):\n{file_list(files, unreviewed)}\n\n"
             f"Pull request diff (whole files, app code first):")
     with open(os.environ["GITHUB_OUTPUT"], "a", encoding="utf-8") as out:

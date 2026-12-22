@@ -63,7 +63,8 @@ learned and long-gap sheets. The table specifies all other states in text.
 Use one shared result (§16). Refresh card and sheet together on
 edits, sync, settings or clock changes. Use local times and actual durations.
 Keep full precision for calculation. Round only for display. Use “around”
-even when the time has passed. Show the day when the date changes.
+even when the time has passed. Card and hero: time only.
+Counted starts and start lines: show the day when the date changes.
 Use compact durations on the card and sheet: `30min`, `2h`, `2h 30min`.
 Keep number and unit together. Speak hours and minutes in full.
 

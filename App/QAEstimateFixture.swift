@@ -10,6 +10,7 @@
       case "learned": [750, 600, 450, 300, 150, 0]
       case "sparse": [1020, 680, 350, 15, 0]
       case "long": [2100, 1800, 1500, 1200, 900, 600, 300, 0]
+      case "midnight": [30]
       case "empty": []
       default: [0]
       }

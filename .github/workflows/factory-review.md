@@ -24,13 +24,20 @@ permissions:
   pull-requests: read
 engine:
   id: copilot
-  model: claude-sonnet-5.5
+  model: claude-sonnet-5.6
 model-routing: false
 network: {}
 tools:
   github: false
   bash: false
   cli-proxy: false
+# Approved mockup | PR screenshot pairs from collect, into a folder the agent may read (`--add-dir /tmp/gh-aw/`).
+steps:
+  - name: Download design fidelity pairs
+    uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+    with:
+      name: design-fidelity
+      path: /tmp/gh-aw/fidelity
 safe-outputs:
   threat-detection:
     model: gpt-6.3-astra
@@ -76,6 +83,13 @@ jobs:
           PR_NUMBER: ${{ inputs.pr_number }}
           HEAD_SHA: ${{ inputs.head_sha }}
         run: python3 -m scripts.factory.review collect
+      # Design fidelity pairs (PNG + index.txt only; coordinator 2026-12-21, #541 drifted from #528's mockups).
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: design-fidelity
+          path: ${{ runner.temp }}/design-fidelity
+          if-no-files-found: error
+          retention-days: 1
   activation:
     needs: [collect]
   route:
@@ -141,9 +155,18 @@ Nits:
 
 Files marked NOT SHOWN changed but their diff is not included: never raise a
 must-fix only because you cannot see a file; the factory flags the review as
-partial. The screenshots artifact above was found by the factory: you cannot
-open images, so judge screenshot evidence from the code that captures it, and
-never call a listed artifact missing.
+partial. The screenshots artifact above was found by the factory: judge
+screenshot evidence from the code that captures it, and never call a listed
+artifact missing.
+Design fidelity: when the data has a "Design fidelity" list, open every
+listed `/tmp/gh-aw/fidelity/*.png` with your file view tool before writing.
+Each shows the owner-approved mockup (left) beside this head's screenshot
+(right). Must-fix, one bullet per state, quoting the approved heading: a
+mapped screenshot MISSING, or a screenshot whose headings, copy meaning,
+layout or components differ from the mockup (for example a text list where
+the mockup shows a chart or tray). Synthetic values (times, counts, dates),
+status bar, fonts and small spacing differences are never must-fix. When
+screenshots are unavailable, check that the code captures each mapped name.
 Check each plan acceptance criterion and each evidence requirement (tests,
 screenshots, states, modes, screens) against the diff and description, one
 by one. Evidence the code cannot produce is invalid: for example a dark-mode

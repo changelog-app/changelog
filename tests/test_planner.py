@@ -225,6 +225,27 @@ class PlanTests(unittest.TestCase):
                 parse_plan(json.dumps(example() | {"needs_design": value}))
             self.assertEqual(error.exception.reason, PlanReason.BAD_FIELD)
 
+    def test_design_shots_map_approved_mockups_to_named_screenshots(self):
+        # Coordinator 2026-12-21: #541 built #528's sparse and long-gap states off the approved mockups.
+        from scripts.factory.planner import check_design
+        mockup = "docs/design/mockups/feed-estimate/long-light.png"
+        plan = parse_plan(json.dumps(example() | {"design_shots": {mockup: "estimate-light-details-long"}}))
+        self.assertEqual(plan.design_shots, ((mockup, "estimate-light-details-long"),))
+        check_design(plan, True, [mockup])
+        check_design(parse_plan(json.dumps(example())), False)  # No approved design: nothing to map.
+        for shots in ({"docs/design/mockups/baseline/x.png": "a"}, {"App/x.png": "a"}, {mockup: "Bad Name"},
+                      {mockup: "a", "docs/design/mockups/feed-estimate/long-night.png": "a"}, [mockup], {mockup: 1},
+                      {f"docs/design/mockups/t/m{i}.png": f"s{i}" for i in range(17)}):
+            with self.subTest(shots=shots), self.assertRaises(InvalidPlan) as error:
+                parse_plan(json.dumps(example() | {"design_shots": shots}))
+            self.assertEqual(error.exception.reason, PlanReason.DESIGN_SHOTS)
+        for approved, required, shots in ((True, [], {}), (True, [mockup, "docs/design/mockups/feed-estimate/long-night.png"],
+                                                          {mockup: "a"}),
+                                          (False, [], {"docs/design/mockups/feed-estimate/gone-light.png": "a"})):
+            with self.subTest(required=required, shots=shots), self.assertRaises(InvalidPlan) as error:
+                check_design(parse_plan(json.dumps(example() | {"design_shots": shots})), approved, required)
+            self.assertEqual(error.exception.reason, PlanReason.DESIGN_SHOTS)
+
     def test_rejects_duplicate_keys_and_large_or_malformed_output(self):
         for raw, reason in (('{"risk":"low","risk":"high"}', "bad_keys"),
                             ("not json", "bad_json"), ("é" * 8193, "plan_too_large")):
@@ -340,9 +361,15 @@ class FollowupTests(unittest.TestCase):
         self.assertIn("Support keyboard navigation.", writes[0][1]["body"])
         self.assertEqual(writes[1][1], {"labels": ["design:needed"]})
         approved = self.issue | {"labels": [{"name": "design:approved"}]}  # After the design merged: plan normally.
-        result, output, _, writes = self.invoke(self.original_event, body, issue=approved)
-        self.assertEqual((result, writes), (0, []))
-        self.assertIn("input_hash=", output)
+        mockup = "docs/design/mockups/feed-estimate/long-light.png"
+        shots = comment_body(json.dumps(example() | {"needs_design": True, "design_shots": {mockup: "estimate-light-long"}}))
+        with patch("scripts.factory.design.approved_mockups", return_value=[mockup]):
+            result, output, _, writes = self.invoke(self.original_event, shots, issue=approved)
+            self.assertEqual((result, writes), (0, []))
+            self.assertIn("input_hash=", output)
+            # Approved design, plan without the mockup → screenshot map: rejected (#541 drifted from #528).
+            result, _, summary, _ = self.invoke(self.original_event, body, issue=approved)
+            self.assertEqual((result, summary), (1, "Planner verification failed: design_shots\n"))
 
     def test_spent_budget_marks_plan_failed_and_never_dispatches(self):
         for comment_id, reason in (("42", "bad_comment"), ("", "bad_comment")):

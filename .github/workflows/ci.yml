@@ -413,8 +413,9 @@ jobs:
     # cancels the run before it takes a Mac.
     if: github.event_name == 'pull_request' || github.event_name == 'merge_group'
     runs-on: ubuntu-24.04
-    # ≤ quiet 4 + session 60 + ci-core 20 + critic/fix hold 75 min (scripts/ci_paths.py), then fail open.
-    timeout-minutes: 170
+    # ≤ quiet 4 + session 60 + ci-core 20 + critic/fix hold 75 + merge first 15 min (scripts/ci_paths.py), then fail
+    # open.
+    timeout-minutes: 185
     permissions:
       contents: read
       pull-requests: read

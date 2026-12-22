@@ -126,6 +126,8 @@ sync subscribes to inserts, catches up missed pages and uploads pending lines.
 `CaregiverFlow` pairs membership and in-memory roster with `PracticeLiveSync`
 diagnostics. Account, log and enrollment must match.
 Settings, Caregivers and About read `SharingStatus`, never Today’s session.
+`PracticeJournalPage` opens from Caregivers and logs only to the enrolled
+practice journal. Sync status holds retry and diagnostics, not logging controls.
 Copy diagnostics exports only the sync word for sharing.
 After offline checks, successful catch-up triggers a membership recheck.
 Practice event inserts enqueue
@@ -513,6 +515,19 @@ Guide: [`docs/design/designer.md`](design/designer.md).
   other closing lines → `design_scope`. Then normal session, critic and CI path (docs only: no iOS
   shards). Merge closes the task → idea unblocked → planner recovery plans it
   against the merged addendum.
+- Fidelity (coordinator 2026-12-21; #541 drifted from #528's sparse and
+  long-gap mockups): `deduplicate` supplies `design.approved_mockups`
+  (receipt → round → approved variant → final main paths); a
+  `design:approved` plan must map each in `design_shots` (mockup → PR
+  screenshot stem; `planner.check_design`, reason `design_shots`).
+  Admission: PR closing such a plan → critic requested once this head's PR
+  CI run completes, any conclusion; no run or lookup error → now
+  (`review.ci_running`). Collect downloads that head's
+  screenshot artifacts, composes mockup | screenshot pairs with Chrome,
+  uploads `design-fidelity`; the critic's agent job downloads it to
+  `/tmp/gh-aw/fidelity` and views each. Missing or diverged state →
+  must-fix → one repair round. iOS shards wait ≤10 min grace for a
+  request that now comes after them (Linux wait, no Mac).
 - Real chrome: setup runs `scripts/design/baseline.py` (newest green `main`
   CI screenshot artifacts → gitignored `docs/design/mockups/baseline/`,
   `actions: read`); `chrome.css` places them (backdrop, top and tab-bar
@@ -769,6 +784,8 @@ pending build critic (≤30 min, `review.WAIT`); must-fix → hold for the fix p
 all, then start); no request yet → wait ≤10 min after Copilot's session end for one (coordinator 2026-12-18: request
 trails the end, median 3.9 min, p75 8.2), except after the owner's one fix round (`factory-review-fix` on an earlier
 head: admission admits unreviewed, throughput review 2026-12-21 item 2); critic failed, timed out or never asked → start. Same checks on the final head and merge group.
+Then merge first (coordinator 2026-12-21, Mac queue; 24 h to 17Z: merge-group shard wait p90 16 min, PR shards held
+4.4 of 5 Macs meanwhile): while a merge group's iOS shard is queued, PR shards wait ≤15 min more (`MERGE_FIRST_CAP`).
 `supabase/`-only PRs skip ci-ios (not in TRIGGERS); `Packages/` runs it.
 Owner test-time plan A (coordinator 2026-12-19, owner-authorized rigor change; UI tests 73 of ~94 Mac-min per round,
 run 50553359416; 24 h: PR screens 1,497 Mac-min, half not green): PR rounds always run unit and app tests; light +
@@ -786,9 +803,11 @@ night-AX, dark and contrast when that share is empty. Owner 2026-12-20 (rigor ch
 app, widgets and every test target for a generic simulator, no boot, no tests; #470's tested-head skip skips it too).
 Main pushes run `ci-core` + `testflight` only. Full suite (every area and mode, widgets) = ci.yml dispatch
 `suite: full` (title "CI full suite") from the controller's autonomy wake (`autonomy.dispatch_full`, sweep or main CI
-wake; Actions cron is unreliable): ≥2 h after the last full run (≥6 h while `.github/factory/drain.json` exists: owner
-B, [#79 comment 7894196291](https://github.com/changelog-app/changelog/issues/79#issuecomment-7894196291)), only when main changed TRIGGERS since it, never while
-one runs; per-shard concurrency keeps one. Red full run → fix idea naming the commits since the last green run;
+wake; Actions cron is unreliable): ≥2 h after the last full run (≥12 h while `.github/factory/drain.json` exists: owner
+B, [#79 comment 7925401172](https://github.com/changelog-app/changelog/issues/79#issuecomment-7925401172), was 6 h), only when main changed TRIGGERS since it, never while
+one runs; per-shard concurrency keeps one. A due run waits while a PR or merge-group shard waits for a Mac, at most
+6 h past its gap (`FULL_YIELD`; so ≤18 h in drain; it held 0.6–0.7 of 5 Macs while PR shards queued). Red full run → fix idea naming
+the commits since the last green run;
 `testflight` never waits for it.
 Light and night captures run one test per area (coordinator 2026-12-19, step 3; `AreaScreenshotTests.swift`):
 Today (with its AX5 pass), Timeline (corrections, entries, AX entries), Timers, Practice, FailedSave, Settings

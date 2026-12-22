@@ -32,6 +32,9 @@ stay in git: runs reproducible, every switch in history.
 
 Plan: planner run drafts, calls inline `plan-critic` sub-agent once, folds
 must-fix into the one published plan; comment line `Critic (plan-critic): …`.
+Design fidelity (coordinator 2026-12-21, [ADR 0020](0020-factory-designer.md)): a PR whose plan has
+`design_shots` gets its critic once this head's CI run completes, with approved mockup | screenshot pairs it opens
+as images; missing or diverged state = must-fix.
 Build: first time a managed PR has Copilot finished, admission posts a
 request marker and dispatches `factory-review` (+1 workflow, no new secrets).
 Coordinator decision 2026-12-17 (efficiency retro, owner asked 08:34Z): the

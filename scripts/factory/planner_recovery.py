@@ -5,7 +5,7 @@ import json
 import re
 
 from scripts.factory.planner import (
-    ACTION_BOT_ID, PLAN_FAILED_LABEL, PLAN_FAILED_MARKER, InvalidPlan, admitted_issue, check_plan,
+    ACTION_BOT_ID, check_design, PLAN_FAILED_LABEL, PLAN_FAILED_MARKER, InvalidPlan, PlanReason, admitted_issue, check_plan,
     form_requires_decision, parse_comment, retry_actor, retry_context, revision, verify_comment,
 )
 
@@ -64,6 +64,18 @@ def retry(repo, issue, comments, reason, write_json):
 DESIGN_FIRST = "<!-- factory-design-first:v1 -->"
 
 
+def verify_design(repo, issue, plan):
+    """Coordinator 2026-12-21 (#541 drifted from #528's mockups): `design:approved` → map every approved mockup."""
+    from scripts.factory.design import approved_mockups
+
+    labelled = "design:approved" in {label["name"] for label in issue.get("labels", [])}
+    try:
+        required = approved_mockups(repo, issue["number"]) if labelled else ()
+    except (KeyError, IndexError, TypeError, ValueError):  # Unreadable approval: bounded retries, then plan-failed.
+        raise InvalidPlan(PlanReason.DESIGN_SHOTS) from None
+    check_design(plan, labelled, required)
+
+
 def deferred(issue, plan):
     """Owner 2026-12-21 (ADR 0020): UI change no merged design covers → designer rounds before any build plan."""
     return plan.needs_design and "design:approved" not in {label["name"] for label in issue.get("labels", [])}
@@ -86,6 +98,12 @@ def resume(repo, issue, comments, plan_comment, write_json):
     plan = parse_comment(plan_comment["body"])
     check_plan(plan, form_requires_decision(issue["body"]))
     path = f"repos/{repo}/issues/{number}"
+    try:
+        verify_design(repo, issue, plan)
+    except InvalidPlan as error:
+        # A plan published before `design_shots` existed would fail every wake: drop it and spend the bounded retry.
+        write_json(f"repos/{repo}/issues/comments/{int(plan_comment['id'])}", "DELETE", {})
+        return retry(repo, issue, comments, error.reason.value, write_json)
     if deferred(issue, plan):  # Route died before its deferral: never publish a plan that needs a design first.
         return defer_to_design(f"repos/{repo}/issues/comments/{int(plan_comment['id'])}", f"{path}/labels", plan,
                                write_json)

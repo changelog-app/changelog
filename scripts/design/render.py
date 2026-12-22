@@ -69,7 +69,7 @@ def png_size(path):
     return struct.unpack(">II", head[16:24])
 
 
-def render(source, size, chrome, real):
+def render(source, size, chrome, real, scale=SCALE):
     source = Path(source).resolve()
     html = source.read_text(encoding="utf-8")
     if REMOTE.search(html):
@@ -86,13 +86,13 @@ def render(source, size, chrome, real):
         subprocess.run([chrome, "--headless=new", "--disable-gpu", "--hide-scrollbars", "--no-first-run",
                         "--no-default-browser-check", "--disable-extensions", "--disable-background-networking",
                         *(["--no-sandbox"] if sys.platform.startswith("linux") else []),
-                        f"--force-device-scale-factor={SCALE}", f"--window-size={width},{height}",
+                        f"--force-device-scale-factor={scale}", f"--window-size={width},{height}",
                         "--virtual-time-budget=3000", f"--screenshot={target}", temp.as_uri()],
                        check=True, capture_output=True, timeout=120)
     finally:
         temp.unlink(missing_ok=True)
-    if png_size(target) != (width * SCALE, height * SCALE):
-        raise SystemExit(f"{target}: rendered {png_size(target)}, expected {(width * SCALE, height * SCALE)}")
+    if png_size(target) != (width * scale, height * scale):
+        raise SystemExit(f"{target}: rendered {png_size(target)}, expected {(width * scale, height * scale)}")
     return target
 
 

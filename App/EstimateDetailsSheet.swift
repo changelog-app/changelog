@@ -42,6 +42,7 @@ struct EstimateDetailsSheet: View {
       Button(action: openSettings) {
         Text("Estimate settings")
           .font(.subheadline.weight(.semibold))
+          .foregroundStyle(palette.logButtonGlyph)
           .frame(maxWidth: .infinity, minHeight: Pebble.Size.minTapTarget)
           .contentShape(Rectangle())
       }
