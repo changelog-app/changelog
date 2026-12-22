@@ -1,107 +1,214 @@
+import Foundation
 import Vision
-import XCTest
 
-final class FeedTimerTour: XCTestCase {
-  @MainActor
-  func testExpandedIsland() async throws {
-    let env = ProcessInfo.processInfo.environment
-    try XCTSkipUnless(
-      env["FRESH_TIMER_SIMULATOR"] == "1", "Requires the disposable screens simulator.")
-    let output = URL(fileURLWithPath: try XCTUnwrap(env["TIMER_SHOTS"]), isDirectory: true)
-    continueAfterFailure = false
-    let app = XCUIApplication()
-    let board = XCUIApplication(bundleIdentifier: "com.apple.springboard")
-    app.launchArguments = [
-      "-AppleLanguages", "(en)", "-AppleLocale", "en_US", "-qaTimerCapture",
-    ]
-    app.launch()
-    let start = app.buttons["logNursing"]
-    let stop = app.buttons["stopNursing"]
-    XCTAssertTrue(
-      app.staticTexts["Nothing here yet. Your first entry starts the day."].waitForExistence(
-        timeout: 30))
-    XCTAssertTrue(start.wait(for: \.isHittable, toEqual: true, timeout: 30))
-    start.tap()
-    let noSide = app.buttons["No side"]
-    XCTAssertTrue(noSide.waitForExistence(timeout: 10))
-    noSide.tap()
-    allowTimerIfPrompted(on: board)
-    XCTAssertTrue(stop.waitForExistence(timeout: 30))
-    let active = app.staticTexts.matching(identifier: "qaTimerStatus")
-      .matching(NSPredicate(format: "value == %@", "active")).firstMatch
-    XCTAssertTrue(
-      active.waitForExistence(timeout: 30), "ActivityKit did not start the saved feed timer.")
-    XCUIDevice.shared.press(.home)
-    XCTAssertTrue(board.wait(for: .runningForeground, timeout: 10))
-    for mode in ["light", "dark"] {
-      XCUIDevice.shared.appearance = mode == "dark" ? .dark : .light
-      try await captureIsland(on: board, to: output.appending(path: "\(mode)-live-island.png"))
-    }
-    // Keep the activity running. The host locks and wakes this same simulator.
-  }
+// The simulator's Lock Screen reader compiles this same parser without XCTest.
+struct TimerReading {
+  let text: String
+  let center: CGPoint
 
-  @MainActor
-  private func captureIsland(on board: XCUIApplication, to url: URL) async throws {
-    let capsule = board.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.033))
-    for _ in 0..<3 {
-      allowTimerIfPrompted(on: board)
-      var previous = try islandSeconds(in: XCUIScreen.main.screenshot())
-      if previous == nil { capsule.press(forDuration: 1) }
-      for _ in 0..<5 {
-        let shot = XCUIScreen.main.screenshot()
-        if let seconds = try islandSeconds(in: shot) {
-          if let previous, seconds > previous {
-            try shot.pngRepresentation.write(to: url, options: .withoutOverwriting)
-            return
-          }
-          previous = seconds
-        }
-        try await Task.sleep(for: .seconds(1))
-      }
-    }
-    XCTFail("Expanded Island did not show Feeding and an advancing elapsed time.")
-  }
-
-  @MainActor
-  private func islandSeconds(in shot: XCUIScreenshot) throws -> Int? {
+  static func read(_ image: CGImage, island: Bool) throws -> [Self] {
     let request = VNRecognizeTextRequest()
-    // Expanded Island content sits below the status clock in the upper third of SpringBoard.
-    request.regionOfInterest = CGRect(x: 0, y: 0.67, width: 1, height: 0.29)
+    if island { request.regionOfInterest = CGRect(x: 0, y: 0.67, width: 1, height: 0.29) }
     request.usesLanguageCorrection = false
-    try VNImageRequestHandler(cgImage: XCTUnwrap(shot.image.cgImage)).perform([request])
-    let lines = (request.results ?? []).sorted { $0.boundingBox.midY > $1.boundingBox.midY }
-      .compactMap { $0.topCandidates(1).first?.string }
-    return Self.elapsedSeconds(in: lines)
+    try VNImageRequestHandler(cgImage: image).perform([request])
+    return (request.results ?? []).sorted { $0.boundingBox.midY > $1.boundingBox.midY }
+      .compactMap { line in
+        guard let candidate = line.topCandidates(1).first else { return nil }
+        let text = candidate.string
+        var box = line.boundingBox
+        // Vision can group both buttons on one line. Tap the word, not the line midpoint.
+        if let range = text.range(of: island ? "Switch" : "Stop") {
+          box = (try? candidate.boundingBox(for: range))?.boundingBox ?? box
+        }
+        return Self(text: text, center: CGPoint(x: box.midX, y: 1 - box.midY))
+      }
   }
 
-  private static func elapsedSeconds(in lines: [String]) -> Int? {
-    guard let label = lines.firstIndex(where: { $0.split(separator: " ").contains("Feeding") })
-    else { return nil }
-    for word in lines[label...].joined(separator: " ").split(whereSeparator: \.isWhitespace) {
-      guard let time = word.wholeMatch(of: /([0-9]{1,3}):([0-5][0-9])/),
-        let minutes = Int(time.1), let seconds = Int(time.2)
-      else { continue }
-      return minutes * 60 + seconds
+  static func card(_ kind: String, in lines: [Self]) -> ArraySlice<Self> {
+    guard let index = lines.firstIndex(where: { $0.text.contains(kind) }) else { return [] }
+    // The larger minute digits can sort just above "Nursing" on the same row.
+    let start = rowStart(index, in: lines)
+    let other = kind == "Nursing" ? "Pumping" : "Nursing"
+    let next = lines[index...].firstIndex { $0.text.contains(other) }
+    return lines[start..<(next.map { rowStart($0, in: lines) } ?? lines.endIndex)]
+  }
+
+  private static func rowStart(_ index: Int, in lines: [Self]) -> Int {
+    let top = lines[index].center.y - 0.01
+    return lines[..<index].lastIndex { $0.center.y < top }.map { $0 + 1 } ?? 0
+  }
+
+  static func minutes(in lines: ArraySlice<Self>) -> Int? {
+    for line in lines {
+      let text = line.text.replacing(/\s+/, with: " ")
+      if text.contains("under 1min") { return 0 }
+      if text.contains("-") || text.contains("−") { continue }
+      if let match = text.firstMatch(of: /\b([0-9]+) ?h(?: ?([0-9]+) ?m(?:in)?)?\b/) {
+        guard let hours = Int(match.1), hours < 1_000,
+          let minutes = Int(match.2 ?? "0"), minutes < 60
+        else { return nil }
+        return hours * 60 + minutes
+      }
+      if let match = text.firstMatch(of: /\b([0-9]+) ?m(?:in)?\b/) { return Int(match.1) }
     }
     return nil
   }
 
-  func testIslandReadingRequiresFeedLabelAndElapsedTime() {
-    XCTAssertNil(Self.elapsedSeconds(in: ["9:41", "Feeding"]))
-    XCTAssertNil(Self.elapsedSeconds(in: ["0:17"]))
-    XCTAssertNil(Self.elapsedSeconds(in: ["Feeding", "0:71"]))
-    XCTAssertEqual(Self.elapsedSeconds(in: ["Feeding", "0:17"]), 17)
-    XCTAssertEqual(Self.elapsedSeconds(in: ["Feeding 1:02"]), 62)
-  }
-
-  @MainActor
-  private func allowTimerIfPrompted(on board: XCUIApplication) {
-    let title = NSPredicate(
-      format: "label CONTAINS[c] 'Live Activit' AND label CONTAINS[c] 'Changelog'")
-    let prompt = board.descendants(matching: .any).matching(title).firstMatch
-    guard prompt.waitForExistence(timeout: 2) else { return }
-    let buttons = board.buttons.matching(
-      NSPredicate(format: "label IN %@", ["Allow", "Always Allow"]))
-    if buttons.count == 1, buttons.firstMatch.isHittable { buttons.firstMatch.tap() }
+  static func valid(_ card: ArraySlice<Self>, nursing: Bool) -> Bool {
+    let text = card.map(\.text).joined(separator: " ")
+    return minutes(in: card) != nil && text.contains("Stop")
+      && text.contains("Switch side") == nursing && !text.contains("Switched")
   }
 }
+
+#if !LOCK_PROOF
+  import XCTest
+
+  final class FeedTimerTour: XCTestCase {
+    @MainActor
+    func testExpandedIsland() async throws {
+      let env = ProcessInfo.processInfo.environment
+      try XCTSkipUnless(
+        env["FRESH_TIMER_SIMULATOR"] == "1", "Requires the disposable screens simulator.")
+      let output = URL(fileURLWithPath: try XCTUnwrap(env["TIMER_SHOTS"]), isDirectory: true)
+      continueAfterFailure = false
+      let app = XCUIApplication()
+      let board = XCUIApplication(bundleIdentifier: "com.apple.springboard")
+      app.launchArguments = [
+        "-AppleLanguages", "(en)", "-AppleLocale", "en_US", "-qaTimerCapture",
+      ]
+      app.launch()
+      XCTAssertTrue(
+        app.staticTexts["Nothing here yet. Your first entry starts the day."].waitForExistence(
+          timeout: 30))
+      start("Nursing", in: app, on: board)
+      XCTAssertTrue(app.wait(for: .runningBackgroundSuspended, timeout: 45))
+      let first = try await capture("Nursing", on: board, to: output, name: "before-rollover")
+      try await Task.sleep(for: .seconds(61))
+      XCTAssertEqual(app.state, .runningBackgroundSuspended)
+      let light = try await capture("Nursing", on: board, to: output, name: "light-live-island")
+      XCTAssertGreaterThan(
+        try XCTUnwrap(TimerReading.minutes(in: light)),
+        try XCTUnwrap(TimerReading.minutes(in: first)))
+      try await checkSwitch(light, on: board, to: output)
+      XCUIDevice.shared.appearance = .dark
+      _ = try await capture("Nursing", on: board, to: output, name: "dark-live-island")
+
+      app.activate()
+      start("Pumping", in: app, on: board)
+      for mode in ["light", "dark"] {
+        XCUIDevice.shared.appearance = mode == "dark" ? .dark : .light
+        _ = try await capture("Pumping", on: board, to: output, name: "\(mode)-pump-island")
+      }
+      // Keep both activities running. The host locks and wakes this same simulator.
+    }
+
+    @MainActor
+    private func start(_ kind: String, in app: XCUIApplication, on board: XCUIApplication) {
+      let nursing = kind == "Nursing"
+      let start = app.buttons[nursing ? "logNursing" : "logPump"]
+      XCTAssertTrue(start.wait(for: \.isHittable, toEqual: true, timeout: 30))
+      start.tap()
+      let choice = app.buttons[nursing ? "Left" : "Start pumping"]
+      XCTAssertTrue(choice.waitForExistence(timeout: 10))
+      choice.tap()
+      allowTimerIfPrompted(on: board)
+      XCTAssertTrue(app.buttons["stop\(kind)"].waitForExistence(timeout: 30))
+      if nursing {
+        let active = app.staticTexts.matching(identifier: "qaTimerStatus")
+          .matching(NSPredicate(format: "value == %@", "active")).firstMatch
+        XCTAssertTrue(
+          active.waitForExistence(timeout: 30), "ActivityKit did not start the saved feed timer.")
+      }
+      XCUIDevice.shared.press(.home)
+      XCTAssertTrue(board.wait(for: .runningForeground, timeout: 10))
+      allowTimerIfPrompted(on: board)
+    }
+
+    @MainActor
+    private func capture(
+      _ kind: String, on board: XCUIApplication, to output: URL, name: String
+    ) async throws -> ArraySlice<TimerReading> {
+      // With two timers iOS can place the newest in the separate minimal bubble.
+      let positions = kind == "Nursing" ? [0.5, 0.5, 0.5] : [0.5, 0.7, 0.5, 0.7]
+      for position in positions {
+        for attempt in 0..<4 {
+          let shot = XCUIScreen.main.screenshot()
+          let lines = try TimerReading.read(XCTUnwrap(shot.image.cgImage), island: true)
+          let card = TimerReading.card(kind, in: lines)
+          if TimerReading.valid(card, nursing: kind == "Nursing") {
+            try shot.pngRepresentation.write(to: output.appending(path: "\(name).png"))
+            return card
+          }
+          if attempt == 0 {
+            board.coordinate(withNormalizedOffset: CGVector(dx: position, dy: 0.033))
+              .press(forDuration: 1)
+          }
+          try await Task.sleep(for: .milliseconds(350))
+        }
+      }
+      XCTFail("Expanded Island missing \(kind), minutes or actions: \(name)")
+      return []
+    }
+
+    @MainActor
+    private func checkSwitch(
+      _ card: ArraySlice<TimerReading>, on board: XCUIApplication, to output: URL
+    ) async throws {
+      let point = try XCTUnwrap(card.first { $0.text.contains("Switch") }).center
+      board.coordinate(withNormalizedOffset: CGVector(dx: point.x, dy: point.y)).tap()
+      // Collect frames before running Vision. Confirmation lasts only two seconds.
+      var frames: [XCUIScreenshot] = []
+      for _ in 0..<12 {
+        frames.append(XCUIScreen.main.screenshot())
+        try await Task.sleep(for: .milliseconds(200))
+      }
+      for shot in frames {
+        let lines = try TimerReading.read(XCTUnwrap(shot.image.cgImage), island: true)
+        let nursing = TimerReading.card("Nursing", in: lines)
+        if nursing.contains(where: { $0.text.contains("Switched") }) {
+          try shot.pngRepresentation.write(to: output.appending(path: "switched.png"))
+          XCTAssertEqual(board.state, .runningForeground)
+          _ = try await capture("Nursing", on: board, to: output, name: "switch-restored")
+          return
+        }
+      }
+      XCTFail("Switch side never showed Switched on SpringBoard.")
+    }
+
+    func testTimerReadingRequiresMatchingKindMinutesAndActions() {
+      func lines(_ text: [String]) -> [TimerReading] {
+        text.enumerated().map { TimerReading(text: $1, center: CGPoint(x: 0, y: CGFloat($0) / 10)) }
+      }
+      let both = lines([
+        "9:41", "Nursing", "under 1min", "Switch side Stop", "Pumping 2h 30m", "Stop",
+      ])
+      let nursing = TimerReading.card("Nursing", in: both)
+      let pump = TimerReading.card("Pumping", in: both)
+      XCTAssertTrue(TimerReading.valid(nursing, nursing: true))
+      XCTAssertTrue(TimerReading.valid(pump, nursing: false))
+      XCTAssertEqual(TimerReading.minutes(in: nursing), 0)
+      XCTAssertEqual(TimerReading.minutes(in: pump), 150)
+      XCTAssertEqual(TimerReading.minutes(in: lines(["2h 30min"])[...]), 150)
+      XCTAssertEqual(TimerReading.minutes(in: lines(["1 m"])[...]), 1)
+      XCTAssertNil(TimerReading.minutes(in: lines(["−1m"])[...]))
+      XCTAssertNil(TimerReading.minutes(in: lines(["Nursing", "0:17"])[...]))
+      XCTAssertFalse(TimerReading.valid(nursing, nursing: false))
+      XCTAssertFalse(TimerReading.valid(pump, nursing: true))
+      XCTAssertTrue(TimerReading.card("Nursing", in: Array(pump)).isEmpty)
+      let row = ["0m", "Nursing"].map { TimerReading(text: $0, center: .zero) }
+      XCTAssertEqual(TimerReading.minutes(in: TimerReading.card("Nursing", in: row)), 0)
+    }
+
+    @MainActor
+    private func allowTimerIfPrompted(on board: XCUIApplication) {
+      let title = NSPredicate(
+        format: "label CONTAINS[c] 'Live Activit' AND label CONTAINS[c] 'Changelog'")
+      let prompt = board.descendants(matching: .any).matching(title).firstMatch
+      guard prompt.waitForExistence(timeout: 2) else { return }
+      let buttons = board.buttons.matching(
+        NSPredicate(format: "label IN %@", ["Allow", "Always Allow"]))
+      if buttons.count == 1, buttons.firstMatch.isHittable { buttons.firstMatch.tap() }
+    }
+  }
+#endif

@@ -40,6 +40,8 @@ Keep care values `.privacySensitive()`. No new activity payload or snapshot fiel
 ## C. Time and Island
 
 Show elapsed time in whole minutes: “under 1min”, “14min”, “2h” or “2h 30min”.
+For live system ticks, [choice A](https://github.com/changelog-app/changelog/issues/568#issuecomment-7968431728)
+allows the built-in short form: “0m”, “14m”, “2h” or “2h 30m”.
 Use the system time source, without waking the app to tick. Freeze at the recorded end.
 Verify minute rollover with the app suspended. Today and Timeline keep their own timer format.
 

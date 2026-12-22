@@ -177,6 +177,12 @@ proof of enforcement.
   looking at the Lock Screen or Dynamic Island may see elapsed time and the kind
   from the local timer cache. Only enrolled practice nursing sessions upload
   activity tokens. Pumping and private-journal timers keep their tokens on the phone.
+- Anyone holding the locked phone after first unlock can stop a displayed private
+  timer or switch nursing sides. The app checks the open session ID before saving.
+  Practice actions require opening the app. No side or receipt details appear on
+  the locked surface. Turning off Live Activity dismisses timers and requests a
+  push-to-start token clear for this device. Until the server confirms the clear,
+  a partner start can still appear. The app dismisses it on wake or next launch.
 - `widget-summary` accepts a device secret instead of a user JWT. A copied
   key can read the last feed, last diaper, nursing start and summary update
   times for one active practice membership. It cannot read entries or write.

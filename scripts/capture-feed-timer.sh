@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# #288 evidence on SpringBoard: feed timer on the Lock Screen and in the Dynamic Island, light and dark.
+# #568 evidence on SpringBoard: both timers, suspended rollover, Switch side and Stop.
 # CI job ci-ios-timer: builds the signed app itself; never locks a simulator outside CI.
 set -euo pipefail
 # shellcheck source=scripts/app-group.sh
@@ -58,19 +58,13 @@ TEST_RUNNER_FRESH_TIMER_SIMULATOR=1 TEST_RUNNER_TIMER_SHOTS="$out" \
     -parallel-testing-enabled NO -only-testing:QATour/FeedTimerTour \
     -resultBundlePath "$RUNNER_TEMP/FeedTimer.xcresult" test-without-building
 
-# The Lock Screen card has no accessibility tree (run 50547164797: idb listed only clock and date while the PNG showed
-# "Feeding 2:55"). Read it like the Island: OCR, "Feeding" then an elapsed time that advances.
+# The Lock Screen card has no accessibility tree (run 50547164797). Share the Island OCR parser.
 # Vision runs inside the simulator: on the macOS CI host it fails (run 50548936390).
 ocr="$RUNNER_TEMP/ocr-lines"
-xcrun --sdk iphonesimulator swiftc -O -target "arm64-apple-ios$sim_os-simulator" -o "$ocr" \
-  "$(dirname "${BASH_SOURCE[0]}")/ocr-lines.swift"
+xcrun --sdk iphonesimulator swiftc -O -swift-version 6 -D LOCK_PROOF \
+  -target "arm64-apple-ios$sim_os-simulator" -o "$ocr" \
+  QATour/FeedTimerTour.swift "$(dirname "${BASH_SOURCE[0]}")/ocr-lines.swift"
 read_text() { xcrun simctl spawn "$udid" "$ocr" "$1"; }
-card_seconds() {
-  xcrun simctl io "$udid" screenshot "$1" >/dev/null 2>&1 || return 1
-  read_text "$1" | awk '/Feeding/ { seen = 1; next }
-    seen && /^[0-9]+:[0-5][0-9]$/ { split($0, t, ":"); print t[1] * 60 + t[2]; found = 1; exit }
-    END { exit !found }'
-}
 
 # XCUIDevice exposes Home but not Lock. Use Agent QA's idb hardware input to lock, then wake.
 # No relaunch: a launch without -qaTimerCapture loads the real journal and FeedTimers.reconcile ends the
@@ -80,7 +74,7 @@ sleep 2
 idb ui button LOCK --udid "$udid"
 for mode in light dark; do
   xcrun simctl ui "$udid" appearance "$mode"
-  previous=""
+  pump_stop=""
   for _ in {1..20}; do
     sleep 1
     tree="$(idb ui describe-all --udid "$udid" --json)" || continue
@@ -95,22 +89,39 @@ for mode in light dark; do
       continue
     fi
     shot="$RUNNER_TEMP/lock-$mode.png"
-    seconds="$(card_seconds "$shot")" || continue
-    if [[ -n "$previous" && "$seconds" -gt "$previous" ]]; then
-      mv "$shot" "$out/$mode-live-lock-screen.png"
-      break
-    fi
-    previous="$seconds"
+    xcrun simctl io "$udid" screenshot "$shot" >/dev/null 2>&1 || continue
+    result="$(read_text "$shot")" || continue
+    [[ "$result" =~ ^[0-9]+\ [0-9]+$ ]] || continue
+    pump_stop="$result"
+    mv "$shot" "$out/$mode-live-lock-screen.png"
+    break
   done
-  if [[ ! -f "$out/$mode-live-lock-screen.png" ]]; then
+  if [[ -z "$pump_stop" ]]; then
     xcrun simctl io "$udid" screenshot "$out/$mode-lock-screen-miss.png" || true
-    echo "Lock Screen text:"
-    read_text "$out/$mode-lock-screen-miss.png" || true
+    echo "::error::Expected Nursing and Pumping with minutes and actions on $mode Lock Screen."
+    exit 1
   fi
-  for surface in lock-screen island; do
-    if [[ "$(file -b --mime-type "$out/$mode-live-$surface.png")" != image/png ]]; then
-      echo "::error::Missing $mode $surface feed timer evidence (#288)."
+  for surface in live-lock-screen live-island pump-island; do
+    if [[ "$(file -b --mime-type "$out/$mode-$surface.png")" != image/png ]]; then
+      echo "::error::Missing $mode $surface timer evidence (#568)."
       exit 1
     fi
   done
+
+  # Tap the actual Pumping Stop, not a fixed coordinate. Nursing must remain on the locked phone.
+  read -r x y <<< "$pump_stop"
+  idb ui tap --udid "$udid" "$x" "$y"
+  for _ in {1..15}; do
+    sleep 1
+    shot="$RUNNER_TEMP/lock-after-stop.png"
+    xcrun simctl io "$udid" screenshot "$shot" >/dev/null 2>&1 || continue
+    result="$(read_text "$shot")" || continue
+    if [[ "$result" == nursing-only ]]; then
+      mv "$shot" "$out/lock-pump-stopped.png"
+      exit 0
+    fi
+  done
+  xcrun simctl io "$udid" screenshot "$out/lock-stop-miss.png" || true
+  echo "::error::Lock Screen Stop did not leave only Nursing."
+  exit 1
 done

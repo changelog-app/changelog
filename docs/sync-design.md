@@ -13,7 +13,7 @@ checked against official docs on 2026-12-15; sources at the end.
 | Backend | Supabase Free: Postgres + RLS, Realtime, Auth, Edge Functions. No card, no paid plan |
 | Encryption | No app-level end-to-end encryption |
 | Quiet-week pause | Accepted (no keep-awake job) |
-| Partner's nursing on your Lock Screen | Automatic (Live Activity push-to-start) |
+| Partner's nursing on your Lock Screen | Live Activity push-to-start when enabled |
 | Server deploys | Automatic after merge to `main`; no reviewer gate; post-merge privacy scan stays |
 | Invites | Sign in with Apple. A valid QR grants immediate access. Each extra device needs a fresh code; the same account keeps its caregiver identity. |
 | Local entries at join | Show count and date range on each joining device. Add merges by ID; Archive keeps them on that device for export. |
@@ -568,14 +568,22 @@ Live Activity payloads (`timestamp` = server now, seconds):
   Dynamic Island. If the cache is missing, show elapsed time without guessing
   the kind or caregiver ([recorded choice B](https://github.com/changelog-app/changelog/issues/288#issuecomment-7751060774)).
 - Info.plist: `NSSupportsLiveActivities = YES`.
+- `liveActivityEnabled` defaults to true per phone. System authorization still
+  applies. Off ends all timer activities and drops pending starts, never stops
+  the sessions. On skips already-open sessions until they close.
+- Stop and Switch side run in the app against the displayed private session ID.
+  Practice and nursing without a side to switch open Today instead. Show no
+  actions until the cache confirms kind. Never send switch feedback to APNs.
 - Local start (this phone taps Start, nursing or pumping): app starts the
   activity in the foreground with `pushType: .token`; uploads the activity token
   to `activity_tokens` only for an eligible practice nursing session. Pumping
   uses a local timer and never uploads its activity token. A verified local
   undo that reopens the session starts a new activity on the undoing phone.
   Relevance: nursing 100, pumping 50.
-- Remote start: upload `pushToStartTokenUpdates` to `devices.pts_token`. The app
-  never starts activities for remote sessions itself.
+- Remote start: upload `pushToStartTokenUpdates` to `devices.pts_token` while
+  enabled. Off queues a null update for this device. Persist pending clears
+  and retry on launch and foreground. Dismiss late arrivals while off.
+  The app never starts activities for remote sessions itself.
 - On every launch and merge: end activities whose session is closed, and
   duplicates for the same `sessionID`. `staleDate` = start + 3 h. Max 8 h active
   (doc).

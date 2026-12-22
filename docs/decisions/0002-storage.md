@@ -90,6 +90,16 @@ allows only the session ID and kind (nursing or pumping). The Lock Screen
 and Dynamic Island may show that kind with elapsed time. Never store side,
 name, amount or notes in the timer cache. Never infer kind from a cache miss.
 
+[Live Activity #568](https://github.com/changelog-app/changelog/issues/568#issuecomment-7965931680):
+default on per device. Use system minute ticks ([recorded choice A](https://github.com/changelog-app/changelog/issues/568#issuecomment-7968431728)
+allows `2h 30m`). Stop and Switch side may act while locked after first unlock.
+Resolve the tapped session in the app. Verify the save before confirming.
+Practice opens Today without writing. No side in speech, glyphs or confirmation.
+No new App Group or push fields. To skip existing sessions after re-enabling,
+keep only skipped session IDs in `TimerVisibility/skipped.json` under each
+journal directory. Protect until first unlock, exclude from backup, remove
+closed IDs and erase with the journal.
+
 [Recorded choice A on #435](https://github.com/changelog-app/changelog/issues/435#issuecomment-7875951609)
 allows Quick log actions in locked StandBy after first unlock. Show elapsed time
 only for a running session, never its side. The app resolves the current start
