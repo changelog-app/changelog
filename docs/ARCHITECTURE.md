@@ -605,7 +605,9 @@ included (#384 titled plan, #378/#389 judge grant, decision receipts); a model o
 format fails ci-core.
 
 Held red (coordinator retro 2026-12-19): failed shards stopped outside their tests (setup or upload step, lost
-runner, simulator host annotation) = infra; failed only in iOS tests at #414's costliest sites = flake. Held →
+runner, simulator host annotation) = infra; failed only in iOS tests at #414's costliest sites = flake. Coordinator
+2026-12-22: job cap hit after tests passed (no test's last attempt failed, ≥1 passed; #549, #553) = infra; shard
+fast-failed on its sibling follows the sibling (#552). Held →
 `stop` re-runs failed jobs once per head, repair skips `@copilot`, not a red round. Infra still red → open or append
 the `factory:ci-infra` issue + one #147 line; flake still red → normal round.
 
