@@ -7,7 +7,6 @@ struct QuickLogView: View {
   let now: Date
   let radial: RadialInteraction
   @Environment(\.pebblePalette) private var palette
-  @Environment(\.pebbleMode) private var mode
   @Environment(\.scenePhase) private var scenePhase
   @Environment(\.dynamicTypeSize) private var typeSize
   @Environment(\.accessibilityReduceMotion) private var reduceMotion
@@ -150,7 +149,7 @@ struct QuickLogView: View {
   }
 
   private func cards(_ summary: Summary) -> some View {
-    let animated = !mode.isStill(reduceMotion: reduceMotion)
+    let animated = !reduceMotion
     let insertion: AnyTransition = animated ? .opacity.combined(with: .move(edge: .top)) : .identity
     return VStack(spacing: Pebble.Size.runningCardGap) {
       if summary.openNursing != nil || summary.openPump == nil {
@@ -213,11 +212,11 @@ struct QuickLogView: View {
         ) {
           Task { await store.refresh() }
         }
-        .transition(mode.isStill(reduceMotion: reduceMotion) ? .identity : .opacity)
+        .transition(reduceMotion ? .identity : .opacity)
       }
     }
     .animation(
-      mode.isStill(reduceMotion: reduceMotion) ? nil : .spring(response: 0.4, dampingFraction: 0.9),
+      reduceMotion ? nil : .spring(response: 0.4, dampingFraction: 0.9),
       value: store.banner != nil)
   }
 

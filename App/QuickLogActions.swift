@@ -146,7 +146,6 @@ struct SessionSlot: View {
   var showEarlier: (() -> Void)?
   let showPastPump: () -> Void
 
-  @Environment(\.pebbleMode) private var mode
   @Environment(\.accessibilityReduceMotion) private var reduceMotion
   @Environment(\.accessibilityVoiceOverEnabled) private var voiceOver
   @Environment(\.accessibilitySwitchControlEnabled) private var switchControl
@@ -160,7 +159,7 @@ struct SessionSlot: View {
   private var stopTitle: String { kind == .nursing ? "Stop nursing" : "Stop pumping" }
 
   var body: some View {
-    let still = mode.isStill(reduceMotion: reduceMotion) || voiceOver || switchControl
+    let still = reduceMotion || voiceOver || switchControl
     Group {
       if let open {
         let face = SlotFace(title: stopTitle, glyph: glyph, stop: true, accessory: accessory)

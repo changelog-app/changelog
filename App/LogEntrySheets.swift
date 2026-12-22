@@ -254,26 +254,6 @@ private struct PumpStopNote: View {
   }
 }
 
-struct SheetPrimaryButton: View {
-  let title: String
-  let id: String
-  let enabled: Bool
-  let action: () -> Void
-  @Environment(\.pebblePalette) private var palette
-
-  var body: some View {
-    Button(action: action) {
-      Text(title).font(Pebble.TypeStyle.logButtonLabel)
-        .frame(maxWidth: .infinity, minHeight: Pebble.Size.SheetPrimary.height)
-        .foregroundStyle(palette.stopLabel)
-    }
-    .buttonStyle(PebbleButtonStyle(stop: true))
-    .disabled(!enabled)
-    .opacity(enabled ? 1 : Pebble.Size.SheetPrimary.disabledOpacity)
-    .accessibilityIdentifier(id)
-  }
-}
-
 struct LogSheet<Content: View, Actions: View>: View {
   let title: String
   let store: QuickLogStore
@@ -355,9 +335,6 @@ struct LogSheet<Content: View, Actions: View>: View {
         palette.background.ignoresSafeArea().accessibilityHidden(true)
       }
     }
-    .overlay(alignment: .top) {
-      if let edge = palette.sheetTopEdge { edge.frame(height: 1).allowsHitTesting(false) }
-    }
     .presentationDetents(fits ? [.height(requestedHeight)] : [.large])
     .presentationDragIndicator(.visible)
     .presentationBackground(palette.sheetBackground)
@@ -366,8 +343,7 @@ struct LogSheet<Content: View, Actions: View>: View {
   }
 
   private var sheetAnimation: Animation? {
-    mode.isStill(reduceMotion: reduceMotion)
-      ? nil : .spring(response: 0.35, dampingFraction: 0.9)
+    reduceMotion ? nil : .spring(response: 0.35, dampingFraction: 0.9)
   }
 
   private var footer: some View {

@@ -59,7 +59,7 @@ extension QuickLogScreenshotTests {
     if !accessibility {
       XCTAssertEqual(
         app.tabBars.buttons.allElementsBoundByIndex.map(\.label), ["Today", "Timeline", "Growth"])
-      if palette == .night { try assertNightTab("Timeline", in: app) }
+      if palette == .dark { try assertDarkTab("Timeline", in: app) }
       shots.append(
         try capture(
           app, scroll: app.scrollViews.firstMatch, named: "account-\(palette.rawValue)-tabs",
@@ -137,14 +137,13 @@ extension QuickLogScreenshotTests {
     let shot = button.screenshot()
     let image = try XCTUnwrap(shot.image.cgImage)
     let bounds = CGRect(x: 0, y: 0, width: image.width, height: image.height)
-    // Sample the centered text, excluding capsule corners, highlight, and night outline.
+    // Sample the centered text, excluding capsule corners and highlight.
     let interior = bounds.insetBy(dx: bounds.width * 0.20, dy: bounds.height * 0.15)
     let pixels = try rgbRows(of: shot, in: interior).joined()
     let ink: Int =
       switch palette {
       case .light: 0xFFFFFF
       case .dark: 0x2A1A06
-      case .night: 0xF0AC68
       }
     let matches = pixels.count { pixel in
       [0, 8, 16].allSatisfy { abs(((pixel >> $0) & 255) - ((ink >> $0) & 255)) <= 6 }

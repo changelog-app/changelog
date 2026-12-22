@@ -14,7 +14,6 @@ extension QATourTests {
       interruptedUpgrade(mode)
     case .dark:
       ownerInvite(mode: mode)
-    case .night:
       joinInvite(mode: mode, archive: true)
     case .ax5:
       ownerInvite(mode: mode)
@@ -73,7 +72,7 @@ extension QATourTests {
   private func syncStatus(at mode: Mode) {
     launchCaregivers(
       mode, role: "owner", extra: ["-qaSyncOutage", "YES", "-qaSharingStatus", "failed"])
-    let captureHome = mode == .light || mode == .night
+    let captureHome = mode != .ax5
     if captureHome { caregiverHome() }
     step("caregiver-sync-outage", flow: "caregivers") {
       if !captureHome { openCaregivers() }

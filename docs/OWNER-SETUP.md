@@ -90,7 +90,7 @@ the `factory:critic-skipped` label, which Factory status shows.
 When an idea changes what people see and no merged design covers it, the
 planner labels it `design:needed`. You or the coordinator can add that label
 too. A designer then posts rounds on the idea: pictures of each variant in
-light and night, numbered, with what changed. Decisions gets a short ping per
+light and dark, numbered, with what changed. Decisions gets a short ping per
 round; answer on the idea, not on Decisions.
 
 Reply in your own words, for example "I like 2, make three more with a blue

@@ -10,7 +10,5 @@
   "light:backup-share",
   "light:backup-share-cancelled",
   "light:backup-share-failed",
-  "light:backup-shared",
-  "night:backup-export-sheet",
-  "night:backup-restore-sheet"
+  "light:backup-shared"
 ]

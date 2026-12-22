@@ -187,18 +187,16 @@ struct SettingsTests {
     let original = try #require(defaults.persistentDomain(forName: suite))
     let preferences = SettingsPreferences(defaults: defaults)
     #expect(preferences.estimatePreference == .fixed(150))
-    #expect(preferences.nightSetting == .on)
     #expect(preferences.volumeUnit == .fluidOunces)
     #expect(preferences.growthUnits == .imperial)
     let afterRead = try #require(defaults.persistentDomain(forName: suite))
     #expect(NSDictionary(dictionary: afterRead) == NSDictionary(dictionary: original))
 
     preferences.fixedInterval = 240
-    preferences.nightSetting = .off
     preferences.volumeUnit = .milliliters
     preferences.growthUnits = .metric
     #expect(defaults.integer(forKey: "nextFeedIntervalMinutes") == 240)
-    #expect(defaults.string(forKey: "nightPalette") == "off")
+    #expect(defaults.string(forKey: "nightPalette") == "on")
     #expect(defaults.string(forKey: "growthUnits") == "metric")
     let journal = Journal(url: folder.appending(path: "events.jsonl"))
     let shortcut = ShortcutEnvironment(journal: journal, defaults: defaults, publisher: .discarding)

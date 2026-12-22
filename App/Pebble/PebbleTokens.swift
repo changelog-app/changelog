@@ -1,14 +1,10 @@
 import SwiftUI
 
-enum NightSetting: String {
-  case off, on, automatic  // swiftlint:disable:this identifier_name
-}
-
 enum PebbleMode {
-  case light, dark, night
+  case light, dark
 
-  func isStill(reduceMotion: Bool) -> Bool {
-    self == .night || reduceMotion
+  static func preferredScheme(hour: Int) -> ColorScheme? {
+    hour >= 22 || hour < 6 ? .dark : nil
   }
 }
 
@@ -31,8 +27,6 @@ extension Color {
 struct PebblePalette {
   let background: Color
   let sheetBackground: Color
-  let sheetTopEdge: Color?
-  let nightStopOutline: Color?
   let surfaceRaised: Color
   let surfaceRecessed: Color
   let textPrimary: Color
@@ -56,7 +50,6 @@ struct PebblePalette {
   let tabSelected: Color
   let tabSelectedFill: Color
   let mockGlassBar: Color
-  let controlOutline: Color?
 
   var stopColors: (fill: Color, label: Color) { (stopFill, stopLabel) }
 
@@ -67,8 +60,6 @@ struct PebblePalette {
   static let light = Self(
     background: Color(rgb: 0xF6EBD9),
     sheetBackground: Color(rgb: 0xF6EBD9),
-    sheetTopEdge: nil,
-    nightStopOutline: nil,
     surfaceRaised: Color(rgb: 0xFFF8EC),
     surfaceRecessed: Color(rgb: 0xEEDFC6),
     textPrimary: Color(rgb: 0x2E2418),
@@ -91,14 +82,11 @@ struct PebblePalette {
     tabInactive: Color(rgb: 0x62513C),
     tabSelected: Color(rgb: 0x2E2418),
     tabSelectedFill: Color(rgb: 0x2E2418, opacity: 0.08),
-    mockGlassBar: Color(rgb: 0xFFFDF9, opacity: 0.72),
-    controlOutline: nil)
+    mockGlassBar: Color(rgb: 0xFFFDF9, opacity: 0.72))
 
   static let dark = Self(
     background: Color(rgb: 0x1A150F),
     sheetBackground: Color(rgb: 0x211B14),
-    sheetTopEdge: nil,
-    nightStopOutline: nil,
     surfaceRaised: Color(rgb: 0x272018),
     surfaceRecessed: Color(rgb: 0x120E09),
     textPrimary: Color(rgb: 0xF5EADB),
@@ -121,38 +109,7 @@ struct PebblePalette {
     tabInactive: Color(rgb: 0xC2B29C),
     tabSelected: Color(rgb: 0xF5EADB),
     tabSelectedFill: Color(rgb: 0xFFF0DC, opacity: 0.10),
-    mockGlassBar: Color(rgb: 0x2C282E, opacity: 0.62),
-    controlOutline: nil)
-
-  static let night = Self(
-    background: Color(rgb: 0x000000),
-    sheetBackground: Color(rgb: 0x000000),
-    sheetTopEdge: Color(rgb: 0x7F5227),
-    nightStopOutline: Color(rgb: 0xF0AC68),
-    surfaceRaised: Color(rgb: 0x000000),
-    surfaceRecessed: Color(rgb: 0x140D06),
-    textPrimary: Color(rgb: 0xE8A15E),
-    textSecondary: Color(rgb: 0xB47C45),
-    separator: Color(rgb: 0x26190C),
-    timer: Color(rgb: 0xF0AC68),
-    runBar: Color(rgb: 0xF0AC68),
-    dayLineEstimate: Color(rgb: 0x8A6A48),
-    chipFill: Color(rgb: 0x1F1409),
-    chipGlyph: Color(rgb: 0xE8A15E),
-    logButtonFill: Color(rgb: 0x000000),
-    logButtonLabel: Color(rgb: 0xE8A15E),
-    logButtonGlyph: Color(rgb: 0xE8A15E),
-    stopFill: Color(rgb: 0x2C1B0B),
-    stopLabel: Color(rgb: 0xF0AC68),
-    destructiveText: Color(rgb: 0xF0AC68),
-    estimateOutline: Color(rgb: 0x7C5634),
-    radialScrim: Color(rgb: 0x000000, opacity: 0.9411764705882353),
-    radialChipOutline: Color(rgb: 0x7F5227),
-    tabInactive: Color(rgb: 0xA87244),
-    tabSelected: Color(rgb: 0xE8A15E),
-    tabSelectedFill: Color(rgb: 0xE8A15E, opacity: 0.10),
-    mockGlassBar: Color(rgb: 0x100A05, opacity: 0.92),
-    controlOutline: Color(rgb: 0x7F5227))
+    mockGlassBar: Color(rgb: 0x2C282E, opacity: 0.62))
 }
 
 enum Pebble {
@@ -160,7 +117,6 @@ enum Pebble {
     switch mode {
     case .light: .light
     case .dark: .dark
-    case .night: .night
     }
   }
 
@@ -324,7 +280,6 @@ extension Pebble.Size {
   static let navButton: CGFloat = 44
   static let estimateDash: [CGFloat] = [5, 4]
   static let estimateStroke: CGFloat = 1.5
-  static let nightOutline: CGFloat = 1.5
   static let separator: CGFloat = 1
 }
 

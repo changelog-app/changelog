@@ -63,53 +63,28 @@ extension QuickLogScreenshotTests {
   }
 
   @MainActor
-  func captureNightAX() throws {
-    let app = try launchWithSyntheticJournal(.night)
+  func captureDarkAX() throws {
+    let app = try launchWithSyntheticJournal(.dark)
     relaunchAtAX5(app)
     XCTAssertTrue(element("runningFeed", in: app).waitForExistence(timeout: 10))
     assertPinned(app, "stopNursing", "switchSide")
     let today = try capture(
-      app, scroll: app.scrollViews.firstMatch, named: "quick-log-night-ax-1", palette: .night,
+      app, scroll: app.scrollViews.firstMatch, named: "quick-log-dark-ax-1", palette: .dark,
       pinnedTray: true)
     let tabs = app.tabBars.buttons
     tabs["Timeline"].tap()
-    XCTAssertTrue(app.navigationBars["Timeline"].exists)
+    XCTAssertTrue(app.navigationBars["Timeline"].waitForExistence(timeout: 10))
     let timeline = try capture(
-      app, scroll: app.scrollViews.firstMatch, named: "timeline-night-ax-1", palette: .night,
+      app, scroll: app.scrollViews.firstMatch, named: "timeline-dark-ax-1", palette: .dark,
       pinnedTray: true)
     tabs["Growth"].tap()
-    XCTAssertTrue(app.navigationBars["Growth"].exists)
+    XCTAssertTrue(app.navigationBars["Growth"].waitForExistence(timeout: 10))
     let growth = try capture(
-      app, scroll: app.scrollViews.firstMatch, named: "growth-night-ax-1", palette: .night,
+      app, scroll: app.scrollViews.firstMatch, named: "growth-dark-ax-1", palette: .dark,
       pinnedTray: true)
     tabs["Today"].tap()
     let bottom = try exerciseAXPumpStops(app)
     ([today, timeline, growth] + bottom).forEach(add)
-  }
-
-  @MainActor
-  func checkDarkAXTray(_ app: XCUIApplication) throws {
-    let arguments = app.launchArguments
-    relaunchAtAX5(app)
-    XCTAssertTrue(
-      element("runningFeed", in: app).waitForExistence(timeout: 10),
-      "The seeded nursing session must survive the dark AX5 relaunch.")
-    for title in ["Today", "Timeline", "Growth"] {
-      if title != "Today" {
-        app.tabBars.buttons[title].tap()
-        XCTAssertTrue(app.navigationBars[title].waitForExistence(timeout: 10))
-      }
-      XCTAssertTrue(element("pinnedTray", in: app).waitForExistence(timeout: 10))
-      let image = try XCTUnwrap(app.screenshot().image.cgImage)
-      try assertAXTray(app, image: image, palette: .dark, named: "\(title) dark AX5")
-    }
-    app.tabBars.buttons["Today"].tap()
-    startAXPump(app)
-    try assertAXSwitchLabels(app, palette: .dark)
-    stopAXPump(app)
-    app.terminate()
-    app.launchArguments = arguments
-    app.launch()
   }
 
   @MainActor
@@ -202,8 +177,8 @@ extension QuickLogScreenshotTests {
     assertPinned(app, "stopPumping", "stopNursing", "switchSide")
     try assertTodayBottom(app, rows: ["lastBottle", "lastDiaper"], showsEstimate: false)
     let both = try capture(
-      app, scroll: scroll, named: "quick-log-night-ax-both-bottom", palette: .night)
-    try assertAXSwitchLabels(app, palette: .night)
+      app, scroll: scroll, named: "quick-log-dark-ax-both-bottom", palette: .dark)
+    try assertAXSwitchLabels(app, palette: .dark)
     stopAXPump(app)
     XCTAssertTrue(stopNursing.isHittable)
 
@@ -216,7 +191,7 @@ extension QuickLogScreenshotTests {
     try assertTodayBottom(
       app, rows: ["lastBottle", "lastPump", "lastDiaper"], showsEstimate: true, pinned: false)
     let idle = try capture(
-      app, scroll: scroll, named: "quick-log-night-ax-idle-bottom", palette: .night)
+      app, scroll: scroll, named: "quick-log-dark-ax-idle-bottom", palette: .dark)
     return [both, idle]
   }
 

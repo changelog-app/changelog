@@ -61,7 +61,6 @@ extension View {
 private struct RaisedSurface<Surface: InsettableShape>: View {
   @Environment(\.pebbleMode) private var mode
   @Environment(\.pebblePalette) private var palette
-  @Environment(\.colorSchemeContrast) private var contrast
   let shape: Surface
   let fill: Color?
   var pressed = false
@@ -82,13 +81,6 @@ private struct RaisedSurface<Surface: InsettableShape>: View {
       surface
         .shadow(color: .black.opacity(0.45), radius: 9, y: 8)
         .overlay { topHighlight(opacity: 0.07) }
-    case .night:
-      surface.overlay {
-        if let outline = palette.controlOutline {
-          shape.strokeBorder(
-            outline, lineWidth: contrast == .increased ? 2 : Pebble.Size.nightOutline)
-        }
-      }
     }
   }
 
@@ -124,8 +116,6 @@ private struct RecessedSurface: View {
     case .dark:
       shape.fill(
         palette.surfaceRecessed.shadow(.inner(color: .black.opacity(0.5), radius: 3, y: 2)))
-    case .night:
-      shape.fill(palette.surfaceRecessed)
     }
   }
 }
@@ -163,7 +153,6 @@ struct PebbleDestructiveButtonStyle: ButtonStyle {
 }
 
 struct PebblePressSurface: ViewModifier {
-  @Environment(\.pebbleMode) private var mode
   @Environment(\.pebblePalette) private var palette
   @Environment(\.accessibilityReduceMotion) private var reduceMotion
   var radius: CGFloat?
@@ -173,30 +162,23 @@ struct PebblePressSurface: ViewModifier {
   let pressed: Bool
 
   func body(content: Content) -> some View {
-    let opacityOnly = mode.isStill(reduceMotion: reduceMotion)
     content
       .background {
         if drawsSurface, let radius {
           RaisedSurface(
             shape: RoundedRectangle(cornerRadius: radius, style: .continuous),
-            fill: fill, pressed: pressed && !opacityOnly)
+            fill: fill, pressed: pressed && !reduceMotion)
         } else if drawsSurface {
           RaisedSurface(
             shape: Capsule(), fill: stop ? palette.stopColors.fill : fill,
-            pressed: pressed && !opacityOnly
-          )
-          .overlay {
-            if stop, let outline = palette.nightStopOutline {
-              Capsule().strokeBorder(outline, lineWidth: Pebble.Size.DestructiveButton.nightOutline)
-            }
-          }
+            pressed: pressed && !reduceMotion)
         }
       }
       .contentShape(Rectangle())
-      .scaleEffect(pressed && !opacityOnly ? 0.97 : 1)
-      .opacity(pressed && opacityOnly ? 0.7 : 1)
+      .scaleEffect(pressed && !reduceMotion ? 0.97 : 1)
+      .opacity(pressed && reduceMotion ? 0.7 : 1)
       .animation(
-        opacityOnly ? .easeOut(duration: 0.12) : .spring(response: 0.4, dampingFraction: 0.85),
+        reduceMotion ? .easeOut(duration: 0.12) : .spring(response: 0.4, dampingFraction: 0.85),
         value: pressed)
   }
 }

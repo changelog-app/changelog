@@ -36,6 +36,8 @@ final class QATour {
   private let directory: URL
   private var manifest: Manifest
   private(set) var mode = "light"
+  let appearance: String
+  var modesIncludingAX5: [String] { appearance == "dark" ? ["dark"] : ["light", "ax5"] }
   private var stepScreenshot: XCUIScreenshot?
   private var stepAudit: [String]?
   var reply: String?
@@ -44,6 +46,7 @@ final class QATour {
 
   init() throws {
     let env = ProcessInfo.processInfo.environment
+    appearance = env["QA_TOUR_MODE"] ?? "light"
     guard let output = env["QA_TOUR_DIR"], !output.isEmpty else {
       throw XCTSkip("QA tour requires a fresh synthetic simulator and QA_TOUR_DIR.")
     }
@@ -54,8 +57,8 @@ final class QATour {
   }
 
   func launch(
-    _ mode: String, journal: UUID = UUID(), interval: Int? = 0, night: String? = nil,
-    useStoredNight: Bool = false, hour: String? = nil, extra: [String] = []
+    _ mode: String, journal: UUID = UUID(), interval: Int? = 0,
+    automaticAppearance: Bool = false, hour: String? = nil, extra: [String] = []
   ) {
     self.mode = mode
     app.launchArguments =
@@ -63,9 +66,7 @@ final class QATour {
         "-qaJournal", journal.uuidString,
         "-AppleLanguages", "(en)", "-AppleLocale", "en_US",
       ] + extra
-    if !useStoredNight {
-      app.launchArguments += ["-nightPalette", night ?? (mode == "night" ? "on" : "off")]
-    }
+    if !automaticAppearance { app.launchArguments += ["-qaAppearanceHour", "12"] }
     if let interval {
       app.launchArguments += ["-nextFeedIntervalMinutes", String(interval)]
       if interval > 0 { app.launchArguments += ["-nextFeedEstimateMode", "fixed"] }
@@ -275,7 +276,7 @@ extension QATour {
     return value
   }
 
-  func requireNightPixels() throws {
+  func requireDarkPixels() throws {
     let image = try XCTUnwrap(XCUIScreen.main.screenshot().image.cgImage)
     let scale = CGFloat(image.width) / app.frame.width
     let strip = CGRect(
@@ -288,7 +289,7 @@ extension QATour {
         bitmapInfo: CGBitmapInfo.byteOrder32Big.rawValue | CGImageAlphaInfo.noneSkipLast.rawValue))
     pixels.draw(gutter, in: CGRect(x: 0, y: 0, width: 1, height: 1))
     let red = try XCTUnwrap(pixels.data).assumingMemoryBound(to: UInt8.self).pointee
-    try check(red < 8, "Expected black night gutter; red channel was \(red)")
+    try check((12...60).contains(red), "Expected dark gutter; red channel was \(red)")
   }
 
 }

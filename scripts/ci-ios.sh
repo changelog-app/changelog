@@ -1,10 +1,10 @@
 #!/usr/bin/env bash
 # iOS CI shards (coordinator 2026-12-16: PR ci-ios wall time <= 30 min, full coverage; one job took 32-38 min).
-#   ci-ios.sh test      unit tests + light/AX/night capture of $AREAS (PR) or every area (main full suite, FULL=true);
+#   ci-ios.sh test      units + light/AX and dark capture of $AREAS (PR); full: all light/AX, test share dark;
 #                       merge group: unsigned build-for-testing only, no simulator (owner 2026-12-20)
-#   ci-ios.sh screens   PR: Lock Screen face labels if $WIDGETS, light/AX/night capture of its $AREAS share, then
-#                       Home Screen widgets if $WIDGETS (night-AX, dark, Increase Contrast first when no area ran);
-#                       main full suite (FULL=true): faces, night-AX, dark, widgets (no contrast: owner, #79 comment
+#   ci-ios.sh screens   PR: Lock Screen face labels if $WIDGETS, light/AX and dark capture of its $AREAS share, then
+#                       Home Screen widgets if $WIDGETS (dark-AX, screens share dark, Increase Contrast if no area ran);
+#                       main full suite (FULL=true): faces, dark-AX, screens share dark, widgets (no contrast: owner, #79 comment
 #                       7904776029)
 # Owner test-time plan A (coordinator 2026-12-19): $AREAS = `all`, `none` or comma-separated areas from
 # scripts/ci_paths.py; unset → all. Areas, their tests and paths: scripts/screenshot-sets/*.json.
@@ -15,39 +15,49 @@ set -euo pipefail
 source "$(dirname "${BASH_SOURCE[0]}")/app-group.sh"
 
 suite=QuickLogUITests/QuickLogScreenshotTests
-night_ax_test=$suite/testSyntheticQuickLogNightAX
-dark_tests=("$suite/testSyntheticQuickLogDark" "$suite/testBackupExportDark" "$suite/testBackupRestoreDark"
-            "$suite/testBackupHuckleberryDark")
+dark_ax_test=$suite/testSyntheticQuickLogDarkAX
 contrast_test=QuickLogUITests/QuickLogScreenshotTests/testSyntheticQuickLogIncreasedContrast
 unit_tests=(CoreAppTests)
 sets_dir="${BASH_SOURCE[0]%/*}/screenshot-sets"
 
-bundles() {
-  case "$1" in
-    test) echo QuickLog ;;
-    screens)
-      if [[ "${FULL:-}" == true ]]; then echo WidgetFaces QuickLogNightAX QuickLogDark Widget; return; fi
-      if [[ "${WIDGETS:-true}" != false ]]; then echo WidgetFaces; fi
-      if [[ -n "$(selected_tests)" ]]; then echo QuickLog
-      elif [[ "${WIDGETS:-true}" != false ]]; then echo QuickLogNightAX QuickLogDark QuickLogContrast; fi
-      if [[ "${WIDGETS:-true}" != false ]]; then echo Widget; fi ;;
-    *) exit 2 ;;
-  esac
+# Keep build, extraction and failure artifacts on the same pass list.
+plan() {
+  [[ "$1" == test || "$1" == screens ]] || exit 2
+  light_areas="${AREAS:-all}"
+  dark_areas="$light_areas"
+  widgets=false dark_ax=false contrast=false
+  if [[ "$1" == screens && ( "${FULL:-}" == true || "${WIDGETS:-true}" != false ) ]]; then
+    widgets=true
+  fi
+  if [[ "${FULL:-}" == true || ( "$widgets" == true && "$light_areas" == none ) ]]; then
+    if ! dark_areas="$(python3 -I -c 'import runpy, sys
+test, screens = runpy.run_path(sys.argv[1])["shares"]("all")
+print(screens if sys.argv[2] == "screens" else test)' "${BASH_SOURCE[0]%/*}/ci_paths.py" "$1")"; then
+      echo "::error::Cannot split dark tests from scripts/screenshot-sets."
+      exit 1
+    fi
+    light_areas=all
+    if [[ "$1" == screens ]]; then
+      light_areas=none dark_ax=true
+      if [[ "${FULL:-}" != true ]]; then contrast=true; fi
+    fi
+  fi
+  bundles=()
+  if [[ "$widgets" == true ]]; then bundles+=(WidgetFaces); fi
+  if [[ "$1" == test || "$light_areas" != none ]]; then bundles+=(QuickLog); fi
+  if [[ "$dark_ax" == true ]]; then bundles+=(QuickLogDarkAX); fi
+  if [[ "$dark_areas" != none ]]; then bundles+=(QuickLogDark); fi
+  if [[ "$contrast" == true ]]; then bundles+=(QuickLogContrast); fi
+  if [[ "$widgets" == true ]]; then bundles+=(Widget); fi
 }
 
-# Tests of this shard's $AREAS share (scripts/ci_paths.py `shares`); unset → every area.
-selected_tests() {
-  jq -sr --arg on "${AREAS:-all}" '
-    (if $on == "all" or $on == "" then [.[].area] elif $on == "none" then [] else $on | split(",") end) as $areas
-    | [.[] | select(.area | IN($areas[])) | .tests // [] | .[]] | unique[]' "$sets_dir"/*.json
-}
-
-# Tests of the areas this PR round leaves out (none on main or without $AREAS).
-unselected_tests() {
-  [[ "${FULL:-}" != true ]] || return 0
-  jq -sr --arg on "${AREAS:-all}" '
-    (if $on == "all" or $on == "" then [.[].area] elif $on == "none" then [] else $on | split(",") end) as $areas
-    | [.[] | select(.area | IN($areas[]) | not) | .tests // [] | .[]] | unique[]' "$sets_dir"/*.json
+# Test shard also runs unlisted UI tests in light. Skip all dark tests there, even in selected areas.
+area_tests() {
+  jq -sr --arg on "$1" --arg pass "$2" '
+    (if $on == "all" then [.[].area] elif $on == "none" then [] else $on | split(",") end) as $areas
+    | [.[] | .area as $area | .tests[]? | select(($area | IN($areas[])) and (endswith("Dark") == ($pass == "dark")))]
+      as $selected
+    | (if $pass == "skip" then [.[].tests[]?] - $selected else $selected end) | unique[]' "$sets_dir"/*.json
 }
 
 pick_simulator() {
@@ -122,59 +132,55 @@ run_shard() {
   xcrun simctl spawn "$sim_udid" log stream --style compact --predicate 'process == "Changelog"' \
     > "$RUNNER_TEMP/ci-ios-failure/app-log/$shard.txt" 2>&1 &
   app_log=$!
-  trap 'kill "$app_log" 2>/dev/null || true' EXIT
+  trap 'kill "$app_log" 2>/dev/null || true; xcrun simctl ui "$sim_udid" appearance light' EXIT
   xcrun simctl ui "$sim_udid" appearance light
-  # Night runs here: with both night tests in screens, #333 run 49835436960 took test 15.5 min, screens 27.9;
-  # widgets add ~1.5 min (#313 run 49762571216).
+  local name tests=()
   if [[ "$shard" == test ]]; then
     # Unit tests alone first (throughput review 2026-12-21, item 3): a failure ends the shard in minutes. Run
     # 50705471833: CoreAppTests' Swift Testing failure printed at 01:31, UI tests ran on to 02:03 (xcfail reads XCTest
     # lines only). Unit tests already ran first in the one call, so the UI tests' simulator state is unchanged.
     python3 -I "$xcfail" 2 xcodebuild "${build_args[@]}" "${result_args[@]}" "${unit_tests[@]/#/-only-testing:}" \
       -resultBundlePath "$RUNNER_TEMP/QuickLogUnit.xcresult" test-without-building
-    local skips=("${unit_tests[@]}" "$night_ax_test" "${dark_tests[@]}" "$contrast_test") name
-    while IFS= read -r name; do skips+=("QuickLogUITests/$name"); done < <(unselected_tests)
+    local skips=("${unit_tests[@]}" "$dark_ax_test" "$contrast_test")
+    while IFS= read -r name; do skips+=("QuickLogUITests/$name"); done < <(area_tests "$light_areas" skip)
     python3 -I "$xcfail" 2 xcodebuild "${build_args[@]}" "${result_args[@]}" "${skips[@]/#/-skip-testing:}" \
       -skip-testing:QATour -resultBundlePath "$RUNNER_TEMP/QuickLog.xcresult" test-without-building
-    return
   fi
   # Lock Screen face labels first (throughput review 2026-12-21, item 1): #509's 3 red rounds reached this in-app
   # check after SpringBoard placement, 53-61 min in. Own QATour journal, no SpringBoard: later tests stay fresh.
   # Retried like the area tests: it is the fresh simulator's first launch (#214).
-  if [[ "${FULL:-}" == true || "${WIDGETS:-true}" != false ]]; then
+  if [[ "$widgets" == true ]]; then
     TEST_RUNNER_WIDGET_FACES=1 python3 -I "$xcfail" 2 xcodebuild "${build_args[@]}" "${result_args[@]}" \
       -only-testing:QuickLogUITests/WidgetScreenshotTests/testLockWidgetFaces \
       -resultBundlePath "$RUNNER_TEMP/WidgetFaces.xcresult" test-without-building
   fi
-  # PR: this shard's area share (balance; ci_paths.SCREENS_AREAS), then widgets if WIDGETS paths changed.
-  local name tests=()
-  if [[ "${FULL:-}" != true ]]; then
-    while IFS= read -r name; do tests+=("-only-testing:QuickLogUITests/$name"); done < <(selected_tests)
-    if (( ${#tests[@]} )); then
-      python3 -I "$xcfail" 2 xcodebuild "${build_args[@]}" "${result_args[@]}" "${tests[@]}" \
-        -resultBundlePath "$RUNNER_TEMP/QuickLog.xcresult" test-without-building
-    fi
-    [[ "${WIDGETS:-true}" != false ]] || return 0
+  if [[ "$shard" == screens && "$light_areas" != none ]]; then
+    while IFS= read -r name; do tests+=("-only-testing:QuickLogUITests/$name"); done < <(area_tests "$light_areas" light)
+    (( ${#tests[@]} > 0 ))
+    python3 -I "$xcfail" 2 xcodebuild "${build_args[@]}" "${result_args[@]}" "${tests[@]}" \
+      -resultBundlePath "$RUNNER_TEMP/QuickLog.xcresult" test-without-building
   fi
   # Widgets need a warm simulator: first on a fresh one went red 3/3 (#491 runs 50612820157, 50615347890 x2: stale
-  # medium timeline, missed banner); after ~30 min of other UI tests ~1/96. No area ran → night-AX, dark, contrast.
-  # Night-AX first: its retry absorbs the fresh-simulator launch timeout (#214; #333 run 49835436960 failed the
-  # first launch at 74 s), which the unretried widget pass cannot.
-  if (( ! ${#tests[@]} )); then
-    python3 -I "$xcfail" 2 xcodebuild "${build_args[@]}" "${result_args[@]}" "-only-testing:$night_ax_test" \
-      -resultBundlePath "$RUNNER_TEMP/QuickLogNightAX.xcresult" test-without-building
-    xcrun simctl ui "$sim_udid" appearance dark
-    python3 -I "$xcfail" 2 xcodebuild "${build_args[@]}" "${result_args[@]}" "${dark_tests[@]/#/-only-testing:}" \
+  # medium timeline, missed banner); after ~30 min of other UI tests ~1/96. Dark-AX first on widget-only rounds.
+  [[ "$dark_areas" != none ]] || return 0
+  xcrun simctl ui "$sim_udid" appearance dark
+  if [[ "$dark_ax" == true ]]; then
+    python3 -I "$xcfail" 2 xcodebuild "${build_args[@]}" "${result_args[@]}" "-only-testing:$dark_ax_test" \
+      -resultBundlePath "$RUNNER_TEMP/QuickLogDarkAX.xcresult" test-without-building
+  fi
+  tests=()
+  while IFS= read -r name; do tests+=("-only-testing:QuickLogUITests/$name"); done < <(area_tests "$dark_areas" dark)
+  (( ${#tests[@]} > 0 ))
+  python3 -I "$xcfail" 2 xcodebuild "${build_args[@]}" "${result_args[@]}" "${tests[@]}" \
       -resultBundlePath "$RUNNER_TEMP/QuickLogDark.xcresult" test-without-building
-    # Owner, #79 comment 7904776029: the full suite drops contrast (~7 Mac-min a run, no catch in 3 runs). PR
-    # widget rounds keep it to warm the simulator.
-    if [[ "${FULL:-}" != true ]]; then
-      xcrun simctl ui "$sim_udid" increase_contrast enabled
-      TEST_RUNNER_QUICK_LOG_INCREASED_CONTRAST=1 \
-        python3 -I "$xcfail" 2 xcodebuild "${build_args[@]}" "${result_args[@]}" "-only-testing:$contrast_test" \
-          -resultBundlePath "$RUNNER_TEMP/QuickLogContrast.xcresult" test-without-building
-      xcrun simctl ui "$sim_udid" increase_contrast disabled
-    fi
+  [[ "$widgets" == true ]] || return 0
+  # Owner, #79 comment 7904776029: only widget-only PR rounds need the extra warm-up.
+  if [[ "$contrast" == true ]]; then
+    xcrun simctl ui "$sim_udid" increase_contrast enabled
+    TEST_RUNNER_QUICK_LOG_INCREASED_CONTRAST=1 \
+      python3 -I "$xcfail" 2 xcodebuild "${build_args[@]}" "${result_args[@]}" "-only-testing:$contrast_test" \
+        -resultBundlePath "$RUNNER_TEMP/QuickLogContrast.xcresult" test-without-building
+    xcrun simctl ui "$sim_udid" increase_contrast disabled
   fi
   # Widgets last: after the widget test switched appearance on SpringBoard, every later app launch stayed light
   # (dark background red 241-243; runs 49981680020, 49992068582). Once: each extra fresh simulator costs a
@@ -186,9 +192,9 @@ run_shard() {
 }
 
 extract() {
-  local shard="$1" modes attachments="$RUNNER_TEMP/quick-log-attachments" screenshots="$RUNNER_TEMP/quick-log-shots"
+  local modes attachments="$RUNNER_TEMP/quick-log-attachments" screenshots="$RUNNER_TEMP/quick-log-shots"
   mkdir -p "$screenshots"
-  for bundle in $(bundles "$shard"); do
+  for bundle in "${bundles[@]}"; do
     xcrun xcresulttool export attachments --path "$RUNNER_TEMP/$bundle.xcresult" \
       --output-path "$attachments-$bundle" >/dev/null
     # XCTest retry (-test-iterations 2): keep each test's last repetition, the one that passed. Earlier iterations'
@@ -203,62 +209,58 @@ extract() {
   # 2026-12-18: merge-main conflicts hit this file and tests/test_ci_ios.py; a PR adding a set adds one file only.
   local registry
   if ! registry="$(jq -es '
-      def modes: ["light", "dark", "night", "ax", "night-ax", "contrast-light", "contrast-dark", "contrast-night"];
+      def modes: ["light", "dark", "ax", "dark-ax", "contrast-light", "contrast-dark"];
       def sets: to_entries | map(select(.key | IN(modes[])));
       def strings: type == "array" and all(.[]; type == "string");
       def ok: type == "object" and (.area | type == "string" and test("^[A-Z][A-Za-z]+$"))
         and (keys - modes - ["area", "paths", "tests"] | length == 0) and (.paths // [] | strings)
         and (.tests // [] | strings) and all(sets[].value; strings and all(.[]; test("^[a-z0-9]+(-[a-z0-9]+)*$")));
-      # Built-in areas have page and state rules below; any other area must name its light and night captures.
+      # Built-in areas have page and state rules below; any other area must name its light and dark captures.
       def named($area; $mode): any(.[] | select(.area == $area) | .[$mode] // [] | length > 0; .);
       select(all(.[]; ok) and ([.[] | sets[].value[]] | length) == ([.[] | sets[].value[]] | unique | length))
       | select(. as $all | all([.[].area] | unique[] | select(IN("Today", "Timeline", "Timers", "Practice", "FailedSave",
-          "Backup") | not); . as $area | $all | named($area; "light") and named($area; "night")))
+          "Backup") | not); . as $area | $all | named($area; "light") and named($area; "dark")))
       | {areas: ([.[].area] | unique), tests: [.[] | .area as $area | .tests // [] | .[] | {$area, test: .}],
          sets: (reduce .[] as $set ({}; reduce ($set | sets[]) as $e (.; .[$e.key] += [$e.value[] | {area: $set.area, name: .}])))}
     ' "$sets_dir"/*.json)"; then
-    echo "::error::scripts/screenshot-sets: no area, unknown mode or key, bad name, a name in two sets, or a new area without light and night names."
+    echo "::error::scripts/screenshot-sets: no area, unknown mode or key, bad name, a name in two sets, or a new area without light and dark names."
     exit 1
   fi
-  local ran
-  ran=" $(bundles "$shard" | tr '\n' ' ') "
+  local ran=" ${bundles[*]} " on
   modes=""
-  [[ "$ran" != *" QuickLog "* ]] || modes="light ax night"
-  [[ "$ran" != *" QuickLogDark "* ]] || modes="$modes night-ax dark"
-  [[ "$ran" != *" QuickLogContrast "* ]] || modes="$modes contrast-light contrast-dark contrast-night"
-  # Light (with its AX5 passes) and night come from one test per area (coordinator 2026-12-19, step 3); a PR round
-  # expects only its shard's share of its areas (step 4). Dark and night-AX run every area: main, and the widget
-  # warm-up; contrast the warm-up only.
-  local on="${AREAS:-all}"
-  [[ "${FULL:-}" != true ]] || on=all
+  [[ "$ran" != *" QuickLog "* ]] || modes="light ax"
+  [[ "$ran" != *" QuickLogDark "* ]] || modes="$modes dark"
+  [[ "$ran" != *" QuickLogDarkAX "* ]] || modes="$modes dark-ax"
+  [[ "$ran" != *" QuickLogContrast "* ]] || modes="$modes contrast-light contrast-dark"
   for mode in $modes; do
+    on="$light_areas"
     source="$attachments-QuickLog"
     test_id=""
     if [[ "$mode" == dark ]]; then
       source="$attachments-QuickLogDark"
-      test_id="QuickLogScreenshotTests/testSyntheticQuickLogDark\\(\\)$"
-    elif [[ "$mode" == night-ax ]]; then
-      source="$attachments-QuickLogNightAX"
-      test_id="QuickLogScreenshotTests/testSyntheticQuickLogNightAX\\(\\)$"
+      on="$dark_areas"
+    elif [[ "$mode" == dark-ax ]]; then
+      source="$attachments-QuickLogDarkAX"
+      test_id="QuickLogScreenshotTests/testSyntheticQuickLogDarkAX\\(\\)$"
     elif [[ "$mode" == contrast-* ]]; then
       source="$attachments-QuickLogContrast"
       test_id="QuickLogScreenshotTests/testSyntheticQuickLogIncreasedContrast\\(\\)$"
     fi
     pages="$(jq -er --arg mode "$mode" --arg test_id "$test_id" --arg on "$on" --argjson registry "$registry" '
       (if $on == "all" or $on == "" then $registry.areas elif $on == "none" then [] else $on | split(",") end) as $areas
-      | def want($area): ($mode | IN("light", "ax", "night") | not) or ($area | IN($areas[]));
+      | def want($area): $test_id != "" or ($area | IN($areas[]));
       def named($mode): [$registry.sets[$mode] // [] | .[] | select(want(.area)) | .name];
-      ($mode | if . == "night" then "Night" else "Light" end) as $suffix
+      ($mode | if . == "dark" then "Dark" else "Light" end) as $suffix
       | [$registry.tests[] | select(want(.area) and (.test | endswith($suffix))) | .test] as $tests
       | def mine: if $test_id == "" then (.testIdentifier | rtrimstr("()") | split("/") | .[-2:] | join("/") | IN($tests[]))
           else .testIdentifier | test($test_id) end;
       [.[] | select(want("Backup"))
-       | (.testIdentifier | capture("QuickLogScreenshotTests/testBackup(?<screen>Export|Restore|Huckleberry)(?<mode>Light|Dark|Night)\\(\\)$")) as $test
+       | (.testIdentifier | capture("QuickLogScreenshotTests/testBackup(?<screen>Export|Restore|Huckleberry)(?<mode>Light|Dark)\\(\\)$")) as $test
        | select(($test.mode | ascii_downcase) == $mode)
        | ("backup-" + $mode + "-" + ($test.screen | ascii_downcase)) as $name
        | .attachments[] | select(.suggestedHumanReadableName | test("^" + $name + "(?:_[^/]+\\.png|\\.png)?$"))
        | {name: $name, file: .exportedFileName}] as $backup
-      | select(($backup | map(.name) | sort) == (if ($mode | IN("light", "dark", "night")) and want("Backup") then
+      | select(($backup | map(.name) | sort) == (if ($mode | IN("light", "dark")) and want("Backup") then
             ["backup-\($mode)-export", "backup-\($mode)-huckleberry", "backup-\($mode)-restore"] else [] end))
       | [.[] | select(mine) | .attachments[]
        | (.suggestedHumanReadableName | capture("^(?<name>[a-z0-9-]+)(?:_[^/]+\\.png|\\.png)?$")) as $shot
@@ -270,25 +272,24 @@ extract() {
        | $shot + {file: .exportedFileName}]
       | map(select(.page | test("^[1-8]$"))) as $pages
       | ($pages | group_by(.screen)) as $groups
-      | select(($groups | map(.[0].screen)) == (if $mode == "contrast-dark" then []
-          elif $mode | startswith("contrast-") then ["quick-log"]
+      | select(($groups | map(.[0].screen)) == (if $mode | startswith("contrast-") then ["quick-log"]
           else ["growth", "quick-log", "timeline"] | map(select(want(if . == "quick-log" then "Today" else "Timeline" end)))
           end))
-      | select(if $mode | IN("contrast-light", "contrast-night") then ($pages | map(.page)) == ["1"] else true end)
+      | select(if $mode | startswith("contrast-") then ($pages | map(.page)) == ["1"] else true end)
       | select(all($groups[]; map(.page | tonumber) | sort == [range(1; length + 1)]))
-      | select(if ($mode | IN("light", "night")) and want("Timeline") then
+      | select(if ($mode | IN("light", "dark")) and want("Timeline") then
           any($pages[]; .screen == "growth" and .page == "2") else true end)
       | map(select(.page == "practice")) as $practice
       | select(($practice | map(.screen) | sort) ==
-          (if $mode == "night-ax" or ($mode | startswith("contrast-")) or (want("Practice") | not)
+          (if $mode == "dark-ax" or ($mode | startswith("contrast-")) or (want("Practice") | not)
            then [] else ["quick-log", "timeline"] end))
       | (. - $pages - $practice | map(select(.screen == "quick-log") | .page) | sort) as $states
-      | select($states == (if $mode | IN("light", "dark", "night") then
+      | select($states == (if $mode | IN("light", "dark") then
            (if want("Timers") then ["both", "both-bottom", "bottle-sheet", "idle", "nursing", "pump-after-stop",
              "pump-sheet", "pumping", "pumping-bottom"] else [] end)
-           + (if $mode == "dark" or (want("FailedSave") | not) then [] else ["save-failed"] end) | sort
+           + (if want("FailedSave") then ["save-failed"] else [] end) | sort
           elif $mode == "ax" then if want("Today") then ["both-bottom", "nursing"] else [] end
-          elif $mode == "night-ax" then ["both-bottom", "idle-bottom"]
+          elif $mode == "dark-ax" then ["both-bottom", "idle-bottom"]
           else [] end))
       | map(select(.screen == "quick-log" or .page == "practice" or (.page | test("^[1-8]$"))))
       | [(. + $backup + $named)[] | [.name, .file] | @tsv] | join("\n")
@@ -323,17 +324,17 @@ extract() {
     if ! shots="$(jq -er '
       [.[] | select(.testIdentifier | endswith("WidgetScreenshotTests/testLockWidgetFaces()"))
        | .attachments[]
-       | (.suggestedHumanReadableName | capture("^(?<name>widget-face-lock-(feed|diaper|estimate)-(circular|inline)-(idle|running|around|no-estimate)-(light|dark|night|ax5))(?:_[^/]+\\.png|\\.png)?$")) as $shot
+       | (.suggestedHumanReadableName | capture("^(?<name>widget-face-lock-(feed|diaper|estimate)-(circular|inline)-(idle|running|around|no-estimate)-(light|dark|ax5))(?:_[^/]+\\.png|\\.png)?$")) as $shot
        | $shot + {file: .exportedFileName}]
       | sort_by(.name)
       | select(map(.name) == ([("feed", "diaper", "estimate") as $kind | ("circular", "inline") as $family
           | (if $kind == "estimate" then "around", "no-estimate" else "idle", "running" end) as $state
           | ("light", "dark") | "widget-face-lock-\($kind)-\($family)-\($state)-\(.)"]
-          + ["widget-face-lock-feed-inline-idle-night", "widget-face-lock-feed-inline-idle-ax5"]
+          + ["widget-face-lock-feed-inline-idle-ax5"]
           | sort))
       | .[] | [.name, .file] | @tsv
     ' "$source/manifest.json")"; then
-      echo "::error::Widget evidence blocked: need 26 Lock Screen face PNGs."
+      echo "::error::Widget evidence blocked: need 25 Lock Screen face PNGs."
       exit 1
     fi
     copy "$source" "$shots"
@@ -353,7 +354,7 @@ copy() {
 failures() {
   local unit=""
   [[ "$1" != test ]] || unit=QuickLogUnit
-  for bundle in $unit $(bundles "$1"); do
+  for bundle in $unit "${bundles[@]}"; do
     if [[ -d "$RUNNER_TEMP/$bundle.xcresult" ]]; then
       xcrun xcresulttool export attachments --path "$RUNNER_TEMP/$bundle.xcresult" \
         --output-path "$RUNNER_TEMP/ci-ios-failure/$bundle" --only-failures
@@ -362,8 +363,8 @@ failures() {
 }
 
 case "${1:-}" in
-  test|screens) bundles "$1" >/dev/null; run_shard "$1" ;;
-  extract) bundles "${2:-}" >/dev/null; extract "$2" ;;
-  failures) bundles "${2:-}" >/dev/null; failures "$2" ;;
+  test|screens) plan "$1"; run_shard "$1" ;;
+  extract) plan "${2:-}"; extract ;;
+  failures) plan "${2:-}"; failures "$2" ;;
   *) echo "Usage: ci-ios.sh test|screens|extract SHARD|failures SHARD" >&2; exit 2 ;;
 esac

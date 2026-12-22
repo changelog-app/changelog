@@ -116,12 +116,8 @@ struct TimelineScreen: View {
         return
       }
       guard highlight?.stamp == stamp else { return }
-      withAnimation(isStill ? nil : .easeOut(duration: 0.2)) { highlight = nil }
+      withAnimation(reduceMotion ? nil : .easeOut(duration: 0.2)) { highlight = nil }
     }
-  }
-
-  private var isStill: Bool {
-    mode.isStill(reduceMotion: reduceMotion)
   }
 
   private func switchButton(id: UUID, current: Side?) -> some View {
@@ -223,7 +219,7 @@ struct TimelineScreen: View {
 
   private func jump(to id: UUID, scroll: ScrollViewProxy, focus: Bool) {
     highlight = (id, UUID())
-    withAnimation(isStill || focus ? nil : .easeInOut(duration: 0.3)) {
+    withAnimation(reduceMotion || focus ? nil : .easeInOut(duration: 0.3)) {
       scroll.scrollTo(id, anchor: .center)
     }
     if focus { focusRequest = id }
@@ -266,7 +262,6 @@ struct TimelineRow: View {
   @Environment(\.dynamicTypeSize) private var typeSize
   @Environment(\.pebblePalette) private var palette
   @Environment(\.accessibilityReduceMotion) private var reduceMotion
-  @Environment(\.pebbleMode) private var mode
 
   var body: some View {
     let time = entry.date.formatted(date: showsDate ? .abbreviated : .omitted, time: .shortened)
@@ -280,14 +275,13 @@ struct TimelineRow: View {
           let clock = context.date
         #endif
         let seconds = max(0, Int(clock.timeIntervalSince(entry.date)))
-        let still = mode.isStill(reduceMotion: reduceMotion)
         HStack(spacing: Pebble.Spacing.rowChipToText) {
           chip
           VStack(alignment: .leading, spacing: 2) {
             Text(title()).font(Pebble.TypeStyle.cardTitle)
             Text("\(elapsed(seconds)) elapsed").font(Pebble.TypeStyle.timelineElapsed)
-              .contentTransition(still ? .identity : .numericText(countsDown: false))
-              .animation(still ? nil : .default, value: seconds)
+              .contentTransition(reduceMotion ? .identity : .numericText(countsDown: false))
+              .animation(reduceMotion ? nil : .default, value: seconds)
             Text(started).font(Pebble.TypeStyle.rowSubtitleTimeline)
               .foregroundStyle(palette.textSecondary)
           }

@@ -21,6 +21,6 @@
   "light:account-signed-out",
   "light:account-signing-in",
   "light:account-unavailable",
-  "night:account-signed-in",
-  "night:account-signed-out"
+  "dark:account-signed-in",
+  "dark:account-signed-out"
 ]

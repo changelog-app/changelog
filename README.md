@@ -7,7 +7,7 @@ AI agents, mostly GitHub Copilot, write the code through an automated "factory" 
 <table>
   <tr>
     <td align="center"><img src="docs/readme/today.jpg" width="180" alt="Today with a nursing timer running and recent entries"><br><sub>Today</sub></td>
-    <td align="center"><img src="docs/readme/today-night.jpg" width="180" alt="Today in the night palette with the last feed and the next feed estimate"><br><sub>Night palette</sub></td>
+    <td align="center"><img src="docs/readme/today-night.jpg" width="180" alt="Earlier version of Today with the last feed and the next feed estimate"><br><sub>Today (retired night palette)</sub></td>
     <td align="center"><img src="docs/readme/log-sheet.jpg" width="180" alt="Nursing sheet with side choice and a start time stepper"><br><sub>Logging a feed</sub></td>
     <td align="center"><img src="docs/readme/timeline.jpg" width="180" alt="Timeline with a day line and the day's entries"><br><sub>Timeline</sub></td>
   </tr>
@@ -30,7 +30,8 @@ AI agents, mostly GitHub Copilot, write the code through an automated "factory" 
 - Two Home Screen widgets. Care times shows feed and diaper times in three sizes, with an opt-in Lock Screen version. Quick log logs a wet or dirty diaper, starts and stops nursing or pumping, and opens the bottle sheet.
 - A running nursing or pumping timer appears on the Lock Screen and in the Dynamic Island. So far that's been checked in the simulator only.
 - Siri can log a bottle, a diaper or a pump, start and stop nursing or pumping, and say when the last feed was. Running these on a locked phone hasn't been checked on a device yet.
-- Settings has the feed interval, the night palette, units, your account and caregivers. You can import history from a Huckleberry CSV export and back up or restore the whole log as JSON.
+- If your iPhone uses Light Mode, Changelog switches to dark colors at 10 PM local time and back to light at 6 AM. If your iPhone uses Dark Mode, Changelog stays dark.
+- Settings has the feed interval, units, your account and caregivers. You can import history from a Huckleberry CSV export and back up or restore the whole log as JSON.
 
 Still in progress:
 
