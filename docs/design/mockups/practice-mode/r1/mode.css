@@ -1,0 +1,50 @@
+body { width: 402px; height: 874px; font-size: 17px; line-height: 22px; }
+.panel {
+  position: absolute; inset: 138px 0 0; padding: 12px 16px;
+  background: var(--sheet-background);
+}
+h2 { font: 700 21px/26px var(--font-rounded); margin: 8px 0; }
+p { margin: 8px 0 16px; }
+.note, small { display: block; color: var(--text-secondary); font-size: 15px; line-height: 20px; }
+.tray { padding: 16px 18px; border-radius: var(--radius-card); background: var(--surface-raised); }
+.label {
+  margin: 24px 18px 8px; color: var(--text-secondary);
+  font: 500 13px/18px var(--font-text); letter-spacing: .6px; text-transform: uppercase;
+}
+.row, .mode, .face {
+  display: flex; align-items: center; justify-content: space-between; gap: 8px;
+}
+.row { min-height: 62px; }
+.row + .row { border-top: 1px solid var(--separator); }
+.action {
+  margin-top: 16px; padding: 16px; text-align: center; font-weight: 650;
+  background: var(--stop-fill); color: var(--stop-label); border-radius: var(--radius-pill);
+}
+.summary { background: var(--surface-recessed); padding: 14px 18px; border-radius: var(--radius-banner); }
+.face { padding: 12px 16px; background: var(--surface-raised); border-radius: var(--radius-banner); }
+.face strong { font-size: 24px; line-height: 30px; color: var(--timer); }
+.tag {
+  padding: 4px 10px; border-radius: var(--radius-pill); background: var(--chip-fill);
+  color: var(--chip-glyph); font: 650 14px/20px var(--font-rounded);
+}
+.mode { position: absolute; font-weight: 650; font-size: 16px; }
+.end { line-height: 44px; padding: 0 12px; border-radius: var(--radius-pill); }
+.strip { top: 116px; inset-inline: 0; padding: 5px 16px; background: var(--chip-fill); color: var(--chip-glyph); }
+.strip .end { background: var(--surface-raised); }
+.dock {
+  bottom: 100px; inset-inline: 16px; padding: 7px 7px 7px 20px;
+  background: var(--text-primary); color: var(--background); border-radius: var(--radius-pill);
+}
+.dock .end { background: var(--background); color: var(--text-primary); }
+.ticket {
+  top: 116px; inset-inline: 16px; padding: 12px 10px 12px 18px;
+  background: var(--surface-raised); border: 1.5px dashed var(--estimate-outline);
+  border-radius: var(--radius-banner);
+}
+.ticket .end { background: var(--chip-fill); color: var(--chip-glyph); }
+.sample { position: absolute; inset-inline: 0; overflow: hidden; }
+.sample .real-full { top: -116px; }
+.today { top: 170px; height: 380px; }
+.growth { top: 116px; height: 420px; background: var(--background); }
+.growth .real-full { top: -32px; clip-path: inset(116px 0 0); }
+.cancel { background: var(--surface-raised); color: var(--text-primary); }
