@@ -22,12 +22,15 @@ final class WidgetScreenshotTests: XCTestCase {
     app.buttons["amountChip120"].tap()
     app.buttons["saveBottle"].tap()
     assertSaved("Bottle saved", in: app)
-    let around = try expectedEstimate(in: app)
     XCUIDevice.shared.press(.home)
 
     // WidgetKit may coalesce rapid saves. Capture every family before changing the journal.
     for size in HomeSize.allCases.reversed() {
       try addHomeWidget(size, on: springboard)
+      // WidgetKit can leave the gallery sample visible until a reload after placement.
+      app.activate()
+      let around = try expectedEstimate(in: app)
+      XCUIDevice.shared.press(.home)
       try capture(size, around: around, on: springboard, since: seedStart)
       if size != .small { try removeWidget(showing: "Last feed", on: springboard) }
     }
