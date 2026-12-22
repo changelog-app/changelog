@@ -47,7 +47,7 @@ Settings stays a sheet opened by Today's gear: inline title "Settings", Done (`s
 | ACCOUNT AND SHARING | Account, Caregivers, Sync practice entries (Sync with caregivers at launch) | none |
 | NEXT FEED ESTIMATE (`settingsEstimate`) | Show next feed estimate; Feed interval (only while on) | Only while Feed interval is Automatic |
 | CUSTOMIZE | Log buttons, Time shortcuts | none |
-| DISPLAY | Night palette | none |
+| DISPLAY | Night palette, then [Live Activity (draft)](live-activity-addendum.md#a-settings) | none |
 | UNITS | Bottle volume, Growth units | none |
 | DATA | Export backup; Restore backup and Import from Huckleberry (only while sync is off); Erase this iPhone | Erase busy and result text, when present |
 | ABOUT | Version, Account, Sync, Last backup (when known), Copy diagnostics | "Diagnostics copied." after copying |
@@ -81,7 +81,7 @@ One component, `SettingsRow`, for every row on the page and its subpages:
 | Kind | Used by | Spec |
 |---|---|---|
 | Disclosure | Account, Caregivers, Log buttons, Time shortcuts, Export, Restore, Import | `chevron.right`, 15 pt Semibold, `textSecondary`. Row is a `NavigationLink` with `PebbleButtonStyle` press feedback |
-| Switch | Sync, Show next feed estimate, Time ring, each log button | `PebbleSwitchStyle` (section 5) |
+| Switch | Sync, Show next feed estimate, Time ring, each log button, Live Activity (draft) | `PebbleSwitchStyle` (section 5) |
 | Value menu | Feed interval, Night palette | `Picker(.menu)` whose label is the whole row. Trailing value in `.body`, `textSecondary`, then `chevron.up.chevron.down` 15 pt Semibold, gap 5 |
 | Two-option toggle | Bottle volume, Growth units | Section 5 |
 | Pill menu | Time shortcut values | Section 5 |
@@ -141,6 +141,7 @@ A raised capsule, height 44 (`pillHeight`), padding 16 leading, 12 trailing, `pi
 | Log buttons | `settingsLogButtons` (new) | Disclosure | Shown buttons in order: "Bottle, Diaper, Nursing, Pump" | Section 7 |
 | Time shortcuts | `settingsTimeShortcuts` (new) | Disclosure | "5, 15, 30 min ago. Ring on." / "Ring off." | Section 8 |
 | Night palette | `nightPalette` | Value menu | Off, On, Automatic. Subtitle "10 PM to 6 AM" only while Automatic | Unchanged key |
+| Live Activity (draft) | `liveActivityEnabled` | Switch | On by default. No subtitle | Off ends activities on this device, not the timers |
 | Bottle volume | `bottleVolumeUnit` | Two-option toggle | mL, fl oz | Unchanged key |
 | Growth units | `growthUnits` | Two-option toggle | kg, cm; lb, in | Unchanged key |
 | Export backup | `settingsExport` | Disclosure | none | Unchanged |
