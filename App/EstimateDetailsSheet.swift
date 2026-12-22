@@ -197,23 +197,23 @@ struct EstimateDetailsSheet: View {
       Circle()
         .fill(palette.textPrimary)
         .frame(width: 12, height: 12)
+        .accessibilityHidden(true)
       VStack(alignment: vertical ? .leading : .center, spacing: 0) {
         if !today {
-          Text(copy.startDay(date)).foregroundStyle(palette.textSecondary)
+          Text(copy.startDay(date))
+            .foregroundStyle(palette.textSecondary)
+            .accessibilityHidden(true)
         } else if reserveDate {
           Text(" ").hidden()
         }
         Text(time)
+          .accessibilityLabel(
+            today
+              ? Text("Feed start, \(time)")
+              : Text("Feed start, \(copy.startDay(date, spoken: true)) at \(time)"))
       }
       .font(.caption.monospacedDigit())
     }
-    .accessibilityElement(children: .ignore)
-    .accessibilityLabel(
-      today
-        ? Text("Feed start, \(time)")
-        : Text("Feed start, \(copy.startDay(date, spoken: true)) at \(time)")
-    )
-    .accessibilityIdentifier("estimateCountedStart")
   }
 
   private func sentence(_ visual: Text, spoken: Text) -> some View {

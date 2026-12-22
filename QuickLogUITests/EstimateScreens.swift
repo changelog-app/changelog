@@ -99,7 +99,7 @@ extension QuickLogScreenshotTests {
       XCTAssertTrue(heading.firstMatch.exists)
       XCTAssertTrue(app.staticTexts["4 feeds in 48 hours"].exists)
       XCTAssertTrue(app.staticTexts["Feed starts today"].exists)
-      let starts = app.descendants(matching: .any).matching(identifier: "estimateCountedStart")
+      let starts = app.staticTexts.matching(NSPredicate(format: "label BEGINSWITH 'Feed start,'"))
       let labels = starts.allElementsBoundByIndex.map {
         $0.label.split(whereSeparator: \.isWhitespace).joined(separator: " ")
       }

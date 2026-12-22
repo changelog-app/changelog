@@ -154,10 +154,9 @@ extension ShippedFlowsTests {
         try openEstimateDetails(tour)
         try tour.require(app.staticTexts["4 feeds in 48 hours"])
         try tour.require(app.staticTexts[mode == "ax5" ? "Feed starts" : "Feed starts today"])
-        try tour.require(tour.element("estimateCountedStart"))
+        let starts = app.staticTexts.matching(NSPredicate(format: "label BEGINSWITH 'Feed start,'"))
+        try tour.check(starts.count == 4, "Expected four counted starts")
         if mode == "ax5" {
-          let starts = app.descendants(matching: .any).matching(identifier: "estimateCountedStart")
-          try tour.check(starts.count == 4, "Expected four counted starts")
           try tour.check(starts.element(boundBy: 0).label.contains("December 14"), "Missing date")
           try tour.check(
             !starts.element(boundBy: 3).label.contains("December"), "Today has a date prefix")
