@@ -101,13 +101,17 @@ extension XCTestCase {
     // Vision can confuse the half-size "h" with "n" at the native crop size.
     let format = UIGraphicsImageRendererFormat()
     format.scale = 1
-    let size = CGSize(width: value.width * 2, height: value.height * 2)
+    let size = CGSize(width: value.width * 3, height: value.height * 3)
     let enlarged = UIGraphicsImageRenderer(size: size, format: format).image { _ in
       UIImage(cgImage: value).draw(in: CGRect(origin: .zero, size: size))
     }
-    let normalized: (String) -> String = { $0.lowercased().filter { !$0.isWhitespace } }
+    let normalized: (String) -> String = { reading in
+      reading.lowercased().filter { !$0.isWhitespace }
+        .replacingOccurrences(
+          of: #"(?<=[0-9])n(?=[0-9]|$)"#, with: "h", options: .regularExpression)
+    }
     var readings: [[String]] = []
-    for candidate in [value, try XCTUnwrap(enlarged.cgImage)] {
+    for candidate in [try XCTUnwrap(enlarged.cgImage), value] {
       let lines = try careTimesTextLines(candidate)
       guard lines.count == 1, let line = lines.first else {
         readings += lines.map { $0.topCandidates(1).map(\.string) }
@@ -129,6 +133,7 @@ extension XCTestCase {
 
   private func careTimesTextLines(_ value: CGImage) throws -> [VNRecognizedTextObservation] {
     let request = VNRecognizeTextRequest()
+    request.recognitionLevel = .accurate
     request.usesLanguageCorrection = false
     try VNImageRequestHandler(cgImage: value).perform([request])
     return request.results ?? []
