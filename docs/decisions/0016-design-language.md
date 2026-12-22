@@ -12,10 +12,14 @@ Owner decision 2026-12-14 (Project chat): design language = Pebble
 scaled up).
 
 - UI follows [`docs/design/pebble-spec.md`](../design/pebble-spec.md);
-  values in `pebble-tokens.json` are the source of truth. Mockups, grain
-  tiles and glyphs live beside it.
-- Three palettes: light (depth + grain), dark (depth), night (flat amber on
-  black, app-owned, automatic 10 PM–6 AM).
+  values in `pebble-tokens.json` are the source of truth.
+- [Bands approval, #566](https://github.com/changelog-app/changelog/issues/566#issuecomment-7951274603)
+  supersedes earlier surface and tray rules below. Follow the
+  [flat addendum](../design/flat-addendum.md): tonal bands, records and day
+  lines on one background, no shadows or grain. Keep AX control priority.
+- [Recorded choice A](https://github.com/changelog-app/changelog/issues/566#issuecomment-7953007503):
+  keep the flat Night palette row and automatic 10 PM–6 AM behavior until
+  [#578](https://github.com/changelog-app/changelog/issues/578). Review light and system dark captures.
 - App icon: `AppIcon` single-size 1024 set with default (RGB, no alpha),
   dark and tinted appearances. Sources: `docs/design/icon/` (SVG, layers,
   board).

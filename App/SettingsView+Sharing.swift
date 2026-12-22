@@ -66,7 +66,9 @@ extension SettingsView {
         }
       })
     return Toggle(isOn: binding) {
-      SettingsRow(title: title, symbol: "arrow.triangle.2.circlepath", subtitle: subtitle) {
+      SettingsRow(
+        title: title, symbol: "arrow.triangle.2.circlepath", subtitle: subtitle, stackTrailing: true
+      ) {
         PebbleSwitchTrack(isOn: enabled)
       }
     }

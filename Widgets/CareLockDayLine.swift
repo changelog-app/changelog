@@ -44,34 +44,14 @@ struct CareLockDayLine: View {
   }
 
   private func axis(width: CGFloat, y middle: CGFloat, current: CGFloat) -> some View {
-    Canvas { context, size in
-      if !axisOnly {
-        let hours = self.hours
-        let edges = hours.filter {
-          [Pebble.WidgetDayLine.nightBandTo, Pebble.WidgetDayLine.nightBandFrom]
-            .contains(calendar.component(.hour, from: $0))
-        }
-        var start = window.start
-        var night = context
-        night.opacity = style.nightOpacity
-        for end in edges + [window.end] {
-          let hour = calendar.component(.hour, from: start)
-          if hour < Pebble.WidgetDayLine.nightBandTo || hour >= Pebble.WidgetDayLine.nightBandFrom {
-            let left = width * window.fraction(for: start)
-            let right = width * window.fraction(for: end)
-            let rect = CGRect(x: left, y: 0, width: right - left, height: size.height)
-            night.fill(Path(roundedRect: rect, cornerRadius: style.nightRadius), with: .foreground)
-          }
-          start = end
-        }
-        if ticks {
-          for date in hours {
-            let tick = width * window.fraction(for: date)
-            let half = style.tickHeight / 2
-            context.stroke(
-              stem(at: tick, from: middle - half, to: middle + half),
-              with: .foreground, lineWidth: style.stemWidth)
-          }
+    Canvas { context, _ in
+      if !axisOnly && ticks {
+        for date in hours {
+          let tick = width * window.fraction(for: date)
+          let half = style.tickHeight / 2
+          context.stroke(
+            stem(at: tick, from: middle - half, to: middle + half),
+            with: .foreground, lineWidth: style.stemWidth)
         }
       }
       context.stroke(
@@ -91,9 +71,8 @@ struct CareLockDayLine: View {
     let center = axis + (above ? -1 : 1) * (radius + style.lift)
     let clusters = window.clusters(marks, width: width, chip: style.feedRadius * 2)
     return ForEach(clusters.indices, id: \.self) { index in
-      dot(
-        at: width * clusters[index].fraction, axis: axis, center: center, radius: radius,
-        ink: above ? .primary : .secondary)
+      circle(radius: radius, ink: above ? .primary : .secondary)
+        .position(x: width * clusters[index].fraction, y: center)
     }
   }
 
@@ -105,19 +84,8 @@ struct CareLockDayLine: View {
       .frame(width: current - start + style.runningWidth, height: style.runningWidth)
       .position(x: (start + current) / 2, y: axis)
     if running >= window.start {
-      dot(
-        at: start, axis: axis, center: axis - style.lift - style.runningRadius,
-        radius: style.runningRadius, ink: .primary)
-    }
-  }
-
-  private func dot(
-    at position: CGFloat, axis: CGFloat, center: CGFloat, radius: CGFloat,
-    ink: HierarchicalShapeStyle
-  ) -> some View {
-    ZStack {
-      stem(at: position, from: axis, to: center).stroke(ink, lineWidth: style.stemWidth)
-      circle(radius: radius, ink: ink).position(x: position, y: center)
+      circle(radius: style.runningRadius, ink: .primary)
+        .position(x: start, y: axis - style.lift - style.runningRadius)
     }
   }
 

@@ -1,6 +1,27 @@
 import Core
 import SwiftUI
 
+struct SheetStepButton: View {
+  let symbol: String
+  let label: String
+  let size: CGFloat
+  let disabled: Bool
+  let action: () -> Void
+
+  var body: some View {
+    Button(action: action) {
+      Image(systemName: symbol).font(.title3.weight(.semibold))
+        .frame(width: size, height: size)
+        .contentShape(Rectangle())
+    }
+    .buttonStyle(.plain)
+    .buttonRepeatBehavior(.enabled)
+    .accessibilityLabel(label)
+    .disabled(disabled)
+    .opacity(disabled ? 0.38 : 1)
+  }
+}
+
 struct LogTimeStepper: View {
   enum Field: String {
     case when = "When"
@@ -41,7 +62,7 @@ struct LogTimeStepper: View {
         .padding(.horizontal, 14)
         .padding(.vertical, 8)
         .frame(maxWidth: .infinity, minHeight: Pebble.Size.SheetRow.minHeight, alignment: .leading)
-        .pebbleRecessed(radius: Pebble.Size.SheetRow.radius)
+        .pebbleRecessed(radius: Pebble.Radius.strip)
       }
     }
   }
@@ -81,7 +102,7 @@ struct LogTimeStepper: View {
         .padding(.horizontal, Size.padding)
         .padding(.vertical, typeSize.isAccessibilitySize ? 14 : 8)
         .frame(minHeight: Size.height)
-        .pebbleRecessed(radius: Size.radius)
+        .pebbleRecessed(radius: Pebble.Radius.strip)
         if let reason {
           Label(reason, systemImage: "exclamationmark.circle")
             .font(Pebble.TypeStyle.rowSubtitle)
@@ -102,7 +123,7 @@ struct LogTimeStepper: View {
       picking.toggle()
       wheelLimit = nil
     } label: {
-      VStack(spacing: 2) {
+      VStack(spacing: 4) {
         Text(offset.label)
           .font(.system(size: valueSize, weight: .bold, design: .rounded))
           .monospacedDigit()
@@ -113,12 +134,7 @@ struct LogTimeStepper: View {
       .multilineTextAlignment(.center)
       .padding(.vertical, 4)
       .frame(maxWidth: .infinity, minHeight: 44)
-      .background(picking ? palette.chipFill : .clear, in: RoundedRectangle(cornerRadius: 18))
-      .overlay {
-        if picking {
-          RoundedRectangle(cornerRadius: 18).strokeBorder(palette.chipGlyph, lineWidth: 1.5)
-        }
-      }
+      .background { SheetSelection(selected: picking) }
       .contentShape(Rectangle())
     }
     .buttonStyle(.plain)
@@ -139,25 +155,16 @@ struct LogTimeStepper: View {
     Button {
       adjust(earlier: earlier)
     } label: {
-      let glyph = Image(systemName: earlier ? "minus" : "plus")
-        .font(.system(size: 22, weight: .semibold))
-      let count = Text(LogTimeOffset.stepMinutes.formatted())
-        .font(typeSize.isAccessibilitySize ? .body.weight(.bold) : .system(size: 10, weight: .bold))
-      if typeSize.isAccessibilitySize {
-        HStack {
-          glyph
-          count
-        }
-        .frame(maxWidth: .infinity, minHeight: 64)
-      } else {
-        VStack(spacing: 0) {
-          glyph
-          count
-        }
-        .frame(width: Size.button, height: Size.button)
-      }
+      let minutes = LogTimeOffset.stepMinutes.formatted()
+      Text(earlier ? "−\(minutes)" : "+\(minutes)")
+        .font(Pebble.TypeStyle.pillLabel)
+        .frame(
+          minWidth: Size.button, maxWidth: typeSize.isAccessibilitySize ? .infinity : nil,
+          minHeight: typeSize.isAccessibilitySize ? 64 : Size.button
+        )
+        .contentShape(Rectangle())
     }
-    .buttonStyle(PebbleButtonStyle())
+    .buttonStyle(.plain)
     .buttonRepeatBehavior(.enabled)
     .disabled(disabled)
     .opacity(disabled ? Size.disabledOpacity : 1)

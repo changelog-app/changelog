@@ -1,5 +1,16 @@
 import SwiftUI
 
+private struct AccountInfoRow: View {
+  let symbol: String
+  let title: String
+  var subtitle: String?
+
+  var body: some View {
+    SettingsRow(title: "\(title)", symbol: symbol, subtitle: subtitle) {}
+      .accessibilityElement(children: .combine)
+  }
+}
+
 enum AccountConfirmation: Hashable, Identifiable {
   case delete(allowErase: Bool, retrying: Bool)
   case localErase(remoteConfirmed: Bool)
@@ -27,9 +38,9 @@ struct AccountConfirmationSheet: View {
     NavigationStack {
       SettingsPage(
         title: sheet.isDelete ? "Delete account?" : "Erase journal?",
-        spacing: Pebble.Spacing.screenMargin
+        spacing: Pebble.Size.SettingsGroup.sectionGap
       ) {
-        AccountInfoTray(title: "What happens") {
+        SettingsTray(title: "What happens") {
           switch sheet {
           case .delete(let allowErase, let retrying):
             deleteSummary(allowErase: allowErase, retrying: retrying)
@@ -72,11 +83,9 @@ struct AccountConfirmationSheet: View {
     AccountInfoRow(
       symbol: "trash", title: "Your account is deleted",
       subtitle: "With any shared logs you own. You leave logs you joined.")
-    AccountInfoSeparator()
     AccountInfoRow(
       symbol: "person.2", title: "Other caregivers keep their entries",
       subtitle: "Entries already on their phones stay there.")
-    AccountInfoSeparator()
     let eraseDetail = "With any practice journal. This can't be undone."
     let eraseSubtitle =
       retrying
@@ -104,12 +113,10 @@ struct AccountConfirmationSheet: View {
       subtitle:
         "With any practice journal, including entries added since your deletion request. This can't be undone."
     )
-    AccountInfoSeparator()
     AccountInfoRow(
       symbol: "person.2", title: "Other caregivers keep their entries",
       subtitle: "Entries on their phones stay there.")
     if !remoteConfirmed {
-      AccountInfoSeparator()
       AccountInfoRow(
         symbol: "person.crop.circle", title: "Your account isn't deleted by this",
         subtitle:
@@ -126,7 +133,6 @@ struct AccountConfirmationSheet: View {
     }
     .tint(palette.tabSelected)
     .accountActionFrame()
-    .pebbleRaised(radius: Pebble.Size.AccountActionRow.radius)
     .accessibilityHint("Also erases entries from this iPhone.")
     .accessibilityIdentifier("eraseThisIPhone")
   }

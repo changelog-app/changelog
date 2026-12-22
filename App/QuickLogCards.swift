@@ -14,27 +14,18 @@ struct FeedCard: View {
   @Environment(\.accessibilityReduceMotion) private var reduceMotion
   @Environment(\.pebbleMode) private var mode
   @ScaledMetric(relativeTo: .largeTitle) private var timerSize = Pebble.TypeStyle.timerBaseSize
-  @ScaledMetric(relativeTo: .title) private var lastValueSize: CGFloat = 40
+  @ScaledMetric(relativeTo: .largeTitle) private var lastValueSize: CGFloat = 48
 
   var body: some View {
-    VStack(alignment: .leading, spacing: Pebble.Spacing.cardFooterTopGap) {
+    VStack(spacing: 4) {
       if let open = pumping ? summary.openPump : summary.openNursing {
         running(open)
       } else {
         lastFeed
       }
     }
-    .frame(
-      maxWidth: .infinity,
-      minHeight: Pebble.Size.chipToday + Pebble.Spacing.timerTopGap
-        + min(timerSize, Pebble.TypeStyle.timerMaxSize)
-        + Pebble.Spacing.cardFooterTopGap + Pebble.Size.pillHeight,
-      alignment: .topLeading
-    )
-    .padding(.horizontal, Pebble.Spacing.cardPaddingHorizontal)
-    .padding(.top, Pebble.Spacing.cardPaddingTop)
-    .padding(.bottom, Pebble.Spacing.cardPaddingBottom)
-    .pebbleRecessed(radius: Pebble.Radius.card)
+    .multilineTextAlignment(.center)
+    .frame(maxWidth: .infinity)
   }
 
   @ViewBuilder private func running(_ open: CareEvent) -> some View {
@@ -46,25 +37,12 @@ struct FeedCard: View {
       let seconds = max(0, Int(context.date.timeIntervalSince(open.date)))
       let duration = Duration.seconds(seconds).formatted(
         .units(allowed: [.hours, .minutes, .seconds], width: .wide))
-      VStack(alignment: .leading, spacing: Pebble.Spacing.timerTopGap) {
+      VStack(spacing: 4) {
         header(title, image: pumping ? Image("glyph-pump") : nursingGlyph(side))
         let animatesDigits = !mode.isStill(reduceMotion: reduceMotion)
-        let digits = timerDigits(seconds)
+        timerDigits(seconds)
           .contentTransition(animatesDigits ? .numericText(countsDown: false) : .identity)
           .animation(animatesDigits ? .default : nil, value: seconds)
-        let elapsed = Text("elapsed")
-          .font(Pebble.TypeStyle.timerElapsedLabel)
-          .foregroundStyle(palette.textSecondary)
-        ViewThatFits(in: .horizontal) {
-          HStack(alignment: .firstTextBaseline, spacing: 10) {
-            digits
-            elapsed
-          }
-          VStack(alignment: .leading, spacing: 0) {
-            digits
-            elapsed
-          }
-        }
       }
       .accessibilityElement(children: .combine)
       .accessibilityLabel(title)
@@ -72,25 +50,25 @@ struct FeedCard: View {
       .accessibilityAddTraits(.updatesFrequently)
       .accessibilityIdentifier(pumping ? "runningPump" : "runningFeed")
     }
+    let start = Text(started)
+      .font(Pebble.TypeStyle.rowSubtitle)
+      .foregroundStyle(palette.textSecondary)
+      .accessibilityHidden(true)
     if pumping || typeSize.isAccessibilitySize {
-      Text(started)
-        .font(Pebble.TypeStyle.rowSubtitle)
-        .foregroundStyle(palette.textSecondary)
-        .accessibilityHidden(true)
+      start
     } else {
-      runningFooter(open, started: started)
-    }
-  }
-
-  private func runningFooter(_ open: CareEvent, started: String) -> some View {
-    HStack {
-      Text(started)
-        .font(Pebble.TypeStyle.rowSubtitle)
-        .foregroundStyle(palette.textSecondary)
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .accessibilityHidden(true)
-      NursingSwitchButton(current: summary.openSide) { side in
+      let control = NursingSwitchButton(current: summary.openSide) { side in
         switchSide(open.id, side)
+      }
+      ViewThatFits(in: .horizontal) {
+        HStack(spacing: 12) {
+          start
+          control
+        }
+        VStack(spacing: 4) {
+          start
+          control
+        }
       }
     }
   }
@@ -112,39 +90,30 @@ struct FeedCard: View {
     let end = summary.lastNursingEnd
     let bottleDate = summary.lastBottle?.date ?? .distantPast
     if let nursing = summary.lastNursing, let end, end >= bottleDate {
-      let lines = FeedText.lastFeedLines(
-        start: nursing.date, end: end, now: now, side: summary.lastNursingSide?.rawValue)
       let spoken = FeedText.lastFeedLines(
         start: nursing.date, end: end, now: now, side: summary.lastNursingSide?.rawValue,
         spoken: true)
-      let detail = "\(lines.duration), \(lines.side)"
+      let duration = FeedText.pastDuration(seconds: end.timeIntervalSince(nursing.date))
       completedFeed(
         image: nursingGlyph(summary.lastNursingSide),
-        headline: lines.ended, spoken: "\(spoken.ended), \(spoken.duration), \(spoken.side)",
-        status: savedStatus(at: end, sync: RowSync(nursing.id, in: store, ended: true))
-      ) {
-        Text(detail)
-          .font(Pebble.TypeStyle.timerElapsedLabel)
-          .foregroundStyle(palette.textSecondary)
-      }
+        date: end,
+        detail: (
+          "\(nursingTitle(summary.lastNursingSide)) · \(duration)",
+          "\(spoken.ended), \(spoken.duration), \(spoken.side)"
+        ),
+        timeLabel: "Ended at", sync: RowSync(nursing.id, in: store, ended: true)
+      )
     } else if let bottle = summary.lastBottle, case .bottle(let amount, let milk) = bottle.kind {
       let entry = Entry.bottle(date: bottle.date, amount: amount, milk: milk)
       completedFeed(
-        image: Image("glyph-bottle"), headline: "Logged \(FeedText.ago(bottle.date, now: now))",
-        spoken: "Logged \(FeedText.ago(bottle.date, now: now, spoken: true)), "
-          + entry.logTitle(in: unit, spoken: true),
-        status: savedStatus(at: bottle.date, sync: RowSync(bottle.id, in: store))
-      ) {
-        if let amount {
-          lastValue(
-            quantity(amount.formattedValue(in: unit), unit: unit.displayName),
-            detail: milk.map { "\($0.displayName.lowercased()) bottle" } ?? "bottle"
-          )
-        } else {
-          Text(entry.logTitle(in: unit))
-            .font(Pebble.TypeStyle.cardTitle)
-        }
-      }
+        image: Image("glyph-bottle"), date: bottle.date,
+        detail: (
+          entry.logTitle(in: unit),
+          "Logged \(FeedText.ago(bottle.date, now: now, spoken: true)), "
+            + entry.logTitle(in: unit, spoken: true)
+        ),
+        timeLabel: "Logged at", sync: RowSync(bottle.id, in: store)
+      )
     } else {
       header("Last feed", image: Image("glyph-nurse"))
       Text(
@@ -156,58 +125,32 @@ struct FeedCard: View {
     }
   }
 
-  private func savedStatus(at date: Date, sync: RowSync?) -> String {
-    let time = "At \(date.formatted(date: .omitted, time: .shortened))"
-    return sync?.subtitle(after: time, saved: true) ?? "\(time)."
-  }
-
   private func completedFeed(
-    image: Image, headline: String, spoken: String, status: String,
-    @ViewBuilder detail: () -> some View
+    image: Image, date: Date, detail: (visible: String, spoken: String),
+    timeLabel: String, sync: RowSync?
   ) -> some View {
-    VStack(alignment: .leading, spacing: Pebble.Spacing.cardFooterTopGap) {
+    let time = date.formatted(date: .omitted, time: .shortened)
+    let caption = "\(timeLabel) \(time)"
+    let status = sync?.subtitle(after: caption, saved: true) ?? caption
+    let spokenStatus = sync?.subtitle(after: "At \(time)", saved: true) ?? "At \(time)."
+    return VStack(spacing: 4) {
       header("Last feed", image: image)
-      VStack(alignment: .leading, spacing: 4) {
-        Text(headline)
-          .font(Pebble.TypeStyle.cardTitle)
-        detail()
-      }
+      Text(FeedText.ago(date, now: now))
+        .font(Pebble.TypeStyle.timerValue(size: lastValueSize))
+        .foregroundStyle(palette.timer)
+      Text(detail.visible).font(Pebble.TypeStyle.timerElapsedLabel)
       Text(status)
         .font(Pebble.TypeStyle.rowSubtitle)
         .foregroundStyle(palette.textSecondary)
     }
     .accessibilityElement(children: .ignore)
-    .accessibilityLabel("Last feed, \(spoken). \(status)")
+    .accessibilityLabel("Last feed, \(detail.spoken). \(spokenStatus)")
     .accessibilityIdentifier("lastFeed")
-  }
-
-  private func quantity(_ number: String, unit: String) -> Text {
-    let unitText = Text(unit).font(
-      .system(size: lastValueSize * 0.5, weight: .bold, design: .rounded))
-    return Text("\(number) \(unitText)")
-  }
-
-  private func lastValue(_ quantity: Text, detail: String) -> some View {
-    let value =
-      quantity
-      .font(.system(size: lastValueSize, weight: .bold, design: .rounded)).monospacedDigit()
-    let label = Text(detail).font(Pebble.TypeStyle.timerElapsedLabel).foregroundStyle(
-      palette.textSecondary)
-    return ViewThatFits(in: .horizontal) {
-      HStack(alignment: .firstTextBaseline, spacing: 10) {
-        value
-        label
-      }
-      VStack(alignment: .leading, spacing: 0) {
-        value
-        label
-      }
-    }
   }
 
   private func header(_ title: String, image: Image) -> some View {
     HStack(spacing: Pebble.Spacing.cardHeaderGap) {
-      GlyphChip(image: image)
+      TodayGlyph(image: image)
       Text(title).font(Pebble.TypeStyle.cardTitle)
     }
   }
@@ -237,6 +180,8 @@ struct RecordTray: View {
   let now: Date
   let addAmount: (TimelineEntry) -> Void
   @Environment(\.pebblePalette) private var palette
+  @Environment(\.dynamicTypeSize) private var typeSize
+  @ScaledMetric(relativeTo: .subheadline) private var timeWidth: CGFloat = 84
   @AppStorage("bottleVolumeUnit") private var unit = VolumeUnit.milliliters
 
   var body: some View {
@@ -244,11 +189,6 @@ struct RecordTray: View {
     if !records.isEmpty {
       VStack(spacing: 0) {
         ForEach(records, id: \.id) { record in
-          if record.id != records.first?.id {
-            Rectangle().fill(palette.separator).frame(height: Pebble.Size.separator)
-              .padding(.leading, Pebble.Spacing.separatorLeadingInset)
-              .accessibilityHidden(true)
-          }
           if case .pump(_, nil, _) = record.entry, let pump = summary.lastPump {
             Button {
               addAmount(pump)
@@ -263,8 +203,6 @@ struct RecordTray: View {
           }
         }
       }
-      .padding(.vertical, Pebble.Spacing.trayPaddingVertical)
-      .pebbleRecessed(radius: Pebble.Radius.tray)
     }
   }
 
@@ -321,21 +259,27 @@ struct RecordTray: View {
     let age = FeedText.ago(record.date, now: now)
     let spokenAge = FeedText.ago(record.date, now: now, spoken: true)
     let sync = RowSync(record.entryID, in: store)
-    let subtitle = sync?.subtitle(after: age, separator: ", ") ?? age
     let spokenSubtitle = sync?.subtitle(after: spokenAge, separator: ", ") ?? spokenAge
-    return HStack(spacing: Pebble.Spacing.rowChipToText) {
-      GlyphChip(image: Image(record.glyph))
-      VStack(alignment: .leading, spacing: 2) {
+    let time = Text(age).font(Pebble.TypeStyle.rowSubtitle).foregroundStyle(palette.textSecondary)
+    return HStack(spacing: 12) {
+      if !typeSize.isAccessibilitySize {
+        time.frame(width: timeWidth, alignment: .leading)
+      }
+      TodayGlyph(image: Image(record.glyph))
+      VStack(alignment: .leading, spacing: 4) {
         Text(record.entry.logTitle(in: unit)).font(Pebble.TypeStyle.rowTitle)
-        Text(subtitle)
-          .font(Pebble.TypeStyle.rowSubtitle)
-          .foregroundStyle(palette.textSecondary)
+        if typeSize.isAccessibilitySize { time }
+        if let sync {
+          Text(sync.subtitle())
+            .font(Pebble.TypeStyle.rowSubtitle)
+            .foregroundStyle(palette.textSecondary)
+        }
       }
       .fixedSize(horizontal: false, vertical: true)
     }
     .padding(.vertical, 4)
     .frame(maxWidth: .infinity, minHeight: Pebble.Size.rowMinHeightToday, alignment: .leading)
-    .padding(.horizontal, Pebble.Spacing.rowPaddingHorizontal)
+    .contentShape(Rectangle())
     .accessibilityElement(children: .combine)
     .accessibilityLabel("\(record.entry.logTitle(in: unit, spoken: true)), \(spokenSubtitle)")
   }

@@ -36,9 +36,6 @@ struct EstimateStartStrip: View {
         .foregroundStyle(palette.textSecondary)
     }
     .frame(maxWidth: .infinity, alignment: .leading)
-    .padding(12)
-    .background(
-      palette.surfaceRecessed, in: RoundedRectangle(cornerRadius: Pebble.Radius.estimateBox))
   }
 
   private var verticalStarts: some View {

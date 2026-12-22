@@ -5,10 +5,10 @@
   --font-text: "SF Pro Text", "SF Pro", -apple-system, "Inter", system-ui, sans-serif;
   --font-display: "SF Pro Display", "SF Pro", -apple-system, "Inter", system-ui, sans-serif;
   --font-mono: "SF Mono", ui-monospace, "DejaVu Sans Mono", monospace;
+  --radius-strip: 20px;
   --radius-card: 34px;
   --radius-tray: 34px;
   --radius-log-button: 999px;
-  --radius-running-row-timeline: 30px;
   --radius-estimate-box: 22px;
   --radius-banner: 22px;
   --radius-pill: 999px;
@@ -16,32 +16,20 @@
   --radius-bottom-accessory: 999px;
   --radius-accessory-button: 999px;
   --spacing-screen-margin: 16px;
+  --spacing-reading-inset: 24px;
   --spacing-section-gap-today: 12px;
-  --spacing-section-gap-timeline: 10px;
-  --spacing-card-padding-top: 16px;
+  --spacing-section-gap-timeline: 24px;
   --spacing-card-padding-horizontal: 18px;
-  --spacing-card-padding-bottom: 14px;
   --spacing-card-header-gap: 12px;
-  --spacing-timer-top-gap: 6px;
-  --spacing-card-footer-top-gap: 8px;
-  --spacing-tray-padding-vertical: 6px;
   --spacing-row-padding-horizontal: 16px;
-  --spacing-row-chip-to-text: 14px;
-  --spacing-separator-leading-inset: 70px;
-  --spacing-estimate-padding-vertical: 12px;
-  --spacing-estimate-padding-horizontal: 16px;
+  --spacing-row-chip-to-text: 12px;
   --spacing-estimate-icon-gap: 12px;
-  --spacing-log-button-gap: 12px;
-  --spacing-log-buttons-above-tab-bar: 24px;
   --spacing-banner-padding-leading: 16px;
   --spacing-banner-padding-trailing: 10px;
   --spacing-banner-padding-vertical: 8px;
   --spacing-banner-above-buttons: 16px;
   --spacing-accessory-inner-padding: 7px;
   --spacing-accessory-button-gap: 8px;
-  --spacing-section-header-top: 10px;
-  --spacing-section-header-leading: 18px;
-  --spacing-section-header-bottom: 2px;
 }
 
 :root, .light {

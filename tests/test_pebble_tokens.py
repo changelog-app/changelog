@@ -47,6 +47,16 @@ def luminance(rgb):
 
 
 class PebbleTokenTests(unittest.TestCase):
+    def test_flat_surfaces(self):
+        self.assertNotIn("shadow", TOKENS)
+        self.assertNotIn("grain", TOKENS)
+        self.assertNotIn("nightBand", TOKENS["dayLine"])
+        self.assertNotIn("largeTray", TOKENS["widget"])
+        for folder in ("App", "Widgets", "Shared"):
+            for path in (ROOT / folder).rglob("*.swift"):
+                with self.subTest(path=path):
+                    self.assertNotRegex(path.read_text(), r'\.shadow\s*\(|"PebbleGrain"')
+
     def test_swift_palettes_match_design_tokens(self):
         self.assertEqual(swift_palettes(), TOKENS["color"])
 
@@ -94,6 +104,11 @@ class PebbleTokenTests(unittest.TestCase):
             ("chipGlyph", "chipFill", 3),
             ("runBar", "surfaceRecessed", 3),
             ("dayLineEstimate", "surfaceRecessed", 3),
+            ("dayLineEstimate", "background", 3),
+            ("dayLineEstimate", "surfaceRaised", 3),
+            ("logButtonLabel", "surfaceRecessed", 4.5),
+            ("logButtonGlyph", "surfaceRecessed", 3),
+            ("logButtonGlyph", "background", 3),
             ("logButtonLabel", "logButtonFill", 4.5),
             ("logButtonGlyph", "logButtonFill", 3),
             ("stopLabel", "stopFill", 4.5),

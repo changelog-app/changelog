@@ -24,7 +24,8 @@ struct QuickLogView: View {
           )
           .navigationBarTitleDisplayMode(.inline)
       } else {
-        privacyCover.toolbar(.hidden, for: .navigationBar)
+        palette.background.ignoresSafeArea().accessibilityHidden(true)
+          .toolbar(.hidden, for: .navigationBar)
       }
     }
     .id(store.eraseGeneration)
@@ -87,10 +88,6 @@ struct QuickLogView: View {
     }
   }
 
-  private var privacyCover: some View {
-    palette.background.ignoresSafeArea().accessibilityHidden(true)
-  }
-
   private var journalContent: some View {
     Group {
       if typeSize.isAccessibilitySize {
@@ -123,36 +120,39 @@ struct QuickLogView: View {
 
   private var journalScroll: some View {
     ScrollView {
-      VStack(alignment: .leading, spacing: Pebble.Spacing.sectionGapToday) {
-        if typeSize.isAccessibilitySize { actions }
+      VStack(alignment: .leading, spacing: Pebble.Spacing.readingInset) {
+        if typeSize.isAccessibilitySize {
+          actions.padding(.horizontal, Pebble.Spacing.screenMargin)
+        }
         if let summary = store.summary {
           cards(summary)
         } else if store.phase != .unavailable {
-          ProgressView("Opening journal")
+          ProgressView("Opening journal").padding(.horizontal, Pebble.Spacing.readingInset)
         }
-        FailedEntryBanners(store: store)
+        FailedEntryBanners(store: store).padding(.horizontal, Pebble.Spacing.screenMargin)
         if let summary = store.summary {
           RecordTray(store: store, summary: summary, now: now) { entry in
             if let target = store.pumpAmountTarget(for: entry.id) {
               sheet = .addAmount(target, entry)
             }
           }
+          .padding(.horizontal, Pebble.Spacing.readingInset)
           .disabled(store.phase != .ready)
           EstimateBox(summary: summary, now: store.estimateNow, store: store) {
             sheet = .settings(focusEstimate: true)
           }
+          .padding(.horizontal, Pebble.Spacing.readingInset)
         }
       }
-      .padding(.horizontal, Pebble.Spacing.screenMargin)
-      .padding(.top, Pebble.Spacing.sectionGapToday)
-      .padding(.bottom, typeSize.isAccessibilitySize ? Pebble.Spacing.sectionGapToday : 0)
+      .padding(.top, 8)
+      .padding(.bottom, typeSize.isAccessibilitySize ? Pebble.Spacing.readingInset : 0)
     }
   }
 
   private func cards(_ summary: Summary) -> some View {
     let animated = !mode.isStill(reduceMotion: reduceMotion)
     let insertion: AnyTransition = animated ? .opacity.combined(with: .move(edge: .top)) : .identity
-    return VStack(spacing: Pebble.Size.runningCardGap) {
+    return VStack(spacing: Pebble.Spacing.readingInset) {
       if summary.openNursing != nil || summary.openPump == nil {
         FeedCard(store: store, summary: summary, now: now) { startID, side in
           save(.nursingSwitch(startID: startID, side: side))
@@ -166,6 +166,8 @@ struct QuickLogView: View {
           .transition(insertion)
       }
     }
+    .padding(Pebble.Spacing.readingInset)
+    .background(palette.surfaceRecessed)
     .animation(
       animated ? .spring(response: 0.35, dampingFraction: 0.9) : nil,
       value: [summary.openNursing?.id, summary.openPump?.id]
@@ -259,10 +261,7 @@ struct QuickLogBanner: View {
     Group {
       switch banner {
       case .saved(let event):
-        let layout =
-          savedStatus != nil && typeSize.isAccessibilitySize
-          ? AnyLayout(VStackLayout(alignment: .leading)) : AnyLayout(HStackLayout())
-        layout {
+        actionLayout {
           HStack {
             Image(systemName: savedStatus?.symbol ?? "checkmark.circle").accessibilityHidden(true)
             VStack(alignment: .leading) {

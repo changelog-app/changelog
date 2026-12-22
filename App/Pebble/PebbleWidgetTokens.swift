@@ -17,9 +17,6 @@ extension Pebble {
     static let quickLog = WidgetDayLine(
       width: 150, height: 26, feedChip: 11, diaperChip: 10, lift: 2, labelHeight: 0)
 
-    static let nightBandFrom = 20, nightBandTo = 6
-    static let nightBandRadius: CGFloat = 5
-    static let nightBandOpacityLight = 0.55, nightBandOpacityDark = 0.7
     static let pastWidth: CGFloat = 2, futureWidth: CGFloat = 1.2
     static let futureDash: [CGFloat] = [2, 3]
     static let futureOpacity = 0.8
@@ -52,8 +49,6 @@ extension Pebble {
   }
 
   struct Counter {
-    let chip: CGFloat = 26
-    let gap: CGFloat = 7
     let columnGap: CGFloat = 4
     let number: CGFloat = 19
   }
@@ -61,8 +56,6 @@ extension Pebble {
   struct LockLine {
     let height: CGFloat = 36
     let inset: CGFloat = 5
-    let nightRadius: CGFloat = 5
-    let nightOpacity: Double = 0.25
     let pastWidth: CGFloat = 1.6
     let futureWidth: CGFloat = 1.1
     let futureDash: [CGFloat] = [2, 3]
@@ -81,7 +74,7 @@ extension Pebble {
 
   enum QuickLogWidget {
     static let smallTile: CGFloat = 62, smallRadius: CGFloat = 18, smallGlyph: CGFloat = 24
-    static let mediumHeight: CGFloat = 40, mediumRadius: CGFloat = 20, mediumGlyph: CGFloat = 20
+    static let mediumHeight: CGFloat = 44, mediumRadius: CGFloat = 20, mediumGlyph: CGFloat = 20
     static let statusHeight = WidgetDayLine.quickLog.height
   }
 
@@ -91,13 +84,9 @@ extension Pebble {
     static let chipGap: CGFloat = 10
     static let flexMinSmallMedium: CGFloat = 8, flexMinLarge: CGFloat = 12
     static let groupGap: CGFloat = 16
-    static let trayGap: CGFloat = 8
-    static let buttonGap: CGFloat = 8
+    static let buttonGap: CGFloat = 4
     static let headChip = HeadChip()
     static let hero = Hero()
-    static let largeTray: (radius: CGFloat, padding: EdgeInsets) = (
-      20, EdgeInsets(top: 11, leading: 12, bottom: 10, trailing: 12)
-    )
     static let counter = Counter()
     static let dynamicTypeCap: DynamicTypeSize = .xxLarge
   }

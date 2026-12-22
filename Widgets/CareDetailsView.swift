@@ -37,7 +37,7 @@ private struct CareHomeFace: View {
   let timesOnly: Bool
 
   @Environment(\.widgetRenderingMode) private var mode
-  @Environment(\.colorSchemeContrast) private var contrast
+  @Environment(\.widgetContentMargins) private var margins
   @ScaledMetric(relativeTo: .title2) private var heroScale: CGFloat = 1
   @ScaledMetric(relativeTo: .title3) private var counterSize = Grid.counter.number
 
@@ -206,20 +206,12 @@ private struct CareHomeFace: View {
       estimate: timesOnly ? nil : snapshot?.visibleEstimate(now: now),
       timesOnly: timesOnly, axisOnly: isEmpty, summary: lineSpeech(marks))
     if large && !isEmpty {
-      let shape = RoundedRectangle(cornerRadius: Grid.largeTray.radius)
-      VStack(alignment: .leading, spacing: Grid.trayGap) {
+      VStack(alignment: .leading, spacing: 4) {
         Text("Last 12 hours").font(.caption.weight(.semibold))
           .foregroundStyle(palette.textSecondary)
           .accessibilityRepresentation { EmptyView() }
           .accessibilityHidden(true)
         line
-      }
-      .padding(Grid.largeTray.padding)
-      .background(
-        mode == .accented ? Color.primary.opacity(0.16) : palette.surfaceRecessed, in: shape
-      )
-      .overlay {
-        if contrast == .increased { shape.strokeBorder(palette.separator, lineWidth: 1) }
       }
     } else {
       line
@@ -254,25 +246,30 @@ private struct CareHomeFace: View {
 extension CareHomeFace {
   private func counters(_ totals: WidgetSnapshot.Today) -> some View {
     HStack(spacing: Grid.counter.columnGap) {
-      counter("glyph-nurse", "\(totals.feeds)", "feeds")
-      counter("glyph-bottle", volume(totals.bottleTotal), unit.displayName)
-      counter("glyph-wet", "\(totals.wet)", "wet")
-      counter("glyph-dirty", "\(totals.dirty)", "dirty")
+      counter("\(totals.feeds)", "feeds")
+      Spacer(minLength: 0)
+      counter(volume(totals.bottleTotal), unit.displayName)
+      Spacer(minLength: 0)
+      counter("\(totals.wet)", "wet")
+      Spacer(minLength: 0)
+      counter("\(totals.dirty)", "dirty")
+    }
+    .padding(.vertical, 8)
+    .background {
+      (mode == .accented ? Color.primary.opacity(0.16) : palette.surfaceRecessed)
+        .padding(.leading, -margins.leading)
+        .padding(.trailing, -margins.trailing)
     }
     .accessibilityElement(children: .ignore)
     .accessibilityLabel(totalsSpeech(totals))
     .accessibilitySortPriority(-1)
   }
 
-  private func counter(_ glyph: String, _ number: String, _ caption: String) -> some View {
-    HStack(spacing: Grid.counter.gap) {
-      CareChip(glyph: glyph, size: Grid.counter.chip, palette: palette)
-      VStack(alignment: .leading, spacing: 0) {
-        Text(number).font(.system(size: counterSize, weight: .bold, design: .rounded))
-        Text(caption).font(.caption2.weight(.medium)).foregroundStyle(palette.textSecondary)
-      }
-      .lineLimit(1).minimumScaleFactor(0.6)
-    }.frame(maxWidth: .infinity, alignment: .leading)
+  private func counter(_ number: String, _ caption: String) -> some View {
+    VStack(spacing: 4) {
+      Text(number).font(.system(size: counterSize, weight: .bold, design: .rounded))
+      Text(caption).font(.caption2.weight(.medium)).foregroundStyle(palette.textSecondary)
+    }
   }
 }
 

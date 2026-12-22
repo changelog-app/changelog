@@ -76,7 +76,6 @@ struct CareDayLine: View {
 
   @Environment(\.widgetRenderingMode) private var mode
   @Environment(\.colorSchemeContrast) private var contrast
-  @Environment(\.colorScheme) private var scheme
   @Environment(\.calendar) private var calendar
   @Environment(\.redactionReasons) private var redaction
 
@@ -88,8 +87,7 @@ struct CareDayLine: View {
   private var lanes: CGFloat { line.height - line.labelHeight }
   private var feed: CGFloat { line.feedChip }
   private var surface: Color {
-    if quickLog { return palette.background }
-    return large ? palette.surfaceRecessed : palette.surfaceRaised
+    quickLog ? palette.background : palette.surfaceRaised
   }
   private var window: DayLineWindow { DayLineWindow(now: now, quickLog: quickLog) }
   private var hidden: Bool { CareWidgetPrivacy.redacts(family) && redaction.contains(.privacy) }
@@ -147,25 +145,6 @@ struct CareDayLine: View {
   private func axis(current: CGFloat) -> some View {
     Canvas { context, size in
       let middle = size.height / 2
-      if mode != .accented {
-        let edges = [LineStyle.nightBandTo, LineStyle.nightBandFrom]
-        let boundaries = hours.filter { edges.contains(calendar.component(.hour, from: $0)) }
-        let opacity =
-          scheme == .dark ? LineStyle.nightBandOpacityDark : LineStyle.nightBandOpacityLight
-        var start = window.start
-        for end in boundaries + [window.end] {
-          let hour = calendar.component(.hour, from: start)
-          if hour < LineStyle.nightBandTo || hour >= LineStyle.nightBandFrom {
-            let left = size.width * window.fraction(for: start)
-            let right = size.width * window.fraction(for: end)
-            let rect = CGRect(x: left, y: 0, width: right - left, height: size.height)
-            context.fill(
-              Path(roundedRect: rect, cornerRadius: LineStyle.nightBandRadius),
-              with: .color(palette.separator.opacity(opacity)))
-          }
-          start = end
-        }
-      }
       let high = contrast == .increased
       let ink = palette.textSecondary.opacity(0.6)
       var past = Path()

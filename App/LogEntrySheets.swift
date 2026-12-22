@@ -139,9 +139,7 @@ struct PumpEntrySheet: View {
         ) { submit() }
       }
       if isAfterStop {
-        Button {
-          dismiss()
-        } label: {
+        Button(action: dismiss.callAsFunction) {
           Text("Not now").font(Pebble.TypeStyle.pillLabel)
             .foregroundStyle(palette.textSecondary)
             .frame(maxWidth: .infinity, minHeight: Pebble.Size.SheetSecondary.height)
@@ -217,13 +215,12 @@ private struct PumpStopNote: View {
   var body: some View {
     let layout =
       typeSize.isAccessibilitySize
-      ? AnyLayout(VStackLayout(alignment: .leading)) : AnyLayout(HStackLayout())
+      ? AnyLayout(VStackLayout(alignment: .leading, spacing: 12))
+      : AnyLayout(HStackLayout(spacing: 12))
     let seconds = end.timeIntervalSince(start)
     layout {
       Image(systemName: "checkmark")
         .foregroundStyle(palette.chipGlyph)
-        .frame(width: 40, height: 40)
-        .background(palette.chipFill, in: Circle())
         .accessibilityHidden(true)
       VStack(alignment: .leading, spacing: 4) {
         Text("Pump saved, \(DurationText.compact(seconds: seconds))")
@@ -242,8 +239,6 @@ private struct PumpStopNote: View {
       .buttonStyle(PebbleButtonStyle())
       .accessibilityIdentifier("undoStop")
     }
-    .padding(14)
-    .pebbleRecessed(radius: Pebble.Size.SheetNote.radius)
   }
 
   private var interval: String {
@@ -284,8 +279,6 @@ struct LogSheet<Content: View, Actions: View>: View {
   @Environment(\.scenePhase) private var scenePhase
   @Environment(\.pebblePalette) private var palette
   @Environment(\.pebbleMode) private var mode
-  @Environment(\.colorSchemeContrast) private var contrast
-  @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
   @Environment(\.accessibilityReduceMotion) private var reduceMotion
   @Environment(\.dynamicTypeSize) private var typeSize
   @Environment(\.dismiss) private var dismiss
@@ -309,9 +302,9 @@ struct LogSheet<Content: View, Actions: View>: View {
         NavigationStack {
           VStack(spacing: 0) {
             ScrollView {
-              VStack(alignment: .leading, spacing: 18) { content() }
+              VStack(alignment: .leading, spacing: 24) { content() }
                 .frame(maxWidth: .infinity, alignment: .leading)
-                .padding(.horizontal, Pebble.Spacing.screenMargin)
+                .padding(.horizontal, Pebble.Spacing.readingInset)
                 .padding(.top, 12)
                 .disabled(store.phase != .ready)
                 .onGeometryChange(
@@ -328,16 +321,14 @@ struct LogSheet<Content: View, Actions: View>: View {
           }
           .padding(.bottom, Size.bottomAboveSafeArea)
           .frame(maxHeight: .infinity, alignment: .top)
-          .background { sheetBackground }
+          .background(palette.sheetBackground)
           .foregroundStyle(palette.textPrimary)
           .navigationTitle(title)
           .navigationBarTitleDisplayMode(.inline)
           .toolbar {
             if canCancel {
               ToolbarItem(placement: .cancellationAction) {
-                Button {
-                  dismiss()
-                } label: {
+                Button(action: dismiss.callAsFunction) {
                   Image(systemName: "xmark").frame(minWidth: 44, minHeight: 44)
                 }
                 .accessibilityLabel(cancelLabel)
@@ -354,9 +345,6 @@ struct LogSheet<Content: View, Actions: View>: View {
       } else {
         palette.background.ignoresSafeArea().accessibilityHidden(true)
       }
-    }
-    .overlay(alignment: .top) {
-      if let edge = palette.sheetTopEdge { edge.frame(height: 1).allowsHitTesting(false) }
     }
     .presentationDetents(fits ? [.height(requestedHeight)] : [.large])
     .presentationDragIndicator(.visible)
@@ -385,13 +373,5 @@ struct LogSheet<Content: View, Actions: View>: View {
     }
     .padding(.horizontal, Pebble.Spacing.screenMargin)
     .padding(.top, Size.primaryGap)
-  }
-
-  private var sheetBackground: some View {
-    palette.sheetBackground.overlay {
-      if mode == .light && contrast != .increased && !reduceTransparency {
-        Image(decorative: "PebbleGrain").resizable(resizingMode: .tile)
-      }
-    }.ignoresSafeArea().accessibilityHidden(true)
   }
 }

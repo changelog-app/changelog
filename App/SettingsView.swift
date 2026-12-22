@@ -106,8 +106,7 @@ struct SettingsView: View {
         data
         about
       }
-      .padding([.horizontal, .bottom], Pebble.Spacing.screenMargin)
-      .padding(.top, 15)
+      .padding(Pebble.Spacing.screenMargin)
     }
     .accessibilityIdentifier("settingsScroll")
   }
@@ -126,7 +125,7 @@ struct SettingsView: View {
     return VStack(alignment: .leading, spacing: Size.footnoteGap) {
       SettingsTray(title: "Next feed estimate") {
         Toggle(isOn: estimateEnabled) {
-          SettingsRow(title: title, symbol: "clock") {
+          SettingsRow(title: title, symbol: "clock", stackTrailing: true) {
             PebbleSwitchTrack(isOn: estimateEnabled.wrappedValue)
           }
         }
@@ -192,8 +191,7 @@ struct SettingsView: View {
   private var units: some View {
     SettingsTray(title: "Units") {
       SettingsRow(
-        title: "Bottle volume", symbol: "glyph-bottle", stackTrailing: true,
-        image: Image("glyph-bottle"), titleIsDecorative: true
+        title: "Bottle volume", symbol: "", stackTrailing: true, titleIsDecorative: true
       ) {
         SettingsUnitToggle(
           title: "Bottle volume", selection: preferences.$volumeUnit,
@@ -203,7 +201,7 @@ struct SettingsView: View {
         .accessibilityIdentifier("bottleVolumeUnit")
       }
       SettingsRow(
-        title: "Growth units", symbol: "ruler", stackTrailing: true, titleIsDecorative: true
+        title: "Growth units", symbol: "", stackTrailing: true, titleIsDecorative: true
       ) {
         SettingsUnitToggle(
           title: "Growth units", selection: preferences.$growthUnits,

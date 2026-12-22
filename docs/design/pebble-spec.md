@@ -1,5 +1,7 @@
 # Pebble design spec
 
+[Bands](flat-addendum.md) supersedes earlier surface, spacing and separator rules here and in all linked addenda.
+
 Pebble is the UI design for Changelog, an iPhone baby-care tracker for two caregivers. This spec is for a SwiftUI implementer who can't see the mockups, so every screen is also described in words and numbers.
 
 The tokens in `pebble-tokens.json` are the source of truth for values; this file explains how to use them. Mockups for checking by eye are in `mockups/`.
@@ -15,8 +17,8 @@ Target: iPhone only, iOS 27 or later, SwiftUI, Liquid Glass system bars. All siz
 
 ## 1. Principles
 
-1. **Raised means you can press it. Recessed means it is a record.** Buttons, the Switch pill and banners are raised. The running-feed card, the record tray and timeline rows are recessed.
-2. **Soft by day, flat at night.** Light mode has depth and a faint grain. Dark mode has depth and no grain. Night has no shadows or grain: controls get a thin outline, and records get a slightly lighter fill.
+1. **Group controls in bands.** Put records directly on the page. Lead with the time and glyph.
+2. **Flat in every mode.** Use tonal fills and spacing. Keep outlines for contrast and selection.
 3. **What is happening now comes first.** A running feed is the first thing on Today and on Timeline. The next-feed estimate comes after it, never before.
 4. **One Stop per screen, low in reach.** On Today it is the middle log button. On every other tab it is in the bottom accessory, above the tab bar.
 5. **Words over color.** Who logged an entry, sync state and estimates are always written out. Color never carries meaning alone.
@@ -29,8 +31,8 @@ There are three palettes:
 
 | Mode | When | Notes |
 |---|---|---|
-| `light` | System light appearance, night off | Depth and grain |
-| `dark` | System dark appearance, night off | Depth, no grain |
+| `light` | System light appearance, night off | Flat |
+| `dark` | System dark appearance, night off | Flat |
 | `night` | Night palette active | App-owned. Flat, warm amber on black |
 
 Set Night palette in Changelog's [Settings](#settings) › Display.
@@ -84,58 +86,15 @@ Other colors:
 - `tabSelectedFill` is the selected-tab highlight used in the mockups. With the native tab bar, set only `.tint(palette.tabSelected)` and let the system draw the selection.
 - `mockGlassBar` is how the mockups fake the Liquid Glass bar. Use the native bar.
 - `controlOutline` (night only, `#7F5227`) is the 1.5 pt outline drawn inside every raised control at night.
-- Warm shadow color, light mode only: `#5A3C28`, used at the opacities listed in section 4.
 
 ## 4. Depth
 
-### Recipes per mode
+`surfaceRaised` and `surfaceRecessed` name flat fills. No shadows or edge highlights, including pressed states.
+Use `surfaceRecessed` for the timer band, section headings and action strips. Keep system glass native.
 
-| Style | Light | Dark | Night |
-|---|---|---|---|
-| Raised (buttons, Switch pill, banner, nav buttons) | Fill `surfaceRaised`, or `logButtonFill` / `stopFill`. Top inner highlight: white 85%, 1 pt. Drop shadow `#5A3C28` 14%, y 6, radius 7. Drop shadow `#5A3C28` 10%, y 1, radius 1 | Same fills. Top inner highlight: white 7%, 1 pt. Drop shadow black 45%, y 8, radius 9 | Fill as listed, plus `controlOutline` stroke 1.5 pt inside the shape. No shadow |
-| Raised, pressed | Scale 0.97. Shadows replaced by one drop shadow `#5A3C28` 12%, y 2, radius 2 | Scale 0.97. Drop shadow black 35%, y 2, radius 2 | No scale. Opacity 0.7 |
-| Recessed (running card, tray, timeline running row) | Fill `surfaceRecessed`. Inner shadow `#5A3C28` 14%, y 2, radius 2.5. Inner highlight white 60%, y -1, radius 0 | Fill `surfaceRecessed`. Inner shadow black 50%, y 2, radius 3 | Fill `surfaceRecessed` only. No outline |
+## 5. Background
 
-Shadow radii above are SwiftUI `radius` values. The tokens also list the CSS blur, which is about twice the SwiftUI radius.
-
-### SwiftUI recipes
-
-```swift
-let shape = RoundedRectangle(cornerRadius: 34, style: .continuous)
-
-// Recessed, light
-shape.fill(palette.surfaceRecessed
-    .shadow(.inner(color: warm.opacity(0.14), radius: 2.5, x: 0, y: 2))
-    .shadow(.inner(color: .white.opacity(0.60), radius: 0, x: 0, y: -1)))
-
-// Raised, light
-shape.fill(palette.surfaceRaised)
-    .shadow(color: warm.opacity(0.14), radius: 7, x: 0, y: 6)
-    .shadow(color: warm.opacity(0.10), radius: 1, x: 0, y: 1)
-    .overlay(shape.strokeBorder(
-        LinearGradient(colors: [.white.opacity(0.85), .clear],
-                       startPoint: .top, endPoint: UnitPoint(x: 0.5, y: 0.15)),
-        lineWidth: 1))
-
-// Raised, night
-shape.fill(palette.logButtonFill)
-    .overlay(shape.strokeBorder(palette.controlOutline, lineWidth: 1.5))
-```
-
-`ShapeStyle.shadow(.inner(...))` requires iOS 16 or later, so it is available. Wrap these in two view modifiers, `.pebbleRaised(radius:)` and `.pebbleRecessed(radius:)`, that switch on `pebbleMode`.
-
-Performance: depth must not redraw every second. Keep the ticking timer text out of the shadowed shape's view so the shadow doesn't re-render. If profiling shows cost, use `.compositingGroup()` or `.drawingGroup()` on static cards.
-
-## 5. Grain (light mode only)
-
-- **Asset:** an image set named `PebbleGrain`, built from `assets/pebble-grain.png`, `@2x` and `@3x` (180, 360 and 540 px). It is a 180 pt tile of warm brown noise on transparent, with a maximum alpha of about 8%.
-- **Use:** on the screen background only, never on cards or buttons:
-  ```swift
-  palette.background
-      .overlay(Image("PebbleGrain").resizable(resizingMode: .tile))
-      .ignoresSafeArea()
-  ```
-- Off in dark and night modes, and off when Reduce Transparency or Increase Contrast is on.
+Use solid `background` without grain. Draw each day line directly on its page or widget face.
 
 ## 6. Type
 
@@ -493,7 +452,7 @@ No feed or diaper kind, side, amounts, totals or names. The estimate stays dashe
 
 | What | How |
 |---|---|
-| Press (light, dark) | `.scaleEffect(isPressed ? 0.97 : 1)` and pressed shadows, `.animation(.spring(response: 0.4, dampingFraction: 0.85), value: isPressed)` |
+| Press (light, dark) | `.scaleEffect(isPressed ? 0.97 : 1)`, `.animation(.spring(response: 0.4, dampingFraction: 0.85), value: isPressed)` |
 | Press (night, or Reduce Motion on) | No scale. `.opacity(isPressed ? 0.7 : 1)`, `.easeOut(duration: 0.12)` |
 | Timer digits | `.contentTransition(.numericText(countsDown: false))` with `.animation(.default, value: seconds)`; no animation at night or with Reduce Motion |
 | Today banner in and out | Opacity transition, `.spring(response: 0.4, dampingFraction: 0.9)`; no animation at night or with Reduce Motion. |
@@ -621,7 +580,7 @@ All text uses text styles. At accessibility sizes (`dynamicTypeSize.isAccessibil
 - Sync and save results are announced once with `AccessibilityNotification.Announcement`.
 
 ### Other settings
-- **Reduce Transparency** (`accessibilityReduceTransparency`): turn grain off. The system handles the glass bars.
+- **Reduce Transparency** (`accessibilityReduceTransparency`): the system handles glass bars.
 - **Increase Contrast** (`colorSchemeContrast == .increased`):
   - Grain off.
   - Night `controlOutline` width 2.
