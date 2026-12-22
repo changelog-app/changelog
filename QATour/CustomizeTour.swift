@@ -8,12 +8,12 @@ extension ShippedFlowsTests {
       let suite = ["-qaCustomizeSuite", UUID().uuidString]
       tour.launch(mode, hour: "12", extra: suite)
       if mode != "ax5" { timeShortcuts(tour) }
+      liveActivitySetting(tour, mode: mode)
       tour.step("settings-log-buttons", audit: true, flow: "settings") {
-        if mode == "ax5" {
-          try tour.press(app.buttons["settings"])
-        } else {
-          try tour.press(app.navigationBars["Time shortcuts"].buttons.firstMatch)
-        }
+        let activity = app.switches["liveActivityEnabled"]
+        if activity.value as? String == "0" { try tour.press(activity) }
+        try tour.check(activity.value as? String == "1", "Live Activity did not turn back on")
+        try tour.reveal([app.buttons["settingsLogButtons"]])
         try tour.pressSettingsAction("settingsLogButtons")
         try tour.require(app.navigationBars["Log buttons"])
         for kind in ["Bottle", "Diaper", "Nursing", "Pump"] {
@@ -51,6 +51,27 @@ extension ShippedFlowsTests {
         try tour.check(!app.buttons["logBottle"].exists, "Bottle still shows")
         try tour.check(app.buttons["logPump"].exists, "Pump did not return")
       }
+    }
+  }
+
+  @MainActor
+  private func liveActivitySetting(_ tour: QATour, mode: String) {
+    let app = tour.app
+    let activity = app.switches["liveActivityEnabled"]
+    tour.step("settings-live-activity-on", audit: true, flow: "settings") {
+      if mode == "ax5" {
+        try tour.press(app.buttons["settings"])
+      } else {
+        try tour.press(app.navigationBars["Time shortcuts"].buttons.firstMatch)
+      }
+      try tour.reveal([activity])
+      try tour.check(activity.label == "Live Activity", "Wrong Live Activity label")
+      try tour.check(activity.frame.height >= 44, "Live Activity target too small")
+      try tour.check(activity.value as? String == "1", "Live Activity should default to on")
+    }
+    tour.step("settings-live-activity-off", audit: true, flow: "settings") {
+      try tour.press(activity)
+      try tour.check(activity.value as? String == "0", "Live Activity did not turn off")
     }
   }
 

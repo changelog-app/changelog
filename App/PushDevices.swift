@@ -32,10 +32,12 @@ struct PushDeviceFile<Value: Codable & Equatable> {
 @MainActor
 final class PushDevices {
   typealias Member = CaregiverFlow.LiveMembership
+  enum TokenClear: String, Codable { case pending, confirmed }
   struct Binding: Codable, Equatable {
     let device: UUID
     let member: Member
     var widgetTokenRevision: UUID?
+    var pushToStartClear: TokenClear?
   }
   struct Revocation: Codable, Equatable {
     let device: UUID
@@ -53,6 +55,9 @@ final class PushDevices {
     var registerTimer: @MainActor (Binding, String, UUID?) async throws -> Void = { _, _, _ in
       throw CocoaError(.featureUnsupported)
     }
+    var clearPushToStart: @MainActor (Binding) async throws -> Void = { _ in
+      throw CocoaError(.featureUnsupported)
+    }
   }
   enum TokenKind: Hashable {
     case notifications, pushToStart
@@ -64,6 +69,7 @@ final class PushDevices {
   private let stagedToken: () throws -> WidgetCredentials.StagedToken?
   private let clearKey: (UUID) throws -> Void
   private let quarantine: Quarantine
+  private let timersEnabled: () -> Bool
   private var previous: (user: UUID, connection: Connection)?
   private var tail: Task<Void, Error>?
   private var generation = 0
@@ -76,6 +82,7 @@ final class PushDevices {
     clearKey: @escaping (UUID) throws -> Void = { _ in },
     quarantine: Quarantine = .init(
       read: { nil }, write: { _ in throw CocoaError(.fileWriteUnknown) }),
+    timersEnabled: @escaping () -> Bool = { UserDefaults.standard.liveActivityEnabled },
     connect: @escaping (UUID) async throws -> Connection
   ) {
     self.load = load
@@ -84,6 +91,23 @@ final class PushDevices {
     self.stagedToken = stagedToken
     self.clearKey = clearKey
     self.quarantine = quarantine
+    self.timersEnabled = timersEnabled
+  }
+
+  func clearPushToStart() async throws {
+    try await enqueue { [self] in
+      guard !timersEnabled(), var binding = try load(), binding.pushToStartClear != .confirmed
+      else { return }
+      if binding.pushToStartClear == nil {
+        binding.pushToStartClear = .pending
+        try save(binding)
+      }
+      let connection = try await connect(binding.member.user)
+      guard !timersEnabled() else { return }
+      try await connection.clearPushToStart(binding)
+      binding.pushToStartClear = .confirmed
+      try save(binding)
+    }
   }
 
   func update(
@@ -95,46 +119,65 @@ final class PushDevices {
       desired = member
       generation += 1
     }
-    nextUpdate += 1
-    let updateID = nextUpdate
     let revision = generation
-    let predecessor = tail
-    let task = Task {
-      _ = await predecessor?.result
+    try await enqueue { [self] in
       if let member, revision != generation || eligible() != member { return }
       if let pending = try quarantine.read() {
         try await finishQuarantine(pending, deletedUser: deletedUser, required: member != nil)
       }
-      var binding = try load()
-      if let old = binding, old.member != member {
-        let target = Revocation(device: old.device, user: old.member.user)
-        do {
-          if deletedUser != target.user { try await remove(target) }
-        } catch {
-          guard member == nil, recoveringUser == target.user else { throw error }
-          try quarantine.write(target)
-        }
-        try clearKey(old.device)
-        try save(nil)
-        previous = nil
-        binding = nil
-      }
+      let binding = try await retainBinding(
+        for: member, deletedUser: deletedUser, recoveringUser: recoveringUser)
       guard let member, revision == generation, eligible() == member else { return }
       let connection = try await connect(member.user)
       guard revision == generation, eligible() == member else { return }
-      let active = binding ?? Binding(device: UUID(), member: member)
+      var active = binding ?? Binding(device: UUID(), member: member)
       previous = (member.user, connection)
       if binding == nil { try save(active) }
       switch kind {
       case .pushToStart:
+        guard timersEnabled() else { return }
+        // Interrupted uploads can reach the server even without a reply.
+        if active.pushToStartClear != nil {
+          active.pushToStartClear = nil
+          try save(active)
+        }
         try await registerTimer(active, token: token, session: nil, connection: connection)
       case .activity(let session):
+        guard timersEnabled() else { return }
         try await registerTimer(active, token: token, session: session, connection: connection)
       case .notifications:
-        try await registerNotifications(active, token: token, connection: connection) {
-          revision == self.generation && eligible() == member
-        }
+        try await registerNotifications(
+          active, token: token, connection: connection,
+          isCurrent: { revision == self.generation && eligible() == member })
       }
+    }
+  }
+
+  private func retainBinding(
+    for member: Member?, deletedUser: UUID?, recoveringUser: UUID?
+  ) async throws -> Binding? {
+    guard let old = try load() else { return nil }
+    guard old.member != member else { return old }
+    let target = Revocation(device: old.device, user: old.member.user)
+    do {
+      if deletedUser != target.user { try await remove(target) }
+    } catch {
+      guard member == nil, recoveringUser == target.user else { throw error }
+      try quarantine.write(target)
+    }
+    try clearKey(old.device)
+    try save(nil)
+    previous = nil
+    return nil
+  }
+
+  private func enqueue(_ operation: @escaping @MainActor () async throws -> Void) async throws {
+    nextUpdate += 1
+    let updateID = nextUpdate
+    let predecessor = tail
+    let task = Task {
+      _ = await predecessor?.result
+      try await operation()
     }
     tail = task
     defer { if nextUpdate == updateID { tail = nil } }

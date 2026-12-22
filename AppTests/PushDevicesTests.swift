@@ -12,6 +12,7 @@ struct PushDevicesTests {
     var sessions: [UUID?] = []
     let devices = PushDevices(
       load: { binding }, save: { binding = $0 },
+      timersEnabled: { true },
       connect: { _ in
         .init(
           register: { _, _ in Issue.record("Used notification registration for a timer") },
@@ -34,7 +35,112 @@ struct PushDevicesTests {
     #expect(sessions == [nil, session, session])
     #expect(rows.count == 3 && rows.allSatisfy { $0 == binding })
   }
+}
 
+@MainActor
+struct PushToStartTests {
+  @Test func offlineClearSurvivesRelaunchAndSameTokenCanRegisterAgain() async throws {
+    let member = PushDevices.Member(user: UUID(), log: UUID(), join: UUID())
+    let device = UUID()
+    var binding: PushDevices.Binding? = .init(device: device, member: member)
+    var enabled = true
+    var online = true
+    var writes: [String?] = []
+    func launch() -> PushDevices {
+      PushDevices(
+        load: { binding }, save: { binding = $0 }, timersEnabled: { enabled },
+        connect: { user in
+          #expect(user == member.user)
+          guard online else { throw URLError(.notConnectedToInternet) }
+          return .init(
+            register: { _, _ in }, remove: { _ in },
+            registerTimer: { row, token, _ in
+              #expect(row.device == device)
+              writes.append(token)
+            },
+            clearPushToStart: { row in
+              #expect(row.device == device && row.member == member)
+              writes.append(nil)
+            })
+        })
+    }
+    let devices = launch()
+    let token = Data([1])
+    try await devices.update(member: member, token: token, eligible: { member }, kind: .pushToStart)
+    enabled = false
+    online = false
+    await #expect(throws: URLError.self) { try await devices.clearPushToStart() }
+    #expect(binding?.pushToStartClear == .pending)
+    online = true
+    let reopened = launch()
+    try await reopened.clearPushToStart()
+    try await reopened.clearPushToStart()
+    try await reopened.update(
+      member: member, token: token, eligible: { member }, kind: .pushToStart)
+    #expect(writes == ["01", nil])
+    enabled = true
+    try await reopened.update(
+      member: member, token: token, eligible: { member }, kind: .pushToStart)
+    enabled = false
+    try await reopened.clearPushToStart()
+    #expect(writes == ["01", nil, "01", nil])
+  }
+
+  @Test func settingChangesDuringConnectionCancelStaleWrites() async throws {
+    let member = PushDevices.Member(user: UUID(), log: UUID(), join: UUID())
+    var binding: PushDevices.Binding? = .init(device: UUID(), member: member)
+    var enabled = true
+    let devices = PushDevices(
+      load: { binding }, save: { binding = $0 }, timersEnabled: { enabled },
+      connect: { _ in
+        enabled.toggle()
+        return .init(
+          register: { _, _ in }, remove: { _ in },
+          registerTimer: { _, _, _ in Issue.record("Uploaded after Off") },
+          clearPushToStart: { _ in Issue.record("Cleared after On") })
+      })
+    try await devices.update(
+      member: member, token: Data([1]), eligible: { member }, kind: .pushToStart)
+    #expect(!enabled)
+    try await devices.clearPushToStart()
+    #expect(enabled)
+  }
+
+  @Test func clearDrainsInFlightUpload() async throws {
+    let member = PushDevices.Member(user: UUID(), log: UUID(), join: UUID())
+    var binding: PushDevices.Binding?
+    var enabled = true
+    var writes: [String] = []
+    let (started, didStart) = AsyncStream<Void>.makeStream()
+    let (release, canFinish) = AsyncStream<Void>.makeStream()
+    let devices = PushDevices(
+      load: { binding }, save: { binding = $0 }, timersEnabled: { enabled },
+      connect: { _ in
+        .init(
+          register: { _, _ in }, remove: { _ in },
+          registerTimer: { _, _, _ in
+            didStart.yield(())
+            for await _ in release {}
+            writes.append("upload")
+          },
+          clearPushToStart: { _ in writes.append("clear") })
+      })
+    let upload = Task {
+      try await devices.update(
+        member: member, token: Data([1]), eligible: { member }, kind: .pushToStart)
+    }
+    var iterator = started.makeAsyncIterator()
+    _ = await iterator.next()
+    enabled = false
+    let clear = Task { try await devices.clearPushToStart() }
+    canFinish.finish()
+    try await upload.value
+    try await clear.value
+    #expect(writes == ["upload", "clear"])
+  }
+}
+
+extension PushDevicesTests {
   @Test func logoutDrainsRegistrationAndRejectsLateToken() async throws {
     let member = PushDevices.Member(user: UUID(), log: UUID(), join: UUID())
     var active: PushDevices.Member? = member

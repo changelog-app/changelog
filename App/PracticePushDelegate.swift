@@ -6,6 +6,7 @@ final class PracticePushDelegate: NSObject, UIApplicationDelegate {
     _ application: UIApplication,
     didFinishLaunchingWithOptions launchOptions: [UIApplication.LaunchOptionsKey: Any]? = nil
   ) -> Bool {
+    FeedTimers.observeArrivals()
     if application.applicationState == .background {
       Task { await PracticePushRuntime.shared.restoreTimerObservers() }
     }

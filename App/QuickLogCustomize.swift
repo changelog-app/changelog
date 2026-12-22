@@ -4,6 +4,7 @@ import WidgetKit
 
 struct QuickLogCustomize: View {
   @AppStorage(LogButtonDefaults.key, store: LogButtonDefaults.suite) private var stored = Data()
+  @AppStorage("liveActivityEnabled", store: .standard) private var liveActivityEnabled = true
   private var shortcuts = ShortcutSettings()
 
   var body: some View {
@@ -21,7 +22,16 @@ struct QuickLogCustomize: View {
       }
       .accessibilityValue(timeSubtitle(spoken: true))
       .accessibilityIdentifier("settingsTimeShortcuts")
+      LiveActivitySetting(isOn: Binding(get: { liveActivityEnabled }, set: setLiveActivity))
     }
+  }
+
+  private func setLiveActivity(_ enabled: Bool) {
+    liveActivityEnabled = enabled
+    let runtime = PracticePushRuntime.shared
+    FeedTimers.preferenceChanged(
+      enabled: enabled, events: runtime.store.events, practice: runtime.live.entries)
+    runtime.liveActivityChanged()
   }
 
   private func timeSubtitle(spoken: Bool) -> String {
@@ -31,6 +41,21 @@ struct QuickLogCustomize: View {
       spoken ? DurationText.spoken(minutes: $0) : DurationText.compact(minutes: $0)
     }.joined(separator: ", ")
     return "\(text) ago. Ring on."
+  }
+}
+
+struct LiveActivitySetting: View {
+  @Binding var isOn: Bool
+
+  var body: some View {
+    let title: LocalizedStringKey = "Live Activity"
+    Toggle(isOn: $isOn) {
+      SettingsRow(title: title, symbol: "platter.filled.top.iphone") {
+        PebbleSwitchTrack(isOn: isOn)
+      }
+    }
+    .toggleStyle(PebbleSwitchStyle(label: title))
+    .accessibilityIdentifier("liveActivityEnabled")
   }
 }
 

@@ -1,6 +1,12 @@
 import Core
 import Foundation
 
+extension UserDefaults {
+  var liveActivityEnabled: Bool {
+    object(forKey: "liveActivityEnabled") as? Bool ?? true
+  }
+}
+
 struct FeedTimerPlan {
   struct Projection: Sendable {
     let open: [Timeline.Session]
@@ -56,6 +62,21 @@ struct FeedTimerPlan {
     var isPrivate: Bool { sessionID.lowercased() == byID.lowercased() }
   }
 
+  struct Visibility {
+    var skipped: Set<UUID> = []
+
+    mutating func reconcile(_ projection: Projection, enabled: Bool) {
+      skipped.subtract(projection.closed)
+      if !enabled { skipped.formUnion(projection.open.map(\.id)) }
+    }
+
+    mutating func dismiss(_ sessionID: String, enabled: Bool) -> Bool {
+      guard let id = UUID(uuidString: sessionID) else { return !enabled }
+      if !enabled { skipped.insert(id) }
+      return skipped.contains(id)
+    }
+  }
+
   static func eligibleToken(
     sessionID: String, byID: String, practiceAuthor: UUID, practiceSessions: Set<UUID>
   ) -> UUID? {
@@ -75,7 +96,8 @@ struct FeedTimerPlan {
 
   init(
     projection: Projection, existing: [Existing], practiceAuthor: UUID?,
-    localStarts: Set<UUID> = [], replace: UUID? = nil, now: Date
+    localStarts: Set<UUID> = [], replace: UUID? = nil, now: Date,
+    skipped: Set<UUID> = [], authorized: Bool = true
   ) {
     let open = projection.open
     let sessions = Dictionary(uniqueKeysWithValues: open.map { ($0.id, $0) })
@@ -89,7 +111,7 @@ struct FeedTimerPlan {
     for timer in resumed + existing.filter({ !resuming.contains($0.activityID) })
     where timer.isPrivate == (practiceAuthor == nil) {
       guard let id = UUID(uuidString: timer.sessionID), !projection.closed.contains(id),
-        id != replace,
+        id != replace, !skipped.contains(id),
         seen.insert(id).inserted
       else {
         end.append(timer.activityID)
@@ -101,8 +123,10 @@ struct FeedTimerPlan {
         end.append(timer.activityID)
       }
     }
+    guard authorized else { return }
     start = open.filter {
-      !seen.contains($0.id) && (practiceAuthor == nil || localStarts.contains($0.id))
+      !seen.contains($0.id) && !skipped.contains($0.id)
+        && (practiceAuthor == nil || localStarts.contains($0.id))
         && now.timeIntervalSince($0.start) < 8 * 60 * 60
     }
   }

@@ -7,6 +7,66 @@ struct FeedTimerPlanTests {
   private let other = UUID()
   private let now = Date()
 
+  @Test func missingPreferenceIsOnAndOffPersists() throws {
+    let suite = UUID().uuidString
+    let defaults = try #require(UserDefaults(suiteName: suite))
+    defer { defaults.removePersistentDomain(forName: suite) }
+    #expect(defaults.liveActivityEnabled)
+    defaults.set(false, forKey: "liveActivityEnabled")
+    #expect(UserDefaults(suiteName: suite)?.liveActivityEnabled == false)
+  }
+
+  @Test func enablingSkipsBothRunningTimersUntilClose() {
+    let nursing = CareEvent(kind: .nursingStart(side: nil))
+    let pump = CareEvent(kind: .pumpStart)
+    let running = [nursing, pump]
+    var visibility = FeedTimerPlan.Visibility()
+    visibility.reconcile(.init(running), enabled: false)
+    visibility.reconcile(.init(running), enabled: true)
+    let timers = [
+      existing("feed", session: nursing.id, by: nursing.id),
+      existing("pump", session: pump.id, by: pump.id),
+    ]
+    let resumed = FeedTimerPlan(
+      projection: .init(running), existing: timers, practiceAuthor: nil, now: now,
+      skipped: visibility.skipped)
+    #expect(resumed.end == ["feed", "pump"])
+    #expect(resumed.start.isEmpty)
+
+    let stop = CareEvent(kind: .nursingStop(startID: nursing.id))
+    let stopped = running + [stop]
+    visibility.reconcile(.init(stopped), enabled: true)
+    #expect(visibility.skipped == [pump.id])
+    let fresh = CareEvent(kind: .nursingStart(side: nil))
+    let undo = CareEvent(kind: .stopUndone(stopID: stop.id))
+    for (next, expected) in [(fresh, fresh.id), (undo, nursing.id)] {
+      let projection = FeedTimerPlan.Projection(stopped + [next])
+      let plan = FeedTimerPlan(
+        projection: projection, existing: [], practiceAuthor: nil, now: now,
+        skipped: visibility.skipped)
+      #expect(plan.start.map(\.id) == [expected])
+      let denied = FeedTimerPlan(
+        projection: projection, existing: [], practiceAuthor: nil, now: now,
+        skipped: visibility.skipped, authorized: false)
+      #expect(denied.start.isEmpty)
+    }
+  }
+
+  @Test func latePracticePushWhileOffStaysDismissedAfterEnabling() {
+    let nursing = CareEvent(kind: .nursingStart(side: nil), by: author)
+    var visibility = FeedTimerPlan.Visibility()
+    let dismissed = visibility.dismiss(nursing.id.uuidString, enabled: false)
+    #expect(dismissed)
+    let duplicate = visibility.dismiss(nursing.id.uuidString, enabled: true)
+    #expect(duplicate)
+    let plan = FeedTimerPlan(
+      projection: .init([nursing]),
+      existing: [existing("late", session: nursing.id, by: author)],
+      practiceAuthor: author, localStarts: [nursing.id], now: now, skipped: visibility.skipped)
+    #expect(plan.end == ["late"])
+    #expect(plan.start.isEmpty)
+  }
+
   @Test func tokenUploadRequiresPracticeProjectionAndLocalStarter() {
     let session = UUID()
     func token(_ id: UUID, by starter: UUID) -> UUID? {

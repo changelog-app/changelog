@@ -28,14 +28,65 @@ enum FeedTimers {
     await last?.value
   }
 
+  static func preferenceChanged(enabled: Bool, events: [CareEvent], practice: [CareEvent]) {
+    enqueue {
+      // Keep the Off turn even if a second tap has already turned the switch back on.
+      pending.withLock { $0.removeAll() }
+      for (shared, snapshot) in [(false, events), (true, practice)] {
+        let projection = FeedTimerPlan.Projection(snapshot)
+        TimerVisibilityCache.update(practice: shared) {
+          $0.reconcile(projection, enabled: false)
+        }
+      }
+      await dismissHidden(Timer.activities, enabled: enabled)
+    }
+  }
+
+  static func observeArrivals() {
+    Task {
+      let updates = Timer.activityUpdates
+      enqueue { await dismissHidden(Timer.activities, enabled: true) }
+      for await timer in updates {
+        let enabled = UserDefaults.standard.liveActivityEnabled
+        enqueue { await dismissHidden([timer], enabled: enabled) }
+      }
+    }
+  }
+
+  private static func dismissHidden(_ timers: [Timer], enabled: Bool) async {
+    let allowed = enabled && UserDefaults.standard.liveActivityEnabled
+    if !allowed { pending.withLock { $0.removeAll() } }
+    for timer in timers {
+      let attr = timer.attributes
+      let practice = attr.sessionID.lowercased() != attr.byID.lowercased()
+      let dismiss = TimerVisibilityCache.update(practice: practice) {
+        $0.dismiss(attr.sessionID, enabled: allowed)
+      }
+      if dismiss {
+        await timer.end(nil, dismissalPolicy: .immediate)
+        try? FeedTimerKindCache.remove(for: attr.sessionID)
+      }
+    }
+  }
+
   static func reconcile(
     _ events: [CareEvent], practiceAuthor: UUID? = nil, localStart: UUID? = nil
   ) {
+    let enabled = UserDefaults.standard.liveActivityEnabled
     enqueue {
       let projection = FeedTimerPlan.Projection(events)
+      let allowed = enabled && UserDefaults.standard.liveActivityEnabled
+      if !allowed { await dismissHidden(Timer.activities, enabled: false) }
+      let skipped = TimerVisibilityCache.update(practice: practiceAuthor != nil) {
+        $0.reconcile(projection, enabled: allowed)
+        return $0.skipped
+      }
+      try? FeedTimerKindCache.removeClosed(projection.closed)
+      guard allowed else { return }
       let timers = oldestObservedFirst()
       let plan = makePlan(
-        projection, timers: timers, practiceAuthor: practiceAuthor, localStart: localStart)
+        projection, timers: timers, practiceAuthor: practiceAuthor, localStart: localStart,
+        skipped: skipped)
       let byID = Dictionary(uniqueKeysWithValues: timers.map { ($0.id, $0) })
       let removed = Set(plan.end)
       let retained = Set(
@@ -47,8 +98,8 @@ enum FeedTimers {
           try? FeedTimerKindCache.remove(for: timer.attributes.sessionID)
         }
       }
-      try? FeedTimerKindCache.removeClosed(projection.closed)
-      let changed = Set(projection.open.compactMap { cache($0) ? $0.id : nil })
+      let changed = Set(
+        projection.open.compactMap { !skipped.contains($0.id) && cache($0) ? $0.id : nil })
       for (id, session) in plan.keep {
         if let practiceAuthor { pending.withLock { _ = $0[practiceAuthor]?.remove(session.id) } }
         guard let timer = byID[id], let content = content(for: session) else { continue }
@@ -58,27 +109,29 @@ enum FeedTimers {
           await timer.update(content)
         }
       }
-      guard ActivityAuthorizationInfo().areActivitiesEnabled else { return }
-      for session in plan.start {
-        guard let content = content(for: session) else { continue }
-        let id = session.id.uuidString.lowercased()
-        let attributes = FeedTimerAttributes(
-          sessionID: id, byID: practiceAuthor?.uuidString.lowercased() ?? id)
-        do {
-          let created = try Timer.request(
-            attributes: attributes, content: content, pushType: .token)
-          observed.withLock { $0.append(created.id) }
-          if let practiceAuthor { pending.withLock { _ = $0[practiceAuthor]?.remove(session.id) } }
-        } catch {
-          // A denied/background request cannot undo the save.
-        }
-      }
+      for session in plan.start { start(session, practiceAuthor: practiceAuthor) }
+    }
+  }
+
+  private static func start(_ session: Timeline.Session, practiceAuthor: UUID?) {
+    guard UserDefaults.standard.liveActivityEnabled, let content = content(for: session) else {
+      return
+    }
+    let id = session.id.uuidString.lowercased()
+    let attributes = FeedTimerAttributes(
+      sessionID: id, byID: practiceAuthor?.uuidString.lowercased() ?? id)
+    do {
+      let created = try Timer.request(attributes: attributes, content: content, pushType: .token)
+      observed.withLock { $0.append(created.id) }
+      if let practiceAuthor { pending.withLock { _ = $0[practiceAuthor]?.remove(session.id) } }
+    } catch {
+      // A denied/background request cannot undo the save.
     }
   }
 
   private static func makePlan(
     _ projection: FeedTimerPlan.Projection, timers: [Timer], practiceAuthor: UUID?,
-    localStart: UUID?
+    localStart: UUID?, skipped: Set<UUID>
   ) -> FeedTimerPlan {
     let existing = timers.map {
       FeedTimerPlan.Existing(
@@ -89,13 +142,14 @@ enum FeedTimers {
       guard let practiceAuthor else { return [] }
       if let localStart { waiting[practiceAuthor, default: []].insert(localStart) }
       waiting[practiceAuthor]?.subtract(projection.closed)
+      waiting[practiceAuthor]?.subtract(skipped)
       return waiting[practiceAuthor] ?? []
     }
     return FeedTimerPlan(
       projection: projection, existing: existing, practiceAuthor: practiceAuthor,
       localStarts: requested,
       replace: localStart.flatMap { projection.reopened.contains($0) ? $0 : nil },
-      now: .now)
+      now: .now, skipped: skipped, authorized: ActivityAuthorizationInfo().areActivitiesEnabled)
   }
 
   private static func oldestObservedFirst() -> [Timer] {
@@ -116,6 +170,7 @@ enum FeedTimers {
 
   static func clear(practice: Bool) async {
     await enqueue {
+      TimerVisibilityCache.update(practice: practice) { $0.skipped.removeAll() }
       var retained: [String: FeedTimerKind] = [:]
       for timer in Timer.activities {
         let attr = timer.attributes
@@ -155,5 +210,24 @@ enum FeedTimers {
       try FeedTimerKindCache.store(kind, for: id)
       return true
     } catch { return false }
+  }
+}
+
+private enum TimerVisibilityCache {
+  // Keep session IDs out of UserDefaults and inside each journal's erase boundary.
+  static func update<Result>(
+    practice: Bool, _ edit: (inout FeedTimerPlan.Visibility) -> Result
+  ) -> Result {
+    let journal = practice ? "MembershipPracticeJournal" : "CareJournal"
+    let file = PushDeviceFile<Set<UUID>>(
+      directory: URL.applicationSupportDirectory.appending(path: "\(journal)/TimerVisibility"),
+      project: "skipped")
+    let previous = (try? file.read()) ?? []
+    var visibility = FeedTimerPlan.Visibility(skipped: previous)
+    let result = edit(&visibility)
+    if visibility.skipped != previous {
+      try? file.write(visibility.skipped.isEmpty ? nil : visibility.skipped)
+    }
+    return result
   }
 }

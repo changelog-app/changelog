@@ -11,6 +11,7 @@ final class PracticeTimerTokens {
   typealias Timer = Activity<FeedTimerAttributes>
 
   private var member: Member?
+  private var generation = 0
   private var eligible: Set<UUID> = []
   private var pushToStart: Task<Void, Never>?
   private var observations: [String: Task<Void, Never>] = [:]
@@ -24,8 +25,11 @@ final class PracticeTimerTokens {
     self.current = current
   }
 
-  func select(_ next: Member?) {
+  func select(_ requested: Member?) {
+    let enabled = UserDefaults.standard.liveActivityEnabled
+    let next = enabled ? requested : nil
     if next != member {
+      generation += 1
       pushToStart?.cancel()
       pushToStart = nil
       for task in observations.values { task.cancel() }
@@ -34,6 +38,10 @@ final class PracticeTimerTokens {
       sent.removeAll()
       eligible = []
       member = next
+    }
+    guard enabled else {
+      Task { try? await devices.clearPushToStart() }
+      return
     }
     guard let next, current() == next else { return }
     if pushToStart == nil {
@@ -52,6 +60,7 @@ final class PracticeTimerTokens {
   func observe(_ sessions: [Timeline.Session], member: Member) {
     guard current() == member else { return }
     select(member)
+    guard self.member == member else { return }
     eligible = FeedTimerPlan.tokenSessions(sessions)
     sources.removeAll()
     var active = Set<String>()
@@ -85,7 +94,9 @@ final class PracticeTimerTokens {
   }
 
   private func permits(_ kind: Kind, for member: Member, source: String?) -> Bool {
-    guard !SyncPolicy.realDataEnabled, self.member == member, current() == member else {
+    guard UserDefaults.standard.liveActivityEnabled, !SyncPolicy.realDataEnabled,
+      self.member == member, current() == member
+    else {
       return false
     }
     switch kind {
@@ -99,12 +110,16 @@ final class PracticeTimerTokens {
     guard !Task.isCancelled, !token.isEmpty, permits(kind, for: member, source: source),
       sent[kind] != token
     else { return }
+    let revision = generation
     do {
       try await devices.update(
         member: member, token: token,
-        eligible: { self.permits(kind, for: member, source: source) ? member : nil },
+        eligible: {
+          revision == self.generation && self.permits(kind, for: member, source: source)
+            ? member : nil
+        },
         kind: kind)
-      if permits(kind, for: member, source: source) { sent[kind] = token }
+      if revision == generation, permits(kind, for: member, source: source) { sent[kind] = token }
     } catch {
       // The next foreground reconciliation retries the current ActivityKit token.
     }

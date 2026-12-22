@@ -139,6 +139,11 @@ final class PracticePushRuntime {
     if flow?.disconnectingUser != flow?.currentUser { flow?.disconnectingUser = nil }
   }
 
+  func liveActivityChanged() {
+    guard allowsPush else { return }
+    timerTokens.select(member)
+  }
+
   func membershipChanged(previous: CaregiverFlow.LiveMembership?) async {
     guard previous != member else { return }
     if allowsPush, previous != nil {
@@ -171,6 +176,9 @@ final class PracticePushRuntime {
   func restoreTimerObservers() async {
     // ActivityKit can wake the process for a token without presenting a scene.
     guard allowsPush, let flow, flow.currentUser != nil else { return }
+    if !UserDefaults.standard.liveActivityEnabled {
+      try? await devices.clearPushToStart()
+    }
     try? await flow.restoreForPush()
     guard let current = member else { return }
     timerTokens.select(current)
@@ -253,6 +261,10 @@ extension PushDevices {
       url: url.appending(path: "rest/v1"), headers: ["apikey": key],
       logger: nil, fetch: { try await network.data(for: $0) }, retryEnabled: false
     ).setAuth(session.accessToken)
+    return connection(database: database, user: user, url: url)
+  }
+
+  private static func connection(database: PostgrestClient, user: UUID, url: URL) -> Connection {
     return Connection(
       register: { binding, token in
         try await database.rpc(
@@ -290,6 +302,11 @@ extension PushDevices {
         ]
         params["p_session"] = sessionID?.uuidString
         try await database.rpc("register_timer_token", params: params).execute()
+      },
+      clearPushToStart: { binding in
+        try await database.from("devices").update(["pts_token": nil as String?])
+          .eq("id", value: binding.device).eq("user_id", value: user)
+          .eq("log_id", value: binding.member.log).select("id").single().execute()
       })
   }
 
