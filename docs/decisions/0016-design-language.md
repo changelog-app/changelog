@@ -12,13 +12,17 @@ Owner decision 2026-12-14 (Project chat): design language = Pebble
 scaled up).
 
 - UI follows [`docs/design/pebble-spec.md`](../design/pebble-spec.md);
-  values in `pebble-tokens.json` are the source of truth. Mockups, grain
-  tiles and glyphs live beside it.
+  values in `pebble-tokens.json` are the source of truth.
+- [Bands approval, #566](https://github.com/changelog-app/changelog/issues/566#issuecomment-7951274603)
+  supersedes earlier surface and tray rules below. Follow the
+  [flat addendum](../design/flat-addendum.md): tonal bands, records and day
+  lines on one background, no shadows or grain. Keep AX control priority.
 - Amendment 2026-12-22 ([owner answer #578](https://github.com/changelog-app/changelog/issues/578#issuecomment-7951241700)):
   retain the local 10 PM to 6 AM schedule for low-light use. On light iPhones,
   switch automatically to existing dark colors at 10 PM and back at 6 AM.
-  Dark iPhones stay dark. Two palettes: light (depth + grain), dark (depth).
-  No appearance setting. Retire #263's amber tabs and still digits at night.
+  Dark iPhones stay dark. This ends the temporary Night setting under
+  [#566 choice A](https://github.com/changelog-app/changelog/issues/566#issuecomment-7953007503).
+  Retire #263's amber tabs and still digits at night.
   Reduce Motion still stops digit animation.
 - App icon: `AppIcon` single-size 1024 set with default (RGB, no alpha),
   dark and tinted appearances. Sources: `docs/design/icon/` (SVG, layers,

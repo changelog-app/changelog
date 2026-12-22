@@ -136,7 +136,6 @@ struct SessionLogMode: View {
   @Binding var past: Bool
   let pastTitle: String
   @Environment(\.dynamicTypeSize) private var typeSize
-  @Environment(\.pebblePalette) private var palette
 
   var body: some View {
     let layout =
@@ -146,26 +145,20 @@ struct SessionLogMode: View {
       segment("Start timer", isPast: false)
       segment(pastTitle, isPast: true)
     }
-    .padding(4)
-    .pebbleRecessed(radius: 26)
+    .pebbleRecessed(radius: Pebble.Radius.strip)
   }
 
   private func segment(_ title: String, isPast: Bool) -> some View {
     Button {
       past = isPast
     } label: {
-      Text(title)
-        .font(Pebble.TypeStyle.pillLabel)
-        .multilineTextAlignment(.center)
+      SheetChoiceLabel(title: title, selected: past == isPast)
         .padding(.horizontal, 8)
         .frame(maxWidth: .infinity, minHeight: 44)
         .contentShape(Rectangle())
     }
     .buttonStyle(.plain)
-    .foregroundStyle(past == isPast ? palette.textPrimary : palette.textSecondary)
-    .background {
-      if past == isPast { Color.clear.pebbleRaised(radius: 22) }
-    }
+    .background { SheetSelection(selected: past == isPast) }
     .accessibilityAddTraits(past == isPast ? .isSelected : [])
   }
 }
@@ -183,6 +176,7 @@ private struct LogKindTiles<Content: View>: View {
         typeSize.isAccessibilitySize
         ? AnyLayout(VStackLayout(spacing: Size.gap)) : AnyLayout(HStackLayout(spacing: Size.gap))
       layout { content() }
+        .pebbleRecessed(radius: Pebble.Radius.strip)
     }
   }
 }
@@ -197,25 +191,19 @@ private struct LogKindTile: View {
 
   var body: some View {
     Button(action: action) {
-      VStack(spacing: 8) {
+      VStack(spacing: 12) {
         Image(glyph).resizable().scaledToFit()
           .frame(width: Size.glyph, height: Size.glyph)
           .foregroundStyle(palette.logButtonGlyph)
           .accessibilityHidden(true)
-        Text(title).font(.headline).multilineTextAlignment(.center)
-          .fixedSize(horizontal: false, vertical: true)
+        SheetChoiceLabel(title: title, selected: selected)
       }
       .padding(.vertical, 8)
       .frame(maxWidth: .infinity, minHeight: Size.height)
-      .contentShape(RoundedRectangle(cornerRadius: Size.radius))
+      .background { SheetSelection(selected: selected) }
+      .contentShape(Rectangle())
     }
-    .buttonStyle(PebbleButtonStyle(radius: Size.radius))
-    .overlay {
-      if selected {
-        RoundedRectangle(cornerRadius: Size.radius).strokeBorder(palette.chipGlyph, lineWidth: 1.5)
-          .allowsHitTesting(false)
-      }
-    }
+    .buttonStyle(.plain)
     .accessibilityAddTraits(selected ? .isSelected : [])
   }
 }

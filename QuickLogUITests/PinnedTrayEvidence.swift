@@ -16,20 +16,21 @@ extension QuickLogScreenshotTests {
     XCTAssertLessThanOrEqual(frame.maxY, tabTop, name)
     XCTAssertTrue(frame.contains(app.buttons["stopNursing"].frame), name)
 
+    try assertAccessoryFill(image, frame: frame, window: window, palette: palette, named: name)
+  }
+
+  private func assertAccessoryFill(
+    _ image: CGImage, frame: CGRect, window: CGRect, palette: Palette, named name: String
+  ) throws {
     let scaleX = CGFloat(image.width) / window.width
     let scaleY = CGFloat(image.height) / window.height
-
-    let background: [Int]
-    let tolerance: Int
-    switch palette {
-    case .light:
-      background = [0xF6, 0xEB, 0xD9]
-      tolerance = 10  // Light grain changes each channel by up to 8.
-    case .dark:
-      background = [0x1A, 0x15, 0x0F]
-      tolerance = 4
-    }
-
+    let tolerance = 4
+    let background: [Int] =
+      switch palette {
+      case .light: [0xF6, 0xEB, 0xD9]
+      case .dark: [0x1A, 0x15, 0x0F]
+      }
+    // The pinned accessory stays inset. Check page color outside it and flat fill inside it.
     let samples = [
       CGPoint(x: (window.minX + frame.minX) / 2, y: frame.midY),
       CGPoint(x: (frame.maxX + window.maxX) / 2, y: frame.midY),
@@ -47,6 +48,20 @@ extension QuickLogScreenshotTests {
       XCTAssertTrue(
         zip(rgb, background).allSatisfy { abs($0.0 - $0.1) <= tolerance },
         "\(name) backing at \(point): \(rgb), expected \(background) ± \(tolerance)")
+    }
+    let recessed: [Int] =
+      switch palette {
+      case .light: [0xEE, 0xDF, 0xC6]
+      case .dark: [0x12, 0x0E, 0x09]
+      }
+    for edge in [frame.minY + 3, frame.maxY - 3] {
+      let strip = CGRect(
+        x: (frame.midX - window.minX - 8) * scaleX, y: (edge - window.minY) * scaleY,
+        width: 16 * scaleX, height: 1)
+      let rgb = try evidenceRGB(in: XCTUnwrap(image.cropping(to: strip.integral)))
+      XCTAssertTrue(
+        zip(rgb, recessed).allSatisfy { abs($0.0 - $0.1) <= tolerance },
+        "\(name) accessory fill at \(edge): \(rgb), expected \(recessed)")
     }
   }
 }

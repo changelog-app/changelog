@@ -1,5 +1,7 @@
 # Pebble design spec
 
+[Bands](flat-addendum.md) supersedes earlier surface, spacing and separator rules here and in all linked addenda.
+
 Pebble is the UI design for Changelog, an iPhone baby-care tracker for two caregivers. This spec is for a SwiftUI implementer who can't see the mockups, so every screen is also described in words and numbers.
 
 The tokens in `pebble-tokens.json` are the source of truth for values; this file explains how to use them. Mockups for checking by eye are in `mockups/`.
@@ -7,7 +9,7 @@ The tokens in `pebble-tokens.json` are the source of truth for values; this file
 Pumping, concurrent nursing and pumping timers, the bottle milk type and the two-by-two log buttons are in [`pump-addendum.md`](pump-addendum.md), which overrides this file where they differ.
 Account in Settings (Account page, sign-in states, Delete account and Erase journal sheets) is in [`account-addendum.md`](account-addendum.md). Owner decision 2026-12-17 (#382 A): direction 1 "Plain page"; Account shows before sharing works, with honest copy.
 Home Screen widgets (Care times, Quick log) and the Timeline day line are in [`widgets-addendum.md`](widgets-addendum.md). Owner decision 2026-12-19: Day line variant B2 "Last 12 hours"; in the app, Timeline only.
-Lock Screen widgets (Care times, Last feed, Last diaper, Next feed estimate) are in [`lock-screen-addendum.md`](lock-screen-addendum.md), which replaces §11 "Lock Screen widgets". Owner decision 2026-12-20 (#79): glyph + time circulars; times show while locked.
+Lock Screen widgets: see [Lock Screen addendum](lock-screen-addendum.md) for rectangular layouts and locked visibility.
 Settings layout, rows and controls, the Sync with caregivers switch and the Customize pages are in [`settings-addendum.md`](settings-addendum.md), which overrides §10 "Settings" where they differ. Owner decision 2026-12-19: variant B "Grouped trays".
 Quick log shortcuts (the radial ring on Today's log buttons, the WHEN stepper in log sheets, hidden log buttons and the "+" picker) are in [`quick-log-addendum.md`](quick-log-addendum.md), which overrides this file and the pump addendum where they differ. Owner decision 2026-12-19: ring T2 "Slim band".
 
@@ -15,8 +17,8 @@ Target: iPhone only, iOS 27 or later, SwiftUI, Liquid Glass system bars. All siz
 
 ## 1. Principles
 
-1. **Raised means you can press it. Recessed means it is a record.** Buttons, the Switch pill and banners are raised. The running-feed card, the record tray and timeline rows are recessed.
-2. **Depth in both modes.** Only light mode has a faint grain.
+1. **Group controls in bands.** Put records directly on the page. Lead with the time and glyph.
+2. **Flat in every mode.** Use tonal fills and spacing. Keep outlines for contrast and selection.
 3. **What is happening now comes first.** A running feed is the first thing on Today and on Timeline. The next-feed estimate comes after it, never before.
 4. **One Stop per screen, low in reach.** On Today it is the middle log button. On every other tab it is in the bottom accessory, above the tab bar.
 5. **Words over color.** Who logged an entry, sync state and estimates are always written out. Color never carries meaning alone.
@@ -29,11 +31,11 @@ Resolve appearance at the app root using local time and system appearance ([ADR 
 
 | Mode | When | Notes |
 |---|---|---|
-| `light` | System light, 06:00 inclusive to 22:00 exclusive | Depth and grain |
-| `dark` | System dark at any hour, or system light from 22:00 until 06:00 | Depth, no grain |
+| `light` | System light, 06:00 inclusive to 22:00 exclusive | Flat |
+| `dark` | System dark at any hour, or system light from 22:00 until 06:00 | Flat |
 
 Switch automatically, including while open. Keep sheets and menus consistent with the app.
-No appearance setting. Widgets and Control Center follow iOS. “Tonight” and day-line bands still start at 8 PM.
+No appearance setting. Widgets follow iOS. “Tonight” still starts at 8 PM.
 
 ## 3. Color
 
@@ -63,54 +65,15 @@ Other colors:
 - The Delete account confirmation uses `stopLabel` on `stopFill` at both contrast settings.
 - `tabSelectedFill` is the selected-tab highlight used in the mockups. With the native tab bar, set only `.tint(palette.tabSelected)` and let the system draw the selection.
 - `mockGlassBar` is how the mockups fake the Liquid Glass bar. Use the native bar.
-- Warm shadow color, light mode only: `#5A3C28`, used at the opacities listed in section 4.
 
 ## 4. Depth
 
-### Recipes per mode
+`surfaceRaised` and `surfaceRecessed` name flat fills. No shadows or edge highlights, including pressed states.
+Use `surfaceRecessed` for the timer band, section headings and action strips. Keep system glass native.
 
-| Style | Light | Dark |
-|---|---|---|
-| Raised (buttons, Switch pill, banner, nav buttons) | Fill `surfaceRaised`, or `logButtonFill` / `stopFill`. Top inner highlight: white 85%, 1 pt. Drop shadow `#5A3C28` 14%, y 6, radius 7. Drop shadow `#5A3C28` 10%, y 1, radius 1 | Same fills. Top inner highlight: white 7%, 1 pt. Drop shadow black 45%, y 8, radius 9 |
-| Raised, pressed | Scale 0.97. Shadows replaced by one drop shadow `#5A3C28` 12%, y 2, radius 2 | Scale 0.97. Drop shadow black 35%, y 2, radius 2 |
-| Recessed (running card, tray, timeline running row) | Fill `surfaceRecessed`. Inner shadow `#5A3C28` 14%, y 2, radius 2.5. Inner highlight white 60%, y -1, radius 0 | Fill `surfaceRecessed`. Inner shadow black 50%, y 2, radius 3 |
+## 5. Background
 
-Shadow radii above are SwiftUI `radius` values. The tokens also list the CSS blur, which is about twice the SwiftUI radius.
-
-### SwiftUI recipes
-
-```swift
-let shape = RoundedRectangle(cornerRadius: 34, style: .continuous)
-
-// Recessed, light
-shape.fill(palette.surfaceRecessed
-    .shadow(.inner(color: warm.opacity(0.14), radius: 2.5, x: 0, y: 2))
-    .shadow(.inner(color: .white.opacity(0.60), radius: 0, x: 0, y: -1)))
-
-// Raised, light
-shape.fill(palette.surfaceRaised)
-    .shadow(color: warm.opacity(0.14), radius: 7, x: 0, y: 6)
-    .shadow(color: warm.opacity(0.10), radius: 1, x: 0, y: 1)
-    .overlay(shape.strokeBorder(
-        LinearGradient(colors: [.white.opacity(0.85), .clear],
-                       startPoint: .top, endPoint: UnitPoint(x: 0.5, y: 0.15)),
-        lineWidth: 1))
-```
-
-`ShapeStyle.shadow(.inner(...))` requires iOS 16 or later, so it is available. Wrap these in two view modifiers, `.pebbleRaised(radius:)` and `.pebbleRecessed(radius:)`, that switch on `pebbleMode`.
-
-Performance: depth must not redraw every second. Keep the ticking timer text out of the shadowed shape's view so the shadow doesn't re-render. If profiling shows cost, use `.compositingGroup()` or `.drawingGroup()` on static cards.
-
-## 5. Grain (light mode only)
-
-- **Asset:** an image set named `PebbleGrain`, built from `assets/pebble-grain.png`, `@2x` and `@3x` (180, 360 and 540 px). It is a 180 pt tile of warm brown noise on transparent, with a maximum alpha of about 8%.
-- **Use:** on the screen background only, never on cards or buttons:
-  ```swift
-  palette.background
-      .overlay(Image("PebbleGrain").resizable(resizingMode: .tile))
-      .ignoresSafeArea()
-  ```
-- Off in dark mode or when Reduce Transparency or Increase Contrast is on.
+Use solid `background` without grain. Draw each day line directly on its page or widget face.
 
 ## 6. Type
 
@@ -451,10 +414,10 @@ Quick log has [small and medium layouts](widgets-addendum.md#6-quick-log-360).
 Bottle opens Today for amount entry. Other buttons log directly, including in locked StandBy.
 
 ### Lock Screen widgets
-Care times (rectangular: heads over a small day line) and Last feed, Last diaper and
-Next feed estimate (circular, inline) follow [`lock-screen-addendum.md`](lock-screen-addendum.md).
+[Two rectangles only](lock-screen-addendum.md). Care times keeps both heads and the day line.
+Next feed estimate pairs an approximate clock time with time since the last feed.
 Opt-in through the widget gallery. Times only, shown while locked. Whole minutes.
-No feed or diaper kind, side, amounts, totals or names. The estimate stays dashed and "around".
+No feed or diaper kind, side, amounts, totals or names. A dashed glyph and “Est. feed” mark the estimate.
 
 ### Timer Live Activity
 - Lock Screen and Dynamic Island: stop counting at the final end time. Never wake the app to tick.
@@ -468,7 +431,7 @@ No feed or diaper kind, side, amounts, totals or names. The estimate stays dashe
 
 | What | How |
 |---|---|
-| Press (light, dark) | `.scaleEffect(isPressed ? 0.97 : 1)` and pressed shadows, `.animation(.spring(response: 0.4, dampingFraction: 0.85), value: isPressed)` |
+| Press (light, dark) | `.scaleEffect(isPressed ? 0.97 : 1)`, `.animation(.spring(response: 0.4, dampingFraction: 0.85), value: isPressed)` |
 | Press (Reduce Motion on) | No scale. `.opacity(isPressed ? 0.7 : 1)`, `.easeOut(duration: 0.12)` |
 | Timer digits | `.contentTransition(.numericText(countsDown: false))` with `.animation(.default, value: seconds)`; no animation with Reduce Motion |
 | Today banner in and out | Opacity transition, `.spring(response: 0.4, dampingFraction: 0.9)`; no animation with Reduce Motion. |
@@ -594,7 +557,7 @@ All text uses text styles. At accessibility sizes (`dynamicTypeSize.isAccessibil
 - Sync and save results are announced once with `AccessibilityNotification.Announcement`.
 
 ### Other settings
-- **Reduce Transparency** (`accessibilityReduceTransparency`): turn grain off. The system handles the glass bars.
+- **Reduce Transparency** (`accessibilityReduceTransparency`): the system handles glass bars.
 - **Increase Contrast** (`colorSchemeContrast == .increased`):
   - Grain off.
   - Estimate outline uses `textSecondary`.

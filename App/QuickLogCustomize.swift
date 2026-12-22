@@ -9,18 +9,15 @@ struct QuickLogCustomize: View {
 
   var body: some View {
     SettingsTray(title: "Customize") {
-      settingsLink(
-        "Log buttons",
-        subtitle: LogButtonPreferences(stored: stored).shown.map(\.title).joined(separator: ", "),
-        symbol: "rectangle.grid.2x2"
-      ) { LogButtonsSettings() }
-      .accessibilityIdentifier("settingsLogButtons")
-      settingsLink(
-        "Time shortcuts", subtitle: timeSubtitle(spoken: false), symbol: "clock.arrow.circlepath"
-      ) {
+      settingsLink("Log buttons", symbol: "rectangle.grid.2x2") { LogButtonsSettings() }
+        .accessibilityValue(
+          LogButtonPreferences(stored: stored).shown.map(\.title).joined(separator: ", ")
+        )
+        .accessibilityIdentifier("settingsLogButtons")
+      settingsLink("Time shortcuts", symbol: "clock.arrow.circlepath") {
         TimeShortcutsSettings()
       }
-      .accessibilityValue(timeSubtitle(spoken: true))
+      .accessibilityValue(timeSubtitle)
       .accessibilityIdentifier("settingsTimeShortcuts")
       LiveActivitySetting(isOn: Binding(get: { liveActivityEnabled }, set: setLiveActivity))
     }
@@ -34,12 +31,10 @@ struct QuickLogCustomize: View {
     runtime.liveActivityChanged()
   }
 
-  private func timeSubtitle(spoken: Bool) -> String {
+  private var timeSubtitle: String {
     guard shortcuts.ringEnabled else { return "Ring off." }
     let values = shortcuts.value.minutes
-    let text = values.map {
-      spoken ? DurationText.spoken(minutes: $0) : DurationText.compact(minutes: $0)
-    }.joined(separator: ", ")
+    let text = values.map(DurationText.spoken(minutes:)).joined(separator: ", ")
     return "\(text) ago. Ring on."
   }
 }
@@ -50,7 +45,7 @@ struct LiveActivitySetting: View {
   var body: some View {
     let title: LocalizedStringKey = "Live Activity"
     Toggle(isOn: $isOn) {
-      SettingsRow(title: title, symbol: "platter.filled.top.iphone") {
+      SettingsRow(title: title, symbol: "platter.filled.top.iphone", stackTrailing: true) {
         PebbleSwitchTrack(isOn: isOn)
       }
     }
@@ -91,27 +86,22 @@ private struct LogButtonsSettings: View {
 
   private var preview: some View {
     typealias Preview = Pebble.Size.LogButtonPreview
-    return VStack(alignment: .leading, spacing: Pebble.Size.SettingsGroup.headerGap) {
-      Text("PREVIEW")
-        .font(Pebble.TypeStyle.sectionHeader)
-        .tracking(Pebble.TypeStyle.sectionHeaderTracking)
-        .foregroundStyle(palette.textSecondary)
-        .padding(.leading, Pebble.Size.SettingsGroup.headerLeading)
+    return SettingsTray(title: "Preview") {
       VStack(spacing: Preview.gap) {
         let rows = typeSize.isAccessibilitySize ? preference.shown.map { [$0] } : preference.rows()
         ForEach(rows, id: \.self) { row in
           HStack(spacing: Preview.gap) {
             ForEach(row, id: \.self) { kind in
-              HStack(spacing: 6) {
+              VStack(spacing: 2) {
                 Image(kind.glyph).resizable().scaledToFit()
                   .frame(width: Preview.glyph, height: Preview.glyph)
                   .foregroundStyle(palette.logButtonGlyph)
                 Text(kind.title).font(Pebble.TypeStyle.pillLabel)
-                  .foregroundStyle(palette.logButtonLabel)
+                  .foregroundStyle(palette.textPrimary)
+                  .fixedSize(horizontal: false, vertical: true)
               }
               .padding(.horizontal, 6)
               .frame(maxWidth: .infinity, minHeight: Preview.buttonHeight)
-              .pebbleRaised(radius: Preview.buttonHeight / 2, fill: palette.logButtonFill)
             }
           }
         }
@@ -127,7 +117,8 @@ private struct LogButtonsSettings: View {
     let layout =
       typeSize.isAccessibilitySize ? AnyLayout(VStackLayout()) : AnyLayout(HStackLayout())
     return SettingsRow(
-      title: title, symbol: "", subtitle: shown ? nil : "Hidden", image: Image(kind.glyph),
+      title: title, symbol: "", subtitle: shown ? nil : "Hidden", stackTrailing: true,
+      image: Image(kind.glyph),
       titleIsDecorative: true, chipOpacity: shown ? 1 : 0.45
     ) {
       layout {
@@ -192,7 +183,8 @@ private struct TimeShortcutsSettings: View {
         let title: LocalizedStringKey = "Time ring"
         Toggle(isOn: Binding(get: { shortcuts.ringEnabled }, set: { shortcuts.ringEnabled = $0 })) {
           SettingsRow(
-            title: title, symbol: "circle.dashed", subtitle: "Hold a log button to pick a time"
+            title: title, symbol: "circle.dashed", subtitle: "Hold a log button to pick a time",
+            stackTrailing: true
           ) {
             PebbleSwitchTrack(isOn: shortcuts.ringEnabled)
           }
@@ -232,10 +224,8 @@ private struct TimeShortcutsSettings: View {
             .foregroundStyle(palette.textPrimary)
           SettingsChevron(menu: true)
         }
-        .padding(.leading, 16)
-        .padding(.trailing, 12)
-        .frame(minHeight: 44)
-        .pebbleRaised(radius: 22)
+        .frame(minHeight: Pebble.Size.minTapTarget)
+        .contentShape(Rectangle())
       }
       .accessibilityLabel(Text(title))
       .accessibilityValue("\(DurationText.spoken(minutes: current)) ago")
@@ -251,8 +241,7 @@ private struct CustomizePage<Content: View>: View {
   var body: some View {
     ScrollView {
       VStack(alignment: .leading, spacing: Pebble.Size.SettingsGroup.sectionGap, content: content)
-        .padding([.horizontal, .bottom], Pebble.Spacing.screenMargin)
-        .padding(.top, 15)
+        .padding(Pebble.Spacing.screenMargin)
     }
     .background { PebbleBackground() }
     .navigationTitle(title)

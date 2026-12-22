@@ -88,7 +88,9 @@ Verify real transport and status separately: `CaregiverFlow.liveMembership` curr
 - **Partner:** confirm Leave. All devices for that membership stop. Owner keeps the log.
 - **Owner:** “End sharing for everyone?” Confirm with “End sharing” or Cancel.
   All devices stop. Keep the server log. Never call Delete shared log. Keep that separate, explicit action in Manage sharing.
-  Use `end_sharing` once deployed. To share again, start a new log from local entries.
+  Use `end_sharing`. To share again, start a new log from local entries.
+  In Caregivers › Manage sharing, owners can confirm “Delete ended log” for a specific ended practice log
+  ([#523 choice A](https://github.com/changelog-app/changelog/issues/523#issuecomment-7955518400)).
 - **Remove:** name the partner and explain all-device scope. Owner returns to solo. Removed devices show “Sharing ended” on detection.
 
 Each device keeps its local entries. Unsent entries won’t sync. Keep the switch on until confirmation succeeds.

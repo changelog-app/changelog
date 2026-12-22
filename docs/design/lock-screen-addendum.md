@@ -2,52 +2,42 @@
 
 Extends [`pebble-spec.md`](pebble-spec.md) and [`widgets-addendum.md`](widgets-addendum.md). Section numbers (§) refer to `pebble-spec.md`; "widgets §" to the widgets addendum.
 - **Replaces:** §11 "Lock Screen widget (accessoryRectangular)". §11 "Lock Screen widgets" now points here.
-- **Adds:** three single-type Lock Screen widgets: Last feed, Last diaper, Next feed estimate.
+- **Scope:** Care times and Next feed estimate, rectangular only.
 - **Unchanged:** Home Screen widgets, StandBy, Quick log, the Timer Live Activity.
 
-**Status: confirmed by the owner 2026-12-20** ([#79 comment](https://github.com/changelog-app/changelog/issues/79#issuecomment-7884069023)). Picks L1 B, L2 A, L3 B, L4 A, L5 B, L6 A, L7 A (section 1).
+**Approved design:** [Owner approval on #569](https://github.com/changelog-app/changelog/issues/569#issuecomment-7969272107), 2026-12-22. Round 4, variant 1.
 
-**Mockups:** in `mockups/lock-screen/`.
-- Full Lock Screens: iPhone 17 Pro, 402 × 874 pt at 3x. Widgets sit in the bottom row.
-- Close-ups: 402 pt boards at 3x.
-- **Synthetic data only:** Sunday, December 14, 2:41 PM. Last feed 12:36 PM, last diaper 1:56 PM, next feed estimate around 3:36 PM (3 h interval). Running: nursing from 2:29 PM. The wallpaper is a generated dark red gradient.
+[Owner choice on #569, 2026-12-22](https://github.com/changelog-app/changelog/issues/569#issuecomment-7950584991)
+supersedes L1, L2 and L4 of the [2026-12-20 choices](https://github.com/changelog-app/changelog/issues/79#issuecomment-7884069023)
+and the circular/inline exception in [Flat F](flat-addendum.md).
+[Owner feedback on #569](https://github.com/changelog-app/changelog/issues/569#issuecomment-7968733034) replaces L7 wording for this widget only.
 
-<img src="mockups/lock-screen/lock-screen-idle.png" width="200"> <img src="mockups/lock-screen/lock-screen-running.png" width="200">
+- **A. Gallery.** Show two static tiles (§2). Care times already covers both last times.
+- **B. [Reading order](https://github.com/changelog-app/changelog/issues/569#issuecomment-7968472069).** Show last feed first, estimate second (§4). Start both values at the midpoint.
+- **C. Missing data.** Report only known times (§7). The snapshot cannot distinguish disabled estimates from insufficient history.
 
 ## 1. Decisions
 
 | # | Decision | Source |
 |---|---|---|
-| L1 | Separate widgets: Last feed, Last diaper, Next feed estimate. Care times stays the combined one | owner, #79 2026-12-20 |
-| L2 | `accessoryCircular`: glyph + time. Next feed estimate: dashed rim + "around" + time | owner, #79 2026-12-20 |
+| L1 | Retire Last feed and Last diaper. Keep Care times and Next feed estimate | owner, #569 2026-12-22 |
+| L2 | Replace all circular faces with the rectangular pair | owner, #569 2026-12-22 |
 | L3 | `accessoryRectangular` (Care times): feed and diaper heads over a small day line (widgets §5 medium, shrunk) | owner, #79 2026-12-20 |
-| L4 | `accessoryInline`: one type per widget | owner, #79 2026-12-20 |
+| L4 | Remove all inline faces, including both accessory view branches | owner, #569 2026-12-22 |
 | L5 | Times show while locked. Times only: no kind, side, amount or names. Lock Screen families drop `.privacySensitive()` | owner, #79 2026-12-20 |
 | L6 | Diaper kind stays off the Lock Screen (ADR 0002) | owner, #79 2026-12-20 |
-| L7 | Next feed estimate allowed on the Lock Screen: "around 3:36 PM", never "due" | owner, #79 2026-12-20 |
+| L7 | “Est. feed 5:10 PM” with dashed glyph, never “due” | owner, #569 2026-12-22 |
 | L8 | Glyphs and the day line lead; text supports. No "Updated" line. Whole minutes, never seconds | owner preferences, relayed 2026-12-20 |
-
-**Rejected in round 1:**
-- **One configurable widget** ("Show: …"): hides the type behind Edit Widget. An `AppIntentConfiguration` on Care times would also add the option to Home Screen sizes.
-- **Circular ring:** the type's marks on a 12-hour dial (last 10 h, next 2 h) around the time.
-- **Circular dial:** feeds on the rim, diapers inside, both times in the centre at 10.5 pt.
-- **Rectangular rows:** glyph + time + "ago" twice (today's layout with glyphs). **Rectangular single type:** one hero over that type's lane.
-- **Combined inline:** "2 h 5 min, diaper 45 min" truncates beside the date; inline shows one glyph only.
-- **Blur times while locked** (§11 until now): unreadable in Always On and before Face ID.
-- **Diaper kind badge** on the Lock Screen.
-- **A gauge filling toward the estimate:** a countdown; §1 principle 7 forbids it. Not offered.
 
 ## 2. Widget kinds
 
 | Kind | Display name | Gallery description | Lock Screen families |
 |---|---|---|---|
 | `CareWidgetFile.kind` (existing) | Care times | "See the last 12 hours of feeds and diapers." (existing) | `accessoryRectangular` (Home sizes unchanged) |
-| `LastFeedWidget.kind` (new) | Last feed | "See how long since the last feed." | `accessoryCircular`, `accessoryInline` |
-| `LastDiaperWidget.kind` (new) | Last diaper | "See how long since the last diaper." | `accessoryCircular`, `accessoryInline` |
-| `NextFeedWidget.kind` (new) | Next feed estimate | "See the next feed estimate." | `accessoryCircular`, `accessoryInline` |
+| `NextFeedWidget.kind` | Next feed estimate | "See the next feed estimate and how long ago the last feed started." | `accessoryRectangular` only |
 
-- **Gallery:** seven Lock Screen tiles. Existing Care times placements keep working.
-- **Configuration:** `StaticConfiguration` for all four. No App Intent parameters.
+- **Gallery:** two Lock Screen tiles. Existing Care times placements keep working.
+- **Configuration:** `StaticConfiguration` for both. No App Intent parameters.
 - **Tap:** opens Today (`widgetURL(CareWidgetFile.todayURL)`).
 - **Shared:** one `CareWidgetProvider`, one snapshot, one entry per minute.
 - **Every kind** uses `.pushHandler(CarePushHandler.self)`. The handler stages the token when any care kind is placed.
@@ -55,39 +45,37 @@ Extends [`pebble-spec.md`](pebble-spec.md) and [`widgets-addendum.md`](widgets-a
 
 ## 3. Rendering
 
-- **Sizes:** the HIG lists 72 × 72, 160 × 72 and 234 × 26 pt for 390–393 pt screens and has no 402 pt row. Lay out inside the container; never hard-code. Check on iPhone 17 Pro.
+- **Size:** 160 × 72 pt reference. Lay out inside the container; never hard-code. Check on iPhone 17 Pro.
 - **Vibrant:** the Lock Screen renders `.vibrant`, so palette colours don't apply. Match widgets § hierarchy and glyphs, not colours.
   - `.primary`: glyphs, times, feed marks, the running bar, the now dot.
-  - `.secondary`: "ago", "around", "feed", diaper marks, the estimate marker.
+  - `.secondary`: "ago", AM/PM, diaper marks, the estimate marker.
   - `.tertiary`: axis, ticks, night band.
-  - Mockups approximate these as 100 %, 72 % and 40 % white.
-- **Backgrounds:** circular uses `AccessoryWidgetBackground()`. Rectangular and inline have none (as today).
-- **Type:** SF Pro Rounded Bold, `.monospacedDigit()`. Hero units at 0.5 × (widgets §10). Inline uses the system font.
+  - Mockups approximate these with dark or white ink over wallpaper.
+- **Backgrounds:** none. Gallery wells belong to the system.
+- **Type:** SF Pro Rounded Bold, `.monospacedDigit()`. Hero units at 0.5 × (widgets §10).
 - **Feed glyph:** always `glyph-nurse`, as StandBy (widgets §5). Bottle versus nursing is a kind (L6, ADR 0002).
 - **Running feed:** the vibrant Stop chip. A `.primary` disc with `glyph-nurse` cut out at 0.6 ×.
-- **New glyph:** `glyph-estimate`, a dashed circle (r 8.6 in 24, 2 pt, dash [3.4, 2.6]), for inline.
+- **Estimate glyph:** `glyph-estimate`, a dashed circle (r 8.6 in 24, 2 pt, dash [3.4, 2.6]).
 
-## 4. Circular (`accessoryCircular`)
+## 4. Next feed estimate
 
-<img src="mockups/lock-screen/lock-screen-circular.png" width="300">
+Centre two equal rows vertically. Split both at the [Care times](care-times-addendum.md) midpoint.
+At 160 × 72 pt, each row gets 34 pt. Centre each glyph in a 16 pt slot, then leave 5 pt.
+Start both labels at 21 pt and both values at 80 pt. Short times never shift either column.
 
-Glyph, hero, caption, centred as one stack:
+1. `glyph-nurse`, “Last feed”, “2h 05m ago”.
+2. Dashed `glyph-estimate`, “Est. feed”, “5:10 PM”. [Omit “around”](https://github.com/changelog-app/changelog/issues/569#issuecomment-7969048346) on screen and in VoiceOver.
 
-| Widget | Glyph | Hero | Caption |
-|---|---|---|---|
-| Last feed | `glyph-nurse` 19 | "2h 05m" at 17 (units 8.5) | "ago" |
-| Last diaper | `glyph-diaper` 21 | "45m" at 19 | "ago" |
-| Running (Last feed, Next feed estimate) | Stop chip 22 | "12m" at 19 | "feed" |
-| Next feed estimate | none: dashed rim, inset 3, 1.6 pt, dash [3.4, 2.6], `.secondary` | "3:36" at 19 | "around" above, "PM" below |
+Each row fits on one line. Use 13 pt semibold labels, 18 pt bold tabular digits
+and 12 pt secondary semibold suffixes (“ago” and AM/PM) on the digit baseline.
+Keep AM/PM with the clock. Centre glyphs and text vertically in each row.
 
-- **Captions:** 9.5 pt Semibold rounded, `.secondary`.
-- **Hero form:** widgets §10 ("2h 05m", "45m", "0m", "just now").
-- **The rim is the estimate marker** (widgets §4) at widget size. It never fills, never changes, and never counts down (§1 principle 7).
-- **No "Next feed estimate" label fits.** The gallery name and the VoiceOver label carry it.
+Keep the dashed `glyph-estimate` and “Est. feed” label before and after the estimate, even beyond the day line.
+Never count down, change colour, notify or say “due”, “late” or “overdue” (§1 principle 7, #453).
 
 ## 5. Rectangular (`accessoryRectangular`, Care times)
 
-<img src="mockups/lock-screen/lock-screen-rectangular.png" width="300">
+[Care times top row](care-times-addendum.md) governs alignment and fit. No change here to either head or the “Last 12 hours” line.
 
 1. **Head row,** 22 tall:
    - Leading: `glyph-nurse` 14, 5 gap, hero at 19 ("2h 05m"). Running: Stop chip 15, "12m".
@@ -108,37 +96,26 @@ Glyph, hero, caption, centred as one stack:
 - **Now dot:** r 2.7. No labels.
 - **Clusters:** as widgets §4, threshold 0.9 × 6.6 pt.
 
-## 6. Inline (`accessoryInline`)
+## 6. Upgrade
 
-<img src="mockups/lock-screen/lock-screen-inline.png" width="300">
+Remove `.accessoryCircular` and `.accessoryInline`, including inline paths in `CareAccessoryFace` and `NextFeedAccessoryFace`.
+Retire their gallery entries and old circular, inline and mixed-placement mockups from the build reference.
 
-One template glyph, then §14 detail-form text:
-
-| Widget | Idle | Running |
-|---|---|---|
-| Last feed | `glyph-nurse` "2h 5min ago" | `glyph-nurse` "12min feed" |
-| Last diaper | `glyph-diaper` "45min ago" | unchanged |
-| Next feed estimate | `glyph-estimate` "around 3:36 PM" | `glyph-nurse` "12min feed" |
-
-Inline durations use compact units (owner chat, 2026-12-21). Circular hero glyphs stay unchanged.
+TestFlight copy: “Circular and inline Changelog widgets will disappear from your Lock Screen when you update.
+Add Care times for the last feed and diaper, or Next feed estimate for the next feed time.”
 
 ## 7. States
 
-| State | Last feed | Last diaper | Next feed estimate | Care times |
-|---|---|---|---|---|
-| Idle | Section 4, 6 | Section 4, 6 | "around 3:36 PM" | Section 5 |
-| Nursing running | Stop chip, "12m feed" | Unchanged | As Last feed; the estimate returns after Stop (widgets §4) | Running head, bar |
-| No estimate: off, or no feed yet | n/a | n/a | Rim at half opacity, "No estimate"; inline `glyph-estimate` "no estimate" | No marker |
-| Estimate beyond now + 2 h | n/a | n/a | Still "around 5:10 PM" | No marker |
-| Not logged | Glyph, "Not logged" | Same | No estimate | "Not logged" (12 pt) for that head |
-| Over 12 h since the last feed | Hero "14h 20m" | n/a | As idle | Mark off the line; head still says it |
-| Practice journal | "Practice" replaces "ago" | Same | Rim with "Practice"; practice carries no estimate | "Practice" capsule replaces the day line; axis and now dot only |
-| Snapshot unreadable | Glyph, "Unavailable" | Same | Rim, "Unavailable" | "Unavailable" (existing); retry after 15 min |
-| Before first unlock after restart | System placeholder: the App Group file stays unreadable | Same | Same | Same |
-
-- **Practice:** practice snapshots carry times only, never marks or an estimate (widgets §13).
-- **"No estimate" covers off and no feed yet.** The snapshot has `nextFeedAround` only (nil for both), not the reason. Don't guess "off".
-- **Glyphs** sit in the same place in every state.
+| State | Next feed estimate | Care times |
+|---|---|---|
+| Before first unlock after restart | System placeholder | Same |
+| Snapshot unreadable | “Unavailable”; retry after 15 min | Unavailable |
+| Practice | Practice time above “Practice” when present. Never show an estimate or real data | Practice capsule, no marks |
+| Nursing running | Running chip, “Feeding 12m” / “No estimate”. Resume estimate after Stop if available | Running head and bar |
+| No feed logged | “Not logged” / “No estimate” | Not logged for that head |
+| Last feed known, `nextFeedAround` absent | “Last feed 2h 05m ago” / “No estimate” | No marker |
+| Ahead or past | “Last feed 2h 05m ago” / “Est. feed 5:10 PM” | Marker only inside window |
+| Last feed over 12 h ago | Keep estimate if present and full elapsed time, e.g. “14h 20m ago” | Head stays; mark off line |
 
 ## 8. Privacy (L5)
 
@@ -153,50 +130,54 @@ Inline durations use compact units (owner chat, 2026-12-21). Circular hero glyph
 ## 9. Accessibility
 
 - **VoiceOver:** one element per widget (`.accessibilityElement(children: .ignore)`).
-  - Last feed: "Last feed, 2 hours 5 minutes ago." Running: "Feed in progress, 12 minutes."
-  - Last diaper: "Last diaper, 45 minutes ago."
-  - Next feed estimate: "Next feed estimate: around 3:36 PM." None: "No next feed estimate."
+  - “Next feed estimate. Last feed 2 hours 5 minutes ago. Estimated feed at 5:10 PM.”
+  - Keep the name in every state. Replace the estimate with “No estimate”, “Practice”, “Unavailable” or “Feed in progress, 12 minutes”.
+    Read known history or “No feed logged” only when shown. Hide decorative glyphs.
   - Care times: "Last feed 2 hours 5 minutes ago. Last diaper 45 minutes ago. Last 12 hours: 5 feeds and 5 diapers."
   - Never read the hero string. Spell durations.
 - **Colour never carries meaning:** the glyph and lane say feed or diaper; dashes say estimate.
 - **Dynamic Type:** cap at `.xxLarge`, as widgets §11. `ViewThatFits` drop order:
-  - Circular: the caption, then the glyph.
-  - Rectangular: hour ticks, then the head glyphs.
+  - Next feed: fit both times at the same digit size without moving the midpoint. The wider value sets the size.
+    At the cap, use 14 pt labels, 18 pt digits and 13 pt suffixes for “1h 48m ago” and “12:58 PM”.
+    For “14h 20m ago” at default size, use 15 pt digits on both rows. Test 24-hour time. Never truncate.
+  - Care times: follow [top-row fit](care-times-addendum.md).
 - **Contrast:** the system sets vibrant contrast. Check `.secondary` dots and dashes on a light and a dark wallpaper on device.
 
 ## 10. Data
 
-- **No new `WidgetSnapshot` fields.** Uses `runningFeedStart`, `lastFeedStart`, `lastDiaper`, `nextFeedAround` and `marks`.
+- **No new `WidgetSnapshot` fields.** Uses `runningFeedStart`, `lastFeedStart`, `lastDiaper`, `nextFeedAround`, `practice` and `marks`.
 - `Mark.kind` picks the lane only. The side and `lastDiaperKind` stay unused on the Lock Screen.
 - The remote `widget-summary` stays times-only.
 
 ## 11. Tests and QA
 
 - **Unit:**
-  - The hero fits the circular size at "26h 05m".
-  - Next feed estimate states: around, none, nursing, practice.
+  - Check §7 states, including the minute the clock passes the estimate.
   - Lock Screen families skip privacy redaction; Home and StandBy keep it.
   - Care times covers the shared lane split and estimate visibility in Core tests.
 - **Previews:** each kind × family. States: idle, running, not logged, practice, no estimate.
 - **Device** (Lock Screen capture is still blocked, #358):
-  - Dark and light wallpapers; Always On; locked before Face ID.
+  - Capture both gallery tiles and the placed pair on dark and light wallpapers. Check Always On and locked before Face ID.
+  - Swipe with VoiceOver. Verify one stop per rectangle and fully spoken durations at `.xxLarge`.
   - The Allow Access When Locked switch off.
   - Each kind updates within seconds of a save.
 - **QATour:** `widget-lock-care-times` covers idle, running, not logged and a feed older than 12 hours. The practice probe checks the capsule and times.
-  `widget-lock-next-feed` checks both families in light and dark: around (including 170 min ahead),
+  Update `widget-lock-next-feed` for the rectangle in light and dark: estimate (including 170 min ahead),
   no estimate, running, practice and unavailable.
 - **Care times evidence:** see the synthetic face captures and device checks in [`ARCHITECTURE.md`](../ARCHITECTURE.md). No "Updated" line; times visible while locked.
 
 ## 12. Frames
 
-All in `mockups/lock-screen/`.
+Round 4, synthetic data. [Main CI](https://github.com/changelog-app/changelog/actions/runs/50948696522) supplies the day line below the approved Care times heads.
+Wallpapers and gallery are compositions, not device captures. State examples use independent clocks.
 
-| File | Shows |
-|---|---|
-| `lock-screen-idle.png` | Locked, idle: inline Next feed estimate; circular Last feed and Last diaper; Care times rectangular |
-| `lock-screen-running.png` | Locked, nursing running: inline and circular Last feed show "12 min feed"; Care times with the running bar |
-| `lock-screen-circular.png` | Circular: each kind; running; not logged; no estimate; practice |
-| `lock-screen-rectangular.png` | Care times: idle, running, practice, no diaper logged |
-| `lock-screen-inline.png` | Inline: each kind; running; no estimate |
+| 402 × 874 pt | Light | Dark |
+|---|---|---|
+| Placed pair | <img src="mockups/lock-screen/placed-light.png" width="200" alt="Care times and Next feed estimate on light wallpaper"> | <img src="mockups/lock-screen/placed-dark.png" width="200" alt="Care times and Next feed estimate on dark wallpaper"> |
+| Gallery and close-ups | <img src="mockups/lock-screen/gallery-light.png" width="200" alt="Light gallery and eight estimate states"> | <img src="mockups/lock-screen/gallery-dark.png" width="200" alt="Dark gallery and eight estimate states"> |
 
-Not drawn: Always On (dimmed by the system), light wallpapers, the widget gallery.
+## Rejected
+
+- Round 1: estimate came first and the times started in different columns.
+- Round 2: “around” split the estimate label across two lines and the time styles differed.
+- Round 3: identical to round 4. Keep only the approved set.

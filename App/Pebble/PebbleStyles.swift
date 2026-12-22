@@ -1,36 +1,24 @@
 import SwiftUI
 
-struct GlyphChip: View {
+struct TodayGlyph: View {
   let image: Image
   @Environment(\.pebblePalette) private var palette
-  @ScaledMetric(relativeTo: .body) private var chipSize = Pebble.Size.chipToday
   @ScaledMetric(relativeTo: .body) private var glyphSize = Pebble.Size.chipGlyphToday
 
   var body: some View {
     let size = min(glyphSize, Pebble.Size.chipGlyphTodayMax)
-    let chip = min(chipSize, Pebble.Size.chipTodayMax)
     image.resizable().scaledToFit()
       .frame(width: size, height: size)
-      .foregroundStyle(palette.chipGlyph)
-      .frame(width: chip, height: chip)
-      .background(palette.chipFill, in: Circle())
+      .foregroundStyle(palette.logButtonGlyph)
       .accessibilityHidden(true)
   }
 }
 
 struct PebbleBackground: View {
-  @Environment(\.pebbleMode) private var mode
   @Environment(\.pebblePalette) private var palette
-  @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
-  @Environment(\.colorSchemeContrast) private var contrast
 
   var body: some View {
     palette.background
-      .overlay {
-        if mode == .light && !reduceTransparency && contrast != .increased {
-          Image(decorative: "PebbleGrain").resizable(resizingMode: .tile)
-        }
-      }
       .ignoresSafeArea()
       .allowsHitTesting(false)
       .accessibilityHidden(true)
@@ -58,64 +46,27 @@ extension View {
   }
 }
 
-private struct RaisedSurface<Surface: InsettableShape>: View {
-  @Environment(\.pebbleMode) private var mode
+private struct RaisedSurface<Surface: Shape>: View {
   @Environment(\.pebblePalette) private var palette
   let shape: Surface
   let fill: Color?
-  var pressed = false
 
   var body: some View {
-    let surface = shape.fill(fill ?? palette.surfaceRaised)
-    switch mode {
-    case .light where pressed:
-      surface.shadow(color: Pebble.warmShadow.opacity(0.12), radius: 2, y: 2)
-    case .light:
-      surface
-        .shadow(color: Pebble.warmShadow.opacity(0.14), radius: 7, y: 6)
-        .shadow(color: Pebble.warmShadow.opacity(0.10), radius: 1, y: 1)
-        .overlay { topHighlight(opacity: 0.85) }
-    case .dark where pressed:
-      surface.shadow(color: .black.opacity(0.35), radius: 2, y: 2)
-    case .dark:
-      surface
-        .shadow(color: .black.opacity(0.45), radius: 9, y: 8)
-        .overlay { topHighlight(opacity: 0.07) }
-    }
-  }
-
-  private func topHighlight(opacity: Double) -> some View {
-    shape.strokeBorder(
-      LinearGradient(
-        colors: [.white.opacity(opacity), .clear], startPoint: .top,
-        endPoint: UnitPoint(x: 0.5, y: 0.15)),
-      lineWidth: 1)
+    shape.fill(fill ?? palette.surfaceRaised)
   }
 }
 
 private struct RecessedSurface: View {
-  @Environment(\.pebbleMode) private var mode
   @Environment(\.pebblePalette) private var palette
   @Environment(\.colorSchemeContrast) private var contrast
   let radius: CGFloat
 
   var body: some View {
     let shape = RoundedRectangle(cornerRadius: radius, style: .continuous)
-    switch mode {
-    case .light:
-      shape.fill(
-        palette.surfaceRecessed
-          .shadow(.inner(color: Pebble.warmShadow.opacity(0.14), radius: 2.5, y: 2))
-          .shadow(.inner(color: .white.opacity(0.60), radius: 0, y: -1))
-      )
-      .overlay {
-        if contrast == .increased {
-          shape.strokeBorder(palette.separator, lineWidth: Pebble.Size.separator)
-        }
+    shape.fill(palette.surfaceRecessed).overlay {
+      if contrast == .increased {
+        shape.strokeBorder(palette.separator, lineWidth: Pebble.Size.separator)
       }
-    case .dark:
-      shape.fill(
-        palette.surfaceRecessed.shadow(.inner(color: .black.opacity(0.5), radius: 3, y: 2)))
     }
   }
 }
@@ -167,11 +118,9 @@ struct PebblePressSurface: ViewModifier {
         if drawsSurface, let radius {
           RaisedSurface(
             shape: RoundedRectangle(cornerRadius: radius, style: .continuous),
-            fill: fill, pressed: pressed && !reduceMotion)
+            fill: fill)
         } else if drawsSurface {
-          RaisedSurface(
-            shape: Capsule(), fill: stop ? palette.stopColors.fill : fill,
-            pressed: pressed && !reduceMotion)
+          RaisedSurface(shape: Capsule(), fill: stop ? palette.stopColors.fill : fill)
         }
       }
       .contentShape(Rectangle())

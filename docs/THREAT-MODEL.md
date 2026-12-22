@@ -202,6 +202,10 @@ proof of enforcement.
 - Leaving or removal revokes access to the log and deletes that caregiver's
   recovery nonces, device registrations and activity tokens for the log. It cannot revoke
   entries already on a phone. Deleting the shared log also leaves those copies.
+  Owner Off stops all devices and expires unused invites. The server retains the
+  log and events until the owner deletes that log or their account. Only the
+  owner can list and delete ended practice logs. A failed request alone never
+  proves access ended. Recheck membership under the same account before clearing it.
   Erase this iPhone affects only this phone, not earlier backups or exports.
 
 ## Credentials and admission

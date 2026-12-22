@@ -1,7 +1,35 @@
 import UIKit
 import XCTest
+import notify
 
 extension QuickLogScreenshotTests {
+  @MainActor
+  func verifyExitRetry(_ app: XCUIApplication, confirm: XCUIElement) {
+    let toggle = app.switches["settingsSyncSwitch"]
+    let failure = app.staticTexts["Sharing is still on. Try again."]
+    let retry = app.buttons["Retry"]
+    tapWhenEnabled(confirm)
+    XCTAssertTrue(confirm.waitForNonExistence(timeout: Self.busyTimeout))
+    XCTAssertTrue(toggle.wait(for: \.isEnabled, toEqual: false, timeout: Self.busyTimeout))
+    XCTAssertEqual(toggle.value as? String, "1")
+    XCTAssertFalse(failure.exists)
+    XCTAssertFalse(retry.exists)
+
+    notify_post("com.kivarsha.changelog.qa-fail-exit")
+    XCTAssertTrue(failure.waitForExistence(timeout: Self.busyTimeout))
+    XCTAssertTrue(failure.isHittable)
+    XCTAssertTrue(toggle.isEnabled)
+    XCTAssertEqual(toggle.value as? String, "1")
+    tapWhenEnabled(retry)
+    XCTAssertTrue(confirm.waitForExistence(timeout: Self.busyTimeout))
+    tapWhenEnabled(confirm)
+    let off = app.switches.matching(identifier: "settingsSyncSwitch")
+      .matching(NSPredicate(format: "value == %@", "0")).firstMatch
+    XCTAssertTrue(off.waitForExistence(timeout: Self.busyTimeout))
+    XCTAssertFalse(failure.exists)
+    XCTAssertFalse(retry.exists)
+  }
+
   @MainActor
   func capturePractice(
     _ app: XCUIApplication, mode: String, palette: Palette

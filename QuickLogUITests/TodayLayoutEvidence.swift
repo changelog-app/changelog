@@ -257,11 +257,13 @@ extension QuickLogScreenshotTests {
     for _ in 0..<8 where !clearsTray(bottomID) { try scrollTowardBottom() }
     XCTAssertTrue(clearsTray(bottomID))
   }
+}
 
+extension QuickLogScreenshotTests {
   @MainActor
   func captureEstimate(
     _ app: XCUIApplication, named name: String, palette: Palette,
-    accessibility: Bool = false, outlineRGB: UInt32? = nil
+    accessibility: Bool = false, markerRGB: UInt32? = nil
   ) throws -> XCTAttachment {
     let scroll = app.scrollViews.firstMatch
     let stop = app.buttons["stopNursing"]
@@ -293,9 +295,7 @@ extension QuickLogScreenshotTests {
       XCTAssertTrue(settled, "Estimate \(estimate.frame) overlaps the saved banner")
       if !accessibility { XCTAssertEqual(scroll.frame.height, before.height, accuracy: 1) }
     }
-    if outlineRGB != nil {
-      waitForBannerToClear(app)
-    }
+    if markerRGB != nil { waitForBannerToClear(app) }
     for attempt in 0...8 {
       let viewport = scroll.frame.intersection(app.frame)
       let bottom = accessibility ? viewport.maxY : min(viewport.maxY, dockTop(app))
@@ -304,7 +304,7 @@ extension QuickLogScreenshotTests {
         assertEstimateContent(estimate, in: scroll)
         let shot = try capture(
           app, scroll: scroll, named: name, palette: palette,
-          outline: outlineRGB.map { (estimate, $0) })
+          marker: markerRGB.map { (estimate, $0) })
         if !accessibility { try assertEstimateStaysVisibleOnSave(app, estimate: estimate) }
         return shot
       }
@@ -316,16 +316,7 @@ extension QuickLogScreenshotTests {
     XCTFail("\(name) did not show the full estimate")
     return try capture(
       app, scroll: scroll, named: name, palette: palette,
-      outline: outlineRGB.map { (estimate, $0) })
-  }
-
-  @MainActor
-  private func assertEstimateContent(_ estimate: XCUIElement, in scroll: XCUIElement) {
-    XCTAssertTrue(estimate.label.hasPrefix("Next feed estimate: around "))
-    XCTAssertTrue(estimate.label.contains("Every 2 hours 30 minutes, from your setting"))
-    let version = scroll.staticTexts
-      .matching(NSPredicate(format: "label BEGINSWITH %@", "Version "))
-    XCTAssertFalse(version.firstMatch.exists, "Today must not show the app version.")
+      marker: markerRGB.map { (estimate, $0) })
   }
 
   @MainActor

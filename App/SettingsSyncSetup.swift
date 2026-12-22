@@ -8,6 +8,51 @@ final class SettingsSyncSetup {
     didSet { if destination != .account { awaitingSignIn = false } }
   }
   private var awaitingSignIn = false
+  struct Off {
+    let member: CaregiverFlow.LiveMembership
+    let owner: Bool
+  }
+
+  var pending: Off?
+  private(set) var failure: String?
+
+  func resetExit() {
+    pending = nil
+    failure = nil
+  }
+
+  func requestOff(_ flow: CaregiverFlow) async {
+    resetExit()
+    guard let member = flow.liveMembership else { return }
+    if flow.membershipFailure != nil || !hasRole(flow) {
+      await flow.refresh()
+    }
+    guard flow.liveMembership == member, !Task.isCancelled else { return }
+    guard flow.membershipFailure == nil, hasRole(flow) else {
+      failure = "Couldn’t check sharing. Try again."
+      return
+    }
+    pending = Off(member: member, owner: flow.isOwner)
+  }
+
+  private func hasRole(_ flow: CaregiverFlow) -> Bool {
+    switch flow.page {
+    case .owner: flow.isOwner
+    case .joined: !flow.isOwner
+    default: false
+    }
+  }
+
+  func confirmOff(_ item: Off, flow: CaregiverFlow) async {
+    resetExit()
+    guard flow.liveMembership == item.member else { return }
+    await flow.confirm(item.owner ? .end : .leave, enrollment: item.member.join)
+    if flow.liveMembership == item.member {
+      failure =
+        flow.membershipFailure == nil
+        ? "Sharing is still on. Try again." : "Couldn’t check sharing. Try again."
+    }
+  }
 
   func start(_ flow: CaregiverFlow) async {
     switch flow.account.state {

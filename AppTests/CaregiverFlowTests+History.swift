@@ -232,11 +232,13 @@
   }
 
   @MainActor
-  private final class HistoryClient: MembershipClient {
+  final class HistoryClient: MembershipClient {
     let base: any MembershipClient
     var beforeFetch: @MainActor () async throws -> Void = {}
     var failRoster = false
     var calledLeave = false
+    var beforeExit: () throws -> Void = {}
+    var afterExit: @MainActor () async throws -> Void = {}
     var userID: UUID? { base.userID }
 
     init(_ base: any MembershipClient) { self.base = base }
@@ -274,18 +276,39 @@
 
     func leave(logID: UUID, joinID: UUID) async throws {
       calledLeave = true
+      try beforeExit()
       try await base.leave(logID: logID, joinID: joinID)
+      try await afterExit()
     }
 
-    func createLog(displayName: String, caregiverID: UUID) throws -> UUID {
-      throw MembershipError.forbidden
+    func createLog(displayName: String, caregiverID: UUID) async throws -> UUID {
+      try await base.createLog(displayName: displayName, caregiverID: caregiverID)
     }
 
-    func createInvite(logID: UUID) throws -> MembershipInvite { throw MembershipError.forbidden }
-    func removeMember(logID: UUID, userID: UUID, joinID: UUID) throws {
+    func createInvite(logID: UUID) async throws -> MembershipInvite {
+      try await base.createInvite(logID: logID)
+    }
+
+    func removeMember(logID: UUID, userID: UUID, joinID: UUID) async throws {
+      try beforeExit()
+      try await base.removeMember(logID: logID, userID: userID, joinID: joinID)
+      try await afterExit()
+    }
+
+    func endSharing(logID: UUID) async throws {
+      try beforeExit()
+      try await base.endSharing(logID: logID)
+      try await afterExit()
+    }
+
+    func endedPracticeLogs() async throws -> [EndedPracticeLog] {
+      try await base.endedPracticeLogs()
+    }
+
+    func deleteEndedPracticeLog(logID: UUID) throws { throw MembershipError.forbidden }
+    func deleteLog(logID: UUID) throws {
+      Issue.record("An exit must not delete the log")
       throw MembershipError.forbidden
     }
-    func endSharing(logID: UUID) throws { throw MembershipError.forbidden }
-    func deleteLog(logID: UUID) throws { throw MembershipError.forbidden }
   }
 #endif
