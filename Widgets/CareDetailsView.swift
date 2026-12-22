@@ -124,13 +124,18 @@ private struct CareHomeFace: View {
 
   private func heads(showDetails: Bool) -> some View {
     let prefix = small && content.practice ? "Practice. " : ""
-    return HStack(alignment: .firstTextBaseline, spacing: 0) {
-      head(feed, glyph: feedGlyph, active: running, detail: showDetails ? feedDetail : nil)
+    let showDetailLine = showDetails && (feedDetail != nil || diaperDetail != nil)
+    return CareTimesRow {
+      head(feed, glyph: feedGlyph, active: running, detail: showDetailLine ? feedDetail ?? "" : nil)
         .accessibilityElement(children: .ignore).accessibilityLabel(prefix + feedSpeech)
         .accessibilitySortPriority(2)
-      head(diaper, glyph: "glyph-diaper", active: false, detail: showDetails ? diaperDetail : nil)
-        .accessibilityElement(children: .ignore).accessibilityLabel(diaperSpeech)
-        .accessibilitySortPriority(1)
+    } diaper: {
+      head(
+        diaper, glyph: "glyph-diaper", active: false,
+        detail: showDetailLine ? diaperDetail ?? "" : nil
+      )
+      .accessibilityElement(children: .ignore).accessibilityLabel(diaperSpeech)
+      .accessibilitySortPriority(1)
     }
     .privacySensitive()
   }
@@ -144,6 +149,7 @@ private struct CareHomeFace: View {
     return VStack(alignment: .leading, spacing: Grid.tight) {
       CareTimeValue(
         date: date, now: now, active: active, size: size, statusFont: small ? .caption : .headline,
+        wrapsStatus: small,
         suffix: small
           ? nil
           : Text(active ? (timesOnly ? "feed" : "nursing") : "ago")
@@ -159,12 +165,13 @@ private struct CareHomeFace: View {
           .accessibilityHidden(true)
       }
       if let detail {
-        Text(detail).font(.footnote.weight(.medium)).foregroundStyle(palette.textSecondary)
+        Text(detail.isEmpty ? " " : detail)
+          .font(.footnote.weight(.medium)).foregroundStyle(palette.textSecondary)
           .lineLimit(1).minimumScaleFactor(0.7)
           .padding(.leading, inset)
       }
     }
-    .careTimeHalf(clearance: small ? 3 : 8)
+    .padding(.trailing, small ? 3 : 8)
   }
 
   @ViewBuilder private var chart: some View {

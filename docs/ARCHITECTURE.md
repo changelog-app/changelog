@@ -224,6 +224,8 @@ and **Next feed estimate** above the clock (inline) and below it (circular).
 Add **Care times** below the clock.
 Check the glyphs, times, and Care times day line on light and dark wallpapers,
 while locked and before Face ID.
+Care times shares `CareTimesRow` across Home and rectangular Lock Screen.
+Check both glyphs stay fixed and VoiceOver reads full minutes when visible times show hours only.
 Start nursing. Last feed and Next feed estimate show elapsed minutes. Last diaper keeps aging.
 Stop nursing and check that the estimate returns. Turn the estimate off and check “No estimate”.
 No “Updated” line. Tap each widget to open Today.
@@ -254,8 +256,10 @@ The same test captures the 12 faces at a fixed 2:41 PM, plus dense medium
 light and large dark. These `widget-face-*` images supplement SpringBoard evidence.
 Under privacy redaction, check `widget-face-lock-{idle,running,practice}-{light,dark}.png`
 for readable times on synthetic wallpapers. Check feeds above the axis, diapers below,
-and Practice instead of marks. On device, check vibrant contrast on both wallpapers,
-one VoiceOver stop, and the order in which ticks and head glyphs drop at large text sizes.
+and Practice instead of marks. On device, check vibrant contrast on both wallpapers
+and one VoiceOver stop. At xxLarge, ticks can drop; both glyphs stay.
+The same artifact includes `widget-care-times-{short,long}-{light,dark}.png`.
+Each synthetic board shows all four Care times families.
 Check `widget-face-small-redacted-light.png`
 for hidden Home Screen care data.
 Quick log adds 12 fixed-clock captures:

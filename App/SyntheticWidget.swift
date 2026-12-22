@@ -33,8 +33,8 @@
       case .long:
         events = [bottle(1565, 90), CareEvent(date: ago(1565), kind: .diaper(.wet))]
       case .careLong, .careShort:
-        let feed = self == .careLong ? 779 : 7
-        let diaper = self == .careLong ? 779 : 9
+        let feed = self == .careLong ? 779 : 45
+        let diaper = self == .careLong ? 779 : 12
         events = [bottle(feed, 120), CareEvent(date: ago(diaper), kind: .diaper(.wet))]
       case .running, .both, .right:
         events.append(

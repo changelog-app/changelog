@@ -89,10 +89,9 @@ Glyph, hero, caption, centred as one stack:
 
 <img src="mockups/lock-screen/lock-screen-rectangular.png" width="300">
 
-1. **Head row,** 22 tall:
-   - Leading: `glyph-nurse` 14, 5 gap, hero at 19 ("2h 05m"). Running: Stop chip 15, "12m".
-   - Trailing: `glyph-diaper` 16, 5 gap, "45m".
-   - No "ago": the line under it shows the past.
+1. **Head row,** at least 22 pt tall. Two equal leading-aligned halves; feed first, diaper at the midpoint.
+   - Each half reserves 16 pt for the glyph, a 5 pt gap, and 4 pt trailing clearance. Centre the 14 pt feed glyph or 15 pt running disc in its slot.
+   - Start at 19 pt for digits, without "ago". Shrink together to 78%, then floor to whole hours if needed. Keep both glyphs.
 2. **Day line,** 160 × 36, anchored to the bottom.
 
 **Lock Screen day line** (widgets §4, reduced):
@@ -156,12 +155,12 @@ Inline durations use compact units (owner chat, 2026-12-21). Circular hero glyph
   - Last feed: "Last feed, 2 hours 5 minutes ago." Running: "Feed in progress, 12 minutes."
   - Last diaper: "Last diaper, 45 minutes ago."
   - Next feed estimate: "Next feed estimate: around 3:36 PM." None: "No next feed estimate."
-  - Care times: "Last feed 2 hours 5 minutes ago. Last diaper 45 minutes ago. Last 12 hours: 5 feeds and 5 diapers."
+  - Care times: "Last feed, 2 hours 5 minutes ago. Last diaper, 45 minutes ago. Last 12 hours: 5 feeds and 5 diapers."
   - Never read the hero string. Spell durations.
 - **Colour never carries meaning:** the glyph and lane say feed or diaper; dashes say estimate.
 - **Dynamic Type:** cap at `.xxLarge`, as widgets §11. `ViewThatFits` drop order:
   - Circular: the caption, then the glyph.
-  - Rectangular: hour ticks, then the head glyphs.
+  - Rectangular: hour ticks can drop. Head glyphs stay. Status text shrinks on one line.
 - **Contrast:** the system sets vibrant contrast. Check `.secondary` dots and dashes on a light and a dark wallpaper on device.
 
 ## 10. Data

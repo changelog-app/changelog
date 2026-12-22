@@ -323,20 +323,18 @@ extract() {
     if ! shots="$(jq -er '
       [.[] | select(.testIdentifier | endswith("WidgetScreenshotTests/testLockWidgetFaces()"))
        | .attachments[]
-       | (.suggestedHumanReadableName | capture("^(?<name>widget-face-lock-(feed|diaper|estimate)-(circular|inline)-(idle|running|around|no-estimate)-(light|dark|night|ax5)|widget-care-times-(small|medium|large|rectangular)-(careShort|careLong)-(light|dark))(?:_[^/]+\\.png|\\.png)?$")) as $shot
+       | (.suggestedHumanReadableName | capture("^(?<name>widget-face-lock-(feed|diaper|estimate)-(circular|inline)-(idle|running|around|no-estimate)-(light|dark|night|ax5)|widget-care-times-(short|long)-(light|dark))(?:_[^/]+\\.png|\\.png)?$")) as $shot
        | $shot + {file: .exportedFileName}]
       | sort_by(.name)
       | select(map(.name) == ([("feed", "diaper", "estimate") as $kind | ("circular", "inline") as $family
           | (if $kind == "estimate" then "around", "no-estimate" else "idle", "running" end) as $state
           | ("light", "dark") | "widget-face-lock-\($kind)-\($family)-\($state)-\(.)"]
           + ["widget-face-lock-feed-inline-idle-night", "widget-face-lock-feed-inline-idle-ax5"]
-          + [("small", "medium", "large", "rectangular") as $size
-             | ("careShort", "careLong") as $state
-             | ("light", "dark") | "widget-care-times-\($size)-\($state)-\(.)"]
+          + [("short", "long") as $state | ("light", "dark") | "widget-care-times-\($state)-\(.)"]
           | sort))
       | .[] | [.name, .file] | @tsv
     ' "$source/manifest.json")"; then
-      echo "::error::Widget evidence blocked: need 26 Lock Screen and 16 Care times face PNGs."
+      echo "::error::Widget evidence blocked: need 26 Lock Screen face PNGs and four Care times boards."
       exit 1
     fi
     copy "$source" "$shots"

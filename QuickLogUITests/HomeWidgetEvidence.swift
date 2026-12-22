@@ -7,38 +7,101 @@ private struct HomeWidgetFailure: Error, CustomStringConvertible {
 
 @MainActor
 extension XCTestCase {
-  func captureCareTimeHeads(in app: XCUIApplication) {
+  func captureCareTimeHeads(in app: XCUIApplication) throws {
     for mode in ["light", "dark"] {
       for (state, feed, diaper) in [
-        ("careShort", "7 minutes ago", "9 minutes ago"),
-        ("careLong", "12 hours 59 minutes ago", "12 hours 59 minutes ago"),
+        ("short", "45 minutes ago", "12 minutes ago"),
+        ("long", "12 hours 59 minutes ago", "12 hours 59 minutes ago"),
       ] {
-        app.terminate()
-        app.launchArguments =
-          ["-qaJournal", UUID().uuidString, "-AppleLocale", "en_US", "-AppleLanguages", "(en)"]
-          + widgetFaceArguments(state, mode: mode)
-        app.launch()
+        launchCareTimesBoard(app, state: state, mode: mode)
         for size in ["small", "medium", "large", "rectangular"] {
-          let id = size == "rectangular" ? "widget-lock-\(state)" : "widget-\(size)"
-          let face = app.descendants(matching: .any).matching(identifier: id).firstMatch
-          guard face.waitForExistence(timeout: 30) else {
-            XCTFail("Missing \(id) in \(mode)")
-            continue
-          }
+          let face = careTimesElement(app, size)
           let labels =
             [face.label] + face.descendants(matching: .any).allElementsBoundByIndex.map(\.label)
           XCTAssertTrue(
-            labels.contains { $0.contains("Last feed") && $0.contains(feed) }, "\(id): \(labels)")
+            labels.contains { $0.contains("Last feed") && $0.contains(feed) }, "\(size): \(labels)")
           XCTAssertTrue(
             labels.contains { $0.contains("Last diaper") && $0.contains(diaper) },
-            "\(id): \(labels)")
-          let attachment = XCTAttachment(screenshot: face.screenshot())
-          attachment.name = "widget-care-times-\(size)-\(state)-\(mode)"
-          attachment.lifetime = .keepAlways
-          add(attachment)
+            "\(size): \(labels)")
         }
+        let board = careTimesElement(app, "board")
+        let attachment = XCTAttachment(screenshot: board.screenshot())
+        attachment.name = "widget-care-times-\(state)-\(mode)"
+        attachment.lifetime = .keepAlways
+        add(attachment)
       }
     }
+    try checkCareTimesFit(in: app)
+  }
+
+  private func launchCareTimesBoard(_ app: XCUIApplication, state: String, mode: String) {
+    app.terminate()
+    app.launchArguments =
+      ["-qaJournal", UUID().uuidString, "-AppleLocale", "en_US", "-AppleLanguages", "(en)"]
+      + widgetFaceArguments("idle", mode: mode) + ["-qaCareTimesBoard", state]
+    app.launch()
+  }
+
+  private func careTimesElement(_ app: XCUIApplication, _ id: String) -> XCUIElement {
+    let element = app.descendants(matching: .any)
+      .matching(identifier: "care-times-\(id)").firstMatch
+    XCTAssertTrue(element.waitForExistence(timeout: 30), id)
+    return element
+  }
+
+  private func checkCareTimesFit(in app: XCUIApplication) throws {
+    launchCareTimesBoard(app, state: "fit", mode: "light")
+    var widths: [String: CGFloat] = [:]
+    for (id, feed, diaper) in [
+      ("full", "12h59m", "45m"), ("scaled", "12h59m", "45m"), ("hours", "12h", "45m"),
+      ("swapped", "45m", "12h"), ("status", "justnow", "notlogged"),
+    ] {
+      let face = careTimesElement(app, id)
+      let image = try XCTUnwrap(face.screenshot().image.cgImage)
+      let scale = CGFloat(image.width) / face.frame.width
+      let half = CGFloat(image.width) / 2
+      for (column, expected) in [(0, feed), (1, diaper)] {
+        let left = CGFloat(column) * half
+        let glyph = CGRect(x: left, y: 0, width: 16 * scale, height: 28 * scale).integral
+        try checkCareTimesGlyph(image, in: glyph, id: "\(id) column \(column)")
+        let value = CGRect(
+          x: left + 20 * scale, y: 0, width: half - 20 * scale, height: 28 * scale
+        ).integral
+        let (text, width) = try careTimesText(image, in: value)
+        XCTAssertEqual(text, expected, "\(id) column \(column)")
+        if column == 0 { widths[id] = width }
+      }
+      if id == "hours" || id == "swapped" {
+        let label = id == "hours" ? "Last feed" : "Last diaper"
+        XCTAssertTrue(face.label.contains("\(label), 12 hours 59 minutes ago."), face.label)
+      }
+    }
+    XCTAssertGreaterThan(try XCTUnwrap(widths["full"]), try XCTUnwrap(widths["scaled"]))
+  }
+
+  private func checkCareTimesGlyph(_ image: CGImage, in rect: CGRect, id: String) throws {
+    let glyph = try XCTUnwrap(image.cropping(to: rect))
+    var pixels = [UInt8](repeating: 0, count: 16 * 28)
+    let ink = try pixels.withUnsafeMutableBytes { bytes in
+      let context = try XCTUnwrap(
+        CGContext(
+          data: bytes.baseAddress, width: 16, height: 28, bitsPerComponent: 8, bytesPerRow: 16,
+          space: CGColorSpaceCreateDeviceGray(), bitmapInfo: CGImageAlphaInfo.none.rawValue))
+      context.draw(glyph, in: CGRect(x: 0, y: 0, width: 16, height: 28))
+      return bytes.filter { $0 < 96 }.count
+    }
+    XCTAssertGreaterThan(ink, 8, id)
+  }
+
+  private func careTimesText(_ image: CGImage, in rect: CGRect) throws -> (String, CGFloat) {
+    let value = try XCTUnwrap(image.cropping(to: rect))
+    let request = VNRecognizeTextRequest()
+    request.usesLanguageCorrection = false
+    try VNImageRequestHandler(cgImage: value).perform([request])
+    let lines = request.results ?? []
+    let text = lines.compactMap { $0.topCandidates(1).first?.string }.joined()
+    let bounds = lines.map(\.boundingBox).reduce(CGRect.null) { $0.union($1) }
+    return (text.lowercased().filter { !$0.isWhitespace }, bounds.width * rect.width)
   }
 
   func renderedText(in element: XCUIElement) throws -> String {

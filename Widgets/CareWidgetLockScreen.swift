@@ -39,10 +39,11 @@ struct CareWidgetLockScreen: View {
   }
 
   private var heads: some View {
-    HStack(alignment: .firstTextBaseline, spacing: 0) {
+    CareTimesRow {
       head(feed, active: running != nil) {
         feedGlyph
       }
+    } diaper: {
       head(diaper, active: false) {
         CareGlyph(name: "glyph-diaper", size: 16)
       }
@@ -59,7 +60,7 @@ struct CareWidgetLockScreen: View {
     .overlay(alignment: .leading) {
       glyph().frame(width: 16).accessibilityHidden(true)
     }
-    .careTimeHalf(clearance: 4)
+    .padding(.trailing, 4)
   }
 
   private var dayLine: some View {
@@ -97,11 +98,16 @@ struct CareWidgetLockScreen: View {
     let hours = minutes / 60
     let remainder = minutes % 60
     let parts = [
-      hours > 0 ? quantity(hours, "hour") : nil,
-      hours == 0 || remainder > 0 ? quantity(remainder, "minute") : nil,
+      hours > 0 ? duration(hours, unit: .hours) : nil,
+      hours == 0 || remainder > 0 ? duration(remainder, unit: .minutes) : nil,
     ]
     let duration = parts.compactMap { $0 }.joined(separator: " ")
     return active ? duration : "\(duration) ago"
+  }
+
+  private func duration(_ count: Int, unit: UnitDuration) -> String {
+    Measurement(value: Double(count), unit: unit).formatted(
+      .measurement(width: .wide, usage: .asProvided))
   }
 
   private func quantity(_ count: Int, _ unit: String) -> String {
@@ -113,99 +119,16 @@ struct CareWidgetLockScreen: View {
     if content.unavailable { return prefix + "Unavailable." }
     let feedSpeech =
       if running == nil {
-        "Last feed \(elapsed(feed))"
+        "Last feed, \(elapsed(feed))"
       } else {
         "Feed in progress, \(elapsed(running, active: true))"
       }
-    let times = "\(feedSpeech). Last diaper \(elapsed(diaper))."
+    let times = "\(feedSpeech). Last diaper, \(elapsed(diaper))."
     guard !content.practice else { return prefix + times }
     let lanes = DayLineWindow.lanes(marks)
     let past = DayLineWindow(now: now).start...now
     let feeds = lanes.feeds.count + (running.map(past.contains) == true ? 1 : 0)
     let counts = "\(quantity(feeds, "feed")) and \(quantity(lanes.diapers.count, "diaper"))"
     return "\(times) Last 12 hours: \(counts)."
-  }
-}
-
-extension View {
-  func careTimeHalf(clearance: CGFloat) -> some View {
-    padding(.trailing, clearance)
-      .frame(minWidth: 0, maxWidth: .infinity, alignment: .leading)
-  }
-}
-
-struct CareTimeValue: View {
-  let date: Date?
-  let now: Date
-  let active: Bool
-  let size: CGFloat
-  let statusFont: Font
-  var suffix: Text?
-
-  var body: some View {
-    Group {
-      if let date, date <= now {
-        let value = DayLineWindow.hero(since: date, now: now, running: active)
-        if value == "just now" {
-          Text("just now").font(statusFont)
-        } else {
-          duration(value)
-        }
-      } else if let date {
-        Text(date, format: .dateTime.hour().minute()).font(statusFont)
-      } else {
-        Text("Not logged").font(statusFont)
-      }
-    }
-    .minimumScaleFactor(0.78)
-  }
-
-  private func duration(_ value: String) -> some View {
-    let parts = value.split(separator: " ")
-    let first = part(parts[0])
-    let full = parts.count == 2 ? Text("\(first) \(part(parts[1]))") : first
-    return ViewThatFits(in: .horizontal) {
-      if let suffix {
-        Text("\(full) \(suffix)")
-      }
-      if parts.count == 2 {
-        CareTimeScaleFloor { full }
-      }
-      // Keep even unusually large whole-hour values intact.
-      first
-        .minimumScaleFactor(parts[0].hasSuffix("h") ? 0.1 : 0.78)
-    }
-    .font(.system(size: size, weight: .bold, design: .rounded))
-    .lineLimit(1)
-  }
-
-  private func part(_ value: Substring) -> Text {
-    let unit = Text(String(value.suffix(1)))
-      .font(.system(size: size * Pebble.Widget.hero.unitScale, weight: .bold, design: .rounded))
-    return Text("\(String(value.dropLast()))\(unit)")
-  }
-}
-
-// ViewThatFits checks ideal width before Text can scale. Offer the scale floor as
-// the fit width, but lay out the original Text with the actual available width.
-private struct CareTimeScaleFloor: Layout {
-  func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
-    let ideal = subviews[0].sizeThatFits(.unspecified)
-    let width = min(proposal.width ?? ceil(ideal.width * 0.78), ideal.width)
-    let fitted = subviews[0].sizeThatFits(ProposedViewSize(width: width, height: proposal.height))
-    return CGSize(width: width, height: fitted.height)
-  }
-
-  func placeSubviews(
-    in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()
-  ) {
-    subviews[0].place(at: bounds.origin, proposal: ProposedViewSize(bounds.size))
-  }
-
-  func explicitAlignment(
-    of guide: VerticalAlignment, in bounds: CGRect, proposal: ProposedViewSize,
-    subviews: Subviews, cache: inout ()
-  ) -> CGFloat? {
-    subviews[0].dimensions(in: ProposedViewSize(bounds.size))[guide]
   }
 }

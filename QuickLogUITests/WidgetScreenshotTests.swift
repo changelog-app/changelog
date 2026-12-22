@@ -69,7 +69,7 @@ final class WidgetScreenshotTests: XCTestCase {
       ProcessInfo.processInfo.environment["WIDGET_FACES"] == "1", "Run by ci-ios.sh screens.")
     continueAfterFailure = false
     let app = XCUIApplication()
-    captureCareTimeHeads(in: app)
+    try captureCareTimeHeads(in: app)
     var mismatches: [String] = []
     for mode in ["light", "dark", "night", "ax5"] {
       let allCaptures = mode == "light" || mode == "dark"
@@ -129,8 +129,8 @@ extension WidgetScreenshotTests {
         let face = element("widget-lock-\(state)", in: app)
         XCTAssertTrue(face.waitForExistence(timeout: Self.busyTimeout))
         let feed =
-          state == "running" ? "Feed in progress, 12 minutes" : "Last feed 2 hours 5 minutes ago"
-        let times = "\(feed). Last diaper 45 minutes ago."
+          state == "running" ? "Feed in progress, 12 minutes" : "Last feed, 2 hours 5 minutes ago"
+        let times = "\(feed). Last diaper, 45 minutes ago."
         let feeds = state == "running" ? 6 : 5
         let history = "Last 12 hours: \(feeds) feeds and 5 diapers."
         let expected = state == "practice" ? "Practice. \(times)" : "\(times) \(history)"
