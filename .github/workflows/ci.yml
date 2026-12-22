@@ -178,9 +178,9 @@ jobs:
   # Two macOS shards run in parallel; required `ci-ios` passes only when both did (ruleset unchanged).
   ci-ios-test:
     name: ci-ios-test
-    # Owner test-time plan A (coordinator 2026-12-19): PR rounds capture light + night of the areas their paths touch,
-    # this shard's share (scripts/ci_paths.py `shares`). Owner 2026-12-20: merge groups compile only; every area and mode runs in the main full suite (dispatch
-    # `suite: full`), never per merge. Owner 2026-12-15: no TRIGGERS path → skip (PR, merge group).
+    # PR rounds: light + dark of this shard's touched areas (scripts/ci_paths.py `shares`). Main full suite:
+    # all light/AX plus this shard's dark share. Merge groups compile only (owner 2026-12-20).
+    # Owner 2026-12-15: no TRIGGERS path → skip (PR, merge group).
     needs: [paths]
     if: ${{ !cancelled() && needs.paths.outputs.skip != 'true' && needs.paths.outputs.core != 'failed' && (github.ref != 'refs/heads/main' || (github.event_name == 'workflow_dispatch' && inputs.suite == 'full')) }}
     concurrency:
@@ -193,7 +193,7 @@ jobs:
     # Room for one retry of the longest capture (testSyntheticQuickLog 1105 s): #398 run 50202990888 hit 60:00 in a
     # passing Night retry, so the whole round was lost (a timeout costs the full job plus a re-run). Per-area tests:
     # every area took 63 min (#491 run 50627281217) and timed out at 75 (run 50644016586); the full suite runs them all.
-    # Full suite: every area on this shard, 67–75 min clean; run 50679067605 hit 90 with three retries (one a 414 s
+    # Before #578: every area on this shard, 67–75 min clean; run 50679067605 hit 90 with three retries (one a 414 s
     # post-boot stall). PR rounds since 12-20: p50 53, p90 63, max 73.4 min (52 green), so 75 left no room for a slow
     # runner; 90 does.
     timeout-minutes: ${{ inputs.suite == 'full' && 110 || 90 }}
@@ -253,8 +253,8 @@ jobs:
   ci-ios-screens:
     name: ci-ios-screens
     # Owner test-time plan A (coordinator 2026-12-19): PR rounds run this shard for its area share (scripts/ci_paths.py
-    # `shares`) or a WIDGETS path: areas first, then widgets (night-AX, dark, Increase Contrast warm the simulator when no
-    # area ran). Main full suite: night-AX, dark, then widgets; no contrast (owner, #79 comment 7904776029). Never on
+    # `shares`) or a WIDGETS path: areas first, then widgets (dark-AX, screens share dark, Increase Contrast warm the
+    # simulator when no area ran). Main full suite: dark-AX, screens share dark, then widgets; no contrast (owner, #79 comment 7904776029). Never on
     # merge groups.
     needs: [paths]
     if: ${{ !cancelled() && ((github.event_name == 'pull_request' && needs.paths.outputs.skip != 'true' && needs.paths.outputs.core != 'failed' && needs.paths.outputs.screens != 'false') || (github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main' && inputs.suite == 'full')) }}
@@ -631,7 +631,7 @@ jobs:
             -sdk iphonesimulator -configuration Debug -derivedDataPath "$RUNNER_TEMP/derived" -jobs 2 \
             CODE_SIGNING_ALLOWED=NO build | tee "$RUNNER_TEMP/simulator-build.log"
           # Tripwire: a cache that skipped a repo target would silently drop it from CodeQL.
-          for target in Changelog ChangelogWidgets ChangelogControls Core; do
+          for target in Changelog ChangelogWidgets Core; do
             grep -qE "^SwiftCompile normal [a-z0-9_]+ .*\(in target '$target'" "$RUNNER_TEMP/simulator-build.log" ||
               { echo "::error::$target compiled no Swift file in this build."; exit 1; }
           done
@@ -730,7 +730,7 @@ jobs:
     # Owner 2026-12-18 Mac budget: nightly on main tip with `build`; backstop for PRs that skip ci-ios-screens.
     # Coordinator 2026-12-18 (option B): one 60-min tour stopped before its modes (run 50419238343: build 13 +
     # shipped 31 + tab titles 15 min); this part runs the light tour. Coordinator 2026-12-19: one
-    # job per mode; dark and night paused (.github/factory/qa-tour.json).
+    # job per mode; dark paused (.github/factory/qa-tour.json).
     needs: release-gate
     if: ${{ !cancelled() && needs.release-gate.outputs.qa_tour_light == 'true' }}
     concurrency:
@@ -769,7 +769,7 @@ jobs:
     # Owner 2026-12-18 Mac budget: nightly on main tip with `build`; backstop for PRs that skip ci-ios-screens.
     # Coordinator 2026-12-18 (option B): one 60-min tour stopped before its modes (run 50419238343: build 13 +
     # shipped 31 + tab titles 15 min); this part runs the AX5 tour. Coordinator 2026-12-19: one
-    # job per mode; dark and night paused (.github/factory/qa-tour.json).
+    # job per mode; dark paused (.github/factory/qa-tour.json).
     needs: release-gate
     if: ${{ !cancelled() && needs.release-gate.outputs.qa_tour_ax5 == 'true' }}
     concurrency:

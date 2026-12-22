@@ -14,8 +14,12 @@ scaled up).
 - UI follows [`docs/design/pebble-spec.md`](../design/pebble-spec.md);
   values in `pebble-tokens.json` are the source of truth. Mockups, grain
   tiles and glyphs live beside it.
-- Three palettes: light (depth + grain), dark (depth), night (flat amber on
-  black, app-owned, automatic 10 PM–6 AM).
+- Amendment 2026-12-22 ([owner answer #578](https://github.com/changelog-app/changelog/issues/578#issuecomment-7951241700)):
+  retain the local 10 PM to 6 AM schedule for low-light use. On light iPhones,
+  switch automatically to existing dark colors at 10 PM and back at 6 AM.
+  Dark iPhones stay dark. Two palettes: light (depth + grain), dark (depth).
+  No appearance setting. Retire #263's amber tabs and still digits at night.
+  Reduce Motion still stops digit animation.
 - App icon: `AppIcon` single-size 1024 set with default (RGB, no alpha),
   dark and tinted appearances. Sources: `docs/design/icon/` (SVG, layers,
   board).
@@ -29,8 +33,8 @@ pumping timers may run concurrently →
 Mockups and previews use synthetic data only ("Partner" placeholder).
 
 Coordinator QA decision, 2026-12-15 ([#263](https://github.com/changelog-app/changelog/issues/263)):
-pin Today’s timer controls at AX sizes, scale its glyphs, reserve banner
-space, and keep night tabs amber and timer digits still. See Pebble
+pin Today’s timer controls at AX sizes, scale its glyphs and reserve banner
+space. See Pebble
 spec §§8, 11, 12 and 15. Owner can override in
 [#79](https://github.com/changelog-app/changelog/issues/79).
 

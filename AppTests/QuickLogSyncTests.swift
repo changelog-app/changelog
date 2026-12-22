@@ -144,8 +144,7 @@ extension QuickLogSyncTests {
     let widgetCalls = Mutex(0)
     let widget = SnapshotPublisher(
       write: { _ in widgetCalls.withLock { $0 += 1 } },
-      reload: { widgetCalls.withLock { $0 += 1 } },
-      publishNursingRunning: { _ in widgetCalls.withLock { $0 += 1 } })
+      reload: { widgetCalls.withLock { $0 += 1 } })
     let store = QuickLogStore(source: .practice(session), widgetPublisher: widget)
     #expect(store.aggregateSyncStatus == nil)
     await store.refresh()
@@ -216,11 +215,9 @@ extension QuickLogSyncTests {
     defer { try? FileManager.default.removeItem(at: directory) }
     let snapshots = Mutex([WidgetSnapshot]())
     let reloads = Mutex(0)
-    let running = Mutex([Bool]())
     let widget = SnapshotPublisher(
       write: { snapshot in snapshots.withLock { $0.append(snapshot) } },
-      reload: { reloads.withLock { $0 += 1 } },
-      publishNursingRunning: { value in running.withLock { $0.append(value) } })
+      reload: { reloads.withLock { $0 += 1 } })
 
     let local = Journal(url: directory.appending(path: "local/events.jsonl"))
     let feed = CareEvent(kind: .bottle(amount: nil))
@@ -252,7 +249,6 @@ extension QuickLogSyncTests {
     #expect(store.syncStatus(for: start.id) == .synced)
     #expect(snapshots.withLock { $0 } == [original])
     #expect(reloads.withLock { $0 } == 1)
-    #expect(running.withLock { $0 } == [false])
   }
 
   @Test func secondSaveCanFinishWhileFirstUploadIsInFlight() async throws {

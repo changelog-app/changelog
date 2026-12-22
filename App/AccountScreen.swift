@@ -215,7 +215,7 @@ struct AccountScreen: View {
       if case .signIn = action { await onSignIn?(notice == nil && account.state == .signedIn) }
       busy = false
       busyLabel = nil
-      withAnimation(mode.isStill(reduceMotion: reduceMotion) ? nil : .easeOut(duration: 0.2)) {
+      withAnimation(reduceMotion ? nil : .easeOut(duration: 0.2)) {
         result = notice
       }
       AccessibilityNotification.Announcement(notice?.message ?? "Signed in with Apple.").post()

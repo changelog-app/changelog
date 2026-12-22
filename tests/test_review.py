@@ -131,8 +131,8 @@ class ReviewTests(unittest.TestCase):
         self.assertTrue(text.endswith(f"partial=false\nscreenshots_url={SCREENSHOTS_URL}\n"))
         self.assertNotIn(SCREENSHOTS_URL, text.split("screenshots_url=", 1)[0])
         self.assertIn("screenshots artifact (found by the factory in this PR's CI): present", text)
-        # Owner 2026-12-18 Mac budget: one artifact = the screens shard skipped by design (no changed path draws).
-        self.assertIn("present; the factory links it under your verdict. Light and night captures only", text)
+        self.assertIn("present; the factory links it under your verdict. Only one shard had captures.", text)
+        self.assertIn("Expect light and dark for selected areas", text)
         self.assertIn("Published plan:\n\nFactory plan (v1)\nShow dark mode.", text)
         # #228: a written owner answer goes beyond the plan's options; the critic must not call it scope drift.
         self.assertIn("Owner decision on the plan (overrides its options):\n\nRecorded your answer (2026-01-04T00:00:00Z):"

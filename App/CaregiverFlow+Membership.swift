@@ -37,37 +37,58 @@ extension CaregiverFlow {
     }
   }
 
+  @discardableResult
+  func requestChoice(
+    _ scope: Scope, _ saved: CaregiverMembershipRecord, _ latest: JoinSummary
+  ) throws -> CaregiverMembershipRecord {
+    try check(scope)
+    var value = saved
+    value.choice = nil
+    value.summary = nil
+    value.completed = false
+    try scope.file.write(value)
+    message = "Your entries have changed. Check the count and dates before choosing."
+    eligibleMembership = nil
+    record = value
+    page = .choice(latest)
+    return value
+  }
+
   func choose(_ choice: JoinChoice) async {
     await run("Couldn’t finish joining. Your entries are safe on this iPhone.") {
       let scope = try self.scope()
       let journal = try self.selectedJournal()
-      switch self.page {
-      case .choice(let shown):
-        let latest = try await journal.joinSummary()
-        try self.check(scope)
-        if latest != shown {
-          self.page = .choice(latest)
-          self.message = "Your entries have changed. Check the count before choosing."
-          return
-        }
-      case .resuming(let saved) where saved == choice: break
-      default: throw MembershipError.forbidden
-      }
       guard var record = try scope.file.read(), record.logID == self.record?.logID,
         record.joinID == self.record?.joinID,
         !record.completed, record.choice == nil || record.choice == choice
       else { throw MembershipError.forbidden }
-      let status = try await scope.client.membership(logID: record.logID)
-      guard status == .active || status == .owner else { throw MembershipError.forbidden }
-      try self.check(scope)
-      self.membershipFailure = nil
-      record.choice = choice
-      try scope.file.write(record)
-      self.record = record
-      self.page = .resuming(choice)
-      let lines = try await self.joinLines(scope, record, journal)
-      let conflicts = try await journal.finishJoin(
-        logID: record.logID, joinID: record.joinID, choice: choice, lines: lines)
+      switch self.page {
+      case .choice(let shown): record.summary = shown
+      case .resuming(let saved) where saved == choice: break
+      default: throw MembershipError.forbidden
+      }
+      let conflicts: Int?
+      do {
+        try await journal.checkJoinHistory(
+          logID: record.logID, joinID: record.joinID, summary: record.summary)
+        try self.check(scope)
+        let status = try await scope.client.membership(logID: record.logID)
+        guard status == .active || status == .owner else { throw MembershipError.forbidden }
+        try self.check(scope)
+        self.isOwner = status == .owner
+        self.membershipFailure = nil
+        record.choice = choice
+        try scope.file.write(record)
+        self.record = record
+        self.page = .resuming(choice)
+        let lines = try await self.joinLines(scope, record, journal)
+        conflicts = try await journal.finishJoin(
+          logID: record.logID, joinID: record.joinID, choice: choice, summary: record.summary,
+          lines: lines)
+      } catch let change as JoinHistoryChanged {
+        try self.requestChoice(scope, record, change.latest)
+        return
+      }
       try self.check(scope)
       record.completed = true
       try scope.file.write(record)
@@ -75,7 +96,7 @@ extension CaregiverFlow {
       self.enableSync(scope, record)
       if SyncPolicy.realDataEnabled { await self.refreshJournal() }
       try self.check(scope)
-      if status == .owner {
+      if self.isOwner {
         self.page = .owner
       } else {
         let summary = try await journal.joinSummary()
@@ -84,6 +105,18 @@ extension CaregiverFlow {
       }
       try await self.refreshRoster(scope, record)
     }
+  }
+}
+
+extension CaregiverFlow {
+  func verifyEnded(_ scope: Scope, _ old: CaregiverMembershipRecord) async throws {
+    let status = try await scope.client.membership(logID: old.logID)
+    try check(scope)
+    if status == .none { return }
+    guard status == .active || status == .owner else { throw MembershipError.unavailable }
+    let active = try await scope.client.roster(logID: old.logID)
+    guard let join = active.first(where: { $0.id == scope.user })?.joinID, join != old.joinID
+    else { throw MembershipError.unavailable }
   }
 
   func confirm(_ action: Exit, enrollment: UUID) async {
@@ -169,29 +202,35 @@ extension CaregiverFlow {
         return
       }
       roster = nil
-      if case MembershipError.forbidden = error {
-        if busy {
-          try await endSharing(scope, old)
-        } else {
-          await run("Couldn’t finish ending sharing. Refresh to try again.") {
-            try await self.endSharing(scope, old)
-          }
-        }
-      }
+      if case MembershipError.forbidden = error { try await endFromRoster(scope, old) }
       return
     }
     try check(scope)
     guard revision == start, record == old, endedMembership != binding(scope, old) else { return }
     membershipFailure = nil
-    guard active.contains(where: { $0.id == scope.user && $0.joinID == old.joinID }) else {
+    guard let join = active.first(where: { $0.id == scope.user })?.joinID else {
       roster = nil
       invite = nil
       eligibleMembership = nil
       page = .opening
       return
     }
+    guard join == old.joinID else {
+      try await endFromRoster(scope, old)
+      return
+    }
     if active.contains(where: { !$0.isSelf && roster?.contains($0) != true }) { invite = nil }
     roster = active
+  }
+
+  private func endFromRoster(_ scope: Scope, _ old: CaregiverMembershipRecord) async throws {
+    if busy {
+      try await endSharing(scope, old)
+    } else {
+      await run("Couldn’t finish ending sharing. Refresh to try again.") {
+        try await self.endSharing(scope, old)
+      }
+    }
   }
 
   func checkMembership() async {

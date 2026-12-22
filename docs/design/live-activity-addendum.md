@@ -12,15 +12,15 @@ and [Settings §3](settings-addendum.md#3-layout). No change to Lock Screen widg
 | Expanded, compact and minimal Island, switch confirmation, Lock Screen AX5 | [Light](mockups/live-activity/r1/island-ax-light.png) | [Dark](mockups/live-activity/r1/island-ax-dark.png) |
 
 Each board compares independent states at phone scale. Headings outside the trays and cards are annotations.
-Display uses the approved Settings screen crops because the CI baseline was unavailable.
+Round 1 shows the former Display tray. [Bands](flat-addendum.md#decisions) supersedes its placement and styling.
 
 ## A. Settings
 
-**Recommend one switch per device.** Put “Live Activity” below Night palette in Display.
-Use `SettingsRow`, a `platter.filled.top.iphone` chip, the inset divider and `PebbleSwitchStyle` (Settings §§4–5).
+**Recommend one switch per device.** Put “Live Activity” after Time shortcuts in Customize, before Units.
+Use the flat `SettingsRow`, `platter.filled.top.iphone` and `PebbleSwitchStyle` (Settings §§4–5).
 Keep the switch on for new and existing installs. Respect the system Live Activities setting.
 Off dismisses every running timer activity and prevents new ones, including remote starts.
-It never stops a feed or pump. On allows the next start. Keep the preference independent of Night palette.
+It never stops a feed or pump. On allows the next start. Follow iPhone appearance.
 
 ## B. Lock Screen
 

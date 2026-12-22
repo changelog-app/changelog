@@ -14,19 +14,10 @@ from xml.parsers.expat import ExpatError
 
 BUNDLE_ID = "com.kivarsha.changelog"
 APP_GROUP = "group.com.kivarsha.changelog"
-CONTROLS = "ChangelogControls.appex"
-CONTROLS_ID = "com.kivarsha.changelog.controls"
-CONTROLS_GROUP_HINT = f"Enable the App Groups capability for App ID {CONTROLS_ID} and assign {APP_GROUP}"
 
 
 def stop(reason):
     sys.exit(f"::error::{reason}. Upload stopped.")
-
-
-def check_controls_group_error(log):
-    if (re.search(rf"{re.escape(CONTROLS_ID)}(?![\w.-])|{re.escape(CONTROLS)}", log, re.I)
-            and re.search(r"App Groups?\b|com\.apple\.security\.application-groups\b", log, re.I)):
-        stop(CONTROLS_GROUP_HINT)
 
 
 def sync_settings():
@@ -110,8 +101,7 @@ def check_signature(bundle, *, push=False, apple=False):
         stop(f"Cannot read signature for {bundle.name}")
     entitlements = plistlib.loads(result.stdout)
     if entitlements.get("com.apple.security.application-groups") != [APP_GROUP]:
-        hint = f". {CONTROLS_GROUP_HINT}" if bundle.name == CONTROLS else ""
-        stop(f"{bundle.name} lacks the expected App Group{hint}")
+        stop(f"{bundle.name} lacks the expected App Group")
     if push and entitlements.get("aps-environment") != "production":
         stop(f"{bundle.name} lacks production push")
     entitlement = "com.apple.developer.applesignin"
@@ -126,10 +116,8 @@ def upload(ipa, payload):
     check_signature(app, push=True, apple=True)
     widget = app / "PlugIns/ChangelogWidgets.appex"
     check_signature(widget, push=True)
-    controls = app / "PlugIns" / CONTROLS
-    check_signature(controls)
     for extension in (app / "PlugIns").glob("*.appex"):
-        if extension not in (widget, controls):
+        if extension != widget:
             check_signature(extension)
 
     with (app / "Info.plist").open("rb") as file:
@@ -147,9 +135,8 @@ def upload(ipa, payload):
         "--apple-id", os.environ["ASC_APP_ID"], "--bundle-id", bundle,
         "--bundle-version", build, "--bundle-short-version-string", version,
         "--api-key", os.environ["ASC_KEY_ID"], "--api-issuer", os.environ["ASC_ISSUER_ID"],
-    ], stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, errors="replace")
+    ], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
     if result.returncode:
-        check_controls_group_error(result.stdout)
         stop(f"altool failed with exit code {result.returncode}")
 
 
@@ -159,8 +146,6 @@ if __name__ == "__main__":
             write_config()
         elif len(sys.argv) == 3 and sys.argv[1] == "app-id":
             print(app_id(sys.argv[2]))
-        elif sys.argv[1:] == ["export-error"]:
-            check_controls_group_error(sys.stdin.read())
         elif len(sys.argv) == 4 and sys.argv[1] == "upload":
             upload(Path(sys.argv[2]), Path(sys.argv[3]))
         else:

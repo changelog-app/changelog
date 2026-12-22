@@ -3,7 +3,7 @@
   "light:today-end",
   "light:today-hidden-pump-logging",
   "light:today-pump-hidden",
-  "night:today-bottle-hidden-nursing",
-  "night:today-end",
-  "night:today-pump-hidden"
+  "dark:today-bottle-hidden-nursing",
+  "dark:today-end",
+  "dark:today-pump-hidden"
 ]

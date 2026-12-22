@@ -5,7 +5,6 @@ struct SettingsPreferences: DynamicProperty {
   @AppStorage private var intervalMinutes: Int?
   @AppStorage private var estimateMode: String?
   @AppStorage private var lastFixedMinutes: Int?
-  @AppStorage var nightSetting: NightSetting
   @AppStorage var volumeUnit: VolumeUnit
   @AppStorage var growthUnits: GrowthUnits
 
@@ -13,7 +12,6 @@ struct SettingsPreferences: DynamicProperty {
     _intervalMinutes = AppStorage("nextFeedIntervalMinutes", store: defaults)
     _estimateMode = AppStorage("nextFeedEstimateMode", store: defaults)
     _lastFixedMinutes = AppStorage("nextFeedLastFixedMinutes", store: defaults)
-    _nightSetting = AppStorage(wrappedValue: .automatic, "nightPalette", store: defaults)
     _volumeUnit = AppStorage(wrappedValue: .milliliters, "bottleVolumeUnit", store: defaults)
     _growthUnits = AppStorage(wrappedValue: .metric, "growthUnits", store: defaults)
   }

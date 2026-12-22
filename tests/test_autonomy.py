@@ -468,16 +468,16 @@ class FirstAttemptTests(unittest.TestCase):
         "2026-12-18T22:45:20.1Z Test Case '-[QuickLogUITests.QuickLogScreenshotTests testSyntheticQuickLogDark]' failed (426.290 seconds).",
         "2026-12-18T22:45:21.1Z Test Case '-[QuickLogUITests.QuickLogScreenshotTests testSyntheticQuickLogDark]' started.",
         "2026-12-18T22:55:53.1Z Test Case '-[QuickLogUITests.QuickLogScreenshotTests testSyntheticQuickLogDark]' passed (633.054 seconds).",
-        "2026-12-18T22:56:00.1Z Test Case '-[QuickLogUITests.QuickLogScreenshotTests testSyntheticQuickLogNightAX]' started.",
-        "2026-12-18T22:59:00.1Z Test Case '-[QuickLogUITests.QuickLogScreenshotTests testSyntheticQuickLogNightAX]' failed (180.000 seconds).",
+        "2026-12-18T22:56:00.1Z Test Case '-[QuickLogUITests.QuickLogScreenshotTests testSyntheticQuickLogDarkAX]' started.",
+        "2026-12-18T22:59:00.1Z Test Case '-[QuickLogUITests.QuickLogScreenshotTests testSyntheticQuickLogDarkAX]' failed (180.000 seconds).",
     ])
 
     def test_records_each_failed_attempt_with_its_first_error_site_even_when_the_retry_passed(self):
         self.assertEqual(flakes.attempts(self.LOG), [("testSyntheticQuickLogDark", 426.29, "TodayLayoutEvidence.swift:100"),
-                                                     ("testSyntheticQuickLogNightAX", 180.0, "unknown site")])
-        self.assertEqual([flakes.mode(t) for t in ("testSyntheticQuickLog", "testSyntheticQuickLogNightAX",
+                                                     ("testSyntheticQuickLogDarkAX", 180.0, "unknown site")])
+        self.assertEqual([flakes.mode(t) for t in ("testTodayLight", "testSyntheticQuickLogDarkAX",
                                                    "testBackupRestoreDark", "testSyntheticQuickLogIncreasedContrast")],
-                         ["light", "night-ax", "dark", "contrast"])
+                         ["light", "dark-ax", "dark", "contrast"])
         run = {"id": 9, "head_sha": "a" * 40, "event": "pull_request"}
         jobs = [{"id": 1, "name": "ci-ios-screens", "runner_name": "r", "conclusion": "success"},
                 {"id": 2, "name": "ci-ios-test", "runner_name": "", "conclusion": "cancelled"},  # Never got a runner.
@@ -503,7 +503,7 @@ class FirstAttemptTests(unittest.TestCase):
                          "site": "TodayLayoutEvidence.swift:100", "sha": "aaaaaaa", "run": 9, "event": "pull_request"})
         self.assertEqual(flakes.line(rows + rows[:1], 3, "2026-12-19"), (
             "First-attempt XCTest failures, 24 h: 3 in 3 ci-ios shard jobs, 17 test-min. Costliest: "
-            "`TodayLayoutEvidence.swift:100` testSyntheticQuickLogDark ×2, 14 min; `unknown site` testSyntheticQuickLogNightAX"
+            "`TodayLayoutEvidence.swift:100` testSyntheticQuickLogDark ×2, 14 min; `unknown site` testSyntheticQuickLogDarkAX"
             " ×1, 3 min.\n\n<!-- factory-flakes:v1:2026-12-19 -->"))
 
 

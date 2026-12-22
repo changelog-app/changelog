@@ -76,8 +76,8 @@ class PebbleTokenTests(unittest.TestCase):
         expected = {
             "light": ("#F6EBD9", 230, "#8A7457"),
             "dark": ("#1A150F", 230, "#857560"),
-            "night": ("#000000", 240, "#7F5227"),
         }
+        self.assertEqual(TOKENS["color"].keys(), expected.keys())
         for mode, (scrim, alpha, outline) in expected.items():
             with self.subTest(mode=mode):
                 colors = TOKENS["color"][mode]
@@ -103,24 +103,16 @@ class PebbleTokenTests(unittest.TestCase):
             ("tabInactive", "mockGlassBar", 4.5),
         )
         for mode, colors in TOKENS["color"].items():
-            night_pair = (
-                ("controlOutline", "background", 3),
-                ("nightStopOutline", "background", 3),
-            ) if mode == "night" else ()
-            switch_track, switch_knob, off_stroke = {
-                "light": ("logButtonGlyph", "stopLabel", "dayLineEstimate"),
-                "dark": ("chipGlyph", "stopLabel", "dayLineEstimate"),
-                "night": ("textPrimary", "background", "controlOutline"),
-            }[mode]
+            switch_track = {"light": "logButtonGlyph", "dark": "chipGlyph"}[mode]
             settings_pairs = (
                 ("textPrimary", "surfaceRaised", 4.5),
                 ("textSecondary", "surfaceRaised", 4.5),
                 (switch_track, "surfaceRaised", 3),
-                (switch_knob, switch_track, 3),
-                (off_stroke, "surfaceRaised", 3),
+                ("stopLabel", switch_track, 3),
+                ("dayLineEstimate", "surfaceRaised", 3),
                 ("chipGlyph", "surfaceRecessed", 3),
             )
-            for foreground, background, target in pairs + night_pair + settings_pairs:
+            for foreground, background, target in pairs + settings_pairs:
                 with self.subTest(mode=mode, foreground=foreground, background=background):
                     surface = colors[background]
                     rgb = over(surface, colors["background"]) if isinstance(surface, dict) else channels(surface)

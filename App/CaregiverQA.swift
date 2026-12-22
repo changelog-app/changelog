@@ -86,7 +86,14 @@
     let joining: Bool
     private let directory: URL
     private let logID: UUID
-    private let hub: InMemoryMembershipHub
+    private struct Guest: Codable {
+      let caregiverID: UUID
+      let joinID: UUID
+    }
+
+    private var guestJoinID = UUID()
+    private lazy var hub = InMemoryMembershipHub(
+      makeJoinID: { [unowned self] in joining ? guestJoinID : UUID() })
     private let localID = SyncSession.youID
     private let peerID = SyncSession.partnerID
     private var quickExpiry: Bool
@@ -105,7 +112,6 @@
       self.logID = logID
       self.joining = joining
       self.quickExpiry = quickExpiry
-      hub = InMemoryMembershipHub(makeJoinID: { joining ? logID : UUID() })
     }
 
     func pinned(to userID: UUID) throws -> any MembershipClient {
@@ -119,6 +125,8 @@
         invalidScan = false
         return "not-an-invite"
       }
+      guestJoinID = UUID()
+      if guestLoaded { return try await peer.createInvite(logID: logID).code }
       try seedPartnerLog()
       if UserDefaults.standard.bool(forKey: "qaSameAccount") {
         let firstCode = try await peer.createInvite(logID: logID).code
@@ -148,8 +156,10 @@
     }
 
     private func seedPartnerLog() throws {
+      let day = DateComponents(calendar: .current, year: 2026, month: 1, day: 5, hour: 12)
+      guard let date = day.date else { throw MembershipError.unavailable }
       let event = CareEvent(
-        id: peerID, date: Date(timeIntervalSince1970: 1_767_614_400),
+        id: peerID, date: date,
         kind: .note("Sample shared entry"), by: peerID)
       var lines = try [Self.line(event)]
       if UserDefaults.standard.bool(forKey: "qaJoinConflict") {
@@ -188,12 +198,13 @@
     func recoverLog(caregiverID: UUID) async throws -> RecoveredMembership? {
       if joining, !guestLoaded, FileManager.default.fileExists(atPath: guestFile.path) {
         // The hub lives in memory. Recreate the guest the first launch actually accepted.
-        // Only its synthetic journal identifier survives; never store the invite.
-        let acceptedID = try JSONDecoder().decode(UUID.self, from: Data(contentsOf: guestFile))
+        // Only synthetic IDs survive; never store the invite.
+        let guest = try JSONDecoder().decode(Guest.self, from: Data(contentsOf: guestFile))
+        guestJoinID = guest.joinID
         try seedPartnerLog()
         let code = try await peer.createInvite(logID: logID).code
         _ = try await phone.acceptInvite(
-          code: code, displayName: "Partner", caregiverID: acceptedID)
+          code: code, displayName: "Partner", caregiverID: guest.caregiverID)
         guestLoaded = true
       }
       return try await phone.recoverLog(caregiverID: caregiverID)
@@ -219,7 +230,8 @@
     func acceptInvite(code: String, displayName: String, caregiverID: UUID) async throws -> UUID {
       let accepted = try await phone.acceptInvite(
         code: code, displayName: displayName, caregiverID: caregiverID)
-      try JSONEncoder().encode(caregiverID).write(to: guestFile, options: .atomic)
+      let guest = Guest(caregiverID: caregiverID, joinID: guestJoinID)
+      try JSONEncoder().encode(guest).write(to: guestFile, options: .atomic)
       guestLoaded = true
       return accepted
     }
@@ -259,10 +271,11 @@
       let status = try await phone.membership(logID: logID)
       // Revoke immediately after a successful read. Only a later check can see the removal.
       guard CaregiverQA.pollForRemoval, status == .active else { return status }
-      let joined = try await practiceJournal().joinReceipt(logID: logID, joinID: logID)?.completed
+      let joined = try await practiceJournal().joinReceipt(logID: logID, joinID: guestJoinID)?
+        .completed
       if joined == true, !removedByPeer {
         removedByPeer = true
-        try await peer.removeMember(logID: logID, userID: localID, joinID: logID)
+        try await peer.removeMember(logID: logID, userID: localID, joinID: guestJoinID)
         try FileManager.default.removeItem(at: guestFile)
       }
       return status

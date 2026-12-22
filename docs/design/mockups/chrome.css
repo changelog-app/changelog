@@ -28,7 +28,7 @@
 /* Sheet over a real screen: dim, then an inset sheet. Set --sheet-top to fit the content (Bottle sheet: 264px). */
 .dim { position: absolute; inset: 0; z-index: 3; background: rgba(0, 0, 0, 0.2); }
 .light { --sheet-title: #000000; }
-.dark, .night { --sheet-title: #FFFFFF; }
+.dark { --sheet-title: #FFFFFF; }
 .sheet {
   position: absolute; left: 8px; right: 8px; bottom: 8px; top: var(--sheet-top, 264px); z-index: 4;
   overflow: hidden; border-radius: 40px 40px 48px 48px; background: var(--sheet-background);

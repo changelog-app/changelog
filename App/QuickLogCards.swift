@@ -12,7 +12,6 @@ struct FeedCard: View {
   @AppStorage("bottleVolumeUnit") private var unit = VolumeUnit.milliliters
   @Environment(\.dynamicTypeSize) private var typeSize
   @Environment(\.accessibilityReduceMotion) private var reduceMotion
-  @Environment(\.pebbleMode) private var mode
   @ScaledMetric(relativeTo: .largeTitle) private var timerSize = Pebble.TypeStyle.timerBaseSize
   @ScaledMetric(relativeTo: .title) private var lastValueSize: CGFloat = 40
 
@@ -48,10 +47,9 @@ struct FeedCard: View {
         .units(allowed: [.hours, .minutes, .seconds], width: .wide))
       VStack(alignment: .leading, spacing: Pebble.Spacing.timerTopGap) {
         header(title, image: pumping ? Image("glyph-pump") : nursingGlyph(side))
-        let animatesDigits = !mode.isStill(reduceMotion: reduceMotion)
         let digits = timerDigits(seconds)
-          .contentTransition(animatesDigits ? .numericText(countsDown: false) : .identity)
-          .animation(animatesDigits ? .default : nil, value: seconds)
+          .contentTransition(reduceMotion ? .identity : .numericText(countsDown: false))
+          .animation(reduceMotion ? nil : .default, value: seconds)
         let elapsed = Text("elapsed")
           .font(Pebble.TypeStyle.timerElapsedLabel)
           .foregroundStyle(palette.textSecondary)

@@ -6,9 +6,5 @@
   "light:note-delete",
   "light:note-edit",
   "light:note-editor",
-  "light:note-save",
-  "night:note-delete",
-  "night:note-edit",
-  "night:note-editor",
-  "night:note-save"
+  "light:note-save"
 ]

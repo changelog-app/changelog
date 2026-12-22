@@ -33,15 +33,12 @@ targets:
       - Widgets/CareLockDayLine.swift
       - Widgets/CareWidgetPrivacy.swift
       - Shared/CareDayLine.swift
-      - Shared/NursingRunningFlag.swift
       - Shared/LogButtonDefaults.swift
     dependencies:
       - package: Core
       - package: supabase-swift
         product: Supabase
       - target: ChangelogWidgets
-        embed: true
-      - target: ChangelogControls
         embed: true
     configFiles:
       Debug: Config/Base.xcconfig
@@ -100,68 +97,6 @@ targets:
         MARKETING_VERSION: "1.0"
         CURRENT_PROJECT_VERSION: "1"
         SWIFT_VERSION: "6.0"
-  ChangelogControls:
-    type: app-extension
-    platform: iOS
-    sources:
-      - Controls/ChangelogControls.swift
-      - Controls/Assets.xcassets
-      - path: Controls/PrivacyInfo.xcprivacy
-        buildPhase: resources
-      - App/LogBottleIntent.swift
-      - App/CareControlIntents.swift
-      - Shared/NursingRunningFlag.swift
-    settings:
-      base:
-        INFOPLIST_FILE: Controls/Info.plist
-        CODE_SIGN_ENTITLEMENTS: Shared/CareWidgets.entitlements
-        GENERATE_INFOPLIST_FILE: YES
-        PRODUCT_BUNDLE_IDENTIFIER: com.kivarsha.changelog.controls
-        TARGETED_DEVICE_FAMILY: "1"
-        SKIP_INSTALL: YES
-        APPLICATION_EXTENSION_API_ONLY: YES
-        SWIFT_ACTIVE_COMPILATION_CONDITIONS: $(inherited) CONTROL_EXTENSION
-        MARKETING_VERSION: "1.0"
-        CURRENT_PROJECT_VERSION: "1"
-        SWIFT_VERSION: "6.0"
-  ControlIntentTests:
-    type: bundle.unit-test
-    platform: iOS
-    sources:
-      - ControlIntentTests/ControlIntentTests.swift
-      - App/LogBottleIntent.swift
-      - App/CareControlIntents.swift
-    settings:
-      base:
-        PRODUCT_BUNDLE_IDENTIFIER: com.kivarsha.changelog.controltests
-        GENERATE_INFOPLIST_FILE: YES
-        SWIFT_ACTIVE_COMPILATION_CONDITIONS: $(inherited) CONTROL_EXTENSION
-        SWIFT_VERSION: "6.0"
-  ControlIntentAppTests:
-    type: bundle.unit-test
-    platform: iOS
-    sources:
-      - ControlIntentTests/AppMode
-      - App/QuickLogIntent.swift
-      - App/CareControlIntents.swift
-      - App/CareLog.swift
-      - App/ChangelogShortcuts.swift
-      - App/FeedText.swift
-      - App/FeedTimerPlan.swift
-      - App/FeedTimers.swift
-      - App/LogBottleIntent.swift
-      - App/PumpShortcuts.swift
-      - Shared/CareWidgetFile.swift
-      - Shared/FeedTimerAttributes.swift
-      - Shared/MinuteText.swift
-      - Shared/NursingRunningFlag.swift
-    dependencies:
-      - package: Core
-    settings:
-      base:
-        PRODUCT_BUNDLE_IDENTIFIER: com.kivarsha.changelog.controlapptests
-        GENERATE_INFOPLIST_FILE: YES
-        SWIFT_VERSION: "6.0"
   CoreAppTests:
     type: bundle.unit-test
     platform: iOS
@@ -181,7 +116,6 @@ targets:
       - App/CaregiverFlow+Status.swift
       - App/CaregiverIdentity.swift
       - App/CaregiverMembershipRecord.swift
-      - App/CareControlIntents.swift
       - App/CareLog.swift
       - App/ChangelogShortcuts.swift
       - App/DiagnosticsReport.swift
@@ -201,6 +135,7 @@ targets:
       - App/PracticeLiveSync.swift
       - App/PushDevices.swift
       - App/PumpShortcuts.swift
+      - App/QuickLogIntent.swift
       - App/QuickLogStore.swift
       - App/QuickLogStore+Commit.swift
       - App/QuickLogStore+Estimate.swift
@@ -217,7 +152,6 @@ targets:
       - Shared/WidgetCredentials.swift
       - Shared/MinuteText.swift
       - Shared/VolumeText.swift
-      - Shared/NursingRunningFlag.swift
       - Widgets/CareWidgetProvider.swift
       - Shared/LogButtonDefaults.swift
       - Widgets/OpenQuickLogAppIntent.swift
@@ -276,15 +210,11 @@ schemes:
     build:
       targets:
         Changelog: all
-        ControlIntentTests: [test]
-        ControlIntentAppTests: [test]
         CoreAppTests: [test]
         QuickLogUITests: [test]
         QATour: [test]
     test:
       targets:
         - CoreAppTests
-        - ControlIntentTests
-        - ControlIntentAppTests
         - QuickLogUITests
         - QATour

@@ -9,9 +9,9 @@ extension QATourTests {
       let line = try openTimelineDayLine()
       if mode == .ax5 { showFoldedDayLine(line) }
       let value = line.value as? String ?? ""
-      if mode == .night { XCTAssertEqual(line.label, "Tonight") }
+      if mode == .dark { XCTAssertEqual(line.label, "Tonight") }
       XCTAssertTrue(value.contains("1 in progress."), value)
-      XCTAssertTrue(value.contains(mode == .night ? "Last feed 12:32" : "Last feed 12:36"), value)
+      XCTAssertTrue(value.contains(mode == .dark ? "Last feed 12:32" : "Last feed 12:36"), value)
     }
     if mode == .light {
       step("timeline-dayline-tapped", flow: "timeline") {
@@ -33,13 +33,11 @@ extension QATourTests {
           "Day line did not highlight the 12:36 PM bottle")
       }
     }
-    if mode != .dark {
-      launchDayLine(mode, nearHour: true)
-      step("timeline-dayline-near-hour", flow: "timeline") {
-        let line = try openTimelineDayLine()
-        XCTAssertTrue(line.label.hasPrefix("Day line,"), "Capture must show the full-day axis")
-        if mode == .ax5 { showFoldedDayLine(line) }
-      }
+    launchDayLine(mode, nearHour: true)
+    step("timeline-dayline-near-hour", flow: "timeline") {
+      let line = try openTimelineDayLine()
+      XCTAssertTrue(line.label.hasPrefix("Day line,"), "Capture must show the full-day axis")
+      if mode == .ax5 { showFoldedDayLine(line) }
     }
   }
 
@@ -55,7 +53,7 @@ extension QATourTests {
 
   @MainActor
   private func launchDayLine(_ mode: Mode, nearHour: Bool = false) {
-    let original = mode == .night ? "2025-12-15T03:12" : "2025-12-14T14:41"
+    let original = mode == .dark ? "2025-12-15T03:12" : "2025-12-14T14:41"
     launch(
       mode,
       arguments: [

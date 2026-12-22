@@ -64,7 +64,7 @@ give each dot or row one stop: “Feed start, December 14 at 11:30 PM”,
 then “Feed start, 2:00 AM”. Skip decorative marks and duplicate labels.
 Keep Close and Estimate settings separate ([Pebble](pebble-spec.md) §§6, 15).
 
-Implementation check: compare synthetic light and night app screenshots
+Implementation check: compare synthetic light and dark app screenshots
 beside both pairs above. Swipe through one and five starts with VoiceOver.
 Check midnight, AX5, Increase Contrast and all three sources at the same 3h duration.
 

@@ -1,7 +1,7 @@
 # Pebble addendum: sharing a log
 
 [Owner decision, 2026-12-21](https://github.com/changelog-app/changelog/issues/79#issuecomment-7905398900).
-Practice status, direct Practice journal entry and setup steps 1–5 shipped. Remaining redesign approved, not shipped.
+Practice status, direct Practice journal entry and setup steps 1–6 shipped. Remaining redesign approved, not shipped.
 Extends [Settings](settings-addendum.md) and [Account](account-addendum.md).
 Keep [ADR 0017](../decisions/0017-two-caregiver-sync-supabase.md).
 Real entries stay local until the redesign ships and the owner passes the [trial](../sync-design.md#15-practice-trial-gate) again.
@@ -55,7 +55,7 @@ Show Owner or Partner once per account. Clear names on account, log or enrollmen
 2. **Create.** Require Sign in with Apple. Ask for a display name, 1 to 40 trimmed Unicode scalars.
    Before Create, show what uploads: new practice entries during trial, existing and new journal entries at launch.
 3. **Invite.** Owner only. Before revealing the QR, explain: “Anyone who scans and signs in with Apple can read this log immediately.”
-   One use, ten minutes. QR holds only the code. Keep a white quiet zone at night.
+   One use, ten minutes. QR holds only the code. Keep a white quiet zone in both modes.
    Show expiry above the QR. Replace expired QR with Show a new code. Dismissing the QR doesn’t revoke it.
 4. **Scan.** Request camera access in context. Link to Settings if denied. Sign in with Apple if needed.
    Checking a code doesn’t consume it. New caregiver enters a name. Existing caregiver confirms “Join as Sage” without retyping.
@@ -68,6 +68,8 @@ Show Owner or Partner once per account. Clear names on account, log or enrollmen
    Add merges by ID. Earlier practice samples stay local. Archive keeps a device copy for export outside the timeline and upload source.
    Every joining device chooses, even with zero entries, after rejoining or on a second owner device.
    Recheck changed counts and dates. Resume a saved choice with Continue. Never carry a receipt into a new enrollment.
+   If history changes before the archive file moves, show the new summary and ask again
+   ([owner choice A](https://github.com/changelog-app/changelog/issues/521#issuecomment-7946876002)).
 7. **Return.** Show one row per caregiver, self marked “You” and owner marked “Owner”.
    Owner gets invite and Manage sharing. Partner gets Leave. Keep Erase this iPhone in Settings > Data.
 

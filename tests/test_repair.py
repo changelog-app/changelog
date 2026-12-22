@@ -533,6 +533,19 @@ class StopTests(unittest.TestCase):
         self.run_stop(lambda path, method, body: posts.append((path, body)), runs=[spent], jobs=self.STARVED)
         self.assertEqual(posts, [])
 
+    def test_starved_optional_timer_alone_is_neither_a_rerun_nor_a_round(self):
+        # Coordinator 2026-12-22: #580's ci-ios-timer never got an xcode-27 runner 3× (13:26-15:25Z) while the
+        # required shards passed; each re-run took a Mac request from required shards.
+        timer = {"name": "ci-ios-timer", "conclusion": "cancelled", "runner_name": "", "steps": []}
+        green = [{"name": n, "conclusion": "success", "runner_name": "r", "steps": [{}]}
+                 for n in ("ci-core", "ci-ios-test", "ci-ios-screens", "ci-ios")]
+        posts = []
+        out, _ = self.run_stop(lambda path, method, body: posts.append((path, body)), jobs=[*green, timer])
+        self.assertEqual((posts, out), ([], f'checked=[[7,"{HEAD}"]]\n'))
+        # A required shard starved beside it still re-runs.
+        self.run_stop(lambda path, method, body: posts.append((path, body)), jobs=[*self.STARVED, timer])
+        self.assertEqual(posts[0], (f"repos/{REPO}/actions/runs/5/rerun-failed-jobs", {}))
+
     def test_starved_main_push_reruns_for_6_h_and_never_a_real_failure(self):
         # Main runs 49552932325, 49555048635: macOS jobs never acquired a runner, testflight skipped.
         main = self.RED | {"id": 9, "event": "push", "head_branch": "main", "pull_requests": []}

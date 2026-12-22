@@ -66,7 +66,7 @@ Mockups are in `mockups/account/`. Frame numbers below refer to `mockups/account
 | Result banner | The saved and failed banner component from §11, placed in the page instead of floating. Raised, radius 22, min height 56, padding 8 top and bottom, 16 leading, 10 trailing. Icon 22: `checkmark.circle` for success, `exclamationmark.circle` for failure, `info.circle` for a cancel. Title `bannerTitle`, subtitle `bannerSubtitle`. ID `accountResult`, whose accessibility label is the full message: title and subtitle joined with a space |
 
 **Apple button:**
-- **Style:** `.black` in light, `.white` in dark and night. Apple's guidelines require white on dark backgrounds.
+- **Style:** `.black` in light, `.white` in dark. Apple's guidelines require white on dark backgrounds.
 - **Mode changes:** recreate the button when the style changes (`.id(style)`, as today).
 - **Shape:** full width. Height `@ScaledMetric(relativeTo: .body) var signInHeight = 50`, clamped to 44...92. `cornerRadius` = height / 2.
 - **Don't** tint, recolor, relabel or overlay it.
@@ -173,7 +173,7 @@ Content, top to bottom:
    - Style: `PebbleDestructiveButtonStyle` (below), full width, `Capsule()`, height 60, label `.headline.bold()`.
    - Placement: pinned with `.safeAreaInset(edge: .bottom)`, 16 side margins, 16 above the bottom safe area. At accessibility sizes it isn't pinned; it follows the caption in the scroll content, so it can't cover unread rows.
 
-**Row 3 change:** when the switch flips, crossfade row 3 with `.animation(.easeOut(duration: 0.2), value: erase)`. No animation at night or with Reduce Motion.
+**Row 3 change:** when the switch flips, crossfade row 3 with `.animation(.easeOut(duration: 0.2), value: erase)`. No animation with Reduce Motion.
 
 **On confirm:**
 - Dismiss the sheet, then start the delete from the Account page.
@@ -193,13 +193,11 @@ Content, top to bottom:
 - **Colors:** fill `stopFill`, label and glyph `stopLabel`.
   - Light: rust `#9A4C1C` with white.
   - Dark: `#F2B565` with `#2A1A06`.
-  - Night: `#2C1B0B` with `#F0AC68`.
 - **Depth:**
   - Light and dark: `.pebbleRaised` shadows.
-  - Night: a 2 pt `nightStopOutline` stroke inside the shape and no shadow.
 - **Pressed:** §12. **Disabled:** opacity 0.4.
 - **Why #382 happened:** `.borderedProminent` filled with the tint (`tabSelected`), and the page's `.foregroundStyle(textPrimary)` overrode the label. Those are the same color in every mode, so the label vanished. Set the label color inside the style's `makeBody`, so an ancestor `foregroundStyle` can't override it.
-- **Test:** assert the button's label is "Delete account" and it is hittable in light, dark, night, Increase Contrast and AX5.
+- **Test:** assert the button's label is "Delete account" and it is hittable in light, dark, Increase Contrast and AX5.
 
 ## 7. Erase journal sheet
 
@@ -240,7 +238,7 @@ Unchanged: "Not signed in", "Signed in with Apple", "Sync isn't set up in this b
 ```json
 {
   "color": {
-    "destructiveText": { "light": "#9A4C1C", "dark": "#F2B565", "night": "#F0AC68" }
+    "destructiveText": { "light": "#9A4C1C", "dark": "#F2B565" }
   },
   "size": {
     "settingsRow": { "minHeight": 64, "radius": 22, "chip": 34, "gap": 12, "paddingHorizontal": 12 },
@@ -248,7 +246,7 @@ Unchanged: "Not signed in", "Signed in with Apple", "Sync isn't set up in this b
     "infoTray": { "radius": 34, "rowMinHeight": 66, "rowPadding": [10, 16], "chip": 34, "separatorInset": 62 },
     "accountStatusCard": { "radius": 34, "padding": [16, 18, 18, 18], "chip": 40, "bodyTopGap": 10 },
     "appleButton": { "height": 50, "minHeight": 44, "maxHeight": 92, "cornerRadius": "height / 2" },
-    "destructiveButton": { "height": 60, "nightOutline": 2, "sideMargin": 16, "bottomGap": 16 },
+    "destructiveButton": { "height": 60, "sideMargin": 16, "bottomGap": 16 },
     "busyRow": { "minHeight": 44, "gap": 10 },
     "accountBlockGap": 20,
     "captionGap": 8,
@@ -257,21 +255,20 @@ Unchanged: "Not signed in", "Signed in with Apple", "Sync isn't set up in this b
 }
 ```
 
-Result banners reuse the §11 banner tokens. The delete button reuses `stopFill`, `stopLabel` and `nightStopOutline`.
+Result banners reuse the §11 banner tokens. The delete button reuses `stopFill` and `stopLabel`.
 
 ## 10. Accessibility
 
 ### Contrast
 
-| Pair | Target | Light | Dark | Night |
-|---|---|---|---|---|
-| `destructiveText` on raised | 4.5:1 | 5.8 | 8.9 | 10.8 |
-| `destructiveText` on sheet background | 4.5:1 | 5.2 | 9.4 | 10.8 |
-| Destructive button label on fill | 4.5:1 | 6.1 | 9.3 | 8.5 |
-| Night destructive outline on black | 3:1 | n/a | n/a | 10.8 |
-| Info row subtitle on recessed | 4.5:1 | 5.8 | 9.3 | 5.4 |
+| Pair | Target | Light | Dark |
+|---|---|---|---|
+| `destructiveText` on raised | 4.5:1 | 5.8 | 8.9 |
+| `destructiveText` on sheet background | 4.5:1 | 5.2 | 9.4 |
+| Destructive button label on fill | 4.5:1 | 6.1 | 9.3 |
+| Info row subtitle on recessed | 4.5:1 | 5.8 | 9.3 |
 
-The Apple button's colors are Apple's. At night it is the brightest element on the Account page, and it appears only there.
+The Apple button's colors are Apple's.
 
 ### Targets
 - Everything tappable is at least 44 × 44.
@@ -299,7 +296,7 @@ Test at AX5 on the smallest supported iPhone.
 
 ### Other settings
 - **Reduce Motion:** banners appear with opacity only, and the delete sheet's row 3 doesn't animate.
-- **Increase Contrast:** recessed surfaces get the §15 stroke. The night destructive outline stays 2 pt.
+- **Increase Contrast:** recessed surfaces get the §15 stroke.
 - **Reduce Transparency:** no change. There's no glass in these screens beyond system bars.
 
 ## 11. Accessibility identifiers
@@ -321,7 +318,7 @@ Test at AX5 on the smallest supported iPhone.
   - Open Settings with the Today gear instead of the More tab.
   - Expect "Account deleted" where it expected "Local cleanup pending".
   - Expect "Account data cleared. No journal entries were erased in this step." whether the earlier attempt stopped before or after erasure.
-- **`QuickLogUITests/AccountScreens.swift`:** go through Settings › Account. Capture frames 4, 7, 9 and 10 in light and night, plus the signed-out and delete-sheet frames at AX5.
+- **`QuickLogUITests/AccountScreens.swift`:** go through Settings › Account. Capture frames 4, 7, 9 and 10 in light and dark, plus the signed-out and delete-sheet frames at AX5.
 - **Diagnostics:** the QA check on label "Account" and value "Signed in with Apple" now targets `diagnosticsAccount` in About.
 - **Deletion discoverability** (App Review 5.1.1(v)): Today gear › Settings › Account › Delete account, three taps from Today.
 

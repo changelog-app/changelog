@@ -12,7 +12,7 @@ Extends [`pebble-spec.md`](pebble-spec.md). Section numbers (§) refer to that f
 [Owner picks S1–S4](https://github.com/changelog-app/changelog/issues/79#issuecomment-7905398900)
 put the practice switch in the redesign, before real-entry sharing.
 
-**Mockups:** in `mockups/settings/`. iPhone 17 Pro, 402 × 874 pt at 3x. "Whole page" frames are scroll captures, taller than the screen. Synthetic data only: 9:41 AM (light, dark), 3:12 AM (night); not signed in; sync off; estimate on, automatic; night palette automatic; mL and kg, cm; version 1.0 (1423).
+**Mockups:** in `mockups/settings/`. iPhone 17 Pro, 402 × 874 pt at 3x. "Whole page" frames are scroll captures, taller than the screen. Synthetic data only: 9:41 AM (light, dark), 3:12 AM (night); not signed in; sync off; estimate on, automatic; mL and kg, cm; version 1.0 (1423).
 
 <img src="mockups/settings/settings-light-screen.png" width="170"> <img src="mockups/settings/settings-night-screen.png" width="170"> <img src="mockups/settings/log-buttons-light.png" width="170"> <img src="mockups/settings/time-shortcuts-light.png" width="170">
 
@@ -35,7 +35,6 @@ put the practice switch in the redesign, before real-entry sharing.
 ## 2. Notes for other documents
 
 - **Pump addendum §2:** reordering log buttons amends "each slot belongs to its session; nothing moves between slots". Slots follow the user's order (section 7).
-- **Night inline title:** the shipped night capture shows the Settings title in white. §6 says `textPrimary` (amber). Set the title color explicitly on Settings and its pages.
 - **"Saved on this iPhone":** copy changes for log confirmations, Today and Siri are tracked in #446, not here.
 
 ## 3. Layout
@@ -46,8 +45,7 @@ Settings stays a sheet opened by Today's gear: inline title "Settings", Done (`s
 |---|---|---|
 | ACCOUNT AND SHARING | Account, Caregivers, Sync practice entries (Sync with caregivers at launch) | none |
 | NEXT FEED ESTIMATE (`settingsEstimate`) | Show next feed estimate; Feed interval (only while on) | Only while Feed interval is Automatic |
-| CUSTOMIZE | Log buttons, Time shortcuts | none |
-| DISPLAY | Night palette, then [Live Activity (draft)](live-activity-addendum.md#a-settings) | none |
+| CUSTOMIZE | Log buttons, Time shortcuts, [Live Activity (draft)](live-activity-addendum.md#a-settings) | none |
 | UNITS | Bottle volume, Growth units | none |
 | DATA | Export backup; Restore backup and Import from Huckleberry (only while sync is off); Erase this iPhone | Erase busy and result text, when present |
 | ABOUT | Version, Account, Sync, Last backup (when known), Copy diagnostics | "Diagnostics copied." after copying |
@@ -58,7 +56,7 @@ Spacing, on a 4 pt grid:
 |---|---|
 | Side margin | 16 (`screenMargin`) |
 | Header | `sectionHeader` (12/15 Semibold, uppercase, tracking 0.6), `textSecondary`, leading inset 12, 8 above its tray |
-| Tray | `.pebbleRaised(radius: 26)`. Night: the §4 1.5 pt `controlOutline` around the tray, not around each row |
+| Tray | `.pebbleRaised(radius: 26)` |
 | Row | Min height 64. Padding 8 top and bottom, 12 leading, 14 trailing |
 | Separator | 1 pt `separator`, from x = 58 inside the tray to the trailing edge. None above the first row |
 | Footnote | `estimateFootnote` (13/17 Regular), `textSecondary`, 8 below the tray, leading inset 12 |
@@ -82,14 +80,14 @@ One component, `SettingsRow`, for every row on the page and its subpages:
 |---|---|---|
 | Disclosure | Account, Caregivers, Log buttons, Time shortcuts, Export, Restore, Import | `chevron.right`, 15 pt Semibold, `textSecondary`. Row is a `NavigationLink` with `PebbleButtonStyle` press feedback |
 | Switch | Sync, Show next feed estimate, Time ring, each log button, Live Activity (draft) | `PebbleSwitchStyle` (section 5) |
-| Value menu | Feed interval, Night palette | `Picker(.menu)` whose label is the whole row. Trailing value in `.body`, `textSecondary`, then `chevron.up.chevron.down` 15 pt Semibold, gap 5 |
+| Value menu | Feed interval | `Picker(.menu)` whose label is the whole row. Trailing value in `.body`, `textSecondary`, then `chevron.up.chevron.down` 15 pt Semibold, gap 5 |
 | Two-option toggle | Bottle volume, Growth units | Section 5 |
 | Pill menu | Time shortcut values | Section 5 |
 | Info value | About: Version, Account, Sync, Last backup | `.body`, `textSecondary`, no chevron. Not a button |
 | None | Erase this iPhone, Copy diagnostics | Action rows. Erase opens the existing confirmation dialog |
 | Switch + handle | Log buttons page | Switch, 16 gap, `line.3.horizontal` 22 in `textSecondary` (hit area 44 × 44) |
 
-Chips (SF Symbols): Account `person.crop.circle`, Caregivers `person.2`, Sync `arrow.triangle.2.circlepath`, Show next feed estimate `clock`, Feed interval `timer`, Log buttons `rectangle.grid.2x2`, Time shortcuts `clock.arrow.circlepath`, Night palette `moon`, Bottle volume custom `glyph-bottle`, Growth units `ruler`, Export `square.and.arrow.up`, Restore `folder`, Import `square.and.arrow.down`, Erase `trash`, Version `info.circle`, About Account `person.crop.circle`, About Sync `arrow.triangle.2.circlepath`, Last backup `clock`, Copy diagnostics `doc.on.doc`. Log button rows use the four custom glyphs (§9).
+Chips (SF Symbols): Account `person.crop.circle`, Caregivers `person.2`, Sync `arrow.triangle.2.circlepath`, Show next feed estimate `clock`, Feed interval `timer`, Log buttons `rectangle.grid.2x2`, Time shortcuts `clock.arrow.circlepath`, Bottle volume custom `glyph-bottle`, Growth units `ruler`, Export `square.and.arrow.up`, Restore `folder`, Import `square.and.arrow.down`, Erase `trash`, Version `info.circle`, About Account `person.crop.circle`, About Sync `arrow.triangle.2.circlepath`, Last backup `clock`, Copy diagnostics `doc.on.doc`. Log button rows use the four custom glyphs (§9).
 
 ## 5. Controls
 
@@ -104,16 +102,16 @@ A custom `ToggleStyle`, because the system switch's off track is below 3:1 on Pe
 | Off track | Fill and 1.5 pt inside stroke per table below |
 | Off knob, light | White, 1 pt stroke in the off-track stroke color, shadow `#5A3C28` 20%, y 1, radius 1.5 |
 
-| Color | Light | Dark | Night |
-|---|---|---|---|
-| On track | `logButtonGlyph` `#8E5212` | `chipGlyph` `#F2B565` | `textPrimary` `#E8A15E` |
-| On knob | `#FFFFFF` (`stopLabel`) | `stopLabel` `#2A1A06` | `background` `#000000` |
-| Off track fill | `surfaceRecessed` `#EEDFC6` | `surfaceRecessed` `#120E09` | `background` `#000000` |
-| Off track stroke | `dayLineEstimate` `#887358` | `dayLineEstimate` `#897860` | `controlOutline` `#7F5227` |
-| Off knob | `#FFFFFF` | `textSecondary` `#C2B29C` | `controlOutline` `#7F5227` |
+| Color | Light | Dark |
+|---|---|---|
+| On track | `logButtonGlyph` `#8E5212` | `chipGlyph` `#F2B565` |
+| On knob | `#FFFFFF` (`stopLabel`) | `stopLabel` `#2A1A06` |
+| Off track fill | `surfaceRecessed` `#EEDFC6` | `surfaceRecessed` `#120E09` |
+| Off track stroke | `dayLineEstimate` `#887358` | `dayLineEstimate` `#897860` |
+| Off knob | `#FFFFFF` | `textSecondary` `#C2B29C` |
 
-- **Motion:** knob slides with `.spring(response: 0.3, dampingFraction: 0.85)`. Night or Reduce Motion: no animation.
-- **Haptic:** `.sensoryFeedback(.selection, trigger: isOn)` in light and dark. None at night (§13).
+- **Motion:** knob slides with `.spring(response: 0.3, dampingFraction: 0.85)`. Reduce Motion: no animation.
+- **Haptic:** `.sensoryFeedback(.selection, trigger: isOn)` in light and dark.
 - **Increase Contrast:** off stroke 2 pt.
 
 ### Two-option toggle
@@ -140,7 +138,6 @@ A raised capsule, height 44 (`pillHeight`), padding 16 leading, 12 trailing, `pi
 | Feed interval | `feedInterval` | Value menu | Automatic, 2 h, 2 h 30 min, 3 h, 3 h 30 min, 4 h | Default Automatic (#453). Shown only while the estimate is on. Footnote only while Automatic |
 | Log buttons | `settingsLogButtons` (new) | Disclosure | Shown buttons in order: "Bottle, Diaper, Nursing, Pump" | Section 7 |
 | Time shortcuts | `settingsTimeShortcuts` (new) | Disclosure | "5, 15, 30 min ago. Ring on." / "Ring off." | Section 8 |
-| Night palette | `nightPalette` | Value menu | Off, On, Automatic. Subtitle "10 PM to 6 AM" only while Automatic | Unchanged key |
 | Live Activity (draft) | `liveActivityEnabled` | Switch | On by default. No subtitle | Off ends activities on this device, not the timers |
 | Bottle volume | `bottleVolumeUnit` | Two-option toggle | mL, fl oz | Unchanged key |
 | Growth units | `growthUnits` | Two-option toggle | kg, cm; lb, in | Unchanged key |
@@ -205,23 +202,22 @@ Menu values: 1, 2, 5, 10, 15, 20, 30, 45 min, 1 h, 1 h 30 min, 2 h. No duplicate
 
 ### Contrast (WCAG 2.x)
 
-| Pair | Target | Light | Dark | Night |
-|---|---|---|---|---|
-| Row title (`textPrimary`) on row | 4.5:1 | 14.4 | 13.5 | 9.7 |
-| Subtitle, value, footnote (`textSecondary`) on row | 4.5:1 | 7.2 | 7.8 | 5.9 |
-| Section header, footnote (`textSecondary`) on sheet | 4.5:1 | 6.4 | 8.2 | 5.9 |
-| Chevron, up-down chevron (`textSecondary`) on row | 3:1 | 7.2 | 7.8 | 5.9 |
-| Chip glyph on chip | 3:1 | 6.6 | 7.5 | 8.3 |
-| Erase row (`destructiveText`) on row | 4.5:1 | 5.8 | 8.9 | 10.8 |
-| Switch on: track on row | 3:1 | 5.9 | 8.9 | 9.7 |
-| Switch on: knob on track | 3:1 | 6.2 | 9.3 | 9.7 |
-| Switch off: track stroke on row | 3:1 | 4.3 | 3.8 | 3.1 |
-| Switch off: knob edge on track | 3:1 | 3.4 | 9.3 | 3.1 |
-| Segment selected: label on `chipFill` | 4.5:1 | 6.6 | 7.5 | 8.3 |
-| Segment selected: stroke on track (`surfaceRecessed`) | 3:1 | 6.8 | 10.6 | 8.9 |
-| Segment unselected: label on track | 4.5:1 | 5.8 | 9.3 | 5.4 |
-| Pill label on pill (`surfaceRaised`) | 4.5:1 | 14.4 | 13.5 | 9.7 |
-| Night tray outline (`controlOutline`) on black | 3:1 | n/a | n/a | 3.1 |
+| Pair | Target | Light | Dark |
+|---|---|---|---|
+| Row title (`textPrimary`) on row | 4.5:1 | 14.4 | 13.5 |
+| Subtitle, value, footnote (`textSecondary`) on row | 4.5:1 | 7.2 | 7.8 |
+| Section header, footnote (`textSecondary`) on sheet | 4.5:1 | 6.4 | 8.2 |
+| Chevron, up-down chevron (`textSecondary`) on row | 3:1 | 7.2 | 7.8 |
+| Chip glyph on chip | 3:1 | 6.6 | 7.5 |
+| Erase row (`destructiveText`) on row | 4.5:1 | 5.8 | 8.9 |
+| Switch on: track on row | 3:1 | 5.9 | 8.9 |
+| Switch on: knob on track | 3:1 | 6.2 | 9.3 |
+| Switch off: track stroke on row | 3:1 | 4.3 | 3.8 |
+| Switch off: knob edge on track | 3:1 | 3.4 | 9.3 |
+| Segment selected: label on `chipFill` | 4.5:1 | 6.6 | 7.5 |
+| Segment selected: stroke on track (`surfaceRecessed`) | 3:1 | 6.8 | 10.6 |
+| Segment unselected: label on track | 4.5:1 | 5.8 | 9.3 |
+| Pill label on pill (`surfaceRaised`) | 4.5:1 | 14.4 | 13.5 |
 
 - Row is `surfaceRaised`; sheet is `sheetBackground`.
 - Separators and the light-mode tray shadow are decorative. Tray membership also shows through headers and spacing.
@@ -256,7 +252,6 @@ Test at AX5 on the smallest supported iPhone.
 | Sync | Visible switch label for this journal | System on/off | Trial: “Today stays private”. Launch while off: “This iPhone only” |
 | Show next feed estimate | Title | System on/off | |
 | Feed interval | "Feed interval" | "Automatic. Estimates the next feed from the last 48 hours of feed logs." or "3 hours" | Hide the footnote element so it isn't read twice |
-| Night palette | "Night palette" | "Automatic, 10 PM to 6 AM", "On" or "Off" | |
 | Two-option toggle | Row title | | Container; each option is a button with `.isSelected` when selected. Values read "Milliliters", "Fluid ounces", "Kilograms and centimeters", "Pounds and inches" |
 | Info row | Title | Value | One element (`.combine`). Last backup label: "Last backup shared" |
 | Erase this iPhone | Title | | Button, hint "Asks before erasing" |
@@ -273,7 +268,7 @@ Test at AX5 on the smallest supported iPhone.
 | `settingsAccount`, `settingsCaregivers` | Account and Caregivers rows | Unchanged |
 | `settingsEstimate` | Next feed estimate section (scroll target) | Unchanged |
 | `estimateEnabled`, `feedInterval` | Estimate switch, interval menu | Unchanged. `feedInterval` gains Automatic |
-| `nightPalette`, `bottleVolumeUnit`, `growthUnits` | Display and Units controls | Unchanged IDs. Units move from menus to two-option toggles; the ID sits on the toggle container |
+| `bottleVolumeUnit`, `growthUnits` | Units controls | Each ID sits on its two-option toggle container |
 | `settingsExport`, `settingsRestore`, `huckleberryImport` | Data rows | Unchanged |
 | `erase-phone`, `erase-phone-result` | Erase row and its result | Unchanged IDs; moved to Data |
 | `versionFooter`, `diagnosticsAccount`, `copyDiagnostics` | About rows | Unchanged IDs; version is now a row |
@@ -284,8 +279,8 @@ Test at AX5 on the smallest supported iPhone.
 
 ### Other settings
 
-- **Increase Contrast:** night `controlOutline` 2 pt on trays and switches; light recessed tracks get a 1 pt `separator` stroke (§15).
-- **Reduce Motion, night:** no switch or reorder animation.
+- **Increase Contrast:** Light recessed tracks get a 1 pt `separator` stroke (§15).
+- **Reduce Motion:** no switch or reorder animation.
 
 ## 10. Tokens (add to `pebble-tokens.json`)
 
@@ -310,7 +305,7 @@ No new colors. The switch reuses existing tokens (section 5). The implementation
 
 | Where | String |
 |---|---|
-| Headers | "Account and sharing", "Next feed estimate", "Customize", "Display", "Units", "Data", "About" (rendered uppercase) |
+| Headers | "Account and sharing", "Next feed estimate", "Customize", "Units", "Data", "About" (rendered uppercase) |
 | Sync | Trial: “Sync practice entries”. Launch: “Sync with caregivers” |
 | Caregivers, no enrollment | “Practice · Not sharing · Not started” or “This iPhone only · Sync off” |
 | Estimate | "Show next feed estimate", "Feed interval", "Automatic", "Estimates the next feed from the last 48 hours of feed logs." |
@@ -323,9 +318,9 @@ Partner Off reuses #408 Leave copy. Owner Off uses [End sharing](sharing-addendu
 
 ## 12. Tests and QA tour
 
-- **`QATour/steps/settings.json`:** retake every `settings` and `settings-about` frame (light, dark, night, ax5). The erase steps show the Data row (`erase-phone`), dialog, result, then the empty Timeline.
-- **New steps:** `light:settings-log-buttons`, `night:settings-log-buttons`, `ax5:settings-log-buttons`, `light:settings-time-shortcuts`, `night:settings-time-shortcuts`, `light:settings-sync-off`.
-- **`QATour/SettingsTour.swift`:** `feedInterval` and `nightPalette` stay menu buttons; add Automatic to the interval walk.
+- **`QATour/steps/settings.json`:** retake every `settings` and `settings-about` frame (light, dark, ax5). The erase steps show the Data row (`erase-phone`), dialog, result, then the empty Timeline.
+- **New steps:** `light:settings-log-buttons`, `dark:settings-log-buttons`, `ax5:settings-log-buttons`, `light:settings-time-shortcuts`, `dark:settings-time-shortcuts`, `light:settings-sync-off`.
+- **`QATour/SettingsTour.swift`:** check Automatic in the `feedInterval` menu.
 - **UI tests:** `settingsExport` and `settingsRestore` keep their IDs (`QuickLogUITests/BackupScreens.swift`).
 - **Unit tests:** estimate preference migration per #453 (absent, positive, `0`, mode switch keeps the fixed value); log button order and visibility (at least one shown); shortcut sort and no duplicates.
 

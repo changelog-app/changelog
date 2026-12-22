@@ -128,12 +128,12 @@ func point(_ o: CGPoint, _ r: CGFloat, _ deg: Double) -> CGPoint {
 
 ### 3.5 Motion and haptics
 
-| What | Light, dark | Reduce Motion | Night |
-|---|---|---|---|
-| Ring opens | Arcs sweep out from the hub, radius from 0.6 ×, `.spring(response: 0.28, dampingFraction: 0.82)` | Fade in place, 0.12 s | Appears, no animation (`PebbleMode.isStill`) |
-| Segment becomes active | Fill and weight change, 0.12 s | No duration | No duration |
-| Ring 2 preview to live | Dashed outline to filled band, 0.12 s | Same | No animation |
-| Release or cancel | Fade 0.18 s | 0.12 s | None |
+| What | Light, dark | Reduce Motion |
+|---|---|---|
+| Ring opens | Arcs sweep out from the hub, radius from 0.6 ×, `.spring(response: 0.28, dampingFraction: 0.82)` | Fade in place, 0.12 s |
+| Segment becomes active | Fill and weight change, 0.12 s | No duration |
+| Ring 2 preview to live | Dashed outline to filled band, 0.12 s | Same |
+| Release or cancel | Fade 0.18 s | 0.12 s |
 
 | Event | SwiftUI |
 |---|---|
@@ -164,7 +164,7 @@ func point(_ o: CGPoint, _ r: CGFloat, _ deg: Double) -> CGPoint {
 | Disabled | As preview | `textSecondary` at 60 %, struck through |
 | Hub | Dashed [3, 4] `textSecondary` circle at r 28, 50 % (90 % in cancel) | n/a |
 
-- **Selection without circles:** the filled segment plus a heavier, larger label. Night tells active from locked by fill vs outline, not colour (`runBar` and `textPrimary` are both amber).
+- **Selection without circles:** the filled segment plus a heavier, larger label.
 - **Scrim:** full screen, `radialScrim`. Content under it reads at about 1.1:1.
 - **Held button:** pressed face above the scrim (§4). Content moves to the
   wider lane beside the hub. Try glyph and label, then label alone, then two
@@ -237,7 +237,7 @@ Same shell as the amount stepper (pump §9). Sheet mockups predate D21; simulato
 - Sheet heights on iPhone 17 (default size, from the mockups): Pump start 384; Diaper 478; Nursing start 518 (546 with a limit line); Bottle 650; Log a past pump 662. The wheel adds 194.
 - **Grows:** the wheel opens (+194) or the content is taller than the screen allows (AX sizes): animate to the new height; at the cap use `.large`, scroll the content and pin the primary.
 - After-Stop pump mode keeps "Not now" under the primary (+52).
-- Motion: detent change `.spring(response: 0.35, dampingFraction: 0.9)`; night and Reduce Motion jump.
+- Motion: detent change `.spring(response: 0.35, dampingFraction: 0.9)`; Reduce Motion jump.
 
 ### 4.4 Tap menus (D19)
 
@@ -276,7 +276,7 @@ Custom order example (`drawer-light.png` frame 6): Nursing, Bottle, Pump, Diaper
 
 ### 5.2 Running session, hidden kind
 
-Partner, Siri or Control Center can start a hidden kind. Its slot returns as Stop until the session ends (`drawer-light.png` frame 7).
+Partner or Siri can start a hidden kind. Its slot returns as Stop until the session ends (`drawer-light.png` frame 7).
 
 ### 5.3 AX sizes
 
@@ -359,18 +359,18 @@ All saves go through `QuickLogStore.save(_:at:)` / `save(_ event:)`. No new `Car
 
 Scrim composited over `surfaceRecessed`; in brackets, over a `textPrimary` pixel.
 
-| Pair | Target | Light | Dark | Night |
-|---|---|---|---|---|
-| Idle label (`textPrimary` on scrim) | 4.5:1 | 12.9 | 15.3 | 9.7 |
-| Active segment (`runBar` on scrim) | 3:1 | 5.1 | 10.1 | 10.8 |
-| Active label (`runBar` on scrim) | 4.5:1 | 5.1 | 10.1 | 10.8 |
-| Locked outline and label (`textPrimary` on scrim) | 3:1 | 12.9 | 15.3 | 9.7 |
-| Readout (`textPrimary` / `textSecondary` on `surfaceRaised`) | 4.5:1 | 14.4 / 7.2 | 13.5 / 7.8 | 9.7 / 5.9 |
-| Preview label (`textSecondary` on scrim) | 4.5:1 | 6.4 | 8.8 | 5.9 |
-| Preview and disabled dash (`estimateOutline` on scrim) | 3:1 | 3.2 | 3.3 | 3.2 |
-| Stepper value (`textPrimary` on `surfaceRecessed`) | 7:1 | 11.6 | 16.2 | 8.9 |
-| Stepper time (`textSecondary` on `surfaceRecessed`) | 4.5:1 | 5.8 | 9.3 | 5.4 |
-| Content under the scrim (should be low) | n/a | 1.2 | n/a | 1.1 |
+| Pair | Target | Light | Dark |
+|---|---|---|---|
+| Idle label (`textPrimary` on scrim) | 4.5:1 | 12.9 | 15.3 |
+| Active segment (`runBar` on scrim) | 3:1 | 5.1 | 10.1 |
+| Active label (`runBar` on scrim) | 4.5:1 | 5.1 | 10.1 |
+| Locked outline and label (`textPrimary` on scrim) | 3:1 | 12.9 | 15.3 |
+| Readout (`textPrimary` / `textSecondary` on `surfaceRaised`) | 4.5:1 | 14.4 / 7.2 | 13.5 / 7.8 |
+| Preview label (`textSecondary` on scrim) | 4.5:1 | 6.4 | 8.8 |
+| Preview and disabled dash (`estimateOutline` on scrim) | 3:1 | 3.2 | 3.3 |
+| Stepper value (`textPrimary` on `surfaceRecessed`) | 7:1 | 11.6 | 16.2 |
+| Stepper time (`textSecondary` on `surfaceRecessed`) | 4.5:1 | 5.8 | 9.3 |
+| Content under the scrim (should be low) | n/a | 1.2 | n/a |
 
 Idle band segments are decorative (the labels identify the choices). Disabled labels are exempt; each limit is written out in the readout.
 
@@ -391,8 +391,8 @@ Add with the implementation: `tests/test_pebble_tokens.py` requires the `color` 
 ```json
 {
   "color": {
-    "radialScrim":       { "light": "#F6EBD9E6", "dark": "#1A150FE6", "night": "#000000F0" },
-    "radialChipOutline": { "light": "#8A7457",   "dark": "#857560",   "night": "#7F5227" }
+    "radialScrim":       { "light": "#F6EBD9E6", "dark": "#1A150FE6" },
+    "radialChipOutline": { "light": "#8A7457",   "dark": "#857560" }
   },
   "radial": {
     "variant": "slimBand",
@@ -436,9 +436,9 @@ Voice (§14): plain, no exclamation marks. "Ago" values follow §14 ("15min ago"
 - **QA tour:** `QATour/steps/radial.json` registers ring flows, hub cancel and Undo
   for backdated entries and open starts. XCUITest drives the ring with
   `XCUICoordinate.press(forDuration: 0.5, thenDragTo:)`. Held-label steps
-  capture Diaper in light and night. Stop steps still test release. Today PR
+  capture Diaper in light and dark. Stop steps still test release. Today PR
   tests check edge and centered holds for all six buttons at Large and XXXL
-  in light and night. Stop shots use backdated starts on the live clock.
+  in light and dark. Stop shots use backdated starts on the live clock.
 - **Tests:** placement is pure geometry. Unit-test 3.3 with the four default origins, one full-width origin and an AX origin. Hit testing: hub, each zone, the 106/114 hysteresis, the end slop. Layout: 5.1 for every hidden set and a custom order.
 - **Identifiers:** `radialSegment.<kind>.<value>` (`radialSegment.diaper.wet`, `radialSegment.time.15`), `radialReadout`, `whenStepper`, `whenEarlier`, `whenLater`, `menuEarlier`, `logAnything`, `logPicker.<kind>`, `bannerUndo`, `bannerEdit`.
 - **ADR:** none for the UI. D15 keeps ADR 0002 unchanged.

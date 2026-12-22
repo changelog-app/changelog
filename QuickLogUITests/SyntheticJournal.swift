@@ -2,13 +2,13 @@ import XCTest
 
 extension XCTestCase {
   enum Palette: String {
-    case light, dark, night
+    case light, dark
   }
 
   @MainActor
   func launchOnFreshSimulator(
     _ palette: Palette, estimateEnabled: Bool = false, arguments: [String] = [],
-    gate: String = "FRESH_QUICK_LOG_SIMULATOR"
+    gate: String = "FRESH_QUICK_LOG_SIMULATOR", useJournalHour: Bool = false
   ) throws -> XCUIApplication {
     try XCTSkipUnless(
       ProcessInfo.processInfo.environment[gate] == "1",
@@ -16,7 +16,7 @@ extension XCTestCase {
     )
     continueAfterFailure = false
     let app = XCUIApplication()
-    app.launchArguments = ["-nightPalette", palette == .night ? "on" : "off"] + arguments
+    app.launchArguments = (useJournalHour ? [] : ["-qaAppearanceHour", "12"]) + arguments
     if estimateEnabled {
       app.launchArguments += ["-nextFeedEstimateMode", "fixed", "-nextFeedIntervalMinutes", "150"]
     }
@@ -68,7 +68,8 @@ extension XCTestCase {
       control.wait(for: \.isEnabled, toEqual: true, timeout: Self.busyTimeout),
       "\(control.identifier) stayed disabled", file: file, line: line)
     XCTAssertTrue(
-      settled(control), "\(control.identifier) never came to rest on screen", file: file, line: line)
+      settled(control), "\(control.identifier) never came to rest on screen", file: file,
+      line: line)
     XCTAssertTrue(
       control.wait(for: \.isHittable, toEqual: true, timeout: Self.busyTimeout),
       "\(control.identifier) not hittable", file: file, line: line)

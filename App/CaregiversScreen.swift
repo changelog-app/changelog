@@ -65,7 +65,7 @@ struct CaregiversScreen: View {
       if let message = feedback {
         SettingsFootnote { Text(message).accessibilityIdentifier("caregiverError") }
       }
-      dataTray.disabled(flow.busy)
+      exitTray.disabled(flow.busy)
     }
     .navigationBarBackButtonHidden(flow.busy)
     .refreshable { await flow.refresh() }
@@ -150,30 +150,9 @@ extension CaregiversScreen {
         .id(flow.enrollment)
       membersTray
     case .choice(let summary):
-      VStack(alignment: .leading, spacing: Size.footnoteGap) {
-        SettingsTray(title: "Entries on this iPhone") {
-          heading(Self.prompt(summary), "book.closed", "caregiverSummary")
-          action("Add", "plus.circle", "caregiverAdd") { await flow.choose(.add) }
-          action("Archive", "archivebox", "caregiverArchive") { await flow.choose(.archive) }
-        }
-        SettingsFootnote {
-          Text(
-            "Add puts these entries in the shared log. If entries with the same ID differ, this iPhone keeps its copy."
-          )
-        }
-        SettingsFootnote {
-          Text(
-            "Archive keeps a copy on this iPhone for export and hides the entries from the shared timeline."
-          )
-        }
-      }
+      historyTray(summary: summary)
     case .resuming(let choice):
-      SettingsTray(title: "Shared log") {
-        heading(
-          choice == .add ? "Finish adding your entries." : "Finish archiving your entries.",
-          choice == .add ? "plus.circle" : "archivebox", "caregiverResumeChoice")
-        action("Continue", "arrow.right", "caregiverResume") { await flow.choose(choice) }
-      }
+      historyTray(summary: flow.record?.summary, saved: choice)
     case .joined(let count, let conflicts):
       VStack(alignment: .leading, spacing: Size.footnoteGap) {
         SettingsTray(title: "Shared log") {
@@ -197,14 +176,17 @@ extension CaregiversScreen {
     }
   }
 
-  private func share(ended: Bool) -> some View {
+  @ViewBuilder private func share(ended: Bool) -> some View {
     let create =
       SyncPolicy.realDataEnabled ? "Create a shared log" : "Start a practice log"
-    return SettingsTray(title: "Share") {
-      if ended {
-        heading("Sharing ended. Entries stay on this iPhone.", "iphone", "caregiverSharingEnded")
-        joinButton
+    if ended {
+      SettingsFootnote {
+        Text("Sharing ended. Entries stay on this iPhone.")
+          .accessibilityIdentifier("caregiverSharingEnded")
       }
+    }
+    SettingsTray(title: "Share") {
+      if ended { joinButton }
       settingsButton(
         ended ? "Start a new shared log" : create, symbol: "person.2.badge.plus",
         subtitle: "I’ll show the code"
@@ -220,9 +202,9 @@ extension CaregiversScreen {
   private var joinButton: some View {
     settingsButton(
       SyncPolicy.realDataEnabled || flow.sharingEnded ? "Join a partner’s log" : "Scan an invite",
-      symbol: "qrcode.viewfinder", subtitle: "I have a code"
+      symbol: "qrcode.viewfinder",
+      subtitle: flow.sharingEnded ? "Scan a new invite" : "I have a code"
     ) { scanner = true }
-    .accessibilityHint("Scan a new invite")
     .accessibilityIdentifier("caregiverJoin")
   }
 
@@ -332,22 +314,6 @@ extension CaregiversScreen {
   ) -> some View {
     settingsButton(title, symbol: symbol) { Task { await perform() } }
       .accessibilityIdentifier(id)
-  }
-
-  private static func prompt(_ summary: JoinSummary) -> String {
-    guard let first = summary.firstDay, let last = summary.lastDay else {
-      return "This iPhone has no entries. How would you like to join?"
-    }
-    let style = Date.FormatStyle().month(.abbreviated).day()
-    let dateStyle =
-      Calendar.current.isDate(first, equalTo: last, toGranularity: .year) ? style : style.year()
-    let range =
-      first == last
-      ? "on \(first.formatted(dateStyle))"
-      : "from \(first.formatted(dateStyle)) to \(last.formatted(dateStyle))"
-    let entries = summary.count == 1 ? "entry" : "entries"
-    let subject = summary.count == 1 ? "it" : "them"
-    return "This iPhone has \(summary.count) \(entries) \(range). Add \(subject) to the shared log?"
   }
 
   private static func conflictMessage(_ count: Int) -> String {

@@ -40,11 +40,6 @@ proof of enforcement.
   ([choice A](https://github.com/changelog-app/changelog/issues/435#issuecomment-7875951609)).
   Anyone holding the phone can log diapers or change a visible timer.
   Bottle requires app entry. The app rejects stale log actions outside real mode.
-- On internal TestFlight builds, a locked Control Center can reveal whether nursing is running.
-  If locked logging works after first unlock, anyone holding the phone can log care through a configured control.
-  The controls extension shares the widget App Group entitlement but reads only `nursingRunning`, never the widget snapshot.
-  It cannot access the app-private journal. The app alone verifies and writes entries
-  ([recorded choice A](https://github.com/changelog-app/changelog/issues/267#issuecomment-7750070678)).
 - Timeline deletion hides an entry from app reads. Original values remain
   recoverable from the local journal and device backups. The confirmation
   dialog discloses retention. Purging deleted values is a follow-up
@@ -152,7 +147,7 @@ proof of enforcement.
   membership practice journal, after log creation or the joining device's Add/Archive choice.
   The signed-in account and log scope uploads, callbacks and catch-up.
   Diagnostics contains counts, times and error codes, never entries or tokens.
-  Siri and Controls still use the local journal.
+  Siri still uses the local journal.
 - A locked phone can read its practice enrollment and device binding after
   the first unlock. Both are excluded from backup. The binding stores IDs,
   not the APNs token. The separate practice snapshot binds its dates and pending-upload
