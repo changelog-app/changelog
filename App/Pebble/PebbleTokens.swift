@@ -2,6 +2,10 @@ import SwiftUI
 
 enum PebbleMode {
   case light, dark
+
+  static func preferredScheme(hour: Int) -> ColorScheme? {
+    hour >= 22 || hour < 6 ? .dark : nil
+  }
 }
 
 extension EnvironmentValues {

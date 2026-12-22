@@ -349,9 +349,3 @@ extension PebbleRoot {
     }
   }
 }
-
-extension PebbleMode {
-  static func preferredScheme(hour: Int) -> ColorScheme? {
-    hour >= 22 || hour < 6 ? .dark : nil
-  }
-}
