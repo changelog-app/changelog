@@ -458,8 +458,8 @@ No feed or diaper kind, side, amounts, totals or names. The estimate stays dashe
 
 ### Timer Live Activity
 - Lock Screen and Dynamic Island: stop counting at the final end time. Never wake the app to tick.
-  Shipped: system timer with seconds. [Round 1 draft](live-activity-addendum.md) proposes compact
-  minutes, app glyphs, Stop and nursing-only Switch side on the Lock Screen and expanded Island.
+  Follow the [approved design](live-activity-addendum.md) for compact minutes, app glyphs,
+  Stop and nursing-only Switch side on the Lock Screen and expanded Island.
 - Show nursing or pumping only when the local session cache confirms the kind.
   A push can beat the journal merge. Show elapsed time without a kind in that case.
 - Mark care values `.privacySensitive()`. Never show the caregiver, side, amount or notes.
@@ -537,8 +537,8 @@ Voice: plain, short and calm. No exclamation marks. Never cute about the baby, a
 - Growth: "No measurements yet."
 
 **Formatting rules**
-- Today and Timeline timers: "8m 42s". Live Activities: system clock today;
-  [round 1 draft](live-activity-addendum.md#c-time-and-island) uses "14min" or "2h 30min".
+- Today and Timeline timers: "8m 42s". [Live Activities](live-activity-addendum.md#c-time-and-island):
+  "14min" or "2h 30min".
 - Duration text uses whole minutes: "14min", "2h 5min" (owner chat, 2026-12-21).
 - "Ago" values: "45min ago", "2h 5min ago", "just now" under 1 minute. VoiceOver speaks full units.
 - Clock times use the user's locale (`Date.FormatStyle`), for example "2:32 PM".

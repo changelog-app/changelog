@@ -15,8 +15,8 @@ h2 {
   box-shadow: 0 5px 14px rgb(45 26 6 / 14%);
 }
 .tray { overflow: hidden; }
-.light { --reference: url(../../settings/settings-light-screen.png); }
-.dark { --reference: url(../../settings/settings-dark-screen.png); }
+.light { --reference: url(../settings/settings-light-screen.png); }
+.dark { --reference: url(../settings/settings-dark-screen.png); }
 .tray::before {
   content: ""; display: block; height: 64px;
   background: var(--reference) -16px -787px / 402px 874px;
