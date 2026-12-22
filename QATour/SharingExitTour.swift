@@ -43,7 +43,8 @@ extension QATourTests {
       self.launchCaregivers(mode, role: "owner")
       self.openCaregivers()
       let actions = [
-        "caregiverCreate", "caregiverSubmit", "caregiverInvite", "caregiverRefresh",
+        "caregiverCreate", "caregiverSubmit", "caregiverInvite", "caregiverShowCode",
+        "caregiverRefresh",
       ]
       for id in actions { self.press(self.app.buttons[id]) }
       XCTAssertFalse(self.app.buttons["caregiverLeave"].exists)
@@ -78,6 +79,7 @@ extension QATourTests {
     XCTAssertEqual(ended.label, "Sharing ended. Entries stay on this iPhone.")
     let join = app.buttons["caregiverJoin"]
     XCTAssertEqual(join.label, "Join a partner’s log")
+    XCTAssertEqual(join.value as? String, "I have a code")
     let restart = app.buttons["caregiverRestart"]
     XCTAssertTrue(restart.exists)
     XCTAssertLessThan(join.frame.minY, restart.frame.minY)

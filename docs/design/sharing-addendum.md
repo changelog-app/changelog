@@ -1,7 +1,7 @@
 # Pebble addendum: sharing a log
 
 [Owner decision, 2026-12-21](https://github.com/changelog-app/changelog/issues/79#issuecomment-7905398900).
-Practice status table and direct Practice journal entry shipped. Remaining redesign approved, not shipped.
+Practice status, direct Practice journal entry and setup steps 1–5 shipped. Remaining redesign approved, not shipped.
 Extends [Settings](settings-addendum.md) and [Account](account-addendum.md).
 Keep [ADR 0017](../decisions/0017-two-caregiver-sync-supabase.md).
 Real entries stay local until the redesign ships and the owner passes the [trial](../sync-design.md#15-practice-trial-gate) again.
@@ -61,7 +61,8 @@ Show Owner or Partner once per account. Clear names on account, log or enrollmen
    Checking a code doesn’t consume it. New caregiver enters a name. Existing caregiver confirms “Join as Sage” without retyping.
    Use a fresh code per device. Unusable code: ask for a new one and offer Scan again.
 5. **Join.** Redemption grants immediate access. No approval. If the reply is lost, check membership before retrying.
-   Refresh while the QR is visible and on foreground. Replace the invite when a new member appears.
+   Refresh while the QR is visible and on foreground. When a new member appears, show the roster.
+   Only issue another code on request ([owner choice A](https://github.com/changelog-app/changelog/issues/520#issuecomment-7925412593)).
    Same-account joins keep role and one roster entry. Unchanged headcount cannot prove a code is unused.
 6. **Choose history.** “You joined. Sync hasn’t started.” Show local count, journal and date range.
    Add merges by ID. Earlier practice samples stay local. Archive keeps a device copy for export outside the timeline and upload source.

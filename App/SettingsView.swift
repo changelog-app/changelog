@@ -34,6 +34,7 @@ struct SettingsView: View {
   @State private var copied = false
   @State private var didFocusEstimate = false
   @State var accountBusy = false
+  @State var syncSetup = SettingsSyncSetup()
 
   init(store: QuickLogStore, account: AccountHolder, focusEstimate: Bool) {
     self.store = store
@@ -46,6 +47,8 @@ struct SettingsView: View {
     NavigationStack {
       ScrollViewReader { proxy in
         settingsScroll
+          .disabled(accountBusy)
+          .navigationDestination(item: $syncSetup.destination, destination: syncDestination)
           .task {
             guard focusEstimate, !didFocusEstimate else { return }
             proxy.scrollTo("settingsEstimate", anchor: .top)
@@ -238,7 +241,9 @@ struct SettingsView: View {
       }
     }
   }
+}
 
+extension SettingsView {
   private var about: some View {
     VStack(alignment: .leading, spacing: Size.footnoteGap) {
       SettingsTray(title: "About") {
@@ -270,9 +275,7 @@ struct SettingsView: View {
       if copied { SettingsFootnote { Text("Diagnostics copied.") } }
     }
   }
-}
 
-extension SettingsView {
   private var version: String {
     Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "unknown"
   }

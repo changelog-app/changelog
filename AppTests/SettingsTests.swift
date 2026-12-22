@@ -3,6 +3,80 @@ import Foundation
 import Observation
 import Testing
 
+#if DEBUG
+  @MainActor
+  struct SettingsSyncSetupTests {
+    @Test func switchRequiresSignInThenRecoversExistingLog() async throws {
+      let directory = try directory()
+      defer { try? FileManager.default.removeItem(at: directory) }
+      let hub = InMemoryMembershipHub()
+      let user = UUID()
+      let setup = SettingsSyncSetup()
+      let flow = makeFlow(directory, hub, user)
+      await setup.start(flow)
+      #expect(setup.destination == .account)
+      try await flow.account.signIn()
+      await setup.finishSignIn(true, flow: flow)
+      #expect(setup.destination == .caregivers)
+      guard case .home = flow.page else {
+        Issue.record("Expected path choice")
+        return
+      }
+      #expect(flow.liveMembership == nil)
+
+      flow.startCreate()
+      await flow.submit(name: "Sage")
+      let member = try #require(flow.liveMembership)
+      setup.destination = nil
+      let resumed = makeFlow(directory, hub, user)
+      await setup.start(resumed)
+      try await resumed.account.signIn()
+      await setup.finishSignIn(true, flow: resumed)
+      #expect(setup.destination == .caregivers)
+      #expect(resumed.liveMembership == member)
+      guard case .owner = resumed.page else {
+        Issue.record("Expected owner roster")
+        return
+      }
+    }
+
+    @Test(arguments: [true, false])
+    func backingOutOrUnsuccessfulSignInClearsIntent(back: Bool) async throws {
+      let directory = try directory()
+      defer { try? FileManager.default.removeItem(at: directory) }
+      let setup = SettingsSyncSetup()
+      let flow = makeFlow(directory, InMemoryMembershipHub(), UUID())
+      await setup.start(flow)
+      if back {
+        setup.destination = nil
+      } else {
+        await setup.finishSignIn(false, flow: flow)
+      }
+      try await flow.account.signIn()
+      await setup.finishSignIn(true, flow: flow)
+      #expect(setup.destination == (back ? nil : .account))
+      #expect(flow.recordedUser == nil)
+    }
+
+    private func directory() throws -> URL {
+      try FileManager.default.url(
+        for: .cachesDirectory, in: .userDomainMask, appropriateFor: nil, create: true
+      ).appending(path: UUID().uuidString)
+    }
+
+    private func makeFlow(
+      _ root: URL, _ hub: InMemoryMembershipHub, _ user: UUID
+    ) -> CaregiverFlow {
+      let account = SessionAccountService(
+        state: .signedOut, authenticate: {}, logout: {}, deleteRemote: {}, cleanup: { _ in })
+      return CaregiverFlow(
+        account: account, client: hub.endpoint(userID: user), directory: root, project: "test",
+        realJournal: Journal(url: root.appending(path: "private/events.jsonl")),
+        recoveryKey: { marker, _, _ in marker })
+    }
+  }
+#endif
+
 @MainActor
 struct SharingDiagnosticsTests {
   @Test func exportIncludesOnlyTheSharedHealthWord() {

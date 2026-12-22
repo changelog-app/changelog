@@ -17,13 +17,8 @@ extension QATourTests {
     case .night:
       joinInvite(mode: mode, archive: true)
     case .ax5:
-      launchCaregivers(mode, role: "join")
-      step("caregiver-start", flow: "caregivers") {
-        openCaregivers()
-        XCTAssertTrue(app.buttons["caregiverCreate"].exists)
-        press(app.buttons["caregiverJoin"])
-        XCTAssertTrue(app.buttons["caregiverFakeScan"].waitForExistence(timeout: 5))
-      }
+      ownerInvite(mode: mode)
+      scanAgain(mode)
     }
   }
 
@@ -247,47 +242,6 @@ extension QATourTests {
 
 extension QATourTests {
   @MainActor
-  private func ownerInvite(mode: Mode) {
-    let quickExpiry = mode == .dark
-    launchCaregivers(
-      mode, role: "owner", signedOut: true, extra: quickExpiry ? ["-qaInviteExpires", "YES"] : [])
-    step("caregiver-create", flow: "caregivers") {
-      openCaregivers()
-      press(app.buttons["caregiverCreate"])
-      press(element("accountSignIn"))
-      let name = app.textFields["caregiverName"]
-      XCTAssertTrue(name.waitForExistence(timeout: 5))
-      replace(name, with: "Sample")
-      name.typeText("\n")
-      press(app.buttons["caregiverSubmit"])
-      XCTAssertTrue(element("caregiverOwner").waitForExistence(timeout: 5))
-      let owner = element("caregiverMemberSelf")
-      XCTAssertTrue(owner.waitForExistence(timeout: 5))
-      XCTAssertEqual(owner.label, "Sample (You), Owner")
-      XCTAssertFalse(app.buttons["caregiverRemove"].exists)
-    }
-    if quickExpiry {
-      step("caregiver-expired", flow: "caregivers") {
-        press(app.buttons["caregiverInvite"])
-        XCTAssertTrue(element("caregiverExpired").waitForExistence(timeout: 10))
-        XCTAssertFalse(element("caregiverQR").exists)
-      }
-    }
-    step("caregiver-invite", flow: "caregivers") {
-      press(app.buttons[quickExpiry ? "caregiverNewCode" : "caregiverInvite"])
-      let codeImage = element("caregiverQR")
-      XCTAssertTrue(codeImage.waitForExistence(timeout: 5))
-      XCTAssertTrue(codeImage.label.contains("expires"), "Invite missing spoken expiry")
-    }
-    step("caregiver-member-joined", flow: "caregivers") {
-      press(app.buttons["caregiverRefresh"])
-      let remove = app.buttons["caregiverRemove"]
-      XCTAssertTrue(remove.waitForExistence(timeout: 5))
-      XCTAssertEqual(remove.label, "Remove Partner")
-    }
-  }
-
-  @MainActor
   private func sameAccount(_ mode: Mode) {
     launchCaregivers(mode, role: "join", extra: ["-qaSameAccount", "YES"])
     step("caregiver-same-account", flow: "caregivers") {
@@ -296,7 +250,7 @@ extension QATourTests {
       press(app.buttons["caregiverFakeScan"])
       let submit = app.buttons["caregiverSubmit"]
       XCTAssertTrue(submit.waitForExistence(timeout: 5))
-      XCTAssertEqual(submit.label, "Join as Sample")
+      XCTAssertEqual(submit.label, "Join as Sage")
       XCTAssertFalse(app.textFields["caregiverName"].exists)
       press(submit)
       XCTAssertTrue(app.buttons["caregiverAdd"].waitForExistence(timeout: 5))

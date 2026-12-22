@@ -46,6 +46,7 @@
     }
 
     static var fakeScanner: Bool { QAHooks.enabled && scenario?.joining == true }
+    static var camera: String? { fakeScanner ? defaults.string(forKey: "qaCamera") : nil }
     static var pollForRemoval: Bool { fakeScanner && defaults.bool(forKey: "qaMemberRemoved") }
     static var failUpgrade: Bool {
       QAHooks.enabled && scenario != nil && defaults.bool(forKey: "qaUpgradeFailure")
@@ -89,6 +90,8 @@
     private let localID = SyncSession.youID
     private let peerID = SyncSession.partnerID
     private var quickExpiry: Bool
+    private var invalidScan = UserDefaults.standard.bool(forKey: "qaInvalidScan")
+    private var delayPeer = UserDefaults.standard.bool(forKey: "qaDelayPeer")
     private var outstanding: MembershipInvite?
     private var guestLoaded = false
     private var removedByPeer = false
@@ -112,11 +115,15 @@
 
     func scan() async throws -> String {
       guard joining, !SyncPolicy.realDataEnabled else { throw MembershipError.unavailable }
+      if invalidScan {
+        invalidScan = false
+        return "not-an-invite"
+      }
       try seedPartnerLog()
       if UserDefaults.standard.bool(forKey: "qaSameAccount") {
         let firstCode = try await peer.createInvite(logID: logID).code
         _ = try await phone.acceptInvite(
-          code: firstCode, displayName: "Sample", caregiverID: UUID())
+          code: firstCode, displayName: "Sage", caregiverID: UUID())
       }
       let journal = try practiceJournal()
       let start = DateComponents(calendar: .current, year: 2026, month: 1, day: 3, hour: 12)
@@ -219,6 +226,11 @@
 
     func roster(logID: UUID) async throws -> [RosterEntry] {
       if let invite = outstanding, invite.expiresAt > .now {
+        // Leave one poll for the QR screenshot before the scripted partner joins.
+        if delayPeer {
+          delayPeer = false
+          return try await phone.roster(logID: logID)
+        }
         _ = try await peer.acceptInvite(
           code: invite.code, displayName: "Partner", caregiverID: peerID)
         outstanding = nil

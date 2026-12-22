@@ -5,7 +5,7 @@ import Observation
 @MainActor @Observable
 final class CaregiverFlow {
   enum Page {
-    case opening, home, create, checkingInvite, owner, ended
+    case opening, home, create, checkingInvite, unusableInvite, owner, ended
     case join(String?)
     case choice(JoinSummary)
     case resuming(JoinChoice)
@@ -37,7 +37,7 @@ final class CaregiverFlow {
     }
   }
   var recordedUser: UUID?
-  private var scannedCode: String?
+  var scannedCode: String?
   private var needsRefresh = false
   @ObservationIgnored private var currentOperation: Task<Void, any Error>?
   var checkingMembership = false
@@ -75,43 +75,6 @@ final class CaregiverFlow {
   var currentUser: UUID? { !account.isErasing && account.state == .signedIn ? client?.userID : nil }
   var accountChanged: Bool { recordedUser != nil && recordedUser != currentUser }
   var available: Bool { client != nil }
-
-  func startCreate() {
-    guard !busy else { return }
-    scannedCode = nil
-    message = nil
-    page = .create
-  }
-
-  func scan(_ value: String) async {
-    guard canScan else {
-      message = "This scan wasn’t used because your sharing status changed."
-      return
-    }
-
-    guard MembershipInvite.validCode(value) else {
-      scannedCode = nil
-      message = "This isn't a Changelog invite."
-      return
-    }
-    scannedCode = value
-    message = nil
-    page = .checkingInvite
-    await refresh()
-  }
-
-  private var canScan: Bool {
-    switch page {
-    case .home, .ended: true
-    default: false
-    }
-  }
-
-  func cancelProfile() {
-    scannedCode = nil
-    message = nil
-    page = sharingEnded ? .ended : .home
-  }
 
   func refresh() async {
     if accountChanged {
@@ -154,6 +117,10 @@ final class CaregiverFlow {
   }
 
   func submit(name: String) async {
+    if membershipFailure != nil {
+      await refresh()
+      return
+    }
     await runMembershipCheck("Couldn’t set up sharing. Your entries are safe on this iPhone.") {
       let scope = try self.scope()
       guard try scope.file.read() == nil, self.record == nil else {
@@ -362,8 +329,7 @@ extension CaregiverFlow {
     case .failure(is CancellationError):
       message = "Canceled."
     case .failure(MembershipError.invalidInvite):
-      cancelProfile()
-      message = "This invite can’t be used. Ask your partner for a new code."
+      rejectInvite()
     case .failure:
       if let recordedUser, recordedUser != currentUser { reset() }
       message = failure
