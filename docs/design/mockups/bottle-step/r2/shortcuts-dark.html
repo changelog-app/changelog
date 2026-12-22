@@ -1,0 +1,44 @@
+<!doctype html>
+<html class="dark" lang="en">
+<meta charset="utf-8">
+<title>Quick log shortcuts</title>
+<link rel="stylesheet" href="../../pebble.css">
+<link rel="stylesheet" href="../../chrome.css">
+<link rel="stylesheet" href="shortcuts.css">
+<body>
+<main class="phone" style="--real: url(baseline/settings-dark.png)">
+  <div class="real-full"></div><div class="dim"></div>
+  <div class="sheet">
+    <div class="sheet-grabber"></div><div class="sheet-close"></div>
+    <div class="sheet-title">Quick log shortcuts</div>
+    <div class="sheet-body">
+      <p>Tap a number to change it. The middle amount sits straight ahead on the ring.</p>
+      <section>
+        <h2>Bottle <span>fl oz</span></h2>
+        <div class="fields">
+          <input aria-label="Bottle left, fluid ounces" inputmode="decimal" value="2.5">
+          <input aria-label="Bottle middle, fluid ounces" inputmode="decimal" value="4">
+          <input aria-label="Bottle right, fluid ounces" inputmode="decimal" value="5">
+        </div>
+      </section>
+      <section>
+        <h2>Pump <span>fl oz</span></h2>
+        <div class="fields">
+          <input aria-label="Pump left, fluid ounces" inputmode="decimal" value="1.5">
+          <input aria-label="Pump middle, fluid ounces" inputmode="decimal" value="3">
+          <input aria-label="Pump right, fluid ounces" inputmode="decimal" value="4">
+        </div>
+      </section>
+      <section>
+        <h2>Time <span>min ago</span></h2>
+        <div class="fields">
+          <input aria-label="First time, minutes ago" inputmode="numeric" value="5">
+          <input aria-label="Second time, minutes ago" inputmode="numeric" value="12">
+          <input aria-label="Third time, minutes ago" inputmode="numeric" value="30">
+        </div>
+      </section>
+      <button>Restore defaults</button>
+      <button class="save">Save shortcuts</button>
+    </div>
+  </div>
+</main>
