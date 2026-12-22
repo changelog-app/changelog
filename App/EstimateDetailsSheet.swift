@@ -89,30 +89,28 @@ struct EstimateDetailsSheet: View {
           palette.surfaceRecessed, in: RoundedRectangle(cornerRadius: Pebble.Radius.estimateBox))
       sentence(copy.learned(spoken: false), spoken: copy.learned(spoken: true))
         .accessibilitySortPriority(1)
-      copy.mergeSentence
+      if let merge = copy.mergeSentence { Text(merge) }
     }
   }
 
   private var learningDetails: some View {
     VStack(alignment: .leading, spacing: 10) {
-      Text("Why this interval?")
+      Text(copy.fallbackHeading(spoken: false))
         .font(.headline)
         .accessibilityAddTraits(.isHeader)
+        .accessibilityLabel(Text(copy.fallbackHeading(spoken: true)))
       if let overall = evidence.overallMedian, let cutoff = evidence.longGapCutoff {
         longGapStats(overall: overall, cutoff: cutoff)
       } else {
-        if evidence.countedStarts.count == 1 {
-          Text("We counted one feed in \(FeedEstimate.windowHours) hours.")
-        } else {
-          Text(
-            "We counted \(evidence.countedStarts.count) feeds in \(FeedEstimate.windowHours) hours."
-          )
-        }
-        countedStarts
+        EstimateStartStrip(copy: copy)
       }
-      copy.mergeSentence
-      sentence(copy.learningReason(spoken: false), spoken: copy.learningReason(spoken: true))
-      sentence(copy.fallback(spoken: false), spoken: copy.fallback(spoken: true))
+      Group {
+        sentence(
+          Text(copy.learningReason(spoken: false)), spoken: Text(copy.learningReason(spoken: true)))
+        sentence(Text(copy.fallback(spoken: false)), spoken: Text(copy.fallback(spoken: true)))
+        if let merge = copy.mergeSentence { Text(merge) }
+      }
+      .foregroundStyle(palette.textSecondary)
     }
   }
 
@@ -150,18 +148,6 @@ struct EstimateDetailsSheet: View {
     }
     .accessibilityElement(children: .ignore)
     .accessibilityLabel(spoken)
-  }
-
-  private var countedStarts: some View {
-    VStack(alignment: .leading, spacing: 4) {
-      Text("Counted starts").font(.subheadline.weight(.semibold))
-      ForEach(evidence.countedStarts.indices, id: \.self) { index in
-        let date = evidence.countedStarts[index]
-        let previous = index == 0 ? nil : evidence.countedStarts[index - 1]
-        Text(copy.clock(date, relativeTo: previous))
-          .monospacedDigit()
-      }
-    }
   }
 
   private func sentence(_ visual: Text, spoken: Text) -> some View {

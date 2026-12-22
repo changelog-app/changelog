@@ -9,12 +9,13 @@ struct EstimateDetailsCopy {
   let calendar: Calendar
   let timeZone: TimeZone
   let fallbackSource: FallbackSource
+  var locale: Locale?
 
   var evidence: FeedEstimateExplanation { result.explanation }
 
   private var estimatedTime: String? {
     guard case .around(let date) = result.estimate else { return nil }
-    return clock(date, dateStyle: .omitted)
+    return time(date)
   }
 
   var cardTitle: Text {
@@ -59,15 +60,16 @@ struct EstimateDetailsCopy {
       : Text("The last feed group started at \(clock(anchor)).")
   }
 
-  var mergeSentence: Text? {
+  var mergeSentence: String? {
     guard evidence.mergedStartCount > 0 else { return nil }
     return evidence.mergedStartCount == 1
-      ? Text("Two starts less than 30 minutes apart counted as one feed.")
-      : Text(
-        """
-        Starts less than 30 minutes from the first counted as one feed. \
-        This grouped \(evidence.mergedStartCount) extra starts.
-        """)
+      ? String(localized: "Two starts less than 30 minutes apart counted as one feed.")
+      : String(
+        localized:
+          """
+          Starts less than 30 minutes from the first counted as one feed. \
+          This grouped \(evidence.mergedStartCount) extra starts.
+          """)
   }
 
   func learned(spoken: Bool) -> Text {
@@ -96,40 +98,70 @@ struct EstimateDetailsCopy {
       """)
   }
 
-  func learningReason(spoken: Bool) -> Text {
+  func fallbackHeading(spoken: Bool) -> String {
+    let interval = fallbackDuration(spoken: spoken)
+    if evidence.longGapCutoff != nil, fallbackSource == .defaultInterval {
+      return String(localized: "Why the default \(interval)?")
+    }
+    return String(localized: "Why \(interval)?")
+  }
+
+  func learningReason(spoken: Bool) -> String {
+    let reason = failedCheck(spoken: spoken)
+    guard let overall = evidence.overallMedian, let cutoff = evidence.longGapCutoff else {
+      return reason
+    }
+    let gap = EstimateDuration.string(overall, spoken: spoken)
+    let limit = EstimateDuration.string(cutoff, spoken: spoken)
+    return String(localized: "The typical gap of \(gap) exceeds \(limit). \(reason)")
+  }
+
+  private func failedCheck(spoken: Bool) -> String {
     switch evidence.learningReason {
     case .tooFewFeeds:
-      Text(
-        """
-        Automatic needs at least \(FeedEstimate.minimumFeedCount) feeds in \(FeedEstimate.windowHours) hours \
-        to estimate a gap from recent feeds.
-        """)
+      String(
+        localized:
+          """
+          Automatic needs at least \(FeedEstimate.minimumFeedCount) feeds in \(FeedEstimate.windowHours) hours \
+          to estimate a gap from recent feeds.
+          """)
     case .longGapsTooFewFeeds(let count, let need):
-      if spoken {
-        Text("Long gaps need \(need) for an estimate from recent feeds.")
-      } else {
-        Text("We counted \(count) feeds. Long gaps need \(need) for an estimate from recent feeds.")
-      }
+      String(
+        localized:
+          "We counted \(count) feeds. Long gaps need \(need) for an estimate from recent feeds.")
     case .longGapsTooFewDaytimeGaps(1, let need):
-      Text("Only one gap started outside overnight hours. Automatic needs \(need).")
+      String(localized: "Only one gap started outside overnight hours. Automatic needs \(need).")
     case .longGapsTooFewDaytimeGaps(let count, let need):
-      Text("Only \(count) gaps started outside overnight hours. Automatic needs \(need).")
+      String(
+        localized: "Only \(count) gaps started outside overnight hours. Automatic needs \(need).")
     case .longGapsDaytimeTooLong(let cutoff):
-      Text(
-        "Even outside overnight hours, the typical gap was above \(EstimateDuration.text(cutoff, spoken: spoken))."
+      String(
+        localized:
+          "Even outside overnight hours, the typical gap was above \(EstimateDuration.string(cutoff, spoken: spoken))."
       )
     case nil:
-      Text("")
+      ""
     }
   }
 
-  func fallback(spoken: Bool) -> Text {
-    let interval = duration(evidence.fallbackMinutes, spoken: spoken)
+  func fallback(spoken: Bool) -> String {
+    let interval = fallbackDuration(spoken: spoken)
+    let source: String
     switch fallbackSource {
-    case .lastFixed: return Text("We used your last fixed interval of \(interval).")
-    case .defaultInterval: return Text("We used the default of \(interval).")
-    case .unknown: return Text("We used the fallback interval of \(interval).")
+    case .lastFixed: source = String(localized: "your last fixed interval of \(interval)")
+    case .defaultInterval: source = String(localized: "the default \(interval)")
+    case .unknown: source = String(localized: "the fallback interval of \(interval)")
     }
+    if case .longGapsTooFewFeeds(_, let need) = evidence.learningReason {
+      return String(
+        localized:
+          "With fewer than \(need) feeds, Automatic adds \(source) to the latest feed start.")
+    }
+    return String(localized: "For now, it adds \(source) to the latest feed start.")
+  }
+
+  private func fallbackDuration(spoken: Bool) -> String {
+    EstimateDuration.string(Double(evidence.fallbackMinutes ?? 0) * 60, spoken: spoken)
   }
 
   func fixed(spoken: Bool) -> Text {
@@ -142,16 +174,43 @@ struct EstimateDetailsCopy {
     EstimateDuration.text(Double(minutes ?? 0) * 60, spoken: spoken)
   }
 
-  func clock(_ date: Date, relativeTo reference: Date? = nil) -> String {
-    let sameDay = calendar.isDate(date, inSameDayAs: reference ?? now)
-    return clock(date, dateStyle: sameDay ? .omitted : .abbreviated)
+  func isToday(_ date: Date) -> Bool {
+    calendar.isDate(date, inSameDayAs: now)
   }
 
-  private func clock(_ date: Date, dateStyle: Date.FormatStyle.DateStyle) -> String {
-    var style = Date.FormatStyle(
-      date: dateStyle, time: .shortened, locale: calendar.locale ?? .autoupdatingCurrent)
+  func clock(_ date: Date) -> String {
+    isToday(date) ? time(date) : formatted(date, as: .init(date: .abbreviated, time: .shortened))
+  }
+
+  var startsCaption: String {
+    let starts = evidence.countedStarts
+    return !starts.isEmpty && starts.allSatisfy(isToday)
+      ? String(localized: "Feed starts today") : String(localized: "Feed starts")
+  }
+
+  func startLabel(_ date: Date) -> String {
+    let time = time(date)
+    if let day = startDay(date, spoken: true) {
+      return String(localized: "Feed start, \(day) at \(time)")
+    }
+    return String(localized: "Feed start, \(time)")
+  }
+
+  func time(_ date: Date) -> String {
+    formatted(date, as: .init(time: .shortened))
+  }
+
+  func startDay(_ date: Date, spoken: Bool = false) -> String? {
+    guard !isToday(date) else { return nil }
+    let style = spoken ? Date.FormatStyle.dateTime.month(.wide) : .dateTime.month(.abbreviated)
+    return formatted(date, as: style.day())
+  }
+
+  private func formatted(_ date: Date, as format: Date.FormatStyle) -> String {
+    var style = format
     style.calendar = calendar
     style.timeZone = timeZone
+    style.locale = locale ?? calendar.locale ?? .autoupdatingCurrent
     return date.formatted(style)
   }
 
@@ -166,18 +225,21 @@ struct EstimateDetailsCopy {
 
 enum EstimateDuration {
   static func text(_ seconds: TimeInterval, spoken: Bool = false) -> Text {
+    Text(verbatim: string(seconds, spoken: spoken))
+  }
+
+  static func string(_ seconds: TimeInterval, spoken: Bool) -> String {
     let rounded = (seconds / 60).rounded()
     guard let total = Int(exactly: rounded) else {
-      return Text(Duration.seconds(seconds).formatted(.units(allowed: [.hours, .minutes])))
+      return Duration.seconds(seconds).formatted(.units(allowed: [.hours, .minutes]))
     }
     if spoken {
-      return Text(
-        Duration.seconds(Double(total) * 60)
-          .formatted(.units(allowed: [.hours, .minutes], width: .wide)))
+      return Duration.seconds(Double(total) * 60)
+        .formatted(.units(allowed: [.hours, .minutes], width: .wide))
     }
     let (hours, minutes) = total.quotientAndRemainder(dividingBy: 60)
-    if hours == 0 { return Text("\(minutes)min") }
-    if minutes == 0 { return Text("\(hours)h") }
-    return Text("\(hours)h\u{00a0}\(minutes)min")
+    if hours == 0 { return String(localized: "\(minutes)min") }
+    if minutes == 0 { return String(localized: "\(hours)h") }
+    return String(localized: "\(hours)h\u{00a0}\(minutes)min")
   }
 }

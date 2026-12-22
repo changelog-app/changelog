@@ -1,9 +1,11 @@
 [
   "ax5:estimate-around",
+  "ax5:estimate-details-sparse",
   "ax5:estimate-off-tap",
   "light:estimate-after-midnight",
   "light:estimate-details-fixed",
   "light:estimate-details-learned",
+  "light:estimate-details-long",
   "light:estimate-details-midnight",
   "light:estimate-details-running",
   "light:estimate-details-settings",

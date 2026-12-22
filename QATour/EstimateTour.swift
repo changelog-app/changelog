@@ -48,15 +48,13 @@ extension ShippedFlowsTests {
           time: "3:36 PM", footnote: "Using 3 hours as a fallback.",
           visibleDuration: "3h", tour: tour)
       }
-      tour.step("estimate-details-sparse", flow: "estimate") {
-        try openEstimateDetails(tour)
-        try tour.require(app.staticTexts["Counted starts"])
-      }
     }
     estimateDetailsFallbacks(tour)
     midnightEstimate(tour)
   }
+}
 
+extension ShippedFlowsTests {
   @MainActor
   private func midnightEstimate(_ tour: QATour) {
     for mode in ["light", "night"] {
@@ -77,7 +75,9 @@ extension ShippedFlowsTests {
       }
     }
   }
+}
 
+extension ShippedFlowsTests {
   @MainActor
   private func checkAutomaticSetting(_ tour: QATour) throws {
     let app = tour.app
@@ -137,16 +137,7 @@ extension ShippedFlowsTests {
         app.staticTexts.matching(NSPredicate(format: "label BEGINSWITH 'Only 2 gaps'")).firstMatch)
     }
 
-    tour.launch(
-      "night", interval: nil,
-      extra: automaticEstimateArguments + [
-        "-qaEstimateFixture", "long", "-qaNow", "2026-12-15T13:10",
-      ])
-    tour.step("estimate-details-long", flow: "estimate") {
-      try openEstimateDetails(tour)
-      try tour.require(app.staticTexts["Why this interval?"])
-      try tour.check(!tour.element("estimateGapStrip").exists, "Fallback has a learned chart")
-    }
+    estimateFallbackTrays(tour)
     tour.launch(
       "light", interval: 150,
       extra: [
@@ -170,6 +161,56 @@ extension ShippedFlowsTests {
       try tour.require(app.buttons["stopNursing"])
       try tour.check(!app.navigationBars["Next feed estimate"].exists, "Details during nursing")
       try tour.check(!app.buttons["nextFeedEstimate"].exists, "Estimate during nursing")
+    }
+  }
+
+  @MainActor
+  private func estimateFallbackTrays(_ tour: QATour) {
+    let app = tour.app
+    for mode in ["light", "night", "ax5"] {
+      let time = mode == "ax5" ? "02:41" : "14:41"
+      tour.launch(
+        mode, interval: nil,
+        extra: [
+          "-nextFeedEstimateMode", "automatic", "-nextFeedIntervalMinutes", "150",
+          "-nextFeedLastFixedMinutes", "150", "-qaEstimateFixture", "sparse",
+          "-qaNow", "2026-12-15T\(time)",
+        ])
+      tour.step("estimate-details-sparse", flow: "estimate") {
+        try openEstimateDetails(tour)
+        try tour.require(app.staticTexts["4 feeds in 48 hours"])
+        try tour.require(app.staticTexts[mode == "ax5" ? "Feed starts" : "Feed starts today"])
+        let starts = app.staticTexts.matching(NSPredicate(format: "label BEGINSWITH 'Feed start,'"))
+        try tour.check(starts.count == 4, "Expected four counted starts")
+        if mode == "ax5" {
+          let labels = starts.allElementsBoundByIndex.map {
+            $0.label.split(whereSeparator: \.isWhitespace).joined(separator: " ")
+          }
+          try tour.check(
+            labels == [
+              "Feed start, December 14 at 6:00 PM", "Feed start, December 14 at 8:25 PM",
+              "Feed start, December 14 at 11:00 PM", "Feed start, 2:41 AM",
+            ], "Incorrect spoken start labels across midnight: \(labels)")
+        }
+      }
+
+      guard mode != "ax5" else { continue }
+      let lastFixed = mode == "night"
+      tour.launch(
+        mode, interval: nil,
+        extra: (lastFixed ? automaticEstimateArguments : [])
+          + ["-qaEstimateFixture", "long", "-qaNow", "2026-12-15T14:41"])
+      tour.step("estimate-details-long", flow: "estimate") {
+        try openEstimateDetails(tour)
+        let title = lastFixed ? "Why 3 hours?" : "Why the default 3 hours?"
+        try tour.require(app.staticTexts[title])
+        let source = lastFixed ? "your last fixed interval of 3 hours" : "the default 3 hours"
+        let fallback = """
+          With fewer than 10 feeds, Automatic adds \(source) to the latest feed start.
+          """
+        try tour.require(app.staticTexts[fallback])
+        try tour.check(!tour.element("estimateGapStrip").exists, "Fallback has a learned chart")
+      }
     }
   }
 

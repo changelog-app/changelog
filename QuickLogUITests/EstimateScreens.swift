@@ -38,14 +38,23 @@ extension QuickLogScreenshotTests {
     _ state: String, palette: Palette, ax5: Bool = false
   ) throws -> XCUIApplication {
     let automatic = state != "fixed" && state != "midnight" && state != "off"
+    let time =
+      switch state {
+      case "sparse", "long": "14:41"
+      case "midnight": "23:30"
+      default: "13:10"
+      }
     var arguments = [
-      "-qaJournal", UUID().uuidString, "-qaNow",
-      state == "midnight" ? "2026-12-15T23:30" : "2026-12-15T13:10",
+      "-qaJournal", UUID().uuidString, "-qaNow", "2026-12-15T\(time)",
       "-qaEstimateFixture", state, "-AppleLanguages", "(en)", "-AppleLocale", "en_US",
       "-qaEstimateNursing", state == "band" ? "YES" : "NO", "-qaInAppTimersOnly",
       "-nextFeedEstimateMode", automatic ? "automatic" : "fixed",
-      "-nextFeedIntervalMinutes", state == "off" ? "0" : (state == "fixed" ? "150" : "180"),
     ]
+    if state != "long" {
+      arguments += [
+        "-nextFeedIntervalMinutes", state == "off" ? "0" : (state == "fixed" ? "150" : "180"),
+      ]
+    }
     if state == "midnight" {
       arguments += ["-UIPreferredContentSizeCategoryName", UIContentSizeCategory.large.rawValue]
     }
@@ -78,6 +87,7 @@ extension QuickLogScreenshotTests {
     let explanation = app.descendants(matching: .any)
       .matching(NSPredicate(format: "label CONTAINS %@", reason)).firstMatch
     XCTAssertTrue(explanation.exists, reason)
+    try assertFallbackDetails(state, in: app)
     if state == "midnight" {
       let hero = app.staticTexts.matching(NSPredicate(format: "label BEGINSWITH 'Around '"))
       let label = hero.firstMatch.label.split(whereSeparator: \.isWhitespace).joined(separator: " ")
@@ -102,6 +112,38 @@ extension QuickLogScreenshotTests {
     XCTAssertTrue(app.buttons["stopNursing"].waitForExistence(timeout: Self.busyTimeout))
     XCTAssertFalse(card.exists)
     addEstimateScreenshot(app, named: "estimate-\(palette.rawValue)-details-running")
+  }
+
+  @MainActor
+  private func assertFallbackDetails(_ state: String, in app: XCUIApplication) throws {
+    let visibleTitle: String
+    switch state {
+    case "sparse":
+      visibleTitle = "Why2h30min"
+      let heading = app.staticTexts.matching(
+        NSPredicate(format: "label BEGINSWITH 'Why 2 hours' AND label ENDSWITH '30 minutes?'"))
+      XCTAssertTrue(heading.firstMatch.exists)
+      XCTAssertTrue(app.staticTexts["4 feeds in 48 hours"].exists)
+      XCTAssertTrue(app.staticTexts["Feed starts today"].exists)
+      let starts = app.staticTexts.matching(NSPredicate(format: "label BEGINSWITH 'Feed start,'"))
+      let labels = starts.allElementsBoundByIndex.map {
+        $0.label.split(whereSeparator: \.isWhitespace).joined(separator: " ")
+      }
+      XCTAssertEqual(
+        labels, ["6:00 AM", "8:25 AM", "11:00 AM", "2:41 PM"].map { "Feed start, \($0)" })
+    case "long":
+      visibleTitle = "Whythedefault3h"
+      XCTAssertTrue(app.staticTexts["Why the default 3 hours?"].exists)
+      let lead = "The typical gap of 5 hours exceeds 4 hours"
+      let reason = app.staticTexts.matching(NSPredicate(format: "label BEGINSWITH %@", lead))
+      XCTAssertTrue(reason.firstMatch.exists)
+      XCTAssertTrue(
+        app.staticTexts[
+          "With fewer than 10 feeds, Automatic adds the default 3 hours to the latest feed start."
+        ].exists)
+    default: return
+    }
+    XCTAssertTrue(try renderedText(in: app).filter { !$0.isWhitespace }.contains(visibleTitle))
   }
 
   @MainActor
