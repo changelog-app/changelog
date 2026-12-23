@@ -74,10 +74,10 @@ enum FeedTimers {
 
   static func reconcile(
     _ events: [CareEvent], practiceAuthor: UUID? = nil, localStart: UUID? = nil,
-    merged: Bool = false
+    merged: Bool = false, realAuthor: UUID? = nil
   ) {
     enqueue {
-      let projection = FeedTimerPlan.Projection(events)
+      let projection = FeedTimerPlan.Projection(events, realAuthor: realAuthor)
       let timers = oldestObservedFirst()
       let plan = makePlan(
         projection, timers, practiceAuthor, localStart, merged: merged)

@@ -57,6 +57,18 @@ extension QuickLogStore {
     return ids
   }
 
+  func restoreRealTimers(author: UUID) async {
+    guard session == nil, localAuthor == author, journal === CareJournal.shared else { return }
+    await Self.restoreRealTimers(journal: journal, publisher: publisher, author: author)
+  }
+
+  private static func restoreRealTimers(
+    journal: isolated Journal, publisher: SnapshotPublisher, author: UUID
+  ) {
+    guard !Task.isCancelled, let events = try? journal.load() else { return }
+    publisher.publishTimers(events, realAuthor: author)
+  }
+
   func applyLive(_ merged: [CareEvent], state: SyncStateSnapshot) async {
     syncState = state
     catchUpFailed = state.catchUpFailed

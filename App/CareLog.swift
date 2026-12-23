@@ -183,7 +183,10 @@ struct SnapshotPublisher: Sendable {
     enqueue { writeSnapshot(summary, generatedAt: generatedAt) }
   }
 
-  func publishTimers(_ events: [CareEvent], localWrite: CareEvent? = nil, merged: Bool = false) {
+  func publishTimers(
+    _ events: [CareEvent], localWrite: CareEvent? = nil, merged: Bool = false,
+    realAuthor: UUID? = nil
+  ) {
     guard enabled else { return }
     #if DEBUG && targetEnvironment(simulator)
       // In-app screenshot tours exercise journal timers without SpringBoard consent UI.
@@ -195,7 +198,8 @@ struct SnapshotPublisher: Sendable {
           FeedTimerPlan.Projection.localStart(after: $0, in: events)
         }
         FeedTimers.reconcile(
-          events, localStart: SyncPolicy.realDataEnabled ? start : nil, merged: merged)
+          events, localStart: SyncPolicy.realDataEnabled ? start : nil, merged: merged,
+          realAuthor: realAuthor)
       }
     }
   }

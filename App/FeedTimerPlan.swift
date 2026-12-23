@@ -3,11 +3,13 @@ import Foundation
 
 struct FeedTimerPlan {
   struct Projection: Sendable {
+    let realAuthor: UUID?
     let open: [Timeline.Session]
     let closed: Set<UUID>
     let reopened: Set<UUID>
 
-    init(_ events: [CareEvent]) {
+    init(_ events: [CareEvent], realAuthor: UUID? = nil) {
+      self.realAuthor = realAuthor
       open = Timeline(events: events, now: .now).openSessions
       let roots = events.compactMap { event -> UUID? in
         switch event.kind {
@@ -108,8 +110,9 @@ struct FeedTimerPlan {
     }
     let restoreLocal = practiceAuthor == nil && !merged
     start = open.filter {
-      !seen.contains($0.id)
-        && ((restoreLocal && (!sharedReal || $0.by == nil)) || localStarts.contains($0.id))
+      let local = !sharedReal || $0.by == nil || $0.by == projection.realAuthor
+      return !seen.contains($0.id)
+        && ((restoreLocal && local) || localStarts.contains($0.id))
         && now.timeIntervalSince($0.start) < 8 * 60 * 60
     }
   }
