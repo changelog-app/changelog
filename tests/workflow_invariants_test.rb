@@ -375,6 +375,20 @@ class WorkflowInvariantsTest < Minitest::Test
     refute_empty policy(workflow(j, "privacy-revert"))
   end
 
+  def test_project_sync_app_token_reads_repo_and_writes_only_projects
+    text = File.read(File.expand_path("../#{I::PROJECT}", __dir__))
+    assert_empty I.validate(I::PROJECT, text, VERIFIED)
+    ["permission-issues: read\n", "permission-actions: read\n"].each do |line|
+      widened = text.sub(line, line.sub("read", "write"))
+      refute_equal text, widened
+      refute_empty I.validate(I::PROJECT, widened, VERIFIED)
+    end
+    widened = text.sub("permission-issues: read\n", "permission-issues: read\n          permission-contents: write\n")
+    refute_empty I.validate(I::PROJECT, widened, VERIFIED)
+    refute_empty I.validate(I::PROJECT, text.sub("organization-projects: write", "organization-projects: admin"), VERIFIED)
+    refute_empty I.validate(I::CONTROLLER, text, VERIFIED)
+  end
+
   def test_writer_app_issues_scope_only_for_controller_canary
     text = File.read(File.expand_path("../#{I::CONTROLLER}", __dir__))
     assert_empty I.validate(I::CONTROLLER, text, VERIFIED)
