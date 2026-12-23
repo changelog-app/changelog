@@ -187,8 +187,12 @@ class AdmissionTests(unittest.TestCase):
         self.assertEqual(posted, [f"<!-- factory-admission-blocker:v1:{self.head}:batch_incomplete:346 -->"])
 
     def delivery(self, comments, body="Core gate.\n\n<!-- START COPILOT CODING AGENT SUFFIX -->\n\n- Fixes #596\n",
-                 closes=((596, None),), commits=("Add Core gate",), managed=True, sweeps=1, devices=()):
-        """One PR through the delivery gate (coordinator 2026-12-23). Returns (reasons, posts, patches, asks)."""
+                 closes=((596, None),), commits=("Add Core gate",), managed=True, sweeps=1, devices=(), linked=(),
+                 refuse=False):
+        """One PR through the delivery gate (coordinator 2026-12-23). `linked`: Development links (Copilot's own),
+        which survive body edits, as on GitHub (#613). Returns (reasons, posts, patches, asks); unlinks in
+        self.unlinked."""
+        linked, self.unlinked = set(linked), []
         bot = {"id": 41898282}
         self.comments, self.p["body"], self.closes = list(comments), body, list(closes)
         if managed:
@@ -201,12 +205,26 @@ class AdmissionTests(unittest.TestCase):
             asks.append(head)
             self.comments.append(dict(user=bot, created_at=NOW, updated_at=NOW, body=a.review.REQUEST.format(head)))
         gh, api = self.gh, self.api
-        def fake_gh(*args):
+        def fake_gh(*args, issue=False):
             if args[:3] == ("api", "--method", "PATCH"):
                 patches.append(args[-1].removeprefix("body="))
                 self.p["body"] = patches[-1]
-                self.closes = [c for c in self.closes if f"- Fixes #{c[0]}" in patches[-1]]
+                self.closes = [c for c in self.closes if f"- Fixes #{c[0]}" in patches[-1] or c[0] in linked]
                 return "{}"
+            if args[:2] == ("api", "graphql") and "removeCloseIssueReferences" in args[3]:
+                self.assertTrue(issue)  # Actions token: issues + pull-requests write.
+                if refuse:
+                    raise RuntimeError("GitHub operation failed")
+                number = int(args[5].removeprefix("issue=I"))
+                self.unlinked.append(number)
+                linked.discard(number)
+                self.closes = [c for c in self.closes if c[0] != number]
+                return "{}"
+            if args[:2] == ("api", "graphql") and "userLinkedOnly:true" in args[3]:
+                nodes = [{"id": f"I{c[0]}", "number": c[0], "repository": {"nameWithOwner": c[1] or self.repo}}
+                         for c in self.closes if c[0] in linked]
+                return json.dumps({"data": {"repository": {"pullRequest": {
+                    "id": "PR7", "closingIssuesReferences": {"nodes": nodes}}}}})
             return gh(*args)
         def fake_api(path, **kw):
             if path.startswith("pulls/7/commits?"):
@@ -290,6 +308,32 @@ class AdmissionTests(unittest.TestCase):
             self.p["user"] = {"id": 1, "type": "User", "login": "maintainer"}
             self.assertEqual(self.delivery([asked, failed], body="Fixes #596", managed=False)[0], [held])
             self.assertEqual(self.delivery([asked, failed], body="Part of #596", closes=(), managed=False)[0], [None])
+
+    def test_demotion_removes_copilots_development_link_and_keeps_others(self):
+        # #613/#596, #612/#524, #605/#573 (coordinator 2026-12-23, 09:59Z): bodies read `Part of`, yet Copilot's
+        # Development link still closed each idea; closing_mismatch then held them before the delivery gate.
+        held = f"partial_delivery:{self.head}:{self.base}"
+        demoted = "Core gate.\n\n<!-- START COPILOT CODING AGENT SUFFIX -->\n\n- Part of #596\n"
+        partial = self.verdict("#596: partial")
+        receipt = f"<!-- factory-closing-demoted:v1:{self.head}:596 -->"
+        with patch.dict(os.environ, FACTORY_OWNER_LOGIN="kivarsha"):
+            # Stranded body (already `Part of`): unlink only, no body edit, receipt; next sweep admits.
+            reasons, posts, patches, _ = self.delivery([partial], body=demoted, linked=(596,), sweeps=2)
+            self.assertEqual((reasons, patches, self.unlinked, self.closes), ([held, None], [], [596], []))
+            self.assertTrue(posts[0].startswith("#596 no longer closes on merge") and posts[0].endswith(receipt))
+            # Fresh `Fixes` line + link: edit, then unlink. A batch partner's own link (#569) stays.
+            reasons, posts, patches, _ = self.delivery(
+                [partial], closes=((596, None), (569, None)), linked=(596, 569),
+                body="Core gate.\n\n<!-- START COPILOT CODING AGENT SUFFIX -->\n\n- Fixes #596\n- Fixes #569\n")
+            self.assertEqual((reasons, self.unlinked, self.closes), ([held], [596], [(569, None)]))
+            self.assertEqual(patches[-1].split("SUFFIX -->")[1], "\n\n- Part of #596\n- Fixes #569\n")
+            # GitHub refuses: one specific note per head, no Copilot round, the hold stays.
+            reasons, posts, _, _ = self.delivery([partial], body=demoted, linked=(596,), refuse=True, sweeps=2)
+            self.assertEqual((reasons, self.closes, len(posts)), ([held, held], [(596, None)], 1))
+            self.assertTrue(posts[0].endswith(f"<!-- factory-closing-link:v1:{self.head}:596 -->"))
+            # A `Part of` line outside the generated suffix still can't hide a closer.
+            self.assertEqual(self.delivery([partial], body="Part of #596", linked=(596,))[0],
+                             [f"closing_mismatch:{self.head}:{self.base}"])
 
     def test_main_failure_hold_updates_the_branch_once_after_its_fix_merges(self):
         # #552/#553 (coordinator 2026-12-23): a re-run reuses the old merge commit; a fresh merge picks up the fix.

@@ -568,7 +568,11 @@ pre-`Delivery:` verdict → one re-check; both wait ≤30 min (`review_waiting`)
 the closer is unconfirmed. Copilot PR: the App rewrites only the generated
 `- Fixes #N` suffix line to `- Part of #N` for partial, device or unconfirmed
 (re-reads body, head, commits; another closer in body or commits, or any move → no
-edit). `inconclusive`, unlisted or vague (#605: literal `Part of #N`) → hold only;
+edit), then removes Copilot's Development link to N (`removeCloseIssueReferences`,
+Actions token; that link closes on merge whatever the body says, #613/#612/#605).
+Receipt only once GitHub's closing refs drop N; a refused unlink → one note per
+head, hold stays. `closing_mismatch` lets a demoted suffix line's leftover link
+through to this gate. `inconclusive`, unlisted or vague (#605: literal `Part of #N`) → hold only;
 a local PR's closer is held until its author edits it (code fail-open stays theirs). Anything still held leaves one bot marker per head
 (`factory-admission-blocker`); repair posts one owner `@copilot` round per head:
 match delivered scope to each accepted plan, `Fixes` only if complete, else `Part
