@@ -414,7 +414,7 @@ class StopTests(unittest.TestCase):
     unblockers = ()
     log = ""
 
-    def run_stop(self, post, runs=None, jobs=None, main=(), head=HEAD, labels=(), state="blocked"):
+    def run_stop(self, post, runs=None, jobs=None, main=(), head=HEAD, labels=(), state="blocked", full=()):
         from scripts.factory import repair
         pr = PR | {"labels": [{"name": label} for label in labels], "created_at": "2026-01-01T00:00:00Z", "user": {"id": 198982749, "login": "Copilot"},
                    "mergeable_state": state,
@@ -436,7 +436,7 @@ class StopTests(unittest.TestCase):
             if "/issues/300/comments?" in path:
                 return list(self.infra_notes)
             if "/actions/workflows/ci.yml/runs?" in path:
-                return {"workflow_runs": list(main)}
+                return {"workflow_runs": list(full if "event=workflow_dispatch" in path else main)}
             if "/actions/runs?" in path:
                 return {"workflow_runs": runs}
             if "/jobs?" in path:
@@ -630,6 +630,37 @@ class StopTests(unittest.TestCase):
         # A required shard starved beside it still re-runs.
         self.run_stop(lambda path, method, body: posts.append((path, body)), jobs=[*self.STARVED, timer])
         self.assertEqual(posts[0], (f"repos/{REPO}/actions/runs/5/rerun-failed-jobs", {}))
+
+    def test_starved_full_suite_dispatch_reruns_its_unacquired_shard_like_a_push(self):
+        # Coordinator 2026-12-23: full suite 51289394163 at 9df0b46e, screens green, ci-ios-test never got a runner;
+        # nothing re-ran it and dispatch_full kept it as the baseline. Re-run it; never a fresh suite.
+        full = self.RED | {"id": 9, "event": "workflow_dispatch", "head_branch": "main", "pull_requests": [],
+                           "display_title": "CI full suite"}
+        green = self.RED | {"conclusion": "success"}
+        starved = [{"name": "ci-ios-screens", "conclusion": "success", "runner_name": "r", "steps": [{}]},
+                   {"name": "ci-ios-test", "conclusion": "cancelled", "runner_name": "", "steps": []},
+                   {"name": "ci-ios", "conclusion": "failure", "runner_name": "r", "steps": [{}]}]
+        posts = []
+        def stop(**kw):
+            posts.clear()
+            self.run_stop(lambda path, method, body: posts.append((path, body)), runs=[green], **kw)
+            return posts
+        self.assertEqual(stop(jobs=starved, full=[full])[0], (f"repos/{REPO}/actions/runs/9/rerun-failed-jobs", {}))
+        self.assertIn(f"<!-- factory-ci-rerun:v1:main-full:{HEAD}:1 -->", posts[1][1]["body"])
+        self.assertTrue(posts[1][1]["body"].startswith("Re-ran main full suite CI at"))
+        recent = (datetime.now(timezone.utc) - timedelta(minutes=3)).strftime("%Y-%m-%dT%H:%M:%SZ")
+        for change in ({"jobs": self.FAILED, "full": [full]},                                  # Real failure.
+                       {"jobs": starved, "full": [full | {"status": "in_progress"}]},          # Still running.
+                       {"jobs": starved, "full": [full | {"run_attempt": 2, "run_started_at": recent}]},  # Retried.
+                       {"jobs": starved, "full": [full | {"display_title": "CI"}]}):          # Nightly, not full.
+            with self.subTest(change=change):
+                self.assertFalse([p for p in stop(**change) if "rerun" in p[0] or "/84/" in p[0]])
+        # A newer full suite supersedes: only the newest is ever re-run.
+        newer = full | {"id": 10, "status": "in_progress"}
+        self.assertFalse([p for p in stop(jobs=starved, full=[newer, full]) if "rerun" in p[0]])
+        spent = full | {"run_attempt": 14, "created_at": LONG_AGO, "run_started_at": recent}
+        self.assertEqual([p[0] for p in stop(jobs=starved, full=[spent])], [f"repos/{REPO}/issues/84/comments"])
+        self.assertTrue(posts[0][1]["body"].startswith("main full suite CI at"))
 
     def test_starved_main_push_reruns_for_6_h_and_never_a_real_failure(self):
         # Main runs 49552932325, 49555048635: macOS jobs never acquired a runner, testflight skipped.

@@ -270,7 +270,7 @@ def rerun(request, run, where, marker):
     attempt = run["run_attempt"]
     request("POST", f"actions/runs/{run['id']}/rerun-failed-jobs", {})
     # A PR re-run notes the PR itself (reconcile_red); main has no item, so the bot log.
-    if noted(run) and where == "main":
+    if noted(run) and where.startswith("main"):
         request("POST", f"issues/{LOG}/comments", {"body": (
             f"Re-ran {where} CI at {run['head_sha'][:7]} (retry {attempt}): a required job never got a runner."
             f"\n\n<!-- factory-ci-rerun:v1:{marker}:{run['head_sha']}:{attempt} -->")})
@@ -283,26 +283,37 @@ def starved_out(where, run):
             f"\n\n<!-- factory-ci-starved:v1:{run['head_sha']} -->")
 
 
+# ci.yml run-name of autonomy.dispatch_full's suite=full dispatch.
+FULL_TITLE = "CI full suite"
+
+
 def rerun_main(request, now=None):
     """Newest main push CI run starved, or a release job of it did (coordinator 2026-12-16: TestFlight sat
-    behind a red qa-tour) → re-run failed jobs every GAP for up to WINDOW, then one bot-log notice."""
+    behind a red qa-tour) → re-run failed jobs every GAP for up to WINDOW, then one bot-log notice. The newest
+    full-suite dispatch gets the same (coordinator 2026-12-23: run 51289394163's ci-ios-test never got a runner,
+    nothing re-ran it, and dispatch_full kept it as the baseline). Never a fresh suite. First re-run id, else None."""
     now = now or datetime.now(timezone.utc)
-    runs = request("GET", "actions/workflows/ci.yml/runs?branch=main&event=push&per_page=1")["workflow_runs"]
-    run = runs[0] if runs else None
-    if (not run or (run["path"], run["head_branch"], run["event"]) != (CI, "main", "push")
-            or run["status"] != "completed" or run["conclusion"] not in ("failure", "cancelled")
-            or not re.fullmatch("[a-f0-9]{40}", run["head_sha"])
-            or not (expired(run, now) or due(run, now))
-            or not (starved(request, run) or release_starved(request, run))):
-        return None
-    if expired(run, now):
-        notice = starved_out("main", run)
-        logged = pages(request, f"issues/{LOG}/comments?since={run['created_at']}")
-        if not any(_owned(c) and c["body"] == notice for c in logged):
-            request("POST", f"issues/{LOG}/comments", {"body": notice})
-        return None
-    rerun(request, run, "main", "main")
-    return run["id"]
+    push = request("GET", "actions/workflows/ci.yml/runs?branch=main&event=push&per_page=1")["workflow_runs"][:1]
+    full = [r for r in request("GET", "actions/workflows/ci.yml/runs?branch=main&event=workflow_dispatch&per_page=10")[
+        "workflow_runs"] if r.get("display_title") == FULL_TITLE][:1]
+    done = None
+    for run, event, where in [(r, "push", "main") for r in push] + [(r, "workflow_dispatch", "main full suite")
+                                                                      for r in full]:
+        if ((run["path"], run["head_branch"], run["event"]) != (CI, "main", event)
+                or run["status"] != "completed" or run["conclusion"] not in ("failure", "cancelled")
+                or not re.fullmatch("[a-f0-9]{40}", run["head_sha"])
+                or not (expired(run, now) or due(run, now))
+                or not (starved(request, run) or event == "push" and release_starved(request, run))):
+            continue
+        if expired(run, now):
+            notice = starved_out(where, run)
+            logged = pages(request, f"issues/{LOG}/comments?since={run['created_at']}")
+            if not any(_owned(c) and c["body"] == notice for c in logged):
+                request("POST", f"issues/{LOG}/comments", {"body": notice})
+            continue
+        rerun(request, run, where, "main" if event == "push" else "main-full")
+        done = done or run["id"]
+    return done
 
 
 def red_history(request, pr, repo, now=None, log=None):
