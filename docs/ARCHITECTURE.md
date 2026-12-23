@@ -590,7 +590,10 @@ suffix); never released. After a Copilot PR (bot author, or owner shown as autho
 Copilot session on its timeline, #612) merges with `Part of #N` on an idea Copilot was assigned, `autonomy` files one App
 follow-up idea (`factory:followup`, exact shape; one open at a time, ≤2 per idea,
 none for device-check ideas, merges from 2026-12-23 09:00Z) and notes it on #N, so
-the rest ships without reassigning #N (ADR 0013).
+the rest ships without reassigning #N (ADR 0013). Its planner input (`canary.planner_output`) adds #N's context as
+data, from unedited github-actions comments only: criteria as planned (`factory-input:v2` hash, else UNVERIFIED),
+newest plan, decision receipts, and the factory review of the PR's merged head; missing, cut or unreadable parts are
+named (#643, #644).
 `FACTORY_MAX_IN_FLIGHT` (default 3) caps live Copilot PRs plus pending
 assignments; closed, parked, shelved, halted, rejected or blocked work and issues
 with an open native `blocked by` dependency hold no slot. Issue with prior
