@@ -126,14 +126,39 @@ def partial_delivery(n, head, p):
     return held
 
 BLOCKER = "<!-- factory-admission-blocker:v1:{}:{}:{} -->"
+STUCK = {
+    # #587 (2026-12-22): Copilot can't edit the closing line it generates at the end of its description.
+    "partial_delivery": "Still held: after the description round this pull request still completes {refs} on merge, "
+                        "and the factory review found only part of the plan here. Copilot can't edit the closing line "
+                        "it generates, so a person needs to change it to `Part of` with what remains, or Copilot "
+                        "finishes the plan. The factory re-checks on its next pass.",
+    "batch_incomplete": "Still held: after the description round the description still doesn't name {refs}, batched "
+                        "into this task. Add a `Fixes` line for each finished idea or a `Part of` line with what "
+                        "remains. The factory re-checks on its next pass.",
+}
 
 def blocker(n, head, code, numbers):
     """Admission's last builder-fixable blocker, once per head and code: repair turns it into one body-only
-    `@copilot` round (owner credential). Repeated sweeps find it and post nothing."""
+    `@copilot` round (owner credential). Still held after a Copilot session that followed that round: one visible
+    note, never a release (coordinator 2026-12-23). Repeated sweeps post nothing more."""
+    comments = api(f"issues/{n}/comments?per_page=100", pages=True)
     body = BLOCKER.format(head, code, ",".join(str(int(x)) for x in numbers))
-    if not any((c.get("user") or {}).get("id") == 41898282 and c["body"] == body
-               for c in api(f"issues/{n}/comments?per_page=100", pages=True)):
+    def mine(c):
+        return (c.get("user") or {}).get("id") == 41898282 and c["created_at"] == c["updated_at"]
+    if not any(mine(c) and c["body"] == body for c in comments):
         issue_write(f"repos/{repo}/issues/{n}/comments", "POST", {"body": body})
+        return
+    asked = [c["created_at"] for c in comments if is_owner(c.get("user") or {})
+             and f"<!-- factory-blocker-fix:v1:{head}:{code} -->" in c["body"]]
+    stuck = f"<!-- factory-blocker-stuck:v1:{head}:{code} -->"
+    if not asked or any(mine(c) and c["body"].endswith(stuck) for c in comments):
+        return
+    timeline = api(f"issues/{n}/timeline?per_page=100", pages=True)
+    ended = [e for e in timeline if (e.get("performed_via_github_app") or {}).get("id") == ci_paths.COPILOT_APP
+             and e.get("event") in ci_paths.SESSION_ENDS and (e.get("created_at") or "") > asked[-1]]
+    if ended and not ci_paths.working(timeline):
+        refs = ", ".join(f"#{int(x)}" for x in numbers)
+        issue_write(f"repos/{repo}/issues/{n}/comments", "POST", {"body": f"{STUCK[code].format(refs=refs)}\n\n{stuck}"})
 
 PART = re.compile(r"(?im)^\s*(?:- )?part of +#([1-9]\d*)[. \t]*$")
 

@@ -550,7 +550,9 @@ after its fix round). On a Copilot PR either hold leaves one bot marker per head
 (`factory-admission-blocker`); repair posts one owner `@copilot` round per head:
 match the delivered scope to each accepted plan, `Fixes` only if complete,
 else `Part of` with what remains, description only (no commit, no Mac round;
-the next sweep re-reads body and closing refs). Coordinator 2026-12-23.
+the next sweep re-reads body and closing refs). Still held after a Copilot session that
+followed the ask → one visible bot note naming the line to change (#587: Copilot can't edit
+the closing line it generates); the hold stays. Coordinator 2026-12-23.
 `FACTORY_MAX_IN_FLIGHT` (default 3) caps live Copilot PRs plus pending
 assignments; closed, parked, shelved, halted, rejected or blocked work and issues
 with an open native `blocked by` dependency hold no slot. Issue with prior

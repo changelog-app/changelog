@@ -202,6 +202,21 @@ class AdmissionTests(unittest.TestCase):
             self.assertEqual(a.public_reason(self.p, hold), hold)
             self.assertEqual(asked, [self.head])  # One re-review of the later head; it may find the rest delivered.
             self.assertEqual(posted, [f"<!-- factory-admission-blocker:v1:{self.head}:partial_delivery:596 -->"])
+            # #587: Copilot can't edit its generated closing line. A session after the ask that leaves the body
+            # unchanged → one visible note; the hold stays.
+            self.comments.append(note({"login": "kivarsha", "id": 17}, "@copilot …\n\n<!-- factory-blocker-fix:v1:"
+                                       f"{self.head}:partial_delivery -->", "2026-12-23T06:00:00Z"))
+            session = {"performed_via_github_app": {"id": 1143301}}
+            self.timelines[7] = [session | {"event": "copilot_work_started", "created_at": "2026-12-23T06:01:00Z"}]
+            with patch.dict(os.environ, FACTORY_OWNER_LOGIN="kivarsha"):
+                self.assertEqual(a.reconcile(7), hold)  # Still working: no note.
+                self.timelines[7].append(session | {"event": "copilot_work_finished", "created_at": "2026-12-23T06:09:00Z"})
+                for _ in range(2):
+                    self.assertEqual(a.reconcile(7), hold)
+            self.assertEqual(len(posted), 2)
+            self.assertTrue(posted[1].startswith("Still held: after the description round this pull request still "
+                                                 "completes #596 on merge"))
+            self.assertTrue(posted[1].endswith(f"<!-- factory-blocker-stuck:v1:{self.head}:partial_delivery -->"))
             self.p["body"], self.closes = "Part of #596", []  # Body-only fix: same head, no new CI.
             self.assertIsNone(a.reconcile(7))
         self.assertEqual(self.writes, ["enqueue"])
