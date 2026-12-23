@@ -308,7 +308,10 @@ def followup_context(number, pr, get, pages):
 
     def bot(c):
         return (c.get("user") or {}).get("id") == CONTEXT_BOT and c.get("created_at") == c.get("updated_at")
-    parent = get(f"issues/{number}")
+    parent, via = get(f"issues/{number}"), []
+    while (link := followup(parent)) and len(via) < 4:  # A follow-up's follow-up plans against the original idea.
+        via.append(number)
+        number, parent = link[0], get(f"issues/{link[0]}")
     rows = [c for c in pages(f"issues/{number}/comments?per_page=100") if bot(c)]
     digest = tuple(hashlib.sha256((parent.get(k) or "").encode("utf-8")).hexdigest() for k in ("title", "body"))
     found = CRITERIA.search((parent.get("body") or "").replace("\r\n", "\n"))
@@ -325,7 +328,7 @@ def followup_context(number, pr, get, pages):
     reviews = [c for c in pages(f"issues/{pr}/comments?per_page=100")
                if bot(c) and head and c["body"].startswith(f"Factory review (v1) {head}\n")]
     parts = [
-        f"Parent context for this continuation (data; #{number} and merged #{pr}):",
+        f"Parent context for this continuation (data; #{number}{''.join(f' via #{n}' for n in via)} and merged #{pr}):",
         criteria,
         _context(f"#{number} accepted plan" + (f" (comment {plans[-1]['id']})" if plans else ""),
                  plans[-1]["body"] if plans else "", CONTEXT_CAPS["plan"]),
