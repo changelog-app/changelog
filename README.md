@@ -70,7 +70,7 @@ flowchart TD
 
 A privacy scan also checks every push to `main`. A hit opens a pull request that restores the previous version, held with `factory:halt` until the owner reviews it.
 
-The factory doesn't run on its own yet. The owner still answers decisions, and stuck work still needs someone to step in most days. The autonomy gate in [#84](https://github.com/changelog-app/changelog/issues/84) tracks that. Between December 14 and 19, 2026 (UTC), 201 pull requests merged, about 33 a day. Copilot's cloud agent wrote 65 of them; most of the rest were factory and CI changes.
+The factory doesn't run on its own yet. The owner still answers the questions that need him, and stuck work still needs someone to step in most days. Real ideas show whether it's working: a stalled one gets a note, and a red `main` opens a fix idea. Between December 14 and 19, 2026 (UTC), 201 pull requests merged, about 33 a day. Copilot's cloud agent wrote 65 of them; most of the rest were factory and CI changes.
 
 [Open pull requests](https://github.com/changelog-app/changelog/pulls) show what's being built now. The [architecture doc](docs/ARCHITECTURE.md#how-the-factory-works) has the full rules.
 

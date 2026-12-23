@@ -14,14 +14,8 @@ import subprocess
 
 from scripts.ci_paths import touches
 from scripts.factory import decisions as d
-from scripts.factory.canary import canary_day as docs_canary_day, ios_canary_day
 from scripts.factory.owner_identity import is_owner
 from scripts.factory.planner import admitted_issue, form_requires_decision, revision
-
-
-def canary_day(issue):
-    """Docs or weekly iOS canary: both jump the queue and never batch."""
-    return docs_canary_day(issue) or ios_canary_day(issue)
 
 
 COPILOT = 198982749
@@ -244,8 +238,8 @@ def occupied(issues, pulls, launches, read):
 
 
 def batch_paths(read, issue, grant):
-    """Code paths of a small plan that may batch; None for sensitive, decided, canary, sync or risky ideas."""
-    if grant.get("role") != "implementer" or canary_day(issue) or re.search(r"\bsync\b", issue["title"], re.I):
+    """Code paths of a small plan that may batch; None for sensitive, decided, sync or risky ideas."""
+    if grant.get("role") != "implementer" or re.search(r"\bsync\b", issue["title"], re.I):
         return None
     plans = [c for c in read.comments(issue["number"]) if c["id"] == grant.get("plan")]
     blocks = re.findall(r"```json\s*\n(.*?)\n```", plans[0]["body"], re.S) if len(plans) == 1 else []
@@ -330,9 +324,8 @@ def select(repo, allowed, limit):
                      {n for n, state in majors.items() if state == "occupied"}, read)
     shared = read.checks.copy()
     head, busy, looked = None, None, 0
-    # FIFO; an unblocker jumps the line but never gets an extra seat. A verified canary jumps first and may take
-    # one seat above the limit (coordinator 2026-12-16: canary jumps queue; gate measures liveness, not queue depth).
-    for issue in sorted(issues, key=lambda i: (not canary_day(i), UNBLOCKER not in labels(i), i["created_at"], i["number"])):
+    # FIFO; an unblocker jumps the line but never gets an extra seat.
+    for issue in sorted(issues, key=lambda i: (UNBLOCKER not in labels(i), i["created_at"], i["number"])):
         n = issue["number"]
         sha = majors.get(n)
         if sha == "expired" or waiting(issue) or batched(read, issue, issues):
@@ -340,7 +333,7 @@ def select(repo, allowed, limit):
         if n in seats:
             if not sha or sha == "occupied":
                 continue
-        elif len(seats) >= limit + bool(canary_day(issue)):
+        elif len(seats) >= limit:
             continue
         read.checks = shared.copy()
         try:
@@ -365,8 +358,8 @@ def select(repo, allowed, limit):
                     ".github/factory/models.yml", grant["role"]], text=True).strip()
             result = grant | {"number": n, "checks": dict(read.checks), "role": grant.get("role", "major")} | (
                 {"batch": batch} if batch else {})
-            # Canary, unblocker and major launches keep their FIFO place; only plain ideas yield to avoid overlap.
-            plain = "head" not in grant and not canary_day(issue) and UNBLOCKER not in labels(issue)
+            # Unblocker and major launches keep their FIFO place; only plain ideas yield to avoid overlap.
+            plain = "head" not in grant and UNBLOCKER not in labels(issue)
             if head is None and (not plain or not seats):
                 return result
             if not plain:
