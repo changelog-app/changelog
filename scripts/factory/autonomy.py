@@ -214,14 +214,23 @@ def copilot_built(root, pr):
 def followups(repo):
     """A Copilot PR merged with only `Part of #N` on an idea Copilot was assigned (the host; batch partners re-enter
     FIFO themselves) → one App follow-up idea per (N, PR), at most FOLLOWUP_MAX per idea, so the rest of the plan
-    still ships without reassigning #N (ADR 0013)."""
+    still ships without reassigning #N (ADR 0013). A follow-up's own `Part of` continues its original idea
+    (coordinator 2026-12-23: #645 on #644, from #524): same cap, criteria and note there; the spent follow-up closes."""
     root = f"repos/{repo}"
     if api(f"{root}/issues?labels=factory%3Ahalt&state=open&per_page=1"):
         return []
     rows = api(f"{root}/issues?creator={quote(APP_LOGIN)}&labels={quote(FOLLOWUP_LABEL)}&state=all&per_page=100",
                paginate=True)
-    known = [f for row in rows if (f := followup(row))]
-    busy = {f[0] for row in rows if row.get("state") == "open" and (f := followup(row))}
+    links = {row["number"]: f for row in rows if (f := followup(row))}
+    known = list(links.values())
+    live = {n for row in rows if row.get("state") == "open" and (n := row["number"]) in links}
+
+    def origin(number):
+        for _ in range(len(links) + 1):
+            if number not in links:
+                return number
+            number = links[number][0]
+        return number
     try:  # A device check closes those ideas (ADR 0022), not a follow-up.
         devices = {int(c["issue"]) for c in json.loads(Path(".github/factory/device-checks.json").read_text())["checks"]}
     except FileNotFoundError:
@@ -231,9 +240,11 @@ def followups(repo):
         parts = sorted({int(m) for m in PART_LINE.findall(pr.get("body") or "")})
         if (pr.get("merged_at") or "") < FOLLOWUP_SINCE or not parts or not copilot_built(root, pr):
             continue
-        for number in parts:
-            if ((number, pr["number"]) in known or number in busy or number in devices
-                    or sum(k[0] == number for k in known) >= FOLLOWUP_MAX):
+        for number in sorted({origin(n) for n in parts}):
+            spent = {n for n in parts if n != number and origin(n) == number}
+            if (any(origin(k[0]) == number and k[1] == pr["number"] for k in known)
+                    or (spent | {number}) & devices or any(origin(links[n][0]) == number for n in live - spent)
+                    or sum(origin(k[0]) == number for k in known) >= FOLLOWUP_MAX):
                 continue
             idea = api(f"{root}/issues/{number}")
             # A self-fix idea stays inside its pilot's file list and recheck (ADR 0024).
@@ -250,8 +261,14 @@ def followups(repo):
             if followup(issue) != (number, pr["number"]):
                 raise RuntimeError("Follow-up idea not verified")
             known.append((number, pr["number"]))
-            busy.add(number)
+            links[issue["number"]] = (number, pr["number"])
+            closing, live = spent & live, live - spent | {issue["number"]}
             opened.append(issue["number"])
+            for n in sorted(closing):  # One open follow-up per idea: the new one carries the rest.
+                write_json(f"{root}/issues/{n}/comments", "POST", {"body": (
+                    f"Partly delivered in #{pr['number']}. The rest of #{number} continues in #{issue['number']}, so "
+                    f"this follow-up closes.\n\n<!-- factory-followup-spent:v1:{n}:{issue['number']} -->")})
+                app_write("PATCH", f"{root}/issues/{n}", {"state": "closed", "state_reason": "not_planned"})
             # The source says what happened (coordinator 2026-12-23: report missing scope on the source).
             write_json(f"{root}/issues/{number}/comments", "POST", {"body": (
                 f"Partly delivered in #{pr['number']}; its factory review lists what was left. The rest continues in "
