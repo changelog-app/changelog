@@ -1,5 +1,14 @@
 import Foundation
 
+extension Journal {
+  fileprivate func withEnrollment<T: Sendable>(
+    _ scope: SyncScope, author: UUID, operation: @Sendable (isolated Journal) throws -> T
+  ) throws -> T {
+    if !scope.practice { _ = try realEnrollment(scope, author: author) }
+    return try operation(self)
+  }
+}
+
 actor LiveSyncEngine {
   let journal: Journal
   let scope: SyncScope
@@ -43,7 +52,7 @@ actor LiveSyncEngine {
         drains.removeAll()
       }
     }
-    return try await operation(journal)
+    return try await journal.withEnrollment(scope, author: author, operation: operation)
   }
 
   func prepare() async throws {
@@ -82,7 +91,8 @@ actor LiveSyncEngine {
       try (journal.scopedState(scope), Timeline(events: journal.load(), now: Date()))
     }
     return SyncDiagnostics(
-      lastSync: state.lastSync, pendingCount: snapshot.pendingCount, heldCount: timeline.heldCount,
+      lastSync: state.lastSync, pendingCount: snapshot.pendingCount,
+      localOnlyCount: snapshot.localOnlyCount, heldCount: timeline.heldCount,
       integrityConflictCount: state.conflicts.count, lastErrorCode: lastError?.rawValue,
       serverMaybePaused: lastError == .unavailable, clockSkewWarning: skew.warning,
       status: snapshot.aggregate)
@@ -91,7 +101,7 @@ actor LiveSyncEngine {
   func receive(_ row: SyncRow, scope source: SyncScope) async throws {
     guard active, !sharingEnded, source == scope else { return }
     guard Journal.remoteID(row.line) == row.cursor.id else { throw SyncFailure.invalidResponse }
-    try await withJournal { [scope] in try $0.mergeScoped([row.line], scope: scope) }
+    _ = try await withJournal { [scope] in try $0.mergeScoped([row.line], scope: scope) }
   }
 
   private func canSynchronize() async throws -> Bool {
@@ -119,8 +129,24 @@ actor LiveSyncEngine {
     return true
   }
 
+  private func refresh() async throws -> SyncFailure? {
+    do {
+      try await catchUp()
+      catchUpFailed = false
+      return nil
+    } catch {
+      try checkActive()
+      catchUpFailed = true
+      return SyncFailure.classify(error, fallback: .invalidResponse)
+    }
+  }
+
   func runPass(only eligible: Set<UUID>?) async throws -> SyncStateSnapshot {
     guard try await canSynchronize() else { return try await snapshot() }
+    if !scope.practice, let failure = try await refresh() {
+      lastError = failure
+      return try await snapshot()
+    }
     let outgoing = try await withJournal { [scope, author] in
       try $0.scopedPending(scope, author: author, only: eligible)
     }
@@ -133,14 +159,7 @@ actor LiveSyncEngine {
       failed.formUnion(outgoing.map(\.id))
       errorCode = SyncFailure.classify(error, fallback: .invalidResponse)
     }
-    do {
-      try await catchUp()
-      catchUpFailed = false
-    } catch {
-      try checkActive()
-      catchUpFailed = true
-      errorCode = SyncFailure.classify(error, fallback: .invalidResponse)
-    }
+    if scope.practice, let failure = try await refresh() { errorCode = failure }
     if !catchUpFailed {
       do {
         try await putSummaryIfDirty()
@@ -168,7 +187,7 @@ actor LiveSyncEngine {
       guard ids.count == batch.count, Set(ids) == Set(batch.map(\.id)) else {
         throw SyncFailure.invalidResponse
       }
-      try await withJournal { [scope] in try $0.mergeScoped(receipt.storedLines, scope: scope) }
+      _ = try await withJournal { [scope] in try $0.mergeScoped(receipt.storedLines, scope: scope) }
       if let time = receipt.serverTime { skew.record(serverTime: time, arrival: arrival) }
     }
   }
@@ -193,7 +212,7 @@ actor LiveSyncEngine {
         after = row.cursor
       }
       if !page.rows.isEmpty {
-        try await withJournal { [scope, after] in
+        _ = try await withJournal { [scope, after] in
           try $0.mergeScoped(page.rows.map(\.line), scope: scope, cursor: after)
         }
       }

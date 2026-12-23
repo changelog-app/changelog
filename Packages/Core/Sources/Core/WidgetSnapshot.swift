@@ -91,13 +91,14 @@ public struct WidgetSnapshot: Codable, Equatable, Sendable {
   }
 
   public init(
-    practiceRunningFeedStart: Date?, lastFeedStart: Date?, lastDiaper: Date?, generatedAt: Date
+    practiceRunningFeedStart: Date?, lastFeedStart: Date?, lastDiaper: Date?, generatedAt: Date,
+    practice: Bool = true
   ) {
     self.runningFeedStart = practiceRunningFeedStart
     self.lastFeedStart = lastFeedStart
     self.lastDiaper = lastDiaper
     self.generatedAt = generatedAt
-    practice = true
+    self.practice = practice
     marks = nil
     runningPumpStart = nil
     lastDiaperKind = nil

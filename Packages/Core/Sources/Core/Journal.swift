@@ -155,17 +155,19 @@ public actor Journal {
   }
 
   /// Stops only the sessions observed by the caller, committing a pair atomically.
-  public func stopObserved(nursingID: UUID?, pumpID: UUID?, at date: Date) throws -> [CareEvent] {
+  public func stopObserved(
+    nursingID: UUID?, pumpID: UUID?, at date: Date, author: UUID? = nil
+  ) throws -> [CareEvent] {
     try prepareFile()
     let bytes = try Data(contentsOf: url)
     let history = try Self.replay(bytes)
     let open = Timeline(events: history.events, now: now()).openSessions
     var stops: [CareEvent] = []
     if let id = nursingID, open.contains(where: { $0.id == id && $0.kind == .nursing }) {
-      stops.append(CareEvent(date: date, kind: .nursingStop(startID: id)))
+      stops.append(CareEvent(date: date, kind: .nursingStop(startID: id), by: author))
     }
     if let id = pumpID, open.contains(where: { $0.id == id && $0.kind == .pumping }) {
-      stops.append(CareEvent(date: date, kind: .pumpStop(startID: id)))
+      stops.append(CareEvent(date: date, kind: .pumpStop(startID: id), by: author))
     }
     guard !stops.isEmpty else { return [] }
     let stamped = stamp(stops, history: history)

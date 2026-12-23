@@ -144,7 +144,8 @@ struct SharingJournalTests {
       let log = UUID()
       let join = UUID()
       let receipt = JoinReceipt(
-        logID: log, choice: .archive, summary: summary, completed: false, conflictCount: nil)
+        logID: log, choice: .archive, summary: summary, completed: false, conflictCount: nil,
+        accountID: nil, enrollmentID: nil, removedRoots: nil)
       let file = url.deletingLastPathComponent().appendingPathComponent(
         "join-\(join.uuidString).json")
       try JSONEncoder().encode(receipt).write(
