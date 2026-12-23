@@ -25,7 +25,10 @@ manual dispatch, backup wakes. Backup = user-owned Copilot Automation
 (`<!-- factory-heartbeat:v1 -->`); that `issue_comment` run sweeps like
 cron. Off-minute cron kept as free fallback (scheduled runs currently dead).
 Only wake service = that heartbeat; no self-dispatch, duplicate watchdog
-sweep or external monitor. Missed-wake drill recovery bar: 25 h. Events
+sweep or external monitor. Missed-wake drill recovery bar: 25 h. Owner
+2026-12-23: daily docs canary, weekly iOS canary and #84 autonomy gate
+retired (gate never passed; coordinator writes as owner). Weekly drill kept,
+bot-log lines only. Events
 grant no authority: trusted `main` code and live state only, never run code or
 artifacts. Stopped controller cannot see its own silence until GitHub
 delivers another wake.
@@ -37,8 +40,8 @@ work awaiting owner decision, halted, parked, blocked (label or open native
 `blocked_by`), rejected, or planned and unassigned while the Copilot seat cap is
 full (coordinator relay 2026-12-15, #261/#264). Keep
 repair attempts, safety alerts and weekly digest separate. Decisions holds
-only owner decisions and incident cards (stall; autonomy-gate failure and
-privacy hit added later).
+only owner decisions and incident cards (stall; autonomy-gate failure, retired
+2026-12-23, and privacy hit added later).
 
 Each full sweep verifies Copilot finished on live head before marking a
 managed draft ready, then requests `gh pr merge --auto` per eligible ready

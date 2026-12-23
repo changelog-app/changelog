@@ -15,135 +15,8 @@ REPO = "example/factory"
 APP = {"id": c.APP_ID, "login": c.APP_LOGIN, "type": "Bot"}
 
 
-def idea(day=DAY, **change):
-    return {"number": 9, "user": APP, "labels": [{"name": c.LABEL}], "title": c.title(day), "body": c.body(day),
-            "created_at": f"{day}T00:07:00Z"} | change
-
-
 def note(body, when="2026-12-16T10:00:00Z", user=a.BOT_ID):
     return {"user": {"id": user}, "body": body, "created_at": when, "updated_at": when, "html_url": "synthetic"}
-
-
-class CanaryTests(unittest.TestCase):
-    def test_only_exact_app_idea_with_label_and_matching_day_qualifies(self):
-        self.assertEqual(c.canary_day(idea()), DAY)
-        for spoof in ({"user": {"id": 1, "login": c.APP_LOGIN, "type": "Bot"}}, {"user": {"id": 1, "login": "x", "type": "User"}},
-                      {"labels": []}, {"title": c.title("2026-12-15")}, {"body": c.body(DAY) + "\nextra"},
-                      {"body": c.body(DAY).replace(c.PATH, "App/Main.swift")}, {"created_at": "2026-12-15T23:59:00Z"},
-                      {"pull_request": {}}):
-            with self.subTest(spoof=spoof):
-                self.assertIsNone(c.canary_day(idea(**spoof)))
-
-    def test_planner_gets_text_only_for_verified_app_idea(self):
-        import io
-
-        out = io.StringIO()
-        self.assertEqual(c.planner_output(idea(), out), 0)
-        self.assertEqual(out.getvalue(), f"text<<EOF_CANARY\n{c.title(DAY)}\n\n{c.body(DAY)}\nEOF_CANARY\n")
-        out = io.StringIO()
-        self.assertEqual(c.planner_output(idea(user={"id": 7, "login": "owner", "type": "User"}), out), 0)
-        self.assertEqual(c.planner_output(idea(labels=[]), out), 1)
-        self.assertEqual(out.getvalue(), "")
-
-    def test_template_passes_idea_form_without_decision(self):
-        from scripts.factory.planner import admitted_issue, form_requires_decision
-
-        self.assertFalse(form_requires_decision(c.body(DAY)))
-        self.assertTrue(admitted_issue(c.APP_LOGIN, idea(), frozenset({"owner"})))
-        self.assertFalse(admitted_issue(c.APP_LOGIN, idea(labels=[]), frozenset({"owner"})))
-        self.assertFalse(admitted_issue("owner", idea(), frozenset({"owner"})))
-
-    def test_replay_opens_one_idea_per_day_and_halt_opens_none(self):
-        listed, posted, labels = [], [], []
-
-        def api(path, **_):
-            return [] if "factory%3Ahalt" in path else labels if "/labels?" in path else listed
-
-        def create(args, **kw):
-            payload = json.loads(kw["input"])
-            posted.append((args[4].rsplit("/", 1)[1], payload))
-            if args[4].endswith("/labels"):
-                labels.append(payload)
-                return type("R", (), {"returncode": 0, "stdout": "{}"})
-            listed.append(idea(labels=[]))  # A dropped label must not allow a second idea.
-            return type("R", (), {"returncode": 0, "stdout": json.dumps(idea())})
-
-        with patch.object(a, "api", api), patch.object(a.subprocess, "run", create), \
-                patch.dict(os.environ, CANARY_TOKEN="synthetic"):
-            self.assertEqual(a.open_canary(REPO, NOW), 9)
-            self.assertIsNone(a.open_canary(REPO, NOW))
-        self.assertEqual([kind for kind, _ in posted], ["labels", "issues"])
-        self.assertEqual(posted[1][1], {"title": c.title(DAY), "body": c.body(DAY), "labels": [c.LABEL]})
-        with patch.object(a, "api", return_value=[{"number": 1}]), patch.object(a.subprocess, "run") as run:
-            self.assertIsNone(a.open_canary(REPO, NOW + timedelta(days=1)))
-            run.assert_not_called()
-
-    def test_weekly_after_any_posted_pass_opens_mondays_only(self):
-        gate = lambda result, day="2026-12-15": note(f"x\n\n<!-- factory-gate:v1:{day}:{result} -->")
-        with patch.object(a, "bot_comments", return_value=[gate("PENDING")]):
-            self.assertFalse(a.weekly(REPO))
-        with patch.object(a, "bot_comments", return_value=[gate("PASS"), gate("PENDING", "2026-12-16")]):
-            self.assertTrue(a.weekly(REPO))
-        with patch.object(a, "api", side_effect=AssertionError("read")):
-            self.assertIsNone(a.open_canary(REPO, NOW, weekly=True))  # Wednesday
-            with self.assertRaisesRegex(AssertionError, "read"):
-                a.open_canary(REPO, NOW - timedelta(days=2), weekly=True)  # Monday
-
-
-class IosCanaryTests(unittest.TestCase):
-    """Coordinator receipt #84 comment 7876112900: weekly iOS canary on an app path, outside the #84 gate."""
-
-    def ios(self, day=DAY, **change):
-        return idea(day, title=c.ios_title(day), body=c.ios_body(day)) | change
-
-    def test_exact_ios_shape_is_admitted_but_never_a_gate_canary(self):
-        from scripts.factory import assignment
-        from scripts.factory.planner import admitted_issue, form_requires_decision
-
-        self.assertEqual(c.ios_canary_day(self.ios()), DAY)
-        self.assertIsNone(c.canary_day(self.ios()))  # The #84 streak counts docs canaries only.
-        self.assertIsNone(c.ios_canary_day(idea()))
-        for spoof in ({"labels": []}, {"body": c.ios_body(DAY).replace(c.IOS_PATH, "App/Main.swift")},
-                      {"title": c.title(DAY)}, {"created_at": "2026-12-15T23:59:00Z"}):
-            with self.subTest(spoof=spoof):
-                self.assertIsNone(c.ios_canary_day(self.ios(**spoof)))
-        self.assertIn(f"`{c.IOS_PATH}`", c.ios_body(DAY))
-        self.assertFalse(form_requires_decision(c.ios_body(DAY)))
-        self.assertTrue(admitted_issue(c.APP_LOGIN, self.ios(), frozenset({"owner"})))
-        self.assertEqual(assignment.canary_day(self.ios()), DAY)
-        self.assertIn('static let day = "', Path(c.IOS_PATH).read_text())
-
-    def test_opens_wednesdays_once_and_reports_one_row(self):
-        listed, posted = [], []
-        def api(path, **_):
-            return [] if "factory%3Ahalt" in path else listed
-        def create(args, **kw):
-            posted.append(json.loads(kw["input"]))
-            listed.append(self.ios())
-            return type("R", (), {"returncode": 0, "stdout": json.dumps(self.ios())})
-        with patch.object(a, "api", api), patch.object(a.subprocess, "run", create), \
-                patch.dict(os.environ, CANARY_TOKEN="synthetic"):
-            with patch.object(a, "drain", lambda: {"since": "2026-12-20"}):
-                self.assertIsNone(a.open_ios_canary(REPO, NOW))  # Owner drain 2026-12-19: paused.
-            with patch.object(a, "drain", lambda: None):
-                self.assertIsNone(a.open_ios_canary(REPO, NOW - timedelta(days=2)))  # Monday: docs only.
-                self.assertEqual(a.open_ios_canary(REPO, NOW), 9)  # 2026-12-16 is a Wednesday.
-                self.assertIsNone(a.open_ios_canary(REPO, NOW))
-        self.assertEqual(posted, [{"title": c.ios_title(DAY), "body": c.ios_body(DAY), "labels": [c.LABEL]}])
-        rows, merged = [], {}
-        with patch.object(a, "api", lambda *_, **__: [self.ios(), idea()]), \
-                patch.object(a, "bot_comments", lambda *_: rows), \
-                patch.object(a, "merged", lambda repo, n: merged.get(n, (None, None))), \
-                patch.object(a, "post", lambda repo, n, text: rows.append({"body": text})):
-            self.assertIsNone(a.ios_row(REPO, datetime(2026, 12, 16, 1, tzinfo=timezone.utc)))  # Open under 6 h: wait.
-            merged[9] = (datetime(2026, 12, 16, 2, 37, tzinfo=timezone.utc), 31)
-            self.assertEqual(a.ios_row(REPO, NOW), DAY)
-            self.assertIsNone(a.ios_row(REPO, NOW))  # Once per canary.
-            rows.clear()
-            merged.clear()
-            self.assertEqual(a.ios_row(REPO, NOW + timedelta(hours=6)), DAY)
-        self.assertEqual(rows[0]["body"], f"iOS canary {DAY}: not merged in 6 h (#9). Outside the #84 gate.\n\n"
-                                          f"<!-- factory-ios-canary:v1:{DAY} -->")
 
 
 RULE, FILE = "swift/path-injection", "App/QuickLogStore.swift"
@@ -252,7 +125,7 @@ class RedMainTests(unittest.TestCase):
         self.assertIn(f"Commits since the last green run: `{SHA_A}...{SHA_B}`.", red_idea()["body"])
         self.assertTrue(admitted_issue(c.APP_LOGIN, red_idea(), frozenset({"owner"})))
         body = red_idea()["body"]
-        for spoof in ({"user": {"id": 1, "login": "x", "type": "User"}}, {"labels": [{"name": c.LABEL}]},
+        for spoof in ({"user": {"id": 1, "login": "x", "type": "User"}}, {"labels": [{"name": "factory:canary"}]},
                       {"title": "Fix red main CI"}, {"body": body + "\nextra"}, {"pull_request": {}},
                       {"body": body.replace("run 2.", "run 3.")}, {"body": body.replace(f"`{SHA_A}...", f"`{SHA_C}...")},
                       {"body": c.red_body(SHA_B, 2, ["ci-ios-test", "ci-core"])},
@@ -586,16 +459,6 @@ class DrillTests(unittest.TestCase):
         entry = a.drill_log(REPO)[a.week(NOW)]
         self.assertEqual(entry["recovered"][1:3], ("1020", "schedule"))
 
-    def test_manual_restart_and_slow_recovery_fail_the_gate(self):
-        self.wake("schedule", 0)
-        self.wake("issue_comment", 1)
-        self.wake("workflow_dispatch", 2)
-        log = a.drill_log(REPO)
-        self.assertEqual(a.verdict(NOW, {}, log, 0)[2], f"drill:{a.week(NOW)}")
-        self.comments.pop()
-        self.assertEqual(a.verdict(NOW + timedelta(hours=25, minutes=1, seconds=1), {}, a.drill_log(REPO), 0)[0], "FAIL")
-        self.assertEqual(a.verdict(NOW + timedelta(hours=25, minutes=1), {}, a.drill_log(REPO), 0)[0], "PENDING")
-
     def test_bot_dispatched_wake_recovers_automatically_and_sweeps(self):
         # #213: review and planner-retry runs wake the controller with the Actions token.
         bot = {"sender": {"id": a.BOT_ID}}
@@ -605,7 +468,6 @@ class DrillTests(unittest.TestCase):
         self.assertTrue(a.wake(REPO, "workflow_dispatch", "3", NOW + timedelta(minutes=9), bot))
         log = a.drill_log(REPO)
         self.assertEqual(log[a.week(NOW)]["recovered"][2], "bot_dispatch")
-        self.assertIsNone(a.verdict(NOW, {}, log, 0)[2])
         for payload in (bot, {"sender": {"id": 1}}):
             with self.subTest(payload=payload), tempfile.TemporaryDirectory() as directory, \
                     patch.object(a, "wake", return_value=True):
@@ -624,7 +486,7 @@ class DrillTests(unittest.TestCase):
             self.assertTrue(a.heartbeat("issue_comment", beat))
             self.assertTrue(a.heartbeat("issue_comment", beat | {"action": "created"}))
             for event, payload in (("issues", beat), ("issue_comment", beat | {"action": "deleted"}),
-                                   ("issue_comment", beat | {"issue": {"number": a.INBOX}}),
+                                   ("issue_comment", beat | {"issue": {"number": 84}}),
                                    ("issue_comment", beat | {"issue": {"number": a.HEARTBEAT_ISSUE, "pull_request": {}}}),
                                    ("issue_comment", beat | {"comment": beat["comment"] | {"user": {"login": "other", "type": "User"}}}),
                                    ("issue_comment", beat | {"comment": beat["comment"] | {"user": owner | {"type": "Bot"}}}),
@@ -647,170 +509,3 @@ class DrillTests(unittest.TestCase):
                                     GITHUB_OUTPUT=str(output)):
                         a.main(["wake"])
                     self.assertEqual(output.read_text(), f"proceed=true\nsweep={sweep}\n")
-
-
-class GateTests(unittest.TestCase):
-    def runs(self, leads, start=NOW):
-        out = {}
-        for i, lead in enumerate(leads, 1):
-            created = start - timedelta(days=i)
-            out[created.date().isoformat()] = (10 + i, created, created + lead if lead else None, 20 + i if lead else None)
-        return out
-
-    def log(self, gap=900, event="schedule"):
-        return {"2026-W51": {"skipped": (NOW, "1", "issue_comment", "u"), "recovered": (NOW, str(gap), event, "u")}}
-
-    def test_pass_requires_three_consecutive_fast_canaries_drill_and_zero_interventions(self):
-        fast = [timedelta(minutes=40)] * 3
-        self.assertEqual(a.verdict(NOW, self.runs(fast), self.log(), 0)[0], "PASS")
-        self.assertEqual(a.verdict(NOW, self.runs([timedelta(hours=2)] * 3), self.log(1800), 0)[0], "PASS")
-        for runs, log, count in ((self.runs(fast[:2]), self.log(), 0), (self.runs(fast), {}, 0),
-                                 (self.runs(fast), self.log(), None), (self.runs(fast), self.log(), 1)):
-            with self.subTest(count=count, days=len(runs), drill=bool(log)):
-                self.assertEqual(a.verdict(NOW, runs, log, count)[0], "PENDING")
-        gap = self.runs(fast)
-        gap.pop(min(gap))
-        gap[(NOW - timedelta(days=5)).date().isoformat()] = (99, NOW - timedelta(days=5), NOW - timedelta(days=5), 98)
-        self.assertEqual(a.verdict(NOW, gap, self.log(), 0)[0], "PENDING")
-
-    def test_weekly_mode_counts_canaries_up_to_seven_days_apart_and_never_fails_a_skipped_day(self):
-        def runs(*ages):
-            out = {}
-            for i, age in enumerate(ages, 1):
-                created = NOW - timedelta(days=age)
-                out[created.date().isoformat()] = (10 + i, created, created + timedelta(minutes=40), 20 + i)
-            return out
-        self.assertEqual(a.verdict(NOW, runs(2, 9, 16), self.log(), 0, weekly=True)[0], "PASS")
-        self.assertEqual(a.verdict(NOW, runs(2, 9, 10), self.log(), 0, weekly=True)[0], "PASS")  # daily → weekly
-        self.assertEqual(a.verdict(NOW, runs(2, 9, 16), self.log(), 0)[0], "PENDING")
-        self.assertEqual(a.verdict(NOW, runs(2, 10, 17), self.log(), 0, weekly=True)[0], "PENDING")
-
-    def test_latest_slow_or_unmerged_canary_fails_once_resolved(self):
-        slow = self.runs([timedelta(hours=2, seconds=1)] + [timedelta(minutes=5)] * 2)
-        self.assertEqual(a.verdict(NOW, slow, self.log(), 0)[:3:2], ("FAIL", "canary:11"))
-        today = {DAY: (30, NOW - timedelta(minutes=90), None, None)}
-        self.assertNotEqual(a.verdict(NOW, today, self.log(), 0)[0], "FAIL")
-        self.assertEqual(a.verdict(NOW + timedelta(minutes=31), today, self.log(), 0)[2], "canary:30")
-        self.assertEqual(a.verdict(NOW, self.runs([timedelta(minutes=5)] * 3), self.log(25 * 3600 + 1), 0)[0], "FAIL")
-
-
-class InterventionTests(unittest.TestCase):
-    def test_counts_owner_actions_but_not_decisions_answers_or_bots(self):
-        recent, old = "2026-12-16T09:00:00Z", "2026-12-13T11:59:00Z"
-        owner, bot = {"login": "Lead"}, {"login": "github-actions[bot]"}
-        timelines = {
-            5: [{"event": "labeled", "actor": owner, "created_at": recent},
-                {"event": "assigned", "actor": owner, "created_at": recent},
-                {"event": "commented", "actor": owner, "user": owner, "body": "please retry", "created_at": recent},
-                {"event": "labeled", "actor": owner, "created_at": old},
-                {"event": "labeled", "actor": bot, "created_at": recent},
-                {"event": "closed", "actor": owner, "created_at": recent}],
-            79: [{"event": "commented", "actor": owner, "user": owner, "body": "A", "created_at": recent}],
-            # Owner 2026-12-22: the ask lives on the idea; a reply after the card is an answer, one before it is not.
-            6: [{"event": "commented", "actor": owner, "user": owner, "body": "drop this?", "created_at": "2026-12-16T07:00:00Z"},
-                {"event": "commented", "actor": {"id": a.BOT_ID}, "created_at": "2026-12-16T08:00:00Z",
-                 "body": "@lead Which?\n\n<!-- factory-decision:v3:1 -->"},
-                {"event": "commented", "actor": owner, "user": owner, "body": "B", "created_at": recent}],
-            147: [{"event": "commented", "actor": owner, "user": owner, "created_at": recent,
-                   "body": a.HEARTBEAT + "\nHeartbeat 2026-12-16T09:00:00Z"}],
-        }
-
-        def api(path, **_):
-            if "/timeline" in path:
-                return timelines[int(path.split("/issues/")[1].split("/")[0])]
-            return ([{"number": 5}, {"number": 6}, {"number": 79}, {"number": 147}] if "/issues?" in path
-                    else [{"user": owner, "created_at": recent}])
-
-        with patch.dict(os.environ, FACTORY_OWNER_LOGIN="lead"), patch.object(a, "api", api), \
-                patch.object(a, "recent_human_dispatches", return_value=1), \
-                patch.object(a, "controller_assigned", return_value=False):
-            self.assertEqual(a.interventions(REPO, NOW), (6, 0))
-            with patch.object(a, "recent_human_dispatches", return_value=None):
-                self.assertIsNone(a.interventions(REPO, NOW))
-            with patch.object(a, "api", side_effect=RuntimeError):
-                self.assertIsNone(a.interventions(REPO, NOW))
-
-
-class AutomatedWriteTests(unittest.TestCase):
-    def test_excludes_only_proven_controller_writes(self):
-        # Retro 2026-12-19: 72 h before had 393 owner events; controller nudges and Copilot's own PR assignments
-        # among them. #442: PR 09:51:51Z, assigned Copilot + owner 09:51:52Z, copilot_work_started (app) 09:52:27Z.
-        sha, url = "a" * 40, f"https://github.com/{REPO}/pull/7#issuecomment-55"
-        owner = {"login": "Lead"}
-        def note(body, at="2026-12-16T09:00:00Z", edited=None):
-            return {"event": "commented", "actor": owner, "user": owner, "body": body, "created_at": at,
-                    "updated_at": edited or at}
-        nudge = (f"@copilot Repair the failed required checks on PR #7 at {sha}.\n\nFailed: ci-ios-test.\n"
-                 f"- ci-ios-test QuickLogUITests/X.swift:3: XCTAssertTrue failed\n\n<!-- factory-watchdog:nudge:v1:{sha} -->")
-        conflict = (f"@copilot `main` moved to {sha} and PR #7 now conflicts at {sha}. Merge `main` into this branch, "
-                    f"resolve the conflicts keeping both sides' behavior, and push.\n\n<!-- factory-watchdog:conflict:v1:{sha}:{sha} -->")
-        fix = f"@copilot Fix the must-fix items in the factory review: {url}\n\n<!-- factory-review-fix:v1:{sha} -->"
-        ask = note("@copilot Fix ci-core.", "2026-12-16T08:00:00Z")
-        retry = note(f"@copilot Fix ci-core.\n\n<!-- factory-copilot-retry:v1:{sha} -->")
-        pr = {"number": 7, "pull_request": {}, "created_at": "2026-12-16T09:51:51Z"}
-        rows = [note(nudge), note(conflict), note(fix), ask, retry,
-                note(nudge, edited="2026-12-16T09:05:00Z"),  # Edited: no longer the controller's text.
-                note(nudge.replace("@copilot Repair", "@copilot Please repair")),
-                {"event": "assigned", "actor": owner, "created_at": "2026-12-16T09:51:52Z"},
-                {"event": "assigned", "actor": owner, "created_at": "2026-12-16T10:30:00Z"},  # Later: manual.
-                {"event": "copilot_work_started", "actor": owner, "created_at": "2026-12-16T09:52:27Z",
-                 "performed_via_github_app": {"id": a.COPILOT_APP}},
-                {"event": "labeled", "actor": owner, "created_at": "2026-12-16T09:00:00Z",
-                 "performed_via_github_app": {"id": 99}}]
-        def api(path, **_):
-            return rows if "/timeline" in path else [pr] if "/issues?" in path else []
-        with patch.dict(os.environ, FACTORY_OWNER_LOGIN="lead"), patch.object(a, "api", api), \
-                patch.object(a, "recent_human_dispatches", return_value=0):
-            self.assertEqual([a.automated(pr, r, rows) for r in rows if r["event"] != "copilot_work_started"],
-                             [True, True, True, False, True, False, False, True, False, True])
-            # Same assignment on an issue (controller assign job leaves no receipt): counted.
-            self.assertFalse(a.automated({"number": 8, "created_at": pr["created_at"]}, rows[7], rows))
-            self.assertEqual(a.interventions(REPO, NOW), (4, 6))
-        _, rows_out, _ = a.verdict(NOW, {}, {}, 4, excluded=6)
-        self.assertEqual(rows_out[-1], ("Owner interventions (72 h)", "4", "6 controller writes excluded (proven)"))
-
-
-class ControllerAssignedTests(unittest.TestCase):
-    def test_issue_assignment_counts_as_controller_only_with_its_logged_receipt(self):
-        # Coordinator 2026-12-19: the assign job prints `Assigned #N`; no write, no new scope.
-        step = next(st for st in load_workflow(WORKFLOWS / "factory-controller.yml")["jobs"]["assign"]["steps"]
-                    if st.get("name") == "Assign one issue or request one major review")
-        self.assertIn('raise ValueError("assignment not confirmed")\nif resource == "assignees":\n    # Receipt for the '
-                      '#84 counter (coordinator 2026-12-19): log only, no write, no new scope.\n    print(f"Assigned #{n}")',
-                      step["run"])
-        when = datetime(2026, 12, 19, 9, 51, 52, tzinfo=timezone.utc)
-        run = {"id": 9, "run_attempt": 1, "path": a.CONTROLLER, "head_branch": "main"}
-        job = {"id": 3, "name": "assign", "conclusion": "success", "started_at": "2026-12-19T09:51:40Z",
-               "completed_at": "2026-12-19T09:52:00Z"}
-        log = "2026-12-19T09:51:52.2010000Z Assigned #441\n"
-        def check(n=441, jobs=(job,), runs=(run,), text=log):
-            def api(path, **_):
-                if "/workflows/factory-controller.yml/runs?created=" in path:
-                    self.assertIn("2026-12-19T09%3A31%3A52Z..2026-12-19T09%3A51%3A52Z", path)
-                    return {"workflow_runs": list(runs)}
-                return {"jobs": list(jobs)}
-            with patch.object(a, "api", api), patch.object(a, "read", lambda *_: text):
-                return a.controller_assigned(REPO, n, when, {})
-        self.assertTrue(check())
-        self.assertFalse(check(n=44))
-        self.assertFalse(check(text="2026-12-19T09:51:52.2Z Assigned #4410\n"))
-        self.assertFalse(check(jobs=[job | {"conclusion": "failure"}]))
-        self.assertFalse(check(jobs=[job | {"completed_at": "2026-12-19T09:51:50Z"}]))
-        self.assertFalse(check(runs=[run | {"head_branch": "infra/x"}]))
-        self.assertFalse(check(jobs=[job | {"name": "repair"}]))
-
-
-class DailyTests(unittest.TestCase):
-    def test_any_wake_opens_canary_but_reports_once_a_day_unless_sweep(self):
-        posted = [note(f"x\n\n<!-- factory-autonomy:v1:{DAY} -->")]
-        for sweep, comments, reports in (("false", [], 1), ("false", posted, 0), ("true", posted, 1)):
-            with self.subTest(sweep=sweep, posted=bool(comments)), \
-                    patch.dict(os.environ, GH_REPO=REPO, EVENT="issue_comment", SWEEP=sweep), \
-                    patch.object(a, "datetime", wraps=a.datetime) as clock, \
-                    patch.object(a, "open_canary") as opened, patch.object(a, "bot_comments", return_value=comments), \
-                    patch.object(a, "open_ios_canary"), patch.object(a, "ios_row"), \
-                    patch.object(a, "interventions", return_value=0), patch.object(a, "report", return_value="PENDING") as report:
-                clock.now.return_value = NOW
-                a.main(["daily"])
-                opened.assert_called_once()
-                self.assertEqual(report.call_count, reports)

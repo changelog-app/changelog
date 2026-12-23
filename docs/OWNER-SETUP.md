@@ -204,7 +204,7 @@ The private Changelog Factory App (`changelog-factory`, bot
 secret `FACTORY_APP_PRIVATE_KEY` in `factory-write`. Don't give the App a
 ruleset bypass or use a personal access token for these writes. The merger
 asks for Contents, Pull requests and Workflows write plus Checks and Commit
-statuses read. The daily canary asks for Issues write. The privacy revert
+statuses read. CodeQL and red-main fix ideas ask for Issues write. The privacy revert
 asks for Contents, Pull requests and Issues write.
 
 Nothing uses the `factory-checks` environment, the `changelog-checks` App

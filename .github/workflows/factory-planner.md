@@ -26,8 +26,7 @@ if: >-
     contains(fromJSON(vars.FACTORY_ALLOWED_AUTHORS || format('[{0}]', toJSON(vars.FACTORY_OWNER_LOGIN || 'kivarsha'))), github.actor) &&
     contains(fromJSON(vars.FACTORY_ALLOWED_AUTHORS || format('[{0}]', toJSON(vars.FACTORY_OWNER_LOGIN || 'kivarsha'))), github.event.issue.user.login)) ||
    (github.event_name == 'issues' && github.event.action == 'opened' && github.event.sender.id == 368122559 &&
-    github.event.issue.user.id == 368122559 && (contains(github.event.issue.labels.*.name, 'factory:canary') ||
-    contains(github.event.issue.labels.*.name, 'factory:codeql'))) ||
+    github.event.issue.user.id == 368122559 && contains(github.event.issue.labels.*.name, 'factory:codeql')) ||
    (github.event_name == 'workflow_dispatch' && inputs.issue_number != '' &&
     inputs.reason != '' && inputs.title_hash != '' && inputs.input_hash != '' &&
     github.event.sender.id == 41898282 && github.run_attempt == 1))
@@ -131,7 +130,7 @@ jobs:
           GH_REPO: ${{ github.repository }}
           ISSUE_NUMBER: ${{ github.event.issue.number || inputs.issue_number }}
         run: python3 -m scripts.factory.design mockups
-      - name: Verify and supply the exact controller idea (canary or CodeQL finding)
+      - name: Verify and supply the exact controller idea (CodeQL, red main or Agent QA finding)
         id: canary
         if: >-
           steps.dedupe.outputs.admit == 'true' &&

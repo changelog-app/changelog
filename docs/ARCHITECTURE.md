@@ -21,7 +21,7 @@ pinned). Traced build 1742 s cold → 1100–1367 s warm, same 16,850 baseline L
 5 min, log lost): since 2026-12-21 2 compiles at a time (`-jobs 2`), a watchdog logs disk/swap each minute and stops
 the build under 3 GB free; step 55 min < job 75. Findings → controller
 (`autonomy` job, App token) opens one `factory:codeql` idea per rule + file
-(rule, file:line, short message; exact text verified like the canary) →
+(rule, file:line, short message; exact text verified) →
 planner → Copilot. Old Swift shadow never uploaded
 ([#32](https://github.com/changelog-app/changelog/issues/32)).
 
@@ -333,7 +333,7 @@ flowchart LR
 | `ci.yml` | Required `ci-core` + `ci-ios` (gate over macOS shards `ci-ios-test`, `ci-ios-screens`); Dependabot metadata hint; unsigned simulator and device artifacts from `main`. |
 | `copilot-setup-steps.yml` | Coding agent build environment; Chrome + SF fonts for HTML mockups (outside the checkout). |
 | `factory-planner.md` | Plan an idea. gh-aw lock generated; `aw.json` = configuration. |
-| `factory-controller.yml` | Privacy scan, assignment, queue admission, decisions, design rounds, Dependabot triage, plan retry, repair, status, digest, canary. |
+| `factory-controller.yml` | Privacy scan, assignment, queue admission, decisions, design rounds, Dependabot triage, plan retry, repair, stall notes, digest, CodeQL and red-main ideas, drill. |
 
 Owner decides consequential options, not routine PRs
 ([ADR 0004](decisions/0004-factory.md)). Actions has planned $50 monthly
@@ -358,7 +358,7 @@ heartbeat (14:00 UTC) editing one owner comment on #147 (closed 2026-12-22, stil
 scheduled runs currently unreliable. `wake` job defines sweep once
 (`autonomy.backup`): cron, heartbeat (owner author, #147, marker, created or
 edited) or dispatch. Sweep adds Dependabot triage, repair health and
-repair, decisions, stall notes and daily gate report. Pushes to `main` run
+repair, decisions and stall notes. Pushes to `main` run
 only the privacy scan. No self-dispatch. Actions-token runs emit no
 `workflow_run`, so Factory Review (every run) and planner retries end with
 one controller dispatch (#213 stall); autonomy logs it as `bot_dispatch`,
@@ -376,7 +376,7 @@ digest grant no assign, repair or merge authority.
 
 ### Plan and decide
 
-Planner runs for allowlisted authors, the exact controller canary or a
+Planner runs for allowlisted authors, an exact controller CodeQL idea or a
 controller retry. Just in time (coordinator 2026-12-15): no plan while a
 native `blocked_by` is open; recovery plans it on the first wake after the
 last blocker closes. Existing plans stay. Plan reviews architecture/simplicity,
@@ -419,7 +419,7 @@ github-actions receipt for its head and pin-only `.md`/`models.yml` lines; ci-co
 four locks. A closed bump PR is not reopened for the same change set.
 
 Owner asks live on the source issue (owner 2026-12-22: no Decisions hub; #79 closed, its comments stay as
-receipts). For ideas assignment admits (allowlisted author, verified canary/CodeQL/red-main or Agent QA judge idea;
+receipts). For ideas assignment admits (allowlisted author, verified CodeQL/red-main or Agent QA judge idea;
 2026-12-17: #303 had none), `decisions` posts one card on the idea: @owner, the ask, 1-4 lines of context (what is
 being built, why it needs him, what each option changes for people), options with a one-line tradeoff each, and a
 recommendation. Owner replies on the idea after the card (letter, `ok`/👍 recommendation, `no`/👎 hold, `?` pause, or
@@ -520,12 +520,11 @@ freshness (retro 2026-12-17; #343 step 5 named `ci.yml` after #333 moved the
 extract to `ci-ios.sh`): selector compares main at plan time with main now;
 plan paths changed or removed → one advisory line in the Copilot task (paths
 only, verifier-checked shape, not evidence; read errors → no line). Queue:
-FIFO; `factory:unblocker` jumps the line, no extra slot. Verified canary
-(`canary.canary_day`) goes first and may take one slot above the cap.
+FIFO; `factory:unblocker` jumps the line, no extra slot.
 Overlap-aware (retro 2026-12-17: 0.7 conflict merges per idea PR): with work in
 flight, the first of up to 5 ready plain ideas whose plan app paths (ci_paths
 `TRIGGERS`) miss every in-flight app path wins (open PR files, else reserved
-plan); all overlap or unreadable → FIFO head. Canary, unblocker, major keep
+plan); all overlap or unreadable → FIFO head. Unblocker, major keep
 their place. Ordering reads stay out of the hashed grant evidence.
 Batch (coordinator decision 2026-12-16, owner asked; measured: an app PR
 costs 1–2 Mac-hours, #296/#300/#301 conflicted with each other and main):
@@ -643,8 +642,8 @@ dropped with isolation canary ([#168](https://github.com/changelog-app/changelog
 ### Bot log and stalls
 
 Owner 2026-12-22: #147 Factory status retired (closed; he didn't use it). No status body. Closed
-[#84](https://github.com/changelog-app/changelog/issues/84) is the bot log (`watchdog.LOG`): gate verdicts, drill
-stages, daily canary/nightly/QA/flakes lines, Agent QA judge summaries, main-run re-run notices and the weekly digest
+[#84](https://github.com/changelog-app/changelog/issues/84) is the bot log (`watchdog.LOG`): drill
+stages, daily nightly/QA/flakes lines, Agent QA judge summaries, main-run re-run notices and the weekly digest
 (PRs stopped after two red CI rounds, merged guardrail changes, ruleset drift, token expiry date; PR flow, retro
 2026-12-19: last 10 merged Copilot PRs with a Mac round vs previous 10, per PR Mac rounds, Mac-min, share on red
 rounds, median ready→merge, Copilot sessions). Nothing there needs the owner; lines code reads back (drill, flakes,
@@ -657,62 +656,18 @@ without progress; while that note is the item's last activity it is not noted ag
 turn; ideas with an open native `blocked_by` are skipped, planned ideas
 waiting for a Copilot seat (cap `FACTORY_MAX_IN_FLIGHT` full, or a Copilot PR
 closed under four hours ago, so the next wake can assign) are skipped, and
-an idea with an open PR that closes it is measured by that PR. A missed canary
-uses the same path.
+an idea with an open PR that closes it is measured by that PR.
 
-### Autonomy gate
+### Missed-wake drill
 
-Status: unverified. Evidence window:
-[#84](https://github.com/changelog-app/changelog/issues/84). Keep human and
-laptop recovery until all three hold:
-
-1. Three consecutive UTC days, each with a daily canary merged within two
-   hours of issue creation. Link controller run, issue, planner output,
-   assignment, Copilot PR, successful `ci-core` and `ci-ios` on merged
-   head, native merge. Skipped day, tap, bypass or relaxed check breaks the
-   streak.
-2. One weekly drill recovers within 25 hours via GitHub event or backup
-   wake (heartbeat or cron; owner decision 2026-12-13, daily heartbeat).
-   Drill arms on the week's first backup wake. Record interrupted run and
-   first resuming run; GitHub timestamps measure elapsed time. Manual
-   restart fails the drill.
-3. Preceding 72 hours: zero human or laptop dispatches. Missing history =
-   unknown, not zero.
-
-Coordinator 2026-12-16: canary jumps queue; gate measures liveness, not
-queue depth. A verified canary skips assignment FIFO and may take one seat
-above `FACTORY_MAX_IN_FLIGHT` (#293 sat unassigned behind 5 ideas). Gate
-criteria unchanged; logged manual interventions still count.
-
-Only then report **verified autonomous**. Ordinary merged PR ≠ daily canary.
-Owner decision 2026-12-14: canary daily until #84 gets a PASS verdict, then
-Mondays (UTC) only, never reverting. Weekly mode: streak = three latest
-canaries ≤7 days apart (22-day window); skipped days never FAIL. Drill stays
-weekly.
-[#153](https://github.com/changelog-app/changelog/issues/153) automates
-canary, drill and verdict (evidence and verdict changes on the #84 bot log, FAIL →
-bot-log line; #147 until 2026-12-22); interventions = owner labels, assignments, comments (answers after a factory
-decision card or design round on the same item, old #79 replies and the heartbeat comment on closed #147 excluded), human dispatches; read gap → unknown. Controller writes with the owner token
-are excluded only with proof (retro 2026-12-19): GitHub names an App, an unedited comment is exactly a controller
-template (nudge, conflict, review fix, diagnosis fix, batch; retry = earlier owner ask + marker), or Copilot's agent
-assigned its own PR within 60 s of creation and its app logged the session within 10 min, or a successful controller
-`assign` job running at that second logged `Assigned #N` (receipt: log line only, coordinator 2026-12-19). #84 row
-shows the excluded count.
-
-[Owner's decision](https://github.com/changelog-app/changelog/issues/84#issuecomment-7651784643)
-preauthorizes only a trusted controller `factory:canary` idea with canary
-marker and exact plan replacing one synthetic line in
-`docs/factory-canary.md`. Any deviation takes normal planning and approval.
-[Coordinator receipt](https://github.com/changelog-app/changelog/issues/84#issuecomment-7876112900) (owner's
-2026-12-15 delegation) adds a weekly iOS canary: Wednesdays (UTC), App-authored `factory:canary` idea with marker
-`factory-canary-ios:v1`, exact plan replacing the one synthetic date in `AppTests/FactoryCanaryTests.swift`, so
-`ci-ios-test` runs (~60 Mac-min/week). Outside the #84 streak and gate (`canary_day` counts docs canaries only); one
-bot-log row per iOS canary once merged or 6 h old (`ios_canary_day` verifies the shape).
-Label or copied marker alone grants nothing. Planner and assignment admit
-it only if `canary.canary_day()` verifies App author, label, exact
-title/body and marker day. gh-aw drops App-authored issue text (bot role
-`none`), so planner `deduplicate` re-verifies and supplies the template.
-Owner ideas still use gh-aw sanitized text.
+Owner 2026-12-23: daily docs canary, weekly iOS canary and #84 autonomy gate
+([#153](https://github.com/changelog-app/changelog/issues/153)) retired. Gate
+never passed: needed 0 owner interventions in 72 h; coordinator writes as
+owner (342 counted). Proof = real ideas; stall notes and red-main fix ideas
+catch regressions. Kept: weekly missed-wake drill (no AI, no Mac). Arms on
+the week's first backup wake; next event-triggered run skips its sweep;
+first resuming run logs `recovered` + event + gap on the #84 bot log.
+Recovery bar 25 h (ADR 0013).
 
 ### Builds
 
@@ -815,12 +770,12 @@ Red `main` CI (owner test-time plan A, coordinator 2026-12-19): newest verdict p
 `ci-ios-test`/`ci-ios-screens` (full-suite dispatch) and nightly CodeQL `build` (coordinator 2026-12-21: red 2 nights
 unseen; red only on a compile step, since findings open their own ideas; idea titled "CodeQL build (Xcode 26.6)", Xcode
 26.6 compat only); superseded never-started jobs and CI infra (`guardrail_report.infra`) don't count. Controller `autonomy` (main CI wake or sweep) opens one App `factory:unblocker` fix idea naming the commits
-since the newest run where those jobs passed (owner 2026-12-20; exact shape verified like the canary; one open at a
+since the newest run where those jobs passed (owner 2026-12-20; exact shape verified; one open at a
 time, never twice per SHA) + one bot-log line; assignment takes it first.
 Owner 2026-12-18 Mac budget:
 `build` (Swift CodeQL + unsigned artifacts) and `qa-tour` run nightly on main tip: the controller's
 Owner drain 2026-12-19: while `.github/factory/drain.json` exists, `release-gate` skips every qa-tour job,
-autonomy dispatches no Agent QA and opens no iOS canary; CodeQL `build` and testflight still run. The nightly alarm
+autonomy dispatches no Agent QA; CodeQL `build` and testflight still run. The nightly alarm
 needs only `build`; the bot-log QA line starts "QA paused (owner drain since …)". Delete the file when no open idea is
 left but parked ones, or on the coordinator's word.
 autonomy wake dispatches ci.yml once per UTC day (Actions cron is unreliable) and posts one bot-log line
