@@ -4,7 +4,7 @@ owner on the item it concerns; a four-hour stall is a note on the stalled item, 
 
 from datetime import timedelta
 
-from .owner_identity import owner_login
+
 from .watchdog import BOT_ID, LOG, api, timestamp, write_json
 
 STALL = timedelta(hours=4)
@@ -13,8 +13,8 @@ QUIET = timedelta(minutes=1)
 
 
 def card(repo, key, headline, tried, details=(), on=None, owner=False):
-    """One note per incident key on item `on` (else the bot log). `owner` mentions the owner and posts even on a
-    halted item (a privacy revert PR is halted on purpose); otherwise a halted target gets nothing."""
+    """One note per incident key on item `on` (else the bot log). `owner` = an owner ask: multi-line, posts even on a
+    halted item (a privacy revert PR is halted on purpose); no mention (decisions.remind pings once after a day)."""
     root = f"repos/{repo}/issues"
     target = on or LOG
     if not owner and any(label["name"] == "factory:halt" for label in api(f"{root}/{target}")["labels"]):
@@ -26,7 +26,7 @@ def card(repo, key, headline, tried, details=(), on=None, owner=False):
            for c in comments):
         return False
     if owner:
-        body = "\n\n".join([f"@{owner_login()} {headline}", *details, f"Tried: {tried}", marker])
+        body = "\n\n".join([headline, *details, f"Tried: {tried}", marker])
     else:
         body = " ".join([headline, *details, f"Tried: {tried}"]).replace("\n", " ") + "\n\n" + marker
     write_json(f"{root}/{target}/comments", "POST", {"body": body})

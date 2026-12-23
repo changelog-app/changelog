@@ -215,6 +215,10 @@ steer the pick, never skip the build critic, CI or admission. `design`
 `autonomy` and `privacy-revert` mint App tokens using
 `FACTORY_APP_PRIVATE_KEY` in `factory-write`. None executes PR-head code.
 Merger gets no assignment token and skips PR writes if minting fails.
+`factory-project.yml` `sync` mints one too (ADR 0021): Actions, Issues and
+Pull requests read, Organization projects write. Runs `main` code on
+schedule, issue events or dispatch, writes only Project items, fields and views; values
+are dates, numbers, option IDs and digit text, validated before write.
 
 Owner PAT identity can wake Copilot; permissions exceed comment creation.
 Keep it out of reporting and merge jobs. Repair runs no PR code, posts only

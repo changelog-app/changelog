@@ -116,9 +116,31 @@ def resume(repo, issue, comments, plan_comment, write_json):
     write_json(f"{path}/labels", "POST", {"labels": ["plan:posted"]})
 
 
+def corrected(repo, issue, api, write_json):
+    """A bot `factory:plan-failed` clears once the idea's title or body changed: retries count per revision, so the
+    corrected idea gets its own two (coordinator 2026-12-23, stale holds). Owner labels, halts and other stops stay."""
+    labels = {label["name"] for label in issue["labels"]}
+    if PLAN_FAILED_LABEL not in labels or labels & (STOPS - {PLAN_FAILED_LABEL}) or issue["state"] != "open":
+        return False
+    path = f"repos/{repo}/issues/{issue['number']}"
+    comments = api(f"{path}/comments?per_page=100", paginate=True)
+    if not any(bot(c) and c["body"].startswith(PLAN_FAILED_MARKER) for c in comments) or retries(comments, issue):
+        return False
+    events = [e for e in api(f"{path}/events?per_page=100", paginate=True)
+              if e["event"] in {"labeled", "unlabeled"} and e["label"]["name"] == PLAN_FAILED_LABEL]
+    latest = max(events, key=lambda e: (e["created_at"], e["id"]), default=None)
+    if not latest or latest["event"] != "labeled" or (latest.get("actor") or {}).get("id") != ACTION_BOT_ID:
+        return False
+    write_json(f"{path}/labels/{PLAN_FAILED_LABEL.replace(':', '%3A')}", "DELETE", {})
+    write_json(f"{path}/comments", "POST", {"body": "Planning again: the idea changed after the plan failed."})
+    return True
+
+
 def reconcile(repo, issue, now, allowed, api, write_json):
     """Wait 30 minutes after the last planner activity, then resume or retry. Overlap is safe:
     the planner's per-issue concurrency queues runs and its dedupe refuses a second plan."""
+    if corrected(repo, issue, api, write_json):
+        return
     if not eligible(issue, allowed, lambda run: api(f"repos/{repo}/actions/runs/{int(run)}")):
         return
     number = issue["number"]

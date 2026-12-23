@@ -18,6 +18,7 @@ extension PracticeLiveSync {
         return true
       },
       reconcileTimers: timers,
+      timerResult: { await FeedTimers.startResult(after: $0, in: $1) },
       makeTransport: { scope, caregiverID in
         #if DEBUG && targetEnvironment(simulator)
           guard !QAHooks.enabled else { return nil }

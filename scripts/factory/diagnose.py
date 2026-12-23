@@ -30,7 +30,11 @@ TIMEOUT = "has exceeded the maximum execution time"
 ERROR = re.compile(r"error|fail|assert|exceeded|cannot find|undefined|violation", re.I)
 # Lines that name the failure. #409 run 50329175926: compile lines (`-warnings-as-errors`, `ErrorReporting.swift`)
 # filled LOG_CAP before `TodayLayoutEvidence.swift:187: error:`; four diagnoses in a row answered `unknown`.
-DECISIVE = re.compile(rf"\berror:|Test Case .* failed|\*\* .*FAILED \*\*|^(?:FAIL|ERROR):|Traceback|{TIMEOUT}", re.I)
+# #602 run 51221720242: CoreUI's `fromBundle:error:]` selector lines counted as decisive and passing tests named
+# `failed…` filled the cap; the Swift Testing `✘ Test … recorded an issue` line never reached the agent (`unknown`).
+DECISIVE = re.compile(rf"(?<![\w:])error:|Test Case .* failed|✘ Test .* recorded an issue|\*\* .*FAILED \*\*"
+                      rf"|^(?:FAIL|ERROR):|Traceback|{TIMEOUT}", re.I)
+QUIET = re.compile(r"[✔◇] |Test Case '.*' (?:passed|started)")
 STAMP = re.compile(r"^\d{4}-\d\d-\d\dT[\d:.]+Z ")
 ANSI = re.compile(r"\x1b\[[0-9;]*[A-Za-z]")
 PATH = re.compile(r"(?<![\w/.-])((?:App|Packages|Shared|Widgets|Controls|AppTests|QuickLogUITests|ControlIntentTests"
@@ -107,7 +111,7 @@ def excerpt(log):
     first, output keeps log order."""
     lines = [ANSI.sub("", STAMP.sub("", line)).rstrip()[:LINE_CAP] for line in log.splitlines()]
     hits = [i for i, line in enumerate(lines)
-            if ERROR.search(line) and not line.lstrip().startswith(("+", "echo ", "if ", "#"))]
+            if ERROR.search(line) and not QUIET.search(line) and not line.lstrip().startswith(("+", "echo ", "if ", "#"))]
     keep, seen, size, cut = set(), set(), 0, False
     for tier in ([i for i in hits if DECISIVE.search(lines[i].lstrip())], hits):
         for i in tier:

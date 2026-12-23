@@ -856,6 +856,34 @@ jobs:
                       f"<!-- factory-diagnose-fix:v1:{head} -->")
 
 
+          BLOCKER = re.compile(r"<!-- factory-admission-blocker:v1:([a-f0-9]{40}):(partial_delivery|batch_incomplete):"
+                               r"((?:[1-9]\d*,)*[1-9]\d*) -->")
+          BLOCKER_ASK = {
+              "partial_delivery": "The factory review found that this pull request delivers only part of the accepted plan "
+                                  "for {refs}, but its description still closes it.",
+              "batch_incomplete": "This pull request's Copilot task also covers batched ideas its description doesn't "
+                                  "name: {refs}.",
+          }
+
+
+          def blocker_fix(comments, head, owner):
+              """One body-only `@copilot` round per head and code for admission's last builder-fixable blocker (bot
+              marker; coordinator 2026-12-23). The builder matches the delivered scope to each accepted plan."""
+              found = [m for c in comments if c["user"]["id"] == 41898282 and c["created_at"] == c["updated_at"]
+                       and (m := BLOCKER.fullmatch(c["body"])) and m[1] == head]
+              if not found:
+                  return None
+              code, numbers = found[-1][2], found[-1][3].split(",")
+              marker = f"<!-- factory-blocker-fix:v1:{head}:{code} -->"
+              if any(c["user"]["id"] == owner and marker in c["body"] for c in comments):
+                  return None
+              refs = ", ".join(f"#{int(x)}" for x in numbers)
+              return (f"@copilot {BLOCKER_ASK[code].format(refs=refs)} Compare what this pull request delivers with each "
+                      "accepted plan's acceptance criteria: `Fixes #N` only if every criterion is delivered, otherwise "
+                      "`Part of #N` with what remains. Edit the description only; no commits for this."
+                      f"\n\n{marker}")
+
+
           def diagnosing(comments, head):
               return any(c["user"]["id"] == 41898282 and c["body"] == f"<!-- factory-diagnose-requested:v1:{head} -->"
                          for c in comments)
@@ -905,13 +933,15 @@ jobs:
                   if state == "red" and not held:
                       ask = review_fix(comments, repo, n, head, owner,
                                        " Also fix the failed required checks on this head." + detail(repo, head, None))
-              ask = ask or diagnosis_fix(comments, repo, n, head, owner)
+              ask = ask or diagnosis_fix(comments, repo, n, head, owner) or blocker_fix(comments, head, owner)
               if ask:
                   if idle(api(issue + "/timeline?per_page=100", paginate=True)):
                       posted = credential(issue + "/comments", token, ask)
                       if posted["user"]["id"] != owner or posted["body"] != ask:
                           raise ValueError("Fix round receipt not verified")
-                      print(f"{'Diagnosis' if 'factory-diagnose-fix' in ask else 'Review'} fix requested on #{n}.")
+                      kind = ("Diagnosis" if "factory-diagnose-fix" in ask else "Description" if "factory-blocker-fix" in ask
+                              else "Review")
+                      print(f"{kind} fix requested on #{n}.")
                   return
               if diagnosing(comments, head):
                   return  # This head waits for its diagnosis round, not a generic nudge.
@@ -1005,7 +1035,8 @@ jobs:
        github.event.workflow_run.name == 'Factory Planner')
     runs-on: ubuntu-24.04
     timeout-minutes: 10
-    permissions: {contents: read, issues: write}
+    # pull-requests: write = the one 24 h reminder on a Dependabot or privacy-revert PR ask (owner 2026-12-23).
+    permissions: {contents: read, issues: write, pull-requests: write}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with: {ref: main, persist-credentials: false}
