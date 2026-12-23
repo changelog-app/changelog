@@ -384,7 +384,8 @@ last blocker closes. Existing plans stay. Plan reviews architecture/simplicity,
 design/accessibility, security/privacy and tests. Inference token stays
 outside the gh-aw agent container. Verifier logs fixed reason codes, never
 rejected text, and deletes its own unverified plan. Max 2 retries per issue
-revision; budget gone → `factory:plan-failed`: clear it before replanning.
+revision; budget gone → `factory:plan-failed`. Editing the idea's title or body clears the bot's label on the
+next wake (new revision, new budget; coordinator 2026-12-23); owner-applied label or halt stays.
 Allowlisted author adds a label to retry planning. Prior plan or brief
 blocks replanning, so an old reply cannot authorize a new plan; use a new
 issue, or shelve and reopen. Refusal (plan, brief, inbox link, `factory:plan-failed`, open blocker, closed or
