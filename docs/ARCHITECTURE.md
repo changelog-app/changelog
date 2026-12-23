@@ -429,6 +429,18 @@ recommendation. Owner replies on the idea after the card (letter, `ok`/👍 reco
 own words ≤1000 chars); reply wakes controller. Card emoji still count on next wake. Controller records one final
 `Recorded your choice: X` (or quoted `Recorded your answer`) receipt beside the card, collapses the card and flips
 `needs:decision` → `decision:made`. Hold, question, bad letter or too-long reply → one note on the idea.
+Device checks (owner-approved 2026-12-23, ADR 0022): `.github/factory/device-checks.json` on main lists criteria CI
+can't observe (two phones, real push, Lock Screen, Island); a PR nominates one by adding an entry. `autonomy daily`
+(every wake) runs `device_test`: after a verified upload (`testflight` green + `TestFlight uploaded <sha>` step, or
+the upload step before #606) containing the entry's `after` commit → one card on the source issue (build, steps,
+expected, reply grammar; no mention) + `needs:test`; never beside `needs:decision`, never during a halt. Owner's
+fresh unedited first line `PASS N`/`FAIL N: notes` for the card's build counts; edited, stale build or missing
+screenshots → one note; emoji never. Pass → receipt, label off, App closes the source as completed when `complete`
+(parked dependents resume); each `covers` idea gets one linked result and closes too (never its own card). Fail
+→ receipt, label off, one App fix idea (`factory:device-test`, exact shape, notes cut
+to safe characters + reply link; `canary.device_fail`); next card only once that idea closed completed and a newer
+upload contains its closing commit. One `@owner` reminder per card after 24 h without an owner comment. Results stay
+out of decision replies and design feedback.
 `assignment-plan` runs after `decisions`: receipt and assignment share a run. Owner cards elsewhere sit on their
 item too: a privacy revert pings on its revert PR, a Firebase major on its Dependabot PR; a design round only when the
 factory judge can't pick (ADR 0020). Stall notes go on the stalled item, other factory health to the #84
