@@ -120,6 +120,25 @@ public struct WidgetSnapshot: Codable, Equatable, Sendable {
       volumeUnit: volumeUnit, practice: practice)
   }
 
+  public init(realTimes times: WidgetSnapshot, local: WidgetSnapshot?) {
+    let local = local?.practice == true ? nil : local
+    runningFeedStart = times.runningFeedStart
+    lastFeedStart = times.lastFeedStart
+    lastDiaper = times.lastDiaper
+    generatedAt = times.generatedAt
+    practice = false
+    runningFeedSide = runningFeedStart == local?.runningFeedStart ? local?.runningFeedSide : nil
+    lastFeed = lastFeedStart == local?.lastFeedStart ? local?.lastFeed : nil
+    lastDiaperKind = lastDiaper == local?.lastDiaper ? local?.lastDiaperKind : nil
+    runningPumpStart = local?.runningPumpStart
+    volumeUnit = local?.volumeUnit
+    // The remote times cannot update journal-wide projections.
+    nextFeedAround = nil
+    today = nil
+    recent = nil
+    marks = nil
+  }
+
   public init(
     summary: Summary, generatedAt: Date, preference: EstimatePreference, calendar: Calendar,
     volumeUnit: VolumeUnit = .milliliters, practice: Bool = false
