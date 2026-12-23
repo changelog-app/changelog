@@ -289,7 +289,9 @@ and stop after a verified save. The caregiver steps cover practice start, stop a
 Neither test proves SpringBoard presentation or delivery to another phone.
 
 On timer PRs, the path-gated `ci-ios-timer` job runs `bash scripts/capture-feed-timer.sh`.
-It is not a required check. It builds its own ad-hoc-signed app and verifies the App Group
+It is not a required check. A real red (it ran, test failed; #598) still gets the repair round, a diagnosis on its
+second round, and holds critic PRs from the queue; unacquired never does (#588). Its test call goes through
+`xcfail.py` (1 try) for the assertion annotation. It builds its own ad-hoc-signed app and verifies the App Group
 entitlements. In CI it uses the image’s existing iPhone 17 simulator (iOS 27 or newer) to skip
 a fresh simulator’s migration; locally it creates a signed-out one and deletes it on exit.
 `idb` installs in the background while the app builds.
@@ -749,7 +751,9 @@ Fast fail (coordinator 2026-12-19, owner test-time plan step 1): `scripts/xcfail
 stops (SIGINT; partial xcresult kept) at a test's last failed attempt (2 with PR retry, else 1) or once the sibling
 shard failed (`actions: read`), and annotates `Fast fail: <test>`; the run ends red at once for repair.
 Evidence (coordinator 2026-12-23: Copilot cannot run iOS; 6 of 21 named red rounds repeated the same test): each
-failing test also gets one annotation, file:line + last assertion (XCTest or Swift Testing). UI test classes extend
+failing test also gets one annotation, file:line + last assertion (XCTest or Swift Testing, parameterized `with N
+arguments` too; #602). A multi-line thrown error keeps its first line plus `Subtree:` labels from its element dump, no
+SpringBoard icons (#585: "Could not place small" named no cause; the widget's labels did). UI test classes extend
 `EvidenceTestCase`: on a failure it attaches the screenshot and UI tree (`ci-ios-failure`) and appends
 "Visible: <first 25 labels>" to the assertion; stalled accessibility (UI query timeout) → screenshot only.
 `ci-ios-test` runs CoreAppTests alone first, same build,

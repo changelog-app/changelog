@@ -699,6 +699,7 @@ class QATourManifestTests(unittest.TestCase):
         script = (scripts / "capture-feed-timer.sh").read_text()
         self.assertIn('"${simulator_signing_args[@]}" build-for-testing', script)
         self.assertIn("check_app_group", script)
+        self.assertIn('xcfail.py" 1 xcodebuild', script)  # #598: a red capture annotates its assertion.
 
     def test_required_ios_leaves_tour_to_dedicated_job(self):
         jobs = load_workflow(WORKFLOWS / "ci.yml")["jobs"]

@@ -53,8 +53,9 @@ if [[ ! "$(command -v idb_companion)" -ef "$companion" ]]; then
   exit 1
 fi
 echo "Feed timer: $(git rev-parse HEAD), iPhone 17, iOS $sim_os ($udid)"
+# xcfail: a red capture annotates its assertion, so the repair note quotes it (#598: FeedTimerTour.swift:91).
 TEST_RUNNER_FRESH_TIMER_SIMULATOR=1 TEST_RUNNER_TIMER_SHOTS="$out" \
-  xcodebuild "${args[@]}" "${simulator_signing_args[@]}" \
+  python3 -I "$(dirname "${BASH_SOURCE[0]}")/xcfail.py" 1 xcodebuild "${args[@]}" "${simulator_signing_args[@]}" \
     -parallel-testing-enabled NO -only-testing:QATour/FeedTimerTour \
     -resultBundlePath "$RUNNER_TEMP/FeedTimer.xcresult" test-without-building
 

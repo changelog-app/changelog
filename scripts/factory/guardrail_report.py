@@ -30,7 +30,8 @@ GAP = timedelta(minutes=5)
 # Coordinator 2026-12-22: a slow runner that hits the job cap after its tests passed is infra too (#549 parked on run
 # 50961821102, #553 run 50924527463). A shard that stopped only because its sibling failed first follows the sibling
 # (#552 run 50920640483: lost runner, then a fast-failed sibling, counted a red round and stalled).
-SHARDS = ("ci-core", "ci-ios-test", "ci-ios-screens")
+# #598: a real ci-ios-timer red is a red round; its setup or host failures are infra like the shards'.
+SHARDS = ("ci-core", "ci-ios-test", "ci-ios-screens", "ci-ios-timer")
 TESTS = "Build and test simulator"
 FAST_FAIL = re.compile(r"Fast fail: ci-ios-(?:test|screens) failed first; this shard stopped\.")
 SETUP = re.compile(r"Set up job|Run actions/(?:checkout|upload-artifact)@\w+|Require Xcode [\d.]+|Install pinned \w+|"

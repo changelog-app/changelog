@@ -348,9 +348,19 @@ class RepairTests(unittest.TestCase):
         self.assertEqual(problem(PR, [core], "clear"), self.worker["CONFLICT"])
         self.assertEqual(problem(PR, [], "failed"), self.worker["CONFLICT"])
         self.assertEqual(problem(clean, [], "failed"), self.worker["QUEUE"])
+        # #598: a real optional ci-ios-timer red gets the round too; unacquired (cancelled, #588) never does.
+        timer = core | {"name": "ci-ios-timer"}
+        self.assertEqual(problem(clean, [timer], "clear"), self.worker["CHECKS"])
         for runs, state in (([core | {"conclusion": "success"}], "clear"), ([core | {"app": {"id": 99}}], "clear"),
-                            ([core | {"head_sha": BASE}], "clear"), ([core], "wait")):
+                            ([core | {"head_sha": BASE}], "clear"), ([core], "wait"),
+                            ([timer | {"conclusion": "cancelled"}], "clear")):
             self.assertIsNone(problem(clean, runs, state))
+        notes = [{"annotation_level": "failure", "path": "QATour/FeedTimerTour.swift", "start_line": 91,
+                  "message": "XCTAssertTrue failed - Expected suspension after Home."}]
+        url = {"details_url": f"https://github.com/{REPO}/actions/runs/77/job/5"}
+        self.worker.update(api_pages=lambda _: [{"check_runs": [timer | url]}], api=lambda *_, **__: notes)
+        self.assertEqual(self.worker["detail"](REPO, HEAD, set()), "\n\nFailed: ci-ios-timer.\n- ci-ios-timer "
+                         "QATour/FeedTimerTour.swift:91: XCTAssertTrue failed - Expected suspension after Home.")
 
 
 class StopTests(unittest.TestCase):
