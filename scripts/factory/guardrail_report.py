@@ -405,6 +405,39 @@ def red_history(request, pr, repo, now=None, log=None):
     return red, retry, spent, hold
 
 
+def rerun_parked(request, pr, repo, allowed):
+    """Coordinator 2026-12-23 (#605 at 6bcf8288): a parked PR's recovery push whose Mac shard never got a runner was
+    never re-run (`eligible` skips parked PRs), so it never went green and never unparked. Starvation only, same gap,
+    window and notes as `reconcile_red`, for a head whose CI run started after the newest park label; never a red
+    round, Copilot ask or stall. A halt, an older head or any other failure: nothing. Returns the re-run id."""
+    names = {label["name"] for label in pr["labels"]}
+    unparked = pr | {"labels": [label for label in pr["labels"] if label["name"] != "factory:parked"]}
+    if "factory:parked" not in names or "factory:halt" in names or not eligible(unparked, repo, allowed):
+        return None
+    n, head = pr["number"], pr["head"]["sha"]
+    if type(n) is not int or n < 1:
+        raise ValueError("Invalid PR number")
+    parks = [e["created_at"] for e in pages(request, f"issues/{n}/events")
+             if e.get("event") == "labeled" and (e.get("label") or {}).get("name") == "factory:parked"]
+    _, retry, spent, _ = red_history(request, pr, repo)
+    for run in (retry, spent):
+        if run is None or not parks or run["head_sha"] != head or run["created_at"] < max(parks):
+            continue
+        live = request("GET", f"pulls/{n}")
+        if live["head"]["sha"] != head or {label["name"] for label in live["labels"]} != names:
+            return None
+        if run is retry:
+            rerun(request, run, f"#{n}", n)
+            if noted(run):
+                request("POST", f"issues/{n}/comments", {"body": (
+                    f"CI never got a runner. Re-ran failed jobs (retry {run['run_attempt']}).")})
+            return run["id"]
+        notice = starved_out(f"#{n}", run)
+        if not any(_owned(c) and c["body"] == notice for c in pages(request, f"issues/{n}/comments")):
+            request("POST", f"issues/{n}/comments", {"body": notice})
+    return None
+
+
 def reconcile_red(request, pr, repo, allowed, log=None):
     """Recover coalesced completions. Never stop work from an old head alone. Returns the hold kind, else None."""
     if not eligible(pr, repo, allowed):

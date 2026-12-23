@@ -661,7 +661,8 @@ nudge: one per head, two per PR (red CI incl. a job timeout, failed merge group)
 names failed jobs + first 5 failure annotations (≤700 chars each) + the run holding
 `ci-ios-failure`; round 2 adds "The previous attempt did not fix this failure.";
 never during an active session; then PR parked, slot freed;
-green + CLEAN new head (or DIRTY, conflict budget left) unparks itself next wake; green = REST `clean`,
+green + CLEAN new head (or DIRTY, conflict budget left) unparks itself next wake (a parked head pushed after the park
+still gets runner-starved jobs re-run, same gap and window, never a round; #605 2026-12-23); green = REST `clean`,
 or not dirty + `mergeable` + required CI passed (#296: green draft read not `clean` 11:35-11:44Z). Conflict: own budget, one nudge
 per new `main` SHA, 3 per head (#328: 3 resolved, then silent), never parks. No other
 reruns, stuck-session restarts or date-based resumes; investigate manually.
