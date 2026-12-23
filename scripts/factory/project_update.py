@@ -1,0 +1,132 @@
+"""Event update of the org Project (ADR 0021; `FLOW_MODE=update`, dispatched by the controller's `project` job).
+
+Rows: issues and PRs whose stage inputs changed since the last successful sync run started (`project_wake.changes`),
+plus their linked ideas, PRs and batch partners (same-repository closing references, both directions). Current state
+only: no Project scan, no CI history, job or cost reads; CI runs only for open PRs. Writes Stage, Kind and dates; the
+daily full run keeps CI rounds, Mac minutes and TestFlight. Rows over LIMIT wait for the daily full run."""
+
+from datetime import timedelta
+import json
+from urllib.parse import urlencode
+
+from . import flow, flow_fetch, project_sync as ps, project_wake as pw
+
+LIMIT = 40
+WIDEN_PAGES = 3
+ROWS_QUERY = ("query($ids:[ID!]!){nodes(ids:$ids){... on Issue{number projectItems(first:10){nodes{id isArchived "
+              "project{id} " + ps.FIELD_VALUES + "}}} ... on PullRequest{number projectItems(first:10){nodes{id "
+              "isArchived project{id} " + ps.FIELD_VALUES + "}}}}}")
+
+
+def closed_by(source, numbers):
+    """{issue: [PR numbers in this repository that close it]}, merged and closed PRs included, 40 issues a query."""
+    owner, name = source.repo.split("/")
+    out, numbers = {}, sorted(numbers)
+    for i in range(0, len(numbers), 40):
+        fields = " ".join(f"i{n}:issue(number:{int(n)}){{closedByPullRequestsReferences(first:20,includeClosedPrs:true)"
+                          "{nodes{number repository{nameWithOwner}}}}" for n in numbers[i:i + 40])
+        data = source.graphql(f'query{{repository(owner:{json.dumps(owner)},name:{json.dumps(name)}){{{fields}}}}}')
+        for n in numbers[i:i + 40]:
+            nodes = ((data["repository"].get(f"i{n}") or {}).get("closedByPullRequestsReferences") or {}).get("nodes") or []
+            out[n] = sorted({x["number"] for x in nodes if x["repository"]["nameWithOwner"] == source.repo})
+    return out
+
+
+def linked(source, seeds):
+    """Facts for the seeds, the PRs closing seed issues, the issues seed PRs close, and one more round of each, so
+    an idea's stage sees every open PR and a batch PR's other ideas see theirs."""
+    known = {}
+
+    def facts(numbers):
+        for n in sorted(set(numbers) - set(known)):
+            known[n] = flow_fetch.issue_facts(source.get(f"repos/{source.repo}/issues/{n}"))
+
+    facts(seeds)
+    issues, prs = {n for n in seeds if not known[n]["pr"]}, {n for n in seeds if known[n]["pr"]}
+    done_issues, done_prs = set(), set()
+    for _ in range(2):
+        prs |= {p for found in closed_by(source, issues - done_issues).values() for p in found}
+        done_issues |= issues
+        new = prs - done_prs
+        facts(new)
+        links = flow_fetch.closing_links(source, new)
+        for p in sorted(new):
+            known[p].update(flow_fetch.pull_facts(source.get(f"repos/{source.repo}/pulls/{p}")), fixes=links[p],
+                            links=True)
+        done_prs |= new
+        issues = {t for p in new for t in links[p]} - done_issues
+        facts(issues)
+        prs = set()
+    return known
+
+
+def board_rows(pid, known, numbers):
+    """{number: {"id", "values"}} for rows already on the board (archived rows are left alone: None)."""
+    out, ids = {}, [known[n]["node"] for n in numbers]
+    for i in range(0, len(ids), 20):
+        for node in ps.graphql(ROWS_QUERY, ids=ids[i:i + 20])["nodes"]:
+            if not node:
+                continue
+            row = next((r for r in node["projectItems"]["nodes"] if r["project"]["id"] == pid), None)
+            if row is not None:
+                out[node["number"]] = None if row["isArchived"] else {"id": row["id"], "values": ps.row_values(row)}
+    return out
+
+
+def ci_runs(source, item):
+    query = urlencode({"branch": item["head"], "event": "pull_request", "per_page": 100})
+    return {r["id"]: flow_fetch.run_facts(r)
+            for r in source.get(f"repos/{source.repo}/actions/workflows/ci.yml/runs?{query}")["workflow_runs"]}
+
+
+def scope(known, changed):
+    """Rows to write, newest change first, then linked rows; in-scope only (no canaries)."""
+    order = sorted(changed, key=lambda n: (changed[n], n), reverse=True)
+    order += sorted(set(known) - set(changed), reverse=True)
+    return [n for n in order if ps.in_scope(known[n])]
+
+
+def update(repo, now, budget):
+    source = flow_fetch.Source(repo, budget=budget, workers=4)
+    runs = source.get(f"repos/{repo}/actions/workflows/{pw.WORKFLOW}/runs?status=success&per_page=1")["workflow_runs"]
+    since = pw.since(runs, now)
+    changed, complete = pw.changes(source.get, repo, since)
+    if not complete:
+        # A list ran past its page limit: every issue or PR touched since then, newest first.
+        query = urlencode({"state": "all", "since": pw.stamp(since), "sort": "updated", "direction": "desc",
+                           "per_page": 100})
+        for page in range(1, WIDEN_PAGES + 1):
+            rows = source.get(f"repos/{repo}/issues?{query}&page={page}")
+            for r in rows:
+                changed.setdefault(r["number"], r["updated_at"])
+            if len(rows) < 100:
+                break
+    lines = [("Mode", "update"), ("Since", pw.stamp(since)), ("Changed", len(changed))]
+    if not changed:
+        ps.report(lines + [("Rows", 0), ("Read attempts", f"{source.calls} of {budget}")])
+        return
+    project = ps.ensure_project(repo.split("/")[0])
+    fields = ps.ensure_fields(project["id"])
+    known = linked(source, list(changed))
+    rows = scope(known, changed)
+    rows, left = rows[:LIMIT], rows[LIMIT:]
+    base = flow.Flow({"items": known, "events": {}, "runs": {}, "jobs": {}}, now)
+    # An idea's stage reads its open PRs' timelines and runs, even when the PR row itself waits.
+    need = set(rows) | {p for n in rows for p in base.prs_of[n]}
+    snap = {"items": known, "events": flow_fetch.timelines(source, [known[n] for n in sorted(need)]), "runs": {},
+            "jobs": {}, "attempts": {}}
+    for n in sorted(need):
+        if known[n]["pr"] and known[n]["state"] == "open" and known[n].get("head"):
+            snap["runs"].update(ci_runs(source, known[n]))
+    f = flow.Flow(snap, now)
+    current = board_rows(project["id"], known, rows)
+    rows = [n for n in rows if current.get(n, {}) is not None]
+    new = ps.add_items(project["id"], {n: known[n]["node"] for n in rows if n not in current})
+    ops = []
+    for n in rows:
+        want = {k: v for k, v in ps.values(f.record(n), fields, now).items() if k not in ps.METRICS}
+        ops += ps.changes(current[n]["id"] if n in current else new[n], want, current.get(n, {}).get("values", {}),
+                          fields)
+    ps.write(project["id"], ops)
+    ps.report(lines + [("Rows", len(rows)), ("Added", len(new)), ("Field writes", len(ops)),
+                       ("Left for the daily run", len(left)), ("Read attempts", f"{source.calls} of {budget}")])

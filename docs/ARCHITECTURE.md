@@ -333,8 +333,8 @@ flowchart LR
 | `ci.yml` | Required `ci-core` + `ci-ios` (gate over macOS shards `ci-ios-test`, `ci-ios-screens`); Dependabot metadata hint; unsigned simulator and device artifacts from `main`. |
 | `copilot-setup-steps.yml` | Coding agent build environment; Chrome + SF fonts for HTML mockups (outside the checkout). |
 | `factory-planner.md` | Plan an idea. gh-aw lock generated; `aw.json` = configuration. |
-| `factory-controller.yml` | Privacy scan, assignment, queue admission, decisions, design rounds, Dependabot triage, plan retry, repair, stall notes, digest, CodeQL, red-main and self-fix ideas, drill. |
-| `factory-project.yml` | Org Project sync (hourly, issue events): stage, dates, CI rounds, Mac minutes ([flow metrics](#flow-metrics)). |
+| `factory-controller.yml` | Privacy scan, assignment, queue admission, decisions, design rounds, Dependabot triage, plan retry, repair, stall notes, digest, CodeQL, red-main and self-fix ideas, drill, Project sync dispatch. |
+| `factory-project.yml` | Org Project sync: event updates from the controller, daily full run; stage, dates, CI rounds, Mac minutes ([flow metrics](#flow-metrics)). |
 
 Owner decides consequential options, not routine PRs
 ([ADR 0004](decisions/0004-factory.md)). Actions has planned $50 monthly
@@ -721,11 +721,20 @@ annotation text), `flow.py` derives; both consumers share them.
   main push run (same SHA, else first push ≤10 min after); skipped = no app change; cancelled = next upload; build =
   run number. Canaries (`flow.CANARY`) out everywhere. Where time goes (filing → merge): first active of
   `flow.SEGMENTS`; upload to TestFlight reported apart.
-- Private org Project, pinned (`project_sync.NUMBER`; title or visibility wrong → stop): `factory-project.yml` hourly,
-  issue events + dispatch; cron rarely fires, so controller autonomy dispatches it when overdue (`project_wake`: enabled,
-  no halt, none queued or running, newest run ≥55 min old). Items: ideas, every PR, open `needs:decision` / `needs:test` items. Order: asks + device
-  checks → open or incomplete rows → recent terminal rows, pending uploads → history newest first (`HISTORY_SHARE` of
-  cap). Per 10-item chunk: read, add, write; Stage written last; unreadable runs keep last-known metrics. Zero progress
+- Private org Project, pinned (`project_sync.NUMBER`; title or visibility wrong → stop): `factory-project.yml`, one
+  concurrency group, never on push. Every run reads changes since the last successful run started, never its trigger:
+  a replaced pending run loses nothing.
+  - Update (`project_update.py`): controller's last job `project` (`project_wake.py`; dispatch only, no secret; after
+    the wake's jobs) starts it when a stage input moved since the newest sync start and no sync waits; failed run →
+    10 min backoff; enabled, no halt. Stage inputs (`project_wake.changes`): stage issue events (labels in
+    `project_wake.LABELS`, Copilot assignment, close, reopen, merge, queue, draft, Copilot work), new issues and PRs,
+    PR and merge-group CI runs started, moved or finished. Rows: changed items + same-repo closing links both ways,
+    two rounds (batch partners); current state; CI runs of open PRs only; writes Stage, Kind, dates; ≤`LIMIT` rows,
+    rest to the full run. No Project scan, CI history or costs.
+  - Full: daily (cron 13:07 UTC; else `project` once no full run succeeded since 13:00 UTC, retry ≤ hourly) + manual
+    dispatch. Items: ideas, every PR, open `needs:decision` / `needs:test` items. Order: asks + device
+    checks → open or incomplete rows → terminal rows changed ≤26 h, pending uploads → history newest first
+    (`HISTORY_SHARE` of cap). Per 10-item chunk: read, add, write; Stage written last; unreadable runs keep last-known metrics. Zero progress
   with backlog = red. Step summary: counts only. Errors log codes only. Views reconciled by name
   (`updateProjectV2View`); roadmap dates + charts have no API.
 - Recovery incidents. Each human-identity action (`flow.interventions`) gets a class (`flow.CLASSES`) from evidence:

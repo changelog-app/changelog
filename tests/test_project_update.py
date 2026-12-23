@@ -1,0 +1,179 @@
+import re
+import unittest
+from datetime import datetime, timezone
+from unittest.mock import patch
+
+from scripts.factory import flow, flow_fetch, project_sync as ps, project_update as pu
+
+NOW = datetime(2026, 12, 23, 15, tzinfo=timezone.utc)
+REPO = "example/project"
+FIELDS = {name: {"id": f"F_{name}", "databaseId": i, "options": [{"id": f"O_{o}", "name": o} for o in (opts or [])]}
+          for i, (name, _, opts) in enumerate(ps.FIELDS)}
+FIELDS["Shipped week"]["configuration"] = {"iterations": [{"id": "it2", "startDate": "2026-12-21"}],
+                                           "completedIterations": []}
+
+
+def issue(n, state="open", reason=None, labels=(), assignees=(), pr=False, idea=True, closed=None):
+    row = {"number": n, "node_id": f"N{n}", "title": f"Item {n}", "html_url": f"https://example.test/{n}",
+           "user": {"login": "owner", "type": "User"}, "created_at": "2026-12-22T08:00:00Z",
+           "updated_at": "2026-12-23T14:00:00Z", "closed_at": closed, "state": state, "state_reason": reason,
+           "labels": [{"name": label} for label in labels], "assignees": [{"login": a} for a in assignees],
+           "body": "### Problem\nx" if idea and not pr else "Body"}
+    return row | ({"pull_request": {}} if pr else {})
+
+
+def pull(n, merged=None, draft=False):
+    return {"head": {"ref": f"copilot/pr-{n}"}, "merged_at": merged, "draft": draft, "merge_commit_sha": None,
+            "body": ""}
+
+
+def ci_run(rid, branch, conclusion="failure", status="completed"):
+    return {"id": rid, "path": flow.CI, "event": "pull_request", "run_attempt": 1, "run_number": rid,
+            "head_branch": branch, "head_sha": f"s{rid}", "created_at": "2026-12-23T13:00:00Z",
+            "updated_at": "2026-12-23T14:30:00Z", "run_started_at": "2026-12-23T13:00:00Z", "status": status,
+            "conclusion": conclusion, "triggering_actor": {"login": "Copilot", "type": "Bot"},
+            "html_url": "https://example.test/run", "display_title": "x"}
+
+
+class Source:
+    """Fake reads: issues, pulls, CI runs by branch, the last successful sync run; counts calls."""
+
+    def __init__(self, issues, pulls, runs, widen=()):
+        self.repo, self.issues, self.pulls, self.runs, self.widen, self.calls, self.paths = REPO, issues, pulls, runs, \
+            widen, 0, []
+
+    def get(self, path):
+        self.calls += 1
+        self.paths.append(path)
+        if "factory-project.yml/runs" in path:
+            return {"workflow_runs": [{"created_at": "2026-12-23T14:00:00Z", "run_started_at": "2026-12-23T14:00:00Z",
+                                       "status": "completed", "conclusion": "success"}]}
+        if "workflows/ci.yml/runs?branch=" in path:
+            branch = re.search(r"branch=([^&]+)", path)[1].replace("%2F", "/")
+            return {"workflow_runs": [r for r in self.runs if r["head_branch"] == branch]}
+        if match := re.fullmatch(rf"repos/{REPO}/issues/(\d+)", path):
+            return self.issues[int(match[1])]
+        if match := re.fullmatch(rf"repos/{REPO}/pulls/(\d+)", path):
+            return self.pulls[int(match[1])]
+        if path.startswith(f"repos/{REPO}/issues?"):
+            return self.widen
+        raise AssertionError(path)
+
+
+def written(ops):
+    """{item id: [(field, value or None)]} in write order."""
+    out = {}
+    for op in ops:
+        item = re.search(r'itemId:"([^"]+)"', op)[1]
+        field = re.search(r'fieldId:"F_([^"]+)"', op)[1]
+        value = re.search(r'value:\{\w+:("?)([^"}]*)\1\}', op)
+        out.setdefault(item, []).append((field, value[2] if value else None))
+    return out
+
+
+class UpdateTests(unittest.TestCase):
+    def run_update(self, source, changed, closes, closers, board=None, complete=True, timeline=None):
+        board = board or {}
+        writes, added, lines = [], [], []
+
+        def rows(query, ids):
+            return {"nodes": [{"number": int(i[1:]), "projectItems": {"nodes": [board[int(i[1:])]]}}
+                              if int(i[1:]) in board else {"number": int(i[1:]), "projectItems": {"nodes": []}}
+                              for i in ids]}
+
+        with patch.object(pu.flow_fetch, "Source", return_value=source), \
+                patch.object(pu.pw, "changes", return_value=(dict(changed), complete)), \
+                patch.object(pu, "closed_by", side_effect=lambda s, ns: {n: closers.get(n, []) for n in ns}), \
+                patch.object(pu.flow_fetch, "closing_links", side_effect=lambda s, ns: {n: closes.get(n, []) for n in ns}), \
+                patch.object(pu.flow_fetch, "timelines", side_effect=lambda s, items: {i["n"]: (timeline or {}).get(i["n"], [])
+                                                                                       for i in items}), \
+                patch.object(ps, "ensure_project", return_value={"id": "P", "number": 1}), \
+                patch.object(ps, "ensure_fields", return_value=FIELDS), \
+                patch.object(ps, "graphql", side_effect=lambda q, ids: rows(q, ids)), \
+                patch.object(ps, "add_items", side_effect=lambda pid, nodes: added.extend(nodes) or
+                             {n: f"NEW{n}" for n in nodes}), \
+                patch.object(ps, "write", side_effect=lambda pid, ops: writes.extend(ops)), \
+                patch.object(ps, "report", side_effect=lines.extend):
+            pu.update(REPO, NOW, 800)
+        return written(writes), added, dict(lines)
+
+    def test_ci_change_updates_the_pr_its_batch_ideas_and_their_other_prs(self):
+        # Batch PR 20 (open, red) closes ideas 10 and 11; idea 11 also has merged PR 21 (partial delivery).
+        issues = {10: issue(10, labels=["plan:posted"], assignees=["Copilot"]), 11: issue(11, assignees=["Copilot"]),
+                  20: issue(20, pr=True), 21: issue(21, pr=True, state="closed", closed="2026-12-22T20:00:00Z")}
+        pulls = {20: pull(20), 21: pull(21, merged="2026-12-22T20:00:00Z")}
+        source = Source(issues, pulls, [ci_run(1, "copilot/pr-20")])
+        board = {10: {"id": "I10", "isArchived": False, "project": {"id": "P"},
+                      "fieldValues": {"nodes": [{"name": "In CI", "field": {"name": "Stage"}},
+                                                {"name": "Idea", "field": {"name": "Kind"}}]}},
+                 21: {"id": "I21", "isArchived": True, "project": {"id": "P"}, "fieldValues": {"nodes": []}}}
+        out, added, lines = self.run_update(source, {20: "2026-12-23T14:30:00Z"}, {20: [10, 11], 21: [11]},
+                                            {10: [20], 11: [20, 21]}, board)
+        self.assertEqual(sorted(added), [11, 20])
+        self.assertEqual(sorted(out), ["I10", "NEW11", "NEW20"])  # archived row 21 untouched
+        for row in out.values():
+            self.assertEqual(row[-1][0], "Stage")  # Stage last: a stopped write retries
+            self.assertFalse({f for f, _ in row} & set(ps.METRICS))  # CI costs stay with the daily run
+        self.assertEqual(out["I10"][-1], ("Stage", "O_Fixing"))
+        self.assertNotIn("Kind", dict(out["I10"]))  # only differences
+        self.assertEqual(dict(out["NEW11"])["Stage"], "O_Fixing")  # open idea: never Shipped by a merged PR
+        self.assertIsNone(dict(out["NEW11"]).get("Merged"))
+        # CI runs only for open PRs; no history, jobs or project scan.
+        self.assertEqual([p for p in source.paths if "ci.yml/runs" in p], [
+            "repos/example/project/actions/workflows/ci.yml/runs?branch=copilot%2Fpr-20&event=pull_request&per_page=100"])
+        self.assertEqual((lines["Changed"], lines["Rows"], lines["Left for the daily run"]), (1, 3, 0))
+
+    def test_shipped_needs_a_closed_idea_and_a_reopen_clears_it(self):
+        issues = {12: issue(12, state="closed", reason="completed", closed="2026-12-23T14:10:00Z"),
+                  13: issue(13, assignees=["Copilot"]),
+                  22: issue(22, pr=True, state="closed", closed="2026-12-23T14:09:00Z"),
+                  23: issue(23, pr=True, state="closed", closed="2026-12-22T10:00:00Z")}
+        pulls = {22: pull(22, merged="2026-12-23T14:09:00Z"), 23: pull(23, merged="2026-12-22T10:00:00Z")}
+        board = {13: {"id": "I13", "isArchived": False, "project": {"id": "P"}, "fieldValues": {"nodes": [
+            {"name": "Shipped", "field": {"name": "Stage"}}, {"date": "2026-12-22", "field": {"name": "Merged"}},
+            {"iterationId": "it2", "field": {"name": "Shipped week"}}]}}}
+        out, _, _ = self.run_update(Source(issues, pulls, []), {12: "2026-12-23T14:10:00Z", 13: "2026-12-23T14:20:00Z"},
+                                    {22: [12], 23: [13]}, {12: [22], 13: [23]}, board)
+        shipped = dict(out["NEW12"])
+        self.assertEqual((shipped["Stage"], shipped["Merged"], shipped["Shipped week"]), ("O_Shipped", "2026-12-23", "it2"))
+        reopened = dict(out["I13"])
+        self.assertEqual((reopened["Stage"], reopened["Merged"], reopened["Shipped week"]), ("O_Building", None, None))
+
+    def test_no_change_reads_nothing_more(self):
+        source = Source({}, {}, [])
+        with patch.object(ps, "ensure_project") as project:
+            out, added, lines = self.run_update(source, {}, {}, {})
+        project.assert_not_called()
+        self.assertEqual((out, added, lines["Rows"], source.calls), ({}, [], 0, 1))
+
+    def test_rows_past_the_limit_wait_for_the_daily_run(self):
+        issues = {n: issue(n) for n in range(100, 100 + pu.LIMIT + 5)}
+        changed = {n: f"2026-12-23T14:{n - 100:02d}:00Z" for n in issues}
+        out, _, lines = self.run_update(Source(issues, {}, []), changed, {}, {})
+        self.assertEqual((len(out), lines["Left for the daily run"]), (pu.LIMIT, 5))
+        self.assertIn(f"NEW{100 + pu.LIMIT + 4}", out)  # newest change first
+        self.assertNotIn("NEW100", out)
+
+    def test_incomplete_change_lists_widen_to_every_touched_issue(self):
+        issues = {30: issue(30), 31: issue(31)}
+        source = Source(issues, {}, [], widen=[{"number": 31, "updated_at": "2026-12-23T14:40:00Z"}])
+        out, _, lines = self.run_update(source, {30: "2026-12-23T14:50:00Z"}, {}, {}, complete=False)
+        self.assertEqual((sorted(out), lines["Changed"]), (["NEW30", "NEW31"], 2))
+        self.assertTrue(any("since=2026-12-23T13%3A58%3A00Z" in p for p in source.paths))
+
+
+class ClosedByTests(unittest.TestCase):
+    def test_same_repository_closers_only(self):
+        class G:
+            repo = REPO
+
+            def graphql(self, query):
+                assert "includeClosedPrs:true" in query
+                return {"repository": {"i5": {"closedByPullRequestsReferences": {"nodes": [
+                    {"number": 7, "repository": {"nameWithOwner": REPO}},
+                    {"number": 8, "repository": {"nameWithOwner": "other/repo"}}]}}, "i6": None}}
+        self.assertEqual(pu.closed_by(G(), [5, 6]), {5: [7], 6: []})
+
+
+if __name__ == "__main__":
+    unittest.main()
