@@ -53,6 +53,10 @@ class JudgeIdeaTests(unittest.TestCase):
         self.assertTrue(admitted_issue(c.ACTIONS_LOGIN, issue(), frozenset({"owner"}), self.runs))
         self.assertFalse(admitted_issue(c.ACTIONS_LOGIN, issue(), frozenset({"owner"})))
         self.assertEqual(c.qa_finding(issue(body=body(shot="none")), self.runs), "Bottle in fl oz")
+        # Owner 2026-12-22: redesigns are filed as ideas too; the planner routes them to designer rounds.
+        redesign = issue(body=body().replace("Verdict: broken", "Verdict: needs redesign"))
+        self.assertEqual(c.qa_finding(redesign, self.runs), "Bottle in fl oz")
+        self.assertIsNone(c.qa_finding(issue(body=body().replace("Verdict: broken", "Verdict: works")), self.runs))
         out = io.StringIO()
         self.assertEqual(c.planner_output(issue(), out, self.runs), 0)
         self.assertIn("Flow: Bottle in fl oz", out.getvalue())
@@ -262,24 +266,6 @@ class JudgeSupportTests(unittest.TestCase):
         self.assertIn(f"qa_run_id={QA_RUN}", args)
         context = json.loads(next(a for a in args if a.startswith("aw_context=")).removeprefix("aw_context="))
         self.assertEqual((context["actor"], context["repo"]), ("lead", REPO))
-
-    def test_redesigns_become_cards_only_from_verified_judge_comments(self):
-        text = (f"Agent QA judge (v1) run {QA_RUN}\n\n| Flow | Verdict | Action |\n\nNeeds redesign:\n"
-                f"- Timeline: Partner cannot find last night quickly\n- none\n\n{MARK}")
-        comment = {"user": {"id": c.ACTIONS_ID}, "body": text, "created_at": "2026-12-16T10:06:00Z",
-                   "updated_at": "2026-12-16T10:06:00Z", "html_url": "synthetic"}
-        cards = []
-        with patch.object(q, "api", return_value=[comment]), \
-                patch.object(q, "card", lambda *args, **kw: cards.append(args + (kw,)) or True):
-            self.assertEqual(q.redesigns(REPO, lambda run_id: RUNS[str(run_id)]), 1)
-            self.assertEqual(cards[0][1:4], (f"qa-redesign:{QA_RUN}:0", "Agent QA: Timeline needs redesign.",
-                                              f"Agent QA run {QA_RUN}, judged in synthetic"))
-            self.assertEqual(cards[0][-1], {"owner": True})  # Design is an owner class (ADR 0014, 0018).
-            cards.clear()
-            wrong = RUNS | {JUDGE_RUN: RUNS[JUDGE_RUN] | {"path": c.QA}}
-            self.assertEqual(q.redesigns(REPO, lambda run_id: wrong[str(run_id)]), 0)
-            self.assertEqual(cards, [])
-
 
 class DispatchTests(unittest.TestCase):
     NOW = datetime(2026, 12, 16, 14, 0, tzinfo=timezone.utc)

@@ -86,7 +86,7 @@ jobs:
     permissions: {contents: read, issues: write}
     outputs:
       proceed: ${{ steps.drill.outputs.proceed }}
-      # Sweep = backup wake (cron or owner heartbeat comment on #147) or manual dispatch. Defined once in autonomy.py.
+      # Sweep = backup wake (cron or owner heartbeat comment on closed #147) or manual dispatch. Defined once in autonomy.py.
       sweep: ${{ steps.drill.outputs.sweep }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -699,7 +699,7 @@ jobs:
 
 
           def park(issue, head):
-              # Two red-CI nudges spent: park so the slot frees. #147 row only; unparks when green and clean.
+              # Two red-CI nudges spent: park so the slot frees. Unparks when green and clean.
               run("api", "--method", "POST", issue + "/labels", "-f", "labels[]=factory:parked")
               run("api", "--method", "POST", issue + "/comments", "-f",
                   f"body=Parked: two repair requests did not fix this PR.\n\n"
@@ -1018,8 +1018,9 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     concurrency: {group: factory-design, cancel-in-progress: false}
-    # pull-requests: write = label the design PR `factory:design` (issues API on a PR).
-    permissions: {contents: read, issues: write, pull-requests: write}
+    # pull-requests: write = label the design PR `factory:design` (issues API on a PR). actions: write = dispatch the
+    # factory judge (factory-review, design mode; owner 2026-12-22) for each new round.
+    permissions: {actions: write, contents: read, issues: write, pull-requests: write}
     outputs:
       actions: ${{ steps.design.outputs.actions }}
     steps:
@@ -1165,15 +1166,22 @@ jobs:
                       _, d = design_pr(a["pr"], n)
                       idea = gh(f"repos/{REPO}/issues/{n}")
                       receipt = f"<!-- factory-design-approved:v1:{n}:{k}:{v}:{source} -->"
-                      if (not isinstance(source, str) or not re.fullmatch(r"[cl][1-9]\d*", source) or v > 9
+                      if (not isinstance(source, str) or not re.fullmatch(r"[clj][1-9]\d*", source) or v > 9
                               or "design:approved" not in {l["name"] for l in idea["labels"]}
                               or not any(c["user"]["id"] == BOT and c["created_at"] == c["updated_at"]
                                          and c["body"].endswith(receipt) for c in rows(f"issues/{n}/comments?per_page=100"))):
                           raise ValueError("unverified approval")
+                      if source[0] == "j":  # Factory judge pick: a bot comment on this design PR (route-verified).
+                          c = gh(f"repos/{REPO}/issues/comments/{source[1:]}")
+                          if (c["user"]["id"] != BOT or c["issue_url"] != f"https://api.github.com/repos/{REPO}/issues/{a['pr']}"
+                                  or not c["body"].startswith("Factory design pick (v1) ")):
+                              raise ValueError("unverified pick")
                       link = (f"https://github.com/{REPO}/issues/{n}#issuecomment-{source[1:]}" if source[0] == "c"
+                              else f"https://github.com/{REPO}/pull/{a['pr']}#issuecomment-{source[1:]}" if source[0] == "j"
                               else f"https://github.com/{REPO}/issues/{n}")
+                      who = "The factory judge picked" if source[0] == "j" else "The owner approved"
                       once(a["pr"], f"<!-- factory-design-final:v1:{n}:{k}:{v}:{source} -->",
-                           f"@copilot The owner approved design round {k}, variant {v} on #{n}: {link}. Finalize per "
+                           f"@copilot {who} design round {k}, variant {v} on #{n}: {link}. Finalize per "
                            "`docs/design/designer.md`: keep only the approved images, delete the other rounds and "
                            "variants, finish the addendum with its Rejected list, and keep "
                            f"`Fixes #{d}` as the only closing line.")
@@ -1214,8 +1222,6 @@ jobs:
           FACTORY_ALLOWED_AUTHORS: ${{ vars.FACTORY_ALLOWED_AUTHORS || format('[{0}]', toJSON(vars.FACTORY_OWNER_LOGIN || 'kivarsha')) }}
           FACTORY_CONTROLS_ISSUE: ${{ vars.FACTORY_CONTROLS_ISSUE }}
           ASSIGNMENT_EXPIRY: ${{ vars.FACTORY_ASSIGNMENT_TOKEN_EXPIRES_ON || '2027-01-11' }}
-          ADMISSION_REASONS: ${{ needs.enable.outputs.reasons }}
-          ADMISSION_RESULT: ${{ needs.enable.result }}
           ASSIGN_LIMIT: ${{ vars.FACTORY_MAX_IN_FLIGHT || '3' }}
         run: python3 -m scripts.factory.retro
 
@@ -1253,7 +1259,7 @@ jobs:
         run: python3 -m scripts.factory.autonomy daily
 
   flakes:
-    # Factory review 2026-12-18: first-attempt XCTest failures, retried or not; one #147 line per UTC day.
+    # Factory review 2026-12-18: first-attempt XCTest failures, retried or not; one #84 bot-log line per UTC day.
     # Own job: reading ~120 shard logs takes minutes, beyond autonomy's 10.
     needs: wake
     if: >-

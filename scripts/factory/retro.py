@@ -1,4 +1,7 @@
-"""#147 lists exceptions and in-flight counts; one weekly digest. Fixed phrases only: no titles or comment text."""
+"""Stall notes and one weekly digest on the bot log. Fixed phrases only: no titles or comment text.
+
+Owner 2026-12-22: #147 Factory status retired (he didn't use it). A stall note goes on the stalled item; the digest
+goes to the #84 bot log for the coordinator; the one owner action it carried (token renewal) is its own ask."""
 
 from datetime import date, datetime, timedelta, timezone
 import json
@@ -9,55 +12,28 @@ import sys
 from urllib.parse import urlencode
 
 from . import guardrail_report, health_cards
-from .watchdog import BOT_ID, api, timestamp, write_json
+from .owner_identity import owner_login
+from .watchdog import BOT_ID, LOG, api, timestamp, write_json
 
 
-STATUS = 147
-MARKER = "<!-- factory-status:v1 -->"
-HOLDS = (("factory:halt", "Halted"), ("factory:privacy", "Privacy check failed"), ("factory:parked", "Parked"),
-         ("factory:blocked", "Blocked"), ("blocked", "Blocked"), ("factory:rejected", "Rejected"),
-         ("factory:plan-failed", "Planning failed"), ("needs:decision", "Needs decision"),
-         ("factory:major-pending", "Major update pending"), ("factory:stalled", "Stopped after two red CI rounds"))
+HOLDS = {"factory:halt", "factory:privacy", "factory:parked", "factory:blocked", "blocked", "factory:rejected",
+         "factory:plan-failed", "needs:decision", "factory:major-pending", "factory:stalled"}
 RULESET = "Main's required checks differ from ci-core and ci-ios. Review the ruleset."
 UNREADABLE = "Could not read main's required checks."
-ADMISSION = "Admission did not finish on the latest controller run, so CI results are missing below."
+# Renewal ask (owner class: credentials). Opened this many days before the recorded expiry.
+RENEW = timedelta(days=14)
 
 
 def issue(repo, number):
-    """Open, bot-owned issue, or ValueError. Returns None when halted."""
+    """Bot log or digest target, or ValueError. Returns None when halted. The bot log is closed on purpose."""
     item = api(f"repos/{repo}/issues/{number}")
-    if item["number"] != number or "pull_request" in item or item["state"] != "open":
+    if item["number"] != number or "pull_request" in item or item["state"] != "open" and number != LOG:
         raise ValueError("Invalid report issue")
     return None if any(label["name"] == "factory:halt" for label in item["labels"]) else item
 
 
 COPILOT = 198982749
 CLOSES = re.compile(r"(?im)\b(?:close[sd]?|fix(?:e[sd])?|resolve[sd]?)\s+(?:[\w.-]+/[\w.-]+)?#([1-9]\d*)\b")
-
-
-def notes(item, pull, reasons):
-    n = item["number"]
-    if type(n) is not int or n < 1:
-        raise ValueError("Invalid number")
-    labels = {label["name"] for label in item["labels"]}
-    found = list(dict.fromkeys(text for label, text in HOLDS if label in labels))
-    if "factory:critic-skipped" in labels:
-        found.append("Critic skipped (review failed open)")
-    if "factory:critic-partial" in labels:
-        found.append("Critic review partial (diff too large)")
-    if pull:
-        head, base = item["head"]["sha"], item["base"]["sha"]
-        if not all(re.fullmatch(r"[a-f0-9]{40}", sha) for sha in (head, base)):
-            raise ValueError("Invalid revision")
-        for code, text in ((f"{n}:checks_failed:{head}:{base}", "Required CI failed"),
-                           (f"{n}:queue_failed:{head}", "Merge-group checks failed on this head"),
-                           (f"{n}:queue_starved:{head}", "Merge group never got a runner; re-queue waits 30 min"),
-                           (f"{n}:queue_timed_out:{head}", "Merge queue checks timed out twice on this head"),
-                           (f"{n}:merge_error", "Cannot verify admission"),
-                           (f"{n}:queue_unverified", "Removed from the merge queue; waiting for a new push")):
-            if code in reasons:
-                found.append(text)
-    return found
 
 
 def ruleset(repo):
@@ -71,31 +47,19 @@ def ruleset(repo):
 
 
 def report(repo, now):
-    status = issue(repo, STATUS)
-    if status is None:
-        return
-    if status["user"]["id"] != BOT_ID or not (status["body"] or "").startswith(MARKER):
-        raise ValueError("Unverified status issue")
     allowed = json.loads(os.environ["FACTORY_ALLOWED_AUTHORS"])
     if not isinstance(allowed, list) or not allowed or not all(isinstance(s, str) and s for s in allowed):
         raise ValueError("Invalid author configuration")
-    admission = os.environ.get("ADMISSION_RESULT")
-    reasons = set(os.environ.get("ADMISSION_REASONS", "").split()) if admission == "success" else set()
-    attention, flight, candidates, worked, queued, seats = [], {"Issue": 0, "PR": 0}, [], set(), set(), 0
+    candidates, worked, queued, seats = [], set(), set(), 0
     for pull, path in ((False, "issues?state=open"), (True, "pulls?state=open&base=main")):
         for item in api(f"repos/{repo}/{path}&per_page=100", paginate=True):
-            if (not pull and ("pull_request" in item or item["number"] == STATUS) or
-                    pull and (item["head"]["repo"] or {}).get("full_name") != repo):
+            if not pull and "pull_request" in item or pull and (item["head"]["repo"] or {}).get("full_name") != repo:
                 continue
-            kind, stamp, found = "PR" if pull else "Issue", item["updated_at"], notes(item, pull, reasons)
+            stamp = item["updated_at"]
             datetime.strptime(stamp, "%Y-%m-%dT%H:%M:%SZ")
-            if found:
-                attention.append((kind != "Issue", item["number"], f"- {kind} #{item['number']}: {'; '.join(found)} (since {stamp})"))
-            else:
-                flight[kind] += 1
-            holds = {label["name"] for label in item["labels"]} & {label for label, _ in HOLDS}
+            holds = {label["name"] for label in item["labels"]} & HOLDS
             managed = item["user"]["login"] in allowed or item["user"]["id"] in {198982749, 49699333}
-            # Design rounds wait on the owner between rounds; the #79 round ping is their signal (ADR 0020).
+            # Design rounds wait on the owner between rounds; the round post on the idea is their signal (ADR 0020).
             design = any(l["name"] == "factory:design" for l in item["labels"])
             if managed and not holds and not design and (pull or item["assignees"] or any(l["name"] == "plan:posted" for l in item["labels"])):
                 candidates.append((timestamp(stamp), item["number"], "pull request" if pull else "issue"))
@@ -118,25 +82,29 @@ def report(repo, now):
         default=None)
     if seats >= int(os.environ.get("ASSIGN_LIMIT") or 3) or released and now - released < health_cards.STALL:
         candidates = [c for c in candidates if c[2] != "issue" or c[1] not in queued]
-    lines = [MARKER, ""]
-    for line in (ruleset(repo), ADMISSION if admission == "failure" else None):
-        if line:
-            lines += [line, ""]
-    lines += ["Needs attention:", *(row for *_, row in sorted(attention))] if attention else ["Nothing needs attention."]
-    lines += ["", f"Moving normally: issues {flight['Issue']}, pull requests {flight['PR']}.", "",
-              "Daily canary evidence and the weekly digest are posted as comments below."]
-    body = "\n".join(lines)
-    # Skipped admission leaves no CI evidence; keep the last full view instead of flapping.
-    if admission in ("success", "failure") and body != status["body"]:
-        live = issue(repo, STATUS)
-        if live is None or live["body"] != status["body"]:
-            return
-        write_json(f"repos/{repo}/issues/{STATUS}", "PATCH", {"body": body})
     health_cards.publish(repo, candidates, now)
-    target = os.environ.get("FACTORY_CONTROLS_ISSUE") or str(STATUS)
+    expiry_ask(repo, now)
+    target = os.environ.get("FACTORY_CONTROLS_ISSUE") or str(LOG)
     if not re.fullmatch(r"[1-9][0-9]{0,14}", target):
         raise ValueError("Invalid controls issue")
     digest(repo, int(target), now)
+
+
+def expiry_ask(repo, now):
+    """One owner ask per recorded expiry date, RENEW before it: renew the assignment token. Owner-only (a secret)."""
+    expiry = date.fromisoformat(os.environ["ASSIGNMENT_EXPIRY"])
+    if expiry - now.date() > RENEW:
+        return
+    marker = f"<!-- factory-token-expiry:v1:{expiry} -->"
+    if any(i["user"]["id"] == BOT_ID and (i.get("body") or "").endswith(marker) for i in api(
+            f"repos/{repo}/issues?state=all&creator=github-actions%5Bbot%5D&sort=created&direction=desc&per_page=100")):
+        return
+    write_json(f"repos/{repo}/issues", "POST", {
+        "title": f"Renew the factory assignment token by {expiry}", "labels": ["needs:decision"],
+        "body": (f"@{owner_login()} The token the factory uses to assign Copilot expires on {expiry}. Copilot "
+                 "assignment stops after that. Renew it, replace the secret in the `factory-assign` environment, set the "
+                 "`FACTORY_ASSIGNMENT_TOKEN_EXPIRES_ON` variable to the new date, then close this issue.\n\n"
+                 f"{marker}")})
 
 
 CI = ".github/workflows/ci.yml"
@@ -212,7 +180,7 @@ def digest(repo, number, now):
     query = urlencode({"since": start.isoformat(), "per_page": 100})
     stalled = guardrail_report.stalled_changes(repo, api(f"repos/{repo}/issues/comments?{query}", paginate=True), start, end)
     changes = guardrail_report.merged_changes(read, start, end)
-    lines = [marker, f"Week of {start.date()}. Reply to pending decisions in #79."]
+    lines = [marker, f"Week of {start.date()}."] + [line for line in (ruleset(repo),) if line]
     if stalled:
         lines.append("Stopped after two red CI rounds: " + ", ".join(f"#{n}" for n in sorted(stalled)) + ".")
     if changes:
@@ -221,8 +189,14 @@ def digest(repo, number, now):
         lines.append(flow(repo))
     except (KeyError, ValueError, TypeError, RuntimeError, OSError, AttributeError):
         lines.append("PR flow unavailable.")
+    try:  # Owner 2026-12-22: shelved ideas are closed, not planned; a count, no ping.
+        shelved = [i for i in api(f"repos/{repo}/issues?state=closed&labels=shelved&per_page=100", paginate=True)
+                   if "pull_request" not in i]
+        lines.append(f"Shelved ideas: {len(shelved)}. Reopening one revives it.")
+    except (KeyError, ValueError, TypeError, RuntimeError, OSError):
+        lines.append("Shelved count unavailable.")
     lines += ["Review agent docs and README status against merged work. Batch updates in one PR.",
-              f"Recorded assignment token expiry: {expiry}. Renew privately and update the recorded date."]
+              f"Recorded assignment token expiry: {expiry}; the renewal ask opens {RENEW.days} days before."]
     if issue(repo, number) is not None:
         write_json(path, "POST", {"body": "\n\n".join(lines)})
 

@@ -1,0 +1,74 @@
+<!doctype html>
+<html class="dark" lang="en">
+<meta charset="utf-8">
+<title>Quick log · Home Screen and privacy states</title>
+<link rel="stylesheet" href="../pebble.css">
+<link rel="stylesheet" href="../chrome.css">
+<style>
+body { width: 402px; height: 874px; margin: 0; font: 600 14px/18px var(--font-rounded); color: var(--text-primary) }
+.phone { background: var(--surface-recessed); --small: url(../baseline/widget-quick-log-small-idle-dark.png) }
+main { position: relative; margin: 0 26px; padding-top: 8px }
+section { display: flex; justify-content: space-between; margin-top: 16px }
+article { display: grid; gap: 7px }
+.face { width: 164px; height: 164px; border-radius: 26px; overflow: hidden; background: var(--background) }
+.medium { width: 350px }
+header.real-full { position: relative; width: 350px; height: 46px; background-size: 350px 164px }
+header span { float: right; width: 165px; text-align: right; background: var(--background); padding: 19px 16px 4px; color: var(--text-secondary); font-size: 13px }
+strong { color: var(--text-primary) }
+.tiles { margin: 16px; height: 132px; display: grid; grid-template-columns: 1fr 1fr; gap: 8px }
+.medium .tiles { height: 92px; margin-top: 6px; row-gap: 12px; align-content: center }
+b { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 2px;
+    background: var(--log-button-fill); border-radius: 18px; font: 600 12px/14px var(--font-rounded);
+    box-shadow: 0 8px 18px #00000073 }
+.medium b { height: 40px; flex-direction: row; gap: 8px; border-radius: 20px; font-size: 15px }
+i { width: 24px; height: 24px; background: var(--small) -105px -28px / 164px 164px }
+.wet { background-position: -36px -100px }
+.dirty { background-position: -106px -100px }
+.nurse { background-position: -35px -28px }
+.medium i { transform: scale(.83) }
+.stop { background: url(../baseline/widget-quick-log-small-running-dark.png) -16px -16px / 164px 164px }
+.standby { background: transparent }
+</style>
+<body>
+<div class="phone" style="--real: url(baseline/widget-quick-log-medium-idle-dark.png)">
+  <main>
+    <section>
+      <article>Small · Two
+        <div class="face"><div class="tiles"><b><i></i>Bottle</b><b><i class="wet"></i>Wet</b></div></div>
+      </article>
+      <article>Small · Stop replaces Pump
+        <div class="face"><div class="tiles">
+          <b><i></i>Logged</b><b><i class="wet"></i>Logged 2</b>
+          <b><i class="dirty"></i>Logged</b><b class="stop" aria-label="Stop nursing, 12 minutes"></b>
+        </div></div>
+      </article>
+    </section>
+    <section>
+      <article>Medium · Two
+        <div class="face medium"><header class="real-full"></header>
+          <div class="tiles"><b><i></i>Bottle</b><b><i class="nurse"></i>Nursing</b></div>
+        </div>
+      </article>
+    </section>
+    <section>
+      <article>Medium · Four after repeat taps
+        <div class="face medium"><header class="real-full"><span>Last feed <strong>just now</strong></span></header>
+          <div class="tiles">
+            <b><i></i>Logged 2</b><b><i class="wet"></i>Logged</b>
+            <b><i class="dirty"></i>Logged 2</b><b><i class="nurse"></i>Nursing</b>
+          </div>
+        </div>
+      </article>
+    </section>
+    <section>
+      <article>Redacted
+        <div class="face"><div class="tiles"><b><i></i>Bottle</b><b><i class="wet"></i>Wet</b></div></div>
+      </article>
+      <article>StandBy
+        <div class="face standby"><div class="tiles"><b><i></i>Bottle</b><b><i class="wet"></i>Wet</b></div></div>
+      </article>
+    </section>
+  </main>
+</div>
+</body>
+</html>

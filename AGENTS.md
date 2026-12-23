@@ -54,7 +54,10 @@ Accepted ADRs bind. `decision:made` plus factory bot `Recorded your choice: X`
 receipt authorizes the changes choice X covers. Amend conflicting ADRs in
 same PR; cite the receipt in each. Conflict outside recorded choice, or no
 receipt? Stop that work. File issue labeled `needs:decision`.
-Only owner answers #79 cards (reply or emoji); never answer for them.
+Owner asks live on the source issue (one card, context, options; owner
+2026-12-22, no #79 hub). Ask only owner classes (`planner.OWNER_DECISIONS`);
+decide the rest: `Decided by factory: X because Y`. Only owner answers
+cards (reply on the issue or emoji); never answer for them.
 Record consequential decisions in existing minimal ADR format.
 
 ## Factory controls
@@ -63,8 +66,8 @@ Only the owner clears `factory:halt`. Only the owner and the controller
 can set it; the controller sets it only on privacy reverts.
 On a privacy hit after a push to `main`, the controller opens a PR to
 restore the previous tree and labels it `factory:halt` and `factory:privacy`.
-It posts a generic card in #79 unless the inbox is halted. Factory status
-(#147) shows a generic row for the open revert on its next refresh.
+It @mentions the owner on that PR with a generic card. #147 Factory
+status is retired (owner 2026-12-22); bot lines go to closed #84.
 Report only `privacy check failed`; never quote the match. Leave existing
 halts for owner review.
 
@@ -94,6 +97,11 @@ Controller verifies condition. Valid owner answer can clear matching park
 immediately. Missing or ambiguous evidence leaves issue parked. Unparking
 grants no assignment authority. Stuck sessions, retry limits:
 [ADR 0013](docs/decisions/0013-factory-watchdog.md).
+
+Shelve (not planned now): owner or coordinator only, never the factory.
+Close as not planned, add `shelved`, post `Shelved: <reason>. Revive:
+reopen this issue.` Allowlisted reopen revives it: controller retires old
+bot comments, drops stale labels, plans fresh.
 
 ## Routing
 

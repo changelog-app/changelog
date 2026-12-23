@@ -93,6 +93,7 @@ struct FeedTimerPlan {
   var end: [String] = []
   var keep: [(String, Timeline.Session)] = []
   var start: [Timeline.Session] = []
+  var disabled: [UUID] = []
 
   init(
     projection: Projection, existing: [Existing], practiceAuthor: UUID?,
@@ -123,11 +124,15 @@ struct FeedTimerPlan {
         end.append(timer.activityID)
       }
     }
-    guard authorized else { return }
-    start = open.filter {
+    let candidates = open.filter {
       !seen.contains($0.id) && !skipped.contains($0.id)
         && (practiceAuthor == nil || localStarts.contains($0.id))
         && now.timeIntervalSince($0.start) < 8 * 60 * 60
+    }
+    if authorized {
+      start = candidates
+    } else {
+      disabled = candidates.map(\.id)
     }
   }
 }

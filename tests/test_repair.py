@@ -400,7 +400,7 @@ class StopTests(unittest.TestCase):
                 return self.RED | {"run_attempt": int(path.rsplit("/", 1)[1])}
             if "/issues/7/comments?" in path:
                 return list(self.existing)
-            if "/issues/147/comments?" in path:
+            if "/issues/84/comments?" in path:
                 return list(self.status)
             if path.endswith("/pulls/7"):
                 return pr
@@ -453,15 +453,13 @@ class StopTests(unittest.TestCase):
         posts.clear()
         self.run_stop(post, jobs=jobs)
         self.assertEqual(posts, [])  # One re-run per head.
-        # Still infra after its re-run: open the factory issue once, one line there and on #147, no round.
+        # Still infra after its re-run: open the factory issue once, one line there, no round (#147 retired).
         second = self.RED | {"run_attempt": 2}
         out, _ = self.run_stop(post, runs=[second], jobs=jobs)
-        self.assertEqual([p[0] for p in posts], [f"repos/{REPO}/issues", f"repos/{REPO}/issues/300/comments",
-                                                 f"repos/{REPO}/issues/147/comments"])
+        self.assertEqual([p[0] for p in posts], [f"repos/{REPO}/issues", f"repos/{REPO}/issues/300/comments"])
         self.assertEqual(posts[0][1]["labels"], ["factory:ci-infra"])
         marker = f"<!-- factory-ci-infra:v1:7:{HEAD} -->"
         self.assertTrue(posts[1][1]["body"].endswith(marker))
-        self.assertIn("#300", posts[2][1]["body"])
         self.assertEqual(out, f'checked=[[7,"{HEAD}","infra"]]\n')
         self.infra_issues = [{"number": 300, "user": {"id": 41898282}}]
         self.infra_notes = self.status = [{"user": {"id": 41898282}, "body": f"x\n\n{marker}", "created_at": "t",
@@ -503,16 +501,14 @@ class StopTests(unittest.TestCase):
         posts = []
         out, _ = self.run_stop(lambda path, method, body: posts.append((path, body)), jobs=self.STARVED)
         self.assertEqual(posts[0], (f"repos/{REPO}/actions/runs/5/rerun-failed-jobs", {}))
-        self.assertEqual(posts[1][0], f"repos/{REPO}/issues/147/comments")
+        self.assertEqual(posts[1][0], f"repos/{REPO}/issues/7/comments")  # PR note restarts the 4 h stall clock.
         self.assertIn("(retry 1)", posts[1][1]["body"])
-        self.assertIn(f"<!-- factory-ci-rerun:v1:7:{HEAD}:1 -->", posts[1][1]["body"])
-        self.assertEqual(posts[2][0], f"repos/{REPO}/issues/7/comments")  # PR note restarts the 4 h stall clock.
-        self.assertEqual(len(posts), 3)
+        self.assertEqual(len(posts), 2)  # No #147 line (retired 2026-12-22).
         self.assertEqual(out, f'checked=[[7,"{HEAD}"]]\n')
         now = datetime.now(timezone.utc)
-        # Coordinator 2026-12-16: no 3× cap. Notes on retries 1, 4, 7, … keep the 4 h stall clock fresh.
+        # Coordinator 2026-12-16: no 3× cap. PR notes on retries 1, 4, 7, … keep the 4 h stall clock fresh.
         for attempt, started, reruns, notes in ((2, now - timedelta(minutes=3), 0, 0), (2, now - timedelta(minutes=6), 1, 0),
-                                                (3, now - timedelta(minutes=40), 1, 0), (4, now - timedelta(hours=2), 1, 2),
+                                                (3, now - timedelta(minutes=40), 1, 0), (4, now - timedelta(hours=2), 1, 1),
                                                 (9, now - timedelta(minutes=6), 1, 0)):
             posts.clear()
             again = self.RED | {"run_attempt": attempt, "run_started_at": started.strftime("%Y-%m-%dT%H:%M:%SZ")}
@@ -520,12 +516,12 @@ class StopTests(unittest.TestCase):
             self.assertEqual(len([p for p in posts if p[0].endswith("/rerun-failed-jobs")]), reruns, attempt)
             self.assertEqual(len([p for p in posts if "/comments" in p[0]]), notes, attempt)
             self.assertFalse([p for p in posts if "factory-ci-round" in str(p)])
-        # 6 h after the run's first attempt: no re-run; one notice on the PR and #147, never a silent wait.
+        # 6 h after the run's first attempt: no re-run; one notice on the PR, never a silent wait.
         spent = self.RED | {"run_attempt": 12, "created_at": LONG_AGO, "run_started_at": RECENT}
         posts.clear()
         self.run_stop(lambda path, method, body: posts.append((path, body)), runs=[spent], jobs=self.STARVED)
         notice = posts[0][1]["body"]
-        self.assertEqual([p[0] for p in posts], [f"repos/{REPO}/issues/7/comments", f"repos/{REPO}/issues/147/comments"])
+        self.assertEqual([p[0] for p in posts], [f"repos/{REPO}/issues/7/comments"])
         self.assertIn(f"#7 CI at {HEAD[:7]} never got a runner in 6 h", notice)
         self.assertTrue(notice.endswith(f"<!-- factory-ci-starved:v1:{HEAD} -->"))
         self.existing = [{"user": {"id": 41898282}, "body": notice, "created_at": "t", "updated_at": "t"}]
@@ -553,7 +549,7 @@ class StopTests(unittest.TestCase):
         posts = []
         self.run_stop(lambda path, method, body: posts.append((path, body)), runs=[green], jobs=self.STARVED, main=[main])
         self.assertEqual(posts[0], (f"repos/{REPO}/actions/runs/9/rerun-failed-jobs", {}))
-        self.assertEqual(posts[1][0], f"repos/{REPO}/issues/147/comments")
+        self.assertEqual(posts[1][0], f"repos/{REPO}/issues/84/comments")  # Main has no item: the bot log.
         self.assertIn(f"<!-- factory-ci-rerun:v1:main:{HEAD}:1 -->", posts[1][1]["body"])
         recent = (datetime.now(timezone.utc) - timedelta(minutes=3)).strftime("%Y-%m-%dT%H:%M:%SZ")
         posts.clear()
@@ -573,11 +569,11 @@ class StopTests(unittest.TestCase):
                             (main, self.FAILED)):
             posts.clear()
             self.run_stop(lambda path, method, body: posts.append((path, body)), runs=[green], jobs=jobs, main=[later])
-            self.assertFalse([p for p in posts if "rerun" in p[0] or "/147/" in p[0]])
+            self.assertFalse([p for p in posts if "rerun" in p[0] or "/84/" in p[0]])
         spent = main | {"run_attempt": 14, "created_at": LONG_AGO, "run_started_at": recent}
         posts.clear()
         self.run_stop(lambda path, method, body: posts.append((path, body)), runs=[green], jobs=self.STARVED, main=[spent])
-        self.assertEqual([p[0] for p in posts], [f"repos/{REPO}/issues/147/comments"])
+        self.assertEqual([p[0] for p in posts], [f"repos/{REPO}/issues/84/comments"])
         self.assertIn("main CI at aaaaaaa never got a runner in 6 h", posts[0][1]["body"])
         self.status = [{"user": {"id": 41898282}, "body": posts[0][1]["body"], "created_at": "t", "updated_at": "t"}]
         posts.clear()

@@ -495,7 +495,8 @@ Keep the log and events until the owner deletes the log or their account
 ### 9.2 Planning per event
 
 Destinations: devices of the log except the author's (`devices.user_id <>
-events.created_by`).
+events.created_by`). Another device on the author's Apple Account is the same
+caregiver, so it gets no push for that account's events.
 
 - Every event: `background` to each destination, unless that device had one in
   the last 20 minutes, in which case set `bg_dirty`. `reserve_bg_slot`
@@ -579,7 +580,9 @@ Live Activity payloads (`timestamp` = server now, seconds):
   to `activity_tokens` only for an eligible practice nursing session. Pumping
   uses a local timer and never uploads its activity token. A verified local
   undo that reopens the session starts a new activity on the undoing phone.
-  Relevance: nursing 100, pumping 50.
+  Relevance: nursing 100, pumping 50. Practice journal start and undo footnotes
+  show this phone's request result: started, Live Activities off in iOS, ActivityKit
+  error code, or none requested (including when the in-app switch is off).
 - Remote start: upload `pushToStartTokenUpdates` to `devices.pts_token` while
   enabled. Off queues a null update for this device. Persist pending clears
   and retry on launch and foreground. Dismiss late arrivals while off.
@@ -763,8 +766,12 @@ Deploy: `.github/workflows/supabase-deploy.yml`
 - Open **Caregivers > Practice journal** on both enrolled phones. Log a practice
   wet diaper. “Saved on this iPhone” confirms only the local write. Find that
   new entry on the other phone by type and time. Earlier samples and totals may differ.
-  Tap **Start practice feed** on one and lock both. Check that each phone shows
-  one advancing timer. Stop on the other phone, then tap **Undo practice feed stop**.
+  Use a different Apple Account on each phone: §9.2 sends no push to the
+  author's own devices, so a same-account second device gets no timer and its
+  widget waits for its own refresh or the next app open. Tap **Start practice
+  feed** on one; its footnote says whether that phone started its Lock Screen
+  timer. Lock both. Check that each phone shows one advancing timer. Stop on
+  the other phone, then tap **Undo practice feed stop**.
   Both phones should show one timer counting from the original start. A feed started
   from Today uses the private journal and cannot test remote delivery.
   Keep [#288](https://github.com/changelog-app/changelog/issues/288) open until

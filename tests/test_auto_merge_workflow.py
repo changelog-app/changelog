@@ -114,6 +114,9 @@ class AdmissionTests(unittest.TestCase):
         self.assertEqual(a.public_reason(self.p, hold), hold)
         self.assertEqual(self.writes, [])
         self.issues[10]["labels"] = [{"name": "design:approved"}]
+        # Finalize request must match the idea's newest receipt (a later owner pick supersedes a factory pick).
+        self.issue_comments[10] = [{"id": 6, "user": bot, "created_at": "t", "updated_at": "t",
+                                    "body": "Approved.\n\n<!-- factory-design-approved:v1:10:1:2:c5 -->"}]
         self.comments = [{"user": {"login": "kivarsha"}, "created_at": "t", "updated_at": "t",
                           "body": "@copilot Finalize.\n\n<!-- factory-design-final:v1:10:1:2:c5 -->"}]
         with patch.dict(os.environ, FACTORY_OWNER_LOGIN="kivarsha"):
@@ -173,7 +176,7 @@ class AdmissionTests(unittest.TestCase):
                 self.assertEqual(a.reconcile(7), expected)
                 self.assertEqual(self.writes, writes)
 
-    def test_timed_out_merge_group_requeues_once_per_head_with_one_status_line(self):
+    def test_timed_out_merge_group_requeues_once_per_head_with_one_pr_note(self):
         # #385 2026-12-18: removed for checks_timed_out at 04:13Z (Mac wait > queue check timeout), group green later.
         def removed(at):
             self.q["timelineItems"]["nodes"] = [{
@@ -191,14 +194,14 @@ class AdmissionTests(unittest.TestCase):
         removed("2026-01-01T10:00:00Z")
         self.assertIsNone(a.reconcile(7))
         self.assertEqual(self.writes, ["enqueue"])
-        self.assertEqual(logged, ["Re-queued #7 at aaaaaaa: merge queue checks outran the queue's check timeout."])
+        self.assertEqual(logged, [])  # PR note only (#147 retired 2026-12-22).
         self.assertTrue(posted[0].endswith(f"<!-- factory-requeue-timeout:v1:{self.head}:2026-01-01T10:00:00Z -->"))
         self.q["mergeQueueEntry"] = None  # Same removal again (lost enqueue): retry, no new note.
         self.assertIsNone(a.reconcile(7))
         self.q["mergeQueueEntry"] = None
         removed("2026-01-01T12:00:00Z")  # Second timeout on this head: hold.
         self.assertEqual(a.reconcile(7), f"queue_timed_out:{self.head}")
-        self.assertEqual((len(posted), len(logged), self.writes), (1, 1, ["enqueue", "enqueue"]))
+        self.assertEqual((len(posted), len(logged), self.writes), (1, 0, ["enqueue", "enqueue"]))
         self.assertEqual(a.public_reason({"head": {"sha": self.head}, "base": {"sha": self.base}}, f"queue_timed_out:{self.head}"),
                          f"queue_timed_out:{self.head}")
 
@@ -258,7 +261,7 @@ class AdmissionTests(unittest.TestCase):
             self.assertEqual(len(posted), 1)
             self.assertIn(f"<!-- factory-requeue:v1:{self.head}:2026-01-01T10:00:00Z -->", posted[0])
             self.assertIn("(re-queue 1)", posted[0])
-            self.assertEqual(logged, ["Re-queued #7 at aaaaaaa (re-queue 1): a required merge queue job never got a runner."])
+            self.assertEqual(logged, [])  # PR notes only (#147 retired 2026-12-22).
             # Coordinator 2026-12-16: no 3× cap; every 5 min until 6 h after the first re-queue (10:01).
             for at, now, expected in (("2026-01-01T10:02:00Z", (10, 4), f"queue_starved:{self.head}"),
                                       ("2026-01-01T10:02:00Z", (10, 7), None),
@@ -273,8 +276,8 @@ class AdmissionTests(unittest.TestCase):
             self.assertEqual([f"(re-queue {i})" in body for i, body in enumerate(posted[:4], 1)], [True] * 4)
             stop = f"<!-- factory-requeue-stopped:v1:{self.head} -->"
             self.assertEqual([body.endswith(stop) for body in posted], [False] * 4 + [True])  # One notice, never silent.
-            self.assertEqual(len(logged), 3)  # Re-queues 1 and 4, then the notice.
-            self.assertIn("re-queues stopped", logged[-1])
+            self.assertEqual(logged, [])
+            self.assertIn("re-queues stopped", posted[-1])
             self.assertEqual(a.public_reason(dict(self.p), f"queue_starved:{self.head}"), f"queue_starved:{self.head}")
 
     def test_build_critic_requests_once_holds_must_fix_and_fails_open(self):

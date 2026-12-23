@@ -1,4 +1,7 @@
-"""Daily canary, weekly missed-wake drill, owner interventions and the #84 autonomy gate (#153)."""
+"""Weekly missed-wake drill, CodeQL and red-main fix ideas, nightly and QA dispatch (#153).
+
+Owner 2026-12-23: daily docs canary, weekly iOS canary and the #84 autonomy gate retired (the gate never passed: the
+coordinator writes as the owner). Real ideas are the proof; stall notes and red-main ideas catch regressions."""
 
 from datetime import datetime, timedelta, timezone
 import json
@@ -9,24 +12,22 @@ import subprocess
 import sys
 from urllib.parse import quote
 
-from .canary import (APP_LOGIN, CODEQL, FILE, FINDING_LABEL, IOS_MARKER, JOBS, LABEL, MARKER, NOTE, RULE, UNBLOCKER,
-                     body, canary_day, finding, finding_body, finding_title, ios_body, ios_canary_day, ios_title, main_red,
-                     red_body, red_title, title)
+from .canary import (APP_LOGIN, CODEQL, FILE, FINDING_LABEL, JOBS, NOTE, RULE, UNBLOCKER, finding, finding_body,
+                     finding_title, main_red, red_body, red_title)
 from . import guardrail_report
 from .. import ci_paths
-from .health_cards import card
 from . import qa_judge
-from .metrics import recent_human_dispatches
 from .owner_identity import is_owner
-from .watchdog import BOT_ID, api, read, run, timestamp, write_json
+from .watchdog import BOT_ID, LOG, api, timestamp, write_json
 
-STATUS, GATE, INBOX = 147, 84, 79
-LEAD, RECOVERY, WINDOW = timedelta(hours=2), timedelta(hours=25), timedelta(hours=72)
+# Owner 2026-12-22: #147 Factory status retired; lines go to the bot log (LOG, #84). The owner's daily heartbeat
+# Automation still edits its comment on closed #147 (owner decision 2026-12-13, option A): wake only.
+HEARTBEAT_ISSUE = 147
 # Owner decision 2026-12-13: daily owner Copilot Automation edits this comment on #147 as the backup wake.
 HEARTBEAT = "<!-- factory-heartbeat:v1 -->"
 DRILL = re.compile(r"<!-- factory-drill:v1:(\d{4}-W\d\d):(armed|skipped|recovered)(?::(\d+):([a-z_]+))? -->\Z")
-ACTIONS = {"labeled", "unlabeled", "assigned", "unassigned"}
 ERRORS = (OSError, KeyError, TypeError, ValueError, RuntimeError, IndexError, subprocess.SubprocessError)
+SHA, CI = r"[a-f0-9]{40}", ".github/workflows/ci.yml"
 
 
 def stamp(when):
@@ -53,72 +54,6 @@ def app_write(method, path, payload):
     if result.returncode:
         raise RuntimeError("Canary write failed")
     return json.loads(result.stdout)
-
-
-def weekly(repo):
-    """Owner decision 2026-12-14: daily canaries until #84 posts PASS, then Mondays (UTC) only. Never reverts."""
-    return any(re.search(r"<!-- factory-gate:v1:[0-9-]+:PASS -->\Z", c["body"]) for c in bot_comments(repo, GATE))
-
-
-def open_canary(repo, now, weekly=False):
-    """Open today's canary idea with the App token so the planner wakes. Never twice a day."""
-    day, root = now.date().isoformat(), f"repos/{repo}"
-    if weekly and now.weekday():
-        return None
-    if api(f"{root}/issues?labels=factory%3Ahalt&state=open&per_page=1"):
-        return None
-    # Match by App creator and marker, not label: a dropped label must not cause a second idea.
-    rows = api(f"{root}/issues?creator={quote(APP_LOGIN)}&state=all&since={day}T00:00:00Z&per_page=100",
-               paginate=True)
-    if any((m := MARKER.search(i.get("body") or "")) and m[1] == day for i in rows):
-        return None
-    if not any(label["name"] == LABEL for label in api(f"{root}/labels?per_page=100", paginate=True)):
-        app_write("POST", f"{root}/labels", {"name": LABEL, "color": "ededed",
-                                             "description": "Daily autonomy canary (#153)"})
-    issue = app_write("POST", f"{root}/issues", {"title": title(day), "body": body(day), "labels": [LABEL]})
-    if canary_day(issue) != day:
-        raise RuntimeError("Canary idea not verified")
-    return issue["number"]
-
-
-IOS_WEEKDAY, IOS_WAIT = 2, timedelta(hours=6)  # Wednesdays (UTC): never beside the Monday docs canary.
-
-
-def open_ios_canary(repo, now):
-    """Weekly iOS canary (coordinator receipt #84 comment 7876112900): app path, outside the #84 streak."""
-    day, root = now.date().isoformat(), f"repos/{repo}"
-    if now.weekday() != IOS_WEEKDAY or drain() or api(f"{root}/issues?labels=factory%3Ahalt&state=open&per_page=1"):
-        return None
-    rows = api(f"{root}/issues?creator={quote(APP_LOGIN)}&state=all&since={day}T00:00:00Z&per_page=100",
-               paginate=True)
-    if any((m := IOS_MARKER.search(i.get("body") or "")) and m[1] == day for i in rows):
-        return None
-    issue = app_write("POST", f"{root}/issues", {"title": ios_title(day), "body": ios_body(day), "labels": [LABEL]})
-    if ios_canary_day(issue) != day:
-        raise RuntimeError("iOS canary idea not verified")
-    return issue["number"]
-
-
-def ios_row(repo, now):
-    """One #147 line per iOS canary once merged or IOS_WAIT old: lead time, no gate effect."""
-    root = f"repos/{repo}"
-    rows = api(f"{root}/issues?labels=factory%3Acanary&state=all&since={stamp(now - timedelta(days=8))}&per_page=100",
-               paginate=True)
-    posted = "\n".join(c["body"] for c in bot_comments(repo, STATUS))
-    for issue in sorted(rows, key=lambda i: i["number"], reverse=True):
-        if not (day := ios_canary_day(issue)) or f"<!-- factory-ios-canary:v1:{day} -->" in posted:
-            continue
-        created = timestamp(issue["created_at"])
-        done, pr = merged(repo, issue["number"])
-        if done:
-            text = f"merged in {int((done - created).total_seconds()) // 60} min (#{issue['number']} → #{pr})"
-        elif now - created >= IOS_WAIT:
-            text = f"not merged in {IOS_WAIT.seconds // 3600} h (#{issue['number']})"
-        else:
-            return None
-        post(repo, STATUS, f"iOS canary {day}: {text}. Outside the #84 gate.\n\n<!-- factory-ios-canary:v1:{day} -->")
-        return day
-    return None
 
 
 def scan_findings(repo):
@@ -235,7 +170,7 @@ def red_main(repo):
 
 def open_red_main(repo):
     """Owner test-time plan A (coordinator 2026-12-19): a red `main` run opens one App-opened `factory:unblocker` fix
-    idea (assignment takes it first) and one #147 line. One open at a time; never twice for a SHA."""
+    idea (assignment takes it first) and one bot-log line. One open at a time; never twice for a SHA."""
     root, red = f"repos/{repo}", red_main(repo)
     if not red or api(f"{root}/issues?labels=factory%3Ahalt&state=open&per_page=1"):
         return None
@@ -250,7 +185,7 @@ def open_red_main(repo):
     if main_red(issue) != (sha, run_id):
         raise RuntimeError("Red main idea not verified")
     span = f"since {since[:7]}" if since else "no green run in the last 20"
-    post(repo, STATUS, f"`main` CI red at {sha[:7]} ({', '.join(jobs)}, run {run_id}; {span}): opened top-priority fix "
+    post(repo, LOG, f"`main` CI red at {sha[:7]} ({', '.join(jobs)}, run {run_id}; {span}): opened top-priority fix "
                        f"idea #{issue['number']}.\n\n<!-- factory-main-red:v1:{sha} -->")
     return issue["number"]
 
@@ -334,7 +269,7 @@ NIGHTLY_SINCE, NIGHTLY_GAP = datetime(2026, 12, 18, tzinfo=timezone.utc), timede
 
 def nightly(repo, now, sweep):
     """Owner 2026-12-18 Mac budget: Swift CodeQL `build` and `qa-tour` run nightly on main tip. A sweep wake
-    dispatches ci.yml once per UTC day; any wake posts one #147 line per UTC day unless both passed in 26 h. Passed,
+    dispatches ci.yml once per UTC day; any wake posts one bot-log line per UTC day unless both passed in 26 h. Passed,
     not ran (factory review 2026-12-18: run 50267891174's qa-tour hit 60 min, uploaded an unvalidated tour, counted)."""
     root = f"repos/{repo}"
     runs = api(f"{root}/actions/workflows/ci.yml/runs?branch=main&event=workflow_dispatch&per_page=10")["workflow_runs"]
@@ -350,11 +285,11 @@ def nightly(repo, now, sweep):
             break
     marker = f"<!-- factory-nightly-missed:v1:{now.date().isoformat()} -->"
     if (now - max(last or NIGHTLY_SINCE, NIGHTLY_SINCE) > NIGHTLY_GAP
-            and not any(marker in c["body"] for c in bot_comments(repo, STATUS))):
+            and not any(marker in c["body"] for c in bot_comments(repo, LOG))):
         since = last.strftime("%Y-%m-%dT%H:%MZ") if last else "the switch to nightly"
         text = (f"Nightly CodeQL build has not passed since {since}. QA tour paused (owner drain)." if paused
                 else f"Nightly CodeQL build and qa-tour have not both passed since {since}.")
-        post(repo, STATUS, f"{text}\n\n{marker}")
+        post(repo, LOG, f"{text}\n\n{marker}")
         return "missed"
     return "dispatched" if dispatched else "ok"
 
@@ -377,10 +312,10 @@ def switcher(root, runs, fetch):
 
 
 def qa_age(repo, now, covered=qa_judge.covered, fetch=qa_judge.archive):
-    """Factory review 2026-12-18: green nightly runs overstated QA coverage (Agent QA reached 2 of 14 areas). One #147
+    """Factory review 2026-12-18: green nightly runs overstated QA coverage (Agent QA reached 2 of 14 areas). One bot-log
     line per UTC day: the last passing QA tour and Agent QA coverage age, oldest areas first."""
     marker = f"<!-- factory-qa-age:v1:{now.date().isoformat()} -->"
-    if any(marker in c["body"] for c in bot_comments(repo, STATUS)):
+    if any(marker in c["body"] for c in bot_comments(repo, LOG)):
         return "ok"
     root, tour = f"repos/{repo}", "none in the last 10 nightly runs"
     runs = api(f"{root}/actions/workflows/ci.yml/runs?branch=main&event=workflow_dispatch&status=completed&per_page=10")["workflow_runs"]
@@ -397,7 +332,7 @@ def qa_age(repo, now, covered=qa_judge.covered, fetch=qa_judge.archive):
     gap = (f" Tour modes {'/'.join(paused['modes'])} paused: {paused['why']} (#{paused['until']})." if paused["modes"] else "")
     held = drain()
     pause = f"QA paused (owner drain since {held['since']}). " if held else ""
-    post(repo, STATUS, f"{pause}QA evidence: last passing QA tour {tour}.{gap} App switcher privacy (tour steps) last "
+    post(repo, LOG, f"{pause}QA evidence: last passing QA tour {tour}.{gap} App switcher privacy (tour steps) last "
                        f"passed {switcher(root, runs, fetch)}. Agent QA covered {len(seen)} of {len(listed)} "
                        f"areas in {qa_judge.KEEP} days; oldest: {', '.join(oldest)}.\n\n{marker}")
     return "posted"
@@ -405,17 +340,17 @@ def qa_age(repo, now, covered=qa_judge.covered, fetch=qa_judge.archive):
 
 def drill_log(repo):
     log = {}
-    for c in bot_comments(repo, STATUS):
+    for c in bot_comments(repo, LOG):
         if match := DRILL.search(c["body"]):
             log.setdefault(match[1], {}).setdefault(match[2], (timestamp(c["created_at"]), match[3], match[4], c["html_url"]))
     return log
 
 
 def heartbeat(event, payload):
-    """Owner's heartbeat comment on #147 (created or edited). Only the owner can author it."""
+    """Owner's heartbeat comment on closed #147 (created or edited). Only the owner can author it."""
     issue, comment = payload.get("issue") or {}, payload.get("comment") or {}
     return (event == "issue_comment" and payload.get("action") in ("created", "edited")
-            and issue.get("number") == STATUS and "pull_request" not in issue
+            and issue.get("number") == HEARTBEAT_ISSUE and "pull_request" not in issue
             and (comment.get("user") or {}).get("type") == "User" and is_owner(comment.get("user") or {})
             and (comment.get("body") or "").startswith(HEARTBEAT))
 
@@ -435,7 +370,7 @@ def wake(repo, event, run_id, now, payload=None):
     log = drill_log(repo).get(key, {})
 
     def note(stage, text, extra=""):
-        post(repo, STATUS, f"{text}\n\n<!-- factory-drill:v1:{key}:{stage}{extra} -->")
+        post(repo, LOG, f"{text}\n\n<!-- factory-drill:v1:{key}:{stage}{extra} -->")
 
     if "armed" not in log:
         if spare:
@@ -450,182 +385,6 @@ def wake(repo, event, run_id, now, payload=None):
         gap = int((now - log["skipped"][0]).total_seconds())
         note("recovered", f"Missed-wake drill: `{event}` resumed the sweep after {gap // 60} min.", f":{gap}:{event}")
     return True
-
-
-# Retro 2026-12-19: the controller writes with the owner token, so its nudges looked like interventions (393 in
-# 72 h). Excluded only with proof: GitHub names an App, an unedited comment is exactly a controller template, or
-# Copilot's agent assigned its own PR at creation (its app logged the session right after).
-SHA = r"[a-f0-9]{40}"
-LINK = r"https://github\.com/[\w.-]+/[\w.-]+/pull/[1-9]\d*#issuecomment-[1-9]\d*"
-DETAIL = r"(?:\n\n[^<@`]*)?"
-TEMPLATES = [re.compile(p) for p in (
-    rf"@copilot Repair the (?:merge conflict or failed required checks|failed required checks|failed merge-group checks"
-    rf"(?: \((?:ci-core|ci-ios|ci-core, ci-ios)\))?) on PR #[1-9]\d* at {SHA}\.{DETAIL}\n\n<!-- factory-watchdog:nudge:v1:{SHA} -->",
-    rf"@copilot `main` moved to {SHA} and PR #[1-9]\d* now conflicts at {SHA}\. Merge `main` into this branch, resolve "
-    rf"the conflicts keeping both sides' behavior, and push\.\n\n<!-- factory-watchdog:conflict:v1:{SHA}:{SHA} -->",
-    rf"@copilot Fix the must-fix items in the factory review: {LINK}(?: Also fix the failed required checks on this "
-    rf"head\.{DETAIL})?\n\n<!-- factory-review-fix:v1:{SHA} -->",
-    rf"@copilot Apply the root cause and fix in the factory diagnosis: {LINK}\n\n<!-- factory-diagnose-fix:v1:{SHA} -->",
-    r"Batched into #[1-9]\d*'s Copilot task \(factory\)\.\n\n<!-- factory-batch:v1:[1-9]\d* -->")]
-RETRY = re.compile(rf"(?s)(@copilot .*)\n\n<!-- factory-copilot-retry:v1:{SHA} -->")
-COPILOT_APP = 1143301
-CONTROLLER, CI = ".github/workflows/factory-controller.yml", ".github/workflows/ci.yml"
-
-
-def controller_assigned(repo, n, when, logs):
-    """A successful controller `assign` job, running at `when`, logged `Assigned #n` (receipt, coordinator 2026-12-19)."""
-    root, window = f"repos/{repo}", f"{stamp(when - timedelta(minutes=20))}..{stamp(when)}"
-    for done in api(f"{root}/actions/workflows/factory-controller.yml/runs?created={quote(window)}&per_page=100")["workflow_runs"]:
-        if (done["path"], done["head_branch"]) != (CONTROLLER, "main"):
-            continue
-        for job in api(f"{root}/actions/runs/{done['id']}/attempts/{done['run_attempt']}/jobs?per_page=100")["jobs"]:
-            if (job["name"] != "assign" or job["conclusion"] != "success"
-                    or not timestamp(job["started_at"]) <= when <= timestamp(job["completed_at"])):
-                continue
-            if job["id"] not in logs:
-                logs[job["id"]] = read("--allow-escape-sequences", f"{root}/actions/jobs/{int(job['id'])}/logs")
-            if re.search(rf"Z Assigned #{int(n)}$", logs[job["id"]], re.M):
-                return True
-    return False
-
-
-def automated(issue, row, rows, controller=lambda n, when: False):
-    if row.get("performed_via_github_app"):
-        return True
-    when = timestamp(row["created_at"])
-    if row["event"] == "commented":
-        body = row.get("body") or ""
-        if row.get("updated_at") != row["created_at"]:
-            return False
-        retry = RETRY.fullmatch(body)
-        return any(p.fullmatch(body) for p in TEMPLATES) or bool(retry) and any(
-            r.get("event") == "commented" and r.get("body") == retry[1] and timestamp(r["created_at"]) < when
-            and is_owner(r.get("actor") or r.get("user") or {}) for r in rows)
-    if row["event"] != "assigned":
-        return False
-    if "pull_request" not in issue:
-        return controller(issue["number"], when)
-    made = timestamp(issue["created_at"])
-    return abs((when - made).total_seconds()) <= 60 and any(
-        r.get("event") == "copilot_work_started" and (r.get("performed_via_github_app") or {}).get("id") == COPILOT_APP
-        and 0 <= (timestamp(r["created_at"]) - made).total_seconds() <= 600 for r in rows)
-
-
-def interventions(repo, now):
-    """(owner labels, assignments, comments and human dispatches in 72h, proven controller writes excluded from them).
-    None when history is incomplete."""
-    since = now - WINDOW
-    try:
-        count = recent_human_dispatches(repo, now)
-        if count is None:
-            return None
-        root, excluded, logs, proven = f"repos/{repo}", 0, {}, {}
-        def controller(n, when):
-            if (n, when) not in proven:
-                proven[(n, when)] = controller_assigned(repo, n, when, logs)
-            return proven[(n, when)]
-        for issue in api(f"{root}/issues?state=all&since={stamp(since)}&per_page=100", paginate=True):
-            rows = api(f"{root}/issues/{issue['number']}/timeline?per_page=100", paginate=True)
-            for row in rows:
-                actor = row.get("actor") or row.get("user") or {}
-                if not row.get("created_at") or timestamp(row["created_at"]) < since or not is_owner(actor):
-                    continue
-                # Decisions answers and the heartbeat are intended owner input, not interventions.
-                if row["event"] in ACTIONS or (row["event"] == "commented" and issue["number"] != INBOX and not (
-                        issue["number"] == STATUS and (row.get("body") or "").startswith(HEARTBEAT))):
-                    if automated(issue, row, rows, controller):
-                        excluded += 1
-                    else:
-                        count += 1
-        count += sum(is_owner(c["user"]) and timestamp(c["created_at"]) >= since
-                     for c in api(f"{root}/pulls/comments?since={stamp(since)}&per_page=100", paginate=True))
-        return count, excluded
-    except ERRORS:
-        return None
-
-
-def merged(repo, n):
-    owner, name = repo.split("/")
-    query = ("query($o:String!,$r:String!,$n:Int!){repository(owner:$o,name:$r){issue(number:$n){"
-             "closedByPullRequestsReferences(first:5,includeClosedPrs:true){nodes{number mergedAt}}}}}")
-    data = json.loads(run("api", "graphql", "-f", "query=" + query, "-f", "o=" + owner, "-f", "r=" + name, "-F", f"n={n}"))
-    if data.get("errors"):
-        raise ValueError("Incomplete canary history")
-    nodes = [p for p in data["data"]["repository"]["issue"]["closedByPullRequestsReferences"]["nodes"] if p["mergedAt"]]
-    return min(((timestamp(p["mergedAt"]), p["number"]) for p in nodes), default=(None, None))
-
-
-def canaries(repo, now, weekly=False):
-    """{day: (issue number, created, merged or None, PR number)} for verified canaries in the streak window."""
-    rows = api(f"repos/{repo}/issues?labels=factory%3Acanary&state=all&since={stamp(now - timedelta(days=22 if weekly else 8))}"
-               "&per_page=100", paginate=True)
-    out = {}
-    for issue in sorted(rows, key=lambda i: i["number"]):
-        if (day := canary_day(issue)) and day not in out:
-            out[day] = (issue["number"], timestamp(issue["created_at"]), *merged(repo, issue["number"]))
-    return out
-
-
-def verdict(now, runs, log, count, weekly=False, excluded=None):
-    """Return (PASS|FAIL|PENDING, rows, failure key). Incomplete evidence never passes.
-    Weekly mode: canaries up to 7 days apart still count as consecutive; a skipped day never fails."""
-    def lead(day):
-        _, created, done, _ = runs[day]
-        return done - created if done else (None if now - created <= LEAD else now - created)
-
-    rows, failure, ok = [], None, True
-    resolved = sorted((d for d in runs if lead(d) is not None), reverse=True)
-    for day in sorted(runs, reverse=True)[:4]:
-        n, _, done, pr = runs[day]
-        span = lead(day)
-        result = ("open" if span is None else f"merged in {int(span.total_seconds()) // 60} min" if done and span <= LEAD
-                  else "missed 2 h")
-        rows.append((f"Canary {day}", result, f"#{n}" + (f" → #{pr}" if pr else "")))
-    if resolved and lead(resolved[0]) > LEAD:
-        failure = f"canary:{runs[resolved[0]][0]}"
-    streak = resolved[:3]
-    days = [datetime.fromisoformat(d).date() for d in streak]
-    ok &= (len(streak) == 3 and all(lead(d) <= LEAD for d in streak)
-           and all(1 <= (a - b).days <= (7 if weekly else 1) for a, b in zip(days, days[1:])))
-    weeks = [w for w in sorted(log, reverse=True) if "skipped" in log[w]]
-    if not weeks:
-        rows.append(("Missed-wake drill", "not run", "—"))
-        ok = False
-    else:
-        entry = log[weeks[0]]
-        if "recovered" in entry:
-            gap, event = int(entry["recovered"][1]), entry["recovered"][2]
-            passed = gap <= RECOVERY.total_seconds() and event != "workflow_dispatch"
-            rows.append((f"Missed-wake drill {weeks[0]}", f"recovered by {event} in {gap // 60} min",
-                         entry["recovered"][3]))
-        else:
-            passed = None if now - entry["skipped"][0] <= RECOVERY else False
-            rows.append((f"Missed-wake drill {weeks[0]}", "waiting" if passed is None else "not recovered",
-                         entry["skipped"][3]))
-        ok &= bool(passed)
-        if passed is False:
-            failure = failure or f"drill:{weeks[0]}"
-    rows.append(("Owner interventions (72 h)", "unknown" if count is None else str(count),
-                 "—" if excluded is None else f"{excluded} controller writes excluded (proven)"))
-    ok &= count == 0
-    return ("FAIL" if failure else "PASS" if ok else "PENDING"), rows, failure
-
-
-def report(repo, now, count=None, weekly=False, excluded=None):
-    day = now.date().isoformat()
-    result, rows, failure = verdict(now, canaries(repo, now, weekly), drill_log(repo), count, weekly, excluded)
-    lines = [f"Autonomy gate {day}: **{result}**", "", "| Check | Result | Evidence |", "| --- | --- | --- |",
-             *(f"| {a} | {b} | {c} |" for a, b, c in rows)]
-    text = "\n".join(lines)
-    if not any(f"<!-- factory-autonomy:v1:{day} -->" in c["body"] for c in bot_comments(repo, STATUS)):
-        post(repo, STATUS, f"{text}\n\n<!-- factory-autonomy:v1:{day} -->")
-    posted = [m[1] for c in bot_comments(repo, GATE) if (m := re.search(r"<!-- factory-gate:v1:[0-9-]+:([A-Z]+) -->\Z", c["body"]))]
-    if not posted or posted[-1] != result:
-        post(repo, GATE, f"{text}\n\n<!-- factory-gate:v1:{day}:{result} -->")
-    if failure:
-        card(repo, f"autonomy:{failure}", f"Autonomy gate failed: {failure.replace(':', ' ')}.",
-             "Checked canary lead times and the weekly drill.", [f"Evidence: #{GATE}"])
-    return result
 
 
 def main(argv):
@@ -645,13 +404,6 @@ def main(argv):
         return
     if argv != ["daily"]:
         raise SystemExit("usage: autonomy wake|daily")
-    # Any wake opens today's canary; a dead cron must not silence the daily proof.
-    cadence = weekly(repo)
-    open_canary(repo, now, cadence)
-    try:
-        print(f"iOS canary: opened {open_ios_canary(repo, now)}, reported {ios_row(repo, now)}")
-    except ERRORS:
-        print("::warning::iOS canary skipped.")
     try:
         print(f"CodeQL ideas opened: {open_findings(repo)}")
     except ERRORS:
@@ -673,10 +425,8 @@ def main(argv):
     try:
         if os.environ.get("SWEEP") == "true":
             print(f"Agent QA dispatched at: {dispatch_agent_qa(repo, now)}")
-        runs = lambda run: api(f"repos/{repo}/actions/runs/{int(run)}")  # noqa: E731
-        print(f"Agent QA redesign cards: {qa_judge.redesigns(repo, runs)}")
     except ERRORS:
-        print("::warning::Agent QA dispatch or redesign cards skipped.")
+        print("::warning::Agent QA dispatch skipped.")
     try:
         if os.environ.get("SWEEP") == "true":
             print(f"Model resolver dispatched: {dispatch_models(repo, now)}")
@@ -691,11 +441,6 @@ def main(argv):
             print(f"QA evidence age: {qa_age(repo, now)}")
     except ERRORS:
         print("::warning::QA evidence age skipped.")
-    marker = f"<!-- factory-autonomy:v1:{now.date().isoformat()} -->"
-    if os.environ.get("SWEEP") == "true" or not any(
-            marker in c["body"] for c in bot_comments(repo, STATUS)):
-        count, excluded = interventions(repo, now) or (None, None)
-        print(f"Autonomy gate: {report(repo, now, count, cadence, excluded)}")
 
 
 if __name__ == "__main__":

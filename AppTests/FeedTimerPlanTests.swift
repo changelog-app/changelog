@@ -49,6 +49,7 @@ struct FeedTimerPlanTests {
         projection: projection, existing: [], practiceAuthor: nil, now: now,
         skipped: visibility.skipped, authorized: false)
       #expect(denied.start.isEmpty)
+      #expect(denied.disabled == [expected])
     }
   }
 
@@ -65,6 +66,11 @@ struct FeedTimerPlanTests {
       practiceAuthor: author, localStarts: [nursing.id], now: now, skipped: visibility.skipped)
     #expect(plan.end == ["late"])
     #expect(plan.start.isEmpty)
+    let denied = FeedTimerPlan(
+      projection: .init([nursing]), existing: [], practiceAuthor: author,
+      localStarts: [nursing.id], now: now, authorized: false)
+    #expect(denied.start.isEmpty)
+    #expect(denied.disabled == [nursing.id])
   }
 
   @Test func tokenUploadRequiresPracticeProjectionAndLocalStarter() {

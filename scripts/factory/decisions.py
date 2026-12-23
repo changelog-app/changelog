@@ -1,10 +1,11 @@
-"""Owner decisions: one card per plan on #79, one receipt on the source issue.
+"""Owner decisions on the source issue: one card per plan, one receipt beside it.
 
-Owner replies on #79 (wakes the controller) or reacts on the card (next wake). The
-controller records the latest settled owner choice once, collapses the card and flips labels.
+Owner 2026-12-22 (via coordinator): no Decisions hub; the ask lives on the idea, carries context, and comes only for
+owner classes. The owner replies on the idea (wakes the controller) or reacts on the card (next wake). The controller
+records the latest settled owner answer once, collapses the card and flips labels.
 """
 
-from datetime import datetime, timedelta, timezone
+from datetime import datetime, timezone
 import json
 import os
 import re
@@ -17,21 +18,17 @@ from scripts.factory.planner import PLAN_HEADER, admitted_issue, parse_comment, 
 from scripts.factory.watchdog import BOT_ID, api, run, write_json
 
 
-INBOX = 79
 EMOJI = {"rocket": "A", "hooray": "B", "heart": "C", "+1": "recommendation"}
 HOLDS = {"factory:halt", "factory:rejected"}
-# Owner decision 2026-12-14 (Project chat, option C): answer cards by comment; no self-dispatch.
-# Anything else the owner writes is a custom answer (#228): plain text, at most CUSTOM_MAX characters.
-TARGETED = re.compile(r"#([1-9]\d*)\s+(\S[\s\S]*)")
-CUSTOM_MAX = 300
-# Replies this much older than the newest collapse were read by an earlier run; only notes use it.
-RACE = timedelta(minutes=30)
-ANSWER = re.compile(r"(?:#([1-9]\d*)\s+)?([a-e]|ok|yes|no|\?|👍[\U0001F3FB-\U0001F3FF]?|👎[\U0001F3FB-\U0001F3FF]?)", re.I)
+# Any other owner reply on the idea after the card is a written answer (#228): plain text, at most CUSTOM_MAX.
+CUSTOM_MAX = 1000
+ANSWER = re.compile(r"([a-e]|ok|yes|no|\?|👍[\U0001F3FB-\U0001F3FF]?|👎[\U0001F3FB-\U0001F3FF]?)[.!]?", re.I)
+# `inbox` receipts come from the retired #79 hub, `source` ones from replies on the idea itself.
 RECEIPT = re.compile(r"Recorded your choice: ([ABC]) \((\d{4}-\d\d-\d\dT\d\d:\d\d:\d\dZ)\)\.\n\n"
                      r"<!-- factory-answer:v1:([1-9]\d*):([1-9]\d*):(?:reaction|source|inbox):[1-9]\d*:\1 -->")
 # Owner's own words, quoted line by line; assignment tells Copilot to follow them over the plan's options.
 CUSTOM = re.compile(r"Recorded your answer \((\d{4}-\d\d-\d\dT\d\d:\d\d:\d\dZ)\):\n\n(?:> [^\n]*\n)+\n"
-                    r"<!-- factory-answer:v1:([1-9]\d*):([1-9]\d*):inbox:[1-9]\d*:custom -->")
+                    r"<!-- factory-answer:v1:([1-9]\d*):([1-9]\d*):(?:inbox|source):[1-9]\d*:custom -->")
 
 
 def timestamp(value):
@@ -81,19 +78,21 @@ def verified_plan(repo, number, entries):
 
 
 def marker(plan_id):
-    return f"<!-- factory-decision:v2:{plan_id} -->"
+    """v3: the card on the idea. v2 cards lived on the retired #79 hub (or, earlier, a command-era source card)."""
+    return f"<!-- factory-decision:v3:{plan_id} -->"
 
 
-def card_body(repo, number, plan, plan_id):
+def card_body(plan, plan_id):
     letter = recommendation_letter(plan)
     if not plan.decision_needed or not letter:
-        raise ValueError("decision recommendation is unclear")
+        raise ValueError("decision is unclear")
+    # Plans published before `context` existed point at the plan instead.
+    context = plan.context or "What is being built and why: the factory plan above."
     options = "\n".join(f"{letter_}. " + re.sub(rf"^{letter_}[.:)]\s+", "", text)
                         for letter_, text in zip("ABC", plan.options))
-    return (f"@{owner_login()} {plan.question}\n\n{options}\nRecommendation: {letter}\n\n"
-            "Reply with the letter or 👍. With several cards open, start each line with the idea number, "
-            "e.g. #231 A.\n\n"
-            f"Source: https://github.com/{repo}/issues/{number}#issuecomment-{plan_id}\n\n{marker(plan_id)}")
+    return (f"@{owner_login()} {plan.question}\n\n{context}\n\n{options}\nRecommendation: {letter}\n\n"
+            "Reply here with a letter, `ok` for the recommendation, or your own words.\n\n"
+            f"{marker(plan_id)}")
 
 
 def collapsed(choice, when, plan_id):
@@ -120,130 +119,57 @@ def receipt(entries, plan_id):
 
 
 def parse_answer(body):
-    """(source or None, kind): letter, `ok`/`yes`/👍 recommendation, `no`/👎 hold, `?` question, else custom."""
+    """Kind of an owner reply: letter, `ok`/`yes`/👍 recommendation, `no`/👎 hold, `?` question, else custom."""
     text = (body or "").strip()
     match = ANSWER.fullmatch(text)
     if not match:
-        targeted = TARGETED.fullmatch(text)
-        return ((int(targeted[1]), "custom") if targeted else (None, "custom")) if text else None
-    word = match[2].lower()
-    kind = (word.upper() if len(word) == 1 and "a" <= word <= "e" else "recommendation" if word in ("ok", "yes")
+        return "custom" if text else None
+    word = match[1].lower()
+    return (word.upper() if len(word) == 1 and "a" <= word <= "e" else "recommendation" if word in ("ok", "yes")
             or word[0] == "👍" else "hold" if word == "no" or word[0] == "👎" else "question")
-    return (int(match[1]) if match[1] else None), kind
-
-
-def per_line(body):
-    """`#N …` lines of a multi-line reply with two of them or one letter-style answer, else None.
-    Other lines are ignored: #79 "#478 A\\n#483 A\\n\\n(note…)" became one written answer for #478 (#483 got none)."""
-    lines = [line.strip() for line in (body or "").strip().splitlines() if line.strip()]
-    targeted = [line for line in lines if TARGETED.fullmatch(line)]
-    if len(lines) > 1 and (len(targeted) > 1 or any(parse_answer(line)[1] != "custom" for line in targeted)):
-        return targeted
-    return None
-
-
-def answer_text(body, number):
-    """The owner's own words for one source: its line in a multi-answer reply, else the whole reply."""
-    lines = per_line(body)
-    line = next((line for line in lines if parse_answer(line)[0] == number), None) if lines else body
-    return custom_text(line)
 
 
 def custom_text(body):
-    """Owner's own answer without the `#N` prefix, or None when it can't be recorded safely."""
+    """Owner's own answer, or None when it can't be recorded safely."""
     text = (body or "").strip()
-    text = (targeted[2] if (targeted := TARGETED.fullmatch(text)) else text).strip()
     return text if text and len(text) <= CUSTOM_MAX and "<!--" not in text and "-->" not in text else None
 
 
-def pending(repo, cards, needed):
-    """([(source, created, option letters)] for unanswered (never edited) cards whose source still needs a
-    decision, time of the newest collapsed card)."""
-    source = re.compile(rf"\nSource: https://github\.com/{re.escape(repo)}/issues/([1-9]\d*)#issuecomment-[1-9]\d*\n\n"
-                        r"<!-- factory-decision:v2:[1-9]\d* -->\Z")
-    decided = re.compile(r"<!-- factory-decision:v2:[1-9]\d* -->\Z")
-    waiting = [(int(m[1]), timestamp(c["created_at"]), set(re.findall(r"(?m)^(?:[^\sA-Z]+ )?([ABC])\. ", c["body"])))
-               for c in cards if bot(c) and immutable(c) and (m := source.search(c["body"])) and int(m[1]) in needed]
-    since = max((timestamp(c["updated_at"]) for c in cards if bot(c) and not immutable(c) and decided.search(c["body"])),
-                default=None)
-    return waiting, since
-
-
-def replies(cards, waiting, since, decided=frozenset()):
-    """Owner replies on #79 as ({source: [(when, kind, comment id)]}, [(comment id, note kind, text)]).
-    A bare reply needs exactly one card waiting when it was written; otherwise `#<source> <answer>`,
-    one per line to answer several at once. Per card: a reply answers any card still waiting that predates it.
-    A `#N` reply that answers nothing gets a note unless #N is already decided."""
-    answers, notes = {}, []
-    # #244: a collapse landed 2 s after a reply its run never read; a global "read up to the newest collapse"
-    # cutoff dropped the reply silently. Answers ignore the cutoff; only notes skip old history.
-    quiet = since - RACE if since else None
-    for c in cards:
-        parsed = owner(c) and parse_answer(c.get("body"))
-        when = timestamp(c["created_at"])
-        if not parsed or any(
-                bot(x) and x["body"].endswith(f"<!-- factory-note:v1:{c['id']}:ambiguous -->") for x in cards):
+def replies(entries, card):
+    """Owner replies on the idea after the card as ([(when, kind, comment id)], [(comment id, note kind, text)])."""
+    since, answers, notes = timestamp(card["created_at"]), [], []
+    for c in entries:
+        kind = owner(c) and timestamp(c["created_at"]) >= since and parse_answer(c.get("body"))
+        if not kind:
             continue
-        target, kind = parsed
-        letters = {n: options for n, created, options in waiting if created <= when}
-        open_ = sorted(letters)
-        old = quiet is not None and when <= quiet
-        if not open_:
-            if target is not None and target not in decided and not old:
-                notes.append((c["id"], "none", f"No decision is waiting for #{target}. Check the number on the card."))
+        if kind == "custom" and custom_text(c.get("body")) is None:
+            notes.append((c["id"], "long", f"I couldn't record that as your answer: keep it under {CUSTOM_MAX} "
+                                           "characters of plain text, or reply with a letter."))
             continue
-        if lines := per_line(c.get("body")):
-            targets, bad = [parse_answer(line)[0] for line in lines], []
-            for line in lines:
-                target, kind = parse_answer(line)
-                if (target not in letters or targets.count(target) > 1 or kind == "custom" and custom_text(line) is None
-                        or len(kind) == 1 and kind not in letters[target]):
-                    bad.append(line)
-                else:
-                    answers.setdefault(target, []).append((when, kind, positive(c.get("id"))))
-            if bad and not old:
-                notes.append((c["id"], "lines", f"I couldn't use {'this line' if len(bad) == 1 else 'these lines'}: "
-                                                f"{', '.join(f'`{line}`' for line in bad)}. Waiting: "
-                                                f"{', '.join(f'#{n}' for n in open_)}. Check the number and the letter, "
-                                                "then send just those lines again."))
-            continue
-        if target in open_ or target is None and len(open_) == 1:
-            n = target or open_[0]
-            if kind == "custom" and custom_text(c.get("body")) is None:
-                if not old:
-                    notes.append((c["id"], "long", f"Keep a written answer for #{n} under {CUSTOM_MAX} characters of "
-                                                   f"plain text. Put details on #{n}, then reply here."))
-                continue
-            answers.setdefault(n, []).append((when, kind, positive(c.get("id"))))
-            if old:
-                continue
-            if kind == "hold":
-                notes.append((c["id"], kind, f"On hold. #{n} stays paused until you reply with a letter."))
-            elif kind == "question":
-                notes.append((c["id"], kind, f"#{n} stays paused. Ask your question on #{n}, then reply here with a letter."))
-        elif target not in decided and not old:
-            notes.append((c["id"], "ambiguous", f"More than one decision is waiting ({', '.join(f'#{n}' for n in open_)}). "
-                                                f"Start your reply with the issue, like `#{open_[0]} A` or "
-                                                f"`#{open_[0]} your answer`."))
+        answers.append((timestamp(c["created_at"]), kind, positive(c.get("id"))))
+        if kind == "hold":
+            notes.append((c["id"], kind, "On hold. This stays paused until you reply with a letter."))
+        elif kind == "question":
+            notes.append((c["id"], kind, "Paused. Ask your question here, then reply with a letter."))
     return answers, notes
 
 
-def note(repo, cards, comment_id, kind, text):
+def note(repo, number, entries, comment_id, kind, text):
     """One short bot reply per owner comment; Actions-token comments wake nothing."""
     mark = f"<!-- factory-note:v1:{comment_id}:{kind} -->"
-    if not any(bot(c) and c["body"].endswith(mark) for c in cards):
-        write_json(f"repos/{repo}/issues/{INBOX}/comments", "POST", {"body": f"{text}\n\n{mark}"})
+    if not any(bot(c) and c["body"].endswith(mark) for c in entries):
+        write_json(f"repos/{repo}/issues/{number}/comments", "POST", {"body": f"{text}\n\n{mark}"})
 
 
 def vote(reactions, card, plan, answers=()):
-    """Latest owner answer as (when, choice, kind, id): emoji on the card or reply on #79 after it.
+    """Latest owner answer as (when, choice, kind, id): emoji on the card or a reply on the idea after it.
     Hold or question wins time and records nothing. A tie between answers waits."""
     since, letters = timestamp(card["created_at"]), "ABC"[:len(plan.options)]
     votes = []
     for r in reactions:
         if owner(r) and r.get("content") in EMOJI:
             votes.append((timestamp(r.get("created_at")), EMOJI[r["content"]], "reaction", positive(r.get("id"))))
-    votes += [(when, kind, "inbox", comment_id) for when, kind, comment_id in answers]
+    votes += [(when, kind, "source", comment_id) for when, kind, comment_id in answers]
     votes = [(when, recommendation_letter(plan) if choice == "recommendation" else choice, kind, n)
              for when, choice, kind, n in votes if when >= since]
     votes = [v for v in votes if v[1] in ("hold", "question", "custom") or v[1] and v[1] in letters]
@@ -259,14 +185,14 @@ def set_labels(repo, number, labels, decided):
         run("issue", "edit", str(number), "--repo", repo, "--add-label", want, "--remove-label", drop)
 
 
-def reconcile(repo, issue, cards, answers=()):
+def reconcile(repo, issue):
     number, labels = issue["number"], {label["name"] for label in issue["labels"]}
     entries = comments(repo, number)
     plan, published = verified_plan(repo, number, entries)
     if not plan.decision_needed:
         return
     plan_id = published["id"]
-    found = [c for c in cards if bot(c) and c["body"].endswith(marker(plan_id))]
+    found = [c for c in entries if bot(c) and c["body"].endswith(marker(plan_id))]
     if len(found) > 1:
         raise ValueError("ambiguous card")
     card = found[0] if found else None
@@ -275,14 +201,16 @@ def reconcile(repo, issue, cards, answers=()):
     recorded = receipt(entries, plan_id)
     if not recorded:
         if card is None:
-            write_json(f"repos/{repo}/issues/{INBOX}/comments", "POST", {"body": card_body(repo, number, plan, plan_id)})
+            write_json(f"repos/{repo}/issues/{number}/comments", "POST", {"body": card_body(plan, plan_id)})
             return set_labels(repo, number, labels, False)
         if not immutable(card):
             raise ValueError("edited card without receipt")
+        answers, notes = replies(entries, card)
         letters = "ABC"[:len(plan.options)]
-        for _, kind, comment_id in answers:
-            if len(kind) == 1 and kind not in letters:
-                note(repo, cards, comment_id, "option", f"#{number} only has options {', '.join(letters)}.")
+        notes += [(comment_id, "option", f"This decision only has options {', '.join(letters)}.")
+                  for _, kind, comment_id in answers if len(kind) == 1 and kind not in letters]
+        for comment_id, kind, text in notes:
+            note(repo, number, entries, comment_id, kind, text)
         latest = vote(api(f"repos/{repo}/issues/comments/{card['id']}/reactions?per_page=100", paginate=True),
                       card, plan, answers)
         if not latest:
@@ -290,10 +218,10 @@ def reconcile(repo, issue, cards, answers=()):
         when, choice, kind, answer_id = latest
         stamp = when.astimezone(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
         if choice == "custom":
-            text = answer_text(next(c["body"] for c in cards if c["id"] == answer_id), number).replace("\r\n", "\n")
+            text = custom_text(next(c["body"] for c in entries if c["id"] == answer_id)).replace("\r\n", "\n")
             quote = "".join(f"> {line}\n" for line in text.split("\n"))
             receipt_body = (f"Recorded your answer ({stamp}):\n\n{quote}\n"
-                            f"<!-- factory-answer:v1:{plan_id}:{card['id']}:inbox:{answer_id}:custom -->")
+                            f"<!-- factory-answer:v1:{plan_id}:{card['id']}:source:{answer_id}:custom -->")
         else:
             receipt_body = (f"Recorded your choice: {choice} ({stamp}).\n\n"
                             f"<!-- factory-answer:v1:{plan_id}:{card['id']}:{kind}:{answer_id}:{choice} -->")
@@ -352,16 +280,10 @@ def main():
     if not isinstance(allowed, list) or not allowed or not all(isinstance(item, str) and item for item in allowed):
         raise ValueError("invalid allowlist")
     allowed = {login.casefold() for login in allowed}
-    inbox = api(f"repos/{repo}/issues/{INBOX}")
-    if not bot(inbox) or inbox["state"] != "open" or "pull_request" in inbox:
-        raise ValueError("unverified Decisions issue")
-    if any(label["name"] == "factory:halt" for label in inbox["labels"]):
-        return
-    cards = comments(repo, INBOX)
-    issues = []
     def runs(run_id):
         return api(f"repos/{repo}/actions/runs/{int(run_id)}")
 
+    skipped = []
     for issue in api(f"repos/{repo}/issues?state=open&per_page=100", paginate=True):
         labels = {label["name"] for label in issue["labels"]}
         if ("pull_request" in issue or "plan:posted" not in labels or labels & HOLDS
@@ -372,17 +294,7 @@ def main():
         # ideas whose runs verify (#303 sat with needs:decision and no card).
         try:
             if admitted_issue(issue["user"]["login"], issue, frozenset(allowed), runs):
-                issues.append((issue, labels))
-        except (KeyError, OSError, RuntimeError, TypeError, ValueError):
-            print(f"::warning::Decision admission check failed for issue #{issue['number']}.")
-    waiting, since = pending(repo, cards, {i["number"] for i, labels in issues if "needs:decision" in labels})
-    answers, notes = replies(cards, waiting, since, {i["number"] for i, labels in issues if "decision:made" in labels})
-    for comment_id, kind, text in notes:
-        note(repo, cards, comment_id, kind, text)
-    skipped = []
-    for issue, _ in issues:
-        try:
-            reconcile(repo, issue, cards, answers.get(issue["number"], ()))
+                reconcile(repo, issue)
         except (AttributeError, KeyError, OSError, TypeError, ValueError, RuntimeError):
             skipped.append(issue["number"])
     # One bad record must not stall the controller.
