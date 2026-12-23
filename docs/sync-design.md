@@ -239,6 +239,7 @@ legacy `null` shows no attribution. "By" means who logged it.
   corrections and later undo ([#524 choice A](https://github.com/changelog-app/changelog/issues/524#issuecomment-7973166569)).
   Store excluded IDs with the receipt, not the disposable checkpoint.
   Earlier enrollments’ attributed entries stay local unless already on this log.
+  Edits and stops for those local-only entries stay local too.
 - Delete one shared entry: correction with `replacement: null`. Payload remains in
   journals, device backups and the server (`events` is append-only).
 - Leave (non-owner) or remove a caregiver (owner): delete the non-owner’s

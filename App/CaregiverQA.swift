@@ -29,7 +29,7 @@
     }
 
     static var sharingFixture: SharingFixture? {
-      guard QAHooks.enabled, !SyncPolicy.realDataEnabled, scenario?.joining == false,
+      guard QAHooks.enabled, scenario?.joining == SyncPolicy.realDataEnabled,
         let name = defaults.string(forKey: "qaSharingStatus")
       else { return nil }
       return SharingFixture(rawValue: name)
@@ -113,6 +113,7 @@
     private var delayPeer = UserDefaults.standard.bool(forKey: "qaDelayPeer")
     private var outstanding: MembershipInvite?
     private var guestLoaded = false
+    private var realHistorySeeded = false
     private var removedByPeer = false
     private var exitFailure: AsyncStream<Void>?
     private var guestFile: URL { directory.appending(path: "qa-fake-guest.json") }
@@ -159,8 +160,23 @@
         _ = try await phone.acceptInvite(
           code: firstCode, displayName: "Sage", caregiverID: UUID())
       }
-      if practice { try await seedPracticeHistory() }
+      if practice {
+        try await seedPracticeHistory()
+      } else if !realHistorySeeded, UserDefaults.standard.bool(forKey: "qaRealSyncHistory") {
+        try await seedRealHistory()
+        realHistorySeeded = true
+      }
       return try await peer.createInvite(logID: logID).code
+    }
+
+    private func seedRealHistory() async throws {
+      let formerEnrollment = UUID()
+      let lines = try [3, 5].map { day in
+        let date = DateComponents(calendar: .current, year: 2026, month: 1, day: day, hour: 12)
+        guard let time = date.date else { throw MembershipError.unavailable }
+        return try Self.line(CareEvent(date: time, kind: .diaper(.wet), by: formerEnrollment))
+      }
+      guard try await journal.merge(lines).rejected == 0 else { throw JournalError.corrupted }
     }
 
     private func seedPracticeHistory() async throws {
@@ -340,12 +356,25 @@
   }
 
   extension CaregiverFlow {
-    var qaSharingStatus: SharingStatus? {
+    func qaSharingStatus(live: PracticeLiveSync) -> SharingStatus? {
       guard liveMembership != nil, let fixture = CaregiverQA.sharingFixture,
         let now = DateComponents(calendar: .current, year: 2026, month: 1, day: 5, hour: 12).date
       else { return nil }
+      var diagnostics = fixture.diagnostics
+      if SyncPolicy.realDataEnabled {
+        // Keep the real enrollment and local-only accounting; stage the transient health states.
+        guard sharingPhase == .active, let liveReport = live.diagnostics(for: self),
+          liveReport.lastSync != nil
+        else {
+          return nil
+        }
+        diagnostics = SyncDiagnostics(
+          lastSync: now.addingTimeInterval(-86_400), pendingCount: 2,
+          localOnlyCount: liveReport.localOnlyCount, lastErrorCode: diagnostics.lastErrorCode,
+          status: diagnostics.status)
+      }
       return SharingStatus(
-        phase: .active, roster: sharingRoster, diagnostics: fixture.diagnostics, now: now)
+        phase: .active, roster: sharingRoster, diagnostics: diagnostics, now: now)
     }
   }
 #endif

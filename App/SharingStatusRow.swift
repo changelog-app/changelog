@@ -4,7 +4,7 @@ import SwiftUI
 extension CaregiverFlow {
   func displayStatus(live: PracticeLiveSync) -> SharingStatus {
     #if DEBUG && targetEnvironment(simulator)
-      if let qaSharingStatus { return qaSharingStatus }
+      if let status = qaSharingStatus(live: live) { return status }
     #endif
     return sharingStatus(live: live)
   }
