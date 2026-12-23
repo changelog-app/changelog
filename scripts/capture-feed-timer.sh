@@ -58,10 +58,12 @@ if ! TEST_RUNNER_FRESH_TIMER_SIMULATOR=1 TEST_RUNNER_TIMER_SHOTS="$out" \
     -parallel-testing-enabled NO -only-testing:QATour/FeedTimerTour \
     -resultBundlePath "$RUNNER_TEMP/FeedTimer.xcresult" test-without-building; then
   # #598 "Expected suspension after Home": RunningBoard names what kept the app running (states, assertions).
-  echo "RunningBoard, last 4 min (com.kivarsha.changelog):"
+  # App process only (not the test runner), with each entry's attribute lines (reason, flags).
+  echo "RunningBoard, last 4 min (app<com.kivarsha.changelog>):"
   xcrun simctl spawn "$udid" log show --last 4m --style compact --predicate \
-    'subsystem == "com.apple.runningboard" AND eventMessage CONTAINS "com.kivarsha.changelog"' 2>/dev/null |
-    grep -Ei "assertion|suspend|running|state|invalidat" | tail -n 80 || true
+    'subsystem == "com.apple.runningboard" AND eventMessage CONTAINS "app<com.kivarsha.changelog("' 2>/dev/null |
+    awk '/^[0-9][0-9][0-9][0-9]-/ { keep = /Acquiring assertion|Calculated state|Invalidating assertion|uspend/ } keep' |
+    tail -n 150 || true
   exit 65
 fi
 
