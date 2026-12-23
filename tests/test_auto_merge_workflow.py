@@ -163,6 +163,48 @@ class AdmissionTests(unittest.TestCase):
         self.timelines[299], self.issue_comments[346] = [mention(346)], [owner_edited]
         self.q["mergeQueueEntry"] = None
         self.assertIsNone(a.reconcile(7))                                    # Edited marker binds nothing.
+        # Coordinator 2026-12-23 (#602 lacked #569): a Copilot PR records the gap once per head for repair's ask.
+        posted = []
+        def write(path, method, body):
+            posted.append(body["body"])
+            self.comments.append({"user": {"id": 41898282}, "created_at": "t", "updated_at": "t", "body": body["body"]})
+        self.issue_comments[346] = [owner]
+        self.p["user"] = {"id": 198982749, "type": "Bot", "login": "Copilot"}
+        with patch.object(a, "issue_write", write), patch.object(a, "finished", return_value=True):
+            for _ in range(2):
+                self.assertEqual(a.reconcile(7), hold)
+        self.assertEqual(posted, [f"<!-- factory-admission-blocker:v1:{self.head}:batch_incomplete:346 -->"])
+
+    def test_partial_delivery_holds_while_the_body_still_closes_the_idea(self):
+        # #613 7f134e95 (coordinator 2026-12-23): the critic said `Part of #596`; Copilot agreed in a reply but kept
+        # `Fixes #596`, and the review gate admits after one fix round.
+        bot, old = {"id": 41898282}, "c" * 40
+        def note(user, body, at="2026-12-23T05:33:12Z"):
+            return {"user": user, "created_at": at, "updated_at": at, "body": body}
+        self.comments = [note(bot, f"Factory review (v1) {old}\n\nVerdict: must-fix\n\nMust-fix:\n- Only Core shipped. "
+                                   "Deliver the rest, or use `Part of #596` and name the follow-up issue.\n\nNits:\n"
+                                   "- Say `Part of #9` here.\n"),
+                         note({"id": 198982749}, "> Must-fix:\n> - use `Part of #5`")]  # Quoted text binds nothing.
+        self.p |= {"user": {"id": 198982749, "type": "Bot", "login": "Copilot"}, "body": "Fixes #596"}
+        self.closes, asked, posted = [(596, None)], [], []
+        def write(path, method, body):
+            posted.append(body["body"])
+            self.comments.append(note(bot, body["body"]))
+        def request(repo, n, head, write):
+            asked.append(head)
+            self.comments.append(note(bot, a.review.REQUEST.format(head)))
+        hold = f"partial_delivery:{self.head}:{self.base}"
+        with patch.object(a, "finished", return_value=True), patch.object(a, "issue_write", write), \
+                patch.object(a.review, "request", request), patch.object(a, "green", return_value=True), \
+                patch.object(a, "link_screenshots"):
+            for _ in range(2):
+                self.assertEqual(a.reconcile(7), hold)
+            self.assertEqual(a.public_reason(self.p, hold), hold)
+            self.assertEqual(asked, [self.head])  # One re-review of the later head; it may find the rest delivered.
+            self.assertEqual(posted, [f"<!-- factory-admission-blocker:v1:{self.head}:partial_delivery:596 -->"])
+            self.p["body"], self.closes = "Part of #596", []  # Body-only fix: same head, no new CI.
+            self.assertIsNone(a.reconcile(7))
+        self.assertEqual(self.writes, ["enqueue"])
 
     def test_conflict_dequeue_without_merge_group_readmits_only_after_a_newer_push(self):
         self.q["timelineItems"]["nodes"] = [{"__typename": "RemovedFromMergeQueueEvent", "reason": "MERGE_CONFLICT",

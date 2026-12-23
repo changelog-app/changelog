@@ -220,7 +220,9 @@ missing or invalid per the code; a bug; a privacy or security problem
 (personal data, secrets, public repository); changed behavior without a test;
 a new or changed UI flow without added or updated `QATour/` steps; scope
 beyond the plan; a plan item not delivered, unless the description says
-`Part of #N` (not `Fixes`) and names the follow-up issue. Everything else is a nit.
+`Part of #N` (not `Fixes`) and names the follow-up issue. For that bullet,
+write `Part of #N` in backticks with the real issue number: admission holds
+the merge while the description still closes it. Everything else is a nit.
 Nits never block. Write `Verdict: must-fix` exactly when a must-fix bullet
 is not `none`; otherwise `Verdict: clean`. No HTML comments. Take no other
 action.
