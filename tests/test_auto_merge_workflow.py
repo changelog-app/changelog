@@ -1,3 +1,4 @@
+from datetime import datetime, timezone
 import json
 import os
 import re
@@ -8,7 +9,10 @@ from unittest.mock import patch
 from scripts.factory import admission as a
 from tests.factory_fixtures import FAILED_SESSION, RESTARTED, SUCCEEDED
 
+NOW = datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+
 REVIEW_GATE = a.review_gate
+DELIVERY_GATE = a.delivery_gate
 CHECK_RUNS = a.check_runs
 REQUEST_MARK = "<!-- factory-review-requested:v1:" + "a" * 40 + " -->"
 
@@ -28,7 +32,8 @@ class AdmissionTests(unittest.TestCase):
         self.enterContext(patch.dict(os.environ, FACTORY_APP_ID="123"))
         for key, value in dict(queue=lambda _: self.q, api=self.api, check_runs=lambda _: [],
                                gh=self.gh, required=lambda _: [{"state": "SUCCESS", "name": "ci-core"}],
-                               queue_rules=lambda: [{"context": "ci-core"}], review_gate=lambda *_: None).items():
+                               queue_rules=lambda: [{"context": "ci-core"}], review_gate=lambda *_: None,
+                               delivery_gate=lambda *_: ([], [], False)).items():
             self.enterContext(patch.object(a, key, value))
 
     def api(self, path, **_):
@@ -181,51 +186,110 @@ class AdmissionTests(unittest.TestCase):
                 self.assertEqual(a.reconcile(7), hold)
         self.assertEqual(posted, [f"<!-- factory-admission-blocker:v1:{self.head}:batch_incomplete:346 -->"])
 
-    def test_partial_delivery_holds_while_the_body_still_closes_the_idea(self):
-        # #613 7f134e95 (coordinator 2026-12-23): the critic said `Part of #596`; Copilot agreed in a reply but kept
-        # `Fixes #596`, and the review gate admits after one fix round.
-        bot, old = {"id": 41898282}, "c" * 40
-        def note(user, body, at="2026-12-23T05:33:12Z"):
-            return {"user": user, "created_at": at, "updated_at": at, "body": body}
-        self.comments = [note(bot, f"Factory review (v1) {old}\n\nVerdict: must-fix\n\nMust-fix:\n- Only Core shipped. "
-                                   "Deliver the rest, or use `Part of #596` and name the follow-up issue.\n\nNits:\n"
-                                   "- Say `Part of #9` here.\n"),
-                         note({"id": 198982749}, "> Must-fix:\n> - use `Part of #5`")]  # Quoted text binds nothing.
-        self.p |= {"user": {"id": 198982749, "type": "Bot", "login": "Copilot"}, "body": "Fixes #596"}
-        self.closes, asked, posted = [(596, None)], [], []
-        def write(path, method, body):
-            posted.append(body["body"])
-            self.comments.append(note(bot, body["body"]))
+    def delivery(self, comments, body="Core gate.\n\n<!-- START COPILOT CODING AGENT SUFFIX -->\n\n- Fixes #596\n",
+                 closes=((596, None),), commits=("Add Core gate",), managed=True, sweeps=1, devices=()):
+        """One PR through the delivery gate (coordinator 2026-12-23). Returns (reasons, posts, patches, asks)."""
+        bot = {"id": 41898282}
+        self.comments, self.p["body"], self.closes = list(comments), body, list(closes)
+        if managed:
+            self.p["user"] = {"id": 198982749, "type": "Bot", "login": "Copilot"}
+        posts, patches, asks, reasons = [], [], [], []
+        def write(path, method, payload):
+            posts.append(payload["body"])
+            self.comments.append(dict(user=bot, created_at=NOW, updated_at=NOW, body=payload["body"]))
         def request(repo, n, head, write):
-            asked.append(head)
-            self.comments.append(note(bot, a.review.REQUEST.format(head)))
-        hold = f"partial_delivery:{self.head}:{self.base}"
+            asks.append(head)
+            self.comments.append(dict(user=bot, created_at=NOW, updated_at=NOW, body=a.review.REQUEST.format(head)))
+        gh, api = self.gh, self.api
+        def fake_gh(*args):
+            if args[:3] == ("api", "--method", "PATCH"):
+                patches.append(args[-1].removeprefix("body="))
+                self.p["body"] = patches[-1]
+                self.closes = [c for c in self.closes if f"- Fixes #{c[0]}" in patches[-1]]
+                return "{}"
+            return gh(*args)
+        def fake_api(path, **kw):
+            if path.startswith("pulls/7/commits?"):
+                return [{"commit": {"message": m}} for m in commits]
+            return api(path, **kw)
         with patch.object(a, "finished", return_value=True), patch.object(a, "issue_write", write), \
-                patch.object(a.review, "request", request), patch.object(a, "green", return_value=True), \
-                patch.object(a, "link_screenshots"):
-            for _ in range(2):
-                self.assertEqual(a.reconcile(7), hold)
-            self.assertEqual(a.public_reason(self.p, hold), hold)
-            self.assertEqual(asked, [self.head])  # One re-review of the later head; it may find the rest delivered.
-            self.assertEqual(posted, [f"<!-- factory-admission-blocker:v1:{self.head}:partial_delivery:596 -->"])
-            # #587: Copilot can't edit its generated closing line. A session after the ask that leaves the body
-            # unchanged → one visible note; the hold stays.
-            self.comments.append(note({"login": "kivarsha", "id": 17}, "@copilot …\n\n<!-- factory-blocker-fix:v1:"
-                                       f"{self.head}:partial_delivery -->", "2026-12-23T06:00:00Z"))
+                patch.object(a, "delivery_gate", DELIVERY_GATE), \
+                patch.object(a, "gh", fake_gh), patch.object(a, "api", fake_api), patch.object(a.review, "request", request), \
+                patch.object(a, "device_issues", return_value=set(devices)), patch.object(a, "green", return_value=True), \
+                patch.object(a, "link_screenshots"), patch.object(a, "local_idea", return_value=not managed):
+            for _ in range(sweeps):
+                self.q["mergeQueueEntry"] = None
+                reasons.append(a.reconcile(7))
+        return reasons, posts, patches, asks
+
+    def verdict(self, delivery=None, bullet="Add the missing test.", head=None):
+        lines = f"\n\nDelivery:\n- {delivery}" if delivery else ""
+        body = (f"Factory review (v1) {head or self.head}\n\nVerdict: must-fix\n\nMust-fix:\n- {bullet}\n\n"
+                f"Nits:\n- none{lines}\n")
+        return dict(user={"id": 41898282}, created_at=NOW, updated_at=NOW, body=body)
+
+    def test_delivery_gate_replays(self):
+        held, waiting = f"partial_delivery:{self.head}:{self.base}", f"review_waiting:{self.head}:{self.base}"
+        demoted = "Core gate.\n\n<!-- START COPILOT CODING AGENT SUFFIX -->\n\n- Part of #596\n"
+        bot, old = {"id": 41898282}, "2026-12-23T01:00:00Z"
+        def note(body, at=NOW):
+            return dict(user=bot, created_at=at, updated_at=at, body=body)
+        fixed = dict(user={"login": "kivarsha"}, created_at=NOW, updated_at=NOW, body="<!-- factory-review-fix:v1:x -->")
+        with patch.dict(os.environ, FACTORY_OWNER_LOGIN="kivarsha"):
+            # Positive control: a full review of this head says complete → closes on merge, nothing written.
+            self.assertEqual(self.delivery([self.verdict("#596: complete")]), ([None], [], [], []))
+            # Scope deletion after a complete head (coordinator 2026-12-23): a new head is unconfirmed → one
+            # re-review, waiting; its `partial` → demote; next sweep admits.
+            earlier = self.verdict("#596: complete", head="c" * 40)
+            reasons, posts, patches, asks = self.delivery([earlier, fixed], sweeps=2)
+            self.assertEqual((reasons, asks, patches), ([waiting, waiting], [self.head], []))
+            reasons, _, patches, _ = self.delivery(self.comments + [self.verdict("#596: partial")], sweeps=2)
+            self.assertEqual((reasons, patches), ([held, None], [demoted]))
+            # Omission: the verdict came from a review whose plan or source criteria were cut or unverified
+            # (head-bound partial marker) → not confirmation, even when it says complete.
+            partial = note(a.review.PARTIAL_MARK.format(self.head))
+            self.assertEqual(self.delivery([self.verdict("#596: complete"), partial])[2], [demoted])
+            # #613/#596 legacy verdict for this head, no Delivery: one re-check; still none after the wait → the
+            # numbered `Part of #596` bullet demotes.
+            legacy = self.verdict(bullet="Deliver the rest, or use `Part of #596`.")
+            reasons, posts, patches, asks = self.delivery([legacy], sweeps=2)
+            self.assertEqual((reasons, posts, asks), ([waiting, waiting], [f"<!-- factory-delivery-recheck:v1:{self.head} -->"],
+                                                      [self.head]))
+            stale = [legacy, note(f"<!-- factory-delivery-recheck:v1:{self.head} -->", old)]
+            self.assertEqual(self.delivery(stale)[2], [demoted])
+            # #587/#566: a commit message (or the builder's own text) still closes → no edit, visible blocker.
+            for change in ({"commits": ("Fixes #596 core",)}, {"body": "Fixes #596\n" + demoted.replace("Part of", "Fixes")}):
+                reasons, posts, patches, _ = self.delivery([self.verdict("#596: partial")], **change)
+                self.assertEqual((reasons, patches), ([held], []))
+                self.assertEqual(posts, [f"<!-- factory-admission-blocker:v1:{self.head}:partial_delivery:596 -->"])
+            # Description round failed (#587: Copilot can't edit its suffix): a session after the ask → one note.
+            ask = dict(user={"login": "kivarsha"}, created_at="2026-12-23T06:00:00Z", updated_at="2026-12-23T06:00:00Z",
+                       body=f"@copilot …\n\n<!-- factory-blocker-fix:v1:{self.head}:partial_delivery -->")
             session = {"performed_via_github_app": {"id": 1143301}}
-            self.timelines[7] = [session | {"event": "copilot_work_started", "created_at": "2026-12-23T06:01:00Z"}]
-            with patch.dict(os.environ, FACTORY_OWNER_LOGIN="kivarsha"):
-                self.assertEqual(a.reconcile(7), hold)  # Still working: no note.
-                self.timelines[7].append(session | {"event": "copilot_work_finished", "created_at": "2026-12-23T06:09:00Z"})
-                for _ in range(2):
-                    self.assertEqual(a.reconcile(7), hold)
-            self.assertEqual(len(posted), 2)
-            self.assertTrue(posted[1].startswith("Still held: after the description round this pull request still "
-                                                 "completes #596 on merge"))
-            self.assertTrue(posted[1].endswith(f"<!-- factory-blocker-stuck:v1:{self.head}:partial_delivery -->"))
-            self.p["body"], self.closes = "Part of #596", []  # Body-only fix: same head, no new CI.
-            self.assertIsNone(a.reconcile(7))
-        self.assertEqual(self.writes, ["enqueue"])
+            self.timelines[7] = [session | {"event": "copilot_work_started", "created_at": "2026-12-23T06:01:00Z"},
+                                 session | {"event": "copilot_work_finished", "created_at": "2026-12-23T06:09:00Z"}]
+            reasons, posts, _, _ = self.delivery(self.comments + [ask], commits=("Fixes #596 core",), sweeps=2)
+            self.assertEqual((reasons, len(posts)), ([held, held], 1))
+            self.assertTrue(posts[0].endswith(f"<!-- factory-blocker-stuck:v1:{self.head}:partial_delivery -->"))
+            self.timelines.pop(7)
+            # #605/#573: literal `Part of #N` after its re-check wait → hold only, one marker, never an edit.
+            vague = [self.verdict(bullet="The description says `Fixes #596`, not `Part of #N`."),
+                     note(f"<!-- factory-delivery-recheck:v1:{self.head} -->", old)]
+            reasons, posts, patches, _ = self.delivery(vague, sweeps=2)
+            self.assertEqual((reasons, patches, len(posts)), ([held, held], [], 1))
+            # Inconclusive or unlisted → hold only.
+            for state in ("#596: inconclusive", "#9: complete"):
+                self.assertEqual(self.delivery([self.verdict(state)])[2], [])
+            # Device proof (ADR 0022): complete code, but the device check closes it, never the merge.
+            self.assertEqual(self.delivery([self.verdict("#596: complete")], devices=(596,))[2], [demoted])
+            # Missing verdict: critic failed for this head → never auto-complete; Copilot's code may still merge.
+            failed = note(f"Build critic gave no usable verdict.\n\n<!-- factory-review-failed:v1:{self.head} -->")
+            asked = note(a.review.REQUEST.format(self.head))
+            self.assertEqual(self.delivery([asked, failed])[2], [demoted])
+            # A local PR can't be edited by the App: its closer stays held until its author changes it.
+            self.p["user"] = {"id": 1, "type": "User", "login": "maintainer"}
+            self.assertEqual(self.delivery([asked, failed], body="Fixes #596", managed=False)[0], [held])
+            self.assertEqual(self.delivery([asked, failed], body="Part of #596", closes=(), managed=False)[0], [None])
 
     def test_main_failure_hold_updates_the_branch_once_after_its_fix_merges(self):
         # #552/#553 (coordinator 2026-12-23): a re-run reuses the old merge commit; a fresh merge picks up the fix.

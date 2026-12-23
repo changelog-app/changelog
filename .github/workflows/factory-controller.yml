@@ -864,8 +864,8 @@ jobs:
           BLOCKER = re.compile(r"<!-- factory-admission-blocker:v1:([a-f0-9]{40}):(partial_delivery|batch_incomplete):"
                                r"((?:[1-9]\d*,)*[1-9]\d*) -->")
           BLOCKER_ASK = {
-              "partial_delivery": "The factory review found that this pull request delivers only part of the accepted plan "
-                                  "for {refs}, but its description still closes it.",
+              "partial_delivery": "The factory review didn't confirm that this pull request delivers every acceptance "
+                                  "criterion of the accepted plan for {refs}, but its description still closes it.",
               "batch_incomplete": "This pull request's Copilot task also covers batched ideas its description doesn't "
                                   "name: {refs}.",
           }

@@ -340,7 +340,8 @@ class RepairTests(unittest.TestCase):
         self.assertIn("`Fixes #N` only if every criterion is delivered, otherwise `Part of #N`", posts[0])
         self.assertTrue(posts[0].endswith(f"no commits for this.\n\n<!-- factory-blocker-fix:v1:{HEAD}:batch_incomplete -->"))
         partial = mark | {"body": f"<!-- factory-admission-blocker:v1:{HEAD}:partial_delivery:596 -->"}
-        self.assertIn("delivers only part of the accepted plan for #596",
+        self.assertIn("didn't confirm that this pull request delivers every acceptance criterion of the accepted plan "
+                      "for #596",
                       self.worker["blocker_fix"]([partial], HEAD, 17))
         for forged in ({"user": {"id": 5}}, {"updated_at": "later"}, {"body": mark["body"].replace(HEAD, "b" * 40)}):
             self.assertIsNone(self.worker["blocker_fix"]([mark | forged], HEAD, 17), forged)

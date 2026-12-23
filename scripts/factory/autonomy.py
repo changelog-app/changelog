@@ -12,13 +12,14 @@ import subprocess
 import sys
 from urllib.parse import quote
 
-from .canary import (APP_LOGIN, CODEQL, FILE, FINDING_LABEL, JOBS, NOTE, RULE, UNBLOCKER, finding, finding_body,
+from .canary import (APP_LOGIN, CODEQL, FILE, FINDING_LABEL, FOLLOWUP_LABEL, JOBS, NOTE, PART_LINE, RULE, UNBLOCKER,
+                     finding, finding_body, followup, followup_body, followup_title,
                      finding_title, main_red, red_body, red_title)
 from . import device_test, guardrail_report
 from .. import ci_paths
 from . import qa_judge
 from .owner_identity import is_owner
-from .watchdog import BOT_ID, LOG, api, timestamp, write_json
+from .watchdog import BOT_ID, COPILOT_ID, LOG, api, timestamp, write_json
 
 # Owner 2026-12-22: #147 Factory status retired; lines go to the bot log (LOG, #84). The owner's daily heartbeat
 # Automation still edits its comment on closed #147 (owner decision 2026-12-13, option A): wake only.
@@ -188,6 +189,56 @@ def open_red_main(repo):
     post(repo, LOG, f"`main` CI red at {sha[:7]} ({', '.join(jobs)}, run {run_id}; {span}): opened top-priority fix "
                        f"idea #{issue['number']}.\n\n<!-- factory-main-red:v1:{sha} -->")
     return issue["number"]
+
+
+# Merges before this shipped stay as they are (coordinator 2026-12-23: no historical issue changes).
+FOLLOWUP_SINCE, FOLLOWUP_MAX = "2026-12-23T09:00:00Z", 2
+
+
+def followups(repo):
+    """A Copilot PR merged with only `Part of #N` on an idea Copilot was assigned (the host; batch partners re-enter
+    FIFO themselves) → one App follow-up idea per (N, PR), at most FOLLOWUP_MAX per idea, so the rest of the plan
+    still ships without reassigning #N (ADR 0013)."""
+    root = f"repos/{repo}"
+    if api(f"{root}/issues?labels=factory%3Ahalt&state=open&per_page=1"):
+        return []
+    rows = api(f"{root}/issues?creator={quote(APP_LOGIN)}&labels={quote(FOLLOWUP_LABEL)}&state=all&per_page=100",
+               paginate=True)
+    known = [f for row in rows if (f := followup(row))]
+    busy = {f[0] for row in rows if row.get("state") == "open" and (f := followup(row))}
+    try:  # A device check closes those ideas (ADR 0022), not a follow-up.
+        devices = {int(c["issue"]) for c in json.loads(Path(".github/factory/device-checks.json").read_text())["checks"]}
+    except FileNotFoundError:
+        devices = set()
+    opened = []
+    for pr in api(f"{root}/pulls?state=closed&base=main&sort=updated&direction=desc&per_page=30"):
+        if (pr.get("merged_at") or "") < FOLLOWUP_SINCE or (pr.get("user") or {}).get("id") != COPILOT_ID:
+            continue
+        for number in sorted({int(m) for m in PART_LINE.findall(pr.get("body") or "")}):
+            if ((number, pr["number"]) in known or number in busy or number in devices
+                    or sum(k[0] == number for k in known) >= FOLLOWUP_MAX):
+                continue
+            idea = api(f"{root}/issues/{number}")
+            if idea.get("state") != "open" or "pull_request" in idea or not any(
+                    e.get("event") == "assigned" and (e.get("assignee") or {}).get("id") == COPILOT_ID
+                    for e in api(f"{root}/issues/{number}/timeline?per_page=100", paginate=True)):
+                continue
+            if not any(label["name"] == FOLLOWUP_LABEL for label in api(f"{root}/labels?per_page=100", paginate=True)):
+                app_write("POST", f"{root}/labels", {"name": FOLLOWUP_LABEL, "color": "5319e7",
+                                                      "description": "Rest of a partly delivered idea"})
+            issue = app_write("POST", f"{root}/issues", {"title": followup_title(number, pr["number"]),
+                                                          "body": followup_body(number, pr["number"]),
+                                                          "labels": [FOLLOWUP_LABEL]})
+            if followup(issue) != (number, pr["number"]):
+                raise RuntimeError("Follow-up idea not verified")
+            known.append((number, pr["number"]))
+            busy.add(number)
+            opened.append(issue["number"])
+            # The source says what happened (coordinator 2026-12-23: report missing scope on the source).
+            write_json(f"{root}/issues/{number}/comments", "POST", {"body": (
+                f"Partly delivered in #{pr['number']}; its factory review lists what was left. The rest continues in "
+                f"#{issue['number']}.\n\n<!-- factory-followup-note:v1:{number}:{pr['number']} -->")})
+    return opened
 
 
 def main_ci(event, payload):
@@ -408,6 +459,10 @@ def main(argv):
         print(f"CodeQL ideas opened: {open_findings(repo)}")
     except ERRORS:
         print("::warning::CodeQL finding ideas skipped.")
+    try:
+        print(f"Follow-up ideas opened: {followups(repo)}")
+    except ERRORS:
+        print("::warning::Follow-up ideas skipped.")
     try:
         # Every wake: an owner result arrives as an issue comment, a new upload as a main CI run.
         print(f"Device checks: {device_test.main(repo, now, app_write)}")
