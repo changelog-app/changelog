@@ -147,6 +147,11 @@ public struct SharingStatus: Equatable, Sendable {
     }
     let held = report.heldCount
     if held > 0 { lines.append(held == 1 ? "1 entry on hold" : "\(held) entries on hold") }
+    let local = report.localOnlyCount
+    if SyncPolicy.realDataEnabled, local > 0 {
+      let label = local == 1 ? "1 entry" : "\(local) entries"
+      lines.append("\(label) only on this iPhone")
+    }
     if report.clockSkewWarning {
       lines.append("This iPhone’s clock may be off. Check Date & Time in Settings.")
     }

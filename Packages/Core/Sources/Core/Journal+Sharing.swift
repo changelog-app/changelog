@@ -55,14 +55,18 @@ public struct JoinHistoryChanged: Error {
 public struct JoinReceipt: Codable, Sendable {
   enum CodingKeys: String, CodingKey {
     case logID, choice, conflictCount, summary
+    case accountID, enrollmentID, removedRoots
     case completed = "complete"
   }
 
   let logID: UUID
   public let choice: JoinChoice
   public let summary: JoinSummary?
-  public let completed: Bool
-  public let conflictCount: Int?
+  public internal(set) var completed: Bool
+  public internal(set) var conflictCount: Int?
+  let accountID: UUID?
+  let enrollmentID: UUID?
+  var removedRoots: Set<UUID>?
 }
 
 extension Journal {
@@ -129,22 +133,31 @@ extension Journal {
     return try JoinSummary(entries: Timeline(events: load(), now: now()).entries)
   }
 
-  public func joinReceipt(logID: UUID, joinID: UUID) throws -> JoinReceipt? {
+  public func joinReceipt(
+    logID: UUID, joinID: UUID, scope: SyncScope? = nil
+  ) throws -> JoinReceipt? {
     try requireSharing()
+    guard (scope?.practice ?? true) == isolatedPractice, scope?.logID ?? logID == logID else {
+      throw SyncSessionError.realDataBlocked
+    }
     guard try existingSharingDirectory(),
       let bytes = try verifiedSidecar(receiptURL(joinID))
     else { return nil }
     let receipt = try JSONDecoder().decode(JoinReceipt.self, from: bytes)
-    guard receipt.logID == logID else { throw JournalError.restoreConflict }
+    guard receipt.logID == logID,
+      receipt.accountID == (isolatedPractice ? nil : scope?.accountID),
+      receipt.enrollmentID == (isolatedPractice ? nil : joinID),
+      (receipt.removedRoots == nil) == isolatedPractice
+    else { throw JournalError.restoreConflict }
     return receipt
   }
 
   /// Add can change the count during merge. Archive starts only once the file has moved.
   @discardableResult
   public func checkJoinHistory(
-    logID: UUID, joinID: UUID, summary: JoinSummary?
+    logID: UUID, joinID: UUID, summary: JoinSummary?, scope: SyncScope? = nil
   ) throws -> JoinReceipt? {
-    let receipt = try joinReceipt(logID: logID, joinID: joinID)
+    let receipt = try joinReceipt(logID: logID, joinID: joinID, scope: scope)
     if let receipt {
       if receipt.completed || (receipt.choice == .add && receipt.summary != nil) { return receipt }
       if receipt.choice == .archive, try verifiedSidecar(archiveURL(joinID)) != nil {
@@ -165,34 +178,52 @@ extension Journal {
   /// can neither archive a second time nor mistake newly saved entries for pre-join history.
   @discardableResult
   public func finishJoin(
-    logID: UUID, joinID: UUID, choice: JoinChoice, summary: JoinSummary?, lines: [String]
+    logID: UUID, joinID: UUID, choice: JoinChoice, summary: JoinSummary?, lines: [String],
+    scope: SyncScope? = nil
   ) throws -> Int? {
+    guard (scope?.practice ?? true) == isolatedPractice, scope?.logID ?? logID == logID else {
+      throw SyncSessionError.realDataBlocked
+    }
     try prepareSharing()
     guard lines.allSatisfy({ Self.remoteID($0) != nil }) else { throw JournalError.corrupted }
     let receiptURL = receiptURL(joinID)
-    let previous = try checkJoinHistory(logID: logID, joinID: joinID, summary: summary)
-    if let previous, previous.choice != choice { throw JournalError.restoreConflict }
-    if previous == nil {
-      try record(
-        JoinReceipt(
-          logID: logID, choice: choice, summary: summary, completed: false, conflictCount: nil),
-        at: receiptURL)
+    var receipt: JoinReceipt
+    let prior = try checkJoinHistory(
+      logID: logID, joinID: joinID, summary: summary, scope: scope)
+    if let previous = prior {
+      guard previous.choice == choice else { throw JournalError.restoreConflict }
+      receipt = previous
+      if !previous.completed, !isolatedPractice {
+        receipt.removedRoots?.formUnion(try removedRoots(choice))
+        try record(receipt, at: receiptURL)
+      }
+    } else {
+      receipt = JoinReceipt(
+        logID: logID, choice: choice, summary: summary, completed: false, conflictCount: nil,
+        accountID: isolatedPractice ? nil : scope?.accountID,
+        enrollmentID: isolatedPractice ? nil : joinID,
+        removedRoots: isolatedPractice ? nil : try removedRoots(choice))
+      try record(receipt, at: receiptURL)
     }
-    if previous?.completed != true {
+    if !receipt.completed {
       if choice == .archive { try archiveOnce(joinID: joinID) }
-      // Confirmations from another log do not acknowledge records in this one.
-      try staged.replace(
-        sharingDirectory.appendingPathComponent("confirmed-ids.json"), with: Data("[]".utf8))
+      if let scope { try clearSyncState(scope) }
+      if isolatedPractice {
+        try staged.replace(
+          sharingDirectory.appendingPathComponent("confirmed-ids.json"), with: Data("[]".utf8))
+      }
     }
-    let merged = try mergeConfirmed(lines)
-    if let previous, previous.completed { return previous.conflictCount }
-    let conflicts = choice == .add ? merged.conflictCount : nil
-    try record(
-      JoinReceipt(
-        logID: logID, choice: choice, summary: previous?.summary ?? summary, completed: true,
-        conflictCount: conflicts),
-      at: receiptURL)
-    return conflicts
+    let conflicts: Int
+    if let scope {
+      conflicts = try mergeScoped(lines, scope: scope)
+    } else {
+      conflicts = try mergeConfirmed(lines).conflictCount
+    }
+    if receipt.completed { return receipt.conflictCount }
+    receipt.completed = true
+    receipt.conflictCount = choice == .add ? conflicts : nil
+    try record(receipt, at: receiptURL)
+    return receipt.conflictCount
   }
 
   private func record(_ receipt: JoinReceipt, at receiptURL: URL) throws {

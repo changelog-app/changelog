@@ -22,7 +22,6 @@ final class CaregiverFlow {
   typealias PrepareSharing = @Sendable (Journal) async throws -> UUID
   private let prepareSharing: PrepareSharing
   private let client: (any MembershipClient)?
-  private var journal: Journal?
   var record: CaregiverMembershipRecord? {
     didSet {
       if oldValue?.logID != record?.logID || oldValue?.joinID != record?.joinID {
@@ -91,6 +90,16 @@ final class CaregiverFlow {
     }
     await runMembershipCheck {
       let scope = try self.scope()
+      if SyncPolicy.realDataEnabled {
+        do {
+          _ = try scope.file.read()
+          self.unreadableWidgetUser = nil
+        } catch {
+          self.unreadableWidgetUser = scope.user
+          self.eligibleMembership = nil
+          throw error
+        }
+      }
       if try self.needsEndCleanup(scope) {
         if let cached = try scope.file.read() {
           try await self.endSharing(scope, cached)
@@ -183,7 +192,7 @@ final class CaregiverFlow {
   ) async throws -> Bool {
     let cached = try scope.file.read()
     if let cached, eligibleMembership == nil {
-      try await resumePractice(scope, cached)
+      try await resumeMembership(scope, cached)
     }
     let membership = try await scope.client.recoverLog(caregiverID: caregiverID)
     try check(scope)
@@ -214,6 +223,9 @@ final class CaregiverFlow {
     record = value
     sharingEnded = false
     scannedCode = nil
+    if SyncPolicy.realDataEnabled, createdLog == value.logID, cached == nil {
+      try await completeCreation(scope, value)
+    }
     try await showStatus(scope, value, checkingExit: checkingExit)
     return true
   }
@@ -239,7 +251,9 @@ extension CaregiverFlow {
   func showActive(_ scope: Scope, _ saved: CaregiverMembershipRecord) async throws {
     var value = saved
     let journal = try selectedJournal()
-    let receipt = try await journal.joinReceipt(logID: value.logID, joinID: value.joinID)
+    let syncScope = binding(scope, value).scope
+    let receipt = try await journal.joinReceipt(
+      logID: value.logID, joinID: value.joinID, scope: syncScope)
     try check(scope)
     if let receipt {
       value.choice = receipt.choice
@@ -253,7 +267,7 @@ extension CaregiverFlow {
     if !value.completed, value.choice != nil {
       do {
         try await journal.checkJoinHistory(
-          logID: value.logID, joinID: value.joinID, summary: value.summary)
+          logID: value.logID, joinID: value.joinID, summary: value.summary, scope: syncScope)
         try check(scope)
       } catch let change as JoinHistoryChanged {
         try requestChoice(scope, value, change.latest)
@@ -293,11 +307,7 @@ extension CaregiverFlow {
   }
 
   func selectedJournal() throws -> Journal {
-    if let journal { return journal }
-    let result = try SharingJournal.select(
-      directory: directory, realJournal: realJournal)
-    journal = result
-    return result
+    try SharingJournal.select(directory: directory, realJournal: realJournal)
   }
 
   func reset() {

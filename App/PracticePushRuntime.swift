@@ -7,9 +7,13 @@ import UIKit
 final class PracticePushRuntime {
   static let shared = PracticePushRuntime(store: makeStore())
   let store: QuickLogStore
-  lazy var live = PracticeLiveSync(timers: { [unowned self] in
-    self.reconcileTimers($0, member: $1, localStart: $2)
-  })
+  lazy var live: PracticeLiveSync = {
+    let sync = PracticeLiveSync(timers: { [unowned self] in
+      self.reconcileTimers($0, member: $1, localStart: $2)
+    })
+    sync.store = store
+    return sync
+  }()
   lazy var account: any AccountService = AccountServices.make(
     storeURLs: store.accountFiles?.storeURLs ?? [],
     stopSync: { [unowned self] in await self.stopAccountSync() },
@@ -17,9 +21,11 @@ final class PracticePushRuntime {
     revokeDevice: { [unowned self] in try await self.removeDevice() },
     cleanup: { [unowned self] in try await self.cleanUp(erase: $0) })
   lazy var flow: CaregiverFlow? = store.accountFiles.map { files in
-    CaregiversScreen.makeFlow(
+    let flow = CaregiversScreen.makeFlow(
       store: store, account: account, directory: files.directory,
       stopSync: { [unowned self] in await self.stopMembershipSync() })
+    store.sharing = flow
+    return flow
   }
   private var token: Data?
   private lazy var devices = PushDevices.live()
@@ -35,7 +41,9 @@ final class PracticePushRuntime {
     guard allowsPush, self.member == member else { return }
     timerRevision += 1
     let revision = timerRevision
-    FeedTimers.reconcile(events, practiceAuthor: member.join, localStart: localStart)
+    if member.practice {
+      FeedTimers.reconcile(events, practiceAuthor: member.join, localStart: localStart)
+    }
     Task {
       await FeedTimers.drain()
       guard self.member == member, timerRevision == revision else { return }
@@ -98,7 +106,7 @@ final class PracticePushRuntime {
   }
 
   private var allowsPush: Bool {
-    guard !SyncPolicy.realDataEnabled, store.sharingSourceJournal === CareJournal.shared else {
+    guard store.sharingSourceJournal === CareJournal.shared else {
       return false
     }
     #if DEBUG && targetEnvironment(simulator)
@@ -124,7 +132,8 @@ final class PracticePushRuntime {
     let changed: Bool?
     if allowsPush, let member {
       changed = try? CareWidgetFile.selectMember(
-        .init(user: member.user, log: member.log, join: member.join), normalLaunch: normalLaunch)
+        .init(user: member.user, log: member.log, join: member.join), practice: member.practice,
+        normalLaunch: normalLaunch)
     } else if allowsPush, let flow {
       changed = try? flow.selectWidgetWithoutLiveMembership(normalLaunch: normalLaunch)
     } else {
@@ -271,7 +280,7 @@ extension PushDevices {
         let member = binding.member
         let access = try WidgetCredentials.provision(
           device: binding.device, user: member.user, log: member.log, join: member.join,
-          endpoint: url.appending(path: "functions/v1/widget-summary"))
+          endpoint: url.appending(path: "functions/v1/widget-summary"), practice: member.practice)
         let digest = hex(Data(SHA256.hash(data: access.key)))
         try await database.rpc(
           "register_widget_key",

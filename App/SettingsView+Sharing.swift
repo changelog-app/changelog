@@ -67,9 +67,8 @@ extension SettingsView {
   private func syncSwitch(_ flow: CaregiverFlow) -> some View {
     let real = SyncPolicy.realDataEnabled
     let title: LocalizedStringKey = real ? "Sync with caregivers" : "Sync practice entries"
-    let enabled = real ? store.syncEnabled : flow.liveMembership != nil
-    let subtitle =
-      real ? (enabled ? "Turning off ends sharing" : "This iPhone only") : "Today stays private"
+    let enabled = flow.liveMembership != nil
+    let subtitle = real ? syncHint(flow) : "Today stays private"
     let canStart = flow.account.state == .signedOut || flow.account.state == .signedIn
     let confirmation = syncSetup.pending.map {
       CaregiversScreen.ExitConfirmation(
@@ -89,7 +88,7 @@ extension SettingsView {
       }
     }
     .toggleStyle(PebbleSwitchStyle(label: title))
-    .disabled((real && enabled) || !canStart || !flow.available || flow.busy)
+    .disabled(!canStart || !flow.available || flow.busy)
     .accessibilityHint(subtitle)
     .accessibilityIdentifier("settingsSyncSwitch")
     .onChange(of: flow.liveMembership) { syncSetup.resetExit() }
@@ -106,6 +105,16 @@ extension SettingsView {
       if let item = syncSetup.pending, let confirmation {
         EndSharingSheet(item: confirmation) { confirmOff(item, flow: flow) }
       }
+    }
+  }
+
+  private func syncHint(_ flow: CaregiverFlow) -> String {
+    switch flow.sharingPhase {
+    case .opening, .checkFailed: "Checking sharing…"
+    case .redeemedUnresolved: "Finish setup in Caregivers"
+    case .notEnrolled, .ended: "This iPhone only"
+    case .active:
+      flow.isOwner ? "Turning off ends sharing for everyone" : "Turn off to leave the log"
     }
   }
 
@@ -152,7 +161,7 @@ private struct EndSharingSheet: View {
           .font(.title2.bold())
           .multilineTextAlignment(.center)
           .accessibilityAddTraits(.isHeader)
-        SettingsTray(title: "Practice log") {
+        SettingsTray(title: SyncPolicy.realDataEnabled ? "Shared log" : "Practice log") {
           SettingsRow(
             title: "Everyone stops syncing", symbol: "person.2",
             subtitle: "The shared log won’t be deleted."

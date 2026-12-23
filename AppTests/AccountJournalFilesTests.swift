@@ -97,7 +97,8 @@ struct AccountJournalFilesTests {
     let confirmed = realURL.deletingLastPathComponent().appending(path: "confirmed-ids.json")
     try JSONEncoder().encode([event.id.uuidString]).write(to: confirmed)
     let clock = realURL.deletingLastPathComponent().appending(path: "sync-state.json")
-    #expect(manager.fileExists(atPath: clock.path))
+    let checkpoint = realURL.deletingLastPathComponent().appending(path: "live-real-test.json")
+    try manager.copyItem(at: clock, to: checkpoint)
     let upgrade = realURL.deletingLastPathComponent().appending(path: "v1-history-copy")
     try manager.copyItem(at: realURL, to: upgrade)
 
@@ -121,7 +122,7 @@ struct AccountJournalFilesTests {
     let erase = exit == .erase
     #expect((try CareWidgetFile.read(in: widget) == nil) == erase)
     #expect(store.entries.isEmpty == erase)
-    for url in [confirmed, clock] {
+    for url in [confirmed, clock, checkpoint] {
       #expect(manager.fileExists(atPath: url.path) == (exit == .cancel || exit == .failure))
     }
     #expect(manager.fileExists(atPath: upgrade.path) != erase)

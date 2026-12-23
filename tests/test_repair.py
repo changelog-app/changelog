@@ -340,7 +340,8 @@ class RepairTests(unittest.TestCase):
         self.assertIn("`Fixes #N` only if every criterion is delivered, otherwise `Part of #N`", posts[0])
         self.assertTrue(posts[0].endswith(f"no commits for this.\n\n<!-- factory-blocker-fix:v1:{HEAD}:batch_incomplete -->"))
         partial = mark | {"body": f"<!-- factory-admission-blocker:v1:{HEAD}:partial_delivery:596 -->"}
-        self.assertIn("delivers only part of the accepted plan for #596",
+        self.assertIn("didn't confirm that this pull request delivers every acceptance criterion of the accepted plan "
+                      "for #596",
                       self.worker["blocker_fix"]([partial], HEAD, 17))
         for forged in ({"user": {"id": 5}}, {"updated_at": "later"}, {"body": mark["body"].replace(HEAD, "b" * 40)}):
             self.assertIsNone(self.worker["blocker_fix"]([mark | forged], HEAD, 17), forged)
@@ -366,6 +367,16 @@ class RepairTests(unittest.TestCase):
                                api_pages=lambda path, runs=runs: paths.append(path) or [{"check_runs": runs}])
             self.assertEqual(self.worker["queue"](REPO, 7, HEAD), state)
         self.assertTrue(all(f"/commits/{group}/check-runs" in path for path in paths))
+        # #472 (coordinator 2026-12-23): admission judges a fresh removal first and may re-queue CI infra once.
+        failed = [check("ci-core", "success"), check("ci-ios-test", "failure"), gate]
+        marker = {"user": {"id": 41898282}, "body": f"Re-queued.\n\n<!-- factory-requeue-infra:v1:{HEAD}:2026-01-01T10:00:00Z -->"}
+        recent = (datetime.now(timezone.utc) - timedelta(minutes=3)).strftime("%Y-%m-%dT%H:%M:%SZ")
+        for when, notes, state in ((recent, [], "wait"), ("2026-01-01T10:00:00Z", [marker], "wait"),
+                                   ("2026-01-01T10:00:00Z", [], "failed")):
+            event["createdAt"] = when
+            self.worker.update(run=lambda *_: json.dumps(removed), api=lambda *_, notes=notes, **__: notes,
+                               api_pages=lambda path: [{"check_runs": failed}])
+            self.assertEqual(self.worker["queue"](REPO, 7, HEAD), state, when)
 
     def test_only_red_required_ci_queue_failure_or_conflict_authorizes_nudge(self):
         problem = self.worker["problem"]
@@ -375,9 +386,19 @@ class RepairTests(unittest.TestCase):
         self.assertEqual(problem(PR, [core], "clear"), self.worker["CONFLICT"])
         self.assertEqual(problem(PR, [], "failed"), self.worker["CONFLICT"])
         self.assertEqual(problem(clean, [], "failed"), self.worker["QUEUE"])
+        # #598: a real optional ci-ios-timer red gets the round too; unacquired (cancelled, #588) never does.
+        timer = core | {"name": "ci-ios-timer"}
+        self.assertEqual(problem(clean, [timer], "clear"), self.worker["CHECKS"])
         for runs, state in (([core | {"conclusion": "success"}], "clear"), ([core | {"app": {"id": 99}}], "clear"),
-                            ([core | {"head_sha": BASE}], "clear"), ([core], "wait")):
+                            ([core | {"head_sha": BASE}], "clear"), ([core], "wait"),
+                            ([timer | {"conclusion": "cancelled"}], "clear")):
             self.assertIsNone(problem(clean, runs, state))
+        notes = [{"annotation_level": "failure", "path": "QATour/FeedTimerTour.swift", "start_line": 91,
+                  "message": "XCTAssertTrue failed - Expected suspension after Home."}]
+        url = {"details_url": f"https://github.com/{REPO}/actions/runs/77/job/5"}
+        self.worker.update(api_pages=lambda _: [{"check_runs": [timer | url]}], api=lambda *_, **__: notes)
+        self.assertEqual(self.worker["detail"](REPO, HEAD, set()), "\n\nFailed: ci-ios-timer.\n- ci-ios-timer "
+                         "QATour/FeedTimerTour.swift:91: XCTAssertTrue failed - Expected suspension after Home.")
 
 
 class StopTests(unittest.TestCase):
@@ -398,11 +419,13 @@ class StopTests(unittest.TestCase):
     notes = ()
     existing = ()
     status = ()
+    events = ()
     infra_issues = ()
     infra_notes = ()
+    unblockers = ()
     log = ""
 
-    def run_stop(self, post, runs=None, jobs=None, main=(), head=HEAD, labels=(), state="blocked"):
+    def run_stop(self, post, runs=None, jobs=None, main=(), head=HEAD, labels=(), state="blocked", full=()):
         from scripts.factory import repair
         pr = PR | {"labels": [{"name": label} for label in labels], "created_at": "2026-01-01T00:00:00Z", "user": {"id": 198982749, "login": "Copilot"},
                    "mergeable_state": state,
@@ -417,10 +440,14 @@ class StopTests(unittest.TestCase):
                 return []
             if "labels=factory%3Aci-infra" in path:
                 return list(self.infra_issues)
+            if "labels=factory%3Aunblocker" in path:
+                return list(self.unblockers)
+            if "/actions/runs/88/jobs?" in path:
+                return {"total_count": 1, "jobs": [{"id": 9, "name": "ci-ios-screens", "conclusion": "failure"}]}
             if "/issues/300/comments?" in path:
                 return list(self.infra_notes)
             if "/actions/workflows/ci.yml/runs?" in path:
-                return {"workflow_runs": list(main)}
+                return {"workflow_runs": list(full if "event=workflow_dispatch" in path else main)}
             if "/actions/runs?" in path:
                 return {"workflow_runs": runs}
             if "/jobs?" in path:
@@ -433,6 +460,8 @@ class StopTests(unittest.TestCase):
                 return self.RED | {"run_attempt": int(path.rsplit("/", 1)[1])}
             if "/issues/7/comments?" in path:
                 return list(self.existing)
+            if "/issues/7/events?" in path:
+                return list(self.events) if "page=1&" in path else []
             if "/issues/84/comments?" in path:
                 return list(self.status)
             if path.endswith("/pulls/7"):
@@ -507,6 +536,46 @@ class StopTests(unittest.TestCase):
                                   {"body": f"<!-- factory-ci-round:v1:7:{HEAD}:2 -->"})])
         self.assertEqual(out, f'checked=[[7,"{HEAD}"]]\n')
 
+    def test_main_failure_holds_without_rerun_or_round_until_its_fix_merges(self):
+        # #552, #553 2026-12-22 (coordinator 2026-12-23): both stalled on `main`'s own failure; Copilot can't fix it.
+        from scripts.factory import canary
+        sha = "d" * 40
+        idea = {"number": 640, "user": {"id": canary.APP_ID, "login": canary.APP_LOGIN, "type": "Bot"},
+                "labels": [{"name": canary.UNBLOCKER}], "title": canary.red_title(sha, ["ci-ios-screens"]),
+                "body": canary.red_body(sha, 88, ["ci-ios-screens"])}
+        title = "QuickLogScreenshotTests.testSyntheticWidgets"
+        def note(t, message="XCTAssertTrue failed"):
+            return {"annotation_level": "failure", "title": t, "message": message}
+        fast = {"annotation_level": "failure", "message": "Fast fail: ci-ios-test failed first; this shard stopped."}
+        jobs = [{"id": 2, "name": "ci-ios-test", "conclusion": "failure", "runner_name": "r2",
+                 "steps": [{"name": "Build and test simulator", "conclusion": "failure"}]},
+                {"id": 3, "name": "ci-ios-screens", "conclusion": "failure", "runner_name": "r3",
+                 "steps": [{"name": "Build and test simulator", "conclusion": "failure"}]}, self.GATE]
+        self.unblockers = [idea]
+        posts = []
+        def post(path, method, body):
+            posts.append((path, body["body"]))
+        self.notes = {2: [note(title)], 3: [fast], 9: [note(title), note("Other.test")]}
+        out, _ = self.run_stop(post, jobs=jobs)
+        self.assertEqual(out, f'checked=[[7,"{HEAD}","shared"]]\n')
+        marker = f"<!-- factory-ci-shared:v1:7:{HEAD}:640 -->"
+        self.assertEqual([p[0] for p in posts], [f"repos/{REPO}/issues/7/comments"])  # No re-run, no round.
+        self.assertTrue(posts[0][1].startswith("CI red with the same failure as `main` (fix idea #640)"))
+        self.assertTrue(posts[0][1].endswith(marker))
+        self.existing = [{"user": {"id": 41898282}, "body": posts[0][1], "created_at": "t", "updated_at": "t"}]
+        posts.clear()
+        self.run_stop(post, jobs=jobs)
+        self.assertEqual(posts, [])  # One note per head.
+        # Its own failure too, or an untitled one, or no open fix idea → a normal red round.
+        for notes, ideas in (({2: [note(title), note("Mine.test")], 3: [fast], 9: [note(title)]}, [idea]),
+                             ({2: [{"annotation_level": "failure", "message": "exit code 65"}], 3: [fast], 9: []}, [idea]),
+                             ({2: [note(title)], 3: [fast], 9: [note(title)]}, [])):
+            self.notes, self.unblockers, self.existing = notes, ideas, []
+            posts.clear()
+            out, _ = self.run_stop(post, jobs=jobs)
+            self.assertEqual(out, f'checked=[[7,"{HEAD}"]]\n')
+            self.assertEqual(posts, [(f"repos/{REPO}/issues/7/comments", f"<!-- factory-ci-round:v1:7:{HEAD}:1 -->")])
+
     def test_known_flake_reruns_once_instead_of_copilot_and_unknown_test_failure_is_a_round(self):
         # #414 line: TodayLayoutEvidence.swift:131 failed 7 first attempts (40 min) in 24 h.
         self.status = [{"user": {"id": 41898282}, "created_at": "t", "updated_at": "t", "body": (
@@ -574,6 +643,59 @@ class StopTests(unittest.TestCase):
         # A required shard starved beside it still re-runs.
         self.run_stop(lambda path, method, body: posts.append((path, body)), jobs=[*self.STARVED, timer])
         self.assertEqual(posts[0], (f"repos/{REPO}/actions/runs/5/rerun-failed-jobs", {}))
+
+    def test_starved_full_suite_dispatch_reruns_its_unacquired_shard_like_a_push(self):
+        # Coordinator 2026-12-23: full suite 51289394163 at 9df0b46e, screens green, ci-ios-test never got a runner;
+        # nothing re-ran it and dispatch_full kept it as the baseline. Re-run it; never a fresh suite.
+        full = self.RED | {"id": 9, "event": "workflow_dispatch", "head_branch": "main", "pull_requests": [],
+                           "display_title": "CI full suite"}
+        green = self.RED | {"conclusion": "success"}
+        starved = [{"name": "ci-ios-screens", "conclusion": "success", "runner_name": "r", "steps": [{}]},
+                   {"name": "ci-ios-test", "conclusion": "cancelled", "runner_name": "", "steps": []},
+                   {"name": "ci-ios", "conclusion": "failure", "runner_name": "r", "steps": [{}]}]
+        posts = []
+        def stop(**kw):
+            posts.clear()
+            self.run_stop(lambda path, method, body: posts.append((path, body)), runs=[green], **kw)
+            return posts
+        self.assertEqual(stop(jobs=starved, full=[full])[0], (f"repos/{REPO}/actions/runs/9/rerun-failed-jobs", {}))
+        self.assertIn(f"<!-- factory-ci-rerun:v1:main-full:{HEAD}:1 -->", posts[1][1]["body"])
+        self.assertTrue(posts[1][1]["body"].startswith("Re-ran main full suite CI at"))
+        recent = (datetime.now(timezone.utc) - timedelta(minutes=3)).strftime("%Y-%m-%dT%H:%M:%SZ")
+        for change in ({"jobs": self.FAILED, "full": [full]},                                  # Real failure.
+                       {"jobs": starved, "full": [full | {"status": "in_progress"}]},          # Still running.
+                       {"jobs": starved, "full": [full | {"run_attempt": 2, "run_started_at": recent}]},  # Retried.
+                       {"jobs": starved, "full": [full | {"display_title": "CI"}]}):          # Nightly, not full.
+            with self.subTest(change=change):
+                self.assertFalse([p for p in stop(**change) if "rerun" in p[0] or "/84/" in p[0]])
+        # A newer full suite supersedes: only the newest is ever re-run.
+        newer = full | {"id": 10, "status": "in_progress"}
+        self.assertFalse([p for p in stop(jobs=starved, full=[newer, full]) if "rerun" in p[0]])
+        spent = full | {"run_attempt": 14, "created_at": LONG_AGO, "run_started_at": recent}
+        self.assertEqual([p[0] for p in stop(jobs=starved, full=[spent])], [f"repos/{REPO}/issues/84/comments"])
+        self.assertTrue(posts[0][1]["body"].startswith("main full suite CI at"))
+
+    def test_parked_recovery_head_still_gets_its_starved_jobs_rerun(self):
+        # Coordinator 2026-12-23: #605 parked at a546caa9; recovery push 6bcf8288's screens shard never got a
+        # runner, parked PRs were never re-run, so it could never go green and unpark.
+        parked = {"event": "labeled", "label": {"name": "factory:parked"}, "created_at": LONG_AGO}
+        posts = []
+        def stop(labels=("factory:parked",), jobs=None, events=(parked,)):
+            posts.clear()
+            self.events = events
+            self.run_stop(lambda path, method, body: posts.append((path, body)), jobs=jobs or self.STARVED,
+                          labels=labels)
+            return posts
+        self.assertEqual([p[0] for p in stop()], [f"repos/{REPO}/actions/runs/5/rerun-failed-jobs",
+                                                  f"repos/{REPO}/issues/7/comments"])
+        self.assertEqual(posts[1][1]["body"], "CI never got a runner. Re-ran failed jobs (retry 1).")
+        later = parked | {"created_at": datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")}
+        for change in ({"events": (later,)},                                    # Run predates the park.
+                       {"labels": ("factory:parked", "factory:halt")},          # Halted.
+                       {"jobs": self.FAILED},                                   # Real failure: no round.
+                       {"events": ()}):                                         # No park event found.
+            with self.subTest(change=change):
+                self.assertEqual(stop(**change), [])
 
     def test_starved_main_push_reruns_for_6_h_and_never_a_real_failure(self):
         # Main runs 49552932325, 49555048635: macOS jobs never acquired a runner, testflight skipped.

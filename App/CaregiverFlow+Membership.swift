@@ -70,21 +70,18 @@ extension CaregiverFlow {
       let conflicts: Int?
       do {
         try await journal.checkJoinHistory(
-          logID: record.logID, joinID: record.joinID, summary: record.summary)
+          logID: record.logID, joinID: record.joinID, summary: record.summary,
+          scope: self.binding(scope, record).scope)
         try self.check(scope)
         let status = try await scope.client.membership(logID: record.logID)
         guard status == .active || status == .owner else { throw MembershipError.forbidden }
         try self.check(scope)
         self.isOwner = status == .owner
-        self.membershipFailure = nil
-        record.choice = choice
-        try scope.file.write(record)
-        self.record = record
-        self.page = .resuming(choice)
+        try self.saveChoice(choice, record: &record, scope: scope)
         let lines = try await self.joinLines(scope, record, journal)
         conflicts = try await journal.finishJoin(
           logID: record.logID, joinID: record.joinID, choice: choice, summary: record.summary,
-          lines: lines)
+          lines: lines, scope: self.binding(scope, record).scope)
       } catch let change as JoinHistoryChanged {
         try self.requestChoice(scope, record, change.latest)
         return
@@ -105,6 +102,16 @@ extension CaregiverFlow {
       }
       try await self.refreshRoster(scope, record)
     }
+  }
+
+  private func saveChoice(
+    _ choice: JoinChoice, record: inout CaregiverMembershipRecord, scope: Scope
+  ) throws {
+    membershipFailure = nil
+    record.choice = choice
+    try scope.file.write(record)
+    self.record = record
+    page = .resuming(choice)
   }
 }
 
@@ -173,7 +180,7 @@ extension CaregiverFlow {
     try check(scope)
     page = .opening
     try marked.get()
-    try await selectedJournal().clearSyncState(SyncScope(accountID: scope.user, logID: old.logID))
+    try await selectedJournal().clearSyncState(binding(scope, old).scope)
     try check(scope)
     if try scope.file.read() != nil { try scope.file.clear() }
     reset()
@@ -191,7 +198,7 @@ extension CaregiverFlow {
     membershipFailure = nil
     isOwner = status == .owner
     switch status {
-    case .owner where record.wasOwner == true:
+    case .owner where record.wasOwner == true && !SyncPolicy.realDataEnabled:
       enableSync(scope, record)
       page = .owner
     case .pending:

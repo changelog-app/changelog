@@ -51,7 +51,7 @@ extension JoinChoice {
     switch self {
     case .add:
       SyncPolicy.realDataEnabled
-        ? "Share these entries with your partner."
+        ? "Share with your partner. Entries you already removed stay on this iPhone."
         : "Keep samples in your practice timeline. Earlier samples stay local."
     case .archive:
       "Keep for export only. These won’t appear in the timeline."

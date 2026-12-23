@@ -3,6 +3,7 @@ import XCTest
 extension QATourTests {
   @MainActor
   func caregivers(at mode: Mode) {
+    realJournalSharing(at: mode)
     sharingStatus(at: mode)
     syncStatus(at: mode)
     if mode != .ax5 { sharingExits(at: mode) }

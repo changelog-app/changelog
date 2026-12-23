@@ -1,8 +1,11 @@
-"""Hourly org Project sync (`factory-project.yml`): flow facts from `flow.py` into the Project "Development".
+"""Org Project sync (`factory-project.yml`): flow facts from `flow.py` into the Project "Development".
 
-Reads issues, PRs and Actions with the factory App token and writes only Project items, field values, fields and
-views. The Project is the state: finished items are skipped, so a normal hour costs tens of reads. History backfills
-newest first, `FLOW_CAP` items per run. Logs counts only."""
+Modes (`FLOW_MODE`). `update` (`project_update.py`): rows whose stage inputs changed since the last successful run
+started, dispatched by the controller after a wake. `full` (here, manual): open and recently changed rows plus
+history, CI rounds, Mac minutes and TestFlight. `daily` (cron or the controller fallback): `full` unless a full run
+already succeeded since the daily anchor (`project_wake.daily_done`). Reads issues, PRs and Actions with the factory App
+token and writes only Project items, field values, fields and views. History backfills newest first, `FLOW_CAP` items
+per run. Logs counts only."""
 
 from datetime import date, datetime, timedelta, timezone
 import json
@@ -12,7 +15,7 @@ import re
 import sys
 import time
 
-from . import flow, flow_fetch
+from . import flow, flow_fetch, project_wake
 from .watchdog import GitHubOperationError, command
 
 TITLE = "Development"
@@ -36,7 +39,8 @@ RENAMED = {"Factory PR": "Off-factory PR"}
 HISTORY_SHARE = 0.25
 METRICS = ("CI rounds", "Red rounds", "Mac minutes", "On TestFlight", "TestFlight build")
 SUMMARY = os.environ.get("GITHUB_STEP_SUMMARY")
-RECENT = timedelta(hours=3)
+# Terminal rows changed within a day plus slack: the daily full run reconciles what updates missed.
+RECENT = timedelta(hours=26)
 UPLOAD_WAIT = timedelta(hours=48)
 DAY = re.compile(r"\A\d{4}-\d{2}-\d{2}\Z")
 BATCH = 20
@@ -171,34 +175,40 @@ def ensure_views(org, project, fields):
             print(f"::warning::Project view not set: {view['name']}: {error}")
 
 
-ITEMS_QUERY = (
-    "query($p:ID!,$a:String){node(id:$p){... on ProjectV2{items(first:100,after:$a){pageInfo{hasNextPage endCursor}"
-    "nodes{id content{... on Issue{number repository{nameWithOwner}} ... on PullRequest{number repository{nameWithOwner}}}"
+FIELD_VALUES = (
     "fieldValues(first:40){nodes{"
     "... on ProjectV2ItemFieldSingleSelectValue{name field{... on ProjectV2FieldCommon{name}}}"
     "... on ProjectV2ItemFieldDateValue{date field{... on ProjectV2FieldCommon{name}}}"
     "... on ProjectV2ItemFieldNumberValue{number field{... on ProjectV2FieldCommon{name}}}"
     "... on ProjectV2ItemFieldTextValue{text field{... on ProjectV2FieldCommon{name}}}"
     "... on ProjectV2ItemFieldIterationValue{iterationId field{... on ProjectV2FieldCommon{name}}}"
-    "}}}}}}}")
+    "}}")
+ITEMS_QUERY = (
+    "query($p:ID!,$a:String){node(id:$p){... on ProjectV2{items(first:100,after:$a){pageInfo{hasNextPage endCursor}"
+    "nodes{id content{... on Issue{number repository{nameWithOwner}} ... on PullRequest{number repository{nameWithOwner}}}"
+    + FIELD_VALUES + "}}}}}")
+
+
+def row_values(node):
+    """{field: value} of one Project item for the fields this sync owns."""
+    ours, values = {name for name, _, _ in FIELDS}, {}
+    for v in node["fieldValues"]["nodes"]:
+        name = ((v or {}).get("field") or {}).get("name")
+        if name in ours:
+            values[name] = next(v[k] for k in ("name", "date", "number", "text", "iterationId") if k in v)
+    return values
 
 
 def project_items(pid, repo):
     """{number: {"id": item id, "values": {field: value}}} for this repository's items."""
     out, after = {}, None
-    ours = {name for name, _, _ in FIELDS}
     while True:
         page = graphql(ITEMS_QUERY, p=pid, a=after)["node"]["items"]
         for node in page["nodes"]:
             content = node.get("content") or {}
             if (content.get("repository") or {}).get("nameWithOwner") != repo:
                 continue
-            values = {}
-            for v in node["fieldValues"]["nodes"]:
-                name = ((v or {}).get("field") or {}).get("name")
-                if name in ours:
-                    values[name] = next(v[k] for k in ("name", "date", "number", "text", "iterationId") if k in v)
-            out[content["number"]] = {"id": node["id"], "values": values}
+            out[content["number"]] = {"id": node["id"], "values": row_values(node)}
         if not page["pageInfo"]["hasNextPage"]:
             return out
         after = page["pageInfo"]["endCursor"]
@@ -417,7 +427,7 @@ def sync(repo, now, cap, budget):
         added, writes = added + len(new), writes + len(ops)
     left = [n for n in backlog if n not in set(done)]
     oldest = min(left, key=lambda n: known[n]["created"], default=None)
-    report([("Project", f"#{project['number']}"), ("Checked", len(done)), ("Selected", len(todo)),
+    report([("Mode", "full"), ("Project", f"#{project['number']}"), ("Checked", len(done)), ("Selected", len(todo)),
             ("Left", len(left)), ("Added", added), ("Archived", archived), ("Field writes", writes),
             ("Read attempts", f"{source.calls} of {budget}"), ("Unread runs", len(unread)),
             ("Oldest pending", f"#{oldest} filed {known[oldest]['created'][:10]}" if oldest else "none"),
@@ -427,11 +437,20 @@ def sync(repo, now, cap, budget):
 
 
 def main():
-    cap = int(os.environ.get("FLOW_CAP") or 80)
-    budget = int(os.environ.get("FLOW_BUDGET") or 2500)
-    if not 1 <= cap <= 1000 or not 100 <= budget <= 4000:
+    mode = os.environ.get("FLOW_MODE") or "full"
+    cap = int(os.environ.get("FLOW_CAP") or 300)
+    budget = int(os.environ.get("FLOW_BUDGET") or (800 if mode == "update" else 2500))
+    if mode not in ("full", "daily", "update") or not 1 <= cap <= 1000 or not 100 <= budget <= 4000:
         raise ValueError("Invalid limits")
-    sync(os.environ["GH_REPO"], datetime.now(timezone.utc).replace(microsecond=0), cap, budget)
+    repo, now = os.environ["GH_REPO"], datetime.now(timezone.utc).replace(microsecond=0)
+    if mode == "update":
+        from . import project_update
+        project_update.update(repo, now, budget)
+    elif mode == "daily" and project_wake.daily_done(project_wake.sync_runs(flow_fetch.Source(repo).get, repo, now), now):
+        # Cron and the controller fallback can both start one; the second finds the first and stops.
+        report([("Mode", "daily"), ("Full run", "already done since the daily anchor")])
+    else:
+        sync(repo, now, cap, budget)
 
 
 if __name__ == "__main__":

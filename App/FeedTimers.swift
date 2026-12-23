@@ -3,6 +3,35 @@ import Core
 import Foundation
 import Synchronization
 
+extension PracticeLiveSync {
+  @discardableResult
+  func addPracticeEntry() async -> String? {
+    await appendPractice(.diaper(.wet))
+  }
+
+  @discardableResult
+  func addPracticeTimer(_ kind: CareEvent.Kind) async -> String? {
+    switch kind {
+    case .nursingStart, .nursingStop, .stopUndone: await appendPractice(kind)
+    default: nil
+    }
+  }
+
+  static func practiceSaveMessage(
+    for kind: CareEvent.Kind, timer: FeedTimers.StartResult? = nil
+  ) -> String? {
+    let saved: String? =
+      switch kind {
+      case .diaper(.wet): "Wet diaper saved on this iPhone."
+      case .nursingStart: "Practice feed started."
+      case .nursingStop: "Practice feed stopped."
+      case .stopUndone: "Practice feed resumed."
+      default: nil
+      }
+    return saved.map { saved in timer.map { "\(saved) \($0.practiceNote)" } ?? saved }
+  }
+}
+
 enum FeedTimers {
   typealias Timer = Activity<FeedTimerAttributes>
   private static let tail = Mutex<Task<Void, Never>?>(nil)
@@ -44,13 +73,14 @@ enum FeedTimers {
   }
 
   static func reconcile(
-    _ events: [CareEvent], practiceAuthor: UUID? = nil, localStart: UUID? = nil
+    _ events: [CareEvent], practiceAuthor: UUID? = nil, localStart: UUID? = nil,
+    merged: Bool = false, realAuthor: UUID? = nil
   ) {
     enqueue {
-      let projection = FeedTimerPlan.Projection(events)
+      let projection = FeedTimerPlan.Projection(events, realAuthor: realAuthor)
       let timers = oldestObservedFirst()
       let plan = makePlan(
-        projection, timers: timers, practiceAuthor: practiceAuthor, localStart: localStart)
+        projection, timers, practiceAuthor, localStart, merged: merged)
       let byID = Dictionary(uniqueKeysWithValues: timers.map { ($0.id, $0) })
       let removed = Set(plan.end)
       let retained = Set(
@@ -107,8 +137,8 @@ enum FeedTimers {
   }
 
   private static func makePlan(
-    _ projection: FeedTimerPlan.Projection, timers: [Timer], practiceAuthor: UUID?,
-    localStart: UUID?
+    _ projection: FeedTimerPlan.Projection, _ timers: [Timer], _ practiceAuthor: UUID?,
+    _ localStart: UUID?, merged: Bool
   ) -> FeedTimerPlan {
     let existing = timers.map {
       FeedTimerPlan.Existing(
@@ -116,7 +146,7 @@ enum FeedTimers {
         staleDate: $0.content.staleDate)
     }
     let requested = pending.withLock { waiting -> Set<UUID> in
-      guard let practiceAuthor else { return [] }
+      guard let practiceAuthor else { return Set([localStart].compactMap { $0 }) }
       if let localStart { waiting[practiceAuthor, default: []].insert(localStart) }
       waiting[practiceAuthor]?.subtract(projection.closed)
       return waiting[practiceAuthor] ?? []
@@ -125,7 +155,7 @@ enum FeedTimers {
       projection: projection, existing: existing, practiceAuthor: practiceAuthor,
       localStarts: requested,
       replace: localStart.flatMap { projection.reopened.contains($0) ? $0 : nil },
-      now: .now)
+      now: .now, sharedReal: practiceAuthor == nil && SyncPolicy.realDataEnabled, merged: merged)
   }
 
   private static func oldestObservedFirst() -> [Timer] {
