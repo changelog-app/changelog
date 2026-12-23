@@ -134,7 +134,7 @@ private struct CareHomeFace: View {
         diaper, glyph: "glyph-diaper", active: false,
         detail: showDetailLine ? diaperDetail ?? "" : nil
       )
-      .accessibilityElement(children: .ignore).accessibilityLabel(diaperSpeech)
+      .accessibilityElement(children: .ignore).accessibilityLabel(prefix + diaperSpeech)
       .accessibilitySortPriority(1)
     }
     .privacySensitive()
