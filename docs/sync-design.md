@@ -235,7 +235,11 @@ legacy `null` shows no attribution. "By" means who logged it.
   Add merges by event ID. Earlier practice samples stay local. Archive keeps
   a copy for export on this iPhone, outside the timeline and upload source.
   Hide empty archives from export. Later entries stay in the timeline.
-- Delete one entry: correction with `replacement: null`. Payload remains in
+- Create and Add: keep entries removed before sharing local, including their
+  corrections and later undo ([#524 choice A](https://github.com/changelog-app/changelog/issues/524#issuecomment-7973166569)).
+  Store excluded IDs with the receipt, not the disposable checkpoint.
+  Earlier enrollments’ attributed entries stay local unless already on this log.
+- Delete one shared entry: correction with `replacement: null`. Payload remains in
   journals, device backups and the server (`events` is append-only).
 - Leave (non-owner) or remove a caregiver (owner): delete the non-owner’s
   membership. This deletes all their recovery nonces and `devices` for that
@@ -355,7 +359,9 @@ Clients insert only `log_id` and `line`. The server sets `created_by` and `creat
 `events` BEFORE INSERT trigger (`security definer`): parse `line::jsonb`; require
 `v = 2`, `id` and `type` present; set `id`, `type`, `at_ms`, `by_caregiver`,
 `hlc_w`, `hlc_c` from it; reject if `by` isn't the caller's `caregiver_id` in an
-active membership of `log_id`. No UPDATE or DELETE on `events` for clients.
+active membership of `log_id`. Real logs also accept explicit `by: null`
+from active members for unattributed history. Keep `created_by = auth.uid()`.
+Real entries older than 24 hours enqueue no push. No UPDATE or DELETE on `events` for clients.
 
 ## 7. Row-level security
 

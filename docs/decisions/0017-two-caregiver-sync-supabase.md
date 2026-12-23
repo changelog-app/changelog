@@ -41,6 +41,13 @@ relay. "Saved" still means saved on this iPhone. Sync is off by default, and rea
 entries upload only after the owner reports the trial passed. Design:
 [`docs/sync-design.md`](../sync-design.md).
 
+## Amendment: removed entries, 2026-12-23
+
+[#524 choice A](https://github.com/changelog-app/changelog/issues/524#issuecomment-7973166569):
+entries removed before sharing stay on this iPhone and in its backups.
+Exclude their originals and corrections from upload, including later undo.
+The shared replica may therefore omit parts of local history.
+
 ## Amendment: instant join, 2026-12-20
 
 [#79 choice B](https://github.com/changelog-app/changelog/issues/79#issuecomment-7884318729):

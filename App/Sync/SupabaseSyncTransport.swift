@@ -8,7 +8,7 @@ import Supabase
 
 extension SupabaseSyncTransport {
   private func endpoint(_ database: PostgrestClient) -> PostgrestMembership {
-    PostgrestMembership(database: database, caller: scope.accountID, practice: true)
+    PostgrestMembership(database: database, caller: scope.accountID, practice: scope.practice)
   }
 
   func membership(logID: UUID) async throws -> MembershipStatus {
@@ -127,7 +127,9 @@ struct SupabaseSyncTransport: LiveSyncTransport {
   private func authenticated<T>(
     scope requested: SyncScope, _ body: (PostgrestClient) async throws -> T
   ) async throws -> T {
-    guard requested == scope else { throw SyncFailure.unauthorized }
+    guard requested == scope, scope.practice == !SyncPolicy.realDataEnabled else {
+      throw SyncFailure.unauthorized
+    }
     do {
       try checkAccount()
       let pinned = try await database()
@@ -161,7 +163,7 @@ struct SupabaseSyncTransport: LiveSyncTransport {
     )
     .eq("user_id", value: scope.accountID).eq("log_id", value: scope.logID)
     .eq("caregiver_id", value: caregiverID).eq("status", value: "active")
-    .eq("logs.practice", value: true).execute().value
+    .eq("logs.practice", value: scope.practice).execute().value
     guard !rows.isEmpty else { throw SyncFailure.unauthorized }
     guard rows.count == 1, rows.first?.caregiverID == caregiverID else {
       throw SyncFailure.invalidResponse

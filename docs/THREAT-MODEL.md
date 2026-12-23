@@ -139,7 +139,7 @@ proof of enforcement.
 
 ### Journal sync (real entries disabled)
 
-- `SyncPolicy.realDataEnabled` is false. Only Debug launches with
+- `SyncPolicy.realDataEnabled` is false in Release. Only Debug launches with
   `-syncPractice fake` connect a separate practice journal to an in-memory
   transport ([owner choice A](https://github.com/changelog-app/changelog/issues/280#issuecomment-7751068927)).
   That demo never sends entries to the network or widget snapshot. In a
@@ -148,7 +148,11 @@ proof of enforcement.
   The signed-in account and log scope uploads, callbacks and catch-up.
   Diagnostics contains counts, times and error codes, never entries or tokens.
   Siri still uses the local journal.
-- A locked phone can read its practice enrollment and device binding after
+- [Real-journal QA](sync-rollout.md#real-journal-gate-524) uses isolated synthetic data.
+  Practice membership cannot start real sync. Require a completed receipt for
+  this account, log and enrollment. Keep pre-sharing removals in local history
+  and backups only. Sign-out clears checkpoints, not the receipt or exclusions.
+- A locked phone can read its enrollment and device binding after
   the first unlock. Both are excluded from backup. The binding stores IDs,
   not the APNs token. The separate practice snapshot binds its dates and pending-upload
   flag to the enrolled account, log and join. A different enrollment cannot reuse it.
@@ -175,11 +179,11 @@ proof of enforcement.
   channel identifiers and timer times. The start alert says “Timer started.”
   No sound, side, name, amount, kind or note travels in the payload. Someone
   looking at the Lock Screen or Dynamic Island may see elapsed time and the kind
-  from the local timer cache. Only enrolled practice nursing sessions upload
+  from the local timer cache. Only enrolled nursing sessions upload
   activity tokens. Pumping and private-journal timers keep their tokens on the phone.
 - `widget-summary` accepts a device secret instead of a user JWT. A copied
   key can read the last feed, last diaper, nursing start and summary update
-  times for one active practice membership. It cannot read entries or write.
+  times for one active membership. It cannot read entries or write.
   Keep the random 32-byte key in shared Keychain storage; register only its
   SHA-256 digest. Check membership on each read. Deleting the device revokes
   its key and push tokens. Never cache the response or log the credential.
@@ -198,7 +202,7 @@ proof of enforcement.
   entries already on a phone. Deleting the shared log also leaves those copies.
   Owner Off stops all devices and expires unused invites. The server retains the
   log and events until the owner deletes that log or their account. Only the
-  owner can list and delete ended practice logs. A failed request alone never
+  owner can list and delete ended logs in the selected scope. A failed request alone never
   proves access ended. Recheck membership under the same account before clearing it.
   Erase this iPhone affects only this phone, not earlier backups or exports.
 

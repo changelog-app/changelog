@@ -183,14 +183,19 @@ struct SnapshotPublisher: Sendable {
     enqueue { writeSnapshot(summary, generatedAt: generatedAt) }
   }
 
-  func publishTimers(_ events: [CareEvent]) {
+  func publishTimers(_ events: [CareEvent], localWrite: CareEvent? = nil) {
     guard enabled else { return }
     #if DEBUG && targetEnvironment(simulator)
       // In-app screenshot tours exercise journal timers without SpringBoard consent UI.
       if ProcessInfo.processInfo.arguments.contains("-qaInAppTimersOnly") { return }
     #endif
     gate.activeErases.withLock { count in
-      if count == 0 { FeedTimers.reconcile(events) }
+      if count == 0 {
+        let start = localWrite.flatMap {
+          FeedTimerPlan.Projection.localStart(after: $0, in: events)
+        }
+        FeedTimers.reconcile(events, localStart: SyncPolicy.realDataEnabled ? start : nil)
+      }
     }
   }
 
@@ -228,13 +233,14 @@ enum CareLog {
 
   static func saveBottle(
     amount: Volume?, milk: MilkType?, at date: Date = Date(), journal: isolated Journal,
-    publisher: SnapshotPublisher = .live,
+    publisher: SnapshotPublisher = .live, author: UUID? = nil,
     protectedDataAvailable: @MainActor @Sendable () -> Bool = CareLog.protectedDataAvailable
   ) async -> CommitResult {
     do {
       try CareJournal.prepareForEdits(journal)
       let choice = try milk ?? Core.Summary(events: journal.load()).lastMilkType
-      try journal.append(CareEvent(date: date, kind: .bottle(amount: amount, milk: choice)))
+      try journal.append(
+        CareEvent(date: date, kind: .bottle(amount: amount, milk: choice), by: author))
       _ = try? load(journal: journal, publisher: publisher)
       return .saved
     } catch {
@@ -246,22 +252,24 @@ enum CareLog {
 
   static func stopObserved(
     nursingID: UUID?, pumpID: UUID?, at date: Date, journal: isolated Journal,
-    publisher: SnapshotPublisher
+    publisher: SnapshotPublisher, author: UUID? = nil
   ) throws -> [CareEvent] {
     try CareJournal.prepareForEdits(journal)
-    let stops = try journal.stopObserved(nursingID: nursingID, pumpID: pumpID, at: date)
+    let stops = try journal.stopObserved(
+      nursingID: nursingID, pumpID: pumpID, at: date, author: author)
     if !stops.isEmpty { _ = try? load(journal: journal, publisher: publisher) }
     return stops
   }
 
   // Enqueue in journal order so a later shortcut save cannot be overwritten.
   static func load(
-    journal: isolated Journal, recovering event: CareEvent? = nil, publisher: SnapshotPublisher?
+    journal: isolated Journal, recovering event: CareEvent? = nil, publisher: SnapshotPublisher?,
+    localWrite: CareEvent? = nil
   ) throws -> [CareEvent] {
     let events = try journal.load(recovering: event)
     if event.map(events.contains) ?? true {
       publisher?.publish(events)
-      if journal === CareJournal.shared { publisher?.publishTimers(events) }
+      if journal === CareJournal.shared { publisher?.publishTimers(events, localWrite: localWrite) }
     }
     return events
   }
@@ -285,7 +293,7 @@ enum CareLog {
         if case .alreadyStopped(let author, let end) = outcome {
           return .alreadyStopped(by: author, at: end)
         }
-        _ = try? load(journal: journal, publisher: publisher)
+        _ = try? load(journal: journal, publisher: publisher, localWrite: event)
         return .saved
       } catch JournalError.invalidCorrection(let reason) {
         return .invalidEntry(reason)

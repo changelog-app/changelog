@@ -32,6 +32,15 @@ struct ChangelogApp: App {
 
   init() {
     try? AccountJournalFiles.removeLegacyNursingFlag(in: AccountJournalFiles.appGroupDefaults)
+    ShortcutEnvironment.resolveSharing = {
+      let runtime = PracticePushRuntime.shared
+      guard runtime.store.journal === CareJournal.shared, let flow = runtime.flow else {
+        return nil
+      }
+      try? await flow.restoreForPush()
+      runtime.store.live = runtime.live
+      return runtime.store
+    }
   }
 
   var body: some Scene {

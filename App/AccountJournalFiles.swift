@@ -70,15 +70,6 @@ struct AccountJournalFiles: Sendable {
 
   private func cleanPractice(erase: Bool, journal: isolated Journal) throws {
     try cleanFolder("MembershipPracticeJournal", erase: erase)
-    if !erase {
-      let folder = directory.appending(
-        path: "MembershipPracticeJournal", directoryHint: .isDirectory)
-      guard FileManager.default.fileExists(atPath: folder.path) else { return }
-      for name in try FileManager.default.contentsOfDirectory(atPath: folder.path)
-      where name.hasPrefix("live-") && name.hasSuffix(".json") {
-        try removeIfPresent(folder.appending(path: name))
-      }
-    }
   }
 
   private func cleanFolder(_ folder: String, erase: Bool) throws {
@@ -97,6 +88,10 @@ struct AccountJournalFiles: Sendable {
       // Keep local write receipts with the journal so signing back in cannot repeat an archive.
       for sidecar in ["sync-state.json", "confirmed-ids.json"] {
         try removeIfPresent(location.appending(path: sidecar))
+      }
+      for name in try FileManager.default.contentsOfDirectory(atPath: location.path)
+      where name.hasPrefix("live-") && name.hasSuffix(".json") {
+        try removeIfPresent(location.appending(path: name))
       }
     }
   }

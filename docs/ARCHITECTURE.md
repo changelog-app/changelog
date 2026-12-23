@@ -4,7 +4,7 @@ Quick log, Timeline, Growth, imports and Siri use one app-private journal. Widge
 Quick log sends explicit starts, stops and diapers to the app process. The app checks
 real mode, resolves open sessions by kind and uses the same verified commit as Siri.
 Publication reloads widgets. Bottle requests the Today sheet.
-Caregiver sync ([ADR 0017](decisions/0017-two-caregiver-sync-supabase.md), [design](sync-design.md)) connects only the membership practice journal to Supabase. The debug demo uses an in-memory transport.
+In Release, caregiver sync ([ADR 0017](decisions/0017-two-caregiver-sync-supabase.md), [design](sync-design.md)) connects only the membership practice journal to Supabase. The debug demo uses an in-memory transport.
 CodeQL default setup covers actions, python and ruby. Swift: CI job `build`
 nightly on main tip (owner 2026-12-18 Mac budget; `macos-26` + Xcode 26.6: CodeQL can't trace Xcode 27 or analyze Swift 6.4,
 GitHub 2026-10-19; it builds the iOS 27 target on the 26 SDK, so iOS 27-only APIs sit
@@ -110,7 +110,7 @@ prevents later imports or sync deliveries from being rewritten on relaunch.
 Notes never enter Siri replies or widget snapshots.
 Debug launch argument `-syncPractice fake` selects a separate, seeded
 `PracticeJournal/events.jsonl`. `SyncSession` owns the journal and transport;
-the real journal has no transport. The in-memory demo never publishes widget snapshots.
+the demo never publishes widget snapshots.
 In demo mode, Care times shows “Practice” without reading either journal’s snapshot.
 On upgrade, open the app once to select the journal. A missing or unreadable selection
 never authorizes a real snapshot read.
@@ -122,6 +122,10 @@ caregiver who finishes joining can log a synthetic practice entry. Foreground
 sync subscribes to inserts, catches up missed pages and uploads pending lines.
 `CaregiverFlow` pairs membership and in-memory roster with `PracticeLiveSync`
 diagnostics. Account, log and enrollment must match.
+The [Debug real-journal gate](sync-rollout.md#real-journal-gate-524) selects
+the store’s journal and a separate checkpoint. Create and Join both require
+a completed receipt. Real passes catch up before upload. Merges refresh
+the store, local widget snapshot and timers. Remote widget reads return times only.
 Settings, Caregivers and About read `SharingStatus`, never Today’s session.
 `PracticeJournalPage` opens from Caregivers and logs only to the enrolled
 practice journal. Sync status holds retry and diagnostics, not logging controls.

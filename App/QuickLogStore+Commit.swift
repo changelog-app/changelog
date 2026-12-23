@@ -229,21 +229,6 @@ extension QuickLogStore {
     self.init(source: .practice(session), widgetPublisher: .live)
   }
 
-  var syncEnabled: Bool { session != nil }
-
-  func attribution(for entryID: UUID) -> String? {
-    session?.attribution(for: events.first { $0.id == entryID }?.by)
-  }
-
-  func endedAttribution(for entryID: UUID) -> String? {
-    session?.attribution(for: timeline.session(entryID)?.endedBy)
-  }
-
-  func closedSessionBanner(_ result: CommitResult) -> Banner? {
-    guard case .alreadyStopped(let author, let end) = result else { return nil }
-    return session?.attribution(for: author).map { .alreadyStopped(by: $0, at: end) }
-  }
-
   func staleStopMessage(for startID: UUID) -> String {
     guard let value = entries.first(where: { $0.id == startID })?.value else {
       return "This session is no longer running."
@@ -286,31 +271,6 @@ extension QuickLogStore {
       }
     }
     return status
-  }
-
-  func retrySync() async {
-    queueSync()
-    await syncTask?.value
-  }
-
-  func queueSync() {
-    guard let session else { return }
-    // Freeze eligibility before yielding. A later append may land but fail its read-back.
-    let eligible = verifiedForSync
-    let previous = syncTask
-    syncTask = Task {
-      await previous?.value
-      do {
-        let state = try await session.synchronize(only: eligible)
-        syncState = state
-        verifiedForSync = verifiedForSync.filter { state.status(for: $0) != .synced }
-        catchUpFailed = state.catchUpFailed
-        // Only practice sessions sync. Their merged events stay out of the shared widget.
-        project(try await session.journal.load())
-      } catch {
-        catchUpFailed = true
-      }
-    }
   }
 
   func commit(

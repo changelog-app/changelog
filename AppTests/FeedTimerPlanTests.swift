@@ -7,6 +7,28 @@ struct FeedTimerPlanTests {
   private let other = UUID()
   private let now = Date()
 
+  @Test func realMergeKeepsOneRemoteTimerAndRegistersOnlyLocalNursing() {
+    let remote = CareEvent(kind: .nursingStart(side: nil), by: other)
+    let local = CareEvent(kind: .nursingStart(side: nil), by: author)
+    let pump = CareEvent(kind: .pumpStart, by: author)
+    let projection = FeedTimerPlan.Projection([local, remote, pump])
+    let eligible = FeedTimerPlan.tokenSessions(projection.open, realAuthor: author)
+    #expect(eligible == [local.id])
+    let token = FeedTimerPlan.eligibleToken(
+      sessionID: local.id.uuidString, byID: local.id.uuidString, practiceAuthor: author,
+      practiceSessions: eligible, practice: false)
+    #expect(token == local.id)
+    let plan = FeedTimerPlan(
+      projection: projection,
+      existing: [
+        existing("first", session: remote.id, by: other),
+        existing("duplicate", session: remote.id, by: other),
+      ], practiceAuthor: nil, localStarts: [local.id], now: now, sharedReal: true)
+    #expect(plan.keep.map(\.0) == ["first"])
+    #expect(plan.end == ["duplicate"])
+    #expect(plan.start.map(\.id) == [local.id])
+  }
+
   @Test func tokenUploadRequiresPracticeProjectionAndLocalStarter() {
     let session = UUID()
     func token(_ id: UUID, by starter: UUID) -> UUID? {
