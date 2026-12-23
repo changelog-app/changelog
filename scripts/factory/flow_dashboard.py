@@ -87,9 +87,15 @@ def model(snap, now):
 
 
 def ask_spans(snap, now):
+    """(item, asked, answered, still open). A closed item's ask ends at its close even if the label stayed."""
     out = []
     for n, events in snap["events"].items():
+        item = snap["items"].get(n)
+        if not item:
+            continue
         for a, b in flow.spans(events, "labeled", {"unlabeled"}, now, label=flow.ASK):
+            if b == now and item["state"] == "closed":
+                b = max(a, flow.ts(item["closed"]))
             out.append((n, a, b, b == now))
     return out
 
