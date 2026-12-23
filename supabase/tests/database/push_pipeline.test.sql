@@ -54,14 +54,15 @@ set local request.jwt.claims to :'owner_claims';
 select throws_ok(format('select register_timer_token(%L,%L,%L,%L)', :'phone',:'log',:'cg','ba'),
                  '42501', null, 'timer registration cannot overwrite a peer device');
 select throws_ok(format('select register_timer_token(%L,%L,%L,%L,%L)', :'phone',:'other',:'cg','ba',:'job'),
-                 '42501', null, 'timer registration rejects the real journal');
+                 '42501', null, 'timer registration cannot move a peer device into a real log');
 select throws_ok(format('select register_push_device(%L,%L,%L,%L)', :'phone',:'log','aa',:'cg'),
                  '42501', null, 'registration cannot take over peer device');
 select throws_ok(format('select register_push_device(%L,%L,%L,%L)', :'phone',:'other','aa',:'cg'),
-                 '42501', null, 'registration rejects real journals');
+                 '42501', null, 'registration cannot move a peer device into a real log');
 select jsonb_build_object('v',2,'id',:'job','by',:'cg','at',1,'hlc','[1,0]'::jsonb,'type','bottle')::text as line \gset
 insert into events(log_id,line) values (:'log', :'line');
-insert into events(log_id,line) values (:'other', (:'line'::jsonb || '{"type":"pumpStart"}')::text);
+insert into events(log_id,line) values (:'other', (:'line'::jsonb ||
+  jsonb_build_object('type','pumpStart','at',floor(extract(epoch from now())*1000)::bigint))::text);
 insert into events(log_id,line) values (:'log', (:'line'::jsonb || jsonb_build_object('id',:'next'))::text);
 reset role;
 select is((select count(*) from push_jobs where log_id = :'log' and source_event_id = :'job'), 1::bigint,
