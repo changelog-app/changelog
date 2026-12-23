@@ -32,6 +32,8 @@ the closing line it generates. Assignment never reassigns an idea (ADR 0013), so
   Local PRs hold their closer until the author edits it.
 - After a `Part of` merge on a Copilot-assigned idea: one App follow-up idea
   (one open at a time, ≤2 per idea) through normal planning; note on the source.
+  Copilot built the PR: bot author, or owner shown as author with Copilot
+  assigned and a Copilot session on its timeline (#612/#524).
 
 ## Consequences
 Ideas close on evidence, not prose. Every new head costs one critic run before it

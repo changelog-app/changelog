@@ -195,6 +195,22 @@ def open_red_main(repo):
 FOLLOWUP_SINCE, FOLLOWUP_MAX = "2026-12-23T09:00:00Z", 2
 
 
+COPILOT_APP = 1143301  # Copilot coding agent: its session events on a PR timeline.
+
+
+def copilot_built(root, pr):
+    """Copilot coding agent's PR: the bot author, or (#612, #613, #605: the owner shows as author) Copilot assigned and
+    a Copilot session on the PR timeline. Another user's PR, or no session, never counts."""
+    user = pr.get("user") or {}
+    if user.get("id") == COPILOT_ID:
+        return True
+    if (user.get("type") != "User" or not is_owner(user)
+            or not any((a or {}).get("id") == COPILOT_ID for a in pr.get("assignees") or [])):
+        return False
+    return any(e.get("event") == "copilot_work_started" and (e.get("performed_via_github_app") or {}).get("id")
+               == COPILOT_APP for e in api(f"{root}/issues/{int(pr['number'])}/timeline?per_page=100", paginate=True))
+
+
 def followups(repo):
     """A Copilot PR merged with only `Part of #N` on an idea Copilot was assigned (the host; batch partners re-enter
     FIFO themselves) → one App follow-up idea per (N, PR), at most FOLLOWUP_MAX per idea, so the rest of the plan
@@ -212,9 +228,10 @@ def followups(repo):
         devices = set()
     opened = []
     for pr in api(f"{root}/pulls?state=closed&base=main&sort=updated&direction=desc&per_page=30"):
-        if (pr.get("merged_at") or "") < FOLLOWUP_SINCE or (pr.get("user") or {}).get("id") != COPILOT_ID:
+        parts = sorted({int(m) for m in PART_LINE.findall(pr.get("body") or "")})
+        if (pr.get("merged_at") or "") < FOLLOWUP_SINCE or not parts or not copilot_built(root, pr):
             continue
-        for number in sorted({int(m) for m in PART_LINE.findall(pr.get("body") or "")}):
+        for number in parts:
             if ((number, pr["number"]) in known or number in busy or number in devices
                     or sum(k[0] == number for k in known) >= FOLLOWUP_MAX):
                 continue

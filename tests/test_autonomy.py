@@ -333,6 +333,52 @@ class FollowupTests(unittest.TestCase):
             self.assertIsNone(c.followup(first | spoof), spoof)
 
 
+class FollowupAuthorTests(unittest.TestCase):
+    def test_owner_shown_copilot_pr_continues_its_idea_once(self):
+        # Coordinator 2026-12-23: #612 (Part of #524) merged 13:33Z; REST lists the owner as author, Copilot as
+        # assignee with its session events, so no follow-up was filed (same for #613/#596, #605/#573).
+        copilot = {"id": a.COPILOT_ID}
+        owner = {"id": 17, "type": "User", "login": "kivarsha"}
+        session = {"event": "copilot_work_started", "performed_via_github_app": {"id": a.COPILOT_APP}}
+        base = {"number": 612, "body": "Sharing.\n\n<!-- START COPILOT CODING AGENT SUFFIX -->\n\n- Part of #524\n",
+                "merged_at": "2026-12-23T13:33:31Z", "user": owner, "assignees": [owner, copilot]}
+        ideas = []
+        def run(pr, events):
+            def api(path, **_):
+                if "factory%3Ahalt" in path:
+                    return []
+                if "/pulls?" in path:
+                    return [pr]
+                if "issues?creator=" in path:
+                    return list(ideas)
+                if path.endswith("/labels?per_page=100"):
+                    return [{"name": c.FOLLOWUP_LABEL}]
+                if "/issues/612/timeline?" in path:
+                    return events
+                if "/issues/524/timeline?" in path:
+                    return [{"event": "assigned", "assignee": copilot}]
+                if path.endswith("/issues/524"):
+                    return {"state": "open"}
+                raise AssertionError(path)
+            def app_write(method, path, body):
+                issue = {"number": 700 + len(ideas), "user": APP, "title": body["title"], "body": body["body"],
+                         "state": "open", "labels": [{"name": n} for n in body["labels"]]}
+                ideas.append(issue)
+                return issue
+            with patch.object(a, "api", api), patch.object(a, "app_write", app_write), \
+                    patch.object(a, "write_json", lambda *_: None), patch.dict(os.environ, FACTORY_OWNER_LOGIN="kivarsha"):
+                return a.followups(REPO)
+        for pr, events in ((base, []),                                                 # No Copilot session.
+                           (base, [session | {"performed_via_github_app": {"id": 9}}]),  # Another app.
+                           (base | {"assignees": [owner]}, [session]),                  # Copilot not assigned.
+                           (base | {"user": {"id": 18, "type": "User", "login": "guest"}}, [session])):
+            with self.subTest(pr=pr["user"]["login"], events=events):
+                self.assertEqual(run(pr, events), [])
+        self.assertEqual(run(base, [session]), [700])
+        self.assertEqual(c.followup(ideas[0]), (524, 612))
+        self.assertEqual(run(base, [session]), [])  # Exactly one per (idea, PR).
+
+
 class NightlyTests(unittest.TestCase):
     """Owner 2026-12-18 Mac budget: Swift CodeQL build and qa-tour nightly on main tip, with a missed-run alarm."""
 
