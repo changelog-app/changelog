@@ -118,7 +118,7 @@ class AssignmentTests(unittest.TestCase):
         pull = issue(2) | {"user": {"id": a.COPILOT}, "body": "Fixes #1", "created_at": "2026-01-03"}
         graph = {"timelineItems": {"nodes": [{"createdAt": "2026-01-02", "assignee": {"login": "copilot-swe-agent"}}]},
                  "closedByPullRequestsReferences": {"totalCount": 0, "nodes": []}}
-        read = Reads({"graph:1": graph})
+        read = Reads({"graph:1": graph, "issues/1/timeline?per_page=100": []})
         self.assertEqual(a.occupied([task], [pull], set(), read), {2: True})
         self.assertEqual(a.occupied([task], [pull | {"labels": [{"name": "factory:parked"}]}], set(), read), {})
         self.assertEqual(a.occupied([task], [pull | {"created_at": "2025-01-01"}], set(), read), {2: True, 1: True})
@@ -127,6 +127,49 @@ class AssignmentTests(unittest.TestCase):
         graph["closedByPullRequestsReferences"] = {"totalCount": 1, "nodes": [{"repository": {"nameWithOwner": REPO},
             "createdAt": pull["created_at"], "state": "MERGED", "author": {"login": "copilot-swe-agent"}}]}
         self.assertEqual(a.occupied([task], [], set(), read), {})
+
+    def test_demoted_and_partly_merged_ideas_hold_no_extra_seat(self):
+        # Coordinator 2026-12-23 21:0xZ, live: seats [524, 573, 596, 602, 605, 644, 645] at limit 4, #643 waiting.
+        since, copilot = "2026-12-23T02:00:00Z", [{"id": a.COPILOT}]
+        suffix = "Work.\n\n<!-- START COPILOT CODING AGENT SUFFIX -->\n\n- {} #{}"
+        def task(n):
+            return issue(n) | {"assignees": copilot}
+        def pull(n, verb, target, **kw):
+            return issue(n) | {"user": {"id": a.COPILOT}, "body": suffix.format(verb, target),
+                               "created_at": "2026-12-23T03:00:00Z", "assignees": copilot} | kw
+        def merged(n, target, **kw):
+            return {"event": "cross-referenced", "source": {"issue": pull(n, "Part of", target) | {
+                "pull_request": {"merged_at": "2026-12-23T13:33:31Z"}, "repository": {"full_name": REPO}} | kw}}
+        graph = {"timelineItems": {"nodes": [{"createdAt": since, "assignee": {"login": "copilot-swe-agent"}}]},
+                 "closedByPullRequestsReferences": {"totalCount": 0, "nodes": []}}
+        tasks = [task(n) for n in (524, 572, 573, 596, 644)]
+        pulls = [pull(602, "Fixes", 572), pull(605, "Part of", 573), pull(645, "Part of", 644)]
+        read = Reads({f"graph:{t['number']}": graph for t in tasks + [task(643)]})
+        read.update({"issues/524/timeline?per_page=100": [merged(612, 524)],
+                     "issues/596/timeline?per_page=100": [{"event": "labeled"}, merged(613, 596)],
+                     "issues/573/timeline?per_page=100": [], "issues/643/timeline?per_page=100": []})
+        self.assertEqual(a.occupied(tasks, pulls, set(), read), {602: True, 605: True, 645: True})
+        self.assertEqual(a.occupied(tasks + [task(643)], pulls, set(), read),
+                         {602: True, 605: True, 645: True, 643: True})  # A reservation with no PR yet still counts.
+        for unrelated in ({"body": "Part of #524"}, {"assignees": []}, {"created_at": "2026-12-22T00:00:00Z"},
+                          {"repository": {"full_name": "other/repo"}}, {"pull_request": {"merged_at": None}},
+                          {"body": suffix.format("Part of", 525)}):
+            read["issues/524/timeline?per_page=100"] = [merged(612, 524, **unrelated)]
+            self.assertIn(524, a.occupied(tasks, pulls, set(), read), unrelated)
+        read["issues/524/timeline?per_page=100"] = [merged(612, 524)]
+        loose = pull(605, "Part of", 573) | {"body": "Part of #573"}  # Not the generated suffix: no link.
+        self.assertIn(573, a.occupied(tasks, [pulls[0], loose, pulls[2]], set(), read))
+        waiting = issue(643, "plan:posted") | {"created_at": "2026-12-23T20:38:00Z"}
+        read.update({"issues/643": waiting, "issues?state=open&per_page=100": tasks + [waiting],
+                     "pulls?state=open&per_page=100": pulls})
+        read.checks = {}
+        grant = lambda read, issue, allowed: {"role": "implementer"} if issue["number"] == 643 else None  # noqa: E731
+        with patch.object(a, "Reads", return_value=read), patch.object(a.subprocess, "check_output", return_value="m"), \
+                patch.object(a, "eligible", side_effect=grant):
+            self.assertEqual(a.select(REPO, frozenset([OWNER["login"]]), 4)["number"], 643)
+        # The controller re-reads every input under its lock; the timeline is a path it replays.
+        self.assertIn(r"issues/[1-9]\d*/(?:comments|timeline)\?per_page=100",
+                      (WORKFLOWS / "factory-controller.yml").read_text(encoding="utf-8"))
 
     def test_major_launch_needs_fresh_bot_marker_and_never_repeats(self):
         pull = issue(8, "factory:major-pending") | {"user": {"id": 49699333, "login": "dependabot[bot]"},
