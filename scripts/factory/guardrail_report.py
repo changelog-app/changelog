@@ -6,6 +6,7 @@ import re
 from urllib.parse import urlencode
 
 from . import diagnose, flakes
+from .canary import main_red
 from .owner_identity import LOGIN_PATTERN
 from .watchdog import LOG
 
@@ -188,6 +189,37 @@ def infra(request, run, log=None):
     return ", ".join(found) or None
 
 
+def shared(request, run, ideas):
+    """Every titled failing test of this PR run also failed in the red `main` run an open fix idea tracks: the PR
+    didn't cause it (coordinator 2026-12-23: #552, #553 stalled on main's failure). `ideas()` → [(idea, titles)].
+    Names the idea, else None. A failed shard without a titled failure (besides a sibling fast fail) → None."""
+    titles = set()
+    for job in failed_shards(request, run):
+        notes = [n for n in request("GET", f"check-runs/{job['id']}/annotations?per_page=50")
+                 if n.get("annotation_level") == "failure"]
+        named = {n["title"] for n in notes if n.get("title")}
+        if not named and not any(FAST_FAIL.search(str(n.get("message") or "")) for n in notes):
+            return None
+        titles |= named
+    for number, failed in ideas() if titles else ():
+        if titles <= failed:
+            return f"same failure as `main`, fix idea #{number}"
+    return None
+
+
+def red_main_ideas(request):
+    """Open verified red-main fix ideas with the titled failing tests of their red run."""
+    found = []
+    for issue in request("GET", "issues?labels=factory%3Aunblocker&state=open&per_page=20"):
+        if not (red := main_red(issue)):
+            continue
+        jobs = request("GET", f"actions/runs/{red[1]}/jobs?per_page=100")["jobs"]
+        found.append((issue["number"], {n["title"] for j in jobs if j.get("conclusion") == "failure"
+                                        for n in request("GET", f"check-runs/{j['id']}/annotations?per_page=50")
+                                        if n.get("annotation_level") == "failure" and n.get("title")}))
+    return found
+
+
 def flaky(request, log, run, now):
     """Every failed shard failed in its iOS tests only, at sites the bot log's daily flakes line named costliest
     first-attempt failures in the last 3 days (#414; on #147 until it retired 2026-12-22). Names the sites, else None."""
@@ -282,6 +314,11 @@ def red_history(request, pr, repo, now=None, log=None):
     runs = request("GET", "actions/runs?" + query)["workflow_runs"]
     red, reruns, hungry, held = set(), [], set(), {}
     unique = newest = None
+    cache = []
+    def ideas():
+        if not cache:
+            cache.append(red_main_ideas(request))
+        return cache[0]
 
     def observe(run):
         if (run["status"] == "completed" and run["conclusion"] == "cancelled"
@@ -300,6 +337,8 @@ def red_history(request, pr, repo, now=None, log=None):
             return
         elif why := infra(request, run, log):
             held[(run["id"], run["run_attempt"])] = ("infra", why)
+        elif why := shared(request, run, ideas):
+            held[(run["id"], run["run_attempt"])] = ("shared", why)
         else:
             red.add((run["head_sha"], str(run["run_attempt"])))
 
@@ -389,6 +428,15 @@ def reconcile_red(request, pr, repo, allowed, log=None):
         live = request("GET", f"pulls/{n}")
         if not (eligible(live, repo, allowed) and live["head"]["sha"] == head):
             return None
+        if kind == "shared":
+            # A re-run would test the same merge commit; admission updates the branch once the fix merges.
+            idea = re.search(r"#([1-9]\d*)\Z", why)[1]
+            marker = f"<!-- factory-ci-shared:v1:{n}:{head}:{idea} -->"
+            if not any(_owned(c) and c["body"].endswith(marker) for c in raw):
+                request("POST", path, {"body": (
+                    f"CI red with the same failure as `main` (fix idea #{idea}), so Copilot isn't asked. Once that fix "
+                    f"merges, the factory updates this branch and CI runs again.\n\n{marker}")})
+            return kind
         marker = f"<!-- factory-ci-held:v1:{n}:{head}:1 -->"
         if run["run_attempt"] == 1:
             if any(_owned(c) and c["body"].endswith(marker) for c in raw):
