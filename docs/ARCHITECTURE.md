@@ -595,7 +595,9 @@ head, failed or malformed diagnosis, or none within 30 min → `factory:stalled`
 notice, no @mention. Conflicting head (`dirty`, <3 conflict nudges): no diagnosis or stall; conflict
 repair first, merge = new head (coordinator 2026-12-18; #409 stalled on stale red). Bot stall or repair park clears itself (+ one PR note) once the head is green on CI
 finished after the hold: newer green head or green re-run (coordinator 2026-12-18; #313, #366
-waited 8.7 h, 3.0 h for a hand). Owner-applied holds and `factory:halt` stay. Parks and stalls from before #311 get the same one
+waited 8.7 h, 3.0 h for a hand). A bot stall also clears at once on a head the factory never judged red (no
+round marker, not the diagnosed head: pushed after the stall), so its red CI gets repair (#602 2026-12-23).
+Owner-applied holds and `factory:halt` stay. Parks and stalls from before #311 get the same one
 diagnosis (parked stays parked until it is ready) (coordinator decision
 2026-12-16, measured: about 8 hand nudges on 12-15; owner 2026-12-22: owner is pinged only by an owner-class
 ask on its source item). ci-core test `test_target_sources`: a `Stem+Part.swift` beside a
