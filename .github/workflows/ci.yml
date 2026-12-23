@@ -219,6 +219,8 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           CAPTURE_QUICK_LOG: ${{ github.event_name != 'merge_group' }}
           AREAS: ${{ needs.paths.outputs.test_areas }}
+          # Coordinator 2026-12-23: UI tests the PR adds or edits run first (scripts/ci_paths.py first).
+          FIRST: ${{ needs.paths.outputs.first }}
           FULL: ${{ github.event_name == 'workflow_dispatch' }}
         run: bash scripts/ci-ios.sh test
       - name: Extract synthetic screenshots
@@ -290,6 +292,7 @@ jobs:
           CAPTURE_QUICK_LOG: "true"
           AREAS: ${{ needs.paths.outputs.screens_areas }}
           WIDGETS: ${{ needs.paths.outputs.widgets }}
+          FIRST: ${{ needs.paths.outputs.first }}
           FULL: ${{ github.event_name == 'workflow_dispatch' }}
         run: bash scripts/ci-ios.sh screens
       - name: Extract synthetic screenshots
@@ -425,6 +428,7 @@ jobs:
     outputs:
       skip: ${{ steps.paths.outputs.skip }}
       widgets: ${{ steps.paths.outputs.widgets }}
+      first: ${{ steps.paths.outputs.first }}
       test_areas: ${{ steps.paths.outputs.test_areas }}
       screens_areas: ${{ steps.paths.outputs.screens_areas }}
       screens: ${{ steps.paths.outputs.screens }}

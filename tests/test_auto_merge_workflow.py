@@ -693,6 +693,22 @@ class AdmissionTests(unittest.TestCase):
         self.assertEqual(posted, [f"Factory review screenshots (v1) {self.head}: {url}"])
         self.assertEqual(self.writes, ["enqueue", "enqueue"])
 
+    def test_real_timer_red_holds_a_critic_pr_and_an_unacquired_one_does_not(self):
+        # #598: FeedTimerTour.swift:91 red twice with required checks green; admission would have merged it.
+        idea = {"number": 9, "state": "open", "labels": [{"name": "plan:posted"}]}
+        def api(path, **kw):
+            return idea if path == "issues/9" else self.api(path, **kw)
+        timer = {"id": 3, "name": "ci-ios-timer", "app": {"id": 15368}, "status": "completed"}
+        self.p["body"], self.closes = "Fixes #9", [(9, None)]
+        with patch.object(a, "api", api), patch.object(a, "review_gate", return_value=None), \
+                patch.object(a, "green", return_value=True), patch.object(a, "link_screenshots"):
+            with patch.object(a, "check_runs", return_value=[timer | {"conclusion": "failure"}]):
+                self.assertEqual(a.reconcile(7), f"checks_failed:{self.head}:{self.base}")
+            self.assertEqual(self.writes, [])
+            with patch.object(a, "check_runs", return_value=[timer | {"conclusion": "cancelled"}]):
+                self.assertIsNone(a.reconcile(7))
+        self.assertEqual(self.writes, ["enqueue"])
+
     def test_local_idea_author_push_after_must_fix_is_the_one_fix_round(self):
         bot, old, new = {"id": 41898282}, "c" * 40, "d" * 40
         verdict = {"user": bot, "created_at": "t", "updated_at": "t",

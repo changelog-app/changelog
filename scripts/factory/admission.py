@@ -69,6 +69,12 @@ def check_runs(head):
         raise ValueError("Incomplete check run pages")
     return newest(runs)
 
+def timer_red(head):
+    """#598: the optional ci-ios-timer really failed on `head` (it ran and went red). Unacquired (cancelled, #588) and
+    running captures never hold admission."""
+    return any(c["name"] == "ci-ios-timer" and c["app"]["id"] == 15368 and c["status"] == "completed"
+               and c["conclusion"] in {"failure", "timed_out", "action_required"} for c in check_runs(head))
+
 # Owner 2026-12-15: ci-ios skips on PRs and merge groups touching no app, test or build path (scripts/ci_paths.py).
 SKIPPABLE = {"ci-ios"}
 # Coordinator 2026-12-16: required ci-ios gates two macOS shards and fails when either does, starved or not.
@@ -858,7 +864,7 @@ def reconcile(n):
                         rest = partial  # None: GitHub kept the link; its own note, no Copilot round.
                     if rest:
                         verify(blocker, n, head, "partial_delivery", rest)
-                if red(checks):
+                if red(checks) or critic and verify(timer_red, head):
                     reason = f"checks_failed:{head}:{base}"
                 elif critic and not verify(green, head, rules, checks):
                     reason = f"checks_waiting:{head}:{base}"

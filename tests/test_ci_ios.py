@@ -278,6 +278,34 @@ case " $* " in *QuickLogDark.xcresult*) [ -z "$DARK_FAILS" ] || exit 65 ;; esac
         self.assertEqual(self.capture_args("screens", AREAS="Backup,Settings", WIDGETS="false"),
                          (common, ["appearance light", *areas, "appearance light"]))
 
+    def test_touched_ui_tests_run_first_in_their_own_pass(self):
+        # Coordinator 2026-12-23: red UI rounds failed ~38 min into the shard. The test shard runs the touched tests it
+        # owns right after the unit tests; dark ones and other areas' keep their place or stay skipped.
+        ids = "QuickLogUITests/QuickLogScreenshotTests/"
+        timer = "QuickLogUITests/TimerFailureTests/testTimerControlsPreserveFailedDiaperUntilRetry"
+        first = f"{ids}testSettingsLight,{ids}testSettingsDark,{timer},{ids}testTodayLight"
+        common, args = self.capture_args("test", AREAS="Backup,Settings", FIRST=first)
+        unit, early = args.index("/runner-temp/QuickLogUnit.xcresult"), args.index("/runner-temp/QuickLogFirst.xcresult")
+        # The timer test belongs to an area this round leaves out: skipped as before, never run first.
+        self.assertEqual([a for a in args[unit:early] if a.startswith("-only-testing:")],
+                         [f"-only-testing:{ids}testSettingsLight"])
+        rest = args[early:args.index("/runner-temp/QuickLog.xcresult")]
+        self.assertIn(f"-skip-testing:{ids}testSettingsLight", rest)
+        self.assertIn(f"-skip-testing:{timer}", rest)
+        self.assertEqual(self.capture_args("test", AREAS="Backup,Settings", FIRST=""),
+                         self.capture_args("test", AREAS="Backup,Settings"))
+        # Screens: touched light tests of its share first, the rest after; all touched → one call as before.
+        mine = self.area_tests("Backup,Settings", False)
+        common, args = self.capture_args("screens", AREAS="Backup,Settings", WIDGETS="false", FIRST=f"{ids}testSettingsLight")
+        self.assertEqual(args[1:args.index("appearance dark")], [
+            *common, f"-only-testing:{ids}testSettingsLight", "-resultBundlePath", "/runner-temp/QuickLogFirst.xcresult",
+            "test-without-building", *common,
+            *(f"-only-testing:QuickLogUITests/{t}" for t in mine if t != "QuickLogScreenshotTests/testSettingsLight"),
+            "-resultBundlePath", "/runner-temp/QuickLog.xcresult", "test-without-building"])
+        everything = ",".join(f"QuickLogUITests/{t}" for t in mine)
+        self.assertEqual(self.capture_args("screens", AREAS="Backup,Settings", WIDGETS="false", FIRST=everything),
+                         self.capture_args("screens", AREAS="Backup,Settings", WIDGETS="false"))
+
     def test_missing_app_group_stops_screens_before_any_test(self):
         for groups, bundle in (((GROUP, []), "ChangelogWidgets.appex"), (([], GROUP), "Changelog.app")):
             with self.subTest(bundle=bundle):
@@ -450,7 +478,7 @@ class QuickLogScreenshotExportTests(unittest.TestCase):
             return "-QuickLogDark"
         return "-QuickLog"
 
-    def export(self, names, script=SCRIPT, retry=False, screens=None, **env):
+    def export(self, names, script=SCRIPT, retry=False, screens=None, first=(), **env):
         jobs = load_workflow(WORKFLOWS / "ci.yml")["jobs"]
         for shard in ("test", "screens"):
             export = next(step for step in jobs[f"ci-ios-{shard}"]["steps"] if step.get("name") == "Extract synthetic screenshots")
@@ -465,7 +493,8 @@ case "$5:$7" in
 "$RUNNER_TEMP/QuickLogContrast.xcresult:$RUNNER_TEMP/quick-log-attachments-QuickLogContrast"|\
 "$RUNNER_TEMP/QuickLogDarkAX.xcresult:$RUNNER_TEMP/quick-log-attachments-QuickLogDarkAX"|\
 "$RUNNER_TEMP/Widget.xcresult:$RUNNER_TEMP/quick-log-attachments-Widget"|\
-"$RUNNER_TEMP/WidgetFaces.xcresult:$RUNNER_TEMP/quick-log-attachments-WidgetFaces") exit 0 ;;
+"$RUNNER_TEMP/WidgetFaces.xcresult:$RUNNER_TEMP/quick-log-attachments-WidgetFaces"|\
+"$RUNNER_TEMP/QuickLogFirst.xcresult:$RUNNER_TEMP/quick-log-attachments-QuickLogFirst") exit 0 ;;
     *) exit 1 ;;
 esac
 """)
@@ -474,9 +503,12 @@ esac
                 "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVQIHWP4z8DwHwAFgAI/"
                 "ScLbtAAAAABJRU5ErkJggg=="
             )
-            bundle = self.bundle
+            def bundle(name):  # Touched tests ran first (coordinator 2026-12-23): their own result bundle.
+                return "-QuickLogFirst" if name in first and self.bundle(name) == "-QuickLog" else self.bundle(name)
+            if first:
+                (root / "QuickLogFirst.xcresult").mkdir()
             for suffix in ("-QuickLog", "-QuickLogDarkAX", "-QuickLogDark", "-QuickLogContrast", "-Widget",
-                           "-WidgetFaces"):
+                           "-WidgetFaces", "-QuickLogFirst"):
                 attachments = root / f"quick-log-attachments{suffix}"
                 attachments.mkdir()
                 by_test = {}
@@ -488,6 +520,7 @@ esac
                         "-QuickLogDark": f"test{self.area(name)}Dark",
                         "-QuickLogContrast": "testSyntheticQuickLogIncreasedContrast",
                         "-QuickLog": f"test{self.area(name)}Light",
+                        "-QuickLogFirst": f"test{self.area(name)}Light",
                         "-QuickLogDarkAX": "testSyntheticQuickLogDarkAX",
                         "-Widget": "testSyntheticWidgets",
                         "-WidgetFaces": "testLockWidgetFaces",
@@ -532,6 +565,16 @@ esac
         for names in (rest, self.shots):
             result, exported = self.export(names)
             self.assertEqual((result.returncode, exported), (0, sorted(f"{n}.png" for n in rest)))
+
+    def test_pages_of_touched_tests_run_first_still_ship(self):
+        # Coordinator 2026-12-23: the QuickLogFirst pass merges into the QuickLog pages; the sets still demand each one.
+        names = [n for n in self.shots if self.bundle(n) != "-QuickLogContrast"]
+        first = [n for n in names if self.bundle(n) == "-QuickLog" and self.area(n) == "Today"]
+        self.assertGreater(len(first), 3)
+        result, exported = self.export(names, first=first)
+        self.assertEqual((result.returncode, exported), (0, sorted(f"{n}.png" for n in names)), result.stderr)
+        result, _ = self.export([n for n in names if n != first[0]], first=first[1:])
+        self.assertNotEqual(result.returncode, 0)  # A page lost in either pass blocks.
 
     def test_exports_all_numbered_pages_and_excludes_automatic_attachments(self):
         names = [*self.shots, "quick-log-dark-2", "timeline-ax-2", "growth-dark-3"]
@@ -656,6 +699,7 @@ class QATourManifestTests(unittest.TestCase):
         script = (scripts / "capture-feed-timer.sh").read_text()
         self.assertIn('"${simulator_signing_args[@]}" build-for-testing', script)
         self.assertIn("check_app_group", script)
+        self.assertIn('xcfail.py" 1 xcodebuild', script)  # #598: a red capture annotates its assertion.
 
     def test_required_ios_leaves_tour_to_dedicated_job(self):
         jobs = load_workflow(WORKFLOWS / "ci.yml")["jobs"]
