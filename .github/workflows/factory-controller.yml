@@ -997,7 +997,8 @@ jobs:
        github.event.workflow_run.name == 'Factory Planner')
     runs-on: ubuntu-24.04
     timeout-minutes: 10
-    permissions: {contents: read, issues: write}
+    # pull-requests: write = the one 24 h reminder on a Dependabot or privacy-revert PR ask (owner 2026-12-23).
+    permissions: {contents: read, issues: write, pull-requests: write}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with: {ref: main, persist-credentials: false}

@@ -478,7 +478,7 @@ def judge(repo, idea, pr, entries, actions):
         return
     which = "reply `approved`" if count == 1 else "reply `approved 2` with its number"
     set_labels(repo, n, labels(idea), add=[ASK])
-    post(repo, n, f"@{owner_login()} Design round {k} needs your pick: {reason} To choose, {which}; to ask for "
+    post(repo, n, f"Design round {k} needs your pick: {reason} To choose, {which}; to ask for "
                   f"changes, reply in your own words.\n\n{OWNER_ASK.format(n, k)}")
 
 

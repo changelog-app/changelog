@@ -113,7 +113,7 @@ class PlanTests(unittest.TestCase):
         self.assertEqual(plan.options, ("Option A", "Option B"))
         self.assertTrue(plan.decision_needed)
         card = card_body(plan, 42)
-        self.assertEqual(card.splitlines()[0], "@kivarsha Which option?")
+        self.assertEqual(card.splitlines()[0], "Which option?")  # No @ (owner 2026-12-23): reminder after 24 h.
         self.assertIn("A. Option A\nB. Option B\nRecommendation: A\n\nReply here with a letter, `ok` for the "
                       "recommendation, or your own words.", card)
 

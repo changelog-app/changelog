@@ -66,7 +66,7 @@ Only the owner clears `factory:halt`. Only the owner and the controller
 can set it; the controller sets it only on privacy reverts.
 On a privacy hit after a push to `main`, the controller opens a PR to
 restore the previous tree and labels it `factory:halt` and `factory:privacy`.
-It @mentions the owner on that PR with a generic card. #147 Factory
+Generic card on that PR + `needs:decision`; no @mention (one reminder after 24 h). #147 Factory
 status is retired (owner 2026-12-22); bot lines go to closed #84.
 Report only `privacy check failed`; never quote the match. Leave existing
 halts for owner review.

@@ -419,8 +419,9 @@ github-actions receipt for its head and pin-only `.md`/`models.yml` lines; ci-co
 four locks. A closed bump PR is not reopened for the same change set.
 
 Owner asks live on the source issue (owner 2026-12-22: no Decisions hub; #79 closed, its comments stay as
-receipts). For ideas assignment admits (allowlisted author, verified CodeQL/red-main or Agent QA judge idea;
-2026-12-17: #303 had none), `decisions` posts one card on the idea: @owner, the ask, 1-4 lines of context (what is
+receipts). No ask @mentions the owner (owner 2026-12-23); `decisions.remind` posts one `@owner` reminder on an item
+whose `needs:decision` label event is ≥24 h old with no owner comment since (marker names the event, never repeated). For ideas assignment admits (allowlisted author, verified CodeQL/red-main or Agent QA judge idea;
+2026-12-17: #303 had none), `decisions` posts one card on the idea: the ask (no @mention), 1-4 lines of context (what is
 being built, why it needs him, what each option changes for people), options with a one-line tradeoff each, and a
 recommendation. Owner replies on the idea after the card (letter, `ok`/👍 recommendation, `no`/👎 hold, `?` pause, or
 own words ≤1000 chars); reply wakes controller. Card emoji still count on next wake. Controller records one final
@@ -472,7 +473,7 @@ Guide: [`docs/design/designer.md`](design/designer.md).
   well-formed pick or deletes it + `factory-design-judge-failed`. Pick,
   `Owner: no` → receipt `j<pick id>` on the idea (FYI) + finalize relay.
   `new direction`, `reversal`, pick outside the round, failed or 30 min
-  silent → one `@owner` ask (`factory-design-ask:v1`) + `needs:decision`;
+  silent → one ask (`factory-design-ask:v1`, no mention) + `needs:decision`;
   owner answer drops it. Owner feedback after a factory pick, PR open →
   drops `design:approved`, relays, next round judged again.
 - `design-relay` (checkout-free, `factory-assign`, owner PAT): re-reads
@@ -622,7 +623,7 @@ lines, touched paths and commit messages of `before..after` against
 matches and addresses never logged. Hit → `privacy-revert` (env
 `factory-write`, App token) opens `fix/privacy-revert-<sha>` restoring the
 pre-push tree, labels it `factory:halt` + `factory:privacy`, posts one
-@owner card "privacy check failed" on that PR. Owner reviews and merges the revert. Residual:
+card "privacy check failed" (no mention, `needs:decision`) on that PR. Owner reviews and merges the revert. Residual:
 content public until revert merges; no PR-time privacy or scope gate.
 
 ### Dependabot
