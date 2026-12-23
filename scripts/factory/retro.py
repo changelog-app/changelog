@@ -12,7 +12,7 @@ import sys
 from urllib.parse import urlencode
 
 from . import guardrail_report, health_cards
-from .owner_identity import owner_login
+
 from .watchdog import BOT_ID, LOG, api, timestamp, write_json
 
 
@@ -101,7 +101,7 @@ def expiry_ask(repo, now):
         return
     write_json(f"repos/{repo}/issues", "POST", {
         "title": f"Renew the factory assignment token by {expiry}", "labels": ["needs:decision"],
-        "body": (f"@{owner_login()} The token the factory uses to assign Copilot expires on {expiry}. Copilot "
+        "body": (f"The token the factory uses to assign Copilot expires on {expiry}. Copilot "
                  "assignment stops after that. Renew it, replace the secret in the `factory-assign` environment, set the "
                  "`FACTORY_ASSIGNMENT_TOKEN_EXPIRES_ON` variable to the new date, then close this issue.\n\n"
                  f"{marker}")})

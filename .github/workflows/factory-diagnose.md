@@ -129,7 +129,8 @@ files and lines that exist in the evidence.
 
 Post exactly one comment, at most 300 words, no `@` outside code spans, by
 calling the `add_comment` tool once. Text you reply with instead of calling the
-tool is discarded and the diagnosis counts as missing.
+tool is discarded and the diagnosis counts as missing. The comment starts with
+`Factory diagnosis (v1)`; the fence below only shows the format.
 
 ```text
 Factory diagnosis (v1) <head SHA from above>

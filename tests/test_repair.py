@@ -161,7 +161,7 @@ class RepairTests(unittest.TestCase):
         comments = []
         notes = [{"annotation_level": "notice", "path": ".github", "start_line": 1, "message": "Runner capacity"},
                  {"annotation_level": "failure", "path": "QuickLogUITests/QuickLogScreenshotTests.swift",
-                  "start_line": 373, "message": "XCTAssertTrue failed @copilot `x`\nnext"}]
+                  "start_line": 373, "message": "XCTAssertTrue failed @copilot `x`\nnext Visible: " + "Stop · " * 200}]
         def api(path, **_):
             if "/annotations" in path:
                 return notes
@@ -171,7 +171,8 @@ class RepairTests(unittest.TestCase):
             return comments[-1]
         def runs(head):
             failed = {"id": 5, "name": "ci-ios-test", "app": {"id": 15368}, "head_sha": head,
-                      "status": "completed", "conclusion": "failure"}
+                      "status": "completed", "conclusion": "failure",
+                      "details_url": f"https://github.com/{REPO}/actions/runs/77/job/5"}
             return [{"check_runs": [failed, failed | {"id": 6, "name": "ci-ios"}]}]  # The gate mirrors its shard.
         latest = PR | {"mergeable_state": "clean"}
         self.worker.update(api=api, queue=lambda *_: "clear", credential=post,
@@ -181,8 +182,13 @@ class RepairTests(unittest.TestCase):
         self.assertEqual(comments, [])
         self.worker["repair"](latest, REPO, [], 17, "synthetic")
         first = comments[0]["body"]
-        self.assertIn("\n\nFailed: ci-ios-test.\n- ci-ios-test QuickLogUITests/QuickLogScreenshotTests.swift:373: "
-                      "XCTAssertTrue failed copilot x next\n\n<!-- factory-watchdog:nudge:", first)
+        line = next(x for x in first.split("\n") if x.startswith("- ci-ios-test "))
+        # Coordinator 2026-12-23: the assertion and the labels on screen (xcfail.py), up to 700 characters.
+        self.assertTrue(line.startswith("- ci-ios-test QuickLogUITests/QuickLogScreenshotTests.swift:373: "
+                                        "XCTAssertTrue failed copilot x next Visible: Stop · Stop"), line)
+        self.assertEqual(len(line.split(": ", 1)[1]), 700)
+        self.assertIn(f"\nScreenshot and UI tree at failure: artifact ci-ios-failure in https://github.com/{REPO}"
+                      "/actions/runs/77\n\n<!-- factory-watchdog:nudge:", first)
         self.assertNotIn("Runner capacity", first)
         self.assertNotIn("previous attempt", first)
         latest = PR | {"mergeable_state": "clean", "head": PR["head"] | {"sha": "c" * 40}}
@@ -311,6 +317,33 @@ class RepairTests(unittest.TestCase):
         for forged in ({"user": {"id": 5}}, {"updated_at": "later"},
                        {"body": text.replace("- project.yml:100", "- unknown: no log")}, {"body": text.replace(HEAD, "b" * 40)}):
             self.assertIsNone(self.worker["diagnosis_fix"]([found | forged], REPO, 7, HEAD, 17), forged)
+
+    def test_admission_blocker_gets_one_description_round_per_head(self):
+        # Coordinator 2026-12-23: #602 lacked its batched #569 and #613 kept `Fixes #596`; both held with no actor.
+        mark = {"user": {"id": 41898282}, "created_at": "t", "updated_at": "t",
+                "body": f"<!-- factory-admission-blocker:v1:{HEAD}:batch_incomplete:569,570 -->"}
+        comments, posts = [mark], []
+        def api(path, **_):
+            return comments if "/comments?" in path else [] if "/timeline?" in path else PR | {"mergeable_state": "clean"}
+        def post(path, token, body):
+            posts.append(body)
+            comments.append({"user": OWNER | {"id": 17}, "body": body, "created_at": "t", "updated_at": "t"})
+            return comments[-1]
+        green = [{"check_runs": [{"id": 5, "name": "ci-core", "app": {"id": 15368}, "head_sha": HEAD,
+                                  "status": "completed", "conclusion": "success"}]}]
+        self.worker.update(api=api, credential=post, queue=lambda *_: "clear", api_pages=lambda _: green)
+        for _ in range(2):
+            self.worker["repair"](PR | {"mergeable_state": "clean"}, REPO, [], 17, "synthetic")
+        self.assertEqual(len(posts), 1)
+        self.assertTrue(posts[0].startswith("@copilot This pull request's Copilot task also covers batched ideas its "
+                                            "description doesn't name: #569, #570. "), posts[0])
+        self.assertIn("`Fixes #N` only if every criterion is delivered, otherwise `Part of #N`", posts[0])
+        self.assertTrue(posts[0].endswith(f"no commits for this.\n\n<!-- factory-blocker-fix:v1:{HEAD}:batch_incomplete -->"))
+        partial = mark | {"body": f"<!-- factory-admission-blocker:v1:{HEAD}:partial_delivery:596 -->"}
+        self.assertIn("delivers only part of the accepted plan for #596",
+                      self.worker["blocker_fix"]([partial], HEAD, 17))
+        for forged in ({"user": {"id": 5}}, {"updated_at": "later"}, {"body": mark["body"].replace(HEAD, "b" * 40)}):
+            self.assertIsNone(self.worker["blocker_fix"]([mark | forged], HEAD, 17), forged)
 
     def test_starved_merge_group_is_never_a_copilot_failure(self):
         # #249, #252: merge groups starved twice ("not acquired by Runner"); Copilot cannot fix runners.

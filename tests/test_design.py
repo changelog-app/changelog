@@ -416,7 +416,7 @@ class DesignTests(unittest.TestCase):
                     self.hub.stamp += 31 * 60
                 self.assertEqual(self.reconcile(), [])
                 ask = self.hub.comments[10][-1]["body"]
-                self.assertTrue(ask.startswith("@fixture-owner Design round 1 needs your pick: "))
+                self.assertTrue(ask.startswith("Design round 1 needs your pick: "))  # No @ (owner 2026-12-23).
                 self.assertTrue(ask.endswith(d.OWNER_ASK.format(10, 1)))
                 if case == "new direction":
                     self.assertIn("it sets a new visual direction. The idea asks for a darker palette", ask)

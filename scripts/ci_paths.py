@@ -21,6 +21,7 @@ tested: merge_group → `skip=true` also when the group's PR head passed its iOS
 Never exits non-zero: a failed job would count as a red CI round.
 """
 
+import base64
 from datetime import datetime, timezone
 import json
 import os
@@ -86,13 +87,19 @@ def names(files):
     return [n for f in files for n in (f["filename"], f.get("previous_filename")) if n]
 
 
-def changed(base, head):
-    """Paths changed base...head, or None when GitHub can't say for sure."""
+def changed_files(base, head):
+    """Files changed base...head (with patches), or None when GitHub can't say for sure."""
     [page, *_] = gh(f"compare/{base}...{head}")
     files = page.get("files") or []
     if page.get("status") not in ("ahead", "identical") or len(files) >= COMPARE_CAP:
         return None
-    return names(files)
+    return files
+
+
+def changed(base, head):
+    """Paths changed base...head, or None when GitHub can't say for sure."""
+    files = changed_files(base, head)
+    return None if files is None else names(files)
 
 
 def registry():
@@ -122,8 +129,73 @@ def areas(paths, claims=None):
     return ",".join(sorted(found)) or "none"
 
 
-def widgets(paths):
-    return paths is None or any(hit(path, WIDGETS) for path in paths)
+# Owner 2026-12-23 (7 of 21 widget rounds 12-20..23: #531 #542 #553 listed app sources in project.yml, #494 changed
+# ci-core): these two count for widgets only through what reaches widget capture. A project.yml edit that only adds or
+# drops `.swift` list entries outside WIDGETS (tests pin every widget-target source into WIDGETS), or a ci.yml edit
+# inside jobs that never run widgets, is neutral. No patch, unreadable file or any other line → widgets run.
+WIDGET_JOBS = ("paths", "ci-ios-test", "ci-ios-screens", "ci-ios")
+LISTED = re.compile(r"[+-]\s+- (\S+\.swift)\s*")
+HUNK = re.compile(r"@@ -\d+(?:,\d+)? \+(\d+)(?:,\d+)? @@")
+
+
+def touched(patch):
+    """New-file line number at each added or removed line of a unified diff."""
+    out, new = [], 0
+    for line in patch.splitlines():
+        if match := HUNK.match(line):
+            new = int(match[1])
+        elif line.startswith("+"):
+            out.append(new)
+            new += 1
+        elif line.startswith("-"):
+            out.append(new)
+        elif not line.startswith("\\"):
+            new += 1
+    return out
+
+
+def jobs_by_line(text):
+    """{line number: job id} for ci.yml; workflow-wide lines (outside `jobs:`) map to None."""
+    job, in_jobs, out = None, False, {}
+    for number, line in enumerate(text.splitlines(), 1):
+        if line.startswith("jobs:"):
+            in_jobs, job = True, None
+        elif in_jobs and (match := re.fullmatch(r"  ([\w-]+):\s*", line)):
+            job = match[1]
+        elif line[:1] not in ("", " ", "#"):
+            in_jobs, job = False, None
+        out[number] = job
+    return out
+
+
+def neutral(file, read):
+    patch, name = file.get("patch"), file.get("filename")
+    if not patch or file.get("previous_filename") or file.get("status") not in ("modified", "changed"):
+        return False
+    lines = [line for line in patch.splitlines() if line[:1] in "+-" and not line.startswith(("+++", "---"))]
+    if name == "project.yml":
+        return all((m := LISTED.fullmatch(line)) and not hit(m[1], WIDGETS) for line in lines)
+    if name == ".github/workflows/ci.yml":
+        jobs = jobs_by_line(read(name))
+        return all(jobs.get(n) not in (None, *WIDGET_JOBS) for n in touched(patch))
+    return False
+
+
+def head_text(path):
+    blob = gh(f"contents/{path}?ref={os.environ['HEAD_SHA']}")[0]
+    return base64.b64decode(blob["content"]).decode("utf-8")
+
+
+def widgets(paths, files=(), read=head_text):
+    if paths is None:
+        return True
+    quiet, loud = set(), set()
+    for file in files:
+        try:
+            (quiet if neutral(file, read) else loud).add(file["filename"])
+        except (KeyError, OSError, TypeError, ValueError, IndexError, subprocess.SubprocessError):
+            loud.add(file.get("filename"))
+    return any(hit(path, WIDGETS) for path in paths if path not in quiet - loud)
 
 
 # Balance (coordinator 2026-12-19 step 3; #491 round 4 put 54 min of UI tests on ci-ios-test): on PR rounds these
@@ -141,11 +213,16 @@ def shares(selected, claims=None):
             ",".join(a for a in on if a in SCREENS_AREAS) or "none")
 
 
-def changed_paths():
+def files_changed():
     if os.environ["EVENT"] == "pull_request":
         files = [f for page in gh(f"pulls/{int(os.environ['PR_NUMBER'])}/files?per_page=100") for f in page]
-        return None if len(files) >= PR_FILES_CAP else names(files)
-    return changed(os.environ["BASE_SHA"], os.environ["HEAD_SHA"])
+        return None if len(files) >= PR_FILES_CAP else files
+    return changed_files(os.environ["BASE_SHA"], os.environ["HEAD_SHA"])
+
+
+def changed_paths():
+    files = files_changed()
+    return None if files is None else names(files)
 
 
 def skip(paths):
@@ -371,8 +448,8 @@ def main(mode):
     if mode == "debounce":
         debounce()
         return
-    checks = {"tested": proof, "app": shipped} if mode == "proof" else {"paths": changed_paths}
-    doubt = {"tested": False, "app": True, "paths": None}
+    checks = {"tested": proof, "app": shipped} if mode == "proof" else {"files": files_changed}
+    doubt = {"tested": False, "app": True, "files": None}
     values = {}
     for key, check in checks.items():
         try:
@@ -381,14 +458,16 @@ def main(mode):
             print(f"::warning::ci-ios {key} check failed ({type(error).__name__}); running ci-ios.", file=sys.stderr)
             values[key] = doubt[key]
     if mode != "proof":
-        paths = values.pop("paths")
+        files = values.pop("files")
+        paths = None if files is None else names(files)
         try:
             test, screens = shares(areas(paths))
         except (KeyError, OSError, TypeError, ValueError) as error:
             print(f"::warning::ci-ios area check failed ({type(error).__name__}); capturing all.", file=sys.stderr)
             test = screens = "all"
-        values = {"skip": skip(paths), "widgets": widgets(paths), "test_areas": test, "screens_areas": screens,
-                  "screens": widgets(paths) or screens != "none", "timer": paths is None or any(p in TIMER for p in paths)}
+        wide = widgets(paths, files or ())
+        values = {"skip": skip(paths), "widgets": wide, "test_areas": test, "screens_areas": screens,
+                  "screens": wide or screens != "none", "timer": paths is None or any(p in TIMER for p in paths)}
         if os.environ.get("EVENT") == "merge_group" and not values["skip"]:
             try:
                 if tested_head(os.environ["HEAD_SHA"]):

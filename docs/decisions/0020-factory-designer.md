@@ -40,7 +40,7 @@ SwiftUI previews need Mac minutes; HTML + headless Chrome runs on Linux.
   route verifies or deletes it and marks the head failed. Clean pick →
   receipt `j<id>` on the idea (FYI, no mention) → finalize. Judge
   `Owner: new direction` or `reversal`, failed run or no pick in 30 min →
-  one `@owner` ask on the idea + `needs:decision`.
+  one ask on the idea + `needs:decision`, no mention (24 h reminder, ADR 0014).
 - Owner always wins. Exact owner comment `approved`, `this is good`,
   `looks good`, `lgtm`, `go` or `ship it`, plus the variant number when a
   round has several, or owner adds `design:approved` → receipt. Any other

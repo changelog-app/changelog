@@ -35,8 +35,18 @@ SUMMARIZED = re.compile(r"\.lock\.yml$|\.(?:png|jpe?g|gif|webp|pdf|zip|ipa)$|(?:
                         r"|\.pbxproj$|(?:^|/)Package\.resolved$")
 
 
+# #613 (coordinator 2026-12-23): the critic's own must-fix bullet names `Part of #N` when only part of the plan shipped.
+PART_OF = re.compile(r"`Part of #([1-9]\d*)`")
+
+
 def bot(c):
     return (c.get("user") or {}).get("id") == BOT_ID and c["created_at"] == c["updated_at"]
+
+
+def partial(body):
+    """Issues a verdict's Must-fix bullets say this PR only partly delivers (`Part of #N`). Never Nits or other text."""
+    section = re.search(r"\nMust-fix:\n+((?:- [^\n]+\n)+)", body or "")
+    return {int(n) for n in PART_OF.findall(section[1])} if section else set()
 
 
 def verdict(c):

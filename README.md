@@ -78,7 +78,7 @@ The factory doesn't run on its own yet. The owner still answers the questions th
 
 Use the [Idea form](https://github.com/changelog-app/changelog/issues/new?template=idea.yml) for ideas and bugs. For a bug, put what happens and how to reproduce it under Problem. You don't need to add labels. The factory plans ideas from allowlisted accounts on its own; other ideas wait for the owner.
 
-When the factory needs you, it mentions you on the idea or pull request in question and adds the red `needs:decision` label. Reply there, or react to its comment. [Everything waiting on you](https://github.com/changelog-app/changelog/issues?q=is%3Aopen+label%3Aneeds%3Adecision) is one filter away. Ideas you've shelved for now are closed as not planned and labeled `shelved`; they're in [the shelf](https://github.com/changelog-app/changelog/issues?q=is%3Aissue+is%3Aclosed+label%3Ashelved). Reopen one and the factory plans it again from scratch.
+When the factory needs you, it posts the question on the idea or pull request in question and adds the red `needs:decision` label, without mentioning you. If nobody has answered a day later, it mentions you there once. Reply there, or react to its comment. [Everything waiting on you](https://github.com/changelog-app/changelog/issues?q=is%3Aopen+label%3Aneeds%3Adecision) is one filter away. Ideas you've shelved for now are closed as not planned and labeled `shelved`; they're in [the shelf](https://github.com/changelog-app/changelog/issues?q=is%3Aissue+is%3Aclosed+label%3Ashelved). Reopen one and the factory plans it again from scratch.
 
 To try the app, install it from TestFlight. The [setup steps](docs/OWNER-SETUP.md#install-changelog-with-testflight) cover the one-time App Store Connect work.
 
