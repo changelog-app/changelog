@@ -340,7 +340,8 @@ class RepairTests(unittest.TestCase):
         self.assertIn("`Fixes #N` only if every criterion is delivered, otherwise `Part of #N`", posts[0])
         self.assertTrue(posts[0].endswith(f"no commits for this.\n\n<!-- factory-blocker-fix:v1:{HEAD}:batch_incomplete -->"))
         partial = mark | {"body": f"<!-- factory-admission-blocker:v1:{HEAD}:partial_delivery:596 -->"}
-        self.assertIn("delivers only part of the accepted plan for #596",
+        self.assertIn("didn't confirm that this pull request delivers every acceptance criterion of the accepted plan "
+                      "for #596",
                       self.worker["blocker_fix"]([partial], HEAD, 17))
         for forged in ({"user": {"id": 5}}, {"updated_at": "later"}, {"body": mark["body"].replace(HEAD, "b" * 40)}):
             self.assertIsNone(self.worker["blocker_fix"]([mark | forged], HEAD, 17), forged)
@@ -366,6 +367,16 @@ class RepairTests(unittest.TestCase):
                                api_pages=lambda path, runs=runs: paths.append(path) or [{"check_runs": runs}])
             self.assertEqual(self.worker["queue"](REPO, 7, HEAD), state)
         self.assertTrue(all(f"/commits/{group}/check-runs" in path for path in paths))
+        # #472 (coordinator 2026-12-23): admission judges a fresh removal first and may re-queue CI infra once.
+        failed = [check("ci-core", "success"), check("ci-ios-test", "failure"), gate]
+        marker = {"user": {"id": 41898282}, "body": f"Re-queued.\n\n<!-- factory-requeue-infra:v1:{HEAD}:2026-01-01T10:00:00Z -->"}
+        recent = (datetime.now(timezone.utc) - timedelta(minutes=3)).strftime("%Y-%m-%dT%H:%M:%SZ")
+        for when, notes, state in ((recent, [], "wait"), ("2026-01-01T10:00:00Z", [marker], "wait"),
+                                   ("2026-01-01T10:00:00Z", [], "failed")):
+            event["createdAt"] = when
+            self.worker.update(run=lambda *_: json.dumps(removed), api=lambda *_, notes=notes, **__: notes,
+                               api_pages=lambda path: [{"check_runs": failed}])
+            self.assertEqual(self.worker["queue"](REPO, 7, HEAD), state, when)
 
     def test_only_red_required_ci_queue_failure_or_conflict_authorizes_nudge(self):
         problem = self.worker["problem"]

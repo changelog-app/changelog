@@ -30,6 +30,7 @@ SHA = re.compile(r"[a-f0-9]{40}")
 # Prompt data arrives as env vars (128 KiB each on Linux): header plus two diff chunks, 150 KB of patches (#223).
 DIFF_CAP, CHUNK, MAX_LISTED = 150_000, 100_000, 300
 PARTIAL = "factory:critic-partial"
+PARTIAL_MARK = "<!-- factory-review-partial:v1:{} -->"
 # Generated or binary: listed with line counts, never inlined.
 SUMMARIZED = re.compile(r"\.lock\.yml$|\.(?:png|jpe?g|gif|webp|pdf|zip|ipa)$|(?:^|/)pebble-tokens\.json$"
                         r"|\.pbxproj$|(?:^|/)Package\.resolved$")
@@ -43,10 +44,29 @@ def bot(c):
     return (c.get("user") or {}).get("id") == BOT_ID and c["created_at"] == c["updated_at"]
 
 
+DELIVERY = re.compile(r"\nDelivery:\n+((?:- #[1-9]\d*: (?:complete|partial|inconclusive|device)[ \t]*(?:\n|$))+)")
+
+
+def delivery(body):
+    """{issue: complete|partial|inconclusive|device} from a verdict's Delivery section (coordinator 2026-12-23: closure
+    needs evidence per criterion), else None: no section, or one issue given two different states."""
+    section = DELIVERY.search(body or "")
+    if not section:
+        return None
+    found = {}
+    for number, status in re.findall(r"- #([1-9]\d*): (\w+)", section[1]):
+        if found.setdefault(int(number), status) != status:
+            return None
+    return found
+
+
 def partial(body):
-    """Issues a verdict's Must-fix bullets say this PR only partly delivers (`Part of #N`). Never Nits or other text."""
+    """(issues, vague) a verdict's Must-fix bullets say this PR only partly delivers, never Nits or other text.
+    Issues: `Part of #596`. Vague: a backticked `Part of` without a real number (#605: literal `Part of #N`)."""
     section = re.search(r"\nMust-fix:\n+((?:- [^\n]+\n)+)", body or "")
-    return {int(n) for n in PART_OF.findall(section[1])} if section else set()
+    bullets = section[1].splitlines() if section else []
+    return ({int(n) for b in bullets for n in PART_OF.findall(b)},
+            any(re.search(r"`Part of[^`\d]*`", b) for b in bullets))
 
 
 def verdict(c):
@@ -136,7 +156,49 @@ def screenshot_status(repo, n, head, success=True):
     return "pending" if pending else None
 
 
-LINKS = re.compile(r"(?im)^\s*(?:- )?(?:fix(?:es|ed)?|clos(?:e|es|ed)|resolv(?:e|es|ed)) +#([1-9]\d*)[. \t]*$")
+LINKS = re.compile(r"(?im)^\s*(?:- )?(?:fix(?:es|ed)?|clos(?:e|es|ed)|resolv(?:e|es|ed)|part of) +#([1-9]\d*)[. \t]*$")
+BATCHED = "Batched into #{}'s Copilot task (factory).\n\n<!-- factory-batch:v1:{} -->"
+
+
+CRITERIA = re.compile(r"(?ms)^### Acceptance criteria[ \t]*\n(.*?)(?=^### |\Z)")
+SOURCE_CAP = 4_000
+
+
+def source(repo, number, rows):
+    """(text, complete) of #number's acceptance criteria as the plan was made from them: the issue's title and body
+    still hash to its `factory-input:v2` marker (coordinator 2026-12-23: a plan can omit a promise). Edited after
+    the plan, no criteria section, or cut at SOURCE_CAP → not complete; the critic then says `inconclusive`."""
+    from .planner import revision
+
+    issue = api(f"repos/{repo}/issues/{number}")
+    marker = "<!-- factory-input:v2:%s:%s -->" % revision(issue)
+    found = CRITERIA.search((issue.get("body") or "").replace("\r\n", "\n"))
+    text = found[1].strip() if found else ""
+    if not any(bot(c) and c["body"] == marker for c in rows) or not text:
+        return f"#{number}: UNVERIFIED (changed after its plan, or no criteria section); judge it `inconclusive`.", False
+    if len(text) > SOURCE_CAP:
+        return f"#{number} (truncated; judge it `inconclusive`):\n{text[:SOURCE_CAP]}", False
+    return f"#{number}:\n{text}", True
+
+
+def partners(repo, hosts):
+    """Open planned ideas batched into these hosts (owner marker) the description doesn't name: the critic judges their
+    delivery too (#602 named only its host #572)."""
+    found = []
+    for host in hosts:
+        for event in api(f"repos/{repo}/issues/{host}/timeline?per_page=100", paginate=True):
+            source = (event.get("source") or {}).get("issue") or {}
+            number = source.get("number")
+            if (event.get("event") != "cross-referenced" or "pull_request" in source or source.get("state") != "open"
+                    or (source.get("repository") or {}).get("full_name", "").lower() != repo.lower()
+                    or type(number) is not int or number in hosts or number in found
+                    or "plan:posted" not in {label["name"] for label in source.get("labels", [])}):
+                continue
+            if any(is_owner(c.get("user") or {}) and c["created_at"] == c["updated_at"]
+                   and c["body"] == BATCHED.format(host, host)
+                   for c in api(f"repos/{repo}/issues/{number}/comments?per_page=100", paginate=True)):
+                found.append(number)
+    return found
 
 
 def design_shots(repo, body):
@@ -300,15 +362,21 @@ def collect():
         text = design.judge_context(repo, n, head, out, FIDELITY_DIR, Path(__file__).resolve().parents[2])
         (out / "index.txt").write_text("design judge\n", encoding="utf-8")
         return outputs(context=text, diff_1="", diff_2="", design="true", partial="false", screenshots_url="")
-    links = LINKS.findall(pr["body"] or "")
-    found, decisions = [], []
+    links = [int(m) for m in LINKS.findall(pr["body"] or "")]
+    links += partners(repo, list(dict.fromkeys(links)))[:max(0, 3 - len(set(links)))]
+    found, decisions, criteria, whole = [], [], [], len(set(links)) <= 3
     # A batch (coordinator 2026-12-16) closes up to 3 ideas; the critic checks every plan, delivery per issue.
     for link in dict.fromkeys(links) if len(set(links)) <= 3 else ():
         rows = api(f"repos/{repo}/issues/{link}/comments?per_page=100", paginate=True)
         plans = [c["body"] for c in rows if bot(c) and c["body"].startswith("Factory plan (v1)")]
         if len(plans) == 1:
             head_line = f"Plan for #{link}:\n\n" if len(set(links)) > 1 else ""
-            found.append(head_line + plans[0][:20_000 // len(set(links))])
+            cap = 20_000 // len(set(links))
+            whole &= len(plans[0]) <= cap
+            found.append(head_line + plans[0][:cap])
+        text, verified = source(repo, link, rows)
+        criteria.append(text)
+        whole &= verified and len(plans) == 1
         # A written owner answer can go beyond the plan's options (#228); it is not scope drift.
         receipts = [c["body"] for c in rows if bot(c) and c["body"].startswith(("Recorded your choice", "Recorded your answer"))]
         if receipts:
@@ -341,22 +409,29 @@ def collect():
         print(f"::warning::Design fidelity pairs unavailable ({type(error).__name__}).")
         paired = "Design fidelity: the factory could not prepare the comparison images this run."
     (out / "index.txt").write_text(paired + "\n", encoding="utf-8")
+    sources = "\n\n".join(criteria) or "none"
     text = (f"Head SHA: {head}\n\nPublished plan:\n\n{plan}\n\n"
+            f"Source acceptance criteria (the issue text each plan was made from):\n\n{sources}\n\n"
             f"Owner decision on the plan (overrides its options):\n\n{decision}\n\n"
             f"Pull request description:\n\n{body}\n\n"
             f"Quick Log screenshots artifact (found by the factory in this PR's CI): {shots}\n\n"
             + (f"{paired}\n\n" if paired else "") +
             f"Changed files ({len(files)}, +{adds} -{dels}):\n{file_list(files, unreviewed)}\n\n"
             f"Pull request diff (whole files, app code first):")
-    outputs(context=text, diff_1=diffs[0], diff_2=diffs[1], design="", partial="true" if unreviewed else "false",
+    # Partial = the verdict can't confirm delivery: files not shown, a plan cut, or source criteria unverified.
+    outputs(context=text, diff_1=diffs[0], diff_2=diffs[1], design="",
+            partial="true" if unreviewed or not whole else "false",
             screenshots_url=evidence if evidence and evidence != "pending" else "")
     if evidence == "pending":
         print("Quick Log screenshot CI is still pending.")
 
 
 def valid(body, head):
-    """`Factory review (v1) <head>`, `Verdict:`, Must-fix and Nits; verdict agrees with must-fix bullets."""
+    """`Factory review (v1) <head>`, `Verdict:`, Must-fix, Nits and Delivery (one state per issue); verdict agrees
+    with must-fix bullets. Without Delivery the merge could not tell what it completes (coordinator 2026-12-23)."""
     found = VERDICT.findall(body)
+    if delivery(body) is None:
+        return False
     # gh-aw re-renders markdown: blank line between each label and its bullets.
     sections = re.match(rf"Factory review \(v1\) {head}\n+Verdict: (clean|must-fix)\n+Must-fix:\n+((?:- [^\n]+\n)+)"
                         r"\n*Nits:\n+((?:- [^\n]+(?:\n|$))+)", body)
@@ -396,6 +471,9 @@ def verify():
             pull(repo, n, head)
             run("label", "create", PARTIAL, "--color", "fbca04", "--force", "--repo", repo)
             run("api", "--method", "POST", f"repos/{repo}/issues/{n}/labels", "-f", f"labels[]={PARTIAL}")
+            # Head-bound: this verdict can't confirm delivery (admission.delivery_gate), a later full review can.
+            run("api", "--method", "POST", f"repos/{repo}/issues/{n}/comments", "--input", "-",
+                input_data=json.dumps({"body": PARTIAL_MARK.format(head)}))
         url = os.environ.get("SCREENSHOTS_URL", "")
         if url:
             one = rf"https://github\.com/{re.escape(repo)}/actions/runs/[1-9]\d*/artifacts/[1-9]\d*"

@@ -3,6 +3,7 @@
 from datetime import datetime, timedelta, timezone
 import json
 import os
+from pathlib import Path
 import re
 import subprocess
 import time
@@ -10,7 +11,7 @@ from urllib.parse import quote
 
 from scripts import ci_paths
 
-from . import design, review, selffix
+from . import design, guardrail_report, review, selffix
 from .owner_identity import is_owner
 from .watchdog import newest
 
@@ -134,28 +135,96 @@ def closing_mismatch(n, p):
     closing references must be exactly the explicit `Fixes #N` lines; a factory-only PR closes nothing."""
     return closing_refs(n) != {f"{repo.lower()}#{int(m)}" for m in FIXES.findall(p.get("body") or "")}
 
-def partial_delivery(n, head, p):
-    """#613 (coordinator 2026-12-23): the newest critic verdict names `Part of #N` in a must-fix bullet (only part of
-    the plan shipped), yet the live PR still closes #N on merge. Trusted verdict text and live closing refs only. A
-    later head gets one re-review; the hold ends when the body stops closing #N or that review drops it."""
+DEVICE_CHECKS = Path(".github/factory/device-checks.json")
+
+def device_issues():
+    """Ideas whose last proof is an owner device check (ADR 0022): a merge never closes them; a passed check does."""
+    try:
+        return {int(c["issue"]) for c in json.loads(DEVICE_CHECKS.read_text(encoding="utf-8"))["checks"]}
+    except FileNotFoundError:
+        return set()
+
+def delivery_gate(n, head, p):
+    """Owner 2026-12-23 (coordinator relay): a merge may complete an idea only when a full critic review of this very
+    head reports it `complete` (`Delivery:`, source criteria verified, nothing cut). Live same-repo closing refs only.
+    No verdict for this head (new head after a complete one, e.g. a scope deletion) → one re-review; a verdict from
+    before `Delivery:` → one re-check; both wait at most review.WAIT. Code may still merge (fail-open): unconfirmed
+    closers are demotable on Copilot PRs and held on local ones. Returns (held, demotable, waiting)."""
+    prefix = f"{repo.lower()}#"
+    closes = sorted(int(r[len(prefix):]) for r in closing_refs(n) if r.startswith(prefix))
+    if not closes:
+        return [], [], False
     comments = api(f"issues/{n}/comments?per_page=100", pages=True)
-    verdicts = [(v[0], c["body"]) for c in comments if (v := review.verdict(c))]
-    if not verdicts:
-        return []
-    reviewed, named = verdicts[-1][0], review.partial(verdicts[-1][1])
-    refs = closing_refs(n) if named else set()
-    held = sorted(m for m in named if f"{repo.lower()}#{m}" in refs)
-    if held and reviewed != head and head not in review.requested(comments):
+    mine = [c for c in comments if (v := review.verdict(c)) and v[0] == head]
+    partial = any(review.bot(c) and c["body"] == review.PARTIAL_MARK.format(head) for c in comments)
+    report = review.delivery(mine[-1]["body"]) if mine else None
+    devices = device_issues()
+    if report is not None and not partial:
+        held = [m for m in closes if report.get(m) != "complete" or m in devices]
+        return held, [m for m in held if report.get(m) in ("partial", "device", "complete")], False
+    asked = review.requested(comments)
+    recheck = f"<!-- factory-delivery-recheck:v1:{head} -->"
+    rechecked = [review.timestamp(c["created_at"]) for c in comments if review.bot(c) and c["body"] == recheck]
+    if not partial and (not mine and head not in asked or mine and not rechecked):
+        if mine:
+            issue_write(f"repos/{repo}/issues/{n}/comments", "POST", {"body": recheck})
         review.request(repo, n, head, issue_write)
-    return held
+        return closes, [], True
+    since = (rechecked[-1] if rechecked else None) if mine else asked.get(head)
+    gave_up = any(review.bot(c) and review.FAILED.search(c["body"]) and head in c["body"]
+                  and review.timestamp(c["created_at"]) >= since for c in comments) if since else True
+    if not partial and not gave_up and datetime.now(timezone.utc) - since < review.WAIT:
+        return closes, [], True
+    named, vague = review.partial(mine[-1]["body"]) if mine else (set(), False)
+    if not managed(p) or vague and not named:
+        return closes, [], False
+    return closes, [m for m in closes if m in named or not named], False
+
+SUFFIX = "<!-- START COPILOT CODING AGENT SUFFIX -->"
+CLOSER = r"(?i)\b(?:close[sd]?|fix(?:e[sd])?|resolve[sd]?)\b[ :`-]*#{}\b"
+
+def demote(n, head, numbers):
+    """#587, #613 (coordinator 2026-12-23): Copilot can't edit the closing line it generates. For closers the delivery
+    gate may not complete, the App rewrites only those generated `- Fixes #N` suffix lines to `- Part of #N`.
+    Never adds a closer or touches other text. Doubt (another closer in body or commits, body or head moved, not one
+    suffix) changes nothing and the hold stays visible."""
+    p = api(f"pulls/{n}")
+    body = p.get("body") or ""
+    if p["head"]["sha"] != head or body.count(SUFFIX) != 1:
+        return False
+    top, suffix = body.split(SUFFIX)
+    lines = suffix.split("\n")
+    messages = [c["commit"]["message"] for c in api(f"pulls/{n}/commits?per_page=100", pages=True)]
+    for m in numbers:
+        line = f"- Fixes #{m}"
+        if (lines.count(line) != 1 or re.search(CLOSER.format(m), top)
+                or any(re.search(CLOSER.format(m), x) for x in lines if x != line)
+                or any(re.search(CLOSER.format(m), x) for x in messages)):
+            return False
+    new = top + SUFFIX + "\n".join(f"- Part of #{x[len('- Fixes #'):]}" if x in {f"- Fixes #{m}" for m in numbers}
+                                   else x for x in lines)
+    live = api(f"pulls/{n}")
+    if live["head"]["sha"] != head or (live.get("body") or "") != body:
+        return False
+    gh("api", "--method", "PATCH", f"repos/{repo}/pulls/{n}", "-f", f"body={new}")
+    after = api(f"pulls/{n}")
+    if (after.get("body") or "") != new or {f"{repo.lower()}#{m}" for m in numbers} & closing_refs(n):
+        return False
+    refs = ", ".join(f"#{m}" for m in numbers)
+    issue_write(f"repos/{repo}/issues/{n}/comments", "POST", {"body": (
+        f"Changed the generated closing line for {refs} to `Part of`: the factory review didn't confirm every "
+        "acceptance criterion on this head, or a device check verifies it after a TestFlight build. The idea stays "
+        "open; anything left becomes one follow-up idea after merge."
+        f"\n\n<!-- factory-closing-demoted:v1:{head}:{','.join(str(m) for m in numbers)} -->")})
+    return True
 
 BLOCKER = "<!-- factory-admission-blocker:v1:{}:{}:{} -->"
 STUCK = {
     # #587 (2026-12-22): Copilot can't edit the closing line it generates at the end of its description.
     "partial_delivery": "Still held: after the description round this pull request still completes {refs} on merge, "
-                        "and the factory review found only part of the plan here. Copilot can't edit the closing line "
-                        "it generates, so a person needs to change it to `Part of` with what remains, or Copilot "
-                        "finishes the plan. The factory re-checks on its next pass.",
+                        "and the factory review didn't confirm every acceptance criterion here. Copilot can't edit the "
+                        "closing line it generates, so a person needs to change it to `Part of` with what remains, or "
+                        "Copilot finishes the plan. The factory re-checks on its next pass.",
     "batch_incomplete": "Still held: after the description round the description still doesn't name {refs}, batched "
                         "into this task. Add a `Fixes` line for each finished idea or a `Part of` line with what "
                         "remains. The factory re-checks on its next pass.",
@@ -427,11 +496,40 @@ def removal_gate(p, q, rules):
         return None if requeue_timed_out(p, event["createdAt"]) else f"queue_timed_out:{p['head']['sha']}"
     if p["head"]["sha"] == nodes[1]["oid"] and reason == "failed_checks":
         retry = requeue_starved(p, group["oid"], event["createdAt"], rules)
+        if retry is False and requeue_infra(p, group["oid"], event["createdAt"]):
+            return None
         return None if retry is True else f"queue_{'starved' if retry == 'wait' else 'failed'}:{p['head']['sha']}"
     last = None if p["head"]["sha"] in {c["oid"] for c in nodes} else pushed(p)
     if last is None or last <= datetime.fromisoformat(event["createdAt"]):
         return "queue_unverified"
     return None
+
+def requeue_infra(p, group, removed_at):
+    """#472 (2026-12-20: parked after its merge group failed, merged 11 min after a hand re-queue): the group's CI run
+    failed only outside its tests (setup or upload step, lost runner, simulator host; guardrail_report.infra). Re-queue
+    once per head, one PR note; repair waits on the same marker. A test failure, or a second infra failure, holds."""
+    if not re.fullmatch(r"\d{4}-\d\d-\d\dT\d\d:\d\d:\d\dZ", removed_at or ""):
+        return False
+    runs = [r for r in api(f"actions/runs?head_sha={group}&event=merge_group&per_page=10")["workflow_runs"]
+            if r.get("path") == guardrail_report.CI]
+    def request(method, path, body=None):
+        if method != "GET":
+            raise ValueError("Read only")
+        return api(path)
+    if len(runs) != 1 or runs[0].get("conclusion") != "failure" or not guardrail_report.infra(request, runs[0]):
+        return False
+    head = p["head"]["sha"]
+    prefix = f"<!-- factory-requeue-infra:v1:{head}:"
+    marker = f"{prefix}{removed_at} -->"
+    seen = [c for c in api(f"issues/{p['number']}/comments?per_page=100", pages=True)
+            if c["user"]["id"] == 41898282 and prefix in (c["body"] or "")]
+    if any(marker in c["body"] for c in seen):
+        return True
+    if seen:
+        return False
+    note = f"Re-queued #{p['number']} at {head[:7]}: its merge group failed outside its tests (CI infra)."
+    issue_write(f"repos/{repo}/issues/{p['number']}/comments", "POST", {"body": f"{note}\n\n{marker}"})
+    return True
 
 def requeue_timed_out(p, removed_at):
     """Owner 2026-12-18 (#385: dropped at 04:13Z for `checks_timed_out`, its merge group went green after, then sat 4 h
@@ -679,15 +777,21 @@ def reconcile(n):
                 # and any red CI share one Copilot round (repair). Reasons keep their order.
                 critic = managed(p) or verify(local_idea, p)
                 gate = verify(review_gate, n, head, p) if critic else None
-                partial = verify(partial_delivery, n, head, p) if critic and not gate else []
-                if partial and managed(p):
-                    verify(blocker, n, head, "partial_delivery", partial)
+                partial, demotable, waiting = verify(delivery_gate, n, head, p) if critic and not gate else ([], [], 0)
+                if partial and managed(p) and not waiting:
+                    rest = [m for m in partial if m not in demotable]
+                    if demotable and not verify(demote, n, head, demotable):
+                        rest = partial
+                    if rest:
+                        verify(blocker, n, head, "partial_delivery", rest)
                 if red(checks):
                     reason = f"checks_failed:{head}:{base}"
                 elif critic and not verify(green, head, rules, checks):
                     reason = f"checks_waiting:{head}:{base}"
                 elif gate:
                     reason = f"{gate}:{head}:{base}"
+                elif waiting:
+                    reason = f"review_waiting:{head}:{base}"
                 elif partial:
                     reason = f"partial_delivery:{head}:{base}"
                 elif q["mergeQueueEntry"] is None:

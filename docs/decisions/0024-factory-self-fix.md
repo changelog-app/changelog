@@ -28,7 +28,8 @@ also found and fixed by hand.
   idea changes, renames or deletes a file outside that list.
 - Recheck: when the signature recurs after the idea closed completed (same
   threshold), the factory reopens the idea, parks it and posts one note. The
-  signature is never refiled; any closed idea blocks a new one.
+  signature is never refiled; any closed idea blocks a new one. A self-fix
+  merged as `Part of` gets no follow-up idea (ADR 0023); it stays open.
 - Off-limits: `.github/`, credentials, permissions, triggers, environments,
   rulesets, privacy controls, test thresholds, and the admission, review,
   planning, assignment, repair and canary scripts. This pilot is off-limits too.
