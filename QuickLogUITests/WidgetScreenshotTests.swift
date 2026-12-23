@@ -11,6 +11,8 @@ final class WidgetScreenshotTests: XCTestCase {
     enableStoredEstimate(in: app)
     XCUIDevice.shared.press(.home)
     assertNoWidget(on: springboard)
+    // Install Large before the saves so WidgetKit gets a reload for a placed widget.
+    try addHomeWidget(.large, on: springboard)
 
     app.activate()
     let seedStart = Date()
@@ -26,7 +28,7 @@ final class WidgetScreenshotTests: XCTestCase {
 
     // WidgetKit may coalesce rapid saves. Capture every family before changing the journal.
     for size in HomeSize.allCases.reversed() {
-      try addHomeWidget(size, on: springboard)
+      if size != .large { try addHomeWidget(size, on: springboard) }
       let around = try refreshIdleWidget(in: app)
       try capture(size, around: around, on: springboard, since: seedStart)
       if size != .small { try removeWidget(showing: "Last feed", on: springboard) }
