@@ -21,7 +21,11 @@ the closing line it generates. Assignment never reassigns an idea (ADR 0013), so
   confirms.
 - Copilot PR, not complete: App demotes only the generated `- Fixes #N` line to
   `- Part of #N` when body, head and commits are unchanged and no other closer
-  exists. Otherwise visible hold, one description round, one note.
+  exists, then removes Copilot's Development link to N with GitHub's
+  `removeCloseIssueReferences` (#613, coordinator 2026-12-23: the link closed
+  #596 after the body said `Part of`). Done only when closing refs drop N; a
+  refused unlink keeps a visible hold with one note. Otherwise visible hold, one
+  description round, one note.
 - Unconfirmed: never auto-complete; Copilot code may still merge with `Part of`.
   Local PRs hold their closer until the author edits it.
 - After a `Part of` merge on a Copilot-assigned idea: one App follow-up idea

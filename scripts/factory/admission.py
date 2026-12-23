@@ -130,10 +130,20 @@ def closing_refs(n):
     return {(i["repository"]["owner"]["login"] + "/" + i["repository"]["name"]).lower() + f"#{int(i['number'])}"
             for i in links["closingIssuesReferences"]}
 
+def suffix_parts(body):
+    """Numbers on generated `- Part of #N` suffix lines: Copilot can't edit its suffix, so only `demote` writes them."""
+    return {int(m) for m in re.findall(r"(?m)^- Part of #([1-9]\d*)$", body.split(SUFFIX)[1])} if body.count(
+        SUFFIX) == 1 else set()
+
 def closing_mismatch(n, p):
     """#323's prose "once their blockers close: #292" closed #292 on merge (coordinator 2026-12-16). GitHub's
-    closing references must be exactly the explicit `Fixes #N` lines; a factory-only PR closes nothing."""
-    return closing_refs(n) != {f"{repo.lower()}#{int(m)}" for m in FIXES.findall(p.get("body") or "")}
+    closing references must be exactly the explicit `Fixes #N` lines; a factory-only PR closes nothing. #613
+    (2026-12-23): a demoted suffix line may still carry Copilot's Development link until `demote` removes it; the
+    delivery gate holds that PR meanwhile."""
+    refs, body = closing_refs(n), p.get("body") or ""
+    fixes = {f"{repo.lower()}#{int(m)}" for m in FIXES.findall(body)}
+    parts = {f"{repo.lower()}#{m}" for m in suffix_parts(body)} if managed(p) else set()
+    return not fixes <= refs <= fixes | parts
 
 DEVICE_CHECKS = Path(".github/factory/device-checks.json")
 
@@ -183,11 +193,34 @@ def delivery_gate(n, head, p):
 SUFFIX = "<!-- START COPILOT CODING AGENT SUFFIX -->"
 CLOSER = r"(?i)\b(?:close[sd]?|fix(?:e[sd])?|resolve[sd]?)\b[ :`-]*#{}\b"
 
+LINKED = """query($owner:String!,$name:String!,$n:Int!){repository(owner:$owner,name:$name){pullRequest(number:$n){
+ id closingIssuesReferences(first:25,userLinkedOnly:true){nodes{id number repository{nameWithOwner}}}}}}"""
+UNLINK = ("mutation($issue:ID!,$pr:ID!){removeCloseIssueReferences(input:{issueId:$issue,pullRequestIds:[$pr]})"
+          "{issue{number}}}")
+LINK_NOTE = "<!-- factory-closing-link:v1:{}:{} -->"
+
+def unlink(n, numbers):
+    """#613, #612, #605 (2026-12-23): Copilot links the idea it was assigned under Development, and that link closes
+    it on merge whatever the body says. Remove only this PR's manual links to `numbers` with GitHub's
+    `removeCloseIssueReferences`; keyword links and other issues stay. False when GitHub refuses."""
+    owner, name = repo.split("/")
+    pr = json.loads(gh("api", "graphql", "-f", f"query={LINKED}", "-f", f"owner={owner}", "-f", f"name={name}",
+                       "-F", f"n={int(n)}"))["data"]["repository"]["pullRequest"]
+    for node in pr["closingIssuesReferences"]["nodes"]:
+        if node["repository"]["nameWithOwner"].lower() == repo.lower() and node["number"] in numbers:
+            try:
+                gh("api", "graphql", "-f", f"query={UNLINK}", "-f", f"issue={node['id']}", "-f", f"pr={pr['id']}",
+                   issue=True)
+            except RuntimeError:
+                return False
+    return True
+
 def demote(n, head, numbers):
     """#587, #613 (coordinator 2026-12-23): Copilot can't edit the closing line it generates. For closers the delivery
-    gate may not complete, the App rewrites only those generated `- Fixes #N` suffix lines to `- Part of #N`.
-    Never adds a closer or touches other text. Doubt (another closer in body or commits, body or head moved, not one
-    suffix) changes nothing and the hold stays visible."""
+    gate may not complete, the App rewrites only those generated `- Fixes #N` suffix lines to `- Part of #N`, then
+    removes Copilot's Development link to each N. Done only once GitHub's closing refs drop them. Never adds a
+    closer or touches other text or links. Doubt (another closer in body or commits, body or head moved, not one
+    suffix line) changes nothing → False, hold stays visible. GitHub refused the unlink → one note per head, None."""
     p = api(f"pulls/{n}")
     body = p.get("body") or ""
     if p["head"]["sha"] != head or body.count(SUFFIX) != 1:
@@ -196,25 +229,38 @@ def demote(n, head, numbers):
     lines = suffix.split("\n")
     messages = [c["commit"]["message"] for c in api(f"pulls/{n}/commits?per_page=100", pages=True)]
     for m in numbers:
-        line = f"- Fixes #{m}"
-        if (lines.count(line) != 1 or re.search(CLOSER.format(m), top)
-                or any(re.search(CLOSER.format(m), x) for x in lines if x != line)
+        own = (f"- Fixes #{m}", f"- Part of #{m}")
+        if (sum(lines.count(x) for x in own) != 1 or re.search(CLOSER.format(m), top)
+                or any(re.search(CLOSER.format(m), x) for x in lines if x not in own)
                 or any(re.search(CLOSER.format(m), x) for x in messages)):
             return False
     new = top + SUFFIX + "\n".join(f"- Part of #{x[len('- Fixes #'):]}" if x in {f"- Fixes #{m}" for m in numbers}
                                    else x for x in lines)
-    live = api(f"pulls/{n}")
-    if live["head"]["sha"] != head or (live.get("body") or "") != body:
-        return False
-    gh("api", "--method", "PATCH", f"repos/{repo}/pulls/{n}", "-f", f"body={new}")
-    after = api(f"pulls/{n}")
-    if (after.get("body") or "") != new or {f"{repo.lower()}#{m}" for m in numbers} & closing_refs(n):
-        return False
+    if new != body:
+        live = api(f"pulls/{n}")
+        if live["head"]["sha"] != head or (live.get("body") or "") != body:
+            return False
+        gh("api", "--method", "PATCH", f"repos/{repo}/pulls/{n}", "-f", f"body={new}")
+        if (api(f"pulls/{n}").get("body") or "") != new:
+            return False
     refs = ", ".join(f"#{m}" for m in numbers)
+    unlinked = unlink(n, numbers)
+    if {f"{repo.lower()}#{m}" for m in numbers} & closing_refs(n):
+        if unlinked:
+            return False
+        marker = LINK_NOTE.format(head, ",".join(str(m) for m in numbers))
+        if not any((c.get("user") or {}).get("id") == 41898282 and marker in (c["body"] or "")
+                   for c in api(f"issues/{n}/comments?per_page=100", pages=True)):
+            issue_write(f"repos/{repo}/issues/{n}/comments", "POST", {"body": (
+                f"Still held: GitHub refused to remove this pull request's Development link to {refs}, which closes "
+                f"{'it' if len(numbers) == 1 else 'them'} on merge whatever the description says. Unlink it under "
+                f"Development; the factory re-checks on its next pass.\n\n{marker}")})
+        return None
     issue_write(f"repos/{repo}/issues/{n}/comments", "POST", {"body": (
-        f"Changed the generated closing line for {refs} to `Part of`: the factory review didn't confirm every "
-        "acceptance criterion on this head, or a device check verifies it after a TestFlight build. The idea stays "
-        "open; anything left becomes one follow-up idea after merge."
+        f"{refs} no longer {'closes' if len(numbers) == 1 else 'close'} on merge: the generated closing line reads "
+        "`Part of` and Copilot's Development link is removed. The factory review didn't confirm every acceptance "
+        "criterion on this head, or a device check verifies it after a TestFlight build. The idea stays open; "
+        "anything left becomes one follow-up idea after merge."
         f"\n\n<!-- factory-closing-demoted:v1:{head}:{','.join(str(m) for m in numbers)} -->")})
     return True
 
@@ -780,8 +826,8 @@ def reconcile(n):
                 partial, demotable, waiting = verify(delivery_gate, n, head, p) if critic and not gate else ([], [], 0)
                 if partial and managed(p) and not waiting:
                     rest = [m for m in partial if m not in demotable]
-                    if demotable and not verify(demote, n, head, demotable):
-                        rest = partial
+                    if demotable and verify(demote, n, head, demotable) is False:
+                        rest = partial  # None: GitHub kept the link; its own note, no Copilot round.
                     if rest:
                         verify(blocker, n, head, "partial_delivery", rest)
                 if red(checks):
