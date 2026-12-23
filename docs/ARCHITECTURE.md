@@ -334,6 +334,7 @@ flowchart LR
 | `copilot-setup-steps.yml` | Coding agent build environment; Chrome + SF fonts for HTML mockups (outside the checkout). |
 | `factory-planner.md` | Plan an idea. gh-aw lock generated; `aw.json` = configuration. |
 | `factory-controller.yml` | Privacy scan, assignment, queue admission, decisions, design rounds, Dependabot triage, plan retry, repair, stall notes, digest, CodeQL and red-main ideas, drill. |
+| `factory-project.yml` | Hourly org Project sync: stage, dates, CI rounds, Mac minutes ([flow metrics](#flow-metrics)). |
 
 Owner decides consequential options, not routine PRs
 ([ADR 0004](decisions/0004-factory.md)). Actions has planned $50 monthly
@@ -657,6 +658,28 @@ turn; ideas with an open native `blocked_by` are skipped, planned ideas
 waiting for a Copilot seat (cap `FACTORY_MAX_IN_FLIGHT` full, or a Copilot PR
 closed under four hours ago, so the next wake can assign) are skipped, and
 an idea with an open PR that closes it is measured by that PR.
+
+### Flow metrics
+
+Owner 2026-12-22 ([ADR 0021](decisions/0021-factory-flow.md)). `flow_fetch.py` reads (facts, no comment text),
+`flow.py` derives; both consumers share them.
+
+- Org Project "Development" (private): `factory-project.yml` hourly + dispatch, `project_sync.py`. Items: ideas
+  (`### Problem` form), every PR, open `needs:decision` items. Kind: Idea, App PR (`copilot/*` with `Fixes`),
+  Design PR (closes a `factory:design` task), Factory PR, Dependabot, Ask. Stage, first match: Shelved (closed not
+  planned), Shipped (closed or merged PR), Merge queue, Fixing (last round red, `factory:stalled`, or Copilot back on
+  a red PR), In CI, Building (Copilot assigned or working), Planned (`plan:posted`), Design (`design:needed`/
+  `iterating`), Idea. Round = PR CI attempt ending green or red. Mac minutes = `xcode-*`/`macos-*` jobs on the PR and
+  its merge-group runs. TestFlight = the merge's main push run (same SHA, else first push ≤10 min after); skipped
+  there = no app change; cancelled = next upload; build = run number. Finished items skipped; backfill
+  newest first, `FLOW_CAP`/run.
+- Local dashboard: `uv run --with plotly python3 -m scripts.factory.flow_dashboard` (owner's Mac; cache
+  `~/.cache/changelog-flow/`). `scripts/factory/flow-local.sh install`: daily LaunchAgent on a shallow public clone.
+  Where time goes: each moment counts once, first active of `flow.SEGMENTS`. Interventions: human-identity actions
+  by kind (`flow.INTERVENTIONS`); `<!-- factory-` marker comments, `performed_via_github_app` events, PR-creation
+  assignments, renames, Copilot assignments while a controller run was live and web-flow commits are factory.
+- Change markers: `.github/factory/changes.json` (`at`, `pr`, `label`). Factory change that may move flow metrics →
+  append a line.
 
 ### Missed-wake drill
 

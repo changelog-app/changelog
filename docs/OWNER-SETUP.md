@@ -136,6 +136,59 @@ inbox as a healthy queue.
 The Pages dashboard is gone. You can turn off **Settings > Pages** and
 delete the `github-pages` environment.
 
+## See all development and factory health
+
+Two views, neither of them pings you.
+
+**The Development project** is a private board in the changelog-app
+organization. Every idea and pull request is on it with its stage, dates, CI
+rounds, Mac minutes and lead time. Open asks sit in its **Needs my decision**
+view, so you can check there whenever you like. A workflow refreshes it
+every hour. It never runs on pushes.
+
+Turn it on once:
+
+1. Open **Organization settings > Developer settings > GitHub Apps >
+   Changelog Factory > Permissions & events**. Under Repository permissions,
+   set **Actions** to Read-only. Under Organization permissions, set
+   **Projects** to Read and write. Save.
+2. Open **Organization settings > GitHub Apps > Changelog Factory >
+   Configure** and accept the new permissions.
+3. In the repository, open **Settings > Secrets and variables > Actions >
+   Variables** and add `FACTORY_PROJECT_SYNC` with the value `on`.
+4. Open **Actions > Factory project > Run workflow** and set the cap to 300.
+   The first run creates the project, its fields and views, and fills in the
+   newest items. Hourly runs fill in the rest.
+
+Then add the charts. GitHub has no API for them. Open the project, choose
+**Insights**, then **New chart** for each:
+
+- **Shipped per week**: Bar, X-axis Shipped week, Y-axis Count of items,
+  filter `kind:Idea stage:Shipped`.
+- **CI rounds per week**: Bar, X-axis Shipped week, Y-axis Sum of CI rounds,
+  filter `kind:Idea`.
+- **Lead time per week**: Bar, X-axis Shipped week, Y-axis Average of Lead
+  time (h), filter `kind:Idea`.
+- **Stages over time**: Stacked area, X-axis Time, group by Stage, filter
+  `kind:Idea`.
+
+In the **Filed to merged** view, open the view menu, choose **Date fields**,
+and pick Filed as the start and Until as the target.
+
+To turn the sync off, set `FACTORY_PROJECT_SYNC` to anything other than
+`on`.
+
+**The factory health dashboard** is a single page on this Mac. It covers
+throughput, lead time per stage, where the time goes, flow, CI health, how
+often the factory needed you, and **Interventions**: every action anyone
+took as you, such as answers, `@copilot` comments, reruns, label changes and
+pull requests built on the laptop. The goal is zero. It refreshes every
+morning at 07:00 and stays on this computer.
+
+Set it up once with `brew install gh uv` (if missing), `gh auth login`, then
+`scripts/factory/flow-local.sh install`. Open
+`~/Library/Application Support/changelog-flow/dashboard.html` to read it.
+
 ## Answer a decision
 
 The factory asks you only about money, privacy or where people's data lives,
