@@ -14,7 +14,7 @@ struct DemoModeStoreTests {
 
       let store = DemoModeStore(applicationSupport: directory)
       #expect(try await store.current() == nil)
-      let session = try await store.beginEntry(wasSignedIn: true)
+      let session = try await store.beginEntry(wasSignedIn: true, returnLocation: .growth)
       let sampleTime = Date(timeIntervalSince1970: 1_767_614_400)
       try await store.seed(session.id, now: sampleTime)
       try await store.activate(session.id)
@@ -23,13 +23,13 @@ struct DemoModeStoreTests {
       let active = try #require(try await reopened.current())
       #expect(active.phase == .active)
       #expect(active.id == session.id)
-      #expect(active.wasSignedIn)
+      #expect(active.wasSignedIn == true)
+      #expect(active.returnLocation == .growth)
 
       let workspace = Self.workspace(in: directory)
       let demo = Journal(url: workspace.appendingPathComponent("events.jsonl"))
       let samples = try await demo.load()
-      #expect(samples.count == 6)
-      #expect(samples.allSatisfy { $0.by == session.id && $0.date < sampleTime })
+      try Self.checkSamples(samples, now: sampleTime)
       #expect(!samples.contains { $0.id == realEntry.id })
       let demoEntry = CareEvent(kind: .note("Synthetic demo edit"))
       try await demo.append(demoEntry)
@@ -106,21 +106,34 @@ struct DemoModeStoreTests {
     }
   }
 
-  @Test func damagedOrMissingRecordWithWorkspaceDoesNotReturnRealMode() async throws {
+  @Test(arguments: [false, true])
+  func damagedOrMissingRecordCanEndWithoutReturningRealEarly(missing: Bool) async throws {
     try await withJournalFile { url in
       let directory = url.deletingLastPathComponent()
       let store = DemoModeStore(applicationSupport: directory)
       let session = try await store.beginEntry(wasSignedIn: false)
       try await store.seed(session.id)
       let record = directory.appendingPathComponent("DemoMode/state.json")
-      try StagedWrite().replace(record, with: Data("torn".utf8))
-      await #expect(throws: DemoModeStore.Failure.unreadableRecord) {
-        try await store.current()
+      if missing {
+        try FileManager.default.removeItem(at: record)
+      } else {
+        try StagedWrite().replace(record, with: Data("torn".utf8))
       }
-      try FileManager.default.removeItem(at: record)
       await #expect(throws: DemoModeStore.Failure.unreadableRecord) {
-        try await store.current()
+        try await store.access()
       }
+      let recovery = try await store.beginRecovery()
+      #expect(recovery.phase == .ending)
+      #expect(recovery.wasSignedIn == nil)
+      let relaunched = DemoModeStore(applicationSupport: directory)
+      #expect(try await relaunched.current() == recovery)
+      await #expect(throws: DemoModeStore.Failure.workspaceNotErased) {
+        try await relaunched.finishCleanup(recovery.id)
+      }
+      try await relaunched.eraseWorkspace(recovery.id)
+      #expect(try await relaunched.current() == recovery)
+      try await relaunched.finishCleanup(recovery.id)
+      #expect(try await relaunched.current() == nil)
     }
   }
 
@@ -145,5 +158,17 @@ struct DemoModeStoreTests {
 
   private static func workspace(in directory: URL) -> URL {
     directory.appendingPathComponent("DemoMode/Workspace", isDirectory: true)
+  }
+
+  private static func checkSamples(_ samples: [CareEvent], now: Date) throws {
+    #expect(samples.count == 6)
+    #expect(samples.allSatisfy { $0.date < now })
+    let bottles = samples.filter {
+      $0.kind == .bottle(amount: Volume(value: 120, unit: .milliliters), milk: .formula)
+    }
+    let lastBottle = try #require(bottles.max { $0.date < $1.date })
+    #expect(lastBottle.date == now.addingTimeInterval(-31_200))
+    #expect(lastBottle.by == SyncSession.partnerID)
+    #expect(samples.contains { $0.kind == .diaper(.wet) })
   }
 }
