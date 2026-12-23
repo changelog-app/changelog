@@ -124,8 +124,15 @@ class ReviewTests(unittest.TestCase):
                   "patch": "+ generated"}]
         answer = plan | {"body": "Recorded your answer (2026-01-04T00:00:00Z):\n\n> Run on a locked phone.\n\n"
                                  "<!-- factory-answer:v1:3:4:inbox:5:custom -->"}
+        # Coordinator 2026-12-23: the plan omitted a promise; the critic also gets the issue's own criteria.
+        from scripts.factory.planner import revision
+        idea = {"number": 4, "title": "Dark mode", "body": "### Problem\n\nToo bright.\n\n### Acceptance criteria\n\n"
+                "- Dark mode follows the system.\n- A dark screenshot.\n\n### Sensitive areas\n\n- [ ] Data or privacy"}
+        marker = plan | {"body": "<!-- factory-input:v2:%s:%s -->" % revision(idea)}
         def api(path, **_):
-            return pr if path.endswith("/pulls/5") else files if "/files" in path else [plan, answer]
+            if path.endswith("/issues/4"):
+                return idea
+            return pr if path.endswith("/pulls/5") else files if "/files" in path else [plan, answer, marker]
         with tempfile.TemporaryDirectory() as directory, \
                 patch.dict(os.environ, GITHUB_REPOSITORY="o/r", PR_NUMBER="5", HEAD_SHA=HEAD,
                            GITHUB_OUTPUT=str(Path(directory, "out"))), \
@@ -139,6 +146,18 @@ class ReviewTests(unittest.TestCase):
         self.assertIn("present; the factory links it under your verdict. Only one shard had captures.", text)
         self.assertIn("Expect light and dark for selected areas", text)
         self.assertIn("Published plan:\n\nFactory plan (v1)\nShow dark mode.", text)
+        self.assertIn("Source acceptance criteria (the issue text each plan was made from):\n\n#4:\n"
+                      "- Dark mode follows the system.\n- A dark screenshot.\n\nOwner decision", text)
+        idea["body"] += "\n- Edited later."  # Changed after the plan: not confirmation.
+        with tempfile.TemporaryDirectory() as directory, \
+                patch.dict(os.environ, GITHUB_REPOSITORY="o/r", PR_NUMBER="5", HEAD_SHA=HEAD,
+                           GITHUB_OUTPUT=str(Path(directory, "out"))), \
+                patch.object(review, "api", side_effect=api), \
+                patch.object(review, "screenshot_status", return_value=SCREENSHOTS_URL):
+            review.collect()
+            edited = Path(directory, "out").read_text()
+        self.assertIn("#4: UNVERIFIED (changed after its plan, or no criteria section); judge it `inconclusive`.", edited)
+        self.assertIn("\npartial=true\n", edited)
         # #228: a written owner answer goes beyond the plan's options; the critic must not call it scope drift.
         self.assertIn("Owner decision on the plan (overrides its options):\n\nRecorded your answer (2026-01-04T00:00:00Z):"
                       "\n\n> Run on a locked phone.\n\nPull request description:", text)
@@ -159,6 +178,8 @@ class ReviewTests(unittest.TestCase):
                 return pr
             if "/files" in path:
                 return []
+            if path.endswith(("/issues/4", "/issues/6")):
+                return {"title": "t", "body": "b"}
             return plan("Growth steps.") if "/issues/4/" in path else plan("Failed-save screenshot.")
         with tempfile.TemporaryDirectory() as directory, \
                 patch.dict(os.environ, GITHUB_REPOSITORY="o/r", PR_NUMBER="5", HEAD_SHA=HEAD,
@@ -292,8 +313,10 @@ class ReviewTests(unittest.TestCase):
                 patch.dict(os.environ, GITHUB_REPOSITORY="o/r", PR_NUMBER="5", HEAD_SHA=HEAD, COMMENT_ID="9",
                            PARTIAL="true", SCREENSHOTS_URL=""):
             self.assertEqual(review.verify(), 0)
-        self.assertEqual(calls[-1], ("api", "--method", "POST", "repos/o/r/issues/5/labels", "-f",
+        self.assertEqual(calls[-2], ("api", "--method", "POST", "repos/o/r/issues/5/labels", "-f",
                                      "labels[]=factory:critic-partial"))
+        # Head-bound: this verdict can't confirm delivery; a later full review of another head can.
+        self.assertEqual(calls[-1], ("api", "--method", "POST", "repos/o/r/issues/5/comments", "--input", "-"))
 
     def test_plan_critic_line_present_once_and_not_unavailable(self):
         self.assertTrue(critic_ran("Factory plan (v1)\nCritic (plan-critic): no must-fix\n"))

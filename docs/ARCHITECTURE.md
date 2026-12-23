@@ -544,22 +544,25 @@ and `Fixes #A`, `Fixes #B` per line (`Part of #N` for undelivered; that
 issue stays open and re-enters FIFO). Admission holds `batch_incomplete`
 until every open partner of a linked host has its own `Fixes`/`Part of`
 line (#352 closed host #299 with `Fixes #299` only; partner #346 would have
-re-entered FIFO). Delivery check (ADR 0023): the critic's verdict ends with
-`Delivery:`, one state per linked or batched idea (`complete` = every acceptance
-criterion has evidence in this head's diff; `partial`, `inconclusive`, `device`);
-no section → verdict invalid. A merge may close an idea only when the newest
-verdict for the live head says `complete` and no device check (ADR 0022) is
-pending; otherwise hold `partial_delivery`. A changed head with an unconfirmed
-closer gets one re-review (`review_waiting`). Copilot PR: the App rewrites only the
-generated `- Fixes #N` suffix line to `- Part of #N` for `partial`, `device` or no
-verdict for this head (re-reads body, head, commits; another closer in body or
-commits, or any move → no edit). `inconclusive`, unlisted or vague (#605: literal
-`Part of #N`) → hold only. Anything still held leaves one bot marker per head
+re-entered FIFO). Delivery check (ADR 0023): the critic sees each linked or batched
+idea's plan, owner decision and source acceptance criteria (issue text still hashing
+to its `factory-input:v2` marker; else UNVERIFIED). Its verdict ends with `Delivery:`
+(`complete` = every source and plan criterion has evidence in this head's diff;
+`partial`, `inconclusive`, `device`); no section → invalid. Cut plan, unverified or
+cut criteria, or files not shown → head-bound `factory-review-partial` marker. A merge
+may close an idea only on `complete` in a full review of the live head with no device
+check (ADR 0022) pending; else hold `partial_delivery`. New head → one re-review; a
+pre-`Delivery:` verdict → one re-check; both wait ≤30 min (`review_waiting`), then
+the closer is unconfirmed. Copilot PR: the App rewrites only the generated
+`- Fixes #N` suffix line to `- Part of #N` for partial, device or unconfirmed
+(re-reads body, head, commits; another closer in body or commits, or any move → no
+edit). `inconclusive`, unlisted or vague (#605: literal `Part of #N`) → hold only;
+a local PR's closer is held until its author edits it (code fail-open stays theirs). Anything still held leaves one bot marker per head
 (`factory-admission-blocker`); repair posts one owner `@copilot` round per head:
 match delivered scope to each accepted plan, `Fixes` only if complete, else `Part
 of` with what remains, description only (no commit, no Mac round). Still held after
 the session that followed it → one visible note (#587: Copilot can't edit its
-suffix); never released. Local idea PRs keep critic fail-open. After a Copilot PR
+suffix); never released. After a Copilot PR
 merges with `Part of #N` on an idea Copilot was assigned, `autonomy` files one App
 follow-up idea (`factory:followup`, exact shape; one open at a time, ≤2 per idea,
 none for device-check ideas, merges from 2026-12-23 09:00Z) and notes it on #N, so

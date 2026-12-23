@@ -200,12 +200,14 @@ Delivery:
 ```
 
 Delivery has one line for every issue whose plan appears above. `complete`
-only when every acceptance criterion of that plan has evidence in this diff
-(code plus the test, screenshot or captured state the plan asks for);
-`partial` when any criterion is missing; `inconclusive` when you cannot tell
-(files NOT SHOWN, evidence unavailable); `device` when the code is complete
-but a criterion needs a physical phone, real push or a deploy to verify.
-The factory closes an issue on merge only when it is `complete`.
+only when every acceptance criterion in that issue's source criteria and in
+its plan has evidence in this diff (code plus the test, screenshot or
+captured state asked for). A criterion the plan drops still counts unless an
+owner decision above removed it. `partial` when any criterion is missing;
+`inconclusive` when you cannot tell (files NOT SHOWN, source criteria
+UNVERIFIED or truncated, evidence unavailable); `device` when the code is
+complete but a criterion needs a physical phone, real push or a deploy to
+verify. The factory closes an issue on merge only when it is `complete`.
 
 Files marked NOT SHOWN changed but their diff is not included: never raise a
 must-fix only because you cannot see a file; the factory flags the review as

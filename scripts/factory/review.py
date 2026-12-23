@@ -30,6 +30,7 @@ SHA = re.compile(r"[a-f0-9]{40}")
 # Prompt data arrives as env vars (128 KiB each on Linux): header plus two diff chunks, 150 KB of patches (#223).
 DIFF_CAP, CHUNK, MAX_LISTED = 150_000, 100_000, 300
 PARTIAL = "factory:critic-partial"
+PARTIAL_MARK = "<!-- factory-review-partial:v1:{} -->"
 # Generated or binary: listed with line counts, never inlined.
 SUMMARIZED = re.compile(r"\.lock\.yml$|\.(?:png|jpe?g|gif|webp|pdf|zip|ipa)$|(?:^|/)pebble-tokens\.json$"
                         r"|\.pbxproj$|(?:^|/)Package\.resolved$")
@@ -157,6 +158,27 @@ def screenshot_status(repo, n, head, success=True):
 
 LINKS = re.compile(r"(?im)^\s*(?:- )?(?:fix(?:es|ed)?|clos(?:e|es|ed)|resolv(?:e|es|ed)|part of) +#([1-9]\d*)[. \t]*$")
 BATCHED = "Batched into #{}'s Copilot task (factory).\n\n<!-- factory-batch:v1:{} -->"
+
+
+CRITERIA = re.compile(r"(?ms)^### Acceptance criteria[ \t]*\n(.*?)(?=^### |\Z)")
+SOURCE_CAP = 4_000
+
+
+def source(repo, number, rows):
+    """(text, complete) of #number's acceptance criteria as the plan was made from them: the issue's title and body
+    still hash to its `factory-input:v2` marker (coordinator 2026-12-23: a plan can omit a promise). Edited after
+    the plan, no criteria section, or cut at SOURCE_CAP → not complete; the critic then says `inconclusive`."""
+    from .planner import revision
+
+    issue = api(f"repos/{repo}/issues/{number}")
+    marker = "<!-- factory-input:v2:%s:%s -->" % revision(issue)
+    found = CRITERIA.search((issue.get("body") or "").replace("\r\n", "\n"))
+    text = found[1].strip() if found else ""
+    if not any(bot(c) and c["body"] == marker for c in rows) or not text:
+        return f"#{number}: UNVERIFIED (changed after its plan, or no criteria section); judge it `inconclusive`.", False
+    if len(text) > SOURCE_CAP:
+        return f"#{number} (truncated; judge it `inconclusive`):\n{text[:SOURCE_CAP]}", False
+    return f"#{number}:\n{text}", True
 
 
 def partners(repo, hosts):
@@ -342,14 +364,19 @@ def collect():
         return outputs(context=text, diff_1="", diff_2="", design="true", partial="false", screenshots_url="")
     links = [int(m) for m in LINKS.findall(pr["body"] or "")]
     links += partners(repo, list(dict.fromkeys(links)))[:max(0, 3 - len(set(links)))]
-    found, decisions = [], []
+    found, decisions, criteria, whole = [], [], [], len(set(links)) <= 3
     # A batch (coordinator 2026-12-16) closes up to 3 ideas; the critic checks every plan, delivery per issue.
     for link in dict.fromkeys(links) if len(set(links)) <= 3 else ():
         rows = api(f"repos/{repo}/issues/{link}/comments?per_page=100", paginate=True)
         plans = [c["body"] for c in rows if bot(c) and c["body"].startswith("Factory plan (v1)")]
         if len(plans) == 1:
             head_line = f"Plan for #{link}:\n\n" if len(set(links)) > 1 else ""
-            found.append(head_line + plans[0][:20_000 // len(set(links))])
+            cap = 20_000 // len(set(links))
+            whole &= len(plans[0]) <= cap
+            found.append(head_line + plans[0][:cap])
+        text, verified = source(repo, link, rows)
+        criteria.append(text)
+        whole &= verified and len(plans) == 1
         # A written owner answer can go beyond the plan's options (#228); it is not scope drift.
         receipts = [c["body"] for c in rows if bot(c) and c["body"].startswith(("Recorded your choice", "Recorded your answer"))]
         if receipts:
@@ -382,14 +409,18 @@ def collect():
         print(f"::warning::Design fidelity pairs unavailable ({type(error).__name__}).")
         paired = "Design fidelity: the factory could not prepare the comparison images this run."
     (out / "index.txt").write_text(paired + "\n", encoding="utf-8")
+    sources = "\n\n".join(criteria) or "none"
     text = (f"Head SHA: {head}\n\nPublished plan:\n\n{plan}\n\n"
+            f"Source acceptance criteria (the issue text each plan was made from):\n\n{sources}\n\n"
             f"Owner decision on the plan (overrides its options):\n\n{decision}\n\n"
             f"Pull request description:\n\n{body}\n\n"
             f"Quick Log screenshots artifact (found by the factory in this PR's CI): {shots}\n\n"
             + (f"{paired}\n\n" if paired else "") +
             f"Changed files ({len(files)}, +{adds} -{dels}):\n{file_list(files, unreviewed)}\n\n"
             f"Pull request diff (whole files, app code first):")
-    outputs(context=text, diff_1=diffs[0], diff_2=diffs[1], design="", partial="true" if unreviewed else "false",
+    # Partial = the verdict can't confirm delivery: files not shown, a plan cut, or source criteria unverified.
+    outputs(context=text, diff_1=diffs[0], diff_2=diffs[1], design="",
+            partial="true" if unreviewed or not whole else "false",
             screenshots_url=evidence if evidence and evidence != "pending" else "")
     if evidence == "pending":
         print("Quick Log screenshot CI is still pending.")
@@ -440,6 +471,9 @@ def verify():
             pull(repo, n, head)
             run("label", "create", PARTIAL, "--color", "fbca04", "--force", "--repo", repo)
             run("api", "--method", "POST", f"repos/{repo}/issues/{n}/labels", "-f", f"labels[]={PARTIAL}")
+            # Head-bound: this verdict can't confirm delivery (admission.delivery_gate), a later full review can.
+            run("api", "--method", "POST", f"repos/{repo}/issues/{n}/comments", "--input", "-",
+                input_data=json.dumps({"body": PARTIAL_MARK.format(head)}))
         url = os.environ.get("SCREENSHOTS_URL", "")
         if url:
             one = rf"https://github\.com/{re.escape(repo)}/actions/runs/[1-9]\d*/artifacts/[1-9]\d*"

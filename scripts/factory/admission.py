@@ -121,36 +121,40 @@ def device_issues():
         return set()
 
 def delivery_gate(n, head, p):
-    """Owner 2026-12-23 (coordinator relay): a merge closes an idea only when the newest critic verdict for this head
-    calls it `complete` (evidence per criterion; `Delivery:` section, else the legacy `Part of #N` bullet). Live
-    same-repo closing refs only. A changed head with an unconfirmed closer gets one re-review. Returns (held,
-    demotable, waiting): demotable = generated closers the App may turn into `Part of` (partial, device proof, no
-    verdict for this head); the rest (inconclusive, unlisted, vague #605) only hold. Local PRs keep critic fail-open."""
+    """Owner 2026-12-23 (coordinator relay): a merge may complete an idea only when a full critic review of this very
+    head reports it `complete` (`Delivery:`, source criteria verified, nothing cut). Live same-repo closing refs only.
+    No verdict for this head (new head after a complete one, e.g. a scope deletion) → one re-review; a verdict from
+    before `Delivery:` → one re-check; both wait at most review.WAIT. Code may still merge (fail-open): unconfirmed
+    closers are demotable on Copilot PRs and held on local ones. Returns (held, demotable, waiting)."""
     prefix = f"{repo.lower()}#"
     closes = sorted(int(r[len(prefix):]) for r in closing_refs(n) if r.startswith(prefix))
     if not closes:
         return [], [], False
     comments = api(f"issues/{n}/comments?per_page=100", pages=True)
-    verdicts = [(v[0], c["body"]) for c in comments if (v := review.verdict(c))]
-    reviewed, body = verdicts[-1] if verdicts else (None, "")
-    report = review.delivery(body)
-    if report is None:
-        named, vague = review.partial(body)
-        report = {m: "partial" if m in named else "inconclusive" if vague else "complete" for m in closes}
+    mine = [c for c in comments if (v := review.verdict(c)) and v[0] == head]
+    partial = any(review.bot(c) and c["body"] == review.PARTIAL_MARK.format(head) for c in comments)
+    report = review.delivery(mine[-1]["body"]) if mine else None
     devices = device_issues()
-    held = [m for m in closes if report.get(m) != "complete" or m in devices]
-    if not verdicts and not managed(p):
-        return [m for m in held if m in devices], [], False
-    if reviewed != head and [m for m in held if m not in devices] or not verdicts:
-        asked = review.requested(comments)
-        if head not in asked:
-            review.request(repo, n, head, issue_write)
-            return closes, [], True
-        if datetime.now(timezone.utc) - asked[head] < review.WAIT and not review.failed(comments, head):
-            return closes, [], True
-        # No verdict for this head: never auto-complete; the code may still merge (critic fail-open).
-        return closes, closes, False
-    return held, [m for m in held if report.get(m) in ("partial", "device", "complete")], False
+    if report is not None and not partial:
+        held = [m for m in closes if report.get(m) != "complete" or m in devices]
+        return held, [m for m in held if report.get(m) in ("partial", "device", "complete")], False
+    asked = review.requested(comments)
+    recheck = f"<!-- factory-delivery-recheck:v1:{head} -->"
+    rechecked = [review.timestamp(c["created_at"]) for c in comments if review.bot(c) and c["body"] == recheck]
+    if not partial and (not mine and head not in asked or mine and not rechecked):
+        if mine:
+            issue_write(f"repos/{repo}/issues/{n}/comments", "POST", {"body": recheck})
+        review.request(repo, n, head, issue_write)
+        return closes, [], True
+    since = (rechecked[-1] if rechecked else None) if mine else asked.get(head)
+    gave_up = any(review.bot(c) and review.FAILED.search(c["body"]) and head in c["body"]
+                  and review.timestamp(c["created_at"]) >= since for c in comments) if since else True
+    if not partial and not gave_up and datetime.now(timezone.utc) - since < review.WAIT:
+        return closes, [], True
+    named, vague = review.partial(mine[-1]["body"]) if mine else (set(), False)
+    if not managed(p) or vague and not named:
+        return closes, [], False
+    return closes, [m for m in closes if m in named or not named], False
 
 SUFFIX = "<!-- START COPILOT CODING AGENT SUFFIX -->"
 CLOSER = r"(?i)\b(?:close[sd]?|fix(?:e[sd])?|resolve[sd]?)\b[ :`-]*#{}\b"
