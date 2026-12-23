@@ -169,7 +169,7 @@ class TestFlightUploadTests(unittest.TestCase):
                 self.assertNotIn(self.curl_config.split("Bearer ")[1].split('"')[0], output)
             calls = [json.loads(c) for c in (root / "calls").read_text().splitlines()]
             uploads = [c for c in calls if c[0] == "xcrun"]
-            if result.returncode and not extra.get("FAIL_ALTOOL"):
+            if result.returncode and not extra.get("FAIL_ALTOOL") or extra.get("SUPERSEDED_BY"):
                 self.assertEqual(uploads, [], output)
             else:
                 self.assertEqual(len(uploads), 1)
@@ -254,6 +254,17 @@ class TestFlightUploadTests(unittest.TestCase):
                               output)
                 self.assertNotIn("synthetic", output)
                 self.assertEqual((calls, config), ([], None))
+
+    def test_superseded_job_skips_green_only_after_the_settings_check(self):
+        # Owner 2026-12-22: an earlier job that got a Mac already uploaded this commit or a newer one.
+        status, output, calls, config = self.run_upload(SUPERSEDED_BY="41")
+        self.assertEqual((status, calls, config), (0, [], None))
+        self.assertIn("Superseded by TestFlight build 41,", output)
+        status, output, calls, _ = self.run_upload(SUPERSEDED_BY="41", ASC_KEY_P8="")
+        self.assertNotEqual(status, 0)  # #338: missing settings still fail red.
+        self.assertIn("::error::TestFlight upload needs these testflight environment settings: ASC_KEY_P8.", output)
+        status, output, calls, _ = self.run_upload(SUPERSEDED_BY="41; x")
+        self.assertEqual((status != 0, calls), (True, []))
 
     def test_unset_app_id_resolves_bundle_through_app_store_connect(self):
         pem = p256_key()

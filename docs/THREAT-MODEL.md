@@ -351,8 +351,10 @@ configured. Never include matched content in reports.
   in prompts, PR jobs, artifacts, command arguments or logs.
 - Signing and publishing: owner decision 2026-12-14. Only CI job
   `testflight` (main push, after `ci-ios`, env `testflight` main-only, iOS
-  runner, contents read) gets `ASC_KEY_ID`, `ASC_ISSUER_ID`, `ASC_KEY_P8`;
-  invariants pin that shape. PR code never gets signing credentials. Key =
+  runner, contents + actions read) gets `ASC_KEY_ID`, `ASC_ISSUER_ID`, `ASC_KEY_P8`;
+  invariants pin that shape. It builds its own SHA or the newest proven
+  `main` commit the pinned `ci_paths.py latest` step names (owner
+  2026-12-22); never a branch or PR ref. PR code never gets signing credentials. Key =
   Admin team key (cloud-managed certificates need Account Holder or Admin):
   can manage the whole team, so revoke on suspicion. `.p8` written mode 600
   under `RUNNER_TEMP`, deleted by trap and `always()` step; never in logs,

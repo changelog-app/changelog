@@ -888,6 +888,13 @@ sources, Info.plist, entitlements, privacy manifests, assets, xcconfig, Core, `p
 XcodeGen pin, `testflight-upload.sh`) → `testflight` skips: same binary as the last build (34 of the last 60 pushes).
 Missing or zero `before`, a non-ahead compare, ≥300 files, an API error or no output → upload. A `ci.yml`-only toolchain
 change uploads with the next app merge.
+Latest wins (owner 2026-12-22: "by the time we get [a Mac], we should just upload the latest change"): the job that gets
+a Mac runs `ci_paths.py latest` first. Newest main push run ahead of its SHA with `proof` tested + an APP change since
+its first parent → checkout and build that commit (invariant: only the pinned `target` step may name the ref). A
+successful upload ends with step `TestFlight uploaded <sha>`; a later job whose pick already has one exits green in
+`testflight-upload.sh` after the settings check ("Superseded by TestFlight build N"). Non-app pushes never become
+the pick. API error or empty pick → this run's SHA, upload. Build number = this run's number; uploads stay serialized
+in run order.
 Red `main` CI (owner test-time plan A, coordinator 2026-12-19): newest verdict per `ci-core` (push),
 `ci-ios-test`/`ci-ios-screens` (full-suite dispatch) and nightly CodeQL `build` (coordinator 2026-12-21: red 2 nights
 unseen; red only on a compile step, since findings open their own ideas; idea titled "CodeQL build (Xcode 26.6)", Xcode

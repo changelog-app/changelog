@@ -281,6 +281,27 @@ class WorkflowInvariantsTest < Minitest::Test
     refute_empty policy(ci.merge("env" => { "COPY" => "${{ toJSON(vars) }}" }), I::CI)
   end
 
+  def test_testflight_builds_only_the_pinned_pickers_commit
+    # Owner 2026-12-22: the job that gets a Mac uploads the newest tested app commit (ci_paths.py latest).
+    ci = I.parse(File.read(File.expand_path("../#{I::CI}", __dir__)))
+      .transform_keys { |key| key == true ? "on" : key }
+    release = ci["jobs"]["testflight"]
+    check = ->(job, id = "testflight") { policy(ci.merge("jobs" => ci["jobs"].merge(id => job)), I::CI) }
+    steps = ->(list) { release.merge("steps" => list) }
+    pick = release["steps"].index { |s| s["id"] == "target" }
+    built = release["steps"].index { |s| s.dig("with", "ref") == I::TESTFLIGHT_REF }
+    assert_empty check.call(release)
+    assert_operator pick, :<, built
+    refute_empty check.call(steps.call(release["steps"].reject { |s| s["id"] == "target" }))
+    refute_empty check.call(steps.call(release["steps"].map { |s| s["id"] == "target" ? s.merge("run" => "echo sha=$X >> \"$GITHUB_OUTPUT\"") : s }))
+    refute_empty check.call(steps.call(release["steps"].map { |s| s["id"] == "target" ? s.merge("if" => "false") : s }))
+    late = release["steps"].reject { |s| s["id"] == "target" }
+    late.insert(late.index { |s| s.dig("with", "ref") == I::TESTFLIGHT_REF } + 1, release["steps"][pick])
+    refute_empty check.call(steps.call(late))  # Picker after the checkout it names.
+    other = ci["jobs"]["ci-ios"]
+    refute_empty check.call(other.merge("steps" => [release["steps"][pick], release["steps"][built]] + other["steps"][1..]), "ci-ios")
+  end
+
   def test_agent_qa_holds_copilot_token_only_in_main_dispatch_job
     path = File.expand_path("../.github/workflows/agent-qa.yml", __dir__)
     qa = YAML.safe_load(File.read(path), aliases: false).transform_keys { |key| key == true ? "on" : key }
