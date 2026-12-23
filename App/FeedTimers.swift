@@ -73,13 +73,14 @@ enum FeedTimers {
   }
 
   static func reconcile(
-    _ events: [CareEvent], practiceAuthor: UUID? = nil, localStart: UUID? = nil
+    _ events: [CareEvent], practiceAuthor: UUID? = nil, localStart: UUID? = nil,
+    merged: Bool = false
   ) {
     enqueue {
       let projection = FeedTimerPlan.Projection(events)
       let timers = oldestObservedFirst()
       let plan = makePlan(
-        projection, timers: timers, practiceAuthor: practiceAuthor, localStart: localStart)
+        projection, timers, practiceAuthor, localStart, merged: merged)
       let byID = Dictionary(uniqueKeysWithValues: timers.map { ($0.id, $0) })
       let removed = Set(plan.end)
       let retained = Set(
@@ -136,8 +137,8 @@ enum FeedTimers {
   }
 
   private static func makePlan(
-    _ projection: FeedTimerPlan.Projection, timers: [Timer], practiceAuthor: UUID?,
-    localStart: UUID?
+    _ projection: FeedTimerPlan.Projection, _ timers: [Timer], _ practiceAuthor: UUID?,
+    _ localStart: UUID?, merged: Bool
   ) -> FeedTimerPlan {
     let existing = timers.map {
       FeedTimerPlan.Existing(
@@ -154,7 +155,7 @@ enum FeedTimers {
       projection: projection, existing: existing, practiceAuthor: practiceAuthor,
       localStarts: requested,
       replace: localStart.flatMap { projection.reopened.contains($0) ? $0 : nil },
-      now: .now, sharedReal: practiceAuthor == nil && SyncPolicy.realDataEnabled)
+      now: .now, sharedReal: practiceAuthor == nil && SyncPolicy.realDataEnabled, merged: merged)
   }
 
   private static func oldestObservedFirst() -> [Timer] {

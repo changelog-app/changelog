@@ -8,8 +8,8 @@ struct ShortcutEnvironment {
   let defaults: UserDefaults
   let publisher: SnapshotPublisher
   var protectedDataAvailable: @MainActor @Sendable () -> Bool = CareLog.protectedDataAvailable
-  var sharing: () async -> QuickLogStore? = { nil }
-  static var resolveSharing: () async -> QuickLogStore? = { nil }
+  var sharing: @MainActor () async -> QuickLogStore? = { nil }
+  static var resolveSharing: @MainActor () async -> QuickLogStore? = { nil }
 
   static var live: Self {
     // Background intents can be suspended as soon as they return their reply.

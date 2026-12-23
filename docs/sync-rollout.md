@@ -27,7 +27,7 @@ Use synthetic entries only. This check does not replace the two-phone trial.
    synthetic HTTP responses. Run `supabase test db` against local migrations.
 3. Run `QuickLogScreenshotTests/testRealJournalSharingLight` and
    `QuickLogScreenshotTests/testRealJournalSharingDark`, then the caregiver QATour.
-   Debug simulator only: `-qaJournal <fresh UUID> -qaCaregivers owner -qaRealSync YES`
+   Debug simulator only: `-qaJournal <fresh UUID> -qaCaregivers owner -qaRealSync YES --fake-account-signed-in`
    or replace `owner` with `join`. The journal lives under `QATour` in temporary
    storage. Membership and transport stay in memory. Check Add and Archive,
    roster, Synced, Leave and End. No practice tray, samples or prefix.

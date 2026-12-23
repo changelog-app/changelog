@@ -5,6 +5,37 @@
   import Testing
 
   extension PracticeLiveSyncTests {
+    @Test func coldRealFetchPublishesOnceWithoutAListener() async throws {
+      try await SyncPolicy.$realDataOverride.withValue(true) {
+        let directory = URL.cachesDirectory.appending(path: UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let probe = ListenerProbe()
+        probe.rows = [try remoteDiaper()]
+        let live = PracticeLiveSync { _, _ in probe }
+        let flow = makeFlow(live, directory: directory, user: UUID())
+        let journal = try flow.selectedJournal()
+        let scope = try flow.scope()
+        let record = CaregiverMembershipRecord(logID: UUID(), joinID: UUID(), completed: true)
+        let member = flow.binding(scope, record)
+        try await journal.finishJoin(
+          logID: member.log, joinID: member.join, choice: .add, summary: journal.joinSummary(),
+          lines: [], scope: member.scope)
+        try scope.file.write(record)
+        let snapshots = Mutex<[WidgetSnapshot]>([])
+        let publisher = SnapshotPublisher(
+          write: { snapshot in snapshots.withLock { $0.append(snapshot) } }, reload: {})
+        let store = QuickLogStore(journal: journal, publisher: publisher)
+        live.store = store
+        try await flow.restoreForPush()
+        #expect(await live.fetch(flow: flow) == .newData)
+        #expect(await live.fetch(flow: flow) == .noData)
+        #expect(store.summary?.lastDiaper?.id == probe.rows.first?.cursor.id)
+        #expect(snapshots.withLock { $0.map(\.lastDiaperKind) } == [.dirty])
+        #expect(probe.callbacks == nil)
+        await live.stop()
+      }
+    }
+
     @Test func realMergeProjectsOnceAndLocalWritesWakeTheSameSession() async throws {
       try await SyncPolicy.$realDataOverride.withValue(true) {
         let directory = URL.cachesDirectory.appending(path: UUID().uuidString)

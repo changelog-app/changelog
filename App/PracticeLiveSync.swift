@@ -203,7 +203,8 @@ extension PracticeLiveSync {
       guard current(session), !Task.isCancelled else { return }
       delayed?.cancel()
       do {
-        let result = try await session.synchronize()
+        let verified = membership?.practice == false ? store?.verifiedLiveIDs : nil
+        let result = try await session.synchronize(only: verified)
         if result.sharingEnded {
           await finishEndedMembership(session)
           continue
@@ -347,7 +348,8 @@ extension PracticeLiveSync {
       }
       let before = try await session.liveEvents()
       let result = try await withTaskCancellationHandler {
-        try await session.synchronize(only: upload && !member.practice ? nil : [])
+        try await session.synchronize(
+          only: upload && !member.practice ? store?.verifiedLiveIDs : [])
       } onCancel: {
         Task { @MainActor in
           if self.session === session, self.listener == nil { await self.stop() }

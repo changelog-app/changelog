@@ -27,7 +27,7 @@ extension CaregiverFlow {
     guard let user = currentUser, disconnectingUser != user, !accountChanged else {
       return .opening
     }
-    if unreadableWidgetUser == user { return .opening }
+    if SyncPolicy.realDataEnabled, unreadableWidgetUser == user { return .opening }
     if let record {
       let current = LiveMembership(user: user, log: record.logID, join: record.joinID)
       if current == endedMembership { return .ended }

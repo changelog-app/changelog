@@ -4,6 +4,37 @@
   import Testing
 
   extension CaregiverFlowTests {
+    @Test func realStatusReflectsRosterAndSyncHealth() {
+      SyncPolicy.$realDataOverride.withValue(true) {
+        let owner = SharingStatus.Member(displayName: "Owner", isSelf: true, isOwner: true)
+        let guest = SharingStatus.Member(displayName: "Robin", isSelf: false, isOwner: false)
+        let synced = SyncDiagnostics(lastSync: .now, status: .synced)
+        func active(_ report: SyncDiagnostics?, roster: [SharingStatus.Member]?) -> SharingStatus {
+          SharingStatus(phase: .active, roster: roster, diagnostics: report)
+        }
+        #expect(active(synced, roster: [owner]).value == "Just you · Synced")
+        #expect(active(synced, roster: nil).retry == .roster)
+        let roster = [owner, guest]
+        #expect(active(nil, roster: roster).value == "Shared with Robin · Waiting to sync")
+        let pending = SyncDiagnostics(lastSync: .now, pendingCount: 2)
+        #expect(active(pending, roster: roster).value == "Shared with Robin · 2 entries waiting")
+        let offline = SyncDiagnostics(lastErrorCode: SyncFailure.offline.rawValue, status: .failed)
+        #expect(active(offline, roster: roster).value == "Last shared with Robin · Offline")
+        #expect(active(offline, roster: nil).value == "Shared log · Offline")
+        let failed = active(SyncDiagnostics(status: .failed), roster: roster)
+        #expect(failed.value == "Shared with Robin · Couldn’t sync" && failed.retry == .pass)
+        let ended = SharingStatus(phase: .ended, roster: roster, diagnostics: synced)
+        #expect(ended.value == "Sharing ended · Off")
+      }
+    }
+
+    @Test(arguments: [JoinChoice.add, .archive])
+    func realJoinRequiresContinueAfterInterruptedFetch(_ choice: JoinChoice) async throws {
+      try await SyncPolicy.$realDataOverride.withValue(true) {
+        try await interruptedFetchResumesOnlyConfirmedChoice(choice)
+      }
+    }
+
     @Test(arguments: [ExitPath.leave, .remove, .end, .delete])
     func realExitKeepsJournalAndRequiresNewEnrollment(_ path: ExitPath) async throws {
       try await SyncPolicy.$realDataOverride.withValue(true) {

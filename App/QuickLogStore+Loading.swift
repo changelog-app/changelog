@@ -27,9 +27,16 @@ extension ShortcutEnvironment {
 
   func finishSave(_ store: QuickLogStore?) async {
     await publisher.finishPublication()
-    guard let store, let flow = store.sharing, let live = store.live else { return }
-    if let events = try? await journal.load() { store.project(events) }
-    Task { _ = await live.fetch(flow: flow, upload: true) }
+    guard let store, let flow = store.sharing, let live = store.live,
+      let member = flow.liveMembership, !member.practice
+    else { return }
+    if let events = try? await journal.load(), flow.liveMembership == member {
+      store.project(events)
+    }
+    Task {
+      guard flow.liveMembership == member else { return }
+      _ = await live.fetch(flow: flow, upload: true)
+    }
   }
 }
 
@@ -41,10 +48,19 @@ extension QuickLogStore {
     catchUpFailed = false
   }
 
+  var verifiedLiveIDs: Set<UUID> {
+    var ids = Set(events.map(\.id))
+    for failure in failures {
+      ids.remove(failure.id)
+      if let stop = pastFeedStops[failure.id] { ids.remove(stop.id) }
+    }
+    return ids
+  }
+
   func applyLive(_ merged: [CareEvent], state: SyncStateSnapshot) async {
     syncState = state
     catchUpFailed = state.catchUpFailed
-    verifiedForSync = verifiedForSync.filter { state.status(for: $0) != .synced }
+    verifiedForSync.subtract(merged.map(\.id))
     guard events != merged, merged.count >= events.count else { return }
     project(merged)
     await Self.publishMerge(merged, journal: journal, publisher: publisher)
@@ -56,7 +72,7 @@ extension QuickLogStore {
     // An intervening shortcut already published a newer snapshot on this actor.
     guard (try? journal.load()) == merged else { return }
     publisher.publish(merged)
-    if journal === CareJournal.shared { publisher.publishTimers(merged) }
+    if journal === CareJournal.shared { publisher.publishTimers(merged, merged: true) }
   }
 
   func correct(

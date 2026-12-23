@@ -246,6 +246,13 @@ extension QuickLogStore {
   func syncStatus(for entryID: UUID) -> SyncStatus? {
     guard syncEnabled else { return nil }
     let related = Timeline.observedIDs(for: entryID, in: events)
+    if session == nil, let syncState {
+      let pending = pendingForDisplay
+      let eligible = related.filter {
+        syncState.status(for: $0) != .waiting || pending.contains($0)
+      }
+      return eligible.isEmpty ? nil : outboundStatus(for: eligible)
+    }
     return outboundStatus(for: related.isEmpty ? [entryID] : related)
   }
 
@@ -258,6 +265,7 @@ extension QuickLogStore {
 
   var aggregateSyncStatus: SyncStatus? {
     guard syncEnabled, syncState != nil || catchUpFailed else { return nil }
+    if session == nil, syncState?.aggregate == .failed { return .failed }
     return outboundStatus(for: pendingForDisplay)
   }
 

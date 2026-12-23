@@ -27,6 +27,10 @@ struct FeedTimerPlanTests {
     #expect(plan.keep.map(\.0) == ["first"])
     #expect(plan.end == ["duplicate"])
     #expect(plan.start.map(\.id) == [local.id])
+    let legacy = FeedTimerPlan(
+      projection: .init([CareEvent(kind: .nursingStart(side: nil))]),
+      existing: [], practiceAuthor: nil, now: now, sharedReal: true, merged: true)
+    #expect(legacy.start.isEmpty)
   }
 
   @Test func tokenUploadRequiresPracticeProjectionAndLocalStarter() {
