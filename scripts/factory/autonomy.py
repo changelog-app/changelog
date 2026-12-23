@@ -14,7 +14,7 @@ from urllib.parse import quote
 
 from .canary import (APP_LOGIN, CODEQL, FILE, FINDING_LABEL, JOBS, NOTE, RULE, UNBLOCKER, finding, finding_body,
                      finding_title, main_red, red_body, red_title)
-from . import guardrail_report
+from . import device_test, guardrail_report
 from .. import ci_paths
 from . import qa_judge
 from .owner_identity import is_owner
@@ -408,6 +408,11 @@ def main(argv):
         print(f"CodeQL ideas opened: {open_findings(repo)}")
     except ERRORS:
         print("::warning::CodeQL finding ideas skipped.")
+    try:
+        # Every wake: an owner result arrives as an issue comment, a new upload as a main CI run.
+        print(f"Device checks: {device_test.main(repo, now, app_write)}")
+    except ERRORS:
+        print("::warning::Device checks skipped.")
     try:
         with open(os.environ["GITHUB_EVENT_PATH"], encoding="utf-8") as source:
             payload = json.load(source)

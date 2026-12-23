@@ -1,0 +1,21 @@
+{
+  "checks": [
+    {
+      "issue": 288,
+      "title": "two-phone practice timer",
+      "after": "3f64bcca9bdec4f4e33c39a55213d4cd9c86fd2a",
+      "setup": "Use two enrolled iPhones (A and B) with different Apple Accounts. Synthetic practice data only.",
+      "steps": [
+        "Install build {build} on both. On A, open the practice journal in Caregivers and log a practice wet diaper. Check that B shows the same type and time.",
+        "Start a practice feed on A. Lock both phones.",
+        "Stop the feed on B, then undo the stop."
+      ],
+      "expected": "B receives the entry. Each Lock Screen shows one advancing timer. Both stop, then resume from the original start.",
+      "evidence": {
+        "images": 4,
+        "note": "Lock Screen and Dynamic Island, light and dark"
+      },
+      "complete": true
+    }
+  ]
+}

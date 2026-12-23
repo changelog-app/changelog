@@ -1,0 +1,28 @@
+# Owner device checks
+
+Status: Accepted
+
+## Context
+Owner approved 2026-12-23 (zero-interventions plan, coordinator relay): some
+criteria CI can't observe (two phones, real push, Lock Screen, Dynamic
+Island). #288's trial ran by hand three times; results lived in coordinator
+notes, never in the factory.
+
+## Decision
+- Checks live on trusted main: `.github/factory/device-checks.json` (issue,
+  steps, expected, screenshots, `after` commit, `complete`). PR nominates by
+  adding an entry; normal review.
+- Card on the source issue only after a verified upload (job green + upload
+  record) containing `after`. Label `needs:test`, no mention, one reminder
+  after 24 h. One card per issue; never beside a decision card or a halt.
+- Result = owner's fresh unedited first line `PASS N` / `FAIL N: notes` for the
+  card's build. No emoji, proxy or silence pass.
+- Pass: receipt, label off, close source as completed if `complete`.
+  Fail: receipt, label off, one App fix idea (safe notes + reply link); fresh
+  card once a newer upload contains the closed fix.
+- Pilot: #288.
+
+## Consequences
+Owner tests from one filter; results drive the factory. A test result never
+authorizes a privacy or release decision. Project view "Needs my test" is a
+`project_sync` follow-up.

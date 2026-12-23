@@ -207,6 +207,19 @@ options with their tradeoffs and a recommendation.
 [Everything waiting on you](https://github.com/changelog-app/changelog/issues?q=is%3Aopen+label%3Aneeds%3Adecision)
 is one filter away.
 
+Device checks are separate. When an idea has a step CI can't see, like two
+phones syncing, a real push or the Lock Screen timer, the factory waits until a
+TestFlight build with the change has uploaded. Then it posts the steps on the
+idea with the build number and adds the yellow `needs:test` label, again
+without mentioning you (one reminder after a day). Reply with `PASS 2100` or
+`FAIL 2100: step 2, no timer on B` on the first line, using the build number
+on the card, and attach any screenshots the card asks for. A pass closes the
+idea when it was the last check, and work waiting on it resumes. A fail opens
+one fix idea, and a fresh card follows once a build with the fix is up. Use
+synthetic data only, and hide notifications, invite codes and account details.
+[Device checks waiting on you](https://github.com/changelog-app/changelog/issues?q=is%3Aopen+label%3Aneeds%3Atest)
+have their own filter.
+
 Reply on the idea with the letter you want, or 👍 (or `ok`) for the
 recommendation. If no option fits, write your own answer in up to 1,000
 characters, and Copilot will follow it instead of the options. Until your
