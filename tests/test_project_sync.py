@@ -1,5 +1,6 @@
 import unittest
 from datetime import datetime, timedelta, timezone
+from subprocess import CompletedProcess
 from unittest.mock import patch
 
 from scripts.factory import project_sync as ps
@@ -51,6 +52,20 @@ class ValuesTests(unittest.TestCase):
         query = gql.call_args_list[0].args[0]
         self.assertEqual((query.count("updateProjectV2ItemFieldValue"), query.count("clearProjectV2ItemFieldValue")),
                          (10, 10))
+
+
+class GitHubTests(unittest.TestCase):
+    def test_errors_carry_githubs_message_and_new_projects_skip_visibility(self):
+        body = '{"data":null,"errors":[{"type":"FORBIDDEN","message":"Resource not accessible by integration"}]}'
+        with patch.object(ps, "command", return_value=CompletedProcess([], 1, body, "gh: HTTP 403")):
+            with self.assertRaisesRegex(ps.GitHubOperationError, "FORBIDDEN Resource not accessible by integration"):
+                ps.graphql("query{viewer{login}}")
+        replies = [{"organization": {"id": "O_1", "projectsV2": {"nodes": []}}},
+                   {"createProjectV2": {"projectV2": {"id": "P_1", "number": 1, "title": ps.TITLE}}},
+                   ps.GitHubOperationError("GitHub request failed: FORBIDDEN")]
+        with patch.object(ps, "graphql", side_effect=replies) as gql:
+            self.assertEqual(ps.ensure_project("example")["number"], 1)
+        self.assertNotIn("public", " ".join(c.args[0] for c in gql.call_args_list))
 
 
 class SelectTests(unittest.TestCase):

@@ -13,7 +13,7 @@ import sys
 import time
 
 from . import flow, flow_fetch
-from .watchdog import GitHubOperationError, run
+from .watchdog import GitHubOperationError, command, failure
 
 TITLE = "Development"
 WEEK0 = date(2026, 12, 7)
@@ -36,16 +36,35 @@ BATCH = 20
 PAUSE = 1
 
 
+def detail(out):
+    """GitHub's own error text from a response body (GraphQL `errors`, REST `message`/`errors`); never the token."""
+    if not isinstance(out, dict):
+        return ""
+    rows = out.get("errors") if isinstance(out.get("errors"), list) else []
+    parts = [out.get("message", "")] + [
+        " ".join(str(e.get(k, "")) for k in ("type", "code", "field", "message") if e.get(k)) if isinstance(e, dict)
+        else str(e) for e in rows]
+    return "; ".join(p for p in parts if p)[:500]
+
+
+def call(args, body):
+    """One gh api call with a JSON body. Raises with GitHub's error text so a red run says why."""
+    result = command(["gh", "api", *args, "--input", "-"], input=json.dumps(body), capture_output=True, text=True)
+    try:
+        out = json.loads(result.stdout) if result.stdout.strip() else None
+    except ValueError:
+        out = None
+    if result.returncode or out is None or isinstance(out, dict) and out.get("errors"):
+        raise GitHubOperationError("GitHub request failed: " + (detail(out) or str(failure(result.stderr))))
+    return out
+
+
 def graphql(query, **variables):
-    out = json.loads(run("api", "graphql", "--input", "-", input_data=json.dumps({"query": query, "variables": variables})))
-    if out.get("errors") or "data" not in out:
-        raise RuntimeError("GraphQL request failed")
-    return out["data"]
+    return call(["graphql"], {"query": query, "variables": variables})["data"]
 
 
 def rest_post(path, body):
-    return json.loads(run("api", "--method", "POST", path, "-H", "X-GitHub-Api-Version: 2026-03-10", "--input", "-",
-                          input_data=json.dumps(body)))
+    return call(["--method", "POST", path, "-H", "X-GitHub-Api-Version: 2026-03-10"], body)
 
 
 def ensure_project(org):
@@ -54,10 +73,14 @@ def ensure_project(org):
     found = [p for p in data["projectsV2"]["nodes"] if p["title"] == TITLE and not p["closed"]]
     if found:
         return min(found, key=lambda p: p["number"])
+    # New org projects are private. Visibility stays an owner setting (run 51256549651: the App can't change it).
     made = graphql("mutation($o:ID!,$t:String!){createProjectV2(input:{ownerId:$o,title:$t}){projectV2{id number title}}}",
                    o=data["id"], t=TITLE)["createProjectV2"]["projectV2"]
-    graphql("mutation($p:ID!,$d:String!){updateProjectV2(input:{projectId:$p,public:false,shortDescription:$d}){"
-            "projectV2{id}}}", p=made["id"], d="All development, kept current by the factory every hour.")
+    try:
+        graphql("mutation($p:ID!,$d:String!){updateProjectV2(input:{projectId:$p,shortDescription:$d}){projectV2{id}}}",
+                p=made["id"], d="All development, kept current by the factory every hour.")
+    except GitHubOperationError as error:
+        print(f"::warning::Project description not set: {error}")
     return made
 
 
@@ -130,9 +153,9 @@ def ensure_views(org, project, fields):
         if view["name"] not in have:
             try:
                 rest_post(f"orgs/{org}/projectsV2/{int(project['number'])}/views", view)
-            except GitHubOperationError:
+            except GitHubOperationError as error:
                 # Views are convenience; field values still sync. The owner can add a missing view by hand.
-                print(f"::warning::Project view not created: {view['name']}")
+                print(f"::warning::Project view not created: {view['name']}: {error}")
 
 
 ITEMS_QUERY = (
