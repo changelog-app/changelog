@@ -553,7 +553,13 @@ match the delivered scope to each accepted plan, `Fixes` only if complete,
 else `Part of` with what remains, description only (no commit, no Mac round;
 the next sweep re-reads body and closing refs). Still held after a Copilot session that
 followed the ask → one visible bot note naming the line to change (#587: Copilot can't edit
-the closing line it generates); the hold stays. Coordinator 2026-12-23.
+the closing line it generates); the hold stays. Numbered verdict for the live head → the App
+first rewrites only the generated `- Fixes #N` suffix line to `- Part of #N` (re-reads body,
+head, commits; another closer in body or commits, or any move → no edit, hold stays). Vague
+`Part of` (#605: literal `#N`) → hold only. After a Copilot PR merges with `Part of #N` on an idea
+Copilot was assigned, `autonomy` files one App follow-up idea (`factory:followup`, exact shape;
+≤2 per idea; merges from 2026-12-23 09:00Z on) so the rest still ships without reassigning #N
+(ADR 0013). Coordinator 2026-12-23.
 `FACTORY_MAX_IN_FLIGHT` (default 3) caps live Copilot PRs plus pending
 assignments; closed, parked, shelved, halted, rejected or blocked work and issues
 with an open native `blocked by` dependency hold no slot. Issue with prior

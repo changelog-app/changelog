@@ -270,6 +270,51 @@ class RedMainTests(unittest.TestCase):
         self.assertEqual(workflow["run-name"], f"${{{{ inputs.suite == 'full' && '{a.FULL_TITLE}' || '' }}}}")
 
 
+class FollowupTests(unittest.TestCase):
+    """Coordinator 2026-12-23: a `Part of` merge on a Copilot-assigned idea must not lose the rest (ADR 0013)."""
+
+    def test_one_verified_followup_per_partial_merge_on_a_copilot_idea(self):
+        from scripts.factory.planner import admitted_issue
+
+        copilot = {"id": a.COPILOT_ID}
+        def pr(n, body, merged="2026-12-23T10:00:00Z", user=copilot):
+            return {"number": n, "body": body, "merged_at": merged, "user": user}
+        pulls = [pr(613, "Core gate.\n\n- Part of #596\n- Part of #569"), pr(500, "- Part of #596", "2026-12-22T10:00:00Z"),
+                 pr(614, "- Part of #596", user={"id": 17}), pr(615, "Part of #596 later", None)]
+        ideas, opened = [], []
+        def api(path, **_):
+            if "factory%3Ahalt" in path:
+                return []
+            if "/pulls?" in path:
+                return pulls
+            if "issues?creator=" in path:
+                return list(ideas)
+            if path.endswith("/labels?per_page=100"):
+                return [{"name": c.FOLLOWUP_LABEL}]
+            if "/timeline?" in path:  # #569: a batch partner, never assigned to Copilot.
+                return [{"event": "assigned", "assignee": copilot}] if "/596/" in path else []
+            if path.endswith(("/issues/596", "/issues/569")):
+                return {"state": "open"}
+            raise AssertionError(path)
+        def app_write(method, path, body):
+            issue = {"number": 700 + len(ideas), "user": APP, "title": body["title"], "body": body["body"],
+                     "labels": [{"name": n} for n in body["labels"]]}
+            ideas.append(issue)
+            return issue
+        with patch.object(a, "api", api), patch.object(a, "app_write", app_write):
+            for _ in range(2):
+                opened += a.followups(REPO)
+            self.assertEqual(opened, [700])
+            self.assertEqual(c.followup(ideas[0]), (596, 613))
+            self.assertTrue(admitted_issue(c.APP_LOGIN, ideas[0], frozenset({"owner"})))
+            pulls.append(pr(616, "- Part of #596"))
+            pulls.append(pr(617, "- Part of #596"))
+            self.assertEqual(a.followups(REPO), [701])  # At most two per idea.
+        for spoof in ({"user": {"id": 1, "login": "x", "type": "User"}}, {"labels": []},
+                      {"body": ideas[0]["body"] + "\nextra"}, {"title": "Finish #596"}):
+            self.assertIsNone(c.followup(ideas[0] | spoof), spoof)
+
+
 class NightlyTests(unittest.TestCase):
     """Owner 2026-12-18 Mac budget: Swift CodeQL build and qa-tour nightly on main tip, with a missed-run alarm."""
 

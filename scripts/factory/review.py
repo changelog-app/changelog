@@ -44,9 +44,12 @@ def bot(c):
 
 
 def partial(body):
-    """Issues a verdict's Must-fix bullets say this PR only partly delivers (`Part of #N`). Never Nits or other text."""
+    """(issues, vague) a verdict's Must-fix bullets say this PR only partly delivers, never Nits or other text.
+    Issues: `Part of #596`. Vague: a backticked `Part of` without a real number (#605: literal `Part of #N`)."""
     section = re.search(r"\nMust-fix:\n+((?:- [^\n]+\n)+)", body or "")
-    return {int(n) for n in PART_OF.findall(section[1])} if section else set()
+    bullets = section[1].splitlines() if section else []
+    return ({int(n) for b in bullets for n in PART_OF.findall(b)},
+            any(re.search(r"`Part of[^`\d]*`", b) for b in bullets))
 
 
 def verdict(c):

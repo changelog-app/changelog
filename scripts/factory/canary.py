@@ -132,8 +132,44 @@ def qa_finding(issue, runs):
     return shape["flow"]
 
 
+# Coordinator 2026-12-23: a Copilot PR merged with only `Part of #N` on a Copilot-assigned idea leaves the rest of the
+# plan with no builder (ADR 0013: never reassigned). One App follow-up idea carries it.
+FOLLOWUP_LABEL = "factory:followup"
+FOLLOWUP = re.compile(r"<!-- factory-followup:v1:([1-9]\d{0,9}):([1-9]\d{0,9}) -->\Z")
+PART_LINE = re.compile(r"(?im)^\s*(?:- )?part of +#([1-9]\d*)[. \t]*$")
+
+
+def followup_title(number, pr):
+    return f"Finish #{number} after #{pr}"
+
+
+def followup_body(number, pr):
+    return "\n\n".join([
+        "### Problem",
+        f"#{pr} merged part of #{number}'s accepted plan as `Part of #{number}`; the rest is not built yet.",
+        "### Desired outcome", f"Everything in #{number}'s accepted plan works.",
+        "### Acceptance criteria",
+        f"- Deliver each acceptance criterion of #{number}'s plan that #{pr} left out; the factory review on #{pr} "
+        f"lists them.\n- Close #{number} with a `Fixes` line only once nothing in its plan remains.",
+        "### Sensitive areas", "\n".join(f"- [ ] {area}" for area in SENSITIVE),
+        f"<!-- factory-followup:v1:{number}:{pr} -->",
+    ])
+
+
+def followup(issue):
+    """(idea, merged PR) of a verified controller-opened follow-up idea, else None."""
+    match = FOLLOWUP.search(issue.get("body") or "") if isinstance(issue, dict) else None
+    user = issue.get("user") or {} if match else {}
+    if (not match or "pull_request" in issue
+            or (user.get("id"), user.get("login"), user.get("type")) != (APP_ID, APP_LOGIN, "Bot")
+            or FOLLOWUP_LABEL not in {label.get("name") for label in issue.get("labels") or []}
+            or (issue.get("title"), issue.get("body")) != (followup_title(*match.groups()), followup_body(*match.groups()))):
+        return None
+    return int(match[1]), int(match[2])
+
+
 def verified(issue, runs=None):
-    if any(check(issue) is not None for check in (finding, main_red)):
+    if any(check(issue) is not None for check in (finding, main_red, followup)):
         return True
     return runs is not None and qa_finding(issue, runs) is not None
 

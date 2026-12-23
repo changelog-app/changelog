@@ -113,17 +113,58 @@ def closing_mismatch(n, p):
 def partial_delivery(n, head, p):
     """#613 (coordinator 2026-12-23): the newest critic verdict names `Part of #N` in a must-fix bullet (only part of
     the plan shipped), yet the live PR still closes #N on merge. Trusted verdict text and live closing refs only. A
-    later head gets one re-review; the hold ends when the body stops closing #N or that review drops it."""
+    later head gets one re-review; the hold ends when the body stops closing #N or that review drops it. A vague
+    instruction (#605: literal `Part of #N`) holds every same-repo closer and never demotes. (held, exact, reviewed)."""
     comments = api(f"issues/{n}/comments?per_page=100", pages=True)
     verdicts = [(v[0], c["body"]) for c in comments if (v := review.verdict(c))]
     if not verdicts:
-        return []
-    reviewed, named = verdicts[-1][0], review.partial(verdicts[-1][1])
-    refs = closing_refs(n) if named else set()
-    held = sorted(m for m in named if f"{repo.lower()}#{m}" in refs)
+        return [], False, None
+    reviewed, (named, vague) = verdicts[-1][0], review.partial(verdicts[-1][1])
+    prefix = f"{repo.lower()}#"
+    closes = sorted(int(r[len(prefix):]) for r in (closing_refs(n) if named or vague else ()) if r.startswith(prefix))
+    held = [m for m in closes if m in named]
+    exact = bool(held)
+    held = held or (closes if vague else [])
     if held and reviewed != head and head not in review.requested(comments):
         review.request(repo, n, head, issue_write)
-    return held
+    return held, exact, reviewed
+
+SUFFIX = "<!-- START COPILOT CODING AGENT SUFFIX -->"
+CLOSER = r"(?i)\b(?:close[sd]?|fix(?:e[sd])?|resolve[sd]?)\b[ :`-]*#{}\b"
+
+def demote(n, head, numbers):
+    """#587, #613 (coordinator 2026-12-23): Copilot can't edit the closing line it generates. On a numbered partial
+    verdict for this very head, the App rewrites only those generated `- Fixes #N` suffix lines to `- Part of #N`.
+    Never adds a closer or touches other text. Doubt (another closer in body or commits, body or head moved, not one
+    suffix) changes nothing and the hold stays visible."""
+    p = api(f"pulls/{n}")
+    body = p.get("body") or ""
+    if p["head"]["sha"] != head or body.count(SUFFIX) != 1:
+        return False
+    top, suffix = body.split(SUFFIX)
+    lines = suffix.split("\n")
+    messages = [c["commit"]["message"] for c in api(f"pulls/{n}/commits?per_page=100", pages=True)]
+    for m in numbers:
+        line = f"- Fixes #{m}"
+        if (lines.count(line) != 1 or re.search(CLOSER.format(m), top)
+                or any(re.search(CLOSER.format(m), x) for x in lines if x != line)
+                or any(re.search(CLOSER.format(m), x) for x in messages)):
+            return False
+    new = top + SUFFIX + "\n".join(f"- Part of #{x[len('- Fixes #'):]}" if x in {f"- Fixes #{m}" for m in numbers}
+                                   else x for x in lines)
+    live = api(f"pulls/{n}")
+    if live["head"]["sha"] != head or (live.get("body") or "") != body:
+        return False
+    gh("api", "--method", "PATCH", f"repos/{repo}/pulls/{n}", "-f", f"body={new}")
+    after = api(f"pulls/{n}")
+    if (after.get("body") or "") != new or {f"{repo.lower()}#{m}" for m in numbers} & closing_refs(n):
+        return False
+    refs = ", ".join(f"#{m}" for m in numbers)
+    issue_write(f"repos/{repo}/issues/{n}/comments", "POST", {"body": (
+        f"Changed the generated closing line for {refs} to `Part of`: the factory review found only part of the plan "
+        "here, so the idea stays open and the rest becomes a follow-up idea after merge."
+        f"\n\n<!-- factory-closing-demoted:v1:{head}:{','.join(str(m) for m in numbers)} -->")})
+    return True
 
 BLOCKER = "<!-- factory-admission-blocker:v1:{}:{}:{} -->"
 STUCK = {
@@ -638,8 +679,8 @@ def reconcile(n):
                 # and any red CI share one Copilot round (repair). Reasons keep their order.
                 critic = managed(p) or verify(local_idea, p)
                 gate = verify(review_gate, n, head, p) if critic else None
-                partial = verify(partial_delivery, n, head, p) if critic and not gate else []
-                if partial and managed(p):
+                partial, exact, reviewed = verify(partial_delivery, n, head, p) if critic and not gate else ([], 0, 0)
+                if partial and managed(p) and not (exact and reviewed == head and verify(demote, n, head, partial)):
                     verify(blocker, n, head, "partial_delivery", partial)
                 if red(checks):
                     reason = f"checks_failed:{head}:{base}"

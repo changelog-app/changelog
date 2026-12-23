@@ -221,6 +221,52 @@ class AdmissionTests(unittest.TestCase):
             self.assertIsNone(a.reconcile(7))
         self.assertEqual(self.writes, ["enqueue"])
 
+    def test_generated_closing_line_demotes_only_on_current_exact_evidence(self):
+        # #587/#613 (coordinator 2026-12-23): Copilot can't edit its generated suffix. #605: literal `Part of #N`
+        # in the critic's bullet is vague → hold only.
+        bot = {"id": 41898282}
+        def note(body):
+            return {"user": bot, "created_at": "2026-12-23T05:33:12Z", "updated_at": "2026-12-23T05:33:12Z", "body": body}
+        def verdict(bullet):
+            return note(f"Factory review (v1) {self.head}\n\nVerdict: must-fix\n\nMust-fix:\n- {bullet}\n\nNits:\n- none\n")
+        body = "Core session gate.\n\nPart of nothing else.\n<!-- START COPILOT CODING AGENT SUFFIX -->\n\n- Fixes #596\n"
+        self.p |= {"user": {"id": 198982749, "type": "Bot", "login": "Copilot"}}
+        posted, patched, commits = [], [], [{"commit": {"message": "Add Core session gate"}}]
+        def write(path, method, payload):
+            posted.append(payload["body"])
+            self.comments.append(note(payload["body"]))
+        gh, api = self.gh, self.api
+        def fake_gh(*args):
+            if args[:3] == ("api", "--method", "PATCH"):
+                patched.append(args[-1].removeprefix("body="))
+                self.p["body"], self.closes = patched[-1], []
+                return "{}"
+            return gh(*args)
+        def fake_api(path, **kw):
+            return commits if path.startswith("pulls/7/commits?") else api(path, **kw)
+        hold = f"partial_delivery:{self.head}:{self.base}"
+        with patch.object(a, "finished", return_value=True), patch.object(a, "issue_write", write), \
+                patch.object(a, "gh", fake_gh), patch.object(a, "api", fake_api), \
+                patch.object(a, "green", return_value=True), patch.object(a, "link_screenshots"):
+            for bullet, change, expect in (
+                    ("The description says `Fixes #596`, not `Part of #N`, and names no follow-up.", {}, []),  # Vague.
+                    ("Deliver the rest, or use `Part of #596`.", {"commit": "Fixes #596 core"}, []),  # Commit closes.
+                    ("Deliver the rest, or use `Part of #596`.", {"top": "Fixes #596\n"}, []),         # Builder text.
+                    ("Deliver the rest, or use `Part of #596`.", {}, [body.replace("- Fixes #596", "- Part of #596")])):
+                with self.subTest(bullet=bullet, change=change):
+                    self.comments, posted[:], patched[:] = [verdict(bullet)], [], []
+                    self.p["body"], self.closes = change.get("top", "") + body, [(596, None)]
+                    commits[1:] = [{"commit": {"message": change["commit"]}}] if "commit" in change else []
+                    self.assertEqual(a.reconcile(7), hold)
+                    self.assertEqual(patched, expect)
+                    marker = f"<!-- factory-admission-blocker:v1:{self.head}:partial_delivery:596 -->"
+                    self.assertEqual(posted[-1].endswith(f"<!-- factory-closing-demoted:v1:{self.head}:596 -->"),
+                                     bool(expect))
+                    self.assertEqual(marker in posted, not expect)
+            self.q["mergeQueueEntry"] = None
+            self.assertIsNone(a.reconcile(7))  # Next sweep: `Part of #596` closes nothing, so it can deliver.
+        self.assertEqual(self.writes, ["enqueue"])
+
     def test_conflict_dequeue_without_merge_group_readmits_only_after_a_newer_push(self):
         self.q["timelineItems"]["nodes"] = [{"__typename": "RemovedFromMergeQueueEvent", "reason": "MERGE_CONFLICT",
                                              "actor": {"login": "github-merge-queue"}, "beforeCommit": None,
