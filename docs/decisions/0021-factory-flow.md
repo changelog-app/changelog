@@ -12,8 +12,9 @@ hand fixes) should trend to 0. Nothing publishes per commit. Free only.
 One pure module (`scripts/factory/flow.py`) turns GitHub history into item
 facts; `flow_fetch.py` reads (facts only, no comment text). Two consumers:
 
-- Org Project "Development" (private). `factory-project.yml`: hourly cron +
-  dispatch, ubuntu, job `sync` in `factory-write`. Factory App token scoped
+- Org Project "Development" (private). `factory-project.yml`: hourly cron,
+  issue events (cron fires every few hours at best) + dispatch, ubuntu, job
+  `sync` in `factory-write`. Factory App token scoped
   to Actions, Issues, Pull requests read + Organization projects write; no
   `GITHUB_TOKEN` rate budget. Writes only Project items, fields, views.
   Project = state: finished items skipped; backfill newest first,

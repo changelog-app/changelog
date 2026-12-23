@@ -217,7 +217,7 @@ steer the pick, never skip the build critic, CI or admission. `design`
 Merger gets no assignment token and skips PR writes if minting fails.
 `factory-project.yml` `sync` mints one too (ADR 0021): Actions, Issues and
 Pull requests read, Organization projects write. Runs `main` code on
-schedule or dispatch, writes only Project items, fields and views; values
+schedule, issue events or dispatch, writes only Project items, fields and views; values
 are dates, numbers, option IDs and digit text, validated before write.
 
 Owner PAT identity can wake Copilot; permissions exceed comment creation.
