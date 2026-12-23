@@ -6,8 +6,6 @@ import WidgetKit
 struct ChangelogWidgets: WidgetBundle {
   var body: some Widget {
     ChangelogWidget()
-    LastFeedWidget()
-    LastDiaperWidget()
     NextFeedWidget()
     QuickLogWidget()
     FeedTimerLiveActivity()

@@ -203,9 +203,12 @@ extension QuickLogScreenshotTests {
   private func customize(_ app: XCUIApplication, _ palette: Palette) throws -> [XCTAttachment] {
     let settings = app.scrollViews["settingsScroll"]
     let shortcuts = app.buttons["settingsTimeShortcuts"]
-    for _ in 0..<5 where !settings.frame.contains(shortcuts.frame) || !shortcuts.isHittable {
+    let bottle = app.buttons["settingsBottleShortcuts"]
+    for _ in 0..<5 where !settings.frame.contains(bottle.frame) || !bottle.isHittable {
       drag(settings, from: 0.65, to: 0.45)
     }
+    XCTAssertTrue(settings.frame.contains(bottle.frame) && bottle.isHittable)
+    XCTAssertEqual(bottle.value as? String, "Based on last bottle")
     XCTAssertTrue(app.buttons["settingsLogButtons"].isHittable)
     XCTAssertEqual(shortcuts.value as? String, "5 minutes, 15 minutes, 30 minutes ago. Ring on.")
     let mode = palette.rawValue

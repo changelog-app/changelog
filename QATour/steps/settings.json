@@ -11,6 +11,7 @@
   "light:settings",
   "light:settings-about",
   "light:settings-about-shared",
+  "light:settings-bottle-shortcuts",
   "light:settings-automatic",
   "light:settings-customize",
   "light:settings-erase-cleared",
@@ -24,6 +25,7 @@
   "light:settings-text-size",
   "light:settings-time-shortcuts",
   "dark:settings-automatic",
+  "dark:settings-bottle-shortcuts",
   "dark:settings-customize",
   "dark:settings-log-buttons",
   "dark:settings-time-shortcuts"

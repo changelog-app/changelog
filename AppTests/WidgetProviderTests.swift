@@ -232,19 +232,19 @@ extension WidgetProviderTests {
 
   @MainActor
   @Test func nextFeedEstimateSurvivesTimelineBeforeAndAfterItsTime() throws {
+    let now = self.now - self.now.timeIntervalSinceReferenceDate.truncatingRemainder(dividingBy: 60)
     let feed = CareEvent(date: now - 10 * 60, kind: .bottle(amount: nil))
     let snapshot = WidgetSnapshot(
       summary: Summary(events: [feed]), generatedAt: now, intervalMinutes: 180)
     let provider = CareWidgetProvider { snapshot }
     let entry = provider.entry(isPreview: false, now: now)
     let estimate = now + 170 * 60
-    let later = try #require(entry.timeline.entries.first { $0.date > estimate })
-    for item in [entry, later] {
-      let face = NextFeedAccessoryFace(
-        content: item.content, now: item.date, family: .accessoryCircular)
-      #expect(face.state == .around(estimate))
+    for minute in [estimate - 60, estimate, estimate + 60] {
+      let item = try #require(entry.timeline.entries.first { $0.date == minute })
+      let face = NextFeedAccessoryFace(content: item.content, now: item.date)
       let time = estimate.formatted(.dateTime.hour().minute())
-      #expect(face.accessibilitySummary == "Next feed estimate: around \(time).")
+      #expect(face.rows.last?.label == "Est. feed")
+      #expect(face.rows.last?.speech == "Estimated feed at \(time)")
     }
   }
 

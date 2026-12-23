@@ -73,13 +73,13 @@ stop the timer. A recognized hold cancels the tap. Button identifiers stay uncha
 | Button | Ring 1, left to right | Ring 2 | Release on ring 1 | Release on ring 2 |
 |---|---|---|---|---|
 | Diaper | Wet, Dirty, Mixed | 5m, 15m, 30m ago | Diaper now | Diaper at now − Δ |
-| Bottle | 60, 90, 120, 150 mL (2, 3, 4, 5 fl oz) | 5m, 15m, 30m ago | Bottle, preset, last milk type, now | Same at now − Δ |
+| Bottle | Last amount with a smaller and larger choice, or three [custom shortcuts](bottle-step-addendum.md) | 5m, 15m, 30m ago | Bottle, chosen amount, last milk type, now | Same at now − Δ |
 | Nursing | Left, Both, Right | 5m, 15m, 30m ago | Timer starts now | Timer starts at now − Δ |
 | Pump | 60, 90, 120 mL (2, 3, 4 fl oz) | 5m, 15m, 30m ago | Finished pump, preset, ended now | Same, ended now − Δ |
 | Stop nursing / Stop pumping | 5m, 15m, 30m ago | none | Stop with end at now − Δ | n/a |
 
 - **Left sits left, Right sits right** on the nursing ring.
-- **Last-used marker:** the preset equal to the last bottle (or pump) amount gets a 5 pt dot under its label. No match, no dot.
+- **Last-used marker:** the choice equal to the last bottle (or pump) amount gets a 5 pt dot. No exact match, no dot.
 - **Ring 2 values** come from Settings › Time shortcuts: three values, default 5, 15, 30, sorted shortest first (settings §8).
 - **Time ring off:** ring 2 never shows; release on ring 1 logs now. Long-press on Stop acts as a tap.
 - **Pump start** stays on tap (menu "Start pumping"). The pump ring logs a finished pump.
@@ -313,7 +313,7 @@ All saves go through `QuickLogStore.save(_:at:)` / `save(_ event:)`. No new `Car
 | Action | Event(s) | `date` |
 |---|---|---|
 | Diaper ring or sheet | `.diaper(kind)` | release (or Log tap) − Δ, or the chosen time |
-| Bottle ring | `.bottle(amount: preset, milk: store.lastMilkType)` | release − Δ |
+| Bottle ring | `.bottle(amount: chosenAmount, milk: store.lastMilkType)` | release − Δ |
 | Bottle sheet | `.bottle(amount:, milk:)` (existing) | Log − Δ, or the chosen time |
 | Nursing ring or start sheet | `.nursingStart(side:)` | release − Δ |
 | Nursing past-feed sheet | `.nursingStart(side:)` at end − duration, then `.nursingStop(startID:)` at end | D18 |
@@ -328,7 +328,7 @@ All saves go through `QuickLogStore.save(_:at:)` / `save(_ event:)`. No new `Car
 - Presets are `Volume(value, unit)` in the selected `bottleVolumeUnit`.
 - Δ is whole minutes. `CareEvent` keeps its own date rounding.
 - `by` stays the caller's caregiver ID (existing).
-- Hidden buttons, time shortcuts and the ring switch are device settings. They never sync or enter backups.
+- Hidden buttons, Bottle amount shortcuts, time shortcuts and the ring switch stay on this device. They never sync or enter backups.
 
 ## 8. Accessibility
 
@@ -337,7 +337,7 @@ All saves go through `QuickLogStore.save(_:at:)` / `save(_ event:)`. No new `Car
 - **The ring is off** while VoiceOver or Switch Control runs. Every ring result has a tap path:
   - `.accessibilityActions` on each log button, for "now" logs:
     - Diaper: "Log wet diaper", "Log dirty diaper", "Log mixed diaper".
-    - Bottle: "Log 120 milliliters, formula" per preset (milk = last used).
+    - Bottle: "Log 120 milliliters, formula" per enabled amount (milk = last used).
     - Nursing: "Start left side", "Start right side", "Start both sides".
     - Pump: "Log pump, 90 milliliters" per preset.
     - Stop nursing / Stop pumping: "Stop, ended 5 minutes ago" per valid shortcut.
@@ -387,6 +387,7 @@ Specified in settings §7 and §8. Keys are the implementation's call.
 |---|---|---|
 | Log button order and hidden set (`logButtonBottle` … `logButtonPump`; at least one shown) | Bottle, Diaper, Nursing, Pump; none hidden | Today's log buttons (5.1), Quick log widget (App Group key, D15) |
 | Time shortcuts (`timeShortcut1` … `timeShortcut3`) | 5, 15, 30 min | Radial ring 2 and the Stop ring only (D14) |
+| Bottle amount shortcuts (`settingsBottleShortcuts`) | Based on last bottle | Three exact amounts per unit when set. Sheet presets unchanged. |
 | Time ring (`timeRingEnabled`) | On | Radial ring 2 and the Stop ring |
 
 ## 10. Tokens (add to `pebble-tokens.json`)
