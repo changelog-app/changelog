@@ -1,3 +1,4 @@
+from datetime import datetime, timedelta, timezone
 import json
 import os
 import unittest
@@ -50,6 +51,7 @@ class DecisionTests(unittest.TestCase):
                 patch.object(d, "write_json", side_effect=lambda p, m, b: self.writes.append((m, p.split("/", 3)[3], b["body"]))), \
                 patch.object(d, "run", side_effect=lambda *args: self.runs.append(args)), \
                 patch.object(d.parking, "decision_event", return_value=parked_for), \
+                patch.object(d, "remind", return_value=[]), \
                 patch.object(d.sys, "argv", ["decisions", "reconcile"]):
             d.main()
 
@@ -85,7 +87,7 @@ class DecisionTests(unittest.TestCase):
 
     def test_card_on_the_idea_carries_context_then_latest_owner_emoji_records_one_receipt(self):
         card = self.card()
-        self.assertEqual(card["body"], "@fixture-owner Which option?\n\nSync moves notes off the phone.\n"
+        self.assertEqual(card["body"], "Which option?\n\nSync moves notes off the phone.\n"
                                        "One keeps them local; Two uploads them.\n\nA. One — fast\nB. Two — safe\n"
                                        "Recommendation: B\n\nReply here with a letter, `ok` for the recommendation, "
                                        "or your own words.\n\n<!-- factory-decision:v3:10 -->")
@@ -217,3 +219,48 @@ class DecisionTests(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class ReminderTests(unittest.TestCase):
+    """Owner 2026-12-23 02:35Z: asks post without a mention; one ping after 24 h unanswered, never repeated."""
+
+    def setUp(self):
+        self.enterContext(patch.dict(os.environ, FACTORY_OWNER_LOGIN=OWNER["login"]))
+        self.now = datetime(2026, 12, 23, 12, tzinfo=timezone.utc)
+        self.items = [{"number": 5, "labels": [{"name": "needs:decision"}]}]
+        self.events = {5: [{"event": "labeled", "id": 900, "created_at": "2026-12-22T11:00:00Z",
+                            "label": {"name": "needs:decision"}},
+                           {"event": "labeled", "id": 901, "created_at": "2026-12-22T10:00:00Z",
+                            "label": {"name": "plan:posted"}}]}
+        self.comments = {5: [comment(1, 1, "Which option?\n\n<!-- factory-decision:v3:1 -->", issue=5),
+                             comment(2, 1, "earlier thought", OWNER, issue=5)]}
+
+    def api(self, path, paginate=False):
+        path = path.removeprefix(f"repos/{REPO}/")
+        if path == "issues?state=open&labels=needs%3Adecision&per_page=100":
+            return self.items
+        n = int(path.split("/")[1])
+        return self.events[n] if "/timeline?" in path else self.comments[n]
+
+    def remind(self, now=None):
+        writes = []
+        def write(path, method, body):
+            writes.append(body["body"])
+            self.comments[5].append({"id": 99, "user": BOT, "body": body["body"], "created_at": "2026-12-23T12:00:00Z"})
+        with patch.object(d, "api", side_effect=self.api), patch.object(d, "write_json", side_effect=write):
+            return d.remind(REPO, now or self.now), writes
+
+    def test_one_ping_per_ask_after_a_day_unanswered(self):
+        self.assertEqual(self.remind(self.now - timedelta(hours=2)), ([], []))  # 23 h: not yet.
+        pinged, writes = self.remind()
+        self.assertEqual(pinged, [5])
+        self.assertTrue(writes[0].startswith("@fixture-owner This has waited a day for your decision."))
+        self.assertTrue(writes[0].endswith("<!-- factory-ask-reminder:v1:900 -->"))
+        self.assertEqual(self.remind(self.now + timedelta(days=3)), ([], []))  # Never repeated.
+        self.events[5].append({"event": "labeled", "id": 950, "created_at": "2026-12-23T12:30:00Z",
+                               "label": {"name": "needs:decision"}})  # A new ask on the same item.
+        self.assertEqual(self.remind(self.now + timedelta(days=2))[0], [5])
+
+    def test_an_owner_reply_since_the_ask_means_no_ping(self):
+        self.comments[5].append(comment(3, 1, "?", OWNER, issue=5) | {"created_at": "2026-12-22T15:00:00Z"})
+        self.assertEqual(self.remind(), ([], []))

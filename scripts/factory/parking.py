@@ -8,6 +8,7 @@ from scripts.factory.watchdog import BOT_ID, COPILOT_ID, api, run, write_json
 
 PARKED = "factory:parked"
 STALLED = "factory:stalled"
+ROUND = re.compile(r"<!-- factory-ci-round:v1:([1-9]\d*):([a-f0-9]{40}):([1-9]\d*) -->")
 BOTS = {BOT_ID, COPILOT_ID}
 HOLDS = {PARKED, STALLED, "factory:blocked", "blocked", "factory:rejected"}
 REPAIR_PARK = re.compile(r"Parked: two repair requests did not fix this PR\.(?: Owner review needed\.)?\n\n"
@@ -145,7 +146,9 @@ def resume_pr(repo, item):
 def resume_stalled(repo, item):
     """Coordinator 2026-12-18 (lead-time lever 2): a bot stall clears itself once the PR's head is green on CI that
     finished after the stall (a newer green head, or a green re-run). #313 and #366 waited 8.7 h and 3.0 h for a
-    hand. Owner-applied holds and factory:halt stay; the next red round never re-stalls (one stall per diagnosis)."""
+    hand. A head the factory never judged red (no round marker, not the diagnosed head) was pushed after the stall
+    and clears it at once, so its red CI gets repair again (#602 2026-12-23: c70b7ff sat stalled). Owner-applied
+    holds and factory:halt stay; the next red round never re-stalls (one stall per diagnosis)."""
     labels = {label["name"] for label in item["labels"]}
     if "pull_request" not in item or STALLED not in labels or "factory:halt" in labels:
         return None
@@ -166,10 +169,18 @@ def resume_stalled(repo, item):
             or STALLED not in live or "factory:halt" in live):
         return None
     head = pr["head"]["sha"]
-    if not diagnose.green(repo, head, since=stall["created_at"]):
+    comments = api(f"{path}/comments?per_page=100", paginate=True)
+    judged = {m[2] for c in comments if c["user"]["id"] == BOT_ID and c["created_at"] == c["updated_at"]
+              and (m := ROUND.fullmatch(c["body"])) and m[1] == str(number)}
+    judged |= {ask[0]} if (ask := diagnose.requested(comments)) else set()
+    if judged and head not in judged:
+        why = "is new since the stall"
+    elif diagnose.green(repo, head, since=stall["created_at"]):
+        why = "went green after the stall"
+    else:
         return None
     run("api", "--method", "DELETE", f"{path}/labels/factory%3Astalled")
-    write_json(f"{path}/comments", "POST", {"body": f"Unstalled: head {head[:7]} went green after the stall."})
+    write_json(f"{path}/comments", "POST", {"body": f"Unstalled: head {head[:7]} {why}."})
     return "unstalled"
 
 

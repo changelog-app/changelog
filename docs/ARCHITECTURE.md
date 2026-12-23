@@ -338,6 +338,7 @@ flowchart LR
 | `copilot-setup-steps.yml` | Coding agent build environment; Chrome + SF fonts for HTML mockups (outside the checkout). |
 | `factory-planner.md` | Plan an idea. gh-aw lock generated; `aw.json` = configuration. |
 | `factory-controller.yml` | Privacy scan, assignment, queue admission, decisions, design rounds, Dependabot triage, plan retry, repair, stall notes, digest, CodeQL and red-main ideas, drill. |
+| `factory-project.yml` | Org Project sync (hourly, issue events): stage, dates, CI rounds, Mac minutes ([flow metrics](#flow-metrics)). |
 
 Owner decides consequential options, not routine PRs
 ([ADR 0004](decisions/0004-factory.md)). Actions has planned $50 monthly
@@ -387,7 +388,8 @@ last blocker closes. Existing plans stay. Plan reviews architecture/simplicity,
 design/accessibility, security/privacy and tests. Inference token stays
 outside the gh-aw agent container. Verifier logs fixed reason codes, never
 rejected text, and deletes its own unverified plan. Max 2 retries per issue
-revision; budget gone → `factory:plan-failed`: clear it before replanning.
+revision; budget gone → `factory:plan-failed`. Editing the idea's title or body clears the bot's label on the
+next wake (new revision, new budget; coordinator 2026-12-23); owner-applied label or halt stays.
 Allowlisted author adds a label to retry planning. Prior plan or brief
 blocks replanning, so an old reply cannot authorize a new plan; use a new
 issue, or shelve and reopen. Refusal (plan, brief, inbox link, `factory:plan-failed`, open blocker, closed or
@@ -423,8 +425,9 @@ github-actions receipt for its head and pin-only `.md`/`models.yml` lines; ci-co
 four locks. A closed bump PR is not reopened for the same change set.
 
 Owner asks live on the source issue (owner 2026-12-22: no Decisions hub; #79 closed, its comments stay as
-receipts). For ideas assignment admits (allowlisted author, verified CodeQL/red-main or Agent QA judge idea;
-2026-12-17: #303 had none), `decisions` posts one card on the idea: @owner, the ask, 1-4 lines of context (what is
+receipts). No ask @mentions the owner (owner 2026-12-23); `decisions.remind` posts one `@owner` reminder on an item
+whose `needs:decision` label event is ≥24 h old with no owner comment since (marker names the event, never repeated). For ideas assignment admits (allowlisted author, verified CodeQL/red-main or Agent QA judge idea;
+2026-12-17: #303 had none), `decisions` posts one card on the idea: the ask (no @mention), 1-4 lines of context (what is
 being built, why it needs him, what each option changes for people), options with a one-line tradeoff each, and a
 recommendation. Owner replies on the idea after the card (letter, `ok`/👍 recommendation, `no`/👎 hold, `?` pause, or
 own words ≤1000 chars); reply wakes controller. Card emoji still count on next wake. Controller records one final
@@ -476,7 +479,7 @@ Guide: [`docs/design/designer.md`](design/designer.md).
   well-formed pick or deletes it + `factory-design-judge-failed`. Pick,
   `Owner: no` → receipt `j<pick id>` on the idea (FYI) + finalize relay.
   `new direction`, `reversal`, pick outside the round, failed or 30 min
-  silent → one `@owner` ask (`factory-design-ask:v1`) + `needs:decision`;
+  silent → one ask (`factory-design-ask:v1`, no mention) + `needs:decision`;
   owner answer drops it. Owner feedback after a factory pick, PR open →
   drops `design:approved`, relays, next round judged again.
 - `design-relay` (checkout-free, `factory-assign`, owner PAT): re-reads
@@ -597,7 +600,9 @@ head, failed or malformed diagnosis, or none within 30 min → `factory:stalled`
 notice, no @mention. Conflicting head (`dirty`, <3 conflict nudges): no diagnosis or stall; conflict
 repair first, merge = new head (coordinator 2026-12-18; #409 stalled on stale red). Bot stall or repair park clears itself (+ one PR note) once the head is green on CI
 finished after the hold: newer green head or green re-run (coordinator 2026-12-18; #313, #366
-waited 8.7 h, 3.0 h for a hand). Owner-applied holds and `factory:halt` stay. Parks and stalls from before #311 get the same one
+waited 8.7 h, 3.0 h for a hand). A bot stall also clears at once on a head the factory never judged red (no
+round marker, not the diagnosed head: pushed after the stall), so its red CI gets repair (#602 2026-12-23).
+Owner-applied holds and `factory:halt` stay. Parks and stalls from before #311 get the same one
 diagnosis (parked stays parked until it is ready) (coordinator decision
 2026-12-16, measured: about 8 hand nudges on 12-15; owner 2026-12-22: owner is pinged only by an owner-class
 ask on its source item). ci-core test `test_target_sources`: a `Stem+Part.swift` beside a
@@ -609,8 +614,8 @@ then one notice (PR, or bot log for main); never a round or stall (coordinator 2
 only a release job (`testflight`, `qa-tour`, `build`) starved beside a real
 failure (coordinator 2026-12-16: TestFlight sat behind a red qa-tour). Owner-PAT
 nudge: one per head, two per PR (red CI incl. a job timeout, failed merge group);
-names failed jobs + first 5 failure annotations; round 2 adds "The previous
-attempt did not fix this failure.";
+names failed jobs + first 5 failure annotations (≤700 chars each) + the run holding
+`ci-ios-failure`; round 2 adds "The previous attempt did not fix this failure.";
 never during an active session; then PR parked, slot freed;
 green + CLEAN new head (or DIRTY, conflict budget left) unparks itself next wake; green = REST `clean`,
 or not dirty + `mergeable` + required CI passed (#296: green draft read not `clean` 11:35-11:44Z). Conflict: own budget, one nudge
@@ -626,7 +631,7 @@ lines, touched paths and commit messages of `before..after` against
 matches and addresses never logged. Hit → `privacy-revert` (env
 `factory-write`, App token) opens `fix/privacy-revert-<sha>` restoring the
 pre-push tree, labels it `factory:halt` + `factory:privacy`, posts one
-@owner card "privacy check failed" on that PR. Owner reviews and merges the revert. Residual:
+card "privacy check failed" (no mention, `needs:decision`) on that PR. Owner reviews and merges the revert. Residual:
 content public until revert merges; no PR-time privacy or scope gate.
 
 ### Dependabot
@@ -662,6 +667,42 @@ waiting for a Copilot seat (cap `FACTORY_MAX_IN_FLIGHT` full, or a Copilot PR
 closed under four hours ago, so the next wake can assign) are skipped, and
 an idea with an open PR that closes it is measured by that PR.
 
+### Flow metrics
+
+Owner 2026-12-22 ([ADR 0021](decisions/0021-factory-flow.md)); Astra review 2026-12-23 folded in. `flow_fetch.py`
+reads (flags, times, titles, cause codes; no comment or annotation text), `flow.py` derives; both consumers share them.
+
+- Facts. PR → idea links = GitHub closing references, same repo. Stage, first match: Shelved (closed not planned),
+  Shipped (closed completed + merged linked PR; open idea never Shipped, reopen wins), Done, no PR (closed completed,
+  no merge), Merge queue, In CI (run in progress), Fixing (last round red, `factory:stalled`, or Copilot back on a red
+  PR), Building, Planned, Design, Idea. Merged + lead time only with a merged link. Round = PR CI attempt whose run
+  conclusion (per attempt; earlier attempts from the attempts API) is success or failure. Mac minutes = occupied:
+  `xcode-*`/`macos-*` jobs with a runner, PR + merge-group runs; unacquired jobs counted apart. TestFlight = merge's
+  main push run (same SHA, else first push ≤10 min after); skipped = no app change; cancelled = next upload; build =
+  run number. Canaries (`flow.CANARY`) out everywhere. Where time goes (filing → merge): first active of
+  `flow.SEGMENTS`; upload to TestFlight reported apart.
+- Org Project #1 "Development" (pinned; title or visibility wrong → stop): `factory-project.yml` hourly, issue events +
+  dispatch, `project_sync.py`. Items: ideas, every PR, open `needs:decision` / `needs:test` items. Kind: Idea, App PR,
+  Design PR, Off-factory PR, Dependabot, Ask. Order: asks + device checks → open or incomplete rows → recent terminal
+  rows, pending uploads → history newest first (`HISTORY_SHARE` of cap). Per 10-item chunk: read, add, write; Stage
+  written last; unreadable runs keep last-known metrics. Zero progress with backlog = red. Step summary: checked, left,
+  read attempts, unread runs, oldest pending, CI history cutoff. Errors log codes only. Views reconciled by name
+  (`updateProjectV2View`); roadmap dates + Insights charts = owner clicks.
+- Interventions → recovery incidents (owner 2026-12-23, plan "Change the score before changing incentives"). Each
+  human-identity action (`flow.interventions`) gets a class (`flow.CLASSES`) from evidence: recovery (steering or
+  commits on a held/red PR, unlabel of a bot hold, re-run of a failed attempt, manual dispatch, off-factory PR fixing a
+  held item), owner input (decision answers incl. emoji receipts, owner holds, device-check replies), relay (laptop
+  agent posting for the owner, flagged), off-factory delivery, automation side effects (merge closures, PR-creation and
+  controller assignments), unknown. `flow.Incidents` groups recovery by item lineage (off-factory fix joins the held
+  item; re-run joins its PR) and closes on a green round, merge or close; a later failure opens a new one. Owner-token
+  factory comments end with a recognized `AUTOMATION` marker. Counted from 12-14 (old workflows dispatched as owner).
+- Local dashboard: `uv run --with plotly==7.2.0 python3 -m scripts.factory.flow_dashboard` (owner's Mac; cache
+  `~/.cache/changelog-flow/`, 0700). Last 7 complete UTC days for tiles and charts, today shaded partial, data-through
+  time, no green zero with missing reads, aging stalls or no shipments. `flow-local.sh install|refresh|update|uninstall
+  [--purge]`: daily LaunchAgent renders with the installed clone; code moves only on `update`.
+- Change markers: `.github/factory/changes.json` (`at`, `pr`, `label`). Factory change that may move flow metrics →
+  append a line.
+
 ### Missed-wake drill
 
 Owner 2026-12-23: daily docs canary, weekly iOS canary and #84 autonomy gate
@@ -688,7 +729,8 @@ the rest on test with unlisted tests (~37 min); one shard held all of them in 54
 of the last 21 iOS PRs touched every area. With LogSheets on screens: test 48 min, screens 60 (run 50656588382). Balance: with both night tests in
 screens, run 49835436960 took test 15.5 min, screens 27.9; widgets add ~1.5. iOS 27.2 is slower:
 test 48.8 min, screens 40.8 (run 50153075478); timeouts leave room for one retry of the longest capture
-(PR `ci-ios-test` 90 min, `ci-ios-screens` 125; full suite 110 and 100 respectively).
+(PR `ci-ios-test` 90 min, full 110; `ci-ios-screens` PR 125, full 120: #606's all-area round passed its 21 area tests at
+79 and 87 min on slow runners and lost widgets to the old 95 cap twice, 2026-12-23).
 Both run `scripts/ci-ios.sh`. Each pays the ~7–11 min first-boot data
 migration floor (runs 49780087643, 49794305943), so splitting the ~20 min of
 UI capture is the lever; fewer relaunches would save < 2 min (7 launches =
@@ -724,7 +766,11 @@ dark capture only for areas whose `paths` changed (`scripts/screenshot-sets/*.js
 `ci_paths.areas`). Changed iOS path no area claims (shared app code, `ci.yml`, `ci-ios.sh`, the registry) → every
 area; `NO_AREA` (unit and Core tests, QATour, widget code) → none. Widget capture only for
 `ci_paths.WIDGETS` (widget target sources, Core widget snapshot and day-line models, widget test code, build and
-capture plumbing). Dark AX5 and untouched areas run in the main full suite.
+capture plumbing). Owner 2026-12-23 (7 of 21 widget rounds 12-20..23 were list or other-job edits): a `project.yml`
+patch that only adds or drops non-WIDGETS `.swift` list entries, or a `ci.yml` patch inside jobs other than `paths`,
+`ci-ios-test`, `ci-ios-screens`, `ci-ios` (read at the head SHA), is not a widget path; no patch, a read error or any
+other line keeps widgets on. `App/QAHooks.swift` stays: its `makeStore` feeds the live widget publisher.
+Dark AX5 and untouched areas run in the main full suite.
 Increase Contrast: PR widget warm-up only (owner,
 [#79 comment 7904776029](https://github.com/changelog-app/changelog/issues/79#issuecomment-7904776029): ~7 Mac-min a
 full run, no catch in 3 runs). Widgets need a warm simulator (first on a fresh one: 3/3 red on #491, stale
@@ -747,6 +793,10 @@ Set simulator appearance before dark launches and restore light on exit, includi
 Fast fail (coordinator 2026-12-19, owner test-time plan step 1): `scripts/xcfail.py` runs every shard test call,
 stops (SIGINT; partial xcresult kept) at a test's last failed attempt (2 with PR retry, else 1) or once the sibling
 shard failed (`actions: read`), and annotates `Fast fail: <test>`; the run ends red at once for repair.
+Evidence (coordinator 2026-12-23: Copilot cannot run iOS; 6 of 21 named red rounds repeated the same test): each
+failing test also gets one annotation, file:line + last assertion (XCTest or Swift Testing). UI test classes extend
+`EvidenceTestCase`: on a failure it attaches the screenshot and UI tree (`ci-ios-failure`) and appends
+"Visible: <first 25 labels>" to the assertion; stalled accessibility (UI query timeout) → screenshot only.
 `ci-ios-test` runs CoreAppTests alone first, same build,
 boot and retry: a red unit pass, Swift Testing included, ends the shard in minutes (throughput review 2026-12-21 item 3;
 run 50705471833 printed one at 01:31, UI tests ran to 02:03). Drop the split if green overhead beats the catches.

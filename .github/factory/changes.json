@@ -1,0 +1,22 @@
+[
+  {"at": "2026-12-16T09:07:50Z", "pr": 323, "label": "Batching"},
+  {"at": "2026-12-17T00:00:00Z", "pr": null, "label": "Seats 3 to 4 (approx.)"},
+  {"at": "2026-12-18T07:57:23Z", "pr": 400, "label": "Nightly CodeQL and QA"},
+  {"at": "2026-12-19T21:58:00Z", "pr": 444, "label": "Infra and flake hold"},
+  {"at": "2026-12-20T07:24:00Z", "pr": 471, "label": "Drain pauses QA"},
+  {"at": "2026-12-20T18:39:30Z", "pr": 491, "label": "Per-area UI, compile-only queue"},
+  {"at": "2026-12-20T20:58:24Z", "pr": 501, "label": "Full suite 6 h"},
+  {"at": "2026-12-21T12:10:23Z", "pr": 536, "label": "No contrast, app-only TestFlight"},
+  {"at": "2026-12-21T19:29:39Z", "pr": 544, "label": "Merges first on Macs"},
+  {"at": "2026-12-21T20:46:06Z", "pr": 554, "label": "Full suite 12 h"},
+  {"at": "2026-12-22T04:41:31Z", "pr": 562, "label": "Shard caps raised"},
+  {"at": "2026-12-22T05:37:11Z", "pr": 563, "label": "Cap-after-green is infra"},
+  {"at": "2026-12-22T09:18:56Z", "pr": 564, "label": "Newest check runs"},
+  {"at": "2026-12-22T09:29:00Z", "pr": null, "label": "xcode-27 runner shortage"},
+  {"at": "2026-12-22T23:07:18Z", "pr": 595, "label": "Asks on source item"},
+  {"at": "2026-12-22T23:17:44Z", "pr": 601, "label": "Factory status retired"},
+  {"at": "2026-12-22T23:34:43Z", "pr": 603, "label": "Design judge"},
+  {"at": "2026-12-22T23:45:12Z", "pr": 604, "label": "Shelve ideas"},
+  {"at": "2026-12-23T00:44:20Z", "pr": 608, "label": "Auth box no ask"},
+  {"at": "2026-12-23T01:03:55Z", "pr": 609, "label": "Canaries retired"}
+]

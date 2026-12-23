@@ -86,7 +86,7 @@ class DependencyTests(unittest.TestCase):
             reconcile(api, repo, 7, self.sha, write)
             reconcile(api, repo, 7, self.sha, write)
             self.assertEqual([w[:3] for w in writes], [["edit", "7", "--add-label"], ["comment", "7", "--body"]])
-            self.assertIn("@lead Should Copilot review and merge this Firebase major upgrade?", writes[1][3])
+            self.assertTrue(writes[1][3].startswith("Should Copilot review and merge this Firebase major upgrade?"))  # No @ (owner 2026-12-23).
             self.assertTrue(writes[1][3].endswith(f"<!-- factory-dependabot-decision:v3:{self.sha} -->"))
             reactions.append({"user": {"id": 77}, "content": "hooray", "created_at": "3"})
             writes.clear()

@@ -161,7 +161,7 @@ class RepairTests(unittest.TestCase):
         comments = []
         notes = [{"annotation_level": "notice", "path": ".github", "start_line": 1, "message": "Runner capacity"},
                  {"annotation_level": "failure", "path": "QuickLogUITests/QuickLogScreenshotTests.swift",
-                  "start_line": 373, "message": "XCTAssertTrue failed @copilot `x`\nnext"}]
+                  "start_line": 373, "message": "XCTAssertTrue failed @copilot `x`\nnext Visible: " + "Stop · " * 200}]
         def api(path, **_):
             if "/annotations" in path:
                 return notes
@@ -171,7 +171,8 @@ class RepairTests(unittest.TestCase):
             return comments[-1]
         def runs(head):
             failed = {"id": 5, "name": "ci-ios-test", "app": {"id": 15368}, "head_sha": head,
-                      "status": "completed", "conclusion": "failure"}
+                      "status": "completed", "conclusion": "failure",
+                      "details_url": f"https://github.com/{REPO}/actions/runs/77/job/5"}
             return [{"check_runs": [failed, failed | {"id": 6, "name": "ci-ios"}]}]  # The gate mirrors its shard.
         latest = PR | {"mergeable_state": "clean"}
         self.worker.update(api=api, queue=lambda *_: "clear", credential=post,
@@ -181,8 +182,13 @@ class RepairTests(unittest.TestCase):
         self.assertEqual(comments, [])
         self.worker["repair"](latest, REPO, [], 17, "synthetic")
         first = comments[0]["body"]
-        self.assertIn("\n\nFailed: ci-ios-test.\n- ci-ios-test QuickLogUITests/QuickLogScreenshotTests.swift:373: "
-                      "XCTAssertTrue failed copilot x next\n\n<!-- factory-watchdog:nudge:", first)
+        line = next(x for x in first.split("\n") if x.startswith("- ci-ios-test "))
+        # Coordinator 2026-12-23: the assertion and the labels on screen (xcfail.py), up to 700 characters.
+        self.assertTrue(line.startswith("- ci-ios-test QuickLogUITests/QuickLogScreenshotTests.swift:373: "
+                                        "XCTAssertTrue failed copilot x next Visible: Stop · Stop"), line)
+        self.assertEqual(len(line.split(": ", 1)[1]), 700)
+        self.assertIn(f"\nScreenshot and UI tree at failure: artifact ci-ios-failure in https://github.com/{REPO}"
+                      "/actions/runs/77\n\n<!-- factory-watchdog:nudge:", first)
         self.assertNotIn("Runner capacity", first)
         self.assertNotIn("previous attempt", first)
         latest = PR | {"mergeable_state": "clean", "head": PR["head"] | {"sha": "c" * 40}}

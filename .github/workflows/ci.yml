@@ -234,8 +234,8 @@ jobs:
           path: ${{ runner.temp }}/quick-log-shots/*.png
           if-no-files-found: error
           retention-days: 7
-      # Red PR UI test: keep XCTest's automatic failure screenshots (#253 sat red 3 rounds without one) and UI
-      # hierarchy text (#496 run 50653324884: nothing showed what hid the tab bar).
+      # Red PR UI test: keep the failure screenshot and UI tree EvidenceTestCase attaches (#253 sat red 3 rounds
+      # without one; XCTest's automatic screenshots never reached this export: empty manifests through 12-22).
       - name: Export failure screenshots
         if: failure() && github.event_name != 'merge_group'
         run: bash scripts/ci-ios.sh failures test
@@ -268,9 +268,10 @@ jobs:
     # Night-AX, dark, contrast and widgets took 59 and 67 min (#491 runs 50627281217, 50644016586).
     # Full suite ~66 min (run 50665314529). PR rounds since 12-20 (lock-face probe first, #509): p50 62, p90 67, max 79
     # min (44 green). #553 run 50924527463 passed all 20 area tests at 75 min on a slow runner, then hit 80 in widgets.
+    # #606 runs 51201249876 x2 (12-23): all 21 area tests green at 79 and 87 min, widgets cut at 95 both times.
     # #612 run 51238023740 reached Settings dark at ~84 min after a Practice retry. Allow another light-pass
     # equivalent for Settings, sharing status and Timeline (~20 min), then widgets and extraction.
-    timeout-minutes: ${{ inputs.suite == 'full' && 100 || 125 }}
+    timeout-minutes: ${{ inputs.suite == 'full' && 120 || 125 }}
     permissions:
       # Fast fail (coordinator 2026-12-19): read the sibling shard's state.
       actions: read
@@ -305,8 +306,8 @@ jobs:
           path: ${{ runner.temp }}/quick-log-shots/*.png
           if-no-files-found: error
           retention-days: 7
-      # Red PR UI test: keep XCTest's automatic failure screenshots (#253 sat red 3 rounds without one) and UI
-      # hierarchy text (#496 run 50653324884: nothing showed what hid the tab bar).
+      # Red PR UI test: keep the failure screenshot and UI tree EvidenceTestCase attaches (#253 sat red 3 rounds
+      # without one; XCTest's automatic screenshots never reached this export: empty manifests through 12-22).
       - name: Export failure screenshots
         if: failure()
         env:
@@ -443,7 +444,8 @@ jobs:
           EVENT: ${{ github.event_name }}
           PR_NUMBER: ${{ github.event.pull_request.number }}
           BASE_SHA: ${{ github.event.merge_group.base_sha }}
-          HEAD_SHA: ${{ github.event.merge_group.head_sha }}
+          # Pull requests too: a ci.yml edit is read at this head to see which jobs it touched (widgets).
+          HEAD_SHA: ${{ github.event.merge_group.head_sha || github.event.pull_request.head.sha }}
         run: python3 -I scripts/ci_paths.py skip | tee -a "$GITHUB_OUTPUT"
       # Owner 2026-12-18 Mac budget: then this run's ci-core; red → `core=failed`, the shards skip.
       - name: Wait for the last push, Copilot's session and ci-core
