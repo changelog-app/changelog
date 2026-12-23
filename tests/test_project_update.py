@@ -162,6 +162,24 @@ class UpdateTests(unittest.TestCase):
         self.assertTrue(any("since=2026-12-23T13%3A58%3A00Z" in p for p in source.paths))
 
 
+class DailyTests(unittest.TestCase):
+    def test_cron_and_fallback_never_both_scan_a_day_and_manual_always_runs(self):
+        today = {"display_title": "Project full sync", "status": "completed", "conclusion": "success",
+                 "created_at": "2026-12-23T13:02:00Z"}
+        cases = [("daily", [today], False), ("daily", [today | {"conclusion": "failure"}], True), ("daily", [], True),
+                 ("full", [today], True)]
+        for mode, runs, scans in cases:
+            with self.subTest(mode=mode, runs=runs), \
+                    patch.dict("os.environ", {"GH_REPO": REPO, "FLOW_MODE": mode}), \
+                    patch.object(ps, "datetime") as clock, \
+                    patch.object(ps.project_wake, "sync_runs", return_value=runs), \
+                    patch.object(ps, "sync") as full, patch.object(ps, "report") as report:
+                clock.now.return_value = NOW
+                ps.main()
+                self.assertEqual(full.called, scans)
+                self.assertEqual(report.called, not scans)
+
+
 class ClosedByTests(unittest.TestCase):
     def test_same_repository_closers_only(self):
         class G:

@@ -1,9 +1,10 @@
 name: Factory project
 # ADR 0021: private org Project sync. `update` = rows whose stage inputs changed since the last successful run,
-# dispatched by the controller's `project` job after a wake; `full` = daily (cron, or that job when cron is late) and
-# manual recovery. Never on push. Reads issues, PRs and Actions with the factory App; writes only Project items,
-# fields and views. Off unless FACTORY_PROJECT_SYNC is `on`. One group: runs never overlap, and every run reads
-# changes since the last success (not its trigger), so a replaced pending run loses nothing.
+# dispatched by the controller's `project` job after a wake; `daily` = cron, or that job when cron is late: a full run
+# unless one already succeeded today (so never two); `full` = manual recovery, always runs. Never on push. Reads
+# issues, PRs and Actions with the factory App; writes only Project items, fields and views. Off unless
+# FACTORY_PROJECT_SYNC is `on`. One group: runs never overlap, and every run reads changes since the last success (not
+# its trigger), so a replaced pending run loses nothing.
 run-name: ${{ inputs.mode == 'update' && 'Project update' || 'Project full sync' }}
 on:
   schedule:
@@ -11,9 +12,9 @@ on:
   workflow_dispatch:
     inputs:
       mode:
-        description: full = all open and recent rows, history and CI costs; update = changed rows only
+        description: full = all open and recent rows, history and CI costs; update = changed rows only; daily = full once a day
         type: choice
-        options: [full, update]
+        options: [full, update, daily]
         default: full
       cap:
         description: Items to check in a full run (history backfills newest first)
@@ -47,6 +48,6 @@ jobs:
       - env:
           GH_TOKEN: ${{ steps.token.outputs.token }}
           GH_REPO: ${{ github.repository }}
-          FLOW_MODE: ${{ inputs.mode || 'full' }}
+          FLOW_MODE: ${{ inputs.mode || 'daily' }}
           FLOW_CAP: ${{ inputs.cap }}
         run: python3 -m scripts.factory.project_sync
