@@ -583,7 +583,7 @@ jobs:
           QUERY = """query($owner:String!,$name:String!,$number:Int!){repository(owner:$owner,name:$name){
            pullRequest(number:$number){headRefOid mergeQueueEntry{id} autoMergeRequest{enabledAt}
            timelineItems(last:1,itemTypes:[ADDED_TO_MERGE_QUEUE_EVENT,REMOVED_FROM_MERGE_QUEUE_EVENT]){
-           nodes{__typename ... on RemovedFromMergeQueueEvent{reason actor{login ... on Bot{databaseId}}
+           nodes{__typename ... on RemovedFromMergeQueueEvent{reason createdAt actor{login ... on Bot{databaseId}}
            beforeCommit{oid parents(first:3){nodes{oid}}}}}}}}}"""
 
 
@@ -750,6 +750,13 @@ jobs:
               if parents[1]["oid"] != head:
                   return "clear"
               if event["reason"].lower() != "failed_checks":
+                  return "wait"
+              # Admission judges a removal first: starved or CI infra re-queues once (#472, its PR marker).
+              removed = event.get("createdAt")
+              when = stamp(removed) if removed else None
+              if when and (datetime.now(timezone.utc) - when < timedelta(minutes=10) or any(
+                      c["user"]["id"] == 41898282 and f"<!-- factory-requeue-infra:v1:{head}:{removed} -->" in (c["body"] or "")
+                      for c in api(f"repos/{repo}/issues/{n}/comments?per_page=100", paginate=True))):
                   return "wait"
               group = [r for page in api_pages(f"repos/{repo}/commits/{event['beforeCommit']['oid']}/check-runs"
                                                "?filter=latest&per_page=100")

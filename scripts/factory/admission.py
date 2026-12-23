@@ -10,7 +10,7 @@ from urllib.parse import quote
 
 from scripts import ci_paths
 
-from . import design, review
+from . import design, guardrail_report, review
 from .owner_identity import is_owner
 from .watchdog import newest
 
@@ -417,11 +417,40 @@ def removal_gate(p, q, rules):
         return None if requeue_timed_out(p, event["createdAt"]) else f"queue_timed_out:{p['head']['sha']}"
     if p["head"]["sha"] == nodes[1]["oid"] and reason == "failed_checks":
         retry = requeue_starved(p, group["oid"], event["createdAt"], rules)
+        if retry is False and requeue_infra(p, group["oid"], event["createdAt"]):
+            return None
         return None if retry is True else f"queue_{'starved' if retry == 'wait' else 'failed'}:{p['head']['sha']}"
     last = None if p["head"]["sha"] in {c["oid"] for c in nodes} else pushed(p)
     if last is None or last <= datetime.fromisoformat(event["createdAt"]):
         return "queue_unverified"
     return None
+
+def requeue_infra(p, group, removed_at):
+    """#472 (2026-12-20: parked after its merge group failed, merged 11 min after a hand re-queue): the group's CI run
+    failed only outside its tests (setup or upload step, lost runner, simulator host; guardrail_report.infra). Re-queue
+    once per head, one PR note; repair waits on the same marker. A test failure, or a second infra failure, holds."""
+    if not re.fullmatch(r"\d{4}-\d\d-\d\dT\d\d:\d\d:\d\dZ", removed_at or ""):
+        return False
+    runs = [r for r in api(f"actions/runs?head_sha={group}&event=merge_group&per_page=10")["workflow_runs"]
+            if r.get("path") == guardrail_report.CI]
+    def request(method, path, body=None):
+        if method != "GET":
+            raise ValueError("Read only")
+        return api(path)
+    if len(runs) != 1 or runs[0].get("conclusion") != "failure" or not guardrail_report.infra(request, runs[0]):
+        return False
+    head = p["head"]["sha"]
+    prefix = f"<!-- factory-requeue-infra:v1:{head}:"
+    marker = f"{prefix}{removed_at} -->"
+    seen = [c for c in api(f"issues/{p['number']}/comments?per_page=100", pages=True)
+            if c["user"]["id"] == 41898282 and prefix in (c["body"] or "")]
+    if any(marker in c["body"] for c in seen):
+        return True
+    if seen:
+        return False
+    note = f"Re-queued #{p['number']} at {head[:7]}: its merge group failed outside its tests (CI infra)."
+    issue_write(f"repos/{repo}/issues/{p['number']}/comments", "POST", {"body": f"{note}\n\n{marker}"})
+    return True
 
 def requeue_timed_out(p, removed_at):
     """Owner 2026-12-18 (#385: dropped at 04:13Z for `checks_timed_out`, its merge group went green after, then sat 4 h
