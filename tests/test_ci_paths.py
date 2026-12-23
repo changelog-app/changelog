@@ -89,8 +89,36 @@ class CiPathsTests(unittest.TestCase):
         self.assertEqual(skip({compare: [{"status": "ahead", "files": docs[0]}]}, **group), "skip=true")
         self.assertEqual(skip({compare: [{"status": "ahead", "files": docs[0] * 150}]}, **group), "skip=false")
         self.assertEqual(skip({compare: [{"status": "diverged", "files": docs[0]}]}, **group), "skip=false")
-        self.assertEqual(self.run_mode("skip", {}, **pr), ["skip=false", "widgets=true", "test_areas=FailedSave,LogSheets,Timers,Today", "screens_areas=Backup,DayLine,Practice,Settings,Timeline",
+        self.assertEqual(self.run_mode("skip", {}, **pr), ["skip=false", "widgets=true", "first=", "test_areas=FailedSave,LogSheets,Timers,Today", "screens_areas=Backup,DayLine,Practice,Settings,Timeline",
                                                           "screens=true", "timer=true"])  # API error.
+
+    def test_ui_tests_the_pr_adds_or_edits_run_first(self):
+        # Coordinator 2026-12-23: red UI rounds failed ~38 min into their shard.
+        import tempfile
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            (root / "QuickLogUITests").mkdir()
+            (root / "QuickLogUITests/RadialTodayTests.swift").write_text(
+                "import XCTest\n\nextension QuickLogScreenshotTests {\n  @MainActor\n  func testA() throws {\n    x()\n"
+                "  }\n\n  @MainActor\n  func testB() throws {\n    y()\n  }\n\n  private func helper() {}\n}\n")
+            (root / "QuickLogUITests/WidgetScreenshotTests.swift").write_text(
+                "final class WidgetScreenshotTests: XCTestCase {\n  func testSyntheticWidgets() {}\n}\n")
+            radial = {"filename": "QuickLogUITests/RadialTodayTests.swift", "status": "modified",
+                      "patch": "@@ -11,1 +11,1 @@\n-    z()\n+    y()"}
+            ids = "QuickLogUITests/QuickLogScreenshotTests/test"
+            self.assertEqual(ci_paths.first([radial], root), f"{ids}B")
+            self.assertEqual(ci_paths.first([radial | {"status": "added"}], root), f"{ids}A,{ids}B")
+            self.assertEqual(ci_paths.first([radial | {"patch": "@@ -2,1 +2,1 @@\n-a\n+b"}], root), "")
+            self.assertEqual(ci_paths.first([radial | {"status": "removed"}], root), "")
+            widget = {"filename": "QuickLogUITests/WidgetScreenshotTests.swift", "status": "added"}
+            self.assertEqual(ci_paths.first([widget], root), "")  # Widgets keep their warm-simulator slot.
+            self.assertEqual(ci_paths.first([{"filename": "App/X.swift", "status": "added"}, radial], root), f"{ids}B")
+            many = "extension QuickLogScreenshotTests {\n" + "".join(f"  func testT{i}() {{}}\n" for i in range(20)) + "}\n"
+            (root / "QuickLogUITests/Many.swift").write_text(many)
+            found = ci_paths.first([{"filename": "QuickLogUITests/Many.swift", "status": "added"}], root).split(",")
+            self.assertEqual(len(found), ci_paths.FIRST_MAX)
+        files = {"pulls/7/files": [[radial | {"filename": "QuickLogUITests/Missing.swift"}]]}
+        self.assertIn("first=", self.run_mode("skip", files, EVENT="pull_request", PR_NUMBER="7"))  # Doubt: normal order.
 
     def test_project_and_ci_edits_reach_widgets_only_through_widget_parts(self):
         # Owner 2026-12-23: 7 of 21 widget rounds came from source lists (#531 #542 #553) or ci-core (#494).
@@ -151,18 +179,18 @@ class CiPathsTests(unittest.TestCase):
         pr = {"EVENT": "pull_request", "PR_NUMBER": "7"}
         files = {"pulls/7/files": [[{"filename": "App/SettingsView.swift"}]]}
         # Balance (#491 round 4: 54 min of UI tests on ci-ios-test): SCREENS_AREAS run on ci-ios-screens.
-        self.assertEqual(self.run_mode("skip", files, **pr), ["skip=false", "widgets=false", "test_areas=none",
+        self.assertEqual(self.run_mode("skip", files, **pr), ["skip=false", "widgets=false", "first=", "test_areas=none",
                                                              "screens_areas=Backup,Settings", "screens=true", "timer=false"])
         self.assertEqual(ci_paths.shares("all"), ("FailedSave,LogSheets,Timers,Today",
                                                   "Backup,DayLine,Practice,Settings,Timeline"))
         self.assertEqual(ci_paths.shares("Today,Zoo,Timeline", {}), ("Today,Zoo", "Timeline"))
         self.assertEqual(ci_paths.shares("none"), ("none", "none"))
         with patch.object(ci_paths, "registry", side_effect=ValueError):
-            self.assertEqual(self.run_mode("skip", files, **pr), ["skip=false", "widgets=false", "test_areas=all",
+            self.assertEqual(self.run_mode("skip", files, **pr), ["skip=false", "widgets=false", "first=", "test_areas=all",
                                                                  "screens_areas=all", "screens=true", "timer=false"])
         # #288 feed-timer evidence: its own path-gated job.
         self.assertEqual(self.run_mode("skip", {"pulls/7/files": [[{"filename": "QATour/FeedTimerTour.swift"}]]}, **pr),
-                         ["skip=false", "widgets=false", "test_areas=none", "screens_areas=none", "screens=false",
+                         ["skip=false", "widgets=false", "first=", "test_areas=none", "screens_areas=none", "screens=false",
                           "timer=true"])
 
     def test_main_push_proof_accepts_a_skipped_group_only_without_trigger_changes_since_last_tested_main(self):

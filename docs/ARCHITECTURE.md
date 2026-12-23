@@ -754,6 +754,12 @@ failing test also gets one annotation, file:line + last assertion (XCTest or Swi
 `ci-ios-test` runs CoreAppTests alone first, same build,
 boot and retry: a red unit pass, Swift Testing included, ends the shard in minutes (throughput review 2026-12-21 item 3;
 run 50705471833 printed one at 01:31, UI tests ran to 02:03). Drop the split if green overhead beats the catches.
+Touched first (coordinator 2026-12-23: red UI rounds failed ~38 min in): `paths` outputs `first`, the
+`QuickLogUITests/<Class>/<test>` ids whose bodies the PR patch touches (every test of an added file; widget tests
+excluded, warm-simulator rule; ≤15; doubt → none). Each shard runs the ones its light pass owns in one call
+(`QuickLogFirst.xcresult`, same retry and fast fail) right after the unit tests (test) or the faces (screens), then
+the rest; extract merges that pass's pages into the QuickLog pass and still demands every page. All touched → one
+call as before. Dark tests keep their place.
 Owner drain 2026-12-19: a merge group also skips ci-ios when its PR head (second parent) passed its iOS round
 (`ci-ios-test` + gate) and nothing in `TRIGGERS` changed from that head to the group commit (`ci_paths.tested_head`;
 that head's test shard compiled the same tree). Main-push `proof` accepts the same. 12-18/19: ~12 Mac-min per group,
