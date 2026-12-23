@@ -1,10 +1,14 @@
 #!/bin/sh
 # Local factory health dashboard on the owner's Mac (ADR 0021). Reads GitHub only; writes nothing there.
-#   scripts/factory/flow-local.sh install    daily LaunchAgent (07:00 local) + first render
-#   scripts/factory/flow-local.sh refresh    pull main into the shallow clone, render
-#   scripts/factory/flow-local.sh uninstall
-# Needs `gh` signed in on this Mac (`gh auth login`) and `uv`. Never uses the main checkout.
+#   scripts/factory/flow-local.sh install    clone, daily LaunchAgent (07:00 local), first render
+#   scripts/factory/flow-local.sh refresh    render with the code already in the clone (what the agent runs)
+#   scripts/factory/flow-local.sh update     move the clone to the newest main, after reading what changed
+#   scripts/factory/flow-local.sh uninstall  remove the agent; add --purge to delete the cache and page too
+# Needs `gh` signed in on this Mac (`gh auth login`) and `uv`. Never uses the main checkout. Code only changes on
+# `update`, so a new main revision never runs with your GitHub login unreviewed.
 set -eu
+umask 077
+PLOTLY="plotly==7.2.0"
 
 BASE="$HOME/.cache/changelog-flow"
 REPO="$BASE/repo"
@@ -15,18 +19,23 @@ URL="https://github.com/changelog-app/changelog.git"
 
 clone() {
   mkdir -p "$BASE"
+  chmod -R go-rwx "$BASE"
   if [ ! -d "$REPO/.git" ]; then
     git clone --quiet --depth 1 "$URL" "$REPO"
   fi
-  git -C "$REPO" fetch --quiet --depth 1 origin main
-  git -C "$REPO" reset --quiet --hard FETCH_HEAD
 }
 
 case "${1:-}" in
   refresh)
     clone
     cd "$REPO"
-    uv run --quiet --with plotly python3 -m scripts.factory.flow_dashboard --out "$OUT"
+    uv run --quiet --with "$PLOTLY" python3 -m scripts.factory.flow_dashboard --out "$OUT"
+    ;;
+  update)
+    clone
+    git -C "$REPO" fetch --quiet --depth 1 origin main
+    git -C "$REPO" --no-pager log --oneline -1 FETCH_HEAD
+    git -C "$REPO" reset --quiet --hard FETCH_HEAD
     ;;
   install)
     for tool in gh uv git; do
@@ -58,9 +67,12 @@ EOF
   uninstall)
     launchctl bootout "gui/$(id -u)" "$PLIST" 2>/dev/null || true
     rm -f "$PLIST"
+    if [ "${2:-}" = "--purge" ]; then
+      rm -rf "$BASE" "$(dirname "$OUT")"
+    fi
     ;;
   *)
-    echo "usage: $0 install|refresh|uninstall" >&2
+    echo "usage: $0 install|refresh|update|uninstall [--purge]" >&2
     exit 2
     ;;
 esac

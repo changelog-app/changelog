@@ -14,6 +14,8 @@ import threading
 import time
 from urllib.parse import urlencode
 
+from .decisions import CUSTOM, RECEIPT
+from .flow import cause
 from .retro import CLOSES
 from .watchdog import GitHubOperationError
 
@@ -23,7 +25,17 @@ AGENT_QA = ".github/workflows/agent-qa.yml"
 # Owner and factory ideas use the idea form; bot design tasks name their idea in a marker.
 IDEA = re.compile(r"(?m)^### Problem\s*$")
 DESIGN_TASK = re.compile(r"<!-- factory-design:v1:([1-9]\d*) -->")
-MARKER = "<!-- factory-"
+# Comments the factory posts with the owner's token end with one of these markers (a quote elsewhere doesn't count).
+AUTOMATION = re.compile(r"<!-- factory-(?:watchdog:(?:nudge|conflict)|review-fix|diagnose-fix|copilot-retry|batch|"
+                        r"dependabot-launch|design-(?:feedback|approved|final|fix)|repair:(?:parked|unparked)|heartbeat|"
+                        r"input):v\d[^>]*-->\s*\Z")
+# Bot comments that ask the owner something on the item.
+ASK = re.compile(r"<!-- factory-(?:decision:v3|design-round:v1|design-ask:v1|dependabot-decision:v3):")
+# A laptop agent posting for the owner says so (coordinator relays); a flag only, the text isn't kept.
+RELAY = re.compile(r"(?i)\b(?:relay(?:ed|ing)?|on the owner's behalf|on behalf of the owner|owner (?:says|asked|decided))\b")
+ANSWER_KIND = re.compile(r"<!-- factory-answer:v1:[^>]*:(reaction|source|inbox):[1-9]\d*:")
+# Cache layout version: older timeline, attempt and annotation files are read again.
+VERSION = 2
 MENTION = re.compile(r"@copilot\b", re.I)
 WEB_FLOW = "noreply@github.com"
 FMT = "%Y-%m-%dT%H:%M:%SZ"
@@ -31,6 +43,7 @@ FMT = "%Y-%m-%dT%H:%M:%SZ"
 RUN_CAP = 1000
 # Back-off before each retry of a read: rate limits, server errors and errors with no HTTP status (network).
 RETRY = (2, 10, 30)
+STATUS = re.compile(r"\bHTTP (\d{3})\b")
 FINAL = re.compile(r"\bHTTP (?!403|429|5\d\d)\d{3}\b")
 
 
@@ -50,18 +63,21 @@ class Source:
         self.cache = Path(cache) if cache else None
         self._lock = threading.Lock()
         if self.cache:
-            for sub in ("timeline", "jobs", "annotations", "attempts"):
+            # Titles, logins and times stay readable by this user only.
+            os.umask(0o077)
+            for sub in ("", "timeline", "jobs", "annotations", "attempts"):
                 (self.cache / sub).mkdir(parents=True, exist_ok=True)
+                os.chmod(self.cache / sub, 0o700)
 
-    def get(self, path, *headers):
-        with self._lock:
-            if self.budget is not None and self.calls >= self.budget:
-                raise BudgetExceeded(path)
-            self.calls += 1
-        argv = ["gh", "api", *[a for h in headers for a in ("-H", h)], path]
+    def run(self, argv, what):
+        """One gh call; every attempt counts toward the budget. Errors carry the HTTP status only (logs are public)."""
         env = {k: v for k, v in os.environ.items() if k != "GH_DEBUG"}
         why = "no response"
         for delay in (0,) + RETRY:
+            with self._lock:
+                if self.budget is not None and self.calls >= self.budget:
+                    raise BudgetExceeded(what)
+                self.calls += 1
             time.sleep(delay)
             try:
                 result = subprocess.run(argv, env=env, capture_output=True, text=True, timeout=90)
@@ -70,11 +86,28 @@ class Source:
                 continue
             if result.returncode == 0:
                 return json.loads(result.stdout)
-            # gh's stderr is the API's message and status, never the token.
-            why = (result.stderr.strip().splitlines() or ["no response"])[-1][:200]
-            if FINAL.search(why):
+            try:
+                partial = json.loads(result.stdout) if result.stdout.strip().startswith("{") else None
+            except ValueError:
+                partial = None
+            if isinstance(partial, dict) and "data" in partial:
+                return partial  # GraphQL answered with errors beside data; graphql() decides.
+            status = STATUS.search(result.stderr)
+            why = f"HTTP {status[1]}" if status else "API error" if result.stderr.startswith("gh:") else "network error"
+            if FINAL.search(result.stderr) or why == "API error":
                 break
-        raise GitHubOperationError(f"{path.split('?')[0]}: {why}")
+        raise GitHubOperationError(f"{what}: {why}")
+
+    def get(self, path, *headers):
+        return self.run(["gh", "api", *[a for h in headers for a in ("-H", h)], path], path.split("?")[0])
+
+    def graphql(self, query):
+        out = self.run(["gh", "api", "graphql", "-f", f"query={query}"], "graphql")
+        # A number that isn't a PR any more resolves to null; anything else stops the read.
+        errors = {e.get("type", "ERROR") for e in out.get("errors") or []} - {"NOT_FOUND"}
+        if errors or not out.get("data"):
+            raise GitHubOperationError("graphql: " + ",".join(sorted(errors or {"NO_DATA"})))
+        return out["data"]
 
     def pages(self, path, key=None):
         rows, page = [], 1
@@ -123,9 +156,25 @@ def issue_facts(row):
 
 
 def pull_facts(row):
+    # `fixes` from the body is a fallback; `closing_links` replaces it with GitHub's own same-repository links.
     return {"head": row["head"]["ref"], "merged": row.get("merged_at"), "draft": row.get("draft", False),
             "merge_sha": row.get("merge_commit_sha"),
             "fixes": sorted({int(n) for n in CLOSES.findall(row.get("body") or "")})}
+
+
+def closing_links(source, numbers):
+    """{PR: [issue numbers it closes in this repository]} from GitHub's closing references, 40 PRs a query."""
+    owner, name = source.repo.split("/")
+    out = {}
+    numbers = sorted(numbers)
+    for i in range(0, len(numbers), 40):
+        fields = " ".join(f"p{n}:pullRequest(number:{int(n)}){{closingIssuesReferences(first:20){{nodes{{number "
+                          "repository{nameWithOwner}}}}" for n in numbers[i:i + 40])
+        data = source.graphql(f'query{{repository(owner:{json.dumps(owner)},name:{json.dumps(name)}){{{fields}}}}}')
+        for n in numbers[i:i + 40]:
+            nodes = ((data["repository"].get(f"p{n}") or {}).get("closingIssuesReferences") or {}).get("nodes") or []
+            out[n] = sorted({x["number"] for x in nodes if x["repository"]["nameWithOwner"] == source.repo})
+    return out
 
 
 def items(source, since=None):
@@ -140,15 +189,19 @@ def items(source, since=None):
     for row in source.pages("repos/" + source.repo + "/issues?" + urlencode(query)):
         known[row["number"]] = issue_facts(row) | {k: v for k, v in known.get(row["number"], {}).items()
                                                    if k in ("head", "merged", "draft", "merge_sha", "fixes")}
-    page = 1
+    page, touched = 1, set()
     while True:
         batch = source.get(f"repos/{source.repo}/pulls?state=all&sort=updated&direction=desc&per_page=100&page={page}")
         for row in batch:
             if row["number"] in known:
                 known[row["number"]].update(pull_facts(row))
+                touched.add(row["number"])
         if len(batch) < 100 or start and batch[-1]["updated_at"] < start:
             break
         page += 1
+    stale = touched | {n for n, i in known.items() if i["pr"] and "links" not in i}
+    for n, links in closing_links(source, stale).items():
+        known[n].update(fixes=links, links=True)
     source.save("items.json", known)
     source.save("meta.json", source.load("meta.json", {}) | {"items": begun})
     return known
@@ -165,7 +218,12 @@ def event_facts(row):
         out["to"] = (row.get("assignee") or {}).get("login")
     elif event == "commented":
         body = row.get("body") or ""
-        out.update(copilot=bool(MENTION.search(body)), marker=MARKER in body, url=row.get("html_url"))
+        out.update(copilot=bool(MENTION.search(body)), marker=bool(AUTOMATION.search(body)), ask=bool(ASK.search(body)),
+                   relay=bool(RELAY.search(body)), url=row.get("html_url"))
+        answer = RECEIPT.search(body) or CUSTOM.search(body)
+        if answer and not out["human"]:
+            kind = ANSWER_KIND.search(body)
+            out.update(answer=kind[1] if kind else "custom", answered=answer[2] if answer.re is RECEIPT else answer[1])
     elif event == "reviewed":
         out.update(url=row.get("html_url"), state=row.get("state"))
     elif event == "committed":
@@ -187,11 +245,11 @@ def timelines(source, rows):
     def one(item):
         name = f"timeline/{item['n']}.json"
         cached = source.load(name, None)
-        if cached and cached["updated"] == item["updated"]:
+        if cached and cached["updated"] == item["updated"] and cached.get("v") == VERSION:
             return item["n"], cached["events"]
         events = [event_facts(e) for e in source.pages(f"repos/{source.repo}/issues/{item['n']}/timeline")
                   if e.get("event") in KEEP]
-        source.save(name, {"updated": item["updated"], "events": events})
+        source.save(name, {"updated": item["updated"], "events": events, "v": VERSION})
         return item["n"], events
     return dict(source.each(one, rows))
 
@@ -201,6 +259,7 @@ def run_facts(row):
     return {"id": row["id"], "path": row["path"], "event": row["event"], "attempt": row["run_attempt"],
             "number": row["run_number"], "branch": row.get("head_branch"), "sha": row["head_sha"],
             "created": row["created_at"], "updated": row["updated_at"], "status": row["status"],
+            "started": row.get("run_started_at") or row["created_at"],
             "conclusion": row.get("conclusion"), "trigger": trigger.get("login"), "human": human(trigger),
             "url": row["html_url"], "title": row["display_title"] if row["event"] == "workflow_dispatch" else None}
 
@@ -264,33 +323,40 @@ def jobs(source, selected):
 
 
 def annotations(source, job_ids):
-    """First 300 characters of each check-run annotation on failed jobs (public CI output)."""
+    """Cause code per failed job from its check-run annotations (`flow.CAUSES`); no message text is kept."""
     def one(job_id):
         name = f"annotations/{job_id}.json"
         cached = source.load(name, None)
-        if cached is not None:
-            return job_id, cached
-        rows = [(a.get("message") or "")[:300] for a in source.get(f"repos/{source.repo}/check-runs/{job_id}/annotations")]
-        source.save(name, rows)
-        return job_id, rows
+        if isinstance(cached, dict) and cached.get("v") == VERSION:
+            return job_id, cached["cause"]
+        rows = cached if isinstance(cached, list) else [
+            (a.get("message") or "")[:300] for a in source.get(f"repos/{source.repo}/check-runs/{job_id}/annotations")]
+        code = cause(rows)
+        source.save(name, {"v": VERSION, "cause": code})
+        return job_id, code
     return dict(source.each(one, job_ids))
 
 
 def attempts(source, selected):
-    """Who triggered each earlier attempt of a re-run run: [(attempt, login, human, created)]."""
+    """Earlier attempts of a re-run run: [(attempt, login, human, started, conclusion)]."""
     def one(run):
         name = f"attempts/{run['id']}.json"
         cached = source.load(name, None)
-        if cached and len(cached) == run["attempt"] - 1:
-            return run["id"], cached
+        if isinstance(cached, dict) and cached.get("v") == VERSION and len(cached["rows"]) == run["attempt"] - 1:
+            return run["id"], cached["rows"]
         rows = []
-        for n in range(1, run["attempt"]):
-            row = source.get(f"repos/{source.repo}/actions/runs/{run['id']}/attempts/{n}")
-            trigger = row.get("triggering_actor") or {}
-            rows.append([n, trigger.get("login"), human(trigger), row.get("run_started_at") or row["created_at"]])
-        source.save(name, rows)
+        try:
+            for n in range(1, run["attempt"]):
+                row = source.get(f"repos/{source.repo}/actions/runs/{run['id']}/attempts/{n}")
+                trigger = row.get("triggering_actor") or {}
+                rows.append([n, trigger.get("login"), human(trigger), row.get("run_started_at") or row["created_at"],
+                             row.get("conclusion")])
+        except GitHubOperationError as error:
+            print(f"::warning::Attempts unread for run {run['id']}: {error}")
+            return run["id"], None
+        source.save(name, {"v": VERSION, "rows": rows})
         return run["id"], rows
-    return dict(source.each(one, selected))
+    return {rid: rows for rid, rows in source.each(one, selected) if rows is not None}
 
 
 def snapshot(source, start, now, deep=True):
@@ -305,6 +371,6 @@ def snapshot(source, start, now, deep=True):
     failed = [j["id"] for rid, rows in job_rows.items() for j in rows
               if j["conclusion"] == "failure" and ci.get(rid, {}).get("event") == "pull_request"] if deep else []
     notes = annotations(source, failed) if deep else {}
-    reruns = attempts(source, [r for r in every.values() if r["attempt"] > 1 and r["status"] == "completed"]) if deep else {}
+    reruns = attempts(source, [r for r in ({**every, **ci}).values() if r["attempt"] > 1 and r["status"] == "completed"])
     return {"items": known, "events": events, "runs": {**every, **ci, **qa}, "jobs": job_rows,
             "annotations": notes, "attempts": reruns}

@@ -13,9 +13,11 @@ import sys
 import time
 
 from . import flow, flow_fetch
-from .watchdog import GitHubOperationError, command, failure
+from .watchdog import GitHubOperationError, command
 
 TITLE = "Development"
+# Pinned destination (owner 2026-12-23): org project #1, private. Any other title or a public board stops the sync.
+NUMBER = 1
 WEEK0 = date(2026, 12, 7)
 WEEKS = 60
 # (name, type, options). Type is the GraphQL data type; values are written as `kind` below.
@@ -27,7 +29,13 @@ FIELDS = [("Stage", "SINGLE_SELECT", flow.STAGES), ("Kind", "SINGLE_SELECT", flo
           ("TestFlight build", "TEXT", None), ("Shipped week", "ITERATION", None)]
 COLORS = {"Idea": "GRAY", "Design": "PINK", "Planned": "BLUE", "Building": "PURPLE", "In CI": "YELLOW",
           "Fixing": "RED", "Merge queue": "ORANGE", "Shipped": "GREEN", "Shelved": "GRAY"}
-TERMINAL = {"Shipped", "Shelved"}
+TERMINAL = {"Shipped", "Done, no PR", "Shelved"}
+# Option renames keep the option ID, so existing values follow.
+RENAMED = {"Factory PR": "Off-factory PR"}
+# Share of a run's cap kept for history rows once open work is queued.
+HISTORY_SHARE = 0.25
+METRICS = ("CI rounds", "Red rounds", "Mac minutes", "On TestFlight", "TestFlight build")
+SUMMARY = os.environ.get("GITHUB_STEP_SUMMARY")
 RECENT = timedelta(hours=3)
 UPLOAD_WAIT = timedelta(hours=48)
 DAY = re.compile(r"\A\d{4}-\d{2}-\d{2}\Z")
@@ -36,26 +44,23 @@ BATCH = 20
 PAUSE = 1
 
 
-def detail(out):
-    """GitHub's own error text from a response body (GraphQL `errors`, REST `message`/`errors`); never the token."""
-    if not isinstance(out, dict):
-        return ""
-    rows = out.get("errors") if isinstance(out.get("errors"), list) else []
-    parts = [out.get("message", "")] + [
-        " ".join(str(e.get(k, "")) for k in ("type", "code", "field", "message") if e.get(k)) if isinstance(e, dict)
-        else str(e) for e in rows]
-    return "; ".join(p for p in parts if p)[:500]
+def detail(out, stderr):
+    """Error codes only (GraphQL `type`, HTTP status): public Actions logs get no API message text."""
+    types = sorted({e.get("type", "ERROR") for e in out.get("errors", []) if isinstance(e, dict)}) \
+        if isinstance(out, dict) and isinstance(out.get("errors"), list) else []
+    status = re.search(r"\bHTTP (\d{3})\b", stderr or "")
+    return ",".join(types) or (f"HTTP {status[1]}" if status else "no response")
 
 
 def call(args, body):
-    """One gh api call with a JSON body. Raises with GitHub's error text so a red run says why."""
+    """One gh api call with a JSON body. Raises with error codes so a red run says what kind of failure."""
     result = command(["gh", "api", *args, "--input", "-"], input=json.dumps(body), capture_output=True, text=True)
     try:
         out = json.loads(result.stdout) if result.stdout.strip() else None
     except ValueError:
         out = None
     if result.returncode or out is None or isinstance(out, dict) and out.get("errors"):
-        raise GitHubOperationError("GitHub request failed: " + (detail(out) or str(failure(result.stderr))))
+        raise GitHubOperationError("GitHub request failed: " + detail(out, result.stderr))
     return out
 
 
@@ -68,20 +73,12 @@ def rest_post(path, body):
 
 
 def ensure_project(org):
-    data = graphql("query($o:String!,$q:String!){organization(login:$o){id projectsV2(first:20,query:$q){nodes{"
-                   "id number title closed}}}}", o=org, q=TITLE)["organization"]
-    found = [p for p in data["projectsV2"]["nodes"] if p["title"] == TITLE and not p["closed"]]
-    if found:
-        return min(found, key=lambda p: p["number"])
-    # New org projects are private. Visibility stays an owner setting (run 51256549651: the App can't change it).
-    made = graphql("mutation($o:ID!,$t:String!){createProjectV2(input:{ownerId:$o,title:$t}){projectV2{id number title}}}",
-                   o=data["id"], t=TITLE)["createProjectV2"]["projectV2"]
-    try:
-        graphql("mutation($p:ID!,$d:String!){updateProjectV2(input:{projectId:$p,shortDescription:$d}){projectV2{id}}}",
-                p=made["id"], d="All development, kept current by the factory every hour.")
-    except GitHubOperationError as error:
-        print(f"::warning::Project description not set: {error}")
-    return made
+    """Project #NUMBER, only if it is the private Development board."""
+    project = graphql("query($o:String!,$n:Int!){organization(login:$o){projectV2(number:$n){id number title public "
+                      "closed}}}", o=org, n=NUMBER)["organization"]["projectV2"]
+    if not project or project["title"] != TITLE or project["closed"] or project["public"] is not False:
+        raise SystemExit(f"Project #{NUMBER} is not the private, open {TITLE} board: sync stopped.")
+    return project
 
 
 FIELD_QUERY = ("query($p:ID!){node(id:$p){... on ProjectV2{fields(first:60){nodes{"
@@ -110,16 +107,21 @@ def ensure_fields(pid):
                 spec["iterationConfiguration"] = weeks_config()
             graphql("mutation($i:CreateProjectV2FieldInput!){createProjectV2Field(input:$i){clientMutationId}}", i=spec)
             changed = True
-        elif options and set(options) - {o["name"] for o in have[name]["options"]}:
-            names = {o["name"] for o in have[name]["options"]}
-            keep = [{"id": o["id"], "name": o["name"], "color": COLORS.get(o["name"], "GRAY"), "description": ""}
-                    for o in have[name]["options"]]
+        elif options and (set(options) - {RENAMED.get(o["name"], o["name"]) for o in have[name]["options"]}
+                          or any(o["name"] in RENAMED for o in have[name]["options"])):
+            names = {RENAMED.get(o["name"], o["name"]) for o in have[name]["options"]}
+            keep = [{"id": o["id"], "name": RENAMED.get(o["name"], o["name"]),
+                     "color": COLORS.get(o["name"], "GRAY"), "description": ""} for o in have[name]["options"]]
             add = [{"name": o, "color": COLORS.get(o, "GRAY"), "description": ""} for o in options if o not in names]
             graphql("mutation($i:UpdateProjectV2FieldInput!){updateProjectV2Field(input:$i){clientMutationId}}",
                     i={"fieldId": have[name]["id"], "singleSelectOptions": keep + add})
             changed = True
     if changed:
         have = {f["name"]: f for f in graphql(FIELD_QUERY, p=pid)["node"]["fields"]["nodes"] if f}
+    conf = have["Shipped week"]["configuration"]
+    last = max(date.fromisoformat(i["startDate"]) for i in conf["iterations"] + conf["completedIterations"])
+    if last - date.today() < timedelta(weeks=8):
+        print(f"::warning::Shipped week iterations end {last + timedelta(days=7)}; extend the field before then.")
     return have
 
 
@@ -132,30 +134,41 @@ def views(fields):
          "visible_fields": pick("Title", "Labels", "Build started", "Red rounds")},
         {"name": "Needs my decision", "layout": "table", "filter": 'is:open label:"needs:decision"',
          "visible_fields": pick("Title", "Kind", "Stage", "Labels", "Filed"), "sort_by": [[fid["Filed"], "asc"]]},
-        {"name": "In flight", "layout": "table", "filter": 'is:open stage:Building,"In CI",Fixing,"Merge queue"',
-         "group_by": pick("Stage"), "visible_fields": pick("Title", "Kind", "Build started", "PR opened", "CI rounds",
+        # Device checks the factory asks of the owner (label owned by the maintenance session's test cards).
+        {"name": "Needs my test", "layout": "table", "filter": f'is:open label:"{flow.TEST}"',
+         "visible_fields": pick("Title", "Kind", "TestFlight build", "Filed"), "sort_by": [[fid["Filed"], "asc"]]},
+        {"name": "In flight", "layout": "table",
+         "filter": 'kind:Idea is:open stage:Building,"In CI",Fixing,"Merge queue"',
+         "group_by": pick("Stage"), "visible_fields": pick("Title", "Build started", "PR opened", "CI rounds",
                                                            "Red rounds", "Mac minutes"),
          "sort_by": [[fid["Build started"], "asc"]]},
-        {"name": "Shipped, last 7 days", "layout": "table", "filter": "kind:Idea stage:Shipped merged:>=@today-7d",
+        {"name": "Shipped, last 7 days", "layout": "table", "filter": "kind:Idea stage:Shipped merged:>=@today-6d",
          "visible_fields": pick("Title", "Merged", "Lead time (h)", "CI rounds", "Red rounds", "Mac minutes",
-                                "TestFlight build"), "sort_by": [[fid["Merged"], "desc"]]},
-        {"name": "Filed to merged", "layout": "roadmap", "filter": "kind:Idea -stage:Shelved"},
-        {"name": "Factory PRs", "layout": "table", "filter": 'kind:"Factory PR"',
+                                "TestFlight build"), "sort_by": [[fid["Merged"], "desc"]], "was": "Shipped, last 7 days"},
+        {"name": "Filed to merge or today", "layout": "roadmap", "filter": "kind:Idea -stage:Shelved",
+         "was": "Filed to merged"},
+        {"name": "Off-factory PRs", "layout": "table", "filter": 'kind:"Off-factory PR"',
          "visible_fields": pick("Title", "Stage", "PR opened", "Merged", "CI rounds", "Mac minutes"),
-         "sort_by": [[fid["PR opened"], "desc"]]},
+         "sort_by": [[fid["PR opened"], "desc"]], "was": "Factory PRs"},
     ]
 
 
 def ensure_views(org, project, fields):
-    have = {v["name"] for v in graphql("query($p:ID!){node(id:$p){... on ProjectV2{views(first:50){nodes{name}}}}}",
-                                       p=project["id"])["node"]["views"]["nodes"]}
+    """Create missing views (REST); rename or refilter existing ones in place (GraphQL `updateProjectV2View`)."""
+    have = {v["name"]: v for v in graphql("query($p:ID!){node(id:$p){... on ProjectV2{views(first:50){nodes{"
+                                          "id name filter}}}}}", p=project["id"])["node"]["views"]["nodes"]}
     for view in views(fields):
-        if view["name"] not in have:
-            try:
-                rest_post(f"orgs/{org}/projectsV2/{int(project['number'])}/views", view)
-            except GitHubOperationError as error:
-                # Views are convenience; field values still sync. The owner can add a missing view by hand.
-                print(f"::warning::Project view not created: {view['name']}: {error}")
+        old = have.get(view["name"]) or have.get(view.get("was"))
+        try:
+            if old is None:
+                rest_post(f"orgs/{org}/projectsV2/{int(project['number'])}/views",
+                          {k: v for k, v in view.items() if k != "was"})
+            elif (old["name"], old["filter"]) != (view["name"], view["filter"]):
+                graphql("mutation($v:ID!,$n:String!,$f:String!){updateProjectV2View(input:{viewId:$v,name:$n,"
+                        "filter:$f}){clientMutationId}}", v=old["id"], n=view["name"], f=view["filter"])
+        except GitHubOperationError as error:
+            # Views are convenience; field values still sync. The owner can fix a view by hand.
+            print(f"::warning::Project view not set: {view['name']}: {error}")
 
 
 ITEMS_QUERY = (
@@ -192,29 +205,43 @@ def project_items(pid, repo):
 
 
 def in_scope(item):
-    return item["pr"] or item["idea"] or item["state"] == "open" and flow.ASK in item["labels"]
+    if flow.canary(item):
+        return False
+    return item["pr"] or item["idea"] or item["state"] == "open" and bool({flow.ASK, flow.TEST} & set(item["labels"]))
 
 
 def select(known, current, now, cap):
-    """Items to recompute, highest priority first: not in the Project yet (newest first), then open or recently
-    changed, then shipped items still waiting for their TestFlight build."""
-    todo = []
+    """Items to recompute, in order: open asks and device checks (`needs:test`); open items and incomplete rows (no Stage or Kind, e.g. a run that
+    stopped mid-write); terminal rows changed lately or still waiting for a TestFlight build; then history not yet on
+    the board, newest first, which keeps HISTORY_SHARE of the cap once other work is queued."""
+    work, history = [], []
     for n, item in known.items():
         row = current.get(n)
-        if not in_scope(item) and row is None:
+        if not in_scope(item):
             continue
         values = row["values"] if row else {}
+        incomplete = not values.get("Stage") or not values.get("Kind")
         recent = now - flow.ts(item["updated"]) <= RECENT
         merged = values.get("Merged")
         waiting = (values.get("Stage") == "Shipped" and not values.get("On TestFlight") and merged
                    and now - datetime.fromisoformat(merged).replace(tzinfo=timezone.utc) <= UPLOAD_WAIT)
-        if row is None:
-            todo.append((0, -n))
-        elif values.get("Stage") not in TERMINAL or recent:
-            todo.append((1, -n))
-        elif waiting:
-            todo.append((2, -n))
-    return [-n for _, n in sorted(todo)[:cap]]
+        if item["state"] == "open" and {flow.ASK, flow.TEST} & set(item["labels"]):
+            work.append((0, -n))
+        elif row is None and item["state"] == "closed":
+            history.append(-n)
+        elif item["state"] == "open" or incomplete:
+            work.append((1, -n))
+        elif values.get("Stage") not in TERMINAL or recent or waiting:
+            work.append((2, -n))
+    work = [-n for _, n in sorted(work)]
+    history = [-n for n in sorted(history)]
+    keep = min(len(history), max(1, int(cap * HISTORY_SHARE))) if work else len(history)
+    return (work[:cap - min(keep, cap)] + history)[:cap] if len(work) + len(history) > cap else work + history
+
+
+def stale(current, known):
+    """Board rows that left scope (factory canaries): archived so counts match the local page."""
+    return {n: row["id"] for n, row in current.items() if n in known and not in_scope(known[n])}
 
 
 def day(when):
@@ -271,9 +298,10 @@ def same(kind, old, new):
 
 
 def changes(item_id, want, have, fields):
+    """Field writes for one row. Stage goes last: a row whose writes stop midway stays non-terminal and is retried."""
     kinds = {name: kind for name, kind, _ in FIELDS}
     out = []
-    for name, value in want.items():
+    for name, value in sorted(want.items(), key=lambda kv: kv[0] == "Stage"):
         if not same(kinds[name], have.get(name), value):
             field = fields[name]
             out.append(f'{{projectId:$p,itemId:{json.dumps(item_id)},fieldId:{json.dumps(field["id"])}'
@@ -319,6 +347,22 @@ def needed_runs(f, numbers):
     return [r for r in out.values() if r["status"] == "completed"]
 
 
+def archive(pid, rows):
+    for i in range(0, len(rows), BATCH):
+        body = " ".join(f"a{k}:archiveProjectV2Item(input:{{projectId:$p,itemId:{json.dumps(item)}}}){{clientMutationId}}"
+                        for k, item in enumerate(list(rows.values())[i:i + BATCH]))
+        graphql(f"mutation($p:ID!){{{body}}}", p=pid)
+    return len(rows)
+
+
+def report(lines):
+    print(" ".join(f"{k}: {v}." for k, v in lines))
+    if SUMMARY:
+        with open(SUMMARY, "a") as out:
+            out.write("| " + " | ".join(k for k, _ in lines) + " |\n|" + "---|" * len(lines) + "\n| "
+                      + " | ".join(str(v) for _, v in lines) + " |\n")
+
+
 def sync(repo, now, cap, budget):
     org = repo.split("/")[0]
     project = ensure_project(org)
@@ -327,39 +371,59 @@ def sync(repo, now, cap, budget):
     current = project_items(project["id"], repo)
     source = flow_fetch.Source(repo, budget=budget, workers=4)
     known = flow_fetch.items(source)
-    todo = select(known, current, now, cap)
+    archived = archive(project["id"], stale(current, known))
+    backlog = select(known, current, now, 10 ** 6)
+    todo = backlog[:cap] if len(backlog) <= cap else select(known, current, now, cap)
     base = flow.Flow({"items": known, "events": {}, "runs": {}, "jobs": {}}, now)
     linked = {n: {n} | base.prs_of[n] | base.ideas_of[n] | {p for i in base.ideas_of[n] for p in base.prs_of[i]}
               for n in todo}
     prs = [n for n in set().union(*linked.values()) if known[n]["pr"]]
-    snap = {"items": known, "events": {}, "runs": {}, "jobs": {}}
+    snap = {"items": known, "events": {}, "runs": {}, "jobs": {}, "attempts": {}}
+    since = max(min((flow.ts(known[n]["created"]) for n in prs), default=now) - timedelta(hours=1),
+                now - timedelta(days=60))
     if prs:
-        start = min(flow.ts(known[n]["created"]) for n in prs) - timedelta(hours=1)
-        snap["runs"] = flow_fetch.runs(source, max(start, now - timedelta(days=60)), now, "ci.yml")
+        snap["runs"] = flow_fetch.runs(source, since, now, "ci.yml")
     runs_index = flow.Flow(snap, now)
-    done = added = writes = 0
-    # Chunk by chunk, reads then writes: a time limit or the read budget only stops the chunks not yet written
-    # (run 51265112088 hit 20 min writing 300 items at the end and kept none of the field values it had read).
+    done, added, writes, unread = [], 0, 0, set()
+    # Chunk by chunk, reads then writes: a time limit or the read budget only stops the chunks not yet written.
     for i in range(0, len(todo), 10):
         chunk = todo[i:i + 10]
         need = sorted(set().union(*(linked[n] for n in chunk)) - set(snap["events"]))
-        missing = [r for r in needed_runs(runs_index, [p for n in chunk for p in linked[n] if known[p]["pr"]])
-                   if r["id"] not in snap["jobs"]]
-        # A jobs list over 100 rows takes a second page.
-        if source.calls + len(need) + 2 * len(missing) > budget:
+        wanted = needed_runs(runs_index, [p for n in chunk for p in linked[n] if known[p]["pr"]])
+        missing = [r for r in wanted if r["id"] not in snap["jobs"]]
+        reruns = [r for r in wanted if r["attempt"] > 1 and r["id"] not in snap["attempts"]]
+        # A jobs list over 100 rows takes a second page; a re-run reads one row per earlier attempt.
+        if source.calls + len(need) + 2 * len(missing) + sum(r["attempt"] - 1 for r in reruns) > budget:
             break
         snap["events"].update(flow_fetch.timelines(source, [known[n] for n in need]))
         snap["jobs"].update(flow_fetch.jobs(source, missing))
+        snap["attempts"].update(flow_fetch.attempts(source, reruns))
+        unread |= {r["id"] for r in missing if r["id"] not in snap["jobs"]}
+        unread |= {r["id"] for r in reruns if r["id"] not in snap["attempts"]}
         f = flow.Flow(snap, now)
         new = add_items(project["id"], {n: known[n]["node"] for n in chunk if n not in current})
         ops = []
         for n in chunk:
+            want = values(f.record(n), fields, now)
+            mine = {r["id"] for r in needed_runs(runs_index, [p for p in linked[n] if known[p]["pr"]])}
+            if mine & unread:
+                # Keep the last known costs, rounds and upload rather than write numbers from partial reads.
+                for name in METRICS:
+                    want.pop(name, None)
             item_id = current[n]["id"] if n in current else new[n]
-            ops += changes(item_id, values(f.record(n), fields, now), current.get(n, {}).get("values", {}), fields)
+            ops += changes(item_id, want, current.get(n, {}).get("values", {}), fields)
         write(project["id"], ops)
-        done, added, writes = done + len(chunk), added + len(new), writes + len(ops)
-    print(f"Project {project['number']}: {done} of {len(todo)} items checked, {added} added, {writes} field writes, "
-          f"{source.calls} reads.")
+        done += chunk
+        added, writes = added + len(new), writes + len(ops)
+    left = [n for n in backlog if n not in set(done)]
+    oldest = min(left, key=lambda n: known[n]["created"], default=None)
+    report([("Project", f"#{project['number']}"), ("Checked", len(done)), ("Selected", len(todo)),
+            ("Left", len(left)), ("Added", added), ("Archived", archived), ("Field writes", writes),
+            ("Read attempts", f"{source.calls} of {budget}"), ("Unread runs", len(unread)),
+            ("Oldest pending", f"#{oldest} filed {known[oldest]['created'][:10]}" if oldest else "none"),
+            ("CI history from", since.date().isoformat())])
+    if todo and not done:
+        raise SystemExit("Project sync made no progress with work left; see the read attempts and unread runs.")
 
 
 def main():

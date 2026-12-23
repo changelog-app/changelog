@@ -664,24 +664,37 @@ an idea with an open PR that closes it is measured by that PR.
 
 ### Flow metrics
 
-Owner 2026-12-22 ([ADR 0021](decisions/0021-factory-flow.md)). `flow_fetch.py` reads (facts, no comment text),
-`flow.py` derives; both consumers share them.
+Owner 2026-12-22 ([ADR 0021](decisions/0021-factory-flow.md)); Astra review 2026-12-23 folded in. `flow_fetch.py`
+reads (flags, times, titles, cause codes; no comment or annotation text), `flow.py` derives; both consumers share them.
 
-- Org Project "Development" (private): `factory-project.yml` hourly, issue events + dispatch, `project_sync.py`. Items: ideas
-  (`### Problem` form), every PR, open `needs:decision` items. Kind: Idea, App PR (`copilot/*` with `Fixes`),
-  Design PR (closes a `factory:design` task), Factory PR, Dependabot, Ask. Stage, first match: Shelved (closed not
-  planned), Shipped (closed or merged PR), Merge queue, Fixing (last round red, `factory:stalled`, or Copilot back on
-  a red PR), In CI, Building (Copilot assigned or working), Planned (`plan:posted`), Design (`design:needed`/
-  `iterating`), Idea. Round = PR CI attempt ending green or red. Mac minutes = `xcode-*`/`macos-*` jobs on the PR and
-  its merge-group runs. TestFlight = the merge's main push run (same SHA, else first push ≤10 min after); skipped
-  there = no app change; cancelled = next upload; build = run number. Finished items skipped; backfill
-  newest first, `FLOW_CAP`/run, written per 10-item chunk (time limit keeps written chunks). Reads retry 403/429/5xx and
-  network errors; an unreadable run's jobs are skipped with a warning.
-- Local dashboard: `uv run --with plotly python3 -m scripts.factory.flow_dashboard` (owner's Mac; cache
-  `~/.cache/changelog-flow/`). `scripts/factory/flow-local.sh install`: daily LaunchAgent on a shallow public clone.
-  Where time goes: each moment counts once, first active of `flow.SEGMENTS`. Interventions: human-identity actions
-  by kind (`flow.INTERVENTIONS`); `<!-- factory-` marker comments, `performed_via_github_app` events, PR-creation
-  assignments, renames, Copilot assignments while a controller run was live and web-flow commits are factory.
+- Facts. PR → idea links = GitHub closing references, same repo. Stage, first match: Shelved (closed not planned),
+  Shipped (closed completed + merged linked PR; open idea never Shipped, reopen wins), Done, no PR (closed completed,
+  no merge), Merge queue, In CI (run in progress), Fixing (last round red, `factory:stalled`, or Copilot back on a red
+  PR), Building, Planned, Design, Idea. Merged + lead time only with a merged link. Round = PR CI attempt whose run
+  conclusion (per attempt; earlier attempts from the attempts API) is success or failure. Mac minutes = occupied:
+  `xcode-*`/`macos-*` jobs with a runner, PR + merge-group runs; unacquired jobs counted apart. TestFlight = merge's
+  main push run (same SHA, else first push ≤10 min after); skipped = no app change; cancelled = next upload; build =
+  run number. Canaries (`flow.CANARY`) out everywhere. Where time goes (filing → merge): first active of
+  `flow.SEGMENTS`; upload to TestFlight reported apart.
+- Org Project #1 "Development" (pinned; title or visibility wrong → stop): `factory-project.yml` hourly, issue events +
+  dispatch, `project_sync.py`. Items: ideas, every PR, open `needs:decision` / `needs:test` items. Kind: Idea, App PR,
+  Design PR, Off-factory PR, Dependabot, Ask. Order: asks + device checks → open or incomplete rows → recent terminal
+  rows, pending uploads → history newest first (`HISTORY_SHARE` of cap). Per 10-item chunk: read, add, write; Stage
+  written last; unreadable runs keep last-known metrics. Zero progress with backlog = red. Step summary: checked, left,
+  read attempts, unread runs, oldest pending, CI history cutoff. Errors log codes only. Views reconciled by name
+  (`updateProjectV2View`); roadmap dates + Insights charts = owner clicks.
+- Interventions → recovery incidents (owner 2026-12-23, plan "Change the score before changing incentives"). Each
+  human-identity action (`flow.interventions`) gets a class (`flow.CLASSES`) from evidence: recovery (steering or
+  commits on a held/red PR, unlabel of a bot hold, re-run of a failed attempt, manual dispatch, off-factory PR fixing a
+  held item), owner input (decision answers incl. emoji receipts, owner holds, device-check replies), relay (laptop
+  agent posting for the owner, flagged), off-factory delivery, automation side effects (merge closures, PR-creation and
+  controller assignments), unknown. `flow.Incidents` groups recovery by item lineage (off-factory fix joins the held
+  item; re-run joins its PR) and closes on a green round, merge or close; a later failure opens a new one. Owner-token
+  factory comments end with a recognized `AUTOMATION` marker. Counted from 12-14 (old workflows dispatched as owner).
+- Local dashboard: `uv run --with plotly==7.2.0 python3 -m scripts.factory.flow_dashboard` (owner's Mac; cache
+  `~/.cache/changelog-flow/`, 0700). Last 7 complete UTC days for tiles and charts, today shaded partial, data-through
+  time, no green zero with missing reads, aging stalls or no shipments. `flow-local.sh install|refresh|update|uninstall
+  [--purge]`: daily LaunchAgent renders with the installed clone; code moves only on `update`.
 - Change markers: `.github/factory/changes.json` (`at`, `pr`, `label`). Factory change that may move flow metrics →
   append a line.
 
