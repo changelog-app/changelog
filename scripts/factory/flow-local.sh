@@ -1,11 +1,6 @@
 #!/bin/sh
-# Local factory health dashboard on the owner's Mac (ADR 0021). Reads GitHub only; writes nothing there.
-#   scripts/factory/flow-local.sh install    clone, daily LaunchAgent (07:00 local), first render
-#   scripts/factory/flow-local.sh refresh    render with the code already in the clone (what the agent runs)
-#   scripts/factory/flow-local.sh update     move the clone to the newest main, after reading what changed
-#   scripts/factory/flow-local.sh uninstall  remove the agent; add --purge to delete the cache and page too
-# Needs `gh` signed in on this Mac (`gh auth login`) and `uv`. Never uses the main checkout. Code only changes on
-# `update`, so a new main revision never runs with your GitHub login unreviewed.
+# Local flow dashboard (ADR 0021). Reads GitHub only; writes nothing there. Needs `gh` signed in and `uv`.
+# install|refresh|update|uninstall [--purge]. Uses its own shallow clone; code moves only on `update`.
 set -eu
 umask 077
 PLOTLY="plotly==7.2.0"

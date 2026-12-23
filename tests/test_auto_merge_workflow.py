@@ -285,6 +285,31 @@ class AdmissionTests(unittest.TestCase):
             self.assertEqual(self.delivery([asked, failed], body="Fixes #596", managed=False)[0], [held])
             self.assertEqual(self.delivery([asked, failed], body="Part of #596", closes=(), managed=False)[0], [None])
 
+    def test_main_failure_hold_updates_the_branch_once_after_its_fix_merges(self):
+        # #552/#553 (coordinator 2026-12-23): a re-run reuses the old merge commit; a fresh merge picks up the fix.
+        bot = {"id": 41898282}
+        self.comments = [{"user": bot, "created_at": "t", "updated_at": "t",
+                          "body": f"CI red with the same failure as `main`.\n\n<!-- factory-ci-shared:v1:7:{self.head}:640 -->"}]
+        self.issues[640] = {"number": 640, "state": "open", "labels": [], "user": {"id": 1}, "body": ""}
+        updates, posted = [], []
+        gh = self.gh
+        def fake_gh(*args):
+            if args[:3] == ("api", "--method", "PUT"):
+                return updates.append(args[3:])
+            return gh(*args)
+        def write(path, method, body):
+            posted.append(body["body"])
+            self.comments.append({"user": bot, "created_at": "t", "updated_at": "t", "body": body["body"]})
+        with patch.object(a, "gh", fake_gh), patch.object(a, "issue_write", write):
+            self.assertIsNone(a.reconcile(7))  # Fix not merged yet: normal path.
+            self.issues[640] |= {"state": "closed", "state_reason": "completed"}
+            self.q["mergeQueueEntry"] = None
+            self.assertEqual(a.reconcile(7), f"checks_waiting:{self.head}:{self.base}")
+            self.q["mergeQueueEntry"] = None
+            self.assertIsNone(a.reconcile(7))  # Once per head.
+        self.assertEqual(updates, [(f"repos/{self.repo}/pulls/7/update-branch", "-f", f"expected_head_sha={self.head}")])
+        self.assertTrue(posted[0].endswith(f"<!-- factory-ci-refreshed:v1:7:{self.head} -->"))
+
     def test_conflict_dequeue_without_merge_group_readmits_only_after_a_newer_push(self):
         self.q["timelineItems"]["nodes"] = [{"__typename": "RemovedFromMergeQueueEvent", "reason": "MERGE_CONFLICT",
                                              "actor": {"login": "github-merge-queue"}, "beforeCommit": None,
