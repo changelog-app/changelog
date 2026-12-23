@@ -34,3 +34,9 @@ App gains org Projects write + Actions read (owner grants once). No
 controller behavior change; owner @mentions unchanged. Insights charts and
 roadmap dates are owner clicks (no API). Counts before 2026-12-14 are noisy:
 old factory dispatched its workflows with owner token.
+
+Amended 2026-12-23 (Astra review; owner approved the incident counter 07:14Z):
+Project pinned to #1, refuses public. Shipped needs a merged linked PR.
+Headline = recovery incidents by evidence class, not raw actions; owner
+answers, device checks and relays shown apart. `needs:test` items get
+their own view.

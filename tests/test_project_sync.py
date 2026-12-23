@@ -21,7 +21,8 @@ def rec(**kw):
 
 
 def item(n, **kw):
-    return {"n": n, "pr": False, "idea": True, "state": "open", "labels": [], "updated": "2026-12-19T00:00:00Z"} | kw
+    return {"n": n, "pr": False, "idea": True, "state": "open", "labels": [], "updated": "2026-12-19T00:00:00Z",
+            "title": f"Idea {n}", "created": f"2026-12-{10 + n % 9:02d}T00:00:00Z"} | kw
 
 
 class ValuesTests(unittest.TestCase):
@@ -39,8 +40,9 @@ class ValuesTests(unittest.TestCase):
         have = {"Stage": "In CI", "Red rounds": 2.0, "Lead time (h)": 10.04, "Merged": "2026-12-19"}
         ops = ps.changes("I_1", want, have, FIELDS)
         self.assertEqual(len(ops), 2)
-        self.assertIn('singleSelectOptionId:"O_Fixing"', ops[0])
-        self.assertNotIn("value:", ops[1])
+        # Stage goes last, so a run that stops midway leaves the row non-terminal and it is retried.
+        self.assertNotIn("value:", ops[0])
+        self.assertIn('singleSelectOptionId:"O_Fixing"', ops[1])
         with self.assertRaises(ValueError):
             ps.changes("I_1", {"TestFlight build": "12 }){x}"}, {}, FIELDS)
 
@@ -55,30 +57,38 @@ class ValuesTests(unittest.TestCase):
 
 
 class GitHubTests(unittest.TestCase):
-    def test_errors_carry_githubs_message_and_new_projects_skip_visibility(self):
+    def test_errors_carry_codes_only_and_sync_refuses_a_public_or_other_board(self):
         body = '{"data":null,"errors":[{"type":"FORBIDDEN","message":"Resource not accessible by integration"}]}'
         with patch.object(ps, "command", return_value=CompletedProcess([], 1, body, "gh: HTTP 403")):
-            with self.assertRaisesRegex(ps.GitHubOperationError, "FORBIDDEN Resource not accessible by integration"):
+            with self.assertRaises(ps.GitHubOperationError) as caught:
                 ps.graphql("query{viewer{login}}")
-        replies = [{"organization": {"id": "O_1", "projectsV2": {"nodes": []}}},
-                   {"createProjectV2": {"projectV2": {"id": "P_1", "number": 1, "title": ps.TITLE}}},
-                   ps.GitHubOperationError("GitHub request failed: FORBIDDEN")]
-        with patch.object(ps, "graphql", side_effect=replies) as gql:
+        self.assertEqual(str(caught.exception), "GitHub request failed: FORBIDDEN")
+        board = {"id": "P_1", "number": 1, "title": ps.TITLE, "public": False, "closed": False}
+        for bad in ({"public": True}, {"title": "Roadmap"}, {"closed": True}):
+            with self.subTest(bad=bad), patch.object(ps, "graphql",
+                                                     return_value={"organization": {"projectV2": board | bad}}):
+                with self.assertRaises(SystemExit):
+                    ps.ensure_project("example")
+        with patch.object(ps, "graphql", return_value={"organization": {"projectV2": board}}):
             self.assertEqual(ps.ensure_project("example")["number"], 1)
-        self.assertNotIn("public", " ".join(c.args[0] for c in gql.call_args_list))
 
 
 class SelectTests(unittest.TestCase):
-    def test_missing_first_then_open_then_waiting_uploads_and_skips_finished(self):
+    def test_asks_then_open_or_incomplete_then_recent_and_uploads_then_history_with_a_share(self):
         known = {1: item(1), 2: item(2), 3: item(3, state="closed"), 4: item(4, state="closed"),
-                 5: item(5, idea=False), 6: item(6, idea=False, labels=["needs:decision"]),
-                 7: item(7, state="closed", updated="2026-12-20T11:00:00Z")}
-        current = {2: {"id": "I2", "values": {"Stage": "Building"}},
-                   3: {"id": "I3", "values": {"Stage": "Shipped", "Merged": "2026-12-19"}},
-                   4: {"id": "I4", "values": {"Stage": "Shipped", "Merged": "2026-12-10"}},
-                   7: {"id": "I7", "values": {"Stage": "Shelved"}}}
-        self.assertEqual(ps.select(known, current, NOW, 10), [6, 1, 7, 2, 3])
-        self.assertEqual(ps.select(known, current, NOW, 2), [6, 1])
+                 5: item(5, idea=False), 6: item(6, labels=["needs:decision"]), 7: item(7, state="closed"),
+                 8: item(8, state="closed", updated="2026-12-20T11:00:00Z"),
+                 9: item(9, state="closed", title="Factory canary 2026-12-20"),
+                 10: item(10, idea=False, labels=["needs:test"])}
+        current = {1: {"id": "I1", "values": {"Stage": "Building", "Kind": "Idea"}},
+                   3: {"id": "I3", "values": {"Stage": "Shipped", "Kind": "Idea", "Merged": "2026-12-19"}},
+                   4: {"id": "I4", "values": {"Stage": "Shipped", "Kind": "Idea", "Merged": "2026-12-10"}},
+                   8: {"id": "I8", "values": {"Stage": "Shelved"}},
+                   9: {"id": "I9", "values": {"Stage": "Shipped", "Kind": "Idea"}}}
+        # 10 device check, 6 ask; 1, 2 open (2 not on the board yet); 8 incomplete (no Kind); 3 waits for its upload; 7 history.
+        self.assertEqual(ps.select(known, current, NOW, 10), [10, 6, 8, 2, 1, 3, 7])
+        self.assertEqual(ps.select(known, current, NOW, 3), [10, 6, 7])
+        self.assertEqual(ps.stale(current, known), {9: "I9"})
 
 
 if __name__ == "__main__":
