@@ -146,6 +146,20 @@ class DiagnoseTests(unittest.TestCase):
         self.assertLessEqual(len(text), d.LOG_CAP + len("\n[log excerpt truncated]"))
         self.assertLess(text.index("-module-name M0 "), text.index(":187: error:"))
 
+    def test_excerpt_keeps_the_swift_testing_issue_past_selector_and_passing_noise(self):
+        # #602 run 51221720242: CoreUI `fromBundle:error:]` lines and passing `failed…` tests filled the cap.
+        stamp = "2026-12-23T03:02:47.6203220Z "
+        noise = [stamp + "xctest[9080:32219] [framework] CoreUI: -[CUICatalog initWithName:fromBundle:error:] unable "
+                 f"to find a bundle {i}" + " x" * 300 for i in range(30)]
+        noise += [stamp + f"\u200b\u2714 Test failedUpgradeStageLeavesOldHistory{i}(stage:) passed after 0.07 seconds."
+                  for i in range(200)]
+        issue = (stamp + "\u2718 Test referenceRowsFitRectangle(locale:xxLarge:) recorded an issue with 2 arguments "
+                 "locale \u2192 \"en_US\", xxLarge \u2192 true at NextFeedAccessoryFaceTests.swift:111:5: Expectation "
+                 "failed: size.width > 80 && size.width <= rectangle.width")
+        text = d.excerpt("\n".join([*noise, issue, "** TEST EXECUTE FAILED **"]))
+        self.assertIn("NextFeedAccessoryFaceTests.swift:111:5: Expectation failed: size.width > 80", text)
+        self.assertNotIn("failedUpgradeStageLeavesOldHistory0(", text)
+
     def test_real_unknown_fix_stays_rejected_and_its_format_parses(self):
         # #409 run 50342994624, deleted by verify: the agent's format is current; it named no fix.
         body = (f"Factory diagnosis (v1) {HEAD}\n\nRoot cause:\n- The log excerpt has no compiler `error:` line. It is "
