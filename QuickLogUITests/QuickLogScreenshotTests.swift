@@ -1,7 +1,7 @@
 import UIKit
 import XCTest
 
-final class QuickLogScreenshotTests: XCTestCase {
+final class QuickLogScreenshotTests: EvidenceTestCase {
   @MainActor
   func baselineMeasurements(_ app: XCUIApplication) throws -> (
     feedHeight: CGFloat, buttonWidth: CGFloat

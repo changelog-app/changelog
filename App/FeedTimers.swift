@@ -8,6 +8,21 @@ enum FeedTimers {
   private static let tail = Mutex<Task<Void, Never>?>(nil)
   private static let observed = Mutex<[String]>([])
   private static let pending = Mutex<[UUID: Set<UUID>]>([:])
+  private static let results = Mutex<[UUID: StartResult]>([:])
+
+  /// Latest local ActivityKit request for a practice session. The trial reports it on the page.
+  enum StartResult: Equatable, Sendable {
+    case started, disabled, notRequested
+    case failed(String)
+  }
+
+  /// Result of the request a verified practice save queued; nil when the save starts no timer.
+  /// Read once. Today saves never record one.
+  static func startResult(after event: CareEvent, in events: [CareEvent]) async -> StartResult? {
+    guard let id = FeedTimerPlan.Projection.localStart(after: event, in: events) else { return nil }
+    await drain()
+    return results.withLock { $0.removeValue(forKey: id) } ?? .notRequested
+  }
 
   // Enqueue synchronously on the journal turn. ActivityKit suspension must
   // never let an earlier start land after a newer verified stop or erase.
@@ -58,7 +73,13 @@ enum FeedTimers {
           await timer.update(content)
         }
       }
-      guard ActivityAuthorizationInfo().areActivitiesEnabled else { return }
+      let report: (UUID, StartResult) -> Void = { id, result in
+        if practiceAuthor != nil { results.withLock { $0[id] = result } }
+      }
+      guard ActivityAuthorizationInfo().areActivitiesEnabled else {
+        for session in plan.start { report(session.id, .disabled) }
+        return
+      }
       for session in plan.start {
         guard let content = content(for: session) else { continue }
         let id = session.id.uuidString.lowercased()
@@ -69,11 +90,20 @@ enum FeedTimers {
             attributes: attributes, content: content, pushType: .token)
           observed.withLock { $0.append(created.id) }
           if let practiceAuthor { pending.withLock { _ = $0[practiceAuthor]?.remove(session.id) } }
+          report(session.id, .started)
         } catch {
           // A denied/background request cannot undo the save.
+          report(session.id, .failed(code(error)))
         }
       }
     }
+  }
+
+  // Error codes only, never journal data: the trial page shows this text.
+  private static func code(_ error: any Error) -> String {
+    if let error = error as? ActivityAuthorizationError { return String(describing: error) }
+    let error = error as NSError
+    return "\(error.domain) \(error.code)"
   }
 
   private static func makePlan(
@@ -128,6 +158,7 @@ enum FeedTimers {
       }
       if practice {
         pending.withLock { $0.removeAll() }
+        results.withLock { $0.removeAll() }
         // Also remove hints written before remote starts arrived.
         try? FeedTimerKindCache.erase()
         for (id, kind) in retained { try? FeedTimerKindCache.store(kind, for: id) }
@@ -155,5 +186,19 @@ enum FeedTimers {
       try FeedTimerKindCache.store(kind, for: id)
       return true
     } catch { return false }
+  }
+}
+
+extension FeedTimers.StartResult {
+  // Practice trial copy (sync-design §15). Remove with the Practice journal page.
+  var practiceNote: String {
+    switch self {
+    case .started: "Lock Screen timer started on this iPhone."
+    case .disabled:
+      "Live Activities are off for Changelog. "
+        + "Turn them on in Settings > Changelog to see the Lock Screen timer."
+    case .notRequested: "This iPhone didn’t request a Lock Screen timer."
+    case .failed(let code): "The Lock Screen timer couldn’t start on this iPhone (\(code))."
+    }
   }
 }

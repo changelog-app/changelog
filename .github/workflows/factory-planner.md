@@ -26,8 +26,7 @@ if: >-
     contains(fromJSON(vars.FACTORY_ALLOWED_AUTHORS || format('[{0}]', toJSON(vars.FACTORY_OWNER_LOGIN || 'kivarsha'))), github.actor) &&
     contains(fromJSON(vars.FACTORY_ALLOWED_AUTHORS || format('[{0}]', toJSON(vars.FACTORY_OWNER_LOGIN || 'kivarsha'))), github.event.issue.user.login)) ||
    (github.event_name == 'issues' && github.event.action == 'opened' && github.event.sender.id == 368122559 &&
-    github.event.issue.user.id == 368122559 && (contains(github.event.issue.labels.*.name, 'factory:canary') ||
-    contains(github.event.issue.labels.*.name, 'factory:codeql'))) ||
+    github.event.issue.user.id == 368122559 && contains(github.event.issue.labels.*.name, 'factory:codeql')) ||
    (github.event_name == 'workflow_dispatch' && inputs.issue_number != '' &&
     inputs.reason != '' && inputs.title_hash != '' && inputs.input_hash != '' &&
     github.event.sender.id == 41898282 && github.run_attempt == 1))
@@ -92,14 +91,16 @@ jobs:
           comments="$(gh api --paginate --slurp "repos/$GH_REPO/issues/$ISSUE_NUMBER/comments?per_page=100")"
           # Just-in-time planning: wait while a native blocked_by is open; recovery plans it once the last closes.
           # Design rounds first (owner 2026-12-21, ADR 0020): no plan while design:needed or design:iterating.
-          open="$(jq 'all(.labels[]; .name != "factory:plan-failed" and .name != "design:needed" and
-            .name != "design:iterating") and ((.issue_dependencies_summary.blocked_by // 0) == 0)' <<< "$issue")"
+          # Closed or shelved (owner 2026-12-22): never planned; a reopened shelved idea plans after the controller revives it.
+          open="$(jq '.state == "open" and all(.labels[]; .name != "factory:plan-failed" and .name != "design:needed" and
+            .name != "design:iterating" and .name != "shelved") and
+            ((.issue_dependencies_summary.blocked_by // 0) == 0)' <<< "$issue")"
           fresh="$(jq '[.[][] | select(.user.id == 41898282 and
             ((.body | contains("Factory plan (v1)")) or
              (.body | contains("<!-- factory-decision:v")) or
              (.body | contains("<!-- factory-inbox:v1:"))))] | length == 0' <<< "$comments")"
           reason=""
-          [[ "$open" == true ]] || reason="plan failed, design open or blocked"
+          [[ "$open" == true ]] || reason="closed, shelved, plan failed, design open or blocked"
           [[ "$fresh" == true ]] || reason="plan, decision brief or inbox link exists"
           # A refusal skips activation quietly: duplicate open/label events turned planner runs red (#358, #360).
           if [[ -n "$reason" ]]; then
@@ -129,7 +130,7 @@ jobs:
           GH_REPO: ${{ github.repository }}
           ISSUE_NUMBER: ${{ github.event.issue.number || inputs.issue_number }}
         run: python3 -m scripts.factory.design mockups
-      - name: Verify and supply the exact controller idea (canary or CodeQL finding)
+      - name: Verify and supply the exact controller idea (CodeQL, red main or Agent QA finding)
         id: canary
         if: >-
           steps.dedupe.outputs.admit == 'true' &&
@@ -302,9 +303,13 @@ cases and why yours wins. Never ask the owner those; validation code
   compares each screenshot with its mockup. Otherwise omit the key.
 - Routine plan: set `decision_needed` to `false`; `question`, `context`,
   `recommendation` and `decision_class` to `""`; `options` to `[]`.
-- Any checked sensitive-area box: set `decision_needed` to `true` and ask the
-  owner-class question the work raises (for example, accept a privacy or rigor
-  trade-off), never an engineering detail. High risk alone is not a reason.
+- Checked Data or privacy or Money or billing box: set `decision_needed` to
+  `true` and ask the owner-class question the work raises (for example, accept
+  a privacy or rigor trade-off), never an engineering detail. High risk alone
+  is not a reason.
+- Checked Authentication or authorization box alone: decide it yourself
+  (`Decided by factory: X because Y`), with the threat it guards against and
+  the security tests in the plan. Ask only for an owner class above.
 - Decision: set `decision_class` to one owner class above. The owner reads it
   on this issue, cold, so make it stand alone.
 - `question`: the ask in one line, ending in `?`, with no other `?`.

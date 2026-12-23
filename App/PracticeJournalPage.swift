@@ -151,8 +151,11 @@ private struct PracticeJournalContent: View {
       let sample = CareEvent(kind: kind, by: SyncSession.youID)
       do {
         guard case .saved = try await journal.append(sample) else { return nil }
-        entries = try await journal.load()
-        return PracticeLiveSync.practiceSaveMessage(for: kind)
+        let events = try await journal.load()
+        entries = events
+        let starts = FeedTimerPlan.Projection.localStart(after: sample, in: events) != nil
+        return PracticeLiveSync.practiceSaveMessage(
+          for: kind, timer: starts ? CaregiverQA.practiceTimer : nil)
       } catch {
         return "Couldn’t verify the practice entry on this iPhone."
       }

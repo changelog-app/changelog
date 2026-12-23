@@ -2,6 +2,7 @@ import io
 import sys
 import textwrap
 import unittest
+import unittest.mock
 
 from scripts import xcfail
 
@@ -45,6 +46,37 @@ class FastFailTests(unittest.TestCase):
         code, log = self.run_fake(1, CASE.format("testSyntheticWidgets", "failed"), "hang")
         self.assertEqual(code, 1)
         self.assertIn("Fast fail: QuickLogScreenshotTests.testSyntheticWidgets failed; this shard stopped.", log)
+
+    def test_each_failing_test_gets_its_last_assertion_file_and_line(self):
+        # Coordinator 2026-12-23: the repair note quoted "Fast fail: X failed" only; 6 of 21 red rounds repeated it.
+        root = "/Users/runner/work/changelog/changelog"
+        issue = (f"{root}/QuickLogUITests/AreaScreenshotTests.swift:{{}}: error: -[QuickLogUITests.QuickLogScreenshotTests "
+                 "testTimersNight] : {}")
+        with unittest.mock.patch.dict("os.environ", GITHUB_WORKSPACE=root):
+            code, log = self.run_fake(
+                2, issue.format(90, "first try"), CASE.format("testTimersNight", "failed"),
+                issue.format(107, "XCTAssertFalse failed - Stop stayed. Visible: Today · Stop · 1:02:03"),
+                CASE.format("testTimersNight", "failed"), "hang")
+            self.assertEqual(code, 1)
+            *_, note, fast = log.splitlines()
+            self.assertEqual(note, "::error file=QuickLogUITests/AreaScreenshotTests.swift,line=107,"
+                                   "title=QuickLogScreenshotTests.testTimersNight::XCTAssertFalse failed - Stop stayed. "
+                                   "Visible: Today · Stop · 1:02:03")
+            self.assertTrue(fast.startswith("::error::Fast fail: QuickLogScreenshotTests.testTimersNight"))
+            code, log = self.run_fake(2, issue.format(90, "flaky"), CASE.format("testTimersNight", "failed"),
+                                      CASE.format("testTimersNight", "passed"))
+            self.assertNotIn("::error", log)  # Its retry passed: no evidence; the (fake) xcodebuild's code stands.
+            self.assertEqual(code, 65)
+        swift_testing = "✘ Test bottleAmount() recorded an issue at QuickLogTests.swift:42:5: Expectation failed: 1 == 2"
+        code, log = self.run_fake(2, swift_testing, "✘ Test bottleAmount() failed after 0.1 seconds with 1 issue.")
+        self.assertEqual(code, 65)  # xcodebuild's own failure verdict.
+        self.assertIn("::error file=QuickLogTests.swift,line=42,title=bottleAmount::Expectation failed: 1 == 2", log)
+
+    def test_evidence_escapes_commands_and_bounds_the_message(self):
+        note = xcfail.evidence("A.test,b", "/elsewhere/X.swift", "7", "line1\nline2 100%" + "x" * 2000, root="/w")
+        self.assertTrue(note.startswith("::error file=X.swift,line=7,title=A.test%2Cb::line1%0Aline2 100%25x"))
+        self.assertEqual(note.count("\n"), 1)
+        self.assertLess(len(note), 1000)
 
     def test_stops_once_the_sibling_shard_failed(self):
         code, log = self.run_fake(2, CASE.format("testA", "passed"), "hang", check=lambda: True)

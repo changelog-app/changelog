@@ -9,6 +9,8 @@
 - `docs/ARCHITECTURE.md`: boundaries, factory overview.
 - `docs/decisions/`: architectural decision records (ADRs).
 - `.github/factory/models.yml`: pinned model per factory role; CI checks workflows match.
+- `.github/factory/changes.json`: flow-metric markers. Factory or CI change that may move throughput, lead time or
+  Mac use → append `at` (merge time), `pr`, `label`.
 - `docs/THREAT-MODEL.md`: security requirements, release gate.
 
 ## Commands
@@ -66,7 +68,7 @@ Only the owner clears `factory:halt`. Only the owner and the controller
 can set it; the controller sets it only on privacy reverts.
 On a privacy hit after a push to `main`, the controller opens a PR to
 restore the previous tree and labels it `factory:halt` and `factory:privacy`.
-It @mentions the owner on that PR with a generic card. #147 Factory
+Generic card on that PR + `needs:decision`; no @mention (one reminder after 24 h). #147 Factory
 status is retired (owner 2026-12-22); bot lines go to closed #84.
 Report only `privacy check failed`; never quote the match. Leave existing
 halts for owner review.
@@ -97,6 +99,11 @@ Controller verifies condition. Valid owner answer can clear matching park
 immediately. Missing or ambiguous evidence leaves issue parked. Unparking
 grants no assignment authority. Stuck sessions, retry limits:
 [ADR 0013](docs/decisions/0013-factory-watchdog.md).
+
+Shelve (not planned now): owner or coordinator only, never the factory.
+Close as not planned, add `shelved`, post `Shelved: <reason>. Revive:
+reopen this issue.` Allowlisted reopen revives it: controller retires old
+bot comments, drops stale labels, plans fresh.
 
 ## Routing
 

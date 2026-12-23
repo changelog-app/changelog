@@ -1,4 +1,4 @@
-"""Designer rounds (owner 2026-12-21, ADR 0020): routing, role assignment, round posting, owner-only approval."""
+"""Designer rounds (owner 2026-12-21, ADR 0020): routing, role assignment, round posting, factory judge, owner override."""
 
 import base64
 from contextlib import redirect_stdout
@@ -37,7 +37,7 @@ def font_binary(name, head, tail=b""):
 MAIN_SHA, RUN = "e" * 40, 700
 
 
-def manifest(k=1, variants=2, baseline=None):
+def manifest(k=1, variants=3, baseline=None):
     return json.dumps({"round": k, "changes": "First round.", "variants": [
         {"title": f"Variant {i}", "images": [f"v{i}-light.png", f"v{i}-dark.png"]} for i in range(1, variants + 1)],
         "baseline": baseline or {"run": RUN, "sha": MAIN_SHA, "created_at": "2026-12-21T08:11:45Z", "images": 203}})
@@ -111,6 +111,8 @@ class Hub:
             return self.issues[int(m[1])]
         if m := re.fullmatch(r"issues/(\d+)/comments\?per_page=100", path):
             return list(self.comments.get(int(m[1]), []))
+        if m := re.fullmatch(r"issues/comments/(\d+)", path):
+            return next(c for rows in self.comments.values() for c in rows if c["id"] == int(m[1]))
         if m := re.fullmatch(r"issues/(\d+)/timeline\?per_page=100", path):
             return self.timelines.get(int(m[1]), [])
         if m := re.fullmatch(r"issues/(\d+)/dependencies/blocked_by\?per_page=100", path):
@@ -137,6 +139,8 @@ class Hub:
             row = self.issues.get(int(m[1])) or self.pulls[int(m[1])]
             row["labels"] += [{"name": x} for x in body["labels"] if x not in self.labels(int(m[1]))]
             return "[]"
+        if path == d.REVIEW + "/dispatches":
+            return ""
         if m := re.fullmatch(r"issues/(\d+)/dependencies/blocked_by", path):
             task = next(i for i in self.issues.values() if i["id"] == body["issue_id"])
             self.blockers.setdefault(int(m[1]), []).append(task["number"])
@@ -149,6 +153,10 @@ class Hub:
         if path == "labels":
             assert allowed == (0, 1)  # Existing label (422) is fine.
             return "{}"
+        if m := re.fullmatch(r"issues/comments/(\d+)", path):
+            for rows in self.comments.values():
+                rows[:] = [c for c in rows if c["id"] != int(m[1])]
+            return ""
         m = re.fullmatch(r"issues/(\d+)/labels/(.+)", path)
         row = self.issues[int(m[1])]
         row["labels"] = [x for x in row["labels"] if x["name"] != m[2].replace("%3A", ":")]
@@ -159,7 +167,8 @@ class DesignTests(unittest.TestCase):
     def setUp(self):
         self.hub = Hub()
         self.enterContext(patch.dict(os.environ, FACTORY_OWNER_LOGIN="fixture-owner"))
-        for name, fn in (("api", self.hub.api), ("write_json", self.hub.write), ("run", self.hub.run)):
+        for name, fn in (("api", self.hub.api), ("write_json", self.hub.write), ("run", self.hub.run),
+                         ("now", lambda: d.stamp(self.hub.now()))):
             self.enterContext(patch.object(d, name, fn))
 
     def reconcile(self):
@@ -175,9 +184,9 @@ class DesignTests(unittest.TestCase):
         self.hub.issues[11]["assignees"] = [COPILOT]
         return self.hub.issues[11]
 
-    def posted(self, variants=2):
+    def posted(self, variants=3, k=1):
         self.started()
-        self.hub.pull(12, 11, rounds={1: manifest(variants=variants)})
+        self.hub.pull(12, 11, rounds={k: manifest(k=k, variants=variants)})
         self.assertEqual(self.reconcile(), [])
         return next(c for c in self.hub.comments[10] if "factory-design-round:v1" in c["body"])
 
@@ -209,21 +218,41 @@ class DesignTests(unittest.TestCase):
         self.assertEqual(d.binding(self.hub.comments[12]), (11, 10))
         self.assertTrue(any("factory-design-round:v1:10:1:12" in c["body"] for c in self.hub.comments[10]))
 
-    def test_round_posts_on_the_idea_with_thumbnails_and_mentions_the_owner_there(self):
-        # Owner 2026-12-22: no #79 hub; the round on the idea is the ping.
+    def test_round_posts_on_the_idea_without_a_mention_and_asks_the_factory_judge(self):
+        # Owner 2026-12-22: the factory picks; the round on the idea is an FYI.
         found = self.posted()
         body = found["body"]
-        self.assertIn("@fixture-owner Design round 1 is ready. What changed: First round.", body)
+        self.assertTrue(body.startswith("Design round 1 is ready. What changed: First round."))
+        self.assertNotIn("@", body)
         self.assertIn("Drawn on the real app from main eeeeeee (2026-12-21).", body)
         self.assertNotIn("changed since", body)
-        self.assertIn(f'<img src="https://raw.githubusercontent.com/{REPO}/{SHA}/{FOLDER}/v2-dark.png" width="180"', body)
+        self.assertIn(f'<img src="https://raw.githubusercontent.com/{REPO}/{SHA}/{FOLDER}/v3-dark.png" width="180"', body)
         self.assertIn("reply `approved 2` with its number", body)
         self.assertFalse(self.hub.comments.get(79))
         self.assertEqual(self.hub.labels(12), {d.TASK})
+        self.assertEqual([c["body"] for c in self.hub.comments[12] if c["body"] == d.JUDGE.format(SHA)],
+                         [d.JUDGE.format(SHA)])
+        dispatch = [b for m, p, b in self.hub.writes if p == d.REVIEW + "/dispatches"]
+        self.assertEqual([(b["inputs"]["pr_number"], b["inputs"]["head_sha"], b["inputs"]["mode"]) for b in dispatch],
+                         [("12", SHA, "design")])
         self.reconcile()
         self.assertEqual(sum("factory-design-round:v1" in c["body"] for c in self.hub.comments[10]), 1)
+        self.assertEqual(sum(p == d.REVIEW + "/dispatches" for _, p, _ in self.hub.writes), 1)  # Once per head.
         self.assertEqual(d.binding(self.hub.comments[12]), (11, 10))
         self.assertEqual(sum("factory-design-pr:v1" in c["body"] for c in self.hub.comments[12]), 1)
+
+    def test_round_one_draws_three_variants_later_rounds_one_to_three(self):
+        present = {f"{FOLDER.replace('/r1', f'/r{k}')}/v{i}-{m}.png" for k in (1, 2) for i in range(1, 5)
+                   for m in ("light", "dark")}
+        for k, count, ok in ((1, 3, True), (1, 2, False), (1, 1, False), (2, 1, True), (2, 3, True), (2, 4, False)):
+            with self.subTest(k=k, count=count):
+                folder = FOLDER.replace("/r1", f"/r{k}")
+                if ok:
+                    self.assertEqual(len(d.manifest(manifest(k=k, variants=count), k, folder, present)["variants"]), count)
+                else:
+                    with self.assertRaises(d.Invalid) as error:
+                        d.manifest(manifest(k=k, variants=count), k, folder, present)
+                    self.assertEqual(str(error.exception), "bad_variants")
 
     def test_round_names_its_real_app_baseline_and_flags_a_stale_one(self):
         # Owner on #528: "the title/chrome does not resemble the real app". Rounds are drawn on main CI screenshots.
@@ -311,15 +340,113 @@ class DesignTests(unittest.TestCase):
         self.assertIn("- `docs/design/mockups/next-feed/v2-dark.png`", d.mockups_text(REPO, 10, True))
 
     def test_owner_label_approves_a_single_variant_round(self):
-        found = self.posted(variants=1)
+        found = self.posted(variants=1, k=2)  # Later rounds may refine one variant.
         self.hub.issues[10]["labels"].append({"name": d.APPROVED})
         self.hub.timelines[10] = [{"id": 77, "event": "labeled", "label": {"name": d.APPROVED}, "actor": BOT,
                                    "created_at": "2026-12-21T11:00:00Z"}]
         self.assertEqual(self.reconcile(), [])  # A bot's label is never an approval.
         self.hub.timelines[10][0]["actor"] = OWNER
         self.assertGreater(self.hub.timelines[10][0]["created_at"], found["created_at"])
-        self.assertEqual(self.reconcile(), [{"kind": "final", "pr": 12, "idea": 10, "round": 1, "variant": 1,
+        self.assertEqual(self.reconcile(), [{"kind": "final", "pr": 12, "idea": 10, "round": 2, "variant": 1,
                                              "source": "l77"}])
+
+    def pick(self, variant=2, owner="no", why="Variant 2 keeps the flat bands and the centered timer.", sha=SHA):
+        footer = "\n\n> Generated by Factory Review\n\n<!-- gh-aw-agentic-workflow: Factory Review -->\n"
+        return self.hub.comment(12, f"Factory design pick (v1) {sha}\n\nPick: {variant}\n\nOwner: {owner}\n\n"
+                                    f"Why: {why}{footer}", user=BOT)
+
+    def test_factory_pick_finalizes_quietly_and_the_owner_can_override_it(self):
+        self.posted()
+        mine = self.pick()
+        self.assertEqual(self.reconcile(), [{"kind": "final", "pr": 12, "idea": 10, "round": 1, "variant": 2,
+                                             "source": f"j{mine['id']}"}])
+        self.assertEqual(self.hub.labels(10), {d.APPROVED})
+        receipt = self.hub.comments[10][-1]["body"]
+        self.assertTrue(receipt.startswith("Factory pick: round 1, variant 2. Variant 2 keeps the flat bands"))
+        self.assertNotIn("@", receipt)
+        self.assertTrue(receipt.endswith(f"<!-- factory-design-approved:v1:10:1:2:j{mine['id']} -->"))
+        self.assertEqual(d.approval(self.hub.comments[10], 10), (1, 2, f"j{mine['id']}"))
+        self.hub.comment(12, f"@copilot ...\n\n<!-- factory-design-final:v1:10:1:2:j{mine['id']} -->", user=OWNER)
+        self.assertEqual(self.reconcile(), [])
+        self.hub.comment(10, "approved 2")  # Agrees with the pick: nothing new.
+        self.assertEqual(self.reconcile(), [])
+        override = self.hub.comment(10, "Make the timer bigger")  # The owner wins while the PR is open.
+        self.assertEqual(self.reconcile(), [{"kind": "feedback", "pr": 12, "idea": 10, "round": 1,
+                                             "comments": [override["id"]]}])
+        self.assertEqual(self.hub.labels(10), {d.ITERATING})
+        self.hub.comment(12, f"@copilot ...\n\n<!-- factory-design-feedback:v1:10:{override['id']} -->", user=OWNER)
+        self.assertEqual(self.reconcile(), [])  # Round 1 already picked: the judge waits for round 2.
+        self.hub.add_round(12, 2, manifest(k=2, variants=1), sha="d" * 40)
+        self.hub.pulls[12]["head"]["sha"] = "d" * 40
+        self.reconcile()
+        self.assertTrue(any(c["body"] == d.JUDGE.format("d" * 40) for c in self.hub.comments[12]))
+
+    def test_owner_pick_over_a_factory_pick_gets_its_own_finalize_request(self):
+        self.posted()
+        mine = self.pick()
+        self.reconcile()
+        self.hub.comment(12, f"@copilot ...\n\n<!-- factory-design-final:v1:10:1:2:j{mine['id']} -->", user=OWNER)
+        exact = self.hub.comment(10, "approved 3")
+        self.assertEqual(self.reconcile(), [{"kind": "final", "pr": 12, "idea": 10, "round": 1, "variant": 3,
+                                             "source": f"c{exact['id']}"}])
+        self.assertEqual(d.approval(self.hub.comments[10], 10), (1, 3, f"c{exact['id']}"))
+
+        def read(path, pages=False):
+            return self.hub.api(path)
+
+        self.hub.files[12].append({"filename": "docs/design/next-feed-addendum.md", "status": "added"})
+        self.assertEqual(d.gate(read, self.hub.pulls[12]), "design_open")  # The factory pick's finalize is stale.
+        self.hub.comment(12, f"@copilot ...\n\n<!-- factory-design-final:v1:10:1:3:c{exact['id']} -->", user=OWNER)
+        self.assertIsNone(d.gate(read, self.hub.pulls[12]))
+
+    def test_owner_only_calls_bad_picks_and_silence_ask_the_owner_once(self):
+        for case in ("new direction", "reversal", "variant 4", "failed", "timeout"):
+            with self.subTest(case=case):
+                self.setUp()
+                self.posted()
+                if case in ("new direction", "reversal"):
+                    self.pick(owner=case, why="The idea asks for a darker palette than the flat bands")
+                elif case == "variant 4":
+                    self.pick(variant=4)
+                elif case == "failed":
+                    self.hub.comment(12, d.JUDGE_FAILED.format(SHA), user=BOT)
+                else:
+                    self.assertEqual(self.reconcile(), [])
+                    self.assertNotIn(d.ASK, self.hub.labels(10))  # Still inside JUDGE_WAIT.
+                    self.hub.stamp += 31 * 60
+                self.assertEqual(self.reconcile(), [])
+                ask = self.hub.comments[10][-1]["body"]
+                self.assertTrue(ask.startswith("Design round 1 needs your pick: "))  # No @ (owner 2026-12-23).
+                self.assertTrue(ask.endswith(d.OWNER_ASK.format(10, 1)))
+                if case == "new direction":
+                    self.assertIn("it sets a new visual direction. The idea asks for a darker palette", ask)
+                self.assertEqual(self.hub.labels(10), {d.ITERATING, d.ASK})
+                self.assertNotIn(d.APPROVED, self.hub.labels(10))
+                self.reconcile()
+                self.assertEqual(sum(d.OWNER_ASK.format(10, 1) in c["body"] for c in self.hub.comments[10]), 1)
+                exact = self.hub.comment(10, "approved 3")
+                self.assertEqual(self.reconcile()[0]["source"], f"c{exact['id']}")
+                self.assertEqual(self.hub.labels(10), {d.APPROVED})  # Answered: needs:decision goes.
+
+    def test_only_a_wellformed_pick_on_this_head_counts(self):
+        self.posted()
+        good = self.pick()
+        self.assertEqual(d.pick(good, SHA)[1:], (2, "no", "Variant 2 keeps the flat bands and the centered timer."))
+        self.assertIsNone(d.pick(good, "d" * 40))
+        self.assertIsNone(d.pick(good | {"user": OWNER}, SHA))
+        self.assertIsNone(d.pick(self.pick(why="Ask @someone"), SHA))
+        self.assertIsNone(d.pick(self.pick(why="See https://example.com"), SHA))
+        self.assertEqual(d.pick(self.pick(why="Keeps `surfaceRecessed` bands"), SHA)[3], "Keeps surfaceRecessed bands.")
+        bad = self.hub.comment(12, f"Factory design pick (v1) {SHA}\n\nPick: two", user=BOT)
+        self.assertEqual(d.verify_pick(REPO, 12, SHA, str(good["id"])), 0)
+        with redirect_stdout(StringIO()), patch("sys.stderr", StringIO()):
+            self.assertEqual(d.verify_pick(REPO, 12, SHA, str(bad["id"])), 1)
+            self.assertEqual(d.verify_pick(REPO, 12, SHA, ""), 1)
+        self.assertIn(("DELETE", f"issues/comments/{bad['id']}", None), self.hub.writes)
+        self.assertEqual(sum(c["body"] == d.JUDGE_FAILED.format(SHA) for c in self.hub.comments[12]), 2)
+        self.hub.comment(10, "unrelated", user=BOT)
+        with self.assertRaises(ValueError):
+            d.verify_pick(REPO, 12, SHA, str(self.hub.comments[10][-1]["id"]))
 
     def test_admission_holds_the_design_pr_until_the_owner_finalize_request(self):
         self.posted()
@@ -531,6 +658,20 @@ class RelayTests(unittest.TestCase):
         self.assertIn("approved design round 1, variant 2", body["body"])
         self.assertIn("`Fixes #11` as the only closing line", body["body"])
         self.assertTrue(body["body"].endswith(f"<!-- factory-design-final:v1:10:1:2:c{exact['id']} -->"))
+
+    def test_factory_pick_finalizes_only_with_the_bot_pick_on_this_pr(self):
+        fake = self.hub.comment(12, f"Factory design pick (v1) {SHA}\n\nPick: 2", user=OWNER)
+        real = self.hub.comment(12, f"Factory design pick (v1) {SHA}\n\nPick: 2", user=BOT)
+        self.hub.issues[10]["labels"] = [{"name": d.APPROVED}]
+        for c in (fake, real):
+            self.hub.comment(10, f"Factory pick.\n\n<!-- factory-design-approved:v1:10:1:2:j{c['id']} -->", user=BOT)
+        action = {"kind": "final", "pr": 12, "idea": 10, "round": 1, "variant": 2}
+        self.assertIn("failed", self.relay([action | {"source": f"j{fake['id']}"}])[0])
+        self.assertEqual(self.posts, [])
+        self.assertEqual(self.relay([action | {"source": f"j{real['id']}"}])[0], None)
+        [(_, body)] = self.posts
+        self.assertTrue(body["body"].startswith("@copilot The factory judge picked design round 1, variant 2 on #10: "
+                                                f"https://github.com/{REPO}/pull/12#issuecomment-{real['id']}."))
 
 
 class RenderTests(unittest.TestCase):

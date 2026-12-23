@@ -5,7 +5,7 @@ owner classes. The owner replies on the idea (wakes the controller) or reacts on
 records the latest settled owner answer once, collapses the card and flips labels.
 """
 
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 import json
 import os
 import re
@@ -90,7 +90,7 @@ def card_body(plan, plan_id):
     context = plan.context or "What is being built and why: the factory plan above."
     options = "\n".join(f"{letter_}. " + re.sub(rf"^{letter_}[.:)]\s+", "", text)
                         for letter_, text in zip("ABC", plan.options))
-    return (f"@{owner_login()} {plan.question}\n\n{context}\n\n{options}\nRecommendation: {letter}\n\n"
+    return (f"{plan.question}\n\n{context}\n\n{options}\nRecommendation: {letter}\n\n"
             "Reply here with a letter, `ok` for the recommendation, or your own words.\n\n"
             f"{marker(plan_id)}")
 
@@ -261,6 +261,37 @@ def prior_answers(repo, limit=30):
     return "\n".join(lines) or "None recorded yet."
 
 
+# Owner 2026-12-23 02:35Z: asks post without a mention (card + `needs:decision`; he checks that view). One still open
+# and unanswered after REMIND gets one ping on its item; the marker names the label event, so it never repeats.
+REMIND = timedelta(hours=24)
+REMINDER = "<!-- factory-ask-reminder:v1:{} -->"
+
+
+def remind(repo, now):
+    """Ping the owner once per `needs:decision` label event older than REMIND with no owner comment since."""
+    pinged = []
+    for item in api(f"repos/{repo}/issues?state=open&labels=needs%3Adecision&per_page=100", paginate=True):
+        n = item["number"]
+        events = [e for e in api(f"repos/{repo}/issues/{n}/timeline?per_page=100", paginate=True)
+                  if e.get("event") == "labeled" and (e.get("label") or {}).get("name") == "needs:decision"]
+        if not events:
+            continue
+        asked = max(events, key=lambda e: (e["created_at"], e["id"]))
+        since = datetime.fromisoformat(asked["created_at"].replace("Z", "+00:00"))
+        if now - since < REMIND:
+            continue
+        mark = REMINDER.format(int(asked["id"]))
+        rows = api(f"repos/{repo}/issues/{n}/comments?per_page=100", paginate=True)
+        if any(bot(c) and mark in c["body"] for c in rows) or any(
+                is_owner(c.get("user") or {}) and c["created_at"] > asked["created_at"] for c in rows):
+            continue
+        write_json(f"repos/{repo}/issues/{n}/comments", "POST", {"body": (
+            f"@{owner_login()} This has waited a day for your decision. The question and options are above; "
+            f"reply here.\n\n{mark}")})
+        pinged.append(n)
+    return pinged
+
+
 def main():
     if sys.argv[1:] == ["answers"]:
         # Planner input only; never block planning on it.
@@ -283,6 +314,11 @@ def main():
     def runs(run_id):
         return api(f"repos/{repo}/actions/runs/{int(run_id)}")
 
+    try:
+        if pinged := remind(repo, datetime.now(timezone.utc)):
+            print(f"Decision reminders: {pinged}")
+    except (KeyError, OSError, RuntimeError, TypeError, ValueError):
+        print("::warning::Decision reminders skipped.")
     skipped = []
     for issue in api(f"repos/{repo}/issues?state=open&per_page=100", paginate=True):
         labels = {label["name"] for label in issue["labels"]}

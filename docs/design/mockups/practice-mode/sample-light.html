@@ -1,0 +1,32 @@
+<!doctype html>
+<html class="light" lang="en">
+<meta charset="utf-8">
+<link rel="stylesheet" href="../pebble.css">
+<link rel="stylesheet" href="../chrome.css">
+<style>
+  body { width: 402px; height: 874px; }
+  .shift { position: absolute; inset: 116px 0 auto; height: 492px; overflow: hidden; background: var(--background); }
+  .shift .real-full { top: -30px; clip-path: inset(116px 0 0); }
+  .ticket {
+    position: absolute; top: 124px; inset-inline: 16px; display: flex; align-items: center;
+    justify-content: space-between; gap: 8px; padding: 10px 10px 10px 18px;
+    font: 650 17px/22px var(--font-rounded); background: var(--surface-raised);
+    border: 1.5px dashed var(--estimate-outline); border-radius: var(--radius-banner);
+  }
+  small { display: block; font: 400 15px/20px var(--font-text); color: var(--text-secondary); }
+  .end {
+    padding: 0 14px; border-radius: var(--radius-pill); white-space: nowrap;
+    font-size: 16px; line-height: 44px; background: var(--chip-fill); color: var(--chip-glyph);
+  }
+</style>
+<body>
+<div class="phone" style="--real: url(baseline/quick-log-light-practice.png)">
+  <div class="real-full"></div>
+  <div class="shift"><div class="real-full"></div></div>
+  <div class="ticket">
+    <div>Temporary sample log<small>Clears when you end the demo</small></div>
+    <span class="end">End demo</span>
+  </div>
+</div>
+</body>
+</html>

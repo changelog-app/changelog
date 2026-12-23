@@ -114,6 +114,9 @@ class AdmissionTests(unittest.TestCase):
         self.assertEqual(a.public_reason(self.p, hold), hold)
         self.assertEqual(self.writes, [])
         self.issues[10]["labels"] = [{"name": "design:approved"}]
+        # Finalize request must match the idea's newest receipt (a later owner pick supersedes a factory pick).
+        self.issue_comments[10] = [{"id": 6, "user": bot, "created_at": "t", "updated_at": "t",
+                                    "body": "Approved.\n\n<!-- factory-design-approved:v1:10:1:2:c5 -->"}]
         self.comments = [{"user": {"login": "kivarsha"}, "created_at": "t", "updated_at": "t",
                           "body": "@copilot Finalize.\n\n<!-- factory-design-final:v1:10:1:2:c5 -->"}]
         with patch.dict(os.environ, FACTORY_OWNER_LOGIN="kivarsha"):

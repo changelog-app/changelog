@@ -17,6 +17,8 @@ class ReportTests(unittest.TestCase):
                         user={"id": retro.BOT_ID}, issue_url=base + str(n), created_at=stamp, updated_at=stamp)
         notice = stall(23, "2026-12-10T10:00:00Z")
         def get(path, **kwargs):
+            if path == f"repos/{REPO}/issues?state=closed&labels=shelved&per_page=100":
+                return [{"number": 41}, {"number": 42}, {"number": 43, "pull_request": {}}]
             if "/issues/comments?" in path:
                 return [notice, notice, notice | {"issue_url": base + "24"}, notice | {"user": {"id": 12}},
                         stall(26, "2026-12-14T01:00:00Z"), stall(29, "2026-12-09T00:00:00Z", "@fixture "), stall(27, "2026-12-07T00:00:00Z") | {"updated_at": "edited"},
@@ -37,6 +39,7 @@ class ReportTests(unittest.TestCase):
         # Old notices (with @mention) still count after the no-ping change.
         self.assertIn("Stopped after two red CI rounds: #23, #29.", calls[0])
         self.assertIn("factory-digest:v1 2026-W50", calls[0])
+        self.assertIn("Shelved ideas: 2. Reopening one revives it.", calls[0])  # Owner 2026-12-22: a count, no ping.
 
     def test_report_writes_no_status_and_digests_to_the_bot_log(self):
         # Owner 2026-12-22: #147 Factory status retired; stalls on their items, the digest on the #84 bot log.
@@ -83,7 +86,7 @@ class ReportTests(unittest.TestCase):
                 retro.expiry_ask(REPO, datetime(2026, 12, day, tzinfo=timezone.utc))
         self.assertEqual(len(made), 1)
         self.assertEqual(made[0]["labels"], ["needs:decision"])
-        self.assertTrue(made[0]["body"].startswith("@lead The token the factory uses to assign Copilot expires on 2027-01-11."))
+        self.assertTrue(made[0]["body"].startswith("The token the factory uses to assign Copilot expires on 2027-01-11."))
         self.assertTrue(made[0]["body"].endswith("<!-- factory-token-expiry:v1:2027-01-11 -->"))
 
     def test_planned_idea_waiting_for_a_seat_is_not_a_stall(self):
@@ -153,7 +156,7 @@ class ReportTests(unittest.TestCase):
         card.assert_called_once()
         self.assertEqual((card.call_args.args[1], card.call_args.kwargs), ("stall:241:2026-12-15T11:00:00Z", {"on": 241}))
 
-    def test_only_owner_class_cards_ping_the_owner(self):
+    def test_cards_never_mention_the_owner_and_owner_asks_post_on_halted_items(self):
         # Owner 2026-12-18: "got a no progress ping - should we remove those?" Stalls go on their item, other health
         # lines on the bot log, no mention (owner 2026-12-22: #147 retired). A privacy revert pings on its PR.
         from scripts.factory import health_cards
@@ -168,8 +171,7 @@ class ReportTests(unittest.TestCase):
             posts.append((n, body["body"]))
             comments[n].append({"user": {"id": health_cards.BOT_ID}, "body": body["body"],
                                 "issue_url": f"https://api.github.com/repos/{REPO}/issues/{n}"})
-        with patch.object(health_cards, "api", api), patch.object(health_cards, "write_json", write), \
-                patch.object(health_cards, "owner_login", lambda: "lead"):
+        with patch.object(health_cards, "api", api), patch.object(health_cards, "write_json", write):
             self.assertTrue(health_cards.card(REPO, "stall:385:t", "No progress on this pull request.", "Checked.",
                                               ["Stalled since: t"], on=385))
             self.assertFalse(health_cards.card(REPO, "stall:385:t", "No progress on this pull request.", "Checked.", on=385))
@@ -182,8 +184,8 @@ class ReportTests(unittest.TestCase):
         self.assertEqual(posts, [
             (385, "No progress on this pull request. Stalled since: t Tried: Checked.\n\n<!-- factory-health:v1:stall:385:t -->"),
             (84, "Autonomy gate failed: x. Tried: Checked.\n\n<!-- factory-health:v1:autonomy:x -->"),
-            (31, "@lead privacy check failed\n\nTried: Opened this PR.\n\n<!-- factory-health:v1:privacy:x -->"),
-            (31, "@lead privacy check failed\n\nTried: Opened this PR.\n\n<!-- factory-health:v1:privacy:y -->")])
+            (31, "privacy check failed\n\nTried: Opened this PR.\n\n<!-- factory-health:v1:privacy:x -->"),
+            (31, "privacy check failed\n\nTried: Opened this PR.\n\n<!-- factory-health:v1:privacy:y -->")])
 
     def test_guardrail_categories_cover_control_plane_paths_only(self):
         self.assertEqual(guardrail_report.categories([".github/workflows/ci.yml", "App/View.swift"]), "workflow configuration")

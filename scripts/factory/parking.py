@@ -1,4 +1,4 @@
-"""Verify a bot's parking notice against live state in the same repository."""
+"""Verify a bot's parking notice against live state in the same repository; revive reopened shelved ideas."""
 
 import re
 
@@ -8,11 +8,17 @@ from scripts.factory.watchdog import BOT_ID, COPILOT_ID, api, run, write_json
 
 PARKED = "factory:parked"
 STALLED = "factory:stalled"
+ROUND = re.compile(r"<!-- factory-ci-round:v1:([1-9]\d*):([a-f0-9]{40}):([1-9]\d*) -->")
 BOTS = {BOT_ID, COPILOT_ID}
 HOLDS = {PARKED, STALLED, "factory:blocked", "blocked", "factory:rejected"}
 REPAIR_PARK = re.compile(r"Parked: two repair requests did not fix this PR\.(?: Owner review needed\.)?\n\n"
                          r"<!-- factory-repair:parked:v1:([a-f0-9]{40}) -->")
 CONFLICT_NUDGE = re.compile(r"<!-- factory-watchdog:conflict:v1:([a-f0-9]{40}):([a-f0-9]{40}) -->\Z")
+# Shelved (owner 2026-12-22): closed as not planned + `shelved`, by the owner or coordinator only; reopening revives.
+SHELVED = "shelved"
+STALE = {SHELVED, PARKED, "plan:posted", "decision:made", "needs:decision", "factory:plan-failed", "design:needed",
+         "design:iterating", "design:approved"}
+RETIRED = "<!-- factory-retired:v1 -->"
 
 
 def _record(repo, number, comments):
@@ -140,7 +146,9 @@ def resume_pr(repo, item):
 def resume_stalled(repo, item):
     """Coordinator 2026-12-18 (lead-time lever 2): a bot stall clears itself once the PR's head is green on CI that
     finished after the stall (a newer green head, or a green re-run). #313 and #366 waited 8.7 h and 3.0 h for a
-    hand. Owner-applied holds and factory:halt stay; the next red round never re-stalls (one stall per diagnosis)."""
+    hand. A head the factory never judged red (no round marker, not the diagnosed head) was pushed after the stall
+    and clears it at once, so its red CI gets repair again (#602 2026-12-23: c70b7ff sat stalled). Owner-applied
+    holds and factory:halt stay; the next red round never re-stalls (one stall per diagnosis)."""
     labels = {label["name"] for label in item["labels"]}
     if "pull_request" not in item or STALLED not in labels or "factory:halt" in labels:
         return None
@@ -161,8 +169,43 @@ def resume_stalled(repo, item):
             or STALLED not in live or "factory:halt" in live):
         return None
     head = pr["head"]["sha"]
-    if not diagnose.green(repo, head, since=stall["created_at"]):
+    comments = api(f"{path}/comments?per_page=100", paginate=True)
+    judged = {m[2] for c in comments if c["user"]["id"] == BOT_ID and c["created_at"] == c["updated_at"]
+              and (m := ROUND.fullmatch(c["body"])) and m[1] == str(number)}
+    judged |= {ask[0]} if (ask := diagnose.requested(comments)) else set()
+    if judged and head not in judged:
+        why = "is new since the stall"
+    elif diagnose.green(repo, head, since=stall["created_at"]):
+        why = "went green after the stall"
+    else:
         return None
     run("api", "--method", "DELETE", f"{path}/labels/factory%3Astalled")
-    write_json(f"{path}/comments", "POST", {"body": f"Unstalled: head {head[:7]} went green after the stall."})
+    write_json(f"{path}/comments", "POST", {"body": f"Unstalled: head {head[:7]} {why}."})
     return "unstalled"
+
+
+def retired(body):
+    """Earlier bot comment, collapsed; its plan header and markers no longer match any factory reader."""
+    old = body.replace("<!--", "<!-- retired").replace("Factory plan (v1)", "Factory plan (retired)")[:60000]
+    return ("Retired: this idea was shelved and reopened, so the factory plans it again from scratch.\n\n"
+            f"<details><summary>Earlier factory comment</summary>\n\n{old}\n\n</details>\n\n{RETIRED}")
+
+
+def revive(repo, issue, allowed):
+    """Open `shelved` idea an allowlisted login reopened: retire every earlier bot comment (plan, cards, receipts,
+    retry and park markers), drop stale labels, `shelved` last. Recovery then plans it fresh. Idempotent."""
+    n = issue["number"]
+    if "pull_request" in issue or issue["state"] != "open" or SHELVED not in {x["name"] for x in issue["labels"]}:
+        return
+    reopened = [e for e in api(f"repos/{repo}/issues/{n}/events?per_page=100", paginate=True)
+                if e.get("event") == "reopened"]
+    actor = (max(reopened, key=lambda e: (e["created_at"], e["id"])).get("actor") or {}).get("login", "") if reopened else ""
+    if actor.casefold() not in allowed:
+        print(f"::warning::#{n} is open and shelved, not reopened by an allowlisted login; left shelved.")
+        return
+    for c in api(f"repos/{repo}/issues/{n}/comments?per_page=100", paginate=True):
+        if (c.get("user") or {}).get("id") == BOT_ID and RETIRED not in c["body"]:
+            write_json(f"repos/{repo}/issues/comments/{int(c['id'])}", "PATCH", {"body": retired(c["body"])})
+    have = {x["name"] for x in issue["labels"]} & STALE
+    for name in [*sorted(have - {SHELVED}), SHELVED]:
+        run("api", "--method", "DELETE", f"repos/{repo}/issues/{n}/labels/{name.replace(':', '%3A')}", allowed=(0, 1))

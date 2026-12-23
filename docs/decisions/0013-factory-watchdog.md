@@ -25,7 +25,10 @@ manual dispatch, backup wakes. Backup = user-owned Copilot Automation
 (`<!-- factory-heartbeat:v1 -->`); that `issue_comment` run sweeps like
 cron. Off-minute cron kept as free fallback (scheduled runs currently dead).
 Only wake service = that heartbeat; no self-dispatch, duplicate watchdog
-sweep or external monitor. Missed-wake drill recovery bar: 25 h. Events
+sweep or external monitor. Missed-wake drill recovery bar: 25 h. Owner
+2026-12-23: daily docs canary, weekly iOS canary and #84 autonomy gate
+retired (gate never passed; coordinator writes as owner). Weekly drill kept,
+bot-log lines only. Events
 grant no authority: trusted `main` code and live state only, never run code or
 artifacts. Stopped controller cannot see its own silence until GitHub
 delivers another wake.
@@ -37,8 +40,8 @@ work awaiting owner decision, halted, parked, blocked (label or open native
 `blocked_by`), rejected, or planned and unassigned while the Copilot seat cap is
 full (coordinator relay 2026-12-15, #261/#264). Keep
 repair attempts, safety alerts and weekly digest separate. Decisions holds
-only owner decisions and incident cards (stall; autonomy-gate failure and
-privacy hit added later).
+only owner decisions and incident cards (stall; autonomy-gate failure, retired
+2026-12-23, and privacy hit added later).
 
 Each full sweep verifies Copilot finished on live head before marking a
 managed draft ready, then requests `gh pr merge --auto` per eligible ready
@@ -102,6 +105,20 @@ Parked issues: verify one unedited bot notice bound to current parking
 event (format in `AGENTS.md`). Remove only the parked label, once
 dependency completed or named decision answered. Skip halted issues; only
 the owner clears a halt.
+
+Shelved (owner 2026-12-22, coordinator relay: "close out issues that are
+parked that we don't plan on taking on … revive the idea down the line"):
+closed as not planned + `shelved` + one note `Shelved: <reason>. Revive:
+reopen this issue.`, by owner or coordinator only; factory never shelves.
+Planner dedupe refuses closed or `shelved` issues; assignment, design and
+recovery skip `shelved`. Revive: `repair plan` finds an open `shelved`
+issue whose latest `reopened` actor is allowlisted, rewrites each earlier
+bot comment as a collapsed "Retired" copy (plan header and markers
+neutralized, `factory-retired:v1`), drops `shelved`, `factory:parked`,
+`plan:posted`, `decision:made`, `needs:decision`, `factory:plan-failed`
+and design labels (`shelved` last), then recovery plans it in the same pass
+with a fresh retry budget. Other reopen: left shelved. Weekly digest counts
+shelved ideas.
 
 Planner: after 30 minutes without a plan, max two retries per issue
 revision, shared with invalid-output retries. Ideas with an open native

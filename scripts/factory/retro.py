@@ -12,7 +12,7 @@ import sys
 from urllib.parse import urlencode
 
 from . import guardrail_report, health_cards
-from .owner_identity import owner_login
+
 from .watchdog import BOT_ID, LOG, api, timestamp, write_json
 
 
@@ -101,7 +101,7 @@ def expiry_ask(repo, now):
         return
     write_json(f"repos/{repo}/issues", "POST", {
         "title": f"Renew the factory assignment token by {expiry}", "labels": ["needs:decision"],
-        "body": (f"@{owner_login()} The token the factory uses to assign Copilot expires on {expiry}. Copilot "
+        "body": (f"The token the factory uses to assign Copilot expires on {expiry}. Copilot "
                  "assignment stops after that. Renew it, replace the secret in the `factory-assign` environment, set the "
                  "`FACTORY_ASSIGNMENT_TOKEN_EXPIRES_ON` variable to the new date, then close this issue.\n\n"
                  f"{marker}")})
@@ -189,6 +189,12 @@ def digest(repo, number, now):
         lines.append(flow(repo))
     except (KeyError, ValueError, TypeError, RuntimeError, OSError, AttributeError):
         lines.append("PR flow unavailable.")
+    try:  # Owner 2026-12-22: shelved ideas are closed, not planned; a count, no ping.
+        shelved = [i for i in api(f"repos/{repo}/issues?state=closed&labels=shelved&per_page=100", paginate=True)
+                   if "pull_request" not in i]
+        lines.append(f"Shelved ideas: {len(shelved)}. Reopening one revives it.")
+    except (KeyError, ValueError, TypeError, RuntimeError, OSError):
+        lines.append("Shelved count unavailable.")
     lines += ["Review agent docs and README status against merged work. Batch updates in one PR.",
               f"Recorded assignment token expiry: {expiry}; the renewal ask opens {RENEW.days} days before."]
     if issue(repo, number) is not None:
