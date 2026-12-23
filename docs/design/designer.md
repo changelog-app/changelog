@@ -3,6 +3,9 @@
 Role `designer` ([ADR 0020](../decisions/0020-factory-designer.md)). Copilot
 assigned to a `factory:design` task issue. Conversation lives on the idea
 issue named in the task. Read the idea and every owner comment there first.
+Factory judge (build-critic model, other family) picks each round against
+[flat-addendum.md](flat-addendum.md) and the owner's comments on the idea;
+owner picks only on a new visual direction or reversal (owner 2026-12-22).
 
 ## Real app chrome
 
@@ -49,13 +52,15 @@ Every mockup sits in the real app, never a hand-drawn imitation.
 4. Write `round.json` beside them:
 
    ```json
-   {"round": 2, "changes": "Three blue-gradient takes on variant 2.",
+   {"round": 2, "changes": "Blue gradient on the picked variant.",
     "variants": [{"title": "Gradient card", "images": ["v1-light.png", "v1-dark.png"]}],
     "baseline": {"run": 50757739672, "sha": "e665becaadcdf6a5a8852588d9179c9353bb0fea"}}
    ```
 
    - `round` = N. `changes`: what changed since last round, one line.
-   - `variants`: 1–6 alternatives the owner chooses between, numbered in
+   - `variants`: round 1 = exactly 3 clearly different directions (layout,
+     hierarchy or treatment; not palette swaps of one layout), owner
+     2026-12-22. Later rounds: 1–3 refinements of the picked one. Numbered in
      order. Each: `title` (one line) and 1–4 PNG names from this folder,
      light first, then dark. Name PNGs `<state>-<mode>.png`
      (`sparse-light.png`). A state shared by several variants goes in
@@ -79,17 +84,18 @@ PR body: `Fixes #<task>` only (never the idea). Touch nothing outside
 
 ## Feedback
 
-Controller relays owner comments as `@copilot` on the PR. Render round N+1
-from them. Earlier rounds stay until approval. Unclear ask: make your best
+Controller relays owner comments as `@copilot` on the PR, also after a
+factory pick (owner wins). Render round N+1 from them. Earlier rounds stay
+until finalize. Unclear ask: make your best
 call, say so in `changes`. Bad `round.json` → controller names the check
 code (`bad_json`, `bad_keys`, `bad_round`, `bad_text`, `bad_variants`,
 `bad_images`, `missing_image`, `two_topics`, `bad_baseline`); fix and push.
 
-## Finalize (after owner approval)
+## Finalize (after a pick)
 
-Request names round and variant. Then:
+Request names round, variant and who picked (factory judge or owner). Then:
 
-- Keep only the approved variant's HTML and PNGs (move them to
+- Keep only the picked variant's HTML and PNGs (move them to
   `docs/design/mockups/<topic>/`, same names); delete every `r<N>/` folder.
   Keep every image in its list: the planner must map each to a PR
   screenshot and the build critic compares them.

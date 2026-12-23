@@ -85,6 +85,9 @@ struct CareWidgetProvider: TimelineProvider {
     do {
       let selection = try sources.selection()
       if selection?.mode == .practice { return CareWidgetEntry(date: .now, content: .emptyDemo) }
+      if let selection, selection.mode == .real, let member = selection.member {
+        if SyncPolicy.realDataEnabled { return try await refreshReal(selection, member: member) }
+      }
       guard let selected = selection, selected.mode == .membershipPractice else {
         let local = entry(isPreview: false)
         guard selection == (try sources.selection()) else {
@@ -106,11 +109,38 @@ struct CareWidgetProvider: TimelineProvider {
     } catch { return CareWidgetEntry(date: .now, content: .unavailable) }
   }
 
+  private func refreshReal(
+    _ selected: CareWidgetFile.Selection, member: CareWidgetFile.Member
+  ) async throws -> CareWidgetEntry {
+    let local = try read()
+    guard local?.practice != true else { return CareWidgetEntry(date: .now, content: .unavailable) }
+    guard let access = try? sources.access(), access.real == true, access.member == member,
+      let times = try? await sources.fetch(access.endpoint, access.key),
+      let remote = PracticeWidgetTimes.choose(
+        server: times, fallback: nil, hasPendingUploads: false),
+      remote.generatedAt > (local?.generatedAt ?? .distantPast),
+      remote.runningFeedStart != local?.runningFeedStart
+        || remote.lastFeedStart != local?.lastFeedStart
+        || remote.lastDiaper != local?.lastDiaper,
+      (try? sources.access()) == access, try read() == local, try sources.selection() == selected
+    else {
+      let latest = entry(isPreview: false)
+      guard try sources.selection() == selected else {
+        return CareWidgetEntry(date: .now, content: .unavailable)
+      }
+      return latest
+    }
+    let snapshot = WidgetSnapshot(
+      practiceRunningFeedStart: remote.runningFeedStart, lastFeedStart: remote.lastFeedStart,
+      lastDiaper: remote.lastDiaper, generatedAt: remote.generatedAt, practice: false)
+    return CareWidgetEntry(date: .now, content: .ready(snapshot))
+  }
+
   private func refreshPractice(
     _ selected: CareWidgetFile.Selection, member: CareWidgetFile.Member
   ) async throws -> (server: PracticeWidgetTimes?, local: CareWidgetFile.Fallback?)? {
     var local = try sources.fallback(member)
-    guard let access = try? sources.access(), member == access.member else {
+    guard let access = try? sources.access(), access.real != true, member == access.member else {
       return selected == (try sources.selection()) ? (nil, local) : nil
     }
 

@@ -25,11 +25,16 @@ module FactoryWorkflowInvariants
   AGENT_QA = ".github/workflows/agent-qa.yml"
   JUDGE = ".github/workflows/factory-qa-judge.lock.yml"
   DIAGNOSE = ".github/workflows/factory-diagnose.lock.yml"
+  PROJECT = ".github/workflows/factory-project.yml"
   GH_AW = [PLANNER, REVIEW, JUDGE, DIAGNOSE].freeze
   PIN = %r{\A[a-z0-9_-]+/[a-z0-9_.-]+(?:/[a-z0-9_-]+)*@[0-9a-f]{40}\z}i
   REQUIRED = %w[ci-core ci-ios].freeze
   MAIN = "github.ref == 'refs/heads/main'"
   TESTFLIGHT_VARS = %w[ASC_APP_ID SUPABASE_URL SUPABASE_PUBLISHABLE_KEY].freeze
+  # Owner 2026-12-22: the TestFlight job that gets a Mac builds the newest tested app commit on main. Only this pinned
+  # picker may name it (main push runs, reachable from main, same proof gate; doubt → github.sha).
+  TESTFLIGHT_PICK = 'python3 -I scripts/ci_paths.py latest | tee -a "$GITHUB_OUTPUT" >> "$GITHUB_STEP_SUMMARY"'
+  TESTFLIGHT_REF = "${{ steps.target.outputs.sha }}"
   APP_TOKEN = "actions/create-github-app-token"
   CI_GUARDS = [
     "!cancelled()", "always()",
@@ -54,6 +59,8 @@ module FactoryWorkflowInvariants
     "factory-models.yml" => {
       "resolve" => %w[factory COPILOT_GITHUB_TOKEN], "propose" => %w[factory-write FACTORY_APP_PRIVATE_KEY]
     },
+    # Owner 2026-12-22 (ADR 0021): Project sync; the App reads and writes only the org Project.
+    "factory-project.yml" => { "sync" => %w[factory-write FACTORY_APP_PRIVATE_KEY] },
     "factory-controller.yml" => {
       "assign" => %w[factory-assign GH_AW_AGENT_TOKEN], "repair" => %w[factory-assign GH_AW_AGENT_TOKEN],
       # Owner 2026-12-21 (ADR 0020): checkout-free relay assigns the designer and posts its `@copilot` rounds.
@@ -134,6 +141,12 @@ module FactoryWorkflowInvariants
     # Unguarded: missing settings must fail the upload step, never skip it (#338 outage).
     upload = steps.select { |s| s["run"] == "bash scripts/testflight-upload.sh" }
     raise ArgumentError, "missing unconditional TestFlight upload" unless upload.size == 1 && !upload.first.key?("if")
+    picked = steps.index { |s| s["with"].is_a?(Hash) && s["with"]["ref"] == TESTFLIGHT_REF }
+    if picked
+      pickers = steps.each_index.select { |i| steps[i]["id"] == "target" }
+      raise ArgumentError, "unpinned TestFlight commit picker" unless pickers.size == 1 && pickers.first < picked &&
+        steps[pickers.first]["run"] == TESTFLIGHT_PICK && (steps[pickers.first].keys - %w[name id env run]).empty?
+    end
     steps.each do |s|
       if s.equal?(upload.first)
         vars = s.fetch("env", {})
@@ -304,6 +317,7 @@ module FactoryWorkflowInvariants
           refs = ["main", "refs/heads/main"]
           refs << "${{ github.workflow_sha }}" unless branch_event || path == CONTROLLER
           refs << "${{ github.sha }}" if release
+          refs << TESTFLIGHT_REF if release && path == CI
           refs = ["${{ github.sha }}"] if path == SUPABASE
           refs.concat([nil, "${{ github.sha }}"]) if planner && env == "factory"
           # gh-aw may narrow its config checkout (sparse); that never changes the ref.
@@ -327,6 +341,12 @@ module FactoryWorkflowInvariants
           ceiling = %w[contents pull-requests workflows checks statuses]
           # Canary ideas and privacy reverts must come from the App so workflows wake (#153).
           ceiling += %w[issues] if path == CONTROLLER && %w[autonomy privacy-revert].include?(id)
+          # Owner 2026-12-22 (ADR 0021): Project sync = repository reads plus org Projects write, nothing else.
+          if path == PROJECT && id == "sync"
+            ceiling = %w[actions issues pull-requests organization-projects]
+            raise ArgumentError, "App token scope" unless options["permission-organization-projects"] == "write" &&
+              %w[actions issues pull-requests].all? { |k| [nil, "read"].include?(options["permission-#{k}"]) }
+          end
           raise ArgumentError, "App token scope" unless
             options["client-id"] == "${{ vars.FACTORY_APP_CLIENT_ID }}" &&
             (options.keys - %w[client-id private-key owner repositories] - ceiling.map { |k| "permission-#{k}" }).empty? &&

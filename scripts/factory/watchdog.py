@@ -9,6 +9,9 @@ import time
 
 
 BOT_ID = 41898282
+# Bot log (owner 2026-12-22: #147 Factory status retired). Closed #84 (the old autonomy gate) keeps machine-read lines:
+# gate verdicts, drill stages, daily flakes, Agent QA judge summaries, coordinator notes. Nothing there needs the owner.
+LOG = 84
 COPILOT_ID = 198982749
 DEPENDABOT_ID = 49699333
 

@@ -191,16 +191,19 @@
 
       func endedPracticeLogs() throws -> [EndedPracticeLog] {
         let id = try caller()
-        guard practice else { throw MembershipError.forbidden }
+        guard practice == !SyncPolicy.realDataEnabled else { throw MembershipError.forbidden }
         return hub.logs.compactMap { logID, log -> EndedPracticeLog? in
-          guard log.practice, log.members[id]?.status == .owner, let endedAt = log.endedAt
+          guard log.practice == practice, log.members[id]?.status == .owner,
+            let endedAt = log.endedAt
           else { return nil }
           return EndedPracticeLog(id: logID, endedAt: endedAt)
         }.sorted { $0.endedAt > $1.endedAt }
       }
 
       func deleteEndedPracticeLog(logID: UUID) throws {
-        guard practice, hub.logs[logID]?.ended == true else { throw MembershipError.forbidden }
+        guard practice == !SyncPolicy.realDataEnabled, hub.logs[logID]?.ended == true else {
+          throw MembershipError.forbidden
+        }
         try deleteLog(logID: logID)
       }
 

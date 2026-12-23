@@ -16,6 +16,7 @@ final class PracticeLiveSync {
   private var session: SyncSession?
   private var membership: CaregiverFlow.LiveMembership?
   private weak var flow: CaregiverFlow?
+  weak var store: QuickLogStore?
   @ObservationIgnored private var pass: Task<Void, Never>?
   @ObservationIgnored private var drain: Task<Void, Never>?
   @ObservationIgnored private var listener: Task<Void, Never>?
@@ -29,14 +30,18 @@ final class PracticeLiveSync {
   private let publish: Publisher
   typealias TimerProjection = ([CareEvent], CaregiverFlow.LiveMembership, UUID?) -> Void
   private let reconcileTimers: TimerProjection
+  typealias TimerResult = @MainActor (CareEvent, [CareEvent]) async -> FeedTimers.StartResult?
+  private let timerResult: TimerResult
 
   init(
     publish: @escaping Publisher = { _, _, _ in false },
     reconcileTimers: @escaping TimerProjection = { _, _, _ in },
+    timerResult: @escaping TimerResult = { _, _ in nil },
     makeTransport: @escaping (SyncScope, UUID) -> (any PracticeListeningTransport)?
   ) {
     self.publish = publish
     self.reconcileTimers = reconcileTimers
+    self.timerResult = timerResult
     self.makeTransport = makeTransport
   }
 
@@ -82,12 +87,19 @@ final class PracticeLiveSync {
       guard !Task.isCancelled, member == flow.liveMembership, drain == nil else { return nil }
       if let session { return self.flow === flow && membership == member ? session : nil }
     }
-    let scope = SyncScope(accountID: member.user, logID: member.log)
+    let scope = member.scope
     guard let transport = makeTransport(scope, member.join) else { return nil }
     let session = try SyncSession.live(
       journal: flow.practiceJournal(for: member), transport: transport, scope: scope,
       caregiverID: member.join)
     self.flow = flow
+    if !member.practice, let store {
+      guard store.journal === session.journal, store.session == nil else {
+        throw SyncSessionError.realDataBlocked
+      }
+      store.sharing = flow
+      store.live = self
+    }
     membership = member
     self.session = session
     self.transport = transport
@@ -109,6 +121,7 @@ final class PracticeLiveSync {
 
   func stop() async {
     let old = session
+    if store?.live === self { store?.resetLiveState() }
     session = nil
     membership = nil
     transport = nil
@@ -144,30 +157,12 @@ final class PracticeLiveSync {
 }
 
 extension PracticeLiveSync {
-  @discardableResult
-  func addPracticeEntry() async -> String? {
-    await appendPractice(.diaper(.wet))
+  func localSave() {
+    guard ready, membership?.practice == false else { return }
+    wake?.yield(())
   }
 
-  @discardableResult
-  func addPracticeTimer(_ kind: CareEvent.Kind) async -> String? {
-    switch kind {
-    case .nursingStart, .nursingStop, .stopUndone: await appendPractice(kind)
-    default: nil
-    }
-  }
-
-  static func practiceSaveMessage(for kind: CareEvent.Kind) -> String? {
-    switch kind {
-    case .diaper(.wet): "Wet diaper saved on this iPhone."
-    case .nursingStart: "Practice feed started."
-    case .nursingStop: "Practice feed stopped."
-    case .stopUndone: "Practice feed resumed."
-    default: nil
-    }
-  }
-
-  private func appendPractice(_ kind: CareEvent.Kind) async -> String? {
+  func appendPractice(_ kind: CareEvent.Kind) async -> String? {
     guard let session, current(session), !SyncPolicy.realDataEnabled else { return nil }
     let event = CareEvent(kind: kind, by: session.caregiverID)
     do {
@@ -178,7 +173,7 @@ extension PracticeLiveSync {
       await reload(session, localWrite: event)
       guard current(session) else { return nil }
       wake?.yield(())
-      return Self.practiceSaveMessage(for: kind)
+      return Self.practiceSaveMessage(for: kind, timer: await timerResult(event, entries))
     } catch {
       return current(session) ? "Couldn’t verify the practice entry on this iPhone." : nil
     }
@@ -208,7 +203,8 @@ extension PracticeLiveSync {
       guard current(session), !Task.isCancelled else { return }
       delayed?.cancel()
       do {
-        let result = try await session.synchronize()
+        let verified = membership?.practice == false ? store?.verifiedLiveIDs : nil
+        let result = try await session.synchronize(only: verified)
         if result.sharingEnded {
           await finishEndedMembership(session)
           continue
@@ -266,11 +262,12 @@ extension PracticeLiveSync {
   }
 
   private func checkCallback(_ session: SyncSession, scope: SyncScope) throws {
-    guard current(session), scope.accountID == membership?.user, scope.logID == membership?.log
+    guard current(session), scope == membership?.scope
     else { throw CancellationError() }
   }
 
   private func publishWidget(_ session: SyncSession) async throws -> Bool {
+    guard membership?.practice == true else { return false }
     let state = try await session.practiceWidgetState()
     guard current(session), !Task.isCancelled, let membership else { return false }
     return try publish(state.events, membership, state.hasPendingUploads)
@@ -298,16 +295,26 @@ extension PracticeLiveSync {
       let state = try await session.snapshot()
       let events = try await session.liveEvents()
       guard current(session), let membership else { return nil }
-      entries = events
-      let scoped = timerEvents(events, state: state)
-      let start = localWrite.flatMap { event in
-        scoped.contains(event) ? FeedTimerPlan.Projection.localStart(after: event, in: scoped) : nil
+      if !membership.practice {
+        let changed = entries != events || diagnostics == nil
+        entries = events
+        await store?.applyLive(events, state: state)
+        guard current(session), entries == events else { return nil }
+        if changed { reconcileTimers(timerEvents(events, state: state), membership, nil) }
+      } else {
+        entries = events
+        let scoped = timerEvents(events, state: state)
+        let start = localWrite.flatMap { event in
+          scoped.contains(event)
+            ? FeedTimerPlan.Projection.localStart(after: event, in: scoped) : nil
+        }
+        reconcileTimers(scoped, membership, start)
       }
-      reconcileTimers(scoped, membership, start)
       let awaitingListener = !subscribed && report.status == .synced
       if report.lastErrorCode == nil && (connectionError != nil || awaitingListener) {
         diagnostics = SyncDiagnostics(
-          lastSync: report.lastSync, pendingCount: report.pendingCount, heldCount: report.heldCount,
+          lastSync: report.lastSync, pendingCount: report.pendingCount,
+          localOnlyCount: report.localOnlyCount, heldCount: report.heldCount,
           integrityConflictCount: report.integrityConflictCount,
           lastErrorCode: connectionError?.rawValue,
           serverMaybePaused: connectionError == .unavailable,
@@ -334,14 +341,15 @@ extension PracticeLiveSync {
 extension PracticeLiveSync {
   enum FetchResult { case newData, noData, failed }
 
-  func fetch(flow: CaregiverFlow) async -> FetchResult {
+  func fetch(flow: CaregiverFlow, upload: Bool = false) async -> FetchResult {
     do {
       guard let member = flow.liveMembership, let session = try await connect(flow, member) else {
         return .noData
       }
       let before = try await session.liveEvents()
       let result = try await withTaskCancellationHandler {
-        try await session.synchronize(only: [])
+        try await session.synchronize(
+          only: upload && !member.practice ? store?.verifiedLiveIDs : [])
       } onCancel: {
         Task { @MainActor in
           if self.session === session, self.listener == nil { await self.stop() }
@@ -358,12 +366,12 @@ extension PracticeLiveSync {
         if error == SyncFailure.unauthorized.rawValue { flow.eligibleMembership = nil }
         return .failed
       }
-      let after = try await session.liveEvents()
-      guard current(session), !Task.isCancelled else { return .noData }
-      reconcileTimers(timerEvents(after, state: result), member, nil)
+      guard let after = await reload(session), current(session), !Task.isCancelled else {
+        return .noData
+      }
       let changed = try await publishWidget(session)
+      if !member.practice { await store?.publisher.finishPublication() }
       guard current(session), !Task.isCancelled else { return .noData }
-      entries = after
       return changed || before != after ? .newData : .noData
     } catch { return .failed }
   }

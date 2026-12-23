@@ -139,7 +139,7 @@ proof of enforcement.
 
 ### Journal sync (real entries disabled)
 
-- `SyncPolicy.realDataEnabled` is false. Only Debug launches with
+- `SyncPolicy.realDataEnabled` is false in Release. Only Debug launches with
   `-syncPractice fake` connect a separate practice journal to an in-memory
   transport ([owner choice A](https://github.com/changelog-app/changelog/issues/280#issuecomment-7751068927)).
   That demo never sends entries to the network or widget snapshot. In a
@@ -148,7 +148,11 @@ proof of enforcement.
   The signed-in account and log scope uploads, callbacks and catch-up.
   Diagnostics contains counts, times and error codes, never entries or tokens.
   Siri still uses the local journal.
-- A locked phone can read its practice enrollment and device binding after
+- [Real-journal QA](sync-rollout.md#real-journal-gate-524) uses isolated synthetic data.
+  Practice membership cannot start real sync. Require a completed receipt for
+  this account, log and enrollment. Keep pre-sharing removals in local history
+  and backups only. Sign-out clears checkpoints, not the receipt or exclusions.
+- A locked phone can read its enrollment and device binding after
   the first unlock. Both are excluded from backup. The binding stores IDs,
   not the APNs token. The separate practice snapshot binds its dates and pending-upload
   flag to the enrolled account, log and join. A different enrollment cannot reuse it.
@@ -175,11 +179,11 @@ proof of enforcement.
   channel identifiers and timer times. The start alert says “Timer started.”
   No sound, side, name, amount, kind or note travels in the payload. Someone
   looking at the Lock Screen or Dynamic Island may see elapsed time and the kind
-  from the local timer cache. Only enrolled practice nursing sessions upload
+  from the local timer cache. Only enrolled nursing sessions upload
   activity tokens. Pumping and private-journal timers keep their tokens on the phone.
 - `widget-summary` accepts a device secret instead of a user JWT. A copied
   key can read the last feed, last diaper, nursing start and summary update
-  times for one active practice membership. It cannot read entries or write.
+  times for one active membership. It cannot read entries or write.
   Keep the random 32-byte key in shared Keychain storage; register only its
   SHA-256 digest. Check membership on each read. Deleting the device revokes
   its key and push tokens. Never cache the response or log the credential.
@@ -198,7 +202,7 @@ proof of enforcement.
   entries already on a phone. Deleting the shared log also leaves those copies.
   Owner Off stops all devices and expires unused invites. The server retains the
   log and events until the owner deletes that log or their account. Only the
-  owner can list and delete ended practice logs. A failed request alone never
+  owner can list and delete ended logs in the selected scope. A failed request alone never
   proves access ended. Recheck membership under the same account before clearing it.
   Erase this iPhone affects only this phone, not earlier backups or exports.
 
@@ -207,11 +211,19 @@ proof of enforcement.
 Controller separates credentials by job. `assign`, `repair` and
 `design-relay` run on `main` and resolve `GH_AW_AGENT_TOKEN` in
 `factory-assign`; none checks out code. `design-relay` re-reads each input
-(bot design task, Copilot PR, owner comment, approval receipt) before it
-assigns the designer or posts `@copilot` (ADR 0020). Only `enable`,
+(bot design task, Copilot PR, owner comment, approval receipt, factory
+judge pick) before it assigns the designer or posts `@copilot` (ADR 0020).
+Judge pick only chooses among the round's variants; an injected round can
+steer the pick, never skip the build critic, CI or admission. `design`
+(no secret) holds `actions: write` only to dispatch the judge; `project`
+(no secret) only to dispatch `factory-project.yml`. Only `enable`,
 `autonomy` and `privacy-revert` mint App tokens using
 `FACTORY_APP_PRIVATE_KEY` in `factory-write`. None executes PR-head code.
 Merger gets no assignment token and skips PR writes if minting fails.
+`factory-project.yml` `sync` mints one too (ADR 0021): Actions, Issues and
+Pull requests read, Organization projects write. Runs `main` code on
+schedule or dispatch, writes only Project items, fields and views; values
+are dates, numbers, option IDs and digit text, validated before write.
 
 Owner PAT identity can wake Copilot; permissions exceed comment creation.
 Keep it out of reporting and merge jobs. Repair runs no PR code, posts only
@@ -224,7 +236,8 @@ Owner decision 2026-12-13 (option A): Copilot Automation `Factory heartbeat
 (user)` acts as owner daily (user-owned, owner's Copilot seat, requires actor
 write permission). Tools only `issue_read`, `add_issue_comment`,
 `update_issue_comment`; write scope repository; prompt: edit own marker
-comment on #147 only. It reads #147 comments = prompt-injection surface,
+comment on #147 only (closed 2026-12-22; factory no longer posts there). It
+reads #147 comments = prompt-injection surface,
 limited by repository interaction limit `collaborators_only` (expires
 2027-06-11; renew before). Worst case: owner-attributed comments on any repo
 issue or PR, including `@copilot` mentions that start Copilot work; no labels,
@@ -252,9 +265,10 @@ Issue-form headings and checkboxes show input shape, not proof of which UI
 created the issue. Assignment accepts only allowlisted authors; rechecks
 input hash, last edit and labels; decisions also need source plan and exact
 controller receipt (Actions bot, unedited, bound to plan + card). Only the
-controller writes receipts, after verified owner emoji on the #79 card or
-owner reply on #79 newer than card (bare reply only when one card waits).
-Free-text reply → quoted custom receipt (≤300 chars, no HTML comments);
+controller writes receipts, after verified owner emoji on the card or an
+owner reply on the same source issue newer than the card (owner 2026-12-22:
+cards live on the idea; #79 hub closed). Free-text reply → quoted custom
+receipt (≤1000 chars, no HTML comments);
 assign tells Copilot to follow the owner's words.
 Label or collapsed card alone cannot authorize. Reads and assignment not
 atomic: hold blocks next assignment, cannot cancel a started session.
@@ -277,7 +291,7 @@ larger blast radius; must be revocable.
 
 | Threat | Active control on `main` | Gap |
 | --- | --- | --- |
-| Prompt injection | [Planner](../.github/workflows/factory-planner.md) gates issue triggers by actor and author, with verified controller canary, CodeQL finding and Agent QA judge ideas and a bounded retry path. Planner disables GitHub and bash tools. Controller verifies decision receipts before assignment. | Allowlisted inputs and model output remain untrusted. A compromised account can still submit hostile input. |
+| Prompt injection | [Planner](../.github/workflows/factory-planner.md) gates issue triggers by actor and author, with verified controller CodeQL finding, red-main and Agent QA judge ideas and a bounded retry path. Planner disables GitHub and bash tools. Controller verifies decision receipts before assignment. | Allowlisted inputs and model output remain untrusted. A compromised account can still submit hostile input. |
 | Spoofed checks and agent-edited workflows | [Controller](../.github/workflows/factory-controller.yml) runs privileged jobs on `main` without executing PR code or consuming upstream artifacts. [CI](../.github/workflows/ci.yml) runs workflow syntax and invariant checks and rejects `pull_request_target`. The weekly digest lists merged guardrail changes. | PR code can weaken its own CI checks or emit a same-name Actions check. Actions App identity does not identify the workflow. Restricting environments to `main` would not protect secrets from a malicious workflow already merged there. |
 | Secrets and untrusted PRs | `ci-core` runs redacted Gitleaks over the tested commit's history (each PR branch in its own run; #338: an all-branch scan let one branch fail every run). PR CI jobs use read-only permissions and do not reference secrets. Controller separates credentials as described above. | These are properties of the checked-in workflows, not guarantees about GitHub settings or future PR changes. Gitleaks does not replace a privacy or scope gate. |
 | PII leaks | On pushes to `main`, the [controller](../.github/workflows/factory-controller.yml) runs the [privacy scan](../scripts/factory/privacy_scan.py). It checks added lines, touched paths and pushed commit messages against the denylist and checks author and committer emails for GitHub noreply addresses. It returns a hit flag without printing matches. | The privacy scan does not cover agent branches, PR diffs, issues or comments. No general PII detection. Content is public before the scan; a scan error does not trigger a revert. A revert restores the tree, not history, and cannot retract copies. |
@@ -288,9 +302,8 @@ larger blast radius; must be revocable.
 Controller opens or reuses a PR restoring the pre-push tree. It applies
 `factory:halt` and `factory:privacy` to the revert PR, not the whole
 factory. The [card helper](../scripts/factory/health_cards.py) posts one
-generic `privacy check failed` card per push in #79 unless the inbox is
-halted. The [status reporter](../scripts/factory/retro.py) shows a generic
-row for the open revert on the next #147 refresh. Owner reviews the revert.
+generic `privacy check failed` card per push on the revert PR, mentioning
+the owner, and labels it `needs:decision`. Owner reviews the revert.
 Only the owner clears `factory:halt`. No private notification channel is
 configured. Never include matched content in reports.
 
@@ -338,8 +351,10 @@ configured. Never include matched content in reports.
   in prompts, PR jobs, artifacts, command arguments or logs.
 - Signing and publishing: owner decision 2026-12-14. Only CI job
   `testflight` (main push, after `ci-ios`, env `testflight` main-only, iOS
-  runner, contents read) gets `ASC_KEY_ID`, `ASC_ISSUER_ID`, `ASC_KEY_P8`;
-  invariants pin that shape. PR code never gets signing credentials. Key =
+  runner, contents + actions read) gets `ASC_KEY_ID`, `ASC_ISSUER_ID`, `ASC_KEY_P8`;
+  invariants pin that shape. It builds its own SHA or the newest proven
+  `main` commit the pinned `ci_paths.py latest` step names (owner
+  2026-12-22); never a branch or PR ref. PR code never gets signing credentials. Key =
   Admin team key (cloud-managed certificates need Account Holder or Admin):
   can manage the whole team, so revoke on suspicion. `.p8` written mode 600
   under `RUNNER_TEMP`, deleted by trap and `always()` step; never in logs,

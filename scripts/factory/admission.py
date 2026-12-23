@@ -3,6 +3,7 @@
 from datetime import datetime, timedelta, timezone
 import json
 import os
+from pathlib import Path
 import re
 import subprocess
 import time
@@ -10,7 +11,7 @@ from urllib.parse import quote
 
 from scripts import ci_paths
 
-from . import design, review
+from . import design, guardrail_report, review, selffix
 from .owner_identity import is_owner
 from .watchdog import newest
 
@@ -68,6 +69,12 @@ def check_runs(head):
         raise ValueError("Incomplete check run pages")
     return newest(runs)
 
+def timer_red(head):
+    """#598: the optional ci-ios-timer really failed on `head` (it ran and went red). Unacquired (cancelled, #588) and
+    running captures never hold admission."""
+    return any(c["name"] == "ci-ios-timer" and c["app"]["id"] == 15368 and c["status"] == "completed"
+               and c["conclusion"] in {"failure", "timed_out", "action_required"} for c in check_runs(head))
+
 # Owner 2026-12-15: ci-ios skips on PRs and merge groups touching no app, test or build path (scripts/ci_paths.py).
 SKIPPABLE = {"ci-ios"}
 # Coordinator 2026-12-16: required ci-ios gates two macOS shards and fails when either does, starved or not.
@@ -100,13 +107,240 @@ def managed(p):
 # Same closing-line rule the build critic uses to find the plan (review.collect).
 FIXES = re.compile(r"(?im)^\s*(?:- )?(?:fix(?:es|ed)?|clos(?:e|es|ed)|resolv(?:e|es|ed)) +#([1-9]\d*)[. \t]*$")
 
+SHARED = re.compile(r"<!-- factory-ci-shared:v1:([1-9]\d*):([a-f0-9]{40}):([1-9]\d*) -->\Z")
+
+def refresh_shared(n, head):
+    """#552/#553 (coordinator 2026-12-23): `stop` held this head for `main`'s own failure (bot marker). Once that fix
+    idea closed as completed, update the branch once (expected head guards a racing push), so CI tests the fixed main;
+    a re-run would reuse the old merge commit. Not completed, already done, or the update refused → nothing."""
+    comments = api(f"issues/{n}/comments?per_page=100", pages=True)
+    def bot(c):
+        return (c.get("user") or {}).get("id") == 41898282 and c.get("created_at") == c.get("updated_at")
+    found = [m for c in comments if bot(c) and (m := SHARED.search(c["body"])) and int(m[1]) == n and m[2] == head]
+    done = f"<!-- factory-ci-refreshed:v1:{n}:{head} -->"
+    if not found or any(bot(c) and c["body"].endswith(done) for c in comments):
+        return False
+    idea = api(f"issues/{int(found[-1][3])}")
+    if idea.get("state") != "closed" or idea.get("state_reason") != "completed":
+        return False
+    try:
+        gh("api", "--method", "PUT", f"repos/{repo}/pulls/{n}/update-branch", "-f", f"expected_head_sha={head}")
+    except RuntimeError:
+        return False  # Conflict or moved head: conflict repair or the new head's CI takes over.
+    issue_write(f"repos/{repo}/issues/{n}/comments", "POST", {"body": (
+        f"`main`'s fix (#{int(found[-1][3])}) merged, so the factory updated this branch; CI runs again.\n\n{done}")})
+    return True
+
+def closing_refs(n):
+    links = json.loads(gh("pr", "view", str(n), "--repo", repo, "--json", "closingIssuesReferences"))
+    return {(i["repository"]["owner"]["login"] + "/" + i["repository"]["name"]).lower() + f"#{int(i['number'])}"
+            for i in links["closingIssuesReferences"]}
+
+def suffix_parts(body):
+    """Numbers on generated `- Part of #N` suffix lines: Copilot can't edit its suffix, so only `demote` writes them."""
+    return {int(m) for m in re.findall(r"(?m)^- Part of #([1-9]\d*)$", body.split(SUFFIX)[1])} if body.count(
+        SUFFIX) == 1 else set()
+
 def closing_mismatch(n, p):
     """#323's prose "once their blockers close: #292" closed #292 on merge (coordinator 2026-12-16). GitHub's
-    closing references must be exactly the explicit `Fixes #N` lines; a factory-only PR closes nothing."""
-    links = json.loads(gh("pr", "view", str(n), "--repo", repo, "--json", "closingIssuesReferences"))
-    closes = {(i["repository"]["owner"]["login"] + "/" + i["repository"]["name"]).lower() + f"#{int(i['number'])}"
-              for i in links["closingIssuesReferences"]}
-    return closes != {f"{repo.lower()}#{int(m)}" for m in FIXES.findall(p.get("body") or "")}
+    closing references must be exactly the explicit `Fixes #N` lines; a factory-only PR closes nothing. #613
+    (2026-12-23): a demoted suffix line may still carry Copilot's Development link until `demote` removes it; the
+    delivery gate holds that PR meanwhile."""
+    refs, body = closing_refs(n), p.get("body") or ""
+    fixes = {f"{repo.lower()}#{int(m)}" for m in FIXES.findall(body)}
+    parts = {f"{repo.lower()}#{m}" for m in suffix_parts(body)} if managed(p) else set()
+    return not fixes <= refs <= fixes | parts
+
+DEVICE_CHECKS = Path(".github/factory/device-checks.json")
+
+def device_issues():
+    """Ideas whose last proof is an owner device check (ADR 0022): a merge never closes them; a passed check does."""
+    try:
+        return {int(c["issue"]) for c in json.loads(DEVICE_CHECKS.read_text(encoding="utf-8"))["checks"]}
+    except FileNotFoundError:
+        return set()
+
+FINAL = "<!-- factory-delivery-final:v1:{} -->"
+EPOCH = datetime(1970, 1, 1, tzinfo=timezone.utc)
+
+def settled_at(head, rules, checks):
+    """When this head's required checks last completed, all green (the critic's final evidence: captures), else None."""
+    if red(checks) or not green(head, rules, checks):
+        return None
+    contexts = {r["context"] for r in rules}
+    return max((review.timestamp(c["completed_at"]) for c in check_runs(head)
+                if c["name"] in contexts and c.get("completed_at")), default=EPOCH)
+
+def delivery_gate(n, head, p, settled=lambda: EPOCH):
+    """Owner 2026-12-23 (coordinator relay): a merge may complete an idea only when a full critic review of this very
+    head reports it `complete` (`Delivery:`, source criteria verified, nothing cut). Live same-repo closing refs only.
+    No verdict for this head (new head after a complete one, e.g. a scope deletion) → one re-review; a verdict from
+    before `Delivery:` → one re-check; both wait at most review.WAIT. #631/#626 (coordinator 2026-12-23): a verdict
+    that holds an idea acts only on final evidence: it waits while required checks run, and if it predates their
+    green completion (judged before the captures existed) → one re-review of this head, same wait. Code may still
+    merge (fail-open): unconfirmed closers are demotable on Copilot PRs and held on local ones.
+    Returns (held, demotable, waiting)."""
+    prefix = f"{repo.lower()}#"
+    closes = sorted(int(r[len(prefix):]) for r in closing_refs(n) if r.startswith(prefix))
+    if not closes:
+        return [], [], False
+    comments = api(f"issues/{n}/comments?per_page=100", pages=True)
+    mine = [c for c in comments if (v := review.verdict(c)) and v[0] == head]
+    partial = any(review.bot(c) and c["body"] == review.PARTIAL_MARK.format(head) for c in comments)
+    report = review.delivery(mine[-1]["body"]) if mine else None
+    devices = device_issues()
+    if report is not None and not partial:
+        held = [m for m in closes if report.get(m) != "complete" or m in devices]
+        done = settled() if held else EPOCH
+        if done is None:
+            return closes, [], True  # CI first: its result and captures are the evidence.
+        judged = review.timestamp(mine[-1]["created_at"])
+        final = [review.timestamp(c["created_at"]) for c in comments if review.bot(c) and c["body"] == FINAL.format(head)]
+        if held and not final and judged < done:
+            issue_write(f"repos/{repo}/issues/{n}/comments", "POST", {"body": FINAL.format(head)})
+            review.request(repo, n, head, issue_write)
+            return closes, [], True
+        if held and final and judged < final[-1] and datetime.now(timezone.utc) - final[-1] < review.WAIT and not any(
+                review.bot(c) and review.FAILED.search(c["body"]) and head in c["body"]
+                and review.timestamp(c["created_at"]) >= final[-1] for c in comments):
+            return closes, [], True
+        return held, [m for m in held if report.get(m) in ("partial", "device", "complete")], False
+    asked = review.requested(comments)
+    recheck = f"<!-- factory-delivery-recheck:v1:{head} -->"
+    rechecked = [review.timestamp(c["created_at"]) for c in comments if review.bot(c) and c["body"] == recheck]
+    if not partial and (not mine and head not in asked or mine and not rechecked):
+        if mine:
+            issue_write(f"repos/{repo}/issues/{n}/comments", "POST", {"body": recheck})
+        review.request(repo, n, head, issue_write)
+        return closes, [], True
+    since = (rechecked[-1] if rechecked else None) if mine else asked.get(head)
+    gave_up = any(review.bot(c) and review.FAILED.search(c["body"]) and head in c["body"]
+                  and review.timestamp(c["created_at"]) >= since for c in comments) if since else True
+    if not partial and not gave_up and datetime.now(timezone.utc) - since < review.WAIT:
+        return closes, [], True
+    named, vague = review.partial(mine[-1]["body"]) if mine else (set(), False)
+    if not managed(p) or vague and not named:
+        return closes, [], False
+    return closes, [m for m in closes if m in named or not named], False
+
+SUFFIX = "<!-- START COPILOT CODING AGENT SUFFIX -->"
+CLOSER = r"(?i)\b(?:close[sd]?|fix(?:e[sd])?|resolve[sd]?)\b[ :`-]*#{}\b"
+
+LINKED = """query($owner:String!,$name:String!,$n:Int!){repository(owner:$owner,name:$name){pullRequest(number:$n){
+ id closingIssuesReferences(first:25,userLinkedOnly:true){nodes{id number repository{nameWithOwner}}}}}}"""
+UNLINK = ("mutation($issue:ID!,$pr:ID!){removeCloseIssueReferences(input:{issueId:$issue,pullRequestIds:[$pr]})"
+          "{issue{number}}}")
+LINK_NOTE = "<!-- factory-closing-link:v1:{}:{} -->"
+
+def unlink(n, numbers):
+    """#613, #612, #605 (2026-12-23): Copilot links the idea it was assigned under Development, and that link closes
+    it on merge whatever the body says. Remove only this PR's manual links to `numbers` with GitHub's
+    `removeCloseIssueReferences`; keyword links and other issues stay. False when GitHub refuses."""
+    owner, name = repo.split("/")
+    pr = json.loads(gh("api", "graphql", "-f", f"query={LINKED}", "-f", f"owner={owner}", "-f", f"name={name}",
+                       "-F", f"n={int(n)}"))["data"]["repository"]["pullRequest"]
+    for node in pr["closingIssuesReferences"]["nodes"]:
+        if node["repository"]["nameWithOwner"].lower() == repo.lower() and node["number"] in numbers:
+            try:
+                gh("api", "graphql", "-f", f"query={UNLINK}", "-f", f"issue={node['id']}", "-f", f"pr={pr['id']}",
+                   issue=True)
+            except RuntimeError:
+                return False
+    return True
+
+def demote(n, head, numbers):
+    """#587, #613 (coordinator 2026-12-23): Copilot can't edit the closing line it generates. For closers the delivery
+    gate may not complete, the App rewrites only those generated `- Fixes #N` suffix lines to `- Part of #N`, then
+    removes Copilot's Development link to each N. Done only once GitHub's closing refs drop them. Never adds a
+    closer or touches other text or links. Doubt (another closer in body or commits, body or head moved, not one
+    suffix line) changes nothing → False, hold stays visible. GitHub refused the unlink → one note per head, None."""
+    p = api(f"pulls/{n}")
+    body = p.get("body") or ""
+    if p["head"]["sha"] != head or body.count(SUFFIX) != 1:
+        return False
+    top, suffix = body.split(SUFFIX)
+    lines = suffix.split("\n")
+    messages = [c["commit"]["message"] for c in api(f"pulls/{n}/commits?per_page=100", pages=True)]
+    for m in numbers:
+        own = (f"- Fixes #{m}", f"- Part of #{m}")
+        if (sum(lines.count(x) for x in own) != 1 or re.search(CLOSER.format(m), top)
+                or any(re.search(CLOSER.format(m), x) for x in lines if x not in own)
+                or any(re.search(CLOSER.format(m), x) for x in messages)):
+            return False
+    new = top + SUFFIX + "\n".join(f"- Part of #{x[len('- Fixes #'):]}" if x in {f"- Fixes #{m}" for m in numbers}
+                                   else x for x in lines)
+    if new != body:
+        live = api(f"pulls/{n}")
+        if live["head"]["sha"] != head or (live.get("body") or "") != body:
+            return False
+        gh("api", "--method", "PATCH", f"repos/{repo}/pulls/{n}", "-f", f"body={new}")
+        if (api(f"pulls/{n}").get("body") or "") != new:
+            return False
+    refs = ", ".join(f"#{m}" for m in numbers)
+    unlinked = unlink(n, numbers)
+    if {f"{repo.lower()}#{m}" for m in numbers} & closing_refs(n):
+        if unlinked:
+            return False
+        marker = LINK_NOTE.format(head, ",".join(str(m) for m in numbers))
+        if not any((c.get("user") or {}).get("id") == 41898282 and marker in (c["body"] or "")
+                   for c in api(f"issues/{n}/comments?per_page=100", pages=True)):
+            issue_write(f"repos/{repo}/issues/{n}/comments", "POST", {"body": (
+                f"Still held: GitHub refused to remove this pull request's Development link to {refs}, which closes "
+                f"{'it' if len(numbers) == 1 else 'them'} on merge whatever the description says. Unlink it under "
+                f"Development; the factory re-checks on its next pass.\n\n{marker}")})
+        return None
+    issue_write(f"repos/{repo}/issues/{n}/comments", "POST", {"body": (
+        f"{refs} no longer {'closes' if len(numbers) == 1 else 'close'} on merge: the generated closing line reads "
+        "`Part of` and Copilot's Development link is removed. The factory review didn't confirm every acceptance "
+        "criterion on this head, or a device check verifies it after a TestFlight build. The idea stays open; "
+        "anything left becomes one follow-up idea after merge."
+        f"\n\n<!-- factory-closing-demoted:v1:{head}:{','.join(str(m) for m in numbers)} -->")})
+    return True
+
+BLOCKER = "<!-- factory-admission-blocker:v1:{}:{}:{} -->"
+STUCK = {
+    # #587 (2026-12-22): Copilot can't edit the closing line it generates at the end of its description.
+    "partial_delivery": "Still held: after the description round this pull request still completes {refs} on merge, "
+                        "and the factory review didn't confirm every acceptance criterion here. Copilot can't edit the "
+                        "closing line it generates, so a person needs to change it to `Part of` with what remains, or "
+                        "Copilot finishes the plan. The factory re-checks on its next pass.",
+    "batch_incomplete": "Still held: after the description round the description still doesn't name {refs}, batched "
+                        "into this task. Add a `Fixes` line for each finished idea or a `Part of` line with what "
+                        "remains. The factory re-checks on its next pass.",
+}
+
+def scope_note(n, head):
+    """One note per head on a self-fix PR held for files outside its idea's list (ADR 0024); nothing releases it but
+    a head inside the list."""
+    marker = selffix.SCOPE.format(head)
+    if not any((c.get("user") or {}).get("id") == 41898282 and marker in (c["body"] or "")
+               for c in api(f"issues/{n}/comments?per_page=100", pages=True)):
+        issue_write(f"repos/{repo}/issues/{n}/comments", "POST", {"body": (
+            f"Held at `{head[:7]}`: this self-fix changes files outside its idea's list. Keep the change inside "
+            f"that list, or a person takes it over.\n\n{marker}")})
+
+def blocker(n, head, code, numbers):
+    """Admission's last builder-fixable blocker, once per head and code: repair turns it into one body-only
+    `@copilot` round (owner credential). Still held after a Copilot session that followed that round: one visible
+    note, never a release (coordinator 2026-12-23). Repeated sweeps post nothing more."""
+    comments = api(f"issues/{n}/comments?per_page=100", pages=True)
+    body = BLOCKER.format(head, code, ",".join(str(int(x)) for x in numbers))
+    def mine(c):
+        return (c.get("user") or {}).get("id") == 41898282 and c["created_at"] == c["updated_at"]
+    if not any(mine(c) and c["body"] == body for c in comments):
+        issue_write(f"repos/{repo}/issues/{n}/comments", "POST", {"body": body})
+        return
+    asked = [c["created_at"] for c in comments if is_owner(c.get("user") or {})
+             and f"<!-- factory-blocker-fix:v1:{head}:{code} -->" in c["body"]]
+    stuck = f"<!-- factory-blocker-stuck:v1:{head}:{code} -->"
+    if not asked or any(mine(c) and c["body"].endswith(stuck) for c in comments):
+        return
+    timeline = api(f"issues/{n}/timeline?per_page=100", pages=True)
+    ended = [e for e in timeline if (e.get("performed_via_github_app") or {}).get("id") == ci_paths.COPILOT_APP
+             and e.get("event") in ci_paths.SESSION_ENDS and (e.get("created_at") or "") > asked[-1]]
+    if ended and not ci_paths.working(timeline):
+        refs = ", ".join(f"#{int(x)}" for x in numbers)
+        issue_write(f"repos/{repo}/issues/{n}/comments", "POST", {"body": f"{STUCK[code].format(refs=refs)}\n\n{stuck}"})
 
 PART = re.compile(r"(?im)^\s*(?:- )?part of +#([1-9]\d*)[. \t]*$")
 
@@ -115,7 +349,7 @@ def batch_gap(n, p):
     re-entered FIFO as a duplicate build (coordinator 2026-12-16). Every open idea batched into a linked host
     needs its own `Fixes #P` or `Part of #P` line. Partners mention the host, so its timeline lists them."""
     body = p.get("body") or ""
-    named = {int(m) for m in FIXES.findall(body) + PART.findall(body)}
+    named, missing = {int(m) for m in FIXES.findall(body) + PART.findall(body)}, set()
     for host in sorted(named):
         marker = f"Batched into #{host}'s Copilot task (factory).\n\n<!-- factory-batch:v1:{host} -->"
         for event in api(f"issues/{host}/timeline?per_page=100", pages=True):
@@ -128,8 +362,8 @@ def batch_gap(n, p):
                 continue
             if any(is_owner(c["user"]) and c["created_at"] == c["updated_at"] and c["body"] == marker
                    for c in api(f"issues/{int(source['number'])}/comments?per_page=100", pages=True)):
-                return True
-    return False
+                missing.add(int(source["number"]))
+    return sorted(missing)
 
 def local_idea(p):
     """Coordinator 2026-12-16: local idea PRs get the build critic. An allowlisted human's PR without Copilot whose
@@ -260,7 +494,7 @@ def withdrawn(n, q):
             raise RuntimeError("Auto-merge withdrawal not verified")
 
 # Coordinator 2026-12-16: "not acquired" costs no runner minutes. Re-queue every REQUEUE_GAP for REQUEUE_WINDOW per
-# head (was 3×, 30 min apart), then one notice; a #147 line every third re-queue.
+# head (was 3×, 30 min apart), then one notice; PR notes only (#147 retired 2026-12-22).
 REQUEUE_GAP = timedelta(minutes=5)
 REQUEUE_WINDOW = timedelta(hours=6)
 
@@ -307,16 +541,12 @@ def requeue_starved(p, group, removed_at, rules):
             notice = (f"Merge queue never got a runner for #{p['number']} at {head[:7]} in "
                       f"{REQUEUE_WINDOW.seconds // 3600} h of re-queues; re-queues stopped. A push starts a new window.")
             issue_write(f"repos/{repo}/issues/{p['number']}/comments", "POST", {"body": f"{notice}\n\n{stop}"})
-            issue_write(f"repos/{repo}/issues/147/comments", "POST", {"body": notice})
         return False
     if stamps and utcnow() - max(stamps) < REQUEUE_GAP:
         return "wait"
     count = f"re-queue {len(seen) + 1}"
     issue_write(f"repos/{repo}/issues/{p['number']}/comments", "POST", {"body": (
         f"A required merge queue job never got a runner. Re-queued ({count}).\n\n{marker}")})
-    if len(seen) % 3 == 0:
-        issue_write(f"repos/{repo}/issues/147/comments", "POST", {"body": (
-            f"Re-queued #{p['number']} at {head[:7]} ({count}): a required merge queue job never got a runner.")})
     return True
 
 def removal_gate(p, q, rules):
@@ -345,15 +575,44 @@ def removal_gate(p, q, rules):
         return None if requeue_timed_out(p, event["createdAt"]) else f"queue_timed_out:{p['head']['sha']}"
     if p["head"]["sha"] == nodes[1]["oid"] and reason == "failed_checks":
         retry = requeue_starved(p, group["oid"], event["createdAt"], rules)
+        if retry is False and requeue_infra(p, group["oid"], event["createdAt"]):
+            return None
         return None if retry is True else f"queue_{'starved' if retry == 'wait' else 'failed'}:{p['head']['sha']}"
     last = None if p["head"]["sha"] in {c["oid"] for c in nodes} else pushed(p)
     if last is None or last <= datetime.fromisoformat(event["createdAt"]):
         return "queue_unverified"
     return None
 
+def requeue_infra(p, group, removed_at):
+    """#472 (2026-12-20: parked after its merge group failed, merged 11 min after a hand re-queue): the group's CI run
+    failed only outside its tests (setup or upload step, lost runner, simulator host; guardrail_report.infra). Re-queue
+    once per head, one PR note; repair waits on the same marker. A test failure, or a second infra failure, holds."""
+    if not re.fullmatch(r"\d{4}-\d\d-\d\dT\d\d:\d\d:\d\dZ", removed_at or ""):
+        return False
+    runs = [r for r in api(f"actions/runs?head_sha={group}&event=merge_group&per_page=10")["workflow_runs"]
+            if r.get("path") == guardrail_report.CI]
+    def request(method, path, body=None):
+        if method != "GET":
+            raise ValueError("Read only")
+        return api(path)
+    if len(runs) != 1 or runs[0].get("conclusion") != "failure" or not guardrail_report.infra(request, runs[0]):
+        return False
+    head = p["head"]["sha"]
+    prefix = f"<!-- factory-requeue-infra:v1:{head}:"
+    marker = f"{prefix}{removed_at} -->"
+    seen = [c for c in api(f"issues/{p['number']}/comments?per_page=100", pages=True)
+            if c["user"]["id"] == 41898282 and prefix in (c["body"] or "")]
+    if any(marker in c["body"] for c in seen):
+        return True
+    if seen:
+        return False
+    note = f"Re-queued #{p['number']} at {head[:7]}: its merge group failed outside its tests (CI infra)."
+    issue_write(f"repos/{repo}/issues/{p['number']}/comments", "POST", {"body": f"{note}\n\n{marker}"})
+    return True
+
 def requeue_timed_out(p, removed_at):
     """Owner 2026-12-18 (#385: dropped at 04:13Z for `checks_timed_out`, its merge group went green after, then sat 4 h
-    and went DIRTY): a Mac wait outran the queue's check timeout. Re-queue once per head, one #147 line. True
+    and went DIRTY): a Mac wait outran the queue's check timeout. Re-queue once per head, one PR note. True
     re-enqueues (also for the same removal after a lost enqueue); False holds."""
     if not re.fullmatch(r"\d{4}-\d\d-\d\dT\d\d:\d\d:\d\dZ", removed_at or ""):
         return False
@@ -368,7 +627,6 @@ def requeue_timed_out(p, removed_at):
         return False
     note = f"Re-queued #{p['number']} at {head[:7]}: merge queue checks outran the queue's check timeout."
     issue_write(f"repos/{repo}/issues/{p['number']}/comments", "POST", {"body": f"{note}\n\n{marker}"})
-    issue_write(f"repos/{repo}/issues/147/comments", "POST", {"body": note})
     return True
 
 def issue_write(path, method, body):
@@ -563,6 +821,9 @@ def reconcile(n):
         if same(p, head) and not labels(p) & holds and blocked(p):
             reconcile_blocked(n, p)
         return
+    if verify(refresh_shared, n, head):
+        withdrawn(n, q)
+        return f"checks_waiting:{head}:{base}"
     for draft in ([True, False] if p["draft"] else [False]):
         rules = verify(queue_rules)
         checks = verify(required, n)
@@ -577,11 +838,17 @@ def reconcile(n):
         elif not reason:
             if verify(closing_mismatch, n, p):
                 reason = f"closing_mismatch:{head}:{base}"
-            elif verify(batch_gap, n, p):
+            elif missing := verify(batch_gap, n, p):
                 reason = f"batch_incomplete:{head}:{base}"
+                if managed(p):
+                    verify(blocker, n, head, "batch_incomplete", missing)
             elif held := verify(design.gate, api, p):
                 # Owner 2026-12-21 (ADR 0020): a designer docs PR waits for the owner's approval and the finalize push.
                 reason = f"{held}:{head}:{base}"
+            elif held := verify(selffix.scope, api, p):
+                # Owner-approved plan 2026-12-23 (ADR 0024): a self-fix PR stays inside its idea's files.
+                reason = f"{held}:{head}:{base}"
+                verify(scope_note, n, head)
             elif draft and not managed(p) or managed(p) and not verify(finished, n, p):
                 reason = f"session_waiting:{head}:{base}"
             else:
@@ -589,12 +856,24 @@ def reconcile(n):
                 # and any red CI share one Copilot round (repair). Reasons keep their order.
                 critic = managed(p) or verify(local_idea, p)
                 gate = verify(review_gate, n, head, p) if critic else None
-                if red(checks):
+                partial, demotable, waiting = verify(delivery_gate, n, head, p, lambda: verify(
+                    settled_at, head, rules, checks)) if critic and not gate else ([], [], 0)
+                if partial and managed(p) and not waiting:
+                    rest = [m for m in partial if m not in demotable]
+                    if demotable and verify(demote, n, head, demotable) is False:
+                        rest = partial  # None: GitHub kept the link; its own note, no Copilot round.
+                    if rest:
+                        verify(blocker, n, head, "partial_delivery", rest)
+                if red(checks) or critic and verify(timer_red, head):
                     reason = f"checks_failed:{head}:{base}"
                 elif critic and not verify(green, head, rules, checks):
                     reason = f"checks_waiting:{head}:{base}"
                 elif gate:
                     reason = f"{gate}:{head}:{base}"
+                elif waiting:
+                    reason = f"review_waiting:{head}:{base}"
+                elif partial:
+                    reason = f"partial_delivery:{head}:{base}"
                 elif q["mergeQueueEntry"] is None:
                     if critic:
                         link_screenshots(n, head)
@@ -655,7 +934,8 @@ def public_reason(row, reason):
         return reason
     codes = [f"{code}:{head}:{base}" for code in ("checks_failed", "checks_waiting", "session_waiting",
                                                   "review_waiting", "review_fix", "closing_mismatch",
-                                                  "batch_incomplete", "design_open", "design_scope")]
+                                                  "batch_incomplete", "partial_delivery", "design_open",
+                                                  "design_scope", "self_fix_scope")]
     return reason if reason in codes else "stale_revision"
 
 

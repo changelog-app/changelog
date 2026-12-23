@@ -2,6 +2,7 @@ import io
 import sys
 import textwrap
 import unittest
+import unittest.mock
 
 from scripts import xcfail
 
@@ -46,6 +47,65 @@ class FastFailTests(unittest.TestCase):
         self.assertEqual(code, 1)
         self.assertIn("Fast fail: QuickLogScreenshotTests.testSyntheticWidgets failed; this shard stopped.", log)
 
+    def test_each_failing_test_gets_its_last_assertion_file_and_line(self):
+        # Coordinator 2026-12-23: the repair note quoted "Fast fail: X failed" only; 6 of 21 red rounds repeated it.
+        root = "/Users/runner/work/changelog/changelog"
+        issue = (f"{root}/QuickLogUITests/AreaScreenshotTests.swift:{{}}: error: -[QuickLogUITests.QuickLogScreenshotTests "
+                 "testTimersNight] : {}")
+        with unittest.mock.patch.dict("os.environ", GITHUB_WORKSPACE=root):
+            code, log = self.run_fake(
+                2, issue.format(90, "first try"), CASE.format("testTimersNight", "failed"),
+                issue.format(107, "XCTAssertFalse failed - Stop stayed. Visible: Today · Stop · 1:02:03"),
+                CASE.format("testTimersNight", "failed"), "hang")
+            self.assertEqual(code, 1)
+            *_, note, fast = log.splitlines()
+            self.assertEqual(note, "::error file=QuickLogUITests/AreaScreenshotTests.swift,line=107,"
+                                   "title=QuickLogScreenshotTests.testTimersNight::XCTAssertFalse failed - Stop stayed. "
+                                   "Visible: Today · Stop · 1:02:03")
+            self.assertTrue(fast.startswith("::error::Fast fail: QuickLogScreenshotTests.testTimersNight"))
+            code, log = self.run_fake(2, issue.format(90, "flaky"), CASE.format("testTimersNight", "failed"),
+                                      CASE.format("testTimersNight", "passed"))
+            self.assertNotIn("::error", log)  # Its retry passed: no evidence; the (fake) xcodebuild's code stands.
+            self.assertEqual(code, 65)
+        swift_testing = "✘ Test bottleAmount() recorded an issue at QuickLogTests.swift:42:5: Expectation failed: 1 == 2"
+        code, log = self.run_fake(2, swift_testing, "✘ Test bottleAmount() failed after 0.1 seconds with 1 issue.")
+        self.assertEqual(code, 65)  # xcodebuild's own failure verdict.
+        self.assertIn("::error file=QuickLogTests.swift,line=42,title=bottleAmount::Expectation failed: 1 == 2", log)
+
+    def test_thrown_error_keeps_its_subtree_labels_and_parameterized_issues_parse(self):
+        # #585 run 51212354979: the note said "Could not place small" only; the subtree showed the widget's labels.
+        root = "/Users/runner/work/changelog/changelog"
+        thrown = [f"{root}/QuickLogUITests/WidgetScreenshotTests.swift:0: error: -[QuickLogUITests.WidgetScreenshotTests "
+                  'testSyntheticWidgets] : failed: caught error: "Could not place small: practice diaper time',
+                  "Attributes: Application, 0x111216580, pid: 6589, label: ' '", "Element subtree:",
+                  " →Application, 0x111216580, pid: 6589, label: ' '",
+                  "    Icon, 0x111217200, {{0.0, 0.0}, {0.0, 0.0}}, identifier: 'Maps', label: 'Maps'",
+                  "    Other, 0x1112c4dc0, {{44.3, 113.3}, {18.0, 18.0}}, label: 'Practice. Last feed, just now.'",
+                  "      StaticText, 0x1112c5040, {{65.3, 108.0}, {23.3, 28.3}}, label: 'just now'",
+                  "    Other, 0x1112c5180, {{108.7, 113.3}, {18.0, 18.0}}, label: 'Last diaper, just now.'",
+                  "      StaticText, 0x1112c5400, {{129.7, 108.0}, {23.3, 28.3}}, label: 'just now'",
+                  "Query chain:", " →Find: Application 'com.apple.springboard'", '" Visible: Today · Practice',
+                  "    t =   393.89s Tear Down",
+                  "Test Case '-[QuickLogUITests.WidgetScreenshotTests testSyntheticWidgets]' failed (394.452 seconds)."]
+        # #602 run 51221720242: a parameterized Swift Testing issue left only "exit code 65".
+        swift_testing = ("✘ Test referenceRowsFitRectangle(locale:xxLarge:) recorded an issue with 2 arguments locale → "
+                         '"en_US", xxLarge → true at NextFeedAccessoryFaceTests.swift:111:5: Expectation failed: '
+                         "size.width > 80 && size.width <= rectangle.width")
+        with unittest.mock.patch.dict("os.environ", GITHUB_WORKSPACE=root):
+            code, log = self.run_fake(2, swift_testing, *thrown)
+        self.assertEqual(code, 65)
+        self.assertIn("::error file=NextFeedAccessoryFaceTests.swift,line=111,title=referenceRowsFitRectangle::"
+                      "Expectation failed: size.width > 80 && size.width <= rectangle.width\n", log)
+        self.assertIn("::error file=QuickLogUITests/WidgetScreenshotTests.swift,line=0,title=WidgetScreenshotTests."
+                      'testSyntheticWidgets::failed: caught error: "Could not place small: practice diaper time Subtree: '
+                      "Practice. Last feed, just now. | just now | Last diaper, just now. Visible: Today · Practice\n", log)
+
+    def test_evidence_escapes_commands_and_bounds_the_message(self):
+        note = xcfail.evidence("A.test,b", "/elsewhere/X.swift", "7", "line1\nline2 100%" + "x" * 2000, root="/w")
+        self.assertTrue(note.startswith("::error file=X.swift,line=7,title=A.test%2Cb::line1%0Aline2 100%25x"))
+        self.assertEqual(note.count("\n"), 1)
+        self.assertLess(len(note), 1000)
+
     def test_stops_once_the_sibling_shard_failed(self):
         code, log = self.run_fake(2, CASE.format("testA", "passed"), "hang", check=lambda: True)
         self.assertEqual(code, 1)
@@ -74,9 +134,9 @@ class FastFailTests(unittest.TestCase):
         script = (Path(__file__).resolve().parents[1] / "scripts/ci-ios.sh").read_text()
         runs = [line for line in script.splitlines()
                 if 'xcodebuild "${build_args[@]}"' in line and "build-for-testing" not in line]
-        # Test shard unit then UI; screens' lock faces, PR area share, dark-AX, shared dark pass, contrast, widgets. Merge groups
-        # only compile.
-        self.assertEqual(len(runs), 8)
+        # Test shard unit then UI; screens' lock faces, PR area share, dark-AX, shared dark pass, contrast, widgets; touched
+        # tests first (run_first, coordinator 2026-12-23). Merge groups only compile.
+        self.assertEqual(len(runs), 9)
         for line in runs:
             self.assertIn('python3 -I "$xcfail" ', line)
         self.assertEqual(sum('"$xcfail" 1 ' in line for line in runs), 1)  # Unretried: widgets.

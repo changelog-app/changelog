@@ -1,0 +1,53 @@
+name: Factory project
+# ADR 0021: private org Project sync. `update` = rows whose stage inputs changed since the last successful run,
+# dispatched by the controller's `project` job after a wake; `daily` = cron, or that job when cron is late: a full run
+# unless one already succeeded today (so never two); `full` = manual recovery, always runs. Never on push. Reads
+# issues, PRs and Actions with the factory App; writes only Project items, fields and views. Off unless
+# FACTORY_PROJECT_SYNC is `on`. One group: runs never overlap, and every run reads changes since the last success (not
+# its trigger), so a replaced pending run loses nothing.
+run-name: ${{ inputs.mode == 'update' && 'Project update' || 'Project full sync' }}
+on:
+  schedule:
+    - cron: '7 13 * * *'
+  workflow_dispatch:
+    inputs:
+      mode:
+        description: full = all open and recent rows, history and CI costs; update = changed rows only; daily = full once a day
+        type: choice
+        options: [full, update, daily]
+        default: full
+      cap:
+        description: Items to check in a full run (history backfills newest first)
+        required: false
+        default: '300'
+permissions: {}
+concurrency:
+  group: factory-project
+  cancel-in-progress: false
+jobs:
+  sync:
+    if: github.ref == 'refs/heads/main' && vars.FACTORY_PROJECT_SYNC == 'on'
+    environment: factory-write
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    permissions: {contents: read}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with: {ref: '${{ github.workflow_sha }}', persist-credentials: false}
+      - id: token
+        uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc # v3.4.0
+        with:
+          client-id: ${{ vars.FACTORY_APP_CLIENT_ID }}
+          private-key: ${{ secrets.FACTORY_APP_PRIVATE_KEY }}
+          owner: ${{ github.repository_owner }}
+          repositories: ${{ github.event.repository.name || '!' }}
+          permission-actions: read
+          permission-issues: read
+          permission-pull-requests: read
+          permission-organization-projects: write
+      - env:
+          GH_TOKEN: ${{ steps.token.outputs.token }}
+          GH_REPO: ${{ github.repository }}
+          FLOW_MODE: ${{ inputs.mode || 'daily' }}
+          FLOW_CAP: ${{ inputs.cap }}
+        run: python3 -m scripts.factory.project_sync

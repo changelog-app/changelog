@@ -65,7 +65,10 @@ struct PumpJournalTests {
       #expect(Summary(timeline: running).openNursing == nurse)
       #expect(Summary(timeline: running).openPump == pump)
       let end = Date()
-      let stops = try await reopened.stopObserved(nursingID: nurse.id, pumpID: pump.id, at: end)
+      let author = UUID()
+      let stops = try await reopened.stopObserved(
+        nursingID: nurse.id, pumpID: pump.id, at: end, author: author)
+      #expect(stops.map(\.by) == [author, author])
       #expect(stops.map(\.kind) == [.nursingStop(startID: nurse.id), .pumpStop(startID: pump.id)])
       let lines = try Data(contentsOf: url).split(separator: 0x0A)
       #expect(

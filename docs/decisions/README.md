@@ -26,3 +26,7 @@ For a new ADR, take the next number, name the file `NNNN-short-slug.md`, and add
 - [0018](0018-agent-qa.md): Agent QA
 - [0019](0019-journal-backup.md): Manual journal backup
 - [0020](0020-factory-designer.md): Factory designer
+- [0021](0021-factory-flow.md): Factory flow: Project and local dashboard
+- [0022](0022-owner-device-checks.md): Owner device checks
+- [0023](0023-delivery-check.md): Delivery check before an idea closes
+- [0024](0024-factory-self-fix.md): Factory self-fix pilot

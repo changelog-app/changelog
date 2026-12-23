@@ -3,6 +3,7 @@ import XCTest
 extension QATourTests {
   @MainActor
   func caregivers(at mode: Mode) {
+    realJournalSharing(at: mode)
     sharingStatus(at: mode)
     syncStatus(at: mode)
     if mode != .ax5 { sharingExits(at: mode) }
@@ -71,7 +72,10 @@ extension QATourTests {
   @MainActor
   private func syncStatus(at mode: Mode) {
     launchCaregivers(
-      mode, role: "owner", extra: ["-qaSyncOutage", "YES", "-qaSharingStatus", "failed"])
+      mode, role: "owner",
+      extra: [
+        "-qaSyncOutage", "YES", "-qaSharingStatus", "failed", "-qaPracticeTimer", "disabled",
+      ])
     let captureHome = mode != .ax5
     if captureHome { caregiverHome() }
     step("caregiver-sync-outage", flow: "caregivers") {
@@ -159,11 +163,16 @@ extension QATourTests {
       press(start)
       XCTAssertTrue(stop.waitForExistence(timeout: 10))
       XCTAssertFalse(start.exists)
+      let off =
+        "Live Activities are off for Changelog. "
+        + "Turn them on in Settings > Changelog to see the Lock Screen timer."
+      XCTAssertTrue(app.staticTexts["Practice feed started. \(off)"].waitForExistence(timeout: 5))
     }
     step("caregiver-practice-feed-stop", flow: "caregivers") {
       press(stop)
       XCTAssertTrue(undo.waitForExistence(timeout: 10))
       XCTAssertTrue(start.exists)
+      XCTAssertTrue(app.staticTexts["Practice feed stopped."].waitForExistence(timeout: 5))
     }
     step("caregiver-practice-feed-undo", flow: "caregivers") {
       press(undo)

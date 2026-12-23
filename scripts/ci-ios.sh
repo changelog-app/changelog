@@ -45,6 +45,7 @@ print(screens if sys.argv[2] == "screens" else test)' "${BASH_SOURCE[0]%/*}/ci_p
   bundles=()
   if [[ "$widgets" == true ]]; then bundles+=(WidgetFaces); fi
   if [[ "$1" == test || "$light_areas" != none ]]; then bundles+=(QuickLog); fi
+  if [[ -d "${RUNNER_TEMP:-}/QuickLogFirst.xcresult" ]]; then bundles+=(QuickLogFirst); fi
   if [[ "$dark_ax" == true ]]; then bundles+=(QuickLogDarkAX); fi
   if [[ "$dark_areas" != none ]]; then bundles+=(QuickLogDark); fi
   if [[ "$contrast" == true ]]; then bundles+=(QuickLogContrast); fi
@@ -91,6 +92,25 @@ pick_simulator() {
 
 # Fast fail (coordinator 2026-12-19): stop at a test's last failed attempt, or once the sibling shard failed.
 xcfail="$(dirname "${BASH_SOURCE[0]}")/xcfail.py"
+
+# Coordinator 2026-12-23 (red UI rounds failed ~38 min in): UI tests this PR adds or edits ($FIRST from
+# scripts/ci_paths.py, comma-separated ids) run right after the unit tests, in their own call; extract merges their
+# pages into the QuickLog pass. touched_first ALL|ONLY IDS...: ALL = FIRST minus IDS; ONLY = FIRST within IDS.
+touched_first() {
+  local mode="$1" id other hit
+  shift
+  for id in ${FIRST//,/ }; do
+    hit=false
+    for other in "$@"; do [[ "$id" != "$other" ]] || hit=true; done
+    if [[ ( "$mode" == ALL && "$hit" == false ) || ( "$mode" == ONLY && "$hit" == true ) ]]; then echo "$id"; fi
+  done
+}
+
+run_first() {
+  (( $# > 0 )) || return 0
+  python3 -I "$xcfail" 2 xcodebuild "${build_args[@]}" "${result_args[@]}" "${@/#/-only-testing:}" \
+    -resultBundlePath "$RUNNER_TEMP/QuickLogFirst.xcresult" test-without-building
+}
 
 run_shard() {
   local shard="$1"
@@ -141,8 +161,11 @@ run_shard() {
     # lines only). Unit tests already ran first in the one call, so the UI tests' simulator state is unchanged.
     python3 -I "$xcfail" 2 xcodebuild "${build_args[@]}" "${result_args[@]}" "${unit_tests[@]/#/-only-testing:}" \
       -resultBundlePath "$RUNNER_TEMP/QuickLogUnit.xcresult" test-without-building
-    local skips=("${unit_tests[@]}" "$dark_ax_test" "$contrast_test")
+    local skips=("${unit_tests[@]}" "$dark_ax_test" "$contrast_test") first=()
     while IFS= read -r name; do skips+=("QuickLogUITests/$name"); done < <(area_tests "$light_areas" skip)
+    while IFS= read -r name; do first+=("$name"); done < <(touched_first ALL "${skips[@]}")
+    run_first ${first[@]+"${first[@]}"}
+    skips+=(${first[@]+"${first[@]}"})
     python3 -I "$xcfail" 2 xcodebuild "${build_args[@]}" "${result_args[@]}" "${skips[@]/#/-skip-testing:}" \
       -skip-testing:QATour -resultBundlePath "$RUNNER_TEMP/QuickLog.xcresult" test-without-building
   fi
@@ -155,9 +178,15 @@ run_shard() {
       -resultBundlePath "$RUNNER_TEMP/WidgetFaces.xcresult" test-without-building
   fi
   if [[ "$shard" == screens && "$light_areas" != none ]]; then
-    while IFS= read -r name; do tests+=("-only-testing:QuickLogUITests/$name"); done < <(area_tests "$light_areas" light)
-    (( ${#tests[@]} > 0 ))
-    python3 -I "$xcfail" 2 xcodebuild "${build_args[@]}" "${result_args[@]}" "${tests[@]}" \
+    local light=() first=() rest=()
+    while IFS= read -r name; do light+=("QuickLogUITests/$name"); done < <(area_tests "$light_areas" light)
+    (( ${#light[@]} > 0 ))
+    while IFS= read -r name; do first+=("$name"); done < <(touched_first ONLY "${light[@]}")
+    while IFS= read -r name; do rest+=("$name"); done < <(FIRST="$(IFS=,; echo "${light[*]}")" touched_first ALL ${first[@]+"${first[@]}"})
+    # All touched: one QuickLog call, as before.
+    if (( ${#rest[@]} == 0 )); then rest=("${light[@]}") first=(); fi
+    run_first ${first[@]+"${first[@]}"}
+    python3 -I "$xcfail" 2 xcodebuild "${build_args[@]}" "${result_args[@]}" "${rest[@]/#/-only-testing:}" \
       -resultBundlePath "$RUNNER_TEMP/QuickLog.xcresult" test-without-building
   fi
   # Widgets need a warm simulator: first on a fresh one went red 3/3 (#491 runs 50612820157, 50615347890 x2: stale
@@ -205,6 +234,14 @@ extract() {
       "$manifest" > "$manifest.last"
     mv "$manifest.last" "$manifest"
   done
+  if [[ -d "$attachments-QuickLogFirst" ]]; then
+    mkdir -p "$attachments-QuickLog"
+    [[ -f "$attachments-QuickLog/manifest.json" ]] || echo '[]' > "$attachments-QuickLog/manifest.json"
+    find "$attachments-QuickLogFirst" -type f ! -name manifest.json -exec cp {} "$attachments-QuickLog/" \;
+    jq -s 'add' "$attachments-QuickLog/manifest.json" "$attachments-QuickLogFirst/manifest.json" \
+      > "$attachments-QuickLog/manifest.merged"
+    mv "$attachments-QuickLog/manifest.merged" "$attachments-QuickLog/manifest.json"
+  fi
   # Named sets, one file each in scripts/screenshot-sets/ (its area, mode → exact PNG names from that mode's test). Owner
   # 2026-12-18: merge-main conflicts hit this file and tests/test_ci_ios.py; a PR adding a set adds one file only.
   local registry

@@ -4,6 +4,9 @@ skip:  pull_request / merge_group → `skip=true` only when no changed path is i
 proof: main push → `tested=true` (TestFlight may upload) when the merge group for this SHA passed ci-ios, or skipped it
        and nothing in TRIGGERS changed since the newest main ancestor whose ci-ios passed. `app=false` when this push
        changed nothing in APP: TestFlight skips (owner, #79 comment 7904776029: same binary as the last build).
+latest: TestFlight job on its Mac → `sha` = newest main push commit at or after this one that passes the same gate
+       (owner 2026-12-22: "by the time we get one, we should just upload the latest change"); `built` = run number
+       of an earlier job that already uploaded it (skip green), else empty. Doubt → this commit, upload.
 debounce: pull_request → hold the macOS shards on this cheap job (retro 2026-12-17: 878 Mac-min in 2 days went
        to PR runs a newer push cancelled). Wait QUIET, then while the PR's Copilot session still works, up to
        SESSION_CAP. A newer push cancels the run here, before any Mac. Then wait for this run's ci-core: failed →
@@ -21,6 +24,7 @@ tested: merge_group → `skip=true` also when the group's PR head passed its iOS
 Never exits non-zero: a failed job would count as a red CI round.
 """
 
+import base64
 from datetime import datetime, timezone
 import json
 import os
@@ -65,6 +69,7 @@ TIMER = ("App/FeedTimers.swift", "App/FeedTimerPlan.swift", "Shared/FeedTimerAtt
          "Widgets/FeedTimerLiveActivity.swift", "QATour/FeedTimerTour.swift", "scripts/capture-feed-timer.sh",
          "scripts/ocr-lines.swift")
 SETS = Path(__file__).resolve().parent / "screenshot-sets"
+ROOT = Path(__file__).resolve().parents[1]
 
 
 def hit(path, patterns):
@@ -85,13 +90,19 @@ def names(files):
     return [n for f in files for n in (f["filename"], f.get("previous_filename")) if n]
 
 
-def changed(base, head):
-    """Paths changed base...head, or None when GitHub can't say for sure."""
+def changed_files(base, head):
+    """Files changed base...head (with patches), or None when GitHub can't say for sure."""
     [page, *_] = gh(f"compare/{base}...{head}")
     files = page.get("files") or []
     if page.get("status") not in ("ahead", "identical") or len(files) >= COMPARE_CAP:
         return None
-    return names(files)
+    return files
+
+
+def changed(base, head):
+    """Paths changed base...head, or None when GitHub can't say for sure."""
+    files = changed_files(base, head)
+    return None if files is None else names(files)
 
 
 def registry():
@@ -119,8 +130,109 @@ def areas(paths, claims=None):
     return ",".join(sorted(found)) or "none"
 
 
-def widgets(paths):
-    return paths is None or any(hit(path, WIDGETS) for path in paths)
+# Owner 2026-12-23 (7 of 21 widget rounds 12-20..23: #531 #542 #553 listed app sources in project.yml, #494 changed
+# ci-core): these two count for widgets only through what reaches widget capture. A project.yml edit that only adds or
+# drops `.swift` list entries outside WIDGETS (tests pin every widget-target source into WIDGETS), or a ci.yml edit
+# inside jobs that never run widgets, is neutral. No patch, unreadable file or any other line → widgets run.
+WIDGET_JOBS = ("paths", "ci-ios-test", "ci-ios-screens", "ci-ios")
+LISTED = re.compile(r"[+-]\s+- (\S+\.swift)\s*")
+HUNK = re.compile(r"@@ -\d+(?:,\d+)? \+(\d+)(?:,\d+)? @@")
+
+
+def touched(patch):
+    """New-file line number at each added or removed line of a unified diff."""
+    out, new = [], 0
+    for line in patch.splitlines():
+        if match := HUNK.match(line):
+            new = int(match[1])
+        elif line.startswith("+"):
+            out.append(new)
+            new += 1
+        elif line.startswith("-"):
+            out.append(new)
+        elif not line.startswith("\\"):
+            new += 1
+    return out
+
+
+def jobs_by_line(text):
+    """{line number: job id} for ci.yml; workflow-wide lines (outside `jobs:`) map to None."""
+    job, in_jobs, out = None, False, {}
+    for number, line in enumerate(text.splitlines(), 1):
+        if line.startswith("jobs:"):
+            in_jobs, job = True, None
+        elif in_jobs and (match := re.fullmatch(r"  ([\w-]+):\s*", line)):
+            job = match[1]
+        elif line[:1] not in ("", " ", "#"):
+            in_jobs, job = False, None
+        out[number] = job
+    return out
+
+
+def neutral(file, read):
+    patch, name = file.get("patch"), file.get("filename")
+    if not patch or file.get("previous_filename") or file.get("status") not in ("modified", "changed"):
+        return False
+    lines = [line for line in patch.splitlines() if line[:1] in "+-" and not line.startswith(("+++", "---"))]
+    if name == "project.yml":
+        return all((m := LISTED.fullmatch(line)) and not hit(m[1], WIDGETS) for line in lines)
+    if name == ".github/workflows/ci.yml":
+        jobs = jobs_by_line(read(name))
+        return all(jobs.get(n) not in (None, *WIDGET_JOBS) for n in touched(patch))
+    return False
+
+
+# Coordinator 2026-12-23 (a red UI round failed ~38 min into its shard): UI tests the PR adds or edits run right after
+# the unit tests, in their own call, before the rest of their pass. Widget tests keep their warm-simulator slot.
+FIRST_MAX = 15
+TEST_FUNC = re.compile(r"\s*(?:@MainActor\s+)?func (test\w+)\(\)")
+TEST_TYPE = re.compile(r"\s*(?:final\s+)?(?:class|extension)\s+(\w+)")
+
+
+def first(files, root=ROOT):
+    """`QuickLogUITests/<Class>/<test>` ids of the test functions whose bodies the patch touches (every test of an added
+    file), comma-separated, at most FIRST_MAX. Doubt → "" (normal order)."""
+    found = []
+    for file in files or ():
+        name = file.get("filename") or ""
+        if (file.get("status") == "removed" or not re.fullmatch(r"QuickLogUITests/[\w+-]+\.swift", name)
+                or hit(name, WIDGETS)):
+            continue
+        lines = (root / name).read_text(encoding="utf-8").splitlines()
+        changed = None if file.get("status") == "added" else set(touched(file.get("patch") or ""))
+        kind, current, tests = None, None, []
+
+        def close(end):
+            if current and (changed is None or changed & set(range(current[1], end))):
+                tests.append(current[0])
+
+        for number, line in enumerate(lines, 1):
+            if match := TEST_TYPE.match(line):
+                close(number)
+                kind, current = match[1], None
+            elif kind and (match := TEST_FUNC.match(line)):
+                close(number)
+                current = (f"QuickLogUITests/{kind}/{match[1]}", number)
+        close(len(lines) + 1)
+        found += tests
+    return ",".join(list(dict.fromkeys(found))[:FIRST_MAX])
+
+
+def head_text(path):
+    blob = gh(f"contents/{path}?ref={os.environ['HEAD_SHA']}")[0]
+    return base64.b64decode(blob["content"]).decode("utf-8")
+
+
+def widgets(paths, files=(), read=head_text):
+    if paths is None:
+        return True
+    quiet, loud = set(), set()
+    for file in files:
+        try:
+            (quiet if neutral(file, read) else loud).add(file["filename"])
+        except (KeyError, OSError, TypeError, ValueError, IndexError, subprocess.SubprocessError):
+            loud.add(file.get("filename"))
+    return any(hit(path, WIDGETS) for path in paths if path not in quiet - loud)
 
 
 # Balance (coordinator 2026-12-19 step 3; #491 round 4 put 54 min of UI tests on ci-ios-test): on PR rounds these
@@ -138,11 +250,16 @@ def shares(selected, claims=None):
             ",".join(a for a in on if a in SCREENS_AREAS) or "none")
 
 
-def changed_paths():
+def files_changed():
     if os.environ["EVENT"] == "pull_request":
         files = [f for page in gh(f"pulls/{int(os.environ['PR_NUMBER'])}/files?per_page=100") for f in page]
-        return None if len(files) >= PR_FILES_CAP else names(files)
-    return changed(os.environ["BASE_SHA"], os.environ["HEAD_SHA"])
+        return None if len(files) >= PR_FILES_CAP else files
+    return changed_files(os.environ["BASE_SHA"], os.environ["HEAD_SHA"])
+
+
+def changed_paths():
+    files = files_changed()
+    return None if files is None else names(files)
 
 
 def skip(paths):
@@ -335,8 +452,8 @@ def tested_head(sha):
     return paths is not None and not touches(paths) and shards_passed(parents[1])
 
 
-def proof():
-    sha = os.environ["HEAD_SHA"]
+def proof(sha=None):
+    sha = sha or os.environ["HEAD_SHA"]
     groups = [r for page in gh(f"actions/workflows/ci.yml/runs?event=merge_group&head_sha={sha}&per_page=20")
               for r in page["workflow_runs"] if r["head_sha"] == sha]
     seen = [c for r in groups for c in ios(r["id"])]
@@ -355,21 +472,60 @@ def proof():
     return tested_head(sha)
 
 
-def shipped():
+def shipped(before=None, head=None):
     """Main push: BEFORE_SHA...HEAD_SHA changed a path in APP. Doubt → True (upload)."""
-    before = os.environ.get("BEFORE_SHA", "")
+    before = os.environ.get("BEFORE_SHA", "") if before is None else before
     if not re.fullmatch(r"[0-9a-f]{40}", before) or not before.strip("0"):
         return True
-    paths = changed(before, os.environ["HEAD_SHA"])
+    paths = changed(before, head or os.environ["HEAD_SHA"])
     return paths is None or any(hit(path, APP) for path in paths)
+
+
+UPLOADED = "TestFlight uploaded "  # ci.yml testflight: the step after a successful upload, named with its commit.
+
+
+def latest():
+    """(sha, built): newest main push commit ahead of HEAD_SHA with `proof` and an APP change since its first parent,
+    else HEAD_SHA; run number of a testflight job whose upload step for it passed, else "". Skip only on that proof."""
+    head = os.environ["HEAD_SHA"]
+    ahead = {c["sha"] for page in gh(f"compare/{head}...main") if page.get("status") == "ahead"
+             for c in page.get("commits") or []}
+    runs = [r for page in gh("actions/workflows/ci.yml/runs?event=push&branch=main&per_page=30")
+            for r in page["workflow_runs"] if r["event"] == "push" and r["head_branch"] == "main"]
+    target = head
+    for run in runs:  # Newest first.
+        if run["head_sha"] in ahead:
+            [commit, *_] = gh(f"commits/{run['head_sha']}")
+            if proof(run["head_sha"]) and shipped(commit["parents"][0]["sha"], run["head_sha"]):
+                target = run["head_sha"]
+                break
+    if not re.fullmatch(r"[0-9a-f]{40}", target):
+        raise ValueError("invalid commit")
+    for run in runs:
+        for page in gh(f"actions/runs/{int(run['id'])}/jobs?per_page=100"):
+            for job in page["jobs"]:
+                if job["name"] == "testflight" and any(step.get("name") == UPLOADED + target and
+                                                       step.get("conclusion") == "success" for step in job["steps"]):
+                    return target, str(int(run["run_number"]))
+    return target, ""
 
 
 def main(mode):
     if mode == "debounce":
         debounce()
         return
-    checks = {"tested": proof, "app": shipped} if mode == "proof" else {"paths": changed_paths}
-    doubt = {"tested": False, "app": True, "paths": None}
+    if mode == "latest":
+        try:
+            sha, built = latest()
+        except (KeyError, IndexError, OSError, TypeError, ValueError, subprocess.SubprocessError) as error:
+            print(f"::warning::TestFlight latest check failed ({type(error).__name__}); uploading this commit.",
+                  file=sys.stderr)
+            sha, built = os.environ["HEAD_SHA"], ""
+        print(f"sha={sha}")
+        print(f"built={built}")
+        return
+    checks = {"tested": proof, "app": shipped} if mode == "proof" else {"files": files_changed}
+    doubt = {"tested": False, "app": True, "files": None}
     values = {}
     for key, check in checks.items():
         try:
@@ -378,14 +534,21 @@ def main(mode):
             print(f"::warning::ci-ios {key} check failed ({type(error).__name__}); running ci-ios.", file=sys.stderr)
             values[key] = doubt[key]
     if mode != "proof":
-        paths = values.pop("paths")
+        files = values.pop("files")
+        paths = None if files is None else names(files)
         try:
             test, screens = shares(areas(paths))
         except (KeyError, OSError, TypeError, ValueError) as error:
             print(f"::warning::ci-ios area check failed ({type(error).__name__}); capturing all.", file=sys.stderr)
             test = screens = "all"
-        values = {"skip": skip(paths), "widgets": widgets(paths), "test_areas": test, "screens_areas": screens,
-                  "screens": widgets(paths) or screens != "none", "timer": paths is None or any(p in TIMER for p in paths)}
+        wide = widgets(paths, files or ())
+        try:
+            ahead = first(files)
+        except (KeyError, OSError, TypeError, ValueError, UnicodeDecodeError) as error:
+            print(f"::warning::ci-ios first-tests check failed ({type(error).__name__}); normal order.", file=sys.stderr)
+            ahead = ""
+        values = {"skip": skip(paths), "widgets": wide, "first": ahead, "test_areas": test, "screens_areas": screens,
+                  "screens": wide or screens != "none", "timer": paths is None or any(p in TIMER for p in paths)}
         if os.environ.get("EVENT") == "merge_group" and not values["skip"]:
             try:
                 if tested_head(os.environ["HEAD_SHA"]):

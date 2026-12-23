@@ -9,7 +9,7 @@ select gen_random_uuid() as account, gen_random_uuid() as other,
        gen_random_uuid() as first_phone, gen_random_uuid() as second_phone \gset
 insert into auth.users(id) values (:'account'), (:'other');
 insert into logs(id, owner_id, practice, created_at) values
-  (:'first_log', :'account', true, to_timestamp(1)), (:'second_log', :'other', true, to_timestamp(2));
+  (:'first_log', :'account', false, to_timestamp(1)), (:'second_log', :'other', true, to_timestamp(2));
 insert into members(log_id, user_id, caregiver_id, display_name, role, status) values
   (:'first_log', :'account', :'first_caregiver', 'First', 'owner', 'active'),
   (:'second_log', :'other', gen_random_uuid(), 'Second', 'owner', 'active');
@@ -45,16 +45,13 @@ update summary set updated_at = timestamptz '1970-01-01 00:01:05.987654+00', nur
 set local role service_role;
 select is((select to_jsonb(s) from read_widget_summary(sha256('first'::bytea)) s),
   '{"last_feed_at_ms":42,"last_diaper_at_ms":null,"nursing_since_ms":43,"updated_at_ms":65987}'::jsonb,
-  'only four times from the bound log; updated time in whole milliseconds');
+  'only four times from the bound real log; updated time in whole milliseconds');
 select is((select to_jsonb(s) from read_widget_summary(sha256('second'::bytea)) s),
   '{"last_feed_at_ms":null,"last_diaper_at_ms":null,"nursing_since_ms":null,"updated_at_ms":2000}'::jsonb,
   'another active device with no summary sees an empty log, not the first log');
 select is_empty($q$select * from read_widget_summary(sha256('unknown'::bytea))$q$, 'unknown key');
 reset role;
 
-update logs set practice = false where id = :'first_log';
-select is_empty($q$select * from read_widget_summary(sha256('first'::bytea))$q$, 'no real log in the practice trial');
-update logs set practice = true where id = :'first_log';
 update members set status = 'pending' where log_id = :'first_log';
 select is_empty($q$select * from read_widget_summary(sha256('first'::bytea))$q$,
                 'inactive membership denies an otherwise matching device and log');

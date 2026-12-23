@@ -7,6 +7,37 @@ import WidgetKit
 struct WidgetProviderTests {
   private let now = Date(timeIntervalSinceReferenceDate: 700_000_000)
 
+  #if DEBUG
+    @Test(arguments: [true, false])
+    func realMemberUsesNewerTimesOnlyWithRealKey(realKey: Bool) async throws {
+      try await SyncPolicy.$realDataOverride.withValue(true) {
+        let member = CareWidgetFile.Member(user: UUID(), log: UUID(), join: UUID())
+        var key = try widgetAccess(member)
+        key.real = realKey
+        let local = WidgetSnapshot(
+          summary: Core.Summary(events: [CareEvent(date: now, kind: .diaper(.wet))]),
+          generatedAt: now)
+        let sources = CareWidgetProvider.Sources(
+          selection: { .init(mode: .real, member: member) },
+          access: { [key] in key },
+          fallback: { _ in
+            Issue.record("Real widget opened practice fallback")
+            return nil
+          },
+          fetch: { [now] _, _ in
+            #expect(realKey)
+            return try Self.practiceReply(partnerDiaper: now + 60, failed: false)
+          })
+        let entry = await CareWidgetProvider(sources: sources, read: { local })
+          .refreshedEntry(isPreview: false)
+        let snapshot = try #require(entry.content.snapshot)
+        #expect(snapshot.practice == false)
+        #expect(snapshot.lastDiaper == (realKey ? now + 60 : now))
+        #expect(snapshot.lastDiaperKind == (realKey ? nil : .wet))
+      }
+    }
+  #endif
+
   @Test func quickLogOverridesEveryActionOutsideAvailableRealContent() throws {
     let practice = WidgetSnapshot(
       practiceRunningFeedStart: now, lastFeedStart: now, lastDiaper: nil, generatedAt: now)

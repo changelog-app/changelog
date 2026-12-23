@@ -77,6 +77,24 @@ class AssignmentTests(unittest.TestCase):
                 self.assertEqual(a.eligible(read, item, frozenset([OWNER["login"]])),
                                  None if change else {"role": "implementer", "plan": 11})
 
+    def test_factory_decided_authentication_idea_gets_the_sensitive_builder_and_never_batches(self):
+        # Owner 2026-12-22 23:50Z: an Authentication box no longer asks the owner; the factory decides it.
+        for box, role in ((None, "implementer"), ("Authentication or authorization", "implementer_sensitive")):
+            with self.subTest(box=box):
+                read, item, entries = fixture()
+                if box:
+                    item["body"] = FORM.replace(f"[ ] {box}", f"[x] {box}")
+                    entries[1]["body"] = "<!-- factory-input:v2:%s:%s -->" % revision(item)
+                    self.assertIsNone(a.batch_paths(read, item, {"role": "implementer", "plan": 11}))
+                self.assertEqual(a.eligible(read, item, frozenset([OWNER["login"]])), {"role": "implementer", "plan": 11})
+                read.update({"issues/1": item, "issues?state=open&per_page=100": [item],
+                             "pulls?state=open&per_page=100": []})
+                read.checks = {}
+                with patch.object(a, "Reads", return_value=read), \
+                        patch.object(a.subprocess, "check_output", return_value="model") as models:
+                    self.assertEqual(a.select(REPO, frozenset([OWNER["login"]]), 1)["role"], "implementer")
+                self.assertEqual(models.call_args.args[0][-1], role)
+
     def test_decision_needs_one_controller_receipt(self):
         def result(*extra, labels=()):
             read, item, entries = fixture(True)
@@ -194,34 +212,6 @@ class AssignmentTests(unittest.TestCase):
         ideas[1]["labels"].append({"name": a.UNBLOCKER})
         self.assertEqual(pick()["number"], 2)  # An unblocker keeps its place even when it overlaps.
 
-    def test_verified_canary_jumps_the_queue_and_may_take_one_seat_above_the_cap(self):
-        # #293: canary opened 00:00:57Z sat behind 5 ideas in FIFO; the gate's 2 h traversal was impossible.
-        from scripts.factory import canary as c
-        read, item, _ = fixture()
-        day = "2026-12-16"
-        bird = {"number": 3, "state": "open", "user": {"id": c.APP_ID, "login": c.APP_LOGIN, "type": "Bot"},
-                "assignees": [], "title": c.title(day), "body": c.body(day), "created_at": day + "T00:00:57Z",
-                "updated_at": day + "T00:00:57Z", "labels": [{"name": c.LABEL}, {"name": "plan:posted"}]}
-        busy = [issue(10 + k) | {"user": {"id": a.COPILOT}} for k in range(3)]
-        read.update({"issues/1": item, "issues/3": bird, "issues?state=open&per_page=100": [item, bird],
-                     "pulls?state=open&per_page=100": busy[:1]})
-        read.checks = {}
-        def pick(limit=2):
-            grant = a.select(REPO, frozenset([OWNER["login"]]), limit)
-            return grant and grant["number"]
-        with patch.object(a, "Reads", return_value=read), patch.object(a.subprocess, "check_output", return_value="model"), \
-                patch.object(a, "eligible", return_value={"role": "implementer"}):
-            self.assertEqual(pick(), 3)  # Newer than #1, still first.
-            read["pulls?state=open&per_page=100"] = busy[:2]
-            self.assertEqual(pick(), 3)  # Cap full: the canary takes seat 3 of 2.
-            read["pulls?state=open&per_page=100"] = busy
-            self.assertIsNone(pick())  # Only one extra seat.
-            read["pulls?state=open&per_page=100"] = busy[:1]
-            read["issues?state=open&per_page=100"] = [item, bird | {"user": OWNER}]
-            self.assertEqual(pick(), 1)  # Unverified "canary": plain FIFO, no extra seat.
-            read["pulls?state=open&per_page=100"] = busy[:2]
-            self.assertIsNone(pick())
-
     def test_small_ideas_sharing_a_file_batch_up_to_three_and_each_exclusion_holds(self):
         # Coordinator decision 2026-12-16: #302 + #306 (QA tour steps, test-only) are the first candidates.
         def setup(paths, risk=None, title=None):
@@ -255,8 +245,6 @@ class AssignmentTests(unittest.TestCase):
         for name, (read, grant) in excluded.items():
             with self.subTest(name):
                 self.assertNotIn("batch", pick(read, grant))
-        with self.subTest("canary"), patch.object(a, "canary_day", side_effect=lambda i: "2026-12-16" if i["number"] == 2 else None):
-            self.assertNotIn("batch", pick(setup({1: [tour], 2: [tour]})))
         with self.subTest("in flight"):
             read = setup({1: [tour], 2: [tour]})
             host = issue(9, "plan:posted") | {"assignees": [{"id": a.COPILOT}], "created_at": "2025-12-31"}

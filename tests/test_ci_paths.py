@@ -49,7 +49,8 @@ class CiPathsTests(unittest.TestCase):
             self.assertTrue(ci_paths.hit(path.rstrip("/") + "/x", ci_paths.APP) or ci_paths.hit(path, ci_paths.APP), path)
         steps = load_workflow(WORKFLOWS / "ci.yml")["jobs"]["testflight"]["steps"]
         scripts = {m for s in steps for m in re.findall(r"scripts/[\w./-]+", s.get("run", ""))}
-        self.assertEqual(scripts - set(ci_paths.APP), {"scripts/require-xcode.sh"})  # Checks the version only.
+        # require-xcode checks the version; ci_paths picks which commit to build (owner 2026-12-22). Neither ships.
+        self.assertEqual(scripts - set(ci_paths.APP), {"scripts/require-xcode.sh", "scripts/ci_paths.py"})
 
     def test_touches(self):
         for paths, hit in ((["docs/PRODUCT.md", "scripts/factory/admission.py", ".github/workflows/factory-controller.yml"], False),
@@ -89,8 +90,65 @@ class CiPathsTests(unittest.TestCase):
         self.assertEqual(skip({compare: [{"status": "ahead", "files": docs[0]}]}, **group), "skip=true")
         self.assertEqual(skip({compare: [{"status": "ahead", "files": docs[0] * 150}]}, **group), "skip=false")
         self.assertEqual(skip({compare: [{"status": "diverged", "files": docs[0]}]}, **group), "skip=false")
-        self.assertEqual(self.run_mode("skip", {}, **pr), ["skip=false", "widgets=true", "test_areas=FailedSave,LogSheets,Timers,Today", "screens_areas=Backup,DayLine,Practice,Settings,Timeline",
+        self.assertEqual(self.run_mode("skip", {}, **pr), ["skip=false", "widgets=true", "first=", "test_areas=FailedSave,LogSheets,Timers,Today", "screens_areas=Backup,DayLine,Practice,Settings,Timeline",
                                                           "screens=true", "timer=true"])  # API error.
+
+    def test_ui_tests_the_pr_adds_or_edits_run_first(self):
+        # Coordinator 2026-12-23: red UI rounds failed ~38 min into their shard.
+        import tempfile
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            (root / "QuickLogUITests").mkdir()
+            (root / "QuickLogUITests/RadialTodayTests.swift").write_text(
+                "import XCTest\n\nextension QuickLogScreenshotTests {\n  @MainActor\n  func testA() throws {\n    x()\n"
+                "  }\n\n  @MainActor\n  func testB() throws {\n    y()\n  }\n\n  private func helper() {}\n}\n")
+            (root / "QuickLogUITests/WidgetScreenshotTests.swift").write_text(
+                "final class WidgetScreenshotTests: XCTestCase {\n  func testSyntheticWidgets() {}\n}\n")
+            radial = {"filename": "QuickLogUITests/RadialTodayTests.swift", "status": "modified",
+                      "patch": "@@ -11,1 +11,1 @@\n-    z()\n+    y()"}
+            ids = "QuickLogUITests/QuickLogScreenshotTests/test"
+            self.assertEqual(ci_paths.first([radial], root), f"{ids}B")
+            self.assertEqual(ci_paths.first([radial | {"status": "added"}], root), f"{ids}A,{ids}B")
+            self.assertEqual(ci_paths.first([radial | {"patch": "@@ -2,1 +2,1 @@\n-a\n+b"}], root), "")
+            self.assertEqual(ci_paths.first([radial | {"status": "removed"}], root), "")
+            widget = {"filename": "QuickLogUITests/WidgetScreenshotTests.swift", "status": "added"}
+            self.assertEqual(ci_paths.first([widget], root), "")  # Widgets keep their warm-simulator slot.
+            self.assertEqual(ci_paths.first([{"filename": "App/X.swift", "status": "added"}, radial], root), f"{ids}B")
+            many = "extension QuickLogScreenshotTests {\n" + "".join(f"  func testT{i}() {{}}\n" for i in range(20)) + "}\n"
+            (root / "QuickLogUITests/Many.swift").write_text(many)
+            found = ci_paths.first([{"filename": "QuickLogUITests/Many.swift", "status": "added"}], root).split(",")
+            self.assertEqual(len(found), ci_paths.FIRST_MAX)
+        files = {"pulls/7/files": [[radial | {"filename": "QuickLogUITests/Missing.swift"}]]}
+        self.assertIn("first=", self.run_mode("skip", files, EVENT="pull_request", PR_NUMBER="7"))  # Doubt: normal order.
+
+    def test_project_and_ci_edits_reach_widgets_only_through_widget_parts(self):
+        # Owner 2026-12-23: 7 of 21 widget rounds came from source lists (#531 #542 #553) or ci-core (#494).
+        listed = ("@@ -175,6 +175,7 @@ targets:\n       - App/CaregiverFlow+Live.swift\n"
+                  "+      - App/CaregiverFlow+Status.swift\n       - App/CaregiverIdentity.swift")
+        project = {"filename": "project.yml", "status": "modified", "patch": listed}
+        self.assertFalse(ci_paths.widgets(["project.yml", "App/CaregiverFlow+Status.swift"], [project]))
+        self.assertTrue(ci_paths.widgets(["project.yml", "Widgets/CareWidget.swift"], [project]))
+        for patch in (listed.replace("App/CaregiverFlow+Status", "Shared/MinuteText"), None,
+                      '@@ -60,1 +60,1 @@\n-        SWIFT_VERSION: "6.0"\n+        SWIFT_VERSION: "6.1"'):
+            with self.subTest(patch=patch):
+                self.assertTrue(ci_paths.widgets(["project.yml"], [project | {"patch": patch}]))
+        text = (WORKFLOWS / "ci.yml").read_text()
+        lines = text.splitlines()
+        def at(job):
+            return lines.index(f"  {job}:") + 3
+        def ci(*at_lines):
+            return {"filename": ".github/workflows/ci.yml", "status": "modified",
+                    "patch": "\n".join(f"@@ -{n},1 +{n},1 @@\n-x\n+y" for n in at_lines)}
+        workflow = [".github/workflows/ci.yml"]
+        self.assertFalse(ci_paths.widgets(workflow, [ci(at("ci-core"), at("testflight"))], lambda _: text))
+        for n in (at("ci-ios-screens"), at("ci-ios-test"), at("paths"), 3):
+            with self.subTest(line=n):
+                self.assertTrue(ci_paths.widgets(workflow, [ci(at("ci-core"), n)], lambda _: text))
+        def unreadable(_):
+            raise ValueError
+        self.assertTrue(ci_paths.widgets(workflow, [ci(at("ci-core"))], unreadable))
+        files = {"pulls/7/files": [[project, {"filename": "App/CaregiverFlow+Status.swift", "status": "added"}]]}
+        self.assertIn("widgets=false", self.run_mode("skip", files, EVENT="pull_request", PR_NUMBER="7"))
 
     def test_pr_rounds_capture_changed_areas_and_widgets_only_for_widget_paths(self):
         # Owner test-time plan A (coordinator 2026-12-19): unclaimed app paths capture every area.
@@ -122,18 +180,18 @@ class CiPathsTests(unittest.TestCase):
         pr = {"EVENT": "pull_request", "PR_NUMBER": "7"}
         files = {"pulls/7/files": [[{"filename": "App/SettingsView.swift"}]]}
         # Balance (#491 round 4: 54 min of UI tests on ci-ios-test): SCREENS_AREAS run on ci-ios-screens.
-        self.assertEqual(self.run_mode("skip", files, **pr), ["skip=false", "widgets=false", "test_areas=none",
+        self.assertEqual(self.run_mode("skip", files, **pr), ["skip=false", "widgets=false", "first=", "test_areas=none",
                                                              "screens_areas=Backup,Settings", "screens=true", "timer=false"])
         self.assertEqual(ci_paths.shares("all"), ("FailedSave,LogSheets,Timers,Today",
                                                   "Backup,DayLine,Practice,Settings,Timeline"))
         self.assertEqual(ci_paths.shares("Today,Zoo,Timeline", {}), ("Today,Zoo", "Timeline"))
         self.assertEqual(ci_paths.shares("none"), ("none", "none"))
         with patch.object(ci_paths, "registry", side_effect=ValueError):
-            self.assertEqual(self.run_mode("skip", files, **pr), ["skip=false", "widgets=false", "test_areas=all",
+            self.assertEqual(self.run_mode("skip", files, **pr), ["skip=false", "widgets=false", "first=", "test_areas=all",
                                                                  "screens_areas=all", "screens=true", "timer=false"])
         # #288 feed-timer evidence: its own path-gated job.
         self.assertEqual(self.run_mode("skip", {"pulls/7/files": [[{"filename": "QATour/FeedTimerTour.swift"}]]}, **pr),
-                         ["skip=false", "widgets=false", "test_areas=none", "screens_areas=none", "screens=false",
+                         ["skip=false", "widgets=false", "first=", "test_areas=none", "screens_areas=none", "screens=false",
                           "timer=true"])
 
     def test_main_push_proof_accepts_a_skipped_group_only_without_trigger_changes_since_last_tested_main(self):
@@ -213,6 +271,39 @@ class CiPathsTests(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+    def test_testflight_builds_the_newest_tested_app_commit_and_skips_only_when_it_is_uploaded(self):
+        # Owner 2026-12-22: "by the time we get [a Mac], we should just upload the latest change we have".
+        own, app, docs, untested, side, old = "a" * 40, "b" * 40, "e" * 40, "c" * 40, "f" * 40, "9" * 40
+        def push(n, sha):
+            return {"id": n, "run_number": n, "head_sha": sha, "event": "push", "head_branch": "main"}
+        def uploaded(sha, conclusion="success"):
+            return [{"jobs": [{"name": "testflight", "steps": [
+                {"name": "Archive, cloud-sign and upload to TestFlight", "conclusion": conclusion},
+                {"name": ci_paths.UPLOADED + sha, "conclusion": conclusion}]}]}]
+        def responses(group="success", records=None):
+            records = records or {}
+            found = {f"compare/{own}...main": [{"status": "ahead", "commits": [{"sha": s} for s in (app, side, docs, untested)]}],
+                     "actions/workflows/ci.yml/runs?event=push&branch=main": [{"workflow_runs": [
+                         push(13, untested), push(12, docs), push(11, app), push(10, own), push(9, old)]}]}
+            for sha, run, conclusion in ((untested, 23, "failure"), (docs, 22, "success"), (app, 21, group)):
+                found[f"actions/workflows/ci.yml/runs?event=merge_group&head_sha={sha}"] = [{"workflow_runs": [
+                    {"id": run, "head_sha": sha}]}]
+                found[f"actions/runs/{run}/jobs"] = [{"jobs": [{"name": "ci-ios", "conclusion": conclusion}]}]
+                found[f"commits/{sha}"] = [{"parents": [{"sha": "d" * 40}, {"sha": side}]}]
+            found[f"compare/{'d' * 40}...{app}"] = [{"status": "ahead", "files": [{"filename": "App/a.swift"}]}]
+            found[f"compare/{'d' * 40}...{docs}"] = [{"status": "ahead", "files": [{"filename": "docs/a.md"}]}]
+            for n in (13, 12, 11, 10, 9):
+                found[f"actions/runs/{n}/jobs"] = records.get(n, [{"jobs": [{"name": "proof", "steps": []}]}])
+            return found
+        latest = lambda **k: self.run_mode("latest", responses(**k), HEAD_SHA=own)  # noqa: E731
+        self.assertEqual(latest(), [f"sha={app}", "built="])  # Past the docs push and the untested one.
+        self.assertEqual(latest(records={9: uploaded(app)}), [f"sha={app}", "built=9"])  # Superseded: skip green.
+        self.assertEqual(latest(records={9: uploaded(app, "failure")}), [f"sha={app}", "built="])
+        self.assertEqual(latest(records={9: uploaded(own)}), [f"sha={app}", "built="])  # Older upload: newer app wins.
+        self.assertEqual(latest(group="failure"), [f"sha={own}", "built="])  # Nothing newer passed the gate.
+        self.assertEqual(latest(group="failure", records={12: uploaded(own)}), [f"sha={own}", "built=12"])
+        self.assertEqual(self.run_mode("latest", {}, HEAD_SHA=own), [f"sha={own}", "built="])  # Doubt: upload own.
 
 
 class DebounceTests(unittest.TestCase):

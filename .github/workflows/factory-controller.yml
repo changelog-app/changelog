@@ -86,7 +86,7 @@ jobs:
     permissions: {contents: read, issues: write}
     outputs:
       proceed: ${{ steps.drill.outputs.proceed }}
-      # Sweep = backup wake (cron or owner heartbeat comment on #147) or manual dispatch. Defined once in autonomy.py.
+      # Sweep = backup wake (cron or owner heartbeat comment on closed #147) or manual dispatch. Defined once in autonomy.py.
       sweep: ${{ steps.drill.outputs.sweep }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -572,6 +572,8 @@ jobs:
           STOPS = {"factory:halt", "factory:parked", "needs:decision", "factory:major-pending",
                    "factory:rejected", "factory:blocked", "blocked", "factory:stalled"}
           FAILED = {"failure", "timed_out", "action_required"}
+          # #598: a real ci-ios-timer red (unacquired stays non-blocking, #588) gets the same round as the shards.
+          REPAIRED = ("ci-core", "ci-ios-test", "ci-ios-screens", "ci-ios-timer")
           TIMEOUT = "has exceeded the maximum execution time"
           PROBLEM = "merge conflict or failed required checks"  # Pre-2026-12-16 nudges; still counted.
           CHECKS = "failed required checks"
@@ -583,7 +585,7 @@ jobs:
           QUERY = """query($owner:String!,$name:String!,$number:Int!){repository(owner:$owner,name:$name){
            pullRequest(number:$number){headRefOid mergeQueueEntry{id} autoMergeRequest{enabledAt}
            timelineItems(last:1,itemTypes:[ADDED_TO_MERGE_QUEUE_EVENT,REMOVED_FROM_MERGE_QUEUE_EVENT]){
-           nodes{__typename ... on RemovedFromMergeQueueEvent{reason actor{login ... on Bot{databaseId}}
+           nodes{__typename ... on RemovedFromMergeQueueEvent{reason createdAt actor{login ... on Bot{databaseId}}
            beforeCommit{oid parents(first:3){nodes{oid}}}}}}}}}"""
 
 
@@ -662,10 +664,10 @@ jobs:
 
 
           def detail(repo, head, sent):
-              """Failed required jobs and their first failure annotations, so Copilot starts from the real error (#253)."""
+              """Failed jobs and their first failure annotations, so Copilot starts from the real error (#253)."""
               runs = timeouts(repo, head_runs(repo, head))
               # The required ci-ios gate only mirrors its shards; name the shard that failed (coordinator 2026-12-16).
-              failed = sorted((r for r in runs if r["app"]["id"] == 15368 and r["name"] in ("ci-core", "ci-ios-test", "ci-ios-screens")
+              failed = sorted((r for r in runs if r["app"]["id"] == 15368 and r["name"] in REPAIRED
                                and r["status"] == "completed" and r["conclusion"] in FAILED), key=lambda r: r["name"])
               lines = [f"Failed: {', '.join(r['name'] for r in failed)}."] if failed else []
               for r in failed:
@@ -673,8 +675,14 @@ jobs:
                       if note.get("annotation_level") != "failure" or len(lines) > 5:
                           continue
                       path = re.sub(r"[^A-Za-z0-9/._-]", "", str(note.get("path") or ""))[:150]
-                      text = " ".join(re.sub(r"[@`<>]", " ", str(note.get("message") or "")).split())[:200]
+                      # 700: the assertion plus the labels on screen (xcfail.py, EvidenceTestCase; coordinator 2026-12-23).
+                      text = " ".join(re.sub(r"[@`<>]", " ", str(note.get("message") or "")).split())[:700]
                       lines.append(f"- {r['name']} {path}:{int(note.get('start_line') or 0)}: {text}")
+              # Failure screenshot and UI tree ride the shard's `ci-ios-failure` artifact.
+              run_ids = {m[1] for r in failed if r["name"] in ("ci-ios-test", "ci-ios-screens") and (m := re.fullmatch(
+                  rf"https://github\.com/{re.escape(repo)}/actions/runs/([1-9]\d*)/job/[1-9]\d*", str(r.get("details_url") or "")))}
+              lines += [f"Screenshot and UI tree at failure: artifact ci-ios-failure in https://github.com/{repo}/actions/runs/{n}"
+                        for n in sorted(run_ids)]
               if sent:
                   lines.append("The previous attempt did not fix this failure.")
               return "\n\n" + "\n".join(lines) if lines else ""
@@ -699,7 +707,7 @@ jobs:
 
 
           def park(issue, head):
-              # Two red-CI nudges spent: park so the slot frees. #147 row only; unparks when green and clean.
+              # Two red-CI nudges spent: park so the slot frees. Unparks when green and clean.
               run("api", "--method", "POST", issue + "/labels", "-f", "labels[]=factory:parked")
               run("api", "--method", "POST", issue + "/comments", "-f",
                   f"body=Parked: two repair requests did not fix this PR.\n\n"
@@ -745,6 +753,13 @@ jobs:
                   return "clear"
               if event["reason"].lower() != "failed_checks":
                   return "wait"
+              # Admission judges a removal first: starved or CI infra re-queues once (#472, its PR marker).
+              removed = event.get("createdAt")
+              when = stamp(removed) if removed else None
+              if when and (datetime.now(timezone.utc) - when < timedelta(minutes=10) or any(
+                      c["user"]["id"] == 41898282 and f"<!-- factory-requeue-infra:v1:{head}:{removed} -->" in (c["body"] or "")
+                      for c in api(f"repos/{repo}/issues/{n}/comments?per_page=100", paginate=True))):
+                  return "wait"
               group = [r for page in api_pages(f"repos/{repo}/commits/{event['beforeCommit']['oid']}/check-runs"
                                                "?filter=latest&per_page=100")
                        for r in page["check_runs"] if r["name"] in ("ci-core", "ci-ios-test", "ci-ios-screens") and r["app"]["id"] == 15368]
@@ -771,7 +786,7 @@ jobs:
                   return QUEUE
               if state == "clear" and any(
                   (r := latest.get((name, 15368))) and r["status"] == "completed" and r["conclusion"] in FAILED
-                  for name in ("ci-core", "ci-ios-test", "ci-ios-screens")
+                  for name in REPAIRED
               ):
                   return CHECKS
               return None
@@ -848,6 +863,34 @@ jobs:
                       f"<!-- factory-diagnose-fix:v1:{head} -->")
 
 
+          BLOCKER = re.compile(r"<!-- factory-admission-blocker:v1:([a-f0-9]{40}):(partial_delivery|batch_incomplete):"
+                               r"((?:[1-9]\d*,)*[1-9]\d*) -->")
+          BLOCKER_ASK = {
+              "partial_delivery": "The factory review didn't confirm that this pull request delivers every acceptance "
+                                  "criterion of the accepted plan for {refs}, but its description still closes it.",
+              "batch_incomplete": "This pull request's Copilot task also covers batched ideas its description doesn't "
+                                  "name: {refs}.",
+          }
+
+
+          def blocker_fix(comments, head, owner):
+              """One body-only `@copilot` round per head and code for admission's last builder-fixable blocker (bot
+              marker; coordinator 2026-12-23). The builder matches the delivered scope to each accepted plan."""
+              found = [m for c in comments if c["user"]["id"] == 41898282 and c["created_at"] == c["updated_at"]
+                       and (m := BLOCKER.fullmatch(c["body"])) and m[1] == head]
+              if not found:
+                  return None
+              code, numbers = found[-1][2], found[-1][3].split(",")
+              marker = f"<!-- factory-blocker-fix:v1:{head}:{code} -->"
+              if any(c["user"]["id"] == owner and marker in c["body"] for c in comments):
+                  return None
+              refs = ", ".join(f"#{int(x)}" for x in numbers)
+              return (f"@copilot {BLOCKER_ASK[code].format(refs=refs)} Compare what this pull request delivers with each "
+                      "accepted plan's acceptance criteria: `Fixes #N` only if every criterion is delivered, otherwise "
+                      "`Part of #N` with what remains. Edit the description only; no commits for this."
+                      f"\n\n{marker}")
+
+
           def diagnosing(comments, head):
               return any(c["user"]["id"] == 41898282 and c["body"] == f"<!-- factory-diagnose-requested:v1:{head} -->"
                          for c in comments)
@@ -870,7 +913,8 @@ jobs:
 
 
           def repair(pr, repo, allowed, owner, token, held=None):
-              """held: `stop` classed this head's red CI as infra or a known flake (re-run, never Copilot's)."""
+              """held: `stop` classed this head's red CI as infra, a known flake (re-run) or `main`'s own failure
+              (shared: waits for that fix); never Copilot's."""
               if not eligible(pr, repo, allowed):
                   return
               n, head, base = positive(pr["number"]), pr["head"]["sha"], pr["base"]["sha"]
@@ -897,13 +941,15 @@ jobs:
                   if state == "red" and not held:
                       ask = review_fix(comments, repo, n, head, owner,
                                        " Also fix the failed required checks on this head." + detail(repo, head, None))
-              ask = ask or diagnosis_fix(comments, repo, n, head, owner)
+              ask = ask or diagnosis_fix(comments, repo, n, head, owner) or blocker_fix(comments, head, owner)
               if ask:
                   if idle(api(issue + "/timeline?per_page=100", paginate=True)):
                       posted = credential(issue + "/comments", token, ask)
                       if posted["user"]["id"] != owner or posted["body"] != ask:
                           raise ValueError("Fix round receipt not verified")
-                      print(f"{'Diagnosis' if 'factory-diagnose-fix' in ask else 'Review'} fix requested on #{n}.")
+                      kind = ("Diagnosis" if "factory-diagnose-fix" in ask else "Description" if "factory-blocker-fix" in ask
+                              else "Review")
+                      print(f"{kind} fix requested on #{n}.")
                   return
               if diagnosing(comments, head):
                   return  # This head waits for its diagnosis round, not a generic nudge.
@@ -976,7 +1022,7 @@ jobs:
               for number, head, *held in json.loads(os.environ["CHECKED"]):
                   n = positive(number)
                   try:
-                      if held not in ([], ["infra"], ["flake"]):
+                      if held not in ([], ["infra"], ["flake"], ["shared"]):
                           raise ValueError("Invalid hold")
                       pr = api(f"repos/{repo}/pulls/{n}")
                       if pr["number"] == n and pr["head"]["sha"] == head:
@@ -997,7 +1043,8 @@ jobs:
        github.event.workflow_run.name == 'Factory Planner')
     runs-on: ubuntu-24.04
     timeout-minutes: 10
-    permissions: {contents: read, issues: write}
+    # pull-requests: write = the one 24 h reminder on a Dependabot or privacy-revert PR ask (owner 2026-12-23).
+    permissions: {contents: read, issues: write, pull-requests: write}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with: {ref: main, persist-credentials: false}
@@ -1018,8 +1065,9 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     concurrency: {group: factory-design, cancel-in-progress: false}
-    # pull-requests: write = label the design PR `factory:design` (issues API on a PR).
-    permissions: {contents: read, issues: write, pull-requests: write}
+    # pull-requests: write = label the design PR `factory:design` (issues API on a PR). actions: write = dispatch the
+    # factory judge (factory-review, design mode; owner 2026-12-22) for each new round.
+    permissions: {actions: write, contents: read, issues: write, pull-requests: write}
     outputs:
       actions: ${{ steps.design.outputs.actions }}
     steps:
@@ -1165,15 +1213,22 @@ jobs:
                       _, d = design_pr(a["pr"], n)
                       idea = gh(f"repos/{REPO}/issues/{n}")
                       receipt = f"<!-- factory-design-approved:v1:{n}:{k}:{v}:{source} -->"
-                      if (not isinstance(source, str) or not re.fullmatch(r"[cl][1-9]\d*", source) or v > 9
+                      if (not isinstance(source, str) or not re.fullmatch(r"[clj][1-9]\d*", source) or v > 9
                               or "design:approved" not in {l["name"] for l in idea["labels"]}
                               or not any(c["user"]["id"] == BOT and c["created_at"] == c["updated_at"]
                                          and c["body"].endswith(receipt) for c in rows(f"issues/{n}/comments?per_page=100"))):
                           raise ValueError("unverified approval")
+                      if source[0] == "j":  # Factory judge pick: a bot comment on this design PR (route-verified).
+                          c = gh(f"repos/{REPO}/issues/comments/{source[1:]}")
+                          if (c["user"]["id"] != BOT or c["issue_url"] != f"https://api.github.com/repos/{REPO}/issues/{a['pr']}"
+                                  or not c["body"].startswith("Factory design pick (v1) ")):
+                              raise ValueError("unverified pick")
                       link = (f"https://github.com/{REPO}/issues/{n}#issuecomment-{source[1:]}" if source[0] == "c"
+                              else f"https://github.com/{REPO}/pull/{a['pr']}#issuecomment-{source[1:]}" if source[0] == "j"
                               else f"https://github.com/{REPO}/issues/{n}")
+                      who = "The factory judge picked" if source[0] == "j" else "The owner approved"
                       once(a["pr"], f"<!-- factory-design-final:v1:{n}:{k}:{v}:{source} -->",
-                           f"@copilot The owner approved design round {k}, variant {v} on #{n}: {link}. Finalize per "
+                           f"@copilot {who} design round {k}, variant {v} on #{n}: {link}. Finalize per "
                            "`docs/design/designer.md`: keep only the approved images, delete the other rounds and "
                            "variants, finish the addendum with its Rejected list, and keep "
                            f"`Fixes #{d}` as the only closing line.")
@@ -1214,8 +1269,6 @@ jobs:
           FACTORY_ALLOWED_AUTHORS: ${{ vars.FACTORY_ALLOWED_AUTHORS || format('[{0}]', toJSON(vars.FACTORY_OWNER_LOGIN || 'kivarsha')) }}
           FACTORY_CONTROLS_ISSUE: ${{ vars.FACTORY_CONTROLS_ISSUE }}
           ASSIGNMENT_EXPIRY: ${{ vars.FACTORY_ASSIGNMENT_TOKEN_EXPIRES_ON || '2027-01-11' }}
-          ADMISSION_REASONS: ${{ needs.enable.outputs.reasons }}
-          ADMISSION_RESULT: ${{ needs.enable.result }}
           ASSIGN_LIMIT: ${{ vars.FACTORY_MAX_IN_FLIGHT || '3' }}
         run: python3 -m scripts.factory.retro
 
@@ -1253,7 +1306,7 @@ jobs:
         run: python3 -m scripts.factory.autonomy daily
 
   flakes:
-    # Factory review 2026-12-18: first-attempt XCTest failures, retried or not; one #147 line per UTC day.
+    # Factory review 2026-12-18: first-attempt XCTest failures, retried or not; one #84 bot-log line per UTC day.
     # Own job: reading ~120 shard logs takes minutes, beyond autonomy's 10.
     needs: wake
     if: >-
@@ -1270,3 +1323,23 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
         run: python3 -m scripts.factory.flakes
+
+  project:
+    # ADR 0021: after this wake's jobs, one Project sync when a stage input changed (or the daily full run is due).
+    # Dispatch only: the Project credential stays in factory-project.yml. Bounds and dedupe: scripts/factory/project_wake.py.
+    needs: [wake, assign, enable, dependabot, stop, plan-retry, repair, decisions, design, design-relay, autonomy]
+    if: >-
+      !cancelled() && needs.wake.result == 'success' && needs.wake.outputs.proceed == 'true' &&
+      github.ref == 'refs/heads/main' && vars.FACTORY_PROJECT_SYNC == 'on'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 3
+    # actions: write = dispatch factory-project.yml; issues and PR reads = which stage inputs changed.
+    permissions: {actions: write, contents: read, issues: read, pull-requests: read}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with: {ref: main, persist-credentials: false}
+      - env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          FACTORY_PROJECT_SYNC: ${{ vars.FACTORY_PROJECT_SYNC }}
+        run: python3 -m scripts.factory.project_wake

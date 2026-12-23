@@ -16,7 +16,8 @@ Branches, PRs and planned ideas can stall between jobs.
 ## Decision
 Controller runs bounded repair and reporting as separate jobs. Reporting
 uses the Actions token; never reads environment secrets or checks out PR
-code. Factory status (#147) shows live work and observable setup problems.
+code. Factory status (#147) showed live work and observable setup problems until the owner retired it
+(2026-12-22): stall notes go on the stalled item, bot lines on closed #84.
 Commit timestamp alone does not establish a stall. Triggers: issue and
 comment events, closed PRs, completed `CI` and `Factory Planner` runs,
 manual dispatch, backup wakes. Backup = user-owned Copilot Automation
@@ -24,7 +25,10 @@ manual dispatch, backup wakes. Backup = user-owned Copilot Automation
 (`<!-- factory-heartbeat:v1 -->`); that `issue_comment` run sweeps like
 cron. Off-minute cron kept as free fallback (scheduled runs currently dead).
 Only wake service = that heartbeat; no self-dispatch, duplicate watchdog
-sweep or external monitor. Missed-wake drill recovery bar: 25 h. Events
+sweep or external monitor. Missed-wake drill recovery bar: 25 h. Owner
+2026-12-23: daily docs canary, weekly iOS canary and #84 autonomy gate
+retired (gate never passed; coordinator writes as owner). Weekly drill kept,
+bot-log lines only. Events
 grant no authority: trusted `main` code and live state only, never run code or
 artifacts. Stopped controller cannot see its own silence until GitHub
 delivers another wake.
@@ -36,8 +40,8 @@ work awaiting owner decision, halted, parked, blocked (label or open native
 `blocked_by`), rejected, or planned and unassigned while the Copilot seat cap is
 full (coordinator relay 2026-12-15, #261/#264). Keep
 repair attempts, safety alerts and weekly digest separate. Decisions holds
-only owner decisions and incident cards (stall; autonomy-gate failure and
-privacy hit added later).
+only owner decisions and incident cards (stall; autonomy-gate failure, retired
+2026-12-23, and privacy hit added later).
 
 Each full sweep verifies Copilot finished on live head before marking a
 managed draft ready, then requests `gh pr merge --auto` per eligible ready
@@ -46,7 +50,7 @@ checks, verify queue admission, withdraw a request pending outside the
 queue (it could survive another push). GitHub orders the queue and checks
 each merge group; never update PR branches to catch up with `main`.
 `factory:halt`, `factory:parked`, `needs:decision`, `factory:major-pending`
-cancel pending auto-merge or dequeue. Failed dequeue → Factory status,
+cancel pending auto-merge or dequeue. Failed dequeue → PR note,
 never resubmit that head, one repair within nudge budget. Intentional
 removal is not a failed check.
 
@@ -59,8 +63,7 @@ timeout (failure annotation "has exceeded the maximum execution time",
 steps ran) is a failed check and a red round; superseded cancels are not
 (coordinator relay 2026-12-16, #301/#296/#300 sat silent 1-3 h). Shared budget: fixed text
 once per head, max twice per PR. Next failing head → park PR
-(`factory:parked`, workflow token), slot frees, no owner ping; #147 row
-only. Parked PR whose head is green and CLEAN (REST `clean`, or not dirty,
+(`factory:parked`, workflow token), slot frees, no owner ping. Parked PR whose head is green and CLEAN (REST `clean`, or not dirty,
 mergeable and required CI passed: #296) on a new push since the park
 (same head = its merge group failed; #301 looped), or DIRTY with conflict
 budget left, unparks itself on the next wake (`stop`; bot park label +
@@ -72,10 +75,11 @@ sat DIRTY 74 min unnudged; a resolved nudge is progress, not a loop. Unrelated r
 runs do not veto repair; never rerun failed jobs. Exception (coordinator relay
 2026-12-15, #241): PR CI jobs cancelled before any runner picked them up are
 not a red round; `stop` re-runs failed jobs every 5 min for 6 h per run, then
-posts one notice on the PR and #147 (Actions token; coordinator 2026-12-16: was
+posts one notice on the PR (main runs: #84 bot log; Actions token; coordinator 2026-12-16: was
 3×, 30 min apart, but "not acquired" costs no runner minutes, and a spent cap
 left #341 silent). Optional `ci-ios-timer` alone unacquired: no re-run, not red
-(coordinator 2026-12-22, xcode-27 shortage). Same for the newest `main` push CI run
+(coordinator 2026-12-22, xcode-27 shortage). A real timer red (ran, failed) is a red round like a shard's: repair,
+diagnosis, admission hold (coordinator 2026-12-23, #598). Same for the newest `main` push CI run
 and starved merge groups (re-queue); never a stall (coordinator relay
 2026-12-15, #249, #253). Held red (coordinator retro 2026-12-19; #428 spent 3
 Copilot rounds on CI plumbing): every failed shard stopped in a setup or
@@ -83,10 +87,9 @@ upload step, or its failure annotations name a lost runner or simulator host,
 or it hit its job cap after its tests passed (coordinator 2026-12-22; #549,
 #553); a shard that fast-failed on its sibling follows the sibling (infra);
 or every failed shard failed only in iOS tests at sites the #414
-#147 line named costliest in 3 days (flake). Held → no `@copilot` round, not a
+bot-log line (#84; #147 until 2026-12-22) named costliest in 3 days (flake). Held → no `@copilot` round, not a
 red round; `stop` re-runs failed jobs once per head (PR marker). Infra still
-red → one line per head on the open `factory:ci-infra` issue (opened once) and
-#147. Flake still red → normal red round. Second red round → one `factory-diagnose` run
+red → one line per head on the open `factory:ci-infra` issue (opened once). Flake still red → normal red round. Second red round → one `factory-diagnose` run
 per PR (read-only gh-aw agent, safe-output comment, threat detection);
 repair links its verified diagnosis in one owner `@copilot` round. Third
 red round on a later head, failed diagnosis or none within 30 min →
@@ -95,14 +98,28 @@ from before #311 get the same one diagnosis: a red repair-parked PR gets
 the request and stays parked until it is ready, then unparks for its
 round; a stall notice without a request drops the label and requests
 (coordinator 2026-12-16, #296/#300/#301). Then `factory:stalled`, not
-`needs:decision`, and no @mention: owner is pinged only through #79 cards
-(coordinator 2026-12-15; diagnose: coordinator decision 2026-12-16,
+`needs:decision`, and no @mention: owner is pinged only by an owner-class
+ask on its source item (owner 2026-12-22, was #79 cards; coordinator 2026-12-15; diagnose: coordinator decision 2026-12-16,
 measured: about 8 hand nudges on 12-15).
 
 Parked issues: verify one unedited bot notice bound to current parking
 event (format in `AGENTS.md`). Remove only the parked label, once
 dependency completed or named decision answered. Skip halted issues; only
 the owner clears a halt.
+
+Shelved (owner 2026-12-22, coordinator relay: "close out issues that are
+parked that we don't plan on taking on … revive the idea down the line"):
+closed as not planned + `shelved` + one note `Shelved: <reason>. Revive:
+reopen this issue.`, by owner or coordinator only; factory never shelves.
+Planner dedupe refuses closed or `shelved` issues; assignment, design and
+recovery skip `shelved`. Revive: `repair plan` finds an open `shelved`
+issue whose latest `reopened` actor is allowlisted, rewrites each earlier
+bot comment as a collapsed "Retired" copy (plan header and markers
+neutralized, `factory-retired:v1`), drops `shelved`, `factory:parked`,
+`plan:posted`, `decision:made`, `needs:decision`, `factory:plan-failed`
+and design labels (`shelved` last), then recovery plans it in the same pass
+with a fresh retry budget. Other reopen: left shelved. Weekly digest counts
+shelved ideas.
 
 Planner: after 30 minutes without a plan, max two retries per issue
 revision, shared with invalid-output retries. Ideas with an open native
@@ -113,7 +130,10 @@ serializes runs. Verified plan, incomplete publish → controller finishes it
 
 Recovery limits, not a promise a retry runs. Controller automates only
 missing-plan retries, 6 h of runner-starved CI re-runs and one held
-(infra or flake) re-run per head; other reruns,
+(infra or flake) re-run per head; a merge group that failed only outside
+its tests re-queues once per head; a head failing only `main`'s tracked
+failure waits, then gets one branch update when that fix merges
+(owner-approved plan 2026-12-23, coordinator relay); other reruns,
 stuck-session restarts and date-based
 unparking are manual. Stuck Copilot assignment: check session timeline,
 linked PRs and pushes. Allow one reassignment after 30 minutes without

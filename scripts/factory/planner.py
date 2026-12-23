@@ -13,6 +13,9 @@ _LOGIN = re.compile(r"[A-Za-z0-9](?:[A-Za-z0-9-]{0,37}[A-Za-z0-9])?\Z")
 _MAX_PLAN_BYTES = 16384
 _LENSES = ("architecture", "design", "security", "test")
 _SENSITIVE_OPTIONS = ("Data or privacy", "Money or billing", "Authentication or authorization")
+# Owner 2026-12-22 23:50Z: an Authentication box alone no longer asks him; the factory decides it ("Decided by
+# factory"), keeps the sensitive builder and never batches it. Privacy and money stay owner classes.
+_OWNER_OPTIONS = ("Data or privacy", "Money or billing")
 PLAN_FAILED_LABEL = "factory:plan-failed"
 PLAN_FAILED_MARKER = "<!-- factory-plan-failed:v1:"
 ACTION_BOT_ID = 41898282
@@ -41,10 +44,10 @@ class PlanReason(StrEnum):
     UNVERIFIED_COMMENT = "unverified_comment"
     FIELD_TOO_LONG = "field_too_long"
     PLAN_TOO_LARGE = "plan_too_large"
-    HIGH_RISK_NO_DECISION = "high_risk_no_decision"
     DECISION_AT_SIGN = "decision_at_sign"
     DECISION_MULTILINE = "decision_multiline"
     DECISION_TOO_LONG = "decision_too_long"
+    DECISION_CONTEXT = "decision_context"
     OPTION_LABEL = "option_label"
     ISSUE_CHANGED = "issue_changed"
     SENSITIVE_NO_DECISION = "sensitive_no_decision"
@@ -91,19 +94,26 @@ def retry_context(issue_number, actor):
             "repo": repository(), "actor": actor, "trigger_label": "factory-plan-retry"}
 
 
-def form_requires_decision(body: str) -> bool:
+def sensitive_areas(body: str) -> set[str]:
+    """Checked Sensitive areas boxes of a valid idea form; InvalidPlan(BAD_FORM) otherwise."""
     if not isinstance(body, str):
         raise InvalidPlan(PlanReason.BAD_FORM)
     for heading in ("Problem", "Desired outcome", "Acceptance criteria", "Sensitive areas"):
         if len(re.findall(rf"(?m)^### {re.escape(heading)}\s*$", body)) != 1:
             raise InvalidPlan(PlanReason.BAD_FORM)
-    checked = False
+    checked = set()
     for label in _SENSITIVE_OPTIONS:
         matches = re.findall(rf"(?m)^- \[([ xX])\] {re.escape(label)}\s*$", body)
         if len(matches) != 1:
             raise InvalidPlan(PlanReason.BAD_FORM)
-        checked |= matches[0].lower() == "x"
+        if matches[0].lower() == "x":
+            checked.add(label)
     return checked
+
+
+def form_requires_decision(body: str) -> bool:
+    """A checked owner-class box (privacy, money) forces an ask; Authentication alone does not."""
+    return bool(sensitive_areas(body) & set(_OWNER_OPTIONS))
 
 
 def admitted(actor: str, author: str, allowed_logins: frozenset[str]) -> bool:
@@ -121,20 +131,27 @@ def admitted(actor: str, author: str, allowed_logins: frozenset[str]) -> bool:
 
 
 def admitted_issue(actor: str, issue: dict, allowed_logins: frozenset[str], runs=None) -> bool:
-    """Allowlisted actor and author; the controller App on its exact canary or CodeQL idea; the Actions bot on an
-    Agent QA judge idea whose runs verify through `runs(id)` (judge ideas arrive only through planner recovery)."""
+    """Allowlisted actor and author; the controller App on its exact canary, CodeQL or self-fix idea (a self-fix run
+    re-read through `runs(id)` when given); the Actions bot on an Agent QA judge idea whose runs verify through
+    `runs(id)` (judge ideas arrive only through planner recovery)."""
     from .canary import ACTIONS_LOGIN, APP_LOGIN, verified
 
     author = (issue.get("user") or {}).get("login")
     if actor == author == APP_LOGIN:
-        return verified(issue)
+        return verified(issue, runs)
     if actor == author == ACTIONS_LOGIN:
         return runs is not None and verified(issue, runs)
     return admitted(actor, author, allowed_logins)
 
 
-# Owner 2026-12-15: cards only for owner classes. The factory decides everything else ("Decided by factory").
-OWNER_DECISIONS = ("product", "privacy", "money", "health-wording", "irreversible-data", "rigor", "architecture")
+# Owner 2026-12-22 (via coordinator, narrowing 2026-12-15): ask only when it truly needs him. `product` = a brand-new
+# product direction (design and UX are the factory's, ADR 0020); `reversal` = undoing an earlier owner decision. The
+# factory decides everything else ("Decided by factory"). Published plans may still carry the retired `architecture`.
+OWNER_DECISIONS = ("product", "privacy", "money", "health-wording", "irreversible-data", "rigor", "reversal")
+LEGACY_DECISIONS = ("architecture",)
+# The ask on the source issue (owner 2026-12-22: "a short description of the ask, with some context"): one-line
+# question, options with a one-line tradeoff each, and 1-4 lines of context.
+DECISION_WORDS, CONTEXT_WORDS, CONTEXT_LINES = 110, 90, 4
 
 
 @dataclass(frozen=True)
@@ -149,6 +166,8 @@ class Plan:
     options: tuple[str, ...]
     recommendation: str
     decision_class: str = ""
+    # What is being built, why it needs the owner, what each option changes for people; empty unless a decision.
+    context: str = ""
     # Owner 2026-12-21 (ADR 0020): UI change no merged docs/design section covers → designer rounds first.
     needs_design: bool = False
     # ((approved mockup path, PR screenshot stem), ...): the build critic compares each pair.
@@ -199,9 +218,10 @@ def parse_plan(raw: str) -> Plan:
     except (ValueError, RecursionError):
         raise InvalidPlan(PlanReason.BAD_JSON) from None
     keys = {*_LENSES, "risk", "decision_needed", "question", "options", "recommendation"}
-    # `decision_class`, `needs_design` and `design_shots` are optional so older plans still parse; check_plan
-    # requires the class, check_design the shots.
-    if not isinstance(data, dict) or not keys <= set(data) <= keys | {"decision_class", "needs_design", "design_shots"}:
+    # `decision_class`, `context`, `needs_design` and `design_shots` are optional so older plans still parse;
+    # check_plan requires the class and context, check_design the shots.
+    optional = {"decision_class", "context", "needs_design", "design_shots"}
+    if not isinstance(data, dict) or not keys <= set(data) <= keys | optional:
         raise InvalidPlan(PlanReason.BAD_KEYS)
     shots = data.get("design_shots", {})
     if (not isinstance(shots, dict) or len(shots) > DESIGN_SHOTS_MAX
@@ -213,25 +233,24 @@ def parse_plan(raw: str) -> Plan:
     design = data.get("needs_design", False)
     if type(kind) is not str or len(kind) > 40 or type(design) is not bool:
         raise InvalidPlan(PlanReason.BAD_FIELD)
+    context = _text(data.get("context", ""), allow_empty=True)
     lenses = {name: _text(data[name]) for name in _LENSES}
     risk = data["risk"]
     needed = data["decision_needed"]
     options = data["options"]
     if risk not in ("low", "medium", "high") or type(needed) is not bool:
         raise InvalidPlan(PlanReason.BAD_FIELD)
-    if risk == "high" and not needed:
-        raise InvalidPlan(PlanReason.HIGH_RISK_NO_DECISION)
     if not isinstance(options, list) or len(options) > 3:
         raise InvalidPlan(PlanReason.BAD_FIELD)
     options = tuple(_text(option) for option in options)
     recommendation = _text(data["recommendation"], allow_empty=True)
     question = _text(data["question"], allow_empty=True)
-    if needed and kind and kind not in OWNER_DECISIONS:
+    if needed and kind and kind not in OWNER_DECISIONS + LEGACY_DECISIONS:
         raise InvalidPlan(PlanReason.PLANNER_DECIDES)
     if needed:
         if not question.endswith("?") or question.count("?") != 1 or not options or not recommendation:
             raise InvalidPlan(PlanReason.BAD_DECISION)
-        if any("@" in value for value in (question, *options, recommendation)):
+        if any("@" in value for value in (question, *options, recommendation, context)):
             raise InvalidPlan(PlanReason.DECISION_AT_SIGN)
         if any("\n" in value or "\r" in value for value in (question, *options, recommendation)):
             raise InvalidPlan(PlanReason.DECISION_MULTILINE)
@@ -239,12 +258,15 @@ def parse_plan(raw: str) -> Plan:
             prefix = re.match(r"^([ABC])[.:)]\s+", option)
             if prefix and prefix[1] != letter:
                 raise InvalidPlan(PlanReason.OPTION_LABEL)
-        if len(" ".join((question, *options, recommendation)).split()) + 2 * len(options) + 18 > 60:
+        if len(" ".join((question, *options, recommendation)).split()) > DECISION_WORDS:
             raise InvalidPlan(PlanReason.DECISION_TOO_LONG)
-    elif question or options or recommendation or kind:
+        if ("\r" in context or "<!--" in context or len(context.splitlines()) > CONTEXT_LINES
+                or len(context.split()) > CONTEXT_WORDS):
+            raise InvalidPlan(PlanReason.DECISION_CONTEXT)
+    elif question or options or recommendation or kind or context:
         raise InvalidPlan(PlanReason.BAD_DECISION)
     return Plan(**lenses, risk=risk, decision_needed=needed, question=question, options=options,
-                recommendation=recommendation, decision_class=kind, needs_design=design,
+                recommendation=recommendation, decision_class=kind, context=context, needs_design=design,
                 design_shots=tuple(sorted(shots.items())))
 
 
@@ -268,6 +290,8 @@ def check_plan(plan, sensitive):
         raise InvalidPlan(PlanReason.RECOMMENDATION_LETTER)
     if plan.decision_needed and plan.decision_class not in OWNER_DECISIONS:
         raise InvalidPlan(PlanReason.PLANNER_DECIDES)
+    if plan.decision_needed and not plan.context:
+        raise InvalidPlan(PlanReason.DECISION_CONTEXT)
 
 
 def check_design(plan, approved, required=(), root=ROOT):

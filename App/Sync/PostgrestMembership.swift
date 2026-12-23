@@ -61,15 +61,15 @@ struct PostgrestMembership: MembershipTransport {
   }
 
   func endedPracticeLogs() async throws -> [EndedPracticeLog] {
-    guard practice else { throw MembershipError.forbidden }
+    guard practice == !SyncPolicy.realDataEnabled else { throw MembershipError.forbidden }
     return try await database.from("logs").select("id,ended_at")
-      .eq("owner_id", value: caller).eq("practice", value: true)
+      .eq("owner_id", value: caller).eq("practice", value: practice)
       .not("ended_at", operator: .is, value: "null")
       .order("ended_at", ascending: false).execute().value
   }
 
   func deleteEndedPracticeLog(logID: UUID) async throws {
-    guard practice else { throw MembershipError.forbidden }
+    guard practice == !SyncPolicy.realDataEnabled else { throw MembershipError.forbidden }
     try await deleteLog(logID: logID, endedOnly: true)
   }
 

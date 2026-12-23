@@ -9,6 +9,7 @@ extension PracticeLiveSync {
   ) {
     self.init(
       publish: { events, member, pending in
+        guard member.practice else { return false }
         let scope = CareWidgetFile.Member(user: member.user, log: member.log, join: member.join)
         let changed = try CareWidgetFile.writePractice(
           events, for: scope, hasPendingUploads: pending)
@@ -18,14 +19,72 @@ extension PracticeLiveSync {
         return true
       },
       reconcileTimers: timers,
+      timerResult: { await FeedTimers.startResult(after: $0, in: $1) },
       makeTransport: { scope, caregiverID in
         #if DEBUG && targetEnvironment(simulator)
-          guard !QAHooks.enabled else { return nil }
+          if QAHooks.enabled {
+            return scope.practice ? nil : QARealTransport(scope: scope)
+          }
         #endif
         guard let client = SyncClient.shared else { return nil }
         return SupabaseSyncTransport(client: client, scope: scope, caregiverID: caregiverID)
       })
   }
+
+  #if DEBUG && targetEnvironment(simulator)
+    // The QA membership client handles exits. No app credentials or network here.
+    private actor QARealTransport: PracticeListeningTransport {
+      let scope: SyncScope
+      private var rows = [SyncRow]()
+      private var inserts: AsyncStream<SyncRow>.Continuation?
+
+      init(scope: SyncScope) { self.scope = scope }
+
+      func upload(_ lines: [String], scope: SyncScope) throws -> SyncUploadReceipt {
+        guard self.scope == scope else { throw SyncFailure.unauthorized }
+        let stored = try lines.map { line in
+          let id = try SyncEventRecord.lineID(line)
+          if let existing = rows.first(where: { $0.cursor.id == id }) { return existing.line }
+          let time = Date(timeIntervalSince1970: Double(rows.count))
+          let row = SyncRow(cursor: SyncCursor(createdAt: time, id: id), line: line)
+          rows.append(row)
+          inserts?.yield(row)
+          return line
+        }
+        return SyncUploadReceipt(scope: scope, storedLines: stored, serverTime: .now)
+      }
+
+      func page(scope: SyncScope, since: Date?, after: SyncCursor?, limit: Int) throws -> SyncPage {
+        guard self.scope == scope else { throw SyncFailure.unauthorized }
+        let page = rows.filter { row in
+          row.cursor.createdAt >= (since ?? .distantPast) && (after.map { row.cursor > $0 } ?? true)
+        }
+        return SyncPage(scope: scope, rows: Array(page.prefix(limit)))
+      }
+
+      func listen(
+        onSubscribed: @escaping @Sendable (SyncScope) async throws -> Void,
+        onInsert: @escaping @Sendable (SyncScope, SyncRow) async throws -> Void
+      ) async throws {
+        let (stream, continuation) = AsyncStream<SyncRow>.makeStream()
+        inserts?.finish()
+        inserts = continuation
+        try await onSubscribed(scope)
+        for await row in stream { try await onInsert(scope, row) }
+      }
+
+      func putSummary(_ summary: SyncSummary, scope: SyncScope) throws {
+        guard self.scope == scope else { throw SyncFailure.unauthorized }
+      }
+
+      func membership(logID: UUID) -> MembershipStatus { logID == scope.logID ? .active : .none }
+      func leave(logID: UUID, joinID: UUID) throws { throw SyncFailure.unauthorized }
+      func removeMember(logID: UUID, userID: UUID, joinID: UUID) throws {
+        throw SyncFailure.unauthorized
+      }
+      func deleteLog(logID: UUID) throws { throw SyncFailure.unauthorized }
+    }
+  #endif
 
   func observeAccounts(flow: CaregiverFlow, onChange: () async -> Void) async {
     #if DEBUG && targetEnvironment(simulator)
