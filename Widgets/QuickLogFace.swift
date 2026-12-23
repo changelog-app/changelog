@@ -27,11 +27,14 @@ struct QuickLogFace: View {
   private var hidden: Bool { redaction.contains(.privacy) }
 
   var body: some View {
-    // #626: a privacy placeholder never shows a running timer by tile, fill or label shape.
-    let rows = QuickLogWidgetLayout(
-      preferences: preferences, small: small, nursing: !hidden && nursing != nil,
-      pumping: !hidden && pumping != nil
-    ).rows
+    // #626: a privacy placeholder never shows a running timer by tile, fill or label shape, yet
+    // keeps both timer keys so a running one still stops (review 8002672856).
+    let rows =
+      hidden
+      ? QuickLogWidgetLayout.redacted(preferences: preferences, small: small).rows
+      : QuickLogWidgetLayout(
+        preferences: preferences, small: small, nursing: nursing != nil, pumping: pumping != nil
+      ).rows
     VStack(alignment: .leading, spacing: 0) {
       if small {
         if opensApp {
@@ -127,8 +130,8 @@ struct QuickLogFace: View {
   private var nursingButton: some View {
     button(
       nursing == nil || hidden ? "Nursing" : "Stop nursing", glyph: "glyph-nurse",
-      speech: nursing == nil ? "Start nursing" : "Stop nursing",
-      action: nursing == nil ? .startNursing : .stopNursing, start: nursing
+      speech: nursing == nil ? "Start nursing" : "Stop nursing", action: action(.nursing),
+      start: nursing
     )
     .invalidatableContent()
     .privacySensitive()
@@ -137,14 +140,15 @@ struct QuickLogFace: View {
   @ViewBuilder private func tile(_ tile: QuickLogWidgetLayout.Tile) -> some View {
     switch tile {
     case .bottle: button("Bottle", glyph: "glyph-bottle", speech: "Log bottle", action: nil)
-    case .wet: button("Wet", glyph: "glyph-wet", speech: "Log wet diaper", action: .wet)
-    case .dirty: button("Dirty", glyph: "glyph-dirty", speech: "Log dirty diaper", action: .dirty)
+    case .wet: button("Wet", glyph: "glyph-wet", speech: "Log wet diaper", action: action(.wet))
+    case .dirty:
+      button("Dirty", glyph: "glyph-dirty", speech: "Log dirty diaper", action: action(.dirty))
     case .nursing: nursingButton
     case .pump:
       button(
         pumping == nil || hidden ? "Pump" : "Stop pumping", glyph: "glyph-pump",
-        speech: pumping == nil ? "Start pumping" : "Stop pumping",
-        action: pumping == nil ? .startPumping : .stopPumping, start: pumping
+        speech: pumping == nil ? "Start pumping" : "Stop pumping", action: action(.pump),
+        start: pumping
       )
       .invalidatableContent()
       .privacySensitive()
@@ -172,6 +176,25 @@ struct QuickLogFace: View {
     }
     .accessibilityLabel(name)
     .accessibilityHint(action == nil && !opensApp ? "Opens Changelog to enter the amount" : "")
+  }
+}
+
+extension QuickLogFace {
+  /// The intent a key runs. It follows the real timers, also when the placeholder draws them idle.
+  static func action(
+    _ tile: QuickLogWidgetLayout.Tile, nursing: Bool, pumping: Bool
+  ) -> QuickLogAction? {
+    switch tile {
+    case .bottle: nil
+    case .wet: .wet
+    case .dirty: .dirty
+    case .nursing: nursing ? .stopNursing : .startNursing
+    case .pump: pumping ? .stopPumping : .startPumping
+    }
+  }
+
+  private func action(_ tile: QuickLogWidgetLayout.Tile) -> QuickLogAction? {
+    Self.action(tile, nursing: nursing != nil, pumping: pumping != nil)
   }
 
   private func buttonName(

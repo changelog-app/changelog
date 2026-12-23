@@ -6,6 +6,12 @@ public struct QuickLogWidgetLayout: Sendable {
   private static let smallOrder: [Tile] = [.nursing, .bottle, .wet, .dirty, .pump]
   public let rows: [[Tile]]
 
+  /// #626 privacy placeholder: the arrangement can't depend on running state, yet any timer may be
+  /// running and needs its Stop. Both timer keys, placed as if both ran; drawn idle by the face.
+  public static func redacted(preferences: LogButtonPreferences, small: Bool) -> Self {
+    Self(preferences: preferences, small: small, nursing: true, pumping: true)
+  }
+
   public init(preferences: LogButtonPreferences, small: Bool, nursing: Bool, pumping: Bool) {
     let order =
       small && preferences.order == LogButtonKind.allCases

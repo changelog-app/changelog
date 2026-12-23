@@ -39,10 +39,8 @@ private struct CareHomeFace: View {
   let margins: EdgeInsets
 
   @Environment(\.widgetRenderingMode) private var mode
-  @Environment(\.colorSchemeContrast) private var contrast
   @Environment(\.redactionReasons) private var redaction
   @ScaledMetric(relativeTo: .title2) private var heroScale: CGFloat = 1
-  @ScaledMetric(relativeTo: .title3) private var counterSize = Grid.counter.number
 
   private var snapshot: WidgetSnapshot? { content.snapshot }
   private var small: Bool { family == .systemSmall }
@@ -152,7 +150,10 @@ private struct CareHomeFace: View {
       chart
       if showCounters, !timesOnly, let totals = snapshot?.today(on: now) {
         Spacer(minLength: gap)
-        counters(totals).privacySensitive()
+        CareTotalsStrip(
+          totals: totals, unit: unit, palette: palette, margins: margins,
+          speech: totalsSpeech(totals), hidden: hidden
+        ).privacySensitive()
       }
       if content.practice || (showFoot && (live || estimate != nil)) {
         Spacer(minLength: gap)
@@ -246,40 +247,6 @@ private struct CareHomeFace: View {
     .lineLimit(1).minimumScaleFactor(0.7)
     .accessibilityElement(children: .combine)
     .accessibilityHidden(running && !content.practice)
-  }
-}
-
-extension CareHomeFace {
-  private func counters(_ totals: WidgetSnapshot.Today) -> some View {
-    HStack(spacing: Grid.counter.columnGap) {
-      counter("glyph-nurse", "\(totals.feeds)", "feeds")
-      counter("glyph-bottle", volume(totals.bottleTotal), unit.displayName)
-      counter("glyph-wet", "\(totals.wet)", "wet")
-      counter("glyph-dirty", "\(totals.dirty)", "dirty")
-    }
-    .padding(.vertical, Grid.counter.stripPadding)
-    .background {
-      Rectangle()
-        .fill(mode == .accented ? Color.primary.opacity(0.16) : palette.surfaceRecessed)
-        .border(contrast == .increased ? palette.estimateOutline(for: contrast) : .clear)
-        .padding(.leading, -margins.leading)
-        .padding(.trailing, -margins.trailing)
-    }
-    .accessibilityElement(children: .ignore)
-    .accessibilityLabel(totalsSpeech(totals))
-    .accessibilitySortPriority(-1)
-    .accessibilityHidden(hidden)
-  }
-
-  private func counter(_ glyph: String, _ number: String, _ caption: String) -> some View {
-    HStack(spacing: Grid.counter.gap) {
-      CareChip(glyph: glyph, size: Grid.counter.chip, palette: palette)
-      VStack(alignment: .leading, spacing: 0) {
-        Text(number).font(.system(size: counterSize, weight: .bold, design: .rounded))
-        Text(caption).font(.caption2.weight(.medium)).foregroundStyle(palette.textSecondary)
-      }
-      .lineLimit(1).minimumScaleFactor(0.6)
-    }.frame(maxWidth: .infinity, alignment: .leading)
   }
 }
 

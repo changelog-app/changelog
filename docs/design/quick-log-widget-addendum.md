@@ -52,7 +52,9 @@ Timer changes confirm themselves. No success on failure, cancellation or pending
 Keep confirmations transient per [ADR 0002](../decisions/0002-storage.md#widget-snapshot).
 No milk type or confirmation fields in the widget file. No Logged text, counts or spoken confirmations under privacy redaction,
 on the Lock Screen or in StandBy. Keep care data times-only on those last two surfaces.
-Under privacy redaction keys keep the idle order, fill and one-line title; a running key still stops its timer (#626).
+Under privacy redaction the keys never depend on running state: Nursing and Pump both stay, placed as if both ran (Small
+gives Dirty's slot to Pump; Medium shows a hidden timer key), with idle fill, one-line title and neutral speech. A
+running key still stops its own timer (#626, review 8002672856).
 Practice and unavailable states keep their existing open-app behavior.
 
 Keep [Pebble §15](pebble-spec.md#15-accessibility) and the widget's `xxLarge` cap, single line and 0.65 minimum scale.

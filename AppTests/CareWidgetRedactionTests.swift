@@ -11,13 +11,14 @@ struct CareWidgetRedactionTests {
     from: DateComponents(year: 2026, month: 1, day: 5, hour: 14, minute: 41))!
 
   /// Same diaper and the same nursing start; only the running state differs (feed totals match:
-  /// an open session counts as a feed too).
-  private static func content(running: Bool) -> CareWidgetContent {
+  /// an open session counts as a feed too). `pump`: only a pump runs, the Small slot Dirty holds.
+  private static func content(running: Bool, pump: Bool = false) -> CareWidgetContent {
     let start = CareEvent(date: now - 125 * 60, kind: .nursingStart(side: .left))
     var events = [CareEvent(date: now - 45 * 60, kind: .diaper(.wet)), start]
-    if running {
+    if running || pump {
       events.append(CareEvent(date: now - 6 * 60, kind: .pumpStart))
-    } else {
+    }
+    if !running {
       events.append(CareEvent(date: now - 110 * 60, kind: .nursingStop(startID: start.id)))
     }
     return .ready(WidgetSnapshot(summary: Summary(events: events), generatedAt: now))
@@ -25,14 +26,35 @@ struct CareWidgetRedactionTests {
 
   @Test func quickLogPlaceholderHidesRunningTimers() throws {
     for family: WidgetFamily in [.systemSmall, .systemMedium] {
-      let faces = [false, true].map { running in
+      let faces = [(false, false), (true, false), (false, true)].map { running, pump in
         QuickLogFace(
-          content: Self.content(running: running), now: Self.now, family: family, palette: .light)
+          content: Self.content(running: running, pump: pump), now: Self.now, family: family,
+          palette: .light)
       }
-      #expect(try render(faces[0], family) == render(faces[1], family), "\(family)")
-      // Control: unredacted, the running fixture does show its Stop keys.
-      #expect(
-        try render(faces[0], family, redacted: false) != render(faces[1], family, redacted: false))
+      for face in faces.dropFirst() {
+        #expect(try render(faces[0], family) == render(face, family), "\(family)")
+        // Control: unredacted, each running fixture does show its Stop keys.
+        #expect(
+          try render(faces[0], family, redacted: false) != render(face, family, redacted: false))
+      }
+    }
+  }
+
+  /// Review 8002672856: equal pixels can hide a wrong intent. The placeholder lost the Stop of a
+  /// pump Small had no slot for and of a key the user hid. Each running timer keeps exactly its own
+  /// Stop, whatever else runs; idle keys only start.
+  @Test(arguments: [true, false])
+  func quickLogPlaceholderKeepsEveryRunningStop(small: Bool) {
+    for preferences in [LogButtonPreferences(), LogButtonPreferences(hidden: [.nursing, .pump])] {
+      let tiles = QuickLogWidgetLayout.redacted(preferences: preferences, small: small).rows
+      for (nursing, pumping) in [(false, false), (true, false), (false, true), (true, true)] {
+        let stops = tiles.joined().compactMap {
+          QuickLogFace.action($0, nursing: nursing, pumping: pumping)
+        }.filter { $0 == .stopNursing || $0 == .stopPumping }
+        let expected: [QuickLogAction] =
+          (nursing ? [.stopNursing] : []) + (pumping ? [.stopPumping] : [])
+        #expect(Set(stops) == Set(expected) && stops.count == expected.count, "\(preferences)")
+      }
     }
   }
 
