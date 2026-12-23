@@ -73,8 +73,6 @@ struct SharingAnnouncement: ViewModifier {
 struct SharingStatusRow: View {
   let flow: CaregiverFlow
   let status: SharingStatus
-  @Environment(PracticeLiveSync.self) private var live
-  @State private var retrying = false
 
   var body: some View {
     SettingsTray(title: SyncPolicy.realDataEnabled ? "Sharing" : "Today stays private") {
@@ -93,18 +91,29 @@ struct SharingStatusRow: View {
         status.summaryRow(identifier: "caregiverSharingStatus")
       }
       if let retry = status.retry {
-        settingsButton(retry == .pass ? "Retry now" : "Retry", symbol: "arrow.clockwise") {
-          retrying = true
-          Task {
-            await flow.retrySharing(live: live)
-            retrying = false
-          }
-        }
-        .disabled(retrying || flow.busy || flow.checkingMembership)
-        .accessibilityIdentifier(retry.identifier)
+        SharingRetryButton(flow: flow, retry: retry)
       }
     }
     .modifier(SharingAnnouncement(status: status))
+  }
+
+  struct SharingRetryButton: View {
+    let flow: CaregiverFlow
+    let retry: SharingStatus.Retry
+    @Environment(PracticeLiveSync.self) private var live
+    @State private var retrying = false
+
+    var body: some View {
+      settingsButton(retry == .pass ? "Retry now" : "Retry", symbol: "arrow.clockwise") {
+        retrying = true
+        Task {
+          await flow.retrySharing(live: live)
+          retrying = false
+        }
+      }
+      .disabled(retrying || flow.busy || flow.checkingMembership)
+      .accessibilityIdentifier(retry.identifier)
+    }
   }
 
   @ViewBuilder private func destination(for member: CaregiverFlow.LiveMembership) -> some View {

@@ -77,8 +77,8 @@ import Testing
       let guest = launch(user)
       try await join(owner, guest)
       let binding = try #require(guest.liveMembership)
-      let file = directory.appending(
-        path: "\(user.uuidString)/MembershipPracticeJournal/events.jsonl")
+      let folder = binding.practice ? "MembershipPracticeJournal" : "private"
+      let file = directory.appending(path: "\(user.uuidString)/\(folder)/events.jsonl")
       let bytes = try Data(contentsOf: file)
       offline = true
       await guest.checkMembership()
@@ -120,7 +120,8 @@ import Testing
       let root = directory.appending(path: id.uuidString)
       let file = CaregiverMembershipFile(directory: root, project: "test", userID: id)
       return CaregiverFlow(
-        account: account, client: hub.endpoint(userID: id), directory: root, project: "test",
+        account: account, client: hub.endpoint(userID: id, practice: !SyncPolicy.realDataEnabled),
+        directory: root, project: "test",
         realJournal: Journal(url: root.appending(path: "private/events.jsonl")),
         recoveryKey: { marker, _, _ in marker },
         stopSync: {
@@ -182,7 +183,8 @@ import Testing
       await guest.submit(name: "Guest")
       expectChoice(guest)
       let status = guest.sharingStatus(live: PracticeLiveSync { _, _ in nil })
-      #expect(status.value == "Practice · Shared with Owner · Finish setup")
+      let prefix = SyncPolicy.realDataEnabled ? "" : "Practice · "
+      #expect(status.value == "\(prefix)Shared with Owner · Finish setup")
       await owner.refresh()
       try expectRoster(owner, ownerDevice: true)
       await guest.choose(.add)
@@ -194,7 +196,7 @@ import Testing
         Issue.record("Missing history choice")
         return
       }
-      #expect(summary.count == 2)
+      #expect(summary.count == (SyncPolicy.realDataEnabled ? 0 : 2))
       #expect(flow.liveMembership == nil)
     }
 

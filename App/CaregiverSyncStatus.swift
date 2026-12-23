@@ -8,9 +8,31 @@ struct CaregiverLiveStatus: View {
 
   var body: some View {
     let current = flow.liveMembership == member && live.ready
-    CaregiverSyncStatus(
-      diagnostics: current ? live.diagnostics(for: flow) : nil, sharingEnded: flow.sharingEnded,
-      retry: live.retry)
+    if SyncPolicy.realDataEnabled, flow.liveMembership == member {
+      let status = flow.displayStatus(live: live)
+      SettingsPage(title: "Sync status") {
+        SettingsTray(title: "Shared log") {
+          status.summaryRow(identifier: "caregiverSyncState")
+          if let retry = status.retry {
+            SharingStatusRow.SharingRetryButton(flow: flow, retry: retry)
+          }
+          if let diagnostics = live.diagnostics(for: flow) {
+            settingsLink("Diagnostics", symbol: "stethoscope") {
+              SyncDiagnosticsPage(diagnostics: diagnostics)
+            }
+            .accessibilityIdentifier("caregiverSyncDiagnostics")
+          }
+        }
+        SettingsFootnote {
+          Text("Synced means this iPhone has caught up. Your partner may still be offline.")
+        }
+      }
+      .modifier(SharingAnnouncement(status: status))
+    } else {
+      CaregiverSyncStatus(
+        diagnostics: current ? live.diagnostics(for: flow) : nil, sharingEnded: flow.sharingEnded,
+        retry: live.retry)
+    }
   }
 }
 
@@ -97,6 +119,9 @@ private struct SyncDiagnosticsPage: View {
         "Last sync",
         diagnostics.lastSync?.formatted(date: .abbreviated, time: .shortened) ?? "Never")
       item("Pending entries", diagnostics.pendingCount.formatted())
+      if SyncPolicy.realDataEnabled {
+        item("Only on this iPhone", diagnostics.localOnlyCount.formatted())
+      }
       item("Held events", diagnostics.heldCount.formatted())
       item("Integrity conflicts", diagnostics.integrityConflictCount.formatted())
       item("Last error code", diagnostics.lastErrorCode ?? "None")

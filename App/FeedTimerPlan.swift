@@ -9,11 +9,13 @@ extension UserDefaults {
 
 struct FeedTimerPlan {
   struct Projection: Sendable {
+    let realAuthor: UUID?
     let open: [Timeline.Session]
     let closed: Set<UUID>
     let reopened: Set<UUID>
 
-    init(_ events: [CareEvent]) {
+    init(_ events: [CareEvent], realAuthor: UUID? = nil) {
+      self.realAuthor = realAuthor
       open = Timeline(events: events, now: .now).openSessions
       let roots = events.compactMap { event -> UUID? in
         switch event.kind {
@@ -78,16 +80,20 @@ struct FeedTimerPlan {
   }
 
   static func eligibleToken(
-    sessionID: String, byID: String, practiceAuthor: UUID, practiceSessions: Set<UUID>
+    sessionID: String, byID: String, practiceAuthor: UUID, practiceSessions: Set<UUID>,
+    practice: Bool = true
   ) -> UUID? {
     guard let id = UUID(uuidString: sessionID), id != practiceAuthor,
-      UUID(uuidString: byID) == practiceAuthor, practiceSessions.contains(id)
+      UUID(uuidString: byID) == (practice ? practiceAuthor : id), practiceSessions.contains(id)
     else { return nil }
     return id
   }
 
-  static func tokenSessions(_ open: [Timeline.Session]) -> Set<UUID> {
-    Set(open.filter { $0.by != nil && $0.kind == .nursing }.map(\.id))
+  static func tokenSessions(_ open: [Timeline.Session], realAuthor: UUID? = nil) -> Set<UUID> {
+    Set(
+      open.filter {
+        $0.by != nil && $0.kind == .nursing && (realAuthor == nil || $0.by == realAuthor)
+      }.map(\.id))
   }
 
   var end: [String] = []
@@ -98,7 +104,8 @@ struct FeedTimerPlan {
   init(
     projection: Projection, existing: [Existing], practiceAuthor: UUID?,
     localStarts: Set<UUID> = [], replace: UUID? = nil, now: Date,
-    skipped: Set<UUID> = [], authorized: Bool = true
+    skipped: Set<UUID> = [], authorized: Bool = true, sharedReal: Bool = false,
+    merged: Bool = false
   ) {
     let open = projection.open
     let sessions = Dictionary(uniqueKeysWithValues: open.map { ($0.id, $0) })
@@ -110,7 +117,7 @@ struct FeedTimerPlan {
     }
     let resuming = Set(resumed.map(\.activityID))
     for timer in resumed + existing.filter({ !resuming.contains($0.activityID) })
-    where timer.isPrivate == (practiceAuthor == nil) {
+    where timer.isPrivate == (practiceAuthor == nil) || sharedReal {
       guard let id = UUID(uuidString: timer.sessionID), !projection.closed.contains(id),
         id != replace, !skipped.contains(id),
         seen.insert(id).inserted
@@ -124,9 +131,11 @@ struct FeedTimerPlan {
         end.append(timer.activityID)
       }
     }
+    let restoreLocal = practiceAuthor == nil && !merged
     let candidates = open.filter {
-      !seen.contains($0.id) && !skipped.contains($0.id)
-        && (practiceAuthor == nil || localStarts.contains($0.id))
+      let local = !sharedReal || $0.by == nil || $0.by == projection.realAuthor
+      return !seen.contains($0.id) && !skipped.contains($0.id)
+        && ((restoreLocal && local) || localStarts.contains($0.id))
         && now.timeIntervalSince($0.start) < 8 * 60 * 60
     }
     if authorized {

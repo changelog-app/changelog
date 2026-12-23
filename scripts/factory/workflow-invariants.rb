@@ -55,7 +55,7 @@ module FactoryWorkflowInvariants
     "factory-models.yml" => {
       "resolve" => %w[factory COPILOT_GITHUB_TOKEN], "propose" => %w[factory-write FACTORY_APP_PRIVATE_KEY]
     },
-    # Owner 2026-12-22 (ADR 0021): hourly Project sync; the App reads and writes only the org Project.
+    # Owner 2026-12-22 (ADR 0021): Project sync; the App reads and writes only the org Project.
     "factory-project.yml" => { "sync" => %w[factory-write FACTORY_APP_PRIVATE_KEY] },
     "factory-controller.yml" => {
       "assign" => %w[factory-assign GH_AW_AGENT_TOKEN], "repair" => %w[factory-assign GH_AW_AGENT_TOKEN],

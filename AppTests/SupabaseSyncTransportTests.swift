@@ -11,6 +11,27 @@ import XCTest
 final class SupabaseSyncTransportTests: XCTestCase {
   private let scope = SyncFixture.scope
 
+  #if DEBUG
+    func testRealScopeRequiresFlagAndMatchingEnrollment() async throws {
+      let real = SyncScope(accountID: scope.accountID, logID: scope.logID, practice: false)
+      let client = try transport("enabled", scope: real)
+      do {
+        _ = try await client.upload([SyncFixture.line], scope: real)
+        XCTFail("Disabled real transport sent a request")
+      } catch let failure as SyncFailure {
+        XCTAssertEqual(failure, .unauthorized)
+      }
+      try await SyncPolicy.$realDataOverride.withValue(true) {
+        let status = try await client.membership(logID: real.logID)
+        XCTAssertEqual(status, .active)
+        let receipt = try await client.upload([SyncFixture.line], scope: real)
+        XCTAssertEqual(receipt.storedLines, [SyncFixture.line])
+        let page = try await client.page(scope: real, since: nil, after: nil, limit: 500)
+        XCTAssertEqual(page.rows.map(\.line), receipt.storedLines)
+      }
+    }
+  #endif
+
   func testSuccessfulInsertAndDuplicateResponseBothCompareStoredContent() async throws {
     let root = try FileManager.default.url(
       for: .cachesDirectory, in: .userDomainMask, appropriateFor: nil, create: true)
@@ -174,7 +195,9 @@ final class SupabaseSyncTransportTests: XCTestCase {
     try await transport("summary").putSummary(summary, scope: scope)
   }
 
-  private func transport(_ mode: String) throws -> SupabaseSyncTransport {
+  private func transport(
+    _ mode: String, scope: SyncScope = SyncFixture.scope
+  ) throws -> SupabaseSyncTransport {
     #if DEBUG
       let config = URLSessionConfiguration.ephemeral
       config.protocolClasses = [SyncFixture.self]
@@ -244,7 +267,8 @@ private final class SyncFixture: URLProtocol {
     if url.lastPathComponent == "membership_status" {
       let params = try XCTUnwrap(try body() as? [String: Any])
       XCTAssertEqual(params["log_id"] as? String, Self.scope.logID.uuidString)
-      XCTAssertEqual(params["practice"] as? Bool, true)
+      XCTAssertEqual(params["practice"] as? Bool, mode != "enabled")
+      if mode == "enabled" { return (200, #""active""#) }
       if mode == "expired" { return (401, "") }
       if mode == "paused" { return (503, "") }
       return (200, #""removed""#)
@@ -264,7 +288,10 @@ private final class SyncFixture: URLProtocol {
       XCTAssertEqual(value("log_id"), "eq.\(Self.scope.logID.uuidString)")
       XCTAssertEqual(value("caregiver_id"), "eq.\(Self.caregiverID.uuidString)")
       XCTAssertEqual(value("status"), "eq.active")
-      XCTAssertEqual(value("logs.practice"), "eq.true")
+      XCTAssertEqual(value("logs.practice"), mode == "enabled" ? "eq.false" : "eq.true")
+      if mode == "enabled" {
+        return (200, #"[{"caregiver_id":"\#(Self.caregiverID)","logs":{"practice":false}}]"#)
+      }
       if mode == "outage" { return (500, #"{"message":"An unexpected error occurred"}"#) }
       if mode == "unauthenticated" { return (401, "") }
       if mode == "forbidden" { return (403, "") }
@@ -321,6 +348,7 @@ private final class SyncFixture: URLProtocol {
       return (200, "[" + ids.map { Self.withID($0, in: Self.first) }.joined(separator: ",") + "]")
     }
     if mode == "missing" { return (200, "[]") }
+    if mode == "enabled", value("limit") == "500" { return (200, "[\(Self.first)]") }
     if mode == "pages" {
       XCTAssertEqual(value("limit"), "500")
       XCTAssertEqual(value("order"), "created_at.asc.nullslast,id.asc.nullslast")

@@ -2,8 +2,8 @@ import ActivityKit
 import Core
 import Foundation
 
-/// Only the enrolled practice journal can populate eligible session IDs.
-/// Local-only timers never request an ActivityKit push token.
+/// Only open nursing sessions in the enrolled projection can register a token.
+/// While real sync is off, real-journal timers request no ActivityKit push token.
 @MainActor
 final class PracticeTimerTokens {
   typealias Member = PushDevices.Member
@@ -61,7 +61,8 @@ final class PracticeTimerTokens {
     guard current() == member else { return }
     select(member)
     guard self.member == member else { return }
-    eligible = FeedTimerPlan.tokenSessions(sessions)
+    eligible = FeedTimerPlan.tokenSessions(
+      sessions, realAuthor: member.practice ? nil : member.join)
     sources.removeAll()
     var active = Set<String>()
     for timer in Timer.activities {
@@ -69,7 +70,7 @@ final class PracticeTimerTokens {
       guard
         let session = FeedTimerPlan.eligibleToken(
           sessionID: attr.sessionID, byID: attr.byID, practiceAuthor: member.join,
-          practiceSessions: eligible),
+          practiceSessions: eligible, practice: member.practice),
         timer.activityState == .active || timer.activityState == .stale
       else { continue }
       let kind = Kind.activity(session)
@@ -94,7 +95,7 @@ final class PracticeTimerTokens {
   }
 
   private func permits(_ kind: Kind, for member: Member, source: String?) -> Bool {
-    guard UserDefaults.standard.liveActivityEnabled, !SyncPolicy.realDataEnabled,
+    guard UserDefaults.standard.liveActivityEnabled, member.practice == !SyncPolicy.realDataEnabled,
       self.member == member, current() == member
     else {
       return false

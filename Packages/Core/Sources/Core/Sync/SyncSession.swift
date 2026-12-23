@@ -1,7 +1,22 @@
 import Foundation
 
 public enum SyncPolicy {
-  public static let realDataEnabled = false
+  #if DEBUG
+    @TaskLocal public static var realDataOverride: Bool = false
+
+    public static var realDataEnabled: Bool {
+      #if targetEnvironment(simulator)
+        let defaults = UserDefaults.standard
+        let name = defaults.string(forKey: "qaJournal")
+        if defaults.bool(forKey: "qaRealSync"), name.flatMap(UUID.init(uuidString:)) != nil {
+          return true
+        }
+      #endif
+      return realDataOverride
+    }
+  #else
+    public static let realDataEnabled = false
+  #endif
 }
 
 public enum SyncSessionError: Error, Equatable { case realDataBlocked }
@@ -31,19 +46,18 @@ public actor SyncSession {
       date: Date(timeIntervalSince1970: 1_767_582_600), kind: .diaper(.wet), by: partnerID),
   ]
 
+  static let practiceSeedIDs = Set(seeds.map(\.id))
+
   private init(
     directory: URL, transport: any SyncTransport, caregiverID: UUID, isPractice: Bool,
     readBack: (@Sendable (URL, UInt64) throws -> Data)? = nil
   ) throws {
     guard directory.isFileURL else { throw JournalError.invalidLocation }
-    if isPractice {
-      self.journal = Journal(
-        practiceURL: directory.appendingPathComponent("PracticeJournal/events.jsonl"),
-        readBack: readBack)
-    } else {
-      guard SyncPolicy.realDataEnabled else { throw SyncSessionError.realDataBlocked }
-      self.journal = Journal(url: directory.appendingPathComponent("CareJournal/events.jsonl"))
-    }
+    // The unscoped demo transport cannot verify enrollment, even in QA.
+    guard isPractice else { throw SyncSessionError.realDataBlocked }
+    self.journal = Journal(
+      practiceURL: directory.appendingPathComponent("PracticeJournal/events.jsonl"),
+      readBack: readBack)
     self.isPractice = isPractice
     self.transport = transport
     self.caregiverID = caregiverID
@@ -53,7 +67,8 @@ public actor SyncSession {
   private init(
     journal: Journal, transport: any LiveSyncTransport, scope: SyncScope, caregiverID: UUID
   ) throws {
-    guard journal.isolatedPractice || SyncPolicy.realDataEnabled else {
+    guard journal.isolatedPractice == scope.practice, scope.practice || SyncPolicy.realDataEnabled
+    else {
       throw SyncSessionError.realDataBlocked
     }
     self.journal = journal

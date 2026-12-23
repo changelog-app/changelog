@@ -75,7 +75,7 @@ extension QuickLogScreenshotTests {
   }
 
   @MainActor
-  private func captureRow(
+  func captureRow(
     _ row: XCUIElement, in app: XCUIApplication, name: String, palette: Palette
   ) throws -> XCTAttachment {
     let scroll = app.scrollViews.firstMatch
@@ -89,7 +89,7 @@ extension QuickLogScreenshotTests {
   }
 
   @MainActor
-  private func captureConfirmation(
+  func captureConfirmation(
     _ app: XCUIApplication, action: XCUIElement, name: String
   ) -> XCTAttachment {
     XCTAssertTrue(action.waitForExistence(timeout: Self.busyTimeout))
@@ -342,7 +342,7 @@ extension QuickLogScreenshotTests {
   }
 
   @MainActor
-  private func openCaregivers(
+  func openCaregivers(
     _ palette: Palette, role: String, signedOut: Bool = false, extra: [String] = [],
     journal: UUID = UUID()
   ) throws -> XCUIApplication {

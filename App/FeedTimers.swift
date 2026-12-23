@@ -18,6 +18,35 @@ final class FeedTimerArrivals {
   }
 }
 
+extension PracticeLiveSync {
+  @discardableResult
+  func addPracticeEntry() async -> String? {
+    await appendPractice(.diaper(.wet))
+  }
+
+  @discardableResult
+  func addPracticeTimer(_ kind: CareEvent.Kind) async -> String? {
+    switch kind {
+    case .nursingStart, .nursingStop, .stopUndone: await appendPractice(kind)
+    default: nil
+    }
+  }
+
+  static func practiceSaveMessage(
+    for kind: CareEvent.Kind, timer: FeedTimers.StartResult? = nil
+  ) -> String? {
+    let saved: String? =
+      switch kind {
+      case .diaper(.wet): "Wet diaper saved on this iPhone."
+      case .nursingStart: "Practice feed started."
+      case .nursingStop: "Practice feed stopped."
+      case .stopUndone: "Practice feed resumed."
+      default: nil
+      }
+    return saved.map { saved in timer.map { "\(saved) \($0.practiceNote)" } ?? saved }
+  }
+}
+
 enum FeedTimers {
   typealias Timer = Activity<FeedTimerAttributes>
   private static let tail = Mutex<Task<Void, Never>?>(nil)
@@ -109,11 +138,12 @@ enum FeedTimers {
   }
 
   static func reconcile(
-    _ events: [CareEvent], practiceAuthor: UUID? = nil, localStart: UUID? = nil
+    _ events: [CareEvent], practiceAuthor: UUID? = nil, localStart: UUID? = nil,
+    merged: Bool = false, realAuthor: UUID? = nil
   ) {
     let enabled = UserDefaults.standard.liveActivityEnabled
     enqueue {
-      let projection = FeedTimerPlan.Projection(events)
+      let projection = FeedTimerPlan.Projection(events, realAuthor: realAuthor)
       let allowed = enabled && UserDefaults.standard.liveActivityEnabled
       if !allowed { await dismissHidden(Timer.activities, enabled: false) }
       let skipped = TimerVisibilityCache.update(practice: practiceAuthor != nil) {
@@ -125,7 +155,7 @@ enum FeedTimers {
       let timers = oldestObservedFirst()
       let plan = makePlan(
         projection, timers: timers, practiceAuthor: practiceAuthor, localStart: localStart,
-        skipped: skipped)
+        skipped: skipped, merged: merged)
       let byID = Dictionary(uniqueKeysWithValues: timers.map { ($0.id, $0) })
       let removed = Set(plan.end)
       let retained = Set(
@@ -168,8 +198,10 @@ enum FeedTimers {
     let attributes = FeedTimerAttributes(
       sessionID: id, byID: practiceAuthor?.uuidString.lowercased() ?? id)
     do {
+      // Practice, or real sync once its flag is on (#612): a token the partner phone can push to.
+      let shared = practiceAuthor != nil || SyncPolicy.realDataEnabled
       let created = try Timer.request(
-        attributes: attributes, content: content, pushType: practiceAuthor == nil ? nil : .token)
+        attributes: attributes, content: content, pushType: shared ? .token : nil)
       observed.withLock { $0.append(created.id) }
       if let practiceAuthor { pending.withLock { _ = $0[practiceAuthor]?.remove(session.id) } }
       return .started
@@ -188,7 +220,7 @@ enum FeedTimers {
 
   private static func makePlan(
     _ projection: FeedTimerPlan.Projection, timers: [Timer], practiceAuthor: UUID?,
-    localStart: UUID?, skipped: Set<UUID>
+    localStart: UUID?, skipped: Set<UUID>, merged: Bool
   ) -> FeedTimerPlan {
     let existing = timers.map {
       FeedTimerPlan.Existing(
@@ -196,7 +228,7 @@ enum FeedTimers {
         staleDate: $0.content.staleDate)
     }
     let requested = pending.withLock { waiting -> Set<UUID> in
-      guard let practiceAuthor else { return [] }
+      guard let practiceAuthor else { return Set([localStart].compactMap { $0 }) }
       if let localStart { waiting[practiceAuthor, default: []].insert(localStart) }
       waiting[practiceAuthor]?.subtract(projection.closed)
       waiting[practiceAuthor]?.subtract(skipped)
@@ -206,7 +238,8 @@ enum FeedTimers {
       projection: projection, existing: existing, practiceAuthor: practiceAuthor,
       localStarts: requested,
       replace: localStart.flatMap { projection.reopened.contains($0) ? $0 : nil },
-      now: .now, skipped: skipped, authorized: ActivityAuthorizationInfo().areActivitiesEnabled)
+      now: .now, skipped: skipped, authorized: ActivityAuthorizationInfo().areActivitiesEnabled,
+      sharedReal: practiceAuthor == nil && SyncPolicy.realDataEnabled, merged: merged)
   }
 
   private static func oldestObservedFirst() -> [Timer] {

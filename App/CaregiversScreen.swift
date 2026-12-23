@@ -26,7 +26,7 @@ struct CaregiversScreen: View {
     var prepare: CaregiverFlow.PrepareSharing = { try await $0.prepareSharing() }
     #if DEBUG && targetEnvironment(simulator)
       if QAHooks.enabled {
-        client = CaregiverQA.client(directory: directory)
+        client = CaregiverQA.client(directory: directory, journal: store.sharingSourceJournal)
         if CaregiverQA.failUpgrade { prepare = CaregiverQA.interruptUpgrade }
       } else {
         client = LiveMembershipClient()
@@ -158,13 +158,15 @@ extension CaregiversScreen {
         SettingsTray(title: "Shared log") {
           heading("You’ve joined the log.", "person.2", "caregiverJoined")
         }
-        SettingsFootnote {
-          Text(
-            count == 1
-              ? "1 entry in this log on your iPhone."
-              : "\(count) entries in this log on your iPhone."
-          )
-          .accessibilityIdentifier("caregiverPracticeCount")
+        if !SyncPolicy.realDataEnabled {
+          SettingsFootnote {
+            Text(
+              count == 1
+                ? "1 entry in this log on your iPhone."
+                : "\(count) entries in this log on your iPhone."
+            )
+            .accessibilityIdentifier("caregiverPracticeCount")
+          }
         }
         if let conflicts {
           SettingsFootnote {
@@ -274,7 +276,7 @@ extension CaregiversScreen {
     SettingsFootnote {
       Text(
         SyncPolicy.realDataEnabled
-          ? "Your existing and new journal entries will upload to the shared log."
+          ? "Your existing and new entries will upload. Entries you already removed stay on this iPhone."
           : "Only new practice entries upload. Entries already on this iPhone stay here."
       )
       .accessibilityIdentifier("caregiverUpload")

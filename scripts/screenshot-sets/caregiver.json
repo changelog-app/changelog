@@ -2,7 +2,9 @@
   "area": "Practice",
   "tests": [
     "QuickLogScreenshotTests/testSharingStatusLight",
-    "QuickLogScreenshotTests/testSharingStatusDark"
+    "QuickLogScreenshotTests/testSharingStatusDark",
+    "QuickLogScreenshotTests/testRealJournalSharingLight",
+    "QuickLogScreenshotTests/testRealJournalSharingDark"
   ],
   "paths": [
     "App/CaregiverCamera.swift",
@@ -21,9 +23,16 @@
     "App/SettingsSyncSetup.swift",
     "App/SettingsView+Sharing.swift",
     "App/SharingStatusRow.swift",
-    "QuickLogUITests/CaregiverScreens.swift"
+    "QuickLogUITests/CaregiverScreens.swift",
+    "QuickLogUITests/RealJournalSharingScreens.swift"
   ],
   "light": [
+    "caregiver-real-light-choice",
+    "caregiver-real-light-create",
+    "caregiver-real-light-members",
+    "caregiver-real-light-health",
+    "caregiver-real-light-settings",
+    "caregiver-real-light-end",
     "caregiver-light-switch",
     "caregiver-light-switch-on",
     "caregiver-light-end-sharing",
@@ -60,6 +69,12 @@
     "settings-status-light-failed"
   ],
   "dark": [
+    "caregiver-real-dark-choice",
+    "caregiver-real-dark-create",
+    "caregiver-real-dark-members",
+    "caregiver-real-dark-health",
+    "caregiver-real-dark-settings",
+    "caregiver-real-dark-end",
     "caregiver-dark-switch",
     "caregiver-dark-switch-on",
     "caregiver-dark-end-sharing",

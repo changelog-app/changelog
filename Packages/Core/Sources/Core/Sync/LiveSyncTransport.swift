@@ -3,10 +3,12 @@ import Foundation
 public struct SyncScope: Hashable, Sendable {
   public let accountID: UUID
   public let logID: UUID
+  public let practice: Bool
 
-  public init(accountID: UUID, logID: UUID) {
+  public init(accountID: UUID, logID: UUID, practice: Bool = true) {
     self.accountID = accountID
     self.logID = logID
+    self.practice = practice
   }
 }
 

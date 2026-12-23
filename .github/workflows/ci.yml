@@ -219,6 +219,8 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           CAPTURE_QUICK_LOG: ${{ github.event_name != 'merge_group' }}
           AREAS: ${{ needs.paths.outputs.test_areas }}
+          # Coordinator 2026-12-23: UI tests the PR adds or edits run first (scripts/ci_paths.py first).
+          FIRST: ${{ needs.paths.outputs.first }}
           FULL: ${{ github.event_name == 'workflow_dispatch' }}
         run: bash scripts/ci-ios.sh test
       - name: Extract synthetic screenshots
@@ -269,7 +271,9 @@ jobs:
     # Full suite ~66 min (run 50665314529). PR rounds since 12-20 (lock-face probe first, #509): p50 62, p90 67, max 79
     # min (44 green). #553 run 50924527463 passed all 20 area tests at 75 min on a slow runner, then hit 80 in widgets.
     # #606 runs 51201249876 x2 (12-23): all 21 area tests green at 79 and 87 min, widgets cut at 95 both times.
-    timeout-minutes: 120
+    # #612 run 51238023740 reached Settings dark at ~84 min after a Practice retry. Allow another light-pass
+    # equivalent for Settings, sharing status and Timeline (~20 min), then widgets and extraction.
+    timeout-minutes: ${{ inputs.suite == 'full' && 120 || 125 }}
     permissions:
       # Fast fail (coordinator 2026-12-19): read the sibling shard's state.
       actions: read
@@ -290,6 +294,7 @@ jobs:
           CAPTURE_QUICK_LOG: "true"
           AREAS: ${{ needs.paths.outputs.screens_areas }}
           WIDGETS: ${{ needs.paths.outputs.widgets }}
+          FIRST: ${{ needs.paths.outputs.first }}
           FULL: ${{ github.event_name == 'workflow_dispatch' }}
         run: bash scripts/ci-ios.sh screens
       - name: Extract synthetic screenshots
@@ -425,6 +430,7 @@ jobs:
     outputs:
       skip: ${{ steps.paths.outputs.skip }}
       widgets: ${{ steps.paths.outputs.widgets }}
+      first: ${{ steps.paths.outputs.first }}
       test_areas: ${{ steps.paths.outputs.test_areas }}
       screens_areas: ${{ steps.paths.outputs.screens_areas }}
       screens: ${{ steps.paths.outputs.screens }}
@@ -722,7 +728,7 @@ jobs:
             -derivedDataPath "$RUNNER_TEMP/qa-release" CODE_SIGNING_ALLOWED=NO build
           strings "$RUNNER_TEMP/qa-release/Build/Products/Release-iphonesimulator/Changelog.app/Changelog" \
             > "$RUNNER_TEMP/qa-release-strings.txt"
-          if grep -Eq 'syncPractice|qa(Journal|Now|FailSaves|Shortcut|Probe)' "$RUNNER_TEMP/qa-release-strings.txt"; then
+          if grep -Eq 'syncPractice|qa(Journal|RealSync|Now|FailSaves|Shortcut|Probe)' "$RUNNER_TEMP/qa-release-strings.txt"; then
             echo "::error::QA hooks present in Release app"
             exit 1
           fi
