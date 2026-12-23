@@ -113,7 +113,12 @@ final class WidgetScreenshotTests: EvidenceTestCase {
       }
     }
     XCTAssertEqual(mismatches, [], "Each Lock Screen face must speak only its summary.")
-    // #626 review: Large keeps its totals strip at the widget Dynamic Type cap (xxLarge).
+    assertLargeTotalsAtCap(in: app)
+  }
+
+  /// #626 review: Large keeps its totals strip at the widget Dynamic Type cap (xxLarge).
+  @MainActor
+  private func assertLargeTotalsAtCap(in app: XCUIApplication) {
     for state in ["idle", "running"] {
       app.terminate()
       app.launchArguments =
