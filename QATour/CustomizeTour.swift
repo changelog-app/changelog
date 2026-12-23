@@ -103,7 +103,7 @@ extension ShippedFlowsTests {
       try tour.press(app.buttons["Custom…"])
       let minutes = app.textFields["Minutes"]
       try tour.require(minutes)
-      tour.replace(minutes, with: "7")
+      app.replaceText(in: minutes, with: "7")
       try tour.press(app.buttons["Save"])
       try tour.check(shortcut.value as? String == "7 minutes ago", "Custom time did not save")
       tour.note = "With VoiceOver, check each shortcut value and the Time ring switch."
@@ -118,7 +118,7 @@ extension ShippedFlowsTests {
       try tour.require(app.navigationBars["Bottle amount shortcuts"])
       let middle = app.textFields["bottleShortcut2"]
       try tour.require(middle)
-      tour.replace(middle, with: "100")
+      app.replaceText(in: middle, with: "100")
       let save = app.buttons["saveBottleShortcuts"]
       for _ in 0..<4 where !save.isHittable { app.scrollViews.firstMatch.swipeUp() }
       try tour.press(save)
