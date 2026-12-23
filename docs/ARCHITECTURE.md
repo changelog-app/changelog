@@ -735,14 +735,15 @@ annotation text), `flow.py` derives; both consumers share them.
   concurrency group, never on push. Every run reads changes since the last successful run started, never its trigger:
   a replaced pending run loses nothing.
   - Update (`project_update.py`): controller's last job `project` (`project_wake.py`; dispatch only, no secret; after
-    the wake's jobs) starts it when a stage input moved since the newest sync start and no sync waits; failed run →
-    10 min backoff; enabled, no halt. Stage inputs (`project_wake.changes`): stage issue events (labels in
-    `project_wake.LABELS`, Copilot assignment, close, reopen, merge, queue, draft, Copilot work), new issues and PRs,
-    PR and merge-group CI runs started, moved or finished. Rows: changed items + same-repo closing links both ways,
+    the wake's jobs) starts it when a stage input moved at or after the newest sync start (no slack: a handled change
+    never replays) and no sync waits; failed run → 10 min backoff; enabled, no halt. Stage inputs
+    (`project_wake.changes`): stage issue events (labels in `project_wake.LABELS`, Copilot assignment, close, reopen,
+    merge, queue, draft, Copilot work), new issues and PRs, PR and merge-group CI runs started, re-run or finished. Rows: changed items + same-repo closing links both ways,
     two rounds (batch partners); current state; CI runs of open PRs only; writes Stage, Kind, dates; ≤`LIMIT` rows,
     rest to the full run. No Project scan, CI history or costs.
-  - Full: daily (cron 13:07 UTC; else `project` once no full run succeeded since 13:00 UTC, retry ≤ hourly) + manual
-    dispatch. Items: ideas, every PR, open `needs:decision` / `needs:test` items. Order: asks + device
+  - Full: `daily` = cron 13:07 UTC, else `project` once no full run succeeded since 13:00 UTC (retry ≤ hourly); a
+    `daily` run stops if a full run already succeeded since 13:00 UTC, so cron + fallback never both scan a day.
+    `full` = manual dispatch, always runs. Items: ideas, every PR, open `needs:decision` / `needs:test` items. Order: asks + device
     checks → open or incomplete rows → terminal rows changed ≤26 h, pending uploads → history newest first
     (`HISTORY_SHARE` of cap). Per 10-item chunk: read, add, write; Stage written last; unreadable runs keep last-known metrics. Zero progress
   with backlog = red. Step summary: counts only. Errors log codes only. Views reconciled by name

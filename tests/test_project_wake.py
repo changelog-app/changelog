@@ -25,9 +25,9 @@ def event(kind, when, n, **kw):
     return {"event": kind, "created_at": when, "issue": {"number": n}} | kw
 
 
-def ci(updated, event="pull_request", prs=(), branch="copilot/x", created=None):
+def ci(updated, event="pull_request", prs=(), branch="copilot/x", created=None, status="completed", started=None):
     return {"event": event, "updated_at": updated, "created_at": created or updated, "head_branch": branch,
-            "pull_requests": [{"number": p} for p in prs]}
+            "status": status, "run_started_at": started or created or updated, "pull_requests": [{"number": p} for p in prs]}
 
 
 class Repo:
@@ -55,7 +55,7 @@ class Repo:
     def post(self, path, method, body):
         self.posts.append(body["inputs"]["mode"])
         self.runs.insert(0, sync_run("2026-12-23T15:00:00Z", status="queued",
-                                     title=pw.FULL if body["inputs"]["mode"] == "full" else pw.UPDATE))
+                                     title=pw.UPDATE if body["inputs"]["mode"] == "update" else pw.FULL))
 
     def notify(self, enabled=True):
         return pw.notify(REPO, NOW, self.get, self.post, enabled)
@@ -89,9 +89,14 @@ class ChangesTests(unittest.TestCase):
                              ci("2026-12-23T14:35:00Z", "merge_group", branch="gh-readonly-queue/main/pr-13-abc"),
                              # Started before `since`, finished after it: a red or green result still counts.
                              ci("2026-12-23T14:05:00Z", prs=[14], created="2026-12-23T11:00:00Z"),
+                             # A re-run attempt is a new round.
+                             ci("2026-12-23T14:06:00Z", prs=[16], created="2026-12-23T10:00:00Z", status="in_progress",
+                                started="2026-12-23T14:06:00Z"),
+                             # Job progress inside a run is no stage change.
+                             ci("2026-12-23T14:07:00Z", prs=[17], created="2026-12-23T12:00:00Z", status="in_progress"),
                              ci("2026-12-23T13:00:00Z", prs=[15])])
         changed, complete = pw.changes(repo.get, REPO, since)
-        self.assertEqual(sorted(changed), [5, 9, 12, 13, 14])
+        self.assertEqual(sorted(changed), [5, 9, 12, 13, 14, 16])
         self.assertEqual(changed[12], "2026-12-23T14:40:00Z")
         self.assertTrue(complete)
 
@@ -108,8 +113,10 @@ class WatermarkTests(unittest.TestCase):
                 sync_run("2026-12-23T14:45:00Z", conclusion="cancelled"),
                 sync_run("2026-12-23T14:30:00Z"), sync_run("2026-12-23T14:00:00Z")]
         self.assertEqual(pw.stamp(pw.since(runs, NOW)), "2026-12-23T14:28:00Z")
+        # The trigger compares with the newest start itself: that run reads after it starts.
         running = [sync_run("2026-12-23T14:55:00Z", status="in_progress")] + runs
-        self.assertEqual(pw.stamp(pw.since(running, NOW, running=True)), "2026-12-23T14:53:00Z")
+        self.assertEqual(pw.stamp(pw.since(running, NOW, running=True)), "2026-12-23T14:55:00Z")
+        self.assertEqual(pw.stamp(pw.since(runs, NOW, running=True)), "2026-12-23T14:30:00Z")
         self.assertEqual(pw.since([], NOW), NOW - pw.LOOKBACK)
 
 
@@ -123,7 +130,9 @@ class FullDueTests(unittest.TestCase):
                  ([sync_run("2026-12-23T14:20:00Z", conclusion="failure", title=pw.FULL)], NOW, False),
                  ([sync_run("2026-12-23T13:50:00Z", conclusion="failure", title=pw.FULL)], NOW, True),
                  ([sync_run("2026-12-23T14:50:00Z", conclusion="cancelled", title=pw.FULL)], NOW, True),
-                 # Updates never count as the daily run.
+                 # A manual full run today counts; updates never do.
+                 ([sync_run("2026-12-23T14:30:00Z", title=pw.FULL), sync_run("2026-12-22T13:20:00Z", title=pw.FULL)],
+                  NOW, False),
                  ([sync_run("2026-12-23T14:50:00Z")], NOW, True), ([], NOW, True)]
         for runs, now, due in cases:
             with self.subTest(runs=runs, now=now):
@@ -143,8 +152,10 @@ class NotifyTests(unittest.TestCase):
         # A running sync may have read before the change: one more waits behind it.
         running = self.changed_repo([sync_run("2026-12-23T14:57:00Z", status="in_progress"), DONE_TODAY])
         self.assertEqual((running.notify(), running.posts), ("update", ["update"]))
-        late = self.changed_repo([sync_run("2026-12-23T14:59:00Z", status="in_progress"), DONE_TODAY])
-        self.assertEqual((late.notify(), late.posts), ("update", ["update"]))
+        # A change just before the newest run started is that run's to read: no replay.
+        for status in ("in_progress", "completed"):
+            handled = self.changed_repo([sync_run("2026-12-23T14:58:30Z", status=status), DONE_TODAY])
+            self.assertEqual((handled.notify(), handled.posts), ("no change", []))
 
     def test_concurrent_wakes_start_one_run(self):
         repo = self.changed_repo([sync_run("2026-12-23T14:40:00Z"), DONE_TODAY])
@@ -154,8 +165,8 @@ class NotifyTests(unittest.TestCase):
     def test_daily_full_run_wins_and_is_not_repeated(self):
         repo = self.changed_repo([sync_run("2026-12-23T14:40:00Z", status="queued"),
                                   sync_run("2026-12-22T13:20:00Z", title=pw.FULL)])
-        self.assertEqual([repo.notify(), repo.notify()], ["full", "queued"])
-        self.assertEqual(repo.posts, ["full"])
+        self.assertEqual([repo.notify(), repo.notify()], ["daily", "queued"])
+        self.assertEqual(repo.posts, ["daily"])
 
     def test_off_halted_and_backoff_start_nothing(self):
         cases = [(self.changed_repo([DONE_TODAY]), {"enabled": False}, "off"),
@@ -176,7 +187,9 @@ class WiringTests(unittest.TestCase):
         # No hourly cron, issue or per-commit trigger: updates come from the controller only.
         self.assertEqual(sorted(on), ["schedule", "workflow_dispatch"])
         self.assertEqual([s["cron"] for s in on["schedule"]], ["7 13 * * *"])
-        self.assertEqual(on["workflow_dispatch"]["inputs"]["mode"]["default"], "full")
+        self.assertEqual(on["workflow_dispatch"]["inputs"]["mode"]["default"], "full")  # manual recovery
+        self.assertEqual(on["workflow_dispatch"]["inputs"]["mode"]["options"], ["full", "update", "daily"])
+        self.assertEqual(wf["jobs"]["sync"]["steps"][-1]["env"]["FLOW_MODE"], "${{ inputs.mode || 'daily' }}")  # cron
         self.assertEqual(wf["concurrency"], {"group": "factory-project", "cancel-in-progress": False})
         self.assertIn(f"'{pw.UPDATE}'", wf["run-name"])
         self.assertIn(f"'{pw.FULL}'", wf["run-name"])

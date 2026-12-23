@@ -16,8 +16,9 @@ comment or annotation text. Two consumers:
   `sync` in `factory-write`, one concurrency group, never on push. Event
   update: controller's last job `project` (dispatch only, no secret) starts it
   after a wake when a stage input moved; changed rows + linked ideas, PRs,
-  batch partners; current state. Daily full run (cron, else that job once due)
-  + manual dispatch: history, CI rounds, Mac minutes, TestFlight. Each run
+  batch partners; current state. Daily full run (cron, else that job once due;
+  at most one a day) + manual dispatch: history, CI rounds, Mac minutes,
+  TestFlight. Each run
   reads changes since the last successful run, never its trigger. Amended
   2026-12-23 (owner choice): replaces hourly polling. Factory App
   token scoped to Actions, Issues, Pull requests read + Organization projects
