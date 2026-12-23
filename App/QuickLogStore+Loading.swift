@@ -73,18 +73,22 @@ extension QuickLogStore {
     syncState = state
     catchUpFailed = state.catchUpFailed
     verifiedForSync.subtract(merged.map(\.id))
-    guard events != merged, merged.count >= events.count else { return }
+    let previous = events
+    guard previous != merged,
+      await Self.publishMerge(merged, journal: journal, publisher: publisher),
+      events == previous
+    else { return }
     project(merged)
-    await Self.publishMerge(merged, journal: journal, publisher: publisher)
   }
 
   private static func publishMerge(
     _ merged: [CareEvent], journal: isolated Journal, publisher: SnapshotPublisher
-  ) {
+  ) -> Bool {
     // An intervening shortcut already published a newer snapshot on this actor.
-    guard (try? journal.load()) == merged else { return }
+    guard (try? journal.load()) == merged else { return false }
     publisher.publish(merged)
     if journal === CareJournal.shared { publisher.publishTimers(merged, merged: true) }
+    return true
   }
 
   func correct(
