@@ -145,7 +145,8 @@ Two views, neither of them pings you.
 organization. Every idea and pull request is on it with its stage, dates, CI
 rounds, Mac minutes and lead time. Open asks sit in its **Needs my decision**
 view, so you can check there whenever you like. A workflow refreshes it
-every hour. It never runs on pushes.
+whenever an issue changes and once an hour, though GitHub often skips the
+hourly runs. It never runs on pushes.
 
 Turn it on once:
 
@@ -159,7 +160,8 @@ Turn it on once:
    Variables** and add `FACTORY_PROJECT_SYNC` with the value `on`.
 4. Open **Actions > Factory project > Run workflow** and set the cap to 300.
    The first run creates the project, its fields and views, and fills in the
-   newest items. Hourly runs fill in the rest.
+   newest items. Later runs fill in the rest. A run that hits its time limit
+   keeps everything it wrote.
 
 Then add the charts. GitHub has no API for them. Open the project, choose
 **Insights**, then **New chart** for each:

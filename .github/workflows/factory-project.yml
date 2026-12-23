@@ -1,10 +1,13 @@
 name: Factory project
 # Owner 2026-12-22 (ADR 0021): org Project "Development" = live overview of all development and the place to check
-# decisions. Hourly, never on push. Reads issues, PRs and Actions with the factory App; writes only Project items,
-# fields and views. Off until the owner grants the App's Project permission and sets FACTORY_PROJECT_SYNC to `on`.
+# decisions. Hourly and on issue changes (Actions cron fires every few hours at best), never on push. Reads issues, PRs
+# and Actions with the factory App; writes only Project items, fields and views. Off until the owner grants the App's
+# Project permission and sets FACTORY_PROJECT_SYNC to `on`. Concurrency folds bursts into one pending run.
 on:
   schedule:
     - cron: '17 * * * *'
+  issues:
+    types: [opened, closed, reopened, labeled, unlabeled, assigned]
   workflow_dispatch:
     inputs:
       cap:
@@ -20,7 +23,7 @@ jobs:
     if: github.ref == 'refs/heads/main' && vars.FACTORY_PROJECT_SYNC == 'on'
     environment: factory-write
     runs-on: ubuntu-24.04
-    timeout-minutes: 20
+    timeout-minutes: 30
     permissions: {contents: read}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1

@@ -331,32 +331,35 @@ def sync(repo, now, cap, budget):
     base = flow.Flow({"items": known, "events": {}, "runs": {}, "jobs": {}}, now)
     linked = {n: {n} | base.prs_of[n] | base.ideas_of[n] | {p for i in base.ideas_of[n] for p in base.prs_of[i]}
               for n in todo}
-    events = flow_fetch.timelines(source, [known[n] for n in sorted(set().union(*linked.values()))])
     prs = [n for n in set().union(*linked.values()) if known[n]["pr"]]
-    snap = {"items": known, "events": events, "runs": {}, "jobs": {}}
+    snap = {"items": known, "events": {}, "runs": {}, "jobs": {}}
     if prs:
         start = min(flow.ts(known[n]["created"]) for n in prs) - timedelta(hours=1)
         snap["runs"] = flow_fetch.runs(source, max(start, now - timedelta(days=60)), now, "ci.yml")
     runs_index = flow.Flow(snap, now)
-    done = []
+    done = added = writes = 0
+    # Chunk by chunk, reads then writes: a time limit or the read budget only stops the chunks not yet written
+    # (run 51265112088 hit 20 min writing 300 items at the end and kept none of the field values it had read).
     for i in range(0, len(todo), 10):
         chunk = todo[i:i + 10]
+        need = sorted(set().union(*(linked[n] for n in chunk)) - set(snap["events"]))
         missing = [r for r in needed_runs(runs_index, [p for n in chunk for p in linked[n] if known[p]["pr"]])
                    if r["id"] not in snap["jobs"]]
-        # A jobs list over 100 rows takes a second page; stop before the budget so finished chunks still get written.
-        if source.calls + 2 * len(missing) > budget:
+        # A jobs list over 100 rows takes a second page.
+        if source.calls + len(need) + 2 * len(missing) > budget:
             break
+        snap["events"].update(flow_fetch.timelines(source, [known[n] for n in need]))
         snap["jobs"].update(flow_fetch.jobs(source, missing))
-        done += chunk
-    f = flow.Flow(snap, now)
-    new = add_items(project["id"], {n: known[n]["node"] for n in done if n not in current})
-    ops = []
-    for n in done:
-        item_id = current[n]["id"] if n in current else new[n]
-        ops += changes(item_id, values(f.record(n), fields, now), current.get(n, {}).get("values", {}), fields)
-    write(project["id"], ops)
-    print(f"Project {project['number']}: {len(done)} of {len(todo)} items checked, {len(new)} added, "
-          f"{len(ops)} field writes, {source.calls} reads.")
+        f = flow.Flow(snap, now)
+        new = add_items(project["id"], {n: known[n]["node"] for n in chunk if n not in current})
+        ops = []
+        for n in chunk:
+            item_id = current[n]["id"] if n in current else new[n]
+            ops += changes(item_id, values(f.record(n), fields, now), current.get(n, {}).get("values", {}), fields)
+        write(project["id"], ops)
+        done, added, writes = done + len(chunk), added + len(new), writes + len(ops)
+    print(f"Project {project['number']}: {done} of {len(todo)} items checked, {added} added, {writes} field writes, "
+          f"{source.calls} reads.")
 
 
 def main():
