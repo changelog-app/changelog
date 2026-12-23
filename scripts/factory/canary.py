@@ -2,6 +2,7 @@
 Owner 2026-12-23: the docs and iOS canaries are retired; real ideas are the proof."""
 
 import re
+import subprocess
 
 APP_ID, APP_LOGIN = 368122559, "changelog-factory[bot]"
 SENSITIVE = ("Data or privacy", "Money or billing", "Authentication or authorization")
@@ -348,7 +349,7 @@ def planner_output(issue, output, runs=None, get=None, pages=None):
     if (link := followup(issue)) and get and pages:
         try:
             context = followup_context(*link, get, pages)
-        except (KeyError, TypeError, ValueError, OSError, RuntimeError):
+        except (KeyError, TypeError, ValueError, OSError, RuntimeError, subprocess.SubprocessError):  # Incl. timeout.
             context = "Parent context for this continuation: UNAVAILABLE (read failed); ask rather than assume."
         text += "\n\n" + context
     text = "\n".join(line if line.strip() != "EOF_CANARY" else "EOF_CANARY (text)" for line in text.split("\n"))
@@ -360,8 +361,6 @@ if __name__ == "__main__":
     import json
     import os
     import sys
-
-    import subprocess
 
     def runs(run_id):
         result = subprocess.run(["gh", "api", f"repos/{os.environ['GH_REPO']}/actions/runs/{int(run_id)}"],
