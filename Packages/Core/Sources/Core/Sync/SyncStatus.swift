@@ -39,6 +39,7 @@ public struct ClockSkewMonitor: Sendable {
 public struct SyncDiagnostics: Equatable, Sendable {
   public let lastSync: Date?
   public let pendingCount: Int
+  public let localOnlyCount: Int
   public let heldCount: Int
   public let integrityConflictCount: Int
   public let lastErrorCode: String?
@@ -47,13 +48,14 @@ public struct SyncDiagnostics: Equatable, Sendable {
   public let status: SyncStatus
 
   public init(
-    lastSync: Date? = nil, pendingCount: Int = 0, heldCount: Int = 0,
+    lastSync: Date? = nil, pendingCount: Int = 0, localOnlyCount: Int = 0, heldCount: Int = 0,
     integrityConflictCount: Int = 0,
     lastErrorCode: String? = nil, serverMaybePaused: Bool = false, clockSkewWarning: Bool = false,
     status: SyncStatus = .waiting
   ) {
     self.lastSync = lastSync
     self.pendingCount = pendingCount
+    self.localOnlyCount = localOnlyCount
     self.heldCount = heldCount
     self.integrityConflictCount = integrityConflictCount
     self.lastErrorCode = lastErrorCode
@@ -69,6 +71,7 @@ public struct SyncStateSnapshot: Equatable, Sendable {
   public let pendingIDs: Set<UUID>
   public let catchUpFailed: Bool
   var passStatus: SyncStatus?
+  public internal(set) var localOnlyCount = 0
   public internal(set) var sharingEnded = false
 
   static var ended: Self {

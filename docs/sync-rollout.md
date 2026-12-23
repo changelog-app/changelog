@@ -11,7 +11,28 @@
   framework-free.
 - After ideas 13 and 14 and the [sharing redesign](design/sharing-addendum.md):
   owner repeats the two-phone practice trial (§15). Keep `SyncPolicy.realDataEnabled`
-  false until a fresh pass. Launch separately with real transport and no trial controls.
+  false in shipped builds until a fresh pass. Launch separately without trial controls.
+
+## Real journal gate (#524)
+
+Use synthetic entries only. This check does not replace the two-phone trial.
+
+1. Run `swift test --package-path Packages/Core --filter RealSyncTests` in Debug.
+   `SyncPolicy.$realDataOverride.withValue(true)` scopes the flag to each test.
+   Check receipt mismatch, catch-up before upload and retry after checkpoint loss.
+   Entries removed before sharing must stay on this phone and in its backups
+   ([choice A](https://github.com/changelog-app/changelog/issues/524#issuecomment-7973166569)).
+2. Run `CoreAppTests` in Debug. `CaregiverFlowTests` covers both scopes and exits.
+   `SupabaseSyncTransportTests` checks real membership, upload and read-back with
+   synthetic HTTP responses. Run `supabase test db` against local migrations.
+3. Run `QuickLogScreenshotTests/testRealJournalSharingLight` and
+   `QuickLogScreenshotTests/testRealJournalSharingDark`, then the caregiver QATour.
+   Debug simulator only: `-qaJournal <fresh UUID> -qaCaregivers owner -qaRealSync YES --fake-account-signed-in`
+   or replace `owner` with `join`. The journal lives under `QATour` in temporary
+   storage. Membership and transport stay in memory. Check Add and Archive,
+   roster, Synced, Leave and End. No practice tray, samples or prefix.
+4. Relaunch without the flag. Only practice sharing should appear. Release keeps
+   literal `false`; CI rejects `qaRealSync` in the Release executable.
 
 ## 1. Prove Supabase can send Apple pushes
 
@@ -139,12 +160,12 @@ Owner setup: O3. blocked_by: 6, 7.
   deleting the Auth user cascades to `invites.consumed_by`. Never set it to
   `NULL`; an unexpired invite would become usable again.
 - On sign-out or deletion, clear the app's Keychain session and the real
-  journal's `sync-state.json` and `confirmed-ids.json`. Keep the local widget
+  journal's `sync-state.json`, `confirmed-ids.json` and `live-*.json`. Keep the local widget
   snapshot with the journal unless the caregiver chooses erase.
 - Idea 8 stores no membership cache, device ID, widget credential or upload
   queue on the phone. The widget reads dates from the snapshot; it has no
   account key. Practice computes pending IDs from its separate journal and
-  confirmations. The real journal has no transport. When later ideas add
+  confirmations. Release blocks real transport. When later ideas add
   account-bound storage, clear it on **both** sign-out and deletion, even
   when the journal stays. Test each store after reopening.
 - Synthetic screenshots.

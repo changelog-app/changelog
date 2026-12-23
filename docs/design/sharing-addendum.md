@@ -81,7 +81,8 @@ Keep save feedback separate from sync. Compare a new event across phones, not to
 
 At launch remove practice controls, seeds, counts, prefix and test instructions. Rename the switch “Sync with caregivers”.
 Keep roster, history, retry and diagnostics. Require fresh opt-in. Never promote practice enrollment or upload samples.
-Verify real transport and status separately: `CaregiverFlow.liveMembership` currently excludes real data.
+Verify [real transport and status in isolated QA](../sync-rollout.md#real-journal-gate-524).
+Create and Add exclude entries already removed on this phone.
 
 ## Turning off
 

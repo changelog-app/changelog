@@ -32,6 +32,15 @@ struct ChangelogApp: App {
 
   init() {
     try? AccountJournalFiles.removeLegacyNursingFlag(in: AccountJournalFiles.appGroupDefaults)
+    ShortcutEnvironment.resolveSharing = {
+      let runtime = PracticePushRuntime.shared
+      guard runtime.store.journal === CareJournal.shared, let flow = runtime.flow else {
+        return nil
+      }
+      try? await flow.restoreForPush()
+      runtime.store.live = runtime.live
+      return runtime.store
+    }
   }
 
   var body: some Scene {
@@ -223,6 +232,9 @@ struct PebbleRoot: View {
       guard scenePhase == .active else {
         live.suspend()
         return
+      }
+      if !member.practice {
+        await store.restoreRealTimers(author: member.join)
       }
       await live.start(flow: caregiverFlow, member: member)
     }

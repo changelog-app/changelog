@@ -27,6 +27,7 @@ extension CaregiverFlow {
     guard let user = currentUser, disconnectingUser != user, !accountChanged else {
       return .opening
     }
+    if SyncPolicy.realDataEnabled, unreadableWidgetUser == user { return .opening }
     if let record {
       let current = LiveMembership(user: user, log: record.logID, join: record.joinID)
       if current == endedMembership { return .ended }
@@ -39,7 +40,9 @@ extension CaregiverFlow {
     if case .opening = page { return .opening }
     guard recordedUser == user else { return .opening }
     guard let record else { return busy ? .opening : .notEnrolled }
-    if !record.completed, record.wasOwner != true { return .redeemedUnresolved }
+    if !record.completed, SyncPolicy.realDataEnabled || record.wasOwner != true {
+      return .redeemedUnresolved
+    }
     return eligibleMembership != nil ? .active : .checkFailed
   }
 

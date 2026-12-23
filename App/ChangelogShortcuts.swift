@@ -8,32 +8,21 @@ struct ShortcutEnvironment {
   let defaults: UserDefaults
   let publisher: SnapshotPublisher
   var protectedDataAvailable: @MainActor @Sendable () -> Bool = CareLog.protectedDataAvailable
+  var sharing: @MainActor () async -> QuickLogStore? = { nil }
+  static var resolveSharing: @MainActor () async -> QuickLogStore? = { nil }
 
   static var live: Self {
     // Background intents can be suspended as soon as they return their reply.
     var publisher = SnapshotPublisher.live
     publisher.reload = SnapshotPublisher.reloadNow
-    return Self(journal: CareJournal.shared, defaults: .standard, publisher: publisher)
+    return Self(
+      journal: CareJournal.shared, defaults: .standard, publisher: publisher,
+      sharing: resolveSharing)
   }
 
   func volume(_ amount: Double) -> Volume {
     let unit = defaults.string(forKey: "bottleVolumeUnit").flatMap(VolumeUnit.init(rawValue:))
     return Volume(value: amount, unit: unit ?? .milliliters)
-  }
-
-  func commitVerified(_ kind: CareEvent.Kind, at date: Date = .now) async -> CommitResult {
-    let result: CommitResult
-    if case .bottle(let amount, let milk) = kind {
-      result = await CareLog.saveBottle(
-        amount: amount, milk: milk, at: date, journal: journal, publisher: publisher,
-        protectedDataAvailable: protectedDataAvailable)
-    } else {
-      result = await CareLog.commit(
-        CareEvent(date: date, kind: kind), journal: journal, publisher: publisher,
-        protectedDataAvailable: protectedDataAvailable)
-    }
-    if case .saved = result { await publisher.finishPublication() }
-    return result
   }
 
   func saveVerified(
@@ -188,10 +177,11 @@ struct TimerStops {
     let observedNursing = choice == .pumping ? nil : nursing
     let observedPump = choice == .nursing ? nil : pump
     do {
+      let store = await env.enrolledStore()
       let stops = try await CareLog.stopObserved(
         nursingID: observedNursing?.id, pumpID: observedPump?.id, at: .now, journal: env.journal,
-        publisher: env.publisher)
-      if !stops.isEmpty { await env.publisher.finishPublication() }
+        publisher: env.publisher, author: store?.localAuthor)
+      if !stops.isEmpty { await env.finishSave(store) }
       if stops.count == 2 { return "Both stopped and saved." }
       if let stop = stops.first {
         switch (stop.kind, observedNursing, observedPump) {

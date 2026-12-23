@@ -91,10 +91,11 @@ enum CareWidgetFile {
   }
 
   static func selectMember(
-    _ member: Member, in container: URL? = container, normalLaunch: Bool = false
+    _ member: Member, practice: Bool = true, in container: URL? = container,
+    normalLaunch: Bool = false
   ) throws -> Bool {
     try select(
-      Selection(mode: .membershipPractice, member: member), in: container,
+      Selection(mode: practice ? .membershipPractice : .real, member: member), in: container,
       normalLaunch: normalLaunch)
   }
 
@@ -102,7 +103,8 @@ enum CareWidgetFile {
     retaining member: Member?, in container: URL?, normalLaunch: Bool
   ) throws -> Bool {
     try select(
-      Selection(mode: .membershipPractice), in: container, normalLaunch: normalLaunch,
+      Selection(mode: SyncPolicy.realDataEnabled ? .real : .membershipPractice),
+      in: container, normalLaunch: normalLaunch,
       retaining: member)
   }
 
