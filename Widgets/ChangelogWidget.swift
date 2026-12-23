@@ -30,6 +30,7 @@ private struct CareWidgetView: View {
   @Environment(\.widgetFamily) private var family
   @Environment(\.colorScheme) private var colorScheme
   @Environment(\.showsWidgetContainerBackground) private var showsBackground
+  @Environment(\.widgetContentMargins) private var margins
   let entry: CareWidgetEntry
 
   private var palette: PebblePalette { colorScheme == .dark ? .dark : .light }
@@ -37,7 +38,7 @@ private struct CareWidgetView: View {
   var body: some View {
     CareWidgetFace(
       content: entry.content, now: entry.date, family: family, palette: palette,
-      standby: !showsBackground
+      standby: !showsBackground, margins: margins
     )
     .widgetURL(CareWidgetFile.todayURL)
     .containerBackground(

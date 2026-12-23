@@ -222,11 +222,12 @@ struct QuickLogFace: View {
 
   private func surface(stop: Bool) -> some View {
     let shape = RoundedRectangle(cornerRadius: small ? Style.smallRadius : Style.mediumRadius)
-    let fill = stop ? palette.stopFill : palette.surfaceRecessed
+    let idleFill = showsBackground ? palette.surfaceRecessed : palette.logButtonFill
+    let fill = stop ? palette.stopFill : idleFill
     return shape.fill(mode == .accented ? Color.primary.opacity(0.16) : fill)
       .overlay {
         if contrast == .increased {
-          shape.strokeBorder(palette.estimateOutline, lineWidth: 1)
+          shape.strokeBorder(palette.estimateOutline(for: contrast), lineWidth: 1)
         }
       }
       .widgetAccentable(stop)

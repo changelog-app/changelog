@@ -37,7 +37,7 @@ Extends [`pebble-spec.md`](pebble-spec.md). Section numbers (§) refer to that f
 | `CareWidgetFile.kind` (existing) | Care times | "See the last 12 hours of feeds and diapers." | `systemSmall`, `systemMedium`, `systemLarge`, `accessoryRectangular` ([Lock Screen addendum](lock-screen-addendum.md) §5) | Anywhere opens Today (`widgetURL`) |
 | `QuickLogWidget.kind` (new) | Quick log | "Log a diaper or start and stop timers." | `systemSmall`, `systemMedium` | Buttons run App Intents; Bottle opens the bottle sheet |
 
-- **Backgrounds:** Care times uses `palette.surfaceRaised`. Quick log uses `palette.background` behind flat `surfaceRecessed` keys.
+- **Backgrounds:** Care times and Quick log use `surfaceRaised`. Quick log keys use `surfaceRecessed` on Home and the raised fill in StandBy.
 - **Remove** the in-tile "Changelog" / "Changelog · Practice" caption. iOS prints the name under the widget. Practice gets its own marker (section 8).
 
 ## 3. Layout grid
@@ -83,7 +83,7 @@ Draw on the face with no tray, lane tint or shaded hours.
 1. **Axis, past:**
    - From window start to now: 2 pt `separator`, round caps, on the vertical centre of the lanes.
    - Hour ticks every hour: 5 pt tall, 1.1 pt wide, `textSecondary` at 40 %.
-2. **Axis, future:** from now to window end, 1.2 pt dashed [2, 3] `estimateOutline` at 80 %. Its ticks are at 20 %.
+2. **Axis, future:** from now to window end, 1.2 pt dashed [2, 3] `dayLineEstimate` at full opacity. Increase Contrast uses `textSecondary`. Future ticks stay at 20 %.
 3. **Stems:** 1.4 pt `separator`, from the axis to each mark's centre.
 4. **Marks:**
    - **Above:** feeds (nursing by side, bottle). **Below:** diapers.
@@ -181,7 +181,7 @@ Three blocks with two equal flexible gaps:
 
 1. **Head row:** as medium, with chips 40 and hero 26.
 2. **Day line:** on the widget face, 8 pt below “Last 12 hours”.
-3. **Counters:** a separate flat `surfaceRecessed` strip with 8 pt padding. Four equal columns, 4 pt apart. Each is a chip (26), 7 gap, then the number (`widgetCounter`) over the unit (`widgetMicro`):
+3. **Counters:** a separate edge-to-edge `surfaceRecessed` strip. Keep native horizontal content margins and 8 pt vertical padding. Increase Contrast adds a 1 pt outline. Four equal columns, 4 pt apart. Each is a chip (26), 7 gap, then the number (`widgetCounter`) over the unit (`widgetMicro`):
    - Feeds: nursing chip, "6" "feeds".
    - Bottle: bottle chip, "300" "mL".
    - Wet: wet chip, "5" "wet".
@@ -313,8 +313,7 @@ SF Pro Rounded; `.monospacedDigit()` on numbers.
 
 | Element | Token | Light | Dark |
 |---|---|---|---|
-| Care times background | `surfaceRaised` | `#FFF8EC` | `#272018` |
-| Quick log background | `background` | `#F6EBD9` | `#1A150F` |
+| Care times and Quick log background | `surfaceRaised` | `#FFF8EC` | `#272018` |
 | Large totals strip, idle Quick log keys | `surfaceRecessed` | `#EEDFC6` | `#120E09` |
 | Axis, stems | `separator` | `#E0CEAF` | `#362D22` |
 | Hour ticks, labels | `textSecondary` | `#62513C` | `#C2B29C` |
@@ -322,7 +321,7 @@ SF Pro Rounded; `.monospacedDigit()` on numbers.
 | Running bar, running stem (new `runBar`) | `stopFill` | `#9A4C1C` | `#F2B565` |
 | Running chip | `stopFill` / `stopLabel` | `#9A4C1C` / `#FFFFFF` | `#F2B565` / `#2A1A06` |
 | Estimate marker (new `dayLineEstimate`) | | `#887358` | `#897860` |
-| Future axis | `estimateOutline` | `#957F62` | `#756650` |
+| Future axis | `dayLineEstimate` | `#887358` | `#897860` |
 | Now dot (idle) | `textPrimary` | `#2E2418` | `#F5EADB` |
 | Hero idle / running | `textPrimary` / `timer` | `#2E2418` / `#643B0D` | `#F5EADB` / `#F2B565` |
 
@@ -406,7 +405,7 @@ Add them with the implementation: `tests/test_pebble_tokens.py` requires the `co
   "dayLine": {
     "window": { "widgetPastMinutes": 720, "widgetFutureMinutes": 120, "quickLogPastMinutes": 180, "quickLogFutureMinutes": 30,
                 "timeline": "calendarDay", "timelineNight": ["20:00", "08:00"] },
-    "axis": { "pastWidth": 2, "futureWidth": 1.2, "futureDash": [2, 3], "futureOpacity": 0.8, "tickHeight": 5, "tickWidth": 1.1,
+    "axis": { "pastWidth": 2, "futureWidth": 1.2, "futureDash": [2, 3], "tickHeight": 5, "tickWidth": 1.1,
               "tickOpacityPast": 0.4, "tickOpacityFuture": 0.2 },
     "stemWidth": 1.4, "chipRing": 1.5, "chipGlyphRatio": 0.62, "clusterThresholdRatio": 0.9, "clusterCountRatio": 0.56,
     "runBarRatio": 0.3, "runBarMin": 4, "nowDotRatio": 0.18, "nowDotMin": 3,

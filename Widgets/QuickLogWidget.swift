@@ -22,6 +22,6 @@ private struct QuickLogWidgetView: View {
   var body: some View {
     let palette: PebblePalette = colorScheme == .dark ? .dark : .light
     QuickLogFace(content: entry.content, now: entry.date, family: family, palette: palette)
-      .containerBackground(palette.background, for: .widget)
+      .containerBackground(palette.surfaceRaised, for: .widget)
   }
 }

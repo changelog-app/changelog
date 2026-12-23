@@ -6,7 +6,7 @@
   "dayLine": {
     "window": { "widgetPastMinutes": 720, "widgetFutureMinutes": 120, "quickLogPastMinutes": 180, "quickLogFutureMinutes": 30,
                 "timeline": "calendarDay", "timelineNight": ["20:00", "08:00"] },
-    "axis": { "pastWidth": 2, "futureWidth": 1.2, "futureDash": [2, 3], "futureOpacity": 0.8, "tickHeight": 5, "tickWidth": 1.1, "tickOpacityPast": 0.4, "tickOpacityFuture": 0.2 },
+    "axis": { "pastWidth": 2, "futureWidth": 1.2, "futureDash": [2, 3], "tickHeight": 5, "tickWidth": 1.1, "tickOpacityPast": 0.4, "tickOpacityFuture": 0.2 },
     "stemWidth": 1.4, "chipRing": 1.5, "chipGlyphRatio": 0.62, "clusterThresholdRatio": 0.9, "clusterCountRatio": 0.56,
     "runBarRatio": 0.3, "runBarMin": 4, "nowDotRatio": 0.18, "nowDotMin": 3,
     "estimateMarkerInset": 1.5, "estimateDash": [2.6, 2], "labelEveryHours": { "widget": 3, "timeline": 6 }, "labelNowClearance": 50,

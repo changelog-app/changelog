@@ -263,10 +263,10 @@ The same test captures the 12 faces at a fixed 2:41 PM, plus dense medium
 light and large dark. These `widget-face-*` images supplement SpringBoard evidence.
 Under privacy redaction, check `widget-face-lock-{idle,running,practice}-{light,dark}.png`
 for readable times on synthetic wallpapers. Check feeds above the axis, diapers below,
-and Practice instead of marks. On device, check vibrant contrast on both wallpapers,
+and Practice instead of marks. On the real Lock Screen, check vibrant contrast on light and dark wallpapers,
 one VoiceOver stop, and the order in which ticks and head glyphs drop at large text sizes.
-Check `widget-face-small-redacted-light.png`
-for hidden Home Screen care data.
+Check `widget-face-small-redacted-light.png`, `widget-face-large-redacted-{light,dark}.png`
+and `widget-quick-log-{small,medium}-redacted-{light,dark}.png` for hidden Home Screen care data.
 Quick log adds 12 fixed-clock captures:
 `widget-quick-log-{small,medium}-{idle,running,both}-{light,dark}.png`.
 On device, start both timers. Stop each separately. Check both widgets refresh.

@@ -8,6 +8,7 @@ struct CareWidgetFace: View {
   let family: WidgetFamily
   let palette: PebblePalette
   var standby = false
+  var margins = EdgeInsets()
 
   var body: some View {
     if family == .accessoryRectangular {
@@ -17,7 +18,7 @@ struct CareWidgetFace: View {
     } else {
       CareHomeFace(
         content: content, now: now, family: family, palette: palette,
-        timesOnly: standby || content.practice
+        timesOnly: standby || content.practice, margins: margins
       )
       .fontDesign(.rounded)
       .monospacedDigit()
@@ -35,8 +36,10 @@ private struct CareHomeFace: View {
   let family: WidgetFamily
   let palette: PebblePalette
   let timesOnly: Bool
+  let margins: EdgeInsets
 
   @Environment(\.widgetRenderingMode) private var mode
+  @Environment(\.colorSchemeContrast) private var contrast
   @ScaledMetric(relativeTo: .title2) private var heroScale: CGFloat = 1
   @ScaledMetric(relativeTo: .title3) private var counterSize = Grid.counter.number
 
@@ -250,8 +253,14 @@ extension CareHomeFace {
       counter("glyph-wet", "\(totals.wet)", "wet")
       counter("glyph-dirty", "\(totals.dirty)", "dirty")
     }
-    .padding(Grid.flexMinSmallMedium)
-    .background(mode == .accented ? Color.primary.opacity(0.16) : palette.surfaceRecessed)
+    .padding(.vertical, Grid.flexMinSmallMedium)
+    .background {
+      Rectangle()
+        .fill(mode == .accented ? Color.primary.opacity(0.16) : palette.surfaceRecessed)
+        .border(contrast == .increased ? palette.estimateOutline(for: contrast) : .clear)
+        .padding(.leading, -margins.leading)
+        .padding(.trailing, -margins.trailing)
+    }
     .accessibilityElement(children: .ignore)
     .accessibilityLabel(totalsSpeech(totals))
     .accessibilitySortPriority(-1)

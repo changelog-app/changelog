@@ -311,6 +311,9 @@ extract() {
         ] + [
           ("light", "dark") | "widget-home-small-practice-\(.)"
         ] + ["widget-face-medium-dense-light", "widget-face-large-dense-dark", "widget-face-small-redacted-light"] + [
+          ("light", "dark") as $mode
+          | ("face-large", "quick-log-small", "quick-log-medium") | "widget-\(.)-redacted-\($mode)"
+        ] + [
           ("idle", "running", "practice") as $state | ("light", "dark") | "widget-face-lock-\($state)-\(.)"
         ] + [
           ("small", "medium") as $size | ("idle", "running", "both") as $state
@@ -318,7 +321,7 @@ extract() {
         ] | sort))
       | .[] | [.name, .file] | @tsv
     ' "$source/manifest.json")"; then
-      echo "::error::Widget evidence blocked: need 14 Home Screen, 12 fixed-clock, 2 dense, 7 privacy and 12 Quick log PNGs."
+      echo "::error::Widget evidence blocked: need 14 Home Screen, 12 fixed-clock, 2 dense, 13 privacy and 12 Quick log PNGs."
       exit 1
     fi
     copy "$source" "$shots"

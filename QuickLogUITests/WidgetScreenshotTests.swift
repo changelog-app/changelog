@@ -148,6 +148,25 @@ extension WidgetScreenshotTests {
         attachment.lifetime = .keepAlways
         add(attachment)
       }
+      let redactedCases = [
+        (widgetFaceArguments("running", mode: mode), "face", [HomeSize.large]),
+        (quickLogFaceArguments(.both, mode: mode), "quick-log", [.small, .medium]),
+      ]
+      for (arguments, source, sizes) in redactedCases {
+        app.terminate()
+        app.launchArguments =
+          ["-qaJournal", UUID().uuidString, "-AppleLocale", "en_US", "-AppleLanguages", "(en)"]
+          + arguments + ["-qaWidgetHomePrivacy", "YES"]
+        app.launch()
+        for size in sizes {
+          let face = element("widget-\(size.rawValue)", in: app)
+          XCTAssertTrue(face.waitForExistence(timeout: Self.busyTimeout))
+          let attachment = XCTAttachment(screenshot: face.screenshot())
+          attachment.name = "widget-\(source)-\(size.rawValue)-redacted-\(mode)"
+          attachment.lifetime = .keepAlways
+          add(attachment)
+        }
+      }
     }
   }
 

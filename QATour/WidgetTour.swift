@@ -3,6 +3,31 @@ import XCTest
 
 extension ShippedFlowsTests {
   @MainActor
+  func redactedWidgetFaces(_ tour: QATour) {
+    let mode = tour.appearance
+    let privacy = ["-qaWidgetHomePrivacy", "YES"]
+    tour.launch(mode, extra: widgetFaceArguments("running", mode: mode) + privacy)
+    tour.step("widget-redacted-care-times", flow: "widget") {
+      let face = tour.element("widget-large")
+      try tour.require(face)
+      try tour.check(!tour.element("widgetDayLine").exists, "Day line speech must be hidden")
+      tour.note = "Check that Large hides marks, times and totals under privacy redaction."
+    }
+
+    tour.launch(mode, extra: quickLogFaceArguments(.both, mode: mode) + privacy)
+    tour.step("widget-redacted-quick-log", flow: "widget") {
+      for size in [HomeSize.small, .medium] {
+        let face = tour.element("widget-\(size.rawValue)")
+        try tour.require(face)
+        let labels = face.buttons.allElementsBoundByIndex.map(\.label)
+        try tour.check(!labels.contains { $0.contains("minutes") }, "Elapsed time must be hidden")
+      }
+      try tour.check(!tour.element("widgetDayLine").exists, "Day line speech must be hidden")
+      tour.note = "Check that Small and Medium hide elapsed times and care marks."
+    }
+  }
+
+  @MainActor
   private func lockCareTimes(_ tour: QATour) {
     let arguments = widgetFaceArguments("idle", mode: "light") + ["-qaLockCareTimes", "YES"]
     tour.launch("light", extra: arguments)

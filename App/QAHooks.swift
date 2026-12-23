@@ -43,6 +43,8 @@
             face(content, updated, .systemMedium, "medium")
             if !quickLog { face(content, updated, .systemLarge, "large") }
           }
+          .redacted(
+            reason: UserDefaults.standard.bool(forKey: "qaWidgetHomePrivacy") ? .privacy : [])
         } else {
           practice(updated)
         }
@@ -89,14 +91,16 @@
         if quickLog {
           QuickLogFace(content: content, now: now, family: family, palette: palette)
         } else {
-          CareWidgetFace(content: content, now: now, family: family, palette: palette)
+          CareWidgetFace(
+            content: content, now: now, family: family, palette: palette,
+            margins: EdgeInsets(top: 0, leading: 16, bottom: 0, trailing: 16))
         }
       }
       .padding(16)
       .frame(
         width: family == .systemSmall ? 164 : 350, height: family == .systemLarge ? 364 : 164
       )
-      .background(quickLog ? palette.background : palette.surfaceRaised)
+      .background(palette.surfaceRaised)
       .accessibilityElement(children: .contain)
       .accessibilityIdentifier("widget-\(size)")
     }

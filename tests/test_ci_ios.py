@@ -407,6 +407,8 @@ class QuickLogScreenshotExportTests(unittest.TestCase):
     shots += [f"widget-home-small-practice-{mode}" for mode in ("light", "dark")]
     shots += ["widget-face-medium-dense-light", "widget-face-large-dense-dark"]
     shots += ["widget-face-small-redacted-light"]
+    shots += [f"widget-{face}-redacted-{mode}" for face in ("face-large", "quick-log-small", "quick-log-medium")
+              for mode in ("light", "dark")]
     shots += [f"widget-face-lock-{state}-{mode}"
               for state in ("idle", "running", "practice") for mode in ("light", "dark")]
     shots += [f"widget-face-lock-{kind}-{family}-{state}-{mode}" for kind in ("feed", "diaper")
@@ -620,6 +622,7 @@ esac
         result, exported = self.export([*self.shots], **pr)  # Other areas' and warm-up captures are ignored.
         self.assertEqual((result.returncode, exported), (0, sorted(f"{name}.png" for name in mine + today + widgets)))
         for missing in ("settings-dark", "account-ax-signin", "backup-light-restore", today[0], widgets[0],
+                        "widget-quick-log-medium-redacted-dark",
                         "widget-face-lock-diaper-inline-running-dark", "widget-face-lock-feed-inline-idle-ax5"):
             with self.subTest(missing=missing):
                 result, _ = self.export([n for n in mine + today + widgets if n != missing], **pr)

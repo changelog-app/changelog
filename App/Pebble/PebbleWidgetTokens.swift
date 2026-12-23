@@ -19,7 +19,6 @@ extension Pebble {
 
     static let pastWidth: CGFloat = 2, futureWidth: CGFloat = 1.2
     static let futureDash: [CGFloat] = [2, 3]
-    static let futureOpacity = 0.8
     static let tickHeight: CGFloat = 5, tickWidth: CGFloat = 1.1
     static let tickOpacityPast = 0.4, tickOpacityFuture = 0.2
     static let stemWidth: CGFloat = 1.4

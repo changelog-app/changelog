@@ -55,6 +55,7 @@ class PebbleTokenTests(unittest.TestCase):
         self.assertNotIn("trayGap", TOKENS["widget"]["gap"])
         self.assertNotIn("nightRadius", TOKENS["widget"]["lockLine"])
         self.assertNotIn("nightOpacity", TOKENS["widget"]["lockLine"])
+        self.assertNotIn("warmShadow", (ROOT / "App/Pebble/PebbleTokens.swift").read_text())
         for folder in ("App", "Shared", "Widgets"):
             for path in (ROOT / folder).rglob("*.swift"):
                 with self.subTest(path=path):
@@ -135,4 +136,22 @@ class PebbleTokenTests(unittest.TestCase):
                     surface = colors[background]
                     rgb = over(surface, colors["background"]) if isinstance(surface, dict) else channels(surface)
                     dim, bright = sorted((luminance(channels(colors[foreground])), luminance(rgb)))
+                    self.assertGreaterEqual((bright + 0.05) / (dim + 0.05), target)
+
+    def test_widget_face_and_key_contrast(self):
+        pairs = (
+            ("surfaceRaised", "surfaceRecessed", 1.1),
+            ("dayLineEstimate", "surfaceRaised", 3),
+            ("textSecondary", "surfaceRaised", 4.5),
+            ("logButtonLabel", "surfaceRecessed", 4.5),
+            ("logButtonGlyph", "surfaceRecessed", 3),
+            ("stopFill", "surfaceRaised", 3),
+            ("stopLabel", "stopFill", 4.5),
+            # Increased outlines and future axis use textSecondary.
+            ("textSecondary", "surfaceRecessed", 3),
+        )
+        for mode, colors in TOKENS["color"].items():
+            for foreground, background, target in pairs:
+                with self.subTest(mode=mode, foreground=foreground, background=background):
+                    dim, bright = sorted(luminance(channels(colors[key])) for key in (foreground, background))
                     self.assertGreaterEqual((bright + 0.05) / (dim + 0.05), target)

@@ -25,7 +25,7 @@ Keep details under their own value. Never borrow width from the other column.
 
 Points at Large text. In the rectangular slot, centre the existing 14 pt feed glyph
 or 15 pt running disc. Keep vibrant rendering. Retire the glyph-free fallback
-in Lock Screen §9. Hour ticks may still drop. Keep day lines, counters and foot lines.
+in Lock Screen §9. Hour ticks may still drop. Keep day lines, counters and foot lines. On the rectangular face, [Bands](flat-addendum.md) puts times below the day line.
 
 ## B. What fits?
 
