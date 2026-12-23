@@ -586,8 +586,8 @@ a local PR's closer is held until its author edits it (code fail-open stays thei
 match delivered scope to each accepted plan, `Fixes` only if complete, else `Part
 of` with what remains, description only (no commit, no Mac round). Still held after
 the session that followed it → one visible note (#587: Copilot can't edit its
-suffix); never released. After a Copilot PR
-merges with `Part of #N` on an idea Copilot was assigned, `autonomy` files one App
+suffix); never released. After a Copilot PR (bot author, or owner shown as author with Copilot assigned and a
+Copilot session on its timeline, #612) merges with `Part of #N` on an idea Copilot was assigned, `autonomy` files one App
 follow-up idea (`factory:followup`, exact shape; one open at a time, ≤2 per idea,
 none for device-check ideas, merges from 2026-12-23 09:00Z) and notes it on #N, so
 the rest ships without reassigning #N (ADR 0013).
