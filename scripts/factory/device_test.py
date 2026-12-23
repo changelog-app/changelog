@@ -46,7 +46,9 @@ def checks(path=CONFIG):
     seen = set()
     for row in rows:
         texts = [row["title"], row["setup"], row["expected"], *row["steps"], row["evidence"]["note"]]
+        covers = row.get("covers", [])
         if (type(row["issue"]) is not int or row["issue"] < 1 or row["issue"] in seen or not SHA.fullmatch(row["after"])
+                or type(covers) is not list or not all(type(c) is int and c > 0 and c != row["issue"] for c in covers)
                 or not 1 <= len(row["steps"]) <= 10 or not all(type(t) is str and TEXT.fullmatch(t) for t in texts)
                 or type(row["evidence"]["images"]) is not int or not 0 <= row["evidence"]["images"] <= 8
                 or type(row["complete"]) is not bool):
@@ -174,6 +176,7 @@ def settle(repo, check, issue, entries, card, now, app_write):
                 f"Recorded: the device check passed on build {build} ({url})."
                 f"\n\n<!-- factory-device-test-result:v1:{number}:{build}:pass:{c['id']} -->")})
             set_label(path, labels(issue), False)
+            linked(repo, check, number, build, url, "passed", app_write)
             if check["complete"]:
                 # App token: its close wakes the controller, so ideas parked on this issue resume (parking.resume).
                 app_write("PATCH", path, {"state": "closed", "state_reason": "completed"})
@@ -184,6 +187,7 @@ def settle(repo, check, issue, entries, card, now, app_write):
             "card follows once a build with that fix uploads."
             f"\n\n<!-- factory-device-test-result:v1:{number}:{build}:fail:{c['id']} -->")})
         set_label(path, labels(issue), False)
+        linked(repo, check, number, build, url, "failed", app_write)
         return "fail"
     set_label(path, labels(issue), True)
     owner_since = [c for c in entries if is_owner(c.get("user") or {}) and c["created_at"] > since["created_at"]]
@@ -194,6 +198,21 @@ def settle(repo, check, issue, entries, card, now, app_write):
             f"@{owner_login()} Build {build} is still waiting for your device check above.\n\n{mark}")})
         return "reminded"
     return "waiting"
+
+
+def linked(repo, check, number, build, url, result, app_write):
+    """Ideas whose owner trial this check also runs (#285 reopened for #288's two-phone run): one linked result each,
+    never a second card. Passed and `complete` → closed as completed."""
+    for other in check.get("covers", []):
+        path = f"repos/{repo}/issues/{other}"
+        if api(path).get("state") != "open":
+            continue
+        mark = f"<!-- factory-device-test-linked:v1:{other}:{number}:{build}:{result} -->"
+        if not any(bot(c) and c["body"].endswith(mark) for c in api(f"{path}/comments?per_page=100", paginate=True)):
+            write_json(f"{path}/comments", "POST", {"body": (
+                f"The device check on #{number} {result} on TestFlight build {build}: {url}\n\n{mark}")})
+        if result == "passed" and check["complete"]:
+            app_write("PATCH", path, {"state": "closed", "state_reason": "completed"})
 
 
 def labels(issue):

@@ -13,7 +13,7 @@ BOT, OWNER, APP = {"id": 41898282}, {"id": 17, "login": "lead"}, {"id": canary.A
 SHOT = "https://github.com/user-attachments/assets/{:08d}-0000-0000-0000-000000000000"
 CHECK = {"issue": 288, "title": "two-phone practice timer", "after": AFTER, "setup": "Two phones.",
          "steps": ["Install build {build} on both.", "Lock both phones."], "expected": "One timer each.",
-         "evidence": {"images": 2, "note": "light and dark"}, "complete": True}
+         "evidence": {"images": 2, "note": "light and dark"}, "complete": True, "covers": [285]}
 NOW = datetime(2026, 12, 23, 12, tzinfo=timezone.utc)
 
 
@@ -26,6 +26,7 @@ class DeviceTestTests(unittest.TestCase):
 
     def setUp(self):
         self.issue = {"number": 288, "state": "open", "labels": [], "title": "Show the feed timer"}
+        self.linked, self.linked_notes = {"number": 285, "state": "open", "labels": []}, []
         self.comments, self.posts, self.app, self.ideas, self.events = [], [], [], [], []
         self.runs, self.jobs, self.contained = [], {}, {(AFTER, SHA)}
         self.enterContext(patch.dict("os.environ", FACTORY_OWNER_LOGIN="lead"))
@@ -35,6 +36,10 @@ class DeviceTestTests(unittest.TestCase):
     def api(self, path, **_):
         if path == f"repos/{REPO}/issues/288":
             return self.issue
+        if path == f"repos/{REPO}/issues/285":
+            return self.linked
+        if path.startswith(f"repos/{REPO}/issues/285/comments?"):
+            return list(self.linked_notes)
         if path.startswith(f"repos/{REPO}/issues/288/comments?"):
             return list(self.comments)
         if path.startswith(f"repos/{REPO}/issues?creator="):
@@ -56,6 +61,9 @@ class DeviceTestTests(unittest.TestCase):
 
     def write(self, path, method, body):
         self.posts.append((path.removeprefix(f"repos/{REPO}/"), method, body.get("body", body.get("labels"))))
+        if path.endswith("/285/comments"):
+            self.linked_notes.append(self.note(BOT, body["body"], 0, 800 + len(self.linked_notes)))
+            return
         if path.endswith("/comments") and method == "POST":
             self.comments.append(self.note(BOT, body["body"], 0, 900 + len(self.comments)))
         if path.endswith("/labels") and method == "POST":
@@ -118,7 +126,11 @@ class DeviceTestTests(unittest.TestCase):
         self.assertEqual(self.sweep(), {288: "pass"})
         self.assertTrue(self.comments[-1]["body"].endswith("<!-- factory-device-test-result:v1:288:2101:pass:1006 -->"))
         self.assertEqual(self.issue["labels"], [])
-        self.assertEqual(self.app, [("PATCH", "issues/288")])  # Closed as completed: parked dependents resume.
+        # Closed as completed: parked dependents resume. #285's trial rode on this run: one linked result, closed.
+        self.assertEqual(self.app, [("PATCH", "issues/285"), ("PATCH", "issues/288")])
+        self.assertEqual([n["body"] for n in self.linked_notes], [
+            "The device check on #288 passed on TestFlight build 2101: https://github.com/example/repo/issues/288"
+            "#issuecomment-1006\n\n<!-- factory-device-test-linked:v1:285:288:2101:passed -->"])
         self.assertEqual(self.sweep(), {288: None})
 
     def test_fail_files_one_fix_idea_and_a_fresh_card_waits_for_the_fix(self):
@@ -134,6 +146,8 @@ class DeviceTestTests(unittest.TestCase):
         self.assertIn("Owner notes: step 2, no timer on B x rm. Result: https://github.com/example/repo/issues/288"
                       "#issuecomment-1001", idea["body"])
         self.assertIn("Fix idea: #700.", self.comments[-1]["body"])
+        self.assertEqual(len(self.linked_notes), 1)  # #285 hears once, stays open, gets no card of its own.
+        self.assertIn("failed on TestFlight build 2101", self.linked_notes[0]["body"])
         self.assertEqual(self.issue["labels"], [])
         self.assertEqual(self.app[-1][0], "POST")  # The source stays open.
         fix = "c" * 40
@@ -176,7 +190,7 @@ class DeviceTestTests(unittest.TestCase):
 
     def test_repository_config_is_valid_and_bad_entries_fail(self):
         self.assertEqual([c["issue"] for c in d.checks()], [288])
-        for bad in ({"after": "abc"}, {"steps": []}, {"title": "@owner"}, {"complete": "yes"},
+        for bad in ({"after": "abc"}, {"steps": []}, {"title": "@owner"}, {"complete": "yes"}, {"covers": [288]},
                     {"evidence": {"images": 20, "note": "x"}}):
             with self.subTest(bad=bad), tempfile.TemporaryDirectory() as tmp:
                 path = Path(tmp, "checks.json")

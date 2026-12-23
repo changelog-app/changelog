@@ -435,7 +435,8 @@ the upload step before #606) containing the entry's `after` commit → one card 
 expected, reply grammar; no mention) + `needs:test`; never beside `needs:decision`, never during a halt. Owner's
 fresh unedited first line `PASS N`/`FAIL N: notes` for the card's build counts; edited, stale build or missing
 screenshots → one note; emoji never. Pass → receipt, label off, App closes the source as completed when `complete`
-(parked dependents resume). Fail → receipt, label off, one App fix idea (`factory:device-test`, exact shape, notes cut
+(parked dependents resume); each `covers` idea gets one linked result and closes too (never its own card). Fail
+→ receipt, label off, one App fix idea (`factory:device-test`, exact shape, notes cut
 to safe characters + reply link; `canary.device_fail`); next card only once that idea closed completed and a newer
 upload contains its closing commit. One `@owner` reminder per card after 24 h without an owner comment. Results stay
 out of decision replies and design feedback.

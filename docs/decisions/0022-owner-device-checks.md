@@ -20,7 +20,9 @@ notes, never in the factory.
 - Pass: receipt, label off, close source as completed if `complete`.
   Fail: receipt, label off, one App fix idea (safe notes + reply link); fresh
   card once a newer upload contains the closed fix.
-- Pilot: #288.
+- `covers` lists ideas whose owner trial rides on the same run (#285 reopened for
+  #288's run): one linked result each, closed on pass; never a second card.
+- Pilot: #288 (sync both ways, offline entry after reconnect, Lock Screen timers).
 
 ## Consequences
 Owner tests from one filter; results drive the factory. A test result never
