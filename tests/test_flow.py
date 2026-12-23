@@ -1,7 +1,10 @@
+import subprocess
 import unittest
 from datetime import datetime, timezone
+from unittest.mock import patch
 
 from scripts.factory import flow
+from scripts.factory import flow_fetch
 from scripts.factory.flow_fetch import event_facts
 
 NOW = datetime(2026, 12, 20, 12, tzinfo=timezone.utc)
@@ -150,6 +153,21 @@ class InterventionTests(unittest.TestCase):
         commit = {"event": "committed", "author": {"name": "owner"},
                   "committer": {"name": "GitHub", "email": "noreply@github.com", "date": t(2)}}
         self.assertEqual((event_facts(commit)["web"], event_facts(commit)["human"]), (True, False))
+
+
+class FetchTests(unittest.TestCase):
+    def test_unreadable_run_is_skipped_with_githubs_reason_after_retries(self):
+        def gh(argv, **_):
+            if "/runs/2/" in argv[-1]:
+                return subprocess.CompletedProcess(argv, 1, "", "gh: Bad Gateway (HTTP 502)")
+            return subprocess.CompletedProcess(argv, 0, '{"jobs": []}', "")
+        source = flow_fetch.Source("example/project", workers=1)
+        runs = [{"id": 1, "attempt": 1, "status": "completed"}, {"id": 2, "attempt": 1, "status": "completed"}]
+        with patch.object(flow_fetch.subprocess, "run", side_effect=gh) as call, \
+                patch.object(flow_fetch.time, "sleep"), patch("builtins.print") as out:
+            self.assertEqual(flow_fetch.jobs(source, runs), {1: []})
+        self.assertEqual(call.call_count, 1 + 1 + len(flow_fetch.RETRY))
+        self.assertIn("HTTP 502", out.call_args.args[0])
 
 
 class CiHealthTests(unittest.TestCase):
