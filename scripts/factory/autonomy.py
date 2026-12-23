@@ -446,6 +446,13 @@ def main(argv):
             print(f"QA evidence age: {qa_age(repo, now)}")
     except ERRORS:
         print("::warning::QA evidence age skipped.")
+    try:
+        # ADR 0021: Actions cron rarely fires; an overdue Project sync starts from here (bounded in project_wake).
+        from . import project_wake
+        enabled = os.environ.get("FACTORY_PROJECT_SYNC") == "on"
+        print(f"Project sync dispatched at: {project_wake.dispatch(repo, now, api, write_json, enabled)}")
+    except ERRORS:
+        print("::warning::Project sync dispatch skipped.")
 
 
 if __name__ == "__main__":
