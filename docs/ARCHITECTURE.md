@@ -702,7 +702,8 @@ annotation text), `flow.py` derives; both consumers share them.
   run number. Canaries (`flow.CANARY`) out everywhere. Where time goes (filing → merge): first active of
   `flow.SEGMENTS`; upload to TestFlight reported apart.
 - Private org Project, pinned (`project_sync.NUMBER`; title or visibility wrong → stop): `factory-project.yml` hourly,
-  issue events + dispatch. Items: ideas, every PR, open `needs:decision` / `needs:test` items. Order: asks + device
+  issue events + dispatch; cron rarely fires, so controller autonomy dispatches it when overdue (`project_wake`: enabled,
+  no halt, none queued or running, newest run ≥55 min old). Items: ideas, every PR, open `needs:decision` / `needs:test` items. Order: asks + device
   checks → open or incomplete rows → recent terminal rows, pending uploads → history newest first (`HISTORY_SHARE` of
   cap). Per 10-item chunk: read, add, write; Stage written last; unreadable runs keep last-known metrics. Zero progress
   with backlog = red. Step summary: counts only. Errors log codes only. Views reconciled by name
