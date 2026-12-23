@@ -156,6 +156,7 @@ targets:
       - Shared/LogButtonDefaults.swift
       - Widgets/OpenQuickLogAppIntent.swift
       - Widgets/CareDetailsView.swift
+      - Widgets/QuickLogFace.swift
       - Widgets/CareWidgetContent.swift
       - Widgets/CareWidgetLockScreen.swift
       - Widgets/CareAccessoryFace.swift

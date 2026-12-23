@@ -267,6 +267,8 @@ and Practice instead of marks. On the real Lock Screen, check vibrant contrast o
 one VoiceOver stop, and the order in which ticks and head glyphs drop at large text sizes.
 Check `widget-face-small-redacted-light.png`, `widget-face-large-redacted-{light,dark}.png`
 and `widget-quick-log-{small,medium}-redacted-{light,dark}.png` for hidden Home Screen care data.
+`CareWidgetRedactionTests` renders each Home and StandBy face redacted, idle and running: pixels must match (#626).
+`testLockWidgetFaces` also checks Large keeps its totals strip at the xxLarge cap.
 Quick log adds 12 fixed-clock captures:
 `widget-quick-log-{small,medium}-{idle,running,both}-{light,dark}.png`.
 On device, start both timers. Stop each separately. Check both widgets refresh.

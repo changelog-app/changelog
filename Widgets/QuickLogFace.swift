@@ -27,8 +27,10 @@ struct QuickLogFace: View {
   private var hidden: Bool { redaction.contains(.privacy) }
 
   var body: some View {
+    // #626: a privacy placeholder never shows a running timer by tile, fill or label shape.
     let rows = QuickLogWidgetLayout(
-      preferences: preferences, small: small, nursing: nursing != nil, pumping: pumping != nil
+      preferences: preferences, small: small, nursing: !hidden && nursing != nil,
+      pumping: !hidden && pumping != nil
     ).rows
     VStack(alignment: .leading, spacing: 0) {
       if small {
@@ -124,7 +126,7 @@ struct QuickLogFace: View {
 
   private var nursingButton: some View {
     button(
-      nursing == nil ? "Nursing" : "Stop nursing", glyph: "glyph-nurse",
+      nursing == nil || hidden ? "Nursing" : "Stop nursing", glyph: "glyph-nurse",
       speech: nursing == nil ? "Start nursing" : "Stop nursing",
       action: nursing == nil ? .startNursing : .stopNursing, start: nursing
     )
@@ -140,7 +142,7 @@ struct QuickLogFace: View {
     case .nursing: nursingButton
     case .pump:
       button(
-        pumping == nil ? "Pump" : "Stop pumping", glyph: "glyph-pump",
+        pumping == nil || hidden ? "Pump" : "Stop pumping", glyph: "glyph-pump",
         speech: pumping == nil ? "Start pumping" : "Stop pumping",
         action: pumping == nil ? .startPumping : .stopPumping, start: pumping
       )
@@ -187,7 +189,8 @@ struct QuickLogFace: View {
     return "\(speech), \(MinuteText.spokenElapsed(start, now: now))"
   }
 
-  private func buttonLabel(_ title: String, glyph: String, start: Date?) -> some View {
+  private func buttonLabel(_ title: String, glyph: String, start running: Date?) -> some View {
+    let start = hidden ? nil : running
     let stop = start != nil
     let image = CareGlyph(name: glyph, size: small && !stop ? Style.smallGlyph : Style.mediumGlyph)
       .foregroundStyle(stop ? palette.stopLabel : palette.logButtonGlyph)

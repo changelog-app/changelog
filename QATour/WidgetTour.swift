@@ -11,6 +11,9 @@ extension ShippedFlowsTests {
       let face = tour.element("widget-large")
       try tour.require(face)
       try tour.check(!tour.element("widgetDayLine").exists, "Day line speech must be hidden")
+      let totals = face.descendants(matching: .any)
+        .matching(NSPredicate(format: "label BEGINSWITH %@", "Today:"))
+      try tour.check(totals.count == 0, "Totals speech must be hidden")
       tour.note = "Check that Large hides marks, times and totals under privacy redaction."
     }
 

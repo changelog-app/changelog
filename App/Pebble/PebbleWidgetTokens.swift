@@ -52,6 +52,7 @@ extension Pebble {
     let gap: CGFloat = 7
     let columnGap: CGFloat = 4
     let number: CGFloat = 19
+    let stripPadding: CGFloat = 8
   }
 
   struct LockLine {
@@ -85,6 +86,7 @@ extension Pebble {
     static let chipGap: CGFloat = 10
     static let flexMinSmallMedium: CGFloat = 8, flexMinLarge: CGFloat = 12
     static let groupGap: CGFloat = 16
+    static let titleGap: CGFloat = 8
     static let buttonGap: CGFloat = 8
     static let headChip = HeadChip()
     static let hero = Hero()

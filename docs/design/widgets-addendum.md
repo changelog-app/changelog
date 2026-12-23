@@ -270,7 +270,7 @@ Three blocks with two equal flexible gaps:
 | Snapshot unreadable | "Unavailable", retry after 15 min (existing) | n/a |
 | Practice journal | A "Practice" capsule (`widgetCaption`, `chipFill`, 18 tall) leads the foot line; on small it replaces the diaper time | §10 practice rules |
 | Over 12 h since the last feed | The feed mark is off the line; the hero still says "14h 20m" | n/a |
-| Redacted (privacy) | Home Screen and StandBy: `.privacySensitive()` on all care content: the hero, details, marks and bar hide; the axis stays. Lock Screen families show times while locked ([Lock Screen addendum](lock-screen-addendum.md) §8) | n/a |
+| Redacted (privacy) | Home Screen and StandBy: `.privacySensitive()` on all care content: the hero, details, marks and bar hide; the axis stays. A running feed draws like an idle one: neutral chip, no timer color, "Started" line or estimate foot; totals speech hidden (#626). Lock Screen families show times while locked ([Lock Screen addendum](lock-screen-addendum.md) §8) | n/a |
 | StandBy | Times only: fixed feed glyph, plain-dot marks (section 5) | n/a |
 
 ## 9. Glyphs

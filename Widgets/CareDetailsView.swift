@@ -40,6 +40,7 @@ private struct CareHomeFace: View {
 
   @Environment(\.widgetRenderingMode) private var mode
   @Environment(\.colorSchemeContrast) private var contrast
+  @Environment(\.redactionReasons) private var redaction
   @ScaledMetric(relativeTo: .title2) private var heroScale: CGFloat = 1
   @ScaledMetric(relativeTo: .title3) private var counterSize = Grid.counter.number
 
@@ -48,10 +49,13 @@ private struct CareHomeFace: View {
   private var large: Bool { family == .systemLarge }
   private var start: Date? { snapshot?.runningFeedStart }
   private var running: Bool { start != nil }
+  // #626: under privacy redaction a running feed draws like an idle one (chip, hero, foot).
+  private var hidden: Bool { CareWidgetPrivacy.redacts(family) && redaction.contains(.privacy) }
+  private var live: Bool { running && !hidden }
   private var feed: Date? { start ?? snapshot?.lastFeedStart }
   private var diaper: Date? { snapshot?.lastDiaper }
   private var isEmpty: Bool { feed == nil && diaper == nil }
-  private var estimate: Date? { timesOnly || running ? nil : snapshot?.nextFeedAround }
+  private var estimate: Date? { timesOnly || running || hidden ? nil : snapshot?.nextFeedAround }
   private var gap: CGFloat { large ? Grid.flexMinLarge : Grid.flexMinSmallMedium }
   var body: some View {
     if isEmpty {
@@ -97,7 +101,7 @@ private struct CareHomeFace: View {
     let sizes = Grid.headChip
     return CareChip(
       glyph: feedGlyph, size: small ? sizes.small : large ? sizes.large : sizes.medium,
-      palette: palette, running: running
+      palette: palette, running: live
     ).widgetAccentable()
   }
 
@@ -119,7 +123,7 @@ private struct CareHomeFace: View {
         }
       }.privacySensitive()
       Spacer(minLength: gap)
-      hero(feed, active: running)
+      hero(feed, active: live)
         .accessibilityElement(children: .ignore).accessibilityLabel(feedSpeech)
         .accessibilitySortPriority(2).privacySensitive()
       Spacer(minLength: gap)
@@ -132,7 +136,7 @@ private struct CareHomeFace: View {
       HStack(alignment: .top, spacing: 0) {
         HStack(spacing: Grid.chipGap) {
           feedChip
-          head(feed, active: running, detail: showDetails ? feedDetail : nil)
+          head(feed, active: live, detail: showDetails ? feedDetail : nil)
         }
         .accessibilityElement(children: .ignore).accessibilityLabel(feedSpeech)
         Spacer(minLength: Grid.groupGap)
@@ -150,7 +154,7 @@ private struct CareHomeFace: View {
         Spacer(minLength: gap)
         counters(totals).privacySensitive()
       }
-      if content.practice || (showFoot && (start != nil || estimate != nil)) {
+      if content.practice || (showFoot && (live || estimate != nil)) {
         Spacer(minLength: gap)
         foot.privacySensitive()
       } else if let estimate {
@@ -208,7 +212,7 @@ private struct CareHomeFace: View {
       estimate: timesOnly ? nil : snapshot?.visibleEstimate(now: now),
       timesOnly: timesOnly, axisOnly: isEmpty, summary: lineSpeech(marks))
     if large && !isEmpty {
-      VStack(alignment: .leading, spacing: Grid.flexMinSmallMedium) {
+      VStack(alignment: .leading, spacing: Grid.titleGap) {
         Text("Last 12 hours").font(.caption.weight(.semibold))
           .foregroundStyle(palette.textSecondary)
           .accessibilityRepresentation { EmptyView() }
@@ -223,7 +227,7 @@ private struct CareHomeFace: View {
   private var foot: some View {
     HStack(spacing: 6) {
       if content.practice { practice }
-      if let start {
+      if let start, !hidden {
         Image(systemName: "clock").widgetAccentedRenderingMode(.accentedDesaturated)
           .font(.system(size: 14)).accessibilityHidden(true)
         Text("Started \(start, format: .dateTime.hour().minute())")
@@ -253,7 +257,7 @@ extension CareHomeFace {
       counter("glyph-wet", "\(totals.wet)", "wet")
       counter("glyph-dirty", "\(totals.dirty)", "dirty")
     }
-    .padding(.vertical, Grid.flexMinSmallMedium)
+    .padding(.vertical, Grid.counter.stripPadding)
     .background {
       Rectangle()
         .fill(mode == .accented ? Color.primary.opacity(0.16) : palette.surfaceRecessed)
@@ -264,6 +268,7 @@ extension CareHomeFace {
     .accessibilityElement(children: .ignore)
     .accessibilityLabel(totalsSpeech(totals))
     .accessibilitySortPriority(-1)
+    .accessibilityHidden(hidden)
   }
 
   private func counter(_ glyph: String, _ number: String, _ caption: String) -> some View {
@@ -280,7 +285,7 @@ extension CareHomeFace {
 
 extension CareHomeFace {
   private var feedGlyph: String {
-    if timesOnly { return "glyph-nurse" }
+    if timesOnly || hidden { return "glyph-nurse" }
     if running { return CareGlyph.nursing(snapshot?.runningFeedSide) }
     if snapshot?.lastFeed?.kind == .bottle { return "glyph-bottle" }
     return CareGlyph.nursing(snapshot?.lastFeed?.side)
@@ -303,7 +308,7 @@ extension CareHomeFace {
   }
 
   private var feedDetail: String? {
-    guard !timesOnly else { return nil }
+    guard !timesOnly, !hidden else { return nil }
     if running { return snapshot?.runningFeedSide.map(sideName) }
     guard let latest = snapshot?.lastFeed else { return nil }
     switch latest.kind {

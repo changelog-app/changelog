@@ -113,6 +113,21 @@ final class WidgetScreenshotTests: EvidenceTestCase {
       }
     }
     XCTAssertEqual(mismatches, [], "Each Lock Screen face must speak only its summary.")
+    // #626 review: Large keeps its totals strip at the widget Dynamic Type cap (xxLarge).
+    for state in ["idle", "running"] {
+      app.terminate()
+      app.launchArguments =
+        ["-qaJournal", UUID().uuidString, "-AppleLocale", "en_US", "-AppleLanguages", "(en)"]
+        + widgetFaceArguments(state, mode: "light")
+        + ["-UIPreferredContentSizeCategoryName", "UICTContentSizeCategoryAccessibilityXXXL"]
+      app.launch()
+      let large = element("widget-large", in: app)
+      XCTAssertTrue(large.waitForExistence(timeout: Self.busyTimeout))
+      let totals = large.descendants(matching: .any)
+        .matching(NSPredicate(format: "label BEGINSWITH %@", "Today:")).firstMatch
+      XCTAssertTrue(totals.exists, "Large totals dropped at xxLarge (\(state))")
+      XCTAssertTrue(large.frame.contains(totals.frame), "Large totals overflow (\(state))")
+    }
   }
 }
 
