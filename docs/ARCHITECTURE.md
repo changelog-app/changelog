@@ -333,7 +333,7 @@ flowchart LR
 | `ci.yml` | Required `ci-core` + `ci-ios` (gate over macOS shards `ci-ios-test`, `ci-ios-screens`); Dependabot metadata hint; unsigned simulator and device artifacts from `main`. |
 | `copilot-setup-steps.yml` | Coding agent build environment; Chrome + SF fonts for HTML mockups (outside the checkout). |
 | `factory-planner.md` | Plan an idea. gh-aw lock generated; `aw.json` = configuration. |
-| `factory-controller.yml` | Privacy scan, assignment, queue admission, decisions, design rounds, Dependabot triage, plan retry, repair, stall notes, digest, CodeQL and red-main ideas, drill. |
+| `factory-controller.yml` | Privacy scan, assignment, queue admission, decisions, design rounds, Dependabot triage, plan retry, repair, stall notes, digest, CodeQL, red-main and self-fix ideas, drill. |
 | `factory-project.yml` | Org Project sync (hourly, issue events): stage, dates, CI rounds, Mac minutes ([flow metrics](#flow-metrics)). |
 
 Owner decides consequential options, not routine PRs
@@ -422,7 +422,7 @@ four locks. A closed bump PR is not reopened for the same change set.
 
 Owner asks live on the source issue (owner 2026-12-22: no Decisions hub; #79 closed, its comments stay as
 receipts). No ask @mentions the owner (owner 2026-12-23); `decisions.remind` posts one `@owner` reminder on an item
-whose `needs:decision` label event is ≥24 h old with no owner comment since (marker names the event, never repeated). For ideas assignment admits (allowlisted author, verified CodeQL/red-main or Agent QA judge idea;
+whose `needs:decision` label event is ≥24 h old with no owner comment since (marker names the event, never repeated). For ideas assignment admits (allowlisted author, verified CodeQL/red-main/self-fix or Agent QA judge idea;
 2026-12-17: #303 had none), `decisions` posts one card on the idea: the ask (no @mention), 1-4 lines of context (what is
 being built, why it needs him, what each option changes for people), options with a one-line tradeoff each, and a
 recommendation. Owner replies on the idea after the card (letter, `ok`/👍 recommendation, `no`/👎 hold, `?` pause, or
@@ -861,6 +861,12 @@ unseen; red only on a compile step, since findings open their own ideas; idea ti
 26.6 compat only); superseded never-started jobs and CI infra (`guardrail_report.infra`) don't count. Controller `autonomy` (main CI wake or sweep) opens one App `factory:unblocker` fix idea naming the commits
 since the newest run where those jobs passed (owner 2026-12-20; exact shape verified; one open at a
 time, never twice per SHA) + one bot-log line; assignment takes it first.
+Self-fix pilot (owner 2026-12-23, ADR 0024): each sweep, `selffix.sweep` files one App `factory:self-fix` idea per
+signature: a code-bug traceback in a report-only script on 3+ failed `main` controller runs in 6 h, or one xcfail
+`path:line` red at the heads of 2+ PRs that never touched its file, diagnosis exhausted on one. One open at a time, no
+priority; planning and assignment re-read the cited run (still red at that head). Admission holds `self_fix_scope`
+(one PR note per head) when the linked PR changes, renames or deletes a file outside the idea's list. Recurrence after a
+completed fix reopens and parks that idea once; never refiled.
 Owner 2026-12-18 Mac budget:
 `build` (Swift CodeQL + unsigned artifacts) and `qa-tour` run nightly on main tip: the controller's
 Owner drain 2026-12-19: while `.github/factory/drain.json` exists, `release-gate` skips every qa-tour job,

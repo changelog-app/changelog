@@ -281,7 +281,7 @@ class FollowupTests(unittest.TestCase):
             return {"number": n, "body": body, "merged_at": merged, "user": user}
         pulls = [pr(613, "Core gate.\n\n- Part of #596\n- Part of #569"), pr(500, "- Part of #596", "2026-12-22T10:00:00Z"),
                  pr(614, "- Part of #596", user={"id": 17}), pr(615, "Part of #596 later", None)]
-        ideas, opened = [], []
+        ideas, opened, source = [], [], {"state": "open"}
         def api(path, **_):
             if "factory%3Ahalt" in path:
                 return []
@@ -294,7 +294,7 @@ class FollowupTests(unittest.TestCase):
             if "/timeline?" in path:  # #569: a batch partner, never assigned to Copilot.
                 return [{"event": "assigned", "assignee": copilot}] if "/596/" in path else []
             if path.endswith(("/issues/596", "/issues/569")):
-                return {"state": "open"}
+                return dict(source)
             raise AssertionError(path)
         def app_write(method, path, body):
             issue = {"number": 700 + len(ideas), "user": APP, "title": body["title"], "body": body["body"], "state": "open",
@@ -324,6 +324,10 @@ class FollowupTests(unittest.TestCase):
             device = type("P", (), {"read_text": lambda self: '{"checks": [{"issue": 596}]}'})()
             with patch.object(a, "Path", lambda _: device):
                 self.assertEqual(a.followups(REPO), [])  # Its device check closes it (ADR 0022).
+            fields = ("script", "scripts/factory/retro.py", "report", "KeyError")
+            source.update(user=APP, labels=[{"name": c.FIX_LABEL}], title=c.fix_title(*fields),
+                          body=c.fix_body(*fields, 9, "a" * 40, ["report"]))
+            self.assertEqual(a.followups(REPO), [])  # A self-fix stays inside its pilot (ADR 0024).
         for spoof in ({"user": {"id": 1, "login": "x", "type": "User"}}, {"labels": []},
                       {"body": first["body"] + "\nextra"}, {"title": "Finish #596"}):
             self.assertIsNone(c.followup(first | spoof), spoof)

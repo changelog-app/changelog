@@ -14,12 +14,12 @@ from urllib.parse import quote
 
 from .canary import (APP_LOGIN, CODEQL, FILE, FINDING_LABEL, FOLLOWUP_LABEL, JOBS, NOTE, PART_LINE, RULE, UNBLOCKER,
                      finding, finding_body, followup, followup_body, followup_title,
-                     finding_title, main_red, red_body, red_title)
-from . import device_test, guardrail_report
+                     finding_title, main_red, red_body, red_title, self_fix)
+from . import device_test, guardrail_report, selffix
 from .. import ci_paths
 from . import qa_judge
 from .owner_identity import is_owner
-from .watchdog import BOT_ID, COPILOT_ID, LOG, api, timestamp, write_json
+from .watchdog import BOT_ID, COPILOT_ID, LOG, api, read, timestamp, write_json
 
 # Owner 2026-12-22: #147 Factory status retired; lines go to the bot log (LOG, #84). The owner's daily heartbeat
 # Automation still edits its comment on closed #147 (owner decision 2026-12-13, option A): wake only.
@@ -219,7 +219,8 @@ def followups(repo):
                     or sum(k[0] == number for k in known) >= FOLLOWUP_MAX):
                 continue
             idea = api(f"{root}/issues/{number}")
-            if idea.get("state") != "open" or "pull_request" in idea or not any(
+            # A self-fix idea stays inside its pilot's file list and recheck (ADR 0024).
+            if idea.get("state") != "open" or "pull_request" in idea or self_fix(idea) or not any(
                     e.get("event") == "assigned" and (e.get("assignee") or {}).get("id") == COPILOT_ID
                     for e in api(f"{root}/issues/{number}/timeline?per_page=100", paginate=True)):
                 continue
@@ -482,6 +483,11 @@ def main(argv):
             print(f"Full suite dispatched at: {dispatch_full(repo, now)}")
     except ERRORS:
         print("::warning::Full suite dispatch skipped.")
+    try:
+        if os.environ.get("SWEEP") == "true":
+            print(f"Self-fix idea: {selffix.sweep(repo, now, api, lambda path: read('--allow-escape-sequences', path), app_write)}")
+    except ERRORS:
+        print("::warning::Self-fix check skipped.")
     try:
         if os.environ.get("SWEEP") == "true":
             print(f"Agent QA dispatched at: {dispatch_agent_qa(repo, now)}")
