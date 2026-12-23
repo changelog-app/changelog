@@ -22,12 +22,7 @@ button {
 .count { text-align: center; padding: 24px; background: var(--surface-recessed); }
 .count b { display: block; font: 700 48px/54px var(--font-rounded); }
 .count + p { margin-top: 24px; }
-.scope p { display: grid; grid-template-columns: 106px 1fr; gap: 12px; margin-top: 24px; }
-.scope h1 { background: var(--surface-recessed); padding-block: 12px; }
-.scope strong { color: var(--text-secondary); }
-.scope button, .counted button { background: var(--surface-raised); border-radius: var(--radius-pill); }
-.question h1 { margin: 24px 0 8px; }
-.question button { text-align: left; padding-left: 8px; }
+.counted button { background: var(--surface-raised); border-radius: var(--radius-pill); }
 .dim { background: rgba(0, 0, 0, .45); }
 .confirm { position: absolute; inset: auto 16px 28px; z-index: 4; text-align: center; }
 .confirm section, .confirm > button { background: var(--surface-raised); border-radius: 30px; }
