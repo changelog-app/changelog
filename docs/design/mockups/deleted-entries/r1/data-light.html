@@ -1,0 +1,27 @@
+<!doctype html>
+<html class="light" lang="en">
+<meta charset="utf-8">
+<title>Settings · Data</title>
+<link rel="stylesheet" href="../../pebble.css">
+<link rel="stylesheet" href="../../chrome.css">
+<link rel="stylesheet" href="review.css">
+<style>
+.below { top: 543px; background-position-y: -487px; }
+.row {
+  position: absolute; inset: 487px 0 auto; height: 56px; padding: 0 24px;
+  display: flex; align-items: center; gap: 12px; background: var(--sheet-background);
+}
+svg { width: 28px; height: 20px; stroke: var(--chip-glyph); stroke-width: 1.8; fill: none; }
+span { margin-left: auto; color: var(--text-secondary); font: 500 15px var(--font-rounded); }
+.arrow { width: 12px; stroke: var(--text-secondary); }
+</style>
+<body>
+<main class="phone" style="--real: url(baseline/settings-about-light.png)">
+  <div class="real-full"></div>
+  <div class="real-full below"></div>
+  <div class="row">
+    <svg viewBox="0 0 24 24"><rect x="3" y="3" width="18" height="18" rx="9"/><path d="M7 12h10"/></svg>
+    <strong>Deleted entries</strong><span>3 entries</span>
+    <svg class="arrow" viewBox="0 0 12 20"><path d="m3 4 6 6-6 6"/></svg>
+  </div>
+</main>
