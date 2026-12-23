@@ -544,7 +544,16 @@ and `Fixes #A`, `Fixes #B` per line (`Part of #N` for undelivered; that
 issue stays open and re-enters FIFO). Admission holds `batch_incomplete`
 until every open partner of a linked host has its own `Fixes`/`Part of`
 line (#352 closed host #299 with `Fixes #299` only; partner #346 would have
-re-entered FIFO).
+re-entered FIFO). Partial delivery: the newest verified critic verdict names
+`Part of #N` in a must-fix bullet while GitHub would still close #N → hold
+`partial_delivery`; a later head gets one re-review (#613 kept `Fixes #596`
+after its fix round). On a Copilot PR either hold leaves one bot marker per head
+(`factory-admission-blocker`); repair posts one owner `@copilot` round per head:
+match the delivered scope to each accepted plan, `Fixes` only if complete,
+else `Part of` with what remains, description only (no commit, no Mac round;
+the next sweep re-reads body and closing refs). Still held after a Copilot session that
+followed the ask → one visible bot note naming the line to change (#587: Copilot can't edit
+the closing line it generates); the hold stays. Coordinator 2026-12-23.
 `FACTORY_MAX_IN_FLIGHT` (default 3) caps live Copilot PRs plus pending
 assignments; closed, parked, shelved, halted, rejected or blocked work and issues
 with an open native `blocked by` dependency hold no slot. Issue with prior
