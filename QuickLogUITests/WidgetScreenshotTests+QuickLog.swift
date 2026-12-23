@@ -82,10 +82,19 @@ extension WidgetScreenshotTests {
 
   private func requireQuickLogButtons(_ labels: [String], in widget: XCUIElement) {
     for _ in 0..<15 {
-      if widget.buttons.allElementsBoundByIndex.map(\.label) == labels { return }
+      if buttonLabels(in: widget) == labels { return }
       settle()
     }
-    XCTAssertEqual(widget.buttons.allElementsBoundByIndex.map(\.label), labels)
+    XCTAssertEqual(buttonLabels(in: widget), labels)
+  }
+
+  /// One snapshot: during an appearance cross-fade SpringBoard briefly shows the outgoing face too, and a
+  /// count-then-index read can lose an element between the two queries.
+  private func buttonLabels(in widget: XCUIElement) -> [String]? {
+    func labels(_ node: any XCUIElementSnapshot) -> [String] {
+      (node.elementType == .button ? [node.label] : []) + node.children.flatMap(labels)
+    }
+    return (try? widget.snapshot()).map(labels)
   }
 
   private func editQuickLog(_ icon: XCUIElement, on springboard: XCUIApplication) throws {
