@@ -29,6 +29,7 @@ extension OpenBottleSheetIntent {
 @main
 struct ChangelogApp: App {
   @UIApplicationDelegateAdaptor(PracticePushDelegate.self) private var pushDelegate
+  @Environment(\.scenePhase) private var scenePhase
 
   init() {
     try? AccountJournalFiles.removeLegacyNursingFlag(in: AccountJournalFiles.appGroupDefaults)
@@ -45,6 +46,9 @@ struct ChangelogApp: App {
       #else
         LocalJournalRoot()
       #endif
+    }
+    .onChange(of: scenePhase, initial: true) {
+      pushDelegate.arrivals.setForeground(scenePhase != .background)
     }
   }
 }

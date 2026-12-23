@@ -3,7 +3,7 @@ import Core
 import Foundation
 
 /// Only the enrolled practice journal can populate eligible session IDs.
-/// A real-journal timer still has an ActivityKit token, but no upload path.
+/// Local-only timers never request an ActivityKit push token.
 @MainActor
 final class PracticeTimerTokens {
   typealias Member = PushDevices.Member

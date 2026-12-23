@@ -576,9 +576,9 @@ Live Activity payloads (`timestamp` = server now, seconds):
   Practice and nursing without a side to switch open Today instead. Show no
   actions until the cache confirms kind. Never send switch feedback to APNs.
 - Local start (this phone taps Start, nursing or pumping): app starts the
-  activity in the foreground with `pushType: .token`; uploads the activity token
-  to `activity_tokens` only for an eligible practice nursing session. Pumping
-  uses a local timer and never uploads its activity token. A verified local
+  activity in the foreground. Private timers request no push token. Practice
+  timers use `pushType: .token`; only eligible practice nursing sessions upload
+  to `activity_tokens`. A verified local
   undo that reopens the session starts a new activity on the undoing phone.
   Relevance: nursing 100, pumping 50. Practice journal start and undo footnotes
   show this phone's request result: started, Live Activities off in iOS, ActivityKit
@@ -586,6 +586,8 @@ Live Activity payloads (`timestamp` = server now, seconds):
 - Remote start: upload `pushToStartTokenUpdates` to `devices.pts_token` while
   enabled. Off queues a null update for this device. Persist pending clears
   and retry on launch and foreground. Dismiss late arrivals while off.
+  Observe arrivals in the foreground. Check existing activities on resume,
+  background launch and background push delivery.
   The app never starts activities for remote sessions itself.
 - On every launch and merge: end activities whose session is closed, and
   duplicates for the same `sessionID`. `staleDate` = start + 3 h. Max 8 h active

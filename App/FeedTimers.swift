@@ -3,6 +3,21 @@ import Core
 import Foundation
 import Synchronization
 
+@MainActor
+final class FeedTimerArrivals {
+  private(set) var observation: Task<Void, Never>?
+
+  func setForeground(_ foreground: Bool) {
+    guard foreground else {
+      observation?.cancel()
+      observation = nil
+      return
+    }
+    guard observation == nil else { return }
+    observation = Task { await FeedTimers.observeArrivals() }
+  }
+}
+
 enum FeedTimers {
   typealias Timer = Activity<FeedTimerAttributes>
   private static let tail = Mutex<Task<Void, Never>?>(nil)
@@ -57,17 +72,22 @@ enum FeedTimers {
     }
   }
 
-  static func observeArrivals() {
-    Task {
-      let updates = Timer.activityUpdates
-      enqueue { await dismissHidden(Timer.activities, enabled: true) }
-      for await timer in updates {
-        let activityID = timer.id
-        let enabled = UserDefaults.standard.liveActivityEnabled
-        enqueue {
-          guard let current = Timer.activities.first(where: { $0.id == activityID }) else { return }
-          await dismissHidden([current], enabled: enabled)
-        }
+  static func checkArrivals() {
+    enqueue { await dismissHidden(Timer.activities, enabled: true) }
+  }
+
+  static func observeArrivals() async {
+    guard !Task.isCancelled else { return }
+    let updates = Timer.activityUpdates
+    // Include remote starts missed while the foreground subscription was cancelled.
+    checkArrivals()
+    for await timer in updates {
+      guard !Task.isCancelled else { return }
+      let activityID = timer.id
+      let enabled = UserDefaults.standard.liveActivityEnabled
+      enqueue {
+        guard let current = Timer.activities.first(where: { $0.id == activityID }) else { return }
+        await dismissHidden([current], enabled: enabled)
       }
     }
   }
@@ -148,7 +168,8 @@ enum FeedTimers {
     let attributes = FeedTimerAttributes(
       sessionID: id, byID: practiceAuthor?.uuidString.lowercased() ?? id)
     do {
-      let created = try Timer.request(attributes: attributes, content: content, pushType: .token)
+      let created = try Timer.request(
+        attributes: attributes, content: content, pushType: practiceAuthor == nil ? nil : .token)
       observed.withLock { $0.append(created.id) }
       if let practiceAuthor { pending.withLock { _ = $0[practiceAuthor]?.remove(session.id) } }
       return .started
