@@ -64,11 +64,18 @@ tour=$!
 # the tour asks for a launch outside the test manager, with its QA arguments, and attaches.
 while kill -0 "$tour" 2>/dev/null && [[ ! -e "$out/launch-request" ]]; do sleep 1; done
 if [[ -e "$out/launch-request" ]]; then
-  if xcrun simctl launch "$udid" com.kivarsha.changelog \
-    -AppleLanguages "(en)" -AppleLocale en_US -qaTimerCapture; then
+  # Agent QA's path: install, then launch. Run 51385471486: launch alone failed (FBSOpenApplicationServiceErrorDomain
+  # 4, no app process), so on failure show whether the app is installed and what FrontBoard said.
+  if xcrun simctl install "$udid" "$RUNNER_TEMP/derived/Build/Products/Debug-iphonesimulator/Changelog.app" &&
+    xcrun simctl launch "$udid" com.kivarsha.changelog -AppleLanguages "(en)" -AppleLocale en_US -qaTimerCapture
+  then
     touch "$out/launched"
   else
     echo "::error::simctl could not launch the app for the feed timer tour."
+    xcrun simctl get_app_container "$udid" com.kivarsha.changelog || true
+    xcrun simctl spawn "$udid" log show --last 2m --style compact \
+      --predicate 'eventMessage CONTAINS "com.kivarsha.changelog"' 2>/dev/null |
+      grep -iE "den(y|ied)|fail|error|launch" | tail -n 40 || true
   fi
 fi
 if ! wait "$tour"; then
