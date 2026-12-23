@@ -53,7 +53,7 @@ struct QuickLogConfiguration: WidgetConfigurationIntent {
   }
 }
 
-struct QuickLogWidgetEntry: TimelineEntry {
+struct QuickLogWidgetEntry: WidgetKit.TimelineEntry {
   let care: CareWidgetEntry
   let slots: [QuickLogWidgetLayout.Slot]
 
@@ -73,11 +73,13 @@ private struct QuickLogWidgetProvider: AppIntentTimelineProvider {
     return QuickLogWidgetEntry(care: entry, slots: intent.slots)
   }
 
-  func timeline(for intent: QuickLogConfiguration, in context: Context) async -> Timeline<Entry> {
+  func timeline(
+    for intent: QuickLogConfiguration, in context: Context
+  ) async -> WidgetKit.Timeline<Entry> {
     let entry = await care.refreshedEntry(isPreview: context.isPreview)
     let timeline = entry.timeline
     let slots = intent.slots
-    return Timeline(
+    return WidgetKit.Timeline(
       entries: timeline.entries.map { QuickLogWidgetEntry(care: $0, slots: slots) },
       policy: timeline.policy)
   }
