@@ -654,7 +654,9 @@ from failed or timed-out jobs; jobs cancelled before any runner = automatic
 re-runs every 5 min for 6 h per run (Actions token; PR note on retries 1, 4, 7, …; main runs: bot-log note),
 then one notice (PR, or bot log for main); never a round or stall (coordinator 2026-12-16: was 3×). Same for the newest `main` push CI run, also when
 only a release job (`testflight`, `qa-tour`, `build`) starved beside a real
-failure (coordinator 2026-12-16: TestFlight sat behind a red qa-tour). Owner-PAT
+failure (coordinator 2026-12-16: TestFlight sat behind a red qa-tour), and for the newest `CI full suite` dispatch
+(coordinator 2026-12-23: run 51289394163's `ci-ios-test` never got a runner; only its failed jobs re-run, never a
+fresh suite). Owner-PAT
 nudge: one per head, two per PR (red CI incl. a job timeout, failed merge group);
 names failed jobs + first 5 failure annotations (≤700 chars each) + the run holding
 `ci-ios-failure`; round 2 adds "The previous attempt did not fix this failure.";
