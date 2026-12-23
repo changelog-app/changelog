@@ -155,7 +155,7 @@ enum FeedTimers {
       let timers = oldestObservedFirst()
       let plan = makePlan(
         projection, timers: timers, practiceAuthor: practiceAuthor, localStart: localStart,
-        skipped: skipped, merged: merged)
+        filter: (skipped, merged))
       let byID = Dictionary(uniqueKeysWithValues: timers.map { ($0.id, $0) })
       let removed = Set(plan.end)
       let retained = Set(
@@ -220,7 +220,7 @@ enum FeedTimers {
 
   private static func makePlan(
     _ projection: FeedTimerPlan.Projection, timers: [Timer], practiceAuthor: UUID?,
-    localStart: UUID?, skipped: Set<UUID>, merged: Bool
+    localStart: UUID?, filter: (skipped: Set<UUID>, merged: Bool)
   ) -> FeedTimerPlan {
     let existing = timers.map {
       FeedTimerPlan.Existing(
@@ -231,15 +231,16 @@ enum FeedTimers {
       guard let practiceAuthor else { return Set([localStart].compactMap { $0 }) }
       if let localStart { waiting[practiceAuthor, default: []].insert(localStart) }
       waiting[practiceAuthor]?.subtract(projection.closed)
-      waiting[practiceAuthor]?.subtract(skipped)
+      waiting[practiceAuthor]?.subtract(filter.skipped)
       return waiting[practiceAuthor] ?? []
     }
     return FeedTimerPlan(
       projection: projection, existing: existing, practiceAuthor: practiceAuthor,
       localStarts: requested,
       replace: localStart.flatMap { projection.reopened.contains($0) ? $0 : nil },
-      now: .now, skipped: skipped, authorized: ActivityAuthorizationInfo().areActivitiesEnabled,
-      sharedReal: practiceAuthor == nil && SyncPolicy.realDataEnabled, merged: merged)
+      now: .now, skipped: filter.skipped,
+      authorized: ActivityAuthorizationInfo().areActivitiesEnabled,
+      sharedReal: practiceAuthor == nil && SyncPolicy.realDataEnabled, merged: filter.merged)
   }
 
   private static func oldestObservedFirst() -> [Timer] {
