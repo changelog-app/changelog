@@ -196,6 +196,10 @@ proof of enforcement.
 - Leaving or removal revokes access to the log and deletes that caregiver's
   recovery nonces, device registrations and activity tokens for the log. It cannot revoke
   entries already on a phone. Deleting the shared log also leaves those copies.
+  Owner Off stops all devices and expires unused invites. The server retains the
+  log and events until the owner deletes that log or their account. Only the
+  owner can list and delete ended practice logs. A failed request alone never
+  proves access ended. Recheck membership under the same account before clearing it.
   Erase this iPhone affects only this phone, not earlier backups or exports.
 
 ## Credentials and admission
@@ -203,11 +207,18 @@ proof of enforcement.
 Controller separates credentials by job. `assign`, `repair` and
 `design-relay` run on `main` and resolve `GH_AW_AGENT_TOKEN` in
 `factory-assign`; none checks out code. `design-relay` re-reads each input
-(bot design task, Copilot PR, owner comment, approval receipt) before it
-assigns the designer or posts `@copilot` (ADR 0020). Only `enable`,
+(bot design task, Copilot PR, owner comment, approval receipt, factory
+judge pick) before it assigns the designer or posts `@copilot` (ADR 0020).
+Judge pick only chooses among the round's variants; an injected round can
+steer the pick, never skip the build critic, CI or admission. `design`
+(no secret) holds `actions: write` only to dispatch the judge. Only `enable`,
 `autonomy` and `privacy-revert` mint App tokens using
 `FACTORY_APP_PRIVATE_KEY` in `factory-write`. None executes PR-head code.
 Merger gets no assignment token and skips PR writes if minting fails.
+`factory-project.yml` `sync` mints one too (ADR 0021): Actions, Issues and
+Pull requests read, Organization projects write. Runs `main` code on
+schedule, issue events or dispatch, writes only Project items, fields and views; values
+are dates, numbers, option IDs and digit text, validated before write.
 
 Owner PAT identity can wake Copilot; permissions exceed comment creation.
 Keep it out of reporting and merge jobs. Repair runs no PR code, posts only
@@ -220,7 +231,8 @@ Owner decision 2026-12-13 (option A): Copilot Automation `Factory heartbeat
 (user)` acts as owner daily (user-owned, owner's Copilot seat, requires actor
 write permission). Tools only `issue_read`, `add_issue_comment`,
 `update_issue_comment`; write scope repository; prompt: edit own marker
-comment on #147 only. It reads #147 comments = prompt-injection surface,
+comment on #147 only (closed 2026-12-22; factory no longer posts there). It
+reads #147 comments = prompt-injection surface,
 limited by repository interaction limit `collaborators_only` (expires
 2027-06-11; renew before). Worst case: owner-attributed comments on any repo
 issue or PR, including `@copilot` mentions that start Copilot work; no labels,
@@ -248,9 +260,10 @@ Issue-form headings and checkboxes show input shape, not proof of which UI
 created the issue. Assignment accepts only allowlisted authors; rechecks
 input hash, last edit and labels; decisions also need source plan and exact
 controller receipt (Actions bot, unedited, bound to plan + card). Only the
-controller writes receipts, after verified owner emoji on the #79 card or
-owner reply on #79 newer than card (bare reply only when one card waits).
-Free-text reply → quoted custom receipt (≤300 chars, no HTML comments);
+controller writes receipts, after verified owner emoji on the card or an
+owner reply on the same source issue newer than the card (owner 2026-12-22:
+cards live on the idea; #79 hub closed). Free-text reply → quoted custom
+receipt (≤1000 chars, no HTML comments);
 assign tells Copilot to follow the owner's words.
 Label or collapsed card alone cannot authorize. Reads and assignment not
 atomic: hold blocks next assignment, cannot cancel a started session.
@@ -273,7 +286,7 @@ larger blast radius; must be revocable.
 
 | Threat | Active control on `main` | Gap |
 | --- | --- | --- |
-| Prompt injection | [Planner](../.github/workflows/factory-planner.md) gates issue triggers by actor and author, with verified controller canary, CodeQL finding and Agent QA judge ideas and a bounded retry path. Planner disables GitHub and bash tools. Controller verifies decision receipts before assignment. | Allowlisted inputs and model output remain untrusted. A compromised account can still submit hostile input. |
+| Prompt injection | [Planner](../.github/workflows/factory-planner.md) gates issue triggers by actor and author, with verified controller CodeQL finding, red-main and Agent QA judge ideas and a bounded retry path. Planner disables GitHub and bash tools. Controller verifies decision receipts before assignment. | Allowlisted inputs and model output remain untrusted. A compromised account can still submit hostile input. |
 | Spoofed checks and agent-edited workflows | [Controller](../.github/workflows/factory-controller.yml) runs privileged jobs on `main` without executing PR code or consuming upstream artifacts. [CI](../.github/workflows/ci.yml) runs workflow syntax and invariant checks and rejects `pull_request_target`. The weekly digest lists merged guardrail changes. | PR code can weaken its own CI checks or emit a same-name Actions check. Actions App identity does not identify the workflow. Restricting environments to `main` would not protect secrets from a malicious workflow already merged there. |
 | Secrets and untrusted PRs | `ci-core` runs redacted Gitleaks over the tested commit's history (each PR branch in its own run; #338: an all-branch scan let one branch fail every run). PR CI jobs use read-only permissions and do not reference secrets. Controller separates credentials as described above. | These are properties of the checked-in workflows, not guarantees about GitHub settings or future PR changes. Gitleaks does not replace a privacy or scope gate. |
 | PII leaks | On pushes to `main`, the [controller](../.github/workflows/factory-controller.yml) runs the [privacy scan](../scripts/factory/privacy_scan.py). It checks added lines, touched paths and pushed commit messages against the denylist and checks author and committer emails for GitHub noreply addresses. It returns a hit flag without printing matches. | The privacy scan does not cover agent branches, PR diffs, issues or comments. No general PII detection. Content is public before the scan; a scan error does not trigger a revert. A revert restores the tree, not history, and cannot retract copies. |
@@ -284,9 +297,8 @@ larger blast radius; must be revocable.
 Controller opens or reuses a PR restoring the pre-push tree. It applies
 `factory:halt` and `factory:privacy` to the revert PR, not the whole
 factory. The [card helper](../scripts/factory/health_cards.py) posts one
-generic `privacy check failed` card per push in #79 unless the inbox is
-halted. The [status reporter](../scripts/factory/retro.py) shows a generic
-row for the open revert on the next #147 refresh. Owner reviews the revert.
+generic `privacy check failed` card per push on the revert PR, mentioning
+the owner, and labels it `needs:decision`. Owner reviews the revert.
 Only the owner clears `factory:halt`. No private notification channel is
 configured. Never include matched content in reports.
 

@@ -41,9 +41,10 @@ private struct CaregiverSyncStatus: View {
           } label: {
             statusLine(diagnostics)
               .padding(.horizontal, Pebble.Spacing.rowPaddingHorizontal)
-              .frame(minHeight: Pebble.Size.minTapTarget)
+              .frame(minHeight: Pebble.Size.SettingsGroup.rowMinHeight)
+              .contentShape(Rectangle())
           }
-          .buttonStyle(PebbleButtonStyle(radius: Pebble.Radius.estimateBox))
+          .buttonStyle(PebbleButtonStyle(drawsSurface: false))
           .disabled(retrying)
           .accessibilityIdentifier("practiceSyncRetry")
         } else {
@@ -61,7 +62,7 @@ private struct CaregiverSyncStatus: View {
           SyncDiagnosticsPage(diagnostics: diagnostics)
         } label: {
           Label("Diagnostics", systemImage: "stethoscope")
-            .frame(minHeight: Pebble.Size.minTapTarget)
+            .frame(minHeight: Pebble.Size.SettingsGroup.rowMinHeight)
         }
         .accessibilityIdentifier("practiceSyncDiagnostics")
       } else {
@@ -103,13 +104,14 @@ private struct SyncDiagnosticsPage: View {
   }
 
   private func item(_ title: String, _ value: String) -> some View {
-    VStack(alignment: .leading, spacing: Pebble.Spacing.cardFooterTopGap) {
+    VStack(alignment: .leading, spacing: 4) {
       Text(title).font(Pebble.TypeStyle.meta).foregroundStyle(palette.textSecondary)
       Text(value)
     }
-    .frame(maxWidth: .infinity, alignment: .leading)
-    .padding(Pebble.Spacing.cardPaddingHorizontal)
-    .pebbleRecessed(radius: Pebble.Radius.estimateBox)
+    .padding(Pebble.Size.SettingsGroup.rowPadding)
+    .frame(
+      maxWidth: .infinity, minHeight: Pebble.Size.SettingsGroup.rowMinHeight, alignment: .leading
+    )
     .accessibilityElement(children: .ignore)
     .accessibilityLabel(title)
     .accessibilityValue(value)

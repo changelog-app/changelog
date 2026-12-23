@@ -1,7 +1,7 @@
 """First-attempt XCTest failures in ci-ios shards, even when XCTest's retry passed (factory review 2026-12-18).
 
 Retries hide repeats. In the 24 h before #406, 72 failed attempts cost 571 min of shard test time; the costliest
-site (TodayLayoutEvidence.swift:131, 40 min in 7 attempts) surfaced only by hand-reading logs. One #147 line per
+site (TodayLayoutEvidence.swift:131, 40 min in 7 attempts) surfaced only by hand-reading logs. One bot-log line per
 UTC day names the costliest sites; the job summary lists every attempt (test, mode, minutes, SHA, run).
 """
 
@@ -11,9 +11,9 @@ import json
 import os
 import re
 
-from .watchdog import BOT_ID, GitHubOperationError, api, read, write_json
+from .watchdog import BOT_ID, LOG, GitHubOperationError, api, read, write_json
 
-STATUS, SHARDS = 147, ("ci-ios-test", "ci-ios-screens")
+SHARDS = ("ci-ios-test", "ci-ios-screens")
 CASE = re.compile(r"Test Case '-\[[\w.]+ (\w+)\]' (started|failed|passed)(?: \(([\d.]+) seconds\))?")
 SITE = re.compile(r"/([\w+]+\.swift):(\d+): error: -\[[\w.]+ (\w+)\]")
 MODES = (("DarkAX", "dark-ax"), ("IncreasedContrast", "contrast"), ("Dark", "dark"))
@@ -73,7 +73,7 @@ def line(rows, jobs, day):
 def main():
     repo, now = os.environ["GH_REPO"], datetime.now(timezone.utc)
     day = now.date().isoformat()
-    comments = api(f"repos/{repo}/issues/{STATUS}/comments?since={day}T00:00:00Z&per_page=100", paginate=True)
+    comments = api(f"repos/{repo}/issues/{LOG}/comments?since={day}T00:00:00Z&per_page=100", paginate=True)
     if any(c["user"]["id"] == BOT_ID and f"<!-- factory-flakes:v1:{day} -->" in c["body"] for c in comments):
         return print("Already reported today.")
     rows, jobs = collect(repo, now)
@@ -82,7 +82,7 @@ def main():
             out.write("| test | mode | min | site | SHA | run |\n|---|---|---|---|---|---|\n")
             out.writelines(f"| {r['test']} | {r['mode']} | {r['seconds'] / 60:.1f} | {r['site']} | {r['sha']} | {r['run']} |\n"
                            for r in rows)
-    write_json(f"repos/{repo}/issues/{STATUS}/comments", "POST", {"body": line(rows, jobs, day)})
+    write_json(f"repos/{repo}/issues/{LOG}/comments", "POST", {"body": line(rows, jobs, day)})
 
 
 if __name__ == "__main__":

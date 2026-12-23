@@ -6,12 +6,12 @@ import re
 import subprocess
 from pathlib import Path
 
-from .owner_identity import owner_id, owner_login
+from .owner_identity import owner_id
 
 
 BOT, COPILOT = 41898282, 198982749
-READY, MAJOR, DECIDE = "factory:dependabot-ready", "factory:major-pending", "needs:decision"
-INBOX, CHOICES = 79, {"rocket": "A", "hooray": "B"}
+READY, MAJOR, DECIDE, BLOCKED = "factory:dependabot-ready", "factory:major-pending", "needs:decision", "factory:blocked"
+CHOICES = {"rocket": "A", "hooray": "B"}
 HOLDS = {"factory:halt", "factory:parked", "factory:rejected", "blocked", "factory:blocked"}
 
 
@@ -63,10 +63,18 @@ def vote(reactions, card, owner):
         return latest[1]
 
 
-def card_body(repo, n, sha):
-    return (f"@{owner_login()} Should Copilot review and merge the Firebase major upgrade in #{n}?\n\n"
+def marker(sha):
+    """v3: the card on the Dependabot PR itself (owner 2026-12-22: no #79 hub). v2 cards lived on #79."""
+    return f"<!-- factory-dependabot-decision:v3:{sha} -->"
+
+
+def card_body(sha):
+    return ("Should Copilot review and merge this Firebase major upgrade?\n\n"
+            "A major Firebase SDK version can change how the app talks to Firebase services, so it waits for you "
+            "(your earlier rule). Yes: Copilot reads the release notes, fixes any breakage and it merges once the "
+            "required checks pass. No: the PR stays open and on hold.\n\n"
             "🚀 A. Yes, review it and merge when checks pass\n🎉 B. No, keep it on hold\n\nReact to answer.\n\n"
-            f"Source: https://github.com/{repo}/pull/{n}\n\n<!-- factory-dependabot-decision:v2:{sha} -->")
+            f"{marker(sha)}")
 
 
 def plan(tier, sha, labels, comments, events, owner, choice=None, carded=False):
@@ -90,7 +98,10 @@ def plan(tier, sha, labels, comments, events, owner, choice=None, carded=False):
 
     edits = []
     when = receipt(major) if tier != "routine" else None
-    # Firebase majors wait for the owner's 🚀 on a #79 card; the major marker is the receipt.
+    # Firebase majors wait for the owner's 🚀 on a card on the PR; the major marker is the receipt. 🎉 answers too:
+    # the ask leaves `needs:decision` (owner 2026-12-22: the label marks open asks only) and the PR stays blocked.
+    if tier == "firebase" and not when and choice == "B":
+        return [("remove", label) for label in (READY, DECIDE) if label in labels] + [("add", BLOCKED)]
     if tier == "firebase" and not when and choice != "A":
         edits += [("remove", READY)] if READY in labels else []
         edits += [("add", DECIDE)] if DECIDE not in labels else []
@@ -154,9 +165,8 @@ def reconcile(api, repo, n, expected, write=subprocess.run):
     owner = owner_id(lambda login: api("users/" + login))
     choice = cards = None
     if tier == "firebase":
-        marker = f"<!-- factory-dependabot-decision:v2:{sha} -->"
-        cards = [c for c in api(prefix + f"issues/{INBOX}/comments?per_page=100", True)
-                 if c["user"]["id"] == BOT and c["body"].endswith(marker)]
+        cards = [c for c in api(issue + "/comments?per_page=100", True)
+                 if c["user"]["id"] == BOT and c["body"].endswith(marker(sha))]
         if len(cards) > 1:
             raise ValueError("Ambiguous Firebase card")
         if cards:
@@ -169,7 +179,7 @@ def reconcile(api, repo, n, expected, write=subprocess.run):
         if not eligible(live, repo, n) or live["head"]["sha"] != sha or {l["name"] for l in live["labels"]} != labels:
             return
         if action == "card":
-            args = ["comment", str(INBOX), "--body", card_body(repo, n, sha)]
+            args = ["comment", str(n), "--body", card_body(sha)]
         elif action == "comment":
             args = ["comment", str(n), "--body", value]
         else:

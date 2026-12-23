@@ -123,49 +123,32 @@ enum Pebble {
   static let warmShadow = Color(rgb: 0x5A3C28)
 
   enum Radius {
-    static let card: CGFloat = 34
-    static let tray: CGFloat = 34
-    static let runningRowTimeline: CGFloat = 30
+    static let strip: CGFloat = 20
     static let estimateBox: CGFloat = 22
     static let banner: CGFloat = 22
   }
 
   enum Spacing {
     static let screenMargin: CGFloat = 16
+    static let readingInset: CGFloat = 24
     static let sectionGapToday: CGFloat = 12
-    static let sectionGapTimeline: CGFloat = 10
-    static let cardPaddingTop: CGFloat = 16
+    static let sectionGapTimeline: CGFloat = 24
     static let cardPaddingHorizontal: CGFloat = 18
-    static let cardPaddingBottom: CGFloat = 14
     static let cardHeaderGap: CGFloat = 12
-    static let timerTopGap: CGFloat = 6
-    static let cardFooterTopGap: CGFloat = 8
-    static let trayPaddingVertical: CGFloat = 6
     static let rowPaddingHorizontal: CGFloat = 16
-    static let rowChipToText: CGFloat = 14
-    static let separatorLeadingInset: CGFloat = 70
-    static let estimatePaddingVertical: CGFloat = 12
-    static let estimatePaddingHorizontal: CGFloat = 16
+    static let rowChipToText: CGFloat = 12
     static let estimateIconGap: CGFloat = 12
-    static let logButtonGap: CGFloat = 12
-    static let logButtonsAboveTabBar: CGFloat = 24
     static let bannerPaddingLeading: CGFloat = 16
     static let bannerPaddingTrailing: CGFloat = 10
     static let bannerPaddingVertical: CGFloat = 8
     static let bannerAboveButtons: CGFloat = 16
     static let accessoryInnerPadding: CGFloat = 7
     static let accessoryButtonGap: CGFloat = 8
-    static let sectionHeaderTop: CGFloat = 10
-    static let sectionHeaderLeading: CGFloat = 18
-    static let sectionHeaderBottom: CGFloat = 2
   }
 
   enum Size {
     static let minTapTarget: CGFloat = 44
-    static let chipToday: CGFloat = 40
-    static let chipTodayMax: CGFloat = 64
-    static let chipTimeline: CGFloat = 34
-    static let chipGlyphToday: CGFloat = 21
+    static let chipGlyphToday: CGFloat = 28
     static let chipGlyphTodayMax: CGFloat = 34
     static let chipGlyphTimeline: CGFloat = 18
   }
@@ -174,26 +157,18 @@ enum Pebble {
 extension Pebble.Size {
   enum LogButtonGrid {
     static let height: CGFloat = 60
-    static let columnGap: CGFloat = 12
-    static let rowGap: CGFloat = 12
+    static let columnGap: CGFloat = 4
+    static let rowGap: CGFloat = 4
     static let glyph: CGFloat = 26
     static let glyphMax: CGFloat = 44
-    static let glyphGap: CGFloat = 10
+    static let glyphGap: CGFloat = 12
     static let stopGlyph: CGFloat = 24
     static let stopGlyphMax: CGFloat = 40
     static let aboveTabBar: CGFloat = 24
   }
 
-  static let runningCardGap: CGFloat = 12
-
-  enum TimelineSwitchInRow {
-    static let height: CGFloat = 44
-    static let leadingInset: CGFloat = 46
-  }
-
   enum AmountStepper {
     static let height: CGFloat = 84
-    static let radius: CGFloat = 34
     static let padding: CGFloat = 14
     static let stepButton: CGFloat = 56
     static let value: CGFloat = 44
@@ -205,14 +180,11 @@ extension Pebble.Size {
     static let height: CGFloat = 44
     static let gap: CGFloat = 10
     static let suggestionWidthFactor: CGFloat = 1.8
-    static let selectedStroke: CGFloat = 1.5
   }
 
   enum MilkToggle {
     static let height: CGFloat = 56
-    static let padding: CGFloat = 4
     static let gap: CGFloat = 4
-    static let check: CGFloat = 18
   }
 
   enum UnitToggle {
@@ -225,7 +197,6 @@ extension Pebble.Size {
 
   enum SheetRow {
     static let minHeight: CGFloat = 68
-    static let radius: CGFloat = 30
     static let stepButton: CGFloat = 44
   }
 
@@ -239,7 +210,6 @@ extension Pebble.Size {
 
   enum LogTimeStepper {
     static let height: CGFloat = 84
-    static let radius: CGFloat = 34
     static let padding: CGFloat = 14
     static let button: CGFloat = 56
     static let value: CGFloat = 28
@@ -255,15 +225,12 @@ extension Pebble.Size {
 
   enum LogKindTile {
     static let height: CGFloat = 96
-    static let radius: CGFloat = 26
     static let glyph: CGFloat = 30
     static let gap: CGFloat = 10
   }
 
   enum LogPicker {
     static let tileHeight: CGFloat = 104
-    static let tileRadius: CGFloat = 28
-    static let tileGap: CGFloat = 12
     static let glyph: CGFloat = 32
   }
 
@@ -271,15 +238,13 @@ extension Pebble.Size {
   static let pillPaddingHorizontal: CGFloat = 16
   static let pillGlyph: CGFloat = 17
   static let pillGlyphMax: CGFloat = 28
-  static let rowMinHeightToday: CGFloat = 68
-  static let rowMinHeightTimeline: CGFloat = 52
+  static let rowMinHeightToday: CGFloat = 64
+  static let rowMinHeightTimeline: CGFloat = 58
   static let runningRowMinHeightTimeline: CGFloat = 68
   static let bannerMinHeight: CGFloat = 56
   static let bottomAccessoryHeight: CGFloat = 60
   static let accessoryButtonHeight: CGFloat = 46
   static let navButton: CGFloat = 44
-  static let estimateDash: [CGFloat] = [5, 4]
-  static let estimateStroke: CGFloat = 1.5
   static let separator: CGFloat = 1
 }
 
@@ -300,7 +265,7 @@ extension Pebble {
 
   enum TimelineDayHeader {
     static let top: CGFloat = 14
-    static let sides: CGFloat = 16
+    static let sides: CGFloat = 24
     static let bottom: CGFloat = 10
     static let titleToSummary: CGFloat = 2
     static let summaryToLine: CGFloat = 10

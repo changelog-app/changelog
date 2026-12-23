@@ -1,7 +1,7 @@
 import XCTest
 
 #if DEBUG && targetEnvironment(simulator)
-  final class TimerFailureTests: XCTestCase {
+  final class TimerFailureTests: EvidenceTestCase {
     @MainActor
     func testTimerControlsPreserveFailedDiaperUntilRetry() {
       continueAfterFailure = false

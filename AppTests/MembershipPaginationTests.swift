@@ -3,6 +3,36 @@ import Supabase
 import XCTest
 
 final class MembershipPaginationTests: XCTestCase {
+  func testEndedPracticeLookupAndDeleteConstrainBothRequests() async throws {
+    let caller = UUID()
+    let log = UUID()
+    let url = try XCTUnwrap(URL(string: "https://example.invalid/rest/v1"))
+    let database = PostgrestClient(url: url) { request in
+      let target = try XCTUnwrap(request.url)
+      XCTAssertEqual(target.path, "/rest/v1/logs")
+      let query = URLComponents(url: target, resolvingAgainstBaseURL: false)?.queryItems ?? []
+      let filters = Dictionary(uniqueKeysWithValues: query.map { ($0.name, $0.value ?? "") })
+      XCTAssertEqual(filters["owner_id"], "eq.\(caller.uuidString)")
+      XCTAssertEqual(filters["practice"], "eq.true")
+      XCTAssertEqual(filters["ended_at"], "not.is.null")
+      var row = ["id": log.uuidString]
+      if request.httpMethod == "GET" {
+        XCTAssertEqual(filters["select"], "id,ended_at")
+        row["ended_at"] = "2026-12-21T08:30:00.000001+00:00"
+      } else {
+        XCTAssertEqual(request.httpMethod, "DELETE")
+        XCTAssertEqual(filters["id"], "eq.\(log.uuidString)")
+      }
+      let response = try XCTUnwrap(
+        HTTPURLResponse(url: target, statusCode: 200, httpVersion: nil, headerFields: nil))
+      return (try JSONEncoder().encode([row]), response)
+    }
+    let endpoint = PostgrestMembership(database: database, caller: caller, practice: true)
+    let ended = try await endpoint.endedPracticeLogs()
+    XCTAssertEqual(ended.map(\.id), [log])
+    try await endpoint.deleteEndedPracticeLog(logID: log)
+  }
+
   @MainActor
   func testFetchLinesCarriesCursorAndScopeAcrossPages() async throws {
     let logID = UUID()

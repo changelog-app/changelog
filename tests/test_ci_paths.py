@@ -92,6 +92,35 @@ class CiPathsTests(unittest.TestCase):
         self.assertEqual(self.run_mode("skip", {}, **pr), ["skip=false", "widgets=true", "test_areas=FailedSave,LogSheets,Timers,Today", "screens_areas=Backup,DayLine,Practice,Settings,Timeline",
                                                           "screens=true", "timer=true"])  # API error.
 
+    def test_project_and_ci_edits_reach_widgets_only_through_widget_parts(self):
+        # Owner 2026-12-23: 7 of 21 widget rounds came from source lists (#531 #542 #553) or ci-core (#494).
+        listed = ("@@ -175,6 +175,7 @@ targets:\n       - App/CaregiverFlow+Live.swift\n"
+                  "+      - App/CaregiverFlow+Status.swift\n       - App/CaregiverIdentity.swift")
+        project = {"filename": "project.yml", "status": "modified", "patch": listed}
+        self.assertFalse(ci_paths.widgets(["project.yml", "App/CaregiverFlow+Status.swift"], [project]))
+        self.assertTrue(ci_paths.widgets(["project.yml", "Widgets/CareWidget.swift"], [project]))
+        for patch in (listed.replace("App/CaregiverFlow+Status", "Shared/MinuteText"), None,
+                      '@@ -60,1 +60,1 @@\n-        SWIFT_VERSION: "6.0"\n+        SWIFT_VERSION: "6.1"'):
+            with self.subTest(patch=patch):
+                self.assertTrue(ci_paths.widgets(["project.yml"], [project | {"patch": patch}]))
+        text = (WORKFLOWS / "ci.yml").read_text()
+        lines = text.splitlines()
+        def at(job):
+            return lines.index(f"  {job}:") + 3
+        def ci(*at_lines):
+            return {"filename": ".github/workflows/ci.yml", "status": "modified",
+                    "patch": "\n".join(f"@@ -{n},1 +{n},1 @@\n-x\n+y" for n in at_lines)}
+        workflow = [".github/workflows/ci.yml"]
+        self.assertFalse(ci_paths.widgets(workflow, [ci(at("ci-core"), at("testflight"))], lambda _: text))
+        for n in (at("ci-ios-screens"), at("ci-ios-test"), at("paths"), 3):
+            with self.subTest(line=n):
+                self.assertTrue(ci_paths.widgets(workflow, [ci(at("ci-core"), n)], lambda _: text))
+        def unreadable(_):
+            raise ValueError
+        self.assertTrue(ci_paths.widgets(workflow, [ci(at("ci-core"))], unreadable))
+        files = {"pulls/7/files": [[project, {"filename": "App/CaregiverFlow+Status.swift", "status": "added"}]]}
+        self.assertIn("widgets=false", self.run_mode("skip", files, EVENT="pull_request", PR_NUMBER="7"))
+
     def test_pr_rounds_capture_changed_areas_and_widgets_only_for_widget_paths(self):
         # Owner test-time plan A (coordinator 2026-12-19): unclaimed app paths capture every area.
         for paths, areas, widgets in (

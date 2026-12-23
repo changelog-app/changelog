@@ -36,35 +36,21 @@ struct HuckleberryImportSheet: View {
 
   var body: some View {
     NavigationStack {
-      ScrollView {
-        VStack(alignment: .leading, spacing: Pebble.Spacing.cardPaddingHorizontal) {
-          switch page {
-          case .reading: ProgressView("Reading export…")
-          case .preview(let preview):
-            HuckleberryDetails(preview: preview)
-            Button {
-              confirm(preview)
-            } label: {
-              Text("Import \(Self.entries(preview.count))")
-                .font(.headline)
-                .frame(maxWidth: .infinity, minHeight: Pebble.Size.minTapTarget)
-            }
-            .buttonStyle(PebbleButtonStyle(radius: Pebble.Radius.estimateBox))
-            .disabled(preview.count == 0)
-            .accessibilityIdentifier("huckleberryConfirm")
-          case .writing: ProgressView("Importing entries…")
-          case .result(let text):
-            Text(text).font(.body.weight(.medium)).accessibilityIdentifier("backupResult")
+      SettingsPage(title: "Huckleberry import", spacing: Pebble.Size.SettingsGroup.sectionGap) {
+        switch page {
+        case .reading: ProgressView("Reading export…")
+        case .preview(let preview):
+          HuckleberryDetails(preview: preview)
+          SettingsAction("Import \(Self.entries(preview.count))", symbol: "square.and.arrow.down") {
+            confirm(preview)
           }
+          .disabled(preview.count == 0)
+          .accessibilityIdentifier("huckleberryConfirm")
+        case .writing: ProgressView("Importing entries…")
+        case .result(let text):
+          Text(text).font(.body.weight(.medium)).accessibilityIdentifier("backupResult")
         }
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .padding(Pebble.Spacing.screenMargin)
       }
-      .foregroundStyle(palette.textPrimary)
-      .background { PebbleBackground() }
-      .navigationTitle("Huckleberry import")
-      .pebbleInlineTitleColor()
-      .navigationBarTitleDisplayMode(.inline)
       .toolbar {
         if case .result = page {
           ToolbarItem(placement: .confirmationAction) {
@@ -176,13 +162,14 @@ private struct HuckleberryDetails: View {
   @Environment(\.dynamicTypeSize) private var typeSize
 
   var body: some View {
-    VStack(alignment: .leading, spacing: Pebble.Spacing.sectionGapToday) {
-      Text("\(HuckleberryImportSheet.entries(preview.count)) to import")
-        .font(.title2.bold()).accessibilityAddTraits(.isHeader)
+    VStack(alignment: .leading, spacing: 4) {
+      SettingsCount(text: "\(HuckleberryImportSheet.entries(preview.count)) to import")
+        .accessibilityAddTraits(.isHeader)
         .accessibilityIdentifier("huckleberryCount")
       Text(range).foregroundStyle(palette.textSecondary)
         .accessibilityIdentifier("huckleberryRange")
     }
+    .padding(.horizontal, Pebble.Size.SettingsGroup.rowPadding.leading)
     section("Entries", id: "huckleberryKinds") {
       ForEach(ImportKind.allCases, id: \.self) { kind in
         Text("\(kind.title): \(preview.counts[kind, default: 0])")
@@ -196,7 +183,7 @@ private struct HuckleberryDetails: View {
       Text("Diaper colors: \(preview.diaperColors)")
       Text("Diaper consistencies: \(preview.diaperConsistencies)")
     }
-    VStack(alignment: .leading, spacing: 8) {
+    VStack(alignment: .leading, spacing: 4) {
       Text("Diaper detail counts are per row.")
       Text(
         "Times use your iPhone’s time zone. If a time repeats when clocks turn back, Changelog uses the earlier one."
@@ -204,21 +191,20 @@ private struct HuckleberryDetails: View {
     }
     .font(.subheadline)
     .foregroundStyle(palette.textSecondary)
+    .padding(.horizontal, Pebble.Size.SettingsGroup.rowPadding.leading)
   }
 
   private func section<Content: View>(
     _ title: String, id: String, @ViewBuilder rows: () -> Content
   ) -> some View {
-    VStack(alignment: .leading, spacing: 8) {
-      Text(title).font(.headline).accessibilityAddTraits(.isHeader).accessibilityIdentifier(id)
+    VStack(alignment: .leading, spacing: Pebble.Size.SettingsGroup.headerGap) {
+      SettingsHeading(title: "\(title)").accessibilityLabel(title).accessibilityIdentifier(id)
       let columns = Array(
         repeating: GridItem(.flexible(), alignment: .leading),
         count: typeSize.isAccessibilitySize ? 1 : 2)
       LazyVGrid(columns: columns, alignment: .leading, spacing: 8, content: rows)
+        .padding(.horizontal, Pebble.Size.SettingsGroup.rowPadding.leading)
     }
-    .padding(Pebble.Spacing.cardPaddingHorizontal)
-    .frame(maxWidth: .infinity, alignment: .leading)
-    .pebbleRecessed(radius: Pebble.Radius.estimateBox)
   }
 
   private var range: String {

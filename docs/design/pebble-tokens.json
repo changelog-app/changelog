@@ -6,7 +6,6 @@
   "dayLine": {
     "window": { "widgetPastMinutes": 720, "widgetFutureMinutes": 120, "quickLogPastMinutes": 180, "quickLogFutureMinutes": 30,
                 "timeline": "calendarDay", "timelineNight": ["20:00", "08:00"] },
-    "nightBand": { "from": "20:00", "to": "06:00", "radius": 5, "opacityLight": 0.55, "opacityDark": 0.7 },
     "axis": { "pastWidth": 2, "futureWidth": 1.2, "futureDash": [2, 3], "futureOpacity": 0.8, "tickHeight": 5, "tickWidth": 1.1, "tickOpacityPast": 0.4, "tickOpacityFuture": 0.2 },
     "stemWidth": 1.4, "chipRing": 1.5, "chipGlyphRatio": 0.62, "clusterThresholdRatio": 0.9, "clusterCountRatio": 0.56,
     "runBarRatio": 0.3, "runBarMin": 4, "nowDotRatio": 0.18, "nowDotMin": 3,
@@ -36,7 +35,7 @@
     },
     "dynamicTypeCap": "xxLarge"
   },
-  "timelineDayHeader": { "padding": [14, 16, 10, 16], "titleToSummary": 2, "summaryToLine": 10, "selectedRing": 2, "highlightSeconds": 1.5 },
+  "timelineDayHeader": { "padding": [14, 24, 10, 24], "titleToSummary": 2, "summaryToLine": 10, "selectedRing": 2, "highlightSeconds": 1.5 },
   "color": {
     "light": {
       "background": "#F6EBD9",
@@ -105,136 +104,11 @@
       }
     }
   },
-  "shadow": {
-    "light": {
-      "raised": [
-        {
-          "kind": "innerHighlight",
-          "color": "#FFFFFF",
-          "opacity": 0.85,
-          "x": 0,
-          "y": 1,
-          "cssBlur": 0,
-          "swiftUIRadius": 0,
-          "edge": "top"
-        },
-        {
-          "kind": "drop",
-          "color": "#5A3C28",
-          "opacity": 0.14,
-          "x": 0,
-          "y": 6,
-          "cssBlur": 14,
-          "swiftUIRadius": 7
-        },
-        {
-          "kind": "drop",
-          "color": "#5A3C28",
-          "opacity": 0.1,
-          "x": 0,
-          "y": 1,
-          "cssBlur": 2,
-          "swiftUIRadius": 1
-        }
-      ],
-      "raisedPressed": [
-        {
-          "kind": "drop",
-          "color": "#5A3C28",
-          "opacity": 0.12,
-          "x": 0,
-          "y": 2,
-          "cssBlur": 4,
-          "swiftUIRadius": 2
-        }
-      ],
-      "recessed": [
-        {
-          "kind": "inner",
-          "color": "#5A3C28",
-          "opacity": 0.14,
-          "x": 0,
-          "y": 2,
-          "cssBlur": 5,
-          "swiftUIRadius": 2.5
-        },
-        {
-          "kind": "inner",
-          "color": "#FFFFFF",
-          "opacity": 0.6,
-          "x": 0,
-          "y": -1,
-          "cssBlur": 0,
-          "swiftUIRadius": 0
-        }
-      ]
-    },
-    "dark": {
-      "raised": [
-        {
-          "kind": "innerHighlight",
-          "color": "#FFFFFF",
-          "opacity": 0.07,
-          "x": 0,
-          "y": 1,
-          "cssBlur": 0,
-          "swiftUIRadius": 0,
-          "edge": "top"
-        },
-        {
-          "kind": "drop",
-          "color": "#000000",
-          "opacity": 0.45,
-          "x": 0,
-          "y": 8,
-          "cssBlur": 18,
-          "swiftUIRadius": 9
-        }
-      ],
-      "raisedPressed": [
-        {
-          "kind": "drop",
-          "color": "#000000",
-          "opacity": 0.35,
-          "x": 0,
-          "y": 2,
-          "cssBlur": 4,
-          "swiftUIRadius": 2
-        }
-      ],
-      "recessed": [
-        {
-          "kind": "inner",
-          "color": "#000000",
-          "opacity": 0.5,
-          "x": 0,
-          "y": 2,
-          "cssBlur": 6,
-          "swiftUIRadius": 3
-        }
-      ]
-    }
-  },
-  "grain": {
-    "light": {
-      "asset": "PebbleGrain",
-      "files": [
-        "assets/pebble-grain.png",
-        "assets/pebble-grain@2x.png",
-        "assets/pebble-grain@3x.png"
-      ],
-      "tileSizePt": 180,
-      "maxAlpha": 0.09,
-      "blend": "normal",
-      "drawOn": "background only"
-    },
-    "dark": null
-  },
   "radius": {
+    "strip": 20,
     "card": 34,
     "tray": 34,
     "logButton": "capsule",
-    "runningRowTimeline": 30,
     "estimateBox": 22,
     "banner": 22,
     "pill": "capsule",
@@ -245,77 +119,52 @@
   },
   "spacing": {
     "screenMargin": 16,
+    "readingInset": 24,
     "sectionGapToday": 12,
-    "sectionGapTimeline": 10,
-    "cardPaddingTop": 16,
+    "sectionGapTimeline": 24,
     "cardPaddingHorizontal": 18,
-    "cardPaddingBottom": 14,
     "cardHeaderGap": 12,
-    "timerTopGap": 6,
-    "cardFooterTopGap": 8,
-    "trayPaddingVertical": 6,
     "rowPaddingHorizontal": 16,
-    "rowChipToText": 14,
-    "separatorLeadingInset": 70,
-    "estimatePaddingVertical": 12,
-    "estimatePaddingHorizontal": 16,
+    "rowChipToText": 12,
     "estimateIconGap": 12,
-    "logButtonGap": 12,
-    "logButtonsAboveTabBar": 24,
     "bannerPaddingLeading": 16,
     "bannerPaddingTrailing": 10,
     "bannerPaddingVertical": 8,
     "bannerAboveButtons": 16,
     "accessoryInnerPadding": 7,
-    "accessoryButtonGap": 8,
-    "sectionHeaderTop": 10,
-    "sectionHeaderLeading": 18,
-    "sectionHeaderBottom": 2
+    "accessoryButtonGap": 8
   },
   "size": {
-    "settingsGroup": { "radius": 26, "rowMinHeight": 64, "rowPadding": [8, 14, 8, 12], "chip": 34, "gap": 12, "separatorInset": 58, "headerLeading": 12, "headerGap": 8, "footnoteGap": 8, "sectionGap": 28 },
+    "settingsGroup": { "rowMinHeight": 56, "rowPadding": [6, 8, 6, 8], "glyph": 28, "gap": 12, "headerGap": 4, "footnoteGap": 4, "sectionGap": 24 },
     "pebbleSwitch": { "width": 63, "height": 28, "knobWidth": 37, "knobHeight": 24, "inset": 2, "offStroke": 1.5, "offStrokeIncreaseContrast": 2, "offKnobStroke": 1 },
-    "logButtonPreview": { "radius": 26, "padding": 14, "buttonHeight": 44, "gap": 10, "glyph": 20 },
-    "accountActionRow": { "minHeight": 56, "radius": 22, "chip": 34, "paddingLeading": 12, "paddingTrailing": 14 },
-    "infoTray": { "radius": 34, "rowMinHeight": 66, "rowPadding": [10, 16], "chip": 34, "separatorInset": 62 },
-    "accountStatusCard": { "radius": 34, "padding": [16, 18, 18, 18], "chip": 40, "bodyTopGap": 10 },
+    "logButtonPreview": { "radius": 26, "padding": 8, "buttonHeight": 44, "gap": 4, "glyph": 20 },
     "appleButton": { "height": 50, "minHeight": 44, "maxHeight": 92, "cornerRadius": "height / 2" },
     "destructiveButton": { "height": 60, "sideMargin": 16, "bottomGap": 16 },
     "busyRow": { "minHeight": 44, "gap": 10 },
-    "accountBlockGap": 20,
     "captionGap": 8,
     "disabledOpacity": 0.4,
     "minTapTarget": 44,
-    "chipToday": 40,
-    "chipTimeline": 34,
-    "chipGlyphToday": 21,
+    "chipGlyphToday": 28,
     "chipGlyphTimeline": 18,
-    "logButtonGrid": { "height": 60, "columnGap": 12, "rowGap": 12, "glyph": 26, "glyphGap": 10, "stopGlyph": 24, "aboveTabBar": 24 },
-    "runningCardGap": 12,
-    "timelineSwitchInRow": { "height": 44, "leadingInset": 46 },
-    "amountStepper": { "height": 84, "radius": 34, "padding": 14, "stepButton": 56, "value": 44, "unit": 20, "empty": 26 },
-    "amountChip": { "height": 44, "gap": 10, "suggestionWidthFactor": 1.8, "selectedStroke": 1.5 },
-    "milkToggle": { "height": 56, "padding": 4, "gap": 4, "check": 18 },
+    "logButtonGrid": { "height": 60, "columnGap": 4, "rowGap": 4, "glyph": 26, "glyphGap": 12, "stopGlyph": 24, "aboveTabBar": 24 },
+    "amountStepper": { "height": 84, "padding": 14, "stepButton": 56, "value": 44, "unit": 20, "empty": 26 },
+    "amountChip": { "height": 44, "gap": 10, "suggestionWidthFactor": 1.8 },
+    "milkToggle": { "height": 56, "gap": 4 },
     "unitToggle": { "visualHeight": 36, "hitHeight": 44, "padding": 3, "minOptionWidth": 54, "selectedStroke": 1.5 },
-    "sheetRow": { "minHeight": 68, "radius": 30, "stepButton": 44 },
+    "sheetRow": { "minHeight": 68, "stepButton": 44 },
     "sheetPrimary": { "height": 60, "disabledOpacity": 0.42 },
     "sheetSecondary": { "height": 48 },
     "sheetNote": { "radius": 26 },
     "pillHeight": 44,
     "pillPaddingHorizontal": 16,
     "pillGlyph": 17,
-    "rowMinHeightToday": 68,
-    "rowMinHeightTimeline": 52,
+    "rowMinHeightToday": 64,
+    "rowMinHeightTimeline": 58,
     "runningRowMinHeightTimeline": 68,
     "bannerMinHeight": 56,
     "bottomAccessoryHeight": 60,
     "accessoryButtonHeight": 46,
     "navButton": 44,
-    "estimateDash": [
-      5,
-      4
-    ],
-    "estimateStroke": 1.5,
     "separator": 1
   },
   "type": {
@@ -446,11 +295,11 @@
     },
     "design": "rounded"
   },
-  "timeStepper": { "height": 84, "radius": 34, "padding": 14, "button": 56, "stepMinutes": 5, "value": 28,
+  "timeStepper": { "height": 84, "padding": 14, "button": 56, "stepMinutes": 5, "value": 28,
                    "rangeHours": 24, "disabledOpacity": 0.38 },
   "logSheet": { "header": 76, "primaryGap": 20, "bottomAboveSafeArea": 16, "wheelHeight": 194 },
-  "kindTile": { "height": 96, "radius": 26, "glyph": 30, "gap": 10 },
-  "picker": { "height": 412, "tileHeight": 104, "tileRadius": 28, "tileGap": 12, "glyph": 32 },
+  "kindTile": { "height": 96, "glyph": 30, "gap": 10 },
+  "picker": { "height": 412, "tileHeight": 104, "glyph": 32 },
   "motion": {
     "press": {
       "scale": 0.97,

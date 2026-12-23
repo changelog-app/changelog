@@ -1,6 +1,6 @@
 import XCTest
 
-final class WidgetScreenshotTests: XCTestCase {
+final class WidgetScreenshotTests: EvidenceTestCase {
   @MainActor
   func testSyntheticWidgets() throws {
     let app = try launchOnFreshSimulator(

@@ -33,12 +33,17 @@ struct QuickLogActions: View {
 
   var body: some View {
     let running = LogDrawerSettings.running(in: store.summary)
-    let rows = preferences.rows(running: running)
     if typeSize.isAccessibilitySize {
-      VStack(spacing: GridSize.rowGap) {
-        ForEach(preferences.shown.filter { !running.contains($0) }, id: \.self, content: button)
+      let visible = preferences.shown.filter { !running.contains($0) }
+      if !visible.isEmpty {
+        VStack(spacing: GridSize.rowGap) {
+          ForEach(visible, id: \.self, content: button)
+        }
+        .padding(8)
+        .pebbleRecessed(radius: 26)
       }
     } else {
+      let rows = preferences.rows(running: running)
       Grid(horizontalSpacing: GridSize.columnGap, verticalSpacing: GridSize.rowGap) {
         ForEach(rows, id: \.self) { row in
           GridRow {
@@ -49,6 +54,8 @@ struct QuickLogActions: View {
         }
       }
       .fixedSize(horizontal: false, vertical: true)
+      .padding(8)
+      .pebbleRecessed(radius: 26)
     }
   }
 
@@ -92,8 +99,8 @@ struct QuickLogActions: View {
 
 struct NursingSwitchButton: View {
   let current: Side?
-  var fillsWidth = false
   let action: (Side) -> Void
+  @Environment(\.pebblePalette) private var palette
   @Environment(\.dynamicTypeSize) private var typeSize
   @ScaledMetric(relativeTo: .subheadline) private var glyphSize = Pebble.Size.pillGlyph
 
@@ -107,7 +114,7 @@ struct NursingSwitchButton: View {
       } label: {
         face(Text("Switch to \(destination.rawValue)"))
       }
-      .buttonStyle(PebbleButtonStyle())
+      .buttonStyle(PebbleButtonStyle(drawsSurface: false))
       .accessibilityIdentifier("switchSide")
     case .set:
       Menu {
@@ -116,7 +123,7 @@ struct NursingSwitchButton: View {
       } label: {
         face(Text("Set side"))
       }
-      .buttonStyle(PebbleButtonStyle())
+      .buttonStyle(PebbleButtonStyle(drawsSurface: false))
       .accessibilityIdentifier("switchSide")
     }
   }
@@ -130,11 +137,12 @@ struct NursingSwitchButton: View {
         .multilineTextAlignment(.center)
         .fixedSize(horizontal: false, vertical: true)
     }
+    .foregroundStyle(palette.logButtonGlyph)
     .padding(.horizontal, Pebble.Size.pillPaddingHorizontal)
     .padding(.vertical, 4)
     .frame(
-      maxWidth: fillsWidth || typeSize.isAccessibilitySize ? .infinity : nil,
-      minHeight: fillsWidth ? Pebble.Size.TimelineSwitchInRow.height : Pebble.Size.pillHeight)
+      maxWidth: typeSize.isAccessibilitySize ? .infinity : nil,
+      minHeight: Pebble.Size.pillHeight)
   }
 }
 

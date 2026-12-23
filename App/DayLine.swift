@@ -91,7 +91,6 @@ private struct DayLinePlot: View {
 
   @Environment(\.calendar) private var calendar
   @Environment(\.pebblePalette) private var palette
-  @Environment(\.pebbleMode) private var mode
   @Environment(\.colorSchemeContrast) private var contrast
   @ScaledMetric(relativeTo: .caption) private var captionSize = 12
   @ScaledMetric(relativeTo: .caption2) private var caption2Size = 11
@@ -201,7 +200,7 @@ private struct DayLinePlot: View {
           ? palette.textPrimary
           : contrast == .increased
             ? palette.estimateOutline(for: contrast)
-            : palette.surfaceRecessed,
+            : palette.background,
         lineWidth: mark.id == selectedID
           ? Pebble.TimelineDayHeader.selectedRing
           : contrast == .increased ? 1 : Pebble.DayLine.ring)
@@ -220,23 +219,6 @@ private struct DayLinePlot: View {
       style: StrokeStyle(lineWidth: weight, lineCap: .round, dash: dash))
   }
 
-  private func drawNightBands(in context: GraphicsContext, width: CGFloat, hours: [Date]) {
-    let bandEdges =
-      [model.window.lowerBound]
-      + hours.filter { [6, 20].contains(calendar.component(.hour, from: $0)) }
-      + [model.window.upperBound]
-    for (left, right) in zip(bandEdges, bandEdges.dropFirst()) {
-      let hour = calendar.component(.hour, from: left)
-      guard hour < 6 || hour >= 20 else { continue }
-      let rect = CGRect(
-        x: x(left, width: width), y: 0, width: x(right, width: width) - x(left, width: width),
-        height: 2 * axis)
-      context.fill(
-        Path(roundedRect: rect, cornerRadius: 5),
-        with: .color(palette.separator.opacity(mode == .light ? 0.55 : 0.7)))
-    }
-  }
-
   private func draw(
     in context: GraphicsContext, width: CGFloat, marks: [DayLineModel.Mark], hours: [Date]
   ) {
@@ -246,7 +228,6 @@ private struct DayLinePlot: View {
     let start = model.window.lowerBound
     let end = model.window.upperBound
     let present = now ?? end
-    drawNightBands(in: context, width: width, hours: hours)
     let axisColor = contrast == .increased ? palette.textSecondary.opacity(0.6) : palette.separator
     if present > start {
       stroke(point(start, y: axis), point(present, y: axis), axisColor, 2, in: context)
@@ -293,7 +274,7 @@ private struct DayLinePlot: View {
       let dash: [CGFloat] = [2.6, 2]
       stroke(CGPoint(x: center.x, y: axis), center, color, 1.4, in: context, dash: dash)
       let marker = circle(center, radius: (feedChip - 1.5) / 2)
-      context.fill(marker, with: .color(palette.surfaceRecessed))
+      context.fill(marker, with: .color(palette.background))
       context.stroke(marker, with: .color(color), style: StrokeStyle(lineWidth: 1.5, dash: dash))
     }
     if let now, model.window.contains(now) {
@@ -301,7 +282,7 @@ private struct DayLinePlot: View {
       let radius = max(3, feedChip * 0.18)
       context.fill(
         circle(center, radius: radius + Pebble.DayLine.ring),
-        with: .color(palette.surfaceRecessed))
+        with: .color(palette.background))
       context.fill(
         circle(center, radius: radius),
         with: .color(runningStart == nil ? palette.textPrimary : palette.runBar))

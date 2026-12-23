@@ -33,6 +33,7 @@ struct RadialSlotControl: View {
   @Environment(\.radialInteraction) private var radial
   @Environment(\.stopAccessibilityFocus) private var stopAccessibilityFocus
   @Environment(\.pebblePalette) private var palette
+  @Environment(\.colorSchemeContrast) private var contrast
   @Environment(\.isEnabled) private var enabled
   @Environment(\.dynamicTypeSize) private var typeSize
   @Environment(\.accessibilityVoiceOverEnabled) private var voiceOver
@@ -52,11 +53,13 @@ struct RadialSlotControl: View {
     Group {
       if face.stop {
         face.modifier(PebblePressSurface(stop: true, pressed: pressed))
-      } else if face.accessory {
-        face.overlay { Capsule().strokeBorder(palette.estimateOutline, lineWidth: 1.5) }
-          .modifier(PebblePressSurface(drawsSurface: false, pressed: pressed))
       } else {
-        face.modifier(PebblePressSurface(pressed: pressed))
+        face.overlay {
+          if contrast == .increased {
+            Capsule().strokeBorder(palette.estimateOutline(for: contrast), lineWidth: 1.5)
+          }
+        }
+        .modifier(PebblePressSurface(drawsSurface: false, pressed: pressed))
       }
     }
     .accessibilityHidden(true)

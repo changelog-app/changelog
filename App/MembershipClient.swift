@@ -58,6 +58,16 @@ struct RecoveredMembership: Equatable, Decodable {
 
 enum MembershipError: Error { case unavailable, invalidName, invalidInvite, forbidden }
 
+struct EndedPracticeLog: Decodable, Equatable, Identifiable {
+  let id: UUID
+  let endedAt: Date
+
+  enum CodingKeys: String, CodingKey {
+    case id
+    case endedAt = "ended_at"
+  }
+}
+
 @MainActor
 protocol MembershipClient: MembershipTransport {
   // The caregiverID input is the private, account-scoped recovery nonce, never event attribution.
@@ -69,6 +79,8 @@ protocol MembershipClient: MembershipTransport {
   func inviteMemberName(code: String) async throws -> String?
   func acceptInvite(code: String, displayName: String, caregiverID: UUID) async throws -> UUID
   func roster(logID: UUID) async throws -> [RosterEntry]
+  func endedPracticeLogs() async throws -> [EndedPracticeLog]
+  func deleteEndedPracticeLog(logID: UUID) async throws
   func fetchLines(logID: UUID) async throws -> [String]
 }
 

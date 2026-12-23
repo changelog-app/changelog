@@ -20,6 +20,11 @@ extension QATourTests {
   @MainActor
   func sharingExits(at mode: Mode) {
     ownerExits(at: mode)
+    switchOff(owner: false) {
+      joinPractice(at: mode)
+      XCTAssertTrue(element("caregiverJoined").waitForExistence(timeout: 10))
+      press(app.navigationBars["Caregivers"].buttons.firstMatch)
+    }
     exerciseDialog(.leave) {
       self.joinPractice(at: mode)
       XCTAssertTrue(self.element("caregiverJoined").waitForExistence(timeout: 10))
@@ -45,6 +50,64 @@ extension QATourTests {
       requireEnded()
     }
     erasePhone(at: mode)
+  }
+
+  @MainActor
+  func switchOff(owner: Bool, setup: () -> Void = {}) {
+    let route = owner ? "caregiver-end-sharing" : "caregiver-switch-leave"
+    let toggle = app.switches["settingsSyncSwitch"]
+    let action = owner ? app.buttons["confirmEndSharing"] : app.alerts.buttons["Leave"]
+    step("\(route)-dialog", flow: "caregivers") {
+      setup()
+      XCTAssertTrue(toggle.waitForExistence(timeout: 5))
+      XCTAssertEqual(toggle.value as? String, "1")
+      XCTAssertTrue(toggle.isEnabled)
+      press(toggle)
+      XCTAssertTrue(action.waitForExistence(timeout: 5))
+      if owner {
+        XCTAssertTrue(app.staticTexts["End sharing for everyone?"].exists)
+        XCTAssertEqual(action.label, "End sharing")
+        XCTAssertTrue(text(startingWith: "Everyone stops syncing").exists)
+        XCTAssertTrue(text(startingWith: "Each device keeps its entries").exists)
+      } else {
+        let copy = NSPredicate(format: "label CONTAINS %@", ExitDialog.leave.consequence)
+        XCTAssertTrue(app.alerts.staticTexts.matching(copy).firstMatch.exists)
+      }
+    }
+    step("\(route)-cancel", flow: "caregivers") {
+      press(app.buttons["Cancel"])
+      XCTAssertTrue(action.waitForNonExistence(timeout: 5))
+      XCTAssertEqual(toggle.value as? String, "1")
+      XCTAssertTrue(toggle.isEnabled)
+    }
+    step("\(route)-result", flow: "caregivers") {
+      press(toggle)
+      XCTAssertTrue(action.waitForExistence(timeout: 5))
+      press(action)
+      let off = app.switches.matching(identifier: "settingsSyncSwitch")
+        .matching(NSPredicate(format: "value == %@", "0")).firstMatch
+      XCTAssertTrue(off.waitForExistence(timeout: 10))
+      pressSettingsRow("settingsCaregivers")
+      requireEnded()
+    }
+  }
+
+  @MainActor
+  func deleteEndedLog() {
+    let delete = app.buttons["caregiverDeleteEnded"]
+    step("caregiver-delete-ended-dialog", flow: "caregivers") {
+      XCTAssertTrue(delete.waitForExistence(timeout: 10))
+      press(delete)
+      XCTAssertTrue(app.alerts["Delete ended log?"].waitForExistence(timeout: 5))
+    }
+    step("caregiver-delete-ended-result", flow: "caregivers") {
+      press(app.alerts.buttons["Cancel"])
+      XCTAssertTrue(delete.waitForExistence(timeout: 5))
+      press(delete)
+      press(app.alerts.buttons["Delete"])
+      XCTAssertTrue(app.alerts["Delete ended log?"].waitForNonExistence(timeout: 5))
+      XCTAssertTrue(delete.waitForNonExistence(timeout: 10))
+    }
   }
 
   @MainActor
@@ -97,7 +160,9 @@ extension QATourTests {
     XCTAssertFalse(app.buttons["caregiverSyncStatus"].exists)
     XCTAssertFalse(app.buttons["erase-phone"].exists)
   }
+}
 
+extension QATourTests {
   @MainActor
   private func erasePhone(at mode: Mode) {
     let journal = UUID()
@@ -158,6 +223,11 @@ extension QATourTests {
       let copy = NSPredicate(format: "label CONTAINS %@", dialog.consequence)
       let warning = app.staticTexts.matching(copy).firstMatch
       XCTAssertTrue(warning.exists)
+      if dialog == .leave || dialog == .remove {
+        XCTAssertTrue(warning.label.contains("Every iPhone signed in as"))
+        XCTAssertTrue(warning.label.contains("Unsent entries"))
+        XCTAssertTrue(warning.label.contains("won’t sync."))
+      }
       XCTAssertTrue(confirmButton(dialog).exists)
     }
     step("\(route)-result", flow: flow) {

@@ -12,6 +12,7 @@ import subprocess
 import sys
 import zipfile
 
+from . import design
 from .owner_identity import is_owner, owner_login
 from .watchdog import BOT_ID, GitHubOperationError, api, run, timestamp
 
@@ -34,8 +35,18 @@ SUMMARIZED = re.compile(r"\.lock\.yml$|\.(?:png|jpe?g|gif|webp|pdf|zip|ipa)$|(?:
                         r"|\.pbxproj$|(?:^|/)Package\.resolved$")
 
 
+# #613 (coordinator 2026-12-23): the critic's own must-fix bullet names `Part of #N` when only part of the plan shipped.
+PART_OF = re.compile(r"`Part of #([1-9]\d*)`")
+
+
 def bot(c):
     return (c.get("user") or {}).get("id") == BOT_ID and c["created_at"] == c["updated_at"]
+
+
+def partial(body):
+    """Issues a verdict's Must-fix bullets say this PR only partly delivers (`Part of #N`). Never Nits or other text."""
+    section = re.search(r"\nMust-fix:\n+((?:- [^\n]+\n)+)", body or "")
+    return {int(n) for n in PART_OF.findall(section[1])} if section else set()
 
 
 def verdict(c):
@@ -267,11 +278,28 @@ def file_list(files, unreviewed):
     return "\n".join(lines)
 
 
+def outputs(**values):
+    with open(os.environ["GITHUB_OUTPUT"], "a", encoding="utf-8") as out:
+        for key, value in values.items():
+            if "\n" in value or key in ("context", "diff_1", "diff_2"):
+                fence = "EOF_" + secrets.token_hex(16)
+                out.write(f"{key}<<{fence}\n{value}\n{fence}\n")
+            else:
+                out.write(f"{key}={value}\n")
+
+
 def collect():
     repo, n, head = os.environ["GITHUB_REPOSITORY"], int(os.environ["PR_NUMBER"]), os.environ["HEAD_SHA"]
     if n <= 0 or not SHA.fullmatch(head):
         raise ValueError("Invalid review input")
     pr = pull(repo, n, head)
+    out = Path(os.environ.get("RUNNER_TEMP", "/tmp")) / "design-fidelity"
+    out.mkdir(parents=True, exist_ok=True)
+    if os.environ.get("MODE") == "design":
+        # Factory judge (owner 2026-12-22): pick one variant of the posted round; variant PNGs ride the fidelity folder.
+        text = design.judge_context(repo, n, head, out, FIDELITY_DIR, Path(__file__).resolve().parents[2])
+        (out / "index.txt").write_text("design judge\n", encoding="utf-8")
+        return outputs(context=text, diff_1="", diff_2="", design="true", partial="false", screenshots_url="")
     links = LINKS.findall(pr["body"] or "")
     found, decisions = [], []
     # A batch (coordinator 2026-12-16) closes up to 3 ideas; the critic checks every plan, delivery per issue.
@@ -304,32 +332,26 @@ def collect():
              "dark-AX, contrast or widgets on every PR"))
     adds, dels = sum(f["additions"] for f in files), sum(f["deletions"] for f in files)
     # Coordinator 2026-12-21 (#541 built #528's sparse and long-gap states off the approved mockups).
-    out = Path(os.environ.get("RUNNER_TEMP", "/tmp")) / "design-fidelity"
-    out.mkdir(parents=True, exist_ok=True)
     try:
         pairs = design_shots(repo, pr["body"])
-        design = fidelity(pairs, screenshot_status(repo, n, head, success=False) if pairs else None, out,
+        paired = fidelity(pairs, screenshot_status(repo, n, head, success=False) if pairs else None, out,
                           Path(__file__).resolve().parents[2])
     except (OSError, ValueError, KeyError, TypeError, RuntimeError, AttributeError, SystemExit,
             subprocess.SubprocessError, zipfile.BadZipFile) as error:  # Fail open like every critic input.
         print(f"::warning::Design fidelity pairs unavailable ({type(error).__name__}).")
-        design = "Design fidelity: the factory could not prepare the comparison images this run."
-    (out / "index.txt").write_text(design + "\n", encoding="utf-8")
+        paired = "Design fidelity: the factory could not prepare the comparison images this run."
+    (out / "index.txt").write_text(paired + "\n", encoding="utf-8")
     text = (f"Head SHA: {head}\n\nPublished plan:\n\n{plan}\n\n"
             f"Owner decision on the plan (overrides its options):\n\n{decision}\n\n"
             f"Pull request description:\n\n{body}\n\n"
             f"Quick Log screenshots artifact (found by the factory in this PR's CI): {shots}\n\n"
-            + (f"{design}\n\n" if design else "") +
+            + (f"{paired}\n\n" if paired else "") +
             f"Changed files ({len(files)}, +{adds} -{dels}):\n{file_list(files, unreviewed)}\n\n"
             f"Pull request diff (whole files, app code first):")
-    with open(os.environ["GITHUB_OUTPUT"], "a", encoding="utf-8") as out:
-        for key, value in (("context", text), ("diff_1", diffs[0]), ("diff_2", diffs[1])):
-            fence = "EOF_" + secrets.token_hex(16)
-            out.write(f"{key}<<{fence}\n{value}\n{fence}\n")
-        out.write(f"partial={'true' if unreviewed else 'false'}\n")
-        out.write(f"screenshots_url={evidence if evidence and evidence != 'pending' else ''}\n")
-        if evidence == "pending":
-            print("Quick Log screenshot CI is still pending.")
+    outputs(context=text, diff_1=diffs[0], diff_2=diffs[1], design="", partial="true" if unreviewed else "false",
+            screenshots_url=evidence if evidence and evidence != "pending" else "")
+    if evidence == "pending":
+        print("Quick Log screenshot CI is still pending.")
 
 
 def valid(body, head):
@@ -360,6 +382,8 @@ def verify():
     comment_id = os.environ.get("COMMENT_ID", "")
     if not SHA.fullmatch(head) or n <= 0:
         raise ValueError("Invalid review input")
+    if os.environ.get("MODE") == "design":
+        return design.verify_pick(repo, n, head, comment_id)
     if not re.fullmatch(r"[1-9]\d*", comment_id):
         return give_up(repo, n, head, "no comment")
     path = f"repos/{repo}/issues/comments/{comment_id}"

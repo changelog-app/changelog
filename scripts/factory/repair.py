@@ -39,6 +39,9 @@ def main(mode):
     if mode == "plan":
         from . import planner_recovery
         now = datetime.now(timezone.utc)
+        # Owner 2026-12-22: a reopened shelved idea re-plans from scratch, in this same pass.
+        inspect(api(root + "/issues?state=open&labels=shelved&per_page=100", paginate=True),
+                lambda issue: parking.revive(repo, issue, {s.casefold() for s in allowed}))
         inspect(api(root + "/issues?state=open&per_page=100", paginate=True),
                 lambda issue: planner_recovery.reconcile(repo, issue, now, frozenset(allowed), api, write_json))
         return

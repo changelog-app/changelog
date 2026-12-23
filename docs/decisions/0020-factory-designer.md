@@ -1,6 +1,6 @@
 # Factory designer
 
-Status: Accepted (owner request 2026-12-21, coordinator relay)
+Status: Accepted (owner request 2026-12-21, coordinator relay; amended 2026-12-22)
 
 ## Context
 Design rounds ran on owner's laptop: local session wrote HTML mockups,
@@ -25,15 +25,30 @@ SwiftUI previews need Mac minutes; HTML + headless Chrome runs on Linux.
   show light and dark variants. Old night mockups remain historical.
 - Round = docs PR push of `docs/design/mockups/<topic>/r<N>/`: HTML, PNGs
   (synthetic data), `round.json`. Session over → controller
-  posts the round on the idea (thumbnails, numbered variants, what changed)
-  and one short #79 ping that @mentions the owner. Owner replies on the idea
+  posts the round on the idea (thumbnails, numbered variants, what changed),
+  no mention (owner 2026-12-22: no #79 hub). Owner replies on the idea
   in his own words; relay posts it to the PR as `@copilot` feedback.
   Non-owner comments ignored. No round limit.
-- Approval: owner comment that is exactly `approved`, `this is good`,
+- Amendment 2026-12-22 (owner, coordinator relay: "the mastermind/controller
+  can make some decisions, doesn't need to involve me with every design";
+  "3 variants instead of 2"): round 1 = 3 clearly different variants; later
+  rounds refine the pick (1–3). Factory judge picks each round:
+  `factory-review` in design mode (build-critic model, other family than
+  the designer), dispatched by the design job per round head. Reads idea,
+  owner comments on it, `docs/design/flat-addendum.md` (supersedes Pebble),
+  addenda headers, round PNGs. Posts `Factory design pick (v1)` on the PR;
+  route verifies or deletes it and marks the head failed. Clean pick →
+  receipt `j<id>` on the idea (FYI, no mention) → finalize. Judge
+  `Owner: new direction` or `reversal`, failed run or no pick in 30 min →
+  one ask on the idea + `needs:decision`, no mention (24 h reminder, ADR 0014).
+- Owner always wins. Exact owner comment `approved`, `this is good`,
   `looks good`, `lgtm`, `go` or `ship it`, plus the variant number when a
-  round has several; or owner adds `design:approved`. Never inferred; bots
-  never approve. Then receipt on the idea, `@copilot` finalize: keep the
-  approved set, delete other rounds, addendum with Rejected list.
+  round has several, or owner adds `design:approved` → receipt. Any other
+  owner comment → feedback relay, also over a factory pick while the PR is
+  open (drops `design:approved`). Owner words never inferred. Receipt →
+  `@copilot` finalize: keep the picked set, delete other rounds, addendum
+  with Rejected list. Admission waits for the finalize request of the
+  newest receipt.
 - Controller binds the design PR to its task with one bot comment, found via
   the task timeline's cross-reference (PR body is Copilot's; edits can't
   unbind). Admission holds design PRs
@@ -56,8 +71,11 @@ SwiftUI previews need Mac minutes; HTML + headless Chrome runs on Linux.
   and flags newer screens. No hand-kept chrome to go stale.
 
 ## Consequences
-#79 gains design round pings (design class, ADR 0014); replies go on the
-idea. Guardrails: new `design-relay` job holds `GH_AW_AGENT_TOKEN`
+Owner hears about a design only for a new visual direction, a reversal or a
+judge failure: one ask on the idea with `needs:decision` (owner 2026-12-22;
+were #79 pings, ADR 0014); replies go on the idea. Each round costs one
+build-critic run (≤10 min); the design job gains `actions: write` to
+dispatch it. Guardrails: new `design-relay` job holds `GH_AW_AGENT_TOKEN`
 (`workflow-invariants.rb` SECRET_JOBS). Copilot setup downloads ~220 MB per
 session (7 s on `ubuntu-24.04`, run 50769297528). A planned idea labeled later keeps its plan; the build reads the
 merged addendum. Guide: [`docs/design/designer.md`](../design/designer.md).

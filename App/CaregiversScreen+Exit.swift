@@ -1,3 +1,4 @@
+import Core
 import SwiftUI
 
 extension CaregiversScreen {
@@ -49,14 +50,24 @@ extension CaregiversScreen {
   }
 
   @ViewBuilder var exitTray: some View {
-    if let exit {
-      let deleting = if case .delete = exit.action { true } else { false }
-      SettingsTray(title: deleting ? "Manage sharing" : "Membership") {
-        let symbol = deleting ? "trash" : "rectangle.portrait.and.arrow.right"
+    if let exit, case .leave = exit.action {
+      SettingsTray(title: "Membership") {
+        let symbol = "rectangle.portrait.and.arrow.right"
         settingsButton(exit.label, symbol: symbol, destructive: true) { confirmation = exit }
           .accessibilityIdentifier(exit.identifier)
-          .accessibilityHint(deleting ? "Asks before deleting" : "Asks before leaving")
+          .accessibilityHint("Asks before leaving")
       }
+    }
+    if let user = flow.currentUser, !flow.accountChanged, canManageSharing {
+      ManageSharingTray(flow: flow, user: user, exit: exit, confirmation: $confirmation)
+        .id(user)
+    }
+  }
+
+  private var canManageSharing: Bool {
+    switch flow.page {
+    case .home, .ended, .owner, .joined: true
+    default: false
     }
   }
 
@@ -69,6 +80,7 @@ extension CaregiversScreen {
       case .leave: "Leave the shared log"
       case .remove(let member): "Remove \(member.displayName)"
       case .delete: "Delete the shared log"
+      case .end: "End sharing for everyone"
       }
     }
 
@@ -79,6 +91,7 @@ extension CaregiversScreen {
       case .leave: "Leave"
       case .remove: "Remove"
       case .delete: "Delete"
+      case .end: "End sharing"
       }
     }
 
@@ -88,14 +101,108 @@ extension CaregiversScreen {
       switch action {
       case .leave:
         "Every iPhone signed in as you stops syncing. Entries already on those iPhones stay there. "
-          + "Your partner keeps the shared log."
+          + "Your partner keeps the shared log. Unsent entries won’t sync."
       case .remove(let member):
         "Every iPhone signed in as \(member.displayName) stops syncing. "
           + "Entries already on \(member.displayName)’s iPhones stay there. You keep the shared log."
+          + " Unsent entries on their iPhones won’t sync."
+      case .end:
+        "Every iPhone stops syncing. Unsent entries won’t sync. Each iPhone keeps its entries. "
+          + "The log stays on the server until you delete it or your account."
       case .delete:
         "It’s deleted from the sync server. Each iPhone keeps all entries it already has, "
           + "including ones your partner logged."
       }
+    }
+  }
+}
+
+private struct ManageSharingTray: View {
+  let flow: CaregiverFlow
+  let user: UUID
+  let exit: CaregiversScreen.ExitConfirmation?
+  @Binding var confirmation: CaregiversScreen.ExitConfirmation?
+  @State private var logs: [EndedPracticeLog] = []
+  @State private var selected: EndedPracticeLog?
+  @State private var failed = false
+
+  var body: some View {
+    VStack(spacing: 0) {
+      if canDeleteActive || !logs.isEmpty || failed {
+        SettingsTray(title: "Manage sharing") {
+          if let exit, canDeleteActive {
+            settingsButton(exit.label, symbol: "trash", destructive: true) { confirmation = exit }
+              .accessibilityIdentifier(exit.identifier)
+              .accessibilityHint("Asks before deleting")
+          }
+          ForEach(logs) { log in
+            settingsButton(
+              "Delete ended log", symbol: "trash", subtitle: subtitle(log), destructive: true
+            ) { selected = log }
+            .accessibilityHint("Asks before deleting")
+            .accessibilityIdentifier("caregiverDeleteEnded")
+          }
+          if failed {
+            settingsButton(
+              "Retry", symbol: "arrow.clockwise", subtitle: "Couldn’t check for ended logs."
+            ) { Task { await load() } }
+          }
+        }
+      }
+    }
+    .task(id: flow.busy) {
+      guard !flow.busy, !SyncPolicy.realDataEnabled else { return }
+      await load()
+    }
+    .alert(
+      "Delete ended log?",
+      isPresented: Binding(get: { selected != nil }, set: { if !$0 { selected = nil } }),
+      presenting: selected
+    ) { log in
+      Button("Delete", role: .destructive) {
+        Task { await delete(log) }
+      }
+      Button("Cancel", role: .cancel) {}
+    } message: { log in
+      Text(
+        "\(subtitle(log)). This deletes the practice log from the server. "
+          + "Each iPhone keeps its entries."
+      )
+    }
+  }
+
+  private var canDeleteActive: Bool {
+    if case .delete = exit?.action { return true }
+    return false
+  }
+
+  private func subtitle(_ log: EndedPracticeLog) -> String {
+    "Ended \(log.endedAt.formatted(date: .abbreviated, time: .standard))"
+  }
+
+  private func load() async {
+    failed = false
+    do {
+      let scope = try flow.scope()
+      guard scope.user == user else { return }
+      let result = try await scope.client.endedPracticeLogs()
+      try flow.check(scope)
+      logs = result
+    } catch {
+      guard !Task.isCancelled else { return }
+      logs = []
+      failed = true
+    }
+  }
+
+  private func delete(_ log: EndedPracticeLog) async {
+    guard flow.currentUser == user, logs.contains(log) else { return }
+    await flow.run("Couldn’t confirm deletion. Refresh to check the ended log.") {
+      let scope = try flow.scope()
+      guard scope.user == user else { throw MembershipError.forbidden }
+      try await scope.client.deleteEndedPracticeLog(logID: log.id)
+      try flow.check(scope)
+      logs.removeAll { $0.id == log.id }
     }
   }
 }

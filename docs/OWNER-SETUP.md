@@ -76,53 +76,59 @@ Once a day the factory checks whether a newer version of each family is
 available to its Copilot token. If one is, it opens a pull request that
 switches to it, and that pull request merges on its own once CI passes. If a
 version stops working, the factory switches back to the last one that works
-and says so on Factory status. To refuse a switch, close its pull request.
+and says so on that pull request. To refuse a switch, close its pull request.
 
 The plan comment ends its header with a `Critic (plan-critic):` line saying
 what the review changed. On a Copilot pull request, the build review posts
 one "Factory review" comment. If it finds something that must change,
 Copilot gets one round to fix it; small suggestions never hold the merge. If
 a review fails or takes longer than 30 minutes, the work goes ahead and gets
-the `factory:critic-skipped` label, which Factory status shows.
+the `factory:critic-skipped` label.
 
 ## Shape a design
 
 When an idea changes what people see and no merged design covers it, the
 planner labels it `design:needed`. You or the coordinator can add that label
-too. A designer then posts rounds on the idea: pictures of each variant in
-light and dark, numbered, with what changed. Decisions gets a short ping per
-round; answer on the idea, not on Decisions.
+too. A designer then posts rounds on the idea, without mentioning you. Round
+1 shows three clearly different variants, each in light and dark, numbered,
+with what changed. A judge from another model family picks one against the
+approved design direction and anything you've said on the idea, posts its
+pick and reason there, and the designer finishes the design.
 
-Reply in your own words, for example "I like 2, make three more with a blue
-gradient". There's no limit on rounds. When one is right, reply `approved 2`
-(just `approved` if the round has one variant), or add the `design:approved`
-label. Only your own comment or label counts. The designer then finishes the
-design document, the docs PR merges, and planning starts.
+The idea gets the `needs:decision` label only when the
+idea sets a new visual direction, every variant would undo an approved
+design, or the judge couldn't pick. Then reply `approved 2` (just `approved`
+if the round has one variant) or add the `design:approved` label.
 
-## Check factory status
+Your reply always wins, as long as the design hasn't merged. Reply `approved
+3` to keep a different variant, or reply in your own words, for example
+"make the timer bigger", and the designer draws another round. There's no
+limit on rounds. Only your own comment or label counts. Once the design
+document is finished, the docs PR merges and planning starts.
 
-[Factory status](https://github.com/changelog-app/changelog/issues/147)
-lists only what needs your attention, plus a count of work that's moving
-normally. Canary results and the weekly digest arrive there as comments.
-The canary runs every day until the autonomy gate on #84 first passes, then
-only on Mondays (UTC). **Decisions** holds your questions, privacy alerts,
-Agent QA redesign calls and "design round ready" pings, and only those mention
-you. Since 2026-12-18, stall
-alerts go to Factory status as one line without a mention: after four hours
-without progress, the factory notes the oldest eligible item, when progress
-stopped and what it checked.
+## What the factory tells you
+
+There's no status issue to watch any more (Factory status, #147, closed on
+2026-12-22). The factory asks on the issue or pull request that needs you and
+adds the red `needs:decision` label, without mentioning you: questions on ideas,
+privacy alerts on the revert pull request, Firebase upgrades on their pull
+request, design picks the judge can't make on the idea, and a reminder issue two weeks before the
+assignment token expires. An ask still unanswered after a day gets one mention
+from the factory on that item, never more. If work stops moving for four hours, the factory
+leaves a note on that issue or pull request without mentioning you. Its own
+logs and the weekly digest go to the closed #84 issue, which you can ignore.
 
 GitHub's scheduled runs aren't firing right now, so a Copilot Automation
 called **Factory heartbeat (user)** wakes the factory once a day at 14:00 UTC.
 It belongs to your account rather than the repository and runs on your
-Copilot seat. It does one thing: it updates its own comment on Factory status
-with the current time, and that edit starts a full controller sweep. You can
+Copilot seat. It does one thing: it updates its own comment on the closed
+Factory status issue (#147) with the current time, and that edit starts a full
+controller sweep. You can
 view, pause or delete it from your Copilot Automations. It acts as you, so
 pause it if its comment ever shows anything other than the heartbeat line.
 
 The repository limits comments to collaborators until 2027-06-11. Renew that
-limit before it expires, because the heartbeat reads comments on Factory
-status.
+limit before it expires, because the heartbeat reads comments on #147.
 
 If the heartbeat stops and no other event reaches the controller, no card can
 arrive. Look at the latest **Factory controller** run before you read a quiet
@@ -131,47 +137,135 @@ inbox as a healthy queue.
 The Pages dashboard is gone. You can turn off **Settings > Pages** and
 delete the `github-pages` environment.
 
+## See all development and factory health
+
+Two views, neither of them pings you.
+
+**The Development project** is project #1 in the changelog-app
+organization, kept private. Every idea and pull request is on it with its
+stage, dates, CI rounds, Mac minutes and lead time. Open asks sit in its
+**Needs my decision** view and device checks in **Needs my test**, so you can
+check there whenever you like. Until the project has caught up, the
+[open decisions list](https://github.com/changelog-app/changelog/issues?q=is%3Aopen%20label%3Aneeds%3Adecision)
+on the repository is the one to trust. A workflow refreshes the project
+whenever an issue changes and once an hour, though GitHub often skips the
+hourly runs. It never runs on pushes. Each run's summary shows what it
+checked, what's left and the oldest item still waiting.
+
+Turn it on once:
+
+1. Open **Organization settings > Developer settings > GitHub Apps >
+   Changelog Factory > Permissions & events**. Under Repository permissions,
+   set **Actions** to Read-only. Under Organization permissions, set
+   **Projects** to Read and write. Save.
+2. Open **Organization settings > GitHub Apps > Changelog Factory >
+   Configure** and accept the new permissions.
+3. In the repository, open **Settings > Secrets and variables > Actions >
+   Variables** and add `FACTORY_PROJECT_SYNC` with the value `on`.
+4. Open **Actions > Factory project > Run workflow** and set the cap to 300.
+   Later runs fill in the rest. A run that hits its time limit keeps
+   everything it wrote.
+
+The sync writes only to project #1 and stops if that project is renamed or
+made public.
+
+Then add the charts. GitHub has no API for them. Open the project, choose
+**Insights**, then **New chart** for each:
+
+- **Shipped per week**: Bar, X-axis Shipped week, Y-axis Count of items,
+  filter `kind:Idea stage:Shipped has:"Shipped week"`.
+- **Average CI rounds per shipped idea**: Bar, X-axis Shipped week, Y-axis
+  Average of CI rounds, filter
+  `kind:Idea stage:Shipped has:"Shipped week" has:"CI rounds"`.
+- **Average lead time per shipped idea**: Bar, X-axis Shipped week, Y-axis
+  Average of Lead time (h), filter
+  `kind:Idea stage:Shipped has:"Shipped week" has:"Lead time (h)"`.
+- **Open ideas by stage**: Bar, X-axis Stage, Y-axis Count of items, filter
+  `kind:Idea is:open`.
+
+In the **Filed to merge or today** view, open the view menu, choose **Date
+fields**, and pick Filed as the start and Until as the target. Open ideas
+run to today.
+
+To turn the sync off, set `FACTORY_PROJECT_SYNC` to anything other than
+`on`.
+
+**The factory health dashboard** is a single page on this Mac. It leads with
+**recovery incidents**: times someone had to step in to get work moving
+again, such as re-running CI, unsticking a stalled pull request or fixing
+something by hand. Each incident runs until a green round, merge or close.
+Your answers and device checks count as input, not incidents. Actions with
+no evidence either way are listed to check. The goal is zero incidents, and
+the page won't show a green zero while reads are missing, a stall is aging
+or nothing shipped. Below that are throughput, lead time, where the time
+goes, CI health and how often the factory asked you. It refreshes every
+morning at 07:00 and stays on this computer.
+
+Set it up once with `brew install gh uv` (if missing), `gh auth login`, then
+`scripts/factory/flow-local.sh install`. Open
+`~/Library/Application Support/changelog-flow/dashboard.html` to read it.
+The daily refresh keeps running the code you installed; run
+`scripts/factory/flow-local.sh update` to move to newer code.
+`scripts/factory/flow-local.sh uninstall --purge` removes it and its cache.
+
 ## Answer a decision
 
-Open the pinned **Decisions** issue and reply with the letter you want, or
-👍 (or `ok`) for the recommendation. If no option fits, write your own answer
-in up to 300 characters, and Copilot will follow it instead of the options.
-While a decision is waiting, anything else you write there counts as your
-answer, so keep other notes on the source issue. Your reply wakes the
-controller right away. If more than one decision is waiting, put the issue
-number first, like `#205 A` or `#205 run it on a locked phone`. To answer
-several in one comment, put each on its own line (`#235 A`, then `#231 B`,
-then `#233 👍`). Lines that don't match get one reply listing just those;
-the rest still count. Reply `no`
-or 👎 to keep it on hold, or `?` to keep it paused while you ask on the
-source issue. Reactions on the comment that mentions you also
-work (👍 recommendation, 🚀 A, 🎉 B, ❤️ C), but the controller only reads them
-the next time it runs. Your latest answer counts; two different answers in
-the same second record nothing until you remove one.
+The factory asks you only about money, privacy or where people's data lives,
+health wording, losing people's data, weaker tests, undoing an earlier
+decision of yours, or a new product direction. It decides everything else,
+design included, and notes each call as "Decided by factory" in the plan.
 
-The source issue then gets a "Recorded your choice" comment (or "Recorded
-your answer" with your words quoted), and the Decisions comment shows your
-choice and the date. The answer is final. Editing an idea after its plan is
-posted doesn't re-plan it; open a new issue instead. To
-stop the work later, add `factory:rejected` or `factory:halt`, or close the
-issue. A label won't stop a Copilot session that has already started.
+When it does need you, it comments on the idea and adds the red
+`needs:decision` label. It mentions you there only if a day passes without an
+answer. The comment opens with the question, then a few lines
+on what is being built and what each option changes for people, then the
+options with their tradeoffs and a recommendation.
+[Everything waiting on you](https://github.com/changelog-app/changelog/issues?q=is%3Aopen+label%3Aneeds%3Adecision)
+is one filter away.
 
-Ideas you answered with `/decide` comments before December 14 get a new
-Decisions comment once they're unparked. Answer that one.
+Reply on the idea with the letter you want, or 👍 (or `ok`) for the
+recommendation. If no option fits, write your own answer in up to 1,000
+characters, and Copilot will follow it instead of the options. Until your
+answer is recorded, anything you write on that idea counts as your answer.
+Your reply wakes the controller right away. Reply `no` or 👎 to keep it on
+hold, or `?` to pause it while you ask your question there. Reactions on the
+question also work (👍 recommendation, 🚀 A, 🎉 B, ❤️ C), but the controller
+only reads them the next time it runs. Your latest answer counts; two
+different answers in the same second record nothing until you remove one.
+
+The idea then gets a "Recorded your choice" comment (or "Recorded your
+answer" with your words quoted), the question shows your choice and the date,
+and the label changes to `decision:made`. The answer is final. Editing an
+idea after its plan is posted doesn't re-plan it; open a new issue instead.
+To stop the work later, add `factory:rejected` or `factory:halt`, or close
+the issue. A label won't stop a Copilot session that has already started.
+
+To put an idea away without losing it, shelve it: close it as not planned,
+add the `shelved` label and leave a note like "Shelved: waiting for a few
+weeks of real logs. Revive: reopen this issue." The factory never shelves
+anything itself, and it leaves closed issues alone. [The shelf](https://github.com/changelog-app/changelog/issues?q=is%3Aissue+is%3Aclosed+label%3Ashelved)
+lists them, and the weekly digest counts them. Reopening a shelved idea
+revives it: the factory folds away its old plan and notes, clears the old
+labels and plans it again against the current app.
+
+Older answers stay in the closed Decisions issue (#79) for reference. Ideas
+you answered with `/decide` comments before December 14 get a new question
+on the idea once they're unparked.
 
 ## Weekly digest and token expiry
 
-Subscribe to **Factory status** for the weekly digest, or set
-`FACTORY_CONTROLS_ISSUE` to another open issue's number to post it there.
-It lists PRs stalled after two red CI rounds and merged guardrail changes,
-and points to open decisions. Its PR flow line compares the last 10 merged
-Copilot PRs with the 10 before them: Mac rounds and minutes per PR, the share
-of Mac time spent on red rounds, time from ready to merge, and Copilot sessions. Use the idea form to propose a fix.
+The weekly digest goes to the closed #84 issue for the coordinator, or to
+another issue if you set `FACTORY_CONTROLS_ISSUE`. It lists PRs stalled after
+two red CI rounds, merged guardrail changes and ruleset drift. Its PR flow
+line compares the last 10 merged Copilot PRs with the 10 before them: Mac
+rounds and minutes per PR, the share of Mac time spent on red rounds, time
+from ready to merge, and Copilot sessions.
 
-The first assignment token expires on 2027-01-11, so set a private reminder
-to renew it. After each renewal, replace the secret in `factory-assign` and
+The first assignment token expires on 2027-01-11. Two weeks before the
+recorded date, the factory opens an issue that carries `needs:decision`. After each renewal, replace the secret in `factory-assign` and
 set `FACTORY_ASSIGNMENT_TOKEN_EXPIRES_ON` to the next expiry
-(`YYYY-MM-DD`). Only the date goes in this variable and the public digest.
+(`YYYY-MM-DD`), then close the reminder issue. Only the date goes in this
+variable, the reminder and the digest.
 Never enter the token in an issue, variable or workflow input.
 
 ## Factory write credentials
@@ -182,7 +276,7 @@ The private Changelog Factory App (`changelog-factory`, bot
 secret `FACTORY_APP_PRIVATE_KEY` in `factory-write`. Don't give the App a
 ruleset bypass or use a personal access token for these writes. The merger
 asks for Contents, Pull requests and Workflows write plus Checks and Commit
-statuses read. The daily canary asks for Issues write. The privacy revert
+statuses read. CodeQL and red-main fix ideas ask for Issues write. The privacy revert
 asks for Contents, Pull requests and Issues write.
 
 Nothing uses the `factory-checks` environment, the `changelog-checks` App
@@ -202,7 +296,7 @@ disable automation and revoke it right away.
 To check the queue controller after a deployment, queue two eligible synthetic
 PRs at once and record both merges and their merge-group checks. Then fail
 a required merge-group check on a synthetic Copilot PR. GitHub should
-remove the PR, Factory status should report it, and a second sweep should
+remove the PR, the PR should get a note saying why, and a second sweep should
 neither requeue nor nudge that head.
 
 ## Privacy and hardening
@@ -210,8 +304,8 @@ neither requeue nor nudge that head.
 Every push to `main` is checked against the denylist, and every pushed
 commit must use a GitHub noreply address for author and committer. If
 either check fails, the controller opens a revert PR labeled `factory:halt`
-and `factory:privacy` and posts "privacy check failed" in Decisions without
-showing what matched. Review the revert, merge it yourself, then clear the
+and `factory:privacy`, labels it `needs:decision` and comments "privacy check
+failed" there, without showing what matched; a day without an answer brings one mention. Review the revert, merge it yourself, then clear the
 halt. Keep `FACTORY_PRIVACY_DENYLIST` in the `factory` environment secrets,
 and never show, print, commit or send its value. The old
 `factory:trusted-state-…` label on

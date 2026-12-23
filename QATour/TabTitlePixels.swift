@@ -1,7 +1,7 @@
 import UIKit
 import XCTest
 
-/// Measures decorative card edges and title ink that XCUI does not expose.
+/// Measures timer bands and title ink that XCUI does not expose.
 @MainActor
 struct TabTitlePixels {
   private struct RGB {
@@ -56,47 +56,19 @@ struct TabTitlePixels {
     try tour.check(matchCount >= 12, "\(title) does not render in \(mode) Pebble textPrimary.")
   }
 
-  func firstSurface(from start: CGFloat, to end: CGFloat) throws -> CGFloat {
-    guard let edge = runs(from: start, to: end).first(where: { $0.count >= Int(scale * 3) }) else {
-      throw QATour.Gap(status: .failed, reason: "No card surface below the navigation bar.")
+  func assertTimerBand(at centerY: CGFloat, tour: QATour) throws {
+    let expected =
+      tour.mode == "dark"
+      ? RGB(red: 0x12, green: 0x0E, blue: 0x09)
+      : RGB(red: 0xEE, green: 0xDF, blue: 0xC6)
+    let pixelRow = row(centerY)
+    try tour.check((0..<context.height).contains(pixelRow), "Timer band outside screen.")
+    for edge in [screen.minX + 3, screen.maxX - 3] {
+      let difference = rgb(column(edge), pixelRow).differences(from: expected)
+      try tour.check(
+        max(difference.red, difference.green, difference.blue) <= 4,
+        "Expected full-width timer band at \(edge), \(centerY).")
     }
-    return screen.minY + CGFloat(edge.lowerBound) / scale
-  }
-
-  func spaceBetweenSurfaces(from start: CGFloat, to end: CGFloat) throws -> CGFloat {
-    let surfaces = runs(from: start, to: end).filter { $0.count >= Int(scale * 3) }
-    guard surfaces.count == 2 else {
-      throw QATour.Gap(
-        status: .failed, reason: "Expected two card surfaces, found \(surfaces.count).")
-    }
-    return CGFloat(surfaces[1].lowerBound - surfaces[0].upperBound) / scale
-  }
-
-  private func runs(from start: CGFloat, to end: CGFloat) -> [Range<Int>] {
-    let start = max(0, row(start))
-    let end = min(context.height, row(end))
-    guard start < end else { return [] }
-    let gutter = column(screen.minX + 8)
-    // Compare the gutter with three points away from rounded corners and leading glyphs.
-    let card = [0.55, 0.65, 0.75].map { column(screen.minX + screen.width * $0) }
-    var ranges: [Range<Int>] = []
-    var first: Int?
-    for pixelRow in start..<end {
-      let background = rgb(gutter, pixelRow)
-      let inside =
-        card.filter {
-          let difference = rgb($0, pixelRow).differences(from: background)
-          return difference.red + difference.green + difference.blue >= 24
-        }.count >= 2
-      if inside {
-        if first == nil { first = pixelRow }
-      } else if let beginning = first {
-        ranges.append(beginning..<pixelRow)
-        first = nil
-      }
-    }
-    if let first { ranges.append(first..<end) }
-    return ranges
   }
 
   private func row(_ pointY: CGFloat) -> Int { Int(((pointY - screen.minY) * scale).rounded()) }

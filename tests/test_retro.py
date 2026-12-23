@@ -17,6 +17,8 @@ class ReportTests(unittest.TestCase):
                         user={"id": retro.BOT_ID}, issue_url=base + str(n), created_at=stamp, updated_at=stamp)
         notice = stall(23, "2026-12-10T10:00:00Z")
         def get(path, **kwargs):
+            if path == f"repos/{REPO}/issues?state=closed&labels=shelved&per_page=100":
+                return [{"number": 41}, {"number": 42}, {"number": 43, "pull_request": {}}]
             if "/issues/comments?" in path:
                 return [notice, notice, notice | {"issue_url": base + "24"}, notice | {"user": {"id": 12}},
                         stall(26, "2026-12-14T01:00:00Z"), stall(29, "2026-12-09T00:00:00Z", "@fixture "), stall(27, "2026-12-07T00:00:00Z") | {"updated_at": "edited"},
@@ -37,61 +39,55 @@ class ReportTests(unittest.TestCase):
         # Old notices (with @mention) still count after the no-ping change.
         self.assertIn("Stopped after two red CI rounds: #23, #29.", calls[0])
         self.assertIn("factory-digest:v1 2026-W50", calls[0])
+        self.assertIn("Shelved ideas: 2. Reopening one revives it.", calls[0])  # Owner 2026-12-22: a count, no ping.
 
-    def test_status_lists_only_exceptions_in_fixed_phrases_and_never_flaps(self):
+    def test_report_writes_no_status_and_digests_to_the_bot_log(self):
+        # Owner 2026-12-22: #147 Factory status retired; stalls on their items, the digest on the #84 bot log.
         now = datetime(2026, 12, 14, tzinfo=timezone.utc)
-        head, base = "a" * 40, "b" * 40
         stamp = "2026-12-13T04:05:06Z"
         def item(n, *labels, **extra):
             return {"number": n, "labels": [{"name": l} for l in labels], "assignees": [], "updated_at": stamp,
                     "user": {"id": 29, "login": "fixture"}, "title": "Never copy raw issue text"} | extra
-        pull = {"head": {"sha": head, "repo": {"full_name": REPO}}, "base": {"sha": base}}
-        issues = [item(2, "plan:posted"), item(30, "factory:plan-failed"), item(3, "needs:decision", "factory:parked"), item(147)]
+        pull = {"head": {"sha": "a" * 40, "repo": {"full_name": REPO}}, "base": {"sha": "b" * 40}}
+        issues = [item(2, "plan:posted"), item(30, "factory:plan-failed"), item(3, "needs:decision", "factory:parked")]
         pulls = [item(4, **pull), item(5, "factory:halt", "factory:privacy", **pull)]
-        status = {"number": 147, "state": "open", "labels": [], "user": {"id": retro.BOT_ID}, "body": retro.MARKER}
         def read(path, **kwargs):
-            if path.endswith("/issues/147"):
-                return status
-            if path.endswith("/rules/branches/main"):
-                return [{"type": "required_status_checks", "parameters": {"required_status_checks": [
-                    {"context": "ci-core"}, {"context": "ci-ios"}]}}]
-            return issues if "/issues?" in path else pulls
-        def write(path, method, data):
-            status["body"] = data["body"]
-        def run(result, reasons=""):
-            with patch.dict(os.environ, FACTORY_ALLOWED_AUTHORS='["fixture"]', FACTORY_CONTROLS_ISSUE="",
-                            ADMISSION_RESULT=result, ADMISSION_REASONS=reasons), \
-                    patch.object(retro, "api", side_effect=read), patch.object(retro, "write_json", side_effect=write) as post, \
-                    patch.object(retro.health_cards, "publish") as cards, patch.object(retro, "digest"):
+            return issues if "/issues?" in path else [] if "/pulls?state=closed" in path else pulls
+        def run(target=""):
+            with patch.dict(os.environ, FACTORY_ALLOWED_AUTHORS='["fixture"]', FACTORY_CONTROLS_ISSUE=target), \
+                    patch.object(retro, "api", side_effect=read), patch.object(retro, "write_json") as post, \
+                    patch.object(retro.health_cards, "publish") as cards, patch.object(retro, "digest") as digest, \
+                    patch.object(retro, "expiry_ask") as ask:
                 retro.report(REPO, now)
-            return post.call_count, cards.call_args.args[1]
-        self.assertEqual(run("skipped"), (0, [(retro.timestamp(stamp), 2, "issue"), (retro.timestamp(stamp), 4, "pull request")]))
+            post.assert_not_called()
+            ask.assert_called_once_with(REPO, now)
+            return cards.call_args.args[1], digest.call_args.args[1]
+        self.assertEqual(run(), ([(retro.timestamp(stamp), 2, "issue"), (retro.timestamp(stamp), 4, "pull request")], 84))
+        self.assertEqual(run("12")[1], 12)
         # #233 card: its PR #252 was busy until 20:41Z; an idea with an open PR is measured by the PR.
         pulls[0]["body"] = "Adds growth notes.\n\nFixes changelog-app/changelog#2"
-        self.assertEqual(run("skipped")[1], [(retro.timestamp(stamp), 4, "pull request")])
-        del pulls[0]["body"]
-        self.assertEqual(retro.notes(item(9, "factory:critic-skipped"), False, set()), ["Critic skipped (review failed open)"])
-        self.assertEqual(retro.notes(item(9, "factory:critic-partial"), False, set()), ["Critic review partial (diff too large)"])
-        self.assertEqual(retro.notes(pulls[0], True, {"4:queue_unverified"}),
-                         ["Removed from the merge queue; waiting for a new push"])
-        self.assertEqual(run("success", f"4:checks_failed:{head}:{base} 5:merge_error")[0], 1)
-        self.assertEqual(status["body"], "\n".join([
-            retro.MARKER, "", "Needs attention:",
-            f"- Issue #3: Parked; Needs decision (since {stamp})",
-            f"- Issue #30: Planning failed (since {stamp})",
-            f"- PR #4: Required CI failed (since {stamp})",
-            f"- PR #5: Halted; Privacy check failed; Cannot verify admission (since {stamp})",
-            "", "Moving normally: issues 1, pull requests 0.", "",
-            "Daily canary evidence and the weekly digest are posted as comments below."]))
-        self.assertNotIn("raw issue text", status["body"])
-        self.assertEqual(run("success", f"4:checks_failed:{head}:{base} 5:merge_error")[0], 0)
-        run("failure", f"4:checks_failed:{head}:{base}")
-        self.assertIn(retro.ADMISSION, status["body"])
-        self.assertNotIn("Required CI failed", status["body"])
-        status["labels"] = [{"name": "factory:halt"}]
-        with patch.object(retro, "api", side_effect=read), patch.object(retro, "write_json") as post:
-            retro.report(REPO, now)
-        post.assert_not_called()
+        self.assertEqual(run()[0], [(retro.timestamp(stamp), 4, "pull request")])
+        # The ruleset check moved into the digest.
+        rules = [{"type": "required_status_checks", "parameters": {"required_status_checks": [{"context": "ci-core"}]}}]
+        with patch.object(retro, "api", return_value=rules):
+            self.assertEqual(retro.ruleset(REPO), retro.RULESET)
+
+    def test_token_renewal_is_one_owner_ask_two_weeks_before_expiry(self):
+        made, existing = [], []
+        def write(path, method, data):
+            made.append(data)
+            existing.append({"user": {"id": retro.BOT_ID}, "body": data["body"]})
+        with patch.dict(os.environ, ASSIGNMENT_EXPIRY="2027-01-11", FACTORY_OWNER_LOGIN="lead"), \
+                patch.object(retro, "api", side_effect=lambda path: list(existing)), \
+                patch.object(retro, "write_json", side_effect=write):
+            retro.expiry_ask(REPO, datetime(2026, 12, 27, 23, tzinfo=timezone.utc))  # 15 days out: quiet.
+            self.assertEqual(made, [])
+            for day in (28, 29):
+                retro.expiry_ask(REPO, datetime(2026, 12, day, tzinfo=timezone.utc))
+        self.assertEqual(len(made), 1)
+        self.assertEqual(made[0]["labels"], ["needs:decision"])
+        self.assertTrue(made[0]["body"].startswith("The token the factory uses to assign Copilot expires on 2027-01-11."))
+        self.assertTrue(made[0]["body"].endswith("<!-- factory-token-expiry:v1:2027-01-11 -->"))
 
     def test_planned_idea_waiting_for_a_seat_is_not_a_stall(self):
         # #261, #264: planned at 16:5xZ, waiting on the FIFO cap (3); "No progress" cards at 00:05Z and 00:55Z.
@@ -100,21 +96,16 @@ class ReportTests(unittest.TestCase):
             return {"number": n, "labels": [{"name": "plan:posted"}], "assignees": list(assignees), "updated_at": stamp,
                     "user": {"id": 29, "login": "fixture"}, "title": "Synthetic idea"}
         copilot = {"id": retro.COPILOT, "login": "Copilot"}
-        status = {"number": 147, "state": "open", "labels": [], "user": {"id": retro.BOT_ID}, "body": retro.MARKER}
         def run(issues, limit="3", closed=()):
             def read(path, **kwargs):
-                if path.endswith("/issues/147"):
-                    return status
-                if path.endswith("/rules/branches/main"):
-                    return [{"type": "required_status_checks", "parameters": {"required_status_checks": [
-                        {"context": "ci-core"}, {"context": "ci-ios"}]}}]
                 if "/pulls?state=closed" in path:
                     return list(closed)
                 return issues if "/issues?" in path else []
             with patch.dict(os.environ, FACTORY_ALLOWED_AUTHORS='["fixture"]', FACTORY_CONTROLS_ISSUE="",
-                            ADMISSION_RESULT="skipped", ASSIGN_LIMIT=limit), \
+                            ASSIGN_LIMIT=limit), \
                     patch.object(retro, "api", side_effect=read), patch.object(retro, "write_json"), \
-                    patch.object(retro.health_cards, "publish") as cards, patch.object(retro, "digest"):
+                    patch.object(retro.health_cards, "publish") as cards, patch.object(retro, "digest"), \
+                    patch.object(retro, "expiry_ask"):
                 retro.report(REPO, now)
             return sorted(n for _, n, _ in cards.call_args.args[1])
         busy = [item(n, [copilot]) for n in (10, 11, 12)]
@@ -139,17 +130,37 @@ class ReportTests(unittest.TestCase):
                       "issue_dependencies_summary": {"blocked_by": 0, "total_blocked_by": 1}}}
         candidates = [(datetime(2026, 12, 15, 10, tzinfo=timezone.utc), 240, "issue"),
                       (datetime(2026, 12, 15, 9, tzinfo=timezone.utc), 234, "issue")]
-        with patch.object(health_cards, "api", side_effect=lambda path: live[int(path.rsplit("/", 1)[1])]), \
-                patch.object(health_cards, "card") as card:
+        def api(path, paginate=False):
+            return [] if "/comments" in path else live[int(path.rsplit("/", 1)[1])]
+        with patch.object(health_cards, "api", side_effect=api), patch.object(health_cards, "card") as card:
             health_cards.publish(REPO, candidates, now)
         card.assert_called_once()
         self.assertEqual(card.call_args.args[1], "stall:240:2026-12-15T10:00:00Z")
+        self.assertEqual(card.call_args.kwargs, {"on": 240})  # Owner 2026-12-22: on the item, never #147.
 
-    def test_only_owner_class_cards_ping_the_owner(self):
-        # Owner 2026-12-18: "got a no progress ping - should we remove those?" Stalls and autonomy-gate failures go to
-        # #147 as one line for the coordinator; privacy reverts and Agent QA redesigns still ping on #79.
+    def test_own_stall_note_as_last_activity_is_not_a_new_stall(self):
+        # The note moves the item's updated_at; without this check it re-noted every four hours.
         from scripts.factory import health_cards
-        posts, comments, halted = [], {79: [], 147: []}, []
+        now = datetime(2026, 12, 15, 20, tzinfo=timezone.utc)
+        live = {n: {"state": "open", "updated_at": at, "labels": []}
+                for n, at in ((240, "2026-12-15T10:00:30Z"), (241, "2026-12-15T11:00:00Z"))}
+        notes = {240: [{"user": {"id": health_cards.BOT_ID}, "created_at": "2026-12-15T10:00:00Z",
+                        "body": "No progress on this issue.\n\n<!-- factory-health:v1:stall:240:2026-12-15T06:00:00Z -->"}],
+                 241: []}
+        candidates = [(health_cards.timestamp(live[n]["updated_at"]), n, "issue") for n in live]
+        def api(path, paginate=False):
+            n = int(path.split("/issues/")[1].split("/")[0].split("?")[0])
+            return notes[n] if "/comments" in path else live[n]
+        with patch.object(health_cards, "api", side_effect=api), patch.object(health_cards, "card") as card:
+            health_cards.publish(REPO, candidates, now)
+        card.assert_called_once()
+        self.assertEqual((card.call_args.args[1], card.call_args.kwargs), ("stall:241:2026-12-15T11:00:00Z", {"on": 241}))
+
+    def test_cards_never_mention_the_owner_and_owner_asks_post_on_halted_items(self):
+        # Owner 2026-12-18: "got a no progress ping - should we remove those?" Stalls go on their item, other health
+        # lines on the bot log, no mention (owner 2026-12-22: #147 retired). A privacy revert pings on its PR.
+        from scripts.factory import health_cards
+        posts, comments, halted = [], {31: [], 84: [], 385: []}, []
         def api(path, paginate=False):
             n = int(path.split("/issues/")[1].split("/")[0].split("?")[0])
             if path.endswith(f"/issues/{n}"):
@@ -160,17 +171,21 @@ class ReportTests(unittest.TestCase):
             posts.append((n, body["body"]))
             comments[n].append({"user": {"id": health_cards.BOT_ID}, "body": body["body"],
                                 "issue_url": f"https://api.github.com/repos/{REPO}/issues/{n}"})
-        with patch.object(health_cards, "api", api), patch.object(health_cards, "write_json", write), \
-                patch.object(health_cards, "owner_login", lambda: "lead"):
-            self.assertTrue(health_cards.card(REPO, "stall:385:t", "No progress on #385.", "Checked the open PR.",
-                                              ["Stalled since: t"]))
-            self.assertFalse(health_cards.card(REPO, "stall:385:t", "No progress on #385.", "Checked the open PR."))
-            self.assertTrue(health_cards.card(REPO, "privacy:x", "privacy check failed", "Opened #31.", owner=True))
+        with patch.object(health_cards, "api", api), patch.object(health_cards, "write_json", write):
+            self.assertTrue(health_cards.card(REPO, "stall:385:t", "No progress on this pull request.", "Checked.",
+                                              ["Stalled since: t"], on=385))
+            self.assertFalse(health_cards.card(REPO, "stall:385:t", "No progress on this pull request.", "Checked.", on=385))
+            self.assertTrue(health_cards.card(REPO, "autonomy:x", "Autonomy gate failed: x.", "Checked."))
+            self.assertTrue(health_cards.card(REPO, "privacy:x", "privacy check failed", "Opened this PR.", on=31, owner=True))
             halted.append("factory:halt")
-            self.assertFalse(health_cards.card(REPO, "stall:386:t", "No progress on #386.", "Checked."))
+            self.assertFalse(health_cards.card(REPO, "autonomy:y", "Autonomy gate failed: y.", "Checked."))
+            # The revert PR carries factory:halt on purpose; its owner card still posts.
+            self.assertTrue(health_cards.card(REPO, "privacy:y", "privacy check failed", "Opened this PR.", on=31, owner=True))
         self.assertEqual(posts, [
-            (147, "No progress on #385. Stalled since: t Tried: Checked the open PR.\n\n<!-- factory-health:v1:stall:385:t -->"),
-            (79, "@lead privacy check failed\n\nTried: Opened #31.\n\n<!-- factory-health:v1:privacy:x -->")])
+            (385, "No progress on this pull request. Stalled since: t Tried: Checked.\n\n<!-- factory-health:v1:stall:385:t -->"),
+            (84, "Autonomy gate failed: x. Tried: Checked.\n\n<!-- factory-health:v1:autonomy:x -->"),
+            (31, "privacy check failed\n\nTried: Opened this PR.\n\n<!-- factory-health:v1:privacy:x -->"),
+            (31, "privacy check failed\n\nTried: Opened this PR.\n\n<!-- factory-health:v1:privacy:y -->")])
 
     def test_guardrail_categories_cover_control_plane_paths_only(self):
         self.assertEqual(guardrail_report.categories([".github/workflows/ci.yml", "App/View.swift"]), "workflow configuration")

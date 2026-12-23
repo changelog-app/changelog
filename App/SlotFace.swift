@@ -134,8 +134,9 @@ struct SlotFace: View {
   }
 
   private var labeledFace: some View {
-    let vertical = !accessory && typeSize.isAccessibilitySize
-    return HStack(spacing: glyphGap) {
+    let layout =
+      accessory ? AnyLayout(HStackLayout(spacing: glyphGap)) : AnyLayout(VStackLayout(spacing: 2))
+    return layout {
       glyphView()
       label.fixedSize(horizontal: false, vertical: true)
     }
@@ -143,9 +144,8 @@ struct SlotFace: View {
     .padding(.vertical, 4)
     .frame(
       maxWidth: .infinity,
-      minHeight: accessory ? Pebble.Size.accessoryButtonHeight : (vertical ? 64 : GridSize.height),
-      maxHeight: typeSize.isAccessibilitySize ? nil : .infinity,
-      alignment: vertical ? .leading : .center
+      minHeight: accessory ? Pebble.Size.accessoryButtonHeight : GridSize.height,
+      maxHeight: typeSize.isAccessibilitySize ? nil : .infinity
     )
     .contentShape(Rectangle())
   }

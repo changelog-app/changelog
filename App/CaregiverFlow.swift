@@ -165,10 +165,21 @@ final class CaregiverFlow {
     }
   }
 
+  func restoreAfterExit(_ scope: Scope) async throws {
+    guard let marker = try await selectedJournal().sharingCaregiverID() else {
+      throw MembershipError.unavailable
+    }
+    try check(scope)
+    let key = recoveryKey(marker, scope.user, project)
+    guard try await restore(scope, caregiverID: key, checkingExit: true) else {
+      throw MembershipError.unavailable
+    }
+  }
+
   /// The server may have committed the RPC before the phone received its reply. Never reuse
   /// an old choice just because the user rejoined the same log.
   private func restore(
-    _ scope: Scope, caregiverID: UUID, createdLog: UUID? = nil
+    _ scope: Scope, caregiverID: UUID, createdLog: UUID? = nil, checkingExit: Bool = false
   ) async throws -> Bool {
     let cached = try scope.file.read()
     if let cached, eligibleMembership == nil {
@@ -192,6 +203,7 @@ final class CaregiverFlow {
       eligibleMembership = nil
       roster = nil
       invite = nil
+      page = .opening
       // Only the creating device can skip the local history choice.
       value = CaregiverMembershipRecord(
         logID: membership.logID, joinID: membership.joinID, wasOwner: createdLog == membership.logID
@@ -202,7 +214,7 @@ final class CaregiverFlow {
     record = value
     sharingEnded = false
     scannedCode = nil
-    try await showStatus(scope, value)
+    try await showStatus(scope, value, checkingExit: checkingExit)
     return true
   }
 }
@@ -244,8 +256,7 @@ extension CaregiverFlow {
           logID: value.logID, joinID: value.joinID, summary: value.summary)
         try check(scope)
       } catch let change as JoinHistoryChanged {
-        let cleared = try requestChoice(scope, value, change.latest)
-        try await refreshRoster(scope, cleared)
+        try requestChoice(scope, value, change.latest)
         return
       }
     }
@@ -255,7 +266,6 @@ extension CaregiverFlow {
       enableSync(scope, value)
       if isOwner {
         page = .owner
-        try await refreshRoster(scope, value)
         return
       }
     } else {
@@ -270,7 +280,6 @@ extension CaregiverFlow {
         value.completed
         ? .joined(count: summary.count, conflicts: receipt?.conflictCount) : .choice(summary)
     }
-    try await refreshRoster(scope, value)
   }
 
   func scope() throws -> Scope {

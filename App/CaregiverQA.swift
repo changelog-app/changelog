@@ -1,6 +1,7 @@
 #if DEBUG && targetEnvironment(simulator)
   import Core
   import Foundation
+  import notify
 
   @MainActor
   enum CaregiverQA {
@@ -45,6 +46,16 @@
         ? scenario.emptyPracticeJournal : journal
     }
 
+    // The fixture journal never reaches ActivityKit. Tours choose the timer result it reports.
+    static var practiceTimer: FeedTimers.StartResult? {
+      guard QAHooks.enabled else { return nil }
+      switch defaults.string(forKey: "qaPracticeTimer") {
+      case "started": return .started
+      case "disabled": return .disabled
+      default: return nil
+      }
+    }
+
     static var fakeScanner: Bool { QAHooks.enabled && scenario?.joining == true }
     static var camera: String? { fakeScanner ? defaults.string(forKey: "qaCamera") : nil }
     static var pollForRemoval: Bool { fakeScanner && defaults.bool(forKey: "qaMemberRemoved") }
@@ -80,7 +91,7 @@
     }
   }
 
-  /// Only the other phone is scripted. Actions from the UI still pass through the membership hub.
+  /// Synthetic peer and optional one-shot transport failure for the practice journal.
   @MainActor
   private final class CaregiverScenario: MembershipClient {
     let joining: Bool
@@ -102,6 +113,7 @@
     private var outstanding: MembershipInvite?
     private var guestLoaded = false
     private var removedByPeer = false
+    private var exitFailure: AsyncStream<Void>?
     private var guestFile: URL { directory.appending(path: "qa-fake-guest.json") }
     private var phone: any MembershipClient { hub.endpoint(userID: localID) }
     private var peer: any MembershipClient { hub.endpoint(userID: peerID) }
@@ -112,6 +124,17 @@
       self.logID = logID
       self.joining = joining
       self.quickExpiry = quickExpiry
+      if !SyncPolicy.realDataEnabled, UserDefaults.standard.bool(forKey: "qaFailFirstExit") {
+        exitFailure = AsyncStream { continuation in
+          var token: Int32 = 0
+          notify_register_dispatch("com.kivarsha.changelog.qa-fail-exit", &token, .main) { _ in
+            continuation.yield(())
+            continuation.finish()
+          }
+          let registered = token
+          continuation.onTermination = { _ in notify_cancel(registered) }
+        }
+      }
     }
 
     func pinned(to userID: UUID) throws -> any MembershipClient {
@@ -250,7 +273,15 @@
       return try await phone.roster(logID: logID)
     }
 
+    private func waitForExitFailure() async throws {
+      guard let failure = exitFailure else { return }
+      exitFailure = nil
+      for await _ in failure { throw URLError(.networkConnectionLost) }
+      throw CancellationError()
+    }
+
     func leave(logID: UUID, joinID: UUID) async throws {
+      try await waitForExitFailure()
       try await phone.leave(logID: logID, joinID: joinID)
       try FileManager.default.removeItem(at: guestFile)
     }
@@ -260,11 +291,20 @@
     }
 
     func endSharing(logID: UUID) async throws {
+      try await waitForExitFailure()
       try await phone.endSharing(logID: logID)
     }
 
     func deleteLog(logID: UUID) async throws {
       try await phone.deleteLog(logID: logID)
+    }
+
+    func endedPracticeLogs() async throws -> [EndedPracticeLog] {
+      try await phone.endedPracticeLogs()
+    }
+
+    func deleteEndedPracticeLog(logID: UUID) async throws {
+      try await phone.deleteEndedPracticeLog(logID: logID)
     }
 
     func membership(logID: UUID) async throws -> MembershipStatus {

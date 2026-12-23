@@ -13,6 +13,7 @@ from scripts.factory import planner_followup as followup
 from scripts.factory import planner_recovery as recovery
 from scripts.factory.planner import (
     OWNER_DECISIONS, InvalidPlan, PlanReason, admitted, check_plan, form_requires_decision, parse_comment, parse_plan,
+    sensitive_areas,
     recommendation_letter,
 )
 from scripts.factory.decisions import card_body
@@ -87,14 +88,19 @@ class PlanTests(unittest.TestCase):
             self.assertIn("--add-label needs:decision", result.stdout)
             self.assertNotIn("--add-assignee", result.stdout)
 
-    def test_form_sensitive_options_force_a_decision(self):
+    def test_owner_class_boxes_force_a_decision_authentication_alone_does_not(self):
+        # Owner 2026-12-22 23:50Z: the factory decides auth; privacy and money stay owner classes.
         form = ("### Problem\nx\n### Desired outcome\nx\n### Acceptance criteria\nx\n"
                 "### Sensitive areas\n- [ ] Data or privacy\n- [ ] Money or billing\n"
                 "- [ ] Authentication or authorization\n")
         self.assertFalse(form_requires_decision(form))
-        for area in ("Data or privacy", "Money or billing", "Authentication or authorization"):
+        for area, ask in (("Data or privacy", True), ("Money or billing", True), ("Authentication or authorization", False)):
             with self.subTest(area=area):
-                self.assertTrue(form_requires_decision(form.replace(f"[ ] {area}", f"[x] {area}")))
+                checked = form.replace(f"[ ] {area}", f"[x] {area}")
+                self.assertIs(form_requires_decision(checked), ask)
+                self.assertEqual(sensitive_areas(checked), {area})
+        both = form.replace("[ ] Authentication", "[x] Authentication").replace("[ ] Data", "[x] Data")
+        self.assertTrue(form_requires_decision(both))
         with self.assertRaisesRegex(InvalidPlan, "^bad_form$"):
             form_requires_decision(form.replace("### Sensitive areas", "### Other"))
 
@@ -106,10 +112,10 @@ class PlanTests(unittest.TestCase):
         plan = parse_plan(json.dumps(decision))
         self.assertEqual(plan.options, ("Option A", "Option B"))
         self.assertTrue(plan.decision_needed)
-        card = card_body(REPO, 7, plan, 42)
-        self.assertEqual(card.splitlines()[0], "@kivarsha Which option?")
-        self.assertIn("A. Option A\nB. Option B\nRecommendation: A\n\nReply with the letter or 👍. With several cards open, start each line with the idea number, e.g. #231 A.", card)
-        self.assertLessEqual(len(card.split()), 60)
+        card = card_body(plan, 42)
+        self.assertEqual(card.splitlines()[0], "Which option?")  # No @ (owner 2026-12-23): reminder after 24 h.
+        self.assertIn("A. Option A\nB. Option B\nRecommendation: A\n\nReply here with a letter, `ok` for the "
+                      "recommendation, or your own words.", card)
 
     def test_recommendation_only_resolves_an_explicit_offered_letter_or_exact_option(self):
         for text, options, expected in (
@@ -129,13 +135,16 @@ class PlanTests(unittest.TestCase):
         for item, reason in (
             (missing, PlanReason.BAD_KEYS),
             (example() | {"decision_needed": True}, PlanReason.BAD_DECISION),
-            (example() | {"risk": "high"}, PlanReason.HIGH_RISK_NO_DECISION),
+            (decision | {"context": "Mail @owner"}, PlanReason.DECISION_AT_SIGN),
+            (decision | {"context": "one\ntwo\nthree\nfour\nfive"}, PlanReason.DECISION_CONTEXT),
+            (decision | {"context": "word " * 91}, PlanReason.DECISION_CONTEXT),
+            (example() | {"context": "Why"}, PlanReason.BAD_DECISION),
             (decision | {"options": ["@all"]}, PlanReason.DECISION_AT_SIGN),
             (decision | {"options": ["Two\nlines"]}, PlanReason.DECISION_MULTILINE),
             (decision | {"options": ["B. Later"]}, PlanReason.OPTION_LABEL),
             (example() | {"options": ["Option A"]}, PlanReason.BAD_DECISION),
             (decision | {"options": ["A", "B", "C", "D"]}, PlanReason.BAD_FIELD),
-            (decision | {"options": ["word " * 60]}, PlanReason.DECISION_TOO_LONG),
+            (decision | {"options": ["word " * 110]}, PlanReason.DECISION_TOO_LONG),
             (example() | {"decision_needed": 1}, PlanReason.BAD_FIELD),
             (example() | {"risk": []}, PlanReason.BAD_FIELD),
             (example() | {"test": "x" * 4001}, PlanReason.FIELD_TOO_LONG),
@@ -143,14 +152,18 @@ class PlanTests(unittest.TestCase):
             with self.subTest(reason=reason), self.assertRaises(InvalidPlan) as error:
                 parse_plan(json.dumps(item))
             self.assertIs(error.exception.reason, reason)
+        # Owner 2026-12-22: high risk alone no longer asks; the factory decides.
+        self.assertFalse(parse_plan(json.dumps(example() | {"risk": "high"})).decision_needed)
 
     def test_only_owner_classes_become_cards_and_the_factory_decides_details(self):
         # Owner 2026-12-15: 13 cards in one burst (#276–#289), 8 of them engineering detail or sequencing.
-        decision = example() | dict(decision_needed=True, question="Which?", options=["One", "Two"], recommendation="A")
-        examples = {"product": "Show the timer on the Lock Screen?", "privacy": "Keep entries on this phone only?",
+        # Owner 2026-12-22: narrower still; design, UX and architecture are the factory's.
+        decision = example() | dict(decision_needed=True, question="Which?", options=["One", "Two"], recommendation="A",
+                                    context="What it builds.\nWhat each option changes.")
+        examples = {"product": "Add a sleep tracker area?", "privacy": "Keep entries on this phone only?",
                     "money": "Pay for the Supabase Pro plan?", "health-wording": "Say 'feed' or 'meal'?",
                     "irreversible-data": "Drop the old journal format?", "rigor": "Skip UI tests for widgets?",
-                    "architecture": "Add a second backend vendor?"}
+                    "reversal": "Undo the iOS 27 minimum?"}
         self.assertEqual(set(examples), set(OWNER_DECISIONS))
         for kind, question in examples.items():
             with self.subTest(kind=kind):
@@ -164,17 +177,28 @@ class PlanTests(unittest.TestCase):
         with self.assertRaises(InvalidPlan) as error:  # New plans must name the class.
             check_plan(parse_plan(json.dumps(decision)), sensitive=False)
         self.assertIs(error.exception.reason, PlanReason.PLANNER_DECIDES)
+        retired = parse_plan(json.dumps(decision | {"decision_class": "architecture"}))  # Published before 2026-12-22.
+        for plan, reason in ((retired, PlanReason.PLANNER_DECIDES),
+                             (parse_plan(json.dumps(decision | {"decision_class": "privacy", "context": ""})),
+                              PlanReason.DECISION_CONTEXT)):
+            with self.assertRaises(InvalidPlan) as error:
+                check_plan(plan, sensitive=False)
+            self.assertIs(error.exception.reason, reason)
         decided = example() | {"decision_class": "", "architecture": "Decided by factory: 3 retries (ADR 0013, retry cap)."}
         self.assertFalse(parse_plan(json.dumps(decided)).decision_needed)
         self.assertIs(parse_plan(json.dumps(decision)).decision_needed, True)  # Published before the class existed.
 
     def test_prompt_word_limit_fits_the_published_brief(self):
         data = example()
-        data.update(decision_needed=True, question="word " * 31 + "question?",
+        data.update(decision_needed=True, question="word " * 105 + "question?", context="word " * 90,
                     options=["One", "Two", "Three"], recommendation="One")
-        card = card_body(REPO, 7, parse_plan(json.dumps(data)), 42)
-        # Content budget unchanged; the multi-line answer footer (2026-12-15) adds 11 words to the card.
-        self.assertLessEqual(len(card.split()), 71)
+        card = card_body(parse_plan(json.dumps(data)), 42)
+        # Ask + options + recommendation 110, context 90, plus mention, labels, reply line and marker.
+        self.assertLessEqual(len(card.split()), 110 + 90 + 25)
+        data["question"] = "word " * 106 + "question?"  # 111 words.
+        with self.assertRaises(InvalidPlan) as error:
+            parse_plan(json.dumps(data))
+        self.assertIs(error.exception.reason, PlanReason.DECISION_TOO_LONG)
 
     def test_existing_decision_prevents_replanning(self):
         source = subprocess.run(
@@ -202,16 +226,22 @@ class PlanTests(unittest.TestCase):
                 result = subprocess.run(["bash", "-e", "-o", "pipefail", "-c", script], env=env, capture_output=True)
                 return result.returncode, output.read_text()
 
-            issue.write_text('{"labels":[]}')
+            issue.write_text('{"state":"open","labels":[]}')
             comments.write_text("[[]]")
+            self.assertEqual(admit(), (0, "admit=true\n"))
+            # Revived shelved idea (owner 2026-12-22): its retired plan no longer counts.
+            from scripts.factory.parking import retired
+            comments.write_text(json.dumps([[{"user": {"id": 41898282}, "body": retired(
+                "Factory plan (v1): x\n\n<!-- factory-decision:v3:1:abc -->")}]]))
             self.assertEqual(admit(), (0, "admit=true\n"))
             # A refusal skips planning without a red run (#358, #360).
             for body in ("Factory plan (v1)", "<!-- factory-decision:v2:42 -->", "<!-- factory-inbox:v1:42:79:43 -->"):
                 comments.write_text(json.dumps([[{"user": {"id": 41898282}, "body": body}]]))
                 self.assertEqual(admit(), (0, "admit=false\n"))
             comments.write_text("[[]]")
-            for labels in ('{"labels":[{"name":"factory:plan-failed"}]}',
-                           '{"labels":[],"issue_dependencies_summary":{"blocked_by":1}}'):
+            for labels in ('{"state":"open","labels":[{"name":"factory:plan-failed"}]}',
+                           '{"state":"open","labels":[],"issue_dependencies_summary":{"blocked_by":1}}',
+                           '{"state":"closed","labels":[]}', '{"state":"open","labels":[{"name":"shelved"}]}'):
                 issue.write_text(labels)
                 self.assertEqual(admit(), (0, "admit=false\n"))
             issue.write_text("not json")
@@ -423,17 +453,19 @@ class RecoveryTests(unittest.TestCase):
         self.now = datetime(2026, 1, 1, tzinfo=timezone.utc)
         self.issue = FollowupTests.issue | {"labels": [], "assignees": [],
                                             "created_at": (self.now - timedelta(minutes=30)).isoformat()}
-        self.comments, self.writes, self.live = [], [], {}
+        self.comments, self.writes, self.live, self.events = [], [], {}, []
         self.path = f"repos/{REPO}/issues/7"
 
     def api(self, path, *, paginate=False):
         if path == self.path:
             return self.live
+        if path == self.path + "/events?per_page=100":
+            return self.events
         self.assertEqual((path, paginate), (self.path + "/comments?per_page=100", True))
         return self.comments.copy()
 
     def write(self, path, method, data):
-        self.assertEqual(method, "POST")
+        self.assertEqual(method, "DELETE" if "/labels/" in path else "POST")
         self.writes.append((path.removeprefix(f"repos/{REPO}/"), data))
         if path == self.path + "/comments":
             self.comments.append(self.comment(len(self.comments) + 10, data["body"]))
@@ -469,10 +501,27 @@ class RecoveryTests(unittest.TestCase):
         self.assertEqual(self.reconcile(), ["issues/7/comments", "issues/7/labels"])
         self.issue["labels"] = [{"name": "factory:plan-failed"}]
         self.assertEqual(self.reconcile(), [])
-        self.issue |= {"labels": [], "title": "Edited idea"}
+        # Corrected input (coordinator 2026-12-23): the edited idea clears the bot's failure once, then retries.
+        def labeled(actor):
+            return {"event": "labeled", "id": 1, "created_at": "t", "actor": {"id": actor},
+                    "label": {"name": "factory:plan-failed"}}
+        self.issue["title"] = "Edited idea"
+        for events in ([], [labeled(17)]):
+            self.events = events  # No label event or an owner-applied failure: the hold stays.
+            self.assertEqual(self.reconcile(), [])
+        self.issue["labels"] += [{"name": "factory:halt"}]
+        self.events = [labeled(followup.ACTION_BOT_ID)]
+        self.assertEqual(self.reconcile(), [])
+        self.issue["labels"] = [{"name": "factory:plan-failed"}]
+        self.assertEqual(self.reconcile(), ["issues/7/labels/factory%3Aplan-failed", "issues/7/comments"])
+        self.assertEqual(self.writes[1][1]["body"], "Planning again: the idea changed after the plan failed.")
+        self.issue["labels"] = []
         self.now += timedelta(minutes=30)
         self.assertEqual(self.reconcile(), ["issues/7/comments", recovery.WORKFLOW + "/dispatches"])
         self.assertIn(f"{recovery.PREFIX}1:", self.writes[0][1]["body"])
+        self.issue["title"] = FollowupTests.issue["title"]  # Back to the failed revision: its budget is spent.
+        self.issue["labels"] = [{"name": "factory:plan-failed"}]
+        self.assertEqual(self.reconcile(), [])
 
     def test_stopped_assigned_outsider_or_malformed_issue_never_spends_a_retry(self):
         for change in [{"labels": [{"name": label}]} for label in recovery.STOPS] + [
@@ -486,7 +535,7 @@ class RecoveryTests(unittest.TestCase):
 
     def test_partial_publish_resumes_marker_and_labels_after_the_wait(self):
         decision = example() | dict(decision_needed=True, risk="high", question="Which?", options=["One"], recommendation="A",
-                                    decision_class="privacy")
+                                    decision_class="privacy", context="Why it needs the owner.")
         marker = "<!-- factory-input:v2:" + ":".join(followup.revision(self.issue)) + " -->"
         self.comments = [self.comment(11, comment_body(json.dumps(decision)), timedelta(minutes=29))]
         self.assertEqual(self.reconcile(), [])

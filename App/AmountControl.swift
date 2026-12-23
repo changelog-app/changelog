@@ -19,28 +19,16 @@ struct MilkTypeControl: View {
           Button {
             milk = option
           } label: {
-            HStack(spacing: 4) {
-              if milk == option {
-                Image(systemName: "checkmark").font(.system(size: Pebble.Size.MilkToggle.check))
-              }
-              Text(option.displayName).font(Pebble.TypeStyle.pillLabel)
-            }
-            .padding(.horizontal, 4)
-            .frame(
-              maxWidth: .infinity,
-              minHeight: Pebble.Size.MilkToggle.height - 2 * Pebble.Size.MilkToggle.padding
-            )
-            .foregroundStyle(milk == option ? palette.textPrimary : palette.textSecondary)
-            .background {
-              if milk == option { Color.clear.pebbleRaised(radius: 100) }
-            }
-            .contentShape(Rectangle())
+            SheetChoiceLabel(title: option.displayName, selected: milk == option)
+              .padding(.horizontal, 4)
+              .frame(maxWidth: .infinity, minHeight: Pebble.Size.MilkToggle.height)
+              .background { SheetSelection(selected: milk == option) }
+              .contentShape(Rectangle())
           }
           .buttonStyle(.plain)
         }
       }
-      .padding(Pebble.Size.MilkToggle.padding)
-      .pebbleRecessed(radius: Pebble.Size.MilkToggle.height / 2)
+      .pebbleRecessed(radius: Pebble.Radius.strip)
       .accessibilityRepresentation {
         Picker("Milk", selection: $milk) {
           ForEach(MilkType.allCases, id: \.self) { option in
@@ -101,15 +89,16 @@ struct AmountControl: View {
 
   var body: some View {
     VStack(alignment: .leading, spacing: 8) {
-      HStack {
+      detailLayout {
         SheetSectionLabel("AMOUNT")
-        Spacer()
+        if !typeSize.isAccessibilitySize { Spacer() }
         unitToggle
       }
       if isEditing.wrappedValue {
-        HStack {
+        detailLayout {
           TextField("Amount", text: $amount)
             .keyboardType(.decimalPad)
+            .frame(minHeight: 44)
             .focused($focused)
             .accessibilityLabel("Amount, optional")
             .accessibilityIdentifier(fieldID)
@@ -122,16 +111,16 @@ struct AmountControl: View {
         }
         .padding(.horizontal, Pebble.Size.AmountStepper.padding)
         .frame(minHeight: Pebble.Size.AmountStepper.height)
-        .pebbleRecessed(radius: Pebble.Size.AmountStepper.radius)
+        .pebbleRecessed(radius: Pebble.Radius.strip)
       } else {
         stepper
       }
       if let caption {
-        HStack {
+        detailLayout {
           Text(caption).font(Pebble.TypeStyle.rowSubtitle)
             .foregroundStyle(palette.textSecondary)
           if let clearBottleDefaults {
-            Spacer(minLength: 4)
+            if !typeSize.isAccessibilitySize { Spacer(minLength: 4) }
             clearButton("Clear") {
               clearBottleDefaults()
             }
@@ -161,45 +150,44 @@ struct AmountControl: View {
     }
   }
 
+  private var detailLayout: AnyLayout {
+    typeSize.isAccessibilitySize
+      ? AnyLayout(VStackLayout(alignment: .leading, spacing: 4)) : AnyLayout(HStackLayout())
+  }
+
   private func clearButton(_ title: String, action: @escaping () -> Void) -> some View {
     Button {
       action()
       finishEditing()
     } label: {
       Text(title).font(Pebble.TypeStyle.pillLabel)
-        .foregroundStyle(palette.textSecondary)
+        .foregroundStyle(palette.logButtonGlyph)
         .frame(minWidth: 44, minHeight: 44).contentShape(Rectangle())
     }
   }
 
   private var unitToggle: some View {
-    HStack(spacing: 0) {
+    detailLayout {
       ForEach(VolumeUnit.allCases, id: \.self) { option in
         Button {
           guard option != unit else { return }
           if let volume { amount = SheetVolume.text(volume, in: option, locale: locale) }
           unit = option
         } label: {
-          Text(option.displayName)
-            .font(Pebble.TypeStyle.pillLabel)
+          SheetChoiceLabel(title: option.displayName, selected: unit == option)
             .padding(.horizontal, Pebble.Size.UnitToggle.padding)
             .frame(
               minWidth: Pebble.Size.UnitToggle.minOptionWidth,
-              minHeight: Pebble.Size.UnitToggle.visualHeight - 2 * Pebble.Size.UnitToggle.padding
+              minHeight: Pebble.Size.UnitToggle.visualHeight
             )
-            .background { if unit == option { Color.clear.pebbleRaised(radius: 50) } }
+            .background { SheetSelection(selected: unit == option) }
             .frame(minHeight: Pebble.Size.UnitToggle.hitHeight)
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
-        .foregroundStyle(unit == option ? palette.textPrimary : palette.textSecondary)
         .accessibilityLabel(option == .milliliters ? "Milliliters" : "Fluid ounces")
         .accessibilityAddTraits(unit == option ? .isSelected : [])
       }
-    }
-    .padding(.horizontal, Pebble.Size.UnitToggle.padding)
-    .background {
-      Color.clear.pebbleRecessed(radius: 50).frame(height: Pebble.Size.UnitToggle.visualHeight)
     }
   }
 
@@ -213,9 +201,14 @@ struct AmountControl: View {
       } label: {
         Group {
           if let volume {
-            HStack(alignment: .firstTextBaseline, spacing: 4) {
+            let valueLayout =
+              typeSize.isAccessibilitySize
+              ? AnyLayout(VStackLayout(spacing: 4))
+              : AnyLayout(HStackLayout(alignment: .firstTextBaseline, spacing: 4))
+            valueLayout {
               Text(number(volume.value)).font(.system(size: amountSize, weight: .bold))
                 .monospacedDigit()
+                .foregroundStyle(palette.timer)
               Text(unit.displayName).font(.system(size: unitSize, weight: .semibold))
                 .foregroundStyle(palette.textSecondary)
             }
@@ -232,7 +225,7 @@ struct AmountControl: View {
     }
     .padding(Pebble.Size.AmountStepper.padding)
     .frame(minHeight: Pebble.Size.AmountStepper.height)
-    .pebbleRecessed(radius: Pebble.Size.AmountStepper.radius)
+    .pebbleRecessed(radius: Pebble.Radius.strip)
     .accessibilityElement(children: .ignore)
     .accessibilityLabel("Amount")
     .accessibilityValue(volume.map { spoken($0.value) } ?? "Not set")
@@ -262,7 +255,9 @@ struct AmountControl: View {
     amount =
       value > 0 ? SheetVolume.text(Volume(value: value, unit: unit), in: unit, locale: locale) : ""
   }
+}
 
+extension AmountControl {
   private var chips: some View {
     let suggestion = SheetVolume.suggested(self.suggestion, in: unit)
     let layout =
@@ -282,6 +277,7 @@ struct AmountControl: View {
         chip(text: text, title: text, label: spoken(Double(value)), id: "amountChip\(value)")
       }
     }
+    .pebbleRecessed(radius: Pebble.Radius.strip)
   }
 
   private func chip(text: String, title: String, label: String, id: String) -> some View {
@@ -291,17 +287,12 @@ struct AmountControl: View {
       amount = text
       finishEditing()
     } label: {
-      Text(title).font(Pebble.TypeStyle.pillLabel)
+      SheetChoiceLabel(title: title, selected: selected)
         .frame(maxWidth: .infinity, minHeight: Pebble.Size.AmountChip.height)
-        .foregroundStyle(selected ? palette.chipGlyph : palette.textPrimary)
+        .background { SheetSelection(selected: selected) }
+        .contentShape(Rectangle())
     }
-    .buttonStyle(PebbleButtonStyle(fill: selected ? palette.chipFill : nil))
-    .overlay {
-      if selected {
-        Capsule().strokeBorder(palette.chipGlyph, lineWidth: Pebble.Size.AmountChip.selectedStroke)
-          .allowsHitTesting(false)
-      }
-    }
+    .buttonStyle(.plain)
     .accessibilityLabel(label)
     .accessibilityIdentifier(id)
     .accessibilityAddTraits(selected ? .isSelected : [])
@@ -376,25 +367,5 @@ struct SheetSectionLabel: View {
       .tracking(Pebble.TypeStyle.sectionHeaderTracking)
       .foregroundStyle(palette.textSecondary)
       .accessibilityAddTraits(.isHeader)
-  }
-}
-
-struct SheetStepButton: View {
-  let symbol: String
-  let label: String
-  let size: CGFloat
-  let disabled: Bool
-  let action: () -> Void
-
-  var body: some View {
-    Button(action: action) {
-      Image(systemName: symbol).font(.title3.weight(.semibold))
-        .frame(width: size, height: size)
-    }
-    .buttonStyle(PebbleButtonStyle())
-    .buttonRepeatBehavior(.enabled)
-    .accessibilityLabel(label)
-    .disabled(disabled)
-    .opacity(disabled ? 0.38 : 1)
   }
 }

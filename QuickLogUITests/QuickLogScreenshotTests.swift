@@ -1,7 +1,7 @@
 import UIKit
 import XCTest
 
-final class QuickLogScreenshotTests: XCTestCase {
+final class QuickLogScreenshotTests: EvidenceTestCase {
   @MainActor
   func baselineMeasurements(_ app: XCUIApplication) throws -> (
     feedHeight: CGFloat, buttonWidth: CGFloat
@@ -250,7 +250,7 @@ extension QuickLogScreenshotTests {
   @MainActor
   func capture(
     _ app: XCUIApplication, scroll: XCUIElement, named name: String, palette: Palette,
-    outline: (element: XCUIElement, rgb: UInt32)? = nil, pinnedTray: Bool = false
+    marker: (element: XCUIElement, rgb: UInt32)? = nil, pinnedTray: Bool = false
   ) throws -> XCTAttachment {
     if pinnedTray {
       XCTAssertTrue(element("pinnedTray", in: app).waitForExistence(timeout: 10), name)
@@ -278,8 +278,8 @@ extension QuickLogScreenshotTests {
     let attachment = XCTAttachment(screenshot: screenshot)
     attachment.name = name
     attachment.lifetime = .keepAlways
-    if let outline {
-      try assertEstimateOutline(outline.element, scale: scaleX, rgb: outline.rgb, named: name)
+    if let marker {
+      try assertEstimateClock(marker.element, scale: scaleX, rgb: marker.rgb, named: name)
     }
     return attachment
   }

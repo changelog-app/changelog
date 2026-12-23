@@ -114,6 +114,9 @@ class AdmissionTests(unittest.TestCase):
         self.assertEqual(a.public_reason(self.p, hold), hold)
         self.assertEqual(self.writes, [])
         self.issues[10]["labels"] = [{"name": "design:approved"}]
+        # Finalize request must match the idea's newest receipt (a later owner pick supersedes a factory pick).
+        self.issue_comments[10] = [{"id": 6, "user": bot, "created_at": "t", "updated_at": "t",
+                                    "body": "Approved.\n\n<!-- factory-design-approved:v1:10:1:2:c5 -->"}]
         self.comments = [{"user": {"login": "kivarsha"}, "created_at": "t", "updated_at": "t",
                           "body": "@copilot Finalize.\n\n<!-- factory-design-final:v1:10:1:2:c5 -->"}]
         with patch.dict(os.environ, FACTORY_OWNER_LOGIN="kivarsha"):
@@ -160,6 +163,63 @@ class AdmissionTests(unittest.TestCase):
         self.timelines[299], self.issue_comments[346] = [mention(346)], [owner_edited]
         self.q["mergeQueueEntry"] = None
         self.assertIsNone(a.reconcile(7))                                    # Edited marker binds nothing.
+        # Coordinator 2026-12-23 (#602 lacked #569): a Copilot PR records the gap once per head for repair's ask.
+        posted = []
+        def write(path, method, body):
+            posted.append(body["body"])
+            self.comments.append({"user": {"id": 41898282}, "created_at": "t", "updated_at": "t", "body": body["body"]})
+        self.issue_comments[346] = [owner]
+        self.p["user"] = {"id": 198982749, "type": "Bot", "login": "Copilot"}
+        with patch.object(a, "issue_write", write), patch.object(a, "finished", return_value=True):
+            for _ in range(2):
+                self.assertEqual(a.reconcile(7), hold)
+        self.assertEqual(posted, [f"<!-- factory-admission-blocker:v1:{self.head}:batch_incomplete:346 -->"])
+
+    def test_partial_delivery_holds_while_the_body_still_closes_the_idea(self):
+        # #613 7f134e95 (coordinator 2026-12-23): the critic said `Part of #596`; Copilot agreed in a reply but kept
+        # `Fixes #596`, and the review gate admits after one fix round.
+        bot, old = {"id": 41898282}, "c" * 40
+        def note(user, body, at="2026-12-23T05:33:12Z"):
+            return {"user": user, "created_at": at, "updated_at": at, "body": body}
+        self.comments = [note(bot, f"Factory review (v1) {old}\n\nVerdict: must-fix\n\nMust-fix:\n- Only Core shipped. "
+                                   "Deliver the rest, or use `Part of #596` and name the follow-up issue.\n\nNits:\n"
+                                   "- Say `Part of #9` here.\n"),
+                         note({"id": 198982749}, "> Must-fix:\n> - use `Part of #5`")]  # Quoted text binds nothing.
+        self.p |= {"user": {"id": 198982749, "type": "Bot", "login": "Copilot"}, "body": "Fixes #596"}
+        self.closes, asked, posted = [(596, None)], [], []
+        def write(path, method, body):
+            posted.append(body["body"])
+            self.comments.append(note(bot, body["body"]))
+        def request(repo, n, head, write):
+            asked.append(head)
+            self.comments.append(note(bot, a.review.REQUEST.format(head)))
+        hold = f"partial_delivery:{self.head}:{self.base}"
+        with patch.object(a, "finished", return_value=True), patch.object(a, "issue_write", write), \
+                patch.object(a.review, "request", request), patch.object(a, "green", return_value=True), \
+                patch.object(a, "link_screenshots"):
+            for _ in range(2):
+                self.assertEqual(a.reconcile(7), hold)
+            self.assertEqual(a.public_reason(self.p, hold), hold)
+            self.assertEqual(asked, [self.head])  # One re-review of the later head; it may find the rest delivered.
+            self.assertEqual(posted, [f"<!-- factory-admission-blocker:v1:{self.head}:partial_delivery:596 -->"])
+            # #587: Copilot can't edit its generated closing line. A session after the ask that leaves the body
+            # unchanged → one visible note; the hold stays.
+            self.comments.append(note({"login": "kivarsha", "id": 17}, "@copilot …\n\n<!-- factory-blocker-fix:v1:"
+                                       f"{self.head}:partial_delivery -->", "2026-12-23T06:00:00Z"))
+            session = {"performed_via_github_app": {"id": 1143301}}
+            self.timelines[7] = [session | {"event": "copilot_work_started", "created_at": "2026-12-23T06:01:00Z"}]
+            with patch.dict(os.environ, FACTORY_OWNER_LOGIN="kivarsha"):
+                self.assertEqual(a.reconcile(7), hold)  # Still working: no note.
+                self.timelines[7].append(session | {"event": "copilot_work_finished", "created_at": "2026-12-23T06:09:00Z"})
+                for _ in range(2):
+                    self.assertEqual(a.reconcile(7), hold)
+            self.assertEqual(len(posted), 2)
+            self.assertTrue(posted[1].startswith("Still held: after the description round this pull request still "
+                                                 "completes #596 on merge"))
+            self.assertTrue(posted[1].endswith(f"<!-- factory-blocker-stuck:v1:{self.head}:partial_delivery -->"))
+            self.p["body"], self.closes = "Part of #596", []  # Body-only fix: same head, no new CI.
+            self.assertIsNone(a.reconcile(7))
+        self.assertEqual(self.writes, ["enqueue"])
 
     def test_conflict_dequeue_without_merge_group_readmits_only_after_a_newer_push(self):
         self.q["timelineItems"]["nodes"] = [{"__typename": "RemovedFromMergeQueueEvent", "reason": "MERGE_CONFLICT",
@@ -173,7 +233,7 @@ class AdmissionTests(unittest.TestCase):
                 self.assertEqual(a.reconcile(7), expected)
                 self.assertEqual(self.writes, writes)
 
-    def test_timed_out_merge_group_requeues_once_per_head_with_one_status_line(self):
+    def test_timed_out_merge_group_requeues_once_per_head_with_one_pr_note(self):
         # #385 2026-12-18: removed for checks_timed_out at 04:13Z (Mac wait > queue check timeout), group green later.
         def removed(at):
             self.q["timelineItems"]["nodes"] = [{
@@ -191,14 +251,14 @@ class AdmissionTests(unittest.TestCase):
         removed("2026-01-01T10:00:00Z")
         self.assertIsNone(a.reconcile(7))
         self.assertEqual(self.writes, ["enqueue"])
-        self.assertEqual(logged, ["Re-queued #7 at aaaaaaa: merge queue checks outran the queue's check timeout."])
+        self.assertEqual(logged, [])  # PR note only (#147 retired 2026-12-22).
         self.assertTrue(posted[0].endswith(f"<!-- factory-requeue-timeout:v1:{self.head}:2026-01-01T10:00:00Z -->"))
         self.q["mergeQueueEntry"] = None  # Same removal again (lost enqueue): retry, no new note.
         self.assertIsNone(a.reconcile(7))
         self.q["mergeQueueEntry"] = None
         removed("2026-01-01T12:00:00Z")  # Second timeout on this head: hold.
         self.assertEqual(a.reconcile(7), f"queue_timed_out:{self.head}")
-        self.assertEqual((len(posted), len(logged), self.writes), (1, 1, ["enqueue", "enqueue"]))
+        self.assertEqual((len(posted), len(logged), self.writes), (1, 0, ["enqueue", "enqueue"]))
         self.assertEqual(a.public_reason({"head": {"sha": self.head}, "base": {"sha": self.base}}, f"queue_timed_out:{self.head}"),
                          f"queue_timed_out:{self.head}")
 
@@ -258,7 +318,7 @@ class AdmissionTests(unittest.TestCase):
             self.assertEqual(len(posted), 1)
             self.assertIn(f"<!-- factory-requeue:v1:{self.head}:2026-01-01T10:00:00Z -->", posted[0])
             self.assertIn("(re-queue 1)", posted[0])
-            self.assertEqual(logged, ["Re-queued #7 at aaaaaaa (re-queue 1): a required merge queue job never got a runner."])
+            self.assertEqual(logged, [])  # PR notes only (#147 retired 2026-12-22).
             # Coordinator 2026-12-16: no 3× cap; every 5 min until 6 h after the first re-queue (10:01).
             for at, now, expected in (("2026-01-01T10:02:00Z", (10, 4), f"queue_starved:{self.head}"),
                                       ("2026-01-01T10:02:00Z", (10, 7), None),
@@ -273,8 +333,8 @@ class AdmissionTests(unittest.TestCase):
             self.assertEqual([f"(re-queue {i})" in body for i, body in enumerate(posted[:4], 1)], [True] * 4)
             stop = f"<!-- factory-requeue-stopped:v1:{self.head} -->"
             self.assertEqual([body.endswith(stop) for body in posted], [False] * 4 + [True])  # One notice, never silent.
-            self.assertEqual(len(logged), 3)  # Re-queues 1 and 4, then the notice.
-            self.assertIn("re-queues stopped", logged[-1])
+            self.assertEqual(logged, [])
+            self.assertIn("re-queues stopped", posted[-1])
             self.assertEqual(a.public_reason(dict(self.p), f"queue_starved:{self.head}"), f"queue_starved:{self.head}")
 
     def test_build_critic_requests_once_holds_must_fix_and_fails_open(self):

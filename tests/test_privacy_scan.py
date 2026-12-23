@@ -152,14 +152,10 @@ class RevertTests(unittest.TestCase):
         self.assertEqual(writes[0], ("POST", "git/commits", {"message": f"Revert {AFTER[:12]}: privacy check failed",
                                                               "tree": "t" * 40, "parents": [AFTER]}))
         self.assertEqual([p for _, p, _ in writes].count("pulls"), 1)
-        self.assertEqual(writes[-1], ("POST", "issues/31/labels", {"labels": ["factory:halt", "factory:privacy"]}))
+        self.assertEqual(writes[-1], ("POST", "issues/31/labels", {"labels": ["factory:halt", "factory:privacy",
+                                                                              "needs:decision"]}))
         card.assert_called_with(REPO, f"privacy:{AFTER}", "privacy check failed",
-                                "Opened #31 to restore the previous tree.", owner=True)
-
-    def test_status_row_says_privacy_check_failed_without_detail(self):
-        item = {"number": 31, "head": {"sha": AFTER}, "base": {"sha": BEFORE}, "draft": False, "auto_merge": None,
-                "labels": [{"name": "factory:halt"}, {"name": "factory:privacy"}], "updated_at": "2026-12-14T00:00:00Z"}
-        self.assertEqual(retro.notes(item, True, set()), ["Halted", "Privacy check failed"])
+                                "Opened this PR to restore the previous tree.", on=31, owner=True)
 
 
 class WiringTests(unittest.TestCase):

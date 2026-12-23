@@ -37,20 +37,23 @@ struct LogPicker: View {
 
   var body: some View {
     LogSheet(title: "Log", store: store, canCancel: true) {
-      if typeSize.isAccessibilitySize {
-        VStack(spacing: Size.tileGap) {
-          ForEach(Kind.allCases, content: tile)
-        }
-      } else {
-        Grid(horizontalSpacing: Size.tileGap, verticalSpacing: Size.tileGap) {
-          GridRow {
-            ForEach(Kind.allCases.prefix(3), content: tile)
+      Group {
+        if typeSize.isAccessibilitySize {
+          VStack(spacing: 4) {
+            ForEach(Kind.allCases, content: tile)
           }
-          GridRow {
-            ForEach(Kind.allCases.suffix(3), content: tile)
+        } else {
+          Grid(horizontalSpacing: 4, verticalSpacing: 4) {
+            GridRow {
+              ForEach(Kind.allCases.prefix(3), content: tile)
+            }
+            GridRow {
+              ForEach(Kind.allCases.suffix(3), content: tile)
+            }
           }
         }
       }
+      .pebbleRecessed(radius: Pebble.Radius.strip)
     } actions: {
       EmptyView()
     }
@@ -60,7 +63,7 @@ struct LogPicker: View {
     Button {
       select(kind)
     } label: {
-      VStack(spacing: Pebble.Size.LogButtonGrid.glyphGap) {
+      VStack(spacing: 12) {
         kind.glyph.resizable().scaledToFit()
           .frame(width: Size.glyph, height: Size.glyph)
           .foregroundStyle(palette.logButtonGlyph)
@@ -73,10 +76,45 @@ struct LogPicker: View {
       }
       .padding(.vertical, 8)
       .frame(minWidth: 0, maxWidth: .infinity, minHeight: Size.tileHeight)
-      .contentShape(RoundedRectangle(cornerRadius: Size.tileRadius))
+      .contentShape(Rectangle())
     }
-    .buttonStyle(PebbleButtonStyle(radius: Size.tileRadius))
+    .buttonStyle(.plain)
     .accessibilityIdentifier("logPicker.\(kind.rawValue)")
+  }
+}
+
+struct SheetSelection: View {
+  let selected: Bool
+  @Environment(\.pebblePalette) private var palette
+  @Environment(\.colorSchemeContrast) private var contrast
+
+  var body: some View {
+    if selected {
+      let shape = RoundedRectangle(cornerRadius: Pebble.Radius.strip, style: .continuous)
+      shape.fill(palette.chipFill).overlay {
+        if contrast == .increased {
+          shape.strokeBorder(palette.chipGlyph, lineWidth: 2)
+        }
+      }
+    }
+  }
+}
+
+struct SheetChoiceLabel: View {
+  let title: String
+  let selected: Bool
+  @Environment(\.pebblePalette) private var palette
+
+  var body: some View {
+    HStack(spacing: 4) {
+      if selected {
+        Image(systemName: "checkmark").accessibilityHidden(true)
+      }
+      Text(title).fixedSize(horizontal: false, vertical: true)
+    }
+    .font(Pebble.TypeStyle.pillLabel)
+    .foregroundStyle(selected ? palette.chipGlyph : palette.textPrimary)
+    .multilineTextAlignment(.center)
   }
 }
 

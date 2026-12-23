@@ -308,6 +308,8 @@ extension QATourTests {
       press(app.buttons["settings"])
       XCTAssertTrue(app.navigationBars["Settings"].waitForExistence(timeout: 10))
       XCTAssertTrue(app.buttons["settingsAccount"].isHittable)
+      XCTAssertGreaterThanOrEqual(app.buttons["settingsAccount"].frame.height, 56)
+      XCTAssertEqual(app.buttons["nightPalette"].label, "Night palette")
       let caregivers = app.buttons.matching(identifier: "settingsCaregivers")
         .matching(NSPredicate(format: "value CONTAINS %@", "Practice · Not sharing · Not started"))
       XCTAssertTrue(caregivers.firstMatch.waitForExistence(timeout: 10))

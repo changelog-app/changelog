@@ -79,7 +79,8 @@ extension QuickLogScreenshotTests {
       XCTAssertTrue(label.hasPrefix("Next feed estimate: around 2:00 AM."), label)
       XCTAssertFalse(label.contains("Dec"), label)
       let rendered = try renderedText(in: card)
-      XCTAssertTrue(rendered.contains("Details"), rendered)
+      XCTAssertTrue(rendered.contains("around"), rendered)
+      XCTAssertFalse(rendered.contains("Details"), rendered)
       addEstimateScreenshot(app, named: "estimate-\(palette.rawValue)-midnight")
     }
     tapWhenEnabled(card)
@@ -171,6 +172,17 @@ extension QuickLogScreenshotTests {
     attachment.lifetime = .keepAlways
     add(attachment)
   }
+}
+
+extension QuickLogScreenshotTests {
+  @MainActor
+  func assertEstimateContent(_ estimate: XCUIElement, in scroll: XCUIElement) {
+    XCTAssertTrue(estimate.label.hasPrefix("Next feed estimate: around "))
+    XCTAssertTrue(estimate.label.contains("Every 2 hours 30 minutes, from your setting"))
+    let version = scroll.staticTexts
+      .matching(NSPredicate(format: "label BEGINSWITH %@", "Version "))
+    XCTAssertFalse(version.firstMatch.exists, "Today must not show the app version.")
+  }
 
   @MainActor
   func captureIncreasedContrastEstimate(
@@ -178,43 +190,26 @@ extension QuickLogScreenshotTests {
   ) throws -> XCTAttachment {
     let app = try launchWithSyntheticJournal(palette)
     defer { app.terminate() }
-    return try captureEstimate(app, named: name, palette: palette, outlineRGB: rgb)
+    return try captureEstimate(app, named: name, palette: palette, markerRGB: rgb)
   }
 
   @MainActor
-  func assertEstimateOutline(
+  func assertEstimateClock(
     _ estimate: XCUIElement, scale: CGFloat, rgb: UInt32, named name: String
   ) throws {
-    // Rows at the frame's top edge, middle 80 pt: the stroke row holds ~9 dashes (126 px at 3x in run
-    // 49750324412). Footnote text in the same colour peaks at 72 px a row, 40 pt lower.
+    // Isolate the leading clock; the source text also uses textSecondary at normal contrast.
     let frame = estimate.frame
     let band = CGRect(
-      x: (frame.midX - 40) * scale, y: (frame.minY - 4) * scale,
-      width: 80 * scale, height: 12 * scale)
+      x: frame.minX * scale, y: (frame.midY - 14) * scale,
+      width: 24 * scale, height: 28 * scale)
     let pixels = try rgbRows(of: XCUIScreen.main.screenshot(), in: band)
     let expected = [16, 8, 0].map { Int((rgb >> $0) & 0xFF) }
-    var bestRow = -1
-    var bestCount = 0
-    for (index, row) in pixels.enumerated() {
-      let mask = row.map { color in
-        expected.indices.allSatisfy { abs((color >> (16 - 8 * $0) & 0xFF) - expected[$0]) <= 8 }
-      }
-      let dashes = zip([false] + mask, mask).count { pair in !pair.0 && pair.1 }
-      let count = mask.count { $0 }
-      if dashes >= 4, count > bestCount {
-        bestRow = index
-        bestCount = count
-      }
+    let count = pixels.joined().count { color in
+      expected.indices.allSatisfy { abs((color >> (16 - 8 * $0) & 0xFF) - expected[$0]) <= 6 }
     }
-    // Standard outline 957F62 here means Increase Contrast was not applied.
-    let colors = Dictionary(grouping: pixels.joined()) { $0 }.mapValues(\.count)
-      .filter { ![0xFFF8EC, 0xF6EBD9, 0x000000].contains($0.key) }
-      .sorted { $0.value > $1.value }.prefix(4)
-      .map { String(format: "%06lX×%ld", $0.key, $0.value) }.joined(separator: ", ")
     XCTAssertGreaterThan(
-      bestCount, Int(30 * scale),
-      "\(name) missing the dashed \(String(format: "%06X", rgb)) stroke near frame \(frame); "
-        + "best row \(bestRow) of \(pixels.count); band also holds \(colors)"
+      count, Int(16 * scale * scale),
+      "\(name) missing \(String(format: "%06X", rgb)) Increase Contrast clock at \(frame)"
     )
   }
 

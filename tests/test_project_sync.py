@@ -1,0 +1,95 @@
+import unittest
+from datetime import datetime, timedelta, timezone
+from subprocess import CompletedProcess
+from unittest.mock import patch
+
+from scripts.factory import project_sync as ps
+
+NOW = datetime(2026, 12, 20, 12, tzinfo=timezone.utc)
+FIELDS = {name: {"id": f"F_{i}", "databaseId": i, "options": [{"id": f"O_{o}", "name": o} for o in (opts or [])]}
+          for i, (name, _, opts) in enumerate(ps.FIELDS)}
+FIELDS["Shipped week"]["configuration"] = {"iterations": [{"id": "it2", "startDate": "2026-12-21"}],
+                                           "completedIterations": [{"id": "it1", "startDate": "2026-12-14"}]}
+
+
+def rec(**kw):
+    base = {"stage": "Shipped", "kind": "Idea", "filed": NOW - timedelta(days=2), "design_approved": None,
+            "planned": NOW - timedelta(days=1, hours=20), "build_started": NOW - timedelta(days=1),
+            "pr_opened": NOW - timedelta(hours=20), "merged": NOW - timedelta(hours=2), "testflight": None,
+            "build": None, "rounds": 3, "red": 1, "mac": 140, "lead_h": 46.04, "prs": [7], "closed": None}
+    return base | kw
+
+
+def item(n, **kw):
+    return {"n": n, "pr": False, "idea": True, "state": "open", "labels": [], "updated": "2026-12-19T00:00:00Z",
+            "title": f"Idea {n}", "created": f"2026-12-{10 + n % 9:02d}T00:00:00Z"} | kw
+
+
+class ValuesTests(unittest.TestCase):
+    def test_shipped_idea_values_and_blank_numbers_without_a_pr(self):
+        v = ps.values(rec(testflight=NOW, build=2301), FIELDS, NOW)
+        self.assertEqual((v["Stage"], v["Merged"], v["Until"], v["Lead time (h)"], v["TestFlight build"],
+                          v["Shipped week"]), ("Shipped", "2026-12-20", "2026-12-20", 46.0, "2301", "it1"))
+        v = ps.values(rec(stage="Planned", merged=None, lead_h=None, prs=[], rounds=0, red=0, mac=0), FIELDS, NOW)
+        self.assertEqual((v["CI rounds"], v["Mac minutes"], v["Until"], v["Shipped week"]), (None, None, "2026-12-20", None))
+        shelved = ps.values(rec(stage="Shelved", merged=None, closed=NOW - timedelta(days=1)), FIELDS, NOW)
+        self.assertEqual(shelved["Until"], "2026-12-19")
+
+    def test_changes_write_only_differences_and_reject_free_text(self):
+        want = {"Stage": "Fixing", "Red rounds": 2, "Lead time (h)": 10.0, "Merged": None, "TestFlight build": None}
+        have = {"Stage": "In CI", "Red rounds": 2.0, "Lead time (h)": 10.04, "Merged": "2026-12-19"}
+        ops = ps.changes("I_1", want, have, FIELDS)
+        self.assertEqual(len(ops), 2)
+        # Stage goes last, so a run that stops midway leaves the row non-terminal and it is retried.
+        self.assertNotIn("value:", ops[0])
+        self.assertIn('singleSelectOptionId:"O_Fixing"', ops[1])
+        with self.assertRaises(ValueError):
+            ps.changes("I_1", {"TestFlight build": "12 }){x}"}, {}, FIELDS)
+
+    def test_writes_batch_updates_and_clears(self):
+        ops = ps.changes("I_1", {"Stage": "Fixing", "Merged": None}, {"Merged": "2026-12-19"}, FIELDS) * 15
+        with patch.object(ps, "graphql", return_value={}) as gql, patch.object(ps, "PAUSE", 0):
+            ps.write("P_1", ops)
+        self.assertEqual(gql.call_count, 2)
+        query = gql.call_args_list[0].args[0]
+        self.assertEqual((query.count("updateProjectV2ItemFieldValue"), query.count("clearProjectV2ItemFieldValue")),
+                         (10, 10))
+
+
+class GitHubTests(unittest.TestCase):
+    def test_errors_carry_codes_only_and_sync_refuses_a_public_or_other_board(self):
+        body = '{"data":null,"errors":[{"type":"FORBIDDEN","message":"Resource not accessible by integration"}]}'
+        with patch.object(ps, "command", return_value=CompletedProcess([], 1, body, "gh: HTTP 403")):
+            with self.assertRaises(ps.GitHubOperationError) as caught:
+                ps.graphql("query{viewer{login}}")
+        self.assertEqual(str(caught.exception), "GitHub request failed: FORBIDDEN")
+        board = {"id": "P_1", "number": 1, "title": ps.TITLE, "public": False, "closed": False}
+        for bad in ({"public": True}, {"title": "Roadmap"}, {"closed": True}):
+            with self.subTest(bad=bad), patch.object(ps, "graphql",
+                                                     return_value={"organization": {"projectV2": board | bad}}):
+                with self.assertRaises(SystemExit):
+                    ps.ensure_project("example")
+        with patch.object(ps, "graphql", return_value={"organization": {"projectV2": board}}):
+            self.assertEqual(ps.ensure_project("example")["number"], 1)
+
+
+class SelectTests(unittest.TestCase):
+    def test_asks_then_open_or_incomplete_then_recent_and_uploads_then_history_with_a_share(self):
+        known = {1: item(1), 2: item(2), 3: item(3, state="closed"), 4: item(4, state="closed"),
+                 5: item(5, idea=False), 6: item(6, labels=["needs:decision"]), 7: item(7, state="closed"),
+                 8: item(8, state="closed", updated="2026-12-20T11:00:00Z"),
+                 9: item(9, state="closed", title="Factory canary 2026-12-20"),
+                 10: item(10, idea=False, labels=["needs:test"])}
+        current = {1: {"id": "I1", "values": {"Stage": "Building", "Kind": "Idea"}},
+                   3: {"id": "I3", "values": {"Stage": "Shipped", "Kind": "Idea", "Merged": "2026-12-19"}},
+                   4: {"id": "I4", "values": {"Stage": "Shipped", "Kind": "Idea", "Merged": "2026-12-10"}},
+                   8: {"id": "I8", "values": {"Stage": "Shelved"}},
+                   9: {"id": "I9", "values": {"Stage": "Shipped", "Kind": "Idea"}}}
+        # 10 device check, 6 ask; 1, 2 open (2 not on the board yet); 8 incomplete (no Kind); 3 waits for its upload; 7 history.
+        self.assertEqual(ps.select(known, current, NOW, 10), [10, 6, 8, 2, 1, 3, 7])
+        self.assertEqual(ps.select(known, current, NOW, 3), [10, 6, 7])
+        self.assertEqual(ps.stale(current, known), {9: "I9"})
+
+
+if __name__ == "__main__":
+    unittest.main()

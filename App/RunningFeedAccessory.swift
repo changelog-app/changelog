@@ -8,7 +8,7 @@ struct RunningFeedAccessory: View {
 
   func pinnedFeedTray() -> some View {
     frame(maxWidth: .infinity)
-      .pebbleRecessed(radius: Pebble.Radius.tray)
+      .pebbleRecessed(radius: 26)
       .accessibilityElement(children: .contain)
       .accessibilityIdentifier("pinnedTray")
       .padding(.horizontal, Pebble.Spacing.screenMargin)
@@ -20,10 +20,7 @@ struct RunningFeedAccessory: View {
       let gap = Pebble.Spacing.accessoryButtonGap
       Group {
         if typeSize.isAccessibilitySize {
-          ViewThatFits(in: .horizontal) {
-            HStack(spacing: gap) { slots(summary) }.fixedSize(horizontal: true, vertical: false)
-            VStack(spacing: gap) { slots(summary) }
-          }
+          VStack(spacing: gap) { slots(summary) }
         } else {
           HStack(spacing: gap) { slots(summary) }
         }
