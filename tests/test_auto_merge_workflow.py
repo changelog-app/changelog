@@ -1,4 +1,4 @@
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 import json
 import os
 import re
@@ -188,10 +188,10 @@ class AdmissionTests(unittest.TestCase):
 
     def delivery(self, comments, body="Core gate.\n\n<!-- START COPILOT CODING AGENT SUFFIX -->\n\n- Fixes #596\n",
                  closes=((596, None),), commits=("Add Core gate",), managed=True, sweeps=1, devices=(), linked=(),
-                 refuse=False):
+                 refuse=False, ci=None):
         """One PR through the delivery gate (coordinator 2026-12-23). `linked`: Development links (Copilot's own),
-        which survive body edits, as on GitHub (#613). Returns (reasons, posts, patches, asks); unlinks in
-        self.unlinked."""
+        which survive body edits, as on GitHub (#613). `ci`: "pending", or when required checks went green (default:
+        green long ago). Returns (reasons, posts, patches, asks); unlinks in self.unlinked."""
         linked, self.unlinked = set(linked), []
         bot = {"id": 41898282}
         self.comments, self.p["body"], self.closes = list(comments), body, list(closes)
@@ -233,7 +233,8 @@ class AdmissionTests(unittest.TestCase):
         with patch.object(a, "finished", return_value=True), patch.object(a, "issue_write", write), \
                 patch.object(a, "delivery_gate", DELIVERY_GATE), \
                 patch.object(a, "gh", fake_gh), patch.object(a, "api", fake_api), patch.object(a.review, "request", request), \
-                patch.object(a, "device_issues", return_value=set(devices)), patch.object(a, "green", return_value=True), \
+                patch.object(a, "device_issues", return_value=set(devices)), patch.object(a, "green", return_value=ci != "pending"), \
+                patch.object(a, "check_runs", lambda _: [{"name": "ci-core", "completed_at": ci}] if ci and ci != "pending" else []), \
                 patch.object(a, "link_screenshots"), patch.object(a, "local_idea", return_value=not managed):
             for _ in range(sweeps):
                 self.q["mergeQueueEntry"] = None
@@ -308,6 +309,39 @@ class AdmissionTests(unittest.TestCase):
             self.p["user"] = {"id": 1, "type": "User", "login": "maintainer"}
             self.assertEqual(self.delivery([asked, failed], body="Fixes #596", managed=False)[0], [held])
             self.assertEqual(self.delivery([asked, failed], body="Part of #596", closes=(), managed=False)[0], [None])
+
+    def test_delivery_acts_on_final_evidence(self):
+        # #631/#626 (coordinator 2026-12-23): the critic judged at 09:46Z while the Mac shards (captures) were queued,
+        # said partial, and admission demoted and asked Copilot before the evidence existed.
+        held, waiting = f"partial_delivery:{self.head}:{self.base}", f"review_waiting:{self.head}:{self.base}"
+        demoted = "Core gate.\n\n<!-- START COPILOT CODING AGENT SUFFIX -->\n\n- Part of #596\n"
+        early = self.verdict("#596: partial") | {"created_at": "2026-12-23T09:46:16Z", "updated_at": "2026-12-23T09:46:16Z"}
+        green = "2026-12-23T10:20:00Z"
+        with patch.dict(os.environ, FACTORY_OWNER_LOGIN="kivarsha"):
+            # CI still running: wait (checks_waiting), no demotion, no Copilot round.
+            reasons, posts, patches, asks = self.delivery([early], ci="pending", sweeps=2)
+            self.assertEqual((reasons, posts, patches, asks),
+                             ([f"checks_waiting:{self.head}:{self.base}"] * 2, [], [], []))
+            # Green after the verdict: one re-review of this head, then wait; repeated sweeps ask nothing more.
+            reasons, posts, patches, asks = self.delivery([early], ci=green, sweeps=2)
+            self.assertEqual((reasons, posts, patches, asks),
+                             ([waiting, waiting], [f"<!-- factory-delivery-final:v1:{self.head} -->"], [], [self.head]))
+            # The re-review on the captures decides: complete closes; still partial demotes.
+            final = self.comments
+            self.assertEqual(self.delivery(final + [self.verdict("#596: complete")], ci=green), ([None], [], [], []))
+            self.assertEqual(self.delivery(final + [self.verdict("#596: partial")], ci=green)[:3:2], ([held], [demoted]))
+            # A verdict given after green CI already saw the evidence: act at once (positive control).
+            self.assertEqual(self.delivery([self.verdict("#596: partial")], ci="2026-12-23T09:00:00Z")[:3:2],
+                             ([held], [demoted]))
+            # Re-review lost (critic failed, or 30 min passed): the old verdict acts; never a second re-review.
+            failed = dict(user={"id": 41898282}, created_at=NOW, updated_at=NOW,
+                          body=f"No verdict.\n\n<!-- factory-review-failed:v1:{self.head} -->")
+            reasons, posts, patches, asks = self.delivery(final[:1] + [failed] + final[1:], ci=green)
+            self.assertEqual((reasons, patches, asks), ([held], [demoted], []))
+            late = (datetime.now(timezone.utc) - a.review.WAIT - timedelta(minutes=1)).strftime("%Y-%m-%dT%H:%M:%SZ")
+            stale = [early, dict(user={"id": 41898282}, created_at=late, updated_at=late,
+                                 body=f"<!-- factory-delivery-final:v1:{self.head} -->")]
+            self.assertEqual(self.delivery(stale, ci=green)[:3:2], ([held], [demoted]))
 
     def test_demotion_removes_copilots_development_link_and_keeps_others(self):
         # #613/#596, #612/#524, #605/#573 (coordinator 2026-12-23, 09:59Z): bodies read `Part of`, yet Copilot's

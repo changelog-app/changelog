@@ -565,7 +565,9 @@ cut criteria, or files not shown → head-bound `factory-review-partial` marker.
 may close an idea only on `complete` in a full review of the live head with no device
 check (ADR 0022) pending; else hold `partial_delivery`. New head → one re-review; a
 pre-`Delivery:` verdict → one re-check; both wait ≤30 min (`review_waiting`), then
-the closer is unconfirmed. Copilot PR: the App rewrites only the generated
+the closer is unconfirmed. A verdict that holds an idea waits for green required
+checks, and if it came before they went green (captures not yet there, #631) →
+one re-review of that head (`factory-delivery-final`), same wait; then it acts. Copilot PR: the App rewrites only the generated
 `- Fixes #N` suffix line to `- Part of #N` for partial, device or unconfirmed
 (re-reads body, head, commits; another closer in body or commits, or any move → no
 edit), then removes Copilot's Development link to N (`removeCloseIssueReferences`,
