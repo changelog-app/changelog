@@ -4,7 +4,8 @@
     "QuickLogScreenshotTests/testSharingStatusLight",
     "QuickLogScreenshotTests/testSharingStatusDark",
     "QuickLogScreenshotTests/testRealJournalSharingLight",
-    "QuickLogScreenshotTests/testRealJournalSharingDark"
+    "QuickLogScreenshotTests/testRealJournalSharingDark",
+    "QuickLogScreenshotTests/testRealJournalSharingAX5"
   ],
   "paths": [
     "App/CaregiverCamera.swift",
@@ -71,6 +72,12 @@
     "settings-status-light-waiting",
     "settings-status-light-offline",
     "settings-status-light-failed"
+  ],
+  "ax": [
+    "caregiver-real-ax-waiting",
+    "caregiver-real-ax-local-only",
+    "caregiver-real-ax-offline",
+    "caregiver-real-ax-failed"
   ],
   "dark": [
     "caregiver-real-dark-choice",

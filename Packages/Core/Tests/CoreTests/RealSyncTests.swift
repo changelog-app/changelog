@@ -153,6 +153,59 @@
       }
     }
 
+    @Test func earlierEnrollmentStartAndLaterStopStayLocal() async throws {
+      try await SyncPolicy.$realDataOverride.withValue(true) {
+        try await withJournalFile { url in
+          let real = Journal(url: url)
+          let start = CareEvent(
+            date: .now.addingTimeInterval(-120), kind: .nursingStart(side: .left), by: UUID())
+          let stop = CareEvent(
+            date: start.date.addingTimeInterval(60), kind: .nursingStop(startID: start.id),
+            by: join)
+          try await real.append(start)
+          try await complete(real)
+          try await real.append(stop)
+          let live = try session(real)
+          try await live.synchronize()
+          #expect(await store.uploads.isEmpty)
+          #expect(try await real.load().map(\.id) == [start.id, stop.id])
+          #expect(try await live.diagnostics().localOnlyCount == 1)
+        }
+      }
+    }
+
+    @Test func preJoinRemovedTimerNeverUploadsStopUndoOrRestore() async throws {
+      try await SyncPolicy.$realDataOverride.withValue(true) {
+        try await withJournalFile { url in
+          let real = Journal(url: url)
+          let start = CareEvent(
+            date: .now.addingTimeInterval(-120), kind: .nursingStart(side: .left))
+          let remove = CareEvent(
+            kind: .correction(entryID: start.id, replacement: nil, observed: [start.id]))
+          try await real.append(start)
+          try await real.append(remove)
+          try await complete(real)
+          try await real.clearSyncState(scope)
+          let reopened = Journal(url: url)
+          let live = try session(reopened)
+          let end = start.date.addingTimeInterval(60)
+          let stop = CareEvent(date: end, kind: .nursingStop(startID: start.id), by: join)
+          let undo = CareEvent(kind: .stopUndone(stopID: stop.id), by: join)
+          let restore = CareEvent(
+            kind: .correction(
+              entryID: start.id, replacement: .nursing(start: start.date, end: nil, side: .left),
+              observed: [remove.id]), by: join)
+          for event in [restore, stop, undo] {
+            #expect(try await reopened.append(event) == .saved)
+            try await live.synchronize()
+            #expect(await store.uploads.isEmpty)
+          }
+          let expected = [start, remove, restore, stop, undo].map(\.id)
+          #expect(Set(try await reopened.load().map(\.id)) == Set(expected))
+        }
+      }
+    }
+
     @Test func preJoinRemovalExcludesOriginalEditsAndUndoEvenAfterCheckpointLoss() async throws {
       try await SyncPolicy.$realDataOverride.withValue(true) {
         try await withJournalFile { url in
