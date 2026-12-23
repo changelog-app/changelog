@@ -301,7 +301,8 @@ def followup_context(number, pr, get, pages):
     """#643, #644 (coordinator 2026-12-23): the planner saw only this continuation's text, re-asked a choice #596's plan
     had settled and missed #612's review gaps. Data from unedited github-actions comments only: #number's acceptance
     criteria as planned (title and body still hash to its `factory-input:v2` marker), its newest plan, its owner
-    decision receipts, and the factory review of #pr's merged head. `get`/`pages` read the repository API."""
+    decision receipts, and the factory review of #pr's merged head. `get`/`pages` read the repository API with the
+    planner job's issues and contents read; no pull-requests read needed."""
     import hashlib
 
     def bot(c):
@@ -317,8 +318,9 @@ def followup_context(number, pr, get, pages):
     plans = [c for c in rows if c["body"].startswith("Factory plan (v1)")]
     receipts = [c["body"].split("\n\n<!--")[0] for c in rows
                 if c["body"].startswith(("Recorded your choice", "Recorded your answer"))]
-    pull = get(f"pulls/{pr}")
-    head = (pull.get("head") or {}).get("sha") or ""
+    merged = [e.get("commit_id") for e in pages(f"issues/{pr}/timeline?per_page=100") if e.get("event") == "merged"]
+    parents = get(f"commits/{merged[-1]}").get("parents") or [] if merged and merged[-1] else []
+    head = parents[-1].get("sha") or "" if len(parents) == 2 else ""  # Merge commit: the PR head is its second parent.
     reviews = [c for c in pages(f"issues/{pr}/comments?per_page=100")
                if bot(c) and head and c["body"].startswith(f"Factory review (v1) {head}\n")]
     parts = [
