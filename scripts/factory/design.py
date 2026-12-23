@@ -23,7 +23,7 @@ import sys
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
-from scripts.ci_paths import working
+from scripts.ci_flow import working
 from scripts.factory.device_test import reply as test_result
 from scripts.factory.owner_identity import is_owner, owner_login
 from scripts.factory.planner import admitted_issue

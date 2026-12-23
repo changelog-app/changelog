@@ -809,7 +809,8 @@ this app), builds, then boots and tests while migration finishes. Migration besi
 factory/docs-only PRs skip ci-ios: job `paths` (PRs, merge groups) skips it
 when no changed path is in `TRIGGERS` (`scripts/ci_paths.py`: app, widget,
 shared, tests, Core, `project.yml`, `Package.resolved`, `ci.yml`,
-scripts ci-ios runs; pinned by test); any doubt runs it. PR shards wait
+scripts ci-ios runs; pinned by test); any doubt runs it. Waits, holds and the TestFlight pick live in
+`scripts/ci_flow.py`, outside `TRIGGERS`: editing them costs no Mac (coordinator 2026-12-23). PR shards wait
 on ubuntu `paths` (retro 2026-12-17: 878 Mac-min/2 days on superseded pushes): 4 min,
 then while Copilot's session still works (≤60 min); a newer push cancels the run
 before any Mac. Session check fails → start. Owner 2026-12-18 Mac budget: then `paths` waits for
@@ -892,7 +893,7 @@ XcodeGen pin, `testflight-upload.sh`) → `testflight` skips: same binary as the
 Missing or zero `before`, a non-ahead compare, ≥300 files, an API error or no output → upload. A `ci.yml`-only toolchain
 change uploads with the next app merge.
 Latest wins (owner 2026-12-22: "by the time we get [a Mac], we should just upload the latest change"): the job that gets
-a Mac runs `ci_paths.py latest` first. Newest main push run ahead of its SHA with `proof` tested + an APP change over
+a Mac runs `ci_flow.py latest` first. Newest main push run ahead of its SHA with `proof` tested + an APP change over
 its whole push (from the next older main push run's head, as its own job's `BEFORE_SHA`; none → counts as APP; one
 push can bundle an app merge under a docs merge) → checkout and build that commit (invariant: only the pinned `target` step may name the ref). A
 successful upload ends with step `TestFlight uploaded <sha>`; a later job whose pick already has one exits green in

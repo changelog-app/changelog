@@ -16,7 +16,7 @@ from .canary import (APP_LOGIN, CODEQL, FILE, FINDING_LABEL, FOLLOWUP_LABEL, JOB
                      finding, finding_body, followup, followup_body, followup_title,
                      finding_title, main_red, red_body, red_title, self_fix)
 from . import device_test, guardrail_report, selffix
-from .. import ci_paths
+from .. import ci_flow, ci_paths
 from . import qa_judge
 from .owner_identity import is_owner
 from .watchdog import BOT_ID, COPILOT_ID, LOG, api, read, timestamp, write_json
@@ -294,7 +294,7 @@ def dispatch_full(repo, now):
             return None
         late = now - timestamp(last["created_at"]) >= gap + FULL_YIELD
     try:
-        busy = not late and ci_paths.mac_waiting(lambda path: api(f"{root}/{path}"), ("pull_request", "merge_group"))
+        busy = not late and ci_flow.mac_waiting(lambda path: api(f"{root}/{path}"), ("pull_request", "merge_group"))
     except ERRORS:
         busy = False
     if busy:

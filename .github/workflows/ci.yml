@@ -413,7 +413,7 @@ jobs:
           GH_REPO: ${{ github.repository }}
           HEAD_SHA: ${{ github.sha }}
           BEFORE_SHA: ${{ github.event.before }}
-        run: python3 -I scripts/ci_paths.py proof | tee -a "$GITHUB_OUTPUT" >> "$GITHUB_STEP_SUMMARY"
+        run: python3 -I scripts/ci_flow.py proof | tee -a "$GITHUB_OUTPUT" >> "$GITHUB_STEP_SUMMARY"
 
   paths:
     # Owner 2026-12-15: factory/docs-only PRs skip ci-ios. Any doubt or failure → ci-ios runs.
@@ -421,7 +421,7 @@ jobs:
     # cancels the run before it takes a Mac.
     if: github.event_name == 'pull_request' || github.event_name == 'merge_group'
     runs-on: ubuntu-24.04
-    # ≤ quiet 4 + session 60 + ci-core 20 + critic/fix hold 75 + merge first 15 min (scripts/ci_paths.py), then fail
+    # ≤ quiet 4 + session 60 + ci-core 20 + critic/fix hold 75 + merge first 15 min (scripts/ci_flow.py), then fail
     # open.
     timeout-minutes: 185
     permissions:
@@ -460,7 +460,7 @@ jobs:
           GH_REPO: ${{ github.repository }}
           PR_NUMBER: ${{ github.event.pull_request.number }}
           PR_HEAD: ${{ github.event.pull_request.head.sha }}
-        run: python3 -I scripts/ci_paths.py debounce
+        run: python3 -I scripts/ci_flow.py debounce
 
   release-gate:
     # Coordinator 2026-12-16 (5 macOS slots; testflight starved 12 of 18 behind build and qa-tour): both start after
@@ -908,7 +908,7 @@ jobs:
       DEVELOPER_DIR: /Applications/Xcode_27.2.app/Contents/Developer
     timeout-minutes: 45
     permissions:
-      # actions: read = main push runs, their proof inputs and earlier testflight jobs (ci_paths.py latest).
+      # actions: read = main push runs, their proof inputs and earlier testflight jobs (ci_flow.py latest).
       actions: read
       contents: read
     steps:
@@ -922,7 +922,7 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
           HEAD_SHA: ${{ github.sha }}
-        run: python3 -I scripts/ci_paths.py latest | tee -a "$GITHUB_OUTPUT" >> "$GITHUB_STEP_SUMMARY"
+        run: python3 -I scripts/ci_flow.py latest | tee -a "$GITHUB_OUTPUT" >> "$GITHUB_STEP_SUMMARY"
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         # Empty output (picker crashed): keep this commit; an empty ref would check out main's tip unproven.
         if: steps.target.outputs.sha != '' && steps.target.outputs.sha != github.sha && steps.target.outputs.built == ''

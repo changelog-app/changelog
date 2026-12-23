@@ -9,7 +9,7 @@ import subprocess
 import time
 from urllib.parse import quote
 
-from scripts import ci_paths
+from scripts import ci_flow, ci_paths
 
 from . import design, guardrail_report, review, selffix
 from .owner_identity import is_owner
@@ -336,9 +336,9 @@ def blocker(n, head, code, numbers):
     if not asked or any(mine(c) and c["body"].endswith(stuck) for c in comments):
         return
     timeline = api(f"issues/{n}/timeline?per_page=100", pages=True)
-    ended = [e for e in timeline if (e.get("performed_via_github_app") or {}).get("id") == ci_paths.COPILOT_APP
-             and e.get("event") in ci_paths.SESSION_ENDS and (e.get("created_at") or "") > asked[-1]]
-    if ended and not ci_paths.working(timeline):
+    ended = [e for e in timeline if (e.get("performed_via_github_app") or {}).get("id") == ci_flow.COPILOT_APP
+             and e.get("event") in ci_flow.SESSION_ENDS and (e.get("created_at") or "") > asked[-1]]
+    if ended and not ci_flow.working(timeline):
         refs = ", ".join(f"#{int(x)}" for x in numbers)
         issue_write(f"repos/{repo}/issues/{n}/comments", "POST", {"body": f"{STUCK[code].format(refs=refs)}\n\n{stuck}"})
 
@@ -958,7 +958,7 @@ def settle(sleep=time.sleep, clock=time.monotonic):
             or c.get("issue_url") != f"https://api.github.com/repos/{repo}/issues/{int(issue['number'])}"):
         return
     start = clock()
-    while ci_paths.working(api(f"issues/{int(issue['number'])}/timeline?per_page=100", pages=True)):
+    while ci_flow.working(api(f"issues/{int(issue['number'])}/timeline?per_page=100", pages=True)):
         if clock() - start >= SETTLE:
             return
         sleep(SETTLE_POLL)
