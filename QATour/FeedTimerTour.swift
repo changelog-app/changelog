@@ -4,11 +4,25 @@ import Vision
 // The simulator's Lock Screen reader compiles this same parser without XCTest.
 struct TimerReading {
   let text: String
+  /// Screen point, normalized, top-left origin: a tap target.
   let center: CGPoint
+  /// Same-row tolerance: 1% of the region Vision read.
+  var row: CGFloat = 0.01
+
+  static let islandRegion = CGRect(x: 0, y: 0.67, width: 1, height: 0.29)
+
+  /// Vision boxes are normalized to the region of interest, bottom-left origin (run 51417535923: the Switch
+  /// side tap went to y 0.34 of the Island region instead of 0.14 of the screen).
+  static func screen(_ box: CGRect, in region: CGRect) -> CGPoint {
+    CGPoint(
+      x: region.minX + box.midX * region.width,
+      y: 1 - (region.minY + box.midY * region.height))
+  }
 
   static func read(_ image: CGImage, island: Bool) throws -> [Self] {
     let request = VNRecognizeTextRequest()
-    if island { request.regionOfInterest = CGRect(x: 0, y: 0.67, width: 1, height: 0.29) }
+    let region = island ? islandRegion : CGRect(x: 0, y: 0, width: 1, height: 1)
+    if island { request.regionOfInterest = region }
     request.usesLanguageCorrection = false
     try VNImageRequestHandler(cgImage: image).perform([request])
     return (request.results ?? []).sorted { $0.boundingBox.midY > $1.boundingBox.midY }
@@ -20,7 +34,7 @@ struct TimerReading {
         if let range = text.range(of: island ? "Switch" : "Stop") {
           box = (try? candidate.boundingBox(for: range))?.boundingBox ?? box
         }
-        return Self(text: text, center: CGPoint(x: box.midX, y: 1 - box.midY))
+        return Self(text: text, center: screen(box, in: region), row: 0.01 * region.height)
       }
   }
 
@@ -34,7 +48,7 @@ struct TimerReading {
   }
 
   private static func rowStart(_ index: Int, in lines: [Self]) -> Int {
-    let top = lines[index].center.y - 0.01
+    let top = lines[index].center.y - lines[index].row
     return lines[..<index].lastIndex { $0.center.y < top }.map { $0 + 1 } ?? 0
   }
 
@@ -212,6 +226,11 @@ struct TimerReading {
       XCTAssertEqual(TimerReading.minutes(in: nursing), 0)
       XCTAssertEqual(TimerReading.minutes(in: pump), 150)
       XCTAssertEqual(TimerReading.minutes(in: lines(["2h 30min"])[...]), 150)
+      let tap = TimerReading.screen(
+        CGRect(x: 0.2, y: 0.6, width: 0.2, height: 0.11), in: TimerReading.islandRegion)
+      // Switch side's row on screen, not 0.34 of the Island region.
+      XCTAssertEqual(tap.x, 0.3, accuracy: 0.001)
+      XCTAssertEqual(tap.y, 0.14, accuracy: 0.001)
       XCTAssertEqual(TimerReading.minutes(in: lines(["1 m"])[...]), 1)
       XCTAssertNil(TimerReading.minutes(in: lines(["−1m"])[...]))
       XCTAssertNil(TimerReading.minutes(in: lines(["Nursing", "0:17"])[...]))
