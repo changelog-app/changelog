@@ -604,7 +604,10 @@ runner, simulator host annotation) = infra; failed only in iOS tests at #414's c
 2026-12-22: job cap hit after tests passed (no test's last attempt failed, ≥1 passed; #549, #553) = infra; shard
 fast-failed on its sibling follows the sibling (#552). Held →
 `stop` re-runs failed jobs once per head, repair skips `@copilot`, not a red round. Infra still red → open or append
-the `factory:ci-infra` issue; flake still red → normal round.
+the `factory:ci-infra` issue; flake still red → normal round. Shared (coordinator 2026-12-23; #552, #553 stalled on
+`main`'s failure): every titled failing test of the PR run also failed in the red `main` run an open verified fix
+idea (`factory:unblocker`) tracks → held, no re-run (same merge commit), one PR note; once that idea closes as
+completed, admission updates the branch once (`update-branch`, expected head) so CI tests the fixed `main`.
 
 Repair: second red CI round → `stop` dispatches gh-aw `factory-diagnose`
 once per PR (build critic model, no tools, threat detection; collect sends

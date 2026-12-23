@@ -904,7 +904,8 @@ jobs:
 
 
           def repair(pr, repo, allowed, owner, token, held=None):
-              """held: `stop` classed this head's red CI as infra or a known flake (re-run, never Copilot's)."""
+              """held: `stop` classed this head's red CI as infra, a known flake (re-run) or `main`'s own failure
+              (shared: waits for that fix); never Copilot's."""
               if not eligible(pr, repo, allowed):
                   return
               n, head, base = positive(pr["number"]), pr["head"]["sha"], pr["base"]["sha"]
@@ -1012,7 +1013,7 @@ jobs:
               for number, head, *held in json.loads(os.environ["CHECKED"]):
                   n = positive(number)
                   try:
-                      if held not in ([], ["infra"], ["flake"]):
+                      if held not in ([], ["infra"], ["flake"], ["shared"]):
                           raise ValueError("Invalid hold")
                       pr = api(f"repos/{repo}/pulls/{n}")
                       if pr["number"] == n and pr["head"]["sha"] == head:
