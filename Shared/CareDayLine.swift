@@ -87,8 +87,7 @@ struct CareDayLine: View {
   private var lanes: CGFloat { line.height - line.labelHeight }
   private var feed: CGFloat { line.feedChip }
   private var surface: Color {
-    if quickLog { return palette.background }
-    return large ? palette.surfaceRecessed : palette.surfaceRaised
+    quickLog ? palette.background : palette.surfaceRaised
   }
   private var window: DayLineWindow { DayLineWindow(now: now, quickLog: quickLog) }
   private var hidden: Bool { CareWidgetPrivacy.redacts(family) && redaction.contains(.privacy) }

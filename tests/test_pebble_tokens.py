@@ -51,7 +51,11 @@ class PebbleTokenTests(unittest.TestCase):
         self.assertNotIn("shadow", TOKENS)
         self.assertNotIn("grain", TOKENS)
         self.assertNotIn("nightBand", TOKENS["dayLine"])
-        for folder in ("App", "Shared"):
+        self.assertNotIn("largeTray", TOKENS["widget"])
+        self.assertNotIn("trayGap", TOKENS["widget"]["gap"])
+        self.assertNotIn("nightRadius", TOKENS["widget"]["lockLine"])
+        self.assertNotIn("nightOpacity", TOKENS["widget"]["lockLine"])
+        for folder in ("App", "Shared", "Widgets"):
             for path in (ROOT / folder).rglob("*.swift"):
                 with self.subTest(path=path):
                     self.assertNotRegex(path.read_text(), r'\.shadow\s*\(|"PebbleGrain"')

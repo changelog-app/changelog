@@ -14,7 +14,6 @@ struct QuickLogFace: View {
 
   @Environment(\.widgetRenderingMode) private var mode
   @Environment(\.showsWidgetContainerBackground) private var showsBackground
-  @Environment(\.colorScheme) private var scheme
   @Environment(\.colorSchemeContrast) private var contrast
   @Environment(\.redactionReasons) private var redaction
 
@@ -223,11 +222,8 @@ struct QuickLogFace: View {
 
   private func surface(stop: Bool) -> some View {
     let shape = RoundedRectangle(cornerRadius: small ? Style.smallRadius : Style.mediumRadius)
-    let fill = stop ? palette.stopFill : palette.logButtonFill
-    let dark = scheme == .dark
-    let shadow = dark ? Color.black.opacity(0.45) : Pebble.warmShadow.opacity(0.14)
+    let fill = stop ? palette.stopFill : palette.surfaceRecessed
     return shape.fill(mode == .accented ? Color.primary.opacity(0.16) : fill)
-      .shadow(color: mode == .fullColor ? shadow : .clear, radius: dark ? 9 : 7, y: dark ? 8 : 6)
       .overlay {
         if contrast == .increased {
           shape.strokeBorder(palette.estimateOutline, lineWidth: 1)

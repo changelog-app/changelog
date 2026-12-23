@@ -37,7 +37,6 @@ private struct CareHomeFace: View {
   let timesOnly: Bool
 
   @Environment(\.widgetRenderingMode) private var mode
-  @Environment(\.colorSchemeContrast) private var contrast
   @ScaledMetric(relativeTo: .title2) private var heroScale: CGFloat = 1
   @ScaledMetric(relativeTo: .title3) private var counterSize = Grid.counter.number
 
@@ -206,20 +205,12 @@ private struct CareHomeFace: View {
       estimate: timesOnly ? nil : snapshot?.visibleEstimate(now: now),
       timesOnly: timesOnly, axisOnly: isEmpty, summary: lineSpeech(marks))
     if large && !isEmpty {
-      let shape = RoundedRectangle(cornerRadius: Grid.largeTray.radius)
-      VStack(alignment: .leading, spacing: Grid.trayGap) {
+      VStack(alignment: .leading, spacing: Grid.flexMinSmallMedium) {
         Text("Last 12 hours").font(.caption.weight(.semibold))
           .foregroundStyle(palette.textSecondary)
           .accessibilityRepresentation { EmptyView() }
           .accessibilityHidden(true)
         line
-      }
-      .padding(Grid.largeTray.padding)
-      .background(
-        mode == .accented ? Color.primary.opacity(0.16) : palette.surfaceRecessed, in: shape
-      )
-      .overlay {
-        if contrast == .increased { shape.strokeBorder(palette.separator, lineWidth: 1) }
       }
     } else {
       line
@@ -259,6 +250,8 @@ extension CareHomeFace {
       counter("glyph-wet", "\(totals.wet)", "wet")
       counter("glyph-dirty", "\(totals.dirty)", "dirty")
     }
+    .padding(Grid.flexMinSmallMedium)
+    .background(mode == .accented ? Color.primary.opacity(0.16) : palette.surfaceRecessed)
     .accessibilityElement(children: .ignore)
     .accessibilityLabel(totalsSpeech(totals))
     .accessibilitySortPriority(-1)

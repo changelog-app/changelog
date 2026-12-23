@@ -23,7 +23,7 @@ extension ShippedFlowsTests {
         let expected = "\(feed). Last diaper \(diaper). Last 12 hours: \(counts)."
         try tour.check(face.label == expected, "\(state): \(face.label)")
       }
-      tour.note = "Check glyph heads, the running bar, Not logged, and the 12-hour cutoff."
+      tour.note = "Check plain dots on the system backdrop, no shaded hours, and times below."
     }
   }
 
@@ -45,7 +45,8 @@ extension ShippedFlowsTests {
           return
         }
         tour.note =
-          "On device, check Tinted and Clear. Verify Bottle opens without saving. "
+          "Check flat keys and gaps in light and dark. On device, check Tinted and Clear. "
+          + "Verify Bottle opens without saving. "
           + "Run both timers, stop each separately and check both widgets refresh."
       }
     }
@@ -70,7 +71,14 @@ extension ShippedFlowsTests {
           face.descendants(matching: .any)
             .matching(NSPredicate(format: "label BEGINSWITH %@", head)).firstMatch)
         try checkGlyph(kind, in: face, tour: tour)
-        tour.note = "On device, check Tinted and Clear styles and times-only StandBy."
+        let large = tour.element("widget-large")
+        try tour.require(large)
+        let totals = large.descendants(matching: .any)
+          .matching(NSPredicate(format: "label BEGINSWITH %@", "Today:"))
+        try tour.check(totals.count == 1, "Expected one totals VoiceOver stop")
+        tour.note =
+          "Check chart on the face and Large totals on a separate strip. "
+          + "On device, check Tinted and Clear styles and times-only StandBy."
       }
     }
   }

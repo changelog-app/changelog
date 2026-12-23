@@ -25,13 +25,13 @@ struct CareWidgetLockScreen: View {
         }
       } else {
         VStack(spacing: 2) {
+          dayLine
+          Spacer(minLength: 0)
           ViewThatFits(in: .horizontal) {
             heads(glyphs: true)
             heads(glyphs: false)
           }
           .frame(minHeight: 22)
-          Spacer(minLength: 0)
-          dayLine
         }
       }
     }

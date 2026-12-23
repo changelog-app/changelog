@@ -49,7 +49,7 @@ and the circular/inline exception in [Flat F](flat-addendum.md).
 - **Vibrant:** the Lock Screen renders `.vibrant`, so palette colours don't apply. Match widgets § hierarchy and glyphs, not colours.
   - `.primary`: glyphs, times, feed marks, the running bar, the now dot.
   - `.secondary`: "ago", AM/PM, diaper marks, the estimate marker.
-  - `.tertiary`: axis, ticks, night band.
+  - `.tertiary`: axis and ticks.
   - Mockups approximate these with dark or white ink over wallpaper.
 - **Backgrounds:** none. Gallery wells belong to the system.
 - **Type:** SF Pro Rounded Bold, `.monospacedDigit()`. Hero units at 0.5 × (widgets §10).
@@ -75,17 +75,17 @@ Never count down, change colour, notify or say “due”, “late” or “overd
 
 ## 5. Rectangular (`accessoryRectangular`, Care times)
 
-[Care times top row](care-times-addendum.md) governs alignment and fit. No change here to either head or the “Last 12 hours” line.
+[Care times top row](care-times-addendum.md) governs value alignment and fit. [Bands](flat-addendum.md) places the times below the day line.
 
-1. **Head row,** 22 tall:
+1. **Day line,** 160 × 36, on the system backdrop.
+2. **Times,** 22 tall:
    - Leading: `glyph-nurse` 14, 5 gap, hero at 19 ("2h 05m"). Running: Stop chip 15, "12m".
    - Trailing: `glyph-diaper` 16, 5 gap, "45m".
-   - No "ago": the line under it shows the past.
-2. **Day line,** 160 × 36, anchored to the bottom.
+   - No "ago": the day line shows the past.
 
 **Lock Screen day line** (widgets §4, reduced):
 - **Window:** as Care times: now − 12 h to now + 2 h; now at 6/7 of the width.
-- **Night band:** 8 PM to 6 AM, radius 5, `.tertiary` at 25 %.
+- **Backdrop:** draw on the system background. No shaded hours.
 - **Axis:** past 1.6 pt round caps; future 1.1 pt dashed [2, 3]. Hour ticks 5 pt tall, every hour.
 - **Marks (StandBy rule):** plain dots. Kind silhouettes would show kind and blur at this size.
   - Feeds above the axis: r 3.3, `.primary`.

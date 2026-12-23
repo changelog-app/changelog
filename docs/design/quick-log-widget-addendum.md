@@ -55,7 +55,8 @@ on the Lock Screen or in StandBy. Keep care data times-only on those last two su
 Practice and unavailable states keep their existing open-app behavior.
 
 Keep [Pebble §15](pebble-spec.md#15-accessibility) and the widget's `xxLarge` cap, single line and 0.65 minimum scale.
-Increase Contrast keeps the 1 pt `estimateOutline`. Tinted mode keeps the 16% primary fill, no shadow and accented Stop.
+Use flat `surfaceRecessed` keys with gaps. Stop keeps `stopFill`. No shadows.
+Increase Contrast keeps the 1 pt `estimateOutline`. Tinted mode keeps the 16% primary fill and accented Stop.
 Use text and glyphs without relying on color.
 
 Check VoiceOver in slot order. “Log bottle” hints “Repeats the last amount and milk type. If there’s no previous bottle, opens Changelog.”
