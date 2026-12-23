@@ -18,7 +18,9 @@ the closing line it generates. Assignment never reassigns an idea (ADR 0013), so
 - Merge closes an idea only on `complete` from a full review (nothing cut or
   unverified) of the live head, with no pending device check (ADR 0022). Any new
   head → one re-review; older verdict, truncated or missing evidence never
-  confirms.
+  confirms. A verdict that holds an idea acts on final evidence only: it waits
+  for green required checks; given before they went green (no captures yet,
+  #631/#626) → one re-review of that head, ≤30 min wait.
 - Copilot PR, not complete: App demotes only the generated `- Fixes #N` line to
   `- Part of #N` when body, head and commits are unchanged and no other closer
   exists, then removes Copilot's Development link to N with GitHub's

@@ -154,12 +154,26 @@ def device_issues():
     except FileNotFoundError:
         return set()
 
-def delivery_gate(n, head, p):
+FINAL = "<!-- factory-delivery-final:v1:{} -->"
+EPOCH = datetime(1970, 1, 1, tzinfo=timezone.utc)
+
+def settled_at(head, rules, checks):
+    """When this head's required checks last completed, all green (the critic's final evidence: captures), else None."""
+    if red(checks) or not green(head, rules, checks):
+        return None
+    contexts = {r["context"] for r in rules}
+    return max((review.timestamp(c["completed_at"]) for c in check_runs(head)
+                if c["name"] in contexts and c.get("completed_at")), default=EPOCH)
+
+def delivery_gate(n, head, p, settled=lambda: EPOCH):
     """Owner 2026-12-23 (coordinator relay): a merge may complete an idea only when a full critic review of this very
     head reports it `complete` (`Delivery:`, source criteria verified, nothing cut). Live same-repo closing refs only.
     No verdict for this head (new head after a complete one, e.g. a scope deletion) → one re-review; a verdict from
-    before `Delivery:` → one re-check; both wait at most review.WAIT. Code may still merge (fail-open): unconfirmed
-    closers are demotable on Copilot PRs and held on local ones. Returns (held, demotable, waiting)."""
+    before `Delivery:` → one re-check; both wait at most review.WAIT. #631/#626 (coordinator 2026-12-23): a verdict
+    that holds an idea acts only on final evidence: it waits while required checks run, and if it predates their
+    green completion (judged before the captures existed) → one re-review of this head, same wait. Code may still
+    merge (fail-open): unconfirmed closers are demotable on Copilot PRs and held on local ones.
+    Returns (held, demotable, waiting)."""
     prefix = f"{repo.lower()}#"
     closes = sorted(int(r[len(prefix):]) for r in closing_refs(n) if r.startswith(prefix))
     if not closes:
@@ -171,6 +185,19 @@ def delivery_gate(n, head, p):
     devices = device_issues()
     if report is not None and not partial:
         held = [m for m in closes if report.get(m) != "complete" or m in devices]
+        done = settled() if held else EPOCH
+        if done is None:
+            return closes, [], True  # CI first: its result and captures are the evidence.
+        judged = review.timestamp(mine[-1]["created_at"])
+        final = [review.timestamp(c["created_at"]) for c in comments if review.bot(c) and c["body"] == FINAL.format(head)]
+        if held and not final and judged < done:
+            issue_write(f"repos/{repo}/issues/{n}/comments", "POST", {"body": FINAL.format(head)})
+            review.request(repo, n, head, issue_write)
+            return closes, [], True
+        if held and final and judged < final[-1] and datetime.now(timezone.utc) - final[-1] < review.WAIT and not any(
+                review.bot(c) and review.FAILED.search(c["body"]) and head in c["body"]
+                and review.timestamp(c["created_at"]) >= final[-1] for c in comments):
+            return closes, [], True
         return held, [m for m in held if report.get(m) in ("partial", "device", "complete")], False
     asked = review.requested(comments)
     recheck = f"<!-- factory-delivery-recheck:v1:{head} -->"
@@ -823,7 +850,8 @@ def reconcile(n):
                 # and any red CI share one Copilot round (repair). Reasons keep their order.
                 critic = managed(p) or verify(local_idea, p)
                 gate = verify(review_gate, n, head, p) if critic else None
-                partial, demotable, waiting = verify(delivery_gate, n, head, p) if critic and not gate else ([], [], 0)
+                partial, demotable, waiting = verify(delivery_gate, n, head, p, lambda: verify(
+                    settled_at, head, rules, checks)) if critic and not gate else ([], [], 0)
                 if partial and managed(p) and not waiting:
                     rest = [m for m in partial if m not in demotable]
                     if demotable and verify(demote, n, head, demotable) is False:
