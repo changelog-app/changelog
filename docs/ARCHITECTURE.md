@@ -431,7 +431,7 @@ item too: a privacy revert pings on its revert PR, a Firebase major on its Depen
 factory judge can't pick (ADR 0020). Stall notes go on the stalled item, other factory health to the #84
 bot log, no @mention (owner 2026-12-22). Labels show status, never authorization
 ([receipt checks](THREAT-MODEL.md#credentials-and-admission)); kickoff names choice + receipt link. Checked
-sensitive areas still require a decision pending #38; high risk alone does not (owner 2026-12-22). Owner classes
+Data or privacy / Money or billing boxes still require a decision pending #38; high risk alone does not (owner 2026-12-22). Authentication box alone: factory decides (owner 2026-12-22 23:50Z), implementer gets the `implementer_sensitive` model, never batched; plan critic, build critic and trusted checks unchanged. Owner classes
 (`decision_class`, owner 2026-12-22, narrowing 2026-12-15): `product` = brand-new product direction (never layout,
 visuals or UX), `privacy` (or where real data lives), `money` (or recurring cost), `health-wording`,
 `irreversible-data`, `rigor` (lowering checks, tests or review), `reversal` (undoing an owner answer or owner ADR).

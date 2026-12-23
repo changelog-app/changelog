@@ -13,6 +13,7 @@ from scripts.factory import planner_followup as followup
 from scripts.factory import planner_recovery as recovery
 from scripts.factory.planner import (
     OWNER_DECISIONS, InvalidPlan, PlanReason, admitted, check_plan, form_requires_decision, parse_comment, parse_plan,
+    sensitive_areas,
     recommendation_letter,
 )
 from scripts.factory.decisions import card_body
@@ -87,14 +88,19 @@ class PlanTests(unittest.TestCase):
             self.assertIn("--add-label needs:decision", result.stdout)
             self.assertNotIn("--add-assignee", result.stdout)
 
-    def test_form_sensitive_options_force_a_decision(self):
+    def test_owner_class_boxes_force_a_decision_authentication_alone_does_not(self):
+        # Owner 2026-12-22 23:50Z: the factory decides auth; privacy and money stay owner classes.
         form = ("### Problem\nx\n### Desired outcome\nx\n### Acceptance criteria\nx\n"
                 "### Sensitive areas\n- [ ] Data or privacy\n- [ ] Money or billing\n"
                 "- [ ] Authentication or authorization\n")
         self.assertFalse(form_requires_decision(form))
-        for area in ("Data or privacy", "Money or billing", "Authentication or authorization"):
+        for area, ask in (("Data or privacy", True), ("Money or billing", True), ("Authentication or authorization", False)):
             with self.subTest(area=area):
-                self.assertTrue(form_requires_decision(form.replace(f"[ ] {area}", f"[x] {area}")))
+                checked = form.replace(f"[ ] {area}", f"[x] {area}")
+                self.assertIs(form_requires_decision(checked), ask)
+                self.assertEqual(sensitive_areas(checked), {area})
+        both = form.replace("[ ] Authentication", "[x] Authentication").replace("[ ] Data", "[x] Data")
+        self.assertTrue(form_requires_decision(both))
         with self.assertRaisesRegex(InvalidPlan, "^bad_form$"):
             form_requires_decision(form.replace("### Sensitive areas", "### Other"))
 
