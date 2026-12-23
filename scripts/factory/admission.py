@@ -100,6 +100,30 @@ def managed(p):
 # Same closing-line rule the build critic uses to find the plan (review.collect).
 FIXES = re.compile(r"(?im)^\s*(?:- )?(?:fix(?:es|ed)?|clos(?:e|es|ed)|resolv(?:e|es|ed)) +#([1-9]\d*)[. \t]*$")
 
+SHARED = re.compile(r"<!-- factory-ci-shared:v1:([1-9]\d*):([a-f0-9]{40}):([1-9]\d*) -->\Z")
+
+def refresh_shared(n, head):
+    """#552/#553 (coordinator 2026-12-23): `stop` held this head for `main`'s own failure (bot marker). Once that fix
+    idea closed as completed, update the branch once (expected head guards a racing push), so CI tests the fixed main;
+    a re-run would reuse the old merge commit. Not completed, already done, or the update refused → nothing."""
+    comments = api(f"issues/{n}/comments?per_page=100", pages=True)
+    def bot(c):
+        return (c.get("user") or {}).get("id") == 41898282 and c.get("created_at") == c.get("updated_at")
+    found = [m for c in comments if bot(c) and (m := SHARED.search(c["body"])) and int(m[1]) == n and m[2] == head]
+    done = f"<!-- factory-ci-refreshed:v1:{n}:{head} -->"
+    if not found or any(bot(c) and c["body"].endswith(done) for c in comments):
+        return False
+    idea = api(f"issues/{int(found[-1][3])}")
+    if idea.get("state") != "closed" or idea.get("state_reason") != "completed":
+        return False
+    try:
+        gh("api", "--method", "PUT", f"repos/{repo}/pulls/{n}/update-branch", "-f", f"expected_head_sha={head}")
+    except RuntimeError:
+        return False  # Conflict or moved head: conflict repair or the new head's CI takes over.
+    issue_write(f"repos/{repo}/issues/{n}/comments", "POST", {"body": (
+        f"`main`'s fix (#{int(found[-1][3])}) merged, so the factory updated this branch; CI runs again.\n\n{done}")})
+    return True
+
 def closing_refs(n):
     links = json.loads(gh("pr", "view", str(n), "--repo", repo, "--json", "closingIssuesReferences"))
     return {(i["repository"]["owner"]["login"] + "/" + i["repository"]["name"]).lower() + f"#{int(i['number'])}"
@@ -610,6 +634,9 @@ def reconcile(n):
         if same(p, head) and not labels(p) & holds and blocked(p):
             reconcile_blocked(n, p)
         return
+    if verify(refresh_shared, n, head):
+        withdrawn(n, q)
+        return f"checks_waiting:{head}:{base}"
     for draft in ([True, False] if p["draft"] else [False]):
         rules = verify(queue_rules)
         checks = verify(required, n)
