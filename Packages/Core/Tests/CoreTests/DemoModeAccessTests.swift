@@ -1,0 +1,143 @@
+import Foundation
+import Testing
+
+@testable import Core
+
+struct DemoModeAccessTests {
+  @Test func staleAccessCannotUseJournalOrPublishAcrossTransitions() async throws {
+    try await withJournalFile { url in
+      let store = DemoModeStore(applicationSupport: url.deletingLastPathComponent())
+      let real = try await store.access()
+      let realEvent = CareEvent(kind: .note("Synthetic real fixture"))
+      _ = try await store.withJournal(real) { try $0.append(realEvent) }
+      let file = HuckleberryFile(
+        entries: [], duplicateRows: 0, runningFeeds: 0, diaperSizes: 0,
+        diaperColors: 0, diaperConsistencies: 0)
+      let preview = try await store.withJournal(real) { try $0.previewImport(file) }
+
+      let session = try await store.beginEntry(wasSignedIn: false)
+      try await store.seed(session.id)
+      try await store.activate(session.id)
+      let demo = try await store.access()
+      await #expect(throws: DemoModeStore.Failure.staleSession) {
+        try await store.withJournal(real) { try $0.load() }
+      }
+      await #expect(throws: DemoModeStore.Failure.staleSession) {
+        try await store.withJournal(real) { try $0.append(realEvent) }
+      }
+      await #expect(throws: DemoModeStore.Failure.staleSession) {
+        try await store.withJournal(real) { try $0.upgradeGrowthStorage() }
+      }
+      await #expect(throws: JournalError.invalidLocation) {
+        try await store.withJournal(demo) { try $0.restore([realEvent]) }
+      }
+      await #expect(throws: JournalError.invalidLocation) {
+        try await store.withJournal(demo) { try $0.confirmImport(preview) }
+      }
+      let demoOnly = CareEvent(kind: .diaper(.mixed))
+      _ = try await store.withJournal(demo) { try $0.append(demoOnly) }
+      let samples = try await store.withJournal(demo) { try $0.load() }
+      #expect(samples.contains(demoOnly))
+      #expect(!samples.contains(realEvent))
+
+      try await store.beginExit(session.id)
+      await #expect(throws: DemoModeStore.Failure.staleSession) {
+        try await store.perform(demo) { Issue.record("Stale effect ran") }
+      }
+      try await store.eraseWorkspace(session.id)
+      try await store.finishCleanup(session.id)
+      let restored = try await store.access()
+      #expect(restored != real)
+      #expect(try await store.withJournal(restored) { try $0.load() } == [realEvent])
+      for stale in [real, demo] {
+        await #expect(throws: DemoModeStore.Failure.staleSession) {
+          try await store.withJournal(stale) { try $0.restore([demoOnly]) }
+        }
+      }
+    }
+  }
+
+  @Test func endingWaitsForReservedJournalTurnAndRejectsLateResult() async throws {
+    try await withJournalFile { url in
+      let store = DemoModeStore(applicationSupport: url.deletingLastPathComponent())
+      let session = try await store.beginEntry(wasSignedIn: false)
+      try await store.seed(session.id)
+      try await store.activate(session.id)
+      let demo = try await store.access()
+      let (entered, signal) = AsyncStream<Void>.makeStream()
+      let release = DispatchSemaphore(value: 0)
+      let operation = Task {
+        try await store.withJournal(demo) { journal in
+          signal.yield()
+          signal.finish()
+          guard release.wait(timeout: .now() + .seconds(5)) == .success else {
+            throw CancellationError()
+          }
+          return try journal.load()
+        }
+      }
+      var iterator = entered.makeAsyncIterator()
+      _ = await iterator.next()
+      do {
+        try await store.beginExit(session.id)
+        await #expect(throws: DemoModeStore.Failure.transitionInProgress) {
+          try await store.eraseWorkspace(session.id)
+        }
+        await #expect(throws: DemoModeStore.Failure.staleSession) {
+          try await store.withJournal(demo) { try $0.load() }
+        }
+      } catch {
+        release.signal()
+        throw error
+      }
+      release.signal()
+      await #expect(throws: DemoModeStore.Failure.staleSession) {
+        try await operation.value
+      }
+      try await store.eraseWorkspace(session.id)
+      try await store.finishCleanup(session.id)
+    }
+  }
+
+  @Test func launchProjectionReconcilesAndInvalidatesPreviousRealGeneration() async throws {
+    try await withJournalFile { url in
+      let directory = url.deletingLastPathComponent()
+      let group = directory.appendingPathComponent("Group", isDirectory: true)
+      let store = DemoModeStore(applicationSupport: directory, appGroupSupport: group)
+      let real = try await store.reconcileProjection()
+      #expect(try DemoModeProjection.read(in: group) == real)
+      let session = try await store.beginEntry(wasSignedIn: false)
+      #expect(try DemoModeProjection.read(in: group) == .unavailable)
+      try await store.seed(session.id)
+      try await store.activate(session.id)
+      #expect(try DemoModeProjection.read(in: group) == .demo(sessionID: session.id))
+
+      try DemoModeProjection.unavailable.write(in: group)
+      let reopened = DemoModeStore(applicationSupport: directory, appGroupSupport: group)
+      #expect(try await reopened.reconcileProjection() == .demo(sessionID: session.id))
+      #expect(try DemoModeProjection.read(in: group) == .demo(sessionID: session.id))
+      try await reopened.beginExit(session.id)
+      #expect(try DemoModeProjection.read(in: group) == .unavailable)
+      try await reopened.eraseWorkspace(session.id)
+      try await reopened.finishCleanup(session.id)
+      #expect(try DemoModeProjection.read(in: group) == .unavailable)
+      let restored = try await reopened.reconcileProjection()
+      #expect(try DemoModeProjection.read(in: group) == restored)
+      #expect(restored != real)
+    }
+  }
+
+  @Test func failedProjectionCannotCommitEntry() async throws {
+    try await withJournalFile { url in
+      let directory = url.deletingLastPathComponent()
+      try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+      let group = directory.appendingPathComponent("Group")
+      try Data().write(to: group)
+      let store = DemoModeStore(applicationSupport: directory, appGroupSupport: group)
+      await #expect(throws: (any Error).self) {
+        try await store.beginEntry(wasSignedIn: false)
+      }
+      #expect(try await store.current() == nil)
+    }
+  }
+}
