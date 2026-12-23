@@ -453,17 +453,19 @@ class RecoveryTests(unittest.TestCase):
         self.now = datetime(2026, 1, 1, tzinfo=timezone.utc)
         self.issue = FollowupTests.issue | {"labels": [], "assignees": [],
                                             "created_at": (self.now - timedelta(minutes=30)).isoformat()}
-        self.comments, self.writes, self.live = [], [], {}
+        self.comments, self.writes, self.live, self.events = [], [], {}, []
         self.path = f"repos/{REPO}/issues/7"
 
     def api(self, path, *, paginate=False):
         if path == self.path:
             return self.live
+        if path == self.path + "/events?per_page=100":
+            return self.events
         self.assertEqual((path, paginate), (self.path + "/comments?per_page=100", True))
         return self.comments.copy()
 
     def write(self, path, method, data):
-        self.assertEqual(method, "POST")
+        self.assertEqual(method, "DELETE" if "/labels/" in path else "POST")
         self.writes.append((path.removeprefix(f"repos/{REPO}/"), data))
         if path == self.path + "/comments":
             self.comments.append(self.comment(len(self.comments) + 10, data["body"]))
@@ -499,10 +501,27 @@ class RecoveryTests(unittest.TestCase):
         self.assertEqual(self.reconcile(), ["issues/7/comments", "issues/7/labels"])
         self.issue["labels"] = [{"name": "factory:plan-failed"}]
         self.assertEqual(self.reconcile(), [])
-        self.issue |= {"labels": [], "title": "Edited idea"}
+        # Corrected input (coordinator 2026-12-23): the edited idea clears the bot's failure once, then retries.
+        def labeled(actor):
+            return {"event": "labeled", "id": 1, "created_at": "t", "actor": {"id": actor},
+                    "label": {"name": "factory:plan-failed"}}
+        self.issue["title"] = "Edited idea"
+        for events in ([], [labeled(17)]):
+            self.events = events  # No label event or an owner-applied failure: the hold stays.
+            self.assertEqual(self.reconcile(), [])
+        self.issue["labels"] += [{"name": "factory:halt"}]
+        self.events = [labeled(followup.ACTION_BOT_ID)]
+        self.assertEqual(self.reconcile(), [])
+        self.issue["labels"] = [{"name": "factory:plan-failed"}]
+        self.assertEqual(self.reconcile(), ["issues/7/labels/factory%3Aplan-failed", "issues/7/comments"])
+        self.assertEqual(self.writes[1][1]["body"], "Planning again: the idea changed after the plan failed.")
+        self.issue["labels"] = []
         self.now += timedelta(minutes=30)
         self.assertEqual(self.reconcile(), ["issues/7/comments", recovery.WORKFLOW + "/dispatches"])
         self.assertIn(f"{recovery.PREFIX}1:", self.writes[0][1]["body"])
+        self.issue["title"] = FollowupTests.issue["title"]  # Back to the failed revision: its budget is spent.
+        self.issue["labels"] = [{"name": "factory:plan-failed"}]
+        self.assertEqual(self.reconcile(), [])
 
     def test_stopped_assigned_outsider_or_malformed_issue_never_spends_a_retry(self):
         for change in [{"labels": [{"name": label}]} for label in recovery.STOPS] + [
