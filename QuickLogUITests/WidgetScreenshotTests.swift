@@ -1,4 +1,3 @@
-import UIKit
 import XCTest
 
 final class WidgetScreenshotTests: XCTestCase {
@@ -115,29 +114,6 @@ final class WidgetScreenshotTests: XCTestCase {
       }
     }
     XCTAssertEqual(mismatches, [], "Each Lock Screen face must speak only its summary.")
-  }
-}
-
-@MainActor
-extension XCTestCase {
-  func editQuickLog(_ icon: XCUIElement, on springboard: XCUIApplication) throws {
-    icon.press(forDuration: 1.5)
-    try tap("Edit Widget", on: springboard, family: "home")
-  }
-  func addQuickLogBoard(_ images: [UIImage], named name: String) {
-    let size = CGSize(
-      width: images.map(\.size.width).reduce(0, +), height: images.map(\.size.height).max() ?? 0)
-    let board = UIGraphicsImageRenderer(size: size).image { _ in
-      var left: CGFloat = 0
-      for image in images {
-        image.draw(at: CGPoint(x: left, y: 0))
-        left += image.size.width
-      }
-    }
-    let attachment = XCTAttachment(image: board)
-    attachment.name = name
-    attachment.lifetime = .keepAlways
-    add(attachment)
   }
 }
 
