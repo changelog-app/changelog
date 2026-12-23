@@ -11,14 +11,16 @@ final class QuickLogStore {
   let publisher: SnapshotPublisher
   let accountFiles: AccountJournalFiles?
   let session: SyncSession?
+  weak var sharing: CaregiverFlow?
+  weak var live: PracticeLiveSync?
   private(set) var events: [CareEvent] = []
   var syncState: SyncStateSnapshot?
   var catchUpFailed = false
   var verifiedForSync: Set<UUID> = []
   @ObservationIgnored var syncTask: Task<Void, Never>?
   private(set) var timeline = Timeline(events: [])
-  private var pendingRemovals: [UUID: TimelineEntry] = [:]
-  private var expectedEntries: [UUID: Entry] = [:]
+  var pendingRemovals: [UUID: TimelineEntry] = [:]
+  var expectedEntries: [UUID: Entry] = [:]
   private var retryAnchors: [UUID: UUID] = [:]
   private var pendingRadialMinutes: [UUID: Int] = [:]
   private var confirmedRadial: (id: UUID, minutes: Int)?
@@ -81,7 +83,7 @@ final class QuickLogStore {
 
   func updateJournal(_ write: JournalWrite) async throws -> Int {
     let canWrite = phase == .ready || phase == .unavailable
-    guard canWrite, failures.isEmpty else { throw BackupStoreError.notReady }
+    guard canWrite, !syncEnabled, failures.isEmpty else { throw BackupStoreError.notReady }
     let previousPhase = phase
     phase = .working
     do {
@@ -113,8 +115,8 @@ final class QuickLogStore {
 
   func save(_ draft: CareEvent, radialMinutes: Int? = nil) async -> Bool {
     let event =
-      session.map {
-        CareEvent(id: draft.id, date: draft.date, kind: draft.kind, by: $0.caregiverID)
+      localAuthor.map {
+        CareEvent(id: draft.id, date: draft.date, kind: draft.kind, by: $0)
       }
       ?? draft
     guard phase == .ready, let summary, !failures.contains(where: { $0.id == event.id }) else {
@@ -144,7 +146,7 @@ final class QuickLogStore {
     }
     let start = CareEvent(
       date: end.addingTimeInterval(-duration), kind: .nursingStart(side: side),
-      by: session?.caregiverID)
+      by: localAuthor)
     let stop = CareEvent(date: end, kind: .nursingStop(startID: start.id), by: start.by)
     pastFeedStops[start.id] = stop
     return await savePastFeed(start: start, stop: stop, recovering: false)
@@ -167,27 +169,6 @@ final class QuickLogStore {
     } catch {
       return await finish(.notConfirmed, for: start)
     }
-  }
-
-  func correct(
-    _ id: UUID, replacement: Entry?, expecting value: Entry? = nil, eventID: UUID = UUID()
-  ) async -> Bool {
-    guard phase == .ready, !failures.contains(where: { $0.id == eventID }),
-      value != nil || validation(for: id, replacement: replacement) == nil
-    else {
-      return false
-    }
-    if replacement == nil {
-      guard let original = value ?? entries.first(where: { $0.id == id })?.value else {
-        return false
-      }
-      pendingRemovals[eventID] = TimelineEntry(id: id, value: original)
-    }
-    expectedEntries[eventID] = value
-    let observed = Timeline.observedIDs(for: id, in: events)
-    return await save(
-      CareEvent(
-        id: eventID, kind: .correction(entryID: id, replacement: replacement, observed: observed)))
   }
 
   func retry(_ id: UUID) async -> Bool {
@@ -347,8 +328,8 @@ extension QuickLogStore {
   }
 
   func project(_ snapshot: [CareEvent]) {
-    // Local saves and catch-up replay the same append-only practice journal.
-    guard !syncEnabled || snapshot.count >= events.count else { return }
+    // Archive can shrink the real journal before the first live pass.
+    guard session == nil || snapshot.count >= events.count else { return }
     events = snapshot
     timeline = Timeline(events: events)
     summary = Summary(timeline: timeline)

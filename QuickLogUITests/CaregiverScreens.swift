@@ -1,4 +1,5 @@
 import XCTest
+import notify
 
 extension QuickLogScreenshotTests {
   @MainActor
@@ -75,7 +76,7 @@ extension QuickLogScreenshotTests {
   }
 
   @MainActor
-  private func captureRow(
+  func captureRow(
     _ row: XCUIElement, in app: XCUIApplication, name: String, palette: Palette
   ) throws -> XCTAttachment {
     let scroll = app.scrollViews.firstMatch
@@ -89,7 +90,7 @@ extension QuickLogScreenshotTests {
   }
 
   @MainActor
-  private func captureConfirmation(
+  func captureConfirmation(
     _ app: XCUIApplication, action: XCUIElement, name: String
   ) -> XCTAttachment {
     XCTAssertTrue(action.waitForExistence(timeout: Self.busyTimeout))
@@ -135,7 +136,7 @@ extension QuickLogScreenshotTests {
     let prefix = "caregiver-\(palette.rawValue)"
     let owner = try openCaregivers(
       palette, role: "owner", signedOut: true,
-      extra: ["-qaInviteExpires", "YES", "-qaDelayPeer", "YES", "-qaFailFirstExit", "YES"])
+      extra: ["-qaInviteExpires", "YES", "-qaHoldPeer", "YES", "-qaFailFirstExit", "YES"])
     let scroll = owner.scrollViews.firstMatch
     let join = owner.buttons["caregiverJoin"]
     XCTAssertTrue(join.waitForExistence(timeout: 10))
@@ -190,6 +191,8 @@ extension QuickLogScreenshotTests {
     XCTAssertTrue(code.waitForExistence(timeout: 10))
     let invite = try captureRow(code, in: owner, name: "\(prefix)-invite", palette: palette)
     XCTAssertTrue(owner.frame.contains(code.frame))
+    // Busy runners took 11–12 s to get here (#602 run 51246554921). Join only after the QR checks.
+    notify_post("com.kivarsha.changelog.qa-peer-join")
 
     let remove = owner.buttons["caregiverRemove"]
     waitForLabel(remove, "Remove Partner", in: owner)
@@ -342,7 +345,7 @@ extension QuickLogScreenshotTests {
   }
 
   @MainActor
-  private func openCaregivers(
+  func openCaregivers(
     _ palette: Palette, role: String, signedOut: Bool = false, extra: [String] = [],
     journal: UUID = UUID()
   ) throws -> XCUIApplication {

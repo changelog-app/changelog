@@ -13,13 +13,43 @@ struct ScopedSyncState: Codable {
 
 extension Journal {
   private func scopedURL(_ scope: SyncScope) -> URL {
-    url.deletingLastPathComponent()
-      .appendingPathComponent("live-\(scope.accountID.uuidString)-\(scope.logID.uuidString).json")
+    let prefix = scope.practice ? "live" : "live-real"
+    return url.deletingLastPathComponent()
+      .appendingPathComponent(
+        "\(prefix)-\(scope.accountID.uuidString)-\(scope.logID.uuidString).json")
+  }
+
+  func requireScope(_ scope: SyncScope) throws {
+    try requireSharing()
+    guard scope.practice == isolatedPractice else { throw SyncSessionError.realDataBlocked }
+  }
+
+  func realEnrollment(_ scope: SyncScope, author: UUID) throws -> JoinReceipt {
+    guard !scope.practice,
+      let receipt = try joinReceipt(logID: scope.logID, joinID: author, scope: scope),
+      receipt.completed
+    else { throw SyncSessionError.realDataBlocked }
+    return receipt
+  }
+
+  // Store the cutoff in the receipt, not the disposable sync checkpoint. A later Undo
+  // can contain the original text, so exclude future events for these roots as well.
+  func removedRoots(_ choice: JoinChoice) throws -> Set<UUID> {
+    guard choice == .add else { return [] }
+    let events = try Self.replay(verifiedJournalBytes()).events
+    let timeline = Timeline(events: events, now: now())
+    return Set(
+      events.compactMap { event in
+        guard case .correction(let id, nil, _) = event.kind,
+          timeline.correctionTarget(id)?.hidden != false
+        else { return nil }
+        return id
+      })
   }
 
   /// Call after invalidating the session. Keep entries, archives and join receipts.
   public func clearSyncState(_ scope: SyncScope) throws {
-    try requireSharing()
+    try requireScope(scope)
     guard try existingSharingDirectory() else { return }
     let file = scopedURL(scope)
     if try verifiedSidecar(file) != nil {
@@ -29,7 +59,7 @@ extension Journal {
   }
 
   func scopedState(_ scope: SyncScope) throws -> ScopedSyncState {
-    try requireSharing()
+    try requireScope(scope)
     try prepareFile()
     guard let bytes = try verifiedSidecar(scopedURL(scope)) else { return ScopedSyncState() }
     return try JSONDecoder().decode(ScopedSyncState.self, from: bytes)
@@ -51,9 +81,7 @@ extension Journal {
 
   func scopedPending(_ scope: SyncScope, author: UUID, only: Set<UUID>?) throws -> [PendingLine] {
     var state = try scopedState(scope)
-    let pending = try Self.pendingLines(
-      in: Self.replay(verifiedJournalBytes()), excluding: state.confirmed.union(state.conflicts),
-      only: only, author: author)
+    let pending = try candidates(scope, state: state, author: author, only: only).lines
     if !pending.isEmpty && state.summaryRevision == nil {
       state.summaryRevision = UUID()
       try saveScoped(state, scope: scope)
@@ -61,7 +89,8 @@ extension Journal {
     return pending
   }
 
-  func mergeScoped(_ lines: [String], scope: SyncScope, cursor: SyncCursor? = nil) throws {
+  @discardableResult
+  func mergeScoped(_ lines: [String], scope: SyncScope, cursor: SyncCursor? = nil) throws -> Int {
     var state = try scopedState(scope)
     let merged = try mergeRecords(lines, scoped: true)
     guard merged.result.rejected == 0 else { throw SyncFailure.invalidResponse }
@@ -81,9 +110,10 @@ extension Journal {
     if let cursor, state.cursor.map({ $0 < cursor }) != false {
       state.cursor = cursor
       try saveScoped(state, scope: scope)
-    } else if changed {
+    } else if changed || lines.isEmpty {
       try saveScoped(state, scope: scope)
     }
+    return merged.conflicts.count
   }
 
   func scopedSummary(_ scope: SyncScope) throws -> (SyncSummary, UUID)? {
@@ -137,18 +167,53 @@ extension Journal {
     _ scope: SyncScope, author: UUID, failed: Set<UUID>, catchUpFailed: Bool
   ) throws -> SyncStateSnapshot {
     let state = try scopedState(scope)
-    let pending = try Self.pendingLines(
-      in: Self.replay(Data(contentsOf: url)), excluding: state.confirmed.union(state.conflicts),
-      only: nil, author: author)
+    let pending = try candidates(scope, state: state, author: author, only: nil)
     var snapshot = SyncStateSnapshot(
       confirmed: state.confirmed, failed: failed.union(state.conflicts),
-      pendingIDs: Set(pending.map(\.id)),
+      pendingIDs: Set(pending.lines.map(\.id)),
       catchUpFailed: catchUpFailed)
+    snapshot.localOnlyCount = pending.localOnly
     if catchUpFailed || !state.conflicts.isEmpty {
       snapshot.passStatus = .failed
     } else if snapshot.aggregate != .failed, state.summaryRevision != nil || state.lastSync == nil {
       snapshot.passStatus = .waiting
     }
     return snapshot
+  }
+
+  private func candidates(
+    _ scope: SyncScope, state: ScopedSyncState, author: UUID, only: Set<UUID>?
+  ) throws -> (lines: [PendingLine], localOnly: Int) {
+    let history = try Self.replay(verifiedJournalBytes())
+    var excluded = state.confirmed.union(state.conflicts)
+    if scope.practice {
+      return try (
+        Self.pendingLines(in: history, excluding: excluded, only: only, author: author), 0
+      )
+    }
+    let receipt = try realEnrollment(scope, author: author)
+    guard let roots = receipt.removedRoots else { throw SyncSessionError.realDataBlocked }
+    let entries = Timeline.index(history.events).histories
+    var eligible = Set<UUID>()
+    var localOnly = Set<UUID>()
+    // Unknown records cannot prove which root they belong to, even on an ID collision.
+    for line in history.lines where line.events == nil {
+      if let text = String(data: line.bytes, encoding: .utf8), let id = Self.remoteID(text) {
+        excluded.insert(id)
+      }
+    }
+    excluded.formUnion(SyncSession.practiceSeedIDs)
+    let privateRoots = roots.union(SyncSession.practiceSeedIDs)
+    for (id, entry) in entries where !privateRoots.contains(id) {
+      for event in entry.raw + entry.corrections where !excluded.contains(event.id) {
+        if event.by == nil || event.by == author {
+          if only?.contains(event.id) != false { eligible.insert(event.id) }
+        } else {
+          localOnly.insert(id)
+        }
+      }
+    }
+    let lines = try Self.pendingLines(in: history, excluding: excluded, only: eligible)
+    return (lines, localOnly.count)
   }
 }

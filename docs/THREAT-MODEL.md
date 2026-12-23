@@ -139,7 +139,7 @@ proof of enforcement.
 
 ### Journal sync (real entries disabled)
 
-- `SyncPolicy.realDataEnabled` is false. Only Debug launches with
+- `SyncPolicy.realDataEnabled` is false in Release. Only Debug launches with
   `-syncPractice fake` connect a separate practice journal to an in-memory
   transport ([owner choice A](https://github.com/changelog-app/changelog/issues/280#issuecomment-7751068927)).
   That demo never sends entries to the network or widget snapshot. In a
@@ -148,7 +148,11 @@ proof of enforcement.
   The signed-in account and log scope uploads, callbacks and catch-up.
   Diagnostics contains counts, times and error codes, never entries or tokens.
   Siri still uses the local journal.
-- A locked phone can read its practice enrollment and device binding after
+- [Real-journal QA](sync-rollout.md#real-journal-gate-524) uses isolated synthetic data.
+  Practice membership cannot start real sync. Require a completed receipt for
+  this account, log and enrollment. Keep pre-sharing removals in local history
+  and backups only. Sign-out clears checkpoints, not the receipt or exclusions.
+- A locked phone can read its enrollment and device binding after
   the first unlock. Both are excluded from backup. The binding stores IDs,
   not the APNs token. The separate practice snapshot binds its dates and pending-upload
   flag to the enrolled account, log and join. A different enrollment cannot reuse it.
@@ -175,11 +179,11 @@ proof of enforcement.
   channel identifiers and timer times. The start alert says “Timer started.”
   No sound, side, name, amount, kind or note travels in the payload. Someone
   looking at the Lock Screen or Dynamic Island may see elapsed time and the kind
-  from the local timer cache. Only enrolled practice nursing sessions upload
+  from the local timer cache. Only enrolled nursing sessions upload
   activity tokens. Pumping and private-journal timers keep their tokens on the phone.
 - `widget-summary` accepts a device secret instead of a user JWT. A copied
   key can read the last feed, last diaper, nursing start and summary update
-  times for one active practice membership. It cannot read entries or write.
+  times for one active membership. It cannot read entries or write.
   Keep the random 32-byte key in shared Keychain storage; register only its
   SHA-256 digest. Check membership on each read. Deleting the device revokes
   its key and push tokens. Never cache the response or log the credential.
@@ -198,7 +202,7 @@ proof of enforcement.
   entries already on a phone. Deleting the shared log also leaves those copies.
   Owner Off stops all devices and expires unused invites. The server retains the
   log and events until the owner deletes that log or their account. Only the
-  owner can list and delete ended practice logs. A failed request alone never
+  owner can list and delete ended logs in the selected scope. A failed request alone never
   proves access ended. Recheck membership under the same account before clearing it.
   Erase this iPhone affects only this phone, not earlier backups or exports.
 
@@ -211,13 +215,14 @@ Controller separates credentials by job. `assign`, `repair` and
 judge pick) before it assigns the designer or posts `@copilot` (ADR 0020).
 Judge pick only chooses among the round's variants; an injected round can
 steer the pick, never skip the build critic, CI or admission. `design`
-(no secret) holds `actions: write` only to dispatch the judge. Only `enable`,
+(no secret) holds `actions: write` only to dispatch the judge; `project`
+(no secret) only to dispatch `factory-project.yml`. Only `enable`,
 `autonomy` and `privacy-revert` mint App tokens using
 `FACTORY_APP_PRIVATE_KEY` in `factory-write`. None executes PR-head code.
 Merger gets no assignment token and skips PR writes if minting fails.
 `factory-project.yml` `sync` mints one too (ADR 0021): Actions, Issues and
 Pull requests read, Organization projects write. Runs `main` code on
-schedule, issue events or dispatch, writes only Project items, fields and views; values
+schedule or dispatch, writes only Project items, fields and views; values
 are dates, numbers, option IDs and digit text, validated before write.
 
 Owner PAT identity can wake Copilot; permissions exceed comment creation.
@@ -346,8 +351,10 @@ configured. Never include matched content in reports.
   in prompts, PR jobs, artifacts, command arguments or logs.
 - Signing and publishing: owner decision 2026-12-14. Only CI job
   `testflight` (main push, after `ci-ios`, env `testflight` main-only, iOS
-  runner, contents read) gets `ASC_KEY_ID`, `ASC_ISSUER_ID`, `ASC_KEY_P8`;
-  invariants pin that shape. PR code never gets signing credentials. Key =
+  runner, contents + actions read) gets `ASC_KEY_ID`, `ASC_ISSUER_ID`, `ASC_KEY_P8`;
+  invariants pin that shape. It builds its own SHA or the newest proven
+  `main` commit the pinned `ci_paths.py latest` step names (owner
+  2026-12-22); never a branch or PR ref. PR code never gets signing credentials. Key =
   Admin team key (cloud-managed certificates need Account Holder or Admin):
   can manage the whole team, so revoke on suspicion. `.p8` written mode 600
   under `RUNNER_TEMP`, deleted by trap and `always()` step; never in logs,

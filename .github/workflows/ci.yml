@@ -219,6 +219,8 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           CAPTURE_QUICK_LOG: ${{ github.event_name != 'merge_group' }}
           AREAS: ${{ needs.paths.outputs.test_areas }}
+          # Coordinator 2026-12-23: UI tests the PR adds or edits run first (scripts/ci_paths.py first).
+          FIRST: ${{ needs.paths.outputs.first }}
           FULL: ${{ github.event_name == 'workflow_dispatch' }}
         run: bash scripts/ci-ios.sh test
       - name: Extract synthetic screenshots
@@ -269,7 +271,9 @@ jobs:
     # Full suite ~66 min (run 50665314529). PR rounds since 12-20 (lock-face probe first, #509): p50 62, p90 67, max 79
     # min (44 green). #553 run 50924527463 passed all 20 area tests at 75 min on a slow runner, then hit 80 in widgets.
     # #606 runs 51201249876 x2 (12-23): all 21 area tests green at 79 and 87 min, widgets cut at 95 both times.
-    timeout-minutes: 120
+    # #612 run 51238023740 reached Settings dark at ~84 min after a Practice retry. Allow another light-pass
+    # equivalent for Settings, sharing status and Timeline (~20 min), then widgets and extraction.
+    timeout-minutes: ${{ inputs.suite == 'full' && 120 || 125 }}
     permissions:
       # Fast fail (coordinator 2026-12-19): read the sibling shard's state.
       actions: read
@@ -290,6 +294,7 @@ jobs:
           CAPTURE_QUICK_LOG: "true"
           AREAS: ${{ needs.paths.outputs.screens_areas }}
           WIDGETS: ${{ needs.paths.outputs.widgets }}
+          FIRST: ${{ needs.paths.outputs.first }}
           FULL: ${{ github.event_name == 'workflow_dispatch' }}
         run: bash scripts/ci-ios.sh screens
       - name: Extract synthetic screenshots
@@ -425,6 +430,7 @@ jobs:
     outputs:
       skip: ${{ steps.paths.outputs.skip }}
       widgets: ${{ steps.paths.outputs.widgets }}
+      first: ${{ steps.paths.outputs.first }}
       test_areas: ${{ steps.paths.outputs.test_areas }}
       screens_areas: ${{ steps.paths.outputs.screens_areas }}
       screens: ${{ steps.paths.outputs.screens }}
@@ -722,7 +728,7 @@ jobs:
             -derivedDataPath "$RUNNER_TEMP/qa-release" CODE_SIGNING_ALLOWED=NO build
           strings "$RUNNER_TEMP/qa-release/Build/Products/Release-iphonesimulator/Changelog.app/Changelog" \
             > "$RUNNER_TEMP/qa-release-strings.txt"
-          if grep -Eq 'syncPractice|qa(Journal|Now|FailSaves|Shortcut|Probe)' "$RUNNER_TEMP/qa-release-strings.txt"; then
+          if grep -Eq 'syncPractice|qa(Journal|RealSync|Now|FailSaves|Shortcut|Probe)' "$RUNNER_TEMP/qa-release-strings.txt"; then
             echo "::error::QA hooks present in Release app"
             exit 1
           fi
@@ -892,7 +898,8 @@ jobs:
       github.ref == 'refs/heads/main' && github.event_name == 'push' && !cancelled() &&
       needs.proof.outputs.tested == 'true' && needs.proof.outputs.app != 'false'
     environment: testflight
-    # One upload at a time; a newer pending upload replaces an older pending one (newest main SHA wins).
+    # One upload at a time; a newer pending upload replaces an older pending one. The job that gets a Mac builds the
+    # newest tested app commit on main, not its own (owner 2026-12-22); a later job whose commit is in it skips green.
     concurrency: {group: testflight-upload, cancel-in-progress: false}
     # Owner decision 2026-12-17: iOS 27 SDK uploads (ITMS-90725 on 26.5). Literal label, no vars expression
     # (2026-12-14: four unacquired via it); xcode-27 probe 2026-12-17 acquired 3/3 under 16 min.
@@ -901,15 +908,31 @@ jobs:
       DEVELOPER_DIR: /Applications/Xcode_27.2.app/Contents/Developer
     timeout-minutes: 45
     permissions:
+      # actions: read = main push runs, their proof inputs and earlier testflight jobs (ci_paths.py latest).
+      actions: read
       contents: read
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           ref: ${{ github.sha }}
           persist-credentials: false
+      - name: Pick the newest tested app commit on main
+        id: target
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          HEAD_SHA: ${{ github.sha }}
+        run: python3 -I scripts/ci_paths.py latest | tee -a "$GITHUB_OUTPUT" >> "$GITHUB_STEP_SUMMARY"
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        # Empty output (picker crashed): keep this commit; an empty ref would check out main's tip unproven.
+        if: steps.target.outputs.sha != '' && steps.target.outputs.sha != github.sha && steps.target.outputs.built == ''
+        with:
+          ref: ${{ steps.target.outputs.sha }}
+          persist-credentials: false
       - name: Require Xcode 27.2
         run: bash scripts/require-xcode.sh 27.2
       - name: Install pinned XcodeGen
+        if: steps.target.outputs.built == ''
         run: bash scripts/install-xcodegen.sh
       - name: Archive, cloud-sign and upload to TestFlight
         env:
@@ -921,7 +944,15 @@ jobs:
           SUPABASE_URL: ${{ vars.SUPABASE_URL }}
           SUPABASE_PUBLISHABLE_KEY: ${{ vars.SUPABASE_PUBLISHABLE_KEY }}
           BUILD_NUMBER: ${{ github.run_number }}
+          SUPERSEDED_BY: ${{ steps.target.outputs.built }}
         run: bash scripts/testflight-upload.sh
+      # Record read by later jobs (ci_paths.UPLOADED): the name carries the uploaded commit.
+      - name: TestFlight uploaded ${{ steps.target.outputs.sha || github.sha }}
+        if: steps.target.outputs.built == ''
+        env:
+          SHA: ${{ steps.target.outputs.sha || github.sha }}
+          BUILD: ${{ github.run_number }}
+        run: echo "TestFlight build $BUILD has $SHA." >> "$GITHUB_STEP_SUMMARY"
       - name: Delete the API key file
         if: always()
         run: rm -rf "$RUNNER_TEMP/asc"

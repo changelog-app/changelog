@@ -270,6 +270,174 @@ class RedMainTests(unittest.TestCase):
         self.assertEqual(workflow["run-name"], f"${{{{ inputs.suite == 'full' && '{a.FULL_TITLE}' || '' }}}}")
 
 
+class FollowupTests(unittest.TestCase):
+    """Coordinator 2026-12-23: a `Part of` merge on a Copilot-assigned idea must not lose the rest (ADR 0013)."""
+
+    def test_one_verified_followup_per_partial_merge_on_a_copilot_idea(self):
+        from scripts.factory.planner import admitted_issue
+
+        copilot = {"id": a.COPILOT_ID}
+        def pr(n, body, merged="2026-12-23T10:00:00Z", user=copilot):
+            return {"number": n, "body": body, "merged_at": merged, "user": user}
+        pulls = [pr(613, "Core gate.\n\n- Part of #596\n- Part of #569"), pr(500, "- Part of #596", "2026-12-22T10:00:00Z"),
+                 pr(614, "- Part of #596", user={"id": 17}), pr(615, "Part of #596 later", None)]
+        ideas, opened, source = [], [], {"state": "open"}
+        def api(path, **_):
+            if "factory%3Ahalt" in path:
+                return []
+            if "/pulls?" in path:
+                return pulls
+            if "issues?creator=" in path:
+                return list(ideas)
+            if path.endswith("/labels?per_page=100"):
+                return [{"name": c.FOLLOWUP_LABEL}]
+            if "/timeline?" in path:  # #569: a batch partner, never assigned to Copilot.
+                return [{"event": "assigned", "assignee": copilot}] if "/596/" in path else []
+            if path.endswith(("/issues/596", "/issues/569")):
+                return dict(source)
+            raise AssertionError(path)
+        def app_write(method, path, body):
+            issue = {"number": 700 + len(ideas), "user": APP, "title": body["title"], "body": body["body"], "state": "open",
+                     "labels": [{"name": n} for n in body["labels"]]}
+            ideas.append(issue)
+            return issue
+        notes = []
+        with patch.object(a, "api", api), patch.object(a, "app_write", app_write), \
+                patch.object(a, "write_json", lambda path, method, body: notes.append((path, body["body"]))):
+            for _ in range(2):
+                opened += a.followups(REPO)
+            self.assertEqual(opened, [700])
+            self.assertEqual(c.followup(ideas[0]), (596, 613))
+            self.assertTrue(admitted_issue(c.APP_LOGIN, ideas[0], frozenset({"owner"})))
+            self.assertEqual(notes, [(f"repos/{REPO}/issues/596/comments", "Partly delivered in #613; its factory review "
+                                      "lists what was left. The rest continues in #700.\n\n"
+                                      "<!-- factory-followup-note:v1:596:613 -->")])
+            pulls.append(pr(616, "- Part of #596"))
+            self.assertEqual(a.followups(REPO), [])  # #700 still open: never a duplicate of work in flight.
+            ideas[0]["state"] = "closed"
+            pulls.append(pr(617, "- Part of #596"))
+            self.assertEqual(a.followups(REPO), [701])
+            ideas[1]["state"] = "closed"
+            self.assertEqual(a.followups(REPO), [])  # At most two per idea.
+            first = ideas[0]
+            ideas.clear()
+            device = type("P", (), {"read_text": lambda self: '{"checks": [{"issue": 596}]}'})()
+            with patch.object(a, "Path", lambda _: device):
+                self.assertEqual(a.followups(REPO), [])  # Its device check closes it (ADR 0022).
+            fields = ("script", "scripts/factory/retro.py", "report", "KeyError")
+            source.update(user=APP, labels=[{"name": c.FIX_LABEL}], title=c.fix_title(*fields),
+                          body=c.fix_body(*fields, 9, "a" * 40, ["report"]))
+            self.assertEqual(a.followups(REPO), [])  # A self-fix stays inside its pilot (ADR 0024).
+        for spoof in ({"user": {"id": 1, "login": "x", "type": "User"}}, {"labels": []},
+                      {"body": first["body"] + "\nextra"}, {"title": "Finish #596"}):
+            self.assertIsNone(c.followup(first | spoof), spoof)
+
+
+class FollowupAuthorTests(unittest.TestCase):
+    def test_owner_shown_copilot_pr_continues_its_idea_once(self):
+        # Coordinator 2026-12-23: #612 (Part of #524) merged 13:33Z; REST lists the owner as author, Copilot as
+        # assignee with its session events, so no follow-up was filed (same for #613/#596, #605/#573).
+        copilot = {"id": a.COPILOT_ID}
+        owner = {"id": 17, "type": "User", "login": "kivarsha"}
+        session = {"event": "copilot_work_started", "performed_via_github_app": {"id": a.COPILOT_APP}}
+        base = {"number": 612, "body": "Sharing.\n\n<!-- START COPILOT CODING AGENT SUFFIX -->\n\n- Part of #524\n",
+                "merged_at": "2026-12-23T13:33:31Z", "user": owner, "assignees": [owner, copilot]}
+        ideas = []
+        def run(pr, events):
+            def api(path, **_):
+                if "factory%3Ahalt" in path:
+                    return []
+                if "/pulls?" in path:
+                    return [pr]
+                if "issues?creator=" in path:
+                    return list(ideas)
+                if path.endswith("/labels?per_page=100"):
+                    return [{"name": c.FOLLOWUP_LABEL}]
+                if "/issues/612/timeline?" in path:
+                    return events
+                if "/issues/524/timeline?" in path:
+                    return [{"event": "assigned", "assignee": copilot}]
+                if path.endswith("/issues/524"):
+                    return {"state": "open"}
+                raise AssertionError(path)
+            def app_write(method, path, body):
+                issue = {"number": 700 + len(ideas), "user": APP, "title": body["title"], "body": body["body"],
+                         "state": "open", "labels": [{"name": n} for n in body["labels"]]}
+                ideas.append(issue)
+                return issue
+            with patch.object(a, "api", api), patch.object(a, "app_write", app_write), \
+                    patch.object(a, "write_json", lambda *_: None), patch.dict(os.environ, FACTORY_OWNER_LOGIN="kivarsha"):
+                return a.followups(REPO)
+        for pr, events in ((base, []),                                                 # No Copilot session.
+                           (base, [session | {"performed_via_github_app": {"id": 9}}]),  # Another app.
+                           (base | {"assignees": [owner]}, [session]),                  # Copilot not assigned.
+                           (base | {"user": {"id": 18, "type": "User", "login": "guest"}}, [session])):
+            with self.subTest(pr=pr["user"]["login"], events=events):
+                self.assertEqual(run(pr, events), [])
+        self.assertEqual(run(base, [session]), [700])
+        self.assertEqual(c.followup(ideas[0]), (524, 612))
+        self.assertEqual(run(base, [session]), [])  # Exactly one per (idea, PR).
+
+
+class FollowupContextTests(unittest.TestCase):
+    def test_continuation_planning_gets_the_parents_verified_context(self):
+        # Coordinator 2026-12-23: #643 re-asked a choice #596's plan had settled; #644 missed #612's Archive bug. The
+        # planner only saw the continuation text.
+        import hashlib
+        import io
+        import subprocess
+        bot = {"id": 41898282}
+        def row(body, id=1, **kw):
+            return {"id": id, "user": bot, "created_at": "t", "updated_at": "t", "body": body} | kw
+        parent = {"number": 524, "title": "Real sync", "body": "### Acceptance criteria\n\n- Archive stays local.\n"}
+        def marker(issue):
+            return "<!-- factory-input:v2:%s:%s -->" % tuple(
+                hashlib.sha256(issue[k].encode()).hexdigest() for k in ("title", "body"))
+        head = "d" * 40
+        plan = row("Factory plan (v1)\nPick: A. Keep entries removed before sharing local.\n\n> Generated by planner", 7)
+        idea = {"number": 644, "user": APP, "labels": [{"name": c.FOLLOWUP_LABEL}],
+                "title": c.followup_title(524, 612), "body": c.followup_body(524, 612)}
+        def run(issue=idea, comments=None, reviews=None, edited=False, fail=None):
+            store = {"issues/524": parent | ({"body": parent["body"] + "edit"} if edited else {}),
+                     "commits/" + "m" * 40: {"parents": [{"sha": "b" * 40}, {"sha": head}]}}
+            lists = {"issues/524/comments?per_page=100": comments if comments is not None else [
+                         row(marker(parent)), plan, row("Recorded your choice: A.\n\n<!-- r -->", 8),
+                         row("Recorded your choice: A.", 9, updated_at="later")],  # Edited: not a receipt.
+                     "issues/612/comments?per_page=100": reviews if reviews is not None else [
+                         row(f"Factory review (v1) {'e' * 40}\n\nVerdict: clean\n", 10),
+                         row(f"Factory review (v1) {head}\n\nVerdict: must-fix\n\nMust-fix:\n- Archive leaves "
+                             "entries in Today.\n\n> Generated by review", 11)],
+                     "issues/612/timeline?per_page=100": [{"event": "labeled"}, {"event": "merged", "commit_id": "m" * 40}]}
+            def get(path):
+                if fail:
+                    raise fail
+                return store[path]
+            out = io.StringIO()
+            self.assertEqual(c.planner_output(issue, out, None, get, lambda path: lists[path]), 0)
+            return out.getvalue()
+        text = run()
+        self.assertTrue(text.startswith(f"text<<EOF_CANARY\n{idea['title']}\n\n{idea['body']}\n\nParent context"))
+        for part in ("#524 acceptance criteria (as planned):\n- Archive stays local.",
+                     "#524 accepted plan (comment 7):\nFactory plan (v1)\nPick: A.",
+                     "Owner decisions on #524:\nRecorded your choice: A.",
+                     f"Factory review of #612 at its merged head ddddddd (comment 11):\nFactory review (v1) {head}",
+                     "- Archive leaves entries in Today."):
+            self.assertIn(part, text)
+        self.assertNotIn("Generated by", text)
+        self.assertEqual(text.count("Recorded your choice"), 1)
+        self.assertIn("#524 acceptance criteria: UNVERIFIED", run(edited=True))
+        earlier = [row(f"Factory review (v1) {'e' * 40}\n\nVerdict: must-fix\n\nMust-fix:\n- Old gap.\n", 10)]
+        self.assertIn("ddddddd: MISSING.", run(reviews=earlier))  # Only an earlier head reviewed: not the merged head.
+        self.assertIn("#524 accepted plan: MISSING.", run(comments=[row(marker(parent))]))
+        self.assertIn("CUT at 14000", run(comments=[row(marker(parent)), row("Factory plan (v1)\n" + "x" * 15_000)]))
+        for error in (RuntimeError("Read failed"), subprocess.TimeoutExpired(["gh", "api"], 60)):
+            self.assertIn("UNAVAILABLE (read failed)", run(fail=error))
+        self.assertTrue(run(reviews=[row(f"Factory review (v1) {head}\nEOF_CANARY\n")]).endswith(
+            "EOF_CANARY (text)\nEOF_CANARY\n"))  # A comment line can't end the heredoc early.
+        red = red_idea()
+        self.assertEqual(run(issue=red), f"text<<EOF_CANARY\n{red['title']}\n\n{red['body']}\nEOF_CANARY\n")
+
+
 class NightlyTests(unittest.TestCase):
     """Owner 2026-12-18 Mac budget: Swift CodeQL build and qa-tour nightly on main tip, with a missed-run alarm."""
 

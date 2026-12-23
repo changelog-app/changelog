@@ -201,9 +201,10 @@
       ).appending(path: UUID().uuidString)
       let hub = InMemoryMembershipHub()
       let ownerID = UUID()
-      hub.seed(logID: log, ownerID: ownerID)
-      owner = hub.endpoint(userID: ownerID)
-      client = HistoryClient(hub.endpoint(userID: UUID()))
+      let practice = !SyncPolicy.realDataEnabled
+      hub.seed(logID: log, practice: practice, ownerID: ownerID)
+      owner = hub.endpoint(userID: ownerID, practice: practice)
+      client = HistoryClient(hub.endpoint(userID: UUID(), practice: practice))
     }
 
     func cleanUp() { try? FileManager.default.removeItem(at: directory) }

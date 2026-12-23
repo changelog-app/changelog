@@ -12,8 +12,15 @@ One pure module (`scripts/factory/flow.py`) turns GitHub history into item
 facts; `flow_fetch.py` reads flags, times, titles and cause codes, never
 comment or annotation text. Two consumers:
 
-- Private org Project, pinned by number. `factory-project.yml`: hourly cron,
-  issue events + dispatch, ubuntu, job `sync` in `factory-write`. Factory App
+- Private org Project, pinned by number. `factory-project.yml`, ubuntu, job
+  `sync` in `factory-write`, one concurrency group, never on push. Event
+  update: controller's last job `project` (dispatch only, no secret) starts it
+  after a wake when a stage input moved; changed rows + linked ideas, PRs,
+  batch partners; current state. Daily full run (cron, else that job once due;
+  at most one a day) + manual dispatch: history, CI rounds, Mac minutes,
+  TestFlight. Each run
+  reads changes since the last successful run, never its trigger. Amended
+  2026-12-23 (owner choice): replaces hourly polling. Factory App
   token scoped to Actions, Issues, Pull requests read + Organization projects
   write; no `GITHUB_TOKEN` rate budget. Writes only Project items, fields,
   views. Refuses a public or renamed destination. Off unless variable
@@ -29,5 +36,6 @@ append a line.
 
 ## Consequences
 Factory App needs Organization projects write + Actions read. No controller
-behavior change. Project charts and roadmap date fields have no API and are
+decision change; controller `project` job holds `actions: write` only to
+dispatch the sync. Project charts and roadmap date fields have no API and are
 set in the UI.

@@ -131,13 +131,14 @@ def admitted(actor: str, author: str, allowed_logins: frozenset[str]) -> bool:
 
 
 def admitted_issue(actor: str, issue: dict, allowed_logins: frozenset[str], runs=None) -> bool:
-    """Allowlisted actor and author; the controller App on its exact canary or CodeQL idea; the Actions bot on an
-    Agent QA judge idea whose runs verify through `runs(id)` (judge ideas arrive only through planner recovery)."""
+    """Allowlisted actor and author; the controller App on its exact canary, CodeQL or self-fix idea (a self-fix run
+    re-read through `runs(id)` when given); the Actions bot on an Agent QA judge idea whose runs verify through
+    `runs(id)` (judge ideas arrive only through planner recovery)."""
     from .canary import ACTIONS_LOGIN, APP_LOGIN, verified
 
     author = (issue.get("user") or {}).get("login")
     if actor == author == APP_LOGIN:
-        return verified(issue)
+        return verified(issue, runs)
     if actor == author == ACTIONS_LOGIN:
         return runs is not None and verified(issue, runs)
     return admitted(actor, author, allowed_logins)
