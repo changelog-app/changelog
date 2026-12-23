@@ -56,12 +56,8 @@ struct NextFeedAccessoryFace: View {
   var body: some View {
     GeometryReader { proxy in
       let midpoint = proxy.size.width / 2
-      let largeText = typeSize >= .xLarge
-      let label: CGFloat = largeText ? 14 : 13
-      let suffix: CGFloat = largeText ? 13 : 12
-      let digits: CGFloat = hasLongDuration ? 15 : 18
       ViewThatFits(in: .horizontal) {
-        rowStack(midpoint: midpoint, label: label, digits: digits, suffix: suffix)
+        preferredRows(midpoint: midpoint, typeSize: typeSize)
         rowStack(midpoint: midpoint, label: 13, digits: 15, suffix: 12)
         rowStack(midpoint: midpoint, label: 12, digits: 12, suffix: 10)
       }
@@ -74,6 +70,12 @@ struct NextFeedAccessoryFace: View {
     .carePrivacy(.accessoryRectangular)
     .accessibilityElement(children: .ignore)
     .accessibilityLabel(accessibilitySummary)
+  }
+
+  func preferredRows(midpoint: CGFloat, typeSize: DynamicTypeSize) -> some View {
+    let largeText = typeSize >= .xLarge
+    let digits: CGFloat = hasLongDuration ? 15 : (largeText ? 16 : 18)
+    return rowStack(midpoint: midpoint, label: largeText ? 14 : 13, digits: digits, suffix: 12)
   }
 
   private var hasLongDuration: Bool {
@@ -124,7 +126,9 @@ struct NextFeedAccessoryFace: View {
       time.trimmingCharacters(in: .whitespaces), period: period.isEmpty ? nil : period)
   }
 
-  func rowStack(midpoint: CGFloat, label: CGFloat, digits: CGFloat, suffix: CGFloat) -> some View {
+  private func rowStack(
+    midpoint: CGFloat, label: CGFloat, digits: CGFloat, suffix: CGFloat
+  ) -> some View {
     VStack(alignment: .leading, spacing: 4) {
       ForEach(Array(rows.enumerated()), id: \.offset) { _, row in
         HStack(spacing: 0) {

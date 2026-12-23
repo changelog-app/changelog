@@ -102,14 +102,13 @@ struct NextFeedAccessoryFaceTests {
     let result = NextFeedAccessoryFace(
       content: snapshot([feed], interval: interval), now: date, clockFormat: clock(locale))
     #expect(result.rows.last?.value == .clock(time, period: is12Hour ? "PM" : nil))
-    let rows = result.rowStack(
-      midpoint: 80, label: xxLarge ? 14 : 13, digits: xxLarge ? 18 : 15, suffix: xxLarge ? 13 : 12
-    )
-    .fixedSize().dynamicTypeSize(xxLarge ? .xxLarge : .large)
+    let typeSize: DynamicTypeSize = xxLarge ? .xxLarge : .large
+    let rows = result.preferredRows(midpoint: 80, typeSize: typeSize)
+      .fixedSize().dynamicTypeSize(typeSize)
     let rectangle = CGSize(width: 160, height: 72)
     let size = UIHostingController(rootView: rows).sizeThatFits(in: rectangle)
-    #expect(size.width > 80 && size.width <= rectangle.width)
-    #expect(size.height > 0 && size.height <= rectangle.height)
+    #expect(size.width > 80 && size.width <= rectangle.width, "Measured size: \(size)")
+    #expect(size.height > 0 && size.height <= rectangle.height, "Measured size: \(size)")
   }
 
   @Test func pushIncludesOnlyRemainingCareKinds() {
