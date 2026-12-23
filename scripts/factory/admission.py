@@ -3,6 +3,7 @@
 from datetime import datetime, timedelta, timezone
 import json
 import os
+from pathlib import Path
 import re
 import subprocess
 import time
@@ -110,31 +111,53 @@ def closing_mismatch(n, p):
     closing references must be exactly the explicit `Fixes #N` lines; a factory-only PR closes nothing."""
     return closing_refs(n) != {f"{repo.lower()}#{int(m)}" for m in FIXES.findall(p.get("body") or "")}
 
-def partial_delivery(n, head, p):
-    """#613 (coordinator 2026-12-23): the newest critic verdict names `Part of #N` in a must-fix bullet (only part of
-    the plan shipped), yet the live PR still closes #N on merge. Trusted verdict text and live closing refs only. A
-    later head gets one re-review; the hold ends when the body stops closing #N or that review drops it. A vague
-    instruction (#605: literal `Part of #N`) holds every same-repo closer and never demotes. (held, exact, reviewed)."""
+DEVICE_CHECKS = Path(".github/factory/device-checks.json")
+
+def device_issues():
+    """Ideas whose last proof is an owner device check (ADR 0022): a merge never closes them; a passed check does."""
+    try:
+        return {int(c["issue"]) for c in json.loads(DEVICE_CHECKS.read_text(encoding="utf-8"))["checks"]}
+    except FileNotFoundError:
+        return set()
+
+def delivery_gate(n, head, p):
+    """Owner 2026-12-23 (coordinator relay): a merge closes an idea only when the newest critic verdict for this head
+    calls it `complete` (evidence per criterion; `Delivery:` section, else the legacy `Part of #N` bullet). Live
+    same-repo closing refs only. A changed head with an unconfirmed closer gets one re-review. Returns (held,
+    demotable, waiting): demotable = generated closers the App may turn into `Part of` (partial, device proof, no
+    verdict for this head); the rest (inconclusive, unlisted, vague #605) only hold. Local PRs keep critic fail-open."""
+    prefix = f"{repo.lower()}#"
+    closes = sorted(int(r[len(prefix):]) for r in closing_refs(n) if r.startswith(prefix))
+    if not closes:
+        return [], [], False
     comments = api(f"issues/{n}/comments?per_page=100", pages=True)
     verdicts = [(v[0], c["body"]) for c in comments if (v := review.verdict(c))]
-    if not verdicts:
-        return [], False, None
-    reviewed, (named, vague) = verdicts[-1][0], review.partial(verdicts[-1][1])
-    prefix = f"{repo.lower()}#"
-    closes = sorted(int(r[len(prefix):]) for r in (closing_refs(n) if named or vague else ()) if r.startswith(prefix))
-    held = [m for m in closes if m in named]
-    exact = bool(held)
-    held = held or (closes if vague else [])
-    if held and reviewed != head and head not in review.requested(comments):
-        review.request(repo, n, head, issue_write)
-    return held, exact, reviewed
+    reviewed, body = verdicts[-1] if verdicts else (None, "")
+    report = review.delivery(body)
+    if report is None:
+        named, vague = review.partial(body)
+        report = {m: "partial" if m in named else "inconclusive" if vague else "complete" for m in closes}
+    devices = device_issues()
+    held = [m for m in closes if report.get(m) != "complete" or m in devices]
+    if not verdicts and not managed(p):
+        return [m for m in held if m in devices], [], False
+    if reviewed != head and [m for m in held if m not in devices] or not verdicts:
+        asked = review.requested(comments)
+        if head not in asked:
+            review.request(repo, n, head, issue_write)
+            return closes, [], True
+        if datetime.now(timezone.utc) - asked[head] < review.WAIT and not review.failed(comments, head):
+            return closes, [], True
+        # No verdict for this head: never auto-complete; the code may still merge (critic fail-open).
+        return closes, closes, False
+    return held, [m for m in held if report.get(m) in ("partial", "device", "complete")], False
 
 SUFFIX = "<!-- START COPILOT CODING AGENT SUFFIX -->"
 CLOSER = r"(?i)\b(?:close[sd]?|fix(?:e[sd])?|resolve[sd]?)\b[ :`-]*#{}\b"
 
 def demote(n, head, numbers):
-    """#587, #613 (coordinator 2026-12-23): Copilot can't edit the closing line it generates. On a numbered partial
-    verdict for this very head, the App rewrites only those generated `- Fixes #N` suffix lines to `- Part of #N`.
+    """#587, #613 (coordinator 2026-12-23): Copilot can't edit the closing line it generates. For closers the delivery
+    gate may not complete, the App rewrites only those generated `- Fixes #N` suffix lines to `- Part of #N`.
     Never adds a closer or touches other text. Doubt (another closer in body or commits, body or head moved, not one
     suffix) changes nothing and the hold stays visible."""
     p = api(f"pulls/{n}")
@@ -161,8 +184,9 @@ def demote(n, head, numbers):
         return False
     refs = ", ".join(f"#{m}" for m in numbers)
     issue_write(f"repos/{repo}/issues/{n}/comments", "POST", {"body": (
-        f"Changed the generated closing line for {refs} to `Part of`: the factory review found only part of the plan "
-        "here, so the idea stays open and the rest becomes a follow-up idea after merge."
+        f"Changed the generated closing line for {refs} to `Part of`: the factory review didn't confirm every "
+        "acceptance criterion on this head, or a device check verifies it after a TestFlight build. The idea stays "
+        "open; anything left becomes one follow-up idea after merge."
         f"\n\n<!-- factory-closing-demoted:v1:{head}:{','.join(str(m) for m in numbers)} -->")})
     return True
 
@@ -170,9 +194,9 @@ BLOCKER = "<!-- factory-admission-blocker:v1:{}:{}:{} -->"
 STUCK = {
     # #587 (2026-12-22): Copilot can't edit the closing line it generates at the end of its description.
     "partial_delivery": "Still held: after the description round this pull request still completes {refs} on merge, "
-                        "and the factory review found only part of the plan here. Copilot can't edit the closing line "
-                        "it generates, so a person needs to change it to `Part of` with what remains, or Copilot "
-                        "finishes the plan. The factory re-checks on its next pass.",
+                        "and the factory review didn't confirm every acceptance criterion here. Copilot can't edit the "
+                        "closing line it generates, so a person needs to change it to `Part of` with what remains, or "
+                        "Copilot finishes the plan. The factory re-checks on its next pass.",
     "batch_incomplete": "Still held: after the description round the description still doesn't name {refs}, batched "
                         "into this task. Add a `Fixes` line for each finished idea or a `Part of` line with what "
                         "remains. The factory re-checks on its next pass.",
@@ -679,15 +703,21 @@ def reconcile(n):
                 # and any red CI share one Copilot round (repair). Reasons keep their order.
                 critic = managed(p) or verify(local_idea, p)
                 gate = verify(review_gate, n, head, p) if critic else None
-                partial, exact, reviewed = verify(partial_delivery, n, head, p) if critic and not gate else ([], 0, 0)
-                if partial and managed(p) and not (exact and reviewed == head and verify(demote, n, head, partial)):
-                    verify(blocker, n, head, "partial_delivery", partial)
+                partial, demotable, waiting = verify(delivery_gate, n, head, p) if critic and not gate else ([], [], 0)
+                if partial and managed(p) and not waiting:
+                    rest = [m for m in partial if m not in demotable]
+                    if demotable and not verify(demote, n, head, demotable):
+                        rest = partial
+                    if rest:
+                        verify(blocker, n, head, "partial_delivery", rest)
                 if red(checks):
                     reason = f"checks_failed:{head}:{base}"
                 elif critic and not verify(green, head, rules, checks):
                     reason = f"checks_waiting:{head}:{base}"
                 elif gate:
                     reason = f"{gate}:{head}:{base}"
+                elif waiting:
+                    reason = f"review_waiting:{head}:{base}"
                 elif partial:
                     reason = f"partial_delivery:{head}:{base}"
                 elif q["mergeQueueEntry"] is None:

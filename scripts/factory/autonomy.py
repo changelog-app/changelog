@@ -202,14 +202,21 @@ def followups(repo):
     root = f"repos/{repo}"
     if api(f"{root}/issues?labels=factory%3Ahalt&state=open&per_page=1"):
         return []
-    known = [f for row in api(f"{root}/issues?creator={quote(APP_LOGIN)}&labels={quote(FOLLOWUP_LABEL)}&state=all"
-                              "&per_page=100", paginate=True) if (f := followup(row))]
+    rows = api(f"{root}/issues?creator={quote(APP_LOGIN)}&labels={quote(FOLLOWUP_LABEL)}&state=all&per_page=100",
+               paginate=True)
+    known = [f for row in rows if (f := followup(row))]
+    busy = {f[0] for row in rows if row.get("state") == "open" and (f := followup(row))}
+    try:  # A device check closes those ideas (ADR 0022), not a follow-up.
+        devices = {int(c["issue"]) for c in json.loads(Path(".github/factory/device-checks.json").read_text())["checks"]}
+    except FileNotFoundError:
+        devices = set()
     opened = []
     for pr in api(f"{root}/pulls?state=closed&base=main&sort=updated&direction=desc&per_page=30"):
         if (pr.get("merged_at") or "") < FOLLOWUP_SINCE or (pr.get("user") or {}).get("id") != COPILOT_ID:
             continue
         for number in sorted({int(m) for m in PART_LINE.findall(pr.get("body") or "")}):
-            if (number, pr["number"]) in known or sum(k[0] == number for k in known) >= FOLLOWUP_MAX:
+            if ((number, pr["number"]) in known or number in busy or number in devices
+                    or sum(k[0] == number for k in known) >= FOLLOWUP_MAX):
                 continue
             idea = api(f"{root}/issues/{number}")
             if idea.get("state") != "open" or "pull_request" in idea or not any(
@@ -225,7 +232,12 @@ def followups(repo):
             if followup(issue) != (number, pr["number"]):
                 raise RuntimeError("Follow-up idea not verified")
             known.append((number, pr["number"]))
+            busy.add(number)
             opened.append(issue["number"])
+            # The source says what happened (coordinator 2026-12-23: report missing scope on the source).
+            write_json(f"{root}/issues/{number}/comments", "POST", {"body": (
+                f"Partly delivered in #{pr['number']}; its factory review lists what was left. The rest continues in "
+                f"#{issue['number']}.\n\n<!-- factory-followup-note:v1:{number}:{pr['number']} -->")})
     return opened
 
 

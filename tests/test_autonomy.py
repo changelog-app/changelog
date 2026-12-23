@@ -297,22 +297,36 @@ class FollowupTests(unittest.TestCase):
                 return {"state": "open"}
             raise AssertionError(path)
         def app_write(method, path, body):
-            issue = {"number": 700 + len(ideas), "user": APP, "title": body["title"], "body": body["body"],
+            issue = {"number": 700 + len(ideas), "user": APP, "title": body["title"], "body": body["body"], "state": "open",
                      "labels": [{"name": n} for n in body["labels"]]}
             ideas.append(issue)
             return issue
-        with patch.object(a, "api", api), patch.object(a, "app_write", app_write):
+        notes = []
+        with patch.object(a, "api", api), patch.object(a, "app_write", app_write), \
+                patch.object(a, "write_json", lambda path, method, body: notes.append((path, body["body"]))):
             for _ in range(2):
                 opened += a.followups(REPO)
             self.assertEqual(opened, [700])
             self.assertEqual(c.followup(ideas[0]), (596, 613))
             self.assertTrue(admitted_issue(c.APP_LOGIN, ideas[0], frozenset({"owner"})))
+            self.assertEqual(notes, [(f"repos/{REPO}/issues/596/comments", "Partly delivered in #613; its factory review "
+                                      "lists what was left. The rest continues in #700.\n\n"
+                                      "<!-- factory-followup-note:v1:596:613 -->")])
             pulls.append(pr(616, "- Part of #596"))
+            self.assertEqual(a.followups(REPO), [])  # #700 still open: never a duplicate of work in flight.
+            ideas[0]["state"] = "closed"
             pulls.append(pr(617, "- Part of #596"))
-            self.assertEqual(a.followups(REPO), [701])  # At most two per idea.
+            self.assertEqual(a.followups(REPO), [701])
+            ideas[1]["state"] = "closed"
+            self.assertEqual(a.followups(REPO), [])  # At most two per idea.
+            first = ideas[0]
+            ideas.clear()
+            device = type("P", (), {"read_text": lambda self: '{"checks": [{"issue": 596}]}'})()
+            with patch.object(a, "Path", lambda _: device):
+                self.assertEqual(a.followups(REPO), [])  # Its device check closes it (ADR 0022).
         for spoof in ({"user": {"id": 1, "login": "x", "type": "User"}}, {"labels": []},
-                      {"body": ideas[0]["body"] + "\nextra"}, {"title": "Finish #596"}):
-            self.assertIsNone(c.followup(ideas[0] | spoof), spoof)
+                      {"body": first["body"] + "\nextra"}, {"title": "Finish #596"}):
+            self.assertIsNone(c.followup(first | spoof), spoof)
 
 
 class NightlyTests(unittest.TestCase):

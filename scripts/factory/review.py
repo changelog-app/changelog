@@ -43,6 +43,22 @@ def bot(c):
     return (c.get("user") or {}).get("id") == BOT_ID and c["created_at"] == c["updated_at"]
 
 
+DELIVERY = re.compile(r"\nDelivery:\n+((?:- #[1-9]\d*: (?:complete|partial|inconclusive|device)[ \t]*(?:\n|$))+)")
+
+
+def delivery(body):
+    """{issue: complete|partial|inconclusive|device} from a verdict's Delivery section (coordinator 2026-12-23: closure
+    needs evidence per criterion), else None: no section, or one issue given two different states."""
+    section = DELIVERY.search(body or "")
+    if not section:
+        return None
+    found = {}
+    for number, status in re.findall(r"- #([1-9]\d*): (\w+)", section[1]):
+        if found.setdefault(int(number), status) != status:
+            return None
+    return found
+
+
 def partial(body):
     """(issues, vague) a verdict's Must-fix bullets say this PR only partly delivers, never Nits or other text.
     Issues: `Part of #596`. Vague: a backticked `Part of` without a real number (#605: literal `Part of #N`)."""
@@ -139,7 +155,28 @@ def screenshot_status(repo, n, head, success=True):
     return "pending" if pending else None
 
 
-LINKS = re.compile(r"(?im)^\s*(?:- )?(?:fix(?:es|ed)?|clos(?:e|es|ed)|resolv(?:e|es|ed)) +#([1-9]\d*)[. \t]*$")
+LINKS = re.compile(r"(?im)^\s*(?:- )?(?:fix(?:es|ed)?|clos(?:e|es|ed)|resolv(?:e|es|ed)|part of) +#([1-9]\d*)[. \t]*$")
+BATCHED = "Batched into #{}'s Copilot task (factory).\n\n<!-- factory-batch:v1:{} -->"
+
+
+def partners(repo, hosts):
+    """Open planned ideas batched into these hosts (owner marker) the description doesn't name: the critic judges their
+    delivery too (#602 named only its host #572)."""
+    found = []
+    for host in hosts:
+        for event in api(f"repos/{repo}/issues/{host}/timeline?per_page=100", paginate=True):
+            source = (event.get("source") or {}).get("issue") or {}
+            number = source.get("number")
+            if (event.get("event") != "cross-referenced" or "pull_request" in source or source.get("state") != "open"
+                    or (source.get("repository") or {}).get("full_name", "").lower() != repo.lower()
+                    or type(number) is not int or number in hosts or number in found
+                    or "plan:posted" not in {label["name"] for label in source.get("labels", [])}):
+                continue
+            if any(is_owner(c.get("user") or {}) and c["created_at"] == c["updated_at"]
+                   and c["body"] == BATCHED.format(host, host)
+                   for c in api(f"repos/{repo}/issues/{number}/comments?per_page=100", paginate=True)):
+                found.append(number)
+    return found
 
 
 def design_shots(repo, body):
@@ -303,7 +340,8 @@ def collect():
         text = design.judge_context(repo, n, head, out, FIDELITY_DIR, Path(__file__).resolve().parents[2])
         (out / "index.txt").write_text("design judge\n", encoding="utf-8")
         return outputs(context=text, diff_1="", diff_2="", design="true", partial="false", screenshots_url="")
-    links = LINKS.findall(pr["body"] or "")
+    links = [int(m) for m in LINKS.findall(pr["body"] or "")]
+    links += partners(repo, list(dict.fromkeys(links)))[:max(0, 3 - len(set(links)))]
     found, decisions = [], []
     # A batch (coordinator 2026-12-16) closes up to 3 ideas; the critic checks every plan, delivery per issue.
     for link in dict.fromkeys(links) if len(set(links)) <= 3 else ():
@@ -358,8 +396,11 @@ def collect():
 
 
 def valid(body, head):
-    """`Factory review (v1) <head>`, `Verdict:`, Must-fix and Nits; verdict agrees with must-fix bullets."""
+    """`Factory review (v1) <head>`, `Verdict:`, Must-fix, Nits and Delivery (one state per issue); verdict agrees
+    with must-fix bullets. Without Delivery the merge could not tell what it completes (coordinator 2026-12-23)."""
     found = VERDICT.findall(body)
+    if delivery(body) is None:
+        return False
     # gh-aw re-renders markdown: blank line between each label and its bullets.
     sections = re.match(rf"Factory review \(v1\) {head}\n+Verdict: (clean|must-fix)\n+Must-fix:\n+((?:- [^\n]+\n)+)"
                         r"\n*Nits:\n+((?:- [^\n]+(?:\n|$))+)", body)
