@@ -40,22 +40,51 @@ struct CareWidgetRedactionTests {
     }
   }
 
-  /// Review 8002672856: equal pixels can hide a wrong intent. The placeholder lost the Stop of a
-  /// pump Small had no slot for and of a key the user hid. Each running timer keeps exactly its own
-  /// Stop, whatever else runs; idle keys only start.
+  private static let choices = [
+    LogButtonPreferences(), LogButtonPreferences(hidden: [.pump]),
+    LogButtonPreferences(hidden: [.nursing, .pump]),
+    LogButtonPreferences(order: [.pump, .diaper, .bottle, .nursing]),
+  ]
+  private static let states = [(false, false), (true, false), (false, true), (true, true)]
+
+  /// Owner decision on #626 (comment 8007997333): while details are hidden, the chosen idle keys
+  /// in order whatever runs. A chosen timer key controls its own timer: Stop only while it runs,
+  /// never a second Start. An omitted timer has no key; it stops in the app. Pixels can't show
+  /// intents.
   @Test(arguments: [true, false])
-  func quickLogPlaceholderKeepsEveryRunningStop(small: Bool) {
-    for preferences in [LogButtonPreferences(), LogButtonPreferences(hidden: [.nursing, .pump])] {
-      let tiles = QuickLogWidgetLayout.redacted(preferences: preferences, small: small).rows
-      for (nursing, pumping) in [(false, false), (true, false), (false, true), (true, true)] {
-        let stops = tiles.joined().compactMap {
-          QuickLogFace.action($0, nursing: nursing, pumping: pumping)
-        }.filter { $0 == .stopNursing || $0 == .stopPumping }
-        let expected: [QuickLogAction] =
-          (nursing ? [.stopNursing] : []) + (pumping ? [.stopPumping] : [])
-        #expect(Set(stops) == Set(expected) && stops.count == expected.count, "\(preferences)")
+  func quickLogPlaceholderKeepsChosenKeysAndTheirOwnIntents(small: Bool) {
+    for preferences in Self.choices {
+      let idle = QuickLogFace.layout(
+        preferences, small: small, nursing: false, pumping: false, hidden: false)
+      for (nursing, pumping) in Self.states {
+        let rows = QuickLogFace.layout(
+          preferences, small: small, nursing: nursing, pumping: pumping, hidden: true)
+        #expect(rows == idle, "\(preferences) \(nursing) \(pumping)")
+        let tiles = rows.joined()
+        let actions = tiles.map { QuickLogFace.action($0, nursing: nursing, pumping: pumping) }
+        #expect(actions.contains(.stopNursing) == (nursing && tiles.contains(.nursing)))
+        #expect(actions.contains(.stopPumping) == (pumping && tiles.contains(.pump)))
+        #expect(!(nursing && actions.contains(.startNursing)))
+        #expect(!(pumping && actions.contains(.startPumping)))
       }
     }
+    // Default Small with a pump running: Dirty keeps its slot; Pump stops in the app.
+    let pumpRunning = QuickLogFace.layout(
+      LogButtonPreferences(), small: true, nursing: false, pumping: true, hidden: true)
+    #expect(pumpRunning == [[.nursing, .bottle], [.wet, .dirty]] || !small)
+  }
+
+  /// VoiceOver while hidden: a timer key says only its kind, the same idle or running.
+  @Test func quickLogPlaceholderSpeechHidesTimerState() {
+    let pairs: [(QuickLogAction, QuickLogAction)] = [
+      (.startNursing, .stopNursing), (.startPumping, .stopPumping),
+    ]
+    for (start, stop) in pairs {
+      let name = QuickLogFace.hiddenName(start)
+      #expect(name != nil && name == QuickLogFace.hiddenName(stop))
+      #expect(!(name ?? "").contains("Start") && !(name ?? "").contains("Stop"))
+    }
+    #expect(QuickLogFace.hiddenName(.wet) == nil && QuickLogFace.hiddenName(nil) == nil)
   }
 
   @Test func careTimesPlaceholderHidesRunningFeed() throws {

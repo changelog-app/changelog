@@ -24,6 +24,7 @@ extension ShippedFlowsTests {
         try tour.require(face)
         let labels = face.buttons.allElementsBoundByIndex.map(\.label)
         try tour.check(!labels.contains { $0.contains("minutes") }, "Elapsed time must be hidden")
+        try tour.check(!labels.contains { $0.contains("Stop") }, "Running timers must stay hidden")
       }
       try tour.check(!tour.element("widgetDayLine").exists, "Day line speech must be hidden")
       tour.note = "Check that Small and Medium hide elapsed times and care marks."

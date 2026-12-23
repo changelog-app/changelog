@@ -27,14 +27,8 @@ struct QuickLogFace: View {
   private var hidden: Bool { redaction.contains(.privacy) }
 
   var body: some View {
-    // #626: a privacy placeholder never shows a running timer by tile, fill or label shape, yet
-    // keeps both timer keys so a running one still stops (review 8002672856).
-    let rows =
-      hidden
-      ? QuickLogWidgetLayout.redacted(preferences: preferences, small: small).rows
-      : QuickLogWidgetLayout(
-        preferences: preferences, small: small, nursing: nursing != nil, pumping: pumping != nil
-      ).rows
+    let rows = Self.layout(
+      preferences, small: small, nursing: nursing != nil, pumping: pumping != nil, hidden: hidden)
     VStack(alignment: .leading, spacing: 0) {
       if small {
         if opensApp {
@@ -180,6 +174,18 @@ struct QuickLogFace: View {
 }
 
 extension QuickLogFace {
+  /// Owner decision on #626 (comment 8007997333): while iOS hides details, the chosen idle keys in
+  /// their usual order. Never add an omitted timer or displace a key; an omitted timer stops in the
+  /// app. Normal layouts keep running keys first.
+  static func layout(
+    _ preferences: LogButtonPreferences, small: Bool, nursing: Bool, pumping: Bool, hidden: Bool
+  ) -> [[QuickLogWidgetLayout.Tile]] {
+    QuickLogWidgetLayout(
+      preferences: preferences, small: small, nursing: nursing && !hidden,
+      pumping: pumping && !hidden
+    ).rows
+  }
+
   /// The intent a key runs. It follows the real timers, also when the placeholder draws them idle.
   static func action(
     _ tile: QuickLogWidgetLayout.Tile, nursing: Bool, pumping: Bool
@@ -193,6 +199,15 @@ extension QuickLogFace {
     }
   }
 
+  /// VoiceOver name of a timer key while details are hidden: its kind only, never start, stop or time.
+  static func hiddenName(_ action: QuickLogAction?) -> String? {
+    switch action {
+    case .startNursing, .stopNursing: "Nursing"
+    case .startPumping, .stopPumping: "Pump"
+    default: nil
+    }
+  }
+
   private func action(_ tile: QuickLogWidgetLayout.Tile) -> QuickLogAction? {
     Self.action(tile, nursing: nursing != nil, pumping: pumping != nil)
   }
@@ -200,12 +215,8 @@ extension QuickLogFace {
   private func buttonName(
     _ title: String, action: QuickLogAction?, speech: String, start: Date?
   ) -> String {
-    if hidden {
-      switch action {
-      case .startNursing, .stopNursing: return "Nursing"
-      case .startPumping, .stopPumping: return "Pump"
-      default: break
-      }
+    if hidden, let neutral = Self.hiddenName(action) {
+      return opensApp ? "Open Changelog, \(neutral)" : neutral
     }
     if opensApp { return "Open Changelog, \(title)" }
     guard let start else { return speech }

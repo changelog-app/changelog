@@ -86,21 +86,4 @@ struct QuickLogPreferencesTests {
       #expect(layout.rows == [[.nursing, .bottle], [.wet, .pump]])
     }
   }
-
-  /// Review 8002672856: a running pump left the redacted Small face (Dirty took its slot) and a
-  /// user-hidden one left Medium, so its Stop was gone.
-  @Test func redactedLayoutKeepsBothTimerKeysWhateverRuns() {
-    let custom = LogButtonPreferences(order: [.pump, .diaper, .bottle, .nursing])
-    let hidden = LogButtonPreferences(hidden: [.nursing, .pump])
-    for preferences in [LogButtonPreferences(), hidden, custom] {
-      for small in [true, false] {
-        let rows = QuickLogWidgetLayout.redacted(preferences: preferences, small: small).rows
-        #expect(rows.joined().contains(.nursing) && rows.joined().contains(.pump))
-        #expect(rows.joined().count == Set(rows.joined()).count)
-      }
-    }
-    #expect(
-      QuickLogWidgetLayout.redacted(preferences: LogButtonPreferences(), small: true).rows
-        == [[.nursing, .bottle], [.wet, .pump]])
-  }
 }

@@ -57,6 +57,8 @@ These rules fix the floating content and uneven gaps in the shipped widgets.
 | `chipGap` | 10 | Head chip to its text |
 | `flexMin` | 8 (small, medium), 12 (large) | Minimum for each flexible gap between blocks |
 | `groupGap` | 16 | Feed group to diaper group (minimum; the diaper group is trailing-aligned) |
+| `titleGap` | 8 | Large "Last 12 hours" title to its day line (fixed) |
+| `counter.stripPadding` | 8 | Large totals strip, top and bottom (fixed) |
 | `buttonGap` | 8 | Quick log buttons |
 
 - **Baselines:** the feed and diaper heads use the same chip, hero and detail sizes, so their baselines line up. Value and unit share a baseline (`HStack(alignment: .firstTextBaseline)`).
@@ -420,10 +422,10 @@ Add them with the implementation: `tests/test_pebble_tokens.py` requires the `co
     }
   },
   "widget": {
-    "gap": { "tight": 3, "chipGap": 10, "flexMinSmallMedium": 8, "flexMinLarge": 12, "groupGap": 16, "buttonGap": 8 },
+    "gap": { "tight": 3, "chipGap": 10, "flexMinSmallMedium": 8, "flexMinLarge": 12, "groupGap": 16, "titleGap": 8, "buttonGap": 8 },
     "headChip": { "small": 28, "medium": 32, "large": 40 },
     "hero": { "small": 28, "medium": 24, "large": 26, "unitScale": 0.5, "unitSpaceEm": 0.5 },
-    "counter": { "chip": 26, "gap": 7, "columnGap": 4, "number": 19 },
+    "counter": { "chip": 26, "gap": 7, "columnGap": 4, "number": 19, "stripPadding": 8 },
     "quickLog": { "smallTile": 62, "smallRadius": 18, "smallGlyph": 24, "mediumHeight": 40, "mediumRadius": 20, "mediumGlyph": 20, "statusHeight": 26 },
     "dynamicTypeCap": "xxLarge"
   },
