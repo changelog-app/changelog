@@ -1301,7 +1301,6 @@ jobs:
           EVENT: ${{ github.event_name }}
           SWEEP: ${{ needs.wake.outputs.sweep }}
           FACTORY_OWNER_LOGIN: ${{ vars.FACTORY_OWNER_LOGIN || 'kivarsha' }}
-          FACTORY_PROJECT_SYNC: ${{ vars.FACTORY_PROJECT_SYNC }}
         run: python3 -m scripts.factory.autonomy daily
 
   flakes:
@@ -1322,3 +1321,23 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
         run: python3 -m scripts.factory.flakes
+
+  project:
+    # ADR 0021: after this wake's jobs, one Project sync when a stage input changed (or the daily full run is due).
+    # Dispatch only: the Project credential stays in factory-project.yml. Bounds and dedupe: scripts/factory/project_wake.py.
+    needs: [wake, assign, enable, dependabot, stop, plan-retry, repair, decisions, design, design-relay, autonomy]
+    if: >-
+      !cancelled() && needs.wake.result == 'success' && needs.wake.outputs.proceed == 'true' &&
+      github.ref == 'refs/heads/main' && vars.FACTORY_PROJECT_SYNC == 'on'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 3
+    # actions: write = dispatch factory-project.yml; issues and PR reads = which stage inputs changed.
+    permissions: {actions: write, contents: read, issues: read, pull-requests: read}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with: {ref: main, persist-credentials: false}
+      - env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          FACTORY_PROJECT_SYNC: ${{ vars.FACTORY_PROJECT_SYNC }}
+        run: python3 -m scripts.factory.project_wake

@@ -211,13 +211,14 @@ Controller separates credentials by job. `assign`, `repair` and
 judge pick) before it assigns the designer or posts `@copilot` (ADR 0020).
 Judge pick only chooses among the round's variants; an injected round can
 steer the pick, never skip the build critic, CI or admission. `design`
-(no secret) holds `actions: write` only to dispatch the judge. Only `enable`,
+(no secret) holds `actions: write` only to dispatch the judge; `project`
+(no secret) only to dispatch `factory-project.yml`. Only `enable`,
 `autonomy` and `privacy-revert` mint App tokens using
 `FACTORY_APP_PRIVATE_KEY` in `factory-write`. None executes PR-head code.
 Merger gets no assignment token and skips PR writes if minting fails.
 `factory-project.yml` `sync` mints one too (ADR 0021): Actions, Issues and
 Pull requests read, Organization projects write. Runs `main` code on
-schedule, issue events or dispatch, writes only Project items, fields and views; values
+schedule or dispatch, writes only Project items, fields and views; values
 are dates, numbers, option IDs and digit text, validated before write.
 
 Owner PAT identity can wake Copilot; permissions exceed comment creation.
