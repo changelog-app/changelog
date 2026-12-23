@@ -1294,6 +1294,7 @@ jobs:
           EVENT: ${{ github.event_name }}
           SWEEP: ${{ needs.wake.outputs.sweep }}
           FACTORY_OWNER_LOGIN: ${{ vars.FACTORY_OWNER_LOGIN || 'kivarsha' }}
+          FACTORY_PROJECT_SYNC: ${{ vars.FACTORY_PROJECT_SYNC }}
         run: python3 -m scripts.factory.autonomy daily
 
   flakes:
