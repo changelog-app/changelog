@@ -28,3 +28,4 @@ For a new ADR, take the next number, name the file `NNNN-short-slug.md`, and add
 - [0020](0020-factory-designer.md): Factory designer
 - [0021](0021-factory-flow.md): Factory flow: Project and local dashboard
 - [0022](0022-owner-device-checks.md): Owner device checks
+- [0024](0024-factory-self-fix.md): Factory self-fix pilot

@@ -174,9 +174,76 @@ def device_fail(issue):
     return int(number), int(build)
 
 
+# Self-fix pilot (owner-approved plan 2026-12-23, ADR 0024): `scripts.factory.selffix` files these.
+FIX_LABEL = "factory:self-fix"
+FIX_PATH, FIX_NAME = r"[A-Za-z0-9_][A-Za-z0-9/_.+-]{0,149}", r"[A-Za-z_][A-Za-z0-9_.]{0,99}"
+FIX = re.compile(rf"<!-- factory-self-fix:v1:(script|test):({FIX_PATH}):({FIX_NAME}):([A-Za-z0-9_]{{1,60}}):"
+                 rf"([1-9]\d{{0,15}}):([a-f0-9]{{40}}):([a-z0-9-]{{1,60}}(?:,[a-z0-9-]{{1,60}}){{0,9}}) -->\Z")
+FIX_WORKFLOWS = {"script": ".github/workflows/factory-controller.yml", "test": ".github/workflows/ci.yml"}
+
+
+def fix_files(kind, path):
+    """Files a self-fix PR may change: the crashing script and its test, or the failing test's UI test target."""
+    if kind == "script":
+        return [path, f"tests/test_{path.rsplit('/', 1)[-1]}"]
+    return [path.split("/", 1)[0] + "/"]
+
+
+def fix_title(kind, path, name, detail):
+    if kind == "script":
+        return f"Fix factory crash: {detail} in {name} ({path})"
+    return f"Fix test failing on unrelated pull requests: {name} ({path})"
+
+
+def fix_body(kind, path, name, detail, run, head, affected):
+    if kind == "script":
+        problem = (f"Factory controller job {', '.join(f'`{job}`' for job in affected)} on `main` failed 3 or more "
+                   f"times in 6 h with `{detail}` raised in `{name}` (`{path}`). Newest: run {run} at `{head}`.")
+        outcome = f"`{name}` handles what run {run} hit; the job passes again."
+    else:
+        problem = (f"`{path}:{detail}` (`{name}`) failed on {' and '.join(f'#{n}' for n in affected)} at their "
+                   f"current heads. None of them changed `{path}`, and factory diagnosis found no fix. "
+                   f"Newest: run {run} at `{head}`.")
+        outcome = f"`{name}` passes on pull requests that don't change what it tests."
+    return "\n\n".join([
+        "### Problem", problem, "### Desired outcome", outcome,
+        "### Acceptance criteria",
+        f"- Reproduce the failure from run {run} in a test and fix its cause. Never skip, disable or loosen a test, "
+        "assertion, check or timeout.\n"
+        f"- Change only {', '.join(f'`{f}`' for f in fix_files(kind, path))}. Nothing under `.github/`; no "
+        "credentials, permissions, triggers or privacy controls.",
+        "### Sensitive areas", "\n".join(f"- [ ] {area}" for area in SENSITIVE),
+        f"<!-- factory-self-fix:v1:{kind}:{path}:{name}:{detail}:{run}:{head}:{','.join(map(str, affected))} -->",
+    ])
+
+
+def self_fix(issue, runs=None):
+    """(kind, path, name) of a verified controller-opened self-fix idea, else None. With `runs(id)`, its run must
+    still read as a failed `main` or pull request run of the cited workflow at the cited head."""
+    match = FIX.search(issue.get("body") or "") if isinstance(issue, dict) else None
+    user = issue.get("user") or {} if match else {}
+    if (not match or "pull_request" in issue or ".." in match[2]
+            or (user.get("id"), user.get("login"), user.get("type")) != (APP_ID, APP_LOGIN, "Bot")
+            or FIX_LABEL not in {label.get("name") for label in issue.get("labels") or []}):
+        return None
+    kind, path, name, detail, run, head, affected = match.groups()
+    affected = affected.split(",") if kind == "script" else [int(n) for n in affected.split(",") if n.isdigit()]
+    if (kind == "test" and (len(affected) < 2 or not detail.isdigit())
+            or (issue.get("title"), issue.get("body")) != (fix_title(kind, path, name, detail),
+                                                           fix_body(kind, path, name, detail, run, head, affected))):
+        return None
+    if runs is not None:
+        found = runs(run) or {}
+        if (found.get("path"), found.get("head_sha"), found.get("conclusion")) != (FIX_WORKFLOWS[kind], head, "failure"):
+            return None
+    return kind, path, name
+
+
 def verified(issue, runs=None):
     if any(check(issue) is not None for check in (finding, main_red, device_fail)):
         return True
+    if self_fix(issue) is not None:
+        return runs is None or self_fix(issue, runs) is not None
     return runs is not None and qa_finding(issue, runs) is not None
 
 

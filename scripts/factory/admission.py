@@ -10,7 +10,7 @@ from urllib.parse import quote
 
 from scripts import ci_paths
 
-from . import design, review
+from . import design, review, selffix
 from .owner_identity import is_owner
 from .watchdog import newest
 
@@ -160,6 +160,16 @@ STUCK = {
                         "into this task. Add a `Fixes` line for each finished idea or a `Part of` line with what "
                         "remains. The factory re-checks on its next pass.",
 }
+
+def scope_note(n, head):
+    """One note per head on a self-fix PR held for files outside its idea's list (ADR 0024); nothing releases it but
+    a head inside the list."""
+    marker = selffix.SCOPE.format(head)
+    if not any((c.get("user") or {}).get("id") == 41898282 and marker in (c["body"] or "")
+               for c in api(f"issues/{n}/comments?per_page=100", pages=True)):
+        issue_write(f"repos/{repo}/issues/{n}/comments", "POST", {"body": (
+            f"Held at `{head[:7]}`: this self-fix changes files outside its idea's list. Keep the change inside "
+            f"that list, or a person takes it over.\n\n{marker}")})
 
 def blocker(n, head, code, numbers):
     """Admission's last builder-fixable blocker, once per head and code: repair turns it into one body-only
@@ -658,6 +668,10 @@ def reconcile(n):
             elif held := verify(design.gate, api, p):
                 # Owner 2026-12-21 (ADR 0020): a designer docs PR waits for the owner's approval and the finalize push.
                 reason = f"{held}:{head}:{base}"
+            elif held := verify(selffix.scope, api, p):
+                # Owner-approved plan 2026-12-23 (ADR 0024): a self-fix PR stays inside its idea's files.
+                reason = f"{held}:{head}:{base}"
+                verify(scope_note, n, head)
             elif draft and not managed(p) or managed(p) and not verify(finished, n, p):
                 reason = f"session_waiting:{head}:{base}"
             else:
@@ -737,7 +751,7 @@ def public_reason(row, reason):
     codes = [f"{code}:{head}:{base}" for code in ("checks_failed", "checks_waiting", "session_waiting",
                                                   "review_waiting", "review_fix", "closing_mismatch",
                                                   "batch_incomplete", "partial_delivery", "design_open",
-                                                  "design_scope")]
+                                                  "design_scope", "self_fix_scope")]
     return reason if reason in codes else "stale_revision"
 
 

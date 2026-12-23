@@ -14,11 +14,11 @@ from urllib.parse import quote
 
 from .canary import (APP_LOGIN, CODEQL, FILE, FINDING_LABEL, JOBS, NOTE, RULE, UNBLOCKER, finding, finding_body,
                      finding_title, main_red, red_body, red_title)
-from . import device_test, guardrail_report
+from . import device_test, guardrail_report, selffix
 from .. import ci_paths
 from . import qa_judge
 from .owner_identity import is_owner
-from .watchdog import BOT_ID, LOG, api, timestamp, write_json
+from .watchdog import BOT_ID, LOG, api, read, timestamp, write_json
 
 # Owner 2026-12-22: #147 Factory status retired; lines go to the bot log (LOG, #84). The owner's daily heartbeat
 # Automation still edits its comment on closed #147 (owner decision 2026-12-13, option A): wake only.
@@ -427,6 +427,11 @@ def main(argv):
             print(f"Full suite dispatched at: {dispatch_full(repo, now)}")
     except ERRORS:
         print("::warning::Full suite dispatch skipped.")
+    try:
+        if os.environ.get("SWEEP") == "true":
+            print(f"Self-fix idea: {selffix.sweep(repo, now, api, lambda path: read('--allow-escape-sequences', path), app_write)}")
+    except ERRORS:
+        print("::warning::Self-fix check skipped.")
     try:
         if os.environ.get("SWEEP") == "true":
             print(f"Agent QA dispatched at: {dispatch_agent_qa(repo, now)}")
