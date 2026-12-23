@@ -55,15 +55,26 @@ extension WidgetScreenshotTests {
     }
   }
 
+  /// Editor row `Button N` (iOS 27): a cell with the slot title and one button showing its value, so match the
+  /// exact title, not the value, which changes after each choice.
   private func slot(_ position: Int, on springboard: XCUIApplication) -> XCUIElement {
-    springboard.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", "Button \(position)"))
-      .firstMatch
+    springboard.cells.containing(title(position)).buttons.firstMatch
+  }
+
+  private func title(_ position: Int) -> NSPredicate {
+    NSPredicate(
+      format: "elementType == %lu AND label == %@", XCUIElement.ElementType.staticText.rawValue,
+      "Button \(position)")
   }
 
   private func chooseSlot(
     _ position: Int, _ choice: String, on springboard: XCUIApplication
   ) throws {
     let field = slot(position, on: springboard)
+    // The medium editor's fifth row can sit below the sheet's fold.
+    for _ in 0..<2 where field.waitForExistence(timeout: 10) && !field.isHittable {
+      springboard.scrollViews.containing(title(1)).firstMatch.swipeUp()
+    }
     try requireVisible(field, "Button \(position)", on: springboard, family: "editor")
     field.tap()
     try tap(choice, on: springboard, family: "editor")
