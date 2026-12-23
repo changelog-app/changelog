@@ -19,6 +19,7 @@
     "App/RadialSavedBanner.swift",
     "App/RunningFeedAccessory.swift",
     "App/PumpStopSheet.swift",
+    "App/RadialSlot.swift",
     "App/RadialSlotControl.swift",
     "App/SlotFace.swift",
     "Packages/Core/Sources/Core/BottleAmountRing.swift",

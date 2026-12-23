@@ -50,7 +50,7 @@ struct RadialSlotControl: View {
     let canHold = ready && radial != nil && !voiceOver && !switchControl
     let actions =
       radial != nil && ready
-      ? slot.accessibleChoices(choices, store: store, times: times) : []
+      ? slot.accessibleChoices(choices, store: store, times: times, now: RadialSlot.now) : []
     Group {
       if face.stop {
         face.modifier(PebblePressSurface(stop: true, pressed: pressed))
@@ -147,7 +147,7 @@ private struct RadialMenuControl: UIViewRepresentable {
     button.accessibilityIdentifier = id
     button.accessibilityCustomActions = actions.map { option in
       UIAccessibilityCustomAction(name: option.title) { (_: UIAccessibilityCustomAction) -> Bool in
-        option.save(to: store)
+        option.save(to: store, now: RadialSlot.now)
         return true
       }
     }

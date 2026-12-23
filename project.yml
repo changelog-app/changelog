@@ -137,6 +137,7 @@ targets:
       - App/QuickLogStore+Commit.swift
       - App/QuickLogStore+Estimate.swift
       - App/QuickLogStore+Loading.swift
+      - App/RadialSlot.swift
       - App/SettingsPreferences.swift
       - App/SettingsSyncSetup.swift
       - App/SheetVolume.swift

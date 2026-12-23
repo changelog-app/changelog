@@ -43,7 +43,7 @@ struct RadialQuickLogTests {
     #expect(capped.map(\.label) == ["15.5", "16", "More"])
     #expect(capped.map(\.lastUsed) == [false, true, false])
     #expect(capped.last?.limit == "Maximum is 16 fl oz")
-    let actions = slot.accessibleChoices(capped, store: store, times: [15])
+    let actions = slot.accessibleChoices(capped, store: store, times: [15], now: now + 60)
     #expect(actions.count == 4)
     #expect(actions.map(\.title).contains("Log 15.5 fluid ounces, formula, 15 minutes ago"))
 
