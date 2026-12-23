@@ -6,7 +6,7 @@ import re
 import subprocess
 from pathlib import Path
 
-from .owner_identity import owner_id, owner_login
+from .owner_identity import owner_id
 
 
 BOT, COPILOT = 41898282, 198982749
@@ -69,7 +69,7 @@ def marker(sha):
 
 
 def card_body(sha):
-    return (f"@{owner_login()} Should Copilot review and merge this Firebase major upgrade?\n\n"
+    return ("Should Copilot review and merge this Firebase major upgrade?\n\n"
             "A major Firebase SDK version can change how the app talks to Firebase services, so it waits for you "
             "(your earlier rule). Yes: Copilot reads the release notes, fixes any breakage and it merges once the "
             "required checks pass. No: the PR stays open and on hold.\n\n"

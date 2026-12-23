@@ -95,7 +95,7 @@ with what changed. A judge from another model family picks one against the
 approved design direction and anything you've said on the idea, posts its
 pick and reason there, and the designer finishes the design.
 
-You're mentioned, and the idea gets the `needs:decision` label, only when the
+The idea gets the `needs:decision` label only when the
 idea sets a new visual direction, every variant would undo an approved
 design, or the judge couldn't pick. Then reply `approved 2` (just `approved`
 if the round has one variant) or add the `design:approved` label.
@@ -109,11 +109,12 @@ document is finished, the docs PR merges and planning starts.
 ## What the factory tells you
 
 There's no status issue to watch any more (Factory status, #147, closed on
-2026-12-22). The factory mentions you only on the issue or pull request that
-needs you, and adds the red `needs:decision` label: questions on ideas,
+2026-12-22). The factory asks on the issue or pull request that needs you and
+adds the red `needs:decision` label, without mentioning you: questions on ideas,
 privacy alerts on the revert pull request, Firebase upgrades on their pull
 request, design picks the judge can't make on the idea, and a reminder issue two weeks before the
-assignment token expires. If work stops moving for four hours, the factory
+assignment token expires. An ask still unanswered after a day gets one mention
+from the factory on that item, never more. If work stops moving for four hours, the factory
 leaves a note on that issue or pull request without mentioning you. Its own
 logs and the weekly digest go to the closed #84 issue, which you can ignore.
 
@@ -143,8 +144,9 @@ health wording, losing people's data, weaker tests, undoing an earlier
 decision of yours, or a new product direction. It decides everything else,
 design included, and notes each call as "Decided by factory" in the plan.
 
-When it does need you, it comments on the idea, mentions you and adds the red
-`needs:decision` label. The comment opens with the question, then a few lines
+When it does need you, it comments on the idea and adds the red
+`needs:decision` label. It mentions you there only if a day passes without an
+answer. The comment opens with the question, then a few lines
 on what is being built and what each option changes for people, then the
 options with their tradeoffs and a recommendation.
 [Everything waiting on you](https://github.com/changelog-app/changelog/issues?q=is%3Aopen+label%3Aneeds%3Adecision)
@@ -189,8 +191,7 @@ rounds and minutes per PR, the share of Mac time spent on red rounds, time
 from ready to merge, and Copilot sessions.
 
 The first assignment token expires on 2027-01-11. Two weeks before the
-recorded date, the factory opens an issue that mentions you and carries
-`needs:decision`. After each renewal, replace the secret in `factory-assign` and
+recorded date, the factory opens an issue that carries `needs:decision`. After each renewal, replace the secret in `factory-assign` and
 set `FACTORY_ASSIGNMENT_TOKEN_EXPIRES_ON` to the next expiry
 (`YYYY-MM-DD`), then close the reminder issue. Only the date goes in this
 variable, the reminder and the digest.
@@ -232,8 +233,8 @@ neither requeue nor nudge that head.
 Every push to `main` is checked against the denylist, and every pushed
 commit must use a GitHub noreply address for author and committer. If
 either check fails, the controller opens a revert PR labeled `factory:halt`
-and `factory:privacy`, then mentions you on that pull request with "privacy
-check failed", without showing what matched. Review the revert, merge it yourself, then clear the
+and `factory:privacy`, labels it `needs:decision` and comments "privacy check
+failed" there, without showing what matched; a day without an answer brings one mention. Review the revert, merge it yourself, then clear the
 halt. Keep `FACTORY_PRIVACY_DENYLIST` in the `factory` environment secrets,
 and never show, print, commit or send its value. The old
 `factory:trusted-state-…` label on
