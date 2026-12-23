@@ -609,8 +609,8 @@ then one notice (PR, or bot log for main); never a round or stall (coordinator 2
 only a release job (`testflight`, `qa-tour`, `build`) starved beside a real
 failure (coordinator 2026-12-16: TestFlight sat behind a red qa-tour). Owner-PAT
 nudge: one per head, two per PR (red CI incl. a job timeout, failed merge group);
-names failed jobs + first 5 failure annotations; round 2 adds "The previous
-attempt did not fix this failure.";
+names failed jobs + first 5 failure annotations (≤700 chars each) + the run holding
+`ci-ios-failure`; round 2 adds "The previous attempt did not fix this failure.";
 never during an active session; then PR parked, slot freed;
 green + CLEAN new head (or DIRTY, conflict budget left) unparks itself next wake; green = REST `clean`,
 or not dirty + `mergeable` + required CI passed (#296: green draft read not `clean` 11:35-11:44Z). Conflict: own budget, one nudge
@@ -711,7 +711,8 @@ the rest on test with unlisted tests (~37 min); one shard held all of them in 54
 of the last 21 iOS PRs touched every area. With LogSheets on screens: test 48 min, screens 60 (run 50656588382). Balance: with both night tests in
 screens, run 49835436960 took test 15.5 min, screens 27.9; widgets add ~1.5. iOS 27.2 is slower:
 test 48.8 min, screens 40.8 (run 50153075478); timeouts leave room for one retry of the longest capture
-(PR `ci-ios-test` 90 min, `ci-ios-screens` 95; full suite 110 and 100 respectively).
+(PR `ci-ios-test` 90 min, full 110; `ci-ios-screens` 120 both: #606's all-area round passed its 21 area tests at
+79 and 87 min on slow runners and lost widgets to the old 95 cap twice, 2026-12-23).
 Both run `scripts/ci-ios.sh`. Each pays the ~7–11 min first-boot data
 migration floor (runs 49780087643, 49794305943), so splitting the ~20 min of
 UI capture is the lever; fewer relaunches would save < 2 min (7 launches =
@@ -747,7 +748,11 @@ dark capture only for areas whose `paths` changed (`scripts/screenshot-sets/*.js
 `ci_paths.areas`). Changed iOS path no area claims (shared app code, `ci.yml`, `ci-ios.sh`, the registry) → every
 area; `NO_AREA` (unit and Core tests, QATour, widget code) → none. Widget capture only for
 `ci_paths.WIDGETS` (widget target sources, Core widget snapshot and day-line models, widget test code, build and
-capture plumbing). Dark AX5 and untouched areas run in the main full suite.
+capture plumbing). Owner 2026-12-23 (7 of 21 widget rounds 12-20..23 were list or other-job edits): a `project.yml`
+patch that only adds or drops non-WIDGETS `.swift` list entries, or a `ci.yml` patch inside jobs other than `paths`,
+`ci-ios-test`, `ci-ios-screens`, `ci-ios` (read at the head SHA), is not a widget path; no patch, a read error or any
+other line keeps widgets on. `App/QAHooks.swift` stays: its `makeStore` feeds the live widget publisher.
+Dark AX5 and untouched areas run in the main full suite.
 Increase Contrast: PR widget warm-up only (owner,
 [#79 comment 7904776029](https://github.com/changelog-app/changelog/issues/79#issuecomment-7904776029): ~7 Mac-min a
 full run, no catch in 3 runs). Widgets need a warm simulator (first on a fresh one: 3/3 red on #491, stale
@@ -770,6 +775,10 @@ Set simulator appearance before dark launches and restore light on exit, includi
 Fast fail (coordinator 2026-12-19, owner test-time plan step 1): `scripts/xcfail.py` runs every shard test call,
 stops (SIGINT; partial xcresult kept) at a test's last failed attempt (2 with PR retry, else 1) or once the sibling
 shard failed (`actions: read`), and annotates `Fast fail: <test>`; the run ends red at once for repair.
+Evidence (coordinator 2026-12-23: Copilot cannot run iOS; 6 of 21 named red rounds repeated the same test): each
+failing test also gets one annotation, file:line + last assertion (XCTest or Swift Testing). UI test classes extend
+`EvidenceTestCase`: on a failure it attaches the screenshot and UI tree (`ci-ios-failure`) and appends
+"Visible: <first 25 labels>" to the assertion; stalled accessibility (UI query timeout) → screenshot only.
 `ci-ios-test` runs CoreAppTests alone first, same build,
 boot and retry: a red unit pass, Swift Testing included, ends the shard in minutes (throughput review 2026-12-21 item 3;
 run 50705471833 printed one at 01:31, UI tests ran to 02:03). Drop the split if green overhead beats the catches.

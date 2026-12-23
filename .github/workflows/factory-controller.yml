@@ -673,8 +673,14 @@ jobs:
                       if note.get("annotation_level") != "failure" or len(lines) > 5:
                           continue
                       path = re.sub(r"[^A-Za-z0-9/._-]", "", str(note.get("path") or ""))[:150]
-                      text = " ".join(re.sub(r"[@`<>]", " ", str(note.get("message") or "")).split())[:200]
+                      # 700: the assertion plus the labels on screen (xcfail.py, EvidenceTestCase; coordinator 2026-12-23).
+                      text = " ".join(re.sub(r"[@`<>]", " ", str(note.get("message") or "")).split())[:700]
                       lines.append(f"- {r['name']} {path}:{int(note.get('start_line') or 0)}: {text}")
+              # Failure screenshot and UI tree ride the shard's `ci-ios-failure` artifact.
+              run_ids = {m[1] for r in failed if r["name"].startswith("ci-ios-") and (m := re.fullmatch(
+                  rf"https://github\.com/{re.escape(repo)}/actions/runs/([1-9]\d*)/job/[1-9]\d*", str(r.get("details_url") or "")))}
+              lines += [f"Screenshot and UI tree at failure: artifact ci-ios-failure in https://github.com/{repo}/actions/runs/{n}"
+                        for n in sorted(run_ids)]
               if sent:
                   lines.append("The previous attempt did not fix this failure.")
               return "\n\n" + "\n".join(lines) if lines else ""
