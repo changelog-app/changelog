@@ -13,6 +13,9 @@ _LOGIN = re.compile(r"[A-Za-z0-9](?:[A-Za-z0-9-]{0,37}[A-Za-z0-9])?\Z")
 _MAX_PLAN_BYTES = 16384
 _LENSES = ("architecture", "design", "security", "test")
 _SENSITIVE_OPTIONS = ("Data or privacy", "Money or billing", "Authentication or authorization")
+# Owner 2026-12-22 23:50Z: an Authentication box alone no longer asks him; the factory decides it ("Decided by
+# factory"), keeps the sensitive builder and never batches it. Privacy and money stay owner classes.
+_OWNER_OPTIONS = ("Data or privacy", "Money or billing")
 PLAN_FAILED_LABEL = "factory:plan-failed"
 PLAN_FAILED_MARKER = "<!-- factory-plan-failed:v1:"
 ACTION_BOT_ID = 41898282
@@ -91,19 +94,26 @@ def retry_context(issue_number, actor):
             "repo": repository(), "actor": actor, "trigger_label": "factory-plan-retry"}
 
 
-def form_requires_decision(body: str) -> bool:
+def sensitive_areas(body: str) -> set[str]:
+    """Checked Sensitive areas boxes of a valid idea form; InvalidPlan(BAD_FORM) otherwise."""
     if not isinstance(body, str):
         raise InvalidPlan(PlanReason.BAD_FORM)
     for heading in ("Problem", "Desired outcome", "Acceptance criteria", "Sensitive areas"):
         if len(re.findall(rf"(?m)^### {re.escape(heading)}\s*$", body)) != 1:
             raise InvalidPlan(PlanReason.BAD_FORM)
-    checked = False
+    checked = set()
     for label in _SENSITIVE_OPTIONS:
         matches = re.findall(rf"(?m)^- \[([ xX])\] {re.escape(label)}\s*$", body)
         if len(matches) != 1:
             raise InvalidPlan(PlanReason.BAD_FORM)
-        checked |= matches[0].lower() == "x"
+        if matches[0].lower() == "x":
+            checked.add(label)
     return checked
+
+
+def form_requires_decision(body: str) -> bool:
+    """A checked owner-class box (privacy, money) forces an ask; Authentication alone does not."""
+    return bool(sensitive_areas(body) & set(_OWNER_OPTIONS))
 
 
 def admitted(actor: str, author: str, allowed_logins: frozenset[str]) -> bool:

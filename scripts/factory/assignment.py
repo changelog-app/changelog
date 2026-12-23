@@ -15,7 +15,7 @@ import subprocess
 from scripts.ci_paths import touches
 from scripts.factory import decisions as d
 from scripts.factory.owner_identity import is_owner
-from scripts.factory.planner import admitted_issue, form_requires_decision, revision
+from scripts.factory.planner import admitted_issue, form_requires_decision, revision, sensitive_areas
 
 
 COPILOT = 198982749
@@ -239,7 +239,8 @@ def occupied(issues, pulls, launches, read):
 
 def batch_paths(read, issue, grant):
     """Code paths of a small plan that may batch; None for sensitive, decided, sync or risky ideas."""
-    if grant.get("role") != "implementer" or re.search(r"\bsync\b", issue["title"], re.I):
+    if (grant.get("role") != "implementer" or re.search(r"\bsync\b", issue["title"], re.I)
+            or sensitive_areas(issue["body"])):
         return None
     plans = [c for c in read.comments(issue["number"]) if c["id"] == grant.get("plan")]
     blocks = re.findall(r"```json\s*\n(.*?)\n```", plans[0]["body"], re.S) if len(plans) == 1 else []
@@ -354,8 +355,10 @@ def select(repo, allowed, limit):
             paths = batch_paths(read, issue, grant) if grant.get("role") == "implementer" else None
             batch = partners(read, issues, seats, n, paths, allowed) if paths else []
             if "role" in grant:
+                # Owner 2026-12-22: a factory-decided Authentication idea still gets the sensitive builder.
+                role = "implementer_sensitive" if sensitive_areas(issue["body"]) else grant["role"]
                 grant["model"] = subprocess.check_output(["ruby", "scripts/factory/models.rb",
-                    ".github/factory/models.yml", grant["role"]], text=True).strip()
+                    ".github/factory/models.yml", role], text=True).strip()
             result = grant | {"number": n, "checks": dict(read.checks), "role": grant.get("role", "major")} | (
                 {"batch": batch} if batch else {})
             # Unblocker and major launches keep their FIFO place; only plain ideas yield to avoid overlap.

@@ -73,5 +73,5 @@ owner reply on the idea after the card answers it (letter, `ok`/👍, `no`/👎,
 `#<source>` parsing. Notes go on the idea. Same receipts (`source` kind); old `inbox` receipts stay valid; card marker
 v3. Owner classes narrow: `product` = a brand-new product direction (design and UX are the factory's,
 [ADR 0020](0020-factory-designer.md)); `architecture` retired (factory decides, one-way doors too); `reversal` added
-(undoing an owner answer or owner ADR). High risk alone no longer asks; checked sensitive areas still do. Privacy
+(undoing an owner answer or owner ADR). High risk alone no longer asks; checked Data or privacy and Money or billing boxes still do. Owner 2026-12-22 23:50Z (coordinator relay): an Authentication or authorization box alone no longer asks; the factory decides and records "Decided by factory"; that build keeps the sensitive builder model, no batching, same critics and checks. Privacy
 revert and Firebase-major cards move to their PR; Agent QA redesigns become ideas (#147 retired the same day).

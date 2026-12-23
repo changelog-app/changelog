@@ -303,9 +303,13 @@ cases and why yours wins. Never ask the owner those; validation code
   compares each screenshot with its mockup. Otherwise omit the key.
 - Routine plan: set `decision_needed` to `false`; `question`, `context`,
   `recommendation` and `decision_class` to `""`; `options` to `[]`.
-- Any checked sensitive-area box: set `decision_needed` to `true` and ask the
-  owner-class question the work raises (for example, accept a privacy or rigor
-  trade-off), never an engineering detail. High risk alone is not a reason.
+- Checked Data or privacy or Money or billing box: set `decision_needed` to
+  `true` and ask the owner-class question the work raises (for example, accept
+  a privacy or rigor trade-off), never an engineering detail. High risk alone
+  is not a reason.
+- Checked Authentication or authorization box alone: decide it yourself
+  (`Decided by factory: X because Y`), with the threat it guards against and
+  the security tests in the plan. Ask only for an owner class above.
 - Decision: set `decision_class` to one owner class above. The owner reads it
   on this issue, cold, so make it stand alone.
 - `question`: the ask in one line, ending in `?`, with no other `?`.

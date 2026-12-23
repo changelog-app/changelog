@@ -77,6 +77,24 @@ class AssignmentTests(unittest.TestCase):
                 self.assertEqual(a.eligible(read, item, frozenset([OWNER["login"]])),
                                  None if change else {"role": "implementer", "plan": 11})
 
+    def test_factory_decided_authentication_idea_gets_the_sensitive_builder_and_never_batches(self):
+        # Owner 2026-12-22 23:50Z: an Authentication box no longer asks the owner; the factory decides it.
+        for box, role in ((None, "implementer"), ("Authentication or authorization", "implementer_sensitive")):
+            with self.subTest(box=box):
+                read, item, entries = fixture()
+                if box:
+                    item["body"] = FORM.replace(f"[ ] {box}", f"[x] {box}")
+                    entries[1]["body"] = "<!-- factory-input:v2:%s:%s -->" % revision(item)
+                    self.assertIsNone(a.batch_paths(read, item, {"role": "implementer", "plan": 11}))
+                self.assertEqual(a.eligible(read, item, frozenset([OWNER["login"]])), {"role": "implementer", "plan": 11})
+                read.update({"issues/1": item, "issues?state=open&per_page=100": [item],
+                             "pulls?state=open&per_page=100": []})
+                read.checks = {}
+                with patch.object(a, "Reads", return_value=read), \
+                        patch.object(a.subprocess, "check_output", return_value="model") as models:
+                    self.assertEqual(a.select(REPO, frozenset([OWNER["login"]]), 1)["role"], "implementer")
+                self.assertEqual(models.call_args.args[0][-1], role)
+
     def test_decision_needs_one_controller_receipt(self):
         def result(*extra, labels=()):
             read, item, entries = fixture(True)
