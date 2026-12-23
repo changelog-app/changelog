@@ -272,8 +272,9 @@ Keep the existing widget kind. WidgetKit stores slots per widget. Core resolves 
 the current Today settings and keeps running timers reachable. The snapshot format is unchanged.
 Quick log adds 20 fixed-clock captures:
 `widget-quick-log-{small,medium}-{idle,running,both,two,four}-{light,dark}.png`.
-On device, capture Edit Widget for both sizes in light and dark. Check slot counts,
-order, Empty, Off, and VoiceOver. Check that an installed widget survives upgrade.
+SpringBoard evidence pairs both native editors in `widget-quick-log-edit-{light,dark}.png`
+and both configured widget sizes in `widget-quick-log-board-{light,dark}.png`.
+On device, check VoiceOver and that an installed widget survives upgrade.
 On device, start both timers. Stop each separately. Check both widgets refresh.
 Try Bottle from a cold launch and from Timeline. Cancel and check no entry appeared.
 Verify locked StandBy logging after first unlock and redaction of elapsed time.

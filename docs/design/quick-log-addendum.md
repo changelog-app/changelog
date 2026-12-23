@@ -28,7 +28,7 @@ Extends [`pebble-spec.md`](pebble-spec.md), [`pump-addendum.md`](pump-addendum.m
 | D8 | Sheets: a WHEN **stepper**. Not chosen: a pill row, a segmented control | owner, chat 2026-12-19 |
 | D9 | Hidden buttons: rows keep their place; a hidden button's row partner spans the row, so a Stop never moves. Not chosen: refill in order, one row of tiles | owner, chat 2026-12-19 |
 | D10 | "+" in Today's toolbar; Timeline "Add entry" opens the same picker. Not chosen: a slot among the log buttons, a floating button | owner, chat 2026-12-19 |
-| D11 | Hiding a button hides it from Today's log buttons and the Quick log widget only. Today, Timeline, "+" and Siri log every kind | owner, chat 2026-12-19 |
+| D11 | Hiding a button removes it from Today's log buttons and the Quick log widget's Settings defaults. Timeline, "+" and Siri log every kind | owner, chat 2026-12-19; widget slots in [§5.4](#54-quick-log-widget-widgets-addendum-6) |
 | D12 | Rings, not floating circles: a band with notches; ring 2 concentric outside ring 1 | owner, chat 2026-12-19 |
 | D13 | Log sheets sized to content; Log sits right under the content | owner, chat 2026-12-19 |
 | D14 | Settings › Time shortcuts feed the radial time ring only. The sheet stepper steps 5 min | derived from owner's P3 pick, chat 2026-12-19 |
@@ -284,10 +284,15 @@ The stacked rows (§15) drop hidden kinds; order unchanged. Pinned Stops follow 
 
 ### 5.4 Quick log widget (widgets addendum §6)
 
-- **Medium:** instant row Bottle, Wet, Dirty; session row Nursing, Pump; hidden kinds drop out; each row splits evenly. Diaper hidden removes Wet and Dirty. The widget keeps these rows; within a row it follows the user's order.
-- **Small:** keep running Stops, then fill up to four tiles from visible Nursing, Bottle, Wet, Dirty, Pump in that priority. Display selected tiles in the user's order; the default display uses the same priority.
-- A running hidden session still shows Stop.
-- Source: an App Group `UserDefaults` key written by Settings (D15). Not in `WidgetSnapshot`, so [ADR 0002](../decisions/0002-storage.md) is unchanged. Reload widget timelines on change.
+- Edit Widget sets four slots on small and five on medium. Empty follows Today's visible
+  buttons in Settings order. Off omits a slot. Explicit picks take priority; skip duplicates.
+- Default small order: Bottle, Wet, Dirty, Nursing. Default medium adds Pump.
+  Hiding Diaper in Settings removes both Wet and Dirty from the fallback, not explicit picks.
+- Running timers keep their Stop. If needed, a Stop replaces the last non-running action.
+  Displaced buttons return after the timer ends.
+- WidgetKit stores explicit slots per widget. Settings still supplies defaults through
+  the App Group (D15) and reloads the timelines. `WidgetSnapshot` does not change.
+  See [Quick log widget §A–B](quick-log-widget-addendum.md#a-which-buttons).
 
 ## 6. "+" to log anything (D10)
 

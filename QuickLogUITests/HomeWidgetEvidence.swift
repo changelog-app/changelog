@@ -1,3 +1,4 @@
+import UIKit
 import Vision
 import XCTest
 
@@ -208,7 +209,9 @@ extension XCTestCase {
     XCTAssertEqual(current, page)
   }
 
-  func addHomeWidget(_ size: HomeSize, on springboard: XCUIApplication) throws {
+  func addHomeWidget(
+    _ size: HomeSize, on springboard: XCUIApplication, quickLog: Bool = false
+  ) throws {
     springboard.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.86))
       .press(forDuration: 1.5)
     let done = label("Done", on: springboard)
@@ -226,12 +229,95 @@ extension XCTestCase {
     try requireVisible(add, "widget size chooser", on: springboard, family: size.rawValue)
     let right = springboard.coordinate(withNormalizedOffset: CGVector(dx: 0.8, dy: 0.5))
     let left = springboard.coordinate(withNormalizedOffset: CGVector(dx: 0.2, dy: 0.5))
-    for _ in 0..<size.galleryPage {
+    let title = label("Quick log", on: springboard)
+    let pages = quickLog ? 5 : size.galleryPage
+    for _ in 0..<pages where !quickLog || !title.isHittable {
       right.press(forDuration: 0.05, thenDragTo: left)
       settle()
     }
+    if quickLog {
+      try requireVisible(title, "Quick log gallery", on: springboard, family: size.rawValue)
+      if size == .medium {
+        right.press(forDuration: 0.05, thenDragTo: left)
+        settle()
+      }
+    }
     try tap("Add Widget", on: springboard, family: "home")
     try tap("Done", on: springboard, family: "home")
+  }
+
+  func captureInstalledQuickLog(on springboard: XCUIApplication) throws {
+    var editors: [String: [UIImage]] = [:]
+    var faces: [String: [UIImage]] = [:]
+    let outside = springboard.coordinate(withNormalizedOffset: CGVector(dx: 0.12, dy: 0.1))
+    defer { XCUIDevice.shared.appearance = .light }
+    for (size, choices) in [
+      (HomeSize.small, ["Bottle", "Wet", "Off", "Off"]),
+      (HomeSize.medium, ["Bottle", "Wet", "Dirty", "Nursing", "Off"]),
+    ] {
+      XCUIDevice.shared.appearance = .light
+      try addHomeWidget(size, on: springboard, quickLog: true)
+      let icon = springboard.icons.matching(
+        NSPredicate(format: "identifier == %@ AND value == %@", "Changelog", "Widget")
+      ).firstMatch
+      try requireVisible(icon, "installed Quick log", on: springboard, family: size.rawValue)
+      try editQuickLog(icon, on: springboard)
+      for (index, choice) in choices.enumerated() {
+        try chooseSlot(index + 1, choice, on: springboard)
+      }
+      XCTAssertEqual(slot(5, on: springboard).exists, size == .medium)
+      outside.tap()
+      let first = ["Log bottle", "Log wet diaper"]
+      let rest = size == .small ? [] : ["Log dirty diaper", "Start nursing"]
+      requireQuickLogButtons(first + rest, in: icon)
+
+      try editQuickLog(icon, on: springboard)
+      try chooseSlot(1, "Wet", on: springboard)
+      try chooseSlot(2, "Bottle", on: springboard)
+      for mode in ["light", "dark"] {
+        XCUIDevice.shared.appearance = mode == "light" ? .light : .dark
+        settle()
+        try requireVisible(slot(1, on: springboard), "Button 1", on: springboard, family: "editor")
+        editors[mode, default: []].append(XCUIScreen.main.screenshot().image)
+      }
+      outside.tap()
+      for mode in ["light", "dark"] {
+        XCUIDevice.shared.appearance = mode == "light" ? .light : .dark
+        settle()
+        requireQuickLogButtons([first[1], first[0]] + rest, in: icon)
+        faces[mode, default: []].append(icon.screenshot().image)
+      }
+      icon.press(forDuration: 1.5)
+      try tap("Remove Widget", on: springboard, family: "home")
+      try tap("Remove", on: springboard, family: "home")
+      XCTAssertTrue(icon.waitForNonExistence(timeout: 10))
+    }
+    for mode in ["light", "dark"] {
+      addQuickLogBoard(try XCTUnwrap(editors[mode]), named: "widget-quick-log-edit-\(mode)")
+      addQuickLogBoard(try XCTUnwrap(faces[mode]), named: "widget-quick-log-board-\(mode)")
+    }
+  }
+
+  private func slot(_ position: Int, on springboard: XCUIApplication) -> XCUIElement {
+    springboard.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", "Button \(position)"))
+      .firstMatch
+  }
+
+  private func chooseSlot(
+    _ position: Int, _ choice: String, on springboard: XCUIApplication
+  ) throws {
+    let field = slot(position, on: springboard)
+    try requireVisible(field, "Button \(position)", on: springboard, family: "editor")
+    field.tap()
+    try tap(choice, on: springboard, family: "editor")
+  }
+
+  private func requireQuickLogButtons(_ labels: [String], in widget: XCUIElement) {
+    for _ in 0..<15 {
+      if widget.buttons.allElementsBoundByIndex.map(\.label) == labels { return }
+      settle()
+    }
+    XCTAssertEqual(widget.buttons.allElementsBoundByIndex.map(\.label), labels)
   }
 
   func section(_ title: String, on springboard: XCUIApplication) -> XCUIElement {
