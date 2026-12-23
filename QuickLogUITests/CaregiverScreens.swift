@@ -1,4 +1,5 @@
 import XCTest
+import notify
 
 extension QuickLogScreenshotTests {
   @MainActor
@@ -135,7 +136,7 @@ extension QuickLogScreenshotTests {
     let prefix = "caregiver-\(palette.rawValue)"
     let owner = try openCaregivers(
       palette, role: "owner", signedOut: true,
-      extra: ["-qaInviteExpires", "YES", "-qaDelayPeer", "YES", "-qaFailFirstExit", "YES"])
+      extra: ["-qaInviteExpires", "YES", "-qaHoldPeer", "YES", "-qaFailFirstExit", "YES"])
     let scroll = owner.scrollViews.firstMatch
     let join = owner.buttons["caregiverJoin"]
     XCTAssertTrue(join.waitForExistence(timeout: 10))
@@ -190,6 +191,8 @@ extension QuickLogScreenshotTests {
     XCTAssertTrue(code.waitForExistence(timeout: 10))
     let invite = try captureRow(code, in: owner, name: "\(prefix)-invite", palette: palette)
     XCTAssertTrue(owner.frame.contains(code.frame))
+    // Busy runners took 11–12 s to get here (#602 run 51246554921). Join only after the QR checks.
+    notify_post("com.kivarsha.changelog.qa-peer-join")
 
     let remove = owner.buttons["caregiverRemove"]
     waitForLabel(remove, "Remove Partner", in: owner)

@@ -109,7 +109,7 @@
     private let peerID = SyncSession.partnerID
     private var quickExpiry: Bool
     private var invalidScan = UserDefaults.standard.bool(forKey: "qaInvalidScan")
-    private var delayPeer = UserDefaults.standard.bool(forKey: "qaDelayPeer")
+    private var holdPeer = UserDefaults.standard.bool(forKey: "qaHoldPeer")
     private var outstanding: MembershipInvite?
     private var guestLoaded = false
     private var removedByPeer = false
@@ -134,6 +134,23 @@
           let registered = token
           continuation.onTermination = { _ in notify_cancel(registered) }
         }
+      }
+      if holdPeer { releasePeerOnSignal() }
+    }
+
+    // The UI test posts this after its QR checks. Polls before it never redeem the invite.
+    private func releasePeerOnSignal() {
+      let release = AsyncStream<Void> { continuation in
+        var token: Int32 = 0
+        notify_register_dispatch("com.kivarsha.changelog.qa-peer-join", &token, .main) { _ in
+          continuation.yield(())
+          continuation.finish()
+        }
+        let registered = token
+        continuation.onTermination = { _ in notify_cancel(registered) }
+      }
+      Task { [weak self] in
+        for await _ in release { self?.holdPeer = false }
       }
     }
 
@@ -260,12 +277,8 @@
     }
 
     func roster(logID: UUID) async throws -> [RosterEntry] {
-      if let invite = outstanding, invite.expiresAt > .now {
-        // Leave one poll for the QR screenshot before the scripted partner joins.
-        if delayPeer {
-          delayPeer = false
-          return try await phone.roster(logID: logID)
-        }
+      // A held partner waits for the UI test's signal, not a poll count.
+      if !holdPeer, let invite = outstanding, invite.expiresAt > .now {
         _ = try await peer.acceptInvite(
           code: invite.code, displayName: "Partner", caregiverID: peerID)
         outstanding = nil
