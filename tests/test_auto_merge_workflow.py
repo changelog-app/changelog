@@ -24,7 +24,7 @@ class AdmissionTests(unittest.TestCase):
                       head=dict(sha=self.head, ref="feat/sample", repo={"full_name": self.repo}),
                       base=dict(sha=self.base, ref="main"), user=dict(id=1, type="User", login="maintainer"))
         self.comments, self.writes, self.files, self.closes = [], [], [], []
-        self.timelines, self.issue_comments, self.issues = {}, {}, {}
+        self.timelines, self.issue_comments, self.issues, self.group_runs, self.group_jobs = {}, {}, {}, [], {}
         self.enterContext(patch.dict(os.environ, FACTORY_APP_ID="123"))
         for key, value in dict(queue=lambda _: self.q, api=self.api, check_runs=lambda _: [],
                                gh=self.gh, required=lambda _: [{"state": "SUCCESS", "name": "ci-core"}],
@@ -45,6 +45,12 @@ class AdmissionTests(unittest.TestCase):
             return self.issue_comments.get(int(path.split("/")[1]), [])
         if path.startswith("issues?state=open&labels=factory%3Adesign&"):  # Open design tasks (ADR 0020).
             return []
+        if path.startswith("actions/runs?head_sha="):  # Merge group CI run (requeue_infra).
+            return {"workflow_runs": list(self.group_runs)}
+        if path.startswith("actions/runs/") and "/jobs?" in path:
+            return {"jobs": list(self.group_jobs.get("jobs", ())), "total_count": len(self.group_jobs.get("jobs", ()))}
+        if path.startswith("check-runs/") and "/annotations" in path:
+            return list(self.group_jobs.get("notes", ()))
         if re.fullmatch(r"issues/[1-9]\d*", path):  # Design gate reads each Fixes target (ADR 0020).
             n = int(path.split("/")[1])
             return self.issues.get(n, {"number": n, "state": "open", "labels": [], "user": {"id": 1}, "body": ""})
@@ -232,6 +238,36 @@ class AdmissionTests(unittest.TestCase):
                 self.writes.clear()
                 self.assertEqual(a.reconcile(7), expected)
                 self.assertEqual(self.writes, writes)
+
+    def test_merge_group_failed_outside_its_tests_requeues_once_per_head(self):
+        # #472 2026-12-20: parked after its merge group failed; merged 11 min after a hand re-queue.
+        self.q["timelineItems"]["nodes"] = [{
+            "__typename": "RemovedFromMergeQueueEvent", "reason": "FAILED_CHECKS", "createdAt": "2026-01-01T10:00:00Z",
+            "actor": {"login": "github-merge-queue"},
+            "beforeCommit": {"oid": "c" * 40, "parents": {"totalCount": 2, "nodes": [{"oid": self.base}, {"oid": self.head}]}}}]
+        self.group_runs = [{"id": 5, "run_attempt": 1, "path": ".github/workflows/ci.yml", "conclusion": "failure"}]
+        setup = {"id": 2, "name": "ci-ios-test", "conclusion": "failure", "runner_name": "r",
+                 "steps": [{"name": "Require Xcode 27.2", "conclusion": "failure"}]}
+        tests = setup | {"steps": [{"name": "Build and test simulator", "conclusion": "failure"}]}
+        posted = []
+        def write(path, method, body):
+            posted.append(body["body"])
+            self.comments.append({"user": {"id": 41898282}, "body": body["body"], "created_at": "2026-01-01T10:01:00Z"})
+        held = f"queue_failed:{self.head}"
+        with patch.object(a, "issue_write", write), \
+                patch.object(a, "requeue_starved", return_value=False):
+            self.group_jobs = {"jobs": [tests], "notes": []}
+            self.assertEqual(a.reconcile(7), held)  # A test failure holds (Copilot's to fix).
+            self.group_jobs = {"jobs": [setup], "notes": []}
+            for _ in range(2):  # Same removal again (lost enqueue): retry, no new note.
+                self.q["mergeQueueEntry"] = None
+                self.assertIsNone(a.reconcile(7))
+            self.assertEqual(self.writes, ["enqueue", "enqueue"])
+            self.assertEqual(posted, [f"Re-queued #7 at {self.head[:7]}: its merge group failed outside its tests (CI "
+                                      f"infra).\n\n<!-- factory-requeue-infra:v1:{self.head}:2026-01-01T10:00:00Z -->"])
+            self.q["timelineItems"]["nodes"][0]["createdAt"] = "2026-01-01T11:00:00Z"  # Infra again: hold.
+            self.q["mergeQueueEntry"] = None
+            self.assertEqual(a.reconcile(7), held)
 
     def test_timed_out_merge_group_requeues_once_per_head_with_one_pr_note(self):
         # #385 2026-12-18: removed for checks_timed_out at 04:13Z (Mac wait > queue check timeout), group green later.

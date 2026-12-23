@@ -366,6 +366,16 @@ class RepairTests(unittest.TestCase):
                                api_pages=lambda path, runs=runs: paths.append(path) or [{"check_runs": runs}])
             self.assertEqual(self.worker["queue"](REPO, 7, HEAD), state)
         self.assertTrue(all(f"/commits/{group}/check-runs" in path for path in paths))
+        # #472 (coordinator 2026-12-23): admission judges a fresh removal first and may re-queue CI infra once.
+        failed = [check("ci-core", "success"), check("ci-ios-test", "failure"), gate]
+        marker = {"user": {"id": 41898282}, "body": f"Re-queued.\n\n<!-- factory-requeue-infra:v1:{HEAD}:2026-01-01T10:00:00Z -->"}
+        recent = (datetime.now(timezone.utc) - timedelta(minutes=3)).strftime("%Y-%m-%dT%H:%M:%SZ")
+        for when, notes, state in ((recent, [], "wait"), ("2026-01-01T10:00:00Z", [marker], "wait"),
+                                   ("2026-01-01T10:00:00Z", [], "failed")):
+            event["createdAt"] = when
+            self.worker.update(run=lambda *_: json.dumps(removed), api=lambda *_, notes=notes, **__: notes,
+                               api_pages=lambda path: [{"check_runs": failed}])
+            self.assertEqual(self.worker["queue"](REPO, 7, HEAD), state, when)
 
     def test_only_red_required_ci_queue_failure_or_conflict_authorizes_nudge(self):
         problem = self.worker["problem"]

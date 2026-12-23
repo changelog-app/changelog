@@ -590,7 +590,10 @@ only because required jobs never got a runner (cancelled, no runner, no
 steps; #209, #249) → re-enqueue every 5 min for 6 h per head (PR marker), then one PR notice and hold; repair never nudges Copilot for it. Removed for
 `checks_timed_out` (owner 2026-12-18, #385: a Mac wait outran the queue's 60-min check timeout; group went green
 after, PR sat 4 h, went DIRTY) → re-enqueue once per head (PR marker); again → hold
-`queue_timed_out`. Dequeue without a
+`queue_timed_out`. Removed for `failed_checks` whose merge-group CI run failed only outside its tests
+(`guardrail_report.infra`: setup or upload step, lost runner, simulator host; #472) → re-enqueue once per head (PR
+marker `factory-requeue-infra`); a test failure or infra again → `queue_failed`. Repair's queue check waits 10 min after
+a removal (and on that marker) so admission judges it first. Dequeue without a
 merge group (e.g. merge conflict) → readmit only after a newer push. `Blocked:` handling:
 `AGENTS.md`.
 

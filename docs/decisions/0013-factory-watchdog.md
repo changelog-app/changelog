@@ -129,7 +129,8 @@ serializes runs. Verified plan, incomplete publish → controller finishes it
 
 Recovery limits, not a promise a retry runs. Controller automates only
 missing-plan retries, 6 h of runner-starved CI re-runs and one held
-(infra or flake) re-run per head; other reruns,
+(infra or flake) re-run per head (a merge group that failed only outside its
+tests re-queues once per head; owner-approved plan 2026-12-23); other reruns,
 stuck-session restarts and date-based
 unparking are manual. Stuck Copilot assignment: check session timeline,
 linked PRs and pushes. Allow one reassignment after 30 minutes without
