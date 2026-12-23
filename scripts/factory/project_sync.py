@@ -16,7 +16,7 @@ from . import flow, flow_fetch
 from .watchdog import GitHubOperationError, command
 
 TITLE = "Development"
-# Pinned destination (owner 2026-12-23): org project #1, private. Any other title or a public board stops the sync.
+# Pinned destination: org project #1, private. Any other title or a public board stops the sync.
 NUMBER = 1
 WEEK0 = date(2026, 12, 7)
 WEEKS = 60
@@ -126,7 +126,7 @@ def ensure_fields(pid):
 
 
 def views(fields):
-    """Views created once by name (REST views API). Roadmap dates and Insights charts are owner clicks."""
+    """Views created once by name (REST views API). Roadmap dates and charts have no API."""
     fid = {name: f["databaseId"] for name, f in fields.items()}
     pick = lambda *names: [fid[n] for n in names if n in fid]
     return [

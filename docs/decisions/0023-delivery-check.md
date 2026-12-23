@@ -1,0 +1,33 @@
+# Delivery check before an idea closes
+
+Status: Accepted
+
+## Context
+Owner asked 2026-12-23 (coordinator relay) how the factory catches a PR that
+closes an idea without delivering what it promised. Seen: #587 closed #566 with
+widget faces reverted; #613 and #605 kept generated `Fixes` lines after the
+critic found partial delivery; #602 left batched #569 unnamed. Copilot can't edit
+the closing line it generates. Assignment never reassigns an idea (ADR 0013), so a
+`Part of` merge alone strands the rest.
+
+## Decision
+- Critic judges each linked or batched idea against its plan, owner decision
+  and source acceptance criteria (verified issue text the plan came from; a
+  plan can't drop a promise). Verdict adds `Delivery:`: `complete`, `partial`,
+  `inconclusive`, `device`. Missing section → invalid verdict.
+- Merge closes an idea only on `complete` from a full review (nothing cut or
+  unverified) of the live head, with no pending device check (ADR 0022). Any new
+  head → one re-review; older verdict, truncated or missing evidence never
+  confirms.
+- Copilot PR, not complete: App demotes only the generated `- Fixes #N` line to
+  `- Part of #N` when body, head and commits are unchanged and no other closer
+  exists. Otherwise visible hold, one description round, one note.
+- Unconfirmed: never auto-complete; Copilot code may still merge with `Part of`.
+  Local PRs hold their closer until the author edits it.
+- After a `Part of` merge on a Copilot-assigned idea: one App follow-up idea
+  (one open at a time, ≤2 per idea) through normal planning; note on the source.
+
+## Consequences
+Ideas close on evidence, not prose. Every new head costs one critic run before it
+can close an idea. Follow-ups cost a planning round. Inconclusive reviews and local
+PR closers still need a person.

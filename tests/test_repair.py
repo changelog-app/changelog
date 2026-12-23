@@ -340,7 +340,8 @@ class RepairTests(unittest.TestCase):
         self.assertIn("`Fixes #N` only if every criterion is delivered, otherwise `Part of #N`", posts[0])
         self.assertTrue(posts[0].endswith(f"no commits for this.\n\n<!-- factory-blocker-fix:v1:{HEAD}:batch_incomplete -->"))
         partial = mark | {"body": f"<!-- factory-admission-blocker:v1:{HEAD}:partial_delivery:596 -->"}
-        self.assertIn("delivers only part of the accepted plan for #596",
+        self.assertIn("didn't confirm that this pull request delivers every acceptance criterion of the accepted plan "
+                      "for #596",
                       self.worker["blocker_fix"]([partial], HEAD, 17))
         for forged in ({"user": {"id": 5}}, {"updated_at": "later"}, {"body": mark["body"].replace(HEAD, "b" * 40)}):
             self.assertIsNone(self.worker["blocker_fix"]([mark | forged], HEAD, 17), forged)
@@ -366,6 +367,16 @@ class RepairTests(unittest.TestCase):
                                api_pages=lambda path, runs=runs: paths.append(path) or [{"check_runs": runs}])
             self.assertEqual(self.worker["queue"](REPO, 7, HEAD), state)
         self.assertTrue(all(f"/commits/{group}/check-runs" in path for path in paths))
+        # #472 (coordinator 2026-12-23): admission judges a fresh removal first and may re-queue CI infra once.
+        failed = [check("ci-core", "success"), check("ci-ios-test", "failure"), gate]
+        marker = {"user": {"id": 41898282}, "body": f"Re-queued.\n\n<!-- factory-requeue-infra:v1:{HEAD}:2026-01-01T10:00:00Z -->"}
+        recent = (datetime.now(timezone.utc) - timedelta(minutes=3)).strftime("%Y-%m-%dT%H:%M:%SZ")
+        for when, notes, state in ((recent, [], "wait"), ("2026-01-01T10:00:00Z", [marker], "wait"),
+                                   ("2026-01-01T10:00:00Z", [], "failed")):
+            event["createdAt"] = when
+            self.worker.update(run=lambda *_: json.dumps(removed), api=lambda *_, notes=notes, **__: notes,
+                               api_pages=lambda path: [{"check_runs": failed}])
+            self.assertEqual(self.worker["queue"](REPO, 7, HEAD), state, when)
 
     def test_only_red_required_ci_queue_failure_or_conflict_authorizes_nudge(self):
         problem = self.worker["problem"]
@@ -410,6 +421,7 @@ class StopTests(unittest.TestCase):
     status = ()
     infra_issues = ()
     infra_notes = ()
+    unblockers = ()
     log = ""
 
     def run_stop(self, post, runs=None, jobs=None, main=(), head=HEAD, labels=(), state="blocked"):
@@ -427,6 +439,10 @@ class StopTests(unittest.TestCase):
                 return []
             if "labels=factory%3Aci-infra" in path:
                 return list(self.infra_issues)
+            if "labels=factory%3Aunblocker" in path:
+                return list(self.unblockers)
+            if "/actions/runs/88/jobs?" in path:
+                return {"total_count": 1, "jobs": [{"id": 9, "name": "ci-ios-screens", "conclusion": "failure"}]}
             if "/issues/300/comments?" in path:
                 return list(self.infra_notes)
             if "/actions/workflows/ci.yml/runs?" in path:
@@ -516,6 +532,46 @@ class StopTests(unittest.TestCase):
         self.assertEqual(posts, [(f"repos/{REPO}/issues/7/comments",
                                   {"body": f"<!-- factory-ci-round:v1:7:{HEAD}:2 -->"})])
         self.assertEqual(out, f'checked=[[7,"{HEAD}"]]\n')
+
+    def test_main_failure_holds_without_rerun_or_round_until_its_fix_merges(self):
+        # #552, #553 2026-12-22 (coordinator 2026-12-23): both stalled on `main`'s own failure; Copilot can't fix it.
+        from scripts.factory import canary
+        sha = "d" * 40
+        idea = {"number": 640, "user": {"id": canary.APP_ID, "login": canary.APP_LOGIN, "type": "Bot"},
+                "labels": [{"name": canary.UNBLOCKER}], "title": canary.red_title(sha, ["ci-ios-screens"]),
+                "body": canary.red_body(sha, 88, ["ci-ios-screens"])}
+        title = "QuickLogScreenshotTests.testSyntheticWidgets"
+        def note(t, message="XCTAssertTrue failed"):
+            return {"annotation_level": "failure", "title": t, "message": message}
+        fast = {"annotation_level": "failure", "message": "Fast fail: ci-ios-test failed first; this shard stopped."}
+        jobs = [{"id": 2, "name": "ci-ios-test", "conclusion": "failure", "runner_name": "r2",
+                 "steps": [{"name": "Build and test simulator", "conclusion": "failure"}]},
+                {"id": 3, "name": "ci-ios-screens", "conclusion": "failure", "runner_name": "r3",
+                 "steps": [{"name": "Build and test simulator", "conclusion": "failure"}]}, self.GATE]
+        self.unblockers = [idea]
+        posts = []
+        def post(path, method, body):
+            posts.append((path, body["body"]))
+        self.notes = {2: [note(title)], 3: [fast], 9: [note(title), note("Other.test")]}
+        out, _ = self.run_stop(post, jobs=jobs)
+        self.assertEqual(out, f'checked=[[7,"{HEAD}","shared"]]\n')
+        marker = f"<!-- factory-ci-shared:v1:7:{HEAD}:640 -->"
+        self.assertEqual([p[0] for p in posts], [f"repos/{REPO}/issues/7/comments"])  # No re-run, no round.
+        self.assertTrue(posts[0][1].startswith("CI red with the same failure as `main` (fix idea #640)"))
+        self.assertTrue(posts[0][1].endswith(marker))
+        self.existing = [{"user": {"id": 41898282}, "body": posts[0][1], "created_at": "t", "updated_at": "t"}]
+        posts.clear()
+        self.run_stop(post, jobs=jobs)
+        self.assertEqual(posts, [])  # One note per head.
+        # Its own failure too, or an untitled one, or no open fix idea → a normal red round.
+        for notes, ideas in (({2: [note(title), note("Mine.test")], 3: [fast], 9: [note(title)]}, [idea]),
+                             ({2: [{"annotation_level": "failure", "message": "exit code 65"}], 3: [fast], 9: []}, [idea]),
+                             ({2: [note(title)], 3: [fast], 9: [note(title)]}, [])):
+            self.notes, self.unblockers, self.existing = notes, ideas, []
+            posts.clear()
+            out, _ = self.run_stop(post, jobs=jobs)
+            self.assertEqual(out, f'checked=[[7,"{HEAD}"]]\n')
+            self.assertEqual(posts, [(f"repos/{REPO}/issues/7/comments", f"<!-- factory-ci-round:v1:7:{HEAD}:1 -->")])
 
     def test_known_flake_reruns_once_instead_of_copilot_and_unknown_test_failure_is_a_round(self):
         # #414 line: TodayLayoutEvidence.swift:131 failed 7 first attempts (40 min) in 24 h.

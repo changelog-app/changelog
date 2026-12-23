@@ -132,8 +132,86 @@ def qa_finding(issue, runs):
     return shape["flow"]
 
 
+# Owner-approved device checks (2026-12-23): a `FAIL N` result on a check card files one fix idea. Owner notes arrive
+# reduced to NOTE characters; the reply link carries the rest.
+DEVICE_LABEL = "factory:device-test"
+DEVICE = re.compile(r"<!-- factory-device-fail:v1:([1-9]\d{0,9}):([1-9]\d{0,9}):([a-f0-9]{40}):([1-9]\d{0,15}) -->\Z")
+DEVICE_NOTES = re.compile(r"\A### Problem\n\nThe device check on #\d+ failed on TestFlight build \d+ \(`[a-f0-9]{40}`\)\. "
+                          r"Owner notes: (.*?)\. Result: ")
+
+
+def device_title(number, build):
+    return f"Fix failed device check #{number} on build {build}"
+
+
+def device_body(repo, number, build, sha, reply, notes):
+    url = f"https://github.com/{repo}/issues/{number}#issuecomment-{reply}"
+    return "\n\n".join([
+        "### Problem",
+        f"The device check on #{number} failed on TestFlight build {build} (`{sha}`). Owner notes: {notes}. Result: {url}",
+        "### Desired outcome", f"The device check on #{number} passes on the next TestFlight build.",
+        "### Acceptance criteria",
+        "- Fix the cause the failed step shows; synthetic data only.\n- A test covers the fix where CI can observe it.",
+        "### Sensitive areas", "\n".join(f"- [ ] {area}" for area in SENSITIVE),
+        f"<!-- factory-device-fail:v1:{number}:{build}:{sha}:{reply} -->",
+    ])
+
+
+def device_fail(issue):
+    """(source issue, build) of a verified controller-opened device check fix idea, else None."""
+    text = issue.get("body") or "" if isinstance(issue, dict) else ""
+    marker, notes = DEVICE.search(text), DEVICE_NOTES.search(text)
+    user = issue.get("user") or {} if marker and notes else {}
+    repo = re.fullmatch(r"https://api\.github\.com/repos/([\w.-]+/[\w.-]+)", str(issue.get("repository_url") or ""))
+    if (not marker or not notes or not repo or "pull_request" in issue or not NOTE.fullmatch(notes[1])
+            or (user.get("id"), user.get("login"), user.get("type")) != (APP_ID, APP_LOGIN, "Bot")
+            or DEVICE_LABEL not in {label.get("name") for label in issue.get("labels") or []}):
+        return None
+    number, build, sha, reply = marker.groups()
+    if (issue.get("title"), text) != (device_title(number, build),
+                                      device_body(repo[1], number, build, sha, reply, notes[1])):
+        return None
+    return int(number), int(build)
+
+
+# Coordinator 2026-12-23: a Copilot PR merged with only `Part of #N` on a Copilot-assigned idea leaves the rest of the
+# plan with no builder (ADR 0013: never reassigned). One App follow-up idea carries it.
+FOLLOWUP_LABEL = "factory:followup"
+FOLLOWUP = re.compile(r"<!-- factory-followup:v1:([1-9]\d{0,9}):([1-9]\d{0,9}) -->\Z")
+PART_LINE = re.compile(r"(?im)^\s*(?:- )?part of +#([1-9]\d*)[. \t]*$")
+
+
+def followup_title(number, pr):
+    return f"Finish #{number} after #{pr}"
+
+
+def followup_body(number, pr):
+    return "\n\n".join([
+        "### Problem",
+        f"#{pr} merged part of #{number}'s accepted plan as `Part of #{number}`; the rest is not built yet.",
+        "### Desired outcome", f"Everything in #{number}'s accepted plan works.",
+        "### Acceptance criteria",
+        f"- Deliver each acceptance criterion of #{number}'s plan that #{pr} left out; the factory review on #{pr} "
+        f"lists them.\n- Close #{number} with a `Fixes` line only once nothing in its plan remains.",
+        "### Sensitive areas", "\n".join(f"- [ ] {area}" for area in SENSITIVE),
+        f"<!-- factory-followup:v1:{number}:{pr} -->",
+    ])
+
+
+def followup(issue):
+    """(idea, merged PR) of a verified controller-opened follow-up idea, else None."""
+    match = FOLLOWUP.search(issue.get("body") or "") if isinstance(issue, dict) else None
+    user = issue.get("user") or {} if match else {}
+    if (not match or "pull_request" in issue
+            or (user.get("id"), user.get("login"), user.get("type")) != (APP_ID, APP_LOGIN, "Bot")
+            or FOLLOWUP_LABEL not in {label.get("name") for label in issue.get("labels") or []}
+            or (issue.get("title"), issue.get("body")) != (followup_title(*match.groups()), followup_body(*match.groups()))):
+        return None
+    return int(match[1]), int(match[2])
+
+
 def verified(issue, runs=None):
-    if any(check(issue) is not None for check in (finding, main_red)):
+    if any(check(issue) is not None for check in (finding, main_red, device_fail, followup)):
         return True
     return runs is not None and qa_finding(issue, runs) is not None
 

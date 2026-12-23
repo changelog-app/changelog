@@ -585,7 +585,7 @@ jobs:
           QUERY = """query($owner:String!,$name:String!,$number:Int!){repository(owner:$owner,name:$name){
            pullRequest(number:$number){headRefOid mergeQueueEntry{id} autoMergeRequest{enabledAt}
            timelineItems(last:1,itemTypes:[ADDED_TO_MERGE_QUEUE_EVENT,REMOVED_FROM_MERGE_QUEUE_EVENT]){
-           nodes{__typename ... on RemovedFromMergeQueueEvent{reason actor{login ... on Bot{databaseId}}
+           nodes{__typename ... on RemovedFromMergeQueueEvent{reason createdAt actor{login ... on Bot{databaseId}}
            beforeCommit{oid parents(first:3){nodes{oid}}}}}}}}}"""
 
 
@@ -753,6 +753,13 @@ jobs:
                   return "clear"
               if event["reason"].lower() != "failed_checks":
                   return "wait"
+              # Admission judges a removal first: starved or CI infra re-queues once (#472, its PR marker).
+              removed = event.get("createdAt")
+              when = stamp(removed) if removed else None
+              if when and (datetime.now(timezone.utc) - when < timedelta(minutes=10) or any(
+                      c["user"]["id"] == 41898282 and f"<!-- factory-requeue-infra:v1:{head}:{removed} -->" in (c["body"] or "")
+                      for c in api(f"repos/{repo}/issues/{n}/comments?per_page=100", paginate=True))):
+                  return "wait"
               group = [r for page in api_pages(f"repos/{repo}/commits/{event['beforeCommit']['oid']}/check-runs"
                                                "?filter=latest&per_page=100")
                        for r in page["check_runs"] if r["name"] in ("ci-core", "ci-ios-test", "ci-ios-screens") and r["app"]["id"] == 15368]
@@ -859,8 +866,8 @@ jobs:
           BLOCKER = re.compile(r"<!-- factory-admission-blocker:v1:([a-f0-9]{40}):(partial_delivery|batch_incomplete):"
                                r"((?:[1-9]\d*,)*[1-9]\d*) -->")
           BLOCKER_ASK = {
-              "partial_delivery": "The factory review found that this pull request delivers only part of the accepted plan "
-                                  "for {refs}, but its description still closes it.",
+              "partial_delivery": "The factory review didn't confirm that this pull request delivers every acceptance "
+                                  "criterion of the accepted plan for {refs}, but its description still closes it.",
               "batch_incomplete": "This pull request's Copilot task also covers batched ideas its description doesn't "
                                   "name: {refs}.",
           }
@@ -906,7 +913,8 @@ jobs:
 
 
           def repair(pr, repo, allowed, owner, token, held=None):
-              """held: `stop` classed this head's red CI as infra or a known flake (re-run, never Copilot's)."""
+              """held: `stop` classed this head's red CI as infra, a known flake (re-run) or `main`'s own failure
+              (shared: waits for that fix); never Copilot's."""
               if not eligible(pr, repo, allowed):
                   return
               n, head, base = positive(pr["number"]), pr["head"]["sha"], pr["base"]["sha"]
@@ -1014,7 +1022,7 @@ jobs:
               for number, head, *held in json.loads(os.environ["CHECKED"]):
                   n = positive(number)
                   try:
-                      if held not in ([], ["infra"], ["flake"]):
+                      if held not in ([], ["infra"], ["flake"], ["shared"]):
                           raise ValueError("Invalid hold")
                       pr = api(f"repos/{repo}/pulls/{n}")
                       if pr["number"] == n and pr["head"]["sha"] == head:
@@ -1295,6 +1303,7 @@ jobs:
           EVENT: ${{ github.event_name }}
           SWEEP: ${{ needs.wake.outputs.sweep }}
           FACTORY_OWNER_LOGIN: ${{ vars.FACTORY_OWNER_LOGIN || 'kivarsha' }}
+          FACTORY_PROJECT_SYNC: ${{ vars.FACTORY_PROJECT_SYNC }}
         run: python3 -m scripts.factory.autonomy daily
 
   flakes:
