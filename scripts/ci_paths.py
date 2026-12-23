@@ -485,18 +485,20 @@ UPLOADED = "TestFlight uploaded "  # ci.yml testflight: the step after a success
 
 
 def latest():
-    """(sha, built): newest main push commit ahead of HEAD_SHA with `proof` and an APP change since its first parent,
-    else HEAD_SHA; run number of a testflight job whose upload step for it passed, else "". Skip only on that proof."""
+    """(sha, built): newest main push commit ahead of HEAD_SHA whose own testflight job runs: `proof` and an APP change
+    over its whole push (base: the next older main push run's head; none → doubt, counts as APP), else HEAD_SHA; run
+    number of a testflight job whose upload step for it passed, else "". Skip only on that proof. Coordinator
+    2026-12-23: push 94ff826d..93d1b414 bundled #606 (APP) under #646 (docs); its first-parent delta was docs only."""
     head = os.environ["HEAD_SHA"]
     ahead = {c["sha"] for page in gh(f"compare/{head}...main") if page.get("status") == "ahead"
              for c in page.get("commits") or []}
     runs = [r for page in gh("actions/workflows/ci.yml/runs?event=push&branch=main&per_page=30")
             for r in page["workflow_runs"] if r["event"] == "push" and r["head_branch"] == "main"]
     target = head
-    for run in runs:  # Newest first.
+    for index, run in enumerate(runs):  # Newest first; every main push runs ci.yml.
         if run["head_sha"] in ahead:
-            [commit, *_] = gh(f"commits/{run['head_sha']}")
-            if proof(run["head_sha"]) and shipped(commit["parents"][0]["sha"], run["head_sha"]):
+            before = runs[index + 1]["head_sha"] if index + 1 < len(runs) else ""
+            if proof(run["head_sha"]) and shipped(before, run["head_sha"]):
                 target = run["head_sha"]
                 break
     if not re.fullmatch(r"[0-9a-f]{40}", target):

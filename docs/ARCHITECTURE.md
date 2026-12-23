@@ -892,8 +892,9 @@ XcodeGen pin, `testflight-upload.sh`) → `testflight` skips: same binary as the
 Missing or zero `before`, a non-ahead compare, ≥300 files, an API error or no output → upload. A `ci.yml`-only toolchain
 change uploads with the next app merge.
 Latest wins (owner 2026-12-22: "by the time we get [a Mac], we should just upload the latest change"): the job that gets
-a Mac runs `ci_paths.py latest` first. Newest main push run ahead of its SHA with `proof` tested + an APP change since
-its first parent → checkout and build that commit (invariant: only the pinned `target` step may name the ref). A
+a Mac runs `ci_paths.py latest` first. Newest main push run ahead of its SHA with `proof` tested + an APP change over
+its whole push (from the next older main push run's head, as its own job's `BEFORE_SHA`; none → counts as APP; one
+push can bundle an app merge under a docs merge) → checkout and build that commit (invariant: only the pinned `target` step may name the ref). A
 successful upload ends with step `TestFlight uploaded <sha>`; a later job whose pick already has one exits green in
 `testflight-upload.sh` after the settings check ("Superseded by TestFlight build N"). Non-app pushes never become
 the pick. API error or empty pick → this run's SHA, upload. Build number = this run's number; uploads stay serialized
