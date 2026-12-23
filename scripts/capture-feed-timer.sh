@@ -54,10 +54,24 @@ if [[ ! "$(command -v idb_companion)" -ef "$companion" ]]; then
 fi
 echo "Feed timer: $(git rev-parse HEAD), iPhone 17, iOS $sim_os ($udid)"
 # xcfail: a red capture annotates its assertion, so the repair note quotes it (#598: FeedTimerTour.swift:91).
-if ! TEST_RUNNER_FRESH_TIMER_SIMULATOR=1 TEST_RUNNER_TIMER_SHOTS="$out" \
+rm -f "$out/launch-request" "$out/launched"
+TEST_RUNNER_FRESH_TIMER_SIMULATOR=1 TEST_RUNNER_TIMER_SHOTS="$out" \
   python3 -I "$(dirname "${BASH_SOURCE[0]}")/xcfail.py" 1 xcodebuild "${args[@]}" "${simulator_signing_args[@]}" \
     -parallel-testing-enabled NO -only-testing:QATour/FeedTimerTour \
-    -resultBundlePath "$RUNNER_TEMP/FeedTimer.xcresult" test-without-building; then
+    -resultBundlePath "$RUNNER_TEMP/FeedTimer.xcresult" test-without-building &
+tour=$!
+# #598: testmanagerd keeps an app it launches awake until the test ends. Once xcodebuild has installed the app,
+# the tour asks for a launch outside the test manager, with its QA arguments, and attaches.
+while kill -0 "$tour" 2>/dev/null && [[ ! -e "$out/launch-request" ]]; do sleep 1; done
+if [[ -e "$out/launch-request" ]]; then
+  if xcrun simctl launch "$udid" com.kivarsha.changelog \
+    -AppleLanguages "(en)" -AppleLocale en_US -qaTimerCapture; then
+    touch "$out/launched"
+  else
+    echo "::error::simctl could not launch the app for the feed timer tour."
+  fi
+fi
+if ! wait "$tour"; then
   # #598 "Expected suspension after Home": RunningBoard names what kept the app running (states, assertions).
   # App process only (not the test runner). Assertions keep their attribute lines (reason, flags); states print
   # one line, so launch-time assertions (run 51351971527: testmanagerd 4671) stay inside the cap.

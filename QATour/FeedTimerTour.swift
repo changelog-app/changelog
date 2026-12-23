@@ -72,13 +72,9 @@ struct TimerReading {
         env["FRESH_TIMER_SIMULATOR"] == "1", "Requires the disposable screens simulator.")
       let output = URL(fileURLWithPath: try XCTUnwrap(env["TIMER_SHOTS"]), isDirectory: true)
       continueAfterFailure = false
-      let app = XCUIApplication()
       let board = XCUIApplication(bundleIdentifier: "com.apple.springboard")
-      app.launchArguments = [
-        "-AppleLanguages", "(en)", "-AppleLocale", "en_US", "-qaTimerCapture",
-      ]
       XCUIDevice.shared.appearance = .light
-      app.launch()
+      let app = try await scriptLaunchedApp(handshake: output)
       XCTAssertTrue(
         app.staticTexts["Nothing here yet. Your first entry starts the day."].waitForExistence(
           timeout: 30))
@@ -109,6 +105,24 @@ struct TimerReading {
         _ = try await capture("Pumping", on: board, to: output, name: "\(mode)-pump-island")
       }
       // Keep both activities running. The host locks and wakes this same simulator.
+    }
+
+    /// #598: testmanagerd holds a "Developer testing" assertion on an app it launches until the test ends, so
+    /// that app never suspends (run 51351971527). The capture script launches it with `simctl` on request and
+    /// passes the QA arguments; the test only attaches.
+    @MainActor
+    private func scriptLaunchedApp(handshake output: URL) async throws -> XCUIApplication {
+      let launched = output.appending(path: "launched")
+      try Data().write(to: output.appending(path: "launch-request"))
+      for _ in 0..<120 where !FileManager.default.fileExists(atPath: launched.path) {
+        try await Task.sleep(for: .seconds(1))
+      }
+      XCTAssertTrue(
+        FileManager.default.fileExists(atPath: launched.path),
+        "The capture script never launched the app.")
+      let app = XCUIApplication(bundleIdentifier: "com.kivarsha.changelog")
+      XCTAssertTrue(app.wait(for: .runningForeground, timeout: 30))
+      return app
     }
 
     @MainActor

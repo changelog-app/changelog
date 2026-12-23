@@ -308,7 +308,9 @@ entitlements. In CI it uses the image’s existing iPhone 17 simulator (iOS 27 o
 a fresh simulator’s migration; locally it creates a signed-out one and deletes it on exit.
 `idb` installs in the background while the app builds.
 `FeedTimerTour` starts synthetic sessions and waits for ActivityKit before going Home.
-Check “Nursing” and “Pumping” and minute rollover with the app suspended.
+Check “Nursing” and “Pumping” and minute rollover with the app suspended. The script launches the app with
+`simctl` when the tour asks (file handshake in the shots folder); the tour attaches. An app testmanagerd launches
+keeps its “Developer testing” assertion until the test ends and never suspends (#598).
 The host uses Agent QA’s `idb` lock button to lock and wake the same phone without unlocking it.
 SpringBoard exposes no accessibility tree for the Lock Screen card, so the host reads it like the Island:
 Vision OCR (`scripts/ocr-lines.swift`, built for and run inside the simulator: host Vision fails on CI).
