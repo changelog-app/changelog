@@ -9,11 +9,13 @@ import json
 import os
 from pathlib import Path
 import re
+import subprocess
 import threading
+import time
 from urllib.parse import urlencode
 
 from .retro import CLOSES
-from .watchdog import read
+from .watchdog import GitHubOperationError
 
 CI = ".github/workflows/ci.yml"
 CONTROLLER = ".github/workflows/factory-controller.yml"
@@ -27,6 +29,9 @@ WEB_FLOW = "noreply@github.com"
 FMT = "%Y-%m-%dT%H:%M:%SZ"
 # Runs list answers at most 1000 rows per filtered query.
 RUN_CAP = 1000
+# Back-off before each retry of a read: rate limits, server errors and errors with no HTTP status (network).
+RETRY = (2, 10, 30)
+FINAL = re.compile(r"\bHTTP (?!403|429|5\d\d)\d{3}\b")
 
 
 class BudgetExceeded(RuntimeError):
@@ -53,8 +58,23 @@ class Source:
             if self.budget is not None and self.calls >= self.budget:
                 raise BudgetExceeded(path)
             self.calls += 1
-        args = [a for h in headers for a in ("-H", h)]
-        return json.loads(read(*args, path) if args else read(path))
+        argv = ["gh", "api", *[a for h in headers for a in ("-H", h)], path]
+        env = {k: v for k, v in os.environ.items() if k != "GH_DEBUG"}
+        why = "no response"
+        for delay in (0,) + RETRY:
+            time.sleep(delay)
+            try:
+                result = subprocess.run(argv, env=env, capture_output=True, text=True, timeout=90)
+            except subprocess.TimeoutExpired:
+                why = "timed out"
+                continue
+            if result.returncode == 0:
+                return json.loads(result.stdout)
+            # gh's stderr is the API's message and status, never the token.
+            why = (result.stderr.strip().splitlines() or ["no response"])[-1][:200]
+            if FINAL.search(why):
+                break
+        raise GitHubOperationError(f"{path.split('?')[0]}: {why}")
 
     def pages(self, path, key=None):
         rows, page = [], 1
@@ -230,12 +250,17 @@ def jobs(source, selected):
         cached = source.load(name, None)
         if cached and cached["attempt"] == run["attempt"]:
             return run["id"], cached["jobs"]
-        rows = [job_facts(j) for j in source.pages(f"repos/{source.repo}/actions/runs/{run['id']}/jobs?filter=all",
-                                                   "jobs")]
+        try:
+            rows = [job_facts(j) for j in source.pages(
+                f"repos/{source.repo}/actions/runs/{run['id']}/jobs?filter=all", "jobs")]
+        except GitHubOperationError as error:
+            # One unreadable run costs its Mac minutes and per-attempt rounds (run conclusion stands in), not the sync.
+            print(f"::warning::Jobs unread for run {run['id']}: {error}")
+            return run["id"], None
         if run["status"] == "completed":
             source.save(name, {"attempt": run["attempt"], "jobs": rows})
         return run["id"], rows
-    return dict(source.each(one, selected))
+    return {rid: rows for rid, rows in source.each(one, selected) if rows is not None}
 
 
 def annotations(source, job_ids):
