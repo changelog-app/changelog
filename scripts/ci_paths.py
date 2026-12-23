@@ -4,6 +4,9 @@ skip:  pull_request / merge_group → `skip=true` only when no changed path is i
 proof: main push → `tested=true` (TestFlight may upload) when the merge group for this SHA passed ci-ios, or skipped it
        and nothing in TRIGGERS changed since the newest main ancestor whose ci-ios passed. `app=false` when this push
        changed nothing in APP: TestFlight skips (owner, #79 comment 7904776029: same binary as the last build).
+latest: TestFlight job on its Mac → `sha` = newest main push commit at or after this one that passes the same gate
+       (owner 2026-12-22: "by the time we get one, we should just upload the latest change"); `built` = run number
+       of an earlier job that already uploaded it (skip green), else empty. Doubt → this commit, upload.
 debounce: pull_request → hold the macOS shards on this cheap job (retro 2026-12-17: 878 Mac-min in 2 days went
        to PR runs a newer push cancelled). Wait QUIET, then while the PR's Copilot session still works, up to
        SESSION_CAP. A newer push cancels the run here, before any Mac. Then wait for this run's ci-core: failed →
@@ -67,6 +70,7 @@ TIMER = ("App/FeedTimers.swift", "App/FeedTimerPlan.swift", "Shared/FeedTimerAtt
          "Widgets/FeedTimerLiveActivity.swift", "QATour/FeedTimerTour.swift", "scripts/capture-feed-timer.sh",
          "scripts/ocr-lines.swift")
 SETS = Path(__file__).resolve().parent / "screenshot-sets"
+ROOT = Path(__file__).resolve().parents[1]
 
 
 def hit(path, patterns):
@@ -177,6 +181,42 @@ def neutral(file, read):
         jobs = jobs_by_line(read(name))
         return all(jobs.get(n) not in (None, *WIDGET_JOBS) for n in touched(patch))
     return False
+
+
+# Coordinator 2026-12-23 (a red UI round failed ~38 min into its shard): UI tests the PR adds or edits run right after
+# the unit tests, in their own call, before the rest of their pass. Widget tests keep their warm-simulator slot.
+FIRST_MAX = 15
+TEST_FUNC = re.compile(r"\s*(?:@MainActor\s+)?func (test\w+)\(\)")
+TEST_TYPE = re.compile(r"\s*(?:final\s+)?(?:class|extension)\s+(\w+)")
+
+
+def first(files, root=ROOT):
+    """`QuickLogUITests/<Class>/<test>` ids of the test functions whose bodies the patch touches (every test of an added
+    file), comma-separated, at most FIRST_MAX. Doubt → "" (normal order)."""
+    found = []
+    for file in files or ():
+        name = file.get("filename") or ""
+        if (file.get("status") == "removed" or not re.fullmatch(r"QuickLogUITests/[\w+-]+\.swift", name)
+                or hit(name, WIDGETS)):
+            continue
+        lines = (root / name).read_text(encoding="utf-8").splitlines()
+        changed = None if file.get("status") == "added" else set(touched(file.get("patch") or ""))
+        kind, current, tests = None, None, []
+
+        def close(end):
+            if current and (changed is None or changed & set(range(current[1], end))):
+                tests.append(current[0])
+
+        for number, line in enumerate(lines, 1):
+            if match := TEST_TYPE.match(line):
+                close(number)
+                kind, current = match[1], None
+            elif kind and (match := TEST_FUNC.match(line)):
+                close(number)
+                current = (f"QuickLogUITests/{kind}/{match[1]}", number)
+        close(len(lines) + 1)
+        found += tests
+    return ",".join(list(dict.fromkeys(found))[:FIRST_MAX])
 
 
 def head_text(path):
@@ -413,8 +453,8 @@ def tested_head(sha):
     return paths is not None and not touches(paths) and shards_passed(parents[1])
 
 
-def proof():
-    sha = os.environ["HEAD_SHA"]
+def proof(sha=None):
+    sha = sha or os.environ["HEAD_SHA"]
     groups = [r for page in gh(f"actions/workflows/ci.yml/runs?event=merge_group&head_sha={sha}&per_page=20")
               for r in page["workflow_runs"] if r["head_sha"] == sha]
     seen = [c for r in groups for c in ios(r["id"])]
@@ -433,18 +473,57 @@ def proof():
     return tested_head(sha)
 
 
-def shipped():
+def shipped(before=None, head=None):
     """Main push: BEFORE_SHA...HEAD_SHA changed a path in APP. Doubt → True (upload)."""
-    before = os.environ.get("BEFORE_SHA", "")
+    before = os.environ.get("BEFORE_SHA", "") if before is None else before
     if not re.fullmatch(r"[0-9a-f]{40}", before) or not before.strip("0"):
         return True
-    paths = changed(before, os.environ["HEAD_SHA"])
+    paths = changed(before, head or os.environ["HEAD_SHA"])
     return paths is None or any(hit(path, APP) for path in paths)
+
+
+UPLOADED = "TestFlight uploaded "  # ci.yml testflight: the step after a successful upload, named with its commit.
+
+
+def latest():
+    """(sha, built): newest main push commit ahead of HEAD_SHA with `proof` and an APP change since its first parent,
+    else HEAD_SHA; run number of a testflight job whose upload step for it passed, else "". Skip only on that proof."""
+    head = os.environ["HEAD_SHA"]
+    ahead = {c["sha"] for page in gh(f"compare/{head}...main") if page.get("status") == "ahead"
+             for c in page.get("commits") or []}
+    runs = [r for page in gh("actions/workflows/ci.yml/runs?event=push&branch=main&per_page=30")
+            for r in page["workflow_runs"] if r["event"] == "push" and r["head_branch"] == "main"]
+    target = head
+    for run in runs:  # Newest first.
+        if run["head_sha"] in ahead:
+            [commit, *_] = gh(f"commits/{run['head_sha']}")
+            if proof(run["head_sha"]) and shipped(commit["parents"][0]["sha"], run["head_sha"]):
+                target = run["head_sha"]
+                break
+    if not re.fullmatch(r"[0-9a-f]{40}", target):
+        raise ValueError("invalid commit")
+    for run in runs:
+        for page in gh(f"actions/runs/{int(run['id'])}/jobs?per_page=100"):
+            for job in page["jobs"]:
+                if job["name"] == "testflight" and any(step.get("name") == UPLOADED + target and
+                                                       step.get("conclusion") == "success" for step in job["steps"]):
+                    return target, str(int(run["run_number"]))
+    return target, ""
 
 
 def main(mode):
     if mode == "debounce":
         debounce()
+        return
+    if mode == "latest":
+        try:
+            sha, built = latest()
+        except (KeyError, IndexError, OSError, TypeError, ValueError, subprocess.SubprocessError) as error:
+            print(f"::warning::TestFlight latest check failed ({type(error).__name__}); uploading this commit.",
+                  file=sys.stderr)
+            sha, built = os.environ["HEAD_SHA"], ""
+        print(f"sha={sha}")
+        print(f"built={built}")
         return
     checks = {"tested": proof, "app": shipped} if mode == "proof" else {"files": files_changed}
     doubt = {"tested": False, "app": True, "files": None}
@@ -464,7 +543,12 @@ def main(mode):
             print(f"::warning::ci-ios area check failed ({type(error).__name__}); capturing all.", file=sys.stderr)
             test = screens = "all"
         wide = widgets(paths, files or ())
-        values = {"skip": skip(paths), "widgets": wide, "test_areas": test, "screens_areas": screens,
+        try:
+            ahead = first(files)
+        except (KeyError, OSError, TypeError, ValueError, UnicodeDecodeError) as error:
+            print(f"::warning::ci-ios first-tests check failed ({type(error).__name__}); normal order.", file=sys.stderr)
+            ahead = ""
+        values = {"skip": skip(paths), "widgets": wide, "first": ahead, "test_areas": test, "screens_areas": screens,
                   "screens": wide or screens != "none", "timer": paths is None or any(p in TIMER for p in paths)}
         if os.environ.get("EVENT") == "merge_group" and not values["skip"]:
             try:

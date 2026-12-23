@@ -13,6 +13,7 @@ enum WidgetCredentials {
     let join: UUID
     let endpoint: URL
     let key: Data
+    var real: Bool?
   }
 
   private static var query: [String: Any] {
@@ -39,17 +40,18 @@ enum WidgetCredentials {
   }
 
   static func provision(
-    device: UUID, user: UUID, log: UUID, join: UUID, endpoint: URL
+    device: UUID, user: UUID, log: UUID, join: UUID, endpoint: URL, practice: Bool = true
   ) throws -> Access {
     if let current = try read() {
       guard current.device == device, current.user == user, current.log == log,
-        current.join == join, current.endpoint == endpoint
+        current.join == join, current.endpoint == endpoint, (current.real != true) == practice
       else { throw CocoaError(.fileWriteNoPermission) }
       return current
     }
     let key = SymmetricKey(size: .bits256).withUnsafeBytes { Data($0) }
     let access = Access(
-      device: device, user: user, log: log, join: join, endpoint: endpoint, key: key)
+      device: device, user: user, log: log, join: join, endpoint: endpoint, key: key,
+      real: practice ? nil : true)
     var item = query
     item[kSecValueData as String] = try JSONEncoder().encode(access)
     item[kSecAttrAccessible as String] = kSecAttrAccessibleAfterFirstUnlockThisDeviceOnly

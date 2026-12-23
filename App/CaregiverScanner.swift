@@ -1,4 +1,5 @@
 import AVFoundation
+import Core
 import SwiftUI
 import VisionKit
 
@@ -61,7 +62,7 @@ struct CaregiverScanner: View {
   @ViewBuilder private var reader: some View {
     if fakeScanner {
       #if DEBUG && targetEnvironment(simulator)
-        Button("Scan practice invite") {
+        Button(SyncPolicy.realDataEnabled ? "Scan invite" : "Scan practice invite") {
           Task {
             do { receive(try await CaregiverQA.scan()) } catch { unavailable() }
           }

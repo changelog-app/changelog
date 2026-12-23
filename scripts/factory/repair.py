@@ -58,14 +58,17 @@ def main(mode):
             lambda item: parking.resume_stalled(repo, item))
     checked = []
     def stop(pr):
-        if guardrail_report.eligible(pr, repo, allowed):
-            def log(job):
-                return read("--allow-escape-sequences", f"{root}/actions/jobs/{positive(job)}/logs")
-            hold = guardrail_report.reconcile_red(request, pr, repo, allowed, log)
-            n, head = positive(pr["number"]), pr["head"]["sha"]
-            if SHA.fullmatch(head):
-                # Held (CI infra or a known flake): repair skips its red-CI @copilot round.
-                checked.append([n, head, hold] if hold else [n, head])
+        if not guardrail_report.eligible(pr, repo, allowed):
+            # A parked recovery head still gets its runner-starved jobs re-run (#605, 2026-12-23).
+            guardrail_report.rerun_parked(request, pr, repo, allowed)
+            return
+        def log(job):
+            return read("--allow-escape-sequences", f"{root}/actions/jobs/{positive(job)}/logs")
+        hold = guardrail_report.reconcile_red(request, pr, repo, allowed, log)
+        n, head = positive(pr["number"]), pr["head"]["sha"]
+        if SHA.fullmatch(head):
+            # Held (CI infra or a known flake): repair skips its red-CI @copilot round.
+            checked.append([n, head, hold] if hold else [n, head])
     inspect(api(root + "/pulls?state=open&base=main&per_page=100", paginate=True), stop)
     try:
         guardrail_report.rerun_main(request)

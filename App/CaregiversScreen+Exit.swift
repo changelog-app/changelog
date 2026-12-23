@@ -151,7 +151,7 @@ private struct ManageSharingTray: View {
       }
     }
     .task(id: flow.busy) {
-      guard !flow.busy, !SyncPolicy.realDataEnabled else { return }
+      guard !flow.busy else { return }
       await load()
     }
     .alert(
@@ -164,8 +164,9 @@ private struct ManageSharingTray: View {
       }
       Button("Cancel", role: .cancel) {}
     } message: { log in
+      let kind = SyncPolicy.realDataEnabled ? "shared" : "practice"
       Text(
-        "\(subtitle(log)). This deletes the practice log from the server. "
+        "\(subtitle(log)). This deletes the \(kind) log from the server. "
           + "Each iPhone keeps its entries."
       )
     }

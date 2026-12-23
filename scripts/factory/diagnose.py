@@ -24,7 +24,8 @@ FAILED = re.compile(r"<!-- factory-diagnose-failed:v1:[a-f0-9]{40} -->\Z")
 SHA = re.compile(r"[a-f0-9]{40}")
 CI_APP, REQUIRED = 15368, ("ci-core", "ci-ios")
 # The required ci-ios gate mirrors two macOS shards; failures and logs live in the shards (coordinator 2026-12-16).
-FAILING = ("ci-core", "ci-ios-test", "ci-ios-screens")
+# #598: a real optional ci-ios-timer red is a red round (guardrail_report), so its second round is diagnosed too.
+FAILING = ("ci-core", "ci-ios-test", "ci-ios-screens", "ci-ios-timer")
 TIMEOUT = "has exceeded the maximum execution time"
 ERROR = re.compile(r"error|fail|assert|exceeded|cannot find|undefined|violation", re.I)
 # Lines that name the failure. #409 run 50329175926: compile lines (`-warnings-as-errors`, `ErrorReporting.swift`)

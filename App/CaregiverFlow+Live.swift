@@ -6,10 +6,23 @@ extension CaregiverFlow {
     let user: UUID
     let log: UUID
     let join: UUID
+    // Bindings written before real sync were always practice.
+    private var real: Bool?
+
+    init(user: UUID, log: UUID, join: UUID) {
+      self.user = user
+      self.log = log
+      self.join = join
+      real = SyncPolicy.realDataEnabled ? true : nil
+    }
+
+    var practice: Bool { real != true }
+    var scope: SyncScope { SyncScope(accountID: user, logID: log, practice: practice) }
   }
 
   var liveMembership: LiveMembership? {
-    guard !SyncPolicy.realDataEnabled, let user = currentUser, disconnectingUser != user,
+    guard eligibleMembership?.practice == !SyncPolicy.realDataEnabled,
+      let user = currentUser, disconnectingUser != user,
       eligibleMembership?.user == user, eligibleMembership != endedMembership
     else { return nil }
     return eligibleMembership
@@ -26,6 +39,17 @@ extension CaregiverFlow {
 
   func enableSync(_ scope: Scope, _ record: CaregiverMembershipRecord) {
     eligibleMembership = binding(scope, record)
+  }
+
+  // Only a successful Create reply carries consent to add this phone's history.
+  func completeCreation(_ scope: Scope, _ value: CaregiverMembershipRecord) async throws {
+    let journal = try selectedJournal()
+    let summary = try await journal.joinSummary()
+    try check(scope)
+    try await journal.finishJoin(
+      logID: value.logID, joinID: value.joinID, choice: .add, summary: summary,
+      lines: [], scope: binding(scope, value).scope)
+    try check(scope)
   }
 
   func needsEndCleanup(_ scope: Scope) throws -> Bool {
@@ -56,17 +80,18 @@ extension CaregiverFlow {
     }
   }
 
-  // The cache opens the local practice journal offline. Transport independently
+  // The cache opens the selected journal offline. Transport independently
   // requires the same active server enrollment before sending any bytes.
-  func resumePractice(_ scope: Scope, _ cached: CaregiverMembershipRecord) async throws {
+  func resumeMembership(_ scope: Scope, _ cached: CaregiverMembershipRecord) async throws {
     let start = revision
-    guard !SyncPolicy.realDataEnabled, disconnectingUser != scope.user,
+    guard disconnectingUser != scope.user,
       binding(scope, cached) != endedMembership
     else { return }
-    if cached.wasOwner != true {
+    if SyncPolicy.realDataEnabled || cached.wasOwner != true {
       guard cached.completed,
-        try await selectedJournal().joinReceipt(logID: cached.logID, joinID: cached.joinID)?
-          .completed == true
+        try await selectedJournal().joinReceipt(
+          logID: cached.logID, joinID: cached.joinID, scope: binding(scope, cached).scope
+        )?.completed == true
       else { return }
     }
     try check(scope)
