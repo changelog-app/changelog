@@ -24,6 +24,7 @@ final class WidgetScreenshotTests: EvidenceTestCase {
     assertSaved("Bottle saved", in: app)
     let around = try expectedEstimate(in: app)
     XCUIDevice.shared.press(.home)
+    try captureInstalledQuickLog(on: springboard)
 
     // WidgetKit may coalesce rapid saves. Capture every family before changing the journal.
     for size in HomeSize.allCases.reversed() {
@@ -153,7 +154,7 @@ extension WidgetScreenshotTests {
 
   @MainActor
   private func captureQuickLogFaces(in app: XCUIApplication) {
-    for fixture: QuickLogFixture in [.idle, .running, .both] {
+    for fixture: QuickLogFixture in [.idle, .running, .both, .two, .four] {
       for mode in ["light", "dark"] {
         app.terminate()
         app.launchArguments =
@@ -163,8 +164,7 @@ extension WidgetScreenshotTests {
         for size in [HomeSize.small, .medium] {
           let face = element("widget-\(size.rawValue)", in: app)
           XCTAssertTrue(face.waitForExistence(timeout: Self.busyTimeout))
-          XCTAssertEqual(
-            face.buttons.allElementsBoundByIndex.map(\.label).sorted(), fixture.buttons(for: size))
+          XCTAssertEqual(fixture.observedButtons(in: face), fixture.buttons(for: size))
           let attachment = XCTAttachment(screenshot: face.screenshot())
           attachment.name = "widget-quick-log-\(size.rawValue)-\(fixture.rawValue)-\(mode)"
           attachment.lifetime = .keepAlways
