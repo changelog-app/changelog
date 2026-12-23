@@ -132,11 +132,16 @@ class ParkingTests(unittest.TestCase):
         def label(name, at, actor=bot, event="labeled", id=1):
             return {"event": event, "id": id, "created_at": at, "actor": {"id": actor}, "label": {"name": name}}
 
-        def stalled(events, head, runs, extra=()):
+        def note(body, at="2026-12-17T15:50:00Z", user=bot):
+            return {"user": {"id": user}, "body": body, "created_at": at, "updated_at": at}
+
+        def stalled(events, head, runs, extra=(), comments=None):
             item = {"number": 366, "pull_request": {}, "labels": [{"name": "factory:stalled"}, *extra]}
             pr = {"state": "open", "base": {"ref": "main"}, "head": {"sha": head, "repo": {"full_name": repo}},
                   "labels": item["labels"]}
-            with patch.object(parking, "api", side_effect=[events, pr]), \
+            if comments is None:  # The live head is one the factory judged red: only green clears it.
+                comments = [note(f"<!-- factory-ci-round:v1:366:{head}:1 -->")]
+            with patch.object(parking, "api", side_effect=[events, pr, comments]), \
                     patch.object(parking.diagnose, "read", return_value=runs), \
                     patch.object(parking, "run") as run, patch.object(parking, "write_json") as write:
                 return parking.resume_stalled(repo, item), run.call_args_list, write.call_args_list
@@ -163,6 +168,19 @@ class ParkingTests(unittest.TestCase):
         self.assertIsNone(stalled([old, park, unpark], "3755bd2" + "0" * 33,
                                   checks("success", "failure", "2026-12-17T02:30:00Z"))[0])
         self.assertEqual(stalled([old, park, unpark], "fd7d66b" + "0" * 33, green)[0], "unstalled")
+
+        # #602 2026-12-23: diagnosis failed on bff07ee, stall 04:22Z, Copilot pushed c70b7ff 04:23Z (CI queued).
+        bff, c70 = "bff07ee" + "0" * 33, "c70b7ff" + "0" * 33
+        history = [note(f"<!-- factory-ci-round:v1:366:{sha}:1 -->") for sha in ("aaa1111" + "0" * 33, bff)]
+        history.append(note(f"<!-- factory-diagnose-requested:v1:{bff} -->"))
+        queued = checks(None, None, None)
+        self.assertIsNone(stalled([stall], bff, queued, comments=history)[0])  # Judged head: green only.
+        result, runs, writes = stalled([stall], c70, queued, comments=history)
+        self.assertEqual(result, "unstalled")
+        self.assertEqual(writes[0].args[2]["body"], "Unstalled: head c70b7ff is new since the stall.")
+        forged = [note(f"<!-- factory-ci-round:v1:366:{bff}:1 -->", user=owner)]
+        self.assertIsNone(stalled([stall], c70, queued, comments=forged)[0])  # Rounds count from the bot only.
+        self.assertIsNone(stalled([stall | {"actor": {"id": owner}}], c70, queued, comments=history)[0])
 
         # #366's repair park at 19:53Z sat on bac9341 itself; its infra-red ci-core re-ran green at 20:22Z.
         item = {"number": 366, "pull_request": {}, "labels": [{"name": "factory:parked"}]}
