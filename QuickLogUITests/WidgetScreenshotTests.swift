@@ -11,8 +11,6 @@ final class WidgetScreenshotTests: EvidenceTestCase {
     enableStoredEstimate(in: app)
     XCUIDevice.shared.press(.home)
     assertNoWidget(on: springboard)
-    // Install Large before the saves so WidgetKit gets a reload for a placed widget.
-    try addHomeWidget(.large, on: springboard)
 
     app.activate()
     let seedStart = Date()
@@ -24,12 +22,12 @@ final class WidgetScreenshotTests: EvidenceTestCase {
     app.buttons["amountChip120"].tap()
     app.buttons["saveBottle"].tap()
     assertSaved("Bottle saved", in: app)
+    let around = try expectedEstimate(in: app)
     XCUIDevice.shared.press(.home)
 
     // WidgetKit may coalesce rapid saves. Capture every family before changing the journal.
     for size in HomeSize.allCases.reversed() {
-      if size != .large { try addHomeWidget(size, on: springboard) }
-      let around = try refreshIdleWidget(in: app)
+      try addHomeWidget(size, on: springboard)
       try capture(size, around: around, on: springboard, since: seedStart)
       if size != .small { try removeWidget(showing: "Last feed", on: springboard) }
     }
@@ -238,15 +236,6 @@ extension WidgetScreenshotTests {
     app.buttons["settingsDone"].tap()
     app.terminate()
     app.launch()
-  }
-
-  @MainActor
-  private func refreshIdleWidget(in app: XCUIApplication) throws -> String {
-    // WidgetKit can leave the gallery sample visible until a reload after placement.
-    app.activate()
-    let around = try expectedEstimate(in: app)
-    XCUIDevice.shared.press(.home)
-    return around
   }
 
   @MainActor
