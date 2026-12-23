@@ -124,6 +124,7 @@ private struct FeedTimerCard: View {
       }
     }
     .font(.system(.headline, design: .rounded))
+    .dynamicTypeSize(...DynamicTypeSize.accessibility1)
     .lineLimit(1)
     .minimumScaleFactor(0.55)
     .padding(.horizontal, expanded ? 0 : large ? 12 : 16)
@@ -134,12 +135,10 @@ private struct FeedTimerCard: View {
   private var summary: some View {
     HStack(spacing: 10) {
       if let kind = face.kind {
-        if !large {
-          face.glyph(kind, palette: palette, size: 24)
-            .frame(width: 36, height: 36)
-            .background(expanded ? Color.clear : palette.chipFill, in: Circle())
-            .accessibilityHidden(true)
-        }
+        face.glyph(kind, palette: palette, size: 24)
+          .frame(width: 36, height: 36)
+          .background(expanded ? Color.clear : palette.chipFill, in: Circle())
+          .accessibilityHidden(true)
         if kind == .pumping {
           VStack(alignment: .leading, spacing: 0) {
             Text(kind.label).foregroundStyle(palette.textPrimary)
@@ -169,28 +168,39 @@ private struct FeedTimerCard: View {
       .monospacedDigit()
   }
 
-  private var switchSide: some View {
-    Button(intent: SwitchFeedSideIntent(sessionID: face.sessionID)) {
-      HStack(spacing: 6) {
-        if face.switched { Image(systemName: "checkmark").accessibilityHidden(true) }
-        Text(face.switched ? "Switched" : "Switch side")
+  @ViewBuilder private var switchSide: some View {
+    if face.switched {
+      switchLabel
+        .accessibilityElement(children: .combine)
+        .accessibilityIdentifier("feedTimerSwitched")
+    } else {
+      Button(intent: SwitchFeedSideIntent(sessionID: face.sessionID)) {
+        switchLabel
       }
-      .foregroundStyle(palette.chipGlyph)
-      .frame(maxWidth: .infinity, minHeight: large ? 56 : 46)
-      .background(palette.chipFill, in: Capsule())
+      .buttonStyle(.plain)
     }
-    .buttonStyle(.plain)
-    .disabled(face.switched)
+  }
+
+  private var switchLabel: some View {
+    HStack(spacing: 6) {
+      if face.switched { Image(systemName: "checkmark").accessibilityHidden(true) }
+      Text(face.switched ? "Switched" : "Switch side")
+    }
+    .foregroundStyle(palette.chipGlyph)
+    .padding(.horizontal, 14)
+    .frame(minWidth: 0, maxWidth: .infinity, minHeight: large ? 56 : 46)
+    .background(palette.chipFill, in: Capsule())
     .privacySensitive()
   }
 
   private func stop(_ kind: FeedTimerKind) -> some View {
     Button(intent: StopFeedTimerIntent(sessionID: face.sessionID)) {
-      HStack(spacing: 10) {
+      HStack(spacing: large ? 6 : 10) {
         RoundedRectangle(cornerRadius: 3).frame(width: 12, height: 12)
         Text("Stop")
       }
       .foregroundStyle(palette.stopLabel)
+      .padding(.horizontal, 14)
       .frame(width: large ? 112 : 128)
       .frame(minHeight: large ? 56 : 46)
       .background(palette.stopFill, in: Capsule())

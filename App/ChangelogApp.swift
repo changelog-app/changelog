@@ -100,6 +100,7 @@ struct PebbleRoot: View {
   @State private var radial = RadialInteraction()
   @State private var stopAccessibilityFocus = StopAccessibilityFocus()
   @State private var account = AccountHolder()
+  @State private var savedBanner = SavedBannerPresentation()
   @State private var lastFailureAnnouncement: String?
   #if DEBUG && targetEnvironment(simulator)
     @State private var qaReply: String?
@@ -259,8 +260,10 @@ struct PebbleRoot: View {
       announceSync(from: previous, to: status)
     }
     .onChange(of: store.failedCount) { announceFailedSave() }
-    .task(id: scenePhase == .active ? store.savedCount : nil) {
-      if scenePhase == .active { await showSavedBanner() }
+    .task(id: savedBanner.taskID(savedCount: store.savedCount, active: scenePhase == .active)) {
+      guard scenePhase == .active, !Task.isCancelled else { return }
+      savedBanner.shownCount = store.savedCount
+      await showSavedBanner()
     }
     .onChange(of: store.banner) { announceBannerFailure() }
   }

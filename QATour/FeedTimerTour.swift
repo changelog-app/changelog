@@ -77,12 +77,20 @@ struct TimerReading {
       app.launchArguments = [
         "-AppleLanguages", "(en)", "-AppleLocale", "en_US", "-qaTimerCapture",
       ]
+      XCUIDevice.shared.appearance = .light
       app.launch()
       XCTAssertTrue(
         app.staticTexts["Nothing here yet. Your first entry starts the day."].waitForExistence(
           timeout: 30))
       start("Nursing", in: app, on: board)
-      XCTAssertTrue(app.wait(for: .runningBackgroundSuspended, timeout: 45))
+      // Leave the app undisturbed after Home before querying its state.
+      try await Task.sleep(for: .seconds(10))
+      if !app.wait(for: .runningBackgroundSuspended, timeout: 35) {
+        try XCUIScreen.main.screenshot().pngRepresentation.write(
+          to: output.appending(path: "suspension-timeout.png"))
+        XCTFail("Expected suspension after Home. App: \(app.state), SpringBoard: \(board.state)")
+        return
+      }
       let first = try await capture("Nursing", on: board, to: output, name: "before-rollover")
       try await Task.sleep(for: .seconds(61))
       XCTAssertEqual(app.state, .runningBackgroundSuspended)

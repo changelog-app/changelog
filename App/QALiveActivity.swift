@@ -25,7 +25,7 @@
             compact(nursing)
             compact(pump)
           }
-          lock(sample(.nursing, minutes: 14, switched: true))
+          island(sample(.nursing, minutes: 150, switched: true))
           Group {
             lock(nursing)
             lock(pump)

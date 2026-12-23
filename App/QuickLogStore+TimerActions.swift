@@ -1,6 +1,15 @@
 import Core
 import Foundation
 
+struct SavedBannerPresentation {
+  var shownCount: Int?
+
+  func taskID(savedCount: Int, active: Bool) -> Int? {
+    // Keep the original dismissal running while inactive. Defer new saves until activation.
+    active ? savedCount : shownCount
+  }
+}
+
 enum FeedTimerAction {
   case stop, switchSide
 

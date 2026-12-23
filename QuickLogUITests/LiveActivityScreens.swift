@@ -22,7 +22,20 @@ extension QuickLogScreenshotTests {
         ])
       XCTAssertTrue(app.buttons["Stop pumping"].firstMatch.waitForExistence(timeout: 10))
       XCTAssertTrue(app.buttons["Stop nursing"].firstMatch.exists)
-      XCTAssertTrue(app.buttons[board == "lock" ? "Switch side" : "Switched"].firstMatch.exists)
+      XCTAssertTrue(app.buttons["Switch side"].firstMatch.exists)
+      if board == "island-ax" {
+        XCTAssertEqual(element("feedTimerSwitched", in: app).label, "Switched")
+        XCTAssertFalse(app.buttons["Switched"].firstMatch.exists)
+        for label in ["Stop nursing", "Stop pumping", "Switch side"] {
+          let controls = app.buttons.matching(NSPredicate(format: "label == %@", label))
+          XCTAssertEqual(controls.count, label == "Stop nursing" ? 3 : 2)
+          for button in controls.allElementsBoundByIndex {
+            XCTAssertGreaterThanOrEqual(button.frame.width, 44)
+            XCTAssertGreaterThanOrEqual(button.frame.height, 44)
+            XCTAssertTrue(app.frame.contains(button.frame))
+          }
+        }
+      }
       let shot = XCTAttachment(screenshot: app.screenshot())
       shot.name = "live-activity-\(board)-\(palette.rawValue)"
       shot.lifetime = .keepAlways

@@ -13,6 +13,18 @@ struct FeedTimerActionTests {
     return FeedTimerAttributes(sessionID: id, byID: id)
   }
 
+  @Test func savedBannerDefersBackgroundSavesWithoutRestartingOnReactivation() {
+    var banner = SavedBannerPresentation()
+    #expect(banner.taskID(savedCount: 1, active: false) == nil)
+    let first = banner.taskID(savedCount: 1, active: true)
+    #expect(first != nil)
+    banner.shownCount = first
+    #expect(banner.taskID(savedCount: 1, active: false) == first)
+    #expect(banner.taskID(savedCount: 1, active: true) == first)
+    #expect(banner.taskID(savedCount: 2, active: false) == first)
+    #expect(banner.taskID(savedCount: 2, active: true) != first)
+  }
+
   @Test func coldStopTargetsOnlyTappedTimerAndPreservesReceipts() async throws {
     defer { try? FileManager.default.removeItem(at: directory) }
     let journal = Journal(url: url)
