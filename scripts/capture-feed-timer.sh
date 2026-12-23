@@ -53,10 +53,17 @@ if [[ ! "$(command -v idb_companion)" -ef "$companion" ]]; then
   exit 1
 fi
 echo "Feed timer: $(git rev-parse HEAD), iPhone 17, iOS $sim_os ($udid)"
-TEST_RUNNER_FRESH_TIMER_SIMULATOR=1 TEST_RUNNER_TIMER_SHOTS="$out" \
+if ! TEST_RUNNER_FRESH_TIMER_SIMULATOR=1 TEST_RUNNER_TIMER_SHOTS="$out" \
   xcodebuild "${args[@]}" "${simulator_signing_args[@]}" \
     -parallel-testing-enabled NO -only-testing:QATour/FeedTimerTour \
-    -resultBundlePath "$RUNNER_TEMP/FeedTimer.xcresult" test-without-building
+    -resultBundlePath "$RUNNER_TEMP/FeedTimer.xcresult" test-without-building; then
+  # #598 "Expected suspension after Home": RunningBoard names what kept the app running (states, assertions).
+  echo "RunningBoard, last 4 min (com.kivarsha.changelog):"
+  xcrun simctl spawn "$udid" log show --last 4m --style compact --predicate \
+    'subsystem == "com.apple.runningboard" AND eventMessage CONTAINS "com.kivarsha.changelog"' 2>/dev/null |
+    grep -Ei "assertion|suspend|running|state|invalidat" | tail -n 80 || true
+  exit 65
+fi
 
 # The Lock Screen card has no accessibility tree (run 50547164797). Share the Island OCR parser.
 # Vision runs inside the simulator: on the macOS CI host it fails (run 50548936390).
