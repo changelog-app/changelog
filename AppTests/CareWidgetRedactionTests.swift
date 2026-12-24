@@ -40,10 +40,16 @@ struct CareWidgetRedactionTests {
     }
   }
 
-  private static let choices = [
-    LogButtonPreferences(), LogButtonPreferences(hidden: [.pump]),
-    LogButtonPreferences(hidden: [.nursing, .pump]),
-    LogButtonPreferences(order: [.pump, .diaper, .bottle, .nursing]),
+  private static let choices: [(LogButtonPreferences, [QuickLogWidgetLayout.Slot])] = [
+    (LogButtonPreferences(), []), (LogButtonPreferences(hidden: [.pump]), []),
+    (LogButtonPreferences(hidden: [.nursing, .pump]), []),
+    (LogButtonPreferences(order: [.pump, .diaper, .bottle, .nursing]), []),
+    // Edit Widget picks (#605): Pump first and Nursing off; then no timer key on Small.
+    (
+      LogButtonPreferences(),
+      [.action(.pump), .action(.bottle), .off, .action(.wet), .action(.dirty)]
+    ),
+    (LogButtonPreferences(), [.action(.dirty), .action(.bottle), .off, .action(.wet)]),
   ]
   private static let states = [(false, false), (true, false), (false, true), (true, true)]
 
@@ -53,12 +59,12 @@ struct CareWidgetRedactionTests {
   /// intents.
   @Test(arguments: [true, false])
   func quickLogPlaceholderKeepsChosenKeysAndTheirOwnIntents(small: Bool) {
-    for preferences in Self.choices {
+    for (preferences, slots) in Self.choices {
       let idle = QuickLogFace.layout(
-        preferences, small: small, nursing: false, pumping: false, hidden: false)
+        preferences, slots: slots, small: small, nursing: false, pumping: false, hidden: false)
       for (nursing, pumping) in Self.states {
         let rows = QuickLogFace.layout(
-          preferences, small: small, nursing: nursing, pumping: pumping, hidden: true)
+          preferences, slots: slots, small: small, nursing: nursing, pumping: pumping, hidden: true)
         #expect(rows == idle, "\(preferences) \(nursing) \(pumping)")
         let tiles = rows.joined()
         let actions = tiles.map { QuickLogFace.action($0, nursing: nursing, pumping: pumping) }
@@ -68,10 +74,15 @@ struct CareWidgetRedactionTests {
         #expect(!(pumping && actions.contains(.startPumping)))
       }
     }
-    // Default Small with a pump running: Dirty keeps its slot; Pump stops in the app.
+    // Default Small (no Pump key) with a pump running: no key added or displaced; Pump stops in the app.
     let pumpRunning = QuickLogFace.layout(
       LogButtonPreferences(), small: true, nursing: false, pumping: true, hidden: true)
-    #expect(pumpRunning == [[.nursing, .bottle], [.wet, .dirty]] || !small)
+    #expect(!pumpRunning.joined().contains(.pump))
+    // A custom Small pick without Nursing: a running feed adds no key while hidden.
+    let picked = QuickLogFace.layout(
+      LogButtonPreferences(), slots: Self.choices[4].1, small: true, nursing: true, pumping: false,
+      hidden: true)
+    #expect(picked == [[.pump, .bottle], [.wet]])
   }
 
   /// VoiceOver while hidden: a timer key says only its kind, the same idle or running.
