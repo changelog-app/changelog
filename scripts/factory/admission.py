@@ -660,8 +660,8 @@ def changed_since(reviewed, head, counts=lambda path: ci_paths.touches([path])):
     """True when commits after the reviewed head change paths that count (default: ci-ios triggers). Merging `main`
     changes nothing when the merge is exactly what Git makes of its two parents: a hand edit (#252: 6 App files) or a
     dropped `main` change counts, `main`'s own commits don't. Reads commits and trees into a temporary store, never the
-    PR's files into this checkout. Doubt (rebase, conflict, 50 commits, any error) counts as a change; a failed download
-    raises, so the next pass decides instead of a hold nothing lifts."""
+    PR's files into this checkout. Doubt (rebase, conflict, 50 commits) counts as a change. A failed read or download raises,
+    so the next pass decides: a network error must not cause a hold nothing lifts."""
     with tempfile.TemporaryDirectory() as store:
         def git(*args):
             env = {k: v for k, v in os.environ.items() if not k.startswith(("GIT_", "GH_", "GITHUB_TOKEN"))} | {
@@ -672,10 +672,7 @@ def changed_since(reviewed, head, counts=lambda path: ci_paths.touches([path])):
             git("init", "-q", "--bare")
             for key, value in (("url", ORIGIN.format(repo)), ("promisor", "true"), ("partialclonefilter", "blob:none")):
                 git("config", f"remote.origin.{key}", value)
-            try:
-                git("fetch", "-q", "--no-tags", "--filter=blob:none", "origin", head, "refs/heads/main:refs/heads/main")
-            except subprocess.SubprocessError:
-                raise RuntimeError("Could not download the pull request's history") from None
+            git("fetch", "-q", "--no-tags", "--filter=blob:none", "origin", head, "refs/heads/main:refs/heads/main")
             for _ in range(50):
                 if head == reviewed:
                     return False
@@ -688,8 +685,10 @@ def changed_since(reviewed, head, counts=lambda path: ci_paths.touches([path])):
                         "diff", "--no-renames", "--name-only", "-z", parents[0], head).split("\0") if path):
                     return True
                 head = parents[0]
-        except (OSError, subprocess.SubprocessError):
-            return True
+        except (OSError, subprocess.SubprocessError) as error:
+            if getattr(error, "returncode", None) == 1 and error.cmd[3] in ("merge-base", "merge-tree"):
+                return True  # Git's answer: not main's commit, or a conflict.
+            raise RuntimeError("Could not read the pull request's history") from None
     return True
 
 def design_deferred(n, head, p):

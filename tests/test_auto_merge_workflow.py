@@ -1306,8 +1306,23 @@ class ChangedSinceTests(unittest.TestCase):
         self.git("switch", "-q", "work")
         self.git("merge", "-q", "--no-ff", "--no-edit", "other")  # Not main: its commits were never reviewed.
         self.assertTrue(self.changed())
-        with self.assertRaisesRegex(RuntimeError, "download"):  # Not a change: a network error must not hold a PR for good.
+
+    def test_history_that_cannot_be_read_is_retried_not_counted_as_a_change(self):
+        # Review of #705: nothing lifts a hold, so a network error, also in merge-tree's own downloads, must not cause one.
+        with self.assertRaisesRegex(RuntimeError, "history"):
             a.changed_since(self.reviewed, "e" * 40)
+        self.on_main({"App/Sync/A.swift": "1\n2\n3\n4\nfive\n"})
+        self.git("merge", "-q", "--no-edit", "main")
+        self.assertFalse(self.changed())
+        real = subprocess.run
+        for error in (subprocess.TimeoutExpired("git", 120), subprocess.CalledProcessError(128, ["git", "--git-dir", "x", "merge-tree"])):
+            def run(args, **options):
+                if args[3] == "merge-tree":
+                    raise error
+                return real(args, **options)
+            head = self.git("rev-parse", "HEAD")
+            with patch.object(a.subprocess, "run", run), self.assertRaisesRegex(RuntimeError, "history"):
+                a.changed_since(self.reviewed, head)
 
 class ReadySignalTests(unittest.TestCase):
     def test_marking_ready_wakes_the_controller_on_main_without_giving_the_pull_request_anything(self):

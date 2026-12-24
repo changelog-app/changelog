@@ -456,6 +456,8 @@ def diff_sections(files, cap=DIFF_CAP, parts=2):
     for _ in range(parts):
         pieces.append(rest[:PIECE].decode(errors="ignore"))  # Never cuts a character in two.
         rest = rest[len(pieces[-1].encode()):]
+    if rest:  # Only a file with thousands of backticks in a row makes the fence this long: show nothing, say so.
+        return [""] * parts, list(dict.fromkeys(path for f in files if not summarized(f) for path in names(f)))
     return pieces, unreviewed
 
 
@@ -613,10 +615,12 @@ def valid(body, head, open_claims=None):
         "review", "()")
     sections = re.match(rf"Factory {title} \(v1\) {head}\n+Verdict: (clean|must-fix)\n+{rulings}Must-fix:\n+((?:- [^\n]+\n)+)"
                         r"\n*Nits:\n+((?:- [^\n]+(?:\n|$))+)", body)
-    if len(found) != 1 or not sections or found[0] == "clean" and re.search(r"(?m)^- real: ", sections[2]):
+    if len(found) != 1 or not sections:
         return False
-    if last and sorted(re.findall(r"(?m)^- (?:not )?real: (M\d+) ", sections[2])) != sorted(open_claims):
-        return False  # Review of #705: `- none` cleared three open ones.
+    # Rulings count wherever they stand. Review of #705: `- none` or a second section cleared open ones.
+    if last and (sorted(re.findall(r"(?m)^- (?:not )?real: (M\d+) ", body)) != sorted(open_claims)
+                 or found[0] == "clean" and re.search(r"(?m)^- real: ", body)):
+        return False
     # No mentions. `@` only inside code spans: Swift attributes like `@ScaledMetric` (#266 verdict dropped).
     if "@" in re.sub(r"`[^`\n]*`", "", sections[2] + sections[3] + sections[4]):
         return False
@@ -672,14 +676,16 @@ def verify():
         return 1
     thread = api(f"repos/{repo}/issues/{n}/comments?per_page=100", paginate=True) if os.environ.get("MODE") == "last" else None
     if valid(comment["body"], head, None if thread is None else claims(strict_rounds(thread) or [])):
-        if os.environ.get("PARTIAL") == "true":
-            pull(repo, n, head)
-            run("label", "create", PARTIAL, "--color", "fbca04", "--force", "--repo", repo)
-            run("api", "--method", "POST", f"repos/{repo}/issues/{n}/labels", "-f", f"labels[]={PARTIAL}")
+        cut = os.environ.get("PARTIAL") == "true"
+        if cut:
             # Head-bound: this verdict can't confirm delivery (admission.delivery_gate), a later full review can.
             run("api", "--method", "POST", f"repos/{repo}/issues/{n}/comments", "--input", "-",
                 input_data=json.dumps({"body": partial_mark(head, comment)}))
         finish(repo, n, comment_id)
+        # After the receipt, which a push meanwhile must not cost (review of #705): the label describes the live version.
+        if cut and api(f"repos/{repo}/pulls/{n}")["head"]["sha"] == head:
+            run("label", "create", PARTIAL, "--color", "fbca04", "--force", "--repo", repo)
+            run("api", "--method", "POST", f"repos/{repo}/issues/{n}/labels", "-f", f"labels[]={PARTIAL}")
         url = os.environ.get("SCREENSHOTS_URL", "")
         if url:
             one = rf"https://github\.com/{re.escape(repo)}/actions/runs/[1-9]\d*/artifacts/[1-9]\d*"

@@ -333,7 +333,9 @@ class ReviewTests(unittest.TestCase):
                 # Review of #705: a clean answer could leave earlier must-fix items out.
                 (good, {"M1"}, False), (last("clean", "- not real: M1 tested.", "- none"), {"M1", "M2"}, False),
                 (last("clean", "- not real: M1 tested.\n- not real: M1 again.", "- none"), {"M1", "M2"}, False),
-                (last("clean", "- not real: all tested.", "- none"), {"M1"}, False)):
+                (last("clean", "- not real: all tested.", "- none"), {"M1"}, False),
+                (last("clean", "- not real: M1 tested.", "- none").replace(
+                    "Delivery:", "Earlier must-fix:\n- real: M1 line 9 drops it.\n\nDelivery:"), {"M1"}, False)):
             with self.subTest(text=text, claims=claims):
                 self.assertEqual(review.valid(text, HEAD, claims), ok)
         self.assertFalse(review.valid(good, HEAD))
@@ -463,6 +465,8 @@ class ReviewTests(unittest.TestCase):
             for row in sensitive:
                 self.assertIn(row["patch"], "".join(pieces))
             self.assertLess(cap + 1_000, count * review.PIECE)
+            wall = f("App/Sync/W.swift", cap - 1_000, "`")  # Its fence alone fills the pieces: nothing may look complete.
+            self.assertEqual(review.diff_sections([wall, f("App/a.png", 1)], cap, count), ([""] * count, ["App/Sync/W.swift"]))
 
     def test_bot_dispatched_review_and_planner_retry_wake_the_controller(self):
         # #213 stall: verdict must-fix at 21:47Z, no controller run for 80 min (no workflow_run from Actions-token runs).
@@ -503,8 +507,9 @@ class ReviewTests(unittest.TestCase):
         self.assertEqual(review.rounds([marker | {"updated_at": "edited"}]), [])
 
     def test_route_accepts_a_last_answer_only_when_it_rules_on_every_earlier_must_fix(self):
-        posted, deleted = [], []
+        posted, deleted, labelled = [], [], []
         def run(*args, input_data=None):
+            labelled.extend(a for a in args if a.startswith("labels[]="))
             if input_data or args[2] == "DELETE":
                 (posted if input_data else deleted).append(json.loads(input_data)["body"] if input_data else args[-1])
             return "{}"
@@ -517,16 +522,18 @@ class ReviewTests(unittest.TestCase):
                 "\n\nMust-fix:", f"\n\nEarlier must-fix:\n{rulings}\n\nMust-fix:")
         thread = [row(1, review.STRICT), row(2, review.REQUEST.format(HEAD)), row(3, body("- loses a row.", "must-fix")),
                   row(4, "<!-- factory-review-result:v1:2:3 -->"), row(5, review.LAST_REQUEST.format(HEAD))]
-        for rulings, code in (("- none", 1), ("- not real: M1 line 9 keeps it.", 0)):
-            with self.subTest(rulings):
-                posted.clear(), deleted.clear()
-                rows = {"5": thread[-1], "9": row(9, last(rulings))}
-                with patch.object(review, "run", run), patch.object(review, "pull"), patch.object(
+        good = "- not real: M1 line 9 keeps it."
+        # A docs push while it ran costs only the label, never the receipt.
+        for rulings, code, live, labels in (("- none", 1, HEAD, 0), (good, 0, HEAD, 1), (good, 0, "b" * 40, 0)):
+            with self.subTest(rulings=rulings, live=live):
+                posted.clear(), deleted.clear(), labelled.clear()
+                rows = {"5": {"head": {"sha": live}}, "9": row(9, last(rulings))}
+                with patch.object(review, "run", run), patch.object(review, "late", return_value=False), patch.object(
                         review, "api", side_effect=lambda path, **_: rows.get(path.rsplit("/", 1)[1], thread)), patch.dict(
                         os.environ, GITHUB_REPOSITORY="o/r", PR_NUMBER="5", HEAD_SHA=HEAD, COMMENT_ID="9", REQUEST_ID="5",
                         MODE="last", PARTIAL="true", SCREENSHOTS_URL=""), contextlib.redirect_stderr(io.StringIO()):
                     self.assertEqual(review.verify(), code)
-                self.assertEqual(len(deleted), code)
+                self.assertEqual((len(deleted), len(labelled)), (code, labels))
                 self.assertEqual(posted[-1], f"<!-- factory-review-result:v1:5:{0 if code else 9} -->")
                 self.assertIn(f"factory-last-review-failed:v1:{HEAD}" if code else f"factory-review-partial:v1:{HEAD}:9 -->", posted[-2])
 
@@ -535,14 +542,14 @@ class ReviewTests(unittest.TestCase):
         comment = {"user": {"id": review.BOT_ID}, "created_at": "t", "updated_at": "t", "body": body(),
                    "issue_url": "https://api.github.com/repos/o/r/issues/5"}
         with patch.object(review, "run", lambda *args, **_: calls.append(args) or "{}"), \
-                patch.object(review, "api", return_value=comment), patch.object(review, "pull"), \
+                patch.object(review, "api", return_value=comment | {"head": {"sha": HEAD}}), \
                 patch.dict(os.environ, GITHUB_REPOSITORY="o/r", PR_NUMBER="5", HEAD_SHA=HEAD, COMMENT_ID="9",
                            PARTIAL="true", SCREENSHOTS_URL=""):
             self.assertEqual(review.verify(), 0)
-        self.assertEqual(calls[-2], ("api", "--method", "POST", "repos/o/r/issues/5/labels", "-f",
+        self.assertEqual(calls[-1], ("api", "--method", "POST", "repos/o/r/issues/5/labels", "-f",
                                      "labels[]=factory:critic-partial"))
         # Head-bound: this verdict can't confirm delivery; a later full review of another head can.
-        self.assertEqual(calls[-1], ("api", "--method", "POST", "repos/o/r/issues/5/comments", "--input", "-"))
+        self.assertEqual(calls[0], ("api", "--method", "POST", "repos/o/r/issues/5/comments", "--input", "-"))
 
     def test_plan_critic_line_present_once_and_not_unavailable(self):
         self.assertTrue(critic_ran("Factory plan (v1)\nCritic (plan-critic): no must-fix\n"))
