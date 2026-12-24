@@ -168,25 +168,41 @@
   }
 
   extension PracticeLiveSyncTests {
-    @Test func successfulCatchUpRechecksOfflineMembership() async throws {
+    @Test(arguments: [URLError.Code.notConnectedToInternet, .cannotConnectToHost, .timedOut])
+    func goodPassRechecksFailedMembershipOnce(_ code: URLError.Code) async throws {
       let directory = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
       defer { try? FileManager.default.removeItem(at: directory) }
+      var (down, failed, confirmed) = (false, 0, 0)
+      let hub = InMemoryMembershipHub(
+        checkStatus: {
+          guard down else { return }
+          failed += 1
+          throw URLError(code)
+        }, checkRoster: { confirmed += 1 })
       let probe = ListenerProbe()
       let live = PracticeLiveSync { _, _ in probe }
-      let owner = makeFlow(live, directory: directory, user: UUID())
+      let owner = makeFlow(live, directory: directory, user: UUID(), hub: hub)
       owner.startCreate()
       await owner.submit(name: "Robin")
       let member = try #require(owner.liveMembership)
-      owner.membershipFailure = .check(.offline)
-      probe.status = .failure(.offline)
+      down = true
+      await owner.checkMembership()
+      (failed, confirmed) = (0, 0)
       await live.start(flow: owner, member: member)
-      try await wait { live.diagnostics?.lastErrorCode == "offline" && probe.callbacks != nil }
-      #expect(owner.sharingStatus(live: live).retry == .membership)
-      probe.status = .success(.owner)
+      try await wait { failed == 1 && probe.callbacks != nil }
+      // Entries sync again before the membership check does. It waits for the next pass.
+      try await Task.sleep(for: .milliseconds(50))
+      #expect(failed == 1 && owner.sharingStatus(live: live).value == "Checking sharing…")
+      down = false
       let callbacks = try #require(probe.callbacks)
       try await callbacks.subscribed(member.scope)
       try await wait { owner.sharingStatus(live: live).reportState == .synced }
       #expect(owner.membershipFailure == nil && owner.liveMembership == member)
+      let pages = probe.pages
+      try await callbacks.insert(member.scope)
+      try await wait { probe.pages > pages }
+      try await Task.sleep(for: .milliseconds(50))
+      #expect(failed == 1 && confirmed == 1)
       await live.stop()
     }
   }

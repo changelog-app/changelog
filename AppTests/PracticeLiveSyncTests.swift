@@ -195,12 +195,15 @@ import Testing
         lines: [], scope: member.scope)
     }
 
-    func makeFlow(_ live: PracticeLiveSync, directory: URL, user: UUID) -> CaregiverFlow {
+    func makeFlow(
+      _ live: PracticeLiveSync, directory: URL, user: UUID,
+      hub: InMemoryMembershipHub = InMemoryMembershipHub()
+    ) -> CaregiverFlow {
       let account = SessionAccountService(
         state: .signedIn, authenticate: {}, logout: {}, deleteRemote: {},
         cleanup: { _ in await live.stop() })
       return CaregiverFlow(
-        account: account, client: InMemoryMembershipHub().endpoint(userID: user),
+        account: account, client: hub.endpoint(userID: user),
         directory: directory, project: "test",
         realJournal: Journal(url: directory.appending(path: "private/events.jsonl")),
         recoveryKey: { id, _, _ in id }, stopSync: { await live.stop() })

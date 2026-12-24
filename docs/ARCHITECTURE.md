@@ -125,7 +125,7 @@ a completed receipt. A separate checkpoint tracks confirmed entries. Merges refr
 the store, local widget snapshot and timers. Remote widget reads return times only.
 Settings, Caregivers and About read `SharingStatus`, never Today’s session.
 Copy diagnostics exports only the sync word for sharing.
-After offline checks, successful catch-up triggers a membership recheck.
+After any failed check, successful catch-up triggers a membership recheck.
 Each entry marks every other device in the log, whichever account it uses, for a silent
 push. A wake runs catch-up, then writes the local snapshot and `shared.json`, the server
 times this phone has seen. Widget pushes ask WidgetKit to reload Care times without opening
