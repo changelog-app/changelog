@@ -198,24 +198,35 @@ class InstantJoinTests(unittest.TestCase):
             self.upload(home)
         self.assertEqual(self.swept(home), ["phone", "tablet"])
 
-    def test_log_deletion_survives_a_summary_in_flight(self):
+    def test_log_deletion_survives_calls_in_flight(self):
+        calls = {
+            "summary": ("put_summary('{log}', '{{\"last_feed_at_ms\":2}}', 2, 0)", "Active member required"),
+            "push token": ("register_push_device('{partner}', '{log}', 'a4', '{caregiver}')", "Active membership required"),
+            "timer token": ("register_timer_token('{partner}', '{log}', '{caregiver}', 'a4')", "Active membership required"),
+            "timer update": ("update_timer_token('{partner}', '{log}', '{caregiver}', 'a4')", "Active membership required"),
+        }
+        for label, (call, refusal) in calls.items():
+            with self.subTest(label):
+                self.delete_log_during(call, refusal)
+
+    def delete_log_during(self, call, refusal):
         home = self.family()
+        home.caregiver = sql(f"select caregiver_id from members where user_id = '{home.guest}'")
         sql(f"insert into summary(log_id, last_feed_at_ms, hlc_w, hlc_c) values ('{home.log}', 1, 1, 0)")
         name = uuid4()
-        # A cascade holds the log before it reaches the summary. Stop it there.
+        # A cascade holds the log before it reaches the rows below it. Stop it there.
         with self.held(f"select from logs where id = '{home.log}' for update;") as deletion:
-            query = f"""set application_name = '{name}'; {signed_in(home.owner)}
-                select put_summary('{home.log}', '{{"last_feed_at_ms":2}}', 2, 0);"""
+            query = f"set application_name = '{name}'; {signed_in(home.guest)} select {call.format(**vars(home))};"
             late = subprocess.Popen(PSQL + ["-c", query], stderr=subprocess.PIPE, text=True)
             deadline = time.monotonic() + 10
             while sql(f"select count(*) from pg_stat_activity where application_name = '{name}' "
                       "and cardinality(pg_blocking_pids(pid)) > 0") != "1":
-                self.assertLess(time.monotonic(), deadline, "The summary did not reach the log")
+                self.assertLess(time.monotonic(), deadline, "The call did not reach the log")
                 time.sleep(0.05)
             deletion.stdin.write(f"delete from logs where id = '{home.log}';\nselect 'deleted';\n")
             deletion.stdin.flush()
             self.assertTrue(any(line.startswith("deleted") for line in deletion.stdout), "The deletion failed")
-        self.assertIn("Active member required", late.communicate(timeout=10)[1])
+        self.assertIn(refusal, late.communicate(timeout=10)[1])
         self.assertEqual(sql(f"select count(*) from logs where id = '{home.log}'"), "0")
 
 
