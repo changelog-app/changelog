@@ -37,7 +37,7 @@ struct FeedCard: View {
       let duration = Duration.seconds(seconds).formatted(
         .units(allowed: [.hours, .minutes, .seconds], width: .wide))
       VStack(spacing: 4) {
-        header(title, image: pumping ? Image("glyph-pump") : nursingGlyph(side))
+        header(title, image: pumping ? Image("glyph-pump") : QuickLogGlyph.nursing(side).image)
         timerDigits(seconds)
           .contentTransition(reduceMotion ? .identity : .numericText(countsDown: false))
           .animation(reduceMotion ? nil : .default, value: seconds)
