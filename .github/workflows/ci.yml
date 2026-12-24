@@ -190,7 +190,7 @@ jobs:
     env:
       DEVELOPER_DIR: /Applications/Xcode_27.2.app/Contents/Developer
     # Normal runner: PR rounds p50 53, p90 63, max 73.4 min (52 green since 12-20); every area on this shard 67–75 min.
-    # Slow runner: run 50679067605 hit the old 90 with three retries (one a 414 s post-boot stall). 120 leaves 30 min
+    # Slow runner: run 50679067605 hit the old 90 with three retries (testBackupExportLight 414 s, then 57 s). 120 leaves 30 min
     # past that for PR rounds and the full suite: a timeout costs the full job plus a re-run.
     timeout-minutes: 120
     permissions:
@@ -263,8 +263,8 @@ jobs:
     env:
       DEVELOPER_DIR: /Applications/Xcode_27.2.app/Contents/Developer
     # Normal runner: PR rounds p50 62, p90 67, max 79 min (44 green since 12-20); full suite ~66 min.
-    # Slow runner: #681 run 51585783170 passed every test after one retry (testSyntheticWidgets 1511 s), uploaded at
-    # 2h05m and was cut at the old 125 in cleanup. 160 leaves 35 min past that for another retry.
+    # Slow runner: #681 run 51585783170 attempt 1 passed after one retry (testRealJournalSharingAX5Light). testSyntheticWidgets
+    # passed once in 1511 s. Uploaded at 2h05m, cut at the old 125 in cleanup. 160 leaves 35 min past that for another retry.
     timeout-minutes: 160
     permissions:
       # Fast fail (coordinator 2026-12-19): read the sibling shard's state.
