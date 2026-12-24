@@ -127,7 +127,7 @@ Settings, Caregivers and About read `SharingStatus`, never Today’s session.
 Copy diagnostics exports only the sync word for sharing.
 After any failed check, successful catch-up triggers a membership recheck.
 Each entry marks every other device in the log, whichever account it uses, for a silent
-push. A wake runs catch-up, then writes the local snapshot and `shared.json`, the server
+push. A wake catches up and uploads what waits, then writes the local snapshot and `shared.json`, the server
 times this phone has seen. Widget pushes ask WidgetKit to reload Care times without opening
 the app. The provider fetches four times from `widget-summary` with a device key, not an
 Auth session. Newer server times move only the last feed and last diaper; timers running

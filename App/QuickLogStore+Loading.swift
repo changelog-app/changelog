@@ -9,6 +9,7 @@ struct ShortcutEnvironment {
   let modeStore: DemoModeStore
   var protectedDataAvailable: @MainActor @Sendable () -> Bool = CareLog.protectedDataAvailable
   var sharing: @MainActor () async -> QuickLogStore? = { nil }
+  var uploadTime: UploadTime.Request = { _ in {} }
   static var resolveSharing: @MainActor () async -> QuickLogStore? = { nil }
 
   static var live: Self {
@@ -17,7 +18,7 @@ struct ShortcutEnvironment {
     publisher.reload = SnapshotPublisher.reloadNow
     return Self(
       journal: CareJournal.shared, defaults: .standard, publisher: publisher,
-      modeStore: AppDemoMode.store, sharing: resolveSharing)
+      modeStore: AppDemoMode.store, sharing: resolveSharing, uploadTime: UploadTime.system)
   }
 
   static let unlockReply = "Unlock your iPhone once, then try again."
@@ -134,18 +135,23 @@ struct ShortcutEnvironment {
   }
 
   func finishSave(_ store: QuickLogStore?, access: DemoModeStore.Access) async throws {
+    // Ask now: iOS grants the time a moment later, and may suspend the app once the intent returns.
+    let time = store?.localAuthor == nil ? nil : UploadTime(uploadTime)
+    var uploading = false
+    defer { if !uploading { time?.end() } }
     await publisher.finishPublication()
     try await check(access)
-    guard let store, let flow = store.sharing, let live = store.live,
+    guard let time, let store, let flow = store.sharing, let live = store.live,
       let member = flow.liveMembership, !member.practice
     else { return }
     let events = try await withJournal(access) { try? $0.load() }
     if let events, flow.liveMembership == member {
       store.project(events)
     }
-    Task {
+    uploading = true
+    time.run {
       guard (try? await check(access)) != nil, flow.liveMembership == member else { return }
-      _ = await live.fetch(flow: flow, upload: true)
+      _ = await live.fetch(flow: flow)
     }
   }
 }

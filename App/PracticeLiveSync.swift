@@ -335,15 +335,16 @@ extension PracticeLiveSync {
 extension PracticeLiveSync {
   enum FetchResult { case newData, noData, failed }
 
-  func fetch(flow: CaregiverFlow, upload: Bool = false) async -> FetchResult {
+  func fetch(flow: CaregiverFlow) async -> FetchResult {
     do {
       guard let member = flow.liveMembership, let session = try await connect(flow, member) else {
         return .noData
       }
       let before = try await session.liveEvents()
+      // A silent launch never opened the store: what is on disk was saved before.
+      let saved = store?.phase == .unloaded ? Set(before.map(\.id)) : store?.verifiedLiveIDs
       let result = try await withTaskCancellationHandler {
-        try await session.synchronize(
-          only: upload && !member.practice ? store?.verifiedLiveIDs : [])
+        try await session.synchronize(only: member.practice ? [] : saved)
       } onCancel: {
         Task { @MainActor in
           if self.session === session, self.listener == nil { await self.stop() }

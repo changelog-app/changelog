@@ -196,7 +196,7 @@ import Testing
     }
 
     func makeFlow(
-      _ live: PracticeLiveSync, directory: URL, user: UUID,
+      _ live: PracticeLiveSync, directory: URL, user: UUID?,
       hub: InMemoryMembershipHub = InMemoryMembershipHub()
     ) -> CaregiverFlow {
       let account = SessionAccountService(
@@ -262,8 +262,12 @@ import Testing
       for await _ in idle {}
     }
 
+    var uploads = [UUID]()
+    var beforeUpload: (() async throws -> Void)?
     func upload(_ lines: [String], scope: SyncScope) async throws -> SyncUploadReceipt {
-      SyncUploadReceipt(scope: scope, storedLines: lines, serverTime: nil)
+      try await beforeUpload?()
+      uploads += lines.compactMap { try? SyncEventRecord.lineID($0) }
+      return SyncUploadReceipt(scope: scope, storedLines: lines, serverTime: nil)
     }
 
     func read(scope: SyncScope, after: SyncCursor?) async throws -> SyncPage {
