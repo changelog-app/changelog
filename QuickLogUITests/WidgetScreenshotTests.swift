@@ -74,6 +74,7 @@ final class WidgetScreenshotTests: EvidenceTestCase {
     var mismatches: [String] = []
     for (composition, mode) in [
       ("gallery", "light"), ("gallery", "dark"),
+      ("rows", "light"), ("rows", "dark"),
       ("placed", "light"), ("placed", "dark"), ("placed", "ax5"),
     ] {
       app.terminate()
@@ -107,6 +108,7 @@ final class WidgetScreenshotTests: EvidenceTestCase {
   private func lockLabels(_ composition: String) -> [(String, String)] {
     let idle = LockEstimateFixture.ahead.spokenLabel
     if composition == "placed" { return [("placed-estimate", idle)] }
+    if composition == "rows" { return LockEstimateFixture.rowsLabels }
     let prefix = "Next feed estimate. "
     return [
       ("gallery-estimate", idle),
@@ -115,8 +117,8 @@ final class WidgetScreenshotTests: EvidenceTestCase {
       ("past", prefix + "Last feed 3 hours 15 minutes ago. Estimated feed at 5:10 PM."),
       ("running", LockEstimateFixture.running.spokenLabel),
       ("none", LockEstimateFixture.none.spokenLabel),
-      ("first-use", prefix + "No feed logged. No estimate."),
-      ("old", prefix + "Last feed 14 hours 20 minutes ago. Estimated feed at 5:10 PM."),
+      ("first-use", LockEstimateFixture.firstUse.spokenLabel),
+      ("old", LockEstimateFixture.old.spokenLabel),
       ("practice", LockEstimateFixture.practice.spokenLabel),
       ("unavailable", LockEstimateFixture.unavailable.spokenLabel),
     ]

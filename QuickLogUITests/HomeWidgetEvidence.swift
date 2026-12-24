@@ -23,7 +23,7 @@ extension XCTestCase {
     ]
   }
 
-  func lockWidgetArguments(mode: String, composition: String = "probe") -> [String] {
+  func lockWidgetArguments(mode: String, composition: String = "rows") -> [String] {
     [
       "-syntheticJournal", "-syntheticWidget", "idle", "-qaWidgetAppearance", mode,
       "-qaNow", "2025-12-14T16:15", "-qaLockWidgets", "YES", "-qaLockComposition", composition,
@@ -31,7 +31,8 @@ extension XCTestCase {
   }
 
   enum LockEstimateFixture: String, CaseIterable {
-    case ahead, far, none, running, practice, unavailable
+    case ahead, far, old, none, running, practice, unavailable
+    case firstUse = "first-use"
 
     static func faceID(_ state: String) -> String {
       "widget-lock-estimate-\(state)"
@@ -42,12 +43,33 @@ extension XCTestCase {
         switch self {
         case .ahead: "Last feed 2 hours 5 minutes ago. Estimated feed at 5:10 PM."
         case .far: "Last feed 10 minutes ago. Estimated feed at 7:05 PM."
+        case .old: "Last feed 14 hours 20 minutes ago. Estimated feed at 12:58 AM."
         case .none: "Last feed 2 hours 5 minutes ago. No estimate."
         case .running: "Feed in progress, 12 minutes. No estimate."
+        case .firstUse: "No feed logged. No estimate."
         case .practice: "Last feed 45 minutes ago. Practice."
         case .unavailable: "Unavailable."
         }
       return "Next feed estimate. \(state)"
+    }
+
+    var visibleCopy: [String] {
+      switch self {
+      case .ahead: ["5:10"]
+      case .far: ["7:05"]
+      case .old: ["12:58"]
+      case .none, .running: ["No estimate"]
+      case .firstUse: ["Not logged", "No estimate"]
+      case .practice: ["Practice"]
+      case .unavailable: ["Unavailable"]
+      }
+    }
+
+    static var rowsLabels: [(String, String)] {
+      [("rows-paired", ahead.spokenLabel)]
+        + allCases.flatMap { fixture in
+          ["", "-xxl"].map { (fixture.rawValue + $0, fixture.spokenLabel) }
+        }
     }
 
     @MainActor
