@@ -552,22 +552,12 @@ flight, the first of up to 5 ready plain ideas whose plan app paths (ci_paths
 `TRIGGERS`) miss every in-flight app path wins (open PR files, else reserved
 plan); all overlap or unreadable → FIFO head. Unblocker, major keep
 their place. Ordering reads stay out of the hashed grant evidence.
-Batch (coordinator decision 2026-12-16, owner asked; measured: an app PR
-costs 1–2 Mac-hours, #296/#300/#301 conflicted with each other and main):
-the selected idea takes up to 2 more ready ideas, FIFO, into one Copilot
-task when each plan is `risk: low`, role `implementer` (no sensitive box,
-no owner decision) and shares a backticked code path with the batch. Never
-batched: canaries, titles naming sync, plans touching `supabase/`,
-`Packages/Core/Sources/` (data, journal format), entitlements, plists,
-`scripts/testflight-upload.sh` or `.github/`, ideas already in flight. The
-verifier binds each partner's issue, plan, timeline and history. The
-assign step posts an owner marker on each partner (holds it out of FIFO
-while the host is Copilot-assigned), then assigns once with every plan link
-and `Fixes #A`, `Fixes #B` per line (`Part of #N` for undelivered; that
-issue stays open and re-enters FIFO). Admission holds `batch_incomplete`
-until every open partner of a linked host has its own `Fixes`/`Part of`
-line (#352 closed host #299 with `Fixes #299` only; partner #346 would have
-re-entered FIFO). Delivery check (ADR 0023): the critic sees each linked or batched
+One idea per build (owner decision 2026-12-23; bundling from 2026-12-16 ran
+twice and needed a person both times, #346, #602/#569): the verifier and the
+assign step refuse any `batch` field. An old owner marker (`factory-batch`)
+still holds its idea out of FIFO while the host is Copilot-assigned (#569 in
+#572), and admission still holds `batch_incomplete` until every open partner
+of a linked host has its own `Fixes`/`Part of` line, until old bundles finish. Delivery check (ADR 0023): the critic sees each linked or batched
 idea's plan, owner decision and source acceptance criteria (issue text still hashing
 to its `factory-input:v2` marker; else UNVERIFIED). Its verdict ends with `Delivery:`
 (`complete` = every source and plan criterion has evidence in this head's diff;

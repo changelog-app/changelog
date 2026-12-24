@@ -273,7 +273,43 @@ def followups(repo):
             write_json(f"{root}/issues/{number}/comments", "POST", {"body": (
                 f"Partly delivered in #{pr['number']}; its factory review lists what was left. The rest continues in "
                 f"#{issue['number']}.\n\n<!-- factory-followup-note:v1:{number}:{pr['number']} -->")})
+    # Coordinator 2026-12-24: the original closes once its newest follow-up completed (#649 → #524, #643 → #596);
+    # nothing else closes it and its blocked ideas wait. Any doubt leaves it open.
+    newest = {origin(n): n for n in sorted(links)}
+    rows = {row["number"]: row for row in rows}
+    for number, last in newest.items():
+        done = rows.get(last, {})
+        if ((done.get("state"), done.get("state_reason")) != ("closed", "completed") or number in devices
+                or any(origin(n) == number and n not in {k[0] for k in links.values()} for n in live)
+                or not (pr := completed_by(root, last, done.get("closed_at")))):
+            continue
+        idea = api(f"{root}/issues/{number}")
+        if (idea.get("state") != "open" or "pull_request" in idea or {l["name"] for l in idea["labels"]} & ORIGIN_HOLDS
+                or any(e.get("event") == "reopened" and e.get("created_at", "") > done["closed_at"]
+                       for e in api(f"{root}/issues/{number}/timeline?per_page=100", paginate=True))):
+            continue
+        # Close first: a closed original is never read again, so the note needs no marker.
+        app_write("PATCH", f"{root}/issues/{number}", {"state": "closed", "state_reason": "completed"})
+        write_json(f"{root}/issues/{number}/comments", "POST", {"body": f"Completed in #{last} (merged in #{pr})."})
     return opened
+
+
+ORIGIN_HOLDS = {"factory:halt", "factory:parked", "factory:blocked", "blocked", "needs:decision", "needs:test",
+                "factory:stalled", "shelved"}
+
+
+def completed_by(root, number, closed_at):
+    """PR whose merge closed follow-up #number, if the factory review of its merged head says `- #number: complete`."""
+    shas = [e["commit_id"] for e in api(f"{root}/issues/{number}/timeline?per_page=100", paginate=True)
+            if e.get("event") == "closed" and e.get("commit_id") and e.get("created_at") == closed_at]
+    for pr in api(f"{root}/commits/{shas[-1]}/pulls") if shas else []:
+        if pr.get("merged_at") and any(
+                (c.get("user") or {}).get("id") == BOT_ID and c["created_at"] == c["updated_at"]
+                and c["body"].startswith(f"Factory review (v1) {pr['head']['sha']}\n")
+                and re.search(rf"(?m)^- #{number}: complete$", c["body"])
+                for c in api(f"{root}/issues/{pr['number']}/comments?per_page=100", paginate=True)):
+            return pr["number"]
+    return None
 
 
 def main_ci(event, payload):

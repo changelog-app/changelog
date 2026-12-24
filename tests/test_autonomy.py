@@ -383,6 +383,51 @@ class FollowupChainTests(unittest.TestCase):
             self.assertEqual(a.followups(REPO), [])
 
 
+class FollowupOriginTests(unittest.TestCase):
+    """Coordinator 2026-12-24: the original closes once its newest follow-up completed; any doubt leaves it open."""
+
+    def test_original_closes_after_its_newest_follow_up_completed(self):
+        when, head = "2026-12-24T10:00:00Z", "h" * 40
+        def idea(n, source, pr, state="open", reason=None):
+            return {"number": n, "user": APP, "title": c.followup_title(source, pr), "body": c.followup_body(source, pr),
+                    "labels": [{"name": c.FOLLOWUP_LABEL}], "state": state, "state_reason": reason, "closed_at": when}
+        def run(ideas, origin=524, labels=(), reopened=None, verdict="complete", state="open"):
+            writes, notes = [], []
+            def api(path, **_):
+                if "factory%3Ahalt" in path or "/pulls?" in path:
+                    return []
+                if "issues?creator=" in path:
+                    return ideas
+                if path.endswith(f"/issues/{origin}"):
+                    return {"state": state, "labels": [{"name": n} for n in labels]}
+                if path.endswith(f"/issues/{origin}/timeline?per_page=100"):
+                    return [{"event": "reopened", "created_at": reopened}] if reopened else []
+                if "/timeline?" in path:
+                    return [{"event": "closed", "commit_id": "m" * 40, "created_at": when}]
+                if path.endswith("/commits/" + "m" * 40 + "/pulls"):
+                    return [{"number": 659, "merged_at": when, "head": {"sha": head}}]
+                if path.endswith("/issues/659/comments?per_page=100"):
+                    done = ideas[-1]["number"]
+                    return [{"user": {"id": 41898282}, "created_at": "t", "updated_at": "t",
+                             "body": f"Factory review (v1) {head}\n\nDelivery:\n\n- #{done}: {verdict}\n"}]
+                raise AssertionError(path)
+            with patch.object(a, "api", api), patch.object(a, "app_write", lambda *args: writes.append(args)), \
+                    patch.object(a, "write_json", lambda path, method, body: notes.append(path)):
+                self.assertEqual(a.followups(REPO), [])
+            return writes
+        closed = ("PATCH", f"repos/{REPO}/issues/524", {"state": "closed", "state_reason": "completed"})
+        chain = [idea(644, 524, 612), idea(649, 644, 645, "closed", "completed")]
+        self.assertEqual(run(chain), [closed])  # #649 done; spent #644 (continued by #649) doesn't hold #524.
+        self.assertEqual(run([idea(643, 596, 613, "closed", "completed")], 596),
+                         [("PATCH", f"repos/{REPO}/issues/596", {"state": "closed", "state_reason": "completed"})])
+        for case in ({"ideas": [idea(644, 524, 612, "closed", "completed"), idea(649, 644, 645)]},  # Not the newest.
+                     {"ideas": [chain[0], idea(649, 644, 645, "closed", "not_planned")]},  # Shelved.
+                     {"ideas": chain, "reopened": "2026-12-24T11:00:00Z"}, {"ideas": chain, "labels": ["needs:test"]},
+                     {"ideas": chain, "verdict": "partial"}, {"ideas": chain, "state": "closed"}):  # Second run: done.
+            with self.subTest(case):
+                self.assertEqual(run(**case), [])
+
+
 class FollowupAuthorTests(unittest.TestCase):
     def test_owner_shown_copilot_pr_continues_its_idea_once(self):
         # Coordinator 2026-12-23: #612 (Part of #524) merged 13:33Z; REST lists the owner as author, Copilot as
