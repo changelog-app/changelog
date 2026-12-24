@@ -300,8 +300,15 @@ def demote(n, head, numbers):
 def task_only(n, p):
     """ADR 0020: a bot-bound design PR closes exactly its task, live (Astra on #675: an idea closer added at the final
     read, or a Development link that survived `Part of`, enqueued with the idea)."""
-    task = design.bound_task(api, p)
-    return task is None or closing_refs(n) == {f"{repo.lower()}#{task}"}
+    bound = design.binding(api(f"issues/{n}/comments?per_page=100", pages=True))
+    if bound is None:
+        return True
+    if not isinstance(bound, tuple):
+        return False
+    task, idea = bound
+    return (design.task_idea(api(f"issues/{task}")) == idea
+            and {int(m) for m in FIXES.findall(p.get("body") or "")} == {task}
+            and closing_refs(n) == {f"{repo.lower()}#{task}"})
 
 BLOCKER = "<!-- factory-admission-blocker:v1:{}:{}:{} -->"
 STUCK = {

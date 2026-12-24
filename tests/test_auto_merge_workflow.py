@@ -329,17 +329,20 @@ class AdmissionTests(unittest.TestCase):
         body = "Design.\n\n<!-- START COPILOT CODING AGENT SUFFIX -->\n\n- Fixes #660\n"
         scope = f"design_scope:{self.head}:{self.base}"
         removal = a.removal_gate
-        def race(*args):  # `Fixes #657` lands on the same SHA after the gates, before the final read.
+        def idea():
             self.p["body"] += "Fixes #657\n"
-            self.closes.append((657, None))
-            return removal(*args)
+        races = (lambda: (idea(), self.closes.append((657, None))),  # `Fixes #657` after the gates, same SHA.
+                 idea,                                                # Same, GraphQL still reports only #660.
+                 lambda: self.issues[660].update(labels=[]))          # Task lost `factory:design`.
         with patch.dict(os.environ, FACTORY_OWNER_LOGIN="kivarsha"):
             reasons = self.delivery([bind, final, self.verdict("#660: inconclusive"), partial], body=body,
                                     closes=((660, None),))
             self.assertEqual((reasons, self.writes[-1:]), (([None], [], [], []), ["enqueue"]))
-            with patch.object(a, "removal_gate", race):
-                self.assertEqual(self.delivery([bind, final, self.verdict("#660: inconclusive")], body=body,
-                                               closes=((660, None),))[0], [scope])
+            for race in races:
+                with patch.object(a, "removal_gate", lambda *args, race=race: (race(), removal(*args))[1]):
+                    self.assertEqual(self.delivery([bind, final, self.verdict("#660: inconclusive")], body=body,
+                                                   closes=((660, None),))[0], [scope])
+            self.issues[660]["labels"] = [{"name": "factory:design"}]
             def late(*args):  # Same, after the enqueue: withdrawn.
                 out = enqueue(*args)
                 if "--auto" in args:
