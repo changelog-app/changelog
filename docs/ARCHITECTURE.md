@@ -419,7 +419,9 @@ nudge waits ≤30 min for a pending verdict. Green head → admission links its 
 must-fix → one `@copilot` round via repair, or the local author's next head. No usable verdict (declined, malformed, none
 in 30 min) → same request once more, then admit + `factory:critic-skipped`. Diff over 150 KB
 → verdict still counts, PR flagged `factory:critic-partial`.
-One request open per PR; request id in the dispatch → a run ending >30 min after it deletes its own answer.
+One request open per PR; request id in the dispatch → a run ending >30 min after it deletes its own answer. On a
+sensitive PR only the route job's receipt (`factory-review-result:v1:<request>:<answer>`) closes a request, so a raw,
+malformed or late answer never counts.
 Sensitive PR (`review.SENSITIVE`: sync, server, restore, consent, workflows, factory code; both paths of a rename; one PR
 note): only a clean verdict on its final version admits. A merge of main equal to Git's own result (`merge-tree` in a
 temporary store; main's commits never count) or a docs-only push keeps it. Max three verdicts, counted from the note; the second and third wait for green CI; Copilot gets a round per must-fix head. Three

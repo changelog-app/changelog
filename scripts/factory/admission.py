@@ -186,7 +186,8 @@ def delivery_gate(n, head, p, settled=lambda: EPOCH):
     if not closes:
         return [], [], False
     comments = api(f"issues/{n}/comments?per_page=100", pages=True)
-    mine = [c for c in comments if (v := review.verdict(c)) and v[0] == head]
+    found = [r for r in review.rounds(comments) if r[0] == head]
+    mine, pending = [r[2] for r in review.verdicts(found)], any(r[1] == "pending" for r in found)
     partial = any(review.bot(c) and c["body"] == review.PARTIAL_MARK.format(head) for c in comments)
     report = review.delivery(mine[-1]["body"]) if mine else None
     devices = device_issues()
@@ -201,23 +202,17 @@ def delivery_gate(n, head, p, settled=lambda: EPOCH):
             issue_write(f"repos/{repo}/issues/{n}/comments", "POST", {"body": FINAL.format(head)})
             review.request(repo, n, head, issue_write)
             return closes, [], True
-        if held and final and judged < final[-1] and datetime.now(timezone.utc) - final[-1] < review.WAIT and not any(
-                review.bot(c) and review.FAILED.search(c["body"]) and head in c["body"]
-                and review.timestamp(c["created_at"]) >= final[-1] for c in comments):
+        if held and final and judged < final[-1] and pending:
             return closes, [], True
         return held, [m for m in held if report.get(m) in ("partial", "device", "complete")], False
-    asked = review.requested(comments)
     recheck = f"<!-- factory-delivery-recheck:v1:{head} -->"
-    rechecked = [review.timestamp(c["created_at"]) for c in comments if review.bot(c) and c["body"] == recheck]
-    if not partial and not review.spent(comments) and (not mine and head not in asked or mine and not rechecked):
+    rechecked = any(review.bot(c) and c["body"] == recheck for c in comments)
+    if not partial and not review.spent(comments) and (not found or mine and not rechecked):
         if mine:
             issue_write(f"repos/{repo}/issues/{n}/comments", "POST", {"body": recheck})
         review.request(repo, n, head, issue_write)
         return closes, [], True
-    since = (rechecked[-1] if rechecked else None) if mine else asked.get(head)
-    gave_up = any(review.bot(c) and review.FAILED.search(c["body"]) and head in c["body"]
-                  and review.timestamp(c["created_at"]) >= since for c in comments) if since else True
-    if not partial and not gave_up and datetime.now(timezone.utc) - since < review.WAIT:
+    if not partial and pending:
         return closes, [], True
     named, vague = review.partial(mine[-1]["body"]) if mine else (set(), False)
     if not managed(p) or vague and not named:
@@ -724,45 +719,45 @@ def review_gate(n, head, p, settled=lambda: EPOCH):
     if not managed(p) and not review.LINKS.search(p.get("body") or "") and files and all(map(review.plain_docs, paths)):
         return None
     strict = any(map(review.sensitive, paths))
-    since = review.strict_part(comments)
-    if strict and since is None:
+    recent = review.strict_rounds(comments)
+    if strict and recent is None:
         issue_write(f"repos/{repo}/issues/{n}/comments", "POST", {"body": (
             "This pull request touches sync, server, restore, consent, workflow or factory code. It merges only with a "
             f"clean factory review of its final version, after at most {review.MAX_VERDICTS} reviews.\n\n{review.STRICT}")})
-        since = []
+        recent = []
     if strict and (unseen := [path for path in review.diff_sections(files)[1] if review.sensitive(path)]):
         shown = ", ".join(f"`{path}`" for path in unseen[:5] if review.PLAIN_PATH.fullmatch(path)) or "a sensitive file"
         return review_hold(n, head, "size", f"its diff is too large for the review to show {shown}")
-    asked, given = review.rounds(comments), review.verdicts(comments)
-    recent = review.verdicts(since) if strict else given
+    asked = review.rounds(comments)
+    if any(r[1] == "pending" for r in asked):
+        return "review_waiting"  # Before a clean verdict is reused: the delivery check could ask for another one.
+    given, heads = review.verdicts(asked), {r[0] for r in asked}
     if strict:  # An older must-fix had its own rules and fix round; an older clean verdict still stands.
-        given = recent or [v for v in given[-1:] if v[1] == "clean"]
+        given = review.verdicts(recent) or [v for v in given[-1:] if v[1] == "clean"]
     if not strict and any(review.is_owner(c.get("user") or {}) and review.FIX in c["body"] for c in comments):
         return None
-    reviewed, last = given[-1] if given else (None, None)
+    reviewed, last, _ = given[-1] if given else (None, None, None)
     counts = [lambda path: not review.plain_docs(path)] if strict else []
     if last == "clean" and (reviewed == head or not changed_since(reviewed, head, *counts)):
         return None
-    used = strict and len(recent) >= review.MAX_VERDICTS
+    used = strict and review.spent(comments)
     if last == "must-fix" and not used:
         # Local PR: no Copilot round; the author's next head after the verdict is the fix.
         if reviewed == head or managed(p) and not strict:
             return "review_fix"
         if not strict:
             return None
-    if any(outcome == "pending" for _, outcome in asked):
-        return "review_waiting"
     if used:
         return review_hold(n, head, "verdicts", f"{review.MAX_VERDICTS} reviews gave none on its final version")
     # A late answer counts for this head only: a review of a replaced head stops without one.
-    tries = [outcome for sha, outcome in (review.rounds(since) if strict else asked) if outcome != "late" or sha == head]
+    tries = [r[1] for r in (recent if strict else asked) if r[1] != "late" or r[0] == head]
     if len(tries) > 1 and set(tries[-2:]) <= {"failed", "late"}:
         if strict:
             return review_hold(n, head, "failed", "two reviews in a row gave no usable verdict")
         return skip_critic(n, p)
-    if not strict and last == "clean" and len({sha for sha, _ in asked}) > 1 and head not in {sha for sha, _ in asked}:
+    if not strict and last == "clean" and len(heads) > 1 and head not in heads:
         return None  # One re-review per PR.
-    if head not in {sha for sha, _ in asked} and design_deferred(n, head, p) or strict and recent and settled() is None:
+    if head not in heads and design_deferred(n, head, p) or strict and review.verdicts(recent) and settled() is None:
         return "review_waiting"
     try:
         review.request(repo, n, head, issue_write)

@@ -241,9 +241,11 @@ class RepairTests(unittest.TestCase):
 
     def test_sensitive_pr_gets_a_round_per_must_fix_head_until_its_three_verdicts_are_spent(self):
         from scripts.factory import review
+        ids = iter(range(100, 200))
         def row(body, user=41898282):
-            return {"user": {"id": user, "login": "lead"}, "created_at": "t", "updated_at": "t", "body": body,
+            return {"id": next(ids), "user": {"id": user, "login": "lead"}, "created_at": "t", "updated_at": "t", "body": body,
                     "html_url": f"https://github.com/{REPO}/pull/7#issuecomment-55"}
+        checked = lambda c: [c, row(f"<!-- factory-review-result:v1:1:{c['id']} -->")]
         def verdict(head):
             return row(f"Factory review (v1) {head}\n\nVerdict: must-fix\n\nMust-fix:\n- x\n\nNits:\n- none\n")
         one, two, three = (c * 40 for c in "123")
@@ -252,17 +254,19 @@ class RepairTests(unittest.TestCase):
         rows = [verdict(one), row("Note.\n\n" + review.STRICT)]
         self.assertIsNone(ask(rows, one))  # Admission asks for a fresh verdict first.
         rows.append(verdict(one))
+        self.assertIsNone(ask(rows, one))  # Not checked by the route job yet.
+        rows += checked(rows.pop())
         self.assertIn(f"factory-review-fix:v1:{one}", ask(rows, one))
         rows.append(fix(one))
         self.assertIsNone(ask(rows, one))
         self.assertIsNone(ask(rows, two))  # Pushed, not judged yet.
-        rows.append(verdict(two))
+        rows += checked(verdict(two))
         self.assertIn(f"factory-review-fix:v1:{two}", ask(rows, two))
-        clean = [*rows[:2], verdict(one), row(verdict(two)["body"].replace("must-fix\n\nMust", "clean\n\nMust"))]
+        clean = [*rows[:2], *checked(verdict(one)), *checked(row(verdict(two)["body"].replace("must-fix\n\nMust", "clean\n\nMust")))]
         self.assertIsNone(ask(clean, two))  # Clean version: the older must-fix is not its defect.
-        rows += [fix(two), verdict(three)]
+        rows += [fix(two), *checked(verdict(three))]
         self.assertIsNone(ask(rows, three))  # Held.
-        old = [fix(one), row("Note.\n\n" + review.STRICT), verdict(one)]
+        old = [fix(one), row("Note.\n\n" + review.STRICT), *checked(verdict(one))]
         self.assertIn(f"factory-review-fix:v1:{one}", ask(old, one))  # A round from before the note doesn't count.
 
     def test_critic_must_fix_and_red_ci_on_one_head_share_one_round(self):

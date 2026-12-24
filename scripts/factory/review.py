@@ -24,6 +24,8 @@ WAIT = timedelta(minutes=30)
 SKIPPED = "factory:critic-skipped"
 REQUEST = "<!-- factory-review-requested:v1:{} -->"
 REQUESTED = re.compile(r"<!-- factory-review-requested:v1:([a-f0-9]{40}) -->")
+# The route job's receipt: request comment id, then the answer it checked (0 = none usable).
+RESULT = re.compile(r"<!-- factory-review-result:v1:([1-9]\d*):(\d+) -->")
 MAX_VERDICTS = 3
 STRICT = "<!-- factory-review-strict:v1 -->"
 HELD = re.compile(r"<!-- factory-review-hold:v1:[a-f0-9]{40}:(?:verdicts|failed|size) -->\Z")
@@ -96,44 +98,72 @@ def verdict(c):
     return (head[1], found[0]) if len(found) == 1 else None
 
 
-def rounds(comments):
-    """[[head, outcome]] per critic request, oldest first: clean, must-fix, failed (declined, malformed, none posted),
-    pending, or late. An answer counts only within WAIT of its own request; `verify` deletes a later one, and admission
-    keeps one request open at a time, so an answer never lands on another request."""
+def loose_rounds(comments):
+    """[[head, outcome, answer]] per critic request, oldest first, paired by head and time: every PR before its sensitive
+    note, and PRs that never get one. They merge after two failed reviews anyway."""
     found, now = [], datetime.now(timezone.utc)
     for c in comments:
         if not bot(c):
             continue
         if asked := REQUESTED.fullmatch(c["body"]):
             start = timestamp(c["created_at"])
-            found.append([asked[1], "pending" if now - start < WAIT else "late", start])
+            found.append([asked[1], "pending" if now - start < WAIT else "late", None, start])
             continue
         gave_up = FAILED.search(c["body"])
         head, outcome = (gave_up[1], "failed") if gave_up else verdict(c) or (None, None)
         mine = [r for r in found if r[0] == head]
         if head and not mine:
-            found.append([head, outcome, None])  # Answered a request this PR no longer shows.
-        elif head and (waiting := [r for r in mine if r[1] in ("pending", "late") and timestamp(c["created_at"]) - r[2] < WAIT]):
-            waiting[-1][1] = outcome
+            found.append([head, outcome, None if gave_up else c, None])  # Answered a request this PR no longer shows.
+        elif head and (waiting := [r for r in mine if r[1] in ("pending", "late") and timestamp(c["created_at"]) - r[3] < WAIT]):
+            waiting[-1][1:3] = outcome, None if gave_up else c
         elif head and mine[-1][1] in ("clean", "must-fix") and outcome != "failed":
-            found.append([head, outcome, None])  # A second answer still spends a verdict.
-    return [[head, outcome] for head, outcome, _ in found]
+            found.append([head, outcome, c, None])  # A second answer still spends a verdict.
+    return [r[:3] for r in found]
 
 
-def verdicts(comments):
-    return [r for r in rounds(comments) if r[1] in ("clean", "must-fix")]
+def bound_rounds(comments):
+    """The same after a PR's sensitive note, where only the route job's receipt closes a request: it names the request
+    and the answer it checked. So a raw, malformed or late answer never counts, for its own request or for the retry."""
+    by_id, receipts, found, now = {c["id"]: c for c in comments}, {}, [], datetime.now(timezone.utc)
+    for c in comments:
+        if bot(c) and (m := RESULT.fullmatch(c["body"])):
+            receipts.setdefault(int(m[1]), (timestamp(c["created_at"]), int(m[2])))
+    for c in comments:
+        if not bot(c) or not (asked := REQUESTED.fullmatch(c["body"])):
+            continue
+        start, (closed, answer) = timestamp(c["created_at"]), receipts.get(c["id"], (None, 0))
+        answer = by_id.get(answer)
+        if (closed or now) - start >= WAIT:
+            outcome = "late"
+        elif closed is None:
+            outcome = "pending"
+        else:
+            outcome = verdict(answer)[1] if answer and bot(answer) and valid(answer["body"], asked[1]) else "failed"
+        found.append([asked[1], outcome, answer if outcome in ("clean", "must-fix") else None])
+    return found
 
 
-def strict_part(comments):
-    """Comments after the note that this PR needs a clean verdict; None before it. Reviews from before it don't count."""
+def rounds(comments):
+    """[[head, outcome, answer]] per critic request, oldest first: clean, must-fix, failed (declined, malformed, none
+    posted), pending, or late: no checked answer within WAIT."""
     marks = [i for i, c in enumerate(comments) if bot(c) and c["body"].endswith(STRICT)]
-    return comments[marks[0] + 1:] if marks else None
+    return loose_rounds(comments[:marks[0]]) + bound_rounds(comments[marks[0] + 1:]) if marks else loose_rounds(comments)
+
+
+def strict_rounds(comments):
+    """Rounds since the note that this PR needs a clean verdict; None before it. Older ones don't count."""
+    marks = [i for i, c in enumerate(comments) if bot(c) and c["body"].endswith(STRICT)]
+    return bound_rounds(comments[marks[0] + 1:]) if marks else None
+
+
+def verdicts(found):
+    return [r for r in found if r[1] in ("clean", "must-fix")]
 
 
 def spent(comments):
     """A sensitive PR has used all its verdicts, one still being written included."""
-    since = strict_part(comments)
-    return since is not None and sum(r[1] in ("clean", "must-fix", "pending") for r in rounds(since)) >= MAX_VERDICTS
+    since = strict_rounds(comments)
+    return since is not None and sum(r[1] in ("clean", "must-fix", "pending") for r in since) >= MAX_VERDICTS
 
 
 def listed(path, patterns):
@@ -167,15 +197,6 @@ def complete_files(files, count):
     """GitHub lists at most 3,000 files, and a push between two reads gives a list of another version."""
     return (type(count) is int and len({f["filename"] for f in files}) == len(files) == count
             and all(f.get("previous_filename") or f.get("status") not in ("renamed", "copied") for f in files))
-
-
-def requested(comments):
-    """{head: newest request time} for every build critic request."""
-    asked = {}
-    for c in comments:
-        if bot(c) and (m := REQUESTED.fullmatch(c["body"])):
-            asked[m[1]] = timestamp(c["created_at"])
-    return asked
 
 
 def request(repo, n, head, write):
@@ -544,10 +565,17 @@ def valid(body, head):
     return bool(must) == (sections[1] == "must-fix")
 
 
+def finish(repo, n, answer):
+    if request_id := os.environ.get("REQUEST_ID"):
+        run("api", "--method", "POST", f"repos/{repo}/issues/{n}/comments", "--input", "-", input_data=json.dumps({
+            "body": f"<!-- factory-review-result:v1:{int(request_id)}:{int(answer)} -->"}))
+
+
 def give_up(repo, n, head, why):
     run("api", "--method", "POST", f"repos/{repo}/issues/{n}/comments", "--input", "-", input_data=json.dumps({
         "body": f"Build critic gave no usable verdict ({why}).\n\n"
                 f"<!-- factory-review-failed:v1:{head} -->"}))
+    finish(repo, n, 0)
     print(f"Build critic: {why}.", file=sys.stderr)
     return 1
 
@@ -579,7 +607,7 @@ def verify():
     if (not bot(comment) or comment.get("issue_url") != f"https://api.github.com/repos/{repo}/issues/{n}"
             or not SHA.fullmatch(head)):
         raise ValueError("Unverified review comment")
-    if expired:  # No failed marker: it could close the request that replaced this one.
+    if expired:  # No receipt and no failed marker: the request already counts as late.
         run("api", "--method", "DELETE", path)
         print("Build critic: later than 30 minutes, deleted.", file=sys.stderr)
         return 1
@@ -591,6 +619,7 @@ def verify():
             # Head-bound: this verdict can't confirm delivery (admission.delivery_gate), a later full review can.
             run("api", "--method", "POST", f"repos/{repo}/issues/{n}/comments", "--input", "-",
                 input_data=json.dumps({"body": PARTIAL_MARK.format(head)}))
+        finish(repo, n, comment_id)
         url = os.environ.get("SCREENSHOTS_URL", "")
         if url:
             one = rf"https://github\.com/{re.escape(repo)}/actions/runs/[1-9]\d*/artifacts/[1-9]\d*"

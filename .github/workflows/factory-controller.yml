@@ -798,8 +798,10 @@ jobs:
               notes = [i for i, c in enumerate(comments) if bot(c) and c["body"].endswith("<!-- factory-review-strict:v1 -->")]
               if notes:
                   comments = comments[notes[0] + 1:]
-                  given = [c for c in comments if bot(c) and re.match(r"Factory review \(v1\) [a-f0-9]{40}\n", c["body"])
-                           and len(re.findall(r"(?m)^Verdict: (clean|must-fix)$", c["body"])) == 1]
+                  # Only answers the review's route job checked (its receipt names them) count, as in admission.
+                  checked = {int(m[1]) for c in comments if bot(c) and (m := re.fullmatch(
+                      r"<!-- factory-review-result:v1:[1-9]\d*:([1-9]\d*) -->", c["body"]))}
+                  given = [c for c in comments if bot(c) and c["id"] in checked]
                   current = [c for c in given if c["body"].startswith(f"Factory review (v1) {head}\n")]
                   if len(given) >= 3 or any(c["user"]["id"] == owner and f"<!-- factory-review-fix:v1:{head} -->" in c["body"]
                                             for c in comments):

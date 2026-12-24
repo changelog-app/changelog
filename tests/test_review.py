@@ -204,25 +204,30 @@ class ReviewTests(unittest.TestCase):
             "Owner comment after the plan " + link % (8007997333, decision),
             link % (2, "Decided by factory: keep the order (coordinator)."), link % (3, "Decided by factory: one size step.")])
 
-    def test_late_answer_deletes_itself_without_closing_the_request_that_replaced_it(self):
-        calls = []
+    def test_route_binds_a_timely_answer_to_its_request_and_deletes_a_late_one(self):
+        calls, notes = [], []
         root = "https://api.github.com/repos/o/r/issues/5"
         def row(text, at):
             return {"user": {"id": review.BOT_ID}, "created_at": at, "updated_at": at, "issue_url": root, "body": text}
         now = datetime.now(timezone.utc)
-        for minutes, comment_id, code, deleted, failed in ((5, "9", 0, False, False), (31, "9", 1, True, False), (31, "", 1, False, False),
-                                                           (5, "", 1, False, True)):
+        def run(*args, input_data=None):
+            calls.append(args[2])
+            notes.extend([json.loads(input_data)["body"]] if input_data else [])
+            return "{}"
+        receipt = "<!-- factory-review-result:v1:55:%d -->"
+        for minutes, comment_id, code, deleted, posted in ((5, "9", 0, 0, [receipt % 9]), (31, "9", 1, 1, []), (31, "", 1, 0, []), (
+                5, "", 1, 0, [f"Build critic gave no usable verdict (no comment).\n\n<!-- factory-review-failed:v1:{HEAD} -->", receipt % 0])):
             with self.subTest(minutes=minutes, comment=comment_id):
-                calls.clear()
+                calls.clear(), notes.clear()
                 asked = (now - timedelta(minutes=minutes)).strftime("%Y-%m-%dT%H:%M:%SZ")
                 rows = {"55": row(review.REQUEST.format(HEAD), asked), "9": row(body(), now.strftime("%Y-%m-%dT%H:%M:%SZ"))}
-                with patch.object(review, "run", lambda *args, **_: calls.append(args[2]) or "{}"), \
+                with patch.object(review, "run", run), \
                         patch.object(review, "api", side_effect=lambda path, **_: rows[path.rsplit("/", 1)[1]]), \
                         patch.dict(os.environ, GITHUB_REPOSITORY="o/r", PR_NUMBER="5", HEAD_SHA=HEAD, COMMENT_ID=comment_id,
                                    REQUEST_ID="55", SCREENSHOTS_URL="", PARTIAL="false"), \
                         contextlib.redirect_stderr(io.StringIO()):
                     self.assertEqual(review.verify(), code)
-                self.assertEqual((calls.count("DELETE"), calls.count("POST")), (deleted, failed))
+                self.assertEqual((calls.count("DELETE"), notes), (deleted, posted))
         with patch.object(review, "api", return_value=row(review.REQUEST.format("b" * 40), asked)):
             self.assertRaises(ValueError, review.late, "o/r", 5, HEAD, "55")
 
@@ -406,11 +411,13 @@ class ReviewTests(unittest.TestCase):
         self.assertEqual(len(deleted), 1)
         self.assertEqual([p.split("(")[1].split(")")[0] for p in posted], ["no comment", "malformed, deleted"])
         marker = bot | {"body": posted[0]}
-        self.assertEqual(review.rounds([marker]), [[HEAD, "failed"]])
+        self.assertEqual(review.rounds([marker]), [[HEAD, "failed", None]])
         good = bot | {"body": body()}
         asked = bot | {"body": review.REQUEST.format(HEAD), "created_at": "2026-12-24T12:00:00Z", "updated_at": "2026-12-24T12:00:00Z"}
         at = lambda row, minute: row | {"created_at": f"2026-12-24T12:{minute}:00Z", "updated_at": f"2026-12-24T12:{minute}:00Z"}
-        self.assertEqual(review.rounds([asked, at(marker, 10), at(asked, 11), at(good, 20)]), [[HEAD, "failed"], [HEAD, "clean"]])
+        found = review.rounds([asked, at(marker, 10), at(asked, 11), at(good, 20)])
+        self.assertEqual([r[:2] for r in found], [[HEAD, "failed"], [HEAD, "clean"]])
+        self.assertEqual(found[1][2]["body"], good["body"])
         self.assertEqual(review.rounds([marker | {"updated_at": "edited"}]), [])
 
     def test_partial_review_is_labelled_after_a_valid_verdict(self):

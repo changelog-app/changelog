@@ -80,7 +80,7 @@ class HandoffContractTests(unittest.TestCase):
             with self.subTest(verdict=verdict):
                 self.assertTrue(review.valid(body, HEAD))
                 self.assertEqual(review.verdict(comment(body)), (HEAD, verdict))
-                self.assertEqual(review.verdicts([comment(body)]), [[HEAD, verdict]])
+                self.assertEqual([r[:2] for r in review.rounds([comment(body)])], [[HEAD, verdict]])
                 no_plan = body.replace("- #7: complete", "- none")
                 self.assertTrue(review.valid(no_plan, HEAD))
                 self.assertEqual(review.delivery(no_plan), {})
