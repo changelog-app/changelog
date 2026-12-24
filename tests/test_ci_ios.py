@@ -443,7 +443,9 @@ class QuickLogScreenshotExportTests(unittest.TestCase):
         "widget-face-lock-rows-light", "widget-face-lock-rows-dark",
         "widget-face-lock-placed-light", "widget-face-lock-placed-dark", "widget-face-lock-placed-ax5",
     ]
-    shots += lock_compositions
+    small_hero_sizes = [f"widget-face-small-xxl-{length}-{mode}"
+                        for length in ("short", "long") for mode in ("light", "dark")]
+    shots += lock_compositions + small_hero_sizes
     shots += [f"widget-quick-log-{size}-{state}-{mode}" for size in ("small", "medium")
               for state in ("idle", "running", "both", "two", "four") for mode in ("light", "dark")]
     shots += [f"widget-quick-log-{kind}-{mode}" for kind in ("edit", "board")
@@ -470,7 +472,7 @@ class QuickLogScreenshotExportTests(unittest.TestCase):
             mode = self.registry[name]
             return {"dark": "-QuickLogDark", "dark-ax": "-QuickLogDarkAX"}.get(
                 mode, "-QuickLogContrast" if mode.startswith("contrast-") else "-QuickLog")
-        if name in self.lock_compositions:
+        if name in self.lock_compositions or name in self.small_hero_sizes:
             return "-WidgetFaces"
         if name.startswith("widget-"):
             return "-Widget"
@@ -669,7 +671,7 @@ esac
         result, exported = self.export([*self.shots], **pr)  # Other areas' and warm-up captures are ignored.
         self.assertEqual((result.returncode, exported), (0, sorted(f"{name}.png" for name in mine + today + widgets)))
         for missing in ("settings-dark", "account-ax-signin", "backup-light-restore", today[0], widgets[0],
-                        "widget-quick-log-medium-redacted-dark", *self.lock_compositions):
+                        "widget-quick-log-medium-redacted-dark", *self.lock_compositions, *self.small_hero_sizes):
             with self.subTest(missing=missing):
                 result, _ = self.export([n for n in mine + today + widgets if n != missing], **pr)
                 self.assertNotEqual(result.returncode, 0)

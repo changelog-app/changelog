@@ -41,6 +41,7 @@ private struct CareHomeFace: View {
   @Environment(\.widgetRenderingMode) private var mode
   @Environment(\.redactionReasons) private var redaction
   @ScaledMetric(relativeTo: .title2) private var heroScale: CGFloat = 1
+  @ScaledMetric(relativeTo: .body) private var shortHeroScale: CGFloat = 1
 
   private var snapshot: WidgetSnapshot? { content.snapshot }
   private var small: Bool { family == .systemSmall }
@@ -179,14 +180,18 @@ private struct CareHomeFace: View {
 
   private func hero(_ date: Date?, active: Bool) -> some View {
     let sizes = Grid.hero
-    let size = (small ? sizes.small : large ? sizes.large : sizes.medium) * heroScale
     return Group {
       if let date, date <= now, active || now.timeIntervalSince(date) >= 60 {
-        let text = DayLineWindow.hero(since: date, now: now, running: active)
+        let parts = DayLineWindow.hero(since: date, now: now, running: active).split(separator: " ")
+        let short = small && parts.count == 1
+        let size =
+          small
+          ? sizes.small * (short ? shortHeroScale : 1)
+          : (large ? sizes.large : sizes.medium) * heroScale
         HStack(alignment: .firstTextBaseline, spacing: 4) {
           let spacing = size * sizes.unitScale * sizes.unitSpaceEm
           HStack(alignment: .firstTextBaseline, spacing: spacing) {
-            ForEach(text.split(separator: " "), id: \.self) { part in
+            ForEach(parts, id: \.self) { part in
               HStack(alignment: .firstTextBaseline, spacing: 0) {
                 Text(String(part.dropLast())).font(
                   .system(size: size, weight: .bold, design: .rounded))
@@ -196,6 +201,7 @@ private struct CareHomeFace: View {
             }
           }
           .foregroundStyle(active ? palette.timer : palette.textPrimary).widgetAccentable(active)
+          .layoutPriority(short ? 1 : 0)
           Text(active ? (timesOnly ? "feed" : "nursing") : "ago")
             .font(.footnote.weight(.medium)).foregroundStyle(palette.textSecondary)
         }

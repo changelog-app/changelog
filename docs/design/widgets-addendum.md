@@ -155,6 +155,7 @@ Three blocks with two equal flexible gaps:
 2. **Hero:**
    - Idle: "2h 05m" (`widgetHero` 28, `textPrimary`) + "ago" (`widgetDetail`).
    - Running: "12m" (`timer`) + "nursing".
+   - Minute-only times grow with Dynamic Type through xxLarge. Times with hours and minutes keep the base hero size.
 3. **Day line,** small size (section 4). No labels; now is implied by the right end of the solid axis.
 
 **StandBy** (`showsWidgetContainerBackground` is false): times only (ADR 0002).
