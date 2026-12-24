@@ -40,7 +40,10 @@ final class QuickLogStore {
   }
   var entries: [TimelineEntry] { timeline.entries }
   @ObservationIgnored private var preferenceObserver: AnyCancellable?
-  var phase: Phase = .unloaded
+  @ObservationIgnored var pendingWidgetRepublish = false
+  var phase: Phase = .unloaded {
+    didSet { flushWidgetPreferenceChange() }
+  }
   private let clock: () -> Date
   private(set) var estimateNow: Date
   private(set) var summary: Summary? {
@@ -76,7 +79,7 @@ final class QuickLogStore {
       self.session = session
       self.accountFiles = nil
     }
-    preferenceObserver = observeEstimatePreferences(on: publisher)
+    preferenceObserver = observeWidgetPreferences()
   }
 
   func updateEstimateClock() { estimateNow = clock() }

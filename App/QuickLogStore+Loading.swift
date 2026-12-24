@@ -53,10 +53,11 @@ struct ShortcutEnvironment {
     return try result.get()
   }
 
-  func volume(_ amount: Double) -> Volume {
-    let unit = defaults.string(forKey: "bottleVolumeUnit").flatMap(VolumeUnit.init(rawValue:))
-    return Volume(value: amount, unit: unit ?? .milliliters)
+  var volumeUnit: VolumeUnit {
+    defaults.string(forKey: "bottleVolumeUnit").flatMap(VolumeUnit.init(rawValue:)) ?? .milliliters
   }
+
+  func volume(_ amount: Double) -> Volume { Volume(value: amount, unit: volumeUnit) }
 
   func saveVerified(
     _ kind: CareEvent.Kind, label: String, noun: String, at date: Date = .now,

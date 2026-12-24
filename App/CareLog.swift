@@ -83,12 +83,6 @@ struct SnapshotPublisher: Sendable {
     }
   }
 
-  private struct EstimateKey: Equatable {
-    let interval: Int?
-    let mode: String?
-    let lastFixed: Int?
-  }
-
   private final class PublicationGate: Sendable {
     let activeErases = Mutex(0)
   }
@@ -114,21 +108,17 @@ struct SnapshotPublisher: Sendable {
       volumeUnit: unit ?? .milliliters)
   }
 
-  func observeEstimateChanges(
+  func observePreferenceChanges(
     _ changed: @escaping @MainActor @Sendable () -> Void
   ) -> AnyCancellable? {
     guard enabled else { return nil }
-    let key: () -> EstimateKey = {
-      let values = preferences()
-      return EstimateKey(interval: values.interval, mode: values.mode, lastFixed: values.lastFixed)
-    }
-    let changes: AnyPublisher<EstimateKey, Never> = NotificationCenter.default
+    let changes: AnyPublisher<Preferences, Never> = NotificationCenter.default
       .publisher(for: UserDefaults.didChangeNotification)
       .receive(on: DispatchQueue.main)
-      .map { (_: Notification) -> EstimateKey in key() }
+      .map { (_: Notification) -> Preferences in preferences() }
       .eraseToAnyPublisher()
-    return changes.prepend(key()).removeDuplicates().dropFirst()
-      .sink { (_: EstimateKey) in MainActor.assumeIsolated { changed() } }
+    return changes.prepend(preferences()).removeDuplicates().dropFirst()
+      .sink { (_: Preferences) in MainActor.assumeIsolated { changed() } }
   }
 
   static let live = Self(
