@@ -249,8 +249,9 @@ its own snapshot stays. A pump must not trigger a widget push or appear as a fee
 
 PR CI shard `ci-ios-screens` first runs `WidgetScreenshotTests/testLockWidgetFaces`:
 in-app Lock Screen faces on synthetic wallpapers, one VoiceOver label each, every mismatch
-in one failure. It exports `widget-face-lock-{gallery,placed}-{light,dark}.png`
-and `widget-face-lock-placed-ax5.png`.
+in one failure. It exports `widget-face-lock-{gallery,placed,rows}-{light,dark}.png`
+and `widget-face-lock-placed-ax5.png`. The rows sheet compares 147 pt Next feed faces
+at default and `.xxLarge` across states.
 Own QATour journal, no SpringBoard; retried like area tests (fresh-simulator first launch, #214).
 SwiftUI still exposes leaf texts and images to XCUITest under a face's ignored children:
 hide each leaf, not just the container. It then runs `WidgetScreenshotTests/testSyntheticWidgets`
