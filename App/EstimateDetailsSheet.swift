@@ -33,7 +33,6 @@ struct EstimateDetailsSheet: View {
         }
       }
       .font(.subheadline)
-      .accessibilityIdentifier("estimateDetails")
       .task { headingFocused = true }
       #if DEBUG && targetEnvironment(simulator)
         .task { await QAHooks.startNursingOnEstimateRequest(store) }
