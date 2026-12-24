@@ -143,8 +143,13 @@ select vault.create_secret('synthetic-hook','push_hook_secret');
 select pg_temp.upload(:'log',:'owner',:'phone','bottle');
 select is((select count(*) from net.http_request_queue where convert_from(body,'UTF8')::jsonb = '{"sweep":"dirty"}'),
   1::bigint, 'an entry wakes the sweep at once');
+select push_private.sweep();
+select is((select count(*) from net.http_request_queue where convert_from(body,'UTF8')::jsonb = '{"sweep":"dirty"}'),
+  2::bigint, 'the minute sweep retries a mark nobody took');
 select pg_temp.sweep();
 select pg_temp.upload(:'log',:'owner',:'phone','bottle');
+select is((select count(*) from net.http_request_queue where convert_from(body,'UTF8')::jsonb = '{"sweep":"dirty"}'),
+  3::bigint, 'every entry wakes the sweep');
 select is_empty('select * from pg_temp.sweep()', 'a change inside the gap sends nothing yet');
 select ok((select bg_dirty from devices where id = :'tablet'), 'and waits for the minute sweep');
 

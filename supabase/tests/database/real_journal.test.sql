@@ -50,6 +50,7 @@ insert into events(log_id,line) values
 reset role;
 select is((select count(*) from push_private.marks where taken_by is null and bg), 1::bigint, 'exactly 24 hours old still counts, regardless of HLC');
 select push_dirty();
+select results_eq('select device_id from push_deliveries where kind=''background''', array[:'phone'::uuid], 'boundary reaches real-log device');
 
 update devices set apns_token=null where id = :'phone';
 insert into push_jobs(event_id,log_id,source_event_id) values (:'root',:'log',:'root');
