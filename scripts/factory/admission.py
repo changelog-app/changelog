@@ -297,15 +297,11 @@ def demote(n, head, numbers):
         f"\n\n<!-- factory-closing-demoted:v1:{head}:{','.join(str(m) for m in numbers)} -->")})
     return True
 
-def restore(n, task):
-    """#661: `demote` turned a bound design task's generated closer into `- Part of #task` before the delivery check
-    skipped design tasks. Put that one suffix line back to `- Fixes #task`; anything else, no edit."""
-    body = api(f"pulls/{n}").get("body") or ""
-    top, _, suffix = body.partition(SUFFIX)
-    lines = suffix.split("\n")
-    if body.count(SUFFIX) == 1 and lines.count(f"- Part of #{task}") == 1:
-        gh("api", "--method", "PATCH", f"repos/{repo}/pulls/{n}", "-f", "body=" + top + SUFFIX + "\n".join(
-            f"- Fixes #{task}" if x == f"- Part of #{task}" else x for x in lines))
+def task_only(n, p):
+    """ADR 0020: a bot-bound design PR closes exactly its task, live (Astra on #675: an idea closer added at the final
+    read, or a Development link that survived `Part of`, enqueued with the idea)."""
+    task = design.bound_task(api, p)
+    return task is None or closing_refs(n) == {f"{repo.lower()}#{task}"}
 
 BLOCKER = "<!-- factory-admission-blocker:v1:{}:{}:{} -->"
 STUCK = {
@@ -834,9 +830,6 @@ def reconcile(n):
     if verify(refresh_shared, n, head):
         withdrawn(n, q)
         return f"checks_waiting:{head}:{base}"
-    parts = suffix_parts(p.get("body") or "") if managed(p) else set()
-    if parts and (task := verify(design.bound_task, api, p)) in parts:
-        verify(restore, n, task)
     for draft in ([True, False] if p["draft"] else [False]):
         rules = verify(queue_rules)
         checks = verify(required, n)
@@ -896,6 +889,8 @@ def reconcile(n):
             live = verify(api, f"pulls/{n}")
             if not verify(eligible, live) or live["draft"] != draft or managed(live) != managed(p):
                 reason = "stale_revision"
+            elif not verify(task_only, n, live):
+                reason = f"design_scope:{head}:{base}"
         if reason:
             withdrawn(n, q)
             return reason
@@ -926,7 +921,8 @@ def reconcile(n):
     p = verify(api, f"pulls/{n}")
     if p["state"] == "closed":
         return
-    if q["headRefOid"] != head or not verify(eligible, p) or p["draft"] or not q["isMergeQueueEnabled"]:
+    if (q["headRefOid"] != head or not verify(eligible, p) or p["draft"] or not q["isMergeQueueEnabled"]
+            or not verify(task_only, n, p)):
         withdrawn(n, q)
         return "stale_revision"
     if q["mergeQueueEntry"] is None:
