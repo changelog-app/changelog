@@ -49,10 +49,9 @@ extension Timeline {
         let target = merged.correctionTarget(session.id), target.hidden || !target.value.isRunning
       else { return [] }
       guard target.hidden else {
-        let seen = Timeline.observedIDs(for: session.id, in: events)
-        let reopened = CareEvent.Kind.correction(
-          entryID: session.id, replacement: value, observed: seen)
-        return [CareEvent(date: now, kind: reopened, by: author)]
+        return [
+          .correction(of: session.id, to: value, seeing: events, date: now, by: author)
+        ]
       }
       // The deletion stays (#279). What still runs becomes an entry of its own.
       guard session.kind == .nursing else {

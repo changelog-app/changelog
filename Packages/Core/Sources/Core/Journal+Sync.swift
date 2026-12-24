@@ -190,7 +190,7 @@ extension Journal {
     return merged
   }
 
-  private func sort(
+  func sort(
     _ lines: [String], into history: Replay, clock: HybridClock
   ) -> MergedRecords {
     var merged = MergedRecords(clock: clock)

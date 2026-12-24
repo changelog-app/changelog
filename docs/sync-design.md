@@ -174,10 +174,12 @@ Cases: `fixtures/sync/*.json` (`events` = v2 lines; `expect` = timeline,
     started 3:04 AM by Partner" with its own Stop. Never auto-stop or merge.
 - Corrections are snapshots plus what the editor had seen:
   - `observed` = IDs of that entry's raw events and corrections present on the
-    editor's phone.
+    editor's phone. About 90 fit one line. Longer list (a feed with many side switches): empty,
+    which means every earlier stamp, on that phone the same events. So every entry can be edited,
+    deleted and uploaded.
   - Correction X supersedes Y if Y ∈ X.observed. Concurrent corrections: higher
     HLC wins, tie by ID. Quarantined HLC can't win (`Timeline(events:now:)`).
-  - Legacy corrections (no `observed`) saw every earlier event of the entry by
+  - Corrections with empty `observed` (legacy, or too long) saw every earlier event of the entry by
     HLC order, so single-phone history keeps its old result.
   - Raw stops and switches not in the winning correction's `observed` apply only
     if its replacement is still open. A deleted entry stays deleted; a set end is
@@ -249,21 +251,23 @@ never guess. Never rewrite a stored line to change its author. "By" means who lo
   Hide empty archives from export. Later entries stay in the timeline.
 - Archive never moves a running timer or anything it depends on: start, switches, stops,
   undos, corrections. The count leaves it out: it's logged once stopped, and uploads then
-  after either answer.
+  after either answer. Every other entry moves whole. A retry after a crash moves what the first run
+  chose, with edits made since; newer entries stay.
 - An answer covers one unbroken stretch: this account, this log, until sharing stops on this
   phone (sign-out, Leave, End, removal, another account or log). Stopping deletes the receipt
   and keeps `stopped-<account>-<log>.json`: the choice, IDs removed before sharing, and the
   event IDs on the phone. Back to the same log (sign-in, rejoin, cold start, push):
   nothing new since → resume, no question. Logged and removed meanwhile: stays local, undo included.
   Anything else logged, changed or merged from another log
-  → same Add or Archive screen, counting only entries the log lacks. Nothing uploads
+  → same Add or Archive screen, counting only entries the log lacks or has in another version. Nothing uploads
   until answered. Relaunch, outage or a killed app never asks. Every request directly follows a disk
   operation that rechecks the receipt.
 - Create and Add: keep entries removed before sharing local, including their
   corrections and later undo ([#524 choice A](https://github.com/changelog-app/changelog/issues/524#issuecomment-7973166569)).
   Store excluded IDs with the receipt, not the disposable checkpoint. They outlive it.
 - Create and Add take every other finished entry, including ones other people logged in an
-  earlier shared log, notes included. Say so before the choice, only when this phone has some.
+  earlier shared log, notes included. Say so before Create, and before Add when there is an
+  entry to add. "May": several accounts can use one phone, and old entries can lack an author.
   Never upload: archived entries, practice samples, entries removed before sharing or before
   they were ever sent.
   Both phones may bring the same old entries: same IDs, stored once, no conflict.

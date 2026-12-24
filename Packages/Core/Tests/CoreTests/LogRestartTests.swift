@@ -107,21 +107,4 @@ struct LogRestartTests {
       #expect(try await second.load().count == first.load().count)
     }
   }
-
-  @Test func summarySaysWhenSomeoneElseLoggedPartOfIt() async throws {
-    try await withJournalFile { url in
-      let journal = Journal(url: url)
-      try await journal.append(CareEvent(kind: .diaper(.wet)))
-      try await join(journal, log: UUID(), as: mine, .add)
-      try await journal.append(CareEvent(kind: .diaper(.wet), by: mine))
-      #expect(try await !journal.joinSummary().includesOthers)
-      let theirs = CareEvent(kind: .note("Sample note"), by: partner)
-      try await journal.append(theirs)
-      #expect(try await journal.joinSummary().includesOthers)
-      // Removed entries never upload.
-      try await journal.append(
-        CareEvent(kind: .correction(entryID: theirs.id, replacement: nil, observed: [theirs.id])))
-      #expect(try await !journal.joinSummary().includesOthers)
-    }
-  }
 }

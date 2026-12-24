@@ -459,7 +459,7 @@ only join devices you want in the log.
 1. On the first device, open Settings > Caregivers and tap **Create a shared log**.
    Everything already in its journal uploads, except entries you've deleted and a
    timer that's still running. If it has entries other people logged in an earlier
-   shared log, those go up too, and the screen tells you before you tap Create.
+   shared log, those go up too.
 2. Tap **Invite partner**, then **Show code**. On the second device, open Caregivers,
    tap **Join a partner's log** and scan the code.
 3. Choose **Add to the log** or **Archive on this iPhone** for the entries already on

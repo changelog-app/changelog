@@ -1,4 +1,3 @@
-import Core
 import Foundation
 
 extension CaregiverFlow {
@@ -7,12 +6,6 @@ extension CaregiverFlow {
     scannedCode = nil
     message = nil
     page = .create
-  }
-
-  /// Create also uploads what other people logged here in an earlier shared log. If this phone
-  /// can't tell, say so.
-  func uploadsOthers() async -> Bool {
-    (try? await selectedJournal().joinSummary())?.includesOthers ?? true
   }
 
   func scan(_ value: String) async {

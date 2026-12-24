@@ -233,7 +233,10 @@ extension QATourTests {
     XCTAssertEqual(add.label, "Add to the log")
     XCTAssertEqual(
       add.value as? String,
-      "Share with your partner. Entries you already removed stay on this iPhone.")
+      """
+      Share with your partner. This may include entries and notes from earlier shared logs. \
+      Entries you already removed stay on this iPhone.
+      """)
     XCTAssertEqual(archive.label, "Archive on this iPhone")
     XCTAssertEqual(
       archive.value as? String, "Keep for export only. These won’t appear in the timeline.")

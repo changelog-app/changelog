@@ -8,7 +8,7 @@ private struct StoppedSharing: Codable {
   /// Removed before sharing. They stay here whatever the next answer is.
   let removedRoots: Set<UUID>
   let events: Set<UUID>
-  /// What the log held when the phone came back.
+  /// What the log held when the phone came back, except where this phone has other text.
   var inLog: Set<UUID>?
 }
 
@@ -70,17 +70,16 @@ extension Journal {
     try requireScope(scope)
     try stopSharing { $0.enrollmentID != joinID }
     guard var stopped = try stoppedSharing(scope) else { return .first }
-    let events = try Set(Self.replay(verifiedJournalBytes()).events.map(\.id))
-    if !events.isSubset(of: stopped.events) {
+    let history = try Self.replay(verifiedJournalBytes())
+    if !stopped.events.isSuperset(of: history.events.map(\.id)) {
       guard let lines else { return .compare }
-      stopped.inLog = Set(lines.compactMap(Self.remoteID))
+      stopped.inLog = same(lines, as: history)
       try staged.replace(stoppedURL(scope), with: JSONEncoder().encode(stopped))
       let missing = try summary(stopped)
       if missing.count > 0 { return .choose(missing) }
     }
     // The journal may have been archived meanwhile. Read the log from the start.
     try clearCheckpoint(scope)
-    try rememberEnrollment(joinID)
     try record(
       JoinReceipt(
         logID: scope.logID, choice: stopped.choice, summary: nil, completed: true,
@@ -108,18 +107,15 @@ extension Journal {
     let history = try Self.replay(verifiedJournalBytes())
     let timeline = Timeline(events: history.events, now: now())
     let inLog = stopped.inLog ?? []
-    let own = try ownEnrollments()
     let kept = stopped.removedRoots.union(try removedRoots(.add, inLog: inLog))
-    var others = false
     var entries: [TimelineEntry] = []
     for (id, entry) in Timeline.index(history.events).histories where !kept.contains(id) {
-      let missing = entry.all.filter { !inLog.contains($0.id) }
-      guard !missing.isEmpty, let value = timeline.correctionTarget(id)?.value, !value.isRunning
+      guard !inLog.isSuperset(of: entry.all.map(\.id)),
+        let value = timeline.correctionTarget(id)?.value, !value.isRunning
       else { continue }
-      others = others || missing.contains { $0.by.map { !own.contains($0) } ?? false }
       entries.append(TimelineEntry(id: id, value: value))
     }
-    return JoinSummary(entries: entries, includesOthers: others)
+    return JoinSummary(entries: entries)
   }
 
   /// Entries whose removal stays on this phone. After a stop, a removal still reaches an entry
@@ -138,22 +134,30 @@ extension Journal {
     return try privateRoots(choice, scope: scope)
   }
 
-  /// Archive holds only what the log lacks. Its own entries came back from the server. Entries stay
-  /// whole, so that an archive can be exported and restored on its own.
+  /// Archive holds only what the log lacks or has in another version. Its own entries came back
+  /// from the server. Entries stay whole, so that an archive can be restored on its own.
   func trimArchive(_ archive: URL, scope: SyncScope, lines: [String]) throws {
     guard try stoppedSharing(scope) != nil, let bytes = try verifiedSidecar(archive) else { return }
-    let inLog = Set(lines.compactMap(Self.remoteID))
     let history = try Self.replay(bytes)
+    let inLog = same(lines, as: history)
     let returned = Timeline.index(history.events).histories.values.map { $0.all.map(\.id) }
       .filter { inLog.isSuperset(of: $0) }.joined()
+    let gone = Set(returned)
     let kept = history.lines.filter { line in
-      guard let events = line.events else {
-        return String(data: line.bytes, encoding: .utf8).flatMap(Self.remoteID)
-          .map(inLog.contains) != true
-      }
-      return !Set(events.map(\.id)).isSubset(of: returned)
+      !(line.events == nil ? inLog : gone).isSuperset(of: Self.ids(line))
     }
     try staged.replace(archive, with: Self.joined(kept))
+  }
+
+  /// What the log has and this history doesn't contradict.
+  private func same(_ lines: [String], as history: Replay) -> Set<UUID> {
+    let merged = sort(lines, into: history, clock: HybridClock(last: .init(wall: 0, counter: 0)))
+    return Set(merged.matching).subtracting(merged.conflicts)
+  }
+
+  static func ids(_ line: Line) -> [UUID] {
+    if let events = line.events { return events.map(\.id) }
+    return [String(data: line.bytes, encoding: .utf8).flatMap(remoteID)].compactMap(\.self)
   }
 
   static func joined(_ lines: [Line]) -> Data {

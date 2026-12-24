@@ -229,10 +229,7 @@ extension QuickLogStore {
       pendingRemovals[eventID] = TimelineEntry(id: id, value: original)
     }
     expectedEntries[eventID] = value
-    let observed = Timeline.observedIDs(for: id, in: events)
-    return await save(
-      CareEvent(
-        id: eventID, kind: .correction(entryID: id, replacement: replacement, observed: observed)))
+    return await save(.correction(id: eventID, of: id, to: replacement, seeing: events))
   }
 
 }

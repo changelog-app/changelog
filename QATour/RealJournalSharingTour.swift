@@ -16,8 +16,8 @@ extension QATourTests {
       XCTAssertEqual(
         add.value as? String,
         """
-        Share with your partner, including entries and notes other people logged in an earlier \
-        shared log. Entries you already removed stay on this iPhone.
+        Share with your partner. This may include entries and notes from earlier shared logs. \
+        Entries you already removed stay on this iPhone.
         """)
       XCTAssertTrue(app.buttons["caregiverArchive"].exists)
       XCTAssertFalse(app.buttons["caregiverSyncStatus"].exists)

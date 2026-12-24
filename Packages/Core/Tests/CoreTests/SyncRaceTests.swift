@@ -62,10 +62,8 @@
     func change(
       _ journal: Journal, _ entry: UUID, to value: Entry?, by author: UUID
     ) async throws {
-      let seen = try await Timeline.observedIDs(for: entry, in: journal.load())
       try await journal.append(
-        CareEvent(
-          kind: .correction(entryID: entry, replacement: value, observed: seen), by: author))
+        .correction(of: entry, to: value, seeing: journal.load(), by: author))
     }
 
     /// What a new phone gets from this journal's backup.
@@ -314,6 +312,43 @@
         let overlap = event(36, .pump(amount: nil, duration: 600), by: mine)
         await #expect(throws: JournalError.restoreConflict) {
           try await phone.restore([foreign, overlap])
+        }
+      }
+    }
+
+    /// A correction lists what its author had seen, and one line holds about 90 IDs.
+    @Test func veryLongFeedStaysEditableAndUploads() async throws {
+      try await withJournalFile { url in
+        try await withJournalFile { otherURL in
+          let (phone, other) = (Journal(url: url), Journal(url: otherURL))
+          let live = try await share(phone, as: mine)
+          let peer = try await share(other, as: partner)
+          let start = event(0, .nursingStart(side: .left), by: mine)
+          let turns = (1...150).map {
+            event(
+              Double($0) / 100,
+              .nursingSwitch(startID: start.id, side: $0 % 2 == 0 ? .left : .right), by: mine)
+          }
+          let stop = event(5, .nursingStop(startID: start.id), by: mine)
+          let undo = event(6, .stopUndone(stopID: stop.id), by: mine)
+          for event in [start] + turns + [stop] { try await phone.append(event) }
+          for session in [live, peer] { try await session.synchronize() }
+          try await phone.append(undo)
+          let shorter = Entry.nursing(start: began, end: began + 120, side: .left)
+          try await change(other, start.id, to: shorter, by: partner)
+          for session in [peer, live] { try await session.synchronize() }
+          #expect(try await running(phone).map(\.id) == [start.id])
+          try await phone.append(event(9, .nursingStop(startID: start.id), by: mine))
+          for session in [live, peer] { try await session.synchronize() }
+          for journal in [phone, other] {
+            let timeline = try await Timeline(events: journal.load())
+            #expect(timeline.session(start.id)?.end == began + 540)
+            #expect(timeline.nursingSwitches(for: start.id).count == 150)
+          }
+          try await change(other, start.id, to: nil, by: partner)
+          for session in [peer, live] { try await session.synchronize() }
+          #expect(try await Timeline(events: phone.load()).entries.isEmpty)
+          #expect(await store.rows.allSatisfy { $0.line.utf8.count <= 4096 })
         }
       }
     }

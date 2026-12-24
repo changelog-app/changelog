@@ -99,6 +99,23 @@ public struct CareEvent: Codable, Equatable, Identifiable, Sendable {
     self.hlc = hlc ?? HLC(wall: Self.milliseconds(date) ?? 0, counter: 0)
   }
 
+  /// A correction lists what its author had seen of the entry. After many side switches the list
+  /// doesn't fit one line. Empty means everything stamped earlier: here, the same events.
+  public static func correction(
+    id: UUID = UUID(), of entryID: UUID, to replacement: Entry?, seeing events: [CareEvent],
+    date: Date = Date(), by author: UUID? = nil
+  ) -> CareEvent {
+    func observing(_ seen: [UUID]) -> CareEvent {
+      CareEvent(
+        id: id, date: date,
+        kind: .correction(entryID: entryID, replacement: replacement, observed: seen), by: author)
+    }
+    let full = observing(Timeline.observedIDs(for: entryID, in: events))
+    // Leave room for the author and the clock, which can come later.
+    let bytes = (try? JSONEncoder().encode(full).count) ?? 0
+    return bytes > Journal.maximumLineBytes - 128 ? observing([]) : full
+  }
+
   /// Content equality. Excludes `hlc`: the journal stamps it on append, so the caller's copy
   /// differs. Merge compares `hlc` separately; stored bytes are verified exactly.
   public static func == (lhs: CareEvent, rhs: CareEvent) -> Bool {

@@ -131,7 +131,10 @@ extension QuickLogScreenshotTests {
     let upload = element("caregiverUpload", in: owner)
     waitForLabel(
       upload,
-      "Your existing and new entries will upload. Entries you already removed stay on this iPhone.",
+      """
+      Your existing and new entries will upload. They may include entries and notes from \
+      earlier shared logs. Entries you already removed stay on this iPhone.
+      """,
       in: owner)
     let submit = owner.buttons["caregiverSubmit"]
     XCTAssertLessThanOrEqual(upload.frame.maxY, submit.frame.minY)

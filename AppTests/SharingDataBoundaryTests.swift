@@ -275,7 +275,6 @@ import Testing
       let user = UUID()
       let (_, flow) = phone(in: directory, hub: hub, user: user)
       _ = await beginJoin(flow, hub: hub, practice: false)
-      #expect(await !flow.uploadsOthers())
       await flow.choose(.add)
       let member = try #require(flow.liveMembership)
       try await flow.account.signOut()
@@ -301,12 +300,11 @@ import Testing
         await live.stop()
       }
       #expect(await transport.uploads.isEmpty)
-      #expect(await back.uploadsOthers())
       guard case .choice(let summary) = back.page else {
         Issue.record("Entries from another account need a new answer")
         return
       }
-      #expect(summary.count == 1 && summary.includesOthers)
+      #expect(summary.count == 1)
 
       await back.choose(answer)
       #expect(back.liveMembership == member)

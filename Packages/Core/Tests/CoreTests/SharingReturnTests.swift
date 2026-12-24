@@ -71,7 +71,7 @@ struct SharingReturnTests {
       try await journal.stopSharing()
 
       let summary = try await comeBack(journal)
-      #expect(summary.count == 2 && summary.includesOthers)
+      #expect(summary.count == 2)
       let live = try await share(journal, choice)
       #expect(try await live.synchronize().aggregate == .synced)
       let added = await store.uploads.filter { $0 != shared.id }

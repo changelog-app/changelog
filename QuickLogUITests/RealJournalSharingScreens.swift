@@ -66,7 +66,7 @@ extension QuickLogScreenshotTests {
           element("caregiverSummary", in: guest), "2 entries · Jan 3 to Jan 5", in: guest)
         XCTAssertFalse(guest.buttons["caregiverSyncStatus"].exists)
         let notice = guest.buttons["caregiverAdd"].value as? String
-        XCTAssertTrue(notice?.contains("other people logged in an earlier shared log") == true)
+        XCTAssertTrue(notice?.contains("notes from earlier shared logs") == true)
         if !ax5 {
           add(
             try captureRow(
