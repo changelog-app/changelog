@@ -26,8 +26,7 @@ New measurements use grams and centimeters. A backup can also contain
 `kilograms`, `pounds` or `inches`. Restore preserves those units from both
 v1 and v2 backups. The local growth upgrade is separate from restore.
 
-`events` holds journal history in replay order, not visible Timeline rows. Each event
-follows what it names: its start or stop, and what a correction had seen. IDs are
+`events` holds journal history in replay order, not visible Timeline rows. IDs are
 unique. An empty array is valid. See the [event field table](sync-design.md#2-event-format-v2)
 for bottles, diapers, nursing, pumping, stop undos, growth, notes and corrections.
 Keep correction targets, replacements, deletions, caregiver IDs and clocks.
@@ -35,18 +34,25 @@ Legacy events whose timestamps cannot round-trip through Unix milliseconds use
 their original event shape: `id`, `date` (Foundation seconds) and tagged `kind`.
 
 The preview counts events, including hidden history. Its range spans event dates,
-not the time the backup was shared. For a shared ID, compare decoded events,
-including the clock, stored value and unit. Skip exact matches. For example, a
-pre-upgrade backup with `4.2 kilograms` conflicts with `4200 grams` under the same ID;
-restoring that backup to an empty journal keeps `4.2 kilograms`. A restore never replaces the journal
-with only the imported entries. The backup must replay on its own: a correction
-cannot target an entry found only on the destination phone. A shared log can hold changes no
-single phone allows: both phones delete one entry, or log overlapping sessions. If an event
-doesn't fit the history before it, restore checks it against what its author had seen of that
-entry. Kinds, times and targets must still be valid, and entries from an unrelated history still
-can't overlap. Phones can store shared entries in different orders. Restore keeps each
-history’s replay order, using shared IDs as anchors and local events first on
-timestamp ties. Apply units only after the merge succeeds.
+not the time the backup was shared. Shared IDs must match in content and clock,
+with two exceptions:
+
+- Compare growth in canonical units without rounding. Under the same ID and
+  clock, `4.2 kilograms` matches `4200 grams`. Keep the destination's stored unit.
+  Restore to an empty journal keeps the backup's unit.
+- Independent Huckleberry imports get different clocks. Match only importer
+  records with the same ID and payload, including their timestamps. Keep the
+  local clock unless an added correction has empty `observed`. Then keep the
+  earlier clock on matching records for that entry, including its imported stop.
+
+Restore checks references across the whole backup. A target missing from both
+journals stays held and invisible until it arrives, as in sync. Refuse a backup
+whose follow-up targets a record found only on the destination phone. Keep
+concurrent corrections and overlapping or open sessions from both journals.
+
+Restore uses shared IDs as anchors and puts local events first on timestamp ties.
+When arrival orders disagree or an insertion would split a legacy line, append
+only missing records in backup order. Apply units only after the merge succeeds.
 
 New event kinds require a new backup version and round-trip tests. Keep readers
 for supported older versions. Reject unknown versions and kinds; never export a

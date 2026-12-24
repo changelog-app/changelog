@@ -311,7 +311,7 @@ extension Journal {
     }
     let history = try Self.replay(bytes)
     guard history.skipped == 0 else { throw JournalError.unsupportedHistory }
-    return Timeline.targetsFirst(history.events)
+    return history.events
   }
 
   private func archiveURL(_ id: UUID) -> URL {

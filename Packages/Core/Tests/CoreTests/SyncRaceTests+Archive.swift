@@ -127,7 +127,7 @@
       }
     }
 
-    @Test func backupPutsAStopAfterItsStart() async throws {
+    @Test func backupRestoresAStopStoredBeforeOrWithoutItsStart() async throws {
       try await withJournalFile { url in
         let journal = Journal(url: url)
         let start = event(0, .nursingStart(side: .left), by: partner)
@@ -137,9 +137,12 @@
         }
         _ = try await journal.merge(lines)
         try await expectSame([journal])
-        await #expect(throws: JournalError.restoreConflict) {
-          try await journal.restore([event(9, .nursingStop(startID: UUID()), by: partner)])
-        }
+        // Its start is nowhere yet. The stop waits unseen, as it did where it was exported.
+        let entries = try await Timeline(events: journal.load()).entries
+        #expect(
+          try await journal.restore([event(9, .nursingStop(startID: UUID()), by: partner)]) == 1)
+        let restored = try await Timeline(events: journal.load())
+        #expect(restored.entries == entries && restored.heldCount == 1)
       }
     }
   }

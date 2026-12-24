@@ -3,16 +3,14 @@ import Foundation
 extension Journal {
   /// Throws for invalid writes; returns an outcome when the write must not happen.
   func validate(
-    _ event: CareEvent, expecting value: Entry?, events: [CareEvent], restoring: Bool = false
+    _ event: CareEvent, expecting value: Entry?, events: [CareEvent]
   ) throws -> AppendOutcome? {
     lazy var instant = now()
     lazy var timeline = Timeline(events: events, now: instant)
     lazy var currentTime = CareEvent.roundedDate(instant)
     switch event.kind {
     case .growth(let measurement):
-      guard restoring ? measurement.isValidForRestore : measurement.isValid else {
-        throw JournalError.invalidGrowth
-      }
+      guard measurement.isValid else { throw JournalError.invalidGrowth }
       guard event.date <= currentTime else { throw JournalError.invalidCorrection(.inFuture) }
     case .note(let text):
       guard NoteText.normalized(text) == text else { throw JournalError.invalidNote }
@@ -22,19 +20,14 @@ extension Journal {
         throw JournalError.invalidCorrection(.entryChanged)
       }
       let error = CorrectionValidator.validate(
-        entryID: id, replacement: replacement, timeline: timeline, now: currentTime,
-        restoring: restoring)
+        entryID: id, replacement: replacement, timeline: timeline, now: currentTime)
       if let error { throw JournalError.invalidCorrection(error) }
     case .nursingStart, .pumpStart:
       _ = try timeline.transition(event.kind)
-      if !restoring {
-        try validateNewStart(event, timeline: timeline, now: currentTime)
-      }
+      try validateNewStart(event, timeline: timeline, now: currentTime)
     case .nursingStop, .pumpStop:
       if let outcome = try timeline.transition(event.kind) { return outcome }
-      if !restoring {
-        try Self.validateSessionTime(event, timeline: timeline, now: instant)
-      }
+      try Self.validateSessionTime(event, timeline: timeline, now: instant)
     case .nursingSwitch:
       return try timeline.transition(event.kind)
     case .pumpAmount(let target, let amount):

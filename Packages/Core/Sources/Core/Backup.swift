@@ -14,7 +14,7 @@ extension Journal {
     try prepareFile()
     let history = try Self.replay(Data(contentsOf: url))
     guard history.skipped == 0 else { throw JournalError.unsupportedHistory }
-    return Timeline.targetsFirst(history.events)
+    return history.events
   }
 }
 

@@ -307,12 +307,15 @@
           #expect(try await journal.restore(backup) == 0)
           #expect(try await journal.restore(backup + [event(50, .diaper(.wet), by: mine)]) == 1)
         }
-        // An unrelated history still can't overlap.
-        let foreign = event(3, .pump(amount: nil, duration: nil), by: mine)
-        let overlap = event(36, .pump(amount: nil, duration: 600), by: mine)
-        await #expect(throws: JournalError.restoreConflict) {
-          try await phone.restore([foreign, overlap])
-        }
+        // Neither does one that overlaps what is here. Nothing drops out.
+        let before = try await phone.load()
+        let pumps = [36.0, 37].map { event($0, .pump(amount: nil, duration: 600), by: mine) }
+        #expect(try await phone.restore(pumps) == 2)
+        let after = try await phone.load()
+        #expect(Set(after.map(\.id)) == Set((before + pumps).map(\.id)))
+        #expect(after.count == before.count + 2)
+        let shown = Timeline(events: after).entries.map(\.id)
+        #expect(Set(shown).isSuperset(of: pumps.map(\.id)))
       }
     }
 
