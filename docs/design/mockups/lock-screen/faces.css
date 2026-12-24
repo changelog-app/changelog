@@ -1,5 +1,15 @@
-.gallery { --digits: 21px; --weight: 700; --suffix: 13px; }
-h1 { padding: 26px 0 4px; font-size: 26px; }
+body { width: 402px; height: 874px; }
+.gallery {
+  --digits: 21px;
+  --weight: 700;
+  --suffix: 13px;
+  color: #351e2a;
+  background: linear-gradient(#efd3d3, #f2c3b6);
+}
+.dark .gallery { color: white; background: linear-gradient(#281528, #41172b); }
+.light .real-full { mix-blend-mode: multiply; filter: grayscale(1) brightness(1.32); }
+.dark .real-full { mix-blend-mode: screen; filter: grayscale(1) contrast(1.62); }
+h1 { margin: 0; padding: 26px 0 4px; text-align: center; font-size: 26px; }
 h2 { margin: 20px 24px 12px; font: 600 15px/20px var(--font-text); }
 section {
   display: grid;
@@ -23,7 +33,6 @@ section {
   --weight: 800;
 }
 .stress article:nth-child(odd) { --digits: 21px; }
-.columns .stress article:nth-child(odd) { --digits: 20px; }
 article {
   height: 72px;
   display: grid;
@@ -48,29 +57,13 @@ article > ::before {
   inset: 6px auto auto 0;
   width: 20px;
   height: 20px;
-  background: url(../../../assets/glyph-nurse.svg) center / contain no-repeat;
+  background: url(../../assets/glyph-nurse.svg) center / contain no-repeat;
 }
-article > :last-child::before { background-image: url(../../../assets/glyph-estimate.svg); }
+article > :last-child::before { background-image: url(../../assets/glyph-estimate.svg); }
 .dark article > ::before { filter: invert(1); }
 article .live::before {
   border-radius: var(--radius-chip);
   background: black;
-  mask: linear-gradient(black, black), url(../../../assets/glyph-nurse.svg) center / 12px no-repeat;
+  mask: linear-gradient(black, black), url(../../assets/glyph-nurse.svg) center / 12px no-repeat;
   mask-composite: exclude;
 }
-.step b:first-child { font-size: calc(var(--digits) - 4px); }
-.step b + b { font-size: calc(var(--digits) + 5px); }
-.step article > :last-child:not(:only-child) { justify-self: end; }
-.columns article:has(> :nth-child(2)) {
-  grid-template-columns: 1fr 1fr;
-  column-gap: 6px;
-}
-.columns article > :not(:only-child) {
-  text-align: center;
-  padding: 24px 0 0;
-  line-height: 24px;
-}
-.columns article > :not(:only-child)::before { inset: 0 auto auto calc(50% - 10px); }
-.columns small { display: block; margin: 0; line-height: 18px; }
-.columns em:not(:only-child) { white-space: normal; font-size: var(--suffix); line-height: 20px; }
-.columns b:first-child { font-size: calc(var(--digits) - 3px); }
