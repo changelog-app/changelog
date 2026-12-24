@@ -77,7 +77,8 @@ runs do not veto repair; never rerun failed jobs. Exception (coordinator relay
 not a red round; `stop` re-runs failed jobs every 5 min for 6 h per run, then
 posts one notice on the PR (main runs: #84 bot log; Actions token; coordinator 2026-12-16: was
 3×, 30 min apart, but "not acquired" costs no runner minutes, and a spent cap
-left #341 silent). Optional `ci-ios-timer` alone unacquired: no re-run, not red
+left #341 silent). None on a conflicting PR or a hand-parked one: green can't
+merge or unpark it (coordinator 2026-12-24, #651, #598). Optional `ci-ios-timer` alone unacquired: no re-run, not red
 (coordinator 2026-12-22, xcode-27 shortage). A real timer red (ran, failed) is a red round like a shard's: repair,
 diagnosis, admission hold (coordinator 2026-12-23, #598). Same for the newest `main` push CI run
 and starved merge groups (re-queue); never a stall (coordinator relay
