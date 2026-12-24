@@ -333,6 +333,101 @@ class FollowupTests(unittest.TestCase):
             self.assertIsNone(c.followup(first | spoof), spoof)
 
 
+class FollowupChainTests(unittest.TestCase):
+    """Coordinator 2026-12-23: #645 merged `Part of #644`, itself a follow-up of #524. The rest is #524's (its
+    criteria and plan), under #524's cap of two; the spent #644 closes so one follow-up stays open."""
+
+    def test_a_followups_partial_merge_continues_the_original_idea_and_stops_at_its_cap(self):
+        copilot = {"id": a.COPILOT_ID}
+        def idea(n, source, pr, state="open"):
+            return {"number": n, "user": APP, "title": c.followup_title(source, pr), "state": state,
+                    "body": c.followup_body(source, pr), "labels": [{"name": c.FOLLOWUP_LABEL}]}
+        def pr(n, part):
+            return {"number": n, "body": f"Archive fix.\n\n- Part of #{part}", "merged_at": "2026-12-23T21:00:00Z",
+                    "user": copilot}
+        ideas, pulls, writes, notes = [idea(644, 524, 612)], [pr(645, 644)], [], []
+        def api(path, **_):
+            if "factory%3Ahalt" in path:
+                return []
+            if "/pulls?" in path:
+                return pulls
+            if "issues?creator=" in path:
+                return list(ideas)
+            if path.endswith("/labels?per_page=100"):
+                return [{"name": c.FOLLOWUP_LABEL}]
+            if path.endswith("/issues/524/timeline?per_page=100"):
+                return [{"event": "assigned", "assignee": copilot}]
+            if path.endswith("/issues/524"):
+                return {"state": "open"}
+            raise AssertionError(path)
+        def app_write(method, path, body):
+            writes.append((method, path, body))
+            if method == "PATCH":
+                return {}
+            ideas.append(idea(700 + len(ideas), *map(int, c.FOLLOWUP.search(body["body"]).groups())))
+            return ideas[-1]
+        with patch.object(a, "api", api), patch.object(a, "app_write", app_write), \
+                patch.object(a, "write_json", lambda path, method, body: notes.append(path)):
+            self.assertEqual(a.followups(REPO), [701])
+            self.assertEqual(c.followup(ideas[1]), (524, 645))  # #524's criteria and plan, not #644's.
+            self.assertIn(("PATCH", f"repos/{REPO}/issues/644", {"state": "closed", "state_reason": "not_planned"}),
+                          writes)
+            self.assertEqual(notes, [f"repos/{REPO}/issues/644/comments", f"repos/{REPO}/issues/524/comments"])
+            ideas[0]["state"] = "closed"
+            self.assertEqual(a.followups(REPO), [])  # Same merge again: nothing new.
+            pulls.insert(0, pr(646, 701))
+            self.assertEqual(a.followups(REPO), [])  # Two per original idea: the chain stops.
+            ideas[1:] = [idea(650, 644, 645)]  # Filed before this fix: never duplicated.
+            ideas[0]["state"] = "open"
+            pulls[:] = [pr(645, 644)]
+            self.assertEqual(a.followups(REPO), [])
+
+
+class FollowupOriginTests(unittest.TestCase):
+    """Coordinator 2026-12-24: the original closes once its newest follow-up completed; any doubt leaves it open."""
+
+    def test_original_closes_after_its_newest_follow_up_completed(self):
+        when, head = "2026-12-24T10:00:00Z", "h" * 40
+        def idea(n, source, pr, state="open", reason=None):
+            return {"number": n, "user": APP, "title": c.followup_title(source, pr), "body": c.followup_body(source, pr),
+                    "labels": [{"name": c.FOLLOWUP_LABEL}], "state": state, "state_reason": reason, "closed_at": when}
+        def run(ideas, origin=524, labels=(), reopened=None, verdict="complete", state="open"):
+            writes, notes = [], []
+            def api(path, **_):
+                if "factory%3Ahalt" in path or "/pulls?" in path:
+                    return []
+                if "issues?creator=" in path:
+                    return ideas
+                if path.endswith(f"/issues/{origin}"):
+                    return {"state": state, "labels": [{"name": n} for n in labels]}
+                if path.endswith(f"/issues/{origin}/timeline?per_page=100"):
+                    return [{"event": "reopened", "created_at": reopened}] if reopened else []
+                if "/timeline?" in path:
+                    return [{"event": "closed", "commit_id": "m" * 40, "created_at": when}]
+                if path.endswith("/commits/" + "m" * 40 + "/pulls"):
+                    return [{"number": 659, "merged_at": when, "head": {"sha": head}}]
+                if path.endswith("/issues/659/comments?per_page=100"):
+                    done = ideas[-1]["number"]
+                    return [{"user": {"id": 41898282}, "created_at": "t", "updated_at": "t",
+                             "body": f"Factory review (v1) {head}\n\nDelivery:\n\n- #{done}: {verdict}\n"}]
+                raise AssertionError(path)
+            with patch.object(a, "api", api), patch.object(a, "app_write", lambda *args: writes.append(args)), \
+                    patch.object(a, "write_json", lambda path, method, body: notes.append(path)):
+                self.assertEqual(a.followups(REPO), [])
+            return writes
+        closed = ("PATCH", f"repos/{REPO}/issues/524", {"state": "closed", "state_reason": "completed"})
+        chain = [idea(644, 524, 612), idea(649, 644, 645, "closed", "completed")]
+        self.assertEqual(run(chain), [closed])  # #649 done; spent #644 (continued by #649) doesn't hold #524.
+        self.assertEqual(run([idea(643, 596, 613, "closed", "completed")], 596),
+                         [("PATCH", f"repos/{REPO}/issues/596", {"state": "closed", "state_reason": "completed"})])
+        for case in ({"ideas": [idea(644, 524, 612, "closed", "completed"), idea(649, 644, 645)]},  # Not the newest.
+                     {"ideas": [chain[0], idea(649, 644, 645, "closed", "not_planned")]},  # Shelved.
+                     {"ideas": chain, "reopened": "2026-12-24T11:00:00Z"}, {"ideas": chain, "labels": ["needs:test"]},
+                     {"ideas": chain, "verdict": "partial"}, {"ideas": chain, "state": "closed"}):  # Second run: done.
+            with self.subTest(case):
+                self.assertEqual(run(**case), [])
+
+
 class FollowupAuthorTests(unittest.TestCase):
     def test_owner_shown_copilot_pr_continues_its_idea_once(self):
         # Coordinator 2026-12-23: #612 (Part of #524) merged 13:33Z; REST lists the owner as author, Copilot as
@@ -398,7 +493,7 @@ class FollowupContextTests(unittest.TestCase):
         idea = {"number": 644, "user": APP, "labels": [{"name": c.FOLLOWUP_LABEL}],
                 "title": c.followup_title(524, 612), "body": c.followup_body(524, 612)}
         def run(issue=idea, comments=None, reviews=None, edited=False, fail=None):
-            store = {"issues/524": parent | ({"body": parent["body"] + "edit"} if edited else {}),
+            store = {"issues/524": parent | ({"body": parent["body"] + "edit"} if edited else {}), "issues/644": idea,
                      "commits/" + "m" * 40: {"parents": [{"sha": "b" * 40}, {"sha": head}]}}
             lists = {"issues/524/comments?per_page=100": comments if comments is not None else [
                          row(marker(parent)), plan, row("Recorded your choice: A.\n\n<!-- r -->", 8),
@@ -434,6 +529,11 @@ class FollowupContextTests(unittest.TestCase):
             self.assertIn("UNAVAILABLE (read failed)", run(fail=error))
         self.assertTrue(run(reviews=[row(f"Factory review (v1) {head}\nEOF_CANARY\n")]).endswith(
             "EOF_CANARY (text)\nEOF_CANARY\n"))  # A comment line can't end the heredoc early.
+        # A follow-up of follow-up #644 (filed before autonomy continued the original idea) plans against #524.
+        chained = idea | {"number": 650, "title": c.followup_title(644, 612), "body": c.followup_body(644, 612)}
+        text = run(issue=chained)
+        self.assertIn("(data; #524 via #644 and merged #612)", text)
+        self.assertIn("#524 acceptance criteria (as planned):\n- Archive stays local.", text)
         red = red_idea()
         self.assertEqual(run(issue=red), f"text<<EOF_CANARY\n{red['title']}\n\n{red['body']}\nEOF_CANARY\n")
 

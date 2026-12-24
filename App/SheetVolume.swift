@@ -2,6 +2,8 @@ import Core
 import Foundation
 
 enum SheetVolume {
+  enum Kind { case bottle, pump }
+
   enum Validation: Equatable {
     case empty, invalid
     case valid(Volume)
@@ -23,6 +25,11 @@ enum SheetVolume {
   }
 
   static func maximum(for unit: VolumeUnit) -> Int { unit == .milliliters ? 500 : 16 }
+
+  static func presets(in unit: VolumeUnit, kind: Kind) -> [Int] {
+    if unit == .milliliters { return kind == .bottle ? [60, 90, 120, 150] : [60, 90, 120] }
+    return kind == .bottle ? [2, 3, 4, 5] : [2, 3, 4]
+  }
 
   static func parse(_ text: String, unit: VolumeUnit, locale: Locale) -> Validation {
     guard !text.isEmpty else { return .empty }

@@ -44,12 +44,13 @@ struct RadialSlotControl: View {
 
   var body: some View {
     let times = shortcuts.value.ringMinutes(stopping: slot.isStop)
-    let choices = slot.choices(store: store, unit: unit, times: times)
+    let choices = slot.choices(
+      store: store, unit: unit, times: times, bottleAmounts: shortcuts.bottleAmounts(in: unit))
     let ready = enabled && store.phase == .ready
     let canHold = ready && radial != nil && !voiceOver && !switchControl
     let actions =
       radial != nil && ready
-      ? slot.accessibleChoices(choices, store: store, times: times) : []
+      ? slot.accessibleChoices(choices, store: store, times: times, now: RadialSlot.now) : []
     Group {
       if face.stop {
         face.modifier(PebblePressSurface(stop: true, pressed: pressed))
@@ -68,11 +69,18 @@ struct RadialSlotControl: View {
         primary: primary, label: label, id: id, hint: hint, enabled: enabled, canHold: canHold,
         actions: actions, store: store, pressed: $pressed, focus: focusRequest(ready: ready),
         update: { state, origin, point, frame in
+          let times = shortcuts.value.ringMinutes(stopping: slot.isStop)
           let anchor = RadialInteraction.Anchor(
             slot: slot, face: face, frame: frame, accessibility: typeSize.isAccessibilitySize,
             times: times)
+          let liveChoices =
+            state == .began
+            ? slot.choices(
+              store: store, unit: unit, times: times,
+              bottleAmounts: shortcuts.bottleAmounts(in: unit))
+            : []
           radial?.update(
-            state, anchor: anchor, choices: choices, location: (origin, point), store: store)
+            state, anchor: anchor, choices: liveChoices, location: (origin, point), store: store)
         })
     }
     .onChange(of: canHold) { _, current in
@@ -139,7 +147,7 @@ private struct RadialMenuControl: UIViewRepresentable {
     button.accessibilityIdentifier = id
     button.accessibilityCustomActions = actions.map { option in
       UIAccessibilityCustomAction(name: option.title) { (_: UIAccessibilityCustomAction) -> Bool in
-        option.save(to: store)
+        option.save(to: store, now: RadialSlot.now)
         return true
       }
     }

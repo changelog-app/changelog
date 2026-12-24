@@ -140,7 +140,8 @@ struct SnapshotPublisher: Sendable {
   }
 
   static func reloadWidgets(_ reload: (String) -> Void) {
-    CareWidgetFile.careKinds.sorted().forEach(reload)
+    reload(CareWidgetFile.kind)
+    reload(CareWidgetFile.nextFeedKind)
     reload(CareWidgetFile.quickLogKind)
   }
 

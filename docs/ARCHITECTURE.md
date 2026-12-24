@@ -52,7 +52,7 @@ flowchart LR
 
 | App view | Responsibility |
 |---|---|
-| `App/SettingsView.swift` | Pebble Settings sheet on Today. Customize stores time shortcuts in local defaults and log button order and visibility in App Group defaults for the Quick log widget. Neither is in the journal backup or `WidgetSnapshot`. About shows version, sync status when available, last backup shared and local-only diagnostics. |
+| `App/SettingsView.swift` | Pebble Settings sheet on Today. Customize stores time and per-unit Bottle amount shortcuts in local defaults. Log button order and visibility use App Group defaults for the Quick log widget. None enter journal backups or `WidgetSnapshot`. About shows version, sync status when available, last backup shared and local-only diagnostics. |
 
 App records bottles with optional milk type, nursing and pumping timers,
 side switches, past feeds and pumps, pump amounts, diapers, measurements, notes and corrections.
@@ -231,12 +231,12 @@ Check medium and large with the estimate on, off and during nursing. Only the id
 enabled state with a feed shows an estimated clock time. Beyond two hours ahead,
 the estimate stays in the footer without a marker. Check bottle units and today's
 totals on large. Tap each size to open Today. Verify VoiceOver reads one line summary.
-The Lock Screen starts without a Changelog widget. Add **Last feed**, **Last diaper**,
-and **Next feed estimate** above the clock (inline) and below it (circular).
-Add **Care times** below the clock.
+The Lock Screen starts without a Changelog widget. Add the rectangular **Care times**
+and **Next feed estimate** widgets below the clock.
 Check the glyphs, times, and Care times day line on light and dark wallpapers,
-while locked and before Face ID.
-Start nursing. Last feed and Next feed estimate show elapsed minutes. Last diaper keeps aging.
+while locked, before Face ID, and with Always On enabled. Update from a build
+with circular and inline widgets placed: both disappear, and Care times stays.
+Start nursing. The feed rows show elapsed minutes. The diaper time in Care times keeps aging.
 Stop nursing and check that the estimate returns. Turn the estimate off and check “No estimate”.
 No “Updated” line. Tap each widget to open Today.
 Turn off Lock Screen Widgets under Allow Access When Locked and check for placeholders.
@@ -249,9 +249,8 @@ snapshot may appear. A pump must not trigger a widget push or appear as a feed.
 
 PR CI shard `ci-ios-screens` first runs `WidgetScreenshotTests/testLockWidgetFaces`:
 in-app Lock Screen faces on synthetic wallpapers, one VoiceOver label each, every mismatch
-in one failure. It exports 16 `widget-face-lock-{feed,diaper}-{circular,inline}-{idle,running}-{light,dark}.png`
-and eight `widget-face-lock-estimate-{circular,inline}-{around,no-estimate}-{light,dark}.png`
-(throughput review 2026-12-21 item 1: #509 hit it 53–61 min in, after placement).
+in one failure. It exports `widget-face-lock-{gallery,placed}-{light,dark}.png`
+and `widget-face-lock-placed-ax5.png`.
 Own QATour journal, no SpringBoard; retried like area tests (fresh-simulator first launch, #214).
 SwiftUI still exposes leaf texts and images to XCUITest under a face's ignored children:
 hide each leaf, not just the container. It then runs `WidgetScreenshotTests/testSyntheticWidgets`
@@ -271,8 +270,14 @@ and Practice instead of marks. On device, check vibrant contrast on both wallpap
 one VoiceOver stop, and the order in which ticks and head glyphs drop at large text sizes.
 Check `widget-face-small-redacted-light.png`
 for hidden Home Screen care data.
-Quick log adds 12 fixed-clock captures:
-`widget-quick-log-{small,medium}-{idle,running,both}-{light,dark}.png`.
+Quick log uses one `AppIntentConfiguration`, with four slots on small and five on medium.
+Keep the existing widget kind. WidgetKit stores slots per widget. Core resolves them against
+the current Today settings and keeps running timers reachable. The snapshot format is unchanged.
+Quick log adds 20 fixed-clock captures:
+`widget-quick-log-{small,medium}-{idle,running,both,two,four}-{light,dark}.png`.
+SpringBoard evidence pairs both native editors in `widget-quick-log-edit-{light,dark}.png`
+and both configured widget sizes in `widget-quick-log-board-{light,dark}.png`.
+On device, check VoiceOver and that an installed widget survives upgrade.
 On device, start both timers. Stop each separately. Check both widgets refresh.
 Try Bottle from a cold launch and from Timeline. Cancel and check no entry appeared.
 Verify locked StandBy logging after first unlock and redaction of elapsed time.
@@ -547,22 +552,12 @@ flight, the first of up to 5 ready plain ideas whose plan app paths (ci_paths
 `TRIGGERS`) miss every in-flight app path wins (open PR files, else reserved
 plan); all overlap or unreadable → FIFO head. Unblocker, major keep
 their place. Ordering reads stay out of the hashed grant evidence.
-Batch (coordinator decision 2026-12-16, owner asked; measured: an app PR
-costs 1–2 Mac-hours, #296/#300/#301 conflicted with each other and main):
-the selected idea takes up to 2 more ready ideas, FIFO, into one Copilot
-task when each plan is `risk: low`, role `implementer` (no sensitive box,
-no owner decision) and shares a backticked code path with the batch. Never
-batched: canaries, titles naming sync, plans touching `supabase/`,
-`Packages/Core/Sources/` (data, journal format), entitlements, plists,
-`scripts/testflight-upload.sh` or `.github/`, ideas already in flight. The
-verifier binds each partner's issue, plan, timeline and history. The
-assign step posts an owner marker on each partner (holds it out of FIFO
-while the host is Copilot-assigned), then assigns once with every plan link
-and `Fixes #A`, `Fixes #B` per line (`Part of #N` for undelivered; that
-issue stays open and re-enters FIFO). Admission holds `batch_incomplete`
-until every open partner of a linked host has its own `Fixes`/`Part of`
-line (#352 closed host #299 with `Fixes #299` only; partner #346 would have
-re-entered FIFO). Delivery check (ADR 0023): the critic sees each linked or batched
+One idea per build (owner decision 2026-12-23; bundling from 2026-12-16 ran
+twice and needed a person both times, #346, #602/#569): the verifier and the
+assign step refuse any `batch` field. An old owner marker (`factory-batch`)
+still holds its idea out of FIFO while the host is Copilot-assigned (#569 in
+#572), and admission still holds `batch_incomplete` until every open partner
+of a linked host has its own `Fixes`/`Part of` line, until old bundles finish. Delivery check (ADR 0023): the critic sees each linked or batched
 idea's plan, owner decision and source acceptance criteria (issue text still hashing
 to its `factory-input:v2` marker; else UNVERIFIED). Its verdict ends with `Delivery:`
 (`complete` = every source and plan criterion has evidence in this head's diff;
@@ -593,7 +588,8 @@ none for device-check ideas, merges from 2026-12-23 09:00Z) and notes it on #N, 
 the rest ships without reassigning #N (ADR 0013). Its planner input (`canary.planner_output`) adds #N's context as
 data, from unedited github-actions comments only: criteria as planned (`factory-input:v2` hash, else UNVERIFIED),
 newest plan, decision receipts, and the factory review of the PR's merged head; missing, cut or unreadable parts are
-named (#643, #644).
+named (#643, #644). `Part of` a follow-up continues its original idea: new follow-up and note there, same ≤2 cap per
+original idea (chain stops), spent follow-up closed not planned with a note; context walks to the original (#645 on #644).
 `FACTORY_MAX_IN_FLIGHT` (default 3) caps live Copilot PRs plus pending
 assignments; closed, parked, shelved, halted, rejected or blocked work and issues
 with an open native `blocked by` dependency hold no slot. Issue with prior
@@ -663,7 +659,10 @@ from failed or timed-out jobs; jobs cancelled before any runner = automatic
 re-runs every 5 min for 6 h per run (Actions token; PR note on retries 1, 4, 7, …; main runs: bot-log note),
 then one notice (PR, or bot log for main); never a round or stall (coordinator 2026-12-16: was 3×). Same for the newest `main` push CI run, also when
 only a release job (`testflight`, `qa-tour`, `build`) starved beside a real
-failure (coordinator 2026-12-16: TestFlight sat behind a red qa-tour), and for the newest `CI full suite` dispatch
+failure (coordinator 2026-12-16: TestFlight sat behind a red qa-tour), and for the newest older push whose release
+job starved behind green pushes with `testflight` skipped (coordinator 2026-12-24: #642's push hid run 51469384639;
+an upload, failure or running push stops the look-back; `latest` skips a built commit), and for the newest
+`CI full suite` dispatch
 (coordinator 2026-12-23: run 51289394163's `ci-ios-test` never got a runner; only its failed jobs re-run, never a
 fresh suite). Owner-PAT
 nudge: one per head, two per PR (red CI incl. a job timeout, failed merge group);

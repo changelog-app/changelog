@@ -66,9 +66,9 @@ allowlisted human's PR without Copilot whose body closes exactly one open
 managed PR, with no Copilot-session wait. Must-fix → the author's next
 head is the one fix round (no `@copilot`). Drafts wait until the author
 readies them. Factory-only PRs (no idea closed) unchanged.
-Batched PR (coordinator decision 2026-12-16): the critic gets every linked
-plan (up to 3, `Plan for #N`); delivery and the partial-delivery rule apply
-per issue.
+PR with several linked ideas (old bundles, or by people; new bundles ended
+2026-12-23): the critic gets every linked plan (`Plan for #N`); delivery and
+the partial-delivery rule apply per issue.
 
 ## Consequences
 Fail open: missing critic line, or review run ended without a usable

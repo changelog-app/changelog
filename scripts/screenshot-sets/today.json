@@ -19,8 +19,10 @@
     "App/RadialSavedBanner.swift",
     "App/RunningFeedAccessory.swift",
     "App/PumpStopSheet.swift",
+    "App/RadialSlot.swift",
     "App/RadialSlotControl.swift",
     "App/SlotFace.swift",
+    "Packages/Core/Sources/Core/BottleAmountRing.swift",
     "Packages/Core/Sources/Core/DurationText.swift",
     "QuickLogUITests/AreaScreenshotTests.swift",
     "QuickLogUITests/RadialDrag.swift",
@@ -29,13 +31,13 @@
     "Shared/MinuteText.swift"
   ],
   "light": [
-    "radial-bottle-light", "radial-diaper-light", "radial-nursing-light", "radial-pump-light",
+    "radial-bottle-light", "radial-bottle-history-light", "radial-diaper-light", "radial-nursing-light", "radial-pump-light",
     "radial-stop-nursing-light", "radial-stop-pumping-light",
     "radial-bottle-large-light", "radial-diaper-large-light", "radial-nursing-large-light",
     "radial-pump-large-light", "radial-stop-nursing-large-light", "radial-stop-pumping-large-light"
   ],
   "dark": [
-    "radial-bottle-dark", "radial-diaper-dark", "radial-nursing-dark", "radial-pump-dark",
+    "radial-bottle-dark", "radial-bottle-history-dark", "radial-diaper-dark", "radial-nursing-dark", "radial-pump-dark",
     "radial-stop-nursing-dark", "radial-stop-pumping-dark",
     "radial-bottle-large-dark", "radial-diaper-large-dark", "radial-nursing-large-dark",
     "radial-pump-large-dark", "radial-stop-nursing-large-dark", "radial-stop-pumping-large-dark"

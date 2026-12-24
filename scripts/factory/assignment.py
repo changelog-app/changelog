@@ -21,21 +21,16 @@ from scripts.factory.planner import admitted_issue, form_requires_decision, revi
 COPILOT = 198982749
 BOT = 41898282
 FIXES = re.compile(r"(?im)^\s*(?:- )?(?:fix(?:es|ed)?|clos(?:e|es|ed)|resolv(?:e|es|ed)) +#([1-9]\d*)[. \t]*$")
+# Admission's demotion (#624, #635) rewrites only these generated lines and unlinks the issue: the PR keeps its seat.
+SUFFIX, PART = "<!-- START COPILOT CODING AGENT SUFFIX -->", re.compile(r"(?m)^- Part of #([1-9]\d*)$")
 STOP = {"factory:halt", "factory:parked", "factory:rejected", "factory:blocked", "blocked", "shelved"}
 UNBLOCKER = "factory:unblocker"
 # Owner 2026-12-21 (ADR 0020): no build while the design is open. Design tasks (bot issue + its Copilot PR) take no
 # build seat: they use no Mac and wait on the owner between rounds; scripts/factory/design.py caps them.
 DESIGN_HOLD = {"design:needed", "design:iterating"}
 DESIGN_TASK = "factory:design"
-# Coordinator decision 2026-12-16 (owner asked): small related ideas share one Copilot task. Measured: an app PR
-# costs 1-2 Mac-hours; the Today-screen ideas (#296, #300, #301) conflicted with each other and with main.
-BATCH_MAX = 3
-BATCHED = "Batched into #{}'s Copilot task (factory).\n\n<!-- factory-batch:v1:{} -->"
 PATHS = re.compile(r"`((?:App|Packages|Shared|Widgets|Controls|AppTests|QuickLogUITests|ControlIntentTests|QATour"
                    r"|scripts|tests|supabase|\.github)/[\w+./-]+|project\.yml)`")
-# Never batch: sync rollout, data or journal format (Core), signing and entitlements, control plane.
-NEVER = re.compile(r"sync|^supabase/|^Packages/Core/Sources/|\.entitlements$|\.plist$|^scripts/testflight-upload\.sh$"
-                   r"|^\.github/", re.I)
 # Retro 2026-12-17: 0.7 conflict merges per idea PR. Prefer the first ready plain idea whose plan touches no app
 # path an in-flight idea touches; all overlap -> FIFO head. Bounded look-ahead keeps the queue fair.
 LOOKAHEAD = 5
@@ -184,6 +179,24 @@ def waiting(issue):
     return ((issue.get("issue_dependencies_summary") or {}).get("blocked_by") or 0) > 0
 
 
+def demoted(body):
+    parts = (body or "").split(SUFFIX)
+    return {int(m) for m in PART.findall(parts[1])} if len(parts) == 2 else set()
+
+
+def partial(read, number, since):
+    """A merged Copilot PR created after the assignment left `Part of #number` in its generated suffix: nothing works
+    on #number now; a follow-up idea holds its own seat (coordinator 2026-12-23: #524 after #612, #596 after #613)."""
+    for event in read(f"issues/{number}/timeline?per_page=100"):
+        pull = (event.get("source") or {}).get("issue") or {}
+        if (event.get("event") == "cross-referenced" and (pull.get("pull_request") or {}).get("merged_at")
+                and (pull.get("repository") or {}).get("full_name") == read.repo
+                and pull.get("created_at", "") >= since and number in demoted(pull.get("body"))
+                and any(a.get("id") == COPILOT for a in pull.get("assignees") or [])):
+            return True
+    return False
+
+
 def occupied(issues, pulls, launches, read):
     """Count active PRs plus reservations not yet replaced by a Copilot PR."""
     seats = {}
@@ -206,6 +219,9 @@ def occupied(issues, pulls, launches, read):
             matches = FIXES.findall(p["body"] or "")
             if len(matches) == 1:
                 closing.setdefault(int(matches[0]), []).append((p["number"], p["created_at"]))
+            # A demoted closer keeps one seat for the PR and its idea (#605 on #573, #645 on #644).
+            for number in demoted(p["body"]) - {int(m) for m in matches}:
+                closing.setdefault(number, []).append((p["number"], p["created_at"]))
     for i in issues:
         if ("pull_request" in i or labels(i) & STOP or waiting(i) or not any(a["id"] == COPILOT for a in i["assignees"])):
             continue
@@ -230,6 +246,7 @@ def occupied(issues, pulls, launches, read):
                     finished = True
         finished |= bool(linked & stopped)
         linked -= stopped
+        finished = finished or bool(since and not linked and partial(read, i["number"], since))
         if finished and not linked:
             continue
         seat = next(iter(linked)) if len(linked) == 1 else i["number"]
@@ -237,51 +254,15 @@ def occupied(issues, pulls, launches, read):
     return seats
 
 
-def batch_paths(read, issue, grant):
-    """Code paths of a small plan that may batch; None for sensitive, decided, sync or risky ideas."""
-    if (grant.get("role") != "implementer" or re.search(r"\bsync\b", issue["title"], re.I)
-            or sensitive_areas(issue["body"])):
-        return None
-    plans = [c for c in read.comments(issue["number"]) if c["id"] == grant.get("plan")]
-    blocks = re.findall(r"```json\s*\n(.*?)\n```", plans[0]["body"], re.S) if len(plans) == 1 else []
-    if len(blocks) != 1 or json.loads(blocks[0]).get("risk") != "low":
-        return None
-    paths = set(PATHS.findall(plans[0]["body"]))
-    return None if not paths or any(NEVER.search(p) for p in paths) else paths
-
-
 def batched(read, issue, issues):
-    """In flight inside another idea's Copilot task: unedited owner marker naming an open Copilot-assigned idea."""
+    """In flight inside another idea's Copilot task: unedited owner marker naming an open Copilot-assigned idea. Owner
+    decision 2026-12-23: one idea per build, no new markers; old ones still hold their idea (#569 in #572) till done."""
     found = [re.fullmatch(r"Batched into #([1-9]\d*)'s Copilot task \(factory\)\.\n\n<!-- factory-batch:v1:\1 -->",
                           c["body"]) for c in read.comments(issue["number"])
              if is_owner(c["user"]) and c["created_at"] == c["updated_at"]]
     hosts = {int(m[1]) for m in found if m}
     return any(i["number"] in hosts and "pull_request" not in i and any(a["id"] == COPILOT for a in i["assignees"])
                for i in issues)
-
-
-def partners(read, issues, seats, primary, paths, allowed):
-    """Up to BATCH_MAX - 1 more ready ideas whose plans share a code path with the batch, FIFO."""
-    found, covered = [], set(paths)
-    for other in sorted(issues, key=lambda i: (i["created_at"], i["number"])):
-        m = other["number"]
-        if len(found) >= BATCH_MAX - 1:
-            break
-        if m == primary or m in seats or "pull_request" in other or waiting(other) or batched(read, other, issues):
-            continue
-        saved = read.checks.copy()
-        try:
-            grant = eligible(read, other, allowed)
-            share = grant and batch_paths(read, other, grant)
-        except ValueError:
-            share = None
-        live = read(f"issues/{m}") if share and share & covered else None
-        if not live or any(live[k] != other[k] for k in ("number", "state", "title", "body", "labels", "assignees")):
-            read.checks = saved
-            continue
-        found.append({"number": m, "plan": grant["plan"]})
-        covered |= share
-    return found
 
 
 def unrecorded(read, fn, *args):
@@ -352,15 +333,12 @@ def select(repo, allowed, limit):
                 before = next(p for p in pulls if p["number"] == n)
                 if any(pull[k] != before[k] for k in ("head", "base", "state", "draft", "labels", "assignees")):
                     continue
-            paths = batch_paths(read, issue, grant) if grant.get("role") == "implementer" else None
-            batch = partners(read, issues, seats, n, paths, allowed) if paths else []
             if "role" in grant:
                 # Owner 2026-12-22: a factory-decided Authentication idea still gets the sensitive builder.
                 role = "implementer_sensitive" if sensitive_areas(issue["body"]) else grant["role"]
                 grant["model"] = subprocess.check_output(["ruby", "scripts/factory/models.rb",
                     ".github/factory/models.yml", role], text=True).strip()
-            result = grant | {"number": n, "checks": dict(read.checks), "role": grant.get("role", "major")} | (
-                {"batch": batch} if batch else {})
+            result = grant | {"number": n, "checks": dict(read.checks), "role": grant.get("role", "major")}
             # Unblocker and major launches keep their FIFO place; only plain ideas yield to avoid overlap.
             plain = "head" not in grant and UNBLOCKER not in labels(issue)
             if head is None and (not plain or not seats):

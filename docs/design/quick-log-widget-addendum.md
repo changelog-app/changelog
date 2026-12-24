@@ -4,6 +4,10 @@
 Extends [Pebble §11](pebble-spec.md#11-components). The rules below supersede
 conflicting guidance in [widgets §6](widgets-addendum.md#6-quick-log-360). Care times and Today stay unchanged.
 
+The ordered slots and flat keys ship separately. Bottle still opens its sheet under
+[ADR 0002](../decisions/0002-storage.md#widget-snapshot). The proposed repeat tap and
+cross-process confirmation in §§C–D need a recorded owner choice.
+
 | Synthetic previews | Light | Dark |
 |---|---|---|
 | Edit Widget, both sizes | <img src="mockups/quick-log-widget/edit-light.png" width="200" alt="Small and medium editors in light mode"> | <img src="mockups/quick-log-widget/edit-dark.png" width="200" alt="Small and medium editors in dark mode"> |
