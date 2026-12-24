@@ -451,7 +451,8 @@ class StopTests(unittest.TestCase):
             if "/actions/runs?" in path:
                 return {"workflow_runs": runs}
             if "/jobs?" in path:
-                return {"total_count": len(jobs), "jobs": jobs}
+                found = jobs.get(int(path.split("/actions/runs/")[1].split("/")[0]), []) if isinstance(jobs, dict) else jobs
+                return {"total_count": len(found), "jobs": found}
             if "/check-runs/" in path and "/annotations" in path:
                 if isinstance(self.notes, dict):  # Per check run id.
                     return list(self.notes.get(int(path.split("/check-runs/")[1].split("/")[0]), ()))
@@ -734,6 +735,39 @@ class StopTests(unittest.TestCase):
         posts.clear()
         self.run_stop(lambda path, method, body: posts.append((path, body)), runs=[green], jobs=self.STARVED, main=[spent])
         self.assertEqual(posts, [])
+
+    def test_starved_testflight_behind_quiet_pushes_reruns_until_a_later_upload_or_failure(self):
+        # Coordinator 2026-12-24: run 51469384639 (aea92cb0, #605 + #602): testflight never got a runner. #642's
+        # push 51471041038 went green with testflight skipped, and only the newest push was read.
+        green = self.RED | {"conclusion": "success"}
+        app = self.RED | {"id": 11, "event": "push", "head_branch": "main", "pull_requests": [], "head_sha": "c" * 40}
+        script = app | {"id": 12, "conclusion": "success", "head_sha": "d" * 40}
+        proof = {"name": "proof", "conclusion": "success", "runner_name": "r1", "steps": [{}]}
+        flight = {"name": "testflight", "conclusion": "skipped", "runner_name": None, "steps": []}
+        starved = [proof, flight | {"conclusion": "cancelled", "runner_name": ""}]
+        uploaded = [proof, flight | {"conclusion": "success", "runner_name": "r2", "steps": [{}]}]
+        archive = [proof, flight | {"conclusion": "failure", "runner_name": "r2", "steps": [{}]}]
+        posts = []
+        def stop(main, **jobs):
+            posts.clear()
+            jobs = {11: starved, 12: [proof, flight], 13: [proof, flight]} | {int(k[1:]): v for k, v in jobs.items()}
+            self.run_stop(lambda path, method, body: posts.append((path, body)), runs=[green], jobs=jobs, main=main)
+            return [p[0] for p in posts if "rerun" in p[0] or "/84/" in p[0]]
+        self.assertEqual(stop([script, app]), [f"repos/{REPO}/actions/runs/11/rerun-failed-jobs",
+                                               f"repos/{REPO}/issues/84/comments"])
+        self.assertIn(f"<!-- factory-ci-rerun:v1:main:{'c' * 40}:1 -->", posts[1][1]["body"])
+        newer = script | {"id": 13, "head_sha": "e" * 40}
+        self.assertEqual(stop([newer, script, app])[0], f"repos/{REPO}/actions/runs/11/rerun-failed-jobs")
+        for main, jobs in (([script, app], {"j12": uploaded}),                     # A later push uploaded.
+                           ([newer, script, app], {"j12": uploaded}),
+                           ([script, app], {"j11": archive}),                      # Real archive failure.
+                           ([script | {"status": "in_progress", "conclusion": None}, app], {}),
+                           ([script | {"conclusion": "failure"}, app], {})):       # Newer push really red.
+            with self.subTest(main=[r["id"] for r in main], jobs=jobs):
+                self.assertEqual(stop(main, **jobs), [])
+        expired = app | {"created_at": LONG_AGO}
+        self.assertEqual(stop([script, expired]), [f"repos/{REPO}/issues/84/comments"])
+        self.assertTrue(posts[0][1]["body"].startswith("main CI at ccccccc never got a runner in 6 h"))
 
     def test_job_timeout_is_a_red_round_but_a_superseded_cancel_is_not(self):
         # #301 49700580230, #296 49707660584, #300 49713613093: ci-ios hit 30 min, conclusion cancelled, 12 steps.

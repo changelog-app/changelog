@@ -288,13 +288,31 @@ def starved_out(where, run):
 FULL_TITLE = "CI full suite"
 
 
+def quiet(request, run):
+    """Green main push whose testflight skipped: it uploads nothing of its own."""
+    if (run["status"], run["conclusion"]) != ("completed", "success"):
+        return False
+    page = request("GET", f"actions/runs/{run['id']}/attempts/{run['run_attempt']}/jobs?per_page=100")
+    return any(j.get("name") == "testflight" and j["conclusion"] == "skipped" for j in page["jobs"])
+
+
 def rerun_main(request, now=None):
     """Newest main push CI run starved, or a release job of it did (coordinator 2026-12-16: TestFlight sat
-    behind a red qa-tour) → re-run failed jobs every GAP for up to WINDOW, then one bot-log notice. The newest
+    behind a red qa-tour) → re-run failed jobs every GAP for up to WINDOW, then one bot-log notice. Behind quiet
+    pushes, the newest push whose release job starved gets the same (coordinator 2026-12-24: #642's script-only
+    push hid run 51469384639's starved testflight); its job's `latest` skips a build already uploaded. The newest
     full-suite dispatch gets the same (coordinator 2026-12-23: run 51289394163's ci-ios-test never got a runner,
     nothing re-ran it, and dispatch_full kept it as the baseline). Never a fresh suite. First re-run id, else None."""
     now = now or datetime.now(timezone.utc)
-    push = request("GET", "actions/workflows/ci.yml/runs?branch=main&event=push&per_page=1")["workflow_runs"][:1]
+    pushes = request("GET", "actions/workflows/ci.yml/runs?branch=main&event=push&per_page=30")["workflow_runs"]
+    push = pushes[:1]
+    # Stop at the first push that uploaded, failed or still runs.
+    for index, run in enumerate(pushes):
+        if quiet(request, run):
+            continue
+        if index and release_starved(request, run):
+            push = [run]
+        break
     full = [r for r in request("GET", "actions/workflows/ci.yml/runs?branch=main&event=workflow_dispatch&per_page=10")[
         "workflow_runs"] if r.get("display_title") == FULL_TITLE][:1]
     done = None
