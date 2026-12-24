@@ -648,7 +648,7 @@ head gets no generic nudge. Failed or malformed diagnosis, or none within 30 min
 stalled the PR (label drops first, so conflict repair can run). Red round on a later head or a second failed diagnosis →
 `factory:stalled` + PR notice, no @mention. Head whose failed checks are all Xcode compile failures (`** TEST BUILD
 FAILED **`; Copilot can't compile the app on Linux) = no red round, no stall; its first two nudges per PR spend no repair
-round (coordinator 2026-12-24: 4 of 6 red Mac runs on #679 and #684). Not when every red run on that head (by run and attempt) started before its unedited repair park
+round (coordinator 2026-12-24: 4 of 6 red Mac runs on #679 and #684); still conflicting after 3 merge asks → one PR note. Not when every red run on that head (by run and attempt) started before its unedited repair park
 and the diagnosis was asked after the park: same failure, one stop (#602 2026-12-24). Conflicting head (`dirty`, <3 conflict nudges): no diagnosis or stall; conflict
 repair first, merge = new head (coordinator 2026-12-18; #409 stalled on stale red). Bot stall or repair park clears itself (+ one PR note) once the head is green on CI
 finished after the hold: newer green head or green re-run (coordinator 2026-12-18; #313, #366

@@ -942,6 +942,19 @@ jobs:
                       raise ValueError("Invalid main revision")
                   done = conflicts(api(issue + "/comments?per_page=100", paginate=True), n, owner)
                   if main in {m for _, m in done} or sum(h == head for h, _ in done) >= 3:
+                      if compiled and sum(h == head for h, _ in done) >= 3:
+                          marker = f"<!-- factory-compile-conflict:v1:{head} -->"
+                          note = ("This head failed to compile and still conflicts with `main` after 3 merge "
+                                  "attempts. Merge `main` into this branch. Compile repair continues on the new head."
+                                  f"\n\n{marker}")
+                          if not any(c["user"]["id"] == owner and c["created_at"] == c["updated_at"]
+                                     and c["body"].endswith(marker) and "@" not in c["body"] for c in comments):
+                              live = api(f"{root}/pulls/{n}")
+                              if (eligible(live, repo, allowed) and live["number"] == n
+                                      and live["head"]["sha"] == head and live["mergeable_state"] == "dirty"):
+                                  posted = credential(issue + "/comments", token, note)
+                                  if posted["user"]["id"] != owner or posted["body"] != note:
+                                      raise ValueError("Compile conflict receipt not verified")
                       return
                   def unchanged():
                       return conflicts(api(issue + "/comments?per_page=100", paginate=True), n, owner) == done

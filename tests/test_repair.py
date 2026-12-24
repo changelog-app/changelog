@@ -142,6 +142,41 @@ class RepairTests(unittest.TestCase):
         comments[:] = [*comments[:2], comments[0]]  # Asked again.
         self.assertEqual(wake("f"), 0)
 
+    def test_uncompiled_head_still_conflicting_after_three_merge_asks_gets_one_note(self):
+        # Review of #700: a compile head never reaches reconcile_red, so nothing stalled it and it stopped silently.
+        comments, parked = [], []
+        main = "9" * 40
+        def post(path, token, body):
+            comments.append({"user": OWNER, "body": body, "created_at": "t", "updated_at": "t"})
+            return comments[-1]
+        def api(path, **_):
+            return (comments if "/comments?" in path else [] if "/timeline?" in path else {"sha": main}
+                    if path.endswith("/commits/main") else latest)
+        def runs(path):
+            return [{"check_runs": [{"id": 5, "name": "ci-ios-test", "app": {"id": 15368}, "status": "completed",
+                                     "head_sha": path.split("/commits/")[1].split("/")[0], "conclusion": "failure"}]}]
+        self.worker.update(api=api, queue=lambda *_: "clear", api_pages=runs, credential=post, detail=lambda *_: "",
+                           park=lambda issue, head: parked.append(head))
+        def wake(head, state, held):
+            nonlocal latest
+            latest = PR | {"mergeable_state": state, "head": PR["head"] | {"sha": head}}
+            before = len(comments)
+            self.worker["repair"](latest, REPO, [], 17, "synthetic", held)
+            return [c["body"] for c in comments[before:]]
+        latest = None
+        for sha in "678":
+            post("", "", self.worker["conflict_text"](7, HEAD, sha * 40))
+        self.assertEqual(wake(HEAD, "dirty", None), [])  # Not a compile failure: `stop` diagnoses or stalls it.
+        [note] = wake(HEAD, "dirty", "compile")
+        self.assertTrue(note.startswith("This head failed to compile and still conflicts with `main` after 3 merge attempts."))
+        self.assertTrue(note.endswith(f"<!-- factory-compile-conflict:v1:{HEAD} -->"))
+        self.assertNotIn("@", note)
+        self.assertEqual((wake(HEAD, "dirty", "compile"), parked), ([], []))
+        [nudge] = wake("c" * 40, "clean", "compile")  # Merged: compile repair goes on.
+        self.assertIn(self.worker["COMPILE"], nudge)
+        main = "8" * 40  # Already asked for on another head: silent, as before.
+        self.assertEqual(wake("d" * 40, "dirty", "compile"), [])
+
     def test_conflict_gets_own_budget_one_per_main_sha_three_per_head_never_park(self):
         # #296, #291: DIRTY after main moved (#248, #252), parked because red-CI rounds had spent the budget.
         # #240: a merge_conflict removal forms no merge group (beforeCommit null).
