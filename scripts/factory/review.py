@@ -384,7 +384,8 @@ def collect():
         if receipts:
             decisions.append(prefix + receipts[-1].split("\n\n<!--", 1)[0][:2_000])
         # #631 (coordinator 2026-12-24): the owner's own unedited comments on the idea after its plan decide too.
-        decisions += [f"{prefix}Owner comment after the plan ({c['html_url']}):\n\n{c['body'][:2_000]}" for c in rows
+        decisions += [f"{prefix}Owner comment after the plan ({c['html_url']}):\n\n"
+                      + "\n".join("> " + line for line in c["body"][:2_000].split("\n")) for c in rows
                       if len(plans) == 1 and is_owner(c.get("user") or {}) and c["created_at"] == c["updated_at"]
                       and c["created_at"] > plans[0]["created_at"] and not COORDINATOR.search(c["body"])]
     plan = "\n\n".join(found) or "No linked plan found."

@@ -196,7 +196,7 @@ class ReviewTests(unittest.TestCase):
         owner = text.split("Owner decision on the plan (overrides its options):\n\n", 1)[1]
         owner = owner.split("\n\nPull request", 1)[0]
         self.assertEqual(owner, "Owner comment after the plan "
-                                f"(https://github.com/o/r/issues/626#issuecomment-8007997333):\n\n{decision}")
+                                f"(https://github.com/o/r/issues/626#issuecomment-8007997333):\n\n> {decision}")
 
     def test_collect_gives_a_batched_pr_every_plan(self):
         # Coordinator 2026-12-16: one Copilot task delivers up to 3 ideas; the critic checks each plan.
