@@ -205,6 +205,10 @@ extension Journal {
     excluded.formUnion(SyncSession.practiceSeedIDs)
     let privateRoots = roots.union(SyncSession.practiceSeedIDs)
     for (id, entry) in entries where !privateRoots.contains(id) {
+      if let rootAuthor = entry.root.by, rootAuthor != author, !state.confirmed.contains(id) {
+        localOnly.insert(id)
+        continue
+      }
       for event in entry.raw + entry.corrections where !excluded.contains(event.id) {
         if event.by == nil || event.by == author {
           if only?.contains(event.id) != false { eligible.insert(event.id) }

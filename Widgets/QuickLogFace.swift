@@ -11,10 +11,10 @@ struct QuickLogFace: View {
   let family: WidgetFamily
   let palette: PebblePalette
   var preferences = LogButtonDefaults.current
+  var slots: [QuickLogWidgetLayout.Slot] = []
 
   @Environment(\.widgetRenderingMode) private var mode
   @Environment(\.showsWidgetContainerBackground) private var showsBackground
-  @Environment(\.colorScheme) private var scheme
   @Environment(\.colorSchemeContrast) private var contrast
   @Environment(\.redactionReasons) private var redaction
 
@@ -29,7 +29,8 @@ struct QuickLogFace: View {
 
   var body: some View {
     let rows = QuickLogWidgetLayout(
-      preferences: preferences, small: small, nursing: nursing != nil, pumping: pumping != nil
+      preferences: preferences, slots: slots, small: small, nursing: nursing != nil,
+      pumping: pumping != nil
     ).rows
     VStack(alignment: .leading, spacing: 0) {
       if small {
@@ -224,10 +225,7 @@ struct QuickLogFace: View {
   private func surface(stop: Bool) -> some View {
     let shape = RoundedRectangle(cornerRadius: small ? Style.smallRadius : Style.mediumRadius)
     let fill = stop ? palette.stopFill : palette.logButtonFill
-    let dark = scheme == .dark
-    let shadow = dark ? Color.black.opacity(0.45) : Pebble.warmShadow.opacity(0.14)
     return shape.fill(mode == .accented ? Color.primary.opacity(0.16) : fill)
-      .shadow(color: mode == .fullColor ? shadow : .clear, radius: dark ? 9 : 7, y: dark ? 8 : 6)
       .overlay {
         if contrast == .increased {
           shape.strokeBorder(palette.estimateOutline, lineWidth: 1)

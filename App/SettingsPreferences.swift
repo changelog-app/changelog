@@ -70,9 +70,18 @@ struct SettingsPreferences: DynamicProperty {
 
 @MainActor
 struct ShortcutSettings: DynamicProperty {
-  @AppStorage(LogButtonDefaults.shortcutKey, store: LogButtonDefaults.qaSuite)
-  private var stored = ""
-  @AppStorage(LogButtonDefaults.ringKey, store: LogButtonDefaults.qaSuite) var ringEnabled = true
+  @AppStorage private var stored: String
+  @AppStorage var ringEnabled: Bool
+  @AppStorage private var milliliters: String
+  @AppStorage private var ounces: String
+
+  init(defaults: UserDefaults? = LogButtonDefaults.qaSuite) {
+    _stored = AppStorage(wrappedValue: "", LogButtonDefaults.shortcutKey, store: defaults)
+    _ringEnabled = AppStorage(wrappedValue: true, LogButtonDefaults.ringKey, store: defaults)
+    _milliliters = AppStorage(
+      wrappedValue: "", LogButtonDefaults.bottleMillilitersKey, store: defaults)
+    _ounces = AppStorage(wrappedValue: "", LogButtonDefaults.bottleOuncesKey, store: defaults)
+  }
 
   var value: TimeShortcutPreferences {
     TimeShortcutPreferences(stored: stored, ringEnabled: ringEnabled)
@@ -82,6 +91,19 @@ struct ShortcutSettings: DynamicProperty {
     var next = value
     next.replace(at: index, with: minutes)
     stored = next.stored
+  }
+
+  func bottleAmounts(in unit: VolumeUnit) -> String {
+    unit == .milliliters ? milliliters : ounces
+  }
+
+  func setBottleAmounts(_ amounts: [Double], in unit: VolumeUnit) {
+    let stored = amounts.sorted().map { String($0) }.joined(separator: ",")
+    if unit == .milliliters {
+      milliliters = stored
+    } else {
+      ounces = stored
+    }
   }
 }
 

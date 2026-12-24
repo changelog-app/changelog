@@ -28,6 +28,10 @@
   ],
   "light": [
     "caregiver-real-light-choice",
+    "caregiver-real-light-waiting",
+    "caregiver-real-light-local-only",
+    "caregiver-real-light-offline",
+    "caregiver-real-light-failed",
     "caregiver-real-light-create",
     "caregiver-real-light-members",
     "caregiver-real-light-health",
@@ -70,6 +74,10 @@
   ],
   "dark": [
     "caregiver-real-dark-choice",
+    "caregiver-real-dark-waiting",
+    "caregiver-real-dark-local-only",
+    "caregiver-real-dark-offline",
+    "caregiver-real-dark-failed",
     "caregiver-real-dark-create",
     "caregiver-real-dark-members",
     "caregiver-real-dark-health",

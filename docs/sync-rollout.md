@@ -22,7 +22,9 @@ Use synthetic entries only. This check does not replace the two-phone trial.
    Check receipt mismatch, catch-up before upload and retry after checkpoint loss.
    Entries removed before sharing must stay on this phone and in its backups
    ([choice A](https://github.com/changelog-app/changelog/issues/524#issuecomment-7973166569)).
-2. Run `CoreAppTests` in Debug. `CaregiverFlowTests` covers both scopes and exits.
+2. Run `CoreAppTests` in Debug. `CaregiverFlowTests` covers both scopes and sharing exits.
+   `SharingDataBoundaryTests` checks bulk write restrictions and checkpoint cleanup
+   on sign-out, account deletion and phone erase with the flag off and on.
    `SupabaseSyncTransportTests` checks real membership, upload and read-back with
    synthetic HTTP responses. Run `supabase test db` against local migrations.
 3. Run `QuickLogScreenshotTests/testRealJournalSharingLight` and
@@ -31,6 +33,13 @@ Use synthetic entries only. This check does not replace the two-phone trial.
    or replace `owner` with `join`. The journal lives under `QATour` in temporary
    storage. Membership and transport stay in memory. Check Add and Archive,
    roster, Synced, Leave and End. No practice tray, samples or prefix.
+   For populated history, use `join` and add `-qaRealSyncHistory YES`.
+   Use `-qaSharingStatus waiting`, `-qaSharingStatus offline` or
+   `-qaSharingStatus failed` to stage sync status after Add.
+   Check the entry count, date range, Offline, Couldn’t sync, entries waiting
+   and entries only on this iPhone. Compare light, dark and AX5 captures.
+   With VoiceOver on, swipe through the history choices and the Settings
+   sharing row. Check that the selected choice, status and row action are spoken.
 4. Relaunch without the flag. Only practice sharing should appear. Release keeps
    literal `false`; CI rejects `qaRealSync` in the Release executable.
 

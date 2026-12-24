@@ -53,7 +53,7 @@ flowchart LR
 
 | App view | Responsibility |
 |---|---|
-| `App/SettingsView.swift` | Pebble Settings sheet on Today. Customize stores time shortcuts in local defaults and log button order and visibility in App Group defaults for the Quick log widget. Neither is in the journal backup or `WidgetSnapshot`. About shows version, sync status when available, last backup shared and local-only diagnostics. |
+| `App/SettingsView.swift` | Pebble Settings sheet on Today. Customize stores time and per-unit Bottle amount shortcuts in local defaults. Log button order and visibility use App Group defaults for the Quick log widget. None enter journal backups or `WidgetSnapshot`. About shows version, sync status when available, last backup shared and local-only diagnostics. |
 
 App records bottles with optional milk type, nursing and pumping timers,
 side switches, past feeds and pumps, pump amounts, diapers, measurements, notes and corrections.
@@ -232,12 +232,12 @@ Check medium and large with the estimate on, off and during nursing. Only the id
 enabled state with a feed shows an estimated clock time. Beyond two hours ahead,
 the estimate stays in the footer without a marker. Check bottle units and today's
 totals on large. Tap each size to open Today. Verify VoiceOver reads one line summary.
-The Lock Screen starts without a Changelog widget. Add **Last feed**, **Last diaper**,
-and **Next feed estimate** above the clock (inline) and below it (circular).
-Add **Care times** below the clock.
+The Lock Screen starts without a Changelog widget. Add the rectangular **Care times**
+and **Next feed estimate** widgets below the clock.
 Check the glyphs, times, and Care times day line on light and dark wallpapers,
-while locked and before Face ID.
-Start nursing. Last feed and Next feed estimate show elapsed minutes. Last diaper keeps aging.
+while locked, before Face ID, and with Always On enabled. Update from a build
+with circular and inline widgets placed: both disappear, and Care times stays.
+Start nursing. The feed rows show elapsed minutes. The diaper time in Care times keeps aging.
 Stop nursing and check that the estimate returns. Turn the estimate off and check “No estimate”.
 No “Updated” line. Tap each widget to open Today.
 Turn off Lock Screen Widgets under Allow Access When Locked and check for placeholders.
@@ -250,9 +250,8 @@ snapshot may appear. A pump must not trigger a widget push or appear as a feed.
 
 PR CI shard `ci-ios-screens` first runs `WidgetScreenshotTests/testLockWidgetFaces`:
 in-app Lock Screen faces on synthetic wallpapers, one VoiceOver label each, every mismatch
-in one failure. It exports 16 `widget-face-lock-{feed,diaper}-{circular,inline}-{idle,running}-{light,dark}.png`
-and eight `widget-face-lock-estimate-{circular,inline}-{around,no-estimate}-{light,dark}.png`
-(throughput review 2026-12-21 item 1: #509 hit it 53–61 min in, after placement).
+in one failure. It exports `widget-face-lock-{gallery,placed}-{light,dark}.png`
+and `widget-face-lock-placed-ax5.png`.
 Own QATour journal, no SpringBoard; retried like area tests (fresh-simulator first launch, #214).
 SwiftUI still exposes leaf texts and images to XCUITest under a face's ignored children:
 hide each leaf, not just the container. It then runs `WidgetScreenshotTests/testSyntheticWidgets`
@@ -272,8 +271,14 @@ and Practice instead of marks. On device, check vibrant contrast on both wallpap
 one VoiceOver stop, and the order in which ticks and head glyphs drop at large text sizes.
 Check `widget-face-small-redacted-light.png`
 for hidden Home Screen care data.
-Quick log adds 12 fixed-clock captures:
-`widget-quick-log-{small,medium}-{idle,running,both}-{light,dark}.png`.
+Quick log uses one `AppIntentConfiguration`, with four slots on small and five on medium.
+Keep the existing widget kind. WidgetKit stores slots per widget. Core resolves them against
+the current Today settings and keeps running timers reachable. The snapshot format is unchanged.
+Quick log adds 20 fixed-clock captures:
+`widget-quick-log-{small,medium}-{idle,running,both,two,four}-{light,dark}.png`.
+SpringBoard evidence pairs both native editors in `widget-quick-log-edit-{light,dark}.png`
+and both configured widget sizes in `widget-quick-log-board-{light,dark}.png`.
+On device, check VoiceOver and that an installed widget survives upgrade.
 On device, start both timers. Stop each separately. Check both widgets refresh.
 Try Bottle from a cold launch and from Timeline. Cancel and check no entry appeared.
 Verify locked StandBy logging after first unlock and redaction of elapsed time.
@@ -594,11 +599,15 @@ a local PR's closer is held until its author edits it (code fail-open stays thei
 match delivered scope to each accepted plan, `Fixes` only if complete, else `Part
 of` with what remains, description only (no commit, no Mac round). Still held after
 the session that followed it → one visible note (#587: Copilot can't edit its
-suffix); never released. After a Copilot PR
-merges with `Part of #N` on an idea Copilot was assigned, `autonomy` files one App
+suffix); never released. After a Copilot PR (bot author, or owner shown as author with Copilot assigned and a
+Copilot session on its timeline, #612) merges with `Part of #N` on an idea Copilot was assigned, `autonomy` files one App
 follow-up idea (`factory:followup`, exact shape; one open at a time, ≤2 per idea,
 none for device-check ideas, merges from 2026-12-23 09:00Z) and notes it on #N, so
-the rest ships without reassigning #N (ADR 0013).
+the rest ships without reassigning #N (ADR 0013). Its planner input (`canary.planner_output`) adds #N's context as
+data, from unedited github-actions comments only: criteria as planned (`factory-input:v2` hash, else UNVERIFIED),
+newest plan, decision receipts, and the factory review of the PR's merged head; missing, cut or unreadable parts are
+named (#643, #644). `Part of` a follow-up continues its original idea: new follow-up and note there, same ≤2 cap per
+original idea (chain stops), spent follow-up closed not planned with a note; context walks to the original (#645 on #644).
 `FACTORY_MAX_IN_FLIGHT` (default 3) caps live Copilot PRs plus pending
 assignments; closed, parked, shelved, halted, rejected or blocked work and issues
 with an open native `blocked by` dependency hold no slot. Issue with prior
@@ -675,7 +684,8 @@ nudge: one per head, two per PR (red CI incl. a job timeout, failed merge group)
 names failed jobs + first 5 failure annotations (≤700 chars each) + the run holding
 `ci-ios-failure`; round 2 adds "The previous attempt did not fix this failure.";
 never during an active session; then PR parked, slot freed;
-green + CLEAN new head (or DIRTY, conflict budget left) unparks itself next wake; green = REST `clean`,
+green + CLEAN new head (or DIRTY, conflict budget left) unparks itself next wake (a parked head pushed after the park
+still gets runner-starved jobs re-run, same gap and window, never a round; #605 2026-12-23); green = REST `clean`,
 or not dirty + `mergeable` + required CI passed (#296: green draft read not `clean` 11:35-11:44Z). Conflict: own budget, one nudge
 per new `main` SHA, 3 per head (#328: 3 resolved, then silent), never parks. No other
 reruns, stuck-session restarts or date-based resumes; investigate manually.
@@ -743,14 +753,15 @@ annotation text), `flow.py` derives; both consumers share them.
   concurrency group, never on push. Every run reads changes since the last successful run started, never its trigger:
   a replaced pending run loses nothing.
   - Update (`project_update.py`): controller's last job `project` (`project_wake.py`; dispatch only, no secret; after
-    the wake's jobs) starts it when a stage input moved since the newest sync start and no sync waits; failed run →
-    10 min backoff; enabled, no halt. Stage inputs (`project_wake.changes`): stage issue events (labels in
-    `project_wake.LABELS`, Copilot assignment, close, reopen, merge, queue, draft, Copilot work), new issues and PRs,
-    PR and merge-group CI runs started, moved or finished. Rows: changed items + same-repo closing links both ways,
+    the wake's jobs) starts it when a stage input moved at or after the newest sync start (no slack: a handled change
+    never replays) and no sync waits; failed run → 10 min backoff; enabled, no halt. Stage inputs
+    (`project_wake.changes`): stage issue events (labels in `project_wake.LABELS`, Copilot assignment, close, reopen,
+    merge, queue, draft, Copilot work), new issues and PRs, PR and merge-group CI runs started, re-run or finished. Rows: changed items + same-repo closing links both ways,
     two rounds (batch partners); current state; CI runs of open PRs only; writes Stage, Kind, dates; ≤`LIMIT` rows,
     rest to the full run. No Project scan, CI history or costs.
-  - Full: daily (cron 13:07 UTC; else `project` once no full run succeeded since 13:00 UTC, retry ≤ hourly) + manual
-    dispatch. Items: ideas, every PR, open `needs:decision` / `needs:test` items. Order: asks + device
+  - Full: `daily` = cron 13:07 UTC, else `project` once no full run succeeded since 13:00 UTC (retry ≤ hourly); a
+    `daily` run stops if a full run already succeeded since 13:00 UTC, so cron + fallback never both scan a day.
+    `full` = manual dispatch, always runs. Items: ideas, every PR, open `needs:decision` / `needs:test` items. Order: asks + device
     checks → open or incomplete rows → terminal rows changed ≤26 h, pending uploads → history newest first
     (`HISTORY_SHARE` of cap). Per 10-item chunk: read, add, write; Stage written last; unreadable runs keep last-known metrics. Zero progress
   with backlog = red. Step summary: counts only. Errors log codes only. Views reconciled by name
@@ -821,8 +832,10 @@ ci-core (12/191 PR runs took a Mac with ci-core red: 171 Mac-min/day). Owner 202
 PRs, 46% of 3,392 PR Mac-min on rounds not green; a must-fix push cost a full round on most): then this head's
 pending build critic (≤30 min, `review.WAIT`); must-fix → hold for the fix push, which cancels the run (≤75 min in
 all, then start); no request yet → wait ≤10 min after Copilot's session end for one (coordinator 2026-12-18: request
-trails the end, median 3.9 min, p75 8.2), except after the owner's one fix round (`factory-review-fix` on an earlier
-head: admission admits unreviewed, throughput review 2026-12-21 item 2); critic failed, timed out or never asked → start. Same checks on the final head and merge group.
+trails the end, median 3.9 min, p75 8.2). After the owner's one fix round (`factory-review-fix` on an earlier head)
+no wait at all, not even for a later request or must-fix: no fix push can follow (throughput review 2026-12-21 item 2;
+#631 bc3d5a87 waited 75 min, coordinator 2026-12-23); a round posted for this head waits as above. Critic failed,
+timed out or never asked → start. Same checks on the final head and merge group.
 Then merge first (coordinator 2026-12-21, Mac queue; 24 h to 17Z: merge-group shard wait p90 16 min, PR shards held
 4.4 of 5 Macs meanwhile): while a merge group's iOS shard is queued, PR shards wait ≤15 min more (`MERGE_FIRST_CAP`).
 `supabase/`-only PRs skip ci-ios (not in TRIGGERS); `Packages/` runs it.
@@ -894,6 +907,14 @@ sources, Info.plist, entitlements, privacy manifests, assets, xcconfig, Core, `p
 XcodeGen pin, `testflight-upload.sh`) → `testflight` skips: same binary as the last build (34 of the last 60 pushes).
 Missing or zero `before`, a non-ahead compare, ≥300 files, an API error or no output → upload. A `ci.yml`-only toolchain
 change uploads with the next app merge.
+Latest wins (owner 2026-12-22: "by the time we get [a Mac], we should just upload the latest change"): the job that gets
+a Mac runs `ci_paths.py latest` first. Newest main push run ahead of its SHA with `proof` tested + an APP change over
+its whole push (from the next older main push run's head, as its own job's `BEFORE_SHA`; none → counts as APP; one
+push can bundle an app merge under a docs merge) → checkout and build that commit (invariant: only the pinned `target` step may name the ref). A
+successful upload ends with step `TestFlight uploaded <sha>`; a later job whose pick already has one exits green in
+`testflight-upload.sh` after the settings check ("Superseded by TestFlight build N"). Non-app pushes never become
+the pick. API error or empty pick → this run's SHA, upload. Build number = this run's number; uploads stay serialized
+in run order.
 Red `main` CI (owner test-time plan A, coordinator 2026-12-19): newest verdict per `ci-core` (push),
 `ci-ios-test`/`ci-ios-screens` (full-suite dispatch) and nightly CodeQL `build` (coordinator 2026-12-21: red 2 nights
 unseen; red only on a compile step, since findings open their own ideas; idea titled "CodeQL build (Xcode 26.6)", Xcode

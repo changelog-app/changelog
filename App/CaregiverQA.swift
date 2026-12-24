@@ -29,7 +29,7 @@
     }
 
     static var sharingFixture: SharingFixture? {
-      guard QAHooks.enabled, !SyncPolicy.realDataEnabled, scenario?.joining == false,
+      guard QAHooks.enabled, scenario?.joining == SyncPolicy.realDataEnabled,
         let name = defaults.string(forKey: "qaSharingStatus")
       else { return nil }
       return SharingFixture(rawValue: name)
@@ -110,9 +110,10 @@
     private let peerID = SyncSession.partnerID
     private var quickExpiry: Bool
     private var invalidScan = UserDefaults.standard.bool(forKey: "qaInvalidScan")
-    private var delayPeer = UserDefaults.standard.bool(forKey: "qaDelayPeer")
+    private var holdPeer = UserDefaults.standard.bool(forKey: "qaHoldPeer")
     private var outstanding: MembershipInvite?
     private var guestLoaded = false
+    private var realHistorySeeded = false
     private var removedByPeer = false
     private var exitFailure: AsyncStream<Void>?
     private var guestFile: URL { directory.appending(path: "qa-fake-guest.json") }
@@ -138,6 +139,23 @@
           continuation.onTermination = { _ in notify_cancel(registered) }
         }
       }
+      if holdPeer { releasePeerOnSignal() }
+    }
+
+    // The UI test posts this after its QR checks. Polls before it never redeem the invite.
+    private func releasePeerOnSignal() {
+      let release = AsyncStream<Void> { continuation in
+        var token: Int32 = 0
+        notify_register_dispatch("com.kivarsha.changelog.qa-peer-join", &token, .main) { _ in
+          continuation.yield(())
+          continuation.finish()
+        }
+        let registered = token
+        continuation.onTermination = { _ in notify_cancel(registered) }
+      }
+      Task { [weak self] in
+        for await _ in release { self?.holdPeer = false }
+      }
     }
 
     func pinned(to userID: UUID) throws -> any MembershipClient {
@@ -159,8 +177,23 @@
         _ = try await phone.acceptInvite(
           code: firstCode, displayName: "Sage", caregiverID: UUID())
       }
-      if practice { try await seedPracticeHistory() }
+      if practice {
+        try await seedPracticeHistory()
+      } else if !realHistorySeeded, UserDefaults.standard.bool(forKey: "qaRealSyncHistory") {
+        try await seedRealHistory()
+        realHistorySeeded = true
+      }
       return try await peer.createInvite(logID: logID).code
+    }
+
+    private func seedRealHistory() async throws {
+      let formerEnrollment = UUID()
+      let lines = try [3, 5].map { day in
+        let date = DateComponents(calendar: .current, year: 2026, month: 1, day: day, hour: 12)
+        guard let time = date.date else { throw MembershipError.unavailable }
+        return try Self.line(CareEvent(date: time, kind: .diaper(.wet), by: formerEnrollment))
+      }
+      guard try await journal.merge(lines).rejected == 0 else { throw JournalError.corrupted }
     }
 
     private func seedPracticeHistory() async throws {
@@ -267,12 +300,8 @@
     }
 
     func roster(logID: UUID) async throws -> [RosterEntry] {
-      if let invite = outstanding, invite.expiresAt > .now {
-        // Leave one poll for the QR screenshot before the scripted partner joins.
-        if delayPeer {
-          delayPeer = false
-          return try await phone.roster(logID: logID)
-        }
+      // A held partner waits for the UI test's signal, not a poll count.
+      if !holdPeer, let invite = outstanding, invite.expiresAt > .now {
         _ = try await peer.acceptInvite(
           code: invite.code, displayName: "Partner", caregiverID: peerID)
         outstanding = nil
@@ -340,12 +369,25 @@
   }
 
   extension CaregiverFlow {
-    var qaSharingStatus: SharingStatus? {
+    func qaSharingStatus(live: PracticeLiveSync) -> SharingStatus? {
       guard liveMembership != nil, let fixture = CaregiverQA.sharingFixture,
         let now = DateComponents(calendar: .current, year: 2026, month: 1, day: 5, hour: 12).date
       else { return nil }
+      var diagnostics = fixture.diagnostics
+      if SyncPolicy.realDataEnabled {
+        // Keep the real enrollment and local-only accounting; stage the transient health states.
+        guard sharingPhase == .active, let liveReport = live.diagnostics(for: self),
+          liveReport.lastSync != nil
+        else {
+          return nil
+        }
+        diagnostics = SyncDiagnostics(
+          lastSync: now.addingTimeInterval(-86_400), pendingCount: 2,
+          localOnlyCount: liveReport.localOnlyCount, lastErrorCode: diagnostics.lastErrorCode,
+          status: diagnostics.status)
+      }
       return SharingStatus(
-        phase: .active, roster: sharingRoster, diagnostics: fixture.diagnostics, now: now)
+        phase: .active, roster: sharingRoster, diagnostics: diagnostics, now: now)
     }
   }
 #endif

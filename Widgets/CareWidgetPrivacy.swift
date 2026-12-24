@@ -4,7 +4,7 @@ import WidgetKit
 enum CareWidgetPrivacy {
   static func redacts(_ family: WidgetFamily) -> Bool {
     switch family {
-    case .accessoryCircular, .accessoryRectangular, .accessoryInline: false
+    case .accessoryRectangular: false
     default: true
     }
   }

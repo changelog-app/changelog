@@ -898,7 +898,8 @@ jobs:
       github.ref == 'refs/heads/main' && github.event_name == 'push' && !cancelled() &&
       needs.proof.outputs.tested == 'true' && needs.proof.outputs.app != 'false'
     environment: testflight
-    # One upload at a time; a newer pending upload replaces an older pending one (newest main SHA wins).
+    # One upload at a time; a newer pending upload replaces an older pending one. The job that gets a Mac builds the
+    # newest tested app commit on main, not its own (owner 2026-12-22); a later job whose commit is in it skips green.
     concurrency: {group: testflight-upload, cancel-in-progress: false}
     # Owner decision 2026-12-17: iOS 27 SDK uploads (ITMS-90725 on 26.5). Literal label, no vars expression
     # (2026-12-14: four unacquired via it); xcode-27 probe 2026-12-17 acquired 3/3 under 16 min.
@@ -907,15 +908,31 @@ jobs:
       DEVELOPER_DIR: /Applications/Xcode_27.2.app/Contents/Developer
     timeout-minutes: 45
     permissions:
+      # actions: read = main push runs, their proof inputs and earlier testflight jobs (ci_paths.py latest).
+      actions: read
       contents: read
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           ref: ${{ github.sha }}
           persist-credentials: false
+      - name: Pick the newest tested app commit on main
+        id: target
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          HEAD_SHA: ${{ github.sha }}
+        run: python3 -I scripts/ci_paths.py latest | tee -a "$GITHUB_OUTPUT" >> "$GITHUB_STEP_SUMMARY"
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        # Empty output (picker crashed): keep this commit; an empty ref would check out main's tip unproven.
+        if: steps.target.outputs.sha != '' && steps.target.outputs.sha != github.sha && steps.target.outputs.built == ''
+        with:
+          ref: ${{ steps.target.outputs.sha }}
+          persist-credentials: false
       - name: Require Xcode 27.2
         run: bash scripts/require-xcode.sh 27.2
       - name: Install pinned XcodeGen
+        if: steps.target.outputs.built == ''
         run: bash scripts/install-xcodegen.sh
       - name: Archive, cloud-sign and upload to TestFlight
         env:
@@ -927,7 +944,15 @@ jobs:
           SUPABASE_URL: ${{ vars.SUPABASE_URL }}
           SUPABASE_PUBLISHABLE_KEY: ${{ vars.SUPABASE_PUBLISHABLE_KEY }}
           BUILD_NUMBER: ${{ github.run_number }}
+          SUPERSEDED_BY: ${{ steps.target.outputs.built }}
         run: bash scripts/testflight-upload.sh
+      # Record read by later jobs (ci_paths.UPLOADED): the name carries the uploaded commit.
+      - name: TestFlight uploaded ${{ steps.target.outputs.sha || github.sha }}
+        if: steps.target.outputs.built == ''
+        env:
+          SHA: ${{ steps.target.outputs.sha || github.sha }}
+          BUILD: ${{ github.run_number }}
+        run: echo "TestFlight build $BUILD has $SHA." >> "$GITHUB_STEP_SUMMARY"
       - name: Delete the API key file
         if: always()
         run: rm -rf "$RUNNER_TEMP/asc"

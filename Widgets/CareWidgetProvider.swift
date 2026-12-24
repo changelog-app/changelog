@@ -130,9 +130,7 @@ struct CareWidgetProvider: TimelineProvider {
       }
       return latest
     }
-    let snapshot = WidgetSnapshot(
-      practiceRunningFeedStart: remote.runningFeedStart, lastFeedStart: remote.lastFeedStart,
-      lastDiaper: remote.lastDiaper, generatedAt: remote.generatedAt, practice: false)
+    let snapshot = WidgetSnapshot(realTimes: remote, local: local)
     return CareWidgetEntry(date: .now, content: .ready(snapshot))
   }
 

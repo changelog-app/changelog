@@ -419,6 +419,7 @@ class StopTests(unittest.TestCase):
     notes = ()
     existing = ()
     status = ()
+    events = ()
     infra_issues = ()
     infra_notes = ()
     unblockers = ()
@@ -459,6 +460,8 @@ class StopTests(unittest.TestCase):
                 return self.RED | {"run_attempt": int(path.rsplit("/", 1)[1])}
             if "/issues/7/comments?" in path:
                 return list(self.existing)
+            if "/issues/7/events?" in path:
+                return list(self.events) if "page=1&" in path else []
             if "/issues/84/comments?" in path:
                 return list(self.status)
             if path.endswith("/pulls/7"):
@@ -671,6 +674,28 @@ class StopTests(unittest.TestCase):
         spent = full | {"run_attempt": 14, "created_at": LONG_AGO, "run_started_at": recent}
         self.assertEqual([p[0] for p in stop(jobs=starved, full=[spent])], [f"repos/{REPO}/issues/84/comments"])
         self.assertTrue(posts[0][1]["body"].startswith("main full suite CI at"))
+
+    def test_parked_recovery_head_still_gets_its_starved_jobs_rerun(self):
+        # Coordinator 2026-12-23: #605 parked at a546caa9; recovery push 6bcf8288's screens shard never got a
+        # runner, parked PRs were never re-run, so it could never go green and unpark.
+        parked = {"event": "labeled", "label": {"name": "factory:parked"}, "created_at": LONG_AGO}
+        posts = []
+        def stop(labels=("factory:parked",), jobs=None, events=(parked,)):
+            posts.clear()
+            self.events = events
+            self.run_stop(lambda path, method, body: posts.append((path, body)), jobs=jobs or self.STARVED,
+                          labels=labels)
+            return posts
+        self.assertEqual([p[0] for p in stop()], [f"repos/{REPO}/actions/runs/5/rerun-failed-jobs",
+                                                  f"repos/{REPO}/issues/7/comments"])
+        self.assertEqual(posts[1][1]["body"], "CI never got a runner. Re-ran failed jobs (retry 1).")
+        later = parked | {"created_at": datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")}
+        for change in ({"events": (later,)},                                    # Run predates the park.
+                       {"labels": ("factory:parked", "factory:halt")},          # Halted.
+                       {"jobs": self.FAILED},                                   # Real failure: no round.
+                       {"events": ()}):                                         # No park event found.
+            with self.subTest(change=change):
+                self.assertEqual(stop(**change), [])
 
     def test_starved_main_push_reruns_for_6_h_and_never_a_real_failure(self):
         # Main runs 49552932325, 49555048635: macOS jobs never acquired a runner, testflight skipped.

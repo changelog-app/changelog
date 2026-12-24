@@ -20,6 +20,13 @@
     private var palette: PebblePalette { appearance == "light" ? .light : .dark }
     private let quickLog = UserDefaults.standard.bool(forKey: "qaQuickLogWidget")
 
+    private var quickLogSlots: [QuickLogWidgetLayout.Slot] {
+      let slots = UserDefaults.standard.string(forKey: "qaQuickLogSlots") ?? ""
+      return slots.split(separator: ",").compactMap {
+        QuickLogWidgetLayout.Slot(rawValue: String($0))
+      }
+    }
+
     var body: some View {
       let updated = QAHooks.date(.now)
       Group {
@@ -89,7 +96,8 @@
     ) -> some View {
       Group {
         if quickLog {
-          QuickLogFace(content: content, now: now, family: family, palette: palette)
+          QuickLogFace(
+            content: content, now: now, family: family, palette: palette, slots: quickLogSlots)
         } else {
           CareWidgetFace(content: content, now: now, family: family, palette: palette)
         }

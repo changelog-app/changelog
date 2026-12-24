@@ -4,6 +4,9 @@ skip:  pull_request / merge_group → `skip=true` only when no changed path is i
 proof: main push → `tested=true` (TestFlight may upload) when the merge group for this SHA passed ci-ios, or skipped it
        and nothing in TRIGGERS changed since the newest main ancestor whose ci-ios passed. `app=false` when this push
        changed nothing in APP: TestFlight skips (owner, #79 comment 7904776029: same binary as the last build).
+latest: TestFlight job on its Mac → `sha` = newest main push commit at or after this one that passes the same gate
+       (owner 2026-12-22: "by the time we get one, we should just upload the latest change"); `built` = run number
+       of an earlier job that already uploaded it (skip green), else empty. Doubt → this commit, upload.
 debounce: pull_request → hold the macOS shards on this cheap job (retro 2026-12-17: 878 Mac-min in 2 days went
        to PR runs a newer push cancelled). Wait QUIET, then while the PR's Copilot session still works, up to
        SESSION_CAP. A newer push cancels the run here, before any Mac. Then wait for this run's ci-core: failed →
@@ -47,7 +50,7 @@ PR_FILES_CAP, COMPARE_CAP = 3000, 300
 # Skip unclaimed paths here: unit tests run on every round; widgets have their own shard.
 NO_AREA = ("AppTests/", "Packages/Core/Tests/", "QATour/", "Widgets/",
            "App/QALockWidgetFaces.swift", "App/QAPracticeWidget.swift", "QuickLogUITests/WidgetScreenshotTests.swift",
-           "QuickLogUITests/HomeWidgetEvidence.swift")
+           "QuickLogUITests/HomeWidgetEvidence.swift", "QuickLogUITests/WidgetScreenshotTests+QuickLog.swift")
 # Widget capture inputs: every widget target source (tests/test_ci_paths.py pins project.yml), Core widget snapshot
 # and day-line models, widget test code, and the build and capture plumbing.
 WIDGETS = ("Widgets/", "Shared/", "App/SyntheticWidget.swift", "App/QAHooks.swift", "App/QALockWidgetFaces.swift",
@@ -57,7 +60,8 @@ WIDGETS = ("Widgets/", "Shared/", "App/SyntheticWidget.swift", "App/QAHooks.swif
            "App/Assets.xcassets/", "Packages/Core/Sources/Core/WidgetSnapshot.swift",
            "Packages/Core/Sources/Core/PracticeWidgetTimes.swift", "Packages/Core/Sources/Core/DayLineModel.swift",
            "Packages/Core/Sources/Core/DayLineWindow.swift", "Packages/Core/Sources/Core/DurationText.swift",
-           "QuickLogUITests/WidgetScreenshotTests.swift", "QuickLogUITests/HomeWidgetEvidence.swift", "Config/",
+           "QuickLogUITests/WidgetScreenshotTests.swift", "QuickLogUITests/WidgetScreenshotTests+QuickLog.swift",
+           "QuickLogUITests/HomeWidgetEvidence.swift", "Config/",
            "project.yml", "Package.resolved", ".github/workflows/ci.yml", "scripts/ci_paths.py", "scripts/ci-ios.sh",
            "scripts/require-xcode.sh", "scripts/install-xcodegen.sh", "scripts/build-unsigned-device.sh",
            "scripts/app-group.sh")
@@ -345,9 +349,14 @@ def merge_first(sleep=time.sleep, clock=time.monotonic):
 
 def critic(number, head):
     """This head's build critic: None (never asked), pending, failed, clean or must-fix (bot comments only); `fixed`
-    when the owner's fix round for an earlier must-fix head was posted. Admission (review.state) then admits without
-    another review (one per PR), so no request is coming: no grace (throughput review 2026-12-21, item 2)."""
+    first when the owner's fix round for an earlier head was posted: repair (review.state) gives one per PR, so no fix
+    push can follow a later must-fix or pending verdict (#631 bc3d5a87 waited the full 75 min; coordinator
+    2026-12-23). A round posted for this head is still in flight and waits (throughput review 2026-12-21, item 2)."""
     comments = [c for page in gh(f"issues/{number}/comments?per_page=100") for c in page]
+    owner = os.environ.get("FACTORY_OWNER_LOGIN") or "kivarsha"  # scripts/factory/owner_identity.py (-I: no import)
+    if any(str(c["user"].get("login", "")).casefold() == owner.casefold() and FIX in c["body"]
+           and f"{FIX}{head} -->" not in c["body"] for c in comments):
+        return "fixed"
     ours = [c for c in comments if c["user"]["id"] == BOT]
     verdicts = [v for c in ours if c["body"].startswith(f"Factory review (v1) {head}\n")
                 and len(v := VERDICT.findall(c["body"])) == 1]
@@ -357,10 +366,7 @@ def critic(number, head):
         return "failed"
     if any(c["body"] == f"<!-- factory-review-requested:v1:{head} -->" for c in ours):
         return "pending"
-    owner = os.environ.get("FACTORY_OWNER_LOGIN") or "kivarsha"  # scripts/factory/owner_identity.py (-I: no import)
-    fixed = any(str(c["user"].get("login", "")).casefold() == owner.casefold() and FIX in c["body"]
-                and f"{FIX}{head} -->" not in c["body"] for c in comments)
-    return "fixed" if fixed else None
+    return None
 
 
 def ended(number):
@@ -452,8 +458,8 @@ def tested_head(sha):
     return paths is not None and not touches(paths) and shards_passed(parents[1])
 
 
-def proof():
-    sha = os.environ["HEAD_SHA"]
+def proof(sha=None):
+    sha = sha or os.environ["HEAD_SHA"]
     groups = [r for page in gh(f"actions/workflows/ci.yml/runs?event=merge_group&head_sha={sha}&per_page=20")
               for r in page["workflow_runs"] if r["head_sha"] == sha]
     seen = [c for r in groups for c in ios(r["id"])]
@@ -472,18 +478,59 @@ def proof():
     return tested_head(sha)
 
 
-def shipped():
+def shipped(before=None, head=None):
     """Main push: BEFORE_SHA...HEAD_SHA changed a path in APP. Doubt → True (upload)."""
-    before = os.environ.get("BEFORE_SHA", "")
+    before = os.environ.get("BEFORE_SHA", "") if before is None else before
     if not re.fullmatch(r"[0-9a-f]{40}", before) or not before.strip("0"):
         return True
-    paths = changed(before, os.environ["HEAD_SHA"])
+    paths = changed(before, head or os.environ["HEAD_SHA"])
     return paths is None or any(hit(path, APP) for path in paths)
+
+
+UPLOADED = "TestFlight uploaded "  # ci.yml testflight: the step after a successful upload, named with its commit.
+
+
+def latest():
+    """(sha, built): newest main push commit ahead of HEAD_SHA whose own testflight job runs: `proof` and an APP change
+    over its whole push (base: the next older main push run's head; none → doubt, counts as APP), else HEAD_SHA; run
+    number of a testflight job whose upload step for it passed, else "". Skip only on that proof. Coordinator
+    2026-12-23: push 94ff826d..93d1b414 bundled #606 (APP) under #646 (docs); its first-parent delta was docs only."""
+    head = os.environ["HEAD_SHA"]
+    ahead = {c["sha"] for page in gh(f"compare/{head}...main") if page.get("status") == "ahead"
+             for c in page.get("commits") or []}
+    runs = [r for page in gh("actions/workflows/ci.yml/runs?event=push&branch=main&per_page=30")
+            for r in page["workflow_runs"] if r["event"] == "push" and r["head_branch"] == "main"]
+    target = head
+    for index, run in enumerate(runs):  # Newest first; every main push runs ci.yml.
+        if run["head_sha"] in ahead:
+            before = runs[index + 1]["head_sha"] if index + 1 < len(runs) else ""
+            if proof(run["head_sha"]) and shipped(before, run["head_sha"]):
+                target = run["head_sha"]
+                break
+    if not re.fullmatch(r"[0-9a-f]{40}", target):
+        raise ValueError("invalid commit")
+    for run in runs:
+        for page in gh(f"actions/runs/{int(run['id'])}/jobs?per_page=100"):
+            for job in page["jobs"]:
+                if job["name"] == "testflight" and any(step.get("name") == UPLOADED + target and
+                                                       step.get("conclusion") == "success" for step in job["steps"]):
+                    return target, str(int(run["run_number"]))
+    return target, ""
 
 
 def main(mode):
     if mode == "debounce":
         debounce()
+        return
+    if mode == "latest":
+        try:
+            sha, built = latest()
+        except (KeyError, IndexError, OSError, TypeError, ValueError, subprocess.SubprocessError) as error:
+            print(f"::warning::TestFlight latest check failed ({type(error).__name__}); uploading this commit.",
+                  file=sys.stderr)
+            sha, built = os.environ["HEAD_SHA"], ""
+        print(f"sha={sha}")
+        print(f"built={built}")
         return
     checks = {"tested": proof, "app": shipped} if mode == "proof" else {"files": files_changed}
     doubt = {"tested": False, "app": True, "files": None}

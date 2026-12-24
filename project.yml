@@ -28,9 +28,7 @@ targets:
       - Widgets/OpenQuickLogAppIntent.swift
       - Widgets/CareWidgetContent.swift
       - Widgets/CareWidgetLockScreen.swift
-      - Widgets/CareAccessoryFace.swift
       - Widgets/NextFeedAccessoryFace.swift
-      - Shared/LockGlyphs.xcassets
       - Widgets/CareLockDayLine.swift
       - Widgets/CareWidgetPrivacy.swift
       - Shared/CareDayLine.swift
@@ -84,7 +82,6 @@ targets:
       - Shared/CareDayLine.swift
       - Shared/LogButtonDefaults.swift
       - App/Assets.xcassets
-      - Shared/LockGlyphs.xcassets
     dependencies:
       - package: Core
     settings:
@@ -145,6 +142,7 @@ targets:
       - App/QuickLogStore+Estimate.swift
       - App/QuickLogStore+Loading.swift
       - App/QuickLogStore+TimerActions.swift
+      - App/RadialSlot.swift
       - App/SettingsPreferences.swift
       - App/SettingsSyncSetup.swift
       - App/SheetVolume.swift
@@ -164,14 +162,12 @@ targets:
       - Widgets/CareDetailsView.swift
       - Widgets/CareWidgetContent.swift
       - Widgets/CareWidgetLockScreen.swift
-      - Widgets/CareAccessoryFace.swift
       - Widgets/NextFeedAccessoryFace.swift
       - Widgets/CarePushHandler.swift
       - Widgets/CareLockDayLine.swift
       - Widgets/CareWidgetPrivacy.swift
       - Shared/CareDayLine.swift
       - App/Assets.xcassets
-      - Shared/LockGlyphs.xcassets
       - AppTests
     dependencies:
       - package: Core

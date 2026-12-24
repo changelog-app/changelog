@@ -1,8 +1,9 @@
 """Org Project sync (`factory-project.yml`): flow facts from `flow.py` into the Project "Development".
 
-Two modes (`FLOW_MODE`). `update` (`project_update.py`): rows whose stage inputs changed since the last successful run
-started, dispatched by the controller after a wake. `full` (here): once a day and on manual dispatch, open and recently
-changed rows plus history, CI rounds, Mac minutes and TestFlight. Reads issues, PRs and Actions with the factory App
+Modes (`FLOW_MODE`). `update` (`project_update.py`): rows whose stage inputs changed since the last successful run
+started, dispatched by the controller after a wake. `full` (here, manual): open and recently changed rows plus
+history, CI rounds, Mac minutes and TestFlight. `daily` (cron or the controller fallback): `full` unless a full run
+already succeeded since the daily anchor (`project_wake.daily_done`). Reads issues, PRs and Actions with the factory App
 token and writes only Project items, field values, fields and views. History backfills newest first, `FLOW_CAP` items
 per run. Logs counts only."""
 
@@ -14,7 +15,7 @@ import re
 import sys
 import time
 
-from . import flow, flow_fetch
+from . import flow, flow_fetch, project_wake
 from .watchdog import GitHubOperationError, command
 
 TITLE = "Development"
@@ -438,15 +439,18 @@ def sync(repo, now, cap, budget):
 def main():
     mode = os.environ.get("FLOW_MODE") or "full"
     cap = int(os.environ.get("FLOW_CAP") or 300)
-    budget = int(os.environ.get("FLOW_BUDGET") or (2500 if mode == "full" else 800))
-    if mode not in ("full", "update") or not 1 <= cap <= 1000 or not 100 <= budget <= 4000:
+    budget = int(os.environ.get("FLOW_BUDGET") or (800 if mode == "update" else 2500))
+    if mode not in ("full", "daily", "update") or not 1 <= cap <= 1000 or not 100 <= budget <= 4000:
         raise ValueError("Invalid limits")
-    now = datetime.now(timezone.utc).replace(microsecond=0)
+    repo, now = os.environ["GH_REPO"], datetime.now(timezone.utc).replace(microsecond=0)
     if mode == "update":
         from . import project_update
-        project_update.update(os.environ["GH_REPO"], now, budget)
+        project_update.update(repo, now, budget)
+    elif mode == "daily" and project_wake.daily_done(project_wake.sync_runs(flow_fetch.Source(repo).get, repo, now), now):
+        # Cron and the controller fallback can both start one; the second finds the first and stops.
+        report([("Mode", "daily"), ("Full run", "already done since the daily anchor")])
     else:
-        sync(os.environ["GH_REPO"], now, cap, budget)
+        sync(repo, now, cap, budget)
 
 
 if __name__ == "__main__":

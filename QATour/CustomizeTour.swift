@@ -6,7 +6,7 @@ extension ShippedFlowsTests {
     let app = tour.app
     for mode in tour.modesIncludingAX5 {
       let suite = ["-qaCustomizeSuite", UUID().uuidString]
-      tour.launch(mode, hour: "12", extra: suite)
+      tour.launch(mode, hour: "12", extra: suite + ["-bottleVolumeUnit", "milliliters"])
       if mode != "ax5" { timeShortcuts(tour) }
       liveActivitySetting(tour, mode: mode)
       tour.step("settings-log-buttons", audit: true, flow: "settings") {
@@ -105,6 +105,7 @@ extension ShippedFlowsTests {
         app.buttons["settingsLogButtons"].value as? String == "Bottle, Diaper, Nursing, Pump",
         "Wrong log button order")
     }
+    bottleShortcuts(tour)
     tour.step("settings-time-shortcuts", audit: true, flow: "settings") {
       try tour.pressSettingsAction("settingsTimeShortcuts")
       try tour.require(app.navigationBars["Time shortcuts"])
@@ -119,7 +120,43 @@ extension ShippedFlowsTests {
       try tour.press(ring)
       try tour.check(shortcut.isEnabled, "Shortcuts are disabled with the ring on")
       try tour.check(shortcut.value as? String == "5 minutes ago", "Shortcut value was lost")
+      try tour.press(shortcut)
+      try tour.press(app.buttons["Custom…"])
+      let minutes = app.textFields["Minutes"]
+      try tour.require(minutes)
+      app.replaceText(in: minutes, with: "7")
+      try tour.press(app.buttons["Save"])
+      try tour.check(shortcut.value as? String == "7 minutes ago", "Custom time did not save")
       tour.note = "With VoiceOver, check each shortcut value and the Time ring switch."
+    }
+  }
+
+  @MainActor
+  private func bottleShortcuts(_ tour: QATour) {
+    let app = tour.app
+    tour.step("settings-bottle-shortcuts", audit: true, flow: "settings") {
+      try tour.pressSettingsAction("settingsBottleShortcuts")
+      try tour.require(app.navigationBars["Bottle amount shortcuts"])
+      let middle = app.textFields["bottleShortcut2"]
+      try tour.require(middle)
+      app.replaceText(in: middle, with: "100")
+      let save = app.buttons["saveBottleShortcuts"]
+      for _ in 0..<4 where !save.isHittable { app.scrollViews.firstMatch.swipeUp() }
+      try tour.press(save)
+      let bottle = app.buttons["settingsBottleShortcuts"]
+      try tour.require(bottle)
+      try tour.check(
+        (bottle.value as? String)?.contains("60, 100, 120") == true,
+        "Bottle shortcuts did not save")
+      try tour.press(app.buttons["settingsDone"])
+      let log = app.buttons["logBottle"]
+      try tour.require(log)
+      pressAndDragRadial(log, in: app, radius: 66, degrees: 0)
+      try tour.require(tour.banner("Bottle saved"))
+      try tour.check(
+        app.staticTexts.matching(NSPredicate(format: "label BEGINSWITH %@", "100 mL at"))
+          .firstMatch.exists, "Bottle hold did not use the custom middle amount")
+      try tour.press(app.buttons["settings"])
     }
   }
 

@@ -40,9 +40,8 @@ extension ShippedFlowsTests {
       try tour.press(app.buttons["saveBottle"])
       try tour.require(tour.banner("Bottle saved"))
 
-      // Aim through the 90 mL wedge to its middle time wedge.
       let before = Date()
-      try dragRadial("logBottle", in: tour, fromLeft: -19, radius: 120)
+      try dragRadial("logBottle", in: tour, radius: 120)
       try tour.check(!app.buttons["saveBottle"].exists, "Radial release opened the Bottle sheet")
       let times = [before, Date()].map {
         $0.addingTimeInterval(-900).formatted(
@@ -50,20 +49,20 @@ extension ShippedFlowsTests {
       }
       try requireRadialBanner("Bottle saved, formula", in: tour)
       try tour.check(
-        times.contains { app.staticTexts["90 mL at \($0)"].exists },
-        "Bottle banner did not show the preset and its time 15 minutes ago")
+        times.contains { app.staticTexts["120 mL at \($0)"].exists },
+        "Bottle banner did not repeat the last amount 15 minutes ago")
       tour.preserveEvidence(audit: false)
       try tour.press(app.buttons["bannerEdit"])
       try tour.require(app.navigationBars["Edit entry"])
       try tour.require(app.buttons["entrySave"])
       let amount = tour.element("amountValue")
       try tour.require(amount)
-      try tour.check(amount.value as? String == "90 milliliters", "Edit opened the wrong bottle")
+      try tour.check(amount.value as? String == "120 milliliters", "Edit opened the wrong bottle")
       try tour.press(app.buttons["Cancel"])
       try tour.press(tour.tab("Timeline"))
-      try tour.require(tour.row("Bottle, 90 milliliters, formula"))
+      try tour.require(tour.row("Bottle, 120 milliliters, formula"))
       try tour.check(
-        tour.rows("Bottle, 90 milliliters, formula").count == 1, "Duplicate radial bottle")
+        tour.rows("Bottle, 120 milliliters, formula").count == 2, "Wrong repeated bottle amount")
       try tour.check(tour.rows("Bottle").count == 2, "Expected one bottle from each gesture")
     }
   }
