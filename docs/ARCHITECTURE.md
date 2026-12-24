@@ -269,7 +269,9 @@ for readable times on synthetic wallpapers. Check feeds above the axis, diapers 
 and Practice instead of marks. On device, check vibrant contrast on both wallpapers
 and one VoiceOver stop. At xxLarge, ticks can drop; both glyphs stay.
 The same artifact includes `widget-care-times-{short,long}-{light,dark}.png`.
-Each synthetic board shows all four Care times families.
+Each synthetic board follows its mockup: three sections, top-row crops. Fit probes read
+each half with Vision at 124-220 pt, 147 pt included: no ellipsis, `12h` keeps full speech,
+and `just now`/`Not logged` wrap in Small's half at xxLarge.
 Check `widget-face-small-redacted-light.png`
 for hidden Home Screen care data.
 Quick log uses one `AppIntentConfiguration`, with four slots on small and five on medium.

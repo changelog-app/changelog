@@ -32,9 +32,12 @@ extension XCTestCase {
       XCUIDevice.shared.appearance = mode == "light" ? .light : .dark
       settle()
       try requireVisible(feed, "saved practice feed time", on: springboard, family: "small")
-      let diaper = section("Practice. Last diaper,", on: springboard)
+      let diaper = section("Last diaper,", on: springboard)
       try requireVisible(diaper, "practice diaper time", on: springboard, family: "small")
       XCTAssertFalse(diaper.label.contains("not logged"), diaper.label)
+      // Plan #570 step 7: VoiceOver says Practice once, before the first time.
+      XCTAssertTrue(section("Practice. Last feed,", on: springboard).exists)
+      XCTAssertFalse(section("Practice. Last diaper,", on: springboard).exists)
       XCTAssertFalse(section("No entries yet.", on: springboard).exists)
       XCTAssertFalse(section("Unavailable", on: springboard).exists)
       let attachment = XCTAttachment(screenshot: XCUIScreen.main.screenshot())

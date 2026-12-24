@@ -125,6 +125,7 @@ private struct CareHomeFace: View {
   }
 
   private func heads(showDetails: Bool) -> some View {
+    // Plan #570 step 7: Practice once, on the first element read.
     let prefix = small && content.practice ? "Practice. " : ""
     let showDetailLine = showDetails && (feedDetail != nil || diaperDetail != nil)
     return CareTimesRow {
@@ -136,7 +137,7 @@ private struct CareHomeFace: View {
         diaper, glyph: "glyph-diaper", active: false,
         detail: showDetailLine ? diaperDetail ?? "" : nil
       )
-      .accessibilityElement(children: .ignore).accessibilityLabel(prefix + diaperSpeech)
+      .accessibilityElement(children: .ignore).accessibilityLabel(diaperSpeech)
       .accessibilitySortPriority(1)
     }
     .privacySensitive()
