@@ -28,7 +28,7 @@ from pathlib import Path
 
 from scripts.ci_paths import working
 from scripts.factory.device_test import reply as test_result
-from scripts.factory.owner_identity import is_owner, owner_login
+from scripts.factory.owner_identity import answer_text, is_owner, owner_login
 from scripts.factory.planner import admitted_issue
 from scripts.factory.watchdog import BOT_ID, COPILOT_ID, api, run, write_json
 
@@ -253,7 +253,7 @@ def mockups_text(repo, n, labelled):
 
 def approve_text(body):
     """(True, variant or None) for an exact approval, else (False, None)."""
-    match = APPROVE.fullmatch((body or "").strip())
+    match = APPROVE.fullmatch(answer_text(body))
     return (True, int(match[1]) if match[1] else None) if match else (False, None)
 
 

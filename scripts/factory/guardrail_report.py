@@ -434,7 +434,8 @@ def rerun_parked(request, pr, repo, allowed):
     """Coordinator 2026-12-23 (#605 at 6bcf8288): a parked PR's recovery push whose Mac shard never got a runner was
     never re-run (`eligible` skips parked PRs), so it never went green and never unparked. Starvation only, same gap,
     window and notes as `reconcile_red`, for a head whose CI run started after the newest park label; never a red
-    round, Copilot ask or stall. A halt, an older head or any other failure: nothing. Returns the re-run id."""
+    round, Copilot ask or stall. A halt, an older head or any other failure: nothing. Nor a hand park: green can't
+    unpark it (#598 took five re-runs). Returns the re-run id."""
     names = {label["name"] for label in pr["labels"]}
     unparked = pr | {"labels": [label for label in pr["labels"] if label["name"] != "factory:parked"]}
     if "factory:parked" not in names or "factory:halt" in names or not eligible(unparked, repo, allowed):
@@ -442,14 +443,17 @@ def rerun_parked(request, pr, repo, allowed):
     n, head = pr["number"], pr["head"]["sha"]
     if type(n) is not int or n < 1:
         raise ValueError("Invalid PR number")
-    parks = [e["created_at"] for e in pages(request, f"issues/{n}/events")
-             if e.get("event") == "labeled" and (e.get("label") or {}).get("name") == "factory:parked"]
+    parks = sorted((e["created_at"], (e.get("actor") or {}).get("id")) for e in pages(request, f"issues/{n}/events")
+                   if e.get("event") == "labeled" and (e.get("label") or {}).get("name") == "factory:parked")
+    if not parks or parks[-1][1] != BOT:
+        return None
     _, retry, spent, _, _ = red_history(request, pr, repo)
     for run in (retry, spent):
-        if run is None or not parks or run["head_sha"] != head or run["created_at"] < max(parks):
+        if run is None or run["head_sha"] != head or run["created_at"] < parks[-1][0]:
             continue
         live = request("GET", f"pulls/{n}")
-        if live["head"]["sha"] != head or {label["name"] for label in live["labels"]} != names:
+        if (live["head"]["sha"] != head or {label["name"] for label in live["labels"]} != names
+                or live.get("mergeable_state") == "dirty"):
             return None
         if run is retry:
             rerun(request, run, f"#{n}", n)
@@ -474,7 +478,8 @@ def reconcile_red(request, pr, repo, allowed, log=None):
     red, retry, spent, hold, starts = red_history(request, pr, repo, log=log)
     if retry is not None:
         live = request("GET", f"pulls/{n}")
-        if eligible(live, repo, allowed) and live["head"]["sha"] == head:
+        # A conflicting head can't merge; its fix is a new head with its own CI (#651, 2026-12-24).
+        if eligible(live, repo, allowed) and live["head"]["sha"] == head and live.get("mergeable_state") != "dirty":
             rerun(request, retry, f"#{n}", n)
             # PR note too: a retry is progress, so the 4 h stall card restarts its clock.
             if noted(retry):

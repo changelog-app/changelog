@@ -638,6 +638,9 @@ class StopTests(unittest.TestCase):
         self.assertIn("(retry 1)", posts[1][1]["body"])
         self.assertEqual(len(posts), 2)  # No #147 line (retired 2026-12-22).
         self.assertEqual(out, f'checked=[[7,"{HEAD}"]]\n')
+        posts.clear()  # #651 03:50Z: conflicting, re-run, closed 13 min later. Repair still sees it for the conflict.
+        out, _ = self.run_stop(lambda path, method, body: posts.append((path, body)), jobs=self.STARVED, state="dirty")
+        self.assertEqual((posts, out), ([], f'checked=[[7,"{HEAD}"]]\n'))
         now = datetime.now(timezone.utc)
         # Coordinator 2026-12-16: no 3× cap. PR notes on retries 1, 4, 7, … keep the 4 h stall clock fresh.
         for attempt, started, reruns, notes in ((2, now - timedelta(minutes=3), 0, 0), (2, now - timedelta(minutes=6), 1, 0),
@@ -709,19 +712,21 @@ class StopTests(unittest.TestCase):
     def test_parked_recovery_head_still_gets_its_starved_jobs_rerun(self):
         # Coordinator 2026-12-23: #605 parked at a546caa9; recovery push 6bcf8288's screens shard never got a
         # runner, parked PRs were never re-run, so it could never go green and unpark.
-        parked = {"event": "labeled", "label": {"name": "factory:parked"}, "created_at": LONG_AGO}
+        parked = {"event": "labeled", "label": {"name": "factory:parked"}, "created_at": LONG_AGO, "actor": {"id": 41898282}}
         posts = []
-        def stop(labels=("factory:parked",), jobs=None, events=(parked,)):
+        def stop(labels=("factory:parked",), jobs=None, events=(parked,), state="blocked"):
             posts.clear()
             self.events = events
             self.run_stop(lambda path, method, body: posts.append((path, body)), jobs=jobs or self.STARVED,
-                          labels=labels)
+                          labels=labels, state=state)
             return posts
         self.assertEqual([p[0] for p in stop()], [f"repos/{REPO}/actions/runs/5/rerun-failed-jobs",
                                                   f"repos/{REPO}/issues/7/comments"])
         self.assertEqual(posts[1][1]["body"], "CI never got a runner. Re-ran failed jobs (retry 1).")
         later = parked | {"created_at": datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")}
         for change in ({"events": (later,)},                                    # Run predates the park.
+                       {"events": (parked | {"actor": {"id": 17}},)},           # Hand park: green can't lift it (#598).
+                       {"state": "dirty"},                                      # Conflicting: needs a new head anyway.
                        {"labels": ("factory:parked", "factory:halt")},          # Halted.
                        {"jobs": self.FAILED},                                   # Real failure: no round.
                        {"events": ()}):                                         # No park event found.

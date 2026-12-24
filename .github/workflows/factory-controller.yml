@@ -9,7 +9,7 @@ on:
   pull_request:
     types: [closed]
   workflow_run: # zizmor: ignore[dangerous-triggers] - never load triggering code or artifacts.
-    workflows: [CI, Factory Planner, Factory Review]
+    workflows: [CI, Factory Planner, Factory Review, Factory Ready]
     types: [completed]
   workflow_dispatch:
   schedule:
@@ -78,6 +78,7 @@ jobs:
         (((github.event.workflow_run.path == '.github/workflows/factory-planner.lock.yml' ||
            github.event.workflow_run.path == '.github/workflows/factory-review.lock.yml') &&
           github.event.workflow_run.head_branch == 'main') ||
+         github.event.workflow_run.path == '.github/workflows/factory-ready.yml' ||
          (github.event.workflow_run.path == '.github/workflows/ci.yml' &&
           (github.event.workflow_run.event == 'pull_request' || github.event.workflow_run.event == 'merge_group' ||
            (github.event.workflow_run.event == 'push' && github.event.workflow_run.head_branch == 'main'))))))

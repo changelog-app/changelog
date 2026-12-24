@@ -9,6 +9,7 @@ from unittest.mock import patch
 
 from scripts.factory import admission as a
 from tests.factory_fixtures import FAILED_SESSION, RESTARTED, SUCCEEDED
+from tests.test_assignment_isolation import WORKFLOWS, load_workflow
 
 NOW = datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
 
@@ -1193,6 +1194,21 @@ class ChangedSinceTests(unittest.TestCase):
         self.git("merge", "-q", "--no-ff", "--no-edit", "other")  # Not main: its commits were never reviewed.
         self.assertTrue(self.changed())
         self.assertTrue(a.changed_since(self.reviewed, "e" * 40))
+
+class ReadySignalTests(unittest.TestCase):
+    def test_marking_ready_wakes_the_controller_on_main_without_giving_the_pull_request_anything(self):
+        # #681 was marked ready 19:04Z and queued 19:39Z. A pull_request run uses the PR's own file, so it only signals.
+        ready = load_workflow(WORKFLOWS / "factory-ready.yml")  # Ruby reads the `on` key as true.
+        self.assertEqual(ready["true"], {"pull_request": {"types": ["ready_for_review"]}})
+        self.assertEqual([ready["permissions"], *(j["permissions"] for j in ready["jobs"].values())], [{}, {}])
+        self.assertNotRegex((WORKFLOWS / "factory-ready.yml").read_text(), r"secrets\.|environment:|uses:")
+        controller = load_workflow(WORKFLOWS / "factory-controller.yml")
+        self.assertIn(ready["name"], controller["true"]["workflow_run"]["workflows"])
+        self.assertEqual(controller["true"]["pull_request"], {"types": ["closed"]})
+        wake = " ".join(controller["jobs"]["wake"]["if"].split())
+        self.assertIn("github.event.workflow_run.path == '.github/workflows/factory-ready.yml'", wake)
+        self.assertIn("(github.event_name != 'workflow_run' || (github.event.workflow_run.head_repository.full_name == "
+                      "github.repository && (", wake)  # Never a fork.
 
 
 class SettleTests(unittest.TestCase):

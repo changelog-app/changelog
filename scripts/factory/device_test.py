@@ -16,7 +16,7 @@ import re
 from urllib.parse import quote
 
 from .canary import APP_LOGIN, DEVICE_LABEL, NOTE, device_body, device_fail, device_title
-from .owner_identity import is_owner, owner_login
+from .owner_identity import answer_text, is_owner, owner_login
 from .watchdog import BOT_ID, api, timestamp, write_json
 
 CONFIG = Path(".github/factory/device-checks.json")
@@ -34,7 +34,7 @@ TEXT = re.compile(r"[^<>@`\n]{1,400}")
 
 def reply(body):
     """(PASS|FAIL, build, notes) for a result reply, else None. Decisions and design relays skip these."""
-    match = REPLY.match((body or "").strip())
+    match = REPLY.match(answer_text(body))
     if not match:
         return None
     return ("PASS", int(match[2]), "") if match[1] else ("FAIL", int(match[4]), (match[5] or "").strip())
