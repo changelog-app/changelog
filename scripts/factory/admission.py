@@ -699,6 +699,13 @@ def review_hold(n, head, code, why):
     issue_write(f"repos/{repo}/issues/{n}/labels", "POST", {"labels[]": "factory:parked"})
     return "review_hold"
 
+def ask_review(n, head):
+    try:
+        review.request(repo, n, head, issue_write)
+    except (*errors, KeyError):  # Marker written: it times out as a failed review. Not written: asked on the next pass.
+        print(f"::warning::Build critic request failed on #{n}; it counts as a failed review.")
+    return "review_waiting"
+
 def review_gate(n, head, p, settled=lambda: EPOCH):
     """Critic for every PR people or Copilot open (owner 2026-12-24). Every failed review, a declined one too, is asked
     once more, unchanged; one request at a time. Most PRs: admit clean, hold must-fix for one fix round, one re-review of
@@ -731,6 +738,18 @@ def review_gate(n, head, p, settled=lambda: EPOCH):
     asked = review.rounds(comments)
     if any(r[1] == "pending" for r in asked):
         return "review_waiting"  # Before a clean verdict is reused: the delivery check could ask for another one.
+    if not strict and recent is None and not any(review.bot(c) and c["body"] == review.BOUND for c in comments):
+        issue_write(f"repos/{repo}/issues/{n}/comments", "POST", {"body": review.BOUND})
+    # A late answer counts for this head only: a review of a replaced head stops without one.
+    tries = [r for r in (recent if strict else asked) if r[1] != "late" or r[0] == head]
+    twice = len(tries) > 1 and all(r[1] in review.UNUSABLE for r in tries[-2:])
+    if tries and tries[-1][0] == head and tries[-1][1] in review.UNUSABLE and not twice:
+        # The one retry, before an older clean verdict is reused: the delivery check asked for this one.
+        if strict and review.spent(comments):
+            return review_hold(n, head, "verdicts", f"{review.MAX_VERDICTS} reviews gave none on its final version")
+        return "review_waiting" if strict and review.verdicts(recent) and settled() is None else ask_review(n, head)
+    if twice and tries[-1][0] == head:
+        return review_hold(n, head, "failed", "two reviews in a row gave no usable verdict") if strict else skip_critic(n, p)
     given, heads = review.verdicts(asked), {r[0] for r in asked}
     if strict:  # An older must-fix had its own rules and fix round; an older clean verdict still stands.
         given = review.verdicts(recent) or [v for v in given[-1:] if v[1] == "clean"]
@@ -749,21 +768,13 @@ def review_gate(n, head, p, settled=lambda: EPOCH):
             return None
     if used:
         return review_hold(n, head, "verdicts", f"{review.MAX_VERDICTS} reviews gave none on its final version")
-    # A late answer counts for this head only: a review of a replaced head stops without one.
-    tries = [r[1] for r in (recent if strict else asked) if r[1] != "late" or r[0] == head]
-    if len(tries) > 1 and set(tries[-2:]) <= {"failed", "late"}:
-        if strict:
-            return review_hold(n, head, "failed", "two reviews in a row gave no usable verdict")
-        return skip_critic(n, p)
+    if twice:  # The second one on an older version: a push doesn't reset the count.
+        return review_hold(n, head, "failed", "two reviews in a row gave no usable verdict") if strict else skip_critic(n, p)
     if not strict and last == "clean" and len(heads) > 1 and head not in heads:
         return None  # One re-review per PR.
     if head not in heads and design_deferred(n, head, p) or strict and review.verdicts(recent) and settled() is None:
         return "review_waiting"
-    try:
-        review.request(repo, n, head, issue_write)
-    except (*errors, KeyError):  # Marker written: it times out as a failed review. Not written: asked on the next pass.
-        print(f"::warning::Build critic request failed on #{n}; it counts as a failed review.")
-    return "review_waiting"
+    return ask_review(n, head)
 
 def skip_critic(n, p):
     """Two failed reviews: admit, but only once the label says so."""

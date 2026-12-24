@@ -594,6 +594,7 @@ class AdmissionTests(unittest.TestCase):
             self.assertEqual(a.public_reason(dict(self.p), f"queue_starved:{self.head}"), f"queue_starved:{self.head}")
 
     def test_build_critic_requests_once_holds_must_fix_and_fails_open(self):
+        # Reviews from before receipts, paired by head and time: `write` leaves the receipt boundary out.
         bot = {"id": 41898282}
         comments, writes = [], []
         def stamp(minutes):
@@ -602,9 +603,11 @@ class AdmissionTests(unittest.TestCase):
             if path == "pulls/7/files?per_page=100":
                 return [{"filename": "App/TodayView.swift"}, {"filename": "App/BandView.swift"}]
             self.assertEqual(path, "issues/7/comments?per_page=100")
-            return comments
+            return [{"id": i} | c for i, c in enumerate(comments, 50)]
         def write(*args, issue=False):
             self.assertTrue(issue)
+            if a.review.BOUND in args[-1]:
+                return "{}"
             writes.append(args)
             if args[3].endswith("/comments"):
                 comments.append({"user": bot, "body": args[5].removeprefix("body="), "created_at": stamp(0), "updated_at": stamp(0)})
@@ -644,6 +647,8 @@ class AdmissionTests(unittest.TestCase):
             self.assertIn("labels[]=factory:critic-skipped", writes[-1])
             comments.clear()
             def broken(*args, issue=False):
+                if a.review.BOUND in args[-1]:
+                    return "{}"
                 raise RuntimeError("Resource not accessible by integration")
             with patch.object(a, "gh", broken), patch("builtins.print") as printed:
                 self.assertEqual(REVIEW_GATE(7, self.head, self.p), "review_waiting")  # Nothing written: next pass asks.
@@ -658,6 +663,7 @@ class AdmissionTests(unittest.TestCase):
         gate, rows, posted = self.sensitive_pr("App/Feed.swift", "docs/a.md")
         failed = "x\n\n<!-- factory-review-failed:v1:%s -->"
         gate(), gate.answer(self.verdict_text(self.head, "clean"))
+        self.assertEqual([c["body"] for c in rows].count(a.review.BOUND), 1)
         new, newer = "d" * 40, "f" * 40
         with patch.object(a, "changed_since", return_value=False):
             self.assertIsNone(gate(new))
@@ -665,7 +671,7 @@ class AdmissionTests(unittest.TestCase):
             self.assertEqual((gate(new), gate(new)), ("review_waiting", "review_waiting"))
             self.assertEqual(posted[-1][1]["inputs"]["head_sha"], new)
             asked = len(rows)
-            self.assertEqual(len(posted), 4)  # Asked once.
+            self.assertEqual(len(posted), 5)  # Asked once.
             gate.answer(failed % new)
             self.assertEqual(gate(new), "review_waiting")  # Failed re-review: asked once more.
             gate.answer(failed % new)
@@ -758,7 +764,7 @@ class AdmissionTests(unittest.TestCase):
                    "body": f"Factory review (v1) {old}\n\nVerdict: must-fix\n\nMust-fix:\n- x\n\nNits:\n- none\n"}
         def api(path, **_):
             return [{"filename": "App/A.swift"}, {"filename": "App/B.swift"}] if "/files?" in path else [verdict]
-        with patch.object(a, "api", api):
+        with patch.object(a, "api", api), patch.object(a, "issue_write"):
             self.assertEqual(REVIEW_GATE(7, old, self.p), "review_fix")  # Same head: wait for the author.
             self.assertIsNone(REVIEW_GATE(7, new, self.p))  # Author pushed: admit, fail-open rules unchanged.
             copilot = self.p | {"user": {"id": 198982749, "type": "Bot", "login": "Copilot"}}
@@ -861,25 +867,43 @@ class AdmissionTests(unittest.TestCase):
                 reviewed.append(gate(head) or DELIVERY_GATE(7, head, self.p))
         self.assertEqual(reviewed, [([], [], False), ([9], [], True), "review_waiting"])
         self.assertEqual([p[1]["inputs"]["head_sha"][0] for p in posted if p[0] == "dispatches"], ["a", "b"])
+        # Third review of #703: the review of B failed, A was reused, and the idea stayed held with no retry or note.
+        failed, saved = "x\n\n<!-- factory-review-failed:v1:%s -->" % ("b" * 40), None
+        with patch.object(a, "changed_since", return_value=False):
+            gate.answer(failed)
+            self.assertEqual((gate("b" * 40), gate("b" * 40)), ("review_waiting", "review_waiting"))
+            self.assertEqual([p[1]["inputs"]["head_sha"][0] for p in posted if p[0] == "dispatches"], ["a", "b", "b"])
+            saved = list(rows)
+            gate.answer(text.replace(self.head, "b" * 40))
+            self.assertIsNone(gate("b" * 40))  # Complete on B: the delivery check has its proof.
+            rows[:] = saved
+            gate.answer(failed)
+            self.assertEqual(gate("b" * 40), "review_hold")
 
     def test_only_a_checked_timely_answer_closes_a_sensitive_request(self):
         # Second review of #703: the first run answered 5 s after the retry went out and closed it until deleted.
-        gate, rows, posted = self.sensitive_pr("App/Sync/SyncClient.swift")
-        gate()
-        first = len(rows)
-        gate.clock[0] += a.review.WAIT
-        self.assertEqual(gate(), "review_waiting")
-        gate.clock[0] += timedelta(seconds=5)
-        gate.add(self.verdict_text(self.head, "clean"))  # Never deleted, never checked.
-        self.assertEqual([r[:2] for r in a.review.rounds(rows)], [[self.head, "late"], [self.head, "pending"]])
-        gate.answer(self.verdict_text(self.head, "clean"), request=first)  # Even a receipt, past its own 30 minutes.
-        self.assertEqual(gate(), "review_waiting")
-        self.assertEqual([kind for kind, _ in posted].count("dispatches"), 2)
-        gate.answer(self.verdict_text(self.head, "clean").replace("Nits:", "Notes:"))
-        self.assertEqual(a.review.rounds(rows)[-1][1], "failed")  # Malformed: a receipt alone is no verdict.
-        del rows[-2:]
-        gate.answer(self.verdict_text(self.head, "clean"))
-        self.assertIsNone(gate())
+        for path, unusable in (("App/Sync/SyncClient.swift", "review_hold"), ("App/TodayView.swift", None)):
+            for kind in ("clean", "must-fix"):
+                with self.subTest(path=path, kind=kind):
+                    gate, rows, posted = self.sensitive_pr(path)
+                    gate()
+                    first = len(rows)
+                    gate.clock[0] += a.review.WAIT
+                    self.assertEqual(gate(), "review_waiting")
+                    gate.clock[0] += timedelta(seconds=5)
+                    gate.add(self.verdict_text(self.head, kind))  # Never deleted, never checked.
+                    self.assertEqual([r[:2] for r in a.review.rounds(rows)], [[self.head, "late"], [self.head, "pending"]])
+                    gate.answer(self.verdict_text(self.head, kind), request=first)  # Even a receipt, past its own 30 minutes.
+                    self.assertEqual(gate(), "review_waiting")
+                    self.assertEqual([p[0] for p in posted].count("dispatches"), 2)
+                    saved = list(rows)
+                    gate.answer(self.verdict_text(self.head, kind).replace("Nits:", "Notes:"))
+                    self.assertEqual(a.review.rounds(rows)[-1][1], "failed")  # Malformed: a receipt alone is no verdict.
+                    self.assertEqual(gate(), unusable)
+                    self.assertEqual(posted[-1][1]["labels[]"], "factory:parked" if unusable else "factory:critic-skipped")
+                    rows[:] = saved
+                    gate.answer(self.verdict_text(self.head, "clean"))
+                    self.assertIsNone(gate())
 
     def test_lost_dispatch_counts_as_a_failed_review_for_every_pr(self):
         for path, end in (("App/TodayView.swift", None), ("App/BackupView.swift", "review_hold")):

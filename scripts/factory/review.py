@@ -26,6 +26,9 @@ REQUEST = "<!-- factory-review-requested:v1:{} -->"
 REQUESTED = re.compile(r"<!-- factory-review-requested:v1:([a-f0-9]{40}) -->")
 # The route job's receipt: request comment id, then the answer it checked (0 = none usable).
 RESULT = re.compile(r"<!-- factory-review-result:v1:([1-9]\d*):(\d+) -->")
+# On a PR without the sensitive note: requests after this need a receipt too. Older ones never got one.
+BOUND = "<!-- factory-review-bound:v1 -->"
+UNUSABLE = ("failed", "late")
 MAX_VERDICTS = 3
 STRICT = "<!-- factory-review-strict:v1 -->"
 HELD = re.compile(r"<!-- factory-review-hold:v1:[a-f0-9]{40}:(?:verdicts|failed|size) -->\Z")
@@ -99,8 +102,8 @@ def verdict(c):
 
 
 def loose_rounds(comments):
-    """[[head, outcome, answer]] per critic request, oldest first, paired by head and time: every PR before its sensitive
-    note, and PRs that never get one. They merge after two failed reviews anyway."""
+    """[[head, outcome, answer]] per critic request, oldest first, paired by head and time: reviews from before receipts
+    existed (2026-12-24). Goes once no open PR has one."""
     found, now = [], datetime.now(timezone.utc)
     for c in comments:
         if not bot(c):
@@ -122,8 +125,8 @@ def loose_rounds(comments):
 
 
 def bound_rounds(comments):
-    """The same after a PR's sensitive note, where only the route job's receipt closes a request: it names the request
-    and the answer it checked. So a raw, malformed or late answer never counts, for its own request or for the retry."""
+    """The same where only the route job's receipt closes a request: it names the request and the answer it checked. So a
+    raw, malformed or late answer never counts, for its own request or for the retry."""
     by_id, receipts, found, now = {c["id"]: c for c in comments}, {}, [], datetime.now(timezone.utc)
     for c in comments:
         if bot(c) and (m := RESULT.fullmatch(c["body"])):
@@ -146,7 +149,7 @@ def bound_rounds(comments):
 def rounds(comments):
     """[[head, outcome, answer]] per critic request, oldest first: clean, must-fix, failed (declined, malformed, none
     posted), pending, or late: no checked answer within WAIT."""
-    marks = [i for i, c in enumerate(comments) if bot(c) and c["body"].endswith(STRICT)]
+    marks = [i for i, c in enumerate(comments) if bot(c) and (c["body"].endswith(STRICT) or c["body"] == BOUND)]
     return loose_rounds(comments[:marks[0]]) + bound_rounds(comments[marks[0] + 1:]) if marks else loose_rounds(comments)
 
 
