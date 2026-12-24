@@ -38,6 +38,7 @@ SUMMARIZED = re.compile(r"\.lock\.yml$|\.(?:png|jpe?g|gif|webp|pdf|zip|ipa)$|(?:
 
 # #613 (coordinator 2026-12-23): the critic's own must-fix bullet names `Part of #N` when only part of the plan shipped.
 PART_OF = re.compile(r"`Part of #([1-9]\d*)`")
+COORDINATOR = re.compile(r"(?i)\bcoordinator\b")  # The coordinator writes as the owner and signs it.
 
 
 def bot(c):
@@ -368,19 +369,25 @@ def collect():
     # A batch (coordinator 2026-12-16) closes up to 3 ideas; the critic checks every plan, delivery per issue.
     for link in dict.fromkeys(links) if len(set(links)) <= 3 else ():
         rows = api(f"repos/{repo}/issues/{link}/comments?per_page=100", paginate=True)
-        plans = [c["body"] for c in rows if bot(c) and c["body"].startswith("Factory plan (v1)")]
+        plans = [c for c in rows if bot(c) and c["body"].startswith("Factory plan (v1)")]
         if len(plans) == 1:
             head_line = f"Plan for #{link}:\n\n" if len(set(links)) > 1 else ""
             cap = 20_000 // len(set(links))
-            whole &= len(plans[0]) <= cap
-            found.append(head_line + plans[0][:cap])
+            whole &= len(plans[0]["body"]) <= cap
+            found.append(head_line + plans[0]["body"][:cap])
         text, verified = source(repo, link, rows)
         criteria.append(text)
         whole &= verified and len(plans) == 1
         # A written owner answer can go beyond the plan's options (#228); it is not scope drift.
+        prefix = f"#{link}: " if len(set(links)) > 1 else ""
         receipts = [c["body"] for c in rows if bot(c) and c["body"].startswith(("Recorded your choice", "Recorded your answer"))]
         if receipts:
-            decisions.append((f"#{link}: " if len(set(links)) > 1 else "") + receipts[-1].split("\n\n<!--", 1)[0][:2_000])
+            decisions.append(prefix + receipts[-1].split("\n\n<!--", 1)[0][:2_000])
+        # #631 (coordinator 2026-12-24): the owner's own unedited comments on the idea after its plan decide too.
+        decisions += [f"{prefix}Owner comment after the plan ({c['html_url']}):\n\n"
+                      + "\n".join("> " + line for line in c["body"][:2_000].split("\n")) for c in rows
+                      if len(plans) == 1 and is_owner(c.get("user") or {}) and c["created_at"] == c["updated_at"]
+                      and c["created_at"] > plans[0]["created_at"] and not COORDINATOR.search(c["body"])]
     plan = "\n\n".join(found) or "No linked plan found."
     decision = "\n\n".join(decisions) or "none"
     files = api(f"repos/{repo}/pulls/{n}/files?per_page=100", paginate=True)

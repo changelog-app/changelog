@@ -191,7 +191,7 @@ struct SettingsView: View {
   }
 
   private var data: some View {
-    ErasePhoneControl { erase, busy, result in
+    ErasePhoneControl(flow: account.caregiverFlow) { erase, busy, result in
       VStack(alignment: .leading, spacing: Size.footnoteGap) {
         SettingsTray(title: "Data") {
           backupLink(.export, symbol: "square.and.arrow.up", id: "settingsExport")

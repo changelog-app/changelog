@@ -9,7 +9,7 @@ extension PracticeLiveSync {
   ) {
     self.init(
       publish: { events, member, pending in
-        guard member.practice else { return false }
+        guard !PhoneErase.blocked, member.practice else { return false }
         let scope = CareWidgetFile.Member(user: member.user, log: member.log, join: member.join)
         let changed = try CareWidgetFile.writePractice(
           events, for: scope, hasPendingUploads: pending)
@@ -19,6 +19,7 @@ extension PracticeLiveSync {
         return true
       },
       publishKnown: { times, member in
+        guard !PhoneErase.blocked else { return false }
         var automatic = false
         if case .automatic = SnapshotPublisher.preferences(in: .standard).estimate {
           automatic = true

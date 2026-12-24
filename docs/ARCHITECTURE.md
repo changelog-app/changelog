@@ -162,12 +162,20 @@ Closing Settings does not reset the caregiver flow, deletion recovery or cleanup
 `AccountService` handles Apple authorization and the Supabase session.
 Signing in never shares the journal. Returning members resume their
 log after enrollment checks. The `delete-account` function revokes
-Apple authorization before deleting server data. For device-only erase,
-Core orders the steps; the app supplies the sync drain, Keychain, journal and
-widget operations. Only Settings > Data offers device erase. It never deletes
-a server account or membership. About shows account status. Copy diagnostics includes only the state
+Apple authorization before deleting server data.
+About shows account status. Copy diagnostics includes only the state
 word for the account ([#383 choice A](https://github.com/changelog-app/changelog/issues/383#issuecomment-7824527330)).
 Neither includes an email, Apple subject or account ID.
+
+Only Settings > Data offers [Erase this iPhone](sync-design.md#erase-this-iphone).
+The app checks for unfinished account deletion first and records erase progress
+separately. Core `LocalErase` stops sync, drains writes, clears and verifies
+credentials, clears and verifies stores, then rechecks credentials.
+The app limits server device removal and logout to 5 seconds each, even if
+work ignores cancellation. Device writes stop before erase. Supabase auth
+storage rejects session writes after the removal attempt but still allows deletes.
+Sign-in waits for late work to finish or for relaunch. An unfinished erase
+requires fresh confirmation. No server account or membership changes.
 
 Caregivers uses the signed-in Apple account for log membership. Redeeming an
 invite grants immediate access. Each extra device needs a fresh invite and
@@ -442,8 +450,8 @@ to safe characters + reply link; `canary.device_fail`); next card only once that
 upload contains its closing commit. One `@owner` reminder per card after 24 h without an owner comment. Results stay
 out of decision replies and design feedback.
 `assignment-plan` runs after `decisions`: receipt and assignment share a run. Owner cards elsewhere sit on their
-item too: a privacy revert pings on its revert PR, a Firebase major on its Dependabot PR; a design round only when the
-factory judge can't pick (ADR 0020). Stall notes go on the stalled item, other factory health to the #84
+item too: a privacy revert pings on its revert PR, a Firebase major on its Dependabot PR; a design round only for a new visual
+direction or a reversal (ADR 0020). Stall notes go on the stalled item, other factory health to the #84
 bot log, no @mention (owner 2026-12-22). Labels show status, never authorization
 ([receipt checks](THREAT-MODEL.md#credentials-and-admission)); kickoff names choice + receipt link. Checked
 Data or privacy / Money or billing boxes still require a decision pending #38; high risk alone does not (owner 2026-12-22). Authentication box alone: factory decides (owner 2026-12-22 23:50Z), implementer gets the `implementer_sensitive` model, never batched; plan critic, build critic and trusted checks unchanged. Owner classes
@@ -481,14 +489,17 @@ Guide: [`docs/design/designer.md`](design/designer.md).
 - Factory judge (owner 2026-12-22): owner silent on the newest round → job
   posts `factory-design-judge:v1:<head>` on the PR, dispatches
   `factory-review` with `mode: design` (`actions: write`). Collect verifies
-  bound PR + posted round at head, writes variant PNGs to the fidelity
-  folder, sends idea, owner comments, `flat-addendum.md`, addenda headers.
+  bound PR + posted round at head, renders one `round.png` sheet of every
+  variant (≤1.25 MP: six full PNGs got dropped as oversized, run
+  51500100190), sends idea, owner comments, `flat-addendum.md`, addenda headers.
   Agent posts `Factory design pick (v1)` (Pick, Owner, Why); route keeps a
   well-formed pick or deletes it + `factory-design-judge-failed`. Pick,
   `Owner: no` → receipt `j<pick id>` on the idea (FYI) + finalize relay.
-  `new direction`, `reversal`, pick outside the round, failed or 30 min
-  silent → one ask (`factory-design-ask:v1`, no mention) + `needs:decision`;
-  owner answer drops it. Owner feedback after a factory pick, PR open →
+  `new direction` or `reversal` → one ask (`factory-design-ask:v1`, no
+  mention) + `needs:decision`; owner answer drops it. Pick outside the
+  round, failed or 30 min silent → designer's `recommend` from
+  `round.json`, receipt `d<round comment id>` with its reason (coordinator
+  2026-12-24); missing or broken → one ask. `d` undoes like `j`. Owner feedback after a factory pick, PR open →
   drops `design:approved`, relays, next round judged again.
 - `design-relay` (checkout-free, `factory-assign`, owner PAT): re-reads
   every input, then assigns Copilot (designer model, brief) or posts

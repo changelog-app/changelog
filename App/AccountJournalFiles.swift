@@ -5,15 +5,16 @@ struct AccountJournalFiles: Sendable {
   let directory: URL
   var exports: BackupFiles?
   var widgetURL: URL?
+  var registrationURL: URL?
   var eraseWidget: @Sendable () throws -> Void = {}
 
   var storeURLs: [URL] {
     let journals = [
       "CareJournal", "PracticeJournal", "MembershipPracticeJournal", "CaregiverMembership",
-      "PushDevice",
+      "PushDevice", "PendingDeviceRevocation",
     ]
     return journals.map { directory.appending(path: $0) }
-      + [exports?.directory, widgetURL].compactMap { $0 }
+      + [exports?.directory, widgetURL, registrationURL].compactMap { $0 }
   }
 
   var realJournalAbsent: Bool {
@@ -21,7 +22,9 @@ struct AccountJournalFiles: Sendable {
   }
 
   static let live = Self(
-    directory: URL.applicationSupportDirectory, exports: .shared, widgetURL: CareWidgetFile.storeURL
+    directory: URL.applicationSupportDirectory, exports: .shared,
+    widgetURL: CareWidgetFile.storeURL,
+    registrationURL: WidgetCredentials.registrationURL
   ) {
     try CareWidgetFile.erase()
     try WidgetCredentials.eraseStaged()
@@ -63,6 +66,7 @@ struct AccountJournalFiles: Sendable {
     if erase {
       try cleanFolder("PracticeJournal", erase: true)
       try cleanFolder("PushDevice", erase: true)
+      try cleanFolder("PendingDeviceRevocation", erase: true)
     }
     try cleanFolder("CareJournal", erase: erase)
     if erase {

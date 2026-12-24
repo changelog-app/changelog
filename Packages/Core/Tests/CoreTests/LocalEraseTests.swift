@@ -4,6 +4,20 @@ import Testing
 
 @MainActor
 struct LocalEraseTests {
+  @Test func backgroundWakeKeepsOnlyOpenTimersWithoutRecreatingJournal() async throws {
+    let folder = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
+    defer { try? FileManager.default.removeItem(at: folder) }
+    let journal = Journal(url: folder.appending(path: "events.jsonl"))
+    let start = CareEvent(kind: .nursingStart(side: nil))
+    try await journal.append(start)
+    #expect(try await journal.openTimerIDs() == [start.id])
+    try await journal.append(CareEvent(kind: .nursingStop(startID: start.id)))
+    #expect(try await journal.openTimerIDs().isEmpty)
+    try LocalErase.remove(folder)
+    #expect(try await journal.openTimerIDs().isEmpty)
+    try LocalErase.verifyAbsent([folder])
+  }
+
   enum Failure: CaseIterable { case none, credentialsRetained, storeRetained, sessionRestored }
 
   @Test(arguments: Failure.allCases)
