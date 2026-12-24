@@ -26,7 +26,7 @@ extension Journal {
       ".\(url.lastPathComponent).restore-stage")
   }
 
-  /// Merge complete histories without reordering either source's corrections or timer operations.
+  /// Merge complete histories without rewriting existing records.
   @discardableResult
   public func restore(_ events: [CareEvent]) throws -> Int {
     // Imported backups may contain real entries; practice sync accepts synthetic data only.
@@ -41,17 +41,15 @@ extension Journal {
     let history = try Self.replay(bytes)
     guard history.skipped == 0 else { throw JournalError.unsupportedHistory }
     // A backup must stand on its own. Local entries cannot supply missing correction or stop targets.
-    try validateRestoreHistory(events)
-    let merged = try Self.merge(history.events, events)
+    try Self.validateBackupHistory(events)
+    var merged = try Self.merge(history.events, events)
     let inserted = merged.count - history.events.count
     guard inserted > 0 else { return 0 }
     if !history.events.isEmpty {
       let local = Set(history.events.map(\.id))
       let incoming = Set(events.map(\.id))
-      try validateRestoreHistory(merged) { first, second in
-        (local.contains(first) && local.contains(second))
-          || (incoming.contains(first) && incoming.contains(second))
-      }
+      try Self.validateRestoreMerge(
+        merged, localOnly: local.subtracting(incoming), incomingOnly: incoming.subtracting(local))
     }
 
     // A v1 combined stop represents two events with one indivisible line.
@@ -61,6 +59,13 @@ extension Journal {
       for (index, event) in (line.events ?? []).enumerated() {
         originalLines[event.id] = index == 0 ? range : range.upperBound..<range.upperBound
       }
+    }
+    let splitsLegacyLine = merged.indices.dropFirst().contains { index in
+      guard let range = originalLines[merged[index].id], range.isEmpty else { return false }
+      return originalLines[merged[index - 1].id]?.upperBound != range.lowerBound
+    }
+    if splitsLegacyLine {
+      merged = history.events + events.filter { originalLines[$0.id] == nil }
     }
 
     let encoder = JSONEncoder()
@@ -80,30 +85,80 @@ extension Journal {
     return inserted
   }
 
-  private func validateRestoreHistory(
-    _ events: [CareEvent], sharedHistory: (UUID, UUID) -> Bool = { _, _ in true }
-  ) throws {
-    var prefix: [CareEvent] = []
+  static func validateBackupHistory(_ events: [CareEvent]) throws {
+    var records: [UUID: CareEvent] = [:]
     for event in events {
-      guard Self.hasSafePayload(event) else { throw JournalError.restoreConflict }
-      do {
-        switch event.kind {
-        case .nursingStart, .pumpStart:
-          // Sync can record concurrent starts. Preserve them, but don't introduce a race
-          // between unrelated histories during restore.
-          let kind: Timeline.SessionKind = event.kind.isNursingStart ? .nursing : .pumping
-          let open = Timeline(events: prefix, now: now()).openSessions
-          guard open.allSatisfy({ $0.kind != kind || sharedHistory($0.id, event.id) }) else {
-            throw JournalError.restoreConflict
-          }
-        default:
-          // An already-stopped outcome suppresses a new append, not a stored sync record.
-          _ = try validate(event, expecting: nil, events: prefix, restoring: true)
-        }
-      } catch {
+      guard records.updateValue(event, forKey: event.id) == nil, hasSafePayload(event) else {
         throw JournalError.restoreConflict
       }
-      prefix.append(event)
+    }
+    // Sync can deliver follow-ups before roots and concurrent writes in either order.
+    // Check references and payloads, not whether each operation would be legal to append now.
+    for event in events {
+      switch event.kind {
+      case .nursingStop(let id), .nursingSwitch(let id, _):
+        guard case .nursingStart? = records[id]?.kind else { throw JournalError.restoreConflict }
+      case .pumpStop(let id):
+        guard records[id]?.kind == .pumpStart else { throw JournalError.restoreConflict }
+      case .pumpAmount(let id, _):
+        switch records[id]?.kind {
+        case .pump?, .pumpStart?, .pumpStop?: break
+        default: throw JournalError.restoreConflict
+        }
+      case .stopUndone(let id):
+        switch records[id]?.kind {
+        case .nursingStop?, .pumpStop?: break
+        default: throw JournalError.restoreConflict
+        }
+      case .correction(let id, let replacement, let observed):
+        guard let root = records[id], Timeline.isRoot(root.kind), !observed.contains(event.id)
+        else {
+          throw JournalError.restoreConflict
+        }
+        if let replacement {
+          guard
+            CorrectionValidator.replacementIssue(
+              replacement, replacing: Timeline.rootValue(root), restoring: true) == nil
+          else { throw JournalError.restoreConflict }
+          if let end = CorrectionValidator.interval(replacement)?.end, end < replacement.date {
+            throw JournalError.restoreConflict
+          }
+        }
+      case .growth(let measurement):
+        guard measurement.isValidForRestore else { throw JournalError.restoreConflict }
+      case .note(let text):
+        guard NoteText.normalized(text) == text else { throw JournalError.restoreConflict }
+      default: break
+      }
+    }
+  }
+
+  private static func validateRestoreMerge(
+    _ events: [CareEvent], localOnly: Set<UUID>, incomingOnly: Set<UUID>
+  ) throws {
+    guard !localOnly.isEmpty, !incomingOnly.isEmpty else { return }
+    let entries = Timeline(events: events).entries
+    // Keep overlaps already present on either phone. Do not create one between unrelated roots.
+    for kind in [CorrectionError.overlapsNursing, .overlapsPump] {
+      func spans(_ ids: Set<UUID>) -> [CorrectionValidator.SessionInterval] {
+        entries.compactMap { entry in
+          guard ids.contains(entry.id), let span = CorrectionValidator.interval(entry.value),
+            span.conflict == kind, span.start != span.end
+          else { return nil }
+          return span
+        }.sorted { $0.start < $1.start }
+      }
+      let local = spans(localOnly)
+      let incoming = spans(incomingOnly)
+      var index = 0
+      for span in incoming {
+        while index < local.count, let end = local[index].end, end <= span.start {
+          index += 1
+        }
+        if index < local.count, span.overlaps(local[index]) {
+          throw JournalError.restoreConflict
+        }
+      }
     }
   }
 
@@ -165,12 +220,18 @@ extension Journal {
     for (index, event) in incoming.enumerated() {
       guard seen.insert(event.id).inserted else { throw JournalError.restoreConflict }
       guard let anchor = positions[event.id] else { continue }
-      guard CareEvent.sameRecord(local[anchor], event) else { throw JournalError.restoreConflict }
+      guard
+        CareEvent.sameRecord(local[anchor], event)
+          || HuckleberryID.matchesIndependentImport(local[anchor], event)
+      else { throw JournalError.restoreConflict }
       anchors.append((anchor, index))
     }
     guard anchors.count < incoming.count else { return local }
     for (anchor, index) in anchors {
-      guard anchor >= localIndex else { throw JournalError.restoreConflict }
+      // Synced histories can have different arrival orders. The projection is order-free.
+      guard anchor >= localIndex else {
+        return local + incoming.filter { positions[$0.id] == nil }
+      }
       mergeUntil(anchor, index)
       result.append(local[anchor])
       localIndex += 1

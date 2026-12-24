@@ -37,11 +37,17 @@ The preview counts events, including hidden history. Its range spans event dates
 not the time the backup was shared. For a shared ID, compare decoded events,
 including the clock, stored value and unit. Skip exact matches. For example, a
 pre-upgrade backup with `4.2 kilograms` conflicts with `4200 grams` under the same ID;
-restoring that backup to an empty journal keeps `4.2 kilograms`. A restore never replaces the journal
-with only the imported entries. The backup must replay on its own: a correction
-cannot target an entry found only on the destination phone. Restore keeps each
-history’s replay order, using shared IDs as anchors and local events first on
-timestamp ties. Apply units only after the merge succeeds.
+restoring that backup to an empty journal keeps `4.2 kilograms`. Independent
+Huckleberry imports share deterministic IDs but get different clocks. If their
+payloads match exactly, keep the destination records and their clocks.
+
+The backup must replay on its own. Export waits for missing sync targets.
+Restore checks references across the whole backup, so out-of-order delivery
+and concurrent corrections replay as stored. A correction cannot target an
+entry found only on the destination phone. Restore keeps existing records, uses
+shared IDs as anchors, and puts local events first on timestamp ties. When
+arrival orders disagree or an insertion would split a legacy line, append only
+missing records in backup order. Apply units only after the merge succeeds.
 
 New event kinds require a new backup version and round-trip tests. Keep readers
 for supported older versions. Reject unknown versions and kinds; never export a
