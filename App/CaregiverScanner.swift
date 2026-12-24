@@ -62,7 +62,7 @@ struct CaregiverScanner: View {
   @ViewBuilder private var reader: some View {
     if fakeScanner {
       #if DEBUG && targetEnvironment(simulator)
-        Button(SyncPolicy.realDataEnabled ? "Scan invite" : "Scan practice invite") {
+        Button("Scan invite") {
           Task {
             do { receive(try await CaregiverQA.scan()) } catch { unavailable() }
           }

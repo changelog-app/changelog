@@ -186,19 +186,32 @@ extension QuickLogStore {
     verifiedForSync.subtract(merged.map(\.id))
     let previous = events
     guard previous != merged,
-      await Self.publishMerge(merged, journal: journal, publisher: publisher),
+      await Self.publishMerge(
+        merged, over: previous, journal: journal, publisher: publisher),
       events == previous
     else { return }
     project(merged)
   }
 
   private static func publishMerge(
-    _ merged: [CareEvent], journal: isolated Journal, publisher: SnapshotPublisher
+    _ merged: [CareEvent], over previous: [CareEvent], journal: isolated Journal,
+    publisher: SnapshotPublisher
   ) -> Bool {
     // An intervening shortcut already published a newer snapshot on this actor.
     guard (try? journal.load()) == merged else { return false }
     publisher.publish(merged)
-    if journal === CareJournal.shared { publisher.publishTimers(merged, merged: true) }
+    if journal === CareJournal.shared {
+      // A partner deleted the feed that runs here: it goes on as a new entry, so it needs a new
+      // activity. Every other start that arrives is already stopped.
+      let known = Set(previous.map(\.id))
+      let moved = merged.last { event in
+        switch event.kind {
+        case .nursingStart, .pumpStart: !known.contains(event.id)
+        default: false
+        }
+      }
+      publisher.publishTimers(merged, localWrite: moved, merged: true)
+    }
     return true
   }
 

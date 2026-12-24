@@ -5,7 +5,7 @@ extension QATourTests {
   func caregivers(at mode: Mode) {
     realJournalSharing(at: mode)
     sharingStatus(at: mode)
-    syncStatus(at: mode)
+    syncOutage(at: mode)
     if mode != .ax5 {
       cameraPermission(at: mode)
       sharingExits(at: mode)
@@ -29,12 +29,13 @@ extension QATourTests {
   private func sharingStatus(at mode: Mode) {
     launchCaregivers(mode, role: "owner", extra: ["-qaSharingStatus", "synced"])
     var spoken: String?
+    if mode != .ax5 { caregiverHome() }
     step("caregiver-sharing-status", flow: "caregivers") {
-      openCaregivers()
+      if mode == .ax5 { openCaregivers() }
       press(app.buttons["caregiverCreate"])
       press(app.buttons["caregiverSubmit"])
       let status = app.buttons.matching(identifier: "caregiverSyncStatus")
-        .matching(NSPredicate(format: "value CONTAINS %@", "Practice · Shared with Sage · Synced"))
+        .matching(NSPredicate(format: "value BEGINSWITH %@", "Shared with Sage · Synced"))
         .firstMatch
       XCTAssertTrue(status.waitForExistence(timeout: 10))
       if !status.isHittable { app.scrollViews.firstMatch.swipeDown() }
@@ -73,139 +74,53 @@ extension QATourTests {
   }
 
   @MainActor
-  private func syncStatus(at mode: Mode) {
-    launchCaregivers(
-      mode, role: "owner",
-      extra: [
-        "-qaSyncOutage", "YES", "-qaSharingStatus", "failed", "-qaPracticeTimer", "disabled",
-      ])
-    let captureHome = mode != .ax5
-    if captureHome { caregiverHome() }
+  private func syncOutage(at mode: Mode) {
+    let saves = mode == .light
+    let failed = app.buttons.matching(identifier: "caregiverSyncStatus")
+      .matching(NSPredicate(format: "value BEGINSWITH %@", "Just you · Couldn’t sync")).firstMatch
+    launchCaregivers(mode, role: "owner", extra: ["-qaSyncOutage", "YES"])
     step("caregiver-sync-outage", flow: "caregivers") {
-      if !captureHome { openCaregivers() }
+      openCaregivers()
       press(app.buttons["caregiverCreate"])
       press(app.buttons["caregiverSubmit"])
-      press(app.buttons["caregiverSyncStatus"])
-      let failed = app.buttons["practiceSyncRetry"]
-      XCTAssertTrue(failed.waitForExistence(timeout: 5))
-      XCTAssertEqual(failed.label, "Couldn't sync. Tap to retry.")
+      XCTAssertTrue(failed.waitForExistence(timeout: 15))
+      press(failed)
+      let clock = element("caregiverClockWarning")
+      XCTAssertTrue(clock.waitForExistence(timeout: 5))
       XCTAssertEqual(
-        element("practiceClockWarning").label,
-        "This iPhone's clock may be off. Check Date & Time in Settings.")
-      XCTAssertFalse(app.buttons["practiceAddEntry"].exists)
-      XCTAssertFalse(element("practiceEntryCount").exists)
+        clock.label, "This iPhone’s clock may be off. Check Date & Time in Settings.")
+      XCTAssertTrue(app.buttons["caregiverRetrySync"].exists)
     }
-    openPracticeJournal(at: mode)
-    checkSyncDiagnostics(afterLocalSave: mode == .light)
-    if mode == .light {
-      practiceFeedTimer()
-      emptyPracticeJournal(mode)
-    }
-  }
-
-  @MainActor
-  private func openPracticeJournal(at mode: Mode) {
-    step("caregiver-practice-journal", flow: "caregivers") {
-      press(app.navigationBars["Sync status"].buttons.firstMatch)
-      openPracticeJournal()
-      let latest = element("practiceEntryCount")
-      XCTAssertTrue(latest.waitForExistence(timeout: 5))
-      XCTAssertEqual(latest.value as? String, "2 practice entries")
-      XCTAssertTrue(app.buttons["practiceAddEntry"].exists)
-    }
-    if mode == .light {
+    if saves {
       step("caregiver-sync-offline-save", flow: "caregivers") {
-        let latest = element("practiceEntryCount")
-        let previous = latest.label
-        press(app.buttons["practiceAddEntry"])
-        XCTAssertTrue(
-          app.staticTexts["Wet diaper saved on this iPhone."].waitForExistence(timeout: 5))
-        XCTAssertEqual(latest.value as? String, "3 practice entries")
-        XCTAssertTrue(latest.label.hasPrefix("Diaper, wet ·"), latest.label)
-        XCTAssertNotEqual(latest.label, previous)
-        let status = element("practiceJournalSyncStatus").value as? String
-        XCTAssertTrue(status?.contains("Couldn’t sync") == true)
+        press(app.navigationBars["Sync status"].buttons.firstMatch)
+        press(app.navigationBars["Caregivers"].buttons.firstMatch)
+        press(app.buttons["settingsDone"])
+        press(app.buttons["logDiaper"])
+        press(app.buttons["Wet"])
+        assertSaved("Wet diaper saved")
+        openCaregivers()
+        XCTAssertTrue(failed.waitForExistence(timeout: 5))
+        XCTAssertTrue((failed.value as? String)?.contains("1 entry waiting") == true)
       }
     }
-  }
-
-  @MainActor
-  private func checkSyncDiagnostics(afterLocalSave: Bool) {
     step("caregiver-sync-diagnostics", flow: "caregivers") {
-      press(app.navigationBars["Practice journal"].buttons.firstMatch)
-      press(app.buttons["caregiverSyncStatus"])
-      press(app.buttons["practiceSyncDiagnostics"])
-      let paused = element("practiceServerWarning")
+      if saves { press(failed) }
+      press(app.buttons["caregiverSyncDiagnostics"])
+      let paused = element("caregiverServerWarning")
       XCTAssertTrue(paused.waitForExistence(timeout: 5))
       XCTAssertEqual(paused.label, "Sync server not responding (it may be paused)")
-      let pending = app.descendants(matching: .any).matching(
-        NSPredicate(
-          format: "label == %@ AND value == %@", "Pending entries", afterLocalSave ? "3" : "2")
-      ).firstMatch
-      XCTAssertTrue(pending.waitForExistence(timeout: 5))
-      XCTAssertFalse(element("practiceEntryCount").exists)
+      XCTAssertEqual(element("Pending entries").value as? String, saves ? "1" : "0")
     }
     step("caregiver-sync-retry", flow: "caregivers") {
-      press(app.navigationBars["Diagnostics"].buttons.element(boundBy: 0))
-      press(app.buttons["practiceSyncRetry"])
-      let synced = element("practiceSyncState")
-      XCTAssertTrue(synced.waitForExistence(timeout: 5))
-      XCTAssertEqual(synced.label, "Synced")
-      XCTAssertFalse(element("practiceClockWarning").exists)
+      press(app.navigationBars["Diagnostics"].buttons.firstMatch)
+      press(app.buttons["caregiverRetrySync"])
+      let synced = app.descendants(matching: .any).matching(identifier: "caregiverSyncState")
+        .matching(NSPredicate(format: "value BEGINSWITH %@", "Just you · Synced")).firstMatch
+      XCTAssertTrue(synced.waitForExistence(timeout: 15))
+      XCTAssertFalse(app.buttons["caregiverRetrySync"].exists)
+      XCTAssertFalse(element("caregiverClockWarning").exists)
     }
-  }
-
-  @MainActor
-  private func practiceFeedTimer() {
-    let start = app.buttons["Start practice feed"]
-    let stop = app.buttons["Stop practice feed"]
-    let undo = app.buttons["Undo practice feed stop"]
-    step("caregiver-practice-feed-start", flow: "caregivers") {
-      press(app.navigationBars["Sync status"].buttons.firstMatch)
-      openPracticeJournal()
-      press(start)
-      XCTAssertTrue(stop.waitForExistence(timeout: 10))
-      XCTAssertFalse(start.exists)
-      let off =
-        "Live Activities are off for Changelog. "
-        + "Turn them on in Settings > Changelog to see the Lock Screen timer."
-      XCTAssertTrue(app.staticTexts["Practice feed started. \(off)"].waitForExistence(timeout: 5))
-    }
-    step("caregiver-practice-feed-stop", flow: "caregivers") {
-      press(stop)
-      XCTAssertTrue(undo.waitForExistence(timeout: 10))
-      XCTAssertTrue(start.exists)
-      XCTAssertTrue(app.staticTexts["Practice feed stopped."].waitForExistence(timeout: 5))
-    }
-    step("caregiver-practice-feed-undo", flow: "caregivers") {
-      press(undo)
-      XCTAssertTrue(stop.waitForExistence(timeout: 10))
-      XCTAssertFalse(undo.exists)
-    }
-  }
-
-  @MainActor
-  private func emptyPracticeJournal(_ mode: Mode) {
-    launchCaregivers(
-      mode, role: "owner", extra: ["-qaSyncOutage", "YES", "-qaEmptyPracticeJournal", "YES"])
-    step("caregiver-practice-empty", flow: "caregivers") {
-      openCaregivers()
-      XCTAssertFalse(app.buttons["caregiverPracticeJournal"].exists)
-      press(app.buttons["caregiverCreate"])
-      press(app.buttons["caregiverSubmit"])
-      openPracticeJournal()
-      let latest = element("practiceEntryCount")
-      XCTAssertTrue(latest.waitForExistence(timeout: 5))
-      XCTAssertEqual(latest.label, "No practice entries yet")
-      XCTAssertEqual(latest.value as? String, "0 practice entries")
-    }
-  }
-
-  @MainActor
-  private func openPracticeJournal() {
-    let link = app.buttons["caregiverPracticeJournal"]
-    XCTAssertTrue(link.wait(for: \.isEnabled, toEqual: true, timeout: 10))
-    press(link)
   }
 
   @MainActor
@@ -256,9 +171,10 @@ extension QATourTests {
 
   @MainActor
   private func sameAccount(_ mode: Mode) {
-    launchCaregivers(mode, role: "join", extra: ["-qaSameAccount", "YES"])
+    launchCaregivers(
+      mode, role: "join", extra: ["-qaSameAccount", "YES", "-qaLeftoverPractice", "YES"])
+    deletePracticeLog()
     step("caregiver-same-account", flow: "caregivers") {
-      openCaregivers()
       press(app.buttons["caregiverJoin"])
       press(app.buttons["caregiverFakeScan"])
       let submit = app.buttons["caregiverSubmit"]
@@ -268,6 +184,26 @@ extension QATourTests {
       press(submit)
       XCTAssertTrue(app.buttons["caregiverAdd"].waitForExistence(timeout: 5))
       XCTAssertTrue(app.buttons["caregiverArchive"].exists)
+    }
+  }
+
+  // Practice sharing is gone. Its log stays on the server until the owner deletes it here.
+  @MainActor
+  private func deletePracticeLog() {
+    let delete = app.buttons["caregiverDeletePractice"]
+    let dialog = app.alerts["Delete practice log?"]
+    step("caregiver-delete-practice-dialog", flow: "caregivers") {
+      openCaregivers()
+      XCTAssertTrue(delete.waitForExistence(timeout: 10))
+      XCTAssertEqual(delete.label, "Delete practice log")
+      XCTAssertFalse(app.buttons["caregiverSyncStatus"].exists)
+      press(delete)
+      XCTAssertTrue(dialog.waitForExistence(timeout: 5))
+    }
+    step("caregiver-delete-practice-result", flow: "caregivers") {
+      press(dialog.buttons["Delete"])
+      XCTAssertTrue(delete.waitForNonExistence(timeout: 10))
+      XCTAssertTrue(app.buttons["caregiverJoin"].exists)
     }
   }
 
@@ -299,7 +235,11 @@ extension QATourTests {
     let archive = app.buttons["caregiverArchive"]
     XCTAssertEqual(add.label, "Add to the log")
     XCTAssertEqual(
-      add.value as? String, "Keep samples in your practice timeline. Earlier samples stay local.")
+      add.value as? String,
+      """
+      Share with your partner. This may include entries and notes from earlier shared logs. \
+      Entries you already removed stay on this iPhone.
+      """)
     XCTAssertEqual(archive.label, "Archive on this iPhone")
     XCTAssertEqual(
       archive.value as? String, "Keep for export only. These won’t appear in the timeline.")
@@ -312,7 +252,7 @@ extension QATourTests {
   private func requireJoinSummary(count: Int) {
     let summary = element("caregiverSummary")
     XCTAssertTrue(summary.waitForExistence(timeout: 10))
-    XCTAssertEqual(summary.label, "\(count) practice entries · Jan 3 to Jan 5")
+    XCTAssertEqual(summary.label, "\(count) entries · Jan 3 to Jan 5")
     let status = element("caregiverSharingStatus").value as? String
     XCTAssertTrue(status?.contains("You joined. Sync hasn’t started.") == true)
     XCTAssertFalse(status?.contains("Last synced") == true)
@@ -345,9 +285,6 @@ extension QATourTests {
     step(archive ? "caregiver-archived" : "caregiver-added", flow: "caregivers") {
       press(app.buttons[archive ? "caregiverResume" : "caregiverAdd"])
       XCTAssertTrue(element("caregiverJoined").waitForExistence(timeout: 10))
-      let count = element("caregiverPracticeCount")
-      XCTAssertTrue(count.waitForExistence(timeout: 5))
-      XCTAssertTrue(count.label.contains(archive ? "1 entry" : "133 entries"))
       if !archive {
         XCTAssertEqual(
           element("caregiverConflicts").label,

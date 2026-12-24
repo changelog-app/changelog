@@ -7,17 +7,11 @@ struct FeedTimerPlanTests {
   private let other = UUID()
   private let now = Date()
 
-  @Test func realMergeKeepsOneRemoteTimerAndRegistersOnlyLocalNursing() {
+  @Test func realMergeKeepsOneRemoteTimerAndStartsOnlyLocalNursing() {
     let remote = CareEvent(kind: .nursingStart(side: nil), by: other)
     let local = CareEvent(kind: .nursingStart(side: nil), by: author)
     let pump = CareEvent(kind: .pumpStart, by: author)
     let projection = FeedTimerPlan.Projection([local, remote, pump])
-    let eligible = FeedTimerPlan.tokenSessions(projection.open, realAuthor: author)
-    #expect(eligible == [local.id])
-    let token = FeedTimerPlan.eligibleToken(
-      sessionID: local.id.uuidString, byID: local.id.uuidString, practiceAuthor: author,
-      practiceSessions: eligible, practice: false)
-    #expect(token == local.id)
     let plan = FeedTimerPlan(
       projection: projection,
       existing: [
@@ -50,20 +44,7 @@ struct FeedTimerPlanTests {
     #expect(restored.start.map(\.id) == [pump.id])
   }
 
-  @Test func tokenUploadRequiresPracticeProjectionAndLocalStarter() {
-    let session = UUID()
-    func token(_ id: UUID, by starter: UUID) -> UUID? {
-      FeedTimerPlan.eligibleToken(
-        sessionID: id.uuidString, byID: starter.uuidString, practiceAuthor: author,
-        practiceSessions: [session])
-    }
-    #expect(token(session, by: author) == session)
-    #expect(token(session, by: other) == nil)
-    #expect(token(UUID(), by: author) == nil)
-    #expect(token(session, by: session) == nil)
-  }
-
-  @Test func localPumpStartsAtLowerRelevanceWithoutAnUploadableToken() throws {
+  @Test func localPumpStartsAtLowerRelevance() throws {
     let pump = CareEvent(kind: .pumpStart, by: author)
     let nursing = CareEvent(kind: .nursingStart(side: nil), by: author)
     let projection = FeedTimerPlan.Projection([pump, nursing])
@@ -77,14 +58,6 @@ struct FeedTimerPlanTests {
     let remote = FeedTimerPlan(
       projection: projection, existing: [], practiceAuthor: other, now: now)
     #expect(remote.start.isEmpty)
-    let eligible = FeedTimerPlan.tokenSessions(projection.open)
-    func token(for id: UUID) -> UUID? {
-      FeedTimerPlan.eligibleToken(
-        sessionID: id.uuidString, byID: author.uuidString, practiceAuthor: author,
-        practiceSessions: eligible)
-    }
-    #expect(token(for: session.id) == nil)
-    #expect(token(for: nursing.id) == nursing.id)
   }
 
   @Test func pushBeforeMergeSurvivesButDuplicateAndExpiredUnknownEnd() {

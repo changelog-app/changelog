@@ -122,8 +122,8 @@ private struct ManageSharingTray: View {
   let user: UUID
   let exit: CaregiversScreen.ExitConfirmation?
   @Binding var confirmation: CaregiversScreen.ExitConfirmation?
-  @State private var logs: [EndedPracticeLog] = []
-  @State private var selected: EndedPracticeLog?
+  @State private var logs: [LeftoverLog] = []
+  @State private var selected: LeftoverLog?
   @State private var failed = false
 
   var body: some View {
@@ -137,10 +137,11 @@ private struct ManageSharingTray: View {
           }
           ForEach(logs) { log in
             settingsButton(
-              "Delete ended log", symbol: "trash", subtitle: subtitle(log), destructive: true
+              log.title, symbol: "trash", subtitle: subtitle(log), destructive: true
             ) { selected = log }
             .accessibilityHint("Asks before deleting")
-            .accessibilityIdentifier("caregiverDeleteEnded")
+            .accessibilityIdentifier(
+              log.practice ? "caregiverDeletePractice" : "caregiverDeleteEnded")
           }
           if failed {
             settingsButton(
@@ -155,7 +156,7 @@ private struct ManageSharingTray: View {
       await load()
     }
     .alert(
-      "Delete ended log?",
+      "\(selected?.title ?? "")?",
       isPresented: Binding(get: { selected != nil }, set: { if !$0 { selected = nil } }),
       presenting: selected
     ) { log in
@@ -164,10 +165,11 @@ private struct ManageSharingTray: View {
       }
       Button("Cancel", role: .cancel) {}
     } message: { log in
-      let kind = SyncPolicy.realDataEnabled ? "shared" : "practice"
       Text(
-        "\(subtitle(log)). This deletes the \(kind) log from the server. "
-          + "Each iPhone keeps its entries."
+        log.practice
+          ? "This deletes the practice log from the server. Your own entries aren’t in it."
+          : "\(subtitle(log)). This deletes the shared log from the server. "
+            + "Each iPhone keeps its entries."
       )
     }
   }
@@ -177,8 +179,9 @@ private struct ManageSharingTray: View {
     return false
   }
 
-  private func subtitle(_ log: EndedPracticeLog) -> String {
-    "Ended \(log.endedAt.formatted(date: .abbreviated, time: .standard))"
+  private func subtitle(_ log: LeftoverLog) -> String {
+    log.endedAt.map { "Ended \($0.formatted(date: .abbreviated, time: .standard))" }
+      ?? "Practice sharing isn’t in the app anymore."
   }
 
   private func load() async {
@@ -186,7 +189,7 @@ private struct ManageSharingTray: View {
     do {
       let scope = try flow.scope()
       guard scope.user == user else { return }
-      let result = try await scope.client.endedPracticeLogs()
+      let result = try await scope.client.leftoverLogs()
       try flow.check(scope)
       logs = result
     } catch {
@@ -196,14 +199,18 @@ private struct ManageSharingTray: View {
     }
   }
 
-  private func delete(_ log: EndedPracticeLog) async {
+  private func delete(_ log: LeftoverLog) async {
     guard flow.currentUser == user, logs.contains(log) else { return }
     await flow.run("Couldn’t confirm deletion. Refresh to check the ended log.") {
       let scope = try flow.scope()
       guard scope.user == user else { throw MembershipError.forbidden }
-      try await scope.client.deleteEndedPracticeLog(logID: log.id)
+      try await scope.client.deleteLeftoverLog(logID: log.id)
       try flow.check(scope)
       logs.removeAll { $0.id == log.id }
     }
   }
+}
+
+extension LeftoverLog {
+  fileprivate var title: String { practice ? "Delete practice log" : "Delete ended log" }
 }

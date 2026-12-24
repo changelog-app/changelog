@@ -117,9 +117,6 @@ struct BackupContent: View {
     case .export:
       SettingsAction("Export backup", symbol: "square.and.arrow.up", action: readJournal)
         .accessibilityIdentifier("backupExport")
-      if store.syncEnabled && !SyncPolicy.realDataEnabled {
-        Text("Export saves a copy of your practice journal.")
-      }
       archiveExports
     case .restore:
       if !store.syncEnabled {

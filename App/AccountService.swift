@@ -25,7 +25,7 @@ protocol AccountService: AnyObject, Observable {
   var isErasing: Bool { get }
   func signIn() async throws
   func signOut() async throws
-  func erasePhone() async throws
+  @discardableResult func erasePhone() async throws -> PhoneRemoval
   func deleteAccount(eraseThisIPhone: Bool) async throws
   func finishDeletionLocally(eraseThisIPhone: Bool) async throws
 }
@@ -45,37 +45,49 @@ typealias AccountCleanup = @MainActor (_ eraseThisIPhone: Bool) async throws -> 
 final class UnconfiguredAccountService: AccountService {
   let state = AccountState.notConfigured
   private(set) var isErasing = false
-  private let erase: @MainActor () async throws -> Void
+  private let erase: @MainActor () async throws -> PhoneRemoval
 
-  init(erase: @escaping @MainActor () async throws -> Void) { self.erase = erase }
+  init(erase: @escaping @MainActor () async throws -> Void) {
+    self.erase = {
+      try await erase()
+      return .notRegistered
+    }
+  }
+
+  private init(perform: @escaping @MainActor () async throws -> PhoneRemoval) {
+    erase = perform
+  }
 
   convenience init(
     storeURLs: [URL], stopSync: @escaping @MainActor () async -> Void,
     drainWrites: @escaping @MainActor () async -> Void, cleanup: @escaping AccountCleanup,
     checkRecovery: @escaping @MainActor () throws -> Void,
-    eraseCredentials: @escaping @MainActor () throws -> Void,
-    verifyCredentials: @escaping @MainActor () throws -> Void
+    verifyCredentials: @escaping @MainActor () throws -> Void, phone: PhoneErase? = nil
   ) {
-    self.init {
+    self.init(perform: {
       try checkRecovery()
+      try phone?.begin()
+      var removal = PhoneRemoval.notRegistered
       try await LocalErase(storeURLs: storeURLs).run(
         stopSync: stopSync, drainWrites: drainWrites,
         eraseCredentials: {
           try checkRecovery()
-          try eraseCredentials()
+          if let phone { removal = try await phone.eraseCredentials() }
         },
         verifyCredentials: {
           try checkRecovery()
           try verifyCredentials()
         }, eraseStores: { try await cleanup(true) })
-    }
+      try phone?.finish()
+      return removal
+    })
   }
 
-  func erasePhone() async throws {
+  @discardableResult func erasePhone() async throws -> PhoneRemoval {
     guard !isErasing else { throw AccountRequestError.unavailable }
     isErasing = true
     defer { isErasing = false }
-    try await erase()
+    return try await erase()
   }
 
   func signIn() async throws { throw AccountRequestError.unavailable }
@@ -96,7 +108,8 @@ final class SessionAccountService: AccountService {
   private let storeURLs: [URL]
   private let stopSync: @MainActor () async -> Void
   private let drainWrites: @MainActor () async -> Void
-  private let eraseCredentials: @MainActor () async throws -> Void
+  private let phone: PhoneErase?
+  private let simulatedRemoval: PhoneRemoval
   private let verifyCredentials: @MainActor () throws -> Void
   private(set) var isErasing = false
   private var busy = false
@@ -111,7 +124,7 @@ final class SessionAccountService: AccountService {
     logout: @escaping @MainActor () async throws -> Void, cleanup: @escaping AccountCleanup,
     storeURLs: [URL] = [], stopSync: @escaping @MainActor () async -> Void = {},
     drainWrites: @escaping @MainActor () async -> Void = {},
-    eraseCredentials: (@MainActor () async throws -> Void)? = nil,
+    phone: PhoneErase? = nil, simulatedRemoval: PhoneRemoval = .notRegistered,
     verifyCredentials: @escaping @MainActor () throws -> Void = {}
   ) {
     self.deletion = deletion
@@ -121,7 +134,8 @@ final class SessionAccountService: AccountService {
     self.storeURLs = storeURLs
     self.stopSync = stopSync
     self.drainWrites = drainWrites
-    self.eraseCredentials = eraseCredentials ?? logout
+    self.phone = phone
+    self.simulatedRemoval = simulatedRemoval
     self.verifyCredentials = verifyCredentials
     self.state = (try? deletion.state()) ?? .recoveryUnavailable
   }
@@ -137,7 +151,8 @@ final class SessionAccountService: AccountService {
       store: AccountDeletionStore = AccountDeletionStore(),
       cancelAuthorization: Bool = false, storeURLs: [URL] = [],
       stopSync: @escaping @MainActor () async -> Void = {},
-      drainWrites: @escaping @MainActor () async -> Void = {}
+      drainWrites: @escaping @MainActor () async -> Void = {},
+      simulatedRemoval: PhoneRemoval = .notRegistered
     ) {
       var signedIn = state == .signedIn
       let subject = "synthetic-apple"
@@ -158,7 +173,8 @@ final class SessionAccountService: AccountService {
         logout: {
           try await logout()
           signedIn = false
-        }, cleanup: cleanup, storeURLs: storeURLs, stopSync: stopSync, drainWrites: drainWrites)
+        }, cleanup: cleanup, storeURLs: storeURLs, stopSync: stopSync, drainWrites: drainWrites,
+        simulatedRemoval: simulatedRemoval)
     }
   #endif
 
@@ -196,6 +212,7 @@ final class SessionAccountService: AccountService {
   func signIn() async throws {
     try await run {
       guard state == .signedOut else { throw AccountRequestError.unavailable }
+      try phone?.checkSignIn()
       try await authenticate()
     }
   }
@@ -213,12 +230,14 @@ final class SessionAccountService: AccountService {
     }
   }
 
-  func erasePhone() async throws {
+  @discardableResult func erasePhone() async throws -> PhoneRemoval {
+    var removal = simulatedRemoval
     try await run {
       guard state == .signedOut || state == .signedIn else {
         throw AccountRequestError.finishAccountRecovery
       }
       let original = deletion.session()?.id
+      try phone?.begin()
       isErasing = true
       defer { isErasing = false }
       try await LocalErase(storeURLs: storeURLs).run(
@@ -227,7 +246,11 @@ final class SessionAccountService: AccountService {
           guard try deletion.store.read() == nil, deletion.session()?.id == original else {
             throw AccountRequestError.unavailable
           }
-          try await eraseCredentials()
+          if let phone {
+            removal = try await phone.eraseCredentials()
+          } else {
+            try await logout()
+          }
         },
         verifyCredentials: {
           guard try deletion.store.read() == nil, deletion.session() == nil else {
@@ -235,7 +258,9 @@ final class SessionAccountService: AccountService {
           }
           try verifyCredentials()
         }, eraseStores: { try await cleanup(true) })
+      try phone?.finish()
     }
+    return removal
   }
 
   func deleteAccount(eraseThisIPhone: Bool) async throws {

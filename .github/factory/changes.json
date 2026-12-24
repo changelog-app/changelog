@@ -18,5 +18,6 @@
   {"at": "2026-12-22T23:34:43Z", "pr": 603, "label": "Design judge"},
   {"at": "2026-12-22T23:45:12Z", "pr": 604, "label": "Shelve ideas"},
   {"at": "2026-12-23T00:44:20Z", "pr": 608, "label": "Auth box no ask"},
-  {"at": "2026-12-23T01:03:55Z", "pr": 609, "label": "Canaries retired"}
+  {"at": "2026-12-23T01:03:55Z", "pr": 609, "label": "Canaries retired"},
+  {"at": "2026-12-24T23:00:00Z", "pr": 700, "label": "Compile reds, diagnosis retry"}
 ]

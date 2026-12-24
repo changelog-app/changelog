@@ -50,13 +50,6 @@ final class PushDevices {
     let remove: @MainActor (Revocation) async throws -> Void
     var registerWidgetKey: @MainActor (Binding) async throws -> Void = { _ in }
     var uploadWidgetToken: @MainActor (Binding, String?) async throws -> Void = { _, _ in }
-    var registerTimer: @MainActor (Binding, String, UUID?) async throws -> Void = { _, _, _ in
-      throw CocoaError(.featureUnsupported)
-    }
-  }
-  enum TokenKind: Hashable {
-    case notifications, pushToStart
-    case activity(UUID)
   }
   private let load: () throws -> Binding?
   private let save: (Binding?) throws -> Void
@@ -64,6 +57,8 @@ final class PushDevices {
   private let stagedToken: () throws -> WidgetCredentials.StagedToken?
   private let clearKey: (UUID) throws -> Void
   private let quarantine: Quarantine
+  private let blocked: @MainActor () -> Bool
+  private var eraseRevision = 0
   private var previous: (user: UUID, connection: Connection)?
   private var tail: Task<Void, Error>?
   private var generation = 0
@@ -76,6 +71,7 @@ final class PushDevices {
     clearKey: @escaping (UUID) throws -> Void = { _ in },
     quarantine: Quarantine = .init(
       read: { nil }, write: { _ in throw CocoaError(.fileWriteUnknown) }),
+    blocked: @escaping @MainActor () -> Bool = { false },
     connect: @escaping (UUID) async throws -> Connection
   ) {
     self.load = load
@@ -84,12 +80,35 @@ final class PushDevices {
     self.stagedToken = stagedToken
     self.clearKey = clearKey
     self.quarantine = quarantine
+    self.blocked = blocked
+  }
+
+  func captureForErase() throws -> Revocation? {
+    // Invalidate queued writes even if the erase marker disappears before they resume.
+    eraseRevision += 1
+    desired = nil
+    let pending = try quarantine.read()
+    guard let binding = try load() else { return pending }
+    let target = Revocation(device: binding.device, user: binding.member.user)
+    guard pending == nil || pending == target else { throw CocoaError(.fileReadCorruptFile) }
+    return target
+  }
+
+  func revokeForErase(_ target: Revocation?) async throws {
+    let cached = previous
+    previous = nil
+    _ = await tail?.result
+    try Task.checkCancellation()
+    if let target { try await remove(target, fallback: cached) }
   }
 
   func update(
     member: Member?, token: Data?, eligible: @escaping () -> Member?,
-    deletedUser: UUID? = nil, recoveringUser: UUID? = nil, kind: TokenKind = .notifications
+    deletedUser: UUID? = nil, recoveringUser: UUID? = nil
   ) async throws {
+    guard !blocked() else { return }
+    let epoch = eraseRevision
+    let writable = { self.eraseRevision == epoch && !self.blocked() }
     if let member, eligible() != member { return }
     if desired != member {
       desired = member
@@ -101,39 +120,29 @@ final class PushDevices {
     let predecessor = tail
     let task = Task {
       _ = await predecessor?.result
+      guard writable() else { return }
       if let member, revision != generation || eligible() != member { return }
       if let pending = try quarantine.read() {
-        try await finishQuarantine(pending, deletedUser: deletedUser, required: member != nil)
+        try await finishQuarantine(
+          pending, deletedUser: deletedUser, required: member != nil, writable: writable)
+        guard writable() else { return }
       }
       var binding = try load()
       if let old = binding, old.member != member {
-        let target = Revocation(device: old.device, user: old.member.user)
-        do {
-          if deletedUser != target.user { try await remove(target) }
-        } catch {
-          guard member == nil, recoveringUser == target.user else { throw error }
-          try quarantine.write(target)
-        }
-        try clearKey(old.device)
-        try save(nil)
-        previous = nil
+        try await retire(
+          old, deletedUser: deletedUser, recoveringUser: member == nil ? recoveringUser : nil,
+          writable: writable)
+        guard writable() else { return }
         binding = nil
       }
       guard let member, revision == generation, eligible() == member else { return }
       let connection = try await connect(member.user)
-      guard revision == generation, eligible() == member else { return }
+      guard writable(), revision == generation, eligible() == member else { return }
       let active = binding ?? Binding(device: UUID(), member: member)
       previous = (member.user, connection)
       if binding == nil { try save(active) }
-      switch kind {
-      case .pushToStart:
-        try await registerTimer(active, token: token, session: nil, connection: connection)
-      case .activity(let session):
-        try await registerTimer(active, token: token, session: session, connection: connection)
-      case .notifications:
-        try await registerNotifications(active, token: token, connection: connection) {
-          revision == self.generation && eligible() == member
-        }
+      try await registerNotifications(active, token: token, connection: connection) {
+        writable() && revision == self.generation && eligible() == member
       }
     }
     tail = task
@@ -141,11 +150,21 @@ final class PushDevices {
     try await task.value
   }
 
-  private func registerTimer(
-    _ binding: Binding, token: Data?, session: UUID?, connection: Connection
+  private func retire(
+    _ old: Binding, deletedUser: UUID?, recoveringUser: UUID?, writable: () -> Bool
   ) async throws {
-    guard let token, !token.isEmpty else { return }
-    try await connection.registerTimer(binding, Self.hex(token), session)
+    let target = Revocation(device: old.device, user: old.member.user)
+    do {
+      if deletedUser != target.user { try await remove(target, fallback: previous) }
+    } catch {
+      guard writable() else { return }
+      guard recoveringUser == target.user else { throw error }
+      try quarantine.write(target)
+    }
+    guard writable() else { return }
+    try clearKey(old.device)
+    try save(nil)
+    previous = nil
   }
 
   private func registerNotifications(
@@ -160,6 +179,7 @@ final class PushDevices {
       staged.revision != binding.widgetTokenRevision
     else { return }
     try await connection.uploadWidgetToken(binding, staged.token.map(Self.hex))
+    guard isCurrent() else { return }
     // A newer WidgetKit callback may already have replaced this revision.
     // Acknowledge the uploaded revision, never delete the installation's latest token.
     var active = binding
@@ -168,7 +188,7 @@ final class PushDevices {
   }
 
   private func finishQuarantine(
-    _ target: Revocation, deletedUser: UUID?, required: Bool
+    _ target: Revocation, deletedUser: UUID?, required: Bool, writable: () -> Bool
   ) async throws {
     // Resume interrupted local recovery before reading or publishing another binding.
     if try load()?.device == target.device {
@@ -177,23 +197,26 @@ final class PushDevices {
       previous = nil
     }
     do {
-      if deletedUser != target.user { try await remove(target) }
+      if deletedUser != target.user { try await remove(target, fallback: previous) }
     } catch {
       if required { throw error }
       return
     }
-    try quarantine.write(nil)
+    if writable() { try quarantine.write(nil) }
   }
 
-  private func remove(_ target: Revocation) async throws {
+  private func remove(
+    _ target: Revocation, fallback: (user: UUID, connection: Connection)?
+  ) async throws {
     let connection: Connection
     do {
       connection = try await connect(target.user)
     } catch {
       // Only a JWT pinned to the original owner may revoke this device.
-      guard previous?.user == target.user, let cached = previous?.connection else { throw error }
+      guard fallback?.user == target.user, let cached = fallback?.connection else { throw error }
       connection = cached
     }
+    try Task.checkCancellation()
     try await connection.remove(target)
   }
 

@@ -13,4 +13,8 @@ event ID under [ADR 0002](0002-storage.md). No scheduled export or app upload.
 
 ## Consequences
 Backups include hidden and edited values. Anyone with the file can read them.
-Conflicting histories require review; restore never chooses one payload over another.
+Conflicting payloads under the same ID require review. Restore compares growth
+in canonical units without rewriting it. Matching Huckleberry records can
+differ in clock; keep the earlier clock only to preserve added legacy corrections.
+Keep overlaps from both histories and hold follow-ups with missing targets.
+A backup cannot use destination-only records to resolve its follow-ups.

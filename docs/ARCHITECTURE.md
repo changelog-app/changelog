@@ -4,7 +4,7 @@ Quick log, Timeline, Growth, imports and Siri use one app-private journal. Widge
 Quick log sends explicit starts, stops and diapers to the app process. The app checks
 real mode, resolves open sessions by kind and uses the same verified commit as Siri.
 Publication reloads widgets. Bottle requests the Today sheet.
-In Release, caregiver sync ([ADR 0017](decisions/0017-two-caregiver-sync-supabase.md), [design](sync-design.md)) connects only the membership practice journal to Supabase. The debug demo uses an in-memory transport.
+In Release, caregiver sync ([ADR 0017](decisions/0017-two-caregiver-sync-supabase.md), [design](sync-design.md)) connects this phone's journal to Supabase once someone creates or joins a log on it. The debug demo uses an in-memory transport.
 CodeQL default setup covers actions, python and ruby. Swift: CI job `build`
 nightly on main tip (owner 2026-12-18 Mac budget; `macos-26` + Xcode 26.6: CodeQL can't trace Xcode 27 or analyze Swift 6.4,
 GitHub 2026-10-19; it builds the iOS 27 target on the 26 SDK, so iOS 27-only APIs sit
@@ -39,13 +39,12 @@ flowchart LR
     Core --> Journal[On-device JSON Lines journal]
     Save -->|Verified care summary| Snapshot[App Group snapshot]
     Snapshot --> Widget[Home and Lock Screen widgets]
-    Core --> PracticeJournal[Separate practice journal]
-    PracticeJournal <--> Cloud[Supabase: Postgres RLS, Realtime, Auth, Edge Functions]
+    Journal <-->|After Create or Join: finished entries| Cloud[Supabase: Postgres RLS, Realtime, Auth, Edge Functions]
     Cloud -. silent push .-> APNs[APNs]
-    APNs -. best-effort wake .-> Other[Other phone: practice catch-up and widget snapshot]
+    APNs -. best-effort wake .-> Other[Other devices: catch-up and widget snapshot]
     Save -->|Verified timer start| LocalTimer[Local Live Activity]
     APNs -. widget reload .-> Widget
-    Widget <-->|Widget key; practice times only| Cloud
+    Widget <-->|Widget key; times only| Cloud
 ```
 
 | App view | Responsibility |
@@ -76,7 +75,7 @@ CSV timestamps have no zone. Read them in the device time zone at import.
 If the clock repeats a minute, use its earlier occurrence. Reject a minute
 that never occurred when the clock moved forward.
 
-Journal stamps each local event with its HLC. Core supports practice sync:
+Journal stamps each local event with its HLC. Core supports sync:
 merge remote lines, one-time v1 → v2 upgrade (staged swap, old copy kept 7 days),
 confirmed IDs. State files sit beside the journal.
 Timeline folds the event set in any arrival order: sessions by start ID,
@@ -115,43 +114,36 @@ never authorizes a real snapshot read.
 After a verified save or foreground refresh, the store uploads unconfirmed
 lines, records acknowledged IDs, then merges catch-up lines. Today and Timeline
 show who logged each entry and whether its upload was confirmed.
-Each phone keeps its journal. In a configured build the owner or active
-caregiver who finishes joining can log a synthetic practice entry. Foreground
-sync subscribes to inserts, catches up missed pages and uploads pending lines.
+Each phone keeps its journal. In a configured build, sharing starts per device: Create,
+or Join plus Add or Archive ([§15](sync-design.md#15-real-sharing)). Foreground
+sync catches up, then uploads finished entries; a Realtime insert only starts a catch-up. Join and
+catch-up share one reader (`PostgrestClient.events`): everything new, then one atomic write.
+A running timer stays on this phone, unmarked and not counted as waiting.
 `CaregiverFlow` pairs membership and in-memory roster with `PracticeLiveSync`
-diagnostics. Account, log and enrollment must match.
-The [Debug real-journal gate](sync-rollout.md#real-journal-gate-524) selects
-the store’s journal and a separate checkpoint. Create and Join both require
-a completed receipt. Real passes catch up before upload. Merges refresh
+diagnostics. Account, log and enrollment must match. Create and Join both require
+a completed receipt. A separate checkpoint tracks confirmed entries. Merges refresh
 the store, local widget snapshot and timers. Remote widget reads return times only.
 Settings, Caregivers and About read `SharingStatus`, never Today’s session.
-`PracticeJournalPage` opens from Caregivers and logs only to the enrolled
-practice journal. Sync status holds retry and diagnostics, not logging controls.
 Copy diagnostics exports only the sync word for sharing.
-After offline checks, successful catch-up triggers a membership recheck.
-Practice event inserts mark
-every other device in the log, whichever account it uses, for a silent push. A wake runs catch-up before
-writing a separate, times-only practice snapshot in the App Group and reloading the widget.
-Widget pushes also ask WidgetKit to reload Care times without opening the app.
-The provider fetches four times from `widget-summary` with a device key, not an Auth session.
-A cold launch keeps the existing practice selection while membership loads only if user, log,
-and join match an eligible cached enrollment. Pending, ended, unreadable, or changed enrollments
-cannot keep the binding.
-The provider reads the scoped snapshot before and after the fetch. If it changes, refetch once
-and reread. If it changes again, the fetch fails, or uploads are pending, use the latest local
-times. A disappeared or unreadable snapshot or a changed selection fails closed. A valid
-empty server reply still clears the times. Care times labels these times “Practice”.
-Ending sharing clears the practice snapshot and reveals the untouched local snapshot.
+After any failed check, successful catch-up triggers a membership recheck.
+Each entry marks every other device in the log, whichever account it uses, for a silent
+push. A wake runs catch-up, then writes the local snapshot and `shared.json`, the server
+times this phone has seen. Widget pushes ask WidgetKit to reload Care times without opening
+the app. The provider fetches four times from `widget-summary` with a device key, not an
+Auth session. Newer server times move only the last feed and last diaper; timers running
+on this phone, the day line and the estimate stay correct, and totals hide until the app
+catches up. No answer or a changed enrollment: local snapshot.
 A push cannot switch the widget out of demo mode.
 Foreground catch-up covers missed wakes.
-The timer uses ActivityKit. Nursing and pumping start locally after a verified write.
-Only practice nursing starts a timer on the other phone. APNs starts it by device
-token and updates it by channel; a local starter receives updates by activity token.
-The extension reads kind from a separate session cache. It never needs a caregiver
-name or the journal. Real-journal sync remains off until the two-phone trial passes.
-The server checks each insert against the member’s assigned caregiver ID.
-Practice samples from before enrollment stay local unless the server already
-has the matching line. A phone never uploads a line on another member’s behalf.
+Timers use ActivityKit on the phone that started them, after a verified write. No device
+starts a timer on another. The extension reads kind from a separate session cache. It never
+needs a caregiver name or the journal.
+The server stamps each insert with its uploader and refuses another current member’s ID as
+author. `Journal+Arrival` keeps timers running here and holds back entries that would look
+like someone else’s. `Journal+Return` decides whether coming back to a log asks again
+([§5](sync-design.md#5-deletion-semantics)).
+A phone from practice sharing opens as not sharing, with its own entries in app and widget.
+The practice code underneath (`SyncPolicy.realDataOverride` off, tests only) waits for its cleanup.
 
 `supabase/functions/apns-selftest` probes Apple with a zero device token,
 a temporary broadcast channel and a dummy authorization code.
@@ -165,17 +157,25 @@ Growth and Note keep their date picker.
 Account and Caregivers are its first rows. About holds diagnostics.
 [#345](https://github.com/changelog-app/changelog/issues/345) supersedes
 [#283 choice A](https://github.com/changelog-app/changelog/issues/283#issuecomment-7751821040).
-The app root loads one `AccountHolder` for Settings and foreground practice sync.
+The app root loads one `AccountHolder` for Settings and foreground sync.
 Closing Settings does not reset the caregiver flow, deletion recovery or cleanup.
 `AccountService` handles Apple authorization and the Supabase session.
-Signing in never shares the real journal. Returning members resume their
-practice log after enrollment checks. The `delete-account` function revokes
-Apple authorization before deleting server data. For device-only erase,
-Core orders the steps; the app supplies the sync drain, Keychain, journal and
-widget operations. Only Settings > Data offers device erase. It never deletes
-a server account or membership. About shows account status. Copy diagnostics includes only the state
+Signing in never shares the journal. Returning members resume their
+log after enrollment checks. The `delete-account` function revokes
+Apple authorization before deleting server data.
+About shows account status. Copy diagnostics includes only the state
 word for the account ([#383 choice A](https://github.com/changelog-app/changelog/issues/383#issuecomment-7824527330)).
 Neither includes an email, Apple subject or account ID.
+
+Only Settings > Data offers [Erase this iPhone](sync-design.md#erase-this-iphone).
+The app checks for unfinished account deletion first and records erase progress
+separately. Core `LocalErase` stops sync, drains writes, clears and verifies
+credentials, clears and verifies stores, then rechecks credentials.
+The app limits server device removal and logout to 5 seconds each, even if
+work ignores cancellation. Device writes stop before erase. Supabase auth
+storage rejects session writes after the removal attempt but still allows deletes.
+Sign-in waits for late work to finish or for relaunch. An unfinished erase
+requires fresh confirmation. No server account or membership changes.
 
 Caregivers uses the signed-in Apple account for log membership. Redeeming an
 invite grants immediate access. Each extra device needs a fresh invite and
@@ -183,20 +183,20 @@ registers its own recovery nonce under the same membership. Even a second
 owner device must choose Add or Archive before upload. Leave and Remove use
 the `leave_or_remove` policy. Foreign keys delete all the member's recovery
 nonces, device registrations and activity tokens for that log in one transaction.
-The practice switch follows `liveMembership`. Partner Off confirms Leave. Owner Off
+The sync switch follows `liveMembership`. Partner Off confirms Leave. Owner Off
 confirms `end_sharing`, which keeps the server log. Recheck the device enrollment
 after an exit attempt. Remove also checks the target join ID against the refreshed roster.
-Manage sharing queries ended practice logs by owner and deletes only the confirmed ID.
+Manage sharing lists the owner's ended logs and leftover practice logs, never an active shared
+log, and deletes only the confirmed ID.
 The phone keeps no list of ended logs on disk.
-With real-data sync off,
-the join flow uses a separate practice journal. Add merges shared lines by
+Add merges shared lines by
 event ID. Archive keeps a local copy for export outside the active journal.
 The journal checks the confirmed count and dates before writing the receipt.
-On Archive retries it checks again until the file moves. A changed summary
-requires a new choice. The moved file marks the cutoff even when empty.
-Signing out clears the membership cache. Local write receipts stay with the
-journal so signing back in cannot repeat an archive. Recovery requires the
-same membership from the server.
+On Archive retries it checks again until the archive exists. A changed summary
+requires a new choice. The archive marks the cutoff even when empty; its lines tell a
+retry what is left to move. A running timer stays in the journal.
+Signing out clears the membership cache and ends the receipt. Coming back with nothing new
+resumes; anything new asks again. Recovery requires the same membership from the server.
 
 ## Invariants
 
@@ -220,7 +220,7 @@ On a clean iPhone simulator with the App Group available, add **Care times**.
 Check for “No entries yet.” Start synthetic nursing and log a diaper through Siri.
 Check both times without reopening Changelog. Elapsed times advance in whole minutes,
 even past 24 hours. The timeline supplies 180 minute-aligned entries and requests
-refresh after 60 minutes. At local midnight, yesterday's totals become zero.
+refresh after 150 minutes. At local midnight, yesterday's totals become zero.
 
 Each entry projects the newest 48 feed and diaper marks onto a rolling 12-hour
 line. Marks age off without a save. Older files use up to five recent entries.
@@ -240,15 +240,16 @@ No “Updated” line. Tap each widget to open Today.
 Turn off Lock Screen Widgets under Allow Access When Locked and check for placeholders.
 StandBy shows only times and redacts them when locked data is hidden.
 
-On two enrolled phones, log a synthetic bottle on one. Without opening the app on
-the other, check its “Practice” label and feed time. Practice snapshots carry times
-only, never day line marks. Disconnect the recipient and reload: only its practice
-snapshot may appear. A pump must not trigger a widget push or appear as a feed.
+On two devices in one log, log a synthetic bottle on one. Without opening the app on
+the other, check its feed time, day line and estimate. A timer running there must not
+change. Totals stay hidden until the app catches up. Disconnect the recipient and reload:
+its own snapshot stays. A pump must not trigger a widget push or appear as a feed.
 
 PR CI shard `ci-ios-screens` first runs `WidgetScreenshotTests/testLockWidgetFaces`:
 in-app Lock Screen faces on synthetic wallpapers, one VoiceOver label each, every mismatch
-in one failure. It exports `widget-face-lock-{gallery,placed}-{light,dark}.png`
-and `widget-face-lock-placed-ax5.png`.
+in one failure. It exports `widget-face-lock-{gallery,placed,rows}-{light,dark}.png`
+and `widget-face-lock-placed-ax5.png`. The rows sheet compares 147 pt Next feed faces
+at default and `.xxLarge` across states.
 Own QATour journal, no SpringBoard; retried like area tests (fresh-simulator first launch, #214).
 SwiftUI still exposes leaf texts and images to XCUITest under a face's ignored children:
 hide each leaf, not just the container. It then runs `WidgetScreenshotTests/testSyntheticWidgets`
@@ -258,8 +259,7 @@ the app and widget ad hoc and checks both App Group entitlements before any
 test. Capture all three Home sizes through SpringBoard with
 fresh synthetic data, idle and nursing, in system light and dark. The
 `quick-log-screenshots-screens` artifact must contain all 12
-`widget-home-{small,medium,large}-{idle,running}-{light,dark}.png` captures plus
-`widget-home-small-practice-{light,dark}.png` after a synthetic practice save.
+`widget-home-{small,medium,large}-{idle,running}-{light,dark}.png` captures.
 The same test captures the 12 faces at a fixed 2:41 PM, plus dense medium
 light and large dark. These `widget-face-*` images supplement SpringBoard evidence.
 Under privacy redaction, check `widget-face-lock-{idle,running,practice}-{light,dark}.png`
@@ -292,7 +292,7 @@ the Lock Screen widget stays a manual check until then.
 
 Nightly `qa-tour` verifies the App Group for its Home Screen widget check.
 Its nursing steps cover start, relaunch with elapsed time,
-and stop after a verified save. The caregiver steps cover practice start, stop and undo.
+and stop after a verified save.
 Neither test proves SpringBoard presentation or delivery to another phone.
 
 On timer PRs, the path-gated `ci-ios-timer` job runs `bash scripts/capture-feed-timer.sh`.
@@ -343,6 +343,7 @@ flowchart LR
 | `copilot-setup-steps.yml` | Coding agent build environment; Chrome + SF fonts for HTML mockups (outside the checkout). |
 | `factory-planner.md` | Plan an idea. gh-aw lock generated; `aw.json` = configuration. |
 | `factory-controller.yml` | Privacy scan, assignment, queue admission, decisions, design rounds, Dependabot triage, plan retry, repair, stall notes, digest, CodeQL, red-main and self-fix ideas, drill, Project sync dispatch. |
+| `factory-ready.yml` | PR marked ready → wake the controller. Signal only, no permissions. |
 | `factory-project.yml` | Org Project sync: event updates from the controller, daily full run; stage, dates, CI rounds, Mac minutes ([flow metrics](#flow-metrics)). |
 
 Owner decides consequential options, not routine PRs
@@ -451,8 +452,8 @@ to safe characters + reply link; `canary.device_fail`); next card only once that
 upload contains its closing commit. One `@owner` reminder per card after 24 h without an owner comment. Results stay
 out of decision replies and design feedback.
 `assignment-plan` runs after `decisions`: receipt and assignment share a run. Owner cards elsewhere sit on their
-item too: a privacy revert pings on its revert PR, a Firebase major on its Dependabot PR; a design round only when the
-factory judge can't pick (ADR 0020). Stall notes go on the stalled item, other factory health to the #84
+item too: a privacy revert pings on its revert PR, a Firebase major on its Dependabot PR; a design round only for a new visual
+direction or a reversal (ADR 0020). Stall notes go on the stalled item, other factory health to the #84
 bot log, no @mention (owner 2026-12-22). Labels show status, never authorization
 ([receipt checks](THREAT-MODEL.md#credentials-and-admission)); kickoff names choice + receipt link. Checked
 Data or privacy / Money or billing boxes still require a decision pending #38; high risk alone does not (owner 2026-12-22). Authentication box alone: factory decides (owner 2026-12-22 23:50Z), implementer gets the `implementer_sensitive` model, never batched; plan critic, build critic and trusted checks unchanged. Owner classes
@@ -484,20 +485,24 @@ Guide: [`docs/design/designer.md`](design/designer.md).
   head SHA, numbered variants, changes; no mention). Round 1 = exactly 3
   variants, later 1–3 (`bad_variants`). Bad manifest → fix code, once per
   head. Owner comments after a round → feedback relay; exact approval
-  (`approved 2`; one variant: `approved`) or owner-labeled `design:approved`
+  (`approved 2`; one variant: `approved`; his chat answers posted for him end in ` (from chat)`, the one suffix every
+  owner-answer reader drops, owner 2026-12-24) or owner-labeled `design:approved`
   → labels, receipt, finalize relay. Ambiguous approval → one note asking
   which. Non-owner comments ignored.
 - Factory judge (owner 2026-12-22): owner silent on the newest round → job
   posts `factory-design-judge:v1:<head>` on the PR, dispatches
   `factory-review` with `mode: design` (`actions: write`). Collect verifies
-  bound PR + posted round at head, writes variant PNGs to the fidelity
-  folder, sends idea, owner comments, `flat-addendum.md`, addenda headers.
+  bound PR + posted round at head, renders one `round.png` sheet of every
+  variant (≤1.25 MP: six full PNGs got dropped as oversized, run
+  51500100190), sends idea, owner comments, `flat-addendum.md`, addenda headers.
   Agent posts `Factory design pick (v1)` (Pick, Owner, Why); route keeps a
   well-formed pick or deletes it + `factory-design-judge-failed`. Pick,
   `Owner: no` → receipt `j<pick id>` on the idea (FYI) + finalize relay.
-  `new direction`, `reversal`, pick outside the round, failed or 30 min
-  silent → one ask (`factory-design-ask:v1`, no mention) + `needs:decision`;
-  owner answer drops it. Owner feedback after a factory pick, PR open →
+  `new direction` or `reversal` → one ask (`factory-design-ask:v1`, no
+  mention) + `needs:decision`; owner answer drops it. Pick outside the
+  round, failed or 30 min silent → designer's `recommend` from
+  `round.json`, receipt `d<round comment id>` with its reason (coordinator
+  2026-12-24); missing or broken → one ask. `d` undoes like `j`. Owner feedback after a factory pick, PR open →
   drops `design:approved`, relays, next round judged again.
 - `design-relay` (checkout-free, `factory-assign`, owner PAT): re-reads
   every input, then assigns Copilot (designer model, brief) or posts
@@ -635,14 +640,17 @@ idea (`factory:unblocker`) tracks → held, no re-run (same merge commit), one P
 completed, admission updates the branch once (`update-branch`, expected head) so CI tests the fixed `main`.
 
 Repair: second red CI round → `stop` dispatches gh-aw `factory-diagnose`
-once per PR (build critic model, no tools, threat detection; collect sends
+(build critic model, no tools, threat detection; collect sends
 failed-job log errors, annotations, files they name first (runner path stripped,
 deduped; #313's failing test never reached the prompt) + `project.yml`, diff).
-Verified `Factory diagnosis (v1)` comment (sections take bullets with indented sub-bullets: #427's named fix sat in
-sub-bullets and was deleted; a top-level `- unknown` fix stays rejected, #455) → repair links it in one owner
-`@copilot` round; that head gets no generic nudge. Red round on a later
-head, failed or malformed diagnosis, or none within 30 min → `factory:stalled` + PR
-notice, no @mention. Not when every red run on that head (by run and attempt) started before its unedited repair park
+Verified `Factory diagnosis (v1)` comment (Root cause, Fix, Check; any Markdown inside, `@` only in code: #684's exact
+fix sat in a code block and was deleted; `unknown` counts, it names what the agent lacks and Copilot has the code and
+the failure artifact, #679) → repair links it in one owner `@copilot` round with the failed jobs and artifact; that
+head gets no generic nudge. Failed or malformed diagnosis, or none within 30 min → asked once more, also when it already
+stalled the PR (label drops first, so conflict repair can run). Red round on a later head or a second failed diagnosis →
+`factory:stalled` + PR notice, no @mention. Head whose failed checks are all Xcode compile failures (`** TEST BUILD
+FAILED **`; Copilot can't compile the app on Linux) = no red round, no stall; its first two nudges per PR spend no repair
+round (coordinator 2026-12-24: 4 of 6 red Mac runs on #679 and #684); still conflicting after 3 merge asks → one PR note. Not when every red run on that head (by run and attempt) started before its unedited repair park
 and the diagnosis was asked after the park: same failure, one stop (#602 2026-12-24). Conflicting head (`dirty`, <3 conflict nudges): no diagnosis or stall; conflict
 repair first, merge = new head (coordinator 2026-12-18; #409 stalled on stale red). Bot stall or repair park clears itself (+ one PR note) once the head is green on CI
 finished after the hold: newer green head or green re-run (coordinator 2026-12-18; #313, #366
@@ -656,7 +664,8 @@ ask on its source item). ci-core test `test_target_sources`: a `Stem+Part.swift`
 (#291). Run red only
 from failed or timed-out jobs; jobs cancelled before any runner = automatic
 re-runs every 5 min for 6 h per run (Actions token; PR note on retries 1, 4, 7, …; main runs: bot-log note),
-then one notice (PR, or bot log for main); never a round or stall (coordinator 2026-12-16: was 3×). Same for the newest `main` push CI run, also when
+then one notice (PR, or bot log for main); never a round or stall (coordinator 2026-12-16: was 3×). None on a
+conflicting PR (needs a new head) or a hand-parked one (green can't unpark it) (coordinator 2026-12-24, #651, #598). Same for the newest `main` push CI run, also when
 only a release job (`testflight`, `qa-tour`, `build`) starved beside a real
 failure (coordinator 2026-12-16: TestFlight sat behind a red qa-tour), and for the newest older push whose release
 job starved behind green pushes with `testflight` skipped (coordinator 2026-12-24: #642's push hid run 51469384639;

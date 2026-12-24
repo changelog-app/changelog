@@ -36,6 +36,8 @@ public struct SyncRow: Sendable {
   }
 }
 
+/// Everything after a cursor, up to the newest row when the read began. Part of it can hold half
+/// an entry, so a reader never passes on less.
 public struct SyncPage: Sendable {
   public let scope: SyncScope
   public let rows: [SyncRow]
@@ -48,6 +50,7 @@ public struct SyncPage: Sendable {
 
 public struct SyncUploadReceipt: Sendable {
   public let scope: SyncScope
+  /// Fewer than sent: the server refused the request because it holds other text under these IDs.
   public let storedLines: [String]
   public let serverTime: Date?
 
@@ -79,6 +82,8 @@ public struct SyncSummary: Sendable {
 
 public enum SyncFailure: String, Error {
   case offline, unavailable, authentication, unauthorized, invalidResponse
+  /// The log will never take one of these lines, such as another member's entry it doesn't have.
+  case refused
 
   public static func classify(_ error: Error, fallback: Self = .unavailable) -> Self {
     if let failure = error as? Self { return failure }
@@ -92,7 +97,7 @@ public enum SyncFailure: String, Error {
 
 public protocol LiveSyncTransport: SyncTransport {
   func upload(_ lines: [String], scope: SyncScope) async throws -> SyncUploadReceipt
-  func page(scope: SyncScope, since: Date?, after: SyncCursor?, limit: Int) async throws -> SyncPage
+  func read(scope: SyncScope, after: SyncCursor?) async throws -> SyncPage
   func putSummary(_ summary: SyncSummary, scope: SyncScope) async throws
 }
 

@@ -77,7 +77,8 @@ runs do not veto repair; never rerun failed jobs. Exception (coordinator relay
 not a red round; `stop` re-runs failed jobs every 5 min for 6 h per run, then
 posts one notice on the PR (main runs: #84 bot log; Actions token; coordinator 2026-12-16: was
 3×, 30 min apart, but "not acquired" costs no runner minutes, and a spent cap
-left #341 silent). Optional `ci-ios-timer` alone unacquired: no re-run, not red
+left #341 silent). None on a conflicting PR or a hand-parked one: green can't
+merge or unpark it (coordinator 2026-12-24, #651, #598). Optional `ci-ios-timer` alone unacquired: no re-run, not red
 (coordinator 2026-12-22, xcode-27 shortage). A real timer red (ran, failed) is a red round like a shard's: repair,
 diagnosis, admission hold (coordinator 2026-12-23, #598). Same for the newest `main` push CI run
 and starved merge groups (re-queue); never a stall (coordinator relay
@@ -91,9 +92,12 @@ bot-log line (#84; #147 until 2026-12-22) named costliest in 3 days (flake). Hel
 red round; `stop` re-runs failed jobs once per head (PR marker). Infra still
 red → one line per head on the open `factory:ci-infra` issue (opened once). Flake still red → normal red round. Second red round → one `factory-diagnose` run
 per PR (read-only gh-aw agent, safe-output comment, threat detection);
-repair links its verified diagnosis in one owner `@copilot` round. Third
-red round on a later head, failed diagnosis or none within 30 min →
-`factory:stalled` (final once newer than the request). Parks and stalls
+repair links its verified diagnosis in one owner `@copilot` round. Failed
+diagnosis or none within 30 min → asked once more, also for a PR it already
+stalled. Third red round on a later head or a second failed diagnosis →
+`factory:stalled` (final once newer than the request). Compile-only red head:
+no round or stall, two nudges per PR outside the repair budget (Copilot can't
+compile the app on Linux; coordinator 2026-12-24, #679/#684). Parks and stalls
 from before #311 get the same one diagnosis: a red repair-parked PR gets
 the request and stays parked until it is ready, then unparks for its
 round; a stall notice without a request drops the label and requests

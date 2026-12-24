@@ -432,7 +432,6 @@ class QuickLogScreenshotExportTests(unittest.TestCase):
     shots += [f"widget-{source}-{size}-{state}-{mode}" for source in ("home", "face")
               for size in ("small", "medium", "large")
               for state in ("idle", "running") for mode in ("light", "dark")]
-    shots += [f"widget-home-small-practice-{mode}" for mode in ("light", "dark")]
     shots += [f"widget-home-small-volume-{mode}" for mode in ("light", "dark")]
     shots += ["widget-face-medium-dense-light", "widget-face-large-dense-dark"]
     shots += ["widget-face-small-redacted-light"]
@@ -440,6 +439,7 @@ class QuickLogScreenshotExportTests(unittest.TestCase):
               for state in ("idle", "running", "practice") for mode in ("light", "dark")]
     lock_compositions = [
         "widget-face-lock-gallery-light", "widget-face-lock-gallery-dark",
+        "widget-face-lock-rows-light", "widget-face-lock-rows-dark",
         "widget-face-lock-placed-light", "widget-face-lock-placed-dark", "widget-face-lock-placed-ax5",
     ]
     shots += lock_compositions
@@ -531,6 +531,8 @@ esac
                     if name.startswith("backup-"):
                         _, mode, screen, *_ = name.split("-")
                         test = f"testBackup{screen.title()}{mode.title()}"
+                    if name.startswith("caregiver-real-ax-"):
+                        test = "testRealJournalSharingAX5Light"
                     by_test.setdefault(test, []).append({
                         "exportedFileName": filename, "suggestedHumanReadableName": f"{name}_0_{index}.png",
                     })

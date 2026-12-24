@@ -9,7 +9,7 @@ on:
   pull_request:
     types: [closed]
   workflow_run: # zizmor: ignore[dangerous-triggers] - never load triggering code or artifacts.
-    workflows: [CI, Factory Planner, Factory Review]
+    workflows: [CI, Factory Planner, Factory Review, Factory Ready]
     types: [completed]
   workflow_dispatch:
   schedule:
@@ -78,6 +78,7 @@ jobs:
         (((github.event.workflow_run.path == '.github/workflows/factory-planner.lock.yml' ||
            github.event.workflow_run.path == '.github/workflows/factory-review.lock.yml') &&
           github.event.workflow_run.head_branch == 'main') ||
+         github.event.workflow_run.path == '.github/workflows/factory-ready.yml' ||
          (github.event.workflow_run.path == '.github/workflows/ci.yml' &&
           (github.event.workflow_run.event == 'pull_request' || github.event.workflow_run.event == 'merge_group' ||
            (github.event.workflow_run.event == 'push' && github.event.workflow_run.head_branch == 'main'))))))
@@ -539,6 +540,9 @@ jobs:
           CHECKS = "failed required checks"
           CONFLICT = "merge conflict"
           QUEUE = "failed merge-group checks"
+          # Copilot can't compile the app on Linux: this many compile-failure nudges per PR spend no repair round.
+          COMPILES = 2
+          COMPILE = "Xcode could not compile this head. Fix every compiler error in the job log and check each new call against its declaration."
           # Retro 2026-12-17: critic starts beside CI; one Copilot round carries its must-fix and this head's red CI.
           HOLD = timedelta(minutes=45)  # Longest wait for this head's ci-core before a must-fix round goes alone.
           CRITIC_WAIT = timedelta(minutes=30)  # review.WAIT: a red-CI nudge waits this long for a pending verdict.
@@ -812,14 +816,14 @@ jobs:
                   return None
               found = [c for c in comments if c["user"]["id"] == 41898282 and c["created_at"] == c["updated_at"]
                        and c["body"].startswith(f"Factory diagnosis (v1) {head}\n")
-                       and all(f"\n{label}:\n" in c["body"] for label in ("Root cause", "Fix", "Check"))
-                       and "- unknown" not in c["body"].split("\nFix:\n", 1)[1].split("\nCheck:\n", 1)[0].lower()]
+                       and all(f"\n{label}:\n" in c["body"] for label in ("Root cause", "Fix", "Check"))]
               if not found:
                   return None
               url = found[-1]["html_url"]
               if not re.fullmatch(rf"https://github\.com/{re.escape(repo)}/pull/{n}#issuecomment-[1-9]\d*", url):
                   raise ValueError("Unverified diagnosis link")
-              return (f"@copilot Apply the root cause and fix in the factory diagnosis: {url}\n\n"
+              return (f"@copilot Apply the root cause and fix in the factory diagnosis: {url}\n\nWhere it says `unknown`, "
+                      f"find the cause in the code and the failure artifact.{detail(repo, head, None)}\n\n"
                       f"<!-- factory-diagnose-fix:v1:{head} -->")
 
 
@@ -852,8 +856,10 @@ jobs:
 
 
           def diagnosing(comments, head):
-              return any(c["user"]["id"] == 41898282 and c["body"] == f"<!-- factory-diagnose-requested:v1:{head} -->"
-                         for c in comments)
+              """Asked and not failed since. After a failure, `stop` asks again, repairs a conflict first, or stalls."""
+              marks = [m[1] for c in comments if c["user"]["id"] == 41898282 and (m := re.search(
+                  rf"<!-- factory-diagnose-(requested|failed):v1:{head} -->\Z", c["body"]))]
+              return marks[-1:] == ["requested"]
 
 
           def retry_text(timeline, comments, owner, head):
@@ -874,7 +880,8 @@ jobs:
 
           def repair(pr, repo, allowed, owner, token, held=None):
               """held: `stop` classed this head's red CI as infra, a known flake (re-run) or `main`'s own failure
-              (shared: waits for that fix); never Copilot's."""
+              (shared: waits for that fix); never Copilot's. Or `compile`: Copilot's, but no repair round."""
+              compiled, held = held == "compile", None if held == "compile" else held
               if not eligible(pr, repo, allowed):
                   return
               n, head, base = positive(pr["number"]), pr["head"]["sha"], pr["base"]["sha"]
@@ -936,6 +943,19 @@ jobs:
                       raise ValueError("Invalid main revision")
                   done = conflicts(api(issue + "/comments?per_page=100", paginate=True), n, owner)
                   if main in {m for _, m in done} or sum(h == head for h, _ in done) >= 3:
+                      if compiled and sum(h == head for h, _ in done) >= 3:
+                          marker = f"<!-- factory-compile-conflict:v1:{head} -->"
+                          note = ("This head failed to compile and still conflicts with `main` after 3 merge "
+                                  "attempts. Merge `main` into this branch. Compile repair continues on the new head."
+                                  f"\n\n{marker}")
+                          if not any(c["user"]["id"] == owner and c["created_at"] == c["updated_at"]
+                                     and c["body"].endswith(marker) and "@" not in c["body"] for c in comments):
+                              live = api(f"{root}/pulls/{n}")
+                              if (eligible(live, repo, allowed) and live["number"] == n
+                                      and live["head"]["sha"] == head and live["mergeable_state"] == "dirty"):
+                                  posted = credential(issue + "/comments", token, note)
+                                  if posted["user"]["id"] != owner or posted["body"] != note:
+                                      raise ValueError("Compile conflict receipt not verified")
                       return
                   def unchanged():
                       return conflicts(api(issue + "/comments?per_page=100", paginate=True), n, owner) == done
@@ -949,9 +969,11 @@ jobs:
                       or (live["number"], live["head"]["sha"], live["base"]["sha"], live["labels"])
                       != (n, head, base, pr["labels"])):
                   return
+              compiles = sum(c["user"]["id"] == owner and COMPILE in c["body"] for c in comments)
+              fresh = compiled and reason == CHECKS and compiles < COMPILES
               if reason == CONFLICT:
                   text = conflict_text(n, head, main)
-              elif len(sent) >= 2:
+              elif len(sent) - compiles >= 2 and not fresh:
                   park(issue, head)
                   print(f"Parked #{n}.")
                   return
@@ -960,7 +982,7 @@ jobs:
                       extra = detail(repo, head, sent)
                   except (ValueError, KeyError, TypeError, RuntimeError, OSError, subprocess.SubprocessError):
                       extra = "\n\nThe previous attempt did not fix this failure." if sent else ""
-                  text = message(n, head, reason, extra)
+                  text = message(n, head, reason, extra + ("\n\n" + COMPILE if fresh else ""))
               posted = credential(issue + "/comments", token, text)
               if posted["user"]["id"] != owner or posted["body"] != text:
                   raise ValueError("Repair receipt not verified")
@@ -982,7 +1004,7 @@ jobs:
               for number, head, *held in json.loads(os.environ["CHECKED"]):
                   n = positive(number)
                   try:
-                      if held not in ([], ["infra"], ["flake"], ["shared"]):
+                      if held not in ([], ["infra"], ["flake"], ["shared"], ["compile"]):
                           raise ValueError("Invalid hold")
                       pr = api(f"repos/{repo}/pulls/{n}")
                       if pr["number"] == n and pr["head"]["sha"] == head:
@@ -1070,7 +1092,7 @@ jobs:
           REPO, OWNER = os.environ["GITHUB_REPOSITORY"], os.environ["OWNER"].lower()
           COPILOT, BOT = 198982749, 41898282
           CODES = ("bad_json", "bad_keys", "bad_round", "bad_text", "bad_variants", "bad_images", "missing_image", "two_topics",
-                   "bad_baseline")
+                   "bad_baseline", "bad_recommend")
           QUOTE_MAX = 6000
 
 
@@ -1173,7 +1195,7 @@ jobs:
                       _, d = design_pr(a["pr"], n)
                       idea = gh(f"repos/{REPO}/issues/{n}")
                       receipt = f"<!-- factory-design-approved:v1:{n}:{k}:{v}:{source} -->"
-                      if (not isinstance(source, str) or not re.fullmatch(r"[clj][1-9]\d*", source) or v > 9
+                      if (not isinstance(source, str) or not re.fullmatch(r"[cljd][1-9]\d*", source) or v > 9
                               or "design:approved" not in {l["name"] for l in idea["labels"]}
                               or not any(c["user"]["id"] == BOT and c["created_at"] == c["updated_at"]
                                          and c["body"].endswith(receipt) for c in rows(f"issues/{n}/comments?per_page=100"))):
@@ -1183,10 +1205,16 @@ jobs:
                           if (c["user"]["id"] != BOT or c["issue_url"] != f"https://api.github.com/repos/{REPO}/issues/{a['pr']}"
                                   or not c["body"].startswith("Factory design pick (v1) ")):
                               raise ValueError("unverified pick")
-                      link = (f"https://github.com/{REPO}/issues/{n}#issuecomment-{source[1:]}" if source[0] == "c"
+                      if source[0] == "d":  # Designer's recommendation after two failed judge runs: that round's post.
+                          c = gh(f"repos/{REPO}/issues/comments/{source[1:]}")
+                          if (c["user"]["id"] != BOT or c["issue_url"] != f"https://api.github.com/repos/{REPO}/issues/{n}"
+                                  or f"<!-- factory-design-round:v1:{n}:{k}:{a['pr']}:" not in c["body"]):
+                              raise ValueError("unverified recommendation")
+                      link = (f"https://github.com/{REPO}/issues/{n}#issuecomment-{source[1:]}" if source[0] in "cd"
                               else f"https://github.com/{REPO}/pull/{a['pr']}#issuecomment-{source[1:]}" if source[0] == "j"
                               else f"https://github.com/{REPO}/issues/{n}")
-                      who = "The factory judge picked" if source[0] == "j" else "The owner approved"
+                      who = ("The factory judge picked" if source[0] == "j" else "The factory took your recommended"
+                             if source[0] == "d" else "The owner approved")
                       once(a["pr"], f"<!-- factory-design-final:v1:{n}:{k}:{v}:{source} -->",
                            f"@copilot {who} design round {k}, variant {v} on #{n}: {link}. Finalize per "
                            "`docs/design/designer.md`: keep only the approved images, delete the other rounds and "
@@ -1217,8 +1245,9 @@ jobs:
        github.event_name == 'workflow_run' || github.event.pull_request.merged)
     runs-on: ubuntu-24.04
     timeout-minutes: 12
-    # actions: read for the weekly digest's PR flow (Mac rounds per PR).
-    permissions: {actions: read, contents: read, pull-requests: read, issues: write}
+    # actions: read for the weekly digest's PR flow (Mac rounds per PR). pull-requests: write = the stall note on a PR
+    # (issues API on a PR; read-only made every report fail while #631 was the oldest stall, 2026-12-24).
+    permissions: {actions: read, contents: read, pull-requests: write, issues: write}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with: {ref: main, persist-credentials: false}

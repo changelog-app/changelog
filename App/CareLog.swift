@@ -123,7 +123,10 @@ struct SnapshotPublisher: Sendable {
   }
 
   static let live = Self(
-    write: { try CareWidgetFile.write($0) },
+    write: {
+      guard !PhoneErase.blocked else { return }
+      try CareWidgetFile.write($0)
+    },
     reload: requestReload)
 
   static func reloadNow() {
@@ -182,7 +185,7 @@ struct SnapshotPublisher: Sendable {
     _ events: [CareEvent], localWrite: CareEvent? = nil, merged: Bool = false,
     realAuthor: UUID? = nil
   ) {
-    guard enabled else { return }
+    guard enabled, !PhoneErase.blocked else { return }
     #if DEBUG && targetEnvironment(simulator)
       // In-app screenshot tours exercise journal timers without SpringBoard consent UI.
       if ProcessInfo.processInfo.arguments.contains("-qaInAppTimersOnly") { return }

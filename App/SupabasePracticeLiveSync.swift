@@ -9,7 +9,7 @@ extension PracticeLiveSync {
   ) {
     self.init(
       publish: { events, member, pending in
-        guard member.practice else { return false }
+        guard !PhoneErase.blocked, member.practice else { return false }
         let scope = CareWidgetFile.Member(user: member.user, log: member.log, join: member.join)
         let changed = try CareWidgetFile.writePractice(
           events, for: scope, hasPendingUploads: pending)
@@ -18,8 +18,18 @@ extension PracticeLiveSync {
         SnapshotPublisher.reloadNow()
         return true
       },
+      publishKnown: { times, member in
+        guard !PhoneErase.blocked else { return false }
+        var automatic = false
+        if case .automatic = SnapshotPublisher.preferences(in: .standard).estimate {
+          automatic = true
+        }
+        return try CareWidgetFile.writeKnown(
+          .init(
+            member: .init(user: member.user, log: member.log, join: member.join), times: times,
+            automaticEstimate: automatic))
+      },
       reconcileTimers: timers,
-      timerResult: { await FeedTimers.startResult(after: $0, in: $1) },
       makeTransport: { scope, caregiverID in
         #if DEBUG && targetEnvironment(simulator)
           if QAHooks.enabled {
@@ -27,7 +37,9 @@ extension PracticeLiveSync {
           }
         #endif
         guard let client = SyncClient.shared else { return nil }
-        return SupabaseSyncTransport(client: client, scope: scope, caregiverID: caregiverID)
+        return SupabaseSyncTransport(client: client, scope: scope, caregiverID: caregiverID) {
+          PushDevices.registeredDevice(account: scope.accountID, log: scope.logID)
+        }
       })
   }
 
@@ -36,41 +48,41 @@ extension PracticeLiveSync {
     private actor QARealTransport: PracticeListeningTransport {
       let scope: SyncScope
       private var rows = [SyncRow]()
-      private var inserts: AsyncStream<SyncRow>.Continuation?
+      private var inserts: AsyncStream<Void>.Continuation?
 
       init(scope: SyncScope) { self.scope = scope }
 
-      func upload(_ lines: [String], scope: SyncScope) throws -> SyncUploadReceipt {
+      func upload(_ lines: [String], scope: SyncScope) async throws -> SyncUploadReceipt {
         guard self.scope == scope else { throw SyncFailure.unauthorized }
+        if await CaregiverQA.outage { throw SyncFailure.unavailable }
         let stored = try lines.map { line in
           let id = try SyncEventRecord.lineID(line)
           if let existing = rows.first(where: { $0.cursor.id == id }) { return existing.line }
           let time = Date(timeIntervalSince1970: Double(rows.count))
           let row = SyncRow(cursor: SyncCursor(createdAt: time, id: id), line: line)
           rows.append(row)
-          inserts?.yield(row)
+          inserts?.yield(())
           return line
         }
         return SyncUploadReceipt(scope: scope, storedLines: stored, serverTime: .now)
       }
 
-      func page(scope: SyncScope, since: Date?, after: SyncCursor?, limit: Int) throws -> SyncPage {
+      func read(scope: SyncScope, after: SyncCursor?) async throws -> SyncPage {
         guard self.scope == scope else { throw SyncFailure.unauthorized }
-        let page = rows.filter { row in
-          row.cursor.createdAt >= (since ?? .distantPast) && (after.map { row.cursor > $0 } ?? true)
-        }
-        return SyncPage(scope: scope, rows: Array(page.prefix(limit)))
+        if await CaregiverQA.outage { throw SyncFailure.unavailable }
+        return SyncPage(
+          scope: scope, rows: rows.filter { row in after.map { row.cursor > $0 } ?? true })
       }
 
       func listen(
         onSubscribed: @escaping @Sendable (SyncScope) async throws -> Void,
-        onInsert: @escaping @Sendable (SyncScope, SyncRow) async throws -> Void
+        onInsert: @escaping @Sendable (SyncScope) async throws -> Void
       ) async throws {
-        let (stream, continuation) = AsyncStream<SyncRow>.makeStream()
+        let (stream, continuation) = AsyncStream<Void>.makeStream()
         inserts?.finish()
         inserts = continuation
         try await onSubscribed(scope)
-        for await row in stream { try await onInsert(scope, row) }
+        for await _ in stream { try await onInsert(scope) }
       }
 
       func putSummary(_ summary: SyncSummary, scope: SyncScope) throws {
