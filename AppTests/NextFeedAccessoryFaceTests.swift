@@ -231,8 +231,8 @@ extension NextFeedAccessoryFaceTests {
             right.lowerBound >= 28 * scale, "Text starts before its column: \(context), row \(row)")
         }
       }
-      return pixels
     }
+    return pixels
   }
 
   private func partCount(_ value: NextFeedAccessoryFace.Value) -> Int {
