@@ -96,8 +96,9 @@ approved design direction and anything you've said on the idea, posts its
 pick and reason there, and the designer finishes the design.
 
 The idea gets the `needs:decision` label only when the
-idea sets a new visual direction, every variant would undo an approved
-design, or the judge couldn't pick. Then reply `approved 2` (just `approved`
+idea sets a new visual direction or every variant would undo an approved
+design. If the judge can't pick twice, the factory takes the designer's
+recommended variant and says why. Then reply `approved 2` (just `approved`
 if the round has one variant) or add the `design:approved` label.
 
 Your reply always wins, as long as the design hasn't merged. Reply `approved
@@ -112,7 +113,7 @@ There's no status issue to watch any more (Factory status, #147, closed on
 2026-12-22). The factory asks on the issue or pull request that needs you and
 adds the red `needs:decision` label, without mentioning you: questions on ideas,
 privacy alerts on the revert pull request, Firebase upgrades on their pull
-request, design picks the judge can't make on the idea, and a reminder issue two weeks before the
+request, design rounds that set a new direction or undo an approved design, on the idea, and a reminder issue two weeks before the
 assignment token expires. An ask still unanswered after a day gets one mention
 from the factory on that item, never more. If work stops moving for four hours, the factory
 leaves a note on that issue or pull request without mentioning you. Its own

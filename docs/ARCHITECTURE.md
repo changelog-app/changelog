@@ -451,8 +451,8 @@ to safe characters + reply link; `canary.device_fail`); next card only once that
 upload contains its closing commit. One `@owner` reminder per card after 24 h without an owner comment. Results stay
 out of decision replies and design feedback.
 `assignment-plan` runs after `decisions`: receipt and assignment share a run. Owner cards elsewhere sit on their
-item too: a privacy revert pings on its revert PR, a Firebase major on its Dependabot PR; a design round only when the
-factory judge can't pick (ADR 0020). Stall notes go on the stalled item, other factory health to the #84
+item too: a privacy revert pings on its revert PR, a Firebase major on its Dependabot PR; a design round only for a new visual
+direction or a reversal (ADR 0020). Stall notes go on the stalled item, other factory health to the #84
 bot log, no @mention (owner 2026-12-22). Labels show status, never authorization
 ([receipt checks](THREAT-MODEL.md#credentials-and-admission)); kickoff names choice + receipt link. Checked
 Data or privacy / Money or billing boxes still require a decision pending #38; high risk alone does not (owner 2026-12-22). Authentication box alone: factory decides (owner 2026-12-22 23:50Z), implementer gets the `implementer_sensitive` model, never batched; plan critic, build critic and trusted checks unchanged. Owner classes
@@ -490,14 +490,17 @@ Guide: [`docs/design/designer.md`](design/designer.md).
 - Factory judge (owner 2026-12-22): owner silent on the newest round → job
   posts `factory-design-judge:v1:<head>` on the PR, dispatches
   `factory-review` with `mode: design` (`actions: write`). Collect verifies
-  bound PR + posted round at head, writes variant PNGs to the fidelity
-  folder, sends idea, owner comments, `flat-addendum.md`, addenda headers.
+  bound PR + posted round at head, renders one `round.png` sheet of every
+  variant (≤1.25 MP: six full PNGs got dropped as oversized, run
+  51500100190), sends idea, owner comments, `flat-addendum.md`, addenda headers.
   Agent posts `Factory design pick (v1)` (Pick, Owner, Why); route keeps a
   well-formed pick or deletes it + `factory-design-judge-failed`. Pick,
   `Owner: no` → receipt `j<pick id>` on the idea (FYI) + finalize relay.
-  `new direction`, `reversal`, pick outside the round, failed or 30 min
-  silent → one ask (`factory-design-ask:v1`, no mention) + `needs:decision`;
-  owner answer drops it. Owner feedback after a factory pick, PR open →
+  `new direction` or `reversal` → one ask (`factory-design-ask:v1`, no
+  mention) + `needs:decision`; owner answer drops it. Pick outside the
+  round, failed or 30 min silent → one more run; again → designer's
+  `recommend` from `round.json`, receipt `d<round comment id>` with its
+  reason (coordinator 2026-12-24). Owner feedback after a factory pick, PR open →
   drops `design:approved`, relays, next round judged again.
 - `design-relay` (checkout-free, `factory-assign`, owner PAT): re-reads
   every input, then assigns Copilot (designer model, brief) or posts
