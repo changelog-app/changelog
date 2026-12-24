@@ -119,7 +119,8 @@ Planner dedupe refuses closed or `shelved` issues; assignment, design and
 recovery skip `shelved`. Revive: `repair plan` finds an open `shelved`
 issue whose latest `reopened` actor is allowlisted, rewrites each earlier
 bot comment as a collapsed "Retired" copy (plan header and markers
-neutralized, `factory-retired:v1`), drops `shelved`, `factory:parked`,
+neutralized, `factory-retired:v1`), removes the assignees the factory set
+(planning skips assigned ideas, #596), drops `shelved`, `factory:parked`,
 `plan:posted`, `decision:made`, `needs:decision`, `factory:plan-failed`
 and design labels (`shelved` last), then recovery plans it in the same pass
 with a fresh retry budget. Other reopen: left shelved. Weekly digest counts

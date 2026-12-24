@@ -393,8 +393,10 @@ native `blocked_by` is open; recovery plans it on the first wake after the
 last blocker closes. Existing plans stay. Plan reviews architecture/simplicity,
 design/accessibility, security/privacy and tests. Inference token stays
 outside the gh-aw agent container. Verifier logs fixed reason codes, never
-rejected text, and deletes its own unverified plan. Max 2 retries per issue
-revision; budget gone → `factory:plan-failed`. Editing the idea's title or body clears the bot's label on the
+rejected text, and deletes its own unverified plan. Security scan flags a plan → never posted (gh-aw
+`continue-on-error: false`; warn mode posted it and skipped `route`, #690 wedged 2 h 46 min); recovery drops any
+unusable plan comment. Both spend a retry. Max 2 retries per issue
+revision; budget gone → `factory:plan-failed` + one note in words. Editing the idea's title or body clears the bot's label on the
 next wake (new revision, new budget; coordinator 2026-12-23); owner-applied label or halt stays.
 Allowlisted author adds a label to retry planning. Prior plan or brief
 blocks replanning, so an old reply cannot authorize a new plan; use a new
