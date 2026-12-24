@@ -152,6 +152,24 @@ A raised capsule, height 44 (`pillHeight`), padding 16 leading, 12 trailing, `pi
 | Last backup | `lastBackupShared` (new) | Info value | "16 Dec, 9:12 PM" | Only when `lastBackupSharedAt` exists |
 | Copy diagnostics | `copyDiagnostics` | None | After copy: trailing "Copied" in `textSecondary` | Disabled until the account service loads. Report fields unchanged; add nothing |
 
+### Erase this iPhone
+
+Keep the confirmation dialog and “Erasing this iPhone” busy line. Show the
+full result in the Data footnote (`erase-phone-result`). Wrap at AX5.
+Announce the result once with VoiceOver. Read the cached role before draining sync.
+
+| Result | Copy |
+| --- | --- |
+| Removed or never registered | Erased from this iPhone. |
+| Removal unconfirmed, partner | Erased from this iPhone. Couldn't confirm it was removed from the shared log, so a feed timer may still appear here. The log's owner can remove you in Settings > Caregivers. That stops sync on all your iPhones. |
+| Removal unconfirmed, owner | Erased from this iPhone. Couldn't confirm it was removed from the shared log, so a feed timer may still appear here. Your partner can leave the log, or you can end sharing from another iPhone signed in as you. Ending sharing stops sync for everyone. |
+| Local failure or interrupted erase on relaunch | Couldn't finish erasing this iPhone. Try again. |
+| Unfinished account deletion | Open Settings > Account to resolve the account deletion request before erasing this iPhone. |
+
+For unknown role, append to the partner warning: “If you own the log, end sharing
+from another iPhone signed in as you. That stops sync for everyone.”
+For practice, replace “shared log” with “practice log”. Retry asks for confirmation again.
+
 ### Sync with caregivers
 
 - **Off** (default, [ADR 0017](../decisions/0017-two-caregiver-sync-supabase.md)): entries stay on this iPhone. No account needed.
@@ -320,6 +338,8 @@ No new colors. The switch reuses existing tokens (section 5). The implementation
 Partner Off reuses #408 Leave copy. Owner Off uses [End sharing](sharing-addendum.md#turning-off).
 
 ## 12. Tests and QA tour
+
+- **`QATour/SharingExitTour.swift`:** check the unconfirmed warning, then relaunch to an empty Timeline. Check wrapping at AX5 and one VoiceOver announcement on device.
 
 - **`QATour/steps/settings.json`:** retake every `settings` and `settings-about` frame (light, dark, ax5). The erase steps show the Data row (`erase-phone`), dialog, result, then the empty Timeline.
 - **New steps:** `light:settings-log-buttons`, `dark:settings-log-buttons`, `ax5:settings-log-buttons`, `light:settings-time-shortcuts`, `dark:settings-time-shortcuts`, `light:settings-sync-off`.

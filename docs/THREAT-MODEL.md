@@ -225,7 +225,18 @@ proof of enforcement.
   log and events until the owner deletes that log or their account. Only the
   owner can list and delete ended logs in the selected scope. A failed request alone never
   proves access ended. Recheck membership under the same account before clearing it.
-  Erase this iPhone affects only this phone, not earlier backups or exports.
+- Erase this iPhone leaves earlier backups and exports intact. Unlike sign-out,
+  [device erase](sync-design.md#erase-this-iphone) proceeds without confirmed
+  device removal. Block late registration, refresh and widget writes. Verify no
+  local session, key, binding, staged token or removal ID remains. A push or
+  widget reload cannot restore the journal. A copied widget key may still work
+  until server revocation.
+- [#652 choice A](https://github.com/changelog-app/changelog/issues/652#issuecomment-8012375052):
+  the erase warning covers legacy push-to-start delivery. An earlier push can
+  show elapsed time before the app runs. Signed-out wake ends unmatched timers,
+  but iOS may never wake the app. [Current delivery](sync-design.md#92-planning-per-event)
+  sends no remote starts, even for retained tokens. Check on two phones with
+  the erased app terminated. The simulator cannot prove APNs delivery.
 
 ## Credentials and admission
 

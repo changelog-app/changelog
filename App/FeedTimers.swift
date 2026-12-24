@@ -259,6 +259,19 @@ enum FeedTimers {
     return orderedIDs.compactMap { timers[$0] }
   }
 
+  static func endUnmatched(in journal: Journal) async {
+    await enqueue {
+      let existing = oldestObservedFirst()
+      guard !existing.isEmpty, let open = try? await journal.openTimerIDs() else { return }
+      for timer in existing {
+        let identifier = timer.attributes.sessionID
+        if let id = UUID(uuidString: identifier), open.contains(id) { continue }
+        await timer.end(nil, dismissalPolicy: .immediate)
+        try? FeedTimerKindCache.remove(for: identifier)
+      }
+    }.value
+  }
+
   static func clear(practice: Bool) async {
     await enqueue {
       TimerVisibilityCache.update(practice: practice) { $0.skipped.removeAll() }

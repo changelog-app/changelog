@@ -11,7 +11,7 @@ struct LiveMembershipClient: MembershipClient {
   private init(expectedID: UUID) { self.expectedID = expectedID }
 
   var userID: UUID? {
-    guard let user = SyncClient.shared?.auth.currentUser,
+    guard !PhoneErase.blocked, let user = SyncClient.shared?.auth.currentUser,
       expectedID == nil || expectedID == user.id,
       user.identities?.contains(where: { $0.userId == user.id && $0.provider == "apple" }) == true
     else { return nil }

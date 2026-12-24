@@ -1,5 +1,17 @@
 import Foundation
 
+extension Journal {
+  /// A background timer wake must not recreate an erased journal.
+  public func openTimerIDs() throws -> Set<UUID> {
+    do {
+      let events = try Self.replay(Data(contentsOf: url)).events
+      return Set(Timeline(events: events, now: now()).openSessions.map(\.id))
+    } catch CocoaError.fileReadNoSuchFile {
+      return []
+    }
+  }
+}
+
 public struct LocalErase: Sendable {
   private let storeURLs: [URL]
 

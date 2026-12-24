@@ -57,7 +57,11 @@ extension SettingsView {
       }
       .disabled(account.caregiverFlow == nil)
       .accessibilityValue(status.spokenValue)
-      .modifier(SharingAnnouncement(status: status, failure: syncSetup.failure, busy: accountBusy))
+      .modifier(
+        SharingAnnouncement(
+          status: status, failure: syncSetup.failure,
+          busy: accountBusy || account.service?.isErasing == true)
+      )
       .accessibilityIdentifier("settingsCaregivers")
 
       if let flow = account.caregiverFlow { syncSwitch(flow) }
