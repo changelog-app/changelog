@@ -735,55 +735,29 @@ Deploy: `.github/workflows/supabase-deploy.yml`
 
 ## 15. Practice trial gate
 
-- Keep `SyncPolicy.realDataEnabled = false` until the [redesign](design/sharing-addendum.md)
-  ships and the owner reports a fresh pass. Earlier trial results don’t qualify.
-- Settings > Caregivers > Start a practice log creates a `practice = true`
-  log and a separate local journal seeded with made-up entries. Real entries
-  never upload during practice. Sign in with Apple, show a one-use code,
-  then scan, sign in and join on the second phone. Choose Add or Archive.
-- Check both Settings rows against Caregivers: “Practice · Shared with Sage · Synced”
-  on Robin’s phone, Robin’s name on Sage’s. Verify pending and failed states.
-  Check “Sync practice entries” Off for both roles on separate setups.
-  Owner Off must stop sync for everyone without deleting the server log.
-- Two-phone checklist (owner): partner starts nursing while this phone is open,
-  locked, swiped closed, in Low Power Mode, in Sleep Focus, offline; switch side;
-  stop on either phone; both stop offline; start nursing and pumping together;
-  undo stop; delete and undo; leave; remove; delete shared log; delete account.
-  Record lag (median, slowest) and misses for Lock Screen, app and widgets.
-- On an iPad, scan a fresh invite with the partner's Apple Account. Confirm
-  the existing name without retyping it. Choose Add or Archive. Check sync
-  both ways and one roster entry for the partner.
-- On another device, scan the owner's own invite with the owner's Apple Account.
-  Relaunch before choosing Add or Archive. Check no upload until the choice,
-  then owner controls with no Leave.
-- Remove the partner once. Check that neither their phone nor their iPad can
-  read new entries or upload. Both keep their local copies. Rejoin on the
-  phone. On the iPad, check “Scan a new invite”, scan and choose again.
-  Interrupt a choice before the first fetch finishes. Relaunch and check
-  the saved choice and Continue. Repeat with changed history and check
-  that both choices return with the new count and dates.
-- Open **Caregivers > Practice journal** on both enrolled phones. Log a practice
-  wet diaper. “Saved on this iPhone” confirms only the local write. Find that
-  new entry on the other phone by type and time. Earlier samples and totals may differ.
-  Use a different Apple Account on each phone: §9.2 sends no push to the
-  author's own devices, so a same-account second device gets no timer and its
-  widget waits for its own refresh or the next app open. Tap **Start practice
-  feed** on one; its footnote says whether that phone started its Lock Screen
-  timer. Lock both. Check that each phone shows one advancing timer. Stop on
-  the other phone, then tap **Undo practice feed stop**.
-  Both phones should show one timer counting from the original start. A feed started
-  from Today uses the private journal and cannot test remote delivery.
-  Keep [#288](https://github.com/changelog-app/changelog/issues/288) open until
-  the owner records the TestFlight build and results from both phones, with
-  synthetic light and dark screenshots of the Lock Screen and Dynamic Island.
-- To check background catch-up, lock the recipient's phone, record a synthetic
-  feed on the other phone and inspect the recipient's widget before opening
-  the app. Silent pushes are best-effort. Low Power Mode can throttle them;
-  after a force quit, expect catch-up on next open rather than a wake.
-- Remove at launch: the Caregivers Practice tray, `PracticeJournalPage` and its
-  save controls, practice seeds and counts, the practice status prefix, the
-  journal and Sync status outage fixtures, and these trial steps. Keep sync
-  status, retry and diagnostics.
+- Keep `SyncPolicy.realDataEnabled = false`. Wait for a TestFlight build with
+  **Start demo**, then run the [owner's two-phone trial](OWNER-SETUP.md#demo-mode-trial).
+  Results from the old Practice journal do not qualify.
+- Check pending and failed sync in Settings and Caregivers. Cancel a replace
+  prompt, then try an expired invite. Both must keep the local samples.
+  On a separate run, check that owner Off stops sync for everyone without
+  deleting the server log. Check partner Leave and owner removal separately;
+  those actions must not stand in for End demo.
+- Check that a removed partner cannot fetch or upload on either phone or iPad.
+  Both keep local copies. Rejoin with a fresh invite and repeat the replace
+  check. In a separate run with the owner's Apple Account, check that the
+  second device sees owner controls with no Leave.
+- Check widget catch-up before opening the recipient's app. Silent push is
+  best-effort. Low Power Mode can throttle it; after force quit, expect catch-up
+  on next open. Use separate Apple Accounts for the main trial: §9.2 sends
+  no push to the author's other devices.
+- Record the build, median and slowest delay, and misses for the app, widgets
+  and Lock Screen. End the demo offline on one phone. Both phones must retain
+  their real journals and settings; the other phone stays in the demo until
+  ended there. Test account deletion outside Demo.
+- Keep [#288](https://github.com/changelog-app/changelog/issues/288) open until
+  the owner records both phones' results and synthetic light and dark captures
+  of the Lock Screen and Dynamic Island.
 
 ## 16. APNs self-test (spike, kept as a deploy check)
 

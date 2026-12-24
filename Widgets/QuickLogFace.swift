@@ -63,7 +63,7 @@ struct QuickLogFace: View {
   }
 
   private var practice: some View {
-    Text("Practice").font(.caption.weight(.semibold))
+    Text(content.modeLabel).font(.caption.weight(.semibold))
       .padding(.horizontal, 6).frame(height: 18)
       .background(mode == .accented ? Color.primary.opacity(0.16) : palette.chipFill, in: Capsule())
   }
