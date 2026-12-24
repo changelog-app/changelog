@@ -167,6 +167,37 @@ class ReviewTests(unittest.TestCase):
         self.assertIn("```diff\ndiff --git a/App/Quick.swift b/App/Quick.swift\n+ let x = 1\n```", text)
         self.assertNotIn("+ generated", text)
 
+    def test_collect_gives_critic_the_owners_own_decision_after_the_plan(self):
+        # #631 (coordinator 2026-12-24): the critic rejected #626's owner decision three times; it never saw it.
+        pr = {"number": 631, "state": "open", "head": {"sha": HEAD, "repo": {"full_name": "o/r"}},
+              "base": {"ref": "main"}, "body": "Redact Quick log.\n\nFixes #626"}
+        def row(login, at, body, edited=None, n=1):
+            user = {"id": review.BOT_ID} if login is None else {"login": login, "id": 7}
+            return {"user": user, "created_at": at, "updated_at": edited or at, "body": body,
+                    "html_url": f"https://github.com/o/r/issues/626#issuecomment-{n}"}
+        decision = "Owner decision for #631: keep the chosen idle buttons in their usual order."
+        rows = [row(None, "2026-12-23T08:52:34Z", "Factory plan (v1)\nRedact."),
+                row("kivarsha", "2026-12-23T20:38:16Z", decision, n=8007997333),
+                row("someone", "2026-12-23T20:40:00Z", "Owner decision: show the timers."),
+                row("kivarsha", "2026-12-23T20:41:00Z", "Show the timers.", edited="2026-12-23T21:00:00Z"),
+                row("kivarsha", "2026-12-23T20:42:00Z", "Show the timers. Coordinator 2026-12-23.")]
+        def api(path, **_):
+            if path.endswith("/pulls/631"):
+                return pr
+            if "/files" in path:
+                return []
+            return {"title": "t", "body": "b"} if path.endswith("/issues/626") else rows
+        with tempfile.TemporaryDirectory() as directory, \
+                patch.dict(os.environ, GITHUB_REPOSITORY="o/r", PR_NUMBER="631", HEAD_SHA=HEAD,
+                           GITHUB_OUTPUT=str(Path(directory, "out"))), \
+                patch.object(review, "api", side_effect=api), patch.object(review, "screenshot_status", return_value=None):
+            review.collect()
+            text = Path(directory, "out").read_text()
+        owner = text.split("Owner decision on the plan (overrides its options):\n\n", 1)[1]
+        owner = owner.split("\n\nPull request", 1)[0]
+        self.assertEqual(owner, "Owner comment after the plan "
+                                f"(https://github.com/o/r/issues/626#issuecomment-8007997333):\n\n{decision}")
+
     def test_collect_gives_a_batched_pr_every_plan(self):
         # Coordinator 2026-12-16: one Copilot task delivers up to 3 ideas; the critic checks each plan.
         pr = {"number": 5, "state": "open", "head": {"sha": HEAD, "repo": {"full_name": "o/r"}}, "base": {"ref": "main"},
