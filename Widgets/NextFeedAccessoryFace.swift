@@ -162,6 +162,8 @@ struct NextFeedAccessoryFace: View {
         if let period { word(period, size: suffix, weight: .semibold).foregroundStyle(.secondary) }
       case .words(let text):
         word(text, size: suffix + 3, weight: .bold)
+          // Rounded lowercase j draws left of its layout bounds.
+          .padding(.leading, text == "just now" ? 2 : 0)
       }
     }
     .monospacedDigit()
