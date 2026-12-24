@@ -78,6 +78,7 @@ select set_eq('select * from pg_temp.sweep() s where s like ''widget%''',
 select pg_temp.wait('2 hours');
 update devices set last_bg_push_at = now() + interval '1 second' where id = :'tablet';
 select pg_temp.upload(:'log',:'peer',:'partner','bottle');
+select is_empty('select * from pg_temp.sweep() s where s like ''%'' || ' || quote_literal(:'tablet'), 'inside the gap it waits');
 select ok((select bg_dirty from devices where id = :'tablet'), 'a push sent after an entry''s transaction began never covers it');
 update devices set last_bg_push_at = null, bg_dirty = false;
 
@@ -102,7 +103,8 @@ insert into devices(id,log_id,user_id,apns_token,widget_token)
 
 select pg_temp.wait('2 hours');
 select pg_temp.upload(:'log',:'peer',:'tablet','bottle');
-select ok((select bg_dirty from devices where id = :'tablet'), 'a member cannot silence another account''s device');
+select set_eq('select * from pg_temp.sweep()', format('values (%L),(%L),(%L)', 'background ' || :'phone', 'background ' || :'tablet',
+  'background ' || :'partner'), 'a member cannot silence another account''s device');
 select lives_ok(format('select pg_temp.upload(%L,%L,%L,%L)', :'log',:'peer','not a device','bottle'), 'a bad device never blocks an entry');
 
 -- Eight entries, one a minute from each of the first eight minutes, then a quiet hour.
@@ -143,7 +145,23 @@ select is((select count(*) from net.http_request_queue where convert_from(body,'
   1::bigint, 'an entry wakes the sweep at once');
 select pg_temp.sweep();
 select pg_temp.upload(:'log',:'owner',:'phone','bottle');
-select is((select count(*) from net.http_request_queue where convert_from(body,'UTF8')::jsonb = '{"sweep":"dirty"}'),
-  1::bigint, 'a change inside the gap waits for the minute sweep');
+select is_empty('select * from pg_temp.sweep()', 'a change inside the gap sends nothing yet');
+select ok((select bg_dirty from devices where id = :'tablet'), 'and waits for the minute sweep');
+
+-- Marks are private, short-lived and never outlast what they announce.
+select is_empty('select from push_private.marks where taken_by is null or skip_pair is not null', 'a sweep takes every mark and forgets the writer');
+savepoint failed_upload;
+select pg_temp.upload(:'log',:'owner',:'phone','bottle');
+select is((select count(*) from push_private.marks where taken_by is null), 1::bigint, 'one batch leaves one mark');
+rollback to failed_upload;
+select is_empty('select from push_private.marks where taken_by is null', 'a rolled-back upload leaves none');
+delete from devices where id <> :'phone';
+select pg_temp.upload(:'log',:'owner',:'phone','bottle');
+select is_empty('select * from pg_temp.sweep()', 'no recipients, no push');
+select is_empty('select from push_private.marks where taken_by is null', 'and no mark left behind');
+delete from push_jobs;
+select is_empty('select from push_private.marks', 'marks go with their job');
+select ok(not has_table_privilege(who, 'push_private.marks', 'select, insert, update, delete'), who || ' cannot touch marks')
+  from unnest(array['anon','authenticated','service_role']) who;
 select * from finish();
 rollback;

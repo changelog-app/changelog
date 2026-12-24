@@ -68,8 +68,10 @@ insert into events(log_id,line) values (:'log', (:'line'::jsonb || jsonb_build_o
 select put_summary(:'log','{"last_feed_at_ms":1}',1,0);
 reset role;
 select is_empty('select from push_jobs','an entry marks devices and creates no job, even without a working hook');
-select results_eq('select id from devices where bg_dirty and widget_dirty', array[:'phone'::uuid], 'only the other device is marked');
+select results_eq('select bg, count(*) from push_private.marks where taken_by is null group by bg order by bg',
+  'values (false, 1::bigint), (true, 2::bigint)', 'two entries and a summary each leave a waiting mark');
 select push_dirty() as job \gset
+select is_empty(format('select from devices where id = %L and (bg_dirty or widget_dirty)', :'mine'), 'only the other device is marked');
 select is_empty('select * from push_dirty()', 'a second sweep finds nothing left to send');
 select results_eq(format('select device_id,kind from push_deliveries where event_id=%L order by kind',:'job'),
   format('values (%L::uuid,%L::text),(%L::uuid,%L::text)',:'phone','background',:'phone','widget'),
@@ -164,7 +166,8 @@ $$;
 select gen_random_uuid() as fault \gset
 update devices set last_bg_push_at=null, bg_dirty=false where id=:'phone';
 insert into events(log_id,line) values (:'log',(:'line'::jsonb || jsonb_build_object('id',:'fault'))::text);
-select ok(exists(select from events where id=:'fault') and (select bg_dirty from devices where id=:'phone'),
+select ok(exists(select from events where id=:'fault')
+  and exists(select from push_private.marks where log_id=:'log' and bg and taken_by is null),
   'hook exception does not abort the entry or lose its mark');
 select * from finish();
 rollback;

@@ -25,7 +25,7 @@ checked against official docs on 2026-12-15; sources at the end.
 ```
 iPhone A  journal (source of truth) ──upload──▶ Supabase Postgres (events, RLS)
    ▲  Realtime (postgres_changes) ◀──────────────┤
-   │                                             ├─ trigger → device marks → pg_net → Edge Function `push`
+   │                                             ├─ trigger → marks → pg_net → Edge Function `push`
 iPhone B  journal (source of truth) ◀─ Realtime ─┘                         │
    ▲  background / widget pushes ◀── APNs (HTTP/2, ES256) ─────────────────┘
 ```
@@ -473,8 +473,8 @@ Keep the log and events until the owner deletes the log or their account
 
 ### 9.1 Flow
 
-1. Triggers on `events` and `summary` mark devices in the transaction that changes the
-   log (§9.2). If something is due, the hook calls `net.http_post` to
+1. Triggers on `events` and `summary` leave a mark in the transaction that changes the
+   log (§9.2). The hook then calls `net.http_post` to
    `<project_url>/functions/v1/push` with body `{"sweep":"dirty"}`, header
    `x-hook-secret` carrying an HMAC-SHA256 of the action and `x-hook-expiry`
    (Unix seconds, 60-second lifetime). Vault holds the signing key,
@@ -483,7 +483,7 @@ Keep the log and events until the owner deletes the log or their account
    `pg_net` queues in unlogged tables, defaults to a 2 s timeout and documents no
    retries (doc), so step 4 is the safety net.
 2. `push` (`verify_jwt = false`, verifies the signature and expiry using `PUSH_HOOK_SECRET`)
-   turns due marks into one job per device (`push_dirty`), leases each job
+   turns marks into one job per due device (`push_dirty`), leases each job
    (`lease_until = now() + 30 s` where pending and lease expired) and claims each
    delivery (`pending` → `sending`) before sending. Immediately before send, recheck active membership, log, device binding and
    the token from the sweep. Drop stale destinations. Record `last_status` and
@@ -494,8 +494,8 @@ Keep the log and events until the owner deletes the log or their account
    token only if the device still holds the rejected value.
 4. `pg_cron` job `push-sweep`, every minute: if any job or delivery is pending
    with an expired lease and younger than 10 minutes, `net.http_post` body
-   `{"sweep":"pending"}`; if a background or widget refresh is dirty and due
-   (§9.2), body `{"sweep":"dirty"}`; if any `la_sessions` row ended more
+   `{"sweep":"pending"}`; if a mark waits, or a dirty device is due (§9.2), body
+   `{"sweep":"dirty"}`; if any `la_sessions` row ended more
    than 12 h ago with a live channel, `{"sweep":"channels"}` (reserved for
    Live Activities). The pending sweep also runs to prune jobs older than
    1 day; deliveries cascade. No function call while idle.
@@ -503,23 +503,29 @@ Keep the log and events until the owner deletes the log or their account
 
 ### 9.2 Planning per event
 
-Two marks per device, set in the same transaction as the data they announce. Only the
-dirty sweep sends. So a push never beats its data, a batch (a finished session's start
-and stop) is one push, and a mark set during a sweep stays for the next.
+A change inserts one row into `push_private.marks`, in its own transaction, and touches no
+device. So an upload never waits for a registration, removal or erasure. The dirty sweep turns
+rows into device flags (`bg_dirty`, `widget_dirty`) and sends what is due. A push never beats its
+data; a batch (a finished session's start and stop) is one push; a row stored during a sweep
+stays for the next; a busy device makes its whole log wait for the next sweep.
 
 - `events` insert, once per statement → `bg_dirty`. Real entries older than 24 hours mark
   nothing.
 - `summary` insert or update → `widget_dirty`, only if the last feed, last diaper or nursing
   time changed. A widget reads only those. Pumps, notes and republished times mark nothing.
-- Marked: every device with a token of every active member, any account. Skipped: the caller's
+- Flagged: every device with a token of every active member, any account. Skipped: the caller's
   own device named by `x-device-id`. No header (builds through 2489) → nobody skipped, so the
   writer gets a harmless extra wake. Naming another member's device does nothing.
+- The row holds the log, the kind and, until the sweep takes it, a SHA-256 of account and device
+  to skip. It goes with its job after 1 day.
+- `put_summary` locks the log before its summary, the order a log deletion uses.
 - Leave, Remove, End, sign-out and erase take away the device or its active membership.
 
 Limits, for every change, session starts and stops included. The minute sweep sends what waits.
 
 - `widget`: ≥30 s after that device's last one. A burst's rest arrives within about 90 s.
-- `background`: two ≥30 s apart, then one per 30 minutes. Never more than three in any hour.
+- `background`: two ≥30 s apart, then one per 30 minutes. Never more than three in any hour,
+  from the second hour after the 2026-12-24 deploy.
   The app's catch-up then fills in the widget's details.
 
 Budget (Apple docs, checked 2026-12-23): widgets people view often get 40–70
@@ -537,6 +543,7 @@ Remote Live Activities: none since 2026-12-24
 ([#662](https://github.com/changelog-app/changelog/issues/662#issuecomment-8019061330)).
 Entries create no jobs. Per-entry planning left the function; its SQL, the `la_*`
 payloads and tables stay for the cleanup PR. The channel sweep deletes channels opened before.
+Deploy order: database, then function (§14). The older function already handles the dirty sweep.
 
 ### 9.3 APNs requests
 

@@ -180,8 +180,10 @@ proof of enforcement.
   active membership. Sweep and send both recheck. Sign-out and erase finish only
   after the server deletes the device. Local recovery from an unconfirmed account
   deletion is the exception (above): that device can get contentless wakes until its retry.
-- `x-device-id` = random install ID, read during the request, never stored. It only skips a
-  push to the caller's own device; naming another member's device does nothing.
+- `x-device-id` = random install ID. It only skips a push to the caller's own device; naming
+  another member's device does nothing. The private `marks` table holds a SHA-256 of account and
+  device until the next sweep, normally seconds, then clears it. The row goes with its job after
+  1 day. No client role can read the table.
 - No timer is pushed to other devices since 2026-12-24: Apple gets no session,
   caregiver or channel identifiers from new entries. Someone looking at the Lock
   Screen or Dynamic Island of the device that runs the timer may see elapsed time

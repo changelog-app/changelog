@@ -37,17 +37,19 @@ select is((select by_caregiver from events where log_id = :'log' and id = :'boun
           :'pcg'::uuid, 'current caregiver accepted');
 select ok(exists(select from events where log_id = :'log' and id = :'old'), 'old history still syncs');
 reset role;
-update devices set apns_token='ab', bg_dirty=false where id = :'phone';
+select push_dirty();
+update devices set apns_token='ab' where id = :'phone';
 set local role authenticated;
 insert into events(log_id,line) values
   (:'log', (:'line'::jsonb || jsonb_build_object('type','bottle','id',gen_random_uuid(),'at',:ms-86400001))::text);
 reset role;
-select is((select bg_dirty from devices where id = :'phone'), false, 'history older than 24 hours marks nothing');
+select is_empty('select from push_private.marks where taken_by is null', 'history older than 24 hours marks nothing');
 set local role authenticated;
 insert into events(log_id,line) values
   (:'log', (:'line'::jsonb || jsonb_build_object('type','bottle','id',gen_random_uuid(),'at',:ms-86400000))::text);
 reset role;
-select is((select bg_dirty from devices where id = :'phone'), true, 'exactly 24 hours old still counts, regardless of HLC');
+select is((select count(*) from push_private.marks where taken_by is null and bg), 1::bigint, 'exactly 24 hours old still counts, regardless of HLC');
+select push_dirty();
 
 update devices set apns_token=null where id = :'phone';
 insert into push_jobs(event_id,log_id,source_event_id) values (:'root',:'log',:'root');
