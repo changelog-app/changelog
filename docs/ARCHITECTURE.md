@@ -640,14 +640,17 @@ idea (`factory:unblocker`) tracks → held, no re-run (same merge commit), one P
 completed, admission updates the branch once (`update-branch`, expected head) so CI tests the fixed `main`.
 
 Repair: second red CI round → `stop` dispatches gh-aw `factory-diagnose`
-once per PR (build critic model, no tools, threat detection; collect sends
+(build critic model, no tools, threat detection; collect sends
 failed-job log errors, annotations, files they name first (runner path stripped,
 deduped; #313's failing test never reached the prompt) + `project.yml`, diff).
-Verified `Factory diagnosis (v1)` comment (sections take bullets with indented sub-bullets: #427's named fix sat in
-sub-bullets and was deleted; a top-level `- unknown` fix stays rejected, #455) → repair links it in one owner
-`@copilot` round; that head gets no generic nudge. Red round on a later
-head, failed or malformed diagnosis, or none within 30 min → `factory:stalled` + PR
-notice, no @mention. Not when every red run on that head (by run and attempt) started before its unedited repair park
+Verified `Factory diagnosis (v1)` comment (Root cause, Fix, Check; any Markdown inside, `@` only in code: #684's exact
+fix sat in a code block and was deleted; `unknown` counts, it names what the agent lacks and Copilot has the code and
+the failure artifact, #679) → repair links it in one owner `@copilot` round with the failed jobs and artifact; that
+head gets no generic nudge. Failed or malformed diagnosis, or none within 30 min → asked once more, also when it already
+stalled the PR (label drops first, so conflict repair can run). Red round on a later head or a second failed diagnosis →
+`factory:stalled` + PR notice, no @mention. Head whose failed checks are all Xcode compile failures (`** TEST BUILD
+FAILED **`; Copilot can't compile the app on Linux) = no red round, no stall; its first two nudges per PR spend no repair
+round (coordinator 2026-12-24: 4 of 6 red Mac runs on #679 and #684); still conflicting after 3 merge asks → one PR note. Not when every red run on that head (by run and attempt) started before its unedited repair park
 and the diagnosis was asked after the park: same failure, one stop (#602 2026-12-24). Conflicting head (`dirty`, <3 conflict nudges): no diagnosis or stall; conflict
 repair first, merge = new head (coordinator 2026-12-18; #409 stalled on stale red). Bot stall or repair park clears itself (+ one PR note) once the head is green on CI
 finished after the hold: newer green head or green re-run (coordinator 2026-12-18; #313, #366

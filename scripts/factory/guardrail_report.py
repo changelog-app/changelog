@@ -36,6 +36,7 @@ GAP = timedelta(minutes=5)
 SHARDS = ("ci-core", "ci-ios-test", "ci-ios-screens", "ci-ios-timer")
 TESTS = "Build and test simulator"
 FAST_FAIL = re.compile(r"Fast fail: ci-ios-(?:test|screens) failed first; this shard stopped\.")
+UNCOMPILED = re.compile(r"^(?:\S+Z )?\*\* TEST BUILD FAILED \*\*\s*$", re.M)
 SETUP = re.compile(r"Set up job|Run actions/(?:checkout|upload-artifact)@\w+|Require Xcode [\d.]+|Install pinned \w+|"
                    r"Trust the Swift installer signing key|Run swift-actions/setup-swift@\w+|Post .+|Complete job")
 HOST = re.compile(r"runner has received a shutdown signal|lost communication with the server|signal kill before "
@@ -189,6 +190,14 @@ def infra(request, run, log=None):
             return None
         found.append(f"{job['name']} `{step or 'lost runner'}`")
     return ", ".join(found) or None
+
+
+def uncompiled(repo, head, log):
+    """Every failed check on this head is an Xcode compile failure (a fast fail on its sibling aside). Copilot can't
+    compile the app on Linux: #679 and #684 spent both repair rounds on compile errors before a first UI test ran."""
+    broken = [r for r, notes in diagnose.failures(repo, head)
+              if not any(FAST_FAIL.search(str(n.get("message") or "")) for n in notes)]
+    return bool(broken) and all(r["name"] != "ci-core" and UNCOMPILED.search(log(r["id"])) for r in broken)
 
 
 def shared(request, run, ideas):
@@ -533,8 +542,9 @@ def reconcile_red(request, pr, repo, allowed, log=None):
     stalled = f"{STALL}\n#{n} stopped after two red CI rounds. Please review the failed checks."
     notices = [_time(c["created_at"]) for c in owned if (m := stalled_notice(c["body"])) and m[1] == str(n)]
     # Diagnose before stall (coordinator 2026-12-16): round 2 requests one diagnosis per PR; a stall from before
-    # #311 (notice, no request) gets that one diagnosis too. After it, one red round on a later head stalls.
-    ask, phase = diagnose.requested(raw), diagnose.state(raw)
+    # #311 (notice, no request) gets that one diagnosis too. After it, one red round on a later head stalls. A failed
+    # diagnosis is asked once more, also when it already stalled the PR.
+    ask, phase = (None, "none") if diagnose.retriable(raw) else (diagnose.requested(raw), diagnose.state(raw))
     if notices and ask and max(notices) >= ask[1]:
         return
     def current(*, finish=False):
@@ -562,10 +572,12 @@ def reconcile_red(request, pr, repo, allowed, log=None):
         for sha, attempt in keys:
             if len(seen) < 2 and (sha, attempt) not in seen and not record(sha, attempt):
                 return
-        if (len(seen) >= 2 or notices) and not conflicted() and current(finish=True):
+        if (len(seen) >= 2 or notices) and current(finish=True):
+            # Before the conflict check: conflict repair skips a stalled PR, so a conflicting one never moved (#684).
             if any(label["name"] == STALLED for label in request("GET", f"pulls/{n}")["labels"]):
                 request("DELETE", f"issues/{n}/labels/{STALLED.replace(':', '%3A')}", {})
-            diagnose.request(repo, n, head, request)
+            if not conflicted():
+                diagnose.request(repo, n, head, request)
         return
     for sha, attempt in keys:
         if (sha, attempt) not in seen and not record(sha, attempt):

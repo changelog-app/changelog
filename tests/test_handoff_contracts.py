@@ -99,10 +99,11 @@ class HandoffContractTests(unittest.TestCase):
                 .replace("<the failing test or command that proves the fix>", "ci-ios-screens testSyntheticQuickLogDarkAX"))
         self.assertTrue(diagnose.valid(body, HEAD))
         self.assertEqual(diagnose.diagnosis([comment(body)], HEAD), f"https://github.com/{REPO}/pull/7#issuecomment-9")
-        self.assertIn("factory-diagnose-fix", self.repair["diagnosis_fix"]([comment(body)], REPO, 7, HEAD, 17))
+        self.repair["detail"] = lambda *_: ""
         unknown = body.replace("- QuickLogUITests/TodayLayoutEvidence.swift:183: wait for isEnabled.", "- unknown: no log.")
-        self.assertFalse(diagnose.valid(unknown, HEAD))
-        self.assertIsNone(self.repair["diagnosis_fix"]([comment(unknown)], REPO, 7, HEAD, 17))
+        for answer in (body, unknown):  # `unknown` names what the agent lacks; Copilot has the code (#679).
+            self.assertTrue(diagnose.valid(answer, HEAD))
+            self.assertIn("factory-diagnose-fix", self.repair["diagnosis_fix"]([comment(answer)], REPO, 7, HEAD, 17))
 
     def test_qa_judge_idea_grants_whatever_model_the_footer_names(self):
         # #303 (judge run 49703467727, QA run 49699068711): #378 never carded it; #389 failed to re-read its runs.

@@ -92,9 +92,12 @@ bot-log line (#84; #147 until 2026-12-22) named costliest in 3 days (flake). Hel
 red round; `stop` re-runs failed jobs once per head (PR marker). Infra still
 red → one line per head on the open `factory:ci-infra` issue (opened once). Flake still red → normal red round. Second red round → one `factory-diagnose` run
 per PR (read-only gh-aw agent, safe-output comment, threat detection);
-repair links its verified diagnosis in one owner `@copilot` round. Third
-red round on a later head, failed diagnosis or none within 30 min →
-`factory:stalled` (final once newer than the request). Parks and stalls
+repair links its verified diagnosis in one owner `@copilot` round. Failed
+diagnosis or none within 30 min → asked once more, also for a PR it already
+stalled. Third red round on a later head or a second failed diagnosis →
+`factory:stalled` (final once newer than the request). Compile-only red head:
+no round or stall, two nudges per PR outside the repair budget (Copilot can't
+compile the app on Linux; coordinator 2026-12-24, #679/#684). Parks and stalls
 from before #311 get the same one diagnosis: a red repair-parked PR gets
 the request and stays parked until it is ready, then unparks for its
 round; a stall notice without a request drops the label and requests
