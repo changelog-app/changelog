@@ -122,9 +122,9 @@ extension Journal {
         }
       case .correction(let id, let replacement, let observed):
         let kind = try target(id)
-        guard !observed.contains(event.id), kind.map(Timeline.isRoot) != false else {
-          throw JournalError.restoreConflict
-        }
+        guard !observed.contains(event.id), observed.allSatisfy({ !forbiddenTargets.contains($0) }),
+          kind.map(Timeline.isRoot) != false
+        else { throw JournalError.restoreConflict }
         if let replacement { try validateBackupReplacement(replacement, root: records[id]) }
       case .growth(let measurement):
         guard measurement.isValidForRestore else { throw JournalError.restoreConflict }

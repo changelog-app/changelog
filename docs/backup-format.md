@@ -46,8 +46,9 @@ with two exceptions:
   earlier clock on matching records for that entry, including its imported stop.
 
 Restore checks references across the whole backup. A target missing from both
-journals stays held and invisible until it arrives, as in sync. Refuse a backup
-whose follow-up targets a record found only on the destination phone. Keep
+journals stays held and invisible until it arrives, as in sync. Export writes such held
+events too; it is never refused because a referenced entry is missing. Refuse a backup
+whose follow-up targets or `observed` list names a record found only on the destination phone. Keep
 concurrent corrections and overlapping or open sessions from both journals.
 
 Restore uses shared IDs as anchors and puts local events first on timestamp ties.
