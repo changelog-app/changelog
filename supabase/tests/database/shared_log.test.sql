@@ -52,7 +52,7 @@ select results_eq(format('select id, type, at_ms, by_caregiver, hlc_w, hlc_c, cr
                   format('values (%L::uuid, %L::text, 100::bigint, %L::uuid, 101::bigint, 3, %L::uuid, %L::text)',
                          '20000000-0000-4000-8000-000000000001', 'bottle', :'owner_cg', :'owner', :'line'),
                   'trigger projects the envelope, retaining exact line and caller');
-select throws_ok(format('insert into events(log_id,line) values (%L,%L)', :'log', :'line'),
+select throws_ok(format('insert into events(log_id,line) values (%L,%L)', :'log', (:'line'::jsonb || '{"at":99}')::text),
                  '23505', null, 'duplicate event ID rejected in same log');
 -- Use a fresh ID for every invalid envelope so uniqueness cannot cause a false pass.
 select throws_ok(format('insert into events(log_id,line) values (%L,%L)', :'log',

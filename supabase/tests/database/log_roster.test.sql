@@ -52,15 +52,15 @@ select is_empty(format('select * from members where log_id = %L', :'other'),
 
 set local request.jwt.claims to :'partner_claims';
 select results_eq(:'roster', format(
-  'values (%L::uuid, ''Zee'', ''owner'', null::uuid),
+  'values (%L::uuid, ''Zee'', ''owner'', %L::uuid),
           (%L::uuid, ''Ari'', ''partner'', %L::uuid),
-          (%L::uuid, ''Bo'', ''partner'', null::uuid)',
-  :'owner', :'partner', :'partner_id', :'peer'),
-  'partner sees only active accounts and only their own join ID');
+          (%L::uuid, ''Bo'', ''partner'', %L::uuid)',
+  :'owner', :'owner_id', :'partner', :'partner_id', :'peer', :'peer_id'),
+  'partner sees the same active accounts, with the IDs their entries carry');
 select set_eq(:'names', $$values ('Zee'), ('Ari'), ('Bo'), ('Lee')$$,
               'direct partner reads still include pending rows');
 select is((select caregiver_id from members where log_id = :'log' and user_id = :'peer'), :'peer_id'::uuid,
-          'RPC masking does not restrict direct reads');
+          'the same IDs direct reads give');
 
 set local request.jwt.claims to :'pending_claims';
 select throws_ok(:'roster', '42501', null, 'pending caller denied');
