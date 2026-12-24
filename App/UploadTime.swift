@@ -10,7 +10,11 @@ final class UploadTime {
   static let system: Request = { expired in
     let app = UIApplication.shared
     let id = app.beginBackgroundTask(withName: "Shared log upload", expirationHandler: expired)
-    return { if id != .invalid { app.endBackgroundTask(id) } }
+    guard id != .invalid else {
+      expired()
+      return {}
+    }
+    return { app.endBackgroundTask(id) }
   }
 
   private var giveBack: (@MainActor () -> Void)?

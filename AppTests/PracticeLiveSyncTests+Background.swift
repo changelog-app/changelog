@@ -283,6 +283,79 @@
       }
     }
 
+    /// A push gets 23 seconds, a save its own time. One running out must not end the other.
+    @Test func pushOutOfTimeLeavesTheQueuedSaveAlone() async throws {
+      try await withSharedPhone { member, directory, server in
+        let phone = try launch(member, in: directory, server: server)
+        var stalled = false
+        server.beforeMembership = {
+          guard !stalled else { return }
+          stalled = true
+          try? await Task.sleep(for: .seconds(60))
+        }
+        let push = Task { try await phone.wake() }
+        try await wait { stalled }
+        let id = try await phone.save(.wet, in: directory)
+        try await Task.sleep(for: .milliseconds(20))
+        push.cancel()
+        try await wait { phone.time.givenBack == 1 }
+        #expect(phone.time.asked == 1 && server.uploads == [id])
+        await phone.live.stop()
+      }
+    }
+
+    @Test func saveOutOfTimeStopsEvenWithTheAppOpen() async throws {
+      try await withSharedPhone { member, directory, server in
+        let phone = try launch(member, in: directory, server: server)
+        try await phone.open()
+        try await wait { server.callbacks != nil && phone.live.diagnostics?.lastSync != nil }
+        var (hanging, canceled) = (false, false)
+        server.beforeUpload = {
+          hanging = true
+          defer { canceled = Task.isCancelled }
+          try await Task.sleep(for: .seconds(60))
+        }
+        let id = try await phone.save(.wet, in: directory)
+        try await wait { hanging }
+        phone.time.runOut?()
+        try await wait { canceled }
+        server.beforeUpload = nil
+        await phone.live.retry()
+        try await wait { server.uploads == [id] }
+        await phone.live.stop()
+      }
+    }
+
+    @Test func offlineShortcutSaveCountsAsWaitingAtOnce() async throws {
+      try await withSharedPhone { member, directory, server in
+        let phone = try launch(member, in: directory, server: server)
+        try await phone.open()
+        try await wait { phone.live.diagnostics?.lastSync != nil && server.callbacks != nil }
+        #expect(phone.store.aggregateSyncStatus == .synced)
+        var online: CheckedContinuation<Void, Never>?
+        server.beforeMembership = {
+          guard online == nil else { return }
+          await withCheckedContinuation { online = $0 }
+        }
+        server.pageFailure = .offline
+        let id = try await phone.save(.wet, in: directory)
+        try await wait { online != nil }
+        @MainActor func isWaiting() -> Bool {
+          phone.store.pendingSyncCount == 1 && phone.store.syncStatus(for: id) == .waiting
+            && phone.store.aggregateSyncStatus == .waiting
+        }
+        #expect(isWaiting())
+        online?.resume()
+        try await wait { phone.time.givenBack == 1 }
+        #expect(isWaiting() && server.uploads.isEmpty)
+        server.pageFailure = nil
+        try await phone.wake()
+        #expect(server.uploads == [id] && phone.store.pendingSyncCount == 0)
+        #expect(phone.store.aggregateSyncStatus == .synced)
+        await phone.live.stop()
+      }
+    }
+
     @Test func phoneThatDoesNotShareAsksForNoTime() async throws {
       try await SyncPolicy.$realDataOverride.withValue(true) {
         let directory = URL.cachesDirectory.appending(path: UUID().uuidString)

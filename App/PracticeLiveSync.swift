@@ -288,8 +288,9 @@ extension PracticeLiveSync {
   private func reload(_ session: SyncSession, localWrite: CareEvent? = nil) async -> [CareEvent]? {
     do {
       let report = try await session.diagnostics()
-      let state = try await session.snapshot()
+      // Events first: a save in between is then in the snapshot, never lost from both.
       let events = try await session.liveEvents()
+      let state = try await session.snapshot()
       guard current(session), let membership else { return nil }
       if !membership.practice {
         let changed = entries != events || diagnostics == nil
@@ -345,13 +346,9 @@ extension PracticeLiveSync {
       let before = try await session.liveEvents()
       // A silent launch never opened the store: what is on disk was saved before.
       let saved = store?.phase == .unloaded ? Set(before.map(\.id)) : store?.verifiedLiveIDs
-      let result = try await withTaskCancellationHandler {
-        try await session.synchronize(only: member.practice ? [] : saved)
-      } onCancel: {
-        Task { @MainActor in
-          if self.session === session, self.listener == nil { await self.stop() }
-        }
-      }
+      guard current(session), !Task.isCancelled else { return .noData }
+      let result = try await session.synchronize(
+        only: member.practice ? [] : saved, cancelPassOnCancellation: true)
       guard current(session), !Task.isCancelled else { return .noData }
       if result.sharingEnded {
         await finishEndedMembership(session)
