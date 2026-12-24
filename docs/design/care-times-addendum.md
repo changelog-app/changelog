@@ -21,7 +21,7 @@ Keep details under their own value. Never borrow width from the other column.
 | Small and StandBy | 18 | 3 | 3 | 17 |
 | Medium | 32 | 10 | 8 | 24 |
 | Large | 40 | 10 | 8 | 26 |
-| Rectangular | 16 | 5 | 4 | 19 |
+| Rectangular | 16 | 3 | 3 | 19 |
 
 Points at Large text. In the rectangular slot, centre the existing 14 pt feed glyph
 or 15 pt running disc. Keep vibrant rendering. Retire the glyph-free fallback
@@ -36,18 +36,24 @@ requested Dynamic Type size, capped at xxLarge.
 1. Show `45m` or `2h 05m` in full. Only Medium and Large append `ago` or
    `nursing` when the whole phrase fits at full size. Omit the suffix before
    shrinking digits. Keep the running chip even without `nursing`.
-2. Too wide: draw the complete duration, space included, at 78%. One smaller size only
+2. Too wide: draw the complete duration smaller, space included. Home: 78%. Rectangular:
+   the largest size that fits, down to 78%. Never shrink the glyph.
+   Pick from measured widths and draw one layout
    ([#570 factory decision](https://github.com/changelog-app/changelog/issues/570#issuecomment-8037785605)):
-   iOS draws 362 pictures per widget, so each extra layout delays every new entry.
-   Never shrink the glyph.
+   iOS draws 362 pictures per widget, so each layout it has to try delays every new entry.
 3. If hours and minutes still overflow, floor to whole hours at full
    size, then scale as needed. `12h 59m` becomes `12h`, never `13h`.
    Keep minute-only values intact. Never wrap a number, clip or use ellipses.
 
 At 164 pt with 16 pt margins, Small has 66 pt per half and 42 pt for text.
 `2h 21m` fits at 13 pt. `12h 59m` needs the hours-only fallback.
-Rectangular has 55 pt for text in a 160 pt row. The same value fits at
-15 pt, but at xxLarge the scale floor pushes it to `12h`.
+Rectangular has 58 pt for text in a 160 pt row. The same value fits at
+about 15.5 pt, but at xxLarge the scale floor pushes it to `12h`.
+
+A Lock Screen gives rectangular about 147 pt, so 51 pt per value. Under ten hours it
+always shows minutes there, and at 140 pt: about 17 and 16 pt digits. Larger text
+shrinks to the default size's floor, 15 pt, before it drops minutes. From ten hours,
+`12h` is fine.
 
 Under one minute show `just now` (running: `0m`). For a missing event show
 `Not logged`. Use caption text on narrow faces, headline on wider ones.

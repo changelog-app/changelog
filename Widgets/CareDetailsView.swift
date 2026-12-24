@@ -157,7 +157,8 @@ private struct CareHomeFace: View {
     let size = (small ? sizes.small : large ? sizes.large : sizes.medium) * heroScale
     return VStack(alignment: .leading, spacing: Grid.tight) {
       CareTimeValue(
-        date: date, now: now, active: active, size: size, room: width / 2 - inset - trailing,
+        date: date, now: now, active: active, sizes: [size, size * CareTimeFit.smaller],
+        room: width / 2 - inset - trailing,
         statusFont: small ? .caption : .headline, wrapsStatus: small,
         suffix: small ? nil : active ? (timesOnly ? "feed" : "nursing") : "ago",
         suffixColor: palette.textSecondary

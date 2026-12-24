@@ -86,15 +86,24 @@
       let short = now - 45 * 60
       let mixed = times(feed: long, diaper: short)
       let longs = times(feed: long, diaper: long)
+      let widest = times(feed: now - 538 * 60, diaper: now - 538 * 60)
       return VStack(alignment: .leading, spacing: 8) {
         probe(mixed, width: 220, id: "full")
         HStack(spacing: 8) {
-          probe(mixed, width: 180, id: "scaled")
+          probe(mixed, width: 170, id: "scaled")
           probe(mixed, width: 124, id: "hours")
         }
         HStack(spacing: 8) {
           probe(times(feed: short, diaper: long), width: 124, id: "swapped")
           probe(longs, width: 147, id: "native")
+        }
+        HStack(spacing: 8) {
+          probe(widest, width: 147, id: "widest")
+          probe(widest, width: 147, id: "widest-xx").environment(\.dynamicTypeSize, .xxLarge)
+        }
+        HStack(spacing: 8) {
+          probe(widest, width: 140, id: "narrow")
+          probe(widest, width: 140, id: "narrow-xx").environment(\.dynamicTypeSize, .xxLarge)
         }
         HStack(spacing: 8) {
           probe(longs, width: 160, id: "board")

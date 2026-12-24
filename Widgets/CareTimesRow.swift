@@ -14,7 +14,8 @@ struct CareTimesRow<Feed: View, Diaper: View>: View {
   }
 }
 
-/// The one layout a time gets, picked from measured text widths: full size, the smaller size, then whole hours.
+/// The one layout a time gets, picked from measured text widths: the first size that fits the full time, else whole
+/// hours.
 /// iOS draws every minute of the next three hours in light and dark, so each layout SwiftUI has to try slows
 /// every new entry (#570).
 @MainActor
@@ -27,18 +28,17 @@ struct CareTimeFit: Equatable {
   let points: CGFloat
   let showsSuffix: Bool
 
-  init(_ forms: [String], size: CGFloat, room: CGFloat, suffixWidth: CGFloat? = nil) {
-    let full = forms[0]
-    let width = Self.width(full, size)
-    let spare = suffixWidth.map { room - width - Self.suffixGap - $0 } ?? -1
-    showsSuffix = spare >= 0
-    if width <= room {
-      (value, points) = (full, size)
-    } else if forms.count == 1 || Self.width(full, size * Self.smaller) <= room {
-      (value, points) = (full, size * Self.smaller)
-    } else {
-      (value, points) = (forms[1], size)
+  /// `sizes` run from largest to smallest.
+  init(_ forms: [String], sizes: [CGFloat], room: CGFloat, suffixWidth: CGFloat? = nil) {
+    let spare = suffixWidth.map { room - Self.width(forms[0], sizes[0]) - Self.suffixGap - $0 }
+    showsSuffix = (spare ?? -1) >= 0
+    for form in forms {
+      if let size = sizes.first(where: { Self.width(form, $0) <= room }) {
+        (value, points) = (form, size)
+        return
+      }
     }
+    (value, points) = (forms[forms.count - 1], sizes[sizes.count - 1])
   }
 
   /// Bold digits, half-size units and a half-size space, as `CareTimeValue` draws them.
@@ -77,7 +77,7 @@ struct CareTimeValue: View {
   let date: Date?
   let now: Date
   let active: Bool
-  let size: CGFloat
+  let sizes: [CGFloat]
   /// Width left for text in this half.
   let room: CGFloat
   let statusFont: Font
@@ -92,7 +92,7 @@ struct CareTimeValue: View {
       if forms[0] == "just now" {
         status(Text("just now"))
       } else {
-        duration(CareTimeFit(forms, size: size, room: room, suffixWidth: suffixWidth))
+        duration(CareTimeFit(forms, sizes: sizes, room: room, suffixWidth: suffixWidth))
       }
     } else if let date {
       status(Text(date, format: .dateTime.hour().minute()))

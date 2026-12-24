@@ -86,8 +86,11 @@ extension XCTestCase {
     for (id, feed, diaper) in [
       ("full", ["12h59m"], ["45m"]), ("scaled", ["12h59m"], ["45m"]), ("hours", ["12h"], ["45m"]),
       ("swapped", ["45m"], ["12h"]), ("status", ["justnow"], ["notlogged"]),
-      // The board's 160 pt face fits the smaller size. A Lock Screen's content width, about 147 pt, doesn't.
-      ("board", ["12h59m"], ["12h59m"]), ("native", ["12h"], ["12h"]),
+      ("board", ["12h59m"], ["12h59m"]),
+      // A Lock Screen gives about 147 pt: whole hours from ten hours up, minutes always below.
+      ("native", ["12h"], ["12h"]), ("widest", ["8h58m"], ["8h58m"]),
+      ("widest-xx", ["8h58m"], ["8h58m"]), ("narrow", ["8h58m"], ["8h58m"]),
+      ("narrow-xx", ["8h58m"], ["8h58m"]),
       ("hours-xx", ["12h"], ["45m"]),
     ] {
       let face = careTimesElement(app, id)
