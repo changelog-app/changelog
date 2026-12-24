@@ -221,14 +221,15 @@ Owner setup: none (uses O1). blocked_by: 10, 1.
 
 - Registers the APNs token in `devices`; remote-notification background mode;
   background push triggers catch-up and the widget snapshot.
-- `push_jobs` trigger with the `pg_net` hook, `push` function planning and
+- Device marks with the `pg_net` hook, `push` function sweep and
   delivery with leasing, token cleanup, `push-sweep` cron (§9.1, §9.2).
-- 20-minute background limit with `bg_dirty` catch-up.
-- Deno tests: planning per event type, payload builders, replaying a job sends
-  nothing twice; parity with `fixtures/sync/` cases.
-- pgTAP: an event insert creates exactly one job.
+- Background limit with `bg_dirty` catch-up (§9.2).
+- Deno tests: payload builders, replaying a job sends nothing twice.
+- pgTAP: which devices a change marks, and when each push may go.
 
 ## 13. Show the feed timer on both phones' Lock Screens
+
+Superseded 2026-12-23 ([#662](https://github.com/changelog-app/changelog/issues/662)): timers stay on the device that started them.
 
 Owner setup: none (uses O1, O2). blocked_by: 12, #230.
 

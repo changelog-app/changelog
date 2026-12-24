@@ -1,10 +1,12 @@
 """Local Supabase upgrade and two-session tests, starting at 20261219030000."""
 
+from contextlib import contextmanager
 import json
 import os
 import subprocess
 import sys
 import time
+from types import SimpleNamespace
 import unittest
 from urllib.parse import unquote, urlsplit
 from uuid import uuid4
@@ -43,7 +45,24 @@ class InstantJoinTests(unittest.TestCase):
             select membership_status('{cls.log}', true), join_id
                 from membership_for_caregiver('{cls.nonce}', true);
         """)
+        # Push work already waiting: an unplanned job, an open timer channel, a recent push.
+        cls.phone, cls.tablet, cls.timer = uuid4(), uuid4(), uuid4()
+        sql(f"""
+            insert into devices(id, log_id, user_id, apns_token, widget_token, last_bg_push_at) values
+                ('{cls.phone}', '{cls.log}', '{cls.owner}', 'a1', 'b1', now() - interval '5 minutes'),
+                ('{cls.tablet}', '{cls.log}', '{cls.owner}', 'a2', 'b2', now() - interval '5 minutes');
+            insert into push_jobs(event_id, log_id, source_event_id) values ('{cls.timer}', '{cls.log}', '{cls.timer}');
+            insert into la_sessions(log_id, start_id, channel_id, state, started_at_ms)
+                values ('{cls.log}', '{cls.timer}', 'synthetic-channel', 'open', 1);
+        """)
         subprocess.run(UPGRADE, check=True)
+        cls.upgraded = sql(f"""
+            select bool_and(bg_dirty and widget_dirty and previous_bg_push_at = last_bg_push_at) from devices
+                where id in ('{cls.phone}', '{cls.tablet}');
+            select planned from push_jobs where event_id = '{cls.timer}';
+            select state from la_sessions where start_id = '{cls.timer}';
+            select count(*) from push_private.retired_channels where channel_id = 'synthetic-channel';
+        """)
 
     @classmethod
     def invite(cls):
@@ -90,6 +109,114 @@ class InstantJoinTests(unittest.TestCase):
             where code_hash = sha256(convert_to('{code}', 'UTF8'))"""), str(self.first))
         self.assertEqual(sql(f"{signed_in(self.first)} select membership_status('{self.log}', true)"), "active")
         self.assertEqual(sql(f"{signed_in(self.second)} select membership_status('{self.log}', true)"), "removed")
+
+    def test_upgrade_marks_devices_and_ends_timers(self):
+        self.assertEqual(self.upgraded.split(), ["t", "t", "ended", "1"])
+
+    @contextmanager
+    def held(self, work):
+        """Another session did `work` and hasn't committed yet."""
+        with subprocess.Popen(PSQL, stdin=subprocess.PIPE, stdout=subprocess.PIPE, text=True) as session:
+            session.stdin.write(f"begin; {work}\nselect 'held';\n")
+            session.stdin.flush()
+            self.assertTrue(any(line.startswith("held") for line in session.stdout), "work failed")
+            try:
+                yield session
+            finally:
+                session.communicate("commit;\n", timeout=10)
+        self.assertEqual(session.returncode, 0)
+
+    def family(self):
+        """Owner with a phone and a tablet, guest with a phone, one shared log. All pushes rested."""
+        home = SimpleNamespace(**{name: uuid4() for name in ("owner", "guest", "log", "phone", "tablet", "partner")})
+        self.addCleanup(sql, f"delete from auth.users where id in ('{home.owner}', '{home.guest}')")
+        sql(f"""
+            insert into auth.users(id) values ('{home.owner}'), ('{home.guest}');
+            insert into logs(id, owner_id, practice) values ('{home.log}', '{home.owner}', true);
+            insert into members(log_id, user_id, caregiver_id, display_name, role, status) values
+                ('{home.log}', '{home.owner}', gen_random_uuid(), 'A', 'owner', 'active'),
+                ('{home.log}', '{home.guest}', gen_random_uuid(), 'B', 'member', 'active');
+            insert into devices(id, log_id, user_id, apns_token) values ('{home.phone}', '{home.log}', '{home.owner}', 'a1'),
+                ('{home.tablet}', '{home.log}', '{home.owner}', 'a2'), ('{home.partner}', '{home.log}', '{home.guest}', 'a3');
+        """)
+        return home
+
+    def entry(self, home, user):
+        return f"""{signed_in(user)}
+            insert into events(log_id, line) select '{home.log}', jsonb_build_object('v', 2, 'id', gen_random_uuid(),
+                'by', caregiver_id, 'at', 1, 'hlc', '[1,0]'::jsonb, 'type', 'bottle')::text
+                from members where log_id = '{home.log}' and user_id = '{user}'; reset role;"""
+
+    def upload(self, home, user=None):
+        """Fails if it waits for anyone."""
+        sql(f"set lock_timeout = '20ms'; {self.entry(home, user or home.owner)}")
+
+    def swept(self, home):
+        """Devices the sweep reaches, by name."""
+        names = {str(value): name for name, value in vars(home).items()}
+        found = sql(f"""select push_dirty(); select 'to', device_id from push_deliveries
+            join push_jobs using (event_id) where log_id = '{home.log}' and push_jobs.created_at = (
+                select max(created_at) from push_jobs where log_id = '{home.log}');""")
+        return sorted(names[line[3:]] for line in found.splitlines() if line.startswith("to|"))
+
+    def waiting(self, home):
+        return int(sql(f"select count(*) from push_private.marks where log_id = '{home.log}' and taken_by is null"))
+
+    def test_uploads_never_wait_for_each_other_or_a_sweep(self):
+        home = self.family()
+        with self.held(self.entry(home, home.owner)):
+            self.upload(home, home.guest)
+            self.assertEqual(self.swept(home), ["partner", "phone", "tablet"])
+        self.assertEqual(self.waiting(home), 1, "the slower upload keeps its own mark")
+        sql(f"update devices set last_bg_push_at = null where log_id = '{home.log}'")
+        with self.held("select push_dirty();"):
+            self.upload(home)
+        self.assertEqual(self.waiting(home), 1, "an entry stored during a sweep is for the next one")
+
+    def test_upload_while_a_device_registers(self):
+        home = self.family()
+        caregiver = sql(f"select caregiver_id from members where user_id = '{home.owner}'")
+        with self.held(f"""{signed_in(home.owner)}
+                select register_push_device('{home.tablet}', '{home.log}', 'b2', '{caregiver}'); reset role;"""):
+            self.upload(home)
+            self.upload(home, home.guest)
+            self.assertEqual(self.swept(home), [], "a busy device defers the log, not part of it")
+            self.assertEqual(self.waiting(home), 2)
+        self.assertEqual(self.swept(home), ["partner", "phone", "tablet"])
+        self.assertEqual(self.waiting(home), 0)
+
+    def test_upload_while_a_member_is_removed(self):
+        home = self.family()
+        with self.held(f"""{signed_in(home.owner)}
+                delete from members where log_id = '{home.log}' and user_id = '{home.guest}'; reset role;"""):
+            self.upload(home)
+        self.assertEqual(self.swept(home), ["phone", "tablet"])
+
+    def test_upload_while_an_account_is_erased(self):
+        home = self.family()
+        with self.held(f"delete from auth.users where id = '{home.guest}';"):
+            self.upload(home)
+        self.assertEqual(self.swept(home), ["phone", "tablet"])
+
+    def test_log_deletion_survives_a_summary_in_flight(self):
+        home = self.family()
+        sql(f"insert into summary(log_id, last_feed_at_ms, hlc_w, hlc_c) values ('{home.log}', 1, 1, 0)")
+        name = uuid4()
+        # A cascade holds the log before it reaches the summary. Stop it there.
+        with self.held(f"select from logs where id = '{home.log}' for update;") as deletion:
+            query = f"""set application_name = '{name}'; {signed_in(home.owner)}
+                select put_summary('{home.log}', '{{"last_feed_at_ms":2}}', 2, 0);"""
+            late = subprocess.Popen(PSQL + ["-c", query], stderr=subprocess.PIPE, text=True)
+            deadline = time.monotonic() + 10
+            while sql(f"select count(*) from pg_stat_activity where application_name = '{name}' "
+                      "and cardinality(pg_blocking_pids(pid)) > 0") != "1":
+                self.assertLess(time.monotonic(), deadline, "The summary did not reach the log")
+                time.sleep(0.05)
+            deletion.stdin.write(f"delete from logs where id = '{home.log}';\nselect 'deleted';\n")
+            deletion.stdin.flush()
+            self.assertTrue(any(line.startswith("deleted") for line in deletion.stdout), "The deletion failed")
+        self.assertIn("Active member required", late.communicate(timeout=10)[1])
+        self.assertEqual(sql(f"select count(*) from logs where id = '{home.log}'"), "0")
 
 
 if __name__ == "__main__":
