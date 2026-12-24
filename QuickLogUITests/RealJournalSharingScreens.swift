@@ -20,10 +20,9 @@ extension QuickLogScreenshotTests {
   @MainActor
   private func captureRealSharing(_ palette: Palette) throws {
     let prefix = "caregiver-real-\(palette.rawValue)"
-    let flags = ["-qaRealSync", "YES"]
     try captureRealHealth(palette, prefix: prefix)
 
-    let owner = try openCaregivers(palette, role: "owner", extra: flags)
+    let owner = try openCaregivers(palette, role: "owner")
     tapWhenEnabled(owner.buttons["caregiverCreate"])
     let disclosure = element("caregiverUpload", in: owner)
     XCTAssertTrue(disclosure.waitForExistence(timeout: Self.busyTimeout))
@@ -38,7 +37,6 @@ extension QuickLogScreenshotTests {
       .matching(NSPredicate(format: "value BEGINSWITH %@", "Shared with Partner · Synced"))
       .firstMatch
     XCTAssertTrue(status.waitForExistence(timeout: Self.busyTimeout))
-    XCTAssertFalse(owner.buttons["caregiverPracticeJournal"].exists)
     waitForLabel(element("caregiverMemberSelf", in: owner), "Caregiver (You), Owner", in: owner)
     waitForLabel(element("caregiverMemberPeer", in: owner), "Partner, Partner", in: owner)
     add(try captureRow(status, in: owner, name: "\(prefix)-members", palette: palette))
@@ -104,7 +102,7 @@ extension QuickLogScreenshotTests {
   private func openRealHealth(
     _ palette: Palette, state: String, ax5: Bool
   ) throws -> XCUIApplication {
-    var flags = ["-qaRealSync", "YES", "-qaRealSyncHistory", "YES", "-qaSharingStatus", state]
+    var flags = ["-qaRealSyncHistory", "YES", "-qaSharingStatus", state]
     if ax5 {
       flags += [
         "-UIPreferredContentSizeCategoryName",

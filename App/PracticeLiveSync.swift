@@ -32,20 +32,16 @@ final class PracticeLiveSync {
   private let publishKnown: KnownPublisher
   typealias TimerProjection = ([CareEvent], CaregiverFlow.LiveMembership, UUID?) -> Void
   private let reconcileTimers: TimerProjection
-  typealias TimerResult = @MainActor (CareEvent, [CareEvent]) async -> FeedTimers.StartResult?
-  private let timerResult: TimerResult
 
   init(
     publish: @escaping Publisher = { _, _, _ in false },
     publishKnown: @escaping KnownPublisher = { _, _ in false },
     reconcileTimers: @escaping TimerProjection = { _, _, _ in },
-    timerResult: @escaping TimerResult = { _, _ in nil },
     makeTransport: @escaping (SyncScope, UUID) -> (any PracticeListeningTransport)?
   ) {
     self.publish = publish
     self.publishKnown = publishKnown
     self.reconcileTimers = reconcileTimers
-    self.timerResult = timerResult
     self.makeTransport = makeTransport
   }
 
@@ -166,21 +162,18 @@ extension PracticeLiveSync {
     wake?.yield(())
   }
 
-  func appendPractice(_ kind: CareEvent.Kind) async -> String? {
-    guard let session, current(session), !SyncPolicy.realDataEnabled else { return nil }
+  @discardableResult
+  func appendPractice(_ kind: CareEvent.Kind) async -> Bool {
+    guard let session, current(session), !SyncPolicy.realDataEnabled else { return false }
     let event = CareEvent(kind: kind, by: session.caregiverID)
-    do {
-      guard case .saved = try await session.appendPractice(event), current(session) else {
-        return nil
-      }
-      _ = try? await publishWidget(session)
-      await reload(session, localWrite: event)
-      guard current(session) else { return nil }
-      wake?.yield(())
-      return Self.practiceSaveMessage(for: kind, timer: await timerResult(event, entries))
-    } catch {
-      return current(session) ? "Couldn’t verify the practice entry on this iPhone." : nil
+    guard case .saved = try? await session.appendPractice(event), current(session) else {
+      return false
     }
+    _ = try? await publishWidget(session)
+    await reload(session, localWrite: event)
+    guard current(session) else { return false }
+    wake?.yield(())
+    return true
   }
 
   func retry() async {

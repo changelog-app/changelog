@@ -58,12 +58,14 @@ struct RecoveredMembership: Equatable, Decodable {
 
 enum MembershipError: Error { case unavailable, invalidName, invalidInvite, forbidden }
 
-struct EndedPracticeLog: Decodable, Equatable, Identifiable {
+/// A log its owner can only delete: sharing ended, or it's from practice sharing, which is gone.
+struct LeftoverLog: Decodable, Equatable, Identifiable {
   let id: UUID
-  let endedAt: Date
+  let practice: Bool
+  let endedAt: Date?
 
   enum CodingKeys: String, CodingKey {
-    case id
+    case id, practice
     case endedAt = "ended_at"
   }
 }
@@ -79,8 +81,8 @@ protocol MembershipClient: MembershipTransport {
   func inviteMemberName(code: String) async throws -> String?
   func acceptInvite(code: String, displayName: String, caregiverID: UUID) async throws -> UUID
   func roster(logID: UUID) async throws -> [RosterEntry]
-  func endedPracticeLogs() async throws -> [EndedPracticeLog]
-  func deleteEndedPracticeLog(logID: UUID) async throws
+  func leftoverLogs() async throws -> [LeftoverLog]
+  func deleteLeftoverLog(logID: UUID) async throws
   func fetchLines(logID: UUID) async throws -> [String]
 }
 

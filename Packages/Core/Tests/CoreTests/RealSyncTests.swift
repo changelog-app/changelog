@@ -9,20 +9,26 @@
     var uploads: [UUID] { requests.flatMap(\.self) }
     var rows: [SyncRow] = []
     var offline = false
+    var summaryFails = false
     var status = MembershipStatus.owner
 
     func membership(logID: UUID) -> MembershipStatus { status }
     func leave(logID: UUID, joinID: UUID) { status = .none }
     func removeMember(logID: UUID, userID: UUID, joinID: UUID) {}
     func deleteLog(logID: UUID) {}
-    func putSummary(_ summary: SyncSummary, scope: SyncScope) {}
+    func putSummary(_ summary: SyncSummary, scope: SyncScope) throws {
+      if summaryFails { throw SyncFailure.unavailable }
+    }
+    func failSummary(_ value: Bool) { summaryFails = value }
     func disconnect(_ value: Bool) { offline = value }
     func add(_ row: SyncRow) { rows.append(row) }
 
     func upload(_ lines: [String], scope: SyncScope) -> SyncUploadReceipt {
       requests.append(lines.compactMap(Journal.remoteID))
       rows += lines.compactMap { line in
-        Journal.remoteID(line).map { .init(cursor: SyncCursor(createdAt: .now, id: $0), line: line) }
+        Journal.remoteID(line).map {
+          .init(cursor: SyncCursor(createdAt: .now, id: $0), line: line)
+        }
       }
       return SyncUploadReceipt(scope: scope, storedLines: lines, serverTime: nil)
     }
@@ -210,6 +216,9 @@
       }
     }
 
+  }
+
+  extension RealSyncTests {
     @Test func runningTimerUploadsWholeOnlyOnceStopped() async throws {
       try await SyncPolicy.$realDataOverride.withValue(true) {
         try await withJournalFile { url in
@@ -255,6 +264,40 @@
           #expect(await store.uploads.allSatisfy { ![pump, never].contains($0) })
           #expect(try await live.snapshot().pendingCount == 0)
         }
+      }
+    }
+
+    @Test func entryFinishedInAnEarlierLogNeverUploadsHalf() async throws {
+      try await withJournalFile { url in
+        let real = Journal(url: url)
+        let start = CareEvent(
+          date: .now.addingTimeInterval(-120), kind: .nursingStart(side: .left))
+        let stop = CareEvent(
+          date: start.date.addingTimeInterval(60), kind: .nursingStop(startID: start.id),
+          by: UUID())
+        let diaper = CareEvent(kind: .diaper(.wet))
+        for event in [start, stop, diaper] { try await real.append(event) }
+        try await complete(real)
+        let live = try session(real)
+        try await live.synchronize()
+        #expect(await store.requests == [[diaper.id]])
+        #expect(try await live.diagnostics().localOnlyCount == 1)
+      }
+    }
+
+    @Test func knownTimesWaitForOurOwnSummary() async throws {
+      try await withJournalFile { url in
+        let real = Journal(url: url)
+        try await complete(real)
+        let live = try session(real)
+        try await real.append(CareEvent(kind: .bottle(amount: nil), by: join))
+        await store.failSummary(true)
+        try await live.synchronize()
+        #expect(await store.requests.count == 1)
+        #expect(try await live.knownTimes() == nil)
+        await store.failSummary(false)
+        try await live.synchronize()
+        #expect(try await live.knownTimes()?.lastFeedStart != nil)
       }
     }
 

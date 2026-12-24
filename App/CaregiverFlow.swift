@@ -9,7 +9,7 @@ final class CaregiverFlow {
     case join(String?)
     case choice(JoinSummary)
     case resuming(JoinChoice)
-    case joined(count: Int, conflicts: Int?)
+    case joined(conflicts: Int?)
   }
 
   let account: any AccountService
@@ -285,14 +285,14 @@ extension CaregiverFlow {
     } else {
       eligibleMembership = nil
     }
-    if !value.completed, let choice = value.choice {
+    if value.completed {
+      page = .joined(conflicts: receipt?.conflictCount)
+    } else if let choice = value.choice {
       page = .resuming(choice)
     } else {
       let summary = try await journal.joinSummary()
       try check(scope)
-      page =
-        value.completed
-        ? .joined(count: summary.count, conflicts: receipt?.conflictCount) : .choice(summary)
+      page = .choice(summary)
     }
   }
 

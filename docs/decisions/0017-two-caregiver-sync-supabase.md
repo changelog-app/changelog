@@ -41,6 +41,14 @@ relay. "Saved" still means saved on this iPhone. Sync is off by default, and rea
 entries upload only after the owner reports the trial passed. Design:
 [`docs/sync-design.md`](../sync-design.md).
 
+## Amendment: real entries, 2026-12-23
+
+[#525](https://github.com/changelog-app/changelog/issues/525) scope: turn sharing on for real entries, with no further practice
+round. Replaces the trial gate above. Sync stays off on each device until
+someone creates or joins a log there. Demo mode has no sharing. Practice sharing
+leaves the app: never promote its enrollment or upload its samples. The owner can
+delete a leftover practice log from the server.
+
 ## Amendment: finished entries only, 2026-12-23
 
 [#662 scope](https://github.com/changelog-app/changelog/issues/662#issuecomment-8019061330): a running timer stays on the device

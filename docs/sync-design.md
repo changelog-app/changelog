@@ -1,7 +1,8 @@
 # Two-caregiver sync: design
 
-Status: decided 2026-12-15 (owner), amended 2026-12-20 for invites and
-[2026-12-21 for sharing setup](https://github.com/changelog-app/changelog/issues/79#issuecomment-7905398900).
+Status: decided 2026-12-15 (owner), amended 2026-12-20 for invites,
+[2026-12-21 for sharing setup](https://github.com/changelog-app/changelog/issues/79#issuecomment-7905398900)
+and 2026-12-23 for real entries ([#525](https://github.com/changelog-app/changelog/issues/525)).
 Synthetic examples only ("Partner", "Caregiver 1"). Bundle ID
 `com.kivarsha.changelog`. iOS 27 deployment target. Facts marked (doc) were
 checked against official docs on 2026-12-15; sources at the end.
@@ -17,7 +18,8 @@ checked against official docs on 2026-12-15; sources at the end.
 | Server deploys | Automatic after merge to `main`; no reviewer gate; post-merge privacy scan stays |
 | Invites | Sign in with Apple. A valid QR grants immediate access. Each extra device needs a fresh code; the same account keeps its caregiver identity. |
 | Local entries at join | Show count and date range on each joining device. Add merges by ID; Archive keeps them on that device for export. |
-| Start | Groundwork now; two-phone trial with made-up entries before any real entry leaves a phone |
+| Start | Real entries on, no further practice round (owner 2026-12-23, [#525](https://github.com/changelog-app/changelog/issues/525)). Off on each device until someone turns it on there |
+| Demo and practice | Demo mode has no sharing. Practice sharing is gone from the app (owner 2026-12-23, [#525](https://github.com/changelog-app/changelog/issues/525)) |
 | Pumping | Nursing and pumping may run at the same time; at most one of each per log in normal use (`docs/design/pump-addendum.md`) |
 
 ## 1. Architecture
@@ -33,8 +35,7 @@ iPhone B  journal (source of truth) ◀─ Realtime ─┘                      
 - Every phone keeps the full journal. The server is a relay and a replica, never
   the source of truth. "Saved" means saved on this iPhone (unchanged rule).
 - Core stays framework-free. Supabase SDK lives in the App target only.
-- Sync is off by default. Keep real-data sharing compiled off until the redesign
-  ships and the owner passes the practice trial again (section 15).
+- Sync is off by default. A device shares only after Create or Join on it (section 15).
 
 ## 2. Event format v2
 
@@ -232,14 +233,16 @@ legacy `null` shows no attribution. "By" means who logged it.
   owner device. Require a completed receipt for this enrollment before upload.
   Continue resumes the saved choice. Recheck count and dates before the first
   receipt and until Archive moves the file. Ask again on change.
-  Add merges by event ID. Earlier practice samples stay local. Archive keeps
-  a copy for export on this iPhone, outside the timeline and upload source.
+  Add merges by event ID. Archive keeps a copy for export on this iPhone,
+  outside the timeline and upload source. Either way the shared log is this
+  phone's log from then on.
   Hide empty archives from export. Later entries stay in the timeline.
 - Create and Add: keep entries removed before sharing local, including their
   corrections and later undo ([#524 choice A](https://github.com/changelog-app/changelog/issues/524#issuecomment-7973166569)).
   Store excluded IDs with the receipt, not the disposable checkpoint.
   Earlier enrollments’ attributed entries stay local unless already on this log.
-  Edits and stops for those local-only entries stay local too.
+  Edits and stops for those local-only entries stay local too. An entry finished or
+  edited under an earlier enrollment stays local as a whole, never half of it.
 - Delete one shared entry: correction with `replacement: null`. Payload remains in
   journals, device backups and the server (`events` is append-only).
 - Leave (non-owner) or remove a caregiver (owner): delete the non-owner’s
@@ -261,6 +264,10 @@ legacy `null` shows no attribution. "By" means who logged it.
   Erase unregisters this phone's device binding, not another phone's tokens.
   Delete the widget key from the shared Keychain group.
 - Delete account: section 11.
+- Practice sharing (gone 2026-12-24): that device opens as not sharing and shows its
+  own entries. Its practice journal stays on the phone, unread and never uploaded, until
+  Erase. The owner deletes the leftover log under Caregivers › Manage sharing. An active
+  shared log never appears there.
 
 ## 6. Schema (Postgres, `public`)
 
@@ -452,6 +459,13 @@ Keep the log and events until the owner deletes the log or their account
   using the last pair on each page as the exclusive lower bound for the next.
   Advance the durable cursor only after verifying the page locally. A live
   insert never advances it. Background push uses the same catch-up when enabled.
+- Upload finished entries only. A running timer stays on the phone that started it: no
+  sync status, not counted as waiting. Stopped: the whole session uploads. An undone stop
+  stays local too; other devices keep the last finished version until the next stop.
+  Deleting a reopened session still uploads.
+- An entry uploads whole or not at all: never split across requests (100 lines at most each).
+  A Realtime insert only wakes a catch-up, so no device shows half a session.
+- Send `x-device-id`, this phone's registered device, with uploads and `put_summary` (§9.2).
 - Batch insert pending `{log_id, line}` records. Read back the stored rows,
   including on duplicate key. Confirm only semantically equal lines. Keep
   same-ID conflicts locally and exclude them from further upload attempts.
@@ -595,15 +609,10 @@ Live Activity payloads (`timestamp` = server now, seconds):
   the kind or caregiver ([recorded choice B](https://github.com/changelog-app/changelog/issues/288#issuecomment-7751060774)).
 - Info.plist: `NSSupportsLiveActivities = YES`.
 - Local start (this phone taps Start, nursing or pumping): app starts the
-  activity in the foreground with `pushType: .token`; uploads the activity token
-  to `activity_tokens` only for an eligible practice nursing session. Pumping
-  uses a local timer and never uploads its activity token. A verified local
-  undo that reopens the session starts a new activity on the undoing phone.
-  Relevance: nursing 100, pumping 50. Practice journal start and undo footnotes
-  show this phone's request result: started, Live Activities off, ActivityKit
-  error code, or none requested.
-- Remote start: none since 2026-12-23 (§9.2). Builds through 2489 still upload
-  `pts_token` and activity tokens; the server sends nothing to them.
+  activity in the foreground with no push token (`pushType: nil`). A verified local
+  undo that reopens the session starts a new activity. Relevance: nursing 100, pumping 50.
+- Remote start: none (§9.2). The app uploads no push-to-start or activity token since
+  2026-12-24. Builds through 2489 still do; the server sends nothing to them.
 - On every launch and merge: end activities whose session is closed, and
   duplicates for the same `sessionID`. `staleDate` = start + 3 h. Max 8 h active
   (doc).
@@ -612,16 +621,22 @@ Live Activity payloads (`timestamp` = server now, seconds):
     [App Group snapshot](decisions/0002-storage.md#widget-snapshot) and calls
     `reloadTimelines` (free while foreground, doc).
   - `WidgetPushHandler` stages WidgetKit’s token. The signed-in app uploads
-    it for its practice device and retries on foreground and background catch-up.
+    it for its enrolled device and retries on foreground and background catch-up.
   - Widget push only reloads (doc). On reload the provider calls the
     `widget-summary` function with header `x-widget-key` (random 32 bytes per
     device, stored in the App Group Keychain; `sha256` registered via
-    `register_widget_key`). Returns only `summary` times for that device's log.
-    Feed details, totals and recent entry kinds stay out of this response.
-    During the trial, use the separate practice snapshot if the request fails
-    or local uploads are pending. No shared refresh token (avoids the refresh race in
-    supabase-swift #703).
-  - Widget shows "Updated 3:05 AM".
+    `register_widget_key`). Returns only `summary` times for that device's log, plus
+    `updated_at_ms`: when the log last got an entry, not when a phone republished its times.
+    Feed details, totals and recent entry kinds stay out of this response. No shared
+    refresh token (avoids the refresh race in supabase-swift #703).
+  - After catch-up the app writes the local snapshot, then the server times it has seen
+    (`shared.json`, [ADR 0002](decisions/0002-storage.md#widget-snapshot)), once its own
+    summary is published. Nothing newer on
+    the server: local snapshot, unchanged. Newer: move only last feed and last diaper.
+    Timers running here never change. The day line stays; the estimate moves with the last
+    feed. Totals hide until the app catches up: never a wrong total.
+  - Request failed or enrollment changed: local snapshot.
+  - With no push, the widget asks again after 150 minutes.
 
 ## 11. Sign in with Apple and account deletion
 
@@ -751,31 +766,20 @@ Deploy: `.github/workflows/supabase-deploy.yml`
   ([owner choice A](https://github.com/changelog-app/changelog/issues/281#issuecomment-7751067566)).
   Upload the inspected IPA only if entitlements and bundled project settings match.
 
-## 15. Practice trial gate
+## 15. Real sharing
 
-- Keep `SyncPolicy.realDataEnabled = false`. Wait for a TestFlight build with
-  **Start demo**, then run the [owner's two-phone trial](OWNER-SETUP.md#demo-mode-trial).
-  Results from the old Practice journal do not qualify.
-- Check pending and failed sync in Settings and Caregivers. Cancel a replace
-  prompt, then try an expired invite. Both must keep the local samples.
-  On a separate run, check that owner Off stops sync for everyone without
-  deleting the server log. Check partner Leave and owner removal separately;
-  those actions must not stand in for End demo.
-- Check that a removed partner cannot fetch or upload on either phone or iPad.
-  Both keep local copies. Rejoin with a fresh invite and repeat the replace
-  check. In a separate run with the owner's Apple Account, check that the
-  second device sees owner controls with no Leave.
-- Check widget catch-up before opening the recipient's app. Silent push is
-  best-effort. Low Power Mode can throttle it; after force quit, expect catch-up
-  on next open. Use separate Apple Accounts for the main trial: §9.2 sends
-  no push to the author's other devices.
-- Record the build, median and slowest delay, and misses for the app, widgets
-  and Lock Screen. End the demo offline on one phone. Both phones must retain
-  their real journals and settings; the other phone stays in the demo until
-  ended there. Test account deletion outside Demo.
-- Keep [#288](https://github.com/changelog-app/changelog/issues/288) open until
-  the owner records both phones' results and synthetic light and dark captures
-  of the Lock Screen and Dynamic Island.
+On since 2026-12-24 ([#525](https://github.com/changelog-app/changelog/issues/525)): `SyncPolicy.realDataEnabled` is true in every build.
+No further practice round.
+
+- Fresh opt-in on each device: Create, or Join plus Add or Archive. Upload needs a completed
+  receipt for this account, log and enrollment.
+- Practice enrollment, receipts and samples never carry over (§5).
+- Practice code underneath stays until its cleanup PR. Tests cover it with `realDataOverride` off.
+- Owner check on two devices: [owner setup](OWNER-SETUP.md#check-sharing-on-two-devices).
+  Silent push is best-effort. Low Power Mode can throttle it; after force quit, expect
+  catch-up on next open.
+- To stop sharing for everyone without a new build: owner Off, or pause the Supabase project.
+  Phones keep logging.
 
 ## 16. APNs self-test (spike, kept as a deploy check)
 
@@ -801,7 +805,7 @@ notice is not proof. A failed check blocks ideas 7–14 pending an owner decisio
 The [production deploy on December 19](https://github.com/changelog-app/changelog/actions/runs/50433299020/job/155611794213)
 passed all seven probes for `com.kivarsha.changelog`, including channel create
 (201), broadcast (200) and delete (204). No device subscribes to the probe
-channel; the two-phone trial in §15 tests delivery.
+channel. Delivery is checked on the owner's devices (§15).
 
 ## 17. Threat model deltas
 

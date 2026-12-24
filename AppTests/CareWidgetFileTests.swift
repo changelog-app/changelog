@@ -45,10 +45,12 @@ final class SnapshotProbe: Sendable {
 struct CareWidgetFileTests {
   private let member = CareWidgetFile.Member(user: UUID(), log: UUID(), join: UUID())
 
-  @Test func eraseDropsBoundSelectionButKeepsIsolatedDemo() throws {
+  @Test(arguments: [true, false])
+  func eraseDropsBoundSelectionButKeepsIsolatedDemo(practice: Bool) throws {
     let container = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
     defer { try? FileManager.default.removeItem(at: container) }
-    _ = try CareWidgetFile.selectMember(member, in: container, normalLaunch: true)
+    _ = try CareWidgetFile.selectMember(
+      member, practice: practice, in: container, normalLaunch: true)
     try CareWidgetFile.erase(in: container)
     #expect(try CareWidgetFile.selection(in: container) == nil)
     try CareWidgetFile.select(.practice, in: container) {}
@@ -98,7 +100,7 @@ struct CareWidgetFileTests {
     #expect(try select(.real, normalLaunch: true))
   }
 
-  @Test func practiceWidgetHoldsFutureCorrectionUntilEligible() throws {
+  @Test(.practiceSync) func practiceWidgetHoldsFutureCorrectionUntilEligible() throws {
     let container = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
     defer { try? FileManager.default.removeItem(at: container) }
     let now = Date(timeIntervalSince1970: 1_767_582_000)
@@ -123,7 +125,7 @@ struct CareWidgetFileTests {
     #expect(try CareWidgetFile.selectedSnapshot(in: container)?.lastDiaper == corrected)
   }
 
-  @Test func onlyMembershipModeReadsPushedTimes() throws {
+  @Test(.practiceSync) func onlyMembershipModeReadsPushedTimes() throws {
     let container = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
     defer { try? FileManager.default.removeItem(at: container) }
     let local = WidgetSnapshot(summary: Summary(events: []), generatedAt: .distantPast)
@@ -296,5 +298,25 @@ struct CareWidgetFileTests {
     #endif
     #expect(
       attributes[.protectionKey] as? FileProtectionType == .completeUntilFirstUserAuthentication)
+  }
+}
+
+extension CareWidgetFileTests {
+  @Test func phoneFromPracticeSharingShowsItsOwnEntries() throws {
+    let container = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
+    defer { try? FileManager.default.removeItem(at: container) }
+    let own = WidgetSnapshot(
+      summary: Summary(events: [CareEvent(kind: .diaper(.wet))]), generatedAt: .now)
+    try CareWidgetFile.write(own, in: container)
+    _ = try CareWidgetFile.writePractice([], for: member, hasPendingUploads: false, in: container)
+    _ = try CareWidgetFile.selectMember(member, in: container, normalLaunch: true)
+    #expect(try CareWidgetFile.selection(in: container) == .init(mode: .real))
+    #expect(try CareWidgetFile.selectedSnapshot(in: container) == own)
+
+    // A background wake drops the old log and account from disk.
+    #expect(try CareWidgetFile.selectForPublication(.real, in: container))
+    let url = container.appending(path: "Library/Application Support/WidgetMode/mode.json")
+    #expect(try !String(contentsOf: url, encoding: .utf8).contains(member.log.uuidString))
+    #expect(try CareWidgetFile.selectedSnapshot(in: container) == own)
   }
 }

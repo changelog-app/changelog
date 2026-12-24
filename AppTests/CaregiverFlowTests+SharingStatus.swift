@@ -34,7 +34,8 @@
       if scenario == .demo {
         try CareWidgetFile.select(.practice, in: directory, reload: {})
       } else {
-        _ = try CareWidgetFile.selectMember(member, in: directory, normalLaunch: true)
+        _ = try CareWidgetFile.selectMember(
+          member, practice: false, in: directory, normalLaunch: true)
       }
       try await checkWidgetBinding(
         flow, scenario: scenario, directory: directory, member: member, file: file)
@@ -58,13 +59,7 @@
           in: directory, normalLaunch: scenario != .demo)
         let selection = try CareWidgetFile.selection(in: directory)
         #expect(selection?.member == (scenario == .owner || scenario == .completed ? member : nil))
-        if scenario == .signedOut || scenario == .disconnecting {
-          #expect(selection?.mode == .real)
-        } else if scenario == .demo {
-          #expect(selection?.mode == .practice)
-        } else {
-          #expect(selection?.mode == .membershipPractice)
-        }
+        #expect(selection?.mode == (scenario == .demo ? .practice : .real))
       }
       #expect(flow.message == nil)
     }
@@ -85,14 +80,14 @@
       staleRoster = true
       await guest.checkMembership()
       let stale = guest.sharingStatus(live: live)
-      #expect(stale.value == "Practice · Last shared with Owner · Offline")
+      #expect(stale.value == "Last shared with Owner · Offline")
 
       staleRoster = false
       failure = .notConnectedToInternet
       let relaunched = exitFlow(user, directory: directory, hub: hub) {}
       await relaunched.refresh()
       #expect(relaunched.liveMembership == guest.liveMembership)
-      #expect(relaunched.sharingStatus(live: live).value == "Practice · Shared log · Offline")
+      #expect(relaunched.sharingStatus(live: live).value == "Shared log · Offline")
       #expect(relaunched.roster == nil)
 
       failure = .timedOut
@@ -102,7 +97,7 @@
       failure = nil
       await relaunched.retrySharing(live: live)
       let recovered = relaunched.sharingStatus(live: live)
-      #expect(recovered.value == "Practice · Shared with Owner · Waiting to sync")
+      #expect(recovered.value == "Shared with Owner · Waiting to sync")
       #expect(relaunched.message == nil)
     }
 
@@ -143,13 +138,13 @@
       await owner.checkMembership()
       let status = owner.sharingStatus(live: live)
       #expect(owner.liveMembership == member)
-      #expect(status.value == "Practice · Checking sharing…")
+      #expect(status.value == "Checking sharing…")
       #expect(status.retry == .membership && status.reportState == .waiting)
       await owner.retrySharing(live: live)
       #expect(owner.sharingStatus(live: live) == status)
       offline = false
       await owner.retrySharing(live: live)
-      #expect(owner.sharingStatus(live: live).value == "Practice · Just you · Waiting to sync")
+      #expect(owner.sharingStatus(live: live).value == "Just you · Waiting to sync")
     }
 
     @Test func signingOutDuringRosterLookupHidesPreviousMembership() async throws {
@@ -168,7 +163,7 @@
       }
       await owner.checkMembership()
       #expect(owner.roster == nil && owner.liveMembership == nil)
-      #expect(owner.sharingStatus(live: live).value == "Practice · Not sharing · Not started")
+      #expect(owner.sharingStatus(live: live).value == "This iPhone only · Sync off")
     }
   }
 
@@ -189,7 +184,7 @@
       #expect(owner.sharingStatus(live: live).retry == .membership)
       probe.status = .success(.owner)
       let callbacks = try #require(probe.callbacks)
-      try await callbacks.subscribed(SyncScope(accountID: member.user, logID: member.log))
+      try await callbacks.subscribed(member.scope)
       try await wait { owner.sharingStatus(live: live).reportState == .synced }
       #expect(owner.membershipFailure == nil && owner.liveMembership == member)
       await live.stop()

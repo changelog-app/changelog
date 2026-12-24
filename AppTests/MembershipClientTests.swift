@@ -11,10 +11,11 @@ import XCTest
       let guestID = UUID()
       hub.seed(logID: log, practice: false, ownerID: ownerID, lines: ["synthetic"])
       let owner = hub.endpoint(userID: ownerID, practice: false)
-      let practiceGuest = hub.endpoint(userID: guestID)
+      let practiceGuest = hub.endpoint(userID: guestID, practice: true)
       let guest = hub.endpoint(userID: guestID, practice: false)
       let invite = try await owner.createInvite(logID: log)
-      let wrongScope = try await hub.endpoint(userID: ownerID).inviteMemberName(code: invite.code)
+      let wrongScope = try await hub.endpoint(userID: ownerID, practice: true)
+        .inviteMemberName(code: invite.code)
       XCTAssertNil(wrongScope)
       let newAccount = try await guest.inviteMemberName(code: invite.code)
       XCTAssertNil(newAccount)
@@ -120,7 +121,7 @@ import XCTest
       }
       await assertDenied(.forbidden) { try await guest.deleteLog(logID: log) }
       await assertDenied(.forbidden) {
-        try await hub.endpoint(userID: ownerID, practice: false).deleteLog(logID: log)
+        try await hub.endpoint(userID: ownerID, practice: true).deleteLog(logID: log)
       }
       await assertDenied(.forbidden) { try await owner.leave(logID: log, joinID: second) }
       let members = try await owner.roster(logID: log)
@@ -155,7 +156,7 @@ import XCTest
       let pending = try await owner.createInvite(logID: log)
       await assertDenied(.forbidden) { try await guest.endSharing(logID: log) }
       await assertDenied(.forbidden) {
-        try await hub.endpoint(userID: ownerID, practice: false).endSharing(logID: log)
+        try await hub.endpoint(userID: ownerID, practice: true).endSharing(logID: log)
       }
       try await owner.endSharing(logID: log)
       try await owner.endSharing(logID: log)
@@ -174,37 +175,36 @@ import XCTest
       await assertDenied(.forbidden) { try await owner.endSharing(logID: log) }
     }
 
-    func testEndedLogDeletionRequiresExactOwnedPracticeLog() async throws {
+    func testOwnerDeletesOnlyEndedOrPracticeLogs() async throws {
       var now = Date(timeIntervalSince1970: 100)
       let hub = InMemoryMembershipHub(now: { now })
       let id = UUID()
       let owner = hub.endpoint(userID: id)
-      let real = hub.endpoint(userID: id, practice: false)
       let partner = hub.endpoint(userID: UUID())
-      let first = try await owner.createLog(displayName: "Owner", caregiverID: UUID())
-      let invite = try await owner.createInvite(logID: first)
+      let practice = try await hub.endpoint(userID: id, practice: true)
+        .createLog(displayName: "Owner", caregiverID: UUID())
+      let ended = try await owner.createLog(displayName: "Owner", caregiverID: UUID())
+      let invite = try await owner.createInvite(logID: ended)
       _ = try await partner.acceptInvite(
         code: invite.code, displayName: "Partner", caregiverID: UUID())
-      try await owner.endSharing(logID: first)
+      try await owner.endSharing(logID: ended)
       now.addTimeInterval(60)
-      let second = try await owner.createLog(displayName: "Owner", caregiverID: UUID())
-      try await owner.endSharing(logID: second)
       let active = try await owner.createLog(displayName: "Owner", caregiverID: UUID())
-      let other = try await real.createLog(displayName: "Owner", caregiverID: UUID())
-      try await real.endSharing(logID: other)
 
-      let visible = try await owner.endedPracticeLogs()
-      let hidden = try await partner.endedPracticeLogs()
-      XCTAssertEqual(visible.map(\.id), [second, first])
+      let visible = try await owner.leftoverLogs()
+      let hidden = try await partner.leftoverLogs()
+      XCTAssertEqual(visible.map(\.id), [practice, ended])
+      XCTAssertEqual(visible.map(\.practice), [true, false])
       XCTAssertTrue(hidden.isEmpty)
-      await assertDenied(.forbidden) { try await partner.deleteEndedPracticeLog(logID: first) }
-      await assertDenied(.forbidden) { try await owner.deleteEndedPracticeLog(logID: active) }
-      await assertDenied(.forbidden) { try await owner.deleteEndedPracticeLog(logID: other) }
-      await assertDenied(.forbidden) { try await real.deleteEndedPracticeLog(logID: other) }
-      try await owner.deleteEndedPracticeLog(logID: first)
-      await assertDenied(.forbidden) { try await owner.deleteEndedPracticeLog(logID: first) }
-      let remaining = try await owner.endedPracticeLogs()
-      XCTAssertEqual(remaining.map(\.id), [second])
+      for log in [practice, ended] {
+        await assertDenied(.forbidden) { try await partner.deleteLeftoverLog(logID: log) }
+      }
+      await assertDenied(.forbidden) { try await owner.deleteLeftoverLog(logID: active) }
+      try await owner.deleteLeftoverLog(logID: ended)
+      try await owner.deleteLeftoverLog(logID: practice)
+      await assertDenied(.forbidden) { try await owner.deleteLeftoverLog(logID: practice) }
+      let remaining = try await owner.leftoverLogs()
+      XCTAssertTrue(remaining.isEmpty)
       let status = try await owner.membership(logID: active)
       XCTAssertEqual(status, .owner)
     }
@@ -223,7 +223,7 @@ import XCTest
       XCTAssertEqual(original?.logID, log)
       let other = try await owner.recoverLog(caregiverID: caregiverID)
       XCTAssertNil(other)
-      let wrongScope = try await hub.endpoint(userID: guestID, practice: false)
+      let wrongScope = try await hub.endpoint(userID: guestID, practice: true)
         .recoverLog(caregiverID: caregiverID)
       XCTAssertNil(wrongScope)
       let newDevice = UUID()

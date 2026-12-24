@@ -2,7 +2,8 @@
 
 **Approved design:** [Round 2, variant 3](https://github.com/changelog-app/changelog/issues/596#issuecomment-7971154775), 2026-12-22.
 Extends [Pebble §§10–11](pebble-spec.md#10-screens) and [sharing](sharing-addendum.md).
-Current trial keeps Today local. This contract applies to the new demo, not yet shipped.
+This contract applies to the new demo, not yet shipped.
+Owner, 2026-12-23 ([#525](https://github.com/changelog-app/changelog/issues/525)): the demo has no sharing. Section C and every shared-demo rule below no longer apply.
 
 ## A. How do I know which journal I’m using?
 
@@ -44,10 +45,9 @@ Keep membership controls separate from exit. Preserve owner Off semantics from [
 Retire the Practice journal page, duplicate save controls, status prefixes and Add/Archive choice.
 Use normal tabs and “Sync” inside the marked mode. Factory records each removal before implementation.
 
-For the next [§15 trial](../sync-design.md#15-practice-trial-gate), check a sample edit both ways,
+For a shared trial, check a sample edit both ways,
 start nursing on one device and stop on the other. Relaunch offline. End on one device first.
 Check the other still shows the demo, then end there. Compare both restored journals and widgets with pre-entry state.
-Keep the real-sync gate closed.
 
 ## D. What appears outside the app?
 

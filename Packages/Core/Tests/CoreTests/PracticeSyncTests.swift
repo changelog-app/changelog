@@ -172,7 +172,7 @@ struct SyncPolicyTests {
     }
   }
 
-  @Test func practiceUploadsOnlyItsOwnJournalAndRealSyncIsBlocked() async throws {
+  @Test(.practiceSync) func practiceUploadsOnlyItsOwnJournalAndRealSyncIsBlocked() async throws {
     try await withJournalFile { url in
       let directory = url.deletingLastPathComponent()
       let real = Journal(url: directory.appendingPathComponent("CareJournal/events.jsonl"))

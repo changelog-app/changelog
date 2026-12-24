@@ -72,9 +72,7 @@
           })
         let flow = makeFlow(live, directory: directory, user: member.user)
         let journal = try flow.selectedJournal()
-        try await journal.finishJoin(
-          logID: member.log, joinID: member.join, choice: .add, summary: journal.joinSummary(),
-          lines: [], scope: member.scope)
+        try await enroll(flow, member)
         flow.eligibleMembership = member
         let snapshots = Mutex<[WidgetSnapshot]>([])
         let publisher = SnapshotPublisher(
@@ -99,7 +97,7 @@
         #expect(store.entries.map(\.id) == [row.cursor.id])
         #expect(projections == 1)
         #expect(snapshots.withLock { $0.map(\.lastDiaperKind) } == [.dirty])
-        #expect(await live.addPracticeEntry() == nil)
+        #expect(await !live.appendPractice(.diaper(.wet)))
         try await checkLocalSaves(store, member: member, directory: directory)
         await live.stop()
       }

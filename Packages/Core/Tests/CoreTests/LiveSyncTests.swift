@@ -150,7 +150,7 @@ extension LiveSyncTests {
     }
   }
 
-  @Test func disabledRealJournalNeverSubmitsPendingBytesToLiveTransport() async throws {
+  @Test(.practiceSync) func disabledRealJournalNeverUploads() async throws {
     try await withJournalFile { url in
       let real = Journal(url: url)
       let privateEntry = CareEvent(kind: .note("Synthetic private entry"), by: SyncSession.youID)

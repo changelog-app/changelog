@@ -3,7 +3,7 @@ import XCTest
 extension QATourTests {
   @MainActor
   func realJournalSharing(at mode: Mode) {
-    let history = ["-qaRealSync", "YES", "-qaRealSyncHistory", "YES"]
+    let history = ["-qaRealSyncHistory", "YES"]
     launchCaregivers(mode, role: "join", extra: history)
     step("caregiver-real-choice", flow: "caregivers") {
       openRealHistoryChoice()
@@ -26,8 +26,6 @@ extension QATourTests {
       XCTAssertTrue(status.waitForExistence(timeout: 15))
       XCTAssertEqual(element("caregiverMemberSelf").label, "Partner (You), Partner")
       XCTAssertEqual(element("caregiverMemberPeer").label, "Owner, Owner")
-      XCTAssertFalse(app.buttons["caregiverPracticeJournal"].exists)
-      XCTAssertFalse(element("caregiverPracticeCount").exists)
       XCTAssertTrue(app.buttons["caregiverLeave"].exists)
     }
     step("caregiver-real-leave", flow: "caregivers") {

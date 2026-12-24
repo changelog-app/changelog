@@ -152,12 +152,12 @@ struct LiveMembershipClient: MembershipClient {
     try await request { try await endpoint($0).deleteLog(logID: logID) }
   }
 
-  func endedPracticeLogs() async throws -> [EndedPracticeLog] {
-    try await request { try await endpoint($0).endedPracticeLogs() }
+  func leftoverLogs() async throws -> [LeftoverLog] {
+    try await request { try await endpoint($0).leftoverLogs() }
   }
 
-  func deleteEndedPracticeLog(logID: UUID) async throws {
-    try await request { try await endpoint($0).deleteEndedPracticeLog(logID: logID) }
+  func deleteLeftoverLog(logID: UUID) async throws {
+    try await request { try await endpoint($0).deleteLeftoverLog(logID: logID) }
   }
 
   func fetchLines(logID: UUID) async throws -> [String] {

@@ -1,21 +1,13 @@
 import Foundation
 
+/// Real entries sync once this phone creates or joins a shared log. Every phone starts off.
 public enum SyncPolicy {
   #if DEBUG
-    @TaskLocal public static var realDataOverride: Bool = false
-
-    public static var realDataEnabled: Bool {
-      #if targetEnvironment(simulator)
-        let defaults = UserDefaults.standard
-        let name = defaults.string(forKey: "qaJournal")
-        if defaults.bool(forKey: "qaRealSync"), name.flatMap(UUID.init(uuidString:)) != nil {
-          return true
-        }
-      #endif
-      return realDataOverride
-    }
+    /// Tests turn this off to cover the practice code that remains until its cleanup.
+    @TaskLocal public static var realDataOverride: Bool = true
+    public static var realDataEnabled: Bool { realDataOverride }
   #else
-    public static let realDataEnabled = false
+    public static let realDataEnabled = true
   #endif
 }
 

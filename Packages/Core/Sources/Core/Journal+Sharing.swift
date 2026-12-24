@@ -98,8 +98,9 @@ extension Journal {
   }
 
   #if DEBUG
-    public func interruptPracticeUpgrade(legacy: Data) throws -> UUID {
-      guard isolatedPractice, try Self.replay(legacy).lines.contains(where: \.legacy) else {
+    public func interruptSharingUpgrade(legacy: Data) throws -> UUID {
+      try requireSharing()
+      guard try Self.replay(legacy).lines.contains(where: \.legacy) else {
         throw JournalError.invalidLocation
       }
       try prepareFile()

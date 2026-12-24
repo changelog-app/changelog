@@ -61,10 +61,17 @@ latest feed start, latest diaper and snapshot generation time. Allow these optio
 - Local day, feed count, bottle volume total, wet count and dirty count; preferred volume unit.
 - Up to five recent nursing, bottle or diaper entries, each with kind and date only.
 - A Boolean identifying synthetic practice data. The in-memory demo shows “Practice”
-  without care data. Enrolled phones show “Practice” with times from their shared
-  practice log or a separate practice snapshot. Pending local uploads take precedence.
-  Never fall back to the real snapshot
+  without care data. Never fall back to the real snapshot
   ([#289 choice A](https://github.com/changelog-app/changelog/issues/289#issuecomment-7751059348)).
+  Practice sharing is gone since 2026-12-24 ([#525](https://github.com/changelog-app/changelog/issues/525)): that phone's
+  widget shows its own entries.
+
+Shared log ([#525](https://github.com/changelog-app/changelog/issues/525), [#662 scope](https://github.com/changelog-app/changelog/issues/662#issuecomment-8019061330)):
+a second App Group file, `shared.json`, holds the account, log and enrollment IDs with the
+last feed, last diaper and change times the server had when this phone last caught up.
+Times only, no new `WidgetSnapshot` field, same protection and backup exclusion. Leaving,
+sign-out and erase delete it. The extension moves the last feed and diaper to newer server
+times in memory. It never changes a timer running on this phone or shows an outdated total.
 
 For app-wide Demo mode, [choice A on #643](https://github.com/changelog-app/changelog/issues/643#issuecomment-8007997341)
 uses “Demo”; the legacy practice label stays “Practice”. The extension checks

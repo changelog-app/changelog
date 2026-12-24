@@ -68,6 +68,15 @@ enum CareWidgetFile {
   }
 
   static func selection(in container: URL? = container) throws -> Selection? {
+    let saved = try savedSelection(in: container)
+    // Practice sharing is gone. That phone's widget shows its own entries again.
+    if SyncPolicy.realDataEnabled, saved?.mode == .membershipPractice {
+      return Selection(mode: .real)
+    }
+    return saved
+  }
+
+  private static func savedSelection(in container: URL?) throws -> Selection? {
     guard let container else { return nil }
     do {
       let data = try Data(contentsOf: modeURL(in: container))
@@ -125,13 +134,13 @@ enum CareWidgetFile {
     return try selectionLock.withLock {
       let previous: Selection?
       do {
-        previous = try Self.selection(in: container)
+        previous = try savedSelection(in: container)
       } catch is DecodingError where normalLaunch {
         previous = nil
       }
       let demo = previous?.mode == .practice || selection.mode == .practice
       if !normalLaunch && (previous == nil || demo) { return false }
-      if let member, previous == Selection(mode: .membershipPractice, member: member) {
+      if let member, previous == Selection(mode: selection.mode, member: member) {
         return false
       }
       guard selection != previous else { return false }
@@ -202,7 +211,7 @@ enum CareWidgetFile {
     guard let container else { throw CocoaError(.fileWriteNoPermission) }
     try selectionLock.withLock {
       do {
-        guard try selection(in: container)?.member != nil else { return }
+        guard try savedSelection(in: container)?.member != nil else { return }
       } catch is DecodingError {
         // An unreadable selection may still contain enrollment identifiers.
       }

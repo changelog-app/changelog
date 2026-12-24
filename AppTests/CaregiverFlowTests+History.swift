@@ -220,6 +220,7 @@
 
     func join() async throws -> CaregiverFlow {
       let guest = launch()
+      try await guest.selectedJournal().append(CareEvent(kind: .bottle(amount: nil)))
       await guest.refresh()
       try await scan(guest)
       return guest
@@ -302,11 +303,11 @@
       try await afterExit()
     }
 
-    func endedPracticeLogs() async throws -> [EndedPracticeLog] {
-      try await base.endedPracticeLogs()
+    func leftoverLogs() async throws -> [LeftoverLog] {
+      try await base.leftoverLogs()
     }
 
-    func deleteEndedPracticeLog(logID: UUID) throws { throw MembershipError.forbidden }
+    func deleteLeftoverLog(logID: UUID) throws { throw MembershipError.forbidden }
     func deleteLog(logID: UUID) throws {
       Issue.record("An exit must not delete the log")
       throw MembershipError.forbidden

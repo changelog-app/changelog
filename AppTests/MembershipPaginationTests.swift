@@ -3,7 +3,7 @@ import Supabase
 import XCTest
 
 final class MembershipPaginationTests: XCTestCase {
-  func testEndedPracticeLookupAndDeleteConstrainBothRequests() async throws {
+  func testLeftoverLookupAndDeleteNeverReachAnActiveSharedLog() async throws {
     let caller = UUID()
     let log = UUID()
     let url = try XCTUnwrap(URL(string: "https://example.invalid/rest/v1"))
@@ -13,24 +13,23 @@ final class MembershipPaginationTests: XCTestCase {
       let query = URLComponents(url: target, resolvingAgainstBaseURL: false)?.queryItems ?? []
       let filters = Dictionary(uniqueKeysWithValues: query.map { ($0.name, $0.value ?? "") })
       XCTAssertEqual(filters["owner_id"], "eq.\(caller.uuidString)")
-      XCTAssertEqual(filters["practice"], "eq.true")
-      XCTAssertEqual(filters["ended_at"], "not.is.null")
-      var row = ["id": log.uuidString]
+      XCTAssertEqual(filters["or"], "(ended_at.not.is.null,practice.is.true)")
+      var row = "{\"id\":\"\(log.uuidString)\""
       if request.httpMethod == "GET" {
-        XCTAssertEqual(filters["select"], "id,ended_at")
-        row["ended_at"] = "2026-12-21T08:30:00.000001+00:00"
+        XCTAssertEqual(filters["select"], "id,practice,ended_at")
+        row += #","practice":true,"ended_at":null"#
       } else {
         XCTAssertEqual(request.httpMethod, "DELETE")
         XCTAssertEqual(filters["id"], "eq.\(log.uuidString)")
       }
       let response = try XCTUnwrap(
         HTTPURLResponse(url: target, statusCode: 200, httpVersion: nil, headerFields: nil))
-      return (try JSONEncoder().encode([row]), response)
+      return (Data("[\(row)}]".utf8), response)
     }
-    let endpoint = PostgrestMembership(database: database, caller: caller, practice: true)
-    let ended = try await endpoint.endedPracticeLogs()
-    XCTAssertEqual(ended.map(\.id), [log])
-    try await endpoint.deleteEndedPracticeLog(logID: log)
+    let endpoint = PostgrestMembership(database: database, caller: caller, practice: false)
+    let logs = try await endpoint.leftoverLogs()
+    XCTAssertEqual(logs, [LeftoverLog(id: log, practice: true, endedAt: nil)])
+    try await endpoint.deleteLeftoverLog(logID: log)
   }
 
   @MainActor
@@ -77,7 +76,7 @@ private actor PageServer {
     var expected = [
       URLQueryItem(name: "select", value: "id,line,logs!inner(practice)"),
       URLQueryItem(name: "log_id", value: "eq.\(logID.uuidString)"),
-      URLQueryItem(name: "logs.practice", value: "eq.true"),
+      URLQueryItem(name: "logs.practice", value: "eq.false"),
       URLQueryItem(name: "order", value: "id.asc.nullslast"),
       URLQueryItem(name: "limit", value: "500"),
     ]

@@ -96,9 +96,7 @@ extension CaregiverFlow {
       if self.isOwner {
         self.page = .owner
       } else {
-        let summary = try await journal.joinSummary()
-        try self.check(scope)
-        self.page = .joined(count: summary.count, conflicts: conflicts)
+        self.page = .joined(conflicts: conflicts)
       }
       try await self.refreshRoster(scope, record)
     }

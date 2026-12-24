@@ -129,7 +129,7 @@ extension WidgetProviderTests {
     }
   }
 
-  @Test(arguments: RefreshRace.allCases)
+  @Test(.practiceSync, arguments: RefreshRace.allCases)
   func requestRechecksEnrollmentAndLocalWritesAfterNetworkWait(race: RefreshRace) async throws {
     let member = CareWidgetFile.Member(user: UUID(), log: UUID(), join: UUID())
     let selected = Mutex<CareWidgetFile.Selection?>(

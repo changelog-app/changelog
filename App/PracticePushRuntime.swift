@@ -147,7 +147,10 @@ final class PracticePushRuntime {
     selectWidget()
     let current = member
     guard flow?.widgetSelectionUnresolved != true else { return }
-    if current == nil { try? clearSnapshot() }
+    if current == nil {
+      try? clearSnapshot()
+      await FeedTimers.clear(practice: true)
+    }
     if current != nil, requestToken { UIApplication.shared.registerForRemoteNotifications() }
     try? await devices.update(
       member: current, token: requestToken ? nil : token, eligible: { self.member })

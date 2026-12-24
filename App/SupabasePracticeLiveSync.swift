@@ -23,7 +23,6 @@ extension PracticeLiveSync {
           times, for: .init(user: member.user, log: member.log, join: member.join))
       },
       reconcileTimers: timers,
-      timerResult: { await FeedTimers.startResult(after: $0, in: $1) },
       makeTransport: { scope, caregiverID in
         #if DEBUG && targetEnvironment(simulator)
           if QAHooks.enabled {
@@ -46,8 +45,9 @@ extension PracticeLiveSync {
 
       init(scope: SyncScope) { self.scope = scope }
 
-      func upload(_ lines: [String], scope: SyncScope) throws -> SyncUploadReceipt {
+      func upload(_ lines: [String], scope: SyncScope) async throws -> SyncUploadReceipt {
         guard self.scope == scope else { throw SyncFailure.unauthorized }
+        if await CaregiverQA.outage { throw SyncFailure.unavailable }
         let stored = try lines.map { line in
           let id = try SyncEventRecord.lineID(line)
           if let existing = rows.first(where: { $0.cursor.id == id }) { return existing.line }
@@ -60,8 +60,11 @@ extension PracticeLiveSync {
         return SyncUploadReceipt(scope: scope, storedLines: stored, serverTime: .now)
       }
 
-      func page(scope: SyncScope, since: Date?, after: SyncCursor?, limit: Int) throws -> SyncPage {
+      func page(
+        scope: SyncScope, since: Date?, after: SyncCursor?, limit: Int
+      ) async throws -> SyncPage {
         guard self.scope == scope else { throw SyncFailure.unauthorized }
+        if await CaregiverQA.outage { throw SyncFailure.unavailable }
         let page = rows.filter { row in
           row.cursor.createdAt >= (since ?? .distantPast) && (after.map { row.cursor > $0 } ?? true)
         }

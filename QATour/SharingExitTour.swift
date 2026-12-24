@@ -21,12 +21,12 @@ extension QATourTests {
   func sharingExits(at mode: Mode) {
     ownerExits(at: mode)
     switchOff(owner: false) {
-      joinPractice(at: mode)
+      joinLog(at: mode)
       XCTAssertTrue(element("caregiverJoined").waitForExistence(timeout: 10))
       press(app.navigationBars["Caregivers"].buttons.firstMatch)
     }
     exerciseDialog(.leave) {
-      self.joinPractice(at: mode)
+      self.joinLog(at: mode)
       XCTAssertTrue(self.element("caregiverJoined").waitForExistence(timeout: 10))
       XCTAssertFalse(self.app.buttons["caregiverDelete"].exists)
       XCTAssertFalse(self.app.buttons["caregiverRemove"].exists)
@@ -45,7 +45,7 @@ extension QATourTests {
       }
     }
     step("caregiver-peer-ended", flow: "caregivers") {
-      joinPractice(at: mode, extra: ["-qaMemberRemoved", "YES"])
+      joinLog(at: mode, extra: ["-qaMemberRemoved", "YES"])
       // Stay foregrounded: no refresh, new event or navigation may drive this transition.
       requireEnded()
     }
@@ -138,7 +138,7 @@ extension QATourTests {
   }
 
   @MainActor
-  private func joinPractice(at mode: Mode, extra: [String] = []) {
+  private func joinLog(at mode: Mode, extra: [String] = []) {
     launchCaregivers(mode, role: "join", extra: extra)
     openCaregivers()
     for id in ["caregiverJoin", "caregiverFakeScan", "caregiverSubmit", "caregiverAdd"] {

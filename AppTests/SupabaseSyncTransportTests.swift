@@ -11,26 +11,16 @@ import XCTest
 final class SupabaseSyncTransportTests: XCTestCase {
   private let scope = SyncFixture.scope
 
-  #if DEBUG
-    func testRealScopeRequiresFlagAndMatchingEnrollment() async throws {
-      let real = SyncScope(accountID: scope.accountID, logID: scope.logID, practice: false)
-      let client = try transport("enabled", scope: real)
-      do {
-        _ = try await client.upload([SyncFixture.line], scope: real)
-        XCTFail("Disabled real transport sent a request")
-      } catch let failure as SyncFailure {
-        XCTAssertEqual(failure, .unauthorized)
-      }
-      try await SyncPolicy.$realDataOverride.withValue(true) {
-        let status = try await client.membership(logID: real.logID)
-        XCTAssertEqual(status, .active)
-        let receipt = try await client.upload([SyncFixture.line], scope: real)
-        XCTAssertEqual(receipt.storedLines, [SyncFixture.line])
-        let page = try await client.page(scope: real, since: nil, after: nil, limit: 500)
-        XCTAssertEqual(page.rows.map(\.line), receipt.storedLines)
-      }
-    }
-  #endif
+  func testPracticeScopeSendsNothing() async throws {
+    let practice = SyncScope(accountID: scope.accountID, logID: scope.logID, practice: true)
+    let client = try transport("enabled", scope: practice)
+    await assertUpload(client, scope: practice, fails: .unauthorized)
+    let real = try transport("enabled")
+    let receipt = try await real.upload([SyncFixture.line], scope: scope)
+    XCTAssertEqual(receipt.storedLines, [SyncFixture.line])
+    let page = try await real.page(scope: scope, since: nil, after: nil, limit: 500)
+    XCTAssertEqual(page.rows.map(\.line), receipt.storedLines)
+  }
 
   func testSuccessfulInsertAndDuplicateResponseBothCompareStoredContent() async throws {
     let root = try FileManager.default.url(
@@ -94,12 +84,7 @@ final class SupabaseSyncTransportTests: XCTestCase {
   }
 
   func testDuplicateWithNoVisibleRowsFailsWithoutRetry() async throws {
-    do {
-      _ = try await transport("missing").upload([SyncFixture.line], scope: scope)
-      XCTFail("Unconfirmed batch acknowledged")
-    } catch let error as SyncFailure {
-      XCTAssertEqual(error, .invalidResponse)
-    }
+    await assertUpload(try transport("missing"), scope: scope, fails: .invalidResponse)
   }
 
   func testRealtimeInsertDecodesOnlyWithinSubscribedLog() throws {
@@ -126,16 +111,11 @@ final class SupabaseSyncTransportTests: XCTestCase {
     await fulfillment(of: [joined], timeout: 1)
   }
 
-  func testOutageAndPracticeGateSendNoEventBytes() async throws {
+  func testOutageAndMissingEnrollmentSendNoEventBytes() async throws {
     for (mode, expected) in [
-      ("outage", SyncFailure.unavailable), ("real", .unauthorized), ("rejoined", .unauthorized),
+      ("outage", SyncFailure.unavailable), ("absent", .unauthorized), ("rejoined", .unauthorized),
     ] {
-      do {
-        _ = try await transport(mode).upload([SyncFixture.line], scope: scope)
-        XCTFail("Unverified practice log accepted")
-      } catch let error as SyncFailure {
-        XCTAssertEqual(error, expected)
-      }
+      await assertUpload(try transport(mode), scope: scope, fails: expected)
     }
   }
 
@@ -163,12 +143,7 @@ final class SupabaseSyncTransportTests: XCTestCase {
 
   func testAuthenticationFailuresDoNotEndSharing() async throws {
     for mode in ["unauthenticated", "forbidden", "permission"] {
-      do {
-        _ = try await transport(mode).upload([SyncFixture.line], scope: scope)
-        XCTFail("Authentication error was ignored")
-      } catch let error as SyncFailure {
-        XCTAssertEqual(error, .authentication)
-      }
+      await assertUpload(try transport(mode), scope: scope, fails: .authentication)
     }
   }
 
@@ -211,6 +186,18 @@ final class SupabaseSyncTransportTests: XCTestCase {
     }
   }
 
+  private func assertUpload(
+    _ client: SupabaseSyncTransport, scope: SyncScope, fails expected: SyncFailure,
+    line: UInt = #line
+  ) async {
+    do {
+      _ = try await client.upload([SyncFixture.line], scope: scope)
+      XCTFail("Upload was accepted", line: line)
+    } catch {
+      XCTAssertEqual(error as? SyncFailure, expected, line: line)
+    }
+  }
+
   private func transport(
     _ mode: String, scope: SyncScope = SyncFixture.scope, device: UUID? = nil
   ) throws -> SupabaseSyncTransport {
@@ -232,7 +219,7 @@ final class SupabaseSyncTransportTests: XCTestCase {
 private final class SyncFixture: URLProtocol {
   static let scope = SyncScope(
     accountID: UUID(uuidString: "00000000-0000-4000-8000-000000000001")!,
-    logID: UUID(uuidString: "00000000-0000-4000-8000-000000000010")!)
+    logID: UUID(uuidString: "00000000-0000-4000-8000-000000000010")!, practice: false)
   static let secondID = UUID(uuidString: "20000000-0000-4000-8000-000000000002")!
   static let caregiverID = UUID(uuidString: "10000000-0000-4000-8000-000000000001")!
   static let batchIDs = (1...4).map { "20000000-0000-4000-8000-00000000000\($0)" }
@@ -288,7 +275,7 @@ private final class SyncFixture: URLProtocol {
     if url.lastPathComponent == "membership_status" {
       let params = try XCTUnwrap(try body() as? [String: Any])
       XCTAssertEqual(params["log_id"] as? String, Self.scope.logID.uuidString)
-      XCTAssertEqual(params["practice"] as? Bool, mode != "enabled")
+      XCTAssertEqual(params["practice"] as? Bool, false)
       if mode == "enabled" { return (200, #""active""#) }
       if mode == "expired" { return (401, "") }
       if mode == "paused" { return (503, "") }
@@ -309,20 +296,19 @@ private final class SyncFixture: URLProtocol {
       XCTAssertEqual(value("log_id"), "eq.\(Self.scope.logID.uuidString)")
       XCTAssertEqual(value("caregiver_id"), "eq.\(Self.caregiverID.uuidString)")
       XCTAssertEqual(value("status"), "eq.active")
-      XCTAssertEqual(value("logs.practice"), mode == "enabled" ? "eq.false" : "eq.true")
-      if mode == "enabled" {
-        return (200, #"[{"caregiver_id":"\#(Self.caregiverID)","logs":{"practice":false}}]"#)
-      }
+      XCTAssertEqual(value("logs.practice"), "eq.false")
       if mode == "outage" { return (500, #"{"message":"An unexpected error occurred"}"#) }
       if mode == "unauthenticated" { return (401, "") }
       if mode == "forbidden" { return (403, "") }
       if mode == "permission" { return (400, #"{"code":"42501","message":"Permission denied"}"#) }
-      if mode == "real" || mode == "rejoined" { return (200, "[]") }
+      if mode == "absent" || mode == "rejoined" { return (200, "[]") }
       return (
-        200, #"[{"caregiver_id":"10000000-0000-4000-8000-000000000001","logs":{"practice":true}}]"#
+        200, #"[{"caregiver_id":"10000000-0000-4000-8000-000000000001","logs":{"practice":false}}]"#
       )
     }
-    guard !["real", "rejoined", "outage"].contains(mode) else { throw URLError(.badServerResponse) }
+    guard !["absent", "rejoined", "outage"].contains(mode) else {
+      throw URLError(.badServerResponse)
+    }
     if mode == "summary" {
       XCTAssertEqual(url.lastPathComponent, "put_summary")
       try verifySummary()

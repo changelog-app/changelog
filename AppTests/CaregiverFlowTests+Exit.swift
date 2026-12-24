@@ -14,7 +14,10 @@
       defer { pair.cleanUp() }
       let owner = pair.owner
       let guest = pair.guest
-      try await join(owner, guest)
+      for phone in [owner, guest] {
+        try await phone.selectedJournal().append(CareEvent(kind: .diaper(.wet)))
+      }
+      try await join(owner, guest, history: 1)
       let ownerBinding = try #require(owner.liveMembership)
       let guestBinding = try #require(guest.liveMembership)
       let target = try #require(owner.roster?.last?.removalTarget)
@@ -102,7 +105,7 @@
 
     func entries() throws -> [Data] {
       try [ownerKey, guestKey].map {
-        let file = root.appending(path: "\($0.uuidString)/MembershipPracticeJournal/events.jsonl")
+        let file = root.appending(path: "\($0.uuidString)/private/events.jsonl")
         return try Data(contentsOf: file)
       }
     }
@@ -163,7 +166,7 @@
       #expect(guest.sharingEnded && guest.liveMembership == nil)
       if path == .end {
         #expect(owner.sharingEnded && owner.liveMembership == nil)
-        #expect(try await ownerClient.endedPracticeLogs().map(\.id) == [ownerBinding.log])
+        #expect(try await ownerClient.leftoverLogs().map(\.id) == [ownerBinding.log])
       } else {
         #expect(owner.liveMembership == ownerBinding)
         #expect(owner.roster?.count == 1 && owner.roster?.first?.isSelf == true)
