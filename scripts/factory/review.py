@@ -29,11 +29,14 @@ STRICT = "<!-- factory-review-strict:v1 -->"
 HELD = re.compile(r"<!-- factory-review-hold:v1:[a-f0-9]{40}:(?:verdicts|failed|size) -->\Z")
 # Sync, server, restore, consent, workflows and factory code (owner 2026-12-24). Lowercased fnmatch, `*` crosses folders.
 APP_CODE = ("app/", "shared/", "widgets/", "packages/", "apptests/", "quickloguitests/")
-SENSITIVE = (".github/*", "scripts/*", "tests/*", "supabase/*", "agents.md", "*/sync/*", "*.entitlements", "*.xcprivacy",
+SENSITIVE = (".github/*", "scripts/*", "tests/*", "supabase/*", "agents.md", "*/sync/*", "sync/*", "*.entitlements", "*.xcprivacy",
              *(f"{root}*{word}*.swift" for root in APP_CODE for word in (
-                 "sync", "sharing", "membership", "invite", "account", "consent", "backup", "restore", "caregiverflow")))
+                 "sync", "sharing", "membership", "invite", "account", "consent", "backup", "restore", "caregiverflow",
+                 "credential", "push")))
 PLAIN_PATH = re.compile(r"[\w./+-]{1,200}")
-CAPTURE_LISTS = ("scripts/screenshot-sets/*",)  # Every UI PR edits these: which screens to capture, no factory code.
+# ci-core recompiles these from their prompts and fails on any difference.
+LOCKS = {f".github/workflows/factory-{name}.lock.yml" for name in ("planner", "review", "diagnose", "qa-judge")}
+EMPTY_BLOB = "e69de29bb2d1d6434b8b29ae775ad8c2e48c5391"
 BINDING_DOCS = ("docs/decisions/*", "docs/sync-design.md", "docs/threat-model.md")
 # Route posts this when the run ends without a usable verdict: admission acts now, not after WAIT (#223).
 FAILED = re.compile(r"<!-- factory-review-failed:v1:([a-f0-9]{40}) -->\Z")
@@ -95,24 +98,26 @@ def verdict(c):
 
 def rounds(comments):
     """[[head, outcome]] per critic request, oldest first: clean, must-fix, failed (declined, malformed, none posted),
-    pending, or late: no answer within WAIT."""
+    pending, or late. An answer counts only within WAIT of its own request; `verify` deletes a later one, and admission
+    keeps one request open at a time, so an answer never lands on another request."""
     found, now = [], datetime.now(timezone.utc)
     for c in comments:
         if not bot(c):
             continue
         if asked := REQUESTED.fullmatch(c["body"]):
-            fresh = now - timestamp(c["created_at"]) < WAIT
-            found.append([asked[1], "pending" if fresh else "late"])
+            start = timestamp(c["created_at"])
+            found.append([asked[1], "pending" if now - start < WAIT else "late", start])
             continue
         gave_up = FAILED.search(c["body"])
         head, outcome = (gave_up[1], "failed") if gave_up else verdict(c) or (None, None)
-        if head:
-            open_ = [r for r in found if r[0] == head and r[1] in ("pending", "late")]
-            if open_:
-                open_[-1][1] = outcome
-            else:
-                found.append([head, outcome])
-    return found
+        mine = [r for r in found if r[0] == head]
+        if head and not mine:
+            found.append([head, outcome, None])  # Answered a request this PR no longer shows.
+        elif head and (waiting := [r for r in mine if r[1] in ("pending", "late") and timestamp(c["created_at"]) - r[2] < WAIT]):
+            waiting[-1][1] = outcome
+        elif head and mine[-1][1] in ("clean", "must-fix") and outcome != "failed":
+            found.append([head, outcome, None])  # A second answer still spends a verdict.
+    return [[head, outcome] for head, outcome, _ in found]
 
 
 def verdicts(comments):
@@ -126,9 +131,9 @@ def strict_part(comments):
 
 
 def spent(comments):
-    """A sensitive PR has used all its verdicts."""
+    """A sensitive PR has used all its verdicts, one still being written included."""
     since = strict_part(comments)
-    return since is not None and len(verdicts(since)) >= MAX_VERDICTS
+    return since is not None and sum(r[1] in ("clean", "must-fix", "pending") for r in rounds(since)) >= MAX_VERDICTS
 
 
 def listed(path, patterns):
@@ -136,28 +141,48 @@ def listed(path, patterns):
 
 
 def sensitive(path):
-    return listed(path, SENSITIVE) and not listed(path, CAPTURE_LISTS)
+    return listed(path, SENSITIVE)
 
 
 def plain_docs(path):
     """Docs that need no verdict: no rule, sync or security text."""
-    return path.startswith("docs/") and not listed(path, BINDING_DOCS)
+    return path.startswith("docs/") and not listed(path, BINDING_DOCS) and not sensitive(path)
+
+
+def names(f):
+    """Both paths of a rename: moving a file out of a sensitive place is a sensitive change."""
+    return f.get("previous_filename") or f["filename"], f["filename"]
+
+
+def protected(f):
+    return any(map(sensitive, names(f)))
+
+
+def summarized(f):
+    """Listed with line counts, never inlined. A sensitive file only when CI rebuilds it."""
+    return all(path in LOCKS for path in names(f)) or not protected(f) and bool(SUMMARIZED.search(f["filename"]))
+
+
+def complete_files(files, count):
+    """GitHub lists at most 3,000 files, and a push between two reads gives a list of another version."""
+    return (type(count) is int and len({f["filename"] for f in files}) == len(files) == count
+            and all(f.get("previous_filename") or f.get("status") not in ("renamed", "copied") for f in files))
 
 
 def requested(comments):
-    """{head: first request time} for every build critic request."""
+    """{head: newest request time} for every build critic request."""
     asked = {}
     for c in comments:
         if bot(c) and (m := REQUESTED.fullmatch(c["body"])):
-            asked.setdefault(m[1], timestamp(c["created_at"]))
+            asked[m[1]] = timestamp(c["created_at"])
     return asked
 
 
 def request(repo, n, head, write):
-    """Marker first: a lost dispatch still starts the fail-open clock."""
-    write(f"repos/{repo}/issues/{n}/comments", "POST", {"body": REQUEST.format(head)})
+    """Marker first: a lost dispatch still starts the clock. The run gets the marker's id, so it knows when it is late."""
+    marker = json.loads(write(f"repos/{repo}/issues/{n}/comments", "POST", {"body": REQUEST.format(head)}))
     write(f"repos/{repo}/{WORKFLOW}/dispatches", "POST", {"ref": "main", "inputs": {
-        "pr_number": str(n), "head_sha": head, "aw_context": json.dumps({
+        "pr_number": str(n), "head_sha": head, "request_id": str(int(marker["id"])), "aw_context": json.dumps({
             "item_type": "pull_request", "event_type": "pull_request", "item_number": str(n), "repo": repo,
             "actor": owner_login(), "trigger_label": "factory-review"})}})
 
@@ -354,18 +379,23 @@ def diff_sections(files):
     """(two fenced chunks, unreviewed paths): whole-file patches, sensitive first, then by rank, within DIFF_CAP, each
     chunk < CHUNK."""
     chunks, total, unreviewed = [[]], 0, []
-    for f in sorted(files, key=lambda f: (not sensitive(f["filename"]), rank(f["filename"]), f["filename"])):
-        path = f["filename"]
-        if SUMMARIZED.search(path):
+    for f in sorted(files, key=lambda f: (not protected(f), rank(f["filename"]), f["filename"])):
+        if summarized(f):
             continue
-        block = f"diff --git a/{path} b/{path}\n{f['patch']}\n" if f.get("patch") is not None else ""
+        old, path = names(f)
+        patch = f.get("patch")
+        if patch is None and f.get("status") == "renamed" and f.get("changes") == 0:
+            patch = f"rename from {old}\nrename to {path}"
+        elif patch is None and f.get("sha") == EMPTY_BLOB:
+            patch = "empty file"
+        block = f"diff --git a/{old} b/{path}\n{patch}\n" if patch else ""
         size = len(block.encode())
         if not block or total + size > DIFF_CAP or size > CHUNK - 1_000:
-            unreviewed.append(path)
+            unreviewed.extend(dict.fromkeys((old, path)))
             continue
         if sum(len(b.encode()) for b in chunks[-1]) + size > CHUNK - 1_000:
             if len(chunks) == 2:
-                unreviewed.append(path)
+                unreviewed.extend(dict.fromkeys((old, path)))
                 continue
             chunks.append([])
         chunks[-1].append(block)
@@ -376,10 +406,11 @@ def diff_sections(files):
 def file_list(files, unreviewed):
     lines = []
     for f in files[:MAX_LISTED]:
-        path = f["filename"]
-        note = (" (generated or binary, not inlined)" if SUMMARIZED.search(path)
+        old, path = names(f)
+        note = (" (generated or binary, not inlined)" if summarized(f)
                 else " (NOT SHOWN: too large or no patch)" if path in unreviewed else "")
-        lines.append(f"- {path} [{f['status']}] +{f['additions']} -{f['deletions']}{note}")
+        source = f" from {old}" if old != path else ""
+        lines.append(f"- {path} [{f['status']}{source}] +{f['additions']} -{f['deletions']}{note}")
     if len(files) > MAX_LISTED:
         lines.append(f"- … {len(files) - MAX_LISTED} more files not listed")
     return "\n".join(lines)
@@ -431,10 +462,15 @@ def collect():
         receipts = [c["body"] for c in rows if bot(c) and c["body"].startswith(("Recorded your choice", "Recorded your answer"))]
         if receipts:
             decisions.append(prefix + receipts[-1].split("\n\n<!--", 1)[0][:2_000])
-        # #631 (coordinator 2026-12-24): the owner's own unedited comments on the idea after its plan decide too.
-        decisions += [f"{prefix}Owner comment after the plan ({c['html_url']}):\n\n" + quoted(c["body"]) for c in rows
-                      if len(plans) == 1 and is_owner(c.get("user") or {}) and c["created_at"] == c["updated_at"]
-                      and c["created_at"] > plans[0]["created_at"] and not COORDINATOR.search(c["body"])]
+        # #631 (coordinator 2026-12-24): the owner's own unedited comments on the idea after its plan decide too, and so
+        # do factory calls made there, by the bot or signed by the coordinator.
+        for c in rows if len(plans) == 1 else ():
+            mine = is_owner(c.get("user") or {})
+            called = (mine or bot(c)) and c["body"].startswith("Decided by factory: ")
+            if (c["created_at"] == c["updated_at"] and c["created_at"] > plans[0]["created_at"]
+                    and (called or mine and not COORDINATOR.search(c["body"]))):
+                decisions.append(f"{prefix}{'Factory decision' if called else 'Owner comment'} after the plan "
+                                 f"({c['html_url']}):\n\n" + quoted(c["body"]))
     root = Path(__file__).resolve().parents[2]  # This checkout of main.
     plan = "\n\n".join(found) or ("No linked plan found. Judge the diff against the pull request description and these "
                                   "repository rules (AGENTS.md on main):\n\n"
@@ -447,6 +483,8 @@ def collect():
                   and (c["body"].startswith("Decided by factory: ") or c["body"].rstrip().endswith(" (from chat)"))]
     decision = "\n\n".join(decisions) or "none"
     files = api(f"repos/{repo}/pulls/{n}/files?per_page=100", paginate=True)
+    if not complete_files(files, pull(repo, n, head)["changed_files"]):
+        raise ValueError("Incomplete changed-file list")
     diffs, unreviewed = diff_sections(files)
     try:
         # One look, no 10-min poll (factory review 2026-12-18: 10 of 14 reviews spent >=10 min in collect). Design-
@@ -514,6 +552,18 @@ def give_up(repo, n, head, why):
     return 1
 
 
+def late(repo, n, head, request_id):
+    """This run answers after WAIT. Its request already counts as failed and may have been asked again."""
+    if not request_id:  # A run started before requests carried an id.
+        return False
+    asked = api(f"repos/{repo}/issues/comments/{int(request_id)}")
+    marker = REQUESTED.fullmatch(asked["body"])
+    if (not bot(asked) or asked.get("issue_url") != f"https://api.github.com/repos/{repo}/issues/{n}"
+            or not marker or marker[1] != head):
+        raise ValueError("Unverified review request")
+    return datetime.now(timezone.utc) - timestamp(asked["created_at"]) >= WAIT
+
+
 def verify():
     repo, n, head = os.environ["GITHUB_REPOSITORY"], int(os.environ["PR_NUMBER"]), os.environ["HEAD_SHA"]
     comment_id = os.environ.get("COMMENT_ID", "")
@@ -521,13 +571,18 @@ def verify():
         raise ValueError("Invalid review input")
     if os.environ.get("MODE") == "design":
         return design.verify_pick(repo, n, head, comment_id)
+    expired = late(repo, n, head, os.environ.get("REQUEST_ID", ""))
     if not re.fullmatch(r"[1-9]\d*", comment_id):
-        return give_up(repo, n, head, "no comment")
+        return 1 if expired else give_up(repo, n, head, "no comment")
     path = f"repos/{repo}/issues/comments/{comment_id}"
     comment = api(path)
     if (not bot(comment) or comment.get("issue_url") != f"https://api.github.com/repos/{repo}/issues/{n}"
             or not SHA.fullmatch(head)):
         raise ValueError("Unverified review comment")
+    if expired:  # No failed marker: it could close the request that replaced this one.
+        run("api", "--method", "DELETE", path)
+        print("Build critic: later than 30 minutes, deleted.", file=sys.stderr)
+        return 1
     if valid(comment["body"], head):
         if os.environ.get("PARTIAL") == "true":
             pull(repo, n, head)

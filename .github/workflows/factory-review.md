@@ -8,6 +8,10 @@ on:
       head_sha:
         type: string
         required: true
+      # Comment id of admission's request marker: a run that ends more than 30 min after it deletes its own answer.
+      request_id:
+        type: string
+        required: false
       # `design` = factory judge for a designer round (owner 2026-12-22, ADR 0020); collect verifies the round.
       mode:
         type: choice
@@ -127,6 +131,7 @@ jobs:
           PR_NUMBER: ${{ inputs.pr_number }}
           HEAD_SHA: ${{ inputs.head_sha }}
           MODE: ${{ inputs.mode }}
+          REQUEST_ID: ${{ inputs.request_id }}
         run: python3 -m scripts.factory.review verify
       # Actions-token dispatched runs emit no workflow_run: wake the controller once per review (#213 stall).
       - name: Wake the controller

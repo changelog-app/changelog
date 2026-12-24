@@ -1,4 +1,5 @@
 import contextlib
+from datetime import datetime, timedelta, timezone
 import io
 import json
 import os
@@ -116,7 +117,7 @@ class ReviewTests(unittest.TestCase):
     def test_collect_gives_critic_plan_description_files_and_diff(self):
         # #206: screenshots claimed in the description failed plan criteria; critic must see the claim.
         # #223: 40 KB cap hid most of the PR; critic said the artifact was missing though CI had it.
-        pr = {"number": 5, "state": "open", "head": {"sha": HEAD, "repo": {"full_name": "o/r"}}, "base": {"ref": "main"},
+        pr = {"number": 5, "state": "open", "head": {"sha": HEAD, "repo": {"full_name": "o/r"}}, "base": {"ref": "main"}, "changed_files": 2,
               "body": "Fixes #4\n\n![dark](shot.png)" + "x" * 9_000}
         plan = {"user": {"id": review.BOT_ID}, "created_at": "t", "updated_at": "t", "body": "Factory plan (v1)\nShow dark mode."}
         files = [{"filename": "App/Quick.swift", "status": "modified", "additions": 3, "deletions": 1, "patch": "+ let x = 1"},
@@ -170,7 +171,7 @@ class ReviewTests(unittest.TestCase):
     def test_collect_gives_critic_the_owners_own_decision_after_the_plan(self):
         # #631 (coordinator 2026-12-24): the critic rejected #626's owner decision three times; it never saw it.
         pr = {"number": 631, "state": "open", "head": {"sha": HEAD, "repo": {"full_name": "o/r"}},
-              "base": {"ref": "main"}, "body": "Redact Quick log.\n\nFixes #626"}
+              "base": {"ref": "main"}, "changed_files": 0, "body": "Redact Quick log.\n\nFixes #626"}
         def row(login, at, body, edited=None, n=1):
             user = {"id": review.BOT_ID} if login is None else {"login": login, "id": 7}
             return {"user": user, "created_at": at, "updated_at": edited or at, "body": body,
@@ -180,11 +181,14 @@ class ReviewTests(unittest.TestCase):
                 row("kivarsha", "2026-12-23T20:38:16Z", decision, n=8007997333),
                 row("someone", "2026-12-23T20:40:00Z", "Owner decision: show the timers."),
                 row("kivarsha", "2026-12-23T20:41:00Z", "Show the timers.", edited="2026-12-23T21:00:00Z"),
-                row("kivarsha", "2026-12-23T20:42:00Z", "Show the timers. Coordinator 2026-12-23.")]
+                row("kivarsha", "2026-12-23T20:42:00Z", "Show the timers. Coordinator 2026-12-23."),
+                row("kivarsha", "2026-12-23T20:43:00Z", "Decided by factory: keep the order (coordinator).", n=2),
+                row(None, "2026-12-23T20:44:00Z", "Decided by factory: one size step.", n=3),
+                row(None, "2026-12-23T20:45:00Z", "Design first. Decided by factory: nothing.")]
         def api(path, **_):
             if path.endswith("/pulls/631"):
                 return pr
-            if "/files" in path:
+            if "/files" in path or "/issues/631/" in path:
                 return []
             return {"title": "t", "body": "b"} if path.endswith("/issues/626") else rows
         with tempfile.TemporaryDirectory() as directory, \
@@ -195,12 +199,54 @@ class ReviewTests(unittest.TestCase):
             text = Path(directory, "out").read_text()
         owner = text.split("Owner decision on the plan (overrides its options):\n\n", 1)[1]
         owner = owner.split("\n\nPull request", 1)[0]
-        self.assertEqual(owner, "Owner comment after the plan "
-                                f"(https://github.com/o/r/issues/626#issuecomment-8007997333):\n\n> {decision}")
+        link = "(https://github.com/o/r/issues/626#issuecomment-%d):\n\n> %s"
+        self.assertEqual(owner.split("\n\nFactory decision after the plan "), [
+            "Owner comment after the plan " + link % (8007997333, decision),
+            link % (2, "Decided by factory: keep the order (coordinator)."), link % (3, "Decided by factory: one size step.")])
+
+    def test_late_answer_deletes_itself_without_closing_the_request_that_replaced_it(self):
+        calls = []
+        root = "https://api.github.com/repos/o/r/issues/5"
+        def row(text, at):
+            return {"user": {"id": review.BOT_ID}, "created_at": at, "updated_at": at, "issue_url": root, "body": text}
+        now = datetime.now(timezone.utc)
+        for minutes, comment_id, code, deleted, failed in ((5, "9", 0, False, False), (31, "9", 1, True, False), (31, "", 1, False, False),
+                                                           (5, "", 1, False, True)):
+            with self.subTest(minutes=minutes, comment=comment_id):
+                calls.clear()
+                asked = (now - timedelta(minutes=minutes)).strftime("%Y-%m-%dT%H:%M:%SZ")
+                rows = {"55": row(review.REQUEST.format(HEAD), asked), "9": row(body(), now.strftime("%Y-%m-%dT%H:%M:%SZ"))}
+                with patch.object(review, "run", lambda *args, **_: calls.append(args[2]) or "{}"), \
+                        patch.object(review, "api", side_effect=lambda path, **_: rows[path.rsplit("/", 1)[1]]), \
+                        patch.dict(os.environ, GITHUB_REPOSITORY="o/r", PR_NUMBER="5", HEAD_SHA=HEAD, COMMENT_ID=comment_id,
+                                   REQUEST_ID="55", SCREENSHOTS_URL="", PARTIAL="false"), \
+                        contextlib.redirect_stderr(io.StringIO()):
+                    self.assertEqual(review.verify(), code)
+                self.assertEqual((calls.count("DELETE"), calls.count("POST")), (deleted, failed))
+        with patch.object(review, "api", return_value=row(review.REQUEST.format("b" * 40), asked)):
+            self.assertRaises(ValueError, review.late, "o/r", 5, HEAD, "55")
+
+    def test_renames_and_generated_files_are_judged_by_both_paths(self):
+        moved = {"filename": "docs/old.md", "previous_filename": "App/Sync/A.swift", "status": "renamed", "changes": 0,
+                 "additions": 0, "deletions": 0}
+        chunks, unreviewed = review.diff_sections([moved])
+        self.assertTrue(review.protected(moved))
+        self.assertIn("rename from App/Sync/A.swift\nrename to docs/old.md", chunks[0])
+        self.assertIn("- docs/old.md [renamed from App/Sync/A.swift]", review.file_list([moved], unreviewed))
+        binary = moved | {"changes": 9}
+        self.assertEqual(review.diff_sections([binary])[1], ["App/Sync/A.swift", "docs/old.md"])
+        lock = {"filename": ".github/workflows/%s.lock.yml", "status": "modified", "additions": 1, "deletions": 1, "patch": "+x"}
+        for name, listed in (("factory-review", True), ("mine", False)):  # Only a lock CI rebuilds may go unseen.
+            self.assertEqual(review.summarized(lock | {"filename": lock["filename"] % name}), listed)
+        empty = {"filename": "scripts/__init__.py", "status": "added", "sha": review.EMPTY_BLOB}
+        self.assertEqual(review.diff_sections([empty])[1], [])
+        self.assertTrue(review.complete_files([moved], 1))
+        self.assertFalse(review.complete_files([moved | {"previous_filename": None}], 1))
+        self.assertFalse(review.complete_files([moved, moved], 2))
 
     def test_collect_judges_a_pr_without_an_idea_by_mains_rules_and_shows_its_decisions(self):
         # Rules come from this checkout of main: the PR's own AGENTS.md and critic edits arrive only as diff data.
-        pr = {"number": 5, "state": "open", "head": {"sha": HEAD, "repo": {"full_name": "o/r"}}, "base": {"ref": "main"},
+        pr = {"number": 5, "state": "open", "head": {"sha": HEAD, "repo": {"full_name": "o/r"}}, "base": {"ref": "main"}, "changed_files": 1,
               "body": "Tidy the report job."}
         def row(body, login="kivarsha", **extra):
             return {"user": {"login": login, "id": 7}, "created_at": "t", "updated_at": "t", "html_url": "u", "body": body} | extra
@@ -226,7 +272,7 @@ class ReviewTests(unittest.TestCase):
 
     def test_collect_gives_a_batched_pr_every_plan(self):
         # Coordinator 2026-12-16: one Copilot task delivers up to 3 ideas; the critic checks each plan.
-        pr = {"number": 5, "state": "open", "head": {"sha": HEAD, "repo": {"full_name": "o/r"}}, "base": {"ref": "main"},
+        pr = {"number": 5, "state": "open", "head": {"sha": HEAD, "repo": {"full_name": "o/r"}}, "base": {"ref": "main"}, "changed_files": 0,
               "body": "QA tour growth steps.\n\nFixes #4\nFixes #6"}
         def plan(text):
             return [{"user": {"id": review.BOT_ID}, "created_at": "t", "updated_at": "t", "body": f"Factory plan (v1)\n{text}"}]
@@ -362,7 +408,9 @@ class ReviewTests(unittest.TestCase):
         marker = bot | {"body": posted[0]}
         self.assertEqual(review.rounds([marker]), [[HEAD, "failed"]])
         good = bot | {"body": body()}
-        self.assertEqual(review.verdicts([marker, good]), [[HEAD, "clean"]])
+        asked = bot | {"body": review.REQUEST.format(HEAD), "created_at": "2026-12-24T12:00:00Z", "updated_at": "2026-12-24T12:00:00Z"}
+        at = lambda row, minute: row | {"created_at": f"2026-12-24T12:{minute}:00Z", "updated_at": f"2026-12-24T12:{minute}:00Z"}
+        self.assertEqual(review.rounds([asked, at(marker, 10), at(asked, 11), at(good, 20)]), [[HEAD, "failed"], [HEAD, "clean"]])
         self.assertEqual(review.rounds([marker | {"updated_at": "edited"}]), [])
 
     def test_partial_review_is_labelled_after_a_valid_verdict(self):

@@ -793,15 +793,19 @@ jobs:
           def review_fix(comments, repo, n, head, owner, checks=""):
               """One @copilot round for a verified build-critic must-fix verdict. Links it; never copies its text. A
               sensitive PR (admission's note) gets one per must-fix head, none once its three verdicts are spent."""
-              bot = [c for c in comments if c["user"]["id"] == 41898282 and c["created_at"] == c["updated_at"]]
-              sent = [c["body"] for c in comments if c["user"]["id"] == owner and "<!-- factory-review-fix:v1:" in c["body"]]
-              notes = [i for i, c in enumerate(bot) if c["body"].endswith("<!-- factory-review-strict:v1 -->")]
+              def bot(c):
+                  return c["user"]["id"] == 41898282 and c["created_at"] == c["updated_at"]
+              notes = [i for i, c in enumerate(comments) if bot(c) and c["body"].endswith("<!-- factory-review-strict:v1 -->")]
               if notes:
-                  given = [c["body"] for c in bot[notes[0]:] if re.match(r"Factory review \(v1\) [a-f0-9]{40}\n", c["body"])]
-                  if len(given) >= 3 or any(f"<!-- factory-review-fix:v1:{head} -->" in body for body in sent) or not any(
-                          body.startswith(f"Factory review (v1) {head}\n") for body in given):
+                  comments = comments[notes[0] + 1:]
+                  given = [c for c in comments if bot(c) and re.match(r"Factory review \(v1\) [a-f0-9]{40}\n", c["body"])
+                           and len(re.findall(r"(?m)^Verdict: (clean|must-fix)$", c["body"])) == 1]
+                  current = [c for c in given if c["body"].startswith(f"Factory review (v1) {head}\n")]
+                  if len(given) >= 3 or any(c["user"]["id"] == owner and f"<!-- factory-review-fix:v1:{head} -->" in c["body"]
+                                            for c in comments):
                       return None
-              elif sent:
+                  comments = current[-1:]  # Only this version's newest verdict: an older must-fix is not its defect.
+              elif any(c["user"]["id"] == owner and "<!-- factory-review-fix:v1:" in c["body"] for c in comments):
                   return None
               verdicts = [c for c in comments if c["user"]["id"] == 41898282 and c["created_at"] == c["updated_at"]
                           and re.match(r"Factory review \(v1\) [a-f0-9]{40}\n", c["body"])

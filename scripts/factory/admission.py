@@ -6,6 +6,7 @@ import os
 from pathlib import Path
 import re
 import subprocess
+import tempfile
 import time
 from urllib.parse import quote
 
@@ -649,27 +650,39 @@ def issue_write(path, method, body):
     args = [a for key, value in fields for a in ("-f", f"{key.replace('[None]', '')}={value}")]
     return gh("api", "--method", method, path, *args, issue=True)
 
-def app_change(reviewed, head, counts=lambda path: ci_paths.touches([path])):
-    """True when commits after the reviewed head change paths that count (default: ci-ios triggers) beyond a clean merge
-    (#252: Copilot hand-merged pumping into 6 App files after the verdict). A merge commit counts only files that differ
-    from both parents. Doubt (rebase, caps) counts as a change."""
-    span = api(f"compare/{reviewed}...{head}")
-    if span.get("status") != "ahead" or len(span.get("commits") or []) >= 50:
-        return True
-    for commit in span["commits"]:
-        sides = [api(f"compare/{p['sha']}...{commit['sha']}").get("files") or [] for p in commit["parents"]]
-        if any(len(files) >= ci_paths.COMPARE_CAP for files in sides):
-            return True
-        paths = set(ci_paths.names(sides[0])).intersection(*(ci_paths.names(f) for f in sides[1:]))
-        if any(counts(path) for path in paths):
-            return True
-    return False
+ORIGIN = "https://github.com/{}.git"
 
-def changed_since(reviewed, head, *counts):
-    try:
-        return app_change(reviewed, head, *counts)
-    except errors:
-        return True
+def changed_since(reviewed, head, counts=lambda path: ci_paths.touches([path])):
+    """True when commits after the reviewed head change paths that count (default: ci-ios triggers). Merging `main`
+    changes nothing when the merge is exactly what Git makes of its two parents: a hand edit (#252: 6 App files) or a
+    dropped `main` change counts, `main`'s own commits don't. Reads commits and trees into a temporary store, never the
+    PR's files into this checkout. Doubt (rebase, conflict, 50 commits, any error) counts as a change."""
+    with tempfile.TemporaryDirectory() as store:
+        def git(*args):
+            env = {k: v for k, v in os.environ.items() if not k.startswith(("GIT_", "GH_", "GITHUB_TOKEN"))} | {
+                "GIT_TERMINAL_PROMPT": "0", "GIT_CONFIG_GLOBAL": os.devnull, "GIT_CONFIG_NOSYSTEM": "1"}
+            return subprocess.run(["git", "--git-dir", store, *args], check=True, capture_output=True, text=True,
+                                  timeout=120, env=env).stdout.rstrip("\n")
+        try:
+            git("init", "-q", "--bare")
+            for key, value in (("url", ORIGIN.format(repo)), ("promisor", "true"), ("partialclonefilter", "blob:none")):
+                git("config", f"remote.origin.{key}", value)
+            git("fetch", "-q", "--no-tags", "--filter=blob:none", "origin", head, "refs/heads/main:refs/heads/main")
+            for _ in range(50):
+                if head == reviewed:
+                    return False
+                parents = git("show", "-s", "--format=%P", head).split()
+                if len(parents) == 2:
+                    git("merge-base", "--is-ancestor", parents[1], "refs/heads/main")
+                    if git("merge-tree", "--write-tree", *parents) != git("rev-parse", head + "^{tree}"):
+                        return True
+                elif len(parents) != 1 or any(counts(path) for path in git(
+                        "diff", "--no-renames", "--name-only", "-z", parents[0], head).split("\0") if path):
+                    return True
+                head = parents[0]
+        except (OSError, subprocess.SubprocessError):
+            return True
+    return True
 
 def design_deferred(n, head, p):
     """Coordinator 2026-12-21 (#541 drifted from #528's mockups): a PR whose plan maps approved mockups to screenshots
@@ -682,35 +695,44 @@ def design_deferred(n, head, p):
         return False
 
 def review_hold(n, head, code, why):
-    """A sensitive PR the critic could not clear: one note, and the park label frees its seat. Nothing lifts it (owner
+    """A PR that can't get the clean verdict it needs: one note, and the park label frees its seat. Nothing lifts it (owner
     2026-12-24: he doesn't tap PRs); the way out is a new pull request."""
     issue_write(f"repos/{repo}/issues/{n}/comments", "POST", {"body": (
-        f"Held: this pull request touches sync, server, restore, consent, workflow or factory code, and {why}. A new push "
-        "doesn't lift this. Open a new, smaller pull request or try a different approach, then close this one.\n\n"
+        f"Held: this pull request needs a clean factory review, and {why}. A new push doesn't lift this. Open a new, "
+        "smaller pull request or try a different approach, then close this one.\n\n"
         f"<!-- factory-review-hold:v1:{head}:{code} -->")})
     issue_write(f"repos/{repo}/issues/{n}/labels", "POST", {"labels[]": "factory:parked"})
     return "review_hold"
 
 def review_gate(n, head, p, settled=lambda: EPOCH):
     """Critic for every PR people or Copilot open (owner 2026-12-24). Every failed review, a declined one too, is asked
-    once more, unchanged. Most PRs: admit clean, hold must-fix for one fix round, one re-review of a changed clean PR,
-    fail open with a label after two failures. Sensitive PRs: only a clean verdict on this version admits, see
-    review.py; three verdicts without one, two failures in a row or a diff too large to show hold the PR. Its second
+    once more, unchanged; one request at a time. Most PRs: admit clean, hold must-fix for one fix round, one re-review of
+    a changed clean PR, admit with a label after two failures. Sensitive PRs: only a clean verdict on this version admits,
+    see review.py; three verdicts without one, two failures in a row or a diff too large to show hold the PR. Its second
     and third review wait for green CI, so pushes that only fix CI spend none."""
     comments = api(f"issues/{n}/comments?per_page=100", pages=True)
     if any(review.bot(c) and review.HELD.search(c["body"]) for c in comments):
+        if "factory:parked" not in labels(p):  # The label write failed after the note.
+            issue_write(f"repos/{repo}/issues/{n}/labels", "POST", {"labels[]": "factory:parked"})
         return "review_hold"
     files = api(f"pulls/{n}/files?per_page=100", pages=True)
+    if not review.complete_files(files, p["changed_files"]):
+        if p["changed_files"] > ci_paths.PR_FILES_CAP:
+            return review_hold(n, head, "size", f"GitHub lists only {ci_paths.PR_FILES_CAP} of its files")
+        return "review_waiting"  # A push between the two reads: the next pass sees one version.
     paths = ci_paths.names(files)
     if not managed(p) and not review.LINKS.search(p.get("body") or "") and files and all(map(review.plain_docs, paths)):
         return None
-    strict = len(files) != p["changed_files"] or any(map(review.sensitive, paths))
+    strict = any(map(review.sensitive, paths))
     since = review.strict_part(comments)
     if strict and since is None:
         issue_write(f"repos/{repo}/issues/{n}/comments", "POST", {"body": (
             "This pull request touches sync, server, restore, consent, workflow or factory code. It merges only with a "
             f"clean factory review of its final version, after at most {review.MAX_VERDICTS} reviews.\n\n{review.STRICT}")})
         since = []
+    if strict and (unseen := [path for path in review.diff_sections(files)[1] if review.sensitive(path)]):
+        shown = ", ".join(f"`{path}`" for path in unseen[:5] if review.PLAIN_PATH.fullmatch(path)) or "a sensitive file"
+        return review_hold(n, head, "size", f"its diff is too large for the review to show {shown}")
     asked, given = review.rounds(comments), review.verdicts(comments)
     recent = review.verdicts(since) if strict else given
     if strict:  # An older must-fix had its own rules and fix round; an older clean verdict still stands.
@@ -728,11 +750,10 @@ def review_gate(n, head, p, settled=lambda: EPOCH):
             return "review_fix"
         if not strict:
             return None
-    current = [outcome for sha, outcome in asked if sha == head or not strict and not last]
-    if current and current[-1] == "pending":
+    if any(outcome == "pending" for _, outcome in asked):
         return "review_waiting"
     if used:
-        return review_hold(n, head, "verdicts", f"{review.MAX_VERDICTS} reviews gave no clean verdict on its final version")
+        return review_hold(n, head, "verdicts", f"{review.MAX_VERDICTS} reviews gave none on its final version")
     # A late answer counts for this head only: a review of a replaced head stops without one.
     tries = [outcome for sha, outcome in (review.rounds(since) if strict else asked) if outcome != "late" or sha == head]
     if len(tries) > 1 and set(tries[-2:]) <= {"failed", "late"}:
@@ -741,25 +762,22 @@ def review_gate(n, head, p, settled=lambda: EPOCH):
         return skip_critic(n, p)
     if not strict and last == "clean" and len({sha for sha, _ in asked}) > 1 and head not in {sha for sha, _ in asked}:
         return None  # One re-review per PR.
-    if strict and (unseen := [path for path in review.diff_sections(files)[1] if review.sensitive(path)]):
-        shown = ", ".join(f"`{path}`" for path in unseen[:5] if review.PLAIN_PATH.fullmatch(path)) or "a sensitive file"
-        return review_hold(n, head, "size", f"its diff is too large for the review to show {shown}")
     if head not in {sha for sha, _ in asked} and design_deferred(n, head, p) or strict and recent and settled() is None:
         return "review_waiting"
     try:
         review.request(repo, n, head, issue_write)
-    except errors:
-        if not strict:
-            print(f"::warning::Build critic request failed on #{n}; admitting without review (fail open).")
-            return None
+    except (*errors, KeyError):  # Marker written: it times out as a failed review. Not written: asked on the next pass.
+        print(f"::warning::Build critic request failed on #{n}; it counts as a failed review.")
     return "review_waiting"
 
 def skip_critic(n, p):
+    """Two failed reviews: admit, but only once the label says so."""
     if review.SKIPPED not in labels(p):
         try:
             issue_write(f"repos/{repo}/issues/{n}/labels", "POST", {"labels[]": review.SKIPPED})
         except errors:
             print(f"::warning::Could not label #{n} {review.SKIPPED}.")
+            return "review_waiting"
     return None
 
 def link_screenshots(n, head):

@@ -258,8 +258,12 @@ class RepairTests(unittest.TestCase):
         self.assertIsNone(ask(rows, two))  # Pushed, not judged yet.
         rows.append(verdict(two))
         self.assertIn(f"factory-review-fix:v1:{two}", ask(rows, two))
+        clean = [*rows[:2], verdict(one), row(verdict(two)["body"].replace("must-fix\n\nMust", "clean\n\nMust"))]
+        self.assertIsNone(ask(clean, two))  # Clean version: the older must-fix is not its defect.
         rows += [fix(two), verdict(three)]
         self.assertIsNone(ask(rows, three))  # Held.
+        old = [fix(one), row("Note.\n\n" + review.STRICT), verdict(one)]
+        self.assertIn(f"factory-review-fix:v1:{one}", ask(old, one))  # A round from before the note doesn't count.
 
     def test_critic_must_fix_and_red_ci_on_one_head_share_one_round(self):
         # Retro 2026-12-17: the critic now runs beside CI; Copilot fixes both in one round.

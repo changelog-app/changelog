@@ -68,10 +68,10 @@ that links no idea and touches no ADR, sync-design or THREAT-MODEL → no verdic
 lists, `AGENTS.md`) come from main, never the PR.
 Sensitive PRs (same decision; paths: `review.SENSITIVE` = sync, server, restore, consent, workflows, factory code): merge
 only with a clean verdict on the final version, at most three verdicts, no fail open. A clean merge of main or a
-docs-only push keeps the verdict. Failed review (declined, malformed, none, >30 min) → same request once more, never
+docs-only push keeps the verdict; a hand-edited merge or one that drops a main change doesn't. Failed review (declined, malformed, none, >30 min) → same request once more, never
 reworded; second failure in a row, third verdict not clean, or a sensitive file too large to show → hold: PR note +
 `factory:parked`. Nobody lifts a hold; way out = new, smaller PR.
-The critic also sees `Decided by factory: …` comments and his chat answers (` (from chat)`) on the PR itself. Decisions
+The critic also sees `Decided by factory: …` comments on the idea after its plan, and those and his chat answers (` (from chat)`) on the PR itself. Decisions
 settle what to build, never excuse a defect.
 PR with several linked ideas (old bundles, or by people; new bundles ended
 2026-12-23): the critic gets every linked plan (`Plan for #N`); delivery and

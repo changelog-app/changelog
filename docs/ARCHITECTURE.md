@@ -411,16 +411,18 @@ plan with a `Critic (plan-critic):` line (missing → `factory:critic-skipped`,
 plan still publishes). Build: admission dispatches `factory-review` (Sonnet) for every PR people or Copilot open (owner
 2026-12-24; not Dependabot or model pins, own proof): Copilot PR when finished, local PR when ready, beside CI, not after
 green (retro 2026-12-17). No linked plan → judged against its description and `AGENTS.md`, `Delivery: - none`. Workflow,
-prompt, scripts, path lists and `AGENTS.md` come from main, never the PR. Only docs (not ADRs, sync-design, THREAT-MODEL)
+prompt, scripts, path lists and `AGENTS.md` come from main, never the PR. Changed-file list must match the PR's count
+first (3,000 = GitHub's cap). Only docs (not ADRs, sync-design, THREAT-MODEL)
 and no linked idea → no verdict. Repair holds a must-fix ≤45 min
 for this head's ci-core (owner 2026-12-18: not the iOS shards) and folds a red ci-core into that round; a red
 nudge waits ≤30 min for a pending verdict. Green head → admission links its screenshots;
 must-fix → one `@copilot` round via repair, or the local author's next head. No usable verdict (declined, malformed, none
 in 30 min) → same request once more, then admit + `factory:critic-skipped`. Diff over 150 KB
 → verdict still counts, PR flagged `factory:critic-partial`.
-Sensitive PR (`review.SENSITIVE`: sync, server, restore, consent, workflows, factory code; unknown file list too; one PR
-note): only a clean verdict on its final version admits. A clean merge of main or a docs-only push keeps it. Max three
-verdicts, counted from the note; the second and third wait for green CI; Copilot gets a round per must-fix head. Three
+One request open per PR; request id in the dispatch → a run ending >30 min after it deletes its own answer.
+Sensitive PR (`review.SENSITIVE`: sync, server, restore, consent, workflows, factory code; both paths of a rename; one PR
+note): only a clean verdict on its final version admits. A merge of main equal to Git's own result (`merge-tree` in a
+temporary store; main's commits never count) or a docs-only push keeps it. Max three verdicts, counted from the note; the second and third wait for green CI; Copilot gets a round per must-fix head. Three
 without a clean one, two failed reviews in a row, or a sensitive file the 150 KB can't show → `review_hold`: PR note +
 `factory:parked` (frees the seat). No push or person lifts it; way out = new, smaller PR.
 After verdict verification, the route job posts a separate comment with the
