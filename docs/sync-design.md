@@ -518,9 +518,10 @@ Keep the log and events until the owner deletes the log or their account
   sync status, not counted as waiting. Stopped: the whole session uploads. An undone stop
   stays local too; other devices keep the last finished version until the next stop.
   Deleting a reopened session still uploads.
-- When a save uploads: at once while the app is open. A save from a widget, Lock Screen or
-  Live Activity button or Siri asks iOS for background time first (`beginBackgroundTask`, doc);
-  save and confirmation never wait for the network. Offline, out of time or suspended: the entry
+- When a save uploads: at once while the app is open. Leaving the app with entries waiting, or in
+  the middle of a save, holds iOS background time (`beginBackgroundTask`, doc) until that upload
+  ends. So does a save from a widget, Lock Screen or Live Activity button or Siri. Save and
+  confirmation never wait for the network. Offline, out of time or suspended: the entry
   stays marked as not sent. It goes up when the app opens or on the next background push, whose
   wake uploads as well as catches up. Same membership, consent and erase checks every time. A
   phone that doesn't share asks for no time and sends nothing.

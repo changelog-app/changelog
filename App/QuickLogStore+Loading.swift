@@ -9,7 +9,6 @@ struct ShortcutEnvironment {
   let modeStore: DemoModeStore
   var protectedDataAvailable: @MainActor @Sendable () -> Bool = CareLog.protectedDataAvailable
   var sharing: @MainActor () async -> QuickLogStore? = { nil }
-  var uploadTime: UploadTime.Request = { _ in {} }
   static var resolveSharing: @MainActor () async -> QuickLogStore? = { nil }
 
   static var live: Self {
@@ -18,7 +17,7 @@ struct ShortcutEnvironment {
     publisher.reload = SnapshotPublisher.reloadNow
     return Self(
       journal: CareJournal.shared, defaults: .standard, publisher: publisher,
-      modeStore: AppDemoMode.store, sharing: resolveSharing, uploadTime: UploadTime.system)
+      modeStore: AppDemoMode.store, sharing: resolveSharing)
   }
 
   static let unlockReply = "Unlock your iPhone once, then try again."
@@ -136,7 +135,7 @@ struct ShortcutEnvironment {
 
   func finishSave(_ store: QuickLogStore?, access: DemoModeStore.Access) async throws {
     // Ask now: iOS grants the time a moment later, and may suspend the app once the intent returns.
-    let time = store?.localAuthor == nil ? nil : UploadTime(uploadTime)
+    let time = store?.live.map { UploadTime($0.uploadTime) }
     var uploading = false
     defer { if !uploading { time?.end() } }
     await publisher.finishPublication()

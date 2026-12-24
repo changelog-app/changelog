@@ -15,13 +15,14 @@ final class PracticeLiveSync {
   private(set) var entries: [CareEvent] = []
   private var session: SyncSession?
   private var membership: CaregiverFlow.LiveMembership?
-  private weak var flow: CaregiverFlow?
+  private(set) weak var flow: CaregiverFlow?
   weak var store: QuickLogStore?
   @ObservationIgnored private var pass: Task<Void, Never>?
   @ObservationIgnored private var drain: Task<Void, Never>?
   @ObservationIgnored private var listener: Task<Void, Never>?
   @ObservationIgnored private var delayed: Task<Void, Never>?
   @ObservationIgnored private var wake: AsyncStream<Void>.Continuation?
+  @ObservationIgnored var uploadTime: UploadTime.Request = { _ in {} }
   private let makeTransport: (SyncScope, UUID) -> (any PracticeListeningTransport)?
   @ObservationIgnored private var transport: (any PracticeListeningTransport)?
   private var connectionError: SyncFailure?
@@ -159,7 +160,8 @@ final class PracticeLiveSync {
 extension PracticeLiveSync {
   func localSave() {
     guard ready, membership?.practice == false else { return }
-    wake?.yield(())
+    // Off screen nobody listens: the save finished after the app left.
+    if let wake { wake.yield(()) } else { uploadOffScreen() }
   }
 
   @discardableResult
