@@ -64,7 +64,7 @@ final class PracticePushRuntime {
   private func stopAccountSync() async {
     flow?.disconnectingUser = flow?.currentUser
     await live.stop()
-    if allowsPush || account.isErasing {
+    if allowsPush || (account.isErasing && store.journal === CareJournal.shared) {
       timerTokens.select(nil)
       await FeedTimers.clear(practice: true)
       if !account.isErasing { try? clearSnapshot() }

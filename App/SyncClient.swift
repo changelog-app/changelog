@@ -67,6 +67,7 @@ final class SyncClient {
   private func makeClient() -> SupabaseClient? {
     guard case .configured(let url, let key) = SyncConfig.current else { return nil }
     return SupabaseClient(
-      supabaseURL: url, supabaseKey: key, options: .init(auth: .init(storage: storage)))
+      supabaseURL: url, supabaseKey: key,
+      options: .init(auth: .init(storage: storage, autoRefreshToken: !fenced)))
   }
 }

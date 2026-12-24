@@ -38,7 +38,13 @@ final class PhoneErase {
   }
 
   func begin() throws {
-    guard let flag else { throw AccountRequestError.unavailable }
+    guard var flag else { throw AccountRequestError.unavailable }
+    // Pause the extension first. Only the private record contains identifiers.
+    try Data().write(
+      to: flag, options: [.atomic, .completeFileProtectionUntilFirstUserAuthentication])
+    var values = URLResourceValues()
+    values.isExcludedFromBackup = true
+    try flag.setResourceValues(values)
     let previous = try? file.read()
     var record = previous ?? Record(target: nil, result: .unconfirmed)
     do {
@@ -50,8 +56,6 @@ final class PhoneErase {
       // Unreadable registration is not evidence that the phone was never registered.
     }
     try file.write(record)
-    try Data().write(
-      to: flag, options: [.atomic, .completeFileProtectionUntilFirstUserAuthentication])
   }
 
   func eraseCredentials() async throws -> PhoneRemoval {
