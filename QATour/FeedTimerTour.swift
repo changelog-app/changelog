@@ -92,6 +92,15 @@ struct TimerReading {
       XCTAssertTrue(
         app.staticTexts["Nothing here yet. Your first entry starts the day."].waitForExistence(
           timeout: 30))
+      // One app's activities share the Island by relevance: Nursing (100) over Pumping (50). Pumping alone first;
+      // with both running the Island shows Nursing and the Lock Screen both.
+      start("Pumping", in: app, on: board)
+      for mode in ["light", "dark"] {
+        XCUIDevice.shared.appearance = mode == "dark" ? .dark : .light
+        _ = try await capture("Pumping", on: board, to: output, name: "\(mode)-pump-island")
+      }
+      XCUIDevice.shared.appearance = .light
+      app.activate()
       start("Nursing", in: app, on: board)
       // Leave the app undisturbed after Home before querying its state.
       try await Task.sleep(for: .seconds(10))
@@ -111,13 +120,6 @@ struct TimerReading {
       try await checkSwitch(light, on: board, to: output)
       XCUIDevice.shared.appearance = .dark
       _ = try await capture("Nursing", on: board, to: output, name: "dark-live-island")
-
-      app.activate()
-      start("Pumping", in: app, on: board)
-      for mode in ["light", "dark"] {
-        XCUIDevice.shared.appearance = mode == "dark" ? .dark : .light
-        _ = try await capture("Pumping", on: board, to: output, name: "\(mode)-pump-island")
-      }
       // Keep both activities running. The host locks and wakes this same simulator.
     }
 
@@ -165,35 +167,21 @@ struct TimerReading {
     private func capture(
       _ kind: String, on board: XCUIApplication, to output: URL, name: String
     ) async throws -> ArraySlice<TimerReading> {
-      // Two timers: Nursing (relevance 100) holds the Island, Pumping (50) the separate bubble on its right. An open
-      // card takes every later press (run 51473399600), so Pumping closes it first and tries the bubble first.
-      let pumping = kind == "Pumping"
-      let positions = pumping ? [0.7, 0.75, 0.5] : [0.5, 0.5, 0.5]
       let began = ContinuousClock.now
       var frames: [(shot: XCUIScreenshot, label: String)] = []
-      func keep(_ shot: XCUIScreenshot, _ step: String, _ position: Double) {
-        let elapsed = Int((ContinuousClock.now - began) / .milliseconds(1))
-        frames.append((shot, "x\(Int(position * 100))-\(step)-\(elapsed)ms"))
-      }
-      for position in positions {
+      for press in 0..<3 {
         for attempt in 0..<4 {
           let shot = XCUIScreen.main.screenshot()
-          keep(shot, "read\(attempt)", position)
+          let elapsed = Int((ContinuousClock.now - began) / .milliseconds(1))
+          frames.append((shot, "press\(press)-read\(attempt)-\(elapsed)ms"))
           let lines = try TimerReading.read(XCTUnwrap(shot.image.cgImage), island: true)
           let card = TimerReading.card(kind, in: lines)
-          if TimerReading.valid(card, nursing: !pumping) {
+          if TimerReading.valid(card, nursing: kind == "Nursing") {
             try shot.pngRepresentation.write(to: output.appending(path: "\(name).png"))
             return card
           }
           if attempt == 0 {
-            if pumping {
-              // Empty wallpaper: closes an open card; the frame shows whether both timers are there.
-              board.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.6)).tap()
-              try await Task.sleep(for: .seconds(1))
-              keep(XCUIScreen.main.screenshot(), "closed", position)
-            }
-            board.coordinate(withNormalizedOffset: CGVector(dx: position, dy: 0.033))
-              .press(forDuration: 1)
+            board.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.033)).press(forDuration: 1)
           }
           try await Task.sleep(for: .milliseconds(350))
         }

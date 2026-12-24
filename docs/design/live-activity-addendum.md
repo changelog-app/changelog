@@ -47,7 +47,8 @@ Verify minute rollover with the app suspended. Today and Timeline keep their own
 
 Expanded Island uses the same actions and hierarchy below the sensor area. Use dark Pebble ink on system black in either appearance.
 Compact: glyph leading, elapsed trailing. Minimal: glyph with spoken elapsed. Unknown: elapsed only in every presentation.
-iOS picks placement when both run. Never combine sessions or transfer an action to the other timer.
+Both running: the Island shows Nursing (relevance 100 over Pumping's 50); the Lock Screen shows both cards.
+Never combine sessions or transfer an action to the other timer.
 Tap the background for Today. Expand for buttons.
 
 ## D. Actions
