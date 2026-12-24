@@ -2,19 +2,6 @@ import UIKit
 
 @MainActor
 final class PracticePushDelegate: NSObject, UIApplicationDelegate {
-  let arrivals = FeedTimerArrivals()
-
-  func application(
-    _ application: UIApplication,
-    didFinishLaunchingWithOptions launchOptions: [UIApplication.LaunchOptionsKey: Any]? = nil
-  ) -> Bool {
-    if application.applicationState == .background {
-      FeedTimers.checkArrivals()
-      Task { await PracticePushRuntime.shared.restoreTimerObservers() }
-    }
-    return true
-  }
-
   func application(
     _ application: UIApplication, didRegisterForRemoteNotificationsWithDeviceToken deviceToken: Data
   ) {
@@ -30,7 +17,6 @@ final class PracticePushDelegate: NSObject, UIApplicationDelegate {
       return
     }
     let delivery = Delivery(completion)
-    FeedTimers.checkArrivals()
     let work = Task {
       let result = await PracticePushRuntime.shared.fetch()
       switch result {

@@ -131,7 +131,7 @@ struct AccountJournalFilesTests {
     }
   }
 
-  @Test(arguments: [false, true])
+  @Test(.practiceSync, arguments: [false, true])
   func eraseControlsArchiveRetention(erase: Bool) async throws {
     let directory = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
     defer { try? FileManager.default.removeItem(at: directory) }

@@ -327,7 +327,7 @@ extension QuickLogScreenshotTests {
     } else {
       XCTAssertTrue(app.buttons["settingsAccount"].isHittable)
       let caregivers = app.buttons.matching(identifier: "settingsCaregivers")
-        .matching(NSPredicate(format: "value CONTAINS %@", "Practice · Not sharing · Not started"))
+        .matching(NSPredicate(format: "value BEGINSWITH %@", "This iPhone only · Sync off"))
       XCTAssertTrue(caregivers.firstMatch.waitForExistence(timeout: 10))
     }
     add(try capture(app, scroll: scroll, named: name, palette: palette))

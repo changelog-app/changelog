@@ -97,9 +97,7 @@ struct AccountScreen: View {
     SettingsTray(title: "What an account does") {
       SettingsRow(
         title: "Share with a partner", symbol: "person.2",
-        subtitle: SyncPolicy.realDataEnabled
-          ? "Sign in to create or join a shared log."
-          : "Sign in to create or join a practice log. Today stays private."
+        subtitle: "Sign in to create or join a shared log."
       ) {}
       .accessibilityElement(children: .combine)
       SettingsRow(
@@ -244,9 +242,7 @@ private struct AccountStatusSection: View {
     case .signedOut:
       "You can log without an account. Signing in lets you set up sharing or resume a shared log."
     case .signedIn:
-      SyncPolicy.realDataEnabled
-        ? "Open Caregivers in Settings to manage sharing."
-        : "Open Caregivers in Settings to manage your practice log. Today stays private."
+      "Open Caregivers in Settings to manage sharing."
     case .deletionRecovery(true, _, _): "Finish clearing account data from this iPhone."
     case .deletionRecovery(false, _, true):
       "Changelog didn't hear back from the server. You can try again or sign out on this iPhone."

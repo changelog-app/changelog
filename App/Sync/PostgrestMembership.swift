@@ -57,27 +57,25 @@ struct PostgrestMembership: MembershipTransport {
   }
 
   func deleteLog(logID: UUID) async throws {
-    try await deleteLog(logID: logID, endedOnly: false)
+    try await deleteLog(logID: logID, leftover: false)
   }
 
-  func endedPracticeLogs() async throws -> [EndedPracticeLog] {
-    guard practice == !SyncPolicy.realDataEnabled else { throw MembershipError.forbidden }
-    return try await database.from("logs").select("id,ended_at")
-      .eq("owner_id", value: caller).eq("practice", value: practice)
-      .not("ended_at", operator: .is, value: "null")
-      .order("ended_at", ascending: false).execute().value
+  // Never an active shared log. Practice sharing is gone, so any practice log is left over.
+  private static let leftover = "ended_at.not.is.null,practice.is.true"
+
+  func leftoverLogs() async throws -> [LeftoverLog] {
+    try await database.from("logs").select("id,practice,ended_at").eq("owner_id", value: caller)
+      .or(Self.leftover).order("ended_at", ascending: false, nullsFirst: true).execute().value
   }
 
-  func deleteEndedPracticeLog(logID: UUID) async throws {
-    guard practice == !SyncPolicy.realDataEnabled else { throw MembershipError.forbidden }
-    try await deleteLog(logID: logID, endedOnly: true)
+  func deleteLeftoverLog(logID: UUID) async throws {
+    try await deleteLog(logID: logID, leftover: true)
   }
 
-  private func deleteLog(logID: UUID, endedOnly: Bool) async throws {
+  private func deleteLog(logID: UUID, leftover: Bool) async throws {
     struct Deleted: Decodable { let id: UUID }
-    let query = database.from("logs").delete()
-      .eq("id", value: logID).eq("owner_id", value: caller).eq("practice", value: practice)
-    if endedOnly { _ = query.not("ended_at", operator: .is, value: "null") }
+    let query = database.from("logs").delete().eq("id", value: logID).eq("owner_id", value: caller)
+    _ = leftover ? query.or(Self.leftover) : query.eq("practice", value: practice)
     let deleted: [Deleted] = try await query.select("id").execute().value
     guard deleted.map(\.id) == [logID] else { throw MembershipError.forbidden }
   }

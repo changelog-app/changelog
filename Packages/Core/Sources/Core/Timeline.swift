@@ -26,6 +26,9 @@ public enum Entry: Codable, Equatable, Sendable {
     }
   }
 
+  /// A session nobody has stopped yet.
+  var isRunning: Bool { sortGroup < 2 }
+
   fileprivate var sortGroup: Int {
     switch self {
     case .nursing(_, nil, _): 0
@@ -147,6 +150,14 @@ public struct Timeline: Sendable {
         }
       return related ? event.id : nil
     }
+  }
+
+  /// How many entries these events belong to. A finished session is several events, one entry.
+  public static func entryCount(of ids: Set<UUID>, in events: [CareEvent]) -> Int {
+    guard !ids.isEmpty else { return 0 }
+    let histories = index(events).histories.values
+    let known = histories.map { Set($0.all.map(\.id)).intersection(ids) }.filter { !$0.isEmpty }
+    return known.count + ids.subtracting(known.joined()).count
   }
 
   public func nursingSwitches(for id: UUID) -> [CareEvent] {

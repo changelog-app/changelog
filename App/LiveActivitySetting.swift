@@ -10,10 +10,8 @@ struct LiveActivityToggle: View {
 
   private func change(_ enabled: Bool) {
     self.enabled = enabled
-    let runtime = PracticePushRuntime.shared
     FeedTimers.preferenceChanged(
-      enabled: enabled, events: runtime.store.events, practice: runtime.live.entries)
-    runtime.liveActivityChanged()
+      enabled: enabled, events: PracticePushRuntime.shared.store.events)
   }
 }
 

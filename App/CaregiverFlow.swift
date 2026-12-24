@@ -9,7 +9,7 @@ final class CaregiverFlow {
     case join(String?)
     case choice(JoinSummary)
     case resuming(JoinChoice)
-    case joined(count: Int, conflicts: Int?)
+    case joined(conflicts: Int?)
   }
 
   let account: any AccountService
@@ -85,11 +85,15 @@ final class CaregiverFlow {
       return
     }
     guard currentUser != nil else {
+      // A session can also disappear by itself. Entries logged from now on need a new answer.
+      if account.state == .signedOut { try? await selectedJournal().stopSharing() }
       if case .opening = page { page = .home }
       return
     }
     await runMembershipCheck {
       let scope = try self.scope()
+      try await self.selectedJournal().stopSharing(except: scope.user)
+      try self.check(scope)
       if SyncPolicy.realDataEnabled {
         do {
           _ = try scope.file.read()
@@ -252,9 +256,7 @@ extension CaregiverFlow {
     var value = saved
     let journal = try selectedJournal()
     let syncScope = binding(scope, value).scope
-    let receipt = try await journal.joinReceipt(
-      logID: value.logID, joinID: value.joinID, scope: syncScope)
-    try check(scope)
+    let (receipt, missing) = try await openReceipt(scope, value, journal)
     if let receipt {
       value.choice = receipt.choice
       value.summary = receipt.summary
@@ -285,14 +287,14 @@ extension CaregiverFlow {
     } else {
       eligibleMembership = nil
     }
-    if !value.completed, let choice = value.choice {
+    if value.completed {
+      page = .joined(conflicts: receipt?.conflictCount)
+    } else if let choice = value.choice {
       page = .resuming(choice)
     } else {
-      let summary = try await journal.joinSummary()
+      let summary = if let missing { missing } else { try await journal.joinSummary() }
       try check(scope)
-      page =
-        value.completed
-        ? .joined(count: summary.count, conflicts: receipt?.conflictCount) : .choice(summary)
+      page = .choice(summary)
     }
   }
 

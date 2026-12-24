@@ -19,8 +19,8 @@ struct WidgetSnapshotTests {
       func line(_ event: CareEvent) throws -> String {
         try #require(String(data: try Journal.line(for: event), encoding: .utf8))
       }
-      try await journal.mergeScoped([line(previous)], scope: old)
-      try await journal.mergeScoped([line(remote)], scope: current)
+      try await journal.mergeScoped([line(previous)], scope: old, author: author)
+      try await journal.mergeScoped([line(remote)], scope: current, author: author)
       _ = try await journal.appendPractice(pending, scope: current)
       let state = try await journal.scopedWidgetState(current, author: author)
       #expect(Set(state.events.map(\.id)) == [remote.id, pending.id])
@@ -70,24 +70,6 @@ struct WidgetSnapshotTests {
       Set(fields.keys) == [
         "practice", "runningFeedStart", "lastFeedStart", "lastDiaper", "generatedAt",
       ])
-  }
-
-  @Test func realRemoteTimesKeepOnlyMatchingLocalDetails() {
-    let local = WidgetSnapshot(
-      summary: Summary(events: [
-        CareEvent(date: midnight, kind: .diaper(.mixed)),
-        CareEvent(date: midnight, kind: .pumpStart),
-        CareEvent(date: midnight, kind: .nursingStart(side: .left)),
-      ]), generatedAt: midnight)
-    let remote = WidgetSnapshot(
-      practiceRunningFeedStart: nil, lastFeedStart: midnight + 60, lastDiaper: midnight,
-      generatedAt: midnight + 60)
-    let combined = WidgetSnapshot(realTimes: remote, local: local)
-    #expect(combined.lastDiaperKind == .mixed && combined.runningPumpStart == midnight)
-    #expect(combined.runningFeedStart == nil && combined.runningFeedSide == nil)
-    #expect(combined.lastFeedStart == midnight + 60 && combined.lastFeed == nil)
-    #expect(combined.today == nil && combined.recent == nil && combined.marks == nil)
-    #expect(WidgetSnapshot(realTimes: remote, local: nil).lastDiaperKind == nil)
   }
 
   @Test(arguments: [false, true])

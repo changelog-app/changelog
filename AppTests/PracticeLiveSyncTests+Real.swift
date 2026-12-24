@@ -20,7 +20,8 @@
         let scope = try flow.scope()
         let record = CaregiverMembershipRecord(logID: UUID(), joinID: UUID(), completed: true)
         let member = flow.binding(scope, record)
-        try await journal.append(CareEvent(kind: .pumpStart))
+        let pump = CareEvent(kind: .pumpStart)
+        try await journal.append(pump)
         try await journal.append(CareEvent(kind: .diaper(.wet)))
         let snapshots = Mutex<[WidgetSnapshot]>([])
         let publisher = SnapshotPublisher(
@@ -39,12 +40,12 @@
         #expect(await live.fetch(flow: flow) == .newData)
         #expect(await live.fetch(flow: flow) == .noData)
         let remoteID = try #require(probe.rows.first?.cursor.id)
-        #expect(store.entries.map(\.id) == [remoteID])
-        #expect(store.summary?.openPump == nil)
+        // Archive leaves a running timer alone.
+        #expect(store.entries.map(\.id) == [pump.id, remoteID])
         let writes = snapshots.withLock { $0 }
         #expect(writes.count == 1)
         let snapshot = try #require(writes.first)
-        #expect(snapshot.lastDiaperKind == .dirty && snapshot.runningPumpStart == nil)
+        #expect(snapshot.lastDiaperKind == .dirty && snapshot.runningPumpStart == pump.date)
         #expect(timerEvents == [[remoteID]])
         #expect(probe.callbacks == nil)
         await live.stop()
@@ -72,9 +73,7 @@
           })
         let flow = makeFlow(live, directory: directory, user: member.user)
         let journal = try flow.selectedJournal()
-        try await journal.finishJoin(
-          logID: member.log, joinID: member.join, choice: .add, summary: journal.joinSummary(),
-          lines: [], scope: member.scope)
+        try await enroll(flow, member)
         flow.eligibleMembership = member
         let snapshots = Mutex<[WidgetSnapshot]>([])
         let publisher = SnapshotPublisher(
@@ -89,15 +88,17 @@
         let callbacks = try #require(probe.callbacks)
         try await callbacks.subscribed(member.scope)
         let row = try remoteDiaper()
+        probe.rows = [row]
         let practice = SyncScope(accountID: member.user, logID: member.log)
-        await #expect(throws: CancellationError.self) { try await callbacks.insert(practice, row) }
-        try await callbacks.insert(member.scope, row)
-        try await callbacks.insert(member.scope, row)
+        await #expect(throws: CancellationError.self) { try await callbacks.insert(practice) }
+        try await callbacks.insert(member.scope)
+        try await callbacks.insert(member.scope)
+        try await wait { store.entries.map(\.id) == [row.cursor.id] }
         await publisher.finishPublication()
         #expect(store.entries.map(\.id) == [row.cursor.id])
         #expect(projections == 1)
         #expect(snapshots.withLock { $0.map(\.lastDiaperKind) } == [.dirty])
-        #expect(await live.addPracticeEntry() == nil)
+        #expect(await !live.appendPractice(.diaper(.wet)))
         try await checkLocalSaves(store, member: member, directory: directory)
         await live.stop()
       }
@@ -129,6 +130,39 @@
       let diaper = try #require(store.events.last)
       #expect(diaper.kind == .diaper(.dirty) && diaper.by == member.join)
       try await wait { store.syncStatus(for: diaper.id) == .synced }
+
+      // A running timer isn't waiting to sync. Once stopped, it's one entry.
+      #expect(await store.save(.nursingStart(side: .left)))
+      let start = try #require(store.events.last)
+      #expect(store.syncStatus(for: start.id) == nil && store.pendingSyncCount == 0)
+      try await wait { store.syncState?.pendingIDs.isEmpty == true }
+      #expect(store.syncState?.status(for: start.id) == .waiting)
+      #expect(await store.save(.nursingStop(startID: start.id)))
+      #expect(store.pendingSyncCount == 1)
+      try await wait { store.syncStatus(for: start.id) == .synced && store.pendingSyncCount == 0 }
+      try await checkTimerActions(store, member: member)
+    }
+
+    // Sharing must not disable Stop and Switch side on the Lock Screen.
+    private func checkTimerActions(
+      _ store: QuickLogStore, member: CaregiverFlow.LiveMembership
+    ) async throws {
+      #expect(await store.save(.nursingStart(side: .left)))
+      let start = try #require(store.events.last)
+      let id = start.id.uuidString.lowercased()
+      let steps: [(FeedTimerAction, CareEvent.Kind)] = [
+        (.switchSide, .nursingSwitch(startID: start.id, side: .right)),
+        (.stop, .nursingStop(startID: start.id)),
+      ]
+      for (action, kind) in steps {
+        let outcome = await store.performTimerAction(
+          action, attributes: FeedTimerAttributes(sessionID: id, byID: id), enabled: { true },
+          switched: {})
+        #expect(outcome == .saved)
+        let saved = try #require(store.events.last)
+        #expect(saved.kind == kind && saved.by == member.join)
+      }
+      try await wait { store.syncStatus(for: start.id) == .synced && store.pendingSyncCount == 0 }
     }
   }
 #endif

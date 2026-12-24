@@ -64,10 +64,13 @@ struct FeedTimerPlan {
     var isPrivate: Bool { sessionID.lowercased() == byID.lowercased() }
   }
 
+  /// Sessions that were running while Live Activity was off. They stay hidden until they close.
   struct Visibility {
     var skipped: Set<UUID> = []
 
-    mutating func reconcile(_ projection: Projection, enabled: Bool) {
+    /// `moved`: a merge can continue a running session under a new ID.
+    mutating func reconcile(_ projection: Projection, enabled: Bool, moved: UUID? = nil) {
+      if let moved, !skipped.isDisjoint(with: projection.closed) { skipped.insert(moved) }
       skipped.subtract(projection.closed)
       if !enabled { skipped.formUnion(projection.open.map(\.id)) }
     }
@@ -79,33 +82,14 @@ struct FeedTimerPlan {
     }
   }
 
-  static func eligibleToken(
-    sessionID: String, byID: String, practiceAuthor: UUID, practiceSessions: Set<UUID>,
-    practice: Bool = true
-  ) -> UUID? {
-    guard let id = UUID(uuidString: sessionID), id != practiceAuthor,
-      UUID(uuidString: byID) == (practice ? practiceAuthor : id), practiceSessions.contains(id)
-    else { return nil }
-    return id
-  }
-
-  static func tokenSessions(_ open: [Timeline.Session], realAuthor: UUID? = nil) -> Set<UUID> {
-    Set(
-      open.filter {
-        $0.by != nil && $0.kind == .nursing && (realAuthor == nil || $0.by == realAuthor)
-      }.map(\.id))
-  }
-
   var end: [String] = []
   var keep: [(String, Timeline.Session)] = []
   var start: [Timeline.Session] = []
-  var disabled: [UUID] = []
 
   init(
     projection: Projection, existing: [Existing], practiceAuthor: UUID?,
-    localStarts: Set<UUID> = [], replace: UUID? = nil, now: Date,
-    skipped: Set<UUID> = [], authorized: Bool = true, sharedReal: Bool = false,
-    merged: Bool = false
+    localStarts: Set<UUID> = [], replace: UUID? = nil, now: Date, skipped: Set<UUID> = [],
+    sharedReal: Bool = false, merged: Bool = false
   ) {
     let open = projection.open
     let sessions = Dictionary(uniqueKeysWithValues: open.map { ($0.id, $0) })
@@ -132,16 +116,11 @@ struct FeedTimerPlan {
       }
     }
     let restoreLocal = practiceAuthor == nil && !merged
-    let candidates = open.filter {
+    start = open.filter {
       let local = !sharedReal || $0.by == nil || $0.by == projection.realAuthor
       return !seen.contains($0.id) && !skipped.contains($0.id)
         && ((restoreLocal && local) || localStarts.contains($0.id))
         && now.timeIntervalSince($0.start) < 8 * 60 * 60
-    }
-    if authorized {
-      start = candidates
-    } else {
-      disabled = candidates.map(\.id)
     }
   }
 }

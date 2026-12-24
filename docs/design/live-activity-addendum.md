@@ -19,7 +19,7 @@ Round 1 shows the former Display tray. [Bands](flat-addendum.md#decisions) super
 Put one “Live Activity” switch per device after Time shortcuts in Customize, before Units.
 Use the flat `SettingsRow`, `platter.filled.top.iphone` and `PebbleSwitchStyle` (Settings §§4–5).
 Keep the switch on for new and existing installs. Respect the system Live Activities setting.
-Off dismisses every running timer activity and prevents new ones, including remote starts.
+Off dismisses every running timer activity and prevents new ones. Timers stay on the phone that started them.
 It never stops a feed or pump. On allows the next start. Follow iPhone appearance.
 
 ## B. Lock Screen

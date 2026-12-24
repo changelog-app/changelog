@@ -11,50 +11,28 @@
     enum SharingFixture: String {
       case alone, synced, waiting, offline, failed
 
-      var diagnostics: SyncDiagnostics {
-        let last = DateComponents(calendar: .current, year: 2026, month: 1, day: 4, hour: 11).date
-        switch self {
-        case .alone, .synced:
-          return SyncDiagnostics(lastSync: last, status: .synced)
-        case .waiting:
-          return SyncDiagnostics()
-        case .offline:
-          return SyncDiagnostics(
-            lastSync: last, pendingCount: 2, lastErrorCode: SyncFailure.offline.rawValue,
-            status: .failed)
-        case .failed:
-          return SyncDiagnostics(lastSync: last, status: .failed)
-        }
+      func diagnostics(lastSync: Date) -> SyncDiagnostics {
+        let status: SyncStatus =
+          switch self {
+          case .alone, .synced: .synced
+          case .waiting: .waiting
+          case .offline, .failed: .failed
+          }
+        return SyncDiagnostics(
+          lastSync: lastSync, pendingCount: status == .synced ? 0 : 2,
+          lastErrorCode: self == .offline ? SyncFailure.offline.rawValue : nil, status: status)
       }
     }
 
     static var sharingFixture: SharingFixture? {
-      guard QAHooks.enabled, scenario?.joining == SyncPolicy.realDataEnabled,
+      guard QAHooks.enabled, scenario != nil,
         let name = defaults.string(forKey: "qaSharingStatus")
       else { return nil }
       return SharingFixture(rawValue: name)
     }
 
-    // Launch: remove (sync-design §15).
-    static func outageJournal(
-      flow: CaregiverFlow, member: CaregiverFlow.LiveMembership
-    ) -> Journal? {
-      guard QAHooks.enabled, !SyncPolicy.realDataEnabled, let scenario,
-        defaults.bool(forKey: "qaSyncOutage"), let journal = try? flow.practiceJournal(for: member)
-      else { return nil }
-      return defaults.bool(forKey: "qaEmptyPracticeJournal")
-        ? scenario.emptyPracticeJournal : journal
-    }
-
-    // The fixture journal never reaches ActivityKit. Tours choose the timer result it reports.
-    static var practiceTimer: FeedTimers.StartResult? {
-      guard QAHooks.enabled else { return nil }
-      switch defaults.string(forKey: "qaPracticeTimer") {
-      case "started": return .started
-      case "disabled": return .disabled
-      default: return nil
-      }
-    }
+    /// The sync server stays down until someone taps Retry.
+    static var outage = defaults.bool(forKey: "qaSyncOutage")
 
     static var fakeScanner: Bool { QAHooks.enabled && scenario?.joining == true }
     static var camera: String? { fakeScanner ? defaults.string(forKey: "qaCamera") : nil }
@@ -65,8 +43,8 @@
 
     nonisolated static func interruptUpgrade(_ journal: Journal) async throws -> UUID {
       let legacy =
-        #"{"id":"00000000-0000-4000-8100-000000000001","date":25,"kind":{"pumpStart":{}}}"#
-      return try await journal.interruptPracticeUpgrade(legacy: Data((legacy + "\n").utf8))
+        #"{"id":"00000000-0000-4000-8100-000000000001","date":25,"kind":{"diaper":{"_0":"wet"}}}"#
+      return try await journal.interruptSharingUpgrade(legacy: Data((legacy + "\n").utf8))
     }
 
     static func client(directory: URL, journal: Journal) -> (any MembershipClient)? {
@@ -113,13 +91,12 @@
     private var holdPeer = UserDefaults.standard.bool(forKey: "qaHoldPeer")
     private var outstanding: MembershipInvite?
     private var guestLoaded = false
-    private var realHistorySeeded = false
+    private var leftoverPractice = UserDefaults.standard.bool(forKey: "qaLeftoverPractice")
     private var removedByPeer = false
     private var exitFailure: AsyncStream<Void>?
     private var guestFile: URL { directory.appending(path: "qa-fake-guest.json") }
-    private var practice: Bool { !SyncPolicy.realDataEnabled }
-    private var phone: any MembershipClient { hub.endpoint(userID: localID, practice: practice) }
-    private var peer: any MembershipClient { hub.endpoint(userID: peerID, practice: practice) }
+    private var phone: any MembershipClient { hub.endpoint(userID: localID) }
+    private var peer: any MembershipClient { hub.endpoint(userID: peerID) }
     var userID: UUID? { localID }
 
     init(directory: URL, journal: Journal, logID: UUID, joining: Bool, quickExpiry: Bool) {
@@ -177,16 +154,15 @@
         _ = try await phone.acceptInvite(
           code: firstCode, displayName: "Sage", caregiverID: UUID())
       }
-      if practice {
-        try await seedPracticeHistory()
-      } else if !realHistorySeeded, UserDefaults.standard.bool(forKey: "qaRealSyncHistory") {
-        try await seedRealHistory()
-        realHistorySeeded = true
+      if UserDefaults.standard.bool(forKey: "qaRealSyncHistory") {
+        try await seedEarlierLogHistory()
+      } else {
+        try await seedHistory()
       }
       return try await peer.createInvite(logID: logID).code
     }
 
-    private func seedRealHistory() async throws {
+    private func seedEarlierLogHistory() async throws {
       let formerEnrollment = UUID()
       let lines = try [3, 5].map { day in
         let date = DateComponents(calendar: .current, year: 2026, month: 1, day: day, hour: 12)
@@ -196,8 +172,7 @@
       guard try await journal.merge(lines).rejected == 0 else { throw JournalError.corrupted }
     }
 
-    private func seedPracticeHistory() async throws {
-      let journal = try selectedJournal()
+    private func seedHistory() async throws {
       let start = DateComponents(calendar: .current, year: 2026, month: 1, day: 3, hour: 12)
       guard let first = start.date else { throw MembershipError.unavailable }
       let lines = try (0..<132).map { index in
@@ -206,14 +181,6 @@
         return try Self.line(CareEvent(id: id, date: date, kind: .diaper(.wet)))
       }
       guard try await journal.merge(lines).rejected == 0 else { throw JournalError.corrupted }
-    }
-
-    private func selectedJournal() throws -> Journal {
-      try SharingJournal.select(directory: directory, realJournal: journal)
-    }
-
-    var emptyPracticeJournal: Journal {
-      Journal(url: directory.appending(path: "empty-practice.jsonl"))
     }
 
     private func seedPartnerLog() throws {
@@ -229,7 +196,7 @@
           id: Self.localEntryID(0), date: event.date, kind: .pumpStop(startID: peerID), by: peerID)
         try lines.append(Self.line(conflict))
       }
-      hub.seed(logID: logID, practice: practice, ownerID: peerID, lines: lines)
+      hub.seed(logID: logID, ownerID: peerID, lines: lines)
     }
 
     private static func localEntryID(_ index: Int) throws -> UUID {
@@ -257,7 +224,7 @@
     }
 
     func recoverLog(caregiverID: UUID) async throws -> RecoveredMembership? {
-      if practice, joining, !guestLoaded, FileManager.default.fileExists(atPath: guestFile.path) {
+      if joining, !guestLoaded, FileManager.default.fileExists(atPath: guestFile.path) {
         // The hub lives in memory. Recreate the guest the first launch actually accepted.
         // Only synthetic IDs survive; never store the invite.
         let guest = try JSONDecoder().decode(Guest.self, from: Data(contentsOf: guestFile))
@@ -291,10 +258,8 @@
     func acceptInvite(code: String, displayName: String, caregiverID: UUID) async throws -> UUID {
       let accepted = try await phone.acceptInvite(
         code: code, displayName: displayName, caregiverID: caregiverID)
-      if practice {
-        let guest = Guest(caregiverID: caregiverID, joinID: guestJoinID)
-        try JSONEncoder().encode(guest).write(to: guestFile, options: .atomic)
-      }
+      let guest = Guest(caregiverID: caregiverID, joinID: guestJoinID)
+      try JSONEncoder().encode(guest).write(to: guestFile, options: .atomic)
       guestLoaded = true
       return accepted
     }
@@ -319,7 +284,7 @@
     func leave(logID: UUID, joinID: UUID) async throws {
       try await waitForExitFailure()
       try await phone.leave(logID: logID, joinID: joinID)
-      if practice { try FileManager.default.removeItem(at: guestFile) }
+      try FileManager.default.removeItem(at: guestFile)
     }
 
     func removeMember(logID: UUID, userID: UUID, joinID: UUID) async throws {
@@ -335,26 +300,30 @@
       try await phone.deleteLog(logID: logID)
     }
 
-    func endedPracticeLogs() async throws -> [EndedPracticeLog] {
-      try await phone.endedPracticeLogs()
+    func leftoverLogs() async throws -> [LeftoverLog] {
+      if leftoverPractice {
+        leftoverPractice = false
+        hub.seed(logID: UUID(), practice: true, ownerID: localID)
+      }
+      return try await phone.leftoverLogs()
     }
 
-    func deleteEndedPracticeLog(logID: UUID) async throws {
-      try await phone.deleteEndedPracticeLog(logID: logID)
+    func deleteLeftoverLog(logID: UUID) async throws {
+      try await phone.deleteLeftoverLog(logID: logID)
     }
 
     func membership(logID: UUID) async throws -> MembershipStatus {
       let status = try await phone.membership(logID: logID)
       // Revoke immediately after a successful read. Only a later check can see the removal.
       guard CaregiverQA.pollForRemoval, status == .active else { return status }
-      let scope = SyncScope(accountID: localID, logID: logID, practice: practice)
-      let joined = try await selectedJournal().joinReceipt(
+      let scope = SyncScope(accountID: localID, logID: logID, practice: false)
+      let joined = try await journal.joinReceipt(
         logID: logID, joinID: guestJoinID, scope: scope
       )?.completed
       if joined == true, !removedByPeer {
         removedByPeer = true
         try await peer.removeMember(logID: logID, userID: localID, joinID: guestJoinID)
-        if practice { try FileManager.default.removeItem(at: guestFile) }
+        try FileManager.default.removeItem(at: guestFile)
       }
       return status
     }
@@ -370,22 +339,13 @@
 
   extension CaregiverFlow {
     func qaSharingStatus(live: PracticeLiveSync) -> SharingStatus? {
-      guard liveMembership != nil, let fixture = CaregiverQA.sharingFixture,
-        let now = DateComponents(calendar: .current, year: 2026, month: 1, day: 5, hour: 12).date
+      // Keep the real enrollment; stage the transient health states.
+      guard liveMembership != nil, sharingPhase == .active,
+        let fixture = CaregiverQA.sharingFixture,
+        let now = DateComponents(calendar: .current, year: 2026, month: 1, day: 5, hour: 12).date,
+        live.diagnostics(for: self)?.lastSync != nil
       else { return nil }
-      var diagnostics = fixture.diagnostics
-      if SyncPolicy.realDataEnabled {
-        // Keep the real enrollment and local-only accounting; stage the transient health states.
-        guard sharingPhase == .active, let liveReport = live.diagnostics(for: self),
-          liveReport.lastSync != nil
-        else {
-          return nil
-        }
-        diagnostics = SyncDiagnostics(
-          lastSync: now.addingTimeInterval(-86_400), pendingCount: 2,
-          localOnlyCount: liveReport.localOnlyCount, lastErrorCode: diagnostics.lastErrorCode,
-          status: diagnostics.status)
-      }
+      let diagnostics = fixture.diagnostics(lastSync: now.addingTimeInterval(-86_400))
       return SharingStatus(
         phase: .active, roster: sharingRoster, diagnostics: diagnostics, now: now)
     }

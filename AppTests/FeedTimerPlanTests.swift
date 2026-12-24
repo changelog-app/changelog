@@ -40,50 +40,48 @@ struct FeedTimerPlanTests {
     let fresh = CareEvent(kind: .nursingStart(side: nil))
     let undo = CareEvent(kind: .stopUndone(stopID: stop.id))
     for (next, expected) in [(fresh, fresh.id), (undo, nursing.id)] {
-      let projection = FeedTimerPlan.Projection(stopped + [next])
       let plan = FeedTimerPlan(
-        projection: projection, existing: [], practiceAuthor: nil, now: now,
+        projection: .init(stopped + [next]), existing: [], practiceAuthor: nil, now: now,
         skipped: visibility.skipped)
       #expect(plan.start.map(\.id) == [expected])
-      let denied = FeedTimerPlan(
-        projection: projection, existing: [], practiceAuthor: nil, now: now,
-        skipped: visibility.skipped, authorized: false)
-      #expect(denied.start.isEmpty)
-      #expect(denied.disabled == [expected])
     }
   }
 
-  @Test func latePracticePushWhileOffStaysDismissedAfterEnabling() {
-    let nursing = CareEvent(kind: .nursingStart(side: nil), by: author)
-    var visibility = FeedTimerPlan.Visibility()
-    let dismissed = visibility.dismiss(nursing.id.uuidString, enabled: false)
-    #expect(dismissed)
-    let duplicate = visibility.dismiss(nursing.id.uuidString, enabled: true)
-    #expect(duplicate)
-    let plan = FeedTimerPlan(
-      projection: .init([nursing]),
-      existing: [existing("late", session: nursing.id, by: author)],
-      practiceAuthor: author, localStarts: [nursing.id], now: now, skipped: visibility.skipped)
-    #expect(plan.end == ["late"])
-    #expect(plan.start.isEmpty)
-    let denied = FeedTimerPlan(
-      projection: .init([nursing]), existing: [], practiceAuthor: author,
-      localStarts: [nursing.id], now: now, authorized: false)
-    #expect(denied.start.isEmpty)
-    #expect(denied.disabled == [nursing.id])
+  @Test func skippedTimerStaysHiddenWhenMergeContinuesItUnderNewID() {
+    let old = CareEvent(kind: .nursingStart(side: nil), by: author)
+    let deletion = CareEvent(
+      kind: .correction(entryID: old.id, replacement: nil, observed: [old.id]), by: other)
+    let moved = CareEvent(kind: .nursingStart(side: nil), by: author)
+    let merged = FeedTimerPlan.Projection([old, deletion, moved])
+    var hidden = FeedTimerPlan.Visibility(skipped: [old.id])
+    hidden.reconcile(merged, enabled: true, moved: moved.id)
+    #expect(hidden.skipped == [moved.id])
+    var shown = FeedTimerPlan.Visibility()
+    shown.reconcile(merged, enabled: true, moved: moved.id)
+    #expect(shown.skipped.isEmpty)
   }
 
-  @Test func realMergeKeepsOneRemoteTimerAndRegistersOnlyLocalNursing() {
+  #if canImport(ActivityKit)
+    @Test func skipListPersistsWithoutRecreatingErasedJournal() throws {
+      let journal = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
+      defer { try? FileManager.default.removeItem(at: journal) }
+      let id = UUID()
+      let file = TimerVisibilityFile(journal: journal)
+      file.update { $0.skipped = [id] }
+      #expect(try LocalErase.isAbsent(journal))
+      try FileManager.default.createDirectory(at: journal, withIntermediateDirectories: false)
+      #expect(file.update { $0.dismiss(id.uuidString, enabled: false) })
+      #expect(file.update { $0.dismiss(id.uuidString, enabled: true) })
+      file.update { $0.skipped.removeAll() }
+      #expect(file.update { $0.skipped }.isEmpty)
+    }
+  #endif
+
+  @Test func realMergeKeepsOneRemoteTimerAndStartsOnlyLocalNursing() {
     let remote = CareEvent(kind: .nursingStart(side: nil), by: other)
     let local = CareEvent(kind: .nursingStart(side: nil), by: author)
     let pump = CareEvent(kind: .pumpStart, by: author)
     let projection = FeedTimerPlan.Projection([local, remote, pump])
-    let eligible = FeedTimerPlan.tokenSessions(projection.open, realAuthor: author)
-    #expect(eligible == [local.id])
-    let token = FeedTimerPlan.eligibleToken(
-      sessionID: local.id.uuidString, byID: local.id.uuidString, practiceAuthor: author,
-      practiceSessions: eligible, practice: false)
-    #expect(token == local.id)
     let plan = FeedTimerPlan(
       projection: projection,
       existing: [
@@ -116,20 +114,7 @@ struct FeedTimerPlanTests {
     #expect(restored.start.map(\.id) == [pump.id])
   }
 
-  @Test func tokenUploadRequiresPracticeProjectionAndLocalStarter() {
-    let session = UUID()
-    func token(_ id: UUID, by starter: UUID) -> UUID? {
-      FeedTimerPlan.eligibleToken(
-        sessionID: id.uuidString, byID: starter.uuidString, practiceAuthor: author,
-        practiceSessions: [session])
-    }
-    #expect(token(session, by: author) == session)
-    #expect(token(session, by: other) == nil)
-    #expect(token(UUID(), by: author) == nil)
-    #expect(token(session, by: session) == nil)
-  }
-
-  @Test func localPumpStartsAtLowerRelevanceWithoutAnUploadableToken() throws {
+  @Test func localPumpStartsAtLowerRelevance() throws {
     let pump = CareEvent(kind: .pumpStart, by: author)
     let nursing = CareEvent(kind: .nursingStart(side: nil), by: author)
     let projection = FeedTimerPlan.Projection([pump, nursing])
@@ -143,14 +128,6 @@ struct FeedTimerPlanTests {
     let remote = FeedTimerPlan(
       projection: projection, existing: [], practiceAuthor: other, now: now)
     #expect(remote.start.isEmpty)
-    let eligible = FeedTimerPlan.tokenSessions(projection.open)
-    func token(for id: UUID) -> UUID? {
-      FeedTimerPlan.eligibleToken(
-        sessionID: id.uuidString, byID: author.uuidString, practiceAuthor: author,
-        practiceSessions: eligible)
-    }
-    #expect(token(for: session.id) == nil)
-    #expect(token(for: nursing.id) == nursing.id)
   }
 
   @Test func pushBeforeMergeSurvivesButDuplicateAndExpiredUnknownEnd() {

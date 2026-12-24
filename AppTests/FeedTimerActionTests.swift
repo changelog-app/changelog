@@ -13,22 +13,6 @@ struct FeedTimerActionTests {
     return FeedTimerAttributes(sessionID: id, byID: id)
   }
 
-  @Test func timerArrivalObservationStopsAndRestartsAcrossBackground() throws {
-    let arrivals = FeedTimerArrivals()
-    arrivals.setForeground(true)
-    let first = try #require(arrivals.observation)
-    arrivals.setForeground(true)
-    #expect(arrivals.observation == first)
-    arrivals.setForeground(false)
-    #expect(first.isCancelled)
-    #expect(arrivals.observation == nil)
-    arrivals.setForeground(true)
-    defer { arrivals.setForeground(false) }
-    let resumed = try #require(arrivals.observation)
-    #expect(resumed != first)
-    #expect(!resumed.isCancelled)
-  }
-
   @Test func savedBannerDefersBackgroundSavesWithoutRestartingOnReactivation() {
     var banner = SavedBannerPresentation()
     #expect(banner.taskID(savedCount: 1, active: false) == nil)

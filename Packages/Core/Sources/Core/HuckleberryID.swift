@@ -1,6 +1,17 @@
 import Foundation
 
 enum HuckleberryID {
+  static func matchesIndependentImport(_ local: CareEvent, _ incoming: CareEvent) -> Bool {
+    // CSV imports reserve UUIDv8 and stamp their records on the importing device.
+    // The CSV fields used to derive the ID are not all kept in the journal.
+    let id = local.id.uuid
+    guard local.by == nil, local == incoming, id.6 >> 4 == 8, id.8 >> 6 == 2 else { return false }
+    switch local.kind {
+    case .bottle, .diaper, .growth, .note, .pump, .nursingStart, .nursingStop: return true
+    default: return false
+    }
+  }
+
   /// The ID format is persistent: UInt64 big-endian byte lengths, UTF-8 payloads,
   /// then the first 128 SHA-256 bits with RFC 9562 variant and UUIDv8 version.
   static func make(fields: [String], role: String) -> UUID {

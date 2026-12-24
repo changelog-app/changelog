@@ -39,13 +39,22 @@ select put_summary(:'first_log', '{"last_feed_at_ms":42,"nursing_since_ms":43}',
 set local request.jwt.claims to :'second_claims';
 select register_widget_key(:'second_phone', sha256('second'::bytea));
 reset role;
-update summary set updated_at = timestamptz '1970-01-01 00:01:05.987654+00', nursing_by = gen_random_uuid()
-  where log_id = :'first_log';
+update summary set nursing_by = gen_random_uuid() where log_id = :'first_log';
+set local request.jwt.claims to :'first_claims';
+insert into events(log_id, line) values
+  (:'first_log',
+   jsonb_build_object('v',2,'type','bottle','id',gen_random_uuid(),'at',42,'by',:'first_caregiver','hlc',jsonb_build_array(42,0))::text);
+select floor(extract(epoch from created_at) * 1000)::bigint as changed from events where log_id = :'first_log' \gset
 
 set local role service_role;
 select is((select to_jsonb(s) from read_widget_summary(sha256('first'::bytea)) s),
-  '{"last_feed_at_ms":42,"last_diaper_at_ms":null,"nursing_since_ms":43,"updated_at_ms":65987}'::jsonb,
+  jsonb_build_object('last_feed_at_ms',42,'last_diaper_at_ms',null,'nursing_since_ms',43,'updated_at_ms',:changed),
   'only four times from the bound real log; updated time in whole milliseconds');
+reset role;
+select put_summary(:'first_log', '{"last_feed_at_ms":42,"nursing_since_ms":43}', 101, 1);
+set local role service_role;
+select is((select updated_at_ms from read_widget_summary(sha256('first'::bytea))), :changed::bigint,
+  'a republished summary is not a change to the log');
 select is((select to_jsonb(s) from read_widget_summary(sha256('second'::bytea)) s),
   '{"last_feed_at_ms":null,"last_diaper_at_ms":null,"nursing_since_ms":null,"updated_at_ms":2000}'::jsonb,
   'another active device with no summary sees an empty log, not the first log');

@@ -368,7 +368,7 @@ extension CareHomeFace {
   }
 
   private func lineSpeech(_ marks: [WidgetSnapshot.Mark]) -> String {
-    guard !timesOnly else { return "" }
+    guard !timesOnly, snapshot?.countsAreCurrent == true else { return "" }
     let diapers = marks.count { $0.kind == .diaper }
     var text = "\(quantity(marks.count - diapers, "feed")) and \(quantity(diapers, "diaper"))."
     if let last = marks.last(where: { $0.kind != .diaper }) {

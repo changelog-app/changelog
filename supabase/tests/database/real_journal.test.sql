@@ -23,10 +23,9 @@ select register_push_device(:'phone',:'log',null,:'cg');
 select register_timer_token(:'phone',:'log',:'cg','ab');
 set local request.jwt.claims to :'peer_claims';
 select throws_ok(format('insert into events(log_id,line) values (%L,%L)', :'log',
-  ((:'line'::jsonb - 'by') || patch)::text), '42501', null, label)
-from (values (jsonb_build_object('by',:'former'), 'former enrollment rejected'),
-             (jsonb_build_object('by',:'cg'), 'another active caregiver rejected'),
-             ('{}'::jsonb, 'missing author is not explicit null')) t(patch,label);
+  ((:'line'::jsonb - 'by') || patch)::text), state, null, label)
+from (values (jsonb_build_object('by',:'cg'), '23514', 'another active caregiver rejected'),
+             ('{}'::jsonb, '42501', 'missing author is not explicit null')) t(patch,state,label);
 insert into events(log_id,line) values
   (:'log', (:'line'::jsonb || jsonb_build_object('type','bottle','id',:'old','at',:ms-86400001))::text),
   (:'log', (:'line'::jsonb || jsonb_build_object('type','bottle','id',:'boundary','at',:ms-86400000,'by',:'pcg'))::text),

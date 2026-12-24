@@ -14,7 +14,10 @@
       defer { pair.cleanUp() }
       let owner = pair.owner
       let guest = pair.guest
-      try await join(owner, guest)
+      for phone in [owner, guest] {
+        try await phone.selectedJournal().append(CareEvent(kind: .diaper(.wet)))
+      }
+      try await join(owner, guest, history: 1)
       let ownerBinding = try #require(owner.liveMembership)
       let guestBinding = try #require(guest.liveMembership)
       let target = try #require(owner.roster?.last?.removalTarget)
@@ -102,7 +105,7 @@
 
     func entries() throws -> [Data] {
       try [ownerKey, guestKey].map {
-        let file = root.appending(path: "\($0.uuidString)/MembershipPracticeJournal/events.jsonl")
+        let file = root.appending(path: "\($0.uuidString)/private/events.jsonl")
         return try Data(contentsOf: file)
       }
     }
@@ -149,11 +152,16 @@
       let phone = path == .end ? owner : guest
       let old = path == .end ? ownerBinding : guestBinding
       let next = try #require(phone.enrollment)
-      #expect(next != old.join && phone.liveMembership == nil && !phone.sharingEnded)
+      #expect(next != old.join && !phone.sharingEnded)
       #expect(try phone.scope().file.read()?.joinID == next)
-      guard case .choice = phone.page else {
-        Issue.record("Replacement enrollment needs a fresh choice")
-        return
+      if path == .end {
+        guard case .choice = phone.page, phone.liveMembership == nil else {
+          Issue.record("A new log needs a fresh choice")
+          return
+        }
+      } else {
+        // Same log, nothing new on this phone: no question.
+        #expect(phone.liveMembership?.join == next)
       }
     }
 
@@ -163,7 +171,7 @@
       #expect(guest.sharingEnded && guest.liveMembership == nil)
       if path == .end {
         #expect(owner.sharingEnded && owner.liveMembership == nil)
-        #expect(try await ownerClient.endedPracticeLogs().map(\.id) == [ownerBinding.log])
+        #expect(try await ownerClient.leftoverLogs().map(\.id) == [ownerBinding.log])
       } else {
         #expect(owner.liveMembership == ownerBinding)
         #expect(owner.roster?.count == 1 && owner.roster?.first?.isSelf == true)

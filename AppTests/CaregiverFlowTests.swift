@@ -5,7 +5,7 @@ import Testing
 #if DEBUG
   @MainActor
   struct CaregiverFlowTests {
-    @Test(arguments: [JoinChoice.archive, .add])
+    @Test(.practiceSync, arguments: [JoinChoice.archive, .add])
     func spentInviteHoldsHistoryUntilChoice(_ choice: JoinChoice) async throws {
       let directory = try FileManager.default.url(
         for: .cachesDirectory, in: .userDomainMask, appropriateFor: nil, create: true
@@ -170,7 +170,10 @@ import Testing
       #expect(try #require(remaining.last?.removalTarget).joinID != stale.joinID)
     }
 
-    func join(_ owner: CaregiverFlow, _ guest: CaregiverFlow) async throws {
+    func join(
+      _ owner: CaregiverFlow, _ guest: CaregiverFlow,
+      history: Int = SyncPolicy.realDataEnabled ? 0 : 2
+    ) async throws {
       owner.startCreate()
       await owner.submit(name: "Owner")
       await owner.makeInvite()
@@ -181,22 +184,23 @@ import Testing
         return
       }
       await guest.submit(name: "Guest")
-      expectChoice(guest)
+      expectChoice(guest, history: history)
       let status = guest.sharingStatus(live: PracticeLiveSync { _, _ in nil })
-      let prefix = SyncPolicy.realDataEnabled ? "" : "Practice · "
-      #expect(status.value == "\(prefix)Shared with Owner · Finish setup")
+      #expect(status.value == "Shared with Owner · Finish setup")
       await owner.refresh()
       try expectRoster(owner, ownerDevice: true)
       await guest.choose(.add)
       try expectRoster(guest, ownerDevice: false)
     }
 
-    private func expectChoice(_ flow: CaregiverFlow) {
+    private func expectChoice(
+      _ flow: CaregiverFlow, history: Int = SyncPolicy.realDataEnabled ? 0 : 2
+    ) {
       guard case .choice(let summary) = flow.page else {
         Issue.record("Missing history choice")
         return
       }
-      #expect(summary.count == (SyncPolicy.realDataEnabled ? 0 : 2))
+      #expect(summary.count == history)
       #expect(flow.liveMembership == nil)
     }
 
@@ -214,11 +218,10 @@ import Testing
     }
 
     private func expectJoined(_ flow: CaregiverFlow, _ choice: JoinChoice) {
-      guard case .joined(let count, let conflicts) = flow.page else {
+      guard case .joined(let conflicts) = flow.page else {
         Issue.record("Expected joined log after \(choice)")
         return
       }
-      #expect(count == (choice == .add ? 2 : 1))
       #expect(conflicts == (choice == .add ? 1 : nil))
     }
 

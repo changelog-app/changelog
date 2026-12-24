@@ -33,7 +33,7 @@ extension QuickLogStore {
     enabled: () -> Bool, switched: () async -> Void
   ) async -> FeedTimerAction.Outcome {
     guard enabled(), let id = UUID(uuidString: attributes.sessionID) else { return .ignored }
-    guard UUID(uuidString: attributes.byID) == id, !syncEnabled else { return .openToday }
+    guard UUID(uuidString: attributes.byID) == id, session == nil else { return .openToday }
     guard phase != .working, !Task.isCancelled else { return .ignored }
     if action == .switchSide, !Self.switching.insert(id).inserted { return .ignored }
     defer { if action == .switchSide { Self.switching.remove(id) } }
