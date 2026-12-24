@@ -2,6 +2,38 @@ import Foundation
 import Testing
 
 @MainActor
+extension PushDevicesTests {
+  @Test func widgetTokenStagedBeforeKeyUploadsOnRegistration() async throws {
+    let container = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
+    try FileManager.default.createDirectory(at: container, withIntermediateDirectories: true)
+    defer { try? FileManager.default.removeItem(at: container) }
+    let flag = WidgetCredentials.eraseFlag(in: container)
+    try Data().write(to: flag)
+    try WidgetCredentials.stage(token: Data([1]), in: container)
+    try FileManager.default.removeItem(at: flag)
+    #expect(try WidgetCredentials.staged(in: container) == nil)
+
+    try WidgetCredentials.stage(token: Data([10, 255]), in: container)
+    let staged = try #require(try WidgetCredentials.staged(in: container))
+    let member = PushDevices.Member(user: UUID(), log: UUID(), join: UUID())
+    var binding: PushDevices.Binding?
+    var calls: [String] = []
+    let devices = PushDevices(
+      load: { binding }, save: { binding = $0 },
+      stagedToken: { try WidgetCredentials.staged(in: container) },
+      connect: { _ in
+        .init(
+          register: { _, _ in calls.append("device") }, remove: { _ in },
+          registerWidgetKey: { _ in calls.append("key") },
+          uploadWidgetToken: { _, token in calls.append(token ?? "missing") })
+      })
+    try await devices.update(member: member, token: nil, eligible: { member })
+    #expect(calls == ["device", "key", "0aff"])
+    #expect(binding?.widgetTokenRevision == staged.revision)
+  }
+}
+
+@MainActor
 struct PushDevicesTests {
   @Test func timerRotationSharesDeviceBindingAndRejectsIneligibleSession() async throws {
     let member = PushDevices.Member(user: UUID(), log: UUID(), join: UUID())

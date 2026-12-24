@@ -5,11 +5,16 @@ import Foundation
 import Security
 
 enum WidgetCredentials {
-  static var eraseFlag: URL? { CareWidgetFile.container?.appending(path: "PhoneErase") }
+  static var eraseFlag: URL? { CareWidgetFile.container.map(eraseFlag(in:)) }
+
+  static func eraseFlag(in container: URL) -> URL { container.appending(path: "PhoneErase") }
 
   static var eraseBlocked: Bool {
-    guard let eraseFlag else { return false }
-    return (try? LocalErase.isAbsent(eraseFlag)) != true
+    CareWidgetFile.container.map(eraseBlocked(in:)) ?? false
+  }
+
+  private static func eraseBlocked(in container: URL) -> Bool {
+    (try? LocalErase.isAbsent(eraseFlag(in: container))) != true
   }
 
   static let group = "group.com.kivarsha.changelog"
@@ -89,32 +94,37 @@ enum WidgetCredentials {
   }
 
   static var registrationURL: URL? {
-    CareWidgetFile.container?.appending(path: "Library/Application Support/WidgetRegistration")
+    CareWidgetFile.container.map(registrationURL(in:))
+  }
+
+  private static func registrationURL(in container: URL) -> URL {
+    container.appending(path: "Library/Application Support/WidgetRegistration")
   }
 
   // WidgetKit stages tokens in a separate process. Lock a stable directory, not the
   // token file that atomic writes replace. A suspended writer must not hang erase.
-  private static func withRegistrationLock(_ perform: (URL) throws -> Void) throws {
-    guard let container = CareWidgetFile.container, let directory = registrationURL else {
-      throw CocoaError(.fileNoSuchFile)
-    }
+  private static func withRegistrationLock(
+    in container: URL, _ perform: (URL) throws -> Void
+  ) throws {
     let descriptor = open(container.path, O_RDONLY | O_CLOEXEC)
     guard descriptor >= 0 else { throw CocoaError(.fileReadNoPermission) }
     defer { close(descriptor) }
     guard flock(descriptor, LOCK_EX | LOCK_NB) == 0 else {
       throw CocoaError(.fileWriteUnknown)
     }
-    try perform(directory)
+    try perform(registrationURL(in: container))
   }
 
-  static func stage(token: Data?) throws {
-    try withRegistrationLock { directory in
-      guard try read() != nil else { return }
-      try stage(token: token, in: directory)
+  static func stage(token: Data?, in container: URL? = CareWidgetFile.container) throws {
+    guard let container else { throw CocoaError(.fileNoSuchFile) }
+    try withRegistrationLock(in: container) { directory in
+      // WidgetKit can deliver the token before sharing provisions a key.
+      guard !eraseBlocked(in: container) else { return }
+      try write(token: token, in: directory)
     }
   }
 
-  private static func stage(token: Data?, in directory: URL) throws {
+  private static func write(token: Data?, in directory: URL) throws {
     var directory = directory
     try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
     var values = URLResourceValues()
@@ -126,7 +136,13 @@ enum WidgetCredentials {
   }
 
   static func staged() throws -> StagedToken? {
-    guard !eraseBlocked, let directory = registrationURL else { return nil }
+    guard let container = CareWidgetFile.container else { return nil }
+    return try staged(in: container)
+  }
+
+  static func staged(in container: URL) throws -> StagedToken? {
+    guard !eraseBlocked(in: container) else { return nil }
+    let directory = registrationURL(in: container)
     do {
       return try JSONDecoder().decode(
         StagedToken.self, from: Data(contentsOf: directory.appending(path: "token.json")))
@@ -134,6 +150,7 @@ enum WidgetCredentials {
   }
 
   static func eraseStaged() throws {
-    try withRegistrationLock { try LocalErase.remove($0) }
+    guard let container = CareWidgetFile.container else { throw CocoaError(.fileNoSuchFile) }
+    try withRegistrationLock(in: container) { try LocalErase.remove($0) }
   }
 }
