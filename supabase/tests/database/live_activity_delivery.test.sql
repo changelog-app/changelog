@@ -26,6 +26,8 @@ begin
   insert into events(log_id,line,created_by) select p_log,(jsonb_build_object('v',2,'id',p_id,
     'by',m.caregiver_id,'at',1000,'hlc','[1000,0]'::jsonb,'type',p_type) || fields)::text,p_user
     from members m where m.log_id=p_log and m.user_id=p_user;
+  -- Entries create no jobs since 20261224033000. These functions stay until the cleanup.
+  insert into push_jobs(event_id,log_id,source_event_id) values (p_id,p_log,p_id);
 end;
 $$;
 select pg_temp.append(:'lg',:'owner',:'root','nursingStart');

@@ -43,7 +43,24 @@ class InstantJoinTests(unittest.TestCase):
             select membership_status('{cls.log}', true), join_id
                 from membership_for_caregiver('{cls.nonce}', true);
         """)
+        # Push work already waiting: an unplanned job, an open timer channel, a recent push.
+        cls.phone, cls.tablet, cls.timer = uuid4(), uuid4(), uuid4()
+        sql(f"""
+            insert into devices(id, log_id, user_id, apns_token, widget_token, last_bg_push_at) values
+                ('{cls.phone}', '{cls.log}', '{cls.owner}', 'a1', 'b1', now() - interval '5 minutes'),
+                ('{cls.tablet}', '{cls.log}', '{cls.owner}', 'a2', 'b2', now() - interval '5 minutes');
+            insert into push_jobs(event_id, log_id, source_event_id) values ('{cls.timer}', '{cls.log}', '{cls.timer}');
+            insert into la_sessions(log_id, start_id, channel_id, state, started_at_ms)
+                values ('{cls.log}', '{cls.timer}', 'synthetic-channel', 'open', 1);
+        """)
         subprocess.run(UPGRADE, check=True)
+        cls.upgraded = sql(f"""
+            select bool_and(bg_dirty and widget_dirty and previous_bg_push_at = last_bg_push_at) from devices
+                where id in ('{cls.phone}', '{cls.tablet}');
+            select planned from push_jobs where event_id = '{cls.timer}';
+            select state from la_sessions where start_id = '{cls.timer}';
+            select count(*) from push_private.retired_channels where channel_id = 'synthetic-channel';
+        """)
 
     @classmethod
     def invite(cls):
@@ -90,6 +107,60 @@ class InstantJoinTests(unittest.TestCase):
             where code_hash = sha256(convert_to('{code}', 'UTF8'))"""), str(self.first))
         self.assertEqual(sql(f"{signed_in(self.first)} select membership_status('{self.log}', true)"), "active")
         self.assertEqual(sql(f"{signed_in(self.second)} select membership_status('{self.log}', true)"), "removed")
+
+    def test_upgrade_marks_devices_and_ends_timers(self):
+        self.assertEqual(self.upgraded.split(), ["t", "t", "ended", "1"])
+
+    def race(self, first, second):
+        """Commit `first` only once PostgreSQL confirms that `second` waits for it."""
+        name = uuid4()
+        with subprocess.Popen(PSQL, stdin=subprocess.PIPE, stdout=subprocess.PIPE, text=True) as leader:
+            leader.stdin.write(f"begin; {first}\nselect 'held', pg_backend_pid();\n")
+            leader.stdin.flush()
+            pid = next(line for line in leader.stdout if line.startswith("held|")).strip().split("|")[1]
+            with subprocess.Popen(PSQL + ["-c", f"set application_name = '{name}'; {second}"]) as follower:
+                try:
+                    deadline = time.monotonic() + 10
+                    while sql(f"""select exists (select from pg_stat_activity where application_name = '{name}'
+                            and {int(pid)} = any(pg_blocking_pids(pid)))""") != "t":
+                        if follower.poll() is not None or time.monotonic() >= deadline:
+                            self.fail("The second session did not wait for the first")
+                        time.sleep(0.05)
+                finally:
+                    leader.communicate("commit;\n", timeout=10)
+                self.assertEqual(follower.wait(timeout=10), 0)
+
+    def entry(self, user):
+        return f"""{signed_in(user)}
+            insert into events(log_id, line) select '{self.log}', jsonb_build_object('v', 2, 'id', gen_random_uuid(),
+                'by', caregiver_id, 'at', 1, 'hlc', '[1,0]'::jsonb, 'type', 'bottle')::text
+                from members where log_id = '{self.log}' and user_id = '{user}'; reset role;"""
+
+    def rested(self):
+        sql(f"""update devices set bg_dirty = true, widget_dirty = false, last_bg_push_at = null,
+            previous_bg_push_at = null where log_id = '{self.log}'""")
+
+    def marked(self):
+        return sql(f"""select count(*) from devices where bg_dirty and id in ('{self.phone}', '{self.tablet}')""")
+
+    def test_entry_stored_during_a_sweep_is_not_lost(self):
+        self.rested()
+        self.race("select push_dirty();", self.entry(self.owner))
+        self.assertEqual(self.marked(), "2")
+
+    def test_entry_still_uploading_survives_other_pushes(self):
+        # Both entries begin before either push. The slower one commits after the other was announced.
+        self.rested()
+        self.race(self.entry(self.owner), self.entry(self.owner))
+        sql("select push_dirty();")
+        self.assertEqual(self.marked(), "0")
+        with subprocess.Popen(PSQL, stdin=subprocess.PIPE, stdout=subprocess.PIPE, text=True) as slow:
+            slow.stdin.write(f"begin; {self.entry(self.owner)}\nselect 'held';\n")
+            slow.stdin.flush()
+            next(line for line in slow.stdout if line.startswith("held"))
+            self.assertEqual(sql("select count(*) from push_dirty();"), "0")
+            slow.communicate("commit;\n", timeout=10)
+        self.assertEqual(self.marked(), "2")
 
 
 if __name__ == "__main__":

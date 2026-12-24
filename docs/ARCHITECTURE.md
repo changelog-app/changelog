@@ -44,8 +44,6 @@ flowchart LR
     Cloud -. silent push .-> APNs[APNs]
     APNs -. best-effort wake .-> Other[Other phone: practice catch-up and widget snapshot]
     Save -->|Verified timer start| LocalTimer[Local Live Activity]
-    Cloud -. nursing push-to-start and channel updates .-> APNs
-    APNs -. timers .-> OtherTimer[Partner Lock Screen and Dynamic Island]
     APNs -. widget reload .-> Widget
     Widget <-->|Widget key; practice times only| Cloud
 ```
@@ -131,8 +129,8 @@ Settings, Caregivers and About read `SharingStatus`, never Today’s session.
 practice journal. Sync status holds retry and diagnostics, not logging controls.
 Copy diagnostics exports only the sync word for sharing.
 After offline checks, successful catch-up triggers a membership recheck.
-Practice event inserts enqueue
-silent pushes for the other caregiver's devices. A wake runs catch-up before
+Practice event inserts mark
+every other device in the log, whichever account it uses, for a silent push. A wake runs catch-up before
 writing a separate, times-only practice snapshot in the App Group and reloading the widget.
 Widget pushes also ask WidgetKit to reload Care times without opening the app.
 The provider fetches four times from `widget-summary` with a device key, not an Auth session.

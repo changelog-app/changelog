@@ -37,10 +37,20 @@ select is((select by_caregiver from events where log_id = :'log' and id = :'boun
           :'pcg'::uuid, 'current caregiver accepted');
 select ok(exists(select from events where log_id = :'log' and id = :'old'), 'old history still syncs');
 reset role;
-select set_eq(format('select source_event_id from push_jobs where log_id = %L', :'log'),
-              format('values (%L::uuid),(%L::uuid)', :'boundary', :'root'),
-              'queue includes exactly 24 hours and newer, regardless of HLC');
+update devices set apns_token='ab', bg_dirty=false where id = :'phone';
+set local role authenticated;
+insert into events(log_id,line) values
+  (:'log', (:'line'::jsonb || jsonb_build_object('type','bottle','id',gen_random_uuid(),'at',:ms-86400001))::text);
+reset role;
+select is((select bg_dirty from devices where id = :'phone'), false, 'history older than 24 hours marks nothing');
+set local role authenticated;
+insert into events(log_id,line) values
+  (:'log', (:'line'::jsonb || jsonb_build_object('type','bottle','id',gen_random_uuid(),'at',:ms-86400000))::text);
+reset role;
+select is((select bg_dirty from devices where id = :'phone'), true, 'exactly 24 hours old still counts, regardless of HLC');
 
+update devices set apns_token=null where id = :'phone';
+insert into push_jobs(event_id,log_id,source_event_id) values (:'root',:'log',:'root');
 select push_lease(:'root')->>'lease' as lease \gset
 select push_activity_plan(:'root',:'lease',true,true,:'root',1,:ms,null,null,null);
 select push_claim(:'root',:'lease')->>'id' as delivery \gset

@@ -13,7 +13,7 @@ checked against official docs on 2026-12-15; sources at the end.
 | Backend | Supabase Free: Postgres + RLS, Realtime, Auth, Edge Functions. No card, no paid plan |
 | Encryption | No app-level end-to-end encryption |
 | Quiet-week pause | Accepted (no keep-awake job) |
-| Partner's nursing on your Lock Screen | Automatic (Live Activity push-to-start) |
+| Running timers | Stay on the device that started them. No pushed Live Activity on other devices (owner 2026-12-23, [#662](https://github.com/changelog-app/changelog/issues/662#issuecomment-8019061330)) |
 | Server deploys | Automatic after merge to `main`; no reviewer gate; post-merge privacy scan stays |
 | Invites | Sign in with Apple. A valid QR grants immediate access. Each extra device needs a fresh code; the same account keeps its caregiver identity. |
 | Local entries at join | Show count and date range on each joining device. Add merges by ID; Archive keeps them on that device for export. |
@@ -25,9 +25,9 @@ checked against official docs on 2026-12-15; sources at the end.
 ```
 iPhone A  journal (source of truth) ──upload──▶ Supabase Postgres (events, RLS)
    ▲  Realtime (postgres_changes) ◀──────────────┤
-   │                                             ├─ trigger → push_jobs → pg_net → Edge Function `push`
+   │                                             ├─ trigger → device marks → pg_net → Edge Function `push`
 iPhone B  journal (source of truth) ◀─ Realtime ─┘                         │
-   ▲  background / widget / Live Activity pushes ◀── APNs (HTTP/2, ES256) ─┘
+   ▲  background / widget pushes ◀── APNs (HTTP/2, ES256) ─────────────────┘
 ```
 
 - Every phone keeps the full journal. The server is a relay and a replica, never
@@ -154,7 +154,7 @@ Pure function of the event set. Property test: every permutation of the same
 events gives the same Timeline and Summary.
 Cases: `fixtures/sync/*.json` (`events` = v2 lines; `expect` = timeline,
 `openSessions`, `held`, `clamped`, `endedBy`). Core tests run every order up to
-7 events, seeded shuffles above; idea 12 reuses them for Deno parity.
+7 events, seeded shuffles above.
 
 - Display order and recency use `at`; HLC never drives display.
 - Sessions are grouped by start ID. Kinds: `nursing`, `pumping`.
@@ -309,9 +309,10 @@ create table devices (
   user_id uuid not null,
   apns_token text, pts_token text, widget_token text,
   widget_key_hash bytea unique check (octet_length(widget_key_hash) = 32),
-  last_bg_push_at timestamptz, bg_dirty boolean not null default false,
+  last_bg_push_at timestamptz, previous_bg_push_at timestamptz,
+  bg_dirty boolean not null default false,
   last_widget_push_at timestamptz, widget_dirty boolean not null default false,
-  widget_source_at timestamptz,       -- newest event awaiting a widget refresh
+  widget_source_at timestamptz,       -- unused since 2026-12-24
   updated_at timestamptz not null default now(),
   foreign key (log_id, user_id) references members on delete cascade
 );
@@ -357,6 +358,8 @@ create table apns_token_cache (id int primary key check (id = 1), jwt text not n
 ```
 
 Clients insert only `log_id` and `line`. The server sets `created_by` and `created_at`.
+The app names its device in the `x-device-id` request header, read only during the
+request (§9.2). Missing or malformed: nothing is skipped, nothing fails.
 `events` BEFORE INSERT trigger (`security definer`): parse `line::jsonb`; require
 `v = 2`, `id` and `type` present; set `id`, `type`, `at_ms`, `by_caregiver`,
 `hlc_w`, `hlc_c` from it; reject if `by` isn't the caller's `caregiver_id` in an
@@ -470,10 +473,9 @@ Keep the log and events until the owner deletes the log or their account
 
 ### 9.1 Flow
 
-1. `events` AFTER INSERT trigger queues one job per `(log_id, source_event_id)`
-   in the same transaction. The hook passes the job ID, which can differ from
-   the source ID if two logs contain the same event. It calls `net.http_post` to
-   `<project_url>/functions/v1/push` with body `{"job":"<job_id>"}`, header
+1. Triggers on `events` and `summary` mark devices in the transaction that changes the
+   log (§9.2). If something is due, the hook calls `net.http_post` to
+   `<project_url>/functions/v1/push` with body `{"sweep":"dirty"}`, header
    `x-hook-secret` carrying an HMAC-SHA256 of the action and `x-hook-expiry`
    (Unix seconds, 60-second lifetime). Vault holds the signing key,
    `push_hook_secret`. The queue contains no reusable secret.
@@ -481,10 +483,10 @@ Keep the log and events until the owner deletes the log or their account
    `pg_net` queues in unlogged tables, defaults to a 2 s timeout and documents no
    retries (doc), so step 4 is the safety net.
 2. `push` (`verify_jwt = false`, verifies the signature and expiry using `PUSH_HOOK_SECRET`)
-   leases the job (`lease_until = now() + 30 s` where pending and lease expired),
-   plans each job once and claims each delivery (`pending` → `sending`) before
-   sending. Immediately before send, recheck active membership, log, device binding and
-   the token from planning. Drop stale destinations. Record `last_status` and
+   turns due marks into one job per device (`push_dirty`), leases each job
+   (`lease_until = now() + 30 s` where pending and lease expired) and claims each
+   delivery (`pending` → `sending`) before sending. Immediately before send, recheck active membership, log, device binding and
+   the token from the sweep. Drop stale destinations. Record `last_status` and
    `last_reason`. Apple acceptance means `sent`, not proof the phone woke.
    Only explicit APNs 429/500/503 responses permit retry. An ambiguous send
    (timeout, lost response or worker crash) becomes `unknown`, never resent.
@@ -492,8 +494,8 @@ Keep the log and events until the owner deletes the log or their account
    token only if the device still holds the rejected value.
 4. `pg_cron` job `push-sweep`, every minute: if any job or delivery is pending
    with an expired lease and younger than 10 minutes, `net.http_post` body
-   `{"sweep":"pending"}`; if a background or widget refresh is dirty and its
-   20-minute slot is due, body `{"sweep":"dirty"}`; if any `la_sessions` row ended more
+   `{"sweep":"pending"}`; if a background or widget refresh is dirty and due
+   (§9.2), body `{"sweep":"dirty"}`; if any `la_sessions` row ended more
    than 12 h ago with a live channel, `{"sweep":"channels"}` (reserved for
    Live Activities). The pending sweep also runs to prune jobs older than
    1 day; deliveries cascade. No function call while idle.
@@ -501,31 +503,40 @@ Keep the log and events until the owner deletes the log or their account
 
 ### 9.2 Planning per event
 
-Destinations: devices of the log except the author's (`devices.user_id <>
-events.created_by`). Another device on the author's Apple Account is the same
-caregiver, so it gets no push for that account's events.
+Two marks per device, set in the same transaction as the data they announce. Only the
+dirty sweep sends. So a push never beats its data, a batch (a finished session's start
+and stop) is one push, and a mark set during a sweep stays for the next.
 
-- Every event: `background` to each destination, unless that device had one in
-  the last 20 minutes, in which case set `bg_dirty`. `reserve_bg_slot`
-  reserves the device's slot atomically. Session starts and ends bypass the
-  wait. The dirty sweep reserves a fresh slot for one coalesced catch-up.
-- Feed or diaper events, and nursing session changes: `widget` to each
-  destination with a `widget_token` (same 20-minute rule). Pump events: no widget.
-  If the push precedes the summary write, keep one catch-up pending. Send it
-  when the slot is due and the summary update time covers the event.
-- Nursing session state (TypeScript projection of that session, parity with
-  Swift via shared JSON fixtures in `fixtures/sync/` at the repo root, read by
-  both Core tests and Deno tests):
-  - no `la_sessions` row and now open → `channel_create`, row `open`, then
-    `la_start` to each destination with `pts_token`.
-  - `open` and `startedAt` changed by a correction → `la_update` (broadcast + the
-    starter's activity token).
-  - `open` and now closed or deleted → `la_end` (broadcast + starter's token),
-    row `ended`.
-  - `ended` and open again (undo stop) → new channel and `la_start`; old channel
-    deleted by the sweep.
-  - Side switches change nothing in Live Activity content.
-- Pumping sessions: no remote Live Activity (pumps aren't feeds). Background only.
+- `events` insert, once per statement → `bg_dirty`. Real entries older than 24 hours mark
+  nothing.
+- `summary` insert or update → `widget_dirty`, only if the last feed, last diaper or nursing
+  time changed. A widget reads only those. Pumps, notes and republished times mark nothing.
+- Marked: every device with a token of every active member, any account. Skipped: the caller's
+  own device named by `x-device-id`. No header (builds through 2489) → nobody skipped, so the
+  writer gets a harmless extra wake. Naming another member's device does nothing.
+- Leave, Remove, End, sign-out and erase take away the device or its active membership.
+
+Limits, for every change, session starts and stops included. The minute sweep sends what waits.
+
+- `widget`: ≥30 s after that device's last one. A burst's rest arrives within about 90 s.
+- `background`: two ≥30 s apart, then one per 30 minutes. Never more than three in any hour.
+  The app's catch-up then fills in the widget's details.
+
+Budget (Apple docs, checked 2026-12-23): widgets people view often get 40–70
+reloads a day; background pushes, "don't try to send more than two or three per
+hour". A family finishes about 25 entries a day (coordinator's figure): about 25
+widget pushes plus up to 25 app reloads per device. iOS still decides when either
+arrives.
+
+Accepted: if the writer's app is killed between the upload and the summary, the other
+devices' background wake catches up and publishes it. If another open device publishes the
+summary first, the writer's widget reloads once more. Two device IDs with the same token
+may each get the push.
+
+Remote Live Activities: none since 2026-12-24
+([#662](https://github.com/changelog-app/changelog/issues/662#issuecomment-8019061330)).
+Entries create no jobs. Per-entry planning left the function; its SQL, the `la_*`
+payloads and tables stay for the cleanup PR. The channel sweep deletes channels opened before.
 
 ### 9.3 APNs requests
 
@@ -584,8 +595,8 @@ Live Activity payloads (`timestamp` = server now, seconds):
   Relevance: nursing 100, pumping 50. Practice journal start and undo footnotes
   show this phone's request result: started, Live Activities off, ActivityKit
   error code, or none requested.
-- Remote start: upload `pushToStartTokenUpdates` to `devices.pts_token`. The app
-  never starts activities for remote sessions itself.
+- Remote start: none since 2026-12-23 (§9.2). Builds through 2489 still upload
+  `pts_token` and activity tokens; the server sends nothing to them.
 - On every launch and merge: end activities whose session is closed, and
   duplicates for the same `sessionID`. `staleDate` = start + 3 h. Max 8 h active
   (doc).
@@ -643,7 +654,7 @@ Live Activity payloads (`timestamp` = server now, seconds):
 | Item | Free limit (doc) | Our use |
 |---|---|---|
 | Database | 500 MB | about 15 MB per family per year; prune `push_*` after 1 day |
-| Edge Function invocations | 500,000 / month | about 1,200 per family per month + widget fetches |
+| Edge Function invocations | 500,000 / month | about 1,500 per family per month + widget fetches |
 | Realtime | 200 concurrent, 2M messages / month | 2 connections per family |
 | Function limits | 256 MB, 2 s CPU, outbound ports 25 and 587 blocked | ES256 signing is milliseconds |
 | Backups | none | phones hold full journals; #234 JSON export |
@@ -843,7 +854,7 @@ channel; the two-phone trial in §15 tests delivery.
 - Appwrite, Convex, OneSignal, PocketBase hosts: pause rules, no native Apple
   sign-in, third-party data collection, or a card.
 
-## Sources (checked 2026-12-15)
+## Sources (checked 2026-12-15; background and widget budgets 2026-12-23)
 
 - Supabase pricing and limits: https://supabase.com/pricing , https://supabase.com/docs/guides/functions/limits , https://supabase.com/docs/guides/realtime/limits
 - Pausing: https://supabase.com/docs/guides/platform/free-project-pausing

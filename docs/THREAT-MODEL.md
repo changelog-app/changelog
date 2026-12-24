@@ -175,12 +175,18 @@ proof of enforcement.
   replace.
 - Background and widget push bodies contain only an APS refresh flag. Apple
   sees the destination token and timing, not journal entries or caregiver IDs.
-- For a nursing Live Activity, Apple sees opaque device, session, caregiver and
-  channel identifiers and timer times. The start alert says “Timer started.”
-  No sound, side, name, amount, kind or note travels in the payload. Someone
-  looking at the Lock Screen or Dynamic Island may see elapsed time and the kind
-  from the local timer cache. Only enrolled nursing sessions upload
-  activity tokens. Pumping and private-journal timers keep their tokens on the phone.
+- Every active device in a log gets pushes, the author's other devices included
+  (#662). Sign-out and erase delete the device row; Leave, Remove and End drop its
+  active membership. Sweep and send both recheck. Sign-out and erase finish only
+  after the server deletes the device. Local recovery from an unconfirmed account
+  deletion is the exception (above): that device can get contentless wakes until its retry.
+- `x-device-id` = random install ID, read during the request, never stored. It only skips a
+  push to the caller's own device; naming another member's device does nothing.
+- No timer is pushed to other devices since 2026-12-24: Apple gets no session,
+  caregiver or channel identifiers from new entries. Someone looking at the Lock
+  Screen or Dynamic Island of the device that runs the timer may see elapsed time
+  and the kind from the local timer cache. Builds through 2489 still upload activity
+  tokens for enrolled nursing sessions; nothing is sent to them.
 - `widget-summary` accepts a device secret instead of a user JWT. A copied
   key can read the last feed, last diaper, nursing start and summary update
   times for one active membership. It cannot read entries or write.
