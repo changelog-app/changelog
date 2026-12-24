@@ -281,7 +281,9 @@ extension QATourTests {
   @MainActor
   private func confirmButton(_ dialog: ExitDialog) -> XCUIElement {
     guard dialog == .erase else { return app.alerts.buttons[dialog.confirm] }
-    let action = app.buttons["confirm-erase-phone"]
-    return action.waitForExistence(timeout: 1) ? action : app.sheets.buttons[dialog.confirm]
+    let buttons = app.sheets["Erase this iPhone?"].buttons
+    let action = buttons.matching(identifier: "confirm-erase-phone").firstMatch
+    return action.waitForExistence(timeout: 1)
+      ? action : buttons.matching(identifier: dialog.confirm).firstMatch
   }
 }

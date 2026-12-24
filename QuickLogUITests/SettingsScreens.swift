@@ -202,9 +202,12 @@ extension QuickLogScreenshotTests {
       XCTAssertTrue(scroll.waitForExistence(timeout: Self.busyTimeout))
       for _ in 0..<14 where !erase.isHittable { drag(scroll, from: 0.8, to: 0.3) }
       tapWhenEnabled(erase)
-      let confirm = app.buttons["confirm-erase-phone"]
+      // iOS exposes the confirmation as nested buttons with the same identifier.
+      let buttons = app.sheets["Erase this iPhone?"].buttons
+      let confirm = buttons.matching(identifier: "confirm-erase-phone").firstMatch
       tapWhenEnabled(
-        confirm.waitForExistence(timeout: 1) ? confirm : app.sheets.buttons["Erase this iPhone"])
+        confirm.waitForExistence(timeout: 1)
+          ? confirm : buttons.matching(identifier: "Erase this iPhone").firstMatch)
       let warning = element("erase-phone-result", in: app)
       XCTAssertTrue(warning.waitForExistence(timeout: Self.busyTimeout))
       XCTAssertTrue(warning.label.contains("a feed timer may still appear here"))
