@@ -40,7 +40,8 @@ struct CareWidgetProvider: TimelineProvider {
   struct Sources: Sendable {
     var projection: @Sendable () throws -> DemoModeProjection = CareWidgetFile.demoProjection
     var selection: @Sendable () throws -> CareWidgetFile.Selection? = {
-      try CareWidgetFile.selection()
+      guard !WidgetCredentials.eraseBlocked else { throw CocoaError(.fileReadNoPermission) }
+      return try CareWidgetFile.selection()
     }
     var access: @Sendable () throws -> WidgetCredentials.Access? = WidgetCredentials.read
     var fallback: @Sendable (CareWidgetFile.Member) throws -> CareWidgetFile.Fallback? = {

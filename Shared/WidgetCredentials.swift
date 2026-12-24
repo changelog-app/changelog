@@ -1,8 +1,22 @@
+import Core
 import CryptoKit
+import Darwin
 import Foundation
 import Security
 
 enum WidgetCredentials {
+  static var eraseFlag: URL? { CareWidgetFile.container.map(eraseFlag(in:)) }
+
+  static func eraseFlag(in container: URL) -> URL { container.appending(path: "PhoneErase") }
+
+  static var eraseBlocked: Bool {
+    CareWidgetFile.container.map(eraseBlocked(in:)) ?? false
+  }
+
+  private static func eraseBlocked(in container: URL) -> Bool {
+    (try? LocalErase.isAbsent(eraseFlag(in: container))) != true
+  }
+
   static let group = "group.com.kivarsha.changelog"
   static let service = "com.kivarsha.changelog.widget"
 
@@ -26,6 +40,11 @@ enum WidgetCredentials {
   }
 
   static func read() throws -> Access? {
+    guard !eraseBlocked else { throw CocoaError(.fileReadNoPermission) }
+    return try readForErase()
+  }
+
+  static func readForErase() throws -> Access? {
     var match = query
     match[kSecReturnData as String] = true
     var result: CFTypeRef?
@@ -74,31 +93,64 @@ enum WidgetCredentials {
     let token: Data?
   }
 
-  private static func stagingFile() throws -> URL {
-    guard
-      let container = FileManager.default.containerURL(forSecurityApplicationGroupIdentifier: group)
-    else { throw CocoaError(.fileNoSuchFile) }
-    return container.appending(path: "Library/Application Support/WidgetRegistration/token.json")
+  static var registrationURL: URL? {
+    CareWidgetFile.container.map(registrationURL(in:))
   }
 
-  static func stage(token: Data?) throws {
-    let file = try stagingFile()
-    var directory = file.deletingLastPathComponent()
+  private static func registrationURL(in container: URL) -> URL {
+    container.appending(path: "Library/Application Support/WidgetRegistration")
+  }
+
+  // WidgetKit stages tokens in a separate process. Lock a stable directory, not the
+  // token file that atomic writes replace. A suspended writer must not hang erase.
+  private static func withRegistrationLock(
+    in container: URL, _ perform: (URL) throws -> Void
+  ) throws {
+    let descriptor = open(container.path, O_RDONLY | O_CLOEXEC)
+    guard descriptor >= 0 else { throw CocoaError(.fileReadNoPermission) }
+    defer { close(descriptor) }
+    guard flock(descriptor, LOCK_EX | LOCK_NB) == 0 else {
+      throw CocoaError(.fileWriteUnknown)
+    }
+    try perform(registrationURL(in: container))
+  }
+
+  static func stage(token: Data?, in container: URL? = CareWidgetFile.container) throws {
+    guard let container else { throw CocoaError(.fileNoSuchFile) }
+    try withRegistrationLock(in: container) { directory in
+      // WidgetKit can deliver the token before sharing provisions a key.
+      guard !eraseBlocked(in: container) else { return }
+      try write(token: token, in: directory)
+    }
+  }
+
+  private static func write(token: Data?, in directory: URL) throws {
+    var directory = directory
     try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
     var values = URLResourceValues()
     values.isExcludedFromBackup = true
     try directory.setResourceValues(values)
     try JSONEncoder().encode(StagedToken(revision: UUID(), token: token)).write(
-      to: file, options: [.atomic, .completeFileProtectionUntilFirstUserAuthentication])
+      to: directory.appending(path: "token.json"),
+      options: [.atomic, .completeFileProtectionUntilFirstUserAuthentication])
   }
 
   static func staged() throws -> StagedToken? {
+    guard let container = CareWidgetFile.container else { return nil }
+    return try staged(in: container)
+  }
+
+  static func staged(in container: URL) throws -> StagedToken? {
+    guard !eraseBlocked(in: container) else { return nil }
+    let directory = registrationURL(in: container)
     do {
-      return try JSONDecoder().decode(StagedToken.self, from: Data(contentsOf: stagingFile()))
+      return try JSONDecoder().decode(
+        StagedToken.self, from: Data(contentsOf: directory.appending(path: "token.json")))
     } catch CocoaError.fileReadNoSuchFile { return nil }
   }
 
   static func eraseStaged() throws {
-    do { try FileManager.default.removeItem(at: stagingFile()) } catch CocoaError.fileNoSuchFile {}
+    guard let container = CareWidgetFile.container else { throw CocoaError(.fileNoSuchFile) }
+    try withRegistrationLock(in: container) { try LocalErase.remove($0) }
   }
 }

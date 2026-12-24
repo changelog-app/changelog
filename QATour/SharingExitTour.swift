@@ -50,6 +50,7 @@ extension QATourTests {
       requireEnded()
     }
     erasePhone(at: mode)
+    unconfirmedErase(at: mode)
   }
 
   @MainActor
@@ -164,6 +165,41 @@ extension QATourTests {
 
 extension QATourTests {
   @MainActor
+  private func unconfirmedErase(at mode: Mode) {
+    let journal = UUID()
+    step("settings-erase-unconfirmed", flow: "settings") {
+      launchCaregivers(
+        mode, role: "owner", journal: journal, extra: ["--fake-account-erase-unconfirmed"])
+      press(app.buttons["logDiaper"])
+      press(app.buttons["Wet"])
+      assertSaved("Wet diaper saved")
+      openCaregivers()
+      press(app.buttons["caregiverCreate"])
+      press(app.buttons["caregiverSubmit"])
+      XCTAssertTrue(element("caregiverOwner").waitForExistence(timeout: 10))
+      press(app.navigationBars["Caregivers"].buttons.firstMatch)
+      XCTAssertTrue(app.navigationBars["Settings"].waitForExistence(timeout: 5))
+      revealSettingsErase()
+      press(app.buttons["erase-phone"])
+      press(confirmButton(.erase))
+      let warning = element("erase-phone-result")
+      XCTAssertTrue(warning.waitForExistence(timeout: 10))
+      let scroll = app.scrollViews["settingsScroll"]
+      for _ in 0..<4 where !warning.isHittable { scroll.swipeUp() }
+      XCTAssertTrue(warning.isHittable)
+      XCTAssertTrue(warning.label.contains("practice log, so a feed timer may still appear here."))
+      XCTAssertTrue(warning.label.contains("Your partner can leave the log"))
+      XCTAssertTrue(warning.label.hasSuffix("Ending sharing stops sync for everyone."))
+    }
+    step("settings-erase-unconfirmed-cleared", flow: "settings") {
+      launchCaregivers(mode, role: "owner", journal: journal, signedOut: true)
+      press(app.tabBars.buttons["Timeline"])
+      XCTAssertTrue(app.staticTexts["No entries yet."].waitForExistence(timeout: 10))
+      XCTAssertFalse(element("timelineRow").exists)
+    }
+  }
+
+  @MainActor
   private func erasePhone(at mode: Mode) {
     let journal = UUID()
     step("settings-erase-data", flow: "settings") {
@@ -245,7 +281,9 @@ extension QATourTests {
   @MainActor
   private func confirmButton(_ dialog: ExitDialog) -> XCUIElement {
     guard dialog == .erase else { return app.alerts.buttons[dialog.confirm] }
-    let action = app.buttons["confirm-erase-phone"]
-    return action.waitForExistence(timeout: 1) ? action : app.sheets.buttons[dialog.confirm]
+    let buttons = app.sheets["Erase this iPhone?"].buttons
+    let action = buttons.matching(identifier: "confirm-erase-phone").firstMatch
+    return action.waitForExistence(timeout: 1)
+      ? action : buttons.matching(identifier: dialog.confirm).firstMatch
   }
 }

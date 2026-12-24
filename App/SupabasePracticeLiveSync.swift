@@ -9,7 +9,7 @@ extension PracticeLiveSync {
   ) {
     self.init(
       publish: { events, member, pending in
-        guard member.practice else { return false }
+        guard !PhoneErase.blocked, member.practice else { return false }
         let scope = CareWidgetFile.Member(user: member.user, log: member.log, join: member.join)
         let changed = try CareWidgetFile.writePractice(
           events, for: scope, hasPendingUploads: pending)

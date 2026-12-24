@@ -2,6 +2,38 @@ import Foundation
 import Testing
 
 @MainActor
+extension PushDevicesTests {
+  @Test func widgetTokenStagedBeforeKeyUploadsOnRegistration() async throws {
+    let container = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
+    try FileManager.default.createDirectory(at: container, withIntermediateDirectories: true)
+    defer { try? FileManager.default.removeItem(at: container) }
+    let flag = WidgetCredentials.eraseFlag(in: container)
+    try Data().write(to: flag)
+    try WidgetCredentials.stage(token: Data([1]), in: container)
+    try FileManager.default.removeItem(at: flag)
+    #expect(try WidgetCredentials.staged(in: container) == nil)
+
+    try WidgetCredentials.stage(token: Data([10, 255]), in: container)
+    let staged = try #require(try WidgetCredentials.staged(in: container))
+    let member = PushDevices.Member(user: UUID(), log: UUID(), join: UUID())
+    var binding: PushDevices.Binding?
+    var calls: [String] = []
+    let devices = PushDevices(
+      load: { binding }, save: { binding = $0 },
+      stagedToken: { try WidgetCredentials.staged(in: container) },
+      connect: { _ in
+        .init(
+          register: { _, _ in calls.append("device") }, remove: { _ in },
+          registerWidgetKey: { _ in calls.append("key") },
+          uploadWidgetToken: { _, token in calls.append(token ?? "missing") })
+      })
+    try await devices.update(member: member, token: nil, eligible: { member })
+    #expect(calls == ["device", "key", "0aff"])
+    #expect(binding?.widgetTokenRevision == staged.revision)
+  }
+}
+
+@MainActor
 struct PushDevicesTests {
   @Test func timerRotationSharesDeviceBindingAndRejectsIneligibleSession() async throws {
     let member = PushDevices.Member(user: UUID(), log: UUID(), join: UUID())
@@ -176,5 +208,69 @@ struct PushDevicesTests {
     try await reopened.update(member: new, token: nil, eligible: { new })
     #expect(calls == ["revoke", "register"])
     #expect(binding?.member == new && quarantine == nil)
+  }
+}
+
+@MainActor
+struct PushDeviceEraseTests {
+  @Test(arguments: [false, true])
+  func lateRegistrationCannotRecreateKeyOrBinding(duringUpload: Bool) async throws {
+    let member = PushDevices.Member(user: UUID(), log: UUID(), join: UUID())
+    let (started, didStart) = AsyncStream<Void>.makeStream()
+    let (release, canFinish) = AsyncStream<Void>.makeStream()
+    var binding: PushDevices.Binding?
+    var calls: [String] = []
+    let devices = PushDevices(
+      load: { binding }, save: { binding = $0 },
+      stagedToken: { .init(revision: UUID(), token: Data([1])) },
+      connect: { _ in
+        .init(
+          register: { _, _ in
+            calls.append("register")
+            if !duringUpload {
+              didStart.yield(())
+              for await _ in release {}
+            }
+          }, remove: { _ in },
+          registerWidgetKey: { _ in calls.append("key") },
+          uploadWidgetToken: { _, _ in
+            calls.append("upload")
+            didStart.yield(())
+            for await _ in release {}
+          })
+      })
+    let registration = Task {
+      try await devices.update(member: member, token: nil, eligible: { member })
+    }
+    var iterator = started.makeAsyncIterator()
+    _ = await iterator.next()
+    let target = try devices.captureForErase()
+    #expect(target?.device == binding?.device && target?.user == member.user)
+    binding = nil
+    canFinish.finish()
+    try await registration.value
+    #expect(binding == nil)
+    #expect(calls == (duringUpload ? ["register", "key", "upload"] : ["register"]))
+  }
+
+  @Test func eraseRevokesOnlyCapturedQuarantineAfterLocalStateIsGone() async throws {
+    let target = PushDevices.Revocation(device: UUID(), user: UUID())
+    var pending: PushDevices.Revocation? = target
+    var removed: [PushDevices.Revocation] = []
+    let devices = PushDevices(
+      load: { nil }, save: { _ in Issue.record("Changed local binding") },
+      quarantine: .init(read: { pending }, write: { _ in Issue.record("Changed retry state") }),
+      blocked: { true },
+      connect: { user in
+        #expect(user == target.user)
+        return .init(
+          register: { _, _ in Issue.record("Registered") }, remove: { removed.append($0) })
+      })
+    let member = PushDevices.Member(user: target.user, log: UUID(), join: UUID())
+    try await devices.update(member: member, token: nil, eligible: { member })
+    let captured = try devices.captureForErase()
+    pending = nil
+    try await devices.revokeForErase(captured)
+    #expect(removed == [target])
   }
 }
