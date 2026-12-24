@@ -23,6 +23,7 @@ struct CareShortcutsTests {
     try await test(
       ShortcutEnvironment(
         journal: journal, defaults: defaults, publisher: publisher,
+        modeStore: DemoModeStore(applicationSupport: directory, realJournal: journal),
         protectedDataAvailable: { protectedDataAvailable }),
       url)
   }

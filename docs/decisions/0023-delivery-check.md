@@ -30,6 +30,9 @@ the closing line it generates. Assignment never reassigns an idea (ADR 0013), so
   description round, one note.
 - Unconfirmed: never auto-complete; Copilot code may still merge with `Part of`.
   Local PRs hold their closer until the author edits it.
+- Design task the bot bound a PR to: not checked here; pick and finalize request
+  prove it (ADR 0020). Live closers must be exactly that task at ready and queue
+  check, else hold.
 - After a `Part of` merge on a Copilot-assigned idea: one App follow-up idea
   (one open at a time, ≤2 per idea) through normal planning; note on the source.
   Copilot built the PR: bot author, or owner shown as author with Copilot

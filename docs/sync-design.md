@@ -13,7 +13,7 @@ checked against official docs on 2026-12-15; sources at the end.
 | Backend | Supabase Free: Postgres + RLS, Realtime, Auth, Edge Functions. No card, no paid plan |
 | Encryption | No app-level end-to-end encryption |
 | Quiet-week pause | Accepted (no keep-awake job) |
-| Partner's nursing on your Lock Screen | Automatic (Live Activity push-to-start) |
+| Running timers | Stay on the device that started them. No pushed Live Activity on other devices (owner 2026-12-23, [#662](https://github.com/changelog-app/changelog/issues/662#issuecomment-8019061330)) |
 | Server deploys | Automatic after merge to `main`; no reviewer gate; post-merge privacy scan stays |
 | Invites | Sign in with Apple. A valid QR grants immediate access. Each extra device needs a fresh code; the same account keeps its caregiver identity. |
 | Local entries at join | Show count and date range on each joining device. Add merges by ID; Archive keeps them on that device for export. |
@@ -25,9 +25,9 @@ checked against official docs on 2026-12-15; sources at the end.
 ```
 iPhone A  journal (source of truth) ──upload──▶ Supabase Postgres (events, RLS)
    ▲  Realtime (postgres_changes) ◀──────────────┤
-   │                                             ├─ trigger → push_jobs → pg_net → Edge Function `push`
+   │                                             ├─ trigger → marks → pg_net → Edge Function `push`
 iPhone B  journal (source of truth) ◀─ Realtime ─┘                         │
-   ▲  background / widget / Live Activity pushes ◀── APNs (HTTP/2, ES256) ─┘
+   ▲  background / widget pushes ◀── APNs (HTTP/2, ES256) ─────────────────┘
 ```
 
 - Every phone keeps the full journal. The server is a relay and a replica, never
@@ -154,7 +154,7 @@ Pure function of the event set. Property test: every permutation of the same
 events gives the same Timeline and Summary.
 Cases: `fixtures/sync/*.json` (`events` = v2 lines; `expect` = timeline,
 `openSessions`, `held`, `clamped`, `endedBy`). Core tests run every order up to
-7 events, seeded shuffles above; idea 12 reuses them for Deno parity.
+7 events, seeded shuffles above.
 
 - Display order and recency use `at`; HLC never drives display.
 - Sessions are grouped by start ID. Kinds: `nursing`, `pumping`.
@@ -275,7 +275,7 @@ Keep the server log, account, membership, other iPhones and earlier backups inta
    and staged `WidgetRegistration` are gone. Delete the erase record last and
    verify its absence. Only then report success. Keep no IDs for automatic retry.
 5. For `unconfirmed`, [warn by role](design/settings-addendum.md#erase-this-iphone)
-   about possible remote timer starts ([ADR 0017](decisions/0017-two-caregiver-sync-supabase.md#amendment-offline-erase-2026-12-23)).
+   about legacy timer delivery ([ADR 0017](decisions/0017-two-caregiver-sync-supabase.md#amendment-offline-erase-2026-12-23)).
    On signed-out background wake, end timers without a matching open local session.
 
 On relaunch, a present or unreadable erase record blocks sync, push registration,
@@ -330,9 +330,10 @@ create table devices (
   user_id uuid not null,
   apns_token text, pts_token text, widget_token text,
   widget_key_hash bytea unique check (octet_length(widget_key_hash) = 32),
-  last_bg_push_at timestamptz, bg_dirty boolean not null default false,
+  last_bg_push_at timestamptz, previous_bg_push_at timestamptz,
+  bg_dirty boolean not null default false,
   last_widget_push_at timestamptz, widget_dirty boolean not null default false,
-  widget_source_at timestamptz,       -- newest event awaiting a widget refresh
+  widget_source_at timestamptz,       -- unused since 2026-12-24
   updated_at timestamptz not null default now(),
   foreign key (log_id, user_id) references members on delete cascade
 );
@@ -378,6 +379,8 @@ create table apns_token_cache (id int primary key check (id = 1), jwt text not n
 ```
 
 Clients insert only `log_id` and `line`. The server sets `created_by` and `created_at`.
+The app names its device in the `x-device-id` request header, read only during the
+request (§9.2). Missing or malformed: nothing is skipped, nothing fails.
 `events` BEFORE INSERT trigger (`security definer`): parse `line::jsonb`; require
 `v = 2`, `id` and `type` present; set `id`, `type`, `at_ms`, `by_caregiver`,
 `hlc_w`, `hlc_c` from it; reject if `by` isn't the caller's `caregiver_id` in an
@@ -491,10 +494,9 @@ Keep the log and events until the owner deletes the log or their account
 
 ### 9.1 Flow
 
-1. `events` AFTER INSERT trigger queues one job per `(log_id, source_event_id)`
-   in the same transaction. The hook passes the job ID, which can differ from
-   the source ID if two logs contain the same event. It calls `net.http_post` to
-   `<project_url>/functions/v1/push` with body `{"job":"<job_id>"}`, header
+1. Triggers on `events` and `summary` leave a mark in the transaction that changes the
+   log (§9.2). The hook then calls `net.http_post` to
+   `<project_url>/functions/v1/push` with body `{"sweep":"dirty"}`, header
    `x-hook-secret` carrying an HMAC-SHA256 of the action and `x-hook-expiry`
    (Unix seconds, 60-second lifetime). Vault holds the signing key,
    `push_hook_secret`. The queue contains no reusable secret.
@@ -502,10 +504,10 @@ Keep the log and events until the owner deletes the log or their account
    `pg_net` queues in unlogged tables, defaults to a 2 s timeout and documents no
    retries (doc), so step 4 is the safety net.
 2. `push` (`verify_jwt = false`, verifies the signature and expiry using `PUSH_HOOK_SECRET`)
-   leases the job (`lease_until = now() + 30 s` where pending and lease expired),
-   plans each job once and claims each delivery (`pending` → `sending`) before
-   sending. Immediately before send, recheck active membership, log, device binding and
-   the token from planning. Drop stale destinations. Record `last_status` and
+   turns marks into one job per due device (`push_dirty`), leases each job
+   (`lease_until = now() + 30 s` where pending and lease expired) and claims each
+   delivery (`pending` → `sending`) before sending. Immediately before send, recheck active membership, log, device binding and
+   the token from the sweep. Drop stale destinations. Record `last_status` and
    `last_reason`. Apple acceptance means `sent`, not proof the phone woke.
    Only explicit APNs 429/500/503 responses permit retry. An ambiguous send
    (timeout, lost response or worker crash) becomes `unknown`, never resent.
@@ -513,8 +515,8 @@ Keep the log and events until the owner deletes the log or their account
    token only if the device still holds the rejected value.
 4. `pg_cron` job `push-sweep`, every minute: if any job or delivery is pending
    with an expired lease and younger than 10 minutes, `net.http_post` body
-   `{"sweep":"pending"}`; if a background or widget refresh is dirty and its
-   20-minute slot is due, body `{"sweep":"dirty"}`; if any `la_sessions` row ended more
+   `{"sweep":"pending"}`; if a mark waits, or a dirty device is due (§9.2), body
+   `{"sweep":"dirty"}`; if any `la_sessions` row ended more
    than 12 h ago with a live channel, `{"sweep":"channels"}` (reserved for
    Live Activities). The pending sweep also runs to prune jobs older than
    1 day; deliveries cascade. No function call while idle.
@@ -522,31 +524,47 @@ Keep the log and events until the owner deletes the log or their account
 
 ### 9.2 Planning per event
 
-Destinations: devices of the log except the author's (`devices.user_id <>
-events.created_by`). Another device on the author's Apple Account is the same
-caregiver, so it gets no push for that account's events.
+A change inserts one row into `push_private.marks`, in its own transaction, and touches no
+device. So an upload never waits for a registration, removal or erasure. The dirty sweep turns
+rows into device flags (`bg_dirty`, `widget_dirty`) and sends what is due. A push never beats its
+data; a batch (a finished session's start and stop) is one push; a row stored during a sweep
+stays for the next; a busy device makes its whole log wait for the next sweep.
 
-- Every event: `background` to each destination, unless that device had one in
-  the last 20 minutes, in which case set `bg_dirty`. `reserve_bg_slot`
-  reserves the device's slot atomically. Session starts and ends bypass the
-  wait. The dirty sweep reserves a fresh slot for one coalesced catch-up.
-- Feed or diaper events, and nursing session changes: `widget` to each
-  destination with a `widget_token` (same 20-minute rule). Pump events: no widget.
-  If the push precedes the summary write, keep one catch-up pending. Send it
-  when the slot is due and the summary update time covers the event.
-- Nursing session state (TypeScript projection of that session, parity with
-  Swift via shared JSON fixtures in `fixtures/sync/` at the repo root, read by
-  both Core tests and Deno tests):
-  - no `la_sessions` row and now open → `channel_create`, row `open`, then
-    `la_start` to each destination with `pts_token`.
-  - `open` and `startedAt` changed by a correction → `la_update` (broadcast + the
-    starter's activity token).
-  - `open` and now closed or deleted → `la_end` (broadcast + starter's token),
-    row `ended`.
-  - `ended` and open again (undo stop) → new channel and `la_start`; old channel
-    deleted by the sweep.
-  - Side switches change nothing in Live Activity content.
-- Pumping sessions: no remote Live Activity (pumps aren't feeds). Background only.
+- `events` insert, once per statement → `bg_dirty`. Real entries older than 24 hours mark
+  nothing.
+- `summary` insert or update → `widget_dirty`, only if the last feed, last diaper or nursing
+  time changed. A widget reads only those. Pumps, notes and republished times mark nothing.
+- Flagged: every device with a token of every active member, any account. Skipped: the caller's
+  own device named by `x-device-id`. No header (builds through 2489) → nobody skipped, so the
+  writer gets a harmless extra wake. Naming another member's device does nothing.
+- The row holds the log, the kind and, until the sweep takes it, a SHA-256 of account and device
+  to skip. It goes with its job after 1 day.
+- `put_summary` locks the log before its summary, the order a log deletion uses.
+- Leave, Remove, End, sign-out and erase take away the device or its active membership.
+
+Limits, for every change, session starts and stops included. The minute sweep sends what waits.
+
+- `widget`: ≥30 s after that device's last one. A burst's rest arrives within about 90 s.
+- `background`: two ≥30 s apart, then one per 30 minutes. Never more than three in any hour,
+  from the second hour after the 2026-12-24 deploy.
+  The app's catch-up then fills in the widget's details.
+
+Budget (Apple docs, checked 2026-12-23): widgets people view often get 40–70
+reloads a day; background pushes, "don't try to send more than two or three per
+hour". A family finishes about 25 entries a day (coordinator's figure): about 25
+widget pushes plus up to 25 app reloads per device. iOS still decides when either
+arrives.
+
+Accepted: if the writer's app is killed between the upload and the summary, the other
+devices' background wake catches up and publishes it. If another open device publishes the
+summary first, the writer's widget reloads once more. Two device IDs with the same token
+may each get the push.
+
+Remote Live Activities: none since 2026-12-24
+([#662](https://github.com/changelog-app/changelog/issues/662#issuecomment-8019061330)).
+Entries create no jobs. Per-entry planning left the function; its SQL, the `la_*`
+payloads and tables stay for the cleanup PR. The channel sweep deletes channels opened before.
+Deploy order: database, then function (§14). The older function already handles the dirty sweep.
 
 ### 9.3 APNs requests
 
@@ -605,8 +623,8 @@ Live Activity payloads (`timestamp` = server now, seconds):
   Relevance: nursing 100, pumping 50. Practice journal start and undo footnotes
   show this phone's request result: started, Live Activities off, ActivityKit
   error code, or none requested.
-- Remote start: upload `pushToStartTokenUpdates` to `devices.pts_token`. The app
-  never starts activities for remote sessions itself.
+- Remote start: none since 2026-12-23 (§9.2). Builds through 2489 still upload
+  `pts_token` and activity tokens; the server sends nothing to them.
 - On every launch and merge: end activities whose session is closed, and
   duplicates for the same `sessionID`. `staleDate` = start + 3 h. Max 8 h active
   (doc).
@@ -664,7 +682,7 @@ Live Activity payloads (`timestamp` = server now, seconds):
 | Item | Free limit (doc) | Our use |
 |---|---|---|
 | Database | 500 MB | about 15 MB per family per year; prune `push_*` after 1 day |
-| Edge Function invocations | 500,000 / month | about 1,200 per family per month + widget fetches |
+| Edge Function invocations | 500,000 / month | about 1,500 per family per month + widget fetches |
 | Realtime | 200 concurrent, 2M messages / month | 2 connections per family |
 | Function limits | 256 MB, 2 s CPU, outbound ports 25 and 587 blocked | ES256 signing is milliseconds |
 | Backups | none | phones hold full journals; #234 JSON export |
@@ -756,55 +774,29 @@ Deploy: `.github/workflows/supabase-deploy.yml`
 
 ## 15. Practice trial gate
 
-- Keep `SyncPolicy.realDataEnabled = false` until the [redesign](design/sharing-addendum.md)
-  ships and the owner reports a fresh pass. Earlier trial results don’t qualify.
-- Settings > Caregivers > Start a practice log creates a `practice = true`
-  log and a separate local journal seeded with made-up entries. Real entries
-  never upload during practice. Sign in with Apple, show a one-use code,
-  then scan, sign in and join on the second phone. Choose Add or Archive.
-- Check both Settings rows against Caregivers: “Practice · Shared with Sage · Synced”
-  on Robin’s phone, Robin’s name on Sage’s. Verify pending and failed states.
-  Check “Sync practice entries” Off for both roles on separate setups.
-  Owner Off must stop sync for everyone without deleting the server log.
-- Two-phone checklist (owner): partner starts nursing while this phone is open,
-  locked, swiped closed, in Low Power Mode, in Sleep Focus, offline; switch side;
-  stop on either phone; both stop offline; start nursing and pumping together;
-  undo stop; delete and undo; leave; remove; delete shared log; delete account.
-  Record lag (median, slowest) and misses for Lock Screen, app and widgets.
-- On an iPad, scan a fresh invite with the partner's Apple Account. Confirm
-  the existing name without retyping it. Choose Add or Archive. Check sync
-  both ways and one roster entry for the partner.
-- On another device, scan the owner's own invite with the owner's Apple Account.
-  Relaunch before choosing Add or Archive. Check no upload until the choice,
-  then owner controls with no Leave.
-- Remove the partner once. Check that neither their phone nor their iPad can
-  read new entries or upload. Both keep their local copies. Rejoin on the
-  phone. On the iPad, check “Scan a new invite”, scan and choose again.
-  Interrupt a choice before the first fetch finishes. Relaunch and check
-  the saved choice and Continue. Repeat with changed history and check
-  that both choices return with the new count and dates.
-- Open **Caregivers > Practice journal** on both enrolled phones. Log a practice
-  wet diaper. “Saved on this iPhone” confirms only the local write. Find that
-  new entry on the other phone by type and time. Earlier samples and totals may differ.
-  Use a different Apple Account on each phone: §9.2 sends no push to the
-  author's own devices, so a same-account second device gets no timer and its
-  widget waits for its own refresh or the next app open. Tap **Start practice
-  feed** on one; its footnote says whether that phone started its Lock Screen
-  timer. Lock both. Check that each phone shows one advancing timer. Stop on
-  the other phone, then tap **Undo practice feed stop**.
-  Both phones should show one timer counting from the original start. A feed started
-  from Today uses the private journal and cannot test remote delivery.
-  Keep [#288](https://github.com/changelog-app/changelog/issues/288) open until
-  the owner records the TestFlight build and results from both phones, with
-  synthetic light and dark screenshots of the Lock Screen and Dynamic Island.
-- To check background catch-up, lock the recipient's phone, record a synthetic
-  feed on the other phone and inspect the recipient's widget before opening
-  the app. Silent pushes are best-effort. Low Power Mode can throttle them;
-  after a force quit, expect catch-up on next open rather than a wake.
-- Remove at launch: the Caregivers Practice tray, `PracticeJournalPage` and its
-  save controls, practice seeds and counts, the practice status prefix, the
-  journal and Sync status outage fixtures, and these trial steps. Keep sync
-  status, retry and diagnostics.
+- Keep `SyncPolicy.realDataEnabled = false`. Wait for a TestFlight build with
+  **Start demo**, then run the [owner's two-phone trial](OWNER-SETUP.md#demo-mode-trial).
+  Results from the old Practice journal do not qualify.
+- Check pending and failed sync in Settings and Caregivers. Cancel a replace
+  prompt, then try an expired invite. Both must keep the local samples.
+  On a separate run, check that owner Off stops sync for everyone without
+  deleting the server log. Check partner Leave and owner removal separately;
+  those actions must not stand in for End demo.
+- Check that a removed partner cannot fetch or upload on either phone or iPad.
+  Both keep local copies. Rejoin with a fresh invite and repeat the replace
+  check. In a separate run with the owner's Apple Account, check that the
+  second device sees owner controls with no Leave.
+- Check widget catch-up before opening the recipient's app. Silent push is
+  best-effort. Low Power Mode can throttle it; after force quit, expect catch-up
+  on next open. Use separate Apple Accounts for the main trial: §9.2 sends
+  no push to the author's other devices.
+- Record the build, median and slowest delay, and misses for the app, widgets
+  and Lock Screen. End the demo offline on one phone. Both phones must retain
+  their real journals and settings; the other phone stays in the demo until
+  ended there. Test account deletion outside Demo.
+- Keep [#288](https://github.com/changelog-app/changelog/issues/288) open until
+  the owner records both phones' results and synthetic light and dark captures
+  of the Lock Screen and Dynamic Island.
 
 ## 16. APNs self-test (spike, kept as a deploy check)
 
@@ -864,7 +856,7 @@ channel; the two-phone trial in §15 tests delivery.
 - Appwrite, Convex, OneSignal, PocketBase hosts: pause rules, no native Apple
   sign-in, third-party data collection, or a card.
 
-## Sources (checked 2026-12-15)
+## Sources (checked 2026-12-15; background and widget budgets 2026-12-23)
 
 - Supabase pricing and limits: https://supabase.com/pricing , https://supabase.com/docs/guides/functions/limits , https://supabase.com/docs/guides/realtime/limits
 - Pausing: https://supabase.com/docs/guides/platform/free-project-pausing

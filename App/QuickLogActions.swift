@@ -22,6 +22,18 @@ enum QuickLogSheet: Identifiable {
   }
 }
 
+extension QuickLogStore {
+  func canOpenBottleSheet(_ account: AccountHolder, _ sheet: QuickLogSheet?) -> Bool {
+    guard phase == .ready, account.service?.isErasing != true,
+      !timelinePastPumpPresented, confirmedPumpStop == nil, journal === CareJournal.shared
+    else { return false }
+    switch sheet {
+    case nil, .bottle: return true
+    default: return false
+    }
+  }
+}
+
 struct QuickLogActions: View {
   let store: QuickLogStore
   let preferences: LogButtonPreferences

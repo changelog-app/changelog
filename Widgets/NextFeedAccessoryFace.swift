@@ -32,8 +32,8 @@ struct NextFeedAccessoryFace: View {
     let running = content.snapshot?.runningFeedStart
     let feed = content.snapshot?.lastFeedStart
     if content.practice {
-      return history(running: running, feed: feed).map { [$0, status("Practice")] }
-        ?? [status("Practice")]
+      return history(running: running, feed: feed).map { [$0, status(content.modeLabel)] }
+        ?? [status(content.modeLabel)]
     }
     let history =
       history(running: running, feed: feed)

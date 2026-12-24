@@ -1,0 +1,69 @@
+body { width: 402px; height: 874px; }
+.gallery {
+  --digits: 21px;
+  --weight: 700;
+  --suffix: 13px;
+  color: #351e2a;
+  background: linear-gradient(#efd3d3, #f2c3b6);
+}
+.dark .gallery { color: white; background: linear-gradient(#281528, #41172b); }
+.light .real-full { mix-blend-mode: multiply; filter: grayscale(1) brightness(1.32); }
+.dark .real-full { mix-blend-mode: screen; filter: grayscale(1) contrast(1.62); }
+h1 { margin: 0; padding: 26px 0 4px; text-align: center; font-size: 26px; }
+h2 { margin: 20px 24px 12px; font: 600 15px/20px var(--font-text); }
+section {
+  display: grid;
+  grid-template-columns: 147px 147px;
+  justify-content: space-between;
+  margin: 0 34px;
+  row-gap: 24px;
+}
+.capture { position: relative; overflow: hidden; }
+.capture .real-full {
+  width: 176.4px;
+  height: 92px;
+  left: -14.7px;
+  top: -10px;
+  background-size: contain;
+}
+.stress {
+  grid-template-columns: 140px 172px;
+  --digits: 24px;
+  --suffix: 15px;
+  --weight: 800;
+}
+.stress article:nth-child(odd) { --digits: 21px; }
+article {
+  height: 72px;
+  display: grid;
+  align-content: center;
+  row-gap: 4px;
+  font-variant-numeric: tabular-nums;
+}
+b, em {
+  display: block;
+  position: relative;
+  padding-left: 28px;
+  white-space: nowrap;
+  font: var(--weight) var(--digits)/32px var(--font-rounded);
+  font-variant-numeric: tabular-nums;
+}
+i { font-size: .5em; font-style: normal; line-height: 1; }
+small { margin-left: 5px; opacity: .78; font-size: var(--suffix); line-height: 1; }
+em { font-size: calc(var(--suffix) + 3px); }
+article > ::before {
+  content: "";
+  position: absolute;
+  inset: 6px auto auto 0;
+  width: 20px;
+  height: 20px;
+  background: url(../../assets/glyph-nurse.svg) center / contain no-repeat;
+}
+article > :last-child::before { background-image: url(../../assets/glyph-estimate.svg); }
+.dark article > ::before { filter: invert(1); }
+article .live::before {
+  border-radius: var(--radius-chip);
+  background: black;
+  mask: linear-gradient(black, black), url(../../assets/glyph-nurse.svg) center / 12px no-repeat;
+  mask-composite: exclude;
+}

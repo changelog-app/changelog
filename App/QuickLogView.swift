@@ -15,6 +15,9 @@ struct QuickLogView: View {
   var drawerSettings = LogDrawerSettings()
 
   var body: some View {
+    let request = BottleSheetRequest.shared
+    let candidate = request.candidate(
+      whenReady: scenePhase == .active && store.canOpenBottleSheet(account, sheet))
     Group {
       if scenePhase == .active {
         journalContent
@@ -33,17 +36,12 @@ struct QuickLogView: View {
     }
     .onChange(of: store.eraseGeneration) {
       radial.cancel()
-      BottleSheetRequest.shared.pending = false
+      BottleSheetRequest.shared.pending = nil
       if case .settings = sheet { return }
       sheet = nil
     }
-    .onChange(
-      of: scenePhase == .active && BottleSheetRequest.shared.canOpen(store, account, sheet),
-      initial: true
-    ) { _, ready in
-      guard ready else { return }
-      BottleSheetRequest.shared.pending = false
-      sheet = .bottle
+    .task(id: candidate) {
+      if await request.take(candidate) { sheet = .bottle }
     }
     .toolbar {
       if scenePhase == .active {

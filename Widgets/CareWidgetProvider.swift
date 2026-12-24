@@ -14,7 +14,7 @@ struct CareWidgetEntry: WidgetKit.TimelineEntry {
 
   var retryDate: Date? {
     switch content {
-    case .unavailable, .practiceUnavailable: return date.addingTimeInterval(15 * 60)
+    case .unavailable, .practiceUnavailable, .demoMode: return date.addingTimeInterval(15 * 60)
     case .ready where isEmptyPractice: return date.addingTimeInterval(60 * 60)
     default: return nil
     }
@@ -38,6 +38,7 @@ struct CareWidgetEntry: WidgetKit.TimelineEntry {
 
 struct CareWidgetProvider: TimelineProvider {
   struct Sources: Sendable {
+    var projection: @Sendable () throws -> DemoModeProjection = CareWidgetFile.demoProjection
     var selection: @Sendable () throws -> CareWidgetFile.Selection? = {
       guard !WidgetCredentials.eraseBlocked else { throw CocoaError(.fileReadNoPermission) }
       return try CareWidgetFile.selection()
@@ -83,6 +84,29 @@ struct CareWidgetProvider: TimelineProvider {
 
   func refreshedEntry(isPreview: Bool) async -> CareWidgetEntry {
     guard !isPreview else { return entry(isPreview: true) }
+    do {
+      let projection = try sources.projection()
+      if let hidden = hiddenEntry(for: projection) { return hidden }
+      let legacy = await refreshExistingSelection()
+      let latest = try sources.projection()
+      guard latest == projection else {
+        return hiddenEntry(for: latest) ?? CareWidgetEntry(date: .now, content: .unavailable)
+      }
+      return legacy
+    } catch {
+      return CareWidgetEntry(date: .now, content: .unavailable)
+    }
+  }
+
+  private func hiddenEntry(for projection: DemoModeProjection) -> CareWidgetEntry? {
+    switch projection {
+    case .demo: CareWidgetEntry(date: .now, content: .demoMode)
+    case .unavailable: CareWidgetEntry(date: .now, content: .unavailable)
+    case .real: nil
+    }
+  }
+
+  private func refreshExistingSelection() async -> CareWidgetEntry {
     do {
       let selection = try sources.selection()
       if selection?.mode == .practice { return CareWidgetEntry(date: .now, content: .emptyDemo) }

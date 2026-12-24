@@ -6,7 +6,7 @@ function reply(status: number, body?: string) {
     headers: {
       "Cache-Control": "no-store",
       ...(body === undefined ? {} : { "Content-Type": "application/json" }),
-      ...(status === 405 ? { Allow: "GET" } : {}),
+      ...(status === 405 ? { Allow: "GET, DELETE" } : {}),
     },
   });
 }
@@ -28,22 +28,29 @@ async function digest(key: string) {
 
 export function createHandler(env: Env, fetcher = fetch) {
   return async (request: Request): Promise<Response> => {
-    if (request.method !== "GET") return reply(405);
+    const revoke = request.method === "DELETE";
+    if (request.method !== "GET" && !revoke) return reply(405);
     try {
       const key_hash = await digest(request.headers.get("x-widget-key") ?? "");
       if (!key_hash) return reply(401);
+      const device_id = revoke ? request.headers.get("x-device-id") ?? "" : "";
+      if (
+        revoke &&
+        !/^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i.test(device_id)
+      ) return reply(400);
       const keys = JSON.parse(env("SUPABASE_SECRET_KEYS") ?? "{}");
       const apikey = keys && typeof keys === "object" && !Array.isArray(keys) &&
         Object.values(keys).find((key): key is string =>
           typeof key === "string" && key.startsWith("sb_secret_")
         );
       if (!apikey) return reply(500);
+      const rpc = revoke ? "revoke_widget_device" : "read_widget_summary";
       const response = await fetcher(
-        new URL("/rest/v1/rpc/read_widget_summary", env("SUPABASE_URL")),
+        new URL(`/rest/v1/rpc/${rpc}`, env("SUPABASE_URL")),
         {
           method: "POST",
           headers: { apikey, "Content-Type": "application/json" },
-          body: JSON.stringify({ key_hash }),
+          body: JSON.stringify(revoke ? { device_id, key_hash } : { key_hash }),
           redirect: "error",
           signal: AbortSignal.timeout(5_000),
         },
@@ -53,6 +60,11 @@ export function createHandler(env: Env, fetcher = fetch) {
         return reply(502);
       }
       const rows = await response.json();
+      if (revoke) {
+        if (rows === true) return reply(204);
+        if (rows === false) return reply(404);
+        return reply(502);
+      }
       if (!Array.isArray(rows) || rows.length > 1) return reply(502);
       if (!rows.length) return reply(401);
       const {
