@@ -196,25 +196,25 @@ struct TimerReading {
       board.coordinate(withNormalizedOffset: CGVector(dx: point.x, dy: point.y)).tap()
       // Collect frames before running Vision. Confirmation lasts two seconds; from suspension it can start late
       // (run 51459904815: the tap woke the app, its intent ran 2.8 s).
-      var frames: [(shot: XCUIScreenshot, ms: Int)] = []
+      var frames: [(shot: XCUIScreenshot, elapsed: Int)] = []
       for _ in 0..<30 {
         let shot = XCUIScreen.main.screenshot()
         frames.append((shot, Int((ContinuousClock.now - tapped) / .milliseconds(1))))
         try await Task.sleep(for: .milliseconds(200))
       }
-      for (shot, ms) in frames {
+      for (shot, elapsed) in frames {
         let lines = try TimerReading.read(XCTUnwrap(shot.image.cgImage), island: true)
         let nursing = TimerReading.card("Nursing", in: lines)
         if nursing.contains(where: { $0.text.contains("Switched") }) {
-          print("Switch side showed Switched \(ms) ms after the tap.")
+          print("Switch side showed Switched \(elapsed) ms after the tap.")
           try shot.pngRepresentation.write(to: output.appending(path: "switched.png"))
           XCTAssertEqual(board.state, .runningForeground)
           _ = try await capture("Nursing", on: board, to: output, name: "switch-restored")
           return
         }
       }
-      for (shot, ms) in frames {
-        try shot.pngRepresentation.write(to: output.appending(path: "switch-frame-\(ms)ms.png"))
+      for (shot, elapsed) in frames {
+        try shot.pngRepresentation.write(to: output.appending(path: "switch-frame-\(elapsed)ms.png"))
       }
       XCTFail("Switch side never showed Switched on SpringBoard.")
     }
