@@ -54,7 +54,7 @@ ROUND_MARK = re.compile(r"<!-- factory-design-round:v1:([1-9]\d*):([1-9]\d*):([1
 # Controller's own PR ↔ task binding: survives any later PR body edit (the body is Copilot's to rewrite).
 BIND = re.compile(r"<!-- factory-design-pr:v1:([1-9]\d*):([1-9]\d*) -->\Z")
 # Source: c<owner comment>, l<owner label event>, j<verified factory judge pick on the PR>, d<round comment whose
-# designer recommendation the factory took after two judge runs gave no usable pick (coordinator 2026-12-24)>.
+# designer recommendation the factory took after the judge gave no usable pick (coordinator 2026-12-24)>.
 APPROVED_MARK = re.compile(r"<!-- factory-design-approved:v1:([1-9]\d*):([1-9]\d*):([1-9]):([cljd][1-9]\d*) -->\Z")
 # Factory judge (owner 2026-12-22): the build-critic workflow in design mode, a different model family from the
 # designer. Request marker on the PR first; the route job verifies the pick or deletes it and marks the head failed.
@@ -489,6 +489,8 @@ def judge(repo, idea, pr, entries, actions):
     if (number != pr["number"] or any(r[1] == k for r in receipts(entries, n)) or marked(entries, OWNER_ASK.format(n, k))
             or any(is_owner(c.get("user") or {}) and c["id"] > round_comment["id"] for c in entries)):
         return
+    if max(round_paths(repo, number)[1], default=0) > k:
+        return  # A newer round waits to be posted; it gets its own judge.
     pr_entries = comments(repo, number)
     asked = [c for c in pr_entries if bot(c) and immutable(c) and c["body"] == JUDGE.format(sha)]
     if not asked:
@@ -511,9 +513,6 @@ def judge(repo, idea, pr, entries, actions):
               or now() - stamp(asked[0]["created_at"]) > JUDGE_WAIT):
         return
     try:
-        _, paths = round_paths(repo, number)
-        if max(paths, default=0) > k:
-            return  # A newer round waits to be posted; it gets its own judge.
         _, folder, raw, present = latest_round(repo, number, sha, k)
         variant, why = manifest(raw, k, folder, present)["recommend"]
     except (Invalid, TypeError):  # Round gone, or from before round.json carried a recommendation.

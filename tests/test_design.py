@@ -489,6 +489,17 @@ class DesignTests(unittest.TestCase):
         self.assertEqual(self.hub.labels(10), {d.ITERATING})
         self.assertFalse(any("needs your pick" in c["body"] for c in self.hub.comments[10]))
 
+    def test_no_judge_or_pick_while_a_newer_round_is_in_the_pr(self):
+        self.posted()
+        self.hub.comments[12] = [c for c in self.hub.comments[12] if c["body"] != d.JUDGE.format(SHA)]
+        self.hub.timelines[12] = self.hub.timelines[12][:1]  # Round 2 pushed; the session is still working.
+        self.hub.add_round(12, 2, manifest(k=2, variants=1), sha="d" * 40)
+        self.pick()  # Usable pick of round 1.
+        self.assertEqual(self.reconcile(), [])
+        self.assertIsNone(d.approval(self.hub.comments[10], 10))
+        self.assertFalse(any("needs your pick" in c["body"] for c in self.hub.comments[10]))
+        self.assertFalse(any(c["body"] == d.JUDGE.format(SHA) for c in self.hub.comments[12]))
+
     def test_judge_sees_one_round_sheet(self):
         # Run 51500100190: six 920x2000 PNGs, five dropped as oversized; the judge saw one.
         self.posted()
