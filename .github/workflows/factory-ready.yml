@@ -1,0 +1,14 @@
+name: Factory Ready
+# Signal only: its end wakes the controller on `main` through workflow_run (#681 waited 34 min for the next wake). A pull
+# request runs its own copy of this file, so it gets no permissions, secrets or checkout.
+on:
+  pull_request:
+    types: [ready_for_review]
+permissions: {}
+jobs:
+  ready:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 2
+    permissions: {}
+    steps:
+      - run: echo "Marked ready."
