@@ -605,6 +605,13 @@ def assigned_before(repo, number):
                for e in events)
 
 
+def bound_task(read, p):
+    """Design task the bot bound this PR to, if it is that idea's task: its closer is proven by the pick and the
+    finalize request (`gate`), not the delivery check (#661, coordinator 2026-12-24). Else None."""
+    bound = binding(read(f"issues/{p['number']}/comments?per_page=100", pages=True))
+    return bound[0] if isinstance(bound, tuple) and task_idea(read(f"issues/{bound[0]}")) == bound[1] else None
+
+
 def gate(read, p):
     """Admission reason for a designer docs PR, None for every other PR (`read` = admission's repo-relative api).
     A PR closing a design task, or an idea whose design is open, holds until the owner-PAT finalize request on an
