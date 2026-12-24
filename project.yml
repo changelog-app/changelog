@@ -134,6 +134,7 @@ targets:
       - App/PracticeLiveSync.swift
       - App/PushDevices.swift
       - App/PumpShortcuts.swift
+      - App/QuickLogGlyph.swift
       - App/QuickLogIntent.swift
       - App/QuickLogStore.swift
       - App/QuickLogStore+Commit.swift

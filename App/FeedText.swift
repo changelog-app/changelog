@@ -17,10 +17,12 @@ enum FeedText {
     return current == "left" ? .switchRight : .switchLeft
   }
 
-  static func pastDuration(seconds: TimeInterval, spoken: Bool = false) -> String {
+  static func pastDuration(
+    seconds: TimeInterval, spoken: Bool = false, startsSentence: Bool = false
+  ) -> String {
     if seconds < 60 {
-      let minimum = spoken ? DurationText.spoken(minutes: 1) : DurationText.compact(minutes: 1)
-      return "under \(minimum)"
+      let under = startsSentence ? "Under" : "under"
+      return "\(under) \(spoken ? "1 minute" : "1 min")"
     }
     return spoken ? DurationText.spoken(seconds: seconds) : DurationText.compact(seconds: seconds)
   }

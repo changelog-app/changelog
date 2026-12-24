@@ -7,7 +7,22 @@
   "paths": [
     "App/EstimateBox.swift",
     "App/QuickLogCards.swift",
+    "App/QuickLogFeedback.swift",
+    "App/QuickLogView.swift",
     "App/RunningFeedAccessory.swift",
+    "App/TimelineScreen.swift",
     "QuickLogUITests/ConcurrentTimerScreens.swift"
+  ],
+  "light": [
+    "save-failed-today-light-ax5-0",
+    "save-failed-today-light-ax5-1",
+    "save-failed-today-light-ax5-2",
+    "save-failed-timeline-light-ax5-0",
+    "save-failed-timeline-light-ax5-1",
+    "save-failed-timeline-light-ax5-2"
+  ],
+  "dark": [
+    "save-failed-today-dark-ax5-2",
+    "save-failed-timeline-dark-ax5-2"
   ]
 }

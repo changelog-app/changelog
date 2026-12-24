@@ -16,7 +16,12 @@ extension QATourTests {
       XCTAssertTrue(warning.label.contains("Your entry is kept on this screen."), warning.label)
       XCTAssertTrue(retry.exists && retry.isEnabled)
       XCTAssertTrue(discard.exists && discard.isEnabled)
-      frameBanner(warning, through: discard)
+      if mode == .ax5 {
+        XCTAssertTrue(warning.isHittable && retry.isHittable && discard.isHittable)
+        XCTAssertLessThan(discard.frame.maxY, app.tabBars.firstMatch.frame.minY)
+      } else {
+        frameBanner(warning, through: discard)
+      }
     }
     step("diaper-discard-absent", flow: "diaper") {
       press(discard)
@@ -48,7 +53,7 @@ extension QATourTests {
     app.buttons["Wet"].tap()
   }
 
-  /// Frame the banner before `step` takes its screenshot. Favor the message if AX5 cannot fit both actions.
+  /// Frame the banner before `step` takes its screenshot.
   @MainActor
   private func frameBanner(_ title: XCUIElement, through last: XCUIElement) {
     guard title.exists && last.exists else { return XCTFail("Banner content missing") }

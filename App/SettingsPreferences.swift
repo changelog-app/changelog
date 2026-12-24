@@ -5,6 +5,8 @@ struct SettingsPreferences: DynamicProperty {
   @AppStorage private var intervalMinutes: Int?
   @AppStorage private var estimateMode: String?
   @AppStorage private var lastFixedMinutes: Int?
+  @AppStorage private var pickedFixedInterval: Bool
+  @AppStorage private var pausedAutomaticMinutes: Int?
   @AppStorage var volumeUnit: VolumeUnit
   @AppStorage var growthUnits: GrowthUnits
 
@@ -12,6 +14,9 @@ struct SettingsPreferences: DynamicProperty {
     _intervalMinutes = AppStorage("nextFeedIntervalMinutes", store: defaults)
     _estimateMode = AppStorage("nextFeedEstimateMode", store: defaults)
     _lastFixedMinutes = AppStorage("nextFeedLastFixedMinutes", store: defaults)
+    _pickedFixedInterval = AppStorage(
+      wrappedValue: false, "nextFeedPickedFixedInterval", store: defaults)
+    _pausedAutomaticMinutes = AppStorage("nextFeedPausedAutomaticMinutes", store: defaults)
     _volumeUnit = AppStorage(wrappedValue: .milliliters, "bottleVolumeUnit", store: defaults)
     _growthUnits = AppStorage(wrappedValue: .metric, "growthUnits", store: defaults)
   }
@@ -21,21 +26,29 @@ struct SettingsPreferences: DynamicProperty {
   }
 
   var estimateFallbackSource: EstimateDetailsCopy.FallbackSource {
-    if intervalMinutes == nil { return .defaultInterval }
-    if let lastFixedMinutes, lastFixedMinutes > 0 { return .lastFixed }
-    return .unknown
+    guard let intervalMinutes else { return .defaultInterval }
+    return pickedFixedInterval && intervalMinutes > 0 && lastFixedMinutes == intervalMinutes
+      ? .lastFixed : .unknown
   }
 
   var estimateEnabled: Bool {
     get { estimatePreference != .off }
     nonmutating set {
-      guard newValue != estimateEnabled else { return }
-      if newValue {
+      switch (newValue, estimatePreference) {
+      case (true, .off):
         estimateMode = "automatic"
-        intervalMinutes = lastFixedMinutes.flatMap { $0 > 0 ? $0 : nil } ?? 180
-      } else {
-        if let intervalMinutes, intervalMinutes > 0 { lastFixedMinutes = intervalMinutes }
+        intervalMinutes =
+          pausedAutomaticMinutes
+          ?? lastFixedMinutes.flatMap { $0 > 0 ? $0 : nil } ?? 180
+        pausedAutomaticMinutes = nil
+      case (false, .automatic(let minutes)):
+        pausedAutomaticMinutes = minutes
         intervalMinutes = 0
+      case (false, .fixed(let minutes)):
+        lastFixedMinutes = minutes
+        intervalMinutes = 0
+      default:
+        break
       }
     }
   }
@@ -49,8 +62,10 @@ struct SettingsPreferences: DynamicProperty {
       if let minutes = newValue {
         intervalMinutes = minutes
         lastFixedMinutes = minutes
+        pickedFixedInterval = true
         estimateMode = "fixed"
       } else {
+        if let fixedInterval { lastFixedMinutes = fixedInterval }
         estimateMode = "automatic"
       }
     }

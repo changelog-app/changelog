@@ -10,10 +10,12 @@
     "QuickLogScreenshotTests/testBottleSheetHidesWhileInactive"
   ],
   "paths": [
+    "App/ChangelogApp.swift",
     "App/ChangelogShortcuts.swift",
     "App/EstimateBox.swift",
     "App/FeedText.swift",
     "App/QuickLogCards.swift",
+    "App/QuickLogStore+Estimate.swift",
     "App/RadialOverlay.swift",
     "App/RadialQuickLog.swift",
     "App/RadialSavedBanner.swift",
@@ -24,6 +26,7 @@
     "App/SlotFace.swift",
     "Packages/Core/Sources/Core/BottleAmountRing.swift",
     "Packages/Core/Sources/Core/DurationText.swift",
+    "Packages/Core/Sources/Core/RadialLayout.swift",
     "QuickLogUITests/AreaScreenshotTests.swift",
     "QuickLogUITests/RadialDrag.swift",
     "QuickLogUITests/RadialTodayTests.swift",
@@ -34,12 +37,14 @@
     "radial-bottle-light", "radial-bottle-history-light", "radial-diaper-light", "radial-nursing-light", "radial-pump-light",
     "radial-stop-nursing-light", "radial-stop-pumping-light",
     "radial-bottle-large-light", "radial-diaper-large-light", "radial-nursing-large-light",
-    "radial-pump-large-light", "radial-stop-nursing-large-light", "radial-stop-pumping-large-light"
+    "radial-pump-large-light", "radial-stop-nursing-large-light", "radial-stop-pumping-large-light",
+    "radial-time-light", "radial-time-ax5-light", "radial-stop-time-light", "radial-stop-time-ax5-light"
   ],
   "dark": [
     "radial-bottle-dark", "radial-bottle-history-dark", "radial-diaper-dark", "radial-nursing-dark", "radial-pump-dark",
     "radial-stop-nursing-dark", "radial-stop-pumping-dark",
     "radial-bottle-large-dark", "radial-diaper-large-dark", "radial-nursing-large-dark",
-    "radial-pump-large-dark", "radial-stop-nursing-large-dark", "radial-stop-pumping-large-dark"
+    "radial-pump-large-dark", "radial-stop-nursing-large-dark", "radial-stop-pumping-large-dark",
+    "radial-time-dark", "radial-time-ax5-dark", "radial-stop-time-dark", "radial-stop-time-ax5-dark"
   ]
 }

@@ -4,10 +4,12 @@ extension ShippedFlowsTests {
   @MainActor
   func radialQuickLog(_ tour: QATour) {
     radialHeldLabel(tour, mode: tour.appearance)
+    radialTimeLabels(tour, mode: tour.appearance)
     radialEntries(tour, mode: tour.appearance)
     radialNursing(tour, mode: tour.appearance)
     guard tour.appearance == "light" else { return }
     radialPumping(tour)
+    radialTimeLabels(tour, mode: "ax5")
 
     tour.launch("ax5")
     tour.step("radial-ax5-banner", audit: true, flow: "radial") {
@@ -15,6 +17,33 @@ extension ShippedFlowsTests {
       try dragRadial("logDiaper", in: tour)
       try requireRadialBanner("Dirty diaper saved", in: tour)
       tour.note = "Post-release evidence. XCTest returns after the finger lifts."
+    }
+  }
+
+  @MainActor
+  private func radialTimeLabels(_ tour: QATour, mode: String) {
+    tour.launch(
+      mode,
+      extra: [
+        "-qaRadialPreview", "YES", "-qaRadialTimePreview", "YES",
+        "-quickLogShortcutMinutes", "15,90,119",
+      ])
+    tour.step("radial-time-labels", flow: "radial") {
+      try dragRadial("logDiaper", in: tour, radius: 16)
+      let readout = tour.element("radialReadout")
+      try tour.require(readout)
+      let labels = [(15, "15min"), (90, "1h 30min"), (119, "1h 59min")]
+      var frames: [CGRect] = []
+      for (value, label) in labels {
+        let segment = tour.element("radialSegment.time.\(value)")
+        try tour.require(segment)
+        try tour.check(segment.label == label, "Expected \(label), got \(segment.label)")
+        try tour.check(
+          !frames.contains { $0.intersects(segment.frame) }, "Time labels overlap")
+        frames.append(segment.frame)
+      }
+      try tour.check(
+        readout.label.contains("\(labels[1].1) ago"), "Time label differs from the readout")
     }
   }
 
@@ -97,7 +126,9 @@ extension ShippedFlowsTests {
   @MainActor
   private func radialNursing(_ tour: QATour, mode: String) {
     let app = tour.app
-    tour.launch(mode, hour: "12", extra: ["-qaRadialClock", "YES"])
+    let journal = UUID()
+    let options = ["-qaRadialClock", "YES"]
+    tour.launch(mode, journal: journal, hour: "12", extra: options)
     if mode == "light" {
       tour.step("radial-nursing-undo", flow: "radial") {
         try dragRadial("logNursing", in: tour, fromLeft: 16, radius: 120)
@@ -118,26 +149,30 @@ extension ShippedFlowsTests {
       try tour.require(app.buttons["stopNursing"])
     }
     tour.step("radial-nursing-stop", flow: "radial") {
+      // A 15-minute backdate ends the 11:30 start after 59 seconds.
+      tour.launch(mode, journal: journal, extra: options + ["-qaNow", "2026-12-15T11:45:59"])
       try dragRadial("stopNursing", in: tour, radius: 16)
       try tour.require(app.buttons["stopNursing"])
       try dragRadial("stopNursing", in: tour)
-      try requireRadialBanner("Feed saved", detail: "15 minutes", in: tour)
+      try requireRadialBanner("Feed saved", detail: "under 1 minute", in: tour)
       try tour.check(!tour.banner("Feed saved").exists, "Radial release also fired a plain stop")
       tour.preserveEvidence(audit: false)
       let detail = app.staticTexts
-        .matching(NSPredicate(format: "label BEGINSWITH 'Ended' AND label ENDSWITH '15 minutes'"))
+        .matching(
+          NSPredicate(format: "label BEGINSWITH 'Ended' AND label ENDSWITH 'under 1 minute'")
+        )
         .firstMatch
       let text = try renderedText(in: detail)
-      try tour.check(text.filter { !$0.isWhitespace }.contains("15min"), text)
+      try tour.check(text.hasSuffix("under 1 min"), text)
       try tour.require(app.buttons["logNursing"])
     }
     tour.step("timeline-radial-nursing-duration", flow: "timeline") {
       try tour.press(tour.tab("Timeline"))
-      let row = tour.row("Nursing, both, 15 minutes")
+      let row = tour.row("Nursing, both, under 1 minute")
       try tour.require(row)
       try tour.reveal([row])
       let text = try renderedText(in: row)
-      try tour.check(text.filter { !$0.isWhitespace }.contains("15min"), text)
+      try tour.check(text.contains("under 1 min"), text)
       try tour.check(tour.rows("Nursing").count == 1, "Expected one completed nursing entry")
     }
   }

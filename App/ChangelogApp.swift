@@ -119,10 +119,10 @@ struct PebbleRoot: View {
     let openToday = NotificationCenter.default.publisher(for: OpenTodayForTimerIntent.notification)
     return TimelineView(.everyMinute) { context in
       #if DEBUG && targetEnvironment(simulator)
-        let now = QAHooks.date(context.date)
+        let now = store.journalNow(tick: QAHooks.minuteTick(context.date))
         let hour = QAHooks.appearanceHour ?? Calendar.current.component(.hour, from: now)
       #else
-        let now = context.date
+        let now = store.journalNow(tick: context.date)
         let hour = Calendar.current.component(.hour, from: now)
       #endif
       let preferredScheme = PebbleMode.preferredScheme(hour: hour)

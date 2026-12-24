@@ -40,8 +40,7 @@ struct RadialReceipt {
     case .nursingStop, .pumpStop:
       if let entry {
         let seconds = event.date.timeIntervalSince(entry.value.date)
-        let duration =
-          spoken ? DurationText.spoken(seconds: seconds) : DurationText.compact(seconds: seconds)
+        let duration = FeedText.pastDuration(seconds: seconds, spoken: spoken)
         return "Ended \(time), \(duration)"
       }
       return "Ended \(time)"
@@ -136,7 +135,9 @@ struct FailedEntryBanners: View {
       QuickLogBanner(
         banner: .failed(event), phase: store.phase,
         discard: { Task { await store.discard(event.id) } },
-        retry: { Task { _ = await store.retry(event.id) } })
+        retry: { Task { _ = await store.retry(event.id) } }
+      )
+      .id(event.id)
     }
   }
 }

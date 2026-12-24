@@ -61,7 +61,7 @@ struct EstimateDetailsSheet: View {
         let label = anchor == evidence.latestStart ? Text("Start") : Text("Group start")
         if let interval = evidence.interval ?? intervalFromPreference {
           let visual = Text("\(label): \(copy.clock(anchor)) + \(EstimateDuration.text(interval))")
-          sentence(visual, spoken: spoken)
+          sentence(visual, spoken: Text(spoken))
             .foregroundStyle(palette.textSecondary)
         }
       }
@@ -84,9 +84,8 @@ struct EstimateDetailsSheet: View {
         .padding(.vertical, 12)
         .background { palette.surfaceRecessed.padding(.horizontal, -Pebble.Spacing.readingInset) }
       EstimateGapStrip(gaps: evidence.gaps, band: evidence.bandMedian == nil ? nil : evidence.band)
-      sentence(copy.learned(spoken: false), spoken: copy.learned(spoken: true))
+      automaticParagraphs
         .accessibilitySortPriority(1)
-      if let merge = copy.mergeSentence { Text(merge) }
     }
   }
 
@@ -104,14 +103,19 @@ struct EstimateDetailsSheet: View {
       } else {
         EstimateStartStrip(copy: copy)
       }
-      Group {
-        sentence(
-          Text(copy.learningReason(spoken: false)), spoken: Text(copy.learningReason(spoken: true)))
-        sentence(Text(copy.fallback(spoken: false)), spoken: Text(copy.fallback(spoken: true)))
-        if let merge = copy.mergeSentence { Text(merge) }
-      }
-      .foregroundStyle(palette.textSecondary)
+      automaticParagraphs.foregroundStyle(palette.textSecondary)
     }
+  }
+
+  private var automaticParagraphs: some View {
+    let visual = copy.automaticParagraphs(spoken: false)
+    let spoken = copy.automaticParagraphs(spoken: true)
+    return VStack(alignment: .leading, spacing: 12) {
+      ForEach(visual.indices, id: \.self) { index in
+        sentence(Text(visual[index]), spoken: Text(spoken[index]))
+      }
+    }
+    .accessibilityElement(children: .contain)
   }
 
   private func longGapStats(overall: TimeInterval, cutoff: TimeInterval) -> some View {

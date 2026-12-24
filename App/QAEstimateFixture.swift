@@ -7,12 +7,34 @@
     static func estimateFixtureOffsets(_ state: String) -> [Int] {
       switch state {
       case "band": [995, 825, 665, 515, 375, 255, 130, 0]
+      case "merged": [995, 825, 665, 515, 375, 255, 130, 20, 0]
       case "learned": [750, 600, 450, 300, 150, 0]
       case "sparse": [521, 376, 221, 0]
       case "long": [2100, 1800, 1500, 1200, 900, 600, 300, 0]
-      case "midnight": [30]
+      case "midnight": [60]
       case "empty": []
       default: [0]
+      }
+    }
+
+    static func estimatePrivacyRequests() -> AsyncStream<Bool> {
+      AsyncStream { continuation in
+        guard enabled, UserDefaults.standard.bool(forKey: "qaEstimatePrivacy") else {
+          continuation.finish()
+          return
+        }
+        let tokens = [("inactive", true), ("active", false)].map { state, inactive in
+          var token: Int32 = 0
+          notify_register_dispatch(
+            "com.kivarsha.changelog.qa-estimate-scene.\(state)", &token, .main
+          ) { _ in
+            continuation.yield(inactive)
+          }
+          return token
+        }
+        continuation.onTermination = { _ in
+          for token in tokens { notify_cancel(token) }
+        }
       }
     }
 

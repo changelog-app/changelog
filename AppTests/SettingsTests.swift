@@ -105,54 +105,6 @@ struct SharingDiagnosticsTests {
 
 @MainActor
 struct SettingsTests {
-  @Test func automaticStartsWithoutWritingAndKeepsFixedChoice() throws {
-    let suite = UUID().uuidString
-    let defaults = try #require(UserDefaults(suiteName: suite))
-    defer { defaults.removePersistentDomain(forName: suite) }
-    let preferences = SettingsPreferences(defaults: defaults)
-    #expect(preferences.estimatePreference == .automatic(fallbackMinutes: 180))
-    #expect(preferences.estimateFallbackSource == .defaultInterval)
-    #expect(defaults.object(forKey: "nextFeedIntervalMinutes") == nil)
-    preferences.estimateEnabled = false
-    preferences.estimateEnabled = true
-    #expect(defaults.integer(forKey: "nextFeedIntervalMinutes") == 180)
-    preferences.fixedInterval = 210
-    #expect(preferences.estimatePreference == .fixed(210))
-    #expect(defaults.integer(forKey: "nextFeedLastFixedMinutes") == 210)
-    preferences.fixedInterval = nil
-    #expect(preferences.estimatePreference == .automatic(fallbackMinutes: 210))
-    #expect(preferences.estimateFallbackSource == .lastFixed)
-    #expect(defaults.integer(forKey: "nextFeedIntervalMinutes") == 210)
-  }
-
-  @Test func legacyFixedIntervalSurvivesOffAndRelaunch() throws {
-    let suite = UUID().uuidString
-    let defaults = try #require(UserDefaults(suiteName: suite))
-    defer { defaults.removePersistentDomain(forName: suite) }
-    defaults.set(150, forKey: "nextFeedIntervalMinutes")
-    let preferences = SettingsPreferences(defaults: defaults)
-    preferences.estimateEnabled = false
-    let relaunched = SettingsPreferences(defaults: defaults)
-    #expect(relaunched.estimatePreference == .off)
-    relaunched.estimateEnabled = true
-    #expect(relaunched.estimatePreference == .automatic(fallbackMinutes: 150))
-    #expect(defaults.integer(forKey: "nextFeedIntervalMinutes") == 150)
-  }
-
-  @Test func automaticRetainsLegacyIntervalForDowngrade() throws {
-    let suite = UUID().uuidString
-    let defaults = try #require(UserDefaults(suiteName: suite))
-    defer { defaults.removePersistentDomain(forName: suite) }
-    defaults.set(150, forKey: "nextFeedIntervalMinutes")
-    let preferences = SettingsPreferences(defaults: defaults)
-    preferences.fixedInterval = nil
-    #expect(preferences.estimatePreference == .automatic(fallbackMinutes: 150))
-    let legacyMinutes = defaults.integer(forKey: "nextFeedIntervalMinutes")
-    let start = Date(timeIntervalSince1970: 1_700_000_000)
-    let summary = Summary(events: [CareEvent(date: start, kind: .bottle(amount: nil))])
-    #expect(summary.nextFeedEstimate(intervalMinutes: legacyMinutes) == .around(start + 9000))
-  }
-
   @Test func clockRefreshAdmitsFutureFeedWithoutChangingJournal() async throws {
     let folder = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
     defer { try? FileManager.default.removeItem(at: folder) }

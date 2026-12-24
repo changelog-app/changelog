@@ -20,6 +20,7 @@ struct TimelineScreen: View {
   let now: Date
   @Environment(\.calendar) private var calendar
   @Environment(\.scenePhase) private var scenePhase
+  @Environment(\.dynamicTypeSize) private var typeSize
   @Environment(\.pebblePalette) private var palette
   @Environment(\.accessibilityReduceMotion) private var reduceMotion
   @Environment(\.colorSchemeContrast) private var contrast
@@ -68,6 +69,7 @@ struct TimelineScreen: View {
     ScrollViewReader { scroll in
       ScrollView {
         VStack(alignment: .leading, spacing: Pebble.Spacing.sectionGapTimeline) {
+          if typeSize.isAccessibilitySize { failureBanners }
           if store.syncEnabled, store.summary != nil {
             SyncSummaryLine(store: store, timeline: true)
               .padding(.horizontal, Pebble.Spacing.screenMargin)
@@ -85,8 +87,7 @@ struct TimelineScreen: View {
             }
             .background(palette.surfaceRecessed)
           }
-          FailedEntryBanners(store: store)
-            .padding(.horizontal, Pebble.Spacing.screenMargin)
+          if !typeSize.isAccessibilitySize { failureBanners }
           if let summary = store.summary {
             if store.entries.isEmpty {
               Text("No entries yet.").font(Pebble.TypeStyle.meta)
@@ -98,6 +99,7 @@ struct TimelineScreen: View {
               ForEach(TimelineDays.group(store.entries, now: now, calendar: calendar)) { day in
                 dayRows(day, runningIDs: openIDs, estimate: prediction.estimate, scroll: scroll)
               }
+              .revealNewestFailure(store, using: scroll)
             }
           } else if store.phase != .unavailable {
             ProgressView("Opening journal")
@@ -120,6 +122,10 @@ struct TimelineScreen: View {
       guard highlight?.stamp == stamp else { return }
       withAnimation(reduceMotion ? nil : .easeOut(duration: 0.2)) { highlight = nil }
     }
+  }
+
+  private var failureBanners: some View {
+    FailedEntryBanners(store: store).padding(.horizontal, Pebble.Spacing.screenMargin)
   }
 
   private func switchButton(id: UUID, current: Side?) -> some View {

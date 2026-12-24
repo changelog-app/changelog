@@ -10,10 +10,12 @@ struct FeedTextTests {
   }
 
   @Test(arguments: [
-    (0.0, "under 1min"), (59.0, "under 1min"), (60.0, "1min"), (3720.0, "1h 2min"),
+    (0.0, "under 1 min", "under 1 minute"), (59.0, "under 1 min", "under 1 minute"),
+    (60.0, "1min", "1 minute"), (3720.0, "1h 2min", "1 hour 2 minutes"),
   ])
-  func pastDuration(seconds: TimeInterval, expected: String) {
-    #expect(FeedText.pastDuration(seconds: seconds) == expected)
+  func pastDuration(seconds: TimeInterval, visible: String, spoken: String) {
+    #expect(FeedText.pastDuration(seconds: seconds) == visible)
+    #expect(FeedText.pastDuration(seconds: seconds, spoken: true) == spoken)
   }
 
   @Test func lastFeedLeadsWithTimeSinceEnd() {

@@ -1,6 +1,37 @@
+import UIKit
 import XCTest
 
 extension QuickLogScreenshotTests {
+  @MainActor
+  func testShortPumpStopLight() throws {
+    try captureShortPumpStop(.light)
+  }
+
+  @MainActor
+  func testShortPumpStopDark() throws {
+    try captureShortPumpStop(.dark)
+  }
+
+  @MainActor
+  private func captureShortPumpStop(_ palette: Palette) throws {
+    let app = try launchOnFreshSimulator(
+      palette,
+      arguments: [
+        "-qaJournal", UUID().uuidString, "-qaNow", "2026-12-15T12:00",
+        "-qaRadialClock", "YES",
+      ])
+    choose(app.buttons["Start pumping"], from: app.buttons["logPump"])
+    tapWhenEnabled(app.buttons["stopPumping"])
+    let note = app.descendants(matching: .any)
+      .matching(NSPredicate(format: "label BEGINSWITH %@", "Pump saved, under 1 minute"))
+      .firstMatch
+    XCTAssertTrue(note.waitForExistence(timeout: Self.busyTimeout))
+    add(
+      try capture(
+        app, scroll: app.scrollViews.firstMatch, named: "short-pump-stop-\(palette.rawValue)",
+        palette: palette))
+  }
+
   @MainActor
   func testPumpStopBannerKeepsEstimateAboveTray() throws {
     let app = try launchOnFreshSimulator(
@@ -103,6 +134,55 @@ extension QuickLogScreenshotTests {
     return try capture(
       app, scroll: app.scrollViews.firstMatch, named: "quick-log-\(palette.rawValue)-save-failed",
       palette: palette)
+  }
+
+  @MainActor
+  func captureAX5FailedSaves(_ palette: Palette) throws -> [XCTAttachment] {
+    var shots: [XCTAttachment] = []
+    for timers in palette == .light ? [0, 1, 2] : [2] {
+      let app = try launchOnFreshSimulator(
+        palette,
+        arguments: [
+          "-syntheticJournal", "-syntheticSaveFailure", "diaper",
+          "-UIPreferredContentSizeCategoryName",
+          UIContentSizeCategory.accessibilityExtraExtraExtraLarge.rawValue,
+        ])
+      if timers > 0 {
+        choose(app.buttons["Left"], from: app.buttons["logNursing"])
+        XCTAssertTrue(app.buttons["stopNursing"].waitForExistence(timeout: Self.busyTimeout))
+      }
+      if timers == 2 { startAXPump(app) }
+      if timers > 0 { waitForBannerToClear(app) }
+      tapWhenEnabled(app.buttons["logAnything"])
+      tapWhenEnabled(app.buttons["logPicker.diaper"])
+      tapWhenEnabled(app.buttons["saveDiaper"])
+
+      let warning = app.descendants(matching: .any)
+        .matching(NSPredicate(format: "label BEGINSWITH %@", "Couldn't save the diaper"))
+        .firstMatch
+      let retry = app.buttons["Retry saving the diaper"]
+      let discard = app.buttons["Discard the diaper"]
+      let tabs = app.tabBars.buttons
+      for screen in ["Today", "Timeline"] {
+        if screen == "Timeline" { tabs[screen].tap() }
+        XCTAssertTrue(warning.wait(for: \.isHittable, toEqual: true, timeout: Self.busyTimeout))
+        let layout = try TodayLayout.settled(in: app)
+        for control in [warning, retry, discard] {
+          XCTAssertTrue(control.isHittable, control.debugDescription)
+          XCTAssertGreaterThanOrEqual(control.frame.minY, layout.viewport.minY - 4)
+          XCTAssertLessThanOrEqual(control.frame.maxY, layout.clearanceTop + 4)
+        }
+        XCTAssertLessThan(warning.frame.maxY, retry.frame.minY)
+        XCTAssertTrue(retry.isEnabled && discard.isEnabled)
+        shots.append(
+          try capture(
+            app, scroll: app.scrollViews.firstMatch,
+            named: "save-failed-\(screen.lowercased())-\(palette.rawValue)-ax5-\(timers)",
+            palette: palette
+          ))
+      }
+    }
+    return shots
   }
 
   @MainActor

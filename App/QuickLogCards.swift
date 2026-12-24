@@ -93,7 +93,7 @@ struct FeedCard: View {
         spoken: true)
       let duration = FeedText.pastDuration(seconds: end.timeIntervalSince(nursing.date))
       completedFeed(
-        image: nursingGlyph(summary.lastNursingSide),
+        image: QuickLogGlyph.nursing(summary.lastNursingSide).image,
         date: end,
         detail: (
           "\(nursingTitle(summary.lastNursingSide)) · \(duration)",
@@ -159,15 +159,6 @@ struct FeedCard: View {
     case .right: "Nursing, right side"
     case .both: "Nursing, both sides"
     case nil: "Nursing"
-    }
-  }
-
-  private func nursingGlyph(_ side: Side?) -> Image {
-    switch side {
-    case .left: Image("glyph-nurse")
-    case .right: Image("glyph-nurseR")
-    case .both: Image(systemName: "circle.fill")
-    case nil: Image(systemName: "circle")
     }
   }
 }

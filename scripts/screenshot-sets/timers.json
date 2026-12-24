@@ -3,15 +3,22 @@
   "tests": [
     "QuickLogScreenshotTests/testTimersLight",
     "QuickLogScreenshotTests/testTimersDark",
+    "QuickLogScreenshotTests/testShortPumpStopLight",
+    "QuickLogScreenshotTests/testShortPumpStopDark",
     "QuickLogScreenshotTests/testPumpStopBannerKeepsEstimateAboveTray",
     "TimerFailureTests/testTimerControlsPreserveFailedDiaperUntilRetry"
   ],
   "paths": [
+    "App/EntryLogTitle.swift",
     "App/EstimateBox.swift",
+    "App/FeedText.swift",
+    "App/LogEntrySheets.swift",
     "App/QuickLogCards.swift",
     "App/RunningFeedAccessory.swift",
     "App/PumpStopSheet.swift",
     "QuickLogUITests/ConcurrentTimerScreens.swift",
     "QuickLogUITests/TimerFailureTests.swift"
-  ]
+  ],
+  "light": ["short-pump-stop-light"],
+  "dark": ["short-pump-stop-dark"]
 }

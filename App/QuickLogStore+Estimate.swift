@@ -3,6 +3,8 @@ import Core
 import Foundation
 
 extension QuickLogStore {
+  func journalNow(tick: Date) -> Date { max(tick, estimateNow) }
+
   func observeEstimatePreferences(on publisher: SnapshotPublisher) -> AnyCancellable? {
     publisher.observeEstimateChanges { [weak self] in
       guard let self, phase == .ready, let summary, !events.isEmpty else { return }

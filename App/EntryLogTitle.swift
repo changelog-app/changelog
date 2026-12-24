@@ -103,10 +103,7 @@ extension Entry {
     case .pump(_, let amount, let duration):
       var parts = ["Pump"]
       if let amount { parts.append(amount.description(in: unit, spoken: spoken)) }
-      if let duration {
-        parts.append(
-          spoken ? DurationText.spoken(seconds: duration) : DurationText.compact(seconds: duration))
-      }
+      if let duration { parts.append(FeedText.pastDuration(seconds: duration, spoken: spoken)) }
       return parts.joined(separator: ", ")
     case .pumping: return "Pumping"
     case .diaper(_, let kind): return "Diaper, \(kind.rawValue)"

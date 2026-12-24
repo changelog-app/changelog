@@ -62,6 +62,27 @@ struct RadialLayoutTests {
     #expect(hit(layout, radius: 162, angle: -90).outer)
   }
 
+  @Test(arguments: [(22, 125, false, true), (9, 139, false, false), (9, 150, true, false)])
+  func multilineTimeLabelsFitNearScreenEdge(
+    originX: Int, originY: Int, accessibility: Bool, stop: Bool
+  ) throws {
+    let origin = CGPoint(x: originX, y: originY)
+    let layout = try #require(
+      RadialLayout(
+        origin: origin, safeFrame: safeFrame, count: 3, accessibility: accessibility, stop: stop))
+    let segments = stop ? layout.primary : layout.secondary.flatMap { $0 }
+    let radius: CGFloat = stop ? 66 : 120
+    let halfWidth: CGFloat = (stop ? 29 : 27) * layout.scale
+    let halfHeight: CGFloat = (stop ? 23 : 22) * layout.scale
+    for segment in segments {
+      let center = RadialLayout.point(origin, radius * layout.scale, segment.angle)
+      let label = CGRect(
+        x: center.x - halfWidth, y: center.y - halfHeight,
+        width: 2 * halfWidth, height: 2 * halfHeight)
+      #expect(safeFrame.contains(label))
+    }
+  }
+
   @Test(arguments: [
     (40, 350, false), (335, 350, false), (185, 140, false), (185, 694, false),
     (40, 350, true), (335, 350, true), (185, 140, true), (185, 694, true),

@@ -157,7 +157,7 @@ private struct RadialFan: View {
   private func secondarySegment(at index: Int) -> some View {
     let time = state.times[index]
     return segment(
-      secondary[index], id: "time.\(time)", label: "\(time)m", outer: true,
+      secondary[index], id: "time.\(time)", label: DurationText.compact(minutes: time), outer: true,
       appearance: secondaryAppearance(index))
   }
 
@@ -196,13 +196,17 @@ private struct RadialFan: View {
     let radius: CGFloat = (outer ? 120 : 66) * scale
     let labelSize: CGFloat = scale > 1 ? (outer ? 21 : 23) : (outer ? 15 : 16)
     let point = RadialLayout.point(origin, radius, segment.angle)
+    let display =
+      outer || state.slot.isStop ? label.replacingOccurrences(of: " ", with: "\n") : label
     return ZStack(alignment: .topLeading) {
       outline(band, appearance)
-      Text(label)
+      Text(verbatim: display)
         .font(.system(size: labelSize + (appearance == .active ? 2 : 0), weight: appearance.weight))
         .strikethrough(appearance == .disabled)
         .foregroundStyle(labelColor(appearance))
+        .multilineTextAlignment(.center)
         .fixedSize()
+        .accessibilityLabel(Text(verbatim: label))
         .accessibilityIdentifier("radialSegment.\(id)")
         .position(point)
       if lastUsed {

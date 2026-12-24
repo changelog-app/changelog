@@ -51,9 +51,10 @@ public struct RadialLayout: Sendable {
       center = preferred
       inner = placement.segments(count: count, width: 360 / Double(count), center: center)
     } else {
+      let band: Band = stop ? .stop : .primary
       guard
         let fit = stride(from: initialWidth, through: 34, by: -2).lazy.compactMap({ width in
-          placement.fit(count: count, width: width, preferred: preferred, band: .primary)
+          placement.fit(count: count, width: width, preferred: preferred, band: band)
         }).first
       else { return nil }
       (center, inner) = fit
@@ -167,8 +168,10 @@ public struct RadialLayout: Sendable {
 
     static let primary = Band(
       inner: 88, outer: 98, label: 66, labelPadding: CGSize(width: 24, height: 10))
+    static let stop = Band(
+      inner: 88, outer: 98, label: 66, labelPadding: CGSize(width: 29, height: 23))
     static let secondary = Band(
-      inner: 142, outer: 152, label: 120, labelPadding: CGSize(width: 16, height: 10))
+      inner: 142, outer: 152, label: 120, labelPadding: CGSize(width: 27, height: 22))
   }
 
   private typealias Fit = (center: Double, segments: [Segment])

@@ -7,18 +7,25 @@ struct QuickLogView: View {
   let now: Date
   let radial: RadialInteraction
   @Environment(\.pebblePalette) private var palette
-  @Environment(\.scenePhase) private var scenePhase
+  @Environment(\.scenePhase) private var systemScenePhase
   @Environment(\.dynamicTypeSize) private var typeSize
   @Environment(\.accessibilityReduceMotion) private var reduceMotion
   @ScaledMetric(relativeTo: .subheadline) private var bannerSlotHeight = Pebble.Size.bannerMinHeight
   @State private var sheet: QuickLogSheet?
+  @State private var restoreEstimateFocus = false
+  @AccessibilityFocusState private var estimateCardFocused: Bool
+  var estimatePresentation = EstimatePresentation()
   var drawerSettings = LogDrawerSettings()
+
+  #if DEBUG && targetEnvironment(simulator)
+    @State private var qaEstimateInactive = false
+  #endif
 
   var body: some View {
     let request = BottleSheetRequest.shared
     let candidate = request.candidate(
       whenReady: scenePhase == .active && store.canOpenBottleSheet(account, sheet))
-    Group {
+    ZStack {
       if scenePhase == .active {
         journalContent
           .navigationTitle(
@@ -37,8 +44,16 @@ struct QuickLogView: View {
     .onChange(of: store.eraseGeneration) {
       radial.cancel()
       BottleSheetRequest.shared.pending = nil
+      restoreEstimateFocus = false
       if case .settings = sheet { return }
       sheet = nil
+    }
+    .onChange(of: canShowEstimateDetails) {
+      if !canShowEstimateDetails, case .estimateDetails = sheet { sheet = nil }
+    }
+    .onChange(of: sheet?.id) {
+      if let sheet, case .estimateDetails = sheet { return }
+      if sheet != nil { restoreEstimateFocus = false }
     }
     .task(id: candidate) {
       if await request.take(candidate) { sheet = .bottle }
@@ -71,18 +86,13 @@ struct QuickLogView: View {
         }
       }
     }
-    .routedLogSheet(item: $sheet) { sheet in
-      switch sheet {
-      case .picker: LogPicker(store: store, select: showEntry)
-      case .bottle: BottleEntrySheet(store: store)
-      case .entry(let kind): LogDestination(store: store, kind: kind)
-      case .pastPump: PumpEntrySheet(mode: .past, store: store)
-      case .addAmount(let target, let entry):
-        PumpEntrySheet(mode: .addAmount(targetID: target, entry: entry), store: store)
-      case .edit(let entry): EntryEditor(store: store, entry: entry)
-      case .settings(let focus): SettingsView(store: store, account: account, focusEstimate: focus)
+    .routedLogSheet(item: $sheet, onDismiss: sheetDismissed, content: sheetContent)
+    #if DEBUG && targetEnvironment(simulator)
+      .environment(\.scenePhase, scenePhase)
+      .task {
+        for await inactive in QAHooks.estimatePrivacyRequests() { qaEstimateInactive = inactive }
       }
-    }
+    #endif
   }
 
   private var journalContent: some View {
@@ -116,34 +126,39 @@ struct QuickLogView: View {
   }
 
   private var journalScroll: some View {
-    ScrollView {
-      VStack(alignment: .leading, spacing: Pebble.Spacing.readingInset) {
-        if typeSize.isAccessibilitySize {
-          actions.padding(.horizontal, Pebble.Spacing.screenMargin)
-        }
-        if let summary = store.summary {
-          cards(summary)
-        } else if store.phase != .unavailable {
-          ProgressView("Opening journal").padding(.horizontal, Pebble.Spacing.readingInset)
-        }
-        FailedEntryBanners(store: store).padding(.horizontal, Pebble.Spacing.screenMargin)
-        if let summary = store.summary {
-          RecordTray(store: store, summary: summary, now: now) { entry in
-            if let target = store.pumpAmountTarget(for: entry.id) {
-              sheet = .addAmount(target, entry)
-            }
-          }
-          .padding(.horizontal, Pebble.Spacing.readingInset)
-          .disabled(store.phase != .ready)
-          EstimateBox(summary: summary, now: store.estimateNow, store: store) {
-            sheet = .settings(focusEstimate: true)
-          }
-          .padding(.horizontal, Pebble.Spacing.readingInset)
-        }
-      }
-      .padding(.top, 8)
-      .padding(.bottom, typeSize.isAccessibilitySize ? Pebble.Spacing.readingInset : 0)
+    ScrollViewReader { scroll in
+      ScrollView { journalRows }
+        .revealNewestFailure(store, using: scroll)
     }
+  }
+
+  private var journalRows: some View {
+    VStack(alignment: .leading, spacing: Pebble.Spacing.readingInset) {
+      if typeSize.isAccessibilitySize {
+        FailedEntryBanners(store: store).padding(.horizontal, Pebble.Spacing.screenMargin)
+        actions.padding(.horizontal, Pebble.Spacing.screenMargin)
+      }
+      if let summary = store.summary {
+        cards(summary)
+      } else if store.phase != .unavailable {
+        ProgressView("Opening journal").padding(.horizontal, Pebble.Spacing.readingInset)
+      }
+      if !typeSize.isAccessibilitySize {
+        FailedEntryBanners(store: store).padding(.horizontal, Pebble.Spacing.screenMargin)
+      }
+      if let summary = store.summary {
+        RecordTray(store: store, summary: summary, now: now) { entry in
+          if let target = store.pumpAmountTarget(for: entry.id) {
+            sheet = .addAmount(target, entry)
+          }
+        }
+        .padding(.horizontal, Pebble.Spacing.readingInset)
+        .disabled(store.phase != .ready)
+        estimateBox(summary).padding(.horizontal, Pebble.Spacing.readingInset)
+      }
+    }
+    .padding(.top, 8)
+    .padding(.bottom, typeSize.isAccessibilitySize ? Pebble.Spacing.readingInset : 0)
   }
 
   private func cards(_ summary: Summary) -> some View {
@@ -234,136 +249,52 @@ struct QuickLogView: View {
   }
 }
 
-struct QuickLogBanner: View {
-  let banner: QuickLogStore.Banner
-  let phase: QuickLogStore.Phase
-  var savedStatus: SyncStatus?
-  var undoStop: (() -> Void)?
-  var discard: (() -> Void)?
-  let retry: () -> Void
-  @AppStorage("bottleVolumeUnit") private var unit = VolumeUnit.milliliters
-
-  @Environment(\.pebblePalette) private var palette
-  @Environment(\.dynamicTypeSize) private var typeSize
-
-  var body: some View {
-    if case .saved(let event) = banner, case .stopUndone = event.kind {
-      EmptyView()
-    } else {
-      bannerContent
-    }
+extension QuickLogView {
+  fileprivate var scenePhase: ScenePhase {
+    #if DEBUG && targetEnvironment(simulator)
+      if qaEstimateInactive { return .inactive }
+    #endif
+    return systemScenePhase
   }
 
-  private var bannerContent: some View {
-    Group {
-      switch banner {
-      case .saved(let event):
-        actionLayout {
-          HStack {
-            Image(systemName: savedStatus?.symbol ?? "checkmark.circle").accessibilityHidden(true)
-            VStack(alignment: .leading) {
-              Text(event.savedTitle)
-                .font(Pebble.TypeStyle.bannerTitle)
-                .accessibilityIdentifier("savedBanner")
-              if let savedStatus {
-                Text(savedStatus.bannerText)
-                  .font(Pebble.TypeStyle.bannerSubtitle)
-                  .foregroundStyle(palette.textSecondary)
-              }
-            }
-          }
-          if case .nursingStop = event.kind, let undoStop {
-            Spacer(minLength: 0)
-            Button(action: undoStop) {
-              Label("Undo", systemImage: "arrow.uturn.backward")
-                .font(Pebble.TypeStyle.pillLabel)
-                .padding(.horizontal, Pebble.Size.pillPaddingHorizontal)
-                .frame(minHeight: Pebble.Size.pillHeight)
-            }
-            .buttonStyle(PebbleButtonStyle())
-            .disabled(phase != .ready)
-            .accessibilityIdentifier("undoStop")
-          }
-        }
-      case .failed(let event):
-        let detail = event.failureDetail(in: unit)
-        VStack(alignment: .leading) {
-          warning(title: event.failedTitle, detail: "\(detail). Your entry is kept on this screen.")
-          actionLayout {
-            retryButton("Retry")
-              .accessibilityLabel("Retry saving \(event.failureSubject)")
-              .accessibilityValue(detail)
-            if let discard {
-              Button(action: discard) {
-                Text("Discard").font(Pebble.TypeStyle.pillLabel)
-                  .padding(.horizontal, Pebble.Size.pillPaddingHorizontal)
-                  .frame(minHeight: Pebble.Size.minTapTarget)
-                  .contentShape(Rectangle())
-              }
-              .buttonStyle(.plain)
-              .foregroundStyle(palette.textSecondary)
-              .accessibilityLabel("Discard \(event.failureSubject)")
-              .accessibilityValue(detail)
-            }
-          }
-          .disabled(phase == .working)
-        }
-      case .alreadySaved:
-        Text("Already saved. You can remove this entry in Timeline.").font(
-          Pebble.TypeStyle.bannerTitle)
-      case .rejected(let reason):
-        Label("Change not saved. \(reason)", systemImage: "exclamationmark.circle")
-          .font(Pebble.TypeStyle.bannerTitle)
-      case .staleStop(let message):
-        Text(message).font(Pebble.TypeStyle.bannerTitle)
-      case .alreadyStopped(let author, let date):
-        Text(alreadyStoppedMessage(by: author, at: date))
-          .font(Pebble.TypeStyle.bannerTitle)
-          .accessibilityIdentifier("alreadyStoppedBanner")
-      case .unreadable:
-        actionLayout {
-          warning(title: "Can't read your journal", detail: "Reload it to keep logging.")
-          retryButton("Reload journal")
-            .disabled(phase == .working)
-        }
+  fileprivate var canShowEstimateDetails: Bool {
+    store.summary != nil && store.summary?.openNursing == nil && estimatePresentation.isEnabled
+  }
+
+  fileprivate func estimateBox(_ summary: Summary) -> some View {
+    EstimateBox(
+      copy: estimatePresentation.copy(for: summary, now: store.estimateNow),
+      cardFocused: $estimateCardFocused,
+      openSettings: { sheet = .settings(focusEstimate: true) },
+      openDetails: {
+        estimateCardFocused = false
+        restoreEstimateFocus = true
+        sheet = .estimateDetails
+      })
+  }
+
+  fileprivate func sheetDismissed() {
+    if restoreEstimateFocus, canShowEstimateDetails { estimateCardFocused = true }
+    restoreEstimateFocus = false
+  }
+
+  @ViewBuilder
+  fileprivate func sheetContent(_ route: QuickLogSheet) -> some View {
+    switch route {
+    case .picker: LogPicker(store: store, select: showEntry)
+    case .bottle: BottleEntrySheet(store: store)
+    case .entry(let kind): LogDestination(store: store, kind: kind)
+    case .pastPump: PumpEntrySheet(mode: .past, store: store)
+    case .addAmount(let target, let entry):
+      PumpEntrySheet(mode: .addAmount(targetID: target, entry: entry), store: store)
+    case .edit(let entry): EntryEditor(store: store, entry: entry)
+    case .settings(let focus): SettingsView(store: store, account: account, focusEstimate: focus)
+    case .estimateDetails:
+      if let summary = store.summary, canShowEstimateDetails {
+        EstimateDetailsSheet(
+          copy: estimatePresentation.copy(for: summary, now: store.estimateNow), store: store
+        ) { sheet = .settings(focusEstimate: true) }
       }
     }
-    .padding(.leading, Pebble.Spacing.bannerPaddingLeading)
-    .padding(.trailing, Pebble.Spacing.bannerPaddingTrailing)
-    .padding(
-      .vertical,
-      undoStop != nil && !typeSize.isAccessibilitySize
-        ? (Pebble.Size.bannerMinHeight - Pebble.Size.pillHeight) / 2
-        : Pebble.Spacing.bannerPaddingVertical
-    )
-    .frame(maxWidth: .infinity, minHeight: Pebble.Size.bannerMinHeight, alignment: .leading)
-    .pebbleRaised(radius: Pebble.Radius.banner)
-  }
-
-  private var actionLayout: AnyLayout {
-    typeSize.isAccessibilitySize
-      ? AnyLayout(VStackLayout(alignment: .leading)) : AnyLayout(HStackLayout())
-  }
-
-  private func warning(title: String, detail: String) -> some View {
-    HStack {
-      Image(systemName: "exclamationmark.circle").accessibilityHidden(true)
-      VStack(alignment: .leading) {
-        Text(title).font(Pebble.TypeStyle.bannerTitle)
-        Text(detail).font(Pebble.TypeStyle.bannerSubtitle).foregroundStyle(palette.textSecondary)
-      }
-    }
-    .frame(maxWidth: .infinity, alignment: .leading)
-    .accessibilityElement(children: .combine)
-  }
-
-  private func retryButton(_ title: LocalizedStringKey) -> some View {
-    Button(action: retry) {
-      Label(title, systemImage: "arrow.counterclockwise")
-        .font(Pebble.TypeStyle.pillLabel)
-        .padding(.horizontal, Pebble.Size.pillPaddingHorizontal)
-        .frame(minHeight: Pebble.Size.minTapTarget)
-    }
-    .buttonStyle(PebbleButtonStyle())
   }
 }
