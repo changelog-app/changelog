@@ -40,8 +40,9 @@ extension XCTestCase {
           XCTAssertTrue(spoken(labels, "Last diaper", diaper), "\(id) diaper: \(labels)")
         }
         if state == "long" {
-          let practice = careTimesLabels(app, "practice").joined(separator: " ")
-          // Plan #570 step 7: Practice once.
+          // Plan #570 step 7: Practice once. XCUITest also lists the capsule's hidden text.
+          let practice = careTimesLabels(app, "practice").filter { $0.contains("Last ") }
+            .joined(separator: " ")
           XCTAssertEqual(practice.components(separatedBy: "Practice").count, 2, practice)
         }
         let board = careTimesElement(app, "board")
@@ -87,7 +88,7 @@ extension XCTestCase {
       ("full", ["12h59m"], ["45m"]), ("scaled", ["12h59m"], ["45m"]), ("hours", ["12h"], ["45m"]),
       ("swapped", ["45m"], ["12h"]), ("status", ["justnow"], ["notlogged"]),
       // The board's 160 pt face, then about the content width a Lock Screen gives it.
-      ("board", ["12h59m"], ["12h59m"]), ("native", long, long), ("hours-xx", ["12h"], ["45m"]),
+      ("board", long, long), ("native", long, long), ("hours-xx", ["12h"], ["45m"]),
     ] {
       let face = careTimesElement(app, id)
       let image = try XCTUnwrap(face.screenshot().image.cgImage)

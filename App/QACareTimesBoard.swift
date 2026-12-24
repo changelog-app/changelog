@@ -31,7 +31,7 @@
     }
 
     @ViewBuilder private var longFaces: some View {
-      let long = SyntheticWidget.careLong.snapshot(now: now)
+      let long = events(feed: 779, diaper: 779)
       let mixed = events(feed: 779, diaper: 12)
       caption("12h 59m each · Small, Lock Screen, Medium, Large")
       HStack(spacing: 8) {
@@ -56,7 +56,7 @@
     }
 
     @ViewBuilder private var shortFaces: some View {
-      let short = SyntheticWidget.careShort.snapshot(now: now)
+      let short = events(feed: 45, diaper: 12)
       let pair = events(feed: 141, diaper: 141)
       let first = events(feed: 0, diaper: nil)
       caption("45m and 12m · Small, Lock Screen, Medium, Large")
@@ -89,7 +89,7 @@
       return VStack(alignment: .leading, spacing: 8) {
         probe(mixed, width: 220, id: "full")
         HStack(spacing: 8) {
-          probe(mixed, width: 162, id: "scaled")
+          probe(mixed, width: 180, id: "scaled")
           probe(mixed, width: 124, id: "hours")
         }
         HStack(spacing: 8) {
@@ -162,7 +162,7 @@
         ? [Color(red: 0.98, green: 0.89, blue: 0.86), Color(red: 0.84, green: 0.74, blue: 0.76)]
         : [Color(red: 0.39, green: 0.12, blue: 0.21), Color(red: 0.14, green: 0.05, blue: 0.10)]
       return probe(.ready(snapshot), width: 160, id: id, tile: false)
-        .frame(height: 34, alignment: .top)
+        .frame(height: 30, alignment: .top)
         .clipped()
         .frame(width: 178, height: 70)
         .background(
