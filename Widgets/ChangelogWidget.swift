@@ -6,8 +6,6 @@ import WidgetKit
 struct ChangelogWidgets: WidgetBundle {
   var body: some Widget {
     ChangelogWidget()
-    LastFeedWidget()
-    LastDiaperWidget()
     NextFeedWidget()
     QuickLogWidget()
     FeedTimerLiveActivity()
@@ -88,17 +86,17 @@ private struct CareWidgetView: View {
   #Preview("Quick log", as: .systemSmall) {
     QuickLogWidget()
   } timeline: {
-    previewEntry(.idle)
-    previewEntry(.running)
-    previewEntry(.both)
+    QuickLogWidgetEntry(care: previewEntry(.idle), slots: [])
+    QuickLogWidgetEntry(care: previewEntry(.running), slots: [])
+    QuickLogWidgetEntry(care: previewEntry(.both), slots: [])
   }
 
   #Preview("Quick log", as: .systemMedium) {
     QuickLogWidget()
   } timeline: {
-    previewEntry(.idle)
-    previewEntry(.running)
-    previewEntry(.both)
-    previewEntry(.dense)
+    QuickLogWidgetEntry(care: previewEntry(.idle), slots: [])
+    QuickLogWidgetEntry(care: previewEntry(.running), slots: [])
+    QuickLogWidgetEntry(care: previewEntry(.both), slots: [])
+    QuickLogWidgetEntry(care: previewEntry(.dense), slots: [])
   }
 #endif

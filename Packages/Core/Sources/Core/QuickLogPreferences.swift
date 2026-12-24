@@ -57,6 +57,7 @@ public struct LogButtonPreferences: Equatable, Sendable {
 public struct TimeShortcutPreferences: Equatable, Sendable {
   public static let options = [1, 2, 5, 10, 15, 20, 30, 45, 60, 90, 120]
   public static let defaults = [5, 15, 30]
+  public static let allowedMinutes = 1...120
 
   public private(set) var minutes: [Int]
   public var ringEnabled: Bool
@@ -65,7 +66,7 @@ public struct TimeShortcutPreferences: Equatable, Sendable {
     let fields = stored.split(separator: ",", omittingEmptySubsequences: false)
     let values = Set(fields.compactMap { Int($0) })
     minutes =
-      fields.count == 3 && values.count == 3 && values.isSubset(of: Self.options)
+      fields.count == 3 && values.count == 3 && values.allSatisfy(Self.allowedMinutes.contains)
       ? values.sorted() : Self.defaults
     self.ringEnabled = ringEnabled
   }
@@ -77,7 +78,8 @@ public struct TimeShortcutPreferences: Equatable, Sendable {
   }
 
   public mutating func replace(at index: Int, with value: Int) {
-    guard minutes.indices.contains(index), Self.options.contains(value), !minutes.contains(value)
+    guard minutes.indices.contains(index), Self.allowedMinutes.contains(value),
+      !minutes.contains(value)
     else { return }
     minutes[index] = value
     minutes.sort()

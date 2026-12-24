@@ -160,6 +160,7 @@ class CiPathsTests(unittest.TestCase):
                 (["Packages/Core/Sources/Core/DurationText.swift"], "LogSheets,Settings,Timeline,Today", True),
                 (["App/QALockWidgetFaces.swift"], "none", True), (["App/QAHooks.swift"], "all", True),
                 (["App/QAPracticeWidget.swift"], "none", True),
+                (["QuickLogUITests/WidgetScreenshotTests+QuickLog.swift"], "none", True),
                 (["Shared/CareDayLine.swift"], "DayLine,Practice,Timeline", True), (["scripts/ci-ios.sh"], "all", True),
                 (["Packages/Core/Sources/Core/WidgetSnapshot.swift"], "all", True),
                 (["Packages/Core/Sources/Core/Journal.swift"], "all", False),
@@ -268,10 +269,6 @@ class CiPathsTests(unittest.TestCase):
                 self.assertEqual(app(factory, BEFORE_SHA=unsure), "app=true")
         self.assertEqual(self.run_mode("proof", {}, HEAD_SHA=sha, BEFORE_SHA=before)[1], "app=true")  # API error.
 
-
-if __name__ == "__main__":
-    unittest.main()
-
     def test_testflight_builds_the_newest_tested_app_commit_and_skips_only_when_it_is_uploaded(self):
         # Owner 2026-12-22: "by the time we get [a Mac], we should just upload the latest change we have".
         own, app, docs, untested, side, old = "a" * 40, "b" * 40, "e" * 40, "c" * 40, "f" * 40, "9" * 40
@@ -290,9 +287,9 @@ if __name__ == "__main__":
                 found[f"actions/workflows/ci.yml/runs?event=merge_group&head_sha={sha}"] = [{"workflow_runs": [
                     {"id": run, "head_sha": sha}]}]
                 found[f"actions/runs/{run}/jobs"] = [{"jobs": [{"name": "ci-ios", "conclusion": conclusion}]}]
-                found[f"commits/{sha}"] = [{"parents": [{"sha": "d" * 40}, {"sha": side}]}]
-            found[f"compare/{'d' * 40}...{app}"] = [{"status": "ahead", "files": [{"filename": "App/a.swift"}]}]
-            found[f"compare/{'d' * 40}...{docs}"] = [{"status": "ahead", "files": [{"filename": "docs/a.md"}]}]
+            # Each push's base is the next older main push run's head: own → app, then app → docs (separate push).
+            found[f"compare/{own}...{app}"] = [{"status": "ahead", "files": [{"filename": "App/a.swift"}]}]
+            found[f"compare/{app}...{docs}"] = [{"status": "ahead", "files": [{"filename": "docs/a.md"}]}]
             for n in (13, 12, 11, 10, 9):
                 found[f"actions/runs/{n}/jobs"] = records.get(n, [{"jobs": [{"name": "proof", "steps": []}]}])
             return found
@@ -304,6 +301,31 @@ if __name__ == "__main__":
         self.assertEqual(latest(group="failure"), [f"sha={own}", "built="])  # Nothing newer passed the gate.
         self.assertEqual(latest(group="failure", records={12: uploaded(own)}), [f"sha={own}", "built=12"])
         self.assertEqual(self.run_mode("latest", {}, HEAD_SHA=own), [f"sha={own}", "built="])  # Doubt: upload own.
+
+        # Coordinator 2026-12-23, push 94ff826d..93d1b414: an app merge (`mid`) under a docs merge in one push. Its
+        # first-parent delta is docs only; its whole push ships the app, so its own job runs and the older job's pick.
+        mid, bundled = "4" * 40, "5" * 40
+        def bundle(records=None, previous=True):
+            records = records or {}
+            found = {f"compare/{own}...main": [{"status": "ahead", "commits": [{"sha": mid}, {"sha": bundled}]}],
+                     f"compare/{bundled}...main": [{"status": "identical", "commits": []}],
+                     "actions/workflows/ci.yml/runs?event=push&branch=main": [{"workflow_runs": [
+                         push(15, bundled), *([push(10, own)] if previous else [])]}],
+                     f"actions/workflows/ci.yml/runs?event=merge_group&head_sha={bundled}": [{"workflow_runs": [
+                         {"id": 25, "head_sha": bundled}]}],
+                     "actions/runs/25/jobs": [{"jobs": [{"name": "ci-ios", "conclusion": "success"}]}],
+                     f"commits/{bundled}": [{"parents": [{"sha": mid}]}],
+                     f"compare/{mid}...{bundled}": [{"status": "ahead", "files": [{"filename": "docs/a.md"}]}],
+                     f"compare/{own}...{bundled}": [{"status": "ahead", "files": [
+                         {"filename": "scripts/testflight-upload.sh"}, {"filename": "docs/a.md"}]}]}
+            for n in (15, 10):
+                found[f"actions/runs/{n}/jobs"] = records.get(n, [{"jobs": [{"name": "proof", "steps": []}]}])
+            return found
+        self.assertEqual(self.run_mode("latest", bundle(), HEAD_SHA=own), [f"sha={bundled}", "built="])
+        self.assertEqual(self.run_mode("latest", bundle({10: uploaded(bundled)}), HEAD_SHA=bundled),
+                         [f"sha={bundled}", "built=10"])  # The bundled push's own job: superseded, no duplicate.
+        self.assertEqual(self.run_mode("latest", bundle(previous=False), HEAD_SHA=own),
+                         [f"sha={bundled}", "built="])  # No older run to bound the push: doubt counts as APP.
 
 
 class DebounceTests(unittest.TestCase):
@@ -472,3 +494,7 @@ class DebounceTests(unittest.TestCase):
             self.assertIn("needs.paths.outputs.core != 'failed'", job[shard]["if"])
         self.assertIn("needs.paths.outputs.screens != 'false'", job["ci-ios-screens"]["if"])
         self.assertNotIn("screens", job["ci-ios-test"]["if"])
+
+
+if __name__ == "__main__":
+    unittest.main()

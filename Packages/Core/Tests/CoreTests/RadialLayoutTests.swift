@@ -62,6 +62,26 @@ struct RadialLayoutTests {
     #expect(hit(layout, radius: 162, angle: -90).outer)
   }
 
+  @Test(arguments: [
+    (40, 350, false), (335, 350, false), (185, 140, false), (185, 694, false),
+    (40, 350, true), (335, 350, true), (185, 140, true), (185, 694, true),
+  ])
+  func bottleMiddleStaysInCenterOfFan(originX: Int, originY: Int, accessibility: Bool) throws {
+    let layout = try #require(
+      RadialLayout(
+        origin: CGPoint(x: originX, y: originY),
+        safeFrame: CGRect(x: 8, y: 100, width: 359, height: 610),
+        count: 3, accessibility: accessibility, stop: false, centerMiddle: true))
+    let ordered = layout.primary.map(\.angle).sorted()
+    #expect(layout.primary[1].angle == ordered[1])
+    let outer = layout.secondary[1][1].angle
+    let primaryHit = hit(layout, radius: 66 * layout.scale, angle: layout.primary[1].angle)
+    let timeHit = hit(layout, radius: 120 * layout.scale, angle: outer, previous: primaryHit)
+    #expect(primaryHit.primary == 1)
+    #expect(timeHit.primary == 1)
+    #expect(timeHit.secondary == 1)
+  }
+
   @Test func fullRingFitsOnlyWithSpaceOnEverySide() throws {
     let layout = try #require(
       RadialLayout(

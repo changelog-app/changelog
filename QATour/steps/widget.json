@@ -16,16 +16,12 @@
   "light:widget-redacted-quick-log",
   "dark:widget-redacted-care-times",
   "dark:widget-redacted-quick-log",
+  "light:widget-quick-log-two",
+  "light:widget-quick-log-four",
   "light:widget-practice-times",
   "dark:widget-practice-times",
-  "light:widget-lock-inline-duration",
-  "light:widget-lock-last-feed",
-  "light:widget-lock-last-diaper",
   "light:widget-lock-next-feed",
-  "dark:widget-lock-last-feed",
-  "dark:widget-lock-last-diaper",
   "dark:widget-lock-next-feed",
-  "dark:widget-lock-inline-duration",
   "dark:widget-quick-log-pump-hidden",
   "ax5:widget-practice-times"
 ]

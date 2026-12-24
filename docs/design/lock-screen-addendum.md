@@ -138,7 +138,7 @@ Add Care times for the last feed and diaper, or Next feed estimate for the next 
 - **Colour never carries meaning:** the glyph and lane say feed or diaper; dashes say estimate.
 - **Dynamic Type:** cap at `.xxLarge`, as widgets §11. `ViewThatFits` drop order:
   - Next feed: fit both times at the same digit size without moving the midpoint. The wider value sets the size.
-    At the cap, use 14 pt labels, 18 pt digits and 13 pt suffixes for “1h 48m ago” and “12:58 PM”.
+    At the cap, use 14 pt labels, 16 pt digits and 12 pt suffixes for “1h 48m ago” and “12:58 PM”.
     For “14h 20m ago” at default size, use 15 pt digits on both rows. Test 24-hour time. Never truncate.
   - Care times: follow [top-row fit](care-times-addendum.md).
 - **Contrast:** the system sets vibrant contrast. Check `.secondary` dots and dashes on a light and a dark wallpaper on device.

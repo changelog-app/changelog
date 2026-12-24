@@ -190,18 +190,9 @@ class TourCase: XCTestCase {
     start.press(forDuration: 0.05, thenDragTo: end, withVelocity: .slow, thenHoldForDuration: 0.3)
   }
 
-  /// Simulator typing can drop a keystroke while the keyboard animates: wait for it, retry once.
   @MainActor
   func replace(_ field: XCUIElement, with text: String) {
-    for _ in 0..<2 where field.value as? String != text {
-      field.tap()
-      _ = app.keyboards.firstMatch.waitForExistence(timeout: 5)
-      let value = field.value as? String ?? ""
-      if !value.isEmpty && value != field.placeholderValue {
-        field.typeText(String(repeating: XCUIKeyboardKey.delete.rawValue, count: value.count))
-      }
-      field.typeText(text)
-    }
+    app.replaceText(in: field, with: text)
   }
 
   @MainActor
@@ -241,6 +232,22 @@ class TourCase: XCTestCase {
       app.wait(for: .runningForeground, timeout: 10), "App did not return to foreground")
   }
 
+}
+
+extension XCUIApplication {
+  /// Simulator typing can drop a keystroke while the keyboard animates: wait for it, retry once.
+  @MainActor
+  func replaceText(in field: XCUIElement, with text: String) {
+    for _ in 0..<2 where field.value as? String != text {
+      field.tap()
+      _ = keyboards.firstMatch.waitForExistence(timeout: 5)
+      let value = field.value as? String ?? ""
+      if !value.isEmpty && value != field.placeholderValue {
+        field.typeText(String(repeating: XCUIKeyboardKey.delete.rawValue, count: value.count))
+      }
+      field.typeText(text)
+    }
+  }
 }
 
 extension TourCase {

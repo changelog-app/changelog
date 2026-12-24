@@ -64,13 +64,19 @@ extension ShippedFlowsTests {
         for size in [HomeSize.small, .medium] {
           let face = tour.element("widget-\(size.rawValue)")
           try tour.require(face)
-          let labels = face.buttons.allElementsBoundByIndex.map(\.label).sorted()
+          let labels = fixture.observedButtons(in: face)
           try tour.check(labels == fixture.buttons(for: size), "\(size) buttons: \(labels)")
           if fixture == .practice { try tour.require(face.staticTexts["Practice"]) }
           if fixture == .unavailable { try tour.require(face.staticTexts["Unavailable"]) }
         }
         if fixture == .practice || fixture == .unavailable {
           tour.note = "Check that every button opens Changelog without logging."
+          return
+        }
+        if fixture.slots != nil {
+          tour.note =
+            "On device, open Edit Widget for both sizes in light and dark. "
+            + "Set slots in this order, check Off and Empty, and verify VoiceOver order."
           return
         }
         tour.note =

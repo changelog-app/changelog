@@ -30,7 +30,7 @@ public struct RadialLayout: Sendable {
 
   public init?(
     origin: CGPoint, safeFrame: CGRect, count: Int, accessibility: Bool, stop: Bool,
-    timeRingEnabled: Bool = true
+    timeRingEnabled: Bool = true, centerMiddle: Bool = false
   ) {
     guard (2...4).contains(count), !safeFrame.isEmpty, !safeFrame.isInfinite,
       origin.x.isFinite, origin.y.isFinite
@@ -45,7 +45,7 @@ public struct RadialLayout: Sendable {
     }
 
     let initialWidth: Double = count == 4 ? 38 : 46
-    let inner: [Segment]
+    var inner: [Segment]
     let center: Double
     if full {
       center = preferred
@@ -57,6 +57,11 @@ public struct RadialLayout: Sendable {
         }).first
       else { return nil }
       (center, inner) = fit
+    }
+
+    if centerMiddle, count == 3, let middle = Self.nearest(to: center, in: inner), middle != 1 {
+      let segment = inner.remove(at: middle)
+      inner.insert(segment, at: 1)
     }
 
     let hasSecondary = !stop && timeRingEnabled

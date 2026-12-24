@@ -7,7 +7,22 @@ import WidgetKit
 struct WidgetProviderTests {
   private let now = Date(timeIntervalSinceReferenceDate: 700_000_000)
 
-  #if DEBUG
+  @Test func quickLogOverridesEveryActionOutsideAvailableRealContent() throws {
+    let practice = WidgetSnapshot(
+      practiceRunningFeedStart: now, lastFeedStart: now, lastDiaper: nil, generatedAt: now)
+    for content: CareWidgetContent in [
+      .emptyDemo, .ready(practice), .practiceUnavailable, .unavailable,
+    ] {
+      let _: OpenQuickLogAppIntent = try #require(content.quickLogOverride)
+    }
+    #expect(CareWidgetContent.empty.quickLogOverride == nil)
+    let real = WidgetSnapshot(summary: Summary(events: []), generatedAt: now)
+    #expect(CareWidgetContent.ready(real).quickLogOverride == nil)
+  }
+}
+
+#if DEBUG
+  extension WidgetProviderTests {
     @Test(arguments: [true, false])
     func realMemberUsesNewerTimesOnlyWithRealKey(realKey: Bool) async throws {
       try await SyncPolicy.$realDataOverride.withValue(true) {
@@ -15,7 +30,10 @@ struct WidgetProviderTests {
         var key = try widgetAccess(member)
         key.real = realKey
         let local = WidgetSnapshot(
-          summary: Core.Summary(events: [CareEvent(date: now, kind: .diaper(.wet))]),
+          summary: Core.Summary(events: [
+            CareEvent(date: now, kind: .diaper(.wet)),
+            CareEvent(date: now, kind: .pumpStart),
+          ]),
           generatedAt: now)
         let sources = CareWidgetProvider.Sources(
           selection: { .init(mode: .real, member: member) },
@@ -34,23 +52,13 @@ struct WidgetProviderTests {
         #expect(snapshot.practice == false)
         #expect(snapshot.lastDiaper == (realKey ? now + 60 : now))
         #expect(snapshot.lastDiaperKind == (realKey ? nil : .wet))
+        #expect(snapshot.runningPumpStart == now)
       }
     }
-  #endif
-
-  @Test func quickLogOverridesEveryActionOutsideAvailableRealContent() throws {
-    let practice = WidgetSnapshot(
-      practiceRunningFeedStart: now, lastFeedStart: now, lastDiaper: nil, generatedAt: now)
-    for content: CareWidgetContent in [
-      .emptyDemo, .ready(practice), .practiceUnavailable, .unavailable,
-    ] {
-      let _: OpenQuickLogAppIntent = try #require(content.quickLogOverride)
-    }
-    #expect(CareWidgetContent.empty.quickLogOverride == nil)
-    let real = WidgetSnapshot(summary: Summary(events: []), generatedAt: now)
-    #expect(CareWidgetContent.ready(real).quickLogOverride == nil)
   }
+#endif
 
+extension WidgetProviderTests {
   @MainActor
   @Test func practiceMarkerMatchesAcrossStates() {
     let snapshot = WidgetSnapshot(
@@ -224,19 +232,19 @@ struct WidgetProviderTests {
 
   @MainActor
   @Test func nextFeedEstimateSurvivesTimelineBeforeAndAfterItsTime() throws {
+    let now = self.now - self.now.timeIntervalSinceReferenceDate.truncatingRemainder(dividingBy: 60)
     let feed = CareEvent(date: now - 10 * 60, kind: .bottle(amount: nil))
     let snapshot = WidgetSnapshot(
       summary: Summary(events: [feed]), generatedAt: now, intervalMinutes: 180)
     let provider = CareWidgetProvider { snapshot }
     let entry = provider.entry(isPreview: false, now: now)
     let estimate = now + 170 * 60
-    let later = try #require(entry.timeline.entries.first { $0.date > estimate })
-    for item in [entry, later] {
-      let face = NextFeedAccessoryFace(
-        content: item.content, now: item.date, family: .accessoryCircular)
-      #expect(face.state == .around(estimate))
+    for minute in [estimate - 60, estimate, estimate + 60] {
+      let item = try #require(entry.timeline.entries.first { $0.date == minute })
+      let face = NextFeedAccessoryFace(content: item.content, now: item.date)
       let time = estimate.formatted(.dateTime.hour().minute())
-      #expect(face.accessibilitySummary == "Next feed estimate: around \(time).")
+      #expect(face.rows.last?.label == "Est. feed")
+      #expect(face.rows.last?.speech == "Estimated feed at \(time)")
     }
   }
 

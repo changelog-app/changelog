@@ -28,7 +28,7 @@ Extends [`pebble-spec.md`](pebble-spec.md), [`pump-addendum.md`](pump-addendum.m
 | D8 | Sheets: a WHEN **stepper**. Not chosen: a pill row, a segmented control | owner, chat 2026-12-19 |
 | D9 | Hidden buttons: rows keep their place; a hidden button's row partner spans the row, so a Stop never moves. Not chosen: refill in order, one row of tiles | owner, chat 2026-12-19 |
 | D10 | "+" in Today's toolbar; Timeline "Add entry" opens the same picker. Not chosen: a slot among the log buttons, a floating button | owner, chat 2026-12-19 |
-| D11 | Hiding a button hides it from Today's log buttons and the Quick log widget only. Today, Timeline, "+" and Siri log every kind | owner, chat 2026-12-19 |
+| D11 | Hiding a button removes it from Today's log buttons and the Quick log widget's Settings defaults. Timeline, "+" and Siri log every kind | owner, chat 2026-12-19; widget slots in [§5.4](#54-quick-log-widget-widgets-addendum-6) |
 | D12 | Rings, not floating circles: a band with notches; ring 2 concentric outside ring 1 | owner, chat 2026-12-19 |
 | D13 | Log sheets sized to content; Log sits right under the content | owner, chat 2026-12-19 |
 | D14 | Settings › Time shortcuts feed the radial time ring only. The sheet stepper steps 5 min | derived from owner's P3 pick, chat 2026-12-19 |
@@ -73,13 +73,13 @@ stop the timer. A recognized hold cancels the tap. Button identifiers stay uncha
 | Button | Ring 1, left to right | Ring 2 | Release on ring 1 | Release on ring 2 |
 |---|---|---|---|---|
 | Diaper | Wet, Dirty, Mixed | 5m, 15m, 30m ago | Diaper now | Diaper at now − Δ |
-| Bottle | 60, 90, 120, 150 mL (2, 3, 4, 5 fl oz) | 5m, 15m, 30m ago | Bottle, preset, last milk type, now | Same at now − Δ |
+| Bottle | Last amount with a smaller and larger choice, or three [custom shortcuts](bottle-step-addendum.md) | 5m, 15m, 30m ago | Bottle, chosen amount, last milk type, now | Same at now − Δ |
 | Nursing | Left, Both, Right | 5m, 15m, 30m ago | Timer starts now | Timer starts at now − Δ |
 | Pump | 60, 90, 120 mL (2, 3, 4 fl oz) | 5m, 15m, 30m ago | Finished pump, preset, ended now | Same, ended now − Δ |
 | Stop nursing / Stop pumping | 5m, 15m, 30m ago | none | Stop with end at now − Δ | n/a |
 
 - **Left sits left, Right sits right** on the nursing ring.
-- **Last-used marker:** the preset equal to the last bottle (or pump) amount gets a 5 pt dot under its label. No match, no dot.
+- **Last-used marker:** the choice equal to the last bottle (or pump) amount gets a 5 pt dot. No exact match, no dot.
 - **Ring 2 values** come from Settings › Time shortcuts: three values, default 5, 15, 30, sorted shortest first (settings §8).
 - **Time ring off:** ring 2 never shows; release on ring 1 logs now. Long-press on Stop acts as a tap.
 - **Pump start** stays on tap (menu "Start pumping"). The pump ring logs a finished pump.
@@ -284,10 +284,15 @@ The stacked rows (§15) drop hidden kinds; order unchanged. Pinned Stops follow 
 
 ### 5.4 Quick log widget (widgets addendum §6)
 
-- **Medium:** instant row Bottle, Wet, Dirty; session row Nursing, Pump; hidden kinds drop out; each row splits evenly. Diaper hidden removes Wet and Dirty. The widget keeps these rows; within a row it follows the user's order.
-- **Small:** keep running Stops, then fill up to four tiles from visible Nursing, Bottle, Wet, Dirty, Pump in that priority. Display selected tiles in the user's order; the default display uses the same priority.
-- A running hidden session still shows Stop.
-- Source: an App Group `UserDefaults` key written by Settings (D15). Not in `WidgetSnapshot`, so [ADR 0002](../decisions/0002-storage.md) is unchanged. Reload widget timelines on change.
+- Edit Widget sets four slots on small and five on medium. Empty follows Today's visible
+  buttons in Settings order. Off omits a slot. Explicit picks take priority; skip duplicates.
+- Default small order: Bottle, Wet, Dirty, Nursing. Default medium adds Pump.
+  Hiding Diaper in Settings removes both Wet and Dirty from the fallback, not explicit picks.
+- Running timers keep their Stop. If needed, a Stop replaces the last non-running action.
+  Displaced buttons return after the timer ends.
+- WidgetKit stores explicit slots per widget. Settings still supplies defaults through
+  the App Group (D15) and reloads the timelines. `WidgetSnapshot` does not change.
+  See [Quick log widget §A–B](quick-log-widget-addendum.md#a-which-buttons).
 
 ## 6. "+" to log anything (D10)
 
@@ -308,7 +313,7 @@ All saves go through `QuickLogStore.save(_:at:)` / `save(_ event:)`. No new `Car
 | Action | Event(s) | `date` |
 |---|---|---|
 | Diaper ring or sheet | `.diaper(kind)` | release (or Log tap) − Δ, or the chosen time |
-| Bottle ring | `.bottle(amount: preset, milk: store.lastMilkType)` | release − Δ |
+| Bottle ring | `.bottle(amount: chosenAmount, milk: store.lastMilkType)` | release − Δ |
 | Bottle sheet | `.bottle(amount:, milk:)` (existing) | Log − Δ, or the chosen time |
 | Nursing ring or start sheet | `.nursingStart(side:)` | release − Δ |
 | Nursing past-feed sheet | `.nursingStart(side:)` at end − duration, then `.nursingStop(startID:)` at end | D18 |
@@ -323,7 +328,7 @@ All saves go through `QuickLogStore.save(_:at:)` / `save(_ event:)`. No new `Car
 - Presets are `Volume(value, unit)` in the selected `bottleVolumeUnit`.
 - Δ is whole minutes. `CareEvent` keeps its own date rounding.
 - `by` stays the caller's caregiver ID (existing).
-- Hidden buttons, time shortcuts and the ring switch are device settings. They never sync or enter backups.
+- Hidden buttons, Bottle amount shortcuts, time shortcuts and the ring switch stay on this device. They never sync or enter backups.
 
 ## 8. Accessibility
 
@@ -332,7 +337,7 @@ All saves go through `QuickLogStore.save(_:at:)` / `save(_ event:)`. No new `Car
 - **The ring is off** while VoiceOver or Switch Control runs. Every ring result has a tap path:
   - `.accessibilityActions` on each log button, for "now" logs:
     - Diaper: "Log wet diaper", "Log dirty diaper", "Log mixed diaper".
-    - Bottle: "Log 120 milliliters, formula" per preset (milk = last used).
+    - Bottle: "Log 120 milliliters, formula" per enabled amount (milk = last used).
     - Nursing: "Start left side", "Start right side", "Start both sides".
     - Pump: "Log pump, 90 milliliters" per preset.
     - Stop nursing / Stop pumping: "Stop, ended 5 minutes ago" per valid shortcut.
@@ -382,6 +387,7 @@ Specified in settings §7 and §8. Keys are the implementation's call.
 |---|---|---|
 | Log button order and hidden set (`logButtonBottle` … `logButtonPump`; at least one shown) | Bottle, Diaper, Nursing, Pump; none hidden | Today's log buttons (5.1), Quick log widget (App Group key, D15) |
 | Time shortcuts (`timeShortcut1` … `timeShortcut3`) | 5, 15, 30 min | Radial ring 2 and the Stop ring only (D14) |
+| Bottle amount shortcuts (`settingsBottleShortcuts`) | Based on last bottle | Three exact amounts per unit when set. Sheet presets unchanged. |
 | Time ring (`timeRingEnabled`) | On | Radial ring 2 and the Stop ring |
 
 ## 10. Tokens (add to `pebble-tokens.json`)

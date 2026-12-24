@@ -11,6 +11,7 @@ struct QuickLogFace: View {
   let family: WidgetFamily
   let palette: PebblePalette
   var preferences = LogButtonDefaults.current
+  var slots: [QuickLogWidgetLayout.Slot] = []
 
   @Environment(\.widgetRenderingMode) private var mode
   @Environment(\.showsWidgetContainerBackground) private var showsBackground
@@ -28,7 +29,8 @@ struct QuickLogFace: View {
 
   var body: some View {
     let rows = Self.layout(
-      preferences, small: small, nursing: nursing != nil, pumping: pumping != nil, hidden: hidden)
+      preferences, slots: slots, small: small, nursing: nursing != nil, pumping: pumping != nil,
+      hidden: hidden)
     VStack(alignment: .leading, spacing: 0) {
       if small {
         if opensApp {
@@ -175,13 +177,14 @@ struct QuickLogFace: View {
 
 extension QuickLogFace {
   /// Owner decision on #626 (comment 8007997333): while iOS hides details, the chosen idle keys in
-  /// their usual order. Never add an omitted timer or displace a key; an omitted timer stops in the
-  /// app. Normal layouts keep running keys first.
+  /// their usual order, Edit Widget slots included (#605). Never add an omitted timer or displace a
+  /// key; an omitted timer stops in the app. Normal layouts keep running keys first.
   static func layout(
-    _ preferences: LogButtonPreferences, small: Bool, nursing: Bool, pumping: Bool, hidden: Bool
+    _ preferences: LogButtonPreferences, slots: [QuickLogWidgetLayout.Slot] = [], small: Bool,
+    nursing: Bool, pumping: Bool, hidden: Bool
   ) -> [[QuickLogWidgetLayout.Tile]] {
     QuickLogWidgetLayout(
-      preferences: preferences, small: small, nursing: nursing && !hidden,
+      preferences: preferences, slots: slots, small: small, nursing: nursing && !hidden,
       pumping: pumping && !hidden
     ).rows
   }

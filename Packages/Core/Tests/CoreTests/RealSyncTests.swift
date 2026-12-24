@@ -118,6 +118,10 @@
           let old = CareEvent(kind: .diaper(.mixed), by: UUID())
           let caught = CareEvent(kind: .diaper(.dirty))
           for event in [own, local, old, caught] { try await real.append(event) }
+          try await real.append(
+            CareEvent(
+              kind: .correction(
+                entryID: old.id, replacement: .diaper(date: old.date, kind: .wet)), by: join))
           let line = try #require(
             try String(data: Journal.line(for: CareEvent(kind: .pumpStart)), encoding: .utf8))
           try await complete(real, lines: [line])
