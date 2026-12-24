@@ -57,13 +57,16 @@ struct TimerReading {
       let text = line.text.replacing(/\s+/, with: " ")
       if text.contains("under 1min") { return 0 }
       if text.contains("-") || text.contains("−") { continue }
-      if let match = text.firstMatch(of: /\b([0-9]+) ?h(?: ?([0-9]+) ?m(?:in)?)?\b/) {
+      // Vision reads the Island's rounded 0 as O (run 51495711350: "Om").
+      if let match = text.firstMatch(of: /\b([0-9]+) ?h(?: ?([0-9O]+) ?m(?:in)?)?\b/) {
         guard let hours = Int(match.1), hours < 1_000,
-          let minutes = Int(match.2 ?? "0"), minutes < 60
+          let minutes = Int((match.2 ?? "0").replacing("O", with: "0")), minutes < 60
         else { return nil }
         return hours * 60 + minutes
       }
-      if let match = text.firstMatch(of: /\b([0-9]+) ?m(?:in)?\b/) { return Int(match.1) }
+      if let match = text.firstMatch(of: /\b([0-9O]+) ?m(?:in)?\b/) {
+        return Int(match.1.replacing("O", with: "0"))
+      }
     }
     return nil
   }
@@ -245,6 +248,9 @@ struct TimerReading {
       XCTAssertEqual(tap.x, 0.3, accuracy: 0.001)
       XCTAssertEqual(tap.y, 0.14, accuracy: 0.001)
       XCTAssertEqual(TimerReading.minutes(in: lines(["1 m"])[...]), 1)
+      XCTAssertTrue(TimerReading.valid(lines(["Pumping", "• Stop", "Om"])[...], nursing: false))
+      XCTAssertEqual(TimerReading.minutes(in: lines(["1Om"])[...]), 10)
+      XCTAssertEqual(TimerReading.minutes(in: lines(["1h 3Om"])[...]), 90)
       XCTAssertNil(TimerReading.minutes(in: lines(["−1m"])[...]))
       XCTAssertNil(TimerReading.minutes(in: lines(["Nursing", "0:17"])[...]))
       XCTAssertFalse(TimerReading.valid(nursing, nursing: false))
