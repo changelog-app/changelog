@@ -20,6 +20,7 @@
     "App/HuckleberryImportButton.swift",
     "App/Pebble/PebbleAccountComponents.swift",
     "App/Pebble/PebbleAccountTokens.swift",
+    "App/PhoneErase.swift",
     "App/PracticeLiveSync.swift",
     "App/PracticePushRuntime.swift",
     "App/QuickLogCustomize.swift",
@@ -28,8 +29,11 @@
     "App/SettingsView.swift",
     "App/SettingsView+Sharing.swift",
     "App/SharingStatusRow.swift",
+    "App/SyncClient.swift",
     "Packages/Core/Sources/Core/BottleAmountRing.swift",
     "Packages/Core/Sources/Core/DurationText.swift",
+    "Packages/Core/Sources/Core/PhoneEraseMessage.swift",
+    "Packages/Core/Sources/Core/PhoneRemoval.swift",
     "QuickLogUITests/AccountScreens.swift",
     "QuickLogUITests/SettingsScreens.swift"
   ],
@@ -39,6 +43,8 @@
     "settings-customize-light",
     "settings-time-shortcuts-light",
     "settings-about-light",
+    "settings-erase-light",
+    "settings-erase-ax5",
     "settings-estimate-off-tap",
     "settings-ax5",
     "settings-about-ax5",
@@ -48,6 +54,7 @@
     "settings-dark",
     "settings-customize-dark",
     "settings-time-shortcuts-dark",
-    "settings-about-dark"
+    "settings-about-dark",
+    "settings-erase-dark"
   ]
 }

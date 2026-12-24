@@ -172,12 +172,20 @@ Closing Settings does not reset the caregiver flow, deletion recovery or cleanup
 `AccountService` handles Apple authorization and the Supabase session.
 Signing in never shares the real journal. Returning members resume their
 practice log after enrollment checks. The `delete-account` function revokes
-Apple authorization before deleting server data. For device-only erase,
-Core orders the steps; the app supplies the sync drain, Keychain, journal and
-widget operations. Only Settings > Data offers device erase. It never deletes
-a server account or membership. About shows account status. Copy diagnostics includes only the state
+Apple authorization before deleting server data.
+About shows account status. Copy diagnostics includes only the state
 word for the account ([#383 choice A](https://github.com/changelog-app/changelog/issues/383#issuecomment-7824527330)).
 Neither includes an email, Apple subject or account ID.
+
+Only Settings > Data offers [Erase this iPhone](sync-design.md#erase-this-iphone).
+The app checks for unfinished account deletion first and records erase progress
+separately. Core `LocalErase` stops sync, drains writes, clears and verifies
+credentials, clears and verifies stores, then rechecks credentials.
+The app limits server device removal and logout to 5 seconds each, even if
+work ignores cancellation. Device writes stop before erase. Supabase auth
+storage rejects session writes after the removal attempt but still allows deletes.
+Sign-in waits for late work to finish or for relaunch. An unfinished erase
+requires fresh confirmation. No server account or membership changes.
 
 Caregivers uses the signed-in Apple account for log membership. Redeeming an
 invite grants immediate access. Each extra device needs a fresh invite and

@@ -41,6 +41,15 @@ relay. "Saved" still means saved on this iPhone. Sync is off by default, and rea
 entries upload only after the owner reports the trial passed. Design:
 [`docs/sync-design.md`](../sync-design.md).
 
+## Amendment: offline erase, 2026-12-23
+
+[#652 recorded choice A](https://github.com/changelog-app/changelog/issues/652#issuecomment-8012375052):
+erase this iPhone even when the server cannot confirm device removal.
+Warn that a partner's new feed timer may still appear until access ends.
+Keep remote starts without an inactivity cutoff. The server may retain the
+push-to-start token. Anyone holding the phone could see a feed started and
+how long it has run, even before the app wakes. No name, amount or journal entry.
+
 ## Amendment: removed entries, 2026-12-23
 
 [#524 choice A](https://github.com/changelog-app/changelog/issues/524#issuecomment-7973166569):

@@ -18,7 +18,7 @@ final class PracticePushRuntime {
     storeURLs: store.accountFiles?.storeURLs ?? [],
     stopSync: { [unowned self] in await self.stopAccountSync() },
     drainWrites: { [unowned self] in await self.flow?.drainForErase() },
-    revokeDevice: { [unowned self] in try await self.removeDevice() },
+    devices: devices,
     cleanup: { [unowned self] in try await self.cleanUp(erase: $0) })
   lazy var flow: CaregiverFlow? = store.accountFiles.map { files in
     let flow = CaregiversScreen.makeFlow(
@@ -64,10 +64,10 @@ final class PracticePushRuntime {
   private func stopAccountSync() async {
     flow?.disconnectingUser = flow?.currentUser
     await live.stop()
-    if allowsPush {
+    if allowsPush || account.isErasing {
       timerTokens.select(nil)
       await FeedTimers.clear(practice: true)
-      try? clearSnapshot()
+      if !account.isErasing { try? clearSnapshot() }
     }
   }
 
@@ -106,7 +106,7 @@ final class PracticePushRuntime {
   }
 
   private var allowsPush: Bool {
-    guard store.sharingSourceJournal === CareJournal.shared else {
+    guard !PhoneErase.blocked, store.sharingSourceJournal === CareJournal.shared else {
       return false
     }
     #if DEBUG && targetEnvironment(simulator)
@@ -129,6 +129,7 @@ final class PracticePushRuntime {
   }
 
   private func selectWidget(normalLaunch: Bool = false) {
+    guard !PhoneErase.blocked else { return }
     let changed: Bool?
     if allowsPush, let member {
       changed = try? CareWidgetFile.selectMember(
@@ -171,7 +172,7 @@ final class PracticePushRuntime {
   }
 
   func registered(_ value: Data) async {
-    guard allowsPush else { return }
+    guard allowsPush, account.state == .signedIn else { return }
     token = value
     guard member != nil else { return }
     await reconcile(requestToken: false)
@@ -179,7 +180,12 @@ final class PracticePushRuntime {
 
   func restoreTimerObservers() async {
     // ActivityKit can wake the process for a token without presenting a scene.
-    guard allowsPush, let flow, flow.currentUser != nil else { return }
+    guard allowsPush, let flow else { return }
+    if account.state == .signedOut {
+      await FeedTimers.endUnmatched(in: store.journal)
+      return
+    }
+    guard flow.currentUser != nil else { return }
     try? await flow.restoreForPush()
     guard let current = member else { return }
     timerTokens.select(current)
@@ -188,6 +194,10 @@ final class PracticePushRuntime {
 
   func fetch() async -> PracticeLiveSync.FetchResult {
     guard allowsPush, let flow else { return .noData }
+    if account.state == .signedOut {
+      await FeedTimers.endUnmatched(in: store.journal)
+      return .noData
+    }
     guard let user = flow.currentUser, flow.disconnectingUser != user else {
       await reconcile(requestToken: false)
       return .noData
@@ -238,7 +248,7 @@ extension PushDevices {
       load: {
         if let binding = try file.read() { return binding }
         // Keychain can outlive the app container after reinstall.
-        guard let access = try WidgetCredentials.read() else { return nil }
+        guard let access = try WidgetCredentials.readForErase() else { return nil }
         guard case .configured(let url, _) = SyncConfig.current,
           access.endpoint == url.appending(path: "functions/v1/widget-summary")
         else { throw AccountRequestError.unavailable }
@@ -247,6 +257,7 @@ extension PushDevices {
           member: Member(user: access.user, log: access.log, join: access.join))
       }, save: file.write, stagedToken: WidgetCredentials.staged, clearKey: WidgetCredentials.clear,
       quarantine: .init(read: pending.read, write: pending.write),
+      blocked: { PhoneErase.blocked },
       connect: connect)
   }
 

@@ -254,13 +254,34 @@ legacy `null` shows no attribution. "By" means who logged it.
 - Delete shared log (owner): deletes the log row (cascades). Other phones show
   "Sharing ended. Entries stay on this iPhone." Any caregiver can start a new log
   from their copy.
-- Erase this iPhone: stop sync, discard late replies, clear the local session,
-  journals (including practice, archives and upgrade copies), sync state and
-  widget data. Verify local deletion before reporting success. No server log
-  or membership deletion. Other iPhones and earlier backups keep their copies.
-  Erase unregisters this phone's device binding, not another phone's tokens.
-  Delete the widget key from the shared Keychain group.
 - Delete account: section 11.
+
+### Erase this iPhone
+
+Keep the server log, account, membership, other iPhones and earlier backups intact.
+
+1. Block erase during unfinished account deletion. Before cleanup, record the phase
+   and device and account IDs needed for removal. Exclude this record from backups.
+   Block binding saves, widget key creation and token uploads. Stop sync and drain writes.
+2. Allow 5 seconds total for the device queue, token refresh and this device's
+   `DELETE`. Success, even with zero rows, means `removed`. No registration means
+   `notRegistered`. Offline, timeout or server error means `unconfirmed`. Continue
+   in all three cases without waiting for cancelled work.
+3. Block session writes before logout. Limit the network wait to another 5 seconds.
+   Clear local credentials, including the shared Keychain widget key. Verify
+   credentials are absent before clearing stores and again afterward.
+4. End timers. Clear journals (including practice, archives and upgrade copies),
+   sync state and widget data. Verify stores, binding, `PendingDeviceRevocation`
+   and staged `WidgetRegistration` are gone. Delete the erase record last and
+   verify its absence. Only then report success. Keep no IDs for automatic retry.
+5. For `unconfirmed`, [warn by role](design/settings-addendum.md#erase-this-iphone)
+   about possible remote timer starts ([ADR 0017](decisions/0017-two-caregiver-sync-supabase.md#amendment-offline-erase-2026-12-23)).
+   On signed-out background wake, end timers without a matching open local session.
+
+On relaunch, a present or unreadable erase record blocks sync, push registration,
+widget publication and sign-in. Allow local logging. Show the failure in Data.
+Never resume automatically. Confirm again, retry device removal and repeat the
+warning if removal remains unconfirmed.
 
 ## 6. Schema (Postgres, `public`)
 

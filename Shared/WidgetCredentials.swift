@@ -1,8 +1,17 @@
+import Core
 import CryptoKit
+import Darwin
 import Foundation
 import Security
 
 enum WidgetCredentials {
+  static var eraseFlag: URL? { CareWidgetFile.container?.appending(path: "PhoneErase") }
+
+  static var eraseBlocked: Bool {
+    guard let eraseFlag else { return false }
+    return (try? LocalErase.isAbsent(eraseFlag)) != true
+  }
+
   static let group = "group.com.kivarsha.changelog"
   static let service = "com.kivarsha.changelog.widget"
 
@@ -26,6 +35,11 @@ enum WidgetCredentials {
   }
 
   static func read() throws -> Access? {
+    guard !eraseBlocked else { throw CocoaError(.fileReadNoPermission) }
+    return try readForErase()
+  }
+
+  static func readForErase() throws -> Access? {
     var match = query
     match[kSecReturnData as String] = true
     var result: CFTypeRef?
@@ -74,31 +88,52 @@ enum WidgetCredentials {
     let token: Data?
   }
 
-  private static func stagingFile() throws -> URL {
-    guard
-      let container = FileManager.default.containerURL(forSecurityApplicationGroupIdentifier: group)
-    else { throw CocoaError(.fileNoSuchFile) }
-    return container.appending(path: "Library/Application Support/WidgetRegistration/token.json")
+  static var registrationURL: URL? {
+    CareWidgetFile.container?.appending(path: "Library/Application Support/WidgetRegistration")
+  }
+
+  // WidgetKit stages tokens in a separate process. Lock a stable directory, not the
+  // token file that atomic writes replace. A suspended writer must not hang erase.
+  private static func withRegistrationLock(_ perform: (URL) throws -> Void) throws {
+    guard let container = CareWidgetFile.container, let directory = registrationURL else {
+      throw CocoaError(.fileNoSuchFile)
+    }
+    let descriptor = open(container.path, O_RDONLY | O_CLOEXEC)
+    guard descriptor >= 0 else { throw CocoaError(.fileReadNoPermission) }
+    defer { close(descriptor) }
+    guard flock(descriptor, LOCK_EX | LOCK_NB) == 0 else {
+      throw CocoaError(.fileWriteUnknown)
+    }
+    try perform(directory)
   }
 
   static func stage(token: Data?) throws {
-    let file = try stagingFile()
-    var directory = file.deletingLastPathComponent()
+    try withRegistrationLock { directory in
+      guard try read() != nil else { return }
+      try stage(token: token, in: directory)
+    }
+  }
+
+  private static func stage(token: Data?, in directory: URL) throws {
+    var directory = directory
     try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
     var values = URLResourceValues()
     values.isExcludedFromBackup = true
     try directory.setResourceValues(values)
     try JSONEncoder().encode(StagedToken(revision: UUID(), token: token)).write(
-      to: file, options: [.atomic, .completeFileProtectionUntilFirstUserAuthentication])
+      to: directory.appending(path: "token.json"),
+      options: [.atomic, .completeFileProtectionUntilFirstUserAuthentication])
   }
 
   static func staged() throws -> StagedToken? {
+    guard !eraseBlocked, let directory = registrationURL else { return nil }
     do {
-      return try JSONDecoder().decode(StagedToken.self, from: Data(contentsOf: stagingFile()))
+      return try JSONDecoder().decode(
+        StagedToken.self, from: Data(contentsOf: directory.appending(path: "token.json")))
     } catch CocoaError.fileReadNoSuchFile { return nil }
   }
 
   static func eraseStaged() throws {
-    do { try FileManager.default.removeItem(at: stagingFile()) } catch CocoaError.fileNoSuchFile {}
+    try withRegistrationLock { try LocalErase.remove($0) }
   }
 }
