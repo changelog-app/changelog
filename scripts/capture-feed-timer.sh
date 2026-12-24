@@ -125,7 +125,7 @@ for mode in light dark; do
     fi
     shot="$RUNNER_TEMP/lock-$mode.png"
     xcrun simctl io "$udid" screenshot "$shot" >/dev/null 2>&1 || continue
-    result="$(read_text "$shot")" || continue
+    result="$(read_text "$shot" 2>/dev/null)" || continue
     [[ "$result" =~ ^[0-9]+\ [0-9]+$ ]] || continue
     pump_stop="$result"
     mv "$shot" "$out/$mode-live-lock-screen.png"
@@ -133,6 +133,7 @@ for mode in light dark; do
   done
   if [[ -z "$pump_stop" ]]; then
     xcrun simctl io "$udid" screenshot "$out/$mode-lock-screen-miss.png" || true
+    read_text "$out/$mode-lock-screen-miss.png" || true
     echo "::error::Expected Nursing and Pumping with minutes and actions on $mode Lock Screen."
     exit 1
   fi
@@ -151,12 +152,13 @@ for _ in {1..15}; do
   sleep 1
   shot="$RUNNER_TEMP/lock-after-stop.png"
   xcrun simctl io "$udid" screenshot "$shot" >/dev/null 2>&1 || continue
-  result="$(read_text "$shot")" || continue
+  result="$(read_text "$shot" 2>/dev/null)" || continue
   if [[ "$result" == nursing-only ]]; then
     mv "$shot" "$out/lock-pump-stopped.png"
     exit 0
   fi
 done
 xcrun simctl io "$udid" screenshot "$out/lock-stop-miss.png" || true
+read_text "$out/lock-stop-miss.png" || true
 echo "::error::Lock Screen Stop did not leave only Nursing."
 exit 1

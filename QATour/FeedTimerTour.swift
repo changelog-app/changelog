@@ -165,23 +165,41 @@ struct TimerReading {
     private func capture(
       _ kind: String, on board: XCUIApplication, to output: URL, name: String
     ) async throws -> ArraySlice<TimerReading> {
-      // With two timers iOS can place the newest in the separate minimal bubble.
-      let positions = kind == "Nursing" ? [0.5, 0.5, 0.5] : [0.5, 0.7, 0.5, 0.7]
+      // Two timers: Nursing (relevance 100) holds the Island, Pumping (50) the separate bubble on its right. An open
+      // card takes every later press (run 51473399600), so Pumping closes it first and tries the bubble first.
+      let pumping = kind == "Pumping"
+      let positions = pumping ? [0.7, 0.75, 0.5] : [0.5, 0.5, 0.5]
+      let began = ContinuousClock.now
+      var frames: [(shot: XCUIScreenshot, label: String)] = []
+      func keep(_ shot: XCUIScreenshot, _ step: String, _ position: Double) {
+        let elapsed = Int((ContinuousClock.now - began) / .milliseconds(1))
+        frames.append((shot, "x\(Int(position * 100))-\(step)-\(elapsed)ms"))
+      }
       for position in positions {
         for attempt in 0..<4 {
           let shot = XCUIScreen.main.screenshot()
+          keep(shot, "read\(attempt)", position)
           let lines = try TimerReading.read(XCTUnwrap(shot.image.cgImage), island: true)
           let card = TimerReading.card(kind, in: lines)
-          if TimerReading.valid(card, nursing: kind == "Nursing") {
+          if TimerReading.valid(card, nursing: !pumping) {
             try shot.pngRepresentation.write(to: output.appending(path: "\(name).png"))
             return card
           }
           if attempt == 0 {
+            if pumping {
+              // Empty wallpaper: closes an open card; the frame shows whether both timers are there.
+              board.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.6)).tap()
+              try await Task.sleep(for: .seconds(1))
+              keep(XCUIScreen.main.screenshot(), "closed", position)
+            }
             board.coordinate(withNormalizedOffset: CGVector(dx: position, dy: 0.033))
               .press(forDuration: 1)
           }
           try await Task.sleep(for: .milliseconds(350))
         }
+      }
+      for (shot, label) in frames {
+        try shot.pngRepresentation.write(to: output.appending(path: "\(name)-\(label).png"))
       }
       XCTFail("Expanded Island missing \(kind), minutes or actions: \(name)")
       return []

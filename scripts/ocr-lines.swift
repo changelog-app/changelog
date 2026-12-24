@@ -14,14 +14,22 @@ enum LockProof {
     let lines = try TimerReading.read(image, island: false)
     let nursing = TimerReading.card("Nursing", in: lines)
     let pump = TimerReading.card("Pumping", in: lines)
-    guard TimerReading.valid(nursing, nursing: true) else { exit(1) }
+    // A miss names what Vision read; the capture script shows it with the miss frame.
+    let miss = Data(("Read: " + lines.map(\.text).joined(separator: " | ") + "\n").utf8)
+    guard TimerReading.valid(nursing, nursing: true) else {
+      FileHandle.standardError.write(miss)
+      exit(1)
+    }
     if pump.isEmpty, lines.filter({ $0.text.contains("Stop") }).count == 1 {
       print("nursing-only")
       return
     }
     guard TimerReading.valid(pump, nursing: false),
       let stop = pump.first(where: { $0.text.contains("Stop") })?.center
-    else { exit(1) }
+    else {
+      FileHandle.standardError.write(miss)
+      exit(1)
+    }
     // Pinned iPhone 17 screenshots are @3x; idb taps use points.
     print(Int(stop.x * CGFloat(image.width) / 3), Int(stop.y * CGFloat(image.height) / 3))
   }
