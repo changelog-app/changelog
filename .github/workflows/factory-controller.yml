@@ -1071,7 +1071,6 @@ jobs:
           COPILOT, BOT = 198982749, 41898282
           CODES = ("bad_json", "bad_keys", "bad_round", "bad_text", "bad_variants", "bad_images", "missing_image", "two_topics",
                    "bad_baseline")
-          QUOTE_MAX = 6000
 
 
           def gh(*args, body=None, write=False):
@@ -1117,9 +1116,23 @@ jobs:
 
 
           def once(number, mark, body):
-              if any(mark in (c["body"] or "") for c in rows(f"issues/{number}/comments?per_page=100")):
+              # Deduplicate on our own unedited relay only: its last line is the marker (#669 review).
+              if any(c["user"]["login"].lower() == OWNER and c["created_at"] == c["updated_at"]
+                     and (c["body"] or "").splitlines()[-1:] == [mark] for c in rows(f"issues/{number}/comments?per_page=100")):
                   return
               gh("--method", "POST", f"repos/{REPO}/issues/{number}/comments", body={"body": f"{body}\n\n{mark}"}, write=True)
+
+
+          def links(ids, n, least=1):
+              """Verified owner comments on idea n as links the designer opens; all ids, or the post fails visibly."""
+              if not isinstance(ids, list) or len(ids) < least or len(set(ids)) != len(ids):
+                  raise ValueError("invalid feedback")
+              for cid in ids:
+                  c = gh(f"repos/{REPO}/issues/comments/{num(cid)}")
+                  if (c["user"]["login"].lower() != OWNER
+                          or c["issue_url"] != f"https://api.github.com/repos/{REPO}/issues/{n}"):
+                      raise ValueError("unverified feedback")
+              return "".join(f"- https://github.com/{REPO}/issues/{n}#issuecomment-{cid}\n" for cid in sorted(ids))
 
 
           me = gh("user", write=True)
@@ -1152,23 +1165,11 @@ jobs:
                   elif kind == "feedback" and set(a) == {"kind", "pr", "idea", "round", "comments"}:
                       n, k, ids = num(a["idea"]), num(a["round"]), a["comments"]
                       design_pr(a["pr"], n)
-                      if not isinstance(ids, list) or not 0 < len(ids) <= 10 or len(set(ids)) != len(ids):
-                          raise ValueError("invalid feedback")
-                      quotes = []
-                      for cid in sorted(num(i) for i in ids):
-                          c = gh(f"repos/{REPO}/issues/comments/{cid}")
-                          if (c["user"]["login"].lower() != OWNER
-                                  or c["issue_url"] != f"https://api.github.com/repos/{REPO}/issues/{n}"):
-                              raise ValueError("unverified feedback")
-                          quotes.append("".join(f"> {line}\n" for line in c["body"].replace("\r\n", "\n").split("\n")))
-                      quoted = "\n".join(quotes)
-                      if len(quoted) > QUOTE_MAX:
-                          quoted = quoted[-QUOTE_MAX:].split("\n", 1)[-1]
                       once(a["pr"], f"<!-- factory-design-feedback:v1:{n}:{max(ids)} -->",
-                           f"@copilot The owner replied to design round {k} on #{n} (newest last; read #{n} for anything "
-                           f"older). Render round {k + 1} from it per `docs/design/designer.md`. If something is unclear, "
-                           f"make your best call and say so in `changes`.\n\n{quoted}")
-                  elif kind == "final" and set(a) == {"kind", "pr", "idea", "round", "variant", "source"}:
+                           f"@copilot The owner replied to design round {k} on #{n}. Read each comment below (newest "
+                           f"last) and render round {k + 1} from them per `docs/design/designer.md`. If something is "
+                           f"unclear, make your best call and say so in `changes`.\n\n{links(ids, n)}")
+                  elif kind == "final" and set(a) == {"kind", "pr", "idea", "round", "variant", "source", "notes"}:
                       n, k, v, source = num(a["idea"]), num(a["round"]), num(a["variant"]), a["source"]
                       _, d = design_pr(a["pr"], n)
                       idea = gh(f"repos/{REPO}/issues/{n}")
@@ -1187,11 +1188,17 @@ jobs:
                               else f"https://github.com/{REPO}/pull/{a['pr']}#issuecomment-{source[1:]}" if source[0] == "j"
                               else f"https://github.com/{REPO}/issues/{n}")
                       who = "The factory judge picked" if source[0] == "j" else "The owner approved"
+                      # Coordinator 2026-12-24: #572's request 7968520231 came before `approved` and was dropped.
+                      notes = a["notes"] and (
+                          "\n\nThe owner also wrote these after the round he approved. Read each and settle it in the "
+                          "addendum before finalizing: built, or rejected with a reason. One that conflicts with the "
+                          "approved round wins, or post one more round instead. Never list his request under Rejected "
+                          f"unless he later chose that.\n\n{links(a['notes'], n, least=0)}")
                       once(a["pr"], f"<!-- factory-design-final:v1:{n}:{k}:{v}:{source} -->",
                            f"@copilot {who} design round {k}, variant {v} on #{n}: {link}. Finalize per "
                            "`docs/design/designer.md`: keep only the approved images, delete the other rounds and "
                            "variants, finish the addendum with its Rejected list, and keep "
-                           f"`Fixes #{d}` as the only closing line.")
+                           f"`Fixes #{d}` as the only closing line.{notes or ''}")
                   elif kind == "fix" and set(a) == {"kind", "pr", "sha", "code"}:
                       p, _ = design_pr(a["pr"])
                       if a["code"] not in CODES or p["head"]["sha"] != a["sha"]:

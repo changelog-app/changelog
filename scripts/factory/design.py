@@ -36,7 +36,9 @@ STOPS = {"factory:halt", "factory:parked", "factory:rejected", "factory:blocked"
 # Open design tasks at once; more `design:needed` ideas wait, oldest first.
 OPEN_MAX = 2
 # Owner 2026-12-22: round 1 draws 3 clearly different variants; later rounds refine the pick (1 to 3).
-FIRST, VARIANTS_MAX, IMAGES_MAX, TEXT_MAX, MANIFEST_MAX, FEEDBACK_MAX = 3, 3, 4, 400, 16384, 10
+FIRST, VARIANTS_MAX, IMAGES_MAX, TEXT_MAX, MANIFEST_MAX = 3, 3, 4, 400, 16384
+# Shared account (coordinator 2026-12-24): a comment signed "Coordinator" is never an owner request.
+COORDINATOR = re.compile(r"\s*Coordinator\b")
 ASK = "needs:decision"
 FIXES = re.compile(r"(?im)^\s*(?:- )?(?:fix(?:es|ed)?|clos(?:e|es|ed)|resolv(?:e|es|ed)) +#([1-9]\d*)[. \t]*$")
 MANIFEST = re.compile(r"docs/design/mockups/([a-z0-9]+(?:-[a-z0-9]+)*)/r([1-9]\d?)/round\.json")
@@ -247,8 +249,10 @@ def approve_text(body):
     return (True, int(match[1]) if match[1] else None) if match else (False, None)
 
 
-def marked(entries, mark):
-    return any(mark in c["body"] for c in entries if bot(c) or is_owner(c.get("user") or {}))
+def marked(entries, mark, relay=False):
+    """An unedited comment ending in `mark` from its writer: the bot, or the owner's `@copilot` relay (#669 review)."""
+    return any(immutable(c) and (c["body"] or "").splitlines()[-1:] == [mark] and (
+        is_owner(c.get("user") or {}) and c["body"].startswith("@copilot ") if relay else bot(c)) for c in entries)
 
 
 def binding(entries):
@@ -335,13 +339,30 @@ def post(repo, n, body):
 
 
 def owner_approved_label(repo, n, since):
-    """Id of the newest `design:approved` labelled event the owner made after `since`, else None."""
+    """The newest `design:approved` labelled event, if the owner made it after `since`, else None."""
     events = api(f"repos/{repo}/issues/{n}/timeline?per_page=100", paginate=True)
     rows = [e for e in events if e.get("event") == "labeled" and (e.get("label") or {}).get("name") == APPROVED]
     if not rows:
         return None
     last = max(rows, key=lambda e: (e["created_at"], e["id"]))
-    return last["id"] if is_owner(last.get("actor") or {}) and last["created_at"] > since else None
+    return last if is_owner(last.get("actor") or {}) and last["created_at"] > since else None
+
+
+def speaks(c):
+    """His own words: no device check result, quote alone or note the coordinator signs on the shared account."""
+    body = c["body"] or ""
+    return (is_owner(c.get("user") or {}) and not test_result(body) and not COORDINATOR.match(body)
+            and any(line.strip() and not line.lstrip().startswith(">") for line in body.splitlines()))
+
+
+def unsettled(repo, entries, n, shown, source):
+    """Owner requests after the shown round up to his approval (comment or label event), relayed or edited (#572:
+    request 7968520231 was relayed, then `approved` 7968647949 finalized the shown round without it)."""
+    until = (next(c["created_at"] for c in entries if c["id"] == int(source[1:])) if source[0] == "c" else next(
+        e["created_at"] for e in api(f"repos/{repo}/issues/{n}/timeline?per_page=100", paginate=True)
+        if e.get("id") == int(source[1:])) if source[0] == "l" else "")
+    return [c["id"] for c in entries if c["id"] > shown and c["created_at"] <= until and speaks(c)
+            and not approve_text(c["body"])[0]]
 
 
 def converse(repo, idea, task, pr, entries, actions):
@@ -355,18 +376,17 @@ def converse(repo, idea, task, pr, entries, actions):
     done = approval(entries, n)
     current = bool(done) and done[0] == k and APPROVED in labels(idea)
     if current and done[2][0] != "j":
-        final(repo, n, pr, done, actions)
+        final(repo, n, pr, done, actions, unsettled(repo, entries, n, round_comment["id"], done[2]))
         return
     pr_entries = comments(repo, pr["number"])
-    relayed = [int(m[1]) for c in pr_entries if is_owner(c.get("user") or {})
-               for m in re.finditer(rf"<!-- factory-design-feedback:v1:{n}:([1-9]\d*) -->", c["body"])]
-    floor = max(relayed, default=0)
+    floor = max((int(m[1]) for c in pr_entries for line in (c["body"] or "").splitlines()[-1:]
+                 if (m := re.fullmatch(rf"<!-- factory-design-feedback:v1:{n}:([1-9]\d*) -->", line))
+                 and marked([c], line, relay=True)), default=0)
     since = task["created_at"]
     sources = {source for *_, source in receipts(entries, n)}
     feedback = []
     for c in sorted(entries, key=lambda c: c["id"]):
-        if (not is_owner(c.get("user") or {}) or c["id"] <= floor or c["created_at"] < since
-                or test_result(c["body"])):  # A device check result is never design feedback.
+        if not speaks(c) or c["id"] <= floor or c["created_at"] < since:
             continue
         ok, variant = approve_text(c["body"])
         if not ok:
@@ -374,6 +394,10 @@ def converse(repo, idea, task, pr, entries, actions):
             continue
         if (c["created_at"] < round_comment["created_at"] or f"c{c['id']}" in sources
                 or marked(entries, f"<!-- factory-design-note:v1:{c['id']} -->")):
+            continue
+        if not immutable(c):  # An approval is never inferred, so an edited one counts as none.
+            post(repo, n, f"Your approval was edited, so it doesn't count. To approve, post a new reply.\n\n"
+                          f"<!-- factory-design-note:v1:{c['id']} -->")
             continue
         if variant is None and count == 1:
             variant = 1
@@ -384,11 +408,14 @@ def converse(repo, idea, task, pr, entries, actions):
             post(repo, n, f"Which one did you mean? Round {k} is the latest; {which}.\n\n"
                           f"<!-- factory-design-note:v1:{c['id']} -->")
             continue
-        return finish(repo, idea, pr, k, variant, f"c{c['id']}", actions)
-    label = APPROVED in labels(idea) and owner_approved_label(repo, n, round_comment["created_at"])
+        return finish(repo, idea, pr, k, variant, f"c{c['id']}", actions,
+                      notes=unsettled(repo, entries, n, round_comment["id"], f"c{c['id']}"))
+    event = APPROVED in labels(idea) and owner_approved_label(repo, n, round_comment["created_at"])
+    label = event and event["id"]
     if label and f"l{label}" not in sources:
         if count == 1:
-            return finish(repo, idea, pr, k, 1, f"l{label}", actions)
+            return finish(repo, idea, pr, k, 1, f"l{label}", actions,
+                          notes=unsettled(repo, entries, n, round_comment["id"], f"l{label}"))
         if not marked(entries, f"<!-- factory-design-note:v1:l{label} -->"):
             post(repo, n, f"Which variant should I keep? Reply `approved 2` with a number from 1 to {count}.\n\n"
                           f"<!-- factory-design-note:v1:l{label} -->")
@@ -396,20 +423,20 @@ def converse(repo, idea, task, pr, entries, actions):
         # The owner answered: an open ask ends; a factory pick gives way and the designer renders the next round.
         set_labels(repo, n, labels(idea), add=[ITERATING] if current else [], drop=[ASK, APPROVED] if current else [ASK])
         actions.append({"kind": "feedback", "pr": pr["number"], "idea": n, "round": k,
-                        "comments": feedback[-FEEDBACK_MAX:]})
+                        "comments": feedback})
     elif current:
         final(repo, n, pr, done, actions)
 
 
-def final(repo, n, pr, done, actions):
+def final(repo, n, pr, done, actions, notes=()):
     """Finalize request for this exact receipt, once (a later owner pick gets its own)."""
     k, variant, source = done
-    if not marked(comments(repo, pr["number"]), f"<!-- factory-design-final:v1:{n}:{k}:{variant}:{source} -->"):
+    if not marked(comments(repo, pr["number"]), f"<!-- factory-design-final:v1:{n}:{k}:{variant}:{source} -->", True):
         actions.append({"kind": "final", "pr": pr["number"], "idea": n, "round": k, "variant": variant,
-                        "source": source})
+                        "source": source, "notes": list(notes)})
 
 
-def finish(repo, idea, pr, k, variant, source, actions, why=None):
+def finish(repo, idea, pr, k, variant, source, actions, why=None, notes=()):
     n = idea["number"]
     # Labels first: a lost receipt write retries next wake; a receipt without the label would never finalize.
     set_labels(repo, n, labels(idea), add=[APPROVED], drop=[NEEDED, ITERATING, ASK])
@@ -418,7 +445,8 @@ def finish(repo, idea, pr, k, variant, source, actions, why=None):
     tail = " Reply here before it merges to change it." if source[0] == "j" else ""
     post(repo, n, f"{head} The designer is finalizing #{pr['number']}; planning starts after it merges.{tail}\n\n"
                   f"<!-- factory-design-approved:v1:{n}:{k}:{variant}:{source} -->")
-    actions.append({"kind": "final", "pr": pr["number"], "idea": n, "round": k, "variant": variant, "source": source})
+    actions.append({"kind": "final", "pr": pr["number"], "idea": n, "round": k, "variant": variant, "source": source,
+                    "notes": list(notes)})
 
 
 def pick(c, sha):
@@ -462,7 +490,7 @@ def judge(repo, idea, pr, entries, actions):
         return
     k, number, sha, count, round_comment = posted[-1]
     if (number != pr["number"] or any(r[1] == k for r in receipts(entries, n)) or marked(entries, OWNER_ASK.format(n, k))
-            or any(is_owner(c.get("user") or {}) and c["created_at"] >= round_comment["created_at"] for c in entries)):
+            or any(speaks(c) and c["created_at"] >= round_comment["created_at"] for c in entries)):
         return
     pr_entries = comments(repo, number)
     asked = [c for c in pr_entries if bot(c) and immutable(c) and c["body"] == JUDGE.format(sha)]
@@ -556,11 +584,12 @@ def publish(repo, idea, pr, entries, actions):
             return
         body = round_body(repo, n, k, pr["number"], sha, manifest(raw, k, folder, present))
     except Invalid as error:
-        if not marked(comments(repo, pr["number"]), f"<!-- factory-design-fix:v1:{pr['number']}:{sha} -->"):
+        if not marked(comments(repo, pr["number"]), f"<!-- factory-design-fix:v1:{pr['number']}:{sha} -->", True):
             actions.append({"kind": "fix", "pr": pr["number"], "sha": sha, "code": str(error)})
         return
     post(repo, n, body)
-    set_labels(repo, n, labels(idea), add=[ITERATING], drop=[NEEDED])
+    # A round after an approval (finalize answered a request with one more round) is shown and approved again.
+    set_labels(repo, n, labels(idea), add=[ITERATING], drop=[NEEDED, APPROVED])
 
 
 COLORS = {NEEDED: "d4c5f9", ITERATING: "c5def5", APPROVED: "0e8a16", TASK: "5319e7"}
@@ -636,7 +665,7 @@ def gate(read, p):
     # The finalize request for the newest receipt: an owner override of a factory pick needs its own.
     done = approval(read(f"issues/{n}/comments?per_page=100", pages=True), n)
     final = done and "<!-- factory-design-final:v1:{}:{}:{}:{} -->".format(n, *done)
-    if not final or not any(is_owner(c["user"]) and immutable(c) and final in c["body"] for c in entries):
+    if not final or not marked(entries, final, relay=True):
         return "design_open"
     return None
 
@@ -669,11 +698,8 @@ def reconcile(repo, allowed, model):
                                          f"<!-- factory-design-pr:v1:{task['number']}:{n} -->")
             if TASK not in labels(pr):
                 write_json(f"repos/{repo}/issues/{pr['number']}/labels", "POST", {"labels": [TASK]})
-            entries = comments(repo, n)
-            if not approval(entries, n) or APPROVED not in labels(idea):
-                publish(repo, idea, pr, entries, actions)
-                entries = comments(repo, n)
-                idea = api(f"repos/{repo}/issues/{n}")
+            publish(repo, idea, pr, comments(repo, n), actions)
+            entries, idea = comments(repo, n), api(f"repos/{repo}/issues/{n}")
             before = len(actions)
             converse(repo, idea, task, pr, entries, actions)
             if len(actions) == before:
