@@ -37,7 +37,8 @@ requested Dynamic Type size, capped at xxLarge.
    `nursing` when the whole phrase fits at full size. Omit the suffix before
    shrinking digits. Keep the running chip even without `nursing`.
 2. Too wide: draw the complete duration smaller, space included. Home: 78%. Rectangular:
-   the largest size that fits, down to 78%. Never shrink the glyph.
+   the largest size that fits, down to 78%
+   ([#570 factory decision, Lock Screen](https://github.com/changelog-app/changelog/issues/570#issuecomment-8045995082)). Never shrink the glyph.
    Pick from measured widths and draw one layout
    ([#570 factory decision](https://github.com/changelog-app/changelog/issues/570#issuecomment-8037785605)):
    iOS draws 362 pictures per widget, so each layout it has to try delays every new entry.
