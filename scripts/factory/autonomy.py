@@ -15,7 +15,7 @@ from urllib.parse import quote
 from .canary import (APP_LOGIN, CODEQL, FILE, FINDING_LABEL, FOLLOWUP_LABEL, JOBS, NOTE, PART_LINE, RULE, UNBLOCKER,
                      finding, finding_body, followup, followup_body, followup_title,
                      finding_title, main_red, red_body, red_title, self_fix)
-from . import device_test, guardrail_report, selffix
+from . import device_test, guardrail_report, review, selffix
 from .. import ci_paths
 from . import qa_judge
 from .owner_identity import is_owner
@@ -235,11 +235,12 @@ def followups(repo):
         devices = {int(c["issue"]) for c in json.loads(Path(".github/factory/device-checks.json").read_text())["checks"]}
     except FileNotFoundError:
         devices = set()
-    opened = []
+    opened, partials = [], []
     for pr in api(f"{root}/pulls?state=closed&base=main&sort=updated&direction=desc&per_page=30"):
         parts = sorted({int(m) for m in PART_LINE.findall(pr.get("body") or "")})
         if (pr.get("merged_at") or "") < FOLLOWUP_SINCE or not parts or not copilot_built(root, pr):
             continue
+        partials.append((pr["number"], parts))
         for number in sorted({origin(n) for n in parts}):
             spent = {n for n in parts if n != number and origin(n) == number}
             if (any(origin(k[0]) == number and k[1] == pr["number"] for k in known)
@@ -277,16 +278,24 @@ def followups(repo):
     # nothing else closes it and its blocked ideas wait. Any doubt leaves it open.
     newest = {origin(n): n for n in sorted(links)}
     rows = {row["number"]: row for row in rows}
+    # Astra on #667: a merged partial without its own follow-up (past the cap, or skipped) leaves work unresolved.
+    unresolved = {origin(n) for p, parts in partials for n in parts
+                  if not any(origin(k[0]) == origin(n) and k[1] == p for k in known)}
+    def reopened(n, since=""):
+        return any(e.get("event") == "reopened" and e.get("created_at", "") >= since
+                   for e in api(f"{root}/issues/{n}/timeline?per_page=100", paginate=True))
     for number, last in newest.items():
         done = rows.get(last, {})
+        # Only an untouched spent follow-up (continued by a newer one, never reopened) may stay open.
         if ((done.get("state"), done.get("state_reason")) != ("closed", "completed") or number in devices
-                or any(origin(n) == number and n not in {k[0] for k in links.values()} for n in live)
+                or number in unresolved or any(origin(n) == number and (
+                    n not in {k[0] for k in links.values()} or reopened(n)) for n in live)
                 or not (pr := completed_by(root, last, done.get("closed_at")))):
             continue
-        idea = api(f"{root}/issues/{number}")
+        idea, again = api(f"{root}/issues/{number}"), api(f"{root}/issues/{last}")  # Read right before closing.
         if (idea.get("state") != "open" or "pull_request" in idea or {l["name"] for l in idea["labels"]} & ORIGIN_HOLDS
-                or any(e.get("event") == "reopened" and e.get("created_at", "") > done["closed_at"]
-                       for e in api(f"{root}/issues/{number}/timeline?per_page=100", paginate=True))):
+                or (again.get("state"), again.get("state_reason")) != ("closed", "completed")
+                or reopened(number, done["closed_at"])):
             continue
         # Close first: a closed original is never read again, so the note needs no marker.
         app_write("PATCH", f"{root}/issues/{number}", {"state": "closed", "state_reason": "completed"})
@@ -299,15 +308,16 @@ ORIGIN_HOLDS = {"factory:halt", "factory:parked", "factory:blocked", "blocked", 
 
 
 def completed_by(root, number, closed_at):
-    """PR whose merge closed follow-up #number, if the factory review of its merged head says `- #number: complete`."""
+    """PR whose merge closed follow-up #number, if admission's reading of its merged head says complete: the newest
+    verdict for that head, its Delivery section, no partial-review marker (admission.delivery_gate)."""
     shas = [e["commit_id"] for e in api(f"{root}/issues/{number}/timeline?per_page=100", paginate=True)
             if e.get("event") == "closed" and e.get("commit_id") and e.get("created_at") == closed_at]
     for pr in api(f"{root}/commits/{shas[-1]}/pulls") if shas else []:
-        if pr.get("merged_at") and any(
-                (c.get("user") or {}).get("id") == BOT_ID and c["created_at"] == c["updated_at"]
-                and c["body"].startswith(f"Factory review (v1) {pr['head']['sha']}\n")
-                and re.search(rf"(?m)^- #{number}: complete$", c["body"])
-                for c in api(f"{root}/issues/{pr['number']}/comments?per_page=100", paginate=True)):
+        head = pr["head"]["sha"]
+        comments = api(f"{root}/issues/{pr['number']}/comments?per_page=100", paginate=True) if pr.get("merged_at") else []
+        mine = [c for c in comments if (v := review.verdict(c)) and v[0] == head]
+        if (mine and not any(review.bot(c) and c["body"] == review.PARTIAL_MARK.format(head) for c in comments)
+                and (review.delivery(mine[-1]["body"]) or {}).get(number) == "complete"):
             return pr["number"]
     return None
 

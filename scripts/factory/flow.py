@@ -161,8 +161,7 @@ class Flow:
 
     def mac_minutes(self, n):
         """Occupied Mac minutes (a runner was assigned) on the PR's own and merge-group runs."""
-        seen = set()
-        return round(sum(job_minutes(j, seen) for run in self.ci_runs[n] for j in self.jobs.get(run["id"], [])
+        return round(sum(job_minutes(j) for run in self.ci_runs[n] for j in physical(self.jobs.get(run["id"], []))
                          if is_mac(j)))
 
     def pushes(self):
@@ -337,13 +336,23 @@ def is_mac(job):
     return any(MAC.match(label) for label in job["labels"])
 
 
-def job_minutes(job, seen):
-    """Occupied minutes: a runner was assigned. Waiting for a runner that never came costs no Mac time. A re-run lists
-    each passed job it copied again, same name, runner and times: that interval counts once (#580: 298, not 392)."""
-    key = (job["name"], job["runner"], job["started"], job["completed"])
-    if job["conclusion"] == "skipped" or not all(key) or key in seen:
+def physical(rows):
+    """One run's jobs, oldest attempt first, without the passed jobs a re-run copied (same name, start and end): their
+    interval counts once (#580: 298, not 392 min) and a copy's wait read negative (run 51084429014: -95.5 min). Other
+    runs' jobs and every attempt that never got a runner stay."""
+    seen, out = set(), []
+    for job in sorted(rows, key=lambda j: j["attempt"]):
+        key = (job["name"], job["started"], job["completed"])
+        if not (job["runner"] and all(key) and key in seen):
+            seen.add(key)
+            out.append(job)
+    return out
+
+
+def job_minutes(job):
+    """Occupied minutes: a runner was assigned. Waiting for a runner that never came costs no Mac time."""
+    if job["conclusion"] == "skipped" or not job["runner"] or not job["started"] or not job["completed"]:
         return 0
-    seen.add(key)
     return max(0.0, (ts(job["completed"]) - ts(job["started"])).total_seconds() / 60)
 
 
@@ -367,18 +376,18 @@ def mac_category(run, job):
 
 def mac_jobs(snap):
     """One row per Mac job that ran or was meant to: day, category, minutes, queue wait, never got a runner."""
-    out, seen = [], set()
+    out = []
     for run_id, rows in snap["jobs"].items():
         run = snap["runs"].get(run_id)
         if not run:
             continue
-        for job in rows:
+        for job in physical(rows):
             if not is_mac(job) or job["conclusion"] == "skipped":
                 continue
             waited = (ts(job["started"]) - ts(job["created"])).total_seconds() / 60 if job["runner"] and job["started"] \
                 and job["created"] else None
             out.append({"at": ts(job["started"] or job["created"]), "category": mac_category(run, job),
-                        "minutes": job_minutes(job, seen), "wait": waited,
+                        "minutes": job_minutes(job), "wait": waited,
                         # Not acquired (guardrail_report.unacquired): cancelled with no runner in a red or re-run
                         # attempt. A newer push cancels the whole run instead.
                         "starved": not job["runner"] and job["conclusion"] == "cancelled" and (
