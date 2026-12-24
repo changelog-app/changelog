@@ -147,7 +147,8 @@ proof of enforcement.
   membership practice journal, after log creation or the joining device's Add/Archive choice.
   The signed-in account and log scope uploads, callbacks and catch-up.
   Diagnostics contains counts, times and error codes, never entries or tokens.
-  Siri still uses the local journal.
+  Siri uses the local journal only after the private mode store grants
+  real access; it refuses an active demo, a transition, or an unreadable mode record.
 - [Real-journal QA](sync-rollout.md#real-journal-gate-524) uses isolated synthetic data.
   Practice membership cannot start real sync. Require a completed receipt for
   this account, log and enrollment. Keep pre-sharing removals in local history
@@ -162,6 +163,13 @@ proof of enforcement.
   If revocation fails, erase the usable local key and retain only the device and account IDs
   for retry. A previously copied key may still work until the server revokes it.
   Block a new widget registration while revocation is outstanding.
+- The server accepts `DELETE` on `widget-summary` with the device UUID and
+  its widget key. It hashes the key and uses a service-role-only RPC to remove
+  that exact device and its dependent timer tokens. A wrong key and a missing
+  device return the same response. Registration can save a device and its key
+  in one transaction; the separate timer update cannot recreate a revoked row.
+  The legacy app flow still uses signed-in revocation. Offline demo exit and
+  retry storage are not wired yet.
 - New data holder: Supabase and its cloud host read entries. Wrong RLS policy
   or takeover of owner's Supabase or GitHub account exposes log. RLS tests in
   CI; publishable key public by design.
@@ -175,21 +183,28 @@ proof of enforcement.
   replace.
 - Background and widget push bodies contain only an APS refresh flag. Apple
   sees the destination token and timing, not journal entries or caregiver IDs.
-- For a nursing Live Activity, Apple sees opaque device, session, caregiver and
-  channel identifiers and timer times. The start alert says “Timer started.”
-  No sound, side, name, amount, kind or note travels in the payload. Someone
-  looking at the Lock Screen or Dynamic Island may see elapsed time and the kind
-  from the local timer cache. Only enrolled nursing sessions upload
-  activity tokens. Pumping and private-journal timers keep their tokens on the phone.
+- Every active device in a log gets pushes, the author's other devices included
+  (#662). Sign-out and erase delete the device row; Leave, Remove and End drop its
+  active membership. Sweep and send both recheck. Sign-out and erase finish only
+  after the server deletes the device. Local recovery from an unconfirmed account
+  deletion is the exception (above): that device can get contentless wakes until its retry.
+- `x-device-id` = random install ID. It only skips a push to the caller's own device; naming
+  another member's device does nothing. The private `marks` table holds a SHA-256 of account and
+  device until the next sweep, normally seconds, then clears it. The row goes with its job after
+  1 day. No client role can read the table.
+- No timer is pushed to other devices since 2026-12-24: Apple gets no session,
+  caregiver or channel identifiers from new entries. Someone looking at the Lock
+  Screen or Dynamic Island of the device that runs the timer may see elapsed time
+  and the kind from the local timer cache. Builds through 2489 still upload activity
+  tokens for enrolled nursing sessions; nothing is sent to them.
 - Anyone holding the locked phone after first unlock can stop a displayed private
   timer or switch nursing sides. The app checks the open session ID before saving.
   Practice actions require opening the app. No side or receipt details appear on
-  the locked surface. Turning off Live Activity dismisses timers and requests a
-  push-to-start token clear for this device. Until the server confirms the clear,
-  a partner start can still appear. The app dismisses it on wake or next launch.
+  the locked surface. Turning off Live Activity dismisses this phone's timers and
+  requests a push-to-start token clear for this device.
 - `widget-summary` accepts a device secret instead of a user JWT. A copied
   key can read the last feed, last diaper, nursing start and summary update
-  times for one active membership. It cannot read entries or write.
+  times for one active membership. It cannot read or write journal entries.
   Keep the random 32-byte key in shared Keychain storage; register only its
   SHA-256 digest. Check membership on each read. Deleting the device revokes
   its key and push tokens. Never cache the response or log the credential.

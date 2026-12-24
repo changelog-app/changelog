@@ -1,7 +1,6 @@
 import { createHmac } from "node:crypto";
 import { createHandler } from "./index.ts";
 import { payload } from "./payloads.ts";
-import { activityRoot, plan, targetID } from "./plan.ts";
 
 function assert(ok: unknown, message = "unexpected push behavior"): asserts ok {
   if (!ok) throw new Error(message);
@@ -24,64 +23,6 @@ function invoke(
     body: JSON.stringify(body),
   });
 }
-
-Deno.test("event policy wakes widgets only for feed, diaper or nursing changes", () => {
-  for (
-    const [type, force, widget] of [
-      ["bottle", false, true],
-      ["diaper", false, true],
-      ["nursingStart", true, true],
-      ["nursingSwitch", false, true],
-      ["nursingStop", true, true],
-      ["pumpStart", true, false],
-      ["pumpStop", true, false],
-      ["pumpAmount", false, false],
-      ["pump", false, false],
-      ["note", false, false],
-      ["growth", false, false],
-      ["future", false, false],
-    ] as const
-  ) {
-    const policy = plan({ type });
-    assert(policy.force === force && policy.widget === widget, type);
-  }
-  for (
-    const [target, replacement, widget] of [
-      ["nursingStart", null, true],
-      ["diaper", { kind: "note" }, true],
-      ["bottle", { kind: "pump" }, true],
-      ["note", { kind: "bottle" }, true],
-      ["note", { kind: "nursing" }, true],
-      ["note", { kind: "diaper" }, true],
-      ["pumpStart", { kind: "pump" }, false],
-      ["note", null, false],
-      [undefined, null, false],
-    ] as const
-  ) {
-    const policy = plan({ type: "correction", replacement }, target);
-    assert(!policy.force && policy.widget === widget);
-  }
-  assert(plan({ type: "stopUndone" }, "nursingStop").widget);
-  assert(!plan({ type: "stopUndone" }, "pumpStop").widget);
-  assert(!plan({ type: "stopUndone" }).force);
-  assert(targetID({ type: "stopUndone", stop: job }) === job);
-  assert(
-    activityRoot({ type: "stopUndone" }, {
-      type: "nursingStop",
-      start: job,
-    }) === job,
-  );
-  assert(
-    activityRoot({ type: "stopUndone" }, { type: "pumpStop", start: job }) ===
-      undefined,
-  );
-  assert(activityRoot({ type: "nursingSwitch", start: job }) === undefined);
-  assert(activityRoot({ type: "pumpStart", id: job }) === undefined);
-  assert(
-    targetID({ type: "correction", entry: "untrusted.reference" }) ===
-      undefined,
-  );
-});
 
 Deno.test("builders send silent flags with only the intended topic", () => {
   for (
@@ -158,7 +99,6 @@ async function fixture(options: {
   failFinish?: boolean;
   leaseUnavailable?: boolean;
   now?: () => number;
-  editedTarget?: { source: string; hadWidgetEdit: boolean };
 } = {}) {
   const der = await crypto.subtle.exportKey(
     "pkcs8",
@@ -182,7 +122,6 @@ async function fixture(options: {
   }[] = [];
   let state: "pending" | "sending" | "done" = "pending";
   let leased = false;
-  let planned = false;
   let attempted = false;
   const handler = createHandler((name) => env[name], async (input, init) => {
     const request = new Request(input, init);
@@ -238,41 +177,13 @@ async function fixture(options: {
       );
       return new Response(null, { status: 204 });
     }
-    if (name === "events") {
-      assert(
-        url.searchParams.get("select") === "type" &&
-          url.searchParams.get("id") === `eq.${job}` &&
-          url.searchParams.get("log_id") === `eq.${log}`,
-      );
-      return Response.json([{
-        type: options.editedTarget?.source ?? "nursingStart",
-      }]);
-    }
     const args = await request.json();
     switch (name) {
-      case "push_had_widget_edit":
-        assert(
-          args.p_log === log && args.p_target === job && options.editedTarget,
-        );
-        return Response.json(options.editedTarget.hadWidgetEdit);
       case "push_pending":
       case "push_dirty":
         return Response.json([job]);
       case "push_channels":
         return Response.json([]);
-      case "push_activity_history":
-        return Response.json(
-          options.live
-            ? [
-              JSON.stringify({
-                type: "nursingStart",
-                id: job,
-                at: 1000,
-                by: log,
-              }),
-            ]
-            : [],
-        );
       case "push_lease":
         assert(args.p_job === job);
         if (leased || options.leaseUnavailable || state !== "pending") {
@@ -280,29 +191,9 @@ async function fixture(options: {
         }
         leased = true;
         attempted = false;
-        return Response.json({
-          lease: log,
-          log_id: log,
-          planned,
-          line: JSON.stringify({
-            type: "correction",
-            entry: job,
-            replacement: null,
-          }),
-        });
-      case "push_activity_plan":
-        assert(
-          args.p_job === job && args.p_lease === log &&
-            args.p_widget === (options.editedTarget?.hadWidgetEdit ?? true) &&
-            !args.p_force && args.p_root === job &&
-            args.p_count === (options.live ? 1 : 0) &&
-            args.p_start === (options.live ? 1000 : null) &&
-            args.p_end === null,
-        );
-        planned = true;
-        break;
+        return Response.json({ lease: log });
       case "push_claim":
-        assert(args.p_job === job && args.p_lease === log && planned);
+        assert(args.p_job === job && args.p_lease === log);
         if (state !== "pending" || attempted) {
           leased = false;
           return Response.json(null);
@@ -410,22 +301,6 @@ Deno.test("signed dirty sweep sends only widget reload flag and records permanen
   assert(results[0].p_status === 410 && results[0].p_reason === "Unregistered");
 });
 
-Deno.test("deleting an entry previously reclassified as a feed wakes widgets, pure pump history does not", async () => {
-  for (
-    const editedTarget of [
-      { source: "note", hadWidgetEdit: true },
-      { source: "pumpStart", hadWidgetEdit: false },
-    ]
-  ) {
-    const { handler, calls } = await fixture({ editedTarget });
-    assert((await handler(invoke({ job }))).status === 204);
-    assert(
-      calls.includes("push_had_widget_edit") &&
-        calls.includes("push_activity_plan"),
-    );
-  }
-});
-
 Deno.test("SQL HMAC vector dispatches only its signed action and expires after 60 seconds", async () => {
   const expiry = 1800000000;
   const mac =
@@ -469,10 +344,7 @@ Deno.test("concurrent job hooks and later replay do not duplicate sends", async 
     assert(result.status === 204);
   }
   assert((await handler(invoke({ sweep: "dirty" }))).status === 204);
-  assert(
-    calls.filter((s) => s === "send").length === 1 &&
-      calls.filter((s) => s === "push_activity_plan").length === 1,
-  );
+  assert(calls.filter((s) => s === "send").length === 1);
 });
 
 Deno.test("revoked delivery or ineligible lease sends nothing", async () => {
@@ -511,10 +383,7 @@ Deno.test("only explicit transient statuses permit another sweep attempt", async
     const retried = [429, 500, 503].includes(status);
     assert(results.length === (retried ? 2 : 1));
     if (retried) {
-      assert(
-        results[1].p_status === 200 &&
-          calls.filter((s) => s === "push_activity_plan").length === 1,
-      );
+      assert(results[1].p_status === 200);
     }
   }
 });

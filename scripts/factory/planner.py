@@ -14,7 +14,7 @@ _MAX_PLAN_BYTES = 16384
 _LENSES = ("architecture", "design", "security", "test")
 _SENSITIVE_OPTIONS = ("Data or privacy", "Money or billing", "Authentication or authorization")
 # Owner 2026-12-22 23:50Z: an Authentication box alone no longer asks him; the factory decides it ("Decided by
-# factory"), keeps the sensitive builder and never batches it. Privacy and money stay owner classes.
+# factory") and keeps the sensitive builder. Privacy and money stay owner classes.
 _OWNER_OPTIONS = ("Data or privacy", "Money or billing")
 PLAN_FAILED_LABEL = "factory:plan-failed"
 PLAN_FAILED_MARKER = "<!-- factory-plan-failed:v1:"

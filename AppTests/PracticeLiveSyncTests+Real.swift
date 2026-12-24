@@ -98,7 +98,7 @@
         #expect(projections == 1)
         #expect(snapshots.withLock { $0.map(\.lastDiaperKind) } == [.dirty])
         #expect(await live.addPracticeEntry() == nil)
-        try await checkLocalSaves(store, member: member)
+        try await checkLocalSaves(store, member: member, directory: directory)
         await live.stop()
       }
     }
@@ -110,7 +110,7 @@
     }
 
     private func checkLocalSaves(
-      _ store: QuickLogStore, member: CaregiverFlow.LiveMembership
+      _ store: QuickLogStore, member: CaregiverFlow.LiveMembership, directory: URL
     ) async throws {
       #expect(await store.save(.diaper(.wet)))
       let local = try #require(store.events.last)
@@ -118,8 +118,10 @@
       try await wait { store.syncStatus(for: local.id) == .synced }
       let env = ShortcutEnvironment(
         journal: store.journal, defaults: .standard, publisher: store.publisher,
+        modeStore: DemoModeStore(applicationSupport: directory, realJournal: store.journal),
         sharing: { store })
-      #expect(await env.commitVerified(.bottle(amount: nil)) == .saved)
+      let access = try await env.realAccess()
+      #expect(try await env.commitVerified(.bottle(amount: nil), access: access) == .saved)
       let bottle = try #require(store.events.last)
       #expect(bottle.id != local.id && bottle.by == member.join)
       try await wait { store.syncStatus(for: bottle.id) == .synced }

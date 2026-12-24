@@ -8,6 +8,7 @@ from urllib.parse import urlencode
 from . import diagnose, flakes
 from .canary import main_red
 from .owner_identity import LOGIN_PATTERN
+from .parking import REPAIR_PARK
 from .watchdog import LOG
 
 
@@ -288,13 +289,31 @@ def starved_out(where, run):
 FULL_TITLE = "CI full suite"
 
 
+def quiet(request, run):
+    """Green main push whose testflight skipped: it uploads nothing of its own."""
+    if (run["status"], run["conclusion"]) != ("completed", "success"):
+        return False
+    page = request("GET", f"actions/runs/{run['id']}/attempts/{run['run_attempt']}/jobs?per_page=100")
+    return any(j.get("name") == "testflight" and j["conclusion"] == "skipped" for j in page["jobs"])
+
+
 def rerun_main(request, now=None):
     """Newest main push CI run starved, or a release job of it did (coordinator 2026-12-16: TestFlight sat
-    behind a red qa-tour) → re-run failed jobs every GAP for up to WINDOW, then one bot-log notice. The newest
+    behind a red qa-tour) → re-run failed jobs every GAP for up to WINDOW, then one bot-log notice. Behind quiet
+    pushes, the newest push whose release job starved gets the same (coordinator 2026-12-24: #642's script-only
+    push hid run 51469384639's starved testflight); its job's `latest` skips a build already uploaded. The newest
     full-suite dispatch gets the same (coordinator 2026-12-23: run 51289394163's ci-ios-test never got a runner,
     nothing re-ran it, and dispatch_full kept it as the baseline). Never a fresh suite. First re-run id, else None."""
     now = now or datetime.now(timezone.utc)
-    push = request("GET", "actions/workflows/ci.yml/runs?branch=main&event=push&per_page=1")["workflow_runs"][:1]
+    pushes = request("GET", "actions/workflows/ci.yml/runs?branch=main&event=push&per_page=30")["workflow_runs"]
+    push = pushes[:1]
+    # Stop at the first push that uploaded, failed or still runs.
+    for index, run in enumerate(pushes):
+        if quiet(request, run):
+            continue
+        if index and release_starved(request, run):
+            push = [run]
+        break
     full = [r for r in request("GET", "actions/workflows/ci.yml/runs?branch=main&event=workflow_dispatch&per_page=10")[
         "workflow_runs"] if r.get("display_title") == FULL_TITLE][:1]
     done = None
@@ -318,19 +337,24 @@ def rerun_main(request, now=None):
 
 
 def red_history(request, pr, repo, now=None, log=None):
-    """Return (red rounds, starved run to re-run, starved-out run, held). Runner-starved and infra attempts never
-    count as red; held = (kind, why, run) when the live head's newest attempt is infra or a first-attempt flake."""
+    """Return (red rounds, starved run to re-run, starved-out run, held, red starts). Runner-starved and infra
+    attempts never count as red; held = (kind, why, run) when the live head's newest attempt is infra or a first-attempt
+    flake."""
     # One branch page, newest runs first. Look behind reruns only until two rounds are proven.
     head, branch = pr["head"]["sha"], pr["head"]["ref"]
     query = urlencode({"event": "pull_request", "branch": branch, "per_page": 100})
     runs = request("GET", "actions/runs?" + query)["workflow_runs"]
-    red, reruns, hungry, held = set(), [], set(), {}
+    red, reruns, hungry, held, starts = set(), [], set(), {}, {}
     unique = newest = None
     cache = []
     def ideas():
         if not cache:
             cache.append(red_main_ideas(request))
         return cache[0]
+
+    def redden(run):  # Starts keyed by run and attempt: two runs on one head never overwrite (Astra on #668).
+        red.add((run["head_sha"], str(run["run_attempt"])))
+        starts[(run["id"], run["run_attempt"])] = (run["head_sha"], str(run["run_attempt"]), run.get("run_started_at"))
 
     def observe(run):
         if (run["status"] == "completed" and run["conclusion"] == "cancelled"
@@ -339,7 +363,7 @@ def red_history(request, pr, repo, now=None, log=None):
             if why := infra(request, run, log):
                 held[(run["id"], run["run_attempt"])] = ("infra", why)
             else:
-                red.add((run["head_sha"], str(run["run_attempt"])))
+                redden(run)
             return
         if run["status"] != "completed" or run["conclusion"] not in {"failure", "timed_out", "action_required"}:
             return
@@ -352,7 +376,7 @@ def red_history(request, pr, repo, now=None, log=None):
         elif why := shared(request, run, ideas):
             held[(run["id"], run["run_attempt"])] = ("shared", why)
         else:
-            red.add((run["head_sha"], str(run["run_attempt"])))
+            redden(run)
 
     for run in runs:
         if (run["event"] != "pull_request" or run["path"] != CI or run["head_branch"] != branch or
@@ -397,13 +421,13 @@ def red_history(request, pr, repo, now=None, log=None):
     for run in sorted(reruns, key=lambda r: r["head_sha"] != head):
         for attempt in range(run["run_attempt"] - 1, 0, -1):
             if not budget or (len(red) >= 2 and any(sha == head for sha, _ in red)):
-                return red, retry, spent, hold
+                return red, retry, spent, hold, starts
             old = request("GET", f"actions/runs/{run['id']}/attempts/{attempt}")
             budget -= 1
             if (old["id"], old["head_sha"], old["run_attempt"]) != (run["id"], run["head_sha"], attempt):
                 raise ValueError("Inconsistent CI attempt")
             observe(old)
-    return red, retry, spent, hold
+    return red, retry, spent, hold, starts
 
 
 def rerun_parked(request, pr, repo, allowed):
@@ -420,7 +444,7 @@ def rerun_parked(request, pr, repo, allowed):
         raise ValueError("Invalid PR number")
     parks = [e["created_at"] for e in pages(request, f"issues/{n}/events")
              if e.get("event") == "labeled" and (e.get("label") or {}).get("name") == "factory:parked"]
-    _, retry, spent, _ = red_history(request, pr, repo)
+    _, retry, spent, _, _ = red_history(request, pr, repo)
     for run in (retry, spent):
         if run is None or not parks or run["head_sha"] != head or run["created_at"] < max(parks):
             continue
@@ -447,7 +471,7 @@ def reconcile_red(request, pr, repo, allowed, log=None):
     if type(n) is not int or n < 1:
         raise ValueError("Invalid PR number")
     head = pr["head"]["sha"]
-    red, retry, spent, hold = red_history(request, pr, repo, log=log)
+    red, retry, spent, hold, starts = red_history(request, pr, repo, log=log)
     if retry is not None:
         live = request("GET", f"pulls/{n}")
         if eligible(live, repo, allowed) and live["head"]["sha"] == head:
@@ -544,6 +568,13 @@ def reconcile_red(request, pr, repo, allowed, log=None):
     # The live head is red here. Stall only if it is a later head than the diagnosed one: rounds of older heads
     # recorded after the request are history, not the extra round (#300 stalled 08:41Z on 5777427, ea68654).
     if head != ask[0] or phase == "failed":
+        # #602 (coordinator 2026-12-24): parked 03:10Z, diagnosis asked 03:12Z, then an attempt started before the
+        # park finished red 03:14Z and stalled it 04:22Z: one failure, two stops. Its start, not its finish, counts.
+        parks = [_time(c["created_at"]) for c in owned if (m := REPAIR_PARK.fullmatch(c["body"])) and m[1] == head]
+        tried = [s for sha, attempt, s in starts.values() if sha == head and (sha, attempt) in red]
+        if (parks and head == ask[0] and ask[1] > max(parks) and tried
+                and all(s and _time(s) < max(parks) for s in tried)):  # Every red run on this head, provably.
+            return
         if conflicted():
             return
         if not current(finish=True):

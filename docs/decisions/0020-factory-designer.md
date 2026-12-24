@@ -45,7 +45,8 @@ SwiftUI previews need Mac minutes; HTML + headless Chrome runs on Linux.
   `looks good`, `lgtm`, `go` or `ship it`, plus the variant number when a
   round has several, or owner adds `design:approved` → receipt. Any other
   owner comment → feedback relay, also over a factory pick while the PR is
-  open (drops `design:approved`). Owner words never inferred. Receipt →
+  open (drops `design:approved`). Owner words never inferred. His approval
+  waits for the redraw (#572). Idle after 30 min: ask again, never auto-approve. Receipt →
   `@copilot` finalize: keep the picked set, delete other rounds, addendum
   with Rejected list. Admission waits for the finalize request of the
   newest receipt.

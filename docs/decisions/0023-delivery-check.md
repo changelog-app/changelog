@@ -30,6 +30,9 @@ the closing line it generates. Assignment never reassigns an idea (ADR 0013), so
   description round, one note.
 - Unconfirmed: never auto-complete; Copilot code may still merge with `Part of`.
   Local PRs hold their closer until the author edits it.
+- Design task the bot bound a PR to: not checked here; pick and finalize request
+  prove it (ADR 0020). Live closers must be exactly that task at ready and queue
+  check, else hold.
 - After a `Part of` merge on a Copilot-assigned idea: one App follow-up idea
   (one open at a time, ≤2 per idea) through normal planning; note on the source.
   Copilot built the PR: bot author, or owner shown as author with Copilot
@@ -37,7 +40,13 @@ the closing line it generates. Assignment never reassigns an idea (ADR 0013), so
   the parent's verified criteria, plan, decision receipts and the merged head's
   review as data; missing or cut parts are named (#643, #644). `Part of` a
   follow-up continues the original idea under its cap; the spent follow-up
-  closes (#645 on #644, #524).
+  closes (#645 on #644, #524). The original closes, with a note, once its
+  newest follow-up closed completed by a merge whose merged head reads
+  `complete` the way admission reads it (newest verdict, Delivery, no partial
+  marker); another open follow-up (a spent one only if never reopened), a
+  merged `Part of` without its own follow-up, a hold, `needs:test`, a device
+  check or a reopen at or after that close leaves it open (#649 → #524,
+  #643 → #596).
 
 ## Consequences
 Ideas close on evidence, not prose. Every new head costs one critic run before it

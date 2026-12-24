@@ -7,16 +7,10 @@ import {
   sendAPNs,
 } from "../_shared/apns.ts";
 import { type Kind, payload } from "./payloads.ts";
-import { activityRoot, plan, type PushEvent, targetID, uuid } from "./plan.ts";
-import { projectSessions, type SessionEvent } from "./session.ts";
 
 type Env = (name: string) => string | undefined;
-type Lease = {
-  lease: string;
-  planned: boolean;
-  log_id: string;
-  line: string | null;
-};
+const uuid = /^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/i;
+type Lease = { lease: string };
 type LiveKind =
   | "channel_create"
   | "channel_delete"
@@ -199,56 +193,6 @@ function connect(env: Env, fetcher: typeof fetch) {
     const job = await rpc<Lease | null>("push_lease", { p_job });
     if (!job) return;
     const lease = { p_job, p_lease: job.lease };
-    if (!job.planned) {
-      const event: PushEvent = JSON.parse(job.line!);
-      const target = targetID(event);
-      let referenced: PushEvent | undefined;
-      if (target) {
-        const url = new URL("/rest/v1/events", base);
-        url.search = new URLSearchParams({
-          select: event.type === "stopUndone" ? "type,line" : "type",
-          log_id: `eq.${job.log_id}`,
-          id: `eq.${target}`,
-        }).toString();
-        const rows = await rest<{ type: string; line?: string }[]>(url);
-        referenced = rows[0]?.line ? JSON.parse(rows[0].line) : rows[0];
-      }
-      const { force, widget } = plan(event, referenced?.type);
-      // A note reclassified as a feed still needs a widget wake when deleted.
-      const wakeWidget = widget || (event.type === "correction" &&
-        target !== undefined &&
-        await rpc<boolean>("push_had_widget_edit", {
-          p_log: job.log_id,
-          p_target: target,
-        }));
-      const args = {
-        ...lease,
-        p_force: force,
-        p_widget: wakeWidget,
-      };
-      const root = activityRoot(event, referenced);
-      if (root) {
-        const history = await rpc<string[]>("push_activity_history", {
-          p_log: job.log_id,
-          p_root: root,
-        });
-        const session = projectSessions(
-          history.map((line): SessionEvent => JSON.parse(line)),
-          Date.now(),
-        ).find((s) => s.id === root && s.kind === "nursing");
-        await rpc("push_activity_plan", {
-          ...args,
-          p_root: root,
-          p_count: history.length,
-          p_start: session?.start ?? null,
-          p_end: session?.end ?? null,
-          p_reopen: session?.reopen?.id ?? null,
-          p_previous_end: session?.reopen?.previousEnd ?? null,
-        });
-      } else {
-        await rpc("push_plan", args);
-      }
-    }
     // Load credentials before claiming. A cache outage cannot consume an attempt.
     const jwt = await provider();
     for (;;) {
