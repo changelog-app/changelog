@@ -8,11 +8,12 @@ import json
 import os
 import re
 import sys
+import traceback
 from urllib.parse import urlencode
 
 from . import guardrail_report, health_cards
 
-from .watchdog import BOT_ID, LOG, api, timestamp, write_json
+from .watchdog import BOT_ID, LOG, GitHubOperationError, api, timestamp, write_json
 
 
 HOLDS = {"factory:halt", "factory:privacy", "factory:parked", "factory:blocked", "blocked", "factory:rejected",
@@ -46,6 +47,7 @@ def ruleset(repo):
 
 
 def report(repo, now):
+    expiry_ask(repo, now)  # First: a failure below must not hold back the token ask (2026-12-24: 8 h of failed runs).
     allowed = json.loads(os.environ["FACTORY_ALLOWED_AUTHORS"])
     if not isinstance(allowed, list) or not allowed or not all(isinstance(s, str) and s for s in allowed):
         raise ValueError("Invalid author configuration")
@@ -82,7 +84,6 @@ def report(repo, now):
     if seats >= int(os.environ.get("ASSIGN_LIMIT") or 3) or released and now - released < health_cards.STALL:
         candidates = [c for c in candidates if c[2] != "issue" or c[1] not in queued]
     health_cards.publish(repo, candidates, now)
-    expiry_ask(repo, now)
     target = os.environ.get("FACTORY_CONTROLS_ISSUE") or str(LOG)
     if not re.fullmatch(r"[1-9][0-9]{0,14}", target):
         raise ValueError("Invalid controls issue")
@@ -141,8 +142,15 @@ def digest(repo, number, now):
         write_json(path, "POST", {"body": "\n\n".join(lines)})
 
 
+def failed(error):
+    """Python's traceback without the message, which can quote a title or comment. GitHubOperationError texts are fixed."""
+    reason = f": {error}" if isinstance(error, GitHubOperationError) else ""
+    return "".join(["Traceback (most recent call last):\n", *traceback.format_tb(error.__traceback__),
+                    f"{type(error).__name__}{reason}\nFactory report unavailable"])
+
+
 if __name__ == "__main__":
     try:
         report(os.environ["GH_REPO"], datetime.now(timezone.utc))
-    except Exception:
-        sys.exit("Factory report unavailable")
+    except Exception as error:
+        sys.exit(failed(error))
