@@ -198,10 +198,8 @@ on the idea once they're unparked.
 
 The weekly digest goes to the closed #84 issue for the coordinator, or to
 another issue if you set `FACTORY_CONTROLS_ISSUE`. It lists PRs stalled after
-two red CI rounds, merged guardrail changes and ruleset drift. Its PR flow
-line compares the last 10 merged Copilot PRs with the 10 before them: Mac
-rounds and minutes per PR, the share of Mac time spent on red rounds, time
-from ready to merge, and Copilot sessions.
+two red CI rounds, merged guardrail changes and ruleset drift. Mac minutes
+per pull request are on the flow board instead.
 
 The first assignment token expires on 2027-01-11. Two weeks before the
 recorded date, the factory opens an issue that carries `needs:decision`. After each renewal, replace the secret in `factory-assign` and

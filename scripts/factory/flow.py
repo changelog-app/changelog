@@ -161,7 +161,9 @@ class Flow:
 
     def mac_minutes(self, n):
         """Occupied Mac minutes (a runner was assigned) on the PR's own and merge-group runs."""
-        return round(sum(job_minutes(j) for run in self.ci_runs[n] for j in self.jobs.get(run["id"], []) if is_mac(j)))
+        seen = set()
+        return round(sum(job_minutes(j, seen) for run in self.ci_runs[n] for j in self.jobs.get(run["id"], [])
+                         if is_mac(j)))
 
     def pushes(self):
         if not hasattr(self, "_pushes"):
@@ -335,10 +337,13 @@ def is_mac(job):
     return any(MAC.match(label) for label in job["labels"])
 
 
-def job_minutes(job):
-    """Occupied minutes: a runner was assigned. Waiting for a runner that never came costs no Mac time."""
-    if job["conclusion"] == "skipped" or not job["runner"] or not job["started"] or not job["completed"]:
+def job_minutes(job, seen):
+    """Occupied minutes: a runner was assigned. Waiting for a runner that never came costs no Mac time. A re-run lists
+    each passed job it copied again, same name, runner and times: that interval counts once (#580: 298, not 392)."""
+    key = (job["name"], job["runner"], job["started"], job["completed"])
+    if job["conclusion"] == "skipped" or not all(key) or key in seen:
         return 0
+    seen.add(key)
     return max(0.0, (ts(job["completed"]) - ts(job["started"])).total_seconds() / 60)
 
 
@@ -362,7 +367,7 @@ def mac_category(run, job):
 
 def mac_jobs(snap):
     """One row per Mac job that ran or was meant to: day, category, minutes, queue wait, never got a runner."""
-    out = []
+    out, seen = [], set()
     for run_id, rows in snap["jobs"].items():
         run = snap["runs"].get(run_id)
         if not run:
@@ -373,7 +378,7 @@ def mac_jobs(snap):
             waited = (ts(job["started"]) - ts(job["created"])).total_seconds() / 60 if job["runner"] and job["started"] \
                 and job["created"] else None
             out.append({"at": ts(job["started"] or job["created"]), "category": mac_category(run, job),
-                        "minutes": job_minutes(job), "wait": waited,
+                        "minutes": job_minutes(job, seen), "wait": waited,
                         # Not acquired (guardrail_report.unacquired): cancelled with no runner in a red or re-run
                         # attempt. A newer push cancels the whole run instead.
                         "starved": not job["runner"] and job["conclusion"] == "cancelled" and (
