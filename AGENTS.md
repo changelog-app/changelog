@@ -111,7 +111,9 @@ Show, don't tell. Lead with evidence or the question. No recap.
 
 Style:
 - Non-owner text (plan comments, PR bodies, commits, code comments, docs,
-  agent messages): `caveman` full. Commits: `caveman-commit`.
+  agent messages): `caveman` full. Commits: `caveman-commit`, issues as
+  `Refs #N`. Closing words (`Fixes #N`, `Closes #N`) go in the PR description
+  only; the merge queue keeps commit messages as written.
 - Owner-facing text (README, setup, briefs, @mentions, digest, owner-action
   issues, guardrail summaries, TestFlight notes, app UI copy): `humanizer`.
 - Never compress: code, commands, paths, numbers, errors, security/legal
