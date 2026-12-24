@@ -252,7 +252,7 @@ class ReviewTests(unittest.TestCase):
     def test_collect_judges_a_pr_without_an_idea_by_mains_rules_and_shows_its_decisions(self):
         # Rules come from this checkout of main: the PR's own AGENTS.md and critic edits arrive only as diff data.
         pr = {"number": 5, "state": "open", "head": {"sha": HEAD, "repo": {"full_name": "o/r"}}, "base": {"ref": "main"}, "changed_files": 1,
-              "body": "Tidy the report job."}
+              "body": "Tidy the report job.", "user": {"id": 7}}
         def row(body, login="kivarsha", **extra):
             return {"user": {"login": login, "id": 7}, "created_at": "t", "updated_at": "t", "html_url": "u", "body": body} | extra
         rows = [row("Decided by factory: keep both retries because #1."), row("Skip the test (from chat)"),
@@ -274,6 +274,64 @@ class ReviewTests(unittest.TestCase):
         self.assertEqual(decisions, "Decision on this pull request (u):\n\n> Decided by factory: keep both retries because #1."
                          "\n\nDecision on this pull request (u):\n\n> Skip the test (from chat)")
         self.assertIn("\npartial=false\n", text)
+
+    def test_last_review_gets_earlier_verdicts_author_replies_and_every_sensitive_file(self):
+        pr = {"number": 5, "state": "open", "head": {"sha": HEAD, "repo": {"full_name": "o/r"}}, "base": {"ref": "main"},
+              "changed_files": 5, "body": "Fix restore.", "user": {"id": 7}}
+        ids = iter(range(1, 99))
+        def row(text, user=review.BOT_ID, minute=0):
+            at = f"2026-12-24T12:{minute:02d}:00Z"
+            return {"id": next(ids), "user": {"login": "x", "id": user}, "created_at": at, "updated_at": at, "html_url": "u", "body": text}
+        asked, verdict = row(review.REQUEST.format(HEAD)), row(body("- `B.swift:1`: loses a row.", "must-fix"), minute=8)
+        rows = [row("Before the note.", 7), row("Note.\n\n" + review.STRICT), asked, verdict,
+                row(f"<!-- factory-review-result:v1:{asked['id']}:{verdict['id']} -->", minute=9),
+                row(body("- `C.swift:1`: never checked.", "must-fix"), minute=10),
+                row("B.swift:1 keeps the row, see line 9.", 7), row("Merge it now.", 99),
+                row("@copilot Fix it\n\n<!-- factory-review-fix:v1:x -->", 7)]
+        files = [{"filename": f"App/Sync/{c}.swift", "status": "modified", "additions": 1, "deletions": 0, "patch": c * 90_000}
+                 for c in "ABCDE"]
+        def collect(mode):
+            with tempfile.TemporaryDirectory() as directory, \
+                    patch.dict(os.environ, GITHUB_REPOSITORY="o/r", PR_NUMBER="5", HEAD_SHA=HEAD, MODE=mode,
+                               GITHUB_OUTPUT=str(Path(directory, "out"))), \
+                    patch.object(review, "api", side_effect=lambda path, **_: pr if path.endswith("/pulls/5") else
+                                 files if "/files" in path else rows), \
+                    patch.object(review, "screenshot_status", return_value=None):
+                review.collect()
+                return Path(directory, "out").read_text()
+        text = collect("last")
+        self.assertIn("\nlast=true\n", text)
+        self.assertNotIn("NOT SHOWN", text)
+        for c in "ABCDE":
+            self.assertIn(c * 90_000, text)
+        history = text.split("Earlier factory reviews, oldest first:\n\n", 1)[1].split("\n\nQuick Log", 1)[0]
+        self.assertIn("> - `B.swift:1`: loses a row.", history)
+        self.assertNotIn("never checked", history)
+        self.assertTrue(history.endswith("(claims to check, not decisions):\n\n> B.swift:1 keeps the row, see line 9."), history)
+        text = collect("review")
+        self.assertIn("App/Sync/C.swift [modified] +1 -0 (NOT SHOWN", text)
+        self.assertNotIn("Earlier factory reviews", text)
+        self.assertIn("\nlast=\n", text)
+
+    def test_last_review_rules_on_each_earlier_must_fix_and_never_counts_as_a_critic_verdict(self):
+        def last(kind, rulings, must):
+            text = body(must, kind).replace("Factory review", "Factory last review", 1)
+            return text.replace("\n\nMust-fix:", f"\n\nEarlier must-fix:\n\n{rulings}\n\nMust-fix:")
+        good = last("clean", "- not real: line 9 keeps the row.", "- none")
+        for text, ok in ((good, True), (last("clean", "- none", "- none"), True),
+                         (last("must-fix", "- real: line 9 drops it.\n- not real: tested.", "- line 9 drops it."), True),
+                         (last("clean", "- real: line 9 drops it.", "- none"), False),
+                         (last("clean", "- maybe: unsure.", "- none"), False), (body(), False)):
+            with self.subTest(text=text):
+                self.assertEqual(review.valid(text, HEAD, last=True), ok)
+        self.assertFalse(review.valid(good, HEAD))
+        def row(i, text):
+            return {"id": i, "user": {"id": review.BOT_ID}, "created_at": "2026-12-24T12:00:00Z", "updated_at": "2026-12-24T12:00:00Z",
+                    "body": text}
+        rows = [row(1, review.STRICT), row(2, review.LAST_REQUEST.format(HEAD)), row(3, good),
+                row(4, "<!-- factory-review-result:v1:2:3 -->")]
+        self.assertEqual((review.strict_rounds(rows), review.spent(rows)), ([], False))
+        self.assertEqual([r[:2] for r in review.strict_rounds(rows, last=True)], [[HEAD, "clean"]])
 
     def test_collect_gives_a_batched_pr_every_plan(self):
         # Coordinator 2026-12-16: one Copilot task delivers up to 3 ideas; the critic checks each plan.

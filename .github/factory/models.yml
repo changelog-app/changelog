@@ -12,6 +12,8 @@ roles:
   implementer: sol
   implementer_sensitive: astra
   build_critic: sonnet
+  # Coordinator 2026-12-24: last verdict on a sensitive PR the build critic could not clear. Another family and vendor.
+  final_critic: astra
   dependabot: sol
   qa_agent: sonnet
   qa_judge: astra

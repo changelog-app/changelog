@@ -18,6 +18,7 @@ Cross-family critic at plan and build stage. Owner decision 2026-12-17
 | plan_critic | Astra |
 | implementer | Sol (sensitive: Astra) |
 | build_critic | Sonnet (also `factory-diagnose`, coordinator 2026-12-16) |
+| final_critic | Astra: last verdict on a sensitive PR (coordinator 2026-12-24) |
 | threat_detection, qa_judge, rest | Astra |
 | qa_agent | Sonnet |
 | designer | Astra ([ADR 0020](0020-factory-designer.md), owner 2026-12-21) |
@@ -69,8 +70,11 @@ lists, `AGENTS.md`) come from main, never the PR.
 Sensitive PRs (same decision; paths: `review.SENSITIVE` = sync, server, restore, consent, workflows, factory code): merge
 only with a clean verdict on the final version, at most three verdicts, no fail open. A clean merge of main or a
 docs-only push keeps the verdict; a hand-edited merge or one that drops a main change doesn't. Failed review (declined, malformed, none, >30 min) → same request once more, never
-reworded; second failure in a row, third verdict not clean, or a sensitive file too large to show → hold: PR note +
-`factory:parked`. Nobody lifts a hold; way out = new, smaller PR.
+reworded. Second failure in a row, third verdict not clean, or a clean one that missed a sensitive file → one last review
+of the same head by `final_critic`: another family and vendor, so one model's refusal or repeated wrong must-fix (#631:
+three times) doesn't end a good PR. It gets the earlier verdicts, the author's replies and every sensitive file, and rules
+on each open must-fix. Clean admits; anything else holds: PR note + `factory:parked`. Nobody lifts a hold; way out = new,
+smaller PR.
 The critic also sees `Decided by factory: …` comments on the idea after its plan, and those and his chat answers (` (from chat)`) on the PR itself. Decisions
 settle what to build, never excuse a defect.
 PR with several linked ideas (old bundles, or by people; new bundles ended

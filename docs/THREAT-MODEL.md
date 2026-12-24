@@ -287,7 +287,8 @@ detection then route verifies format or deletes it. Fix nudge links the
 verdict, never copies its text into the owner-PAT comment. Two failed reviews
 → most PRs proceed, so a broken critic cannot block the queue. PRs touching
 sync, server, restore, consent, workflows or factory code never fail open:
-clean verdict on the final version, or held (owner 2026-12-24). Rules and path
+clean verdict on the final version from the critic or, once, from a second
+model family, or held (owner 2026-12-24). Rules and path
 lists come from main; the PR's own copy is diff data.
 
 [Owner's queue decision](https://github.com/changelog-app/changelog/issues/143):

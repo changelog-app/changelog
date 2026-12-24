@@ -87,9 +87,9 @@ ahead with the `factory:critic-skipped` label.
 
 Pull requests that touch sync, the server, restore, consent, workflows or
 factory code are stricter. They merge only after a clean review of the final
-version, with at most three reviews. If that doesn't happen, the pull request
-is held and the work continues in a new, smaller one. You don't need to do
-anything.
+version, with at most three reviews. If that doesn't happen, a different model
+gives one last verdict. If that isn't clean either, the pull request is held
+and the work continues in a new, smaller one. You don't need to do anything.
 
 ## Shape a design
 
