@@ -60,6 +60,17 @@ struct LogPumpIntent: AppIntent {
 
   @MainActor
   func reply(env: ShortcutEnvironment, now: Date = .now) async -> String {
+    do {
+      return try await save(env: env, now: now, access: env.realAccess())
+    } catch {
+      return error.localizedDescription
+    }
+  }
+
+  @MainActor
+  private func save(
+    env: ShortcutEnvironment, now: Date, access: DemoModeStore.Access
+  ) async throws -> String {
     if let amount, !amount.isFinite || amount <= 0 {
       return "Enter an amount greater than zero, or leave it blank."
     }
@@ -70,9 +81,9 @@ struct LogPumpIntent: AppIntent {
     guard (0...86_400).contains(now.timeIntervalSince(date)) else {
       return "Choose an end time in the past 24 hours."
     }
-    return await env.save(
+    return try await env.saveVerified(
       .pump(amount: amount.map(env.volume), duration: minutes.map { Double($0 * 60) }),
-      label: "Pump", noun: "pump", at: date)
+      label: "Pump", noun: "pump", at: date, access: access)
   }
 
   @MainActor

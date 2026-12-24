@@ -199,7 +199,9 @@ struct SettingsTests {
     #expect(defaults.string(forKey: "nightPalette") == "on")
     #expect(defaults.string(forKey: "growthUnits") == "metric")
     let journal = Journal(url: folder.appending(path: "events.jsonl"))
-    let shortcut = ShortcutEnvironment(journal: journal, defaults: defaults, publisher: .discarding)
+    let shortcut = ShortcutEnvironment(
+      journal: journal, defaults: defaults, publisher: .discarding,
+      modeStore: DemoModeStore(applicationSupport: folder, realJournal: journal))
     #expect(shortcut.volume(30).unit == .milliliters)
     let store = QuickLogStore(journal: journal, publisher: .discarding)
     let backup = try await store.backup(

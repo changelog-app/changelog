@@ -102,6 +102,7 @@ targets:
       - App/AccountDeletion.swift
       - App/AccountJournalFiles.swift
       - App/AccountService.swift
+      - App/AppDemoMode.swift
       - App/BackupFiles.swift
       - App/CaregiverCamera.swift
       - App/CaregiverFlow.swift

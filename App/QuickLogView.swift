@@ -33,7 +33,7 @@ struct QuickLogView: View {
     }
     .onChange(of: store.eraseGeneration) {
       radial.cancel()
-      BottleSheetRequest.shared.pending = false
+      BottleSheetRequest.shared.pending = nil
       if case .settings = sheet { return }
       sheet = nil
     }
@@ -42,8 +42,13 @@ struct QuickLogView: View {
       initial: true
     ) { _, ready in
       guard ready else { return }
-      BottleSheetRequest.shared.pending = false
-      sheet = .bottle
+      Task { @MainActor in
+        guard await BottleSheetRequest.shared.validatePending(), scenePhase == .active,
+          BottleSheetRequest.shared.canOpen(store, account, sheet)
+        else { return }
+        BottleSheetRequest.shared.pending = nil
+        sheet = .bottle
+      }
     }
     .toolbar {
       if scenePhase == .active {

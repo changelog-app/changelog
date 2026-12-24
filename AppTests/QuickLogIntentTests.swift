@@ -20,9 +20,12 @@ struct QuickLogIntentTests {
       } else {
         journal = Journal(url: url)
       }
+
       env = ShortcutEnvironment(
         journal: journal, defaults: try #require(UserDefaults(suiteName: suite)),
         publisher: SnapshotPublisher(write: { _ in }, reload: {}),
+        modeStore: DemoModeStore(
+          applicationSupport: url.deletingLastPathComponent(), realJournal: journal),
         protectedDataAvailable: { false })
     }
 
@@ -73,5 +76,69 @@ struct QuickLogIntentTests {
     var kinds: [String] = []
     SnapshotPublisher.reloadWidgets { kinds.append($0) }
     #expect(kinds == ["ChangelogCareTimes", "ChangelogNextFeed", "ChangelogQuickLog"])
+  }
+}
+
+extension CareShortcutsTests {
+  @Test func activeDemoRefusesReadsWritesAndStaleWidgetActions() async throws {
+    let probe = SnapshotProbe()
+    try await Self.withEnvironment(publisher: probe.publisher()) { env, url in
+      try await env.journal.append(CareEvent(kind: .bottle(amount: nil)))
+      let before = try Data(contentsOf: url)
+      let session = try await env.modeStore.beginEntry(wasSignedIn: false)
+      try await env.modeStore.seed(session.id)
+      try await env.modeStore.activate(session.id)
+      let demoAccess = try await env.modeStore.access()
+      let demoBefore = try await env.modeStore.withJournal(demoAccess) { try $0.load() }
+
+      let refusal = ShortcutEnvironment.demoReply
+      #expect(await LastFeedIntent().reply(env: env) == refusal)
+      #expect(await StartNursingIntent().reply(env: env) == refusal)
+      #expect(await StopNursingIntent().reply(env: env) == refusal)
+      #expect(await LogPumpIntent().reply(env: env) == refusal)
+      let bottle = await #expect(throws: CareIntentError.self) {
+        try await LogBottleIntent().reply(env: env)
+      }
+      #expect(bottle?.message == refusal)
+      let widget = await #expect(throws: CareIntentError.self) {
+        try await QuickLogIntent(action: .wet).save(env: env) { .real }
+      }
+      #expect(widget?.message == refusal)
+      #expect(try Data(contentsOf: url) == before)
+      let demoAfter = try await env.modeStore.withJournal(demoAccess) { try $0.load() }
+      #expect(demoAfter == demoBefore)
+      #expect(probe.calls.isEmpty)
+    }
+  }
+
+  @Test func timerChoiceCannotSaveAfterDemoRoundTrip() async throws {
+    try await Self.withEnvironment { env, url in
+      try await env.journal.append(CareEvent(kind: .nursingStart(side: nil)))
+      try await env.journal.append(CareEvent(kind: .pumpStart))
+      let before = try Data(contentsOf: url)
+
+      let reply = try await StopTimerIntent().reply(env: env) {
+        let session = try await env.modeStore.beginEntry(wasSignedIn: false)
+        try await env.modeStore.seed(session.id)
+        try await env.modeStore.activate(session.id)
+        try await env.modeStore.beginExit(session.id)
+        try await env.modeStore.eraseWorkspace(session.id)
+        try await env.modeStore.finishCleanup(session.id)
+        return .both
+      }
+      #expect(reply == ShortcutEnvironment.demoReply)
+      #expect(try Data(contentsOf: url) == before)
+    }
+  }
+
+  @Test func unreadableModeRecordRefusesLastFeedAndLogging() async throws {
+    try await Self.withEnvironment { env, url in
+      let directory = url.deletingLastPathComponent().appending(path: "DemoMode")
+      try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+      try Data("invalid".utf8).write(to: directory.appending(path: "state.json"))
+      #expect(await LastFeedIntent().reply(env: env) == ShortcutEnvironment.demoReply)
+      #expect(await StartPumpingIntent().reply(env: env) == ShortcutEnvironment.demoReply)
+      #expect(!FileManager.default.fileExists(atPath: url.path))
+    }
   }
 }
