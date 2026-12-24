@@ -34,7 +34,9 @@ beside the journal as a protected copy for 7 days, then delete it
 [Recorded choice A on #234](https://github.com/changelog-app/changelog/issues/234#issuecomment-7732021160):
 manual restore may rewrite the journal to merge missing events by ID. Verify a
 protected sibling file before replacing the journal atomically. Keep every
-existing complete record. Normal logging still appends.
+existing complete record. Restore keeps overlapping sessions and holds follow-ups
+whose targets are absent from both histories. Refuse follow-ups that target a
+record found only on the destination. Normal logging still appends.
 
 Sync each append to disk and read it back before confirming a save. Replay
 complete lines on launch; discard an incomplete final line before the next
@@ -128,8 +130,9 @@ Keep a protected copy of the original journal for seven days. If conversion woul
 keep the original quantity. Choice B replaces the no-rewrite default in
 [plan item 3](https://github.com/changelog-app/changelog/issues/377#issuecomment-7804976320).
 It does not authorize conversion on journal reads, export, restore or sync.
-Those operations keep the stored form, including mixed units. Only Huckleberry
-reimport compares legacy pounds with imported grams by exact conversion.
+Those operations keep the stored form, including mixed units. Restore compares
+shared growth records in canonical units without rewriting either payload.
+Huckleberry reimport compares legacy pounds with imported grams by exact conversion.
 See the [pre-grams reader check](../backup-format.md#downgrade-check) for downgrade limits.
 
 Notes and measurements use Timeline corrections and the same deletion policy:
@@ -145,6 +148,9 @@ decoded CSV fields and record role so a second import cannot restore a hidden
 entry or overwrite an edit. Interpret timestamps in the device time zone:
 take the earlier occurrence of a repeated minute; reject nonexistent minutes.
 Verify all new records together before installing the updated journal.
+Restore keeps the local clock for matching Huckleberry records. If an added
+legacy correction has no explicit observations, keep the earlier clock on
+matching imported records for that entry so the correction can see the feed's stop.
 
 ## Siri and Shortcuts
 [Recorded choice A](https://github.com/changelog-app/changelog/issues/235#issuecomment-7732019657):

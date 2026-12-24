@@ -51,7 +51,7 @@ struct JournalRestoreTests {
     }
   }
 
-  @Test func conflictingIDsAndMergedTransitionsRejectWholeBatch() async throws {
+  @Test func invalidRecordsRejectWholeBatch() async throws {
     try await withJournalFile { url in
       let journal = Journal(url: url)
       let start = event(1, .nursingStart(side: .left))
@@ -60,17 +60,19 @@ struct JournalRestoreTests {
       try await journal.append(stop)
       let bytes = try Data(contentsOf: url)
       let extra = event(0, .diaper(.mixed))
-      let overlap = event(2, .nursingStart(side: .right))
       let collision = CareEvent(id: stop.id, date: stop.date, kind: .diaper(.wet))
       let correctionID = UUID()
       let recursive = CareEvent(
         id: correctionID, date: extra.date,
         kind: .correction(entryID: extra.id, replacement: nil, observed: [extra.id, correctionID]))
       for batch in [
-        [extra, extra], [extra, collision], [extra, overlap], [extra, recursive],
+        [extra, extra], [extra, collision], [extra, recursive],
         [start.stamped(.init(wall: 0, counter: 1))],
         [extra, event(6, .pumpStop(startID: start.id))],
-        [extra, event(6, .correction(entryID: UUID(), replacement: nil))],
+        [
+          extra,
+          event(6, .pumpAmount(stopID: UUID(), amount: .init(value: -1, unit: .milliliters))),
+        ],
         [extra, event(6, .pump(amount: nil, duration: .greatestFiniteMagnitude))],
         [extra, event(6, .bottle(amount: Volume(value: -1, unit: .milliliters)))],
       ] {
@@ -195,6 +197,14 @@ extension JournalRestoreTests {
           try await second.restore([tampered] + backup.dropFirst())
         }
         #expect(try Data(contentsOf: destination) == original)
+        let shiftedInput = try HuckleberryCSV.parse(
+          Data(csv.utf8), timeZone: #require(TimeZone(secondsFromGMT: 3600)))
+        let shifted = try #require(shiftedInput.entries.first?.events.first)
+        #expect(shifted.id == root.id && shifted.date != root.date)
+        await #expect(throws: JournalError.restoreConflict) {
+          try await second.restore([shifted])
+        }
+        #expect(try Data(contentsOf: destination) == original)
         #expect(try await second.restore(backup) == 1)
         #expect(try await second.restore(backup) == 0)
         let restored = try await second.load()
@@ -217,15 +227,13 @@ extension JournalRestoreTests {
     }
   }
 
-  @Test func exportWaitsForHeldSyncTarget() async throws {
+  @Test func exportAndRestoreHeldSyncTarget() async throws {
     let start = event(1, .nursingStart(side: .left))
     let stop = event(2, .nursingStop(startID: start.id))
     try await withJournalFile { source in
       let journal = Journal(url: source)
       #expect(try await journal.merge(syncLines([stop])).appended == 1)
-      await #expect(throws: JournalError.unsupportedHistory) {
-        try await journal.eventsForBackup()
-      }
+      try await assertRoundTrip(journal)
       #expect(try await journal.merge(syncLines([start])).appended == 1)
       try await assertRoundTrip(journal)
     }
@@ -276,6 +284,7 @@ extension JournalRestoreTests {
       let result = try await restored.load()
       #expect(result.elementsEqual(original, by: CareEvent.sameRecord))
       #expect(Timeline(events: result).entries == Timeline(events: original).entries)
+      #expect(Timeline(events: result).heldCount == Timeline(events: original).heldCount)
     }
   }
 

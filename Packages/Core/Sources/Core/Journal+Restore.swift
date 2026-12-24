@@ -26,7 +26,7 @@ extension Journal {
       ".\(url.lastPathComponent).restore-stage")
   }
 
-  /// Merge complete histories without rewriting existing records.
+  /// Merge histories, preserving existing records except for legacy import clocks.
   @discardableResult
   public func restore(_ events: [CareEvent]) throws -> Int {
     // Imported backups may contain real entries; practice sync accepts synthetic data only.
@@ -40,17 +40,12 @@ extension Journal {
 
     let history = try Self.replay(bytes)
     guard history.skipped == 0 else { throw JournalError.unsupportedHistory }
-    // A backup must stand on its own. Local entries cannot supply missing correction or stop targets.
-    try Self.validateBackupHistory(events)
-    var merged = try Self.merge(history.events, events)
+    let forbiddenTargets = Set(history.events.map(\.id)).subtracting(events.map(\.id))
+    try Self.validateBackupHistory(events, forbiddenTargets: forbiddenTargets)
+    let local = try Self.reconcileSharedRecords(history.events, events)
+    var merged = Self.merge(local, events)
     let inserted = merged.count - history.events.count
     guard inserted > 0 else { return 0 }
-    if !history.events.isEmpty {
-      let local = Set(history.events.map(\.id))
-      let incoming = Set(events.map(\.id))
-      try Self.validateRestoreMerge(
-        merged, localOnly: local.subtracting(incoming), incomingOnly: incoming.subtracting(local))
-    }
 
     // A v1 combined stop represents two events with one indivisible line.
     var originalLines: [UUID: Range<Int>] = [:]
@@ -65,7 +60,10 @@ extension Journal {
       return originalLines[merged[index - 1].id]?.upperBound != range.lowerBound
     }
     if splitsLegacyLine {
-      merged = history.events + events.filter { originalLines[$0.id] == nil }
+      merged = local + events.filter { originalLines[$0.id] == nil }
+    }
+    for (old, updated) in zip(history.events, local) where old.hlc != updated.hlc {
+      originalLines.removeValue(forKey: old.id)
     }
 
     let encoder = JSONEncoder()
@@ -85,45 +83,49 @@ extension Journal {
     return inserted
   }
 
-  static func validateBackupHistory(_ events: [CareEvent]) throws {
+  private static func validateBackupHistory(
+    _ events: [CareEvent], forbiddenTargets: Set<UUID>
+  ) throws {
     var records: [UUID: CareEvent] = [:]
     for event in events {
       guard records.updateValue(event, forKey: event.id) == nil, hasSafePayload(event) else {
         throw JournalError.restoreConflict
       }
     }
+    func target(_ id: UUID) throws -> CareEvent.Kind? {
+      guard !forbiddenTargets.contains(id) else { throw JournalError.restoreConflict }
+      return records[id]?.kind
+    }
     // Sync can deliver follow-ups before roots and concurrent writes in either order.
     // Check references and payloads, not whether each operation would be legal to append now.
     for event in events {
       switch event.kind {
       case .nursingStop(let id), .nursingSwitch(let id, _):
-        guard case .nursingStart? = records[id]?.kind else { throw JournalError.restoreConflict }
+        switch try target(id) {
+        case nil, .nursingStart?: break
+        default: throw JournalError.restoreConflict
+        }
       case .pumpStop(let id):
-        guard records[id]?.kind == .pumpStart else { throw JournalError.restoreConflict }
+        switch try target(id) {
+        case nil, .pumpStart?: break
+        default: throw JournalError.restoreConflict
+        }
       case .pumpAmount(let id, _):
-        switch records[id]?.kind {
-        case .pump?, .pumpStart?, .pumpStop?: break
+        switch try target(id) {
+        case nil, .pump?, .pumpStart?, .pumpStop?: break
         default: throw JournalError.restoreConflict
         }
       case .stopUndone(let id):
-        switch records[id]?.kind {
-        case .nursingStop?, .pumpStop?: break
+        switch try target(id) {
+        case nil, .nursingStop?, .pumpStop?: break
         default: throw JournalError.restoreConflict
         }
       case .correction(let id, let replacement, let observed):
-        guard let root = records[id], Timeline.isRoot(root.kind), !observed.contains(event.id)
-        else {
+        let kind = try target(id)
+        guard !observed.contains(event.id), kind.map(Timeline.isRoot) != false else {
           throw JournalError.restoreConflict
         }
-        if let replacement {
-          guard
-            CorrectionValidator.replacementIssue(
-              replacement, replacing: Timeline.rootValue(root), restoring: true) == nil
-          else { throw JournalError.restoreConflict }
-          if let end = CorrectionValidator.interval(replacement)?.end, end < replacement.date {
-            throw JournalError.restoreConflict
-          }
-        }
+        if let replacement { try validateBackupReplacement(replacement, root: records[id]) }
       case .growth(let measurement):
         guard measurement.isValidForRestore else { throw JournalError.restoreConflict }
       case .note(let text):
@@ -133,32 +135,17 @@ extension Journal {
     }
   }
 
-  private static func validateRestoreMerge(
-    _ events: [CareEvent], localOnly: Set<UUID>, incomingOnly: Set<UUID>
-  ) throws {
-    guard !localOnly.isEmpty, !incomingOnly.isEmpty else { return }
-    let entries = Timeline(events: events).entries
-    // Keep overlaps already present on either phone. Do not create one between unrelated roots.
-    for kind in [CorrectionError.overlapsNursing, .overlapsPump] {
-      func spans(_ ids: Set<UUID>) -> [CorrectionValidator.SessionInterval] {
-        entries.compactMap { entry in
-          guard ids.contains(entry.id), let span = CorrectionValidator.interval(entry.value),
-            span.conflict == kind, span.start != span.end
-          else { return nil }
-          return span
-        }.sorted { $0.start < $1.start }
-      }
-      let local = spans(localOnly)
-      let incoming = spans(incomingOnly)
-      var index = 0
-      for span in incoming {
-        while index < local.count, let end = local[index].end, end <= span.start {
-          index += 1
-        }
-        if index < local.count, span.overlaps(local[index]) {
-          throw JournalError.restoreConflict
-        }
-      }
+  private static func validateBackupReplacement(_ replacement: Entry, root: CareEvent?) throws {
+    if let root {
+      let issue = CorrectionValidator.replacementIssue(
+        replacement, replacing: Timeline.rootValue(root), restoring: true)
+      if issue != nil { throw JournalError.restoreConflict }
+    }
+    if case .growth(_, let measurement) = replacement, !measurement.isValidForRestore {
+      throw JournalError.restoreConflict
+    }
+    if let end = CorrectionValidator.interval(replacement)?.end, end < replacement.date {
+      throw JournalError.restoreConflict
     }
   }
 
@@ -188,13 +175,38 @@ extension Journal {
     }
   }
 
-  private static func merge(_ local: [CareEvent], _ incoming: [CareEvent]) throws -> [CareEvent] {
-    var positions: [UUID: Int] = [:]
-    for (index, event) in local.enumerated() {
-      guard positions.updateValue(index, forKey: event.id) == nil else {
+  private static func reconcileSharedRecords(
+    _ local: [CareEvent], _ incoming: [CareEvent]
+  ) throws -> [CareEvent] {
+    let localIDs = Set(local.map(\.id))
+    guard localIDs.count == local.count else { throw JournalError.restoreConflict }
+    let byID = Dictionary(uniqueKeysWithValues: incoming.map { ($0.id, $0) })
+    let legacyTargets = Set(
+      incoming.compactMap { event -> UUID? in
+        guard !localIDs.contains(event.id),
+          case .correction(let target, _, let observed) = event.kind, observed.isEmpty
+        else { return nil }
+        return target
+      })
+    return try local.map { event in
+      guard let other = byID[event.id] else { return event }
+      let normalized = event.canonicalizingGrowth
+      let incomingNormalized = other.canonicalizingGrowth
+      let independentlyImported = HuckleberryID.matchesIndependentImport(
+        normalized, incomingNormalized)
+      guard CareEvent.sameRecord(normalized, incomingNormalized) || independentlyImported else {
         throw JournalError.restoreConflict
       }
+      guard independentlyImported, other.hlc < event.hlc else { return event }
+      let root: UUID
+      if case .nursingStop(let target) = event.kind { root = target } else { root = event.id }
+      // Legacy corrections infer observations from clock order, including an imported feed's stop.
+      return legacyTargets.contains(root) ? event.stamped(other.hlc) : event
     }
+  }
+
+  private static func merge(_ local: [CareEvent], _ incoming: [CareEvent]) -> [CareEvent] {
+    let positions = Dictionary(uniqueKeysWithValues: local.enumerated().map { ($1.id, $0) })
 
     // Shared events anchor both histories. Between anchors, merge by time, keeping local ties.
     var result: [CareEvent] = []
@@ -215,15 +227,9 @@ extension Journal {
       }
     }
 
-    var seen = Set<UUID>()
     var anchors: [(local: Int, imported: Int)] = []
     for (index, event) in incoming.enumerated() {
-      guard seen.insert(event.id).inserted else { throw JournalError.restoreConflict }
       guard let anchor = positions[event.id] else { continue }
-      guard
-        CareEvent.sameRecord(local[anchor], event)
-          || HuckleberryID.matchesIndependentImport(local[anchor], event)
-      else { throw JournalError.restoreConflict }
       anchors.append((anchor, index))
     }
     guard anchors.count < incoming.count else { return local }

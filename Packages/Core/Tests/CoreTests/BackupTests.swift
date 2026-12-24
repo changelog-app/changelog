@@ -104,7 +104,10 @@ struct BackupTests {
       #expect(try await journal.restore(old.events) == 0)
 
       let before = try Data(contentsOf: url)
-      for weight in [#""grams","value":4200"#, #""kilograms","value":4.200000000000001"#] {
+      let inGrams = legacy.replacingOccurrences(
+        of: #""kilograms","value":4.2"#, with: #""grams","value":4200"#)
+      #expect(try await journal.restore(Backup.decode(Data(inGrams.utf8)).events) == 0)
+      for weight in [#""grams","value":4201"#, #""kilograms","value":4.200000000000001"#] {
         let different = legacy.replacingOccurrences(of: #""kilograms","value":4.2"#, with: weight)
         await #expect(throws: JournalError.restoreConflict) {
           try await journal.restore(Backup.decode(Data(different.utf8)).events)
