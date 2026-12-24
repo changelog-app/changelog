@@ -3,6 +3,14 @@ import Foundation
 import Observation
 import Testing
 
+private func holdJournal(
+  _ journal: isolated Journal, until release: DispatchSemaphore,
+  started: CheckedContinuation<Void, Never>
+) {
+  started.resume()
+  #expect(release.wait(timeout: .now() + 10) == .success)
+}
+
 @MainActor
 @Suite(.serialized)
 struct WidgetPreferenceTests {
@@ -34,7 +42,7 @@ struct WidgetPreferenceTests {
 
       let release = DispatchSemaphore(value: 0)
       await withCheckedContinuation { started in
-        Task { await Self.holdJournal(journal, until: release, started: started) }
+        Task { await holdJournal(journal, until: release, started: started) }
       }
       let work = Task {
         switch operation {
@@ -69,14 +77,6 @@ struct WidgetPreferenceTests {
         changed.resume()
       }
     }
-  }
-
-  private nonisolated static func holdJournal(
-    _ journal: isolated Journal, until release: DispatchSemaphore,
-    started: CheckedContinuation<Void, Never>
-  ) {
-    started.resume()
-    #expect(release.wait(timeout: .now() + 10) == .success)
   }
 
   @Test func failedRefreshCannotRepublishAProjectionClearedByErase() async {
