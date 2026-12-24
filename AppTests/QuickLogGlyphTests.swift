@@ -39,33 +39,40 @@ struct QuickLogGlyphTests {
 
   @MainActor
   private struct GlyphInk {
+    private static let width = 24
+    private static let bytesPerPixel = 4
     let pixels: [UInt8]
 
     init(_ image: UIImage?) throws {
       let image = try #require(image)
-      let size = CGSize(width: 24, height: 24)
+      let size = CGSize(width: Self.width, height: Self.width)
       let format = UIGraphicsImageRendererFormat()
       format.scale = 1
       let bitmap = UIGraphicsImageRenderer(size: size, format: format).image { _ in
         image.withRenderingMode(.alwaysOriginal).draw(in: CGRect(origin: .zero, size: size))
       }
       let raster = try #require(bitmap.cgImage)
+      let bitmapInfo =
+        CGBitmapInfo.byteOrder32Big.rawValue | CGImageAlphaInfo.premultipliedLast.rawValue
       let context = try #require(
         CGContext(
-          data: nil, width: 24, height: 24, bitsPerComponent: 8, bytesPerRow: 24, space: nil,
-          bitmapInfo: CGImageAlphaInfo.alphaOnly.rawValue))
+          data: nil, width: Self.width, height: Self.width, bitsPerComponent: 8,
+          bytesPerRow: Self.width * Self.bytesPerPixel, space: CGColorSpaceCreateDeviceRGB(),
+          bitmapInfo: bitmapInfo))
       context.draw(raster, in: CGRect(origin: .zero, size: size))
       let data = try #require(context.data)
       let start = data.assumingMemoryBound(to: UInt8.self)
-      pixels = Array(UnsafeBufferPointer(start: start, count: 576))
+      pixels = Array(UnsafeBufferPointer(start: start, count: context.bytesPerRow * context.height))
     }
 
     var diameter: Int {
-      let columns = (0..<24).filter { filled($0, 12) }
+      let columns = (0..<Self.width).filter { filled($0, 12) }
       guard let first = columns.first, let last = columns.last else { return 0 }
       return last - first + 1
     }
 
-    func filled(_ col: Int, _ row: Int) -> Bool { pixels[row * 24 + col] > 127 }
+    func filled(_ col: Int, _ row: Int) -> Bool {
+      pixels[(row * Self.width + col) * Self.bytesPerPixel + 3] > 127
+    }
   }
 }
