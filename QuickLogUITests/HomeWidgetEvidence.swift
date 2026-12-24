@@ -121,20 +121,13 @@ extension XCTestCase {
     _ = XCTWaiter.wait(for: [XCTestExpectation(description: "redraw")], timeout: 2)
   }
 
-  func selectWidgetVolume(_ unit: String, in app: XCUIApplication) {
-    tapWhenEnabled(app.buttons["settings"])
-    let option = app.buttons[unit]
-    let scroll = app.scrollViews["settingsScroll"]
-    for _ in 0..<4 where !option.isHittable { scroll.swipeUp() }
-    tapWhenEnabled(option)
-    XCTAssertTrue(option.isSelected)
-    tapWhenEnabled(app.buttons["settingsDone"])
-  }
-
-  func captureWidgetUnitChange(in app: XCUIApplication, on springboard: XCUIApplication) throws {
+  func captureWidgetUnitChange(
+    in app: XCUIApplication, on springboard: XCUIApplication,
+    selectVolume: (String, XCUIApplication) -> Void
+  ) throws {
     let page = try homeWidgetPage(on: springboard)
     app.activate()
-    selectWidgetVolume("Fluid ounces", in: app)
+    selectVolume("Fluid ounces", app)
     XCUIDevice.shared.press(.home)
     try showHomeWidgetPage(page, on: springboard)
     for mode in ["light", "dark"] {
@@ -149,7 +142,7 @@ extension XCTestCase {
     }
     XCUIDevice.shared.appearance = .light
     app.activate()
-    selectWidgetVolume("Milliliters", in: app)
+    selectVolume("Milliliters", app)
     XCUIDevice.shared.press(.home)
   }
 
