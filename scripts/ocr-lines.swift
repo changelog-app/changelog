@@ -12,6 +12,14 @@ enum LockProof {
       let image = CGImageSourceCreateImageAtIndex(source, 0, nil)
     else { exit(2) }
     let lines = try TimerReading.read(image, island: false)
+    // iOS asks once, "Allow Live Activities from Changelog?", and stacks the cards until then. Run 51533126638:
+    // the accessibility tree had no Allow button, so tap it by its text.
+    if lines.contains(where: { $0.text.contains("Allow Live Activities") }),
+      let allow = lines.first(where: { $0.text == "Allow" })?.center
+    {
+      print("allow", Int(allow.x * CGFloat(image.width) / 3), Int(allow.y * CGFloat(image.height) / 3))
+      return
+    }
     let nursing = TimerReading.card("Nursing", in: lines)
     let pump = TimerReading.card("Pumping", in: lines)
     // A miss names what Vision read; the capture script shows it with the miss frame.
@@ -22,6 +30,10 @@ enum LockProof {
     }
     if pump.isEmpty, lines.filter({ $0.text.contains("Stop") }).count == 1 {
       print("nursing-only")
+      // iOS may stack one app's cards: the edge of the one behind shows just below Nursing's buttons.
+      if let stop = nursing.first(where: { $0.text.contains("Stop") })?.center {
+        print("below", Int(image.width) / 6, Int(stop.y * CGFloat(image.height) / 3) + 42)
+      }
       return
     }
     guard TimerReading.valid(pump, nursing: false),

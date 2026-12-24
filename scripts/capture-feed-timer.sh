@@ -110,6 +110,7 @@ idb ui button LOCK --udid "$udid"
 for mode in light dark; do
   xcrun simctl ui "$udid" appearance "$mode"
   pump_stop=""
+  spread=""
   for _ in {1..20}; do
     sleep 1
     tree="$(idb ui describe-all --udid "$udid" --json)" || continue
@@ -126,6 +127,17 @@ for mode in light dark; do
     shot="$RUNNER_TEMP/lock-$mode.png"
     xcrun simctl io "$udid" screenshot "$shot" >/dev/null 2>&1 || continue
     result="$(read_text "$shot" 2>/dev/null)" || continue
+    if [[ "$result" =~ ^allow\ ([0-9]+)\ ([0-9]+)$ ]]; then
+      idb ui tap --udid "$udid" "${BASH_REMATCH[1]}" "${BASH_REMATCH[2]}"
+      continue
+    fi
+    # Two cards from one app can stack until tapped: tap the stack once, keep the frame from before.
+    if [[ -z "$spread" && "$result" =~ below\ ([0-9]+)\ ([0-9]+)$ ]]; then
+      spread=1
+      cp "$shot" "$out/$mode-lock-stacked.png"
+      idb ui tap --udid "$udid" "${BASH_REMATCH[1]}" "${BASH_REMATCH[2]}"
+      continue
+    fi
     [[ "$result" =~ ^[0-9]+\ [0-9]+$ ]] || continue
     pump_stop="$result"
     mv "$shot" "$out/$mode-live-lock-screen.png"
@@ -153,7 +165,7 @@ for _ in {1..15}; do
   shot="$RUNNER_TEMP/lock-after-stop.png"
   xcrun simctl io "$udid" screenshot "$shot" >/dev/null 2>&1 || continue
   result="$(read_text "$shot" 2>/dev/null)" || continue
-  if [[ "$result" == nursing-only ]]; then
+  if [[ "$result" == nursing-only* ]]; then
     mv "$shot" "$out/lock-pump-stopped.png"
     exit 0
   fi
