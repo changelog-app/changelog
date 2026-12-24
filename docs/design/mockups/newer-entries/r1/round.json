@@ -1,0 +1,28 @@
+{
+  "round": 1,
+  "changes": "Three Timeline layouts: caught up, sync off and failed catch-up. Each includes the empty Timeline at AX5, Caregivers and blocked export. Today stays unchanged pending a decision.",
+  "variants": [
+    {
+      "title": "Full-width band before the first day",
+      "images": ["band-light.png", "export-light.png", "caregivers-dark.png", "empty-ax5-dark.png"]
+    },
+    {
+      "title": "Inline note below the timer",
+      "images": ["inline-light.png", "export-light.png", "caregivers-dark.png", "empty-ax5-dark.png"]
+    },
+    {
+      "title": "Count in a leading column",
+      "images": ["count-light.png", "export-light.png", "caregivers-dark.png", "empty-ax5-dark.png"]
+    }
+  ],
+  "baseline": {
+    "run": 51586388356,
+    "sha": "94a0eb77c17a8f755916ff0cb24977a5f1831060",
+    "created_at": "2026-12-24T12:36:36Z",
+    "images": 323
+  },
+  "recommend": {
+    "variant": 1,
+    "why": "The band separates what this phone can read from what it has synced. The count stays in the sentence, so it cannot look like a daily total."
+  }
+}

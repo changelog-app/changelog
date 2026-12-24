@@ -1,0 +1,31 @@
+<!doctype html>
+<html class="light" lang="en">
+<meta charset="utf-8">
+<title>Timeline · Count beside explanation after a failed sync</title>
+<link rel="stylesheet" href="../../pebble.css">
+<link rel="stylesheet" href="../../chrome.css">
+<style>
+  body { margin: 0; width: 402px; height: 874px; color: var(--text-secondary); font: 500 15px/20px var(--font-rounded); }
+  .insert { position: absolute; top: 116px; width: 100%; background: var(--background); }
+  .sync { display: flex; align-items: center; gap: 8px; min-height: 44px; padding: 0 16px; }
+  .sync::before { content: "!"; border: 1.5px solid; border-radius: 50%; width: 14px; text-align: center; font: 600 12px/14px var(--font-rounded); }
+  section { display: flex; gap: 16px; align-items: center; padding: 8px 24px 0; }
+  b { color: var(--timer); font: 700 54px/60px var(--font-rounded); }
+  strong { display: block; color: var(--text-primary); margin-bottom: 4px; font: 600 17px/22px var(--font-rounded); }
+  .records { position: relative; height: 602px; background-position-y: -154px; }
+</style>
+<body>
+<div class="phone" style="--real: url(baseline/timeline-light-practice.png)">
+  <div class="real-full"></div>
+  <div class="insert">
+    <div class="sync">Couldn't check for updates. Tap to retry.</div>
+    <section>
+      <b>2</b>
+      <div><strong>entries need a newer version of Changelog.</strong>Update the app to see everything.</div>
+    </section>
+    <div class="real-full records"></div>
+  </div>
+  <div class="real-tabs"></div>
+</div>
+</body>
+</html>
