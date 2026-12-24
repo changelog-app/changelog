@@ -353,27 +353,28 @@ def converse(repo, idea, task, pr, entries, actions):
         return
     k, _, _, count, round_comment = posted[-1]
     done = approval(entries, n)
-    current = bool(done) and done[0] == k and APPROVED in labels(idea)
+    floor, sent = max(((int(m[1]), c["created_at"]) for c in comments(repo, pr["number"]) if is_owner(c.get("user") or {})
+                       for m in re.finditer(rf"<!-- factory-design-feedback:v1:{n}:([1-9]\d*) -->", c["body"])), default=(0, ""))
+    current = done and done[0] == k and APPROVED in labels(idea) and receipts(entries, n)[-1][0] > floor
     if current and done[2][0] != "j":
-        final(repo, n, pr, done, actions)
-        return
-    pr_entries = comments(repo, pr["number"])
-    relayed = [int(m[1]) for c in pr_entries if is_owner(c.get("user") or {})
-               for m in re.finditer(rf"<!-- factory-design-feedback:v1:{n}:([1-9]\d*) -->", c["body"])]
-    floor = max(relayed, default=0)
-    since = task["created_at"]
+        return final(repo, n, pr, done, actions)
+    redraw = floor > round_comment["id"] and not marked((c for c in entries if bot(c) and c["id"] > floor), OWNER_ASK.format(n, k))
+    first = f"You asked for a change after round {k}, so round {k + 1} comes first.\n\n<!-- factory-design-note:v1:"
     sources = {source for *_, source in receipts(entries, n)}
     feedback = []
     for c in sorted(entries, key=lambda c: c["id"]):
-        if (not is_owner(c.get("user") or {}) or c["id"] <= floor or c["created_at"] < since
+        if (not is_owner(c.get("user") or {}) or c["id"] <= floor or c["created_at"] < task["created_at"]
                 or test_result(c["body"])):  # A device check result is never design feedback.
             continue
         ok, variant = approve_text(c["body"])
         if not ok:
             feedback.append(c["id"])
             continue
-        if (c["created_at"] < round_comment["created_at"] or f"c{c['id']}" in sources
+        if (c["id"] <= round_comment["id"] or f"c{c['id']}" in sources
                 or marked(entries, f"<!-- factory-design-note:v1:{c['id']} -->")):
+            continue
+        if redraw or feedback and feedback[-1] > round_comment["id"]:
+            post(repo, n, f"{first}{c['id']} -->")
             continue
         if variant is None and count == 1:
             variant = 1
@@ -387,16 +388,23 @@ def converse(repo, idea, task, pr, entries, actions):
         return finish(repo, idea, pr, k, variant, f"c{c['id']}", actions)
     label = APPROVED in labels(idea) and owner_approved_label(repo, n, round_comment["created_at"])
     if label and f"l{label}" not in sources:
-        if count == 1:
+        if redraw or feedback and feedback[-1] > round_comment["id"]:
+            set_labels(repo, n, labels(idea), add=[ITERATING], drop=[APPROVED])
+            post(repo, n, f"{first}l{label} -->")
+        elif count == 1:
             return finish(repo, idea, pr, k, 1, f"l{label}", actions)
-        if not marked(entries, f"<!-- factory-design-note:v1:l{label} -->"):
+        elif not marked(entries, f"<!-- factory-design-note:v1:l{label} -->"):
             post(repo, n, f"Which variant should I keep? Reply `approved 2` with a number from 1 to {count}.\n\n"
                           f"<!-- factory-design-note:v1:l{label} -->")
     if feedback:
         # The owner answered: an open ask ends; a factory pick gives way and the designer renders the next round.
-        set_labels(repo, n, labels(idea), add=[ITERATING] if current else [], drop=[ASK, APPROVED] if current else [ASK])
+        set_labels(repo, n, labels(idea), add=[ITERATING], drop=[ASK, APPROVED] if current else [ASK])
         actions.append({"kind": "feedback", "pr": pr["number"], "idea": n, "round": k,
                         "comments": feedback[-FEEDBACK_MAX:]})
+    elif redraw and now() - stamp(sent) >= JUDGE_WAIT and not working(
+            api(f"repos/{repo}/issues/{pr['number']}/timeline?per_page=100", paginate=True)):
+        set_labels(repo, n, labels(idea), add=[ASK])
+        post(repo, n, f"Round {k + 1} hasn't arrived. Repeat your request or approve round {k} again.\n\n{OWNER_ASK.format(n, k)}")
     elif current:
         final(repo, n, pr, done, actions)
 
@@ -462,7 +470,7 @@ def judge(repo, idea, pr, entries, actions):
         return
     k, number, sha, count, round_comment = posted[-1]
     if (number != pr["number"] or any(r[1] == k for r in receipts(entries, n)) or marked(entries, OWNER_ASK.format(n, k))
-            or any(is_owner(c.get("user") or {}) and c["created_at"] >= round_comment["created_at"] for c in entries)):
+            or any(is_owner(c.get("user") or {}) and c["id"] > round_comment["id"] for c in entries)):
         return
     pr_entries = comments(repo, number)
     asked = [c for c in pr_entries if bot(c) and immutable(c) and c["body"] == JUDGE.format(sha)]
@@ -560,7 +568,7 @@ def publish(repo, idea, pr, entries, actions):
             actions.append({"kind": "fix", "pr": pr["number"], "sha": sha, "code": str(error)})
         return
     post(repo, n, body)
-    set_labels(repo, n, labels(idea), add=[ITERATING], drop=[NEEDED])
+    set_labels(repo, n, labels(idea), add=[ITERATING], drop=[NEEDED, APPROVED])
 
 
 COLORS = {NEEDED: "d4c5f9", ITERATING: "c5def5", APPROVED: "0e8a16", TASK: "5319e7"}

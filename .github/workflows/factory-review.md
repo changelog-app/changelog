@@ -203,7 +203,7 @@ Delivery has one line for every issue whose plan appears above. `complete`
 only when every acceptance criterion in that issue's source criteria and in
 its plan has evidence in this diff (code plus the test, screenshot or
 captured state asked for). A criterion the plan drops still counts unless an
-owner decision above removed it. `partial` when any criterion is missing;
+owner decision above removed it. Work put off for later must name an open issue, or it stays an unmet criterion. `partial` when any criterion is missing;
 `inconclusive` when you cannot tell (files NOT SHOWN, source criteria
 UNVERIFIED or truncated, evidence unavailable); `device` when the code is
 complete but a criterion needs a physical phone, real push or a deploy to
