@@ -29,11 +29,16 @@ struct CareTimeFit: Equatable {
   let showsSuffix: Bool
 
   /// `sizes` run from largest to smallest.
-  init(_ forms: [String], sizes: [CGFloat], room: CGFloat, suffixWidth: CGFloat? = nil) {
-    let spare = suffixWidth.map { room - Self.width(forms[0], sizes[0]) - Self.suffixGap - $0 }
+  init(
+    _ forms: [String], sizes: [CGFloat], room: CGFloat, suffixWidth: CGFloat? = nil,
+    boldText: Bool = false
+  ) {
+    let spare = suffixWidth.map {
+      room - Self.width(forms[0], sizes[0], boldText: boldText) - Self.suffixGap - $0
+    }
     showsSuffix = (spare ?? -1) >= 0
     for form in forms {
-      if let size = sizes.first(where: { Self.width(form, $0) <= room }) {
+      if let size = sizes.first(where: { Self.width(form, $0, boldText: boldText) <= room }) {
         (value, points) = (form, size)
         return
       }
@@ -41,13 +46,16 @@ struct CareTimeFit: Equatable {
     (value, points) = (forms[forms.count - 1], sizes[sizes.count - 1])
   }
 
-  /// Bold digits, half-size units and a half-size space, as `CareTimeValue` draws them.
-  static func width(_ value: String, _ points: CGFloat) -> CGFloat {
+  /// Bold digits, half-size units and a half-size space, as `CareTimeValue` draws them. SwiftUI draws bold as black
+  /// when Bold Text is on.
+  static func width(_ value: String, _ points: CGFloat, boldText: Bool = false) -> CGFloat {
     let small = points * Pebble.Widget.hero.unitScale
+    let weight: UIFont.Weight = boldText ? .black : .bold
     return value.reduce(0) { sum, character in
       // Tabular digits: every digit is as wide as 0.
       sum
-        + (character.isNumber ? width("0", points, .bold) : width(String(character), small, .bold))
+        + (character.isNumber
+          ? width("0", points, weight) : width(String(character), small, weight))
     }
   }
 
@@ -85,6 +93,7 @@ struct CareTimeValue: View {
   var suffix: String?
   var suffixColor = Color.secondary
   @Environment(\.dynamicTypeSize) private var typeSize
+  @Environment(\.legibilityWeight) private var legibilityWeight
 
   var body: some View {
     if let date, date <= now {
@@ -92,7 +101,10 @@ struct CareTimeValue: View {
       if forms[0] == "just now" {
         status(Text("just now"))
       } else {
-        duration(CareTimeFit(forms, sizes: sizes, room: room, suffixWidth: suffixWidth))
+        duration(
+          CareTimeFit(
+            forms, sizes: sizes, room: room, suffixWidth: suffixWidth,
+            boldText: legibilityWeight == .bold))
       }
     } else if let date {
       status(Text(date, format: .dateTime.hour().minute()))
@@ -105,7 +117,7 @@ struct CareTimeValue: View {
     suffix.map {
       let traits = UITraitCollection(preferredContentSizeCategory: .init(typeSize))
       let points = UIFont.preferredFont(forTextStyle: .footnote, compatibleWith: traits).pointSize
-      return CareTimeFit.width($0, points, .medium)
+      return CareTimeFit.width($0, points, legibilityWeight == .bold ? .bold : .medium)
     }
   }
 
@@ -122,6 +134,7 @@ struct CareTimeValue: View {
       HStack(alignment: .firstTextBaseline, spacing: CareTimeFit.suffixGap) {
         text
         Text(suffix).font(.footnote.weight(.medium)).foregroundStyle(suffixColor).lineLimit(1)
+          .minimumScaleFactor(0.5)
       }
     } else {
       text

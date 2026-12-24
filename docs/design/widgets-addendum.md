@@ -268,7 +268,7 @@ Off removes a slot. See [Quick log widget §A](quick-log-widget-addendum.md#a-wh
 | No feed or no diaper ever | Head: "Not logged" (`widgetValue`) in place of that hero | n/a |
 | Empty journal | Axis only; "No entries yet." (`widgetValue`) in place of the head row | §14 empty state |
 | Snapshot unreadable | "Unavailable", retry after 15 min (existing) | n/a |
-| Practice journal | A "Practice" capsule (`widgetCaption`, `chipFill`, 18 tall) leads the foot line; on small it replaces the diaper time | §10 practice rules |
+| Practice journal | A "Practice" capsule (`widgetCaption`, `chipFill`, 18 tall) leads the foot line; on small it takes its own line below both times | §10 practice rules |
 | Over 12 h since the last feed | The feed mark is off the line; the head keeps the time, in whole hours if needed | n/a |
 | Redacted (privacy) | Home Screen and StandBy: `.privacySensitive()` on all care content: the hero, details, marks and bar hide; the axis stays. Lock Screen families show times while locked ([Lock Screen addendum](lock-screen-addendum.md) §8) | n/a |
 | StandBy | Times only: fixed feed glyph, plain-dot marks (section 5) | n/a |

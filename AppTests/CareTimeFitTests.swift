@@ -58,8 +58,23 @@ struct CareTimeFitTests {
     arguments: ["12h 59m", "2h 21m", "12h", "45m", "0m"],
     [13.26, 14.82, 19, 23, 26, 31] as [CGFloat])
   func measuredWidthMatchesWhatSwiftUIDraws(value: String, points: CGFloat) {
-    let drawn = UIHostingController(rootView: CareTimeValue.text(value, points).monospacedDigit())
-      .sizeThatFits(in: CGSize(width: 1_000, height: 100)).width
-    #expect(abs(drawn - CareTimeFit.width(value, points)) <= 0.5)
+    for boldText in [false, true] {
+      let text = CareTimeValue.text(value, points).monospacedDigit()
+        .environment(\.legibilityWeight, boldText ? .bold : .regular)
+      let drawn = UIHostingController(rootView: text)
+        .sizeThatFits(in: CGSize(width: 1_000, height: 100)).width
+      #expect(
+        abs(drawn - CareTimeFit.width(value, points, boldText: boldText)) <= 0.5, "\(boldText)")
+    }
+  }
+
+  @Test func boldTextKeepsLockScreenMinutes() {
+    for width in [140, 147] as [CGFloat] {
+      for size in [19, 23] as [CGFloat] {
+        let fit = CareTimeFit(
+          Self.widest, sizes: Self.lock(size), room: width / 2 - 22, boldText: true)
+        #expect(fit.value == "8h 58m", "\(width) pt, \(size) pt digits")
+      }
+    }
   }
 }

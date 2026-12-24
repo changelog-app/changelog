@@ -108,9 +108,13 @@ extension XCTestCase {
           image, in: value, expected: expected, probe: "\(id) column \(column)")
         if column == 0 { widths[id] = width }
       }
-      if id == "hours" || id == "swapped" || id == "hours-xx" {
-        let label = id == "swapped" ? "Last diaper" : "Last feed"
-        XCTAssertTrue(face.label.contains("\(label), 12 hours 59 minutes ago."), face.label)
+      // Speech keeps full minutes, whatever the face shows.
+      let spoken = [
+        "12h": "12 hours 59", "12h59m": "12 hours 59", "8h58m": "8 hours 58", "45m": "45",
+      ]
+      for (lead, shown) in [("Last feed", feed), ("Last diaper", diaper)] {
+        guard let time = spoken[shown[0]] else { continue }
+        XCTAssertTrue(face.label.contains("\(lead), \(time) minutes ago."), "\(id): \(face.label)")
       }
     }
     XCTAssertGreaterThan(try XCTUnwrap(widths["full"]), try XCTUnwrap(widths["scaled"]))
