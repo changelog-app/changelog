@@ -284,8 +284,11 @@ Critics ([ADR 0015](decisions/0015-adversarial-review.md)) are quality gates,
 not security gates. Build critic reads untrusted diff and plan as data; no
 GitHub tools, bash or network; output = one comment on the bound PR, threat
 detection then route verifies format or deletes it. Fix nudge links the
-verdict, never copies its text into the owner-PAT comment. Fail open after 30
-min, so a broken critic cannot block or deadlock the queue.
+verdict, never copies its text into the owner-PAT comment. Two failed reviews
+→ most PRs proceed, so a broken critic cannot block the queue. PRs touching
+sync, server, restore, consent, workflows or factory code never fail open:
+clean verdict on the final version, or held (owner 2026-12-24). Rules and path
+lists come from main; the PR's own copy is diff data.
 
 [Owner's queue decision](https://github.com/changelog-app/changelog/issues/143):
 `ci-core` and `ci-ios` required, no bypass; GitHub tests merge groups

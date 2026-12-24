@@ -408,16 +408,21 @@ pass. Archive: `is:issue is:closed label:shelved`; weekly digest counts it.
 Adversarial review ([ADR 0015](decisions/0015-adversarial-review.md)): Opus
 planner calls inline Astra `plan-critic` once, folds must-fix, publishes one
 plan with a `Critic (plan-critic):` line (missing → `factory:critic-skipped`,
-plan still publishes). Build: admission dispatches `factory-review` (Sonnet)
-once per managed PR when finished, and per local idea PR
-(allowlisted human, no Copilot, `Fixes #N` of one open `plan:posted` idea)
-when ready (coordinator 2026-12-16: local idea PRs get the build critic),
-beside CI, not after green (retro 2026-12-17). Repair holds a must-fix ≤45 min
+plan still publishes). Build: admission dispatches `factory-review` (Sonnet) for every PR people or Copilot open (owner
+2026-12-24; not Dependabot or model pins, own proof): Copilot PR when finished, local PR when ready, beside CI, not after
+green (retro 2026-12-17). No linked plan → judged against its description and `AGENTS.md`, `Delivery: - none`. Workflow,
+prompt, scripts, path lists and `AGENTS.md` come from main, never the PR. Only docs (not ADRs, sync-design, THREAT-MODEL)
+and no linked idea → no verdict. Repair holds a must-fix ≤45 min
 for this head's ci-core (owner 2026-12-18: not the iOS shards) and folds a red ci-core into that round; a red
 nudge waits ≤30 min for a pending verdict. Green head → admission links its screenshots;
-must-fix → one `@copilot` round via repair, or the local author's next head; run ends without usable verdict → admit at once, no
-verdict in 30 min → admit; both + `factory:critic-skipped`. Diff over 150 KB
+must-fix → one `@copilot` round via repair, or the local author's next head. No usable verdict (declined, malformed, none
+in 30 min) → same request once more, then admit + `factory:critic-skipped`. Diff over 150 KB
 → verdict still counts, PR flagged `factory:critic-partial`.
+Sensitive PR (`review.SENSITIVE`: sync, server, restore, consent, workflows, factory code; unknown file list too; one PR
+note): only a clean verdict on its final version admits. A clean merge of main or a docs-only push keeps it. Max three
+verdicts, counted from the note; the second and third wait for green CI; Copilot gets a round per must-fix head. Three
+without a clean one, two failed reviews in a row, or a sensitive file the 150 KB can't show → `review_hold`: PR note +
+`factory:parked` (frees the seat). No push or person lifts it; way out = new, smaller PR.
 After verdict verification, the route job posts a separate comment with the
 bound PR head's `quick-log-screenshots` and `quick-log-screenshots-screens`
 artifact URLs when available.

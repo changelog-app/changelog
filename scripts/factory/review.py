@@ -1,6 +1,9 @@
-"""Build critic (owner decision 2026-12-14): one cross-family review per Copilot PR, fail open, one fix round."""
+"""Build critic (owner decision 2026-12-14; owner 2026-12-24: every PR). Its workflow, prompt, this file and the path lists
+below all run from main, never from the PR. Most PRs: one review, one fix round, fail open. Sensitive PRs: a clean verdict
+on the final version, at most MAX_VERDICTS, held otherwise (admission.review_gate)."""
 
-from datetime import timedelta
+from datetime import datetime, timedelta, timezone
+import fnmatch
 import io
 import json
 import os
@@ -20,8 +23,20 @@ WORKFLOW = "actions/workflows/factory-review.lock.yml"
 WAIT = timedelta(minutes=30)
 SKIPPED = "factory:critic-skipped"
 REQUEST = "<!-- factory-review-requested:v1:{} -->"
-# Route posts this when the run ends without a usable verdict: admission fails open now, not after WAIT (#223).
-FAILED = re.compile(r"<!-- factory-review-failed:v1:[a-f0-9]{40} -->\Z")
+REQUESTED = re.compile(r"<!-- factory-review-requested:v1:([a-f0-9]{40}) -->")
+MAX_VERDICTS = 3
+STRICT = "<!-- factory-review-strict:v1 -->"
+HELD = re.compile(r"<!-- factory-review-hold:v1:[a-f0-9]{40}:(?:verdicts|failed|size) -->\Z")
+# Sync, server, restore, consent, workflows and factory code (owner 2026-12-24). Lowercased fnmatch, `*` crosses folders.
+APP_CODE = ("app/", "shared/", "widgets/", "packages/", "apptests/", "quickloguitests/")
+SENSITIVE = (".github/*", "scripts/*", "tests/*", "supabase/*", "agents.md", "*/sync/*", "*.entitlements", "*.xcprivacy",
+             *(f"{root}*{word}*.swift" for root in APP_CODE for word in (
+                 "sync", "sharing", "membership", "invite", "account", "consent", "backup", "restore", "caregiverflow")))
+PLAIN_PATH = re.compile(r"[\w./+-]{1,200}")
+CAPTURE_LISTS = ("scripts/screenshot-sets/*",)  # Every UI PR edits these: which screens to capture, no factory code.
+BINDING_DOCS = ("docs/decisions/*", "docs/sync-design.md", "docs/threat-model.md")
+# Route posts this when the run ends without a usable verdict: admission acts now, not after WAIT (#223).
+FAILED = re.compile(r"<!-- factory-review-failed:v1:([a-f0-9]{40}) -->\Z")
 FIX = "<!-- factory-review-fix:v1:"
 # gh-aw strips HTML comments from agent output and appends a footer: the verdict is a visible, line-anchored line.
 VERDICT = re.compile(r"(?m)^Verdict: (clean|must-fix)$")
@@ -45,12 +60,13 @@ def bot(c):
     return (c.get("user") or {}).get("id") == BOT_ID and c["created_at"] == c["updated_at"]
 
 
-DELIVERY = re.compile(r"\nDelivery:\n+((?:- #[1-9]\d*: (?:complete|partial|inconclusive|device)[ \t]*(?:\n|$))+)")
+DELIVERY = re.compile(r"\nDelivery:\n+((?:- #[1-9]\d*: (?:complete|partial|inconclusive|device)[ \t]*(?:\n|$))+|- none[ \t]*(?:\n|$))")
 
 
 def delivery(body):
     """{issue: complete|partial|inconclusive|device} from a verdict's Delivery section (coordinator 2026-12-23: closure
-    needs evidence per criterion), else None: no section, or one issue given two different states."""
+    needs evidence per criterion), {} for `- none` (no plan linked), else None: no section, or one issue given two
+    different states."""
     section = DELIVERY.search(body or "")
     if not section:
         return None
@@ -77,37 +93,64 @@ def verdict(c):
     return (head[1], found[0]) if len(found) == 1 else None
 
 
-def state(comments):
-    """(none|pending|failed|clean|must_fix|fixed, requested time). One review per PR; a fix round ends it."""
-    if any(is_owner(c.get("user") or {}) and FIX in c["body"] for c in comments):
-        return "fixed", None
-    verdicts = [v[1] for c in comments if (v := verdict(c))]
-    if verdicts:
-        return ("must_fix" if verdicts[-1] == "must-fix" else "clean"), None
-    if any(bot(c) and FAILED.search(c["body"]) for c in comments):
-        return "failed", None
-    asked = [timestamp(c["created_at"]) for c in comments
-             if bot(c) and re.fullmatch(r"<!-- factory-review-requested:v1:[a-f0-9]{40} -->", c["body"])]
-    return ("pending", min(asked)) if asked else ("none", None)
+def rounds(comments):
+    """[[head, outcome]] per critic request, oldest first: clean, must-fix, failed (declined, malformed, none posted),
+    pending, or late: no answer within WAIT."""
+    found, now = [], datetime.now(timezone.utc)
+    for c in comments:
+        if not bot(c):
+            continue
+        if asked := REQUESTED.fullmatch(c["body"]):
+            fresh = now - timestamp(c["created_at"]) < WAIT
+            found.append([asked[1], "pending" if fresh else "late"])
+            continue
+        gave_up = FAILED.search(c["body"])
+        head, outcome = (gave_up[1], "failed") if gave_up else verdict(c) or (None, None)
+        if head:
+            open_ = [r for r in found if r[0] == head and r[1] in ("pending", "late")]
+            if open_:
+                open_[-1][1] = outcome
+            else:
+                found.append([head, outcome])
+    return found
 
 
-def reviewed_head(comments):
-    """Head of the newest verdict, else None."""
-    heads = [v[0] for c in comments if (v := verdict(c))]
-    return heads[-1] if heads else None
+def verdicts(comments):
+    return [r for r in rounds(comments) if r[1] in ("clean", "must-fix")]
+
+
+def strict_part(comments):
+    """Comments after the note that this PR needs a clean verdict; None before it. Reviews from before it don't count."""
+    marks = [i for i, c in enumerate(comments) if bot(c) and c["body"].endswith(STRICT)]
+    return comments[marks[0] + 1:] if marks else None
+
+
+def spent(comments):
+    """A sensitive PR has used all its verdicts."""
+    since = strict_part(comments)
+    return since is not None and len(verdicts(since)) >= MAX_VERDICTS
+
+
+def listed(path, patterns):
+    return any(fnmatch.fnmatchcase(path.lower(), pattern) for pattern in patterns)
+
+
+def sensitive(path):
+    return listed(path, SENSITIVE) and not listed(path, CAPTURE_LISTS)
+
+
+def plain_docs(path):
+    """Docs that need no verdict: no rule, sync or security text."""
+    return path.startswith("docs/") and not listed(path, BINDING_DOCS)
 
 
 def requested(comments):
     """{head: first request time} for every build critic request."""
     asked = {}
     for c in comments:
-        if bot(c) and (m := re.fullmatch(r"<!-- factory-review-requested:v1:([a-f0-9]{40}) -->", c["body"])):
+        if bot(c) and (m := REQUESTED.fullmatch(c["body"])):
             asked.setdefault(m[1], timestamp(c["created_at"]))
     return asked
-
-
-def failed(comments, head):
-    return any(bot(c) and FAILED.search(c["body"]) and head in c["body"] for c in comments)
 
 
 def request(repo, n, head, write):
@@ -162,7 +205,7 @@ BATCHED = "Batched into #{}'s Copilot task (factory).\n\n<!-- factory-batch:v1:{
 
 
 CRITERIA = re.compile(r"(?ms)^### Acceptance criteria[ \t]*\n(.*?)(?=^### |\Z)")
-SOURCE_CAP = 4_000
+SOURCE_CAP, RULES_CAP = 4_000, 16_000
 
 
 def source(repo, number, rows):
@@ -308,9 +351,10 @@ def fenced(blocks):
 
 
 def diff_sections(files):
-    """(two fenced chunks, unreviewed paths): whole-file patches by rank within DIFF_CAP, each chunk < CHUNK."""
+    """(two fenced chunks, unreviewed paths): whole-file patches, sensitive first, then by rank, within DIFF_CAP, each
+    chunk < CHUNK."""
     chunks, total, unreviewed = [[]], 0, []
-    for f in sorted(files, key=lambda f: (rank(f["filename"]), f["filename"])):
+    for f in sorted(files, key=lambda f: (not sensitive(f["filename"]), rank(f["filename"]), f["filename"])):
         path = f["filename"]
         if SUMMARIZED.search(path):
             continue
@@ -351,6 +395,10 @@ def outputs(**values):
                 out.write(f"{key}={value}\n")
 
 
+def quoted(body):
+    return "\n".join("> " + line for line in body[:2_000].split("\n"))
+
+
 def collect():
     repo, n, head = os.environ["GITHUB_REPOSITORY"], int(os.environ["PR_NUMBER"]), os.environ["HEAD_SHA"]
     if n <= 0 or not SHA.fullmatch(head):
@@ -384,11 +432,19 @@ def collect():
         if receipts:
             decisions.append(prefix + receipts[-1].split("\n\n<!--", 1)[0][:2_000])
         # #631 (coordinator 2026-12-24): the owner's own unedited comments on the idea after its plan decide too.
-        decisions += [f"{prefix}Owner comment after the plan ({c['html_url']}):\n\n"
-                      + "\n".join("> " + line for line in c["body"][:2_000].split("\n")) for c in rows
+        decisions += [f"{prefix}Owner comment after the plan ({c['html_url']}):\n\n" + quoted(c["body"]) for c in rows
                       if len(plans) == 1 and is_owner(c.get("user") or {}) and c["created_at"] == c["updated_at"]
                       and c["created_at"] > plans[0]["created_at"] and not COORDINATOR.search(c["body"])]
-    plan = "\n\n".join(found) or "No linked plan found."
+    root = Path(__file__).resolve().parents[2]  # This checkout of main.
+    plan = "\n\n".join(found) or ("No linked plan found. Judge the diff against the pull request description and these "
+                                  "repository rules (AGENTS.md on main):\n\n"
+                                  + (root / "AGENTS.md").read_text(encoding="utf-8")[:RULES_CAP])
+    # Owner 2026-12-24: his chat answers posted for him, and factory calls, count on a PR without an idea too. Other
+    # comments from his account may come from the PR's own author session, so they decide nothing.
+    decisions += ["Decision on this pull request (" + c["html_url"] + "):\n\n" + quoted(c["body"]) for c in api(
+                      f"repos/{repo}/issues/{n}/comments?per_page=100", paginate=True)
+                  if (is_owner(c.get("user") or {}) or bot(c)) and c["created_at"] == c["updated_at"]
+                  and (c["body"].startswith("Decided by factory: ") or c["body"].rstrip().endswith(" (from chat)"))]
     decision = "\n\n".join(decisions) or "none"
     files = api(f"repos/{repo}/pulls/{n}/files?per_page=100", paginate=True)
     diffs, unreviewed = diff_sections(files)
@@ -409,8 +465,7 @@ def collect():
     # Coordinator 2026-12-21 (#541 built #528's sparse and long-gap states off the approved mockups).
     try:
         pairs = design_shots(repo, pr["body"])
-        paired = fidelity(pairs, screenshot_status(repo, n, head, success=False) if pairs else None, out,
-                          Path(__file__).resolve().parents[2])
+        paired = fidelity(pairs, screenshot_status(repo, n, head, success=False) if pairs else None, out, root)
     except (OSError, ValueError, KeyError, TypeError, RuntimeError, AttributeError, SystemExit,
             subprocess.SubprocessError, zipfile.BadZipFile) as error:  # Fail open like every critic input.
         print(f"::warning::Design fidelity pairs unavailable ({type(error).__name__}).")
@@ -453,9 +508,9 @@ def valid(body, head):
 
 def give_up(repo, n, head, why):
     run("api", "--method", "POST", f"repos/{repo}/issues/{n}/comments", "--input", "-", input_data=json.dumps({
-        "body": f"Build critic gave no usable verdict ({why}); admitting without review.\n\n"
+        "body": f"Build critic gave no usable verdict ({why}).\n\n"
                 f"<!-- factory-review-failed:v1:{head} -->"}))
-    print(f"Build critic: {why}; admission fails open now.", file=sys.stderr)
+    print(f"Build critic: {why}.", file=sys.stderr)
     return 1
 
 

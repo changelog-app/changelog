@@ -79,11 +79,17 @@ version stops working, the factory switches back to the last one that works
 and says so on that pull request. To refuse a switch, close its pull request.
 
 The plan comment ends its header with a `Critic (plan-critic):` line saying
-what the review changed. On a Copilot pull request, the build review posts
-one "Factory review" comment. If it finds something that must change,
-Copilot gets one round to fix it; small suggestions never hold the merge. If
-a review fails or takes longer than 30 minutes, the work goes ahead and gets
-the `factory:critic-skipped` label.
+what the review changed. Every pull request gets a build review, posted as a
+"Factory review" comment. If it finds something that must change, Copilot or
+the author fixes it; small suggestions never hold the merge. A review that
+fails or takes longer than 30 minutes is tried once more, then the work goes
+ahead with the `factory:critic-skipped` label.
+
+Pull requests that touch sync, the server, restore, consent, workflows or
+factory code are stricter. They merge only after a clean review of the final
+version, with at most three reviews. If that doesn't happen, the pull request
+is held and the work continues in a new, smaller one. You don't need to do
+anything.
 
 ## Shape a design
 

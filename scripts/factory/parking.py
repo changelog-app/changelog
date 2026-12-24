@@ -3,6 +3,7 @@
 import re
 
 from scripts.factory import diagnose
+from scripts.factory.review import HELD
 from scripts.factory.watchdog import BOT_ID, COPILOT_ID, api, run, write_json
 
 
@@ -107,7 +108,7 @@ def resume_pr(repo, item):
     comments = api(f"{path}/comments?per_page=100", paginate=True)
     parks = [m[1] for c in comments if c["user"]["id"] == BOT_ID and c["created_at"] == c["updated_at"]
              and (m := REPAIR_PARK.fullmatch(c["body"]))]
-    if not parks:
+    if not parks or any(diagnose.bot(c) and HELD.search(c["body"]) for c in comments):  # A critic hold is final.
         return None
     pr = api(f"repos/{repo}/pulls/{number}")
     live, state = {label["name"] for label in pr["labels"]}, pr["mergeable_state"]
