@@ -81,10 +81,16 @@ extension QATourTests {
       press(app.buttons["caregiverCreate"])
       press(app.buttons["caregiverSubmit"])
       XCTAssertTrue(failed.waitForExistence(timeout: 15))
+      press(failed)
+      let clock = element("caregiverClockWarning")
+      XCTAssertTrue(clock.waitForExistence(timeout: 5))
+      XCTAssertEqual(
+        clock.label, "This iPhone’s clock may be off. Check Date & Time in Settings.")
       XCTAssertTrue(app.buttons["caregiverRetrySync"].exists)
     }
     if saves {
       step("caregiver-sync-offline-save", flow: "caregivers") {
+        press(app.navigationBars["Sync status"].buttons.firstMatch)
         press(app.navigationBars["Caregivers"].buttons.firstMatch)
         press(app.buttons["settingsDone"])
         press(app.buttons["logDiaper"])
@@ -96,7 +102,7 @@ extension QATourTests {
       }
     }
     step("caregiver-sync-diagnostics", flow: "caregivers") {
-      press(failed)
+      if saves { press(failed) }
       press(app.buttons["caregiverSyncDiagnostics"])
       let paused = element("caregiverServerWarning")
       XCTAssertTrue(paused.waitForExistence(timeout: 5))
@@ -110,6 +116,7 @@ extension QATourTests {
         .matching(NSPredicate(format: "value BEGINSWITH %@", "Just you · Synced")).firstMatch
       XCTAssertTrue(synced.waitForExistence(timeout: 15))
       XCTAssertFalse(app.buttons["caregiverRetrySync"].exists)
+      XCTAssertFalse(element("caregiverClockWarning").exists)
     }
   }
 

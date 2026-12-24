@@ -46,7 +46,7 @@ struct CareWidgetProvider: TimelineProvider {
     var fallback: @Sendable (CareWidgetFile.Member) throws -> CareWidgetFile.Fallback? = {
       try CareWidgetFile.fallback(for: $0)
     }
-    var known: @Sendable (CareWidgetFile.Member) throws -> WidgetSnapshot? = {
+    var known: @Sendable (CareWidgetFile.Member) throws -> CareWidgetFile.Known? = {
       try CareWidgetFile.known(for: $0)
     }
     var fetch: @Sendable (URL, Data) async throws -> PracticeWidgetTimes = PracticeWidgetRequest
@@ -155,7 +155,9 @@ struct CareWidgetProvider: TimelineProvider {
       }
       return latest
     }
-    let snapshot = WidgetSnapshot.merging(remote: remote, known: known, local: local)
+    let snapshot = WidgetSnapshot.merging(
+      remote: remote, known: known?.times, local: local,
+      automaticEstimate: known?.automaticEstimate ?? true)
     return CareWidgetEntry(date: .now, content: .ready(snapshot))
   }
 

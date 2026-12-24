@@ -10,7 +10,7 @@
       let directory = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
       defer { try? FileManager.default.removeItem(at: directory) }
       let probe = ListenerProbe()
-      let archived = try row(.nursingStart(side: nil))
+      let archived = try row(.diaper(.dirty))
       probe.rows = [archived, try row()].sorted { $0.cursor < $1.cursor }
       var projected: [UUID] = []
       let live = PracticeLiveSync(
@@ -109,7 +109,7 @@
       let event = try #require(live.entries.first { $0.id == remote.cursor.id })
       #expect(snapshot?.lastDiaper == event.date)
       #expect(await live.fetch(flow: flow) == .noData)
-      #expect(probe.since == remote.cursor.createdAt.addingTimeInterval(-5))
+      #expect(probe.after == remote.cursor)
       #expect(!FileManager.default.fileExists(atPath: real.path))
       snapshot = nil
       probe.status = .success(.none)

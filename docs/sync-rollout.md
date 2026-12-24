@@ -15,7 +15,8 @@
 
 Use synthetic entries only.
 
-1. Run `swift test --package-path Packages/Core --filter RealSyncTests` in Debug.
+1. Run `swift test --package-path Packages/Core` in Debug: `RealSyncTests`,
+   `SyncRaceTests` (two phones at once), `SharingReturnTests`, `LogRestartTests`.
    Tests marked `.practiceSync` turn the flag off for the leftover practice code.
    Check receipt mismatch, catch-up before upload and retry after checkpoint loss.
    Entries removed before sharing must stay on this phone and in its backups
@@ -32,13 +33,13 @@ Use synthetic entries only.
    or replace `owner` with `join`. The journal lives under `QATour` in temporary
    storage. Membership and transport stay in memory. Check Add and Archive,
    roster, Synced, Leave and End. `join` starts with 132 entries;
-   `-qaRealSyncHistory YES` starts with two that stay on this iPhone.
-   `-qaSyncOutage YES` keeps the server down until Retry.
+   `-qaRealSyncHistory YES` starts with two from an earlier shared log.
+   `-qaSyncOutage YES` keeps the server down and shows the clock warning until Retry.
    `-qaLeftoverPractice YES` adds a practice log to delete.
    Use `-qaSharingStatus waiting`, `-qaSharingStatus offline` or
    `-qaSharingStatus failed` to stage sync status after Add.
-   Check the entry count, date range, Offline, Couldn’t sync, entries waiting
-   and entries only on this iPhone. Compare light, dark and AX5 captures.
+   Check the entry count, date range, Offline, Couldn’t sync and entries waiting.
+   Compare light, dark and AX5 captures.
    With VoiceOver on, swipe through the history choices and the Settings
    sharing row. Check that the selected choice, status and row action are spoken.
 4. CI rejects QA launch keys in the Release executable.

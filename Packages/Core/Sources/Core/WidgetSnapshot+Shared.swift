@@ -12,58 +12,69 @@ extension WidgetSnapshot {
   ///
   /// `known` is what the server held at that catch-up. Timers belong to this phone, so `remote`
   /// never touches them. The day line and the estimate stay, moved to the new last feed.
-  /// Totals can't be right until the app has the entries: leave them out.
-  public static func merging(remote: Self, known: Self?, local: Self?) -> Self {
+  /// Totals can't be right until the app has the entries: leave them out. Nor can a kind or an
+  /// amount, because an edit can keep the time.
+  /// - Parameter automaticEstimate: The estimate counts from a group of feeds, not the last one.
+  public static func merging(
+    remote: Self, known: Self?, local: Self?, automaticEstimate: Bool
+  ) -> Self {
     guard let local, local.practice != true else {
       return Self(
         serverFeed: remote.lastFeedStart, serverDiaper: remote.lastDiaper,
         changedAt: remote.generatedAt)
     }
-    if let known, remote.generatedAt < known.generatedAt.addingTimeInterval(0.001) { return local }
+    if let known, !isLater(remote.generatedAt, known.generatedAt) { return local }
     return Self(
-      correcting: local,
+      correcting: local, remote: remote,
       feed: latest(remote.lastFeedStart, known?.lastFeedStart, local.lastFeedStart),
       diaper: latest(remote.lastDiaper, known?.lastDiaper, local.lastDiaper),
-      changedAt: remote.generatedAt)
+      automaticEstimate: automaticEstimate)
   }
 
-  private init(correcting local: Self, feed: Date?, diaper: Date?, changedAt: Date) {
-    let sameFeed = Self.same(feed, local.lastFeedStart)
-    let sameDiaper = Self.same(diaper, local.lastDiaper)
+  private init(
+    correcting local: Self, remote: Self, feed: Date?, diaper: Date?, automaticEstimate: Bool
+  ) {
+    // Only an entry the server doesn't have yet is surely unchanged.
+    let ownFeed = Self.same(feed, local.lastFeedStart) && !Self.same(feed, remote.lastFeedStart)
+    let ownDiaper = Self.same(diaper, local.lastDiaper) && !Self.same(diaper, remote.lastDiaper)
     // An entry later than the latest one was removed or moved on another device.
     func stillLogged(_ kind: RecentKind, _ date: Date) -> Bool {
-      (kind == .diaper ? diaper : feed).map { date < $0.addingTimeInterval(0.001) } ?? false
+      (kind == .diaper ? diaper : feed).map { !Self.isLater(date, $0) } ?? false
     }
     runningFeedStart = local.runningFeedStart
     runningFeedSide = local.runningFeedSide
     runningPumpStart = local.runningPumpStart
     lastFeedStart = feed
-    lastFeed = sameFeed ? local.lastFeed : nil
+    lastFeed = ownFeed ? local.lastFeed : nil
     lastDiaper = diaper
-    lastDiaperKind = sameDiaper ? local.lastDiaperKind : nil
-    let moved = feed.flatMap { feed in
-      local.lastFeedStart.map { feed.timeIntervalSince($0) }
+    lastDiaperKind = ownDiaper ? local.lastDiaperKind : nil
+    nextFeedAround = feed.flatMap { feed in
+      local.lastFeedStart.flatMap { last in
+        let starts = (local.marks ?? []).filter { $0.kind != .diaper }.map(\.date) + [last, feed]
+        let moves = !automaticEstimate || !FeedGroup.together(last, feed, in: starts)
+        return local.nextFeedAround?.addingTimeInterval(moves ? feed.timeIntervalSince(last) : 0)
+      }
     }
-    nextFeedAround =
-      sameFeed
-      ? local.nextFeedAround
-      : moved.flatMap { local.nextFeedAround?.addingTimeInterval($0) }
     today = nil
     // The server doesn't say whether a new feed was nursing or a bottle. Never guess its mark.
-    let added = sameDiaper ? nil : diaper
+    func added(to diapers: [Date]) -> [Date] {
+      [diaper].compactMap(\.self).filter { new in !diapers.contains { Self.same($0, new) } }
+    }
     marks = local.marks.map { marks in
-      let new = added.map { Mark(date: $0, kind: .diaper, side: nil) }
-      return (marks.filter { stillLogged($0.kind, $0.date) } + [new].compactMap(\.self))
-        .sorted { $0.date < $1.date }
+      let new = added(to: marks.filter { $0.kind == .diaper }.map(\.date))
+      return
+        (marks.filter { stillLogged($0.kind, $0.date) }
+        + new.map { Mark(date: $0, kind: .diaper, side: nil) }).sorted { $0.date < $1.date }
     }
     recent = local.recent.map { rows in
-      let new = added.map { Recent(date: $0, kind: .diaper) }
-      return (rows.filter { stillLogged($0.kind, $0.date) } + [new].compactMap(\.self))
-        .sorted { $0.date > $1.date }
+      let new = added(to: rows.filter { $0.kind == .diaper }.map(\.date))
+      return
+        (rows.filter { stillLogged($0.kind, $0.date) }
+        + new.map { Recent(date: $0, kind: .diaper) }).sorted { $0.date > $1.date }
     }
     volumeUnit = local.volumeUnit
     practice = local.practice
-    generatedAt = max(changedAt, local.generatedAt)
+    generatedAt = max(remote.generatedAt, local.generatedAt)
   }
 
   private static func latest(_ server: Date?, _ known: Date?, _ mine: Date?) -> Date? {
@@ -74,7 +85,10 @@ extension WidgetSnapshot {
 
   /// The server keeps milliseconds.
   private static func same(_ lhs: Date?, _ rhs: Date?) -> Bool {
-    guard let lhs, let rhs else { return lhs == nil && rhs == nil }
-    return abs(lhs.timeIntervalSince(rhs)) < 0.001
+    lhs.flatMap(CareEvent.milliseconds) == rhs.flatMap(CareEvent.milliseconds)
+  }
+
+  private static func isLater(_ lhs: Date, _ rhs: Date) -> Bool {
+    (CareEvent.milliseconds(lhs) ?? 0) > (CareEvent.milliseconds(rhs) ?? 0)
   }
 }

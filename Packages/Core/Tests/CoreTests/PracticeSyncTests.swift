@@ -145,7 +145,8 @@ struct AttributionTests {
     }
     #expect(name(local) == "you")
     #expect(name(remote) == "Practice caregiver")
-    #expect(name(UUID()) == "Partner")
+    // An own entry from an earlier log looks the same: say nothing.
+    #expect(name(UUID()) == nil)
     #expect(name(nil) == nil)
   }
 }

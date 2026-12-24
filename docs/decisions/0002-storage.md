@@ -69,7 +69,8 @@ latest feed start, latest diaper and snapshot generation time. Allow these optio
 Shared log ([#525](https://github.com/changelog-app/changelog/issues/525), [#662 scope](https://github.com/changelog-app/changelog/issues/662#issuecomment-8019061330)):
 a second App Group file, `shared.json`, holds the account, log and enrollment IDs with the
 last feed, last diaper and change times the server had when this phone last caught up.
-Times only, no new `WidgetSnapshot` field, same protection and backup exclusion. Leaving,
+Plus one setting: is the next-feed estimate automatic. No entry details, no new
+`WidgetSnapshot` field, same protection and backup exclusion. Leaving,
 sign-out and erase delete it. The extension moves the last feed and diaper to newer server
 times in memory. It never changes a timer running on this phone or shows an outdated total.
 

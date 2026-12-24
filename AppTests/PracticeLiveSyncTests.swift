@@ -145,12 +145,10 @@ import Testing
       let report = try #require(live.diagnostics)
       #expect(report.status == .waiting)
       #expect(live.diagnostics(for: first) == nil && live.diagnostics(for: second) == report)
-      let stale = try row()
+      transport.rows = [try row()]
       for (callbacks, scope) in [(old, original), (old, next), (active, original)] {
         await #expect(throws: CancellationError.self) { try await callbacks.subscribed(scope) }
-        await #expect(throws: CancellationError.self) {
-          try await callbacks.insert(scope, stale)
-        }
+        await #expect(throws: CancellationError.self) { try await callbacks.insert(scope) }
       }
       #expect(try await journal.load() == baseline)
       #expect(live.entries == baseline)
@@ -159,7 +157,7 @@ import Testing
       try await active.subscribed(next)
       let accepted = try row()
       transport.rows = [accepted]
-      try await active.insert(next, accepted)
+      try await active.insert(next)
       try await wait { live.diagnostics?.status == .synced }
       #expect(live.entries.contains { $0.id == accepted.cursor.id })
       let beforeSignOut = try await journal.load()
@@ -167,7 +165,7 @@ import Testing
 
       try await second.account.signOut()
       await #expect(throws: CancellationError.self) { try await active.subscribed(next) }
-      await #expect(throws: CancellationError.self) { try await active.insert(next, stale) }
+      await #expect(throws: CancellationError.self) { try await active.insert(next) }
       #expect(!live.ready && live.entries.isEmpty)
       #expect(live.diagnostics == nil)
       #expect(try await journal.load() == beforeSignOut)
@@ -229,13 +227,13 @@ import Testing
   final class ListenerProbe: PracticeListeningTransport {
     struct Callbacks {
       let subscribed: @Sendable (SyncScope) async throws -> Void
-      let insert: @Sendable (SyncScope, SyncRow) async throws -> Void
+      let insert: @Sendable (SyncScope) async throws -> Void
     }
 
     var callbacks: Callbacks?
     var rows = [SyncRow]()
     var pages = 0
-    var since: Date?
+    var after: SyncCursor?
     var pageFailure: SyncFailure?
 
     var status = Result<MembershipStatus, SyncFailure>.success(.active)
@@ -254,7 +252,7 @@ import Testing
 
     func listen(
       onSubscribed: @escaping @Sendable (SyncScope) async throws -> Void,
-      onInsert: @escaping @Sendable (SyncScope, SyncRow) async throws -> Void
+      onInsert: @escaping @Sendable (SyncScope) async throws -> Void
     ) async throws {
       callbacks = Callbacks(subscribed: onSubscribed, insert: onInsert)
       let idle = AsyncStream<Void> { _ in }
@@ -265,13 +263,12 @@ import Testing
       SyncUploadReceipt(scope: scope, storedLines: lines, serverTime: nil)
     }
 
-    func page(
-      scope: SyncScope, since: Date?, after: SyncCursor?, limit: Int
-    ) async throws -> SyncPage {
+    func read(scope: SyncScope, after: SyncCursor?) async throws -> SyncPage {
       pages += 1
-      self.since = since
+      self.after = after
       if let pageFailure { throw pageFailure }
-      return SyncPage(scope: scope, rows: rows)
+      return SyncPage(
+        scope: scope, rows: rows.filter { row in after.map { $0 < row.cursor } ?? true })
     }
 
     func putSummary(_ summary: SyncSummary, scope: SyncScope) async throws {}

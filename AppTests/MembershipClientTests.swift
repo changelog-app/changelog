@@ -41,7 +41,7 @@ import XCTest
       await assertDenied(.forbidden) { _ = try await practiceGuest.fetchLines(logID: log) }
     }
 
-    func testPartnerSeesAllNamesButOnlyOwnEnrollment() async throws {
+    func testPartnerSeesNamesAndJoinIDsButCannotRemoveAnyone() async throws {
       let hub = InMemoryMembershipHub()
       let owner = hub.endpoint(userID: UUID())
       let log = try await owner.createLog(displayName: "Owner", caregiverID: UUID())
@@ -58,7 +58,9 @@ import XCTest
       XCTAssertEqual(roster.map(\.role), [.owner, .partner, .partner])
       XCTAssertEqual(roster.map(\.displayName), ["Owner", "Guest", "Guest"])
       XCTAssertEqual(roster.filter(\.isSelf).map(\.id), [try XCTUnwrap(guest.userID)])
-      XCTAssertEqual(roster.compactMap(\.joinID), [try XCTUnwrap(membership?.joinID)])
+      // Entries carry these IDs. Without them a partner's entries would have no name.
+      XCTAssertEqual(Set(roster.compactMap(\.joinID)).count, 3)
+      XCTAssertEqual(roster.first(where: \.isSelf)?.joinID, try XCTUnwrap(membership?.joinID))
       XCTAssertTrue(roster.compactMap(\.removalTarget).isEmpty)
     }
 

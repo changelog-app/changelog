@@ -19,8 +19,8 @@ struct WidgetSnapshotTests {
       func line(_ event: CareEvent) throws -> String {
         try #require(String(data: try Journal.line(for: event), encoding: .utf8))
       }
-      try await journal.mergeScoped([line(previous)], scope: old)
-      try await journal.mergeScoped([line(remote)], scope: current)
+      try await journal.mergeScoped([line(previous)], scope: old, author: author)
+      try await journal.mergeScoped([line(remote)], scope: current, author: author)
       _ = try await journal.appendPractice(pending, scope: current)
       let state = try await journal.scopedWidgetState(current, author: author)
       #expect(Set(state.events.map(\.id)) == [remote.id, pending.id])

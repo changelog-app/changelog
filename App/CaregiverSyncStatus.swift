@@ -22,6 +22,13 @@ struct CaregiverLiveStatus: View {
             .accessibilityIdentifier("caregiverSyncDiagnostics")
           }
         }
+        if flow.clockMayBeOff(live: live) {
+          Label(
+            "This iPhone’s clock may be off. Check Date & Time in Settings.",
+            systemImage: "clock.badge.exclamationmark"
+          )
+          .accessibilityIdentifier("caregiverClockWarning")
+        }
         SettingsFootnote {
           Text("Synced means this iPhone has caught up. Your partner may still be offline.")
         }
@@ -55,7 +62,6 @@ private struct SyncDiagnosticsPage: View {
         "Last sync",
         diagnostics.lastSync?.formatted(date: .abbreviated, time: .shortened) ?? "Never")
       item("Pending entries", diagnostics.pendingCount.formatted())
-      item("Only on this iPhone", diagnostics.localOnlyCount.formatted())
       item("Held events", diagnostics.heldCount.formatted())
       item("Integrity conflicts", diagnostics.integrityConflictCount.formatted())
       item("Last error code", diagnostics.lastErrorCode ?? "None")

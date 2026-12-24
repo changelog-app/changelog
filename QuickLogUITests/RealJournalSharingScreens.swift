@@ -65,6 +65,8 @@ extension QuickLogScreenshotTests {
         waitForLabel(
           element("caregiverSummary", in: guest), "2 entries · Jan 3 to Jan 5", in: guest)
         XCTAssertFalse(guest.buttons["caregiverSyncStatus"].exists)
+        let notice = guest.buttons["caregiverAdd"].value as? String
+        XCTAssertTrue(notice?.contains("other people logged in an earlier shared log") == true)
         if !ax5 {
           add(
             try captureRow(
@@ -80,7 +82,6 @@ extension QuickLogScreenshotTests {
       let value = try XCTUnwrap(status.value as? String)
       XCTAssertTrue(value.contains("Last synced: Jan 4, 2026"))
       XCTAssertTrue(value.contains("2 entries waiting"))
-      XCTAssertTrue(value.contains("2 entries only on this iPhone"))
 
       tapRealHealthControl(status, in: guest, ax5: ax5)
       let summary = element("caregiverSyncState", in: guest)
@@ -88,13 +89,6 @@ extension QuickLogScreenshotTests {
       XCTAssertEqual(summary.value as? String, value)
       XCTAssertEqual(guest.buttons["caregiverRetrySync"].exists, state != "waiting")
       add(try captureRow(summary, in: guest, name: "\(prefix)-\(state)", palette: palette))
-      if state == "waiting" {
-        tapRealHealthControl(guest.buttons["caregiverSyncDiagnostics"], in: guest, ax5: ax5)
-        let localOnly = element("Only on this iPhone", in: guest)
-        XCTAssertTrue(localOnly.waitForExistence(timeout: Self.busyTimeout))
-        XCTAssertEqual(localOnly.value as? String, "2")
-        add(try captureRow(localOnly, in: guest, name: "\(prefix)-local-only", palette: palette))
-      }
     }
   }
 

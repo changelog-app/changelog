@@ -8,6 +8,13 @@ extension CaregiverFlow {
     #endif
     return sharingStatus(live: live)
   }
+
+  func clockMayBeOff(live: PracticeLiveSync) -> Bool {
+    #if DEBUG && targetEnvironment(simulator)
+      if QAHooks.enabled, CaregiverQA.outage { return true }
+    #endif
+    return live.diagnostics(for: self)?.clockSkewWarning == true
+  }
 }
 
 extension SharingStatus {

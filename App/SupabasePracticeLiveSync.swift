@@ -19,8 +19,14 @@ extension PracticeLiveSync {
         return true
       },
       publishKnown: { times, member in
-        try CareWidgetFile.writeKnown(
-          times, for: .init(user: member.user, log: member.log, join: member.join))
+        var automatic = false
+        if case .automatic = SnapshotPublisher.preferences(in: .standard).estimate {
+          automatic = true
+        }
+        return try CareWidgetFile.writeKnown(
+          .init(
+            member: .init(user: member.user, log: member.log, join: member.join), times: times,
+            automaticEstimate: automatic))
       },
       reconcileTimers: timers,
       makeTransport: { scope, caregiverID in
@@ -41,7 +47,7 @@ extension PracticeLiveSync {
     private actor QARealTransport: PracticeListeningTransport {
       let scope: SyncScope
       private var rows = [SyncRow]()
-      private var inserts: AsyncStream<SyncRow>.Continuation?
+      private var inserts: AsyncStream<Void>.Continuation?
 
       init(scope: SyncScope) { self.scope = scope }
 
@@ -54,32 +60,28 @@ extension PracticeLiveSync {
           let time = Date(timeIntervalSince1970: Double(rows.count))
           let row = SyncRow(cursor: SyncCursor(createdAt: time, id: id), line: line)
           rows.append(row)
-          inserts?.yield(row)
+          inserts?.yield(())
           return line
         }
         return SyncUploadReceipt(scope: scope, storedLines: stored, serverTime: .now)
       }
 
-      func page(
-        scope: SyncScope, since: Date?, after: SyncCursor?, limit: Int
-      ) async throws -> SyncPage {
+      func read(scope: SyncScope, after: SyncCursor?) async throws -> SyncPage {
         guard self.scope == scope else { throw SyncFailure.unauthorized }
         if await CaregiverQA.outage { throw SyncFailure.unavailable }
-        let page = rows.filter { row in
-          row.cursor.createdAt >= (since ?? .distantPast) && (after.map { row.cursor > $0 } ?? true)
-        }
-        return SyncPage(scope: scope, rows: Array(page.prefix(limit)))
+        return SyncPage(
+          scope: scope, rows: rows.filter { row in after.map { row.cursor > $0 } ?? true })
       }
 
       func listen(
         onSubscribed: @escaping @Sendable (SyncScope) async throws -> Void,
-        onInsert: @escaping @Sendable (SyncScope, SyncRow) async throws -> Void
+        onInsert: @escaping @Sendable (SyncScope) async throws -> Void
       ) async throws {
-        let (stream, continuation) = AsyncStream<SyncRow>.makeStream()
+        let (stream, continuation) = AsyncStream<Void>.makeStream()
         inserts?.finish()
         inserts = continuation
         try await onSubscribed(scope)
-        for await row in stream { try await onInsert(scope, row) }
+        for await _ in stream { try await onInsert(scope) }
       }
 
       func putSummary(_ summary: SyncSummary, scope: SyncScope) throws {

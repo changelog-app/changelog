@@ -152,11 +152,16 @@
       let phone = path == .end ? owner : guest
       let old = path == .end ? ownerBinding : guestBinding
       let next = try #require(phone.enrollment)
-      #expect(next != old.join && phone.liveMembership == nil && !phone.sharingEnded)
+      #expect(next != old.join && !phone.sharingEnded)
       #expect(try phone.scope().file.read()?.joinID == next)
-      guard case .choice = phone.page else {
-        Issue.record("Replacement enrollment needs a fresh choice")
-        return
+      if path == .end {
+        guard case .choice = phone.page, phone.liveMembership == nil else {
+          Issue.record("A new log needs a fresh choice")
+          return
+        }
+      } else {
+        // Same log, nothing new on this phone: no question.
+        #expect(phone.liveMembership?.join == next)
       }
     }
 

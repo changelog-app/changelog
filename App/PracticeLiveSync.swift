@@ -5,7 +5,7 @@ import Observation
 protocol PracticeListeningTransport: LiveSyncTransport {
   func listen(
     onSubscribed: @escaping @Sendable (SyncScope) async throws -> Void,
-    onInsert: @escaping @Sendable (SyncScope, SyncRow) async throws -> Void
+    onInsert: @escaping @Sendable (SyncScope) async throws -> Void
   ) async throws
 }
 
@@ -235,7 +235,7 @@ extension PracticeLiveSync {
       do {
         try await transport.listen(
           onSubscribed: { scope in try await self.connected(session, scope: scope) },
-          onInsert: { scope, row in try await self.receive(row, scope: scope, session: session) })
+          onInsert: { scope in try await self.ring(session, scope: scope) })
       } catch {
         guard current(session), !Task.isCancelled else { return }
         subscribed = false
@@ -277,17 +277,9 @@ extension PracticeLiveSync {
     wake?.yield(())
   }
 
-  private func receive(_ row: SyncRow, scope: SyncScope, session: SyncSession) async throws {
+  private func ring(_ session: SyncSession, scope: SyncScope) throws {
     try checkCallback(session, scope: scope)
-    // Rows arrive one at a time. A real pass reads whole requests, so no session looks half-done.
-    guard scope.practice else {
-      wake?.yield(())
-      return
-    }
-    try await session.receive(row, scope: scope)
-    guard current(session) else { throw CancellationError() }
-    await reload(session)
-    if current(session) { wake?.yield(()) }
+    wake?.yield(())
   }
 
   @discardableResult
@@ -316,7 +308,7 @@ extension PracticeLiveSync {
       if report.lastErrorCode == nil && (connectionError != nil || awaitingListener) {
         diagnostics = SyncDiagnostics(
           lastSync: report.lastSync, pendingCount: report.pendingCount,
-          localOnlyCount: report.localOnlyCount, heldCount: report.heldCount,
+          heldCount: report.heldCount,
           integrityConflictCount: report.integrityConflictCount,
           lastErrorCode: connectionError?.rawValue,
           serverMaybePaused: connectionError == .unavailable,

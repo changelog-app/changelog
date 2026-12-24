@@ -39,9 +39,11 @@ struct RosterEntry: Identifiable, Equatable {
   let role: Role
   let isSelf: Bool
   let joinID: UUID?
+  /// Only the owner's phone offers Remove.
+  var removable = false
 
   var removalTarget: PendingCaregiver? {
-    guard role == .partner, !isSelf, let joinID else { return nil }
+    guard removable, role == .partner, !isSelf, let joinID else { return nil }
     return PendingCaregiver(id: id, displayName: displayName, joinID: joinID)
   }
 }

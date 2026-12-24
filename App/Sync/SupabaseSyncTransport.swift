@@ -183,38 +183,34 @@ struct SupabaseSyncTransport: LiveSyncTransport {
   }
 
   func upload(_ lines: [String], scope: SyncScope) async throws -> SyncUploadReceipt {
-    // Core splits pending IDs to bound the read-back URL.
-    guard (1...100).contains(lines.count) else { throw SyncFailure.invalidResponse }
-    return try await request(scope: scope) { try await write(lines, using: $0) }
+    try await request(scope: scope) { try await write(lines, using: $0) }
   }
 
   private func write(
     _ lines: [String], using pinned: PostgrestClient
   ) async throws -> SyncUploadReceipt {
     let ids = try lines.map(SyncEventRecord.lineID)
-    guard Set(ids).count == ids.count else { throw SyncFailure.invalidResponse }
-    var pending = Array(zip(ids, lines))
-    var stored = [String]()
-    while true {
-      let values = pending.map { ["log_id": scope.logID.uuidString, "line": $0.1] }
-      let inserted = try await insert(values, using: pinned)
-      let requested = pending.map(\.0)
+    guard !ids.isEmpty, Set(ids).count == ids.count else { throw SyncFailure.invalidResponse }
+    let inserted = try await insert(
+      lines.map { ["log_id": scope.logID.uuidString, "line": $0] }, using: pinned)
+    var stored = [SyncEventRecord]()
+    var time: Date?
+    // The request stays whole. Only the IDs to read back are split, to bound the URL.
+    for start in stride(from: 0, to: ids.count, by: 100) {
       let read: PostgrestResponse<[SyncEventRecord]> = try await pinned.from("events")
         .select("id,line,log_id,created_at").eq("log_id", value: scope.logID)
-        .in("id", values: requested).execute()
-      let found = Set(read.value.map(\.id))
-      guard !found.isEmpty, found.count == read.value.count, found.isSubset(of: requested)
-      else { throw SyncFailure.invalidResponse }
-      stored += try read.value.map { try $0.row(in: scope).line }
-      if found.count == pending.count {
-        return SyncUploadReceipt(
-          scope: scope, storedLines: stored, serverTime: Self.serverDate(read.response))
-      }
-      // Only a rolled-back batch can omit rows. Each retry drops at least one confirmed ID.
-      guard !inserted else { throw SyncFailure.invalidResponse }
-      pending.removeAll { found.contains($0.0) }
-      try await verifyEnrollment(using: pinned)
+        .in("id", values: Array(ids[start..<min(start + 100, ids.count)])).execute()
+      stored += read.value
+      time = Self.serverDate(read.response)
     }
+    let found = Set(stored.map(\.id))
+    // After a refusal only the rows that were already there come back.
+    guard !found.isEmpty, found.count == stored.count, found.isSubset(of: ids),
+      !inserted || found.count == ids.count
+    else { throw SyncFailure.invalidResponse }
+    return SyncUploadReceipt(
+      scope: scope, storedLines: try stored.map { try $0.row(in: scope.logID).line },
+      serverTime: time)
   }
 
   private func insert(
@@ -227,6 +223,8 @@ struct SupabaseSyncTransport: LiveSyncTransport {
       return true
     } catch let error as PostgrestError where error.code == "23505" {
       return false
+    } catch let error as PostgrestError where error.code == "23514" {
+      throw SyncFailure.refused
     }
   }
 
@@ -239,22 +237,9 @@ struct SupabaseSyncTransport: LiveSyncTransport {
     return format.date(from: text)
   }
 
-  func page(
-    scope: SyncScope, since: Date?, after: SyncCursor?, limit: Int
-  ) async throws -> SyncPage {
-    guard (1...500).contains(limit) else { throw SyncFailure.invalidResponse }
-    return try await request(scope: scope) { pinned in
-      var query = pinned.from("events").select("id,line,log_id,created_at").eq(
-        "log_id", value: scope.logID)
-      if let since { query = query.gte("created_at", value: SyncEventRecord.timestamp(since)) }
-      if let after {
-        let time = SyncEventRecord.timestamp(after.createdAt)
-        query = query.or(
-          "created_at.gt.\(time),and(created_at.eq.\(time),id.gt.\(after.id.uuidString))")
-      }
-      let rows: [SyncEventRecord] = try await query.order("created_at").order("id").limit(limit)
-        .execute().value
-      return try SyncPage(scope: scope, rows: rows.map { try $0.row(in: scope) })
+  func read(scope: SyncScope, after: SyncCursor?) async throws -> SyncPage {
+    try await request(scope: scope) { pinned in
+      try await SyncPage(scope: scope, rows: pinned.events(in: scope.logID, after: after))
     }
   }
 

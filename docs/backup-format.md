@@ -26,7 +26,8 @@ New measurements use grams and centimeters. A backup can also contain
 `kilograms`, `pounds` or `inches`. Restore preserves those units from both
 v1 and v2 backups. The local growth upgrade is separate from restore.
 
-`events` holds journal history in replay order, not visible Timeline rows. IDs are
+`events` holds journal history in replay order, not visible Timeline rows. Each event
+follows what it names: its start or stop, and what a correction had seen. IDs are
 unique. An empty array is valid. See the [event field table](sync-design.md#2-event-format-v2)
 for bottles, diapers, nursing, pumping, stop undos, growth, notes and corrections.
 Keep correction targets, replacements, deletions, caregiver IDs and clocks.
@@ -39,7 +40,11 @@ including the clock, stored value and unit. Skip exact matches. For example, a
 pre-upgrade backup with `4.2 kilograms` conflicts with `4200 grams` under the same ID;
 restoring that backup to an empty journal keeps `4.2 kilograms`. A restore never replaces the journal
 with only the imported entries. The backup must replay on its own: a correction
-cannot target an entry found only on the destination phone. Restore keeps each
+cannot target an entry found only on the destination phone. A shared log can hold changes no
+single phone allows: both phones delete one entry, or log overlapping sessions. If an event
+doesn't fit the history before it, restore checks it against what its author had seen of that
+entry. Kinds, times and targets must still be valid, and entries from an unrelated history still
+can't overlap. Phones can store shared entries in different orders. Restore keeps each
 history’s replay order, using shared IDs as anchors and local events first on
 timestamp ties. Apply units only after the merge succeeds.
 

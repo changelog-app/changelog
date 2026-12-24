@@ -125,6 +125,7 @@ twice = once. Old file kept beside journal as protected copy
 - Known ID, semantically equal: skip.
 - Known ID, different: keep local, count an integrity conflict, never overwrite.
   Same ID twice in one batch: first wins, later one is the conflict.
+- Shared log: one read, one atomic verified write (§8). Never part of an entry.
 - Accepted record: one physical line, ≤ 4096 bytes, replay-valid, `v == 2`,
   lowercase `id`, `hlc` = two non-negative ints. Else rejected, counted,
   never written. Unknown types kept verbatim; equality by parsed JSON value.
@@ -191,6 +192,14 @@ Cases: `fixtures/sync/*.json` (`events` = v2 lines; `expect` = timeline,
 - #240 validation (end before start, future, overlap) applies to local edits only.
   Overlap is per kind: nursing may overlap pumping.
 - Pumps are not feeds: excluded from "last feed", the estimate and widgets.
+- Shared log holds finished entries only, so another phone's timer never shows as running.
+  An arriving entry that would (its stop conflicts, or an old start has none) waits in the
+  checkpoint and in "Held events". Retried with every later read.
+- A timer running here wins over what arrives. Partner edited or stopped its earlier version:
+  the same atomic write reopens it with this phone's values. Partner deleted it: deletion
+  stays (choice A above); the timer goes on as a new entry with the original start, side
+  and switches. Stop saves that one. New entry = new Live Activity: starts at once in the
+  foreground, else when the app next opens.
 
 ### 3.4 Local actions against merged state
 
@@ -208,7 +217,7 @@ Cases: `fixtures/sync/*.json` (`events` = v2 lines; `expect` = timeline,
 
 At each successful upload compare the response's server time with the local
 clock when the response arrives. Two consecutive gaps over 120 s show "This
-iPhone's clock may be off. Check Date & Time in Settings." Remote `at` up to
+iPhone’s clock may be off. Check Date & Time in Settings." on the Sync status page. Remote `at` up to
 60 s ahead shows "just now"; never negative ages.
 
 ### 3.6 Worked example
@@ -222,8 +231,9 @@ observed and the replacement is open, so the stop applies: 3:00 to 3:20.
 ## 4. Attribution
 
 `by` = caregiver ID from `members.caregiver_id`. "by you" when equal to this
-phone's caregiver ID; else that member's `display_name`; fallback "by Partner";
-legacy `null` shows no attribution. "By" means who logged it.
+phone's caregiver ID; else that member's `display_name` if in the log now. Anyone else,
+and legacy `null`: no name. An entry can come from an earlier log, an own one included:
+never guess. Never rewrite a stored line to change its author. "By" means who logged it.
 
 ## 5. Deletion semantics
 
@@ -237,12 +247,26 @@ legacy `null` shows no attribution. "By" means who logged it.
   outside the timeline and upload source. Either way the shared log is this
   phone's log from then on.
   Hide empty archives from export. Later entries stay in the timeline.
+- Archive never moves a running timer or anything it depends on: start, switches, stops,
+  undos, corrections. The count leaves it out: it's logged once stopped, and uploads then
+  after either answer.
+- An answer covers one unbroken stretch: this account, this log, until sharing stops on this
+  phone (sign-out, Leave, End, removal, another account or log). Stopping deletes the receipt
+  and keeps `stopped-<account>-<log>.json`: the choice, IDs removed before sharing, and the
+  event IDs on the phone. Back to the same log (sign-in, rejoin, cold start, push):
+  nothing new since → resume, no question. Logged and removed meanwhile: stays local, undo included.
+  Anything else logged, changed or merged from another log
+  → same Add or Archive screen, counting only entries the log lacks. Nothing uploads
+  until answered. Relaunch, outage or a killed app never asks. Every request directly follows a disk
+  operation that rechecks the receipt.
 - Create and Add: keep entries removed before sharing local, including their
   corrections and later undo ([#524 choice A](https://github.com/changelog-app/changelog/issues/524#issuecomment-7973166569)).
-  Store excluded IDs with the receipt, not the disposable checkpoint.
-  Earlier enrollments’ attributed entries stay local unless already on this log.
-  Edits and stops for those local-only entries stay local too. An entry finished or
-  edited under an earlier enrollment stays local as a whole, never half of it.
+  Store excluded IDs with the receipt, not the disposable checkpoint. They outlive it.
+- Create and Add take every other finished entry, including ones other people logged in an
+  earlier shared log, notes included. Say so before the choice, only when this phone has some.
+  Never upload: archived entries, practice samples, entries removed before sharing or before
+  they were ever sent.
+  Both phones may bring the same old entries: same IDs, stored once, no conflict.
 - Delete one shared entry: correction with `replacement: null`. Payload remains in
   journals, device backups and the server (`events` is append-only).
 - Leave (non-owner) or remove a caregiver (owner): delete the non-owner’s
@@ -250,7 +274,7 @@ legacy `null` shows no attribution. "By" means who logged it.
   log, including each device's `activity_tokens`. Each iPhone keeps its local entries. The owner
   keeps the shared log. If another device rejoins first, the old phone checks
   its own roster ID after nonce recovery misses. A different join ID ends only
-  the old local enrollment. Scan a new invite and choose history again.
+  the old local enrollment. Scan a new invite to come back.
 - Owner Off ([S4 B](https://github.com/changelog-app/changelog/issues/79#issuecomment-7905398900)):
   confirm End sharing. Stop future sync for everyone. Keep the server log
   and all local copies. Call `end_sharing` (§7), never Delete.
@@ -365,13 +389,18 @@ create table apns_token_cache (id int primary key check (id = 1), jwt text not n
 ```
 
 Clients insert only `log_id` and `line`. The server sets `created_by` and `created_at`.
+Arrival order = commit order: the trigger takes a per-log advisory lock until commit, then
+sets `created_at` to the clock, always later than the log's newest row. A late commit can't
+land behind a cursor. Rows of one upload keep their order. One request, one log (`22023`).
 The app names its device in the `x-device-id` request header, read only during the
 request (§9.2). Missing or malformed: nothing is skipped, nothing fails.
 `events` BEFORE INSERT trigger (`security definer`): parse `line::jsonb`; require
 `v = 2`, `id` and `type` present; set `id`, `type`, `at_ms`, `by_caregiver`,
-`hlc_w`, `hlc_c` from it; reject if `by` isn't the caller's `caregiver_id` in an
-active membership of `log_id`. Real logs also accept explicit `by: null`
-from active members for unattributed history. Keep `created_by = auth.uid()`.
+`hlc_w`, `hlc_c` from it; require an active membership of `log_id`, checked again after
+the lock. Practice logs: `by` = the caller's `caregiver_id`. Real logs also accept `by: null`
+and an ID nobody in the log has now (an earlier log). Reject another current
+member's ID on a new line (`23514`): nobody logs under the other person's name. Same line stored
+already: no-op. Different line, same ID: `23505`. Keep `created_by = auth.uid()`.
 Real entries older than 24 hours enqueue no push. No UPDATE or DELETE on `events` for clients.
 
 ## 7. Row-level security
@@ -417,13 +446,14 @@ RPCs (`security definer`, `search_path = ''`, check `auth.uid()`):
 - `membership_status(log_id, practice)` returns the caller's status without
   granting pending members access to journal lines.
 - After an interrupted create or accept, recover only the caller's membership
-  for this nonce and practice flag. A new enrollment gets a new join receipt.
+  for this nonce and practice flag. Consent follows §5.
 - Migration activates existing `pending` rows. Keep `approve_member` for old
   clients; already active memberships return `22023`. Unexpected `pending`
   allows refresh only, never Add/Archive or uploads.
 - `log_roster(log_id, practice)` requires active membership in the matching log.
-  Return active accounts with display name and role, owner first. Only the owner
-  gets other members’ join IDs from this RPC. Remove matches the displayed enrollment.
+  Return active accounts with display name, role and join ID, owner first. Entries and direct
+  reads show these IDs already; a phone needs them to name current members (§4). Only the
+  owner can remove. Remove matches the displayed enrollment.
   Keep names in memory only. Direct table reads stay unchanged
   ([choice B](https://github.com/changelog-app/changelog/issues/517#issuecomment-7906722967)).
 - `put_summary(log_id, fields, hlc_w, hlc_c)`: member; writes only if
@@ -453,26 +483,28 @@ Keep the log and events until the owner deletes the log or their account
 
 - Publication: add `events` to `supabase_realtime`.
 - Subscribe `postgres_changes` INSERT on `public.events`, filter
-  `log_id=eq.<log>`; RLS applies (doc). Payload `new.line` → `Journal.merge`.
-- Realtime has no replay. On subscribe, foreground and reconnect, rewind the
-  durable cursor by five seconds. Read pages of 500 ordered by `(created_at, id)`,
-  using the last pair on each page as the exclusive lower bound for the next.
-  Advance the durable cursor only after verifying the page locally. A live
-  insert never advances it. Background push uses the same catch-up when enabled.
+  `log_id=eq.<log>`; RLS applies (doc). An insert is only a doorbell: it starts a catch-up
+  and its payload is ignored. Realtime has no replay; catch up on subscribe, foreground and reconnect too.
+- One reader for join, catch-up and background push. Take the log's newest `(created_at, id)`
+  once. Read up to it in pages of 500 in that order, starting after the durable cursor.
+  Then one verified atomic merge, then move the cursor. Interrupted: nothing saved, start over.
 - Upload finished entries only. A running timer stays on the phone that started it: no
   sync status, not counted as waiting. Stopped: the whole session uploads. An undone stop
   stays local too; other devices keep the last finished version until the next stop.
   Deleting a reopened session still uploads.
-- An entry uploads whole or not at all: never split across requests (100 lines at most each).
-  A Realtime insert only wakes a catch-up, so no device shows half a session.
+- An entry uploads whole or not at all: one insert. Small entries share a request up to
+  100 lines; a longer entry gets its own. Only the ID read-back is split (100 per URL).
 - Send `x-device-id`, this phone's registered device, with uploads and `put_summary` (§9.2).
 - Batch insert pending `{log_id, line}` records. Read back the stored rows,
   including on duplicate key. Confirm only semantically equal lines. Keep
-  same-ID conflicts locally and exclude them from further upload attempts.
+  same-ID conflicts locally; the rest of such an entry stays local too.
+- `23514` (two people used this phone, one is in the log now, their unsent entry is still here): send
+  entries one by one in that pass. The refused one stays local and counts as a conflict until the
+  log has the same line; the rest go up.
 - Scope confirmations, conflicts, cursor and pending summary work by account
   and log. Drop late results when that scope changes. Retry `put_summary`
   after a successful catch-up in the current pass, even if no upload remains.
-  A failed page leaves the summary pending.
+  A failed read leaves the summary pending.
 - Status (Pebble wording): "Waiting to sync", "Synced", "Couldn't sync. Tap to
   retry.", "Sharing ended. Entries stay on this iPhone." Never claim the partner
   has seen something.
@@ -632,9 +664,13 @@ Live Activity payloads (`timestamp` = server now, seconds):
   - After catch-up the app writes the local snapshot, then the server times it has seen
     (`shared.json`, [ADR 0002](decisions/0002-storage.md#widget-snapshot)), once its own
     summary is published. Nothing newer on
-    the server: local snapshot, unchanged. Newer: move only last feed and last diaper.
-    Timers running here never change. The day line stays; the estimate moves with the last
-    feed. Totals hide until the app catches up: never a wrong total.
+    the server (whole milliseconds): local snapshot, unchanged. Newer: move only last feed
+    and last diaper. Timers running here never change. The day line stays. Totals hide until the
+    app catches up: never a wrong total. So do kind and amount, unless the latest entry is this phone's own and
+    unsent: an edit can keep the time.
+  - Estimate after such a push: fixed interval moves with the last feed. Automatic stays if the new
+    feed is in the same 30-minute group, else moves by the difference. Small error accepted;
+    exact after catch-up.
   - Request failed or enrollment changed: local snapshot.
   - With no push, the widget asks again after 150 minutes.
 
@@ -772,7 +808,7 @@ On since 2026-12-24 ([#525](https://github.com/changelog-app/changelog/issues/52
 No further practice round.
 
 - Fresh opt-in on each device: Create, or Join plus Add or Archive. Upload needs a completed
-  receipt for this account, log and enrollment.
+  receipt for this account, log and enrollment. Receipt = one stretch of sharing (§5).
 - Practice enrollment, receipts and samples never carry over (§5).
 - Practice code underneath stays until its cleanup PR. Tests cover it with `realDataOverride` off.
 - Owner check on two devices: [owner setup](OWNER-SETUP.md#check-sharing-on-two-devices).

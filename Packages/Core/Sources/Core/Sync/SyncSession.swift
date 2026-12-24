@@ -135,10 +135,6 @@ public actor SyncSession {
     return SyncDiagnostics(pendingCount: state.pendingCount, status: state.aggregate)
   }
 
-  public func receive(_ row: SyncRow, scope: SyncScope) async throws {
-    try await live?.receive(row, scope: scope)
-  }
-
   /// Route live UI reads and writes through the same sign-out barrier as network callbacks.
   public func liveEvents() async throws -> [CareEvent] {
     guard let live else { throw SyncFailure.unauthorized }

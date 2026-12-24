@@ -37,10 +37,21 @@ extension QATourTests {
 
     if mode == .light {
       step("caregiver-rejoin-choice", flow: "caregivers") {
+        // Asks again only because this iPhone has something the log lacks.
+        press(app.navigationBars["Caregivers"].buttons.firstMatch)
+        press(app.buttons["settingsDone"])
+        press(app.buttons["logDiaper"])
+        press(app.buttons["Wet"])
+        assertSaved("Wet diaper saved")
+        openCaregivers()
         press(app.buttons["caregiverJoin"])
         press(app.buttons["caregiverFakeScan"])
         press(app.buttons["caregiverSubmit"])
-        requireJoinChoice(count: 133)
+        let summary = element("caregiverSummary")
+        XCTAssertTrue(summary.waitForExistence(timeout: 10))
+        XCTAssertTrue(summary.label.hasPrefix("133 entries · Jan 3 to "), summary.label)
+        XCTAssertTrue(app.buttons["caregiverAdd"].exists)
+        XCTAssertTrue(app.buttons["caregiverArchive"].exists)
         XCTAssertFalse(element("caregiverJoined").exists)
       }
     }

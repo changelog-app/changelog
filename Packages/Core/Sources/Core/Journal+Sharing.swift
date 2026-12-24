@@ -39,8 +39,13 @@ public struct JoinSummary: Codable, Equatable, Sendable {
   public let count: Int
   public let firstDay: Date?
   public let lastDay: Date?
+  /// Part of it was logged by someone else in an earlier shared log.
+  public let includesOthers: Bool
 
-  public init(entries: [TimelineEntry], calendar: Calendar = .current) {
+  public init(
+    entries: [TimelineEntry], includesOthers: Bool = false, calendar: Calendar = .current
+  ) {
+    self.includesOthers = includesOthers
     let dates = entries.map(\.value.date)
     count = entries.count
     firstDay = dates.min().map(calendar.startOfDay(for:))
@@ -55,7 +60,7 @@ public struct JoinHistoryChanged: Error {
 public struct JoinReceipt: Codable, Sendable {
   enum CodingKeys: String, CodingKey {
     case logID, choice, conflictCount, summary
-    case accountID, enrollmentID, removedRoots
+    case accountID, enrollmentID, removedRoots, archiveID
     case completed = "complete"
   }
 
@@ -67,6 +72,8 @@ public struct JoinReceipt: Codable, Sendable {
   let accountID: UUID?
   let enrollmentID: UUID?
   var removedRoots: Set<UUID>?
+  /// Set when this enrollment already has an archive from an earlier choice.
+  var archiveID: UUID?
 }
 
 extension Journal {
@@ -131,7 +138,16 @@ extension Journal {
 
   public func joinSummary() throws -> JoinSummary {
     try requireSharing()
-    return try JoinSummary(entries: Timeline(events: load(), now: now()).entries)
+    let events = try load()
+    let timeline = Timeline(events: events, now: now())
+    let own = try ownEnrollments()
+    let histories = Timeline.index(events).histories
+    // Neither answer moves a running timer: it's logged once it's stopped.
+    let entries = timeline.entries.filter { !$0.value.isRunning }
+    let others = entries.contains { entry in
+      histories[entry.id]?.all.contains { $0.by.map { !own.contains($0) } ?? false } ?? false
+    }
+    return JoinSummary(entries: entries, includesOthers: others)
   }
 
   public func joinReceipt(
@@ -161,11 +177,10 @@ extension Journal {
     let receipt = try joinReceipt(logID: logID, joinID: joinID, scope: scope)
     if let receipt {
       if receipt.completed || (receipt.choice == .add && receipt.summary != nil) { return receipt }
-      if receipt.choice == .archive, try verifiedSidecar(archiveURL(joinID)) != nil {
-        return receipt
-      }
+      let archived = try verifiedSidecar(archiveURL(receipt.archiveID ?? joinID)) != nil
+      if receipt.choice == .archive, archived { return receipt }
     }
-    let latest = try joinSummary()
+    let latest = try joinSummary(scope)
     let confirmed = receipt == nil ? summary : receipt?.summary
     guard confirmed == latest else {
       if receipt != nil { try FileManager.default.removeItem(at: receiptURL(joinID)) }
@@ -175,8 +190,8 @@ extension Journal {
   }
 
   /// Call only after server approval and explicit choice. Never sends a line.
-  /// Moving the verified source to its final archive name is the durable cutoff: a retry
-  /// can neither archive a second time nor mistake newly saved entries for pre-join history.
+  /// The archive file is the durable cutoff: a retry can neither archive a second time nor
+  /// mistake newly saved entries for pre-join history.
   @discardableResult
   public func finishJoin(
     logID: UUID, joinID: UUID, choice: JoinChoice, summary: JoinSummary?, lines: [String],
@@ -195,7 +210,7 @@ extension Journal {
       guard previous.choice == choice else { throw JournalError.restoreConflict }
       receipt = previous
       if !previous.completed, !isolatedPractice {
-        receipt.removedRoots?.formUnion(try removedRoots(choice))
+        receipt.removedRoots?.formUnion(try privateRoots(choice, scope: scope))
         try record(receipt, at: receiptURL)
       }
     } else {
@@ -203,45 +218,92 @@ extension Journal {
         logID: logID, choice: choice, summary: summary, completed: false, conflictCount: nil,
         accountID: isolatedPractice ? nil : scope?.accountID,
         enrollmentID: isolatedPractice ? nil : joinID,
-        removedRoots: isolatedPractice ? nil : try removedRoots(choice))
+        removedRoots: isolatedPractice ? nil : try startSharing(choice, as: joinID, scope: scope),
+        archiveID: try verifiedSidecar(archiveURL(joinID)) == nil ? nil : UUID())
       try record(receipt, at: receiptURL)
     }
     if !receipt.completed {
-      if choice == .archive { try archiveOnce(joinID: joinID) }
-      if let scope { try clearSyncState(scope) }
+      if choice == .archive { try archiveOnce(receipt.archiveID ?? joinID) }
+      if let scope { try clearCheckpoint(scope) }
       if isolatedPractice {
         try staged.replace(
           sharingDirectory.appendingPathComponent("confirmed-ids.json"), with: Data("[]".utf8))
       }
     }
-    let conflicts: Int
-    if let scope {
-      conflicts = try mergeScoped(lines, scope: scope)
-    } else {
-      conflicts = try mergeConfirmed(lines).conflictCount
-    }
+    let conflicts =
+      try scope.map { try mergeScoped(lines, scope: $0, author: joinID) }
+      ?? mergeConfirmed(lines).conflictCount
     if receipt.completed { return receipt.conflictCount }
+    if !isolatedPractice, let scope {
+      if choice == .archive {
+        try trimArchive(archiveURL(receipt.archiveID ?? joinID), scope: scope, lines: lines)
+      }
+      try rememberEnrollment(joinID)
+    }
     receipt.completed = true
     receipt.conflictCount = choice == .add ? conflicts : nil
     try record(receipt, at: receiptURL)
+    if !isolatedPractice, let scope { try finishReturn(scope) }
     return receipt.conflictCount
+  }
+
+  func record(_ receipt: JoinReceipt, joinID: UUID) throws {
+    try record(receipt, at: receiptURL(joinID))
   }
 
   private func record(_ receipt: JoinReceipt, at receiptURL: URL) throws {
     try staged.replace(receiptURL, with: JSONEncoder().encode(receipt))
   }
 
+  func joinReceipts() throws -> [(file: URL, receipt: JoinReceipt)] {
+    guard try existingSharingDirectory() else { return [] }
+    let names = try FileManager.default.contentsOfDirectory(atPath: sharingDirectory.path)
+    return try names.filter { $0.hasPrefix("join-") && $0.hasSuffix(".json") }.compactMap { name in
+      let file = sharingDirectory.appendingPathComponent(name)
+      return try verifiedSidecar(file).map {
+        (file, try JSONDecoder().decode(JoinReceipt.self, from: $0))
+      }
+    }
+  }
+
+  /// This caregiver's IDs in every log this journal joined, to tell own entries from others'.
+  private var enrollmentsURL: URL {
+    sharingDirectory.appendingPathComponent("own-enrollments.json")
+  }
+
+  func ownEnrollments() throws -> Set<UUID> {
+    guard try existingSharingDirectory(), let bytes = try verifiedSidecar(enrollmentsURL) else {
+      return []
+    }
+    return try JSONDecoder().decode(Set<UUID>.self, from: bytes)
+  }
+
+  func rememberEnrollment(_ joinID: UUID) throws {
+    let own = try ownEnrollments()
+    guard !own.contains(joinID) else { return }
+    try staged.replace(enrollmentsURL, with: JSONEncoder().encode(own.union([joinID])))
+  }
+
   private func receiptURL(_ joinID: UUID) -> URL {
     sharingDirectory.appendingPathComponent("join-\(joinID.uuidString).json")
   }
 
-  private func archiveOnce(joinID: UUID) throws {
-    let archive = archiveURL(joinID)
-    guard try verifiedSidecar(archive) == nil else { return }
-    let bytes = try verifiedJournalBytes()
-    try FileManager.default.moveItem(at: url, to: archive)
-    guard try verifiedSidecar(archive) == bytes else { throw JournalError.verificationFailed }
-    try staged.replace(url, with: Data())
+  /// The archive's own lines tell a retry what is left to move, even after new entries.
+  /// A running timer stays, with everything it depends on.
+  private func archiveOnce(_ id: UUID) throws {
+    let archive = archiveURL(id)
+    let history = try Self.replay(verifiedJournalBytes())
+    if try verifiedSidecar(archive) == nil {
+      let histories = Timeline.index(history.events).histories
+      let open = Timeline(events: history.events, now: now()).openSessions
+      let running = Set(open.compactMap { histories[$0.id]?.all.map(\.id) }.joined())
+      let finished = history.lines.filter { line in
+        line.events?.contains { running.contains($0.id) } != true
+      }
+      try staged.replace(archive, with: Self.joined(finished))
+    }
+    let moved = try Set(Self.replay(verifiedSidecar(archive) ?? Data()).lines.map(\.bytes))
+    try staged.replace(url, with: Self.joined(history.lines.filter { !moved.contains($0.bytes) }))
   }
 
   /// Local archive handles, not shared-log IDs. Rejoining a log can create a second archive.
@@ -265,7 +327,7 @@ extension Journal {
     }
     let history = try Self.replay(bytes)
     guard history.skipped == 0 else { throw JournalError.unsupportedHistory }
-    return history.events
+    return Timeline.targetsFirst(history.events)
   }
 
   private func archiveURL(_ id: UUID) -> URL {

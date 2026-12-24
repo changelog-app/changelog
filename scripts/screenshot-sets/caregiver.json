@@ -29,7 +29,6 @@
   "light": [
     "caregiver-real-light-choice",
     "caregiver-real-light-waiting",
-    "caregiver-real-light-local-only",
     "caregiver-real-light-offline",
     "caregiver-real-light-failed",
     "caregiver-real-light-create",
@@ -72,14 +71,12 @@
   ],
   "ax": [
     "caregiver-real-ax-waiting",
-    "caregiver-real-ax-local-only",
     "caregiver-real-ax-offline",
     "caregiver-real-ax-failed"
   ],
   "dark": [
     "caregiver-real-dark-choice",
     "caregiver-real-dark-waiting",
-    "caregiver-real-dark-local-only",
     "caregiver-real-dark-offline",
     "caregiver-real-dark-failed",
     "caregiver-real-dark-create",

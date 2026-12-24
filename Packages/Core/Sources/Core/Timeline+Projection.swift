@@ -89,6 +89,50 @@ extension Timeline {
     return (histories, held)
   }
 
+  /// What an event names: its entry or stop, and what a correction had seen.
+  private static func targets(_ event: CareEvent) -> [UUID] {
+    switch event.kind {
+    case .nursingStop(let id), .pumpStop(let id), .nursingSwitch(let id, _), .pumpAmount(let id, _),
+      .stopUndone(let id):
+      [id]
+    case .correction(let id, _, let observed): [id] + observed
+    default: []
+    }
+  }
+
+  /// The same events, each after what it names. Changes nothing in a history already in order.
+  static func targetsFirst(_ events: [CareEvent]) -> [CareEvent] {
+    let first = Dictionary(
+      zip(events.map(\.id), events.indices), uniquingKeysWith: { first, _ in first })
+    var placed = Set<Int>()
+    var result: [CareEvent] = []
+    func place(_ index: Int) {
+      guard placed.insert(index).inserted else { return }
+      for id in targets(events[index]) { first[id].map(place) }
+      result.append(events[index])
+    }
+    events.indices.forEach(place)
+    return result
+  }
+
+  /// A history without what this event's author may not have seen: other changes to the same
+  /// entry, and entries that share its history.
+  static func seen(
+    by event: CareEvent, in events: [CareEvent], unrelated shared: (UUID, UUID) -> Bool
+  ) -> [CareEvent] {
+    let named = targets(event)
+    guard
+      let entry = index(events + [event]).histories.values.first(where: {
+        $0.all.contains { $0.id == event.id }
+      })
+    else { return events }
+    let known = Set(named + [entry.root.id])
+    let own = Set(entry.all.map(\.id))
+    return events.filter {
+      own.contains($0.id) ? known.contains($0.id) : !shared($0.id, event.id)
+    }
+  }
+
   static func isRoot(_ kind: CareEvent.Kind) -> Bool {
     switch kind {
     case .bottle, .diaper, .growth, .note, .pump, .nursingStart, .pumpStart: true

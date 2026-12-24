@@ -11,7 +11,7 @@
     enum SharingFixture: String {
       case alone, synced, waiting, offline, failed
 
-      func diagnostics(lastSync: Date, localOnly: Int) -> SyncDiagnostics {
+      func diagnostics(lastSync: Date) -> SyncDiagnostics {
         let status: SyncStatus =
           switch self {
           case .alone, .synced: .synced
@@ -19,7 +19,7 @@
           case .offline, .failed: .failed
           }
         return SyncDiagnostics(
-          lastSync: lastSync, pendingCount: status == .synced ? 0 : 2, localOnlyCount: localOnly,
+          lastSync: lastSync, pendingCount: status == .synced ? 0 : 2,
           lastErrorCode: self == .offline ? SyncFailure.offline.rawValue : nil, status: status)
       }
     }
@@ -155,14 +155,14 @@
           code: firstCode, displayName: "Sage", caregiverID: UUID())
       }
       if UserDefaults.standard.bool(forKey: "qaRealSyncHistory") {
-        try await seedLocalOnlyHistory()
+        try await seedEarlierLogHistory()
       } else {
         try await seedHistory()
       }
       return try await peer.createInvite(logID: logID).code
     }
 
-    private func seedLocalOnlyHistory() async throws {
+    private func seedEarlierLogHistory() async throws {
       let formerEnrollment = UUID()
       let lines = try [3, 5].map { day in
         let date = DateComponents(calendar: .current, year: 2026, month: 1, day: day, hour: 12)
@@ -339,14 +339,13 @@
 
   extension CaregiverFlow {
     func qaSharingStatus(live: PracticeLiveSync) -> SharingStatus? {
-      // Keep the real enrollment and local-only accounting; stage the transient health states.
+      // Keep the real enrollment; stage the transient health states.
       guard liveMembership != nil, sharingPhase == .active,
         let fixture = CaregiverQA.sharingFixture,
         let now = DateComponents(calendar: .current, year: 2026, month: 1, day: 5, hour: 12).date,
-        let report = live.diagnostics(for: self), report.lastSync != nil
+        live.diagnostics(for: self)?.lastSync != nil
       else { return nil }
-      let diagnostics = fixture.diagnostics(
-        lastSync: now.addingTimeInterval(-86_400), localOnly: report.localOnlyCount)
+      let diagnostics = fixture.diagnostics(lastSync: now.addingTimeInterval(-86_400))
       return SharingStatus(
         phase: .active, roster: sharingRoster, diagnostics: diagnostics, now: now)
     }

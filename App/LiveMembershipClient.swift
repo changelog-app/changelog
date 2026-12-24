@@ -129,7 +129,7 @@ struct LiveMembershipClient: MembershipClient {
       return rows.map {
         RosterEntry(
           id: $0.id, displayName: $0.displayName, role: $0.role, isSelf: $0.id == caller,
-          joinID: initial == .owner || $0.id == caller ? $0.joinID : nil)
+          joinID: $0.joinID, removable: initial == .owner)
       }
     }
   }
@@ -165,24 +165,9 @@ struct LiveMembershipClient: MembershipClient {
   }
 
   func fetchLines(logID: UUID, using database: PostgrestClient) async throws -> [String] {
-    struct Row: Decodable {
-      let id: UUID
-      let line: String
-    }
     let initial = try await status(database, logID)
     guard initial == .active || initial == .owner else { throw MembershipError.forbidden }
-    var lines = [String]()
-    var cursor: UUID?
-    while true {
-      try Task.checkCancellation()
-      var query = database.from("events").select("id,line,logs!inner(practice)")
-        .eq("log_id", value: logID).eq("logs.practice", value: practice)
-      if let cursor { query = query.gt("id", value: cursor) }
-      let rows: [Row] = try await query.order("id").limit(500).execute().value
-      guard let last = rows.last else { break }
-      lines.append(contentsOf: rows.map(\.line))
-      cursor = last.id
-    }
+    let lines = try await database.events(in: logID, after: nil).map(\.line)
     guard try await status(database, logID) == initial else { throw MembershipError.forbidden }
     return lines
   }

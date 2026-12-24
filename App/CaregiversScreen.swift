@@ -9,6 +9,8 @@ struct CaregiversScreen: View {
   let flow: CaregiverFlow
   @State private var scanner = false
   @State private var name = "Caregiver"
+  /// Checked before the Create page opens, so its notice is complete.
+  @State private var uploadsOthers = true
   @State var confirmation: ExitConfirmation?
   @FocusState private var editingName: Bool
   @Environment(\.pebbleMode) private var mode
@@ -165,7 +167,10 @@ extension CaregiversScreen {
         subtitle: "I’ll show the code"
       ) {
         name = "Caregiver"
-        flow.startCreate()
+        Task {
+          uploadsOthers = await flow.uploadsOthers()
+          flow.startCreate()
+        }
       }
       .accessibilityIdentifier(ended ? "caregiverRestart" : "caregiverCreate")
       if !ended { joinButton }
@@ -245,7 +250,12 @@ extension CaregiversScreen {
   private var uploadNotice: some View {
     SettingsFootnote {
       Text(
-        "Your existing and new entries will upload. Entries you already removed stay on this iPhone."
+        uploadsOthers
+          ? """
+          Your existing and new entries will upload, including entries and notes other people \
+          logged in an earlier shared log. Entries you already removed stay on this iPhone.
+          """
+          : "Your existing and new entries will upload. Entries you already removed stay on this iPhone."
       )
       .accessibilityIdentifier("caregiverUpload")
     }

@@ -96,9 +96,11 @@ struct WidgetProviderTests {
         var caughtUp = sources
         caughtUp.known = { [now] asked in
           #expect(asked == member)
-          return WidgetSnapshot(
-            practiceRunningFeedStart: nil, lastFeedStart: nil, lastDiaper: now,
-            generatedAt: .distantFuture, practice: false)
+          return CareWidgetFile.Known(
+            member: asked,
+            times: WidgetSnapshot(
+              practiceRunningFeedStart: nil, lastFeedStart: nil, lastDiaper: now,
+              generatedAt: .distantFuture, practice: false), automaticEstimate: true)
         }
         let own = await CareWidgetProvider(sources: caughtUp, read: { local })
           .refreshedEntry(isPreview: false)

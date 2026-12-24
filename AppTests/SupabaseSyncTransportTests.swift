@@ -18,7 +18,7 @@ final class SupabaseSyncTransportTests: XCTestCase {
     let real = try transport("enabled")
     let receipt = try await real.upload([SyncFixture.line], scope: scope)
     XCTAssertEqual(receipt.storedLines, [SyncFixture.line])
-    let page = try await real.page(scope: scope, since: nil, after: nil, limit: 500)
+    let page = try await real.read(scope: scope, after: nil)
     XCTAssertEqual(page.rows.map(\.line), receipt.storedLines)
   }
 
@@ -50,48 +50,51 @@ final class SupabaseSyncTransportTests: XCTestCase {
     }
   }
 
-  func testPageRewindsThenUsesFullPrecisionKeyset() async throws {
-    let transport = try transport("pages")
-    let since = try Date.ISO8601FormatStyle().parse("2026-12-18T09:13:19.419507Z")
-    let first = try await transport.page(scope: scope, since: since, after: nil, limit: 500)
+  func testCatchUpReadsOnFromTheLastRow() async throws {
+    let client = try transport("enabled")
+    let first = try await client.read(scope: scope, after: nil)
     let cursor = try XCTUnwrap(first.rows.first?.cursor)
     XCTAssertEqual(first.scope, scope)
-    let next = try await transport.page(scope: scope, since: since, after: cursor, limit: 500)
+    let same = try await client.read(scope: scope, after: cursor)
+    XCTAssertTrue(same.rows.isEmpty)
+    let next = try await transport("pages").read(scope: scope, after: cursor)
     XCTAssertEqual(next.rows.map(\.cursor.id), [SyncFixture.secondID])
     XCTAssertGreaterThan(try XCTUnwrap(next.rows.first?.cursor), cursor)
   }
 
-  func testDuplicateBatchComparesStoredRowsAndRetriesOnlyMissingIDs() async throws {
+  func testRefusedBatchReturnsOnlyWhatWasAlreadyThere() async throws {
     let rows = SyncFixture.batchIDs.map { SyncFixture.withID($0, in: SyncFixture.line) }
     var pending = rows
     pending[0] = " " + rows[0]
     pending[1] = rows[1].replacingOccurrences(of: #""at":100"#, with: #""at":99"#)
     SyncFixture.batchRequests.withLock { $0.removeAll() }
     let receipt = try await transport("batch").upload(pending, scope: scope)
-    XCTAssertEqual(
-      SyncFixture.batchRequests.withLock { $0 },
-      ["members", "POST", "GET", "members", "POST", "GET"])
-    XCTAssertEqual(Set(receipt.storedLines), Set(rows))
-    let root = try FileManager.default.url(
-      for: .cachesDirectory, in: .userDomainMask, appropriateFor: nil, create: true)
-    let directory = root.appending(path: UUID().uuidString)
-    defer { try? FileManager.default.removeItem(at: directory) }
-    let journal = Journal(url: directory.appending(path: "events.jsonl"))
-    _ = try await journal.merge(pending)
-    let result = try await journal.merge(receipt.storedLines)
-    XCTAssertEqual(result.duplicates, 3)
-    XCTAssertEqual(result.conflicts, 1)
+    XCTAssertEqual(SyncFixture.batchRequests.withLock { $0 }, ["members", "POST", "GET"])
+    XCTAssertEqual(receipt.storedLines, Array(rows.prefix(2)))
+  }
+
+  func testLargeEntryGoesUpInOneRequest() async throws {
+    let lines = (1...101).map {
+      SyncFixture.withID(
+        String(format: "20000000-0000-4000-8000-%012d", $0), in: SyncFixture.line)
+    }
+    let receipt = try await transport("large").upload(lines, scope: scope)
+    XCTAssertEqual(receipt.storedLines, lines)
   }
 
   func testDuplicateWithNoVisibleRowsFailsWithoutRetry() async throws {
     await assertUpload(try transport("missing"), scope: scope, fails: .invalidResponse)
   }
 
-  func testRealtimeInsertDecodesOnlyWithinSubscribedLog() throws {
+  func testLineTheLogNeverTakesIsNotAnAccountProblem() async throws {
+    await assertUpload(try transport("refused"), scope: scope, fails: .refused)
+  }
+
+  func testRowDecodesOnlyWithinItsLog() throws {
     let record = try JSONDecoder().decode(SyncEventRecord.self, from: Data(SyncFixture.live.utf8))
-    let row = try record.row(in: scope)
+    let row = try record.row(in: scope.logID)
     XCTAssertEqual(row.cursor.id, SyncFixture.secondID)
-    XCTAssertThrowsError(try record.row(in: SyncScope(accountID: scope.accountID, logID: UUID())))
+    XCTAssertThrowsError(try record.row(in: UUID()))
   }
 
   func testDisconnectAfterJoinSignalsRetry() async throws {
@@ -342,32 +345,34 @@ private final class SyncFixture: URLProtocol {
       XCTAssertEqual(row["log_id"], Self.scope.logID.uuidString)
       if mode == "batch" {
         let ids = try rows.map { try SyncEventRecord.lineID(XCTUnwrap($0["line"])).uuidString }
-        if ids == Self.batchIDs { return (409, Self.duplicate) }
-        XCTAssertEqual(ids, Array(Self.batchIDs.suffix(2)))
+        XCTAssertEqual(ids, Self.batchIDs)
+        return (409, Self.duplicate)
+      }
+      if mode == "refused" { return (400, #"{"code":"23514","message":"Not yours"}"#) }
+      if mode == "large" {
+        XCTAssertEqual(rows.count, 101)
+        return (201, "")
       }
       return ["duplicate", "missing"].contains(mode) ? (409, Self.duplicate) : (201, "")
     }
     XCTAssertEqual(value("log_id"), "eq.\(Self.scope.logID.uuidString)")
-    if mode == "batch" {
-      let all = value("id") == "in.(\(Self.batchIDs.joined(separator: ",")))"
-      let ids = all ? Self.batchIDs.prefix(2) : Self.batchIDs.suffix(2)
-      if !all { XCTAssertEqual(value("id"), "in.(\(ids.joined(separator: ",")))") }
-      return (200, "[" + ids.map { Self.withID($0, in: Self.first) }.joined(separator: ",") + "]")
+    if ["batch", "large"].contains(mode) {
+      let asked = try XCTUnwrap(value("id")).dropFirst(4).dropLast().split(separator: ",")
+      let ids = mode == "batch" ? asked.prefix(2) : asked.prefix(100)
+      let rows = ids.map { Self.withID(String($0), in: Self.first) }
+      return (200, "[" + rows.joined(separator: ",") + "]")
     }
     if mode == "missing" { return (200, "[]") }
-    if mode == "enabled", value("limit") == "500" { return (200, "[\(Self.first)]") }
+    if mode == "enabled", value("limit") != nil { return (200, "[\(Self.first)]") }
     if mode == "pages" {
-      XCTAssertEqual(value("limit"), "500")
-      XCTAssertEqual(value("order"), "created_at.asc.nullslast,id.asc.nullslast")
-      XCTAssertEqual(value("created_at"), "gte.2026-12-18T09:13:19.419507Z")
-      if let filter = value("or") {
-        let time = "2026-12-18T09:13:24.419507Z"
-        XCTAssertEqual(
-          filter,
-          "(created_at.gt.\(time),and(created_at.eq.\(time),id.gt.20000000-0000-4000-8000-000000000001))"
-        )
-        return (200, "[\(Self.live)]")
-      }
+      guard value("limit") == "500" else { return (200, "[\(Self.live)]") }
+      XCTAssertEqual(value("created_at"), "lte.2026-12-18T09:13:41.965873Z")
+      let time = "2026-12-18T09:13:24.419507Z"
+      XCTAssertEqual(
+        value("or"),
+        "(created_at.gt.\(time),and(created_at.eq.\(time),id.gt.20000000-0000-4000-8000-000000000001))"
+      )
+      return (200, "[\(Self.live)]")
     } else {
       XCTAssertEqual(value("id"), "in.(20000000-0000-4000-8000-000000000001)")
     }

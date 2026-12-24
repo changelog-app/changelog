@@ -153,7 +153,15 @@ proof of enforcement.
 - [Real-journal QA](sync-rollout.md#real-journal-checks-524) uses isolated synthetic data.
   Upload requires a completed receipt for
   this account, log and enrollment. Keep pre-sharing removals in local history
-  and backups only. Sign-out clears checkpoints, not the receipt or exclusions.
+  and backups only. Sign-out clears checkpoints and the receipt, before the account goes; exclusions stay.
+  Someone else can use the phone in between: anything new needs a new Add or Archive answer
+  before upload ([sync design §5](sync-design.md#5-deletion-semantics)).
+- Add and Create can upload entries, notes included, that other people logged in an earlier shared log.
+  Members of the new log can then read them. The screen says so first, when there are any.
+- `events.by` = claimed author, `created_by` = verified uploader. A member can upload an
+  entry under an ID nobody in the log has now, never under another current member's. The app shows
+  no name for an unknown ID. `log_roster` gives members' join IDs to active members; their
+  entries carry them already.
 - A locked phone can read its enrollment and device binding after
   the first unlock. Both are excluded from backup. The binding stores IDs,
   not the APNs token. `shared.json` in the App Group binds the last server times to the

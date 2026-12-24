@@ -125,6 +125,13 @@ struct CareWidgetFileTests {
     #expect(try CareWidgetFile.selectedSnapshot(in: container)?.lastDiaper == corrected)
   }
 
+  private func knownTimes(_ member: CareWidgetFile.Member) -> CareWidgetFile.Known {
+    let times = WidgetSnapshot(
+      practiceRunningFeedStart: nil, lastFeedStart: .now, lastDiaper: nil, generatedAt: .now,
+      practice: false)
+    return CareWidgetFile.Known(member: member, times: times, automaticEstimate: false)
+  }
+
   @Test(.practiceSync) func onlyMembershipModeReadsPushedTimes() throws {
     let container = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
     defer { try? FileManager.default.removeItem(at: container) }
@@ -166,14 +173,12 @@ struct CareWidgetFileTests {
     #expect(demo.practice == true && demo.lastFeedStart == nil)
 
     _ = try CareWidgetFile.selectMember(member, in: container, normalLaunch: true)
-    let known = WidgetSnapshot(
-      practiceRunningFeedStart: nil, lastFeedStart: .now, lastDiaper: nil, generatedAt: .now,
-      practice: false)
-    let rejoined = CareWidgetFile.Member(user: member.user, log: member.log, join: UUID())
-    #expect(try CareWidgetFile.writeKnown(known, for: member, in: container))
-    #expect(try !CareWidgetFile.writeKnown(known, for: member, in: container))
+    let known = knownTimes(member)
+    let other = CareWidgetFile.Member(user: member.user, log: member.log, join: UUID())
+    #expect(try CareWidgetFile.writeKnown(known, in: container))
+    #expect(try !CareWidgetFile.writeKnown(known, in: container))
     #expect(try CareWidgetFile.known(for: member, in: container) == known)
-    #expect(try CareWidgetFile.known(for: rejoined, in: container) == nil)
+    #expect(try CareWidgetFile.known(for: other, in: container) == nil)
     #expect(try CareWidgetFile.clearShared(in: container))
     #expect(try CareWidgetFile.known(for: member, in: container) == nil)
     #expect(try CareWidgetFile.selectedSnapshot(in: container) == nil)

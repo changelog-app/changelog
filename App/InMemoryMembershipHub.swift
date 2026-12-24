@@ -158,7 +158,7 @@
           return RosterEntry(
             id: id, displayName: member.displayName,
             role: member.status == .owner ? .owner : .partner, isSelf: id == callerID,
-            joinID: initial == .owner || id == callerID ? member.joinID : nil)
+            joinID: member.joinID, removable: initial == .owner)
         }.sorted {
           if $0.role != $1.role { return $0.role == .owner }
           if $0.displayName != $1.displayName { return $0.displayName < $1.displayName }

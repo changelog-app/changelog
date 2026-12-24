@@ -457,12 +457,16 @@ use the same Apple Account or different ones. This uploads your real entries, so
 only join devices you want in the log.
 
 1. On the first device, open Settings > Caregivers and tap **Create a shared log**.
-   Everything already in its journal uploads, except entries you've deleted.
+   Everything already in its journal uploads, except entries you've deleted and a
+   timer that's still running. If it has entries other people logged in an earlier
+   shared log, those go up too, and the screen tells you before you tap Create.
 2. Tap **Invite partner**, then **Show code**. On the second device, open Caregivers,
    tap **Join a partner's log** and scan the code.
 3. Choose **Add to the log** or **Archive on this iPhone** for the entries already on
    the second device. Archived entries stay there and you can export them later.
-   Either way, that device shows the shared log from then on.
+   Either way, that device shows the shared log from then on. If you leave or sign
+   out and come back to the same log, you're asked again only when the device has
+   something the log doesn't.
 4. Lock one device and log a diaper on the other. The locked one's widgets should
    update within about a minute. iOS sometimes holds an update back, mostly in Low
    Power Mode, and catches up when you open the app.

@@ -49,6 +49,11 @@ someone creates or joins a log there. Demo mode has no sharing. Practice sharing
 leaves the app: never promote its enrollment or upload its samples. The owner can
 delete a leftover practice log from the server.
 
+One choice per stretch of sharing: all finished local entries, or none. All includes
+entries from an earlier shared log, whoever logged them. Real logs therefore accept an author
+who isn't in the log, never another current member. Coming back to a log asks again only
+about something new ([sync design §5](../sync-design.md#5-deletion-semantics)).
+
 ## Amendment: finished entries only, 2026-12-23
 
 [#662 scope](https://github.com/changelog-app/changelog/issues/662#issuecomment-8019061330): a running timer stays on the device

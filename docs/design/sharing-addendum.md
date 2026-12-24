@@ -54,7 +54,8 @@ Show Owner or Partner once per account. Clear names on account, log or enrollmen
 1. **Choose a path.** Caregivers opens signed out. “I’ll show the code” starts a log. “I have a code” opens the scanner.
    Switching on while signed out opens Account first. Return to setup after sign-in. Resume unfinished setup instead of creating another log.
 2. **Create.** Require Sign in with Apple. Ask for a display name, 1 to 40 trimmed Unicode scalars.
-   Before Create, show what uploads: existing and new entries.
+   Before Create, show what uploads: existing and new entries. Entries other people logged in an
+   earlier shared log: say so, only if there are any. Same for Add.
 3. **Invite.** Owner only. Before revealing the QR, explain: “Anyone who scans and signs in with Apple can read this log immediately.”
    One use, ten minutes. QR holds only the code. Keep a white quiet zone in both modes.
    Show expiry above the QR. Replace expired QR with Show a new code. Dismissing the QR doesn’t revoke it.
@@ -67,8 +68,9 @@ Show Owner or Partner once per account. Clear names on account, log or enrollmen
    Same-account joins keep role and one roster entry. Unchanged headcount cannot prove a code is unused.
 6. **Choose history.** “You joined. Sync hasn’t started.” Show local count, journal and date range.
    Add merges by ID. Archive keeps a device copy for export outside the timeline and upload source.
-   Every joining device chooses, even with zero entries, after rejoining or on a second owner device.
-   Recheck changed counts and dates. Resume a saved choice with Continue. Never carry a receipt into a new enrollment.
+   Every joining device chooses, even with zero entries or on a second owner device. Coming back to the same log
+   asks only if this phone has something new, and counts only what the log lacks.
+   Recheck changed counts and dates. Resume a saved choice with Continue.
    If history changes before the archive file moves, show the new summary and ask again
    ([owner choice A](https://github.com/changelog-app/changelog/issues/521#issuecomment-7946876002)).
 7. **Return.** Show one row per caregiver, self marked “You” and owner marked “Owner”.
@@ -104,7 +106,7 @@ Stack trailing controls before truncating names. VoiceOver reads scope, relation
 Announce changes once. Speak QR expiry in minutes, never its contents.
 
 Check long identical names, AX5, narrow iPhone and resized iPad. Check both devices after relaunch,
-interrupted history, offline removal, same-account join and fresh rejoin. Confirm each person can identify the shared journal,
+interrupted history, offline removal, same-account join, and rejoin with and without new entries. Confirm each person can identify the shared journal,
 other caregiver and pending work without opening Diagnostics.
 
 ## Mockups

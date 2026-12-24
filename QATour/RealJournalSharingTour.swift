@@ -13,7 +13,12 @@ extension QATourTests {
       let status = element("caregiverSharingStatus")
       XCTAssertTrue((status.value as? String)?.contains("Finish setup") == true)
       let add = app.buttons["caregiverAdd"]
-      XCTAssertTrue((add.value as? String)?.contains("already removed") == true)
+      XCTAssertEqual(
+        add.value as? String,
+        """
+        Share with your partner, including entries and notes other people logged in an earlier \
+        shared log. Entries you already removed stay on this iPhone.
+        """)
       XCTAssertTrue(app.buttons["caregiverArchive"].exists)
       XCTAssertFalse(app.buttons["caregiverSyncStatus"].exists)
       revealRealSharingRow(summary)
@@ -64,7 +69,6 @@ extension QATourTests {
         let value = try XCTUnwrap(link.value as? String)
         XCTAssertTrue(value.contains("Last synced: Jan 4, 2026"))
         XCTAssertTrue(value.contains("2 entries waiting"))
-        XCTAssertTrue(value.contains("2 entries only on this iPhone"))
         press(link)
         let summary = element("caregiverSyncState")
         XCTAssertTrue(summary.waitForExistence(timeout: 10))
@@ -72,15 +76,6 @@ extension QATourTests {
         XCTAssertEqual(summary.value as? String, value)
         XCTAssertEqual(app.buttons["caregiverRetrySync"].exists, state != "waiting")
         revealRealSharingRow(summary)
-      }
-      if state == "waiting" {
-        step("caregiver-real-local-only", flow: "caregivers") {
-          press(app.buttons["caregiverSyncDiagnostics"])
-          let localOnly = element("Only on this iPhone")
-          XCTAssertTrue(localOnly.waitForExistence(timeout: 10))
-          XCTAssertEqual(localOnly.value as? String, "2")
-          revealRealSharingRow(localOnly)
-        }
       }
     }
   }

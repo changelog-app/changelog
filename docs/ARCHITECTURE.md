@@ -116,7 +116,8 @@ lines, records acknowledged IDs, then merges catch-up lines. Today and Timeline
 show who logged each entry and whether its upload was confirmed.
 Each phone keeps its journal. In a configured build, sharing starts per device: Create,
 or Join plus Add or Archive ([§15](sync-design.md#15-real-sharing)). Foreground
-sync subscribes to inserts, catches up missed pages, then uploads finished entries.
+sync catches up, then uploads finished entries; a Realtime insert only starts a catch-up. Join and
+catch-up share one reader (`PostgrestClient.events`): everything new, then one atomic write.
 A running timer stays on this phone, unmarked and not counted as waiting.
 `CaregiverFlow` pairs membership and in-memory roster with `PracticeLiveSync`
 diagnostics. Account, log and enrollment must match. Create and Join both require
@@ -137,8 +138,10 @@ Foreground catch-up covers missed wakes.
 Timers use ActivityKit on the phone that started them, after a verified write. No device
 starts a timer on another. The extension reads kind from a separate session cache. It never
 needs a caregiver name or the journal.
-The server checks each insert against the member’s assigned caregiver ID.
-A phone never uploads a line on another member’s behalf.
+The server stamps each insert with its uploader and refuses another current member’s ID as
+author. `Journal+Arrival` keeps timers running here and holds back entries that would look
+like someone else’s. `Journal+Return` decides whether coming back to a log asks again
+([§5](sync-design.md#5-deletion-semantics)).
 A phone from practice sharing opens as not sharing, with its own entries in app and widget.
 The practice code underneath (`SyncPolicy.realDataOverride` off, tests only) waits for its cleanup.
 
@@ -181,11 +184,11 @@ The phone keeps no list of ended logs on disk.
 Add merges shared lines by
 event ID. Archive keeps a local copy for export outside the active journal.
 The journal checks the confirmed count and dates before writing the receipt.
-On Archive retries it checks again until the file moves. A changed summary
-requires a new choice. The moved file marks the cutoff even when empty.
-Signing out clears the membership cache. Local write receipts stay with the
-journal so signing back in cannot repeat an archive. Recovery requires the
-same membership from the server.
+On Archive retries it checks again until the archive exists. A changed summary
+requires a new choice. The archive marks the cutoff even when empty; its lines tell a
+retry what is left to move. A running timer stays in the journal.
+Signing out clears the membership cache and ends the receipt. Coming back with nothing new
+resumes; anything new asks again. Recovery requires the same membership from the server.
 
 ## Invariants
 

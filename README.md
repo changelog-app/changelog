@@ -33,9 +33,11 @@ AI agents, mostly GitHub Copilot, write the code through an automated "factory" 
 - If your iPhone uses Light Mode, Changelog switches to dark colors at 10 PM local time and back to light at 6 AM. If your iPhone uses Dark Mode, Changelog stays dark.
 - Settings has the feed interval, units, your account and caregivers. You can import history from a Huckleberry CSV export and back up or restore the whole log as JSON.
 
+- Two caregivers can share one log. Sharing is optional and stays off on each iPhone until someone creates or joins a log there, with Sign in with Apple and a QR code scanned in person. Finished entries, notes included, are then stored on the project's Supabase server, where everyone in that log can read them. Each phone keeps its own full copy. A running timer stays on the phone that started it.
+
 Still in progress:
 
-- Sharing one log between two caregivers. Sign in with Apple, in-person QR invites, live sync through Supabase, refreshing the other phone's widgets and the nursing timer on both Lock Screens are built, but they carry practice entries only. Real entries stay on each phone until a two-phone trial passes.
+- Trying the shared log on two real iPhones, including how soon the other phone's widgets update.
 
 The [MVP checklist](docs/PRODUCT.md#mvp-checklist) tracks the rest.
 

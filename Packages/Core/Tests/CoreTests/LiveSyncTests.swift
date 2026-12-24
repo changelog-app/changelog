@@ -26,7 +26,6 @@ private actor LiveStore: LiveSyncTransport {
   var rows: [SyncRow] = []
   var uploads: [UUID] = []
   var summaries: [SyncSummary] = []
-  var lowerBounds: [Date?] = []
   var keys: [SyncCursor?] = []
   var failSummary = false
   var offline: SyncScope?
@@ -43,26 +42,24 @@ private actor LiveStore: LiveSyncTransport {
       let id = try #require(Journal.remoteID(line))
       uploads.append(id)
       if let row = rows.first(where: { $0.cursor.id == id }) { return row.line }
-      let cursor = SyncCursor(createdAt: Date(timeIntervalSince1970: 1), id: id)
+      let last = rows.map(\.cursor.createdAt).max() ?? Date(timeIntervalSince1970: 0)
+      let cursor = SyncCursor(createdAt: last + 1, id: id)
       rows.append(SyncRow(cursor: cursor, line: " " + line))
       return " " + line
     }
     return SyncUploadReceipt(scope: scope, storedLines: stored, serverTime: .now)
   }
 
-  func page(
-    scope: SyncScope, since: Date?, after: SyncCursor?, limit: Int
-  ) async throws -> SyncPage {
+  func read(scope: SyncScope, after: SyncCursor?) async throws -> SyncPage {
     guard offline != scope else { throw SyncFailure.unavailable }
-    lowerBounds.append(since)
     keys.append(after)
     let action = onPage
     onPage = nil
     try await action?()
-    let matches = rows.filter { row in
-      since.map { row.cursor.createdAt >= $0 } != false && after.map { row.cursor > $0 } != false
-    }.sorted { $0.cursor < $1.cursor }
-    return SyncPage(scope: scope, rows: Array(matches.prefix(limit)))
+    return SyncPage(
+      scope: scope,
+      rows: rows.filter { row in after.map { row.cursor > $0 } != false }
+        .sorted { $0.cursor < $1.cursor })
   }
 
   func putSummary(_ summary: SyncSummary, scope: SyncScope) throws {
@@ -139,7 +136,6 @@ extension LiveSyncTests {
       #expect(try await live.synchronize().sharingEnded)
       let cleared = try await journal.scopedState(scope)
       #expect(cleared.confirmed.isEmpty && cleared.cursor == nil && cleared.lastSync == nil)
-      try await live.receive(row(2), scope: scope)
       #expect(try await live.synchronize().sharingEnded)
       #expect(await store.uploads.isEmpty)
       #expect(try Data(contentsOf: url) == bytes)
@@ -173,7 +169,8 @@ extension LiveSyncTests {
       let journal = Journal(practiceURL: url, readBack: nil)
       let other = SyncScope(accountID: UUID(), logID: scope.logID)
       let event = try row(1)
-      try await journal.mergeScoped([event.line], scope: scope, cursor: event.cursor)
+      try await journal.mergeScoped(
+        [event.line], scope: scope, author: SyncSession.youID, cursor: event.cursor)
       try await journal.recordSync(other)
       let bytes = try Data(contentsOf: url)
       #expect(try await journal.scopedState(scope).confirmed.contains(event.cursor.id))
@@ -201,8 +198,7 @@ extension LiveSyncTests {
       let milk = CareEvent(kind: .bottle(amount: nil), by: first.caregiverID)
       #expect(try await first.appendPractice(milk) == .saved)
       #expect(try await first.synchronize().status(for: milk.id) == .synced)
-      let inserted = try #require(await store.rows.first { $0.cursor.id == milk.id })
-      try await peer.receive(inserted, scope: peerScope)
+      try await peer.synchronize()
       #expect(try await peer.liveEvents().contains(milk))
 
       await store.disconnect(peerScope)
@@ -290,7 +286,7 @@ extension LiveSyncTests {
     }
   }
 
-  @Test func realtimeCannotSkipBacklogAndRewindUsesVerifiedKeyset() async throws {
+  @Test func catchUpStartsAfterTheLastRowItKept() async throws {
     try await withJournalFile { url in
       let journal = Journal(practiceURL: url, readBack: nil)
       let store = LiveStore()
@@ -299,28 +295,19 @@ extension LiveSyncTests {
       try await live.prepare()
       let own = CareEvent(kind: .diaper(.mixed), by: live.caregiverID)
       try await journal.append(own)
-      let newest = try row(502, at: 90)
-      await store.nextPage {
-        try await live.receive(newest, scope: scope)
-        #expect(try await journal.scopedState(scope).cursor == nil)
-      }
       try await live.synchronize()
-      let highWater = try row(501).cursor
-      #expect(try await journal.scopedState(scope).cursor == highWater)
-      #expect(await store.keys.count == 2)
+      let cursor = try #require(await store.rows.last?.cursor)
+      #expect(cursor.id == own.id)
+      #expect(try await journal.scopedState(scope).cursor == cursor)
+      try await store.add(row(502, at: 90))
+      try await live.synchronize()
+      #expect(await store.keys == [nil, cursor])
       #expect(await store.uploads == [own.id])
-      let late = try row(503, at: 5)
-      await store.add(late)
-      try await live.synchronize()
-      #expect(await store.lowerBounds.last == highWater.createdAt.addingTimeInterval(-5))
-      let events = try await journal.load()
-      #expect(events.contains { $0.id == newest.cursor.id })
-      #expect(events.contains { $0.id == late.cursor.id })
-      #expect(events.count == 506)
+      #expect(try await journal.load().count == 505)
     }
   }
 
-  @Test func readBackFailureLeavesCursorBehindUnverifiedPage() async throws {
+  @Test func readBackFailureLeavesCursorBehindUnverifiedRows() async throws {
     try await withJournalFile { url in
       let journal = Journal(practiceURL: url) { path, offset in
         if offset != 0 { throw JournalError.verificationFailed }
@@ -350,7 +337,6 @@ extension LiveSyncTests {
       await store.add(remote)
       await store.nextPage { await live.invalidate() }
       await #expect(throws: CancellationError.self) { try await live.synchronize() }
-      try await live.receive(remote, scope: scope)
       await #expect(throws: CancellationError.self) {
         try await live.appendPractice(CareEvent(kind: .diaper(.wet), by: live.caregiverID))
       }
@@ -388,7 +374,6 @@ extension LiveSyncTests {
         try LocalErase.remove(erased)
       }
       await #expect(throws: CancellationError.self) { try await first.synchronize() }
-      try await first.receive(event, scope: scope)
       try LocalErase.verifyAbsent([erased])
       try await second.synchronize()
       #expect(try await second.liveEvents().contains { $0.id == event.cursor.id })

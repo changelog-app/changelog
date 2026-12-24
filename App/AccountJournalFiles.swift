@@ -55,6 +55,8 @@ struct AccountJournalFiles: Sendable {
       try await exports?.eraseExports()
     }
     let sharing = try SharingJournal.select(directory: directory, realJournal: journal)
+    // Before the account goes: an interruption must not leave the old answer standing.
+    if !erase { try await sharing.stopSharing() }
     try await cleanPractice(erase: erase, journal: sharing)
     if erase { try eraseWidget() }
     try removeIfPresent(directory.appending(path: "CaregiverMembership"))
@@ -85,7 +87,6 @@ struct AccountJournalFiles: Sendable {
     if erase {
       try LocalErase.remove(location)
     } else {
-      // Keep local write receipts with the journal so signing back in cannot repeat an archive.
       for sidecar in ["sync-state.json", "confirmed-ids.json"] {
         try removeIfPresent(location.appending(path: sidecar))
       }

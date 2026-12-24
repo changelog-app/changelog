@@ -41,8 +41,9 @@ extension Journal {
     let history = try Self.replay(bytes)
     guard history.skipped == 0 else { throw JournalError.unsupportedHistory }
     // A backup must stand on its own. Local entries cannot supply missing correction or stop targets.
+    let events = Timeline.targetsFirst(events)
     try validateRestoreHistory(events)
-    let merged = try Self.merge(history.events, events)
+    let merged = try Self.merge(Timeline.targetsFirst(history.events), events)
     let inserted = merged.count - history.events.count
     guard inserted > 0 else { return 0 }
     if !history.events.isEmpty {
@@ -98,7 +99,16 @@ extension Journal {
           }
         default:
           // An already-stopped outcome suppresses a new append, not a stored sync record.
-          _ = try validate(event, expecting: nil, events: prefix, restoring: true)
+          do {
+            _ = try validate(event, expecting: nil, events: prefix, restoring: true)
+          } catch {
+            // Two phones can change one entry, or log overlapping ones, before either sees the
+            // other. Each was valid where it was made: check it against what its author had of
+            // this entry, and against entries from an unrelated history as before.
+            let seen = Timeline.seen(by: event, in: prefix, unrelated: sharedHistory)
+            guard seen.count < prefix.count else { throw error }
+            _ = try validate(event, expecting: nil, events: seen, restoring: true)
+          }
         }
       } catch {
         throw JournalError.restoreConflict
@@ -169,15 +179,17 @@ extension Journal {
       anchors.append((anchor, index))
     }
     guard anchors.count < incoming.count else { return local }
+    // Phones store the same entries in different orders. Skip one this order already placed.
     for (anchor, index) in anchors {
-      guard anchor >= localIndex else { throw JournalError.restoreConflict }
-      mergeUntil(anchor, index)
-      result.append(local[anchor])
-      localIndex += 1
+      mergeUntil(max(anchor, localIndex), index)
+      if anchor == localIndex {
+        result.append(local[anchor])
+        localIndex += 1
+      }
       importIndex += 1
     }
     mergeUntil(local.count, incoming.count)
-    return result
+    return Timeline.targetsFirst(result)
   }
 
   static func hasSafePayload(_ event: CareEvent) -> Bool {

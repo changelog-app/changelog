@@ -131,7 +131,8 @@ import Testing
         }
         let remainingReceipt = try await sharing.joinReceipt(
           logID: member.log, joinID: member.join, scope: member.scope)
-        #expect(remainingReceipt?.completed == (exit.erasesPhone ? nil : true))
+        // Signing out ends this stretch of sharing, and its answer with it.
+        #expect(remainingReceipt?.completed == (exit.erasesPhone || real ? nil : true))
       }
     }
 
@@ -160,8 +161,9 @@ import Testing
         let (reopened, restarted) = phone(
           in: directory, hub: hub, user: user, state: .signedOut)
         let journal = reopened.journal
-        let saved = try await journal.joinReceipt(
-          logID: log, joinID: member.join, scope: member.scope)
+        #expect(
+          try await journal.joinReceipt(logID: log, joinID: member.join, scope: member.scope)
+            == nil)
         let transport = UploadRecorder()
         let live = PracticeLiveSync(makeTransport: { scope, author in
           #expect(scope == member.scope && author == member.join)
@@ -169,7 +171,6 @@ import Testing
         })
         await restarted.signIn()
         if exit.erasesPhone {
-          #expect(saved == nil)
           try LocalErase.verifyAbsent(try #require(reopened.accountFiles).storeURLs)
           try await verifyFreshChoice(
             restarted, journal: journal, hub: hub, member: member,
@@ -177,7 +178,7 @@ import Testing
           #expect(await live.fetch(flow: restarted, upload: true) == .noData)
           #expect(await transport.uploads.isEmpty)
         } else {
-          try #require(saved?.completed == true && saved?.choice == .add)
+          // Nothing new since: sharing resumes, and so does what stays private.
           try #require(restarted.liveMembership == member)
           try await appendUndoAndEdit(
             to: journal, original: original, remove: remove, by: member.join)
@@ -252,15 +253,68 @@ import Testing
     private static let invite = String(repeating: "A", count: 32)
 
     private func beginJoin(
-      _ flow: CaregiverFlow, hub: InMemoryMembershipHub, practice: Bool
+      _ flow: CaregiverFlow, hub: InMemoryMembershipHub, practice: Bool, lines: [String] = []
     ) async -> UUID {
       let log = UUID()
-      hub.seed(logID: log, practice: practice, ownerID: UUID())
+      hub.seed(logID: log, practice: practice, ownerID: UUID(), lines: lines)
       hub.seedInvite(code: Self.invite, expiresAt: .distantFuture, logID: log)
       await flow.refresh()
       await flow.scan(Self.invite)
       await flow.submit(name: "Guest")
       return log
+    }
+  }
+
+  extension SharingDataBoundaryTests {
+    /// One iPhone, two accounts. The first answer never covers what the second one left here.
+    @Test(arguments: [JoinChoice.add, .archive])
+    func anotherAccountsEntriesWaitForANewAnswer(_ answer: JoinChoice) async throws {
+      let directory = URL.cachesDirectory.appending(path: UUID().uuidString)
+      defer { try? FileManager.default.removeItem(at: directory) }
+      let hub = InMemoryMembershipHub()
+      let user = UUID()
+      let (_, flow) = phone(in: directory, hub: hub, user: user)
+      _ = await beginJoin(flow, hub: hub, practice: false)
+      #expect(await !flow.uploadsOthers())
+      await flow.choose(.add)
+      let member = try #require(flow.liveMembership)
+      try await flow.account.signOut()
+
+      let (_, guest) = phone(in: directory, hub: hub)
+      let theirs = CareEvent(kind: .note("Sample note"), by: UUID())
+      let line = try #require(String(data: JSONEncoder().encode(theirs), encoding: .utf8))
+      _ = await beginJoin(guest, hub: hub, practice: false, lines: [line])
+      await guest.choose(.archive)
+      #expect(guest.liveMembership != nil)
+      try await guest.account.signOut()
+
+      let (store, back) = phone(in: directory, hub: hub, user: user, state: .signedOut)
+      await back.signIn()
+      // A push can wake the app before anyone sees the question.
+      let (_, woken) = phone(in: directory, hub: hub, user: user)
+      let transport = UploadRecorder()
+      for flow in [back, woken] {
+        let live = PracticeLiveSync(makeTransport: { _, _ in transport })
+        try await flow.restoreForPush()
+        #expect(flow.liveMembership == nil)
+        #expect(await live.fetch(flow: flow, upload: true) == .noData)
+        await live.stop()
+      }
+      #expect(await transport.uploads.isEmpty)
+      #expect(await back.uploadsOthers())
+      guard case .choice(let summary) = back.page else {
+        Issue.record("Entries from another account need a new answer")
+        return
+      }
+      #expect(summary.count == 1 && summary.includesOthers)
+
+      await back.choose(answer)
+      #expect(back.liveMembership == member)
+      let live = PracticeLiveSync(makeTransport: { _, _ in transport })
+      _ = await live.fetch(flow: back, upload: true)
+      #expect(await transport.uploads == (answer == .add ? [theirs.id] : []))
+      #expect(try await store.journal.load().map(\.id) == (answer == .add ? [theirs.id] : []))
+      await live.stop()
     }
   }
 
@@ -278,13 +332,13 @@ import Testing
     func deleteLog(logID: UUID) {}
     func putSummary(_ summary: SyncSummary, scope: SyncScope) {}
 
-    func page(scope: SyncScope, since: Date?, after: SyncCursor?, limit: Int) -> SyncPage {
+    func read(scope: SyncScope, after: SyncCursor?) -> SyncPage {
       SyncPage(scope: scope, rows: [])
     }
 
     func listen(
       onSubscribed: @escaping @Sendable (SyncScope) async throws -> Void,
-      onInsert: @escaping @Sendable (SyncScope, SyncRow) async throws -> Void
+      onInsert: @escaping @Sendable (SyncScope) async throws -> Void
     ) {}
   }
 #endif

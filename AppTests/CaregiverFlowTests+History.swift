@@ -110,8 +110,8 @@
       #expect(saved.choice == nil && saved.summary == nil && !saved.completed)
     }
 
-    @Test(arguments: [ExitPath.leave, .remove], [JoinChoice.add, .archive])
-    func rejoinAsksAgainEvenWithEmptyHistory(_ path: ExitPath, _ choice: JoinChoice) async throws {
+    @Test(arguments: [ExitPath.leave, .remove], [true, false])
+    func rejoinAsksOnlyAboutNewEntries(_ path: ExitPath, _ logs: Bool) async throws {
       let setup = try HistorySetup()
       defer { setup.cleanUp() }
       let guest = try await setup.join()
@@ -124,10 +124,13 @@
         await guest.checkMembership()
       }
       #expect(guest.sharingEnded)
-      try await setup.scan(guest)
       let journal = try guest.selectedJournal()
-      try expectFreshChoice(guest, JoinSummary(entries: []))
-      await guest.choose(choice)
+      if logs { try await journal.append(CareEvent(kind: .bottle(amount: nil))) }
+      try await setup.scan(guest)
+      if logs {
+        try expectFreshChoice(guest, try await journal.joinSummary())
+        await guest.choose(.add)
+      }
       let second = try #require(guest.liveMembership)
       #expect(second.join != first.join && second.log == first.log)
       #expect(try await journal.archivedLogIDs() == [first.join])
@@ -166,6 +169,7 @@
       #expect(try await setup.client.recoverLog(caregiverID: otherDevice) == replacement)
       #expect(try await journal.load() == original)
       #expect(try await journal.archivedLogIDs() == [first.join])
+      _ = try await journal.append(CareEvent(kind: .note("Logged after sharing ended")))
       try await setup.scan(guest)
       try expectFreshChoice(guest, try await journal.joinSummary())
       await guest.choose(.add)

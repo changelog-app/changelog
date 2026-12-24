@@ -4,41 +4,6 @@
 
   @testable import Core
 
-  private actor RealStore: LiveSyncTransport {
-    var requests: [[UUID]] = []
-    var uploads: [UUID] { requests.flatMap(\.self) }
-    var rows: [SyncRow] = []
-    var offline = false
-    var summaryFails = false
-    var status = MembershipStatus.owner
-
-    func membership(logID: UUID) -> MembershipStatus { status }
-    func leave(logID: UUID, joinID: UUID) { status = .none }
-    func removeMember(logID: UUID, userID: UUID, joinID: UUID) {}
-    func deleteLog(logID: UUID) {}
-    func putSummary(_ summary: SyncSummary, scope: SyncScope) throws {
-      if summaryFails { throw SyncFailure.unavailable }
-    }
-    func failSummary(_ value: Bool) { summaryFails = value }
-    func disconnect(_ value: Bool) { offline = value }
-    func add(_ row: SyncRow) { rows.append(row) }
-
-    func upload(_ lines: [String], scope: SyncScope) -> SyncUploadReceipt {
-      requests.append(lines.compactMap(Journal.remoteID))
-      rows += lines.compactMap { line in
-        Journal.remoteID(line).map {
-          .init(cursor: SyncCursor(createdAt: .now, id: $0), line: line)
-        }
-      }
-      return SyncUploadReceipt(scope: scope, storedLines: lines, serverTime: nil)
-    }
-
-    func page(scope: SyncScope, since: Date?, after: SyncCursor?, limit: Int) throws -> SyncPage {
-      guard !offline else { throw SyncFailure.offline }
-      return SyncPage(scope: scope, rows: rows)
-    }
-  }
-
   struct RealSyncTests {
     private let scope = SyncScope(accountID: UUID(), logID: UUID(), practice: false)
     private let join = UUID()
@@ -119,7 +84,7 @@
       }
     }
 
-    @Test func catchesUpBeforeSendingOnlyUnconfirmedOwnAndNullAuthors() async throws {
+    @Test func catchesUpBeforeSendingOnlyWhatTheServerLacks() async throws {
       try await SyncPolicy.$realDataOverride.withValue(true) {
         try await withJournalFile { url in
           let real = Journal(url: url)
@@ -128,42 +93,36 @@
           let old = CareEvent(kind: .diaper(.mixed), by: UUID())
           let caught = CareEvent(kind: .diaper(.dirty))
           for event in [own, local, old, caught] { try await real.append(event) }
-          try await real.append(
-            CareEvent(
-              kind: .correction(
-                entryID: old.id, replacement: .diaper(date: old.date, kind: .wet)), by: join))
+          let edit = CareEvent(
+            kind: .correction(
+              entryID: old.id, replacement: .diaper(date: old.date, kind: .wet)), by: join)
+          try await real.append(edit)
+          let growth = GrowthMeasurement(weight: Weight(value: 4, unit: .kilograms))
           let line = try #require(
-            try String(data: Journal.line(for: CareEvent(kind: .pumpStart)), encoding: .utf8))
+            try String(data: Journal.line(for: CareEvent(kind: .growth(growth))), encoding: .utf8))
           try await complete(real, lines: [line])
           let seeded = try await real.scopedState(scope)
           let remote = try #require(Journal.remoteID(line))
           #expect(seeded.confirmed == [remote])
           let bytes = try Data(contentsOf: url).split(separator: 10)
-          await store.add(
-            SyncRow(
-              cursor: SyncCursor(createdAt: .now, id: caught.id),
-              line: try #require(String(data: bytes[3], encoding: .utf8))))
+          await store.add(id: caught.id, try #require(String(data: bytes[3], encoding: .utf8)))
           let live = try session(real)
           await store.disconnect(true)
           #expect(try await live.synchronize().aggregate == .failed)
           #expect(await store.uploads.isEmpty)
           await store.disconnect(false)
           #expect(try await live.synchronize().aggregate == .synced)
-          let report = try await live.diagnostics()
-          #expect(report.localOnlyCount == 1)
-          let status = SharingStatus(phase: .active, roster: nil, diagnostics: report)
-          #expect(status.details.contains("1 entry only on this iPhone"))
           try await live.synchronize()
           await store.leave(logID: scope.logID, joinID: join)
           try await real.append(CareEvent(kind: .diaper(.mixed)))
           #expect(try await live.synchronize().sharingEnded)
-          #expect(await store.uploads == [own.id, local.id])
+          #expect(await store.uploads == [own.id, local.id, old.id, edit.id])
           #expect(try await real.scopedState(scope).confirmed.isEmpty)
         }
       }
     }
 
-    @Test func earlierEnrollmentStartAndLaterStopStayLocal() async throws {
+    @Test func earlierEnrollmentStartAndLaterStopUploadTogether() async throws {
       try await SyncPolicy.$realDataOverride.withValue(true) {
         try await withJournalFile { url in
           let real = Journal(url: url)
@@ -177,9 +136,9 @@
           try await real.append(stop)
           let live = try session(real)
           try await live.synchronize()
-          #expect(await store.uploads.isEmpty)
+          #expect(await store.requests == [[start.id, stop.id]])
           #expect(try await real.load().map(\.id) == [start.id, stop.id])
-          #expect(try await live.diagnostics().localOnlyCount == 1)
+          #expect(try await live.diagnostics().pendingCount == 0)
         }
       }
     }
@@ -195,7 +154,7 @@
           try await real.append(start)
           try await real.append(remove)
           try await complete(real)
-          try await real.clearSyncState(scope)
+          try await real.clearCheckpoint(scope)
           let reopened = Journal(url: url)
           let live = try session(reopened)
           let end = start.date.addingTimeInterval(60)
@@ -267,24 +226,6 @@
       }
     }
 
-    @Test func entryFinishedInAnEarlierLogNeverUploadsHalf() async throws {
-      try await withJournalFile { url in
-        let real = Journal(url: url)
-        let start = CareEvent(
-          date: .now.addingTimeInterval(-120), kind: .nursingStart(side: .left))
-        let stop = CareEvent(
-          date: start.date.addingTimeInterval(60), kind: .nursingStop(startID: start.id),
-          by: UUID())
-        let diaper = CareEvent(kind: .diaper(.wet))
-        for event in [start, stop, diaper] { try await real.append(event) }
-        try await complete(real)
-        let live = try session(real)
-        try await live.synchronize()
-        #expect(await store.requests == [[diaper.id]])
-        #expect(try await live.diagnostics().localOnlyCount == 1)
-      }
-    }
-
     @Test func knownTimesWaitForOurOwnSummary() async throws {
       try await withJournalFile { url in
         let real = Journal(url: url)
@@ -316,7 +257,13 @@
           try await live.synchronize()
           let known = try #require(try await live.knownTimes())
           #expect(known.lastFeedStart == bottle.date && known.runningFeedStart == nil)
-          #expect(await store.rows.last?.cursor.createdAt == known.generatedAt)
+          // The server reports this time in milliseconds, cut off.
+          let row = try #require(await store.rows.last?.cursor.createdAt)
+          let behind = row.timeIntervalSince(known.generatedAt)
+          #expect(behind >= 0 && behind < 0.001)
+          #expect(
+            (known.generatedAt.timeIntervalSince1970 * 1000).truncatingRemainder(dividingBy: 1) == 0
+          )
         }
       }
     }
@@ -354,7 +301,7 @@
             kind: .correction(entryID: note.id, replacement: nil, observed: [note.id, edit.id]))
           try await real.append(remove, expecting: edited)
           try await complete(real)
-          try await real.clearSyncState(scope)
+          try await real.clearCheckpoint(scope)
           let reopened = Journal(url: url)
           let undo = CareEvent(
             kind: .correction(entryID: note.id, replacement: edited, observed: [remove.id]))

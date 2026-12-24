@@ -1,13 +1,15 @@
 import Foundation
 
 public enum Attribution {
+  /// Only this phone's caregiver and people in the current log get a name. An entry can come
+  /// from an earlier log, even an own one: never guess who logged it.
   public static func name(for author: UUID?, caregiverID: UUID, names: [UUID: String]) -> String? {
     guard let author else { return nil }
     if author == caregiverID { return "you" }
-    if let name = names[author], !name.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
-      return name
-    }
-    return "Partner"
+    guard let name = names[author],
+      !name.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+    else { return nil }
+    return name
   }
 }
 
@@ -39,7 +41,6 @@ public struct ClockSkewMonitor: Sendable {
 public struct SyncDiagnostics: Equatable, Sendable {
   public let lastSync: Date?
   public let pendingCount: Int
-  public let localOnlyCount: Int
   public let heldCount: Int
   public let integrityConflictCount: Int
   public let lastErrorCode: String?
@@ -48,14 +49,13 @@ public struct SyncDiagnostics: Equatable, Sendable {
   public let status: SyncStatus
 
   public init(
-    lastSync: Date? = nil, pendingCount: Int = 0, localOnlyCount: Int = 0, heldCount: Int = 0,
+    lastSync: Date? = nil, pendingCount: Int = 0, heldCount: Int = 0,
     integrityConflictCount: Int = 0,
     lastErrorCode: String? = nil, serverMaybePaused: Bool = false, clockSkewWarning: Bool = false,
     status: SyncStatus = .waiting
   ) {
     self.lastSync = lastSync
     self.pendingCount = pendingCount
-    self.localOnlyCount = localOnlyCount
     self.heldCount = heldCount
     self.integrityConflictCount = integrityConflictCount
     self.lastErrorCode = lastErrorCode
@@ -71,7 +71,6 @@ public struct SyncStateSnapshot: Equatable, Sendable {
   public let pendingIDs: Set<UUID>
   public let catchUpFailed: Bool
   var passStatus: SyncStatus?
-  public internal(set) var localOnlyCount = 0
   public internal(set) var sharingEnded = false
 
   static var ended: Self {

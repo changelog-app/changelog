@@ -19,7 +19,7 @@ extension SupabaseSyncTransport {
 
   func listen(
     onSubscribed: @escaping @Sendable (SyncScope) async throws -> Void,
-    onInsert: @escaping @Sendable (SyncScope, SyncRow) async throws -> Void
+    onInsert: @escaping @Sendable (SyncScope) async throws -> Void
   ) async throws {
     guard let client else { throw SyncFailure.unavailable }
     try await request(scope: scope) { _ in }
@@ -49,11 +49,10 @@ extension SupabaseSyncTransport {
           }
         }
         group.addTask {
-          for await action in changes {
+          // Only a doorbell: rows come one at a time, and a catch-up reads them together.
+          for await _ in changes {
             try checkAccount()
-            let record = try action.decodeRecord(as: SyncEventRecord.self, decoder: JSONDecoder())
-            try await request(scope: scope) { _ in }
-            try await onInsert(scope, record.row(in: scope))
+            try await onInsert(scope)
           }
         }
         defer { group.cancelAll() }

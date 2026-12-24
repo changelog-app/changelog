@@ -19,9 +19,11 @@ enum CareWidgetFile {
   }
 
   /// What the server held when this phone last caught up. Times only.
-  private struct Known: Codable, Equatable {
+  struct Known: Codable, Equatable {
     let member: Member
     let times: WidgetSnapshot
+    /// How the estimate moves with a feed from another phone.
+    let automaticEstimate: Bool
   }
 
   private static let selectionLock = NSLock()
@@ -174,17 +176,17 @@ enum CareWidgetFile {
     return cleared
   }
 
-  static func known(for member: Member, in container: URL? = container) throws -> WidgetSnapshot? {
+  static func known(for member: Member, in container: URL? = container) throws -> Known? {
     let saved: Known? = try read(in: container, filename: "shared.json")
-    return saved?.member == member ? saved?.times : nil
+    return saved?.member == member ? saved : nil
   }
 
   /// Call once the local snapshot has these entries. A widget trusts it up to these times.
-  static func writeKnown(
-    _ times: WidgetSnapshot, for member: Member, in container: URL? = container
-  ) throws -> Bool {
-    if let saved = try? known(for: member, in: container), saved == times { return false }
-    try write(Known(member: member, times: times), in: container, filename: "shared.json")
+  static func writeKnown(_ known: Known, in container: URL? = container) throws -> Bool {
+    if let saved = try? self.known(for: known.member, in: container), saved == known {
+      return false
+    }
+    try write(known, in: container, filename: "shared.json")
     return true
   }
 
