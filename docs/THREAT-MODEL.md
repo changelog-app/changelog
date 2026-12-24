@@ -147,7 +147,8 @@ proof of enforcement.
   membership practice journal, after log creation or the joining device's Add/Archive choice.
   The signed-in account and log scope uploads, callbacks and catch-up.
   Diagnostics contains counts, times and error codes, never entries or tokens.
-  Siri still uses the local journal.
+  Siri uses the local journal only after the private mode store grants
+  real access; it refuses an active demo, a transition, or an unreadable mode record.
 - [Real-journal QA](sync-rollout.md#real-journal-gate-524) uses isolated synthetic data.
   Practice membership cannot start real sync. Require a completed receipt for
   this account, log and enrollment. Keep pre-sharing removals in local history
@@ -162,6 +163,13 @@ proof of enforcement.
   If revocation fails, erase the usable local key and retain only the device and account IDs
   for retry. A previously copied key may still work until the server revokes it.
   Block a new widget registration while revocation is outstanding.
+- The server accepts `DELETE` on `widget-summary` with the device UUID and
+  its widget key. It hashes the key and uses a service-role-only RPC to remove
+  that exact device and its dependent timer tokens. A wrong key and a missing
+  device return the same response. Registration can save a device and its key
+  in one transaction; the separate timer update cannot recreate a revoked row.
+  The legacy app flow still uses signed-in revocation. Offline demo exit and
+  retry storage are not wired yet.
 - New data holder: Supabase and its cloud host read entries. Wrong RLS policy
   or takeover of owner's Supabase or GitHub account exposes log. RLS tests in
   CI; publishable key public by design.
@@ -183,7 +191,7 @@ proof of enforcement.
   activity tokens. Pumping and private-journal timers keep their tokens on the phone.
 - `widget-summary` accepts a device secret instead of a user JWT. A copied
   key can read the last feed, last diaper, nursing start and summary update
-  times for one active membership. It cannot read entries or write.
+  times for one active membership. It cannot read or write journal entries.
   Keep the random 32-byte key in shared Keychain storage; register only its
   SHA-256 digest. Check membership on each read. Deleting the device revokes
   its key and push tokens. Never cache the response or log the credential.

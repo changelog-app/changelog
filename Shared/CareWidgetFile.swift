@@ -30,22 +30,11 @@ enum CareWidgetFile {
 
   static var hasContainer: Bool { container != nil }
   static var storeURL: URL? { container.map(directory(in:)) }
+  static var demoSupport: URL? { container?.appending(path: "Library/Application Support") }
 
-  static func demoProjection() throws -> DemoModeProjection? {
-    guard let container else { throw CocoaError(.fileReadNoPermission) }
-    let support = container.appending(path: "Library/Application Support")
-    let directory = support.appending(path: "DemoMode")
-    let attributes: [FileAttributeKey: Any]
-    do {
-      attributes = try FileManager.default.attributesOfItem(atPath: directory.path)
-    } catch CocoaError.fileNoSuchFile, CocoaError.fileReadNoSuchFile {
-      // Builds before Demo never created this directory.
-      return nil
-    }
-    guard attributes[.type] as? FileAttributeType == .typeDirectory else {
-      throw CocoaError(.fileReadCorruptFile)
-    }
-    return try DemoModeProjection.read(in: support)
+  static func demoProjection() throws -> DemoModeProjection {
+    guard let demoSupport else { throw CocoaError(.fileReadNoPermission) }
+    return try DemoModeProjection.read(in: demoSupport)
   }
 
   static func read() throws -> WidgetSnapshot? {

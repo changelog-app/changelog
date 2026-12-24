@@ -5,7 +5,7 @@ enum AppDemoMode {
   static let store = DemoModeStore(
     applicationSupport: .applicationSupportDirectory,
     realJournal: CareJournal.shared,
-    appGroupSupport: CareWidgetFile.container?.appending(path: "Library/Application Support"))
+    appGroupSupport: CareWidgetFile.demoSupport)
 
   static func realAccess() async throws -> DemoModeStore.Access {
     let access = try await store.access()

@@ -34,20 +34,26 @@ struct WidgetProviderTests {
     #expect(entry.content.snapshot == nil)
   }
 
-  @Test func demoStartingWhileSnapshotLoadsDiscardsPreviousTimes() async {
-    let sessionID = UUID()
+  @Test(arguments: [
+    DemoModeProjection.demo(sessionID: UUID()), .real(generation: UUID()), .unavailable,
+  ])
+  func modeChangingWhileSnapshotLoadsDiscardsPreviousTimes(latest: DemoModeProjection) async {
     let projection = Mutex(DemoModeProjection.real(generation: UUID()))
     let sources = CareWidgetProvider.Sources(
       projection: { projection.withLock { $0 } }, selection: { .init(mode: .real) })
     let snapshot = WidgetSnapshot(
       summary: Summary(events: [CareEvent(date: now, kind: .diaper(.wet))]), generatedAt: now)
     let provider = CareWidgetProvider(sources: sources) {
-      projection.withLock { $0 = .demo(sessionID: sessionID) }
+      projection.withLock { $0 = latest }
       return snapshot
     }
     let entry = await provider.refreshedEntry(isPreview: false)
-    #expect(entry.content.isDemoSession)
     #expect(entry.content.snapshot == nil)
+    if case .demo = latest {
+      #expect(entry.content.isDemoSession)
+    } else {
+      #expect(entry.content.unavailable)
+    }
   }
 }
 
@@ -65,8 +71,9 @@ struct WidgetProviderTests {
             CareEvent(date: now, kind: .pumpStart),
           ]),
           generatedAt: now)
+        let generation = UUID()
         let sources = CareWidgetProvider.Sources(
-          projection: { nil },
+          projection: { .real(generation: generation) },
           selection: { .init(mode: .real, member: member) },
           access: { [key] in key },
           fallback: { _ in
@@ -125,7 +132,7 @@ extension WidgetProviderTests {
       .init(member: member, snapshot: previous, hasPendingUploads: false))
     let fetches = Mutex(0)
     let sources = CareWidgetProvider.Sources(
-      projection: { nil },
+      projection: { .real(generation: member.log) },
       selection: { selected.withLock { $0 } },
       access: { race == .revoked && fetches.withLock { $0 > 0 } ? nil : access },
       fallback: { scope in

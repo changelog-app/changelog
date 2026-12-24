@@ -38,7 +38,7 @@ struct CareWidgetEntry: WidgetKit.TimelineEntry {
 
 struct CareWidgetProvider: TimelineProvider {
   struct Sources: Sendable {
-    var projection: @Sendable () throws -> DemoModeProjection? = CareWidgetFile.demoProjection
+    var projection: @Sendable () throws -> DemoModeProjection = CareWidgetFile.demoProjection
     var selection: @Sendable () throws -> CareWidgetFile.Selection? = {
       try CareWidgetFile.selection()
     }
@@ -97,11 +97,11 @@ struct CareWidgetProvider: TimelineProvider {
     }
   }
 
-  private func hiddenEntry(for projection: DemoModeProjection?) -> CareWidgetEntry? {
+  private func hiddenEntry(for projection: DemoModeProjection) -> CareWidgetEntry? {
     switch projection {
-    case .demo?: CareWidgetEntry(date: .now, content: .demoMode)
-    case .unavailable?: CareWidgetEntry(date: .now, content: .unavailable)
-    case .real?, nil: nil
+    case .demo: CareWidgetEntry(date: .now, content: .demoMode)
+    case .unavailable: CareWidgetEntry(date: .now, content: .unavailable)
+    case .real: nil
     }
   }
 
