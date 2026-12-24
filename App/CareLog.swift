@@ -85,6 +85,7 @@ struct SnapshotPublisher: Sendable {
 
   private final class PublicationGate: Sendable {
     let activeErases = Mutex(0)
+    let lastSummary = Mutex<Core.Summary?>(nil)
   }
 
   private let gate = PublicationGate()
@@ -143,7 +144,10 @@ struct SnapshotPublisher: Sendable {
   }
 
   func pausePublication() {
-    gate.activeErases.withLock { $0 += 1 }
+    gate.activeErases.withLock {
+      $0 += 1
+      gate.lastSummary.withLock { $0 = nil }
+    }
   }
 
   func resumePublication() {
@@ -170,8 +174,8 @@ struct SnapshotPublisher: Sendable {
     enqueue { writeSnapshot(summary, generatedAt: .now) }
   }
 
-  func republishEstimate(_ summary: Core.Summary, generatedAt: Date) {
-    enqueue { writeSnapshot(summary, generatedAt: generatedAt) }
+  func republishPreferences(_ summary: Core.Summary, generatedAt: Date) {
+    enqueue { writeSnapshot(summary, generatedAt: generatedAt, preferencesOnly: true) }
   }
 
   func publishTimers(
@@ -202,12 +206,23 @@ struct SnapshotPublisher: Sendable {
     }
   }
 
-  private func writeSnapshot(_ summary: Core.Summary, generatedAt: Date) {
-    guard gate.activeErases.withLock({ $0 == 0 }) else { return }
+  private func writeSnapshot(
+    _ summary: Core.Summary, generatedAt: Date, preferencesOnly: Bool = false
+  ) {
+    let projection = gate.activeErases.withLock { count -> Core.Summary? in
+      guard count == 0 else { return nil }
+      return gate.lastSummary.withLock { latest in
+        // A shortcut or merge can publish before the store projects its result.
+        if preferencesOnly { return latest ?? summary }
+        latest = summary
+        return summary
+      }
+    }
+    guard let projection else { return }
     let settings = preferences()
     let snapshot = WidgetSnapshot(
-      summary: summary, generatedAt: generatedAt, preference: settings.estimate, calendar: .current,
-      volumeUnit: settings.volumeUnit)
+      summary: projection, generatedAt: generatedAt, preference: settings.estimate,
+      calendar: .current, volumeUnit: settings.volumeUnit)
     do {
       try write(snapshot)
       reload()

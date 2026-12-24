@@ -111,6 +111,13 @@ extension QuickLogScreenshotTests {
     tapWhenEnabled(app.buttons[exporting ? "backupShare" : "backupConfirm"])
     let scroll = app.scrollViews.containing(.staticText, identifier: "backupResult").firstMatch
     XCTAssertTrue(scroll.waitForExistence(timeout: 10))
+    let result = scroll.staticTexts["backupResult"].label
+    XCTAssertTrue(result.hasPrefix(exporting ? "Backup shared." : "Restored 2 events."), result)
+    let bar = app.navigationBars[exporting ? "Journal backup" : "Restore backup"]
+    let exits = bar.buttons.allElementsBoundByIndex.filter(\.isHittable)
+    XCTAssertEqual(exits.count, 1)
+    XCTAssertEqual(exits.first?.identifier == "backupDone", exporting)
+    XCTAssertFalse(app.buttons["backupCancel"].isHittable)
     add(
       try capture(
         app, scroll: scroll, named: "backup-\(palette.rawValue)-\(screen.rawValue)-result",

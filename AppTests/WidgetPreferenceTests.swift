@@ -4,6 +4,23 @@ import Testing
 
 @MainActor
 struct WidgetPreferenceTests {
+  @Test func preferenceRepublishKeepsANewerVerifiedProjection() async throws {
+    let suite = UUID().uuidString
+    let defaults = try #require(UserDefaults(suiteName: suite))
+    defer { defaults.removePersistentDomain(forName: suite) }
+    let start = Date(timeIntervalSince1970: 1_800_000_000)
+    let older = CareEvent(date: start, kind: .bottle(amount: nil))
+    let newer = CareEvent(date: start + 60, kind: .bottle(amount: nil))
+    let probe = SnapshotProbe()
+    let publisher = probe.publisher(suite: suite)
+    publisher.publish([older, newer])
+    defaults.set(VolumeUnit.fluidOunces.rawValue, forKey: "bottleVolumeUnit")
+    publisher.republishPreferences(Summary(events: [older]), generatedAt: start + 120)
+    await publisher.finishPublication()
+    #expect(probe.snapshot?.volumeUnit == .fluidOunces)
+    #expect(probe.snapshot?.lastFeedStart == newer.date)
+  }
+
   @Test(arguments: [false, true])
   func unitChangeDuringJournalWorkPublishesWhenReady(fails: Bool) async throws {
     let suite = UUID().uuidString
@@ -21,10 +38,11 @@ struct WidgetPreferenceTests {
     await store.refresh()
     await store.publisher.finishPublication()
     try #require(probe.snapshot?.volumeUnit == .milliliters)
+    let calls = probe.calls.count
     let restored = CareEvent(kind: .diaper(.wet))
 
     do {
-      _ = try await store.updateJournal { journal, _ in
+      _ = try await store.updateJournal { journal, publisher in
         #expect(store.phase == .working)
         defaults.set(VolumeUnit.fluidOunces.rawValue, forKey: "bottleVolumeUnit")
         await withCheckedContinuation { continuation in
@@ -34,7 +52,9 @@ struct WidgetPreferenceTests {
         #expect(probe.snapshot?.volumeUnit == .milliliters)
         if fails { throw CocoaError(.fileWriteOutOfSpace) }
         try await journal.append(restored)
-        return (1, RestoredSnapshot([bottle, restored]))
+        let snapshot = RestoredSnapshot([bottle, restored])
+        publisher.publish(snapshot.summary)
+        return (1, snapshot)
       }
       #expect(!fails)
     } catch CocoaError.fileWriteOutOfSpace {
@@ -44,5 +64,6 @@ struct WidgetPreferenceTests {
     #expect(store.phase == .ready)
     #expect(probe.snapshot?.volumeUnit == .fluidOunces)
     #expect(probe.snapshot?.lastDiaper == (fails ? nil : restored.date))
+    #expect(probe.calls.count == calls + (fails ? 2 : 4))
   }
 }

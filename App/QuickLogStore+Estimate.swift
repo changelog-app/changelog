@@ -15,7 +15,7 @@ extension QuickLogStore {
     guard phase == .ready, pendingWidgetRepublish else { return }
     pendingWidgetRepublish = false
     guard let summary, !events.isEmpty else { return }
-    publisher.republishEstimate(summary, generatedAt: estimateNow)
+    publisher.republishPreferences(summary, generatedAt: estimateNow)
   }
 
   func refreshAtNextFeedStart() async {
