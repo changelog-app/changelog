@@ -58,7 +58,14 @@ struct SupabaseSyncTransport: LiveSyncTransport {
     return URLSession(configuration: config)
   }()
 
-  init(client: SupabaseClient, scope: SyncScope, caregiverID: UUID) {
+  private static func headers(_ device: UUID?) -> [String: String] {
+    device.map { ["x-device-id": $0.uuidString] } ?? [:]
+  }
+
+  init(
+    client: SupabaseClient, scope: SyncScope, caregiverID: UUID,
+    device: @escaping @Sendable () -> UUID?
+  ) {
     self.scope = scope
     self.caregiverID = caregiverID
     self.client = client
@@ -79,7 +86,8 @@ struct SupabaseSyncTransport: LiveSyncTransport {
         throw SyncFailure.unavailable
       }
       return PostgrestClient(
-        url: url.appending(path: "rest/v1"), headers: ["apikey": key], logger: nil,
+        url: url.appending(path: "rest/v1"),
+        headers: Self.headers(device()).merging(["apikey": key]) { $1 }, logger: nil,
         fetch: { request in
           try check()
           let result = try await Self.fetch(request, using: Self.network)
@@ -91,13 +99,17 @@ struct SupabaseSyncTransport: LiveSyncTransport {
   }
 
   #if DEBUG
-    init(scope: SyncScope, caregiverID: UUID, url: URL, network: URLSession) {
+    init(
+      scope: SyncScope, caregiverID: UUID, url: URL, network: URLSession,
+      device: @escaping @Sendable () -> UUID? = { nil }
+    ) {
       self.scope = scope
       self.caregiverID = caregiverID
       client = nil
       database = {
         PostgrestClient(
-          url: url, fetch: { try await Self.fetch($0, using: network) }, retryEnabled: false)
+          url: url, headers: Self.headers(device()),
+          fetch: { try await Self.fetch($0, using: network) }, retryEnabled: false)
       }
       checkAccount = { try Task.checkCancellation() }
     }

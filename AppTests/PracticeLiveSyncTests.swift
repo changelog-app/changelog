@@ -28,7 +28,8 @@ import Testing
       try await journal.finishJoin(
         logID: member.log, joinID: member.join, choice: .archive, summary: journal.joinSummary(),
         lines: [replacement.line])
-      await live.restoreTimers(flow: flow)
+      probe.rows = [replacement]
+      _ = await live.fetch(flow: flow)
       #expect(live.entries.map(\.id) == [replacement.cursor.id])
       #expect(!projected.contains(archived.cursor.id))
     }

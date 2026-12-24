@@ -5,7 +5,8 @@
   @testable import Core
 
   private actor RealStore: LiveSyncTransport {
-    var uploads: [UUID] = []
+    var requests: [[UUID]] = []
+    var uploads: [UUID] { requests.flatMap(\.self) }
     var rows: [SyncRow] = []
     var offline = false
     var status = MembershipStatus.owner
@@ -19,7 +20,10 @@
     func add(_ row: SyncRow) { rows.append(row) }
 
     func upload(_ lines: [String], scope: SyncScope) -> SyncUploadReceipt {
-      uploads += lines.compactMap(Journal.remoteID)
+      requests.append(lines.compactMap(Journal.remoteID))
+      rows += lines.compactMap { line in
+        Journal.remoteID(line).map { .init(cursor: SyncCursor(createdAt: .now, id: $0), line: line) }
+      }
       return SyncUploadReceipt(scope: scope, storedLines: lines, serverTime: nil)
     }
 
@@ -149,6 +153,147 @@
           #expect(try await live.synchronize().sharingEnded)
           #expect(await store.uploads == [own.id, local.id])
           #expect(try await real.scopedState(scope).confirmed.isEmpty)
+        }
+      }
+    }
+
+    @Test func earlierEnrollmentStartAndLaterStopStayLocal() async throws {
+      try await SyncPolicy.$realDataOverride.withValue(true) {
+        try await withJournalFile { url in
+          let real = Journal(url: url)
+          let start = CareEvent(
+            date: .now.addingTimeInterval(-120), kind: .nursingStart(side: .left), by: UUID())
+          let stop = CareEvent(
+            date: start.date.addingTimeInterval(60), kind: .nursingStop(startID: start.id),
+            by: join)
+          try await real.append(start)
+          try await complete(real)
+          try await real.append(stop)
+          let live = try session(real)
+          try await live.synchronize()
+          #expect(await store.uploads.isEmpty)
+          #expect(try await real.load().map(\.id) == [start.id, stop.id])
+          #expect(try await live.diagnostics().localOnlyCount == 1)
+        }
+      }
+    }
+
+    @Test func preJoinRemovedTimerNeverUploadsStopUndoOrRestore() async throws {
+      try await SyncPolicy.$realDataOverride.withValue(true) {
+        try await withJournalFile { url in
+          let real = Journal(url: url)
+          let start = CareEvent(
+            date: .now.addingTimeInterval(-120), kind: .nursingStart(side: .left))
+          let remove = CareEvent(
+            kind: .correction(entryID: start.id, replacement: nil, observed: [start.id]))
+          try await real.append(start)
+          try await real.append(remove)
+          try await complete(real)
+          try await real.clearSyncState(scope)
+          let reopened = Journal(url: url)
+          let live = try session(reopened)
+          let end = start.date.addingTimeInterval(60)
+          let stop = CareEvent(date: end, kind: .nursingStop(startID: start.id), by: join)
+          let undo = CareEvent(kind: .stopUndone(stopID: stop.id), by: join)
+          let restore = CareEvent(
+            kind: .correction(
+              entryID: start.id, replacement: .nursing(start: start.date, end: nil, side: .left),
+              observed: [remove.id]), by: join)
+          for event in [restore, stop, undo] {
+            #expect(try await reopened.append(event) == .saved)
+            try await live.synchronize()
+            #expect(await store.uploads.isEmpty)
+          }
+          let expected = [start, remove, restore, stop, undo].map(\.id)
+          #expect(Set(try await reopened.load().map(\.id)) == Set(expected))
+        }
+      }
+    }
+
+    @Test func runningTimerUploadsWholeOnlyOnceStopped() async throws {
+      try await SyncPolicy.$realDataOverride.withValue(true) {
+        try await withJournalFile { url in
+          let real = Journal(url: url)
+          try await complete(real)
+          let live = try session(real)
+          let began = Date.now.addingTimeInterval(-600)
+          func log(_ minutes: Double, _ kind: CareEvent.Kind) async throws -> UUID {
+            let event = CareEvent(date: began + minutes * 60, kind: kind, by: join)
+            #expect(try await real.append(event) == .saved)
+            return event.id
+          }
+          let feed = try await log(0, .nursingStart(side: .left))
+          let turn = try await log(1, .nursingSwitch(startID: feed, side: .right))
+          let pump = try await log(1, .pumpStart)
+          let diaper = try await log(2, .diaper(.wet))
+          #expect(try await live.synchronize().pendingCount == 0)
+          #expect(await store.requests == [[diaper]])
+
+          let stop = try await log(3, .nursingStop(startID: feed))
+          #expect(try await live.snapshot().pendingCount == 1)
+          try await live.synchronize(only: [feed, turn])
+          #expect(await store.requests.count == 1)
+          try await live.synchronize()
+          #expect(await store.requests.last == [feed, turn, stop])
+
+          let undo = try await log(4, .stopUndone(stopID: stop))
+          #expect(try await live.synchronize().aggregate == .synced)
+          #expect(await store.requests.count == 2)
+          let again = try await log(5, .nursingStop(startID: feed))
+          try await live.synchronize()
+          #expect(await store.requests.last == [undo, again])
+
+          let reopened = try await log(6, .stopUndone(stopID: again))
+          let removed = try await log(
+            7,
+            .correction(
+              entryID: feed, replacement: nil,
+              observed: Timeline.observedIDs(for: feed, in: real.load())))
+          let never = try await log(8, .correction(entryID: pump, replacement: nil))
+          try await live.synchronize()
+          #expect(await store.requests.last == [reopened, removed])
+          #expect(await store.uploads.allSatisfy { ![pump, never].contains($0) })
+          #expect(try await live.snapshot().pendingCount == 0)
+        }
+      }
+    }
+
+    @Test func knownTimesCoverOnlyWhatTheServerHas() async throws {
+      try await SyncPolicy.$realDataOverride.withValue(true) {
+        try await withJournalFile { url in
+          let real = Journal(url: url)
+          try await complete(real)
+          let live = try session(real)
+          try await live.synchronize()
+          #expect(try await live.knownTimes() == nil)
+          let bottle = CareEvent(
+            date: Date(timeIntervalSince1970: 1_767_614_400), kind: .bottle(amount: nil), by: join)
+          try await real.append(bottle)
+          try await real.append(CareEvent(kind: .nursingStart(side: nil), by: join))
+          try await live.synchronize()
+          let known = try #require(try await live.knownTimes())
+          #expect(known.lastFeedStart == bottle.date && known.runningFeedStart == nil)
+          #expect(await store.rows.last?.cursor.createdAt == known.generatedAt)
+        }
+      }
+    }
+
+    @Test func requestsNeverSplitAnEntry() async throws {
+      try await SyncPolicy.$realDataOverride.withValue(true) {
+        try await withJournalFile { url in
+          let real = Journal(url: url)
+          let began = Date.now.addingTimeInterval(-600)
+          let feed = CareEvent(date: began, kind: .nursingStart(side: nil))
+          let diapers = (1...3).map { CareEvent(date: began + Double($0), kind: .diaper(.wet)) }
+          let stop = CareEvent(date: began + 60, kind: .nursingStop(startID: feed.id))
+          for event in [feed] + diapers + [stop] { try await real.append(event) }
+          try await complete(real)
+          let requests = try await real.scopedPending(scope, author: join, only: nil, limit: 3)
+          #expect(
+            requests.map { $0.map(\.id) } == [
+              [feed.id, stop.id, diapers[0].id], [diapers[1].id, diapers[2].id],
+            ])
+          #expect(try await session(real).snapshot().pendingCount == 4)
         }
       }
     }

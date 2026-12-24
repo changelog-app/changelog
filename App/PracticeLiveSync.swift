@@ -28,6 +28,8 @@ final class PracticeLiveSync {
   private var subscribed = false
   typealias Publisher = ([CareEvent], CaregiverFlow.LiveMembership, Bool) throws -> Bool
   private let publish: Publisher
+  typealias KnownPublisher = (WidgetSnapshot, CaregiverFlow.LiveMembership) throws -> Bool
+  private let publishKnown: KnownPublisher
   typealias TimerProjection = ([CareEvent], CaregiverFlow.LiveMembership, UUID?) -> Void
   private let reconcileTimers: TimerProjection
   typealias TimerResult = @MainActor (CareEvent, [CareEvent]) async -> FeedTimers.StartResult?
@@ -35,11 +37,13 @@ final class PracticeLiveSync {
 
   init(
     publish: @escaping Publisher = { _, _, _ in false },
+    publishKnown: @escaping KnownPublisher = { _, _ in false },
     reconcileTimers: @escaping TimerProjection = { _, _, _ in },
     timerResult: @escaping TimerResult = { _, _ in nil },
     makeTransport: @escaping (SyncScope, UUID) -> (any PracticeListeningTransport)?
   ) {
     self.publish = publish
+    self.publishKnown = publishKnown
     self.reconcileTimers = reconcileTimers
     self.timerResult = timerResult
     self.makeTransport = makeTransport
@@ -190,13 +194,6 @@ extension PracticeLiveSync {
     wake?.yield(())
   }
 
-  func restoreTimers(flow: CaregiverFlow) async {
-    guard let member = flow.liveMembership, let session = try? await connect(flow, member) else {
-      return
-    }
-    await reload(session)
-  }
-
   private func process(_ stream: AsyncStream<Void>, session: SyncSession) async {
     var delay = 1.0
     for await _ in stream {
@@ -267,7 +264,14 @@ extension PracticeLiveSync {
   }
 
   private func publishWidget(_ session: SyncSession) async throws -> Bool {
-    guard membership?.practice == true else { return false }
+    guard membership?.practice == true else {
+      // A widget trusts this phone's snapshot up to these times, so the snapshot lands first.
+      await store?.publisher.finishPublication()
+      let known = try await session.knownTimes()
+      guard current(session), let known, let membership else { return false }
+      if try publishKnown(known, membership) { store?.publisher.reload() }
+      return false
+    }
     let state = try await session.practiceWidgetState()
     guard current(session), !Task.isCancelled, let membership else { return false }
     return try publish(state.events, membership, state.hasPendingUploads)
@@ -282,6 +286,11 @@ extension PracticeLiveSync {
 
   private func receive(_ row: SyncRow, scope: SyncScope, session: SyncSession) async throws {
     try checkCallback(session, scope: scope)
+    // Rows arrive one at a time. A real pass reads whole requests, so no session looks half-done.
+    guard scope.practice else {
+      wake?.yield(())
+      return
+    }
     try await session.receive(row, scope: scope)
     guard current(session) else { throw CancellationError() }
     await reload(session)
@@ -370,7 +379,6 @@ extension PracticeLiveSync {
         return .noData
       }
       let changed = try await publishWidget(session)
-      if !member.practice { await store?.publisher.finishPublication() }
       guard current(session), !Task.isCancelled else { return .noData }
       return changed || before != after ? .newData : .noData
     } catch { return .failed }

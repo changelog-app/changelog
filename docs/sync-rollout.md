@@ -27,8 +27,9 @@ Use synthetic entries only. This check does not replace the two-phone trial.
    on sign-out, account deletion and phone erase with the flag off and on.
    `SupabaseSyncTransportTests` checks real membership, upload and read-back with
    synthetic HTTP responses. Run `supabase test db` against local migrations.
-3. Run `QuickLogScreenshotTests/testRealJournalSharingLight` and
-   `QuickLogScreenshotTests/testRealJournalSharingDark`, then the caregiver QATour.
+3. Run `QuickLogScreenshotTests/testRealJournalSharingLight`,
+   `QuickLogScreenshotTests/testRealJournalSharingDark` and
+   `QuickLogScreenshotTests/testRealJournalSharingAX5Light`, then the caregiver QATour.
    Debug simulator only: `-qaJournal <fresh UUID> -qaCaregivers owner -qaRealSync YES --fake-account-signed-in`
    or replace `owner` with `join`. The journal lives under `QATour` in temporary
    storage. Membership and transport stay in memory. Check Add and Archive,

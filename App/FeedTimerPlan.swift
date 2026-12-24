@@ -58,23 +58,6 @@ struct FeedTimerPlan {
     var isPrivate: Bool { sessionID.lowercased() == byID.lowercased() }
   }
 
-  static func eligibleToken(
-    sessionID: String, byID: String, practiceAuthor: UUID, practiceSessions: Set<UUID>,
-    practice: Bool = true
-  ) -> UUID? {
-    guard let id = UUID(uuidString: sessionID), id != practiceAuthor,
-      UUID(uuidString: byID) == (practice ? practiceAuthor : id), practiceSessions.contains(id)
-    else { return nil }
-    return id
-  }
-
-  static func tokenSessions(_ open: [Timeline.Session], realAuthor: UUID? = nil) -> Set<UUID> {
-    Set(
-      open.filter {
-        $0.by != nil && $0.kind == .nursing && (realAuthor == nil || $0.by == realAuthor)
-      }.map(\.id))
-  }
-
   var end: [String] = []
   var keep: [(String, Timeline.Session)] = []
   var start: [Timeline.Session] = []

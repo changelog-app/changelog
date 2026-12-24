@@ -67,6 +67,10 @@ actor LiveSyncEngine {
     try await withJournal { [scope, author] in try $0.scopedWidgetState(scope, author: author) }
   }
 
+  func knownTimes() async throws -> WidgetSnapshot? {
+    try await withJournal { [scope] in try $0.knownTimes(scope) }
+  }
+
   func appendPractice(_ event: CareEvent) async throws -> AppendOutcome {
     guard !sharingEnded, event.by == author else { throw SyncFailure.unauthorized }
     return try await withJournal { [scope] in try $0.appendPractice(event, scope: scope) }
@@ -151,15 +155,19 @@ actor LiveSyncEngine {
       try $0.scopedPending(scope, author: author, only: eligible)
     }
     var errorCode: SyncFailure?
+    let ids = outgoing.joined().map(\.id)
     do {
       try await upload(outgoing)
-      failed.subtract(outgoing.map(\.id))
+      failed.subtract(ids)
     } catch {
       try checkActive()
-      failed.formUnion(outgoing.map(\.id))
+      failed.formUnion(ids)
       errorCode = SyncFailure.classify(error, fallback: .invalidResponse)
     }
-    if scope.practice, let failure = try await refresh() { errorCode = failure }
+    // Read our own entries back too: only then does this phone know everything the server has.
+    if scope.practice || (!ids.isEmpty && errorCode == nil), let failure = try await refresh() {
+      errorCode = failure
+    }
     if !catchUpFailed {
       do {
         try await putSummaryIfDirty()
@@ -174,10 +182,9 @@ actor LiveSyncEngine {
     return try await snapshot()
   }
 
-  private func upload(_ outgoing: [(id: UUID, line: String)]) async throws {
-    // Keep ID read-back queries well below URL limits.
-    for offset in stride(from: 0, to: outgoing.count, by: 100) {
-      let batch = outgoing[offset..<min(offset + 100, outgoing.count)]
+  /// At most 100 lines a request keeps the ID read-back query well below URL limits.
+  private func upload(_ outgoing: [[Journal.PendingLine]]) async throws {
+    for batch in outgoing {
       try checkActive()
       let receipt = try await transport.upload(batch.map(\.line), scope: scope)
       let arrival = Date()

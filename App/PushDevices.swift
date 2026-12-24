@@ -50,13 +50,6 @@ final class PushDevices {
     let remove: @MainActor (Revocation) async throws -> Void
     var registerWidgetKey: @MainActor (Binding) async throws -> Void = { _ in }
     var uploadWidgetToken: @MainActor (Binding, String?) async throws -> Void = { _, _ in }
-    var registerTimer: @MainActor (Binding, String, UUID?) async throws -> Void = { _, _, _ in
-      throw CocoaError(.featureUnsupported)
-    }
-  }
-  enum TokenKind: Hashable {
-    case notifications, pushToStart
-    case activity(UUID)
   }
   private let load: () throws -> Binding?
   private let save: (Binding?) throws -> Void
@@ -88,7 +81,7 @@ final class PushDevices {
 
   func update(
     member: Member?, token: Data?, eligible: @escaping () -> Member?,
-    deletedUser: UUID? = nil, recoveringUser: UUID? = nil, kind: TokenKind = .notifications
+    deletedUser: UUID? = nil, recoveringUser: UUID? = nil
   ) async throws {
     if let member, eligible() != member { return }
     if desired != member {
@@ -125,27 +118,13 @@ final class PushDevices {
       let active = binding ?? Binding(device: UUID(), member: member)
       previous = (member.user, connection)
       if binding == nil { try save(active) }
-      switch kind {
-      case .pushToStart:
-        try await registerTimer(active, token: token, session: nil, connection: connection)
-      case .activity(let session):
-        try await registerTimer(active, token: token, session: session, connection: connection)
-      case .notifications:
-        try await registerNotifications(active, token: token, connection: connection) {
-          revision == self.generation && eligible() == member
-        }
+      try await registerNotifications(active, token: token, connection: connection) {
+        revision == self.generation && eligible() == member
       }
     }
     tail = task
     defer { if nextUpdate == updateID { tail = nil } }
     try await task.value
-  }
-
-  private func registerTimer(
-    _ binding: Binding, token: Data?, session: UUID?, connection: Connection
-  ) async throws {
-    guard let token, !token.isEmpty else { return }
-    try await connection.registerTimer(binding, Self.hex(token), session)
   }
 
   private func registerNotifications(

@@ -18,6 +18,10 @@ extension PracticeLiveSync {
         SnapshotPublisher.reloadNow()
         return true
       },
+      publishKnown: { times, member in
+        try CareWidgetFile.writeKnown(
+          times, for: .init(user: member.user, log: member.log, join: member.join))
+      },
       reconcileTimers: timers,
       timerResult: { await FeedTimers.startResult(after: $0, in: $1) },
       makeTransport: { scope, caregiverID in
@@ -27,7 +31,9 @@ extension PracticeLiveSync {
           }
         #endif
         guard let client = SyncClient.shared else { return nil }
-        return SupabaseSyncTransport(client: client, scope: scope, caregiverID: caregiverID)
+        return SupabaseSyncTransport(client: client, scope: scope, caregiverID: caregiverID) {
+          PushDevices.registeredDevice(account: scope.accountID, log: scope.logID)
+        }
       })
   }
 

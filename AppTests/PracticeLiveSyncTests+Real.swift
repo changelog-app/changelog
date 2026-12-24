@@ -89,10 +89,12 @@
         let callbacks = try #require(probe.callbacks)
         try await callbacks.subscribed(member.scope)
         let row = try remoteDiaper()
+        probe.rows = [row]
         let practice = SyncScope(accountID: member.user, logID: member.log)
         await #expect(throws: CancellationError.self) { try await callbacks.insert(practice, row) }
         try await callbacks.insert(member.scope, row)
         try await callbacks.insert(member.scope, row)
+        try await wait { store.entries.map(\.id) == [row.cursor.id] }
         await publisher.finishPublication()
         #expect(store.entries.map(\.id) == [row.cursor.id])
         #expect(projections == 1)
@@ -129,6 +131,16 @@
       let diaper = try #require(store.events.last)
       #expect(diaper.kind == .diaper(.dirty) && diaper.by == member.join)
       try await wait { store.syncStatus(for: diaper.id) == .synced }
+
+      // A running timer isn't waiting to sync. Once stopped, it's one entry.
+      #expect(await store.save(.nursingStart(side: .left)))
+      let start = try #require(store.events.last)
+      #expect(store.syncStatus(for: start.id) == nil && store.pendingSyncCount == 0)
+      try await wait { store.syncState?.pendingIDs.isEmpty == true }
+      #expect(store.syncState?.status(for: start.id) == .waiting)
+      #expect(await store.save(.nursingStop(startID: start.id)))
+      #expect(store.pendingSyncCount == 1)
+      try await wait { store.syncStatus(for: start.id) == .synced && store.pendingSyncCount == 0 }
     }
   }
 #endif

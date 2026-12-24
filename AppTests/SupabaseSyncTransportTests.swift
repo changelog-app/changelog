@@ -195,8 +195,24 @@ final class SupabaseSyncTransportTests: XCTestCase {
     try await transport("summary").putSummary(summary, scope: scope)
   }
 
+  func testUploadsAndSummariesNameOnlyARegisteredDevice() async throws {
+    let summary = SyncSummary(
+      lastFeedAtMs: 100, lastDiaperAtMs: nil, nursingSinceMs: nil, nursingBy: nil,
+      stamp: .init(wall: 101, counter: 3))
+    for device in [UUID(), nil] {
+      SyncFixture.batchRequests.withLock { $0.removeAll() }
+      SyncFixture.writers.withLock { $0.removeAll() }
+      _ = try await transport("batch", device: device).upload(
+        SyncFixture.batchIDs.map { SyncFixture.withID($0, in: SyncFixture.line) }, scope: scope)
+      try await transport("summary", device: device).putSummary(summary, scope: scope)
+      let writers = SyncFixture.writers.withLock { $0 }
+      XCTAssertGreaterThan(writers.count, 1)
+      XCTAssertTrue(writers.allSatisfy { $0 == device?.uuidString })
+    }
+  }
+
   private func transport(
-    _ mode: String, scope: SyncScope = SyncFixture.scope
+    _ mode: String, scope: SyncScope = SyncFixture.scope, device: UUID? = nil
   ) throws -> SupabaseSyncTransport {
     #if DEBUG
       let config = URLSessionConfiguration.ephemeral
@@ -204,7 +220,8 @@ final class SupabaseSyncTransportTests: XCTestCase {
       let session = URLSession(configuration: config)
       return try SupabaseSyncTransport(
         scope: scope, caregiverID: SyncFixture.caregiverID,
-        url: XCTUnwrap(URL(string: "https://example.invalid/\(mode)")), network: session)
+        url: XCTUnwrap(URL(string: "https://example.invalid/\(mode)")), network: session,
+        device: { device })
     #else
       throw XCTSkip("Fixture transport is available in Debug builds.")
     #endif
@@ -220,6 +237,7 @@ private final class SyncFixture: URLProtocol {
   static let caregiverID = UUID(uuidString: "10000000-0000-4000-8000-000000000001")!
   static let batchIDs = (1...4).map { "20000000-0000-4000-8000-00000000000\($0)" }
   static let batchRequests = Mutex([String]())
+  static let writers = Mutex([String?]())
 
   static func withID(_ id: String, in text: String) -> String {
     text.replacingOccurrences(of: batchIDs[0], with: id)
@@ -243,6 +261,9 @@ private final class SyncFixture: URLProtocol {
   override func startLoading() {
     do {
       let url = try XCTUnwrap(request.url)
+      if request.httpMethod == "POST" {
+        Self.writers.withLock { $0.append(request.value(forHTTPHeaderField: "x-device-id")) }
+      }
       if url.pathComponents[1] == "offline" {
         client?.urlProtocol(self, didFailWithError: URLError(.notConnectedToInternet))
         return

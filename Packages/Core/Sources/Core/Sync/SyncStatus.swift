@@ -78,7 +78,9 @@ public struct SyncStateSnapshot: Equatable, Sendable {
     Self(confirmed: [], failed: [], pendingIDs: [], catchUpFailed: false, sharingEnded: true)
   }
 
-  public var pendingCount: Int { pendingIDs.count }
+  /// Entries, not events. Nil counts events: the transport demo doesn't group them.
+  var pendingEntryCount: Int?
+  public var pendingCount: Int { pendingEntryCount ?? pendingIDs.count }
 
   public func status(for id: UUID) -> SyncStatus {
     if confirmed.contains(id) { return .synced }

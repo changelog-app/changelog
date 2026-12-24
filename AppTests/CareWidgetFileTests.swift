@@ -164,7 +164,16 @@ struct CareWidgetFileTests {
     #expect(demo.practice == true && demo.lastFeedStart == nil)
 
     _ = try CareWidgetFile.selectMember(member, in: container, normalLaunch: true)
-    #expect(try CareWidgetFile.clearPractice(in: container))
+    let known = WidgetSnapshot(
+      practiceRunningFeedStart: nil, lastFeedStart: .now, lastDiaper: nil, generatedAt: .now,
+      practice: false)
+    let rejoined = CareWidgetFile.Member(user: member.user, log: member.log, join: UUID())
+    #expect(try CareWidgetFile.writeKnown(known, for: member, in: container))
+    #expect(try !CareWidgetFile.writeKnown(known, for: member, in: container))
+    #expect(try CareWidgetFile.known(for: member, in: container) == known)
+    #expect(try CareWidgetFile.known(for: rejoined, in: container) == nil)
+    #expect(try CareWidgetFile.clearShared(in: container))
+    #expect(try CareWidgetFile.known(for: member, in: container) == nil)
     #expect(try CareWidgetFile.selectedSnapshot(in: container) == nil)
     try CareWidgetFile.select(.real, in: container) {}
     #expect(try CareWidgetFile.selectedSnapshot(in: container) == local)

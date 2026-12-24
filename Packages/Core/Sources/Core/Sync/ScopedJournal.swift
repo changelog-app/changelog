@@ -79,14 +79,35 @@ extension Journal {
     return outcome
   }
 
-  func scopedPending(_ scope: SyncScope, author: UUID, only: Set<UUID>?) throws -> [PendingLine] {
+  /// The server stores a request whole or not at all. Keep each entry's lines in one request, so
+  /// another device never sees a start without its stop.
+  func scopedPending(
+    _ scope: SyncScope, author: UUID, only: Set<UUID>?, limit: Int = 100
+  ) throws -> [[PendingLine]] {
     var state = try scopedState(scope)
-    let pending = try candidates(scope, state: state, author: author, only: only).lines
-    if !pending.isEmpty && state.summaryRevision == nil {
+    let pending = try candidates(scope, state: state, author: author, only: only)
+    if !pending.lines.isEmpty && state.summaryRevision == nil {
       state.summaryRevision = UUID()
       try saveScoped(state, scope: scope)
     }
-    return pending
+    var order: [UUID] = []
+    var entries: [UUID: [PendingLine]] = [:]
+    for line in pending.lines {
+      let entry = pending.owners[line.id] ?? line.id
+      if entries[entry] == nil { order.append(entry) }
+      entries[entry, default: []].append(line)
+    }
+    var requests: [[PendingLine]] = []
+    for lines in order.compactMap({ entries[$0] }) {
+      if let last = requests.last, last.count + lines.count <= limit {
+        requests[requests.count - 1] += lines
+      } else {
+        for start in stride(from: 0, to: lines.count, by: limit) {
+          requests.append(Array(lines[start..<min(start + limit, lines.count)]))
+        }
+      }
+    }
+    return requests
   }
 
   @discardableResult
@@ -120,10 +141,7 @@ extension Journal {
     let state = try scopedState(scope)
     guard let revision = state.summaryRevision, let stamp = state.summaryStamp
     else { return nil }
-    let history = try Self.replay(verifiedJournalBytes())
-    // Unrelated pending uploads do not block retries of the last verified projection.
-    let timeline = Timeline(
-      events: history.events.filter { state.confirmed.contains($0.id) }, now: now())
+    let timeline = try confirmedTimeline(state)
     let summary = Summary(timeline: timeline)
     let nursing = summary.openNursing
     let fields = SyncSummary(
@@ -133,6 +151,23 @@ extension Journal {
       nursingBy: nursing.flatMap { timeline.session($0.id)?.by },
       stamp: stamp)
     return (fields, revision)
+  }
+
+  // Unrelated pending uploads do not block retries of the last verified projection.
+  private func confirmedTimeline(_ state: ScopedSyncState) throws -> Timeline {
+    let history = try Self.replay(verifiedJournalBytes())
+    return Timeline(events: history.events.filter { state.confirmed.contains($0.id) }, now: now())
+  }
+
+  /// What the server held when this phone last caught up, in the terms a widget reads.
+  func knownTimes(_ scope: SyncScope) throws -> WidgetSnapshot? {
+    let state = try scopedState(scope)
+    // Until our own times are published, the server still shows older ones.
+    guard let caughtUp = state.cursor?.createdAt, state.summaryRevision == nil else { return nil }
+    let summary = try Summary(timeline: confirmedTimeline(state))
+    return WidgetSnapshot(
+      serverFeed: summary.lastFeedStart, serverDiaper: summary.lastDiaper?.date,
+      changedAt: caughtUp)
   }
 
   func finishSummary(_ scope: SyncScope, revision: UUID) throws {
@@ -173,6 +208,9 @@ extension Journal {
       pendingIDs: Set(pending.lines.map(\.id)),
       catchUpFailed: catchUpFailed)
     snapshot.localOnlyCount = pending.localOnly
+    if !scope.practice {
+      snapshot.pendingEntryCount = Set(pending.lines.map { pending.owners[$0.id] ?? $0.id }).count
+    }
     if catchUpFailed || !state.conflicts.isEmpty {
       snapshot.passStatus = .failed
     } else if snapshot.aggregate != .failed, state.summaryRevision != nil || state.lastSync == nil {
@@ -181,19 +219,27 @@ extension Journal {
     return snapshot
   }
 
+  private struct Candidates {
+    let lines: [PendingLine]
+    var localOnly = 0
+    /// Event to entry.
+    var owners: [UUID: UUID] = [:]
+  }
+
   private func candidates(
     _ scope: SyncScope, state: ScopedSyncState, author: UUID, only: Set<UUID>?
-  ) throws -> (lines: [PendingLine], localOnly: Int) {
+  ) throws -> Candidates {
     let history = try Self.replay(verifiedJournalBytes())
     var excluded = state.confirmed.union(state.conflicts)
     if scope.practice {
-      return try (
-        Self.pendingLines(in: history, excluding: excluded, only: only, author: author), 0
-      )
+      return try Candidates(
+        lines: Self.pendingLines(in: history, excluding: excluded, only: only, author: author))
     }
     let receipt = try realEnrollment(scope, author: author)
     guard let roots = receipt.removedRoots else { throw SyncSessionError.realDataBlocked }
     let entries = Timeline.index(history.events).histories
+    let timeline = Timeline(events: history.events, now: now())
+    var owners: [UUID: UUID] = [:]
     var eligible = Set<UUID>()
     var localOnly = Set<UUID>()
     // Unknown records cannot prove which root they belong to, even on an ID collision.
@@ -209,15 +255,23 @@ extension Journal {
         localOnly.insert(id)
         continue
       }
-      for event in entry.raw + entry.corrections where !excluded.contains(event.id) {
-        if event.by == nil || event.by == author {
-          if only?.contains(event.id) != false { eligible.insert(event.id) }
-        } else {
-          localOnly.insert(id)
-        }
+      // A running timer stays here until it's stopped, and so does the undo that reopened it.
+      // Removing a reopened session still has to reach the finished copy others hold.
+      let running = timeline.correctionTarget(id).flatMap { $0.value.isRunning ? $0 : nil }
+      if let running, !running.hidden || !state.confirmed.contains(id) { continue }
+      let waiting = entry.all.filter { !excluded.contains($0.id) }
+      let own = waiting.filter { $0.by == nil || $0.by == author }.map(\.id)
+      if own.count < waiting.count {
+        localOnly.insert(id)
+        // Without its earlier parts others would see half of it, like a feed that never ends.
+        if !state.confirmed.contains(id) { continue }
       }
+      // All of an entry or none: a stop still being verified holds back its start.
+      guard only.map({ $0.isSuperset(of: own) }) != false else { continue }
+      eligible.formUnion(own)
+      for event in own { owners[event] = id }
     }
     let lines = try Self.pendingLines(in: history, excluding: excluded, only: eligible)
-    return (lines, localOnly.count)
+    return Candidates(lines: lines, localOnly: localOnly.count, owners: owners)
   }
 }

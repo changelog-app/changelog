@@ -90,7 +90,10 @@ import Testing
         let sharing = try SharingJournal.select(directory: directory, realJournal: store.journal)
         let beforeJoin = CareEvent(kind: .note("Archive on this phone"))
         try await sharing.append(beforeJoin)
-        let member = try await joinAndArchive(flow, hub: hub, practice: !real)
+        let log = await beginJoin(flow, hub: hub, practice: !real)
+        await flow.choose(.archive)
+        let member = try #require(flow.liveMembership)
+        try #require(member.log == log && member.practice == !real)
         let receipt = try await sharing.joinReceipt(
           logID: member.log, joinID: member.join, scope: member.scope)
         try #require(receipt?.completed == true)
@@ -132,8 +135,99 @@ import Testing
       }
     }
 
+    @Test(arguments: [Exit.signOut, .erasePhone])
+    func realAddExclusionsAcrossAccountExit(exit: Exit) async throws {
+      try await SyncPolicy.$realDataOverride.withValue(true) {
+        let directory = URL.cachesDirectory.appending(path: UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let hub = InMemoryMembershipHub()
+        let user = UUID()
+        let (store, flow) = phone(in: directory, hub: hub, user: user)
+        let original = CareEvent(kind: .note("Removed before sharing"))
+        let remove = CareEvent(
+          kind: .correction(entryID: original.id, replacement: nil, observed: [original.id]))
+        try await store.journal.append(original)
+        try await store.journal.append(remove)
+        let log = await beginJoin(flow, hub: hub, practice: false)
+        await flow.choose(.add)
+        let member = try #require(flow.liveMembership)
+        try #require(member.user == user && member.log == log && !member.practice)
+        let receipt = try await store.journal.joinReceipt(
+          logID: log, joinID: member.join, scope: member.scope)
+        try #require(receipt?.completed == true && receipt?.choice == .add)
+
+        try await exit.run(flow.account)
+        let (reopened, restarted) = phone(
+          in: directory, hub: hub, user: user, state: .signedOut)
+        let journal = reopened.journal
+        let saved = try await journal.joinReceipt(
+          logID: log, joinID: member.join, scope: member.scope)
+        let transport = UploadRecorder()
+        let live = PracticeLiveSync(makeTransport: { scope, author in
+          #expect(scope == member.scope && author == member.join)
+          return transport
+        })
+        await restarted.signIn()
+        if exit.erasesPhone {
+          #expect(saved == nil)
+          try LocalErase.verifyAbsent(try #require(reopened.accountFiles).storeURLs)
+          try await verifyFreshChoice(
+            restarted, journal: journal, hub: hub, member: member,
+            transport: transport)
+          #expect(await live.fetch(flow: restarted, upload: true) == .noData)
+          #expect(await transport.uploads.isEmpty)
+        } else {
+          try #require(saved?.completed == true && saved?.choice == .add)
+          try #require(restarted.liveMembership == member)
+          try await appendUndoAndEdit(
+            to: journal, original: original, remove: remove, by: member.join)
+          let fresh = CareEvent(kind: .diaper(.wet), by: member.join)
+          try await journal.append(fresh)
+          _ = await live.fetch(flow: restarted, upload: true)
+          #expect(await transport.uploads == [fresh.id])
+        }
+        await live.stop()
+      }
+    }
+
+    private func verifyFreshChoice(
+      _ restarted: CaregiverFlow, journal: Journal, hub: InMemoryMembershipHub,
+      member: CaregiverFlow.LiveMembership, transport: UploadRecorder
+    ) async throws {
+      let session = try SyncSession.live(
+        journal: journal, transport: transport, scope: member.scope, caregiverID: member.join)
+      await #expect(throws: SyncSessionError.realDataBlocked) {
+        try await session.synchronize()
+      }
+      hub.seedInvite(code: Self.invite, expiresAt: .distantFuture, logID: member.log)
+      await restarted.scan(Self.invite)
+      await restarted.submit(name: "Guest")
+      guard case .choice(let summary) = restarted.page else {
+        Issue.record("A new join after erase must ask for a history choice")
+        return
+      }
+      #expect(summary.count == 0)
+      #expect(restarted.liveMembership == nil)
+    }
+
+    private func appendUndoAndEdit(
+      to journal: Journal, original: CareEvent, remove: CareEvent, by author: UUID
+    ) async throws {
+      let restored = Entry.note(date: original.date, text: "Removed before sharing")
+      let undo = CareEvent(
+        kind: .correction(entryID: original.id, replacement: restored, observed: [remove.id]),
+        by: author)
+      let edit = CareEvent(
+        kind: .correction(
+          entryID: original.id, replacement: .note(date: original.date, text: "Still local"),
+          observed: [undo.id]), by: author)
+      #expect(try await journal.append(undo) == .saved)
+      #expect(try await journal.append(edit, expecting: restored) == .saved)
+    }
+
     private func phone(
       in directory: URL, hub: InMemoryMembershipHub = InMemoryMembershipHub(),
+      user: UUID = UUID(), state: AccountState = .signedIn,
       deleteRemote: @escaping @MainActor () async throws -> Void = {}
     ) -> (QuickLogStore, CaregiverFlow) {
       let files = AccountJournalFiles(directory: directory)
@@ -142,12 +236,12 @@ import Testing
         source: .local(journal), widgetPublisher: .discarding, accountFiles: files)
       weak var sharing: CaregiverFlow?
       let account = SessionAccountService(
-        state: .signedIn, authenticate: {}, logout: {}, deleteRemote: deleteRemote,
+        state: state, authenticate: {}, logout: {}, deleteRemote: deleteRemote,
         cleanup: { try await store.cleanUpAccount(eraseThisIPhone: $0) },
         storeURLs: files.storeURLs, drainWrites: { await sharing?.drainForErase() })
       let flow = CaregiverFlow(
         account: account,
-        client: hub.endpoint(userID: UUID(), practice: !SyncPolicy.realDataEnabled),
+        client: hub.endpoint(userID: user, practice: !SyncPolicy.realDataEnabled),
         directory: directory, project: "test", realJournal: journal, recoveryKey: { id, _, _ in id }
       )
       store.sharing = flow
@@ -155,20 +249,42 @@ import Testing
       return (store, flow)
     }
 
-    private func joinAndArchive(
+    private static let invite = String(repeating: "A", count: 32)
+
+    private func beginJoin(
       _ flow: CaregiverFlow, hub: InMemoryMembershipHub, practice: Bool
-    ) async throws -> CaregiverFlow.LiveMembership {
+    ) async -> UUID {
       let log = UUID()
-      let code = String(repeating: "A", count: 32)
       hub.seed(logID: log, practice: practice, ownerID: UUID())
-      hub.seedInvite(code: code, expiresAt: .distantFuture, logID: log)
+      hub.seedInvite(code: Self.invite, expiresAt: .distantFuture, logID: log)
       await flow.refresh()
-      await flow.scan(code)
+      await flow.scan(Self.invite)
       await flow.submit(name: "Guest")
-      await flow.choose(.archive)
-      let member = try #require(flow.liveMembership)
-      try #require(member.log == log && member.practice == practice)
-      return member
+      return log
     }
+  }
+
+  private actor UploadRecorder: PracticeListeningTransport {
+    private(set) var uploads: [UUID] = []
+
+    func upload(_ lines: [String], scope: SyncScope) throws -> SyncUploadReceipt {
+      uploads += try lines.map { try JSONDecoder().decode(CareEvent.self, from: Data($0.utf8)).id }
+      return SyncUploadReceipt(scope: scope, storedLines: lines, serverTime: nil)
+    }
+
+    func membership(logID: UUID) -> MembershipStatus { .active }
+    func leave(logID: UUID, joinID: UUID) {}
+    func removeMember(logID: UUID, userID: UUID, joinID: UUID) {}
+    func deleteLog(logID: UUID) {}
+    func putSummary(_ summary: SyncSummary, scope: SyncScope) {}
+
+    func page(scope: SyncScope, since: Date?, after: SyncCursor?, limit: Int) -> SyncPage {
+      SyncPage(scope: scope, rows: [])
+    }
+
+    func listen(
+      onSubscribed: @escaping @Sendable (SyncScope) async throws -> Void,
+      onInsert: @escaping @Sendable (SyncScope, SyncRow) async throws -> Void
+    ) {}
   }
 #endif

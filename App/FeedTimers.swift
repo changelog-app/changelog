@@ -117,7 +117,7 @@ enum FeedTimers {
           sessionID: id, byID: practiceAuthor?.uuidString.lowercased() ?? id)
         do {
           let created = try Timer.request(
-            attributes: attributes, content: content, pushType: .token)
+            attributes: attributes, content: content, pushType: nil)
           observed.withLock { $0.append(created.id) }
           if let practiceAuthor { pending.withLock { _ = $0[practiceAuthor]?.remove(session.id) } }
           report(session.id, .started)

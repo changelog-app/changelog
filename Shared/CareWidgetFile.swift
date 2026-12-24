@@ -18,6 +18,12 @@ enum CareWidgetFile {
     let hasPendingUploads: Bool
   }
 
+  /// What the server held when this phone last caught up. Times only.
+  private struct Known: Codable, Equatable {
+    let member: Member
+    let times: WidgetSnapshot
+  }
+
   private static let selectionLock = NSLock()
   static let kind = "ChangelogCareTimes"
   static let nextFeedKind = "ChangelogNextFeed"
@@ -145,18 +151,32 @@ enum CareWidgetFile {
     try erase(in: container)
   }
 
-  static func clearPractice() throws -> Bool {
-    try clearPractice(in: container)
+  /// Forget everything this phone learned from a shared log's server.
+  @discardableResult
+  static func clearShared(in container: URL? = container) throws -> Bool {
+    guard let container else { throw CocoaError(.fileWriteNoPermission) }
+    var cleared = false
+    for name in ["practice.json", "shared.json"] {
+      do {
+        try FileManager.default.removeItem(at: directory(in: container).appending(path: name))
+        cleared = true
+      } catch CocoaError.fileNoSuchFile {}
+    }
+    return cleared
   }
 
-  @discardableResult
-  static func clearPractice(in container: URL?) throws -> Bool {
-    guard let container else { throw CocoaError(.fileWriteNoPermission) }
-    do {
-      try FileManager.default.removeItem(
-        at: directory(in: container).appending(path: "practice.json"))
-      return true
-    } catch CocoaError.fileNoSuchFile { return false }
+  static func known(for member: Member, in container: URL? = container) throws -> WidgetSnapshot? {
+    let saved: Known? = try read(in: container, filename: "shared.json")
+    return saved?.member == member ? saved?.times : nil
+  }
+
+  /// Call once the local snapshot has these entries. A widget trusts it up to these times.
+  static func writeKnown(
+    _ times: WidgetSnapshot, for member: Member, in container: URL? = container
+  ) throws -> Bool {
+    if let saved = try? known(for: member, in: container), saved == times { return false }
+    try write(Known(member: member, times: times), in: container, filename: "shared.json")
+    return true
   }
 
   static func writePractice(

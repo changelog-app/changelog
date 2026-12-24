@@ -158,6 +158,11 @@ public actor SyncSession {
     return try await live.widgetState()
   }
 
+  public func knownTimes() async throws -> WidgetSnapshot? {
+    guard let live, !isPractice else { throw SyncSessionError.realDataBlocked }
+    return try await live.knownTimes()
+  }
+
   public func appendPractice(_ event: CareEvent) async throws -> AppendOutcome {
     guard let live, isPractice else { throw SyncSessionError.realDataBlocked }
     return try await live.appendPractice(event)

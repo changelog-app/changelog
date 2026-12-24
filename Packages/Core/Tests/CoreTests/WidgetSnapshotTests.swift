@@ -72,24 +72,6 @@ struct WidgetSnapshotTests {
       ])
   }
 
-  @Test func realRemoteTimesKeepOnlyMatchingLocalDetails() {
-    let local = WidgetSnapshot(
-      summary: Summary(events: [
-        CareEvent(date: midnight, kind: .diaper(.mixed)),
-        CareEvent(date: midnight, kind: .pumpStart),
-        CareEvent(date: midnight, kind: .nursingStart(side: .left)),
-      ]), generatedAt: midnight)
-    let remote = WidgetSnapshot(
-      practiceRunningFeedStart: nil, lastFeedStart: midnight + 60, lastDiaper: midnight,
-      generatedAt: midnight + 60)
-    let combined = WidgetSnapshot(realTimes: remote, local: local)
-    #expect(combined.lastDiaperKind == .mixed && combined.runningPumpStart == midnight)
-    #expect(combined.runningFeedStart == nil && combined.runningFeedSide == nil)
-    #expect(combined.lastFeedStart == midnight + 60 && combined.lastFeed == nil)
-    #expect(combined.today == nil && combined.recent == nil && combined.marks == nil)
-    #expect(WidgetSnapshot(realTimes: remote, local: nil).lastDiaperKind == nil)
-  }
-
   @Test(arguments: [false, true])
   func noCareTimesWithoutEntries(includeOrphanStop: Bool) {
     let stop = CareEvent(date: midnight, kind: .nursingStop(startID: UUID()))

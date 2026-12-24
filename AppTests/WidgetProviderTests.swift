@@ -91,6 +91,18 @@ struct WidgetProviderTests {
         #expect(snapshot.lastDiaper == (realKey ? now + 60 : now))
         #expect(snapshot.lastDiaperKind == (realKey ? nil : .wet))
         #expect(snapshot.runningPumpStart == now)
+
+        // Caught up since: this phone's own snapshot stands, totals included.
+        var caughtUp = sources
+        caughtUp.known = { [now] asked in
+          #expect(asked == member)
+          return WidgetSnapshot(
+            practiceRunningFeedStart: nil, lastFeedStart: nil, lastDiaper: now,
+            generatedAt: .distantFuture, practice: false)
+        }
+        let own = await CareWidgetProvider(sources: caughtUp, read: { local })
+          .refreshedEntry(isPreview: false)
+        #expect(own.content.snapshot == local)
       }
     }
   }

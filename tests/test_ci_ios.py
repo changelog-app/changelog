@@ -530,6 +530,8 @@ esac
                     if name.startswith("backup-"):
                         _, mode, screen = name.split("-")
                         test = f"testBackup{screen.title()}{mode.title()}"
+                    if name.startswith("caregiver-real-ax-"):
+                        test = "testRealJournalSharingAX5Light"
                     by_test.setdefault(test, []).append({
                         "exportedFileName": filename, "suggestedHumanReadableName": f"{name}_0_{index}.png",
                     })
