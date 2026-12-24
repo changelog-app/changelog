@@ -11,24 +11,18 @@ import Foundation
     static let shared = BottleSheetRequest()
     var pending: DemoModeStore.Access?
 
-    func canOpen(
-      _ store: QuickLogStore, _ account: AccountHolder, _ sheet: QuickLogSheet?
-    ) -> Bool {
-      guard pending != nil, store.phase == .ready, account.service?.isErasing != true,
-        !store.timelinePastPumpPresented, store.confirmedPumpStop == nil,
-        store.journal === CareJournal.shared
-      else { return false }
-      switch sheet {
-      case nil, .bottle: return true
-      default: return false
-      }
+    func candidate(whenReady ready: Bool) -> DemoModeStore.Access? {
+      ready ? pending : nil
     }
 
-    func validatePending() async -> Bool {
-      guard let access = pending else { return false }
-      let valid = (try? await AppDemoMode.store.perform(access, {})) != nil
-      guard pending == access else { return false }
-      if !valid { pending = nil }
+    func take(
+      _ candidate: DemoModeStore.Access?, modeStore: DemoModeStore = AppDemoMode.store
+    ) async -> Bool {
+      guard let candidate, candidate == pending, !Task.isCancelled else { return false }
+      let valid =
+        candidate.demoID == nil ? (try? await modeStore.perform(candidate, {})) != nil : false
+      guard pending == candidate, !Task.isCancelled else { return false }
+      pending = nil
       return valid
     }
   }

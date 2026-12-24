@@ -77,6 +77,46 @@ struct QuickLogIntentTests {
     SnapshotPublisher.reloadWidgets { kinds.append($0) }
     #expect(kinds == ["ChangelogCareTimes", "ChangelogNextFeed", "ChangelogQuickLog"])
   }
+
+  @Test(arguments: [true, false])
+  func bottleSheetOpensOnceWhenTodayBecomesReady(initiallyActive: Bool) async throws {
+    let fixture = try Fixture()
+    defer { fixture.cleanUp() }
+    let mode = fixture.env.modeStore
+    let request = BottleSheetRequest()
+    request.pending = try await mode.access()
+    if !initiallyActive {
+      let inactive = request.candidate(whenReady: false)
+      #expect(!(await request.take(inactive, modeStore: mode)))
+      #expect(request.pending != nil)
+    }
+    let active = request.candidate(whenReady: true)
+    #expect(await request.take(active, modeStore: mode))
+    #expect(request.pending == nil)
+    #expect(!(await request.take(active, modeStore: mode)))
+  }
+
+  @Test(arguments: [true, false])
+  func bottleSheetClearsStaleAndDemoRequests(useDemoToken: Bool) async throws {
+    let fixture = try Fixture()
+    defer { fixture.cleanUp() }
+    let mode = fixture.env.modeStore
+    let request = BottleSheetRequest()
+    request.pending = try await mode.access()
+    let session = try await mode.beginEntry(wasSignedIn: false)
+    try await mode.seed(session.id)
+    try await mode.activate(session.id)
+    if useDemoToken {
+      request.pending = try await mode.access()
+    } else {
+      try await mode.beginExit(session.id)
+      try await mode.eraseWorkspace(session.id)
+      try await mode.finishCleanup(session.id)
+    }
+    let candidate = request.candidate(whenReady: true)
+    #expect(!(await request.take(candidate, modeStore: mode)))
+    #expect(request.pending == nil)
+  }
 }
 
 extension CareShortcutsTests {

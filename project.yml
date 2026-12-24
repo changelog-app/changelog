@@ -126,6 +126,7 @@ targets:
       - App/GrowthEntryFields.swift
       - App/JournalSyncFeedback.swift
       - App/LogBottleIntent.swift
+      - App/OpenQuickLogIntents.swift
       - App/Pebble
       - App/MembershipClient.swift
       - App/InMemoryMembershipHub.swift
