@@ -17,9 +17,9 @@ struct SharingJournalTests {
     }
     let first = try #require(calendar.date(from: DateComponents(year: 2025, month: 12, day: 31)))
     let last = try #require(calendar.date(from: DateComponents(year: 2026, month: 1, day: 1)))
-    #expect(title([]) == "No practice entries")
-    #expect(title([first]) == "1 practice entry · Dec 31")
-    #expect(title([first, last]) == "2 practice entries · Dec 31, 2025 to Jan 1, 2026")
+    #expect(title([]) == "No entries")
+    #expect(title([first]) == "1 entry · Dec 31")
+    #expect(title([first, last]) == "2 entries · Dec 31, 2025 to Jan 1, 2026")
   }
 
   @Test func summaryCountsVisibleRowsAndUsesCalendarDays() {
@@ -40,7 +40,8 @@ struct SharingJournalTests {
     #expect(empty.count == 0 && empty.firstDay == nil && empty.lastDay == nil)
   }
 
-  @Test func failedReadBackCannotOptInAndPracticeCannotMarkRealHistoryUpgraded() async throws {
+  @Test(.practiceSync)
+  func failedReadBackCannotOptInAndPracticeCannotMarkRealHistoryUpgraded() async throws {
     try await withJournalFile { url in
       let directory = url.deletingLastPathComponent()
       let real = Journal(url: url)
@@ -170,7 +171,7 @@ struct SharingJournalTests {
         let journal = Journal(practiceURL: url, readBack: nil)
         let original = legacy + Data([10])
         await #expect(throws: JournalError.verificationFailed) {
-          try await journal.interruptPracticeUpgrade(legacy: original)
+          try await journal.interruptSharingUpgrade(legacy: original)
         }
         #expect(try Data(contentsOf: url) == original)
         let reopened = Journal(practiceURL: url, readBack: nil)

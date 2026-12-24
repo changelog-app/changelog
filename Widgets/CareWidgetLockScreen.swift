@@ -145,7 +145,9 @@ struct CareWidgetLockScreen: View {
         "Feed in progress, \(elapsed(running, active: true))"
       }
     let times = "\(feedSpeech). Last diaper \(elapsed(diaper))."
-    guard !content.practice else { return prefix + times }
+    guard !content.practice, content.snapshot?.countsAreCurrent == true else {
+      return prefix + times
+    }
     let lanes = DayLineWindow.lanes(marks)
     let past = DayLineWindow(now: now).start...now
     let feeds = lanes.feeds.count + (running.map(past.contains) == true ? 1 : 0)

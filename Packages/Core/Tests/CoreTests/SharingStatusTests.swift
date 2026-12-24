@@ -21,13 +21,13 @@ struct SharingStatusTests {
       #expect(status.details.isEmpty)
       #expect(status.retry == (phase == .checkFailed ? .membership : nil))
       if phase == .ended {
-        #expect(status.value == "Practice · Sharing ended · Off")
+        #expect(status.value == "Sharing ended · Off")
         #expect(status.reportState == .off)
       } else if phase == .notEnrolled {
-        #expect(status.value == "Practice · Not sharing · Not started")
+        #expect(status.value == "This iPhone only · Sync off")
         #expect(status.reportState == .off)
       } else {
-        #expect(status.value == "Practice · Checking sharing…")
+        #expect(status.value == "Checking sharing…")
         #expect(status.reportState == .waiting)
       }
     }
@@ -40,24 +40,24 @@ struct SharingStatusTests {
         .init(displayName: "Sage", isSelf: true, isOwner: false),
         .init(displayName: "Robin", isSelf: false, isOwner: true),
       ], diagnostics: offline)
-    #expect(joined.value == "Practice · Shared with Robin · Finish setup")
+    #expect(joined.value == "Shared with Robin · Finish setup")
     #expect(joined.lastSuccess == "Never")
     #expect(joined.details.isEmpty)
     #expect(joined.retry == nil)
     #expect(joined.reportState == .waiting)
     let unknown = SharingStatus(phase: .redeemedUnresolved, roster: nil, diagnostics: offline)
-    #expect(unknown.value == "Practice · Shared log · Finish setup")
+    #expect(unknown.value == "Shared log · Finish setup")
   }
 
   @Test func onlyKnownSoloOwnerSeesJustYou() {
     let solo = SharingStatus(phase: .active, roster: [owner], diagnostics: synced)
-    #expect(solo.value == "Practice · Just you · Synced")
+    #expect(solo.value == "Just you · Synced")
     #expect(solo.reportState == .synced)
     let first = SharingStatus(phase: .active, roster: [owner], diagnostics: nil)
-    #expect(first.value == "Practice · Just you · Waiting to sync")
+    #expect(first.value == "Just you · Waiting to sync")
     for roster in [nil, [], [partner]] {
       let status = SharingStatus(phase: .active, roster: roster, diagnostics: synced)
-      #expect(status.value == "Practice · Shared log · Checking caregivers…")
+      #expect(status.value == "Shared log · Checking caregivers…")
       #expect(status.retry == .roster)
       #expect(status.reportState == .waiting)
     }
@@ -68,7 +68,7 @@ struct SharingStatusTests {
       let status = SharingStatus(
         phase: .active, roster: shared,
         diagnostics: SyncDiagnostics(pendingCount: count, status: .synced))
-      #expect(status.value == "Practice · Shared with Sage · Waiting to sync")
+      #expect(status.value == "Shared with Sage · Waiting to sync")
       #expect(status.lastSuccess == "Never")
       #expect(status.details == (count == 0 ? [] : ["1 entry waiting"]))
       #expect(status.reportState == .waiting)
@@ -82,7 +82,7 @@ struct SharingStatusTests {
         phase: .active, roster: shared,
         diagnostics: SyncDiagnostics(lastSync: now, pendingCount: count, status: .synced))
       let waiting = count == 1 ? "1 entry waiting" : "2 entries waiting"
-      #expect(status.value == "Practice · Shared with Sage · \(waiting)")
+      #expect(status.value == "Shared with Sage · \(waiting)")
       #expect(status.details.isEmpty)
       #expect(status.reportState == .waiting)
     }
@@ -98,7 +98,7 @@ struct SharingStatusTests {
 
   @Test func successIncludesDateOnlyAcrossCalendarDays() {
     let today = SharingStatus(phase: .active, roster: shared, diagnostics: synced, now: now)
-    #expect(today.value == "Practice · Shared with Sage · Synced")
+    #expect(today.value == "Shared with Sage · Synced")
     #expect(today.lastSuccess == now.formatted(date: .omitted, time: .shortened))
     let later = SharingStatus(
       phase: .active, roster: shared, diagnostics: synced, now: now.addingTimeInterval(172_800))
@@ -107,13 +107,13 @@ struct SharingStatusTests {
 
   @Test func offlineWithAndWithoutInMemoryRoster() {
     let cached = SharingStatus(phase: .active, roster: shared, diagnostics: offline, now: now)
-    #expect(cached.value == "Practice · Last shared with Sage · Offline")
+    #expect(cached.value == "Last shared with Sage · Offline")
     #expect(cached.lastSuccess == now.formatted(date: .omitted, time: .shortened))
     #expect(cached.details == ["2 entries waiting"])
     #expect(cached.retry == .pass)
     #expect(cached.reportState == .waiting)
     let unknown = SharingStatus(phase: .active, roster: nil, diagnostics: offline)
-    #expect(unknown.value == "Practice · Shared log · Offline")
+    #expect(unknown.value == "Shared log · Offline")
     #expect(unknown.retry == .roster)
     #expect(unknown.details == ["2 entries waiting"])
     let relaunched = SharingStatus(
@@ -127,7 +127,7 @@ struct SharingStatusTests {
     let outage = SyncDiagnostics(
       pendingCount: 1, lastErrorCode: "unavailable", serverMaybePaused: true, status: .failed)
     let known = SharingStatus(phase: .active, roster: shared, diagnostics: outage)
-    #expect(known.value == "Practice · Shared with Sage · Couldn’t sync")
+    #expect(known.value == "Shared with Sage · Couldn’t sync")
     #expect(known.details == ["1 entry waiting"])
     #expect(known.retry == .pass)
     #expect(known.reportState == .failed)

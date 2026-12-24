@@ -5,7 +5,7 @@ import Testing
 #if DEBUG
   @MainActor
   struct CaregiverEraseDrainTests {
-    @Test func eraseDrainsPreparationBeforeRemovingPracticeFiles() async throws {
+    @Test(.practiceSync) func eraseDrainsPreparationBeforeRemovingPracticeFiles() async throws {
       let directory = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
       defer { try? FileManager.default.removeItem(at: directory) }
       let account = SessionAccountService(

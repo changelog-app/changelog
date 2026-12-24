@@ -2,8 +2,7 @@ import Foundation
 
 extension JoinSummary {
   public func historyTitle(calendar: Calendar = .current, locale: Locale = .current) -> String {
-    let journal = SyncPolicy.realDataEnabled ? "" : "practice "
-    guard let first = firstDay, let last = lastDay else { return "No \(journal)entries" }
+    guard let first = firstDay, let last = lastDay else { return "No entries" }
     let style = Date.FormatStyle(locale: locale, calendar: calendar, timeZone: calendar.timeZone)
       .month(.abbreviated).day()
     let dateStyle =
@@ -13,7 +12,7 @@ extension JoinSummary {
       ? first.formatted(dateStyle)
       : "\(first.formatted(dateStyle)) to \(last.formatted(dateStyle))"
     let entries = count == 1 ? "entry" : "entries"
-    return "\(count) \(journal)\(entries) · \(range)"
+    return "\(count) \(entries) · \(range)"
   }
 }
 
@@ -46,8 +45,7 @@ public struct SharingStatus: Equatable, Sendable {
   public let reportState: ReportState
 
   public var value: String {
-    let scope: String? = SyncPolicy.realDataEnabled ? nil : "Practice"
-    return [scope, relationship, health].compactMap { $0 }.joined(separator: " · ")
+    [relationship, health].compactMap(\.self).joined(separator: " · ")
   }
 
   public init(
@@ -93,10 +91,7 @@ public struct SharingStatus: Equatable, Sendable {
     case .ended: return Summary("Sharing ended", "Off", .off)
     case .opening, .checkFailed:
       return Summary(nil, "Checking sharing…", retry: phase == .checkFailed ? .membership : nil)
-    case .notEnrolled:
-      return SyncPolicy.realDataEnabled
-        ? Summary("This iPhone only", "Sync off", .off)
-        : Summary("Not sharing", "Not started", .off)
+    case .notEnrolled: return Summary("This iPhone only", "Sync off", .off)
     case .redeemedUnresolved:
       return Summary(relationship(roster, offline: false) ?? "Shared log", "Finish setup")
     case .active: break
@@ -147,11 +142,6 @@ public struct SharingStatus: Equatable, Sendable {
     }
     let held = report.heldCount
     if held > 0 { lines.append(held == 1 ? "1 entry on hold" : "\(held) entries on hold") }
-    let local = report.localOnlyCount
-    if SyncPolicy.realDataEnabled, local > 0 {
-      let label = local == 1 ? "1 entry" : "\(local) entries"
-      lines.append("\(label) only on this iPhone")
-    }
     if report.clockSkewWarning {
       lines.append("This iPhone’s clock may be off. Check Date & Time in Settings.")
     }

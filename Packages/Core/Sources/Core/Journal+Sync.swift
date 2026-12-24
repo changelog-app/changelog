@@ -150,76 +150,80 @@ extension Journal {
   }
 
   struct MergedRecords {
-    let result: MergeResult
-    let matching: [UUID]
-    let conflicts: Set<UUID>
-    let stamp: HLC
+    var result = MergeResult()
+    var matching: [UUID] = []
+    var conflicts = Set<UUID>()
+    var stamp: HLC { clock.last }
+    fileprivate var lines = Data()
+    fileprivate var events: [CareEvent] = []
+    fileprivate var clock: HybridClock
   }
 
   typealias PendingLine = (id: UUID, line: String)
 
-  func mergeRecords(_ lines: [String], scoped: Bool = false) throws -> MergedRecords {
+  /// - Parameter local: Written in the same step, stamped after everything that arrived.
+  func mergeRecords(
+    _ lines: [String], scoped: Bool = false, adding local: [CareEvent] = []
+  ) throws -> MergedRecords {
     try prepareFile()
     let bytes = try scoped ? verifiedJournalBytes() : Data(contentsOf: url)
     let history = try Self.replay(bytes)
     let state = try readState()
+    var merged = sort(lines, into: history, clock: clock(for: history, state: state))
+    for event in local {
+      let event = event.stamped(merged.clock.tick(nowMs: nowMs))
+      merged.events.append(event)
+      merged.lines.append(try Self.line(for: event) + [0x0A])
+    }
+    if !merged.lines.isEmpty {
+      try commit(
+        merged.lines, decodingTo: merged.events, after: bytes, at: history.offset,
+        atomically: true)
+    }
+    var next = state
+    (next.wall, next.counter) = (merged.stamp.wall, merged.stamp.counter)
+    if !scoped, !merged.conflicts.isEmpty {
+      next.conflicts = Set(state.conflicts)
+        .union(merged.conflicts.map { $0.uuidString.lowercased() }).sorted()
+    }
+    if next != state { try save(next) }
+    return merged
+  }
+
+  func sort(
+    _ lines: [String], into history: Replay, clock: HybridClock
+  ) -> MergedRecords {
+    var merged = MergedRecords(clock: clock)
     var known = Dictionary(
       history.lines.flatMap(Self.known), uniquingKeysWith: { first, _ in first })
-    var result = MergeResult()
-    var conflicts = Set<UUID>()
-    var batch = Data()
-    var accepted: [CareEvent] = []
-    var matching: [UUID] = []
-    var stamps: [HLC] = []
     for line in lines {
       guard let record = Self.remote(line) else {
-        result.rejected += 1
+        merged.result.rejected += 1
         continue
       }
-      let id = record.id
-      if let first = known[id] {
+      if let first = known[record.id] {
         if first == record.value {
-          result.duplicates += 1
-          matching.append(id)
+          merged.result.duplicates += 1
+          merged.matching.append(record.id)
         } else {
-          result.conflicts += 1
-          conflicts.insert(id)
+          merged.result.conflicts += 1
+          merged.conflicts.insert(record.id)
         }
         continue
       }
-      known[id] = record.value
-      matching.append(id)
-      batch.append(contentsOf: line.utf8)
-      batch.append(0x0A)
-      stamps.append(record.stamp)
+      known[record.id] = record.value
+      merged.matching.append(record.id)
+      merged.lines.append(contentsOf: line.utf8)
+      merged.lines.append(0x0A)
+      merged.clock.receive(record.stamp, nowMs: nowMs)
       if case .event(let event, _) = record.value {
-        accepted.append(event)
-        result.appended += 1
+        merged.events.append(event)
+        merged.result.appended += 1
       } else {
-        result.unknownKept += 1
+        merged.result.unknownKept += 1
       }
     }
-    if !batch.isEmpty {
-      try commit(batch, decodingTo: accepted, after: bytes, at: history.offset, atomically: false)
-    }
-    let stamp = try checkpointMerge(
-      stamps, history: history, state: state, conflicts: scoped ? [] : conflicts)
-    return MergedRecords(result: result, matching: matching, conflicts: conflicts, stamp: stamp)
-  }
-
-  private func checkpointMerge(
-    _ stamps: [HLC], history: Replay, state: SyncState, conflicts: Set<UUID>
-  ) throws -> HLC {
-    var next = state
-    var clock = clock(for: history, state: state)
-    for stamp in stamps { clock.receive(stamp, nowMs: nowMs) }
-    (next.wall, next.counter) = (clock.last.wall, clock.last.counter)
-    if !conflicts.isEmpty {
-      next.conflicts = Set(state.conflicts).union(conflicts.map { $0.uuidString.lowercased() })
-        .sorted()
-    }
-    if next != state { try save(next) }
-    return clock.last
+    return merged
   }
 
   /// One physical line, at most 4096 bytes, replay-valid, `v == 2`, lowercase ID, well-formed HLC.

@@ -35,7 +35,7 @@ Mockups are in `mockups/account/`. Frame numbers below refer to `mockups/account
 | Caregivers | `settingsCaregivers` | `person.2` | [Journal, relationship and sync health](sharing-addendum.md#what-this-iphone-shares) | Label "Caregivers", value = subtitle |
 
 - **Caregivers page:** [Sharing](sharing-addendum.md) supersedes earlier frame copy.
-- **Loading:** the app root creates the account service once so enrolled members can resume practice sync without opening Settings. Disable the Account row and Copy diagnostics until the service exists.
+- **Loading:** the app root creates the account service once so enrolled members can resume sync without opening Settings. Disable the Account row and Copy diagnostics until the service exists.
 
 ### About section
 
@@ -160,7 +160,7 @@ Content, top to bottom:
 |---|---|---|
 | `trash` | Your account is deleted / With any shared logs you own. You leave logs you joined. | Same |
 | `person.2` | Other caregivers keep their entries / Entries already on their phones stay there. | Same |
-| `iphone` | Your journal stays on this iPhone / Unless you turn on the switch below. | Your journal is erased from this iPhone / With any practice journal. This can't be undone. When `retrying`, add: " This includes entries added since your first request." |
+| `iphone` | Your journal stays on this iPhone / Unless you turn on the switch below. | Your journal is erased from this iPhone / This can't be undone. When `retrying`, add: " This includes entries added since your first request." |
 
    - On retry with the switch off, row 3 says "This retry won't erase journal entries". When `allowErase` is false, hide the switch and omit the subtitle.
 
@@ -209,7 +209,7 @@ Replaces `LocalEraseSheet`'s layout; same behavior. Frame 16.
 
 | Chip | Title | Subtitle | Shown |
 |---|---|---|---|
-| `iphone` | Your journal is erased from this iPhone | With any practice journal, including entries added since your deletion request. This can't be undone. | Always |
+| `iphone` | Your journal is erased from this iPhone | Including entries added since your deletion request. This can't be undone. | Always |
 | `person.2` | Other caregivers keep their entries | Entries on their phones stay there. | Always |
 | `person.crop.circle` | Your account isn't deleted by this | It only affects this iPhone. Apple will ask you to verify the account that asked for deletion. | When the server deletion isn't confirmed |
 
