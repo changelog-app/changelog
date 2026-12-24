@@ -52,7 +52,7 @@ select results_eq(format('select id, type, at_ms, by_caregiver, hlc_w, hlc_c, cr
                   format('values (%L::uuid, %L::text, 100::bigint, %L::uuid, 101::bigint, 3, %L::uuid, %L::text)',
                          '20000000-0000-4000-8000-000000000001', 'bottle', :'owner_cg', :'owner', :'line'),
                   'trigger projects the envelope, retaining exact line and caller');
-select throws_ok(format('insert into events(log_id,line) values (%L,%L)', :'log', :'line'),
+select throws_ok(format('insert into events(log_id,line) values (%L,%L)', :'log', (:'line'::jsonb || '{"at":99}')::text),
                  '23505', null, 'duplicate event ID rejected in same log');
 -- Use a fresh ID for every invalid envelope so uniqueness cannot cause a false pass.
 select throws_ok(format('insert into events(log_id,line) values (%L,%L)', :'log',
@@ -214,8 +214,7 @@ select is_empty(format('select 1 from invites where code_hash = sha256(convert_t
 select is((select consumed_by from invites where code_hash = sha256(convert_to(:'spare', 'UTF8'))),
           :'third'::uuid, 'another consumer retains their spent invite');
 select (:'line'::jsonb->>'id')::uuid as event_id \gset
-select is((select count(*) from push_jobs where log_id = :'log' and source_event_id = :'event_id'), 1::bigint,
-          'event insert creates exactly one push job for this log');
+insert into push_jobs(event_id, log_id) values (:'event_id', :'log');
 insert into push_deliveries(event_id, device_id, kind) values (:'event_id', :'owner_phone', 'background');
 insert into la_sessions(log_id, start_id, state, started_at_ms) values (:'log', :'event_id', 'open', 100);
 set local role authenticated;

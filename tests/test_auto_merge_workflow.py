@@ -310,6 +310,57 @@ class AdmissionTests(unittest.TestCase):
             self.assertEqual(self.delivery([asked, failed], body="Fixes #596", managed=False)[0], [held])
             self.assertEqual(self.delivery([asked, failed], body="Part of #596", closes=(), managed=False)[0], [None])
 
+    def test_bound_design_task_skips_delivery_and_closes_only_its_task(self):
+        # #661 at 4924c19d (task #660, idea #657): `Delivery: #660: inconclusive` demoted `Fixes #660`; design.gate
+        # then held it as design_scope on every wake and it kept a build seat (coordinator 2026-12-24). Astra on #675:
+        # a bound design PR closes exactly its task, live, at ready and at the queue check (ADR 0020).
+        bot = {"id": 41898282}
+        self.issues[660] = {"number": 660, "state": "open", "user": bot, "labels": [{"name": "factory:design"}],
+                            "body": "Designer task.\n\n<!-- factory-design:v1:657 -->"}
+        self.issues[657] = {"number": 657, "state": "open", "user": {"id": 1}, "labels": [{"name": "design:approved"}]}
+        self.issue_comments[657] = [{"id": 6, "user": bot, "created_at": "t", "updated_at": "t",
+                                     "body": "Approved.\n\n<!-- factory-design-approved:v1:657:1:1:c5 -->"}]
+        self.files = [{"filename": "docs/design/erase-addendum.md", "status": "added"}]
+        bind = dict(user=bot, created_at=NOW, updated_at=NOW,
+                    body="Designer PR.\n\n<!-- factory-design-pr:v1:660:657 -->")
+        final = dict(user={"login": "kivarsha"}, created_at=NOW, updated_at=NOW,
+                     body="@copilot Finalize.\n\n<!-- factory-design-final:v1:657:1:1:c5 -->")
+        partial = dict(user=bot, created_at=NOW, updated_at=NOW, body=a.review.PARTIAL_MARK.format(self.head))
+        body = "Design.\n\n<!-- START COPILOT CODING AGENT SUFFIX -->\n\n- Fixes #660\n"
+        scope = f"design_scope:{self.head}:{self.base}"
+        removal = a.removal_gate
+        def idea():
+            self.p["body"] += "Fixes #657\n"
+        races = (lambda: (idea(), self.closes.append((657, None))),  # `Fixes #657` after the gates, same SHA.
+                 idea,                                                # Same, GraphQL still reports only #660.
+                 lambda: self.issues[660].update(labels=[]))          # Task lost `factory:design`.
+        with patch.dict(os.environ, FACTORY_OWNER_LOGIN="kivarsha"):
+            reasons = self.delivery([bind, final, self.verdict("#660: inconclusive"), partial], body=body,
+                                    closes=((660, None),))
+            self.assertEqual((reasons, self.writes[-1:]), (([None], [], [], []), ["enqueue"]))
+            for race in races:
+                with patch.object(a, "removal_gate", lambda *args, race=race: (race(), removal(*args))[1]):
+                    self.assertEqual(self.delivery([bind, final, self.verdict("#660: inconclusive")], body=body,
+                                                   closes=((660, None),))[0], [scope])
+            self.issues[660]["labels"] = [{"name": "factory:design"}]
+            def late(*args):  # Same, after the enqueue: withdrawn.
+                out = enqueue(*args)
+                if "--auto" in args:
+                    self.closes.append((657, None))
+                return out
+            enqueue, self.gh = self.gh, late
+            self.assertEqual((self.delivery([bind, final], body=body, closes=((660, None),))[0], self.writes[-2:]),
+                             (["stale_revision"], ["enqueue", "dequeue"]))
+            del self.gh
+            # `Part of #657` with a surviving Development link, read after `#657: complete`, before the partial
+            # marker (#672 on #673).
+            early = [bind, final, self.verdict("#657: complete")]
+            self.assertEqual(self.delivery(early, body=body + "- Part of #657\n", linked=(657,),
+                                           closes=((660, None), (657, None)))[0], [scope])
+            # Without the bot's binding, naming the task proves nothing: held.
+            self.assertEqual(self.delivery([final, partial], body=body, closes=((660, None),))[0],
+                             [f"design_open:{self.head}:{self.base}"])
+
     def test_delivery_acts_on_final_evidence(self):
         # #631/#626 (coordinator 2026-12-23): the critic judged at 09:46Z while the Mac shards (captures) were queued,
         # said partial, and admission demoted and asked Copilot before the evidence existed.

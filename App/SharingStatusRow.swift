@@ -8,6 +8,13 @@ extension CaregiverFlow {
     #endif
     return sharingStatus(live: live)
   }
+
+  func clockMayBeOff(live: PracticeLiveSync) -> Bool {
+    #if DEBUG && targetEnvironment(simulator)
+      if QAHooks.enabled, CaregiverQA.outage { return true }
+    #endif
+    return live.diagnostics(for: self)?.clockSkewWarning == true
+  }
 }
 
 extension SharingStatus {
@@ -75,10 +82,10 @@ struct SharingStatusRow: View {
   let status: SharingStatus
 
   var body: some View {
-    SettingsTray(title: SyncPolicy.realDataEnabled ? "Sharing" : "Today stays private") {
+    SettingsTray(title: "Sharing") {
       if let member = flow.liveMembership {
         NavigationLink {
-          destination(for: member)
+          CaregiverLiveStatus(flow: flow, member: member)
         } label: {
           status.row { SettingsChevron() }
         }
@@ -107,6 +114,9 @@ struct SharingStatusRow: View {
       settingsButton(retry == .pass ? "Retry now" : "Retry", symbol: "arrow.clockwise") {
         retrying = true
         Task {
+          #if DEBUG && targetEnvironment(simulator)
+            CaregiverQA.outage = false
+          #endif
           await flow.retrySharing(live: live)
           retrying = false
         }
@@ -116,17 +126,6 @@ struct SharingStatusRow: View {
     }
   }
 
-  @ViewBuilder private func destination(for member: CaregiverFlow.LiveMembership) -> some View {
-    #if DEBUG && targetEnvironment(simulator)
-      if let journal = CaregiverQA.outageJournal(flow: flow, member: member) {
-        CaregiverSyncStatusFixture(journal: journal)
-      } else {
-        CaregiverLiveStatus(flow: flow, member: member)
-      }
-    #else
-      CaregiverLiveStatus(flow: flow, member: member)
-    #endif
-  }
 }
 
 extension SharingStatus.Retry {

@@ -11,13 +11,49 @@ struct WidgetProviderTests {
     let practice = WidgetSnapshot(
       practiceRunningFeedStart: now, lastFeedStart: now, lastDiaper: nil, generatedAt: now)
     for content: CareWidgetContent in [
-      .emptyDemo, .ready(practice), .practiceUnavailable, .unavailable,
+      .emptyDemo, .demoMode, .ready(practice), .practiceUnavailable, .unavailable,
     ] {
       let _: OpenQuickLogAppIntent = try #require(content.quickLogOverride)
     }
     #expect(CareWidgetContent.empty.quickLogOverride == nil)
     let real = WidgetSnapshot(summary: Summary(events: []), generatedAt: now)
     #expect(CareWidgetContent.ready(real).quickLogOverride == nil)
+  }
+
+  @Test func projectedDemoNeverReadsLegacySelection() async {
+    let sessionID = UUID()
+    let sources = CareWidgetProvider.Sources(
+      projection: { .demo(sessionID: sessionID) },
+      selection: {
+        Issue.record("Demo read the previous widget selection")
+        return nil
+      })
+    let entry = await CareWidgetProvider(sources: sources).refreshedEntry(isPreview: false)
+    #expect(entry.content.isDemoSession)
+    #expect(entry.content.modeLabel == "Demo")
+    #expect(entry.content.snapshot == nil)
+  }
+
+  @Test(arguments: [
+    DemoModeProjection.demo(sessionID: UUID()), .real(generation: UUID()), .unavailable,
+  ])
+  func modeChangingWhileSnapshotLoadsDiscardsPreviousTimes(latest: DemoModeProjection) async {
+    let projection = Mutex(DemoModeProjection.real(generation: UUID()))
+    let sources = CareWidgetProvider.Sources(
+      projection: { projection.withLock { $0 } }, selection: { .init(mode: .real) })
+    let snapshot = WidgetSnapshot(
+      summary: Summary(events: [CareEvent(date: now, kind: .diaper(.wet))]), generatedAt: now)
+    let provider = CareWidgetProvider(sources: sources) {
+      projection.withLock { $0 = latest }
+      return snapshot
+    }
+    let entry = await provider.refreshedEntry(isPreview: false)
+    #expect(entry.content.snapshot == nil)
+    if case .demo = latest {
+      #expect(entry.content.isDemoSession)
+    } else {
+      #expect(entry.content.unavailable)
+    }
   }
 }
 
@@ -35,7 +71,9 @@ struct WidgetProviderTests {
             CareEvent(date: now, kind: .pumpStart),
           ]),
           generatedAt: now)
+        let generation = UUID()
         let sources = CareWidgetProvider.Sources(
+          projection: { .real(generation: generation) },
           selection: { .init(mode: .real, member: member) },
           access: { [key] in key },
           fallback: { _ in
@@ -53,6 +91,20 @@ struct WidgetProviderTests {
         #expect(snapshot.lastDiaper == (realKey ? now + 60 : now))
         #expect(snapshot.lastDiaperKind == (realKey ? nil : .wet))
         #expect(snapshot.runningPumpStart == now)
+
+        // Caught up since: this phone's own snapshot stands, totals included.
+        var caughtUp = sources
+        caughtUp.known = { [now] asked in
+          #expect(asked == member)
+          return CareWidgetFile.Known(
+            member: asked,
+            times: WidgetSnapshot(
+              practiceRunningFeedStart: nil, lastFeedStart: nil, lastDiaper: now,
+              generatedAt: .distantFuture, practice: false), automaticEstimate: true)
+        }
+        let own = await CareWidgetProvider(sources: caughtUp, read: { local })
+          .refreshedEntry(isPreview: false)
+        #expect(own.content.snapshot == local)
       }
     }
   }
@@ -73,9 +125,13 @@ extension WidgetProviderTests {
   enum RefreshRace: CaseIterable {
     case switchLog, signedOut, removed, pending, synced, unreadable, revoked, unchanged
     case partner, failedFetch, secondSave
+
+    var expectedFetches: Int {
+      [.pending, .synced, .partner, .failedFetch, .secondSave].contains(self) ? 2 : 1
+    }
   }
 
-  @Test(arguments: RefreshRace.allCases)
+  @Test(.practiceSync, arguments: RefreshRace.allCases)
   func requestRechecksEnrollmentAndLocalWritesAfterNetworkWait(race: RefreshRace) async throws {
     let member = CareWidgetFile.Member(user: UUID(), log: UUID(), join: UUID())
     let selected = Mutex<CareWidgetFile.Selection?>(
@@ -90,6 +146,7 @@ extension WidgetProviderTests {
       .init(member: member, snapshot: previous, hasPendingUploads: false))
     let fetches = Mutex(0)
     let sources = CareWidgetProvider.Sources(
+      projection: { .real(generation: member.log) },
       selection: { selected.withLock { $0 } },
       access: { race == .revoked && fetches.withLock { $0 > 0 } ? nil : access },
       fallback: { scope in
@@ -124,8 +181,7 @@ extension WidgetProviderTests {
         return try Self.practiceReply(failed: race == .failedFetch)
       })
     let result = await refreshedPractice(sources)
-    let retried = [.pending, .synced, .partner, .failedFetch, .secondSave].contains(race)
-    #expect(fetches.withLock { $0 } == (retried ? 2 : 1))
+    #expect(fetches.withLock { $0 } == race.expectedFetches)
     checkRefresh(result, race: race, previous: previous, saved: saved)
   }
 

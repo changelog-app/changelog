@@ -34,7 +34,9 @@ beside the journal as a protected copy for 7 days, then delete it
 [Recorded choice A on #234](https://github.com/changelog-app/changelog/issues/234#issuecomment-7732021160):
 manual restore may rewrite the journal to merge missing events by ID. Verify a
 protected sibling file before replacing the journal atomically. Keep every
-existing complete record. Normal logging still appends.
+existing complete record. Restore keeps overlapping sessions and holds follow-ups
+whose targets are absent from both histories. Refuse follow-ups that target a
+record found only on the destination. Normal logging still appends.
 
 Sync each append to disk and read it back before confirming a save. Replay
 complete lines on launch; discard an incomplete final line before the next
@@ -61,10 +63,24 @@ latest feed start, latest diaper and snapshot generation time. Allow these optio
 - Local day, feed count, bottle volume total, wet count and dirty count; preferred volume unit.
 - Up to five recent nursing, bottle or diaper entries, each with kind and date only.
 - A Boolean identifying synthetic practice data. The in-memory demo shows “Practice”
-  without care data. Enrolled phones show “Practice” with times from their shared
-  practice log or a separate practice snapshot. Pending local uploads take precedence.
-  Never fall back to the real snapshot
+  without care data. Never fall back to the real snapshot
   ([#289 choice A](https://github.com/changelog-app/changelog/issues/289#issuecomment-7751059348)).
+  Practice sharing is gone since 2026-12-24 ([#525](https://github.com/changelog-app/changelog/issues/525)): that phone's
+  widget shows its own entries.
+
+Shared log ([#525](https://github.com/changelog-app/changelog/issues/525), [#662 scope](https://github.com/changelog-app/changelog/issues/662#issuecomment-8019061330)):
+a second App Group file, `shared.json`, holds the account, log and enrollment IDs with the
+last feed, last diaper and change times the server had when this phone last caught up.
+Plus one setting: is the next-feed estimate automatic. No entry details, no new
+`WidgetSnapshot` field, same protection and backup exclusion. Leaving,
+sign-out and erase delete it. The extension moves the last feed and diaper to newer server
+times in memory. It never changes a timer running on this phone or shows an outdated total.
+
+For app-wide Demo mode, [choice A on #643](https://github.com/changelog-app/changelog/issues/643#issuecomment-8007997341)
+uses “Demo”; the legacy practice label stays “Practice”. The extension checks
+the mode projection before and after a refresh. Known Demo mode without a
+session-bound snapshot shows the label alone. Unreadable mode or a changed
+generation never returns times from the previous mode.
 
 [Owner choice on #432](https://github.com/changelog-app/changelog/pull/432#issuecomment-7861397168)
 (Project chat, 2026-12-19) adds, for the day line widgets
@@ -122,8 +138,9 @@ Keep a protected copy of the original journal for seven days. If conversion woul
 keep the original quantity. Choice B replaces the no-rewrite default in
 [plan item 3](https://github.com/changelog-app/changelog/issues/377#issuecomment-7804976320).
 It does not authorize conversion on journal reads, export, restore or sync.
-Those operations keep the stored form, including mixed units. Only Huckleberry
-reimport compares legacy pounds with imported grams by exact conversion.
+Those operations keep the stored form, including mixed units. Restore compares
+shared growth records in canonical units without rewriting either payload.
+Huckleberry reimport compares legacy pounds with imported grams by exact conversion.
 See the [pre-grams reader check](../backup-format.md#downgrade-check) for downgrade limits.
 
 Notes and measurements use Timeline corrections and the same deletion policy:
@@ -139,6 +156,9 @@ decoded CSV fields and record role so a second import cannot restore a hidden
 entry or overwrite an edit. Interpret timestamps in the device time zone:
 take the earlier occurrence of a repeated minute; reject nonexistent minutes.
 Verify all new records together before installing the updated journal.
+Restore keeps the local clock for matching Huckleberry records. If an added
+legacy correction has no explicit observations, keep the earlier clock on
+matching imported records for that entry so the correction can see the feed's stop.
 
 ## Siri and Shortcuts
 [Recorded choice A](https://github.com/changelog-app/changelog/issues/235#issuecomment-7732019657):

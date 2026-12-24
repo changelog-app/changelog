@@ -161,7 +161,8 @@ class Flow:
 
     def mac_minutes(self, n):
         """Occupied Mac minutes (a runner was assigned) on the PR's own and merge-group runs."""
-        return round(sum(job_minutes(j) for run in self.ci_runs[n] for j in self.jobs.get(run["id"], []) if is_mac(j)))
+        return round(sum(job_minutes(j) for run in self.ci_runs[n] for j in physical(self.jobs.get(run["id"], []))
+                         if is_mac(j)))
 
     def pushes(self):
         if not hasattr(self, "_pushes"):
@@ -335,6 +336,19 @@ def is_mac(job):
     return any(MAC.match(label) for label in job["labels"])
 
 
+def physical(rows):
+    """One run's jobs, oldest attempt first, without the passed jobs a re-run copied (same name, start and end): their
+    interval counts once (#580: 298, not 392 min) and a copy's wait read negative (run 51084429014: -95.5 min). Other
+    runs' jobs and every attempt that never got a runner stay."""
+    seen, out = set(), []
+    for job in sorted(rows, key=lambda j: j["attempt"]):
+        key = (job["name"], job["started"], job["completed"])
+        if not (job["runner"] and all(key) and key in seen):
+            seen.add(key)
+            out.append(job)
+    return out
+
+
 def job_minutes(job):
     """Occupied minutes: a runner was assigned. Waiting for a runner that never came costs no Mac time."""
     if job["conclusion"] == "skipped" or not job["runner"] or not job["started"] or not job["completed"]:
@@ -367,7 +381,7 @@ def mac_jobs(snap):
         run = snap["runs"].get(run_id)
         if not run:
             continue
-        for job in rows:
+        for job in physical(rows):
             if not is_mac(job) or job["conclusion"] == "skipped":
                 continue
             waited = (ts(job["started"]) - ts(job["created"])).total_seconds() / 60 if job["runner"] and job["started"] \

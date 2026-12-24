@@ -18,6 +18,14 @@ enum CareWidgetFile {
     let hasPendingUploads: Bool
   }
 
+  /// What the server held when this phone last caught up. Times only.
+  struct Known: Codable, Equatable {
+    let member: Member
+    let times: WidgetSnapshot
+    /// How the estimate moves with a feed from another phone.
+    let automaticEstimate: Bool
+  }
+
   private static let selectionLock = NSLock()
   static let kind = "ChangelogCareTimes"
   static let nextFeedKind = "ChangelogNextFeed"
@@ -30,6 +38,12 @@ enum CareWidgetFile {
 
   static var hasContainer: Bool { container != nil }
   static var storeURL: URL? { container.map(directory(in:)) }
+  static var demoSupport: URL? { container?.appending(path: "Library/Application Support") }
+
+  static func demoProjection() throws -> DemoModeProjection {
+    guard let demoSupport else { throw CocoaError(.fileReadNoPermission) }
+    return try DemoModeProjection.read(in: demoSupport)
+  }
 
   static func read() throws -> WidgetSnapshot? {
     try selectedSnapshot(in: container)
@@ -56,6 +70,15 @@ enum CareWidgetFile {
   }
 
   static func selection(in container: URL? = container) throws -> Selection? {
+    let saved = try savedSelection(in: container)
+    // Practice sharing is gone. That phone's widget shows its own entries again.
+    if SyncPolicy.realDataEnabled, saved?.mode == .membershipPractice {
+      return Selection(mode: .real)
+    }
+    return saved
+  }
+
+  private static func savedSelection(in container: URL?) throws -> Selection? {
     guard let container else { return nil }
     do {
       let data = try Data(contentsOf: modeURL(in: container))
@@ -113,13 +136,13 @@ enum CareWidgetFile {
     return try selectionLock.withLock {
       let previous: Selection?
       do {
-        previous = try Self.selection(in: container)
+        previous = try savedSelection(in: container)
       } catch is DecodingError where normalLaunch {
         previous = nil
       }
       let demo = previous?.mode == .practice || selection.mode == .practice
       if !normalLaunch && (previous == nil || demo) { return false }
-      if let member, previous == Selection(mode: .membershipPractice, member: member) {
+      if let member, previous == Selection(mode: selection.mode, member: member) {
         return false
       }
       guard selection != previous else { return false }
@@ -139,18 +162,32 @@ enum CareWidgetFile {
     try erase(in: container)
   }
 
-  static func clearPractice() throws -> Bool {
-    try clearPractice(in: container)
+  /// Forget everything this phone learned from a shared log's server.
+  @discardableResult
+  static func clearShared(in container: URL? = container) throws -> Bool {
+    guard let container else { throw CocoaError(.fileWriteNoPermission) }
+    var cleared = false
+    for name in ["practice.json", "shared.json"] {
+      do {
+        try FileManager.default.removeItem(at: directory(in: container).appending(path: name))
+        cleared = true
+      } catch CocoaError.fileNoSuchFile {}
+    }
+    return cleared
   }
 
-  @discardableResult
-  static func clearPractice(in container: URL?) throws -> Bool {
-    guard let container else { throw CocoaError(.fileWriteNoPermission) }
-    do {
-      try FileManager.default.removeItem(
-        at: directory(in: container).appending(path: "practice.json"))
-      return true
-    } catch CocoaError.fileNoSuchFile { return false }
+  static func known(for member: Member, in container: URL? = container) throws -> Known? {
+    let saved: Known? = try read(in: container, filename: "shared.json")
+    return saved?.member == member ? saved : nil
+  }
+
+  /// Call once the local snapshot has these entries. A widget trusts it up to these times.
+  static func writeKnown(_ known: Known, in container: URL? = container) throws -> Bool {
+    if let saved = try? self.known(for: known.member, in: container), saved == known {
+      return false
+    }
+    try write(known, in: container, filename: "shared.json")
+    return true
   }
 
   static func writePractice(
@@ -176,7 +213,7 @@ enum CareWidgetFile {
     guard let container else { throw CocoaError(.fileWriteNoPermission) }
     try selectionLock.withLock {
       do {
-        guard try selection(in: container)?.member != nil else { return }
+        guard try savedSelection(in: container)?.member != nil else { return }
       } catch is DecodingError {
         // An unreadable selection may still contain enrollment identifiers.
       }

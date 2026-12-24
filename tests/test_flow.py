@@ -96,10 +96,16 @@ class RecordTests(unittest.TestCase):
                 13: [job(5, "testflight", "success", 1, t(9, 30), t(9, 31), t(10), mac)]}
         runs[0].update(attempt=2, started=t(4))
         jobs[10].append(job(6, "ci-ios-screens", "cancelled", 2, t(4), None, t(4, 20), mac, runner=False))
+        # #580: a re-run lists the passed job it copied again; one physical interval counts once.
+        jobs[10] += [job(n, "ci-ios-timer", "success", a, t(3), t(3, 10), t(3, 40), mac) for n, a in ((7, 1), (8, 2))]
         attempts = {10: [[1, "bot", False, t(3), "failure"]]}
         idea = item(1, labels=["plan:posted"], state="closed", reason="completed", closed=t(9))
         rec = flow.Flow(snap([idea, pr], {}, runs, jobs, attempts=attempts), NOW).record(1)
-        self.assertEqual((rec["rounds"], rec["red"], rec["mac"]), (2, 1, 75))
+        self.assertEqual((rec["rounds"], rec["red"], rec["mac"]), (2, 1, 105))
+        jobs[11].append(job(9, "ci-ios-test", "success", 1, t(3), t(3, 10), t(3, 40), mac))  # Same times, other run.
+        rec = flow.Flow(snap([idea, pr], {}, runs, jobs, attempts=attempts), NOW).record(1)
+        self.assertEqual(rec["mac"], 135)
+        jobs[11].pop()
         self.assertEqual((rec["testflight"], rec["build"], rec["stage"]), (flow.ts(t(10)), 13, "Shipped"))
         self.assertEqual(rec["lead_h"], 8.0)
         jobs[12] = [job(4, "testflight", "skipped", 1, t(9, 1), None, None, mac)]
@@ -255,10 +261,14 @@ class CiHealthTests(unittest.TestCase):
                 run(12, "copilot/b", conclusion="cancelled")]
         mac = ("xcode-27",)
         jobs = {10: [job(1, "ci-ios-test", "failure", labels=mac), job(2, "ci-ios-screens", "failure", labels=mac),
-                     job(3, "ci-core", "success")],
+                     job(3, "ci-core", "success")] + [  # #580: a re-run's copy (created later, run 51084429014) drops.
+                    job(6, "ci-ios-timer", "success", 1, labels=mac, started=t(2, 40), completed=t(3, 10)),
+                    job(7, "ci-ios-timer", "success", 2, t(4), labels=mac, started=t(2, 40), completed=t(3, 10))],
                 12: [job(5, "ci-ios-test", "cancelled", labels=mac, runner=False, started=None, completed=None)],
                 11: [job(4, "ci-ios-test", "cancelled", labels=mac, runner=False, started=None, completed=None)]}
         rows = flow.mac_jobs(snap([], runs=runs, jobs=jobs))
+        self.assertEqual([(round(r["minutes"]), r["wait"]) for r in rows if r["at"] == flow.ts(t(2, 40))], [(30, 40.0)])
+        rows = [r for r in rows if r["at"] != flow.ts(t(2, 40))]
         self.assertEqual(sorted((r["category"], round(r["minutes"]), r["wait"], r["starved"]) for r in rows),
                          [("Merge queue", 0, None, True), ("PR shards", 0, None, False), ("PR shards", 30, 5.0, False),
                           ("PR shards", 30, 5.0, False)])

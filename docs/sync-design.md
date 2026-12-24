@@ -1,7 +1,8 @@
 # Two-caregiver sync: design
 
-Status: decided 2026-12-15 (owner), amended 2026-12-20 for invites and
-[2026-12-21 for sharing setup](https://github.com/changelog-app/changelog/issues/79#issuecomment-7905398900).
+Status: decided 2026-12-15 (owner), amended 2026-12-20 for invites,
+[2026-12-21 for sharing setup](https://github.com/changelog-app/changelog/issues/79#issuecomment-7905398900)
+and 2026-12-23 for real entries ([#525](https://github.com/changelog-app/changelog/issues/525)).
 Synthetic examples only ("Partner", "Caregiver 1"). Bundle ID
 `com.kivarsha.changelog`. iOS 27 deployment target. Facts marked (doc) were
 checked against official docs on 2026-12-15; sources at the end.
@@ -13,11 +14,12 @@ checked against official docs on 2026-12-15; sources at the end.
 | Backend | Supabase Free: Postgres + RLS, Realtime, Auth, Edge Functions. No card, no paid plan |
 | Encryption | No app-level end-to-end encryption |
 | Quiet-week pause | Accepted (no keep-awake job) |
-| Partner's nursing on your Lock Screen | Automatic (Live Activity push-to-start) |
+| Running timers | Stay on the device that started them. No pushed Live Activity on other devices (owner 2026-12-23, [#662](https://github.com/changelog-app/changelog/issues/662#issuecomment-8019061330)) |
 | Server deploys | Automatic after merge to `main`; no reviewer gate; post-merge privacy scan stays |
 | Invites | Sign in with Apple. A valid QR grants immediate access. Each extra device needs a fresh code; the same account keeps its caregiver identity. |
 | Local entries at join | Show count and date range on each joining device. Add merges by ID; Archive keeps them on that device for export. |
-| Start | Groundwork now; two-phone trial with made-up entries before any real entry leaves a phone |
+| Start | Real entries on, no further practice round (owner 2026-12-23, [#525](https://github.com/changelog-app/changelog/issues/525)). Off on each device until someone turns it on there |
+| Demo and practice | Demo mode has no sharing. Practice sharing is gone from the app (owner 2026-12-23, [#525](https://github.com/changelog-app/changelog/issues/525)) |
 | Pumping | Nursing and pumping may run at the same time; at most one of each per log in normal use (`docs/design/pump-addendum.md`) |
 
 ## 1. Architecture
@@ -25,16 +27,15 @@ checked against official docs on 2026-12-15; sources at the end.
 ```
 iPhone A  journal (source of truth) ──upload──▶ Supabase Postgres (events, RLS)
    ▲  Realtime (postgres_changes) ◀──────────────┤
-   │                                             ├─ trigger → push_jobs → pg_net → Edge Function `push`
+   │                                             ├─ trigger → marks → pg_net → Edge Function `push`
 iPhone B  journal (source of truth) ◀─ Realtime ─┘                         │
-   ▲  background / widget / Live Activity pushes ◀── APNs (HTTP/2, ES256) ─┘
+   ▲  background / widget pushes ◀── APNs (HTTP/2, ES256) ─────────────────┘
 ```
 
 - Every phone keeps the full journal. The server is a relay and a replica, never
   the source of truth. "Saved" means saved on this iPhone (unchanged rule).
 - Core stays framework-free. Supabase SDK lives in the App target only.
-- Sync is off by default. Keep real-data sharing compiled off until the redesign
-  ships and the owner passes the practice trial again (section 15).
+- Sync is off by default. A device shares only after Create or Join on it (section 15).
 
 ## 2. Event format v2
 
@@ -124,6 +125,7 @@ twice = once. Old file kept beside journal as protected copy
 - Known ID, semantically equal: skip.
 - Known ID, different: keep local, count an integrity conflict, never overwrite.
   Same ID twice in one batch: first wins, later one is the conflict.
+- Shared log: one read, one atomic verified write (§8). Never part of an entry.
 - Accepted record: one physical line, ≤ 4096 bytes, replay-valid, `v == 2`,
   lowercase `id`, `hlc` = two non-negative ints. Else rejected, counted,
   never written. Unknown types kept verbatim; equality by parsed JSON value.
@@ -154,7 +156,7 @@ Pure function of the event set. Property test: every permutation of the same
 events gives the same Timeline and Summary.
 Cases: `fixtures/sync/*.json` (`events` = v2 lines; `expect` = timeline,
 `openSessions`, `held`, `clamped`, `endedBy`). Core tests run every order up to
-7 events, seeded shuffles above; idea 12 reuses them for Deno parity.
+7 events, seeded shuffles above.
 
 - Display order and recency use `at`; HLC never drives display.
 - Sessions are grouped by start ID. Kinds: `nursing`, `pumping`.
@@ -172,7 +174,9 @@ Cases: `fixtures/sync/*.json` (`events` = v2 lines; `expect` = timeline,
     started 3:04 AM by Partner" with its own Stop. Never auto-stop or merge.
 - Corrections are snapshots plus what the editor had seen:
   - `observed` = IDs of that entry's raw events and corrections present on the
-    editor's phone.
+    editor's phone. About 90 fit one line. An entry with more events can't be edited or deleted:
+    the save fails, nothing changes. Never write an empty or shortened list instead: a partner's
+    event with an earlier stamp can still arrive, and would count as seen.
   - Correction X supersedes Y if Y ∈ X.observed. Concurrent corrections: higher
     HLC wins, tie by ID. Quarantined HLC can't win (`Timeline(events:now:)`).
   - Legacy corrections (no `observed`) saw every earlier event of the entry by
@@ -190,6 +194,15 @@ Cases: `fixtures/sync/*.json` (`events` = v2 lines; `expect` = timeline,
 - #240 validation (end before start, future, overlap) applies to local edits only.
   Overlap is per kind: nursing may overlap pumping.
 - Pumps are not feeds: excluded from "last feed", the estimate and widgets.
+- Shared log holds finished entries only, so another phone's timer never shows as running.
+  An arriving entry that would (its stop conflicts, or an old start has none) waits in the
+  checkpoint and in "Held events". Retried with every later read.
+- A timer running here wins over what arrives. Partner edited or stopped its earlier version:
+  the same atomic write reopens it with this phone's values. Too many events for that correction
+  to fit: only that entry's arriving lines wait in the checkpoint until the timer stops here. Partner deleted it: deletion
+  stays (choice A above); the timer goes on as a new entry with the original start, side
+  and switches. Stop saves that one. New entry = new Live Activity: starts at once in the
+  foreground, else when the app next opens.
 
 ### 3.4 Local actions against merged state
 
@@ -207,7 +220,7 @@ Cases: `fixtures/sync/*.json` (`events` = v2 lines; `expect` = timeline,
 
 At each successful upload compare the response's server time with the local
 clock when the response arrives. Two consecutive gaps over 120 s show "This
-iPhone's clock may be off. Check Date & Time in Settings." Remote `at` up to
+iPhone’s clock may be off. Check Date & Time in Settings." on the Sync status page. Remote `at` up to
 60 s ahead shows "just now"; never negative ages.
 
 ### 3.6 Worked example
@@ -221,8 +234,9 @@ observed and the replacement is open, so the stop applies: 3:00 to 3:20.
 ## 4. Attribution
 
 `by` = caregiver ID from `members.caregiver_id`. "by you" when equal to this
-phone's caregiver ID; else that member's `display_name`; fallback "by Partner";
-legacy `null` shows no attribution. "By" means who logged it.
+phone's caregiver ID; else that member's `display_name` if in the log now. Anyone else,
+and legacy `null`: no name. An entry can come from an earlier log, an own one included:
+never guess. Never rewrite a stored line to change its author. "By" means who logged it.
 
 ## 5. Deletion semantics
 
@@ -232,14 +246,32 @@ legacy `null` shows no attribution. "By" means who logged it.
   owner device. Require a completed receipt for this enrollment before upload.
   Continue resumes the saved choice. Recheck count and dates before the first
   receipt and until Archive moves the file. Ask again on change.
-  Add merges by event ID. Earlier practice samples stay local. Archive keeps
-  a copy for export on this iPhone, outside the timeline and upload source.
+  Add merges by event ID. Archive keeps a copy for export on this iPhone,
+  outside the timeline and upload source. Either way the shared log is this
+  phone's log from then on.
   Hide empty archives from export. Later entries stay in the timeline.
+- Archive never moves a running timer or anything it depends on: start, switches, stops,
+  undos, corrections. The count leaves it out: it's logged once stopped, and uploads then
+  after either answer. Every other entry moves whole. A retry after a crash moves what the first run
+  chose, with edits made since; newer entries stay.
+- An answer covers one unbroken stretch: this account, this log, until sharing stops on this
+  phone (sign-out, Leave, End, removal, another account or log). Stopping deletes the receipt
+  and keeps `stopped-<account>-<log>.json`: the choice, IDs removed before sharing, and the
+  event IDs on the phone. Back to the same log (sign-in, rejoin, cold start, push):
+  nothing new since → resume, no question. Logged and removed meanwhile: stays local, undo included.
+  Anything else logged, changed or merged from another log
+  → same Add or Archive screen, counting only entries the log lacks or has in another version. Nothing uploads
+  until answered. Relaunch, outage or a killed app never asks. Every request directly follows a disk
+  operation that rechecks the receipt.
 - Create and Add: keep entries removed before sharing local, including their
   corrections and later undo ([#524 choice A](https://github.com/changelog-app/changelog/issues/524#issuecomment-7973166569)).
-  Store excluded IDs with the receipt, not the disposable checkpoint.
-  Earlier enrollments’ attributed entries stay local unless already on this log.
-  Edits and stops for those local-only entries stay local too.
+  Store excluded IDs with the receipt, not the disposable checkpoint. They outlive it.
+- Create and Add take every other finished entry, including ones other people logged in an
+  earlier shared log, notes included. Say so before Create, and before Add when there is an
+  entry to add. "May": several accounts can use one phone, and old entries can lack an author.
+  Never upload: archived entries, practice samples, entries removed before sharing or before
+  they were ever sent.
+  Both phones may bring the same old entries: same IDs, stored once, no conflict.
 - Delete one shared entry: correction with `replacement: null`. Payload remains in
   journals, device backups and the server (`events` is append-only).
 - Leave (non-owner) or remove a caregiver (owner): delete the non-owner’s
@@ -247,20 +279,45 @@ legacy `null` shows no attribution. "By" means who logged it.
   log, including each device's `activity_tokens`. Each iPhone keeps its local entries. The owner
   keeps the shared log. If another device rejoins first, the old phone checks
   its own roster ID after nonce recovery misses. A different join ID ends only
-  the old local enrollment. Scan a new invite and choose history again.
+  the old local enrollment. Scan a new invite to come back.
 - Owner Off ([S4 B](https://github.com/changelog-app/changelog/issues/79#issuecomment-7905398900)):
   confirm End sharing. Stop future sync for everyone. Keep the server log
   and all local copies. Call `end_sharing` (§7), never Delete.
 - Delete shared log (owner): deletes the log row (cascades). Other phones show
   "Sharing ended. Entries stay on this iPhone." Any caregiver can start a new log
   from their copy.
-- Erase this iPhone: stop sync, discard late replies, clear the local session,
-  journals (including practice, archives and upgrade copies), sync state and
-  widget data. Verify local deletion before reporting success. No server log
-  or membership deletion. Other iPhones and earlier backups keep their copies.
-  Erase unregisters this phone's device binding, not another phone's tokens.
-  Delete the widget key from the shared Keychain group.
 - Delete account: section 11.
+- Practice sharing (gone 2026-12-24): that device opens as not sharing and shows its
+  own entries. Its practice journal stays on the phone, unread and never uploaded, until
+  Erase. The owner deletes the leftover log under Caregivers › Manage sharing. An active
+  shared log never appears there.
+
+### Erase this iPhone
+
+Keep the server log, account, membership, other iPhones and earlier backups intact.
+
+1. Block erase during unfinished account deletion. Before cleanup, record the phase
+   and device and account IDs needed for removal. Exclude this record from backups.
+   Block binding saves, widget key creation and token uploads. Stop sync and drain writes.
+2. Allow 5 seconds total for the device queue, token refresh and this device's
+   `DELETE`. Success, even with zero rows, means `removed`. No registration means
+   `notRegistered`. Offline, timeout or server error means `unconfirmed`. Continue
+   in all three cases without waiting for cancelled work.
+3. Block session writes before logout. Limit the network wait to another 5 seconds.
+   Clear local credentials, including the shared Keychain widget key. Verify
+   credentials are absent before clearing stores and again afterward.
+4. End timers. Clear journals (including practice, archives and upgrade copies),
+   sync state and widget data. Verify stores, binding, `PendingDeviceRevocation`
+   and staged `WidgetRegistration` are gone. Delete the erase record last and
+   verify its absence. Only then report success. Keep no IDs for automatic retry.
+5. For `unconfirmed`, [warn by role](design/settings-addendum.md#erase-this-iphone)
+   about legacy timer delivery ([ADR 0017](decisions/0017-two-caregiver-sync-supabase.md#amendment-offline-erase-2026-12-23)).
+   On signed-out background wake, end timers without a matching open local session.
+
+On relaunch, a present or unreadable erase record blocks sync, push registration,
+widget publication and sign-in. Allow local logging. Show the failure in Data.
+Never resume automatically. Confirm again, retry device removal and repeat the
+warning if removal remains unconfirmed.
 
 ## 6. Schema (Postgres, `public`)
 
@@ -309,9 +366,10 @@ create table devices (
   user_id uuid not null,
   apns_token text, pts_token text, widget_token text,
   widget_key_hash bytea unique check (octet_length(widget_key_hash) = 32),
-  last_bg_push_at timestamptz, bg_dirty boolean not null default false,
+  last_bg_push_at timestamptz, previous_bg_push_at timestamptz,
+  bg_dirty boolean not null default false,
   last_widget_push_at timestamptz, widget_dirty boolean not null default false,
-  widget_source_at timestamptz,       -- newest event awaiting a widget refresh
+  widget_source_at timestamptz,       -- unused since 2026-12-24
   updated_at timestamptz not null default now(),
   foreign key (log_id, user_id) references members on delete cascade
 );
@@ -357,11 +415,18 @@ create table apns_token_cache (id int primary key check (id = 1), jwt text not n
 ```
 
 Clients insert only `log_id` and `line`. The server sets `created_by` and `created_at`.
+Arrival order = commit order: the trigger takes a per-log advisory lock until commit, then
+sets `created_at` to the clock, always later than the log's newest row. A late commit can't
+land behind a cursor. Rows of one upload keep their order. One request, one log (`22023`).
+The app names its device in the `x-device-id` request header, read only during the
+request (§9.2). Missing or malformed: nothing is skipped, nothing fails.
 `events` BEFORE INSERT trigger (`security definer`): parse `line::jsonb`; require
 `v = 2`, `id` and `type` present; set `id`, `type`, `at_ms`, `by_caregiver`,
-`hlc_w`, `hlc_c` from it; reject if `by` isn't the caller's `caregiver_id` in an
-active membership of `log_id`. Real logs also accept explicit `by: null`
-from active members for unattributed history. Keep `created_by = auth.uid()`.
+`hlc_w`, `hlc_c` from it; require an active membership of `log_id`, checked again after
+the lock. Practice logs: `by` = the caller's `caregiver_id`. Real logs also accept `by: null`
+and an ID nobody in the log has now (an earlier log). Reject another current
+member's ID on a new line (`23514`): nobody logs under the other person's name. Same line stored
+already: no-op. Different line, same ID: `23505`. Keep `created_by = auth.uid()`.
 Real entries older than 24 hours enqueue no push. No UPDATE or DELETE on `events` for clients.
 
 ## 7. Row-level security
@@ -407,13 +472,14 @@ RPCs (`security definer`, `search_path = ''`, check `auth.uid()`):
 - `membership_status(log_id, practice)` returns the caller's status without
   granting pending members access to journal lines.
 - After an interrupted create or accept, recover only the caller's membership
-  for this nonce and practice flag. A new enrollment gets a new join receipt.
+  for this nonce and practice flag. Consent follows §5.
 - Migration activates existing `pending` rows. Keep `approve_member` for old
   clients; already active memberships return `22023`. Unexpected `pending`
   allows refresh only, never Add/Archive or uploads.
 - `log_roster(log_id, practice)` requires active membership in the matching log.
-  Return active accounts with display name and role, owner first. Only the owner
-  gets other members’ join IDs from this RPC. Remove matches the displayed enrollment.
+  Return active accounts with display name, role and join ID, owner first. Entries and direct
+  reads show these IDs already; a phone needs them to name current members (§4). Only the
+  owner can remove. Remove matches the displayed enrollment.
   Keep names in memory only. Direct table reads stay unchanged
   ([choice B](https://github.com/changelog-app/changelog/issues/517#issuecomment-7906722967)).
 - `put_summary(log_id, fields, hlc_w, hlc_c)`: member; writes only if
@@ -443,19 +509,28 @@ Keep the log and events until the owner deletes the log or their account
 
 - Publication: add `events` to `supabase_realtime`.
 - Subscribe `postgres_changes` INSERT on `public.events`, filter
-  `log_id=eq.<log>`; RLS applies (doc). Payload `new.line` → `Journal.merge`.
-- Realtime has no replay. On subscribe, foreground and reconnect, rewind the
-  durable cursor by five seconds. Read pages of 500 ordered by `(created_at, id)`,
-  using the last pair on each page as the exclusive lower bound for the next.
-  Advance the durable cursor only after verifying the page locally. A live
-  insert never advances it. Background push uses the same catch-up when enabled.
+  `log_id=eq.<log>`; RLS applies (doc). An insert is only a doorbell: it starts a catch-up
+  and its payload is ignored. Realtime has no replay; catch up on subscribe, foreground and reconnect too.
+- One reader for join, catch-up and background push. Take the log's newest `(created_at, id)`
+  once. Read up to it in pages of 500 in that order, starting after the durable cursor.
+  Then one verified atomic merge, then move the cursor. Interrupted: nothing saved, start over.
+- Upload finished entries only. A running timer stays on the phone that started it: no
+  sync status, not counted as waiting. Stopped: the whole session uploads. An undone stop
+  stays local too; other devices keep the last finished version until the next stop.
+  Deleting a reopened session still uploads.
+- An entry uploads whole or not at all: one insert. Small entries share a request up to
+  100 lines; a longer entry gets its own. Only the ID read-back is split (100 per URL).
+- Send `x-device-id`, this phone's registered device, with uploads and `put_summary` (§9.2).
 - Batch insert pending `{log_id, line}` records. Read back the stored rows,
   including on duplicate key. Confirm only semantically equal lines. Keep
-  same-ID conflicts locally and exclude them from further upload attempts.
+  same-ID conflicts locally; the rest of such an entry stays local too.
+- `23514` (two people used this phone, one is in the log now, their unsent entry is still here): send
+  entries one by one in that pass. The refused one stays local and counts as a conflict until the
+  log has the same line; the rest go up.
 - Scope confirmations, conflicts, cursor and pending summary work by account
   and log. Drop late results when that scope changes. Retry `put_summary`
   after a successful catch-up in the current pass, even if no upload remains.
-  A failed page leaves the summary pending.
+  A failed read leaves the summary pending.
 - Status (Pebble wording): "Waiting to sync", "Synced", "Couldn't sync. Tap to
   retry.", "Sharing ended. Entries stay on this iPhone." Never claim the partner
   has seen something.
@@ -470,10 +545,9 @@ Keep the log and events until the owner deletes the log or their account
 
 ### 9.1 Flow
 
-1. `events` AFTER INSERT trigger queues one job per `(log_id, source_event_id)`
-   in the same transaction. The hook passes the job ID, which can differ from
-   the source ID if two logs contain the same event. It calls `net.http_post` to
-   `<project_url>/functions/v1/push` with body `{"job":"<job_id>"}`, header
+1. Triggers on `events` and `summary` leave a mark in the transaction that changes the
+   log (§9.2). The hook then calls `net.http_post` to
+   `<project_url>/functions/v1/push` with body `{"sweep":"dirty"}`, header
    `x-hook-secret` carrying an HMAC-SHA256 of the action and `x-hook-expiry`
    (Unix seconds, 60-second lifetime). Vault holds the signing key,
    `push_hook_secret`. The queue contains no reusable secret.
@@ -481,10 +555,10 @@ Keep the log and events until the owner deletes the log or their account
    `pg_net` queues in unlogged tables, defaults to a 2 s timeout and documents no
    retries (doc), so step 4 is the safety net.
 2. `push` (`verify_jwt = false`, verifies the signature and expiry using `PUSH_HOOK_SECRET`)
-   leases the job (`lease_until = now() + 30 s` where pending and lease expired),
-   plans each job once and claims each delivery (`pending` → `sending`) before
-   sending. Immediately before send, recheck active membership, log, device binding and
-   the token from planning. Drop stale destinations. Record `last_status` and
+   turns marks into one job per due device (`push_dirty`), leases each job
+   (`lease_until = now() + 30 s` where pending and lease expired) and claims each
+   delivery (`pending` → `sending`) before sending. Immediately before send, recheck active membership, log, device binding and
+   the token from the sweep. Drop stale destinations. Record `last_status` and
    `last_reason`. Apple acceptance means `sent`, not proof the phone woke.
    Only explicit APNs 429/500/503 responses permit retry. An ambiguous send
    (timeout, lost response or worker crash) becomes `unknown`, never resent.
@@ -492,8 +566,8 @@ Keep the log and events until the owner deletes the log or their account
    token only if the device still holds the rejected value.
 4. `pg_cron` job `push-sweep`, every minute: if any job or delivery is pending
    with an expired lease and younger than 10 minutes, `net.http_post` body
-   `{"sweep":"pending"}`; if a background or widget refresh is dirty and its
-   20-minute slot is due, body `{"sweep":"dirty"}`; if any `la_sessions` row ended more
+   `{"sweep":"pending"}`; if a mark waits, or a dirty device is due (§9.2), body
+   `{"sweep":"dirty"}`; if any `la_sessions` row ended more
    than 12 h ago with a live channel, `{"sweep":"channels"}` (reserved for
    Live Activities). The pending sweep also runs to prune jobs older than
    1 day; deliveries cascade. No function call while idle.
@@ -501,31 +575,47 @@ Keep the log and events until the owner deletes the log or their account
 
 ### 9.2 Planning per event
 
-Destinations: devices of the log except the author's (`devices.user_id <>
-events.created_by`). Another device on the author's Apple Account is the same
-caregiver, so it gets no push for that account's events.
+A change inserts one row into `push_private.marks`, in its own transaction, and touches no
+device. So an upload never waits for a registration, removal or erasure. The dirty sweep turns
+rows into device flags (`bg_dirty`, `widget_dirty`) and sends what is due. A push never beats its
+data; a batch (a finished session's start and stop) is one push; a row stored during a sweep
+stays for the next; a busy device makes its whole log wait for the next sweep.
 
-- Every event: `background` to each destination, unless that device had one in
-  the last 20 minutes, in which case set `bg_dirty`. `reserve_bg_slot`
-  reserves the device's slot atomically. Session starts and ends bypass the
-  wait. The dirty sweep reserves a fresh slot for one coalesced catch-up.
-- Feed or diaper events, and nursing session changes: `widget` to each
-  destination with a `widget_token` (same 20-minute rule). Pump events: no widget.
-  If the push precedes the summary write, keep one catch-up pending. Send it
-  when the slot is due and the summary update time covers the event.
-- Nursing session state (TypeScript projection of that session, parity with
-  Swift via shared JSON fixtures in `fixtures/sync/` at the repo root, read by
-  both Core tests and Deno tests):
-  - no `la_sessions` row and now open → `channel_create`, row `open`, then
-    `la_start` to each destination with `pts_token`.
-  - `open` and `startedAt` changed by a correction → `la_update` (broadcast + the
-    starter's activity token).
-  - `open` and now closed or deleted → `la_end` (broadcast + starter's token),
-    row `ended`.
-  - `ended` and open again (undo stop) → new channel and `la_start`; old channel
-    deleted by the sweep.
-  - Side switches change nothing in Live Activity content.
-- Pumping sessions: no remote Live Activity (pumps aren't feeds). Background only.
+- `events` insert, once per statement → `bg_dirty`. Real entries older than 24 hours mark
+  nothing.
+- `summary` insert or update → `widget_dirty`, only if the last feed, last diaper or nursing
+  time changed. A widget reads only those. Pumps, notes and republished times mark nothing.
+- Flagged: every device with a token of every active member, any account. Skipped: the caller's
+  own device named by `x-device-id`. No header (builds through 2489) → nobody skipped, so the
+  writer gets a harmless extra wake. Naming another member's device does nothing.
+- The row holds the log, the kind and, until the sweep takes it, a SHA-256 of account and device
+  to skip. It goes with its job after 1 day.
+- `put_summary` locks the log before its summary, the order a log deletion uses.
+- Leave, Remove, End, sign-out and erase take away the device or its active membership.
+
+Limits, for every change, session starts and stops included. The minute sweep sends what waits.
+
+- `widget`: ≥30 s after that device's last one. A burst's rest arrives within about 90 s.
+- `background`: two ≥30 s apart, then one per 30 minutes. Never more than three in any hour,
+  from the second hour after the 2026-12-24 deploy.
+  The app's catch-up then fills in the widget's details.
+
+Budget (Apple docs, checked 2026-12-23): widgets people view often get 40–70
+reloads a day; background pushes, "don't try to send more than two or three per
+hour". A family finishes about 25 entries a day (coordinator's figure): about 25
+widget pushes plus up to 25 app reloads per device. iOS still decides when either
+arrives.
+
+Accepted: if the writer's app is killed between the upload and the summary, the other
+devices' background wake catches up and publishes it. If another open device publishes the
+summary first, the writer's widget reloads once more. Two device IDs with the same token
+may each get the push.
+
+Remote Live Activities: none since 2026-12-24
+([#662](https://github.com/changelog-app/changelog/issues/662#issuecomment-8019061330)).
+Entries create no jobs. Per-entry planning left the function; its SQL, the `la_*`
+payloads and tables stay for the cleanup PR. The channel sweep deletes channels opened before.
+Deploy order: database, then function (§14). The older function already handles the dirty sweep.
 
 ### 9.3 APNs requests
 
@@ -577,15 +667,10 @@ Live Activity payloads (`timestamp` = server now, seconds):
   the kind or caregiver ([recorded choice B](https://github.com/changelog-app/changelog/issues/288#issuecomment-7751060774)).
 - Info.plist: `NSSupportsLiveActivities = YES`.
 - Local start (this phone taps Start, nursing or pumping): app starts the
-  activity in the foreground with `pushType: .token`; uploads the activity token
-  to `activity_tokens` only for an eligible practice nursing session. Pumping
-  uses a local timer and never uploads its activity token. A verified local
-  undo that reopens the session starts a new activity on the undoing phone.
-  Relevance: nursing 100, pumping 50. Practice journal start and undo footnotes
-  show this phone's request result: started, Live Activities off, ActivityKit
-  error code, or none requested.
-- Remote start: upload `pushToStartTokenUpdates` to `devices.pts_token`. The app
-  never starts activities for remote sessions itself.
+  activity in the foreground with no push token (`pushType: nil`). A verified local
+  undo that reopens the session starts a new activity. Relevance: nursing 100, pumping 50.
+- Remote start: none (§9.2). The app uploads no push-to-start or activity token since
+  2026-12-24. Builds through 2489 still do; the server sends nothing to them.
 - On every launch and merge: end activities whose session is closed, and
   duplicates for the same `sessionID`. `staleDate` = start + 3 h. Max 8 h active
   (doc).
@@ -594,16 +679,26 @@ Live Activity payloads (`timestamp` = server now, seconds):
     [App Group snapshot](decisions/0002-storage.md#widget-snapshot) and calls
     `reloadTimelines` (free while foreground, doc).
   - `WidgetPushHandler` stages WidgetKit’s token. The signed-in app uploads
-    it for its practice device and retries on foreground and background catch-up.
+    it for its enrolled device and retries on foreground and background catch-up.
   - Widget push only reloads (doc). On reload the provider calls the
     `widget-summary` function with header `x-widget-key` (random 32 bytes per
     device, stored in the App Group Keychain; `sha256` registered via
-    `register_widget_key`). Returns only `summary` times for that device's log.
-    Feed details, totals and recent entry kinds stay out of this response.
-    During the trial, use the separate practice snapshot if the request fails
-    or local uploads are pending. No shared refresh token (avoids the refresh race in
-    supabase-swift #703).
-  - Widget shows "Updated 3:05 AM".
+    `register_widget_key`). Returns only `summary` times for that device's log, plus
+    `updated_at_ms`: when the log last got an entry, not when a phone republished its times.
+    Feed details, totals and recent entry kinds stay out of this response. No shared
+    refresh token (avoids the refresh race in supabase-swift #703).
+  - After catch-up the app writes the local snapshot, then the server times it has seen
+    (`shared.json`, [ADR 0002](decisions/0002-storage.md#widget-snapshot)), once its own
+    summary is published. Nothing newer on
+    the server (whole milliseconds): local snapshot, unchanged. Newer: move only last feed
+    and last diaper. Timers running here never change. The day line stays. Totals hide until the
+    app catches up: never a wrong total. So do kind and amount, unless the latest entry is this phone's own and
+    unsent: an edit can keep the time.
+  - Estimate after such a push: fixed interval moves with the last feed. Automatic stays if the new
+    feed is in the same 30-minute group, else moves by the difference. Small error accepted;
+    exact after catch-up.
+  - Request failed or enrollment changed: local snapshot.
+  - With no push, the widget asks again after 150 minutes.
 
 ## 11. Sign in with Apple and account deletion
 
@@ -643,7 +738,7 @@ Live Activity payloads (`timestamp` = server now, seconds):
 | Item | Free limit (doc) | Our use |
 |---|---|---|
 | Database | 500 MB | about 15 MB per family per year; prune `push_*` after 1 day |
-| Edge Function invocations | 500,000 / month | about 1,200 per family per month + widget fetches |
+| Edge Function invocations | 500,000 / month | about 1,500 per family per month + widget fetches |
 | Realtime | 200 concurrent, 2M messages / month | 2 connections per family |
 | Function limits | 256 MB, 2 s CPU, outbound ports 25 and 587 blocked | ES256 signing is milliseconds |
 | Backups | none | phones hold full journals; #234 JSON export |
@@ -733,57 +828,20 @@ Deploy: `.github/workflows/supabase-deploy.yml`
   ([owner choice A](https://github.com/changelog-app/changelog/issues/281#issuecomment-7751067566)).
   Upload the inspected IPA only if entitlements and bundled project settings match.
 
-## 15. Practice trial gate
+## 15. Real sharing
 
-- Keep `SyncPolicy.realDataEnabled = false` until the [redesign](design/sharing-addendum.md)
-  ships and the owner reports a fresh pass. Earlier trial results don’t qualify.
-- Settings > Caregivers > Start a practice log creates a `practice = true`
-  log and a separate local journal seeded with made-up entries. Real entries
-  never upload during practice. Sign in with Apple, show a one-use code,
-  then scan, sign in and join on the second phone. Choose Add or Archive.
-- Check both Settings rows against Caregivers: “Practice · Shared with Sage · Synced”
-  on Robin’s phone, Robin’s name on Sage’s. Verify pending and failed states.
-  Check “Sync practice entries” Off for both roles on separate setups.
-  Owner Off must stop sync for everyone without deleting the server log.
-- Two-phone checklist (owner): partner starts nursing while this phone is open,
-  locked, swiped closed, in Low Power Mode, in Sleep Focus, offline; switch side;
-  stop on either phone; both stop offline; start nursing and pumping together;
-  undo stop; delete and undo; leave; remove; delete shared log; delete account.
-  Record lag (median, slowest) and misses for Lock Screen, app and widgets.
-- On an iPad, scan a fresh invite with the partner's Apple Account. Confirm
-  the existing name without retyping it. Choose Add or Archive. Check sync
-  both ways and one roster entry for the partner.
-- On another device, scan the owner's own invite with the owner's Apple Account.
-  Relaunch before choosing Add or Archive. Check no upload until the choice,
-  then owner controls with no Leave.
-- Remove the partner once. Check that neither their phone nor their iPad can
-  read new entries or upload. Both keep their local copies. Rejoin on the
-  phone. On the iPad, check “Scan a new invite”, scan and choose again.
-  Interrupt a choice before the first fetch finishes. Relaunch and check
-  the saved choice and Continue. Repeat with changed history and check
-  that both choices return with the new count and dates.
-- Open **Caregivers > Practice journal** on both enrolled phones. Log a practice
-  wet diaper. “Saved on this iPhone” confirms only the local write. Find that
-  new entry on the other phone by type and time. Earlier samples and totals may differ.
-  Use a different Apple Account on each phone: §9.2 sends no push to the
-  author's own devices, so a same-account second device gets no timer and its
-  widget waits for its own refresh or the next app open. Tap **Start practice
-  feed** on one; its footnote says whether that phone started its Lock Screen
-  timer. Lock both. Check that each phone shows one advancing timer. Stop on
-  the other phone, then tap **Undo practice feed stop**.
-  Both phones should show one timer counting from the original start. A feed started
-  from Today uses the private journal and cannot test remote delivery.
-  Keep [#288](https://github.com/changelog-app/changelog/issues/288) open until
-  the owner records the TestFlight build and results from both phones, with
-  synthetic light and dark screenshots of the Lock Screen and Dynamic Island.
-- To check background catch-up, lock the recipient's phone, record a synthetic
-  feed on the other phone and inspect the recipient's widget before opening
-  the app. Silent pushes are best-effort. Low Power Mode can throttle them;
-  after a force quit, expect catch-up on next open rather than a wake.
-- Remove at launch: the Caregivers Practice tray, `PracticeJournalPage` and its
-  save controls, practice seeds and counts, the practice status prefix, the
-  journal and Sync status outage fixtures, and these trial steps. Keep sync
-  status, retry and diagnostics.
+On since 2026-12-24 ([#525](https://github.com/changelog-app/changelog/issues/525)): `SyncPolicy.realDataEnabled` is true in every build.
+No further practice round.
+
+- Fresh opt-in on each device: Create, or Join plus Add or Archive. Upload needs a completed
+  receipt for this account, log and enrollment. Receipt = one stretch of sharing (§5).
+- Practice enrollment, receipts and samples never carry over (§5).
+- Practice code underneath stays until its cleanup PR. Tests cover it with `realDataOverride` off.
+- Owner check on two devices: [owner setup](OWNER-SETUP.md#check-sharing-on-two-devices).
+  Silent push is best-effort. Low Power Mode can throttle it; after force quit, expect
+  catch-up on next open.
+- To stop sharing for everyone without a new build: owner Off, or pause the Supabase project.
+  Phones keep logging.
 
 ## 16. APNs self-test (spike, kept as a deploy check)
 
@@ -809,7 +867,7 @@ notice is not proof. A failed check blocks ideas 7–14 pending an owner decisio
 The [production deploy on December 19](https://github.com/changelog-app/changelog/actions/runs/50433299020/job/155611794213)
 passed all seven probes for `com.kivarsha.changelog`, including channel create
 (201), broadcast (200) and delete (204). No device subscribes to the probe
-channel; the two-phone trial in §15 tests delivery.
+channel. Delivery is checked on the owner's devices (§15).
 
 ## 17. Threat model deltas
 
@@ -843,7 +901,7 @@ channel; the two-phone trial in §15 tests delivery.
 - Appwrite, Convex, OneSignal, PocketBase hosts: pause rules, no native Apple
   sign-in, third-party data collection, or a card.
 
-## Sources (checked 2026-12-15)
+## Sources (checked 2026-12-15; background and widget budgets 2026-12-23)
 
 - Supabase pricing and limits: https://supabase.com/pricing , https://supabase.com/docs/guides/functions/limits , https://supabase.com/docs/guides/realtime/limits
 - Pausing: https://supabase.com/docs/guides/platform/free-project-pausing

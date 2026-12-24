@@ -36,16 +36,21 @@ SwiftUI previews need Mac minutes; HTML + headless Chrome runs on Linux.
   `factory-review` in design mode (build-critic model, other family than
   the designer), dispatched by the design job per round head. Reads idea,
   owner comments on it, `docs/design/flat-addendum.md` (supersedes Pebble),
-  addenda headers, round PNGs. Posts `Factory design pick (v1)` on the PR;
+  addenda headers, one sheet of the round's PNGs. Posts `Factory design pick (v1)` on the PR;
   route verifies or deletes it and marks the head failed. Clean pick →
   receipt `j<id>` on the idea (FYI, no mention) → finalize. Judge
-  `Owner: new direction` or `reversal`, failed run or no pick in 30 min →
-  one ask on the idea + `needs:decision`, no mention (24 h reminder, ADR 0014).
+  `Owner: new direction` or `reversal` → one ask on the idea +
+  `needs:decision`, no mention (24 h reminder, ADR 0014).
+- Amendment 2026-12-24 (owner via coordinator: a failed pick is not his
+  question): failed run, no pick in 30 min or a pick outside the round →
+  the designer's `recommend` from `round.json` → receipt `d<round comment
+  id>` with its reason (FYI) → finalize; owner reply still wins.
 - Owner always wins. Exact owner comment `approved`, `this is good`,
   `looks good`, `lgtm`, `go` or `ship it`, plus the variant number when a
   round has several, or owner adds `design:approved` → receipt. Any other
   owner comment → feedback relay, also over a factory pick while the PR is
-  open (drops `design:approved`). Owner words never inferred. Receipt →
+  open (drops `design:approved`). Owner words never inferred. His approval
+  waits for the redraw (#572). Idle after 30 min: ask again, never auto-approve. Receipt →
   `@copilot` finalize: keep the picked set, delete other rounds, addendum
   with Rejected list. Admission waits for the finalize request of the
   newest receipt.
@@ -71,8 +76,8 @@ SwiftUI previews need Mac minutes; HTML + headless Chrome runs on Linux.
   and flags newer screens. No hand-kept chrome to go stale.
 
 ## Consequences
-Owner hears about a design only for a new visual direction, a reversal or a
-judge failure: one ask on the idea with `needs:decision` (owner 2026-12-22;
+Owner hears about a design only for a new visual direction or a reversal:
+one ask on the idea with `needs:decision` (owner 2026-12-22, 2026-12-24;
 were #79 pings, ADR 0014); replies go on the idea. Each round costs one
 build-critic run (≤10 min); the design job gains `actions: write` to
 dispatch it. Guardrails: new `design-relay` job holds `GH_AW_AGENT_TOKEN`

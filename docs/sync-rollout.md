@@ -9,39 +9,40 @@
 - Every idea: synthetic data only; "Saved" only after the verified local write;
   no new third-party SDK except `supabase-swift` (idea 6); Core stays
   framework-free.
-- After ideas 13 and 14 and the [sharing redesign](design/sharing-addendum.md):
-  owner repeats the two-phone practice trial (§15). Keep `SyncPolicy.realDataEnabled`
-  false in shipped builds until a fresh pass. Launch separately without trial controls.
+- Real entries on since 2026-12-24 ([#525](https://github.com/changelog-app/changelog/issues/525), §15). Practice parts below are history.
 
-## Real journal gate (#524)
+## Real journal checks (#524)
 
-Use synthetic entries only. This check does not replace the two-phone trial.
+Use synthetic entries only.
 
-1. Run `swift test --package-path Packages/Core --filter RealSyncTests` in Debug.
-   `SyncPolicy.$realDataOverride.withValue(true)` scopes the flag to each test.
+1. Run `swift test --package-path Packages/Core` in Debug: `RealSyncTests`,
+   `SyncRaceTests` (two phones at once), `SharingReturnTests`, `LogRestartTests`.
+   Tests marked `.practiceSync` turn the flag off for the leftover practice code.
    Check receipt mismatch, catch-up before upload and retry after checkpoint loss.
    Entries removed before sharing must stay on this phone and in its backups
    ([choice A](https://github.com/changelog-app/changelog/issues/524#issuecomment-7973166569)).
-2. Run `CoreAppTests` in Debug. `CaregiverFlowTests` covers both scopes and sharing exits.
+2. Run `CoreAppTests` in Debug. `CaregiverFlowTests` covers setup and sharing exits.
    `SharingDataBoundaryTests` checks bulk write restrictions and checkpoint cleanup
    on sign-out, account deletion and phone erase with the flag off and on.
    `SupabaseSyncTransportTests` checks real membership, upload and read-back with
    synthetic HTTP responses. Run `supabase test db` against local migrations.
-3. Run `QuickLogScreenshotTests/testRealJournalSharingLight` and
-   `QuickLogScreenshotTests/testRealJournalSharingDark`, then the caregiver QATour.
-   Debug simulator only: `-qaJournal <fresh UUID> -qaCaregivers owner -qaRealSync YES --fake-account-signed-in`
+3. Run `QuickLogScreenshotTests/testRealJournalSharingLight`,
+   `QuickLogScreenshotTests/testRealJournalSharingDark` and
+   `QuickLogScreenshotTests/testRealJournalSharingAX5Light`, then the caregiver QATour.
+   Debug simulator only: `-qaJournal <fresh UUID> -qaCaregivers owner --fake-account-signed-in`
    or replace `owner` with `join`. The journal lives under `QATour` in temporary
    storage. Membership and transport stay in memory. Check Add and Archive,
-   roster, Synced, Leave and End. No practice tray, samples or prefix.
-   For populated history, use `join` and add `-qaRealSyncHistory YES`.
+   roster, Synced, Leave and End. `join` starts with 132 entries;
+   `-qaRealSyncHistory YES` starts with two from an earlier shared log.
+   `-qaSyncOutage YES` keeps the server down and shows the clock warning until Retry.
+   `-qaLeftoverPractice YES` adds a practice log to delete.
    Use `-qaSharingStatus waiting`, `-qaSharingStatus offline` or
    `-qaSharingStatus failed` to stage sync status after Add.
-   Check the entry count, date range, Offline, Couldn’t sync, entries waiting
-   and entries only on this iPhone. Compare light, dark and AX5 captures.
+   Check the entry count, date range, Offline, Couldn’t sync and entries waiting.
+   Compare light, dark and AX5 captures.
    With VoiceOver on, swipe through the history choices and the Settings
    sharing row. Check that the selected choice, status and row action are spoken.
-4. Relaunch without the flag. Only practice sharing should appear. Release keeps
-   literal `false`; CI rejects `qaRealSync` in the Release executable.
+4. CI rejects QA launch keys in the Release executable.
 
 ## 1. Prove Supabase can send Apple pushes
 
@@ -221,14 +222,15 @@ Owner setup: none (uses O1). blocked_by: 10, 1.
 
 - Registers the APNs token in `devices`; remote-notification background mode;
   background push triggers catch-up and the widget snapshot.
-- `push_jobs` trigger with the `pg_net` hook, `push` function planning and
+- Device marks with the `pg_net` hook, `push` function sweep and
   delivery with leasing, token cleanup, `push-sweep` cron (§9.1, §9.2).
-- 20-minute background limit with `bg_dirty` catch-up.
-- Deno tests: planning per event type, payload builders, replaying a job sends
-  nothing twice; parity with `fixtures/sync/` cases.
-- pgTAP: an event insert creates exactly one job.
+- Background limit with `bg_dirty` catch-up (§9.2).
+- Deno tests: payload builders, replaying a job sends nothing twice.
+- pgTAP: which devices a change marks, and when each push may go.
 
 ## 13. Show the feed timer on both phones' Lock Screens
+
+Superseded 2026-12-23 ([#662](https://github.com/changelog-app/changelog/issues/662)): timers stay on the device that started them.
 
 Owner setup: none (uses O1, O2). blocked_by: 12, #230.
 

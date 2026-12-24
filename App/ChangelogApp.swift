@@ -1,31 +1,6 @@
 import Core
 import SwiftUI
 
-@MainActor
-@Observable
-final class BottleSheetRequest {
-  static let shared = BottleSheetRequest()
-  var pending = false
-
-  func canOpen(_ store: QuickLogStore, _ account: AccountHolder, _ sheet: QuickLogSheet?) -> Bool {
-    guard pending, store.phase == .ready, account.service?.isErasing != true,
-      !store.timelinePastPumpPresented, store.confirmedPumpStop == nil
-    else { return false }
-    switch sheet {
-    case nil, .bottle: return true
-    default: return false
-    }
-  }
-}
-
-extension OpenBottleSheetIntent {
-  @MainActor static func openBottle() {
-    // Cold launch can precede the Today tab's notification subscription.
-    BottleSheetRequest.shared.pending = true
-    NotificationCenter.default.post(name: OpenTodayForTimerIntent.notification, object: nil)
-  }
-}
-
 @main
 struct ChangelogApp: App {
   @UIApplicationDelegateAdaptor(PracticePushDelegate.self) private var pushDelegate
@@ -74,19 +49,7 @@ private struct LocalJournalRoot: View {
     #endif
   }
 
-  @ViewBuilder private var journal: some View {
-    #if DEBUG && targetEnvironment(simulator)
-      if QAPracticeWidget.requested(in: PracticePushRuntime.shared.store) {
-        PebbleRoot(runtime: .shared).modifier(QAPracticeWidget(runtime: .shared))
-      } else {
-        foregroundJournal
-      }
-    #else
-      foregroundJournal
-    #endif
-  }
-
-  private var foregroundJournal: some View {
+  private var journal: some View {
     PebbleRoot(runtime: .shared)
       .task(id: scenePhase) {
         guard scenePhase == .active else { return }
@@ -212,7 +175,7 @@ struct PebbleRoot: View {
     .modifier(EstimateRefresh(store: store))
     .task { await BackupFiles.shared.cleanStaleExports() }
     .environment(live)
-    .task {
+    .task(id: SyncClient.current.generation) {
       if account.service == nil {
         account.load(runtime: runtime)
         if caregiverFlow?.currentUser == nil { await caregiverFlow?.refresh() }
@@ -329,7 +292,7 @@ extension PebbleRoot {
     return .seconds(300)
   }
 
-  private var erasePhoneAction: (@MainActor @Sendable () async throws -> Void)? {
+  private var erasePhoneAction: ErasePhoneAction? {
     guard let account = account.service, store.accountFiles != nil else { return nil }
     return { try await account.erasePhone() }
   }

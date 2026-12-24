@@ -4,7 +4,8 @@
 the `designer` model. Each round the designer pushes `docs/design/mockups/<topic>/r<K>/` (HTML, PNGs, round.json) to
 its docs PR; round 1 has 3 variants. Session over → this job posts the round on the idea (no mention) and dispatches
 the factory judge (build-critic workflow, design mode; owner 2026-12-22). Verified pick → receipt, finalize request.
-Owner-only call (new visual direction, reversal), no usable pick → one ask on the idea with `needs:decision`.
+Owner-only call (new visual direction, reversal) → one ask on the idea with `needs:decision`. No usable pick → the
+designer's `recommend` (coordinator 2026-12-24).
 Owner comments on the idea always win: `approved 2` or owner-added `design:approved` → receipt, finalize; anything
 else → relay `@copilot` feedback on the PR, even over a factory pick while the PR is open. Admission holds the PR
 until the finalize request; merge closes the task, the idea unblocks, planner runs.
@@ -14,10 +15,12 @@ design-relay job, which re-reads its inputs before writing.
 """
 
 import base64
+import html
 import json
 import os
 import re
 import secrets
+import shutil
 import subprocess
 import sys
 from datetime import datetime, timedelta, timezone
@@ -50,8 +53,9 @@ TASK_MARK = re.compile(r"<!-- factory-design:v1:([1-9]\d*) -->\Z")
 ROUND_MARK = re.compile(r"<!-- factory-design-round:v1:([1-9]\d*):([1-9]\d*):([1-9]\d*):([a-f0-9]{40}):([1-9]) -->\Z")
 # Controller's own PR ↔ task binding: survives any later PR body edit (the body is Copilot's to rewrite).
 BIND = re.compile(r"<!-- factory-design-pr:v1:([1-9]\d*):([1-9]\d*) -->\Z")
-# Source: c<owner comment>, l<owner label event>, j<verified factory judge pick on the PR>.
-APPROVED_MARK = re.compile(r"<!-- factory-design-approved:v1:([1-9]\d*):([1-9]\d*):([1-9]):([clj][1-9]\d*) -->\Z")
+# Source: c<owner comment>, l<owner label event>, j<verified factory judge pick on the PR>, d<round comment whose
+# designer recommendation the factory took after the judge gave no usable pick (coordinator 2026-12-24)>.
+APPROVED_MARK = re.compile(r"<!-- factory-design-approved:v1:([1-9]\d*):([1-9]\d*):([1-9]):([cljd][1-9]\d*) -->\Z")
 # Factory judge (owner 2026-12-22): the build-critic workflow in design mode, a different model family from the
 # designer. Request marker on the PR first; the route job verifies the pick or deletes it and marks the head failed.
 REVIEW = "actions/workflows/factory-review.lock.yml"
@@ -65,7 +69,7 @@ OWNER_ASK = "<!-- factory-design-ask:v1:{}:{} -->"
 DIRECTION = "docs/design/flat-addendum.md"
 PNG_MAX = 8 << 20
 CODES = ("bad_json", "bad_keys", "bad_round", "bad_text", "bad_variants", "bad_images", "missing_image", "two_topics",
-         "bad_baseline")
+         "bad_baseline", "bad_recommend")
 # Real app chrome (owner 2026-12-21, #528): rounds name the main CI screenshots they were drawn on (scripts/design).
 BASELINE_KEYS = {"run", "sha", "created_at", "images"}
 
@@ -115,14 +119,15 @@ def text(value):
 
 
 def manifest(raw, k, folder, present):
-    """Validated round: {"changes", "variants": [(title, [paths])]}. `present` = PR files at head."""
+    """Validated round: {"changes", "variants": [(title, [paths])], "recommend": (variant, why)}. `present` = PR
+    files at head."""
     if len(raw) > MANIFEST_MAX:
         raise Invalid("bad_json")
     try:
         data = json.loads(raw)
     except ValueError:
         raise Invalid("bad_json") from None
-    if not isinstance(data, dict) or set(data) != {"round", "changes", "variants", "baseline"}:
+    if not isinstance(data, dict) or set(data) != {"round", "changes", "variants", "baseline", "recommend"}:
         raise Invalid("bad_keys")
     source = data["baseline"]
     if source != "unavailable" and not (
@@ -147,7 +152,11 @@ def manifest(raw, k, folder, present):
         if not set(paths) <= present:
             raise Invalid("missing_image")
         out.append((text(v["title"]), paths))
-    return {"changes": text(data["changes"]), "variants": out,
+    pick = data["recommend"]
+    if (not isinstance(pick, dict) or set(pick) != {"variant", "why"} or type(pick["variant"]) is not int
+            or not 1 <= pick["variant"] <= len(out)):
+        raise Invalid("bad_recommend")
+    return {"changes": text(data["changes"]), "variants": out, "recommend": (pick["variant"], text(pick["why"])),
             "baseline": None if source == "unavailable" else (source["run"], source["sha"])}
 
 
@@ -175,6 +184,7 @@ def round_body(repo, n, k, pr, sha, found):
         parts += [f"**{i}. {title}**", " ".join(f'<img src="{raw}{p}" width="180" alt="Variant {i}, image {j}">'
                                                for j, p in enumerate(paths, 1)), ""]
     count = len(found["variants"])
+    parts += [f"Designer recommends variant {found['recommend'][0]}: {found['recommend'][1]}", ""]
     mine = "reply `approved`" if count == 1 else "reply `approved 2` with its number"
     parts += [f"The factory picks one against the approved design direction and posts its pick here. To choose "
               f"yourself, {mine}; to ask for changes, reply in your own words. Sources: #{pr}.", "",
@@ -302,16 +312,22 @@ def files(repo, pr):
     return api(f"repos/{repo}/pulls/{pr}/files?per_page=100", paginate=True)
 
 
-def latest_round(repo, pr, sha):
-    """(k, folder, manifest text, present paths) of the newest round in the PR, else None."""
-    rows = files(repo, pr)
-    present = {f["filename"] for f in rows if f["status"] != "removed"}
+def round_paths(repo, pr):
+    """(present paths, {k: round.json path}) at the PR's head."""
+    present = {f["filename"] for f in files(repo, pr) if f["status"] != "removed"}
     found = [(m[1], int(m[2]), f) for f in present if (m := MANIFEST.fullmatch(f))]
-    if not found:
-        return None
-    if len({topic for topic, *_ in found}) != 1:
+    if len({topic for topic, *_ in found}) > 1:
         raise Invalid("two_topics")
-    _, k, path = max(found, key=lambda f: f[1])
+    return present, {k: path for _, k, path in found}
+
+
+def latest_round(repo, pr, sha, k=None):
+    """(k, folder, manifest text, present paths) of round k (default: the newest in the PR) at `sha`, else None."""
+    present, paths = round_paths(repo, pr)
+    k = max(paths, default=None) if k is None else k
+    if k not in paths:
+        return None
+    path = paths[k]
     blob = api(f"repos/{repo}/contents/{path}?ref={sha}")
     if blob.get("encoding") != "base64" or blob.get("path") != path:
         raise Invalid("bad_json")
@@ -346,34 +362,35 @@ def owner_approved_label(repo, n, since):
 
 def converse(repo, idea, task, pr, entries, actions):
     """Owner comments after the latest round: approval receipt + finalize, or relay feedback. The owner always wins:
-    feedback after a factory pick (j receipt) on the open PR reopens rounds."""
+    feedback after a factory pick (j or d receipt) on the open PR reopens rounds."""
     n = idea["number"]
     posted = rounds(entries, n)
     if not posted:
         return
     k, _, _, count, round_comment = posted[-1]
     done = approval(entries, n)
-    current = bool(done) and done[0] == k and APPROVED in labels(idea)
-    if current and done[2][0] != "j":
-        final(repo, n, pr, done, actions)
-        return
-    pr_entries = comments(repo, pr["number"])
-    relayed = [int(m[1]) for c in pr_entries if is_owner(c.get("user") or {})
-               for m in re.finditer(rf"<!-- factory-design-feedback:v1:{n}:([1-9]\d*) -->", c["body"])]
-    floor = max(relayed, default=0)
-    since = task["created_at"]
+    floor, sent = max(((int(m[1]), c["created_at"]) for c in comments(repo, pr["number"]) if is_owner(c.get("user") or {})
+                       for m in re.finditer(rf"<!-- factory-design-feedback:v1:{n}:([1-9]\d*) -->", c["body"])), default=(0, ""))
+    current = done and done[0] == k and APPROVED in labels(idea) and receipts(entries, n)[-1][0] > floor
+    if current and done[2][0] not in "jd":
+        return final(repo, n, pr, done, actions)
+    redraw = floor > round_comment["id"] and not marked((c for c in entries if bot(c) and c["id"] > floor), OWNER_ASK.format(n, k))
+    first = f"You asked for a change after round {k}, so round {k + 1} comes first.\n\n<!-- factory-design-note:v1:"
     sources = {source for *_, source in receipts(entries, n)}
     feedback = []
     for c in sorted(entries, key=lambda c: c["id"]):
-        if (not is_owner(c.get("user") or {}) or c["id"] <= floor or c["created_at"] < since
+        if (not is_owner(c.get("user") or {}) or c["id"] <= floor or c["created_at"] < task["created_at"]
                 or test_result(c["body"])):  # A device check result is never design feedback.
             continue
         ok, variant = approve_text(c["body"])
         if not ok:
             feedback.append(c["id"])
             continue
-        if (c["created_at"] < round_comment["created_at"] or f"c{c['id']}" in sources
+        if (c["id"] <= round_comment["id"] or f"c{c['id']}" in sources
                 or marked(entries, f"<!-- factory-design-note:v1:{c['id']} -->")):
+            continue
+        if redraw or feedback and feedback[-1] > round_comment["id"]:
+            post(repo, n, f"{first}{c['id']} -->")
             continue
         if variant is None and count == 1:
             variant = 1
@@ -387,16 +404,23 @@ def converse(repo, idea, task, pr, entries, actions):
         return finish(repo, idea, pr, k, variant, f"c{c['id']}", actions)
     label = APPROVED in labels(idea) and owner_approved_label(repo, n, round_comment["created_at"])
     if label and f"l{label}" not in sources:
-        if count == 1:
+        if redraw or feedback and feedback[-1] > round_comment["id"]:
+            set_labels(repo, n, labels(idea), add=[ITERATING], drop=[APPROVED])
+            post(repo, n, f"{first}l{label} -->")
+        elif count == 1:
             return finish(repo, idea, pr, k, 1, f"l{label}", actions)
-        if not marked(entries, f"<!-- factory-design-note:v1:l{label} -->"):
+        elif not marked(entries, f"<!-- factory-design-note:v1:l{label} -->"):
             post(repo, n, f"Which variant should I keep? Reply `approved 2` with a number from 1 to {count}.\n\n"
                           f"<!-- factory-design-note:v1:l{label} -->")
     if feedback:
         # The owner answered: an open ask ends; a factory pick gives way and the designer renders the next round.
-        set_labels(repo, n, labels(idea), add=[ITERATING] if current else [], drop=[ASK, APPROVED] if current else [ASK])
+        set_labels(repo, n, labels(idea), add=[ITERATING], drop=[ASK, APPROVED] if current else [ASK])
         actions.append({"kind": "feedback", "pr": pr["number"], "idea": n, "round": k,
                         "comments": feedback[-FEEDBACK_MAX:]})
+    elif redraw and now() - stamp(sent) >= JUDGE_WAIT and not working(
+            api(f"repos/{repo}/issues/{pr['number']}/timeline?per_page=100", paginate=True)):
+        set_labels(repo, n, labels(idea), add=[ASK])
+        post(repo, n, f"Round {k + 1} hasn't arrived. Repeat your request or approve round {k} again.\n\n{OWNER_ASK.format(n, k)}")
     elif current:
         final(repo, n, pr, done, actions)
 
@@ -413,9 +437,9 @@ def finish(repo, idea, pr, k, variant, source, actions, why=None):
     n = idea["number"]
     # Labels first: a lost receipt write retries next wake; a receipt without the label would never finalize.
     set_labels(repo, n, labels(idea), add=[APPROVED], drop=[NEEDED, ITERATING, ASK])
-    head = (f"Factory pick: round {k}, variant {variant}. {why}" if source[0] == "j"
+    head = (f"Factory pick: round {k}, variant {variant}. {why}" if source[0] in "jd"
             else f"Approved: round {k}, variant {variant}.")
-    tail = " Reply here before it merges to change it." if source[0] == "j" else ""
+    tail = " Reply here before it merges to change it." if source[0] in "jd" else ""
     post(repo, n, f"{head} The designer is finalizing #{pr['number']}; planning starts after it merges.{tail}\n\n"
                   f"<!-- factory-design-approved:v1:{n}:{k}:{variant}:{source} -->")
     actions.append({"kind": "final", "pr": pr["number"], "idea": n, "round": k, "variant": variant, "source": source})
@@ -454,34 +478,47 @@ CALLS = {"new direction": "it sets a new visual direction", "reversal": "it reve
 
 def judge(repo, idea, pr, entries, actions):
     """Factory pick for the newest round unless the owner spoke on it (owner 2026-12-22). Clean pick → receipt and
-    finalize, no mention. Owner-only call, a pick outside the round, a failed run or no pick within JUDGE_WAIT →
-    one ask on the idea, `needs:decision`."""
+    finalize, no mention. Judge says new direction or reversal → one ask on the idea, `needs:decision`. A failed or
+    late run, or a pick outside the round → the designer's recommendation (coordinator 2026-12-24: a failed pick is
+    not the owner's question); a missing or broken one → one ask."""
     n = idea["number"]
     posted = rounds(entries, n)
     if not posted or APPROVED in labels(idea):
         return
     k, number, sha, count, round_comment = posted[-1]
     if (number != pr["number"] or any(r[1] == k for r in receipts(entries, n)) or marked(entries, OWNER_ASK.format(n, k))
-            or any(is_owner(c.get("user") or {}) and c["created_at"] >= round_comment["created_at"] for c in entries)):
+            or any(is_owner(c.get("user") or {}) and c["id"] > round_comment["id"] for c in entries)):
         return
+    if max(round_paths(repo, number)[1], default=0) > k:
+        return  # A newer round waits to be posted; it gets its own judge.
     pr_entries = comments(repo, number)
     asked = [c for c in pr_entries if bot(c) and immutable(c) and c["body"] == JUDGE.format(sha)]
     if not asked:
         return request(repo, number, sha)
+
+    def ask(reason):
+        which = "reply `approved`" if count == 1 else "reply `approved 2` with its number"
+        set_labels(repo, n, labels(idea), add=[ASK])
+        post(repo, n, f"Design round {k} needs your pick: {reason} To choose, {which}; to ask for "
+                      f"changes, reply in your own words.\n\n{OWNER_ASK.format(n, k)}")
+
     found = [p for c in pr_entries if (p := pick(c, sha))]
     if found:
         cid, variant, call, why = found[-1]
         if call == "no" and variant <= count:
             return finish(repo, idea, pr, k, variant, f"j{cid}", actions, why)
-        reason = f"{CALLS[call]}. {why}" if call in CALLS else "the factory's pick named no variant of this round."
-    elif marked(pr_entries, JUDGE_FAILED.format(sha)) or now() - stamp(asked[0]["created_at"]) > JUDGE_WAIT:
-        reason = "the factory judge gave no usable pick."
-    else:
+        if call in CALLS:
+            return ask(f"{CALLS[call]}. {why}")
+    elif not (any(bot(c) and immutable(c) and c["body"] == JUDGE_FAILED.format(sha) for c in pr_entries)
+              or now() - stamp(asked[0]["created_at"]) > JUDGE_WAIT):
         return
-    which = "reply `approved`" if count == 1 else "reply `approved 2` with its number"
-    set_labels(repo, n, labels(idea), add=[ASK])
-    post(repo, n, f"Design round {k} needs your pick: {reason} To choose, {which}; to ask for "
-                  f"changes, reply in your own words.\n\n{OWNER_ASK.format(n, k)}")
+    try:
+        _, folder, raw, present = latest_round(repo, number, sha, k)
+        variant, why = manifest(raw, k, folder, present)["recommend"]
+    except (Invalid, TypeError):  # Round gone, or from before round.json carried a recommendation.
+        return ask("the factory judge gave no usable pick.")
+    finish(repo, idea, pr, k, variant, f"d{round_comment['id']}", actions,
+           f"The judge gave no usable pick, so this is the designer's recommendation: {why}")
 
 
 def png(repo, path, sha):
@@ -490,6 +527,39 @@ def png(repo, path, sha):
     if len(out) > PNG_MAX or not out.startswith(b"\x89PNG\r\n\x1a\n"):
         raise Invalid("bad_images")
     return out
+
+
+SHEET_PIXELS = 1_250_000
+
+
+def sheet(variants, images, out, root):
+    """One `round.png` of every variant, ≤ SHEET_PIXELS: run 51500100190 sent six 920x2000 PNGs and the judge's
+    requests dropped five as oversized; one ~300 KB image always got through."""
+    sys.path.insert(0, str(root / "scripts/design"))
+    import render
+
+    work = out / ".round"
+    work.mkdir(exist_ok=True)
+    for name, data in images.items():
+        (work / name.replace("/", "_")).write_bytes(data)
+    width, height = render.png_size(work / variants[0][1][0].replace("/", "_"))
+    cols, rows, gap, caption = len(variants), max(len(paths) for _, paths in variants), 10, 30
+    h = 1000
+    while h > 100 and (cols * h * width // height + gap * (cols + 1)) * (rows * (h + gap) + caption + gap) > SHEET_PIXELS:
+        h -= 20
+    w = h * width // height
+    cells = [f'<div style="height:{caption}px;overflow:hidden;white-space:nowrap;text-overflow:ellipsis">'
+             f'{i}. {html.escape(title)}</div>' for i, (title, _) in enumerate(variants, 1)]
+    for j in range(rows):
+        cells += [f'<img src="{paths[j].replace("/", "_")}" style="width:{w}px;height:{h}px;object-fit:contain">'
+                  if j < len(paths) else "<div></div>" for _, paths in variants]
+    page = work / "round.html"
+    page.write_text(f'<!doctype html><html><body style="margin:0;background:#777;color:#fff;font:600 20px sans-serif">'
+                    f'<div style="display:grid;grid-template-columns:repeat({cols},{w}px);gap:{gap}px;padding:{gap}px">'
+                    + "".join(cells) + "</div></body></html>", encoding="utf-8")
+    size = (cols * w + gap * (cols + 1), caption + gap * 2 + rows * (h + gap))
+    shutil.move(str(render.render(page, size, render.browser(), True, scale=1)), out / "round.png")
+    shutil.rmtree(work, ignore_errors=True)
 
 
 def judge_context(repo, number, head, out, shown, root):
@@ -501,17 +571,17 @@ def judge_context(repo, number, head, out, shown, root):
     n = bound[1]
     idea, entries = api(f"repos/{repo}/issues/{n}"), comments(repo, n)
     posted = [r for r in rounds(entries, n) if r[1] == number and r[2] == head]
-    found = latest_round(repo, number, head)
-    if not posted or not found or found[0] != posted[-1][0]:
+    _, paths = round_paths(repo, number)
+    if not posted or max(paths, default=0) != posted[-1][0]:
+        raise ValueError("round not posted at this head")
+    found = latest_round(repo, number, head, posted[-1][0])
+    if not found:
         raise ValueError("round not posted at this head")
     k, folder, raw, present = found
     data = manifest(raw, k, folder, present)
-    variants = []
-    for i, (title, paths) in enumerate(data["variants"], 1):
-        names = [f"v{i}-{j}.png" for j in range(1, len(paths) + 1)]
-        for name, path in zip(names, paths):
-            (out / name).write_bytes(png(repo, path, head))
-        variants.append(f"{i}. {title}: open " + ", ".join(f"`{shown}/{name}`" for name in names))
+    sheet(data["variants"], {p: png(repo, p, head) for _, paths in data["variants"] for p in paths}, out, root)
+    variants = [f"{i}. {title}" for i, (title, _) in enumerate(data["variants"], 1)]
+    variants.append(f"All on one sheet, a column per variant, its images top to bottom: open `{shown}/round.png`")
     owner = [c["body"][:1500] for c in entries if is_owner(c.get("user") or {})][-10:]
     others = []
     for path in sorted((root / "docs/design").glob("*-addendum.md")):
@@ -527,7 +597,8 @@ def judge_context(repo, number, head, out, shown, root):
 
 
 def verify_pick(repo, number, head, comment_id):
-    """Route job: keep a well-formed pick; else delete it and mark the head failed (the design job asks the owner)."""
+    """Route job: keep a well-formed pick; else delete it and mark the head failed (the design job then takes the
+    designer's recommendation)."""
     if re.fullmatch(r"[1-9]\d*", comment_id or ""):
         path = f"repos/{repo}/issues/comments/{comment_id}"
         c = api(path)
@@ -537,7 +608,7 @@ def verify_pick(repo, number, head, comment_id):
             return 0
         run("api", "--method", "DELETE", path)
     post(repo, number, JUDGE_FAILED.format(head))
-    print("Factory judge gave no usable pick; the design job asks the owner.", file=sys.stderr)
+    print("Factory judge gave no usable pick; the design job takes the designer's recommendation.", file=sys.stderr)
     return 1
 
 
@@ -560,7 +631,7 @@ def publish(repo, idea, pr, entries, actions):
             actions.append({"kind": "fix", "pr": pr["number"], "sha": sha, "code": str(error)})
         return
     post(repo, n, body)
-    set_labels(repo, n, labels(idea), add=[ITERATING], drop=[NEEDED])
+    set_labels(repo, n, labels(idea), add=[ITERATING], drop=[NEEDED, APPROVED])
 
 
 COLORS = {NEEDED: "d4c5f9", ITERATING: "c5def5", APPROVED: "0e8a16", TASK: "5319e7"}
@@ -595,6 +666,13 @@ def assigned_before(repo, number):
     events = api(f"repos/{repo}/issues/{number}/timeline?per_page=100", paginate=True)
     return any(e.get("event") in ("assigned", "unassigned") and (e.get("assignee") or {}).get("id") == COPILOT_ID
                for e in events)
+
+
+def bound_task(read, p):
+    """Design task the bot bound this PR to, if it is that idea's task: its closer is proven by the pick and the
+    finalize request (`gate`), not the delivery check (#661, coordinator 2026-12-24). Else None."""
+    bound = binding(read(f"issues/{p['number']}/comments?per_page=100", pages=True))
+    return bound[0] if isinstance(bound, tuple) and task_idea(read(f"issues/{bound[0]}")) == bound[1] else None
 
 
 def gate(read, p):

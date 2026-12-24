@@ -18,7 +18,9 @@ struct CareWidgetLockScreen: View {
 
   var body: some View {
     Group {
-      if content.unavailable {
+      if content.isDemoSession {
+        Text(content.modeLabel).font(.caption.weight(.bold))
+      } else if content.unavailable {
         VStack(alignment: .leading, spacing: 4) {
           if content.practice { Text("Practice").font(.caption2) }
           Text("Unavailable").font(.caption.weight(.bold))
@@ -133,6 +135,7 @@ struct CareWidgetLockScreen: View {
   }
 
   private var speech: String {
+    if content.isDemoSession { return content.modeLabel }
     let prefix = content.practice ? "Practice. " : ""
     if content.unavailable { return prefix + "Unavailable." }
     let feedSpeech =
@@ -142,7 +145,9 @@ struct CareWidgetLockScreen: View {
         "Feed in progress, \(elapsed(running, active: true))"
       }
     let times = "\(feedSpeech). Last diaper \(elapsed(diaper))."
-    guard !content.practice else { return prefix + times }
+    guard !content.practice, content.snapshot?.countsAreCurrent == true else {
+      return prefix + times
+    }
     let lanes = DayLineWindow.lanes(marks)
     let past = DayLineWindow(now: now).start...now
     let feeds = lanes.feeds.count + (running.map(past.contains) == true ? 1 : 0)

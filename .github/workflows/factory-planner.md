@@ -270,6 +270,7 @@ the checklist); `risk` (string: `low`, `medium`, or `high`);
 three); `decision_class` (string); `needs_design` (JSON boolean); optional
 `design_shots` (JSON object).
 Each text field and each option: at most 4,000 characters before trimming.
+Work the plan puts off for later must name an open issue, or it stays an unmet criterion of this idea.
 
 Ask the owner only when it truly needs him (owner 2026-12-22). Owner classes
 (`decision_class`): `product` (a brand-new product direction: a new area,

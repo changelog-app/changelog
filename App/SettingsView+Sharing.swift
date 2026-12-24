@@ -57,7 +57,11 @@ extension SettingsView {
       }
       .disabled(account.caregiverFlow == nil)
       .accessibilityValue(status.spokenValue)
-      .modifier(SharingAnnouncement(status: status, failure: syncSetup.failure, busy: accountBusy))
+      .modifier(
+        SharingAnnouncement(
+          status: status, failure: syncSetup.failure,
+          busy: accountBusy || account.service?.isErasing == true)
+      )
       .accessibilityIdentifier("settingsCaregivers")
 
       if let flow = account.caregiverFlow { syncSwitch(flow) }
@@ -65,10 +69,9 @@ extension SettingsView {
   }
 
   private func syncSwitch(_ flow: CaregiverFlow) -> some View {
-    let real = SyncPolicy.realDataEnabled
-    let title: LocalizedStringKey = real ? "Sync with caregivers" : "Sync practice entries"
+    let title: LocalizedStringKey = "Sync with caregivers"
     let enabled = flow.liveMembership != nil
-    let subtitle = real ? syncHint(flow) : "Today stays private"
+    let subtitle = syncHint(flow)
     let canStart = flow.account.state == .signedOut || flow.account.state == .signedIn
     let confirmation = syncSetup.pending.map {
       CaregiversScreen.ExitConfirmation(
@@ -161,7 +164,7 @@ private struct EndSharingSheet: View {
           .font(.title2.bold())
           .multilineTextAlignment(.center)
           .accessibilityAddTraits(.isHeader)
-        SettingsTray(title: SyncPolicy.realDataEnabled ? "Shared log" : "Practice log") {
+        SettingsTray(title: "Shared log") {
           SettingsRow(
             title: "Everyone stops syncing", symbol: "person.2",
             subtitle: "The shared log won’t be deleted."

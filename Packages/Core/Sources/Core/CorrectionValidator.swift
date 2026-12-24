@@ -108,7 +108,7 @@ public enum CorrectionValidator {
   }
 
   static func validate(
-    entryID: UUID, replacement: Entry?, timeline: Timeline, now: Date, restoring: Bool = false
+    entryID: UUID, replacement: Entry?, timeline: Timeline, now: Date
   ) -> CorrectionError? {
     guard let target = timeline.correctionTarget(entryID) else { return .unknownEntry }
     let restores =
@@ -121,7 +121,17 @@ public enum CorrectionValidator {
       }
     }
     guard let replacement else { return nil }
-    switch (target.value, replacement) {
+    if let error = replacementIssue(replacement, replacing: target.value) { return error }
+    if let error = validateTimes(replacement, excluding: entryID, timeline: timeline, now: now) {
+      return error
+    }
+    return target.hidden && !restores ? .unknownEntry : nil
+  }
+
+  static func replacementIssue(
+    _ replacement: Entry, replacing target: Entry, restoring: Bool = false
+  ) -> CorrectionError? {
+    switch (target, replacement) {
     case (.growth(_, let original), .growth(_, let measurement)):
       guard restoring ? measurement.isValidForRestore : measurement.isValid(preserving: original)
       else {
@@ -133,10 +143,7 @@ public enum CorrectionValidator {
       return .kindMismatch
     default: break
     }
-    if let error = validateTimes(replacement, excluding: entryID, timeline: timeline, now: now) {
-      return error
-    }
-    return target.hidden && !restores ? .unknownEntry : nil
+    return nil
   }
 
   public static func validateTimes(

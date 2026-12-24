@@ -34,14 +34,26 @@ Legacy events whose timestamps cannot round-trip through Unix milliseconds use
 their original event shape: `id`, `date` (Foundation seconds) and tagged `kind`.
 
 The preview counts events, including hidden history. Its range spans event dates,
-not the time the backup was shared. For a shared ID, compare decoded events,
-including the clock, stored value and unit. Skip exact matches. For example, a
-pre-upgrade backup with `4.2 kilograms` conflicts with `4200 grams` under the same ID;
-restoring that backup to an empty journal keeps `4.2 kilograms`. A restore never replaces the journal
-with only the imported entries. The backup must replay on its own: a correction
-cannot target an entry found only on the destination phone. Restore keeps each
-history’s replay order, using shared IDs as anchors and local events first on
-timestamp ties. Apply units only after the merge succeeds.
+not the time the backup was shared. Shared IDs must match in content and clock,
+with two exceptions:
+
+- Compare growth in canonical units without rounding. Under the same ID and
+  clock, `4.2 kilograms` matches `4200 grams`. Keep the destination's stored unit.
+  Restore to an empty journal keeps the backup's unit.
+- Independent Huckleberry imports get different clocks. Match only importer
+  records with the same ID and payload, including their timestamps. Keep the
+  local clock unless an added correction has empty `observed`. Then keep the
+  earlier clock on matching records for that entry, including its imported stop.
+
+Restore checks references across the whole backup. A target missing from both
+journals stays held and invisible until it arrives, as in sync. Export writes such held
+events too; it is never refused because a referenced entry is missing. Refuse a backup
+whose follow-up targets or `observed` list names a record found only on the destination phone. Keep
+concurrent corrections and overlapping or open sessions from both journals.
+
+Restore uses shared IDs as anchors and puts local events first on timestamp ties.
+When arrival orders disagree or an insertion would split a legacy line, append
+only missing records in backup order. Apply units only after the merge succeeds.
 
 New event kinds require a new backup version and round-trip tests. Keep readers
 for supported older versions. Reject unknown versions and kinds; never export a

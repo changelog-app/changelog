@@ -31,6 +31,9 @@ public actor DemoModeStore {
 
   private let directory: URL
   private var recordURL: URL { directory.appendingPathComponent("state.json") }
+  private var recoveryURL: URL {
+    directory.deletingLastPathComponent().appendingPathComponent("DemoMode.recovery.json")
+  }
   private var workspace: URL { directory.appendingPathComponent("Workspace", isDirectory: true) }
   private var journalURL: URL { workspace.appendingPathComponent("events.jsonl") }
   private let realJournal: Journal
@@ -38,6 +41,7 @@ public actor DemoModeStore {
   private var cachedDemo: Journal?
   private var realGeneration = UUID()
   private var journalUsers = 0
+  private var drainWaiters: [CheckedContinuation<Void, Never>] = []
 
   public init(
     applicationSupport: URL, realJournal: Journal? = nil, appGroupSupport: URL? = nil
@@ -52,16 +56,28 @@ public actor DemoModeStore {
   /// Only a missing record and workspace mean real mode. Errors must not fall back to real data.
   public func current() throws -> Session? {
     guard directory.isFileURL else { throw JournalError.invalidLocation }
-    guard let directoryType = try itemType(at: directory) else { return nil }
+    if let recoveryType = try demoItemType(at: recoveryURL) {
+      guard recoveryType == .typeRegular else { throw Failure.unreadableRecord }
+      let recovery = try readRecord(at: recoveryURL)
+      guard recovery.phase == .ending, recovery.wasSignedIn == nil else {
+        throw Failure.unreadableRecord
+      }
+      return recovery
+    }
+    guard let directoryType = try demoItemType(at: directory) else { return nil }
     guard directoryType == .typeDirectory else { throw Failure.unreadableRecord }
-    guard let recordType = try itemType(at: recordURL) else {
-      guard try itemType(at: workspace) == nil else { throw Failure.unreadableRecord }
+    guard let recordType = try demoItemType(at: recordURL) else {
+      guard try demoItemType(at: workspace) == nil else { throw Failure.unreadableRecord }
       return nil
     }
     guard recordType == .typeRegular else { throw Failure.unreadableRecord }
+    return try readRecord(at: recordURL)
+  }
+
+  private func readRecord(at url: URL) throws -> Session {
     do {
-      try Journal.verifyProtection(at: recordURL)
-      let record = try JSONDecoder().decode(Record.self, from: Data(contentsOf: recordURL))
+      try Journal.verifyProtection(at: url)
+      let record = try JSONDecoder().decode(Record.self, from: Data(contentsOf: url))
       guard record.version == 1, record.wasSignedIn != nil || record.phase == .ending else {
         throw Failure.unreadableRecord
       }
@@ -77,15 +93,10 @@ public actor DemoModeStore {
   @discardableResult
   public func beginEntry(
     wasSignedIn: Bool, returnLocation: ReturnLocation = .caregivers
-  ) throws -> Session {
-    guard try current() == nil, journalUsers == 0 else { throw Failure.transitionInProgress }
-    let demoPath = directory.resolvingSymlinksInPath().standardizedFileURL.path
-    let realPath = realJournal.url.resolvingSymlinksInPath().standardizedFileURL.path
-    let realDirectory = realJournal.url.deletingLastPathComponent()
-      .resolvingSymlinksInPath().standardizedFileURL.path
-    guard realPath != demoPath, !realPath.hasPrefix(demoPath + "/"),
-      realDirectory != demoPath, !realDirectory.hasPrefix(demoPath + "/")
-    else { throw JournalError.invalidLocation }
+  ) async throws -> Session {
+    try Task.checkCancellation()
+    guard try current() == nil else { throw Failure.transitionInProgress }
+    try verifyRealOutsideDemo()
     try FileManager.default.createDirectory(
       at: directory, withIntermediateDirectories: true, attributes: [.posixPermissions: 0o700])
     #if os(iOS)
@@ -100,11 +111,13 @@ public actor DemoModeStore {
       else { throw JournalError.protectionUnavailable }
     #endif
     try StagedWrite.removeStrayTemps(in: directory)
-    try publish(.unavailable)
-    realGeneration = UUID()
-    return try save(
+    let session = try save(
       Session(
         id: UUID(), phase: .entering, wasSignedIn: wasSignedIn, returnLocation: returnLocation))
+    realGeneration = UUID()
+    try publish(.demo(sessionID: session.id))
+    try await waitForDrain(session.id)
+    return session
   }
 
   /// Recover only after an unreadable record is reported and the user confirms erasure.
@@ -114,26 +127,46 @@ public actor DemoModeStore {
       _ = try current()
       throw Failure.staleSession
     } catch Failure.unreadableRecord {
-      guard journalUsers == 0, try itemType(at: directory) == .typeDirectory else {
-        throw Failure.transitionInProgress
+      try verifyRealOutsideDemo()
+      let session = Session(
+        id: UUID(), phase: .ending, wasSignedIn: nil, returnLocation: .caregivers)
+      let directoryType = try demoItemType(at: directory)
+      let recordType = directoryType == .typeDirectory ? try demoItemType(at: recordURL) : nil
+      let recoveryType = try demoItemType(at: recoveryURL)
+      guard recoveryType == nil || recoveryType == .typeRegular else {
+        throw Failure.unreadableRecord
       }
-      let type = try itemType(at: recordURL)
-      guard type == nil || type == .typeRegular else { throw Failure.unreadableRecord }
-      try publish(.unavailable)
+      let replaceRecord =
+        recoveryType == nil && directoryType == .typeDirectory
+        && (recordType == nil || recordType == .typeRegular)
+      // A sibling record keeps recovery durable while an unsafe path is removed.
+      _ = try save(session, at: replaceRecord ? recordURL : recoveryURL)
       realGeneration = UUID()
-      return try save(
-        Session(id: UUID(), phase: .ending, wasSignedIn: nil, returnLocation: .caregivers))
+      try publish(.demo(sessionID: session.id))
+      return session
     }
+  }
+
+  /// Wait for reserved journal turns without admitting new ones during a transition.
+  public func waitForDrain(_ id: UUID) async throws {
+    _ = try requireCleanup(id)
+    if journalUsers != 0 {
+      await withCheckedContinuation { drainWaiters.append($0) }
+    }
+    _ = try requireCleanup(id)
+    try Task.checkCancellation()
   }
 
   /// Seed only this workspace, with generated data. The real journal is never passed in.
   public func seed(_ id: UUID, now: Date = .now) throws {
     _ = try require(id, phase: .entering)
-    guard try itemType(at: workspace) == nil else { throw Failure.transitionInProgress }
+    guard journalUsers == 0, try demoItemType(at: workspace) == nil else {
+      throw Failure.transitionInProgress
+    }
     try FileManager.default.createDirectory(
       at: workspace, withIntermediateDirectories: false, attributes: [.posixPermissions: 0o700])
     var lines = Data()
-    for event in Self.samples(now: now, author: id) {
+    for event in demoSamples(now: now, author: id) {
       lines.append(try Journal.line(for: event))
       lines.append(0x0A)
     }
@@ -141,24 +174,26 @@ public actor DemoModeStore {
     try Journal.verifyProtection(at: journalURL)
   }
 
-  /// Call after suspending the real session and projecting demo mode to extensions.
+  /// Verify the seed and project demo mode before committing activation.
   public func activate(_ id: UUID) throws {
     let session = try require(id, phase: .entering)
-    guard try itemType(at: workspace) == .typeDirectory else { throw JournalError.invalidLocation }
+    guard journalUsers == 0 else { throw Failure.transitionInProgress }
+    guard try demoItemType(at: workspace) == .typeDirectory,
+      try demoItemType(at: journalURL) == .typeRegular
+    else { throw JournalError.invalidLocation }
     try Journal.verifyProtection(at: journalURL)
     let bytes = try Data(contentsOf: journalURL)
     let history = try Journal.replay(bytes)
     guard history.offset == bytes.count, !history.events.isEmpty, history.skipped == 0,
       history.events.allSatisfy({ $0.by == id || $0.by == SyncSession.partnerID })
     else { throw JournalError.verificationFailed }
-    _ = try transition(session, to: .active)
     try publish(.demo(sessionID: id))
+    _ = try transition(session, to: .active)
   }
 
   /// Persist exit before draining in-flight work and clearing demo resources.
   public func beginExit(_ id: UUID) throws {
     let session = try require(id, phase: .active)
-    try publish(.unavailable)
     _ = try transition(session, to: .ending)
   }
 
@@ -167,8 +202,12 @@ public actor DemoModeStore {
     _ = try requireCleanup(id)
     guard journalUsers == 0 else { throw Failure.transitionInProgress }
     cachedDemo = nil
-    if try itemType(at: workspace) != nil {
-      try FileManager.default.removeItem(at: workspace)
+    if let type = try demoItemType(at: directory) {
+      if type == .typeDirectory {
+        try removeIfPresent(workspace)
+      } else {
+        try removeIfPresent(directory)
+      }
     }
     try verifyErased()
   }
@@ -178,8 +217,11 @@ public actor DemoModeStore {
     _ = try requireCleanup(id)
     guard journalUsers == 0 else { throw Failure.transitionInProgress }
     try verifyErased()
-    try StagedWrite.removeStrayTemps(in: directory)
-    try FileManager.default.removeItem(at: recordURL)
+    if try demoItemType(at: directory) == .typeDirectory {
+      try StagedWrite.removeStrayTemps(in: directory)
+      try removeIfPresent(recordURL)
+    }
+    try removeIfPresent(recoveryURL)
     realGeneration = UUID()
   }
 }
@@ -215,10 +257,12 @@ extension DemoModeStore {
 
   private func selectedJournal(for access: Access) throws -> Journal {
     if access.demoID == nil { return realJournal }
-    guard try itemType(at: workspace) == .typeDirectory,
-      try itemType(at: journalURL) == .typeRegular
+    guard try demoItemType(at: workspace) == .typeDirectory,
+      try demoItemType(at: journalURL) == .typeRegular
     else { throw Failure.demoUnavailable }
-    let journal = cachedDemo ?? Journal(practiceURL: journalURL, readBack: nil)
+    let journal =
+      cachedDemo
+      ?? Journal(practiceURL: journalURL, readBack: nil, backupEligible: false)
     cachedDemo = journal
     return journal
   }
@@ -230,6 +274,11 @@ extension DemoModeStore {
 
   fileprivate func release() {
     journalUsers -= 1
+    if journalUsers == 0 {
+      let waiters = drainWaiters
+      drainWaiters.removeAll()
+      for waiter in waiters { waiter.resume() }
+    }
   }
 
   private func validate(_ token: Access) throws {
@@ -262,7 +311,32 @@ extension DemoModeStore {
   }
 
   private func verifyErased() throws {
-    guard try itemType(at: workspace) == nil else { throw Failure.workspaceNotErased }
+    if let type = try demoItemType(at: directory) {
+      guard type == .typeDirectory, try demoItemType(at: workspace) == nil else {
+        throw Failure.workspaceNotErased
+      }
+    }
+  }
+
+  private func verifyRealOutsideDemo() throws {
+    let support = directory.deletingLastPathComponent().resolvingSymlinksInPath()
+    let demoPath = support.appendingPathComponent(directory.lastPathComponent).path
+    let recoveryPath = support.appendingPathComponent(recoveryURL.lastPathComponent).path
+    let realPath = realJournal.url.resolvingSymlinksInPath().standardizedFileURL.path
+    let realParent = realJournal.url.deletingLastPathComponent()
+      .resolvingSymlinksInPath().standardizedFileURL.path
+    let realInput = realJournal.url.standardizedFileURL.path
+    guard
+      [realPath, realParent, realInput].allSatisfy({
+        $0 != demoPath && !$0.hasPrefix(demoPath + "/") && $0 != recoveryPath
+      })
+    else { throw JournalError.invalidLocation }
+  }
+
+  private func removeIfPresent(_ url: URL) throws {
+    if try demoItemType(at: url) != nil {
+      try FileManager.default.removeItem(atPath: url.path)
+    }
   }
 
   private func transition(_ session: Session, to phase: Phase) throws -> Session {
@@ -272,43 +346,14 @@ extension DemoModeStore {
         returnLocation: session.returnLocation))
   }
 
-  private func save(_ session: Session) throws -> Session {
+  private func save(_ session: Session, at url: URL? = nil) throws -> Session {
+    let url = url ?? recordURL
     let record = Record(
       version: 1, id: session.id, phase: session.phase, wasSignedIn: session.wasSignedIn,
       returnLocation: session.returnLocation)
-    try StagedWrite().replace(recordURL, with: JSONEncoder().encode(record))
-    try Journal.verifyProtection(at: recordURL)
+    try StagedWrite().replace(url, with: JSONEncoder().encode(record))
+    try Journal.verifyProtection(at: url)
     return session
-  }
-
-  private func itemType(at url: URL) throws -> FileAttributeType? {
-    do {
-      guard
-        let type = try FileManager.default.attributesOfItem(atPath: url.path)[.type]
-          as? FileAttributeType
-      else { throw JournalError.invalidLocation }
-      return type
-    } catch CocoaError.fileNoSuchFile, CocoaError.fileReadNoSuchFile {
-      return nil
-    }
-  }
-
-  private static func samples(now: Date, author: UUID) -> [CareEvent] {
-    let formula: CareEvent.Kind = .bottle(
-      amount: Volume(value: 120, unit: .milliliters), milk: .formula)
-    let growth = GrowthMeasurement(weight: Weight(value: 5.2, unit: .kilograms))
-    let entries: [(TimeInterval, CareEvent.Kind)] = [
-      (8_640_000, .growth(GrowthMeasurement(weight: Weight(value: 3.4, unit: .kilograms)))),
-      (86_400, .growth(growth)),
-      (52_000, formula),
-      (41_600, formula),
-      (31_200, formula),
-      (2_700, .diaper(.wet)),
-    ]
-    return entries.map { age, kind in
-      let caregiver = kind == formula ? SyncSession.partnerID : author
-      return CareEvent(date: now.addingTimeInterval(-age), kind: kind, by: caregiver)
-    }
   }
 }
 

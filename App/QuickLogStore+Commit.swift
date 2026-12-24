@@ -244,7 +244,7 @@ extension QuickLogStore {
   }
 
   func syncStatus(for entryID: UUID) -> SyncStatus? {
-    guard syncEnabled else { return nil }
+    guard syncEnabled, session != nil || !isRunning(entryID) else { return nil }
     let related = Timeline.observedIDs(for: entryID, in: events)
     if session == nil, let syncState {
       let pending = pendingForDisplay
@@ -257,11 +257,24 @@ extension QuickLogStore {
   }
 
   private var pendingForDisplay: Set<UUID> {
-    let known = verifiedForSync.filter { syncState?.status(for: $0) != .synced }
+    var known = verifiedForSync.filter { syncState?.status(for: $0) != .synced }
+    if session == nil, !known.isEmpty {
+      for running in timeline.openSessions {
+        known.subtract(Timeline.observedIDs(for: running.id, in: events))
+      }
+    }
     return known.union(syncState?.pendingIDs ?? [])
   }
 
-  var pendingSyncCount: Int { pendingForDisplay.count }
+  /// A running timer uploads once it's stopped. Until then it isn't waiting.
+  private func isRunning(_ entryID: UUID) -> Bool {
+    timeline.session(entryID).map { $0.end == nil } ?? false
+  }
+
+  var pendingSyncCount: Int {
+    let pending = pendingForDisplay
+    return session == nil ? Timeline.entryCount(of: pending, in: events) : pending.count
+  }
 
   var aggregateSyncStatus: SyncStatus? {
     guard syncEnabled, syncState != nil || catchUpFailed else { return nil }

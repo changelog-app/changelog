@@ -33,8 +33,8 @@ final class WidgetScreenshotTests: EvidenceTestCase {
       if size != .small { try removeWidget(showing: "Last feed", on: springboard) }
     }
 
-    let widgetPage = try captureSavedPracticeWidget(
-      in: app, on: springboard, choose: choose, assertSaved: assertSaved)
+    let widgetPage = try homeWidgetPage(on: springboard)
+    app.launch()
     choose(app.buttons["Left"], from: app.buttons["logNursing"])
     assertSaved("Feed saved", in: app)
     for size in HomeSize.allCases {

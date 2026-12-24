@@ -1,6 +1,6 @@
 """One note per incident. Owner 2026-12-22 (no #79 hub, #147 retired): an owner card (privacy revert) mentions the
 owner on the item it concerns; a four-hour stall is a note on the stalled item, no mention; other factory health
-(failed autonomy gate) is one line on the #84 bot log."""
+is one line on the #84 bot log."""
 
 from datetime import timedelta
 

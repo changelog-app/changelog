@@ -14,7 +14,7 @@ struct CareWidgetEntry: WidgetKit.TimelineEntry {
 
   var retryDate: Date? {
     switch content {
-    case .unavailable, .practiceUnavailable: return date.addingTimeInterval(15 * 60)
+    case .unavailable, .practiceUnavailable, .demoMode: return date.addingTimeInterval(15 * 60)
     case .ready where isEmptyPractice: return date.addingTimeInterval(60 * 60)
     default: return nil
     }
@@ -32,18 +32,23 @@ struct CareWidgetEntry: WidgetKit.TimelineEntry {
           date: Date(timeIntervalSinceReferenceDate: minute + Double(offset * 60)), content: content
         )
       }
-    return .init(entries: entries, policy: .after(date.addingTimeInterval(60 * 60)))
+    return .init(entries: entries, policy: .after(date.addingTimeInterval(150 * 60)))
   }
 }
 
 struct CareWidgetProvider: TimelineProvider {
   struct Sources: Sendable {
+    var projection: @Sendable () throws -> DemoModeProjection = CareWidgetFile.demoProjection
     var selection: @Sendable () throws -> CareWidgetFile.Selection? = {
-      try CareWidgetFile.selection()
+      guard !WidgetCredentials.eraseBlocked else { throw CocoaError(.fileReadNoPermission) }
+      return try CareWidgetFile.selection()
     }
     var access: @Sendable () throws -> WidgetCredentials.Access? = WidgetCredentials.read
     var fallback: @Sendable (CareWidgetFile.Member) throws -> CareWidgetFile.Fallback? = {
       try CareWidgetFile.fallback(for: $0)
+    }
+    var known: @Sendable (CareWidgetFile.Member) throws -> CareWidgetFile.Known? = {
+      try CareWidgetFile.known(for: $0)
     }
     var fetch: @Sendable (URL, Data) async throws -> PracticeWidgetTimes = PracticeWidgetRequest
       .fetch
@@ -83,6 +88,29 @@ struct CareWidgetProvider: TimelineProvider {
   func refreshedEntry(isPreview: Bool) async -> CareWidgetEntry {
     guard !isPreview else { return entry(isPreview: true) }
     do {
+      let projection = try sources.projection()
+      if let hidden = hiddenEntry(for: projection) { return hidden }
+      let legacy = await refreshExistingSelection()
+      let latest = try sources.projection()
+      guard latest == projection else {
+        return hiddenEntry(for: latest) ?? CareWidgetEntry(date: .now, content: .unavailable)
+      }
+      return legacy
+    } catch {
+      return CareWidgetEntry(date: .now, content: .unavailable)
+    }
+  }
+
+  private func hiddenEntry(for projection: DemoModeProjection) -> CareWidgetEntry? {
+    switch projection {
+    case .demo: CareWidgetEntry(date: .now, content: .demoMode)
+    case .unavailable: CareWidgetEntry(date: .now, content: .unavailable)
+    case .real: nil
+    }
+  }
+
+  private func refreshExistingSelection() async -> CareWidgetEntry {
+    do {
       let selection = try sources.selection()
       if selection?.mode == .practice { return CareWidgetEntry(date: .now, content: .emptyDemo) }
       if let selection, selection.mode == .real, let member = selection.member {
@@ -112,16 +140,14 @@ struct CareWidgetProvider: TimelineProvider {
   private func refreshReal(
     _ selected: CareWidgetFile.Selection, member: CareWidgetFile.Member
   ) async throws -> CareWidgetEntry {
+    // Read before the snapshot: the app writes them in the opposite order.
+    let known = try? sources.known(member)
     let local = try read()
     guard local?.practice != true else { return CareWidgetEntry(date: .now, content: .unavailable) }
     guard let access = try? sources.access(), access.real == true, access.member == member,
       let times = try? await sources.fetch(access.endpoint, access.key),
       let remote = PracticeWidgetTimes.choose(
         server: times, fallback: nil, hasPendingUploads: false),
-      remote.generatedAt > (local?.generatedAt ?? .distantPast),
-      remote.runningFeedStart != local?.runningFeedStart
-        || remote.lastFeedStart != local?.lastFeedStart
-        || remote.lastDiaper != local?.lastDiaper,
       (try? sources.access()) == access, try read() == local, try sources.selection() == selected
     else {
       let latest = entry(isPreview: false)
@@ -130,7 +156,9 @@ struct CareWidgetProvider: TimelineProvider {
       }
       return latest
     }
-    let snapshot = WidgetSnapshot(realTimes: remote, local: local)
+    let snapshot = WidgetSnapshot.merging(
+      remote: remote, known: known?.times, local: local,
+      automaticEstimate: known?.automaticEstimate ?? true)
     return CareWidgetEntry(date: .now, content: .ready(snapshot))
   }
 

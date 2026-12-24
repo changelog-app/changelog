@@ -96,8 +96,9 @@ approved design direction and anything you've said on the idea, posts its
 pick and reason there, and the designer finishes the design.
 
 The idea gets the `needs:decision` label only when the
-idea sets a new visual direction, every variant would undo an approved
-design, or the judge couldn't pick. Then reply `approved 2` (just `approved`
+idea sets a new visual direction or every variant would undo an approved
+design. If the judge can't pick, the factory takes the designer's recommended
+variant and says why. Then reply `approved 2` (just `approved`
 if the round has one variant) or add the `design:approved` label.
 
 Your reply always wins, as long as the design hasn't merged. Reply `approved
@@ -112,7 +113,7 @@ There's no status issue to watch any more (Factory status, #147, closed on
 2026-12-22). The factory asks on the issue or pull request that needs you and
 adds the red `needs:decision` label, without mentioning you: questions on ideas,
 privacy alerts on the revert pull request, Firebase upgrades on their pull
-request, design picks the judge can't make on the idea, and a reminder issue two weeks before the
+request, design rounds that set a new direction or undo an approved design, on the idea, and a reminder issue two weeks before the
 assignment token expires. An ask still unanswered after a day gets one mention
 from the factory on that item, never more. If work stops moving for four hours, the factory
 leaves a note on that issue or pull request without mentioning you. Its own
@@ -198,10 +199,8 @@ on the idea once they're unparked.
 
 The weekly digest goes to the closed #84 issue for the coordinator, or to
 another issue if you set `FACTORY_CONTROLS_ISSUE`. It lists PRs stalled after
-two red CI rounds, merged guardrail changes and ruleset drift. Its PR flow
-line compares the last 10 merged Copilot PRs with the 10 before them: Mac
-rounds and minutes per PR, the share of Mac time spent on red rounds, time
-from ready to merge, and Copilot sessions.
+two red CI rounds, merged guardrail changes and ruleset drift. Mac minutes
+per pull request are on the flow board instead.
 
 The first assignment token expires on 2027-01-11. Two weeks before the
 recorded date, the factory opens an issue that carries `needs:decision`. After each renewal, replace the secret in `factory-assign` and
@@ -452,27 +451,45 @@ tracking. Adding the signing capabilities alone doesn't send journal entries.
 4. Open Email on the same page and turn it off, so nobody can sign up with an
    email address.
 
-### The practice trial (after the sharing redesign ships)
+### Check sharing on two devices
 
-Real entries stay on the phones. Repeat the trial on the redesigned build
-even if both phones synced on an earlier build.
+You need a TestFlight build from after December 24, 2026 on both devices. They can
+use the same Apple Account or different ones. This uploads your real entries, so
+only join devices you want in the log.
 
-1. Install the latest TestFlight build on both phones.
-2. On one phone tap the gear on Today, then Caregivers > Start a practice log,
-   then show the code only to your partner. Anyone who sees the code can
-   sign in with Apple and read the log. On the other phone, scan the code,
-   sign in, enter or confirm your name, then choose Add or Archive.
-3. Check that Settings and Caregivers show the other person’s name and sync status.
-   On both phones, open Caregivers > Practice journal. Start a practice feed there.
-   A feed on Today stays private. Follow the [trial checklist](sync-design.md#15-practice-trial-gate): start nursing while
-   the other phone is open, locked, swiped closed, in Low Power Mode, in Sleep
-   Focus and offline; switch sides; stop on either phone; stop on both while
-   one is offline; run nursing and pumping together; undo a stop; delete an entry
-   and undo; leave; remove; delete the shared log; delete an account.
-4. Note roughly how long the Lock Screen timer took to appear each time, and
-   anything that never showed up.
-5. If the trial passes, tell the factory "trial passed" with your notes.
-   Sharing real entries needs a separate release.
+1. On the first device, open Settings > Caregivers and tap **Create a shared log**.
+   Everything already in its journal uploads, except entries you've deleted and a
+   timer that's still running. If it has entries other people logged in an earlier
+   shared log, those go up too.
+2. Tap **Invite partner**, then **Show code**. On the second device, open Caregivers,
+   tap **Join a partner's log** and scan the code.
+3. Choose **Add to the log** or **Archive on this iPhone** for the entries already on
+   the second device. Archived entries stay there and you can export them later.
+   Either way, that device shows the shared log from then on. If you leave or sign
+   out and come back to the same log, you're asked again only when the device has
+   something the log doesn't.
+4. Lock one device and log a diaper on the other. The locked one's widgets should
+   update within about a minute. iOS sometimes holds an update back, mostly in Low
+   Power Mode, and catches up when you open the app.
+5. Start nursing on one device. The other won't show it until you stop the timer.
+   Delete an entry and undo it, and check that the other device follows.
+
+A device that was in the practice log now opens as **This iPhone only**, with its own
+entries. The practice log is still on the server. To remove it, open Caregivers with
+the account that created it and tap **Delete practice log**.
+
+### Demo mode trial
+
+Wait for a TestFlight build that shows **Start demo** in Settings > Caregivers.
+The demo stays on one device and never shares anything.
+
+1. Note what the phone shows in its journal, settings and widgets, then tap
+   **Start demo**. Check that Today opens with fresh samples and that **Temporary
+   sample log** and **End demo** stay visible as you move through tabs, detail
+   pages and log sheets.
+2. Go offline and relaunch the phone. It should reopen in the demo. Tap **End
+   demo** while it's still offline. Check that the samples and the demo timer are
+   gone, and that the journal, settings and widgets match what you noted.
 
 ### If sync stops after a quiet week
 

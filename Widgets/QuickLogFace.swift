@@ -62,7 +62,7 @@ struct QuickLogFace: View {
   }
 
   private var practice: some View {
-    Text("Practice").font(.caption.weight(.semibold))
+    Text(content.modeLabel).font(.caption.weight(.semibold))
       .padding(.horizontal, 6).frame(height: 18)
       .background(mode == .accented ? Color.primary.opacity(0.16) : palette.chipFill, in: Capsule())
   }
@@ -278,7 +278,10 @@ extension QuickLogFace {
     let feeds = marks.count - diapers
     var text = "\(feeds) \(feeds == 1 ? "feed" : "feeds") and "
     text += "\(diapers) \(diapers == 1 ? "diaper" : "diapers")."
-    if let last = marks.last(where: { $0.kind != .diaper }) {
+    if let snapshot, snapshot.practice != true, !snapshot.countsAreCurrent {
+      let feed = snapshot.lastFeedStart.map { MinuteText.spoken($0, now: now) } ?? "not logged"
+      text = "Last feed, \(feed)."
+    } else if let last = marks.last(where: { $0.kind != .diaper }) {
       text += " Last feed, \(last.kind.rawValue), \(MinuteText.spoken(last.date, now: now))."
     }
     if let nursing {

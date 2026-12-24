@@ -5,8 +5,6 @@ extension CaregiverFlow {
   enum MembershipFailure: Equatable {
     case check(SyncFailure)
     case offlineRoster
-
-    var offline: Bool { self == .offlineRoster || self == .check(.offline) }
   }
 
   var sharingRoster: [SharingStatus.Member]? {

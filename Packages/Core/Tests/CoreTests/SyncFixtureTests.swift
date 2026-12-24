@@ -106,6 +106,62 @@ private struct Projection: Equatable {
 }
 
 struct SyncFixtureTests {
+  @Test func seededRestoreMatchesUnionOfTwoPhones() async throws {
+    var random = SplitMix64(state: 653)
+    let now = Date(timeIntervalSince1970: 1_767_700_000)
+    for fixture in try SyncFixture.all() {
+      let date = now - Double(1 + random.next() % 86_400)
+      let nursing = CareEvent(date: date, kind: .nursingStart(side: .left))
+      let localOnly = CareEvent(date: date, kind: .nursingStart(side: .right))
+      let root = CareEvent(date: date, kind: .diaper(.wet))
+      let deletion = CareEvent(
+        date: date, kind: .correction(entryID: root.id, replacement: nil, observed: [root.id]))
+      let edit = CareEvent(
+        date: date,
+        kind: .correction(
+          entryID: root.id, replacement: .diaper(date: date, kind: .dirty), observed: [root.id]),
+        hlc: .init(wall: 1_768_000_000_000, counter: 0))
+      let shared = (fixture.events + [root]).shuffled(using: &random)
+      let left = shared + [deletion, nursing]
+      let right = Array(shared.reversed()) + [localOnly, edit]
+      let union = left + [localOnly, edit]
+      try await withJournalFile { source in
+        let first = Journal(url: source)
+        try await self.merge(left, into: first)
+        let backup = try Backup(
+          events: await first.eventsForBackup(), volumeUnit: .milliliters, growthUnits: .metric)
+        let decoded = try Backup.decode(backup.encoded()).events
+        for populated in [false, true] {
+          try await withJournalFile { destination in
+            let second = Journal(url: destination)
+            if populated { try await self.merge(right, into: second) }
+            let expected = populated ? union : left
+            #expect(try await second.restore(decoded) == (populated ? 2 : left.count))
+            let actual = try await second.load()
+            let actualByID = Dictionary(uniqueKeysWithValues: actual.map { ($0.id, $0) })
+            #expect(actual.count == expected.count)
+            #expect(
+              expected.allSatisfy { event in
+                actualByID[event.id].map { CareEvent.sameRecord(event, $0) } == true
+              })
+            #expect(Projection(actual) == Projection(expected))
+            #expect(
+              Timeline(events: actual, now: now).entries
+                == Timeline(events: expected, now: now).entries)
+            #expect(try await second.restore(decoded) == 0)
+          }
+        }
+      }
+    }
+  }
+
+  private func merge(_ events: [CareEvent], into journal: Journal) async throws {
+    let lines = try events.map {
+      try #require(String(bytes: Journal.line(for: $0), encoding: .utf8))
+    }
+    #expect(try await journal.merge(lines).appended == events.count)
+  }
+
   @Test func everyFixtureMatchesItsExpectationInEveryArrivalOrder() throws {
     let fixtures = try SyncFixture.all()
     #expect(fixtures.count >= 16)

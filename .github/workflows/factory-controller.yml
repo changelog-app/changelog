@@ -192,20 +192,9 @@ jobs:
                       raise ValueError("invalid decision")
           else:
               raise ValueError("unknown assignment role")
-          # Batch (coordinator 2026-12-16): up to 2 more routine ideas; each binds its issue, plan and history.
-          batch = grant.get("batch", [])
+          # Owner decision 2026-12-23: one idea per build. Any `batch` field, even empty, is refused.
           if "batch" in grant:
-              fields.add("batch")
-              if (role != "implementer" or not isinstance(batch, list) or not 0 < len(batch) <= 2
-                      or not all(isinstance(b, dict) and set(b) == {"number", "plan"} and positive(b["number"])
-                                 and positive(b["plan"]) for b in batch)
-                      or len({b["number"] for b in batch} | {n}) != len(batch) + 1):
-                  raise ValueError("invalid batch")
-          partner = {f"issues/{b['number']}": b for b in batch}
-          partner_comments = {f"issues/{b['number']}/comments?per_page=100": b for b in batch}
-          for b in batch:
-              required |= {f"issues/{b['number']}", f"issues/{b['number']}/timeline?per_page=100", f"graph:{b['number']}"}
-          required |= partner_comments.keys()
+              raise ValueError("bundling ended")
           # Retro 2026-12-17: advisory plan freshness for the Copilot task; paths only, never evidence.
           if "fresh" in grant:
               fields.add("fresh")
@@ -265,19 +254,6 @@ jobs:
                       raise ValueError("misbound candidate")
               if path == f"pulls/{n}" and (data["number"] != n or data["head"]["sha"] != grant["head"]):
                   raise ValueError("misbound major head")
-              if path in partner:
-                  m = partner[path]["number"]
-                  if (data["number"] != m or data["state"] != "open" or "pull_request" in data
-                          or any(u["id"] == 198982749 for u in data["assignees"])):
-                      raise ValueError("misbound batch idea")
-              if path in partner_comments:
-                  b = partner_comments[path]
-                  rows = [c for page in data for c in page if c["issue_url"] == f"https://api.github.com/repos/{repo}/issues/{b['number']}"
-                          and c["user"]["id"] == 41898282 and c["updated_at"] == c["created_at"]
-                          and c["id"] == b["plan"] and c["body"].startswith("Factory plan (v1)")]
-                  blocks = re.findall(r"```json\s*\n(.*?)\n```", rows[0]["body"], re.S) if len(rows) == 1 else []
-                  if len(blocks) != 1 or json.loads(blocks[0])["decision_needed"] is not False:
-                      raise ValueError("misbound batch plan")
               if path == comments:
                   rows = [c for page in data for c in page if c["issue_url"] == f"https://api.github.com/repos/{repo}/issues/{n}"
                           and c["user"]["id"] == 41898282 and c["updated_at"] == c["created_at"]]
@@ -336,24 +312,8 @@ jobs:
                   link = f"https://github.com/{repo}/issues/{n}#issuecomment-{r}"
                   agent["custom_instructions"] = (f"Owner choice: {c}. See {link}." if c != "custom" else
                       f"Owner answered in writing instead of picking an option. Follow that answer over the plan's options: {link}.")
-              batch = g.get("batch", [])
-              if not isinstance(batch, list) or len(batch) > 2 or not all(
-                      type(b.get("number")) == int and b["number"] > 0 and type(b.get("plan")) == int and b["plan"] > 0
-                      for b in batch):
-                  raise ValueError("invalid batch")
-              if batch:
-                  plans = ", ".join(f"#{b['number']} (plan https://github.com/{repo}/issues/{b['number']}#issuecomment-{b['plan']})"
-                                    for b in batch)
-                  closes = ", ".join(f"`Fixes #{m}`" for m in [n] + [b["number"] for b in batch])
-                  agent["custom_instructions"] = (
-                      f"Batched task (coordinator 2026-12-16): also deliver {plans}. Follow every plan. In the PR body put "
-                      f"each closing line on its own line: {closes}. For an issue you do not fully deliver, write "
-                      "`Part of #N` instead and say what is left.")
-                  # Marker first: if assignment fails, the host is not Copilot-assigned and the marker holds nothing.
-                  for b in batch:
-                      subprocess.check_output(["gh", "api", "--method", "POST", f"repos/{repo}/issues/{b['number']}/comments",
-                          "--input", "-"], input=json.dumps({"body": f"Batched into #{n}'s Copilot task (factory).\n\n"
-                                                                    f"<!-- factory-batch:v1:{n} -->"}).encode())
+              if "batch" in g:  # Owner decision 2026-12-23: one idea per build.
+                  raise ValueError("bundling ended")
               fresh = g.get("fresh") or {}
               if not isinstance(fresh, dict) or not set(fresh) <= {"changed", "removed"} or not all(
                       isinstance(v, list) and len(v) <= 10 and all(
@@ -1110,7 +1070,7 @@ jobs:
           REPO, OWNER = os.environ["GITHUB_REPOSITORY"], os.environ["OWNER"].lower()
           COPILOT, BOT = 198982749, 41898282
           CODES = ("bad_json", "bad_keys", "bad_round", "bad_text", "bad_variants", "bad_images", "missing_image", "two_topics",
-                   "bad_baseline")
+                   "bad_baseline", "bad_recommend")
           QUOTE_MAX = 6000
 
 
@@ -1213,7 +1173,7 @@ jobs:
                       _, d = design_pr(a["pr"], n)
                       idea = gh(f"repos/{REPO}/issues/{n}")
                       receipt = f"<!-- factory-design-approved:v1:{n}:{k}:{v}:{source} -->"
-                      if (not isinstance(source, str) or not re.fullmatch(r"[clj][1-9]\d*", source) or v > 9
+                      if (not isinstance(source, str) or not re.fullmatch(r"[cljd][1-9]\d*", source) or v > 9
                               or "design:approved" not in {l["name"] for l in idea["labels"]}
                               or not any(c["user"]["id"] == BOT and c["created_at"] == c["updated_at"]
                                          and c["body"].endswith(receipt) for c in rows(f"issues/{n}/comments?per_page=100"))):
@@ -1223,10 +1183,16 @@ jobs:
                           if (c["user"]["id"] != BOT or c["issue_url"] != f"https://api.github.com/repos/{REPO}/issues/{a['pr']}"
                                   or not c["body"].startswith("Factory design pick (v1) ")):
                               raise ValueError("unverified pick")
-                      link = (f"https://github.com/{REPO}/issues/{n}#issuecomment-{source[1:]}" if source[0] == "c"
+                      if source[0] == "d":  # Designer's recommendation after two failed judge runs: that round's post.
+                          c = gh(f"repos/{REPO}/issues/comments/{source[1:]}")
+                          if (c["user"]["id"] != BOT or c["issue_url"] != f"https://api.github.com/repos/{REPO}/issues/{n}"
+                                  or f"<!-- factory-design-round:v1:{n}:{k}:{a['pr']}:" not in c["body"]):
+                              raise ValueError("unverified recommendation")
+                      link = (f"https://github.com/{REPO}/issues/{n}#issuecomment-{source[1:]}" if source[0] in "cd"
                               else f"https://github.com/{REPO}/pull/{a['pr']}#issuecomment-{source[1:]}" if source[0] == "j"
                               else f"https://github.com/{REPO}/issues/{n}")
-                      who = "The factory judge picked" if source[0] == "j" else "The owner approved"
+                      who = ("The factory judge picked" if source[0] == "j" else "The factory took your recommended"
+                             if source[0] == "d" else "The owner approved")
                       once(a["pr"], f"<!-- factory-design-final:v1:{n}:{k}:{v}:{source} -->",
                            f"@copilot {who} design round {k}, variant {v} on #{n}: {link}. Finalize per "
                            "`docs/design/designer.md`: keep only the approved images, delete the other rounds and "

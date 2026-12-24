@@ -100,4 +100,31 @@ extension CaregiverFlow {
     }
     enableSync(scope, cached)
   }
+
+  /// Back in a log this phone shared before: resume if nothing is new here, else ask about the
+  /// entries the log lacks.
+  func openReceipt(
+    _ scope: Scope, _ value: CaregiverMembershipRecord, _ journal: Journal
+  ) async throws -> (JoinReceipt?, missing: JoinSummary?) {
+    let syncScope = binding(scope, value).scope
+    func receipt() async throws -> JoinReceipt? {
+      let receipt = try await journal.joinReceipt(
+        logID: value.logID, joinID: value.joinID, scope: syncScope)
+      try check(scope)
+      return receipt
+    }
+    if let current = try await receipt() { return (current, nil) }
+    guard !syncScope.practice else { return (nil, nil) }
+    var back = try await journal.returnToLog(joinID: value.joinID, scope: syncScope)
+    if back == .compare {
+      let lines = try await joinLines(scope, value, journal)
+      back = try await journal.returnToLog(joinID: value.joinID, scope: syncScope, lines: lines)
+    }
+    try check(scope)
+    switch back {
+    case .resumed: return (try await receipt(), nil)
+    case .choose(let summary): return (nil, summary)
+    case .first, .compare: return (nil, nil)
+    }
+  }
 }

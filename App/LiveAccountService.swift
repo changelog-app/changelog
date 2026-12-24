@@ -8,12 +8,12 @@ enum AccountServices {
   static func make(
     storeURLs: [URL], stopSync: @escaping @MainActor () async -> Void,
     drainWrites: @escaping @MainActor () async -> Void,
-    revokeDevice: @escaping @MainActor () async throws -> Void, cleanup: @escaping AccountCleanup
+    devices: PushDevices, cleanup: @escaping AccountCleanup
   ) -> any AccountService {
     #if DEBUG
       let localOnly = UnconfiguredAccountService(
         storeURLs: storeURLs, stopSync: stopSync, drainWrites: drainWrites, cleanup: cleanup,
-        checkRecovery: {}, eraseCredentials: {}, verifyCredentials: {})
+        checkRecovery: {}, verifyCredentials: {})
       #if targetEnvironment(simulator)
         let arguments = ProcessInfo.processInfo.arguments
         if QAHooks.enabled {
@@ -26,40 +26,46 @@ enum AccountServices {
       #endif
       if PracticeLaunch.requested { return localOnly }
     #endif
+    let phone = PhoneErase(
+      devices: devices, fenceSession: { SyncClient.current.fence() },
+      logout: {
+        if let client = SyncClient.shared { try await logout(client) }
+      }, clear: PhoneCredentials.erase)
     guard let client = SyncClient.shared,
       case .configured(let url, let key) = SyncConfig.current
     else {
       return UnconfiguredAccountService(
         storeURLs: storeURLs, stopSync: stopSync, drainWrites: drainWrites, cleanup: cleanup,
-        checkRecovery: {
-          let intent = URL.applicationSupportDirectory.appending(
-            path: "AccountRecovery/deletion.json")
-          guard (try? LocalErase.isAbsent(intent)) == true else {
-            throw AccountRequestError.finishAccountRecovery
-          }
-        },
-        eraseCredentials: PhoneCredentials.erase, verifyCredentials: PhoneCredentials.verifyAbsent)
+        checkRecovery: checkRecovery, verifyCredentials: PhoneCredentials.verifyAbsent, phone: phone
+      )
     }
     let service = SessionAccountService(
-      deletion: deletion(client: client, url: url, key: key),
+      deletion: deletion(url: url, key: key),
       authenticate: {
         let credential = try await AppleAccountAuthorization.signInCredential()
         try Task.checkCancellation()
+        SyncClient.current.prepareSignIn()
+        guard let client = SyncClient.shared else { throw AccountRequestError.unavailable }
         _ = try await client.auth.signInWithIdToken(
           credentials: .init(
             provider: .apple, idToken: credential.token, nonce: credential.rawNonce))
       },
-      logout: { try await logout(client) }, cleanup: cleanup, storeURLs: storeURLs,
-      stopSync: stopSync,
-      drainWrites: drainWrites,
-      eraseCredentials: {
-        try await revokeDevice()
+      logout: {
+        guard let client = SyncClient.shared else { throw AccountRequestError.unavailable }
         try await logout(client)
-        try PhoneCredentials.erase()
-      },
+      }, cleanup: cleanup, storeURLs: storeURLs, stopSync: stopSync, drainWrites: drainWrites,
+      phone: phone,
       verifyCredentials: PhoneCredentials.verifyAbsent)
+    SyncClient.current.account = service
     service.observeSession(changes: client.auth.authStateChanges)
     return service
+  }
+
+  private static func checkRecovery() throws {
+    let intent = URL.applicationSupportDirectory.appending(path: "AccountRecovery/deletion.json")
+    guard (try? LocalErase.isAbsent(intent)) == true else {
+      throw AccountRequestError.finishAccountRecovery
+    }
   }
 
   private static func logout(_ client: SupabaseClient) async throws {
@@ -72,7 +78,7 @@ enum AccountServices {
     guard client.auth.currentSession == nil else { throw AccountRequestError.unavailable }
   }
 
-  private static func deletion(client: SupabaseClient, url: URL, key: String) -> AccountDeletion {
+  private static func deletion(url: URL, key: String) -> AccountDeletion {
     let store = AccountDeletionStore(
       url: URL.applicationSupportDirectory.appending(path: "AccountRecovery/deletion.json"))
     // SupabaseClient.functions replaces authorization with the latest session at send time.
@@ -82,7 +88,7 @@ enum AccountServices {
     return AccountDeletion(
       project: digest(url.absoluteString), store: store,
       session: {
-        guard let session = client.auth.currentSession else { return nil }
+        guard let session = SyncClient.shared?.auth.currentSession else { return nil }
         return DeletionSession(
           id: session.user.id, appleSubjects: subjects(of: session.user),
           canInvoke: session.expiresAt > Date.now.timeIntervalSince1970
@@ -93,6 +99,7 @@ enum AccountServices {
         return (digest(apple.subject), apple.code)
       },
       verifyLink: { id, subject in
+        guard let client = SyncClient.shared else { throw AccountRequestError.unavailable }
         let jwt = try await token(client: client, id: id)
         let user = try await client.auth.user(jwt: jwt)
         guard user.id == id, subjects(of: user).contains(subject) else {
@@ -100,6 +107,7 @@ enum AccountServices {
         }
       },
       submit: { id, code in
+        guard let client = SyncClient.shared else { throw AccountRequestError.unavailable }
         let jwt = try await token(client: client, id: id)
         do {
           try await functions.invoke(
@@ -190,7 +198,9 @@ enum AccountServices {
           }
           try await cleanup(erase)
         }, store: store, cancelAuthorization: cancels, storeURLs: storeURLs, stopSync: stopSync,
-        drainWrites: drainWrites)
+        drainWrites: drainWrites,
+        simulatedRemoval: arguments.contains("--fake-account-erase-unconfirmed")
+          ? .unconfirmed : .notRegistered)
     }
 
     private static func unavailableRecovery(

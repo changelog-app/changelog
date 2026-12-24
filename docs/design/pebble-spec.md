@@ -23,7 +23,7 @@ Target: iPhone only, iOS 27 or later, SwiftUI, Liquid Glass system bars. All siz
 4. **One Stop per screen, low in reach.** On Today it is the middle log button. On every other tab it is in the bottom accessory, above the tab bar.
 5. **Words over color.** Who logged an entry, sync state and estimates are always written out. Color never carries meaning alone.
 6. **Saved only after the local write succeeds.** No success banner or haptic before that.
-7. **Estimates are never alarms.** They are drawn dashed, always labelled "Next feed estimate", never count down, never change color, and never notify.
+7. **Estimates are never alarms.** Draw them dashed and label them "Next feed estimate" (Lock Screen: gallery and VoiceOver only, §11). Never count down, change color or notify.
 
 ## 2. Modes
 
@@ -179,10 +179,9 @@ Rendering: monochrome, colored with `chipGlyph` inside chips and `logButtonGlyph
 ### Caregivers (Settings)
 
 The [sharing addendum](sharing-addendum.md) defines the approved redesign,
-including trial controls, membership status and non-deleting owner Off.
+including membership status and non-deleting owner Off.
 
-With real-data sync off, label the journal “Practice journal” and keep Today
-on the local journal. Show the invite as a QR with a text countdown. VoiceOver
+Show the invite as a QR with a text countdown. VoiceOver
 reads the time remaining, never the code. After expiry, offer “New code”.
 
 After scanning, require Sign in with Apple. Ask new members for a display name.
@@ -417,7 +416,8 @@ Bottle opens Today for amount entry. Other buttons log directly, including in lo
 [Two rectangles only](lock-screen-addendum.md). Care times keeps both heads and the day line.
 Next feed estimate pairs an approximate clock time with time since the last feed.
 Opt-in through the widget gallery. Times only, shown while locked. Whole minutes.
-No feed or diaper kind, side, amounts, totals or names. A dashed glyph and “Est. feed” mark the estimate.
+No feed or diaper kind, side, amounts, totals or names. A dashed glyph marks the estimated time.
+Next feed drops visible row labels. VoiceOver keeps “Last feed” and “Estimated feed at”.
 
 ### Timer Live Activity
 - Lock Screen and Dynamic Island: stop counting at the final end time. Never wake the app to tick.

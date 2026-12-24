@@ -300,9 +300,11 @@
     static func date(_ live: Date) -> Date { fixedDate ?? live }
 
     static func shortcutReply() async -> String? {
-      guard let journal, let shortcut = defaults.string(forKey: "qaShortcut") else { return nil }
+      guard let directory, let journal, let shortcut = defaults.string(forKey: "qaShortcut")
+      else { return nil }
       let environment = ShortcutEnvironment(
-        journal: journal, defaults: defaults, publisher: .disabled)
+        journal: journal, defaults: defaults, publisher: .disabled,
+        modeStore: DemoModeStore(applicationSupport: directory, realJournal: journal))
       switch shortcut {
       case "bottle":
         var intent = LogBottleIntent()
