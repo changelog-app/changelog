@@ -310,6 +310,31 @@ class AdmissionTests(unittest.TestCase):
             self.assertEqual(self.delivery([asked, failed], body="Fixes #596", managed=False)[0], [held])
             self.assertEqual(self.delivery([asked, failed], body="Part of #596", closes=(), managed=False)[0], [None])
 
+    def test_bound_design_task_closer_skips_delivery_and_a_demoted_one_comes_back(self):
+        # #661 at 4924c19d (task #660, idea #657): `Delivery: #660: inconclusive` demoted `Fixes #660`; design.gate
+        # then answered design_scope on every wake and the PR kept a build seat (coordinator 2026-12-24).
+        bot = {"id": 41898282}
+        self.issues[660] = {"number": 660, "state": "open", "user": bot, "labels": [{"name": "factory:design"}],
+                            "body": "Designer task.\n\n<!-- factory-design:v1:657 -->"}
+        self.issues[657] = {"number": 657, "state": "open", "user": {"id": 1}, "labels": [{"name": "design:approved"}]}
+        self.issue_comments[657] = [{"id": 6, "user": bot, "created_at": "t", "updated_at": "t",
+                                     "body": "Approved.\n\n<!-- factory-design-approved:v1:657:1:1:c5 -->"}]
+        self.files = [{"filename": "docs/design/erase-addendum.md", "status": "added"}]
+        bind = dict(user=bot, created_at=NOW, updated_at=NOW, body="Designer PR.\n\n<!-- factory-design-pr:v1:660:657 -->")
+        final = dict(user={"login": "kivarsha"}, created_at=NOW, updated_at=NOW,
+                     body="@copilot Finalize.\n\n<!-- factory-design-final:v1:657:1:1:c5 -->")
+        review = [self.verdict("#660: inconclusive"), dict(user=bot, created_at=NOW, updated_at=NOW,
+                                                            body=a.review.PARTIAL_MARK.format(self.head))]
+        body = "Design.\n\n<!-- START COPILOT CODING AGENT SUFFIX -->\n\n- {} #660\n"
+        with patch.dict(os.environ, FACTORY_OWNER_LOGIN="kivarsha"):
+            reasons, posts, patches, _ = self.delivery([bind, final, *review], body=body.format("Part of"),
+                                                       closes=((660, None),))
+            self.assertEqual((reasons, posts, patches), ([None], [], [body.format("Fixes")]))  # Restored, admitted.
+            self.assertEqual({int(m) for m in a.FIXES.findall(self.p["body"])}, {660})  # Closes the task; no seat.
+            # Without the bot's binding, naming the task proves nothing: held, never restored or exempt.
+            reasons, _, patches, _ = self.delivery([final, *review], body=body.format("Fixes"), closes=((660, None),))
+            self.assertEqual((reasons, patches), ([f"design_open:{self.head}:{self.base}"], []))
+
     def test_delivery_acts_on_final_evidence(self):
         # #631/#626 (coordinator 2026-12-23): the critic judged at 09:46Z while the Mac shards (captures) were queued,
         # said partial, and admission demoted and asked Copilot before the evidence existed.

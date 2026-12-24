@@ -180,8 +180,8 @@ def delivery_gate(n, head, p, settled=lambda: EPOCH):
     green completion (judged before the captures existed) → one re-review of this head, same wait. Code may still
     merge (fail-open): unconfirmed closers are demotable on Copilot PRs and held on local ones.
     Returns (held, demotable, waiting)."""
-    prefix = f"{repo.lower()}#"
-    closes = sorted(int(r[len(prefix):]) for r in closing_refs(n) if r.startswith(prefix))
+    prefix, task = f"{repo.lower()}#", design.bound_task(api, p)
+    closes = sorted(int(r[len(prefix):]) for r in closing_refs(n) if r.startswith(prefix) and r != f"{prefix}{task}")
     if not closes:
         return [], [], False
     comments = api(f"issues/{n}/comments?per_page=100", pages=True)
@@ -296,6 +296,16 @@ def demote(n, head, numbers):
         "anything left becomes one follow-up idea after merge."
         f"\n\n<!-- factory-closing-demoted:v1:{head}:{','.join(str(m) for m in numbers)} -->")})
     return True
+
+def restore(n, task):
+    """#661: `demote` turned a bound design task's generated closer into `- Part of #task` before the delivery check
+    skipped design tasks. Put that one suffix line back to `- Fixes #task`; anything else, no edit."""
+    body = api(f"pulls/{n}").get("body") or ""
+    top, _, suffix = body.partition(SUFFIX)
+    lines = suffix.split("\n")
+    if body.count(SUFFIX) == 1 and lines.count(f"- Part of #{task}") == 1:
+        gh("api", "--method", "PATCH", f"repos/{repo}/pulls/{n}", "-f", "body=" + top + SUFFIX + "\n".join(
+            f"- Fixes #{task}" if x == f"- Part of #{task}" else x for x in lines))
 
 BLOCKER = "<!-- factory-admission-blocker:v1:{}:{}:{} -->"
 STUCK = {
@@ -824,6 +834,9 @@ def reconcile(n):
     if verify(refresh_shared, n, head):
         withdrawn(n, q)
         return f"checks_waiting:{head}:{base}"
+    parts = suffix_parts(p.get("body") or "") if managed(p) else set()
+    if parts and (task := verify(design.bound_task, api, p)) in parts:
+        verify(restore, n, task)
     for draft in ([True, False] if p["draft"] else [False]):
         rules = verify(queue_rules)
         checks = verify(required, n)
