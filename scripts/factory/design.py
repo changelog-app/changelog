@@ -4,7 +4,8 @@
 the `designer` model. Each round the designer pushes `docs/design/mockups/<topic>/r<K>/` (HTML, PNGs, round.json) to
 its docs PR; round 1 has 3 variants. Session over → this job posts the round on the idea (no mention) and dispatches
 the factory judge (build-critic workflow, design mode; owner 2026-12-22). Verified pick → receipt, finalize request.
-Owner-only call (new visual direction, reversal), no usable pick → one ask on the idea with `needs:decision`.
+Owner-only call (new visual direction, reversal) → one ask on the idea with `needs:decision`. No usable pick → the
+designer's `recommend` (coordinator 2026-12-24).
 Owner comments on the idea always win: `approved 2` or owner-added `design:approved` → receipt, finalize; anything
 else → relay `@copilot` feedback on the PR, even over a factory pick while the PR is open. Admission holds the PR
 until the finalize request; merge closes the task, the idea unblocks, planner runs.
@@ -311,16 +312,22 @@ def files(repo, pr):
     return api(f"repos/{repo}/pulls/{pr}/files?per_page=100", paginate=True)
 
 
-def latest_round(repo, pr, sha):
-    """(k, folder, manifest text, present paths) of the newest round in the PR, else None."""
-    rows = files(repo, pr)
-    present = {f["filename"] for f in rows if f["status"] != "removed"}
+def round_paths(repo, pr):
+    """(present paths, {k: round.json path}) at the PR's head."""
+    present = {f["filename"] for f in files(repo, pr) if f["status"] != "removed"}
     found = [(m[1], int(m[2]), f) for f in present if (m := MANIFEST.fullmatch(f))]
-    if not found:
-        return None
-    if len({topic for topic, *_ in found}) != 1:
+    if len({topic for topic, *_ in found}) > 1:
         raise Invalid("two_topics")
-    _, k, path = max(found, key=lambda f: f[1])
+    return present, {k: path for _, k, path in found}
+
+
+def latest_round(repo, pr, sha, k=None):
+    """(k, folder, manifest text, present paths) of round k (default: the newest in the PR) at `sha`, else None."""
+    present, paths = round_paths(repo, pr)
+    k = max(paths, default=None) if k is None else k
+    if k not in paths:
+        return None
+    path = paths[k]
     blob = api(f"repos/{repo}/contents/{path}?ref={sha}")
     if blob.get("encoding") != "base64" or blob.get("path") != path:
         raise Invalid("bad_json")
@@ -355,7 +362,7 @@ def owner_approved_label(repo, n, since):
 
 def converse(repo, idea, task, pr, entries, actions):
     """Owner comments after the latest round: approval receipt + finalize, or relay feedback. The owner always wins:
-    feedback after a factory pick (j receipt) on the open PR reopens rounds."""
+    feedback after a factory pick (j or d receipt) on the open PR reopens rounds."""
     n = idea["number"]
     posted = rounds(entries, n)
     if not posted:
@@ -365,7 +372,7 @@ def converse(repo, idea, task, pr, entries, actions):
     floor, sent = max(((int(m[1]), c["created_at"]) for c in comments(repo, pr["number"]) if is_owner(c.get("user") or {})
                        for m in re.finditer(rf"<!-- factory-design-feedback:v1:{n}:([1-9]\d*) -->", c["body"])), default=(0, ""))
     current = done and done[0] == k and APPROVED in labels(idea) and receipts(entries, n)[-1][0] > floor
-    if current and done[2][0] != "j":
+    if current and done[2][0] not in "jd":
         return final(repo, n, pr, done, actions)
     redraw = floor > round_comment["id"] and not marked((c for c in entries if bot(c) and c["id"] > floor), OWNER_ASK.format(n, k))
     first = f"You asked for a change after round {k}, so round {k + 1} comes first.\n\n<!-- factory-design-note:v1:"
@@ -472,8 +479,8 @@ CALLS = {"new direction": "it sets a new visual direction", "reversal": "it reve
 def judge(repo, idea, pr, entries, actions):
     """Factory pick for the newest round unless the owner spoke on it (owner 2026-12-22). Clean pick → receipt and
     finalize, no mention. Judge says new direction or reversal → one ask on the idea, `needs:decision`. A failed or
-    late run, or a pick outside the round → one more run, then the designer's recommendation (coordinator
-    2026-12-24: a failed pick is not the owner's question)."""
+    late run, or a pick outside the round → the designer's recommendation (coordinator 2026-12-24: a failed pick is
+    not the owner's question); a missing or broken one → one ask."""
     n = idea["number"]
     posted = rounds(entries, n)
     if not posted or APPROVED in labels(idea):
@@ -493,26 +500,26 @@ def judge(repo, idea, pr, entries, actions):
         post(repo, n, f"Design round {k} needs your pick: {reason} To choose, {which}; to ask for "
                       f"changes, reply in your own words.\n\n{OWNER_ASK.format(n, k)}")
 
-    latest = asked[-1]["id"]  # Only the newest run's pick or failure counts.
-    found = [p for c in pr_entries if c["id"] > latest and (p := pick(c, sha))]
+    found = [p for c in pr_entries if (p := pick(c, sha))]
     if found:
         cid, variant, call, why = found[-1]
         if call == "no" and variant <= count:
             return finish(repo, idea, pr, k, variant, f"j{cid}", actions, why)
         if call in CALLS:
             return ask(f"{CALLS[call]}. {why}")
-    elif not (marked([c for c in pr_entries if c["id"] > latest], JUDGE_FAILED.format(sha))
-              or now() - stamp(asked[-1]["created_at"]) > JUDGE_WAIT):
+    elif not (any(bot(c) and immutable(c) and c["body"] == JUDGE_FAILED.format(sha) for c in pr_entries)
+              or now() - stamp(asked[0]["created_at"]) > JUDGE_WAIT):
         return
-    if len(asked) < 2:
-        return request(repo, number, sha)
     try:
-        _, folder, raw, present = latest_round(repo, number, sha)
+        _, paths = round_paths(repo, number)
+        if max(paths, default=0) > k:
+            return  # A newer round waits to be posted; it gets its own judge.
+        _, folder, raw, present = latest_round(repo, number, sha, k)
         variant, why = manifest(raw, k, folder, present)["recommend"]
-    except (Invalid, TypeError):  # Round from before round.json carried a recommendation.
+    except (Invalid, TypeError):  # Round gone, or from before round.json carried a recommendation.
         return ask("the factory judge gave no usable pick.")
     finish(repo, idea, pr, k, variant, f"d{round_comment['id']}", actions,
-           f"The judge gave no usable pick twice, so this is the designer's recommendation: {why}")
+           f"The judge gave no usable pick, so this is the designer's recommendation: {why}")
 
 
 def png(repo, path, sha):
@@ -542,7 +549,8 @@ def sheet(variants, images, out, root):
     while h > 100 and (cols * h * width // height + gap * (cols + 1)) * (rows * (h + gap) + caption + gap) > SHEET_PIXELS:
         h -= 20
     w = h * width // height
-    cells = [f'<div style="height:{caption}px">{i}. {html.escape(title)}</div>' for i, (title, _) in enumerate(variants, 1)]
+    cells = [f'<div style="height:{caption}px;overflow:hidden;white-space:nowrap;text-overflow:ellipsis">'
+             f'{i}. {html.escape(title)}</div>' for i, (title, _) in enumerate(variants, 1)]
     for j in range(rows):
         cells += [f'<img src="{paths[j].replace("/", "_")}" style="width:{w}px;height:{h}px;object-fit:contain">'
                   if j < len(paths) else "<div></div>" for _, paths in variants]
@@ -564,8 +572,11 @@ def judge_context(repo, number, head, out, shown, root):
     n = bound[1]
     idea, entries = api(f"repos/{repo}/issues/{n}"), comments(repo, n)
     posted = [r for r in rounds(entries, n) if r[1] == number and r[2] == head]
-    found = latest_round(repo, number, head)
-    if not posted or not found or found[0] != posted[-1][0]:
+    _, paths = round_paths(repo, number)
+    if not posted or max(paths, default=0) != posted[-1][0]:
+        raise ValueError("round not posted at this head")
+    found = latest_round(repo, number, head, posted[-1][0])
+    if not found:
         raise ValueError("round not posted at this head")
     k, folder, raw, present = found
     data = manifest(raw, k, folder, present)
@@ -587,7 +598,8 @@ def judge_context(repo, number, head, out, shown, root):
 
 
 def verify_pick(repo, number, head, comment_id):
-    """Route job: keep a well-formed pick; else delete it and mark the head failed (the design job asks the owner)."""
+    """Route job: keep a well-formed pick; else delete it and mark the head failed (the design job then takes the
+    designer's recommendation)."""
     if re.fullmatch(r"[1-9]\d*", comment_id or ""):
         path = f"repos/{repo}/issues/comments/{comment_id}"
         c = api(path)
@@ -597,7 +609,7 @@ def verify_pick(repo, number, head, comment_id):
             return 0
         run("api", "--method", "DELETE", path)
     post(repo, number, JUDGE_FAILED.format(head))
-    print("Factory judge gave no usable pick; the design job asks the owner.", file=sys.stderr)
+    print("Factory judge gave no usable pick; the design job takes the designer's recommendation.", file=sys.stderr)
     return 1
 
 

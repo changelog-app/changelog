@@ -97,8 +97,8 @@ pick and reason there, and the designer finishes the design.
 
 The idea gets the `needs:decision` label only when the
 idea sets a new visual direction or every variant would undo an approved
-design. If the judge can't pick twice, the factory takes the designer's
-recommended variant and says why. Then reply `approved 2` (just `approved`
+design. If the judge can't pick, the factory takes the designer's recommended
+variant and says why. Then reply `approved 2` (just `approved`
 if the round has one variant) or add the `design:approved` label.
 
 Your reply always wins, as long as the design hasn't merged. Reply `approved

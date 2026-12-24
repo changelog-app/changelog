@@ -498,9 +498,9 @@ Guide: [`docs/design/designer.md`](design/designer.md).
   `Owner: no` → receipt `j<pick id>` on the idea (FYI) + finalize relay.
   `new direction` or `reversal` → one ask (`factory-design-ask:v1`, no
   mention) + `needs:decision`; owner answer drops it. Pick outside the
-  round, failed or 30 min silent → one more run; again → designer's
-  `recommend` from `round.json`, receipt `d<round comment id>` with its
-  reason (coordinator 2026-12-24). Owner feedback after a factory pick, PR open →
+  round, failed or 30 min silent → designer's `recommend` from
+  `round.json`, receipt `d<round comment id>` with its reason (coordinator
+  2026-12-24); missing or broken → one ask. `d` undoes like `j`. Owner feedback after a factory pick, PR open →
   drops `design:approved`, relays, next round judged again.
 - `design-relay` (checkout-free, `factory-assign`, owner PAT): re-reads
   every input, then assigns Copilot (designer model, brief) or posts

@@ -441,35 +441,53 @@ class DesignTests(unittest.TestCase):
                 self.assertEqual(self.reconcile()[0]["source"], f"c{exact['id']}")
                 self.assertEqual(self.hub.labels(10), {d.APPROVED})  # Answered: needs:decision goes.
 
-    def test_failed_judge_runs_twice_then_takes_the_designers_recommendation(self):
+    def test_failed_judge_takes_the_designers_recommendation(self):
         # Coordinator 2026-12-24: a failed pick isn't a question for the owner.
-        def requests():
-            return sum(c["body"] == d.JUDGE.format(SHA) for c in self.hub.comments[12])
-
         for case in ("variant 4", "failed", "timeout"):
             with self.subTest(case=case):
                 self.setUp()
                 round_comment = self.posted()
-                for attempt in (1, 2):
-                    if case == "variant 4":
-                        self.pick(variant=4)
-                    elif case == "failed":
-                        self.hub.comment(12, d.JUDGE_FAILED.format(SHA), user=BOT)
-                    else:
-                        self.assertEqual(self.reconcile(), [])  # Still inside JUDGE_WAIT.
-                        self.assertEqual(requests(), attempt)
-                        self.hub.stamp += 31 * 60
-                    actions = self.reconcile()
-                    if attempt == 1:
-                        self.assertEqual((actions, requests()), ([], 2))  # One more run.
-                self.assertEqual(actions, [{"kind": "final", "pr": 12, "idea": 10, "round": 1, "variant": 1,
-                                            "source": f"d{round_comment['id']}"}])
+                if case == "variant 4":
+                    self.pick(variant=4)
+                elif case == "failed":
+                    self.hub.comment(12, d.JUDGE_FAILED.format(SHA), user=OWNER)  # Pasted by a person: no.
+                    self.assertEqual(self.reconcile(), [])
+                    self.hub.comment(12, d.JUDGE_FAILED.format(SHA), user=BOT)
+                else:
+                    self.assertEqual(self.reconcile(), [])  # Still inside JUDGE_WAIT.
+                    self.hub.stamp += 31 * 60
+                self.assertEqual(self.reconcile(), [{"kind": "final", "pr": 12, "idea": 10, "round": 1, "variant": 1,
+                                                     "source": f"d{round_comment['id']}"}])
+                self.assertEqual(sum(c["body"] == d.JUDGE.format(SHA) for c in self.hub.comments[12]), 1)
                 receipt = self.hub.comments[10][-1]["body"]
-                self.assertIn("The judge gave no usable pick twice, so this is the designer's recommendation: "
+                self.assertIn("The judge gave no usable pick, so this is the designer's recommendation: "
                               "Variant 1 keeps the flat bands.", receipt)
                 self.assertNotIn(d.OWNER_ASK.format(10, 1), "".join(c["body"] for c in self.hub.comments[10]))
                 self.assertEqual(self.hub.labels(10), {d.APPROVED})
                 self.assertEqual(d.approval(self.hub.comments[10], 10), (1, 1, f"d{round_comment['id']}"))
+
+    def test_owner_reply_undoes_a_designer_recommendation(self):
+        self.posted()
+        self.hub.comment(12, d.JUDGE_FAILED.format(SHA), user=BOT)
+        late = []
+        finish = d.finish
+        def racing(*args, **kwargs):  # He replies after the judge read the idea, before the receipt.
+            late.append(self.hub.comment(10, "Make the timer bigger"))
+            return finish(*args, **kwargs)
+        with patch.object(d, "finish", racing):
+            self.assertEqual(self.reconcile()[0]["kind"], "final")
+        self.assertEqual(self.reconcile(), [{"kind": "feedback", "pr": 12, "idea": 10, "round": 1,
+                                             "comments": [late[0]["id"]]}])
+        self.assertEqual(self.hub.labels(10), {d.ITERATING})
+
+    def test_failed_judge_waits_for_a_newer_round_in_the_pr(self):
+        self.posted()
+        self.hub.timelines[12] = self.hub.timelines[12][:1]  # Round 2 pushed; the session is still working.
+        self.hub.add_round(12, 2, manifest(k=2, variants=1), sha="d" * 40)
+        self.hub.comment(12, d.JUDGE_FAILED.format(SHA), user=BOT)
+        self.assertEqual(self.reconcile(), [])  # No receipt, no ask, no fetch of round 2 at round 1's head.
+        self.assertEqual(self.hub.labels(10), {d.ITERATING})
+        self.assertFalse(any("needs your pick" in c["body"] for c in self.hub.comments[10]))
 
     def test_judge_sees_one_round_sheet(self):
         # Run 51500100190: six 920x2000 PNGs, five dropped as oversized; the judge saw one.

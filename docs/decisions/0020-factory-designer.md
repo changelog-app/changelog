@@ -43,8 +43,8 @@ SwiftUI previews need Mac minutes; HTML + headless Chrome runs on Linux.
   `needs:decision`, no mention (24 h reminder, ADR 0014).
 - Amendment 2026-12-24 (owner via coordinator: a failed pick is not his
   question): failed run, no pick in 30 min or a pick outside the round →
-  one more run; then the designer's `recommend` from `round.json` → receipt
-  `d<round comment id>` with its reason (FYI) → finalize.
+  the designer's `recommend` from `round.json` → receipt `d<round comment
+  id>` with its reason (FYI) → finalize; owner reply still wins.
 - Owner always wins. Exact owner comment `approved`, `this is good`,
   `looks good`, `lgtm`, `go` or `ship it`, plus the variant number when a
   round has several, or owner adds `design:approved` → receipt. Any other

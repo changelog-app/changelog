@@ -74,8 +74,7 @@ Every mockup sits in the real app, never a hand-drawn imitation.
      says so). Controller checks it is a green `main` CI run, names it on
      the round and flags newer app screens.
    - `recommend`: your pick of this round's variants and one plain-text
-     reason. Shown on the round; the factory takes it when its judge fails
-     twice.
+     reason. Shown on the round; the factory takes it when its judge fails.
 5. Draft or update `docs/design/<topic>-addendum.md`: approved-design header,
    lettered decisions with a recommendation each, cites to
    [pebble-spec.md](pebble-spec.md). Follow existing addenda
