@@ -484,7 +484,8 @@ Guide: [`docs/design/designer.md`](design/designer.md).
   head SHA, numbered variants, changes; no mention). Round 1 = exactly 3
   variants, later 1–3 (`bad_variants`). Bad manifest → fix code, once per
   head. Owner comments after a round → feedback relay; exact approval
-  (`approved 2`; one variant: `approved`) or owner-labeled `design:approved`
+  (`approved 2`; one variant: `approved`; his chat answers posted for him end in ` (from chat)`, the one suffix every
+  owner-answer reader drops, owner 2026-12-24) or owner-labeled `design:approved`
   → labels, receipt, finalize relay. Ambiguous approval → one note asking
   which. Non-owner comments ignored.
 - Factory judge (owner 2026-12-22): owner silent on the newest round → job
