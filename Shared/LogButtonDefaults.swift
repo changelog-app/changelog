@@ -5,6 +5,8 @@ enum LogButtonDefaults {
   static let key = "quickLogButtons"
   static let shortcutKey = "quickLogShortcutMinutes"
   static let ringKey = "timeRingEnabled"
+  static let bottleMillilitersKey = "quickLogBottleMilliliters"
+  static let bottleOuncesKey = "quickLogBottleOunces"
   static var suite: UserDefaults? {
     qaSuite ?? UserDefaults(suiteName: "group.com.kivarsha.changelog")
   }
@@ -32,10 +34,10 @@ enum LogButtonDefaults {
   static func erase(logButtons: UserDefaults?, shortcuts: UserDefaults) throws {
     guard let logButtons else { throw CocoaError(.fileWriteNoPermission) }
     logButtons.removeObject(forKey: key)
-    shortcuts.removeObject(forKey: shortcutKey)
-    shortcuts.removeObject(forKey: ringKey)
+    let keys = [shortcutKey, ringKey, bottleMillilitersKey, bottleOuncesKey]
+    for key in keys { shortcuts.removeObject(forKey: key) }
     guard logButtons.object(forKey: key) == nil,
-      shortcuts.object(forKey: shortcutKey) == nil, shortcuts.object(forKey: ringKey) == nil
+      keys.allSatisfy({ shortcuts.object(forKey: $0) == nil })
     else { throw CocoaError(.fileWriteUnknown) }
   }
 }

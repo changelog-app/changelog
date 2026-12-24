@@ -7,88 +7,163 @@
     let now: Date
     let light: Bool
 
+    private let composition = UserDefaults.standard.string(forKey: "qaLockComposition")
+    private var idle: CareWidgetContent { .ready(SyntheticWidget.idle.snapshot(now: now)) }
+    private var ink: Color { light ? Color(red: 0.19, green: 0.11, blue: 0.16) : .white }
+    private var well: Color { .white.opacity(light ? 0.24 : 0.10) }
+
     var body: some View {
-      let idle = SyntheticWidget.idle.snapshot(now: now)
-      let running = SyntheticWidget.running.snapshot(now: now)
-      let practice = WidgetSnapshot(
-        practiceRunningFeedStart: running.runningFeedStart, lastFeedStart: running.lastFeedStart,
-        lastDiaper: running.lastDiaper, generatedAt: now)
-      if UserDefaults.standard.bool(forKey: "qaLockEstimate") {
-        VStack(spacing: 12) {
-          estimateRow(.ready(idle), state: "around")
-          estimateRow(.ready(SyntheticWidget.lateEstimate.snapshot(now: now)), state: "late")
-          estimateRow(.empty, state: "none")
-          estimateRow(.ready(running), state: "running")
-          estimateRow(.ready(practice), state: "practice")
-          estimateRow(.unavailable, state: "unavailable")
-        }
-      } else {
-        VStack(spacing: 12) {
-          row(.ready(idle), state: "idle")
-          row(.ready(running), state: "running")
-          row(.ready(practice), state: "practice")
-          row(.unavailable, state: "unavailable")
+      Group {
+        switch composition {
+        case "gallery": frame("gallery") { gallery }
+        case "placed": frame("placed") { placed }
+        default: probe
         }
       }
+      .foregroundStyle(ink)
+      .fontDesign(.rounded)
     }
 
-    private func estimateRow(_ content: CareWidgetContent, state: String) -> some View {
-      HStack(spacing: 8) {
-        estimateFace(content, .accessoryCircular, id: "estimate-circular-\(state)")
-        estimateFace(content, .accessoryInline, id: "estimate-inline-\(state)")
-      }
-    }
-
-    private func estimateFace(
-      _ content: CareWidgetContent, _ family: WidgetFamily, id: String
+    private func frame<Content: View>(
+      _ name: String, @ViewBuilder content: () -> Content
     ) -> some View {
-      wallpaper(NextFeedAccessoryFace(content: content, now: now, family: family), family, id: id)
-    }
-
-    private func row(_ content: CareWidgetContent, state: String) -> some View {
-      VStack(spacing: 4) {
-        HStack(spacing: 8) {
-          face(.feed, content, .accessoryCircular, id: "feed-circular-\(state)")
-          face(.diaper, content, .accessoryCircular, id: "diaper-circular-\(state)")
-        }
-        face(.feed, content, .accessoryInline, id: "feed-inline-\(state)")
-        face(.diaper, content, .accessoryInline, id: "diaper-inline-\(state)")
-      }
-    }
-
-    private func face(
-      _ kind: CareAccessoryFace.Kind, _ content: CareWidgetContent, _ family: WidgetFamily,
-      id: String
-    ) -> some View {
-      wallpaper(
-        CareAccessoryFace(kind: kind, content: content, now: now, family: family), family, id: id)
-    }
-
-    private func wallpaper<Face: View>(
-      _ face: Face, _ family: WidgetFamily, id: String
-    ) -> some View {
-      let circular = family == .accessoryCircular
-      return
-        face
-        .labelStyle(.titleAndIcon)
-        .frame(width: circular ? 72 : 234, height: circular ? 72 : 26)
-        .padding(8)
-        .background {
-          LinearGradient(
-            colors: light
-              ? [
-                Color(red: 0.96, green: 0.89, blue: 0.79),
-                Color(red: 0.74, green: 0.83, blue: 0.88),
-              ]
-              : [
-                Color(red: 0.13, green: 0.17, blue: 0.28),
-                Color(red: 0.27, green: 0.15, blue: 0.24),
-              ],
-            startPoint: .topLeading, endPoint: .bottomTrailing
-          )
-        }
+      content()
+        .frame(width: 402, height: 874, alignment: .top)
+        .background { wallpaper }
         .accessibilityElement(children: .contain)
-        .accessibilityIdentifier("widget-lock-\(id)")
+        .accessibilityIdentifier("widget-lock-\(name)")
+        .ignoresSafeArea()
+    }
+
+    private var wallpaper: some View {
+      let blush = Color(red: 0.94, green: 0.82, blue: 0.82)
+      let peach = Color(red: 0.96, green: 0.74, blue: 0.67)
+      let plum = Color(red: 0.22, green: 0.12, blue: 0.25)
+      let midnight = Color(red: 0.06, green: 0.10, blue: 0.19)
+      return LinearGradient(
+        colors: light ? [blush, peach] : [plum, midnight],
+        startPoint: .topLeading, endPoint: .bottomTrailing)
+    }
+
+    private var placed: some View {
+      let clock = now.formatted(.dateTime.hour().minute()).split(whereSeparator: \.isWhitespace)
+      return VStack(spacing: 0) {
+        Text(now, format: .dateTime.weekday(.wide).month(.wide).day())
+          .font(.system(size: 21, weight: .semibold))
+        Text(clock.first ?? "")
+          .font(.system(size: 126, weight: .bold))
+          .padding(.bottom, 16)
+        HStack(spacing: 24) {
+          careTimes
+          estimate(id: "placed-estimate", content: idle)
+        }
+      }
+      .padding(.top, 86)
+    }
+
+    private var gallery: some View {
+      VStack(spacing: 16) {
+        Text("Changelog").font(.system(size: 24, weight: .bold))
+        HStack(spacing: 8) {
+          tile("Care times") { careTimes }
+          tile(NextFeedAccessoryFace.title) { estimate(id: "gallery-estimate", content: idle) }
+        }
+        VStack(alignment: .leading, spacing: 6) {
+          Text(NextFeedAccessoryFace.title).font(.system(size: 21, weight: .bold))
+          Text(NextFeedAccessoryFace.galleryDescription)
+            .font(.system(size: 15))
+            .foregroundStyle(.secondary)
+          estimate(id: "gallery-detail", content: idle)
+            .scaleEffect(1.45)
+            .frame(maxWidth: .infinity, minHeight: 116)
+        }
+        .padding(18)
+        .background(well, in: RoundedRectangle(cornerRadius: 24))
+        sampleRow {
+          sample("Ahead · xxLarge") {
+            let clock = now - 4 * 3600 - 29 * 60
+            estimate(id: "ahead", content: feed(108, at: clock, interval: 180), at: clock)
+              .dynamicTypeSize(.xxLarge)
+          }
+          sample("Past · 5:25 PM") {
+            estimate(id: "past", content: idle, at: now + 70 * 60)
+          }
+        }
+        sampleRow {
+          sample("Running") { estimate(id: "running", content: running) }
+          sample("No estimate") { estimate(id: "none", content: feed(125)) }
+        }
+        sampleRow {
+          sample("First use") { estimate(id: "first-use", content: .empty) }
+          sample("Over 12 hours") { estimate(id: "old", content: feed(860, interval: 915)) }
+        }
+        sampleRow {
+          sample("Practice journal") { estimate(id: "practice", content: feed(45, practice: true)) }
+          sample("Unreadable snapshot") { estimate(id: "unavailable", content: .unavailable) }
+        }
+      }
+      .padding(.horizontal, 16)
+      .padding(.top, 24)
+    }
+
+    private var probe: some View {
+      VStack(spacing: 8) {
+        estimate(id: "ahead", content: idle)
+        estimate(id: "far", content: feed(10, interval: 180))
+        estimate(id: "none", content: feed(125))
+        estimate(id: "running", content: running)
+        estimate(id: "practice", content: feed(45, practice: true))
+        estimate(id: "unavailable", content: .unavailable)
+      }
+      .padding(8)
+      .background { wallpaper }
+    }
+
+    private var careTimes: some View {
+      CareWidgetFace(
+        content: idle, now: now, family: .accessoryRectangular, palette: light ? .light : .dark
+      )
+      .frame(width: 160, height: 72)
+    }
+
+    private var running: CareWidgetContent { .ready(SyntheticWidget.running.snapshot(now: now)) }
+
+    private func feed(
+      _ age: Int, at clock: Date? = nil, interval: Int = 0, practice: Bool = false
+    ) -> CareWidgetContent {
+      let clock = clock ?? now
+      let event = CareEvent(date: clock - TimeInterval(age * 60), kind: .bottle(amount: nil))
+      return .ready(
+        WidgetSnapshot(
+          summary: Summary(events: [event]), generatedAt: clock, intervalMinutes: interval,
+          practice: practice))
+    }
+
+    private func estimate(
+      id: String, content: CareWidgetContent, at clock: Date? = nil
+    ) -> some View {
+      NextFeedAccessoryFace(content: content, now: clock ?? now)
+        .frame(width: 160, height: 72)
+        .accessibilityElement(children: .contain)
+        .accessibilityIdentifier("widget-lock-estimate-\(id)")
+    }
+
+    private func tile<Face: View>(_ title: String, @ViewBuilder face: () -> Face) -> some View {
+      VStack(spacing: 10) {
+        face().padding(8).background(well, in: RoundedRectangle(cornerRadius: 20))
+        Text(title).font(.system(size: 15, weight: .semibold))
+      }
+    }
+
+    private func sampleRow<Content: View>(@ViewBuilder content: () -> Content) -> some View {
+      HStack(alignment: .top, spacing: 24, content: content)
+    }
+
+    private func sample<Face: View>(_ title: String, @ViewBuilder face: () -> Face) -> some View {
+      VStack(alignment: .leading, spacing: 0) {
+        Text(title).font(.system(size: 13, weight: .semibold)).foregroundStyle(.secondary)
+        face()
+      }
     }
   }
 

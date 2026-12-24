@@ -8,6 +8,7 @@ struct CarePushHandler: WidgetPushHandler {
   }
 
   static func token(_ token: Data, placedKinds: [String]) -> Data? {
-    CareWidgetFile.careKinds.isDisjoint(with: placedKinds) ? nil : token
+    placedKinds.contains(CareWidgetFile.kind) || placedKinds.contains(CareWidgetFile.nextFeedKind)
+      ? token : nil
   }
 }

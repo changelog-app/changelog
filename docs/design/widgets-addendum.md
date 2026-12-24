@@ -192,8 +192,11 @@ The 2 h after now holds the next-feed estimate.
 
 | Family | Layout |
 |---|---|
-| Small | 2 × 2 raised tiles, 62 × 62, radius 18, 8 apart, pinned to the corners: Nursing, Bottle / Wet, Dirty. The glyph (24) sits above the label (`widgetCaption`) |
-| Medium | **Top row,** 26 tall: the Quick log day line (150 × 26) leading, the status trailing. **Then two rows of capsules,** 40 tall, radius 20, 8 apart: Bottle, Wet, Dirty (thirds); Nursing, Pump (halves; the session slots from the pump addendum §2). Leading glyph 20, 8 gap, label `widgetValue` at 15. Hidden log buttons drop out: [quick-log addendum](quick-log-addendum.md) §5.4 |
+| Small | Up to four flat tiles in two columns with 8 pt gaps and 18 pt corners. The glyph (24) sits above the label (`widgetCaption`). |
+| Medium | 26 pt day line and status above 40 pt capsules with 8 pt gaps and 20 pt corners. One row for one or two choices; 2+1, 2+2, or 3+2 for three to five. |
+
+Edit Widget sets slot order and visibility per widget. Empty slots follow Today settings;
+Off removes a slot. See [Quick log widget §A](quick-log-widget-addendum.md#a-which-buttons).
 
 - **Stop:** a running session's button becomes `stopFill` with the session glyph and label in `stopLabel`. Never `stop.fill` (pump addendum §12).
   - Small: the glyph (20) above "Stop" and "12min".
@@ -209,7 +212,7 @@ The 2 h after now holds the next-feed estimate.
 | Button | Intent | Notes |
 |---|---|---|
 | Nursing / Stop | `StartNursingIntent` / `StopNursingIntent` | The default side matches Today's Start. Stop may carry the start ID it was shown for, or resolve the open session itself (Q3) |
-| Bottle | An intent that opens the app on the bottle sheet (`openAppWhenRun`) | Needs an amount; never logs blind. Not `Link`: `systemSmall` doesn't support it |
+| Bottle | `OpenBottleSheetIntent` | Opens the app to enter an amount. Saves only on submission. |
 | Wet / Dirty | `LogDiaperIntent(.wet)` / `(.dirty)` | Mixed stays in the app |
 | Pump / Stop | `StartPumpingIntent` / `StopPumpingIntent` | Stop shows from `runningPumpStart` (Q2) |
 

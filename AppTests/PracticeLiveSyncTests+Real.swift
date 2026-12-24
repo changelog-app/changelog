@@ -5,32 +5,47 @@
   import Testing
 
   extension PracticeLiveSyncTests {
-    @Test func coldRealFetchPublishesOnceWithoutAListener() async throws {
+    @Test func coldRealFetchReprojectsAfterArchiveWithoutAListener() async throws {
       try await SyncPolicy.$realDataOverride.withValue(true) {
         let directory = URL.cachesDirectory.appending(path: UUID().uuidString)
         defer { try? FileManager.default.removeItem(at: directory) }
         let probe = ListenerProbe()
         probe.rows = [try remoteDiaper()]
-        let live = PracticeLiveSync { _, _ in probe }
+        var timerEvents: [[UUID]] = []
+        let live = PracticeLiveSync(
+          reconcileTimers: { events, _, _ in timerEvents.append(events.map(\.id)) },
+          makeTransport: { _, _ in probe })
         let flow = makeFlow(live, directory: directory, user: UUID())
         let journal = try flow.selectedJournal()
         let scope = try flow.scope()
         let record = CaregiverMembershipRecord(logID: UUID(), joinID: UUID(), completed: true)
         let member = flow.binding(scope, record)
-        try await journal.finishJoin(
-          logID: member.log, joinID: member.join, choice: .add, summary: journal.joinSummary(),
-          lines: [], scope: member.scope)
-        try scope.file.write(record)
+        try await journal.append(CareEvent(kind: .pumpStart))
+        try await journal.append(CareEvent(kind: .diaper(.wet)))
         let snapshots = Mutex<[WidgetSnapshot]>([])
         let publisher = SnapshotPublisher(
           write: { snapshot in snapshots.withLock { $0.append(snapshot) } }, reload: {})
         let store = QuickLogStore(journal: journal, publisher: publisher)
         live.store = store
+        await store.refresh()
+        await publisher.finishPublication()
+        try #require(store.events.count == 2 && store.summary?.openPump != nil)
+        snapshots.withLock { $0.removeAll() }
+        try await journal.finishJoin(
+          logID: member.log, joinID: member.join, choice: .archive, summary: journal.joinSummary(),
+          lines: [], scope: member.scope)
+        try scope.file.write(record)
         try await flow.restoreForPush()
         #expect(await live.fetch(flow: flow) == .newData)
         #expect(await live.fetch(flow: flow) == .noData)
-        #expect(store.summary?.lastDiaper?.id == probe.rows.first?.cursor.id)
-        #expect(snapshots.withLock { $0.map(\.lastDiaperKind) } == [.dirty])
+        let remoteID = try #require(probe.rows.first?.cursor.id)
+        #expect(store.entries.map(\.id) == [remoteID])
+        #expect(store.summary?.openPump == nil)
+        let writes = snapshots.withLock { $0 }
+        #expect(writes.count == 1)
+        let snapshot = try #require(writes.first)
+        #expect(snapshot.lastDiaperKind == .dirty && snapshot.runningPumpStart == nil)
+        #expect(timerEvents == [[remoteID]])
         #expect(probe.callbacks == nil)
         await live.stop()
       }
@@ -108,6 +123,10 @@
       let bottle = try #require(store.events.last)
       #expect(bottle.id != local.id && bottle.by == member.join)
       try await wait { store.syncStatus(for: bottle.id) == .synced }
+      try await QuickLogIntent(action: .dirty).save(env: env) { .real }
+      let diaper = try #require(store.events.last)
+      #expect(diaper.kind == .diaper(.dirty) && diaper.by == member.join)
+      try await wait { store.syncStatus(for: diaper.id) == .synced }
     }
   }
 #endif

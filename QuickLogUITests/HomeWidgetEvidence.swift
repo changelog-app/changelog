@@ -155,56 +155,35 @@ extension XCTestCase {
     ]
   }
 
-  func lockWidgetArguments(mode: String, estimate: Bool = false) -> [String] {
-    widgetFaceArguments("idle", mode: mode)
-      + ["-qaLockWidgets", "YES", "-qaLockEstimate", estimate ? "YES" : "NO"]
+  func lockWidgetArguments(mode: String, composition: String = "probe") -> [String] {
+    [
+      "-syntheticJournal", "-syntheticWidget", "idle", "-qaWidgetAppearance", mode,
+      "-qaNow", "2025-12-14T16:15", "-qaLockWidgets", "YES", "-qaLockComposition", composition,
+    ]
   }
 
-  enum LockWidgetKind: String, CaseIterable {
-    case feed, diaper, estimate
+  enum LockEstimateFixture: String, CaseIterable {
+    case ahead, far, none, running, practice, unavailable
 
-    var states: [String] {
-      switch self {
-      case .estimate: ["around", "late", "none", "running", "practice", "unavailable"]
-      case .feed, .diaper: ["idle", "running", "practice", "unavailable"]
-      }
-    }
-    var captureStates: [String] {
-      self == .estimate ? ["around", "none"] : ["idle", "running"]
-    }
-    var tourStep: String {
-      self == .estimate ? "widget-lock-next-feed" : "widget-lock-last-\(rawValue)"
+    static func faceID(_ state: String) -> String {
+      "widget-lock-estimate-\(state)"
     }
 
-    func faceID(family: String, state: String) -> String {
-      "widget-lock-\(rawValue)-\(family)-\(state)"
-    }
-
-    func spokenLabel(state: String) -> String {
-      let label: String
-      switch self {
-      case .estimate:
-        switch state {
-        case "around": return "Next feed estimate: around 3:36 PM."
-        case "late": return "Next feed estimate: around 5:31 PM."
-        case "running": return "Feed in progress, 12 minutes."
-        case "practice": return "Practice. No next feed estimate."
-        case "unavailable": return "Next feed estimate, Unavailable."
-        default: return "No next feed estimate."
+    var spokenLabel: String {
+      let state =
+        switch self {
+        case .ahead: "Last feed 2 hours 5 minutes ago. Estimated feed at 5:10 PM."
+        case .far: "Last feed 10 minutes ago. Estimated feed at 7:05 PM."
+        case .none: "Last feed 2 hours 5 minutes ago. No estimate."
+        case .running: "Feed in progress, 12 minutes. No estimate."
+        case .practice: "Last feed 45 minutes ago. Practice."
+        case .unavailable: "Unavailable."
         }
-      case .feed:
-        if state == "unavailable" { return "Last feed, Unavailable." }
-        label =
-          state == "idle" ? "Last feed, 2 hours 5 minutes ago." : "Feed in progress, 12 minutes."
-      case .diaper:
-        if state == "unavailable" { return "Last diaper, Unavailable." }
-        label = "Last diaper, 45 minutes ago."
-      }
-      return state == "practice" ? "Practice. \(label)" : label
+      return "Next feed estimate. \(state)"
     }
 
     @MainActor
-    func spokenLabels(in face: XCUIElement) -> [String] {
+    static func spokenLabels(in face: XCUIElement) -> [String] {
       face.descendants(matching: .any).allElementsBoundByIndex.map(\.label).filter { !$0.isEmpty }
         .map { $0.split(whereSeparator: \.isWhitespace).joined(separator: " ") }
     }
@@ -212,8 +191,26 @@ extension XCTestCase {
 
   enum QuickLogFixture: String, CaseIterable {
     case idle, running, both, practice, unavailable
+    case two, four
+
+    var slots: String? {
+      switch self {
+      case .two: "wet,off,bottle,off,off"
+      case .four: "pump,dirty,nursing,bottle,off"
+      default: nil
+      }
+    }
+
+    @MainActor func observedButtons(in face: XCUIElement) -> [String] {
+      let labels = face.buttons.allElementsBoundByIndex.map(\.label)
+      return slots == nil ? labels.sorted() : labels
+    }
 
     func buttons(for size: HomeSize) -> [String] {
+      if self == .two { return ["Log wet diaper", "Log bottle"] }
+      if self == .four {
+        return ["Start pumping", "Log dirty diaper", "Start nursing", "Log bottle"]
+      }
       if self == .practice || self == .unavailable {
         var titles = ["Nursing", "Bottle", "Wet", "Dirty"]
         if size == .medium { titles.append("Pump") }
@@ -234,7 +231,9 @@ extension XCTestCase {
   }
 
   func quickLogFaceArguments(_ fixture: QuickLogFixture, mode: String) -> [String] {
-    widgetFaceArguments(fixture.rawValue, mode: mode) + ["-qaQuickLogWidget", "YES"]
+    let state = fixture.slots == nil ? fixture.rawValue : QuickLogFixture.idle.rawValue
+    return widgetFaceArguments(state, mode: mode) + ["-qaQuickLogWidget", "YES"]
+      + (fixture.slots.map { ["-qaQuickLogSlots", $0] } ?? [])
   }
 
   enum HomeSize: String, CaseIterable {
@@ -254,7 +253,9 @@ extension XCTestCase {
     _ = XCTWaiter.wait(for: [XCTestExpectation(description: "redraw")], timeout: 2)
   }
 
-  func addHomeWidget(_ size: HomeSize, on springboard: XCUIApplication) throws {
+  func addHomeWidget(
+    _ size: HomeSize, on springboard: XCUIApplication, quickLog: Bool = false
+  ) throws {
     springboard.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.86))
       .press(forDuration: 1.5)
     let done = label("Done", on: springboard)
@@ -272,9 +273,18 @@ extension XCTestCase {
     try requireVisible(add, "widget size chooser", on: springboard, family: size.rawValue)
     let right = springboard.coordinate(withNormalizedOffset: CGVector(dx: 0.8, dy: 0.5))
     let left = springboard.coordinate(withNormalizedOffset: CGVector(dx: 0.2, dy: 0.5))
-    for _ in 0..<size.galleryPage {
+    let title = label("Quick log", on: springboard)
+    let pages = quickLog ? 5 : size.galleryPage
+    for _ in 0..<pages where !quickLog || !title.isHittable {
       right.press(forDuration: 0.05, thenDragTo: left)
       settle()
+    }
+    if quickLog {
+      try requireVisible(title, "Quick log gallery", on: springboard, family: size.rawValue)
+      if size == .medium {
+        right.press(forDuration: 0.05, thenDragTo: left)
+        settle()
+      }
     }
     try tap("Add Widget", on: springboard, family: "home")
     try tap("Done", on: springboard, family: "home")

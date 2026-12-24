@@ -437,15 +437,18 @@ class QuickLogScreenshotExportTests(unittest.TestCase):
     shots += ["widget-face-small-redacted-light"]
     shots += [f"widget-face-lock-{state}-{mode}"
               for state in ("idle", "running", "practice") for mode in ("light", "dark")]
-    shots += [f"widget-face-lock-{kind}-{family}-{state}-{mode}" for kind in ("feed", "diaper")
-              for family in ("circular", "inline") for state in ("idle", "running") for mode in ("light", "dark")]
-    shots += ["widget-face-lock-feed-inline-idle-ax5"]
-    shots += [f"widget-face-lock-estimate-{family}-{state}-{mode}"
-              for family in ("circular", "inline") for state in ("around", "no-estimate") for mode in ("light", "dark")]
-    shots += [f"widget-care-times-{state}-{mode}"
-              for state in ("short", "long") for mode in ("light", "dark")]
+    lock_compositions = [
+        "widget-face-lock-gallery-light", "widget-face-lock-gallery-dark",
+        "widget-face-lock-placed-light", "widget-face-lock-placed-dark", "widget-face-lock-placed-ax5",
+    ]
+    shots += lock_compositions
+    care_times_boards = [f"widget-care-times-{state}-{mode}"
+                         for state in ("short", "long") for mode in ("light", "dark")]
+    shots += care_times_boards
     shots += [f"widget-quick-log-{size}-{state}-{mode}" for size in ("small", "medium")
-              for state in ("idle", "running", "both") for mode in ("light", "dark")]
+              for state in ("idle", "running", "both", "two", "four") for mode in ("light", "dark")]
+    shots += [f"widget-quick-log-{kind}-{mode}" for kind in ("edit", "board")
+              for mode in ("light", "dark")]
     shots += [f"{screen}-{mode}-practice" for screen in ("quick-log", "timeline")
               for mode in ("light", "dark", "ax")]
 
@@ -468,7 +471,7 @@ class QuickLogScreenshotExportTests(unittest.TestCase):
             mode = self.registry[name]
             return {"dark": "-QuickLogDark", "dark-ax": "-QuickLogDarkAX"}.get(
                 mode, "-QuickLogContrast" if mode.startswith("contrast-") else "-QuickLog")
-        if name.startswith("widget-care-times-") or re.fullmatch(r"widget-face-lock-(feed|diaper|estimate)-.+", name):
+        if name in self.lock_compositions or name in self.care_times_boards:
             return "-WidgetFaces"
         if name.startswith("widget-"):
             return "-Widget"
@@ -665,8 +668,7 @@ esac
         result, exported = self.export([*self.shots], **pr)  # Other areas' and warm-up captures are ignored.
         self.assertEqual((result.returncode, exported), (0, sorted(f"{name}.png" for name in mine + today + widgets)))
         for missing in ("settings-dark", "account-ax-signin", "backup-light-restore", today[0], widgets[0],
-                        "widget-face-lock-diaper-inline-running-dark", "widget-face-lock-feed-inline-idle-ax5",
-                        "widget-care-times-long-dark", "widget-care-times-short-light"):
+                        *self.lock_compositions, *self.care_times_boards):
             with self.subTest(missing=missing):
                 result, _ = self.export([n for n in mine + today + widgets if n != missing], **pr)
                 self.assertNotEqual(result.returncode, 0)

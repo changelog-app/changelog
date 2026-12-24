@@ -45,7 +45,7 @@ Settings stays a sheet opened by Today's gear: inline title "Settings", Done (`s
 |---|---|---|
 | ACCOUNT AND SHARING | Account, Caregivers, Sync practice entries (Sync with caregivers at launch) | none |
 | NEXT FEED ESTIMATE (`settingsEstimate`) | Show next feed estimate; Feed interval (only while on) | Only while Feed interval is Automatic |
-| CUSTOMIZE | Log buttons, Time shortcuts, [Live Activity](live-activity-addendum.md#a-settings) | none |
+| CUSTOMIZE | Log buttons, Time shortcuts, Bottle amount shortcuts, [Live Activity](live-activity-addendum.md#a-settings) | none |
 | UNITS | Bottle volume, Growth units | none |
 | DATA | Export backup; Restore backup and Import from Huckleberry (only while sync is off); Erase this iPhone | Erase busy and result text, when present |
 | ABOUT | Version, Account, Sync, Last backup (when known), Copy diagnostics | "Diagnostics copied." after copying |
@@ -138,6 +138,7 @@ A raised capsule, height 44 (`pillHeight`), padding 16 leading, 12 trailing, `pi
 | Feed interval | `feedInterval` | Value menu | Automatic, 2 h, 2 h 30 min, 3 h, 3 h 30 min, 4 h | Default Automatic (#453). Shown only while the estimate is on. Footnote only while Automatic |
 | Log buttons | `settingsLogButtons` (new) | Disclosure | Shown buttons in order: "Bottle, Diaper, Nursing, Pump" | Section 7 |
 | Time shortcuts | `settingsTimeShortcuts` (new) | Disclosure | "5, 15, 30 min ago. Ring on." / "Ring off." | Section 8 |
+| Bottle amount shortcuts | `settingsBottleShortcuts` | Disclosure | “Based on last bottle” or three amounts in the active unit | [Bottle amount shortcuts](bottle-step-addendum.md) |
 | Live Activity | `liveActivityEnabled` | Switch | On by default. No subtitle | Off ends activities on this device, not the timers |
 | Bottle volume | `bottleVolumeUnit` | Two-option toggle | mL, fl oz | Unchanged key |
 | Growth units | `growthUnits` | Two-option toggle | kg, cm; lb, in | Unchanged key |
@@ -180,7 +181,7 @@ Pushed from Customize. Inline title "Log buttons", system back button. Mockups: 
 
 Rules:
 - At least one button stays shown. Disable the last shown button's switch.
-- Erase this iPhone resets Log buttons and Time shortcuts to defaults.
+- Erase this iPhone resets Log buttons, Time shortcuts and Bottle amount shortcuts to defaults.
 - A running session always shows its Stop in its slot, even if its button is hidden (pump addendum §2).
 - Reorder: drag the handle. Implementer's call between `List` with `.onMove` and a custom drag; keep the Pebble rows.
 - Today's grid: slots are pairs in the user's order. A hidden button's row partner spans its row; two or fewer shown sit in one row ([quick-log addendum](quick-log-addendum.md) §5.1, owner D9).
@@ -195,6 +196,7 @@ Pushed from Customize. Inline title "Time shortcuts", system back button. Mockup
 3. **LONG-PRESS:** one row: chip `circle.dashed`, title "Time ring", subtitle "Hold a log button to pick a time", switch (`timeRingEnabled`), default on.
 
 These values feed the radial time ring only ([quick-log addendum](quick-log-addendum.md) §3.2, D14). Log sheets use the WHEN stepper with a fixed 5 min step (§4.1 there). While Time ring is off, the SHORTCUTS rows are disabled (opacity 0.42) and keep their values.
+Pick a preset or choose “Custom…” to enter a distinct whole number from 1 through 120.
 
 Menu values: 1, 2, 5, 10, 15, 20, 30, 45 min, 1 h, 1 h 30 min, 2 h. No duplicates: a value already used by another shortcut is disabled in the menu. After a change, re-sort shortest first.
 
@@ -276,6 +278,7 @@ Test at AX5 on the smallest supported iPhone.
 | `settingsLogButtons`, `settingsTimeShortcuts` | Customize rows | New |
 | `logButtonBottle`, `logButtonDiaper`, `logButtonNursing`, `logButtonPump` | Log buttons page rows | New |
 | `timeShortcut1`, `timeShortcut2`, `timeShortcut3`, `timeRingEnabled` | Time shortcuts page | New |
+| `settingsBottleShortcuts`, `bottleShortcut1` … `bottleShortcut3`, `saveBottleShortcuts` | Bottle amount shortcuts row and editor | New |
 
 ### Other settings
 

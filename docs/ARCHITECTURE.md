@@ -52,7 +52,7 @@ flowchart LR
 
 | App view | Responsibility |
 |---|---|
-| `App/SettingsView.swift` | Pebble Settings sheet on Today. Customize stores time shortcuts in local defaults and log button order and visibility in App Group defaults for the Quick log widget. Neither is in the journal backup or `WidgetSnapshot`. About shows version, sync status when available, last backup shared and local-only diagnostics. |
+| `App/SettingsView.swift` | Pebble Settings sheet on Today. Customize stores time and per-unit Bottle amount shortcuts in local defaults. Log button order and visibility use App Group defaults for the Quick log widget. None enter journal backups or `WidgetSnapshot`. About shows version, sync status when available, last backup shared and local-only diagnostics. |
 
 App records bottles with optional milk type, nursing and pumping timers,
 side switches, past feeds and pumps, pump amounts, diapers, measurements, notes and corrections.
@@ -231,14 +231,14 @@ Check medium and large with the estimate on, off and during nursing. Only the id
 enabled state with a feed shows an estimated clock time. Beyond two hours ahead,
 the estimate stays in the footer without a marker. Check bottle units and today's
 totals on large. Tap each size to open Today. Verify VoiceOver reads one line summary.
-The Lock Screen starts without a Changelog widget. Add **Last feed**, **Last diaper**,
-and **Next feed estimate** above the clock (inline) and below it (circular).
-Add **Care times** below the clock.
+The Lock Screen starts without a Changelog widget. Add the rectangular **Care times**
+and **Next feed estimate** widgets below the clock.
 Check the glyphs, times, and Care times day line on light and dark wallpapers,
-while locked and before Face ID.
+while locked, before Face ID, and with Always On enabled. Update from a build
+with circular and inline widgets placed: both disappear, and Care times stays.
 Care times shares `CareTimesRow` across Home and rectangular Lock Screen.
 Check both glyphs stay fixed and VoiceOver reads full minutes when visible times show hours only.
-Start nursing. Last feed and Next feed estimate show elapsed minutes. Last diaper keeps aging.
+Start nursing. The feed rows show elapsed minutes. The diaper time in Care times keeps aging.
 Stop nursing and check that the estimate returns. Turn the estimate off and check “No estimate”.
 No “Updated” line. Tap each widget to open Today.
 Turn off Lock Screen Widgets under Allow Access When Locked and check for placeholders.
@@ -251,9 +251,8 @@ snapshot may appear. A pump must not trigger a widget push or appear as a feed.
 
 PR CI shard `ci-ios-screens` first runs `WidgetScreenshotTests/testLockWidgetFaces`:
 in-app Lock Screen faces on synthetic wallpapers, one VoiceOver label each, every mismatch
-in one failure. It exports 16 `widget-face-lock-{feed,diaper}-{circular,inline}-{idle,running}-{light,dark}.png`
-and eight `widget-face-lock-estimate-{circular,inline}-{around,no-estimate}-{light,dark}.png`
-(throughput review 2026-12-21 item 1: #509 hit it 53–61 min in, after placement).
+in one failure. It exports `widget-face-lock-{gallery,placed}-{light,dark}.png`
+and `widget-face-lock-placed-ax5.png`.
 Own QATour journal, no SpringBoard; retried like area tests (fresh-simulator first launch, #214).
 SwiftUI still exposes leaf texts and images to XCUITest under a face's ignored children:
 hide each leaf, not just the container. It then runs `WidgetScreenshotTests/testSyntheticWidgets`
@@ -275,8 +274,14 @@ The same artifact includes `widget-care-times-{short,long}-{light,dark}.png`.
 Each synthetic board shows all four Care times families.
 Check `widget-face-small-redacted-light.png`
 for hidden Home Screen care data.
-Quick log adds 12 fixed-clock captures:
-`widget-quick-log-{small,medium}-{idle,running,both}-{light,dark}.png`.
+Quick log uses one `AppIntentConfiguration`, with four slots on small and five on medium.
+Keep the existing widget kind. WidgetKit stores slots per widget. Core resolves them against
+the current Today settings and keeps running timers reachable. The snapshot format is unchanged.
+Quick log adds 20 fixed-clock captures:
+`widget-quick-log-{small,medium}-{idle,running,both,two,four}-{light,dark}.png`.
+SpringBoard evidence pairs both native editors in `widget-quick-log-edit-{light,dark}.png`
+and both configured widget sizes in `widget-quick-log-board-{light,dark}.png`.
+On device, check VoiceOver and that an installed widget survives upgrade.
 On device, start both timers. Stop each separately. Check both widgets refresh.
 Try Bottle from a cold launch and from Timeline. Cancel and check no entry appeared.
 Verify locked StandBy logging after first unlock and redaction of elapsed time.
@@ -597,7 +602,8 @@ none for device-check ideas, merges from 2026-12-23 09:00Z) and notes it on #N, 
 the rest ships without reassigning #N (ADR 0013). Its planner input (`canary.planner_output`) adds #N's context as
 data, from unedited github-actions comments only: criteria as planned (`factory-input:v2` hash, else UNVERIFIED),
 newest plan, decision receipts, and the factory review of the PR's merged head; missing, cut or unreadable parts are
-named (#643, #644).
+named (#643, #644). `Part of` a follow-up continues its original idea: new follow-up and note there, same ≤2 cap per
+original idea (chain stops), spent follow-up closed not planned with a note; context walks to the original (#645 on #644).
 `FACTORY_MAX_IN_FLIGHT` (default 3) caps live Copilot PRs plus pending
 assignments; closed, parked, shelved, halted, rejected or blocked work and issues
 with an open native `blocked by` dependency hold no slot. Issue with prior
@@ -896,8 +902,9 @@ XcodeGen pin, `testflight-upload.sh`) → `testflight` skips: same binary as the
 Missing or zero `before`, a non-ahead compare, ≥300 files, an API error or no output → upload. A `ci.yml`-only toolchain
 change uploads with the next app merge.
 Latest wins (owner 2026-12-22: "by the time we get [a Mac], we should just upload the latest change"): the job that gets
-a Mac runs `ci_paths.py latest` first. Newest main push run ahead of its SHA with `proof` tested + an APP change since
-its first parent → checkout and build that commit (invariant: only the pinned `target` step may name the ref). A
+a Mac runs `ci_paths.py latest` first. Newest main push run ahead of its SHA with `proof` tested + an APP change over
+its whole push (from the next older main push run's head, as its own job's `BEFORE_SHA`; none → counts as APP; one
+push can bundle an app merge under a docs merge) → checkout and build that commit (invariant: only the pinned `target` step may name the ref). A
 successful upload ends with step `TestFlight uploaded <sha>`; a later job whose pick already has one exits green in
 `testflight-upload.sh` after the settings check ("Superseded by TestFlight build N"). Non-app pushes never become
 the pick. API error or empty pick → this run's SHA, upload. Build number = this run's number; uploads stay serialized

@@ -21,6 +21,8 @@ from scripts.factory.planner import admitted_issue, form_requires_decision, revi
 COPILOT = 198982749
 BOT = 41898282
 FIXES = re.compile(r"(?im)^\s*(?:- )?(?:fix(?:es|ed)?|clos(?:e|es|ed)|resolv(?:e|es|ed)) +#([1-9]\d*)[. \t]*$")
+# Admission's demotion (#624, #635) rewrites only these generated lines and unlinks the issue: the PR keeps its seat.
+SUFFIX, PART = "<!-- START COPILOT CODING AGENT SUFFIX -->", re.compile(r"(?m)^- Part of #([1-9]\d*)$")
 STOP = {"factory:halt", "factory:parked", "factory:rejected", "factory:blocked", "blocked", "shelved"}
 UNBLOCKER = "factory:unblocker"
 # Owner 2026-12-21 (ADR 0020): no build while the design is open. Design tasks (bot issue + its Copilot PR) take no
@@ -184,6 +186,24 @@ def waiting(issue):
     return ((issue.get("issue_dependencies_summary") or {}).get("blocked_by") or 0) > 0
 
 
+def demoted(body):
+    parts = (body or "").split(SUFFIX)
+    return {int(m) for m in PART.findall(parts[1])} if len(parts) == 2 else set()
+
+
+def partial(read, number, since):
+    """A merged Copilot PR created after the assignment left `Part of #number` in its generated suffix: nothing works
+    on #number now; a follow-up idea holds its own seat (coordinator 2026-12-23: #524 after #612, #596 after #613)."""
+    for event in read(f"issues/{number}/timeline?per_page=100"):
+        pull = (event.get("source") or {}).get("issue") or {}
+        if (event.get("event") == "cross-referenced" and (pull.get("pull_request") or {}).get("merged_at")
+                and (pull.get("repository") or {}).get("full_name") == read.repo
+                and pull.get("created_at", "") >= since and number in demoted(pull.get("body"))
+                and any(a.get("id") == COPILOT for a in pull.get("assignees") or [])):
+            return True
+    return False
+
+
 def occupied(issues, pulls, launches, read):
     """Count active PRs plus reservations not yet replaced by a Copilot PR."""
     seats = {}
@@ -206,6 +226,9 @@ def occupied(issues, pulls, launches, read):
             matches = FIXES.findall(p["body"] or "")
             if len(matches) == 1:
                 closing.setdefault(int(matches[0]), []).append((p["number"], p["created_at"]))
+            # A demoted closer keeps one seat for the PR and its idea (#605 on #573, #645 on #644).
+            for number in demoted(p["body"]) - {int(m) for m in matches}:
+                closing.setdefault(number, []).append((p["number"], p["created_at"]))
     for i in issues:
         if ("pull_request" in i or labels(i) & STOP or waiting(i) or not any(a["id"] == COPILOT for a in i["assignees"])):
             continue
@@ -230,6 +253,7 @@ def occupied(issues, pulls, launches, read):
                     finished = True
         finished |= bool(linked & stopped)
         linked -= stopped
+        finished = finished or bool(since and not linked and partial(read, i["number"], since))
         if finished and not linked:
             continue
         seat = next(iter(linked)) if len(linked) == 1 else i["number"]

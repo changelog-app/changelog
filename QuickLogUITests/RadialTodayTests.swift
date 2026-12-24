@@ -6,12 +6,14 @@ extension QuickLogScreenshotTests {
   func testRadialQuickLogLight() throws {
     try exerciseRadialNursing(.light)
     try captureRadialRings(.light)
+    try captureBottleHistory(.light)
   }
 
   @MainActor
   func testRadialQuickLogDark() throws {
     try exerciseRadialNursing(.dark)
     try captureRadialRings(.dark)
+    try captureBottleHistory(.dark)
   }
 
   @MainActor
@@ -27,7 +29,7 @@ extension QuickLogScreenshotTests {
     XCTAssertTrue(app.staticTexts["No entries yet."].waitForExistence(timeout: Self.busyTimeout))
     tapWhenEnabled(app.tabBars.buttons["Today"])
 
-    dragRadial(bottle, in: app, radius: 120, degrees: -19)
+    dragRadial(bottle, in: app, radius: 120)
     XCTAssertTrue(banner.waitForExistence(timeout: Self.busyTimeout))
     XCTAssertTrue(banner.label.hasPrefix("Bottle saved"))
     let detail = NSPredicate(format: "label BEGINSWITH %@", "90 mL at 11:45")
@@ -97,7 +99,7 @@ extension QuickLogScreenshotTests {
 
   @MainActor
   private func launchRadialFixture(
-    _ palette: Palette, clock: Bool, preview: Bool = false
+    _ palette: Palette, clock: Bool, preview: Bool = false, historyPreview: Bool = false
   ) throws -> XCUIApplication {
     try launchOnFreshSimulator(
       palette,
@@ -105,7 +107,36 @@ extension QuickLogScreenshotTests {
         "-qaJournal", UUID().uuidString, "-qaCustomizeSuite", UUID().uuidString,
         "-AppleLanguages", "(en)", "-AppleLocale", "en_US", "-bottleVolumeUnit", "milliliters",
       ] + (clock ? ["-qaNow", "2026-12-15T12:00", "-qaRadialClock", "YES"] : [])
-        + (preview ? ["-qaRadialPreview", "YES", "-qaTestDynamicType", "YES"] : []))
+        + (preview ? ["-qaRadialPreview", "YES", "-qaTestDynamicType", "YES"] : [])
+        + (historyPreview ? ["-qaBottleHistoryPreview", "YES"] : []))
+  }
+
+  @MainActor
+  private func captureBottleHistory(_ palette: Palette) throws {
+    let app = try launchRadialFixture(palette, clock: true, preview: true, historyPreview: true)
+    let bottle = app.buttons["logBottle"]
+    tapWhenEnabled(bottle)
+    tapWhenEnabled(app.buttons["Formula"])
+    tapWhenEnabled(app.buttons["amountChip120"])
+    tapWhenEnabled(app.buttons["saveBottle"])
+    XCTAssertTrue(app.buttons["saveBottle"].waitForNonExistence(timeout: Self.busyTimeout))
+    let banner = app.staticTexts["radialSavedBanner"]
+    XCTAssertTrue(banner.waitForNonExistence(timeout: Self.busyTimeout))
+
+    dragRadial(bottle, in: app, radius: 16)
+    let readout = element("radialReadout", in: app)
+    XCTAssertTrue(readout.waitForExistence(timeout: Self.busyTimeout))
+    XCTAssertTrue(readout.label.contains("120 mL"))
+    let shot = XCTAttachment(screenshot: app.screenshot())
+    shot.name = "radial-bottle-history-\(palette.rawValue)"
+    shot.lifetime = .keepAlways
+    add(shot)
+    XCTAssertFalse(banner.exists)
+    tapWhenEnabled(app.tabBars.buttons["Timeline"])
+    let rows = app.buttons.matching(identifier: "timelineRow")
+      .matching(NSPredicate(format: "label BEGINSWITH %@", "Bottle"))
+    XCTAssertTrue(rows.firstMatch.waitForExistence(timeout: Self.busyTimeout))
+    XCTAssertEqual(rows.count, 1)
   }
 
   @MainActor
