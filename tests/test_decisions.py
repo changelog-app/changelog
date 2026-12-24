@@ -180,7 +180,10 @@ class DecisionTests(unittest.TestCase):
     def test_answer_words_parse_case_insensitively(self):
         for text, expected in (("b", "B"), (" OK ", "recommendation"), ("Yes", "recommendation"), ("👎", "hold"),
                                ("e", "E"), ("?", "question"), ("B.", "B"), ("A please", "custom"), ("f", "custom"),
-                               ("#228 A", "custom"), ("", None), ("  ", None)):
+                               ("#228 A", "custom"), ("", None), ("  ", None),
+                               # Owner 2026-12-24: his chat answer, posted for him. This one suffix, once, exactly.
+                               ("B (from chat)", "B"), ("ok (from chat)\n", "recommendation"), ("B (From chat)", "custom"),
+                               ("B(from chat)", "custom"), ("B (from chat) (from chat)", "custom"), ("B (from email)", "custom")):
             self.assertEqual(d.parse_answer(text), expected, text)
 
     def test_hub_era_receipt_migrates_without_rewrites_and_unparks_only_a_decision_park(self):

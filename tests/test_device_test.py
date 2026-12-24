@@ -180,6 +180,7 @@ class DeviceTestTests(unittest.TestCase):
     def test_results_stay_out_of_decision_replies_and_parse_strictly(self):
         self.assertEqual(d.reply("pass 12"), ("PASS", 12, ""))
         self.assertEqual(d.reply("FAIL 12: step 1\nmore"), ("FAIL", 12, "step 1"))
+        self.assertEqual(d.reply("PASS 12 (from chat)"), ("PASS", 12, ""))
         for text in ("PASS 12 but step 3 failed", "PASS", "👍", "Looks fine, PASS 12"):
             self.assertIsNone(d.reply(text), text)
         card = {"created_at": at(1)}
