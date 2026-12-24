@@ -31,7 +31,8 @@ extension XCTestCase {
   }
 
   enum LockEstimateFixture: String, CaseIterable {
-    case ahead, far, none, running, practice, unavailable
+    case ahead, far, old, none, running, practice, unavailable
+    case firstUse = "first-use"
 
     static func faceID(_ state: String) -> String {
       "widget-lock-estimate-\(state)"
@@ -42,8 +43,10 @@ extension XCTestCase {
         switch self {
         case .ahead: "Last feed 2 hours 5 minutes ago. Estimated feed at 5:10 PM."
         case .far: "Last feed 10 minutes ago. Estimated feed at 7:05 PM."
+        case .old: "Last feed 14 hours 20 minutes ago. Estimated feed at 12:58 AM."
         case .none: "Last feed 2 hours 5 minutes ago. No estimate."
         case .running: "Feed in progress, 12 minutes. No estimate."
+        case .firstUse: "No feed logged. No estimate."
         case .practice: "Last feed 45 minutes ago. Practice."
         case .unavailable: "Unavailable."
         }

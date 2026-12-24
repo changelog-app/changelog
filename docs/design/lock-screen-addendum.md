@@ -170,8 +170,8 @@ Add Care times for the last feed and diaper, or Next feed estimate for the next 
   - The Allow Access When Locked switch off.
   - Each kind updates within seconds of a save.
 - **QATour:** `widget-lock-care-times` covers idle, running, not logged and a feed older than 12 hours. The practice probe checks the capsule and times.
-  Update `widget-lock-next-feed` for the rectangle in light and dark: estimate (including 170 min ahead),
-  no estimate, running, practice and unavailable.
+  `widget-lock-next-feed` captures 147 × 72 pt faces side by side at default and `.xxLarge` in light and dark.
+  It checks spoken copy for idle, 170 min ahead, long elapsed time, no estimate, running, not logged, Practice and Unavailable.
 - **Care times evidence:** see the synthetic face captures and device checks in [`ARCHITECTURE.md`](../ARCHITECTURE.md). No "Updated" line; times visible while locked.
 
 ## 12. Frames

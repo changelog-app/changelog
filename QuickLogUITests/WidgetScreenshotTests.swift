@@ -115,8 +115,8 @@ final class WidgetScreenshotTests: EvidenceTestCase {
       ("past", prefix + "Last feed 3 hours 15 minutes ago. Estimated feed at 5:10 PM."),
       ("running", LockEstimateFixture.running.spokenLabel),
       ("none", LockEstimateFixture.none.spokenLabel),
-      ("first-use", prefix + "No feed logged. No estimate."),
-      ("old", prefix + "Last feed 14 hours 20 minutes ago. Estimated feed at 5:10 PM."),
+      ("first-use", LockEstimateFixture.firstUse.spokenLabel),
+      ("old", LockEstimateFixture.old.spokenLabel),
       ("practice", LockEstimateFixture.practice.spokenLabel),
       ("unavailable", LockEstimateFixture.unavailable.spokenLabel),
     ]
