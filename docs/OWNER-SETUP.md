@@ -198,10 +198,8 @@ on the idea once they're unparked.
 
 The weekly digest goes to the closed #84 issue for the coordinator, or to
 another issue if you set `FACTORY_CONTROLS_ISSUE`. It lists PRs stalled after
-two red CI rounds, merged guardrail changes and ruleset drift. Its PR flow
-line compares the last 10 merged Copilot PRs with the 10 before them: Mac
-rounds and minutes per PR, the share of Mac time spent on red rounds, time
-from ready to merge, and Copilot sessions.
+two red CI rounds, merged guardrail changes and ruleset drift. Mac minutes
+per pull request are on the flow board instead.
 
 The first assignment token expires on 2027-01-11. Two weeks before the
 recorded date, the factory opens an issue that carries `needs:decision`. After each renewal, replace the secret in `factory-assign` and
@@ -452,27 +450,52 @@ tracking. Adding the signing capabilities alone doesn't send journal entries.
 4. Open Email on the same page and turn it off, so nobody can sign up with an
    email address.
 
-### The practice trial (after the sharing redesign ships)
+### Demo mode trial
 
-Real entries stay on the phones. Repeat the trial on the redesigned build
-even if both phones synced on an earlier build.
+Wait for a TestFlight build that shows **Start demo** in Settings > Caregivers
+on both phones. If the row is missing, skip this trial. A pass on an older
+build doesn't count. Use synthetic data only; sharing real entries stays off.
 
-1. Install the latest TestFlight build on both phones.
-2. On one phone tap the gear on Today, then Caregivers > Start a practice log,
-   then show the code only to your partner. Anyone who sees the code can
-   sign in with Apple and read the log. On the other phone, scan the code,
-   sign in, enter or confirm your name, then choose Add or Archive.
-3. Check that Settings and Caregivers show the other person’s name and sync status.
-   On both phones, open Caregivers > Practice journal. Start a practice feed there.
-   A feed on Today stays private. Follow the [trial checklist](sync-design.md#15-practice-trial-gate): start nursing while
-   the other phone is open, locked, swiped closed, in Low Power Mode, in Sleep
-   Focus and offline; switch sides; stop on either phone; stop on both while
-   one is offline; run nursing and pumping together; undo a stop; delete an entry
-   and undo; leave; remove; delete the shared log; delete an account.
-4. Note roughly how long the Lock Screen timer took to appear each time, and
-   anything that never showed up.
-5. If the trial passes, tell the factory "trial passed" with your notes.
-   Sharing real entries needs a separate release.
+1. Before starting, note what each phone shows in its journal, settings and
+   widgets. Tap **Start demo** on both phones. Check that Today opens with
+   fresh samples and that **Temporary sample log** and **End demo** stay
+   visible as you move through tabs, detail pages and log sheets.
+2. In Caregivers on the first phone, tap **Invite a partner** and sign in
+   with Apple. Show the one-use code only to your partner. On the second
+   phone, tap **Join a partner’s log**, scan the code and sign in with a
+   different Apple Account. Confirm when asked to replace the sample
+   entries with the shared log. Check Settings and Caregivers for the other
+   person's name and sync status. Edit a sample on each phone and check
+   that the change reaches the other.
+3. Start nursing from Today on one phone and stop it on the other. Repeat
+   with the receiving phone open, locked, swiped closed, in Low Power Mode,
+   in Sleep Focus and offline. Check the Lock Screen timer, Dynamic Island
+   and widgets for the **Demo** label. Note how long the remote timer takes
+   to appear and what doesn't update. While the receiving phone is locked,
+   check its widget before reopening the app.
+   After a force quit, look for catch-up on the next open. Switch sides, try
+   stopping on both phones while one is offline, and run nursing and
+   pumping together. Check that undo works after stopping a timer and
+   after deleting a sample.
+4. If you have an iPad, start a demo there and scan a fresh invite with the
+   partner's Apple Account. Check for the demo card, confirm the existing
+   name without retyping it, and check that edits sync both ways without
+   adding a second roster entry for the partner. Remove the partner and
+   verify that their phone and iPad keep their local copies but can no
+   longer read new entries or upload. Check that both can rejoin with fresh
+   invites.
+5. Go offline and relaunch one phone. It should reopen in the demo. Confirm
+   **End demo** on that phone while it's still offline. Check that its
+   sample data and demo timer are gone and that the other phone still shows
+   the demo. End the demo there too. Compare both phones' restored journals,
+   settings and widgets with what you saw before starting.
+6. Use a separate shared demo to test leaving and deleting the shared log
+   from Caregivers. **End demo** clears only the device you tap it on; it
+   doesn't delete the shared log. Test **Delete account** outside the demo
+   with a test account.
+7. Use the [trial checklist](sync-design.md#15-practice-trial-gate) for the
+   remaining device checks. Report the build number and any delays or
+   misses on the device-check card.
 
 ### If sync stops after a quiet week
 

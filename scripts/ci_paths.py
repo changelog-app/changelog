@@ -347,9 +347,14 @@ def merge_first(sleep=time.sleep, clock=time.monotonic):
 
 def critic(number, head):
     """This head's build critic: None (never asked), pending, failed, clean or must-fix (bot comments only); `fixed`
-    when the owner's fix round for an earlier must-fix head was posted. Admission (review.state) then admits without
-    another review (one per PR), so no request is coming: no grace (throughput review 2026-12-21, item 2)."""
+    first when the owner's fix round for an earlier head was posted: repair (review.state) gives one per PR, so no fix
+    push can follow a later must-fix or pending verdict (#631 bc3d5a87 waited the full 75 min; coordinator
+    2026-12-23). A round posted for this head is still in flight and waits (throughput review 2026-12-21, item 2)."""
     comments = [c for page in gh(f"issues/{number}/comments?per_page=100") for c in page]
+    owner = os.environ.get("FACTORY_OWNER_LOGIN") or "kivarsha"  # scripts/factory/owner_identity.py (-I: no import)
+    if any(str(c["user"].get("login", "")).casefold() == owner.casefold() and FIX in c["body"]
+           and f"{FIX}{head} -->" not in c["body"] for c in comments):
+        return "fixed"
     ours = [c for c in comments if c["user"]["id"] == BOT]
     verdicts = [v for c in ours if c["body"].startswith(f"Factory review (v1) {head}\n")
                 and len(v := VERDICT.findall(c["body"])) == 1]
@@ -359,10 +364,7 @@ def critic(number, head):
         return "failed"
     if any(c["body"] == f"<!-- factory-review-requested:v1:{head} -->" for c in ours):
         return "pending"
-    owner = os.environ.get("FACTORY_OWNER_LOGIN") or "kivarsha"  # scripts/factory/owner_identity.py (-I: no import)
-    fixed = any(str(c["user"].get("login", "")).casefold() == owner.casefold() and FIX in c["body"]
-                and f"{FIX}{head} -->" not in c["body"] for c in comments)
-    return "fixed" if fixed else None
+    return None
 
 
 def ended(number):

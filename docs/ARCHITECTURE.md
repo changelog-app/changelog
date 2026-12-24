@@ -44,8 +44,6 @@ flowchart LR
     Cloud -. silent push .-> APNs[APNs]
     APNs -. best-effort wake .-> Other[Other phone: practice catch-up and widget snapshot]
     Save -->|Verified timer start| LocalTimer[Local Live Activity]
-    Cloud -. nursing push-to-start and channel updates .-> APNs
-    APNs -. timers .-> OtherTimer[Partner Lock Screen and Dynamic Island]
     APNs -. widget reload .-> Widget
     Widget <-->|Widget key; practice times only| Cloud
 ```
@@ -131,8 +129,8 @@ Settings, Caregivers and About read `SharingStatus`, never Today’s session.
 practice journal. Sync status holds retry and diagnostics, not logging controls.
 Copy diagnostics exports only the sync word for sharing.
 After offline checks, successful catch-up triggers a membership recheck.
-Practice event inserts enqueue
-silent pushes for the other caregiver's devices. A wake runs catch-up before
+Practice event inserts mark
+every other device in the log, whichever account it uses, for a silent push. A wake runs catch-up before
 writing a separate, times-only practice snapshot in the App Group and reloading the widget.
 Widget pushes also ask WidgetKit to reload Care times without opening the app.
 The provider fetches four times from `widget-summary` with a device key, not an Auth session.
@@ -556,22 +554,12 @@ flight, the first of up to 5 ready plain ideas whose plan app paths (ci_paths
 `TRIGGERS`) miss every in-flight app path wins (open PR files, else reserved
 plan); all overlap or unreadable → FIFO head. Unblocker, major keep
 their place. Ordering reads stay out of the hashed grant evidence.
-Batch (coordinator decision 2026-12-16, owner asked; measured: an app PR
-costs 1–2 Mac-hours, #296/#300/#301 conflicted with each other and main):
-the selected idea takes up to 2 more ready ideas, FIFO, into one Copilot
-task when each plan is `risk: low`, role `implementer` (no sensitive box,
-no owner decision) and shares a backticked code path with the batch. Never
-batched: canaries, titles naming sync, plans touching `supabase/`,
-`Packages/Core/Sources/` (data, journal format), entitlements, plists,
-`scripts/testflight-upload.sh` or `.github/`, ideas already in flight. The
-verifier binds each partner's issue, plan, timeline and history. The
-assign step posts an owner marker on each partner (holds it out of FIFO
-while the host is Copilot-assigned), then assigns once with every plan link
-and `Fixes #A`, `Fixes #B` per line (`Part of #N` for undelivered; that
-issue stays open and re-enters FIFO). Admission holds `batch_incomplete`
-until every open partner of a linked host has its own `Fixes`/`Part of`
-line (#352 closed host #299 with `Fixes #299` only; partner #346 would have
-re-entered FIFO). Delivery check (ADR 0023): the critic sees each linked or batched
+One idea per build (owner decision 2026-12-23; bundling from 2026-12-16 ran
+twice and needed a person both times, #346, #602/#569): the verifier and the
+assign step refuse any `batch` field. An old owner marker (`factory-batch`)
+still holds its idea out of FIFO while the host is Copilot-assigned (#569 in
+#572), and admission still holds `batch_incomplete` until every open partner
+of a linked host has its own `Fixes`/`Part of` line, until old bundles finish. Delivery check (ADR 0023): the critic sees each linked or batched
 idea's plan, owner decision and source acceptance criteria (issue text still hashing
 to its `factory-input:v2` marker; else UNVERIFIED). Its verdict ends with `Delivery:`
 (`complete` = every source and plan criterion has evidence in this head's diff;
@@ -658,7 +646,8 @@ Verified `Factory diagnosis (v1)` comment (sections take bullets with indented s
 sub-bullets and was deleted; a top-level `- unknown` fix stays rejected, #455) → repair links it in one owner
 `@copilot` round; that head gets no generic nudge. Red round on a later
 head, failed or malformed diagnosis, or none within 30 min → `factory:stalled` + PR
-notice, no @mention. Conflicting head (`dirty`, <3 conflict nudges): no diagnosis or stall; conflict
+notice, no @mention. Not when every red run on that head (by run and attempt) started before its unedited repair park
+and the diagnosis was asked after the park: same failure, one stop (#602 2026-12-24). Conflicting head (`dirty`, <3 conflict nudges): no diagnosis or stall; conflict
 repair first, merge = new head (coordinator 2026-12-18; #409 stalled on stale red). Bot stall or repair park clears itself (+ one PR note) once the head is green on CI
 finished after the hold: newer green head or green re-run (coordinator 2026-12-18; #313, #366
 waited 8.7 h, 3.0 h for a hand). A bot stall also clears at once on a head the factory never judged red (no
@@ -673,7 +662,10 @@ from failed or timed-out jobs; jobs cancelled before any runner = automatic
 re-runs every 5 min for 6 h per run (Actions token; PR note on retries 1, 4, 7, …; main runs: bot-log note),
 then one notice (PR, or bot log for main); never a round or stall (coordinator 2026-12-16: was 3×). Same for the newest `main` push CI run, also when
 only a release job (`testflight`, `qa-tour`, `build`) starved beside a real
-failure (coordinator 2026-12-16: TestFlight sat behind a red qa-tour), and for the newest `CI full suite` dispatch
+failure (coordinator 2026-12-16: TestFlight sat behind a red qa-tour), and for the newest older push whose release
+job starved behind green pushes with `testflight` skipped (coordinator 2026-12-24: #642's push hid run 51469384639;
+an upload, failure or running push stops the look-back; `latest` skips a built commit), and for the newest
+`CI full suite` dispatch
 (coordinator 2026-12-23: run 51289394163's `ci-ios-test` never got a runner; only its failed jobs re-run, never a
 fresh suite). Owner-PAT
 nudge: one per head, two per PR (red CI incl. a job timeout, failed merge group);
@@ -717,9 +709,10 @@ dropped with isolation canary ([#168](https://github.com/changelog-app/changelog
 Owner 2026-12-22: #147 Factory status retired (closed; he didn't use it). No status body. Closed
 [#84](https://github.com/changelog-app/changelog/issues/84) is the bot log (`watchdog.LOG`): drill
 stages, daily nightly/QA/flakes lines, Agent QA judge summaries, main-run re-run notices and the weekly digest
-(PRs stopped after two red CI rounds, merged guardrail changes, ruleset drift, token expiry date; PR flow, retro
-2026-12-19: last 10 merged Copilot PRs with a Mac round vs previous 10, per PR Mac rounds, Mac-min, share on red
-rounds, median ready→merge, Copilot sessions). Nothing there needs the owner; lines code reads back (drill, flakes,
+(PRs stopped after two red CI rounds, merged guardrail changes, ruleset drift, token expiry date). Mac-min per PR:
+the board (`flow.mac_minutes`): within a run, a re-run's copied passed job counts once and shows no wait; other runs and
+no-runner attempts all count.
+Nothing there needs the owner; lines code reads back (drill, flakes,
 dedupe markers) live there too. Token renewal is its own owner ask: one bot issue labeled `needs:decision`, 14 days
 before `FACTORY_ASSIGNMENT_TOKEN_EXPIRES_ON`. Retro files no proposals. Compare agent docs and README status with
 merged work; batch README updates in one PR with `humanizer`, manually: retro has no approved PR publishing credential.
@@ -828,8 +821,10 @@ ci-core (12/191 PR runs took a Mac with ci-core red: 171 Mac-min/day). Owner 202
 PRs, 46% of 3,392 PR Mac-min on rounds not green; a must-fix push cost a full round on most): then this head's
 pending build critic (≤30 min, `review.WAIT`); must-fix → hold for the fix push, which cancels the run (≤75 min in
 all, then start); no request yet → wait ≤10 min after Copilot's session end for one (coordinator 2026-12-18: request
-trails the end, median 3.9 min, p75 8.2), except after the owner's one fix round (`factory-review-fix` on an earlier
-head: admission admits unreviewed, throughput review 2026-12-21 item 2); critic failed, timed out or never asked → start. Same checks on the final head and merge group.
+trails the end, median 3.9 min, p75 8.2). After the owner's one fix round (`factory-review-fix` on an earlier head)
+no wait at all, not even for a later request or must-fix: no fix push can follow (throughput review 2026-12-21 item 2;
+#631 bc3d5a87 waited 75 min, coordinator 2026-12-23); a round posted for this head waits as above. Critic failed,
+timed out or never asked → start. Same checks on the final head and merge group.
 Then merge first (coordinator 2026-12-21, Mac queue; 24 h to 17Z: merge-group shard wait p90 16 min, PR shards held
 4.4 of 5 Macs meanwhile): while a merge group's iOS shard is queued, PR shards wait ≤15 min more (`MERGE_FIRST_CAP`).
 `supabase/`-only PRs skip ci-ios (not in TRIGGERS); `Packages/` runs it.

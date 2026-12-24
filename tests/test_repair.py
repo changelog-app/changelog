@@ -451,7 +451,8 @@ class StopTests(unittest.TestCase):
             if "/actions/runs?" in path:
                 return {"workflow_runs": runs}
             if "/jobs?" in path:
-                return {"total_count": len(jobs), "jobs": jobs}
+                found = jobs.get(int(path.split("/actions/runs/")[1].split("/")[0]), []) if isinstance(jobs, dict) else jobs
+                return {"total_count": len(found), "jobs": found}
             if "/check-runs/" in path and "/annotations" in path:
                 if isinstance(self.notes, dict):  # Per check run id.
                     return list(self.notes.get(int(path.split("/check-runs/")[1].split("/")[0]), ()))
@@ -735,6 +736,39 @@ class StopTests(unittest.TestCase):
         self.run_stop(lambda path, method, body: posts.append((path, body)), runs=[green], jobs=self.STARVED, main=[spent])
         self.assertEqual(posts, [])
 
+    def test_starved_testflight_behind_quiet_pushes_reruns_until_a_later_upload_or_failure(self):
+        # Coordinator 2026-12-24: run 51469384639 (aea92cb0, #605 + #602): testflight never got a runner. #642's
+        # push 51471041038 went green with testflight skipped, and only the newest push was read.
+        green = self.RED | {"conclusion": "success"}
+        app = self.RED | {"id": 11, "event": "push", "head_branch": "main", "pull_requests": [], "head_sha": "c" * 40}
+        script = app | {"id": 12, "conclusion": "success", "head_sha": "d" * 40}
+        proof = {"name": "proof", "conclusion": "success", "runner_name": "r1", "steps": [{}]}
+        flight = {"name": "testflight", "conclusion": "skipped", "runner_name": None, "steps": []}
+        starved = [proof, flight | {"conclusion": "cancelled", "runner_name": ""}]
+        uploaded = [proof, flight | {"conclusion": "success", "runner_name": "r2", "steps": [{}]}]
+        archive = [proof, flight | {"conclusion": "failure", "runner_name": "r2", "steps": [{}]}]
+        posts = []
+        def stop(main, **jobs):
+            posts.clear()
+            jobs = {11: starved, 12: [proof, flight], 13: [proof, flight]} | {int(k[1:]): v for k, v in jobs.items()}
+            self.run_stop(lambda path, method, body: posts.append((path, body)), runs=[green], jobs=jobs, main=main)
+            return [p[0] for p in posts if "rerun" in p[0] or "/84/" in p[0]]
+        self.assertEqual(stop([script, app]), [f"repos/{REPO}/actions/runs/11/rerun-failed-jobs",
+                                               f"repos/{REPO}/issues/84/comments"])
+        self.assertIn(f"<!-- factory-ci-rerun:v1:main:{'c' * 40}:1 -->", posts[1][1]["body"])
+        newer = script | {"id": 13, "head_sha": "e" * 40}
+        self.assertEqual(stop([newer, script, app])[0], f"repos/{REPO}/actions/runs/11/rerun-failed-jobs")
+        for main, jobs in (([script, app], {"j12": uploaded}),                     # A later push uploaded.
+                           ([newer, script, app], {"j12": uploaded}),
+                           ([script, app], {"j11": archive}),                      # Real archive failure.
+                           ([script | {"status": "in_progress", "conclusion": None}, app], {}),
+                           ([script | {"conclusion": "failure"}, app], {})):       # Newer push really red.
+            with self.subTest(main=[r["id"] for r in main], jobs=jobs):
+                self.assertEqual(stop(main, **jobs), [])
+        expired = app | {"created_at": LONG_AGO}
+        self.assertEqual(stop([script, expired]), [f"repos/{REPO}/issues/84/comments"])
+        self.assertTrue(posts[0][1]["body"].startswith("main CI at ccccccc never got a runner in 6 h"))
+
     def test_job_timeout_is_a_red_round_but_a_superseded_cancel_is_not(self):
         # #301 49700580230, #296 49707660584, #300 49713613093: ci-ios hit 30 min, conclusion cancelled, 12 steps.
         timeout = {"annotation_level": "failure", "message": "The job has exceeded the maximum execution time of 30m0s"}
@@ -826,6 +860,36 @@ class StopTests(unittest.TestCase):
         self.run_stop(lambda path, method, body: posts.append((path, body)), runs=[third, self.RED, older], head="e" * 40)
         self.assertIn(f"<!-- factory-ci-round:v1:7:{'e' * 40}:1 -->", str(posts))
         self.assertIn((f"repos/{REPO}/issues/7/labels", {"labels": ["factory:stalled"]}), posts)
+        self.existing = ()
+
+    def test_attempt_started_before_a_repair_park_does_not_stall_it_again(self):
+        # #602 bff07eea (coordinator 2026-12-24): run 51221720242 started 01:47Z; repair parked 03:10Z; diagnosis asked
+        # 03:12Z; the run finished red 03:14Z; unparked 04:21Z and stalled 04:22Z. One failure, two stops.
+        from scripts.factory import diagnose
+        def bot(body, at):
+            return {"user": {"id": 41898282, "login": "github-actions[bot]"}, "body": body, "created_at": at,
+                    "updated_at": at, "html_url": f"https://github.com/{REPO}/pull/7#issuecomment-1"}
+        park = bot(f"Parked: two repair requests did not fix this PR.\n\n<!-- factory-repair:parked:v1:{HEAD} -->",
+                   "2026-12-23T03:10:07Z")
+        asked = bot(diagnose.REQUEST.format(HEAD), "2026-12-23T03:12:28Z")
+        rounds = [bot(f"<!-- factory-ci-round:v1:7:{'c' * 40}:1 -->", "2026-12-22T21:00:00Z")]
+        red = self.RED | {"run_started_at": "2026-12-23T01:47:17Z"}
+        older = self.RED | {"id": 4, "head_sha": "c" * 40, "run_started_at": "2026-12-22T20:00:00Z"}
+        def stalls(existing=(*rounds, park, asked), runs=(red, older)):
+            self.existing, posts = list(existing), []
+            self.run_stop(lambda path, method, body: posts.append((path, body)), runs=list(runs))
+            return (f"repos/{REPO}/issues/7/labels", {"labels": ["factory:stalled"]}) in posts
+        self.assertFalse(stalls())
+        for case in ({"runs": (red | {"run_attempt": 2, "run_started_at": "2026-12-23T03:20:00Z"}, older)},  # New try.
+                     {"existing": (*rounds, park | {"updated_at": "2026-12-23T03:11:00Z"}, asked)},  # Edited park.
+                     {"existing": (*rounds, bot(park["body"].replace(HEAD, "d" * 40), park["created_at"]), asked)},
+                     {"existing": (*rounds, bot(asked["body"], "2026-12-23T03:00:00Z"), park)},  # Asked first.
+                     # Astra on #668: a second red run after the park, or an older green run read after it.
+                     {"runs": (red | {"id": 6, "run_started_at": "2026-12-23T03:20:00Z"}, red, older)},
+                     {"runs": (red | {"id": 6, "run_started_at": "2026-12-23T03:20:00Z"},
+                               red | {"conclusion": "success"}, older)}):
+            with self.subTest(case):
+                self.assertTrue(stalls(**case))
         self.existing = ()
 
     def test_conflicting_red_head_gets_conflict_repair_before_diagnosis_or_stall(self):

@@ -41,6 +41,13 @@ relay. "Saved" still means saved on this iPhone. Sync is off by default, and rea
 entries upload only after the owner reports the trial passed. Design:
 [`docs/sync-design.md`](../sync-design.md).
 
+## Amendment: finished entries only, 2026-12-23
+
+[#662 scope](https://github.com/changelog-app/changelog/issues/662#issuecomment-8019061330): a running timer stays on the device
+that started it. Replaces the partner Live Activity above: no push-to-start or
+broadcast channel. Every active device in the log gets widget and background
+pushes, whichever account it uses, except the device that wrote the entry.
+
 ## Amendment: removed entries, 2026-12-23
 
 [#524 choice A](https://github.com/changelog-app/changelog/issues/524#issuecomment-7973166569):

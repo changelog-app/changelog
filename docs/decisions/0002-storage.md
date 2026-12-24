@@ -66,6 +66,12 @@ latest feed start, latest diaper and snapshot generation time. Allow these optio
   Never fall back to the real snapshot
   ([#289 choice A](https://github.com/changelog-app/changelog/issues/289#issuecomment-7751059348)).
 
+For app-wide Demo mode, [choice A on #643](https://github.com/changelog-app/changelog/issues/643#issuecomment-8007997341)
+uses “Demo”; the legacy practice label stays “Practice”. The extension checks
+the mode projection before and after a refresh. Known Demo mode without a
+session-bound snapshot shows the label alone. Unreadable mode or a changed
+generation never returns times from the previous mode.
+
 [Owner choice on #432](https://github.com/changelog-app/changelog/pull/432#issuecomment-7861397168)
 (Project chat, 2026-12-19) adds, for the day line widgets
 ([`widgets-addendum.md`](../design/widgets-addendum.md)):

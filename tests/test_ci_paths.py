@@ -454,7 +454,14 @@ class DebounceTests(unittest.TestCase):
         self.assertEqual(run([[fix | {"user": {"id": 5, "login": "someone"}}]] * 300, [end]), polls(ci_paths.GRACE - 120))
         self.assertEqual(run([[fix | {"body": f"<!-- factory-review-fix:v1:{head} -->"}]] * 300, [end]),
                          polls(ci_paths.GRACE - 120))  # The must-fix head itself waits for its fix push as before.
-        self.assertEqual(run([[fix, asked]] * 300), polls(ci_paths.CRITIC_CAP))  # A pending request still waits.
+        # #631 bc3d5a87 (coordinator 2026-12-23): round spent on an earlier head; this head's later request and
+        # must-fix can't bring a fix push, so the shards start (it waited 75 min, 138 must-fix polls).
+        self.assertEqual(run([[fix, asked]] * 300), 0)
+        self.assertEqual(run([[fix, asked, verdict("must-fix")]] * 300), 0)
+        # Controls: the first round, and a round posted for this very head (in flight), still wait for the push.
+        self.assertEqual(run([[asked, verdict("must-fix")]] * 300), polls(ci_paths.HOLD_CAP))
+        mine = fix | {"body": f"@copilot Fix\n\n<!-- factory-review-fix:v1:{head} -->"}
+        self.assertEqual(run([[mine, asked, verdict("must-fix")]] * 300), polls(ci_paths.HOLD_CAP))
         step = next(s for s in load_workflow(WORKFLOWS / "ci.yml")["jobs"]["paths"]["steps"] if s.get("id") == "debounce")
         self.assertEqual(step["env"]["PR_HEAD"], "${{ github.event.pull_request.head.sha }}")
 

@@ -6,9 +6,16 @@ public enum DemoModeProjection: Codable, Equatable, Sendable {
   case demo(sessionID: UUID)
   case unavailable
 
-  /// Extensions must treat a missing or invalid projection as unavailable, never as real.
+  private static let legacyReal: Self = .real(
+    generation: UUID(uuid: (0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0)))
+
+  /// An absent mode directory means legacy real mode. An invalid projection throws.
   public static func read(in appGroupSupport: URL) throws -> Self {
     let url = try path(in: appGroupSupport)
+    guard let type = try demoItemType(at: url.deletingLastPathComponent()) else {
+      return legacyReal
+    }
+    guard type == .typeDirectory else { throw JournalError.invalidLocation }
     try Journal.verifyProtection(at: url)
     return try JSONDecoder().decode(Self.self, from: Data(contentsOf: url))
   }
@@ -16,12 +23,13 @@ public enum DemoModeProjection: Codable, Equatable, Sendable {
   func write(in appGroupSupport: URL) throws {
     let url = try Self.path(in: appGroupSupport)
     let directory = url.deletingLastPathComponent()
-    try FileManager.default.createDirectory(
-      at: directory, withIntermediateDirectories: true, attributes: [.posixPermissions: 0o700])
-    guard
-      try FileManager.default.attributesOfItem(atPath: directory.path)[.type] as? FileAttributeType
-        == .typeDirectory
-    else { throw JournalError.invalidLocation }
+    if try demoItemType(at: directory) == nil {
+      try FileManager.default.createDirectory(
+        at: directory, withIntermediateDirectories: true, attributes: [.posixPermissions: 0o700])
+    }
+    guard try demoItemType(at: directory) == .typeDirectory else {
+      throw JournalError.invalidLocation
+    }
     #if os(iOS)
       var protectedDirectory = directory
       var values = URLResourceValues()
@@ -46,10 +54,11 @@ extension DemoModeStore {
   public func reconcileProjection() throws -> DemoModeProjection {
     let projection: DemoModeProjection
     do {
-      let access = try access()
-      projection =
-        access.demoID.map { .demo(sessionID: $0) }
-        ?? .real(generation: access.generation)
+      if let session = try current() {
+        projection = .demo(sessionID: session.id)
+      } else {
+        projection = .real(generation: try access().generation)
+      }
     } catch {
       projection = .unavailable
     }
@@ -59,5 +68,17 @@ extension DemoModeStore {
 
   func publish(_ projection: DemoModeProjection) throws {
     if let appGroupSupport { try projection.write(in: appGroupSupport) }
+  }
+}
+
+func demoItemType(at url: URL) throws -> FileAttributeType? {
+  do {
+    guard
+      let type = try FileManager.default.attributesOfItem(atPath: url.path)[.type]
+        as? FileAttributeType
+    else { throw JournalError.invalidLocation }
+    return type
+  } catch CocoaError.fileNoSuchFile, CocoaError.fileReadNoSuchFile {
+    return nil
   }
 }

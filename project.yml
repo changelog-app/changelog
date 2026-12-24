@@ -103,6 +103,7 @@ targets:
       - App/AccountDeletion.swift
       - App/AccountJournalFiles.swift
       - App/AccountService.swift
+      - App/AppDemoMode.swift
       - App/BackupFiles.swift
       - App/CaregiverCamera.swift
       - App/CaregiverFlow.swift
@@ -126,6 +127,7 @@ targets:
       - App/GrowthEntryFields.swift
       - App/JournalSyncFeedback.swift
       - App/LogBottleIntent.swift
+      - App/OpenQuickLogIntents.swift
       - App/Pebble
       - App/MembershipClient.swift
       - App/InMemoryMembershipHub.swift

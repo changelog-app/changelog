@@ -1,40 +1,150 @@
 import Core
 import Foundation
 
-extension ShortcutEnvironment {
-  func enrolledStore() async -> QuickLogStore? {
-    guard SyncPolicy.realDataEnabled, let store = await sharing(),
+@MainActor
+struct ShortcutEnvironment {
+  let journal: Journal
+  let defaults: UserDefaults
+  let publisher: SnapshotPublisher
+  let modeStore: DemoModeStore
+  var protectedDataAvailable: @MainActor @Sendable () -> Bool = CareLog.protectedDataAvailable
+  var sharing: @MainActor () async -> QuickLogStore? = { nil }
+  static var resolveSharing: @MainActor () async -> QuickLogStore? = { nil }
+
+  static var live: Self {
+    // Finish publication before the system suspends the intent.
+    var publisher = SnapshotPublisher.live
+    publisher.reload = SnapshotPublisher.reloadNow
+    return Self(
+      journal: CareJournal.shared, defaults: .standard, publisher: publisher,
+      modeStore: AppDemoMode.store, sharing: resolveSharing)
+  }
+
+  static let unlockReply = "Unlock your iPhone once, then try again."
+  static let saveFailed = "Couldn't save. Open Changelog to try again."
+  static let demoReply = "Demo is on. End it in Changelog to use this shortcut."
+
+  func realAccess() async throws -> DemoModeStore.Access {
+    guard let access = try? await modeStore.access(), access.demoID == nil else {
+      throw CareIntentError(message: Self.demoReply)
+    }
+    return access
+  }
+
+  func check(_ access: DemoModeStore.Access) async throws {
+    guard access.demoID == nil, (try? await modeStore.perform(access, {})) != nil else {
+      throw CareIntentError(message: Self.demoReply)
+    }
+  }
+
+  func withJournal<Value: Sendable>(
+    _ access: DemoModeStore.Access,
+    _ operation: @escaping @Sendable (isolated Journal) throws -> Value
+  ) async throws -> Value {
+    guard access.demoID == nil else { throw CareIntentError(message: Self.demoReply) }
+    let result: Result<Value, any Error>
+    do {
+      result = try await modeStore.withJournal(access) { journal in
+        Result { try operation(journal) }
+      }
+    } catch {
+      throw CareIntentError(message: Self.demoReply)
+    }
+    return try result.get()
+  }
+
+  func volume(_ amount: Double) -> Volume {
+    let unit = defaults.string(forKey: "bottleVolumeUnit").flatMap(VolumeUnit.init(rawValue:))
+    return Volume(value: amount, unit: unit ?? .milliliters)
+  }
+
+  func saveVerified(
+    _ kind: CareEvent.Kind, label: String, noun: String, at date: Date = .now,
+    access: DemoModeStore.Access
+  ) async throws -> String {
+    var result = try await commitVerified(kind, at: date, access: access)
+    if case .alreadyStopped = result {
+      let open = try await withJournal(access) { journal in
+        let summary = try? Core.Summary(events: journal.load())
+        return if case .pumpStop = kind { summary?.openPump } else { summary?.openNursing }
+      }
+      result = open == nil ? .notRunning : .feedChanged
+    }
+    return switch (kind, result) {
+    case (_, .saved): "\(label) saved."
+    case (_, .needsFirstUnlock): throw CareIntentError(message: Self.unlockReply)
+    case (.pumpStart, .alreadyRunning): "Pumping is already running."
+    case (.pumpStart, _), (.pump, _): throw CareIntentError(message: Self.saveFailed)
+    case (_, .alreadyRunning(let start)):
+      "A feed is already running, started \(start.date.formatted(date: .omitted, time: .shortened))."
+    case (_, .notRunning): "No feed is running."
+    case (_, .feedChanged), (_, .alreadyStopped):
+      "The running feed changed. Open Changelog to check."
+    case (_, .invalidEntry), (_, .notConfirmed):
+      throw CareIntentError(message: "Couldn't save the \(noun). Open Changelog to check.")
+    }
+  }
+
+  func save(
+    _ kind: CareEvent.Kind, label: String, noun: String, at date: Date = .now
+  ) async -> String {
+    do {
+      let access = try await realAccess()
+      return try await saveVerified(kind, label: label, noun: noun, at: date, access: access)
+    } catch {
+      return error.localizedDescription
+    }
+  }
+
+  func enrolledStore(_ access: DemoModeStore.Access) async throws -> QuickLogStore? {
+    try await check(access)
+    guard SyncPolicy.realDataEnabled else { return nil }
+    let store = await sharing()
+    try await check(access)
+    guard let store,
       store.journal === journal, store.session == nil, store.localAuthor != nil
     else { return nil }
     return store
   }
 
-  func commitVerified(_ kind: CareEvent.Kind, at date: Date = .now) async -> CommitResult {
-    let store = await enrolledStore()
+  func commitVerified(
+    _ kind: CareEvent.Kind, at date: Date = .now, access: DemoModeStore.Access
+  ) async throws -> CommitResult {
+    let store = try await enrolledStore(access)
+    let author = store?.localAuthor
+    let publisher = publisher
     let result: CommitResult
-    if case .bottle(let amount, let milk) = kind {
-      result = await CareLog.saveBottle(
-        amount: amount, milk: milk, at: date, journal: journal, publisher: publisher,
-        author: store?.localAuthor, protectedDataAvailable: protectedDataAvailable)
-    } else {
-      result = await CareLog.commit(
-        CareEvent(date: date, kind: kind, by: store?.localAuthor), journal: journal,
-        publisher: publisher, protectedDataAvailable: protectedDataAvailable)
+    do {
+      result = try await withJournal(access) { journal in
+        if case .bottle(let amount, let milk) = kind {
+          return try CareLog.saveBottleVerified(
+            (amount, milk), at: date, journal: journal, publisher: publisher, author: author)
+        }
+        return try CareLog.commitVerified(
+          CareEvent(date: date, kind: kind, by: author), journal: journal, publisher: publisher)
+      }
+    } catch let error as CareIntentError {
+      throw error
+    } catch {
+      return CareLog.needsFirstUnlock(error, protectedDataAvailable: protectedDataAvailable())
+        ? .needsFirstUnlock : .notConfirmed
     }
-    if case .saved = result { await finishSave(store) }
+    if case .saved = result { try await finishSave(store, access: access) }
     return result
   }
 
-  func finishSave(_ store: QuickLogStore?) async {
+  func finishSave(_ store: QuickLogStore?, access: DemoModeStore.Access) async throws {
     await publisher.finishPublication()
+    try await check(access)
     guard let store, let flow = store.sharing, let live = store.live,
       let member = flow.liveMembership, !member.practice
     else { return }
-    if let events = try? await journal.load(), flow.liveMembership == member {
+    let events = try await withJournal(access) { try? $0.load() }
+    if let events, flow.liveMembership == member {
       store.project(events)
     }
     Task {
-      guard flow.liveMembership == member else { return }
+      guard (try? await check(access)) != nil, flow.liveMembership == member else { return }
       _ = await live.fetch(flow: flow, upload: true)
     }
   }

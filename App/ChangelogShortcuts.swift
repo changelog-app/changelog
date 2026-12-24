@@ -2,68 +2,6 @@ import AppIntents
 import Core
 import Foundation
 
-@MainActor
-struct ShortcutEnvironment {
-  let journal: Journal
-  let defaults: UserDefaults
-  let publisher: SnapshotPublisher
-  var protectedDataAvailable: @MainActor @Sendable () -> Bool = CareLog.protectedDataAvailable
-  var sharing: @MainActor () async -> QuickLogStore? = { nil }
-  static var resolveSharing: @MainActor () async -> QuickLogStore? = { nil }
-
-  static var live: Self {
-    // Background intents can be suspended as soon as they return their reply.
-    var publisher = SnapshotPublisher.live
-    publisher.reload = SnapshotPublisher.reloadNow
-    return Self(
-      journal: CareJournal.shared, defaults: .standard, publisher: publisher,
-      sharing: resolveSharing)
-  }
-
-  func volume(_ amount: Double) -> Volume {
-    let unit = defaults.string(forKey: "bottleVolumeUnit").flatMap(VolumeUnit.init(rawValue:))
-    return Volume(value: amount, unit: unit ?? .milliliters)
-  }
-
-  func saveVerified(
-    _ kind: CareEvent.Kind, label: String, noun: String, at date: Date = .now
-  ) async throws -> String {
-    var result = await commitVerified(kind, at: date)
-    if case .alreadyStopped = result {
-      // Siri replies keep their copy; the "already stopped" banner lands in idea 5.
-      let summary = try? await Core.Summary(events: journal.load())
-      let open = if case .pumpStop = kind { summary?.openPump } else { summary?.openNursing }
-      result = open == nil ? .notRunning : .feedChanged
-    }
-    return switch (kind, result) {
-    case (_, .saved): "\(label) saved."
-    case (_, .needsFirstUnlock): throw CareIntentError(message: Self.unlockReply)
-    case (.pumpStart, .alreadyRunning): "Pumping is already running."
-    case (.pumpStart, _), (.pump, _): throw CareIntentError(message: Self.saveFailed)
-    case (_, .alreadyRunning(let start)):
-      "A feed is already running, started \(start.date.formatted(date: .omitted, time: .shortened))."
-    case (_, .notRunning): "No feed is running."
-    case (_, .feedChanged), (_, .alreadyStopped):
-      "The running feed changed. Open Changelog to check."
-    case (_, .invalidEntry), (_, .notConfirmed):
-      throw CareIntentError(message: "Couldn't save the \(noun). Open Changelog to check.")
-    }
-  }
-
-  func save(
-    _ kind: CareEvent.Kind, label: String, noun: String, at date: Date = .now
-  ) async -> String {
-    do {
-      return try await saveVerified(kind, label: label, noun: noun, at: date)
-    } catch {
-      return error.localizedDescription
-    }
-  }
-
-  static let unlockReply = "Unlock your iPhone once, then try again."
-  fileprivate static let saveFailed = "Couldn't save. Open Changelog to try again."
-}
-
 extension MilkTypeOption {
   fileprivate var milk: MilkType { self == .breastMilk ? .breastMilk : .formula }
 }
@@ -98,6 +36,7 @@ extension DiaperKindOption {
 extension LogBottleIntent {
   @MainActor
   func reply(env: ShortcutEnvironment) async throws -> String {
+    let access = try await env.realAccess()
     var volume: Volume?
     if let amount {
       guard amount.isFinite, amount > 0 else {
@@ -106,7 +45,7 @@ extension LogBottleIntent {
       volume = env.volume(amount)
     }
     return try await env.saveVerified(
-      .bottle(amount: volume, milk: milk?.milk), label: "Bottle", noun: "bottle")
+      .bottle(amount: volume, milk: milk?.milk), label: "Bottle", noun: "bottle", access: access)
   }
 }
 
@@ -152,9 +91,12 @@ enum TimerChoice: Sendable { case nursing, pumping, both }
 struct TimerStops {
   let nursing: CareEvent?
   let pump: CareEvent?
+  let access: DemoModeStore.Access
 
-  init(env: ShortcutEnvironment) async throws {
-    let summary = Core.Summary(events: try await env.journal.load())
+  init(env: ShortcutEnvironment, access: DemoModeStore.Access? = nil) async throws {
+    let access = if let access { access } else { try await env.realAccess() }
+    self.access = access
+    let summary = try await env.withJournal(access) { Core.Summary(events: try $0.load()) }
     nursing = summary.openNursing
     pump = summary.openPump
   }
@@ -169,7 +111,8 @@ struct TimerStops {
   }
 
   static func failure(_ error: any Error, env: ShortcutEnvironment) -> String {
-    CareLog.needsFirstUnlock(error, protectedDataAvailable: env.protectedDataAvailable())
+    if let error = error as? CareIntentError { return error.message }
+    return CareLog.needsFirstUnlock(error, protectedDataAvailable: env.protectedDataAvailable())
       ? ShortcutEnvironment.unlockReply : ShortcutEnvironment.saveFailed
   }
 
@@ -177,11 +120,15 @@ struct TimerStops {
     let observedNursing = choice == .pumping ? nil : nursing
     let observedPump = choice == .nursing ? nil : pump
     do {
-      let store = await env.enrolledStore()
-      let stops = try await CareLog.stopObserved(
-        nursingID: observedNursing?.id, pumpID: observedPump?.id, at: .now, journal: env.journal,
-        publisher: env.publisher, author: store?.localAuthor)
-      if !stops.isEmpty { await env.finishSave(store) }
+      let store = try await env.enrolledStore(access)
+      let author = store?.localAuthor
+      let publisher = env.publisher
+      let stops = try await env.withJournal(access) { journal in
+        try CareLog.stopObserved(
+          nursingID: observedNursing?.id, pumpID: observedPump?.id, at: .now, journal: journal,
+          publisher: publisher, author: author)
+      }
+      if !stops.isEmpty { try await env.finishSave(store, access: access) }
       if stops.count == 2 { return "Both stopped and saved." }
       if let stop = stops.first {
         switch (stop.kind, observedNursing, observedPump) {
@@ -240,7 +187,20 @@ struct StopTimerIntent: AppIntent {
     case (nil, nil): return "Nothing is running."
     case (_, nil): choice = .nursing
     case (nil, _): choice = .pumping
-    default: choice = try await choose()
+    default:
+      do {
+        choice = try await choose()
+      } catch {
+        if error is CancellationError || (error as? CocoaError)?.code == .userCancelled {
+          throw error
+        }
+        do {
+          try await env.check(stops.access)
+        } catch {
+          return TimerStops.failure(error, env: env)
+        }
+        throw error
+      }
     }
     try Task.checkCancellation()
     return await stops.stop(choice, env: env)
@@ -296,7 +256,8 @@ struct LastFeedIntent: AppIntent {
   @MainActor
   func reply(env: ShortcutEnvironment) async -> String {
     do {
-      let summary = Core.Summary(events: try await env.journal.load())
+      let access = try await env.realAccess()
+      let summary = try await env.withJournal(access) { Core.Summary(events: try $0.load()) }
       let bottle = summary.lastBottle
       let end = summary.lastNursingEnd
       let priorDate = max(bottle?.date ?? .distantPast, end ?? .distantPast)
@@ -317,6 +278,7 @@ struct LastFeedIntent: AppIntent {
       }
       return "No feeds yet."
     } catch {
+      if let error = error as? CareIntentError { return error.message }
       return CareLog.needsFirstUnlock(error, protectedDataAvailable: env.protectedDataAvailable())
         ? ShortcutEnvironment.unlockReply : "Couldn't read the last feed. Open Changelog to check."
     }

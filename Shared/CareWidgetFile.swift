@@ -30,6 +30,12 @@ enum CareWidgetFile {
 
   static var hasContainer: Bool { container != nil }
   static var storeURL: URL? { container.map(directory(in:)) }
+  static var demoSupport: URL? { container?.appending(path: "Library/Application Support") }
+
+  static func demoProjection() throws -> DemoModeProjection {
+    guard let demoSupport else { throw CocoaError(.fileReadNoPermission) }
+    return try DemoModeProjection.read(in: demoSupport)
+  }
 
   static func read() throws -> WidgetSnapshot? {
     try selectedSnapshot(in: container)

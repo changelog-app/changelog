@@ -339,6 +339,19 @@ class DesignTests(unittest.TestCase):
                                                         "docs/design/mockups/next-feed/v2-light.png"])
         self.assertIn("- `docs/design/mockups/next-feed/v2-dark.png`", d.mockups_text(REPO, 10, True))
 
+    def test_an_approval_waits_for_the_round_his_later_request_asked_for(self):
+        self.posted()  # #572: request 7968520231 was relayed, then `approved` 7968647949 finalized round 1 without it.
+        ask = self.hub.comment(10, "Custom values")
+        self.hub.comment(10, "approved 2")
+        self.assertEqual([a["kind"] for a in self.reconcile()], ["feedback"])  # Same batch: relayed, no receipt.
+        self.hub.comment(12, f"@copilot ...\n\n<!-- factory-design-feedback:v1:10:{ask['id']} -->", user=OWNER)
+        self.hub.issues[10]["labels"].append({"name": d.APPROVED})
+        self.hub.timelines[10] = [{"id": 77, "event": "labeled", "label": {"name": d.APPROVED}, "actor": OWNER, "created_at": "2026-12-21T11:00:00Z"}]
+        self.assertEqual(self.reconcile() + self.reconcile(), [])  # Relayed: waits; the label comes off.
+        self.hub.stamp += 31 * 60
+        self.assertEqual(self.reconcile() + self.reconcile(), [])
+        self.assertEqual(self.hub.labels(10), {d.ITERATING, d.ASK})
+
     def test_owner_label_approves_a_single_variant_round(self):
         found = self.posted(variants=1, k=2)  # Later rounds may refine one variant.
         self.hub.issues[10]["labels"].append({"name": d.APPROVED})
@@ -380,6 +393,8 @@ class DesignTests(unittest.TestCase):
         self.hub.pulls[12]["head"]["sha"] = "d" * 40
         self.reconcile()
         self.assertTrue(any(c["body"] == d.JUDGE.format("d" * 40) for c in self.hub.comments[12]))
+        exact = self.hub.comment(10, "approved")  # Round 2 answered his request (#596, #569): it counts.
+        self.assertEqual(self.reconcile()[0]["source"], f"c{exact['id']}")
 
     def test_owner_pick_over_a_factory_pick_gets_its_own_finalize_request(self):
         self.posted()

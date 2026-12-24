@@ -98,3 +98,72 @@ Deno.test("database errors and invalid times stay private", async () => {
     );
   }
 });
+
+const phone = "00000000-0000-4000-8000-000000000001";
+const otherPhone = "00000000-0000-4000-8000-000000000002";
+const revoke = (id?: string, key?: string) =>
+  new Request(`${project}/functions/v1/widget-summary`, {
+    method: "DELETE",
+    headers: {
+      ...(id === undefined ? {} : { "x-device-id": id }),
+      ...(key === undefined ? {} : { "x-widget-key": key }),
+      Authorization: "******",
+    },
+  });
+
+Deno.test("DELETE sends only device ID and digest; wrong, reused and revoked pairs do not match", async () => {
+  const devices = new Map([[phone, hashA], [otherPhone, hashB]]);
+  const handle = createHandler(env, async (input, init) => {
+    const rpc = new Request(input, init);
+    assert(rpc.url === `${project}/rest/v1/rpc/revoke_widget_device`);
+    assert(rpc.method === "POST");
+    assert(rpc.headers.get("apikey") === "sb_secret_" + "synthetic");
+    assert(
+      !rpc.headers.has("x-widget-key") && !rpc.headers.has("Authorization"),
+    );
+    const body = await rpc.json();
+    assert(Object.keys(body).sort().join() === "device_id,key_hash");
+    assert(body.key_hash === hashA || body.key_hash === hashB);
+    return Response.json(
+      devices.get(body.device_id) === body.key_hash &&
+        devices.delete(body.device_id),
+    );
+  });
+  await empty(await handle(revoke(phone, keyB)), 404);
+  await empty(await handle(revoke(otherPhone, keyA)), 404);
+  await empty(await handle(revoke(phone, keyA)), 204);
+  await empty(await handle(revoke(phone, keyA)), 404);
+  await empty(await handle(revoke(otherPhone, keyB)), 204);
+});
+
+Deno.test("DELETE rejects malformed credentials without a fetch; POST is still unsupported", async () => {
+  let calls = 0;
+  const handle = createHandler(env, () => {
+    calls++;
+    throw new Error();
+  });
+  await empty(await handle(revoke(phone)), 401);
+  await empty(await handle(revoke(phone, keyA.slice(0, -1) + "9")), 401);
+  await empty(await handle(revoke(undefined, keyA)), 400);
+  await empty(await handle(revoke("not-a-uuid", keyA)), 400);
+  const response = await handle(new Request(request(keyA), { method: "POST" }));
+  assert(response.headers.get("Allow") === "GET, DELETE");
+  await empty(response, 405);
+  assert(calls === 0);
+});
+
+Deno.test("DELETE does not disclose RPC errors or accept a non-boolean response", async () => {
+  for (
+    const upstream of [
+      new Response("private database error", { status: 500 }),
+      Response.json([{ revoked: true }]),
+    ]
+  ) {
+    await empty(
+      await createHandler(env, () => Promise.resolve(upstream))(
+        revoke(phone, keyA),
+      ),
+      502,
+    );
+  }
+});
