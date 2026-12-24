@@ -370,6 +370,7 @@ extension QuickLogScreenshotTests {
         signedOut ? "--fake-account-signed-out" : "--fake-account-signed-in",
         "-AppleLanguages", "(en)", "-AppleLocale", "en_US",
       ] + extra)
+    if extra.contains("-qaCamera") { assertBuiltCameraPrompt(in: element("qaProbe", in: app)) }
     tapWhenEnabled(app.buttons["settings"])
     return app
   }

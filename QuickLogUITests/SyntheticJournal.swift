@@ -1,6 +1,19 @@
 import XCTest
 
 extension XCTestCase {
+  @MainActor
+  func assertBuiltCameraPrompt(in probe: XCUIElement) {
+    guard probe.waitForExistence(timeout: 10), let value = probe.value as? String else {
+      return XCTFail("Built camera prompt probe missing")
+    }
+    let prompt = value.components(separatedBy: ";").first { $0.hasPrefix("camera=") }
+    let description = prompt.map { String($0.dropFirst("camera=".count)) }
+    let activity = "Built NSCameraUsageDescription: \(description ?? "missing")"
+    XCTContext.runActivity(named: activity) { _ in
+      XCTAssertEqual(description, "Scan your partner’s invite code to join their log.")
+    }
+  }
+
   enum Palette: String {
     case light, dark
   }

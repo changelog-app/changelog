@@ -174,7 +174,7 @@ struct SnapshotPublisher: Sendable {
     enqueue { writeSnapshot(summary, generatedAt: .now) }
   }
 
-  func republishPreferences(_ summary: Core.Summary, generatedAt: Date) {
+  func republishPreferences(_ summary: Core.Summary?, generatedAt: Date) {
     enqueue { writeSnapshot(summary, generatedAt: generatedAt, preferencesOnly: true) }
   }
 
@@ -207,7 +207,7 @@ struct SnapshotPublisher: Sendable {
   }
 
   private func writeSnapshot(
-    _ summary: Core.Summary, generatedAt: Date, preferencesOnly: Bool = false
+    _ summary: Core.Summary?, generatedAt: Date, preferencesOnly: Bool = false
   ) {
     let projection = gate.activeErases.withLock { count -> Core.Summary? in
       guard count == 0 else { return nil }

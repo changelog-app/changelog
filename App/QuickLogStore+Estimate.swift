@@ -12,10 +12,11 @@ extension QuickLogStore {
   }
 
   func flushWidgetPreferenceChange() {
-    guard phase == .ready, pendingWidgetRepublish else { return }
+    guard phase == .ready || phase == .unavailable, pendingWidgetRepublish else { return }
     pendingWidgetRepublish = false
-    guard let summary, !events.isEmpty else { return }
-    publisher.republishPreferences(summary, generatedAt: estimateNow)
+    guard !events.isEmpty else { return }
+    // An unreadable journal can refresh only the already verified widget projection.
+    publisher.republishPreferences(phase == .ready ? summary : nil, generatedAt: estimateNow)
   }
 
   func refreshAtNextFeedStart() async {

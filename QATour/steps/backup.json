@@ -10,6 +10,7 @@
   "light:backup-preview",
   "light:backup-restore-result",
   "light:backup-restore-sheet",
+  "light:backup-restore-start",
   "light:backup-share",
   "light:backup-share-cancelled",
   "light:backup-share-failed",

@@ -28,6 +28,7 @@ extension ShippedFlowsTests {
       try tour.require(app.navigationBars["Export backup"])
       try requireBackupExit("backupCancel", on: "Export backup", tour)
     }
+    restoreStart(tour)
     backupWorking(tour)
   }
 
@@ -51,6 +52,22 @@ extension ShippedFlowsTests {
       try tour.check(exits.first?.identifier == expected, "Wrong exit on \(title)")
     }
     try tour.check(!tour.app.buttons["settingsDone"].isHittable, "Settings Done is reachable")
+  }
+
+  @MainActor
+  private func restoreStart(_ tour: QATour) {
+    tour.launch("light")
+    let app = tour.app
+    tour.step("backup-restore-start") {
+      try tour.press(app.buttons["settings"])
+      try tour.pressSettingsAction("settingsRestore")
+      try tour.press(app.buttons["Cancel"])
+      try tour.require(app.buttons["backupImport"])
+      try requireBackupExit("back", on: "Restore backup", tour)
+      tour.preserveEvidence(audit: false)
+      try tour.press(app.navigationBars["Restore backup"].buttons.firstMatch)
+      try tour.require(app.buttons["settingsDone"])
+    }
   }
 
   @MainActor
