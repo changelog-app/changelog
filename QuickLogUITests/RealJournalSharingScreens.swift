@@ -13,8 +13,8 @@ extension QuickLogScreenshotTests {
   }
 
   @MainActor
-  func testRealJournalSharingAX5() throws {
-    try captureRealHealth(.dark, prefix: "caregiver-real-ax", ax5: true)
+  func testRealJournalSharingAX5Light() throws {
+    try captureRealHealth(.light, prefix: "caregiver-real-ax", ax5: true)
   }
 
   @MainActor

@@ -5,7 +5,7 @@
     "QuickLogScreenshotTests/testSharingStatusDark",
     "QuickLogScreenshotTests/testRealJournalSharingLight",
     "QuickLogScreenshotTests/testRealJournalSharingDark",
-    "QuickLogScreenshotTests/testRealJournalSharingAX5"
+    "QuickLogScreenshotTests/testRealJournalSharingAX5Light"
   ],
   "paths": [
     "App/CaregiverCamera.swift",
