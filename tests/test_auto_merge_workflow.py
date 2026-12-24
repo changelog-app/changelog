@@ -2,6 +2,7 @@ from datetime import datetime, timedelta, timezone
 import json
 import os
 import re
+import subprocess
 import tempfile
 import unittest
 from unittest.mock import patch
@@ -388,7 +389,7 @@ class AdmissionTests(unittest.TestCase):
             # Re-review lost (critic failed, or 30 min passed): the old verdict acts; never a second re-review.
             failed = dict(user={"id": 41898282}, created_at=NOW, updated_at=NOW,
                           body=f"No verdict.\n\n<!-- factory-review-failed:v1:{self.head} -->")
-            reasons, posts, patches, asks = self.delivery(final[:1] + [failed] + final[1:], ci=green)
+            reasons, posts, patches, asks = self.delivery(final + [failed], ci=green)
             self.assertEqual((reasons, patches, asks), ([held], [demoted], []))
             late = (datetime.now(timezone.utc) - a.review.WAIT - timedelta(minutes=1)).strftime("%Y-%m-%dT%H:%M:%SZ")
             stale = [early, dict(user={"id": 41898282}, created_at=late, updated_at=late,
@@ -593,22 +594,27 @@ class AdmissionTests(unittest.TestCase):
             self.assertEqual(a.public_reason(dict(self.p), f"queue_starved:{self.head}"), f"queue_starved:{self.head}")
 
     def test_build_critic_requests_once_holds_must_fix_and_fails_open(self):
+        # Reviews from before receipts, paired by head and time: `write` leaves the receipt boundary out.
         bot = {"id": 41898282}
         comments, writes = [], []
         def stamp(minutes):
             return f"2026-01-01T10:{minutes:02d}:00Z"
         def api(path, **_):
+            if path == "pulls/7/files?per_page=100":
+                return [{"filename": "App/TodayView.swift"}, {"filename": "App/BandView.swift"}]
             self.assertEqual(path, "issues/7/comments?per_page=100")
-            return comments
+            return [{"id": i} | c for i, c in enumerate(comments, 50)]
         def write(*args, issue=False):
             self.assertTrue(issue)
+            if a.review.BOUND in args[-1]:
+                return "{}"
             writes.append(args)
             if args[3].endswith("/comments"):
                 comments.append({"user": bot, "body": args[5].removeprefix("body="), "created_at": stamp(0), "updated_at": stamp(0)})
-            return "{}"
+            return '{"id": 55}'
         now = a.datetime(2026, 1, 1, 10, 29, tzinfo=a.timezone.utc)
         clock = type("Clock", (), {"now": staticmethod(lambda tz=None: now)})
-        with patch.object(a, "api", api), patch.object(a, "gh", write), patch.object(a, "datetime", clock), \
+        with patch.object(a, "api", api), patch.object(a, "gh", write), patch.object(a.review, "datetime", clock), \
                 patch.dict(os.environ, FACTORY_OWNER_LOGIN="lead"):
             self.assertEqual(REVIEW_GATE(7, self.head, self.p), "review_waiting")
             self.assertEqual([w[3].rsplit("/", 1)[1] for w in writes], ["comments", "dispatches"])
@@ -616,6 +622,9 @@ class AdmissionTests(unittest.TestCase):
             self.assertEqual(REVIEW_GATE(7, self.head, self.p), "review_waiting")
             self.assertEqual(len(writes), 2)
             now = now.replace(minute=30)
+            self.assertEqual(REVIEW_GATE(7, self.head, self.p), "review_waiting")  # Late = failed: asked once more.
+            self.assertEqual(len(writes), 4)
+            comments[-1].update(created_at=stamp(0), updated_at=stamp(0))
             self.assertIsNone(REVIEW_GATE(7, self.head, self.p))
             self.assertIn("labels[]=factory:critic-skipped", writes[-1])
             verdict = lambda kind: f"Factory review (v1) {self.head}\n\nVerdict: {kind}\n\nMust-fix:\n- x\n\nNits:\n- none\n\n> footer"
@@ -626,76 +635,58 @@ class AdmissionTests(unittest.TestCase):
             comments[-2:] = [{"user": bot, "body": verdict("clean"), "created_at": stamp(5), "updated_at": stamp(5)}]
             self.assertIsNone(REVIEW_GATE(7, self.head, self.p))
             comments.clear()
-            now = now.replace(minute=1)  # #223: run ended without a verdict → admit now, not after 30 min.
-            comments.append({"user": bot, "body": REQUEST_MARK, "created_at": stamp(0), "updated_at": stamp(0)})
-            comments.append({"user": bot, "body": "Build critic gave no usable verdict (no comment); admitting without "
-                             f"review.\n\n<!-- factory-review-failed:v1:{self.head} -->", "created_at": stamp(1), "updated_at": stamp(1)})
+            now = now.replace(minute=1)  # #223: run ended without a verdict → act now, not after 30 min.
+            failed = {"user": bot, "body": "Build critic gave no usable verdict (no comment).\n\n"
+                      f"<!-- factory-review-failed:v1:{self.head} -->", "created_at": stamp(1), "updated_at": stamp(1)}
+            comments += [{"user": bot, "body": REQUEST_MARK, "created_at": stamp(0), "updated_at": stamp(0)}, failed]
             writes.clear()
+            self.assertEqual(REVIEW_GATE(7, self.head, self.p), "review_waiting")  # Declined: the same request again.
+            self.assertEqual(comments[-1]["body"], REQUEST_MARK)
+            comments.append(failed)
             self.assertIsNone(REVIEW_GATE(7, self.head, self.p))
             self.assertIn("labels[]=factory:critic-skipped", writes[-1])
             comments.clear()
             def broken(*args, issue=False):
+                if a.review.BOUND in args[-1]:
+                    return "{}"
                 raise RuntimeError("Resource not accessible by integration")
             with patch.object(a, "gh", broken), patch("builtins.print") as printed:
-                self.assertIsNone(REVIEW_GATE(7, self.head, self.p))  # request write fails -> fail open, never stuck
+                self.assertEqual(REVIEW_GATE(7, self.head, self.p), "review_waiting")  # Nothing written: next pass asks.
             printed.assert_called_once()
+            # The label is the only trace of an unreviewed merge: no label, no merge.
+            comments += [{"user": bot, "body": REQUEST_MARK, "created_at": stamp(0), "updated_at": stamp(0)}, failed] * 2
+            with patch.object(a, "gh", broken), patch("builtins.print"):
+                self.assertEqual(REVIEW_GATE(7, self.head, self.p), "review_waiting")
 
     def test_build_critic_rereviews_once_when_app_paths_change_after_a_clean_verdict(self):
         # #252: verdict on 618c8c37, then Copilot hand-merged pumping into 6 App files and queued unreviewed.
-        bot, reviewed, main, head = {"id": 41898282}, "a" * 40, "c" * 40, "d" * 40
-        stamp = "2026-01-01T10:00:00Z"
-        verdict = f"Factory review (v1) {reviewed}\n\nVerdict: clean\n\nMust-fix:\n- none\n\nNits:\n- none\n\n> footer"
-        comments = [{"user": bot, "body": REQUEST_MARK, "created_at": stamp, "updated_at": stamp},
-                    {"user": bot, "body": verdict, "created_at": stamp, "updated_at": stamp}]
-        writes, compare = [], {}
-        def api(path, **_):
-            return comments if path.startswith("issues/7/comments") else compare[path]
-        def write(*args, issue=False):
-            writes.append(args)
-            if args[3].endswith("/comments"):
-                comments.append({"user": bot, "body": args[5].removeprefix("body="), "created_at": stamp, "updated_at": stamp})
-            return "{}"
-        def history(*commits):
-            compare.clear()
-            compare[f"compare/{reviewed}...{head}"] = {"status": "ahead", "commits": [
-                {"sha": sha, "parents": [{"sha": p} for p in parents]} for sha, parents, _ in commits]}
-            for sha, parents, sides in commits:
-                for p, paths in zip(parents, sides):
-                    compare[f"compare/{p}...{sha}"] = {"files": [{"filename": f} for f in paths]}
-        clean_merge = ("e" * 40, [reviewed, main], [["App/Feed.swift"], ["docs/notes.md"]])
-        now = a.datetime(2026, 1, 1, 10, 29, tzinfo=a.timezone.utc)
-        clock = type("Clock", (), {"now": staticmethod(lambda tz=None: now)})
-        with patch.object(a, "api", api), patch.object(a, "gh", write), patch.object(a, "datetime", clock), \
-                patch.dict(os.environ, FACTORY_OWNER_LOGIN="lead"):
-            history(clean_merge, ("f" * 40, ["e" * 40], [["docs/notes.md"]]))
-            self.assertIsNone(REVIEW_GATE(7, head, self.p))  # Clean merge + docs commit: no re-review.
-            compare[f"compare/{reviewed}...{head}"]["status"] = "diverged"
-            self.assertEqual(REVIEW_GATE(7, head, self.p), "review_waiting")  # Rebase: doubt → re-review.
-            comments.pop(), writes.clear()
-            history(clean_merge, (head, ["e" * 40, main], [["App/Feed.swift", "docs/a.md"], ["App/Feed.swift"]]))
-            self.assertEqual(REVIEW_GATE(7, head, self.p), "review_waiting")  # Hand-resolved App file.
-            self.assertIn(f"inputs[head_sha]={head}", writes[1])
-            self.assertEqual(REVIEW_GATE(7, head, self.p), "review_waiting")
-            self.assertEqual(len(writes), 2)
-            comments.append({"user": bot, "body": f"x\n\n<!-- factory-review-failed:v1:{head} -->", "created_at": stamp, "updated_at": stamp})
-            self.assertIsNone(REVIEW_GATE(7, head, self.p))  # Failed re-review run: admit now.
-            comments.pop()
-            now = now.replace(minute=30)
-            self.assertIsNone(REVIEW_GATE(7, head, self.p))  # Fail open after WAIT.
-            history(("f" * 40, [reviewed], [["App/Feed.swift"]]))
-            self.assertIsNone(REVIEW_GATE(7, "f" * 40, self.p))  # One re-review per PR.
-            self.assertEqual(len(writes), 2)
-            del comments[2:]
-            self.assertEqual(REVIEW_GATE(7, "f" * 40, self.p), "review_waiting")  # Plain App commit.
-            comments[2:] = [{"user": bot, "body": verdict.replace(reviewed, "f" * 40), "created_at": stamp, "updated_at": stamp}]
-            self.assertIsNone(REVIEW_GATE(7, "f" * 40, self.p))
+        gate, rows, posted = self.sensitive_pr("App/Feed.swift", "docs/a.md")
+        failed = "x\n\n<!-- factory-review-failed:v1:%s -->"
+        gate(), gate.answer(self.verdict_text(self.head, "clean"))
+        self.assertEqual([c["body"] for c in rows].count(a.review.BOUND), 1)
+        new, newer = "d" * 40, "f" * 40
+        with patch.object(a, "changed_since", return_value=False):
+            self.assertIsNone(gate(new))
+        with patch.object(a, "changed_since", return_value=True):
+            self.assertEqual((gate(new), gate(new)), ("review_waiting", "review_waiting"))
+            self.assertEqual(posted[-1][1]["inputs"]["head_sha"], new)
+            asked = len(rows)
+            self.assertEqual(len(posted), 5)  # Asked once.
+            gate.answer(failed % new)
+            self.assertEqual(gate(new), "review_waiting")  # Failed re-review: asked once more.
+            gate.answer(failed % new)
+            self.assertIsNone(gate(new))  # Failed twice: admit, labelled.
+            self.assertEqual(posted[-1], ("labels", {"labels[]": "factory:critic-skipped"}))
+            del rows[asked:], rows[-1]
+            gate(new), gate.answer(self.verdict_text(new, "clean"))
+            self.assertIsNone(gate(newer))  # One re-review per PR.
 
-    def test_local_idea_pr_gets_the_build_critic_but_a_factory_pr_does_not(self):
+    def test_every_people_pr_gets_the_build_critic_and_bot_proofs_do_not(self):
         # Coordinator 2026-12-16: #278, #279 built on the owner's laptop skipped the critic (not Copilot-managed).
         idea, gates = {"number": 9, "state": "open", "labels": [{"name": "plan:posted"}]}, []
         def api(path, **kw):
             return idea if path == "issues/9" else self.api(path, **kw)
-        def gate(n, head, p):
+        def gate(n, head, p, settled):
             gates.append(n)
             return "review_waiting"
         with patch.object(a, "api", api), patch.object(a, "review_gate", gate), \
@@ -714,9 +705,15 @@ class AdmissionTests(unittest.TestCase):
                     self.p["body"], saved = body, dict(idea)
                     self.closes = [(int(m), None) for m in a.FIXES.findall(body)]
                     idea.update(change)
-                    self.assertIsNone(a.reconcile(7))
-                    self.assertEqual((gates, self.writes), ([], ["enqueue"]))  # Factory-only PR: unchanged path.
+                    self.assertEqual(a.reconcile(7), f"review_waiting:{self.head}:{self.base}")
+                    self.assertEqual((gates, self.writes), ([7], []))  # Owner 2026-12-24: every PR, no idea needed.
                     idea.clear(), idea.update(saved)
+            gates.clear()
+            self.closes = []
+            self.p.update(user=dict(id=49699333, type="Bot", login="dependabot[bot]"), body="")
+            with patch.object(a, "authorized", return_value=True):
+                self.assertIsNone(a.reconcile(7))
+            self.assertEqual((gates, self.writes), ([], ["enqueue"]))  # Its own receipt is its proof.
 
     def test_build_critic_starts_beside_ci_and_screenshots_link_once_green(self):
         # Retro 2026-12-17: request the critic at the first finished head, not after green.
@@ -724,7 +721,7 @@ class AdmissionTests(unittest.TestCase):
         url = f"https://github.com/{self.repo}/actions/runs/5/artifacts/6"
         def api(path, **kw):
             return idea if path == "issues/9" else self.api(path, **kw)
-        def gate(n, head, p):
+        def gate(n, head, p, settled):
             gates.append(n)
             return None
         def write(path, method, body):
@@ -765,11 +762,228 @@ class AdmissionTests(unittest.TestCase):
         bot, old, new = {"id": 41898282}, "c" * 40, "d" * 40
         verdict = {"user": bot, "created_at": "t", "updated_at": "t",
                    "body": f"Factory review (v1) {old}\n\nVerdict: must-fix\n\nMust-fix:\n- x\n\nNits:\n- none\n"}
-        with patch.object(a, "api", return_value=[verdict]):
+        def api(path, **_):
+            return [{"filename": "App/A.swift"}, {"filename": "App/B.swift"}] if "/files?" in path else [verdict]
+        with patch.object(a, "api", api), patch.object(a, "issue_write"):
             self.assertEqual(REVIEW_GATE(7, old, self.p), "review_fix")  # Same head: wait for the author.
             self.assertIsNone(REVIEW_GATE(7, new, self.p))  # Author pushed: admit, fail-open rules unchanged.
             copilot = self.p | {"user": {"id": 198982749, "type": "Bot", "login": "Copilot"}}
             self.assertEqual(REVIEW_GATE(7, new, copilot), "review_fix")  # Copilot PRs keep the @copilot round.
+
+    def sensitive_pr(self, *files, body="", comments=(), changed=None):
+        """(gate, rows, posted) for a PR over live-shaped comments: bot writes land in `rows`; `gate.lost` drops dispatches."""
+        rows = [c | {"id": i} for i, c in enumerate(comments, 1)]
+        posted, clock = [], [a.datetime(2026, 12, 24, 12, tzinfo=a.timezone.utc)]
+        def stamp():
+            return clock[0].strftime("%Y-%m-%dT%H:%M:%SZ")
+        def add(text, user=None):
+            rows.append({"id": len(rows) + 1, "user": user or {"id": 41898282}, "body": text, "created_at": stamp(),
+                         "updated_at": stamp()})
+            return rows[-1]["id"]
+        def answer(text, request=None):  # What the route job leaves: the answer or a failure note, then its receipt.
+            asked = [c["id"] for c in rows if a.review.REQUESTED.fullmatch(c["body"])]
+            answered = add(text)
+            add(f"<!-- factory-review-result:v1:{request or asked[-1]}:{0 if 'review-failed' in text else answered} -->")
+        def write(path, method, data):
+            if gate.lost and path.endswith("/dispatches"):
+                raise RuntimeError("HTTP 502")
+            posted.append((path.split("/7/")[-1].split("/")[-1], data))
+            if path.endswith("/comments"):
+                add(data["body"])
+            return json.dumps({"id": len(rows)})
+        def api(path, **_):
+            return (rows if "/comments?" in path else [{"filename": f, "patch": "+x"} for f in files] if "/files?" in path
+                    else changed)
+        for target, name, value in ((a, "api", api), (a, "issue_write", write), (a.review, "design_shots", lambda *_: [])):
+            self.enterContext(patch.object(target, name, value))
+        fake = type("Clock", (a.datetime,), {"now": classmethod(lambda cls, tz=None: clock[0])})
+        for module in (a, a.review):
+            self.enterContext(patch.object(module, "datetime", fake))
+        self.enterContext(patch.dict(os.environ, FACTORY_OWNER_LOGIN="maintainer"))
+        p = self.p | {"body": body, "changed_files": len(files)}
+        def gate(head=self.head, settled=lambda: a.EPOCH, **change):
+            return REVIEW_GATE(7, head, p | change, settled)
+        gate.add, gate.answer, gate.clock, gate.lost = add, answer, clock, False
+        return gate, rows, posted
+
+    @staticmethod
+    def verdict_text(head, kind):
+        bullet = "- none" if kind == "clean" else "- `a.py:1`: loses a row."
+        return f"Factory review (v1) {head}\n\nVerdict: {kind}\n\nMust-fix:\n{bullet}\n\nNits:\n- none\n\nDelivery:\n- none\n"
+
+    def test_sensitive_pr_merges_only_on_a_clean_verdict_of_its_final_version(self):
+        # Owner 2026-12-24: 46 of 57 PRs merged since 12-23 came from local branches, most without a factory review.
+        gate, rows, posted = self.sensitive_pr("scripts/factory/retro.py")
+        self.assertEqual(gate(), "review_waiting")
+        self.assertIn("merges only with a clean factory review of its final version", posted[0][1]["body"])
+        self.assertEqual([kind for kind, _ in posted], ["comments", "comments", "dispatches"])
+        gate.answer(self.verdict_text(self.head, "must-fix"))
+        self.assertEqual(gate(), "review_fix")
+        gate.add("@copilot go <!-- factory-review-fix:v1:" + self.head + " -->", {"login": "maintainer", "id": 1})
+        self.assertEqual(gate(), "review_fix")  # A fix round alone never admits it.
+        head, posted[:] = "d" * 40, []
+        self.assertEqual(gate(head, lambda: None), "review_waiting")  # A later review waits for green CI: none spent.
+        self.assertEqual(posted, [])
+        self.assertEqual(gate(head), "review_waiting")
+        gate.answer(self.verdict_text(head, "clean"))
+        self.assertIsNone(gate(head))
+        with patch.object(a, "changed_since", return_value=True):
+            self.assertEqual(gate("e" * 40), "review_waiting")  # Changed after the clean verdict.
+        self.assertEqual(len(posted), 4)
+
+    def test_sensitive_pr_is_held_after_three_verdicts_and_a_push_never_lifts_it(self):
+        gate, rows, posted = self.sensitive_pr("App/Sync/SyncClient.swift")
+        for i, head in enumerate(("1" * 40, "2" * 40, "3" * 40)):
+            self.assertEqual(gate(head), "review_waiting")
+            gate.answer(self.verdict_text(head, "must-fix"))
+        posted.clear()
+        self.assertEqual(gate("3" * 40), "review_hold")
+        self.assertIn("3 reviews gave none on its final version", posted[0][1]["body"])
+        self.assertEqual(posted[1], ("labels", {"labels[]": "factory:parked"}))
+        self.assertEqual((gate("4" * 40, labels=[{"name": "factory:parked"}]), len(posted)), ("review_hold", 2))
+        self.assertEqual((gate("4" * 40), posted[2]), ("review_hold", posted[1]))  # A lost label write is made up for.
+
+    def test_one_request_at_a_time_so_pushes_never_buy_a_fourth_verdict(self):
+        # Review of #703: two verdicts, then two pushes, sent four requests before the third answered.
+        gate, rows, posted = self.sensitive_pr("App/Sync/SyncClient.swift")
+        for head in ("1" * 40, "2" * 40):
+            gate(head), gate.answer(self.verdict_text(head, "must-fix"))
+        self.assertEqual([gate(head) for head in ("3" * 40, "4" * 40, "5" * 40)], ["review_waiting"] * 3)
+        self.assertEqual([p[1]["inputs"]["head_sha"][0] for p in posted if p[0] == "dispatches"], ["1", "2", "3"])
+        self.assertTrue(a.review.spent(rows))  # The open one is reserved.
+        gate.answer(self.verdict_text("3" * 40, "must-fix"))
+        self.assertEqual(gate("5" * 40), "review_hold")
+
+    def test_docs_pushes_on_a_planned_pr_keep_one_review_open(self):
+        # Second review of #703: A clean; docs push B reuses it, so delivery asks for B; docs push C asked again.
+        text = self.verdict_text(self.head, "clean").replace("- none\n", "- #9: complete\n").replace("Must-fix:\n- #9: complete", "Must-fix:\n- none")
+        text = text.replace("Nits:\n- #9: complete", "Nits:\n- none")
+        gate, rows, posted = self.sensitive_pr("App/BackupView.swift", body="Fixes #9")
+        gate(), gate.answer(text)
+        reviewed = []
+        with patch.object(a, "changed_since", return_value=False), patch.object(a, "device_issues", return_value=set()), \
+                patch.object(a, "closing_refs", return_value=[f"{self.repo}#9"]), patch.object(a.design, "bound_task", return_value=None):
+            for head in (self.head, "b" * 40, "c" * 40):
+                reviewed.append(gate(head) or DELIVERY_GATE(7, head, self.p))
+        self.assertEqual(reviewed, [([], [], False), ([9], [], True), "review_waiting"])
+        self.assertEqual([p[1]["inputs"]["head_sha"][0] for p in posted if p[0] == "dispatches"], ["a", "b"])
+        # Third review of #703: the review of B failed, A was reused, and the idea stayed held with no retry or note.
+        failed, saved = "x\n\n<!-- factory-review-failed:v1:%s -->" % ("b" * 40), None
+        with patch.object(a, "changed_since", return_value=False):
+            gate.answer(failed)
+            self.assertEqual((gate("b" * 40), gate("b" * 40)), ("review_waiting", "review_waiting"))
+            self.assertEqual([p[1]["inputs"]["head_sha"][0] for p in posted if p[0] == "dispatches"], ["a", "b", "b"])
+            saved = list(rows)
+            gate.answer(text.replace(self.head, "b" * 40))
+            self.assertIsNone(gate("b" * 40))  # Complete on B: the delivery check has its proof.
+            rows[:] = saved
+            gate.answer(failed)
+            self.assertEqual(gate("b" * 40), "review_hold")
+
+    def test_only_a_checked_timely_answer_closes_a_sensitive_request(self):
+        # Second review of #703: the first run answered 5 s after the retry went out and closed it until deleted.
+        for path, unusable in (("App/Sync/SyncClient.swift", "review_hold"), ("App/TodayView.swift", None)):
+            for kind in ("clean", "must-fix"):
+                with self.subTest(path=path, kind=kind):
+                    gate, rows, posted = self.sensitive_pr(path)
+                    gate()
+                    first = len(rows)
+                    gate.clock[0] += a.review.WAIT
+                    self.assertEqual(gate(), "review_waiting")
+                    gate.clock[0] += timedelta(seconds=5)
+                    gate.add(self.verdict_text(self.head, kind))  # Never deleted, never checked.
+                    self.assertEqual([r[:2] for r in a.review.rounds(rows)], [[self.head, "late"], [self.head, "pending"]])
+                    gate.answer(self.verdict_text(self.head, kind), request=first)  # Even a receipt, past its own 30 minutes.
+                    self.assertEqual(gate(), "review_waiting")
+                    self.assertEqual([p[0] for p in posted].count("dispatches"), 2)
+                    saved = list(rows)
+                    gate.answer(self.verdict_text(self.head, kind).replace("Nits:", "Notes:"))
+                    self.assertEqual(a.review.rounds(rows)[-1][1], "failed")  # Malformed: a receipt alone is no verdict.
+                    self.assertEqual(gate(), unusable)
+                    self.assertEqual(posted[-1][1]["labels[]"], "factory:parked" if unusable else "factory:critic-skipped")
+                    rows[:] = saved
+                    gate.answer(self.verdict_text(self.head, "clean"))
+                    self.assertIsNone(gate())
+
+    def test_lost_dispatch_counts_as_a_failed_review_for_every_pr(self):
+        for path, end in (("App/TodayView.swift", None), ("App/BackupView.swift", "review_hold")):
+            with self.subTest(path):
+                gate, rows, posted = self.sensitive_pr(path)
+                gate.lost = True
+                for _ in range(2):
+                    self.assertEqual(gate(), "review_waiting")
+                    gate.clock[0] += a.review.WAIT
+                self.assertEqual(gate(), end)
+                self.assertEqual(posted[-1][1]["labels[]"], "factory:parked" if end else "factory:critic-skipped")
+
+    def test_declined_review_is_retried_once_unchanged_then_holds_a_sensitive_pr(self):
+        failed = "Build critic gave no usable verdict (no comment).\n\n<!-- factory-review-failed:v1:%s -->"
+        gate, rows, posted = self.sensitive_pr("supabase/migrations/1.sql")
+        gate(), gate.answer(failed % self.head)
+        first = posted[-1]
+        self.assertEqual(gate(), "review_waiting")
+        again = posted[-1][1]["inputs"]  # Same head, same inputs: nothing reworded.
+        self.assertEqual(again | {"request_id": ""}, first[1]["inputs"] | {"request_id": ""})
+        self.assertNotEqual(again["request_id"], first[1]["inputs"]["request_id"])
+        gate.answer(failed % self.head)
+        self.assertEqual(gate(), "review_hold")
+        self.assertIn("two reviews in a row gave no usable verdict", posted[-2][1]["body"])
+        # A push after a failure, for example to reword what the model declined, doesn't reset the count.
+        gate, rows, posted = self.sensitive_pr("supabase/migrations/1.sql")
+        gate(), gate.answer(failed % self.head)
+        self.assertEqual(gate("c" * 40), "review_waiting")
+        gate.answer(failed % ("c" * 40))
+        self.assertEqual(gate("c" * 40), "review_hold")
+        # A review of a head replaced meanwhile stops without an answer: not a failure of this PR.
+        gate, rows, posted = self.sensitive_pr("supabase/migrations/1.sql")
+        for head in ("1" * 40, "2" * 40, "3" * 40):
+            self.assertEqual(gate(head), "review_waiting")
+            gate.clock[0] += a.review.WAIT
+        self.assertEqual(gate("3" * 40), "review_waiting")  # Late on the live head: one retry.
+        gate.clock[0] += a.review.WAIT
+        self.assertEqual(gate("3" * 40), "review_hold")
+
+    def test_sensitive_file_the_critic_cannot_be_shown_holds_the_pr(self):
+        gate, rows, posted = self.sensitive_pr("App/Backup.swift", "App/Today.swift")
+        with patch.object(a.review, "diff_sections", return_value=(["", ""], ["App/Today.swift"])):
+            self.assertEqual(gate(), "review_waiting")  # A plain file left out: partial, as before.
+        gate.answer(self.verdict_text(self.head, "clean"))
+        with patch.object(a.review, "diff_sections", return_value=(["", ""], ["App/Backup.swift"])):
+            self.assertEqual(gate(), "review_hold")  # Even a clean verdict: it never saw that file.
+        self.assertIn("too large for the review to show `App/Backup.swift`", posted[-2][1]["body"])
+
+    def test_open_pr_with_old_verdicts_starts_its_three_at_the_note(self):
+        # #684 had five must-fix verdicts before this rule; only the ones after the note count.
+        old = [{"user": {"id": 41898282}, "body": self.verdict_text(self.head, "must-fix"), "created_at": NOW, "updated_at": NOW}] * 5
+        gate, rows, posted = self.sensitive_pr("App/BackupView.swift", comments=old)
+        self.assertEqual(gate(), "review_waiting")
+        clean = [old[0] | {"body": self.verdict_text(self.head, "clean")}]
+        gate, rows, posted = self.sensitive_pr("App/BackupView.swift", comments=clean)
+        self.assertIsNone(gate())  # A clean verdict on this version still stands.
+
+    def test_plain_docs_need_no_verdict_and_an_incomplete_file_list_never_admits(self):
+        gate, _, posted = self.sensitive_pr("docs/PRODUCT.md", "docs/design/a.png")
+        self.assertEqual((gate(), posted), (None, []))
+        self.assertEqual(gate(body="Fixes #9"), "review_waiting")  # Its delivery needs a verdict.
+        gate, _, posted = self.sensitive_pr("docs/PRODUCT.md", "docs/decisions/0001-a.md")
+        self.assertEqual(gate(), "review_waiting")
+        gate, _, posted = self.sensitive_pr("docs/PRODUCT.md")
+        self.assertEqual((gate(changed_files=2), posted), ("review_waiting", []))  # A push between the reads.
+        self.assertEqual(gate(changed_files=3001), "review_hold")
+
+    def test_sensitive_paths_cover_sync_server_restore_consent_and_factory_code(self):
+        root = a.review.Path(__file__).resolve().parents[1]
+        tracked = a.review.subprocess.run(["git", "ls-files"], cwd=root, capture_output=True, text=True, check=True).stdout.split("\n")
+        for part in ("App/Sync/", "Packages/Core/Sources/Core/Sync/", "supabase/", ".github/workflows/", "scripts/factory/", "tests/"):
+            found = [p for p in tracked if p.startswith(part)]
+            self.assertTrue(found and all(map(a.review.sensitive, found)), part)
+        for path in ("Packages/Core/Sources/Core/Journal+Restore.swift", "App/BackupView.swift", "App/CaregiverFlow+Live.swift",
+                     "App/LiveMembershipClient.swift", "App/AccountDeletion.swift", "AGENTS.md", "App/PhoneCredentials.swift",
+                     "App/PracticePushDelegate.swift", "App/PushDevices.swift", "scripts/screenshot-sets/today.json"):
+            self.assertIn(path, tracked)
+            self.assertTrue(a.review.sensitive(path), path)
+        for path in ("App/TodayView.swift", "docs/PRODUCT.md"):
+            self.assertFalse(a.review.sensitive(path), path)
 
     def test_public_status_never_forwards_diagnostics_or_mismatched_revisions(self):
         bound = f"checks_failed:{self.head}:{self.base}"
@@ -935,6 +1149,75 @@ class AdmissionTests(unittest.TestCase):
         a.reconcile(7)
         self.assertEqual(self.writes, ["enqueue"])
 
+
+class ChangedSinceTests(unittest.TestCase):
+    """Real Git histories: what counts as a change after a clean verdict."""
+
+    def setUp(self):
+        self.dir = self.enterContext(tempfile.TemporaryDirectory())
+        self.enterContext(patch.object(a, "ORIGIN", self.dir))
+        a.repo = "example/factory"
+        self.git("init", "-q", "-b", "main")
+        self.commit({"App/Sync/A.swift": "1\n2\n3\n4\n5\n", "docs/a.md": "x\n"})
+        self.git("switch", "-q", "-c", "work")
+        self.reviewed = self.commit({"App/Sync/A.swift": "one\n2\n3\n4\n5\n"})
+
+    def git(self, *args):
+        env = {k: v for k, v in os.environ.items() if not k.startswith("GIT_")} | {
+            "GIT_CONFIG_GLOBAL": os.devnull, "GIT_CONFIG_NOSYSTEM": "1"}
+        return subprocess.run(["git", "-c", "user.name=t", "-c", "user.email=t@example.com", *args], cwd=self.dir, env=env,
+                              check=True, capture_output=True, text=True).stdout.strip()
+
+    def commit(self, files):
+        for path, text in files.items():
+            os.makedirs(os.path.dirname(f"{self.dir}/{path}"), exist_ok=True)
+            with open(f"{self.dir}/{path}", "w", encoding="utf-8") as out:
+                out.write(text)
+        self.git("add", "-A")
+        self.git("commit", "-q", "-m", "x")
+        return self.git("rev-parse", "HEAD")
+
+    def on_main(self, files):
+        self.git("switch", "-q", "main")
+        self.commit(files)
+        self.git("switch", "-q", "work")
+
+    def changed(self):
+        strict = lambda path: not a.review.plain_docs(path)
+        return a.changed_since(self.reviewed, self.git("rev-parse", "HEAD"), strict)
+
+    def test_clean_merge_of_main_keeps_the_verdict_whatever_main_changed(self):
+        # Review of #703: main's own Swift commits counted as this PR's change and could spend its last verdict.
+        self.on_main({"App/New.swift": "a\n", "App/Sync/A.swift": "1\n2\n3\n4\nfive\n"})  # Same file, other line.
+        self.git("merge", "-q", "--no-edit", "main")
+        self.assertFalse(self.changed())
+        self.commit({"docs/a.md": "y\n"})
+        self.assertFalse(self.changed())
+        self.commit({"docs/decisions/1.md": "y\n"})
+        self.assertTrue(self.changed())
+
+    def test_hand_edited_merge_or_a_dropped_main_change_needs_a_new_verdict(self):
+        self.on_main({"App/Sync/A.swift": "1\n2\n3\n4\nfive\n"})
+        self.git("merge", "-q", "--no-edit", "-s", "ours", "main")  # Silently reverts main's fix.
+        self.assertTrue(self.changed())
+        self.git("reset", "-q", "--hard", self.reviewed)
+        self.git("merge", "-q", "--no-commit", "main")
+        self.commit({"App/Sync/A.swift": "one\n2\nthree\n4\nfive\n"})
+        self.assertTrue(self.changed())
+
+    def test_code_rebase_foreign_merge_or_unreadable_history_needs_a_new_verdict(self):
+        self.commit({"App/B.swift": "b\n"})
+        self.assertTrue(self.changed())
+        self.git("reset", "-q", "--hard", "main")
+        self.commit({"App/Sync/A.swift": "one\n2\n3\n4\n5\n", "docs/a.md": "z\n"})
+        self.assertTrue(self.changed())
+        self.git("reset", "-q", "--hard", self.reviewed)
+        self.git("switch", "-q", "-c", "other")
+        self.commit({"App/C.swift": "c\n"})
+        self.git("switch", "-q", "work")
+        self.git("merge", "-q", "--no-ff", "--no-edit", "other")  # Not main: its commits were never reviewed.
+        self.assertTrue(self.changed())
+        self.assertTrue(a.changed_since(self.reviewed, "e" * 40))
 
 class ReadySignalTests(unittest.TestCase):
     def test_marking_ready_wakes_the_controller_on_main_without_giving_the_pull_request_anything(self):

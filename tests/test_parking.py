@@ -98,6 +98,8 @@ class ParkingTests(unittest.TestCase):
             ([event, owner | {"created_at": ago(1), "id": 41}], [notice], pr, False, False),  # Owner re-parked: stays.
             ([event], [notice | {"updated_at": ago(1)}], pr, False, False),
             ([event], [], pr, False, False),
+            # A critic hold on a sensitive PR is final, green or not (owner 2026-12-24).
+            ([event], [notice, notice | {"body": f"Held.\n\n<!-- factory-review-hold:v1:{head}:failed -->"}], pr, False, True),
         ):
             with self.subTest(events=len(events), live=live, notice=comments), \
                  patch.object(parking, "api", side_effect=[events, comments, live]), \

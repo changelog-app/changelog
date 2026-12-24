@@ -308,6 +308,47 @@ class RepairTests(unittest.TestCase):
             comments[:] = [verdict | forged]
             self.assertIsNone(self.worker["review_fix"](comments, REPO, 7, HEAD, 17))
 
+    def test_sensitive_pr_gets_a_round_per_must_fix_head_until_its_three_verdicts_are_spent(self):
+        from scripts.factory import review
+        ids = iter(range(100, 900))
+        def row(body, user=41898282, at="12:00:00"):
+            return {"id": next(ids), "user": {"id": user, "login": "lead"}, "created_at": f"2026-12-24T{at}Z",
+                    "updated_at": f"2026-12-24T{at}Z", "body": body, "html_url": f"https://github.com/{REPO}/pull/7#issuecomment-55"}
+        def checked(c, at="12:09:00"):
+            asked = row(review.REQUEST.format(c["body"].split("\n")[0].rsplit(" ", 1)[1]))
+            return [asked, c, row(f"<!-- factory-review-result:v1:{asked['id']}:{c['id']} -->", at=at)]
+        def verdict(head):
+            return row(f"Factory review (v1) {head}\n\nVerdict: must-fix\n\nMust-fix:\n- x\n\nNits:\n- none\n")
+        one, two, three = (c * 40 for c in "123")
+        ask = lambda rows, head: self.worker["review_fix"](rows, REPO, 7, head, 17)
+        fix = lambda head: row(f"@copilot x\n\n<!-- factory-review-fix:v1:{head} -->", 17)
+        rows = [verdict(one), row("Note.\n\n" + review.STRICT)]
+        self.assertIsNone(ask(rows, one))  # Admission asks for a fresh verdict first.
+        rows.append(verdict(one))
+        self.assertIsNone(ask(rows, one))  # Not checked by the route job yet.
+        answer = rows.pop()
+        self.assertIsNone(ask([*rows, *checked(answer, "12:30:00")], one))  # Admission calls this receipt late.
+        self.assertIsNotNone(ask([*rows, *checked(answer, "12:29:59")], one))
+        rows += checked(answer)
+        self.assertIn(f"factory-review-fix:v1:{one}", ask(rows, one))
+        rows.append(fix(one))
+        self.assertIsNone(ask(rows, one))
+        self.assertIsNone(ask(rows, two))  # Pushed, not judged yet.
+        rows += checked(verdict(two))
+        self.assertIn(f"factory-review-fix:v1:{two}", ask(rows, two))
+        clean = [*rows[:2], *checked(verdict(one)), *checked(row(verdict(two)["body"].replace("must-fix\n\nMust", "clean\n\nMust")))]
+        self.assertIsNone(ask(clean, two))  # Clean version: the older must-fix is not its defect.
+        rows += [fix(two), *checked(verdict(three))]
+        self.assertIsNone(ask(rows, three))  # Held.
+        old = [fix(one), row("Note.\n\n" + review.STRICT), *checked(verdict(one))]
+        self.assertIn(f"factory-review-fix:v1:{one}", ask(old, one))  # A round from before the note doesn't count.
+        # Any other PR: one round, and after its boundary only for a checked answer.
+        bound = row(review.BOUND)
+        self.assertIsNone(ask([bound, verdict(one)], one))
+        self.assertIn(f"factory-review-fix:v1:{one}", ask([bound, *checked(verdict(one))], one))
+        self.assertIn(f"factory-review-fix:v1:{one}", ask([verdict(one), bound], one))  # Evidence from before it stands.
+        self.assertIsNone(ask([bound, *checked(verdict(one)), fix(one), *checked(verdict(two))], two))
+
     def test_critic_must_fix_and_red_ci_on_one_head_share_one_round(self):
         # Retro 2026-12-17: the critic now runs beside CI; Copilot fixes both in one round.
         ago = lambda minutes: (datetime.now(timezone.utc) - timedelta(minutes=minutes)).strftime("%Y-%m-%dT%H:%M:%SZ")

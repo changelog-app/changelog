@@ -60,21 +60,27 @@ Clean → admit. Nits never block. Review run is Actions-token dispatched, so
 its completion emits no `workflow_run`: `route` ends with one controller
 dispatch per review (event-driven, not polling; ADR 0010/0013 no
 self-dispatch stands, #213 stall 2026-12-14).
-Coordinator 2026-12-16: local idea PRs get the build critic. An
-allowlisted human's PR without Copilot whose body closes exactly one open
-`plan:posted` idea (`Fixes #N`) goes through green + critic like a
-managed PR, with no Copilot-session wait. Must-fix → the author's next
-head is the one fix round (no `@copilot`). Drafts wait until the author
-readies them. Factory-only PRs (no idea closed) unchanged.
+Every PR (owner 2026-12-24, relayed; was: Copilot PRs and local PRs closing one planned idea; 46 of 57 PRs merged since
+12-23 came from other branches): the critic reviews every PR people or Copilot open. Dependabot and model-pin PRs keep
+their own proof. Local PR: no Copilot-session wait, drafts wait until the author readies them, must-fix → the author's
+next head is the fix round (no `@copilot`). No linked plan → judged against the description and `AGENTS.md`. Docs-only PR
+that links no idea and touches no ADR, sync-design or THREAT-MODEL → no verdict. Rules (workflow, prompt, scripts, path
+lists, `AGENTS.md`) come from main, never the PR.
+Sensitive PRs (same decision; paths: `review.SENSITIVE` = sync, server, restore, consent, workflows, factory code): merge
+only with a clean verdict on the final version, at most three verdicts, no fail open. A clean merge of main or a
+docs-only push keeps the verdict; a hand-edited merge or one that drops a main change doesn't. Failed review (declined, malformed, none, >30 min) → same request once more, never
+reworded; second failure in a row, third verdict not clean, or a sensitive file too large to show → hold: PR note +
+`factory:parked`. Nobody lifts a hold; way out = new, smaller PR.
+The critic also sees `Decided by factory: …` comments on the idea after its plan, and those and his chat answers (` (from chat)`) on the PR itself. Decisions
+settle what to build, never excuse a defect.
 PR with several linked ideas (old bundles, or by people; new bundles ended
 2026-12-23): the critic gets every linked plan (`Plan for #N`); delivery and
 the partial-delivery rule apply per issue.
 
 ## Consequences
-Fail open: missing critic line, or review run ended without a usable
-verdict (route posts `factory-review-failed` marker, #223) → proceed now;
-run still going or crashed 30 min after request → proceed. Both label
-`factory:critic-skipped`. Bounded: one plan round, one
+Fail open, sensitive PRs aside: missing critic line → proceed; review run ended without a usable
+verdict (route posts `factory-review-failed` marker, #223), or none 30 min after the request → asked once more, then
+proceed. Both label `factory:critic-skipped`. Bounded: one plan round, one
 review, one re-review and one fix round per PR. Re-review: after a clean
 verdict, commits that change `ci_paths.TRIGGERS` paths beyond a clean merge
 (merge commit: files differing from both parents; rebase or caps = doubt) get

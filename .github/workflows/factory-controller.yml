@@ -795,9 +795,38 @@ jobs:
 
 
           def review_fix(comments, repo, n, head, owner, checks=""):
-              """One @copilot round for a verified build-critic must-fix verdict. Links it; never copies its text."""
-              if any(c["user"]["id"] == owner and "<!-- factory-review-fix:v1:" in c["body"] for c in comments):
+              """One @copilot round for a verified build-critic must-fix verdict. Links it; never copies its text. A
+              sensitive PR (admission's note) gets one per must-fix head, none once its three verdicts are spent."""
+              def bot(c):
+                  return c["user"]["id"] == 41898282 and c["created_at"] == c["updated_at"]
+              def checked(rows):
+                  """Answers the review's route job checked in time: its receipt names request and answer (admission rule)."""
+                  by_id = {c["id"]: c for c in rows if bot(c)}
+                  receipts, given = {}, []
+                  for c in by_id.values():
+                      if m := re.fullmatch(r"<!-- factory-review-result:v1:([1-9]\d*):(\d+) -->", c["body"]):
+                          receipts.setdefault(int(m[1]), (c, int(m[2])))
+                  for i, request in by_id.items():
+                      asked = re.fullmatch(r"<!-- factory-review-requested:v1:([a-f0-9]{40}) -->", request["body"])
+                      receipt, answer = receipts.get(i, (None, 0))
+                      answer = by_id.get(answer)
+                      if (asked and receipt and answer and answer["body"].startswith(f"Factory review (v1) {asked[1]}\n")
+                              and stamp(receipt["created_at"]) - stamp(request["created_at"]) < CRITIC_WAIT):
+                          given.append(answer)
+                  return given
+              notes = [i for i, c in enumerate(comments) if bot(c) and c["body"].endswith("<!-- factory-review-strict:v1 -->")]
+              if notes:
+                  comments = comments[notes[0] + 1:]
+                  given = checked(comments)
+                  current = [c for c in given if c["body"].startswith(f"Factory review (v1) {head}\n")]
+                  if len(given) >= 3 or any(c["user"]["id"] == owner and f"<!-- factory-review-fix:v1:{head} -->" in c["body"]
+                                            for c in comments):
+                      return None
+                  comments = current[-1:]  # Only this version's newest verdict: an older must-fix is not its defect.
+              elif any(c["user"]["id"] == owner and "<!-- factory-review-fix:v1:" in c["body"] for c in comments):
                   return None
+              elif bounds := [i for i, c in enumerate(comments) if bot(c) and c["body"] == "<!-- factory-review-bound:v1 -->"]:
+                  comments = comments[:bounds[0]] + checked(comments[bounds[0] + 1:])
               verdicts = [c for c in comments if c["user"]["id"] == 41898282 and c["created_at"] == c["updated_at"]
                           and re.match(r"Factory review \(v1\) [a-f0-9]{40}\n", c["body"])
                           and re.findall(r"(?m)^Verdict: (clean|must-fix)$", c["body"]) == ["must-fix"]]
