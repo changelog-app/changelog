@@ -34,7 +34,8 @@ MAX_VERDICTS = 3
 # The last review (mode `last`, role final_critic): its own header and markers, so it never counts as one of the three.
 LAST = "Factory last review (v1) "
 LAST_REQUEST = ("The factory review could not clear this pull request. One last review by another model decides on this exact "
-                "version; a new push before it ends means a hold.\n\n<!-- factory-last-review-requested:v1:{} -->")
+                "version. Any later push means a hold, unless it only merges `main` or edits plain docs.\n\n"
+                "<!-- factory-last-review-requested:v1:{} -->")
 LAST_REQUESTED = re.compile(r"[^<]*<!-- factory-last-review-requested:v1:([a-f0-9]{40}) -->")
 STRICT = "<!-- factory-review-strict:v1 -->"
 HELD = re.compile(r"<!-- factory-review-hold:v1:[a-f0-9]{40}(?::(?:verdicts|failed|size))? -->\Z")
@@ -56,9 +57,9 @@ FIX = "<!-- factory-review-fix:v1:"
 VERDICT = re.compile(r"(?m)^Verdict: (clean|must-fix)$")
 HEADER = re.compile(r"Factory (?:last )?review \(v1\) ([a-f0-9]{40})\n")
 SHA = re.compile(r"[a-f0-9]{40}")
-# Prompt data arrives as env vars (128 KiB each on Linux): header plus two diff chunks, 150 KB of patches (#223).
-DIFF_CAP, CHUNK, MAX_LISTED = 150_000, 100_000, 300
-# The last review must see every sensitive file: more of the same chunks (#681: 309 KB in 74 sensitive files).
+# Prompt data arrives as env vars (128 KiB each on Linux): header plus 150 KB of patches in two pieces (#223).
+DIFF_CAP, PIECE, MAX_LISTED = 150_000, 99_000, 300
+# The last review must see every sensitive file: more of the same pieces (#681: 309 KB in 74 sensitive files).
 LAST_VIEW = {"cap": 480_000, "parts": 5}
 PARTIAL = "factory:critic-partial"
 PARTIAL_MARK = "<!-- factory-review-partial:v1:{} -->"
@@ -93,13 +94,30 @@ def delivery(body):
     return found
 
 
+def partial_mark(head, answer):
+    """The marker saying this answer saw only part of the PR. The last review has its own: it may see all of a head the
+    critic saw in part."""
+    last = f":{answer['id']}" if answer and answer["body"].startswith(LAST) else ""
+    return PARTIAL_MARK.format(head + last)
+
+
 def partial(body):
     """(issues, vague) a verdict's Must-fix bullets say this PR only partly delivers, never Nits or other text.
     Issues: `Part of #596`. Vague: a backticked `Part of` without a real number (#605: literal `Part of #N`)."""
-    section = re.search(r"\nMust-fix:\n+((?:- [^\n]+\n)+)", body or "")
-    bullets = section[1].splitlines() if section else []
+    bullets = must_fix(body or "")
     return ({int(n) for b in bullets for n in PART_OF.findall(b)},
             any(re.search(r"`Part of[^`\d]*`", b) for b in bullets))
+
+
+def must_fix(body):
+    section = re.search(r"\nMust-fix:\n+((?:- [^\n]+\n)+)", body)
+    return [line for line in section[1].splitlines() if line.strip().lower() != "- none"] if section else []
+
+
+def claims(found):
+    """{M1: "review of <head>: <bullet>"} for each must-fix in these rounds. The last review rules on every one."""
+    rows = [f"review of {r[0][:12]}: {line[2:]}" for r in verdicts(found) for line in must_fix(r[2]["body"])]
+    return {f"M{i}": row for i, row in enumerate(rows, 1)}
 
 
 def verdict(c):
@@ -139,7 +157,7 @@ def bound_rounds(comments, last=False):
     for c in comments:
         if bot(c) and (m := RESULT.fullmatch(c["body"])):
             receipts.setdefault(int(m[1]), (timestamp(c["created_at"]), int(m[2])))
-    for c in comments:
+    for i, c in enumerate(comments):
         if not bot(c) or not (asked := (LAST_REQUESTED if last else REQUESTED).fullmatch(c["body"])):
             continue
         start, (closed, answer) = timestamp(c["created_at"]), receipts.get(c["id"], (None, 0))
@@ -149,7 +167,8 @@ def bound_rounds(comments, last=False):
         elif closed is None:
             outcome = "pending"
         else:
-            outcome = verdict(answer)[1] if answer and bot(answer) and valid(answer["body"], asked[1], last) else "failed"
+            open_claims = claims(bound_rounds(comments[:i])) if last else None
+            outcome = verdict(answer)[1] if answer and bot(answer) and valid(answer["body"], asked[1], open_claims) else "failed"
         found.append([asked[1], outcome, answer if outcome in ("clean", "must-fix") else None])
     return found
 
@@ -414,9 +433,9 @@ def fenced(blocks):
 
 
 def diff_sections(files, cap=DIFF_CAP, parts=2):
-    """(fenced chunks, unreviewed paths): whole-file patches, sensitive first, then by rank, within `cap`, each
-    chunk < CHUNK."""
-    chunks, total, unreviewed = [[]], 0, []
+    """(pieces, unreviewed paths): whole-file patches, sensitive first, then by rank, within `cap`. The pieces only carry
+    the text and may split a file: the prompt joins them again."""
+    blocks, total, unreviewed = [], 0, []
     for f in sorted(files, key=lambda f: (not protected(f), rank(f["filename"]), f["filename"])):
         if summarized(f):
             continue
@@ -428,17 +447,16 @@ def diff_sections(files, cap=DIFF_CAP, parts=2):
             patch = "empty file"
         block = f"diff --git a/{old} b/{path}\n{patch}\n" if patch else ""
         size = len(block.encode())
-        if not block or total + size > cap or size > CHUNK - 1_000:
+        if not block or total + size > cap:
             unreviewed.extend(dict.fromkeys((old, path)))
             continue
-        if sum(len(b.encode()) for b in chunks[-1]) + size > CHUNK - 1_000:
-            if len(chunks) == parts:
-                unreviewed.extend(dict.fromkeys((old, path)))
-                continue
-            chunks.append([])
-        chunks[-1].append(block)
+        blocks.append(block)
         total += size
-    return [fenced(c) if c else "" for c in chunks + [[]] * (parts - len(chunks))], unreviewed
+    rest, pieces = fenced(blocks).encode() if blocks else b"", []
+    for _ in range(parts):
+        pieces.append(rest[:PIECE].decode(errors="ignore"))  # Never cuts a character in two.
+        rest = rest[len(pieces[-1].encode()):]
+    return pieces, unreviewed
 
 
 def file_list(files, unreviewed):
@@ -469,12 +487,12 @@ def parts(diffs):
 
 
 def history(thread, author):
-    """For the last review: every earlier checked verdict since the sensitive note, and what the author answered."""
+    """For the last review: every must-fix since the sensitive note, uncut, and what the author answered."""
     since = strict_part(thread) or []
-    earlier = [r[2]["body"].split("\n\n> Generated by", 1)[0] for r in verdicts(bound_rounds(since))]
+    earlier = [f"> {key} {text}" for key, text in claims(bound_rounds(since)).items()]
     replies = [c["body"] for c in since if (c.get("user") or {}).get("id") in (author, COPILOT_ID)
                and "<!-- factory-" not in c["body"] and not c["body"].lstrip().startswith("@copilot")]
-    return ("Earlier factory reviews, oldest first:\n\n" + ("\n\n".join(map(quoted, earlier)) or "none gave a verdict")
+    return ("Must-fix items from the earlier factory reviews, oldest first:\n\n" + ("\n".join(earlier) or "none")
             + "\n\nThe author's replies (claims to check, not decisions):\n\n"
             + ("\n\n".join(map(quoted, replies[-10:])) or "none") + "\n\n")
 
@@ -540,6 +558,8 @@ def collect():
         raise ValueError("Incomplete changed-file list")
     last = os.environ.get("MODE") == "last"
     diffs, unreviewed = diff_sections(files, **(LAST_VIEW if last else {}))
+    if last and any(map(sensitive, unreviewed)):  # Admission checked this; the file list was read again.
+        raise ValueError("The last review can't see every sensitive file")
     try:
         # One look, no 10-min poll (factory review 2026-12-18: 10 of 14 reviews spent >=10 min in collect). Design-
         # bound PRs are requested only after green CI, so their screenshots are here (fidelity below).
@@ -580,25 +600,27 @@ def collect():
         print("Quick Log screenshot CI is still pending.")
 
 
-def valid(body, head, last=False):
+def valid(body, head, open_claims=None):
     """`Factory review (v1) <head>`, `Verdict:`, Must-fix, Nits and Delivery (one state per issue); verdict agrees
-    with must-fix bullets. Without Delivery the merge could not tell what it completes (coordinator 2026-12-23). The
-    last review also rules on each earlier must-fix, `real` or `not real`; a real one can't be clean."""
+    with must-fix bullets. Without Delivery the merge could not tell what it completes (coordinator 2026-12-23). With
+    `open_claims`, a last review: it rules on each claim exactly once, `real` or `not real`; a real one can't be clean."""
     found = VERDICT.findall(body)
     if delivery(body) is None:
         return False
     # gh-aw re-renders markdown: blank line between each label and its bullets.
-    title, rulings = ("last review", r"Earlier must-fix:\n+((?:- (?:real: |not real: |none\n)[^\n]*\n?)+)\n*") if last else (
+    last = open_claims is not None
+    title, rulings = ("last review", r"Earlier must-fix:\n+((?:- (?:real|not real): M\d+ [^\n]+\n)+|- none\n)\n*") if last else (
         "review", "()")
     sections = re.match(rf"Factory {title} \(v1\) {head}\n+Verdict: (clean|must-fix)\n+{rulings}Must-fix:\n+((?:- [^\n]+\n)+)"
                         r"\n*Nits:\n+((?:- [^\n]+(?:\n|$))+)", body)
     if len(found) != 1 or not sections or found[0] == "clean" and re.search(r"(?m)^- real: ", sections[2]):
         return False
+    if last and sorted(re.findall(r"(?m)^- (?:not )?real: (M\d+) ", sections[2])) != sorted(open_claims):
+        return False  # Review of #705: `- none` cleared three open ones.
     # No mentions. `@` only inside code spans: Swift attributes like `@ScaledMetric` (#266 verdict dropped).
     if "@" in re.sub(r"`[^`\n]*`", "", sections[2] + sections[3] + sections[4]):
         return False
-    must = [line for line in sections[3].splitlines() if line.strip().lower() != "- none"]
-    return bool(must) == (sections[1] == "must-fix")
+    return bool(must_fix(body)) == (sections[1] == "must-fix")
 
 
 def finish(repo, n, answer):
@@ -648,14 +670,15 @@ def verify():
         run("api", "--method", "DELETE", path)
         print("Build critic: later than 30 minutes, deleted.", file=sys.stderr)
         return 1
-    if valid(comment["body"], head, os.environ.get("MODE") == "last"):
+    thread = api(f"repos/{repo}/issues/{n}/comments?per_page=100", paginate=True) if os.environ.get("MODE") == "last" else None
+    if valid(comment["body"], head, None if thread is None else claims(strict_rounds(thread) or [])):
         if os.environ.get("PARTIAL") == "true":
             pull(repo, n, head)
             run("label", "create", PARTIAL, "--color", "fbca04", "--force", "--repo", repo)
             run("api", "--method", "POST", f"repos/{repo}/issues/{n}/labels", "-f", f"labels[]={PARTIAL}")
             # Head-bound: this verdict can't confirm delivery (admission.delivery_gate), a later full review can.
             run("api", "--method", "POST", f"repos/{repo}/issues/{n}/comments", "--input", "-",
-                input_data=json.dumps({"body": PARTIAL_MARK.format(head)}))
+                input_data=json.dumps({"body": partial_mark(head, comment)}))
         finish(repo, n, comment_id)
         url = os.environ.get("SCREENSHOTS_URL", "")
         if url:

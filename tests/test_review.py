@@ -3,6 +3,7 @@ from datetime import datetime, timedelta, timezone
 import io
 import json
 import os
+import re
 import tempfile
 import unittest
 from pathlib import Path
@@ -282,7 +283,7 @@ class ReviewTests(unittest.TestCase):
         def row(text, user=review.BOT_ID, minute=0):
             at = f"2026-12-24T12:{minute:02d}:00Z"
             return {"id": next(ids), "user": {"login": "x", "id": user}, "created_at": at, "updated_at": at, "html_url": "u", "body": text}
-        asked, verdict = row(review.REQUEST.format(HEAD)), row(body("- `B.swift:1`: loses a row.", "must-fix"), minute=8)
+        asked, verdict = row(review.REQUEST.format(HEAD)), row(body(f"- `B.swift:1`: loses a row.{' x' * 1_500}", "must-fix"), minute=8)
         rows = [row("Before the note.", 7), row("Note.\n\n" + review.STRICT), asked, verdict,
                 row(f"<!-- factory-review-result:v1:{asked['id']}:{verdict['id']} -->", minute=9),
                 row(body("- `C.swift:1`: never checked.", "must-fix"), minute=10),
@@ -302,28 +303,39 @@ class ReviewTests(unittest.TestCase):
         text = collect("last")
         self.assertIn("\nlast=true\n", text)
         self.assertNotIn("NOT SHOWN", text)
+        pieces = [part.split("\nEOF_", 1)[0] for part in re.split(r"diff_\d<<EOF_\w+\n", text)[1:]]
         for c in "ABCDE":
-            self.assertIn(c * 90_000, text)
-        history = text.split("Earlier factory reviews, oldest first:\n\n", 1)[1].split("\n\nQuick Log", 1)[0]
-        self.assertIn("> - `B.swift:1`: loses a row.", history)
+            self.assertIn(c * 90_000, "".join(pieces))
+        history = text.split("Must-fix items from the earlier factory reviews, oldest first:\n\n", 1)[1].split("\n\nQuick Log", 1)[0]
+        self.assertTrue(history.startswith(f"> M1 review of {HEAD[:12]}: `B.swift:1`: loses a row.{' x' * 1_500}\n\n"), history[:200])
         self.assertNotIn("never checked", history)
         self.assertTrue(history.endswith("(claims to check, not decisions):\n\n> B.swift:1 keeps the row, see line 9."), history)
         text = collect("review")
         self.assertIn("App/Sync/C.swift [modified] +1 -0 (NOT SHOWN", text)
-        self.assertNotIn("Earlier factory reviews", text)
+        self.assertNotIn("earlier factory reviews", text)
         self.assertIn("\nlast=\n", text)
+        files.append(files[0] | {"filename": "App/Sync/F.swift", "patch": "F" * 90_000})  # 540 KB: never a blind last verdict.
+        pr["changed_files"] = 6
+        with self.assertRaisesRegex(ValueError, "every sensitive file"):
+            collect("last")
 
     def test_last_review_rules_on_each_earlier_must_fix_and_never_counts_as_a_critic_verdict(self):
         def last(kind, rulings, must):
             text = body(must, kind).replace("Factory review", "Factory last review", 1)
             return text.replace("\n\nMust-fix:", f"\n\nEarlier must-fix:\n\n{rulings}\n\nMust-fix:")
-        good = last("clean", "- not real: line 9 keeps the row.", "- none")
-        for text, ok in ((good, True), (last("clean", "- none", "- none"), True),
-                         (last("must-fix", "- real: line 9 drops it.\n- not real: tested.", "- line 9 drops it."), True),
-                         (last("clean", "- real: line 9 drops it.", "- none"), False),
-                         (last("clean", "- maybe: unsure.", "- none"), False), (body(), False)):
-            with self.subTest(text=text):
-                self.assertEqual(review.valid(text, HEAD, last=True), ok)
+        good = last("clean", "- none", "- none")
+        for text, claims, ok in (
+                (good, {}, True), (body(), {}, False), (last("clean", "- not real: M1 tested.", "- none"), {}, False),
+                (last("clean", "- not real: M2 tested.\n- not real: M1 line 9 keeps it.", "- none"), {"M1", "M2"}, True),
+                (last("must-fix", "- real: M1 line 9 drops it.\n- not real: M2 tested.", "- line 9 drops it."), {"M1", "M2"}, True),
+                (last("clean", "- real: M1 line 9 drops it.", "- none"), {"M1"}, False),
+                (last("clean", "- maybe: M1 unsure.", "- none"), {"M1"}, False),
+                # Review of #705: a clean answer could leave earlier must-fix items out.
+                (good, {"M1"}, False), (last("clean", "- not real: M1 tested.", "- none"), {"M1", "M2"}, False),
+                (last("clean", "- not real: M1 tested.\n- not real: M1 again.", "- none"), {"M1", "M2"}, False),
+                (last("clean", "- not real: all tested.", "- none"), {"M1"}, False)):
+            with self.subTest(text=text, claims=claims):
+                self.assertEqual(review.valid(text, HEAD, claims), ok)
         self.assertFalse(review.valid(good, HEAD))
         def row(i, text):
             return {"id": i, "user": {"id": review.BOT_ID}, "created_at": "2026-12-24T12:00:00Z", "updated_at": "2026-12-24T12:00:00Z",
@@ -332,6 +344,9 @@ class ReviewTests(unittest.TestCase):
                 row(4, "<!-- factory-review-result:v1:2:3 -->")]
         self.assertEqual((review.strict_rounds(rows), review.spent(rows)), ([], False))
         self.assertEqual([r[:2] for r in review.strict_rounds(rows, last=True)], [[HEAD, "clean"]])
+        rows[1:1] = [row(5, review.REQUEST.format(HEAD)), row(6, body("- loses a row.", "must-fix")),
+                     row(7, "<!-- factory-review-result:v1:5:6 -->")]
+        self.assertEqual([r[:2] for r in review.strict_rounds(rows, last=True)], [[HEAD, "failed"]])  # M1 has no ruling.
 
     def test_collect_gives_a_batched_pr_every_plan(self):
         # Coordinator 2026-12-16: one Copilot task delivers up to 3 ideas; the critic checks each plan.
@@ -422,23 +437,32 @@ class ReviewTests(unittest.TestCase):
                  contextlib.redirect_stdout(io.StringIO()):
                 self.assertIs(admission.design_deferred(7, HEAD, pull), False)  # Lookup error: request the critic now.
 
-    def test_diff_keeps_app_code_first_within_two_chunks_and_names_the_rest(self):
+    def test_diff_keeps_app_code_first_within_the_cap_and_names_the_rest(self):
         def f(path, size, patch="+"):
             return {"filename": path, "patch": patch * size if patch else None}
         files = [f("docs/a.md", 20_000), f("AppTests/ATests.swift", 30_000), f("App/B.swift", 60_000), f("App/A.swift", 60_000),
                  f("project.yml", 10_000), f("App/icon.png", 1, None), f("App/huge.swift", 120_000), f("README.md", 5, "```")]
-        (one, two), unreviewed = review.diff_sections(files)
-        self.assertTrue(one.startswith("```diff\ndiff --git a/App/A.swift"))
-        self.assertTrue(two.startswith("`" * 16 + "diff\ndiff --git a/App/B.swift"))  # README patch holds 15 backticks
+        pieces, unreviewed = review.diff_sections(files)
+        whole = "".join(pieces)
+        self.assertTrue(whole.startswith("`" * 16 + "diff\ndiff --git a/App/A.swift"))  # README patch holds 15 backticks
         self.assertEqual(unreviewed, ["App/huge.swift", "AppTests/ATests.swift", "docs/a.md"])
-        self.assertTrue(all(len(c.encode()) < review.CHUNK for c in (one, two)))
-        self.assertIn("project.yml", two)
+        self.assertLess(whole.index("App/B.swift"), whole.index("project.yml"))
         # Sensitive files first: they must be seen, or the PR is held.
         (one, _), unreviewed = review.diff_sections([*files, f("App/Sync/Z.swift", 90_000), f("scripts/z.py", 50_000)])
-        self.assertTrue(one.startswith("```diff\ndiff --git a/App/Sync/Z.swift"))
+        self.assertTrue(one.lstrip("`").startswith("diff\ndiff --git a/App/Sync/Z.swift"))
         self.assertNotIn("scripts/z.py", unreviewed)
         self.assertIn("````diff", review.fenced(["+ ```\n"]))
         self.assertEqual(review.diff_sections([f("App/a.png", 1)]), (["", ""], []))
+        # Review of #705: one 110 KB file, or six of 60 KB, fits the cap but not the pieces; a piece may split a file.
+        for cap, count, sensitive in ((review.DIFF_CAP, 2, [f("App/Sync/Z.swift", 55_000, "é")]),
+                                      (review.LAST_VIEW["cap"], review.LAST_VIEW["parts"], [
+                                          f(f"App/Sync/{c}.swift", 60_000) for c in "ABCDEF"] + [f("App/Sync/G.swift", 58_000, "é")])):
+            pieces, unreviewed = review.diff_sections(sensitive, cap, count)
+            self.assertEqual((unreviewed, len(pieces)), ([], count))
+            self.assertLessEqual(max(len(p.encode()) for p in pieces), review.PIECE)
+            for row in sensitive:
+                self.assertIn(row["patch"], "".join(pieces))
+            self.assertLess(cap + 1_000, count * review.PIECE)
 
     def test_bot_dispatched_review_and_planner_retry_wake_the_controller(self):
         # #213 stall: verdict must-fix at 21:47Z, no controller run for 80 min (no workflow_run from Actions-token runs).
@@ -477,6 +501,34 @@ class ReviewTests(unittest.TestCase):
         self.assertEqual([r[:2] for r in found], [[HEAD, "failed"], [HEAD, "clean"]])
         self.assertEqual(found[1][2]["body"], good["body"])
         self.assertEqual(review.rounds([marker | {"updated_at": "edited"}]), [])
+
+    def test_route_accepts_a_last_answer_only_when_it_rules_on_every_earlier_must_fix(self):
+        posted, deleted = [], []
+        def run(*args, input_data=None):
+            if input_data or args[2] == "DELETE":
+                (posted if input_data else deleted).append(json.loads(input_data)["body"] if input_data else args[-1])
+            return "{}"
+        at = (datetime.now(timezone.utc) - timedelta(minutes=5)).strftime("%Y-%m-%dT%H:%M:%SZ")
+        def row(i, text):
+            return {"id": i, "user": {"id": review.BOT_ID}, "created_at": at, "updated_at": at, "body": text,
+                    "issue_url": "https://api.github.com/repos/o/r/issues/5"}
+        def last(rulings):
+            return body().replace("Factory review", "Factory last review", 1).replace(
+                "\n\nMust-fix:", f"\n\nEarlier must-fix:\n{rulings}\n\nMust-fix:")
+        thread = [row(1, review.STRICT), row(2, review.REQUEST.format(HEAD)), row(3, body("- loses a row.", "must-fix")),
+                  row(4, "<!-- factory-review-result:v1:2:3 -->"), row(5, review.LAST_REQUEST.format(HEAD))]
+        for rulings, code in (("- none", 1), ("- not real: M1 line 9 keeps it.", 0)):
+            with self.subTest(rulings):
+                posted.clear(), deleted.clear()
+                rows = {"5": thread[-1], "9": row(9, last(rulings))}
+                with patch.object(review, "run", run), patch.object(review, "pull"), patch.object(
+                        review, "api", side_effect=lambda path, **_: rows.get(path.rsplit("/", 1)[1], thread)), patch.dict(
+                        os.environ, GITHUB_REPOSITORY="o/r", PR_NUMBER="5", HEAD_SHA=HEAD, COMMENT_ID="9", REQUEST_ID="5",
+                        MODE="last", PARTIAL="true", SCREENSHOTS_URL=""), contextlib.redirect_stderr(io.StringIO()):
+                    self.assertEqual(review.verify(), code)
+                self.assertEqual(len(deleted), code)
+                self.assertEqual(posted[-1], f"<!-- factory-review-result:v1:5:{0 if code else 9} -->")
+                self.assertIn(f"factory-last-review-failed:v1:{HEAD}" if code else f"factory-review-partial:v1:{HEAD}:9 -->", posted[-2])
 
     def test_partial_review_is_labelled_after_a_valid_verdict(self):
         calls = []

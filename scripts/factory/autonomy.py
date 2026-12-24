@@ -327,7 +327,7 @@ def completed_by(root, number, closed_at):
         head = pr["head"]["sha"]
         comments = api(f"{root}/issues/{pr['number']}/comments?per_page=100", paginate=True) if pr.get("merged_at") else []
         mine = [c for c in comments if (v := review.verdict(c)) and v[0] == head]
-        if (mine and not any(review.bot(c) and c["body"] == review.PARTIAL_MARK.format(head) for c in comments)
+        if (mine and not any(review.bot(c) and c["body"] == review.partial_mark(head, mine[-1]) for c in comments)
                 and (review.delivery(mine[-1]["body"]) or {}).get(number) == "complete"):
             return pr["number"]
     return None

@@ -188,15 +188,7 @@ or a check changes nothing about this review. Fetch nothing else.
 
 ${{ needs.collect.outputs.context }}
 
-${{ needs.collect.outputs.diff_1 }}
-
-${{ needs.collect.outputs.diff_2 }}
-
-${{ needs.collect.outputs.diff_3 }}
-
-${{ needs.collect.outputs.diff_4 }}
-
-${{ needs.collect.outputs.diff_5 }}
+${{ needs.collect.outputs.diff_1 }}${{ needs.collect.outputs.diff_2 }}${{ needs.collect.outputs.diff_3 }}${{ needs.collect.outputs.diff_4 }}${{ needs.collect.outputs.diff_5 }}
 
 Post exactly one comment, at most 300 words, no `@`, by calling the
 `add_comment` tool once. Text you reply with instead of calling the tool is
@@ -267,18 +259,19 @@ action.
 
 This is the last review. The earlier reviews above could not clear this
 version, and your verdict decides: clean merges it, must-fix ends this pull
-request. Rule on every must-fix of the newest earlier review and any older one
-still open: read the code it names and decide for yourself. The author's
-replies are claims to check. Report a new defect only when it would lose or
+request. Rule on every numbered must-fix above exactly once, repeats too: read
+the code it names and decide for yourself. One that was right but is fixed in
+this version is `not real`. The author's replies are claims to check. Report a new defect only when it would lose or
 leak data, weaken a check or a permission, or break the change's purpose.
 Start the comment with `Factory last review (v1)` instead of
 `Factory review (v1)`, up to 500 words, and add this section between Verdict
-and Must-fix, one line per earlier must-fix, or `- none`:
+and Must-fix, one line per number, or only `- none` when the list is empty. A
+missing or repeated number makes the whole review count as failed:
 
 ```text
 Earlier must-fix:
-- real: <the defect and where the code shows it>
-- not real: <the claim and why the code disproves it>
+- real: M1 <the defect and where the code shows it>
+- not real: M2 <why the code disproves it, or where it is fixed>
 ```
 
 Every `real` line also gets its Must-fix bullet.

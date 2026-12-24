@@ -427,10 +427,11 @@ Sensitive PR (`review.SENSITIVE`: sync, server, restore, consent, workflows, fac
 note): only a clean verdict on its final version admits. A merge of main equal to Git's own result (`merge-tree` in a
 temporary store; main's commits never count) or a docs-only push keeps it. Max three verdicts, counted from the note; the second and third wait for green CI; Copilot gets a round per must-fix head. Three
 without a clean one, two failed reviews in a row, or a clean one that missed a sensitive file (150 KB) → one last review on
-that head: `factory-review` mode `last`, role `final_critic` (Astra), up to 480 KB, earlier verdicts and author replies
-included, `real` / `not real` per open must-fix (coordinator 2026-12-24). Clean → admit. Else, or a push meanwhile, or a
+that head: `factory-review` mode `last`, role `final_critic` (Astra), up to 480 KB, every earlier must-fix (numbered `M1`…) and
+author replies included. It rules `real` / `not real` once per number, else the answer counts as failed (coordinator
+2026-12-24). Clean → admit. Else, or a later push beyond main or plain docs (same result seen during or after the review), or a
 sensitive file even that can't show → `review_hold`: PR note + `factory:parked` (frees the seat). No push or person lifts
-it; way out = new, smaller PR.
+it; way out = new, smaller PR. No critic review after the last one: what it didn't confirm as delivered stays unconfirmed.
 After verdict verification, the route job posts a separate comment with the
 bound PR head's `quick-log-screenshots` and `quick-log-screenshots-screens`
 artifact URLs when available.

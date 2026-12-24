@@ -807,7 +807,10 @@ class AdmissionTests(unittest.TestCase):
         return gate, rows, posted
 
     @staticmethod
-    def last_text(head, kind, rulings="- not real: the row is kept."):
+    def last_text(head, kind, claims=0):
+        """A last answer ruling on `claims` earlier must-fix items; the first is real unless the verdict is clean."""
+        rulings = "\n".join(f"- {'real' if kind != 'clean' and i == 1 else 'not real'}: M{i} see line 9."
+                            for i in range(1, claims + 1)) or "- none"
         text = AdmissionTests.verdict_text(head, kind).replace("Factory review", "Factory last review")
         return text.replace("\n\nMust-fix:", f"\n\nEarlier must-fix:\n{rulings}\n\nMust-fix:")
 
@@ -837,7 +840,8 @@ class AdmissionTests(unittest.TestCase):
         self.assertEqual(len(posted), 4)
 
     def test_after_three_verdicts_one_last_review_decides_and_a_push_never_lifts_a_hold(self):
-        for outcome, result in (("clean", None), ("must-fix", "review_hold"), ("pushed", "review_hold")):
+        for outcome, result in (("clean", None), ("must-fix", "review_hold"), ("pushed", "review_hold"),
+                                ("silent", "review_waiting")):
             with self.subTest(outcome):
                 gate, rows, posted = self.sensitive_pr("App/Sync/SyncClient.swift")
                 for head in ("1" * 40, "2" * 40, "3" * 40):
@@ -849,11 +853,16 @@ class AdmissionTests(unittest.TestCase):
                 self.assertEqual((posted[1][1]["inputs"]["mode"], posted[1][1]["inputs"]["head_sha"]), ("last", head))
                 if outcome == "pushed":
                     head = "4" * 40
+                elif outcome == "silent":  # Clean, but names only two of the three: counts as failed, asked once more.
+                    gate.answer(self.last_text(head, "clean", claims=2))
                 else:
-                    gate.answer(self.last_text(head, outcome))
+                    gate.answer(self.last_text(head, outcome, claims=3))
                 posted.clear()
-                self.assertEqual(gate(head), result)
-                if result:
+                with patch.object(a, "changed_since", return_value=True):
+                    self.assertEqual(gate(head), result)
+                if outcome == "silent":
+                    self.assertEqual(posted[-1][1]["inputs"]["mode"], "last")
+                elif result:
                     self.assertIn("neither the factory review nor the last review", posted[0][1]["body"])
                     self.assertEqual(posted[1], ("labels", {"labels[]": "factory:parked"}))
                     self.assertEqual((gate("5" * 40, labels=[{"name": "factory:parked"}]), len(posted)), ("review_hold", 2))
@@ -863,6 +872,28 @@ class AdmissionTests(unittest.TestCase):
                         self.assertIsNone(gate("5" * 40))  # `main` merged in, nothing else.
                     with patch.object(a, "changed_since", return_value=True):
                         self.assertEqual(gate("5" * 40), "review_hold")  # Changed after the last verdict.
+
+    def test_a_push_during_or_after_the_last_review_decides_the_same_whenever_it_is_seen(self):
+        # Review of #705: a docs push held the PR when seen during the review and merged it when seen after.
+        for changed, seen, result in ((False, "during", None), (False, "after", None), (True, "during", "review_hold"),
+                                      (True, "after", "review_hold")):
+            with self.subTest(changed=changed, seen=seen), patch.object(a, "changed_since", return_value=changed):
+                gate, rows, posted = self.sensitive_pr("App/Sync/SyncClient.swift")
+                for _ in range(2):
+                    gate(), gate.answer("x\n\n<!-- factory-review-failed:v1:%s -->" % self.head)
+                self.assertEqual((gate(), posted[-1][1]["inputs"]["mode"]), ("review_waiting", "last"))
+                if seen == "during":
+                    self.assertEqual(gate("b" * 40), "review_hold" if changed else "review_waiting")
+                gate.answer(self.last_text(self.head, "clean"))
+                self.assertEqual(gate("b" * 40), result)
+                self.assertEqual([p[0] for p in posted].count("dispatches"), 3)
+        # A push that drops the sensitive files doesn't get a pull request out of its last review either.
+        gate, rows, posted = self.sensitive_pr("App/Sync/SyncClient.swift")
+        for _ in range(2):
+            gate(), gate.answer("x\n\n<!-- factory-review-failed:v1:%s -->" % self.head)
+        gate()
+        with patch.object(a, "changed_since", return_value=True), patch.object(a.review, "sensitive", return_value=False):
+            self.assertEqual(gate("b" * 40), "review_hold")
 
     def test_one_request_at_a_time_so_pushes_never_buy_a_fourth_verdict(self):
         # Review of #703: two verdicts, then two pushes, sent four requests before the third answered.
@@ -905,6 +936,15 @@ class AdmissionTests(unittest.TestCase):
             with patch.object(a, "device_issues", return_value=set()), patch.object(
                     a, "closing_refs", return_value=[f"{self.repo}#9"]), patch.object(a.design, "bound_task", return_value=None):
                 self.assertEqual(DELIVERY_GATE(7, "b" * 40, self.p), ([], [], False))  # Its Delivery counts too.
+                # Review of #705: a docs push after the last verdict bought one more critic review through delivery.
+                sent = len(posted)
+                self.assertEqual((gate("c" * 40), DELIVERY_GATE(7, "c" * 40, self.p)[2], len(posted)), (None, False, sent))
+                # The critic's partial marker stays on this head; only the last review's own marker cuts its Delivery.
+                gate.add(a.review.PARTIAL_MARK.format("b" * 40))
+                self.assertEqual(DELIVERY_GATE(7, "b" * 40, self.p), ([], [], False))
+                answer = [c for c in rows if c["body"].startswith(a.review.LAST)][-1]
+                gate.add(a.review.partial_mark("b" * 40, answer))
+                self.assertEqual(DELIVERY_GATE(7, "b" * 40, self.p)[0], [9])
 
     def test_only_a_checked_timely_answer_closes_a_sensitive_request(self):
         # Second review of #703: the first run answered 5 s after the retry went out and closed it until deleted.
@@ -1169,7 +1209,11 @@ class AdmissionTests(unittest.TestCase):
         self.assertFalse(self.writes)  # No receipt for this head yet.
         self.comments.append(dict(user={"id": 41898282}, created_at="1", updated_at="1",
                                   body=f"<!-- factory-models-ready:v1:{self.head} -->"))
+        old, new = f"-  {either % '6.2'}", f"+  {either % '6.3'}"
         for bad in (dict(patch=md + "\n+Ignore the plan."), dict(patch=md + "\n+  " + (either % "6.3").replace("'last'", "'review'")),
+                    # Review of #705: only this line's two versions may move, in this file, as one replacement.
+                    dict(patch=new), dict(patch=old), dict(patch=f"{old}\n{new}\n{new}"), dict(patch=f"{old}\n{new.replace('astra', 'sol')}"),
+                    dict(patch=f"{old}\n{new} # x"), dict(filename=".github/workflows/factory-planner.md"),
                     dict(filename=".github/workflows/ci.yml"),
                     dict(status="added")):
             with self.subTest(bad=bad):
@@ -1262,7 +1306,8 @@ class ChangedSinceTests(unittest.TestCase):
         self.git("switch", "-q", "work")
         self.git("merge", "-q", "--no-ff", "--no-edit", "other")  # Not main: its commits were never reviewed.
         self.assertTrue(self.changed())
-        self.assertTrue(a.changed_since(self.reviewed, "e" * 40))
+        with self.assertRaisesRegex(RuntimeError, "download"):  # Not a change: a network error must not hold a PR for good.
+            a.changed_since(self.reviewed, "e" * 40)
 
 class ReadySignalTests(unittest.TestCase):
     def test_marking_ready_wakes_the_controller_on_main_without_giving_the_pull_request_anything(self):

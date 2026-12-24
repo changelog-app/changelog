@@ -47,7 +47,7 @@ and hold on must-fix until the fix push cancels them; the must-fix round waits f
 ci-core only, so the fix push is the first Mac round. Fail open on critic failure or timeout. A red-CI nudge
 waits ≤30 min for a pending verdict. Admission still needs green + verdict. Critic gets plan, PR description, changed-file list, screenshot
 artifact presence (one look at collect, no wait: factory review 2026-12-18) and up to 150 KB of whole-file diffs (app code first;
-generated/binary listed only; two env-sized chunks). Files left out →
+generated/binary listed only; carried in env-sized pieces the prompt joins). Files left out →
 `factory:critic-partial`, never a must-fix (#223). Checks each
 acceptance criterion and evidence requirement (tests, screenshots); missing
 or code-contradicted evidence = must-fix (#206 gap, 2026-12-14). Owner 2026-12-18 Mac budget:
@@ -72,8 +72,9 @@ only with a clean verdict on the final version, at most three verdicts, no fail 
 docs-only push keeps the verdict; a hand-edited merge or one that drops a main change doesn't. Failed review (declined, malformed, none, >30 min) → same request once more, never
 reworded. Second failure in a row, third verdict not clean, or a clean one that missed a sensitive file → one last review
 of the same head by `final_critic`: another family and vendor, so one model's refusal or repeated wrong must-fix (#631:
-three times) doesn't end a good PR. It gets the earlier verdicts, the author's replies and every sensitive file, and rules
-on each open must-fix. Clean admits; anything else holds: PR note + `factory:parked`. Nobody lifts a hold; way out = new,
+three times) doesn't end a good PR. It gets every earlier must-fix, the author's replies and every sensitive file, and must
+rule on each one. Clean admits; anything else holds, as does a later push beyond main or plain docs: PR note +
+`factory:parked`. Nobody lifts a hold; way out = new,
 smaller PR.
 The critic also sees `Decided by factory: …` comments on the idea after its plan, and those and his chat answers (` (from chat)`) on the PR itself. Decisions
 settle what to build, never excuse a defect.
