@@ -10,14 +10,18 @@ struct CareWidgetFace: View {
   var standby = false
 
   var body: some View {
+    GeometryReader { proxy in face(width: proxy.size.width) }
+  }
+
+  @ViewBuilder private func face(width: CGFloat) -> some View {
     if family == .accessoryRectangular {
-      CareWidgetLockScreen(content: content, now: now)
+      CareWidgetLockScreen(content: content, now: now, width: width)
         .dynamicTypeSize(...Pebble.Widget.dynamicTypeCap)
         .carePrivacy(family)
     } else {
       CareHomeFace(
         content: content, now: now, family: family, palette: palette,
-        timesOnly: standby || content.practice
+        timesOnly: standby || content.practice, width: width
       )
       .fontDesign(.rounded)
       .monospacedDigit()
@@ -35,6 +39,7 @@ private struct CareHomeFace: View {
   let family: WidgetFamily
   let palette: PebblePalette
   let timesOnly: Bool
+  let width: CGFloat
 
   @Environment(\.widgetRenderingMode) private var mode
   @Environment(\.colorSchemeContrast) private var contrast
@@ -148,15 +153,14 @@ private struct CareHomeFace: View {
     let sizes = Grid.hero
     let slot = small ? chips.small : large ? chips.large : chips.medium
     let inset = slot + (small ? 3 : Grid.chipGap)
+    let trailing: CGFloat = small ? 3 : 8
     let size = (small ? sizes.small : large ? sizes.large : sizes.medium) * heroScale
     return VStack(alignment: .leading, spacing: Grid.tight) {
       CareTimeValue(
-        date: date, now: now, active: active, size: size, statusFont: small ? .caption : .headline,
-        wrapsStatus: small,
-        suffix: small
-          ? nil
-          : Text(active ? (timesOnly ? "feed" : "nursing") : "ago")
-            .font(.footnote.weight(.medium)).foregroundColor(palette.textSecondary)
+        date: date, now: now, active: active, size: size, room: width / 2 - inset - trailing,
+        statusFont: small ? .caption : .headline, wrapsStatus: small,
+        suffix: small ? nil : active ? (timesOnly ? "feed" : "nursing") : "ago",
+        suffixColor: palette.textSecondary
       )
       .foregroundStyle(active ? palette.timer : palette.textPrimary)
       .widgetAccentable(active)
@@ -174,7 +178,7 @@ private struct CareHomeFace: View {
           .padding(.leading, inset)
       }
     }
-    .padding(.trailing, small ? 3 : 8)
+    .padding(.trailing, trailing)
   }
 
   @ViewBuilder private var chart: some View {

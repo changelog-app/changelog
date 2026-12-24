@@ -1,5 +1,6 @@
 import Core
 import SwiftUI
+import UIKit
 
 struct CareTimesRow<Feed: View, Diaper: View>: View {
   @ViewBuilder let feed: () -> Feed
@@ -13,14 +14,77 @@ struct CareTimesRow<Feed: View, Diaper: View>: View {
   }
 }
 
+/// The one layout a time gets, picked from measured text widths: full size, the smaller size, then whole hours.
+/// iOS draws every minute of the next three hours in light and dark, so each layout SwiftUI has to try slows
+/// every new entry (#570).
+@MainActor
+struct CareTimeFit: Equatable {
+  /// Small's half needs this for `2h 21m`.
+  static let smaller: CGFloat = 0.78
+  static let suffixGap: CGFloat = 4
+
+  let value: String
+  let points: CGFloat
+  let showsSuffix: Bool
+
+  init(_ forms: [String], size: CGFloat, room: CGFloat, suffixWidth: CGFloat? = nil) {
+    let full = forms[0]
+    let width = Self.width(full, size)
+    let spare = suffixWidth.map { room - width - Self.suffixGap - $0 } ?? -1
+    showsSuffix = spare >= 0
+    if width <= room {
+      (value, points) = (full, size)
+    } else if forms.count == 1 || Self.width(full, size * Self.smaller) <= room {
+      (value, points) = (full, size * Self.smaller)
+    } else {
+      (value, points) = (forms[1], size)
+    }
+  }
+
+  /// Bold digits, half-size units and a half-size space, as `CareTimeValue` draws them.
+  static func width(_ value: String, _ points: CGFloat) -> CGFloat {
+    let small = points * Pebble.Widget.hero.unitScale
+    return value.reduce(0) { sum, character in
+      // Tabular digits: every digit is as wide as 0.
+      sum
+        + (character.isNumber ? width("0", points, .bold) : width(String(character), small, .bold))
+    }
+  }
+
+  private struct Key: Hashable {
+    let text: String
+    let points: CGFloat
+    let weight: UIFont.Weight
+  }
+
+  /// Each text and size is measured once, not once per picture.
+  private static var widths: [Key: CGFloat] = [:]
+
+  static func width(_ text: String, _ points: CGFloat, _ weight: UIFont.Weight) -> CGFloat {
+    let key = Key(text: text, points: points, weight: weight)
+    if let width = widths[key] { return width }
+    let font = UIFont.monospacedDigitSystemFont(ofSize: points, weight: weight)
+    let rounded = font.fontDescriptor.withDesign(.rounded).map {
+      UIFont(descriptor: $0, size: points)
+    }
+    let width = (text as NSString).size(withAttributes: [.font: rounded ?? font]).width
+    widths[key] = width
+    return width
+  }
+}
+
 struct CareTimeValue: View {
   let date: Date?
   let now: Date
   let active: Bool
   let size: CGFloat
+  /// Width left for text in this half.
+  let room: CGFloat
   let statusFont: Font
   var wrapsStatus = false
-  var suffix: Text?
+  var suffix: String?
+  var suffixColor = Color.secondary
+  @Environment(\.dynamicTypeSize) private var typeSize
 
   var body: some View {
     if let date, date <= now {
@@ -28,12 +92,20 @@ struct CareTimeValue: View {
       if forms[0] == "just now" {
         status(Text("just now"))
       } else {
-        duration(forms)
+        duration(CareTimeFit(forms, size: size, room: room, suffixWidth: suffixWidth))
       }
     } else if let date {
       status(Text(date, format: .dateTime.hour().minute()))
     } else {
       status(Text("Not logged"))
+    }
+  }
+
+  private var suffixWidth: CGFloat? {
+    suffix.map {
+      let traits = UITraitCollection(preferredContentSizeCategory: .init(typeSize))
+      let points = UIFont.preferredFont(forTextStyle: .footnote, compatibleWith: traits).pointSize
+      return CareTimeFit.width($0, points, .medium)
     }
   }
 
@@ -43,37 +115,27 @@ struct CareTimeValue: View {
       .minimumScaleFactor(0.1)
   }
 
-  /// Plan #570 step 3: full time, then whole hours, each at these sizes. `ViewThatFits` tests each
-  /// candidate's ideal width, so a value never truncates on the way down.
-  static let steps: [CGFloat] = [1, 0.94, 0.88, 0.82, 0.78]
-
-  private func duration(_ forms: [String]) -> some View {
-    let candidates = forms.flatMap { form in Self.steps.map { (form, $0) } }
-    // One ForEach: ViewThatFits needs unique child IDs.
-    return ViewThatFits(in: .horizontal) {
-      if let suffix {
-        HStack(alignment: .firstTextBaseline, spacing: 4) { duration(forms[0], size); suffix }
+  /// Already sized to fit. It can still shrink, so a value is never cut off.
+  @ViewBuilder private func duration(_ fit: CareTimeFit) -> some View {
+    let text = Self.text(fit.value, fit.points).minimumScaleFactor(0.1).lineLimit(1)
+    if fit.showsSuffix, let suffix {
+      HStack(alignment: .firstTextBaseline, spacing: CareTimeFit.suffixGap) {
+        text
+        Text(suffix).font(.footnote.weight(.medium)).foregroundStyle(suffixColor).lineLimit(1)
       }
-      ForEach(candidates.indices, id: \.self) { index in
-        duration(candidates[index].0, size * candidates[index].1)
-      }
-      duration(forms[forms.count - 1], size * Self.steps[Self.steps.count - 1])
-        .minimumScaleFactor(0.1)
+    } else {
+      text
     }
-    .lineLimit(1)
   }
 
-  private func duration(_ value: String, _ points: CGFloat) -> Text {
-    let parts = value.split(separator: " ")
-    let first = part(parts[0], points)
-    return parts.count == 2 ? Text("\(first) \(part(parts[1], points))") : first
-  }
-
-  private func part(_ value: Substring, _ points: CGFloat) -> Text {
-    let digits = Text(String(value.dropLast()))
-      .font(.system(size: points, weight: .bold, design: .rounded))
-    let unit = Text(String(value.suffix(1)))
-      .font(.system(size: points * Pebble.Widget.hero.unitScale, weight: .bold, design: .rounded))
-    return Text("\(digits)\(unit)")
+  static func text(_ value: String, _ points: CGFloat) -> Text {
+    let unit = Font.system(
+      size: points * Pebble.Widget.hero.unitScale, weight: .bold, design: .rounded)
+    let parts = value.split(separator: " ").map { part in
+      let digits = Text(String(part.dropLast()))
+        .font(.system(size: points, weight: .bold, design: .rounded))
+      return Text("\(digits)\(Text(String(part.suffix(1))).font(unit))")
+    }
+    return parts.count == 2 ? Text("\(parts[0])\(Text(" ").font(unit))\(parts[1])") : parts[0]
   }
 }

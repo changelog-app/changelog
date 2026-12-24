@@ -36,13 +36,16 @@ requested Dynamic Type size, capped at xxLarge.
 1. Show `45m` or `2h 05m` in full. Only Medium and Large append `ago` or
    `nursing` when the whole phrase fits at full size. Omit the suffix before
    shrinking digits. Keep the running chip even without `nursing`.
-2. Scale the complete duration together down to 78%. Never shrink the glyph.
-3. If hours and minutes still overflow, floor to whole hours and retry at full
+2. Too wide: draw the complete duration, space included, at 78%. One smaller size only
+   ([#570 factory decision](https://github.com/changelog-app/changelog/issues/570#issuecomment-8037785605)):
+   iOS draws 362 pictures per widget, so each extra layout delays every new entry.
+   Never shrink the glyph.
+3. If hours and minutes still overflow, floor to whole hours at full
    size, then scale as needed. `12h 59m` becomes `12h`, never `13h`.
    Keep minute-only values intact. Never wrap a number, clip or use ellipses.
 
 At 164 pt with 16 pt margins, Small has 66 pt per half and 42 pt for text.
-`2h 21m` fits at 14 pt. `12h 59m` needs the hours-only fallback.
+`2h 21m` fits at 13 pt. `12h 59m` needs the hours-only fallback.
 Rectangular has 55 pt for text in a 160 pt row. The same value fits at
 15 pt, but at xxLarge the scale floor pushes it to `12h`.
 

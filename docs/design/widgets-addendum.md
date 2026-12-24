@@ -306,7 +306,7 @@ SF Pro Rounded; `.monospacedDigit()` on numbers.
 
 **Copy** (additions to §14):
 - **Hero:** "2h 05m" from one hour, "45m" below, "0m" for a feed running under a minute. "just now" (`widgetValue`) for an idle event under a minute.
-- **Fit:** drop the suffix, scale to 78%, then floor to whole hours. Don't abbreviate the VoiceOver duration.
+- **Fit:** drop the suffix, draw at 78%, then floor to whole hours. Don't abbreviate the VoiceOver duration.
 - **Detail lines:** keep the §14 forms ("2h 5min ago", "45min").
 - **Labels:** "Last 12 hours", "now", "Started 2:29 PM", "Next feed estimate: around 3:36 PM".
 

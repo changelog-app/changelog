@@ -79,7 +79,7 @@ Never count down, change colour, notify or say “due”, “late” or “overd
 
 1. **Head row,** at least 22 pt tall. Two equal leading-aligned halves; feed first, diaper at the midpoint.
    - Each half reserves 16 pt for the glyph, a 5 pt gap, and 4 pt trailing clearance. Centre the 14 pt feed glyph or 15 pt running disc in its slot.
-   - Start at 19 pt for digits, without "ago". Shrink together to 78%, then floor to whole hours if needed. Keep both glyphs.
+   - Start at 19 pt for digits, without "ago". Too wide: 78% once, then whole hours. Keep both glyphs.
 2. **Day line,** 160 × 36, anchored to the bottom.
 
 **Lock Screen day line** (widgets §4, reduced):

@@ -43,7 +43,7 @@ final class WidgetScreenshotTests: EvidenceTestCase {
         try removeWidget(showing: "Nursing, left", on: springboard)
         try addHomeWidget(size, on: springboard)
         // Foreground refresh republishes the running feed to the newly installed family.
-        app.activate()
+        reopen(app)
       }
       app.tabBars.buttons["Timeline"].tap()
       XCTAssertTrue(app.navigationBars["Timeline"].waitForExistence(timeout: 10))
@@ -289,6 +289,13 @@ extension WidgetScreenshotTests {
     for row in rows {
       XCTAssertFalse(section(row, on: springboard).exists, row)
     }
+  }
+
+  /// A tap while iOS is still animating the app open is lost.
+  @MainActor
+  private func reopen(_ app: XCUIApplication) {
+    app.activate()
+    settle()
   }
 
   @MainActor

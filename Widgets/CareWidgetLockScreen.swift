@@ -4,6 +4,7 @@ import SwiftUI
 struct CareWidgetLockScreen: View {
   let content: CareWidgetContent
   let now: Date
+  let width: CGFloat
 
   @ScaledMetric(relativeTo: .title3) private var heroSize = 19.0
   @ScaledMetric(relativeTo: .caption) private var statusSize = 12.0
@@ -54,7 +55,7 @@ struct CareWidgetLockScreen: View {
 
   private func head(_ date: Date?, active: Bool, @ViewBuilder glyph: () -> some View) -> some View {
     CareTimeValue(
-      date: date, now: now, active: active, size: heroSize,
+      date: date, now: now, active: active, size: heroSize, room: width / 2 - 21 - 4,
       statusFont: .system(size: statusSize, weight: .bold, design: .rounded)
     )
     .frame(minHeight: 16)

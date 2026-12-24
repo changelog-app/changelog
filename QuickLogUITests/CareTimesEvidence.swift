@@ -83,12 +83,12 @@ extension XCTestCase {
   private func checkCareTimesFit(in app: XCUIApplication) throws {
     launchCareTimesBoard(app, state: "fit", mode: "light")
     var widths: [String: CGFloat] = [:]
-    let long = ["12h59m", "12h"]
     for (id, feed, diaper) in [
       ("full", ["12h59m"], ["45m"]), ("scaled", ["12h59m"], ["45m"]), ("hours", ["12h"], ["45m"]),
       ("swapped", ["45m"], ["12h"]), ("status", ["justnow"], ["notlogged"]),
-      // The board's 160 pt face, then about the content width a Lock Screen gives it.
-      ("board", long, long), ("native", long, long), ("hours-xx", ["12h"], ["45m"]),
+      // The board's 160 pt face fits the smaller size. A Lock Screen's content width, about 147 pt, doesn't.
+      ("board", ["12h59m"], ["12h59m"]), ("native", ["12h"], ["12h"]),
+      ("hours-xx", ["12h"], ["45m"]),
     ] {
       let face = careTimesElement(app, id)
       let image = try XCTUnwrap(face.screenshot().image.cgImage)
@@ -150,12 +150,21 @@ extension XCTestCase {
     _ image: CGImage, in rect: CGRect, expected: [String], probe: String
   ) throws -> CGFloat {
     let value = try XCTUnwrap(image.cropping(to: rect))
-    // Vision can confuse the half-size "h" with "n" at the native crop size.
+    // Vision needs room around the text: a tight crop three times the size read one clear "45m" right 2 times in 25
+    // on iOS 27.3, these two 25 of 25. It can still confuse the half-size "h" with "n".
+    let margin: CGFloat = 40
     let format = UIGraphicsImageRendererFormat()
     format.scale = 1
-    let size = CGSize(width: value.width * 3, height: value.height * 3)
-    let enlarged = UIGraphicsImageRenderer(size: size, format: format).image { _ in
-      UIImage(cgImage: value).draw(in: CGRect(origin: .zero, size: size))
+    let padded = [2, 4].map { (factor: CGFloat) in
+      let canvas = CGRect(origin: .zero, size: rect.insetBy(dx: -margin, dy: -margin).size)
+      return UIGraphicsImageRenderer(
+        size: CGSize(width: canvas.width * factor, height: canvas.height * factor), format: format
+      ).image { context in
+        context.cgContext.scaleBy(x: factor, y: factor)
+        UIColor(white: 0.9, alpha: 1).setFill()  // The probe's tile.
+        context.fill(canvas)
+        UIImage(cgImage: value).draw(in: canvas.insetBy(dx: margin, dy: margin))
+      }
     }
     let normalized: (String) -> String = { reading in
       reading.lowercased().filter { !$0.isWhitespace }
@@ -163,7 +172,7 @@ extension XCTestCase {
           of: #"(?<=[0-9])n(?=[0-9]|$)"#, with: "h", options: .regularExpression)
     }
     var readings: [[String]] = []
-    for candidate in [try XCTUnwrap(enlarged.cgImage), value] {
+    for candidate in padded.compactMap(\.cgImage) {
       let lines = try careTimesTextLines(candidate)
       guard lines.count == 1, let line = lines.first else {
         readings += lines.map { $0.topCandidates(1).map(\.string) }
@@ -171,11 +180,11 @@ extension XCTestCase {
       }
       let alternatives = line.topCandidates(5).map(\.string)
       if alternatives.contains(where: { expected.contains(normalized($0)) }) {
-        return line.boundingBox.width * rect.width
+        return line.boundingBox.width * (rect.width + 2 * margin)
       }
       readings.append(alternatives)
     }
-    let attachment = XCTAttachment(image: enlarged)
+    let attachment = XCTAttachment(image: padded[0])
     attachment.name = "Care times OCR: \(probe), expected \(expected)"
     attachment.lifetime = .keepAlways
     add(attachment)
