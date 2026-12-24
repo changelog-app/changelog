@@ -4,6 +4,10 @@ import Testing
 @testable import Core
 
 struct DemoModeStoreTests {
+  enum UnsafeItem: CaseIterable, Sendable {
+    case linkedRecord, directoryRecord, linkedRoot, fileRoot
+  }
+
   @Test func completeDemoErasesOnlyTheWorkspaceAndTheNextDemoIsFresh() async throws {
     try await withJournalFile { realURL in
       let directory = realURL.deletingLastPathComponent()
@@ -27,12 +31,12 @@ struct DemoModeStoreTests {
       #expect(active.returnLocation == .growth)
 
       let workspace = Self.workspace(in: directory)
-      let demo = Journal(url: workspace.appendingPathComponent("events.jsonl"))
-      let samples = try await demo.load()
+      let access = try await reopened.access()
+      let samples = try await Self.loadSamples(from: reopened, access: access, workspace: workspace)
       try Self.checkSamples(samples, now: sampleTime)
       #expect(!samples.contains { $0.id == realEntry.id })
       let demoEntry = CareEvent(kind: .note("Synthetic demo edit"))
-      try await demo.append(demoEntry)
+      _ = try await reopened.withJournal(access) { try $0.append(demoEntry) }
       try Data("pending".utf8).write(to: workspace.appendingPathComponent("pending.json"))
 
       try await reopened.beginExit(session.id)
@@ -56,6 +60,48 @@ struct DemoModeStoreTests {
       let nextSamples = try await nextDemo.load()
       let oldIDs = Set((samples + [demoEntry]).map(\.id))
       #expect(nextSamples.allSatisfy { !oldIDs.contains($0.id) })
+    }
+  }
+
+  @Test(arguments: UnsafeItem.allCases)
+  func recoveryRemovesUnsafeItemWithoutTouchingLinkTarget(item: UnsafeItem) async throws {
+    try await withJournalFile { url in
+      let manager = FileManager.default
+      let directory = url.deletingLastPathComponent()
+      let root = directory.appendingPathComponent("DemoMode")
+      let target = directory.appendingPathComponent("Target")
+      try manager.createDirectory(at: target, withIntermediateDirectories: true)
+      let bytes = Data("Keep this fixture".utf8)
+      let targetRecord = target.appendingPathComponent("state.json")
+      try StagedWrite().replace(targetRecord, with: bytes)
+      let record = root.appendingPathComponent("state.json")
+      let group = directory.appendingPathComponent("Group")
+      try await Self.installUnsafeItem(item, root: root, target: targetRecord)
+
+      let store = DemoModeStore(applicationSupport: directory, appGroupSupport: group)
+      #expect(try await store.reconcileProjection() == .unavailable)
+      await #expect(throws: DemoModeStore.Failure.unreadableRecord) {
+        try await store.current()
+      }
+      let recovery = try await store.beginRecovery()
+      #expect(recovery.phase == .ending)
+      #expect(recovery.wasSignedIn == nil)
+      #expect(try DemoModeProjection.read(in: group) == .demo(sessionID: recovery.id))
+      let reopened = DemoModeStore(applicationSupport: directory, appGroupSupport: group)
+      #expect(try await reopened.current() == recovery)
+      await #expect(throws: DemoModeStore.Failure.workspaceNotErased) {
+        try await reopened.finishCleanup(recovery.id)
+      }
+      try await reopened.eraseWorkspace(recovery.id)
+      let erased = DemoModeStore(applicationSupport: directory, appGroupSupport: group)
+      #expect(try await erased.current() == recovery)
+      try await erased.finishCleanup(recovery.id)
+      #expect(try await erased.current() == nil)
+      #expect(try demoItemType(at: record) == nil)
+      if item == .linkedRoot || item == .fileRoot {
+        #expect(try demoItemType(at: root) == nil)
+      }
+      #expect(try Data(contentsOf: targetRecord) == bytes)
     }
   }
 
@@ -169,6 +215,53 @@ struct DemoModeStoreTests {
     let lastBottle = try #require(bottles.max { $0.date < $1.date })
     #expect(lastBottle.date == now.addingTimeInterval(-31_200))
     #expect(lastBottle.by == SyncSession.partnerID)
-    #expect(samples.contains { $0.kind == .diaper(.wet) })
+    let diaper = try #require(samples.first { $0.kind == .diaper(.wet) })
+    #expect(diaper.date == now.addingTimeInterval(-31_800))
+    #expect(diaper.by == SyncSession.partnerID)
+  }
+}
+
+extension DemoModeStoreTests {
+  private static func loadSamples(
+    from store: DemoModeStore, access: DemoModeStore.Access, workspace: URL
+  ) async throws -> [CareEvent] {
+    #if canImport(Darwin)
+      var directory = workspace
+      var values = URLResourceValues()
+      values.isExcludedFromBackup = true
+      try directory.setResourceValues(values)
+    #endif
+    let samples = try await store.withJournal(access) { try $0.load() }
+    #if canImport(Darwin)
+      #expect(
+        try workspace.resourceValues(forKeys: [.isExcludedFromBackupKey])
+          .isExcludedFromBackup == true)
+    #endif
+    return samples
+  }
+
+  private static func installUnsafeItem(_ item: UnsafeItem, root: URL, target: URL) async throws {
+    let manager = FileManager.default
+    let record = root.appendingPathComponent("state.json")
+    switch item {
+    case .linkedRecord, .directoryRecord:
+      let store = DemoModeStore(applicationSupport: root.deletingLastPathComponent())
+      let original = try await store.beginEntry(wasSignedIn: true)
+      try await store.seed(original.id)
+      try manager.removeItem(at: record)
+      if item == .linkedRecord {
+        try manager.createSymbolicLink(at: record, withDestinationURL: target)
+      } else {
+        try manager.createDirectory(at: record, withIntermediateDirectories: false)
+        try manager.createSymbolicLink(
+          at: record.appendingPathComponent("link"),
+          withDestinationURL: target.deletingLastPathComponent())
+      }
+    case .linkedRoot:
+      try manager.createSymbolicLink(
+        at: root, withDestinationURL: target.deletingLastPathComponent())
+    case .fileRoot:
+      try Data().write(to: root)
+    }
   }
 }

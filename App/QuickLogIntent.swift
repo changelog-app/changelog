@@ -48,7 +48,8 @@ struct QuickLogIntent: AppIntent {
     @MainActor
     func save(env: ShortcutEnvironment, mode: () throws -> CareWidgetFile.Mode?) async throws {
       let failure = CareIntentError(message: "Couldn't save. Open Changelog to check.")
-      // A real timeline can still be visible after switching to practice.
+      // A stale real button still has to pass the app's mode authority.
+      let access = try await env.realAccess()
       guard (try? mode()) == .real else { throw failure }
       let kind: CareEvent.Kind
       switch action {
@@ -59,7 +60,7 @@ struct QuickLogIntent: AppIntent {
       case .stopNursing, .stopPumping:
         let timers: TimerStops
         do {
-          timers = try await TimerStops(env: env)
+          timers = try await TimerStops(env: env, access: access)
         } catch {
           throw CareIntentError(message: TimerStops.failure(error, env: env))
         }
@@ -69,7 +70,7 @@ struct QuickLogIntent: AppIntent {
         kind =
           action == .stopNursing ? .nursingStop(startID: start.id) : .pumpStop(startID: start.id)
       }
-      switch await env.commitVerified(kind) {
+      switch try await env.commitVerified(kind, access: access) {
       case .saved: return
       case .needsFirstUnlock: throw CareIntentError(message: ShortcutEnvironment.unlockReply)
       default: throw failure

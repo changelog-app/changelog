@@ -52,7 +52,9 @@ private struct CareHomeFace: View {
   private var estimate: Date? { timesOnly || running ? nil : snapshot?.nextFeedAround }
   private var gap: CGFloat { large ? Grid.flexMinLarge : Grid.flexMinSmallMedium }
   var body: some View {
-    if isEmpty {
+    if content.isDemoSession {
+      practice
+    } else if isEmpty {
       empty
     } else if small {
       smallFace
@@ -67,7 +69,7 @@ private struct CareHomeFace: View {
   }
 
   private var practice: some View {
-    Text("Practice").font(.caption.weight(.semibold))
+    Text(content.modeLabel).font(.caption.weight(.semibold))
       .padding(.horizontal, 6).frame(height: 18)
       .background(mode == .accented ? Color.primary.opacity(0.16) : palette.chipFill, in: Capsule())
   }

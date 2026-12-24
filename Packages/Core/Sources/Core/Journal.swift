@@ -64,6 +64,7 @@ public actor Journal {
   let readBack: @Sendable (URL, UInt64) throws -> Data
   let isolatedPractice: Bool
   let staged: StagedWrite
+  private let backupEligible: Bool
 
   public init(url: URL, now: @escaping @Sendable () -> Date = Date.init) {
     self.init(url: url, now: now, staged: StagedWrite())
@@ -75,6 +76,7 @@ public actor Journal {
     self.readBack = readBack
     self.isolatedPractice = false
     self.staged = StagedWrite()
+    self.backupEligible = true
   }
 
   init(url: URL, now: @escaping @Sendable () -> Date, staged: StagedWrite) {
@@ -83,14 +85,19 @@ public actor Journal {
     self.readBack = Self.readSuffix
     self.isolatedPractice = false
     self.staged = staged
+    self.backupEligible = true
   }
 
-  init(practiceURL: URL, readBack: (@Sendable (URL, UInt64) throws -> Data)?) {
+  init(
+    practiceURL: URL, readBack: (@Sendable (URL, UInt64) throws -> Data)?,
+    backupEligible: Bool = true
+  ) {
     self.url = practiceURL
     self.now = Date.init
     self.readBack = readBack ?? Self.readSuffix
     self.isolatedPractice = true
     self.staged = StagedWrite()
+    self.backupEligible = backupEligible
   }
 
   public func load(recovering event: CareEvent? = nil) throws -> [CareEvent] {
@@ -313,20 +320,7 @@ extension Journal {
 
     if isolatedPractice { try checkPracticeFiles(in: directory) }
 
-    #if canImport(Darwin)
-      let existing = try directory.resourceValues(forKeys: [.isExcludedFromBackupKey])
-      if existing.isExcludedFromBackup == true {
-        var backupDirectory = directory
-        var values = URLResourceValues()
-        values.isExcludedFromBackup = false
-        try backupDirectory.setResourceValues(values)
-        backupDirectory.removeAllCachedResourceValues()
-        guard
-          try backupDirectory.resourceValues(forKeys: [.isExcludedFromBackupKey])
-            .isExcludedFromBackup != true
-        else { throw JournalError.protectionUnavailable }
-      }
-    #endif
+    if backupEligible { try Self.includeInBackup(directory) }
     // The shared journal actor owns this path. Remove only an abandoned restore file.
     if manager.fileExists(atPath: stageURL.path) {
       guard
