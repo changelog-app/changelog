@@ -1070,7 +1070,7 @@ jobs:
           REPO, OWNER = os.environ["GITHUB_REPOSITORY"], os.environ["OWNER"].lower()
           COPILOT, BOT = 198982749, 41898282
           CODES = ("bad_json", "bad_keys", "bad_round", "bad_text", "bad_variants", "bad_images", "missing_image", "two_topics",
-                   "bad_baseline")
+                   "bad_baseline", "bad_recommend")
           QUOTE_MAX = 6000
 
 
@@ -1173,7 +1173,7 @@ jobs:
                       _, d = design_pr(a["pr"], n)
                       idea = gh(f"repos/{REPO}/issues/{n}")
                       receipt = f"<!-- factory-design-approved:v1:{n}:{k}:{v}:{source} -->"
-                      if (not isinstance(source, str) or not re.fullmatch(r"[clj][1-9]\d*", source) or v > 9
+                      if (not isinstance(source, str) or not re.fullmatch(r"[cljd][1-9]\d*", source) or v > 9
                               or "design:approved" not in {l["name"] for l in idea["labels"]}
                               or not any(c["user"]["id"] == BOT and c["created_at"] == c["updated_at"]
                                          and c["body"].endswith(receipt) for c in rows(f"issues/{n}/comments?per_page=100"))):
@@ -1183,10 +1183,16 @@ jobs:
                           if (c["user"]["id"] != BOT or c["issue_url"] != f"https://api.github.com/repos/{REPO}/issues/{a['pr']}"
                                   or not c["body"].startswith("Factory design pick (v1) ")):
                               raise ValueError("unverified pick")
-                      link = (f"https://github.com/{REPO}/issues/{n}#issuecomment-{source[1:]}" if source[0] == "c"
+                      if source[0] == "d":  # Designer's recommendation after two failed judge runs: that round's post.
+                          c = gh(f"repos/{REPO}/issues/comments/{source[1:]}")
+                          if (c["user"]["id"] != BOT or c["issue_url"] != f"https://api.github.com/repos/{REPO}/issues/{n}"
+                                  or f"<!-- factory-design-round:v1:{n}:{k}:{a['pr']}:" not in c["body"]):
+                              raise ValueError("unverified recommendation")
+                      link = (f"https://github.com/{REPO}/issues/{n}#issuecomment-{source[1:]}" if source[0] in "cd"
                               else f"https://github.com/{REPO}/pull/{a['pr']}#issuecomment-{source[1:]}" if source[0] == "j"
                               else f"https://github.com/{REPO}/issues/{n}")
-                      who = "The factory judge picked" if source[0] == "j" else "The owner approved"
+                      who = ("The factory judge picked" if source[0] == "j" else "The factory took your recommended"
+                             if source[0] == "d" else "The owner approved")
                       once(a["pr"], f"<!-- factory-design-final:v1:{n}:{k}:{v}:{source} -->",
                            f"@copilot {who} design round {k}, variant {v} on #{n}: {link}. Finalize per "
                            "`docs/design/designer.md`: keep only the approved images, delete the other rounds and "
