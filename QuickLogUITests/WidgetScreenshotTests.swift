@@ -74,6 +74,7 @@ final class WidgetScreenshotTests: EvidenceTestCase {
     var mismatches: [String] = []
     for (composition, mode) in [
       ("gallery", "light"), ("gallery", "dark"),
+      ("probe", "light"), ("probe", "dark"),
       ("placed", "light"), ("placed", "dark"), ("placed", "ax5"),
     ] {
       app.terminate()
@@ -107,6 +108,11 @@ final class WidgetScreenshotTests: EvidenceTestCase {
   private func lockLabels(_ composition: String) -> [(String, String)] {
     let idle = LockEstimateFixture.ahead.spokenLabel
     if composition == "placed" { return [("placed-estimate", idle)] }
+    if composition == "probe" {
+      return LockEstimateFixture.allCases.flatMap { fixture in
+        ["", "-xxl"].map { (fixture.rawValue + $0, fixture.spokenLabel) }
+      }
+    }
     let prefix = "Next feed estimate. "
     return [
       ("gallery-estimate", idle),

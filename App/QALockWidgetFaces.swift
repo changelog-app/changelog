@@ -18,7 +18,7 @@
         switch composition {
         case "gallery": frame("gallery") { gallery }
         case "placed": frame("placed") { placed }
-        default: probe
+        default: frame("probe") { probe.padding(.top, 60) }
         }
       }
       .foregroundStyle(ink)
@@ -117,7 +117,6 @@
           .dynamicTypeSize(.xxLarge)
       }
       .padding(8)
-      .background { wallpaper }
     }
 
     private func probeColumn(_ title: String, suffix: String) -> some View {
