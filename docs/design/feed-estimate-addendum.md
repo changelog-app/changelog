@@ -82,7 +82,8 @@ Keep number and unit together. Speak hours and minutes in full.
   paragraph two. Say “your last fixed interval” only after an explicit pick.
   Track the pick on this device only. Say “the default 3h” before any
   setting change; otherwise say “the fallback interval” if no pick is known.
-  Preserve older intervals for the math without treating them as picks.
+  Record the interval when leaving Fixed. Preserve older Automatic intervals for the math
+  without treating them as picks.
   Fixed uses the latest feed start without grouping. Learned adds the
   interval to the newest group’s **first** start. Label that time “Group
   start” when the two differ.

@@ -45,7 +45,7 @@ struct SettingsPreferences: DynamicProperty {
         pausedAutomaticMinutes = minutes
         intervalMinutes = 0
       case (false, .fixed(let minutes)):
-        lastFixedMinutes = minutes
+        recordFixedPick(minutes)
         intervalMinutes = 0
       default:
         break
@@ -61,14 +61,18 @@ struct SettingsPreferences: DynamicProperty {
     nonmutating set {
       if let minutes = newValue {
         intervalMinutes = minutes
-        lastFixedMinutes = minutes
-        pickedFixedInterval = true
+        recordFixedPick(minutes)
         estimateMode = "fixed"
       } else {
-        if let fixedInterval { lastFixedMinutes = fixedInterval }
+        if let fixedInterval { recordFixedPick(fixedInterval) }
         estimateMode = "automatic"
       }
     }
+  }
+
+  private func recordFixedPick(_ minutes: Int) {
+    lastFixedMinutes = minutes
+    pickedFixedInterval = true
   }
 
   static func lastBackupSharedAt(defaults: UserDefaults = .standard) -> Date? {

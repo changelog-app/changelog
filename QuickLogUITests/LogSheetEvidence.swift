@@ -117,7 +117,7 @@ extension QuickLogScreenshotTests {
   }
 
   @MainActor
-  private func revealLogSheetControl(_ control: XCUIElement, in scroll: XCUIElement) {
+  func revealLogSheetControl(_ control: XCUIElement, in scroll: XCUIElement) {
     XCTAssertTrue(control.waitForExistence(timeout: Self.busyTimeout))
     guard !control.isHittable else { return }
     XCTAssertTrue(scroll.waitForExistence(timeout: Self.busyTimeout))

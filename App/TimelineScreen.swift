@@ -99,7 +99,6 @@ struct TimelineScreen: View {
               ForEach(TimelineDays.group(store.entries, now: now, calendar: calendar)) { day in
                 dayRows(day, runningIDs: openIDs, estimate: prediction.estimate, scroll: scroll)
               }
-              .revealNewestFailure(store, using: scroll)
             }
           } else if store.phase != .unavailable {
             ProgressView("Opening journal")
@@ -109,6 +108,7 @@ struct TimelineScreen: View {
         .frame(maxWidth: .infinity, alignment: .leading)
         .padding(.bottom, Pebble.Spacing.sectionGapTimeline)
       }
+      .revealNewestFailure(store, using: scroll)
     }
     .safeAreaInset(edge: .bottom, spacing: 0) { JournalFeedback(store: store) }
     .foregroundStyle(palette.textPrimary)

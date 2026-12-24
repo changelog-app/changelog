@@ -166,6 +166,7 @@ class CiPathsTests(unittest.TestCase):
                 (["Packages/Core/Sources/Core/Journal.swift"], "all", False),
                 (["scripts/screenshot-sets/today.json"], "all", False),
                 (["App/EstimateDetailsSheet.swift"], "Settings", False),
+                (["App/Assets.xcassets/glyph-mixed.imageset/glyph-mixed.svg"], "LogSheets", True),
                 (["QuickLogUITests/BackupScreens.swift", "App/EstimateBox.swift"],
                  "Backup,FailedSave,Practice,Settings,Timers,Today", False), (None, "all", True)):
             with self.subTest(paths=paths):

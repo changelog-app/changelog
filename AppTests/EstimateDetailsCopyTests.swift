@@ -228,23 +228,27 @@ struct EstimateSettingsTests {
     }
   }
 
-  @Test(arguments: ["fixed", "automatic"])
-  func legacyIntervalSurvivesTogglingWithoutBecomingAPick(mode: String) throws {
+  @Test(arguments: [("fixed", true), ("fixed", false), ("automatic", true)])
+  func legacyIntervalTracksFixedProvenance(mode: String, turnOff: Bool) throws {
     let suite = UUID().uuidString
     let defaults = try #require(UserDefaults(suiteName: suite))
     defer { defaults.removePersistentDomain(forName: suite) }
     defaults.set(mode, forKey: "nextFeedEstimateMode")
     defaults.set(195, forKey: "nextFeedIntervalMinutes")
     let preferences = SettingsPreferences(defaults: defaults)
-    preferences.estimateEnabled = false
-    #expect(preferences.estimatePreference == .off)
+    if turnOff {
+      preferences.estimateEnabled = false
+      #expect(preferences.estimatePreference == .off)
+    } else {
+      preferences.fixedInterval = nil
+    }
     if mode == "automatic" {
       #expect(defaults.object(forKey: "nextFeedLastFixedMinutes") == nil)
     }
     let relaunched = SettingsPreferences(defaults: defaults)
     relaunched.estimateEnabled = true
     #expect(relaunched.estimatePreference == .automatic(fallbackMinutes: 195))
-    #expect(relaunched.estimateFallbackSource == .unknown)
+    #expect(relaunched.estimateFallbackSource == (mode == "fixed" ? .lastFixed : .unknown))
   }
 
   @Test func mismatchedStoredIntervalDoesNotClaimTheFixedPick() throws {
