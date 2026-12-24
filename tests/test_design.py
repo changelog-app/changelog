@@ -341,15 +341,16 @@ class DesignTests(unittest.TestCase):
 
     def test_an_approval_waits_for_the_round_his_later_request_asked_for(self):
         self.posted()  # #572: request 7968520231 was relayed, then `approved` 7968647949 finalized round 1 without it.
-        ask, early = self.hub.comment(10, "Custom values"), self.hub.comment(10, "approved 2")
+        ask = self.hub.comment(10, "Custom values")
+        self.hub.comment(10, "approved 2")
         self.assertEqual([a["kind"] for a in self.reconcile()], ["feedback"])  # Same batch: relayed, no receipt.
         self.hub.comment(12, f"@copilot ...\n\n<!-- factory-design-feedback:v1:10:{ask['id']} -->", user=OWNER)
         self.hub.issues[10]["labels"].append({"name": d.APPROVED})
         self.hub.timelines[10] = [{"id": 77, "event": "labeled", "label": {"name": d.APPROVED}, "actor": OWNER, "created_at": "2026-12-21T11:00:00Z"}]
         self.assertEqual(self.reconcile() + self.reconcile(), [])  # Relayed: waits; the label comes off.
-        self.assertEqual((sum("v1:w" in c["body"] for c in self.hub.comments[10]), d.APPROVED in self.hub.labels(10)), (2, False))
-        with patch.object(d, "now", lambda: d.stamp("2026-12-21T12:00:00Z")):  # Redraw never came: his approval counts.
-            self.assertEqual(self.reconcile()[0]["source"], f"c{early['id']}")
+        self.hub.stamp += 31 * 60
+        self.assertEqual(self.reconcile() + self.reconcile(), [])
+        self.assertEqual(self.hub.labels(10), {d.ITERATING, d.ASK})
 
     def test_owner_label_approves_a_single_variant_round(self):
         found = self.posted(variants=1, k=2)  # Later rounds may refine one variant.
