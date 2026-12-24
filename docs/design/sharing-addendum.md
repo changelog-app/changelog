@@ -59,7 +59,7 @@ Show Owner or Partner once per account. Clear names on account, log or enrollmen
 3. **Invite.** Owner only. Before revealing the QR, explain: “Anyone who scans and signs in with Apple can read this log immediately.”
    One use, ten minutes. QR holds only the code. Keep a white quiet zone in both modes.
    Show expiry above the QR. Replace expired QR with Show a new code. Dismissing the QR doesn’t revoke it.
-4. **Scan.** Request camera access in context. Link to Settings if denied. Sign in with Apple if needed.
+4. **Scan.** Continue opens the camera prompt: “Scan your partner’s invite code to join their log.” If denied, show Open Settings. Both buttons are at least 60 pt tall. Sign in with Apple if needed.
    Checking a code doesn’t consume it. New caregiver enters a name. Existing caregiver confirms “Join as Sage” without retyping.
    Use a fresh code per device. Unusable code: ask for a new one and offer Scan again.
 5. **Join.** Redemption grants immediate access. No approval. If the reply is lost, check membership before retrying.

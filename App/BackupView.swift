@@ -10,6 +10,7 @@ struct BackupContent: View {
 
   let store: QuickLogStore
   let start: Start
+  @Binding var isWorking: Bool
   @Environment(\.dismiss) private var dismiss
   @Environment(\.pebblePalette) private var palette
   @Environment(\.scenePhase) private var scenePhase
@@ -51,9 +52,10 @@ struct BackupContent: View {
   @State private var didStart = false
   @State private var didShare = false
 
-  init(store: QuickLogStore, start: Start) {
+  init(store: QuickLogStore, start: Start, isWorking: Binding<Bool>) {
     self.store = store
     self.start = start
+    _isWorking = isWorking
   }
 
   var body: some View {
@@ -61,6 +63,7 @@ struct BackupContent: View {
     SettingsPage(title: title, spacing: Pebble.Size.SettingsGroup.sectionGap) {
       if let busy {
         ProgressView(busy.rawValue)
+          .accessibilityIdentifier("backupProgress")
       } else if let page {
         content(page)
       } else if !didShare {
@@ -68,22 +71,20 @@ struct BackupContent: View {
       }
       result
     }
-    .navigationBarBackButtonHidden(busy != nil)
+    .navigationBarBackButtonHidden(busy != nil || page != nil || didShare)
     .toolbar {
-      if page != nil {
+      if busy == nil && page != nil {
         ToolbarItem(placement: .topBarTrailing) {
           Button("Cancel") { dismiss() }
             .accessibilityIdentifier("backupCancel")
-            .disabled(busy != nil)
         }
-      } else if didShare {
+      } else if busy == nil && didShare {
         ToolbarItem(placement: .confirmationAction) {
           Button("Done") { dismiss() }
             .accessibilityIdentifier("backupDone")
         }
       }
     }
-    .interactiveDismissDisabled(busy != nil)
     .fileImporter(isPresented: $importing, allowedContentTypes: [.json]) { result in
       switch result {
       case .success(let url):
@@ -102,8 +103,10 @@ struct BackupContent: View {
       didStart = true
       switch start {
       case .export:
-        await loadArchives()
-        if archives.isEmpty && message == nil { readJournal() }
+        run(.readJournal) {
+          await loadArchives()
+          if archives.isEmpty && message == nil { try await showJournalPreview() }
+        }
       case .restore: chooseFile()
       }
     }
@@ -194,11 +197,13 @@ struct BackupContent: View {
 
 extension BackupContent {
   private func readJournal() {
-    run(.readJournal) {
-      let backup = try await store.backup(
-        volumeUnit: preferences.volumeUnit, growthUnits: preferences.growthUnits)
-      page = .export(await BackupFiles.shared.preview(backup))
-    }
+    run(.readJournal) { try await showJournalPreview() }
+  }
+
+  private func showJournalPreview() async throws {
+    let backup = try await store.backup(
+      volumeUnit: preferences.volumeUnit, growthUnits: preferences.growthUnits)
+    page = .export(await BackupFiles.shared.preview(backup))
   }
 
   private func chooseFile() {
@@ -243,10 +248,19 @@ extension BackupContent {
   private func run(_ operation: Operation, work: @escaping @MainActor () async throws -> Void) {
     guard busy == nil else { return }
     busy = operation
+    isWorking = true
     message = nil
     Task {
-      defer { busy = nil }
+      defer {
+        busy = nil
+        isWorking = false
+      }
       do {
+        #if DEBUG && targetEnvironment(simulator)
+          if QAHooks.enabled, UserDefaults.standard.bool(forKey: "qaSlowBackup") {
+            try await Task.sleep(for: .seconds(12))
+          }
+        #endif
         try await work()
       } catch {
         report(Self.message(for: error, during: operation))
@@ -322,10 +336,14 @@ extension BackupContent {
         finishShare(.failed)
         return
       }
+      if QAHooks.enabled, UserDefaults.standard.bool(forKey: "qaCompleteBackupShare") {
+        await BackupFiles.shared.remove(export)
+        finishShare(.shared)
+        return
+      }
     #endif
     share = export
   }
-
   private func finishShare(_ outcome: BackupShareOutcome) {
     share = nil
     switch outcome {
@@ -337,44 +355,5 @@ extension BackupContent {
       report("Backup shared.")
     case .cancelled: break
     }
-  }
-}
-
-private enum BackupShareOutcome: Sendable {
-  case shared, cancelled, failed
-}
-
-private struct BackupShareSheet: UIViewControllerRepresentable {
-  let export: BackupExport
-  let finished: @MainActor @Sendable (BackupShareOutcome) -> Void
-
-  func makeUIViewController(context: Context) -> UIActivityViewController {
-    let controller = UIActivityViewController(
-      activityItems: [export.url], applicationActivities: nil)
-    let export = export
-    let finished = finished
-    controller.completionWithItemsHandler = { @Sendable _, completed, _, error in
-      let outcome: BackupShareOutcome
-      if error != nil {
-        outcome = .failed
-      } else {
-        outcome = completed ? .shared : .cancelled
-      }
-      Task { @MainActor in
-        await BackupFiles.shared.remove(export)
-        finished(outcome)
-      }
-    }
-    return controller
-  }
-
-  func updateUIViewController(_ controller: UIActivityViewController, context: Context) {}
-
-  func makeCoordinator() -> BackupExport { export }
-
-  static func dismantleUIViewController(
-    _ controller: UIActivityViewController, coordinator: BackupExport
-  ) {
-    Task { await BackupFiles.shared.remove(coordinator) }
   }
 }

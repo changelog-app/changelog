@@ -1,14 +1,19 @@
 [
   "dark:backup-export-sheet",
+  "dark:backup-restore-result",
   "dark:backup-restore-sheet",
+  "dark:backup-share-result",
   "light:backup-export",
   "light:backup-export-sheet",
   "light:backup-import-again",
   "light:backup-persisted",
   "light:backup-preview",
+  "light:backup-restore-result",
   "light:backup-restore-sheet",
   "light:backup-share",
   "light:backup-share-cancelled",
   "light:backup-share-failed",
-  "light:backup-shared"
+  "light:backup-share-result",
+  "light:backup-shared",
+  "light:backup-working"
 ]

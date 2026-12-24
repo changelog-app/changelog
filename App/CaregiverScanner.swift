@@ -24,9 +24,9 @@ struct CaregiverScanner: View {
           } description: {
             Text("Changelog uses the camera to read the invite code on your partner’s iPhone.")
           } actions: {
-            Button("Continue", action: requestCamera)
-              .buttonStyle(.borderedProminent)
-              .accessibilityIdentifier("caregiverCameraContinue")
+            SheetPrimaryButton(
+              title: "Continue", id: "caregiverCameraContinue", enabled: true,
+              action: requestCamera)
           }
         case .settings:
           ContentUnavailableView {
@@ -35,9 +35,9 @@ struct CaregiverScanner: View {
             Text("Allow camera access in Settings to scan an invite.")
           } actions: {
             if let url = URL(string: UIApplication.openSettingsURLString) {
-              Button("Open Settings") { openURL(url) }
-                .buttonStyle(.borderedProminent)
-                .accessibilityIdentifier("caregiverCameraSettings")
+              SheetPrimaryButton(
+                title: "Open Settings", id: "caregiverCameraSettings", enabled: true
+              ) { openURL(url) }
             }
           }
         case .unavailable:

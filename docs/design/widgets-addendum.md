@@ -222,6 +222,7 @@ Off removes a slot. See [Quick log widget §A](quick-log-widget-addendum.md#a-wh
 | Pump / Stop | `StartPumpingIntent` / `StopPumpingIntent` | Stop shows from `runningPumpStart` (Q2) |
 
 - **After a tap:** the app verifies the save through the same path Siri uses, then reloads widgets.
+- **Bottle units:** a Settings unit change republishes the current snapshot and reloads widgets without a journal read or save.
 - **While saving:** mark the status and session buttons `.invalidatableContent()`.
 - **No banner** in the widget. A mistaken tap shows in the status within seconds and is fixed in Timeline.
 

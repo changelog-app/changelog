@@ -338,7 +338,7 @@ extract() {
     if ! shots="$(jq -er '
       [.[] | select(.testIdentifier | endswith("WidgetScreenshotTests/testSyntheticWidgets()"))
        | .attachments[]
-       | (.suggestedHumanReadableName | capture("^(?<name>widget-((home|face|quick-log)-(small|medium|large|lock)-(idle|running|dense|both|redacted|practice|two|four)|quick-log-(edit|board))-(light|dark))(?:_[^/]+\\.png|\\.png)?$")) as $shot
+       | (.suggestedHumanReadableName | capture("^(?<name>widget-((home|face|quick-log)-(small|medium|large|lock)-(idle|running|dense|both|redacted|practice|volume|two|four)|quick-log-(edit|board))-(light|dark))(?:_[^/]+\\.png|\\.png)?$")) as $shot
        | $shot + {file: .exportedFileName}]
       | sort_by(.name)
       | select(map(.name) == ([
@@ -347,6 +347,8 @@ extract() {
           | "widget-\($source)-\($size)-\($state)-\(.)"
         ] + [
           ("light", "dark") | "widget-home-small-practice-\(.)"
+        ] + [
+          ("light", "dark") | "widget-home-small-volume-\(.)"
         ] + ["widget-face-medium-dense-light", "widget-face-large-dense-dark", "widget-face-small-redacted-light"] + [
           ("idle", "running", "practice") as $state | ("light", "dark") | "widget-face-lock-\($state)-\(.)"
         ] + [
@@ -357,7 +359,7 @@ extract() {
         ] | sort))
       | .[] | [.name, .file] | @tsv
     ' "$source/manifest.json")"; then
-      echo "::error::Widget evidence blocked: need 14 Home Screen, 12 fixed-clock, 2 dense, 7 privacy, 20 Quick log faces and 4 Quick log boards."
+      echo "::error::Widget evidence blocked: need 16 Home Screen, 12 fixed-clock, 2 dense, 7 privacy, 20 Quick log faces and 4 Quick log boards."
       exit 1
     fi
     copy "$source" "$shots"

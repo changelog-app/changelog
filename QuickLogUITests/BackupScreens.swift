@@ -52,6 +52,7 @@ extension QuickLogScreenshotTests {
       palette,
       arguments: [
         "-qaJournal", UUID().uuidString, "-qaBackupFixture", "YES", "-AppleLocale", "en_US",
+        "-qaCompleteBackupShare", "YES",
         "-bottleVolumeUnit", "milliliters", "-growthUnits", "metric",
       ])
     let diaper = app.buttons["logDiaper"]
@@ -92,16 +93,36 @@ extension QuickLogScreenshotTests {
       app, scroll: scroll,
       named: "backup-\(palette.rawValue)-\(screen.rawValue)",
       palette: palette)
-    if assertCancelDismissesBackup(in: app) { add(shot) }
+    if assertCancelDismissesBackup(in: app) {
+      add(shot)
+      try captureBackupResult(screen, palette: palette, in: app)
+    }
+  }
+
+  @MainActor
+  private func captureBackupResult(
+    _ screen: Screen, palette: Palette, in app: XCUIApplication
+  ) throws {
+    let exporting = screen == .export
+    let target = app.buttons[exporting ? "settingsExport" : "settingsRestore"]
+    let settings = app.scrollViews["settingsScroll"]
+    for _ in 0..<4 where !target.isHittable { settings.swipeUp() }
+    tapWhenEnabled(target)
+    tapWhenEnabled(app.buttons[exporting ? "backupShare" : "backupConfirm"])
+    let scroll = app.scrollViews.containing(.staticText, identifier: "backupResult").firstMatch
+    XCTAssertTrue(scroll.waitForExistence(timeout: 10))
+    add(
+      try capture(
+        app, scroll: scroll, named: "backup-\(palette.rawValue)-\(screen.rawValue)-result",
+        palette: palette))
   }
 
   @MainActor
   private func assertCancelDismissesBackup(in app: XCUIApplication) -> Bool {
-    let cancel = app.buttons.matching(identifier: "backupCancel")
-    XCTAssertEqual(cancel.count, 1)
-    XCTAssertEqual(cancel.firstMatch.label, "Cancel")
-    XCTAssertFalse(app.buttons["backupDone"].exists)
-    cancel.firstMatch.tap()
+    let bar = app.navigationBars.containing(.button, identifier: "backupCancel").firstMatch
+    XCTAssertEqual(
+      bar.buttons.allElementsBoundByIndex.filter(\.isHittable).map(\.label), ["Cancel"])
+    app.buttons["backupCancel"].tap()
     let dismissed = app.buttons["settingsDone"].wait(for: \.isHittable, toEqual: true, timeout: 10)
     XCTAssertTrue(dismissed, "Cancel did not return to Settings")
     return dismissed

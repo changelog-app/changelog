@@ -3,12 +3,11 @@ import XCTest
 final class WidgetScreenshotTests: EvidenceTestCase {
   @MainActor
   func testSyntheticWidgets() throws {
-    let app = try launchOnFreshSimulator(
-      .light, arguments: ["-bottleVolumeUnit", "milliliters"],
-      gate: "FRESH_WIDGET_SIMULATOR")
+    let app = try launchOnFreshSimulator(.light, gate: "FRESH_WIDGET_SIMULATOR")
     let springboard = XCUIApplication(bundleIdentifier: "com.apple.springboard")
 
     enableStoredEstimate(in: app)
+    selectWidgetVolume("Milliliters", in: app)
     XCUIDevice.shared.press(.home)
     assertNoWidget(on: springboard)
 
@@ -33,6 +32,7 @@ final class WidgetScreenshotTests: EvidenceTestCase {
       if size != .small { try removeWidget(showing: "Last feed", on: springboard) }
     }
 
+    try captureWidgetUnitChange(in: app, on: springboard)
     let widgetPage = try captureSavedPracticeWidget(
       in: app, on: springboard, choose: choose, assertSaved: assertSaved)
     choose(app.buttons["Left"], from: app.buttons["logNursing"])

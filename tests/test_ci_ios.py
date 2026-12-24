@@ -433,6 +433,7 @@ class QuickLogScreenshotExportTests(unittest.TestCase):
               for size in ("small", "medium", "large")
               for state in ("idle", "running") for mode in ("light", "dark")]
     shots += [f"widget-home-small-practice-{mode}" for mode in ("light", "dark")]
+    shots += [f"widget-home-small-volume-{mode}" for mode in ("light", "dark")]
     shots += ["widget-face-medium-dense-light", "widget-face-large-dense-dark"]
     shots += ["widget-face-small-redacted-light"]
     shots += [f"widget-face-lock-{state}-{mode}"
@@ -528,7 +529,7 @@ esac
                         "-WidgetFaces": "testLockWidgetFaces",
                     }[suffix]
                     if name.startswith("backup-"):
-                        _, mode, screen = name.split("-")
+                        _, mode, screen, *_ = name.split("-")
                         test = f"testBackup{screen.title()}{mode.title()}"
                     by_test.setdefault(test, []).append({
                         "exportedFileName": filename, "suggestedHumanReadableName": f"{name}_0_{index}.png",

@@ -121,6 +121,38 @@ extension XCTestCase {
     _ = XCTWaiter.wait(for: [XCTestExpectation(description: "redraw")], timeout: 2)
   }
 
+  func selectWidgetVolume(_ unit: String, in app: XCUIApplication) {
+    tapWhenEnabled(app.buttons["settings"])
+    let option = app.buttons[unit]
+    let scroll = app.scrollViews["settingsScroll"]
+    for _ in 0..<4 where !option.isHittable { scroll.swipeUp() }
+    tapWhenEnabled(option)
+    XCTAssertTrue(option.isSelected)
+    tapWhenEnabled(app.buttons["settingsDone"])
+  }
+
+  func captureWidgetUnitChange(in app: XCUIApplication, on springboard: XCUIApplication) throws {
+    let page = try homeWidgetPage(on: springboard)
+    app.activate()
+    selectWidgetVolume("Fluid ounces", in: app)
+    XCUIDevice.shared.press(.home)
+    try showHomeWidgetPage(page, on: springboard)
+    for mode in ["light", "dark"] {
+      XCUIDevice.shared.appearance = mode == "light" ? .light : .dark
+      settle()
+      let feed = section("Last feed, bottle, 4.06 fluid ounces", on: springboard)
+      try requireVisible(feed, "updated bottle unit", on: springboard, family: "small")
+      let shot = XCTAttachment(screenshot: XCUIScreen.main.screenshot())
+      shot.name = "widget-home-small-volume-\(mode)"
+      shot.lifetime = .keepAlways
+      add(shot)
+    }
+    XCUIDevice.shared.appearance = .light
+    app.activate()
+    selectWidgetVolume("Milliliters", in: app)
+    XCUIDevice.shared.press(.home)
+  }
+
   func captureSavedPracticeWidget(
     in app: XCUIApplication, on springboard: XCUIApplication,
     choose: (XCUIElement, XCUIElement) -> Void, assertSaved: (String, XCUIApplication) -> Void

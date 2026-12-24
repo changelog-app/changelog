@@ -166,7 +166,7 @@ Content, top to bottom:
 
 3. 16 below: an action-row group holding a `Toggle`:
    - Chip `iphone`, label "Also erase the journal on this iPhone".
-   - ID `eraseThisIPhone`. Off every time the sheet opens. Global tint (`tabSelected`).
+   - ID `eraseThisIPhone`. Off on every open. Uses the Settings switch track, with at least 3:1 contrast in both states.
 4. Caption: "Apple will ask you to confirm it's you."
 5. Confirm button (`confirmAccountDelete`):
    - Label: "Delete account" with the switch off, "Delete account and erase journal" with it on.
