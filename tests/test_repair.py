@@ -108,6 +108,40 @@ class RepairTests(unittest.TestCase):
         self.worker["repair"](red, REPO, [], 17, "synthetic")
         self.assertFalse(comments)
 
+    def test_two_compile_failures_spend_no_repair_round_and_a_failed_diagnosis_frees_the_head(self):
+        from scripts.factory import diagnose
+        comments, parked = [], []
+        def bot(body):
+            return {"user": {"id": 41898282}, "body": body, "created_at": "t", "updated_at": "t"}
+        def post(path, token, body):
+            comments.append({"user": OWNER, "body": body, "created_at": "t", "updated_at": "t"})
+            return comments[-1]
+        def runs(path):
+            return [{"check_runs": [{"id": 5, "name": "ci-ios-test", "app": {"id": 15368}, "status": "completed",
+                                     "head_sha": path.split("/commits/")[1].split("/")[0], "conclusion": "failure"}]}]
+        self.worker.update(api=lambda path, **_: comments if "/comments?" in path else [] if "/timeline?" in path else latest,
+                           queue=lambda *_: "clear", api_pages=runs, credential=post, detail=lambda *_: "\n\nFailed: ci-ios-test.",
+                           park=lambda issue, head: parked.append(head))
+        def wake(sha, held=None):
+            nonlocal latest
+            latest = PR | {"mergeable_state": "clean", "head": PR["head"] | {"sha": sha * 40}}
+            before = len(comments)
+            self.worker["repair"](latest, REPO, [], 17, "synthetic", held)
+            return len(comments) - before
+        latest = None
+        # Two test rounds spent; a compile failure after them still gets its own two, then the PR parks.
+        self.assertEqual([wake("a"), wake("a"), wake("b"), wake("c", "compile"), wake("c", "compile"), wake("d", "compile")],
+                         [1, 0, 1, 1, 0, 1])
+        self.assertEqual([self.worker["COMPILE"] in c["body"] for c in comments], [False, False, True, True])
+        self.assertEqual((wake("e", "compile"), parked), (0, ["e" * 40]))
+        # #684: the head waits for its diagnosis; once that failed, conflict repair or a nudge may go.
+        comments[:] = [bot(diagnose.REQUEST.format("f" * 40))]
+        self.assertEqual(wake("f"), 0)
+        comments.append(bot(f"x\n\n<!-- factory-diagnose-failed:v1:{'f' * 40} -->"))
+        self.assertEqual(wake("f"), 1)
+        comments[:] = [*comments[:2], comments[0]]  # Asked again.
+        self.assertEqual(wake("f"), 0)
+
     def test_conflict_gets_own_budget_one_per_main_sha_three_per_head_never_park(self):
         # #296, #291: DIRTY after main moved (#248, #252), parked because red-CI rounds had spent the budget.
         # #240: a merge_conflict removal forms no merge group (beforeCommit null).
@@ -305,17 +339,19 @@ class RepairTests(unittest.TestCase):
             return comments[-1]
         red = [{"check_runs": [{"id": 5, "name": "ci-ios-test", "app": {"id": 15368}, "head_sha": HEAD,
                                 "status": "completed", "conclusion": "failure"}]}]
-        self.worker.update(api=api, credential=post, queue=lambda *_: "clear", api_pages=lambda _: red)
+        self.worker.update(api=api, credential=post, queue=lambda *_: "clear", api_pages=lambda _: red,
+                           detail=lambda *_: "\n\nFailed: ci-ios-test.")
         self.worker["repair"](PR | {"mergeable_state": "clean"}, REPO, [], 17, "synthetic")
         self.assertEqual(posts, [])  # Diagnosed head waits; no generic red-CI nudge.
         comments.append(found)
         for _ in range(2):
             self.worker["repair"](PR | {"mergeable_state": "clean"}, REPO, [], 17, "synthetic")
-        self.assertEqual(posts, [f"@copilot Apply the root cause and fix in the factory diagnosis: {url}\n\n"
-                                 f"<!-- factory-diagnose-fix:v1:{HEAD} -->"])
+        self.assertEqual(posts, [f"@copilot Apply the root cause and fix in the factory diagnosis: {url}\n\nWhere it says "
+                                 "`unknown`, find the cause in the code and the failure artifact.\n\nFailed: ci-ios-test."
+                                 f"\n\n<!-- factory-diagnose-fix:v1:{HEAD} -->"])
         self.assertTrue(diagnose.valid(text + "\n", HEAD))
         for forged in ({"user": {"id": 5}}, {"updated_at": "later"},
-                       {"body": text.replace("- project.yml:100", "- unknown: no log")}, {"body": text.replace(HEAD, "b" * 40)}):
+                       {"body": text.replace("Fix:", "Notes:")}, {"body": text.replace(HEAD, "b" * 40)}):
             self.assertIsNone(self.worker["diagnosis_fix"]([found | forged], REPO, 7, HEAD, 17), forged)
 
     def test_admission_blocker_gets_one_description_round_per_head(self):
@@ -424,9 +460,10 @@ class StopTests(unittest.TestCase):
     infra_notes = ()
     unblockers = ()
     log = ""
+    red_checks = ()
 
     def run_stop(self, post, runs=None, jobs=None, main=(), head=HEAD, labels=(), state="blocked", full=()):
-        from scripts.factory import repair
+        from scripts.factory import diagnose, repair
         pr = PR | {"labels": [{"name": label} for label in labels], "created_at": "2026-01-01T00:00:00Z", "user": {"id": 198982749, "login": "Copilot"},
                    "mergeable_state": state,
                    "head": {"sha": head, "ref": "copilot/x", "repo": REPOSITORY},
@@ -474,6 +511,7 @@ class StopTests(unittest.TestCase):
                            CHECK_REPAIR_HEALTH="true", GITHUB_OUTPUT=str(Path(directory, "out"))), \
                 patch.object(repair, "api", api), patch.object(repair, "write_json", post), \
                 patch.object(repair, "read", lambda *args: self.log), \
+                patch.object(diagnose, "failures", lambda *_: list(self.red_checks)), \
                 contextlib.redirect_stdout(io.StringIO()) as printed:
             repair.main("stop")
             out = Path(directory, "out")
@@ -848,8 +886,8 @@ class StopTests(unittest.TestCase):
         self.assertNotIn("factory:stalled", str(posts))
         fresh = datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
         for existing, stalls in (([*rounds, asked | {"created_at": fresh, "updated_at": fresh}], False),  # pending
-                                 ([*rounds, asked], True),  # no verdict within 30 min
-                                 ([*rounds, asked, bot("x\n\n<!-- factory-diagnose-failed:v1:" + "d" * 40 + " -->")], True)):
+                                 ([*rounds, asked, asked], True),  # no verdict within 30 min, twice
+                                 ([*rounds, asked, asked, bot("x\n\n<!-- factory-diagnose-failed:v1:" + "d" * 40 + " -->")], True)):
             with self.subTest(existing=len(existing), stalls=stalls):
                 self.existing, posts = existing, []
                 self.run_stop(lambda path, method, body: posts.append((path, body)), runs=[self.RED, older])
@@ -875,6 +913,7 @@ class StopTests(unittest.TestCase):
         rounds = [bot(f"<!-- factory-ci-round:v1:7:{'c' * 40}:1 -->", "2026-12-22T21:00:00Z")]
         red = self.RED | {"run_started_at": "2026-12-23T01:47:17Z"}
         older = self.RED | {"id": 4, "head_sha": "c" * 40, "run_started_at": "2026-12-22T20:00:00Z"}
+        rounds.append(bot(asked["body"], "2026-12-22T22:00:00Z"))  # Its retry is spent.
         def stalls(existing=(*rounds, park, asked), runs=(red, older)):
             self.existing, posts = list(existing), []
             self.run_stop(lambda path, method, body: posts.append((path, body)), runs=list(runs))
@@ -899,7 +938,7 @@ class StopTests(unittest.TestCase):
             return {"user": {"id": 41898282, "login": "github-actions[bot]"}, "body": body,
                     "created_at": "2026-01-01T06:00:00Z", "updated_at": "2026-01-01T06:00:00Z"}
         rounds = [bot(f"<!-- factory-ci-round:v1:7:{sha}:1 -->") for sha in ("c" * 40, HEAD)]
-        failed = [*rounds, bot(diagnose.REQUEST.format(HEAD)), bot(f"x\n\n<!-- factory-diagnose-failed:v1:{HEAD} -->")]
+        failed = [*rounds, *[bot(diagnose.REQUEST.format(HEAD)), bot(f"x\n\n<!-- factory-diagnose-failed:v1:{HEAD} -->")] * 2]
         nudge = bot(f"<!-- factory-watchdog:conflict:v1:{HEAD}:{BASE} -->")
         older = self.RED | {"id": 4, "head_sha": "c" * 40}
         for existing, state, acts in ((rounds, "dirty", False), (failed, "dirty", False),
@@ -947,12 +986,55 @@ class StopTests(unittest.TestCase):
         self.assertEqual(posts, [])  # A stall after the diagnosis is final.
         self.existing = ()
 
+    def test_pr_stalled_by_a_failed_diagnosis_gets_its_retry(self):
+        # #679: failed 08:49Z, stalled 08:50Z. #684: failed 12:03Z, stalled 12:05Z, then `main` moved and it conflicted;
+        # conflict repair skips a stalled PR.
+        from scripts.factory import diagnose, guardrail_report
+        def bot(body, at):
+            return {"user": {"id": 41898282, "login": "github-actions[bot]"}, "body": body, "created_at": at, "updated_at": at}
+        rounds = [bot(f"<!-- factory-ci-round:v1:7:{sha}:1 -->", "2026-12-24T08:39:49Z") for sha in ("c" * 40, HEAD)]
+        failed = [bot(diagnose.REQUEST.format(HEAD), "2026-12-24T08:39:51Z"),
+                  bot(f"x\n\n<!-- factory-diagnose-failed:v1:{HEAD} -->", "2026-12-24T08:49:14Z")]
+        stall = bot(f"{guardrail_report.STALL}\n#7 stopped after two red CI rounds. Please review the failed checks.",
+                    "2026-12-24T08:50:56Z")
+        drop = ("DELETE", f"repos/{REPO}/issues/7/labels/factory%3Astalled")
+        ask = [("POST", f"repos/{REPO}/issues/7/comments"),
+               ("POST", f"repos/{REPO}/actions/workflows/factory-diagnose.lock.yml/dispatches")]
+        self.red_checks = [({"id": 5, "name": "ci-ios-test"}, [])]
+        for existing, labels, state, want in (
+                ([*rounds, *failed, stall], ["factory:stalled"], "blocked", [drop, *ask]),
+                ([*rounds, *failed, stall], ["factory:stalled"], "dirty", [drop]),
+                ([*rounds, *failed], [], "blocked", ask),  # Not stalled yet: asked again at once.
+                ([*rounds, *failed, stall, *failed, stall], ["factory:stalled"], "blocked", [])):  # Spent: final.
+            for self.log in ("", "** TEST BUILD FAILED **\n"):  # A stalled compile failure recovers the same way.
+                if self.log and not labels:
+                    continue
+                with self.subTest(labels=labels, state=state, comments=len(existing), log=self.log):
+                    self.existing, posts = existing, []
+                    self.run_stop(lambda path, method, body: posts.append((method, path)), labels=labels, state=state)
+                    self.assertEqual(posts, want)
+
+    def test_compile_failure_is_no_red_round(self):
+        # #679 and #684: four of six red Mac runs were compile errors, which Linux Copilot can't see.
+        posts = []
+        build = "2026-12-24T07:00:40.1Z ** TEST BUILD FAILED **\n"
+        fast = [{"message": "Fast fail: ci-ios-test failed first; this shard stopped."}]
+        test, screens, core = ({"id": n, "name": name} for n, name in ((5, "ci-ios-test"), (6, "ci-ios-screens"), (7, "ci-core")))
+        for checks, log, compiled in (([(test, [])], build, True), ([(test, []), (screens, fast)], build, True),
+                                      ([(test, []), (core, [])], build, False), ([(screens, fast)], build, False),
+                                      ([(test, [])], "** TEST BUILD SUCCEEDED **\n** TEST EXECUTE FAILED **\n", False), ([], build, False)):
+            with self.subTest(checks=checks, log=log):
+                self.red_checks, self.log, posts[:] = checks, log, []
+                out, _ = self.run_stop(lambda path, method, body: posts.append(body["body"]))
+                self.assertEqual(out, "checked=" + json.dumps([[7, HEAD] + ["compile"] * compiled], separators=(",", ":")) + "\n")
+                self.assertEqual(posts, [] if compiled else [f"<!-- factory-ci-round:v1:7:{HEAD}:1 -->"])
+
     def test_two_red_rounds_label_stalled_not_needs_decision(self):
         from scripts.factory import diagnose
         failed = {"user": {"id": 41898282}, "created_at": "t", "updated_at": "t",
                   "body": "x\n\n<!-- factory-diagnose-failed:v1:" + "d" * 40 + " -->"}
-        self.existing = [failed, {"user": {"id": 41898282}, "created_at": "2026-12-16T06:00:00Z",
-                                  "updated_at": "2026-12-16T06:00:00Z", "body": diagnose.REQUEST.format("d" * 40)}]
+        self.existing = [{"user": {"id": 41898282}, "created_at": "2026-12-16T06:00:00Z",
+                          "updated_at": "2026-12-16T06:00:00Z", "body": diagnose.REQUEST.format("d" * 40)}, failed] * 2
         posts = []
         older = self.RED | {"id": 4, "head_sha": "c" * 40}
         self.run_stop(lambda path, method, body: posts.append((path, body)), runs=[self.RED, older])
