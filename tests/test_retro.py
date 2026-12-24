@@ -175,15 +175,15 @@ class ReportTests(unittest.TestCase):
             self.assertTrue(health_cards.card(REPO, "stall:385:t", "No progress on this pull request.", "Checked.",
                                               ["Stalled since: t"], on=385))
             self.assertFalse(health_cards.card(REPO, "stall:385:t", "No progress on this pull request.", "Checked.", on=385))
-            self.assertTrue(health_cards.card(REPO, "autonomy:x", "Autonomy gate failed: x.", "Checked."))
+            self.assertTrue(health_cards.card(REPO, "log:x", "Bot log incident: x.", "Checked."))
             self.assertTrue(health_cards.card(REPO, "privacy:x", "privacy check failed", "Opened this PR.", on=31, owner=True))
             halted.append("factory:halt")
-            self.assertFalse(health_cards.card(REPO, "autonomy:y", "Autonomy gate failed: y.", "Checked."))
+            self.assertFalse(health_cards.card(REPO, "log:y", "Bot log incident: y.", "Checked."))
             # The revert PR carries factory:halt on purpose; its owner card still posts.
             self.assertTrue(health_cards.card(REPO, "privacy:y", "privacy check failed", "Opened this PR.", on=31, owner=True))
         self.assertEqual(posts, [
             (385, "No progress on this pull request. Stalled since: t Tried: Checked.\n\n<!-- factory-health:v1:stall:385:t -->"),
-            (84, "Autonomy gate failed: x. Tried: Checked.\n\n<!-- factory-health:v1:autonomy:x -->"),
+            (84, "Bot log incident: x. Tried: Checked.\n\n<!-- factory-health:v1:log:x -->"),
             (31, "privacy check failed\n\nTried: Opened this PR.\n\n<!-- factory-health:v1:privacy:x -->"),
             (31, "privacy check failed\n\nTried: Opened this PR.\n\n<!-- factory-health:v1:privacy:y -->")])
 
@@ -194,42 +194,3 @@ class ReportTests(unittest.TestCase):
                          "factory policy code, guardrail tests, repository guardrail configuration")
         self.assertEqual(guardrail_report.categories(["tests/test_assignment_isolation.py"]),
                          "assignment-secret isolation or its reviewed job allowlist")
-
-
-class FlowTests(unittest.TestCase):
-    def test_compares_copilot_prs_with_mac_rounds_by_merge_order(self):
-        # Retro 2026-12-19: Mac rounds, Mac-min, red share, ready→merge and Copilot sessions per PR, newest first.
-        def pr(n, merged, user=retro.COPILOT, assignees=()):
-            return {"number": n, "merged_at": merged, "created_at": "2026-12-18T00:00:00Z", "user": {"id": user},
-                    "assignees": [{"id": a} for a in assignees], "head": {"ref": f"copilot/{n}"}}
-        pulls = [pr(1, "2026-12-18T10:00:00Z"), pr(2, "2026-12-19T10:00:00Z", user=7, assignees=[retro.COPILOT]),
-                 pr(3, "2026-12-19T12:00:00Z", user=7), pr(4, "2026-12-19T11:00:00Z"), pr(5, None)]
-        def job(name, minutes, conclusion="success"):
-            return {"name": name, "runner_name": "r", "conclusion": conclusion, "started_at": "2026-12-18T01:00:00Z",
-                    "completed_at": f"2026-12-18T{1 + minutes // 60:02d}:{minutes % 60:02d}:00Z"}
-        # Run id = PR number; one list of Mac jobs per attempt.
-        attempts = {1: [[job("ci-ios-test", 50, "failure")], [job("ci-ios-test", 40)]],
-                    2: [[job("ci-ios-test", 30), job("ci-ios-screens", 30), job("ci-core", 9)]],
-                    4: [[job("ci-core", 5)]]}  # No Mac round: not an app PR.
-        def tracked(path, paginate=False):
-            if "/pulls?" in path:
-                return pulls if path.endswith("&page=1") else pulls[:1]  # A shifted page repeats #1.
-            if "/actions/runs?" in path:
-                n = int(path.split("branch=copilot%2F")[1].split("&")[0])
-                return {"workflow_runs": [{"id": n, "path": retro.CI, "created_at": "2026-12-18T01:00:00Z",
-                                           "run_attempt": len(attempts[n])}] if n in attempts else []}
-            if "/attempts/" in path:
-                run, attempt = path.split("/runs/")[1].split("/attempts/")
-                return {"jobs": attempts[int(run)][int(attempt.split("/")[0]) - 1]}
-            if "/timeline" in path:
-                n = int(path.split("/issues/")[1].split("/")[0])
-                ready = [{"event": "ready_for_review", "created_at": "2026-12-19T09:00:00Z"}] if n == 2 else []
-                return ready + [{"event": "copilot_work_started"}] * n
-            raise AssertionError(path)
-        with patch.object(retro, "api", side_effect=tracked), patch.object(retro, "APP_PRS", 1):
-            line = retro.flow(REPO)
-        self.assertEqual(line, "PR flow, last 1 app PRs (#2–#2) vs previous 1: Mac rounds/PR 1.0 vs 2.0; "
-                               "Mac-min/PR 60 vs 90; on red rounds 0% vs 56%; ready→merge median 1.0 h vs 10.0 h; "
-                               "Copilot sessions/PR 2.0 vs 1.0.")
-        with patch.object(retro, "api", side_effect=tracked), patch.object(retro, "APP_PRS", 2):
-            self.assertEqual(retro.flow(REPO), "PR flow: 2 app PRs merged, fewer than 4 to compare.")

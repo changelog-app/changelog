@@ -862,6 +862,32 @@ class StopTests(unittest.TestCase):
         self.assertIn((f"repos/{REPO}/issues/7/labels", {"labels": ["factory:stalled"]}), posts)
         self.existing = ()
 
+    def test_attempt_started_before_a_repair_park_does_not_stall_it_again(self):
+        # #602 bff07eea (coordinator 2026-12-24): run 51221720242 started 01:47Z; repair parked 03:10Z; diagnosis asked
+        # 03:12Z; the run finished red 03:14Z; unparked 04:21Z and stalled 04:22Z. One failure, two stops.
+        from scripts.factory import diagnose
+        def bot(body, at):
+            return {"user": {"id": 41898282, "login": "github-actions[bot]"}, "body": body, "created_at": at,
+                    "updated_at": at, "html_url": f"https://github.com/{REPO}/pull/7#issuecomment-1"}
+        park = bot(f"Parked: two repair requests did not fix this PR.\n\n<!-- factory-repair:parked:v1:{HEAD} -->",
+                   "2026-12-23T03:10:07Z")
+        asked = bot(diagnose.REQUEST.format(HEAD), "2026-12-23T03:12:28Z")
+        rounds = [bot(f"<!-- factory-ci-round:v1:7:{'c' * 40}:1 -->", "2026-12-22T21:00:00Z")]
+        red = self.RED | {"run_started_at": "2026-12-23T01:47:17Z"}
+        older = self.RED | {"id": 4, "head_sha": "c" * 40, "run_started_at": "2026-12-22T20:00:00Z"}
+        def stalls(existing=(*rounds, park, asked), runs=(red, older)):
+            self.existing, posts = list(existing), []
+            self.run_stop(lambda path, method, body: posts.append((path, body)), runs=list(runs))
+            return (f"repos/{REPO}/issues/7/labels", {"labels": ["factory:stalled"]}) in posts
+        self.assertFalse(stalls())
+        for case in ({"runs": (red | {"run_attempt": 2, "run_started_at": "2026-12-23T03:20:00Z"}, older)},  # New try.
+                     {"existing": (*rounds, park | {"updated_at": "2026-12-23T03:11:00Z"}, asked)},  # Edited park.
+                     {"existing": (*rounds, bot(park["body"].replace(HEAD, "d" * 40), park["created_at"]), asked)},
+                     {"existing": (*rounds, bot(asked["body"], "2026-12-23T03:00:00Z"), park)}):  # Asked first.
+            with self.subTest(case):
+                self.assertTrue(stalls(**case))
+        self.existing = ()
+
     def test_conflicting_red_head_gets_conflict_repair_before_diagnosis_or_stall(self):
         # #409 02ea1af: unparked 19:18:23 for conflict repair, stalled 19:18:42 on the stale red; no nudge went out.
         from scripts.factory import diagnose

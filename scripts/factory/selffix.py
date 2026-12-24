@@ -19,7 +19,7 @@ CONTROLLER, CI = canary.FIX_WORKFLOWS["script"], canary.FIX_WORKFLOWS["test"]
 # Read and report only. Credentials, permissions, admission, review, privacy, planning, assignment, repair and this
 # pilot stay with people (owner plan 2026-12-23: off-limits for the unattended pilot).
 SCRIPTS = frozenset(f"scripts/factory/{m}.py" for m in (
-    "retro", "flakes", "metrics", "flow", "flow_dashboard", "flow_fetch", "flow_page", "health_cards", "project_sync"))
+    "retro", "flakes", "flow", "flow_dashboard", "flow_fetch", "flow_page", "health_cards", "project_sync"))
 # Code bugs only. Transport errors and deliberate refusals (ValueError, RuntimeError) are infra or data.
 BUGS = frozenset({"AttributeError", "IndexError", "KeyError", "NameError", "TypeError", "UnboundLocalError",
                   "ZeroDivisionError"})

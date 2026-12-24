@@ -8,6 +8,7 @@ from urllib.parse import urlencode
 from . import diagnose, flakes
 from .canary import main_red
 from .owner_identity import LOGIN_PATTERN
+from .parking import REPAIR_PARK
 from .watchdog import LOG
 
 
@@ -336,13 +337,14 @@ def rerun_main(request, now=None):
 
 
 def red_history(request, pr, repo, now=None, log=None):
-    """Return (red rounds, starved run to re-run, starved-out run, held). Runner-starved and infra attempts never
-    count as red; held = (kind, why, run) when the live head's newest attempt is infra or a first-attempt flake."""
+    """Return (red rounds, starved run to re-run, starved-out run, held, attempt starts). Runner-starved and infra
+    attempts never count as red; held = (kind, why, run) when the live head's newest attempt is infra or a first-attempt
+    flake."""
     # One branch page, newest runs first. Look behind reruns only until two rounds are proven.
     head, branch = pr["head"]["sha"], pr["head"]["ref"]
     query = urlencode({"event": "pull_request", "branch": branch, "per_page": 100})
     runs = request("GET", "actions/runs?" + query)["workflow_runs"]
-    red, reruns, hungry, held = set(), [], set(), {}
+    red, reruns, hungry, held, starts = set(), [], set(), {}, {}
     unique = newest = None
     cache = []
     def ideas():
@@ -351,6 +353,7 @@ def red_history(request, pr, repo, now=None, log=None):
         return cache[0]
 
     def observe(run):
+        starts[(run["head_sha"], str(run["run_attempt"]))] = run.get("run_started_at")
         if (run["status"] == "completed" and run["conclusion"] == "cancelled"
                 and _time(run["updated_at"]) - _time(run["run_started_at"]) >= timedelta(minutes=29)
                 and timed_out(request, run)):
@@ -415,13 +418,13 @@ def red_history(request, pr, repo, now=None, log=None):
     for run in sorted(reruns, key=lambda r: r["head_sha"] != head):
         for attempt in range(run["run_attempt"] - 1, 0, -1):
             if not budget or (len(red) >= 2 and any(sha == head for sha, _ in red)):
-                return red, retry, spent, hold
+                return red, retry, spent, hold, starts
             old = request("GET", f"actions/runs/{run['id']}/attempts/{attempt}")
             budget -= 1
             if (old["id"], old["head_sha"], old["run_attempt"]) != (run["id"], run["head_sha"], attempt):
                 raise ValueError("Inconsistent CI attempt")
             observe(old)
-    return red, retry, spent, hold
+    return red, retry, spent, hold, starts
 
 
 def rerun_parked(request, pr, repo, allowed):
@@ -438,7 +441,7 @@ def rerun_parked(request, pr, repo, allowed):
         raise ValueError("Invalid PR number")
     parks = [e["created_at"] for e in pages(request, f"issues/{n}/events")
              if e.get("event") == "labeled" and (e.get("label") or {}).get("name") == "factory:parked"]
-    _, retry, spent, _ = red_history(request, pr, repo)
+    _, retry, spent, _, _ = red_history(request, pr, repo)
     for run in (retry, spent):
         if run is None or not parks or run["head_sha"] != head or run["created_at"] < max(parks):
             continue
@@ -465,7 +468,7 @@ def reconcile_red(request, pr, repo, allowed, log=None):
     if type(n) is not int or n < 1:
         raise ValueError("Invalid PR number")
     head = pr["head"]["sha"]
-    red, retry, spent, hold = red_history(request, pr, repo, log=log)
+    red, retry, spent, hold, starts = red_history(request, pr, repo, log=log)
     if retry is not None:
         live = request("GET", f"pulls/{n}")
         if eligible(live, repo, allowed) and live["head"]["sha"] == head:
@@ -562,6 +565,12 @@ def reconcile_red(request, pr, repo, allowed, log=None):
     # The live head is red here. Stall only if it is a later head than the diagnosed one: rounds of older heads
     # recorded after the request are history, not the extra round (#300 stalled 08:41Z on 5777427, ea68654).
     if head != ask[0] or phase == "failed":
+        # #602 (coordinator 2026-12-24): parked 03:10Z, diagnosis asked 03:12Z, then an attempt started before the
+        # park finished red 03:14Z and stalled it 04:22Z: one failure, two stops. Its start, not its finish, counts.
+        parks = [_time(c["created_at"]) for c in owned if (m := REPAIR_PARK.fullmatch(c["body"])) and m[1] == head]
+        tried = max((_time(s) for k in keys if k[0] == head and (s := starts.get(k))), default=None)
+        if parks and head == ask[0] and ask[1] > max(parks) and tried and tried < max(parks):
+            return
         if conflicted():
             return
         if not current(finish=True):
