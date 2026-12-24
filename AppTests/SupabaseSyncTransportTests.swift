@@ -11,26 +11,16 @@ import XCTest
 final class SupabaseSyncTransportTests: XCTestCase {
   private let scope = SyncFixture.scope
 
-  #if DEBUG
-    func testRealScopeRequiresFlagAndMatchingEnrollment() async throws {
-      let real = SyncScope(accountID: scope.accountID, logID: scope.logID, practice: false)
-      let client = try transport("enabled", scope: real)
-      do {
-        _ = try await client.upload([SyncFixture.line], scope: real)
-        XCTFail("Disabled real transport sent a request")
-      } catch let failure as SyncFailure {
-        XCTAssertEqual(failure, .unauthorized)
-      }
-      try await SyncPolicy.$realDataOverride.withValue(true) {
-        let status = try await client.membership(logID: real.logID)
-        XCTAssertEqual(status, .active)
-        let receipt = try await client.upload([SyncFixture.line], scope: real)
-        XCTAssertEqual(receipt.storedLines, [SyncFixture.line])
-        let page = try await client.page(scope: real, since: nil, after: nil, limit: 500)
-        XCTAssertEqual(page.rows.map(\.line), receipt.storedLines)
-      }
-    }
-  #endif
+  func testPracticeScopeSendsNothing() async throws {
+    let practice = SyncScope(accountID: scope.accountID, logID: scope.logID, practice: true)
+    let client = try transport("enabled", scope: practice)
+    await assertUpload(client, scope: practice, fails: .unauthorized)
+    let real = try transport("enabled")
+    let receipt = try await real.upload([SyncFixture.line], scope: scope)
+    XCTAssertEqual(receipt.storedLines, [SyncFixture.line])
+    let page = try await real.read(scope: scope, after: nil)
+    XCTAssertEqual(page.rows.map(\.line), receipt.storedLines)
+  }
 
   func testSuccessfulInsertAndDuplicateResponseBothCompareStoredContent() async throws {
     let root = try FileManager.default.url(
@@ -60,53 +50,51 @@ final class SupabaseSyncTransportTests: XCTestCase {
     }
   }
 
-  func testPageRewindsThenUsesFullPrecisionKeyset() async throws {
-    let transport = try transport("pages")
-    let since = try Date.ISO8601FormatStyle().parse("2026-12-18T09:13:19.419507Z")
-    let first = try await transport.page(scope: scope, since: since, after: nil, limit: 500)
+  func testCatchUpReadsOnFromTheLastRow() async throws {
+    let client = try transport("enabled")
+    let first = try await client.read(scope: scope, after: nil)
     let cursor = try XCTUnwrap(first.rows.first?.cursor)
     XCTAssertEqual(first.scope, scope)
-    let next = try await transport.page(scope: scope, since: since, after: cursor, limit: 500)
+    let same = try await client.read(scope: scope, after: cursor)
+    XCTAssertTrue(same.rows.isEmpty)
+    let next = try await transport("pages").read(scope: scope, after: cursor)
     XCTAssertEqual(next.rows.map(\.cursor.id), [SyncFixture.secondID])
     XCTAssertGreaterThan(try XCTUnwrap(next.rows.first?.cursor), cursor)
   }
 
-  func testDuplicateBatchComparesStoredRowsAndRetriesOnlyMissingIDs() async throws {
+  func testRefusedBatchReturnsOnlyWhatWasAlreadyThere() async throws {
     let rows = SyncFixture.batchIDs.map { SyncFixture.withID($0, in: SyncFixture.line) }
     var pending = rows
     pending[0] = " " + rows[0]
     pending[1] = rows[1].replacingOccurrences(of: #""at":100"#, with: #""at":99"#)
     SyncFixture.batchRequests.withLock { $0.removeAll() }
     let receipt = try await transport("batch").upload(pending, scope: scope)
-    XCTAssertEqual(
-      SyncFixture.batchRequests.withLock { $0 },
-      ["members", "POST", "GET", "members", "POST", "GET"])
-    XCTAssertEqual(Set(receipt.storedLines), Set(rows))
-    let root = try FileManager.default.url(
-      for: .cachesDirectory, in: .userDomainMask, appropriateFor: nil, create: true)
-    let directory = root.appending(path: UUID().uuidString)
-    defer { try? FileManager.default.removeItem(at: directory) }
-    let journal = Journal(url: directory.appending(path: "events.jsonl"))
-    _ = try await journal.merge(pending)
-    let result = try await journal.merge(receipt.storedLines)
-    XCTAssertEqual(result.duplicates, 3)
-    XCTAssertEqual(result.conflicts, 1)
+    XCTAssertEqual(SyncFixture.batchRequests.withLock { $0 }, ["members", "POST", "GET"])
+    XCTAssertEqual(receipt.storedLines, Array(rows.prefix(2)))
+  }
+
+  func testLargeEntryGoesUpInOneRequest() async throws {
+    let lines = (1...101).map {
+      SyncFixture.withID(
+        String(format: "20000000-0000-4000-8000-%012d", $0), in: SyncFixture.line)
+    }
+    let receipt = try await transport("large").upload(lines, scope: scope)
+    XCTAssertEqual(receipt.storedLines, lines)
   }
 
   func testDuplicateWithNoVisibleRowsFailsWithoutRetry() async throws {
-    do {
-      _ = try await transport("missing").upload([SyncFixture.line], scope: scope)
-      XCTFail("Unconfirmed batch acknowledged")
-    } catch let error as SyncFailure {
-      XCTAssertEqual(error, .invalidResponse)
-    }
+    await assertUpload(try transport("missing"), scope: scope, fails: .invalidResponse)
   }
 
-  func testRealtimeInsertDecodesOnlyWithinSubscribedLog() throws {
+  func testLineTheLogNeverTakesIsNotAnAccountProblem() async throws {
+    await assertUpload(try transport("refused"), scope: scope, fails: .refused)
+  }
+
+  func testRowDecodesOnlyWithinItsLog() throws {
     let record = try JSONDecoder().decode(SyncEventRecord.self, from: Data(SyncFixture.live.utf8))
-    let row = try record.row(in: scope)
+    let row = try record.row(in: scope.logID)
     XCTAssertEqual(row.cursor.id, SyncFixture.secondID)
-    XCTAssertThrowsError(try record.row(in: SyncScope(accountID: scope.accountID, logID: UUID())))
+    XCTAssertThrowsError(try record.row(in: UUID()))
   }
 
   func testDisconnectAfterJoinSignalsRetry() async throws {
@@ -126,16 +114,11 @@ final class SupabaseSyncTransportTests: XCTestCase {
     await fulfillment(of: [joined], timeout: 1)
   }
 
-  func testOutageAndPracticeGateSendNoEventBytes() async throws {
+  func testOutageAndMissingEnrollmentSendNoEventBytes() async throws {
     for (mode, expected) in [
-      ("outage", SyncFailure.unavailable), ("real", .unauthorized), ("rejoined", .unauthorized),
+      ("outage", SyncFailure.unavailable), ("absent", .unauthorized), ("rejoined", .unauthorized),
     ] {
-      do {
-        _ = try await transport(mode).upload([SyncFixture.line], scope: scope)
-        XCTFail("Unverified practice log accepted")
-      } catch let error as SyncFailure {
-        XCTAssertEqual(error, expected)
-      }
+      await assertUpload(try transport(mode), scope: scope, fails: expected)
     }
   }
 
@@ -163,12 +146,7 @@ final class SupabaseSyncTransportTests: XCTestCase {
 
   func testAuthenticationFailuresDoNotEndSharing() async throws {
     for mode in ["unauthenticated", "forbidden", "permission"] {
-      do {
-        _ = try await transport(mode).upload([SyncFixture.line], scope: scope)
-        XCTFail("Authentication error was ignored")
-      } catch let error as SyncFailure {
-        XCTAssertEqual(error, .authentication)
-      }
+      await assertUpload(try transport(mode), scope: scope, fails: .authentication)
     }
   }
 
@@ -195,8 +173,36 @@ final class SupabaseSyncTransportTests: XCTestCase {
     try await transport("summary").putSummary(summary, scope: scope)
   }
 
+  func testUploadsAndSummariesNameOnlyARegisteredDevice() async throws {
+    let summary = SyncSummary(
+      lastFeedAtMs: 100, lastDiaperAtMs: nil, nursingSinceMs: nil, nursingBy: nil,
+      stamp: .init(wall: 101, counter: 3))
+    for device in [UUID(), nil] {
+      SyncFixture.batchRequests.withLock { $0.removeAll() }
+      SyncFixture.writers.withLock { $0.removeAll() }
+      _ = try await transport("batch", device: device).upload(
+        SyncFixture.batchIDs.map { SyncFixture.withID($0, in: SyncFixture.line) }, scope: scope)
+      try await transport("summary", device: device).putSummary(summary, scope: scope)
+      let writers = SyncFixture.writers.withLock { $0 }
+      XCTAssertGreaterThan(writers.count, 1)
+      XCTAssertTrue(writers.allSatisfy { $0 == device?.uuidString })
+    }
+  }
+
+  private func assertUpload(
+    _ client: SupabaseSyncTransport, scope: SyncScope, fails expected: SyncFailure,
+    line: UInt = #line
+  ) async {
+    do {
+      _ = try await client.upload([SyncFixture.line], scope: scope)
+      XCTFail("Upload was accepted", line: line)
+    } catch {
+      XCTAssertEqual(error as? SyncFailure, expected, line: line)
+    }
+  }
+
   private func transport(
-    _ mode: String, scope: SyncScope = SyncFixture.scope
+    _ mode: String, scope: SyncScope = SyncFixture.scope, device: UUID? = nil
   ) throws -> SupabaseSyncTransport {
     #if DEBUG
       let config = URLSessionConfiguration.ephemeral
@@ -204,7 +210,8 @@ final class SupabaseSyncTransportTests: XCTestCase {
       let session = URLSession(configuration: config)
       return try SupabaseSyncTransport(
         scope: scope, caregiverID: SyncFixture.caregiverID,
-        url: XCTUnwrap(URL(string: "https://example.invalid/\(mode)")), network: session)
+        url: XCTUnwrap(URL(string: "https://example.invalid/\(mode)")), network: session,
+        device: { device })
     #else
       throw XCTSkip("Fixture transport is available in Debug builds.")
     #endif
@@ -215,11 +222,12 @@ final class SupabaseSyncTransportTests: XCTestCase {
 private final class SyncFixture: URLProtocol {
   static let scope = SyncScope(
     accountID: UUID(uuidString: "00000000-0000-4000-8000-000000000001")!,
-    logID: UUID(uuidString: "00000000-0000-4000-8000-000000000010")!)
+    logID: UUID(uuidString: "00000000-0000-4000-8000-000000000010")!, practice: false)
   static let secondID = UUID(uuidString: "20000000-0000-4000-8000-000000000002")!
   static let caregiverID = UUID(uuidString: "10000000-0000-4000-8000-000000000001")!
   static let batchIDs = (1...4).map { "20000000-0000-4000-8000-00000000000\($0)" }
   static let batchRequests = Mutex([String]())
+  static let writers = Mutex([String?]())
 
   static func withID(_ id: String, in text: String) -> String {
     text.replacingOccurrences(of: batchIDs[0], with: id)
@@ -243,6 +251,9 @@ private final class SyncFixture: URLProtocol {
   override func startLoading() {
     do {
       let url = try XCTUnwrap(request.url)
+      if request.httpMethod == "POST" {
+        Self.writers.withLock { $0.append(request.value(forHTTPHeaderField: "x-device-id")) }
+      }
       if url.pathComponents[1] == "offline" {
         client?.urlProtocol(self, didFailWithError: URLError(.notConnectedToInternet))
         return
@@ -267,7 +278,7 @@ private final class SyncFixture: URLProtocol {
     if url.lastPathComponent == "membership_status" {
       let params = try XCTUnwrap(try body() as? [String: Any])
       XCTAssertEqual(params["log_id"] as? String, Self.scope.logID.uuidString)
-      XCTAssertEqual(params["practice"] as? Bool, mode != "enabled")
+      XCTAssertEqual(params["practice"] as? Bool, false)
       if mode == "enabled" { return (200, #""active""#) }
       if mode == "expired" { return (401, "") }
       if mode == "paused" { return (503, "") }
@@ -288,20 +299,19 @@ private final class SyncFixture: URLProtocol {
       XCTAssertEqual(value("log_id"), "eq.\(Self.scope.logID.uuidString)")
       XCTAssertEqual(value("caregiver_id"), "eq.\(Self.caregiverID.uuidString)")
       XCTAssertEqual(value("status"), "eq.active")
-      XCTAssertEqual(value("logs.practice"), mode == "enabled" ? "eq.false" : "eq.true")
-      if mode == "enabled" {
-        return (200, #"[{"caregiver_id":"\#(Self.caregiverID)","logs":{"practice":false}}]"#)
-      }
+      XCTAssertEqual(value("logs.practice"), "eq.false")
       if mode == "outage" { return (500, #"{"message":"An unexpected error occurred"}"#) }
       if mode == "unauthenticated" { return (401, "") }
       if mode == "forbidden" { return (403, "") }
       if mode == "permission" { return (400, #"{"code":"42501","message":"Permission denied"}"#) }
-      if mode == "real" || mode == "rejoined" { return (200, "[]") }
+      if mode == "absent" || mode == "rejoined" { return (200, "[]") }
       return (
-        200, #"[{"caregiver_id":"10000000-0000-4000-8000-000000000001","logs":{"practice":true}}]"#
+        200, #"[{"caregiver_id":"10000000-0000-4000-8000-000000000001","logs":{"practice":false}}]"#
       )
     }
-    guard !["real", "rejoined", "outage"].contains(mode) else { throw URLError(.badServerResponse) }
+    guard !["absent", "rejoined", "outage"].contains(mode) else {
+      throw URLError(.badServerResponse)
+    }
     if mode == "summary" {
       XCTAssertEqual(url.lastPathComponent, "put_summary")
       try verifySummary()
@@ -335,32 +345,34 @@ private final class SyncFixture: URLProtocol {
       XCTAssertEqual(row["log_id"], Self.scope.logID.uuidString)
       if mode == "batch" {
         let ids = try rows.map { try SyncEventRecord.lineID(XCTUnwrap($0["line"])).uuidString }
-        if ids == Self.batchIDs { return (409, Self.duplicate) }
-        XCTAssertEqual(ids, Array(Self.batchIDs.suffix(2)))
+        XCTAssertEqual(ids, Self.batchIDs)
+        return (409, Self.duplicate)
+      }
+      if mode == "refused" { return (400, #"{"code":"23514","message":"Not yours"}"#) }
+      if mode == "large" {
+        XCTAssertEqual(rows.count, 101)
+        return (201, "")
       }
       return ["duplicate", "missing"].contains(mode) ? (409, Self.duplicate) : (201, "")
     }
     XCTAssertEqual(value("log_id"), "eq.\(Self.scope.logID.uuidString)")
-    if mode == "batch" {
-      let all = value("id") == "in.(\(Self.batchIDs.joined(separator: ",")))"
-      let ids = all ? Self.batchIDs.prefix(2) : Self.batchIDs.suffix(2)
-      if !all { XCTAssertEqual(value("id"), "in.(\(ids.joined(separator: ",")))") }
-      return (200, "[" + ids.map { Self.withID($0, in: Self.first) }.joined(separator: ",") + "]")
+    if ["batch", "large"].contains(mode) {
+      let asked = try XCTUnwrap(value("id")).dropFirst(4).dropLast().split(separator: ",")
+      let ids = mode == "batch" ? asked.prefix(2) : asked.prefix(100)
+      let rows = ids.map { Self.withID(String($0), in: Self.first) }
+      return (200, "[" + rows.joined(separator: ",") + "]")
     }
     if mode == "missing" { return (200, "[]") }
-    if mode == "enabled", value("limit") == "500" { return (200, "[\(Self.first)]") }
+    if mode == "enabled", value("limit") != nil { return (200, "[\(Self.first)]") }
     if mode == "pages" {
-      XCTAssertEqual(value("limit"), "500")
-      XCTAssertEqual(value("order"), "created_at.asc.nullslast,id.asc.nullslast")
-      XCTAssertEqual(value("created_at"), "gte.2026-12-18T09:13:19.419507Z")
-      if let filter = value("or") {
-        let time = "2026-12-18T09:13:24.419507Z"
-        XCTAssertEqual(
-          filter,
-          "(created_at.gt.\(time),and(created_at.eq.\(time),id.gt.20000000-0000-4000-8000-000000000001))"
-        )
-        return (200, "[\(Self.live)]")
-      }
+      guard value("limit") == "500" else { return (200, "[\(Self.live)]") }
+      XCTAssertEqual(value("created_at"), "lte.2026-12-18T09:13:41.965873Z")
+      let time = "2026-12-18T09:13:24.419507Z"
+      XCTAssertEqual(
+        value("or"),
+        "(created_at.gt.\(time),and(created_at.eq.\(time),id.gt.20000000-0000-4000-8000-000000000001))"
+      )
+      return (200, "[\(Self.live)]")
     } else {
       XCTAssertEqual(value("id"), "in.(20000000-0000-4000-8000-000000000001)")
     }

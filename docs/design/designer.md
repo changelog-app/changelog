@@ -54,7 +54,8 @@ Every mockup sits in the real app, never a hand-drawn imitation.
    ```json
    {"round": 2, "changes": "Blue gradient on the picked variant.",
     "variants": [{"title": "Gradient card", "images": ["v1-light.png", "v1-dark.png"]}],
-    "baseline": {"run": 50757739672, "sha": "e665becaadcdf6a5a8852588d9179c9353bb0fea"}}
+    "baseline": {"run": 50757739672, "sha": "e665becaadcdf6a5a8852588d9179c9353bb0fea"},
+    "recommend": {"variant": 1, "why": "Keeps the flat bands."}}
    ```
 
    - `round` = N. `changes`: what changed since last round, one line.
@@ -72,6 +73,8 @@ Every mockup sits in the real app, never a hand-drawn imitation.
    - `baseline`: copy `baseline/SOURCE.json` (or `"unavailable"` when it
      says so). Controller checks it is a green `main` CI run, names it on
      the round and flags newer app screens.
+   - `recommend`: your pick of this round's variants and one plain-text
+     reason. Shown on the round; the factory takes it when its judge fails.
 5. Draft or update `docs/design/<topic>-addendum.md`: approved-design header,
    lettered decisions with a recommendation each, cites to
    [pebble-spec.md](pebble-spec.md). Follow existing addenda
@@ -89,7 +92,8 @@ factory pick (owner wins). Render round N+1 from them. Earlier rounds stay
 until finalize. Unclear ask: make your best
 call, say so in `changes`. Bad `round.json` → controller names the check
 code (`bad_json`, `bad_keys`, `bad_round`, `bad_text`, `bad_variants`,
-`bad_images`, `missing_image`, `two_topics`, `bad_baseline`); fix and push.
+`bad_images`, `missing_image`, `two_topics`, `bad_baseline`,
+`bad_recommend`); fix and push.
 
 ## Finalize (after a pick)
 

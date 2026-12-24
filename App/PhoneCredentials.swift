@@ -13,9 +13,6 @@ enum PhoneCredentials {
   }
 
   static func erase() throws {
-    // Only device revocation may remove a widget credential. An unconfigured build
-    // must not erase the retry state for a still-registered key.
-    guard try WidgetCredentials.read() == nil else { throw AccountRequestError.unavailable }
     for query in try queries() {
       let status = SecItemDelete(query)
       guard status == errSecSuccess || status == errSecItemNotFound else {

@@ -311,7 +311,7 @@ extension QATourTests {
       XCTAssertGreaterThanOrEqual(app.buttons["settingsAccount"].frame.height, 56)
       XCTAssertEqual(app.buttons["nightPalette"].label, "Night palette")
       let caregivers = app.buttons.matching(identifier: "settingsCaregivers")
-        .matching(NSPredicate(format: "value CONTAINS %@", "Practice · Not sharing · Not started"))
+        .matching(NSPredicate(format: "value BEGINSWITH %@", "This iPhone only · Sync off"))
       XCTAssertTrue(caregivers.firstMatch.waitForExistence(timeout: 10))
       XCTAssertGreaterThanOrEqual(app.switches["estimateEnabled"].frame.height, 44)
       XCTAssertEqual(app.buttons["feedInterval"].label, "Feed interval")

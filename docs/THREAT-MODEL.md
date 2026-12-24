@@ -81,8 +81,8 @@ proof of enforcement.
   rule + file; planner accepts only exact template text (rule, path, line,
   message limited to plain characters, 200 max; no code excerpt).
 - 2026-12-15: two-caregiver sync on Supabase Free
-  ([ADR 0017](decisions/0017-two-caregiver-sync-supabase.md), practice journals
-  only). Owner accepts: no app end-to-end encryption; automatic server
+  ([ADR 0017](decisions/0017-two-caregiver-sync-supabase.md); real entries since
+  2026-12-24, [#525](https://github.com/changelog-app/changelog/issues/525)). Owner accepts: no app end-to-end encryption; automatic server
   deploys after merge without review; quiet-week pause. Deltas below
   ([design §17](sync-design.md#17-threat-model-deltas)).
 - 2026-12-15: Agent QA ([ADR 0018](decisions/0018-agent-qa.md)). Owner
@@ -137,26 +137,35 @@ proof of enforcement.
   interrupted local erasure automatically. Losing the session does not
   count as proof of server deletion.
 
-### Journal sync (real entries disabled)
+### Journal sync
 
-- `SyncPolicy.realDataEnabled` is false in Release. Only Debug launches with
-  `-syncPractice fake` connect a separate practice journal to an in-memory
-  transport ([owner choice A](https://github.com/changelog-app/changelog/issues/280#issuecomment-7751068927)).
-  That demo never sends entries to the network or widget snapshot. In a
-  configured build, Caregivers sends and receives entries only for the separate
-  membership practice journal, after log creation or the joining device's Add/Archive choice.
+- Real entries upload since 2026-12-24 ([#525](https://github.com/changelog-app/changelog/issues/525)), only from a device where
+  someone created a log, or joined one and chose Add or Archive. Off on every other device.
+  Only finished entries upload; a running timer stays on its phone. A phone from practice
+  sharing opens as not sharing: no practice enrollment carries over, no practice sample uploads.
+  Debug launches with `-syncPractice fake` connect a separate practice journal to an in-memory
+  transport ([owner choice A](https://github.com/changelog-app/changelog/issues/280#issuecomment-7751068927)),
+  never the network or the widget snapshot.
   The signed-in account and log scope uploads, callbacks and catch-up.
   Diagnostics contains counts, times and error codes, never entries or tokens.
   Siri uses the local journal only after the private mode store grants
   real access; it refuses an active demo, a transition, or an unreadable mode record.
-- [Real-journal QA](sync-rollout.md#real-journal-gate-524) uses isolated synthetic data.
-  Practice membership cannot start real sync. Require a completed receipt for
+- [Real-journal QA](sync-rollout.md#real-journal-checks-524) uses isolated synthetic data.
+  Upload requires a completed receipt for
   this account, log and enrollment. Keep pre-sharing removals in local history
-  and backups only. Sign-out clears checkpoints, not the receipt or exclusions.
+  and backups only. Sign-out clears checkpoints and the receipt, before the account goes; exclusions stay.
+  Someone else can use the phone in between: anything new needs a new Add or Archive answer
+  before upload ([sync design §5](sync-design.md#5-deletion-semantics)).
+- Add and Create can upload entries, notes included, that other people logged in an earlier shared log.
+  Members of the new log can then read them. The screen says that this can happen first.
+- `events.by` = claimed author, `created_by` = verified uploader. A member can upload an
+  entry under an ID nobody in the log has now, never under another current member's. The app shows
+  no name for an unknown ID. `log_roster` gives members' join IDs to active members; their
+  entries carry them already.
 - A locked phone can read its enrollment and device binding after
   the first unlock. Both are excluded from backup. The binding stores IDs,
-  not the APNs token. The separate practice snapshot binds its dates and pending-upload
-  flag to the enrolled account, log and join. A different enrollment cannot reuse it.
+  not the APNs token. `shared.json` in the App Group binds the last server times to the
+  account, log and join. A different enrollment cannot reuse it. Exit, sign-out and erase delete it.
   The extension stages its APNs token in a protected App Group file excluded from backups.
   Sign-out removes the device before clearing the session. Membership removal cascades to devices.
   During explicit local recovery from an unconfirmed account deletion, the old session may be gone.
@@ -195,10 +204,10 @@ proof of enforcement.
 - No timer is pushed to other devices since 2026-12-24: Apple gets no session,
   caregiver or channel identifiers from new entries. Someone looking at the Lock
   Screen or Dynamic Island of the device that runs the timer may see elapsed time
-  and the kind from the local timer cache. Builds through 2489 still upload activity
-  tokens for enrolled nursing sessions; nothing is sent to them.
+  and the kind from the local timer cache. Later builds upload no Live Activity tokens;
+  builds through 2489 still do, and nothing is sent to them.
 - `widget-summary` accepts a device secret instead of a user JWT. A copied
-  key can read the last feed, last diaper, nursing start and summary update
+  key can read the last feed, last diaper, nursing start and last change
   times for one active membership. It cannot read or write journal entries.
   Keep the random 32-byte key in shared Keychain storage; register only its
   SHA-256 digest. Check membership on each read. Deleting the device revokes
@@ -218,9 +227,20 @@ proof of enforcement.
   entries already on a phone. Deleting the shared log also leaves those copies.
   Owner Off stops all devices and expires unused invites. The server retains the
   log and events until the owner deletes that log or their account. Only the
-  owner can list and delete ended logs in the selected scope. A failed request alone never
+  owner can list and delete ended logs and leftover practice logs; an active shared log is never listed. A failed request alone never
   proves access ended. Recheck membership under the same account before clearing it.
-  Erase this iPhone affects only this phone, not earlier backups or exports.
+- Erase this iPhone leaves earlier backups and exports intact. Unlike sign-out,
+  [device erase](sync-design.md#erase-this-iphone) proceeds without confirmed
+  device removal. Block late registration, refresh and widget writes. Verify no
+  local session, key, binding, staged token or removal ID remains. A push or
+  widget reload cannot restore the journal. A copied widget key may still work
+  until server revocation.
+- [#652 choice A](https://github.com/changelog-app/changelog/issues/652#issuecomment-8012375052):
+  the erase warning covers legacy push-to-start delivery. An earlier push can
+  show elapsed time before the app runs. Signed-out wake ends unmatched timers,
+  but iOS may never wake the app. [Current delivery](sync-design.md#92-planning-per-event)
+  sends no remote starts, even for retained tokens. Check on two phones with
+  the erased app terminated. The simulator cannot prove APNs delivery.
 
 ## Credentials and admission
 

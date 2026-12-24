@@ -4,7 +4,8 @@
     "QuickLogScreenshotTests/testSharingStatusLight",
     "QuickLogScreenshotTests/testSharingStatusDark",
     "QuickLogScreenshotTests/testRealJournalSharingLight",
-    "QuickLogScreenshotTests/testRealJournalSharingDark"
+    "QuickLogScreenshotTests/testRealJournalSharingDark",
+    "QuickLogScreenshotTests/testRealJournalSharingAX5Light"
   ],
   "paths": [
     "App/CaregiverCamera.swift",
@@ -18,7 +19,6 @@
     "App/CaregiversScreen+Exit.swift",
     "App/CaregiversScreen+Invite.swift",
     "App/CaregiversScreen.swift",
-    "App/PracticeJournalPage.swift",
     "App/PracticeLiveSync.swift",
     "App/SettingsSyncSetup.swift",
     "App/SettingsView+Sharing.swift",
@@ -29,7 +29,6 @@
   "light": [
     "caregiver-real-light-choice",
     "caregiver-real-light-waiting",
-    "caregiver-real-light-local-only",
     "caregiver-real-light-offline",
     "caregiver-real-light-failed",
     "caregiver-real-light-create",
@@ -59,8 +58,6 @@
     "caregiver-light-resume",
     "caregiver-light-partner-members",
     "caregiver-light-ended",
-    "caregiver-light-practice-link",
-    "caregiver-light-practice-journal",
     "caregiver-status-light-alone",
     "caregiver-status-light-synced",
     "caregiver-status-light-waiting",
@@ -72,10 +69,14 @@
     "settings-status-light-offline",
     "settings-status-light-failed"
   ],
+  "ax": [
+    "caregiver-real-ax-waiting",
+    "caregiver-real-ax-offline",
+    "caregiver-real-ax-failed"
+  ],
   "dark": [
     "caregiver-real-dark-choice",
     "caregiver-real-dark-waiting",
-    "caregiver-real-dark-local-only",
     "caregiver-real-dark-offline",
     "caregiver-real-dark-failed",
     "caregiver-real-dark-create",
@@ -105,8 +106,6 @@
     "caregiver-dark-resume",
     "caregiver-dark-partner-members",
     "caregiver-dark-ended",
-    "caregiver-dark-practice-link",
-    "caregiver-dark-practice-journal",
     "caregiver-status-dark-alone",
     "caregiver-status-dark-synced",
     "caregiver-status-dark-waiting",

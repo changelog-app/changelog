@@ -21,12 +21,12 @@ extension QATourTests {
   func sharingExits(at mode: Mode) {
     ownerExits(at: mode)
     switchOff(owner: false) {
-      joinPractice(at: mode)
+      joinLog(at: mode)
       XCTAssertTrue(element("caregiverJoined").waitForExistence(timeout: 10))
       press(app.navigationBars["Caregivers"].buttons.firstMatch)
     }
     exerciseDialog(.leave) {
-      self.joinPractice(at: mode)
+      self.joinLog(at: mode)
       XCTAssertTrue(self.element("caregiverJoined").waitForExistence(timeout: 10))
       XCTAssertFalse(self.app.buttons["caregiverDelete"].exists)
       XCTAssertFalse(self.app.buttons["caregiverRemove"].exists)
@@ -37,19 +37,31 @@ extension QATourTests {
 
     if mode == .light {
       step("caregiver-rejoin-choice", flow: "caregivers") {
+        // Asks again only because this iPhone has something the log lacks.
+        press(app.navigationBars["Caregivers"].buttons.firstMatch)
+        press(app.buttons["settingsDone"])
+        press(app.buttons["logDiaper"])
+        press(app.buttons["Wet"])
+        assertSaved("Wet diaper saved")
+        openCaregivers()
         press(app.buttons["caregiverJoin"])
         press(app.buttons["caregiverFakeScan"])
         press(app.buttons["caregiverSubmit"])
-        requireJoinChoice(count: 133)
+        let summary = element("caregiverSummary")
+        XCTAssertTrue(summary.waitForExistence(timeout: 10))
+        XCTAssertTrue(summary.label.hasPrefix("133 entries · Jan 3 to "), summary.label)
+        XCTAssertTrue(app.buttons["caregiverAdd"].exists)
+        XCTAssertTrue(app.buttons["caregiverArchive"].exists)
         XCTAssertFalse(element("caregiverJoined").exists)
       }
     }
     step("caregiver-peer-ended", flow: "caregivers") {
-      joinPractice(at: mode, extra: ["-qaMemberRemoved", "YES"])
+      joinLog(at: mode, extra: ["-qaMemberRemoved", "YES"])
       // Stay foregrounded: no refresh, new event or navigation may drive this transition.
       requireEnded()
     }
     erasePhone(at: mode)
+    unconfirmedErase(at: mode)
   }
 
   @MainActor
@@ -138,7 +150,7 @@ extension QATourTests {
   }
 
   @MainActor
-  private func joinPractice(at mode: Mode, extra: [String] = []) {
+  private func joinLog(at mode: Mode, extra: [String] = []) {
     launchCaregivers(mode, role: "join", extra: extra)
     openCaregivers()
     for id in ["caregiverJoin", "caregiverFakeScan", "caregiverSubmit", "caregiverAdd"] {
@@ -163,6 +175,41 @@ extension QATourTests {
 }
 
 extension QATourTests {
+  @MainActor
+  private func unconfirmedErase(at mode: Mode) {
+    let journal = UUID()
+    step("settings-erase-unconfirmed", flow: "settings") {
+      launchCaregivers(
+        mode, role: "owner", journal: journal, extra: ["--fake-account-erase-unconfirmed"])
+      press(app.buttons["logDiaper"])
+      press(app.buttons["Wet"])
+      assertSaved("Wet diaper saved")
+      openCaregivers()
+      press(app.buttons["caregiverCreate"])
+      press(app.buttons["caregiverSubmit"])
+      XCTAssertTrue(element("caregiverOwner").waitForExistence(timeout: 10))
+      press(app.navigationBars["Caregivers"].buttons.firstMatch)
+      XCTAssertTrue(app.navigationBars["Settings"].waitForExistence(timeout: 5))
+      revealSettingsErase()
+      press(app.buttons["erase-phone"])
+      press(confirmButton(.erase))
+      let warning = element("erase-phone-result")
+      XCTAssertTrue(warning.waitForExistence(timeout: 10))
+      let scroll = app.scrollViews["settingsScroll"]
+      for _ in 0..<4 where !warning.isHittable { scroll.swipeUp() }
+      XCTAssertTrue(warning.isHittable)
+      XCTAssertTrue(warning.label.contains("shared log, so a feed timer may still appear here."))
+      XCTAssertTrue(warning.label.contains("Your partner can leave the log"))
+      XCTAssertTrue(warning.label.hasSuffix("Ending sharing stops sync for everyone."))
+    }
+    step("settings-erase-unconfirmed-cleared", flow: "settings") {
+      launchCaregivers(mode, role: "owner", journal: journal, signedOut: true)
+      press(app.tabBars.buttons["Timeline"])
+      XCTAssertTrue(app.staticTexts["No entries yet."].waitForExistence(timeout: 10))
+      XCTAssertFalse(element("timelineRow").exists)
+    }
+  }
+
   @MainActor
   private func erasePhone(at mode: Mode) {
     let journal = UUID()
@@ -245,7 +292,9 @@ extension QATourTests {
   @MainActor
   private func confirmButton(_ dialog: ExitDialog) -> XCUIElement {
     guard dialog == .erase else { return app.alerts.buttons[dialog.confirm] }
-    let action = app.buttons["confirm-erase-phone"]
-    return action.waitForExistence(timeout: 1) ? action : app.sheets.buttons[dialog.confirm]
+    let buttons = app.sheets["Erase this iPhone?"].buttons
+    let action = buttons.matching(identifier: "confirm-erase-phone").firstMatch
+    return action.waitForExistence(timeout: 1)
+      ? action : buttons.matching(identifier: dialog.confirm).firstMatch
   }
 }

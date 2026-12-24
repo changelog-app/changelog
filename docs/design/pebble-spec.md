@@ -179,10 +179,9 @@ Rendering: monochrome, colored with `chipGlyph` inside chips and `logButtonGlyph
 ### Caregivers (Settings)
 
 The [sharing addendum](sharing-addendum.md) defines the approved redesign,
-including trial controls, membership status and non-deleting owner Off.
+including membership status and non-deleting owner Off.
 
-With real-data sync off, label the journal “Practice journal” and keep Today
-on the local journal. Show the invite as a QR with a text countdown. VoiceOver
+Show the invite as a QR with a text countdown. VoiceOver
 reads the time remaining, never the code. After expiry, offer “New code”.
 
 After scanning, require Sign in with Apple. Ask new members for a display name.

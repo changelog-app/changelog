@@ -25,7 +25,7 @@ extension CaregiverFlow {
   }
 
   private var cachedWidgetMember: CareWidgetFile.Member? {
-    guard !SyncPolicy.realDataEnabled, !accountChanged, record == nil,
+    guard !accountChanged, record == nil,
       let user = currentUser, disconnectingUser != user, unreadableWidgetUser != user,
       let scope = try? scope(), (try? scope.file.hasEnded()) == false,
       let cached = try? scope.file.read(), cached.completed || cached.wasOwner == true,

@@ -122,6 +122,26 @@ extension XCTestCase {
     _ = XCTWaiter.wait(for: [XCTestExpectation(description: "redraw")], timeout: 2)
   }
 
+  func homeWidgetPage(on springboard: XCUIApplication) throws -> String {
+    let pageControl = springboard.pageIndicators["Page control"]
+    XCTAssertTrue(pageControl.waitForExistence(timeout: 10))
+    return try XCTUnwrap(pageControl.value as? String)
+  }
+
+  func showHomeWidgetPage(_ page: String, on springboard: XCUIApplication) throws {
+    var current = try homeWidgetPage(on: springboard)
+    for _ in 0..<3 where current != page {
+      if current.compare(page, options: .numeric) == .orderedDescending {
+        springboard.swipeRight()
+      } else {
+        springboard.swipeLeft()
+      }
+      settle()
+      current = try homeWidgetPage(on: springboard)
+    }
+    XCTAssertEqual(current, page)
+  }
+
   func addHomeWidget(
     _ size: HomeSize, on springboard: XCUIApplication, quickLog: Bool = false
   ) throws {
