@@ -84,8 +84,8 @@ PR body: `Fixes #<task>` only (never the idea). Touch nothing outside
 
 ## Feedback
 
-Controller links owner comments in an `@copilot` PR comment, also after a
-factory pick (owner wins). Open each, render round N+1. Earlier rounds stay
+Controller relays owner comments as `@copilot` on the PR, also after a
+factory pick (owner wins). Render round N+1 from them. Earlier rounds stay
 until finalize. Unclear ask: make your best
 call, say so in `changes`. Bad `round.json` → controller names the check
 code (`bad_json`, `bad_keys`, `bad_round`, `bad_text`, `bad_variants`,
@@ -101,7 +101,4 @@ Request names round, variant and who picked (factory judge or owner). Then:
   screenshot and the build critic compares them.
 - Addendum: picks as contract, images of the approved set, short
   `## Rejected` list (one line per dropped variant or round, why).
-- Linked owner requests: settle each in the addendum, built or rejected with
-  why. One against the approved round wins, or post one more round (shown on
-  the idea again). Under Rejected only after he chose that.
 - Keep `Fixes #<task>`. Controller merges after CI and build critic.

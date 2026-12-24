@@ -45,12 +45,11 @@ SwiftUI previews need Mac minutes; HTML + headless Chrome runs on Linux.
   `looks good`, `lgtm`, `go` or `ship it`, plus the variant number when a
   round has several, or owner adds `design:approved` → receipt. Any other
   owner comment → feedback relay, also over a factory pick while the PR is
-  open (drops `design:approved`). Owner words never inferred. Receipt →
+  open (drops `design:approved`). Owner words never inferred. His approval
+  waits while his later request's round is drawn (#572). Receipt →
   `@copilot` finalize: keep the picked set, delete other rounds, addendum
-  with Rejected list, plus links to his requests after the shown round up
-  to his approval (#572 lost 7968520231). Edited approval: asks again.
-  Signed `Coordinator`: not his. Admission waits for the finalize request of
-  the newest receipt; a later round reopens approval.
+  with Rejected list. Admission waits for the finalize request of the
+  newest receipt.
 - Controller binds the design PR to its task with one bot comment, found via
   the task timeline's cross-reference (PR body is Copilot's; edits can't
   unbind). Admission holds design PRs

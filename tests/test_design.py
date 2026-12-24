@@ -320,7 +320,7 @@ class DesignTests(unittest.TestCase):
         self.assertNotIn(d.APPROVED, self.hub.labels(10))
         exact = self.hub.comment(10, "Approved 2.")
         self.assertEqual(self.reconcile(), [{"kind": "final", "pr": 12, "idea": 10, "round": 1, "variant": 2,
-                                             "source": f"c{exact['id']}", "notes": []}])
+                                             "source": f"c{exact['id']}"}])
         self.assertEqual(self.hub.labels(10), {d.APPROVED})
         self.assertTrue(self.hub.comments[10][-1]["body"].endswith(
             f"<!-- factory-design-approved:v1:10:1:2:c{exact['id']} -->"))
@@ -339,46 +339,17 @@ class DesignTests(unittest.TestCase):
                                                         "docs/design/mockups/next-feed/v2-light.png"])
         self.assertIn("- `docs/design/mockups/next-feed/v2-dark.png`", d.mockups_text(REPO, 10, True))
 
-    def test_owner_requests_before_the_approval_travel_with_the_finalize(self):
-        # #572 (coordinator 2026-12-24): "custom shortcut values" 7968520231 was relayed in 14 s, then `approved`
-        # 7968647949 finalized round 1 without it. #596: a request the shown round already answers is not pending.
-        self.hub.comment(10, "Warmer, please")
-        self.posted()
-        ask = self.hub.comment(10, "let people type custom shortcut values instead of a step")
+    def test_an_approval_waits_for_the_round_his_later_request_asked_for(self):
+        self.posted()  # #572: request 7968520231 was relayed, then `approved` 7968647949 finalized round 1 without it.
+        ask, early = self.hub.comment(10, "Custom values"), self.hub.comment(10, "approved 2")
+        self.assertEqual([a["kind"] for a in self.reconcile()], ["feedback"])  # Same batch: relayed, no receipt.
         self.hub.comment(12, f"@copilot ...\n\n<!-- factory-design-feedback:v1:10:{ask['id']} -->", user=OWNER)
-        typo = self.hub.comment(10, "and > 3 of them")
-        typo["updated_at"] = "2026-12-21T12:00:00Z"  # His own fix: still a request.
-        self.hub.comment(10, "Coordinator: replanning, not dropping.")
-        self.hub.comment(10, "> let people type custom values")  # A quote alone asks nothing.
-        exact = self.hub.comment(10, "approved 2")
-        self.hub.comment(10, "Also make it blue")  # After his approval: not part of it.
-        final = {"kind": "final", "pr": 12, "idea": 10, "round": 1, "variant": 2, "source": f"c{exact['id']}",
-                 "notes": [ask["id"], typo["id"]]}
-        self.assertEqual(self.reconcile() + self.reconcile(), [final, final])  # Retry: bounded by him, not the receipt.
-
-    def test_an_edited_approval_asks_for_a_new_one_and_a_round_after_approval_reopens_it(self):
-        self.posted()
-        edited = self.hub.comment(10, "approved 2")
-        edited["updated_at"] = "2026-12-21T12:00:00Z"
-        self.assertEqual(self.reconcile() + self.reconcile(), [])  # Asked once:
-        self.assertEqual(sum(f"note:v1:{edited['id']} -->" in c["body"] for c in self.hub.comments[10]), 1)
-        self.hub.comment(10, "approved 2")
-        self.reconcile()
-        self.hub.add_round(12, 2, manifest(k=2, variants=1))  # Finalize answered a request with one more round.
-        self.reconcile()
-        self.assertEqual(sum("factory-design-round:v1" in c["body"] for c in self.hub.comments[10]), 2)
-        self.assertNotIn(d.APPROVED, self.hub.labels(10))
-
-    def test_every_request_is_carried_and_a_coordinator_note_leaves_the_judge_to_pick(self):
-        self.posted()
-        ids = [self.hub.comment(10, f"Change {i}")["id"] for i in range(11)]
-        self.assertEqual(self.reconcile(), [{"kind": "feedback", "pr": 12, "idea": 10, "round": 1, "comments": ids}])
-        self.setUp()
-        self.posted()
-        self.hub.comment(10, "Coordinator: replanning, not dropping.")
-        mine = self.pick()
-        self.assertEqual(self.reconcile(), [{"kind": "final", "pr": 12, "idea": 10, "round": 1, "variant": 2,
-                                             "source": f"j{mine['id']}", "notes": []}])
+        self.hub.issues[10]["labels"].append({"name": d.APPROVED})
+        self.hub.timelines[10] = [{"id": 77, "event": "labeled", "label": {"name": d.APPROVED}, "actor": OWNER, "created_at": "2026-12-21T11:00:00Z"}]
+        self.assertEqual(self.reconcile() + self.reconcile(), [])  # Relayed: waits; the label comes off.
+        self.assertEqual((sum("v1:w" in c["body"] for c in self.hub.comments[10]), d.APPROVED in self.hub.labels(10)), (2, False))
+        with patch.object(d, "now", lambda: d.stamp("2026-12-21T12:00:00Z")):  # Redraw never came: his approval counts.
+            self.assertEqual(self.reconcile()[0]["source"], f"c{early['id']}")
 
     def test_owner_label_approves_a_single_variant_round(self):
         found = self.posted(variants=1, k=2)  # Later rounds may refine one variant.
@@ -389,7 +360,7 @@ class DesignTests(unittest.TestCase):
         self.hub.timelines[10][0]["actor"] = OWNER
         self.assertGreater(self.hub.timelines[10][0]["created_at"], found["created_at"])
         self.assertEqual(self.reconcile(), [{"kind": "final", "pr": 12, "idea": 10, "round": 2, "variant": 1,
-                                             "source": "l77", "notes": []}])
+                                             "source": "l77"}])
 
     def pick(self, variant=2, owner="no", why="Variant 2 keeps the flat bands and the centered timer.", sha=SHA):
         footer = "\n\n> Generated by Factory Review\n\n<!-- gh-aw-agentic-workflow: Factory Review -->\n"
@@ -400,7 +371,7 @@ class DesignTests(unittest.TestCase):
         self.posted()
         mine = self.pick()
         self.assertEqual(self.reconcile(), [{"kind": "final", "pr": 12, "idea": 10, "round": 1, "variant": 2,
-                                             "source": f"j{mine['id']}", "notes": []}])
+                                             "source": f"j{mine['id']}"}])
         self.assertEqual(self.hub.labels(10), {d.APPROVED})
         receipt = self.hub.comments[10][-1]["body"]
         self.assertTrue(receipt.startswith("Factory pick: round 1, variant 2. Variant 2 keeps the flat bands"))
@@ -421,6 +392,8 @@ class DesignTests(unittest.TestCase):
         self.hub.pulls[12]["head"]["sha"] = "d" * 40
         self.reconcile()
         self.assertTrue(any(c["body"] == d.JUDGE.format("d" * 40) for c in self.hub.comments[12]))
+        exact = self.hub.comment(10, "approved")  # Round 2 answered his request (#596, #569): it counts.
+        self.assertEqual(self.reconcile()[0]["source"], f"c{exact['id']}")
 
     def test_owner_pick_over_a_factory_pick_gets_its_own_finalize_request(self):
         self.posted()
@@ -429,7 +402,7 @@ class DesignTests(unittest.TestCase):
         self.hub.comment(12, f"@copilot ...\n\n<!-- factory-design-final:v1:10:1:2:j{mine['id']} -->", user=OWNER)
         exact = self.hub.comment(10, "approved 3")
         self.assertEqual(self.reconcile(), [{"kind": "final", "pr": 12, "idea": 10, "round": 1, "variant": 3,
-                                             "source": f"c{exact['id']}", "notes": []}])
+                                             "source": f"c{exact['id']}"}])
         self.assertEqual(d.approval(self.hub.comments[10], 10), (1, 3, f"c{exact['id']}"))
 
         def read(path, pages=False):
@@ -502,11 +475,6 @@ class DesignTests(unittest.TestCase):
         exact = self.hub.comment(10, "approved 1")
         self.reconcile()
         self.assertEqual(d.gate(read, pull), "design_open")  # Approved, finalize not yet requested.
-        mark = f"<!-- factory-design-final:v1:10:1:1:c{exact['id']} -->"
-        self.hub.comment(12, f"> {mark} quoted", user=OWNER)  # Only our unedited relay ending in the marker counts.
-        self.hub.comment(12, f"Not a relay\n\n{mark}", user=OWNER)
-        self.hub.comment(12, f"@copilot ...\n\n{mark}", user=OWNER)["updated_at"] = "2026-12-21T12:00:00Z"
-        self.assertEqual(d.gate(read, pull), "design_open")
         self.hub.comment(12, f"@copilot ...\n\n<!-- factory-design-final:v1:10:1:1:c{exact['id']} -->", user=OWNER)
         self.assertIsNone(d.gate(read, pull))
         self.hub.files[12].append({"filename": "App/TodayView.swift", "status": "modified"})
@@ -677,17 +645,14 @@ class RelayTests(unittest.TestCase):
         self.assertIn("failed", self.relay([{"kind": "assign", "issue": 11, "idea": 10, "model": "gpt-6.3-astra"}])[0])
         self.assertEqual(self.posts, [])
 
-    def test_feedback_links_only_verified_owner_comments_once(self):
-        many = [self.hub.comment(10, f"Make {i} more\r@someone <!-- x -->") for i in range(11)]
-        mine = many[-1]
-        action = {"kind": "feedback", "pr": 12, "idea": 10, "round": 1, "comments": [c["id"] for c in many]}
+    def test_feedback_quotes_only_verified_owner_comments_once(self):
+        mine = self.hub.comment(10, "Make three more\nwith a blue gradient")
+        action = {"kind": "feedback", "pr": 12, "idea": 10, "round": 1, "comments": [mine["id"]]}
         self.assertEqual(self.relay([action])[0], None)
         [(path, body)] = self.posts
         self.assertEqual(path, "issues/12/comments")
         self.assertTrue(body["body"].startswith("@copilot The owner replied to design round 1 on #10"))
-        for c in many:  # Links, not text: he can fix a typo, and nothing of his is copied or cut.
-            self.assertIn(f"https://github.com/{REPO}/issues/10#issuecomment-{c['id']}\n", body["body"])
-        self.assertNotIn("@someone", body["body"])
+        self.assertIn("> Make three more\n> with a blue gradient\n", body["body"])
         self.assertTrue(body["body"].endswith(f"<!-- factory-design-feedback:v1:10:{mine['id']} -->"))
         self.hub.comment(12, body["body"], user=OWNER)
         self.posts.clear()
@@ -698,19 +663,13 @@ class RelayTests(unittest.TestCase):
 
     def test_finalize_needs_the_controller_receipt_and_the_approved_label(self):
         exact = self.hub.comment(10, "approved 2")
-        ask, theirs = self.hub.comment(10, "Custom values, not a step"), self.hub.comment(10, "Mine too", user=OTHER)
-        action = {"kind": "final", "pr": 12, "idea": 10, "round": 1, "variant": 2, "source": f"c{exact['id']}",
-                  "notes": [ask["id"]]}
+        action = {"kind": "final", "pr": 12, "idea": 10, "round": 1, "variant": 2, "source": f"c{exact['id']}"}
         self.assertIn("failed", self.relay([action])[0])
         self.hub.issues[10]["labels"] = [{"name": d.APPROVED}]
         self.hub.comment(10, f"Approved.\n\n<!-- factory-design-approved:v1:10:1:2:c{exact['id']} -->", user=BOT)
-        self.assertIn("failed", self.relay([action | {"notes": [theirs["id"]]}])[0])
         self.assertEqual(self.relay([action])[0], None)
         [(_, body)] = self.posts
         self.assertIn("approved design round 1, variant 2", body["body"])
-        self.assertIn("rejected with a reason", body["body"])
-        self.assertIn(f"https://github.com/{REPO}/issues/10#issuecomment-{ask['id']}\n", body["body"])
-        self.assertNotIn("Custom values", body["body"])
         self.assertIn("`Fixes #11` as the only closing line", body["body"])
         self.assertTrue(body["body"].endswith(f"<!-- factory-design-final:v1:10:1:2:c{exact['id']} -->"))
 
@@ -720,7 +679,7 @@ class RelayTests(unittest.TestCase):
         self.hub.issues[10]["labels"] = [{"name": d.APPROVED}]
         for c in (fake, real):
             self.hub.comment(10, f"Factory pick.\n\n<!-- factory-design-approved:v1:10:1:2:j{c['id']} -->", user=BOT)
-        action = {"kind": "final", "pr": 12, "idea": 10, "round": 1, "variant": 2, "notes": []}
+        action = {"kind": "final", "pr": 12, "idea": 10, "round": 1, "variant": 2}
         self.assertIn("failed", self.relay([action | {"source": f"j{fake['id']}"}])[0])
         self.assertEqual(self.posts, [])
         self.assertEqual(self.relay([action | {"source": f"j{real['id']}"}])[0], None)
