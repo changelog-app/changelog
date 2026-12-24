@@ -447,7 +447,8 @@ def finish(repo, idea, pr, k, variant, source, actions, why=None):
 
 def pick(c, sha):
     """(comment id, variant, owner call, why) for a well-formed factory judge pick on round head `sha`, else None."""
-    m = bot(c) and immutable(c) and PICK.match(c.get("body") or "")
+    # The judge may copy the fence around the format it was shown (#656: a good pick was thrown away).
+    m = bot(c) and immutable(c) and PICK.match(re.sub(r"\A```(?:text)?\n(.*?)\n```", r"\1", c.get("body") or "", flags=re.S))
     if not m or m[1] != sha:
         return None
     why = " ".join(re.sub(r"[`*_]", "", m[4]).split())

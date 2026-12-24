@@ -45,6 +45,9 @@ tools:
   cli-proxy: false
 safe-outputs:
   threat-detection:
+    # A flagged plan is never posted. In warn mode gh-aw posts it and skips `route`, so nothing cleaned it up (#690).
+    # No plan → recovery spends a retry after 30 min, then `factory:plan-failed` with a note.
+    continue-on-error: false
     model: gpt-6.3-astra
   report-failed-jobs: false
   report-failure-as-issue: false
