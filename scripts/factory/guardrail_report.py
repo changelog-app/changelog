@@ -337,7 +337,7 @@ def rerun_main(request, now=None):
 
 
 def red_history(request, pr, repo, now=None, log=None):
-    """Return (red rounds, starved run to re-run, starved-out run, held, attempt starts). Runner-starved and infra
+    """Return (red rounds, starved run to re-run, starved-out run, held, red starts). Runner-starved and infra
     attempts never count as red; held = (kind, why, run) when the live head's newest attempt is infra or a first-attempt
     flake."""
     # One branch page, newest runs first. Look behind reruns only until two rounds are proven.
@@ -352,15 +352,18 @@ def red_history(request, pr, repo, now=None, log=None):
             cache.append(red_main_ideas(request))
         return cache[0]
 
+    def redden(run):  # Starts keyed by run and attempt: two runs on one head never overwrite (Astra on #668).
+        red.add((run["head_sha"], str(run["run_attempt"])))
+        starts[(run["id"], run["run_attempt"])] = (run["head_sha"], str(run["run_attempt"]), run.get("run_started_at"))
+
     def observe(run):
-        starts[(run["head_sha"], str(run["run_attempt"]))] = run.get("run_started_at")
         if (run["status"] == "completed" and run["conclusion"] == "cancelled"
                 and _time(run["updated_at"]) - _time(run["run_started_at"]) >= timedelta(minutes=29)
                 and timed_out(request, run)):
             if why := infra(request, run, log):
                 held[(run["id"], run["run_attempt"])] = ("infra", why)
             else:
-                red.add((run["head_sha"], str(run["run_attempt"])))
+                redden(run)
             return
         if run["status"] != "completed" or run["conclusion"] not in {"failure", "timed_out", "action_required"}:
             return
@@ -373,7 +376,7 @@ def red_history(request, pr, repo, now=None, log=None):
         elif why := shared(request, run, ideas):
             held[(run["id"], run["run_attempt"])] = ("shared", why)
         else:
-            red.add((run["head_sha"], str(run["run_attempt"])))
+            redden(run)
 
     for run in runs:
         if (run["event"] != "pull_request" or run["path"] != CI or run["head_branch"] != branch or
@@ -568,8 +571,9 @@ def reconcile_red(request, pr, repo, allowed, log=None):
         # #602 (coordinator 2026-12-24): parked 03:10Z, diagnosis asked 03:12Z, then an attempt started before the
         # park finished red 03:14Z and stalled it 04:22Z: one failure, two stops. Its start, not its finish, counts.
         parks = [_time(c["created_at"]) for c in owned if (m := REPAIR_PARK.fullmatch(c["body"])) and m[1] == head]
-        tried = max((_time(s) for k in keys if k[0] == head and (s := starts.get(k))), default=None)
-        if parks and head == ask[0] and ask[1] > max(parks) and tried and tried < max(parks):
+        tried = [s for sha, attempt, s in starts.values() if sha == head and (sha, attempt) in red]
+        if (parks and head == ask[0] and ask[1] > max(parks) and tried
+                and all(s and _time(s) < max(parks) for s in tried)):  # Every red run on this head, provably.
             return
         if conflicted():
             return

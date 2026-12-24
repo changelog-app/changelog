@@ -883,7 +883,11 @@ class StopTests(unittest.TestCase):
         for case in ({"runs": (red | {"run_attempt": 2, "run_started_at": "2026-12-23T03:20:00Z"}, older)},  # New try.
                      {"existing": (*rounds, park | {"updated_at": "2026-12-23T03:11:00Z"}, asked)},  # Edited park.
                      {"existing": (*rounds, bot(park["body"].replace(HEAD, "d" * 40), park["created_at"]), asked)},
-                     {"existing": (*rounds, bot(asked["body"], "2026-12-23T03:00:00Z"), park)}):  # Asked first.
+                     {"existing": (*rounds, bot(asked["body"], "2026-12-23T03:00:00Z"), park)},  # Asked first.
+                     # Astra on #668: a second red run after the park, or an older green run read after it.
+                     {"runs": (red | {"id": 6, "run_started_at": "2026-12-23T03:20:00Z"}, red, older)},
+                     {"runs": (red | {"id": 6, "run_started_at": "2026-12-23T03:20:00Z"},
+                               red | {"conclusion": "success"}, older)}):
             with self.subTest(case):
                 self.assertTrue(stalls(**case))
         self.existing = ()

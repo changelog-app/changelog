@@ -387,32 +387,45 @@ class FollowupOriginTests(unittest.TestCase):
     """Coordinator 2026-12-24: the original closes once its newest follow-up completed; any doubt leaves it open."""
 
     def test_original_closes_after_its_newest_follow_up_completed(self):
-        when, head = "2026-12-24T10:00:00Z", "h" * 40
+        when, head = "2026-12-24T10:00:00Z", "e" * 40
         def idea(n, source, pr, state="open", reason=None):
             return {"number": n, "user": APP, "title": c.followup_title(source, pr), "body": c.followup_body(source, pr),
                     "labels": [{"name": c.FOLLOWUP_LABEL}], "state": state, "state_reason": reason, "closed_at": when}
-        def run(ideas, origin=524, labels=(), reopened=None, verdict="complete", state="open"):
+        def review(status, nits=""):
+            return {"user": {"id": 41898282}, "created_at": "t", "updated_at": "t", "body": (
+                f"Factory review (v1) {head}\n\nVerdict: clean\n\n{nits}Delivery:\n\n- #649: {status}\n")}
+        def run(ideas, origin=524, labels=(), reopened=None, verdict="complete", state="open", reviews=None,
+                timelines=None, pulls=(), reread=None):
             writes, notes = [], []
             def api(path, **_):
-                if "factory%3Ahalt" in path or "/pulls?" in path:
+                if "factory%3Ahalt" in path or "/labels?" in path:
                     return []
+                if "/pulls?" in path:
+                    per, page = int(path.split("per_page=")[1].split("&")[0]), int((path.split("&page=")[1:] or [1])[0])
+                    return list(pulls)[(page - 1) * per:page * per]
                 if "issues?creator=" in path:
                     return ideas
                 if path.endswith(f"/issues/{origin}"):
                     return {"state": state, "labels": [{"name": n} for n in labels]}
                 if path.endswith(f"/issues/{origin}/timeline?per_page=100"):
                     return [{"event": "reopened", "created_at": reopened}] if reopened else []
+                for n, events in (timelines or {}).items():
+                    if path.endswith(f"/issues/{n}/timeline?per_page=100"):
+                        return events
                 if "/timeline?" in path:
                     return [{"event": "closed", "commit_id": "m" * 40, "created_at": when}]
                 if path.endswith("/commits/" + "m" * 40 + "/pulls"):
                     return [{"number": 659, "merged_at": when, "head": {"sha": head}}]
                 if path.endswith("/issues/659/comments?per_page=100"):
-                    done = ideas[-1]["number"]
-                    return [{"user": {"id": 41898282}, "created_at": "t", "updated_at": "t",
-                             "body": f"Factory review (v1) {head}\n\nDelivery:\n\n- #{done}: {verdict}\n"}]
+                    return reviews or [review(verdict).copy() | {"body": review(verdict)["body"].replace(
+                        "#649", f"#{ideas[-1]['number']}")}]
+                if any(path.endswith(f"/issues/{row['number']}") for row in ideas):
+                    row = next(row for row in ideas if path.endswith(f"/issues/{row['number']}"))
+                    return (reread or {}).get(row["number"], row)
                 raise AssertionError(path)
             with patch.object(a, "api", api), patch.object(a, "app_write", lambda *args: writes.append(args)), \
-                    patch.object(a, "write_json", lambda path, method, body: notes.append(path)):
+                    patch.object(a, "write_json", lambda path, method, body: notes.append(path)), \
+                    patch.object(a, "copilot_built", lambda root, pr: True):
                 self.assertEqual(a.followups(REPO), [])
             return writes
         closed = ("PATCH", f"repos/{REPO}/issues/524", {"state": "closed", "state_reason": "completed"})
@@ -423,7 +436,20 @@ class FollowupOriginTests(unittest.TestCase):
         for case in ({"ideas": [idea(644, 524, 612, "closed", "completed"), idea(649, 644, 645)]},  # Not the newest.
                      {"ideas": [chain[0], idea(649, 644, 645, "closed", "not_planned")]},  # Shelved.
                      {"ideas": chain, "reopened": "2026-12-24T11:00:00Z"}, {"ideas": chain, "labels": ["needs:test"]},
-                     {"ideas": chain, "verdict": "partial"}, {"ideas": chain, "state": "closed"}):  # Second run: done.
+                     {"ideas": chain, "verdict": "partial"}, {"ideas": chain, "state": "closed"},  # Second run: done.
+                     # Astra on #667: only admission's reading of the merged head's newest verdict counts.
+                     {"ideas": chain, "reviews": [review("partial", "Nits:\n- #649: complete\n\n")]},
+                     {"ideas": chain, "reviews": [review("complete"), review("partial")]},
+                     {"ideas": chain, "reviews": [review("complete"), {"user": {"id": 41898282}, "created_at": "t",
+                                                  "updated_at": "t", "body": f"<!-- factory-review-partial:v1:{head} -->"}]},
+                     # A person reopened spent #644; the original reopened the same second; a newer partial past the cap.
+                     {"ideas": chain, "timelines": {644: [{"event": "reopened", "created_at": "2026-12-24T09:00:00Z"}]}},
+                     {"ideas": chain, "reopened": when},
+                     *({"ideas": chain, "pulls": [{"number": 700 + i, "updated_at": "2026-12-24T12:00:00Z"} for i in range(n)]
+                       + [{"number": 670, "merged_at": "2026-12-24T11:00:00Z", "updated_at": "2026-12-24T11:00:00Z",
+                           "body": "- Part of #649"}]} for n in (29, 30)),  # Positions 30 and 31.
+                     # Reopened and closed by hand between the two reads: not the merge's close.
+                     {"ideas": chain, "reread": {649: chain[1] | {"closed_at": "2026-12-24T10:30:00Z"}}}):
             with self.subTest(case):
                 self.assertEqual(run(**case), [])
 

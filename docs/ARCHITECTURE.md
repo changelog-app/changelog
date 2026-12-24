@@ -644,8 +644,8 @@ Verified `Factory diagnosis (v1)` comment (sections take bullets with indented s
 sub-bullets and was deleted; a top-level `- unknown` fix stays rejected, #455) → repair links it in one owner
 `@copilot` round; that head gets no generic nudge. Red round on a later
 head, failed or malformed diagnosis, or none within 30 min → `factory:stalled` + PR
-notice, no @mention. Not when that head's red attempt started before its unedited repair park and the diagnosis was
-asked after the park: same failure, one stop (#602 2026-12-24). Conflicting head (`dirty`, <3 conflict nudges): no diagnosis or stall; conflict
+notice, no @mention. Not when every red run on that head (by run and attempt) started before its unedited repair park
+and the diagnosis was asked after the park: same failure, one stop (#602 2026-12-24). Conflicting head (`dirty`, <3 conflict nudges): no diagnosis or stall; conflict
 repair first, merge = new head (coordinator 2026-12-18; #409 stalled on stale red). Bot stall or repair park clears itself (+ one PR note) once the head is green on CI
 finished after the hold: newer green head or green re-run (coordinator 2026-12-18; #313, #366
 waited 8.7 h, 3.0 h for a hand). A bot stall also clears at once on a head the factory never judged red (no
@@ -708,7 +708,8 @@ Owner 2026-12-22: #147 Factory status retired (closed; he didn't use it). No sta
 [#84](https://github.com/changelog-app/changelog/issues/84) is the bot log (`watchdog.LOG`): drill
 stages, daily nightly/QA/flakes lines, Agent QA judge summaries, main-run re-run notices and the weekly digest
 (PRs stopped after two red CI rounds, merged guardrail changes, ruleset drift, token expiry date). Mac-min per PR:
-the board (`flow.mac_minutes`), one count per physical runner interval (a re-run's copied passed job counts once).
+the board (`flow.mac_minutes`): within a run, a re-run's copied passed job counts once and shows no wait; other runs and
+no-runner attempts all count.
 Nothing there needs the owner; lines code reads back (drill, flakes,
 dedupe markers) live there too. Token renewal is its own owner ask: one bot issue labeled `needs:decision`, 14 days
 before `FACTORY_ASSIGNMENT_TOKEN_EXPIRES_ON`. Retro files no proposals. Compare agent docs and README status with

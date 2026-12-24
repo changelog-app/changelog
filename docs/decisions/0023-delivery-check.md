@@ -38,9 +38,12 @@ the closing line it generates. Assignment never reassigns an idea (ADR 0013), so
   review as data; missing or cut parts are named (#643, #644). `Part of` a
   follow-up continues the original idea under its cap; the spent follow-up
   closes (#645 on #644, #524). The original closes, with a note, once its
-  newest follow-up closed completed by a merge whose merged head's review says
-  `complete`; another open follow-up, a hold, `needs:test`, a device check or
-  a later reopen leaves it open (#649 → #524, #643 → #596).
+  newest follow-up closed completed by a merge whose merged head reads
+  `complete` the way admission reads it (newest verdict, Delivery, no partial
+  marker); another open follow-up (a spent one only if never reopened), a
+  merged `Part of` without its own follow-up, a hold, `needs:test`, a device
+  check or a reopen at or after that close leaves it open (#649 → #524,
+  #643 → #596).
 
 ## Consequences
 Ideas close on evidence, not prose. Every new head costs one critic run before it
