@@ -62,8 +62,10 @@
     func change(
       _ journal: Journal, _ entry: UUID, to value: Entry?, by author: UUID
     ) async throws {
+      let seen = try await Timeline.observedIDs(for: entry, in: journal.load())
       try await journal.append(
-        .correction(of: entry, to: value, seeing: journal.load(), by: author))
+        CareEvent(
+          kind: .correction(entryID: entry, replacement: value, observed: seen), by: author))
     }
 
     /// What a new phone gets from this journal's backup.
@@ -319,40 +321,56 @@
       }
     }
 
-    /// A correction lists what its author had seen, and one line holds about 90 IDs.
-    @Test func veryLongFeedStaysEditableAndUploads() async throws {
-      try await withJournalFile { url in
-        try await withJournalFile { otherURL in
-          let (phone, other) = (Journal(url: url), Journal(url: otherURL))
-          let live = try await share(phone, as: mine)
-          let peer = try await share(other, as: partner)
-          let start = event(0, .nursingStart(side: .left), by: mine)
-          let turns = (1...150).map {
-            event(
-              Double($0) / 100,
-              .nursingSwitch(startID: start.id, side: $0 % 2 == 0 ? .left : .right), by: mine)
-          }
-          let stop = event(5, .nursingStop(startID: start.id), by: mine)
-          let undo = event(6, .stopUndone(stopID: stop.id), by: mine)
-          for event in [start] + turns + [stop] { try await phone.append(event) }
-          for session in [live, peer] { try await session.synchronize() }
-          try await phone.append(undo)
-          let shorter = Entry.nursing(start: began, end: began + 120, side: .left)
-          try await change(other, start.id, to: shorter, by: partner)
-          for session in [peer, live] { try await session.synchronize() }
-          #expect(try await running(phone).map(\.id) == [start.id])
-          try await phone.append(event(9, .nursingStop(startID: start.id), by: mine))
-          for session in [live, peer] { try await session.synchronize() }
-          for journal in [phone, other] {
-            let timeline = try await Timeline(events: journal.load())
-            #expect(timeline.session(start.id)?.end == began + 540)
-            #expect(timeline.nursingSwitches(for: start.id).count == 150)
-          }
-          try await change(other, start.id, to: nil, by: partner)
-          for session in [peer, live] { try await session.synchronize() }
-          #expect(try await Timeline(events: phone.load()).entries.isEmpty)
-          #expect(await store.rows.allSatisfy { $0.line.utf8.count <= 4096 })
+    /// A correction lists what its author had seen, and one line holds about 90 IDs. Beyond that an
+    /// edit is refused, and a partner's change waits. Nothing else does.
+    @Test func veryLongFeedHoldsUpNothingElse() async throws {
+      try await finishedFeed { phone, live, other, peer, short, _ in
+        let start = event(20, .nursingStart(side: .left), by: mine)
+        let turns = (1...120).map {
+          event(
+            20 + Double($0) / 100,
+            .nursingSwitch(startID: start.id, side: $0 % 2 == 0 ? .left : .right), by: mine)
         }
+        let stop = event(25, .nursingStop(startID: start.id), by: mine)
+        for event in [start] + turns + [stop] { try await phone.append(event) }
+        for session in [live, peer] { try await session.synchronize() }
+
+        let bytes = try Data(contentsOf: await other.url)
+        for value in [nil, Entry.nursing(start: start.date, end: stop.date, side: .right)] {
+          await #expect(throws: JournalError.lineTooLong) {
+            try await change(other, start.id, to: value, by: partner)
+          }
+        }
+        #expect(try Data(contentsOf: await other.url) == bytes)
+
+        // Running again on both. The partner stops theirs first.
+        try await phone.append(event(26, .stopUndone(stopID: stop.id), by: mine))
+        for event in [
+          event(27, .stopUndone(stopID: stop.id), by: partner),
+          event(28, .nursingStop(startID: start.id), by: partner),
+          event(29, .diaper(.wet), by: partner),
+        ] { try await other.append(event) }
+        try await change(other, short, to: nil, by: partner)
+        let bottle = event(30, .bottle(amount: nil), by: mine)
+        try await phone.append(bottle)
+        for session in [peer, live, peer] {
+          #expect(try await session.synchronize().aggregate == .synced)
+        }
+        #expect(try await running(phone).map(\.id) == [start.id])
+        #expect(try await live.diagnostics().heldCount == 2)
+        let shown = try await Timeline(events: phone.load()).entries
+        #expect(shown.contains { $0.value == .diaper(date: began + 1740, kind: .wet) })
+        #expect(!shown.contains { $0.id == short })
+        #expect(try await other.load().contains { $0.id == bottle.id })
+
+        // Once it stops here, what waited arrives and both phones agree.
+        try await phone.append(event(32, .nursingStop(startID: start.id), by: mine))
+        for session in [live, peer] { try await session.synchronize() }
+        #expect(try await live.diagnostics().heldCount == 0)
+        #expect(try await running(phone).isEmpty)
+        #expect(
+          try await Timeline(events: phone.load()).session(start.id)?.end == began + 28 * 60)
+        try await expectSame([phone, other])
       }
     }
 

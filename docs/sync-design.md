@@ -174,12 +174,12 @@ Cases: `fixtures/sync/*.json` (`events` = v2 lines; `expect` = timeline,
     started 3:04 AM by Partner" with its own Stop. Never auto-stop or merge.
 - Corrections are snapshots plus what the editor had seen:
   - `observed` = IDs of that entry's raw events and corrections present on the
-    editor's phone. About 90 fit one line. Longer list (a feed with many side switches): empty,
-    which means every earlier stamp, on that phone the same events. So every entry can be edited,
-    deleted and uploaded.
+    editor's phone. About 90 fit one line. An entry with more events can't be edited or deleted:
+    the save fails, nothing changes. Never write an empty or shortened list instead: a partner's
+    event with an earlier stamp can still arrive, and would count as seen.
   - Correction X supersedes Y if Y ∈ X.observed. Concurrent corrections: higher
     HLC wins, tie by ID. Quarantined HLC can't win (`Timeline(events:now:)`).
-  - Corrections with empty `observed` (legacy, or too long) saw every earlier event of the entry by
+  - Legacy corrections (no `observed`) saw every earlier event of the entry by
     HLC order, so single-phone history keeps its old result.
   - Raw stops and switches not in the winning correction's `observed` apply only
     if its replacement is still open. A deleted entry stays deleted; a set end is
@@ -198,7 +198,8 @@ Cases: `fixtures/sync/*.json` (`events` = v2 lines; `expect` = timeline,
   An arriving entry that would (its stop conflicts, or an old start has none) waits in the
   checkpoint and in "Held events". Retried with every later read.
 - A timer running here wins over what arrives. Partner edited or stopped its earlier version:
-  the same atomic write reopens it with this phone's values. Partner deleted it: deletion
+  the same atomic write reopens it with this phone's values. Too many events for that correction
+  to fit: only that entry's arriving lines wait in the checkpoint until the timer stops here. Partner deleted it: deletion
   stays (choice A above); the timer goes on as a new entry with the original start, side
   and switches. Stop saves that one. New entry = new Live Activity: starts at once in the
   foreground, else when the app next opens.
