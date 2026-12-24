@@ -235,12 +235,11 @@ def followups(repo):
         devices = {int(c["issue"]) for c in json.loads(Path(".github/factory/device-checks.json").read_text())["checks"]}
     except FileNotFoundError:
         devices = set()
-    opened, partials = [], []
+    opened = []
     for pr in api(f"{root}/pulls?state=closed&base=main&sort=updated&direction=desc&per_page=30"):
         parts = sorted({int(m) for m in PART_LINE.findall(pr.get("body") or "")})
         if (pr.get("merged_at") or "") < FOLLOWUP_SINCE or not parts or not copilot_built(root, pr):
             continue
-        partials.append((pr["number"], parts))
         for number in sorted({origin(n) for n in parts}):
             spent = {n for n in parts if n != number and origin(n) == number}
             if (any(origin(k[0]) == number and k[1] == pr["number"] for k in known)
@@ -279,6 +278,17 @@ def followups(repo):
     newest = {origin(n): n for n in sorted(links)}
     rows = {row["number"]: row for row in rows}
     # Astra on #667: a merged partial without its own follow-up (past the cap, or skipped) leaves work unresolved.
+    # Every closed main PR back to FOLLOWUP_SINCE, newest update first (#670: one page missed position 31).
+    partials = []
+    for page in range(1, 11):
+        batch = api(f"{root}/pulls?state=closed&base=main&sort=updated&direction=desc&per_page=100&page={page}")
+        partials += [(pr["number"], parts) for pr in batch if (pr.get("merged_at") or "") >= FOLLOWUP_SINCE
+                     and (parts := sorted({int(m) for m in PART_LINE.findall(pr.get("body") or "")}))
+                     and copilot_built(root, pr)]
+        if len(batch) < 100 or (batch[-1].get("updated_at") or "") < FOLLOWUP_SINCE:
+            break
+    else:
+        return opened  # Not read back to FOLLOWUP_SINCE: no original closes.
     unresolved = {origin(n) for p, parts in partials for n in parts
                   if not any(origin(k[0]) == origin(n) and k[1] == p for k in known)}
     def reopened(n, since=""):
@@ -294,7 +304,8 @@ def followups(repo):
             continue
         idea, again = api(f"{root}/issues/{number}"), api(f"{root}/issues/{last}")  # Read right before closing.
         if (idea.get("state") != "open" or "pull_request" in idea or {l["name"] for l in idea["labels"]} & ORIGIN_HOLDS
-                or (again.get("state"), again.get("state_reason")) != ("closed", "completed")
+                or (again.get("state"), again.get("state_reason"), again.get("closed_at"))
+                != ("closed", "completed", done["closed_at"])
                 or reopened(number, done["closed_at"])):
             continue
         # Close first: a closed original is never read again, so the note needs no marker.

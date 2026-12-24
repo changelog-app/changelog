@@ -395,13 +395,14 @@ class FollowupOriginTests(unittest.TestCase):
             return {"user": {"id": 41898282}, "created_at": "t", "updated_at": "t", "body": (
                 f"Factory review (v1) {head}\n\nVerdict: clean\n\n{nits}Delivery:\n\n- #649: {status}\n")}
         def run(ideas, origin=524, labels=(), reopened=None, verdict="complete", state="open", reviews=None,
-                timelines=None, pulls=()):
+                timelines=None, pulls=(), reread=None):
             writes, notes = [], []
             def api(path, **_):
                 if "factory%3Ahalt" in path or "/labels?" in path:
                     return []
                 if "/pulls?" in path:
-                    return list(pulls)
+                    per, page = int(path.split("per_page=")[1].split("&")[0]), int((path.split("&page=")[1:] or [1])[0])
+                    return list(pulls)[(page - 1) * per:page * per]
                 if "issues?creator=" in path:
                     return ideas
                 if path.endswith(f"/issues/{origin}"):
@@ -419,7 +420,8 @@ class FollowupOriginTests(unittest.TestCase):
                     return reviews or [review(verdict).copy() | {"body": review(verdict)["body"].replace(
                         "#649", f"#{ideas[-1]['number']}")}]
                 if any(path.endswith(f"/issues/{row['number']}") for row in ideas):
-                    return next(row for row in ideas if path.endswith(f"/issues/{row['number']}"))
+                    row = next(row for row in ideas if path.endswith(f"/issues/{row['number']}"))
+                    return (reread or {}).get(row["number"], row)
                 raise AssertionError(path)
             with patch.object(a, "api", api), patch.object(a, "app_write", lambda *args: writes.append(args)), \
                     patch.object(a, "write_json", lambda path, method, body: notes.append(path)), \
@@ -443,8 +445,11 @@ class FollowupOriginTests(unittest.TestCase):
                      # A person reopened spent #644; the original reopened the same second; a newer partial past the cap.
                      {"ideas": chain, "timelines": {644: [{"event": "reopened", "created_at": "2026-12-24T09:00:00Z"}]}},
                      {"ideas": chain, "reopened": when},
-                     {"ideas": chain, "pulls": [{"number": 670, "merged_at": "2026-12-24T11:00:00Z", "body": "- Part of #649",
-                                                 "user": {"id": 198982749}}]}):
+                     *({"ideas": chain, "pulls": [{"number": 700 + i, "updated_at": "2026-12-24T12:00:00Z"} for i in range(n)]
+                       + [{"number": 670, "merged_at": "2026-12-24T11:00:00Z", "updated_at": "2026-12-24T11:00:00Z",
+                           "body": "- Part of #649"}]} for n in (29, 30)),  # Positions 30 and 31.
+                     # Reopened and closed by hand between the two reads: not the merge's close.
+                     {"ideas": chain, "reread": {649: chain[1] | {"closed_at": "2026-12-24T10:30:00Z"}}}):
             with self.subTest(case):
                 self.assertEqual(run(**case), [])
 
