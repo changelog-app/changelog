@@ -18,7 +18,7 @@
         switch composition {
         case "gallery": frame("gallery") { gallery }
         case "placed": frame("placed") { placed }
-        default: frame("probe") { probe.padding(.top, 60) }
+        default: frame("rows") { rows.padding(.top, 60) }
         }
       }
       .foregroundStyle(ink)
@@ -109,17 +109,24 @@
       .padding(.top, 24)
     }
 
-    private var probe: some View {
-      HStack(spacing: 24) {
-        probeColumn("Default", suffix: "")
-          .dynamicTypeSize(.large)
-        probeColumn("XXL", suffix: "-xxl")
-          .dynamicTypeSize(.xxLarge)
+    private var rows: some View {
+      VStack(spacing: 12) {
+        HStack(spacing: 24) {
+          careTimes
+          estimate(id: "rows-paired", content: idle)
+        }
+        .dynamicTypeSize(.large)
+        HStack(spacing: 24) {
+          rowsColumn("Default", suffix: "")
+            .dynamicTypeSize(.large)
+          rowsColumn("XXL", suffix: "-xxl")
+            .dynamicTypeSize(.xxLarge)
+        }
       }
       .padding(8)
     }
 
-    private func probeColumn(_ title: String, suffix: String) -> some View {
+    private func rowsColumn(_ title: String, suffix: String) -> some View {
       VStack(spacing: 8) {
         Text(title).font(.system(size: 13, weight: .semibold))
         estimate(id: "ahead" + suffix, content: idle)
@@ -138,7 +145,7 @@
       CareWidgetFace(
         content: idle, now: now, family: .accessoryRectangular, palette: light ? .light : .dark
       )
-      .frame(width: 160, height: 72)
+      .frame(width: 147, height: 72)
     }
 
     private var running: CareWidgetContent { .ready(SyntheticWidget.running.snapshot(now: now)) }

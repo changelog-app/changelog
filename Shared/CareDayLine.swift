@@ -5,8 +5,6 @@ import WidgetKit
 private typealias LineStyle = Pebble.WidgetDayLine
 
 struct CareGlyph: View {
-  private final class AssetBundle {}
-
   let name: String
   let size: CGFloat
   @Environment(\.widgetRenderingMode) private var mode
@@ -20,9 +18,7 @@ struct CareGlyph: View {
   }
 
   var body: some View {
-    let image =
-      name == "circle.fill"
-      ? Image(systemName: name) : Image(decorative: name, bundle: Bundle(for: AssetBundle.self))
+    let image = name == "circle.fill" ? Image(systemName: name) : Image(decorative: name)
     image.renderingMode(.template).resizable()
       .widgetAccentedRenderingMode(mode == .accented ? .accentedDesaturated : nil)
       .scaledToFit().frame(width: size, height: size)

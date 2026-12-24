@@ -13,6 +13,13 @@ extension ShippedFlowsTests {
           try tour.require(face)
           let labels = LockEstimateFixture.spokenLabels(in: face)
           try tour.check(labels == [fixture.spokenLabel], "\(id): \(labels)")
+          let ink = try renderedText(in: face)
+          let normalized = ink.lowercased().filter { !$0.isWhitespace }
+          let forbidden = ["lastfeed", "est.feed", "estimatedfeed", "feeding", "due", "late"]
+          let expected = fixture.visibleCopy.map { $0.lowercased().filter { !$0.isWhitespace } }
+          try tour.check(
+            expected.allSatisfy { normalized.contains($0) }
+              && !forbidden.contains { normalized.contains($0) }, "\(id) OCR: \(ink)")
         }
       }
       tour.note =

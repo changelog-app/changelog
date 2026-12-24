@@ -365,12 +365,12 @@ extract() {
     if ! shots="$(jq -er '
       [.[] | select(.testIdentifier | endswith("WidgetScreenshotTests/testLockWidgetFaces()"))
        | .attachments[]
-       | (.suggestedHumanReadableName | capture("^(?<name>widget-face-lock-(gallery|placed|probe)-(light|dark|ax5))(?:_[^/]+\\.png|\\.png)?$")) as $shot
+       | (.suggestedHumanReadableName | capture("^(?<name>widget-face-lock-(gallery|placed|rows)-(light|dark|ax5))(?:_[^/]+\\.png|\\.png)?$")) as $shot
        | $shot + {file: .exportedFileName}]
       | sort_by(.name)
       | select(map(.name) == ([
           "widget-face-lock-gallery-light", "widget-face-lock-gallery-dark",
-          "widget-face-lock-probe-light", "widget-face-lock-probe-dark",
+          "widget-face-lock-rows-light", "widget-face-lock-rows-dark",
           "widget-face-lock-placed-light", "widget-face-lock-placed-dark", "widget-face-lock-placed-ax5"
         ]
           | sort))

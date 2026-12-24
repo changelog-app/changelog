@@ -24,8 +24,13 @@ struct NextFeedAccessoryFace: View {
   let content: CareWidgetContent
   let now: Date
   var clockFormat: Date.FormatStyle = .dateTime.hour().minute()
+  // Tag ink by part for raster bounds tests without changing layout.
+  var marksTextParts = false
   @Environment(\.dynamicTypeSize) private var typeSize
   @Environment(\.legibilityWeight) private var legibilityWeight
+  @Environment(\.widgetRenderingMode) private var renderingMode
+
+  private final class AssetBundle {}
 
   var rows: [Row] {
     if content.unavailable { return [status("Unavailable")] }
@@ -57,10 +62,12 @@ struct NextFeedAccessoryFace: View {
     let large = typeSize >= .xLarge
     let largest = typeSize >= .xxLarge
     ViewThatFits(in: .horizontal) {
-      rowStack(digits: largest ? 24 : (large ? 23 : 21), suffix: largest ? 15 : (large ? 14 : 13))
+      rowStack(digits: largest ? 24 : (large ? 22 : 21), suffix: largest ? 15 : (large ? 14 : 13))
       rowStack(digits: 21, suffix: 13)
-      rowStack(digits: 18, suffix: 12)
-      rowStack(digits: 15, suffix: 10)
+      rowStack(digits: 20, suffix: 12)
+      rowStack(digits: 19, suffix: 12)
+      rowStack(digits: 18, suffix: 11)
+      rowStack(digits: 17, suffix: 10)
     }
     .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .leading)
     .foregroundStyle(.primary)
@@ -119,7 +126,7 @@ struct NextFeedAccessoryFace: View {
           valueView(row.value, digits: digits, suffix: suffix)
         }
         .fixedSize(horizontal: true, vertical: false)
-        .frame(maxHeight: .infinity)
+        .frame(maxHeight: 32)
       }
     }
   }
@@ -127,19 +134,26 @@ struct NextFeedAccessoryFace: View {
   @ViewBuilder private func glyph(_ kind: Glyph) -> some View {
     switch kind {
     case .feed:
-      CareGlyph(name: "glyph-nurse", size: 20)
+      feedGlyph(size: 20)
     case .running:
       Circle().fill(.primary).overlay {
-        CareGlyph(name: "glyph-nurse", size: 12).blendMode(.destinationOut)
+        feedGlyph(size: 12).blendMode(.destinationOut)
       }
       .compositingGroup()
       .frame(width: 20, height: 20)
     case .estimate:
       Circle()
         .strokeBorder(style: StrokeStyle(lineWidth: 1.67, dash: [2.83, 2.17]))
-        .foregroundStyle(.secondary)
+        .foregroundStyle(.primary)
         .frame(width: 16, height: 16)
     }
+  }
+
+  private func feedGlyph(size: CGFloat) -> some View {
+    Image(decorative: "glyph-nurse", bundle: Bundle(for: AssetBundle.self))
+      .renderingMode(.template).resizable()
+      .widgetAccentedRenderingMode(renderingMode == .accented ? .accentedDesaturated : nil)
+      .scaledToFit().frame(width: size, height: size)
   }
 
   @ViewBuilder private func valueView(
@@ -149,17 +163,19 @@ struct NextFeedAccessoryFace: View {
       switch value {
       case .duration(let hero, let tail):
         HStack(alignment: .firstTextBaseline, spacing: digits * 0.13) {
-          ForEach(hero.split(separator: " "), id: \.self) { part in
-            HStack(alignment: .firstTextBaseline, spacing: 0) {
-              word(String(part.dropLast()), size: digits, weight: .bold)
-              word(String(part.suffix(1)), size: digits / 2, weight: .bold)
+          ForEach(Array(hero.split(separator: " ").enumerated()), id: \.offset) { index, part in
+            HStack(alignment: .firstTextBaseline, spacing: 1) {
+              word(String(part.dropLast()), size: digits, weight: .bold, part: index * 2 + 1)
+              word(String(part.suffix(1)), size: digits / 2, weight: .bold, part: index * 2 + 2)
             }
           }
         }
-        if let tail { word(tail, size: suffix, weight: .semibold).foregroundStyle(.secondary) }
+        if let tail {
+          word(tail, size: suffix, weight: .semibold, part: hero.contains(" ") ? 5 : 3)
+        }
       case .clock(let time, let period):
         word(time, size: digits, weight: .bold)
-        if let period { word(period, size: suffix, weight: .semibold).foregroundStyle(.secondary) }
+        if let period { word(period, size: suffix, weight: .semibold, part: 2) }
       case .words(let text):
         word(text, size: suffix + 3, weight: .bold)
           // Rounded lowercase j draws left of its layout bounds.
@@ -169,11 +185,20 @@ struct NextFeedAccessoryFace: View {
     .monospacedDigit()
   }
 
-  private func word(_ text: String, size: CGFloat, weight: Font.Weight) -> some View {
+  private func word(
+    _ text: String, size: CGFloat, weight: Font.Weight, part: Int = 1
+  ) -> some View {
     let effectiveWeight: Font.Weight =
       legibilityWeight == .bold ? (weight == .bold ? .heavy : .bold) : weight
+    let ink =
+      marksTextParts
+      ? Color(
+        .sRGB, red: Double(part & 1), green: Double((part >> 1) & 1),
+        blue: Double((part >> 2) & 1))
+      : (weight == .bold ? Color.primary : .secondary)
     return Text(text)
       .font(.system(size: size, weight: effectiveWeight, design: .rounded))
+      .foregroundStyle(ink)
       .lineLimit(1)
       .fixedSize()
       // XCUITest also exposes leaf text under ignored children (#509).

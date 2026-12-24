@@ -96,18 +96,15 @@ struct NextFeedAccessoryFaceTests {
     }
   }
 
+}
+
+extension NextFeedAccessoryFaceTests {
   @Test(arguments: ["en_US", "en_GB"], [140, 147, 160, 172])
   func rowsKeepClearGaps(locale: String, width: Int) throws {
     let afterMidnight = now + (7 * 60 + 33) * 60
-    let longFeed = CareEvent(date: afterMidnight - 860 * 60, kind: .bottle(amount: nil))
-    let long = NextFeedAccessoryFace(
-      content: snapshot([longFeed], interval: 915), now: afterMidnight, clockFormat: clock(locale))
-    let period: String? = locale == "en_US" ? "AM" : nil
-    #expect(long.rows.first?.value == .duration("14h 20m", suffix: "ago"))
-    #expect(long.rows.last?.value == .clock(period == nil ? "00:58" : "12:58", period: period))
-
+    let is12Hour = locale == "en_US"
     let states: [(String, CareWidgetContent)] = [
-      ("idle", snapshot([bottle(ago: 125 * 60)], interval: 180)),
+      ("idle", snapshot([bottle(ago: 125 * 60)], interval: 165)),
       ("running", snapshot([nursing], interval: 180)),
       ("no estimate", snapshot([bottle(ago: 125 * 60)])),
       ("just now", snapshot([bottle(ago: 59)])),
@@ -118,29 +115,61 @@ struct NextFeedAccessoryFaceTests {
     ]
     let faces =
       states.map { name, content in
-        (name, NextFeedAccessoryFace(content: content, now: now, clockFormat: clock(locale)))
-      } + [("long", long)]
+        (
+          name,
+          NextFeedAccessoryFace(
+            content: content, now: now, clockFormat: clock(locale), marksTextParts: true)
+        )
+      }
+      + [14, 104].map { hours in
+        let minutes = hours * 60 + 20
+        let feed = CareEvent(
+          date: afterMidnight - TimeInterval(minutes * 60), kind: .bottle(amount: nil))
+        let face = NextFeedAccessoryFace(
+          content: snapshot([feed], interval: minutes + 55), now: afterMidnight,
+          clockFormat: clock(locale), marksTextParts: true)
+        #expect(face.rows.first?.value == .duration("\(hours)h 20m", suffix: "ago"))
+        #expect(
+          face.rows.last?.value
+            == .clock(is12Hour ? "12:58" : "00:58", period: is12Hour ? "AM" : nil))
+        return ("\(hours)h 20m ago", face)
+      }
+    #expect(
+      faces.first?.1.rows.last?.value
+        == .clock(is12Hour ? "5:10" : "17:10", period: is12Hour ? "PM" : nil))
+    for height in [64, 72] {
+      for (state, face) in faces {
+        try checkSizes(face, width: width, height: height, context: "\(state), \(locale)")
+      }
+    }
+  }
+
+  private func checkSizes(
+    _ face: NextFeedAccessoryFace, width: Int, height: Int, context: String
+  ) throws {
     for typeSize in [DynamicTypeSize.large, .xLarge, .xxLarge] {
+      var regular: [UInt8] = []
       for weight in [LegibilityWeight.regular, .bold] {
-        for (state, face) in faces {
-          let context = "\(state), \(locale), \(width) pt, \(typeSize), \(weight)"
-          // Leave a transparent border so overflow is visible in the bitmap.
-          let renderer = ImageRenderer(
-            content: face.dynamicTypeSize(typeSize).environment(\.legibilityWeight, weight)
-              .frame(width: CGFloat(width), height: 72).padding(8))
-          renderer.scale = 2
-          let image = try #require(renderer.cgImage, "\(context)")
-          try checkInk(image, width: width, rows: face.rows.count, context: context)
+        let evidence = "\(context), \(width)×\(height) pt, \(typeSize), \(weight)"
+        // Leave a transparent border so overflow is visible in the bitmap.
+        let renderer = ImageRenderer(
+          content: face.dynamicTypeSize(typeSize).environment(\.legibilityWeight, weight)
+            .frame(width: CGFloat(width), height: CGFloat(height)).padding(8))
+        renderer.scale = 2
+        let image = try #require(renderer.cgImage, "\(evidence)")
+        let pixels = try checkInk(
+          image, width: width, height: height, face: face, context: evidence)
+        if weight == .regular {
+          regular = pixels
+        } else {
+          let changed = pixels != regular
+          #expect(changed, "Bold Text did not change the rendering: \(evidence)")
         }
       }
     }
   }
 
-  private func checkInk(_ image: CGImage, width: Int, rows: Int, context: String) throws {
-    let scale = 2
-    let inset = 8 * scale
-    let height = 72 * scale
-    try #require(image.width == width * scale + 2 * inset && image.height == height + 2 * inset)
+  private func bitmap(_ image: CGImage) throws -> [UInt8] {
     var pixels = [UInt8](repeating: 0, count: image.width * image.height * 4)
     let drawn = pixels.withUnsafeMutableBytes { bytes in
       guard
@@ -156,31 +185,76 @@ struct NextFeedAccessoryFaceTests {
       return true
     }
     try #require(drawn)
+    return pixels
+  }
 
-    var glyphEnd = [Int](repeating: -1, count: rows)
-    var textStart = [Int](repeating: Int.max, count: rows)
+  private func checkInk(
+    _ image: CGImage, width: Int, height: Int, face: NextFeedAccessoryFace, context: String
+  ) throws -> [UInt8] {
+    let scale = 2
+    let inset = 8 * scale
+    let rows = face.rows
+    try #require(
+      image.width == width * scale + 2 * inset && image.height == height * scale + 2 * inset)
+    let pixels = try bitmap(image)
+    var bounds = Array(repeating: [Int: ClosedRange<Int>](), count: rows.count)
     var fits = true
     for scanline in 0..<image.height {
-      for column in 0..<image.width where pixels[(scanline * image.width + column) * 4 + 3] > 32 {
+      for column in 0..<image.width {
+        let offset = (scanline * image.width + column) * 4
+        guard pixels[offset + 3] > 32 else { continue }
         let inkX = column - inset
         let inkY = scanline - inset
-        fits = fits && inkX >= 0 && inkX < width * scale && inkY >= 0 && inkY < height
-        if rows == 2 { fits = fits && abs(inkY - height / 2) >= 2 * scale }
-        let row = rows == 2 && inkY >= height / 2 ? 1 : 0
-        if inkX < 20 * scale {
-          glyphEnd[row] = max(glyphEnd[row], inkX)
-        } else {
-          textStart[row] = min(textStart[row], inkX)
-        }
+        fits = fits && inkX >= 0 && inkX < width * scale && inkY >= 0 && inkY < height * scale
+        if rows.count == 2 { fits = fits && abs(inkY - height) >= 2 * scale }
+        let row = rows.count == 2 && inkY >= height ? 1 : 0
+        let channels =
+          (pixels[offset] > 32 ? 1 : 0) | (pixels[offset + 1] > 32 ? 2 : 0)
+          | (pixels[offset + 2] > 32 ? 4 : 0)
+        let part = channels == 7 ? 0 : channels
+        let range = bounds[row][part] ?? inkX...inkX
+        bounds[row][part] = min(range.lowerBound, inkX)...max(range.upperBound, inkX)
       }
     }
     #expect(fits, "Ink outside a row: \(context)")
-    for row in 0..<rows {
-      try #require(glyphEnd[row] >= 0 && textStart[row] != Int.max, "\(context), row \(row)")
-      let gap = textStart[row] - glyphEnd[row] - 1
-      #expect(gap >= 8 * scale, "Glyph to text gap: \(Double(gap) / 2) pt, \(context), row \(row)")
-      #expect(textStart[row] >= 28 * scale, "Text starts before its column: \(context), row \(row)")
+    for row in rows.indices {
+      let parts = partCount(rows[row].value)
+      #expect(bounds[row].keys.sorted() == Array(0...parts), "\(context), row \(row)")
+      for part in 1...parts {
+        let left = try #require(bounds[row][part - 1], "\(context), row \(row)")
+        let right = try #require(bounds[row][part], "\(context), row \(row)")
+        let gap = right.lowerBound - left.upperBound - 1
+        #expect(
+          gap >= (part == 1 ? 8 * scale : 1), "\(context), row \(row), part \(part), gap \(gap)")
+        if part == 1 {
+          #expect(
+            right.lowerBound >= 28 * scale, "Text starts before its column: \(context), row \(row)")
+        }
+      }
+      return pixels
     }
+  }
+
+  private func partCount(_ value: NextFeedAccessoryFace.Value) -> Int {
+    switch value {
+    case .duration(let duration, let suffix):
+      duration.split(separator: " ").count * 2 + (suffix == nil ? 0 : 1)
+    case .clock(_, let period): period == nil ? 1 : 2
+    case .words: 1
+    }
+  }
+
+  @Test func shippingLabelExtendsPastItsHalfAt147Points() {
+    // Shipping row at xLarge: 16 pt glyph slot, 5 pt gap, fixed-size 14 pt label.
+    let label = HStack(spacing: 5) {
+      Color.clear.frame(width: 16, height: 16)
+      Text("Last feed").font(.system(size: 14, weight: .semibold, design: .rounded)).fixedSize()
+    }
+    .fixedSize()
+    let labelWidth = UIHostingController(rootView: label)
+      .sizeThatFits(in: CGSize(width: 147, height: 72)).width
+    let gap = 147.0 / 2 - labelWidth
+    #expect(gap < 0, "Shipping label-to-value gap: \(gap) pt")
   }
 
   @Test func pushIncludesOnlyRemainingCareKinds() {

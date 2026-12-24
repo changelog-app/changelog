@@ -23,7 +23,7 @@ extension XCTestCase {
     ]
   }
 
-  func lockWidgetArguments(mode: String, composition: String = "probe") -> [String] {
+  func lockWidgetArguments(mode: String, composition: String = "rows") -> [String] {
     [
       "-syntheticJournal", "-syntheticWidget", "idle", "-qaWidgetAppearance", mode,
       "-qaNow", "2025-12-14T16:15", "-qaLockWidgets", "YES", "-qaLockComposition", composition,
@@ -51,6 +51,25 @@ extension XCTestCase {
         case .unavailable: "Unavailable."
         }
       return "Next feed estimate. \(state)"
+    }
+
+    var visibleCopy: [String] {
+      switch self {
+      case .ahead: ["5:10"]
+      case .far: ["7:05"]
+      case .old: ["12:58"]
+      case .none, .running: ["No estimate"]
+      case .firstUse: ["Not logged", "No estimate"]
+      case .practice: ["Practice"]
+      case .unavailable: ["Unavailable"]
+      }
+    }
+
+    static var rowsLabels: [(String, String)] {
+      [("rows-paired", ahead.spokenLabel)]
+        + allCases.flatMap { fixture in
+          ["", "-xxl"].map { (fixture.rawValue + $0, fixture.spokenLabel) }
+        }
     }
 
     @MainActor
