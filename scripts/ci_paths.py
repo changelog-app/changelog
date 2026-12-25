@@ -49,6 +49,7 @@ WIDGETS = ("Widgets/", "Shared/", "App/SyntheticWidget.swift", "App/QAHooks.swif
            "App/Pebble/PebbleWidgetTokens.swift", "App/QuickLogIntent.swift", "App/OpenQuickLogIntents.swift",
            "App/Assets.xcassets/", "Packages/Core/Sources/Core/WidgetSnapshot.swift",
            "Packages/Core/Sources/Core/WidgetSnapshot+Shared.swift",
+           "App/FeedTimerIntents.swift",
            "Packages/Core/Sources/Core/PracticeWidgetTimes.swift", "Packages/Core/Sources/Core/DayLineModel.swift",
            "Packages/Core/Sources/Core/DayLineWindow.swift", "Packages/Core/Sources/Core/DurationText.swift",
            "QuickLogUITests/CareTimesEvidence.swift", "Config/",
@@ -57,8 +58,8 @@ WIDGETS = ("Widgets/", "Shared/", "App/SyntheticWidget.swift", "App/QAHooks.swif
            "scripts/app-group.sh")
 # #288 feed-timer capture inputs: the path-gated ci-ios-timer job.
 TIMER = ("App/FeedTimers.swift", "App/FeedTimerPlan.swift", "Shared/FeedTimerAttributes.swift",
-         "Widgets/FeedTimerLiveActivity.swift", "Widgets/FeedTimerFaces.swift",
-         "QATour/FeedTimerTour.swift", "scripts/capture-feed-timer.sh",
+         "App/FeedTimerIntents.swift", "App/QuickLogStore+TimerActions.swift", "Shared/FeedTimerFaces.swift",
+         "Widgets/FeedTimerLiveActivity.swift", "QATour/FeedTimerTour.swift", "scripts/capture-feed-timer.sh",
          "scripts/ocr-lines.swift")
 SETS = Path(__file__).resolve().parent / "screenshot-sets"
 ROOT = Path(__file__).resolve().parents[1]
@@ -122,10 +123,12 @@ def areas(paths, claims=None):
         return "all"
     found = set()
     for path in paths:
-        if not touches([path]) or hit(path, NO_AREA):
+        if not touches([path]):
             continue
         owners = {area for area, own in claims.items() if hit(path, own)}
         if not owners:
+            if hit(path, NO_AREA):
+                continue
             return "all"
         found |= owners
     return ",".join(sorted(found)) or "none"

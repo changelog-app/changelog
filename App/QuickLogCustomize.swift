@@ -32,6 +32,7 @@ struct QuickLogCustomize: View {
       .accessibilityLabel("Bottle amount shortcuts")
       .accessibilityValue(bottleSubtitle)
       .accessibilityIdentifier("settingsBottleShortcuts")
+      LiveActivityToggle()
     }
   }
 

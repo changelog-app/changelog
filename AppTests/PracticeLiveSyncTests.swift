@@ -196,8 +196,8 @@ import Testing
     }
 
     func makeFlow(
-      _ live: PracticeLiveSync, directory: URL, user: UUID,
-      hub: InMemoryMembershipHub = InMemoryMembershipHub()
+      _ live: PracticeLiveSync, directory: URL, user: UUID?,
+      hub: InMemoryMembershipHub = InMemoryMembershipHub(), journal: Journal? = nil
     ) -> CaregiverFlow {
       let account = SessionAccountService(
         state: .signedIn, authenticate: {}, logout: {}, deleteRemote: {},
@@ -205,7 +205,7 @@ import Testing
       return CaregiverFlow(
         account: account, client: hub.endpoint(userID: user),
         directory: directory, project: "test",
-        realJournal: Journal(url: directory.appending(path: "private/events.jsonl")),
+        realJournal: journal ?? Journal(url: directory.appending(path: "private/events.jsonl")),
         recoveryKey: { id, _, _ in id }, stopSync: { await live.stop() })
     }
 
@@ -264,8 +264,16 @@ import Testing
       for await _ in idle {}
     }
 
+    var uploads = [UUID]()
+    /// The server keeps one row per ID.
+    var stored: Set<UUID> { Set(uploads) }
+    var beforeUpload: (() async throws -> Void)?
+    var afterUpload: (() async throws -> Void)?
     func upload(_ lines: [String], scope: SyncScope) async throws -> SyncUploadReceipt {
-      SyncUploadReceipt(scope: scope, storedLines: lines, serverTime: nil)
+      try await beforeUpload?()
+      uploads += lines.compactMap { try? SyncEventRecord.lineID($0) }
+      try await afterUpload?()
+      return SyncUploadReceipt(scope: scope, storedLines: lines, serverTime: nil)
     }
 
     func read(scope: SyncScope, after: SyncCursor?) async throws -> SyncPage {

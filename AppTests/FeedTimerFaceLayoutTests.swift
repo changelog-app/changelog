@@ -11,34 +11,47 @@ struct FeedTimerFaceLayoutTests {
     for (state, duration, stopped) in [
       ("running", 14, false), ("long running", 860, false), ("stopped", 860, true),
     ] {
-      let elapsed = ElapsedTimer(
-        state: .init(startedAtMs: end - duration * 60_000, endedAtMs: stopped ? end : nil))
+      let timerState = FeedTimerAttributes.ContentState(
+        startedAtMs: end - duration * 60_000, endedAtMs: stopped ? end : nil)
       for kind: FeedTimerKind? in [.nursing, .pumping, nil] {
-        let name = "\(state), \(String(describing: kind))"
-        let count = kind == nil ? 1 : 2
-        try check(
-          FeedTimerCard(kind: kind, elapsed: elapsed), sizes: sizes.card, count: count,
-          options: options, context: "Lock Screen card, \(name)")
-        let regions: [(FeedTimerIslandFace.Region, [[CGFloat]])] = [
-          (.expanded, sizes.expanded), (.leading, sizes.compact), (.trailing, sizes.compact),
-          (.minimal, sizes.minimal),
-        ]
-        for (region, dimensions) in regions {
-          let expected =
-            switch region {
-            case .expanded: count
-            case .leading: 0
-            case .trailing: 1
-            case .minimal: kind == nil ? 1 : 0
-            }
-          try check(
-            FeedTimerIslandFace(kind: kind, elapsed: elapsed, region: region),
-            sizes: dimensions, count: expected, options: options,
-            context: "Island \(region), \(name)",
-            expectsGlyph: kind != nil && (region == .leading || region == .minimal))
+        let face = FeedTimerFace(
+          sessionID: "00000000-0000-4000-8000-000000000001", kind: kind, state: timerState)
+        try checkCards(face, sizes: sizes, options: options, state: state)
+        if kind == .nursing && !stopped && duration == 14 {
+          var switched = face
+          switched.switched = true
+          try checkCards(switched, sizes: sizes, options: options, state: "switched")
         }
+        let name = "\(state), \(String(describing: kind))"
+        try check(
+          face.compactLeading, sizes: sizes.compact, count: 0, options: options,
+          context: "Island leading, \(name)", expectsGlyph: kind != nil)
+        try check(
+          face.compactTrailing, sizes: sizes.compact, count: 1, options: options,
+          context: "Island trailing, \(name)")
+        try check(
+          face.minimal, sizes: sizes.minimal, count: kind == nil ? 1 : 0,
+          options: options, context: "Island minimal, \(name)", expectsGlyph: kind != nil)
       }
     }
+  }
+
+  private func checkCards(
+    _ face: FeedTimerFace, sizes: WidgetSizes.ActivitySizes, options: WidgetTextLayout.Configuration,
+    state: String
+  ) throws {
+    var count = face.kind == nil ? 1 : 2
+    if face.state.endedAtMs == nil {
+      if face.kind == .nursing { count += 2 }
+      if face.kind == .pumping { count += 1 }
+    }
+    let name = "\(state), \(String(describing: face.kind))"
+    try check(
+      face.card(expanded: false), sizes: sizes.card, count: count, options: options,
+      context: "Lock Screen card, \(name)")
+    try check(
+      face.card(expanded: true), sizes: sizes.expanded, count: count, options: options,
+      context: "Island expanded, \(name)")
   }
 
   private func check(

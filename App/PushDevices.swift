@@ -3,6 +3,8 @@ import Foundation
 struct PushDeviceFile<Value: Codable & Equatable> {
   var directory: URL
   let project: String
+  /// False: a missing parent folder makes the write fail instead of coming back.
+  var createParents = true
   private var file: URL { directory.appending(path: "\(project).json") }
 
   func read() throws -> Value? {
@@ -17,7 +19,10 @@ struct PushDeviceFile<Value: Codable & Equatable> {
       return
     }
     var directory = directory
-    try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+    do {
+      try FileManager.default.createDirectory(
+        at: directory, withIntermediateDirectories: createParents)
+    } catch CocoaError.fileWriteFileExists where !createParents {}
     var values = URLResourceValues()
     values.isExcludedFromBackup = true
     try directory.setResourceValues(values)

@@ -206,6 +206,11 @@ proof of enforcement.
   Screen or Dynamic Island of the device that runs the timer may see elapsed time
   and the kind from the local timer cache. Later builds upload no Live Activity tokens;
   builds through 2489 still do, and nothing is sent to them.
+- Anyone holding the locked phone after first unlock can stop a displayed private
+  timer or switch nursing sides, in a shared log too. The app checks the open session
+  ID before saving. A timer this phone's journal didn't start requires opening the
+  app. No side or receipt details appear on the locked surface. Turning off Live
+  Activity dismisses this phone's timers. It sends nothing to the server.
 - `widget-summary` accepts a device secret instead of a user JWT. A copied
   key can read the last feed, last diaper, nursing start and last change
   times for one active membership. It cannot read or write journal entries.
@@ -229,6 +234,12 @@ proof of enforcement.
   log and events until the owner deletes that log or their account. Only the
   owner can list and delete ended logs and leftover practice logs; an active shared log is never listed. A failed request alone never
   proves access ended. Recheck membership under the same account before clearing it.
+- Real entries, notes included, may leave a closed or locked phone that shares a log
+  ([#694 choice A](https://github.com/changelog-app/changelog/issues/694#issuecomment-8049744699)):
+  after a widget or Siri save and on a silent push. Less time to
+  fix a mistake first. Each such pass needs the completed Add or Archive answer, the same
+  account and an active server membership. It checks for an unfinished erase before it connects
+  and before every request. A phone that doesn't share makes no request. No entry data in logs.
 - Sync problem details can use last sync and unsent count from the matching enrollment.
   Cached enrollment is not proof of membership. Keep roster names in memory only.
   After relaunch, show no name until the roster loads. Diagnostics exports gain no names, counts or times.

@@ -1,6 +1,8 @@
 [
   "ax5:settings",
   "ax5:settings-about",
+  "ax5:settings-live-activity-on",
+  "ax5:settings-live-activity-off",
   "ax5:settings-log-buttons",
   "dark:settings",
   "dark:settings-about",
@@ -24,6 +26,8 @@
   "light:settings-erase-unconfirmed-cleared",
   "light:settings-estimate-on",
   "light:settings-gear",
+  "light:settings-live-activity-on",
+  "light:settings-live-activity-off",
   "light:settings-log-buttons",
   "light:settings-open",
   "light:settings-text-size",
@@ -31,6 +35,8 @@
   "dark:settings-automatic",
   "dark:settings-bottle-shortcuts",
   "dark:settings-customize",
+  "dark:settings-live-activity-on",
+  "dark:settings-live-activity-off",
   "dark:settings-log-buttons",
   "dark:settings-time-shortcuts"
 ]

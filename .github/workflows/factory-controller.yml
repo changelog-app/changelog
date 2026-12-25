@@ -430,7 +430,7 @@ jobs:
     permissions:
       contents: read
       issues: write
-      # Re-run PR CI jobs that never got a runner, once per head (#241).
+      # Re-run PR CI jobs that never got a runner, until they get one (#241, #719).
       actions: write
       # Red-round markers are PR comments; without this every red PR was skipped and never repaired (#213).
       pull-requests: write

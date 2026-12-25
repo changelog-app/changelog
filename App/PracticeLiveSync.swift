@@ -23,6 +23,11 @@ final class PracticeLiveSync {
   @ObservationIgnored private var listener: Task<Void, Never>?
   @ObservationIgnored private var delayed: Task<Void, Never>?
   @ObservationIgnored private var wake: AsyncStream<Void>.Continuation?
+  @ObservationIgnored var uploadTime: UploadTime.Request = { _ in {} }
+  @ObservationIgnored var erasing: @MainActor () -> Bool = { PhoneErase.blocked }
+  @ObservationIgnored var prepareJournal: @MainActor (Journal) async throws -> Void = {
+    try await CareJournal.prepareForEdits($0)
+  }
   private let makeTransport: (SyncScope, UUID) -> (any PracticeListeningTransport)?
   @ObservationIgnored private var transport: (any PracticeListeningTransport)?
   private var connectionError: SyncFailure?
@@ -292,9 +297,10 @@ extension PracticeLiveSync {
       if passCompleted {
         sharingHistory.passFailure = report.lastErrorCode.flatMap(SyncFailure.init(rawValue:))
       }
-      let state = try await session.snapshot()
+      // Events first: a save in between is then in the snapshot, never lost from both.
       let history = try await session.liveHistory()
       let events = history.events
+      let state = try await session.snapshot()
       guard current(session), let membership else { return nil }
       if !membership.practice {
         let changed = entries != events || diagnostics == nil
@@ -331,31 +337,23 @@ extension PracticeLiveSync {
       return nil
     }
   }
-
-  private func timerEvents(_ events: [CareEvent], state: SyncStateSnapshot) -> [CareEvent] {
-    // The practice journal can retain old enrollments and offline samples.
-    // Only confirmed or upload-eligible events belong to this enrollment.
-    events.filter { state.pendingIDs.contains($0.id) || state.status(for: $0.id) == .synced }
-  }
 }
 
 extension PracticeLiveSync {
-  enum FetchResult { case newData, noData, failed }
-
-  func fetch(flow: CaregiverFlow, upload: Bool = false) async -> FetchResult {
+  func fetch(flow: CaregiverFlow) async -> FetchResult {
     do {
-      guard let member = flow.liveMembership, let session = try await connect(flow, member) else {
-        return .noData
-      }
+      guard !erasing(), let member = flow.liveMembership,
+        let session = try await connect(flow, member)
+      else { return .noData }
+      if !member.practice { try await prepareJournal(session.journal) }
       let before = try await session.liveEvents()
-      let result = try await withTaskCancellationHandler {
-        try await session.synchronize(
-          only: upload && !member.practice ? store?.verifiedLiveIDs : [])
-      } onCancel: {
-        Task { @MainActor in
-          if self.session === session, self.listener == nil { await self.stop() }
-        }
+      guard current(session), !Task.isCancelled else { return .noData }
+      // From disk: a silent launch never opened the store. A save still running isn't verified yet.
+      let saved = store.map {
+        $0.phase == .working ? $0.verifiedLiveIDs : $0.verifiedLiveIDs(in: before)
       }
+      let result = try await session.synchronize(
+        only: member.practice ? [] : saved ?? [], cancelPassOnCancellation: true)
       guard current(session), !Task.isCancelled else { return .noData }
       if result.sharingEnded {
         await finishEndedMembership(session)

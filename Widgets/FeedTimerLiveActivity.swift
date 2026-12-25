@@ -7,26 +7,29 @@ struct FeedTimerLiveActivity: Widget {
     FeedTimerKindCache.resolve(identifier: $0)
   }
 
+  private func face(_ context: ActivityViewContext<FeedTimerAttributes>) -> FeedTimerFace {
+    let id = context.attributes.sessionID
+    return FeedTimerFace(
+      sessionID: id, kind: kindForSession(id), state: context.state,
+      switched: FeedTimerFormat(state: context.state).confirmsSwitch(isStale: context.isStale))
+  }
+
   var body: some WidgetConfiguration {
     ActivityConfiguration(for: FeedTimerAttributes.self) { context in
-      FeedTimerCard(
-        kind: kindForSession(context.attributes.sessionID),
-        elapsed: ElapsedTimer(state: context.state)
-      )
-      .widgetURL(CareWidgetFile.todayURL)
+      face(context).card(expanded: false)
+        .widgetURL(CareWidgetFile.todayURL)
     } dynamicIsland: { context in
-      let kind = kindForSession(context.attributes.sessionID)
-      let elapsed = ElapsedTimer(state: context.state)
+      let timer = face(context)
       return DynamicIsland {
         DynamicIslandExpandedRegion(.bottom) {
-          FeedTimerIslandFace(kind: kind, elapsed: elapsed, region: .expanded)
+          timer.card(expanded: true)
         }
       } compactLeading: {
-        FeedTimerIslandFace(kind: kind, elapsed: elapsed, region: .leading)
+        timer.compactLeading
       } compactTrailing: {
-        FeedTimerIslandFace(kind: kind, elapsed: elapsed, region: .trailing)
+        timer.compactTrailing
       } minimal: {
-        FeedTimerIslandFace(kind: kind, elapsed: elapsed, region: .minimal)
+        timer.minimal
       }
       .keylineTint(PebblePalette.dark.timer)
       .widgetURL(CareWidgetFile.todayURL)
@@ -46,7 +49,7 @@ struct FeedTimerLiveActivity: Widget {
     }
   }
 
-  #Preview("Feeding", as: .content, using: TimerSample.attributes) {
+  #Preview("Nursing", as: .content, using: TimerSample.attributes) {
     FeedTimerLiveActivity(kindForSession: { _ in .nursing })
   } contentStates: {
     TimerSample.running

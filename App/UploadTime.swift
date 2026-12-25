@@ -1,0 +1,78 @@
+import Core
+import UIKit
+
+/// Time from iOS to finish an upload after the intent that saved the entry returns.
+@MainActor
+final class UploadTime {
+  /// Takes what to do when the time runs out. Returns what gives the time back.
+  typealias Request =
+    @MainActor (@escaping @MainActor @Sendable () -> Void) -> @MainActor () -> Void
+
+  static let system: Request = { expired in
+    let app = UIApplication.shared
+    let id = app.beginBackgroundTask(withName: "Shared log upload", expirationHandler: expired)
+    // Refused: the upload still tries. Suspended halfway, the entry stays waiting.
+    return { if id != .invalid { app.endBackgroundTask(id) } }
+  }
+
+  private var giveBack: (@MainActor () -> Void)?
+  private var work: Task<Void, Never>?
+  private var expired = false
+
+  init(_ request: Request) {
+    giveBack = request { self.expire() }
+  }
+
+  func run(_ upload: @escaping @MainActor () async -> Void) {
+    guard !expired else { return end() }
+    work = Task {
+      await upload()
+      end()
+    }
+  }
+
+  /// iOS ends an app that keeps the time, so every path gets here.
+  func end() {
+    giveBack?()
+    giveBack = nil
+  }
+
+  private func expire() {
+    expired = true
+    work?.cancel()
+    end()
+  }
+}
+
+extension PracticeLiveSync {
+  enum FetchResult { case newData, noData, failed }
+
+  /// A silent push: restore this phone's membership, then catch up and upload. Nil if time ran out
+  /// before the pass.
+  func wake(flow: CaregiverFlow) async throws -> FetchResult? {
+    guard !erasing() else { return .noData }
+    try await flow.restoreForPush()
+    if flow.liveMembership != nil, Task.isCancelled { return nil }
+    return await fetch(flow: flow)
+  }
+}
+
+extension PracticeLiveSync {
+  func timerEvents(_ events: [CareEvent], state: SyncStateSnapshot) -> [CareEvent] {
+    // The practice journal can retain old enrollments and offline samples.
+    // Only confirmed or upload-eligible events belong to this enrollment.
+    events.filter { state.pendingIDs.contains($0.id) || state.status(for: $0.id) == .synced }
+  }
+}
+
+extension QuickLogStore {
+  /// An open Timeline shows a shortcut's entry as waiting now, not once the network answers.
+  func showSaved(_ history: JournalRead, author: UUID) {
+    let known = Set(events.map(\.id))
+    project(history)
+    guard syncState != nil else { return }
+    // A partner's entry can land on disk between two reads. It isn't waiting.
+    let own = history.events.filter { $0.by == author && !known.contains($0.id) }
+    for id in verifiedLiveIDs(in: own) { recordSyncSave(id, paired: nil) }
+  }
+}

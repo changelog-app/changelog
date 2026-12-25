@@ -42,7 +42,8 @@ flowchart LR
     Journal <-->|After Create or Join: finished entries| Cloud[Supabase: Postgres RLS, Realtime, Auth, Edge Functions]
     Cloud -. silent push .-> APNs[APNs]
     APNs -. best-effort wake .-> Other[Other devices: catch-up and widget snapshot]
-    Save -->|Verified timer start| LocalTimer[Local Live Activity]
+    Save -->|Verified timer start when enabled| LocalTimer[Local Live Activity]
+    LocalTimer -->|Private session ID, Stop or Switch side| Save
     APNs -. widget reload .-> Widget
     Widget <-->|Widget key; times only| Cloud
 ```
@@ -130,7 +131,7 @@ Settings, Caregivers and About read `SharingStatus`, never Today’s session.
 Copy diagnostics exports only the sync word for sharing.
 After any failed check, successful catch-up triggers a membership recheck.
 Each entry marks every other device in the log, whichever account it uses, for a silent
-push. A wake runs catch-up, then writes the local snapshot and `shared.json`, the server
+push. A wake catches up and uploads what waits, then writes the local snapshot and `shared.json`, the server
 times this phone has seen. Widget pushes ask WidgetKit to reload Care times without opening
 the app. The provider fetches four times from `widget-summary` with a device key, not an
 Auth session. Newer server times move only the last feed and last diaper; timers running
@@ -320,6 +321,13 @@ Its nursing steps cover start, relaunch with elapsed time,
 and stop after a verified save.
 Neither test proves SpringBoard presentation or delivery to another phone.
 
+`FeedTimers` serializes setting changes and journal reconciliation. Turning Live
+Activity off dismisses both kinds without changing the journal. Live Activity
+intents run in the app, restore the shared-log membership, check the open session,
+then use the same save and retry path as Today and upload like other background saves.
+The extension reads only the kind cache and activity state. The DEBUG simulator
+gallery renders the same faces for the `LiveActivity` screenshot set.
+
 On timer PRs, the path-gated `ci-ios-timer` job runs `bash scripts/capture-feed-timer.sh`.
 It is not a required check. A real red (it ran, test failed; #598) still gets the repair round, a diagnosis on its
 second round, and holds critic PRs from the queue; unacquired never does (#588). Its test call goes through
@@ -327,17 +335,17 @@ second round, and holds critic PRs from the queue; unacquired never does (#588).
 entitlements. In CI it uses the image’s existing iPhone 17 simulator (iOS 27 or newer) to skip
 a fresh simulator’s migration; locally it creates a signed-out one and deletes it on exit.
 `idb` installs in the background while the app builds.
-`FeedTimerTour` starts synthetic nursing with **No side** and waits for ActivityKit to report
-the session active before going Home. It reads “Feeding” and the advancing elapsed time
-from the expanded Island’s pixels; SpringBoard need not expose the widget’s identifier.
+`FeedTimerTour` starts synthetic sessions and waits for ActivityKit before going Home.
+Check “Nursing” and “Pumping” and minute rollover with the app suspended. The script launches the app with
+`simctl` when the tour asks (file handshake in the shots folder); the tour attaches. An app testmanagerd launches
+keeps its “Developer testing” assertion until the test ends and never suspends (#598).
 The host uses Agent QA’s `idb` lock button to lock and wake the same phone without unlocking it.
 SpringBoard exposes no accessibility tree for the Lock Screen card, so the host reads it like the Island:
-Vision OCR (`scripts/ocr-lines.swift`, built for and run inside the simulator: host Vision fails on CI) must find “Feeding” and an elapsed time that advances between two
-screenshots. On the first activity the Lock Screen asks to allow Live Activities; the script taps Allow.
+Vision OCR (`scripts/ocr-lines.swift`, built for and run inside the simulator: host Vision fails on CI).
+On the first activity the Lock Screen asks to allow Live Activities; the script taps Allow.
 
-Before closing [#288](https://github.com/changelog-app/changelog/issues/288), inspect all four
-PNGs in the `feed-timer-surfaces` artifact for the reviewed build:
-`{light,dark}-live-island.png` and `{light,dark}-live-lock-screen.png`.
+Before merging [#568](https://github.com/changelog-app/changelog/issues/568), inspect both
+kinds in light and dark in the reviewed build's `feed-timer-surfaces` artifact.
 Verify the expanded Island and the lit Lock Screen show the timer, without caregiver names,
 notes, amounts or nursing side. Reject previews, Notification Center, blank or redacted images.
 Keep the run link, commit, simulator model and runtime. Missing images stay pending on #288;
@@ -667,7 +675,7 @@ auto-merge or dequeue: `factory:halt`, `factory:parked`, `needs:decision`,
 prose "blockers close: #292" closed #292); factory-only PR closes nothing.
 Failed queue check → PR note; head stays out. Merge group removed
 only because required jobs never got a runner (cancelled, no runner, no
-steps; #209, #249) → re-enqueue every 5 min for 6 h per head (PR marker), then one PR notice and hold; repair never nudges Copilot for it. Removed for
+steps; #209, #249) → re-enqueue every 5 min until it gets one (PR marker; no limit, coordinator 2026-12-25); repair never nudges Copilot for it. Removed for
 `checks_timed_out` (owner 2026-12-18, #385: a Mac wait outran the queue's 60-min check timeout; group went green
 after, PR sat 4 h, went DIRTY) → re-enqueue once per head (PR marker); again → hold
 `queue_timed_out`. Removed for `failed_checks` whose merge-group CI run failed only outside its tests
@@ -727,8 +735,9 @@ ask on its source item). ci-core test `test_target_sources`: a `Stem+Part.swift`
 `Stem.swift` listed explicitly in a `project.yml` target must be listed too
 (#291). Run red only
 from failed or timed-out jobs; jobs cancelled before any runner = automatic
-re-runs every 5 min for 6 h per run (Actions token; PR note on retries 1, 4, 7, …; main runs: bot-log note),
-then one notice (PR, or bot log for main); never a round or stall (coordinator 2026-12-16: was 3×). None on a
+re-runs every 5 min until they get one, the head changes or the PR closes or is halted (Actions token; PR note on
+retries 1, 4, 7, …; main runs: bot-log note); never a round or stall (coordinator 2026-12-25, #719: was 6 h per run).
+GitHub allows 50 re-runs per run; then none is asked for, notes stop, the 4 h stall note follows. None on a
 conflicting PR (needs a new head) or a hand-parked one (green can't unpark it) (coordinator 2026-12-24, #651, #598). Same for the newest `main` push CI run, also when
 only a release job (`testflight`, `qa-tour`, `build`) starved beside a real
 failure (coordinator 2026-12-16: TestFlight sat behind a red qa-tour), and for the newest older push whose release
@@ -742,7 +751,7 @@ names failed jobs + first 5 failure annotations (≤700 chars each) + the run ho
 `ci-ios-failure`; round 2 adds "The previous attempt did not fix this failure.";
 never during an active session; then PR parked, slot freed;
 green + CLEAN new head (or DIRTY, conflict budget left) unparks itself next wake (a parked head pushed after the park
-still gets runner-starved jobs re-run, same gap and window, never a round; #605 2026-12-23); green = REST `clean`,
+still gets runner-starved jobs re-run, same gap, never a round; #605 2026-12-23); green = REST `clean`,
 or not dirty + `mergeable` + required CI passed (#296: green draft read not `clean` 11:35-11:44Z). Conflict: own budget, one nudge
 per new `main` SHA, 3 per head (#328: 3 resolved, then silent), never parks. No other
 reruns, stuck-session restarts or date-based resumes; investigate manually.

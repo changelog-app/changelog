@@ -41,6 +41,7 @@ extension PracticeLiveSync {
           PushDevices.registeredDevice(account: scope.accountID, log: scope.logID)
         }
       })
+    uploadTime = UploadTime.system
   }
 
   #if DEBUG && targetEnvironment(simulator)

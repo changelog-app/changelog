@@ -1,6 +1,12 @@
 import Core
 import Foundation
 
+extension UserDefaults {
+  var liveActivityEnabled: Bool {
+    object(forKey: "liveActivityEnabled") as? Bool ?? true
+  }
+}
+
 struct FeedTimerPlan {
   struct Projection: Sendable {
     let realAuthor: UUID?
@@ -58,14 +64,32 @@ struct FeedTimerPlan {
     var isPrivate: Bool { sessionID.lowercased() == byID.lowercased() }
   }
 
+  /// Sessions that were running while Live Activity was off. They stay hidden until they close.
+  struct Visibility {
+    var skipped: Set<UUID> = []
+
+    /// `moved`: a merge can continue a running session under a new ID.
+    mutating func reconcile(_ projection: Projection, enabled: Bool, moved: UUID? = nil) {
+      if let moved, !skipped.isDisjoint(with: projection.closed) { skipped.insert(moved) }
+      skipped.subtract(projection.closed)
+      if !enabled { skipped.formUnion(projection.open.map(\.id)) }
+    }
+
+    mutating func dismiss(_ sessionID: String, enabled: Bool) -> Bool {
+      guard let id = UUID(uuidString: sessionID) else { return !enabled }
+      if !enabled { skipped.insert(id) }
+      return skipped.contains(id)
+    }
+  }
+
   var end: [String] = []
   var keep: [(String, Timeline.Session)] = []
   var start: [Timeline.Session] = []
 
   init(
     projection: Projection, existing: [Existing], practiceAuthor: UUID?,
-    localStarts: Set<UUID> = [], replace: UUID? = nil, now: Date, sharedReal: Bool = false,
-    merged: Bool = false
+    localStarts: Set<UUID> = [], replace: UUID? = nil, now: Date, skipped: Set<UUID> = [],
+    sharedReal: Bool = false, merged: Bool = false
   ) {
     let open = projection.open
     let sessions = Dictionary(uniqueKeysWithValues: open.map { ($0.id, $0) })
@@ -79,7 +103,7 @@ struct FeedTimerPlan {
     for timer in resumed + existing.filter({ !resuming.contains($0.activityID) })
     where timer.isPrivate == (practiceAuthor == nil) || sharedReal {
       guard let id = UUID(uuidString: timer.sessionID), !projection.closed.contains(id),
-        id != replace,
+        id != replace, !skipped.contains(id),
         seen.insert(id).inserted
       else {
         end.append(timer.activityID)
@@ -94,7 +118,7 @@ struct FeedTimerPlan {
     let restoreLocal = practiceAuthor == nil && !merged
     start = open.filter {
       let local = !sharedReal || $0.by == nil || $0.by == projection.realAuthor
-      return !seen.contains($0.id)
+      return !seen.contains($0.id) && !skipped.contains($0.id)
         && ((restoreLocal && local) || localStarts.contains($0.id))
         && now.timeIntervalSince($0.start) < 8 * 60 * 60
     }

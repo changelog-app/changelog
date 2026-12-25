@@ -19,6 +19,7 @@ targets:
           - Changelog.entitlements
       - Shared/CareWidgetFile.swift
       - Shared/FeedTimerAttributes.swift
+      - Shared/FeedTimerFaces.swift
       - Shared/MinuteText.swift
       - Shared/VolumeText.swift
       - Shared/WidgetCredentials.swift
@@ -71,6 +72,8 @@ targets:
           - ChangelogWidgets.entitlements
       - Shared/CareWidgetFile.swift
       - Shared/FeedTimerAttributes.swift
+      - Shared/FeedTimerFaces.swift
+      - App/FeedTimerIntents.swift
       - Shared/MinuteText.swift
       - Shared/VolumeText.swift
       - Shared/WidgetCredentials.swift
@@ -126,6 +129,7 @@ targets:
       - App/EstimateDetailsCopy.swift
       - App/FeedText.swift
       - App/FeedTimerPlan.swift
+      - App/FeedTimerIntents.swift
       - App/FeedTimers.swift
       - App/GrowthEntryFields.swift
       - App/JournalSyncFeedback.swift
@@ -145,6 +149,7 @@ targets:
       - App/QuickLogStore+Estimate.swift
       - App/QuickLogStore+Loading.swift
       - App/QuickLogStore+Newer.swift
+      - App/QuickLogStore+TimerActions.swift
       - App/RadialSlot.swift
       - App/SettingsPreferences.swift
       - App/SettingsSyncSetup.swift
@@ -152,9 +157,11 @@ targets:
       - App/SyntheticWidget.swift
       - App/SyncConfig.swift
       - App/SyncClient.swift
+      - App/UploadTime.swift
       - App/Sync
       - Shared/CareWidgetFile.swift
       - Shared/FeedTimerAttributes.swift
+      - Shared/FeedTimerFaces.swift
       - Shared/WidgetCredentials.swift
       - Shared/MinuteText.swift
       - Shared/VolumeText.swift
@@ -169,7 +176,6 @@ targets:
       - Widgets/CareWidgetLockScreen.swift
       - Widgets/NextFeedAccessoryFace.swift
       - Widgets/CarePushHandler.swift
-      - Widgets/FeedTimerFaces.swift
       - Widgets/CareLockDayLine.swift
       - Widgets/CareWidgetPrivacy.swift
       - Widgets/WidgetLayoutMark.swift
@@ -185,6 +191,7 @@ targets:
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: com.kivarsha.changelog.coretests
+        SWIFT_ACTIVE_COMPILATION_CONDITIONS: $(inherited) CORE_APP_TESTS
         GENERATE_INFOPLIST_FILE: YES
         SWIFT_VERSION: "6.0"
   QuickLogUITests:
