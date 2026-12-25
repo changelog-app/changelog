@@ -54,26 +54,28 @@ extension QuickLogScreenshotTests {
       XCTAssertTrue(ax5.waitForExistence(timeout: 10), "Expected Accessibility 5")
     }
 
-    let attribution = "by Partner. Synced."
+    let attribution = "by Partner."
     let today = app.descendants(matching: .any).matching(identifier: "lastDiaper")
       .matching(NSPredicate(format: "label CONTAINS[c] %@", attribution)).firstMatch
     let scroll = app.scrollViews.firstMatch
     let dock = mode == "ax" ? nil : app.buttons["logBottle"]
     if let dock { XCTAssertTrue(dock.waitForExistence(timeout: 10)) }
     revealPracticeRow(today, in: app, dock: dock)
+    XCTAssertFalse(today.label.contains("Synced"))
+    XCTAssertFalse(app.buttons["offlineSync"].exists)
     let todayShot = try capture(
       app, scroll: scroll, named: "quick-log-\(mode)-practice", palette: palette)
 
     app.tabBars.buttons["Timeline"].tap()
-    let synced = app.descendants(matching: .any).matching(identifier: "syncSummary")
-      .matching(NSPredicate(format: "label == %@", "All entries synced")).firstMatch
-    XCTAssertTrue(synced.waitForExistence(timeout: 10), "Expected confirmed Timeline header")
     let matchesPartnerUpload = NSPredicate(
       format: "label BEGINSWITH %@ AND value CONTAINS[c] %@",
       "Bottle, 120 milliliters, formula", attribution)
     let rows = app.buttons.matching(identifier: "timelineRow")
     let timeline = rows.matching(matchesPartnerUpload).firstMatch
     revealPracticeRow(timeline, in: app)
+    let spokenValue = (timeline.value as? String ?? "").lowercased()
+    XCTAssertFalse(spokenValue.contains("synced"))
+    XCTAssertFalse(app.buttons["offlineSync"].exists)
     let timelineShot = try capture(
       app, scroll: scroll, named: "timeline-\(mode)-practice", palette: palette)
     var shots = [todayShot, timelineShot]

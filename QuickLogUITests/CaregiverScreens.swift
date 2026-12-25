@@ -15,9 +15,9 @@ extension QuickLogScreenshotTests {
   @MainActor
   private func captureSharingStatus(_ palette: Palette) throws {
     let cases = [
-      ("alone", "Just you · Synced"),
-      ("synced", "Shared with Sage · Synced"),
-      ("waiting", "Shared with Sage · 2 entries waiting"),
+      ("alone", "Just you"),
+      ("synced", "Shared with Sage"),
+      ("waiting", "Shared with Sage · Waiting to sync"),
       ("offline", "Last shared with Sage · Offline"),
       ("failed", "Shared with Sage · Couldn’t sync"),
     ]
@@ -25,16 +25,7 @@ extension QuickLogScreenshotTests {
       let app = try openCaregivers(palette, role: "owner", extra: ["-qaSharingStatus", state])
       tapWhenEnabled(app.buttons["caregiverCreate"])
       tapWhenEnabled(app.buttons["caregiverSubmit"])
-      let status = app.buttons.matching(identifier: "caregiverSyncStatus")
-        .matching(NSPredicate(format: "value BEGINSWITH %@", expected)).firstMatch
-      XCTAssertTrue(status.waitForExistence(timeout: Self.busyTimeout), expected)
-      XCTAssertEqual(status.label, "Sync status")
-      let value = try XCTUnwrap(status.value as? String)
-      XCTAssertTrue(value.contains("Last synced: Jan 4, 2026"))
-      if state == "offline" { XCTAssertTrue(value.contains("2 entries waiting")) }
-      if state == "offline" || state == "failed" {
-        XCTAssertTrue(app.buttons["caregiverRetrySync"].exists)
-      }
+      let (status, value) = try sharingStatusRow(expected, state: state, in: app)
       let suffix = "\(palette.rawValue)-\(state)"
       add(try captureRow(status, in: app, name: "caregiver-status-\(suffix)", palette: palette))
 
@@ -50,15 +41,37 @@ extension QuickLogScreenshotTests {
   }
 
   @MainActor
+  private func sharingStatusRow(
+    _ expected: String, state: String, in app: XCUIApplication
+  ) throws -> (XCUIElement, String) {
+    if state == "alone" || state == "synced" {
+      let status = healthySharingRow(expected, in: app)
+      XCTAssertFalse(app.buttons["caregiverRetrySync"].exists)
+      return (status, expected)
+    }
+    let status = app.buttons.matching(identifier: "caregiverSyncStatus")
+      .matching(NSPredicate(format: "value BEGINSWITH %@", expected)).firstMatch
+    XCTAssertTrue(status.waitForExistence(timeout: Self.busyTimeout), expected)
+    XCTAssertEqual(status.label, "Sync status")
+    let value = try XCTUnwrap(status.value as? String)
+    XCTAssertTrue(value.contains("Last synced: Jan 4, 2026"))
+    XCTAssertTrue(value.contains("2 entries waiting"))
+    XCTAssertTrue(app.buttons["caregiverRetrySync"].exists)
+    return (status, value)
+  }
+
+  @MainActor
   func captureRow(
     _ row: XCUIElement, in app: XCUIApplication, name: String, palette: Palette
   ) throws -> XCTAttachment {
     let scroll = app.scrollViews.firstMatch
     XCTAssertTrue(settled(row))
+    let top = app.navigationBars.firstMatch.frame.maxY
     let bottom = min(app.frame.maxY, scroll.frame.maxY)
+    for _ in 0..<4 where row.frame.minY < top { drag(scroll, from: 0.35, to: 0.6) }
     for _ in 0..<4 where row.frame.maxY > bottom { drag(scroll, from: 0.7, to: 0.45) }
     if row.elementType == .button { XCTAssertTrue(row.isHittable) }
-    XCTAssertGreaterThanOrEqual(row.frame.minY, app.navigationBars.firstMatch.frame.maxY)
+    XCTAssertGreaterThanOrEqual(row.frame.minY, top)
     XCTAssertLessThanOrEqual(row.frame.maxY, bottom)
     return try capture(app, scroll: scroll, named: name, palette: palette)
   }

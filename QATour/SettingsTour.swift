@@ -311,7 +311,7 @@ extension QATourTests {
       XCTAssertGreaterThanOrEqual(app.buttons["settingsAccount"].frame.height, 56)
       XCTAssertEqual(app.buttons["nightPalette"].label, "Night palette")
       let caregivers = app.buttons.matching(identifier: "settingsCaregivers")
-        .matching(NSPredicate(format: "value BEGINSWITH %@", "This iPhone only · Sync off"))
+        .matching(NSPredicate(format: "value == %@", "This iPhone only"))
       XCTAssertTrue(caregivers.firstMatch.waitForExistence(timeout: 10))
       XCTAssertGreaterThanOrEqual(app.switches["estimateEnabled"].frame.height, 44)
       XCTAssertEqual(app.buttons["feedInterval"].label, "Feed interval")
@@ -325,7 +325,7 @@ extension QATourTests {
       for _ in 0..<12 where !copy.isHittable { scroll.swipeUp() }
       press(copy)
       XCTAssertTrue(element("versionFooter").exists)
-      XCTAssertEqual(element("diagnosticsSync").value as? String, "Off")
+      XCTAssertFalse(element("diagnosticsSync").exists)
       XCTAssertFalse(element("lastBackupShared").exists)
       XCTAssertTrue(app.staticTexts["Diagnostics copied."].exists)
     }
@@ -349,7 +349,7 @@ extension QATourTests {
       XCTAssertTrue(backup.isHittable)
       XCTAssertEqual(backup.label, "Last backup shared")
       XCTAssertFalse((backup.value as? String ?? "").isEmpty)
-      XCTAssertEqual(element("diagnosticsSync").value as? String, "Off")
+      XCTAssertFalse(element("diagnosticsSync").exists)
     }
   }
 }
