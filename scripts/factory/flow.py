@@ -490,7 +490,7 @@ def mac_jobs(snap):
 
 # First match wins. A shard stopped by its sibling says "Fast fail: ci-ios-… failed first"; the sibling's own
 # annotation names the cause. The ci-ios gate names each shard's result ("cancelled", older runs "abandoned").
-CAUSES = (("Test failed", re.compile(r"Fast fail: (?!ci-ios-(?:test|screens) failed first)")),
+CAUSES = (("Test failed", re.compile(r"Tests failed: |Fast fail: (?!ci-ios-(?:test|screens) failed first)")),
           ("Build or test failed", re.compile(r"exit code 65")),
           ("ci-core", re.compile(r"ci-core failed on this head")),
           ("Timed out", re.compile(r"maximum execution time|timed out", re.I)),
