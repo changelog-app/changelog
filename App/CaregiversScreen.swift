@@ -7,6 +7,7 @@ struct CaregiversScreen: View {
   @Environment(\.dynamicTypeSize) var typeSize
   @Environment(PracticeLiveSync.self) private var live
   let flow: CaregiverFlow
+  let store: QuickLogStore
   @State private var scanner = false
   @State private var name = "Caregiver"
   @State var confirmation: ExitConfirmation?
@@ -14,8 +15,9 @@ struct CaregiversScreen: View {
   @Environment(\.pebbleMode) private var mode
   @ScaledMetric(relativeTo: .body) private var signInHeight = Pebble.Size.minTapTarget
 
-  init(flow: CaregiverFlow) {
+  init(flow: CaregiverFlow, store: QuickLogStore) {
     self.flow = flow
+    self.store = store
   }
 
   static func makeFlow(
@@ -37,13 +39,13 @@ struct CaregiversScreen: View {
     return CaregiverFlow(
       account: account, client: client, directory: directory, project: CaregiverIdentity.project,
       realJournal: store.sharingSourceJournal, recoveryKey: CaregiverIdentity.recoveryKey,
-      prepareSharing: prepare, refreshJournal: store.refresh, stopSync: stopSync)
+      prepareSharing: prepare, refreshJournal: store.refreshAfterJoin, stopSync: stopSync)
   }
 
   var body: some View {
     let status = flow.displayStatus(live: live)
     SettingsPage(title: "Caregivers", spacing: Size.sectionGap) {
-      SharingStatusRow(flow: flow, status: status)
+      SharingStatusRow(flow: flow, status: status, store: store)
       VStack(alignment: .leading, spacing: Size.footnoteGap) {
         switch flow.account.state {
         case .notConfigured:

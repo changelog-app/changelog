@@ -14,6 +14,7 @@ final class QuickLogStore {
   weak var sharing: CaregiverFlow?
   weak var live: PracticeLiveSync?
   private(set) var events: [CareEvent] = []
+  var newerNotice = NewerNoticeState()
   var syncState: SyncStateSnapshot?
   var catchUpFailed = false
   var verifiedForSync: Set<UUID> = []
@@ -93,8 +94,9 @@ final class QuickLogStore {
         confirmedPumpStop = nil
         show(nil)
       }
+      newerNotice.entries = snapshot?.history.newerEntries
       if let snapshot {
-        events = snapshot.events
+        events = snapshot.history.events
         timeline = snapshot.timeline
         summary = snapshot.summary
         phase = .ready
@@ -159,7 +161,7 @@ final class QuickLogStore {
       let (result, snapshot) = try await Self.commitPastFeed(
         start: start, stop: stop, recovering: recovering, journal: journal, publisher: publisher)
       if let snapshot {
-        project(snapshot.events)
+        project(snapshot.history)
         // Use the start's "Feed saved" banner without offering to undo the stop.
         confirm(start)
         queueSync()
@@ -266,7 +268,7 @@ extension QuickLogStore {
       timelinePastPumpPresented = false
       eraseGeneration = UUID()
       show(nil)
-      project([])
+      project(([], .none))
     }
     phase = eraseThisIPhone ? .ready : previousPhase
   }
@@ -327,10 +329,11 @@ extension QuickLogStore {
     }
   }
 
-  func project(_ snapshot: [CareEvent]) {
+  func project(_ history: JournalRead) {
     // Archive can shrink the real journal before the first live pass.
-    guard session == nil || snapshot.count >= events.count else { return }
-    events = snapshot
+    guard session == nil || history.events.count >= events.count else { return }
+    newerNotice.entries = history.newerEntries
+    events = history.events
     timeline = Timeline(events: events)
     summary = Summary(timeline: timeline)
     if let removedEntry, entries.contains(where: { $0.id == removedEntry.id }) {

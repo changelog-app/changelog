@@ -104,6 +104,7 @@ targets:
       - App/AccountService.swift
       - App/AppDemoMode.swift
       - App/BackupFiles.swift
+      - App/BackupMessages.swift
       - App/CaregiverCamera.swift
       - App/CaregiverFlow.swift
       - App/CaregiverFlow+Invite.swift
@@ -140,6 +141,7 @@ targets:
       - App/QuickLogStore+Commit.swift
       - App/QuickLogStore+Estimate.swift
       - App/QuickLogStore+Loading.swift
+      - App/QuickLogStore+Newer.swift
       - App/RadialSlot.swift
       - App/SettingsPreferences.swift
       - App/SettingsSyncSetup.swift
