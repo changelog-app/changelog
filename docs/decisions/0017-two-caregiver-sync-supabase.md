@@ -54,6 +54,21 @@ entries from an earlier shared log, whoever logged them. Real logs therefore acc
 who isn't in the log, never another current member. Coming back to a log asks again only
 about something new ([sync design §5](../sync-design.md#5-deletion-semantics)).
 
+## Amendment: uploads while the app is closed, 2026-12-24
+
+[#694 recorded choice A](https://github.com/changelog-app/changelog/issues/694#issuecomment-8049744699):
+a phone in a shared log sends everything waiting, notes included, while the app
+is closed or the phone is locked. The other phone is current soonest. A mistaken
+entry or note may go out before it is removed; the other phone and the server
+then keep a hidden copy. Entries removed before sharing, running timers and
+archives still never upload.
+
+How: iOS background time around the upload after a Quick log widget or Siri save.
+A silent push uploads as well as catches up. No new background mode, scheduler or
+background `URLSession`. If iOS refuses time, still try. If the upload goes
+unconfirmed, keep the entry waiting. Retry on the next save, push or app open
+([sync design §8](../sync-design.md#8-realtime-and-transport)).
+
 ## Amendment: offline erase, 2026-12-23
 
 [#652 recorded choice A](https://github.com/changelog-app/changelog/issues/652#issuecomment-8012375052):

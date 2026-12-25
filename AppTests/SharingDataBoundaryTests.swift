@@ -169,13 +169,14 @@ import Testing
           #expect(scope == member.scope && author == member.join)
           return transport
         })
+        live.store = reopened
         await restarted.signIn()
         if exit.erasesPhone {
           try LocalErase.verifyAbsent(try #require(reopened.accountFiles).storeURLs)
           try await verifyFreshChoice(
             restarted, journal: journal, hub: hub, member: member,
             transport: transport)
-          #expect(await live.fetch(flow: restarted, upload: true) == .noData)
+          #expect(await live.fetch(flow: restarted) == .noData)
           #expect(await transport.uploads.isEmpty)
         } else {
           // Nothing new since: sharing resumes, and so does what stays private.
@@ -184,7 +185,7 @@ import Testing
             to: journal, original: original, remove: remove, by: member.join)
           let fresh = CareEvent(kind: .diaper(.wet), by: member.join)
           try await journal.append(fresh)
-          _ = await live.fetch(flow: restarted, upload: true)
+          _ = await live.fetch(flow: restarted)
           #expect(await transport.uploads == [fresh.id])
         }
         await live.stop()
@@ -296,7 +297,7 @@ import Testing
         let live = PracticeLiveSync(makeTransport: { _, _ in transport })
         try await flow.restoreForPush()
         #expect(flow.liveMembership == nil)
-        #expect(await live.fetch(flow: flow, upload: true) == .noData)
+        #expect(await live.fetch(flow: flow) == .noData)
         await live.stop()
       }
       #expect(await transport.uploads.isEmpty)
@@ -309,7 +310,8 @@ import Testing
       await back.choose(answer)
       #expect(back.liveMembership == member)
       let live = PracticeLiveSync(makeTransport: { _, _ in transport })
-      _ = await live.fetch(flow: back, upload: true)
+      live.store = store
+      _ = await live.fetch(flow: back)
       #expect(await transport.uploads == (answer == .add ? [theirs.id] : []))
       #expect(try await store.journal.load().map(\.id) == (answer == .add ? [theirs.id] : []))
       await live.stop()

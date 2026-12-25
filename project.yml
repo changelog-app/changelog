@@ -150,6 +150,7 @@ targets:
       - App/SyntheticWidget.swift
       - App/SyncConfig.swift
       - App/SyncClient.swift
+      - App/UploadTime.swift
       - App/Sync
       - Shared/CareWidgetFile.swift
       - Shared/FeedTimerAttributes.swift
