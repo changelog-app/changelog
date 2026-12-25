@@ -120,8 +120,6 @@ enum Pebble {
     }
   }
 
-  static let warmShadow = Color(rgb: 0x5A3C28)
-
   enum Radius {
     static let strip: CGFloat = 20
     static let estimateBox: CGFloat = 22

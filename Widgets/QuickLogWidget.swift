@@ -128,6 +128,6 @@ private struct QuickLogWidgetView: View {
       content: entry.care.content, now: entry.date, family: family, palette: palette,
       slots: entry.slots, confirmation: entry.confirmation
     )
-    .containerBackground(palette.background, for: .widget)
+    .containerBackground(palette.surfaceRaised, for: .widget)
   }
 }

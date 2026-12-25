@@ -44,34 +44,14 @@ struct CareLockDayLine: View {
   }
 
   private func axis(width: CGFloat, y middle: CGFloat, current: CGFloat) -> some View {
-    Canvas { context, size in
-      if !axisOnly {
-        let hours = self.hours
-        let edges = hours.filter {
-          [Pebble.WidgetDayLine.nightBandTo, Pebble.WidgetDayLine.nightBandFrom]
-            .contains(calendar.component(.hour, from: $0))
-        }
-        var start = window.start
-        var night = context
-        night.opacity = style.nightOpacity
-        for end in edges + [window.end] {
-          let hour = calendar.component(.hour, from: start)
-          if hour < Pebble.WidgetDayLine.nightBandTo || hour >= Pebble.WidgetDayLine.nightBandFrom {
-            let left = width * window.fraction(for: start)
-            let right = width * window.fraction(for: end)
-            let rect = CGRect(x: left, y: 0, width: right - left, height: size.height)
-            night.fill(Path(roundedRect: rect, cornerRadius: style.nightRadius), with: .foreground)
-          }
-          start = end
-        }
-        if ticks {
-          for date in hours {
-            let tick = width * window.fraction(for: date)
-            let half = style.tickHeight / 2
-            context.stroke(
-              stem(at: tick, from: middle - half, to: middle + half),
-              with: .foreground, lineWidth: style.stemWidth)
-          }
+    Canvas { context, _ in
+      if !axisOnly && ticks {
+        for date in hours {
+          let tick = width * window.fraction(for: date)
+          let half = style.tickHeight / 2
+          context.stroke(
+            stem(at: tick, from: middle - half, to: middle + half),
+            with: .foreground, lineWidth: style.stemWidth)
         }
       }
       context.stroke(

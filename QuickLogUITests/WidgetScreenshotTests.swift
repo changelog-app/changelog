@@ -122,6 +122,8 @@ final class WidgetScreenshotTests: EvidenceTestCase {
       add(attachment)
     }
     XCTAssertEqual(mismatches, [], "Each Lock Screen face must speak only its summary.")
+    assertLargeTotalsAtCap(in: app)
+    captureSmallHeroesAtCap(in: app)
   }
 
   @MainActor
@@ -177,6 +179,7 @@ extension WidgetScreenshotTests {
         attachment.lifetime = .keepAlways
         add(attachment)
       }
+      captureRedactedHomeFaces(in: app, mode: mode)
     }
   }
 

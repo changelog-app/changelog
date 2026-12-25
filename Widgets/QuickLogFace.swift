@@ -30,10 +30,9 @@ struct QuickLogFace: View {
   private var hidden: Bool { redaction.contains(.privacy) }
 
   var body: some View {
-    let rows = QuickLogWidgetLayout(
-      preferences: preferences, slots: slots, small: small, nursing: nursing != nil,
-      pumping: pumping != nil
-    ).rows
+    let rows = Self.layout(
+      preferences, slots: slots, small: small, nursing: nursing != nil, pumping: pumping != nil,
+      hidden: hidden)
     VStack(alignment: .leading, spacing: 0) {
       if small {
         if opensApp {
@@ -128,9 +127,9 @@ struct QuickLogFace: View {
 
   private var nursingButton: some View {
     button(
-      nursing == nil ? "Nursing" : "Stop nursing", glyph: "glyph-nurse",
-      speech: nursing == nil ? "Start nursing" : "Stop nursing",
-      action: nursing == nil ? .startNursing : .stopNursing, start: nursing
+      nursing == nil || hidden ? "Nursing" : "Stop nursing", glyph: "glyph-nurse",
+      speech: nursing == nil ? "Start nursing" : "Stop nursing", action: action(.nursing),
+      start: nursing
     )
     .invalidatableContent()
     .privacySensitive()
@@ -139,14 +138,15 @@ struct QuickLogFace: View {
   @ViewBuilder private func tile(_ tile: QuickLogWidgetLayout.Tile) -> some View {
     switch tile {
     case .bottle: button("Bottle", glyph: "glyph-bottle", speech: "Log bottle", action: nil)
-    case .wet: button("Wet", glyph: "glyph-wet", speech: "Log wet diaper", action: .wet)
-    case .dirty: button("Dirty", glyph: "glyph-dirty", speech: "Log dirty diaper", action: .dirty)
+    case .wet: button("Wet", glyph: "glyph-wet", speech: "Log wet diaper", action: action(.wet))
+    case .dirty:
+      button("Dirty", glyph: "glyph-dirty", speech: "Log dirty diaper", action: action(.dirty))
     case .nursing: nursingButton
     case .pump:
       button(
-        pumping == nil ? "Pump" : "Stop pumping", glyph: "glyph-pump",
-        speech: pumping == nil ? "Start pumping" : "Stop pumping",
-        action: pumping == nil ? .startPumping : .stopPumping, start: pumping
+        pumping == nil || hidden ? "Pump" : "Stop pumping", glyph: "glyph-pump",
+        speech: pumping == nil ? "Start pumping" : "Stop pumping", action: action(.pump),
+        start: pumping
       )
       .invalidatableContent()
       .privacySensitive()
@@ -196,23 +196,61 @@ struct QuickLogFace: View {
     return confirmation.count(
       for: key, at: now, redacted: !redaction.isEmpty, showsBackground: !timesOnly)
   }
+}
+
+extension QuickLogFace {
+  /// Owner decision on #626 (comment 8007997333): while iOS hides details, the chosen idle keys in
+  /// their usual order, Edit Widget slots included (#605). Never add an omitted timer or displace a
+  /// key; an omitted timer stops in the app. Normal layouts keep running keys first.
+  static func layout(
+    _ preferences: LogButtonPreferences, slots: [QuickLogWidgetLayout.Slot] = [], small: Bool,
+    nursing: Bool, pumping: Bool, hidden: Bool
+  ) -> [[QuickLogWidgetLayout.Tile]] {
+    QuickLogWidgetLayout(
+      preferences: preferences, slots: slots, small: small, nursing: nursing && !hidden,
+      pumping: pumping && !hidden
+    ).rows
+  }
+
+  /// The intent a key runs. It follows the real timers, also when the placeholder draws them idle.
+  static func action(
+    _ tile: QuickLogWidgetLayout.Tile, nursing: Bool, pumping: Bool
+  ) -> QuickLogAction? {
+    switch tile {
+    case .bottle: nil
+    case .wet: .wet
+    case .dirty: .dirty
+    case .nursing: nursing ? .stopNursing : .startNursing
+    case .pump: pumping ? .stopPumping : .startPumping
+    }
+  }
+
+  /// VoiceOver name of a timer key while details are hidden: its kind only, never start, stop or time.
+  static func hiddenName(_ action: QuickLogAction?) -> String? {
+    switch action {
+    case .startNursing, .stopNursing: "Nursing"
+    case .startPumping, .stopPumping: "Pump"
+    default: nil
+    }
+  }
+
+  private func action(_ tile: QuickLogWidgetLayout.Tile) -> QuickLogAction? {
+    Self.action(tile, nursing: nursing != nil, pumping: pumping != nil)
+  }
 
   private func buttonName(
     _ title: String, action: QuickLogAction?, speech: String, start: Date?
   ) -> String {
-    if hidden {
-      switch action {
-      case .startNursing, .stopNursing: return "Nursing"
-      case .startPumping, .stopPumping: return "Pump"
-      default: break
-      }
+    if hidden, let neutral = Self.hiddenName(action) {
+      return opensApp ? "Open Changelog, \(neutral)" : neutral
     }
     if opensApp { return "Open Changelog, \(title)" }
     guard let start else { return speech }
     return "\(speech), \(MinuteText.spokenElapsed(start, now: now))"
   }
 
-  private func buttonLabel(_ title: String, glyph: String, start: Date?) -> some View {
+  private func buttonLabel(_ title: String, glyph: String, start running: Date?) -> some View {
+    let start = hidden ? nil : running
     let stop = start != nil
     let image = CareGlyph(name: glyph, size: small && !stop ? Style.smallGlyph : Style.mediumGlyph)
       .foregroundStyle(stop ? palette.stopLabel : palette.logButtonGlyph)
@@ -250,11 +288,12 @@ struct QuickLogFace: View {
 extension QuickLogFace {
   private func surface(stop: Bool) -> some View {
     let shape = RoundedRectangle(cornerRadius: small ? Style.smallRadius : Style.mediumRadius)
-    let fill = stop ? palette.stopFill : palette.logButtonFill
+    let idleFill = showsBackground ? palette.surfaceRecessed : palette.logButtonFill
+    let fill = stop ? palette.stopFill : idleFill
     return shape.fill(mode == .accented ? Color.primary.opacity(0.16) : fill)
       .overlay {
         if contrast == .increased {
-          shape.strokeBorder(palette.estimateOutline, lineWidth: 1)
+          shape.strokeBorder(palette.estimateOutline(for: contrast), lineWidth: 1)
         }
       }
       .widgetAccentable(stop)

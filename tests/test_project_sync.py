@@ -90,6 +90,17 @@ class SelectTests(unittest.TestCase):
         self.assertEqual(ps.select(known, current, NOW, 3), [10, 6, 7])
         self.assertEqual(ps.stale(current, known), {9: "I9"})
 
+    def test_an_old_row_whose_part_of_pr_merged_is_written_again(self):
+        old = "2026-12-10T11:00:00Z"
+        known = {1: item(1, state="closed", updated=old), 2: item(2, state="closed", updated=old),
+                 3: item(3, state="closed", updated=old, pr=True, head="copilot/x", merged=old, part=[1])}
+        row = {"Stage": "Done, no PR", "Kind": "Idea"}
+        current = {1: {"id": "I1", "values": row}, 2: {"id": "I2", "values": row},
+                   3: {"id": "I3", "values": {"Stage": "Shipped", "Kind": "App PR", "Merged": "2026-12-10"}}}
+        self.assertEqual(ps.select(known, current, NOW, 10), [1])
+        current[1]["values"] = row | {"Stage": "Shipped", "Merged": "2026-12-10"}
+        self.assertEqual(ps.select(known, current, NOW, 10), [])
+
 
 if __name__ == "__main__":
     unittest.main()

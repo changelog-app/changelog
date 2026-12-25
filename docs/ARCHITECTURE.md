@@ -282,17 +282,22 @@ light and large dark. These `widget-face-*` images supplement SpringBoard eviden
 Under privacy redaction, check `widget-face-lock-{idle,running,practice}-{light,dark}.png`
 for readable times on synthetic wallpapers. Check feeds above the axis, diapers below,
 and Practice instead of marks. On device, check vibrant contrast on both wallpapers
-and one VoiceOver stop. At xxLarge, ticks can drop; both glyphs stay.
+and one VoiceOver stop. At xxLarge, ticks can drop; both glyphs stay below the chart.
 The same artifact includes `widget-care-times-{short,long}-{light,dark}.png`.
-Each synthetic board follows its mockup: three sections, top-row crops. Fit probes read
-each half with Vision at 124-220 pt, 147 pt included: no ellipsis, `12h` keeps full speech,
-and `just now`/`Not logged` wrap in Small's half at xxLarge.
-Check `widget-face-small-redacted-light.png`
-for hidden Home Screen care data.
-Quick log uses four optional positions on small and five numbered slots on medium.
+Each synthetic board shows three sections with times-row crops. Fit probes read
+each half with Vision at 124–220 pt, including 147 pt. No ellipsis; `12h` keeps full speech.
+`just now` and `Not logged` wrap in Small's half at xxLarge.
+Check `widget-face-small-redacted-light.png`, `widget-face-large-redacted-{light,dark}.png`
+and `widget-quick-log-{small,medium}-redacted-{light,dark}.png` for hidden Home Screen care data.
+`CareWidgetRedactionTests` renders each Home and StandBy face redacted, idle and running: pixels must match (#626).
+It also checks the redacted Quick log keeps the chosen idle keys in order whatever runs, a chosen timer key keeps its own
+timer's intent (an omitted timer stops in the app; owner decision on #626) and timer keys speak only their kind.
+`testLockWidgetFaces` also checks Large keeps its totals strip at the xxLarge cap.
+Quick log uses one `AppIntentConfiguration`, with four optional positions on small and five numbered slots on medium.
 Unset positions fall back to the saved `first` through `fourth` choices, including Off.
 Keep the existing widget kind. WidgetKit stores slots per widget. Core resolves them against
-the current Today settings and keeps running timers reachable. The snapshot format is unchanged.
+the current Today settings and keeps running timers reachable, except while iOS hides details (above).
+The snapshot format is unchanged.
 Quick log adds 20 fixed-clock captures:
 `widget-quick-log-{small,medium}-{idle,running,both,two,four}-{light,dark}.png`.
 SpringBoard evidence pairs both native editors in `widget-quick-log-edit-{light,dark}.png`
@@ -591,12 +596,17 @@ re-reads every hashed input before one assignment or major review. Plan
 freshness (retro 2026-12-17; #343 step 5 named `ci.yml` after #333 moved the
 extract to `ci-ios.sh`): selector compares main at plan time with main now;
 plan paths changed or removed → one advisory line in the Copilot task (paths
-only, verifier-checked shape, not evidence; read errors → no line). Queue:
-FIFO; `factory:unblocker` jumps the line, no extra slot.
+only, verifier-checked shape, not evidence; read errors → no line). Same way,
+`design_shots` names that main's extraction fixtures (`tests/test_ci_ios.py`)
+don't know → one advisory line plus the check the builder runs on Linux,
+`python3 -m scripts.factory.shots NAME…` (#585: first green iPhone round
+without its four boards). Logged, never blocks: fixtures can be incomplete.
+Queue: FIFO; `factory:unblocker` jumps the line, no extra slot.
 Overlap-aware (retro 2026-12-17: 0.7 conflict merges per idea PR): with work in
 flight, the first of up to 5 ready plain ideas whose plan app paths (ci_paths
 `TRIGGERS`) miss every in-flight app path wins (open PR files, else reserved
-plan); all overlap or unreadable → FIFO head. Unblocker, major keep
+plan; also files of open, unheld PRs from local sessions, which take no slot,
+owner 2026-12-25); all overlap or unreadable → FIFO head. Unblocker, major keep
 their place. Ordering reads stay out of the hashed grant evidence.
 One idea per build (owner decision 2026-12-23; bundling from 2026-12-16 ran
 twice and needed a person both times, #346, #602/#569): the verifier and the
@@ -782,7 +792,7 @@ an idea with an open PR that closes it is measured by that PR.
 [ADR 0021](decisions/0021-factory-flow.md). `flow_fetch.py` reads (flags, times, titles, cause codes; no comment or
 annotation text), `flow.py` derives; both consumers share them.
 
-- Facts. PR → idea links = GitHub closing references, same repo. Stage, first match: Shelved (closed not planned),
+- Facts. PR → idea links = GitHub closing references + `Part of #N` lines, same repo. Stage, first match: Shelved (closed not planned),
   Shipped (closed completed + merged linked PR; open idea never Shipped, reopen wins), Done, no PR (closed completed,
   no merge), Merge queue, In CI (run in progress), Fixing (last round red, `factory:stalled`, or Copilot back on a red
   PR), Building, Planned, Design, Idea. Merged + lead time only with a merged link. Round = PR CI attempt whose run
@@ -790,7 +800,9 @@ annotation text), `flow.py` derives; both consumers share them.
   `xcode-*`/`macos-*` jobs with a runner, PR + merge-group runs; unacquired jobs counted apart. TestFlight = merge's
   main push run (same SHA, else first push ≤10 min after); skipped = no app change; cancelled = next upload; build =
   run number. Canaries (`flow.CANARY`) out everywhere. Where time goes (filing → merge): first active of
-  `flow.SEGMENTS`; upload to TestFlight reported apart.
+  `flow.SEGMENTS`; upload to TestFlight reported apart. Before the build starts, Blocked (`blocked by` link to an issue
+  open at that moment, same repo) and On hold (`flow.IDEA_HOLDS`) rank above Seat wait and Planning: no free seat would
+  start the idea.
 - Private org Project, pinned (`project_sync.NUMBER`; title or visibility wrong → stop): `factory-project.yml`, one
   concurrency group, never on push. Every run reads changes since the last successful run started, never its trigger:
   a replaced pending run loses nothing.
@@ -798,7 +810,7 @@ annotation text), `flow.py` derives; both consumers share them.
     the wake's jobs) starts it when a stage input moved at or after the newest sync start (no slack: a handled change
     never replays) and no sync waits; failed run → 10 min backoff; enabled, no halt. Stage inputs
     (`project_wake.changes`): stage issue events (labels in `project_wake.LABELS`, Copilot assignment, close, reopen,
-    merge, queue, draft, Copilot work), new issues and PRs, PR and merge-group CI runs started, re-run or finished. Rows: changed items + same-repo closing links both ways,
+    merge, queue, draft, Copilot work), new issues and PRs, PR and merge-group CI runs started, re-run or finished. Rows: changed items + same-repo closing and `Part of` links both ways,
     two rounds (batch partners); current state; CI runs of open PRs only; writes Stage, Kind, dates; ≤`LIMIT` rows,
     rest to the full run. No Project scan, CI history or costs.
   - Full: `daily` = cron 13:07 UTC, else `project` once no full run succeeded since 13:00 UTC (retry ≤ hourly); a
@@ -809,16 +821,18 @@ annotation text), `flow.py` derives; both consumers share them.
   with backlog = red. Step summary: counts only. Errors log codes only. Views reconciled by name
   (`updateProjectV2View`); roadmap dates + charts have no API.
 - Recovery incidents. Each human-identity action (`flow.interventions`) gets a class (`flow.CLASSES`) from evidence:
-  recovery (steering or commits on a held/red PR, unlabel of a bot hold, re-run of a failed attempt, manual dispatch,
+  recovery (steering or commits on a held/red PR, unlabel of a bot hold, re-run of a failed attempt, manual dispatch
+  (a server deploy only when the deploy attempt before it had failed, else delivery),
   off-factory PR fixing a held item), owner input (decision answers incl. emoji receipts, owner holds, device-check
   replies), relay (flagged agent post), off-factory delivery, automation side effects (merge closures, PR-creation and
   controller assignments), unknown. `flow.Incidents` groups recovery by item lineage (off-factory fix joins the held
   item; re-run joins its PR) and closes on a green round, merge or close; a later failure opens a new one. Owner-token
   factory comments end with a recognized `AUTOMATION` marker. Counted from 12-14 (old workflows dispatched as owner).
 - Local dashboard (`flow_dashboard.py` + `flow_page.py`, Plotly pinned): renders locally, never committed. Last 7
-  complete UTC days for tiles and charts, today shaded partial, data-through time, no green zero with missing reads,
+  complete UTC days for tiles and charts, today shaded partial, data-read time, no green zero with missing reads,
   aging stalls or no shipments. Cache private (0700); `flow-local.sh` refreshes with installed code, moves code only on
-  `update`.
+  `update`; `install` keeps `serve` running: same page on 127.0.0.1 with Refresh button, refreshes on opening when data
+  is over an hour old.
 - Change markers: `.github/factory/changes.json` (`at`, `pr`, `label`). Factory change that may move flow metrics →
   append a line.
 

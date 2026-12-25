@@ -435,6 +435,8 @@ class QuickLogScreenshotExportTests(unittest.TestCase):
     shots += [f"widget-home-small-volume-{mode}" for mode in ("light", "dark")]
     shots += ["widget-face-medium-dense-light", "widget-face-large-dense-dark"]
     shots += ["widget-face-small-redacted-light"]
+    shots += [f"widget-{face}-redacted-{mode}" for face in ("face-large", "quick-log-small", "quick-log-medium")
+              for mode in ("light", "dark")]
     shots += [f"widget-face-lock-{state}-{mode}"
               for state in ("idle", "running", "practice") for mode in ("light", "dark")]
     lock_compositions = [
@@ -442,10 +444,11 @@ class QuickLogScreenshotExportTests(unittest.TestCase):
         "widget-face-lock-rows-light", "widget-face-lock-rows-dark",
         "widget-face-lock-placed-light", "widget-face-lock-placed-dark", "widget-face-lock-placed-ax5",
     ]
-    shots += lock_compositions
+    small_hero_sizes = [f"widget-face-small-xxl-{length}-{mode}"
+                        for length in ("short", "long") for mode in ("light", "dark")]
     care_times_boards = [f"widget-care-times-{state}-{mode}"
                          for state in ("short", "long") for mode in ("light", "dark")]
-    shots += care_times_boards
+    shots += lock_compositions + small_hero_sizes + care_times_boards
     shots += [f"widget-quick-log-{size}-{state}-{mode}" for size in ("small", "medium")
               for state in ("idle", "running", "both", "two", "four") for mode in ("light", "dark")]
     shots += [f"widget-quick-log-{kind}-{mode}" for kind in ("edit", "installed", "board")
@@ -472,7 +475,7 @@ class QuickLogScreenshotExportTests(unittest.TestCase):
             mode = self.registry[name]
             return {"dark": "-QuickLogDark", "dark-ax": "-QuickLogDarkAX"}.get(
                 mode, "-QuickLogContrast" if mode.startswith("contrast-") else "-QuickLog")
-        if name in self.lock_compositions or name in self.care_times_boards:
+        if name in self.lock_compositions + self.small_hero_sizes + self.care_times_boards:
             return "-WidgetFaces"
         if name.startswith("widget-"):
             return "-Widget"
@@ -672,7 +675,8 @@ esac
         result, exported = self.export([*self.shots], **pr)  # Other areas' and warm-up captures are ignored.
         self.assertEqual((result.returncode, exported), (0, sorted(f"{name}.png" for name in mine + today + widgets)))
         for missing in ("settings-dark", "account-ax-signin", "backup-light-restore", today[0], widgets[0],
-                        *self.lock_compositions, *self.care_times_boards):
+                        "widget-quick-log-medium-redacted-dark", *self.lock_compositions,
+                        *self.small_hero_sizes, *self.care_times_boards):
             with self.subTest(missing=missing):
                 result, _ = self.export([n for n in mine + today + widgets if n != missing], **pr)
                 self.assertNotEqual(result.returncode, 0)

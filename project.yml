@@ -23,6 +23,7 @@ targets:
       - Shared/VolumeText.swift
       - Shared/WidgetCredentials.swift
       - Widgets/CareDetailsView.swift
+      - Widgets/CareTotalsStrip.swift
       - Widgets/CareTimesRow.swift
       - Widgets/QuickLogFace.swift
       - Widgets/OpenQuickLogAppIntent.swift
@@ -162,6 +163,8 @@ targets:
       - Shared/LogButtonDefaults.swift
       - Widgets/OpenQuickLogAppIntent.swift
       - Widgets/CareDetailsView.swift
+      - Widgets/CareTotalsStrip.swift
+      - Widgets/QuickLogFace.swift
       - Widgets/CareTimesRow.swift
       - Widgets/CareWidgetContent.swift
       - Widgets/CareWidgetLockScreen.swift
@@ -172,6 +175,8 @@ targets:
       - Shared/CareDayLine.swift
       - App/Assets.xcassets
       - AppTests
+      - path: docs/design/pebble-tokens.json
+        buildPhase: resources
     dependencies:
       - package: Core
       - package: supabase-swift
