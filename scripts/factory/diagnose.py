@@ -65,9 +65,11 @@ def again(comments, repo, head):
     made, phase = len(asks(comments)), state(comments)
     if phase != "ready" or made >= MAX or requested(comments)[0] == head:
         return phase == "failed" and made == 1
-    named = {test for c in comments if bot(c) and c["body"].startswith("Factory diagnosis (v1) ") for test in TEST.findall(c["body"])}
-    red = {test for _, notes in failures(repo, head) for n in notes for test in TEST.findall(str(n.get("message") or ""))}
-    return bool(red) and not red & named
+    def red(sha):
+        return {test for _, notes in failures(repo, sha) for n in notes for test in TEST.findall(str(n.get("message") or ""))}
+    # Every version compared must name its failed tests: without a name, the same failure would look like a new one.
+    now, before = red(head), [red(REQUESTED.fullmatch(comments[i]["body"])[1]) for i in asks(comments)]
+    return bool(now) and all(before) and not any(now & tests for tests in before)
 
 
 def diagnosis(comments, head):

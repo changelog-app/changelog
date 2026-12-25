@@ -664,7 +664,7 @@ fix sat in a code block and was deleted; `unknown` counts, it names what the age
 the failure artifact, #679) → repair links it in one owner `@copilot` round with the failed jobs and artifact; that
 head gets no generic nudge. Failed or malformed diagnosis, or none within 30 min → asked once more, also when it already
 stalled the PR (label drops first, so conflict repair can run) or repair parked it before `stop` saw the red head (#684).
-Fix worked, another test red on the new head → its own diagnosis (tests named in the failure annotations; max 3 per PR;
+Fix worked, another test red on the new head → its own diagnosis (both heads' failure annotations must name tests, none in common; max 3 per PR;
 #679). Same test red again or a second failed diagnosis →
 `factory:stalled` + PR notice, no @mention. Head whose failed checks are all Xcode compile failures (`** TEST BUILD
 FAILED **`; Copilot can't compile the app on Linux) = no red round, no stall; its first two nudges per PR spend no repair

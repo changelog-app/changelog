@@ -226,6 +226,8 @@ class ParkingTests(unittest.TestCase):
             ([notice, asked, asked], [("ci-ios", [])], None, False, 0),  # One retry.
             ([notice, asked, ready], [("ci-ios", [])], "unparked", True, 1),  # PR note.
             ([notice, asked, ready, fixed], [("ci-ios", [])], None, False, 0),  # Its round is spent: final.
+            # A round for an older head doesn't spend this head's (#679's second diagnosis).
+            ([notice, asked, ready, fixed | {"body": fixed["body"].replace(head, "b" * 40)}], [("ci-ios", [])], "unparked", True, 1),
         ):
             with self.subTest(comments=len(comments), red=bool(red)), \
                  patch.object(parking, "api", side_effect=[[event], comments, pr]), \

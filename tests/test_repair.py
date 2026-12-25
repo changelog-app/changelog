@@ -430,6 +430,10 @@ class RepairTests(unittest.TestCase):
                                  "`unknown`, find the cause in the code and the failure artifact.\n\nFailed: ci-ios-test."
                                  f"\n\n<!-- factory-diagnose-fix:v1:{HEAD} -->"])
         self.assertTrue(diagnose.valid(text + "\n", HEAD))
+        # #679: a round for an older head doesn't spend this head's; this head's own does.
+        older = {"user": OWNER | {"id": 17}, "created_at": "t", "updated_at": "t", "body": posts[0].replace(HEAD, "b" * 40)}
+        self.assertEqual(self.worker["diagnosis_fix"]([older, found], REPO, 7, HEAD, 17), posts[0])
+        self.assertIsNone(self.worker["diagnosis_fix"]([older, found, older | {"body": posts[0]}], REPO, 7, HEAD, 17))
         for forged in ({"user": {"id": 5}}, {"updated_at": "later"},
                        {"body": text.replace("Fix:", "Notes:")}, {"body": text.replace(HEAD, "b" * 40)}):
             self.assertIsNone(self.worker["diagnosis_fix"]([found | forged], REPO, 7, HEAD, 17), forged)
@@ -591,7 +595,8 @@ class StopTests(unittest.TestCase):
                            CHECK_REPAIR_HEALTH="true", GITHUB_OUTPUT=str(Path(directory, "out"))), \
                 patch.object(repair, "api", api), patch.object(repair, "write_json", post), \
                 patch.object(repair, "read", lambda *args: self.log), \
-                patch.object(diagnose, "failures", lambda *_: list(self.red_checks)), \
+                patch.object(diagnose, "failures", lambda _, sha: list(
+                    self.red_checks(sha) if callable(self.red_checks) else self.red_checks)), \
                 contextlib.redirect_stdout(io.StringIO()) as printed:
             repair.main("stop")
             out = Path(directory, "out")
@@ -984,12 +989,13 @@ class StopTests(unittest.TestCase):
         self.assertIn(f"<!-- factory-ci-round:v1:7:{'e' * 40}:1 -->", str(posts))
         self.assertIn((f"repos/{REPO}/issues/7/labels", {"labels": ["factory:stalled"]}), posts)
         # #679: that diagnosis worked and another test is red now. It gets its own, also when the PR already stalled.
-        told = bot(f"Factory diagnosis (v1) {HEAD}\n\nRoot cause:\n\n- `testA` x\n\nFix:\n\n- y\n\nCheck:\n\n- z\n")
+        told = bot(f"Factory diagnosis (v1) {HEAD}\n\nRoot cause:\n\n- x\n\nFix:\n\n- y\n\nCheck:\n\n- z\n")
+        def red(test):
+            return [({"id": 2, "name": "ci-ios-screens", "conclusion": "failure"}, [{"message": f"Fast fail: T.{test} failed"}])]
         notice = bot("<!-- factory-ci-stall:v1 -->\n#7 stopped after two red CI rounds. Please review the failed checks.")
         for test, asks in (("testB", True), ("testA", False)):
             self.existing, posts = [*rounds, asked, told, notice], []
-            with self.subTest(test), patch.object(self, "red_checks", [(
-                    {"id": 2, "name": "ci-ios-screens", "conclusion": "failure"}, [{"message": f"Fast fail: T.{test} failed"}])]):
+            with self.subTest(test), patch.object(self, "red_checks", lambda sha: red("testA" if sha == HEAD else test)):
                 self.run_stop(lambda path, method, body: posts.append((path, body)), runs=[third, self.RED, older], head="e" * 40)
                 self.assertEqual(diagnose.REQUEST.format("e" * 40) in str(posts), asks)
                 self.assertNotIn("factory:stalled", str(posts))
