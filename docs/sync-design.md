@@ -520,11 +520,14 @@ Keep the log and events until the owner deletes the log or their account
   Deleting a reopened session still uploads.
 - When a save uploads: at once while the app is open. Leaving the app with entries waiting, or in
   the middle of a save, holds iOS background time (`beginBackgroundTask`, doc) until that upload
-  ends. So does a save from a widget, Lock Screen or Live Activity button or Siri. Save and
-  confirmation never wait for the network. Offline, out of time or suspended: the entry
-  stays marked as not sent. It goes up when the app opens or on the next background push, whose
-  wake uploads as well as catches up. Same membership, consent and erase checks every time. A
-  phone that doesn't share asks for no time and sends nothing.
+  ends. So does a save from the Quick log widget or Siri; a later Lock Screen or Live Activity
+  button inherits it by saving through `finishSave`. Save and confirmation never wait for the
+  network. Offline, out of time or suspended: the entry stays marked as not sent. It goes up when
+  the app opens, with the next save outside the app or on the next background push, whose wake
+  uploads as well as catches up. Best effort: with a quiet partner and nothing else logged, that
+  can take a while. iOS refusing the time doesn't stop the try. Same membership, consent and erase checks every time ([ADR
+  0017](decisions/0017-two-caregiver-sync-supabase.md#amendment-uploads-while-the-app-is-closed-2026-12-24)).
+  A phone that doesn't share asks for no time and sends nothing.
 - An entry uploads whole or not at all: one insert. Small entries share a request up to
   100 lines; a longer entry gets its own. Only the ID read-back is split (100 per URL).
 - Send `x-device-id`, this phone's registered device, with uploads and `put_summary` (§9.2).

@@ -10,11 +10,8 @@ final class UploadTime {
   static let system: Request = { expired in
     let app = UIApplication.shared
     let id = app.beginBackgroundTask(withName: "Shared log upload", expirationHandler: expired)
-    guard id != .invalid else {
-      expired()
-      return {}
-    }
-    return { app.endBackgroundTask(id) }
+    // Refused: the upload still tries. Suspended halfway, the entry stays waiting.
+    return { if id != .invalid { app.endBackgroundTask(id) } }
   }
 
   private var giveBack: (@MainActor () -> Void)?
@@ -26,11 +23,11 @@ final class UploadTime {
   }
 
   func run(_ upload: @escaping @MainActor () async -> Void) {
+    guard !expired else { return end() }
     work = Task {
       await upload()
       end()
     }
-    if expired { work?.cancel() }
   }
 
   /// iOS ends an app that keeps the time, so every path gets here.
@@ -47,6 +44,13 @@ final class UploadTime {
 }
 
 extension PracticeLiveSync {
+  /// A silent push: restore this phone's membership, then catch up and upload.
+  func wake(flow: CaregiverFlow) async throws -> FetchResult {
+    guard !erasing() else { return .noData }
+    try await flow.restoreForPush()
+    return await fetch(flow: flow)
+  }
+
   /// iOS suspends the app seconds after it leaves the screen, often right after a save.
   func leaveScreen() {
     suspend()

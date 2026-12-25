@@ -23,6 +23,7 @@ final class PracticeLiveSync {
   @ObservationIgnored private var delayed: Task<Void, Never>?
   @ObservationIgnored private var wake: AsyncStream<Void>.Continuation?
   @ObservationIgnored var uploadTime: UploadTime.Request = { _ in {} }
+  @ObservationIgnored var erasing: @MainActor () -> Bool = { PhoneErase.blocked }
   private let makeTransport: (SyncScope, UUID) -> (any PracticeListeningTransport)?
   @ObservationIgnored private var transport: (any PracticeListeningTransport)?
   private var connectionError: SyncFailure?
@@ -340,15 +341,18 @@ extension PracticeLiveSync {
 
   func fetch(flow: CaregiverFlow) async -> FetchResult {
     do {
-      guard let member = flow.liveMembership, let session = try await connect(flow, member) else {
-        return .noData
-      }
+      guard !erasing(), let member = flow.liveMembership,
+        let session = try await connect(flow, member)
+      else { return .noData }
+      if !member.practice { try await CareJournal.prepareForEdits(session.journal) }
       let before = try await session.liveEvents()
-      // A silent launch never opened the store: what is on disk was saved before.
-      let saved = store?.phase == .unloaded ? Set(before.map(\.id)) : store?.verifiedLiveIDs
       guard current(session), !Task.isCancelled else { return .noData }
+      // A silent launch never opened the store: what is on disk was saved before.
+      let saved = store.map {
+        $0.phase == .unloaded ? Set(before.map(\.id)) : $0.verifiedLiveIDs
+      }
       let result = try await session.synchronize(
-        only: member.practice ? [] : saved, cancelPassOnCancellation: true)
+        only: member.practice ? [] : saved ?? [], cancelPassOnCancellation: true)
       guard current(session), !Task.isCancelled else { return .noData }
       if result.sharingEnded {
         await finishEndedMembership(session)

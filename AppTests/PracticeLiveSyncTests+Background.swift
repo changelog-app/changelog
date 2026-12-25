@@ -6,7 +6,7 @@
   extension PracticeLiveSyncTests {
     /// One launch of the app in the background: nothing on screen, the store never opened.
     @MainActor
-    private struct Launch {
+    struct Launch {
       let flow: CaregiverFlow
       let store: QuickLogStore
       let live: PracticeLiveSync
@@ -34,13 +34,12 @@
       }
 
       func wake() async throws {
-        try await flow.restoreForPush()
-        _ = await live.fetch(flow: flow)
+        _ = try await live.wake(flow: flow)
       }
     }
 
     @MainActor
-    private final class TimeProbe {
+    final class TimeProbe {
       private(set) var asked = 0
       private(set) var givenBack = 0
       private(set) var runOut: (@MainActor @Sendable () -> Void)?
@@ -58,12 +57,13 @@
       }
     }
 
-    private func launch(
+    func launch(
       _ member: CaregiverFlow.LiveMembership, in directory: URL, server: ListenerProbe,
-      erasing: Bool = false
+      signedIn: Bool = true, journal: Journal? = nil
     ) throws -> Launch {
       let live = PracticeLiveSync { _, _ in server }
-      let flow = makeFlow(live, directory: directory, user: erasing ? nil : member.user)
+      let flow = makeFlow(
+        live, directory: directory, user: signedIn ? member.user : nil, journal: journal)
       let store = QuickLogStore(journal: try flow.selectedJournal(), publisher: .discarding)
       store.sharing = flow
       live.store = store
@@ -73,7 +73,7 @@
     }
 
     /// What the phone's own record says after the app is gone.
-    private func notSent(
+    func notSent(
       _ phone: Launch, _ member: CaregiverFlow.LiveMembership, _ server: ListenerProbe
     ) async throws -> Set<UUID> {
       try await SyncSession.live(
@@ -82,7 +82,7 @@
       ).snapshot().pendingIDs
     }
 
-    private func withSharedPhone(
+    func withSharedPhone(
       _ test: (CaregiverFlow.LiveMembership, URL, ListenerProbe) async throws -> Void
     ) async throws {
       try await SyncPolicy.$realDataOverride.withValue(true) {
@@ -145,58 +145,6 @@
         #expect(server.uploads == [id])
         #expect(try await woken.store.journal.load().map(\.id) == [id])
         await woken.live.stop()
-      }
-    }
-
-    @Test func wakeUploadsWhatWasSavedOfflineButNoRunningTimer() async throws {
-      try await withSharedPhone { member, directory, server in
-        server.pageFailure = .offline
-        let phone = try launch(member, in: directory, server: server)
-        let diaper = try await phone.save(.dirty, in: directory)
-        try await wait { phone.time.givenBack == 1 }
-        let timer = try await phone.save(.startNursing, in: directory)
-        try await wait { phone.time.givenBack == 2 }
-        #expect(server.uploads.isEmpty)
-        #expect(try await notSent(phone, member, server) == [diaper])
-        await phone.live.stop()
-
-        server.pageFailure = nil
-        let woken = try launch(member, in: directory, server: server)
-        try await woken.wake()
-        #expect(server.uploads == [diaper])
-        #expect(try await woken.store.journal.load().map(\.id) == [diaper, timer])
-        await woken.live.stop()
-      }
-    }
-
-    @Test func wakeUploadsNothingOnceSharingEndedOrAnEraseIsUnfinished() async throws {
-      try await withSharedPhone { member, directory, server in
-        server.pageFailure = .offline
-        let phone = try launch(member, in: directory, server: server)
-        _ = try await phone.save(.wet, in: directory)
-        try await wait { phone.time.givenBack == 1 }
-        await phone.live.stop()
-
-        // An unfinished erase hides the account, as LiveMembershipClient does.
-        server.pageFailure = nil
-        let pages = server.pages
-        let erasing = try launch(member, in: directory, server: server, erasing: true)
-        try await erasing.wake()
-        #expect(server.pages == pages && server.uploads.isEmpty)
-
-        server.pageFailure = .unauthorized
-        server.status = .success(.none)
-        let ended = try launch(member, in: directory, server: server)
-        try await ended.wake()
-        #expect(server.uploads.isEmpty)
-
-        // Sharing stopped on this phone: the server is back, the answer is gone.
-        server.pageFailure = nil
-        server.status = .success(.active)
-        try await ended.store.journal.stopSharing()
-        let left = try launch(member, in: directory, server: server)
-        try await left.wake()
-        #expect(left.flow.liveMembership == nil && server.uploads.isEmpty)
       }
     }
 
@@ -322,36 +270,6 @@
         server.beforeUpload = nil
         await phone.live.retry()
         try await wait { server.uploads == [id] }
-        await phone.live.stop()
-      }
-    }
-
-    @Test func offlineShortcutSaveCountsAsWaitingAtOnce() async throws {
-      try await withSharedPhone { member, directory, server in
-        let phone = try launch(member, in: directory, server: server)
-        try await phone.open()
-        try await wait { phone.live.diagnostics?.lastSync != nil && server.callbacks != nil }
-        #expect(phone.store.aggregateSyncStatus == .synced)
-        var online: CheckedContinuation<Void, Never>?
-        server.beforeMembership = {
-          guard online == nil else { return }
-          await withCheckedContinuation { online = $0 }
-        }
-        server.pageFailure = .offline
-        let id = try await phone.save(.wet, in: directory)
-        try await wait { online != nil }
-        @MainActor func isWaiting() -> Bool {
-          phone.store.pendingSyncCount == 1 && phone.store.syncStatus(for: id) == .waiting
-            && phone.store.aggregateSyncStatus == .waiting
-        }
-        #expect(isWaiting())
-        online?.resume()
-        try await wait { phone.time.givenBack == 1 }
-        #expect(isWaiting() && server.uploads.isEmpty)
-        server.pageFailure = nil
-        try await phone.wake()
-        #expect(server.uploads == [id] && phone.store.pendingSyncCount == 0)
-        #expect(phone.store.aggregateSyncStatus == .synced)
         await phone.live.stop()
       }
     }

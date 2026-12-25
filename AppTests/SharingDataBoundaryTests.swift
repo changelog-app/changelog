@@ -169,6 +169,7 @@ import Testing
           #expect(scope == member.scope && author == member.join)
           return transport
         })
+        live.store = reopened
         await restarted.signIn()
         if exit.erasesPhone {
           try LocalErase.verifyAbsent(try #require(reopened.accountFiles).storeURLs)
@@ -309,6 +310,7 @@ import Testing
       await back.choose(answer)
       #expect(back.liveMembership == member)
       let live = PracticeLiveSync(makeTransport: { _, _ in transport })
+      live.store = store
       _ = await live.fetch(flow: back)
       #expect(await transport.uploads == (answer == .add ? [theirs.id] : []))
       #expect(try await store.journal.load().map(\.id) == (answer == .add ? [theirs.id] : []))

@@ -229,6 +229,12 @@ proof of enforcement.
   log and events until the owner deletes that log or their account. Only the
   owner can list and delete ended logs and leftover practice logs; an active shared log is never listed. A failed request alone never
   proves access ended. Recheck membership under the same account before clearing it.
+- Real entries, notes included, may leave a closed or locked phone that shares a log
+  ([#694 choice A](https://github.com/changelog-app/changelog/issues/694#issuecomment-8049744699)):
+  after a widget or Siri save, when the app leaves the screen, and on a silent push. Less time to
+  fix a mistake first. Each such pass needs the completed Add or Archive answer, the same
+  account and an active server membership. It checks for an unfinished erase before it connects
+  and before every request. A phone that doesn't share makes no request. No entry data in logs.
 - Erase this iPhone leaves earlier backups and exports intact. Unlike sign-out,
   [device erase](sync-design.md#erase-this-iphone) proceeds without confirmed
   device removal. Block late registration, refresh and widget writes. Verify no
