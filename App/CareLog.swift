@@ -100,6 +100,7 @@ struct SnapshotPublisher: Sendable {
   var queue = DispatchQueue(label: "Changelog.widget-publication", qos: .utility)
 
   var confirmationContainer: URL?
+  var eraseBlocked: @Sendable () -> Bool = { false }
   private(set) var tap: QuickLogConfirmation.Action?
 
   func confirming(_ action: QuickLogConfirmation.Action) -> Self {
@@ -115,11 +116,8 @@ struct SnapshotPublisher: Sendable {
   }
 
   static let live = Self(
-    write: {
-      guard !PhoneErase.blocked else { throw CocoaError(.fileWriteNoPermission) }
-      try CareWidgetFile.write($0)
-    },
-    reload: requestReload, confirmationContainer: CareWidgetFile.container)
+    write: CareWidgetFile.write, reload: requestReload,
+    confirmationContainer: CareWidgetFile.container, eraseBlocked: { PhoneErase.blocked })
 
   static func reloadNow() {
     reloadWidgets { WidgetCenter.shared.reloadTimelines(ofKind: $0) }
@@ -219,9 +217,13 @@ struct SnapshotPublisher: Sendable {
       summary: projection, generatedAt: generatedAt, preference: settings.estimate,
       calendar: .current, volumeUnit: settings.volumeUnit)
     do {
-      try write(snapshot)
-      let update = tap.map(CareWidgetFile.ConfirmationUpdate.tap) ?? .clear
-      CareWidgetFile.confirmation(update, in: confirmationContainer)
+      if eraseBlocked() {
+        CareWidgetFile.confirmation(.clear, in: confirmationContainer)
+      } else {
+        try write(snapshot)
+        let update = tap.map(CareWidgetFile.ConfirmationUpdate.tap) ?? .clear
+        CareWidgetFile.confirmation(update, in: confirmationContainer)
+      }
       reload()
     } catch {
       // The widget is derived data. A failed write must not change the journal result.

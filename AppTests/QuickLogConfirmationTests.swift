@@ -127,6 +127,46 @@ struct QuickLogConfirmationTests {
     }
   }
 
+  @Test(arguments: [false, true])
+  func blockedEraseReloadsWithoutWritingOrConfirming(hasConfirmation: Bool) async throws {
+    defer { try? FileManager.default.removeItem(at: group) }
+    let stale = WidgetSnapshot(
+      summary: Core.Summary(events: [CareEvent(kind: .diaper(.wet))]), generatedAt: .now)
+    try CareWidgetFile.write(stale, in: group)
+    if hasConfirmation {
+      try #require(CareWidgetFile.confirmation(.tap(.wet), in: group) != nil)
+    }
+    let flag = WidgetCredentials.eraseFlag(in: group)
+    let blocked: @Sendable () -> Bool = { FileManager.default.fileExists(atPath: flag.path) }
+    let generation = UUID()
+    let sources = CareWidgetProvider.Sources(
+      projection: { .real(generation: generation) },
+      selection: {
+        guard !blocked() else { throw CocoaError(.fileReadNoPermission) }
+        return .init(mode: .real)
+      })
+    let provider = CareWidgetProvider(sources: sources) { try CareWidgetFile.read(in: group) }
+    let before = await provider.refreshedEntry(isPreview: false)
+    try #require(before.content.snapshot == stale)
+
+    try Data().write(to: flag)
+    let reloads = Mutex(0)
+    let publisher = SnapshotPublisher(
+      write: { _ in Issue.record("Snapshot written during erase") },
+      reload: {
+        #expect(!FileManager.default.fileExists(atPath: file.path))
+        reloads.withLock { $0 += 1 }
+      }, confirmationContainer: group, eraseBlocked: blocked)
+    publisher.confirming(.dirty).publish([CareEvent(kind: .diaper(.dirty))])
+    await publisher.finishPublication()
+    #expect(reloads.withLock { $0 } == 1)
+    #expect(!FileManager.default.fileExists(atPath: file.path))
+
+    let entry = await provider.refreshedEntry(isPreview: false)
+    #expect(entry.content.unavailable)
+    #expect(entry.content.snapshot == nil)
+  }
+
   @Test func failedSnapshotCannotConfirmATap() async {
     defer { try? FileManager.default.removeItem(at: group) }
     let publisher = SnapshotPublisher(
