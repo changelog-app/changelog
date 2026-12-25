@@ -51,6 +51,11 @@ requested Dynamic Type size, capped at xxLarge.
    Keep minute-only values intact. Never wrap a number, clip or use ellipses.
 
 Measured sizes for every iPhone: `widget.sizes` in [`pebble-tokens.json`](pebble-tokens.json).
+Scope for [#631](https://github.com/changelog-app/changelog/pull/631):
+the [#570 decision](https://github.com/changelog-app/changelog/issues/570#issuecomment-8053331923)
+assigns the under-ten-hour fit fix and size table to this PR. Size-table edits run iOS unit tests
+without selecting screenshot areas. The [#626 decision](https://github.com/changelog-app/changelog/issues/626#issuecomment-8041779175)
+separately covers short Small times at xxLarge.
 A 402 pt iPhone gives Small 128 pt inside its margins, so 40 pt per value, and rectangular
 148 pt, so 52. There `2h 21m` fits at 13 pt on Small and 17.5 on the Lock Screen; `12h 59m`
 becomes `12h`. The iPhone SE has the least room: 33 pt on Small.

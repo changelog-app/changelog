@@ -170,6 +170,7 @@ private struct CareHomeFace: View {
         .accessibilityHidden(true)
       }
     }
+    .accessibilityHidden(hidden)
     .privacySensitive()
   }
 

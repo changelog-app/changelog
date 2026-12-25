@@ -197,6 +197,12 @@ class CiPathsTests(unittest.TestCase):
                          ["skip=false", "widgets=false", "first=", "test_areas=none", "screens_areas=none", "screens=false",
                           "timer=true"])
 
+    def test_widget_token_changes_run_ios_tests_without_screenshots(self):
+        files = {"pulls/7/files": [[{"filename": "docs/design/pebble-tokens.json"}]]}
+        self.assertEqual(self.run_mode("skip", files, EVENT="pull_request", PR_NUMBER="7"),
+                         ["skip=false", "widgets=false", "first=", "test_areas=none",
+                          "screens_areas=none", "screens=false", "timer=false"])
+
     def test_main_push_proof_accepts_a_skipped_group_only_without_trigger_changes_since_last_tested_main(self):
         sha, tested = "c" * 40, "a" * 40
         def jobs(conclusion):
