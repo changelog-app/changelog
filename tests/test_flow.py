@@ -19,6 +19,7 @@ from urllib.parse import parse_qs
 from scripts.factory import flow
 from scripts.factory import flow_dashboard
 from scripts.factory import flow_fetch
+from scripts.factory import flow_front
 from scripts.factory.flow_fetch import event_facts
 
 NOW = datetime(2026, 12, 20, 12, tzinfo=timezone.utc)
@@ -144,6 +145,94 @@ class RecordTests(unittest.TestCase):
                                  "Gate wait", "Mac wait", "CI running", "Merge queue"])
         self.assertEqual((segs[0][0], segs[-1][1]), (flow.ts(t(1)), flow.ts(t(8))))
         self.assertTrue(all(a[1] == b[0] for a, b in zip(segs, segs[1:])))
+
+
+    def test_part_of_pr_ships_a_completed_idea(self):
+        pr = item(2, pr=True, fixes=[], part=[1], merged=t(7), state="closed", closed=t(7))
+        done = item(1, state="closed", reason="completed", closed=t(9))
+        rec = flow.Flow(snap([done, pr]), NOW).record(1)
+        self.assertEqual((rec["stage"], rec["merged"], rec["prs"]), ("Shipped", flow.ts(t(7)), [2]))
+        self.assertEqual(flow.Flow(snap([item(1), pr]), NOW).stage(1), "Idea")  # open: the rest is still to do
+        unmerged = pr | {"merged": None}
+        self.assertEqual(flow.Flow(snap([done, unmerged]), NOW).stage(1), "Done, no PR")
+
+    def test_time_behind_an_open_blocker_is_blocked_not_planning(self):
+        events = {1: [ev("blocked_by_added", t(1), blocker=8), ev("blocked_by_added", t(1), blocker=9),
+                      ev("blocked_by_removed", t(4), blocker=9),
+                      ev("labeled", t(6), human=False, label="plan:posted")]}
+        blocker = item(8, state="closed", reason="completed", closed=t(5))
+        segs = flow.Flow(snap([item(1, labels=["plan:posted"]), blocker, item(9)], events), NOW).segments(1)
+        self.assertEqual(segs, [(flow.ts(t(1)), flow.ts(t(5)), "Blocked"), (flow.ts(t(5)), flow.ts(t(6)), "Planning"),
+                                (flow.ts(t(6)), NOW, "Seat wait")])
+        # Planned but still blocked or parked: no free seat would start it, so that isn't a seat wait.
+        events[1][-1]["t"] = t(2)
+        events[1] += [ev("labeled", t(7), label="factory:parked"), ev("unlabeled", t(8), label="factory:parked")]
+        segs = flow.Flow(snap([item(1, labels=["plan:posted"]), blocker, item(9)], events), NOW).segments(1)
+        self.assertEqual([(s[0].hour, s[2]) for s in segs], [(1, "Blocked"), (5, "Seat wait"), (7, "On hold"),
+                                                             (8, "Seat wait")])
+        # A build that starts while the link is still open ends the wait.
+        pr = item(2, pr=True, fixes=[1], created=t(3))
+        names = [s[2] for s in flow.Flow(snap([item(1), pr, item(8)], {1: events[1][:1]}), NOW).segments(1)]
+        self.assertEqual(names, ["Blocked", "Other"])
+
+    def test_step_names_the_work_and_leaves_waiting_ideas_out(self):
+        pr = item(2, pr=True, fixes=[1], part=[3], created=t(2))
+        red = run(10, pr["head"], created=t(4), updated=t(5), conclusion="failure")
+        f = flow.Flow(snap([item(1), pr, item(3), item(4, labels=["plan:posted"]), item(5, labels=["factory:parked"]),
+                            item(6, labels=[flow.ASK]), item(7), item(8)],
+                           {6: [ev("labeled", t(8), human=False, label=flow.ASK)],
+                            7: [ev("blocked_by_added", t(1), blocker=8)]}, [red]), NOW)
+        self.assertEqual(f.step(1), ("Fixing a failed test run", flow.ts(t(5))))
+        self.assertEqual(f.step(6), ("Waiting for you", flow.ts(t(8))))
+        self.assertEqual(f.step(8), ("Being planned", flow.ts(t(1))))
+        f.items[8]["labels"] = ["design:iterating"]  # No label event read: falls back to the filing time.
+        self.assertEqual(f.step(8), ("Being designed", flow.ts(t(1))))
+        # 3: the PR closes follow-up 1, which shows the work. 4 has no seat, 7 is blocked, 5 is parked.
+        self.assertEqual([f.step(n) for n in (3, 4, 7, 5)], ["line", "line", "line", "hold"])
+        f.runs[10].update(status="in_progress", conclusion=None, started=t(6))
+        self.assertEqual(f.step(1), ("Tests running", flow.ts(t(6))))
+
+
+class DeployTests(unittest.TestCase):
+    def test_a_planned_deploy_is_no_rescue_but_its_rerun_is(self):
+        by_hand = dict(event="workflow_dispatch", trigger="owner", human=True)
+        first_try = run(10, "main", path=".github/workflows/supabase-deploy.yml", conclusion="failure", **by_hand)
+        wake = run(11, "main", path=flow.CONTROLLER, created=t(4), **by_hand)
+        def rescues(runs, attempts=None):
+            s = snap([], runs=runs, attempts=attempts)
+            return [i["cause"] for i in flow.Incidents(s, flow.Flow(s, NOW), flow.interventions(s), NOW).list]
+        self.assertEqual(rescues([first_try]), [])
+        self.assertEqual(rescues([first_try, wake]), ["Manual wake"])
+        again = first_try | {"attempt": 2, "started": t(3), "conclusion": "success"}
+        self.assertEqual(rescues([again], {10: [[1, "owner", True, t(2), "failure"]]}), ["CI re-run"])
+
+
+class FrontTests(unittest.TestCase):
+    def model(self, hours_ago, seg="Seat wait"):
+        merged = [NOW - timedelta(hours=h) for h in hours_ago]
+        return {"now": NOW, "days": [NOW.date() - timedelta(days=i) for i in range(20, -1, -1)], "incidents": [],
+                "steps": [], "shipped": [{"n": n, "merged": at} for n, at in enumerate(merged)],
+                "segments": {n: [(at - timedelta(hours=6), at - timedelta(hours=2), seg),
+                                 (at - timedelta(hours=2), at, "CI running")] for n, at in enumerate(merged)}}
+
+    def test_headline_compares_a_day_with_the_week_before_it(self):
+        week = [30 + 12 * i for i in range(14)]  # Two a day.
+        for recent, start in (([1], "Slower: 1 idea shipped in the last 24 hours, 2 a day the week before."),
+                              ([1, 2], "About the usual pace: 2 ideas"), ([1, 2, 3, 4], "Faster: 4 ideas")):
+            line = flow_front.headline(flow_front.answers(self.model(recent + week), timezone.utc))
+            self.assertTrue(line.startswith(start), line)
+            self.assertTrue(line.endswith("Most time goes to waiting in line: 4 of 6 hours per idea."), line)
+        quiet = flow_front.headline(flow_front.answers(self.model([]), timezone.utc))
+        self.assertEqual(quiet, "About the usual pace: 0 ideas shipped in the last 24 hours, 0 a day the week before.")
+
+    def test_days_and_hours_count_the_same_merges(self):
+        a = flow_front.answers(self.model([1, 13, 30, 24 * 8]), timezone.utc)
+        self.assertEqual(a["days"]["ships"][-3:], [0, 2, 1])  # Noon: 1 h ago is today, 13 h and 30 h ago yesterday.
+        self.assertEqual((a["days"]["ideas"], a["hours"]["ideas"]), ((3, 1), (2, 1)))
+        self.assertEqual((a["hours"]["ships"][-1], a["hours"]["ships"][-3], len(a["hours"]["ships"])), (2, 1, 49))
+        self.assertEqual(sorted(s for segs in flow_front.GROUPS.values() for s in segs), sorted(flow.SEGMENTS))
+        for now, line in zip(a["days"]["spent"], a["days"]["line"]):
+            self.assertAlmostEqual(sum(line.values()), now["Waiting in line"])
 
 
 class InterventionTests(unittest.TestCase):
@@ -289,6 +378,37 @@ class CiHealthTests(unittest.TestCase):
                  2: flow.cause(["Fast fail: ci-ios-test failed first; this shard stopped."])}
         self.assertEqual([c for _, c in flow.red_causes(snap([], runs=runs, jobs=jobs, annotations=notes))],
                          ["Test failed"])
+
+
+class ReadTests(unittest.TestCase):
+    def test_blocker_number_is_kept(self):
+        row = {"event": "blocked_by_added", "created_at": t(2), "actor": {"login": "owner", "type": "User"},
+               "blocked_by": {"number": 8, "title": "Other"}}
+        self.assertIn("blocked_by_added", flow_fetch.KEEP)
+        self.assertEqual(event_facts(row)["blocker"], 8)
+
+    def test_an_older_cache_reads_every_pr_once_for_part_of_lines(self):
+        def pull(n, body):
+            return {"number": n, "head": {"ref": "x"}, "body": body, "updated_at": t(1), "merged_at": t(1)}
+        first = [pull(n, "") for n in range(200, 100, -1)]
+        pages, asked = [first, [pull(7, "Text\n\n- Part of #3\n")]], []
+
+        def get(path, *_):
+            if "/pulls?" not in path:
+                return []
+            asked.append(int(path.rsplit("page=", 1)[1]))
+            return pages[asked[-1] - 1]
+        with tempfile.TemporaryDirectory() as folder:
+            self.addCleanup(os.umask, os.umask(0o077))
+            source = flow_fetch.Source("o/r", cache=folder)
+            source.save("items.json", {7: item(7, pr=True)})
+            source.save("meta.json", {"items": t(5)})
+            with patch.object(source, "get", side_effect=get), \
+                    patch.object(flow_fetch, "closing_links", side_effect=lambda _, ns: {n: [] for n in ns}):
+                self.assertEqual(flow_fetch.items(source)[7]["part"], [3])
+                self.assertEqual(asked, [1, 2])
+                flow_fetch.items(source)
+        self.assertEqual(asked, [1, 2, 1])  # Then only PRs updated since the last read.
 
 
 class RunsTests(unittest.TestCase):

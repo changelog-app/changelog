@@ -71,6 +71,24 @@ def written(ops):
     return out
 
 
+class ClosedByTests(unittest.TestCase):
+    def test_part_of_prs_count_as_the_ideas_prs(self):
+        here, seen = {"repository": {"nameWithOwner": REPO}}, []
+
+        def answer(query):
+            seen.append(query)
+            return {"repository": {"i10": {
+                "closedByPullRequestsReferences": {"nodes": [{"number": 20} | here]},
+                "timelineItems": {"nodes": [{"source": {"number": 21, "body": "Done.\n\n- Part of #10"} | here},
+                                            {"source": {"number": 22, "body": "See #10, part of #10 maybe"} | here},
+                                            {"source": {"number": 23, "body": "- Part of #100"} | here},
+                                            {"source": {}}, {}]}}}}
+        source = flow_fetch.Source(REPO)
+        with patch.object(source, "graphql", side_effect=answer):
+            self.assertEqual(pu.closed_by(source, [10]), {10: [20, 21]})
+        self.assertEqual(seen[0].count("{"), seen[0].count("}"))
+
+
 class UpdateTests(unittest.TestCase):
     def run_update(self, source, changed, closes, closers, board=None, complete=True, timeline=None):
         board = board or {}

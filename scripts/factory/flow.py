@@ -22,7 +22,7 @@ ASK = "needs:decision"
 # Filing to merge, highest priority first: a moment counts once, for the first segment active then. Actual work
 # (Copilot, Mac queue, CI) shows before the waits around it; upload to TestFlight is reported apart.
 SEGMENTS = ("Merge queue", "Owner wait", "Design", "Copilot coding", "Mac wait", "CI running", "Gate wait",
-            "Fix rounds", "Seat wait", "Planning", "Other")
+            "Fix rounds", "Blocked", "On hold", "Seat wait", "Planning", "Other")
 # Code: (label, group). Recovery = hands on the machine; decisions = answers to factory asks; other = not proof of
 # a manual fix (comments, unclear assignments, factory work built off-factory).
 INTERVENTIONS = {"c": ("Reruns and dispatches", "recovery"), "b": ("Steering Copilot", "recovery"),
@@ -35,8 +35,12 @@ CLASSES = {"recovery": "Confirmed recovery", "unknown": "Unknown", "owner": "Own
            "delivery": "Off-factory delivery", "automation": "Automation side effects"}
 # Holds the factory sets; a person removing one is a manual unstick. Holds a person sets are owner input.
 BOT_HOLDS = {"factory:stalled", "factory:parked", "factory:blocked", "factory:plan-failed", "factory:unblocker"}
+# On an idea that isn't being built yet: no free seat would start it.
+IDEA_HOLDS = ("factory:parked", "factory:blocked", "blocked")
 OWNER_LABELS = {"factory:halt", "factory:blocked", "shelved", "design:approved", "decision:made"}
 TEST = "needs:test"
+# Starting a deploy by hand is planned work; re-running a failed one is still a rescue.
+DEPLOY = "supabase-deploy.yml"
 RECOVERED = {"failure", "cancelled", "timed_out", "startup_failure"}
 OPS = {"labeled", "unlabeled", "closed", "reopened", "added_to_merge_queue", "removed_from_merge_queue", "merged",
        "ready_for_review", "convert_to_draft", "head_ref_force_pushed"}
@@ -107,7 +111,8 @@ class Flow:
         for n, item in self.items.items():
             if not item["pr"]:
                 continue
-            for target in item.get("fixes", []):
+            # A PR that delivers an idea in parts says `Part of #N`; the idea closes later, after a check.
+            for target in dict.fromkeys(item.get("fixes", []) + item.get("part", [])):
                 if target in tasks:
                     self.design_prs[tasks[target]].add(n)
                 elif self.items.get(target, {}).get("idea"):
@@ -261,6 +266,60 @@ class Flow:
             "closed": ts(item["closed"]),
         }
 
+    def blocked(self, n):
+        """[(start, end)] an open `blocked by` link was on the idea: until it was removed or the blocker closed."""
+        events, out = self.events.get(n, []), []
+        for other in {e["blocker"] for e in events if e["e"] == "blocked_by_added"}:
+            closed = ts(self.items.get(other, {}).get("closed"))
+            out += [(a, min(b, closed) if closed else b)
+                    for a, b in spans(events, "blocked_by_added", {"blocked_by_removed"}, self.now, blocker=other)]
+        return out
+
+    def step(self, n):
+        """(what is happening, since) for an open idea being worked on, "line" while it waits for its turn (seat,
+        blocker, or a follow-up that carries the rest), "hold" while parked."""
+        item, stage = self.items[n], self.stage(n)
+        prs = sorted(p for p in self.prs_of[n] if self.items[p]["state"] == "open")
+        rows = [n] + prs
+        if any("factory:parked" in self.items[p]["labels"] for p in rows):
+            return "hold"
+        if prs and all(self.items[p].get("fixes") and n not in self.items[p]["fixes"] for p in prs):
+            return "line"  # The PR closes a follow-up; that row shows the work.
+        pr = prs[-1] if prs else None
+        filed = ts(self.items[pr]["created"] if prs else item["created"])
+
+        def latest(kind, **match):
+            """Newest such event on the idea or its open PRs; the filing time if the event is missing."""
+            return max((ts(e["t"]) for m in rows for e in self.events.get(m, []) if e["e"] == kind and all(
+                e.get(k) == v for k, v in match.items())), default=filed)
+        labels = {label for m in rows for label in self.items[m]["labels"]}
+        if ASK in labels:
+            return "Waiting for you", latest("labeled", label=ASK)
+        if "factory:stalled" in labels:
+            return "Stuck, needs a manual look", latest("labeled", label="factory:stalled")
+        if stage == "Merge queue":
+            return "In the merge queue", latest("added_to_merge_queue")
+        rounds = self.rounds(pr) if prs else []
+        if stage == "Fixing":
+            return "Fixing a failed test run", max((r[1] for r in rounds if r[2] == "red"), default=filed)
+        if stage == "In CI":
+            running = [ts(r.get("started") or r["created"]) for r in self.ci_runs[pr]
+                       if r["event"] == "pull_request" and r["status"] != "completed"]
+            if running:
+                return "Tests running", min(running)
+            if not rounds:
+                return "Waiting for tests", filed
+            return "Tests passed, waiting to merge", max(rounds[-1][1], latest("copilot_work_finished"))
+        if stage == "Building" and prs:
+            return "Being built", latest("copilot_work_started")
+        if stage == "Building" and not self.prs_of[n]:
+            return "Being built", latest("assigned", to=COPILOT)
+        if stage == "Design":
+            return "Being designed", latest("labeled", label="design:needed")
+        if stage == "Idea" and not any(b == self.now for _, b in self.blocked(n)):
+            return "Being planned", filed
+        return "line"
+
     def segments(self, n):
         """[(start, end, segment)] for an idea from filing to merge (or close, or now), merged where adjacent."""
         rec = self.record(n)
@@ -276,6 +335,8 @@ class Flow:
         build = rec["build_started"] or rec["pr_opened"]
         if rec["planned"]:
             windows["Seat wait"].append((rec["planned"], build or self.now))
+        windows["Blocked"] += [(a, min(b, build or b)) for a, b in self.blocked(n)]
+        windows["On hold"] += [(a, min(b, build or b)) for a, b, _ in label_spans(events, IDEA_HOLDS, self.now)]
         windows["Planning"].append((rec["filed"], rec["planned"] or build or self.now))
         for p in prs:
             pe = self.events.get(p, [])
@@ -577,7 +638,7 @@ class Incidents:
         if code == "c":
             if "prev" in r:
                 return "recovery" if r["prev"] in RECOVERED else "unknown"
-            return "recovery"
+            return "delivery" if r.get("workflow") == DEPLOY else "recovery"
         if code == "e":
             return "recovery" if self.outage_fix(n) else "delivery"
         if code == "d":

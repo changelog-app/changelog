@@ -1,8 +1,8 @@
 """Event update of the org Project (ADR 0021; `FLOW_MODE=update`, dispatched by the controller's `project` job).
 
 Rows: issues and PRs whose stage inputs changed since the last successful sync run started (`project_wake.changes`),
-plus their linked ideas, PRs and batch partners (same-repository closing references, both directions). Current state
-only: no Project scan, no CI history, job or cost reads; CI runs only for open PRs. Writes Stage, Kind and dates; the
+plus their linked ideas, PRs and batch partners (same-repository closing references and `Part of` lines, both ways).
+Current state only: no Project scan, no CI history, job or cost reads; CI runs only for open PRs. Writes Stage, Kind and dates; the
 daily full run keeps CI rounds, Mac minutes and TestFlight. Rows over LIMIT wait for the daily full run."""
 
 from datetime import timedelta
@@ -19,15 +19,21 @@ ROWS_QUERY = ("query($ids:[ID!]!){nodes(ids:$ids){... on Issue{number projectIte
 
 
 def closed_by(source, numbers):
-    """{issue: [PR numbers in this repository that close it]}, merged and closed PRs included, 40 issues a query."""
+    """{issue: [PR numbers in this repository that close it or name it in a `Part of` line]}, merged and closed PRs
+    included, 40 issues a query."""
     owner, name = source.repo.split("/")
     out, numbers = {}, sorted(numbers)
     for i in range(0, len(numbers), 40):
         fields = " ".join(f"i{n}:issue(number:{int(n)}){{closedByPullRequestsReferences(first:20,includeClosedPrs:true)"
-                          "{nodes{number repository{nameWithOwner}}}}" for n in numbers[i:i + 40])
+                          "{nodes{number repository{nameWithOwner}}} timelineItems(last:100,itemTypes:"
+                          "[CROSS_REFERENCED_EVENT]){nodes{... on CrossReferencedEvent{source{... on PullRequest"
+                          "{number body repository{nameWithOwner}}}}}}}" for n in numbers[i:i + 40])
         data = source.graphql(f'query{{repository(owner:{json.dumps(owner)},name:{json.dumps(name)}){{{fields}}}}}')
         for n in numbers[i:i + 40]:
-            nodes = ((data["repository"].get(f"i{n}") or {}).get("closedByPullRequestsReferences") or {}).get("nodes") or []
+            issue = data["repository"].get(f"i{n}") or {}
+            nodes = list((issue.get("closedByPullRequestsReferences") or {}).get("nodes") or [])
+            mentions = [(e or {}).get("source") or {} for e in (issue.get("timelineItems") or {}).get("nodes") or []]
+            nodes += [pr for pr in mentions if str(n) in flow_fetch.PART_LINE.findall(pr.get("body") or "")]
             out[n] = sorted({x["number"] for x in nodes if x["repository"]["nameWithOwner"] == source.repo})
     return out
 
@@ -54,7 +60,7 @@ def linked(source, seeds):
             known[p].update(flow_fetch.pull_facts(source.get(f"repos/{source.repo}/pulls/{p}")), fixes=links[p],
                             links=True)
         done_prs |= new
-        issues = {t for p in new for t in links[p]} - done_issues
+        issues = {t for p in new for t in links[p] + known[p]["part"]} - done_issues
         facts(issues)
         prs = set()
     return known
