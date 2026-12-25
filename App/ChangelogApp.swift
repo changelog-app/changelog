@@ -126,7 +126,7 @@ struct PebbleRoot: View {
         }
         Tab("Timeline", systemImage: "list.bullet", value: Page.timeline) {
           journalNavigation(palette) {
-            TimelineScreen(store: store, now: now)
+            TimelineScreen(store: store, now: now, account: account)
           }
           .environment(\.ownsStopFocus, page == .timeline)
           .id(store.eraseGeneration)
@@ -230,8 +230,8 @@ struct PebbleRoot: View {
     .sensoryFeedback(.warning, trigger: store.failedCount)
     // Bodies live in typed methods: inline, they made `body` one expression too slow to type-check under load
     // (nightly run 50558931933: "unable to type-check this expression in reasonable time").
-    .onChange(of: store.aggregateSyncStatus) { previous, status in
-      announceSync(from: previous, to: status)
+    .onChange(of: store.aggregateSyncStatus) { _, status in
+      announceSyncFailure(status)
     }
     .onChange(of: store.failedCount) { announceFailedSave() }
     .task(id: store.savedCount) { await showSavedBanner() }
@@ -240,13 +240,9 @@ struct PebbleRoot: View {
 }
 
 extension PebbleRoot {
-  private func announceSync(from previous: SyncStatus?, to status: SyncStatus?) {
-    guard scenePhase == .active, let previous, let status else { return }
-    if status == .failed {
-      AccessibilityNotification.Announcement("Couldn't sync. Tap to retry.").post()
-    } else if status == .synced, previous == .failed {
-      AccessibilityNotification.Announcement("All entries synced").post()
-    }
+  private func announceSyncFailure(_ status: SyncStatus?) {
+    guard scenePhase == .active, status == .failed else { return }
+    AccessibilityNotification.Announcement("Couldn't sync. Tap to retry.").post()
   }
 
   private func announceFailedSave() {

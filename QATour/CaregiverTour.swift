@@ -28,21 +28,12 @@ extension QATourTests {
   @MainActor
   private func sharingStatus(at mode: Mode) {
     launchCaregivers(mode, role: "owner", extra: ["-qaSharingStatus", "synced"])
-    var spoken: String?
     if mode != .ax5 { caregiverHome() }
     step("caregiver-sharing-status", flow: "caregivers") {
       if mode == .ax5 { openCaregivers() }
       press(app.buttons["caregiverCreate"])
       press(app.buttons["caregiverSubmit"])
-      let status = app.buttons.matching(identifier: "caregiverSyncStatus")
-        .matching(NSPredicate(format: "value BEGINSWITH %@", "Shared with Sage · Synced"))
-        .firstMatch
-      XCTAssertTrue(status.waitForExistence(timeout: 10))
-      if !status.isHittable { app.scrollViews.firstMatch.swipeDown() }
-      XCTAssertTrue(status.isHittable)
-      XCTAssertEqual(status.label, "Sync status")
-      spoken = try XCTUnwrap(status.value as? String)
-      XCTAssertTrue(spoken?.contains("Last synced") == true)
+      requireHealthyCaregivers("Shared with Sage")
     }
     step("caregiver-settings-status", flow: "caregivers") {
       press(app.navigationBars["Caregivers"].buttons.firstMatch)
@@ -50,15 +41,30 @@ extension QATourTests {
       XCTAssertTrue(link.waitForExistence(timeout: 10))
       if !link.isHittable { app.scrollViews["settingsScroll"].swipeUp() }
       XCTAssertTrue(link.isHittable)
-      XCTAssertEqual(link.value as? String, spoken)
+      XCTAssertEqual(link.value as? String, "Shared with Sage")
       XCTAssertEqual(app.buttons["settingsAccount"].value as? String, "Signed in with Apple")
     }
+    step("caregiver-sync-online-today", flow: "caregivers") {
+      press(app.buttons["settingsDone"])
+      press(app.buttons["logDiaper"])
+      press(app.buttons["Wet"])
+      assertSaved("Wet diaper saved")
+      XCTAssertFalse(app.buttons["offlineSync"].exists)
+    }
+    step("caregiver-sync-online-timeline", flow: "caregivers") {
+      press(app.tabBars.buttons["Timeline"])
+      XCTAssertTrue(element("timelineRow").waitForExistence(timeout: 10))
+      XCTAssertFalse(app.buttons["offlineSync"].exists)
+      XCTAssertFalse(unsentTimelineRows.firstMatch.exists)
+    }
     step("caregiver-about-status", flow: "caregivers") {
-      let sync = element("diagnosticsSync")
+      press(app.tabBars.buttons["Today"])
+      press(app.buttons["settings"])
+      let copy = app.buttons["copyDiagnostics"]
       let scroll = app.scrollViews["settingsScroll"]
-      for _ in 0..<12 where !sync.isHittable { scroll.swipeUp() }
-      XCTAssertTrue(sync.isHittable)
-      XCTAssertEqual(sync.value as? String, "Synced")
+      for _ in 0..<12 where !copy.isHittable { scroll.swipeUp() }
+      XCTAssertTrue(copy.isHittable)
+      XCTAssertFalse(element("diagnosticsSync").exists)
     }
     switchOff(owner: true)
     if mode == .light { deleteEndedLog() }
@@ -75,7 +81,6 @@ extension QATourTests {
 
   @MainActor
   private func syncOutage(at mode: Mode) {
-    let saves = mode == .light
     let failed = app.buttons.matching(identifier: "caregiverSyncStatus")
       .matching(NSPredicate(format: "value BEGINSWITH %@", "Just you · Couldn’t sync")).firstMatch
     launchCaregivers(mode, role: "owner", extra: ["-qaSyncOutage", "YES"])
@@ -85,41 +90,88 @@ extension QATourTests {
       press(app.buttons["caregiverSubmit"])
       XCTAssertTrue(failed.waitForExistence(timeout: 15))
       press(failed)
-      let clock = element("caregiverClockWarning")
-      XCTAssertTrue(clock.waitForExistence(timeout: 5))
-      XCTAssertEqual(
-        clock.label, "This iPhone’s clock may be off. Check Date & Time in Settings.")
+      let status = element("caregiverSyncState")
+      XCTAssertTrue(status.waitForExistence(timeout: 5))
+      XCTAssertTrue((status.value as? String)?.contains("Couldn’t sync") == true)
       XCTAssertTrue(app.buttons["caregiverRetrySync"].exists)
     }
-    if saves {
-      step("caregiver-sync-offline-save", flow: "caregivers") {
-        press(app.navigationBars["Sync status"].buttons.firstMatch)
-        press(app.navigationBars["Caregivers"].buttons.firstMatch)
-        press(app.buttons["settingsDone"])
-        press(app.buttons["logDiaper"])
-        press(app.buttons["Wet"])
-        assertSaved("Wet diaper saved")
-        openCaregivers()
-        XCTAssertTrue(failed.waitForExistence(timeout: 5))
-        XCTAssertTrue((failed.value as? String)?.contains("1 entry waiting") == true)
-      }
+    step("caregiver-sync-offline-save", flow: "caregivers") {
+      press(app.navigationBars["Sync status"].buttons.firstMatch)
+      press(app.navigationBars["Caregivers"].buttons.firstMatch)
+      press(app.buttons["settingsDone"])
+      requireOfflineSyncIcon()
+      press(app.buttons["logDiaper"])
+      press(app.buttons["Wet"])
+      assertSaved("Wet diaper saved")
+    }
+    step("caregiver-sync-offline-timeline", flow: "caregivers") {
+      press(app.tabBars.buttons["Timeline"])
+      requireOfflineSyncIcon()
+      let unsent = unsentTimelineRows.firstMatch
+      let scroll = app.scrollViews.firstMatch
+      for _ in 0..<4 where !element("timelineRow").isHittable { scroll.swipeUp() }
+      XCTAssertTrue(unsent.waitForExistence(timeout: 15))
+      XCTAssertTrue(unsent.isHittable)
+    }
+    syncOutageDetails(failed)
+    syncOutageRecovery(at: mode)
+  }
+
+  @MainActor
+  private func syncOutageDetails(_ failed: XCUIElement) {
+    step("caregiver-sync-offline-caregivers", flow: "caregivers") {
+      press(app.buttons["offlineSync"])
+      XCTAssertTrue(app.navigationBars["Caregivers"].waitForExistence(timeout: 10))
+      XCTAssertTrue(failed.waitForExistence(timeout: 5))
+      XCTAssertTrue((failed.value as? String)?.contains("1 entry waiting") == true)
+      XCTAssertTrue(failed.isHittable)
+    }
+    step("caregiver-sync-offline-settings", flow: "caregivers") {
+      press(app.navigationBars["Caregivers"].buttons.firstMatch)
+      press(app.tabBars.buttons["Today"])
+      press(app.buttons["settings"])
+      let settings = app.buttons["settingsCaregivers"]
+      let scroll = app.scrollViews["settingsScroll"]
+      for _ in 0..<4 where !settings.isHittable { scroll.swipeUp() }
+      XCTAssertTrue(settings.isHittable)
+      let value = try XCTUnwrap(settings.value as? String)
+      XCTAssertTrue(value.contains("Couldn’t sync"))
+      XCTAssertTrue(value.contains("1 entry waiting"))
+      XCTAssertTrue(value.contains("Last synced: Never"))
+      XCTAssertTrue(app.buttons["caregiverRetrySync"].exists)
     }
     step("caregiver-sync-diagnostics", flow: "caregivers") {
-      if saves { press(failed) }
+      pressSettingsRow("settingsCaregivers")
+      press(failed)
       press(app.buttons["caregiverSyncDiagnostics"])
       let paused = element("caregiverServerWarning")
       XCTAssertTrue(paused.waitForExistence(timeout: 5))
       XCTAssertEqual(paused.label, "Sync server not responding (it may be paused)")
-      XCTAssertEqual(element("Pending entries").value as? String, saves ? "1" : "0")
+      XCTAssertEqual(element("Pending entries").value as? String, "1")
     }
+  }
+
+  @MainActor
+  private func syncOutageRecovery(at mode: Mode) {
     step("caregiver-sync-retry", flow: "caregivers") {
       press(app.navigationBars["Diagnostics"].buttons.firstMatch)
       press(app.buttons["caregiverRetrySync"])
-      let synced = app.descendants(matching: .any).matching(identifier: "caregiverSyncState")
-        .matching(NSPredicate(format: "value BEGINSWITH %@", "Just you · Synced")).firstMatch
-      XCTAssertTrue(synced.waitForExistence(timeout: 15))
-      XCTAssertFalse(app.buttons["caregiverRetrySync"].exists)
-      XCTAssertFalse(element("caregiverClockWarning").exists)
+      XCTAssertTrue(app.buttons["caregiverRetrySync"].waitForNonExistence(timeout: 15))
+      XCTAssertEqual(element("caregiverSyncState").label, "Just you")
+      requireHealthySyncDiagnostics()
+      press(app.navigationBars["Sync status"].buttons.firstMatch)
+      requireHealthyCaregivers("Just you")
+    }
+    if mode == .light {
+      step("caregiver-sync-delivered", flow: "caregivers") {
+        press(app.navigationBars["Caregivers"].buttons.firstMatch)
+        press(app.buttons["settingsDone"])
+        XCTAssertTrue(app.buttons["offlineSync"].waitForNonExistence(timeout: 10))
+        press(app.tabBars.buttons["Timeline"])
+        XCTAssertTrue(element("timelineRow").waitForExistence(timeout: 10))
+        XCTAssertFalse(app.buttons["offlineSync"].exists)
+        XCTAssertFalse(unsentTimelineRows.firstMatch.exists)
+      }
     }
   }
 
@@ -167,6 +219,18 @@ extension QATourTests {
     press(app.buttons["settings"])
     pressSettingsRow("settingsCaregivers")
     XCTAssertTrue(app.navigationBars["Caregivers"].waitForExistence(timeout: 5))
+  }
+
+  @MainActor
+  private func requireOfflineSyncIcon() {
+    let icons = app.buttons.matching(identifier: "offlineSync")
+    let icon = icons.firstMatch
+    XCTAssertTrue(icon.waitForExistence(timeout: 10))
+    XCTAssertEqual(icons.count, 1)
+    XCTAssertEqual(icon.label, "Offline, newer entries may be missing")
+    XCTAssertTrue(icon.isHittable)
+    XCTAssertGreaterThanOrEqual(icon.frame.width, 44)
+    XCTAssertGreaterThanOrEqual(icon.frame.height, 44)
   }
 
   @MainActor

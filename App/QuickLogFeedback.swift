@@ -4,7 +4,6 @@ import SwiftUI
 struct QuickLogBanner: View {
   let banner: QuickLogStore.Banner
   let phase: QuickLogStore.Phase
-  var savedStatus: SyncStatus?
   var undoStop: (() -> Void)?
   var discard: (() -> Void)?
   let retry: () -> Void
@@ -25,17 +24,10 @@ struct QuickLogBanner: View {
       case .saved(let event):
         actionLayout {
           HStack {
-            Image(systemName: savedStatus?.symbol ?? "checkmark.circle").accessibilityHidden(true)
-            VStack(alignment: .leading) {
-              Text(event.savedTitle)
-                .font(Pebble.TypeStyle.bannerTitle)
-                .accessibilityIdentifier("savedBanner")
-              if let savedStatus {
-                Text(savedStatus.bannerText)
-                  .font(Pebble.TypeStyle.bannerSubtitle)
-                  .foregroundStyle(palette.textSecondary)
-              }
-            }
+            Image(systemName: "checkmark.circle").accessibilityHidden(true)
+            Text(event.savedTitle)
+              .font(Pebble.TypeStyle.bannerTitle)
+              .accessibilityIdentifier("savedBanner")
           }
           if case .nursingStop = event.kind, let undoStop {
             Spacer(minLength: 0)
@@ -209,7 +201,6 @@ struct JournalFeedback: View {
         if let banner = store.banner {
           QuickLogBanner(
             banner: banner, phase: store.phase,
-            savedStatus: store.resultID.flatMap { store.syncStatus(for: $0) },
             undoStop: undoNursingStop
           ) {
             Task { await store.refresh() }

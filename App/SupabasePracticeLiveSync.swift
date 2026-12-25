@@ -54,7 +54,7 @@ extension PracticeLiveSync {
 
       func upload(_ lines: [String], scope: SyncScope) async throws -> SyncUploadReceipt {
         guard self.scope == scope else { throw SyncFailure.unauthorized }
-        if await CaregiverQA.outage { throw SyncFailure.unavailable }
+        if let failure = await CaregiverQA.syncFailure { throw failure }
         let stored = try lines.map { line in
           let id = try SyncEventRecord.lineID(line)
           if let existing = rows.first(where: { $0.cursor.id == id }) { return existing.line }
@@ -69,7 +69,7 @@ extension PracticeLiveSync {
 
       func read(scope: SyncScope, after: SyncCursor?) async throws -> SyncPage {
         guard self.scope == scope else { throw SyncFailure.unauthorized }
-        if await CaregiverQA.outage { throw SyncFailure.unavailable }
+        if let failure = await CaregiverQA.syncFailure { throw failure }
         return SyncPage(
           scope: scope, rows: rows.filter { row in after.map { row.cursor > $0 } ?? true })
       }

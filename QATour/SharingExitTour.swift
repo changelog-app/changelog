@@ -140,7 +140,7 @@ extension QATourTests {
     } result: {
       XCTAssertTrue(self.app.buttons["caregiverRemove"].waitForNonExistence(timeout: 10))
       XCTAssertTrue(self.element("caregiverOwner").exists)
-      XCTAssertTrue(self.app.buttons["caregiverSyncStatus"].exists)
+      self.requireHealthyCaregivers("Just you")
     }
     exerciseDialog(.delete) {
       XCTAssertTrue(self.element("caregiverOwner").exists)
@@ -198,7 +198,9 @@ extension QATourTests {
       let scroll = app.scrollViews["settingsScroll"]
       for _ in 0..<4 where !warning.isHittable { scroll.swipeUp() }
       XCTAssertTrue(warning.isHittable)
-      XCTAssertTrue(warning.label.contains("shared log, so a feed timer may still appear here."))
+      XCTAssertTrue(
+        warning.label.hasPrefix(
+          "Erased from this iPhone. Couldn't confirm this iPhone was removed from the shared log."))
       XCTAssertTrue(warning.label.contains("Your partner can leave the log"))
       XCTAssertTrue(warning.label.hasSuffix("Ending sharing stops sync for everyone."))
     }

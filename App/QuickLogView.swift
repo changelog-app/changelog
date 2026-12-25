@@ -14,6 +14,7 @@ struct QuickLogView: View {
   @State private var sheet: QuickLogSheet?
   @State private var restoreEstimateFocus = false
   @AccessibilityFocusState private var estimateCardFocused: Bool
+  @State private var showCaregivers = false
   var estimatePresentation = EstimatePresentation()
   var drawerSettings = LogDrawerSettings()
 
@@ -38,6 +39,9 @@ struct QuickLogView: View {
       }
     }
     .id(store.eraseGeneration)
+    .navigationDestination(isPresented: $showCaregivers) {
+      if let flow = account.caregiverFlow { CaregiversScreen(flow: flow, store: store) }
+    }
     .onChange(of: LogDrawerSettings.running(in: store.summary), initial: true) { _, running in
       drawerSettings.track(running)
     }
@@ -136,6 +140,10 @@ struct QuickLogView: View {
     VStack(alignment: .leading, spacing: Pebble.Spacing.readingInset) {
       if typeSize.isAccessibilitySize {
         FailedEntryBanners(store: store).padding(.horizontal, Pebble.Spacing.screenMargin)
+      }
+      JournalSyncNotice(
+        store: store, flow: account.caregiverFlow, showCaregivers: $showCaregivers)
+      if typeSize.isAccessibilitySize {
         actions.padding(.horizontal, Pebble.Spacing.screenMargin)
       }
       if let summary = store.summary {
@@ -189,9 +197,6 @@ struct QuickLogView: View {
 
   private var actions: some View {
     VStack(spacing: Pebble.Spacing.bannerAboveButtons) {
-      if store.aggregateSyncStatus == .failed {
-        SyncSummaryLine(store: store)
-      }
       if !typeSize.isAccessibilitySize, store.summary != nil {
         ZStack {
           Color.clear
@@ -222,7 +227,6 @@ struct QuickLogView: View {
       } else if let banner = store.banner {
         QuickLogBanner(
           banner: banner, phase: store.phase,
-          savedStatus: store.resultID.flatMap { store.syncStatus(for: $0) },
           undoStop: undoNursingStop
         ) {
           Task { await store.refresh() }
