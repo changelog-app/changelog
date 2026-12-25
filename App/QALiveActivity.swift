@@ -1,4 +1,5 @@
 #if DEBUG && targetEnvironment(simulator)
+  import ActivityKit
   import SwiftUI
 
   struct QALiveActivity: View {
@@ -72,6 +73,29 @@
         .background(.black, in: Capsule())
         face.minimal.padding(8).background(.black, in: Circle())
       }
+    }
+  }
+
+  struct QATimerProbe: View {
+    let session: UUID
+    @State private var active = false
+
+    var body: some View {
+      Text("Timer status")
+        .font(.system(size: 1))
+        .foregroundStyle(.clear)
+        .accessibilityIdentifier("qaTimerStatus")
+        .accessibilityValue(active ? "active" : "waiting")
+        .task(id: session) {
+          await FeedTimers.drain()
+          while !Task.isCancelled {
+            active = Activity<FeedTimerAttributes>.activities.contains {
+              UUID(uuidString: $0.attributes.sessionID) == session && $0.activityState == .active
+            }
+            if active { return }
+            try? await Task.sleep(for: .milliseconds(250))
+          }
+        }
     }
   }
 #endif
