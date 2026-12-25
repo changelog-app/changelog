@@ -206,6 +206,13 @@ jobs:
                               isinstance(x, str) and re.fullmatch(r"(?:(?:App|Packages|Shared|Widgets|Controls|AppTests|QuickLogUITests|ControlIntentTests|QATour|scripts|tests|supabase|\.github)/[\w+./-]+|project\.yml)", x) for x in v)
                           for v in fresh.values())):
                   raise ValueError("invalid freshness")
+          # Advisory too: plan screenshot names (planner.SHOT) the extraction fixtures don't know.
+          if "shots" in grant:
+              fields.add("shots")
+              shots = grant["shots"]
+              if (role not in ("implementer", "implementer_sensitive") or not isinstance(shots, list) or not 0 < len(shots) <= 16
+                      or not all(isinstance(x, str) and re.fullmatch("[a-z0-9][a-z0-9-]{0,99}", x) for x in shots)):
+                  raise ValueError("invalid screenshot names")
           if set(grant) != fields or not required <= checks.keys():
               raise ValueError("incomplete assignment grant")
           query = """query($org:String!,$repo:String!,$n:Int!){repository(owner:$org,name:$repo){issue(number:$n){
@@ -324,6 +331,17 @@ jobs:
               if parts:
                   note = ("Plan freshness: since the plan was posted, main " + "; ".join(parts)
                           + ". Re-check plan steps that name them against current main.")
+                  agent["custom_instructions"] = "\n\n".join(t for t in (agent.get("custom_instructions"), note) if t)
+              shots = g.get("shots") or []
+              if not isinstance(shots, list) or len(shots) > 16 or not all(
+                      isinstance(x, str) and re.fullmatch("[a-z0-9][a-z0-9-]{0,99}", x) for x in shots):
+                  raise ValueError("invalid screenshot names")
+              if shots:
+                  note = ("Screenshot names: the plan maps approved mockups to " + ", ".join(f"`{x}`" for x in shots)
+                          + ", which the extraction fixtures on main don't know. Capture each under that exact name and "
+                          "register it in `scripts/screenshot-sets/` (widgets: `tests/test_ci_ios.py`). Before you finish, run "
+                          f"`python3 -m scripts.factory.shots {' '.join(shots)}`: "
+                          "it prints the names still missing. Advice only, the fixtures can be incomplete.")
                   agent["custom_instructions"] = "\n\n".join(t for t in (agent.get("custom_instructions"), note) if t)
               resource, body = "assignees", {"assignees": ["copilot-swe-agent[bot]"], "agent_assignment": agent}
           response = json.loads(subprocess.check_output(["gh", "api", "--method", "POST",
@@ -539,7 +557,10 @@ jobs:
           PROBLEM = "merge conflict or failed required checks"  # Pre-2026-12-16 nudges; still counted.
           CHECKS = "failed required checks"
           CONFLICT = "merge conflict"
+          STALE = "changed since this wake read it"
           QUEUE = "failed merge-group checks"
+          FIX = "@copilot Fix the must-fix items in the factory review: "
+          SAME_PUSH = "\n\nDo this in the same push: "
           # Copilot can't compile the app on Linux: this many compile-failure nudges per PR spend no repair round.
           COMPILES = 2
           COMPILE = "Xcode could not compile this head. Fix every compiler error in the job log and check each new call against its declaration."
@@ -574,10 +595,20 @@ jobs:
               return f"@copilot Repair the {reason} on PR #{n} at {head}.{extra}\n\n<!-- factory-watchdog:nudge:v1:{head} -->"
 
 
-          def conflict_text(n, head, main):
-              return (f"@copilot `main` moved to {main} and PR #{n} now conflicts at {head}. Merge `main` into this "
+          def conflict_text(n, head, main, fix=None):
+              """`fix`: a review round for the same head to do in the same push. Its receipt stays whole, this one last."""
+              start = fix + SAME_PUSH if fix else "@copilot "
+              return (f"{start}`main` moved to {main} and PR #{n} now conflicts at {head}. Merge `main` into this "
                       "branch, resolve the conflicts keeping both sides' behavior, and push."
                       f"\n\n<!-- factory-watchdog:conflict:v1:{head}:{main} -->")
+
+
+          def merge_asked(text, n, head, main):
+              """Exactly our merge request, alone or behind a review round for the same head."""
+              fix = text.partition(SAME_PUSH)[0]
+              return text == conflict_text(n, head, main) or (
+                  fix.startswith(FIX) and fix.endswith(f"\n\n<!-- factory-review-fix:v1:{head} -->")
+                  and text == conflict_text(n, head, main, fix))
 
 
           def conflicts(comments, n, owner):
@@ -589,9 +620,13 @@ jobs:
                   match = re.search(r"<!-- factory-watchdog:conflict:v1:([a-f0-9]{40}):([a-f0-9]{40}) -->\Z", comment["body"])
                   if (match and comment["user"]["id"] == owner and is_owner(comment["user"])
                           and comment["created_at"] == comment["updated_at"]
-                          and comment["body"] == conflict_text(n, match[1], match[2])):
+                          and merge_asked(comment["body"], n, match[1], match[2])):
                       sent.add((match[1], match[2]))
               return sent
+
+
+          def merge_spent(done, head, main):
+              return main in {m for _, m in done} or sum(h == head for h, _ in done) >= 3
 
 
           def nudged(text, n, head, reason):
@@ -836,8 +871,7 @@ jobs:
               url = verdicts[-1]["html_url"]
               if not re.fullmatch(rf"https://github\.com/{re.escape(repo)}/pull/{n}#issuecomment-[1-9]\d*", url):
                   raise ValueError("Unverified review link")
-              return (f"@copilot Fix the must-fix items in the factory review: {url}{checks}\n\n"
-                      f"<!-- factory-review-fix:v1:{head} -->")
+              return f"{FIX}{url}{checks}\n\n<!-- factory-review-fix:v1:{head} -->"
 
 
           def diagnosis_fix(comments, repo, n, head, owner):
@@ -928,7 +962,15 @@ jobs:
                       raise ValueError("Retry receipt not verified")
                   print(f"Copilot request re-posted on #{n} after a failed session.")
                   return
-              ask = review_fix(comments, repo, n, head, owner)
+              def evidence():
+                  p = api(f"{root}/pulls/{n}")
+                  if (not eligible(p, repo, allowed) or p["number"] != n or p["head"]["sha"] != head
+                          or p["base"]["sha"] != base or p["labels"] != pr["labels"]):
+                      return STALE
+                  runs = timeouts(repo, head_runs(repo, head))
+                  return problem(p, runs, queue(repo, n, head))
+              ask = plain = review_fix(comments, repo, n, head, owner)
+              joint = None  # The main revision the review round also merges.
               if ask:
                   # One round: wait for this head's ci-core (bounded), then fold a red ci-core into the must-fix round.
                   # Owner 2026-12-18 (Mac contention): never wait for the iOS shards; scripts/ci_paths.py holds them on
@@ -941,8 +983,17 @@ jobs:
                   if state == "red" and not held:
                       ask = review_fix(comments, repo, n, head, owner,
                                        " Also fix the failed required checks on this head." + detail(repo, head, None))
+                  # Owner 2026-12-25: a merge-only push, then a fix push, is two iPhone rounds (#585). Both allowed now →
+                  # one comment with both receipts, posted by the conflict path below after its rechecks.
+                  if pr["mergeable_state"] == "dirty":
+                      now = evidence()
+                      if now == STALE:
+                          return
+                      main = api(f"{root}/commits/main")["sha"] if now == CONFLICT else None
+                      if main and not merge_spent(conflicts(comments, n, owner), head, main):
+                          joint = main
               ask = ask or diagnosis_fix(comments, repo, n, head, owner) or blocker_fix(comments, head, owner)
-              if ask:
+              if ask and not joint:
                   if idle(api(issue + "/timeline?per_page=100", paginate=True)):
                       posted = credential(issue + "/comments", token, ask)
                       if posted["user"]["id"] != owner or posted["body"] != ask:
@@ -951,18 +1002,11 @@ jobs:
                               else "Review")
                       print(f"{kind} fix requested on #{n}.")
                   return
-              if diagnosing(comments, head):
+              if diagnosing(comments, head) and not joint:
                   return  # This head waits for its diagnosis round, not a generic nudge.
               sent = budget(api(issue + "/comments?per_page=100", paginate=True), n, head, owner)
-              def evidence():
-                  p = api(f"{root}/pulls/{n}")
-                  if (not eligible(p, repo, allowed) or p["number"] != n or p["head"]["sha"] != head
-                          or p["base"]["sha"] != base or p["labels"] != pr["labels"]):
-                      return None
-                  runs = timeouts(repo, head_runs(repo, head))
-                  return problem(p, runs, queue(repo, n, head))
               reason = evidence()
-              if not reason or (reason != CONFLICT and sent is None):
+              if reason in (None, STALE) or (reason != CONFLICT and (joint or sent is None)):
                   return
               if reason == CHECKS and running and ci_state(repo, head, ("ci-core",)) != "red":
                   return  # The run's end wakes the controller again.
@@ -976,8 +1020,10 @@ jobs:
                   main = api(f"{root}/commits/main")["sha"]
                   if not SHA.fullmatch(main):
                       raise ValueError("Invalid main revision")
+                  if joint and main != joint:
+                      return
                   done = conflicts(api(issue + "/comments?per_page=100", paginate=True), n, owner)
-                  if main in {m for _, m in done} or sum(h == head for h, _ in done) >= 3:
+                  if merge_spent(done, head, main):
                       if compiled and sum(h == head for h, _ in done) >= 3:
                           marker = f"<!-- factory-compile-conflict:v1:{head} -->"
                           note = ("This head failed to compile and still conflicts with `main` after 3 merge "
@@ -993,7 +1039,9 @@ jobs:
                                       raise ValueError("Compile conflict receipt not verified")
                       return
                   def unchanged():
-                      return conflicts(api(issue + "/comments?per_page=100", paginate=True), n, owner) == done
+                      rows = api(issue + "/comments?per_page=100", paginate=True)
+                      return conflicts(rows, n, owner) == done and (
+                          not joint or review_fix(rows, repo, n, head, owner) == plain)
               else:
                   def unchanged():
                       return budget(api(issue + "/comments?per_page=100", paginate=True), n, head, owner) == sent
@@ -1002,12 +1050,13 @@ jobs:
               live = api(f"{root}/pulls/{n}")
               if (not eligible(live, repo, allowed) or live["mergeable_state"] != pr["mergeable_state"]
                       or (live["number"], live["head"]["sha"], live["base"]["sha"], live["labels"])
-                      != (n, head, base, pr["labels"])):
+                      != (n, head, base, pr["labels"])
+                      or joint and api(f"{root}/commits/main")["sha"] != joint):
                   return
               compiles = sum(c["user"]["id"] == owner and COMPILE in c["body"] for c in comments)
               fresh = compiled and reason == CHECKS and compiles < COMPILES
               if reason == CONFLICT:
-                  text = conflict_text(n, head, main)
+                  text = conflict_text(n, head, main, ask if joint else None)
               elif len(sent) - compiles >= 2 and not fresh:
                   if running:
                       return
@@ -1023,7 +1072,8 @@ jobs:
               posted = credential(issue + "/comments", token, text)
               if posted["user"]["id"] != owner or posted["body"] != text:
                   raise ValueError("Repair receipt not verified")
-              print(f"{'Conflict nudge' if reason == CONFLICT else 'Repair requested'} on #{n}.")
+              kind = "Review fix and merge" if joint else "Merge" if reason == CONFLICT else "Repair"
+              print(f"{kind} requested on #{n}.")
 
 
 

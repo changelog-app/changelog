@@ -573,12 +573,17 @@ re-reads every hashed input before one assignment or major review. Plan
 freshness (retro 2026-12-17; #343 step 5 named `ci.yml` after #333 moved the
 extract to `ci-ios.sh`): selector compares main at plan time with main now;
 plan paths changed or removed → one advisory line in the Copilot task (paths
-only, verifier-checked shape, not evidence; read errors → no line). Queue:
-FIFO; `factory:unblocker` jumps the line, no extra slot.
+only, verifier-checked shape, not evidence; read errors → no line). Same way,
+`design_shots` names that main's extraction fixtures (`tests/test_ci_ios.py`)
+don't know → one advisory line plus the check the builder runs on Linux,
+`python3 -m scripts.factory.shots NAME…` (#585: first green iPhone round
+without its four boards). Logged, never blocks: fixtures can be incomplete.
+Queue: FIFO; `factory:unblocker` jumps the line, no extra slot.
 Overlap-aware (retro 2026-12-17: 0.7 conflict merges per idea PR): with work in
 flight, the first of up to 5 ready plain ideas whose plan app paths (ci_paths
 `TRIGGERS`) miss every in-flight app path wins (open PR files, else reserved
-plan); all overlap or unreadable → FIFO head. Unblocker, major keep
+plan; also files of open, unheld PRs from local sessions, which take no slot,
+owner 2026-12-25); all overlap or unreadable → FIFO head. Unblocker, major keep
 their place. Ordering reads stay out of the hashed grant evidence.
 One idea per build (owner decision 2026-12-23; bundling from 2026-12-16 ran
 twice and needed a person both times, #346, #602/#569): the verifier and the
