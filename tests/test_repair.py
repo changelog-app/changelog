@@ -108,6 +108,103 @@ class RepairTests(unittest.TestCase):
         self.worker["repair"](red, REPO, [], 17, "synthetic")
         self.assertFalse(comments)
 
+    def test_red_shard_of_an_open_ci_run_waits_for_stop_and_nothing_parks_before_it(self):
+        # #679 02:47Z: ci-ios-screens failed, the run was still open, so `stop` saw no red and repair parked the PR for a
+        # simulator failure. #684 00:36Z: parked the same way before its diagnosis.
+        comments, parked = [], []
+        def post(path, token, body):
+            comments.append({"user": OWNER, "body": body, "created_at": "t", "updated_at": "t"})
+            return comments[-1]
+        def runs(path):
+            sha = path.split("/commits/")[1].split("/")[0]
+            return [{"check_runs": [{"id": i, "name": name, "app": {"id": 15368}, "status": "completed", "head_sha": sha,
+                                     "conclusion": "failure" if name == red else "success"}
+                                    for i, name in enumerate(("ci-core", "ci-ios-screens"), 5)]}]
+        self.worker.update(api=lambda path, **_: comments if "/comments?" in path else [] if "/timeline?" in path else latest,
+                           queue=lambda *_: "clear", api_pages=runs, credential=post, detail=lambda *_: "",
+                           park=lambda issue, head: parked.append(head[0]))
+        def wake(sha, held=None):
+            nonlocal latest
+            latest = PR | {"mergeable_state": "clean", "head": PR["head"] | {"sha": sha * 40}}
+            before = len(comments)
+            self.worker["repair"](latest, REPO, [], 17, "synthetic", held)
+            return len(comments) - before
+        latest, red = None, "ci-ios-screens"
+        self.assertEqual([wake("a", "running"), wake("a"), wake("b", "running"), wake("b")], [0, 1, 0, 1])
+        red = "ci-core"  # Its push saves the Mac jobs that still run.
+        comments.pop()
+        self.assertEqual((wake("b", "running"), wake("c", "running"), parked), (1, 0, []))
+        self.assertEqual((wake("c"), parked), (0, ["c"]))
+
+    def test_two_compile_failures_spend_no_repair_round_and_a_failed_diagnosis_frees_the_head(self):
+        from scripts.factory import diagnose
+        comments, parked = [], []
+        def bot(body):
+            return {"user": {"id": 41898282}, "body": body, "created_at": "t", "updated_at": "t"}
+        def post(path, token, body):
+            comments.append({"user": OWNER, "body": body, "created_at": "t", "updated_at": "t"})
+            return comments[-1]
+        def runs(path):
+            return [{"check_runs": [{"id": 5, "name": "ci-ios-test", "app": {"id": 15368}, "status": "completed",
+                                     "head_sha": path.split("/commits/")[1].split("/")[0], "conclusion": "failure"}]}]
+        self.worker.update(api=lambda path, **_: comments if "/comments?" in path else [] if "/timeline?" in path else latest,
+                           queue=lambda *_: "clear", api_pages=runs, credential=post, detail=lambda *_: "\n\nFailed: ci-ios-test.",
+                           park=lambda issue, head: parked.append(head))
+        def wake(sha, held=None):
+            nonlocal latest
+            latest = PR | {"mergeable_state": "clean", "head": PR["head"] | {"sha": sha * 40}}
+            before = len(comments)
+            self.worker["repair"](latest, REPO, [], 17, "synthetic", held)
+            return len(comments) - before
+        latest = None
+        # Two test rounds spent; a compile failure after them still gets its own two, then the PR parks.
+        self.assertEqual([wake("a"), wake("a"), wake("b"), wake("c", "compile"), wake("c", "compile"), wake("d", "compile")],
+                         [1, 0, 1, 1, 0, 1])
+        self.assertEqual([self.worker["COMPILE"] in c["body"] for c in comments], [False, False, True, True])
+        self.assertEqual((wake("e", "compile"), parked), (0, ["e" * 40]))
+        # #684: the head waits for its diagnosis; once that failed, conflict repair or a nudge may go.
+        comments[:] = [bot(diagnose.REQUEST.format("f" * 40))]
+        self.assertEqual(wake("f"), 0)
+        comments.append(bot(f"x\n\n<!-- factory-diagnose-failed:v1:{'f' * 40} -->"))
+        self.assertEqual(wake("f"), 1)
+        comments[:] = [*comments[:2], comments[0]]  # Asked again.
+        self.assertEqual(wake("f"), 0)
+
+    def test_uncompiled_head_still_conflicting_after_three_merge_asks_gets_one_note(self):
+        # Review of #700: a compile head never reaches reconcile_red, so nothing stalled it and it stopped silently.
+        comments, parked = [], []
+        main = "9" * 40
+        def post(path, token, body):
+            comments.append({"user": OWNER, "body": body, "created_at": "t", "updated_at": "t"})
+            return comments[-1]
+        def api(path, **_):
+            return (comments if "/comments?" in path else [] if "/timeline?" in path else {"sha": main}
+                    if path.endswith("/commits/main") else latest)
+        def runs(path):
+            return [{"check_runs": [{"id": 5, "name": "ci-ios-test", "app": {"id": 15368}, "status": "completed",
+                                     "head_sha": path.split("/commits/")[1].split("/")[0], "conclusion": "failure"}]}]
+        self.worker.update(api=api, queue=lambda *_: "clear", api_pages=runs, credential=post, detail=lambda *_: "",
+                           park=lambda issue, head: parked.append(head))
+        def wake(head, state, held):
+            nonlocal latest
+            latest = PR | {"mergeable_state": state, "head": PR["head"] | {"sha": head}}
+            before = len(comments)
+            self.worker["repair"](latest, REPO, [], 17, "synthetic", held)
+            return [c["body"] for c in comments[before:]]
+        latest = None
+        for sha in "678":
+            post("", "", self.worker["conflict_text"](7, HEAD, sha * 40))
+        self.assertEqual(wake(HEAD, "dirty", None), [])  # Not a compile failure: `stop` diagnoses or stalls it.
+        [note] = wake(HEAD, "dirty", "compile")
+        self.assertTrue(note.startswith("This head failed to compile and still conflicts with `main` after 3 merge attempts."))
+        self.assertTrue(note.endswith(f"<!-- factory-compile-conflict:v1:{HEAD} -->"))
+        self.assertNotIn("@", note)
+        self.assertEqual((wake(HEAD, "dirty", "compile"), parked), ([], []))
+        [nudge] = wake("c" * 40, "clean", "compile")  # Merged: compile repair goes on.
+        self.assertIn(self.worker["COMPILE"], nudge)
+        main = "8" * 40  # Already asked for on another head: silent, as before.
+        self.assertEqual(wake("d" * 40, "dirty", "compile"), [])
+
     def test_conflict_gets_own_budget_one_per_main_sha_three_per_head_never_park(self):
         # #296, #291: DIRTY after main moved (#248, #252), parked because red-CI rounds had spent the budget.
         # #240: a merge_conflict removal forms no merge group (beforeCommit null).
@@ -239,6 +336,51 @@ class RepairTests(unittest.TestCase):
             comments[:] = [verdict | forged]
             self.assertIsNone(self.worker["review_fix"](comments, REPO, 7, HEAD, 17))
 
+    def test_sensitive_pr_gets_a_round_per_must_fix_head_until_its_three_verdicts_are_spent(self):
+        from scripts.factory import review
+        ids = iter(range(100, 900))
+        def row(body, user=41898282, at="12:00:00"):
+            i = next(ids)
+            return {"id": i, "user": {"id": user, "login": "lead"}, "created_at": f"2026-12-24T{at}Z",
+                    "updated_at": f"2026-12-24T{at}Z", "body": body, "html_url": f"https://github.com/{REPO}/pull/7#issuecomment-{i}"}
+        def checked(c, at="12:09:00"):
+            asked = row(review.REQUEST.format(c["body"].split("\n")[0].rsplit(" ", 1)[1]))
+            return [asked, c, row(f"<!-- factory-review-result:v1:{asked['id']}:{c['id']} -->", at=at)]
+        def verdict(head):
+            return row(f"Factory review (v1) {head}\n\nVerdict: must-fix\n\nMust-fix:\n- x\n\nNits:\n- none\n")
+        one, two, three = (c * 40 for c in "123")
+        ask = lambda rows, head: self.worker["review_fix"](rows, REPO, 7, head, 17)
+        def fix(head, rows=()):
+            url = next((c["html_url"] for c in reversed(rows) if c["body"].startswith("Factory review")), "")
+            return row(f"@copilot x: {url}\n\n<!-- factory-review-fix:v1:{head} -->", 17)
+        rows = [verdict(one), row("Note.\n\n" + review.STRICT)]
+        self.assertIsNone(ask(rows, one))  # Admission asks for a fresh verdict first.
+        rows.append(verdict(one))
+        self.assertIsNone(ask(rows, one))  # Not checked by the route job yet.
+        answer = rows.pop()
+        self.assertIsNone(ask([*rows, *checked(answer, "12:30:00")], one))  # Admission calls this receipt late.
+        self.assertIsNotNone(ask([*rows, *checked(answer, "12:29:59")], one))
+        rows += checked(answer)
+        self.assertIn(f"factory-review-fix:v1:{one}", ask(rows, one))
+        rows.append(fix(one, rows))
+        self.assertIsNone(ask(rows, one))
+        self.assertIn(rows[-1]["body"].split(": ")[1].split("\n")[0][:-3], ask([*rows, *checked(verdict(one))], one))  # Its next verdict.
+        self.assertIsNone(ask(rows, two))  # Pushed, not judged yet.
+        rows += checked(verdict(two))
+        self.assertIn(f"factory-review-fix:v1:{two}", ask(rows, two))
+        clean = [*rows[:2], *checked(verdict(one)), *checked(row(verdict(two)["body"].replace("must-fix\n\nMust", "clean\n\nMust")))]
+        self.assertIsNone(ask(clean, two))  # Clean version: the older must-fix is not its defect.
+        rows += [fix(two, rows), *checked(verdict(three))]
+        self.assertIsNone(ask(rows, three))  # Held.
+        old = [fix(one), row("Note.\n\n" + review.STRICT), *checked(verdict(one))]
+        self.assertIn(f"factory-review-fix:v1:{one}", ask(old, one))  # A round from before the note doesn't count.
+        # Any other PR: one round, and after its boundary only for a checked answer.
+        bound = row(review.BOUND)
+        self.assertIsNone(ask([bound, verdict(one)], one))
+        self.assertIn(f"factory-review-fix:v1:{one}", ask([bound, *checked(verdict(one))], one))
+        self.assertIn(f"factory-review-fix:v1:{one}", ask([verdict(one), bound], one))  # Evidence from before it stands.
+        self.assertIsNone(ask([bound, *checked(verdict(one)), fix(one), *checked(verdict(two))], two))
+
     def test_critic_must_fix_and_red_ci_on_one_head_share_one_round(self):
         # Retro 2026-12-17: the critic now runs beside CI; Copilot fixes both in one round.
         ago = lambda minutes: (datetime.now(timezone.utc) - timedelta(minutes=minutes)).strftime("%Y-%m-%dT%H:%M:%SZ")
@@ -305,17 +447,25 @@ class RepairTests(unittest.TestCase):
             return comments[-1]
         red = [{"check_runs": [{"id": 5, "name": "ci-ios-test", "app": {"id": 15368}, "head_sha": HEAD,
                                 "status": "completed", "conclusion": "failure"}]}]
-        self.worker.update(api=api, credential=post, queue=lambda *_: "clear", api_pages=lambda _: red)
+        self.worker.update(api=api, credential=post, queue=lambda *_: "clear", api_pages=lambda _: red,
+                           detail=lambda *_: "\n\nFailed: ci-ios-test.")
         self.worker["repair"](PR | {"mergeable_state": "clean"}, REPO, [], 17, "synthetic")
         self.assertEqual(posts, [])  # Diagnosed head waits; no generic red-CI nudge.
         comments.append(found)
         for _ in range(2):
             self.worker["repair"](PR | {"mergeable_state": "clean"}, REPO, [], 17, "synthetic")
-        self.assertEqual(posts, [f"@copilot Apply the root cause and fix in the factory diagnosis: {url}\n\n"
-                                 f"<!-- factory-diagnose-fix:v1:{HEAD} -->"])
+        self.assertEqual(posts, [f"@copilot Apply the root cause and fix in the factory diagnosis: {url}\n\nWhere it says "
+                                 "`unknown`, find the cause in the code and the failure artifact.\n\nFailed: ci-ios-test."
+                                 f"\n\n<!-- factory-diagnose-fix:v1:{HEAD} -->"])
         self.assertTrue(diagnose.valid(text + "\n", HEAD))
+        # #679: a round for an older head doesn't spend this head's; this head's own does.
+        older = {"user": OWNER | {"id": 17}, "created_at": "t", "updated_at": "t", "body": posts[0].replace(HEAD, "b" * 40)}
+        labelled = found | {"body": text.replace("Fix:", "Fix (all in `project.yml`):")}  # #631
+        self.assertEqual(self.worker["diagnosis_fix"]([labelled], REPO, 7, HEAD, 17), posts[0])
+        self.assertEqual(self.worker["diagnosis_fix"]([older, found], REPO, 7, HEAD, 17), posts[0])
+        self.assertIsNone(self.worker["diagnosis_fix"]([older, found, older | {"body": posts[0]}], REPO, 7, HEAD, 17))
         for forged in ({"user": {"id": 5}}, {"updated_at": "later"},
-                       {"body": text.replace("- project.yml:100", "- unknown: no log")}, {"body": text.replace(HEAD, "b" * 40)}):
+                       {"body": text.replace("Fix:", "Notes:")}, {"body": text.replace(HEAD, "b" * 40)}):
             self.assertIsNone(self.worker["diagnosis_fix"]([found | forged], REPO, 7, HEAD, 17), forged)
 
     def test_admission_blocker_gets_one_description_round_per_head(self):
@@ -424,9 +574,10 @@ class StopTests(unittest.TestCase):
     infra_notes = ()
     unblockers = ()
     log = ""
+    red_checks = ()
 
     def run_stop(self, post, runs=None, jobs=None, main=(), head=HEAD, labels=(), state="blocked", full=()):
-        from scripts.factory import repair
+        from scripts.factory import diagnose, repair
         pr = PR | {"labels": [{"name": label} for label in labels], "created_at": "2026-01-01T00:00:00Z", "user": {"id": 198982749, "login": "Copilot"},
                    "mergeable_state": state,
                    "head": {"sha": head, "ref": "copilot/x", "repo": REPOSITORY},
@@ -474,6 +625,8 @@ class StopTests(unittest.TestCase):
                            CHECK_REPAIR_HEALTH="true", GITHUB_OUTPUT=str(Path(directory, "out"))), \
                 patch.object(repair, "api", api), patch.object(repair, "write_json", post), \
                 patch.object(repair, "read", lambda *args: self.log), \
+                patch.object(diagnose, "failures", lambda _, sha: list(
+                    self.red_checks(sha) if callable(self.red_checks) else self.red_checks)), \
                 contextlib.redirect_stdout(io.StringIO()) as printed:
             repair.main("stop")
             out = Path(directory, "out")
@@ -608,6 +761,9 @@ class StopTests(unittest.TestCase):
         self.assertIn("(retry 1)", posts[1][1]["body"])
         self.assertEqual(len(posts), 2)  # No #147 line (retired 2026-12-22).
         self.assertEqual(out, f'checked=[[7,"{HEAD}"]]\n')
+        posts.clear()  # #651 03:50Z: conflicting, re-run, closed 13 min later. Repair still sees it for the conflict.
+        out, _ = self.run_stop(lambda path, method, body: posts.append((path, body)), jobs=self.STARVED, state="dirty")
+        self.assertEqual((posts, out), ([], f'checked=[[7,"{HEAD}"]]\n'))
         now = datetime.now(timezone.utc)
         # Coordinator 2026-12-16: no 3× cap. PR notes on retries 1, 4, 7, … keep the 4 h stall clock fresh.
         for attempt, started, reruns, notes in ((2, now - timedelta(minutes=3), 0, 0), (2, now - timedelta(minutes=6), 1, 0),
@@ -679,19 +835,21 @@ class StopTests(unittest.TestCase):
     def test_parked_recovery_head_still_gets_its_starved_jobs_rerun(self):
         # Coordinator 2026-12-23: #605 parked at a546caa9; recovery push 6bcf8288's screens shard never got a
         # runner, parked PRs were never re-run, so it could never go green and unpark.
-        parked = {"event": "labeled", "label": {"name": "factory:parked"}, "created_at": LONG_AGO}
+        parked = {"event": "labeled", "label": {"name": "factory:parked"}, "created_at": LONG_AGO, "actor": {"id": 41898282}}
         posts = []
-        def stop(labels=("factory:parked",), jobs=None, events=(parked,)):
+        def stop(labels=("factory:parked",), jobs=None, events=(parked,), state="blocked"):
             posts.clear()
             self.events = events
             self.run_stop(lambda path, method, body: posts.append((path, body)), jobs=jobs or self.STARVED,
-                          labels=labels)
+                          labels=labels, state=state)
             return posts
         self.assertEqual([p[0] for p in stop()], [f"repos/{REPO}/actions/runs/5/rerun-failed-jobs",
                                                   f"repos/{REPO}/issues/7/comments"])
         self.assertEqual(posts[1][1]["body"], "CI never got a runner. Re-ran failed jobs (retry 1).")
         later = parked | {"created_at": datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")}
         for change in ({"events": (later,)},                                    # Run predates the park.
+                       {"events": (parked | {"actor": {"id": 17}},)},           # Hand park: green can't lift it (#598).
+                       {"state": "dirty"},                                      # Conflicting: needs a new head anyway.
                        {"labels": ("factory:parked", "factory:halt")},          # Halted.
                        {"jobs": self.FAILED},                                   # Real failure: no round.
                        {"events": ()}):                                         # No park event found.
@@ -829,6 +987,24 @@ class StopTests(unittest.TestCase):
                 if held:
                     self.assertIn("CI infra (ci-ios-test `lost runner`)", posts[1][1]["body"])
 
+    def test_stop_tells_repair_when_the_heads_ci_run_is_still_open(self):
+        posts = []
+        done = self.RED | {"conclusion": "success"}
+        for run, checked in ((self.RED | {"status": "in_progress", "conclusion": None}, [7, HEAD, "running"]), (done, [7, HEAD])):
+            with self.subTest(status=run["status"]):
+                out, _ = self.run_stop(lambda path, method, body: posts.append(path), runs=[run])
+                self.assertEqual((out, posts), ("checked=" + json.dumps([checked], separators=(",", ":")) + "\n", []))
+
+    def test_app_the_simulator_never_started_is_infra(self):
+        # #679 at 8686a98e: both attempts of the first test after the widgets; not Copilot's.
+        for message in ("Failed to get background assertion for target app with pid 23477: No failure details provided",
+                        "Application 'com.kivarsha.changelog' does not have a process ID Visible: Changelog"):
+            with self.subTest(message):
+                posts, self.notes = [], [{"annotation_level": "failure", "message": message}]
+                out, _ = self.run_stop(lambda path, method, body: posts.append((path, body)))
+                self.assertEqual(out, f'checked=[[7,"{HEAD}","infra"]]\n')
+                self.assertEqual(posts[0][0], f"repos/{REPO}/actions/runs/5/rerun-failed-jobs")
+
     def test_second_red_round_requests_one_diagnosis_then_third_round_or_failure_stalls(self):
         # #291: Linux Copilot split QuickLogStore for SwiftLint, missed the explicit CoreAppTests list, stalled; ~8 hand
         # nudges on 12-15. Coordinator 2026-12-16: diagnose before stall.
@@ -848,8 +1024,8 @@ class StopTests(unittest.TestCase):
         self.assertNotIn("factory:stalled", str(posts))
         fresh = datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
         for existing, stalls in (([*rounds, asked | {"created_at": fresh, "updated_at": fresh}], False),  # pending
-                                 ([*rounds, asked], True),  # no verdict within 30 min
-                                 ([*rounds, asked, bot("x\n\n<!-- factory-diagnose-failed:v1:" + "d" * 40 + " -->")], True)):
+                                 ([*rounds, asked, asked, asked], True),  # no verdict within 30 min, three times
+                                 ([*rounds, asked, asked, asked, bot("x\n\n<!-- factory-diagnose-failed:v1:" + "d" * 40 + " -->")], True)):
             with self.subTest(existing=len(existing), stalls=stalls):
                 self.existing, posts = existing, []
                 self.run_stop(lambda path, method, body: posts.append((path, body)), runs=[self.RED, older])
@@ -860,6 +1036,17 @@ class StopTests(unittest.TestCase):
         self.run_stop(lambda path, method, body: posts.append((path, body)), runs=[third, self.RED, older], head="e" * 40)
         self.assertIn(f"<!-- factory-ci-round:v1:7:{'e' * 40}:1 -->", str(posts))
         self.assertIn((f"repos/{REPO}/issues/7/labels", {"labels": ["factory:stalled"]}), posts)
+        # #679: that diagnosis worked and another test is red now. It gets its own, also when the PR already stalled.
+        told = bot(f"Factory diagnosis (v1) {HEAD}\n\nRoot cause:\n\n- x\n\nFix:\n\n- y\n\nCheck:\n\n- z\n")
+        def red(test):
+            return [({"id": 2, "name": "ci-ios-screens", "conclusion": "failure"}, [{"message": f"Fast fail: T.{test} failed"}])]
+        notice = bot("<!-- factory-ci-stall:v1 -->\n#7 stopped after two red CI rounds. Please review the failed checks.")
+        for test, asks in (("testB", True), ("testA", False)):
+            self.existing, posts = [*rounds, asked, told, notice], []
+            with self.subTest(test), patch.object(self, "red_checks", lambda sha: red("testA" if sha == HEAD else test)):
+                self.run_stop(lambda path, method, body: posts.append((path, body)), runs=[third, self.RED, older], head="e" * 40)
+                self.assertEqual(diagnose.REQUEST.format("e" * 40) in str(posts), asks)
+                self.assertNotIn("factory:stalled", str(posts))
         self.existing = ()
 
     def test_attempt_started_before_a_repair_park_does_not_stall_it_again(self):
@@ -875,6 +1062,7 @@ class StopTests(unittest.TestCase):
         rounds = [bot(f"<!-- factory-ci-round:v1:7:{'c' * 40}:1 -->", "2026-12-22T21:00:00Z")]
         red = self.RED | {"run_started_at": "2026-12-23T01:47:17Z"}
         older = self.RED | {"id": 4, "head_sha": "c" * 40, "run_started_at": "2026-12-22T20:00:00Z"}
+        rounds += [bot(asked["body"], f"2026-12-22T{hour}:00:00Z") for hour in (22, 23)]  # Its retries are spent.
         def stalls(existing=(*rounds, park, asked), runs=(red, older)):
             self.existing, posts = list(existing), []
             self.run_stop(lambda path, method, body: posts.append((path, body)), runs=list(runs))
@@ -899,7 +1087,7 @@ class StopTests(unittest.TestCase):
             return {"user": {"id": 41898282, "login": "github-actions[bot]"}, "body": body,
                     "created_at": "2026-01-01T06:00:00Z", "updated_at": "2026-01-01T06:00:00Z"}
         rounds = [bot(f"<!-- factory-ci-round:v1:7:{sha}:1 -->") for sha in ("c" * 40, HEAD)]
-        failed = [*rounds, bot(diagnose.REQUEST.format(HEAD)), bot(f"x\n\n<!-- factory-diagnose-failed:v1:{HEAD} -->")]
+        failed = [*rounds, *[bot(diagnose.REQUEST.format(HEAD)), bot(f"x\n\n<!-- factory-diagnose-failed:v1:{HEAD} -->")] * 2]
         nudge = bot(f"<!-- factory-watchdog:conflict:v1:{HEAD}:{BASE} -->")
         older = self.RED | {"id": 4, "head_sha": "c" * 40}
         for existing, state, acts in ((rounds, "dirty", False), (failed, "dirty", False),
@@ -947,12 +1135,56 @@ class StopTests(unittest.TestCase):
         self.assertEqual(posts, [])  # A stall after the diagnosis is final.
         self.existing = ()
 
+    def test_pr_stalled_by_a_failed_diagnosis_gets_its_retry(self):
+        # #679: failed 08:49Z, stalled 08:50Z. #684: failed 12:03Z, stalled 12:05Z, then `main` moved and it conflicted;
+        # conflict repair skips a stalled PR.
+        from scripts.factory import diagnose, guardrail_report
+        def bot(body, at):
+            return {"user": {"id": 41898282, "login": "github-actions[bot]"}, "body": body, "created_at": at, "updated_at": at}
+        rounds = [bot(f"<!-- factory-ci-round:v1:7:{sha}:1 -->", "2026-12-24T08:39:49Z") for sha in ("c" * 40, HEAD)]
+        failed = [bot(diagnose.REQUEST.format(HEAD), "2026-12-24T08:39:51Z"),
+                  bot(f"x\n\n<!-- factory-diagnose-failed:v1:{HEAD} -->", "2026-12-24T08:49:14Z")]
+        stall = bot(f"{guardrail_report.STALL}\n#7 stopped after two red CI rounds. Please review the failed checks.",
+                    "2026-12-24T08:50:56Z")
+        drop = ("DELETE", f"repos/{REPO}/issues/7/labels/factory%3Astalled")
+        ask = [("POST", f"repos/{REPO}/issues/7/comments"),
+               ("POST", f"repos/{REPO}/actions/workflows/factory-diagnose.lock.yml/dispatches")]
+        self.red_checks = [({"id": 5, "name": "ci-ios-test"}, [])]
+        for existing, labels, state, want in (
+                ([*rounds, *failed, stall], ["factory:stalled"], "blocked", [drop, *ask]),
+                ([*rounds, *failed, stall], ["factory:stalled"], "dirty", [drop]),
+                ([*rounds, *failed], [], "blocked", ask),  # Not stalled yet: asked again at once.
+                ([*rounds, *failed, stall, *failed, stall], ["factory:stalled"], "blocked", [drop, *ask]),  # #631 01:54Z.
+                ([*rounds, *[*failed, stall] * 3], ["factory:stalled"], "blocked", [])):  # Spent: final.
+            for self.log in ("", "** TEST BUILD FAILED **\n"):  # A stalled compile failure recovers the same way.
+                if self.log and not labels:
+                    continue
+                with self.subTest(labels=labels, state=state, comments=len(existing), log=self.log):
+                    self.existing, posts = existing, []
+                    self.run_stop(lambda path, method, body: posts.append((method, path)), labels=labels, state=state)
+                    self.assertEqual(posts, want)
+
+    def test_compile_failure_is_no_red_round(self):
+        # #679 and #684: four of six red Mac runs were compile errors, which Linux Copilot can't see.
+        posts = []
+        build = "2026-12-24T07:00:40.1Z ** TEST BUILD FAILED **\n"
+        fast = [{"message": "Fast fail: ci-ios-test failed first; this shard stopped."}]
+        test, screens, core = ({"id": n, "name": name} for n, name in ((5, "ci-ios-test"), (6, "ci-ios-screens"), (7, "ci-core")))
+        for checks, log, compiled in (([(test, [])], build, True), ([(test, []), (screens, fast)], build, True),
+                                      ([(test, []), (core, [])], build, False), ([(screens, fast)], build, False),
+                                      ([(test, [])], "** TEST BUILD SUCCEEDED **\n** TEST EXECUTE FAILED **\n", False), ([], build, False)):
+            with self.subTest(checks=checks, log=log):
+                self.red_checks, self.log, posts[:] = checks, log, []
+                out, _ = self.run_stop(lambda path, method, body: posts.append(body["body"]))
+                self.assertEqual(out, "checked=" + json.dumps([[7, HEAD] + ["compile"] * compiled], separators=(",", ":")) + "\n")
+                self.assertEqual(posts, [] if compiled else [f"<!-- factory-ci-round:v1:7:{HEAD}:1 -->"])
+
     def test_two_red_rounds_label_stalled_not_needs_decision(self):
         from scripts.factory import diagnose
         failed = {"user": {"id": 41898282}, "created_at": "t", "updated_at": "t",
                   "body": "x\n\n<!-- factory-diagnose-failed:v1:" + "d" * 40 + " -->"}
-        self.existing = [failed, {"user": {"id": 41898282}, "created_at": "2026-12-16T06:00:00Z",
-                                  "updated_at": "2026-12-16T06:00:00Z", "body": diagnose.REQUEST.format("d" * 40)}]
+        self.existing = [{"user": {"id": 41898282}, "created_at": "2026-12-16T06:00:00Z",
+                          "updated_at": "2026-12-16T06:00:00Z", "body": diagnose.REQUEST.format("d" * 40)}, failed] * 3
         posts = []
         older = self.RED | {"id": 4, "head_sha": "c" * 40}
         self.run_stop(lambda path, method, body: posts.append((path, body)), runs=[self.RED, older])

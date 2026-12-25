@@ -70,6 +70,9 @@ class ResolverTests(unittest.TestCase):
             self.assertEqual(run("--check", tmp).returncode, 0)
             with open(f"{tmp}/.github/workflows/factory-planner.md", encoding="utf-8") as text:
                 self.assertEqual(text.read().count("gpt-9.1-astra"), 2)
+            sonnet = json.loads(run("--families").stdout)["sonnet"]
+            with open(f"{tmp}/.github/workflows/factory-review.md", encoding="utf-8") as text:
+                self.assertIn(f"  model: ${{{{ inputs.mode == 'last' && 'gpt-9.1-astra' || '{sonnet}' }}}}\n", text.read())
             for bad in ({"astra": "claude-opus-9"}, {"haiku": "claude-haiku-5.5"}, {"sol": "gpt-6.3-sol-fast"}):
                 with self.subTest(bad=bad):
                     self.assertNotEqual(run("--set", json.dumps(bad)).returncode, 0)

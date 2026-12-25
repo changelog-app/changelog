@@ -25,7 +25,11 @@ phone again does not block access.
 
 Write [event format v2](../sync-design.md#2-event-format-v2); read v1 without
 rewriting history. [Recorded choice A on #277](https://github.com/changelog-app/changelog/issues/277#issuecomment-7751073100):
-Core counts skipped unknown lines. Defer the notice to the sync UI.
+Core keeps unknown lines. Timeline and sharing screens show the number of
+affected entries when replay can prove it, otherwise “Some entries”.
+[Recorded choice A on #656](https://github.com/changelog-app/changelog/issues/656#issuecomment-8049664845):
+after an update, share newly readable entries under the existing sharing
+choice. Entries removed before sharing stay local.
 Sync opt-in rewrites history once to v2 by staged swap
 ([§2.1](../sync-design.md#21-upgrade-of-existing-history)). Keep the old file
 beside the journal as a protected copy for 7 days, then delete it

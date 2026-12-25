@@ -36,11 +36,14 @@ GAP = timedelta(minutes=5)
 SHARDS = ("ci-core", "ci-ios-test", "ci-ios-screens", "ci-ios-timer")
 TESTS = "Build and test simulator"
 FAST_FAIL = re.compile(r"Fast fail: ci-ios-(?:test|screens) failed first; this shard stopped\.")
+UNCOMPILED = re.compile(r"^(?:\S+Z )?\*\* TEST BUILD FAILED \*\*\s*$", re.M)
 SETUP = re.compile(r"Set up job|Run actions/(?:checkout|upload-artifact)@\w+|Require Xcode [\d.]+|Install pinned \w+|"
                    r"Trust the Swift installer signing key|Run swift-actions/setup-swift@\w+|Post .+|Complete job")
 HOST = re.compile(r"runner has received a shutdown signal|lost communication with the server|signal kill before "
                   r"establishing connection|never finished bootstrapping|Unable to boot|Failed to boot|"
-                  r"Incompatible device|No space left on device", re.I)
+                  r"Incompatible device|No space left on device|"
+                  # The simulator never started the app, twice in a row (#679 2026-12-25).
+                  r"Failed to get background assertion for target app|does not have a process ID", re.I)
 HELD = re.compile(r"<!-- factory-ci-held:v1:([1-9]\d*):([a-f0-9]{40}):([1-9]\d*) -->\Z")
 INFRA = "factory:ci-infra"
 FLAKES = re.compile(r"<!-- factory-flakes:v1:\d{4}-\d\d-\d\d -->\Z")
@@ -191,6 +194,14 @@ def infra(request, run, log=None):
     return ", ".join(found) or None
 
 
+def uncompiled(repo, head, log):
+    """Every failed check on this head is an Xcode compile failure (a fast fail on its sibling aside). Copilot can't
+    compile the app on Linux: #679 and #684 spent both repair rounds on compile errors before a first UI test ran."""
+    broken = [r for r, notes in diagnose.failures(repo, head)
+              if not any(FAST_FAIL.search(str(n.get("message") or "")) for n in notes)]
+    return bool(broken) and all(r["name"] != "ci-core" and UNCOMPILED.search(log(r["id"])) for r in broken)
+
+
 def shared(request, run, ideas):
     """Every titled failing test of this PR run also failed in the red `main` run an open fix idea tracks: the PR
     didn't cause it (coordinator 2026-12-23: #552, #553 stalled on main's failure). `ideas()` → [(idea, titles)].
@@ -337,7 +348,7 @@ def rerun_main(request, now=None):
 
 
 def red_history(request, pr, repo, now=None, log=None):
-    """Return (red rounds, starved run to re-run, starved-out run, held, red starts). Runner-starved and infra
+    """Return (red rounds, starved run to re-run, starved-out run, held, red starts, still running). Runner-starved and infra
     attempts never count as red; held = (kind, why, run) when the live head's newest attempt is infra or a first-attempt
     flake."""
     # One branch page, newest runs first. Look behind reruns only until two rounds are proven.
@@ -414,6 +425,7 @@ def red_history(request, pr, repo, now=None, log=None):
         red.discard((head, "1"))
         held[key] = ("flake", why)
     hold = newest and key in held and (*held[key], newest)
+    running = newest is not None and newest["status"] != "completed"
     hungry_now = newest is not None and key in hungry
     retry = newest if hungry_now and due(newest, now) else None
     spent = newest if hungry_now and expired(newest, now) else None
@@ -421,20 +433,21 @@ def red_history(request, pr, repo, now=None, log=None):
     for run in sorted(reruns, key=lambda r: r["head_sha"] != head):
         for attempt in range(run["run_attempt"] - 1, 0, -1):
             if not budget or (len(red) >= 2 and any(sha == head for sha, _ in red)):
-                return red, retry, spent, hold, starts
+                return red, retry, spent, hold, starts, running
             old = request("GET", f"actions/runs/{run['id']}/attempts/{attempt}")
             budget -= 1
             if (old["id"], old["head_sha"], old["run_attempt"]) != (run["id"], run["head_sha"], attempt):
                 raise ValueError("Inconsistent CI attempt")
             observe(old)
-    return red, retry, spent, hold, starts
+    return red, retry, spent, hold, starts, running
 
 
 def rerun_parked(request, pr, repo, allowed):
     """Coordinator 2026-12-23 (#605 at 6bcf8288): a parked PR's recovery push whose Mac shard never got a runner was
     never re-run (`eligible` skips parked PRs), so it never went green and never unparked. Starvation only, same gap,
     window and notes as `reconcile_red`, for a head whose CI run started after the newest park label; never a red
-    round, Copilot ask or stall. A halt, an older head or any other failure: nothing. Returns the re-run id."""
+    round, Copilot ask or stall. A halt, an older head or any other failure: nothing. Nor a hand park: green can't
+    unpark it (#598 took five re-runs). Returns the re-run id."""
     names = {label["name"] for label in pr["labels"]}
     unparked = pr | {"labels": [label for label in pr["labels"] if label["name"] != "factory:parked"]}
     if "factory:parked" not in names or "factory:halt" in names or not eligible(unparked, repo, allowed):
@@ -442,14 +455,17 @@ def rerun_parked(request, pr, repo, allowed):
     n, head = pr["number"], pr["head"]["sha"]
     if type(n) is not int or n < 1:
         raise ValueError("Invalid PR number")
-    parks = [e["created_at"] for e in pages(request, f"issues/{n}/events")
-             if e.get("event") == "labeled" and (e.get("label") or {}).get("name") == "factory:parked"]
-    _, retry, spent, _, _ = red_history(request, pr, repo)
+    parks = sorted((e["created_at"], (e.get("actor") or {}).get("id")) for e in pages(request, f"issues/{n}/events")
+                   if e.get("event") == "labeled" and (e.get("label") or {}).get("name") == "factory:parked")
+    if not parks or parks[-1][1] != BOT:
+        return None
+    _, retry, spent, *_ = red_history(request, pr, repo)
     for run in (retry, spent):
-        if run is None or not parks or run["head_sha"] != head or run["created_at"] < max(parks):
+        if run is None or run["head_sha"] != head or run["created_at"] < parks[-1][0]:
             continue
         live = request("GET", f"pulls/{n}")
-        if live["head"]["sha"] != head or {label["name"] for label in live["labels"]} != names:
+        if (live["head"]["sha"] != head or {label["name"] for label in live["labels"]} != names
+                or live.get("mergeable_state") == "dirty"):
             return None
         if run is retry:
             rerun(request, run, f"#{n}", n)
@@ -464,17 +480,19 @@ def rerun_parked(request, pr, repo, allowed):
 
 
 def reconcile_red(request, pr, repo, allowed, log=None):
-    """Recover coalesced completions. Never stop work from an old head alone. Returns the hold kind, else None."""
+    """Recover coalesced completions. Never stop work from an old head alone. Returns the hold kind, `running` for a head
+    whose CI run isn't judged yet, else None."""
     if not eligible(pr, repo, allowed):
         return
     n = pr["number"]
     if type(n) is not int or n < 1:
         raise ValueError("Invalid PR number")
     head = pr["head"]["sha"]
-    red, retry, spent, hold, starts = red_history(request, pr, repo, log=log)
+    red, retry, spent, hold, starts, running = red_history(request, pr, repo, log=log)
     if retry is not None:
         live = request("GET", f"pulls/{n}")
-        if eligible(live, repo, allowed) and live["head"]["sha"] == head:
+        # A conflicting head can't merge; its fix is a new head with its own CI (#651, 2026-12-24).
+        if eligible(live, repo, allowed) and live["head"]["sha"] == head and live.get("mergeable_state") != "dirty":
             rerun(request, retry, f"#{n}", n)
             # PR note too: a retry is progress, so the 4 h stall card restarts its clock.
             if noted(retry):
@@ -487,7 +505,7 @@ def reconcile_red(request, pr, repo, allowed, log=None):
                 and not any(_owned(c) and c["body"] == notice for c in pages(request, f"issues/{n}/comments"))):
             request("POST", f"issues/{n}/comments", {"body": notice})
     if not hold and head not in {sha for sha, _ in red}:
-        return None
+        return "running" if running else None
     path = f"issues/{n}/comments"
     raw = list(pages(request, path))
     # An attempt re-run as held never counts as a red round, even if its re-run is red.
@@ -528,8 +546,9 @@ def reconcile_red(request, pr, repo, allowed, log=None):
     stalled = f"{STALL}\n#{n} stopped after two red CI rounds. Please review the failed checks."
     notices = [_time(c["created_at"]) for c in owned if (m := stalled_notice(c["body"])) and m[1] == str(n)]
     # Diagnose before stall (coordinator 2026-12-16): round 2 requests one diagnosis per PR; a stall from before
-    # #311 (notice, no request) gets that one diagnosis too. After it, one red round on a later head stalls.
-    ask, phase = diagnose.requested(raw), diagnose.state(raw)
+    # #311 (notice, no request) gets that one diagnosis too. After it, the same failure on a later head stalls. A failed
+    # diagnosis or another failing test gets one more, also when the PR already stalled.
+    ask, phase = (None, "none") if diagnose.again(raw, repo, head) else (diagnose.requested(raw), diagnose.state(raw))
     if notices and ask and max(notices) >= ask[1]:
         return
     def current(*, finish=False):
@@ -557,10 +576,12 @@ def reconcile_red(request, pr, repo, allowed, log=None):
         for sha, attempt in keys:
             if len(seen) < 2 and (sha, attempt) not in seen and not record(sha, attempt):
                 return
-        if (len(seen) >= 2 or notices) and not conflicted() and current(finish=True):
+        if (len(seen) >= 2 or notices) and current(finish=True):
+            # Before the conflict check: conflict repair skips a stalled PR, so a conflicting one never moved (#684).
             if any(label["name"] == STALLED for label in request("GET", f"pulls/{n}")["labels"]):
                 request("DELETE", f"issues/{n}/labels/{STALLED.replace(':', '%3A')}", {})
-            diagnose.request(repo, n, head, request)
+            if not conflicted():
+                diagnose.request(repo, n, head, request)
         return
     for sha, attempt in keys:
         if (sha, attempt) not in seen and not record(sha, attempt):

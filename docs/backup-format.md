@@ -58,6 +58,10 @@ only missing records in backup order. Apply units only after the merge succeeds.
 New event kinds require a new backup version and round-trip tests. Keep readers
 for supported older versions. Reject unknown versions and kinds; never export a
 partial history from a journal this build cannot fully read.
+If unsupported history blocks export, archived export, restore or import,
+show the [update notice](design/newer-entries-addendum.md) for the affected
+journal or archive. If only removed entries are affected, say so. Leave
+the source unchanged. A newer backup file has its own version error.
 
 ### Downgrade check
 

@@ -1,0 +1,24 @@
+{
+  "area": "Timeline",
+  "tests": [
+    "QuickLogScreenshotTests/testNewerEntriesLight",
+    "QuickLogScreenshotTests/testNewerEntriesDark"
+  ],
+  "paths": [
+    "App/NewerEntriesNotice.swift",
+    "App/QANewerFixture.swift",
+    "QuickLogUITests/NewerEntriesScreens.swift"
+  ],
+  "light": [
+    "newer-band-light",
+    "newer-caregivers-light",
+    "newer-empty-ax5-light",
+    "newer-export-light"
+  ],
+  "dark": [
+    "newer-band-dark",
+    "newer-caregivers-dark",
+    "newer-empty-ax5-dark",
+    "newer-export-dark"
+  ]
+}

@@ -14,7 +14,7 @@ import sys
 
 from scripts.factory import parking
 from scripts.factory.device_test import reply as test_result
-from scripts.factory.owner_identity import is_owner, owner_login
+from scripts.factory.owner_identity import answer_text, is_owner, owner_login
 from scripts.factory.planner import PLAN_HEADER, admitted_issue, parse_comment, recommendation_letter
 from scripts.factory.watchdog import BOT_ID, api, run, write_json
 
@@ -121,7 +121,7 @@ def receipt(entries, plan_id):
 
 def parse_answer(body):
     """Kind of an owner reply: letter, `ok`/`yes`/👍 recommendation, `no`/👎 hold, `?` question, else custom."""
-    text = (body or "").strip()
+    text = answer_text(body)
     match = ANSWER.fullmatch(text)
     if not match:
         return "custom" if text else None

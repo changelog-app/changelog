@@ -290,13 +290,14 @@ extension PracticeLiveSync {
     do {
       let report = try await session.diagnostics()
       // Events first: a save in between is then in the snapshot, never lost from both.
-      let events = try await session.liveEvents()
+      let history = try await session.liveHistory()
+      let events = history.events
       let state = try await session.snapshot()
       guard current(session), let membership else { return nil }
       if !membership.practice {
         let changed = entries != events || diagnostics == nil
         entries = events
-        await store?.applyLive(events, state: state)
+        await store?.applyLive(history, state: state)
         guard current(session), entries == events else { return nil }
         if changed { reconcileTimers(timerEvents(events, state: state), membership, nil) }
       } else {

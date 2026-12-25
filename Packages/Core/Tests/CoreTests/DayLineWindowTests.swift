@@ -108,4 +108,16 @@ struct DayLineWindowTests {
     #expect(DayLineWindow.hero(since: now - 7500, now: now, running: false) == "2h 05m")
     #expect(DayLineWindow.hero(since: now - 93_900, now: now, running: false) == "26h 05m")
   }
+
+  @Test(arguments: [
+    (59, false, ["just now"]),
+    (59, true, ["0m"]),
+    (2700, false, ["45m"]),
+    (3600, false, ["1h 00m", "1h"]),
+    (46799, false, ["12h 59m", "12h"]),
+  ])
+  func heroFormsKeepMinutesOrFloorToWholeHours(seconds: Int, running: Bool, forms: [String]) {
+    let result = DayLineWindow.heroForms(since: now - Double(seconds), now: now, running: running)
+    #expect(result == forms)
+  }
 }

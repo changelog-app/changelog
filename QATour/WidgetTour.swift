@@ -8,10 +8,14 @@ extension ShippedFlowsTests {
     tour.launch("light", extra: arguments)
     tour.step("widget-lock-care-times", audit: true, flow: "widget") {
       let cases = [
-        ("idle", "Last feed 2 hours 5 minutes ago", "45 minutes ago", "5 feeds and 5 diapers"),
+        ("idle", "Last feed, 2 hours 5 minutes ago", "45 minutes ago", "5 feeds and 5 diapers"),
         ("running", "Feed in progress, 12 minutes", "45 minutes ago", "6 feeds and 5 diapers"),
-        ("not-logged", "Last feed 2 hours 5 minutes ago", "not logged", "1 feed and 0 diapers"),
-        ("old", "Last feed 14 hours 20 minutes ago", "45 minutes ago", "0 feeds and 1 diaper"),
+        ("not-logged", "Last feed, 2 hours 5 minutes ago", "not logged", "1 feed and 0 diapers"),
+        ("old", "Last feed, 14 hours 20 minutes ago", "45 minutes ago", "0 feeds and 1 diaper"),
+        (
+          "careLong", "Last feed, 12 hours 59 minutes ago", "12 hours 59 minutes ago",
+          "0 feeds and 0 diapers"
+        ),
       ]
       for (state, feed, diaper, counts) in cases {
         let faces = tour.app.descendants(matching: .any)
@@ -20,10 +24,11 @@ extension ShippedFlowsTests {
         try tour.require(face)
         try tour.check(faces.count == 1, "Expected one \(state) widget")
         try tour.check(face.children(matching: .any).count == 0, "Expected one VoiceOver stop")
-        let expected = "\(feed). Last diaper \(diaper). Last 12 hours: \(counts)."
+        let expected = "\(feed). Last diaper, \(diaper). Last 12 hours: \(counts)."
         try tour.check(face.label == expected, "\(state): \(face.label)")
       }
-      tour.note = "Check glyph heads, the running bar, Not logged, and the 12-hour cutoff."
+      tour.note =
+        "Check both glyphs at Large and xxLarge. VoiceOver should read full minutes even when hidden."
     }
   }
 
@@ -87,8 +92,8 @@ extension ShippedFlowsTests {
   private func checkGlyph(_ kind: String, in face: XCUIElement, tour: QATour) throws {
     let image = try XCTUnwrap(face.screenshot().image.cgImage)
     let scale = CGFloat(image.width) / 164
-    // 16 pt margin + 14 pt chip radius, centred on a 16 pt glyph.
-    let rect = CGRect(x: 22 * scale, y: 22 * scale, width: 16 * scale, height: 16 * scale)
+    // At default text size, Small's 18 pt chip centres a 10 pt glyph inside the 16 pt margin.
+    let rect = CGRect(x: 20 * scale, y: 20 * scale, width: 10 * scale, height: 10 * scale)
     let glyph = try XCTUnwrap(image.cropping(to: rect))
     let context = try XCTUnwrap(
       CGContext(
