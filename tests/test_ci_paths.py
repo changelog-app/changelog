@@ -161,6 +161,8 @@ class CiPathsTests(unittest.TestCase):
                 (["App/QALockWidgetFaces.swift"], "none", True), (["App/QAHooks.swift"], "all", True),
                 (["Packages/Core/Sources/Core/WidgetSnapshot+Shared.swift"], "all", True),
                 (["App/QACareTimesBoard.swift"], "none", True),
+                (["App/QAQuickLogBoard.swift"], "none", True),
+                (["QuickLogUITests/WidgetScreenshotTests+Boards.swift"], "none", True),
                 (["QuickLogUITests/CareTimesEvidence.swift"], "none", True),
                 (["QuickLogUITests/WidgetScreenshotTests+QuickLog.swift"], "none", True),
                 (["Shared/CareDayLine.swift"], "DayLine,Practice,Timeline", True), (["scripts/ci-ios.sh"], "all", True),

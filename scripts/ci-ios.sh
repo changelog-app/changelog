@@ -338,7 +338,7 @@ extract() {
     if ! shots="$(jq -er '
       [.[] | select(.testIdentifier | endswith("WidgetScreenshotTests/testSyntheticWidgets()"))
        | .attachments[]
-       | (.suggestedHumanReadableName | capture("^(?<name>widget-((home|face|quick-log)-(small|medium|large|lock)-(idle|running|dense|both|redacted|practice|volume|two|four)|quick-log-(edit|board))-(light|dark))(?:_[^/]+\\.png|\\.png)?$")) as $shot
+       | (.suggestedHumanReadableName | capture("^(?<name>widget-((home|face|quick-log)-(small|medium|large|lock)-(idle|running|dense|both|redacted|practice|volume|two|four)|quick-log-(edit|installed|board))-(light|dark))(?:_[^/]+\\.png|\\.png)?$")) as $shot
        | $shot + {file: .exportedFileName}]
       | sort_by(.name)
       | select(map(.name) == ([
@@ -353,11 +353,11 @@ extract() {
           ("small", "medium") as $size | ("idle", "running", "both", "two", "four") as $state
           | ("light", "dark") | "widget-quick-log-\($size)-\($state)-\(.)"
         ] + [
-          ("edit", "board") as $kind | ("light", "dark") | "widget-quick-log-\($kind)-\(.)"
+          ("edit", "installed", "board") as $kind | ("light", "dark") | "widget-quick-log-\($kind)-\(.)"
         ] | sort))
       | .[] | [.name, .file] | @tsv
     ' "$source/manifest.json")"; then
-      echo "::error::Widget evidence blocked: need 14 Home Screen, 12 fixed-clock, 2 dense, 7 privacy, 20 Quick log faces and 4 Quick log boards."
+      echo "::error::Widget evidence blocked: need 14 Home Screen, 12 fixed-clock, 2 dense, 7 privacy, 20 Quick log faces and 6 Quick log boards."
       exit 1
     fi
     copy "$source" "$shots"

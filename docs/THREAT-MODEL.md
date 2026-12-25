@@ -38,8 +38,15 @@ proof of enforcement.
   after restart and is excluded from backups. The remote widget summary still returns times only.
 - Quick log shows running timers and accepts taps in locked StandBy after first unlock
   ([choice A](https://github.com/changelog-app/changelog/issues/435#issuecomment-7875951609)).
-  Anyone holding the phone can log diapers or change a visible timer.
-  Bottle requires app entry. The app rejects stale log actions outside real mode.
+  Anyone holding the phone can log diapers, change a visible timer or repeat a bottle
+  without authentication ([#664 choice A](https://github.com/changelog-app/changelog/issues/664#issuecomment-8018608849)).
+  A mistaken tap can add a real entry. Correct it in Timeline.
+  Only the app reads the last usable bottle's amount and milk type from the journal.
+  Without one, Bottle opens the sheet. The app rejects stale log actions outside real mode.
+  `confirmation.json` reveals only recent Bottle, Wet and Dirty tap counts and expiry.
+  It shares the snapshot's protection and backup exclusion. Neither file includes milk type.
+  Delete confirmations on expiry, foreground, erase or any other publication.
+  Never show or speak them under redaction, on the Lock Screen or in StandBy.
 - Timeline deletion hides an entry from app reads. Original values remain
   recoverable from the local journal and device backups. The confirmation
   dialog discloses retention. Purging deleted values is a follow-up

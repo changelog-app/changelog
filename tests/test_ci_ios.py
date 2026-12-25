@@ -448,7 +448,7 @@ class QuickLogScreenshotExportTests(unittest.TestCase):
     shots += care_times_boards
     shots += [f"widget-quick-log-{size}-{state}-{mode}" for size in ("small", "medium")
               for state in ("idle", "running", "both", "two", "four") for mode in ("light", "dark")]
-    shots += [f"widget-quick-log-{kind}-{mode}" for kind in ("edit", "board")
+    shots += [f"widget-quick-log-{kind}-{mode}" for kind in ("edit", "installed", "board")
               for mode in ("light", "dark")]
     shots += [f"{screen}-{mode}-practice" for screen in ("quick-log", "timeline")
               for mode in ("light", "dark", "ax")]
@@ -639,6 +639,7 @@ esac
                         "settings-dark", "widget-home-medium-running-dark", "widget-face-large-dense-dark",
                         "widget-home-small-practice-light", "widget-home-medium-practice-dark",
                         "widget-face-medium-dense-dark", "widget-quick-log-medium-both-dark",
+                        "widget-quick-log-installed-dark", "widget-quick-log-board-light",
                         "widget-quick-log-large-idle-light"):
             with self.subTest(invalid=invalid):
                 result, _ = self.export([*self.shots, invalid], screens=self.WARM)

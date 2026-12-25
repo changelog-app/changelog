@@ -109,11 +109,12 @@ struct ShortcutEnvironment {
   }
 
   func commitVerified(
-    _ kind: CareEvent.Kind, at date: Date = .now, access: DemoModeStore.Access
+    _ kind: CareEvent.Kind, at date: Date = .now, access: DemoModeStore.Access,
+    confirming action: QuickLogConfirmation.Action? = nil
   ) async throws -> CommitResult {
     let store = try await enrolledStore(access)
     let author = store?.localAuthor
-    let publisher = publisher
+    let publisher = action.map(publisher.confirming) ?? publisher
     let result: CommitResult
     do {
       result = try await withJournal(access) { journal in

@@ -35,7 +35,7 @@ Extends [`pebble-spec.md`](pebble-spec.md). Section numbers (§) refer to that f
 | Kind | Display name | Gallery description | Families | Tap |
 |---|---|---|---|---|
 | `CareWidgetFile.kind` (existing) | Care times | "See the last 12 hours of feeds and diapers." | `systemSmall`, `systemMedium`, `systemLarge`, `accessoryRectangular` ([Lock Screen addendum](lock-screen-addendum.md) §5) | Anywhere opens Today (`widgetURL`) |
-| `QuickLogWidget.kind` (new) | Quick log | "Log a diaper or start and stop timers." | `systemSmall`, `systemMedium` | Buttons run App Intents; Bottle opens the bottle sheet |
+| `QuickLogWidget.kind` | Quick log | "Log a diaper or start and stop timers." | `systemSmall`, `systemMedium` | Bottle repeats the last usable bottle or opens the sheet; other buttons log diapers or control timers |
 
 - **Backgrounds:** Care times keeps `.containerBackground(palette.surfaceRaised, for: .widget)`. Quick log uses `palette.background`, so its raised buttons read as raised.
 - **Remove** the in-tile "Changelog" / "Changelog · Practice" caption. iOS prints the name under the widget. Practice gets its own marker (section 8).
@@ -211,15 +211,18 @@ Off removes a slot. See [Quick log widget §A](quick-log-widget-addendum.md#a-wh
 
 | Button | Intent | Notes |
 |---|---|---|
-| Nursing / Stop | `StartNursingIntent` / `StopNursingIntent` | The default side matches Today's Start. Stop may carry the start ID it was shown for, or resolve the open session itself (Q3) |
-| Bottle | `OpenBottleSheetIntent` | Opens the app to enter an amount. Saves only on submission. |
-| Wet / Dirty | `LogDiaperIntent(.wet)` / `(.dirty)` | Mixed stays in the app |
-| Pump / Stop | `StartPumpingIntent` / `StopPumpingIntent` | Stop shows from `runningPumpStart` (Q2) |
+| Nursing / Stop | `QuickLogIntent` | The default side matches Today's Start. The app resolves the open session (Q3) |
+| Bottle | `LogLastBottleIntent` | Repeat the newest visible bottle with a positive amount and its own milk type. Without one, `OpenBottleSheetIntent` opens the sheet. Save only on submission in that case. |
+| Wet / Dirty | `QuickLogIntent` | Mixed stays in the app |
+| Pump / Stop | `QuickLogIntent` | Stop shows from `runningPumpStart` (Q2) |
 
 - **After a tap:** the app verifies the save through the same path Siri uses, then reloads widgets.
 - **Bottle units:** a Settings unit change republishes the current snapshot and reloads widgets without a journal read or save.
 - **While saving:** mark the status and session buttons `.invalidatableContent()`.
-- **No banner** in the widget. A mistaken tap shows in the status within seconds and is fixed in Timeline.
+- **[#664 choice A](https://github.com/changelog-app/changelog/issues/664#issuecomment-8018608849):** allow repeats in locked StandBy after first unlock.
+  After a verified Bottle, Wet or Dirty save, replace the tapped label with “Logged”, then “Logged 2” for a second save.
+  Count each action separately. Never show or speak confirmations under redaction, on the Lock Screen or in StandBy.
+  No banner. Correct mistakes in Timeline.
 
 ## 7. The day line in the app: Timeline
 

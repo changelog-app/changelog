@@ -1,4 +1,3 @@
-import Combine
 import Core
 import Foundation
 import Synchronization
@@ -100,34 +99,27 @@ struct SnapshotPublisher: Sendable {
   private(set) var enabled = true
   var queue = DispatchQueue(label: "Changelog.widget-publication", qos: .utility)
 
-  static func preferences(in defaults: UserDefaults) -> Preferences {
-    let unit = defaults.string(forKey: "bottleVolumeUnit").flatMap(VolumeUnit.init(rawValue:))
-    return Preferences(
-      interval: defaults.object(forKey: "nextFeedIntervalMinutes") as? Int,
-      mode: defaults.string(forKey: "nextFeedEstimateMode"),
-      lastFixed: defaults.object(forKey: "nextFeedLastFixedMinutes") as? Int,
-      volumeUnit: unit ?? .milliliters)
+  var confirmationContainer: URL?
+  private(set) var tap: QuickLogConfirmation.Action?
+
+  func confirming(_ action: QuickLogConfirmation.Action) -> Self {
+    var publisher = self
+    publisher.tap = action
+    return publisher
   }
 
-  func observePreferenceChanges(
-    _ changed: @escaping @MainActor @Sendable () -> Void
-  ) -> AnyCancellable? {
-    guard enabled else { return nil }
-    let changes: AnyPublisher<Preferences, Never> = NotificationCenter.default
-      .publisher(for: UserDefaults.didChangeNotification)
-      .receive(on: DispatchQueue.main)
-      .map { (_: Notification) -> Preferences in preferences() }
-      .eraseToAnyPublisher()
-    return changes.prepend(preferences()).removeDuplicates().dropFirst()
-      .sink { (_: Preferences) in MainActor.assumeIsolated { changed() } }
+  func clearConfirmation() {
+    enqueue {
+      if CareWidgetFile.confirmation(.clear, in: confirmationContainer) != nil { reload() }
+    }
   }
 
   static let live = Self(
     write: {
-      guard !PhoneErase.blocked else { return }
+      guard !PhoneErase.blocked else { throw CocoaError(.fileWriteNoPermission) }
       try CareWidgetFile.write($0)
     },
-    reload: requestReload)
+    reload: requestReload, confirmationContainer: CareWidgetFile.container)
 
   static func reloadNow() {
     reloadWidgets { WidgetCenter.shared.reloadTimelines(ofKind: $0) }
@@ -228,9 +220,12 @@ struct SnapshotPublisher: Sendable {
       calendar: .current, volumeUnit: settings.volumeUnit)
     do {
       try write(snapshot)
+      let update = tap.map(CareWidgetFile.ConfirmationUpdate.tap) ?? .clear
+      CareWidgetFile.confirmation(update, in: confirmationContainer)
       reload()
     } catch {
       // The widget is derived data. A failed write must not change the journal result.
+      if CareWidgetFile.confirmation(.clear, in: confirmationContainer) != nil { reload() }
     }
   }
 }

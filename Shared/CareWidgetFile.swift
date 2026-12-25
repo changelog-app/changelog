@@ -1,5 +1,6 @@
 import Core
 import Foundation
+import Synchronization
 
 enum CareWidgetFile {
   enum Mode: String, Codable { case real, practice, membershipPractice }
@@ -267,5 +268,87 @@ enum CareWidgetFile {
     var values = URLResourceValues()
     values.isExcludedFromBackup = true
     try directory.setResourceValues(values)
+  }
+}
+
+struct QuickLogConfirmation: Codable, Equatable, Sendable {
+  enum Action: Sendable { case bottle, wet, dirty }
+
+  var bottle = 0
+  var wet = 0
+  var dirty = 0
+  var expiry: Date
+
+  mutating func record(_ action: Action, at date: Date) {
+    expiry = Date(
+      timeIntervalSinceReferenceDate: ceil(date.timeIntervalSinceReferenceDate / 60) * 60 + 60)
+    switch action {
+    case .bottle: bottle += 1
+    case .wet: wet += 1
+    case .dirty: dirty += 1
+    }
+  }
+
+  func count(
+    for action: Action, at date: Date, redacted: Bool, showsBackground: Bool
+  ) -> Int {
+    guard date < expiry, !redacted, showsBackground else { return 0 }
+    switch action {
+    case .bottle: return bottle
+    case .wet: return wet
+    case .dirty: return dirty
+    }
+  }
+}
+
+extension CareWidgetFile {
+  enum ConfirmationUpdate: Sendable {
+    case read, clear
+    case tap(QuickLogConfirmation.Action)
+  }
+
+  private final class ConfirmationRead: Sendable {
+    let value = Mutex<QuickLogConfirmation?>(nil)
+  }
+
+  /// Re-read inside the writer claim: a timeline expiry can race the next app-process tap.
+  @discardableResult
+  static func confirmation(
+    _ update: ConfirmationUpdate = .read, at date: Date = .now, in container: URL? = container
+  ) -> QuickLogConfirmation? {
+    guard let container else { return nil }
+    let url = directory(in: container).appending(path: "confirmation.json")
+    let result = ConfirmationRead()
+    var error: NSError?
+    let coordinator = NSFileCoordinator(filePresenter: nil)
+    coordinator.coordinate(writingItemAt: url, options: [], error: &error) { @Sendable file in
+      let saved = try? JSONDecoder().decode(QuickLogConfirmation.self, from: Data(contentsOf: file))
+      let active = saved.flatMap { value in
+        value.expiry > date
+          && [value.bottle, value.wet, value.dirty].allSatisfy {
+            $0 >= 0 && $0 < Int.max
+          } ? value : nil
+      }
+      switch update {
+      case .read:
+        if let saved, saved.expiry <= date { try? FileManager.default.removeItem(at: file) }
+        result.value.withLock { $0 = active }
+      case .clear:
+        try? FileManager.default.removeItem(at: file)
+        result.value.withLock { $0 = active }
+      case .tap(let action):
+        var next = active ?? QuickLogConfirmation(expiry: date)
+        next.record(action, at: date)
+        do {
+          try prepareDirectory(file.deletingLastPathComponent())
+          try JSONEncoder().encode(next).write(
+            to: file, options: [.atomic, .completeFileProtectionUntilFirstUserAuthentication])
+          result.value.withLock { $0 = next }
+        } catch {
+          try? FileManager.default.removeItem(at: file)
+        }
+      }
+    }
+    return result.value.withLock { $0 }
   }
 }
