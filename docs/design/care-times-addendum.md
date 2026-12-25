@@ -37,24 +37,21 @@ requested Dynamic Type size, capped at xxLarge.
    `nursing` when the whole phrase fits at full size. Omit the suffix before
    shrinking digits. Keep the running chip even without `nursing`.
 2. Too wide: draw the complete duration smaller, space included. Home: 78%. Rectangular:
-   the largest size that fits, down to 78%
+   the largest size that fits
    ([#570 factory decision, Lock Screen](https://github.com/changelog-app/changelog/issues/570#issuecomment-8045995082)). Never shrink the glyph.
+   Under ten hours the minutes always show, on every iPhone, with Bold Text and at xxLarge:
+   all four families go on in half points until the time fits ([#570 factory decision, minutes](https://github.com/changelog-app/changelog/issues/570#issuecomment-8053331923)).
    Pick from measured widths and draw one layout
    ([#570 factory decision](https://github.com/changelog-app/changelog/issues/570#issuecomment-8037785605)):
    iOS draws 362 pictures per widget, so each layout it has to try delays every new entry.
-3. If hours and minutes still overflow, floor to whole hours at full
+3. From ten hours, if hours and minutes still overflow, floor to whole hours at full
    size, then scale as needed. `12h 59m` becomes `12h`, never `13h`.
    Keep minute-only values intact. Never wrap a number, clip or use ellipses.
 
-At 164 pt with 16 pt margins, Small has 66 pt per half and 42 pt for text.
-`2h 21m` fits at 13 pt. `12h 59m` needs the hours-only fallback.
-Rectangular has 58 pt for text in a 160 pt row. The same value fits at
-about 15.5 pt, but at xxLarge the scale floor pushes it to `12h`.
-
-A Lock Screen gives rectangular about 147 pt, so 51 pt per value. Under ten hours it
-always shows minutes there, and at 140 pt: about 17 and 16 pt digits. Larger text
-shrinks to the default size's floor, 15 pt, before it drops minutes. From ten hours,
-`12h` is fine.
+Measured sizes for every iPhone: `widget.sizes` in [`pebble-tokens.json`](pebble-tokens.json).
+A 402 pt iPhone gives Small 128 pt inside its margins, so 40 pt per value, and rectangular
+148 pt, so 52. There `2h 21m` fits at 13 pt on Small and 17.5 on the Lock Screen; `12h 59m`
+becomes `12h`. The iPhone SE has the least room: 33 pt on Small.
 
 Under one minute show `just now` (running: `0m`). For a missing event show
 `Not logged`. Use caption text on narrow faces, headline on wider ones.

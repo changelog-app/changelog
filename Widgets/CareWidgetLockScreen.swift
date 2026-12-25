@@ -6,11 +6,9 @@ struct CareWidgetLockScreen: View {
   let now: Date
   let width: CGFloat
 
-  private static let defaultSize = 19.0
-  @ScaledMetric(relativeTo: .title3) private var heroSize = defaultSize
+  @ScaledMetric(relativeTo: .title3) private var heroSize = 19.0
   @ScaledMetric(relativeTo: .caption) private var statusSize = 12.0
-  /// 16 pt glyph, 3 pt gap.
-  private static let glyphSlot = 19.0, trailing = 3.0
+  private let slot = CareTimesSlot(.accessoryRectangular)
   @Environment(\.dynamicTypeSize) private var dynamicTypeSize
 
   private var running: Date? { content.snapshot?.runningFeedStart }
@@ -57,22 +55,20 @@ struct CareWidgetLockScreen: View {
   }
 
   private func head(_ date: Date?, active: Bool, @ViewBuilder glyph: () -> some View) -> some View {
-    // A real Lock Screen gives this face about 147 pt. Use the largest size that fits. Under ten hours, larger text
-    // shrinks as far as default text does before it loses the minutes.
-    let short = date.map { now.timeIntervalSince($0) < 10 * 3_600 } ?? false
-    let smallest = (short ? Self.defaultSize : heroSize) * CareTimeFit.smaller
-    return CareTimeValue(
+    CareTimeValue(
       date: date, now: now, active: active,
-      sizes: Array(stride(from: heroSize, through: smallest, by: -0.5)),
-      room: width / 2 - Self.glyphSlot - Self.trailing,
+      sizes: CareTimeFit.sizes(
+        .accessoryRectangular, scaled: heroSize,
+        keepsMinutes: CareTimeFit.keepsMinutes(date, now: now)),
+      room: slot.room(width),
       statusFont: .system(size: statusSize, weight: .bold, design: .rounded)
     )
     .frame(minHeight: 16)
-    .padding(.leading, Self.glyphSlot)
+    .padding(.leading, slot.inset)
     .overlay(alignment: .leading) {
-      glyph().frame(width: 16).accessibilityHidden(true)
+      glyph().frame(width: slot.glyph).accessibilityHidden(true)
     }
-    .padding(.trailing, Self.trailing)
+    .padding(.trailing, slot.trailing)
   }
 
   private var dayLine: some View {

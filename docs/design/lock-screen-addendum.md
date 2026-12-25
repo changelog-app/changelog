@@ -80,7 +80,7 @@ Never count down, change colour, notify or say “due”, “late” or “overd
 1. **Day line,** 160 × 36, on the system backdrop.
 2. **Times,** at least 22 pt tall. Two equal leading-aligned halves; feed first, diaper at the midpoint.
    - Each half reserves 16 pt for the glyph, a 3 pt gap, and 3 pt trailing clearance. Centre the 14 pt feed glyph or 15 pt running disc in its slot.
-   - Start at 19 pt for digits, without "ago". Too wide: the largest size that fits, down to 78%, then whole hours. Under ten hours keep minutes at 147 and 140 pt, xxLarge too: digits may shrink to 15 pt first. Keep both glyphs. Gaps and sizes: [#570 factory decision](https://github.com/changelog-app/changelog/issues/570#issuecomment-8045995082).
+   - Start at 19 pt for digits, without "ago". Too wide: the largest size that fits. From ten hours stop at 78%, then whole hours. Under ten hours always keep the minutes, 15 pt or more from 140 pt up without Bold Text. Keep both glyphs. Gaps and sizes: [#570 factory decision](https://github.com/changelog-app/changelog/issues/570#issuecomment-8045995082).
 
 **Lock Screen day line** (widgets §4, reduced):
 - **Window:** as Care times: now − 12 h to now + 2 h; now at 6/7 of the width.

@@ -44,7 +44,7 @@ Extends [`pebble-spec.md`](pebble-spec.md). Section numbers (§) refer to that f
 
 These rules fix the floating content and uneven gaps in the shipped widgets.
 
-- **Frames:** measured on iPhone 17 Pro, small 164 × 164, medium 350 × 164, large 350 × 364. Never hard-code them; lay out inside the container with the system content margins (16 on iPhone).
+- **Frames:** every iPhone's measured sizes and margins are in `widget.sizes`, [`pebble-tokens.json`](pebble-tokens.json). Never hard-code them; lay out inside the container with the system content margins (16 to 19 on iPhone).
 - **Anchor, don't centre:**
   - The root is `VStack(alignment: .leading, spacing: 0)` with `.frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)`.
   - The first block sits on the top margin and the last block on the bottom margin.
@@ -149,7 +149,7 @@ Draw on the face with no tray, lane tint or shaded hours.
 ### Small (`systemSmall`, StandBy)
 
 1. **Top row:** 18 pt chips, 3 pt gap, 17 pt digits. Feed shows the last feed glyph or the running chip. Diaper starts at the midpoint. No text suffix.
-   - Minute-only times grow when they fit through xxLarge. Times with hours use the base sizes.
+   - Minutes and whole hours grow with text through xxLarge. A time with both keeps the size that fits.
 2. **Practice:** place the capsule on its own leading line below both times.
 3. **Day line:** anchor at the bottom. No labels; the solid axis ends at now.
 

@@ -46,7 +46,7 @@ private struct CareHomeFace: View {
   @Environment(\.widgetRenderingMode) private var mode
   @Environment(\.redactionReasons) private var redaction
   @ScaledMetric(relativeTo: .title2) private var heroScale: CGFloat = 1
-  @ScaledMetric(relativeTo: .body) private var shortHeroScale: CGFloat = 1
+  @ScaledMetric(relativeTo: .title2) private var smallSize = Grid.hero.small
 
   private var snapshot: WidgetSnapshot? { content.snapshot }
   private var small: Bool { family == .systemSmall }
@@ -157,30 +157,25 @@ private struct CareHomeFace: View {
   }
 
   private func head(_ date: Date?, glyph: String, active: Bool, detail: String?) -> some View {
-    let chips = Grid.headChip
+    let slot = CareTimesSlot(family)
     let sizes = Grid.hero
-    let slot = small ? chips.small : large ? chips.large : chips.medium
-    let inset = slot + (small ? 3 : Grid.chipGap)
-    let trailing: CGFloat = small ? 3 : 8
-    let minuteOnly = date.map { now.timeIntervalSince($0) < 3_600 } ?? false
-    let size =
-      small
-      ? sizes.small * (minuteOnly ? shortHeroScale : 1)
-      : (large ? sizes.large : sizes.medium) * heroScale
+    let size = small ? smallSize : (large ? sizes.large : sizes.medium) * heroScale
     return VStack(alignment: .leading, spacing: Grid.tight) {
       CareTimeValue(
-        date: date, now: now, active: active, sizes: [size, size * CareTimeFit.smaller],
-        room: width / 2 - inset - trailing,
+        date: date, now: now, active: active,
+        sizes: CareTimeFit.sizes(
+          family, scaled: size, keepsMinutes: CareTimeFit.keepsMinutes(date, now: now)),
+        room: slot.room(width),
         statusFont: small ? .caption : .headline, wrapsStatus: small,
         suffix: small ? nil : active ? (timesOnly ? "feed" : "nursing") : "ago",
         suffixColor: palette.textSecondary
       )
       .foregroundStyle(active ? palette.timer : palette.textPrimary)
       .widgetAccentable(active)
-      .frame(minHeight: slot)
-      .padding(.leading, inset)
+      .frame(minHeight: slot.glyph)
+      .padding(.leading, slot.inset)
       .overlay(alignment: .leading) {
-        CareChip(glyph: glyph, size: slot, palette: palette, running: active)
+        CareChip(glyph: glyph, size: slot.glyph, palette: palette, running: active)
           .widgetAccentable(glyph != "glyph-diaper")
           .accessibilityHidden(true)
       }
@@ -188,10 +183,10 @@ private struct CareHomeFace: View {
         Text(detail.isEmpty ? " " : detail)
           .font(.footnote.weight(.medium)).foregroundStyle(palette.textSecondary)
           .lineLimit(1).minimumScaleFactor(0.7)
-          .padding(.leading, inset)
+          .padding(.leading, slot.inset)
       }
     }
-    .padding(.trailing, trailing)
+    .padding(.trailing, slot.trailing)
   }
 
   @ViewBuilder private var chart: some View {

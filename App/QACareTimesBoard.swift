@@ -171,6 +171,8 @@
         ? [Color(red: 0.98, green: 0.89, blue: 0.86), Color(red: 0.84, green: 0.74, blue: 0.76)]
         : [Color(red: 0.39, green: 0.12, blue: 0.21), Color(red: 0.14, green: 0.05, blue: 0.10)]
       return probe(.ready(snapshot), width: 160, id: id, tile: false)
+        .frame(height: 30, alignment: .bottom)
+        .clipped()
         .frame(width: 178, height: 70)
         .background(
           LinearGradient(colors: wallpaper, startPoint: .topLeading, endPoint: .bottomTrailing),
@@ -183,8 +185,6 @@
       CareWidgetFace(content: content, now: now, family: .accessoryRectangular, palette: palette)
         .foregroundStyle(light ? Color.black : Color.white)
         .frame(width: width, height: 68)
-        .frame(height: 28, alignment: .bottom)
-        .clipped()
         .background(tile ? (light ? Color(white: 0.9) : Color(white: 0.15)) : .clear)
         .accessibilityIdentifier("care-times-\(id)")
     }

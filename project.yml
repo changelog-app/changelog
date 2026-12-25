@@ -171,6 +171,8 @@ targets:
       - Shared/CareDayLine.swift
       - App/Assets.xcassets
       - AppTests
+      - path: docs/design/pebble-tokens.json
+        buildPhase: resources
     dependencies:
       - package: Core
       - package: supabase-swift

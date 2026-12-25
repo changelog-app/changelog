@@ -1,6 +1,7 @@
 import Core
 import SwiftUI
 import UIKit
+import WidgetKit
 
 struct CareTimesRow<Feed: View, Diaper: View>: View {
   @ViewBuilder let feed: () -> Feed
@@ -12,6 +13,28 @@ struct CareTimesRow<Feed: View, Diaper: View>: View {
       diaper().frame(minWidth: 0, maxWidth: .infinity, alignment: .leading)
     }
   }
+}
+
+/// Where one half puts its glyph and value.
+struct CareTimesSlot {
+  let glyph: CGFloat
+  /// From the half's leading edge to its value.
+  let inset: CGFloat
+  let trailing: CGFloat
+
+  init(_ family: WidgetFamily) {
+    let chips = Pebble.Widget.headChip
+    let gap = Pebble.Widget.chipGap
+    switch family {
+    case .accessoryRectangular: (glyph, inset, trailing) = (16, 19, 3)
+    case .systemSmall: (glyph, inset, trailing) = (chips.small, chips.small + 3, 3)
+    case .systemLarge: (glyph, inset, trailing) = (chips.large, chips.large + gap, 8)
+    default: (glyph, inset, trailing) = (chips.medium, chips.medium + gap, 8)
+    }
+  }
+
+  /// Width left for text in each half of a face this wide.
+  func room(_ width: CGFloat) -> CGFloat { width / 2 - inset - trailing }
 }
 
 /// The one layout a time gets, picked from measured text widths: the first size that fits the full time, else whole
@@ -27,6 +50,26 @@ struct CareTimeFit: Equatable {
   let value: String
   let points: CGFloat
   let showsSuffix: Bool
+
+  /// Under ten hours the minutes always show. With Bold Text, Small needs 10 pt on iPhone SE and 9 with Display Zoom.
+  static func keepsMinutes(_ date: Date?, now: Date) -> Bool {
+    date.map { now.timeIntervalSince($0) < 10 * 3_600 } ?? false
+  }
+
+  /// Digit sizes to try, largest first. `scaled` is the full size at the current text size.
+  static func sizes(_ family: WidgetFamily, scaled: CGFloat, keepsMinutes: Bool) -> [CGFloat] {
+    let smallest: CGFloat = 9
+    let base = Pebble.Widget.hero.small
+    let steps =
+      switch family {
+      case .accessoryRectangular:
+        Array(stride(from: scaled, through: keepsMinutes ? smallest : scaled * smaller, by: -0.5))
+      case .systemSmall: [scaled, base, base * smaller]
+      default: [scaled, scaled * smaller]
+      }
+    guard keepsMinutes, let last = steps.last else { return steps }
+    return steps + stride(from: last - 0.5, through: smallest, by: -0.5)
+  }
 
   /// `sizes` run from largest to smallest.
   init(
