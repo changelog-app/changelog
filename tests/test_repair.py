@@ -432,6 +432,8 @@ class RepairTests(unittest.TestCase):
         self.assertTrue(diagnose.valid(text + "\n", HEAD))
         # #679: a round for an older head doesn't spend this head's; this head's own does.
         older = {"user": OWNER | {"id": 17}, "created_at": "t", "updated_at": "t", "body": posts[0].replace(HEAD, "b" * 40)}
+        labelled = found | {"body": text.replace("Fix:", "Fix (all in `project.yml`):")}  # #631
+        self.assertEqual(self.worker["diagnosis_fix"]([labelled], REPO, 7, HEAD, 17), posts[0])
         self.assertEqual(self.worker["diagnosis_fix"]([older, found], REPO, 7, HEAD, 17), posts[0])
         self.assertIsNone(self.worker["diagnosis_fix"]([older, found, older | {"body": posts[0]}], REPO, 7, HEAD, 17))
         for forged in ({"user": {"id": 5}}, {"updated_at": "later"},
@@ -976,8 +978,8 @@ class StopTests(unittest.TestCase):
         self.assertNotIn("factory:stalled", str(posts))
         fresh = datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
         for existing, stalls in (([*rounds, asked | {"created_at": fresh, "updated_at": fresh}], False),  # pending
-                                 ([*rounds, asked, asked], True),  # no verdict within 30 min, twice
-                                 ([*rounds, asked, asked, bot("x\n\n<!-- factory-diagnose-failed:v1:" + "d" * 40 + " -->")], True)):
+                                 ([*rounds, asked, asked, asked], True),  # no verdict within 30 min, three times
+                                 ([*rounds, asked, asked, asked, bot("x\n\n<!-- factory-diagnose-failed:v1:" + "d" * 40 + " -->")], True)):
             with self.subTest(existing=len(existing), stalls=stalls):
                 self.existing, posts = existing, []
                 self.run_stop(lambda path, method, body: posts.append((path, body)), runs=[self.RED, older])
@@ -1014,7 +1016,7 @@ class StopTests(unittest.TestCase):
         rounds = [bot(f"<!-- factory-ci-round:v1:7:{'c' * 40}:1 -->", "2026-12-22T21:00:00Z")]
         red = self.RED | {"run_started_at": "2026-12-23T01:47:17Z"}
         older = self.RED | {"id": 4, "head_sha": "c" * 40, "run_started_at": "2026-12-22T20:00:00Z"}
-        rounds.append(bot(asked["body"], "2026-12-22T22:00:00Z"))  # Its retry is spent.
+        rounds += [bot(asked["body"], f"2026-12-22T{hour}:00:00Z") for hour in (22, 23)]  # Its retries are spent.
         def stalls(existing=(*rounds, park, asked), runs=(red, older)):
             self.existing, posts = list(existing), []
             self.run_stop(lambda path, method, body: posts.append((path, body)), runs=list(runs))
@@ -1106,7 +1108,8 @@ class StopTests(unittest.TestCase):
                 ([*rounds, *failed, stall], ["factory:stalled"], "blocked", [drop, *ask]),
                 ([*rounds, *failed, stall], ["factory:stalled"], "dirty", [drop]),
                 ([*rounds, *failed], [], "blocked", ask),  # Not stalled yet: asked again at once.
-                ([*rounds, *failed, stall, *failed, stall], ["factory:stalled"], "blocked", [])):  # Spent: final.
+                ([*rounds, *failed, stall, *failed, stall], ["factory:stalled"], "blocked", [drop, *ask]),  # #631 01:54Z.
+                ([*rounds, *[*failed, stall] * 3], ["factory:stalled"], "blocked", [])):  # Spent: final.
             for self.log in ("", "** TEST BUILD FAILED **\n"):  # A stalled compile failure recovers the same way.
                 if self.log and not labels:
                     continue
@@ -1135,7 +1138,7 @@ class StopTests(unittest.TestCase):
         failed = {"user": {"id": 41898282}, "created_at": "t", "updated_at": "t",
                   "body": "x\n\n<!-- factory-diagnose-failed:v1:" + "d" * 40 + " -->"}
         self.existing = [{"user": {"id": 41898282}, "created_at": "2026-12-16T06:00:00Z",
-                          "updated_at": "2026-12-16T06:00:00Z", "body": diagnose.REQUEST.format("d" * 40)}, failed] * 2
+                          "updated_at": "2026-12-16T06:00:00Z", "body": diagnose.REQUEST.format("d" * 40)}, failed] * 3
         posts = []
         older = self.RED | {"id": 4, "head_sha": "c" * 40}
         self.run_stop(lambda path, method, body: posts.append((path, body)), runs=[self.RED, older])

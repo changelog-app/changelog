@@ -665,13 +665,13 @@ Repair: second red CI round → `stop` dispatches gh-aw `factory-diagnose`
 (build critic model, no tools, threat detection; collect sends
 failed-job log errors, annotations, files they name first (runner path stripped,
 deduped; #313's failing test never reached the prompt) + `project.yml`, diff).
-Verified `Factory diagnosis (v1)` comment (Root cause, Fix, Check; any Markdown inside, `@` only in code: #684's exact
+Verified `Factory diagnosis (v1)` comment (Root cause, Fix, Check; any label ending and Markdown inside, `@` only in code: #684's exact
 fix sat in a code block and was deleted; `unknown` counts, it names what the agent lacks and Copilot has the code and
 the failure artifact, #679) → repair links it in one owner `@copilot` round with the failed jobs and artifact; that
-head gets no generic nudge. Failed or malformed diagnosis, or none within 30 min → asked once more, also when it already
+head gets no generic nudge. Failed or malformed diagnosis, or none within 30 min → asked again, also when it already
 stalled the PR (label drops first, so conflict repair can run) or repair parked it before `stop` saw the red head (#684).
 Fix worked, another test red on the new head → its own diagnosis (both heads' failure annotations must name tests, none in common; max 3 per PR;
-#679). Same test red again or a second failed diagnosis →
+#679). Same test red again or the third diagnosis failed →
 `factory:stalled` + PR notice, no @mention. Head whose failed checks are all Xcode compile failures (`** TEST BUILD
 FAILED **`; Copilot can't compile the app on Linux) = no red round, no stall; its first two nudges per PR spend no repair
 round (coordinator 2026-12-24: 4 of 6 red Mac runs on #679 and #684); still conflicting after 3 merge asks → one PR note. Not when every red run on that head (by run and attempt) started before its unedited repair park
