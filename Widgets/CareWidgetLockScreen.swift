@@ -31,7 +31,7 @@ struct CareWidgetLockScreen: View {
         VStack(spacing: 2) {
           dayLine
           Spacer(minLength: 0)
-          heads.frame(minHeight: 22)
+          heads
         }
       }
     }
@@ -43,18 +43,14 @@ struct CareWidgetLockScreen: View {
   }
 
   private var heads: some View {
-    CareTimesRow {
-      head(feed, active: running != nil) {
-        feedGlyph
-      }
-    } diaper: {
-      head(diaper, active: false) {
-        CareGlyph(name: "glyph-diaper", size: 16)
-      }
+    CareTimesRow(slot: slot, minHeight: 22) { half in
+      if half == .feed { feedGlyph } else { CareGlyph(name: "glyph-diaper", size: 16) }
+    } value: { half in
+      half == .feed ? value(feed, active: running != nil) : value(diaper, active: false)
     }
   }
 
-  private func head(_ date: Date?, active: Bool, @ViewBuilder glyph: () -> some View) -> some View {
+  private func value(_ date: Date?, active: Bool) -> CareTimeValue {
     CareTimeValue(
       date: date, now: now, active: active,
       sizes: CareTimeFit.sizes(
@@ -63,12 +59,6 @@ struct CareWidgetLockScreen: View {
       room: slot.room(width),
       statusFont: .system(size: statusSize, weight: .bold, design: .rounded)
     )
-    .frame(minHeight: 16)
-    .padding(.leading, slot.inset)
-    .overlay(alignment: .leading) {
-      glyph().frame(width: slot.glyph).accessibilityHidden(true)
-    }
-    .padding(.trailing, slot.trailing)
   }
 
   private var dayLine: some View {

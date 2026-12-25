@@ -14,6 +14,8 @@ Split the row into two equal columns inside system margins. Feed starts at the l
 Diaper starts exactly halfway across, even when feed is short. Left-align both
 groups in English. Reserve trailing clearance **inside** each half. No centre spacer.
 Keep glyphs fixed, vertically centred beside their text. Align the two value baselines.
+The row places both glyphs, so they stay level when one time is smaller. On Small, a status
+such as `Not logged` centres both halves on the glyphs instead.
 Keep details under their own value. Never borrow width from the other column.
 
 | Family | Glyph or chip slot | Gap to value | Trailing clearance | Default digits |

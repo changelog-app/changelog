@@ -3,15 +3,33 @@ import SwiftUI
 import UIKit
 import WidgetKit
 
-struct CareTimesRow<Feed: View, Diaper: View>: View {
-  @ViewBuilder let feed: () -> Feed
-  @ViewBuilder let diaper: () -> Diaper
+enum CareTimesHalf { case feed, diaper }
+
+/// Two equal halves. The row places both glyphs, so they stay level when one time shrinks or wraps.
+struct CareTimesRow<Glyph: View, Value: View>: View {
+  let slot: CareTimesSlot
+  var alignment = VerticalAlignment.firstTextBaseline
+  let minHeight: CGFloat
+  @ViewBuilder let glyph: (CareTimesHalf) -> Glyph
+  @ViewBuilder let value: (CareTimesHalf) -> Value
 
   var body: some View {
-    HStack(alignment: .firstTextBaseline, spacing: 0) {
-      feed().frame(minWidth: 0, maxWidth: .infinity, alignment: .leading)
-      diaper().frame(minWidth: 0, maxWidth: .infinity, alignment: .leading)
+    HStack(alignment: alignment, spacing: 0) {
+      half(value(.feed).padding(.leading, slot.inset).padding(.trailing, slot.trailing))
+      half(value(.diaper).padding(.leading, slot.inset).padding(.trailing, slot.trailing))
     }
+    .frame(minHeight: minHeight)
+    .overlay {
+      HStack(spacing: 0) {
+        half(glyph(.feed).frame(width: slot.glyph))
+        half(glyph(.diaper).frame(width: slot.glyph))
+      }
+      .accessibilityHidden(true)
+    }
+  }
+
+  private func half(_ content: some View) -> some View {
+    content.frame(minWidth: 0, maxWidth: .infinity, alignment: .leading)
   }
 }
 

@@ -138,55 +138,60 @@ private struct CareHomeFace: View {
   }
 
   private func heads(showDetails: Bool) -> some View {
+    let slot = CareTimesSlot(family)
+    // A status can take two lines on Small. Centre both halves on the glyphs then.
+    let status = small && (isStatus(feed, active: live) || isStatus(diaper, active: false))
     // Plan #570 step 7: Practice once, on the first element read.
     let prefix = small && content.practice ? "Practice. " : ""
-    let showDetailLine = showDetails && (feedDetail != nil || diaperDetail != nil)
-    return CareTimesRow {
-      head(feed, glyph: feedGlyph, active: live, detail: showDetailLine ? feedDetail ?? "" : nil)
-        .accessibilityElement(children: .ignore).accessibilityLabel(prefix + feedSpeech)
-        .accessibilitySortPriority(2)
-    } diaper: {
-      head(
-        diaper, glyph: "glyph-diaper", active: false,
-        detail: showDetailLine ? diaperDetail ?? "" : nil
-      )
-      .accessibilityElement(children: .ignore).accessibilityLabel(diaperSpeech)
-      .accessibilitySortPriority(1)
+    return VStack(alignment: .leading, spacing: Grid.tight) {
+      CareTimesRow(
+        slot: slot, alignment: status ? .center : .firstTextBaseline, minHeight: slot.glyph
+      ) { half in
+        CareChip(
+          glyph: half == .feed ? feedGlyph : "glyph-diaper", size: slot.glyph, palette: palette,
+          running: half == .feed && live
+        )
+        .widgetAccentable(half == .feed)
+      } value: { half in
+        value(half == .feed ? feed : diaper, active: half == .feed && live, slot: slot)
+          .accessibilityElement(children: .ignore)
+          .accessibilityLabel(half == .feed ? prefix + feedSpeech : diaperSpeech)
+          .accessibilitySortPriority(half == .feed ? 2 : 1)
+      }
+      if showDetails, feedDetail != nil || diaperDetail != nil {
+        HStack(spacing: 0) {
+          ForEach([feedDetail, diaperDetail], id: \.self) { detail in
+            Text(detail ?? " ").lineLimit(1).minimumScaleFactor(0.7)
+              .padding(.leading, slot.inset).padding(.trailing, slot.trailing)
+              .frame(minWidth: 0, maxWidth: .infinity, alignment: .leading)
+          }
+        }
+        .font(.footnote.weight(.medium)).foregroundStyle(palette.textSecondary)
+        .accessibilityHidden(true)
+      }
     }
     .privacySensitive()
   }
 
-  private func head(_ date: Date?, glyph: String, active: Bool, detail: String?) -> some View {
-    let slot = CareTimesSlot(family)
+  private func isStatus(_ date: Date?, active: Bool) -> Bool {
+    guard let date, date <= now else { return true }
+    return !active && now.timeIntervalSince(date) < 60
+  }
+
+  private func value(_ date: Date?, active: Bool, slot: CareTimesSlot) -> some View {
     let sizes = Grid.hero
     let size = small ? smallSize : (large ? sizes.large : sizes.medium) * heroScale
-    return VStack(alignment: .leading, spacing: Grid.tight) {
-      CareTimeValue(
-        date: date, now: now, active: active,
-        sizes: CareTimeFit.sizes(
-          family, scaled: size, keepsMinutes: CareTimeFit.keepsMinutes(date, now: now)),
-        room: slot.room(width),
-        statusFont: small ? .caption : .headline, wrapsStatus: small,
-        suffix: small ? nil : active ? (timesOnly ? "feed" : "nursing") : "ago",
-        suffixColor: palette.textSecondary
-      )
-      .foregroundStyle(active ? palette.timer : palette.textPrimary)
-      .widgetAccentable(active)
-      .frame(minHeight: slot.glyph)
-      .padding(.leading, slot.inset)
-      .overlay(alignment: .leading) {
-        CareChip(glyph: glyph, size: slot.glyph, palette: palette, running: active)
-          .widgetAccentable(glyph != "glyph-diaper")
-          .accessibilityHidden(true)
-      }
-      if let detail {
-        Text(detail.isEmpty ? " " : detail)
-          .font(.footnote.weight(.medium)).foregroundStyle(palette.textSecondary)
-          .lineLimit(1).minimumScaleFactor(0.7)
-          .padding(.leading, slot.inset)
-      }
-    }
-    .padding(.trailing, slot.trailing)
+    return CareTimeValue(
+      date: date, now: now, active: active,
+      sizes: CareTimeFit.sizes(
+        family, scaled: size, keepsMinutes: CareTimeFit.keepsMinutes(date, now: now)),
+      room: slot.room(width),
+      statusFont: small ? .caption : .headline, wrapsStatus: small,
+      suffix: small ? nil : active ? (timesOnly ? "feed" : "nursing") : "ago",
+      suffixColor: palette.textSecondary
+    )
+    .foregroundStyle(active ? palette.timer : palette.textPrimary)
+    .widgetAccentable(active)
   }
 
   @ViewBuilder private var chart: some View {
