@@ -12,6 +12,7 @@ extension Timeline {
     var corrections: [CareEvent] = []
 
     var raw: [CareEvent] { [root] + stops + switches + amounts + undos }
+    var all: [CareEvent] { raw + corrections }
 
     func keeping(_ ids: Set<UUID>) -> History {
       var kept = History(root: root)
@@ -110,7 +111,7 @@ extension Timeline {
   static func observed(by correction: CareEvent, in history: History) -> Set<UUID> {
     guard case .correction(_, _, let observed) = correction.kind else { return [] }
     if !observed.isEmpty { return Set(observed) }
-    return Set((history.raw + history.corrections).filter { precedes($0, correction) }.map(\.id))
+    return Set(history.all.filter { precedes($0, correction) }.map(\.id))
   }
 
   static func replacement(_ correction: CareEvent) -> Entry? {
@@ -124,7 +125,7 @@ extension Timeline {
   }
 
   static func project(_ history: History, nowMs: Int64?, memo: Memo = Memo()) -> Record {
-    let key = Set((history.raw + history.corrections).map(\.id))
+    let key = Set(history.all.map(\.id))
     if let cached = memo.records[key] { return cached }
     let record = fold(history, nowMs: nowMs, memo: memo)
     memo.records[key] = record

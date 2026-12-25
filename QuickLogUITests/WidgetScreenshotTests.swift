@@ -3,12 +3,11 @@ import XCTest
 final class WidgetScreenshotTests: EvidenceTestCase {
   @MainActor
   func testSyntheticWidgets() throws {
-    let app = try launchOnFreshSimulator(
-      .light, arguments: ["-bottleVolumeUnit", "milliliters"],
-      gate: "FRESH_WIDGET_SIMULATOR")
+    let app = try launchOnFreshSimulator(.light, gate: "FRESH_WIDGET_SIMULATOR")
     let springboard = XCUIApplication(bundleIdentifier: "com.apple.springboard")
 
     enableStoredEstimate(in: app)
+    selectWidgetVolume("Milliliters", in: app)
     XCUIDevice.shared.press(.home)
     assertNoWidget(on: springboard)
 
@@ -33,8 +32,9 @@ final class WidgetScreenshotTests: EvidenceTestCase {
       if size != .small { try removeWidget(showing: "Last feed", on: springboard) }
     }
 
-    let widgetPage = try captureSavedPracticeWidget(
-      in: app, on: springboard, choose: choose, assertSaved: assertSaved)
+    try captureWidgetUnitChange(in: app, on: springboard, selectVolume: selectWidgetVolume)
+    let widgetPage = try homeWidgetPage(on: springboard)
+    app.launch()
     choose(app.buttons["Left"], from: app.buttons["logNursing"])
     assertSaved("Feed saved", in: app)
     for size in HomeSize.allCases {
@@ -43,7 +43,7 @@ final class WidgetScreenshotTests: EvidenceTestCase {
         try removeWidget(showing: "Nursing, left", on: springboard)
         try addHomeWidget(size, on: springboard)
         // Foreground refresh republishes the running feed to the newly installed family.
-        app.activate()
+        reopen(app)
       }
       app.tabBars.buttons["Timeline"].tap()
       XCTAssertTrue(app.navigationBars["Timeline"].waitForExistence(timeout: 10))
@@ -62,6 +62,17 @@ final class WidgetScreenshotTests: EvidenceTestCase {
     captureQuickLogFaces(in: app)
   }
 
+  @MainActor
+  private func selectWidgetVolume(_ unit: String, in app: XCUIApplication) {
+    tapWhenEnabled(app.buttons["settings"])
+    let option = app.buttons[unit]
+    let scroll = app.scrollViews["settingsScroll"]
+    for _ in 0..<4 where !option.isHittable { scroll.swipeUp() }
+    tapWhenEnabled(option)
+    XCTAssertTrue(option.isSelected)
+    tapWhenEnabled(app.buttons["settingsDone"])
+  }
+
   /// In-app Lock Screen faces, first on the screens shard (scripts/ci-ios.sh). #509 reached this
   /// check only after SpringBoard placement, 53-61 min into each red round, one mismatch per round.
   /// Report every face at once.
@@ -71,9 +82,11 @@ final class WidgetScreenshotTests: EvidenceTestCase {
       ProcessInfo.processInfo.environment["WIDGET_FACES"] == "1", "Run by ci-ios.sh screens.")
     continueAfterFailure = false
     let app = XCUIApplication()
+    try captureCareTimeHeads(in: app)
     var mismatches: [String] = []
     for (composition, mode) in [
       ("gallery", "light"), ("gallery", "dark"),
+      ("rows", "light"), ("rows", "dark"),
       ("placed", "light"), ("placed", "dark"), ("placed", "ax5"),
     ] {
       app.terminate()
@@ -101,12 +114,15 @@ final class WidgetScreenshotTests: EvidenceTestCase {
       add(attachment)
     }
     XCTAssertEqual(mismatches, [], "Each Lock Screen face must speak only its summary.")
+    assertLargeTotalsAtCap(in: app)
+    captureSmallHeroesAtCap(in: app)
   }
 
   @MainActor
   private func lockLabels(_ composition: String) -> [(String, String)] {
     let idle = LockEstimateFixture.ahead.spokenLabel
     if composition == "placed" { return [("placed-estimate", idle)] }
+    if composition == "rows" { return LockEstimateFixture.rowsLabels }
     let prefix = "Next feed estimate. "
     return [
       ("gallery-estimate", idle),
@@ -115,8 +131,8 @@ final class WidgetScreenshotTests: EvidenceTestCase {
       ("past", prefix + "Last feed 3 hours 15 minutes ago. Estimated feed at 5:10 PM."),
       ("running", LockEstimateFixture.running.spokenLabel),
       ("none", LockEstimateFixture.none.spokenLabel),
-      ("first-use", prefix + "No feed logged. No estimate."),
-      ("old", prefix + "Last feed 14 hours 20 minutes ago. Estimated feed at 5:10 PM."),
+      ("first-use", LockEstimateFixture.firstUse.spokenLabel),
+      ("old", LockEstimateFixture.old.spokenLabel),
       ("practice", LockEstimateFixture.practice.spokenLabel),
       ("unavailable", LockEstimateFixture.unavailable.spokenLabel),
     ]
@@ -136,8 +152,8 @@ extension WidgetScreenshotTests {
         let face = element("widget-lock-\(state)", in: app)
         XCTAssertTrue(face.waitForExistence(timeout: Self.busyTimeout))
         let feed =
-          state == "running" ? "Feed in progress, 12 minutes" : "Last feed 2 hours 5 minutes ago"
-        let times = "\(feed). Last diaper 45 minutes ago."
+          state == "running" ? "Feed in progress, 12 minutes" : "Last feed, 2 hours 5 minutes ago"
+        let times = "\(feed). Last diaper, 45 minutes ago."
         let feeds = state == "running" ? 6 : 5
         let history = "Last 12 hours: \(feeds) feeds and 5 diapers."
         let expected = state == "practice" ? "Practice. \(times)" : "\(times) \(history)"
@@ -155,24 +171,21 @@ extension WidgetScreenshotTests {
         attachment.lifetime = .keepAlways
         add(attachment)
       }
-    }
-  }
-
-  @MainActor
-  private func captureQuickLogFaces(in app: XCUIApplication) {
-    for fixture: QuickLogFixture in [.idle, .running, .both, .two, .four] {
-      for mode in ["light", "dark"] {
+      let redactedCases = [
+        (widgetFaceArguments("running", mode: mode), "face", [HomeSize.large]),
+        (quickLogFaceArguments(.both, mode: mode), "quick-log", [.small, .medium]),
+      ]
+      for (arguments, source, sizes) in redactedCases {
         app.terminate()
         app.launchArguments =
           ["-qaJournal", UUID().uuidString, "-AppleLocale", "en_US", "-AppleLanguages", "(en)"]
-          + quickLogFaceArguments(fixture, mode: mode)
+          + arguments + ["-qaWidgetHomePrivacy", "YES"]
         app.launch()
-        for size in [HomeSize.small, .medium] {
+        for size in sizes {
           let face = element("widget-\(size.rawValue)", in: app)
           XCTAssertTrue(face.waitForExistence(timeout: Self.busyTimeout))
-          XCTAssertEqual(fixture.observedButtons(in: face), fixture.buttons(for: size))
           let attachment = XCTAttachment(screenshot: face.screenshot())
-          attachment.name = "widget-quick-log-\(size.rawValue)-\(fixture.rawValue)-\(mode)"
+          attachment.name = "widget-\(source)-\(size.rawValue)-redacted-\(mode)"
           attachment.lifetime = .keepAlways
           add(attachment)
         }
@@ -288,6 +301,13 @@ extension WidgetScreenshotTests {
     for row in rows {
       XCTAssertFalse(section(row, on: springboard).exists, row)
     }
+  }
+
+  /// A tap while iOS is still animating the app open is lost.
+  @MainActor
+  private func reopen(_ app: XCUIApplication) {
+    app.activate()
+    settle()
   }
 
   @MainActor

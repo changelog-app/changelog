@@ -71,6 +71,62 @@ def written(ops):
     return out
 
 
+class PartOfTests(unittest.TestCase):
+    def test_older_mentions_are_read_page_by_page(self):
+        here, seen = {"repository": {"nameWithOwner": REPO}}, []
+        noise = [{"source": {"number": 100 + i, "body": "See #10"} | here} for i in range(100)]
+
+        def answer(query):
+            seen.append(query)
+            if "before:" in query:
+                return {"repository": {"issue": {"timelineItems": {
+                    "pageInfo": {"hasPreviousPage": False}, "nodes": [{"source": {"number": 21, "body": "Part of #10"} | here}]}}}}
+            return {"repository": {"i10": {"timelineItems": {
+                "pageInfo": {"hasPreviousPage": True, "startCursor": "c1"}, "nodes": noise}}}}
+        source = flow_fetch.Source(REPO)
+        with patch.object(source, "graphql", side_effect=answer):
+            self.assertEqual(pu.closed_by(source, [10]), {10: [21]})
+        self.assertIn('before:"c1"', seen[1])
+        self.assertTrue(all(q.count("{") == q.count("}") for q in seen))
+
+    def test_part_of_prs_count_as_the_ideas_prs(self):
+        here, seen = {"repository": {"nameWithOwner": REPO}}, []
+
+        def answer(query):
+            seen.append(query)
+            return {"repository": {"i10": {
+                "closedByPullRequestsReferences": {"nodes": [{"number": 20} | here]},
+                "timelineItems": {"nodes": [{"source": {"number": 21, "body": "Done.\n\n- Part of #10"} | here},
+                                            {"source": {"number": 22, "body": "See #10, part of #10 maybe"} | here},
+                                            {"source": {"number": 23, "body": "- Part of #100"} | here},
+                                            {"source": {}}, {}]}}}}
+        source = flow_fetch.Source(REPO)
+        with patch.object(source, "graphql", side_effect=answer):
+            self.assertEqual(pu.closed_by(source, [10]), {10: [20, 21]})
+        self.assertEqual(seen[0].count("{"), seen[0].count("}"))
+
+
+class LinkedTests(unittest.TestCase):
+    def test_part_of_brings_the_idea_and_survives_wrong_numbers(self):
+        class Missing(Source):
+            status = 404
+
+            def get(self, path):
+                if path.endswith("/issues/99"):
+                    raise flow_fetch.GitHubOperationError(f"repos/{REPO}/issues/99: HTTP {self.status}")
+                return super().get(path)
+        body = {"body": "- Part of #12\n- Part of #99\n- Part of #21"}  # An idea, nothing, another PR.
+        source = Missing({12: issue(12), 20: issue(20, pr=True), 21: issue(21, pr=True)}, {20: pull(20) | body}, [])
+        with patch.object(pu, "closed_by", side_effect=lambda s, ns: {n: [] for n in ns}), \
+                patch.object(pu.flow_fetch, "closing_links", side_effect=lambda s, ns: {n: [] for n in ns}):
+            known = pu.linked(source, [20])
+            self.assertEqual(sorted(known), [12, 20])
+            self.assertEqual(flow.Flow({"items": known, "events": {}, "runs": {}, "jobs": {}}, NOW).prs_of[12], {20})
+            source.status = 502  # A real read error still stops the run.
+            with self.assertRaises(flow_fetch.GitHubOperationError):
+                pu.linked(source, [20])
+
+
 class UpdateTests(unittest.TestCase):
     def run_update(self, source, changed, closes, closers, board=None, complete=True, timeline=None):
         board = board or {}

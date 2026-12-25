@@ -1,8 +1,12 @@
 """Verify a bot's parking notice against live state in the same repository; revive reopened shelved ideas."""
 
+from datetime import datetime, timedelta
+import json
 import re
 
 from scripts.factory import diagnose
+from scripts.factory.owner_identity import is_owner
+from scripts.factory.review import HELD
 from scripts.factory.watchdog import BOT_ID, COPILOT_ID, api, run, write_json
 
 
@@ -92,8 +96,8 @@ def resume(repo, issue, allowed):
 def resume_pr(repo, item):
     """Coordinator 2026-12-16: a repair-parked PR resumes itself when its head is green and CLEAN, or DIRTY with
     conflict budget left (pre-#305 parks: #291 parked 03:16Z while only DIRTY). Owner parks stay.
-    Red and never diagnosed (parked before #311: #296, #300, #301): request the one diagnosis, stay parked; once
-    it is ready and unanswered, unpark so repair posts its fix round."""
+    Red and due a diagnosis (parked before #311: #296, #300, #301; or before `stop` saw the red head: #684): request it,
+    stay parked; once it is ready and unanswered, unpark so repair posts its fix round."""
     labels = {label["name"] for label in item["labels"]}
     if "pull_request" not in item or PARKED not in labels or "factory:halt" in labels:
         return None
@@ -107,8 +111,9 @@ def resume_pr(repo, item):
     comments = api(f"{path}/comments?per_page=100", paginate=True)
     parks = [m[1] for c in comments if c["user"]["id"] == BOT_ID and c["created_at"] == c["updated_at"]
              and (m := REPAIR_PARK.fullmatch(c["body"]))]
-    if not parks:
+    if not parks or any(diagnose.bot(c) and HELD.search(c["body"]) for c in comments):  # A critic hold is final.
         return None
+    comments = diagnose.since_restart(comments)[-1]
     pr = api(f"repos/{repo}/pulls/{number}")
     live, state = {label["name"] for label in pr["labels"]}, pr["mergeable_state"]
     # Drafts too: Copilot PRs stay drafts until admission readies them (#296 parked as a draft).
@@ -119,7 +124,7 @@ def resume_pr(repo, item):
     # Any conflict marker on this head counts toward the 3 (a forged one only makes this stricter).
     spent = {m[2] for c in comments if (m := CONFLICT_NUDGE.search(c["body"] or "")) and m[1] == head}
     phase = diagnose.state(comments)
-    answered = any("<!-- factory-diagnose-fix:v1:" in c["body"] for c in comments)
+    answered = any(f"<!-- factory-diagnose-fix:v1:{head} -->" in c["body"] for c in comments)
     # #296 stayed parked 11:35-11:44Z on a green draft: REST mergeable_state was not "clean" yet. Not dirty,
     # mergeable and required CI green is enough; admission re-verifies everything before the queue.
     clean = state == "clean" or state != "dirty" and pr.get("mergeable") is True and diagnose.green(repo, head)
@@ -129,7 +134,7 @@ def resume_pr(repo, item):
         why = "is green and clean"
     elif state == "dirty" and len(spent) < 3:
         why = "only conflicts with `main`; conflict repair applies"
-    elif phase == "none" and diagnose.failures(repo, head):
+    elif (phase == "none" or diagnose.again(comments, repo, head)) and diagnose.failures(repo, head):
         diagnose.request(repo, number, head, lambda method, rest, body: write_json(f"repos/{repo}/{rest}", method, body))
         return "diagnosing"
     elif phase == "ready" and not answered and diagnose.diagnosis(comments, head):
@@ -148,7 +153,9 @@ def resume_stalled(repo, item):
     finished after the stall (a newer green head, or a green re-run). #313 and #366 waited 8.7 h and 3.0 h for a
     hand. A head the factory never judged red (no round marker, not the diagnosed head) was pushed after the stall
     and clears it at once, so its red CI gets repair again (#602 2026-12-23: c70b7ff sat stalled). Owner-applied
-    holds and factory:halt stay; the next red round never re-stalls (one stall per diagnosis)."""
+    holds and factory:halt stay; the next red round never re-stalls (one stall per diagnosis).
+    A stall on a list fast fail cut short restarts once (coordinator 2026-12-25, #679: each round showed one failure):
+    admission updates the branch, every test runs, limits count from here. Goes once no open PR stalled that way."""
     labels = {label["name"] for label in item["labels"]}
     if "pull_request" not in item or STALLED not in labels or "factory:halt" in labels:
         return None
@@ -170,6 +177,7 @@ def resume_stalled(repo, item):
         return None
     head = pr["head"]["sha"]
     comments = api(f"{path}/comments?per_page=100", paginate=True)
+    left, at, _ = diagnose.since_restart(comments)
     judged = {m[2] for c in comments if c["user"]["id"] == BOT_ID and c["created_at"] == c["updated_at"]
               and (m := ROUND.fullmatch(c["body"])) and m[1] == str(number)}
     judged |= {ask[0]} if (ask := diagnose.requested(comments)) else set()
@@ -177,6 +185,13 @@ def resume_stalled(repo, item):
         why = "is new since the stall"
     elif diagnose.green(repo, head, since=stall["created_at"]):
         why = "went green after the stall"
+    elif diagnose.cut(repo, head) if left is None else left == head and stall["created_at"] <= at:
+        if left is None:  # Marker first: a lost label removal is made up for on the next pass; a later stall stays.
+            write_json(f"{path}/comments", "POST", {"body": (
+                "Restarted: CI stopped at the first failure in each round, so repair never saw the full list. The factory "
+                "updates this branch, every test runs, and the repair limits start over.\n\n" + diagnose.RESTART.format(head))})
+        run("api", "--method", "DELETE", f"{path}/labels/factory%3Astalled")
+        return "restarted"
     else:
         return None
     run("api", "--method", "DELETE", f"{path}/labels/factory%3Astalled")
@@ -191,14 +206,35 @@ def retired(body):
             f"<details><summary>Earlier factory comment</summary>\n\n{old}\n\n</details>\n\n{RETIRED}")
 
 
+def unassign(repo, issue, events):
+    """Drop the assignees of the shelved attempt: Copilot, and the owner when the factory added him with it. Planning
+    skips assigned ideas (#596 waited from 21:04Z to 22:53Z on 2026-12-24). A person assigned separately stays."""
+    def at(e):
+        return datetime.fromisoformat(e["created_at"].replace("Z", "+00:00"))
+    given = {}
+    for e in sorted((e for e in events if e.get("event") == "assigned" and e.get("assignee")), key=at):
+        given[e["assignee"]["id"]] = at(e)
+    start = given.get(COPILOT_ID)
+    ours = [u["login"] for u in issue.get("assignees") or [] if u["id"] == COPILOT_ID or is_owner(u) and start
+            and u["id"] in given and abs(given[u["id"]] - start) <= timedelta(minutes=1)]
+    if not ours:
+        return
+    n = issue["number"]
+    left = json.loads(write_json(f"repos/{repo}/issues/{n}/assignees", "DELETE", {"assignees": ours}) or "{}")
+    if stuck := sorted({u["login"] for u in left.get("assignees") or []} & set(ours)):
+        write_json(f"repos/{repo}/issues/{n}/comments", "POST", {"body": (
+            f"Planning waits: the factory couldn't unassign {', '.join(stuck)} from this reopened idea, and it only plans "
+            "unassigned ideas.")})
+
+
 def revive(repo, issue, allowed):
     """Open `shelved` idea an allowlisted login reopened: retire every earlier bot comment (plan, cards, receipts,
     retry and park markers), drop stale labels, `shelved` last. Recovery then plans it fresh. Idempotent."""
     n = issue["number"]
     if "pull_request" in issue or issue["state"] != "open" or SHELVED not in {x["name"] for x in issue["labels"]}:
         return
-    reopened = [e for e in api(f"repos/{repo}/issues/{n}/events?per_page=100", paginate=True)
-                if e.get("event") == "reopened"]
+    events = api(f"repos/{repo}/issues/{n}/events?per_page=100", paginate=True)
+    reopened = [e for e in events if e.get("event") == "reopened"]
     actor = (max(reopened, key=lambda e: (e["created_at"], e["id"])).get("actor") or {}).get("login", "") if reopened else ""
     if actor.casefold() not in allowed:
         print(f"::warning::#{n} is open and shelved, not reopened by an allowlisted login; left shelved.")
@@ -206,6 +242,7 @@ def revive(repo, issue, allowed):
     for c in api(f"repos/{repo}/issues/{n}/comments?per_page=100", paginate=True):
         if (c.get("user") or {}).get("id") == BOT_ID and RETIRED not in c["body"]:
             write_json(f"repos/{repo}/issues/comments/{int(c['id'])}", "PATCH", {"body": retired(c["body"])})
+    unassign(repo, issue, events)
     have = {x["name"] for x in issue["labels"]} & STALE
     for name in [*sorted(have - {SHELVED}), SHELVED]:
         run("api", "--method", "DELETE", f"repos/{repo}/issues/{n}/labels/{name.replace(':', '%3A')}", allowed=(0, 1))

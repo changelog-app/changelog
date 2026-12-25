@@ -7,6 +7,7 @@ struct CaregiversScreen: View {
   @Environment(\.dynamicTypeSize) var typeSize
   @Environment(PracticeLiveSync.self) private var live
   let flow: CaregiverFlow
+  let store: QuickLogStore
   @State private var scanner = false
   @State private var name = "Caregiver"
   @State var confirmation: ExitConfirmation?
@@ -14,8 +15,9 @@ struct CaregiversScreen: View {
   @Environment(\.pebbleMode) private var mode
   @ScaledMetric(relativeTo: .body) private var signInHeight = Pebble.Size.minTapTarget
 
-  init(flow: CaregiverFlow) {
+  init(flow: CaregiverFlow, store: QuickLogStore) {
     self.flow = flow
+    self.store = store
   }
 
   static func makeFlow(
@@ -37,14 +39,13 @@ struct CaregiversScreen: View {
     return CaregiverFlow(
       account: account, client: client, directory: directory, project: CaregiverIdentity.project,
       realJournal: store.sharingSourceJournal, recoveryKey: CaregiverIdentity.recoveryKey,
-      prepareSharing: prepare, refreshJournal: store.refresh, stopSync: stopSync)
+      prepareSharing: prepare, refreshJournal: store.refreshAfterJoin, stopSync: stopSync)
   }
 
   var body: some View {
     let status = flow.displayStatus(live: live)
     SettingsPage(title: "Caregivers", spacing: Size.sectionGap) {
-      SharingStatusRow(flow: flow, status: status)
-      practiceTray
+      SharingStatusRow(flow: flow, status: status, store: store)
       VStack(alignment: .leading, spacing: Size.footnoteGap) {
         switch flow.account.state {
         case .notConfigured:
@@ -113,22 +114,6 @@ struct CaregiversScreen: View {
 }
 
 extension CaregiversScreen {
-  // Launch: remove (sync-design §15).
-  @ViewBuilder private var practiceTray: some View {
-    if !SyncPolicy.realDataEnabled, !flow.sharingEnded, let member = flow.liveMembership {
-      SettingsTray(title: "Practice") {
-        settingsLink(
-          "Practice journal", subtitle: "Try a feed or log a wet diaper", symbol: "book"
-        ) {
-          PracticeJournalPage(flow: flow, member: member)
-        }
-        .accessibilityIdentifier("caregiverPracticeJournal")
-        .id(member.join)
-      }
-      .disabled(flow.busy)
-    }
-  }
-
   @ViewBuilder private var content: some View {
     switch flow.page {
     case .opening:
@@ -153,20 +138,10 @@ extension CaregiversScreen {
       historyTray(summary: summary)
     case .resuming(let choice):
       historyTray(summary: flow.record?.summary, saved: choice)
-    case .joined(let count, let conflicts):
+    case .joined(let conflicts):
       VStack(alignment: .leading, spacing: Size.footnoteGap) {
         SettingsTray(title: "Shared log") {
           heading("You’ve joined the log.", "person.2", "caregiverJoined")
-        }
-        if !SyncPolicy.realDataEnabled {
-          SettingsFootnote {
-            Text(
-              count == 1
-                ? "1 entry in this log on your iPhone."
-                : "\(count) entries in this log on your iPhone."
-            )
-            .accessibilityIdentifier("caregiverPracticeCount")
-          }
         }
         if let conflicts {
           SettingsFootnote {
@@ -179,8 +154,6 @@ extension CaregiversScreen {
   }
 
   @ViewBuilder private func share(ended: Bool) -> some View {
-    let create =
-      SyncPolicy.realDataEnabled ? "Create a shared log" : "Start a practice log"
     if ended {
       SettingsFootnote {
         Text("Sharing ended. Entries stay on this iPhone.")
@@ -190,7 +163,7 @@ extension CaregiversScreen {
     SettingsTray(title: "Share") {
       if ended { joinButton }
       settingsButton(
-        ended ? "Start a new shared log" : create, symbol: "person.2.badge.plus",
+        ended ? "Start a new shared log" : "Create a shared log", symbol: "person.2.badge.plus",
         subtitle: "I’ll show the code"
       ) {
         name = "Caregiver"
@@ -203,8 +176,7 @@ extension CaregiversScreen {
 
   private var joinButton: some View {
     settingsButton(
-      SyncPolicy.realDataEnabled || flow.sharingEnded ? "Join a partner’s log" : "Scan an invite",
-      symbol: "qrcode.viewfinder",
+      "Join a partner’s log", symbol: "qrcode.viewfinder",
       subtitle: flow.sharingEnded ? "Scan a new invite" : "I have a code"
     ) { scanner = true }
     .accessibilityIdentifier("caregiverJoin")
@@ -275,9 +247,10 @@ extension CaregiversScreen {
   private var uploadNotice: some View {
     SettingsFootnote {
       Text(
-        SyncPolicy.realDataEnabled
-          ? "Your existing and new entries will upload. Entries you already removed stay on this iPhone."
-          : "Only new practice entries upload. Entries already on this iPhone stay here."
+        """
+        Your existing and new entries will upload. They may include entries and notes from \
+        earlier shared logs. Entries you already removed stay on this iPhone.
+        """
       )
       .accessibilityIdentifier("caregiverUpload")
     }

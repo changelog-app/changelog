@@ -91,6 +91,20 @@ struct WidgetProviderTests {
         #expect(snapshot.lastDiaper == (realKey ? now + 60 : now))
         #expect(snapshot.lastDiaperKind == (realKey ? nil : .wet))
         #expect(snapshot.runningPumpStart == now)
+
+        // Caught up since: this phone's own snapshot stands, totals included.
+        var caughtUp = sources
+        caughtUp.known = { [now] asked in
+          #expect(asked == member)
+          return CareWidgetFile.Known(
+            member: asked,
+            times: WidgetSnapshot(
+              practiceRunningFeedStart: nil, lastFeedStart: nil, lastDiaper: now,
+              generatedAt: .distantFuture, practice: false), automaticEstimate: true)
+        }
+        let own = await CareWidgetProvider(sources: caughtUp, read: { local })
+          .refreshedEntry(isPreview: false)
+        #expect(own.content.snapshot == local)
       }
     }
   }
@@ -117,7 +131,7 @@ extension WidgetProviderTests {
     }
   }
 
-  @Test(arguments: RefreshRace.allCases)
+  @Test(.practiceSync, arguments: RefreshRace.allCases)
   func requestRechecksEnrollmentAndLocalWritesAfterNetworkWait(race: RefreshRace) async throws {
     let member = CareWidgetFile.Member(user: UUID(), log: UUID(), join: UUID())
     let selected = Mutex<CareWidgetFile.Selection?>(
@@ -285,7 +299,11 @@ extension WidgetProviderTests {
       let item = try #require(entry.timeline.entries.first { $0.date == minute })
       let face = NextFeedAccessoryFace(content: item.content, now: item.date)
       let time = estimate.formatted(.dateTime.hour().minute())
-      #expect(face.rows.last?.label == "Est. feed")
+      #expect(face.rows.last?.glyph == .estimate)
+      guard case .clock? = face.rows.last?.value else {
+        Issue.record("Missing estimate clock")
+        continue
+      }
       #expect(face.rows.last?.speech == "Estimated feed at \(time)")
     }
   }

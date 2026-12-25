@@ -10,7 +10,7 @@ extension SettingsView {
           await syncSetup.finishSignIn(succeeded, flow: flow)
         }
       case .caregivers:
-        CaregiversScreen(flow: flow)
+        CaregiversScreen(flow: flow, store: store)
       }
     }
   }
@@ -40,6 +40,9 @@ extension SettingsView {
 
   private var accountTray: some View {
     let status = sharingStatus
+    let notice = store.newerEntriesMessage
+    let subtitle = [status.value, notice].compactMap { $0 }.joined(separator: "\n")
+    let spoken = [status.spokenValue, notice].compactMap { $0 }.joined(separator: "\n")
     return SettingsTray(title: "Account and sharing") {
       settingsLink("Account", subtitle: accountStatus, symbol: "person.crop.circle") {
         if let service = account.service {
@@ -50,14 +53,19 @@ extension SettingsView {
       .accessibilityHint("Opens account settings")
       .accessibilityIdentifier("settingsAccount")
 
-      settingsLink("Caregivers", subtitle: status.value, symbol: "person.2") {
+      settingsLink("Caregivers", subtitle: subtitle, symbol: "person.2") {
         if let flow = account.caregiverFlow {
-          CaregiversScreen(flow: flow)
+          CaregiversScreen(flow: flow, store: store)
         }
       }
       .disabled(account.caregiverFlow == nil)
-      .accessibilityValue(status.spokenValue)
-      .modifier(SharingAnnouncement(status: status, failure: syncSetup.failure, busy: accountBusy))
+      .accessibilityValue(spoken)
+      .modifier(NewerEntriesAnnouncement(store: store))
+      .modifier(
+        SharingAnnouncement(
+          status: status, failure: syncSetup.failure,
+          busy: accountBusy || account.service?.isErasing == true)
+      )
       .accessibilityIdentifier("settingsCaregivers")
 
       if let flow = account.caregiverFlow { syncSwitch(flow) }
@@ -65,10 +73,9 @@ extension SettingsView {
   }
 
   private func syncSwitch(_ flow: CaregiverFlow) -> some View {
-    let real = SyncPolicy.realDataEnabled
-    let title: LocalizedStringKey = real ? "Sync with caregivers" : "Sync practice entries"
+    let title: LocalizedStringKey = "Sync with caregivers"
     let enabled = flow.liveMembership != nil
-    let subtitle = real ? syncHint(flow) : "Today stays private"
+    let subtitle = syncHint(flow)
     let canStart = flow.account.state == .signedOut || flow.account.state == .signedIn
     let confirmation = syncSetup.pending.map {
       CaregiversScreen.ExitConfirmation(
@@ -161,7 +168,7 @@ private struct EndSharingSheet: View {
           .font(.title2.bold())
           .multilineTextAlignment(.center)
           .accessibilityAddTraits(.isHeader)
-        SettingsTray(title: SyncPolicy.realDataEnabled ? "Shared log" : "Practice log") {
+        SettingsTray(title: "Shared log") {
           SettingsRow(
             title: "Everyone stops syncing", symbol: "person.2",
             subtitle: "The shared log won’t be deleted."

@@ -16,7 +16,7 @@ from .canary import (APP_LOGIN, CODEQL, FILE, FINDING_LABEL, FOLLOWUP_LABEL, JOB
                      finding, finding_body, followup, followup_body, followup_title,
                      finding_title, main_red, red_body, red_title, self_fix)
 from . import device_test, guardrail_report, review, selffix
-from .. import ci_paths
+from .. import ci_flow, ci_paths
 from . import qa_judge
 from .owner_identity import is_owner
 from .watchdog import BOT_ID, COPILOT_ID, LOG, api, read, timestamp, write_json
@@ -327,7 +327,7 @@ def completed_by(root, number, closed_at):
         head = pr["head"]["sha"]
         comments = api(f"{root}/issues/{pr['number']}/comments?per_page=100", paginate=True) if pr.get("merged_at") else []
         mine = [c for c in comments if (v := review.verdict(c)) and v[0] == head]
-        if (mine and not any(review.bot(c) and c["body"] == review.PARTIAL_MARK.format(head) for c in comments)
+        if (mine and not any(review.bot(c) and c["body"] == review.partial_mark(head, mine[-1]) for c in comments)
                 and (review.delivery(mine[-1]["body"]) or {}).get(number) == "complete"):
             return pr["number"]
     return None
@@ -368,7 +368,7 @@ def dispatch_full(repo, now):
             return None
         late = now - timestamp(last["created_at"]) >= gap + FULL_YIELD
     try:
-        busy = not late and ci_paths.mac_waiting(lambda path: api(f"{root}/{path}"), ("pull_request", "merge_group"))
+        busy = not late and ci_flow.mac_waiting(lambda path: api(f"{root}/{path}"), ("pull_request", "merge_group"))
     except ERRORS:
         busy = False
     if busy:

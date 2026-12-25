@@ -1,8 +1,9 @@
 """Diagnose before stall (coordinator decision 2026-12-16, measured: about 8 hand nudges on 12-15).
 
 At a PR's second red CI round, `stop` dispatches factory-diagnose once. Its read-only agent posts
-`Factory diagnosis (v1) <head>`: root cause plus concrete fix. Repair links it in one owner `@copilot` round.
-A third red round, a failed diagnosis or none within WAIT stalls the PR as before.
+`Factory diagnosis (v1) <head>`: root cause plus concrete fix, or what evidence it lacked. Repair links it in one owner
+`@copilot` round. A failed diagnosis or none within WAIT is asked again, and a different failing test after a fix gets its
+own, MAX per PR in all; then, or when the same failure is back, the PR stalls.
 """
 
 from datetime import datetime, timedelta, timezone
@@ -22,6 +23,9 @@ REQUEST = "<!-- factory-diagnose-requested:v1:{} -->"
 REQUESTED = re.compile(r"<!-- factory-diagnose-requested:v1:([a-f0-9]{40}) -->")
 FAILED = re.compile(r"<!-- factory-diagnose-failed:v1:[a-f0-9]{40} -->\Z")
 SHA = re.compile(r"[a-f0-9]{40}")
+MAX, LISTED, STOPPED_AT = 3, "Tests failed: ", re.compile(r"Fast fail: (?!ci-ios-)(\S+) failed")
+RESTART = "<!-- factory-full-list:v1:{} -->"
+RESTARTED = re.compile(r"<!-- factory-full-list:v1:([a-f0-9]{40}) -->\Z")
 CI_APP, REQUIRED = 15368, ("ci-core", "ci-ios")
 # The required ci-ios gate mirrors two macOS shards; failures and logs live in the shards (coordinator 2026-12-16).
 # #598: a real optional ci-ios-timer red is a red round (guardrail_report), so its second round is diagnosed too.
@@ -44,10 +48,71 @@ WORKSPACE = re.compile(r"/(?:Users|home)/runner/work/[^/\s]+/[^/\s]+/")
 LOG_CAP, LINE_CAP, FILE_CAP, FILES = 16_000, 1_000, 40_000, 8
 
 
+def asks(comments):
+    return [i for i, c in enumerate(comments) if bot(c) and REQUESTED.fullmatch(c["body"])]
+
+
+def updating(comments, head, now=None):
+    """Restarted on this head within the hour: its branch update is due. After that (GitHub refuses an up-to-date branch)
+    the PR goes on with the list it has (review of #712)."""
+    left, at, _ = since_restart(comments)
+    return left == head and (now or datetime.now(timezone.utc)) - timestamp(at) < timedelta(hours=1)
+
+
+def since_restart(comments):
+    """(head, time, comments after it) of the PR's restart with a full failure list, else (None, "", all). Red rounds,
+    diagnoses and repair requests count from there: before it, fast fail showed one failure per round (#679)."""
+    for i in range(len(comments) - 1, -1, -1):
+        if (left := RESTARTED.search(comments[i]["body"] or "")) and bot(comments[i]):
+            return left[1], comments[i]["created_at"], comments[i + 1:]
+    return None, "", comments
+
+
+def failed_tests(notes):
+    """Names in a shard's failure annotations (scripts/xcfail.py): its full list, the titles of its assertions and the test
+    fast fail stopped at. Swift Testing names carry no `test` prefix."""
+    names = set()
+    for n in notes:
+        message = str(n.get("message") or "")
+        if message.startswith(LISTED):
+            names.update(name for name in message.removeprefix(LISTED).rstrip(".").split(", ") if name)
+        elif n.get("title"):
+            names.add(n["title"])
+        elif at := STOPPED_AT.match(message):
+            names.add(at[1])
+    return names
+
+
+def cut(repo, head):
+    """Fast fail stopped a shard on `head`, so its other failures are unknown."""
+    return any("Fast fail: " in str(n.get("message") or "") for _, notes in failures(repo, head) for n in notes)
+
+
 def requested(comments):
-    """(head, time) of the one diagnosis request on this PR, else None."""
-    asks = [(m[1], timestamp(c["created_at"])) for c in comments if bot(c) and (m := REQUESTED.fullmatch(c["body"]))]
-    return asks[0] if asks else None
+    """(head, time) of the newest diagnosis request on this PR, else None."""
+    if not (made := asks(comments)):
+        return None
+    c = comments[made[-1]]
+    return REQUESTED.fullmatch(c["body"])[1], timestamp(c["created_at"])
+
+
+def again(comments, repo, head):
+    """Ask for one more diagnosis, up to MAX. After a failed one (coordinator 2026-12-24): all five failures of 12-22 to
+    12-25 were good answers in a rejected format and stalled #585, #631, #679 and #684 for hours. After a fix that worked,
+    when a test it was about passes on the new head, whatever else is red (#679: `testSettingsLight`, then
+    `testPracticeLight`)."""
+    phase = state(comments)
+    if len(asks(comments)) >= MAX or phase in ("none", "pending"):
+        return False
+    if phase == "failed":
+        return True
+    if requested(comments)[0] == head:
+        return False
+    def red(sha):
+        return {test for _, notes in failures(repo, sha) for test in failed_tests(notes)}
+    # Every version compared must name its failed tests: without a name, the same failure would look like a new one.
+    now, before = red(head), [red(REQUESTED.fullmatch(comments[i]["body"])[1]) for i in asks(comments)]
+    return bool(now) and all(tests - now for tests in before)
 
 
 def diagnosis(comments, head):
@@ -63,7 +128,7 @@ def state(comments, now=None):
     ask = requested(comments)
     if not ask:
         return "none"
-    if any(bot(c) and FAILED.search(c["body"]) for c in comments):
+    if any(bot(c) and FAILED.search(c["body"]) for c in comments[asks(comments)[-1]:]):
         return "failed"
     if diagnosis(comments, ask[0]):
         return "ready"
@@ -178,22 +243,20 @@ def collect():
             out.write(f"{key}<<{fence}\n{value}\n{fence}\n")
 
 
-# A bullet and its indented sub-bullets. #427 (run 50449143754) named a fix in sub-bullets and was deleted as malformed.
-ITEMS = r"(?:- [^\n]+\n(?: {2,4}- [^\n]+\n)*)+"
-
-
 def valid(body, head):
-    """Header, Root cause, Fix, Check; a named fix (not `unknown`); `@` only in code spans."""
-    sections = re.match(rf"Factory diagnosis \(v1\) {head}\n+Root cause:\n+({ITEMS})\n*Fix:\n+({ITEMS})"
-                        rf"\n*Check:\n+((?:- [^\n]+(?:\n|$)(?: {{2,4}}- [^\n]+(?:\n|$))*)+)", body)
-    if not sections or "@" in re.sub(r"`[^`\n]*`", "", "".join(sections.groups())):
-        return False
-    return not any(line.lower().startswith("- unknown") for line in sections[2].splitlines())
+    """Header, then Root cause, Fix and Check, each with text; `@` only in code. Any label ending and any Markdown inside:
+    #684's exact fix sat in a code block, #427's in sub-bullets and #631's under `Fix (all in ...):`, all deleted. `unknown`
+    under Fix is an answer too: it names the evidence this agent lacks, and Copilot has the code and the failure artifact
+    (#679)."""
+    sections = re.fullmatch(rf"Factory diagnosis \(v1\) {head}\n+[*# ]*Root cause\b(.+?)\n[*# ]*Fix\b(.+?)\n[*# ]*Check\b(.+?)"
+                            r"(?:\n> Generated by \[.*)?", body, re.S)
+    return bool(sections) and all(text.strip(" :*#\n") for text in sections.groups()) and "@" not in re.sub(
+        r"```.*?```|`[^`\n]*`", "", "\n".join(sections.groups()), flags=re.S)
 
 
 def give_up(repo, n, head, why):
     run("api", "--method", "POST", f"repos/{repo}/issues/{n}/comments", "--input", "-", input_data=json.dumps({
-        "body": f"Factory diagnosis gave no usable fix ({why}); the PR stalls as before.\n\n"
+        "body": f"Factory diagnosis gave no usable fix ({why}).\n\n"
                 f"<!-- factory-diagnose-failed:v1:{head} -->"}))
     print(f"Diagnosis: {why}.", file=sys.stderr)
     return 1
@@ -213,7 +276,7 @@ def verify():
     if valid(comment["body"], head):
         return 0
     run("api", "--method", "DELETE", path)
-    return give_up(repo, n, head, "malformed or no named fix, deleted")
+    return give_up(repo, n, head, "malformed, deleted")
 
 
 if __name__ == "__main__":

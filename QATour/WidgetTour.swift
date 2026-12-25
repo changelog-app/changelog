@@ -3,15 +3,54 @@ import XCTest
 
 extension ShippedFlowsTests {
   @MainActor
+  func redactedWidgetFaces(_ tour: QATour) {
+    let mode = tour.appearance
+    let privacy = ["-qaWidgetHomePrivacy", "YES"]
+    tour.launch(mode, extra: widgetFaceArguments("running", mode: mode) + privacy)
+    tour.step("widget-redacted-care-times", flow: "widget") {
+      try tour.check(!tour.element("widgetDayLine").exists, "Day line speech must be hidden")
+      for size in HomeSize.allCases {
+        let face = tour.element("widget-\(size.rawValue)")
+        try tour.require(face)
+        let labels =
+          [face.label]
+          + face.descendants(matching: .any).allElementsBoundByIndex.map(\.label)
+        let privateSpeech = ["Last feed", "Nursing,", "Feed,", "Last diaper", "Today:"]
+        try tour.check(
+          !labels.contains { label in privateSpeech.contains { label.contains($0) } },
+          "\(size): feed, diaper and totals speech must be hidden")
+      }
+      tour.note = "Check that Care times hides marks, times and totals under privacy redaction."
+    }
+
+    tour.launch(mode, extra: quickLogFaceArguments(.both, mode: mode) + privacy)
+    tour.step("widget-redacted-quick-log", flow: "widget") {
+      for size in [HomeSize.small, .medium] {
+        let face = tour.element("widget-\(size.rawValue)")
+        try tour.require(face)
+        let labels = face.buttons.allElementsBoundByIndex.map(\.label)
+        try tour.check(!labels.contains { $0.contains("minutes") }, "Elapsed time must be hidden")
+        try tour.check(!labels.contains { $0.contains("Stop") }, "Running timers must stay hidden")
+      }
+      try tour.check(!tour.element("widgetDayLine").exists, "Day line speech must be hidden")
+      tour.note = "Check that Small and Medium hide elapsed times and care marks."
+    }
+  }
+
+  @MainActor
   private func lockCareTimes(_ tour: QATour) {
     let arguments = widgetFaceArguments("idle", mode: "light") + ["-qaLockCareTimes", "YES"]
     tour.launch("light", extra: arguments)
     tour.step("widget-lock-care-times", audit: true, flow: "widget") {
       let cases = [
-        ("idle", "Last feed 2 hours 5 minutes ago", "45 minutes ago", "5 feeds and 5 diapers"),
+        ("idle", "Last feed, 2 hours 5 minutes ago", "45 minutes ago", "5 feeds and 5 diapers"),
         ("running", "Feed in progress, 12 minutes", "45 minutes ago", "6 feeds and 5 diapers"),
-        ("not-logged", "Last feed 2 hours 5 minutes ago", "not logged", "1 feed and 0 diapers"),
-        ("old", "Last feed 14 hours 20 minutes ago", "45 minutes ago", "0 feeds and 1 diaper"),
+        ("not-logged", "Last feed, 2 hours 5 minutes ago", "not logged", "1 feed and 0 diapers"),
+        ("old", "Last feed, 14 hours 20 minutes ago", "45 minutes ago", "0 feeds and 1 diaper"),
+        (
+          "careLong", "Last feed, 12 hours 59 minutes ago", "12 hours 59 minutes ago",
+          "0 feeds and 0 diapers"
+        ),
       ]
       for (state, feed, diaper, counts) in cases {
         let faces = tour.app.descendants(matching: .any)
@@ -20,10 +59,12 @@ extension ShippedFlowsTests {
         try tour.require(face)
         try tour.check(faces.count == 1, "Expected one \(state) widget")
         try tour.check(face.children(matching: .any).count == 0, "Expected one VoiceOver stop")
-        let expected = "\(feed). Last diaper \(diaper). Last 12 hours: \(counts)."
+        let expected = "\(feed). Last diaper, \(diaper). Last 12 hours: \(counts)."
         try tour.check(face.label == expected, "\(state): \(face.label)")
       }
-      tour.note = "Check glyph heads, the running bar, Not logged, and the 12-hour cutoff."
+      tour.note =
+        "Check plain dots, no shaded hours, and both glyphs below the chart at Large and xxLarge."
+        + " VoiceOver keeps full minutes even when the row omits them."
     }
   }
 
@@ -51,7 +92,8 @@ extension ShippedFlowsTests {
           return
         }
         tour.note =
-          "On device, check Tinted and Clear. Verify Bottle opens without saving. "
+          "Check flat keys and gaps in light and dark. On device, check Tinted and Clear. "
+          + "Verify Bottle opens without saving. "
           + "Run both timers, stop each separately and check both widgets refresh."
       }
     }
@@ -76,7 +118,14 @@ extension ShippedFlowsTests {
           face.descendants(matching: .any)
             .matching(NSPredicate(format: "label BEGINSWITH %@", head)).firstMatch)
         try checkGlyph(kind, in: face, tour: tour)
-        tour.note = "On device, check Tinted and Clear styles and times-only StandBy."
+        let large = tour.element("widget-large")
+        try tour.require(large)
+        let totals = large.descendants(matching: .any)
+          .matching(NSPredicate(format: "label BEGINSWITH %@", "Today:"))
+        try tour.check(totals.count == 1, "Expected one totals VoiceOver stop")
+        tour.note =
+          "Check chart on the face and Large totals on a separate strip. "
+          + "On device, check Tinted and Clear styles and times-only StandBy."
       }
     }
   }
@@ -87,8 +136,8 @@ extension ShippedFlowsTests {
   private func checkGlyph(_ kind: String, in face: XCUIElement, tour: QATour) throws {
     let image = try XCTUnwrap(face.screenshot().image.cgImage)
     let scale = CGFloat(image.width) / 164
-    // 16 pt margin + 14 pt chip radius, centred on a 16 pt glyph.
-    let rect = CGRect(x: 22 * scale, y: 22 * scale, width: 16 * scale, height: 16 * scale)
+    // At default text size, Small's 18 pt chip centres a 10 pt glyph inside the 16 pt margin.
+    let rect = CGRect(x: 20 * scale, y: 20 * scale, width: 10 * scale, height: 10 * scale)
     let glyph = try XCTUnwrap(image.cropping(to: rect))
     let context = try XCTUnwrap(
       CGContext(

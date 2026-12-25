@@ -49,19 +49,7 @@ private struct LocalJournalRoot: View {
     #endif
   }
 
-  @ViewBuilder private var journal: some View {
-    #if DEBUG && targetEnvironment(simulator)
-      if QAPracticeWidget.requested(in: PracticePushRuntime.shared.store) {
-        PebbleRoot(runtime: .shared).modifier(QAPracticeWidget(runtime: .shared))
-      } else {
-        foregroundJournal
-      }
-    #else
-      foregroundJournal
-    #endif
-  }
-
-  private var foregroundJournal: some View {
+  private var journal: some View {
     PebbleRoot(runtime: .shared)
       .task(id: scenePhase) {
         guard scenePhase == .active else { return }
@@ -187,7 +175,7 @@ struct PebbleRoot: View {
     .modifier(EstimateRefresh(store: store))
     .task { await BackupFiles.shared.cleanStaleExports() }
     .environment(live)
-    .task {
+    .task(id: SyncClient.current.generation) {
       if account.service == nil {
         account.load(runtime: runtime)
         if caregiverFlow?.currentUser == nil { await caregiverFlow?.refresh() }
@@ -304,7 +292,7 @@ extension PebbleRoot {
     return .seconds(300)
   }
 
-  private var erasePhoneAction: (@MainActor @Sendable () async throws -> Void)? {
+  private var erasePhoneAction: ErasePhoneAction? {
     guard let account = account.service, store.accountFiles != nil else { return nil }
     return { try await account.erasePhone() }
   }

@@ -23,7 +23,6 @@ actor LiveSyncEngine {
   private var catchUpFailed = false
   private var lastError: SyncFailure?
   private var skew = ClockSkewMonitor()
-  private static let pageSize = 500
 
   init(journal: Journal, scope: SyncScope, transport: any LiveSyncTransport, author: UUID) {
     self.journal = journal
@@ -59,12 +58,16 @@ actor LiveSyncEngine {
     _ = try await withJournal { try $0.prepareSharing() }
   }
 
-  func events() async throws -> [CareEvent] {
-    try await withJournal { try $0.load() }
+  func history() async throws -> (events: [CareEvent], newerEntries: NewerEntries) {
+    try await withJournal { try $0.loadWithNewerEntries() }
   }
 
   func widgetState() async throws -> (events: [CareEvent], hasPendingUploads: Bool) {
     try await withJournal { [scope, author] in try $0.scopedWidgetState(scope, author: author) }
+  }
+
+  func knownTimes() async throws -> WidgetSnapshot? {
+    try await withJournal { [scope] in try $0.knownTimes(scope) }
   }
 
   func appendPractice(_ event: CareEvent) async throws -> AppendOutcome {
@@ -92,16 +95,10 @@ actor LiveSyncEngine {
     }
     return SyncDiagnostics(
       lastSync: state.lastSync, pendingCount: snapshot.pendingCount,
-      localOnlyCount: snapshot.localOnlyCount, heldCount: timeline.heldCount,
+      heldCount: timeline.heldCount + (state.held?.count ?? 0),
       integrityConflictCount: state.conflicts.count, lastErrorCode: lastError?.rawValue,
       serverMaybePaused: lastError == .unavailable, clockSkewWarning: skew.warning,
       status: snapshot.aggregate)
-  }
-
-  func receive(_ row: SyncRow, scope source: SyncScope) async throws {
-    guard active, !sharingEnded, source == scope else { return }
-    guard Journal.remoteID(row.line) == row.cursor.id else { throw SyncFailure.invalidResponse }
-    _ = try await withJournal { [scope] in try $0.mergeScoped([row.line], scope: scope) }
   }
 
   private func canSynchronize() async throws -> Bool {
@@ -147,19 +144,24 @@ actor LiveSyncEngine {
       lastError = failure
       return try await snapshot()
     }
-    let outgoing = try await withJournal { [scope, author] in
-      try $0.scopedPending(scope, author: author, only: eligible)
-    }
+    var outgoing = try await waiting(eligible)
     var errorCode: SyncFailure?
+    let ids = outgoing.joined().map(\.id)
     do {
-      try await upload(outgoing)
-      failed.subtract(outgoing.map(\.id))
+      var oneByOne = false
+      while try await !upload(outgoing, oneByOne: &oneByOne) {
+        outgoing = try await waiting(eligible, limit: oneByOne ? 1 : 100)
+      }
+      failed.subtract(ids)
     } catch {
       try checkActive()
-      failed.formUnion(outgoing.map(\.id))
+      failed.formUnion(ids)
       errorCode = SyncFailure.classify(error, fallback: .invalidResponse)
     }
-    if scope.practice, let failure = try await refresh() { errorCode = failure }
+    // Read our own entries back too: only then does this phone know everything the server has.
+    if scope.practice || (!ids.isEmpty && errorCode == nil), let failure = try await refresh() {
+      errorCode = failure
+    }
     if !catchUpFailed {
       do {
         try await putSummaryIfDirty()
@@ -174,49 +176,60 @@ actor LiveSyncEngine {
     return try await snapshot()
   }
 
-  private func upload(_ outgoing: [(id: UUID, line: String)]) async throws {
-    // Keep ID read-back queries well below URL limits.
-    for offset in stride(from: 0, to: outgoing.count, by: 100) {
-      let batch = outgoing[offset..<min(offset + 100, outgoing.count)]
-      try checkActive()
-      let receipt = try await transport.upload(batch.map(\.line), scope: scope)
-      let arrival = Date()
-      try checkActive()
-      guard receipt.scope == scope else { throw SyncFailure.invalidResponse }
-      let ids = receipt.storedLines.compactMap(Journal.remoteID)
-      guard ids.count == batch.count, Set(ids) == Set(batch.map(\.id)) else {
-        throw SyncFailure.invalidResponse
-      }
-      _ = try await withJournal { [scope] in try $0.mergeScoped(receipt.storedLines, scope: scope) }
-      if let time = receipt.serverTime { skew.record(serverTime: time, arrival: arrival) }
+  private func waiting(
+    _ eligible: Set<UUID>?, limit: Int = 100
+  ) async throws -> [[Journal.PendingLine]] {
+    try await withJournal { [scope, author] in
+      try $0.scopedPending(scope, author: author, only: eligible, limit: limit)
     }
   }
 
+  /// False once the server refused a request. Another line has one of its IDs, or it holds an
+  /// entry the log won't take: find that one alone. It stays here as a conflict, so look again at
+  /// what may still go up.
+  /// Every request directly follows a disk operation, and each of those checks the receipt.
+  private func upload(
+    _ outgoing: [[Journal.PendingLine]], oneByOne: inout Bool
+  ) async throws -> Bool {
+    for batch in outgoing {
+      let receipt: SyncUploadReceipt
+      do {
+        receipt = try await transport.upload(batch.map(\.line), scope: scope)
+      } catch SyncFailure.refused {
+        try checkActive()
+        if oneByOne { try await withJournal { [scope] in try $0.keepHere(batch[0].id, scope) } }
+        oneByOne = true
+        return false
+      }
+      let arrival = Date()
+      try checkActive()
+      let ids = receipt.storedLines.compactMap(Journal.remoteID)
+      guard receipt.scope == scope, !ids.isEmpty, ids.count == receipt.storedLines.count,
+        Set(ids).count == ids.count, Set(ids).isSubset(of: batch.map(\.id))
+      else { throw SyncFailure.invalidResponse }
+      _ = try await withJournal { [scope, author] in
+        try $0.mergeScoped(receipt.storedLines, scope: scope, author: author)
+      }
+      if let time = receipt.serverTime { skew.record(serverTime: time, arrival: arrival) }
+      if ids.count < batch.count { return false }
+    }
+    return true
+  }
+
   private func catchUp() async throws {
-    let cursor = try await withJournal { [scope] in try $0.scopedState(scope).cursor }
-    let since = cursor?.createdAt.addingTimeInterval(-5)
-    var after: SyncCursor?
-    while true {
-      try checkActive()
-      let page = try await transport.page(
-        scope: scope, since: since, after: after, limit: Self.pageSize)
-      try checkActive()
-      guard page.scope == scope, page.rows.count <= Self.pageSize else {
-        throw SyncFailure.invalidResponse
-      }
-      for row in page.rows {
-        guard Journal.remoteID(row.line) == row.cursor.id,
-          after.map({ $0 < row.cursor }) != false,
-          since.map({ $0 <= row.cursor.createdAt }) != false
-        else { throw SyncFailure.invalidResponse }
-        after = row.cursor
-      }
-      if !page.rows.isEmpty {
-        _ = try await withJournal { [scope, after] in
-          try $0.mergeScoped(page.rows.map(\.line), scope: scope, cursor: after)
-        }
-      }
-      if page.rows.count < Self.pageSize { return }
+    let start = try await withJournal { [scope] in try $0.scopedState(scope).cursor }
+    let page = try await transport.read(scope: scope, after: start)
+    try checkActive()
+    guard page.scope == scope else { throw SyncFailure.invalidResponse }
+    var cursor = start
+    for row in page.rows {
+      guard Journal.remoteID(row.line) == row.cursor.id, cursor.map({ $0 < row.cursor }) != false
+      else { throw SyncFailure.invalidResponse }
+      cursor = row.cursor
+    }
+    guard !page.rows.isEmpty else { return }
+    _ = try await withJournal { [scope, author, cursor] in
+      try $0.mergeScoped(page.rows.map(\.line), scope: scope, author: author, cursor: cursor)
     }
   }
 

@@ -33,7 +33,7 @@ class WorkflowInvariantsTest < Minitest::Test
     root = File.expand_path("..", __dir__)
     roles = FactoryModels.load(File.join(root, ".github/factory/models.yml"))
     assert_empty FactoryModels.check(roles, root)
-    %w[planner plan_critic build_critic threat_detection].each do |role|
+    %w[planner plan_critic build_critic final_critic threat_detection].each do |role|
       refute_empty FactoryModels.check(roles.merge(role => "gpt-0-unused"), root), role
     end
   end
@@ -282,7 +282,7 @@ class WorkflowInvariantsTest < Minitest::Test
   end
 
   def test_testflight_builds_only_the_pinned_pickers_commit
-    # Owner 2026-12-22: the job that gets a Mac uploads the newest tested app commit (ci_paths.py latest).
+    # Owner 2026-12-22: the job that gets a Mac uploads the newest tested app commit (ci_flow.py latest).
     ci = I.parse(File.read(File.expand_path("../#{I::CI}", __dir__)))
       .transform_keys { |key| key == true ? "on" : key }
     release = ci["jobs"]["testflight"]

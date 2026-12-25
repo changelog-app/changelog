@@ -1,14 +1,24 @@
 """Local factory health dashboard: one self-contained HTML page. Never committed, never published by CI.
 
     uv run --with plotly==7.2.0 python3 -m scripts.factory.flow_dashboard [--out PATH] [--cache DIR] [--no-fetch]
+        [--serve [PORT]]
 
-Reads with the local `gh` login into an incremental cache, then renders. Definitions live in `flow.py`."""
+Reads with the local `gh` login into an incremental cache, then renders. Definitions live in `flow.py`. `--serve` shows
+the page on 127.0.0.1 with a Refresh button; the file on disk has none."""
 
 import argparse
+import contextlib
 from datetime import datetime, timedelta, timezone
+import fcntl
+import hmac
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 import json
 import os
 from pathlib import Path
+import secrets
+import threading
+import time
+import traceback
 
 from . import flow, flow_fetch
 
@@ -20,6 +30,9 @@ ROOT = Path(__file__).resolve().parents[2]
 MARKERS = ROOT / ".github/factory/changes.json"
 CACHE = Path(os.environ.get("XDG_CACHE_HOME") or Path.home() / ".cache") / "changelog-flow"
 OUT = Path.home() / "Library/Application Support/changelog-flow/dashboard.html"
+PORT = 8421
+# Opening the page with data older than STALE refreshes it, but not within RETRY of the last try: a failure stays readable.
+STALE, RETRY = 3600, 600
 
 
 def load_cache(cache):
@@ -82,7 +95,8 @@ def model(snap, now):
             "missing": missing, "stalls": stalls, "mac": flow.mac_jobs(snap),
             "red": flow.red_causes(snap), "rounds": [r for n in snap["items"] if snap["items"][n]["pr"]
                                                      and f.kind(n) != "Dependabot" for r in f.rounds(n)],
-            "asks": ask_spans(snap, now)}
+            "asks": ask_spans(snap, now), "steps": [(r, f.step(r["n"])) for r in ideas if r["open"]],
+            "stuck": any(i["state"] == "open" and set(flow.STUCK) & set(i["labels"]) for i in snap["items"].values())}
 
 
 def ask_spans(snap, now):
@@ -99,26 +113,144 @@ def ask_spans(snap, now):
     return out
 
 
+def refresh(out, cache, fetch=True):
+    """Read GitHub (or only the cache) and replace the page. One at a time per cache, across processes."""
+    source = flow_fetch.Source(REPO, cache=cache) if fetch else None
+    Path(cache).mkdir(parents=True, exist_ok=True)
+    with open(Path(cache) / "lock", "a") as lock:
+        fcntl.flock(lock, fcntl.LOCK_EX)
+        now = datetime.now(timezone.utc).replace(microsecond=0)
+        if fetch:
+            snap = flow_fetch.snapshot(source, START, now)
+        else:
+            snap = load_cache(cache)
+            now = min(now, through(cache) or now).replace(microsecond=0)
+        markers = json.loads(MARKERS.read_text())
+        out.parent.mkdir(parents=True, exist_ok=True)
+        tmp = out.with_suffix(".tmp")
+        from .flow_page import render
+        tmp.write_text(render(model(snap, now), markers))
+        os.replace(tmp, out)
+
+
+def reason(error):
+    """One plain sentence for the page."""
+    text = str(error)
+    if isinstance(error, flow_fetch.GitHubOperationError):
+        if "HTTP 401" in text:
+            return "GitHub did not accept the login; run gh auth login once, then try again."
+        if "HTTP 403" in text or "HTTP 429" in text:
+            return "GitHub's request limit is used up; try again in an hour."
+        if "network error" in text or "timed out" in text:
+            return "GitHub could not be reached; check the internet connection and the gh login."
+        return "GitHub answered with an error; try again in a few minutes."
+    if isinstance(error, FileNotFoundError) and error.filename in ("gh", b"gh"):
+        return "The gh command is missing on this Mac."
+    return "Something in the dashboard code failed; the server log has the details."
+
+
+class Refresher:
+    """Runs one refresh at a time in the background and remembers how the last one ended."""
+
+    def __init__(self, work):
+        self.work, self.lock = work, threading.Lock()
+        self.since = self.took = self.error = None
+        self.ended = 0
+
+    def start(self):
+        with self.lock:
+            if self.since is not None:
+                return False
+            self.since = time.monotonic()
+        threading.Thread(target=self.run, daemon=True).start()
+        return True
+
+    def run(self):
+        error = None
+        try:
+            self.work()
+        except Exception as caught:
+            error = reason(caught)
+            traceback.print_exc()
+        with self.lock:
+            self.took, self.error, self.since = round(time.monotonic() - self.since), error, None
+            self.ended = time.time()
+
+    def status(self):
+        with self.lock:
+            return {"running": self.since is not None, "took": self.took, "error": self.error,
+                    "seconds": round(time.monotonic() - self.since) if self.since is not None else None}
+
+
+def server(out, refresher, port=PORT):
+    """The page plus Refresh, for this machine only. Foreign Host (DNS rebinding) or Origin (other sites) is refused."""
+    from .flow_page import EMPTY, with_refresh
+    token = secrets.token_urlsafe(32)
+
+    class Handler(BaseHTTPRequestHandler):
+        def names(self):
+            return [f"{name}:{self.server.server_port}" for name in ("127.0.0.1", "localhost")]
+
+        def answer(self, code, body, kind="application/json"):
+            body = (body if isinstance(body, str) else json.dumps(body)).encode()
+            self.send_response(code)
+            for key, value in (("Content-Type", f"{kind}; charset=utf-8"), ("Content-Length", len(body)),
+                               ("Cache-Control", "no-store"), ("X-Frame-Options", "DENY"),
+                               ("X-Content-Type-Options", "nosniff")):
+                self.send_header(key, str(value))
+            self.end_headers()
+            self.wfile.write(body)
+
+        def state(self):
+            written, now = out.stat().st_mtime_ns if out.exists() else 0, time.time()
+            return refresher.status() | {"page": str(written), "stale": now - written / 1e9 > STALE
+                                         and now - refresher.ended > RETRY}
+
+        def do_GET(self):
+            if self.headers.get("Host") not in self.names():
+                return self.answer(403, {})
+            if self.path == "/status":
+                return self.answer(200, self.state())
+            if self.path != "/":
+                return self.answer(404, {})
+            state = self.state()
+            page = out.read_text() if out.exists() else EMPTY
+            self.answer(200, with_refresh(page, token, state["page"]), "text/html")
+
+        def do_POST(self):
+            trusted = (self.headers.get("Host") in self.names()
+                       and self.headers.get("Origin") in [f"http://{name}" for name in self.names()]
+                       and hmac.compare_digest(self.headers.get("X-Refresh-Token", "").encode(), token.encode()))
+            if not trusted:
+                return self.answer(403, {})
+            if self.path != "/refresh":
+                return self.answer(404, {})
+            refresher.start()
+            self.answer(202, self.state())
+
+        def log_message(self, *args):
+            pass
+
+    return ThreadingHTTPServer(("127.0.0.1", port), Handler)
+
+
 def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     parser.add_argument("--out", type=Path, default=OUT)
     parser.add_argument("--cache", type=Path, default=CACHE)
     parser.add_argument("--no-fetch", action="store_true", help="render from the cache only")
+    parser.add_argument("--serve", type=int, nargs="?", const=PORT, metavar="PORT",
+                        help=f"show the page with a Refresh button on 127.0.0.1 (default port {PORT})")
     args = parser.parse_args(argv)
-    now = datetime.now(timezone.utc).replace(microsecond=0)
-    if args.no_fetch:
-        snap = load_cache(args.cache)
-        now = min(now, through(args.cache) or now).replace(microsecond=0)
-    else:
-        source = flow_fetch.Source(REPO, cache=args.cache)
-        snap = flow_fetch.snapshot(source, START, now)
-    markers = json.loads(MARKERS.read_text())
-    args.out.parent.mkdir(parents=True, exist_ok=True)
-    tmp = args.out.with_suffix(".tmp")
-    from .flow_page import render
-    tmp.write_text(render(model(snap, now), markers))
-    os.replace(tmp, args.out)
-    print(args.out)
+    if args.serve is None:
+        refresh(args.out, args.cache, fetch=not args.no_fetch)
+        print(args.out)
+        return
+    work = Refresher(lambda: refresh(args.out, args.cache, fetch=not args.no_fetch))
+    with server(args.out, work, args.serve) as local:
+        print(f"http://127.0.0.1:{local.server_port}/", flush=True)
+        with contextlib.suppress(KeyboardInterrupt):
+            local.serve_forever()
 
 
 if __name__ == "__main__":

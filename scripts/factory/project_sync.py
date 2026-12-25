@@ -225,6 +225,8 @@ def select(known, current, now, cap):
     stopped mid-write); terminal rows changed lately or still waiting for a TestFlight build; then history not yet on
     the board, newest first, which keeps HISTORY_SHARE of the cap once other work is queued."""
     work, history = [], []
+    # A row written before `Part of` PRs counted: its stage is wrong however old it is.
+    delivered = {t for item in known.values() if item["pr"] and item.get("merged") for t in item.get("part", [])}
     for n, item in known.items():
         row = current.get(n)
         if not in_scope(item):
@@ -241,7 +243,8 @@ def select(known, current, now, cap):
             history.append(-n)
         elif item["state"] == "open" or incomplete:
             work.append((1, -n))
-        elif values.get("Stage") not in TERMINAL or recent or waiting:
+        elif (values.get("Stage") not in TERMINAL or recent or waiting
+              or values["Stage"] == "Done, no PR" and n in delivered):
             work.append((2, -n))
     work = [-n for _, n in sorted(work)]
     history = [-n for n in sorted(history)]

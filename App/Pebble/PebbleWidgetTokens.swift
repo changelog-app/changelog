@@ -17,12 +17,8 @@ extension Pebble {
     static let quickLog = WidgetDayLine(
       width: 150, height: 26, feedChip: 11, diaperChip: 10, lift: 2, labelHeight: 0)
 
-    static let nightBandFrom = 20, nightBandTo = 6
-    static let nightBandRadius: CGFloat = 5
-    static let nightBandOpacityLight = 0.55, nightBandOpacityDark = 0.7
     static let pastWidth: CGFloat = 2, futureWidth: CGFloat = 1.2
     static let futureDash: [CGFloat] = [2, 3]
-    static let futureOpacity = 0.8
     static let tickHeight: CGFloat = 5, tickWidth: CGFloat = 1.1
     static let tickOpacityPast = 0.4, tickOpacityFuture = 0.2
     static let stemWidth: CGFloat = 1.4
@@ -38,17 +34,16 @@ extension Pebble {
   }
 
   struct HeadChip {
-    let small: CGFloat = 28
+    let small: CGFloat = 18
     let medium: CGFloat = 32
     let large: CGFloat = 40
   }
 
   struct Hero {
-    let small: CGFloat = 28
+    let small: CGFloat = 17
     let medium: CGFloat = 24
     let large: CGFloat = 26
     let unitScale: CGFloat = 0.5
-    let unitSpaceEm: CGFloat = 0.5
   }
 
   struct Counter {
@@ -56,13 +51,12 @@ extension Pebble {
     let gap: CGFloat = 7
     let columnGap: CGFloat = 4
     let number: CGFloat = 19
+    let stripPadding: CGFloat = 8
   }
 
   struct LockLine {
     let height: CGFloat = 36
     let inset: CGFloat = 5
-    let nightRadius: CGFloat = 5
-    let nightOpacity: Double = 0.25
     let pastWidth: CGFloat = 1.6
     let futureWidth: CGFloat = 1.1
     let futureDash: [CGFloat] = [2, 3]
@@ -90,14 +84,10 @@ extension Pebble {
     static let tight: CGFloat = 3
     static let chipGap: CGFloat = 10
     static let flexMinSmallMedium: CGFloat = 8, flexMinLarge: CGFloat = 12
-    static let groupGap: CGFloat = 16
-    static let trayGap: CGFloat = 8
+    static let titleGap: CGFloat = 8
     static let buttonGap: CGFloat = 8
     static let headChip = HeadChip()
     static let hero = Hero()
-    static let largeTray: (radius: CGFloat, padding: EdgeInsets) = (
-      20, EdgeInsets(top: 11, leading: 12, bottom: 10, trailing: 12)
-    )
     static let counter = Counter()
     static let dynamicTypeCap: DynamicTypeSize = .xxLarge
   }

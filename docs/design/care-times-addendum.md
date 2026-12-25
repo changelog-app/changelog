@@ -14,6 +14,8 @@ Split the row into two equal columns inside system margins. Feed starts at the l
 Diaper starts exactly halfway across, even when feed is short. Left-align both
 groups in English. Reserve trailing clearance **inside** each half. No centre spacer.
 Keep glyphs fixed, vertically centred beside their text. Align the two value baselines.
+The row places both glyphs, so they stay level when one time is smaller. On Small, a status
+such as `Not logged` centres both halves on the glyphs instead.
 Keep details under their own value. Never borrow width from the other column.
 
 | Family | Glyph or chip slot | Gap to value | Trailing clearance | Default digits |
@@ -21,11 +23,11 @@ Keep details under their own value. Never borrow width from the other column.
 | Small and StandBy | 18 | 3 | 3 | 17 |
 | Medium | 32 | 10 | 8 | 24 |
 | Large | 40 | 10 | 8 | 26 |
-| Rectangular | 16 | 5 | 4 | 19 |
+| Rectangular | 16 | 3 | 3 | 19 |
 
 Points at Large text. In the rectangular slot, centre the existing 14 pt feed glyph
 or 15 pt running disc. Keep vibrant rendering. Retire the glyph-free fallback
-in Lock Screen §9. Hour ticks may still drop. Keep day lines, counters and foot lines.
+in Lock Screen §9. Hour ticks may still drop. Keep day lines, counters and foot lines. On the rectangular face, [Bands](flat-addendum.md) puts times below the day line.
 
 ## B. What fits?
 
@@ -36,15 +38,27 @@ requested Dynamic Type size, capped at xxLarge.
 1. Show `45m` or `2h 05m` in full. Only Medium and Large append `ago` or
    `nursing` when the whole phrase fits at full size. Omit the suffix before
    shrinking digits. Keep the running chip even without `nursing`.
-2. Scale the complete duration together down to 78%. Never shrink the glyph.
-3. If hours and minutes still overflow, floor to whole hours and retry at full
+2. Too wide: draw the complete duration smaller, space included. Home: 78%. Rectangular:
+   the largest size that fits
+   ([#570 factory decision, Lock Screen](https://github.com/changelog-app/changelog/issues/570#issuecomment-8045995082)). Never shrink the glyph.
+   Under ten hours the minutes always show, on every iPhone, with Bold Text and at xxLarge:
+   all four families go on in half points until the time fits ([#570 factory decision, minutes](https://github.com/changelog-app/changelog/issues/570#issuecomment-8053331923)).
+   Pick from measured widths and draw one layout
+   ([#570 factory decision](https://github.com/changelog-app/changelog/issues/570#issuecomment-8037785605)):
+   iOS draws 362 pictures per widget, so each layout it has to try delays every new entry.
+3. From ten hours, if hours and minutes still overflow, floor to whole hours at full
    size, then scale as needed. `12h 59m` becomes `12h`, never `13h`.
    Keep minute-only values intact. Never wrap a number, clip or use ellipses.
 
-At 164 pt with 16 pt margins, Small has 66 pt per half and 42 pt for text.
-`2h 21m` fits at 14 pt. `12h 59m` needs the hours-only fallback.
-Rectangular has 55 pt for text in a 160 pt row. The same value fits at
-15 pt, but at xxLarge the scale floor pushes it to `12h`.
+Measured sizes for every iPhone: `widget.sizes` in [`pebble-tokens.json`](pebble-tokens.json).
+Scope for [#631](https://github.com/changelog-app/changelog/pull/631):
+the [#570 decision](https://github.com/changelog-app/changelog/issues/570#issuecomment-8053331923)
+assigns the under-ten-hour fit fix and size table to this PR. Size-table edits run iOS unit tests
+without selecting screenshot areas. The [#626 decision](https://github.com/changelog-app/changelog/issues/626#issuecomment-8041779175)
+separately covers short Small times at xxLarge.
+A 402 pt iPhone gives Small 128 pt inside its margins, so 40 pt per value, and rectangular
+148 pt, so 52. There `2h 21m` fits at 13 pt on Small and 17.5 on the Lock Screen; `12h 59m`
+becomes `12h`. The iPhone SE has the least room: 33 pt on Small.
 
 Under one minute show `just now` (running: `0m`). For a missing event show
 `Not logged`. Use caption text on narrow faces, headline on wider ones.

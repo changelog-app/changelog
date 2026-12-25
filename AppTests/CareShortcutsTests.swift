@@ -333,13 +333,14 @@ extension CareShortcutsTests {
     }
   }
 
-  @Test func lastFeedReadsNewestBottleOrNursingWithoutWriting() async throws {
+  @Test(arguments: VolumeUnit.allCases)
+  func lastFeedReadsNewestBottleOrNursingWithoutWriting(storedUnit: VolumeUnit) async throws {
     try await Self.withEnvironment { env, _ in
       let now = Date()
       let start = CareEvent(date: now.addingTimeInterval(-3600), kind: .nursingStart(side: .left))
       let bottle = CareEvent(
         date: now.addingTimeInterval(-2700),
-        kind: .bottle(amount: Volume(value: 120, unit: .milliliters)))
+        kind: .bottle(amount: Volume(value: 120, unit: storedUnit)))
       let stop = CareEvent(
         date: now.addingTimeInterval(-1800), kind: .nursingStop(startID: start.id))
       let next = CareEvent(date: now.addingTimeInterval(-900), kind: .nursingStart(side: .right))
@@ -348,9 +349,12 @@ extension CareShortcutsTests {
       #expect(emptyAnswer == "No feeds yet.")
       try await env.journal.append(start)
       try await env.journal.append(bottle)
-      let bottleAnswer = await question.reply(env: env)
-      #expect(bottleAnswer.localizedCaseInsensitiveContains("bottle"))
-      #expect(bottleAnswer.contains("120 mL"))
+      for unit in VolumeUnit.allCases {
+        env.defaults.set(unit.rawValue, forKey: "bottleVolumeUnit")
+        let bottleAnswer = await question.reply(env: env)
+        let amount = Volume(value: 120, unit: storedUnit).formattedValue(in: unit)
+        #expect(bottleAnswer.hasPrefix("Last feed: bottle, \(amount) \(unit.displayName),"))
+      }
       try await env.journal.append(stop)
       let endedAnswer = await question.reply(env: env)
       #expect(endedAnswer.localizedCaseInsensitiveContains("nursing"))

@@ -1,21 +1,13 @@
 import Foundation
 
+/// Real entries sync once this phone creates or joins a shared log. Every phone starts off.
 public enum SyncPolicy {
   #if DEBUG
-    @TaskLocal public static var realDataOverride: Bool = false
-
-    public static var realDataEnabled: Bool {
-      #if targetEnvironment(simulator)
-        let defaults = UserDefaults.standard
-        let name = defaults.string(forKey: "qaJournal")
-        if defaults.bool(forKey: "qaRealSync"), name.flatMap(UUID.init(uuidString:)) != nil {
-          return true
-        }
-      #endif
-      return realDataOverride
-    }
+    /// Tests turn this off to cover the practice code that remains until its cleanup.
+    @TaskLocal public static var realDataOverride: Bool = true
+    public static var realDataEnabled: Bool { realDataOverride }
   #else
-    public static let realDataEnabled = false
+    public static let realDataEnabled = true
   #endif
 }
 
@@ -143,19 +135,24 @@ public actor SyncSession {
     return SyncDiagnostics(pendingCount: state.pendingCount, status: state.aggregate)
   }
 
-  public func receive(_ row: SyncRow, scope: SyncScope) async throws {
-    try await live?.receive(row, scope: scope)
-  }
-
   /// Route live UI reads and writes through the same sign-out barrier as network callbacks.
   public func liveEvents() async throws -> [CareEvent] {
+    try await liveHistory().events
+  }
+
+  public func liveHistory() async throws -> (events: [CareEvent], newerEntries: NewerEntries) {
     guard let live else { throw SyncFailure.unauthorized }
-    return try await live.events()
+    return try await live.history()
   }
 
   public func practiceWidgetState() async throws -> (events: [CareEvent], hasPendingUploads: Bool) {
     guard let live, isPractice else { throw SyncSessionError.realDataBlocked }
     return try await live.widgetState()
+  }
+
+  public func knownTimes() async throws -> WidgetSnapshot? {
+    guard let live, !isPractice else { throw SyncSessionError.realDataBlocked }
+    return try await live.knownTimes()
   }
 
   public func appendPractice(_ event: CareEvent) async throws -> AppendOutcome {

@@ -17,30 +17,26 @@ extension QuickLogScreenshotTests {
     let cases = [
       ("alone", "Just you · Synced"),
       ("synced", "Shared with Sage · Synced"),
-      ("waiting", "Shared with Sage · Waiting to sync"),
+      ("waiting", "Shared with Sage · 2 entries waiting"),
       ("offline", "Last shared with Sage · Offline"),
       ("failed", "Shared with Sage · Couldn’t sync"),
     ]
     for (state, expected) in cases {
-      let extra = state == "failed" ? ["-qaSyncOutage", "YES"] : []
-      let app = try openCaregivers(
-        palette, role: "owner", extra: ["-qaSharingStatus", state] + extra)
+      let app = try openCaregivers(palette, role: "owner", extra: ["-qaSharingStatus", state])
       tapWhenEnabled(app.buttons["caregiverCreate"])
       tapWhenEnabled(app.buttons["caregiverSubmit"])
       let status = app.buttons.matching(identifier: "caregiverSyncStatus")
-        .matching(NSPredicate(format: "value CONTAINS %@", "Practice · \(expected)")).firstMatch
+        .matching(NSPredicate(format: "value BEGINSWITH %@", expected)).firstMatch
       XCTAssertTrue(status.waitForExistence(timeout: Self.busyTimeout), expected)
       XCTAssertEqual(status.label, "Sync status")
       let value = try XCTUnwrap(status.value as? String)
-      XCTAssertTrue(value.contains("Last synced"))
-      XCTAssertTrue(value.contains(state == "waiting" ? "Never" : "2026"))
+      XCTAssertTrue(value.contains("Last synced: Jan 4, 2026"))
       if state == "offline" { XCTAssertTrue(value.contains("2 entries waiting")) }
       if state == "offline" || state == "failed" {
         XCTAssertTrue(app.buttons["caregiverRetrySync"].exists)
       }
       let suffix = "\(palette.rawValue)-\(state)"
       add(try captureRow(status, in: app, name: "caregiver-status-\(suffix)", palette: palette))
-      if state == "failed" { try capturePracticeJournal(app, palette: palette, status: value) }
 
       tapWhenEnabled(app.navigationBars["Caregivers"].buttons.firstMatch)
       let settings = app.buttons["settingsCaregivers"]
@@ -51,28 +47,6 @@ extension QuickLogScreenshotTests {
       add(try captureRow(settings, in: app, name: "settings-status-\(suffix)", palette: palette))
       app.terminate()
     }
-  }
-
-  @MainActor
-  private func capturePracticeJournal(
-    _ app: XCUIApplication, palette: Palette, status: String
-  ) throws {
-    let journal = app.buttons["caregiverPracticeJournal"]
-    add(
-      try captureRow(
-        journal, in: app, name: "caregiver-\(palette.rawValue)-practice-link", palette: palette))
-    tapWhenEnabled(journal)
-    let latest = element("practiceEntryCount", in: app)
-    XCTAssertTrue(latest.waitForExistence(timeout: Self.busyTimeout))
-    XCTAssertEqual(latest.value as? String, "2 practice entries")
-    XCTAssertEqual(element("practiceJournalSyncStatus", in: app).value as? String, status)
-    XCTAssertTrue(app.buttons["practiceAddEntry"].isHittable)
-    XCTAssertTrue(app.buttons["Start practice feed"].isHittable)
-    add(
-      try capture(
-        app, scroll: app.scrollViews.firstMatch,
-        named: "caregiver-\(palette.rawValue)-practice-journal", palette: palette))
-    tapWhenEnabled(app.navigationBars["Practice journal"].buttons.firstMatch)
   }
 
   @MainActor
@@ -108,7 +82,7 @@ extension QuickLogScreenshotTests {
     let prefix = "caregiver-\(palette.rawValue)"
     tapWhenEnabled(app.navigationBars["Caregivers"].buttons.firstMatch)
     let toggle = app.switches["settingsSyncSwitch"]
-    waitForLabel(toggle, "Sync practice entries", in: app)
+    waitForLabel(toggle, "Sync with caregivers", in: app)
     XCTAssertEqual(toggle.value as? String, "1")
     let enabled = try captureRow(toggle, in: app, name: "\(prefix)-switch-on", palette: palette)
     tapWhenEnabled(toggle)
@@ -142,11 +116,11 @@ extension QuickLogScreenshotTests {
     XCTAssertTrue(join.waitForExistence(timeout: 10))
     XCTAssertTrue(settled(join))
     XCTAssertTrue(join.isHittable)
-    XCTAssertEqual(join.label, "Scan an invite")
+    XCTAssertEqual(join.label, "Join a partner’s log")
     XCTAssertEqual(join.value as? String, "I have a code")
     let create = owner.buttons["caregiverCreate"]
     XCTAssertTrue(create.isHittable)
-    XCTAssertEqual(create.label, "Start a practice log")
+    XCTAssertEqual(create.label, "Create a shared log")
     XCTAssertEqual(create.value as? String, "I’ll show the code")
     let home = try capture(owner, scroll: scroll, named: "\(prefix)-home", palette: palette)
     tapWhenEnabled(create)
@@ -156,7 +130,11 @@ extension QuickLogScreenshotTests {
     tapWhenEnabled(signIn)
     let upload = element("caregiverUpload", in: owner)
     waitForLabel(
-      upload, "Only new practice entries upload. Entries already on this iPhone stay here.",
+      upload,
+      """
+      Your existing and new entries will upload. They may include entries and notes from \
+      earlier shared logs. Entries you already removed stay on this iPhone.
+      """,
       in: owner)
     let submit = owner.buttons["caregiverSubmit"]
     XCTAssertLessThanOrEqual(upload.frame.maxY, submit.frame.minY)
@@ -219,6 +197,7 @@ extension QuickLogScreenshotTests {
     waitForLabel(settings, "Open Settings", in: app)
     XCTAssertTrue(settled(settings))
     XCTAssertTrue(settings.isHittable)
+    XCTAssertGreaterThanOrEqual(settings.frame.height, 44)
     let shot = try capture(
       app, scroll: app, named: "caregiver-\(palette.rawValue)-denied", palette: palette)
     app.terminate()
@@ -257,7 +236,7 @@ extension QuickLogScreenshotTests {
       palette, role: "join", signedOut: true,
       extra: ["-qaCamera", "explain", "-qaInterruptFetch", "YES"], journal: journal)
     let toggle = guest.switches["settingsSyncSwitch"]
-    waitForLabel(toggle, "Sync practice entries", in: guest)
+    waitForLabel(toggle, "Sync with caregivers", in: guest)
     XCTAssertEqual(toggle.value as? String, "0")
     let settings = try captureRow(toggle, in: guest, name: "\(prefix)-switch", palette: palette)
     tapWhenEnabled(toggle)
@@ -275,6 +254,7 @@ extension QuickLogScreenshotTests {
     let request = guest.buttons["caregiverCameraContinue"]
     XCTAssertTrue(request.waitForExistence(timeout: 10))
     XCTAssertTrue(settled(request))
+    XCTAssertGreaterThanOrEqual(request.frame.height, 44)
     let camera = try capture(guest, scroll: guest, named: "\(prefix)-camera", palette: palette)
     tapWhenEnabled(request)
     let scan = guest.buttons["caregiverFakeScan"]
@@ -295,7 +275,7 @@ extension QuickLogScreenshotTests {
     _ guest: XCUIApplication, palette: Palette, journal: UUID
   ) throws -> [XCTAttachment] {
     let prefix = "caregiver-\(palette.rawValue)"
-    let summary = "132 practice entries · Jan 3 to Jan 5"
+    let summary = "132 entries · Jan 3 to Jan 5"
     waitForLabel(element("caregiverSummary", in: guest), summary, in: guest)
     let add = guest.buttons["caregiverAdd"]
     XCTAssertTrue(settled(add))
@@ -368,6 +348,7 @@ extension QuickLogScreenshotTests {
         signedOut ? "--fake-account-signed-out" : "--fake-account-signed-in",
         "-AppleLanguages", "(en)", "-AppleLocale", "en_US",
       ] + extra)
+    if extra.contains("-qaCamera") { assertBuiltCameraPrompt(in: element("qaProbe", in: app)) }
     tapWhenEnabled(app.buttons["settings"])
     return app
   }

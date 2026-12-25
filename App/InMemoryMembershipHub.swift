@@ -39,13 +39,15 @@
       self.checkRoster = checkRoster
     }
 
-    func endpoint(userID: UUID?, practice: Bool = true) -> any MembershipClient {
+    func endpoint(
+      userID: UUID?, practice: Bool = !SyncPolicy.realDataEnabled
+    ) -> any MembershipClient {
       Endpoint(hub: self, userID: userID, practice: practice)
     }
 
     func seed(
-      logID: UUID, practice: Bool = true, ownerID: UUID, lines: [String] = [],
-      ownerCaregiverID: UUID = UUID(), ownerJoinID: UUID = UUID()
+      logID: UUID, practice: Bool = !SyncPolicy.realDataEnabled, ownerID: UUID,
+      lines: [String] = [], ownerCaregiverID: UUID = UUID(), ownerJoinID: UUID = UUID()
     ) {
       let owner = Member(
         recoveryNonces: [ownerCaregiverID], joinID: ownerJoinID, displayName: "Owner",
@@ -156,7 +158,7 @@
           return RosterEntry(
             id: id, displayName: member.displayName,
             role: member.status == .owner ? .owner : .partner, isSelf: id == callerID,
-            joinID: initial == .owner || id == callerID ? member.joinID : nil)
+            joinID: member.joinID, removable: initial == .owner)
         }.sorted {
           if $0.role != $1.role { return $0.role == .owner }
           if $0.displayName != $1.displayName { return $0.displayName < $1.displayName }
@@ -189,22 +191,19 @@
         hub.invites = hub.invites.filter { $0.value.logID != logID }
       }
 
-      func endedPracticeLogs() throws -> [EndedPracticeLog] {
+      func leftoverLogs() throws -> [LeftoverLog] {
         let id = try caller()
-        guard practice == !SyncPolicy.realDataEnabled else { throw MembershipError.forbidden }
-        return hub.logs.compactMap { logID, log -> EndedPracticeLog? in
-          guard log.practice == practice, log.members[id]?.status == .owner,
-            let endedAt = log.endedAt
-          else { return nil }
-          return EndedPracticeLog(id: logID, endedAt: endedAt)
-        }.sorted { $0.endedAt > $1.endedAt }
+        return hub.logs.compactMap { logID, log -> LeftoverLog? in
+          guard log.members[id]?.status == .owner, log.ended || log.practice else { return nil }
+          return LeftoverLog(id: logID, practice: log.practice, endedAt: log.endedAt)
+        }.sorted { ($0.endedAt ?? .distantFuture) > ($1.endedAt ?? .distantFuture) }
       }
 
-      func deleteEndedPracticeLog(logID: UUID) throws {
-        guard practice == !SyncPolicy.realDataEnabled, hub.logs[logID]?.ended == true else {
+      func deleteLeftoverLog(logID: UUID) throws {
+        guard try leftoverLogs().contains(where: { $0.id == logID }) else {
           throw MembershipError.forbidden
         }
-        try deleteLog(logID: logID)
+        hub.logs.removeValue(forKey: logID)
       }
 
       func deleteLog(logID: UUID) throws {

@@ -48,10 +48,14 @@
       let hub = InMemoryMembershipHub()
       let user = UUID()
       func launch() -> CaregiverFlow { exitFlow(user, directory: root, hub: hub) {} }
-      let practice = launch()
-      practice.startCreate()
-      await practice.submit(name: "Sample")
-      let original = try #require(practice.liveMembership)
+      let practice = await SyncPolicy.$realDataOverride.withValue(false) {
+        let flow = launch()
+        flow.startCreate()
+        await flow.submit(name: "Sample")
+        return flow
+      }
+      let original = try #require(practice.eligibleMembership)
+      #expect(original.practice)
       try await SyncPolicy.$realDataOverride.withValue(true) {
         #expect(practice.liveMembership == nil)
         let flow = launch()
@@ -73,11 +77,13 @@
         #expect(cold.liveMembership == member)
         await flow.confirm(.end, enrollment: member.join)
         let client = hub.endpoint(userID: user, practice: false)
-        #expect(try await client.endedPracticeLogs().map(\.id) == [member.log])
-        try await client.deleteEndedPracticeLog(logID: member.log)
-        #expect(try await client.endedPracticeLogs().isEmpty)
+        #expect(try await client.leftoverLogs().map(\.id) == [original.log, member.log])
+        for log in try await client.leftoverLogs() {
+          try await client.deleteLeftoverLog(logID: log.id)
+        }
+        #expect(try await client.leftoverLogs().isEmpty)
       }
-      #expect(practice.liveMembership == original)
+      #expect(practice.eligibleMembership == original)
     }
 
     @Test func unreadableRealMembershipNeverFallsBackToPractice() async throws {

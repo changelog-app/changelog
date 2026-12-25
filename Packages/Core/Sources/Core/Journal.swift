@@ -101,6 +101,10 @@ public actor Journal {
   }
 
   public func load(recovering event: CareEvent? = nil) throws -> [CareEvent] {
+    try loadReplay(recovering: event).events
+  }
+
+  func loadReplay(recovering event: CareEvent?) throws -> Replay {
     try prepareFile()
     if event != nil {
       // A failed append can leave readable bytes that have not reached storage.
@@ -108,11 +112,11 @@ public actor Journal {
       defer { try? writer.close() }
       try writer.synchronize()
     }
-    let events = try Self.replay(Data(contentsOf: url)).events
-    if let event, events.contains(where: { $0.id == event.id && $0 != event }) {
+    let history = try Self.replay(Data(contentsOf: url))
+    if let event, history.events.contains(where: { $0.id == event.id && $0 != event }) {
       throw JournalError.verificationFailed
     }
-    return events
+    return history
   }
 
   /// Check and write share one actor turn, serialized with every other write, merge included.

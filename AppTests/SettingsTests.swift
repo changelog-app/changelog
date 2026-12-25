@@ -180,8 +180,10 @@ struct SettingsTests {
       completed: false, failed: false, defaults: defaults, now: later)
     #expect(defaults.object(forKey: "lastBackupSharedAt") as? Date == first)
   }
+}
 
-  @Test func estimatePreferencesOnlyRepublishTheCurrentProjection() async throws {
+extension SettingsTests {
+  @Test func widgetPreferencesOnlyRepublishTheCurrentProjection() async throws {
     let suite = UUID().uuidString
     let defaults = try #require(UserDefaults(suiteName: suite))
     let folder = FileManager.default.temporaryDirectory.appending(path: suite)
@@ -208,15 +210,22 @@ struct SettingsTests {
       Issue.record("Preference changes must not change the journal phase")
     }
 
+    // A reload would pick up this later start instead of using the current summary.
+    try await journal.append(CareEvent(date: start + 1800, kind: .bottle(amount: nil)))
     defaults.set(VolumeUnit.fluidOunces.rawValue, forKey: "bottleVolumeUnit")
-    // Drain the observer's main-queue delivery before changing mode.
+    try await waitForSnapshot(probe: probe) { $0.volumeUnit == .fluidOunces }
+    await store.publisher.finishPublication()
+    #expect(probe.snapshot?.nextFeedAround == start + 150 * 60)
+    #expect(
+      Array(probe.calls.dropFirst(calls.count)) == [.write(feed: start, diaper: nil), .reload])
+
+    defaults.set(VolumeUnit.fluidOunces.rawValue, forKey: "bottleVolumeUnit")
+    defaults.set(GrowthUnits.imperial.rawValue, forKey: "growthUnits")
     await withCheckedContinuation { continuation in
       DispatchQueue.main.async { continuation.resume() }
     }
-    #expect(probe.calls == calls)
-
-    // A reload would pick up this later start instead of using the current summary.
-    try await journal.append(CareEvent(date: start + 1800, kind: .bottle(amount: nil)))
+    await store.publisher.finishPublication()
+    #expect(probe.calls.count == calls.count + 2)
     defaults.set("automatic", forKey: "nextFeedEstimateMode")
     try await waitForEstimate(start + 180 * 60, probe: probe)
     #expect(probe.snapshot?.generatedAt == store.estimateNow)

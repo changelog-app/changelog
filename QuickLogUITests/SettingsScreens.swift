@@ -182,6 +182,43 @@ extension QuickLogScreenshotTests {
     try captureAutomatic(palette, state: "learning", time: "5:41 PM")
     try captureAutomatic(palette, state: "learned", time: "5:11 PM")
     try captureEstimateDetails(palette)
+    try captureEraseWarning(palette)
+  }
+
+  @MainActor
+  private func captureEraseWarning(_ palette: Palette) throws {
+    let app = try launchOnFreshSimulator(
+      palette,
+      arguments: [
+        "-qaJournal", UUID().uuidString, "--fake-account-signed-in",
+        "--fake-account-erase-unconfirmed", "-AppleLanguages", "(en)", "-AppleLocale", "en_US",
+      ])
+    defer { app.terminate() }
+    for size in palette == .light ? ["light", "ax5"] : ["dark"] {
+      if size == "ax5" { relaunchAtAX5(app) }
+      tapWhenEnabled(app.buttons["settings"])
+      let scroll = app.scrollViews["settingsScroll"]
+      let erase = app.buttons["erase-phone"]
+      XCTAssertTrue(scroll.waitForExistence(timeout: Self.busyTimeout))
+      for _ in 0..<14 where !erase.isHittable { drag(scroll, from: 0.8, to: 0.3) }
+      tapWhenEnabled(erase)
+      // iOS exposes the confirmation as nested buttons with the same identifier.
+      let buttons = app.sheets["Erase this iPhone?"].buttons
+      let confirm = buttons.matching(identifier: "confirm-erase-phone").firstMatch
+      tapWhenEnabled(
+        confirm.waitForExistence(timeout: 1)
+          ? confirm : buttons.matching(identifier: "Erase this iPhone").firstMatch)
+      let warning = element("erase-phone-result", in: app)
+      XCTAssertTrue(warning.waitForExistence(timeout: Self.busyTimeout))
+      XCTAssertTrue(warning.label.contains("a feed timer may still appear here"))
+      XCTAssertTrue(warning.label.contains("Settings > Caregivers"))
+      XCTAssertTrue(warning.label.hasSuffix("That stops sync for everyone."))
+      for _ in 0..<6 where warning.frame.minY > scroll.frame.midY {
+        drag(scroll, from: 0.65, to: 0.4)
+      }
+      XCTAssertTrue(warning.isHittable)
+      add(try capture(app, scroll: scroll, named: "settings-erase-\(size)", palette: palette))
+    }
   }
 
   @MainActor
@@ -290,7 +327,7 @@ extension QuickLogScreenshotTests {
     } else {
       XCTAssertTrue(app.buttons["settingsAccount"].isHittable)
       let caregivers = app.buttons.matching(identifier: "settingsCaregivers")
-        .matching(NSPredicate(format: "value CONTAINS %@", "Practice · Not sharing · Not started"))
+        .matching(NSPredicate(format: "value BEGINSWITH %@", "This iPhone only · Sync off"))
       XCTAssertTrue(caregivers.firstMatch.waitForExistence(timeout: 10))
     }
     add(try capture(app, scroll: scroll, named: name, palette: palette))

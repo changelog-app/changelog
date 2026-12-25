@@ -79,11 +79,17 @@ version stops working, the factory switches back to the last one that works
 and says so on that pull request. To refuse a switch, close its pull request.
 
 The plan comment ends its header with a `Critic (plan-critic):` line saying
-what the review changed. On a Copilot pull request, the build review posts
-one "Factory review" comment. If it finds something that must change,
-Copilot gets one round to fix it; small suggestions never hold the merge. If
-a review fails or takes longer than 30 minutes, the work goes ahead and gets
-the `factory:critic-skipped` label.
+what the review changed. Every pull request gets a build review, posted as a
+"Factory review" comment. If it finds something that must change, Copilot or
+the author fixes it; small suggestions never hold the merge. A review that
+fails or takes longer than 30 minutes is tried once more, then the work goes
+ahead with the `factory:critic-skipped` label.
+
+Pull requests that touch sync, the server, restore, consent, workflows or
+factory code are stricter. They merge only after a clean review of the final
+version, with at most three reviews. If that doesn't happen, a different model
+gives one last verdict. If that isn't clean either, the pull request is held
+and the work continues in a new, smaller one. You don't need to do anything.
 
 ## Shape a design
 
@@ -96,8 +102,9 @@ approved design direction and anything you've said on the idea, posts its
 pick and reason there, and the designer finishes the design.
 
 The idea gets the `needs:decision` label only when the
-idea sets a new visual direction, every variant would undo an approved
-design, or the judge couldn't pick. Then reply `approved 2` (just `approved`
+idea sets a new visual direction or every variant would undo an approved
+design. If the judge can't pick, the factory takes the designer's recommended
+variant and says why. Then reply `approved 2` (just `approved`
 if the round has one variant) or add the `design:approved` label.
 
 Your reply always wins, as long as the design hasn't merged. Reply `approved
@@ -112,7 +119,7 @@ There's no status issue to watch any more (Factory status, #147, closed on
 2026-12-22). The factory asks on the issue or pull request that needs you and
 adds the red `needs:decision` label, without mentioning you: questions on ideas,
 privacy alerts on the revert pull request, Firebase upgrades on their pull
-request, design picks the judge can't make on the idea, and a reminder issue two weeks before the
+request, design rounds that set a new direction or undo an approved design, on the idea, and a reminder issue two weeks before the
 assignment token expires. An ask still unanswered after a day gets one mention
 from the factory on that item, never more. If work stops moving for four hours, the factory
 leaves a note on that issue or pull request without mentioning you. Its own
@@ -450,52 +457,45 @@ tracking. Adding the signing capabilities alone doesn't send journal entries.
 4. Open Email on the same page and turn it off, so nobody can sign up with an
    email address.
 
+### Check sharing on two devices
+
+You need a TestFlight build from after December 24, 2026 on both devices. They can
+use the same Apple Account or different ones. This uploads your real entries, so
+only join devices you want in the log.
+
+1. On the first device, open Settings > Caregivers and tap **Create a shared log**.
+   Everything already in its journal uploads, except entries you've deleted and a
+   timer that's still running. If it has entries other people logged in an earlier
+   shared log, those go up too.
+2. Tap **Invite partner**, then **Show code**. On the second device, open Caregivers,
+   tap **Join a partner's log** and scan the code.
+3. Choose **Add to the log** or **Archive on this iPhone** for the entries already on
+   the second device. Archived entries stay there and you can export them later.
+   Either way, that device shows the shared log from then on. If you leave or sign
+   out and come back to the same log, you're asked again only when the device has
+   something the log doesn't.
+4. Lock one device and log a diaper on the other. The locked one's widgets should
+   update within about a minute. iOS sometimes holds an update back, mostly in Low
+   Power Mode, and catches up when you open the app.
+5. Start nursing on one device. The other won't show it until you stop the timer.
+   Delete an entry and undo it, and check that the other device follows.
+
+A device that was in the practice log now opens as **This iPhone only**, with its own
+entries. The practice log is still on the server. To remove it, open Caregivers with
+the account that created it and tap **Delete practice log**.
+
 ### Demo mode trial
 
-Wait for a TestFlight build that shows **Start demo** in Settings > Caregivers
-on both phones. If the row is missing, skip this trial. A pass on an older
-build doesn't count. Use synthetic data only; sharing real entries stays off.
+Wait for a TestFlight build that shows **Start demo** in Settings > Caregivers.
+The demo stays on one device and never shares anything.
 
-1. Before starting, note what each phone shows in its journal, settings and
-   widgets. Tap **Start demo** on both phones. Check that Today opens with
-   fresh samples and that **Temporary sample log** and **End demo** stay
-   visible as you move through tabs, detail pages and log sheets.
-2. In Caregivers on the first phone, tap **Invite a partner** and sign in
-   with Apple. Show the one-use code only to your partner. On the second
-   phone, tap **Join a partner’s log**, scan the code and sign in with a
-   different Apple Account. Confirm when asked to replace the sample
-   entries with the shared log. Check Settings and Caregivers for the other
-   person's name and sync status. Edit a sample on each phone and check
-   that the change reaches the other.
-3. Start nursing from Today on one phone and stop it on the other. Repeat
-   with the receiving phone open, locked, swiped closed, in Low Power Mode,
-   in Sleep Focus and offline. Check the Lock Screen timer, Dynamic Island
-   and widgets for the **Demo** label. Note how long the remote timer takes
-   to appear and what doesn't update. While the receiving phone is locked,
-   check its widget before reopening the app.
-   After a force quit, look for catch-up on the next open. Switch sides, try
-   stopping on both phones while one is offline, and run nursing and
-   pumping together. Check that undo works after stopping a timer and
-   after deleting a sample.
-4. If you have an iPad, start a demo there and scan a fresh invite with the
-   partner's Apple Account. Check for the demo card, confirm the existing
-   name without retyping it, and check that edits sync both ways without
-   adding a second roster entry for the partner. Remove the partner and
-   verify that their phone and iPad keep their local copies but can no
-   longer read new entries or upload. Check that both can rejoin with fresh
-   invites.
-5. Go offline and relaunch one phone. It should reopen in the demo. Confirm
-   **End demo** on that phone while it's still offline. Check that its
-   sample data and demo timer are gone and that the other phone still shows
-   the demo. End the demo there too. Compare both phones' restored journals,
-   settings and widgets with what you saw before starting.
-6. Use a separate shared demo to test leaving and deleting the shared log
-   from Caregivers. **End demo** clears only the device you tap it on; it
-   doesn't delete the shared log. Test **Delete account** outside the demo
-   with a test account.
-7. Use the [trial checklist](sync-design.md#15-practice-trial-gate) for the
-   remaining device checks. Report the build number and any delays or
-   misses on the device-check card.
+1. Note what the phone shows in its journal, settings and widgets, then tap
+   **Start demo**. Check that Today opens with fresh samples and that **Temporary
+   sample log** and **End demo** stay visible as you move through tabs, detail
+   pages and log sheets.
+2. Go offline and relaunch the phone. It should reopen in the demo. Tap **End
+   demo** while it's still offline. Check that the samples and the demo timer are
+   gone, and that the journal, settings and widgets match what you noted.
 
 ### If sync stops after a quiet week
 

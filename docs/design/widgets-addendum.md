@@ -37,14 +37,14 @@ Extends [`pebble-spec.md`](pebble-spec.md). Section numbers (§) refer to that f
 | `CareWidgetFile.kind` (existing) | Care times | "See the last 12 hours of feeds and diapers." | `systemSmall`, `systemMedium`, `systemLarge`, `accessoryRectangular` ([Lock Screen addendum](lock-screen-addendum.md) §5) | Anywhere opens Today (`widgetURL`) |
 | `QuickLogWidget.kind` (new) | Quick log | "Log a diaper or start and stop timers." | `systemSmall`, `systemMedium` | Buttons run App Intents; Bottle opens the bottle sheet |
 
-- **Backgrounds:** Care times keeps `.containerBackground(palette.surfaceRaised, for: .widget)`. Quick log uses `palette.background`, so its raised buttons read as raised.
+- **Backgrounds:** Care times and Quick log use `surfaceRaised`. Quick log keys use `surfaceRecessed` on Home and the raised fill in StandBy.
 - **Remove** the in-tile "Changelog" / "Changelog · Practice" caption. iOS prints the name under the widget. Practice gets its own marker (section 8).
 
 ## 3. Layout grid
 
 These rules fix the floating content and uneven gaps in the shipped widgets.
 
-- **Frames:** measured on iPhone 17 Pro, small 164 × 164, medium 350 × 164, large 350 × 364. Never hard-code them; lay out inside the container with the system content margins (16 on iPhone).
+- **Frames:** every iPhone's measured sizes and margins are in `widget.sizes`, [`pebble-tokens.json`](pebble-tokens.json). Never hard-code them; lay out inside the container with the system content margins (16 to 19 on iPhone).
 - **Anchor, don't centre:**
   - The root is `VStack(alignment: .leading, spacing: 0)` with `.frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)`.
   - The first block sits on the top margin and the last block on the bottom margin.
@@ -56,11 +56,12 @@ These rules fix the floating content and uneven gaps in the shipped widgets.
 | `tight` | 3 | Hero line to its detail line |
 | `chipGap` | 10 | Head chip to its text |
 | `flexMin` | 8 (small, medium), 12 (large) | Minimum for each flexible gap between blocks |
-| `groupGap` | 16 | Feed group to diaper group (minimum; the diaper group is trailing-aligned) |
-| `trayGap` | 8 | Inside the large tray: title, line |
+| `titleGap` | 8 | Large "Last 12 hours" title to its day line (fixed) |
+| `counter.stripPadding` | 8 | Large totals strip, top and bottom (fixed) |
 | `buttonGap` | 8 | Quick log buttons |
 
 - **Baselines:** the feed and diaper heads use the same chip, hero and detail sizes, so their baselines line up. Value and unit share a baseline (`HStack(alignment: .firstTextBaseline)`).
+- **Columns:** split the top row in half. Both glyphs start at the leading edge of their half. Reserve clearance inside each half; see the [Care times addendum](care-times-addendum.md#a-where-does-each-time-start).
 
 ## 4. The day line
 
@@ -79,29 +80,30 @@ The 2 h after now holds the next-feed estimate.
 
 ### Drawing, back to front
 
-1. **Night band:** 8 PM to 6 AM. A rectangle the full lane height, radius 5. `separator` at 55 % (light) or 70 % (dark). Decorative.
-2. **Axis, past:**
+Draw on the face with no tray, lane tint or shaded hours.
+
+1. **Axis, past:**
    - From window start to now: 2 pt `separator`, round caps, on the vertical centre of the lanes.
    - Hour ticks every hour: 5 pt tall, 1.1 pt wide, `textSecondary` at 40 %.
-3. **Axis, future:** from now to window end, 1.2 pt dashed [2, 3] `estimateOutline` at 80 %. Its ticks are at 20 %.
-4. **Stems:** 1.4 pt `separator`, from the axis to each mark's centre.
-5. **Marks:**
+2. **Axis, future:** from now to window end, 1.2 pt dashed [2, 3] `dayLineEstimate` at full opacity. Increase Contrast uses `textSecondary`. Future ticks stay at 20 %.
+3. **Stems:** 1.4 pt `separator`, from the axis to each mark's centre.
+4. **Marks:**
    - **Above:** feeds (nursing by side, bottle). **Below:** diapers.
    - **Shape:** a `chipFill` circle with the app glyph at 0.62 × the chip in `chipGlyph`, and a 1.5 pt ring in the surface colour behind it (so overlapping stems read as separate).
    - **Offset:** a mark's centre is chip/2 + `lift` from the axis.
-6. **Running feed:**
+5. **Running feed:**
    - A bar from the feed start to now on the axis, `max(4, chip × 0.3)` thick, round caps, in `runBar` (section 10).
    - Its mark sits above the start: `stopFill` chip with the side glyph in `stopLabel`.
    - The stem is `runBar`.
-7. **Estimate marker:**
+6. **Estimate marker:**
    - A hollow circle (chip − 1.5) at `nextFeedAround` on the feed side, `surface` fill, 1.5 pt dashed [2.6, 2] `dayLineEstimate`, with a dashed stem.
    - Shown only if the estimate falls inside the window. Hidden while nursing.
    - It never fills, never moves unless the estimate changes, and never changes colour (§1 principle 7). After its time passes it stays hollow; the text keeps "around".
-8. **Now dot:**
+7. **Now dot:**
    - Radius `max(3, chip × 0.18)`, 1.5 pt surface ring.
    - `textPrimary` when idle, `runBar` when a feed runs.
    - Drawn only when now is inside the window.
-9. **Labels** under the lanes:
+8. **Labels** under the lanes:
    - Clock hours divisible by 3 (Care times, large Timeline) or 6 (Timeline at default size). Use `Date.FormatStyle` hour only, e.g. "3 AM".
    - "now" in Bold `textPrimary`, centred on now where it fits.
    - Clamp by measured half-width. Place "now" first, then hours in time order. Drop any hour label less than 4 pt from a kept label. Keep its tick.
@@ -119,7 +121,7 @@ The 2 h after now holds the next-feed estimate.
 |---|---|---|---|---|---|
 | Small | 132 × 40 | 14 / 13 | 3 | None | Silhouettes (below) |
 | Medium | 318 × 54 (41 lanes + 13 labels) | 18 / 16 | 4 | `caption2` | Chips |
-| Large | 294 × 104 (inside the tray) | 22 / 20 | 6 | `caption2` | Chips |
+| Large | available width × 104 | 22 / 20 | 6 | `caption2` | Chips |
 | Quick log medium | 150 × 26 | 11 / 10 | 2 | None | Silhouettes |
 | Timeline, default | tray width − 32 × 78 | 20 / 18 | 6 | `caption2` | Chips |
 | Timeline, AX sizes | 2 rows (AM, PM), each (tray − 28 − 50) × 92 | 28 / 26 | 6 | `caption`, capped at 20 | Chips |
@@ -146,17 +148,13 @@ The 2 h after now holds the next-feed estimate.
 
 ### Small (`systemSmall`, StandBy)
 
-Three blocks with two equal flexible gaps:
-1. **Top row:**
-   - Leading: the feed chip, 28. Idle: the last feed's glyph (bottle, or nursing side). Running: the side glyph on `stopFill`.
-   - Trailing: the diaper glyph (13, `textSecondary`) and "45min" (`widgetCaption`, `textSecondary`).
-2. **Hero:**
-   - Idle: "2h 05m" (`widgetHero` 28, `textPrimary`) + "ago" (`widgetDetail`).
-   - Running: "12m" (`timer`) + "nursing".
-3. **Day line,** small size (section 4). No labels; now is implied by the right end of the solid axis.
+1. **Top row:** 18 pt chips, 3 pt gap, 17 pt digits. Feed shows the last feed glyph or the running chip. Diaper starts at the midpoint. No text suffix.
+   - Minutes and whole hours grow with text through xxLarge. A time with both keeps the size that fits.
+2. **Practice:** place the capsule on its own leading line below both times.
+3. **Day line:** anchor at the bottom. No labels; the solid axis ends at now.
 
 **StandBy** (`showsWidgetContainerBackground` is false): times only (ADR 0002).
-- The feed chip is always `glyph-nurse`; running is "12m" + "feed".
+- The feed chip is always `glyph-nurse`; running reads "12m" on Small.
 - Day line marks are plain dots, feeds above and diapers below. No kind silhouettes.
 
 ### Medium (`systemMedium`)
@@ -165,10 +163,10 @@ Three blocks with two equal flexible gaps:
 
 1. **Head row:**
    - **Feed group** (leading): chip 32, 10 gap, then:
-     - the hero "2h 05m" (`widgetHero` 24) + "ago";
+     - the hero "2h 05m" (`widgetHero` 24) plus "ago" if it fits at full size;
      - 3 below, the detail "Bottle, 120 mL" (`widgetDetail`, `textSecondary`). No milk type (Q4).
-   - **Running:** "12m" (`timer`) + "nursing", detail "Left side".
-   - **Diaper group** (trailing-aligned): the same structure, "45m" + "ago", detail "Wet" (Q1; without `lastDiaperKind`, no detail line).
+   - **Running:** "12m" (`timer`) plus "nursing" if it fits at full size, detail "Left side".
+   - **Diaper group:** starts at the midpoint. Same structure: "45m" and optional "ago", detail "Wet" when known.
 2. **Day line,** medium size.
 3. **Foot line,** 16 tall (`widgetDetail`, `textSecondary`):
    - Idle: the dashed marker icon (14) + "Next feed estimate: **around 3:36 PM**" (time in Semibold `textPrimary`).
@@ -180,15 +178,13 @@ Three blocks with two equal flexible gaps:
 <img src="mockups/widgets/widgets-B2-large-idle-light.png" width="200"> <img src="mockups/widgets/widgets-B2-large-dense-dark.png" width="200">
 
 1. **Head row:** as medium, with chips 40 and hero 26.
-2. **Tray:** recessed (§4), radius 20, padding 11 top, 12 sides, 10 bottom.
-   - "Last 12 hours" (`widgetCaption`, `textSecondary`).
-   - 8 below, the large day line. Marks get a ring in `surfaceRecessed`.
-3. **Counters:** four equal columns, 4 apart. Each is a chip (26), 7 gap, then the number (`widgetCounter`) over the unit (`widgetMicro`):
+2. **Day line:** on the widget face, 8 pt below “Last 12 hours”.
+3. **Counters:** a separate edge-to-edge `surfaceRecessed` strip. Keep native horizontal content margins and 8 pt vertical padding. Increase Contrast adds a 1 pt outline. Four equal columns, 4 pt apart. Each is a chip (26), 7 gap, then the number (`widgetCounter`) over the unit (`widgetMicro`):
    - Feeds: nursing chip, "6" "feeds".
    - Bottle: bottle chip, "300" "mL".
    - Wet: wet chip, "5" "wet".
    - Dirty: dirty chip, "3" "dirty".
-   - Mixed counts as both, as `WidgetSnapshot.Today` does. Counts are for the calendar day; the line is for 12 hours. The tray title says which.
+   - Mixed counts as both, as `WidgetSnapshot.Today` does. Counts are for the calendar day; the line is for 12 hours.
 4. **Foot line,** as medium.
 
 ## 6. Quick log (#360)
@@ -222,6 +218,7 @@ Off removes a slot. See [Quick log widget §A](quick-log-widget-addendum.md#a-wh
 | Pump / Stop | `StartPumpingIntent` / `StopPumpingIntent` | Stop shows from `runningPumpStart` (Q2) |
 
 - **After a tap:** the app verifies the save through the same path Siri uses, then reloads widgets.
+- **Bottle units:** a Settings unit change republishes the current snapshot and reloads widgets without a journal read or save.
 - **While saving:** mark the status and session buttons `.invalidatableContent()`.
 - **No banner** in the widget. A mistaken tap shows in the status within seconds and is fixed in Timeline.
 
@@ -273,9 +270,9 @@ Off removes a slot. See [Quick log widget §A](quick-log-widget-addendum.md#a-wh
 | No feed or no diaper ever | Head: "Not logged" (`widgetValue`) in place of that hero | n/a |
 | Empty journal | Axis only; "No entries yet." (`widgetValue`) in place of the head row | §14 empty state |
 | Snapshot unreadable | "Unavailable", retry after 15 min (existing) | n/a |
-| Practice journal | A "Practice" capsule (`widgetCaption`, `chipFill`, 18 tall) leads the foot line; on small it replaces the diaper time | §10 practice rules |
-| Over 12 h since the last feed | The feed mark is off the line; the hero still says "14h 20m" | n/a |
-| Redacted (privacy) | Home Screen and StandBy: `.privacySensitive()` on all care content: the hero, details, marks and bar hide; the axis stays. Lock Screen families show times while locked ([Lock Screen addendum](lock-screen-addendum.md) §8) | n/a |
+| Practice journal | A "Practice" capsule (`widgetCaption`, `chipFill`, 18 tall) leads the foot line; on small it takes its own line below both times | §10 practice rules |
+| Over 12 h since the last feed | The feed mark is off the line; the head keeps the time, in whole hours if needed | n/a |
+| Redacted (privacy) | Home Screen and StandBy: `.privacySensitive()` on all care content: the hero, details, marks and bar hide; the axis stays. A running feed draws like an idle one: neutral chip, no timer color, "Started" line or estimate foot; totals speech hidden (#626). Lock Screen families show times while locked ([Lock Screen addendum](lock-screen-addendum.md) §8) | n/a |
 | StandBy | Times only: fixed feed glyph, plain-dot marks (section 5) | n/a |
 
 ## 9. Glyphs
@@ -301,16 +298,17 @@ SF Pro Rounded; `.monospacedDigit()` on numbers.
 
 | Token | Size / line | Weight | SwiftUI | Used for |
 |---|---|---|---|---|
-| `widgetHero` | 24 (medium), 26 (large), 28 (small) | Bold | `@ScaledMetric(relativeTo: .title2) var hero = 24` | "2h 05m", "12m", "45m" |
-| `widgetHeroUnit` | 0.5 × hero | Bold | Same font; 0.5 em space after "h" | "h", "m" |
+| `widgetHero` | 24 (medium), 26 (large), 17 (small) | Bold | `@ScaledMetric(relativeTo: .title2)` | "2h 05m", "12m", "45m" |
+| `widgetHeroUnit` | 0.5 × hero | Bold | Same font and baseline | "h", "m" |
 | `widgetValue` | 17/20 | Semibold | `.headline` | "Not logged", "No entries yet.", Quick log medium labels at 15 |
 | `widgetDetail` | 13/16 | Medium | `.footnote.weight(.medium)` | "ago", "Bottle, 120 mL", foot line |
-| `widgetCaption` | 12/15 | Semibold | `.caption.weight(.semibold)` | "45min" (small), tray title, Quick log small labels |
+| `widgetCaption` | 12/15 | Semibold | `.caption.weight(.semibold)` | Large chart title, Quick log small labels |
 | `widgetMicro` | 11/13 | Medium | `.caption2.weight(.medium)` | Day line labels, counter units. The medium mockup uses 10; use the text style |
 | `widgetCounter` | 19/21 | Bold | `@ScaledMetric(relativeTo: .title3) var counter = 19` | Counter numbers |
 
 **Copy** (additions to §14):
 - **Hero:** "2h 05m" from one hour, "45m" below, "0m" for a feed running under a minute. "just now" (`widgetValue`) for an idle event under a minute.
+- **Fit:** drop the suffix, draw at 78%, then floor to whole hours. Don't abbreviate the VoiceOver duration.
 - **Detail lines:** keep the §14 forms ("2h 5min ago", "45min").
 - **Labels:** "Last 12 hours", "now", "Started 2:29 PM", "Next feed estimate: around 3:36 PM".
 
@@ -318,16 +316,15 @@ SF Pro Rounded; `.monospacedDigit()` on numbers.
 
 | Element | Token | Light | Dark |
 |---|---|---|---|
-| Care times background | `surfaceRaised` | `#FFF8EC` | `#272018` |
-| Quick log background | `background` | `#F6EBD9` | `#1A150F` |
-| Large tray, Timeline tray | `surfaceRecessed` | `#EEDFC6` | `#120E09` |
-| Axis, stems, night band | `separator` | `#E0CEAF` | `#362D22` |
+| Care times and Quick log background | `surfaceRaised` | `#FFF8EC` | `#272018` |
+| Large totals strip, idle Quick log keys | `surfaceRecessed` | `#EEDFC6` | `#120E09` |
+| Axis, stems | `separator` | `#E0CEAF` | `#362D22` |
 | Hour ticks, labels | `textSecondary` | `#62513C` | `#C2B29C` |
 | Mark chip / glyph | `chipFill` / `chipGlyph` | `#F2DAB0` / `#6B3F0E` | `#3A2C18` / `#F2B565` |
 | Running bar, running stem (new `runBar`) | `stopFill` | `#9A4C1C` | `#F2B565` |
 | Running chip | `stopFill` / `stopLabel` | `#9A4C1C` / `#FFFFFF` | `#F2B565` / `#2A1A06` |
 | Estimate marker (new `dayLineEstimate`) | | `#887358` | `#897860` |
-| Future axis | `estimateOutline` | `#957F62` | `#756650` |
+| Future axis | `dayLineEstimate` | `#887358` | `#897860` |
 | Now dot (idle) | `textPrimary` | `#2E2418` | `#F5EADB` |
 | Hero idle / running | `textPrimary` / `timer` | `#2E2418` / `#643B0D` | `#F5EADB` / `#F2B565` |
 
@@ -339,8 +336,7 @@ Branch on `@Environment(\.widgetRenderingMode)`.
 - **Accent group** (`.widgetAccentable()`): feed marks, the running bar and chip, the head feed chip, the running hero.
 - **Default group:** diaper marks, the axis, labels, text.
 - **In `.accented`:**
-  - Fills become `.primary.opacity(0.16)` (chips, tray).
-  - Shadows and night bands are off.
+  - Fills become `.primary.opacity(0.16)` (chips, totals strip, keys).
   - Images use `.widgetAccentedRenderingMode(.accentedDesaturated)`.
 - Feeds and diapers still differ by side of the axis and by glyph, not by colour.
 - Verify tinted and clear rendering in the CI widget capture where it can render them; otherwise check on device (Q9, section 15).
@@ -356,14 +352,12 @@ Targets as §15: 7:1 for primary text and timers, 4.5:1 for other text, 3:1 for 
 | Hero idle (`textPrimary` on `surfaceRaised`) | 7:1 | 14.4 | 13.5 |
 | Hero running (`timer` on `surfaceRaised`) | 7:1 | 9.2 | 8.9 |
 | Detail, labels on widget (`textSecondary` on `surfaceRaised`) | 4.5:1 | 7.2 | 7.8 |
-| Labels on tray (`textSecondary` on `surfaceRecessed`) | 4.5:1 | 5.8 | 9.3 |
+| Totals captions (`textSecondary` on `surfaceRecessed`) | 4.5:1 | 5.8 | 9.3 |
 | Mark glyph (`chipGlyph` on `chipFill`) | 3:1 | 6.6 | 7.5 |
 | Silhouette, feed (`logButtonGlyph` on `surfaceRaised`) | 3:1 | 5.9 | 8.9 |
 | Silhouette, diaper (`textSecondary` on `surfaceRaised`) | 3:1 | 7.2 | 7.8 |
 | Running bar on widget (`runBar` on `surfaceRaised`) | 3:1 | 5.8 | 8.9 |
-| Running bar on tray (`runBar` on `surfaceRecessed`) | 3:1 | 4.7 | 10.6 |
 | Estimate marker on widget (`dayLineEstimate` on `surfaceRaised`) | 3:1 | 4.3 | 3.8 |
-| Estimate marker on tray (`dayLineEstimate` on `surfaceRecessed`) | 3:1 | 3.5 | 4.5 |
 | Now dot (`textPrimary` on surface) | 3:1 | 14.4 | 13.5 |
 | Selected-mark ring (`textPrimary` on `surfaceRecessed`) | 3:1 | 11.6 | 16.2 |
 
@@ -414,8 +408,7 @@ Add them with the implementation: `tests/test_pebble_tokens.py` requires the `co
   "dayLine": {
     "window": { "widgetPastMinutes": 720, "widgetFutureMinutes": 120, "quickLogPastMinutes": 180, "quickLogFutureMinutes": 30,
                 "timeline": "calendarDay", "timelineNight": ["20:00", "08:00"] },
-    "nightBand": { "from": "20:00", "to": "06:00", "radius": 5, "opacityLight": 0.55, "opacityDark": 0.7 },
-    "axis": { "pastWidth": 2, "futureWidth": 1.2, "futureDash": [2, 3], "futureOpacity": 0.8, "tickHeight": 5, "tickWidth": 1.1,
+    "axis": { "pastWidth": 2, "futureWidth": 1.2, "futureDash": [2, 3], "tickHeight": 5, "tickWidth": 1.1,
               "tickOpacityPast": 0.4, "tickOpacityFuture": 0.2 },
     "stemWidth": 1.4, "chipRing": 1.5, "chipGlyphRatio": 0.62, "clusterThresholdRatio": 0.9, "clusterCountRatio": 0.56,
     "runBarRatio": 0.3, "runBarMin": 4, "nowDotRatio": 0.18, "nowDotMin": 3,
@@ -430,11 +423,10 @@ Add them with the implementation: `tests/test_pebble_tokens.py` requires the `co
     }
   },
   "widget": {
-    "gap": { "tight": 3, "chipGap": 10, "flexMinSmallMedium": 8, "flexMinLarge": 12, "groupGap": 16, "trayGap": 8, "buttonGap": 8 },
-    "headChip": { "small": 28, "medium": 32, "large": 40 },
-    "hero": { "small": 28, "medium": 24, "large": 26, "unitScale": 0.5, "unitSpaceEm": 0.5 },
-    "largeTray": { "radius": 20, "padding": [11, 12, 10, 12] },
-    "counter": { "chip": 26, "gap": 7, "columnGap": 4, "number": 19 },
+    "gap": { "tight": 3, "chipGap": 10, "flexMinSmallMedium": 8, "flexMinLarge": 12, "titleGap": 8, "buttonGap": 8 },
+    "headChip": { "small": 18, "medium": 32, "large": 40 },
+    "hero": { "small": 17, "medium": 24, "large": 26, "unitScale": 0.5 },
+    "counter": { "chip": 26, "gap": 7, "columnGap": 4, "number": 19, "stripPadding": 8 },
     "quickLog": { "smallTile": 62, "smallRadius": 18, "smallGlyph": 24, "mediumHeight": 40, "mediumRadius": 20, "mediumGlyph": 20, "statusHeight": 26 },
     "dynamicTypeCap": "xxLarge"
   },
@@ -521,7 +513,7 @@ struct DayLine: View {
     GeometryReader { geo in
       let x = { (d: Date) in style.inset + (d.timeIntervalSince(window.lowerBound) / window.duration) * (geo.size.width - 2 * style.inset) }
       ZStack(alignment: .topLeading) {
-        Canvas { ctx, size in /* night bands, axis, ticks, stems, running bar, now dot, estimate marker */ }
+        Canvas { ctx, size in /* axis, ticks, stems, running bar, now dot, estimate marker */ }
         ForEach(clustered(marks, x: x)) { cluster in MarkChip(cluster, style: style).position(...) }
       }
     }

@@ -51,7 +51,7 @@ struct JournalRestoreTests {
     }
   }
 
-  @Test func conflictingIDsAndMergedTransitionsRejectWholeBatch() async throws {
+  @Test func invalidRecordsRejectWholeBatch() async throws {
     try await withJournalFile { url in
       let journal = Journal(url: url)
       let start = event(1, .nursingStart(side: .left))
@@ -60,13 +60,19 @@ struct JournalRestoreTests {
       try await journal.append(stop)
       let bytes = try Data(contentsOf: url)
       let extra = event(0, .diaper(.mixed))
-      let overlap = event(2, .nursingStart(side: .right))
       let collision = CareEvent(id: stop.id, date: stop.date, kind: .diaper(.wet))
+      let correctionID = UUID()
+      let recursive = CareEvent(
+        id: correctionID, date: extra.date,
+        kind: .correction(entryID: extra.id, replacement: nil, observed: [extra.id, correctionID]))
       for batch in [
-        [extra, extra], [extra, collision], [extra, overlap],
+        [extra, extra], [extra, collision], [extra, recursive],
         [start.stamped(.init(wall: 0, counter: 1))],
         [extra, event(6, .pumpStop(startID: start.id))],
-        [extra, event(6, .correction(entryID: UUID(), replacement: nil))],
+        [
+          extra,
+          event(6, .pumpAmount(stopID: UUID(), amount: .init(value: -1, unit: .milliliters))),
+        ],
         [extra, event(6, .pump(amount: nil, duration: .greatestFiniteMagnitude))],
         [extra, event(6, .bottle(amount: Volume(value: -1, unit: .milliliters)))],
       ] {
@@ -118,6 +124,177 @@ struct JournalRestoreTests {
         #expect(Timeline(events: history).openSessions.map(\.id) == [second.id])
       }
     }
+  }
+}
+
+extension JournalRestoreTests {
+  @Test(arguments: 0..<27)
+  func twoPhoneHistoriesRoundTrip(scenario: Int) async throws {
+    try await withJournalFile { source in
+      try await withJournalFile { peer in
+        let first = Journal(url: source)
+        let second = Journal(url: peer)
+        let root = event(1, .note("Original"))
+        try await first.append(root)
+        let base = try await first.eventsForBackup()
+        #expect(try await second.merge(syncLines(base)).appended == 1)
+
+        // Each phone independently keeps, deletes, or edits the shared entry.
+        let choices: [Entry?] = [nil, .note(date: root.date, text: "Revised")]
+        let journals = [first, second]
+        for (index, choice) in [scenario % 3, scenario / 3 % 3].enumerated() where choice > 0 {
+          let correction = event(
+            Double(index + 2),
+            .correction(entryID: root.id, replacement: choices[choice - 1], observed: [root.id]))
+          #expect(try await journals[index].append(correction) == .saved)
+        }
+        let start = event(4, .nursingStart(side: .left))
+        let stop = event(5, .nursingStop(startID: start.id))
+        try await first.append(start)
+        try await first.append(stop)
+        let left = try await first.eventsForBackup()
+        let right = try await second.eventsForBackup()
+        switch scenario / 9 {
+        case 0:
+          _ = try await first.merge(syncLines(right))
+          try await assertRoundTrip(first)
+          try await assertPartialRestore(from: first, into: second)
+        case 1:
+          _ = try await second.merge(syncLines(left))
+          try await assertRoundTrip(second)
+          try await assertPartialRestore(from: second, into: first)
+        default:
+          _ = try await second.merge(syncLines(left.reversed()))
+          try await assertRoundTrip(second)
+        }
+      }
+    }
+  }
+
+  @Test func restoreAfterIndependentCSVImportKeepsLocalRecords() async throws {
+    let csv = """
+      Type,Start,End,Duration,Start Condition,Start Location,End Condition,Notes,Logged By
+      Diaper,2026-01-05 15:20,,,,,Pee:large,,
+      """
+    let input = try HuckleberryCSV.parse(Data(csv.utf8), timeZone: .gmt)
+    let root = try #require(input.entries.first?.events.first)
+    try await withJournalFile { source in
+      let first = Journal(url: source)
+      try await first.confirmImport(first.previewImport(input))
+      try await first.append(
+        event(3, .correction(entryID: root.id, replacement: nil, observed: [root.id])))
+      let backup = try await exported(first)
+      try await withJournalFile { destination in
+        let second = Journal(url: destination)
+        let local = event(2, .note("Local only"))
+        try await second.append(local)
+        try await second.confirmImport(second.previewImport(input))
+        let original = try Data(contentsOf: destination)
+        let imported = try #require(try await second.load().last)
+        #expect(imported.hlc != backup.first?.hlc)
+        let tampered = CareEvent(id: root.id, date: root.date, kind: .diaper(.dirty))
+        await #expect(throws: JournalError.restoreConflict) {
+          try await second.restore([tampered] + backup.dropFirst())
+        }
+        #expect(try Data(contentsOf: destination) == original)
+        let shiftedInput = try HuckleberryCSV.parse(
+          Data(csv.utf8), timeZone: #require(TimeZone(secondsFromGMT: 3600)))
+        let shifted = try #require(shiftedInput.entries.first?.events.first)
+        #expect(shifted.id == root.id && shifted.date != root.date)
+        await #expect(throws: JournalError.restoreConflict) {
+          try await second.restore([shifted])
+        }
+        #expect(try Data(contentsOf: destination) == original)
+        #expect(try await second.restore(backup) == 1)
+        #expect(try await second.restore(backup) == 0)
+        let restored = try await second.load()
+        #expect(restored.count == 3)
+        #expect(restored.contains { CareEvent.sameRecord($0, imported) })
+        #expect(Timeline(events: restored).entries.map(\.id) == [local.id])
+      }
+    }
+  }
+
+  @Test func oppositeArrivalOrderKeepsLocalOrderAndRestoresMissingRecords() async throws {
+    let first = event(1, .diaper(.wet))
+    let second = event(2, .diaper(.mixed))
+    let extra = event(3, .note("From backup"))
+    try await withJournalFile { destination async throws in
+      let local = Journal(url: destination)
+      #expect(try await local.merge(syncLines([second, first])).appended == 2)
+      #expect(try await local.restore([first, second, extra]) == 1)
+      #expect(try await local.load() == [second, first, extra])
+    }
+  }
+
+  @Test func exportAndRestoreHeldSyncTarget() async throws {
+    let start = event(1, .nursingStart(side: .left))
+    let stop = event(2, .nursingStop(startID: start.id))
+    try await withJournalFile { source in
+      let journal = Journal(url: source)
+      #expect(try await journal.merge(syncLines([stop])).appended == 1)
+      try await assertRoundTrip(journal)
+      #expect(try await journal.merge(syncLines([start])).appended == 1)
+      try await assertRoundTrip(journal)
+    }
+  }
+
+  @Test func restoreDoesNotSplitLegacyCombinedStop() async throws {
+    let nursing = event(1, .nursingStart(side: .left))
+    let pump = event(2, .pumpStart)
+    let nursingStop = event(3, .nursingStop(startID: nursing.id))
+    let pumpStop = event(3, .pumpStop(startID: pump.id))
+    let extra = event(3, .diaper(.wet))
+    let combined = """
+      {"date":3,"nursingStartID":"\(nursing.id)","pumpStartID":"\(pump.id)",\
+      "nursingStopID":"\(nursingStop.id)","pumpStopID":"\(pumpStop.id)"}
+
+      """
+    try await withJournalFile { destination in
+      let local = Journal(url: destination)
+      try await local.append(nursing)
+      try await local.append(pump)
+      var original = try Data(contentsOf: destination)
+      original.append(Data(combined.utf8))
+      try original.write(to: destination)
+      var incoming = try await local.load()
+      incoming.insert(extra, at: 3)
+      #expect(try await local.restore(incoming) == 1)
+      #expect(try Data(contentsOf: destination).starts(with: original))
+      #expect(try await local.load() == [nursing, pump, nursingStop, pumpStop, extra])
+    }
+  }
+
+  private func syncLines(_ events: [CareEvent]) throws -> [String] {
+    try events.map { try #require(String(bytes: Journal.line(for: $0), encoding: .utf8)) }
+  }
+
+  private func exported(_ journal: Journal) async throws -> [CareEvent] {
+    let backup = try Backup(
+      events: await journal.eventsForBackup(), volumeUnit: .milliliters, growthUnits: .metric)
+    return try Backup.decode(backup.encoded()).events
+  }
+
+  private func assertRoundTrip(_ journal: Journal) async throws {
+    let original = try await journal.load()
+    let backup = try await exported(journal)
+    try await withJournalFile { destination in
+      let restored = Journal(url: destination)
+      #expect(try await restored.restore(backup) == original.count)
+      let result = try await restored.load()
+      #expect(result.elementsEqual(original, by: CareEvent.sameRecord))
+      #expect(Timeline(events: result).entries == Timeline(events: original).entries)
+      #expect(Timeline(events: result).heldCount == Timeline(events: original).heldCount)
+    }
+  }
+
+  private func assertPartialRestore(from source: Journal, into destination: Journal) async throws {
+    let backup = try await exported(source)
+    _ = try await destination.restore(backup)
+    #expect(try await destination.restore(backup) == 0)
+    let result = try await destination.load()
+    #expect(result.count == backup.count)
+    #expect(Timeline(events: result).entries == Timeline(events: backup).entries)
   }
 
   @Test func skippedFutureRecordBlocksExportAndRestore() async throws {

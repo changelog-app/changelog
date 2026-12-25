@@ -19,7 +19,7 @@ extension ShippedFlowsTests {
           let fields =
             id == "smallWidgetFace"
             ? ["Practice", "Last feed", "5 minutes ago", "Last diaper", "16 minutes ago"]
-            : ["Practice. Last feed 5 minutes ago. Last diaper 16 minutes ago."]
+            : ["Practice. Last feed, 5 minutes ago. Last diaper, 16 minutes ago."]
           for field in fields {
             try tour.check(widget.label.contains(field), "\(id) lacks \(field)")
           }
@@ -46,7 +46,7 @@ extension ShippedFlowsTests {
   func widgetLatestFeed(_ tour: QATour) {
     tour.launch(
       "light", interval: nil,
-      extra: automaticEstimateArguments + ["-qaWidget", "YES", "-bottleVolumeUnit", "milliliters"])
+      extra: automaticEstimateArguments + ["-qaWidget", "YES"])
     let springboard = XCUIApplication(bundleIdentifier: "com.apple.springboard")
     var around = ""
     tour.step("widget-latest-feed") {
@@ -58,9 +58,9 @@ extension ShippedFlowsTests {
       try tour.check(empty.waitForExistence(timeout: 30), "Installed widget did not start empty")
 
       app.activate()
+      try selectWidgetVolume("Milliliters", tour)
       try tour.press(app.buttons["logBottle"])
       let formula = app.buttons["Formula"]
-      try tour.require(formula)
       if !formula.isSelected { try tour.press(formula) }
       try tour.press(app.buttons["amountChip120"])
       let savedAfter = Date()
@@ -96,6 +96,27 @@ extension ShippedFlowsTests {
     tour.step("widget-estimate-learning") {
       try checkWidgetEstimate(tour, on: springboard, expected: around)
     }
+    widgetVolumeChange(tour, on: springboard)
+  }
+
+  @MainActor
+  private func widgetVolumeChange(_ tour: QATour, on springboard: XCUIApplication) {
+    tour.step("widget-volume-change") {
+      let page = try homeWidgetPage(on: springboard)
+      tour.app.activate()
+      try selectWidgetVolume("Fluid ounces", tour)
+      XCUIDevice.shared.press(.home)
+      try showHomeWidgetPage(page, on: springboard)
+      let feed = section("Last feed, bottle, 4.06 fluid ounces", on: springboard)
+      try tour.check(feed.waitForExistence(timeout: 60), "Widget did not update its unit")
+    }
+  }
+
+  @MainActor
+  private func selectWidgetVolume(_ unit: String, _ tour: QATour) throws {
+    try tour.press(tour.app.buttons["settings"])
+    try tour.pressSettingsAction(unit)
+    try tour.press(tour.app.buttons["settingsDone"])
   }
 
   @MainActor
@@ -311,7 +332,7 @@ extension QATourTests {
       XCTAssertGreaterThanOrEqual(app.buttons["settingsAccount"].frame.height, 56)
       XCTAssertEqual(app.buttons["nightPalette"].label, "Night palette")
       let caregivers = app.buttons.matching(identifier: "settingsCaregivers")
-        .matching(NSPredicate(format: "value CONTAINS %@", "Practice · Not sharing · Not started"))
+        .matching(NSPredicate(format: "value BEGINSWITH %@", "This iPhone only · Sync off"))
       XCTAssertTrue(caregivers.firstMatch.waitForExistence(timeout: 10))
       XCTAssertGreaterThanOrEqual(app.switches["estimateEnabled"].frame.height, 44)
       XCTAssertEqual(app.buttons["feedInterval"].label, "Feed interval")

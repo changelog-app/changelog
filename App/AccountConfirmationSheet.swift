@@ -85,7 +85,7 @@ struct AccountConfirmationSheet: View {
     AccountInfoRow(
       symbol: "person.2", title: "Other caregivers keep their entries",
       subtitle: "Entries already on their phones stay there.")
-    let eraseDetail = "With any practice journal. This can't be undone."
+    let eraseDetail = "This can't be undone."
     let eraseSubtitle =
       retrying
       ? "\(eraseDetail) This includes entries added since your first request." : eraseDetail
@@ -110,7 +110,7 @@ struct AccountConfirmationSheet: View {
     AccountInfoRow(
       symbol: "iphone", title: "Your journal is erased from this iPhone",
       subtitle:
-        "With any practice journal, including entries added since your deletion request. This can't be undone."
+        "Including entries added since your deletion request. This can't be undone."
     )
     AccountInfoRow(
       symbol: "person.2", title: "Other caregivers keep their entries",
@@ -125,13 +125,18 @@ struct AccountConfirmationSheet: View {
   }
 
   private var eraseSwitch: some View {
-    Toggle(isOn: $erase) {
-      AccountChipLabel(symbol: "iphone") {
-        Text("Also erase the journal on this iPhone").font(.headline)
+    let title: LocalizedStringKey = "Also erase the journal on this iPhone"
+    return Toggle(isOn: $erase) {
+      HStack(spacing: Pebble.Size.SettingsGroup.gap) {
+        AccountChipLabel(symbol: "iphone") {
+          Text(title).font(.headline)
+        }
+        PebbleSwitchTrack(isOn: erase)
       }
+      .accountActionFrame()
+      .contentShape(Rectangle())
     }
-    .tint(palette.tabSelected)
-    .accountActionFrame()
+    .toggleStyle(PebbleSwitchStyle(label: title))
     .accessibilityHint("Also erases entries from this iPhone.")
     .accessibilityIdentifier("eraseThisIPhone")
   }

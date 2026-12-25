@@ -32,6 +32,8 @@
       Group {
         if UserDefaults.standard.bool(forKey: "qaLockWidgets") {
           QALockWidgetFaces(now: updated, light: appearance == "light")
+        } else if let board = UserDefaults.standard.string(forKey: "qaCareTimesBoard") {
+          QACareTimesBoard(now: updated, light: appearance == "light", state: board)
         } else if UserDefaults.standard.bool(forKey: "qaLockCareTimes") {
           lockTour(updated)
         } else if UserDefaults.standard.bool(forKey: "qaWidgetPrivacy") {
@@ -50,6 +52,8 @@
             face(content, updated, .systemMedium, "medium")
             if !quickLog { face(content, updated, .systemLarge, "large") }
           }
+          .redacted(
+            reason: UserDefaults.standard.bool(forKey: "qaWidgetHomePrivacy") ? .privacy : [])
         } else {
           practice(updated)
         }
@@ -68,6 +72,7 @@
         lockFace(SyntheticWidget.running.snapshot(now: now), now, "running")
         lockFace(noDiaper, now, "not-logged")
         lockFace(oldFeed, now, "old")
+        lockFace(SyntheticWidget.careLong.snapshot(now: now), now, "careLong")
       }
     }
 
@@ -97,14 +102,16 @@
           QuickLogFace(
             content: content, now: now, family: family, palette: palette, slots: quickLogSlots)
         } else {
-          CareWidgetFace(content: content, now: now, family: family, palette: palette)
+          CareWidgetFace(
+            content: content, now: now, family: family, palette: palette,
+            margins: EdgeInsets(top: 0, leading: 16, bottom: 0, trailing: 16))
         }
       }
       .padding(16)
       .frame(
         width: family == .systemSmall ? 164 : 350, height: family == .systemLarge ? 364 : 164
       )
-      .background(quickLog ? palette.background : palette.surfaceRaised)
+      .background(palette.surfaceRaised)
       .accessibilityElement(children: .contain)
       .accessibilityIdentifier("widget-\(size)")
     }
@@ -210,7 +217,10 @@
     static func makeStore() -> QuickLogStore {
       guard let journal, let directory else { return QuickLogStore(journal: CareJournal.shared) }
       if let fixedDate {
-        if let state = defaults.string(forKey: "qaEstimateFixture") {
+        if let state = defaults.string(forKey: "qaNewerFixture") {
+          let fixture = newerFixture(state, now: fixedDate)
+          try? seedFixture(in: directory, events: fixture.events, extra: fixture.lines)
+        } else if let state = defaults.string(forKey: "qaEstimateFixture") {
           let starts = estimateFixtureOffsets(state)
           let events = starts.map {
             CareEvent(date: fixedDate - Double($0 * 60), kind: .bottle(amount: nil))
@@ -228,7 +238,9 @@
       return store
     }
 
-    private static func seedFixture(in directory: URL, events: [CareEvent]) throws {
+    private static func seedFixture(
+      in directory: URL, events: [CareEvent], extra: Data = Data()
+    ) throws {
       let folder = directory.appending(path: "CareJournal")
       let url = folder.appending(path: "events.jsonl")
       guard !FileManager.default.fileExists(atPath: url.path) else { return }
@@ -238,6 +250,7 @@
         data.append(try encoder.encode(event))
         data.append(0x0A)
       }
+      data.append(extra)
       try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
       try data.write(
         to: url, options: [.atomic, .completeFileProtectionUntilFirstUserAuthentication])
@@ -364,11 +377,13 @@
     var body: some View {
       let flags =
         "contrast=\(contrast == .increased);motion=\(reduceMotion);ax5=\(typeSize == .accessibility5);size=\(typeSize)"
+      let camera = Bundle.main.object(forInfoDictionaryKey: "NSCameraUsageDescription") as? String
       Text("QA probe")
         .font(.system(size: 1))
         .foregroundStyle(.clear)
         .accessibilityIdentifier("qaProbe")
-        .accessibilityValue("\(flags);announcement=\(announcement ?? "");reply=\(reply ?? "")")
+        .accessibilityValue(
+          "\(flags);camera=\(camera ?? "");announcement=\(announcement ?? "");reply=\(reply ?? "")")
     }
   }
 #endif

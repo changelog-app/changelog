@@ -8,16 +8,21 @@ struct CareWidgetFace: View {
   let family: WidgetFamily
   let palette: PebblePalette
   var standby = false
+  var margins = EdgeInsets()
 
   var body: some View {
+    GeometryReader { proxy in face(width: proxy.size.width) }
+  }
+
+  @ViewBuilder private func face(width: CGFloat) -> some View {
     if family == .accessoryRectangular {
-      CareWidgetLockScreen(content: content, now: now)
+      CareWidgetLockScreen(content: content, now: now, width: width)
         .dynamicTypeSize(...Pebble.Widget.dynamicTypeCap)
         .carePrivacy(family)
     } else {
       CareHomeFace(
         content: content, now: now, family: family, palette: palette,
-        timesOnly: standby || content.practice
+        timesOnly: standby || content.practice, width: width, margins: margins
       )
       .fontDesign(.rounded)
       .monospacedDigit()
@@ -35,21 +40,26 @@ private struct CareHomeFace: View {
   let family: WidgetFamily
   let palette: PebblePalette
   let timesOnly: Bool
+  let width: CGFloat
+  let margins: EdgeInsets
 
   @Environment(\.widgetRenderingMode) private var mode
-  @Environment(\.colorSchemeContrast) private var contrast
+  @Environment(\.redactionReasons) private var redaction
   @ScaledMetric(relativeTo: .title2) private var heroScale: CGFloat = 1
-  @ScaledMetric(relativeTo: .title3) private var counterSize = Grid.counter.number
+  @ScaledMetric(relativeTo: .title2) private var smallSize = Grid.hero.small
 
   private var snapshot: WidgetSnapshot? { content.snapshot }
   private var small: Bool { family == .systemSmall }
   private var large: Bool { family == .systemLarge }
   private var start: Date? { snapshot?.runningFeedStart }
   private var running: Bool { start != nil }
+  // #626: under privacy redaction a running feed draws like an idle one (chip, hero, foot).
+  private var hidden: Bool { CareWidgetPrivacy.redacts(family) && redaction.contains(.privacy) }
+  private var live: Bool { running && !hidden }
   private var feed: Date? { start ?? snapshot?.lastFeedStart }
   private var diaper: Date? { snapshot?.lastDiaper }
   private var isEmpty: Bool { feed == nil && diaper == nil }
-  private var estimate: Date? { timesOnly || running ? nil : snapshot?.nextFeedAround }
+  private var estimate: Date? { timesOnly || running || hidden ? nil : snapshot?.nextFeedAround }
   private var gap: CGFloat { large ? Grid.flexMinLarge : Grid.flexMinSmallMedium }
   var body: some View {
     if content.isDemoSession {
@@ -93,35 +103,13 @@ private struct CareHomeFace: View {
     }
   }
 
-  private var feedChip: some View {
-    let sizes = Grid.headChip
-    return CareChip(
-      glyph: feedGlyph, size: small ? sizes.small : large ? sizes.large : sizes.medium,
-      palette: palette, running: running
-    ).widgetAccentable()
-  }
-
   private var smallFace: some View {
     VStack(alignment: .leading, spacing: 0) {
-      HStack {
-        feedChip.accessibilityHidden(true)
-        Spacer(minLength: 4)
-        if content.practice {
-          practice.accessibilityLabel("Practice. \(diaperSpeech)")
-        } else {
-          HStack(spacing: 4) {
-            CareGlyph(name: "glyph-diaper", size: 13)
-            Text(diaper.map { age($0).replacingOccurrences(of: " ago", with: "") } ?? "Not logged")
-              .font(.caption.weight(.semibold)).lineLimit(1).minimumScaleFactor(0.7)
-          }
-          .foregroundStyle(palette.textSecondary)
-          .accessibilityElement(children: .ignore).accessibilityLabel(diaperSpeech)
-        }
-      }.privacySensitive()
-      Spacer(minLength: gap)
-      hero(feed, active: running)
-        .accessibilityElement(children: .ignore).accessibilityLabel(feedSpeech)
-        .accessibilitySortPriority(2).privacySensitive()
+      heads(showDetails: false)
+      if content.practice {
+        Spacer().frame(height: Grid.tight)
+        practice.accessibilityHidden(true)
+      }
       Spacer(minLength: gap)
       chart
     }
@@ -129,28 +117,17 @@ private struct CareHomeFace: View {
 
   private func details(showDetails: Bool, showFoot: Bool, showCounters: Bool) -> some View {
     VStack(alignment: .leading, spacing: 0) {
-      HStack(alignment: .top, spacing: 0) {
-        HStack(spacing: Grid.chipGap) {
-          feedChip
-          head(feed, active: running, detail: showDetails ? feedDetail : nil)
-        }
-        .accessibilityElement(children: .ignore).accessibilityLabel(feedSpeech)
-        Spacer(minLength: Grid.groupGap)
-        HStack(spacing: Grid.chipGap) {
-          CareChip(
-            glyph: "glyph-diaper", size: large ? Grid.headChip.large : Grid.headChip.medium,
-            palette: palette)
-          head(diaper, active: false, detail: showDetails ? diaperDetail : nil)
-        }
-        .accessibilityElement(children: .ignore).accessibilityLabel(diaperSpeech)
-      }.privacySensitive()
+      heads(showDetails: showDetails)
       Spacer(minLength: gap)
       chart
       if showCounters, !timesOnly, let totals = snapshot?.today(on: now) {
         Spacer(minLength: gap)
-        counters(totals).privacySensitive()
+        CareTotalsStrip(
+          totals: totals, unit: unit, palette: palette, margins: margins,
+          speech: totalsSpeech(totals), hidden: hidden
+        ).privacySensitive()
       }
-      if content.practice || (showFoot && (start != nil || estimate != nil)) {
+      if content.practice || (showFoot && (live || estimate != nil)) {
         Spacer(minLength: gap)
         foot.privacySensitive()
       } else if let estimate {
@@ -160,44 +137,62 @@ private struct CareHomeFace: View {
     }
   }
 
-  private func head(_ date: Date?, active: Bool, detail: String?) -> some View {
-    VStack(alignment: .leading, spacing: Grid.tight) {
-      hero(date, active: active)
-      if let detail {
-        Text(detail).font(.footnote.weight(.medium)).foregroundStyle(palette.textSecondary)
-          .lineLimit(1).minimumScaleFactor(0.7)
+  private func heads(showDetails: Bool) -> some View {
+    let slot = CareTimesSlot(family)
+    // A status can take two lines on Small. Centre both halves on the glyphs then.
+    let status = small && (isStatus(feed, active: live) || isStatus(diaper, active: false))
+    // Plan #570 step 7: Practice once, on the first element read.
+    let prefix = small && content.practice ? "Practice. " : ""
+    return VStack(alignment: .leading, spacing: Grid.tight) {
+      CareTimesRow(
+        slot: slot, alignment: status ? .center : .firstTextBaseline, minHeight: slot.glyph
+      ) { half in
+        CareChip(
+          glyph: half == .feed ? feedGlyph : "glyph-diaper", size: slot.glyph, palette: palette,
+          running: half == .feed && live
+        )
+        .widgetAccentable(half == .feed)
+      } value: { half in
+        value(half == .feed ? feed : diaper, active: half == .feed && live, slot: slot)
+          .accessibilityElement(children: .ignore)
+          .accessibilityLabel(half == .feed ? prefix + feedSpeech : diaperSpeech)
+          .accessibilitySortPriority(half == .feed ? 2 : 1)
+      }
+      if showDetails, feedDetail != nil || diaperDetail != nil {
+        HStack(spacing: 0) {
+          ForEach([feedDetail, diaperDetail], id: \.self) { detail in
+            Text(detail ?? " ").lineLimit(1).minimumScaleFactor(0.7)
+              .padding(.leading, slot.inset).padding(.trailing, slot.trailing)
+              .frame(minWidth: 0, maxWidth: .infinity, alignment: .leading)
+          }
+        }
+        .font(.footnote.weight(.medium)).foregroundStyle(palette.textSecondary)
+        .accessibilityHidden(true)
       }
     }
+    .accessibilityHidden(hidden)
+    .privacySensitive()
   }
 
-  private func hero(_ date: Date?, active: Bool) -> some View {
+  private func isStatus(_ date: Date?, active: Bool) -> Bool {
+    guard let date, date <= now else { return true }
+    return !active && now.timeIntervalSince(date) < 60
+  }
+
+  private func value(_ date: Date?, active: Bool, slot: CareTimesSlot) -> some View {
     let sizes = Grid.hero
-    let size = (small ? sizes.small : large ? sizes.large : sizes.medium) * heroScale
-    return Group {
-      if let date, date <= now, active || now.timeIntervalSince(date) >= 60 {
-        let text = DayLineWindow.hero(since: date, now: now, running: active)
-        HStack(alignment: .firstTextBaseline, spacing: 4) {
-          let spacing = size * sizes.unitScale * sizes.unitSpaceEm
-          HStack(alignment: .firstTextBaseline, spacing: spacing) {
-            ForEach(text.split(separator: " "), id: \.self) { part in
-              HStack(alignment: .firstTextBaseline, spacing: 0) {
-                Text(String(part.dropLast())).font(
-                  .system(size: size, weight: .bold, design: .rounded))
-                Text(String(part.suffix(1)))
-                  .font(.system(size: size * sizes.unitScale, weight: .bold, design: .rounded))
-              }
-            }
-          }
-          .foregroundStyle(active ? palette.timer : palette.textPrimary).widgetAccentable(active)
-          Text(active ? (timesOnly ? "feed" : "nursing") : "ago")
-            .font(.footnote.weight(.medium)).foregroundStyle(palette.textSecondary)
-        }
-        .frame(height: size * 1.08)
-      } else {
-        Text(date.map(age) ?? "Not logged").font(.headline)
-      }
-    }
-    .lineLimit(1).minimumScaleFactor(0.65)
+    let size = small ? smallSize : (large ? sizes.large : sizes.medium) * heroScale
+    return CareTimeValue(
+      date: date, now: now, active: active,
+      sizes: CareTimeFit.sizes(
+        family, scaled: size, keepsMinutes: CareTimeFit.keepsMinutes(date, now: now)),
+      room: slot.room(width),
+      statusFont: small ? .caption : .headline, wrapsStatus: small,
+      suffix: small ? nil : active ? (timesOnly ? "feed" : "nursing") : "ago",
+      suffixColor: palette.textSecondary
+    )
+    .foregroundStyle(active ? palette.timer : palette.textPrimary)
+    .widgetAccentable(active)
   }
 
   @ViewBuilder private var chart: some View {
@@ -208,20 +203,12 @@ private struct CareHomeFace: View {
       estimate: timesOnly ? nil : snapshot?.visibleEstimate(now: now),
       timesOnly: timesOnly, axisOnly: isEmpty, summary: lineSpeech(marks))
     if large && !isEmpty {
-      let shape = RoundedRectangle(cornerRadius: Grid.largeTray.radius)
-      VStack(alignment: .leading, spacing: Grid.trayGap) {
+      VStack(alignment: .leading, spacing: Grid.titleGap) {
         Text("Last 12 hours").font(.caption.weight(.semibold))
           .foregroundStyle(palette.textSecondary)
           .accessibilityRepresentation { EmptyView() }
           .accessibilityHidden(true)
         line
-      }
-      .padding(Grid.largeTray.padding)
-      .background(
-        mode == .accented ? Color.primary.opacity(0.16) : palette.surfaceRecessed, in: shape
-      )
-      .overlay {
-        if contrast == .increased { shape.strokeBorder(palette.separator, lineWidth: 1) }
       }
     } else {
       line
@@ -231,7 +218,7 @@ private struct CareHomeFace: View {
   private var foot: some View {
     HStack(spacing: 6) {
       if content.practice { practice }
-      if let start {
+      if let start, !hidden {
         Image(systemName: "clock").widgetAccentedRenderingMode(.accentedDesaturated)
           .font(.system(size: 14)).accessibilityHidden(true)
         Text("Started \(start, format: .dateTime.hour().minute())")
@@ -254,33 +241,8 @@ private struct CareHomeFace: View {
 }
 
 extension CareHomeFace {
-  private func counters(_ totals: WidgetSnapshot.Today) -> some View {
-    HStack(spacing: Grid.counter.columnGap) {
-      counter("glyph-nurse", "\(totals.feeds)", "feeds")
-      counter("glyph-bottle", volume(totals.bottleTotal), unit.displayName)
-      counter("glyph-wet", "\(totals.wet)", "wet")
-      counter("glyph-dirty", "\(totals.dirty)", "dirty")
-    }
-    .accessibilityElement(children: .ignore)
-    .accessibilityLabel(totalsSpeech(totals))
-    .accessibilitySortPriority(-1)
-  }
-
-  private func counter(_ glyph: String, _ number: String, _ caption: String) -> some View {
-    HStack(spacing: Grid.counter.gap) {
-      CareChip(glyph: glyph, size: Grid.counter.chip, palette: palette)
-      VStack(alignment: .leading, spacing: 0) {
-        Text(number).font(.system(size: counterSize, weight: .bold, design: .rounded))
-        Text(caption).font(.caption2.weight(.medium)).foregroundStyle(palette.textSecondary)
-      }
-      .lineLimit(1).minimumScaleFactor(0.6)
-    }.frame(maxWidth: .infinity, alignment: .leading)
-  }
-}
-
-extension CareHomeFace {
   private var feedGlyph: String {
-    if timesOnly { return "glyph-nurse" }
+    if timesOnly || hidden { return "glyph-nurse" }
     if running { return CareGlyph.nursing(snapshot?.runningFeedSide) }
     if snapshot?.lastFeed?.kind == .bottle { return "glyph-bottle" }
     return CareGlyph.nursing(snapshot?.lastFeed?.side)
@@ -303,7 +265,7 @@ extension CareHomeFace {
   }
 
   private var feedDetail: String? {
-    guard !timesOnly else { return nil }
+    guard !timesOnly, !hidden else { return nil }
     if running { return snapshot?.runningFeedSide.map(sideName) }
     guard let latest = snapshot?.lastFeed else { return nil }
     switch latest.kind {
@@ -318,9 +280,6 @@ extension CareHomeFace {
   }
 
   private func clock(_ date: Date) -> String { date.formatted(.dateTime.hour().minute()) }
-  private func age(_ date: Date) -> String {
-    date > now ? clock(date) : MinuteText.ago(date, now: now)
-  }
 
   private func quantity(_ count: Int, _ noun: String) -> String {
     "\(count) \(noun)\(count == 1 ? "" : "s")"
@@ -336,7 +295,9 @@ extension CareHomeFace {
     return parts.joined(separator: " ") + (active ? " elapsed" : " ago")
   }
 
+  /// Empty while iOS hides details: a hidden element's label stays readable in the accessibility tree.
   private var feedSpeech: String {
+    if hidden { return "" }
     if let start {
       let name = timesOnly ? "Feed" : "Nursing"
       let side = feedDetail.map { ", \($0.lowercased())" } ?? ""
@@ -354,6 +315,7 @@ extension CareHomeFace {
   }
 
   private var diaperSpeech: String {
+    if hidden { return "" }
     let kind = diaperDetail.map { ", \($0.lowercased())" } ?? ""
     return "Last diaper\(kind), \(diaper.map { elapsed($0) } ?? "not logged")."
   }
@@ -368,7 +330,7 @@ extension CareHomeFace {
   }
 
   private func lineSpeech(_ marks: [WidgetSnapshot.Mark]) -> String {
-    guard !timesOnly else { return "" }
+    guard !timesOnly, snapshot?.countsAreCurrent == true else { return "" }
     let diapers = marks.count { $0.kind == .diaper }
     var text = "\(quantity(marks.count - diapers, "feed")) and \(quantity(diapers, "diaper"))."
     if let last = marks.last(where: { $0.kind != .diaper }) {

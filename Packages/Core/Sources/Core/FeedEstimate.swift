@@ -67,6 +67,27 @@ extension Summary {
   }
 }
 
+/// Feeds that start less than 30 minutes after a group's first one count as one.
+struct FeedGroup {
+  let start: Date
+  var count = 1
+
+  static func all(_ starts: [Date]) -> [Self] {
+    starts.sorted().reduce(into: []) { groups, start in
+      if let last = groups.last, start.timeIntervalSince(last.start) < 1800 {
+        groups[groups.count - 1].count += 1
+      } else {
+        groups.append(Self(start: start))
+      }
+    }
+  }
+
+  static func together(_ one: Date, _ other: Date, in starts: [Date]) -> Bool {
+    let groups = all(starts)
+    return groups.last { $0.start <= one }?.start == groups.last { $0.start <= other }?.start
+  }
+}
+
 private func automaticEstimate(
   entries: [TimelineEntry], fallbackMinutes: Int, now: Date, calendar: Calendar
 ) -> FeedEstimate {
@@ -75,14 +96,7 @@ private func automaticEstimate(
     return (date, entry.id)
   }.sorted { ($0.date, $0.id) < ($1.date, $1.id) }
 
-  var groups: [(start: Date, count: Int)] = []
-  for start in starts {
-    if let first = groups.last, start.date.timeIntervalSince(first.start) < 1800 {
-      groups[groups.count - 1].count += 1
-    } else {
-      groups.append((start.date, 1))
-    }
-  }
+  let groups = FeedGroup.all(starts.map(\.date))
   guard let anchor = groups.last?.start, let latest = starts.last else {
     return FeedEstimate(estimate: .noFeed)
   }

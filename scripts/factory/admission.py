@@ -6,12 +6,13 @@ import os
 from pathlib import Path
 import re
 import subprocess
+import tempfile
 import time
 from urllib.parse import quote
 
-from scripts import ci_paths
+from scripts import ci_flow, ci_paths
 
-from . import design, guardrail_report, review, selffix
+from . import design, diagnose, guardrail_report, review, selffix
 from .owner_identity import is_owner
 from .watchdog import newest
 
@@ -75,6 +76,13 @@ def timer_red(head):
     return any(c["name"] == "ci-ios-timer" and c["app"]["id"] == 15368 and c["status"] == "completed"
                and c["conclusion"] in {"failure", "timed_out", "action_required"} for c in check_runs(head))
 
+def core_passed(head, checks):
+    """ci-core passed on `head` and nothing there is red: a red check brings another push, which needs its own review."""
+    runs = {c["name"]: c for c in check_runs(head) if c["app"]["id"] == 15368 and c["status"] == "completed"}
+    return not red(checks) and "ci-core" in runs and runs["ci-core"]["conclusion"] == "success" and not any(
+        runs[name]["conclusion"] in {"failure", "timed_out", "action_required"}
+        for name in (*SHARDS["ci-ios"], "ci-ios-timer") if name in runs)
+
 # Owner 2026-12-15: ci-ios skips on PRs and merge groups touching no app, test or build path (scripts/ci_paths.py).
 SKIPPABLE = {"ci-ios"}
 # Coordinator 2026-12-16: required ci-ios gates two macOS shards and fails when either does, starved or not.
@@ -112,23 +120,27 @@ SHARED = re.compile(r"<!-- factory-ci-shared:v1:([1-9]\d*):([a-f0-9]{40}):([1-9]
 def refresh_shared(n, head):
     """#552/#553 (coordinator 2026-12-23): `stop` held this head for `main`'s own failure (bot marker). Once that fix
     idea closed as completed, update the branch once (expected head guards a racing push), so CI tests the fixed main;
-    a re-run would reuse the old merge commit. Not completed, already done, or the update refused → nothing."""
+    a re-run would reuse the old merge commit. Not completed, already done, or the update refused → nothing. A PR restarted
+    for its full failure list (parking.resume_stalled) gets the same update."""
     comments = api(f"issues/{n}/comments?per_page=100", pages=True)
     def bot(c):
         return (c.get("user") or {}).get("id") == 41898282 and c.get("created_at") == c.get("updated_at")
     found = [m for c in comments if bot(c) and (m := SHARED.search(c["body"])) and int(m[1]) == n and m[2] == head]
     done = f"<!-- factory-ci-refreshed:v1:{n}:{head} -->"
-    if not found or any(bot(c) and c["body"].endswith(done) for c in comments):
+    restarted = diagnose.since_restart(comments)[0] == head
+    if not (found or restarted) or any(bot(c) and c["body"].endswith(done) for c in comments):
         return False
-    idea = api(f"issues/{int(found[-1][3])}")
-    if idea.get("state") != "closed" or idea.get("state_reason") != "completed":
-        return False
+    if not restarted:
+        idea = api(f"issues/{int(found[-1][3])}")
+        if idea.get("state") != "closed" or idea.get("state_reason") != "completed":
+            return False
     try:
         gh("api", "--method", "PUT", f"repos/{repo}/pulls/{n}/update-branch", "-f", f"expected_head_sha={head}")
     except RuntimeError:
         return False  # Conflict or moved head: conflict repair or the new head's CI takes over.
     issue_write(f"repos/{repo}/issues/{n}/comments", "POST", {"body": (
-        f"`main`'s fix (#{int(found[-1][3])}) merged, so the factory updated this branch; CI runs again.\n\n{done}")})
+        ("CI no longer stops at the first failure here" if restarted else f"`main`'s fix (#{int(found[-1][3])}) merged")
+        + f", so the factory updated this branch; CI runs again.\n\n{done}")})
     return True
 
 def closing_refs(n):
@@ -185,8 +197,12 @@ def delivery_gate(n, head, p, settled=lambda: EPOCH):
     if not closes:
         return [], [], False
     comments = api(f"issues/{n}/comments?per_page=100", pages=True)
-    mine = [c for c in comments if (v := review.verdict(c)) and v[0] == head]
-    partial = any(review.bot(c) and c["body"] == review.PARTIAL_MARK.format(head) for c in comments)
+    found = [r for r in [*review.rounds(comments), *(review.strict_rounds(comments, last=True) or [])] if r[0] == head]
+    mine, pending = [r[2] for r in review.verdicts(found)], any(r[1] == "pending" for r in found)
+    mark = review.partial_mark(head, mine[-1] if mine else None)
+    partial = any(review.bot(c) and c["body"] == mark for c in comments)
+    # The last review ends the critic's work on this PR: what it left unconfirmed stays unconfirmed.
+    can_ask = not review.spent(comments) and not review.strict_rounds(comments, last=True)
     report = review.delivery(mine[-1]["body"]) if mine else None
     devices = device_issues()
     if report is not None and not partial:
@@ -196,27 +212,21 @@ def delivery_gate(n, head, p, settled=lambda: EPOCH):
             return closes, [], True  # CI first: its result and captures are the evidence.
         judged = review.timestamp(mine[-1]["created_at"])
         final = [review.timestamp(c["created_at"]) for c in comments if review.bot(c) and c["body"] == FINAL.format(head)]
-        if held and not final and judged < done:
+        if held and not final and judged < done and can_ask:
             issue_write(f"repos/{repo}/issues/{n}/comments", "POST", {"body": FINAL.format(head)})
             review.request(repo, n, head, issue_write)
             return closes, [], True
-        if held and final and judged < final[-1] and datetime.now(timezone.utc) - final[-1] < review.WAIT and not any(
-                review.bot(c) and review.FAILED.search(c["body"]) and head in c["body"]
-                and review.timestamp(c["created_at"]) >= final[-1] for c in comments):
+        if held and final and judged < final[-1] and pending:
             return closes, [], True
         return held, [m for m in held if report.get(m) in ("partial", "device", "complete")], False
-    asked = review.requested(comments)
     recheck = f"<!-- factory-delivery-recheck:v1:{head} -->"
-    rechecked = [review.timestamp(c["created_at"]) for c in comments if review.bot(c) and c["body"] == recheck]
-    if not partial and (not mine and head not in asked or mine and not rechecked):
+    rechecked = any(review.bot(c) and c["body"] == recheck for c in comments)
+    if not partial and can_ask and (not found or mine and not rechecked):
         if mine:
             issue_write(f"repos/{repo}/issues/{n}/comments", "POST", {"body": recheck})
         review.request(repo, n, head, issue_write)
         return closes, [], True
-    since = (rechecked[-1] if rechecked else None) if mine else asked.get(head)
-    gave_up = any(review.bot(c) and review.FAILED.search(c["body"]) and head in c["body"]
-                  and review.timestamp(c["created_at"]) >= since for c in comments) if since else True
-    if not partial and not gave_up and datetime.now(timezone.utc) - since < review.WAIT:
+    if not partial and pending:
         return closes, [], True
     named, vague = review.partial(mine[-1]["body"]) if mine else (set(), False)
     if not managed(p) or vague and not named:
@@ -349,9 +359,9 @@ def blocker(n, head, code, numbers):
     if not asked or any(mine(c) and c["body"].endswith(stuck) for c in comments):
         return
     timeline = api(f"issues/{n}/timeline?per_page=100", pages=True)
-    ended = [e for e in timeline if (e.get("performed_via_github_app") or {}).get("id") == ci_paths.COPILOT_APP
-             and e.get("event") in ci_paths.SESSION_ENDS and (e.get("created_at") or "") > asked[-1]]
-    if ended and not ci_paths.working(timeline):
+    ended = [e for e in timeline if (e.get("performed_via_github_app") or {}).get("id") == ci_flow.COPILOT_APP
+             and e.get("event") in ci_flow.SESSION_ENDS and (e.get("created_at") or "") > asked[-1]]
+    if ended and not ci_flow.working(timeline):
         refs = ", ".join(f"#{int(x)}" for x in numbers)
         issue_write(f"repos/{repo}/issues/{n}/comments", "POST", {"body": f"{STUCK[code].format(refs=refs)}\n\n{stuck}"})
 
@@ -395,6 +405,9 @@ def local_idea(p):
 MODEL_FILES = {".github/factory/models.yml", *(f".github/workflows/factory-{w}.{ext}"
                for w in ("planner", "review", "diagnose", "qa-judge") for ext in ("md", "lock.yml"))}
 MODEL_LINE = re.compile(r"[-+](?:\s*model: |  (?:opus|sonnet|astra|sol): )[a-z0-9][a-z0-9.?=-]*")
+# factory-review.md picks one of two pins in one line; a bump replaces that line and only its versions.
+REVIEW_PINS = re.compile(r"(?m)^-(  model: \$\{\{ inputs\.mode == 'last' && 'gpt-)[\d.]+(-astra' \|\| 'claude-sonnet-)[\d.]+(' \}\})\n"
+                         r"\+\1[\d.]+\2[\d.]+\3$")
 
 def model_bump(p):
     if not (p["user"]["type"] == "Bot" and p["user"]["id"] == 368122559 and p["head"]["ref"].startswith("factory/models-")):
@@ -405,7 +418,10 @@ def model_bump(p):
     for f in files:
         if f["filename"].endswith(".lock.yml"):
             continue
-        lines = [line for line in (f.get("patch") or "").splitlines() if line[:1] in "+-"]
+        diff = f.get("patch") or ""
+        if f["filename"] == ".github/workflows/factory-review.md":
+            diff = REVIEW_PINS.sub("-model: old", diff, count=1)
+        lines = [line for line in diff.splitlines() if line[:1] in "+-"]
         if not lines or not all(MODEL_LINE.fullmatch(line) for line in lines):
             return False
     receipt = f"<!-- factory-models-ready:v1:{p['head']['sha']} -->"
@@ -649,27 +665,42 @@ def issue_write(path, method, body):
     args = [a for key, value in fields for a in ("-f", f"{key.replace('[None]', '')}={value}")]
     return gh("api", "--method", method, path, *args, issue=True)
 
-def app_change(reviewed, head):
-    """True when commits after the reviewed head change ci-ios trigger paths beyond a clean merge (#252: Copilot
-    hand-merged pumping into 6 App files after the verdict). A merge commit counts only files that differ from
-    both parents. Doubt (rebase, caps) counts as a change."""
-    span = api(f"compare/{reviewed}...{head}")
-    if span.get("status") != "ahead" or len(span.get("commits") or []) >= 50:
-        return True
-    for commit in span["commits"]:
-        sides = [api(f"compare/{p['sha']}...{commit['sha']}").get("files") or [] for p in commit["parents"]]
-        if any(len(files) >= ci_paths.COMPARE_CAP for files in sides):
-            return True
-        paths = set(ci_paths.names(sides[0])).intersection(*(ci_paths.names(f) for f in sides[1:]))
-        if ci_paths.touches(paths):
-            return True
-    return False
+ORIGIN = "https://github.com/{}.git"
 
-def changed_since(reviewed, head):
-    try:
-        return app_change(reviewed, head)
-    except errors:
-        return True
+def changed_since(reviewed, head, counts=lambda path: ci_paths.touches([path])):
+    """True when commits after the reviewed head change paths that count (default: ci-ios triggers). Merging `main`
+    changes nothing when the merge is exactly what Git makes of its two parents: a hand edit (#252: 6 App files) or a
+    dropped `main` change counts, `main`'s own commits don't. Reads commits and trees into a temporary store, never the
+    PR's files into this checkout. Doubt (rebase, conflict, 50 commits) counts as a change. A failed read or download raises,
+    so the next pass decides: a network error must not cause a hold nothing lifts."""
+    with tempfile.TemporaryDirectory() as store:
+        def git(*args):
+            env = {k: v for k, v in os.environ.items() if not k.startswith(("GIT_", "GH_", "GITHUB_TOKEN"))} | {
+                "GIT_TERMINAL_PROMPT": "0", "GIT_CONFIG_GLOBAL": os.devnull, "GIT_CONFIG_NOSYSTEM": "1"}
+            return subprocess.run(["git", "--git-dir", store, *args], check=True, capture_output=True, text=True,
+                                  timeout=120, env=env).stdout.rstrip("\n")
+        try:
+            git("init", "-q", "--bare")
+            for key, value in (("url", ORIGIN.format(repo)), ("promisor", "true"), ("partialclonefilter", "blob:none")):
+                git("config", f"remote.origin.{key}", value)
+            git("fetch", "-q", "--no-tags", "--filter=blob:none", "origin", head, "refs/heads/main:refs/heads/main")
+            for _ in range(50):
+                if head == reviewed:
+                    return False
+                parents = git("show", "-s", "--format=%P", head).split()
+                if len(parents) == 2:
+                    git("merge-base", "--is-ancestor", parents[1], "refs/heads/main")
+                    if git("merge-tree", "--write-tree", *parents) != git("rev-parse", head + "^{tree}"):
+                        return True
+                elif len(parents) != 1 or any(counts(path) for path in git(
+                        "diff", "--no-renames", "--name-only", "-z", parents[0], head).split("\0") if path):
+                    return True
+                head = parents[0]
+        except (OSError, subprocess.SubprocessError) as error:
+            if getattr(error, "returncode", None) == 1 and error.cmd[3] in ("merge-base", "merge-tree"):
+                return True  # Git's answer: not main's commit, or a conflict.
+            raise RuntimeError("Could not read the pull request's history") from None
+    return True
 
 def design_deferred(n, head, p):
     """Coordinator 2026-12-21 (#541 drifted from #528's mockups): a PR whose plan maps approved mockups to screenshots
@@ -681,49 +712,135 @@ def design_deferred(n, head, p):
         print(f"::warning::Design fidelity check skipped on #{n}; requesting the critic now.")
         return False
 
-def review_gate(n, head, p):
-    """Build critic for managed and local idea PRs: request once, admit clean or fixed, hold must-fix for one round,
-    fail open (label) when the run gave no usable verdict, or 30 min after the request. Never blocks forever."""
+def before_tests(n, head, p, comments, core):
+    """A sensitive PR's second review runs before the iPhone tests, not after them (owner request 2026-12-25), when the
+    first was a must-fix, this version changed more than merging `main`, ci-core passed and no approved mockups wait for
+    this version's screenshots. Doubt → after green CI, like every later review."""
+    reviewed = review.second(comments, head)
+    try:
+        return bool(reviewed) and core() and not review.design_shots(repo, p.get("body")) and changed_since(
+            reviewed, head, lambda path: True)
+    except (*errors, subprocess.SubprocessError):
+        print(f"::warning::Second review of #{n} waits for green CI: could not check this version.")
+        return False
+
+def review_hold(n, head, why):
+    """A PR no review could clear: one note, and the park label frees its seat. Nothing lifts it (owner 2026-12-24: he
+    doesn't tap PRs); the way out is a new pull request."""
+    issue_write(f"repos/{repo}/issues/{n}/comments", "POST", {"body": (
+        f"Held: this pull request needs a clean factory review, and {why}. A new push doesn't lift this. Open a new, "
+        "smaller pull request or try a different approach, then close this one.\n\n"
+        f"<!-- factory-review-hold:v1:{head} -->")})
+    issue_write(f"repos/{repo}/issues/{n}/labels", "POST", {"labels[]": "factory:parked"})
+    return "review_hold"
+
+def last_review(n, head, files, comments, settled):
+    """Before a hold, one last verdict by another model family (coordinator 2026-12-24): it gets every earlier must-fix, the
+    author's replies and every sensitive file, and rules on each must-fix. A failed one is asked once more. Anything but
+    clean holds; so does any later push that needs a new verdict, seen while it runs or after, or a sensitive file even it
+    can't be shown."""
+    tries = review.strict_rounds(comments, last=True) or []
+    reviewed, outcome, _ = tries[-1] if tries else (None, None, None)
+    same = reviewed == head or tries and not changed_since(reviewed, head, lambda path: not review.plain_docs(path))
+    if same and outcome in ("pending", "clean"):
+        return "review_waiting" if outcome == "pending" else None
+    unseen = [path for path in review.diff_sections(files, **review.LAST_VIEW)[1] if review.sensitive(path)]
+    if not unseen and (not tries or len(tries) == 1 and same and outcome in review.UNUSABLE):
+        # Green CI first: a push that fixes it after this verdict would hold the PR (review of #705).
+        return "review_waiting" if settled() is None else ask_review(n, head, last=True)
+    shown = ", ".join(f"`{path}`" for path in unseen[:5] if review.PLAIN_PATH.fullmatch(path)) or "a sensitive file"
+    return review_hold(n, head, f"its diff is too large for a review to show {shown}" if unseen else
+                       "neither the factory review nor the last review by another model cleared this version")
+
+def ask_review(n, head, last=False):
+    try:
+        review.request(repo, n, head, issue_write, last)
+    except (*errors, KeyError):  # Marker written: it times out as a failed review. Not written: asked on the next pass.
+        print(f"::warning::Build critic request failed on #{n}; it counts as a failed review.")
+    return "review_waiting"
+
+def review_gate(n, head, p, settled=lambda: EPOCH, core=lambda: False):
+    """Critic for every PR people or Copilot open (owner 2026-12-24). Every failed review, a declined one too, is asked
+    once more, unchanged; one request at a time. Most PRs: admit clean, hold must-fix for one fix round, one re-review of
+    a changed clean PR, admit with a label after two failures. Sensitive PRs: only a clean verdict on this version admits,
+    see review.py; three verdicts without one, two failures in a row or a clean verdict that missed a sensitive file go to
+    the last review. Reviews after the first verdict and the last review wait for green CI, so
+    pushes that only fix CI spend none; before_tests is the one exception."""
     comments = api(f"issues/{n}/comments?per_page=100", pages=True)
-    status, since = review.state(comments)
-    if status == "fixed":
+    if any(review.bot(c) and review.HELD.search(c["body"]) for c in comments):
+        if "factory:parked" not in labels(p):  # The label write failed after the note.
+            issue_write(f"repos/{repo}/issues/{n}/labels", "POST", {"labels[]": "factory:parked"})
+        return "review_hold"
+    files = api(f"pulls/{n}/files?per_page=100", pages=True)
+    if not review.complete_files(files, p["changed_files"]):
+        if p["changed_files"] > ci_paths.PR_FILES_CAP:
+            return review_hold(n, head, f"GitHub lists only {ci_paths.PR_FILES_CAP} of its files")
+        return "review_waiting"  # A push between the two reads: the next pass sees one version.
+    if review.strict_rounds(comments, last=True):  # Once asked, only it decides, whatever a later push contains.
+        return last_review(n, head, files, comments, settled)
+    paths = ci_paths.names(files)
+    if not managed(p) and not review.LINKS.search(p.get("body") or "") and files and all(map(review.plain_docs, paths)):
         return None
-    if status == "clean":
-        reviewed, asked = review.reviewed_head(comments), review.requested(comments)
-        if reviewed == head or (head not in asked and (len(asked) > 1 or not changed_since(reviewed, head))):
+    strict = any(map(review.sensitive, paths))
+    recent = review.strict_rounds(comments)
+    if strict and recent is None:
+        issue_write(f"repos/{repo}/issues/{n}/comments", "POST", {"body": (
+            "This pull request touches sync, server, restore, consent, workflow or factory code. It merges only with a "
+            f"clean factory review of its final version, after at most {review.MAX_VERDICTS} reviews.\n\n{review.STRICT}")})
+        recent = []
+    asked = review.rounds(comments)
+    if any(r[1] == "pending" for r in asked):
+        return "review_waiting"  # Before a clean verdict is reused: the delivery check could ask for another one.
+    if not strict and recent is None and not any(review.bot(c) and c["body"] == review.BOUND for c in comments):
+        issue_write(f"repos/{repo}/issues/{n}/comments", "POST", {"body": review.BOUND})
+    counts = [lambda path: not review.plain_docs(path)] if strict else []
+    # A late answer counts for this head only: a review of a replaced head stops without one.
+    tries = [r for r in (recent if strict else asked) if r[1] != "late" or r[0] == head]
+    twice = len(tries) > 1 and all(r[1] in review.UNUSABLE for r in tries[-2:])
+    def tests_first():
+        return strict and review.verdicts(recent) and settled() is None and not before_tests(n, head, p, comments, core)
+    if tries and tries[-1][0] == head and tries[-1][1] in review.UNUSABLE and not twice:
+        # The one retry, before an older clean verdict is reused: the delivery check asked for this one.
+        if strict and review.spent(comments):
+            return last_review(n, head, files, comments, settled)
+        return "review_waiting" if tests_first() else ask_review(n, head)
+    if twice and tries[-1][0] == head:
+        return last_review(n, head, files, comments, settled) if strict else skip_critic(n, p)
+    given, heads = review.verdicts(asked), {r[0] for r in asked}
+    if strict:  # An older must-fix had its own rules and fix round; an older clean verdict still stands.
+        given = review.verdicts(recent) or [v for v in given[-1:] if v[1] == "clean"]
+    if not strict and any(review.is_owner(c.get("user") or {}) and review.FIX in c["body"] for c in comments):
+        return None
+    reviewed, last, answer = given[-1] if given else (None, None, None)
+    if last == "clean" and (reviewed == head or not changed_since(reviewed, head, *counts)):
+        missed = strict and any(map(review.sensitive, review.diff_sections(files)[1]))
+        return last_review(n, head, files, comments, settled) if missed else None
+    used = strict and review.spent(comments)
+    if last == "must-fix" and not used:
+        # Local PR: no Copilot round; the author's next head after the verdict is the fix. Copilot may answer without one,
+        # with evidence for a description it can't edit: the next review judges that (#684 waited for a push forever).
+        if (reviewed == head or managed(p) and not strict) and not (strict and managed(p) and review.answered(comments, answer)):
+            return "review_fix"
+        if not strict:
             return None
-        if head in asked:  # The one re-review: wait for its verdict; fail open like the first review.
-            fresh = datetime.now(timezone.utc) - asked[head] < review.WAIT
-            return "review_waiting" if fresh and not review.failed(comments, head) else None
-        if design_deferred(n, head, p):
-            return "review_waiting"
-        try:
-            review.request(repo, n, head, issue_write)
-        except errors:
-            print(f"::warning::Build critic re-review request failed on #{n}; admitting (fail open).")
-            return None
+    if used:
+        return last_review(n, head, files, comments, settled)
+    if twice:  # The second one on an older version: a push doesn't reset the count.
+        return last_review(n, head, files, comments, settled) if strict else skip_critic(n, p)
+    if not strict and last == "clean" and len(heads) > 1 and head not in heads:
+        return None  # One re-review per PR.
+    if head not in heads and design_deferred(n, head, p) or tests_first():
         return "review_waiting"
-    if status == "must_fix":
-        # Local idea PR: no Copilot round; the author's next head after the verdict is the one fix round.
-        if not managed(p) and review.reviewed_head(comments) not in (None, head):
-            return None
-        return "review_fix"
-    if status == "none":
-        if design_deferred(n, head, p):
-            return "review_waiting"
-        try:
-            review.request(repo, n, head, issue_write)
-        except errors:
-            print(f"::warning::Build critic request failed on #{n}; admitting without review (fail open).")
-            return None
-        return "review_waiting"
-    if status == "pending" and datetime.now(timezone.utc) - since < review.WAIT:
-        return "review_waiting"
+    return ask_review(n, head)
+
+def skip_critic(n, p):
+    """Two failed reviews: admit, but only once the label says so."""
     if review.SKIPPED not in labels(p):
         try:
             issue_write(f"repos/{repo}/issues/{n}/labels", "POST", {"labels[]": review.SKIPPED})
         except errors:
             print(f"::warning::Could not label #{n} {review.SKIPPED}.")
+            return "review_waiting"
     return None
 
 def link_screenshots(n, head):
@@ -867,8 +984,10 @@ def reconcile(n):
             else:
                 # Retro 2026-12-17: the build critic starts at the first finished head, beside CI, so its must-fix
                 # and any red CI share one Copilot round (repair). Reasons keep their order.
-                critic = managed(p) or verify(local_idea, p)
-                gate = verify(review_gate, n, head, p) if critic else None
+                critic = managed(p) or verify(local_idea, p)  # Closes a planned idea: delivery and full green too.
+                people = managed(p) or p["user"]["type"] == "User"  # Dependabot and model pins bring their own proof.
+                gate = verify(review_gate, n, head, p, lambda: verify(settled_at, head, rules, checks),
+                              lambda: core_passed(head, checks)) if people else None
                 partial, demotable, waiting = verify(delivery_gate, n, head, p, lambda: verify(
                     settled_at, head, rules, checks)) if critic and not gate else ([], [], 0)
                 if partial and managed(p) and not waiting:
@@ -951,7 +1070,7 @@ def public_reason(row, reason):
     codes = [f"{code}:{head}:{base}" for code in ("checks_failed", "checks_waiting", "session_waiting",
                                                   "review_waiting", "review_fix", "closing_mismatch",
                                                   "batch_incomplete", "partial_delivery", "design_open",
-                                                  "design_scope", "self_fix_scope")]
+                                                  "design_scope", "self_fix_scope", "review_hold")]
     return reason if reason in codes else "stale_revision"
 
 
@@ -974,7 +1093,7 @@ def settle(sleep=time.sleep, clock=time.monotonic):
             or c.get("issue_url") != f"https://api.github.com/repos/{repo}/issues/{int(issue['number'])}"):
         return
     start = clock()
-    while ci_paths.working(api(f"issues/{int(issue['number'])}/timeline?per_page=100", pages=True)):
+    while ci_flow.working(api(f"issues/{int(issue['number'])}/timeline?per_page=100", pages=True)):
         if clock() - start >= SETTLE:
             return
         sleep(SETTLE_POLL)
