@@ -667,6 +667,11 @@ completed, admission updates the branch once (`update-branch`, expected head) so
 `stop` judges finished CI runs, repair sees single jobs: while the head's run is open, repair asks only for a red
 ci-core and never parks (#684, #679 2026-12-25: parked before `stop` could diagnose or class the failure).
 
+Repair request and diagnosis round quote every failed test of both shards (annotations; no exit codes or sibling stops),
+and say whether CI stopped early. A shard with both a machine message and a real failure = red round.
+Stall on a list fast fail cut short (#679) → one restart per PR: `factory-full-list:v1` note, label off, admission updates
+the branch (as for shared failures), rounds, diagnoses and repair requests count from the note.
+
 Repair: second red CI round → `stop` dispatches gh-aw `factory-diagnose`
 (build critic model, no tools, threat detection; collect sends
 failed-job log errors, annotations, files they name first (runner path stripped,
@@ -676,8 +681,8 @@ fix sat in a code block and was deleted; `unknown` counts, it names what the age
 the failure artifact, #679) → repair links it in one owner `@copilot` round with the failed jobs and artifact; that
 head gets no generic nudge. Failed or malformed diagnosis, or none within 30 min → asked again, also when it already
 stalled the PR (label drops first, so conflict repair can run) or repair parked it before `stop` saw the red head (#684).
-Fix worked, another test red on the new head → its own diagnosis (both heads' failure annotations must name tests, none in common; max 3 per PR;
-#679). Same test red again or the third diagnosis failed →
+Fix worked, another test red on the new head → its own diagnosis (both heads' failure annotations must name tests, one of each earlier list now fixed; max 3 per PR;
+#679). Every named test still red or the third diagnosis failed →
 `factory:stalled` + PR notice, no @mention. Head whose failed checks are all Xcode compile failures (`** TEST BUILD
 FAILED **`; Copilot can't compile the app on Linux) = no red round, no stall; its first two nudges per PR spend no repair
 round (coordinator 2026-12-24: 4 of 6 red Mac runs on #679 and #684); still conflicting after 3 merge asks → one PR note. Not when every red run on that head (by run and attempt) started before its unedited repair park
@@ -893,9 +898,14 @@ Light and dark captures run by area (`AreaScreenshotTests.swift`). Seeded areas 
 Set simulator appearance before dark launches and restore light on exit, including failure.
 `ci-ios.sh extract` gathers each pass from its own result bundle: `QuickLog`, `QuickLogDark`,
 `QuickLogDarkAX`, `QuickLogContrast`.
-Fast fail (coordinator 2026-12-19, owner test-time plan step 1): `scripts/xcfail.py` runs every shard test call,
-stops (SIGINT; partial xcresult kept) at a test's last failed attempt (2 with PR retry, else 1) or once the sibling
-shard failed (`actions: read`), and annotates `Fast fail: <test>`; the run ends red at once for repair.
+Every shard test call runs through `scripts/xcfail.py`. Fast fail (coordinator 2026-12-19, owner test-time plan step 1)
+only until a PR's first red iOS round: stops (SIGINT; partial xcresult kept) at a test's last failed attempt (2 with PR
+retry, else 1) or once the sibling shard failed (`actions: read`), annotates `Fast fail: <test>`. Earlier red round = a
+failure artifact from another run of the branch (7 days). After it, and on main: every test and later test call runs,
+one `Tests failed: <all>` annotation, shard ends red; stops only at 5 failed tests per call (app crashing at launch).
+Lookup doubt → every test. Why (coordinator 2026-12-25, #679: four failures, one per 2–3 h round; Copilot can't run the
+app). 55 red rounds 12-20 to 12-25: fast fail saved ~2,640 Mac-min; ≤8 later rounds (680 Mac-min) failed on a test the
+round before never reached; first rounds saved 1,147 of it.
 Evidence (coordinator 2026-12-23: Copilot cannot run iOS; 6 of 21 named red rounds repeated the same test): each
 failing test also gets one annotation, file:line + last assertion (XCTest or Swift Testing, parameterized `with N
 arguments` too; #602). A multi-line thrown error keeps its first line plus `Subtree:` labels from its element dump, no
@@ -903,12 +913,12 @@ SpringBoard icons (#585: "Could not place small" named no cause; the widget's la
 `EvidenceTestCase`: on a failure it attaches the screenshot and UI tree (`ci-ios-failure`) and appends
 "Visible: <first 25 labels>" to the assertion; stalled accessibility (UI query timeout) → screenshot only.
 `ci-ios-test` runs CoreAppTests alone first, same build,
-boot and retry: a red unit pass, Swift Testing included, ends the shard in minutes (throughput review 2026-12-21 item 3;
+boot and retry: a red unit pass, Swift Testing included, ends a fast-fail shard in minutes (throughput review 2026-12-21 item 3;
 run 50705471833 printed one at 01:31, UI tests ran to 02:03). Drop the split if green overhead beats the catches.
 Touched first (coordinator 2026-12-23: red UI rounds failed ~38 min in): `paths` outputs `first`, the
 `QuickLogUITests/<Class>/<test>` ids whose bodies the PR patch touches (every test of an added file; widget tests
 excluded, warm-simulator rule; ≤15; doubt → none). Each shard runs the ones its light pass owns in one call
-(`QuickLogFirst.xcresult`, same retry and fast fail) right after the unit tests (test) or the faces (screens), then
+(`QuickLogFirst.xcresult`, same retry and stop rule) right after the unit tests (test) or the faces (screens), then
 the rest; extract merges that pass's pages into the QuickLog pass and still demands every page. All touched → one
 call as before. Dark tests keep their place.
 Owner drain 2026-12-19: a merge group also skips ci-ios when its PR head (second parent) passed its iOS round

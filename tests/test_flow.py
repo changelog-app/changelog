@@ -276,6 +276,7 @@ class CiHealthTests(unittest.TestCase):
                  2: flow.cause(["Fast fail: ci-ios-test failed first; this shard stopped."])}
         self.assertEqual([c for _, c in flow.red_causes(snap([], runs=runs, jobs=jobs, annotations=notes))],
                          ["Test failed"])
+        self.assertEqual(flow.cause(["Process completed with exit code 65.", "Tests failed: A.testB, A.testC."]), "Test failed")
 
 
 if __name__ == "__main__":

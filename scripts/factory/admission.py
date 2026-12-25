@@ -12,7 +12,7 @@ from urllib.parse import quote
 
 from scripts import ci_paths
 
-from . import design, guardrail_report, review, selffix
+from . import design, diagnose, guardrail_report, review, selffix
 from .owner_identity import is_owner
 from .watchdog import newest
 
@@ -113,23 +113,27 @@ SHARED = re.compile(r"<!-- factory-ci-shared:v1:([1-9]\d*):([a-f0-9]{40}):([1-9]
 def refresh_shared(n, head):
     """#552/#553 (coordinator 2026-12-23): `stop` held this head for `main`'s own failure (bot marker). Once that fix
     idea closed as completed, update the branch once (expected head guards a racing push), so CI tests the fixed main;
-    a re-run would reuse the old merge commit. Not completed, already done, or the update refused → nothing."""
+    a re-run would reuse the old merge commit. Not completed, already done, or the update refused → nothing. A PR restarted
+    for its full failure list (parking.resume_stalled) gets the same update."""
     comments = api(f"issues/{n}/comments?per_page=100", pages=True)
     def bot(c):
         return (c.get("user") or {}).get("id") == 41898282 and c.get("created_at") == c.get("updated_at")
     found = [m for c in comments if bot(c) and (m := SHARED.search(c["body"])) and int(m[1]) == n and m[2] == head]
     done = f"<!-- factory-ci-refreshed:v1:{n}:{head} -->"
-    if not found or any(bot(c) and c["body"].endswith(done) for c in comments):
+    restarted = diagnose.since_restart(comments)[0] == head
+    if not (found or restarted) or any(bot(c) and c["body"].endswith(done) for c in comments):
         return False
-    idea = api(f"issues/{int(found[-1][3])}")
-    if idea.get("state") != "closed" or idea.get("state_reason") != "completed":
-        return False
+    if not restarted:
+        idea = api(f"issues/{int(found[-1][3])}")
+        if idea.get("state") != "closed" or idea.get("state_reason") != "completed":
+            return False
     try:
         gh("api", "--method", "PUT", f"repos/{repo}/pulls/{n}/update-branch", "-f", f"expected_head_sha={head}")
     except RuntimeError:
         return False  # Conflict or moved head: conflict repair or the new head's CI takes over.
     issue_write(f"repos/{repo}/issues/{n}/comments", "POST", {"body": (
-        f"`main`'s fix (#{int(found[-1][3])}) merged, so the factory updated this branch; CI runs again.\n\n{done}")})
+        ("CI no longer stops at the first failure here" if restarted else f"`main`'s fix (#{int(found[-1][3])}) merged")
+        + f", so the factory updated this branch; CI runs again.\n\n{done}")})
     return True
 
 def closing_refs(n):

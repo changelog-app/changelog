@@ -194,7 +194,7 @@ jobs:
     # past that for PR rounds and the full suite: a timeout costs the full job plus a re-run.
     timeout-minutes: 120
     permissions:
-      # Fast fail (coordinator 2026-12-19): read the sibling shard's state.
+      # Fast fail (coordinator 2026-12-19): read the sibling shard's state and earlier rounds' failure artifacts.
       actions: read
       contents: read
     steps:
@@ -267,7 +267,7 @@ jobs:
     # passed once in 1511 s. Uploaded at 2h05m, cut at the old 125 in cleanup. 160 leaves 35 min past that for another retry.
     timeout-minutes: 160
     permissions:
-      # Fast fail (coordinator 2026-12-19): read the sibling shard's state.
+      # Fast fail (coordinator 2026-12-19): read the sibling shard's state and earlier rounds' failure artifacts.
       actions: read
       contents: read
     steps:

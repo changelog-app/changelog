@@ -76,6 +76,7 @@ class DiagnoseTests(unittest.TestCase):
         for comments, head, before, now, due in (([ask, told], new, first, second, True),
                                                  ([ask, told], new, first, first, False),
                                                  ([ask, told], new, first, first + second, False),
+                                                 ([ask, told], new, first + second, second, True),  # One of two fixed.
                                                  ([ask, told], HEAD, second, second, False),
                                                  ([ask, told], new, first, unnamed, False),
                                                  ([ask, told], new, unnamed, second, False),  # Might be the same one.
@@ -83,6 +84,14 @@ class DiagnoseTests(unittest.TestCase):
             with self.subTest(asked=len(comments) - 1, head=head[0], before=before, now=now), \
                     patch.object(d, "failures", side_effect=lambda _, sha: now if sha == new else before):
                 self.assertEqual(d.again(comments, REPO, head), due)
+
+    def test_limits_count_from_the_bots_restart_note(self):
+        ask, new = comment(d.REQUEST.format(HEAD)), "b" * 40
+        note = comment("Restarted.\n\n" + d.RESTART.format(HEAD))
+        self.assertEqual(d.since_restart([ask, ask, ask, note, ask]), (HEAD, [ask]))
+        for forged in (note | {"user": {"id": 5}}, note | {"updated_at": "edited"}, comment(note["body"] + " x")):
+            self.assertEqual(d.since_restart([ask, forged]), (None, [ask, forged]))
+        self.assertEqual(d.state(d.since_restart([ask, comment(TEXT), note])[1]), "none")
 
     def test_collect_binds_head_and_sends_errors_annotations_and_named_files(self):
         log = "\n".join([

@@ -187,8 +187,10 @@ def infra(request, run, log=None):
         if job["conclusion"] == "cancelled" and TIMEOUT in text and step == TESTS and log and passed(log(job["id"])):
             found.append(f"{job['name']} `{step}` cap after passing tests")
             continue
+        # A full list may hold both: one real failure makes it a red round.
+        named = [str(n.get("message") or "") for n in notes if n.get("annotation_level") == "failure" and n.get("title")]
         if job["conclusion"] == "cancelled" and TIMEOUT not in text or not (
-                step and SETUP.fullmatch(step) or HOST.search(text)):
+                step and SETUP.fullmatch(step) or all(map(HOST.search, named or [text]))):
             return None
         found.append(f"{job['name']} `{step or 'lost runner'}`")
     return ", ".join(found) or None
@@ -507,7 +509,9 @@ def reconcile_red(request, pr, repo, allowed, log=None):
     if not hold and head not in {sha for sha, _ in red}:
         return "running" if running else None
     path = f"issues/{n}/comments"
-    raw = list(pages(request, path))
+    left, raw = diagnose.since_restart(list(pages(request, path)))
+    if left == head:
+        return "running"  # Admission updates the branch; the new head's round brings the full list.
     # An attempt re-run as held never counts as a red round, even if its re-run is red.
     red -= {(m[2], m[3]) for c in raw if _owned(c) and (m := HELD.search(c["body"])) and m[1] == str(n)}
     if hold:

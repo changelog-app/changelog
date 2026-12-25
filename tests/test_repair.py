@@ -244,6 +244,34 @@ class RepairTests(unittest.TestCase):
         self.worker["repair"](live[0], REPO, [], 17, "synthetic")
         self.assertEqual(len(comments), 6)
 
+    def test_one_request_lists_every_failed_test_of_both_shards(self):
+        # Coordinator 2026-12-25: Copilot can't run the app; #679 got one failure per round.
+        def note(message, title=""):
+            return {"annotation_level": "failure", "path": "QuickLogUITests/A.swift", "start_line": 7, "title": title, "message": message}
+        names = [f"QuickLogScreenshotTests.test{c}" for c in "ABCDEF"]
+        notes = {5: [note("Process completed with exit code 65."), note(f"Tests failed: {', '.join(names[:4])}."),
+                     *[note(f"{n} is wrong", n) for n in names[:4]]],
+                 6: [note("Process completed with exit code 65."), *[note(f"{n} is wrong", n) for n in names[4:]]]}
+        failed = {"app": {"id": 15368}, "head_sha": HEAD, "status": "completed", "conclusion": "failure"}
+        self.worker.update(api=lambda path, **_: notes[int(path.split("/check-runs/")[1].split("/")[0])],
+                           api_pages=lambda _: [{"check_runs": [failed | {"id": 5, "name": "ci-ios-test"},
+                                                                failed | {"id": 6, "name": "ci-ios-screens"}]}])
+        text = self.worker["detail"](REPO, HEAD, None)
+        for n, job in zip(names, ["ci-ios-test"] * 4 + ["ci-ios-screens"] * 2):
+            self.assertIn(f"\n- {job} QuickLogUITests/A.swift:7: {n}: {n} is wrong", text)
+        self.assertNotIn("exit code", text)
+        self.assertTrue(text.endswith("These are all failed tests of these jobs. Fix them all in one push."), text)
+        notes[6] = [note("Fast fail: ci-ios-test failed first; this shard stopped.")]
+        self.assertTrue(self.worker["detail"](REPO, HEAD, None).endswith("CI stopped early, so later tests may fail too."))
+
+    def test_repair_requests_count_from_a_restart(self):
+        def ask(sha):
+            return {"user": OWNER, "created_at": "t", "updated_at": "t", "body": self.worker["message"](7, sha * 40, self.worker["CHECKS"])}
+        restart = {"user": {"id": 41898282}, "created_at": "t", "updated_at": "t",
+                   "body": "Restarted.\n\n<!-- factory-full-list:v1:" + "d" * 40 + " -->"}
+        self.assertEqual(self.worker["budget"]([ask("c"), ask("d"), restart, ask("e")], 7, HEAD, 17), {"e" * 40})
+        self.assertEqual(len(self.worker["budget"]([ask("c"), ask("d"), restart | {"user": {"id": 5}}], 7, HEAD, 17)), 2)
+
     def test_park_notice_names_no_owner_step_and_matches_auto_unpark(self):
         from scripts.factory import parking
         calls = []
@@ -1004,6 +1032,29 @@ class StopTests(unittest.TestCase):
                 out, _ = self.run_stop(lambda path, method, body: posts.append((path, body)))
                 self.assertEqual(out, f'checked=[[7,"{HEAD}","infra"]]\n')
                 self.assertEqual(posts[0][0], f"repos/{REPO}/actions/runs/5/rerun-failed-jobs")
+        # In a full list a real failure beside it makes the round Copilot's.
+        posts, self.notes = [], [{"annotation_level": "failure", "title": t, "message": m} for t, m in (
+            ("A.testA", message), ("A.testB", "XCTAssertTrue failed"))]
+        out, _ = self.run_stop(lambda path, method, body: posts.append((path, body)))
+        self.assertEqual((out, len(posts)), (f'checked=[[7,"{HEAD}"]]\n', 1))
+        self.assertIn("factory-ci-round:v1", posts[0][1]["body"])
+
+    def test_restarted_pr_waits_for_its_updated_branch_then_starts_over(self):
+        from scripts.factory import diagnose, guardrail_report
+        def bot(body, at="2026-12-25T04:58:00Z"):
+            return {"user": {"id": 41898282}, "body": body, "created_at": at, "updated_at": at}
+        spent = [bot(diagnose.REQUEST.format("c" * 40))] * 3 + [
+            bot(f"{guardrail_report.STALL}\n#7 stopped after two red CI rounds. Please review the failed checks."),
+            bot("Restarted.\n\n" + diagnose.RESTART.format(HEAD))]
+        old, new = self.RED, self.RED | {"id": 9, "head_sha": "e" * 40}
+        for head, runs, checked, asked in ((HEAD, [old], ["running"], False), ("e" * 40, [new, old], [], True)):
+            with self.subTest(head=head[0]):
+                self.existing, posts = spent, []
+                out, _ = self.run_stop(lambda path, method, body: posts.append(str(body)), runs=runs, head=head)
+                self.assertEqual(out, "checked=" + json.dumps([[7, head, *checked]], separators=(",", ":")) + "\n")
+                self.assertEqual(diagnose.REQUEST.format(head) in " ".join(posts), asked)  # Diagnosed with the full list.
+                self.assertNotIn("factory:stalled", str(posts))
+        self.existing = ()
 
     def test_second_red_round_requests_one_diagnosis_then_third_round_or_failure_stalls(self):
         # #291: Linux Copilot split QuickLogStore for SwiftLint, missed the explicit CoreAppTests list, stalled; ~8 hand

@@ -542,6 +542,7 @@ jobs:
           QUEUE = "failed merge-group checks"
           # Copilot can't compile the app on Linux: this many compile-failure nudges per PR spend no repair round.
           COMPILES = 2
+          NOISE = re.compile(r"Process completed with exit code|Fast fail: ci-ios-")
           COMPILE = "Xcode could not compile this head. Fix every compiler error in the job log and check each new call against its declaration."
           # Retro 2026-12-17: critic starts beside CI; one Copilot round carries its must-fix and this head's red CI.
           HOLD = timedelta(minutes=45)  # Longest wait for this head's ci-core before a must-fix round goes alone.
@@ -634,14 +635,24 @@ jobs:
               failed = sorted((r for r in runs if r["app"]["id"] == 15368 and r["name"] in REPAIRED
                                and r["status"] == "completed" and r["conclusion"] in FAILED), key=lambda r: r["name"])
               lines = [f"Failed: {', '.join(r['name'] for r in failed)}."] if failed else []
+              named = stopped = False
               for r in failed:
-                  for note in api(f"repos/{repo}/check-runs/{positive(r['id'])}/annotations?per_page=50"):
-                      if note.get("annotation_level") != "failure" or len(lines) > 5:
-                          continue
+                  notes = [n for n in api(f"repos/{repo}/check-runs/{positive(r['id'])}/annotations?per_page=50")
+                           if n.get("annotation_level") == "failure"]
+                  stopped |= any("; this shard stopped" in str(n.get("message") or "") for n in notes)
+                  # The exit code and the sibling's stop say nothing beside a real failure.
+                  for note in [n for n in notes if not NOISE.match(str(n.get("message") or ""))] or notes[-1:]:
+                      if len(lines) > 25:
+                          break
+                      test = re.sub(r"[^A-Za-z0-9._]", "", str(note.get("title") or ""))[:120]
+                      named |= bool(test)
                       path = re.sub(r"[^A-Za-z0-9/._-]", "", str(note.get("path") or ""))[:150]
                       # 700: the assertion plus the labels on screen (xcfail.py, EvidenceTestCase; coordinator 2026-12-23).
                       text = " ".join(re.sub(r"[@`<>]", " ", str(note.get("message") or "")).split())[:700]
-                      lines.append(f"- {r['name']} {path}:{int(note.get('start_line') or 0)}: {text}")
+                      lines.append(f"- {r['name']} {path}:{int(note.get('start_line') or 0)}: {test + ': ' if test else ''}{text}")
+              if named:
+                  lines.append("CI stopped early, so later tests may fail too." if stopped else
+                               "These are all failed tests of these jobs. Fix them all in one push.")
               # Failure screenshot and UI tree ride the shard's `ci-ios-failure` artifact.
               run_ids = {m[1] for r in failed if r["name"] in ("ci-ios-test", "ci-ios-screens") and (m := re.fullmatch(
                   rf"https://github\.com/{re.escape(repo)}/actions/runs/([1-9]\d*)/job/[1-9]\d*", str(r.get("details_url") or "")))}
@@ -652,11 +663,18 @@ jobs:
               return "\n\n" + "\n".join(lines) if lines else ""
 
 
+          def since_restart(comments):
+              """Repair requests count from the PR's restart with a full failure list (diagnose.since_restart), if any."""
+              marks = [i for i, c in enumerate(comments) if c["user"]["id"] == 41898282 and c["created_at"] == c["updated_at"]
+                       and re.search(r"<!-- factory-full-list:v1:[a-f0-9]{40} -->\Z", c["body"])]
+              return comments[marks[-1] + 1:] if marks else comments
+
+
           def budget(comments, n, head, owner):
               reasons = {PROBLEM, CHECKS, QUEUE}
               reasons.update(f"{QUEUE} ({names})" for names in ("ci-core", "ci-ios", "ci-core, ci-ios"))
               sent = set()
-              for comment in comments:
+              for comment in since_restart(comments):
                   if comment["user"]["id"] != owner or not is_owner(comment["user"]):
                       continue
                   text = comment["body"]
@@ -1004,7 +1022,7 @@ jobs:
                       or (live["number"], live["head"]["sha"], live["base"]["sha"], live["labels"])
                       != (n, head, base, pr["labels"])):
                   return
-              compiles = sum(c["user"]["id"] == owner and COMPILE in c["body"] for c in comments)
+              compiles = sum(c["user"]["id"] == owner and COMPILE in c["body"] for c in since_restart(comments))
               fresh = compiled and reason == CHECKS and compiles < COMPILES
               if reason == CONFLICT:
                   text = conflict_text(n, head, main)

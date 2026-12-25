@@ -446,6 +446,16 @@ class AdmissionTests(unittest.TestCase):
             self.assertIsNone(a.reconcile(7))  # Once per head.
         self.assertEqual(updates, [(f"repos/{self.repo}/pulls/7/update-branch", "-f", f"expected_head_sha={self.head}")])
         self.assertTrue(posted[0].endswith(f"<!-- factory-ci-refreshed:v1:7:{self.head} -->"))
+        # A PR restarted for its full failure list (#679) needs the same update: a re-run would reuse the old scripts.
+        updates.clear(), posted.clear()
+        self.comments = [{"user": bot, "created_at": "t", "updated_at": "t",
+                          "body": f"Restarted.\n\n<!-- factory-full-list:v1:{sha} -->"} for sha in ("e" * 40, self.head)]
+        with patch.object(a, "gh", fake_gh), patch.object(a, "issue_write", write):
+            for reason in (f"checks_waiting:{self.head}:{self.base}", None):
+                self.q["mergeQueueEntry"] = None
+                self.assertEqual(a.reconcile(7), reason)
+        self.assertEqual((len(updates), len(posted)), (1, 1))
+        self.assertTrue(posted[0].startswith("CI no longer stops at the first failure here, so"))
 
     def test_conflict_dequeue_without_merge_group_readmits_only_after_a_newer_push(self):
         self.q["timelineItems"]["nodes"] = [{"__typename": "RemovedFromMergeQueueEvent", "reason": "MERGE_CONFLICT",

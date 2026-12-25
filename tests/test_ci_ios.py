@@ -210,7 +210,7 @@ case " $* " in *QuickLogDark.xcresult*) [ -z "$DARK_FAILS" ] || exit 65 ;; esac
         self.assertEqual(full, [*light, "appearance dark", *self.dark_pass(common, shares("all")[0]), "appearance light"])
         image = phone("iPhone 17", 1)
         result, _, _, failed = self.run_build({"devices": {IOS + "27-10": [image]}}, capture=True, shard="test",
-                                              UNIT_FAILS="1")
+                                              UNIT_FAILS="1", FAST_FAIL="true")
         self.assertNotEqual(result.returncode, 0)
         self.assertEqual(failed[-len(unit) - 2:], ["appearance light", *unit, "appearance light"])
         result, _, _, failed = self.run_build({"devices": {IOS + "27-10": [image]}}, capture=True, shard="test",
@@ -218,6 +218,10 @@ case " $* " in *QuickLogDark.xcresult*) [ -z "$DARK_FAILS" ] || exit 65 ;; esac
         self.assertNotEqual(result.returncode, 0)
         self.assertEqual(failed[failed.index("appearance dark"):],
                          ["appearance dark", *self.dark_pass(common, "all"), "appearance light"])
+        # After a pull request's first red round: a red unit pass hides neither the UI tests nor the dark ones.
+        result, _, _, ran = self.run_build({"devices": {IOS + "27-10": [image]}}, capture=True, shard="test",
+                                           UNIT_FAILS="1", DARK_FAILS="1", FAST_FAIL="false")
+        self.assertEqual((result.returncode, ran), (65, failed))
 
     def test_pull_request_round_skips_the_tests_of_areas_its_paths_leave_out(self):
         # Owner test-time plan A (coordinator 2026-12-19): unit and app tests always; only changed areas capture.
