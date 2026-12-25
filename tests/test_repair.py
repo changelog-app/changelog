@@ -884,7 +884,8 @@ class StopTests(unittest.TestCase):
         # notes on retries 1, 4, 7, … keep the 4 h stall clock fresh.
         for attempt, started, reruns, notes in ((2, now - timedelta(minutes=3), 0, 0), (2, now - timedelta(minutes=6), 1, 0),
                                                 (3, now - timedelta(minutes=40), 1, 0), (4, now - timedelta(hours=2), 1, 1),
-                                                (9, now - timedelta(minutes=6), 1, 0), (40, now - timedelta(minutes=6), 1, 1)):
+                                                (9, now - timedelta(minutes=6), 1, 0), (40, now - timedelta(minutes=6), 1, 1),
+                                                (50, now - timedelta(minutes=6), 1, 0), (51, now - timedelta(minutes=6), 0, 0)):
             posts.clear()
             again = self.RED | {"run_attempt": attempt, "created_at": LONG_AGO, "run_started_at": started.strftime("%Y-%m-%dT%H:%M:%SZ")}
             self.run_stop(lambda path, method, body: posts.append((path, body)), runs=[again], jobs=self.STARVED)
@@ -997,6 +998,12 @@ class StopTests(unittest.TestCase):
         posts.clear()
         self.run_stop(lambda path, method, body: posts.append((path, body)), runs=[green], jobs=self.STARVED, main=[old])
         self.assertEqual([p[0] for p in posts], [f"repos/{REPO}/actions/runs/9/rerun-failed-jobs"])
+        # GitHub refuses a 51st re-run: never asked for, and the full suite behind it still gets its own.
+        suite = old | {"id": 10, "event": "workflow_dispatch", "display_title": "CI full suite"}
+        posts.clear()
+        self.run_stop(lambda path, method, body: posts.append((path, body)), runs=[green], jobs=self.STARVED,
+                      main=[old | {"run_attempt": 51}], full=[suite])
+        self.assertEqual([p[0] for p in posts], [f"repos/{REPO}/actions/runs/10/rerun-failed-jobs"])
 
     def test_starved_testflight_behind_quiet_pushes_reruns_until_a_later_upload_or_failure(self):
         # Coordinator 2026-12-24: run 51469384639 (aea92cb0, #605 + #602): testflight never got a runner. #642's

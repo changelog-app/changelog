@@ -20,9 +20,9 @@ STALLED = "factory:stalled"
 CONFLICT = re.compile(r"<!-- factory-watchdog:conflict:v1:([a-f0-9]{40}):[a-f0-9]{40} -->\Z")
 # Runner starvation (#241, #249, #253): "not acquired" costs no runner minutes and says nothing about the code, so
 # re-run every GAP until a job gets a runner (coordinator 2026-12-25: a 6 h limit left #719 for a hand re-run). A note
-# every NOTE_EVERY attempts keeps the 4 h stall clock fresh without a comment per retry. GitHub refuses a run's 51st
-# re-run: the notes end there and the stall note follows.
-NOTE_EVERY = 3
+# every NOTE_EVERY attempts keeps the 4 h stall clock fresh without a comment per retry. GitHub allows RERUNS per run:
+# the notes end there and the stall note follows.
+NOTE_EVERY, RERUNS = 3, 50
 # GitHub ends a job past `timeout-minutes` as `cancelled` with this annotation (#301, #296, #300 sat 1-3 h silent).
 TIMEOUT = "has exceeded the maximum execution time"
 GAP = timedelta(minutes=5)
@@ -269,8 +269,8 @@ def report_infra(request, n, head, why, run):
 
 
 def due(run, now):
-    """A starved attempt earns the next one GAP after it started."""
-    return run["run_attempt"] == 1 or now - _time(run["run_started_at"]) >= GAP
+    """A starved attempt earns the next one GAP after it started, as long as GitHub allows one."""
+    return run["run_attempt"] <= RERUNS and (run["run_attempt"] == 1 or now - _time(run["run_started_at"]) >= GAP)
 
 
 def noted(run):
