@@ -70,7 +70,7 @@ struct SupabaseSyncTransport: LiveSyncTransport {
     self.caregiverID = caregiverID
     self.client = client
     let check: @Sendable () throws -> Void = {
-      try Task.checkCancellation()
+      try Self.checkOpen { PhoneErase.blocked }
       guard let user = client.auth.currentUser else { throw SyncFailure.authentication }
       guard user.id == scope.accountID else { throw SyncFailure.unauthorized }
       guard
@@ -101,19 +101,30 @@ struct SupabaseSyncTransport: LiveSyncTransport {
   #if DEBUG
     init(
       scope: SyncScope, caregiverID: UUID, url: URL, network: URLSession,
-      device: @escaping @Sendable () -> UUID? = { nil }
+      device: @escaping @Sendable () -> UUID? = { nil },
+      erasing: @escaping @Sendable () -> Bool = { false }
     ) {
       self.scope = scope
       self.caregiverID = caregiverID
       client = nil
+      let check: @Sendable () throws -> Void = { try Self.checkOpen(erasing) }
       database = {
         PostgrestClient(
           url: url, headers: Self.headers(device()),
-          fetch: { try await Self.fetch($0, using: network) }, retryEnabled: false)
+          fetch: {
+            try check()
+            return try await Self.fetch($0, using: network)
+          }, retryEnabled: false)
       }
-      checkAccount = { try Task.checkCancellation() }
+      checkAccount = check
     }
   #endif
+
+  /// Before every request: an erase can start once a pass is past its membership check.
+  private static func checkOpen(_ erasing: () -> Bool) throws {
+    try Task.checkCancellation()
+    guard !erasing() else { throw CancellationError() }
+  }
 
   private static func fetch(_ request: URLRequest, using network: URLSession) async throws -> (
     Data, URLResponse

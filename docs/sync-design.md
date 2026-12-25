@@ -529,6 +529,16 @@ Keep the log and events until the owner deletes the log or their account
   sync status, not counted as waiting. Stopped: the whole session uploads. An undone stop
   stays local too; other devices keep the last finished version until the next stop.
   Deleting a reopened session still uploads.
+- When a save uploads: at once while the app is open. A save from the Quick log widget or Siri
+  holds iOS background time (`beginBackgroundTask`, doc) until its upload ends; a later Lock
+  Screen or Live Activity button inherits it by saving through `finishSave`. Leaving the open app
+  right after a save holds no time yet: that entry goes up as if offline. Save and confirmation never wait for the
+  network. Offline, out of time or suspended: the entry stays marked as not sent. It goes up when
+  the app opens, with the next save outside the app or on the next background push, whose wake
+  uploads as well as catches up. Best effort: with a quiet partner and nothing else logged, that
+  can take a while. iOS refusing the time doesn't stop the try. Same membership, consent and erase checks every time ([ADR
+  0017](decisions/0017-two-caregiver-sync-supabase.md#amendment-uploads-while-the-app-is-closed-2026-12-24)).
+  A phone that doesn't share asks for no time and sends nothing.
 - An entry uploads whole or not at all: one insert. Small entries share a request up to
   100 lines; a longer entry gets its own. Only the ID read-back is split (100 per URL).
 - Send `x-device-id`, this phone's registered device, with uploads and `put_summary` (§9.2).
@@ -933,6 +943,7 @@ channel. Delivery is checked on the owner's devices (§15).
 - Live Activity pushes: https://developer.apple.com/documentation/activitykit/starting-and-updating-live-activities-with-activitykit-push-notifications
 - Live Activity limits: https://developer.apple.com/documentation/activitykit/displaying-live-data-with-live-activities
 - Background pushes: https://developer.apple.com/documentation/usernotifications/pushing-background-updates-to-your-app
+- Background time: https://developer.apple.com/documentation/uikit/extending-your-app-s-background-execution-time
 - Widget budget and push: https://developer.apple.com/documentation/widgetkit/keeping-a-widget-up-to-date , https://developer.apple.com/documentation/widgetkit/updating-widgets-with-widgetkit-push-notifications
 - Sign in with Apple revoke: https://developer.apple.com/documentation/signinwithapplerestapi/revoke-tokens
 - App Review 4.5.4 and 5.1.1(v): https://developer.apple.com/app-store/review/guidelines/
