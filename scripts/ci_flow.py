@@ -158,7 +158,8 @@ def ended(number):
 
 def waited(number, head):
     """Seconds of GRACE already gone, or None: no review request comes before these tests. A sensitive PR's second review
-    also reaches a ready head nobody's Copilot session worked on, but never one whose approved mockups need these tests."""
+    is asked only once ci-core is green, so its GRACE starts here, for a ready head without a Copilot session too. Never
+    for a head whose approved mockups need these tests."""
     from scripts.factory import review
     since = ended(number)
     if not review.second(thread(number), head):
@@ -166,7 +167,7 @@ def waited(number, head):
     [pull, *_] = ci_paths.gh(f"pulls/{number}")
     if review.design_shots(os.environ["GH_REPO"], pull["body"]):
         return None
-    return 0 if since is None and not pull["draft"] else since
+    return None if since is None and pull["draft"] else 0
 
 
 def hold(number, head, sleep=time.sleep, clock=time.monotonic):

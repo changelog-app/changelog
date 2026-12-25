@@ -491,7 +491,8 @@ class DebounceTests(unittest.TestCase):
                               f"<!-- factory-review-result:v1:{len(texts)}:{len(texts) + (kind != 'failed')} -->"]
             return [{"id": i, "user": {"id": 41898282}, "body": text, "created_at": stamp(1), "updated_at": stamp(1)}
                     for i, text in enumerate(texts, 1)]
-        def run(comments, ended=None, draft=False, shots=(), working=False):
+        def run(comments, ended=None, draft=False, shots=(), working=False, asked=()):
+            """Seconds held. `asked`: the comments from 3 minutes into the hold on."""
             clock = [0.0]
             timeline = [{"event": f"copilot_work_{event}", "created_at": stamp(at), "performed_via_github_app": {"id": 1143301}}
                         for event, at in (("started", 9), ("finished", ended), ("started", 1))[:3 if working else 2]
@@ -500,7 +501,9 @@ class DebounceTests(unittest.TestCase):
                      "pulls/7": {"draft": draft, "body": "Fixes #9"}}
             def sleep(seconds):
                 clock[0] += seconds
-            with patch.object(ci_paths, "gh", lambda path: [pages[path]]), patch("builtins.print"), patch.dict(
+            def gh(path):
+                return [asked if asked and clock[0] >= 180 and path.startswith("issues/7/comments") else pages[path]]
+            with patch.object(ci_paths, "gh", gh), patch("builtins.print"), patch.dict(
                     os.environ, GH_REPO="o/r"), patch("scripts.factory.review.design_shots", side_effect=[shots]):
                 ci_flow.hold("7", head, sleep, lambda: clock[0])
             return clock[0]
@@ -522,9 +525,12 @@ class DebounceTests(unittest.TestCase):
         self.assertEqual(run(answered(second, 6), ended=2), 0)
         self.assertEqual(run(answered(second, 6), ended=2, working=True), ci_flow.HOLD_CAP)  # It may still push.
         self.assertEqual(run(answered(second, 3), ended=2), ci_flow.HOLD_CAP)  # That reply was for the first verdict.
-        # Not asked yet: 10 minutes from Copilot's session end, or from now on a ready head without one.
-        self.assertEqual(run(rows(first), ended=2), ci_flow.GRACE - 120)
-        self.assertEqual(run(rows(first)), ci_flow.GRACE)
+        # Not asked yet: 10 minutes from now. Admission asks only after ci-core, long after Copilot's session (#684 5935834:
+        # ended 02:09, green 02:18, next controller run 02:20).
+        self.assertEqual(run(rows(first), ended=11, asked=rows(first, head)), ci_flow.CRITIC_CAP)
+        for ended in (None, 2, 11):
+            self.assertEqual(run(rows(first), ended=ended), ci_flow.GRACE)
+        self.assertEqual(run(rows(first), ended=11, draft=True), ci_flow.GRACE)
         self.assertEqual(run(rows(first), draft=True), 0)
         for ended in (None, 2):  # Its review needs these screenshots.
             self.assertEqual(run(rows(first), ended=ended, shots=[("mockup.png", "today-light")]), 0)
