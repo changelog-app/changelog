@@ -81,6 +81,7 @@ private struct CareHomeFace: View {
 
   private var practice: some View {
     Text(content.modeLabel).font(.caption.weight(.semibold))
+      .widgetLayoutMark(.text, "mode")
       .padding(.horizontal, 6).frame(height: 18)
       .widgetLayoutMark(.container)
       .background(mode == .accented ? Color.primary.opacity(0.16) : palette.chipFill, in: Capsule())
@@ -94,6 +95,7 @@ private struct CareHomeFace: View {
       }
       Text(content.unavailable ? "Unavailable" : "No entries yet.")
         .font(.headline).privacySensitive()
+        .widgetLayoutMark(.text, content.unavailable ? "unavailable" : "empty")
       if !content.unavailable {
         Spacer(minLength: gap)
         chart
@@ -162,8 +164,9 @@ private struct CareHomeFace: View {
       }
       if showDetails, feedDetail != nil || diaperDetail != nil {
         HStack(spacing: 0) {
-          ForEach([feedDetail, diaperDetail], id: \.self) { detail in
+          ForEach(Array([feedDetail, diaperDetail].enumerated()), id: \.offset) { index, detail in
             Text(detail ?? " ").lineLimit(1).minimumScaleFactor(0.7)
+              .widgetLayoutMark(.text, index == 0 ? "feed detail" : "diaper detail")
               .padding(.leading, slot.inset).padding(.trailing, slot.trailing)
               .frame(minWidth: 0, maxWidth: .infinity, alignment: .leading)
           }
@@ -203,10 +206,13 @@ private struct CareHomeFace: View {
       now: now, family: family, palette: palette, marks: marks, running: start,
       side: timesOnly ? nil : snapshot?.runningFeedSide,
       estimate: timesOnly ? nil : snapshot?.visibleEstimate(now: now),
-      timesOnly: timesOnly, axisOnly: isEmpty, summary: lineSpeech(marks))
+      timesOnly: timesOnly, axisOnly: isEmpty, summary: lineSpeech(marks)
+    )
+    .widgetLayoutMark(.region, "day line")
     if large && !isEmpty {
       VStack(alignment: .leading, spacing: Grid.titleGap) {
         Text("Last 12 hours").font(.caption.weight(.semibold))
+          .widgetLayoutMark(.text, "day-line title")
           .foregroundStyle(palette.textSecondary)
           .accessibilityRepresentation { EmptyView() }
           .accessibilityHidden(true)
@@ -223,17 +229,19 @@ private struct CareHomeFace: View {
       if let start, !hidden {
         Image(systemName: "clock").widgetAccentedRenderingMode(.accentedDesaturated)
           .font(.system(size: 14)).accessibilityHidden(true)
-          .widgetLayoutMark(.obstacle)
+          .widgetLayoutMark(.obstacle, "start glyph")
         Text("Started \(start, format: clockFormat)")
+          .widgetLayoutMark(.text, "start time")
       } else if let estimate {
         Circle().strokeBorder(
           palette.dayLineEstimate,
           style: StrokeStyle(lineWidth: 1.5, dash: Pebble.WidgetDayLine.estimateDash)
         ).frame(width: 14, height: 14)
-          .widgetLayoutMark(.obstacle)
+          .widgetLayoutMark(.obstacle, "estimate glyph")
         let time = Text("around \(estimate, format: clockFormat)")
           .fontWeight(.semibold).foregroundStyle(palette.textPrimary)
         Text("Next feed estimate: \(time)")
+          .widgetLayoutMark(.text, "estimate time")
           .accessibilityLabel(estimateSpeech(estimate))
       }
     }

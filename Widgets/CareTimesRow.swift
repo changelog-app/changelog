@@ -15,14 +15,18 @@ struct CareTimesRow<Glyph: View, Value: View>: View {
 
   var body: some View {
     HStack(alignment: alignment, spacing: 0) {
-      half(value(.feed).padding(.leading, slot.inset).padding(.trailing, slot.trailing))
-      half(value(.diaper).padding(.leading, slot.inset).padding(.trailing, slot.trailing))
+      half(
+        value(.feed).widgetLayoutMark(.text, "feed time")
+          .padding(.leading, slot.inset).padding(.trailing, slot.trailing))
+      half(
+        value(.diaper).widgetLayoutMark(.text, "diaper time")
+          .padding(.leading, slot.inset).padding(.trailing, slot.trailing))
     }
     .frame(minHeight: minHeight)
     .overlay {
       HStack(spacing: 0) {
-        half(glyph(.feed).frame(width: slot.glyph).widgetLayoutMark(.obstacle))
-        half(glyph(.diaper).frame(width: slot.glyph).widgetLayoutMark(.obstacle))
+        half(glyph(.feed).frame(width: slot.glyph).widgetLayoutMark(.obstacle, "feed glyph"))
+        half(glyph(.diaper).frame(width: slot.glyph).widgetLayoutMark(.obstacle, "diaper glyph"))
       }
       .accessibilityHidden(true)
     }

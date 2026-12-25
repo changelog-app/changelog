@@ -23,10 +23,14 @@ struct CareWidgetLockScreen: View {
     Group {
       if content.isDemoSession {
         Text(content.modeLabel).font(.caption.weight(.bold))
+          .widgetLayoutMark(.text, "mode")
       } else if content.unavailable {
         VStack(alignment: .leading, spacing: 4) {
-          if content.practice { Text("Practice").font(.caption2) }
+          if content.practice {
+            Text("Practice").font(.caption2).widgetLayoutMark(.text, "mode")
+          }
           Text("Unavailable").font(.caption.weight(.bold))
+            .widgetLayoutMark(.text, "unavailable")
         }
       } else {
         VStack(spacing: 2) {
@@ -66,6 +70,7 @@ struct CareWidgetLockScreen: View {
     HStack(spacing: 6) {
       if content.practice {
         Text("Practice").font(.caption2.weight(.semibold))
+          .widgetLayoutMark(.text, "mode")
           .lineLimit(1)
           .padding(.horizontal, 6).padding(.vertical, 1)
           .widgetLayoutMark(.container)
@@ -74,7 +79,9 @@ struct CareWidgetLockScreen: View {
       CareLockDayLine(
         now: now, marks: marks, running: content.practice ? nil : running,
         estimate: content.practice ? nil : content.snapshot?.nextFeedAround,
-        axisOnly: content.practice, ticks: dynamicTypeSize < .xLarge)
+        axisOnly: content.practice, ticks: dynamicTypeSize < .xLarge
+      )
+      .widgetLayoutMark(.region, "day line")
     }
   }
 

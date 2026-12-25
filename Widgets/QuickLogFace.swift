@@ -37,7 +37,9 @@ struct QuickLogFace: View {
         if opensApp {
           HStack(spacing: gap) {
             if content.practice { practice }
-            if content.unavailable { Text("Unavailable").font(.caption) }
+            if content.unavailable {
+              Text("Unavailable").font(.caption).widgetLayoutMark(.text, "unavailable")
+            }
           }
           .padding(.bottom, Pebble.Widget.tight)
         }
@@ -64,6 +66,7 @@ struct QuickLogFace: View {
 
   private var practice: some View {
     Text(content.modeLabel).font(.caption.weight(.semibold))
+      .widgetLayoutMark(.text, "mode")
       .padding(.horizontal, 6).frame(height: 18)
       .widgetLayoutMark(.container)
       .background(mode == .accented ? Color.primary.opacity(0.16) : palette.chipFill, in: Capsule())
@@ -85,12 +88,14 @@ struct QuickLogFace: View {
           timesOnly: timesOnly, axisOnly: empty, summary: summary(marks), quickLog: true
         )
         .frame(minWidth: width / 2, maxWidth: width)
+        .widgetLayoutMark(.region, "day line")
       }
       Spacer(minLength: 0)
       if !hidden {
         Group {
           if content.unavailable {
             Text("Unavailable")
+              .widgetLayoutMark(.text, "unavailable")
           } else if nursing != nil || pumping != nil {
             HStack(spacing: gap) {
               if let nursing { timer(nursing, glyph: CareGlyph.nursing(side), name: "Nursing") }
@@ -99,12 +104,15 @@ struct QuickLogFace: View {
           } else if let last {
             HStack(spacing: 4) {
               Text("Last feed").foregroundStyle(palette.textSecondary)
+                .widgetLayoutMark(.text, "last feed label")
               Text(MinuteText.ago(last, now: now)).bold()
+                .widgetLayoutMark(.text, "last feed time")
             }
             .accessibilityElement(children: .ignore)
             .accessibilityLabel("Last feed, \(MinuteText.spoken(last, now: now))")
           } else {
             Text(empty ? "No entries yet." : "Last feed not logged")
+              .widgetLayoutMark(.text, empty ? "empty" : "missing feed")
           }
         }
         .font(.footnote.weight(.medium))
@@ -118,8 +126,9 @@ struct QuickLogFace: View {
   private func timer(_ start: Date, glyph: String, name: String) -> some View {
     HStack(spacing: 4) {
       CareGlyph(name: glyph, size: 14).foregroundStyle(palette.runBar)
-        .widgetLayoutMark(.obstacle)
+        .widgetLayoutMark(.obstacle, "\(name) timer glyph")
       Text(MinuteText.elapsed(start, now: now)).bold().foregroundStyle(palette.timer)
+        .widgetLayoutMark(.text, "\(name) timer")
     }
     .widgetAccentable()
     .accessibilityElement(children: .ignore)
@@ -234,16 +243,17 @@ extension QuickLogFace {
     let stop = start != nil
     let image = CareGlyph(name: glyph, size: small && !stop ? Style.smallGlyph : Style.mediumGlyph)
       .foregroundStyle(stop ? palette.stopLabel : palette.logButtonGlyph)
-      .widgetLayoutMark(.obstacle)
+      .widgetLayoutMark(.obstacle, "\(title) key glyph")
     return Group {
       if small {
         VStack(spacing: stop ? 0 : Pebble.Widget.tight) {
           image
           if let start {
-            Text("Stop")
+            Text("Stop").widgetLayoutMark(.text, "\(title) key label")
             Text(MinuteText.elapsed(start, now: now))
+              .widgetLayoutMark(.text, "\(title) key timer")
           } else {
-            Text(title)
+            Text(title).widgetLayoutMark(.text, "\(title) key label")
           }
         }
         .font(.caption.weight(.semibold))
@@ -251,7 +261,7 @@ extension QuickLogFace {
       } else {
         HStack(spacing: gap) {
           image
-          Text(title)
+          Text(title).widgetLayoutMark(.text, "\(title) key label")
         }
         .font(.subheadline.weight(.semibold))
         .frame(height: Style.mediumHeight)

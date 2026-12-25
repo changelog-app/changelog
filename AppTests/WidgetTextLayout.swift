@@ -11,16 +11,17 @@ enum WidgetTextLayout {
 
     func check(
       _ view: some View, size: CGSize, minimum: Int, typeSize: DynamicTypeSize, context: String,
-      expectsGlyph: Bool = false, expectsPlotLabels: Bool = false
+      expectsGlyph: Bool = false, expectsPlotLabels: Bool = false, elements: Set<String> = []
     ) throws {
       let reading = try WidgetTextLayout.read(
         view.environment(\.locale, Locale(identifier: locale))
           .environment(\.timeZone, .gmt)
           .environment(\.legibilityWeight, weight)
           .dynamicTypeSize(typeSize), size: size, checksGlyphInk: expectsGlyph)
-      let violations = reading.violations(
-        in: size, minimumTexts: minimum, expectsGlyph: expectsGlyph,
-        expectsPlotLabels: expectsPlotLabels)
+      let violations =
+        reading.violations(
+          in: size, minimumTexts: minimum, expectsGlyph: expectsGlyph,
+          expectsPlotLabels: expectsPlotLabels) + reading.missingElements(elements)
       let evidence = "\(context), \(size), \(locale), \(weight), \(typeSize)"
       #expect(violations.isEmpty, "\(evidence): \(violations.joined(separator: "; "))")
     }
@@ -84,8 +85,8 @@ enum WidgetTextLayout {
 
     private func markViolations(in content: CGRect) -> [String] {
       var failures: [String] = []
-      let shapes = marks.filter { $0.kind != .plot }
-      for mark in marks {
+      let shapes = marks.filter { $0.kind == .obstacle || $0.kind == .container }
+      for mark in marks where mark.kind != .text {
         if mark.bounds.isEmpty || !content.contains(mark.bounds) {
           failures.append("\(mark.kind) at \(mark.bounds) invalid in \(content)")
         }
@@ -122,6 +123,7 @@ enum WidgetTextLayout {
     let bounds: CGRect
     var textOrigins: [CGPoint] = []
     var container: Namespace.ID?
+    var element: String?
   }
 
   private final class Probe {
@@ -234,7 +236,8 @@ extension WidgetTextLayout {
     probe.marks = marks.map { mark in
       Mark(
         kind: mark.kind, bounds: geometry[mark.bounds],
-        textOrigins: mark.textOrigins.map { geometry[$0] }, container: mark.container)
+        textOrigins: mark.textOrigins.map { geometry[$0] }, container: mark.container,
+        element: mark.element)
     }
     return Color.clear
   }

@@ -40,9 +40,12 @@ struct WidgetFaceLayoutTests {
               (family == .systemMedium || family == .systemLarge)
               && !fixture.content.isDemoSession && !fixture.content.unavailable
             for typeSize in textSizes {
+              let elements = careElements(
+                fixture.content, family: family, standby: standby,
+                roomy: typeSize == .large && proposal.size.height >= 132)
               try options.check(
                 face, size: proposal.size, minimum: fixture.minimum, typeSize: typeSize,
-                context: context, expectsPlotLabels: hasPlot)
+                context: context, expectsPlotLabels: hasPlot, elements: elements)
             }
           }
         }
@@ -53,26 +56,131 @@ struct WidgetFaceLayoutTests {
   @Test(arguments: ["en_US", "en_GB"], [LegibilityWeight.regular, .bold])
   func quickLog(locale: String, weight: LegibilityWeight) throws {
     let options = WidgetTextLayout.Configuration(locale: locale, weight: weight)
-    let tiles: [QuickLogWidgetLayout.Slot] = [
-      .action(.bottle), .action(.nursing), .action(.pump), .action(.wet), .action(.dirty),
+    let tiles: [QuickLogWidgetLayout.Tile] = [
+      .bottle, .nursing, .pump, .wet, .dirty,
     ]
     for family: WidgetFamily in [.systemSmall, .systemMedium] {
       for proposal in try sizes(family) {
         for fixture in states() {
           for count in 1...(family == .systemSmall ? 4 : 5) {
-            let slots = Array(tiles.prefix(count)) + Array(repeating: .off, count: 5 - count)
+            let selected = Array(tiles.prefix(count))
+            let slots =
+              selected.map(QuickLogWidgetLayout.Slot.action)
+              + Array(repeating: .off, count: 5 - count)
             let face = QuickLogFace(
               content: fixture.content, now: now, family: family, palette: .light,
               preferences: LogButtonPreferences(), slots: slots)
             let context = "Quick log \(family) \(proposal.screen) \(fixture.name), \(count) keys"
             for typeSize in textSizes {
               try options.check(
-                face, size: proposal.size, minimum: count, typeSize: typeSize, context: context)
+                face, size: proposal.size, minimum: count, typeSize: typeSize, context: context,
+                elements: quickLogElements(
+                  fixture.content, small: family == .systemSmall, selected: selected))
             }
           }
         }
       }
     }
+  }
+
+  @Test func detectsMissingNamedTextWithSameLineCount() throws {
+    let size = CGSize(width: 200, height: 70)
+    let required: Set<String> = ["feed time", "estimate time"]
+    for (role, missing) in [("estimate time", false), ("diaper time", true)] {
+      let reading = try WidgetTextLayout.read(
+        VStack {
+          Text("14h 20m").widgetLayoutMark(.text, "feed time")
+          Text("12:58 AM").widgetLayoutMark(.text, role)
+        }, size: size)
+      #expect(reading.violations(in: size, minimumTexts: 2).isEmpty)
+      #expect(
+        reading.missingElements(required) == (missing ? ["Missing element: estimate time"] : []))
+    }
+  }
+
+}
+
+extension WidgetFaceLayoutTests {
+  private func careElements(
+    _ content: CareWidgetContent, family: WidgetFamily, standby: Bool, roomy: Bool
+  ) -> Set<String> {
+    var expected: Set<String> = content.practice ? ["mode"] : []
+    if content.isDemoSession { return expected }
+    if content.unavailable { return expected.union(["unavailable"]) }
+    expected.insert("day line")
+    let snapshot = content.snapshot
+    let nursing = snapshot?.runningFeedStart != nil
+    let feed = nursing || snapshot?.lastFeedStart != nil
+    let diaper = snapshot?.lastDiaper != nil
+    if family != .accessoryRectangular && !feed && !diaper {
+      return expected.union(["empty"])
+    }
+    expected.formUnion(["feed time", "diaper time", "feed glyph", "diaper glyph"])
+    let large = family == .systemLarge
+    if large { expected.insert("day-line title") }
+    // The design may drop secondary rows under height pressure.
+    if roomy && (large || family == .systemMedium) {
+      if nursing {
+        expected.formUnion(["start glyph", "start time"])
+      } else if !standby && !content.practice && snapshot?.nextFeedAround != nil {
+        expected.formUnion(["estimate glyph", "estimate time"])
+      }
+      if large && !standby && !content.practice {
+        if nursing ? snapshot?.runningFeedSide != nil : snapshot?.lastFeed != nil {
+          expected.insert("feed detail")
+        }
+        if snapshot?.lastDiaperKind != nil { expected.insert("diaper detail") }
+        if snapshot?.today(on: now) != nil {
+          for glyph in ["glyph-nurse", "glyph-bottle", "glyph-wet", "glyph-dirty"] {
+            expected.formUnion([
+              "\(glyph) total glyph", "\(glyph) total number", "\(glyph) total unit",
+            ])
+          }
+        }
+      }
+    }
+    return expected
+  }
+
+  private func quickLogElements(
+    _ content: CareWidgetContent, small: Bool, selected: [QuickLogWidgetLayout.Tile]
+  ) -> Set<String> {
+    let snapshot = content.snapshot
+    let nursing = snapshot?.runningFeedStart != nil
+    let pumping = snapshot?.runningPumpStart != nil
+    var expected: Set<String> = []
+    if !small || content.quickLogOverride != nil {
+      if content.practice { expected.insert("mode") }
+      if content.unavailable { expected.insert("unavailable") }
+    }
+    if !small {
+      if !content.practice { expected.insert("day line") }
+      if nursing { expected.formUnion(["Nursing timer", "Nursing timer glyph"]) }
+      if pumping { expected.formUnion(["Pumping timer", "Pumping timer glyph"]) }
+      if !content.unavailable && !nursing && !pumping {
+        if snapshot?.lastFeedStart != nil {
+          expected.formUnion(["last feed label", "last feed time"])
+        } else {
+          expected.insert(snapshot?.lastDiaper == nil ? "empty" : "missing feed")
+        }
+      }
+    }
+    var keys = Set(selected)
+    if nursing { keys.insert(.nursing) }
+    if pumping { keys.insert(.pump) }
+    for key in keys {
+      let title =
+        switch key {
+        case .nursing where nursing: "Stop nursing"
+        case .pump where pumping: "Stop pumping"
+        default: key.rawValue.capitalized
+        }
+      expected.formUnion(["\(title) key glyph", "\(title) key label"])
+      if small && ((key == .nursing && nursing) || (key == .pump && pumping)) {
+        expected.insert("\(title) key timer")
+      }
+    }
+    return expected
   }
 
   private func sizes(_ family: WidgetFamily) throws -> [Proposal] {
@@ -134,5 +242,20 @@ struct WidgetFaceLayoutTests {
       WidgetSnapshot(
         summary: Summary(events: events), generatedAt: now, intervalMinutes: interval,
         volumeUnit: unit, practice: practice))
+  }
+}
+
+extension WidgetTextLayout.Reading {
+  func missingElements(_ expected: Set<String>) -> [String] {
+    let origins = lines.compactMap(\.origin)
+    let present = Set(
+      marks.compactMap { mark -> String? in
+        guard !mark.bounds.isEmpty else { return nil }
+        if mark.kind == .text && !mark.textOrigins.contains(where: origins.contains) {
+          return nil
+        }
+        return mark.element
+      })
+    return expected.subtracting(present).sorted().map { "Missing element: \($0)" }
   }
 }

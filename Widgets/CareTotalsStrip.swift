@@ -42,10 +42,13 @@ struct CareTotalsStrip: View {
 
   private func counter(_ glyph: String, _ number: String, _ caption: String) -> some View {
     HStack(spacing: Grid.counter.gap) {
-      CareChip(glyph: glyph, size: Grid.counter.chip, palette: palette).widgetLayoutMark(.obstacle)
+      CareChip(glyph: glyph, size: Grid.counter.chip, palette: palette)
+        .widgetLayoutMark(.obstacle, "\(glyph) total glyph")
       VStack(alignment: .leading, spacing: 0) {
         Text(number).font(.system(size: counterSize, weight: .bold, design: .rounded))
+          .widgetLayoutMark(.text, "\(glyph) total number")
         Text(caption).font(.caption2.weight(.medium)).foregroundStyle(palette.textSecondary)
+          .widgetLayoutMark(.text, "\(glyph) total unit")
       }
       .lineLimit(1).minimumScaleFactor(0.6)
     }.frame(maxWidth: .infinity, alignment: .leading)
