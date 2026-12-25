@@ -104,7 +104,7 @@ extension QuickLogSyncTests {
 
     #expect(result == .saved)
     let expected = original + [start, stop]
-    #expect(snapshot?.events == expected)
+    #expect(snapshot?.history.events == expected)
     #expect(snapshot?.summary.openNursing == nil)
     #expect(try await session.journal.load() == expected)
   }
