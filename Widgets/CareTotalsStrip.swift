@@ -34,7 +34,7 @@ struct CareTotalsStrip: View {
         .padding(.trailing, -margins.trailing)
     }
     .accessibilityElement(children: .ignore)
-    .accessibilityLabel(speech)
+    .accessibilityLabel(hidden ? "" : speech)
     .accessibilitySortPriority(-1)
     .accessibilityHidden(hidden)
   }

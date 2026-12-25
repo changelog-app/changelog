@@ -295,7 +295,9 @@ extension CareHomeFace {
     return parts.joined(separator: " ") + (active ? " elapsed" : " ago")
   }
 
+  /// Empty while iOS hides details: a hidden element's label stays readable in the accessibility tree.
   private var feedSpeech: String {
+    if hidden { return "" }
     if let start {
       let name = timesOnly ? "Feed" : "Nursing"
       let side = feedDetail.map { ", \($0.lowercased())" } ?? ""
@@ -313,6 +315,7 @@ extension CareHomeFace {
   }
 
   private var diaperSpeech: String {
+    if hidden { return "" }
     let kind = diaperDetail.map { ", \($0.lowercased())" } ?? ""
     return "Last diaper\(kind), \(diaper.map { elapsed($0) } ?? "not logged")."
   }
