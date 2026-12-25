@@ -336,6 +336,65 @@ class RepairTests(unittest.TestCase):
             comments[:] = [verdict | forged]
             self.assertIsNone(self.worker["review_fix"](comments, REPO, 7, HEAD, 17))
 
+    def test_conflicting_pr_gets_its_review_fix_and_the_merge_in_one_request(self):
+        # #585: a merge-only push cost an iPhone round and left the review's finding in place.
+        from scripts.factory import flow_fetch, guardrail_report, parking, review
+        main, moved, old = "e" * 40, "f" * 40, "c" * 40
+        url = f"https://github.com/{REPO}/pull/7#issuecomment-55"
+        def row(body, user=17):
+            return {"id": 55, "user": {"id": user, "login": "lead"}, "created_at": LONG_AGO, "updated_at": LONG_AGO, "body": body,
+                    "html_url": url}
+        verdict = row(f"Factory review (v1) {HEAD}\n\nVerdict: must-fix\n\nMust-fix:\n- x\n", 41898282)
+        fix = f"@copilot Fix the must-fix items in the factory review: {url}\n\n<!-- factory-review-fix:v1:{HEAD} -->"
+        merge = self.worker["conflict_text"]
+        both = merge(7, HEAD, main, fix)
+        def wake(rows, mains=(main,), pulls=(PR,), queue="clear", pr=PR):
+            """Posts of one wake; `mains`, `pulls` and lists of comments are successive reads, the last one repeats."""
+            rows = [list(r) for r in rows] if isinstance(rows[0], list) else [list(rows)]
+            posts, mains, pulls = [], list(mains), list(pulls)
+            def api(path, **_):
+                if path.endswith("/commits/main"):
+                    return {"sha": mains.pop(0) if len(mains) > 1 else mains[0]}
+                if "/timeline?" in path:
+                    return []
+                reads = rows if "/comments?" in path else pulls
+                return reads.pop(0) if len(reads) > 1 else reads[0]
+            def post(path, token, body):
+                posts.append(body)
+                return row(body)
+            self.worker.update(api=api, credential=post, queue=lambda *_: queue, api_pages=lambda _: [{"check_runs": []}])
+            self.worker["repair"](pr, REPO, [], 17, "synthetic")
+            return posts
+        self.assertEqual(wake([verdict]), [both])
+        self.assertTrue(both.startswith(fix + "\n\nDo this in the same push: `main` moved to "))
+        self.assertEqual(both.count("@copilot"), 1)
+        # Every reader sees both receipts, so neither request goes out again.
+        self.assertEqual(self.worker["conflicts"]([row(both)], 7, 17), {(HEAD, main)})
+        self.assertEqual(parking.CONFLICT_NUDGE.search(both).groups(), (HEAD, main))
+        self.assertEqual(guardrail_report.CONFLICT.search(both)[1], HEAD)
+        self.assertTrue(flow_fetch.AUTOMATION.search(both))
+        self.assertIn(review.FIX + HEAD, both)
+        self.assertEqual(wake([verdict, row(both)]), [])
+        self.assertEqual(self.worker["conflicts"]([row("x" + both), row(both.replace(HEAD, old, 1))], 7, 17), set())
+        # Only one of the two is allowed: that one goes alone, as before.
+        self.assertEqual(wake([verdict, row(merge(7, old, main))]), [fix])
+        self.assertEqual(wake([verdict, *(row(merge(7, HEAD, c * 40)) for c in "123")]), [fix])
+        self.assertEqual(wake([verdict], queue="wait"), [fix])
+        self.assertEqual(wake([verdict, row(fix)]), [merge(7, HEAD, main)])
+        clean = PR | {"mergeable_state": "clean"}
+        self.assertEqual(wake([verdict], pulls=[clean], pr=clean), [fix])
+        # Head, main or the conflict changed before the post: nothing now, the next wake decides again.
+        pushed = PR | {"head": PR["head"] | {"sha": old}}
+        for mains in ([main, moved], [main, main, moved]):
+            self.assertEqual(wake([verdict], mains=mains), [])
+        for last in (pushed, clean, PR | {"labels": [{"name": "factory:halt"}]}):
+            for before in range(1, 4):
+                self.assertEqual(wake([verdict], pulls=[PR] * before + [last]), [])
+        for first in (pushed, PR | {"labels": [{"name": "factory:halt"}]}):
+            self.assertEqual(wake([verdict], pulls=[first]), [])  # Not even the review round alone.
+        newer = verdict | {"id": 56, "html_url": url.replace("55", "56")}
+        self.assertEqual(wake([[verdict], [verdict], [verdict], [verdict, newer]]), [])  # Another verdict replaced this one.
+
     def test_sensitive_pr_gets_a_round_per_must_fix_head_until_its_three_verdicts_are_spent(self):
         from scripts.factory import review
         ids = iter(range(100, 900))
