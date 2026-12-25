@@ -36,6 +36,9 @@ comment or annotation text. Two consumers:
   Failure keeps last page, shows one reason. Reads GitHub only, logs no token.
   Accepted: other accounts on the same Mac can open the address.
 
+Shipped = idea closed completed + merged PR that closes it or says `Part of`
+it (owner 2026-12-25: demoted closing lines hid shipped ideas).
+
 Manual recovery is counted as incidents from evidence, not raw actions under
 a shared login (`flow.Incidents`). Change markers:
 `.github/factory/changes.json`; factory changes that may move flow metrics

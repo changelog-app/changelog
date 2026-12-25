@@ -23,7 +23,8 @@ THEME = {
 # Warm mid-tones that read on both backgrounds.
 SEGMENT_COLORS = {"Merge queue": "#6E5A8A", "Owner wait": "#A0526D", "Design": "#E0A04A", "Fix rounds": "#9A4C1C",
                   "Copilot coding": "#5B7C8D", "CI running": "#3F6E5A", "Mac wait": "#7A4A1E", "Gate wait": "#9DB4A0",
-                  "Seat wait": "#D9B26A", "Planning": "#B8A58A", "TestFlight": "#7A8B5A", "Other": "#D8CBB6"}
+                  "Seat wait": "#D9B26A", "Blocked": "#8F8574", "On hold": "#A08FA8", "Planning": "#B8A58A",
+                  "TestFlight": "#7A8B5A", "Other": "#D8CBB6"}
 CLASS_COLORS = {"recovery": "#9A4C1C", "unknown": "#B8A58A", "owner": "#5B7C8D", "relay": "#6E5A8A",
                 "delivery": "#7A8B5A", "automation": "rgba(136,115,88,0.35)"}
 CAUSE_ORDER = ("Off-factory fix", "Stall or hold", "Hands-on commits", "Red CI or stuck Copilot", "CI re-run",
