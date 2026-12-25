@@ -79,10 +79,12 @@ and both budgets are read again before the post. Only one allowed → that one
 alone, as before. Unrelated red
 runs do not veto repair; never rerun failed jobs. Exception (coordinator relay
 2026-12-15, #241): PR CI jobs cancelled before any runner picked them up are
-not a red round; `stop` re-runs failed jobs every 5 min for 6 h per run, then
-posts one notice on the PR (main runs: #84 bot log; Actions token; coordinator 2026-12-16: was
-3×, 30 min apart, but "not acquired" costs no runner minutes, and a spent cap
-left #341 silent). None on a conflicting PR or a hand-parked one: green can't
+not a red round; `stop` re-runs failed jobs every 5 min until they get a runner,
+the head changes or the PR closes or is halted (Actions token). Decided by factory
+2026-12-25 (coordinator relay): no limit of our own, because "not acquired"
+costs no runner minutes and says nothing about the code; 3× left #341 silent,
+6 h left #719 for a hand re-run. GitHub allows 50 re-runs per run. A job that
+got a runner and died is not this case. None on a conflicting PR or a hand-parked one: green can't
 merge or unpark it (coordinator 2026-12-24, #651, #598). Optional `ci-ios-timer` alone unacquired: no re-run, not red
 (coordinator 2026-12-22, xcode-27 shortage). A real timer red (ran, failed) is a red round like a shard's: repair,
 diagnosis, admission hold (coordinator 2026-12-23, #598). Same for the newest `main` push CI run
@@ -144,7 +146,7 @@ serializes runs. Verified plan, incomplete publish → controller finishes it
 (input marker, decision label, `plan:posted`).
 
 Recovery limits, not a promise a retry runs. Controller automates only
-missing-plan retries, 6 h of runner-starved CI re-runs and one held
+missing-plan retries, runner-starved CI re-runs (no limit) and one held
 (infra or flake) re-run per head; a merge group that failed only outside
 its tests re-queues once per head; a head failing only `main`'s tracked
 failure waits, then gets one branch update when that fix merges

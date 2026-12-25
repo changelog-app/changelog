@@ -656,7 +656,7 @@ auto-merge or dequeue: `factory:halt`, `factory:parked`, `needs:decision`,
 prose "blockers close: #292" closed #292); factory-only PR closes nothing.
 Failed queue check → PR note; head stays out. Merge group removed
 only because required jobs never got a runner (cancelled, no runner, no
-steps; #209, #249) → re-enqueue every 5 min for 6 h per head (PR marker), then one PR notice and hold; repair never nudges Copilot for it. Removed for
+steps; #209, #249) → re-enqueue every 5 min until it gets one (PR marker; no limit, coordinator 2026-12-25); repair never nudges Copilot for it. Removed for
 `checks_timed_out` (owner 2026-12-18, #385: a Mac wait outran the queue's 60-min check timeout; group went green
 after, PR sat 4 h, went DIRTY) → re-enqueue once per head (PR marker); again → hold
 `queue_timed_out`. Removed for `failed_checks` whose merge-group CI run failed only outside its tests
@@ -716,8 +716,9 @@ ask on its source item). ci-core test `test_target_sources`: a `Stem+Part.swift`
 `Stem.swift` listed explicitly in a `project.yml` target must be listed too
 (#291). Run red only
 from failed or timed-out jobs; jobs cancelled before any runner = automatic
-re-runs every 5 min for 6 h per run (Actions token; PR note on retries 1, 4, 7, …; main runs: bot-log note),
-then one notice (PR, or bot log for main); never a round or stall (coordinator 2026-12-16: was 3×). None on a
+re-runs every 5 min until they get one, the head changes or the PR closes or is halted (Actions token; PR note on
+retries 1, 4, 7, …; main runs: bot-log note); never a round or stall (coordinator 2026-12-25, #719: was 6 h per run).
+GitHub allows 50 re-runs per run; then none is asked for, notes stop, the 4 h stall note follows. None on a
 conflicting PR (needs a new head) or a hand-parked one (green can't unpark it) (coordinator 2026-12-24, #651, #598). Same for the newest `main` push CI run, also when
 only a release job (`testflight`, `qa-tour`, `build`) starved beside a real
 failure (coordinator 2026-12-16: TestFlight sat behind a red qa-tour), and for the newest older push whose release
@@ -731,7 +732,7 @@ names failed jobs + first 5 failure annotations (≤700 chars each) + the run ho
 `ci-ios-failure`; round 2 adds "The previous attempt did not fix this failure.";
 never during an active session; then PR parked, slot freed;
 green + CLEAN new head (or DIRTY, conflict budget left) unparks itself next wake (a parked head pushed after the park
-still gets runner-starved jobs re-run, same gap and window, never a round; #605 2026-12-23); green = REST `clean`,
+still gets runner-starved jobs re-run, same gap, never a round; #605 2026-12-23); green = REST `clean`,
 or not dirty + `mergeable` + required CI passed (#296: green draft read not `clean` 11:35-11:44Z). Conflict: own budget, one nudge
 per new `main` SHA, 3 per head (#328: 3 resolved, then silent), never parks. No other
 reruns, stuck-session restarts or date-based resumes; investigate manually.
