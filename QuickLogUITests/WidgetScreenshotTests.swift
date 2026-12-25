@@ -277,10 +277,8 @@ extension WidgetScreenshotTests {
     XCUIDevice.shared.press(.home)
     try showHomeWidgetPage(widgetPage, on: springboard)
     let practice = section("Practice", on: springboard)
-    _ = practice.waitForExistence(timeout: 60)
-    try requireVisible(
-      practice, "Practice label after mode switch", on: springboard,
-      family: "large", wait: false)
+    try requireWidgetUpdate(
+      practice, "Practice label after mode switch", on: springboard, family: "large")
     try requireVisible(
       section("No entries yet.", on: springboard), "empty practice widget",
       on: springboard, family: "large")
@@ -323,9 +321,7 @@ extension WidgetScreenshotTests {
     let running = around == nil
     let feed = section(running ? "Nursing, left" : "Last feed, bottle", on: springboard)
     let diaper = section("Last diaper, wet", on: springboard)
-    // WidgetKit can coalesce reloads after the journal save.
-    _ = feed.waitForExistence(timeout: 60)
-    try requireVisible(feed, "current feed", on: springboard, family: size.rawValue, wait: false)
+    try requireWidgetUpdate(feed, "current feed", on: springboard, family: size.rawValue)
     try requireVisible(diaper, "current diaper", on: springboard, family: size.rawValue)
     let widgets = springboard.icons.matching(
       NSPredicate(format: "identifier == %@ AND value == %@", "Changelog", "Widget"))

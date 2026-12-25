@@ -201,7 +201,7 @@ extension XCTestCase {
       XCUIDevice.shared.appearance = mode == "light" ? .light : .dark
       settle()
       let feed = section("Last feed, bottle, 4.06 fluid ounces", on: springboard)
-      try requireVisible(feed, "updated bottle unit", on: springboard, family: "small")
+      try requireWidgetUpdate(feed, "updated bottle unit", on: springboard, family: "small")
       let shot = XCTAttachment(screenshot: XCUIScreen.main.screenshot())
       shot.name = "widget-home-small-volume-\(mode)"
       shot.lifetime = .keepAlways
@@ -314,6 +314,16 @@ extension XCTestCase {
     let element = label(name, on: springboard)
     try requireVisible(element, name, on: springboard, family: family)
     element.tap()
+  }
+
+  // WidgetKit can coalesce reloads after saves, preference changes and mode switches.
+  func requireWidgetUpdate(
+    _ element: XCUIElement, _ step: String, on springboard: XCUIApplication, family: String
+  ) throws {
+    guard element.waitForExistence(timeout: 60), element.isHittable else {
+      throw HomeWidgetFailure(
+        description: "Widget did not update \(family): \(step)\n\(springboard.debugDescription)")
+    }
   }
 
   func requireVisible(
