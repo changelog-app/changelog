@@ -131,8 +131,8 @@ extension ShippedFlowsTests {
     tour.launch(mode, journal: journal, hour: "12", extra: options)
     if mode == "light" {
       tour.step("radial-nursing-undo", flow: "radial") {
-        try dragRadial("logNursing", in: tour, fromLeft: 16, radius: 120)
-        let start = try XCTUnwrap(Calendar.current.date(from: DateComponents(hour: 11, minute: 30)))
+        try dragRadial("logNursing", in: tour, radius: 120)
+        let start = try XCTUnwrap(Calendar.current.date(from: DateComponents(hour: 11, minute: 45)))
         let time = start.formatted(.dateTime.hour().minute().locale(Locale(identifier: "en_US")))
         try requireRadialBanner("Feed started", detail: "Both sides, at \(time)", in: tour)
         try tour.press(app.buttons["bannerUndo"])
@@ -143,14 +143,14 @@ extension ShippedFlowsTests {
       }
     }
     tour.step("radial-nursing-start", flow: "radial") {
-      // Cross Both, then select its rightmost time wedge (30 minutes).
-      try dragRadial("logNursing", in: tour, fromLeft: 16, radius: 120)
+      // Cross Both, then select its middle time wedge (15 minutes).
+      try dragRadial("logNursing", in: tour, radius: 120)
       try requireRadialBanner("Feed started", detail: "Both", in: tour)
       try tour.require(app.buttons["stopNursing"])
     }
     tour.step("radial-nursing-stop", flow: "radial") {
-      // A 15-minute backdate ends the 11:30 start after 59 seconds.
-      tour.launch(mode, journal: journal, extra: options + ["-qaNow", "2026-12-15T11:45:59"])
+      // A 15-minute backdate ends the 11:45 start after 59 seconds.
+      tour.launch(mode, journal: journal, extra: options + ["-qaNow", "2026-12-15T12:00:59"])
       try dragRadial("stopNursing", in: tour, radius: 16)
       try tour.require(app.buttons["stopNursing"])
       try dragRadial("stopNursing", in: tour)

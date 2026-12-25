@@ -54,12 +54,15 @@ extension QuickLogScreenshotTests {
   private func exerciseRadialNursing(_ palette: Palette) throws {
     let app = try launchRadialFixture(palette, clock: true)
     let banner = app.staticTexts["radialSavedBanner"]
-    dragRadial(app.buttons["logNursing"], in: app, radius: 120, degrees: 16)
+    dragRadial(app.buttons["logNursing"], in: app, radius: 120)
     waitForLabel(banner, "Feed started", in: app)
+    let start = app.staticTexts.matching(
+      NSPredicate(format: "label BEGINSWITH %@", "Both sides, at 11:45"))
+    XCTAssertTrue(start.firstMatch.exists, "Expected a 15-minute backdated start")
     let stop = app.buttons["stopNursing"]
     dragRadial(stop, in: app, radius: 16)
     XCTAssertTrue(stop.exists, "Releasing inside the hub must not activate Stop")
-    dragRadial(stop, in: app, radius: 66)
+    dragRadial(stop, in: app, radius: 66, degrees: -40)
     let receipt = app.staticTexts.matching(identifier: "radialSavedBanner")
       .matching(NSPredicate(format: "label == %@", "Feed saved")).firstMatch
     XCTAssertTrue(
@@ -70,7 +73,7 @@ extension QuickLogScreenshotTests {
     XCTAssertTrue(rows.firstMatch.waitForExistence(timeout: Self.busyTimeout))
     let label = rows.firstMatch.label
     XCTAssertTrue(
-      label.hasPrefix("Nursing, both, 15 min"), "Expected a backdated stop, got \(label)")
+      label.hasPrefix("Nursing, both, 10 min"), "Expected a backdated stop, got \(label)")
     XCTAssertEqual(rows.count, 1)
   }
 
