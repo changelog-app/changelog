@@ -52,9 +52,8 @@ extension QuickLogScreenshotTests {
       "-nextFeedEstimateMode", automatic ? "automatic" : "fixed",
     ]
     if state != "long" {
-      arguments += [
-        "-nextFeedIntervalMinutes", state == "off" ? "0" : (state == "fixed" ? "150" : "180"),
-      ]
+      let interval = state == "off" ? "0" : (["fixed", "sparse"].contains(state) ? "150" : "180")
+      arguments += ["-nextFeedIntervalMinutes", interval]
     }
     if state == "midnight" {
       arguments += ["-UIPreferredContentSizeCategoryName", UIContentSizeCategory.large.rawValue]
