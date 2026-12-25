@@ -41,6 +41,7 @@ TRIGGERS = (
     "Config/", "project.yml", "Package.resolved", ".github/workflows/ci.yml", "scripts/ci_paths.py",
     "scripts/install-xcodegen.sh", "scripts/build-unsigned-device.sh", "scripts/ci-ios.sh", "scripts/require-xcode.sh",
     "scripts/app-group.sh", "scripts/screenshot-sets/", "scripts/capture-feed-timer.sh", "scripts/ocr-lines.swift",
+    "docs/design/pebble-tokens.json",  # CoreAppTests reads the widget sizes.
 )
 # What the shipped build compiles, bundles or signs: target sources, Info.plist, entitlements, privacy manifests, assets,
 # xcconfig, Core, pinned packages, project generation and the archive script. May grow, never shrink.
@@ -48,7 +49,7 @@ APP = ("App/", "Widgets/", "Shared/", "Packages/", "Config/", "project.yml", "Pa
        "scripts/install-xcodegen.sh", "scripts/testflight-upload.sh")
 PR_FILES_CAP, COMPARE_CAP = 3000, 300
 # Paths no light/dark screen area renders: unit tests run on every round; widget code has its own shard.
-NO_AREA = ("AppTests/", "Packages/Core/Tests/", "QATour/", "Widgets/",
+NO_AREA = ("AppTests/", "Packages/Core/Tests/", "QATour/", "Widgets/", "docs/design/pebble-tokens.json",
            "App/QALockWidgetFaces.swift", "App/QACareTimesBoard.swift", "QuickLogUITests/WidgetScreenshotTests.swift",
            "QuickLogUITests/CareTimesEvidence.swift",
            "QuickLogUITests/HomeWidgetEvidence.swift", "QuickLogUITests/WidgetScreenshotTests+QuickLog.swift")

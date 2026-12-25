@@ -348,6 +348,9 @@ extract() {
         ] + [
           ("light", "dark") | "widget-home-small-volume-\(.)"
         ] + ["widget-face-medium-dense-light", "widget-face-large-dense-dark", "widget-face-small-redacted-light"] + [
+          ("light", "dark") as $mode
+          | ("face-large", "quick-log-small", "quick-log-medium") | "widget-\(.)-redacted-\($mode)"
+        ] + [
           ("idle", "running", "practice") as $state | ("light", "dark") | "widget-face-lock-\($state)-\(.)"
         ] + [
           ("small", "medium") as $size | ("idle", "running", "both", "two", "four") as $state
@@ -357,7 +360,7 @@ extract() {
         ] | sort))
       | .[] | [.name, .file] | @tsv
     ' "$source/manifest.json")"; then
-      echo "::error::Widget evidence blocked: need 14 Home Screen, 12 fixed-clock, 2 dense, 7 privacy, 20 Quick log faces and 4 Quick log boards."
+      echo "::error::Widget evidence blocked: need 14 Home Screen, 12 fixed-clock, 2 dense, 13 privacy, 20 Quick log faces and 4 Quick log boards."
       exit 1
     fi
     copy "$source" "$shots"
@@ -365,19 +368,21 @@ extract() {
     if ! shots="$(jq -er '
       [.[] | select(.testIdentifier | endswith("WidgetScreenshotTests/testLockWidgetFaces()"))
        | .attachments[]
-       | (.suggestedHumanReadableName | capture("^(?<name>widget-face-lock-(gallery|placed|rows)-(light|dark|ax5)|widget-care-times-(short|long)-(light|dark))(?:_[^/]+\\.png|\\.png)?$")) as $shot
+       | (.suggestedHumanReadableName | capture("^(?<name>widget-face-lock-(gallery|placed|rows)-(light|dark|ax5)|widget-(face-small-xxl|care-times)-(short|long)-(light|dark))(?:_[^/]+\\.png|\\.png)?$")) as $shot
        | $shot + {file: .exportedFileName}]
       | sort_by(.name)
       | select(map(.name) == ([
           "widget-face-lock-gallery-light", "widget-face-lock-gallery-dark",
           "widget-face-lock-rows-light", "widget-face-lock-rows-dark",
           "widget-face-lock-placed-light", "widget-face-lock-placed-dark", "widget-face-lock-placed-ax5"
+        ] + [
+          ("short", "long") as $length | ("light", "dark") | "widget-face-small-xxl-\($length)-\(.)"
         ]
           + [("short", "long") as $state | ("light", "dark") | "widget-care-times-\($state)-\(.)"]
           | sort))
       | .[] | [.name, .file] | @tsv
     ' "$source/manifest.json")"; then
-      echo "::error::Widget evidence blocked: need seven Lock Screen composition PNGs and four Care times boards."
+      echo "::error::Widget evidence blocked: need 7 Lock Screen composition PNGs, 4 Care times boards and 4 Small xxLarge PNGs."
       exit 1
     fi
     copy "$source" "$shots"

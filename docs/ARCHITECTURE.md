@@ -270,16 +270,21 @@ light and large dark. These `widget-face-*` images supplement SpringBoard eviden
 Under privacy redaction, check `widget-face-lock-{idle,running,practice}-{light,dark}.png`
 for readable times on synthetic wallpapers. Check feeds above the axis, diapers below,
 and Practice instead of marks. On device, check vibrant contrast on both wallpapers
-and one VoiceOver stop. At xxLarge, ticks can drop; both glyphs stay.
+and one VoiceOver stop. At xxLarge, ticks can drop; both glyphs stay below the chart.
 The same artifact includes `widget-care-times-{short,long}-{light,dark}.png`.
-Each synthetic board follows its mockup: three sections, top-row crops. Fit probes read
-each half with Vision at 124-220 pt, 147 pt included: no ellipsis, `12h` keeps full speech,
-and `just now`/`Not logged` wrap in Small's half at xxLarge.
-Check `widget-face-small-redacted-light.png`
-for hidden Home Screen care data.
+Each synthetic board shows three sections with times-row crops. Fit probes read
+each half with Vision at 124–220 pt, including 147 pt. No ellipsis; `12h` keeps full speech.
+`just now` and `Not logged` wrap in Small's half at xxLarge.
+Check `widget-face-small-redacted-light.png`, `widget-face-large-redacted-{light,dark}.png`
+and `widget-quick-log-{small,medium}-redacted-{light,dark}.png` for hidden Home Screen care data.
+`CareWidgetRedactionTests` renders each Home and StandBy face redacted, idle and running: pixels must match (#626).
+It also checks the redacted Quick log keeps the chosen idle keys in order whatever runs, a chosen timer key keeps its own
+timer's intent (an omitted timer stops in the app; owner decision on #626) and timer keys speak only their kind.
+`testLockWidgetFaces` also checks Large keeps its totals strip at the xxLarge cap.
 Quick log uses one `AppIntentConfiguration`, with four slots on small and five on medium.
 Keep the existing widget kind. WidgetKit stores slots per widget. Core resolves them against
-the current Today settings and keeps running timers reachable. The snapshot format is unchanged.
+the current Today settings and keeps running timers reachable, except while iOS hides details (above).
+The snapshot format is unchanged.
 Quick log adds 20 fixed-clock captures:
 `widget-quick-log-{small,medium}-{idle,running,both,two,four}-{light,dark}.png`.
 SpringBoard evidence pairs both native editors in `widget-quick-log-edit-{light,dark}.png`
