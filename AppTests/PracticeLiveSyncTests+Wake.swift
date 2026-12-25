@@ -77,6 +77,13 @@
         try await phone.open()
         try await wait { phone.live.diagnostics?.lastSync != nil && server.callbacks != nil }
         #expect(phone.store.aggregateSyncStatus == .synced)
+        // A partner's entry just came down, the Timeline hasn't read it yet. It isn't waiting.
+        server.rows = [try row()]
+        try await SyncSession.live(
+          journal: phone.store.journal, transport: server, scope: member.scope,
+          caregiverID: member.join
+        ).synchronize(only: [])
+        #expect(phone.store.events.isEmpty)
         var online: CheckedContinuation<Void, Never>?
         server.beforeMembership = {
           guard online == nil else { return }
@@ -243,6 +250,29 @@
         server.beforeUpload = { throw SyncFailure.offline }
         _ = try await phone.save(.dirty, in: directory)
         #expect(phone.store.events.count == 2 && phone.store.newerEntries == .count(1))
+        await phone.live.stop()
+      }
+    }
+
+    @Test func wakeSendsNothingWhenTheJournalCannotBePrepared() async throws {
+      try await withSharedPhone { member, directory, server in
+        let phone = try launch(member, in: directory, server: server)
+        let event = CareEvent(kind: .diaper(.wet), by: member.join)
+        try await phone.store.journal.append(event)
+        phone.live.prepareJournal = { journal in
+          #expect(journal === phone.store.journal)
+          throw JournalError.verificationFailed
+        }
+        #expect(try await phone.live.wake(flow: phone.flow) == .failed)
+        #expect(server.pages == 0 && server.uploads.isEmpty)
+        #expect(try await notSent(phone, member, server) == [event.id])
+        // Sharing ends while it prepares.
+        phone.live.prepareJournal = { _ in phone.flow.eligibleMembership = nil }
+        #expect(try await phone.live.wake(flow: phone.flow) == .noData)
+        #expect(server.pages == 0 && server.uploads.isEmpty)
+        phone.live.prepareJournal = { _ in }
+        try await phone.wake()
+        #expect(server.uploads == [event.id])
         await phone.live.stop()
       }
     }

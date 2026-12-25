@@ -24,6 +24,9 @@ final class PracticeLiveSync {
   @ObservationIgnored private var wake: AsyncStream<Void>.Continuation?
   @ObservationIgnored var uploadTime: UploadTime.Request = { _ in {} }
   @ObservationIgnored var erasing: @MainActor () -> Bool = { PhoneErase.blocked }
+  @ObservationIgnored var prepareJournal: @MainActor (Journal) async throws -> Void = {
+    try await CareJournal.prepareForEdits($0)
+  }
   private let makeTransport: (SyncScope, UUID) -> (any PracticeListeningTransport)?
   @ObservationIgnored private var transport: (any PracticeListeningTransport)?
   private var connectionError: SyncFailure?
@@ -345,7 +348,7 @@ extension PracticeLiveSync {
       guard !erasing(), let member = flow.liveMembership,
         let session = try await connect(flow, member)
       else { return .noData }
-      if !member.practice { try await CareJournal.prepareForEdits(session.journal) }
+      if !member.practice { try await prepareJournal(session.journal) }
       let before = try await session.liveEvents()
       guard current(session), !Task.isCancelled else { return .noData }
       // From disk: a silent launch never opened the store. A save still running isn't verified yet.

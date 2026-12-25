@@ -145,12 +145,7 @@ struct ShortcutEnvironment {
     else { return }
     let history = try await withJournal(access) { try? $0.loadWithNewerEntries() }
     if let history, flow.liveMembership == member {
-      let previous = Set(store.events.map(\.id))
-      store.project(history)
-      // An open Timeline shows it as waiting now, not once the network answers.
-      if store.syncState != nil {
-        store.verifiedForSync.formUnion(store.verifiedLiveIDs.subtracting(previous))
-      }
+      store.showSaved(history, author: member.join)
     }
     uploading = true
     time.run {

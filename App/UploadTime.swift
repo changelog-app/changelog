@@ -1,3 +1,4 @@
+import Core
 import UIKit
 
 /// Time from iOS to finish an upload after the intent that saved the entry returns.
@@ -60,5 +61,17 @@ extension PracticeLiveSync {
   func uploadOffScreen() {
     guard let flow else { return }
     UploadTime(uploadTime).run { _ = await self.fetch(flow: flow) }
+  }
+}
+
+extension QuickLogStore {
+  /// An open Timeline shows a shortcut's entry as waiting now, not once the network answers.
+  func showSaved(_ history: JournalRead, author: UUID) {
+    let known = Set(events.map(\.id))
+    project(history)
+    guard syncState != nil else { return }
+    // A partner's entry can land on disk between two reads. It isn't waiting.
+    let own = history.events.filter { $0.by == author && !known.contains($0.id) }
+    verifiedForSync.formUnion(verifiedLiveIDs(in: own))
   }
 }
