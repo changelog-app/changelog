@@ -34,6 +34,11 @@
     /// The sync server stays down until someone taps Retry.
     static var outage = defaults.bool(forKey: "qaSyncOutage")
 
+    static var syncFailure: SyncFailure? {
+      guard outage else { return nil }
+      return defaults.bool(forKey: "qaSyncOffline") ? .offline : .unavailable
+    }
+
     static var fakeScanner: Bool { QAHooks.enabled && scenario?.joining == true }
     static var camera: String? { fakeScanner ? defaults.string(forKey: "qaCamera") : nil }
     static var pollForRemoval: Bool { fakeScanner && defaults.bool(forKey: "qaMemberRemoved") }
@@ -347,7 +352,8 @@
       else { return nil }
       let diagnostics = fixture.diagnostics(lastSync: now.addingTimeInterval(-86_400))
       return SharingStatus(
-        phase: .active, roster: sharingRoster, diagnostics: diagnostics, now: now)
+        phase: .active, roster: sharingRoster, diagnostics: diagnostics,
+        passFailure: fixture == .offline ? .offline : nil, now: now)
     }
   }
 #endif

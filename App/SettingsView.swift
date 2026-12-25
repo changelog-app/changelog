@@ -226,8 +226,6 @@ extension SettingsView {
           .accessibilityIdentifier("versionFooter")
         infoRow("Account", symbol: "person.crop.circle", value: accountStatus)
           .accessibilityIdentifier("diagnosticsAccount")
-        infoRow("Sync", symbol: "arrow.triangle.2.circlepath", value: sharingStatus.aboutHealth)
-          .accessibilityIdentifier("diagnosticsSync")
         if let date = lastBackupSharedAt {
           infoRow(
             "Last backup", symbol: "clock",

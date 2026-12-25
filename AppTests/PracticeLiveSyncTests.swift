@@ -238,6 +238,7 @@ import Testing
     var pages = 0
     var after: SyncCursor?
     var pageFailure: SyncFailure?
+    var listenFailure: SyncFailure?
 
     var status = Result<MembershipStatus, SyncFailure>.success(.active)
     var beforeMembership: (() async -> Void)?
@@ -257,6 +258,7 @@ import Testing
       onSubscribed: @escaping @Sendable (SyncScope) async throws -> Void,
       onInsert: @escaping @Sendable (SyncScope) async throws -> Void
     ) async throws {
+      if let listenFailure { throw listenFailure }
       callbacks = Callbacks(subscribed: onSubscribed, insert: onInsert)
       let idle = AsyncStream<Void> { _ in }
       for await _ in idle {}

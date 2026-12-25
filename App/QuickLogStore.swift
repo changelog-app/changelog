@@ -17,6 +17,7 @@ final class QuickLogStore {
   var syncState: SyncStateSnapshot?
   var catchUpFailed = false
   var verifiedForSync: Set<UUID> = []
+  var recentSyncSaves: [UUID: Date] = [:]
   @ObservationIgnored var syncTask: Task<Void, Never>?
   private(set) var timeline = Timeline(events: [])
   var pendingRemovals: [UUID: TimelineEntry] = [:]
@@ -208,8 +209,7 @@ final class QuickLogStore {
     if events.contains(event) {
       show(.alreadySaved, id: id)
       if syncEnabled {
-        verifiedForSync.insert(id)
-        if let pairedStop { verifiedForSync.insert(pairedStop.id) }
+        recordSyncSave(id, paired: pairedStop?.id)
         queueSync()
       }
     } else if resultID == id || banner == .unreadable {
@@ -259,6 +259,7 @@ extension QuickLogStore {
       failures.removeAll()
       syncState = nil
       verifiedForSync.removeAll()
+      recentSyncSaves.removeAll()
       catchUpFailed = false
       removedEntry = nil
       confirmedPumpStop = nil
@@ -340,8 +341,7 @@ extension QuickLogStore {
 
   func confirm(_ event: CareEvent) {
     if syncEnabled {
-      verifiedForSync.insert(event.id)
-      if let stop = pastFeedStops[event.id] { verifiedForSync.insert(stop.id) }
+      recordSyncSave(event.id, paired: pastFeedStops[event.id]?.id)
     }
     updateUndo(for: event)
     confirmedRadial = pendingRadialMinutes[event.id].map { (event.id, $0) }

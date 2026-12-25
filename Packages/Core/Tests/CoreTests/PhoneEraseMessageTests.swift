@@ -12,10 +12,8 @@ struct PhoneEraseMessageTests {
   func uncertainRemovalNamesTheLogAndWhoLosesSync(practice: Bool) {
     let removal = PhoneRemoval.unconfirmed
     let log = practice ? "practice log" : "shared log"
-    let warning = """
-      Erased from this iPhone. Couldn't confirm it was removed from the \(log), \
-      so a feed timer may still appear here.
-      """
+    let warning =
+      "Erased from this iPhone. Couldn't confirm this iPhone was removed from the \(log)."
     let partner = removal.message(isOwner: false, practice: practice)
     #expect(
       partner == """

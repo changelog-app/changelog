@@ -11,40 +11,47 @@ Entries stay local until someone creates or joins a log on that device
 |---|---|
 | S1 A | Same status atop Caregivers and in Settings. People and actions in grouped trays below. |
 | S2 A | Superseded by [#525](https://github.com/changelog-app/changelog/issues/525): no Practice journal. Switch reads “Sync with caregivers”. |
-| S3 A | Today unchanged. No sharing badge or failure shortcut. |
+| S3 A | [#690](https://github.com/changelog-app/changelog/issues/690) supersedes the no-shortcut rule. Today and Timeline show one offline button only when the shared log is unreachable. No healthy badge. |
 | S4 B | Owner Off ends sharing for everyone without deleting the log. |
 
 <img src="mockups/sharing/08-owner-real-light.png" width="190" alt="Caregivers after launch"> <img src="mockups/sharing/12-off-owner-real-night.png" width="190" alt="Owner ends sharing without deleting the log">
 
 ## What this iPhone shares
 
-Robin creates the log. Sage joins. Robin sees “Shared with Sage · Synced”.
-Sage sees “Shared with Robin · Synced”.
-Show last successful sync below the Caregivers status. Tap for Sync status.
-“Synced” means this phone caught up with the server. Sage’s phone may still be offline.
+Robin creates the log. Sage joins. Robin sees “Shared with Sage”.
+Sage sees “Shared with Robin”. An owner alone sees “Just you”.
+Healthy sync has no label, icon, last-sync line, or announcement.
 
 Use the active journal, account, enrollment, roster, device history choice and matching sync diagnostics.
-About uses the same journal’s health.
 Account reports sign-in only. Never copy caregiver names into diagnostics exports, widgets or Lock Screen labels.
 
 | State | Row value | Device behavior |
 |---|---|---|
 | Opening | Checking sharing… | Wait for membership. Failed check offers Retry, never assumes Off. |
-| No enrollment | This iPhone only · Sync off | Local logging needs no account. A phone from practice sharing starts here. |
-| Owner alone | Just you · Synced | Use actual health. Showing a code adds nobody. |
+| No enrollment | This iPhone only | No sync status. Local logging needs no account. A phone from practice sharing starts here. |
+| Owner alone, healthy | Just you | Show only after the roster confirms it. Showing a code adds nobody. |
 | Redeemed, history unresolved | Shared with Robin · Finish setup | Read access granted. Switch stays off. Resume choice before upload. |
 | First pass pending | Shared with Robin · Waiting to sync | Switch on after setup. Empty queue alone cannot prove success. |
-| Pending writes | Shared with Robin · 2 entries waiting | “Saved” means saved on this device. A running timer isn’t waiting. |
-| Offline, stale roster | Last shared with Robin · Offline | Show last success and unsent count. Retry on reconnect. |
-| Failed pass, known roster | Shared with Robin · Couldn’t sync | Keep switch on. Show Retry now and Diagnostics. Don’t assume an outage means offline. |
+| Pending writes | Shared with Robin · Waiting to sync | “Saved” means saved on this device. Count only finished entries that still need sending. |
+| Offline, roster loaded this launch | Last shared with Robin · Offline | Retry on reconnect. |
+| Other sync failure | Shared with Robin · Couldn't sync | Keep switch on. Without a loaded roster, use “Shared log”. Keep Diagnostics available. |
 | Known enrollment, unknown roster | Shared log · Checking caregivers… | Retry roster lookup. Never guess a name or show “Just you”. |
-| Confirmed exit | Sharing ended · Off | Clear roster and invite. Keep saved entries. Offer “Join a partner’s log” first to scan a new invite. |
+| Confirmed exit | Sharing ended | Clear roster and invite. Keep saved entries. Offer “Join a partner’s log” first to scan a new invite. |
 
-Failed membership check? Show “Checking sharing…” and Retry, even offline.
-Keep names in memory only. Offline after relaunch with cached enrollment, show “Shared log · Offline”
-until roster lookup succeeds ([owner choice A](https://github.com/changelog-app/changelog/issues/519#issuecomment-7913241418)).
-Show “Never” before first success. Include date for earlier days. Surface clock skew, held entries and conflicts.
-Show conflict count and “This iPhone kept its copy.” Don’t mask unresolved work with a checkmark.
+When sync is pending or has a problem, show last successful sync, unsent count and Retry in
+Settings and Caregivers. Include the date for earlier days. Show “Never” only when this phone has never synced that log and the history is known.
+If history is unknown, omit the time line. Keep the last sync and unsent count for the matching
+enrollment across failed checks. Never count a running timer as unsent.
+
+A failed membership check never means sharing is off or the owner is alone.
+Cached enrollment preserves display details, not verified membership.
+Keep names in memory only. After relaunch without a loaded roster, use “Shared log” with the applicable status,
+such as “Shared log · Offline” ([owner choice A](https://github.com/changelog-app/changelog/issues/519#issuecomment-7913241418)).
+Without known enrollment, use “Checking sharing…” with Retry.
+
+Keep clock warnings, held-entry details and conflicts visible. Show conflict count and
+“This iPhone kept its copy.” Hide routine detail on the Sync status and Diagnostics screens when healthy.
+Problem reports and exported diagnostics keep all existing sync fields.
 
 Both phones show active caregivers after redemption and history choice. Mark the current account “You”.
 Show Owner or Partner once per account. Clear names on account, log or enrollment change.
@@ -100,18 +107,21 @@ For an ambiguous result, recheck membership before claiming success. Sign-out is
 ## Layout and review
 
 Use [Settings §§3–5](settings-addendum.md#3-layout): 16 pt margins, 26 pt tray radius, 34 pt glyph chips,
-64 pt minimum rows, 28 pt section gaps. Use `person.2` in Settings, the sync state glyph atop Caregivers.
+64 pt minimum rows, 28 pt section gaps. Use `person.2` in Settings. No healthy sync glyph atop Caregivers.
 Fit scanner and confirmation sheets to content plus safe areas. Expand for keyboard and large text, then scroll.
-Stack trailing controls before truncating names. VoiceOver reads scope, relationship, health and last success.
-Announce changes once. Speak QR expiry in minutes, never its contents.
+Stack trailing controls before truncating names. VoiceOver reads scope and relationship.
+Read sync details only while there is pending work or a problem. Speak QR expiry in minutes, never its contents.
 
 Check long identical names, AX5, narrow iPhone and resized iPad. Check both devices after relaunch,
 interrupted history, offline removal, same-account join, and rejoin with and without new entries. Confirm each person can identify the shared journal,
 other caregiver and pending work without opening Diagnostics.
+For [#690](https://github.com/changelog-app/changelog/issues/690), capture Today, Timeline,
+Settings and Caregivers online and offline, in light and dark, at default text size and AX5.
+Use synthetic data. Check both offline VoiceOver labels, healthy silence and automatic recovery.
 
 ## Mockups
 
-[12 steps](mockups/sharing/), light and night. Practice frames are history. 402 × 874 pt at 3x.
+[12 steps](mockups/sharing/), light and night. Practice frames and healthy sync copy are history. 402 × 874 pt at 3x.
 Synthetic names, entries and nonfunctional QR. System sign-in and permission dialogs omitted.
 
 | Frames | Path |
@@ -124,4 +134,4 @@ Synthetic names, entries and nonfunctional QR. System sign-in and permission dia
 ## Rejected
 
 - B: initials card and separate setup sheets. Less room for names and recovery.
-- Trial controls buried in Sync status, extra Today chrome, owner Off via deletion.
+- Trial controls buried in Sync status, persistent Today sync chrome, owner Off via deletion.

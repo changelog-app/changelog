@@ -50,7 +50,7 @@ extension SettingsView {
       .accessibilityHint("Opens account settings")
       .accessibilityIdentifier("settingsAccount")
 
-      settingsLink("Caregivers", subtitle: status.value, symbol: "person.2") {
+      settingsLink("Caregivers", subtitle: status.settingsSubtitle, symbol: "person.2") {
         if let flow = account.caregiverFlow {
           CaregiversScreen(flow: flow)
         }
@@ -64,7 +64,12 @@ extension SettingsView {
       )
       .accessibilityIdentifier("settingsCaregivers")
 
-      if let flow = account.caregiverFlow { syncSwitch(flow) }
+      if let flow = account.caregiverFlow {
+        if let retry = status.retry {
+          SharingStatusRow.SharingRetryButton(flow: flow, retry: retry)
+        }
+        if status.phase != .checkFailed || flow.liveMembership != nil { syncSwitch(flow) }
+      }
     }
   }
 

@@ -25,6 +25,16 @@ public enum SyncStatus: Equatable, Sendable {
   }
 }
 
+public enum UnsentEntryIndicator {
+  public static func visibleAt(after save: Date) -> Date {
+    save.addingTimeInterval(10)
+  }
+
+  public static func isVisible(savedAt: Date?, now: Date) -> Bool {
+    savedAt.map { now >= visibleAt(after: $0) } ?? true
+  }
+}
+
 public struct ClockSkewMonitor: Sendable {
   private var previousOutside = false
   public private(set) var warning = false

@@ -306,13 +306,14 @@ Keep the server log, account, membership, other iPhones and earlier backups inta
 3. Block session writes before logout. Limit the network wait to another 5 seconds.
    Clear local credentials, including the shared Keychain widget key. Verify
    credentials are absent before clearing stores and again afterward.
-4. End timers. Clear journals (including practice, archives and upgrade copies),
+4. End local and legacy practice Live Activities. Clear journals (including practice, archives and upgrade copies),
    sync state and widget data. Verify stores, binding, `PendingDeviceRevocation`
    and staged `WidgetRegistration` are gone. Delete the erase record last and
    verify its absence. Only then report success. Keep no IDs for automatic retry.
 5. For `unconfirmed`, [warn by role](design/settings-addendum.md#erase-this-iphone)
-   about legacy timer delivery ([ADR 0017](decisions/0017-two-caregiver-sync-supabase.md#amendment-offline-erase-2026-12-23)).
-   On signed-out background wake, end timers without a matching open local session.
+   that device removal was not confirmed. Keep the steps to stop sharing.
+   The [finished-entry policy](decisions/0017-two-caregiver-sync-supabase.md#amendment-finished-entries-only-2026-12-23)
+   does not allow remote timer starts. A signed-out background wake only ends unmatched timers.
 
 On relaunch, a present or unreadable erase record blocks sync, push registration,
 widget publication and sign-in. Allow local logging. Show the failure in Data.
@@ -531,15 +532,18 @@ Keep the log and events until the owner deletes the log or their account
   and log. Drop late results when that scope changes. Retry `put_summary`
   after a successful catch-up in the current pass, even if no upload remains.
   A failed read leaves the summary pending.
-- Status (Pebble wording): "Waiting to sync", "Synced", "Couldn't sync. Tap to
-  retry.", "Sharing ended. Entries stay on this iPhone." Never claim the partner
-  has seen something.
+- [Status (Pebble)](design/sharing-addendum.md#what-this-iphone-shares): healthy sync stays silent.
+  Show pending work and problems in Settings and Caregivers. Today and Timeline use
+  the [offline button](design/pebble-spec.md#offline-button); only unsent finished entries get row icons.
+  Never claim the partner has seen something. Problem reports and exported diagnostics keep the full sync state.
 - Check membership before each live sync pass, on foreground, and every five
   minutes while active. Only an authenticated `membership_status` reply of
   `removed` sets Core's `sharingEnded` state. Clear the scoped checkpoint and
   binding; keep the journal. Network, token and server failures keep the binding.
-- Diagnostics screen: last sync, pending count, held events, integrity
-  conflicts, last error code. No entry data.
+- For a failed check, retain last sync and pending count for the matching enrollment.
+  Cached enrollment does not verify membership. Keep roster names in memory only.
+- Diagnostics screen: show last sync, pending count, held events, integrity
+  conflicts and last error code while work is pending or there is a problem. No entry data.
 
 ## 9. Push pipeline
 

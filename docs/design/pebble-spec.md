@@ -21,7 +21,7 @@ Target: iPhone only, iOS 27 or later, SwiftUI, Liquid Glass system bars. All siz
 2. **Flat in every mode.** Use tonal fills and spacing. Keep outlines for contrast and selection.
 3. **What is happening now comes first.** A running feed is the first thing on Today and on Timeline. The next-feed estimate comes after it, never before.
 4. **One Stop per screen, low in reach.** On Today it is the middle log button. On every other tab it is in the bottom accessory, above the tab bar.
-5. **Words over color.** Who logged an entry, sync state and estimates are always written out. Color never carries meaning alone.
+5. **No color-only signals.** Write out attribution and estimates. Use labeled icons for sync exceptions.
 6. **Saved only after the local write succeeds.** No success banner or haptic before that.
 7. **Estimates are never alarms.** Draw them dashed and label them "Next feed estimate" (Lock Screen: gallery and VoiceOver only, §11). Never count down, change color or notify.
 
@@ -92,7 +92,7 @@ SF Pro Rounded everywhere: apply `.fontDesign(.rounded)` once at the root. Use t
 | `rowSubtitleTimeline` | 13/16 | Medium | `.footnote.weight(.medium)` | "by Partner", running-row status |
 | `rowTrailingTime` | 15/20 | Semibold | `.subheadline.weight(.semibold).monospacedDigit()` | "1:56 PM" on Timeline rows |
 | `sectionHeader` | 12/15 | Semibold | `.caption.weight(.semibold)`, `.textCase(.uppercase)`, `.tracking(0.6)` | "AFTERNOON" |
-| `meta` | 15/20 | Medium | `.subheadline.weight(.medium)` | Timeline day summary and sync line |
+| `meta` | 15/20 | Medium | `.subheadline.weight(.medium)` | Timeline day summary |
 | `estimate` | 16/21 | Medium, time Bold | `.callout.weight(.medium)`; time `.bold()` | Estimate box main line |
 | `estimateFootnote` | 13/17 | Regular | `.footnote` | "Every 2h 30min, from your setting." |
 | `logButtonLabel` | 17/20 | Semibold | `.headline` | "Bottle", "Diaper", "Nursing" |
@@ -159,8 +159,7 @@ Pebble's capsule and tray rules:
 | Stop | `stop.fill` |
 | Switch side | `arrow.left.arrow.right` |
 | Estimate | `clock` |
-| Synced | `checkmark.icloud` |
-| Waiting to sync | `icloud.and.arrow.up` |
+| Shared log unreachable / unsent Timeline entry | `icloud.slash` |
 | Sync failed / save failed | `exclamationmark.circle` |
 | Retry | `arrow.counterclockwise` |
 | Caregivers (Settings): invite a partner or scan their QR | `person.2` |
@@ -193,9 +192,8 @@ new members and their Remove buttons.
 
 ### Today (Quick log), with a feed running
 
-Today offers "Add note". Find Caregivers in Settings. Show
-the start time and record ages without attribution or sync status. Debug
-practice mode adds the caregiver and sync state to each entry. Records
+Today offers "Add note". Find Caregivers in Settings or via the
+[offline button](#offline-button). Show start time and record ages without row-level sync status. Records
 stay read-only except a pump missing its amount: tap it to add the amount.
 Bottle opens a sheet for volume and milk type. Diaper opens a Wet/Dirty/Mixed menu; Nursing also offers No
 side.
@@ -204,12 +202,13 @@ Top to bottom inside a `ScrollView`, 16 pt side margins:
 
 1. **Nav bar.** Inline "Today" (or "Tonight" from 8 PM to 6 AM).
    Settings (`gearshape`) leads; Add note (`square.and.pencil`) trails.
+   Show one offline button when the shared log is unreachable.
    Inline title: owner decision 2026-12-16 ([#346 choice A](https://github.com/changelog-app/changelog/issues/346)).
 2. **Running-feed card** (recessed, radius 34):
    - Header row: a 40 pt chip with the side glyph, then "Nursing, left side" (`cardTitle`).
    - Timer row, baseline aligned: "8m 42s" in `timerValue` with the units at 0.42 size, then "elapsed" (`timerElapsedLabel`, `textSecondary`), 10 pt apart.
    - Footer row:
-     - Leading, filling the space: the status line "Started 2:32 PM by you. Synced." (`rowSubtitle`, `textSecondary`, up to 2 lines).
+     - Leading, filling the space: "Started 2:32 PM" (`rowSubtitle`, `textSecondary`, up to 2 lines).
      - Trailing: "Switch to right" (raised capsule, 44 tall), or "Set side" if no side is set.
 3. **Record tray** (recessed, radius 34). Two rows:
    - Bottle: chip with the bottle glyph, "Bottle, 120 mL" (`rowTitle`), "2h 5min ago, by Partner" (`rowSubtitle`), and a trailing `chevron.right` in `textSecondary`.
@@ -242,9 +241,8 @@ The content scrolls under the log buttons. There are no other bottom controls on
 
 ### Timeline, with a feed running
 
-Local journal version: "Add entry" offers a note or measurement. Log feeds
-and diapers from Today. Omit the estimate. Only practice mode shows
-attribution, per-entry sync status and a sync summary in the day header.
+"Add entry" offers a note or measurement. Log feeds and diapers from Today.
+Show no day-level sync summary. Mark unsent entries in their rows only.
 Tap any entry, including the running feed, to edit it.
 Confirm removal before hiding an entry; explain that the journal and backups
 keep it. Offer Undo after the write succeeds.
@@ -252,17 +250,17 @@ keep it. Offer Undo after the write succeeds.
 Inside a `ScrollView`, 16 pt margins, 10 pt gaps:
 
 1. **Nav bar.** Inline "Timeline". Add entry (`plus`) trails.
+   Show one [offline button](#offline-button) when the shared log is unreachable.
 2. **Running row** (recessed, radius 30, min height 68, padding 8, leading 12):
    - A 34 pt chip.
    - Three lines:
      - "Nursing, left side" (`cardTitle`, `textPrimary`).
      - "8m 42s elapsed" (`timelineElapsed`, `textPrimary`).
-     - "Started 2:32 PM by you. Synced." (`rowSubtitleTimeline`).
+     - "Started 2:32 PM" (`rowSubtitleTimeline`).
    - Switch is in the nursing row; Stop is in the bottom accessory. See [pump addendum §5](pump-addendum.md#5-timeline).
 3. **Estimate box.** The same as Today, without the footnote line.
-4. **Day summary** (`meta`, `textSecondary`):
-   - Line 1: "Sunday, 14 December. 3 feeds, 3 diapers, 1 in progress." At night: "Since 8 PM: 3 feeds, 3 diapers, 1 in progress."
-   - Line 2: a sync icon and "All entries synced, 1min ago", or "1 entry waiting to sync: the feed in progress".
+4. **Day summary** (`meta`, `textSecondary`): "Sunday, 14 December. 3 feeds, 3 diapers, 1 in progress."
+   At night: "Since 8 PM: 3 feeds, 3 diapers, 1 in progress."
 5. **One record tray** (recessed, radius 34) holding:
    - Section headers ("AFTERNOON", "MORNING", or at night "AFTER MIDNIGHT", "SUNDAY EVENING").
    - Rows, newest first: a 34 pt chip, title (`rowTitleTimeline`, for example "Diaper, wet" or "Nursing, right, 14min"), "by Partner" or "by you" (`rowSubtitleTimeline`), and a trailing time "1:56 PM" (`rowTrailingTime`, `textSecondary`). Rows open the editor on tap.
@@ -312,6 +310,8 @@ whether a backup was shared (yes/no), and the [account state word](account-adden
 ([owner choice A](https://github.com/changelog-app/changelog/issues/383#issuecomment-7824527330)).
 No journal content, timestamps, counts, preferences, names, notes, device name or IDs. Keep the pasteboard
 local to the device and expire the copy after 10 minutes.
+Problem reports and exported diagnostics keep the full sync state. Hiding it
+on screen does not change the report fields.
 
 ### Huckleberry import
 
@@ -327,7 +327,7 @@ confirmation. Use the active Pebble palette throughout.
 
 ### Running-feed card
 - Recessed, radius 34.
-- VoiceOver: a single element, `.accessibilityElement(children: .combine)`, with a label like "Nursing, left side, 8 minutes 42 seconds elapsed. Started 2:32 PM by you. Synced."
+- VoiceOver: a single element, `.accessibilityElement(children: .combine)`, with a label like "Nursing, left side, 8 minutes 42 seconds elapsed. Started 2:32 PM."
 - Add `.accessibilityAddTraits(.updatesFrequently)`, and keep the Switch pill as a separate element.
 - Elapsed time comes from the stored start date, not a counter:
   ```swift
@@ -345,6 +345,9 @@ confirmation. Use the active Pebble palette throughout.
 
 ### Timeline row
 - Min height 52, chip 34, title, "by you" or "by Partner", trailing time. Full-row tap target.
+- For a finished entry this phone has not sent, show `icloud.slash` without visible text.
+  Wait 10 seconds per entry before showing it so a normal save does not flash it.
+  Clear it as soon as that entry is sent. A running timer never shows it.
 
 ### Log buttons
 - A custom `ButtonStyle` that applies `.pebbleRaised(radius: 34)` and the press behavior from section 12.
@@ -382,9 +385,8 @@ confirmation. Use the active Pebble palette throughout.
 ### Saved banner
 - A raised rounded rectangle (radius 22, min height 56), 16 above the log buttons.
 - Outside accessibility sizes, reserve the banner height plus the 16 pt gap in Today’s bottom inset whenever the journal summary is loaded. The empty slot is clear and hidden from VoiceOver. At accessibility sizes, the banner stays in the scroll flow.
-- Leading icon `icloud.and.arrow.up` (waiting) or `checkmark.icloud` (synced).
-- With sync off, use `checkmark.circle` and omit the sync subtitle.
-- Title, for example "Feed saved" (`bannerTitle`); subtitle "Waiting to sync with Partner" (`bannerSubtitle`).
+- Leading icon `checkmark.circle`. Title, for example "Feed saved" (`bannerTitle`).
+- Report the local save only. No sync subtitle or follow-up confirmation.
 - Shown only after the local write commits. It dismisses after 4 seconds.
 - Announce the save title, for example "Feed saved".
 
@@ -399,6 +401,12 @@ confirmation. Use the active Pebble palette throughout.
 ### Nav buttons
 - 44 pt glass circles in the toolbar (`ToolbarItem(placement: .topBarTrailing)`).
 - Label "Add note" on Today and "Add entry" on Timeline.
+
+### Offline button
+- One 44 × 44 pt `icloud.slash` button at the top of Today and Timeline. Tap to open Caregivers.
+- Show when the last sync pass or membership check found the shared log offline or unavailable.
+  A socket-only error after a good pass does not show it.
+- Clear it automatically after a successful sync. Never show it on a phone that does not share.
 
 ### Tab bar
 - Native `TabView` with the `Tab` API: Today, Timeline and Growth.
@@ -459,11 +467,7 @@ Voice: plain, short and calm. No exclamation marks. Never cute about the baby, a
 - Titles: "Today" (6 AM to 8 PM), "Tonight" (8 PM to 6 AM).
 - Running card title: "Nursing, left side" / "Nursing, right side" / "Nursing, both sides".
 - Timer: "8m 42s" plus "elapsed". From one hour: "1h 05m" plus "elapsed".
-- Running status:
-  - "Started 2:32 PM by you. Synced."
-  - "Started 3:06 AM by you. Waiting to sync."
-  - "Started 3:06 AM by Partner. Synced."
-  - "Started 3:06 AM by you. Couldn't sync. Tap to retry."
+- Running subtitle: "Started 2:32 PM".
 - Side pill: "Set side" when no side is set; "Switch to right" / "Switch to left" otherwise.
 - Stop button: "Stop" / "nursing" on two lines. In the accessory: "Stop nursing".
 - Records: "Bottle, 120 mL" (unit follows the user setting: mL or fl oz); "Diaper, wet" / "Diaper, dirty" / "Diaper, mixed"; "2h 5min ago, by Partner"; "45min ago, by you".
@@ -485,13 +489,10 @@ Voice: plain, short and calm. No exclamation marks. Never cute about the baby, a
 - Show the validation message beside the fields before saving: future time, end before start, or overlapping feeds.
 - "Sunday, 14 December. 3 feeds, 3 diapers, 1 in progress."
 - "Since 8 PM: 3 feeds, 3 diapers, 1 in progress."
-- "All entries synced, 1min ago"
-- "1 entry waiting to sync: the feed in progress"
-- "2 entries couldn't sync. Tap to retry."
 - Rows: "Diaper, wet" + "by Partner"; "Nursing, right, 14min" + "by you"; "Bottle, 90 mL" + "by Partner".
 
 **Banners**
-- Saved: "Feed saved" / "Waiting to sync with Partner". Other entries: "Wet diaper saved", "Bottle saved". After sync confirms: "Synced with Partner".
+- Saved: "Feed saved", "Wet diaper saved", "Bottle saved".
 - Failed: "Couldn't save the feed" / "Your entry is kept on this screen." / "Retry" / "Discard".
 
 **Empty states**
@@ -548,13 +549,15 @@ All text uses text styles. At accessibility sizes (`dynamicTypeSize.isAccessibil
 - Check the glyph caps and pinned controls at AX5 on the smallest supported iPhone, with both timers running.
 
 ### VoiceOver
-- Last feed: one element. Read "Last feed", time since the feed ended, duration and side (or bottle details), then save status.
+- Last feed: one element. Read "Last feed", time since the feed ended, then duration and side (or bottle details).
 - Running card: one combined element with the label shown in section 11. Switch and Stop are separate buttons.
 - Don't announce every second. The elapsed value is read on focus.
 - Estimate box: combine both lines into one element. Hide the decorative clock from VoiceOver.
 - Icon-only entry buttons are labelled "Add note" on Today and "Add entry" on Timeline.
 - Section headers get `.accessibilityAddTraits(.isHeader)`.
-- Sync and save results are announced once with `AccessibilityNotification.Announcement`.
+- Offline button label: "Offline, newer entries may be missing". Hint: "Opens Caregivers".
+- Add "Not synced yet" to the unsent Timeline row's spoken text. Do not make the row icon a separate focus stop.
+- Announce save results once with `AccessibilityNotification.Announcement`. Say nothing about healthy sync.
 
 ### Other settings
 - **Reduce Transparency** (`accessibilityReduceTransparency`): the system handles glass bars.
@@ -567,12 +570,10 @@ All text uses text styles. At accessibility sizes (`dynamicTypeSize.isAccessibil
 ## 16. Behavior rules that affect the design
 
 - **Saving:** the app, Siri, App Shortcuts on the Action button and Quick log widget use the same save function. Care times is read-only. Quick log refreshes after verification without a banner. In the app, the banner and success haptic fire only after the save returns success. On failure, keep the entry, show the failed banner and play the warning haptic.
-- **Sync states,** always in words:
-  - "Synced" (or "All entries synced, 1min ago").
-  - "Waiting to sync".
-  - "Couldn't sync. Tap to retry."
-  - Never say the partner has seen something.
-- **One running feed at a time.** If the partner stops it on their phone, this phone's card changes to the idle Last feed card on the next sync.
+- **Sync:** healthy sync stays silent. No sync text or icons on a phone that does not share.
+  See [Sharing](sharing-addendum.md#what-this-iphone-shares) for problem details and Retry.
+  Never say the partner has seen something.
+- **One running feed at a time.** A running feed stays on the phone that starts it. Share only the finished entry.
 - **Estimate:** hide during nursing. Fixed adds the chosen interval to the latest feed start.
   Automatic groups starts less than 30 minutes from each group's first start.
   Use gaps within 48 hours of the newest group start. Stay in learning mode
@@ -589,7 +590,7 @@ All text uses text styles. At accessibility sizes (`dynamicTypeSize.isAccessibil
 ## 17. Mockups
 
 All are iPhone 17 Pro size (402 × 874 pt) rendered at 3x, and all use the same synthetic data.
-Mockups predate inline tab titles. All `night` mockups here and in addenda show the retired palette.
+Mockups predate inline tab titles and quiet sync status. All `night` mockups here and in addenda show the retired palette.
 Use them for layout history only. Follow §§2–4 for current colors and depth; omit Settings › Display.
 
 | File | Shows |

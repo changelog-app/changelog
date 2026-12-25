@@ -70,8 +70,27 @@ extension Journal {
   func scopedState(_ scope: SyncScope) throws -> ScopedSyncState {
     try requireScope(scope)
     try prepareFile()
+    return try readScopedState(scope)
+  }
+
+  private func readScopedState(_ scope: SyncScope) throws -> ScopedSyncState {
     guard let bytes = try verifiedSidecar(scopedURL(scope)) else { return ScopedSyncState() }
     return try JSONDecoder().decode(ScopedSyncState.self, from: bytes)
+  }
+
+  /// Local history only. Does not prepare the journal, enable sharing, or contact the server.
+  public func sharingHistory(_ scope: SyncScope, enrollment: UUID) throws -> SyncDiagnostics? {
+    try requireScope(scope)
+    guard try existingSharingDirectory(), let bytes = try verifiedSidecar(url) else { return nil }
+    let state = try readScopedState(scope)
+    let history = try Self.replay(bytes)
+    let pending = try candidates(
+      scope, state: state, author: enrollment, only: nil, history: history)
+    let timeline = Timeline(events: history.events, now: now())
+    return SyncDiagnostics(
+      lastSync: state.lastSync, pendingCount: pending.count(in: scope),
+      heldCount: timeline.heldCount + (state.held?.count ?? 0),
+      integrityConflictCount: state.conflicts.count)
   }
 
   private func saveScoped(_ state: ScopedSyncState, scope: SyncScope) throws {
@@ -232,7 +251,7 @@ extension Journal {
       pendingIDs: Set(pending.lines.map(\.id)),
       catchUpFailed: catchUpFailed)
     if !scope.practice {
-      snapshot.pendingEntryCount = Set(pending.lines.map { pending.owners[$0.id] ?? $0.id }).count
+      snapshot.pendingEntryCount = pending.count(in: scope)
     }
     if catchUpFailed || !state.conflicts.isEmpty {
       snapshot.passStatus = .failed
@@ -246,12 +265,17 @@ extension Journal {
     let lines: [PendingLine]
     /// Event to entry.
     var owners: [UUID: UUID] = [:]
+
+    func count(in scope: SyncScope) -> Int {
+      scope.practice ? lines.count : Set(lines.map { owners[$0.id] ?? $0.id }).count
+    }
   }
 
   private func candidates(
-    _ scope: SyncScope, state: ScopedSyncState, author: UUID, only: Set<UUID>?
+    _ scope: SyncScope, state: ScopedSyncState, author: UUID, only: Set<UUID>?,
+    history: Replay? = nil
   ) throws -> Candidates {
-    let history = try Self.replay(verifiedJournalBytes())
+    let history = try history ?? Self.replay(verifiedJournalBytes())
     if scope.practice {
       return try Candidates(
         lines: Self.pendingLines(

@@ -18,6 +18,7 @@ struct TimelineScreen: View {
 
   let store: QuickLogStore
   let now: Date
+  let account: AccountHolder
   @Environment(\.calendar) private var calendar
   @Environment(\.scenePhase) private var scenePhase
   @Environment(\.pebblePalette) private var palette
@@ -68,10 +69,7 @@ struct TimelineScreen: View {
     ScrollViewReader { scroll in
       ScrollView {
         VStack(alignment: .leading, spacing: Pebble.Spacing.sectionGapTimeline) {
-          if store.syncEnabled, store.summary != nil {
-            SyncSummaryLine(store: store, timeline: true)
-              .padding(.horizontal, Pebble.Spacing.screenMargin)
-          }
+          JournalSyncNotice(store: store, flow: account.caregiverFlow)
           let openIDs = Set(
             [store.summary?.openNursing?.id, store.summary?.openPump?.id].compactMap {
               $0
@@ -214,7 +212,8 @@ struct TimelineScreen: View {
       sheet = .edit(entry)
     } label: {
       TimelineRow(
-        entry: entry.value, running: running, sync: RowSync(entry.id, in: store)
+        entry: entry.value, running: running, sync: RowSync(entry.id, in: store),
+        unsent: store.unsentEntry(entry.id)
       )
       .background(highlighted ? palette.chipFill : Color.clear)
     }
@@ -239,6 +238,8 @@ struct TimelineRow: View {
   let running: Bool
   var showsDate = false
   var sync: RowSync?
+  var unsent: (pending: Bool, savedAt: Date?) = (false, nil)
+  @State private var graceCompleted: Date?
   @AppStorage("growthUnits") private var growthUnits: GrowthUnits = .metric
   @AppStorage("bottleVolumeUnit") private var unit = VolumeUnit.milliliters
   @Environment(\.dynamicTypeSize) private var typeSize
@@ -285,6 +286,10 @@ struct TimelineRow: View {
         .accessibilityAddTraits(.updatesFrequently)
       }
     } else {
+      let showUnsent =
+        unsent.pending
+        && (graceCompleted == unsent.savedAt
+          || UnsentEntryIndicator.isVisible(savedAt: unsent.savedAt, now: .now))
       let stacked = typeSize.isAccessibilitySize || showsDate
       let stamp = Text(time).font(Pebble.TypeStyle.rowTrailingTime)
         .foregroundStyle(palette.textSecondary)
@@ -303,6 +308,12 @@ struct TimelineRow: View {
           if stacked { stamp }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
+        if showUnsent {
+          Image(systemName: "icloud.slash")
+            .font(Pebble.TypeStyle.meta)
+            .foregroundStyle(palette.textSecondary)
+            .accessibilityHidden(true)
+        }
       }
       .padding(.horizontal, Pebble.Spacing.readingInset)
       .padding(.vertical, 4)
@@ -310,7 +321,18 @@ struct TimelineRow: View {
       .contentShape(Rectangle())
       .accessibilityElement(children: .combine)
       .accessibilityLabel(title(spoken: true))
-      .accessibilityValue(sync.map { "\(time). \($0.subtitle())" } ?? time)
+      .accessibilityValue(
+        (sync.map { "\(time). \($0.subtitle())" } ?? time)
+          + (showUnsent ? (sync == nil ? ". Not synced yet" : " Not synced yet") : "")
+      )
+      .task(id: unsent.savedAt) {
+        guard let savedAt = unsent.savedAt else { return }
+        let delay = UnsentEntryIndicator.visibleAt(after: savedAt).timeIntervalSinceNow
+        if delay > 0 {
+          do { try await Task.sleep(for: .seconds(delay)) } catch { return }
+        }
+        graceCompleted = savedAt
+      }
     }
   }
 

@@ -48,7 +48,7 @@ Settings stays a sheet opened by Today's gear: inline title "Settings", Done (`s
 | CUSTOMIZE | Log buttons, Time shortcuts, Bottle amount shortcuts, [Live Activity](live-activity-addendum.md#a-settings) | none |
 | UNITS | Bottle volume, Growth units | none |
 | DATA | Export backup; Restore backup and Import from Huckleberry (only while sync is off); Erase this iPhone | Erase busy and result text, when present |
-| ABOUT | Version, Account, Sync, Last backup (when known), Copy diagnostics | "Diagnostics copied." after copying |
+| ABOUT | Version, Account, Sync (problems only), Last backup (when known), Copy diagnostics | "Diagnostics copied." after copying |
 
 Spacing, on a 4 pt grid:
 
@@ -132,7 +132,7 @@ A raised capsule, height 44 (`pillHeight`), padding 16 leading, 12 trailing, `pi
 | Row | ID | Trailing | Subtitle or value | Behavior |
 |---|---|---|---|---|
 | Account | `settingsAccount` | Disclosure | Account status text | Unchanged |
-| Caregivers | `settingsCaregivers` | Disclosure | “Shared with Sage · Synced” | Mirror [Caregivers status](sharing-addendum.md#what-this-iphone-shares), including pending and ended states |
+| Caregivers | `settingsCaregivers` | Disclosure | “Shared with Sage” or “Just you” when healthy | Mirror [Caregivers status](sharing-addendum.md#what-this-iphone-shares), including pending and ended states |
 | Sync with caregivers | `settingsSyncSwitch` | Switch | “This iPhone only” when off, “Turning off ends sharing” when on | See below |
 | Show next feed estimate | `estimateEnabled` | Switch | none | Today's "Turn it on in Settings" still scrolls to `settingsEstimate` and focuses this switch |
 | Feed interval | `feedInterval` | Value menu | Automatic, 2 h, 2 h 30 min, 3 h, 3 h 30 min, 4 h | Default Automatic (#453). Shown only while the estimate is on. Footnote only while Automatic |
@@ -148,7 +148,7 @@ A raised capsule, height 44 (`pillHeight`), padding 16 leading, 12 trailing, `pi
 | Erase this iPhone | `erase-phone` | None, destructive | none | Moves from Account and sharing to Data. Same dialog, busy line and result (`erase-phone-result`), shown as the Data footnote |
 | Version | `versionFooter` | Info value | "1.0 (1423)" | Was a plain text line |
 | Account | `diagnosticsAccount` | Info value | Account status text | Label "Account", value status (QA check unchanged) |
-| Sync | `diagnosticsSync` | Info value | Shared journal health | “Off” only for no enrollment or confirmed exit. Copy diagnostics uses `waiting` for checks, pending work and offline. |
+| Sync | `diagnosticsSync` | Info value | Shared journal problem | Hide when healthy or not sharing. Copy diagnostics keeps the full sync state. |
 | Last backup | `lastBackupShared` (new) | Info value | "16 Dec, 9:12 PM" | Only when `lastBackupSharedAt` exists |
 | Copy diagnostics | `copyDiagnostics` | None | After copy: trailing "Copied" in `textSecondary` | Disabled until the account service loads. Report fields unchanged; add nothing |
 
@@ -161,8 +161,8 @@ Announce the result once with VoiceOver. Read the cached role before draining sy
 | Result | Copy |
 | --- | --- |
 | Removed or never registered | Erased from this iPhone. |
-| Removal unconfirmed, partner | Erased from this iPhone. Couldn't confirm it was removed from the shared log, so a feed timer may still appear here. The log's owner can remove you in Settings > Caregivers. That stops sync on all your iPhones. |
-| Removal unconfirmed, owner | Erased from this iPhone. Couldn't confirm it was removed from the shared log, so a feed timer may still appear here. Your partner can leave the log, or you can end sharing from another iPhone signed in as you. Ending sharing stops sync for everyone. |
+| Removal unconfirmed, partner | Erased from this iPhone. Couldn't confirm this iPhone was removed from the shared log. The log's owner can remove you in Settings > Caregivers. That stops sync on all your iPhones. |
+| Removal unconfirmed, owner | Erased from this iPhone. Couldn't confirm this iPhone was removed from the shared log. Your partner can leave the log, or you can end sharing from another iPhone signed in as you. Ending sharing stops sync for everyone. |
 | Local failure or interrupted erase on relaunch | Couldn't finish erasing this iPhone. Try again. |
 | Unfinished account deletion | Open Settings > Account to resolve the account deletion request before erasing this iPhone. |
 
@@ -172,6 +172,10 @@ For practice, replace “shared log” with “practice log”. Retry asks for c
 
 ### Sync with caregivers
 
+- **Pending work or problem:** show status, last successful sync, unsent count and Retry by the Caregivers row.
+  Keep Retry a separate button from the Caregivers link. Let details wrap at AX5.
+  Follow [Sharing](sharing-addendum.md#what-this-iphone-shares) for “Never”, failed checks and roster rules.
+- **Healthy:** show the relationship only. Hide sync details from Settings and VoiceOver.
 - **Off** (default, [ADR 0017](../decisions/0017-two-caregiver-sync-supabase.md)): entries stay on this iPhone. No account needed.
 - **On:** entries sync through Supabase. If not signed in, push the Account page instead of turning on. The switch turns on only after sign-in and sync setup succeed.
 - **Off while sharing:** confirm first. Partner leaves on all their devices (#408). Owner ends sharing for everyone without deleting the log (S4 B). Each device keeps its entries. Wait for confirmation before showing Off. If the role or result is uncertain, check membership. Offer Retry below the tray if the check fails.
@@ -268,7 +272,7 @@ Test at AX5 on the smallest supported iPhone.
 |---|---|---|---|
 | Section header | Header text | | `.isHeader` |
 | Disclosure row | Title | Subtitle | Button. Account keeps hint "Opens account settings" |
-| Sync | Visible switch label for this journal | System on/off | Trial: “Today stays private”. Launch while off: “This iPhone only” |
+| Sync | “Sync with caregivers” | System on/off | While off: “This iPhone only” |
 | Show next feed estimate | Title | System on/off | |
 | Feed interval | "Feed interval" | "Automatic. Estimates the next feed from the last 48 hours of feed logs." or "3 hours" | Hide the footnote element so it isn't read twice |
 | Two-option toggle | Row title | | Container; each option is a button with `.isSelected` when selected. Values read "Milliliters", "Fluid ounces", "Kilograms and centimeters", "Pounds and inches" |
@@ -327,12 +331,12 @@ No new colors. The switch reuses existing tokens (section 5). The implementation
 |---|---|
 | Headers | "Account and sharing", "Next feed estimate", "Customize", "Units", "Data", "About" (rendered uppercase) |
 | Sync | “Sync with caregivers” |
-| Caregivers, no enrollment | “This iPhone only · Sync off” |
+| Caregivers, no enrollment | “This iPhone only” |
 | Estimate | "Show next feed estimate", "Feed interval", "Automatic", "Estimates the next feed from the last 48 hours of feed logs." |
 | Customize | "Log buttons", "Time shortcuts", "5, 15, 30 min ago. Ring on." |
 | Log buttons page | "Preview", "Shown on Today", "Hidden", "Hidden buttons also leave the Quick log widget. Timeline and Siri can still log them." |
 | Time shortcuts page | "Shortcuts", "Shortcut 1", "5 min ago", "Used by the time ring. Sorted shortest first.", "Long-press", "Time ring", "Hold a log button to pick a time" |
-| About | "Version", "Account", "Sync", "Off", "Last backup", "Copy diagnostics", "Copied" |
+| About | "Version", "Account", "Sync" (problems only), "Last backup", "Copy diagnostics", "Copied" |
 
 Partner Off reuses #408 Leave copy. Owner Off uses [End sharing](sharing-addendum.md#turning-off).
 
