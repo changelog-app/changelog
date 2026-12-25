@@ -477,9 +477,73 @@ SCRIPT = """
       Plotly.Plots.resize(g); }); });
   });
   matchMedia('(prefers-color-scheme: dark)').addEventListener('change', apply);
+  document.querySelectorAll('.updated time').forEach(function(t){
+    t.textContent = new Date(t.dateTime).toLocaleString('en-US', {month: 'short', day: 'numeric', hour: 'numeric',
+      minute: '2-digit', timeZoneName: 'short'});
+  });
 })();
 </script>
 """
+
+# Only the local server adds this, so the file on disk never shows a button that can't work.
+REFRESH = """
+<style>
+.refresh{float:right;display:flex;align-items:center;gap:12px;max-width:60%%;color:var(--muted);font-size:14px}
+.refresh button{font:inherit;font-weight:600;min-height:44px;padding:0 20px;border:0;border-radius:22px;flex:none;
+background:var(--accent);color:var(--bg);cursor:pointer}
+.refresh button:disabled{opacity:.6;cursor:default}
+.refresh button:focus-visible{outline:3px solid var(--text);outline-offset:2px}
+.refresh .bad{color:var(--bad);font-weight:600}
+@media (max-width:980px){.refresh{float:none;max-width:none;margin-bottom:16px}}
+</style>
+<div class="refresh"><span role="status"></span><span aria-hidden="true"></span><button type="button">Refresh</button></div>
+<script>
+(function(){
+  const token = %s, page = %s;
+  const button = document.querySelector('.refresh button');
+  const [note, clock] = document.querySelectorAll('.refresh span');
+  let timer = 0;
+  function say(text, bad){
+    if (note.textContent !== text) note.textContent = text;
+    note.className = bad ? 'bad' : ''; clock.textContent = '';
+  }
+  function busy(on){ button.disabled = on; button.textContent = on ? 'Refreshing…' : 'Refresh'; }
+  function lost(){ busy(false); say('The dashboard server is not running; start it and try again.', true); }
+  function show(s){
+    clearTimeout(timer);
+    busy(s.running);
+    if (s.running) { say('Reading GitHub'); clock.textContent = s.seconds + ' s'; timer = setTimeout(check, 1000); }
+    else if (s.page !== page) location.reload();
+    else if (s.error) say('Refresh failed: ' + s.error, true);
+    else say(s.took === null ? '' : 'Last refresh took ' + s.took + ' s');
+  }
+  function status(){ return fetch('/status').then(function(r){ return r.json(); }); }
+  function check(){ status().then(show).catch(lost); }
+  function start(){
+    busy(true); say('Reading GitHub');
+    fetch('/refresh', {method: 'POST', headers: {'X-Refresh-Token': token}}).then(function(r){
+      if (r.ok) return r.json().then(show);
+      busy(false); say('The dashboard server restarted; reload this page.', true);
+    }).catch(lost);
+  }
+  // Opening or coming back to old data refreshes it.
+  function open(){
+    if (!document.hidden) status().then(function(s){ if (s.stale && !s.running) start(); else show(s); }).catch(lost);
+  }
+  button.addEventListener('click', start);
+  document.addEventListener('visibilitychange', open);
+  open();
+})();
+</script>
+"""
+EMPTY = (f"<!doctype html><html><head><meta charset='utf-8'><title>Factory health</title><style>"
+         f"{CSS % ({**THEME['light'], 'font': FONT} | {'d' + k: v for k, v in THEME['dark'].items()})}</style></head><body>"
+         "<header><h1>Factory health</h1><p class='updated'>No data read yet.</p></header></body></html>")
+
+
+def with_refresh(page, token, version):
+    """The page as the local server shows it; `version` tells the script when a newer page is ready."""
+    return page.replace("<header>", "<header>" + REFRESH % (json.dumps(token), json.dumps(version)), 1)
 
 
 def render(m, markers):
@@ -492,7 +556,8 @@ def render(m, markers):
     return (
         "<!doctype html><html><head><meta charset='utf-8'><meta name='viewport' content='width=device-width'>"
         f"<title>Factory health</title><style>{css}</style></head><body>"
-        f"<header><h1>Factory health</h1><p class='updated'>Data through {m['now']:%b %-d, %H:%M} UTC · last 7 "
+        f"<header><h1>Factory health</h1><p class='updated'>Data read <time datetime='{m['now']:%Y-%m-%dT%H:%M:%SZ}'>"
+        f"{m['now']:%b %-d, %H:%M} UTC</time> · last 7 "
         "complete UTC days · ▾ marks factory changes (hover it)</p>" + tiles(m) + "</header><main>" + "".join(sections)
         + "</main>"
         "<footer><details><summary>How these are counted</summary><p>Definitions live in scripts/factory/flow.py. "
