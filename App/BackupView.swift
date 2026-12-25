@@ -64,6 +64,15 @@ struct BackupContent: View {
       if let busy {
         ProgressView(busy.rawValue)
           .accessibilityIdentifier("backupProgress")
+        #if DEBUG && targetEnvironment(simulator)
+          if QAHooks.enabled, UserDefaults.standard.bool(forKey: "qaSlowBackup") {
+            Button("Request Open Today") {
+              NotificationCenter.default.post(
+                name: OpenTodayForTimerIntent.notification, object: nil)
+            }
+            .accessibilityIdentifier("qaBackupOpenToday")
+          }
+        #endif
       } else if let page {
         content(page)
       } else if !didShare {

@@ -77,8 +77,11 @@ extension ShippedFlowsTests {
     let title = "Export backup"
     tour.step("backup-working") {
       try openBackupExport(tour)
+      try tour.press(app.buttons["qaBackupOpenToday"])
       try requireBusyBackup(title, tour)
-      try tour.check(app.buttons["backupShare"].waitForExistence(timeout: 20), "No preview")
+      try tour.check(
+        app.buttons["backupShare"].waitForExistence(timeout: 20),
+        "Export preview did not open after the Open Today request")
       try tour.press(app.buttons["backupShare"])
       try requireBusyBackup(title, tour)
       try tour.check(tour.labeled("Save to Files").waitForExistence(timeout: 20), "No share sheet")
