@@ -1,7 +1,58 @@
 import Foundation
+import Synchronization
 import Testing
 
 @testable import Core
+
+private final class TimerCards: Sendable {
+  private struct State {
+    var cards: [String: (FeedTimerAttributes, FeedTimerSystem.Content)] = [:]
+    var requests = 0
+    var authorizationChecks = 0
+    var enabled = true
+    var authorized = true
+  }
+
+  private let state = Mutex(State())
+  var sessions: Set<UUID> {
+    state.withLock { Set($0.cards.keys.compactMap(UUID.init(uuidString:))) }
+  }
+  var requests: Int { state.withLock { $0.requests } }
+  var authorizationChecks: Int { state.withLock { $0.authorizationChecks } }
+
+  func setEnabled(_ enabled: Bool) { state.withLock { $0.enabled = enabled } }
+  func setAuthorized(_ authorized: Bool) { state.withLock { $0.authorized = authorized } }
+
+  func system(in directory: URL, eraseBlocked: Bool = false) -> FeedTimerSystem {
+    FeedTimerSystem(
+      visibility: TimerVisibilityFile(journal: directory),
+      kindDirectoryOverride: directory.appending(path: "TimerKinds"),
+      enabled: { self.state.withLock { $0.enabled } },
+      authorized: {
+        self.state.withLock {
+          $0.authorizationChecks += 1
+          return $0.authorized
+        }
+      },
+      eraseBlocked: { eraseBlocked },
+      active: {
+        let cards = self.state.withLock { $0.cards }
+        return cards.map { id, card in
+          FeedTimerSystem.Card(
+            id: id, attributes: card.0, content: card.1,
+            dismiss: { self.state.withLock { $0.cards[id] = nil } },
+            update: { content in self.state.withLock { $0.cards[id]?.1 = content } })
+        }
+      },
+      request: { attributes, content in
+        self.state.withLock {
+          $0.requests += 1
+          $0.cards[attributes.sessionID] = (attributes, content)
+        }
+        return attributes.sessionID
+      })
+  }
+}
 
 @MainActor
 struct FeedTimerActionTests {
@@ -13,6 +64,83 @@ struct FeedTimerActionTests {
     return FeedTimerAttributes(sessionID: id, byID: id)
   }
 
+  @Test func offDismissesBothCardsAndBlocksNewStartsUntilReenabled() async throws {
+    defer { try? FileManager.default.removeItem(at: directory) }
+    try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+    let cards = TimerCards()
+    let feed = CareEvent(kind: .nursingStart(side: .left))
+    let pump = CareEvent(kind: .pumpStart)
+    await FeedTimers.$system.withValue(cards.system(in: directory)) {
+      FeedTimers.reconcile([feed, pump])
+      await FeedTimers.drain()
+      #expect(cards.sessions == [feed.id, pump.id])
+      cards.setEnabled(false)
+      FeedTimers.preferenceChanged(enabled: false, events: [feed, pump])
+      await FeedTimers.drain()
+      #expect(cards.sessions.isEmpty)
+
+      let next = CareEvent(kind: .pumpStart)
+      let events = [feed, pump, CareEvent(kind: .pumpStop(startID: pump.id)), next]
+      FeedTimers.reconcile(events, localStart: next.id)
+      await FeedTimers.drain()
+      #expect(cards.authorizationChecks == 1)
+      #expect(cards.requests == 2)
+      #expect(cards.sessions.isEmpty)
+
+      cards.setEnabled(true)
+      FeedTimers.preferenceChanged(enabled: true, events: events)
+      FeedTimers.reconcile(events)
+      await FeedTimers.drain()
+      #expect(cards.sessions.isEmpty)
+      let fresh = CareEvent(kind: .nursingStart(side: .right))
+      FeedTimers.reconcile(events + [CareEvent(kind: .nursingStop(startID: feed.id)), fresh])
+      await FeedTimers.drain()
+      #expect(cards.sessions == [fresh.id])
+    }
+  }
+
+  @Test func systemDenialPreventsRequestsWithoutOptingOut() async throws {
+    defer { try? FileManager.default.removeItem(at: directory) }
+    let cards = TimerCards()
+    let feed = CareEvent(kind: .nursingStart(side: .left))
+    cards.setAuthorized(false)
+    await FeedTimers.$system.withValue(cards.system(in: directory)) {
+      FeedTimers.reconcile([feed], localStart: feed.id)
+      await FeedTimers.drain()
+      #expect(cards.authorizationChecks == 1)
+      #expect(cards.requests == 0)
+      cards.setAuthorized(true)
+      FeedTimers.reconcile([feed])
+      await FeedTimers.drain()
+      #expect(cards.sessions == [feed.id])
+    }
+  }
+
+  @Test(arguments: [true, false])
+  func stopWithPublishingPausedCleansUpOnlyDuringErase(blocked: Bool) async throws {
+    try await CareShortcutsTests.withEnvironment(publisher: .disabled) { env, url in
+      let cards = TimerCards()
+      let system = cards.system(in: url.deletingLastPathComponent(), eraseBlocked: blocked)
+      let feed = CareEvent(kind: .nursingStart(side: .left))
+      let pump = CareEvent(kind: .pumpStart)
+      try await env.journal.append(feed)
+      try await env.journal.append(pump)
+      let store = QuickLogStore(journal: env.journal, publisher: .disabled)
+      await FeedTimers.$system.withValue(system) {
+        FeedTimers.reconcile([feed, pump])
+        await FeedTimers.drain()
+        #expect(cards.sessions == [feed.id, pump.id])
+        let result = await env.timerAction(
+          .stop, attributes: attributes(feed), local: store, enabled: { true }, switched: {})
+        #expect(result == .saved)
+        #expect(cards.sessions == (blocked ? [pump.id] : [feed.id, pump.id]))
+      }
+      #expect(try await env.journal.openTimerIDs() == [pump.id])
+    }
+  }
+}
+
+extension FeedTimerActionTests {
   @Test func savedBannerDefersBackgroundSavesWithoutRestartingOnReactivation() {
     var banner = SavedBannerPresentation()
     #expect(banner.taskID(savedCount: 1, active: false) == nil)

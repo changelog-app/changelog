@@ -40,7 +40,13 @@ extension ShortcutEnvironment {
     } catch { return .ignored }
     let outcome = await (shared ?? local).performTimerAction(
       action, attributes: attributes, enabled: enabled, switched: switched)
-    if outcome == .saved { try? await finishSave(shared, access: access) }
+    if outcome == .saved {
+      try? await finishSave(shared, access: access)
+      // An unfinished erase pauses publishing, so the stopped card needs explicit cleanup.
+      if action == .stop, FeedTimers.system.eraseBlocked() {
+        await FeedTimers.endUnmatched(in: local.journal)
+      }
+    }
     return outcome
   }
 }

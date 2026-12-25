@@ -3,8 +3,40 @@ import Core
 import Foundation
 import Synchronization
 
+struct FeedTimerSystem: Sendable {
+  typealias Content = ActivityContent<FeedTimerAttributes.ContentState>
+
+  struct Card {
+    let id: String
+    let attributes: FeedTimerAttributes
+    let content: Content
+    let dismiss: () async -> Void
+    let update: (Content) async -> Void
+  }
+
+  var visibility = TimerVisibilityFile()
+  var kindDirectoryOverride: URL?
+  var kindDirectory: URL? { kindDirectoryOverride ?? FeedTimerKindCache.directory }
+  var enabled: @Sendable () -> Bool = { UserDefaults.standard.liveActivityEnabled }
+  var authorized: @Sendable () -> Bool = { ActivityAuthorizationInfo().areActivitiesEnabled }
+  var eraseBlocked: @Sendable () -> Bool = { PhoneErase.blocked }
+  var active: @Sendable () -> [Card] = {
+    FeedTimers.Timer.activities.compactMap { timer in
+      guard timer.activityState == .active || timer.activityState == .stale else { return nil }
+      return Card(
+        id: timer.id, attributes: timer.attributes, content: timer.content,
+        dismiss: { await timer.end(nil, dismissalPolicy: .immediate) },
+        update: { await timer.update($0) })
+    }
+  }
+  var request: @Sendable (FeedTimerAttributes, Content) throws -> String = { attributes, content in
+    try FeedTimers.Timer.request(attributes: attributes, content: content, pushType: nil).id
+  }
+}
+
 enum FeedTimers {
   typealias Timer = Activity<FeedTimerAttributes>
+  @TaskLocal static var system = FeedTimerSystem()
   private static let tail = Mutex<Task<Void, Never>?>(nil)
   private static let observed = Mutex<[String]>([])
   private static let pending = Mutex<[UUID: Set<UUID>]>([:])
@@ -32,19 +64,19 @@ enum FeedTimers {
     enqueue {
       // Keep the Off turn even if a second tap has already turned the switch back on.
       let projection = FeedTimerPlan.Projection(events)
-      TimerVisibilityFile().update { $0.reconcile(projection, enabled: false) }
+      system.visibility.update { $0.reconcile(projection, enabled: false) }
       await dismissHidden(enabled: enabled)
     }
   }
 
   private static func dismissHidden(enabled: Bool) async {
-    let allowed = enabled && UserDefaults.standard.liveActivityEnabled
+    let allowed = enabled && system.enabled()
     if !allowed { pending.withLock { $0.removeAll() } }
     for timer in oldestObservedFirst() {
       let id = timer.attributes.sessionID
-      guard TimerVisibilityFile().update({ $0.dismiss(id, enabled: allowed) }) else { continue }
-      await timer.end(nil, dismissalPolicy: .immediate)
-      try? FeedTimerKindCache.remove(for: id)
+      guard system.visibility.update({ $0.dismiss(id, enabled: allowed) }) else { continue }
+      await timer.dismiss()
+      try? FeedTimerKindCache.remove(for: id, in: system.kindDirectory)
     }
   }
 
@@ -52,16 +84,16 @@ enum FeedTimers {
     _ events: [CareEvent], practiceAuthor: UUID? = nil, localStart: UUID? = nil,
     merged: Bool = false, realAuthor: UUID? = nil
   ) {
-    let enabled = UserDefaults.standard.liveActivityEnabled
+    let enabled = system.enabled()
     enqueue {
       let projection = FeedTimerPlan.Projection(events, realAuthor: realAuthor)
-      let allowed = enabled && UserDefaults.standard.liveActivityEnabled
+      let allowed = enabled && system.enabled()
       if !allowed { await dismissHidden(enabled: false) }
-      let skipped = TimerVisibilityFile().update {
+      let skipped = system.visibility.update {
         $0.reconcile(projection, enabled: allowed, moved: merged ? localStart : nil)
         return $0.skipped
       }
-      try? FeedTimerKindCache.removeClosed(projection.closed)
+      try? FeedTimerKindCache.removeClosed(projection.closed, in: system.kindDirectory)
       guard allowed else { return }
       let timers = oldestObservedFirst()
       let plan = makePlan(
@@ -79,17 +111,16 @@ enum FeedTimers {
           await timer.update(content)
         }
       }
-      guard ActivityAuthorizationInfo().areActivitiesEnabled else { return }
+      guard system.authorized() else { return }
       for session in plan.start {
-        guard UserDefaults.standard.liveActivityEnabled, let content = content(for: session)
+        guard system.enabled(), let content = content(for: session)
         else { continue }
         let id = session.id.uuidString.lowercased()
         let attributes = FeedTimerAttributes(
           sessionID: id, byID: practiceAuthor?.uuidString.lowercased() ?? id)
         do {
-          let created = try Timer.request(
-            attributes: attributes, content: content, pushType: nil)
-          observed.withLock { $0.append(created.id) }
+          let created = try system.request(attributes, content)
+          observed.withLock { $0.append(created) }
           if let practiceAuthor { pending.withLock { _ = $0[practiceAuthor]?.remove(session.id) } }
         } catch {
           // A denied/background request cannot undo the save.
@@ -98,20 +129,20 @@ enum FeedTimers {
     }
   }
 
-  private static func end(_ removed: Set<String>, of timers: [Timer]) async {
+  private static func end(_ removed: Set<String>, of timers: [FeedTimerSystem.Card]) async {
     let retained = Set(
       timers.filter { !removed.contains($0.id) }.map { $0.attributes.sessionID.lowercased() })
     for timer in timers where removed.contains(timer.id) {
-      await timer.end(nil, dismissalPolicy: .immediate)
+      await timer.dismiss()
       if !retained.contains(timer.attributes.sessionID.lowercased()) {
-        try? FeedTimerKindCache.remove(for: timer.attributes.sessionID)
+        try? FeedTimerKindCache.remove(for: timer.attributes.sessionID, in: system.kindDirectory)
       }
     }
   }
 
   private static func makePlan(
-    _ projection: FeedTimerPlan.Projection, _ timers: [Timer], _ practiceAuthor: UUID?,
-    _ localStart: UUID?, filter: (skipped: Set<UUID>, merged: Bool)
+    _ projection: FeedTimerPlan.Projection, _ timers: [FeedTimerSystem.Card],
+    _ practiceAuthor: UUID?, _ localStart: UUID?, filter: (skipped: Set<UUID>, merged: Bool)
   ) -> FeedTimerPlan {
     let existing = timers.map {
       FeedTimerPlan.Existing(
@@ -132,10 +163,8 @@ enum FeedTimers {
       sharedReal: practiceAuthor == nil && SyncPolicy.realDataEnabled, merged: filter.merged)
   }
 
-  private static func oldestObservedFirst() -> [Timer] {
-    let active = Timer.activities.filter {
-      $0.activityState == .active || $0.activityState == .stale
-    }
+  private static func oldestObservedFirst() -> [FeedTimerSystem.Card] {
+    let active = system.active()
     let activeIDs = active.map(\.id)
     let liveIDs = Set(activeIDs)
     let orderedIDs = observed.withLock { order in
@@ -155,8 +184,8 @@ enum FeedTimers {
       for timer in existing {
         let identifier = timer.attributes.sessionID
         if let id = UUID(uuidString: identifier), open.contains(id) { continue }
-        await timer.end(nil, dismissalPolicy: .immediate)
-        try? FeedTimerKindCache.remove(for: identifier)
+        await timer.dismiss()
+        try? FeedTimerKindCache.remove(for: identifier, in: system.kindDirectory)
       }
     }.value
   }
@@ -198,9 +227,11 @@ enum FeedTimers {
   private static func cache(_ session: Timeline.Session) -> Bool {
     let id = session.id.uuidString.lowercased()
     let kind: FeedTimerKind = session.kind == .nursing ? .nursing : .pumping
-    guard FeedTimerKindCache.resolve(identifier: id) != kind else { return false }
+    guard FeedTimerKindCache.resolve(identifier: id, in: system.kindDirectory) != kind else {
+      return false
+    }
     do {
-      try FeedTimerKindCache.store(kind, for: id)
+      try FeedTimerKindCache.store(kind, for: id, in: system.kindDirectory)
       return true
     } catch { return false }
   }

@@ -73,10 +73,7 @@ struct SwitchFeedSideIntent: LiveActivityIntent {
         switched: { await Self.confirmSwitch(activityID: timer.id) })
       switch outcome {
       case .openToday: return .result(opensIntent: OpenTodayForTimerIntent())
-      case .saved:
-        // An unfinished erase pauses timer updates, so the stopped timer's card would stay.
-        if self == .stop, PhoneErase.blocked { await FeedTimers.endUnmatched(in: store.journal) }
-        await FeedTimers.drain()
+      case .saved: await FeedTimers.drain()
       case .ignored: break
       }
       return .result()
