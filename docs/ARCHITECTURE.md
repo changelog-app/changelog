@@ -832,8 +832,9 @@ annotation text), `flow.py` derives; both consumers share them.
   aging stalls or no shipments. Cache private (0700); `flow-local.sh` refreshes with installed code, moves code only on
   `update`; `install` keeps `serve` running: same page on 127.0.0.1 with Refresh button, refreshes on opening when data
   is over an hour old.
-- Change markers: `.github/factory/changes.json` (`at`, `pr`, `label`). Factory change that may move flow metrics →
-  append a line.
+- Change markers (`flow.markers`): merge of a PR titled `feat|fix|perf|refactor(factory|ci):` or `ci:` / `ci(…):`
+  (`flow.FACTORY_PR`), from #717 on. `.github/factory/changes.json` (`at`, `pr`: null, `label`): events without a PR, plus
+  PRs listed by hand up to #717. No PR edits the file for itself: two open ones would always conflict.
 
 ### Missed-wake drill
 
