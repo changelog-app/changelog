@@ -94,9 +94,14 @@ pick_simulator() {
 # the sibling shard failed. Later rounds and main (2026-12-25): every test runs, so repair gets the full list.
 xcfail="$(dirname "${BASH_SOURCE[0]}")/xcfail.py"
 red=0
-# xcodebuild ran to its end with failed tests (65): the next calls still run and the shard ends red. Else stop here.
+# xcodebuild ran to its end with failed tests (65): the next calls still run and the shard ends red. Else (a crash, or
+# xcfail's own limit) stop here and say so. The EXIT trap reports the failed tests of all calls.
 run_on() {
-  [[ "$FAST_FAIL" == false && "$1" == 65 ]] || exit "$1"
+  [[ "$FAST_FAIL" == false ]] || exit "$1"
+  if [[ "$1" != 65 ]]; then
+    echo "::error::A test run ended early (exit $1), so later tests did not run; this shard stopped."
+    exit "$1"
+  fi
   red=65
 }
 
@@ -131,7 +136,7 @@ run_shard() {
     return
   fi
   FAST_FAIL="${FAST_FAIL:-$(python3 -I "$xcfail" first-round || echo false)}"
-  export FAST_FAIL
+  export FAST_FAIL FAILED_TESTS="$RUNNER_TEMP/failed-tests.jsonl"
   echo "Stop at the first red test: $FAST_FAIL"
   pick_simulator
   IFS=$'\t' read -r sim_udid sim_name sim_os _ <<< "$simulator"
@@ -162,7 +167,8 @@ run_shard() {
   xcrun simctl spawn "$sim_udid" log stream --style compact --predicate 'process == "Changelog"' \
     > "$RUNNER_TEMP/ci-ios-failure/app-log/$shard.txt" 2>&1 &
   app_log=$!
-  trap 'kill "$app_log" 2>/dev/null || true; xcrun simctl ui "$sim_udid" appearance light' EXIT
+  trap 'python3 -I "$xcfail" report || true; kill "$app_log" 2>/dev/null || true
+        xcrun simctl ui "$sim_udid" appearance light' EXIT
   xcrun simctl ui "$sim_udid" appearance light
   local name tests=()
   if [[ "$shard" == test ]]; then

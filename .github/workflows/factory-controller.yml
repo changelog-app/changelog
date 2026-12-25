@@ -648,7 +648,8 @@ jobs:
                       named |= bool(test)
                       path = re.sub(r"[^A-Za-z0-9/._-]", "", str(note.get("path") or ""))[:150]
                       # 700: the assertion plus the labels on screen (xcfail.py, EvidenceTestCase; coordinator 2026-12-23).
-                      text = " ".join(re.sub(r"[@`<>]", " ", str(note.get("message") or "")).split())[:700]
+                      text = " ".join(re.sub(r"[@`<>]", " ", str(note.get("message") or "")).split())
+                      text = text[:4000 if text.startswith("Tests failed: ") else 700]  # Every name, one assertion each.
                       lines.append(f"- {r['name']} {path}:{int(note.get('start_line') or 0)}: {test + ': ' if test else ''}{text}")
               if named:
                   lines.append("CI stopped early, so later tests may fail too." if stopped else

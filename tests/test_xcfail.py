@@ -1,5 +1,7 @@
 import io
+import os
 import sys
+import tempfile
 import textwrap
 import unittest
 import unittest.mock
@@ -22,9 +24,9 @@ CASE = "Test Case '-[QuickLogUITests.QuickLogScreenshotTests {}]' {} (12.3 secon
 class FastFailTests(unittest.TestCase):
     """Coordinator 2026-12-19 (owner test-time plan, step 1): stop at a test's last failed attempt."""
 
-    def run_fake(self, tries, *lines, check=lambda: False, poll=0.05, fast=True):
+    def run_fake(self, tries, *lines, check=lambda: False, poll=0.05, record=None):
         out = io.StringIO()
-        code = xcfail.run(tries, [sys.executable, "-c", FAKE, *lines], stdout=out, poll=poll, check=check, fast=fast)
+        code = xcfail.run(tries, [sys.executable, "-c", FAKE, *lines], stdout=out, poll=poll, check=check, record=record)
         return code, out.getvalue()
 
     def test_without_fast_fail_every_failed_test_is_named_and_a_red_sibling_stops_nothing(self):
@@ -32,18 +34,25 @@ class FastFailTests(unittest.TestCase):
         def failed(test):
             return [f"/w/QuickLogUITests/A.swift:7: error: -[QuickLogUITests.QuickLogScreenshotTests {test}] : {test} is wrong",
                     CASE.format(test, "failed")] * 2
+        record, out = os.path.join(self.enterContext(tempfile.TemporaryDirectory()), "failed"), io.StringIO()
+        xcfail.report(record, out)
+        self.assertEqual(out.getvalue(), "")  # Green shard.
         code, log = self.run_fake(2, *failed("testA"), CASE.format("testB", "failed"), CASE.format("testB", "passed"),
-                                  *failed("testC"), CASE.format("testD", "passed"), check=lambda: True, fast=False)
+                                  *failed("testC"), CASE.format("testD", "passed"), check=lambda: True, record=record)
         self.assertEqual(code, 65)  # xcodebuild ran to its end.
-        self.assertNotIn("this shard stopped", log)
-        summary, *notes = [line for line in log.splitlines() if line.startswith("::error")]
-        self.assertEqual(summary, "::error::Tests failed: QuickLogScreenshotTests.testA, QuickLogScreenshotTests.testC.")
-        self.assertEqual([note.split("title=")[1] for note in notes],
-                         [f"QuickLogScreenshotTests.{t}::{t} is wrong" for t in ("testA", "testC")])
+        self.assertNotIn("::error", log)
+        # Review of #712: GitHub keeps ten error annotations per step. Three red calls: still every name, seven assertions.
+        self.run_fake(2, CASE.format("testCrash", "failed"), CASE.format("testCrash", "failed"), record=record)
         # An app that crashes at launch fails every test, 3 min each: five are enough.
-        code, log = self.run_fake(2, *(line for i in range(5) for line in failed(f"test{i}")), "hang", fast=False)
-        self.assertEqual((code, log.count("title=")), (1, 5))
-        self.assertTrue(log.endswith("::error::5 tests failed, others may too; this shard stopped.\n"), log)
+        code, log = self.run_fake(2, *(line for i in range(5) for line in failed(f"test{i}")), "hang", record=record)
+        self.assertEqual((code, log.splitlines()[-1]), (1, "5 tests failed; this shard stopped."))
+        self.run_fake(2, *failed("testLast"), record=record)
+        xcfail.report(record, out)
+        summary, *notes = out.getvalue().splitlines()
+        tests = ["testA", "testC", "testCrash", *(f"test{i}" for i in range(5)), "testLast"]
+        self.assertEqual(summary, f"::error::Tests failed: {', '.join('QuickLogScreenshotTests.' + t for t in tests)}.")
+        self.assertEqual([note.split("title=")[1] for note in notes],
+                         [f"QuickLogScreenshotTests.{t}::{t} is wrong" for t in tests if t != "testCrash"][:7])
 
     def test_only_a_pull_request_without_an_earlier_red_round_stops_at_its_first_failure(self):
         env = {"GITHUB_EVENT_NAME": "pull_request", "GITHUB_HEAD_REF": "copilot/x", "GITHUB_RUN_ID": "9", "GITHUB_REPOSITORY": "o/r"}
@@ -52,6 +61,7 @@ class FastFailTests(unittest.TestCase):
         for test, screens, change, first in (
                 ([], [], {}, True), ([ran("copilot/y", 8), {"workflow_run": None}], [ran("copilot/x", 9)], {}, True),
                 ([], [ran("copilot/x", 8)], {}, False), ([ran("copilot/x", 8)], [], {}, False),
+                ([], [ran("copilot/x", 9)], {"GITHUB_RUN_ATTEMPT": "2"}, False),  # Re-run of a red round.
                 ([], [], {"GITHUB_EVENT_NAME": "workflow_dispatch", "GITHUB_HEAD_REF": ""}, False)):  # Main.
             with self.subTest(test=test, screens=screens, change=change), unittest.mock.patch.object(
                     xcfail, "api", side_effect=[{"artifacts": test}, {"artifacts": screens}]):

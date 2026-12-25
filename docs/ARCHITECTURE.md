@@ -670,7 +670,8 @@ ci-core and never parks (#684, #679 2026-12-25: parked before `stop` could diagn
 Repair request and diagnosis round quote every failed test of both shards (annotations; no exit codes or sibling stops),
 and say whether CI stopped early. A shard with both a machine message and a real failure = red round.
 Stall on a list fast fail cut short (#679) → one restart per PR: `factory-full-list:v1` note, label off, admission updates
-the branch (as for shared failures), rounds, diagnoses and repair requests count from the note.
+the branch (as for shared failures), rounds, diagnoses and repair requests count from the note. No new head within 1 h
+(update refused) → goes on with the list it has.
 
 Repair: second red CI round → `stop` dispatches gh-aw `factory-diagnose`
 (build critic model, no tools, threat detection; collect sends
@@ -901,8 +902,10 @@ Set simulator appearance before dark launches and restore light on exit, includi
 Every shard test call runs through `scripts/xcfail.py`. Fast fail (coordinator 2026-12-19, owner test-time plan step 1)
 only until a PR's first red iOS round: stops (SIGINT; partial xcresult kept) at a test's last failed attempt (2 with PR
 retry, else 1) or once the sibling shard failed (`actions: read`), annotates `Fast fail: <test>`. Earlier red round = a
-failure artifact from another run of the branch (7 days). After it, and on main: every test and later test call runs,
-one `Tests failed: <all>` annotation, shard ends red; stops only at 5 failed tests per call (app crashing at launch).
+failure artifact from another run (or attempt) of the branch (7 days). After it, and on main: every test and later test
+call runs, shard ends red, `xcfail.py report` annotates once per shard: `Tests failed: <all names>` + the first 7
+assertions (GitHub keeps 10 per step). Stops only at 5 failed tests per call (app crashing at launch) or a crashed
+xcodebuild, and says so.
 Lookup doubt → every test. Why (coordinator 2026-12-25, #679: four failures, one per 2–3 h round; Copilot can't run the
 app). 55 red rounds 12-20 to 12-25: fast fail saved ~2,640 Mac-min; ≤8 later rounds (680 Mac-min) failed on a test the
 round before never reached; first rounds saved 1,147 of it.

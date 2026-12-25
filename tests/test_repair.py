@@ -249,7 +249,8 @@ class RepairTests(unittest.TestCase):
         def note(message, title=""):
             return {"annotation_level": "failure", "path": "QuickLogUITests/A.swift", "start_line": 7, "title": title, "message": message}
         names = [f"QuickLogScreenshotTests.test{c}" for c in "ABCDEF"]
-        notes = {5: [note("Process completed with exit code 65."), note(f"Tests failed: {', '.join(names[:4])}."),
+        many = "Tests failed: " + ", ".join(f"{n}{i}" for i in range(9) for n in names) + "."  # Longer than an assertion's cap.
+        notes = {5: [note("Process completed with exit code 65."), note(many),
                      *[note(f"{n} is wrong", n) for n in names[:4]]],
                  6: [note("Process completed with exit code 65."), *[note(f"{n} is wrong", n) for n in names[4:]]]}
         failed = {"app": {"id": 15368}, "head_sha": HEAD, "status": "completed", "conclusion": "failure"}
@@ -259,6 +260,7 @@ class RepairTests(unittest.TestCase):
         text = self.worker["detail"](REPO, HEAD, None)
         for n, job in zip(names, ["ci-ios-test"] * 4 + ["ci-ios-screens"] * 2):
             self.assertIn(f"\n- {job} QuickLogUITests/A.swift:7: {n}: {n} is wrong", text)
+        self.assertIn(many, text)
         self.assertNotIn("exit code", text)
         self.assertTrue(text.endswith("These are all failed tests of these jobs. Fix them all in one push."), text)
         notes[6] = [note("Fast fail: ci-ios-test failed first; this shard stopped.")]
@@ -1041,7 +1043,8 @@ class StopTests(unittest.TestCase):
 
     def test_restarted_pr_waits_for_its_updated_branch_then_starts_over(self):
         from scripts.factory import diagnose, guardrail_report
-        def bot(body, at="2026-12-25T04:58:00Z"):
+        now = datetime.now(timezone.utc)
+        def bot(body, at=now.strftime("%Y-%m-%dT%H:%M:%SZ")):
             return {"user": {"id": 41898282}, "body": body, "created_at": at, "updated_at": at}
         spent = [bot(diagnose.REQUEST.format("c" * 40))] * 3 + [
             bot(f"{guardrail_report.STALL}\n#7 stopped after two red CI rounds. Please review the failed checks."),
@@ -1054,6 +1057,18 @@ class StopTests(unittest.TestCase):
                 self.assertEqual(out, "checked=" + json.dumps([[7, head, *checked]], separators=(",", ":")) + "\n")
                 self.assertEqual(diagnose.REQUEST.format(head) in " ".join(posts), asked)  # Diagnosed with the full list.
                 self.assertNotIn("factory:stalled", str(posts))
+        # Review of #712: GitHub refuses to update a branch that has all of `main`. After an hour the PR goes on as it is.
+        hour_ago = (now - timedelta(minutes=61)).strftime("%Y-%m-%dT%H:%M:%SZ")
+        older = self.RED | {"id": 4, "head_sha": "c" * 40}
+        self.existing, posts = [*spent[:-1], bot(spent[-1]["body"], hour_ago)], []
+        out, _ = self.run_stop(lambda path, method, body: posts.append(str(body)), runs=[old, older])
+        self.assertEqual(out, f'checked=[[7,"{HEAD}"]]\n')
+        self.assertIn(diagnose.REQUEST.format(HEAD), " ".join(posts))
+        # An attempt held before the restart is still no red round.
+        held = bot(f"CI infra\n\n<!-- factory-ci-held:v1:7:{HEAD}:1 -->", hour_ago)
+        self.existing, posts = [held, *self.existing], []
+        self.run_stop(lambda path, method, body: posts.append(str(body)), runs=[old])
+        self.assertEqual(posts, [])
         self.existing = ()
 
     def test_second_red_round_requests_one_diagnosis_then_third_round_or_failure_stalls(self):

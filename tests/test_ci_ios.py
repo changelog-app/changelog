@@ -105,7 +105,7 @@ if [ "$TEST_RUNNER_WIDGET_FACES" = 1 ]; then
 fi
 case " $* " in *" test-without-building "*) [ -f booted ] || echo "tested before boot" >> build-args ;; esac
 printf '%s\\n' "$@" >> build-args
-case " $* " in *QuickLogUnit.xcresult*) [ -z "$UNIT_FAILS" ] || exit 65 ;; esac
+case " $* " in *QuickLogUnit.xcresult*) case "$UNIT_FAILS" in "") ;; 1) exit 65 ;; *) exit "$UNIT_FAILS" ;; esac ;; esac
 case " $* " in *QuickLogDark.xcresult*) [ -z "$DARK_FAILS" ] || exit 65 ;; esac
 """,
                 "codesign": '#!/bin/sh\n[ "$1" = --verify ] && printf "verify %s\\n" "${2##*/}" >> build-args\n',
@@ -222,6 +222,11 @@ case " $* " in *QuickLogDark.xcresult*) [ -z "$DARK_FAILS" ] || exit 65 ;; esac
         result, _, _, ran = self.run_build({"devices": {IOS + "27-10": [image]}}, capture=True, shard="test",
                                            UNIT_FAILS="1", DARK_FAILS="1", FAST_FAIL="false")
         self.assertEqual((result.returncode, ran), (65, failed))
+        # Any other exit is a crash or xcfail's own limit: stop, and say that the list may be short.
+        result, _, _, ran = self.run_build({"devices": {IOS + "27-10": [image]}}, capture=True, shard="test",
+                                           UNIT_FAILS="70", FAST_FAIL="false")
+        self.assertEqual((result.returncode, ran[-len(unit) - 2:]), (70, ["appearance light", *unit, "appearance light"]))
+        self.assertIn("::error::A test run ended early (exit 70), so later tests did not run; this shard stopped.", result.stdout)
 
     def test_pull_request_round_skips_the_tests_of_areas_its_paths_leave_out(self):
         # Owner test-time plan A (coordinator 2026-12-19): unit and app tests always; only changed areas capture.

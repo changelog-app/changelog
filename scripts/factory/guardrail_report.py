@@ -509,11 +509,12 @@ def reconcile_red(request, pr, repo, allowed, log=None):
     if not hold and head not in {sha for sha, _ in red}:
         return "running" if running else None
     path = f"issues/{n}/comments"
-    left, raw = diagnose.since_restart(list(pages(request, path)))
-    if left == head:
+    every = list(pages(request, path))
+    if diagnose.updating(every, head):
         return "running"  # Admission updates the branch; the new head's round brings the full list.
+    raw = diagnose.since_restart(every)[1]
     # An attempt re-run as held never counts as a red round, even if its re-run is red.
-    red -= {(m[2], m[3]) for c in raw if _owned(c) and (m := HELD.search(c["body"])) and m[1] == str(n)}
+    red -= {(m[2], m[3]) for c in every if _owned(c) and (m := HELD.search(c["body"])) and m[1] == str(n)}
     if hold:
         kind, why, run = hold
         live = request("GET", f"pulls/{n}")
@@ -523,14 +524,14 @@ def reconcile_red(request, pr, repo, allowed, log=None):
             # A re-run would test the same merge commit; admission updates the branch once the fix merges.
             idea = re.search(r"#([1-9]\d*)\Z", why)[1]
             marker = f"<!-- factory-ci-shared:v1:{n}:{head}:{idea} -->"
-            if not any(_owned(c) and c["body"].endswith(marker) for c in raw):
+            if not any(_owned(c) and c["body"].endswith(marker) for c in every):
                 request("POST", path, {"body": (
                     f"CI red with the same failure as `main` (fix idea #{idea}), so Copilot isn't asked. Once that fix "
                     f"merges, the factory updates this branch and CI runs again.\n\n{marker}")})
             return kind
         marker = f"<!-- factory-ci-held:v1:{n}:{head}:1 -->"
         if run["run_attempt"] == 1:
-            if any(_owned(c) and c["body"].endswith(marker) for c in raw):
+            if any(_owned(c) and c["body"].endswith(marker) for c in every):
                 return kind
             request("POST", f"actions/runs/{run['id']}/rerun-failed-jobs", {})
             request("POST", path, {"body": (

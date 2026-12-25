@@ -52,6 +52,14 @@ def asks(comments):
     return [i for i, c in enumerate(comments) if bot(c) and REQUESTED.fullmatch(c["body"])]
 
 
+def updating(comments, head, now=None):
+    """Restarted on this head within the hour: its branch update is due. After that (GitHub refuses an up-to-date branch)
+    the PR goes on with the list it has (review of #712)."""
+    left, rest = since_restart(comments)
+    return left == head and (now or datetime.now(timezone.utc)) - timestamp(
+        comments[len(comments) - len(rest) - 1]["created_at"]) < timedelta(hours=1)
+
+
 def since_restart(comments):
     """(head, comments after it) of the PR's restart with a full failure list, else (None, all). Red rounds, diagnoses and
     repair requests count from there: before it, fast fail showed one failure per round (#679)."""
