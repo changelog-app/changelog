@@ -189,6 +189,12 @@ class RecordTests(unittest.TestCase):
         self.assertEqual(f.step(8), ("Being designed", flow.ts(t(1))))
         # 3: the PR closes follow-up 1, which shows the work. 4 has no seat, 7 is blocked, 5 is parked.
         self.assertEqual([f.step(n) for n in (3, 4, 7, 5)], ["line", "line", "line", "hold"])
+        # A first part merged at 3:00. Assigned again later: the next part is being built.
+        first = item(12, pr=True, part=[11], merged=t(3), state="closed", closed=t(3))
+        idea = item(11, assignees=["Copilot"])
+        for assigned, want in ((t(2), "line"), (t(4), ("Being built", flow.ts(t(4))))):
+            again = flow.Flow(snap([idea, first], {11: [ev("assigned", assigned, to="Copilot")]}), NOW)
+            self.assertEqual(again.step(11), want)
         f.runs[10].update(status="in_progress", conclusion=None, started=t(6))
         self.assertEqual(f.step(1), ("Tests running", flow.ts(t(6))))
 
@@ -211,7 +217,7 @@ class FrontTests(unittest.TestCase):
     def model(self, hours_ago, seg="Seat wait"):
         merged = [NOW - timedelta(hours=h) for h in hours_ago]
         return {"now": NOW, "days": [NOW.date() - timedelta(days=i) for i in range(20, -1, -1)], "incidents": [],
-                "steps": [], "shipped": [{"n": n, "merged": at} for n, at in enumerate(merged)],
+                "missing": 0, "stalls": 0, "steps": [], "shipped": [{"n": n, "merged": at} for n, at in enumerate(merged)],
                 "segments": {n: [(at - timedelta(hours=6), at - timedelta(hours=2), seg),
                                  (at - timedelta(hours=2), at, "CI running")] for n, at in enumerate(merged)}}
 
@@ -221,9 +227,22 @@ class FrontTests(unittest.TestCase):
                               ([1, 2], "About the usual pace: 2 ideas"), ([1, 2, 3, 4], "Faster: 4 ideas")):
             line = flow_front.headline(flow_front.answers(self.model(recent + week), timezone.utc))
             self.assertTrue(line.startswith(start), line)
-            self.assertTrue(line.endswith("Most time goes to waiting in line: 4 of 6 hours per idea."), line)
+            self.assertTrue(line.endswith("In the last 7 days most time went to waiting in line: 4 of 6 hours per idea."),
+                            line)
         quiet = flow_front.headline(flow_front.answers(self.model([]), timezone.utc))
         self.assertEqual(quiet, "About the usual pace: 0 ideas shipped in the last 24 hours, 0 a day the week before.")
+
+    def test_fewer_rescues_are_not_green_while_reads_are_missing_or_work_is_stuck(self):
+        def line(merges=(1,), **changed):
+            before = {"start": NOW - timedelta(hours=30)}
+            return flow_front.rescues(flow_front.answers(self.model(merges) | {"incidents": [before]} | changed,
+                                                         timezone.utc))
+        self.assertIn("delta good", line())
+        self.assertNotIn("could not be read", line())
+        for changed, why in (({"missing": 2}, "could not be read"), ({"stalls": 1}, "but something has been stuck"),
+                             ({"merges": ()}, "but nothing shipped")):
+            self.assertIn(why, line(**changed))
+            self.assertNotIn("delta good", line(**changed))
 
     def test_days_and_hours_count_the_same_merges(self):
         a = flow_front.answers(self.model([1, 13, 30, 24 * 8]), timezone.utc)

@@ -807,7 +807,8 @@ annotation text), `flow.py` derives; both consumers share them.
   factory comments end with a recognized `AUTOMATION` marker. Counted from 12-14 (old workflows dispatched as owner).
 - Local dashboard (`flow_dashboard.py` + `flow_front.py` + `flow_page.py`, Plotly pinned): renders locally, never
   committed. First screen (`flow_front.py`): pace vs week before, ideas shipped, hours per shipped idea in six groups,
-  open ideas at work; Days (local) or Hours (rolling 24 h). Rest under "All charts". There: last 7
+  open ideas at work; Days (local) or Hours (rolling 24 h). Rescues never green with missing reads, aging stalls or no
+  shipments; missing reads said outright. Rest under "All charts". There: last 7
   complete UTC days for tiles and charts, today shaded partial, data-read time, no green zero with missing reads,
   aging stalls or no shipments. Cache private (0700); `flow-local.sh` refreshes with installed code, moves code only on
   `update`; `install` keeps `serve` running: same page on 127.0.0.1 with Refresh button, refreshes on opening when data

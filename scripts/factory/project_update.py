@@ -47,6 +47,24 @@ def linked(source, seeds):
         for n in sorted(set(numbers) - set(known)):
             known[n] = flow_fetch.issue_facts(source.get(f"repos/{source.repo}/issues/{n}"))
 
+    def named(numbers):
+        """The issues among `Part of` numbers: free text, so one may not exist or be a PR."""
+        out = set()
+        for n in sorted(numbers):
+            if n not in known:
+                try:
+                    row = flow_fetch.issue_facts(source.get(f"repos/{source.repo}/issues/{n}"))
+                except flow_fetch.GitHubOperationError as error:
+                    if not str(error).endswith(("HTTP 404", "HTTP 410")):
+                        raise
+                    continue
+                if row["pr"]:
+                    continue
+                known[n] = row
+            if not known[n]["pr"]:
+                out.add(n)
+        return out
+
     facts(seeds)
     issues, prs = {n for n in seeds if not known[n]["pr"]}, {n for n in seeds if known[n]["pr"]}
     done_issues, done_prs = set(), set()
@@ -60,7 +78,8 @@ def linked(source, seeds):
             known[p].update(flow_fetch.pull_facts(source.get(f"repos/{source.repo}/pulls/{p}")), fixes=links[p],
                             links=True)
         done_prs |= new
-        issues = {t for p in new for t in links[p] + known[p]["part"]} - done_issues
+        issues = {t for p in new for t in links[p]} | named({t for p in new for t in known[p]["part"]})
+        issues -= done_issues
         facts(issues)
         prs = set()
     return known

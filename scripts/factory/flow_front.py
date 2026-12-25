@@ -62,7 +62,10 @@ def answers(m, tz=None):
     last, usual = len(merged(m, now - DAY, now)), len(merged(m, now - DAY - WEEK, now - DAY)) / 7
     rescues = [sum(1 for i in m["incidents"] if a < i["start"] <= a + DAY) for a in (now - DAY, now - 2 * DAY)]
     steps = sorted(((r, *s) for r, s in m["steps"] if isinstance(s, tuple)), key=lambda s: s[2])
-    return {"last": last, "usual": usual, "rescues": rescues, "steps": steps,
+    # Zero or fewer rescues isn't good news while reads are missing, something is stuck or nothing ships.
+    doubts = [why for why, bad in (("something has been stuck for over 4 hours", m["stalls"]),
+                                   ("nothing shipped", not last)) if bad]
+    return {"last": last, "usual": usual, "rescues": rescues, "steps": steps, "doubts": doubts, "missing": m["missing"],
             "line": sum(s == "line" for _, s in m["steps"]), "hold": sum(s == "hold" for _, s in m["steps"]),
             "days": view(m, [(d.date().isoformat(), d, min(d + DAY, now)) for d in days], WEEK, "the week before"),
             "hours": view(m, [(h.astimezone(tz).strftime("%Y-%m-%dT%H:%M"), h - DAY, h) for h in hours], DAY,
@@ -81,7 +84,8 @@ def headline(a):
     time = a["days"]["spent"][0]
     if any(time.values()):
         group = max(time, key=time.get)
-        out += f" Most time goes to {group[0].lower() + group[1:]}: {number(time[group])} of {number(sum(time.values()))} hours per idea."
+        out += (f" In the last 7 days most time went to {group[0].lower() + group[1:]}: {number(time[group])} of "
+                f"{number(sum(time.values()))} hours per idea.")
     return out
 
 
@@ -90,6 +94,19 @@ def trend(now, before, lower_is_better, tail=""):
     flat = abs(now - before) <= before / 10
     arrow, tone = ("→", "") if flat else ("↑" if now > before else "↓", "good" if (now < before) == lower_is_better else "bad")
     return f'<span class="delta {tone}">{arrow} from {number(before)}{esc(tail)}</span>'
+
+
+def rescues(a):
+    """The one extra number. Never green while `doubts` or missing reads say otherwise."""
+    now, before = a["rescues"]
+    change = trend(now, before, True, " the day before")
+    if a["doubts"] or a["missing"]:
+        change = change.replace("delta good", "delta")
+        if a["doubts"] and (now == 0 or now < before):
+            change += f' <span class="delta bad">but {" and ".join(a["doubts"])}</span>'
+    unread = ('<p class="delta bad">Some test runs could not be read, so the numbers here may be too low.</p>'
+              if a["missing"] else "")
+    return f"<div><p>Manual rescues in the last 24 hours: <b>{now}</b>, goal 0 {change}</p>{unread}</div>"
 
 
 def lasted(delta):
@@ -151,8 +168,7 @@ def html(p):
                    f'<span>{esc(step)}</span><b>{lasted(p.m["now"] - since)}</b></li>' for r, step, since in a["steps"][:LIMIT])
     more = [f"{len(a['steps']) - LIMIT} more being worked on"] if len(a["steps"]) > LIMIT else []
     more += [f"{a[k]} {words}" for k, words in (("line", "waiting in line"), ("hold", "on hold")) if a[k]]
-    return (f'<p class="answer">{esc(headline(a))}</p><div class="bar"><p>Manual rescues in the last 24 hours: '
-            f'<b>{a["rescues"][0]}</b>, goal 0 {trend(*a["rescues"], True, " the day before")}</p>'
+    return (f'<p class="answer">{esc(headline(a))}</p><div class="bar">{rescues(a)}'
             '<div class="switch" role="group" aria-label="Chart period"><button type="button" value="days" '
             'aria-pressed="true">Days</button><button type="button" value="hours" aria-pressed="false">Hours</button></div>'
             f'</div>{charts(p, "days", a["days"])}{charts(p, "hours", a["hours"])}'

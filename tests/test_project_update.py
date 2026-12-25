@@ -89,6 +89,27 @@ class ClosedByTests(unittest.TestCase):
         self.assertEqual(seen[0].count("{"), seen[0].count("}"))
 
 
+class LinkedTests(unittest.TestCase):
+    def test_part_of_brings_the_idea_and_survives_wrong_numbers(self):
+        class Missing(Source):
+            status = 404
+
+            def get(self, path):
+                if path.endswith("/issues/99"):
+                    raise flow_fetch.GitHubOperationError(f"repos/{REPO}/issues/99: HTTP {self.status}")
+                return super().get(path)
+        body = {"body": "- Part of #12\n- Part of #99\n- Part of #21"}  # An idea, nothing, another PR.
+        source = Missing({12: issue(12), 20: issue(20, pr=True), 21: issue(21, pr=True)}, {20: pull(20) | body}, [])
+        with patch.object(pu, "closed_by", side_effect=lambda s, ns: {n: [] for n in ns}), \
+                patch.object(pu.flow_fetch, "closing_links", side_effect=lambda s, ns: {n: [] for n in ns}):
+            known = pu.linked(source, [20])
+            self.assertEqual(sorted(known), [12, 20])
+            self.assertEqual(flow.Flow({"items": known, "events": {}, "runs": {}, "jobs": {}}, NOW).prs_of[12], {20})
+            source.status = 502  # A real read error still stops the run.
+            with self.assertRaises(flow_fetch.GitHubOperationError):
+                pu.linked(source, [20])
+
+
 class UpdateTests(unittest.TestCase):
     def run_update(self, source, changed, closes, closers, board=None, complete=True, timeline=None):
         board = board or {}

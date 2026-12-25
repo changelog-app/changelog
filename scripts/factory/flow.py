@@ -312,8 +312,11 @@ class Flow:
             return "Tests passed, waiting to merge", max(rounds[-1][1], latest("copilot_work_finished"))
         if stage == "Building" and prs:
             return "Being built", latest("copilot_work_started")
-        if stage == "Building" and not self.prs_of[n]:
-            return "Being built", latest("assigned", to=COPILOT)
+        if stage == "Building":
+            # Assigned again after an earlier part: being built. Not since: a follow-up carries the rest.
+            assigned = latest("assigned", to=COPILOT)
+            if all(ts(self.items[p]["closed"]) < assigned for p in self.prs_of[n]):
+                return "Being built", assigned
         if stage == "Design":
             return "Being designed", latest("labeled", label="design:needed")
         if stage == "Idea" and not any(b == self.now for _, b in self.blocked(n)):
