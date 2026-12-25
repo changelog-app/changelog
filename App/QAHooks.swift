@@ -373,11 +373,13 @@
     var body: some View {
       let flags =
         "contrast=\(contrast == .increased);motion=\(reduceMotion);ax5=\(typeSize == .accessibility5);size=\(typeSize)"
+      let camera = Bundle.main.object(forInfoDictionaryKey: "NSCameraUsageDescription") as? String
       Text("QA probe")
         .font(.system(size: 1))
         .foregroundStyle(.clear)
         .accessibilityIdentifier("qaProbe")
-        .accessibilityValue("\(flags);announcement=\(announcement ?? "");reply=\(reply ?? "")")
+        .accessibilityValue(
+          "\(flags);camera=\(camera ?? "");announcement=\(announcement ?? "");reply=\(reply ?? "")")
     }
   }
 #endif

@@ -8,7 +8,16 @@
     "QuickLogScreenshotTests/testBackupHuckleberryLight",
     "QuickLogScreenshotTests/testBackupHuckleberryDark"
   ],
+  "light": [
+    "backup-light-export-result",
+    "backup-light-restore-result"
+  ],
+  "dark": [
+    "backup-dark-export-result",
+    "backup-dark-restore-result"
+  ],
   "paths": [
+    "App/BackupShareSheet.swift",
     "App/BackupView.swift",
     "App/BackupMessages.swift",
     "App/HuckleberryImportButton.swift",
