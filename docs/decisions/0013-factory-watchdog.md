@@ -90,7 +90,8 @@ or it hit its job cap after its tests passed (coordinator 2026-12-22; #549,
 or every failed shard failed only in iOS tests at sites the #414
 bot-log line (#84; #147 until 2026-12-22) named costliest in 3 days (flake). Held → no `@copilot` round, not a
 red round; `stop` re-runs failed jobs once per head (PR marker). Infra still
-red → one line per head on the open `factory:ci-infra` issue (opened once). Flake still red → normal red round. Second red round → one `factory-diagnose` run
+red → one line per head on the open `factory:ci-infra` issue (opened once).
+Head's CI run still open → repair asks only for a red ci-core, never parks (`stop` judges first; #684, #679). Flake still red → normal red round. Second red round → one `factory-diagnose` run
 per PR (read-only gh-aw agent, safe-output comment, threat detection);
 repair links its verified diagnosis in one owner `@copilot` round. Failed
 diagnosis or none within 30 min → asked again, also for a PR it already

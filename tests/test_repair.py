@@ -108,6 +108,34 @@ class RepairTests(unittest.TestCase):
         self.worker["repair"](red, REPO, [], 17, "synthetic")
         self.assertFalse(comments)
 
+    def test_red_shard_of_an_open_ci_run_waits_for_stop_and_nothing_parks_before_it(self):
+        # #679 02:47Z: ci-ios-screens failed, the run was still open, so `stop` saw no red and repair parked the PR for a
+        # simulator failure. #684 00:36Z: parked the same way before its diagnosis.
+        comments, parked = [], []
+        def post(path, token, body):
+            comments.append({"user": OWNER, "body": body, "created_at": "t", "updated_at": "t"})
+            return comments[-1]
+        def runs(path):
+            sha = path.split("/commits/")[1].split("/")[0]
+            return [{"check_runs": [{"id": i, "name": name, "app": {"id": 15368}, "status": "completed", "head_sha": sha,
+                                     "conclusion": "failure" if name == red else "success"}
+                                    for i, name in enumerate(("ci-core", "ci-ios-screens"), 5)]}]
+        self.worker.update(api=lambda path, **_: comments if "/comments?" in path else [] if "/timeline?" in path else latest,
+                           queue=lambda *_: "clear", api_pages=runs, credential=post, detail=lambda *_: "",
+                           park=lambda issue, head: parked.append(head[0]))
+        def wake(sha, held=None):
+            nonlocal latest
+            latest = PR | {"mergeable_state": "clean", "head": PR["head"] | {"sha": sha * 40}}
+            before = len(comments)
+            self.worker["repair"](latest, REPO, [], 17, "synthetic", held)
+            return len(comments) - before
+        latest, red = None, "ci-ios-screens"
+        self.assertEqual([wake("a", "running"), wake("a"), wake("b", "running"), wake("b")], [0, 1, 0, 1])
+        red = "ci-core"  # Its push saves the Mac jobs that still run.
+        comments.pop()
+        self.assertEqual((wake("b", "running"), wake("c", "running"), parked), (1, 0, []))
+        self.assertEqual((wake("c"), parked), (0, ["c"]))
+
     def test_two_compile_failures_spend_no_repair_round_and_a_failed_diagnosis_frees_the_head(self):
         from scripts.factory import diagnose
         comments, parked = [], []
@@ -958,6 +986,24 @@ class StopTests(unittest.TestCase):
                 self.assertEqual(f"repos/{REPO}/actions/runs/5/rerun-failed-jobs" in [p for p, _ in posts], held)
                 if held:
                     self.assertIn("CI infra (ci-ios-test `lost runner`)", posts[1][1]["body"])
+
+    def test_stop_tells_repair_when_the_heads_ci_run_is_still_open(self):
+        posts = []
+        done = self.RED | {"conclusion": "success"}
+        for run, checked in ((self.RED | {"status": "in_progress", "conclusion": None}, [7, HEAD, "running"]), (done, [7, HEAD])):
+            with self.subTest(status=run["status"]):
+                out, _ = self.run_stop(lambda path, method, body: posts.append(path), runs=[run])
+                self.assertEqual((out, posts), ("checked=" + json.dumps([checked], separators=(",", ":")) + "\n", []))
+
+    def test_app_the_simulator_never_started_is_infra(self):
+        # #679 at 8686a98e: both attempts of the first test after the widgets; not Copilot's.
+        for message in ("Failed to get background assertion for target app with pid 23477: No failure details provided",
+                        "Application 'com.kivarsha.changelog' does not have a process ID Visible: Changelog"):
+            with self.subTest(message):
+                posts, self.notes = [], [{"annotation_level": "failure", "message": message}]
+                out, _ = self.run_stop(lambda path, method, body: posts.append((path, body)))
+                self.assertEqual(out, f'checked=[[7,"{HEAD}","infra"]]\n')
+                self.assertEqual(posts[0][0], f"repos/{REPO}/actions/runs/5/rerun-failed-jobs")
 
     def test_second_red_round_requests_one_diagnosis_then_third_round_or_failure_stalls(self):
         # #291: Linux Copilot split QuickLogStore for SwiftLint, missed the explicit CoreAppTests list, stalled; ~8 hand
