@@ -189,14 +189,10 @@ jobs:
     runs-on: xcode-27
     env:
       DEVELOPER_DIR: /Applications/Xcode_27.2.app/Contents/Developer
-    # iOS 27.2 PR capture: test step 48.8 min, job 50m03s (run 50153075478; Huckleberry 157 s vs 35 s on 26.5).
-    # Room for one retry of the longest capture (testSyntheticQuickLog 1105 s): #398 run 50202990888 hit 60:00 in a
-    # passing Night retry, so the whole round was lost (a timeout costs the full job plus a re-run). Per-area tests:
-    # every area took 63 min (#491 run 50627281217) and timed out at 75 (run 50644016586); the full suite runs them all.
-    # Before #578: every area on this shard, 67–75 min clean; run 50679067605 hit 90 with three retries (one a 414 s
-    # post-boot stall). PR rounds since 12-20: p50 53, p90 63, max 73.4 min (52 green), so 75 left no room for a slow
-    # runner; 90 does.
-    timeout-minutes: ${{ inputs.suite == 'full' && 110 || 90 }}
+    # Normal runner: PR rounds p50 53, p90 63, max 73.4 min (52 green since 12-20); every area on this shard 67–75 min.
+    # Slow runner: run 50679067605 hit the old 90 with three retries (testBackupExportLight 414 s, then 57 s). 120 leaves 30 min
+    # past that for PR rounds and the full suite: a timeout costs the full job plus a re-run.
+    timeout-minutes: 120
     permissions:
       # Fast fail (coordinator 2026-12-19): read the sibling shard's state.
       actions: read
@@ -266,14 +262,10 @@ jobs:
     runs-on: xcode-27
     env:
       DEVELOPER_DIR: /Applications/Xcode_27.2.app/Contents/Developer
-    # Room for one retry of the longest capture: #397 run 50199251944 hit 50:03 after a passing Dark retry (731 s).
-    # Night-AX, dark, contrast and widgets took 59 and 67 min (#491 runs 50627281217, 50644016586).
-    # Full suite ~66 min (run 50665314529). PR rounds since 12-20 (lock-face probe first, #509): p50 62, p90 67, max 79
-    # min (44 green). #553 run 50924527463 passed all 20 area tests at 75 min on a slow runner, then hit 80 in widgets.
-    # #606 runs 51201249876 x2 (12-23): all 21 area tests green at 79 and 87 min, widgets cut at 95 both times.
-    # #612 run 51238023740 reached Settings dark at ~84 min after a Practice retry. Allow another light-pass
-    # equivalent for Settings, sharing status and Timeline (~20 min), then widgets and extraction.
-    timeout-minutes: ${{ inputs.suite == 'full' && 120 || 125 }}
+    # Normal runner: PR rounds p50 62, p90 67, max 79 min (44 green since 12-20); full suite ~66 min.
+    # Slow runner: #681 run 51585783170 attempt 1 passed after one retry (testRealJournalSharingAX5Light). testSyntheticWidgets
+    # passed once in 1511 s. Uploaded at 2h05m, cut at the old 125 in cleanup. 160 leaves 35 min past that for another retry.
+    timeout-minutes: 160
     permissions:
       # Fast fail (coordinator 2026-12-19): read the sibling shard's state.
       actions: read

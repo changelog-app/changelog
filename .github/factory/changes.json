@@ -19,5 +19,11 @@
   {"at": "2026-12-22T23:45:12Z", "pr": 604, "label": "Shelve ideas"},
   {"at": "2026-12-23T00:44:20Z", "pr": 608, "label": "Auth box no ask"},
   {"at": "2026-12-23T01:03:55Z", "pr": 609, "label": "Canaries retired"},
-  {"at": "2026-12-24T23:00:00Z", "pr": 700, "label": "Compile reds, diagnosis retry"}
+  {"at": "2026-12-24T23:04:56Z", "pr": 701, "label": "Wake on ready"},
+  {"at": "2026-12-24T23:12:33Z", "pr": 700, "label": "Compile reds, diagnosis retry"},
+  {"at": "2026-12-24T23:32:05Z", "pr": 703, "label": "Critic on every PR"},
+  {"at": "2026-12-25T00:02:55Z", "pr": 704, "label": "Silent idea stops"},
+  {"at": "2026-12-25T00:56:57Z", "pr": 705, "label": "Last review, 195 KB view"},
+  {"at": "2026-12-25T01:53:49Z", "pr": 708, "label": "Diagnosis dead ends"},
+  {"at": "2026-12-25T02:38:15Z", "pr": 709, "label": "Any diagnosis label"}
 ]

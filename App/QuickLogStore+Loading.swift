@@ -140,9 +140,9 @@ struct ShortcutEnvironment {
     guard let store, let flow = store.sharing, let live = store.live,
       let member = flow.liveMembership, !member.practice
     else { return }
-    let events = try await withJournal(access) { try? $0.load() }
-    if let events, flow.liveMembership == member {
-      store.project(events)
+    let history = try await withJournal(access) { try? $0.loadWithNewerEntries() }
+    if let history, flow.liveMembership == member {
+      store.project(history)
     }
     Task {
       guard (try? await check(access)) != nil, flow.liveMembership == member else { return }
@@ -180,7 +180,9 @@ extension QuickLogStore {
     publisher.publishTimers(events, realAuthor: author)
   }
 
-  func applyLive(_ merged: [CareEvent], state: SyncStateSnapshot) async {
+  func applyLive(_ history: JournalRead, state: SyncStateSnapshot) async {
+    let merged = history.events
+    newerNotice.entries = history.newerEntries
     syncState = state
     catchUpFailed = state.catchUpFailed
     verifiedForSync.subtract(merged.map(\.id))
@@ -190,7 +192,7 @@ extension QuickLogStore {
         merged, over: previous, journal: journal, publisher: publisher),
       events == previous
     else { return }
-    project(merged)
+    project(history)
   }
 
   private static func publishMerge(
@@ -294,7 +296,7 @@ extension QuickLogStore {
         syncState = state
         verifiedForSync = verifiedForSync.filter { state.status(for: $0) != .synced }
         catchUpFailed = state.catchUpFailed
-        project(try await session.journal.load())
+        project(try await session.journal.loadWithNewerEntries())
       } catch {
         catchUpFailed = true
       }
@@ -314,7 +316,7 @@ extension QuickLogStore {
       if let accountFiles, pending.isEmpty, try accountFiles.realJournalAbsent {
         // A foreground/relaunch after erase is not an edit. Leave the journal and widget absent.
         if journal === CareJournal.shared { await FeedTimers.clear(practice: false) }
-        project([])
+        project(([], .none))
         show(nil)
         phase = .ready
         return

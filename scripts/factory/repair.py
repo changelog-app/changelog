@@ -72,7 +72,8 @@ def main(mode):
         else:
             hold = guardrail_report.reconcile_red(request, pr, repo, allowed, log)
         if SHA.fullmatch(head):
-            # Held (CI infra or a known flake): repair skips its red-CI @copilot round. `compile` still gets one.
+            # Held (CI infra or a known flake): repair skips its red-CI @copilot round. `compile` still gets one, `running`
+            # only for a red ci-core.
             checked.append([n, head, hold] if hold else [n, head])
     inspect(api(root + "/pulls?state=open&base=main&per_page=100", paginate=True), stop)
     try:

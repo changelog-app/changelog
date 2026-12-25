@@ -27,24 +27,10 @@ struct BackupContent: View {
       }
     }
   }
-  private enum Operation: String {
-    case readJournal = "Reading journal…"
-    case prepareShare = "Preparing file…"
-    case readFile = "Reading backup…"
-    case restore = "Restoring backup…"
-
-    var failure: String {
-      switch self {
-      case .readJournal: "Couldn’t read your journal to make a backup."
-      case .prepareShare: "Couldn’t create the backup file. Check the free space on your iPhone."
-      case .readFile: "Couldn’t read the file. Check that you can open it in Files."
-      case .restore: "Couldn’t save the backup to this iPhone. Your journal hasn’t changed."
-      }
-    }
-  }
   @State private var page: Preview?
-  @State private var busy: Operation?
+  @State private var busy: BackupOperation?
   @State private var message: String?
+  @State private var blocked: BackupRefusal.Notice?
   @State private var importing = false
   @State private var share: BackupExport?
   @State private var archives: [UUID] = []
@@ -75,6 +61,9 @@ struct BackupContent: View {
         #endif
       } else if let page {
         content(page)
+      } else if let blocked {
+        BackupRefusalNotice(notice: blocked)
+        if !archives.isEmpty { restartAction }
       } else if !didShare {
         restartAction
       }
@@ -100,7 +89,7 @@ struct BackupContent: View {
         run(.readFile) { try await showRestore(BackupFiles.shared.read(url)) }
       case .failure(let error):
         if (error as? CocoaError)?.code != .userCancelled {
-          report(Self.message(for: error, during: .readFile))
+          report(BackupOperation.readFile.message(for: error))
         }
       }
     }
@@ -112,7 +101,7 @@ struct BackupContent: View {
       didStart = true
       switch start {
       case .export:
-        run(.readJournal) {
+        run(.readJournal, refusal: .export(store.sharingSourceJournal)) {
           await loadArchives()
           if archives.isEmpty && message == nil { try await showJournalPreview() }
         }
@@ -203,7 +192,9 @@ struct BackupContent: View {
 
 extension BackupContent {
   private func readJournal() {
-    run(.readJournal) { try await showJournalPreview() }
+    run(.readJournal, refusal: .export(store.sharingSourceJournal)) {
+      try await showJournalPreview()
+    }
   }
 
   private func showJournalPreview() async throws {
@@ -235,7 +226,7 @@ extension BackupContent {
 
   private func apply(_ backup: Backup) {
     guard !store.syncEnabled else { return }
-    run(.restore) {
+    run(.restore, refusal: .restore(store.sharingSourceJournal)) {
       let changedUnits = unitsWillChange(backup)
       let count = try await store.restore(backup)
       page = nil
@@ -251,11 +242,15 @@ extension BackupContent {
     }
   }
 
-  private func run(_ operation: Operation, work: @escaping @MainActor () async throws -> Void) {
+  private func run(
+    _ operation: BackupOperation, refusal: BackupRefusal? = nil,
+    work: @escaping @MainActor () async throws -> Void
+  ) {
     guard busy == nil else { return }
     busy = operation
     isWorking = true
     message = nil
+    blocked = nil
     Task {
       defer {
         busy = nil
@@ -268,8 +263,12 @@ extension BackupContent {
           }
         #endif
         try await work()
+      } catch JournalError.unsupportedHistory where refusal != nil {
+        page = nil
+        blocked = await refusal?.notice()
+        if let blocked { AccessibilityNotification.Announcement(blocked.message).post() }
       } catch {
-        report(Self.message(for: error, during: operation))
+        report(operation.message(for: error))
       }
     }
   }
@@ -277,27 +276,6 @@ extension BackupContent {
   private func report(_ text: String) {
     message = text
     AccessibilityNotification.Announcement(text).post()
-  }
-}
-
-extension BackupContent {
-  private static func message(for error: any Error, during operation: Operation) -> String {
-    switch error {
-    case BackupError.unsupportedVersion: "This backup needs a newer version of Changelog."
-    case BackupError.invalidFile where operation == .readFile: "This file isn’t a Changelog backup."
-    case JournalError.unsupportedHistory:
-      "Your journal contains events this version of Changelog can’t back up or restore."
-    case JournalError.restoreConflict: "This backup conflicts with your journal. Nothing changed."
-    case JournalError.lineTooLong:
-      "An event in this backup is too large to restore. Nothing changed."
-    case JournalError.corrupted:
-      "Changelog couldn’t read the journal on this iPhone. Nothing changed."
-    case JournalError.verificationFailed:
-      "Changelog couldn’t verify the restored copy. Your original journal hasn’t changed."
-    case BackupStoreError.notReady:
-      "Return to Today and resolve any unsaved entries, then try again."
-    default: operation.failure
-    }
   }
 }
 
@@ -320,7 +298,7 @@ extension BackupContent {
         let title: LocalizedStringKey =
           archives.count == 1 ? "Export archived entries" : "Export archived entries (\(index + 1))"
         SettingsAction(title, symbol: "archivebox") {
-          run(.readJournal) {
+          run(.readJournal, refusal: .archive(archiveJournal, id)) {
             let events = try await archiveJournal.archivedEvents(logID: id)
             page = .export(
               BackupPreview(
@@ -361,5 +339,28 @@ extension BackupContent {
       report("Backup shared.")
     case .cancelled: break
     }
+  }
+}
+
+struct BackupRefusalNotice: View {
+  let notice: BackupRefusal.Notice
+  @Environment(\.pebblePalette) private var palette
+
+  var body: some View {
+    VStack(alignment: .leading, spacing: 16) {
+      Text(notice.headline)
+        .font(Pebble.TypeStyle.cardTitle)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .padding(.vertical, 12)
+        .background { palette.surfaceRecessed.padding(.horizontal, -Pebble.Spacing.readingInset) }
+      Text(notice.update)
+      Text(notice.outcome)
+    }
+    .padding(.horizontal, Pebble.Spacing.readingInset - Pebble.Spacing.screenMargin)
+    .padding(.top, -Pebble.Spacing.screenMargin)
+    .accessibilityElement(children: .ignore)
+    .accessibilityLabel(notice.message)
+    .accessibilityAddTraits(.isStaticText)
+    .accessibilityIdentifier("backupResult")
   }
 }

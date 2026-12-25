@@ -91,7 +91,13 @@ Rules:
   converted line would exceed 4096 bytes or decode to a different event, keep
   the readable original.
 - Keep valid unknown types, enum values and future versions verbatim. Skip
-  them during replay. `Journal.skippedLineCount()` counts them; no UI yet.
+  them during replay. `Journal.skippedLineCount()` counts lines, not entries.
+  For the [update notice](design/newer-entries-addendum.md), count distinct
+  roots identified by known v2 schemas, including targets of unreadable
+  edits. Omit deleted entries unless a correction could undo the deletion.
+  If any identity is uncertain, say “Some entries”. Never infer a count
+  from sync status. Unsupported lines outside the remote format stay local
+  without blocking known entries. Malformed history still stops replay.
 - A malformed complete line blocks reads and writes. Ignore the final fragment
   without a newline; truncate it on the next append.
 - Maximum line length 4096 bytes, excluding the newline. This applies to
@@ -266,6 +272,10 @@ never guess. Never rewrite a stored line to change its author. "By" means who lo
 - Create and Add: keep entries removed before sharing local, including their
   corrections and later undo ([#524 choice A](https://github.com/changelog-app/changelog/issues/524#issuecomment-7973166569)).
   Store excluded IDs with the receipt, not the disposable checkpoint. They outlive it.
+- Unreadable local entries stay out of the join count and upload. Once an update
+  can read them, share eligible entries without asking again
+  ([#656 choice A](https://github.com/changelog-app/changelog/issues/656#issuecomment-8049664845)).
+  The removed-entry exclusion still applies.
 - Create and Add take every other finished entry, including ones other people logged in an
   earlier shared log, notes included. Say so before Create, and before Add when there is an
   entry to add. "May": several accounts can use one phone, and old entries can lack an author.

@@ -10,7 +10,7 @@ extension SettingsView {
           await syncSetup.finishSignIn(succeeded, flow: flow)
         }
       case .caregivers:
-        CaregiversScreen(flow: flow)
+        CaregiversScreen(flow: flow, store: store)
       }
     }
   }
@@ -40,6 +40,9 @@ extension SettingsView {
 
   private var accountTray: some View {
     let status = sharingStatus
+    let notice = store.newerEntriesMessage
+    let subtitle = [status.value, notice].compactMap { $0 }.joined(separator: "\n")
+    let spoken = [status.spokenValue, notice].compactMap { $0 }.joined(separator: "\n")
     return SettingsTray(title: "Account and sharing") {
       settingsLink("Account", subtitle: accountStatus, symbol: "person.crop.circle") {
         if let service = account.service {
@@ -50,13 +53,14 @@ extension SettingsView {
       .accessibilityHint("Opens account settings")
       .accessibilityIdentifier("settingsAccount")
 
-      settingsLink("Caregivers", subtitle: status.value, symbol: "person.2") {
+      settingsLink("Caregivers", subtitle: subtitle, symbol: "person.2") {
         if let flow = account.caregiverFlow {
-          CaregiversScreen(flow: flow)
+          CaregiversScreen(flow: flow, store: store)
         }
       }
       .disabled(account.caregiverFlow == nil)
-      .accessibilityValue(status.spokenValue)
+      .accessibilityValue(spoken)
+      .modifier(NewerEntriesAnnouncement(store: store))
       .modifier(
         SharingAnnouncement(
           status: status, failure: syncSetup.failure,

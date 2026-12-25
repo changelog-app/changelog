@@ -795,9 +795,39 @@ jobs:
 
 
           def review_fix(comments, repo, n, head, owner, checks=""):
-              """One @copilot round for a verified build-critic must-fix verdict. Links it; never copies its text."""
-              if any(c["user"]["id"] == owner and "<!-- factory-review-fix:v1:" in c["body"] for c in comments):
+              """One @copilot round for a verified build-critic must-fix verdict. Links it; never copies its text. A
+              sensitive PR (admission's note) gets one per must-fix verdict, none once its three verdicts are spent."""
+              def bot(c):
+                  return c["user"]["id"] == 41898282 and c["created_at"] == c["updated_at"]
+              def checked(rows):
+                  """Answers the review's route job checked in time: its receipt names request and answer (admission rule)."""
+                  by_id = {c["id"]: c for c in rows if bot(c)}
+                  receipts, given = {}, []
+                  for c in by_id.values():
+                      if m := re.fullmatch(r"<!-- factory-review-result:v1:([1-9]\d*):(\d+) -->", c["body"]):
+                          receipts.setdefault(int(m[1]), (c, int(m[2])))
+                  for i, request in by_id.items():
+                      asked = re.fullmatch(r"<!-- factory-review-requested:v1:([a-f0-9]{40}) -->", request["body"])
+                      receipt, answer = receipts.get(i, (None, 0))
+                      answer = by_id.get(answer)
+                      if (asked and receipt and answer and answer["body"].startswith(f"Factory review (v1) {asked[1]}\n")
+                              and stamp(receipt["created_at"]) - stamp(request["created_at"]) < CRITIC_WAIT):
+                          given.append(answer)
+                  return given
+              notes = [i for i, c in enumerate(comments) if bot(c) and c["body"].endswith("<!-- factory-review-strict:v1 -->")]
+              if notes:
+                  comments = comments[notes[0] + 1:]
+                  given = checked(comments)
+                  current = [c for c in given if c["body"].startswith(f"Factory review (v1) {head}\n")]
+                  if len(given) >= 3 or not current or any(
+                          c["user"]["id"] == owner and f"<!-- factory-review-fix:v1:{head} -->" in c["body"]
+                          and re.search(rf"#issuecomment-{current[-1]['id']}\b", c["body"]) for c in comments):
+                      return None
+                  comments = current[-1:]  # Only this version's newest verdict: an older must-fix is not its defect.
+              elif any(c["user"]["id"] == owner and "<!-- factory-review-fix:v1:" in c["body"] for c in comments):
                   return None
+              elif bounds := [i for i, c in enumerate(comments) if bot(c) and c["body"] == "<!-- factory-review-bound:v1 -->"]:
+                  comments = comments[:bounds[0]] + checked(comments[bounds[0] + 1:])
               verdicts = [c for c in comments if c["user"]["id"] == 41898282 and c["created_at"] == c["updated_at"]
                           and re.match(r"Factory review \(v1\) [a-f0-9]{40}\n", c["body"])
                           and re.findall(r"(?m)^Verdict: (clean|must-fix)$", c["body"]) == ["must-fix"]]
@@ -812,11 +842,11 @@ jobs:
 
           def diagnosis_fix(comments, repo, n, head, owner):
               """One owner `@copilot` round linking the verified factory diagnosis for this head (coordinator 2026-12-16)."""
-              if any(c["user"]["id"] == owner and "<!-- factory-diagnose-fix:v1:" in c["body"] for c in comments):
+              if any(c["user"]["id"] == owner and f"<!-- factory-diagnose-fix:v1:{head} -->" in c["body"] for c in comments):
                   return None
               found = [c for c in comments if c["user"]["id"] == 41898282 and c["created_at"] == c["updated_at"]
                        and c["body"].startswith(f"Factory diagnosis (v1) {head}\n")
-                       and all(f"\n{label}:\n" in c["body"] for label in ("Root cause", "Fix", "Check"))]
+                       and all(re.search(rf"(?m)^[*# ]*{label}\b", c["body"]) for label in ("Root cause", "Fix", "Check"))]
               if not found:
                   return None
               url = found[-1]["html_url"]
@@ -880,8 +910,11 @@ jobs:
 
           def repair(pr, repo, allowed, owner, token, held=None):
               """held: `stop` classed this head's red CI as infra, a known flake (re-run) or `main`'s own failure
-              (shared: waits for that fix); never Copilot's. Or `compile`: Copilot's, but no repair round."""
-              compiled, held = held == "compile", None if held == "compile" else held
+              (shared: waits for that fix); never Copilot's. Or `compile`: Copilot's, but no repair round. Or `running`: a
+              job may be red, but `stop` judges whole runs and hasn't seen this one end. #684 and #679 were parked in
+              that gap, one before its diagnosis, one for a simulator failure."""
+              compiled, running = held == "compile", held == "running"
+              held = None if compiled or running else held
               if not eligible(pr, repo, allowed):
                   return
               n, head, base = positive(pr["number"]), pr["head"]["sha"], pr["base"]["sha"]
@@ -931,6 +964,8 @@ jobs:
               reason = evidence()
               if not reason or (reason != CONFLICT and sent is None):
                   return
+              if reason == CHECKS and running and ci_state(repo, head, ("ci-core",)) != "red":
+                  return  # The run's end wakes the controller again.
               if reason == CHECKS and (held or critic_pending(comments, head, datetime.now(timezone.utc)) or any(
                       c["user"]["id"] == owner and f"<!-- factory-review-fix:v1:{head} -->" in c["body"]
                       and "Also fix the failed required checks" in c["body"] for c in comments)):
@@ -974,6 +1009,8 @@ jobs:
               if reason == CONFLICT:
                   text = conflict_text(n, head, main)
               elif len(sent) - compiles >= 2 and not fresh:
+                  if running:
+                      return
                   park(issue, head)
                   print(f"Parked #{n}.")
                   return
@@ -1004,7 +1041,7 @@ jobs:
               for number, head, *held in json.loads(os.environ["CHECKED"]):
                   n = positive(number)
                   try:
-                      if held not in ([], ["infra"], ["flake"], ["shared"], ["compile"]):
+                      if held not in ([], ["infra"], ["flake"], ["shared"], ["compile"], ["running"]):
                           raise ValueError("Invalid hold")
                       pr = api(f"repos/{repo}/pulls/{n}")
                       if pr["number"] == n and pr["head"]["sha"] == head:

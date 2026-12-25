@@ -54,6 +54,9 @@ flowchart LR
 App records bottles with optional milk type, nursing and pumping timers,
 side switches, past feeds and pumps, pump amounts, diapers, measurements, notes and corrections.
 Core reads legacy records and writes [v2 events](sync-design.md#2-event-format-v2).
+`Journal.loadWithNewerEntries` returns readable events and the update notice
+state from one replay. `QuickLogStore` refreshes both even when catch-up
+adds only unsupported lines. The notice stays separate from delivery status.
 Today radial logs use `QuickLogStore.save` and the same verified commit as taps.
 Core computes ring geometry and checks timer start and stop times on the journal actor.
 Undo on an open radial start appends a removal correction.
@@ -234,6 +237,8 @@ and **Next feed estimate** widgets below the clock.
 Check the glyphs, times, and Care times day line on light and dark wallpapers,
 while locked, before Face ID, and with Always On enabled. Update from a build
 with circular and inline widgets placed: both disappear, and Care times stays.
+Care times shares `CareTimesRow` across Home and rectangular Lock Screen.
+Check both glyphs stay fixed and VoiceOver reads full minutes when visible times show hours only.
 Start nursing. The feed rows show elapsed minutes. The diaper time in Care times keeps aging.
 Stop nursing and check that the estimate returns. Turn the estimate off and check “No estimate”.
 No “Updated” line. Tap each widget to open Today.
@@ -264,8 +269,12 @@ The same test captures the 12 faces at a fixed 2:41 PM, plus dense medium
 light and large dark. These `widget-face-*` images supplement SpringBoard evidence.
 Under privacy redaction, check `widget-face-lock-{idle,running,practice}-{light,dark}.png`
 for readable times on synthetic wallpapers. Check feeds above the axis, diapers below,
-and Practice instead of marks. On device, check vibrant contrast on both wallpapers,
-one VoiceOver stop, and the order in which ticks and head glyphs drop at large text sizes.
+and Practice instead of marks. On device, check vibrant contrast on both wallpapers
+and one VoiceOver stop. At xxLarge, ticks can drop; both glyphs stay.
+The same artifact includes `widget-care-times-{short,long}-{light,dark}.png`.
+Each synthetic board follows its mockup: three sections, top-row crops. Fit probes read
+each half with Vision at 124-220 pt, 147 pt included: no ellipsis, `12h` keeps full speech,
+and `just now`/`Not logged` wrap in Small's half at xxLarge.
 Check `widget-face-small-redacted-light.png`
 for hidden Home Screen care data.
 Quick log uses one `AppIntentConfiguration`, with four slots on small and five on medium.
@@ -393,8 +402,10 @@ native `blocked_by` is open; recovery plans it on the first wake after the
 last blocker closes. Existing plans stay. Plan reviews architecture/simplicity,
 design/accessibility, security/privacy and tests. Inference token stays
 outside the gh-aw agent container. Verifier logs fixed reason codes, never
-rejected text, and deletes its own unverified plan. Max 2 retries per issue
-revision; budget gone → `factory:plan-failed`. Editing the idea's title or body clears the bot's label on the
+rejected text, and deletes its own unverified plan. Security scan flags a plan → never posted (gh-aw
+`continue-on-error: false`; warn mode posted it and skipped `route`, #690 wedged 2 h 46 min); recovery drops any
+unusable plan comment. Both spend a retry. Max 2 retries per issue
+revision; budget gone → `factory:plan-failed` + one note in words. Editing the idea's title or body clears the bot's label on the
 next wake (new revision, new budget; coordinator 2026-12-23); owner-applied label or halt stays.
 Allowlisted author adds a label to retry planning. Prior plan or brief
 blocks replanning, so an old reply cannot authorize a new plan; use a new
@@ -409,16 +420,30 @@ pass. Archive: `is:issue is:closed label:shelved`; weekly digest counts it.
 Adversarial review ([ADR 0015](decisions/0015-adversarial-review.md)): Opus
 planner calls inline Astra `plan-critic` once, folds must-fix, publishes one
 plan with a `Critic (plan-critic):` line (missing → `factory:critic-skipped`,
-plan still publishes). Build: admission dispatches `factory-review` (Sonnet)
-once per managed PR when finished, and per local idea PR
-(allowlisted human, no Copilot, `Fixes #N` of one open `plan:posted` idea)
-when ready (coordinator 2026-12-16: local idea PRs get the build critic),
-beside CI, not after green (retro 2026-12-17). Repair holds a must-fix ≤45 min
+plan still publishes). Build: admission dispatches `factory-review` (Sonnet) for every PR people or Copilot open (owner
+2026-12-24; not Dependabot or model pins, own proof): Copilot PR when finished, local PR when ready, beside CI, not after
+green (retro 2026-12-17). No linked plan → judged against its description and `AGENTS.md`, `Delivery: - none`. Workflow,
+prompt, scripts, path lists and `AGENTS.md` come from main, never the PR. Changed-file list must match the PR's count
+first (3,000 = GitHub's cap). Only docs (not ADRs, sync-design, THREAT-MODEL)
+and no linked idea → no verdict. Repair holds a must-fix ≤45 min
 for this head's ci-core (owner 2026-12-18: not the iOS shards) and folds a red ci-core into that round; a red
 nudge waits ≤30 min for a pending verdict. Green head → admission links its screenshots;
-must-fix → one `@copilot` round via repair, or the local author's next head; run ends without usable verdict → admit at once, no
-verdict in 30 min → admit; both + `factory:critic-skipped`. Diff over 150 KB
+must-fix → one `@copilot` round via repair, or the local author's next head. No usable verdict (declined, malformed, none
+in 30 min) → same request once more, then admit + `factory:critic-skipped`. Diff over 195 KB
 → verdict still counts, PR flagged `factory:critic-partial`.
+One request open per PR; request id in the dispatch → a run ending >30 min after it deletes its own answer. Only the
+route job's receipt (`factory-review-result:v1:<request>:<answer>`) closes a request, so a raw, malformed or late answer
+never counts (requests before the PR's sensitive note or `factory-review-bound:v1`: paired by head and time).
+Sensitive PR (`review.SENSITIVE`: sync, server, restore, consent, workflows, factory code; both paths of a rename; one PR
+note): only a clean verdict on its final version admits. A merge of main equal to Git's own result (`merge-tree` in a
+temporary store; main's commits never count) or a docs-only push keeps it. Max three verdicts, counted from the note; reviews after the first verdict and the last review wait for green CI; Copilot gets a round per must-fix verdict; it replies without a push (say, evidence for a
+description it can't edit, #684) → next review of the same version, replies included. Three
+without a clean one, two failed reviews in a row, or a clean one that missed a sensitive file (195 KB) → one last review on
+that head: `factory-review` mode `last`, role `final_critic` (Astra), up to 480 KB, every earlier must-fix (numbered `M1`…) and
+author replies included. It rules `real` / `not real` once per number, else the answer counts as failed (coordinator
+2026-12-24). Clean → admit. Else, or a later push beyond main or plain docs (same result seen during or after the review), or a
+sensitive file even that can't show → `review_hold`: PR note + `factory:parked` (frees the seat). No push or person lifts
+it; way out = new, smaller PR. No critic review after the last one: what it didn't confirm as delivered stays unconfirmed.
 After verdict verification, the route job posts a separate comment with the
 bound PR head's `quick-log-screenshots` and `quick-log-screenshots-screens`
 artifact URLs when available.
@@ -639,15 +664,20 @@ the `factory:ci-infra` issue; flake still red → normal round. Shared (coordina
 idea (`factory:unblocker`) tracks → held, no re-run (same merge commit), one PR note; once that idea closes as
 completed, admission updates the branch once (`update-branch`, expected head) so CI tests the fixed `main`.
 
+`stop` judges finished CI runs, repair sees single jobs: while the head's run is open, repair asks only for a red
+ci-core and never parks (#684, #679 2026-12-25: parked before `stop` could diagnose or class the failure).
+
 Repair: second red CI round → `stop` dispatches gh-aw `factory-diagnose`
 (build critic model, no tools, threat detection; collect sends
 failed-job log errors, annotations, files they name first (runner path stripped,
 deduped; #313's failing test never reached the prompt) + `project.yml`, diff).
-Verified `Factory diagnosis (v1)` comment (Root cause, Fix, Check; any Markdown inside, `@` only in code: #684's exact
+Verified `Factory diagnosis (v1)` comment (Root cause, Fix, Check; any label ending and Markdown inside, `@` only in code: #684's exact
 fix sat in a code block and was deleted; `unknown` counts, it names what the agent lacks and Copilot has the code and
 the failure artifact, #679) → repair links it in one owner `@copilot` round with the failed jobs and artifact; that
-head gets no generic nudge. Failed or malformed diagnosis, or none within 30 min → asked once more, also when it already
-stalled the PR (label drops first, so conflict repair can run). Red round on a later head or a second failed diagnosis →
+head gets no generic nudge. Failed or malformed diagnosis, or none within 30 min → asked again, also when it already
+stalled the PR (label drops first, so conflict repair can run) or repair parked it before `stop` saw the red head (#684).
+Fix worked, another test red on the new head → its own diagnosis (both heads' failure annotations must name tests, none in common; max 3 per PR;
+#679). Same test red again or the third diagnosis failed →
 `factory:stalled` + PR notice, no @mention. Head whose failed checks are all Xcode compile failures (`** TEST BUILD
 FAILED **`; Copilot can't compile the app on Linux) = no red round, no stall; its first two nudges per PR spend no repair
 round (coordinator 2026-12-24: 4 of 6 red Mac runs on #679 and #684); still conflicting after 3 merge asks → one PR note. Not when every red run on that head (by run and attempt) started before its unedited repair park
@@ -800,7 +830,7 @@ the rest on test with unlisted tests (~37 min); one shard held all of them in 54
 of the last 21 iOS PRs touched every area. With LogSheets on screens: test 48 min, screens 60 (run 50656588382). Balance: with both night tests in
 screens, run 49835436960 took test 15.5 min, screens 27.9; widgets add ~1.5. iOS 27.2 is slower:
 test 48.8 min, screens 40.8 (run 50153075478); timeouts leave room for one retry of the longest capture
-(PR `ci-ios-test` 90 min, full 110; `ci-ios-screens` PR 125, full 120: #606's all-area round passed its 21 area tests at
+(PR and full suite: `ci-ios-test` 120 min, `ci-ios-screens` 160: #606's all-area round passed its 21 area tests at
 79 and 87 min on slow runners and lost widgets to the old 95 cap twice, 2026-12-23).
 Both run `scripts/ci-ios.sh`. Each pays the ~7–11 min first-boot data
 migration floor (runs 49780087643, 49794305943), so splitting the ~20 min of

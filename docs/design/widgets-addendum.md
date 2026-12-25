@@ -56,11 +56,11 @@ These rules fix the floating content and uneven gaps in the shipped widgets.
 | `tight` | 3 | Hero line to its detail line |
 | `chipGap` | 10 | Head chip to its text |
 | `flexMin` | 8 (small, medium), 12 (large) | Minimum for each flexible gap between blocks |
-| `groupGap` | 16 | Feed group to diaper group (minimum; the diaper group is trailing-aligned) |
 | `trayGap` | 8 | Inside the large tray: title, line |
 | `buttonGap` | 8 | Quick log buttons |
 
 - **Baselines:** the feed and diaper heads use the same chip, hero and detail sizes, so their baselines line up. Value and unit share a baseline (`HStack(alignment: .firstTextBaseline)`).
+- **Columns:** split the top row in half. Both glyphs start at the leading edge of their half. Reserve clearance inside each half; see the [Care times addendum](care-times-addendum.md#a-where-does-each-time-start).
 
 ## 4. The day line
 
@@ -146,17 +146,12 @@ The 2 h after now holds the next-feed estimate.
 
 ### Small (`systemSmall`, StandBy)
 
-Three blocks with two equal flexible gaps:
-1. **Top row:**
-   - Leading: the feed chip, 28. Idle: the last feed's glyph (bottle, or nursing side). Running: the side glyph on `stopFill`.
-   - Trailing: the diaper glyph (13, `textSecondary`) and "45min" (`widgetCaption`, `textSecondary`).
-2. **Hero:**
-   - Idle: "2h 05m" (`widgetHero` 28, `textPrimary`) + "ago" (`widgetDetail`).
-   - Running: "12m" (`timer`) + "nursing".
-3. **Day line,** small size (section 4). No labels; now is implied by the right end of the solid axis.
+1. **Top row:** 18 pt chips, 3 pt gap, 17 pt digits. Feed shows the last feed glyph or the running chip. Diaper starts at the midpoint. No text suffix.
+2. **Practice:** place the capsule on its own leading line below both times.
+3. **Day line:** anchor at the bottom. No labels; the solid axis ends at now.
 
 **StandBy** (`showsWidgetContainerBackground` is false): times only (ADR 0002).
-- The feed chip is always `glyph-nurse`; running is "12m" + "feed".
+- The feed chip is always `glyph-nurse`; running reads "12m" on Small.
 - Day line marks are plain dots, feeds above and diapers below. No kind silhouettes.
 
 ### Medium (`systemMedium`)
@@ -165,10 +160,10 @@ Three blocks with two equal flexible gaps:
 
 1. **Head row:**
    - **Feed group** (leading): chip 32, 10 gap, then:
-     - the hero "2h 05m" (`widgetHero` 24) + "ago";
+     - the hero "2h 05m" (`widgetHero` 24) plus "ago" if it fits at full size;
      - 3 below, the detail "Bottle, 120 mL" (`widgetDetail`, `textSecondary`). No milk type (Q4).
-   - **Running:** "12m" (`timer`) + "nursing", detail "Left side".
-   - **Diaper group** (trailing-aligned): the same structure, "45m" + "ago", detail "Wet" (Q1; without `lastDiaperKind`, no detail line).
+   - **Running:** "12m" (`timer`) plus "nursing" if it fits at full size, detail "Left side".
+   - **Diaper group:** starts at the midpoint. Same structure: "45m" and optional "ago", detail "Wet" when known.
 2. **Day line,** medium size.
 3. **Foot line,** 16 tall (`widgetDetail`, `textSecondary`):
    - Idle: the dashed marker icon (14) + "Next feed estimate: **around 3:36 PM**" (time in Semibold `textPrimary`).
@@ -274,8 +269,8 @@ Off removes a slot. See [Quick log widget §A](quick-log-widget-addendum.md#a-wh
 | No feed or no diaper ever | Head: "Not logged" (`widgetValue`) in place of that hero | n/a |
 | Empty journal | Axis only; "No entries yet." (`widgetValue`) in place of the head row | §14 empty state |
 | Snapshot unreadable | "Unavailable", retry after 15 min (existing) | n/a |
-| Practice journal | A "Practice" capsule (`widgetCaption`, `chipFill`, 18 tall) leads the foot line; on small it replaces the diaper time | §10 practice rules |
-| Over 12 h since the last feed | The feed mark is off the line; the hero still says "14h 20m" | n/a |
+| Practice journal | A "Practice" capsule (`widgetCaption`, `chipFill`, 18 tall) leads the foot line; on small it takes its own line below both times | §10 practice rules |
+| Over 12 h since the last feed | The feed mark is off the line; the head keeps the time, in whole hours if needed | n/a |
 | Redacted (privacy) | Home Screen and StandBy: `.privacySensitive()` on all care content: the hero, details, marks and bar hide; the axis stays. Lock Screen families show times while locked ([Lock Screen addendum](lock-screen-addendum.md) §8) | n/a |
 | StandBy | Times only: fixed feed glyph, plain-dot marks (section 5) | n/a |
 
@@ -302,16 +297,17 @@ SF Pro Rounded; `.monospacedDigit()` on numbers.
 
 | Token | Size / line | Weight | SwiftUI | Used for |
 |---|---|---|---|---|
-| `widgetHero` | 24 (medium), 26 (large), 28 (small) | Bold | `@ScaledMetric(relativeTo: .title2) var hero = 24` | "2h 05m", "12m", "45m" |
-| `widgetHeroUnit` | 0.5 × hero | Bold | Same font; 0.5 em space after "h" | "h", "m" |
+| `widgetHero` | 24 (medium), 26 (large), 17 (small) | Bold | `@ScaledMetric(relativeTo: .title2)` | "2h 05m", "12m", "45m" |
+| `widgetHeroUnit` | 0.5 × hero | Bold | Same font and baseline | "h", "m" |
 | `widgetValue` | 17/20 | Semibold | `.headline` | "Not logged", "No entries yet.", Quick log medium labels at 15 |
 | `widgetDetail` | 13/16 | Medium | `.footnote.weight(.medium)` | "ago", "Bottle, 120 mL", foot line |
-| `widgetCaption` | 12/15 | Semibold | `.caption.weight(.semibold)` | "45min" (small), tray title, Quick log small labels |
+| `widgetCaption` | 12/15 | Semibold | `.caption.weight(.semibold)` | Tray title, Quick log small labels |
 | `widgetMicro` | 11/13 | Medium | `.caption2.weight(.medium)` | Day line labels, counter units. The medium mockup uses 10; use the text style |
 | `widgetCounter` | 19/21 | Bold | `@ScaledMetric(relativeTo: .title3) var counter = 19` | Counter numbers |
 
 **Copy** (additions to §14):
 - **Hero:** "2h 05m" from one hour, "45m" below, "0m" for a feed running under a minute. "just now" (`widgetValue`) for an idle event under a minute.
+- **Fit:** drop the suffix, draw at 78%, then floor to whole hours. Don't abbreviate the VoiceOver duration.
 - **Detail lines:** keep the §14 forms ("2h 5min ago", "45min").
 - **Labels:** "Last 12 hours", "now", "Started 2:29 PM", "Next feed estimate: around 3:36 PM".
 
@@ -431,9 +427,9 @@ Add them with the implementation: `tests/test_pebble_tokens.py` requires the `co
     }
   },
   "widget": {
-    "gap": { "tight": 3, "chipGap": 10, "flexMinSmallMedium": 8, "flexMinLarge": 12, "groupGap": 16, "trayGap": 8, "buttonGap": 8 },
-    "headChip": { "small": 28, "medium": 32, "large": 40 },
-    "hero": { "small": 28, "medium": 24, "large": 26, "unitScale": 0.5, "unitSpaceEm": 0.5 },
+    "gap": { "tight": 3, "chipGap": 10, "flexMinSmallMedium": 8, "flexMinLarge": 12, "trayGap": 8, "buttonGap": 8 },
+    "headChip": { "small": 18, "medium": 32, "large": 40 },
+    "hero": { "small": 17, "medium": 24, "large": 26, "unitScale": 0.5 },
     "largeTray": { "radius": 20, "padding": [11, 12, 10, 12] },
     "counter": { "chip": 26, "gap": 7, "columnGap": 4, "number": 19 },
     "quickLog": { "smallTile": 62, "smallRadius": 18, "smallGlyph": 24, "mediumHeight": 40, "mediumRadius": 20, "mediumGlyph": 20, "statusHeight": 26 },

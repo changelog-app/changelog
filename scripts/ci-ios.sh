@@ -365,7 +365,7 @@ extract() {
     if ! shots="$(jq -er '
       [.[] | select(.testIdentifier | endswith("WidgetScreenshotTests/testLockWidgetFaces()"))
        | .attachments[]
-       | (.suggestedHumanReadableName | capture("^(?<name>widget-face-lock-(gallery|placed|rows)-(light|dark|ax5))(?:_[^/]+\\.png|\\.png)?$")) as $shot
+       | (.suggestedHumanReadableName | capture("^(?<name>widget-face-lock-(gallery|placed|rows)-(light|dark|ax5)|widget-care-times-(short|long)-(light|dark))(?:_[^/]+\\.png|\\.png)?$")) as $shot
        | $shot + {file: .exportedFileName}]
       | sort_by(.name)
       | select(map(.name) == ([
@@ -373,10 +373,11 @@ extract() {
           "widget-face-lock-rows-light", "widget-face-lock-rows-dark",
           "widget-face-lock-placed-light", "widget-face-lock-placed-dark", "widget-face-lock-placed-ax5"
         ]
+          + [("short", "long") as $state | ("light", "dark") | "widget-care-times-\($state)-\(.)"]
           | sort))
       | .[] | [.name, .file] | @tsv
     ' "$source/manifest.json")"; then
-      echo "::error::Widget evidence blocked: need 7 Lock Screen composition PNGs."
+      echo "::error::Widget evidence blocked: need seven Lock Screen composition PNGs and four Care times boards."
       exit 1
     fi
     copy "$source" "$shots"

@@ -4,9 +4,13 @@ import SwiftUI
 struct CareWidgetLockScreen: View {
   let content: CareWidgetContent
   let now: Date
+  let width: CGFloat
 
-  @ScaledMetric(relativeTo: .title3) private var heroSize = 19.0
+  private static let defaultSize = 19.0
+  @ScaledMetric(relativeTo: .title3) private var heroSize = defaultSize
   @ScaledMetric(relativeTo: .caption) private var statusSize = 12.0
+  /// 16 pt glyph, 3 pt gap.
+  private static let glyphSlot = 19.0, trailing = 3.0
   @Environment(\.dynamicTypeSize) private var dynamicTypeSize
 
   private var running: Date? { content.snapshot?.runningFeedStart }
@@ -27,11 +31,7 @@ struct CareWidgetLockScreen: View {
         }
       } else {
         VStack(spacing: 2) {
-          ViewThatFits(in: .horizontal) {
-            heads(glyphs: true)
-            heads(glyphs: false)
-          }
-          .frame(minHeight: 22)
+          heads.frame(minHeight: 22)
           Spacer(minLength: 0)
           dayLine
         }
@@ -44,20 +44,35 @@ struct CareWidgetLockScreen: View {
     .accessibilityLabel(speech)
   }
 
-  private func heads(glyphs: Bool) -> some View {
-    HStack(spacing: 0) {
-      HStack(spacing: 5) {
-        if glyphs { feedGlyph }
-        hero(feed, active: running != nil)
+  private var heads: some View {
+    CareTimesRow {
+      head(feed, active: running != nil) {
+        feedGlyph
       }
-      .fixedSize(horizontal: glyphs, vertical: false)
-      Spacer(minLength: 6)
-      HStack(spacing: 5) {
-        if glyphs { CareGlyph(name: "glyph-diaper", size: 16) }
-        hero(diaper, active: false)
+    } diaper: {
+      head(diaper, active: false) {
+        CareGlyph(name: "glyph-diaper", size: 16)
       }
-      .fixedSize(horizontal: glyphs, vertical: false)
     }
+  }
+
+  private func head(_ date: Date?, active: Bool, @ViewBuilder glyph: () -> some View) -> some View {
+    // A real Lock Screen gives this face about 147 pt. Use the largest size that fits. Under ten hours, larger text
+    // shrinks as far as default text does before it loses the minutes.
+    let short = date.map { now.timeIntervalSince($0) < 10 * 3_600 } ?? false
+    let smallest = (short ? Self.defaultSize : heroSize) * CareTimeFit.smaller
+    return CareTimeValue(
+      date: date, now: now, active: active,
+      sizes: Array(stride(from: heroSize, through: smallest, by: -0.5)),
+      room: width / 2 - Self.glyphSlot - Self.trailing,
+      statusFont: .system(size: statusSize, weight: .bold, design: .rounded)
+    )
+    .frame(minHeight: 16)
+    .padding(.leading, Self.glyphSlot)
+    .overlay(alignment: .leading) {
+      glyph().frame(width: 16).accessibilityHidden(true)
+    }
+    .padding(.trailing, Self.trailing)
   }
 
   private var dayLine: some View {
@@ -87,34 +102,6 @@ struct CareWidgetLockScreen: View {
     }
   }
 
-  private func hero(_ date: Date?, active: Bool) -> some View {
-    Group {
-      if let date, date <= now {
-        let value = DayLineWindow.hero(since: date, now: now, running: active)
-        if value == "just now" {
-          Text("just now").font(.system(size: statusSize, weight: .bold, design: .rounded))
-        } else {
-          HStack(alignment: .firstTextBaseline, spacing: heroSize * 0.13) {
-            ForEach(value.split(separator: " "), id: \.self) { part in
-              HStack(alignment: .firstTextBaseline, spacing: 0) {
-                Text(String(part.dropLast()))
-                  .font(.system(size: heroSize, weight: .bold, design: .rounded))
-                Text(String(part.suffix(1)))
-                  .font(.system(size: heroSize / 2, weight: .bold, design: .rounded))
-              }
-            }
-          }
-        }
-      } else if let date {
-        Text(date, format: .dateTime.hour().minute())
-          .font(.system(size: statusSize, weight: .bold, design: .rounded))
-      } else {
-        Text("Not logged").font(.system(size: statusSize, weight: .bold, design: .rounded))
-      }
-    }
-    .lineLimit(1).minimumScaleFactor(0.65)
-  }
-
   private func elapsed(_ date: Date?, active: Bool = false) -> String {
     guard let date else { return "not logged" }
     if date > now { return date.formatted(.dateTime.hour().minute()) }
@@ -123,11 +110,16 @@ struct CareWidgetLockScreen: View {
     let hours = minutes / 60
     let remainder = minutes % 60
     let parts = [
-      hours > 0 ? quantity(hours, "hour") : nil,
-      hours == 0 || remainder > 0 ? quantity(remainder, "minute") : nil,
+      hours > 0 ? duration(hours, unit: .hours) : nil,
+      hours == 0 || remainder > 0 ? duration(remainder, unit: .minutes) : nil,
     ]
     let duration = parts.compactMap { $0 }.joined(separator: " ")
     return active ? duration : "\(duration) ago"
+  }
+
+  private func duration(_ count: Int, unit: UnitDuration) -> String {
+    Measurement(value: Double(count), unit: unit).formatted(
+      .measurement(width: .wide, usage: .asProvided))
   }
 
   private func quantity(_ count: Int, _ unit: String) -> String {
@@ -140,11 +132,11 @@ struct CareWidgetLockScreen: View {
     if content.unavailable { return prefix + "Unavailable." }
     let feedSpeech =
       if running == nil {
-        "Last feed \(elapsed(feed))"
+        "Last feed, \(elapsed(feed))"
       } else {
         "Feed in progress, \(elapsed(running, active: true))"
       }
-    let times = "\(feedSpeech). Last diaper \(elapsed(diaper))."
+    let times = "\(feedSpeech). Last diaper, \(elapsed(diaper))."
     guard !content.practice, content.snapshot?.countsAreCurrent == true else {
       return prefix + times
     }
