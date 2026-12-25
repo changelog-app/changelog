@@ -104,6 +104,53 @@
       }
     }
 
+    @Test(arguments: [true, false])
+    func coldTimerStopUploadsOnlyFromAnEnrolledPhone(enrolled: Bool) async throws {
+      try await SyncPolicy.$realDataOverride.withValue(true) {
+        let directory = URL.cachesDirectory.appending(path: UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: directory) }
+        var connections = 0
+        let probe = ListenerProbe()
+        let live = PracticeLiveSync(makeTransport: { _, _ in
+          connections += 1
+          return probe
+        })
+        let flow = makeFlow(live, directory: directory, user: UUID())
+        let journal = try flow.selectedJournal()
+        let scope = try flow.scope()
+        let record = CaregiverMembershipRecord(logID: UUID(), joinID: UUID(), completed: true)
+        if enrolled {
+          try await enroll(flow, flow.binding(scope, record))
+          try scope.file.write(record)
+        }
+        let author = enrolled ? record.joinID : nil
+        let feed = CareEvent(kind: .nursingStart(side: .left), by: author)
+        try await journal.append(feed)
+        // Never opened, like the store behind a Lock Screen tap that launches the app.
+        let store = QuickLogStore(journal: journal, publisher: .disabled)
+        live.store = store
+        let env = ShortcutEnvironment(
+          journal: journal, defaults: .standard, publisher: .disabled,
+          modeStore: DemoModeStore(applicationSupport: directory, realJournal: journal),
+          sharing: {
+            try? await flow.restoreForPush()
+            store.sharing = flow
+            store.live = live
+            return store
+          })
+        let id = feed.id.uuidString.lowercased()
+        let outcome = await env.timerAction(
+          .stop, attributes: FeedTimerAttributes(sessionID: id, byID: id), local: store,
+          enabled: { true }, switched: {})
+        #expect(outcome == .saved)
+        let stop = try #require(try await journal.load().last)
+        #expect(stop.kind == .nursingStop(startID: feed.id) && stop.by == author)
+        if enrolled { try await wait { store.syncStatus(for: feed.id) == .synced } }
+        #expect(connections == (enrolled ? 1 : 0))
+        await live.stop()
+      }
+    }
+
     private func remoteDiaper() throws -> SyncRow {
       let remote = CareEvent(kind: .diaper(.dirty), by: UUID())
       let line = try #require(String(data: try JSONEncoder().encode(remote), encoding: .utf8))

@@ -682,7 +682,8 @@ Live Activity payloads (`timestamp` = server now, seconds):
   merge continues as a new entry (§3.3). The switch is local: nothing to upload or clear.
 - Stop and Switch side run in the app against the displayed private session ID, in a
   shared log too. The save carries this caregiver and uploads like a Shortcut save.
-  Nursing without a side to switch opens Today instead. Show no
+  Nursing without a side to switch opens Today instead. Stop during an unfinished erase also
+  ends its card: publishing is paused then. Show no
   actions until the cache confirms kind. Never send switch feedback to APNs.
 - Local start (this phone taps Start, nursing or pumping): app starts the
   activity in the foreground with no push token (`pushType: nil`). A verified local

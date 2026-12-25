@@ -66,19 +66,16 @@ struct SwitchFeedSideIntent: LiveActivityIntent {
             && $0.content.state.endedAtMs == nil
         })
       else { return .result() }
-      // A cold launch must know its shared log first, or the save has no author and can't sync.
-      let shared = await ShortcutEnvironment.resolveSharing()
-      let store = shared ?? PracticePushRuntime.shared.store
-      let outcome = await store.performTimerAction(
-        self, attributes: timer.attributes, enabled: { UserDefaults.standard.liveActivityEnabled },
+      let store = PracticePushRuntime.shared.store
+      let outcome = await ShortcutEnvironment.live.timerAction(
+        self, attributes: timer.attributes, local: store,
+        enabled: { UserDefaults.standard.liveActivityEnabled },
         switched: { await Self.confirmSwitch(activityID: timer.id) })
       switch outcome {
       case .openToday: return .result(opensIntent: OpenTodayForTimerIntent())
       case .saved:
-        let env = ShortcutEnvironment.live
-        if let access = try? await env.realAccess() {
-          try? await env.finishSave(shared, access: access)
-        }
+        // An unfinished erase pauses timer updates, so the stopped timer's card would stay.
+        if self == .stop, PhoneErase.blocked { await FeedTimers.endUnmatched(in: store.journal) }
         await FeedTimers.drain()
       case .ignored: break
       }

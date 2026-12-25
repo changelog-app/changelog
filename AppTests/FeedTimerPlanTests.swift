@@ -67,13 +67,19 @@ struct FeedTimerPlanTests {
       defer { try? FileManager.default.removeItem(at: journal) }
       let id = UUID()
       let file = TimerVisibilityFile(journal: journal)
-      file.update { $0.skipped = [id] }
-      #expect(try LocalErase.isAbsent(journal))
       try FileManager.default.createDirectory(at: journal, withIntermediateDirectories: false)
       #expect(file.update { $0.dismiss(id.uuidString, enabled: false) })
+      file.update { $0.skipped.insert(UUID()) }
       #expect(file.update { $0.dismiss(id.uuidString, enabled: true) })
       file.update { $0.skipped.removeAll() }
       #expect(file.update { $0.skipped }.isEmpty)
+
+      // The erase lands between reading the list and writing it.
+      file.update {
+        try? FileManager.default.removeItem(at: journal)
+        $0.skipped = [id]
+      }
+      #expect(try LocalErase.isAbsent(journal))
     }
   #endif
 

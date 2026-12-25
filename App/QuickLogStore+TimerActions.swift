@@ -25,6 +25,26 @@ enum FeedTimerAction {
   }
 }
 
+extension ShortcutEnvironment {
+  /// Same route as a Quick log save. A cold launch learns its shared log before the save, else the
+  /// save has no author and can't sync.
+  func timerAction(
+    _ action: FeedTimerAction, attributes: FeedTimerAttributes, local: QuickLogStore,
+    enabled: () -> Bool, switched: () async -> Void
+  ) async -> FeedTimerAction.Outcome {
+    let access: DemoModeStore.Access
+    let shared: QuickLogStore?
+    do {
+      access = try await realAccess()
+      shared = try await enrolledStore(access)
+    } catch { return .ignored }
+    let outcome = await (shared ?? local).performTimerAction(
+      action, attributes: attributes, enabled: enabled, switched: switched)
+    if outcome == .saved { try? await finishSave(shared, access: access) }
+    return outcome
+  }
+}
+
 extension QuickLogStore {
   private static var switching = Set<UUID>()
 

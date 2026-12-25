@@ -118,7 +118,8 @@ A timer this journal didn't start opens Today without writing. No side in speech
 glyphs or confirmation. No new App Group or push fields. To skip existing sessions
 after re-enabling, keep only skipped session IDs in `TimerVisibility/skipped.json`
 in the real journal's folder. Protect until first unlock, exclude from backup, remove
-closed IDs, erase with the journal and never recreate an erased folder.
+closed IDs, erase with the journal and never recreate an erased folder: a write
+without the journal folder fails.
 
 [Recorded choice A on #435](https://github.com/changelog-app/changelog/issues/435#issuecomment-7875951609)
 allows Quick log actions in locked StandBy after first unlock. Show elapsed time

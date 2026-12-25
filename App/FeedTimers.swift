@@ -39,6 +39,7 @@ enum FeedTimers {
 
   private static func dismissHidden(enabled: Bool) async {
     let allowed = enabled && UserDefaults.standard.liveActivityEnabled
+    if !allowed { pending.withLock { $0.removeAll() } }
     for timer in oldestObservedFirst() {
       let id = timer.attributes.sessionID
       guard TimerVisibilityFile().update({ $0.dismiss(id, enabled: allowed) }) else { continue }
@@ -212,12 +213,13 @@ struct TimerVisibilityFile {
   @discardableResult
   func update<Result>(_ edit: (inout FeedTimerPlan.Visibility) -> Result) -> Result {
     let file = PushDeviceFile<Set<UUID>>(
-      directory: journal.appending(path: "TimerVisibility"), project: "skipped")
+      directory: journal.appending(path: "TimerVisibility"), project: "skipped",
+      createParents: false)
     let previous = (try? file.read()) ?? []
     var visibility = FeedTimerPlan.Visibility(skipped: previous)
     let result = edit(&visibility)
-    // Never bring an erased journal's folder back.
-    if visibility.skipped != previous, (try? LocalErase.isAbsent(journal)) == false {
+    if visibility.skipped != previous {
+      // Fails once the journal is erased: its folder never comes back.
       try? file.write(visibility.skipped.isEmpty ? nil : visibility.skipped)
     }
     return result
