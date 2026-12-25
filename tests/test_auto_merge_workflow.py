@@ -993,6 +993,7 @@ class AdmissionTests(unittest.TestCase):
         self.assertEqual(again | {"request_id": ""}, first[1]["inputs"] | {"request_id": ""})
         self.assertNotEqual(again["request_id"], first[1]["inputs"]["request_id"])
         gate.answer(failed % self.head)
+        self.assertEqual((gate(settled=lambda: None), posted[-1][1]["inputs"]), ("review_waiting", again))  # Red or running CI.
         self.assertEqual((gate(), posted[-1][1]["inputs"]["mode"]), ("review_waiting", "last"))
         lost = (failed % self.head).replace("factory-review-failed", "factory-last-review-failed")
         gate.answer(lost)

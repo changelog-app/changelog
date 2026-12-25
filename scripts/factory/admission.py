@@ -711,7 +711,7 @@ def review_hold(n, head, why):
     issue_write(f"repos/{repo}/issues/{n}/labels", "POST", {"labels[]": "factory:parked"})
     return "review_hold"
 
-def last_review(n, head, files, comments):
+def last_review(n, head, files, comments, settled):
     """Before a hold, one last verdict by another model family (coordinator 2026-12-24): it gets every earlier must-fix, the
     author's replies and every sensitive file, and rules on each must-fix. A failed one is asked once more. Anything but
     clean holds; so does any later push that needs a new verdict, seen while it runs or after, or a sensitive file even it
@@ -723,7 +723,8 @@ def last_review(n, head, files, comments):
         return "review_waiting" if outcome == "pending" else None
     unseen = [path for path in review.diff_sections(files, **review.LAST_VIEW)[1] if review.sensitive(path)]
     if not unseen and (not tries or len(tries) == 1 and same and outcome in review.UNUSABLE):
-        return ask_review(n, head, last=True)
+        # Green CI first: a push that fixes it after this verdict would hold the PR (review of #705).
+        return "review_waiting" if settled() is None else ask_review(n, head, last=True)
     shown = ", ".join(f"`{path}`" for path in unseen[:5] if review.PLAIN_PATH.fullmatch(path)) or "a sensitive file"
     return review_hold(n, head, f"its diff is too large for a review to show {shown}" if unseen else
                        "neither the factory review nor the last review by another model cleared this version")
@@ -740,7 +741,8 @@ def review_gate(n, head, p, settled=lambda: EPOCH):
     once more, unchanged; one request at a time. Most PRs: admit clean, hold must-fix for one fix round, one re-review of
     a changed clean PR, admit with a label after two failures. Sensitive PRs: only a clean verdict on this version admits,
     see review.py; three verdicts without one, two failures in a row or a clean verdict that missed a sensitive file go to
-    the last review. The second and third review wait for green CI, so pushes that only fix CI spend none."""
+    the last review. Reviews after the first verdict and the last review wait for green CI, so
+    pushes that only fix CI spend none."""
     comments = api(f"issues/{n}/comments?per_page=100", pages=True)
     if any(review.bot(c) and review.HELD.search(c["body"]) for c in comments):
         if "factory:parked" not in labels(p):  # The label write failed after the note.
@@ -752,7 +754,7 @@ def review_gate(n, head, p, settled=lambda: EPOCH):
             return review_hold(n, head, f"GitHub lists only {ci_paths.PR_FILES_CAP} of its files")
         return "review_waiting"  # A push between the two reads: the next pass sees one version.
     if review.strict_rounds(comments, last=True):  # Once asked, only it decides, whatever a later push contains.
-        return last_review(n, head, files, comments)
+        return last_review(n, head, files, comments, settled)
     paths = ci_paths.names(files)
     if not managed(p) and not review.LINKS.search(p.get("body") or "") and files and all(map(review.plain_docs, paths)):
         return None
@@ -775,10 +777,10 @@ def review_gate(n, head, p, settled=lambda: EPOCH):
     if tries and tries[-1][0] == head and tries[-1][1] in review.UNUSABLE and not twice:
         # The one retry, before an older clean verdict is reused: the delivery check asked for this one.
         if strict and review.spent(comments):
-            return last_review(n, head, files, comments)
+            return last_review(n, head, files, comments, settled)
         return "review_waiting" if strict and review.verdicts(recent) and settled() is None else ask_review(n, head)
     if twice and tries[-1][0] == head:
-        return last_review(n, head, files, comments) if strict else skip_critic(n, p)
+        return last_review(n, head, files, comments, settled) if strict else skip_critic(n, p)
     given, heads = review.verdicts(asked), {r[0] for r in asked}
     if strict:  # An older must-fix had its own rules and fix round; an older clean verdict still stands.
         given = review.verdicts(recent) or [v for v in given[-1:] if v[1] == "clean"]
@@ -787,7 +789,7 @@ def review_gate(n, head, p, settled=lambda: EPOCH):
     reviewed, last, _ = given[-1] if given else (None, None, None)
     if last == "clean" and (reviewed == head or not changed_since(reviewed, head, *counts)):
         missed = strict and any(map(review.sensitive, review.diff_sections(files)[1]))
-        return last_review(n, head, files, comments) if missed else None
+        return last_review(n, head, files, comments, settled) if missed else None
     used = strict and review.spent(comments)
     if last == "must-fix" and not used:
         # Local PR: no Copilot round; the author's next head after the verdict is the fix.
@@ -796,9 +798,9 @@ def review_gate(n, head, p, settled=lambda: EPOCH):
         if not strict:
             return None
     if used:
-        return last_review(n, head, files, comments)
+        return last_review(n, head, files, comments, settled)
     if twice:  # The second one on an older version: a push doesn't reset the count.
-        return last_review(n, head, files, comments) if strict else skip_critic(n, p)
+        return last_review(n, head, files, comments, settled) if strict else skip_critic(n, p)
     if not strict and last == "clean" and len(heads) > 1 and head not in heads:
         return None  # One re-review per PR.
     if head not in heads and design_deferred(n, head, p) or strict and review.verdicts(recent) and settled() is None:
