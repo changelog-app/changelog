@@ -542,9 +542,9 @@ def reconcile_red(request, pr, repo, allowed, log=None):
     stalled = f"{STALL}\n#{n} stopped after two red CI rounds. Please review the failed checks."
     notices = [_time(c["created_at"]) for c in owned if (m := stalled_notice(c["body"])) and m[1] == str(n)]
     # Diagnose before stall (coordinator 2026-12-16): round 2 requests one diagnosis per PR; a stall from before
-    # #311 (notice, no request) gets that one diagnosis too. After it, one red round on a later head stalls. A failed
-    # diagnosis is asked once more, also when it already stalled the PR.
-    ask, phase = (None, "none") if diagnose.retriable(raw) else (diagnose.requested(raw), diagnose.state(raw))
+    # #311 (notice, no request) gets that one diagnosis too. After it, the same failure on a later head stalls. A failed
+    # diagnosis or another failing test gets one more, also when the PR already stalled.
+    ask, phase = (None, "none") if diagnose.again(raw, repo, head) else (diagnose.requested(raw), diagnose.state(raw))
     if notices and ask and max(notices) >= ask[1]:
         return
     def current(*, finish=False):

@@ -427,7 +427,8 @@ route job's receipt (`factory-review-result:v1:<request>:<answer>`) closes a req
 never counts (requests before the PR's sensitive note or `factory-review-bound:v1`: paired by head and time).
 Sensitive PR (`review.SENSITIVE`: sync, server, restore, consent, workflows, factory code; both paths of a rename; one PR
 note): only a clean verdict on its final version admits. A merge of main equal to Git's own result (`merge-tree` in a
-temporary store; main's commits never count) or a docs-only push keeps it. Max three verdicts, counted from the note; reviews after the first verdict and the last review wait for green CI; Copilot gets a round per must-fix head. Three
+temporary store; main's commits never count) or a docs-only push keeps it. Max three verdicts, counted from the note; reviews after the first verdict and the last review wait for green CI; Copilot gets a round per must-fix verdict; it replies without a push (say, evidence for a
+description it can't edit, #684) → next review of the same version, replies included. Three
 without a clean one, two failed reviews in a row, or a clean one that missed a sensitive file (195 KB) → one last review on
 that head: `factory-review` mode `last`, role `final_critic` (Astra), up to 480 KB, every earlier must-fix (numbered `M1`…) and
 author replies included. It rules `real` / `not real` once per number, else the answer counts as failed (coordinator
@@ -662,7 +663,9 @@ Verified `Factory diagnosis (v1)` comment (Root cause, Fix, Check; any Markdown 
 fix sat in a code block and was deleted; `unknown` counts, it names what the agent lacks and Copilot has the code and
 the failure artifact, #679) → repair links it in one owner `@copilot` round with the failed jobs and artifact; that
 head gets no generic nudge. Failed or malformed diagnosis, or none within 30 min → asked once more, also when it already
-stalled the PR (label drops first, so conflict repair can run). Red round on a later head or a second failed diagnosis →
+stalled the PR (label drops first, so conflict repair can run) or repair parked it before `stop` saw the red head (#684).
+Fix worked, another test red on the new head → its own diagnosis (tests named in the failure annotations; max 3 per PR;
+#679). Same test red again or a second failed diagnosis →
 `factory:stalled` + PR notice, no @mention. Head whose failed checks are all Xcode compile failures (`** TEST BUILD
 FAILED **`; Copilot can't compile the app on Linux) = no red round, no stall; its first two nudges per PR spend no repair
 round (coordinator 2026-12-24: 4 of 6 red Mac runs on #679 and #684); still conflicting after 3 merge asks → one PR note. Not when every red run on that head (by run and attempt) started before its unedited repair park

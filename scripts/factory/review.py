@@ -489,15 +489,29 @@ def parts(diffs):
     return {f"diff_{i + 1}": diffs[i] if i < len(diffs) else "" for i in range(LAST_VIEW["parts"])}
 
 
-def history(thread, author):
-    """For the last review: every must-fix since the sensitive note, uncut, and what the author answered."""
+def history(thread, pr, last):
+    """What the author answered: for the last review since the sensitive note, with every must-fix uncut; for the others
+    since the newest verdict, so evidence Copilot can't put in the description still counts (#684)."""
     since = strict_part(thread) or []
-    earlier = [f"> {key} {text}" for key, text in claims(bound_rounds(since)).items()]
-    replies = [c["body"] for c in since if (c.get("user") or {}).get("id") in (author, COPILOT_ID)
+    found = bound_rounds(since)
+    if not last:
+        if not verdicts(found):
+            return ""
+        since = since[since.index(verdicts(found)[-1][2]) + 1:]
+    author, earlier = pr["user"]["id"], [f"> {key} {text}" for key, text in claims(found).items()]
+    # Copilot's replies quote the request they answer, marker included; the author's account also posts such requests.
+    replies = [c["body"] for c in since if (user := (c.get("user") or {}).get("id")) == COPILOT_ID or user == author
                and "<!-- factory-" not in c["body"] and not c["body"].lstrip().startswith("@copilot")]
-    return ("Must-fix items from the earlier factory reviews, oldest first:\n\n" + ("\n".join(earlier) or "none")
-            + "\n\nThe author's replies (claims to check, not decisions):\n\n"
+    return (("Must-fix items from the earlier factory reviews, oldest first:\n\n" + ("\n".join(earlier) or "none") + "\n\n"
+             if last else "") + "The author's replies (claims to check, not decisions):\n\n"
             + ("\n\n".join(map(quoted, replies[-10:])) or "none") + "\n\n")
+
+
+def answered(comments, answer):
+    """Copilot replied to the fix round for this verdict. If the version is still the same, the reply is the fix (#684)."""
+    asked = [i for i, c in enumerate(comments) if is_owner(c.get("user") or {}) and FIX in c["body"]
+             and re.search(rf"#issuecomment-{answer['id']}\b", c["body"])]
+    return bool(asked) and any((c.get("user") or {}).get("id") == COPILOT_ID for c in comments[asked[-1] + 1:])
 
 
 def quoted(body):
@@ -590,7 +604,7 @@ def collect():
     text = (f"Head SHA: {head}\n\nPublished plan:\n\n{plan}\n\n"
             f"Source acceptance criteria (the issue text each plan was made from):\n\n{sources}\n\n"
             f"Owner decision on the plan (overrides its options):\n\n{decision}\n\n"
-            f"Pull request description:\n\n{body}\n\n" + (history(thread, pr["user"]["id"]) if last else "") +
+            f"Pull request description:\n\n{body}\n\n" + history(thread, pr, last) +
             f"Quick Log screenshots artifact (found by the factory in this PR's CI): {shots}\n\n"
             + (f"{paired}\n\n" if paired else "") +
             f"Changed files ({len(files)}, +{adds} -{dels}):\n{file_list(files, unreviewed)}\n\n"

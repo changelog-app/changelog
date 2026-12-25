@@ -312,8 +312,9 @@ class RepairTests(unittest.TestCase):
         from scripts.factory import review
         ids = iter(range(100, 900))
         def row(body, user=41898282, at="12:00:00"):
-            return {"id": next(ids), "user": {"id": user, "login": "lead"}, "created_at": f"2026-12-24T{at}Z",
-                    "updated_at": f"2026-12-24T{at}Z", "body": body, "html_url": f"https://github.com/{REPO}/pull/7#issuecomment-55"}
+            i = next(ids)
+            return {"id": i, "user": {"id": user, "login": "lead"}, "created_at": f"2026-12-24T{at}Z",
+                    "updated_at": f"2026-12-24T{at}Z", "body": body, "html_url": f"https://github.com/{REPO}/pull/7#issuecomment-{i}"}
         def checked(c, at="12:09:00"):
             asked = row(review.REQUEST.format(c["body"].split("\n")[0].rsplit(" ", 1)[1]))
             return [asked, c, row(f"<!-- factory-review-result:v1:{asked['id']}:{c['id']} -->", at=at)]
@@ -321,7 +322,9 @@ class RepairTests(unittest.TestCase):
             return row(f"Factory review (v1) {head}\n\nVerdict: must-fix\n\nMust-fix:\n- x\n\nNits:\n- none\n")
         one, two, three = (c * 40 for c in "123")
         ask = lambda rows, head: self.worker["review_fix"](rows, REPO, 7, head, 17)
-        fix = lambda head: row(f"@copilot x\n\n<!-- factory-review-fix:v1:{head} -->", 17)
+        def fix(head, rows=()):
+            url = next((c["html_url"] for c in reversed(rows) if c["body"].startswith("Factory review")), "")
+            return row(f"@copilot x: {url}\n\n<!-- factory-review-fix:v1:{head} -->", 17)
         rows = [verdict(one), row("Note.\n\n" + review.STRICT)]
         self.assertIsNone(ask(rows, one))  # Admission asks for a fresh verdict first.
         rows.append(verdict(one))
@@ -331,14 +334,15 @@ class RepairTests(unittest.TestCase):
         self.assertIsNotNone(ask([*rows, *checked(answer, "12:29:59")], one))
         rows += checked(answer)
         self.assertIn(f"factory-review-fix:v1:{one}", ask(rows, one))
-        rows.append(fix(one))
+        rows.append(fix(one, rows))
         self.assertIsNone(ask(rows, one))
+        self.assertIn(rows[-1]["body"].split(": ")[1].split("\n")[0][:-3], ask([*rows, *checked(verdict(one))], one))  # Its next verdict.
         self.assertIsNone(ask(rows, two))  # Pushed, not judged yet.
         rows += checked(verdict(two))
         self.assertIn(f"factory-review-fix:v1:{two}", ask(rows, two))
         clean = [*rows[:2], *checked(verdict(one)), *checked(row(verdict(two)["body"].replace("must-fix\n\nMust", "clean\n\nMust")))]
         self.assertIsNone(ask(clean, two))  # Clean version: the older must-fix is not its defect.
-        rows += [fix(two), *checked(verdict(three))]
+        rows += [fix(two, rows), *checked(verdict(three))]
         self.assertIsNone(ask(rows, three))  # Held.
         old = [fix(one), row("Note.\n\n" + review.STRICT), *checked(verdict(one))]
         self.assertIn(f"factory-review-fix:v1:{one}", ask(old, one))  # A round from before the note doesn't count.
@@ -979,6 +983,16 @@ class StopTests(unittest.TestCase):
         self.run_stop(lambda path, method, body: posts.append((path, body)), runs=[third, self.RED, older], head="e" * 40)
         self.assertIn(f"<!-- factory-ci-round:v1:7:{'e' * 40}:1 -->", str(posts))
         self.assertIn((f"repos/{REPO}/issues/7/labels", {"labels": ["factory:stalled"]}), posts)
+        # #679: that diagnosis worked and another test is red now. It gets its own, also when the PR already stalled.
+        told = bot(f"Factory diagnosis (v1) {HEAD}\n\nRoot cause:\n\n- `testA` x\n\nFix:\n\n- y\n\nCheck:\n\n- z\n")
+        notice = bot("<!-- factory-ci-stall:v1 -->\n#7 stopped after two red CI rounds. Please review the failed checks.")
+        for test, asks in (("testB", True), ("testA", False)):
+            self.existing, posts = [*rounds, asked, told, notice], []
+            with self.subTest(test), patch.object(self, "red_checks", [(
+                    {"id": 2, "name": "ci-ios-screens", "conclusion": "failure"}, [{"message": f"Fast fail: T.{test} failed"}])]):
+                self.run_stop(lambda path, method, body: posts.append((path, body)), runs=[third, self.RED, older], head="e" * 40)
+                self.assertEqual(diagnose.REQUEST.format("e" * 40) in str(posts), asks)
+                self.assertNotIn("factory:stalled", str(posts))
         self.existing = ()
 
     def test_attempt_started_before_a_repair_park_does_not_stall_it_again(self):

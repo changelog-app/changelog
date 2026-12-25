@@ -210,6 +210,8 @@ class ParkingTests(unittest.TestCase):
         notice = bot | {"body": "Parked: two repair requests did not fix this PR. Owner review needed.\n\n"
                                 f"<!-- factory-repair:parked:v1:{head} -->"}
         asked = bot | {"body": diagnose.REQUEST.format(head), "created_at": ago(1), "updated_at": ago(1)}
+        now = datetime.now(timezone.utc).isoformat()
+        pending = asked | {"created_at": now, "updated_at": now}
         ready = bot | {"body": f"Factory diagnosis (v1) {head}\n\nRoot cause:\n\n- x\n\nFix:\n\n- App/A.swift:1: y\n\n"
                                "Check:\n\n- z\n"}
         fixed = {"user": {"id": 17}, "created_at": ago(1), "updated_at": ago(1),
@@ -219,7 +221,9 @@ class ParkingTests(unittest.TestCase):
         for comments, red, result, unparked, writes in (
             ([notice], [("ci-ios", [])], "diagnosing", False, 2),  # Request marker + dispatch; stays parked.
             ([notice], [], None, False, 0),  # Not red (still running): wait.
-            ([notice, asked], [("ci-ios", [])], None, False, 0),  # One diagnosis per PR.
+            ([notice, pending], [("ci-ios", [])], None, False, 0),  # Asked: wait.
+            ([notice, asked], [("ci-ios", [])], "diagnosing", False, 2),  # #684: failed on an older head, parked on a new one.
+            ([notice, asked, asked], [("ci-ios", [])], None, False, 0),  # One retry.
             ([notice, asked, ready], [("ci-ios", [])], "unparked", True, 1),  # PR note.
             ([notice, asked, ready, fixed], [("ci-ios", [])], None, False, 0),  # Its round is spent: final.
         ):
