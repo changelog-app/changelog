@@ -75,7 +75,7 @@ def failed_tests(notes):
     for n in notes:
         message = str(n.get("message") or "")
         if message.startswith(LISTED):
-            names |= set(message.removeprefix(LISTED).rstrip(".").split(", "))
+            names.update(name for name in message.removeprefix(LISTED).rstrip(".").split(", ") if name)
         elif n.get("title"):
             names.add(n["title"])
         elif at := STOPPED_AT.match(message):

@@ -22,7 +22,7 @@ import threading
 
 STARTED = re.compile(r"Test Case '-\[([\w.]+) (\w+)\]' started")
 FAILED = re.compile(r"Test Case '-\[([\w.]+) (\w+)\]' failed")
-ENDED = re.compile(r"Test Case '-\[([\w.]+) (\w+)\]' (passed|failed)")
+ENDED = re.compile(r"Test Case '-\[([\w.]+) (\w+)\]' (passed|failed|skipped)")
 ISSUE = re.compile(r"^(\S+\.swift):(\d+): error: -\[([\w.]+) (\w+)\] : (.*)$")
 # #602 run 51221720242: parameterized tests print `recorded an issue with 2 arguments … at F.swift:L:C: …`.
 SWIFT_TESTING = re.compile(r"Test (\w+)\(.*?\) recorded an issue(?: with \d+ arguments? .*?)? at (\S+?\.swift):(\d+):\d+: (.*)$")
@@ -130,7 +130,7 @@ def run(tries, command, stdout=sys.stdout, poll=POLL, check=sibling_failed, reco
         proc.kill()
         code = proc.wait()
     if reason or code:
-        failing = [(name, found) for name, found in issues.items() if ended.get(name) != "passed"]
+        failing = [(name, found) for name, found in issues.items() if ended.get(name) not in ("passed", "skipped")]
         notes = {name: evidence(name, path, number, condensed(lines)) for name, (path, number, lines) in failing}
         if fast:
             stdout.writelines(list(notes.values())[:EVIDENCE_MAX])
@@ -152,6 +152,8 @@ def report(record, stdout=sys.stdout):
         with open(record, encoding="utf-8") as rows:
             failed = dict(json.loads(row) for row in rows)
     except FileNotFoundError:
+        return
+    if not failed:  # Red without a named test: ci-ios.sh said so.
         return
     stdout.write(f"::error::Tests failed: {', '.join(failed)}.\n")
     stdout.writelines([note for note in failed.values() if note][:EVIDENCE_MAX])

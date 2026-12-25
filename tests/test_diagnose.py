@@ -90,7 +90,8 @@ class DiagnoseTests(unittest.TestCase):
         with patch.object(d, "failures", side_effect=lambda _, sha: listed("invalidAmount") if sha == new else listed(
                 "storedUnit", "invalidAmount")):
             self.assertTrue(d.again([ask, told], REPO, new))
-        self.assertEqual(d.failed_tests([{"message": "Fast fail: ci-ios-test failed first; this shard stopped."}]), set())
+        for unnamed in ("Fast fail: ci-ios-test failed first; this shard stopped.", "Tests failed: ."):
+            self.assertEqual(d.failed_tests([{"message": unnamed}]), set())
 
     def test_limits_count_from_the_bots_restart_note(self):
         ask, new = comment(d.REQUEST.format(HEAD)), "b" * 40

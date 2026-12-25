@@ -38,7 +38,7 @@ class FastFailTests(unittest.TestCase):
         xcfail.report(record, out)
         self.assertEqual(out.getvalue(), "")  # Green shard.
         code, log = self.run_fake(2, *failed("testA"), CASE.format("testB", "failed"), CASE.format("testB", "passed"),
-                                  *failed("testC"), CASE.format("testD", "passed"), check=lambda: True, record=record)
+                                  CASE.format("testSkip", "started"), CASE.format("testSkip", "skipped"), *failed("testC"), CASE.format("testD", "passed"), check=lambda: True, record=record)
         self.assertEqual(code, 65)  # xcodebuild ran to its end.
         self.assertNotIn("::error", log)
         # Review of #712: GitHub keeps ten error annotations per step. Three red calls: still every name, seven assertions.
@@ -51,6 +51,8 @@ class FastFailTests(unittest.TestCase):
         self.assertEqual(self.run_fake(2, *failed("testLast"), CASE.format("testGone", "started").replace(" (12.3 seconds)", ""),
                                        record=record)[0], 1)
         self.assertEqual(self.run_fake(2, "Testing failed: the build failed", record=record + "2")[0], 1)
+        xcfail.report(record + "2", out)
+        self.assertEqual(out.getvalue(), "")  # No empty list: it would hide a simulator failure.
         xcfail.report(record, out)
         summary, *notes = out.getvalue().splitlines()
         tests = ["testA", "testC", "testCrash", *(f"test{i}" for i in range(5)), "testLast", "testGone"]
