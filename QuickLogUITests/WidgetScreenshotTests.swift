@@ -2,12 +2,20 @@ import XCTest
 
 final class WidgetScreenshotTests: EvidenceTestCase {
   @MainActor
-  func testSyntheticWidgets() throws {
+  private func launchWithEmptyWidgetJournal() throws -> XCUIApplication {
     let app = try launchOnFreshSimulator(.light, gate: "FRESH_WIDGET_SIMULATOR")
-    let springboard = XCUIApplication(bundleIdentifier: "com.apple.springboard")
-
     enableStoredEstimate(in: app)
     selectWidgetVolume("Milliliters", in: app)
+    tapWhenEnabled(app.tabBars.buttons["Timeline"])
+    XCTAssertTrue(app.staticTexts["No entries yet."].waitForExistence(timeout: Self.busyTimeout))
+    tapWhenEnabled(app.tabBars.buttons["Today"])
+    return app
+  }
+
+  @MainActor
+  func testSyntheticWidgets() throws {
+    let app = try launchWithEmptyWidgetJournal()
+    let springboard = XCUIApplication(bundleIdentifier: "com.apple.springboard")
     XCUIDevice.shared.press(.home)
     assertNoWidget(on: springboard)
     try captureInstalledQuickLog(on: springboard, app: app)

@@ -118,8 +118,10 @@ final class QuickLogScreenshotTests: EvidenceTestCase {
   func launchWithSyntheticJournal(
     _ palette: Palette, onConfirmation: ((XCTAttachment) -> Void)? = nil
   ) throws -> XCUIApplication {
+    // Share the seed across appearance runs, but leave the default journal empty for SpringBoard.
     let app = try launchOnFreshSimulator(
-      palette, estimateEnabled: true, arguments: ["-qaInAppTimersOnly"])
+      palette, estimateEnabled: true,
+      arguments: ["-qaJournal", "00000000-0000-4000-8000-000000000714", "-qaInAppTimersOnly"])
     // Appearance runs and retries can reuse the journal; only a fresh journal has no feeds.
     XCTAssertTrue(app.buttons["logBottle"].waitForExistence(timeout: 10))
     if app.staticTexts["Nothing here yet. Your first entry starts the day."].exists {
