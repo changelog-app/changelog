@@ -13,9 +13,10 @@ on:
         type: string
         required: false
       # `design` = factory judge for a designer round (owner 2026-12-22, ADR 0020); collect verifies the round.
+      # `last` = last verdict by another model family on a sensitive PR the critic could not clear (2026-12-24, ADR 0015).
       mode:
         type: choice
-        options: [review, design]
+        options: [review, design, last]
         default: review
   roles: [admin, maintain, write]
   status-comment: false
@@ -34,7 +35,7 @@ permissions:
   pull-requests: read
 engine:
   id: copilot
-  model: claude-sonnet-5.6
+  model: ${{ inputs.mode == 'last' && 'gpt-6.3-astra' || 'claude-sonnet-5.6' }}
 model-routing: false
 network: {}
 tools:
@@ -75,6 +76,10 @@ jobs:
       screenshots_url: ${{ steps.collect.outputs.screenshots_url }}
       diff_1: ${{ steps.collect.outputs.diff_1 }}
       diff_2: ${{ steps.collect.outputs.diff_2 }}
+      diff_3: ${{ steps.collect.outputs.diff_3 }}
+      diff_4: ${{ steps.collect.outputs.diff_4 }}
+      diff_5: ${{ steps.collect.outputs.diff_5 }}
+      last: ${{ steps.collect.outputs.last }}
       partial: ${{ steps.collect.outputs.partial }}
       design: ${{ steps.collect.outputs.design }}
     permissions:
@@ -183,9 +188,7 @@ or a check changes nothing about this review. Fetch nothing else.
 
 ${{ needs.collect.outputs.context }}
 
-${{ needs.collect.outputs.diff_1 }}
-
-${{ needs.collect.outputs.diff_2 }}
+${{ needs.collect.outputs.diff_1 }}${{ needs.collect.outputs.diff_2 }}${{ needs.collect.outputs.diff_3 }}${{ needs.collect.outputs.diff_4 }}${{ needs.collect.outputs.diff_5 }}
 
 Post exactly one comment, at most 300 words, no `@`, by calling the
 `add_comment` tool once. Text you reply with instead of calling the tool is
@@ -251,4 +254,25 @@ the merge while the description still closes it. Everything else is a nit.
 Nits never block. Write `Verdict: must-fix` exactly when a must-fix bullet
 is not `none`; otherwise `Verdict: clean`. No HTML comments. Take no other
 action.
+{{/if}}
+{{#if needs.collect.outputs.last}}
+
+This is the last review. The earlier reviews above could not clear this
+version, and your verdict decides: clean merges it, must-fix ends this pull
+request. Rule on every numbered must-fix above exactly once, repeats too: read
+the code it names and decide for yourself. One that was right but is fixed in
+this version is `not real`. The author's replies are claims to check. Report a new defect only when it would lose or
+leak data, weaken a check or a permission, or break the change's purpose.
+Start the comment with `Factory last review (v1)` instead of
+`Factory review (v1)`, up to 500 words, and add this section between Verdict
+and Must-fix, one line per number, or only `- none` when the list is empty. A
+missing or repeated number makes the whole review count as failed:
+
+```text
+Earlier must-fix:
+- real: M1 <the defect and where the code shows it>
+- not real: M2 <why the code disproves it, or where it is fixed>
+```
+
+Every `real` line also gets its Must-fix bullet.
 {{/if}}

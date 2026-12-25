@@ -186,9 +186,12 @@ def delivery_gate(n, head, p, settled=lambda: EPOCH):
     if not closes:
         return [], [], False
     comments = api(f"issues/{n}/comments?per_page=100", pages=True)
-    found = [r for r in review.rounds(comments) if r[0] == head]
+    found = [r for r in [*review.rounds(comments), *(review.strict_rounds(comments, last=True) or [])] if r[0] == head]
     mine, pending = [r[2] for r in review.verdicts(found)], any(r[1] == "pending" for r in found)
-    partial = any(review.bot(c) and c["body"] == review.PARTIAL_MARK.format(head) for c in comments)
+    mark = review.partial_mark(head, mine[-1] if mine else None)
+    partial = any(review.bot(c) and c["body"] == mark for c in comments)
+    # The last review ends the critic's work on this PR: what it left unconfirmed stays unconfirmed.
+    can_ask = not review.spent(comments) and not review.strict_rounds(comments, last=True)
     report = review.delivery(mine[-1]["body"]) if mine else None
     devices = device_issues()
     if report is not None and not partial:
@@ -198,7 +201,7 @@ def delivery_gate(n, head, p, settled=lambda: EPOCH):
             return closes, [], True  # CI first: its result and captures are the evidence.
         judged = review.timestamp(mine[-1]["created_at"])
         final = [review.timestamp(c["created_at"]) for c in comments if review.bot(c) and c["body"] == FINAL.format(head)]
-        if held and not final and judged < done and not review.spent(comments):
+        if held and not final and judged < done and can_ask:
             issue_write(f"repos/{repo}/issues/{n}/comments", "POST", {"body": FINAL.format(head)})
             review.request(repo, n, head, issue_write)
             return closes, [], True
@@ -207,7 +210,7 @@ def delivery_gate(n, head, p, settled=lambda: EPOCH):
         return held, [m for m in held if report.get(m) in ("partial", "device", "complete")], False
     recheck = f"<!-- factory-delivery-recheck:v1:{head} -->"
     rechecked = any(review.bot(c) and c["body"] == recheck for c in comments)
-    if not partial and not review.spent(comments) and (not found or mine and not rechecked):
+    if not partial and can_ask and (not found or mine and not rechecked):
         if mine:
             issue_write(f"repos/{repo}/issues/{n}/comments", "POST", {"body": recheck})
         review.request(repo, n, head, issue_write)
@@ -391,6 +394,9 @@ def local_idea(p):
 MODEL_FILES = {".github/factory/models.yml", *(f".github/workflows/factory-{w}.{ext}"
                for w in ("planner", "review", "diagnose", "qa-judge") for ext in ("md", "lock.yml"))}
 MODEL_LINE = re.compile(r"[-+](?:\s*model: |  (?:opus|sonnet|astra|sol): )[a-z0-9][a-z0-9.?=-]*")
+# factory-review.md picks one of two pins in one line; a bump replaces that line and only its versions.
+REVIEW_PINS = re.compile(r"(?m)^-(  model: \$\{\{ inputs\.mode == 'last' && 'gpt-)[\d.]+(-astra' \|\| 'claude-sonnet-)[\d.]+(' \}\})\n"
+                         r"\+\1[\d.]+\2[\d.]+\3$")
 
 def model_bump(p):
     if not (p["user"]["type"] == "Bot" and p["user"]["id"] == 368122559 and p["head"]["ref"].startswith("factory/models-")):
@@ -401,7 +407,10 @@ def model_bump(p):
     for f in files:
         if f["filename"].endswith(".lock.yml"):
             continue
-        lines = [line for line in (f.get("patch") or "").splitlines() if line[:1] in "+-"]
+        diff = f.get("patch") or ""
+        if f["filename"] == ".github/workflows/factory-review.md":
+            diff = REVIEW_PINS.sub("-model: old", diff, count=1)
+        lines = [line for line in diff.splitlines() if line[:1] in "+-"]
         if not lines or not all(MODEL_LINE.fullmatch(line) for line in lines):
             return False
     receipt = f"<!-- factory-models-ready:v1:{p['head']['sha']} -->"
@@ -651,7 +660,8 @@ def changed_since(reviewed, head, counts=lambda path: ci_paths.touches([path])):
     """True when commits after the reviewed head change paths that count (default: ci-ios triggers). Merging `main`
     changes nothing when the merge is exactly what Git makes of its two parents: a hand edit (#252: 6 App files) or a
     dropped `main` change counts, `main`'s own commits don't. Reads commits and trees into a temporary store, never the
-    PR's files into this checkout. Doubt (rebase, conflict, 50 commits, any error) counts as a change."""
+    PR's files into this checkout. Doubt (rebase, conflict, 50 commits) counts as a change. A failed read or download raises,
+    so the next pass decides: a network error must not cause a hold nothing lifts."""
     with tempfile.TemporaryDirectory() as store:
         def git(*args):
             env = {k: v for k, v in os.environ.items() if not k.startswith(("GIT_", "GH_", "GITHUB_TOKEN"))} | {
@@ -675,8 +685,10 @@ def changed_since(reviewed, head, counts=lambda path: ci_paths.touches([path])):
                         "diff", "--no-renames", "--name-only", "-z", parents[0], head).split("\0") if path):
                     return True
                 head = parents[0]
-        except (OSError, subprocess.SubprocessError):
-            return True
+        except (OSError, subprocess.SubprocessError) as error:
+            if getattr(error, "returncode", None) == 1 and error.cmd[3] in ("merge-base", "merge-tree"):
+                return True  # Git's answer: not main's commit, or a conflict.
+            raise RuntimeError("Could not read the pull request's history") from None
     return True
 
 def design_deferred(n, head, p):
@@ -689,19 +701,37 @@ def design_deferred(n, head, p):
         print(f"::warning::Design fidelity check skipped on #{n}; requesting the critic now.")
         return False
 
-def review_hold(n, head, code, why):
-    """A PR that can't get the clean verdict it needs: one note, and the park label frees its seat. Nothing lifts it (owner
-    2026-12-24: he doesn't tap PRs); the way out is a new pull request."""
+def review_hold(n, head, why):
+    """A PR no review could clear: one note, and the park label frees its seat. Nothing lifts it (owner 2026-12-24: he
+    doesn't tap PRs); the way out is a new pull request."""
     issue_write(f"repos/{repo}/issues/{n}/comments", "POST", {"body": (
         f"Held: this pull request needs a clean factory review, and {why}. A new push doesn't lift this. Open a new, "
         "smaller pull request or try a different approach, then close this one.\n\n"
-        f"<!-- factory-review-hold:v1:{head}:{code} -->")})
+        f"<!-- factory-review-hold:v1:{head} -->")})
     issue_write(f"repos/{repo}/issues/{n}/labels", "POST", {"labels[]": "factory:parked"})
     return "review_hold"
 
-def ask_review(n, head):
+def last_review(n, head, files, comments, settled):
+    """Before a hold, one last verdict by another model family (coordinator 2026-12-24): it gets every earlier must-fix, the
+    author's replies and every sensitive file, and rules on each must-fix. A failed one is asked once more. Anything but
+    clean holds; so does any later push that needs a new verdict, seen while it runs or after, or a sensitive file even it
+    can't be shown."""
+    tries = review.strict_rounds(comments, last=True) or []
+    reviewed, outcome, _ = tries[-1] if tries else (None, None, None)
+    same = reviewed == head or tries and not changed_since(reviewed, head, lambda path: not review.plain_docs(path))
+    if same and outcome in ("pending", "clean"):
+        return "review_waiting" if outcome == "pending" else None
+    unseen = [path for path in review.diff_sections(files, **review.LAST_VIEW)[1] if review.sensitive(path)]
+    if not unseen and (not tries or len(tries) == 1 and same and outcome in review.UNUSABLE):
+        # Green CI first: a push that fixes it after this verdict would hold the PR (review of #705).
+        return "review_waiting" if settled() is None else ask_review(n, head, last=True)
+    shown = ", ".join(f"`{path}`" for path in unseen[:5] if review.PLAIN_PATH.fullmatch(path)) or "a sensitive file"
+    return review_hold(n, head, f"its diff is too large for a review to show {shown}" if unseen else
+                       "neither the factory review nor the last review by another model cleared this version")
+
+def ask_review(n, head, last=False):
     try:
-        review.request(repo, n, head, issue_write)
+        review.request(repo, n, head, issue_write, last)
     except (*errors, KeyError):  # Marker written: it times out as a failed review. Not written: asked on the next pass.
         print(f"::warning::Build critic request failed on #{n}; it counts as a failed review.")
     return "review_waiting"
@@ -710,8 +740,9 @@ def review_gate(n, head, p, settled=lambda: EPOCH):
     """Critic for every PR people or Copilot open (owner 2026-12-24). Every failed review, a declined one too, is asked
     once more, unchanged; one request at a time. Most PRs: admit clean, hold must-fix for one fix round, one re-review of
     a changed clean PR, admit with a label after two failures. Sensitive PRs: only a clean verdict on this version admits,
-    see review.py; three verdicts without one, two failures in a row or a diff too large to show hold the PR. Its second
-    and third review wait for green CI, so pushes that only fix CI spend none."""
+    see review.py; three verdicts without one, two failures in a row or a clean verdict that missed a sensitive file go to
+    the last review. Reviews after the first verdict and the last review wait for green CI, so
+    pushes that only fix CI spend none."""
     comments = api(f"issues/{n}/comments?per_page=100", pages=True)
     if any(review.bot(c) and review.HELD.search(c["body"]) for c in comments):
         if "factory:parked" not in labels(p):  # The label write failed after the note.
@@ -720,8 +751,10 @@ def review_gate(n, head, p, settled=lambda: EPOCH):
     files = api(f"pulls/{n}/files?per_page=100", pages=True)
     if not review.complete_files(files, p["changed_files"]):
         if p["changed_files"] > ci_paths.PR_FILES_CAP:
-            return review_hold(n, head, "size", f"GitHub lists only {ci_paths.PR_FILES_CAP} of its files")
+            return review_hold(n, head, f"GitHub lists only {ci_paths.PR_FILES_CAP} of its files")
         return "review_waiting"  # A push between the two reads: the next pass sees one version.
+    if review.strict_rounds(comments, last=True):  # Once asked, only it decides, whatever a later push contains.
+        return last_review(n, head, files, comments, settled)
     paths = ci_paths.names(files)
     if not managed(p) and not review.LINKS.search(p.get("body") or "") and files and all(map(review.plain_docs, paths)):
         return None
@@ -732,33 +765,31 @@ def review_gate(n, head, p, settled=lambda: EPOCH):
             "This pull request touches sync, server, restore, consent, workflow or factory code. It merges only with a "
             f"clean factory review of its final version, after at most {review.MAX_VERDICTS} reviews.\n\n{review.STRICT}")})
         recent = []
-    if strict and (unseen := [path for path in review.diff_sections(files)[1] if review.sensitive(path)]):
-        shown = ", ".join(f"`{path}`" for path in unseen[:5] if review.PLAIN_PATH.fullmatch(path)) or "a sensitive file"
-        return review_hold(n, head, "size", f"its diff is too large for the review to show {shown}")
     asked = review.rounds(comments)
     if any(r[1] == "pending" for r in asked):
         return "review_waiting"  # Before a clean verdict is reused: the delivery check could ask for another one.
     if not strict and recent is None and not any(review.bot(c) and c["body"] == review.BOUND for c in comments):
         issue_write(f"repos/{repo}/issues/{n}/comments", "POST", {"body": review.BOUND})
+    counts = [lambda path: not review.plain_docs(path)] if strict else []
     # A late answer counts for this head only: a review of a replaced head stops without one.
     tries = [r for r in (recent if strict else asked) if r[1] != "late" or r[0] == head]
     twice = len(tries) > 1 and all(r[1] in review.UNUSABLE for r in tries[-2:])
     if tries and tries[-1][0] == head and tries[-1][1] in review.UNUSABLE and not twice:
         # The one retry, before an older clean verdict is reused: the delivery check asked for this one.
         if strict and review.spent(comments):
-            return review_hold(n, head, "verdicts", f"{review.MAX_VERDICTS} reviews gave none on its final version")
+            return last_review(n, head, files, comments, settled)
         return "review_waiting" if strict and review.verdicts(recent) and settled() is None else ask_review(n, head)
     if twice and tries[-1][0] == head:
-        return review_hold(n, head, "failed", "two reviews in a row gave no usable verdict") if strict else skip_critic(n, p)
+        return last_review(n, head, files, comments, settled) if strict else skip_critic(n, p)
     given, heads = review.verdicts(asked), {r[0] for r in asked}
     if strict:  # An older must-fix had its own rules and fix round; an older clean verdict still stands.
         given = review.verdicts(recent) or [v for v in given[-1:] if v[1] == "clean"]
     if not strict and any(review.is_owner(c.get("user") or {}) and review.FIX in c["body"] for c in comments):
         return None
     reviewed, last, _ = given[-1] if given else (None, None, None)
-    counts = [lambda path: not review.plain_docs(path)] if strict else []
     if last == "clean" and (reviewed == head or not changed_since(reviewed, head, *counts)):
-        return None
+        missed = strict and any(map(review.sensitive, review.diff_sections(files)[1]))
+        return last_review(n, head, files, comments, settled) if missed else None
     used = strict and review.spent(comments)
     if last == "must-fix" and not used:
         # Local PR: no Copilot round; the author's next head after the verdict is the fix.
@@ -767,9 +798,9 @@ def review_gate(n, head, p, settled=lambda: EPOCH):
         if not strict:
             return None
     if used:
-        return review_hold(n, head, "verdicts", f"{review.MAX_VERDICTS} reviews gave none on its final version")
+        return last_review(n, head, files, comments, settled)
     if twice:  # The second one on an older version: a push doesn't reset the count.
-        return review_hold(n, head, "failed", "two reviews in a row gave no usable verdict") if strict else skip_critic(n, p)
+        return last_review(n, head, files, comments, settled) if strict else skip_critic(n, p)
     if not strict and last == "clean" and len(heads) > 1 and head not in heads:
         return None  # One re-review per PR.
     if head not in heads and design_deferred(n, head, p) or strict and review.verdicts(recent) and settled() is None:

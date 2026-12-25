@@ -1,6 +1,7 @@
 """Build critic (owner decision 2026-12-14; owner 2026-12-24: every PR). Its workflow, prompt, this file and the path lists
 below all run from main, never from the PR. Most PRs: one review, one fix round, fail open. Sensitive PRs: a clean verdict
-on the final version, at most MAX_VERDICTS, held otherwise (admission.review_gate)."""
+on the final version, at most MAX_VERDICTS, then one last review by another model family, held otherwise
+(admission.review_gate)."""
 
 from datetime import datetime, timedelta, timezone
 import fnmatch
@@ -17,7 +18,7 @@ import zipfile
 
 from . import design
 from .owner_identity import is_owner, owner_login
-from .watchdog import BOT_ID, GitHubOperationError, api, run, timestamp
+from .watchdog import BOT_ID, COPILOT_ID, GitHubOperationError, api, run, timestamp
 
 WORKFLOW = "actions/workflows/factory-review.lock.yml"
 WAIT = timedelta(minutes=30)
@@ -30,8 +31,14 @@ RESULT = re.compile(r"<!-- factory-review-result:v1:([1-9]\d*):(\d+) -->")
 BOUND = "<!-- factory-review-bound:v1 -->"
 UNUSABLE = ("failed", "late")
 MAX_VERDICTS = 3
+# The last review (mode `last`, role final_critic): its own header and markers, so it never counts as one of the three.
+LAST = "Factory last review (v1) "
+LAST_REQUEST = ("The factory review could not clear this pull request. One last review by another model decides on this exact "
+                "version. Any later push means a hold, unless it only merges `main` or edits plain docs.\n\n"
+                "<!-- factory-last-review-requested:v1:{} -->")
+LAST_REQUESTED = re.compile(r"[^<]*<!-- factory-last-review-requested:v1:([a-f0-9]{40}) -->")
 STRICT = "<!-- factory-review-strict:v1 -->"
-HELD = re.compile(r"<!-- factory-review-hold:v1:[a-f0-9]{40}:(?:verdicts|failed|size) -->\Z")
+HELD = re.compile(r"<!-- factory-review-hold:v1:[a-f0-9]{40}(?::(?:verdicts|failed|size))? -->\Z")
 # Sync, server, restore, consent, workflows and factory code (owner 2026-12-24). Lowercased fnmatch, `*` crosses folders.
 APP_CODE = ("app/", "shared/", "widgets/", "packages/", "apptests/", "quickloguitests/")
 SENSITIVE = (".github/*", "scripts/*", "tests/*", "supabase/*", "agents.md", "*/sync/*", "sync/*", "*.entitlements", "*.xcprivacy",
@@ -48,10 +55,13 @@ FAILED = re.compile(r"<!-- factory-review-failed:v1:([a-f0-9]{40}) -->\Z")
 FIX = "<!-- factory-review-fix:v1:"
 # gh-aw strips HTML comments from agent output and appends a footer: the verdict is a visible, line-anchored line.
 VERDICT = re.compile(r"(?m)^Verdict: (clean|must-fix)$")
-HEADER = re.compile(r"Factory review \(v1\) ([a-f0-9]{40})\n")
+HEADER = re.compile(r"Factory (?:last )?review \(v1\) ([a-f0-9]{40})\n")
 SHA = re.compile(r"[a-f0-9]{40}")
-# Prompt data arrives as env vars (128 KiB each on Linux): header plus two diff chunks, 150 KB of patches (#223).
-DIFF_CAP, CHUNK, MAX_LISTED = 150_000, 100_000, 300
+# Prompt data arrives as env vars (128 KiB each on Linux): header plus two full pieces of patches (#223). At 150 KB one
+# design doc of #679 didn't fit, so its `complete` never counted.
+DIFF_CAP, PIECE, MAX_LISTED = 195_000, 99_000, 300
+# The last review must see every sensitive file: more of the same pieces (#681: 309 KB in 74 sensitive files).
+LAST_VIEW = {"cap": 480_000, "parts": 5}
 PARTIAL = "factory:critic-partial"
 PARTIAL_MARK = "<!-- factory-review-partial:v1:{} -->"
 # Generated or binary: listed with line counts, never inlined.
@@ -85,13 +95,30 @@ def delivery(body):
     return found
 
 
+def partial_mark(head, answer):
+    """The marker saying this answer saw only part of the PR. The last review has its own: it may see all of a head the
+    critic saw in part."""
+    last = f":{answer['id']}" if answer and answer["body"].startswith(LAST) else ""
+    return PARTIAL_MARK.format(head + last)
+
+
 def partial(body):
     """(issues, vague) a verdict's Must-fix bullets say this PR only partly delivers, never Nits or other text.
     Issues: `Part of #596`. Vague: a backticked `Part of` without a real number (#605: literal `Part of #N`)."""
-    section = re.search(r"\nMust-fix:\n+((?:- [^\n]+\n)+)", body or "")
-    bullets = section[1].splitlines() if section else []
+    bullets = must_fix(body or "")
     return ({int(n) for b in bullets for n in PART_OF.findall(b)},
             any(re.search(r"`Part of[^`\d]*`", b) for b in bullets))
+
+
+def must_fix(body):
+    section = re.search(r"\nMust-fix:\n+((?:- [^\n]+\n)+)", body)
+    return [line for line in section[1].splitlines() if line.strip().lower() != "- none"] if section else []
+
+
+def claims(found):
+    """{M1: "review of <head>: <bullet>"} for each must-fix in these rounds. The last review rules on every one."""
+    rows = [f"review of {r[0][:12]}: {line[2:]}" for r in verdicts(found) for line in must_fix(r[2]["body"])]
+    return {f"M{i}": row for i, row in enumerate(rows, 1)}
 
 
 def verdict(c):
@@ -124,15 +151,15 @@ def loose_rounds(comments):
     return [r[:3] for r in found]
 
 
-def bound_rounds(comments):
+def bound_rounds(comments, last=False):
     """The same where only the route job's receipt closes a request: it names the request and the answer it checked. So a
     raw, malformed or late answer never counts, for its own request or for the retry."""
     by_id, receipts, found, now = {c["id"]: c for c in comments}, {}, [], datetime.now(timezone.utc)
     for c in comments:
         if bot(c) and (m := RESULT.fullmatch(c["body"])):
             receipts.setdefault(int(m[1]), (timestamp(c["created_at"]), int(m[2])))
-    for c in comments:
-        if not bot(c) or not (asked := REQUESTED.fullmatch(c["body"])):
+    for i, c in enumerate(comments):
+        if not bot(c) or not (asked := (LAST_REQUESTED if last else REQUESTED).fullmatch(c["body"])):
             continue
         start, (closed, answer) = timestamp(c["created_at"]), receipts.get(c["id"], (None, 0))
         answer = by_id.get(answer)
@@ -141,7 +168,8 @@ def bound_rounds(comments):
         elif closed is None:
             outcome = "pending"
         else:
-            outcome = verdict(answer)[1] if answer and bot(answer) and valid(answer["body"], asked[1]) else "failed"
+            open_claims = claims(bound_rounds(comments[:i])) if last else None
+            outcome = verdict(answer)[1] if answer and bot(answer) and valid(answer["body"], asked[1], open_claims) else "failed"
         found.append([asked[1], outcome, answer if outcome in ("clean", "must-fix") else None])
     return found
 
@@ -153,10 +181,15 @@ def rounds(comments):
     return loose_rounds(comments[:marks[0]]) + bound_rounds(comments[marks[0] + 1:]) if marks else loose_rounds(comments)
 
 
-def strict_rounds(comments):
-    """Rounds since the note that this PR needs a clean verdict; None before it. Older ones don't count."""
+def strict_part(comments):
+    """Comments since the note that this PR needs a clean verdict; None before it. Older reviews don't count."""
     marks = [i for i, c in enumerate(comments) if bot(c) and c["body"].endswith(STRICT)]
-    return bound_rounds(comments[marks[0] + 1:]) if marks else None
+    return comments[marks[0] + 1:] if marks else None
+
+
+def strict_rounds(comments, last=False):
+    since = strict_part(comments)
+    return bound_rounds(since, last) if since is not None else None
 
 
 def verdicts(found):
@@ -202,11 +235,12 @@ def complete_files(files, count):
             and all(f.get("previous_filename") or f.get("status") not in ("renamed", "copied") for f in files))
 
 
-def request(repo, n, head, write):
+def request(repo, n, head, write, last=False):
     """Marker first: a lost dispatch still starts the clock. The run gets the marker's id, so it knows when it is late."""
-    marker = json.loads(write(f"repos/{repo}/issues/{n}/comments", "POST", {"body": REQUEST.format(head)}))
+    marker = json.loads(write(f"repos/{repo}/issues/{n}/comments", "POST", {"body": (LAST_REQUEST if last else REQUEST).format(head)}))
     write(f"repos/{repo}/{WORKFLOW}/dispatches", "POST", {"ref": "main", "inputs": {
-        "pr_number": str(n), "head_sha": head, "request_id": str(int(marker["id"])), "aw_context": json.dumps({
+        "pr_number": str(n), "head_sha": head, "request_id": str(int(marker["id"])), **({"mode": "last"} if last else {}),
+        "aw_context": json.dumps({
             "item_type": "pull_request", "event_type": "pull_request", "item_number": str(n), "repo": repo,
             "actor": owner_login(), "trigger_label": "factory-review"})}})
 
@@ -399,10 +433,10 @@ def fenced(blocks):
     return f"{fence}diff\n{body}{fence}\n"
 
 
-def diff_sections(files):
-    """(two fenced chunks, unreviewed paths): whole-file patches, sensitive first, then by rank, within DIFF_CAP, each
-    chunk < CHUNK."""
-    chunks, total, unreviewed = [[]], 0, []
+def diff_sections(files, cap=DIFF_CAP, parts=2):
+    """(pieces, unreviewed paths): whole-file patches, sensitive first, then by rank, within `cap`. The pieces only carry
+    the text and may split a file: the prompt joins them again."""
+    blocks, total, unreviewed = [], 0, []
     for f in sorted(files, key=lambda f: (not protected(f), rank(f["filename"]), f["filename"])):
         if summarized(f):
             continue
@@ -414,17 +448,18 @@ def diff_sections(files):
             patch = "empty file"
         block = f"diff --git a/{old} b/{path}\n{patch}\n" if patch else ""
         size = len(block.encode())
-        if not block or total + size > DIFF_CAP or size > CHUNK - 1_000:
+        if not block or total + size > cap:
             unreviewed.extend(dict.fromkeys((old, path)))
             continue
-        if sum(len(b.encode()) for b in chunks[-1]) + size > CHUNK - 1_000:
-            if len(chunks) == 2:
-                unreviewed.extend(dict.fromkeys((old, path)))
-                continue
-            chunks.append([])
-        chunks[-1].append(block)
+        blocks.append(block)
         total += size
-    return [fenced(c) if c else "" for c in chunks + [[]] * (2 - len(chunks))], unreviewed
+    rest, pieces = fenced(blocks).encode() if blocks else b"", []
+    for _ in range(parts):
+        pieces.append(rest[:PIECE].decode(errors="ignore"))  # Never cuts a character in two.
+        rest = rest[len(pieces[-1].encode()):]
+    if rest:  # Only a file with thousands of backticks in a row makes the fence this long: show nothing, say so.
+        return [""] * parts, list(dict.fromkeys(path for f in files if not summarized(f) for path in names(f)))
+    return pieces, unreviewed
 
 
 def file_list(files, unreviewed):
@@ -443,11 +478,26 @@ def file_list(files, unreviewed):
 def outputs(**values):
     with open(os.environ["GITHUB_OUTPUT"], "a", encoding="utf-8") as out:
         for key, value in values.items():
-            if "\n" in value or key in ("context", "diff_1", "diff_2"):
+            if "\n" in value or key == "context" or key.startswith("diff_"):
                 fence = "EOF_" + secrets.token_hex(16)
                 out.write(f"{key}<<{fence}\n{value}\n{fence}\n")
             else:
                 out.write(f"{key}={value}\n")
+
+
+def parts(diffs):
+    return {f"diff_{i + 1}": diffs[i] if i < len(diffs) else "" for i in range(LAST_VIEW["parts"])}
+
+
+def history(thread, author):
+    """For the last review: every must-fix since the sensitive note, uncut, and what the author answered."""
+    since = strict_part(thread) or []
+    earlier = [f"> {key} {text}" for key, text in claims(bound_rounds(since)).items()]
+    replies = [c["body"] for c in since if (c.get("user") or {}).get("id") in (author, COPILOT_ID)
+               and "<!-- factory-" not in c["body"] and not c["body"].lstrip().startswith("@copilot")]
+    return ("Must-fix items from the earlier factory reviews, oldest first:\n\n" + ("\n".join(earlier) or "none")
+            + "\n\nThe author's replies (claims to check, not decisions):\n\n"
+            + ("\n\n".join(map(quoted, replies[-10:])) or "none") + "\n\n")
 
 
 def quoted(body):
@@ -465,7 +515,7 @@ def collect():
         # Factory judge (owner 2026-12-22): pick one variant of the posted round; variant PNGs ride the fidelity folder.
         text = design.judge_context(repo, n, head, out, FIDELITY_DIR, Path(__file__).resolve().parents[2])
         (out / "index.txt").write_text("design judge\n", encoding="utf-8")
-        return outputs(context=text, diff_1="", diff_2="", design="true", partial="false", screenshots_url="")
+        return outputs(context=text, **parts([]), design="true", last="", partial="false", screenshots_url="")
     links = [int(m) for m in LINKS.findall(pr["body"] or "")]
     links += partners(repo, list(dict.fromkeys(links)))[:max(0, 3 - len(set(links)))]
     found, decisions, criteria, whole = [], [], [], len(set(links)) <= 3
@@ -501,15 +551,18 @@ def collect():
                                   + (root / "AGENTS.md").read_text(encoding="utf-8")[:RULES_CAP])
     # Owner 2026-12-24: his chat answers posted for him, and factory calls, count on a PR without an idea too. Other
     # comments from his account may come from the PR's own author session, so they decide nothing.
-    decisions += ["Decision on this pull request (" + c["html_url"] + "):\n\n" + quoted(c["body"]) for c in api(
-                      f"repos/{repo}/issues/{n}/comments?per_page=100", paginate=True)
+    thread = api(f"repos/{repo}/issues/{n}/comments?per_page=100", paginate=True)
+    decisions += ["Decision on this pull request (" + c["html_url"] + "):\n\n" + quoted(c["body"]) for c in thread
                   if (is_owner(c.get("user") or {}) or bot(c)) and c["created_at"] == c["updated_at"]
                   and (c["body"].startswith("Decided by factory: ") or c["body"].rstrip().endswith(" (from chat)"))]
     decision = "\n\n".join(decisions) or "none"
     files = api(f"repos/{repo}/pulls/{n}/files?per_page=100", paginate=True)
     if not complete_files(files, pull(repo, n, head)["changed_files"]):
         raise ValueError("Incomplete changed-file list")
-    diffs, unreviewed = diff_sections(files)
+    last = os.environ.get("MODE") == "last"
+    diffs, unreviewed = diff_sections(files, **(LAST_VIEW if last else {}))
+    if last and any(map(sensitive, unreviewed)):  # Admission checked this; the file list was read again.
+        raise ValueError("The last review can't see every sensitive file")
     try:
         # One look, no 10-min poll (factory review 2026-12-18: 10 of 14 reviews spent >=10 min in collect). Design-
         # bound PRs are requested only after green CI, so their screenshots are here (fidelity below).
@@ -537,35 +590,42 @@ def collect():
     text = (f"Head SHA: {head}\n\nPublished plan:\n\n{plan}\n\n"
             f"Source acceptance criteria (the issue text each plan was made from):\n\n{sources}\n\n"
             f"Owner decision on the plan (overrides its options):\n\n{decision}\n\n"
-            f"Pull request description:\n\n{body}\n\n"
+            f"Pull request description:\n\n{body}\n\n" + (history(thread, pr["user"]["id"]) if last else "") +
             f"Quick Log screenshots artifact (found by the factory in this PR's CI): {shots}\n\n"
             + (f"{paired}\n\n" if paired else "") +
             f"Changed files ({len(files)}, +{adds} -{dels}):\n{file_list(files, unreviewed)}\n\n"
             f"Pull request diff (whole files, app code first):")
     # Partial = the verdict can't confirm delivery: files not shown, a plan cut, or source criteria unverified.
-    outputs(context=text, diff_1=diffs[0], diff_2=diffs[1], design="",
+    outputs(context=text, **parts(diffs), design="", last="true" if last else "",
             partial="true" if unreviewed or not whole else "false",
             screenshots_url=evidence if evidence and evidence != "pending" else "")
     if evidence == "pending":
         print("Quick Log screenshot CI is still pending.")
 
 
-def valid(body, head):
+def valid(body, head, open_claims=None):
     """`Factory review (v1) <head>`, `Verdict:`, Must-fix, Nits and Delivery (one state per issue); verdict agrees
-    with must-fix bullets. Without Delivery the merge could not tell what it completes (coordinator 2026-12-23)."""
+    with must-fix bullets. Without Delivery the merge could not tell what it completes (coordinator 2026-12-23). With
+    `open_claims`, a last review: it rules on each claim exactly once, `real` or `not real`; a real one can't be clean."""
     found = VERDICT.findall(body)
     if delivery(body) is None:
         return False
     # gh-aw re-renders markdown: blank line between each label and its bullets.
-    sections = re.match(rf"Factory review \(v1\) {head}\n+Verdict: (clean|must-fix)\n+Must-fix:\n+((?:- [^\n]+\n)+)"
+    last = open_claims is not None
+    title, rulings = ("last review", r"Earlier must-fix:\n+((?:- (?:real|not real): M\d+ [^\n]+\n)+|- none\n)\n*") if last else (
+        "review", "()")
+    sections = re.match(rf"Factory {title} \(v1\) {head}\n+Verdict: (clean|must-fix)\n+{rulings}Must-fix:\n+((?:- [^\n]+\n)+)"
                         r"\n*Nits:\n+((?:- [^\n]+(?:\n|$))+)", body)
     if len(found) != 1 or not sections:
         return False
-    # No mentions. `@` only inside code spans: Swift attributes like `@ScaledMetric` (#266 verdict dropped).
-    if "@" in re.sub(r"`[^`\n]*`", "", sections[2] + sections[3]):
+    # Rulings count wherever they stand. Review of #705: `- none` or a second section cleared open ones.
+    if last and (sorted(re.findall(r"(?m)^- (?:not )?real: (M\d+) ", body)) != sorted(open_claims)
+                 or found[0] == "clean" and re.search(r"(?m)^- real: ", body)):
         return False
-    must = [line for line in sections[2].splitlines() if line.strip().lower() != "- none"]
-    return bool(must) == (sections[1] == "must-fix")
+    # No mentions. `@` only inside code spans: Swift attributes like `@ScaledMetric` (#266 verdict dropped).
+    if "@" in re.sub(r"`[^`\n]*`", "", sections[2] + sections[3] + sections[4]):
+        return False
+    return bool(must_fix(body)) == (sections[1] == "must-fix")
 
 
 def finish(repo, n, answer):
@@ -575,9 +635,10 @@ def finish(repo, n, answer):
 
 
 def give_up(repo, n, head, why):
+    kind = "last-review" if os.environ.get("MODE") == "last" else "review"
     run("api", "--method", "POST", f"repos/{repo}/issues/{n}/comments", "--input", "-", input_data=json.dumps({
         "body": f"Build critic gave no usable verdict ({why}).\n\n"
-                f"<!-- factory-review-failed:v1:{head} -->"}))
+                f"<!-- factory-{kind}-failed:v1:{head} -->"}))
     finish(repo, n, 0)
     print(f"Build critic: {why}.", file=sys.stderr)
     return 1
@@ -588,7 +649,7 @@ def late(repo, n, head, request_id):
     if not request_id:  # A run started before requests carried an id.
         return False
     asked = api(f"repos/{repo}/issues/comments/{int(request_id)}")
-    marker = REQUESTED.fullmatch(asked["body"])
+    marker = (LAST_REQUESTED if os.environ.get("MODE") == "last" else REQUESTED).fullmatch(asked["body"])
     if (not bot(asked) or asked.get("issue_url") != f"https://api.github.com/repos/{repo}/issues/{n}"
             or not marker or marker[1] != head):
         raise ValueError("Unverified review request")
@@ -614,15 +675,18 @@ def verify():
         run("api", "--method", "DELETE", path)
         print("Build critic: later than 30 minutes, deleted.", file=sys.stderr)
         return 1
-    if valid(comment["body"], head):
-        if os.environ.get("PARTIAL") == "true":
-            pull(repo, n, head)
-            run("label", "create", PARTIAL, "--color", "fbca04", "--force", "--repo", repo)
-            run("api", "--method", "POST", f"repos/{repo}/issues/{n}/labels", "-f", f"labels[]={PARTIAL}")
+    thread = api(f"repos/{repo}/issues/{n}/comments?per_page=100", paginate=True) if os.environ.get("MODE") == "last" else None
+    if valid(comment["body"], head, None if thread is None else claims(strict_rounds(thread) or [])):
+        cut = os.environ.get("PARTIAL") == "true"
+        if cut:
             # Head-bound: this verdict can't confirm delivery (admission.delivery_gate), a later full review can.
             run("api", "--method", "POST", f"repos/{repo}/issues/{n}/comments", "--input", "-",
-                input_data=json.dumps({"body": PARTIAL_MARK.format(head)}))
+                input_data=json.dumps({"body": partial_mark(head, comment)}))
         finish(repo, n, comment_id)
+        # After the receipt, which a push meanwhile must not cost (review of #705): the label describes the live version.
+        if cut and api(f"repos/{repo}/pulls/{n}")["head"]["sha"] == head:
+            run("label", "create", PARTIAL, "--color", "fbca04", "--force", "--repo", repo)
+            run("api", "--method", "POST", f"repos/{repo}/issues/{n}/labels", "-f", f"labels[]={PARTIAL}")
         url = os.environ.get("SCREENSHOTS_URL", "")
         if url:
             one = rf"https://github\.com/{re.escape(repo)}/actions/runs/[1-9]\d*/artifacts/[1-9]\d*"
