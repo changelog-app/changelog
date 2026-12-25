@@ -587,7 +587,7 @@ still holds its idea out of FIFO while the host is Copilot-assigned (#569 in
 #572), and admission still holds `batch_incomplete` until every open partner
 of a linked host has its own `Fixes`/`Part of` line, until old bundles finish. Delivery check (ADR 0023): the critic sees each linked or batched
 idea's plan, owner decision and source acceptance criteria (issue text still hashing
-to its `factory-input:v2` marker; else UNVERIFIED). Its verdict ends with `Delivery:`
+to its `factory-input:v2` marker; else UNVERIFIED). Its verdict ends with `Delivery:` (text after a state is fine, #699; only a bare `complete` counts, else `inconclusive`)
 (`complete` = every source and plan criterion has evidence in this head's diff;
 `partial`, `inconclusive`, `device`); no section → invalid. Cut plan, unverified or
 cut criteria, or files not shown → head-bound `factory-review-partial` marker. A merge
