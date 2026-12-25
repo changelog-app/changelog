@@ -58,8 +58,8 @@ actor LiveSyncEngine {
     _ = try await withJournal { try $0.prepareSharing() }
   }
 
-  func events() async throws -> [CareEvent] {
-    try await withJournal { try $0.load() }
+  func history() async throws -> (events: [CareEvent], newerEntries: NewerEntries) {
+    try await withJournal { try $0.loadWithNewerEntries() }
   }
 
   func widgetState() async throws -> (events: [CareEvent], hasPendingUploads: Bool) {
