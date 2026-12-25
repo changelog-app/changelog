@@ -95,7 +95,8 @@ def model(snap, now):
             "missing": missing, "stalls": stalls, "mac": flow.mac_jobs(snap),
             "red": flow.red_causes(snap), "rounds": [r for n in snap["items"] if snap["items"][n]["pr"]
                                                      and f.kind(n) != "Dependabot" for r in f.rounds(n)],
-            "asks": ask_spans(snap, now)}
+            "asks": ask_spans(snap, now), "steps": [(r, f.step(r["n"])) for r in ideas if r["open"]],
+            "stuck": any(i["state"] == "open" and set(flow.STUCK) & set(i["labels"]) for i in snap["items"].values())}
 
 
 def ask_spans(snap, now):

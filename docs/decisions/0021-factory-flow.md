@@ -25,7 +25,7 @@ comment or annotation text. Two consumers:
   write; no `GITHUB_TOKEN` rate budget. Writes only Project items, fields,
   views. Refuses a public or renamed destination. Off unless variable
   `FACTORY_PROJECT_SYNC` = `on`.
-- Local dashboard (`flow_dashboard.py`, `flow_page.py`): renders one HTML file
+- Local dashboard (`flow_dashboard.py`, `flow_front.py`, `flow_page.py`): renders one HTML file
   on the machine that runs it. Never committed or published by CI. Cache
   private to the user; code changes only on an explicit update.
   `--serve` (owner 2026-12-25): same page at `http://127.0.0.1:8421/` with a
