@@ -28,6 +28,24 @@ import Foundation
   }
 #endif
 
+struct LogLastBottleIntent: AppIntent {
+  static let title: LocalizedStringResource = "Log bottle"
+  static let supportedModes: IntentModes = [.background, .foreground(.dynamic)]
+  static let authenticationPolicy: IntentAuthenticationPolicy = .alwaysAllowed
+  static let isDiscoverable = false
+
+  #if compiler(>=6.4)
+    static var allowedExecutionTargets: IntentExecutionTargets { .main }
+  #endif
+
+  func perform() async throws -> some IntentResult & OpensIntent {
+    guard systemContext.currentMode.canContinueInForeground else {
+      throw CocoaError(.featureUnsupported)
+    }
+    return .result(opensIntent: OpenBottleSheetIntent())
+  }
+}
+
 struct OpenBottleSheetIntent: AppIntent {
   static let title: LocalizedStringResource = "Open bottle sheet"
   static let supportedModes: IntentModes = .foreground(.immediate)

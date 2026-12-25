@@ -3,7 +3,28 @@ import XCTest
 
 @MainActor
 extension WidgetScreenshotTests {
-  func captureInstalledQuickLog(on springboard: XCUIApplication) throws {
+  func captureQuickLogFaces(in app: XCUIApplication) {
+    for fixture: QuickLogFixture in [.idle, .running, .both, .two, .four] {
+      for mode in ["light", "dark"] {
+        app.terminate()
+        app.launchArguments =
+          ["-qaJournal", UUID().uuidString, "-AppleLocale", "en_US", "-AppleLanguages", "(en)"]
+          + quickLogFaceArguments(fixture, mode: mode)
+        app.launch()
+        for size in [HomeSize.small, .medium] {
+          let face = element("widget-\(size.rawValue)", in: app)
+          XCTAssertTrue(face.waitForExistence(timeout: Self.busyTimeout))
+          XCTAssertEqual(fixture.observedButtons(in: face), fixture.buttons(for: size))
+          let attachment = XCTAttachment(screenshot: face.screenshot())
+          attachment.name = "widget-quick-log-\(size.rawValue)-\(fixture.rawValue)-\(mode)"
+          attachment.lifetime = .keepAlways
+          add(attachment)
+        }
+      }
+    }
+  }
+
+  func captureInstalledQuickLog(on springboard: XCUIApplication, app: XCUIApplication) throws {
     var editors: [String: [UIImage]] = [:]
     var faces: [String: [UIImage]] = [:]
     let outside = springboard.coordinate(withNormalizedOffset: CGVector(dx: 0.12, dy: 0.1))
@@ -18,15 +39,14 @@ extension WidgetScreenshotTests {
         NSPredicate(format: "identifier == %@ AND value == %@", "Changelog", "Widget")
       ).firstMatch
       try requireVisible(icon, "installed Quick log", on: springboard, family: size.rawValue)
-      try editQuickLog(icon, on: springboard)
-      for (index, choice) in choices.enumerated() {
-        try chooseSlot(index + 1, choice, on: springboard)
-      }
-      XCTAssertEqual(slot(5, on: springboard).exists, size == .medium)
+      try configure(icon, choices: choices, on: springboard)
       outside.tap()
       let first = ["Log bottle", "Log wet diaper"]
       let rest = size == .small ? [] : ["Log dirty diaper", "Start nursing"]
       requireQuickLogButtons(first + rest, in: icon)
+      if size == .small {
+        try checkEmptyBottle(in: icon, on: springboard, app: app)
+      }
 
       try editQuickLog(icon, on: springboard)
       try chooseSlot(1, "Wet", on: springboard)
@@ -53,6 +73,36 @@ extension WidgetScreenshotTests {
       addQuickLogBoard(try XCTUnwrap(editors[mode]), named: "widget-quick-log-edit-\(mode)")
       addQuickLogBoard(try XCTUnwrap(faces[mode]), named: "widget-quick-log-board-\(mode)")
     }
+  }
+
+  private func configure(
+    _ icon: XCUIElement, choices: [String], on springboard: XCUIApplication
+  ) throws {
+    try editQuickLog(icon, on: springboard)
+    for (index, choice) in choices.enumerated() {
+      try chooseSlot(index + 1, choice, on: springboard)
+    }
+    XCTAssertEqual(slot(5, on: springboard).exists, choices.count == 5)
+  }
+
+  private func checkEmptyBottle(
+    in widget: XCUIElement, on springboard: XCUIApplication, app: XCUIApplication
+  ) throws {
+    let page = try homeWidgetPage(on: springboard)
+    let bottle = widget.buttons["Log bottle"]
+    tapWhenEnabled(bottle)
+    XCTAssertTrue(app.wait(for: .runningForeground, timeout: Self.busyTimeout))
+    let save = app.buttons["saveBottle"]
+    XCTAssertTrue(save.waitForExistence(timeout: Self.busyTimeout))
+    tapWhenEnabled(app.buttons["Cancel"])
+    XCTAssertTrue(save.waitForNonExistence(timeout: Self.busyTimeout))
+    tapWhenEnabled(app.tabBars.buttons["Timeline"])
+    XCTAssertTrue(app.staticTexts["No entries yet."].waitForExistence(timeout: Self.busyTimeout))
+    tapWhenEnabled(app.tabBars.buttons["Today"])
+    XCUIDevice.shared.press(.home)
+    try showHomeWidgetPage(page, on: springboard)
+    XCTAssertTrue(bottle.waitForExistence(timeout: Self.busyTimeout))
+    XCTAssertFalse((bottle.value as? String ?? "").contains("Logged"))
   }
 
   /// Editor row `Button N` (iOS 27): a cell with the slot title and one button showing its value, so match the

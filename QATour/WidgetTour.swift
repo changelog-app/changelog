@@ -56,7 +56,8 @@ extension ShippedFlowsTests {
           return
         }
         tour.note =
-          "On device, check Tinted and Clear. Verify Bottle opens without saving. "
+          "On device, check Tinted and Clear. With an empty log, tap Bottle on the installed widget. "
+          + "Cancel the sheet. Check Timeline stays empty and VoiceOver announces no confirmation. "
           + "Run both timers, stop each separately and check both widgets refresh."
       }
     }

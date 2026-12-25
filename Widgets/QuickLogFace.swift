@@ -163,7 +163,7 @@ struct QuickLogFace: View {
         } else if let action {
           Button(intent: QuickLogIntent(action: action)) { label }
         } else {
-          Button(intent: OpenBottleSheetIntent()) { label }
+          Button(intent: LogLastBottleIntent()) { label }
         }
       #else
         // Synthetic screenshot faces must never run an intent.
