@@ -47,18 +47,18 @@ TRIGGERS = (
 APP = ("App/", "Widgets/", "Shared/", "Packages/", "Config/", "project.yml", "Package.resolved",
        "scripts/install-xcodegen.sh", "scripts/testflight-upload.sh")
 PR_FILES_CAP, COMPARE_CAP = 3000, 300
-# Skip unclaimed paths here: unit tests run on every round; widgets have their own shard.
+# Paths no light/dark screen area renders: unit tests run on every round; widget code has its own shard.
 NO_AREA = ("AppTests/", "Packages/Core/Tests/", "QATour/", "Widgets/",
            "App/QALockWidgetFaces.swift", "QuickLogUITests/WidgetScreenshotTests.swift",
            "QuickLogUITests/HomeWidgetEvidence.swift", "QuickLogUITests/WidgetScreenshotTests+QuickLog.swift")
 # Widget capture inputs: every widget target source (tests/test_ci_paths.py pins project.yml), Core widget snapshot
 # and day-line models, widget test code, and the build and capture plumbing.
 WIDGETS = ("Widgets/", "Shared/", "App/SyntheticWidget.swift", "App/QAHooks.swift", "App/QALockWidgetFaces.swift",
-           "App/FeedTimerIntents.swift",
            "App/Pebble/PebbleTokens.swift",
            "App/Pebble/PebbleWidgetTokens.swift", "App/QuickLogIntent.swift", "App/OpenQuickLogIntents.swift",
            "App/Assets.xcassets/", "Packages/Core/Sources/Core/WidgetSnapshot.swift",
            "Packages/Core/Sources/Core/WidgetSnapshot+Shared.swift",
+           "App/FeedTimerIntents.swift",
            "Packages/Core/Sources/Core/PracticeWidgetTimes.swift", "Packages/Core/Sources/Core/DayLineModel.swift",
            "Packages/Core/Sources/Core/DayLineWindow.swift", "Packages/Core/Sources/Core/DurationText.swift",
            "QuickLogUITests/WidgetScreenshotTests.swift", "QuickLogUITests/WidgetScreenshotTests+QuickLog.swift",
