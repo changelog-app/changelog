@@ -576,12 +576,17 @@ re-reads every hashed input before one assignment or major review. Plan
 freshness (retro 2026-12-17; #343 step 5 named `ci.yml` after #333 moved the
 extract to `ci-ios.sh`): selector compares main at plan time with main now;
 plan paths changed or removed → one advisory line in the Copilot task (paths
-only, verifier-checked shape, not evidence; read errors → no line). Queue:
-FIFO; `factory:unblocker` jumps the line, no extra slot.
+only, verifier-checked shape, not evidence; read errors → no line). Same way,
+`design_shots` names that main's extraction fixtures (`tests/test_ci_ios.py`)
+don't know → one advisory line plus the check the builder runs on Linux,
+`python3 -m scripts.factory.shots NAME…` (#585: first green iPhone round
+without its four boards). Logged, never blocks: fixtures can be incomplete.
+Queue: FIFO; `factory:unblocker` jumps the line, no extra slot.
 Overlap-aware (retro 2026-12-17: 0.7 conflict merges per idea PR): with work in
 flight, the first of up to 5 ready plain ideas whose plan app paths (ci_paths
 `TRIGGERS`) miss every in-flight app path wins (open PR files, else reserved
-plan); all overlap or unreadable → FIFO head. Unblocker, major keep
+plan; also files of open, unheld PRs from local sessions, which take no slot,
+owner 2026-12-25); all overlap or unreadable → FIFO head. Unblocker, major keep
 their place. Ordering reads stay out of the hashed grant evidence.
 One idea per build (owner decision 2026-12-23; bundling from 2026-12-16 ran
 twice and needed a person both times, #346, #602/#569): the verifier and the
@@ -807,9 +812,10 @@ annotation text), `flow.py` derives; both consumers share them.
   item; re-run joins its PR) and closes on a green round, merge or close; a later failure opens a new one. Owner-token
   factory comments end with a recognized `AUTOMATION` marker. Counted from 12-14 (old workflows dispatched as owner).
 - Local dashboard (`flow_dashboard.py` + `flow_page.py`, Plotly pinned): renders locally, never committed. Last 7
-  complete UTC days for tiles and charts, today shaded partial, data-through time, no green zero with missing reads,
+  complete UTC days for tiles and charts, today shaded partial, data-read time, no green zero with missing reads,
   aging stalls or no shipments. Cache private (0700); `flow-local.sh` refreshes with installed code, moves code only on
-  `update`.
+  `update`; `install` keeps `serve` running: same page on 127.0.0.1 with Refresh button, refreshes on opening when data
+  is over an hour old.
 - Change markers: `.github/factory/changes.json` (`at`, `pr`, `label`). Factory change that may move flow metrics →
   append a line.
 

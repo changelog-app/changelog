@@ -63,6 +63,15 @@ Spacing, on a 4 pt grid:
 | Between sections | 28 from a tray or footnote to the next header |
 | First header | 15 below the Done button |
 
+Export and Restore show one navigation exit:
+
+| State | Exit |
+|---|---|
+| Start, archive list, restore result | Back |
+| Export or restore preview | Cancel |
+| Backup shared | Done |
+| Work in progress | None. Back and swipe-down dismissal are blocked. |
+
 ## 4. Row anatomy
 
 One component, `SettingsRow`, for every row on the page and its subpages:
@@ -140,7 +149,7 @@ A raised capsule, height 44 (`pillHeight`), padding 16 leading, 12 trailing, `pi
 | Time shortcuts | `settingsTimeShortcuts` (new) | Disclosure | "5, 15, 30 min ago. Ring on." / "Ring off." | Section 8 |
 | Bottle amount shortcuts | `settingsBottleShortcuts` | Disclosure | “Based on last bottle” or three amounts in the active unit | [Bottle amount shortcuts](bottle-step-addendum.md) |
 | Live Activity | `liveActivityEnabled` | Switch | On by default. No subtitle | Off ends activities on this device, not the timers |
-| Bottle volume | `bottleVolumeUnit` | Two-option toggle | mL, fl oz | Unchanged key |
+| Bottle volume | `bottleVolumeUnit` | Two-option toggle | mL, fl oz | Updates widgets and Siri without another save |
 | Growth units | `growthUnits` | Two-option toggle | kg, cm; lb, in | Unchanged key |
 | Export backup | `settingsExport` | Disclosure | none | Unchanged |
 | Restore backup | `settingsRestore` | Disclosure | none | Only while sync is off |

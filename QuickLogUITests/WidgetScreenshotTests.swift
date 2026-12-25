@@ -3,12 +3,11 @@ import XCTest
 final class WidgetScreenshotTests: EvidenceTestCase {
   @MainActor
   func testSyntheticWidgets() throws {
-    let app = try launchOnFreshSimulator(
-      .light, arguments: ["-bottleVolumeUnit", "milliliters"],
-      gate: "FRESH_WIDGET_SIMULATOR")
+    let app = try launchOnFreshSimulator(.light, gate: "FRESH_WIDGET_SIMULATOR")
     let springboard = XCUIApplication(bundleIdentifier: "com.apple.springboard")
 
     enableStoredEstimate(in: app)
+    selectWidgetVolume("Milliliters", in: app)
     XCUIDevice.shared.press(.home)
     assertNoWidget(on: springboard)
 
@@ -33,6 +32,7 @@ final class WidgetScreenshotTests: EvidenceTestCase {
       if size != .small { try removeWidget(showing: "Last feed", on: springboard) }
     }
 
+    try captureWidgetUnitChange(in: app, on: springboard, selectVolume: selectWidgetVolume)
     let widgetPage = try homeWidgetPage(on: springboard)
     app.launch()
     choose(app.buttons["Left"], from: app.buttons["logNursing"])
@@ -60,6 +60,17 @@ final class WidgetScreenshotTests: EvidenceTestCase {
     captureFixedFaces(in: app)
     capturePrivacyFaces(in: app)
     captureQuickLogFaces(in: app)
+  }
+
+  @MainActor
+  private func selectWidgetVolume(_ unit: String, in app: XCUIApplication) {
+    tapWhenEnabled(app.buttons["settings"])
+    let option = app.buttons[unit]
+    let scroll = app.scrollViews["settingsScroll"]
+    for _ in 0..<4 where !option.isHittable { scroll.swipeUp() }
+    tapWhenEnabled(option)
+    XCTAssertTrue(option.isSelected)
+    tapWhenEnabled(app.buttons["settingsDone"])
   }
 
   /// In-app Lock Screen faces, first on the screens shard (scripts/ci-ios.sh). #509 reached this

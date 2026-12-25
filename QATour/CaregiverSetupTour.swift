@@ -2,6 +2,23 @@ import XCTest
 
 extension QATourTests {
   @MainActor
+  func cameraPermission(at mode: Mode) {
+    for (state, id) in [
+      ("explain", "caregiverCameraContinue"), ("denied", "caregiverCameraSettings"),
+    ] {
+      launchCaregivers(mode, role: "join", extra: ["-qaCamera", state])
+      step("caregiver-camera-\(state)", flow: "caregivers") {
+        openCaregivers()
+        press(app.buttons["caregiverJoin"])
+        let button = app.buttons[id]
+        XCTAssertTrue(button.waitForExistence(timeout: 10))
+        XCTAssertTrue(button.isHittable)
+        XCTAssertGreaterThanOrEqual(button.frame.height, 44)
+      }
+    }
+  }
+
+  @MainActor
   func ownerInvite(mode: Mode) {
     let quickExpiry = mode == .dark
     launchCaregivers(

@@ -33,6 +33,7 @@ struct SettingsView: View {
   @State private var lastBackupSharedAt: Date?
   @State private var copied = false
   @State private var didFocusEstimate = false
+  @State private var backupBusy = false
   @State var accountBusy = false
   @State var syncSetup = SettingsSyncSetup()
 
@@ -75,10 +76,10 @@ struct SettingsView: View {
     }
     .presentationBackground(palette.background)
     .onReceive(openToday) { _ in
-      if !accountBusy && account.service?.isErasing != true { dismiss() }
+      if !accountBusy && !backupBusy && account.service?.isErasing != true { dismiss() }
     }
     .disabled(account.service?.isErasing == true)
-    .interactiveDismissDisabled(accountBusy || account.service?.isErasing == true)
+    .interactiveDismissDisabled(accountBusy || backupBusy || account.service?.isErasing == true)
     .accessibilityHidden(scenePhase != .active)
     .overlay {
       if scenePhase != .active { palette.background.ignoresSafeArea() }
@@ -275,7 +276,7 @@ extension SettingsView {
 extension SettingsView {
   private func backupLink(_ start: BackupContent.Start, symbol: String, id: String) -> some View {
     settingsLink(start == .export ? "Export backup" : "Restore backup", symbol: symbol) {
-      BackupContent(store: store, start: start)
+      BackupContent(store: store, start: start, isWorking: $backupBusy)
     }
     .accessibilityIdentifier(id)
   }

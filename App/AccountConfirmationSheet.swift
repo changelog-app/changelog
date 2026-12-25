@@ -125,13 +125,18 @@ struct AccountConfirmationSheet: View {
   }
 
   private var eraseSwitch: some View {
-    Toggle(isOn: $erase) {
-      AccountChipLabel(symbol: "iphone") {
-        Text("Also erase the journal on this iPhone").font(.headline)
+    let title: LocalizedStringKey = "Also erase the journal on this iPhone"
+    return Toggle(isOn: $erase) {
+      HStack(spacing: Pebble.Size.SettingsGroup.gap) {
+        AccountChipLabel(symbol: "iphone") {
+          Text(title).font(.headline)
+        }
+        PebbleSwitchTrack(isOn: erase)
       }
+      .accountActionFrame()
+      .contentShape(Rectangle())
     }
-    .tint(palette.tabSelected)
-    .accountActionFrame()
+    .toggleStyle(PebbleSwitchStyle(label: title))
     .accessibilityHint("Also erases entries from this iPhone.")
     .accessibilityIdentifier("eraseThisIPhone")
   }

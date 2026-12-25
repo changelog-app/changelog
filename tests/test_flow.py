@@ -1,10 +1,23 @@
+import contextlib
+import fcntl
+import http.client
+import io
+import json
+import os
+from pathlib import Path
+import re
 import subprocess
+import tempfile
+import threading
+import time
 import unittest
 from collections import Counter
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from unittest.mock import patch
+from urllib.parse import parse_qs
 
 from scripts.factory import flow
+from scripts.factory import flow_dashboard
 from scripts.factory import flow_fetch
 from scripts.factory.flow_fetch import event_facts
 
@@ -277,6 +290,128 @@ class CiHealthTests(unittest.TestCase):
         self.assertEqual([c for _, c in flow.red_causes(snap([], runs=runs, jobs=jobs, annotations=notes))],
                          ["Test failed"])
         self.assertEqual(flow.cause(["Process completed with exit code 65.", "Tests failed: A.testB, A.testC."]), "Test failed")
+
+
+class RunsTests(unittest.TestCase):
+    def test_split_windows_and_pages_keep_every_run_newest_first(self):
+        start = datetime(2026, 12, 20, tzinfo=timezone.utc)
+        created = [flow_fetch.stamp(start + timedelta(minutes=i)) for i in range(1200)]
+        rows = [{"id": i, "path": flow.CI, "event": "push", "run_attempt": 1, "run_number": i, "head_sha": "s",
+                 "created_at": at, "updated_at": at, "status": "completed", "html_url": ""}
+                for i, at in enumerate(created)][::-1]
+
+        def get(path):
+            query = parse_qs(path.split("?")[1])
+            low, high = query["created"][0].split("..")
+            found = [r for r in rows if low <= r["created_at"] <= high]
+            page = int(query["page"][0])
+            return {"total_count": len(found), "workflow_runs": found[100 * (page - 1):100 * page]}
+        source = flow_fetch.Source("o/r")
+        with patch.object(source, "get", side_effect=get):
+            known = flow_fetch.runs(source, start, start + timedelta(minutes=1200), "ci.yml")
+        self.assertEqual(list(known), [r["id"] for r in rows])
+
+
+class ServeTests(unittest.TestCase):
+    def setUp(self):
+        folder = tempfile.TemporaryDirectory()
+        self.addCleanup(folder.cleanup)
+        self.addCleanup(os.umask, os.umask(0o077))
+        self.cache, self.out = Path(folder.name) / "cache", Path(folder.name) / "dashboard.html"
+        self.out.write_text("<html><body><header><h1>Earlier numbers</h1></header></body></html>")
+
+    def serve(self, work):
+        self.refresher = flow_dashboard.Refresher(work)
+        server = flow_dashboard.server(self.out, self.refresher, port=0)
+        self.addCleanup(server.server_close)
+        self.addCleanup(server.shutdown)
+        threading.Thread(target=server.serve_forever, daemon=True).start()
+        self.port = server.server_port
+        self.token = re.search(r'token = "([^"]+)"', self.ask("GET", "/")[1])[1]
+
+    def ask(self, method, path, **headers):
+        connection = http.client.HTTPConnection("127.0.0.1", self.port, timeout=10)
+        self.addCleanup(connection.close)
+        connection.request(method, path, headers={k.replace("_", "-"): v for k, v in headers.items() if v})
+        answer = connection.getresponse()
+        return answer.status, answer.read().decode()
+
+    def click(self, **changed):
+        return self.ask("POST", "/refresh", **{"Origin": f"http://127.0.0.1:{self.port}",
+                                               "X_Refresh_Token": self.token} | changed)[0]
+
+    def finished(self):
+        for _ in range(500):
+            if not self.refresher.status()["running"]:
+                return self.refresher.status()
+            time.sleep(0.01)
+        self.fail("refresh still running")
+
+    def test_only_the_served_page_can_refresh(self):
+        calls = []
+        self.serve(lambda: calls.append(1))
+        for changed in ({"X_Refresh_Token": None}, {"X_Refresh_Token": "guess"}, {"Origin": None},
+                        {"Origin": "https://example.test"}, {"Host": f"example.test:{self.port}"}):
+            self.assertEqual(self.click(**changed), 403, changed)
+        # A site that points its own name at 127.0.0.1 must not read the token either.
+        self.assertEqual(self.ask("GET", "/", Host=f"example.test:{self.port}"), (403, "{}"))
+        self.assertEqual(calls, [])
+        self.assertEqual(self.click(), 202)
+        self.finished()
+        self.assertEqual(calls, [1])
+
+    def test_only_old_data_refreshes_on_opening(self):
+        # The page starts a refresh when `stale`; fresh data must not, or every reload starts the next one.
+        self.serve(lambda: None)
+        stale = lambda: json.loads(self.ask("GET", "/status")[1])["stale"]
+        self.assertFalse(stale())
+        old = time.time() - flow_dashboard.STALE - 60
+        os.utime(self.out, (old, old))
+        self.assertTrue(stale())
+        self.out.unlink()
+        self.assertTrue(stale())
+        self.assertIn("No data read yet", self.ask("GET", "/")[1])
+        self.click()  # The work wrote no page, like a failure: opening it again doesn't retry at once.
+        self.finished()
+        self.assertFalse(stale())
+
+    def test_second_click_joins_the_running_refresh(self):
+        calls, go = [], threading.Event()
+        self.addCleanup(go.set)
+        self.serve(lambda: (calls.append(1), go.wait(10)))
+        self.assertEqual([self.click(), self.click()], [202, 202])
+        self.assertTrue(json.loads(self.ask("GET", "/status")[1])["running"])
+        go.set()
+        self.finished()
+        self.assertEqual(calls, [1])
+
+    def test_refresh_waits_while_another_process_holds_the_cache(self):
+        read, before = threading.Event(), self.out.read_text()
+        self.cache.mkdir()
+        with open(self.cache / "lock", "a") as other, \
+                patch.object(flow_fetch, "snapshot", side_effect=lambda *_: read.set()), \
+                patch.object(flow_dashboard, "model"), patch("scripts.factory.flow_page.render", return_value="new page"):
+            fcntl.flock(other, fcntl.LOCK_EX)
+            self.serve(lambda: flow_dashboard.refresh(self.out, self.cache))
+            self.click()
+            self.assertFalse(read.wait(0.3))
+            self.assertEqual(self.out.read_text(), before)
+            fcntl.flock(other, fcntl.LOCK_UN)
+            self.assertIsNone(self.finished()["error"])
+        self.assertTrue(read.is_set())
+        self.assertEqual(self.out.read_text(), "new page")
+
+    def test_failed_refresh_keeps_the_old_page_and_says_why(self):
+        self.serve(lambda: flow_dashboard.refresh(self.out, self.cache))
+        before = self.out.read_text()
+        error = flow_fetch.GitHubOperationError("repos/o/r/issues: HTTP 401")
+        with patch.object(flow_fetch, "snapshot", side_effect=error), contextlib.redirect_stderr(io.StringIO()):
+            self.click()
+            status = self.finished()
+        self.assertIn("did not accept the login", status["error"])
+        self.assertEqual(self.out.read_text(), before)
+        self.assertIn("Earlier numbers", self.ask("GET", "/")[1])
+        self.assertNotIn("Refresh", before)
 
 
 if __name__ == "__main__":
