@@ -129,8 +129,8 @@ struct FeedCard: View {
   ) -> some View {
     let time = date.formatted(date: .omitted, time: .shortened)
     let caption = "\(timeLabel) \(time)"
-    let status = sync?.subtitle(after: caption, saved: true) ?? caption
-    let spokenStatus = sync?.subtitle(after: "At \(time)", saved: true) ?? "At \(time)."
+    let status = sync?.subtitle(after: caption) ?? caption
+    let spokenStatus = sync?.subtitle(after: "At \(time)") ?? "At \(time)."
     return VStack(spacing: 4) {
       header("Last feed", image: image)
       Text(FeedText.ago(date, now: now))

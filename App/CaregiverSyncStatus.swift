@@ -19,20 +19,11 @@ struct CaregiverLiveStatus: View {
           }
           if let diagnostics = live.diagnostics(for: flow) {
             settingsLink("Diagnostics", symbol: "stethoscope") {
-              SyncDiagnosticsPage(diagnostics: diagnostics)
+              SyncDiagnosticsPage(
+                diagnostics: diagnostics, historyKnown: status.lastSuccess != nil)
             }
             .accessibilityIdentifier("caregiverSyncDiagnostics")
           }
-        }
-        if flow.clockMayBeOff(live: live) {
-          Label(
-            "This iPhone’s clock may be off. Check Date & Time in Settings.",
-            systemImage: "clock.badge.exclamationmark"
-          )
-          .accessibilityIdentifier("caregiverClockWarning")
-        }
-        SettingsFootnote {
-          Text("Synced means this iPhone has caught up. Your partner may still be offline.")
         }
       }
       .modifier(SharingAnnouncement(status: status))
@@ -51,6 +42,7 @@ struct CaregiverLiveStatus: View {
 
 private struct SyncDiagnosticsPage: View {
   let diagnostics: SyncDiagnostics
+  let historyKnown: Bool
   @Environment(\.pebblePalette) private var palette
 
   var body: some View {
@@ -61,10 +53,12 @@ private struct SyncDiagnosticsPage: View {
         )
         .accessibilityIdentifier("caregiverServerWarning")
       }
-      item(
-        "Last sync",
-        diagnostics.lastSync?.formatted(date: .abbreviated, time: .shortened) ?? "Never")
-      item("Pending entries", diagnostics.pendingCount.formatted())
+      if historyKnown {
+        item(
+          "Last sync",
+          diagnostics.lastSync?.formatted(date: .abbreviated, time: .shortened) ?? "Never")
+        item("Pending entries", diagnostics.pendingCount.formatted())
+      }
       item("Held events", diagnostics.heldCount.formatted())
       item("Integrity conflicts", diagnostics.integrityConflictCount.formatted())
       item("Last error code", diagnostics.lastErrorCode ?? "None")

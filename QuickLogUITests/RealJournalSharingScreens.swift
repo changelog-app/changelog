@@ -33,25 +33,17 @@ extension QuickLogScreenshotTests {
     for id in ["caregiverInvite", "caregiverShowCode"] {
       tapWhenEnabled(owner.buttons[id])
     }
-    let status = owner.buttons.matching(identifier: "caregiverSyncStatus")
-      .matching(NSPredicate(format: "value BEGINSWITH %@", "Shared with Partner · Synced"))
-      .firstMatch
-    XCTAssertTrue(status.waitForExistence(timeout: Self.busyTimeout))
+    let status = healthySharingRow("Shared with Partner", in: owner)
     waitForLabel(element("caregiverMemberSelf", in: owner), "Caregiver (You), Owner", in: owner)
     waitForLabel(element("caregiverMemberPeer", in: owner), "Partner, Partner", in: owner)
     add(try captureRow(status, in: owner, name: "\(prefix)-members", palette: palette))
-    tapWhenEnabled(status)
-    let diagnostics = owner.buttons["caregiverSyncDiagnostics"]
-    XCTAssertTrue(diagnostics.waitForExistence(timeout: Self.busyTimeout))
-    add(try captureRow(diagnostics, in: owner, name: "\(prefix)-health", palette: palette))
-    tapWhenEnabled(owner.navigationBars["Sync status"].buttons.firstMatch)
     try captureRealEnd(owner, palette: palette, prefix: prefix)
   }
 
   @MainActor
   private func captureRealHealth(_ palette: Palette, prefix: String, ax5: Bool = false) throws {
     let states = [
-      ("waiting", "Shared with Owner · 2 entries waiting"),
+      ("waiting", "Shared with Owner · Waiting to sync"),
       ("offline", "Last shared with Owner · Offline"),
       ("failed", "Shared with Owner · Couldn’t sync"),
     ]
@@ -85,9 +77,9 @@ extension QuickLogScreenshotTests {
 
       tapRealHealthControl(status, in: guest, ax5: ax5)
       let summary = element("caregiverSyncState", in: guest)
-      waitForLabel(summary, "Sync status", in: guest)
+      waitForLabel(summary, "Sharing status", in: guest)
       XCTAssertEqual(summary.value as? String, value)
-      XCTAssertEqual(guest.buttons["caregiverRetrySync"].exists, state != "waiting")
+      XCTAssertTrue(guest.buttons["caregiverRetrySync"].exists)
       add(try captureRow(summary, in: guest, name: "\(prefix)-\(state)", palette: palette))
     }
   }

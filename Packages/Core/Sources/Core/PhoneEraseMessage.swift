@@ -3,9 +3,7 @@ extension PhoneRemoval {
     let success = "Erased from this iPhone."
     guard case .unconfirmed = self else { return success }
     let log = practice ? "practice log" : "shared log"
-    let warning = """
-      \(success) Couldn't confirm it was removed from the \(log), so a feed timer may still appear here.
-      """
+    let warning = "\(success) Couldn't confirm this iPhone was removed from the \(log)."
     let partner = """
       The log's owner can remove you in Settings > Caregivers. That stops sync on all your iPhones.
       """
