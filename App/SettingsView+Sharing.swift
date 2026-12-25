@@ -68,7 +68,7 @@ extension SettingsView {
         if let retry = status.retry {
           SharingStatusRow.SharingRetryButton(flow: flow, retry: retry)
         }
-        if status.phase != .checkFailed || flow.liveMembership != nil { syncSwitch(flow) }
+        syncSwitch(flow)
       }
     }
   }

@@ -230,6 +230,9 @@ struct PebbleRoot: View {
     .sensoryFeedback(.warning, trigger: store.failedCount)
     // Bodies live in typed methods: inline, they made `body` one expression too slow to type-check under load
     // (nightly run 50558931933: "unable to type-check this expression in reasonable time").
+    .onChange(of: store.aggregateSyncStatus) { _, status in
+      announceSyncFailure(status)
+    }
     .onChange(of: store.failedCount) { announceFailedSave() }
     .task(id: store.savedCount) { await showSavedBanner() }
     .onChange(of: store.banner) { announceBannerFailure() }
@@ -237,6 +240,11 @@ struct PebbleRoot: View {
 }
 
 extension PebbleRoot {
+  private func announceSyncFailure(_ status: SyncStatus?) {
+    guard scenePhase == .active, status == .failed else { return }
+    AccessibilityNotification.Announcement("Couldn't sync. Tap to retry.").post()
+  }
+
   private func announceFailedSave() {
     guard scenePhase == .active, store.phase == .ready, store.banner == nil,
       let event = store.failures.last

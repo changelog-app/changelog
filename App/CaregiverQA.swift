@@ -221,7 +221,8 @@
 
     func createLog(displayName: String, caregiverID: UUID) async throws -> UUID {
       let id = try await phone.createLog(displayName: displayName, caregiverID: caregiverID)
-      if let fixture = CaregiverQA.sharingFixture, fixture != .alone {
+      let seedFixturePeer = CaregiverQA.sharingFixture.map { $0 != .alone } ?? false
+      if seedFixturePeer || UserDefaults.standard.bool(forKey: "qaSeedSharingPeer") {
         let code = try await phone.createInvite(logID: id).code
         _ = try await peer.acceptInvite(code: code, displayName: "Sage", caregiverID: peerID)
       }

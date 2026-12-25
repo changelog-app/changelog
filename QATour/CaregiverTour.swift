@@ -110,6 +110,12 @@ extension QATourTests {
       XCTAssertTrue(unsent.waitForExistence(timeout: 15))
       XCTAssertTrue(unsent.isHittable)
     }
+    syncOutageDetails(failed)
+    syncOutageRecovery(at: mode)
+  }
+
+  @MainActor
+  private func syncOutageDetails(_ failed: XCUIElement) {
     step("caregiver-sync-offline-caregivers", flow: "caregivers") {
       press(app.buttons["offlineSync"])
       XCTAssertTrue(app.navigationBars["Caregivers"].waitForExistence(timeout: 10))
@@ -140,6 +146,10 @@ extension QATourTests {
       XCTAssertEqual(paused.label, "Sync server not responding (it may be paused)")
       XCTAssertEqual(element("Pending entries").value as? String, "1")
     }
+  }
+
+  @MainActor
+  private func syncOutageRecovery(at mode: Mode) {
     step("caregiver-sync-retry", flow: "caregivers") {
       press(app.navigationBars["Diagnostics"].buttons.firstMatch)
       press(app.buttons["caregiverRetrySync"])
@@ -161,6 +171,7 @@ extension QATourTests {
       }
     }
   }
+
   @MainActor
   private func interruptedUpgrade(_ mode: Mode) {
     let journal = UUID()

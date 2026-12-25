@@ -17,7 +17,7 @@ extension QuickLogScreenshotTests {
   @MainActor
   private func captureSyncSurfaces(_ palette: Palette, ax5: Bool) throws {
     let variant = ax5 ? "\(palette.rawValue)-ax5" : palette.rawValue
-    var flags = ["-qaSharingStatus", "synced", "-qaSyncOutage", "YES", "-qaSyncOffline", "YES"]
+    var flags = ["-qaSeedSharingPeer", "YES", "-qaSyncOutage", "YES", "-qaSyncOffline", "YES"]
     if ax5 {
       flags += [
         "-UIPreferredContentSizeCategoryName",
@@ -46,13 +46,28 @@ extension QuickLogScreenshotTests {
         .firstMatch.waitForExistence(timeout: Self.busyTimeout))
 
     try captureSyncViews(offline: true, in: app, palette: palette, variant: variant)
+    tapWhenEnabled(app.navigationBars["Caregivers"].buttons.firstMatch)
+    tapWhenEnabled(app.buttons["settingsDone"])
+    retryFromOfflineIcon(in: app)
+    try captureSyncViews(offline: false, in: app, palette: palette, variant: variant)
+  }
+
+  @MainActor
+  private func retryFromOfflineIcon(in app: XCUIApplication) {
+    let icon = app.buttons["offlineSync"]
+    tapWhenEnabled(icon)
+    let caregivers = app.navigationBars["Caregivers"]
+    XCTAssertTrue(caregivers.waitForExistence(timeout: Self.busyTimeout))
+
     let retry = app.buttons["caregiverRetrySync"]
     revealSyncControl(retry, in: app)
     tapWhenEnabled(retry)
     _ = healthySharingRow("Shared with Sage", in: app)
-    tapWhenEnabled(app.navigationBars["Caregivers"].buttons.firstMatch)
-    tapWhenEnabled(app.buttons["settingsDone"])
-    try captureSyncViews(offline: false, in: app, palette: palette, variant: variant)
+    XCTAssertTrue(caregivers.exists)
+    tapWhenEnabled(caregivers.buttons.firstMatch)
+    XCTAssertTrue(caregivers.waitForNonExistence(timeout: Self.busyTimeout))
+    XCTAssertTrue(app.buttons["logDiaper"].waitForExistence(timeout: Self.busyTimeout))
+    assertSyncIcon(offline: false, in: app)
   }
 
   @MainActor

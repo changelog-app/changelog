@@ -29,6 +29,7 @@ struct TimelineScreen: View {
   @State private var focusRequest: UUID?
   @State private var highlight: (entryID: UUID, stamp: UUID)?
   @State private var sheet: Sheet?
+  @State private var showCaregivers = false
 
   var body: some View {
     Group {
@@ -53,6 +54,9 @@ struct TimelineScreen: View {
           .toolbar(.hidden, for: .navigationBar)
       }
     }
+    .navigationDestination(isPresented: $showCaregivers) {
+      if let flow = account.caregiverFlow { CaregiversScreen(flow: flow) }
+    }
     .routedLogSheet(item: $sheet) { sheet in
       switch sheet {
       case .picker: LogPicker(store: store) { self.sheet = .creation($0) }
@@ -69,7 +73,8 @@ struct TimelineScreen: View {
     ScrollViewReader { scroll in
       ScrollView {
         VStack(alignment: .leading, spacing: Pebble.Spacing.sectionGapTimeline) {
-          JournalSyncNotice(store: store, flow: account.caregiverFlow)
+          JournalSyncNotice(
+            store: store, flow: account.caregiverFlow, showCaregivers: $showCaregivers)
           let openIDs = Set(
             [store.summary?.openNursing?.id, store.summary?.openPump?.id].compactMap {
               $0

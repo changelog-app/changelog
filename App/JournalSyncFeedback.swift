@@ -19,8 +19,7 @@ extension QuickLogStore {
     }
     let related = Timeline.observedIDs(for: id, in: events)
     let pending = pendingForDisplay.intersection(related)
-    let saveTimes = pending.compactMap { recentSyncSaves[$0] }
-    return (!pending.isEmpty, saveTimes.count == pending.count ? saveTimes.min() : nil)
+    return (!pending.isEmpty, pending.compactMap { recentSyncSaves[$0] }.max())
   }
 }
 
@@ -44,7 +43,7 @@ struct JournalSyncNotice: View {
   let flow: CaregiverFlow?
   @Environment(PracticeLiveSync.self) private var live
   @Environment(\.pebblePalette) private var palette
-  @State private var showCaregivers = false
+  @Binding var showCaregivers: Bool
 
   var body: some View {
     let status = flow?.displayStatus(live: live)
@@ -84,9 +83,6 @@ struct JournalSyncNotice: View {
     .font(Pebble.TypeStyle.meta)
     .foregroundStyle(palette.textSecondary)
     .padding(.horizontal, Pebble.Spacing.screenMargin)
-    .navigationDestination(isPresented: $showCaregivers) {
-      if let flow { CaregiversScreen(flow: flow) }
-    }
   }
 }
 

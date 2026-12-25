@@ -12,6 +12,7 @@ struct QuickLogView: View {
   @Environment(\.accessibilityReduceMotion) private var reduceMotion
   @ScaledMetric(relativeTo: .subheadline) private var bannerSlotHeight = Pebble.Size.bannerMinHeight
   @State private var sheet: QuickLogSheet?
+  @State private var showCaregivers = false
   var drawerSettings = LogDrawerSettings()
 
   var body: some View {
@@ -31,6 +32,9 @@ struct QuickLogView: View {
       }
     }
     .id(store.eraseGeneration)
+    .navigationDestination(isPresented: $showCaregivers) {
+      if let flow = account.caregiverFlow { CaregiversScreen(flow: flow) }
+    }
     .onChange(of: LogDrawerSettings.running(in: store.summary), initial: true) { _, running in
       drawerSettings.track(running)
     }
@@ -118,7 +122,8 @@ struct QuickLogView: View {
   private var journalScroll: some View {
     ScrollView {
       VStack(alignment: .leading, spacing: Pebble.Spacing.readingInset) {
-        JournalSyncNotice(store: store, flow: account.caregiverFlow)
+        JournalSyncNotice(
+          store: store, flow: account.caregiverFlow, showCaregivers: $showCaregivers)
         if typeSize.isAccessibilitySize {
           actions.padding(.horizontal, Pebble.Spacing.screenMargin)
         }

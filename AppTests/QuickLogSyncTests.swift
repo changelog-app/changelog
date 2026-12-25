@@ -49,6 +49,32 @@ struct QuickLogSyncTests {
 }
 
 extension QuickLogSyncTests {
+  @Test(arguments: [false, true], [false, true])
+  func stoppingAnOlderTimerGetsFreshGrace(pumping: Bool, hasStartTime: Bool) async throws {
+    let (hub, directory) = (InMemorySyncHub(), directory())
+    defer { try? FileManager.default.removeItem(at: directory) }
+    let spy = PracticeSpy(hub: hub)
+    let store = QuickLogStore(session: try .practice(directory: directory, transport: spy))
+    await store.refresh()
+    let start = CareEvent(
+      date: .now.addingTimeInterval(-120), kind: pumping ? .pumpStart : .nursingStart(side: .left))
+    await hub.failNextUpload()
+    #expect(await store.save(start))
+    await store.syncTask?.value
+    #expect(store.aggregateSyncStatus == .failed)
+    store.recentSyncSaves[start.id] = hasStartTime ? start.date : nil
+    let stop = CareEvent(
+      kind: pumping ? .pumpStop(startID: start.id) : .nursingStop(startID: start.id))
+    await spy.observeNextUpload {
+      let unsent = store.unsentEntry(start.id)
+      #expect(unsent.pending && unsent.savedAt == store.recentSyncSaves[stop.id])
+      #expect(!UnsentEntryIndicator.isVisible(savedAt: unsent.savedAt, now: stop.date + 9))
+    }
+    #expect(await store.save(stop))
+    await store.syncTask?.value
+    #expect(!store.unsentEntry(start.id).pending)
+  }
+
   @Test func unconfirmedPastFeedRetriesAndUploadsBothEventsTogether() async throws {
     let directory = directory()
     defer { try? FileManager.default.removeItem(at: directory) }
