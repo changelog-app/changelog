@@ -12,7 +12,7 @@ from urllib.parse import quote
 
 from scripts import ci_flow, ci_paths
 
-from . import design, diagnose, guardrail_report, review, selffix
+from . import design, diagnose, guardrail_report, health_cards, review, selffix
 from .owner_identity import is_owner
 from .watchdog import newest
 
@@ -454,6 +454,18 @@ def pushed(p):
         raise ValueError("Cannot verify current head push")
     return datetime.fromisoformat(activity["timestamp"])
 
+def version_at(p, when, default):
+    """The version this branch had at `when`; `default` when GitHub's newest 100 pushes don't go back that far."""
+    ref, head = "refs/heads/" + p["head"]["ref"], p["head"]["sha"]
+    rows = [row for row in api("activity?direction=desc&per_page=100&ref=" + quote(ref, safe="")) if row["ref"] == ref]
+    if rows and rows[0]["after"] != head:
+        raise ValueError("Cannot verify current head push")
+    for row in rows:
+        if datetime.fromisoformat(row["timestamp"]) <= when:
+            return head
+        head = row["before"]
+    return default
+
 def session_mark(event):
     """#409 20:08Z: a session that died ends with `copilot_work_finished_failure`; that still ends it (parity)."""
     return "copilot_work_finished" if event == "copilot_work_finished_failure" else event
@@ -752,6 +764,29 @@ def last_review(n, head, files, comments, settled):
     return review_hold(n, head, f"its diff is too large for a review to show {shown}" if unseen else
                        "neither the factory review nor the last review by another model cleared this version")
 
+THIRD = "<!-- factory-review-third:v1:{} -->"
+
+def third_round(n, head, p, comments, reviewed, answer):
+    """Decided by factory 2026-12-25: a must-fix in the third verdict gets its fix round like the first two, because the
+    last review could only confirm it on the same version (#699, #718 held). Open until a push after it changed more than
+    merging `main` (one from while it ran can't answer it), the author replied instead, or STALL passed: then the last
+    review judges what is there."""
+    given = review.timestamp(answer["created_at"])
+    if (datetime.now(timezone.utc) - given >= health_cards.STALL
+            or review.answered(comments, answer, None if managed(p) else p["user"]["id"])):
+        return False
+    seen = reviewed if reviewed == head else version_at(p, given, reviewed)
+    if seen != head and changed_since(seen, head, lambda path: True):
+        return False
+    note = THIRD.format(answer["id"])
+    if not managed(p) and not any(review.bot(c) and c["body"].endswith(note) for c in comments):  # Copilot: repair asks.
+        issue_write(f"repos/{repo}/issues/{n}/comments", "POST", {"body": (
+            "That was the third review. One last review by another model decides on your next version, so push the whole fix "
+            f"at once. If a finding is wrong, reply with the reason and a link to [that review]({answer['html_url']}); the "
+            "last review then judges this version with your reply. Without either, it does so after "
+            f"{health_cards.STALL.seconds // 3600} hours.\n\n{note}")})
+    return True
+
 def ask_review(n, head, last=False):
     try:
         review.request(repo, n, head, issue_write, last)
@@ -763,8 +798,8 @@ def review_gate(n, head, p, settled=lambda: EPOCH, core=lambda: False):
     """Critic for every PR people or Copilot open (owner 2026-12-24). Every failed review, a declined one too, is asked
     once more, unchanged; one request at a time. Most PRs: admit clean, hold must-fix for one fix round, one re-review of
     a changed clean PR, admit with a label after two failures. Sensitive PRs: only a clean verdict on this version admits,
-    see review.py; three verdicts without one, two failures in a row or a clean verdict that missed a sensitive file go to
-    the last review. Reviews after the first verdict and the last review wait for green CI, so
+    see review.py; three verdicts without one (a must-fix in the third gets its fix round first), two failures in a row or
+    a clean verdict that missed a sensitive file go to the last review. Reviews after the first verdict and the last review wait for green CI, so
     pushes that only fix CI spend none; before_tests is the one exception."""
     comments = api(f"issues/{n}/comments?per_page=100", pages=True)
     if any(review.bot(c) and review.HELD.search(c["body"]) for c in comments):
@@ -823,6 +858,8 @@ def review_gate(n, head, p, settled=lambda: EPOCH, core=lambda: False):
             return "review_fix"
         if not strict:
             return None
+    if last == "must-fix" and used and third_round(n, head, p, comments, reviewed, answer):
+        return "review_fix"
     if used:
         return last_review(n, head, files, comments, settled)
     if twice:  # The second one on an older version: a push doesn't reset the count.

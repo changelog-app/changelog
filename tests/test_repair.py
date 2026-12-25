@@ -439,7 +439,7 @@ class RepairTests(unittest.TestCase):
         # Failure lists never decided merge requests, so a restart doesn't ask twice for the same `main`.
         self.assertEqual(wake([verdict, row(merge(7, HEAD, main)), restart]), [fix])
 
-    def test_sensitive_pr_gets_a_round_per_must_fix_head_until_its_three_verdicts_are_spent(self):
+    def test_sensitive_pr_gets_a_round_per_must_fix_head_until_its_last_review_is_asked(self):
         from scripts.factory import review
         ids = iter(range(100, 900))
         def row(body, user=41898282, at="12:00:00"):
@@ -474,7 +474,12 @@ class RepairTests(unittest.TestCase):
         clean = [*rows[:2], *checked(verdict(one)), *checked(row(verdict(two)["body"].replace("must-fix\n\nMust", "clean\n\nMust")))]
         self.assertIsNone(ask(clean, two))  # Clean version: the older must-fix is not its defect.
         rows += [fix(two, rows), *checked(verdict(three))]
-        self.assertIsNone(ask(rows, three))  # Held.
+        self.assertIn(f"factory-review-fix:v1:{three}", ask(rows, three))  # #699, #718: the third one too.
+        self.assertIsNone(ask([*rows, fix(three, rows)], three))
+        four = "4" * 40  # Review of #725: pushed while the third review ran. No review of it follows, so it gets the round.
+        self.assertIn(f"factory-review-fix:v1:{four}", ask(rows, four))
+        self.assertIsNone(ask([*rows, fix(three, rows)], four))  # One round per verdict: this is its fix.
+        self.assertIsNone(ask([*rows, row(review.LAST_REQUEST.format(three))], three))  # A push would hold the PR now.
         old = [fix(one), row("Note.\n\n" + review.STRICT), *checked(verdict(one))]
         self.assertIn(f"factory-review-fix:v1:{one}", ask(old, one))  # A round from before the note doesn't count.
         # Any other PR: one round, and after its boundary only for a checked answer.
