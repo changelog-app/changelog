@@ -358,6 +358,18 @@ class ServeTests(unittest.TestCase):
         self.finished()
         self.assertEqual(calls, [1])
 
+    def test_only_old_data_refreshes_on_opening(self):
+        # The page starts a refresh when `stale`; fresh data must not, or every reload starts the next one.
+        self.serve(lambda: None)
+        stale = lambda: json.loads(self.ask("GET", "/status")[1])["stale"]
+        self.assertFalse(stale())
+        old = time.time() - flow_dashboard.STALE - 60
+        os.utime(self.out, (old, old))
+        self.assertTrue(stale())
+        self.out.unlink()
+        self.assertTrue(stale())
+        self.assertIn("No data read yet", self.ask("GET", "/")[1])
+
     def test_second_click_joins_the_running_refresh(self):
         calls, go = [], threading.Event()
         self.addCleanup(go.set)

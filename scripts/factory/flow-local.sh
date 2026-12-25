@@ -1,7 +1,8 @@
 #!/bin/sh
 # Local flow dashboard (ADR 0021). Reads GitHub only; writes nothing there. Needs `gh` signed in and `uv`.
 # install|serve|refresh|update|uninstall [--purge]. Uses its own shallow clone; code moves only on `update`.
-# `install` keeps `serve` running: the page with a Refresh button on http://127.0.0.1:8421/.
+# `install` keeps `serve` running: the page with a Refresh button on http://127.0.0.1:8421/. It replaces the daily
+# job of an older install: run `update`, then `install`.
 set -eu
 umask 077
 PLOTLY="plotly==7.2.0"
@@ -47,6 +48,10 @@ case "${1:-}" in
       exit 1
     fi
     clone
+    grep -q '^  serve)' "$REPO/scripts/factory/flow-local.sh" || {
+      echo "The installed code has no server yet. Run '$0 update', then '$0 install'." >&2
+      exit 1
+    }
     path="$(dirname "$(command -v gh)"):$(dirname "$(command -v uv)"):$(dirname "$(command -v git)"):/usr/bin:/bin"
     mkdir -p "$(dirname "$PLIST")"
     cat > "$PLIST" <<EOF

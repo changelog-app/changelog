@@ -34,6 +34,7 @@ comment or annotation text. Two consumers:
   Opening it with data older than an hour refreshes too (no daily job).
   One refresh at a time: second click joins, file lock across processes.
   Failure keeps last page, shows one reason. Reads GitHub only, logs no token.
+  Accepted: other accounts on the same Mac can open the address.
 
 Manual recovery is counted as incidents from evidence, not raw actions under
 a shared login (`flow.Incidents`). Change markers:

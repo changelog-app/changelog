@@ -31,6 +31,8 @@ MARKERS = ROOT / ".github/factory/changes.json"
 CACHE = Path(os.environ.get("XDG_CACHE_HOME") or Path.home() / ".cache") / "changelog-flow"
 OUT = Path.home() / "Library/Application Support/changelog-flow/dashboard.html"
 PORT = 8421
+# Opening the page with older data refreshes it.
+STALE = 3600
 
 
 def load_cache(cache):
@@ -196,7 +198,8 @@ def server(out, refresher, port=PORT):
             self.wfile.write(body)
 
         def state(self):
-            return refresher.status() | {"page": str(out.stat().st_mtime_ns) if out.exists() else None}
+            written = out.stat().st_mtime_ns if out.exists() else 0
+            return refresher.status() | {"page": str(written), "stale": time.time() - written / 1e9 > STALE}
 
         def do_GET(self):
             if self.headers.get("Host") not in self.names():
@@ -206,7 +209,7 @@ def server(out, refresher, port=PORT):
             if self.path != "/":
                 return self.answer(404, {})
             state = self.state()
-            page = out.read_text() if state["page"] else EMPTY
+            page = out.read_text() if out.exists() else EMPTY
             self.answer(200, with_refresh(page, token, state["page"]), "text/html")
 
         def do_POST(self):

@@ -496,22 +496,27 @@ background:var(--accent);color:var(--bg);cursor:pointer}
 .refresh .bad{color:var(--bad);font-weight:600}
 @media (max-width:980px){.refresh{float:none;max-width:none;margin-bottom:16px}}
 </style>
-<div class="refresh"><span role="status"></span><button type="button">Refresh</button></div>
+<div class="refresh"><span role="status"></span><span aria-hidden="true"></span><button type="button">Refresh</button></div>
 <script>
 (function(){
   const token = %s, page = %s;
-  const button = document.querySelector('.refresh button'), note = document.querySelector('.refresh span');
-  function say(text, bad){ note.textContent = text; note.className = bad ? 'bad' : ''; }
+  const button = document.querySelector('.refresh button');
+  const [note, clock] = document.querySelectorAll('.refresh span');
+  function say(text, bad){
+    if (note.textContent !== text) note.textContent = text;
+    note.className = bad ? 'bad' : ''; clock.textContent = '';
+  }
   function busy(on){ button.disabled = on; button.textContent = on ? 'Refreshing…' : 'Refresh'; }
   function lost(){ busy(false); say('The dashboard server is not running; start it and try again.', true); }
   function show(s){
     busy(s.running);
-    if (s.running) { say('Reading GitHub, ' + s.seconds + ' s'); setTimeout(check, 1000); }
+    if (s.running) { say('Reading GitHub'); clock.textContent = s.seconds + ' s'; setTimeout(check, 1000); }
     else if (s.page !== page) location.reload();
     else if (s.error) say('Refresh failed: ' + s.error, true);
     else say(s.took === null ? '' : 'Last refresh took ' + s.took + ' s');
   }
-  function check(){ fetch('/status').then(function(r){ return r.json(); }).then(show).catch(lost); }
+  function status(){ return fetch('/status').then(function(r){ return r.json(); }); }
+  function check(){ status().then(show).catch(lost); }
   function start(){
     busy(true); say('Reading GitHub');
     fetch('/refresh', {method: 'POST', headers: {'X-Refresh-Token': token}}).then(function(r){
@@ -519,11 +524,9 @@ background:var(--accent);color:var(--bg);cursor:pointer}
       busy(false); say('The dashboard server restarted; reload this page.', true);
     }).catch(lost);
   }
-  // Coming back to the page with data older than an hour refreshes it.
+  // Opening or coming back to old data refreshes it.
   function open(){
-    if (document.hidden) return;
-    const read = document.querySelector('.updated time');
-    if (!read || Date.now() - Date.parse(read.dateTime) > 3600000) start(); else check();
+    if (!document.hidden) status().then(function(s){ if (s.stale && !s.running) start(); else show(s); }).catch(lost);
   }
   button.addEventListener('click', start);
   document.addEventListener('visibilitychange', open);
