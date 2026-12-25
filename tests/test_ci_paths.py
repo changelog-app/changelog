@@ -6,7 +6,7 @@ import tempfile
 import unittest
 from unittest.mock import patch
 
-from scripts import ci_paths
+from scripts import ci_flow, ci_paths
 from tests.factory_fixtures import FAILED_SESSION, RESTARTED, SUCCEEDED
 from tests.test_assignment_isolation import WORKFLOWS, load_workflow
 
@@ -49,8 +49,8 @@ class CiPathsTests(unittest.TestCase):
             self.assertTrue(ci_paths.hit(path.rstrip("/") + "/x", ci_paths.APP) or ci_paths.hit(path, ci_paths.APP), path)
         steps = load_workflow(WORKFLOWS / "ci.yml")["jobs"]["testflight"]["steps"]
         scripts = {m for s in steps for m in re.findall(r"scripts/[\w./-]+", s.get("run", ""))}
-        # require-xcode checks the version; ci_paths picks which commit to build (owner 2026-12-22). Neither ships.
-        self.assertEqual(scripts - set(ci_paths.APP), {"scripts/require-xcode.sh", "scripts/ci_paths.py"})
+        # require-xcode checks the version; ci_flow picks which commit to build (owner 2026-12-22). Neither ships.
+        self.assertEqual(scripts - set(ci_paths.APP), {"scripts/require-xcode.sh", "scripts/ci_flow.py"})
 
     def test_touches(self):
         for paths, hit in ((["docs/PRODUCT.md", "scripts/factory/admission.py", ".github/workflows/factory-controller.yml"], False),
@@ -69,7 +69,7 @@ class CiPathsTests(unittest.TestCase):
             raise ci_paths.subprocess.CalledProcessError(1, ["gh", path])
         with patch.dict(os.environ, {"GH_REPO": "o/r", **env}), patch.object(ci_paths, "gh", gh), \
                 patch("builtins.print") as printed:
-            ci_paths.main(mode)
+            (ci_flow if mode in ("debounce", "latest", "proof") else ci_paths).main(mode)
         lines = [c.args[0] for c in printed.call_args_list if "file" not in c.kwargs]
         return lines[0] if len(lines) == 1 else lines
 
@@ -90,7 +90,7 @@ class CiPathsTests(unittest.TestCase):
         self.assertEqual(skip({compare: [{"status": "ahead", "files": docs[0]}]}, **group), "skip=true")
         self.assertEqual(skip({compare: [{"status": "ahead", "files": docs[0] * 150}]}, **group), "skip=false")
         self.assertEqual(skip({compare: [{"status": "diverged", "files": docs[0]}]}, **group), "skip=false")
-        self.assertEqual(self.run_mode("skip", {}, **pr), ["skip=false", "widgets=true", "first=", "test_areas=FailedSave,LogSheets,Timers,Today", "screens_areas=Backup,DayLine,Practice,Settings,Timeline",
+        self.assertEqual(self.run_mode("skip", {}, **pr), ["skip=false", "widgets=true", "first=", "test_areas=FailedSave,LogSheets,Settings,Timers,Today", "screens_areas=Backup,DayLine,Practice,Timeline",
                                                           "screens=true", "timer=true"])  # API error.
 
     def test_ui_tests_the_pr_adds_or_edits_run_first(self):
@@ -189,6 +189,14 @@ class CiPathsTests(unittest.TestCase):
                                                   "Backup,DayLine,Practice,Settings,Timeline"))
         self.assertEqual(ci_paths.shares("Today,Zoo,Timeline", {}), ("Today,Zoo", "Timeline"))
         self.assertEqual(ci_paths.shares("none"), ("none", "none"))
+        # 2026-12-25: every area plus widgets on a PR → Settings moves to ci-ios-test. Any smaller round and the main
+        # full suite (ci-ios.sh calls `shares("all")`) keep the split above.
+        moved = ("FailedSave,LogSheets,Settings,Timers,Today", "Backup,DayLine,Practice,Timeline")
+        self.assertEqual(ci_paths.shares("all", wide=True), moved)
+        self.assertEqual(ci_paths.shares(",".join(ci_paths.registry()), wide=True), tuple(
+            ",".join(a for a in ci_paths.registry() if a in half.split(",")) for half in moved))
+        self.assertEqual(ci_paths.shares("Backup,Settings,Today", wide=True), ("Today", "Backup,Settings"))
+        self.assertEqual(ci_paths.shares("none", wide=True), ("none", "none"))
         with patch.object(ci_paths, "registry", side_effect=ValueError):
             self.assertEqual(self.run_mode("skip", files, **pr), ["skip=false", "widgets=false", "first=", "test_areas=all",
                                                                  "screens_areas=all", "screens=true", "timer=false"])
@@ -196,6 +204,12 @@ class CiPathsTests(unittest.TestCase):
         self.assertEqual(self.run_mode("skip", {"pulls/7/files": [[{"filename": "QATour/FeedTimerTour.swift"}]]}, **pr),
                          ["skip=false", "widgets=false", "first=", "test_areas=none", "screens_areas=none", "screens=false",
                           "timer=true"])
+
+    def test_widget_token_changes_run_ios_tests_without_screenshots(self):
+        files = {"pulls/7/files": [[{"filename": "docs/design/pebble-tokens.json"}]]}
+        self.assertEqual(self.run_mode("skip", files, EVENT="pull_request", PR_NUMBER="7"),
+                         ["skip=false", "widgets=false", "first=", "test_areas=none",
+                          "screens_areas=none", "screens=false", "timer=false"])
 
     def test_main_push_proof_accepts_a_skipped_group_only_without_trigger_changes_since_last_tested_main(self):
         sha, tested = "c" * 40, "a" * 40
@@ -279,7 +293,7 @@ class CiPathsTests(unittest.TestCase):
         def uploaded(sha, conclusion="success"):
             return [{"jobs": [{"name": "testflight", "steps": [
                 {"name": "Archive, cloud-sign and upload to TestFlight", "conclusion": conclusion},
-                {"name": ci_paths.UPLOADED + sha, "conclusion": conclusion}]}]}]
+                {"name": ci_flow.UPLOADED + sha, "conclusion": conclusion}]}]}]
         def responses(group="success", records=None):
             records = records or {}
             found = {f"compare/{own}...main": [{"status": "ahead", "commits": [{"sha": s} for s in (app, side, docs, untested)]}],
@@ -333,7 +347,7 @@ class CiPathsTests(unittest.TestCase):
 class DebounceTests(unittest.TestCase):
     """Retro 2026-12-17: superseded PR pushes cost 878 Mac-min in 2 days; shards wait on the cheap paths job."""
 
-    def event(self, kind, app=ci_paths.COPILOT_APP):
+    def event(self, kind, app=ci_flow.COPILOT_APP):
         return {"event": kind, "performed_via_github_app": {"id": app}}
 
     def run_debounce(self, timelines):
@@ -351,29 +365,29 @@ class DebounceTests(unittest.TestCase):
                 raise page
             return [page]
         with patch.dict(os.environ, PR_NUMBER="7", GITHUB_RUN_ID=""), patch.object(ci_paths, "gh", gh):
-            ci_paths.debounce(sleep, lambda: clock[0])
+            ci_flow.debounce(sleep, lambda: clock[0])
         return sleeps
 
     def test_waits_quiet_then_while_copilot_works_capped_and_fails_open(self):
         started, finished = self.event("copilot_work_started"), self.event("copilot_work_finished")
-        self.assertTrue(ci_paths.working([started]))
-        self.assertFalse(ci_paths.working([started, finished]))
-        self.assertFalse(ci_paths.working([self.event("copilot_work_started", app=1)]))
-        self.assertFalse(ci_paths.working(FAILED_SESSION))
-        self.assertTrue(ci_paths.working([*FAILED_SESSION, RESTARTED]))
-        self.assertTrue(ci_paths.working([*FAILED_SESSION, RESTARTED, SUCCEEDED | {"event": "copilot_work_finished_x"}]))
-        self.assertFalse(ci_paths.working([*FAILED_SESSION, RESTARTED, SUCCEEDED]))
+        self.assertTrue(ci_flow.working([started]))
+        self.assertFalse(ci_flow.working([started, finished]))
+        self.assertFalse(ci_flow.working([self.event("copilot_work_started", app=1)]))
+        self.assertFalse(ci_flow.working(FAILED_SESSION))
+        self.assertTrue(ci_flow.working([*FAILED_SESSION, RESTARTED]))
+        self.assertTrue(ci_flow.working([*FAILED_SESSION, RESTARTED, SUCCEEDED | {"event": "copilot_work_finished_x"}]))
+        self.assertFalse(ci_flow.working([*FAILED_SESSION, RESTARTED, SUCCEEDED]))
         self.assertEqual(self.run_debounce([[]]), [240])  # Human PR or finished session: quiet window only.
         self.assertEqual(self.run_debounce([[started], [started], [started, finished]]), [240, 30, 30])
-        self.assertEqual(sum(self.run_debounce([[started]] * 500)), ci_paths.SESSION_CAP)  # Never past the cap.
+        self.assertEqual(sum(self.run_debounce([[started]] * 500)), ci_flow.SESSION_CAP)  # Never past the cap.
         self.assertEqual(self.run_debounce([ValueError("api")]), [240])  # Doubt: start ci-ios.
         job = load_workflow(WORKFLOWS / "ci.yml")["jobs"]["paths"]
         step = job["steps"][-1]
-        self.assertEqual(step["run"], "python3 -I scripts/ci_paths.py debounce")
+        self.assertEqual(step["run"], "python3 -I scripts/ci_flow.py debounce")
         self.assertEqual(step["if"], "github.event_name == 'pull_request' && steps.paths.outputs.skip != 'true'")
         self.assertEqual(step["id"], "debounce")
-        self.assertGreater(job["timeout-minutes"] * 60, ci_paths.QUIET + ci_paths.SESSION_CAP + ci_paths.CORE_CAP
-                           + ci_paths.HOLD_CAP + ci_paths.MERGE_FIRST_CAP + 60)
+        self.assertGreater(job["timeout-minutes"] * 60, ci_flow.QUIET + ci_flow.SESSION_CAP + ci_flow.CORE_CAP
+                           + ci_flow.HOLD_CAP + ci_flow.MERGE_FIRST_CAP + 60)
 
     def test_pr_shards_let_a_queued_merge_group_take_the_next_mac(self):
         # Coordinator 2026-12-21 (Mac queue): merge groups waited p90 16 min while PR shards held 4.4 of 5 Macs.
@@ -387,12 +401,12 @@ class DebounceTests(unittest.TestCase):
             return page
         queued = {"8": [{"name": "ci-ios-test", "status": "queued"}],
                   "9": [{"name": "ci-ios-test", "status": "queued"}, {"name": "paths", "status": "completed"}]}
-        self.assertTrue(ci_paths.mac_waiting(get(queued), ("merge_group",)))
+        self.assertTrue(ci_flow.mac_waiting(get(queued), ("merge_group",)))
         started = queued | {"9": [{"name": "ci-ios-test", "status": "in_progress"}]}
-        self.assertFalse(ci_paths.mac_waiting(get(started), ("merge_group",)))  # A PR shard queued doesn't count.
-        self.assertTrue(ci_paths.mac_waiting(get(started), ("pull_request", "merge_group")))
+        self.assertFalse(ci_flow.mac_waiting(get(started), ("merge_group",)))  # A PR shard queued doesn't count.
+        self.assertTrue(ci_flow.mac_waiting(get(started), ("pull_request", "merge_group")))
         other = {"8": [{"name": "testflight", "status": "queued"}], "9": []}
-        self.assertFalse(ci_paths.mac_waiting(get(other), ("pull_request", "merge_group")))
+        self.assertFalse(ci_flow.mac_waiting(get(other), ("pull_request", "merge_group")))
         def run(states):
             clock, sleeps, states, state = [0.0], [], iter(states), ["started"]
             def sleep(seconds):
@@ -405,21 +419,21 @@ class DebounceTests(unittest.TestCase):
                     raise state[0]
                 return [get(queued if state[0] == "queued" else started)(path)]
             with patch.object(ci_paths, "gh", gh):
-                ci_paths.merge_first(sleep, lambda: clock[0])
+                ci_flow.merge_first(sleep, lambda: clock[0])
             return sleeps
-        self.assertEqual(run(["queued", "queued", "started"]), [ci_paths.POLL, ci_paths.POLL])
-        self.assertEqual(sum(run(["queued"] * 10_000)), ci_paths.MERGE_FIRST_CAP)  # Never past the cap.
+        self.assertEqual(run(["queued", "queued", "started"]), [ci_flow.POLL, ci_flow.POLL])
+        self.assertEqual(sum(run(["queued"] * 10_000)), ci_flow.MERGE_FIRST_CAP)  # Never past the cap.
         self.assertEqual(run([ValueError("api")]), [])  # Doubt: start the shards.
 
     def test_must_fix_head_holds_the_shards_for_its_fix_push(self):
         # Owner 2026-12-18: on most PRs the critic's must-fix push cost a full Mac round; now it is the first one.
         head = "a" * 40
-        bot = {"user": {"id": 41898282}}
+        bot = {"user": {"id": 41898282}, "created_at": "t", "updated_at": "t"}
         asked = bot | {"body": f"<!-- factory-review-requested:v1:{head} -->"}
         verdict = lambda v, sha=head: bot | {"body": f"Factory review (v1) {sha}\n\nVerdict: {v}\n"}  # noqa: E731
         failed = bot | {"body": f"No usable verdict.\n\n<!-- factory-review-failed:v1:{head} -->"}
         def run(states, timeline=()):
-            clock, sleeps, pages = [0.0], [], iter(states)
+            clock, sleeps, pages = [0.0], [], iter([states[0], *states])  # `waited` reads the first state too.
             def gh(path):
                 if path == "issues/7/timeline?per_page=100":
                     return [list(timeline)]
@@ -432,39 +446,108 @@ class DebounceTests(unittest.TestCase):
                 sleeps.append(seconds)
                 clock[0] += seconds
             with patch.object(ci_paths, "gh", gh), patch("builtins.print"):
-                ci_paths.hold("7", head, sleep, lambda: clock[0])
+                ci_flow.hold("7", head, sleep, lambda: clock[0])
             return len(sleeps)
-        polls = lambda seconds: seconds // ci_paths.POLL  # noqa: E731
+        polls = lambda seconds: seconds // ci_flow.POLL  # noqa: E731
         self.assertEqual(run([[]]), 0)  # Never asked (later heads, human PRs): no wait.
         self.assertEqual(run([[asked], [asked], [asked, verdict("clean")]]), 2)
         self.assertEqual(run([[asked], [asked, failed]]), 1)  # Critic failed: start ci-ios now.
-        self.assertEqual(run([[asked]] * 300), polls(ci_paths.CRITIC_CAP))
-        self.assertEqual(run([[asked, verdict("must-fix")]] * 300), polls(ci_paths.HOLD_CAP))  # The fix push cancels it.
-        self.assertEqual(run([[asked, verdict("must-fix", "b" * 40)]] + [[asked]] * 300), polls(ci_paths.CRITIC_CAP))
+        self.assertEqual(run([[asked]] * 300), polls(ci_flow.CRITIC_CAP))
+        self.assertEqual(run([[asked, verdict("must-fix")]] * 300), polls(ci_flow.HOLD_CAP))  # The fix push cancels it.
+        self.assertEqual(run([[asked, verdict("must-fix", "b" * 40)]] + [[asked]] * 300), polls(ci_flow.CRITIC_CAP))
         self.assertEqual(run([[verdict("must-fix") | {"user": {"id": 5}}]]), 0)  # Only the bot's verdict counts.
         self.assertEqual(run([ValueError("api")]), 0)
         # Option A: request not posted yet; Copilot's session ended 2 min ago (#409's request came 17.5 min late).
         ago = (datetime.now(timezone.utc) - timedelta(minutes=2)).strftime("%Y-%m-%dT%H:%M:%SZ")
         end = {"event": "copilot_work_finished_failure", "created_at": ago, "performed_via_github_app": {"id": 1143301}}
         self.assertEqual(run([[], [], [asked], [asked, verdict("clean")]], [end]), 3)
-        self.assertEqual(run([[]] * 300, [end]), polls(ci_paths.GRACE - 120))  # Never asked: start ci-ios at GRACE.
+        self.assertEqual(run([[]] * 300, [end]), polls(ci_flow.GRACE - 120))  # Never asked: start ci-ios at GRACE.
         self.assertEqual(run([[]], [end | {"performed_via_github_app": {"id": 1}}]), 0)  # Not Copilot's session.
         # Review item 2 (2026-12-21): after the owner's one fix round admission admits unreviewed; no request comes.
         fix = {"user": {"id": 49215128, "login": "kivarsha"}, "body": "@copilot Fix\n\n<!-- factory-review-fix:v1:" + "b" * 40 + " -->"}
         self.assertEqual(run([[fix]], [end]), 0)
-        self.assertEqual(run([[fix | {"user": {"id": 5, "login": "someone"}}]] * 300, [end]), polls(ci_paths.GRACE - 120))
+        self.assertEqual(run([[fix | {"user": {"id": 5, "login": "someone"}}]] * 300, [end]), polls(ci_flow.GRACE - 120))
         self.assertEqual(run([[fix | {"body": f"<!-- factory-review-fix:v1:{head} -->"}]] * 300, [end]),
-                         polls(ci_paths.GRACE - 120))  # The must-fix head itself waits for its fix push as before.
+                         polls(ci_flow.GRACE - 120))  # The must-fix head itself waits for its fix push as before.
         # #631 bc3d5a87 (coordinator 2026-12-23): round spent on an earlier head; this head's later request and
         # must-fix can't bring a fix push, so the shards start (it waited 75 min, 138 must-fix polls).
         self.assertEqual(run([[fix, asked]] * 300), 0)
         self.assertEqual(run([[fix, asked, verdict("must-fix")]] * 300), 0)
         # Controls: the first round, and a round posted for this very head (in flight), still wait for the push.
-        self.assertEqual(run([[asked, verdict("must-fix")]] * 300), polls(ci_paths.HOLD_CAP))
+        self.assertEqual(run([[asked, verdict("must-fix")]] * 300), polls(ci_flow.HOLD_CAP))
         mine = fix | {"body": f"@copilot Fix\n\n<!-- factory-review-fix:v1:{head} -->"}
-        self.assertEqual(run([[mine, asked, verdict("must-fix")]] * 300), polls(ci_paths.HOLD_CAP))
+        self.assertEqual(run([[mine, asked, verdict("must-fix")]] * 300), polls(ci_flow.HOLD_CAP))
         step = next(s for s in load_workflow(WORKFLOWS / "ci.yml")["jobs"]["paths"]["steps"] if s.get("id") == "debounce")
         self.assertEqual(step["env"]["PR_HEAD"], "${{ github.event.pull_request.head.sha }}")
+
+    def test_sensitive_pr_gets_its_second_review_before_the_tests_and_no_later_one(self):
+        # Owner request 2026-12-25: a fix push after the first must-fix waits here for its review, bounded as above.
+        old, older, head, now = "b" * 40, "c" * 40, "a" * 40, datetime.now(timezone.utc)
+        stamp = lambda minutes: (now - timedelta(minutes=minutes)).strftime("%Y-%m-%dT%H:%M:%SZ")  # noqa: E731
+        def rows(*items):
+            """A sensitive PR's bot comments: (head, verdict) with its receipt, or a head whose request is open."""
+            texts = ["Note.\n\n<!-- factory-review-strict:v1 -->"]
+            for item in items:
+                sha, kind = item if isinstance(item, tuple) else (item, None)
+                texts.append(f"<!-- factory-review-requested:v1:{sha} -->")
+                if kind:
+                    bullet = "- none" if kind == "clean" else "- `a.py:1`: loses a row."
+                    texts += [f"Factory review (v1) {sha}\n\nVerdict: {kind}\n\nMust-fix:\n{bullet}\n\nNits:\n- none\n\n"
+                              "Delivery:\n- none\n",
+                              f"<!-- factory-review-result:v1:{len(texts)}:{len(texts) + (kind != 'failed')} -->"]
+            return [{"id": i, "user": {"id": 41898282}, "body": text, "created_at": stamp(1), "updated_at": stamp(1)}
+                    for i, text in enumerate(texts, 1)]
+        def run(comments, ended=None, draft=False, shots=(), working=False, asked=()):
+            """Seconds held. `asked`: the comments from 3 minutes into the hold on."""
+            clock = [0.0]
+            timeline = [{"event": f"copilot_work_{event}", "created_at": stamp(at), "performed_via_github_app": {"id": 1143301}}
+                        for event, at in (("started", 9), ("finished", ended), ("started", 1))[:3 if working else 2]
+                        if ended is not None]
+            pages = {"issues/7/timeline?per_page=100": timeline, "issues/7/comments?per_page=100": comments,
+                     "pulls/7": {"draft": draft, "body": "Fixes #9"}}
+            def sleep(seconds):
+                clock[0] += seconds
+            def gh(path):
+                return [asked if asked and clock[0] >= 180 and path.startswith("issues/7/comments") else pages[path]]
+            with patch.object(ci_paths, "gh", gh), patch("builtins.print"), patch.dict(
+                    os.environ, GH_REPO="o/r"), patch("scripts.factory.review.design_shots", side_effect=[shots]):
+                ci_flow.hold("7", head, sleep, lambda: clock[0])
+            return clock[0]
+        first = (old, "must-fix")
+        self.assertEqual(run(rows(first, head)), ci_flow.CRITIC_CAP)
+        fix = {"id": 99, "user": {"id": 49215128, "login": "kivarsha"}, "body": f"@copilot Fix\n\n<!-- factory-review-fix:v1:{old} -->",
+               "created_at": stamp(1), "updated_at": stamp(1)}
+        self.assertEqual(run([*rows(first, head), fix]), ci_flow.CRITIC_CAP)  # A spent round no longer skips the review.
+        self.assertEqual(run(rows(first, (head, "must-fix"))), ci_flow.HOLD_CAP)  # Its fix push cancels this run.
+        for verdict in ("clean", "failed"):
+            self.assertEqual(run(rows(first, (head, verdict))), 0, verdict)
+        for retried in (rows((head, "failed"), head), rows(first, (head, "failed"), head)):
+            self.assertEqual(run(retried), ci_flow.CRITIC_CAP)  # The one retry is open: wait for it.
+        # Copilot answered the must-fix without a push and finished: the next review needs these tests (#684).
+        def answered(comments, verdict):
+            ask = fix | {"body": f"@copilot Fix: https://github.com/o/r/pull/7#issuecomment-{verdict}\n\n<!-- factory-review-fix:v1:{head} -->"}
+            return [*comments, ask, fix | {"id": 100, "user": {"id": 198982749, "login": "Copilot"}, "body": "The evidence."}]
+        second = rows(first, (head, "must-fix"))
+        self.assertEqual(run(answered(second, 6), ended=2), 0)
+        self.assertEqual(run(answered(second, 6), ended=2, working=True), ci_flow.HOLD_CAP)  # It may still push.
+        self.assertEqual(run(answered(second, 3), ended=2), ci_flow.HOLD_CAP)  # That reply was for the first verdict.
+        # Not asked yet: 10 minutes from now. Admission asks only after ci-core, long after Copilot's session (#684 5935834:
+        # ended 02:09, green 02:18, next controller run 02:20).
+        self.assertEqual(run(rows(first), ended=11, asked=rows(first, head)), ci_flow.CRITIC_CAP)
+        for ended in (None, 2, 11):
+            self.assertEqual(run(rows(first), ended=ended), ci_flow.GRACE)
+        self.assertEqual(run(rows(first), ended=11, draft=True), ci_flow.GRACE)
+        self.assertEqual(run(rows(first), draft=True), 0)
+        for ended in (None, 2):  # Its review needs these screenshots.
+            self.assertEqual(run(rows(first), ended=ended, shots=[("mockup.png", "today-light")]), 0)
+        # Every later review needs these tests; a spent third verdict gets no fix push.
+        for name, comments in (("third", rows(first, (older, "must-fix"), head)), ("third, not asked", rows(first, (older, "must-fix"))),
+                               ("spent", rows(first, (older, "must-fix"), (head, "must-fix"))),
+                               ("after clean", rows((old, "clean"), head)), ("after clean, not asked", rows((old, "clean")))):
+            self.assertEqual(run(comments, ended=2), 0, name)
+        last = rows(first)
+        last.append(last[-1] | {"id": 50, "body": f"One last.\n\n<!-- factory-last-review-requested:v1:{head} -->"})
+        self.assertEqual(run(last, ended=2), 0)
 
     def test_red_ci_core_keeps_the_shards_off_a_mac(self):
         # Owner 2026-12-18 Mac budget: 12 of 191 PR runs took a Mac with ci-core already red (171 Mac-min/day).
@@ -487,7 +570,7 @@ class DebounceTests(unittest.TestCase):
             out.write_text("")
             with patch.dict(os.environ, PR_NUMBER="7", GITHUB_RUN_ID="9", GITHUB_RUN_ATTEMPT="2", GITHUB_OUTPUT=str(out)), \
                     patch.object(ci_paths, "gh", gh):
-                ci_paths.debounce(sleep, lambda: clock[0])
+                ci_flow.debounce(sleep, lambda: clock[0])
             return out.read_text()
         with tempfile.TemporaryDirectory() as tmp:
             self.assertEqual(run([("in_progress", None), ("completed", "failure")], tmp), "core=failed\n")
@@ -497,7 +580,7 @@ class DebounceTests(unittest.TestCase):
             # #409: Copilot read as working for 58.5 min while ci-core was already red. Known red stops the wait.
             clock[0] = 0.0
             self.assertEqual(run([("completed", "failure")], tmp, [self.event("copilot_work_started")]), "core=failed\n")
-            self.assertEqual(clock[0], ci_paths.QUIET)
+            self.assertEqual(clock[0], ci_flow.QUIET)
         job = load_workflow(WORKFLOWS / "ci.yml")["jobs"]
         for shard in ("ci-ios-test", "ci-ios-screens"):
             self.assertIn("needs.paths.outputs.core != 'failed'", job[shard]["if"])

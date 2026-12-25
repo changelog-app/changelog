@@ -45,6 +45,8 @@ final class UploadTime {
 }
 
 extension PracticeLiveSync {
+  enum FetchResult { case newData, noData, failed }
+
   /// A silent push: restore this phone's membership, then catch up and upload. Nil if time ran out
   /// before the pass.
   func wake(flow: CaregiverFlow) async throws -> FetchResult? {
@@ -52,6 +54,14 @@ extension PracticeLiveSync {
     try await flow.restoreForPush()
     if flow.liveMembership != nil, Task.isCancelled { return nil }
     return await fetch(flow: flow)
+  }
+}
+
+extension PracticeLiveSync {
+  func timerEvents(_ events: [CareEvent], state: SyncStateSnapshot) -> [CareEvent] {
+    // The practice journal can retain old enrollments and offline samples.
+    // Only confirmed or upload-eligible events belong to this enrollment.
+    events.filter { state.pendingIDs.contains($0.id) || state.status(for: $0.id) == .synced }
   }
 }
 
@@ -63,6 +73,6 @@ extension QuickLogStore {
     guard syncState != nil else { return }
     // A partner's entry can land on disk between two reads. It isn't waiting.
     let own = history.events.filter { $0.by == author && !known.contains($0.id) }
-    verifiedForSync.formUnion(verifiedLiveIDs(in: own))
+    for id in verifiedLiveIDs(in: own) { recordSyncSave(id, paired: nil) }
   }
 }

@@ -1,9 +1,10 @@
 """Event update of the org Project (ADR 0021; `FLOW_MODE=update`, dispatched by the controller's `project` job).
 
 Rows: issues and PRs whose stage inputs changed since the last successful sync run started (`project_wake.changes`),
-plus their linked ideas, PRs and batch partners (same-repository closing references, both directions). Current state
-only: no Project scan, no CI history, job or cost reads; CI runs only for open PRs. Writes Stage, Kind and dates; the
-daily full run keeps CI rounds, Mac minutes and TestFlight. Rows over LIMIT wait for the daily full run."""
+plus their linked ideas, PRs and batch partners (same-repository closing references and `Part of` lines, both ways).
+Current state only: no Project scan, no CI history, job or cost reads; CI runs only for open PRs. Writes Stage, Kind
+and dates; the daily full run keeps CI rounds, Mac minutes and TestFlight. Rows over LIMIT wait for the daily full
+run."""
 
 from datetime import timedelta
 import json
@@ -18,16 +19,34 @@ ROWS_QUERY = ("query($ids:[ID!]!){nodes(ids:$ids){... on Issue{number projectIte
               "isArchived project{id} " + ps.FIELD_VALUES + "}}}}}")
 
 
+# PRs that mention an issue, newest 100; `%s` takes the cursor of the page after it.
+MENTIONS = ("timelineItems(last:100,%sitemTypes:[CROSS_REFERENCED_EVENT]){pageInfo{hasPreviousPage startCursor} "
+            "nodes{... on CrossReferencedEvent{source{... on PullRequest{number body repository{nameWithOwner}}}}}}")
+
+
 def closed_by(source, numbers):
-    """{issue: [PR numbers in this repository that close it]}, merged and closed PRs included, 40 issues a query."""
+    """{issue: [PR numbers in this repository that close it or name it in a `Part of` line]}, merged and closed PRs
+    included, 40 issues a query."""
     owner, name = source.repo.split("/")
     out, numbers = {}, sorted(numbers)
     for i in range(0, len(numbers), 40):
         fields = " ".join(f"i{n}:issue(number:{int(n)}){{closedByPullRequestsReferences(first:20,includeClosedPrs:true)"
-                          "{nodes{number repository{nameWithOwner}}}}" for n in numbers[i:i + 40])
+                          "{nodes{number repository{nameWithOwner}}} " + MENTIONS % "" + "}" for n in numbers[i:i + 40])
         data = source.graphql(f'query{{repository(owner:{json.dumps(owner)},name:{json.dumps(name)}){{{fields}}}}}')
         for n in numbers[i:i + 40]:
-            nodes = ((data["repository"].get(f"i{n}") or {}).get("closedByPullRequestsReferences") or {}).get("nodes") or []
+            issue = data["repository"].get(f"i{n}") or {}
+            nodes = list((issue.get("closedByPullRequestsReferences") or {}).get("nodes") or [])
+            page = issue.get("timelineItems") or {}
+            while True:
+                mentions = [(e or {}).get("source") or {} for e in page.get("nodes") or []]
+                nodes += [pr for pr in mentions if str(n) in flow_fetch.PART_LINE.findall(pr.get("body") or "")]
+                info = page.get("pageInfo") or {}
+                if not info.get("hasPreviousPage"):
+                    break
+                before = MENTIONS % f"before:{json.dumps(info['startCursor'])},"
+                older = source.graphql(f"query{{repository(owner:{json.dumps(owner)},name:{json.dumps(name)})"
+                                       f"{{issue(number:{int(n)}){{{before}}}}}}}")
+                page = (older["repository"].get("issue") or {}).get("timelineItems") or {}
             out[n] = sorted({x["number"] for x in nodes if x["repository"]["nameWithOwner"] == source.repo})
     return out
 
@@ -40,6 +59,24 @@ def linked(source, seeds):
     def facts(numbers):
         for n in sorted(set(numbers) - set(known)):
             known[n] = flow_fetch.issue_facts(source.get(f"repos/{source.repo}/issues/{n}"))
+
+    def named(numbers):
+        """The issues among `Part of` numbers: free text, so one may not exist or be a PR."""
+        out = set()
+        for n in sorted(numbers):
+            if n not in known:
+                try:
+                    row = flow_fetch.issue_facts(source.get(f"repos/{source.repo}/issues/{n}"))
+                except flow_fetch.GitHubOperationError as error:
+                    if not str(error).endswith(("HTTP 404", "HTTP 410")):
+                        raise
+                    continue
+                if row["pr"]:
+                    continue
+                known[n] = row
+            if not known[n]["pr"]:
+                out.add(n)
+        return out
 
     facts(seeds)
     issues, prs = {n for n in seeds if not known[n]["pr"]}, {n for n in seeds if known[n]["pr"]}
@@ -54,7 +91,8 @@ def linked(source, seeds):
             known[p].update(flow_fetch.pull_facts(source.get(f"repos/{source.repo}/pulls/{p}")), fixes=links[p],
                             links=True)
         done_prs |= new
-        issues = {t for p in new for t in links[p]} - done_issues
+        issues = {t for p in new for t in links[p]} | named({t for p in new for t in known[p]["part"]})
+        issues -= done_issues
         facts(issues)
         prs = set()
     return known

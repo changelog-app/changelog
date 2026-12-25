@@ -14,6 +14,7 @@ import threading
 import time
 from urllib.parse import urlencode
 
+from .canary import PART_LINE
 from .decisions import CUSTOM, RECEIPT
 from .flow import cause
 from .retro import CLOSES
@@ -34,8 +35,8 @@ ASK = re.compile(r"<!-- factory-(?:decision:v3|design-round:v1|design-ask:v1|dep
 # A laptop agent posting for the owner says so (coordinator relays); a flag only, the text isn't kept.
 RELAY = re.compile(r"(?i)\b(?:relay(?:ed|ing)?|on the owner's behalf|on behalf of the owner|owner (?:says|asked|decided))\b")
 ANSWER_KIND = re.compile(r"<!-- factory-answer:v1:[^>]*:(reaction|source|inbox):[1-9]\d*:")
-# Cache layout version: older timeline, attempt and annotation files are read again.
-VERSION = 2
+# Cache layout versions: older timeline, attempt and annotation files are read again.
+VERSION, TIMELINE = 2, 3
 MENTION = re.compile(r"@copilot\b", re.I)
 WEB_FLOW = "noreply@github.com"
 FMT = "%Y-%m-%dT%H:%M:%SZ"
@@ -159,7 +160,8 @@ def pull_facts(row):
     # `fixes` from the body is a fallback; `closing_links` replaces it with GitHub's own same-repository links.
     return {"head": row["head"]["ref"], "merged": row.get("merged_at"), "draft": row.get("draft", False),
             "merge_sha": row.get("merge_commit_sha"),
-            "fixes": sorted({int(n) for n in CLOSES.findall(row.get("body") or "")})}
+            "fixes": sorted({int(n) for n in CLOSES.findall(row.get("body") or "")}),
+            "part": sorted({int(n) for n in PART_LINE.findall(row.get("body") or "")})}
 
 
 def closing_links(source, numbers):
@@ -180,6 +182,8 @@ def closing_links(source, numbers):
 def items(source, since=None):
     """Issues and PRs by number. Incremental with a cache: only rows updated since the last read are fetched."""
     known = {int(k): v for k, v in source.load("items.json", {}).items()}
+    # An older cache has PRs without `part`: read every PR once.
+    old = any(i["pr"] and "part" not in i for i in known.values())
     last = source.load("meta.json", {}).get("items")
     start = since or last
     query = {"state": "all", "sort": "updated", "direction": "asc"}
@@ -188,7 +192,7 @@ def items(source, since=None):
     begun = stamp(datetime.now(timezone.utc) - timedelta(minutes=5))
     for row in source.pages("repos/" + source.repo + "/issues?" + urlencode(query)):
         known[row["number"]] = issue_facts(row) | {k: v for k, v in known.get(row["number"], {}).items()
-                                                   if k in ("head", "merged", "draft", "merge_sha", "fixes")}
+                                                   if k in ("head", "merged", "draft", "merge_sha", "fixes", "part")}
     page, touched = 1, set()
     while True:
         batch = source.get(f"repos/{source.repo}/pulls?state=all&sort=updated&direction=desc&per_page=100&page={page}")
@@ -196,7 +200,7 @@ def items(source, since=None):
             if row["number"] in known:
                 known[row["number"]].update(pull_facts(row))
                 touched.add(row["number"])
-        if len(batch) < 100 or start and batch[-1]["updated_at"] < start:
+        if len(batch) < 100 or start and not old and batch[-1]["updated_at"] < start:
             break
         page += 1
     stale = touched | {n for n, i in known.items() if i["pr"] and "links" not in i}
@@ -232,12 +236,18 @@ def event_facts(row):
                    human=False)
     elif event == "closed":
         out["reason"] = row.get("state_reason")
+    elif event in ("blocked_by_added", "blocked_by_removed"):
+        # A blocker in another repository is left out: its close can't be seen here.
+        other = row.get("blocked_by") or {}
+        here = f"/repos/{(other.get('repository') or {}).get('full_name')}/" in (row.get("url") or "")
+        out["blocker"] = other.get("number") if here else None
     return out
 
 
 KEEP = {"labeled", "unlabeled", "assigned", "unassigned", "commented", "reviewed", "committed", "closed", "reopened",
         "merged", "added_to_merge_queue", "removed_from_merge_queue", "ready_for_review", "convert_to_draft",
-        "head_ref_force_pushed", "copilot_work_started", "copilot_work_finished", "copilot_work_finished_failure"}
+        "head_ref_force_pushed", "blocked_by_added", "blocked_by_removed", "copilot_work_started",
+        "copilot_work_finished", "copilot_work_finished_failure"}
 
 
 def timelines(source, rows):
@@ -245,11 +255,11 @@ def timelines(source, rows):
     def one(item):
         name = f"timeline/{item['n']}.json"
         cached = source.load(name, None)
-        if cached and cached["updated"] == item["updated"] and cached.get("v") == VERSION:
+        if cached and cached["updated"] == item["updated"] and cached.get("v") == TIMELINE:
             return item["n"], cached["events"]
         events = [event_facts(e) for e in source.pages(f"repos/{source.repo}/issues/{item['n']}/timeline")
                   if e.get("event") in KEEP]
-        source.save(name, {"updated": item["updated"], "events": events, "v": VERSION})
+        source.save(name, {"updated": item["updated"], "events": events, "v": TIMELINE})
         return item["n"], events
     return dict(source.each(one, rows))
 

@@ -25,5 +25,7 @@
   {"at": "2026-12-25T00:02:55Z", "pr": 704, "label": "Silent idea stops"},
   {"at": "2026-12-25T00:56:57Z", "pr": 705, "label": "Last review, 195 KB view"},
   {"at": "2026-12-25T01:53:49Z", "pr": 708, "label": "Diagnosis dead ends"},
-  {"at": "2026-12-25T02:38:15Z", "pr": 709, "label": "Any diagnosis label"}
+  {"at": "2026-12-25T02:38:15Z", "pr": 709, "label": "Any diagnosis label"},
+  {"at": "2026-12-25T03:28:51Z", "pr": 710, "label": "Repair waits for stop"},
+  {"at": "2026-12-25T11:30:15Z", "pr": 715, "label": "One push for fix and merge"}
 ]

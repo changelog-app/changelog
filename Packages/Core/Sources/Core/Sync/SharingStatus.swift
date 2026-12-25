@@ -39,32 +39,67 @@ public struct SharingStatus: Equatable, Sendable {
   public let phase: Phase
   public let relationship: String?
   public let health: String
-  public let lastSuccess: String
+  public let lastSuccess: String?
   public let details: [String]
   public let retry: Retry?
   public let reportState: ReportState
+  public let showsOfflineIcon: Bool
+
+  public var showsProblem: Bool {
+    switch phase {
+    case .checkFailed, .redeemedUnresolved: true
+    case .active: !health.isEmpty || !details.isEmpty
+    default: false
+    }
+  }
 
   public var value: String {
-    [relationship, health].compactMap(\.self).joined(separator: " · ")
+    [relationship, health].compactMap(\.self).filter { !$0.isEmpty }.joined(separator: " · ")
   }
 
   public init(
     phase: Phase, roster: [Member]?, diagnostics: SyncDiagnostics?,
-    failure: SyncFailure? = nil, now: Date = Date()
+    failure: SyncFailure? = nil, passFailure: SyncFailure? = nil,
+    knownEnrollment: Bool = false, historyKnown: Bool = true, now: Date = Date()
   ) {
     self.phase = phase
     let report = phase == .active ? diagnostics : nil
-    let line = Self.summary(phase, roster, report, failure)
-    relationship = line.relationship
-    health = line.health
-    retry = line.retry
-    reportState = line.state
-    lastSuccess =
-      report?.lastSync.map {
-        let today = Calendar.current.isDate($0, inSameDayAs: now)
-        return $0.formatted(date: today ? .omitted : .abbreviated, time: .shortened)
-      } ?? "Never"
-    details = report.map { Self.details($0, line) } ?? []
+    let summary = Self.summary(phase, roster, report, phase == .active ? failure : nil)
+    reportState = summary.state
+    let enrolled = phase == .active || (phase == .checkFailed && knownEnrollment)
+    let history = enrolled ? diagnostics : nil
+    let outage = failure ?? passFailure
+    showsOfflineIcon = enrolled && (outage == .offline || outage == .unavailable)
+    let error = outage?.rawValue ?? report?.lastErrorCode
+    let displayHealth: String
+    if phase == .checkFailed {
+      relationship = enrolled ? "Shared log" : nil
+      displayHealth =
+        enrolled ? (failure == .offline ? "Offline" : "Couldn’t sync") : "Couldn’t check sharing"
+    } else {
+      relationship = summary.relationship
+      if phase == .active, let error {
+        displayHealth = error == SyncFailure.offline.rawValue ? "Offline" : "Couldn’t sync"
+      } else {
+        displayHealth = summary.health
+      }
+    }
+    health = displayHealth
+    details =
+      history.map {
+        Self.details($0, showCount: historyKnown && (!displayHealth.isEmpty || $0.clockSkewWarning))
+      } ?? []
+    let activeProblem = phase == .active && (!health.isEmpty || !details.isEmpty)
+    retry = summary.retry ?? (activeProblem ? .pass : nil)
+    if let history, historyKnown {
+      lastSuccess =
+        history.lastSync.map {
+          let today = Calendar.current.isDate($0, inSameDayAs: now)
+          return $0.formatted(date: today ? .omitted : .abbreviated, time: .shortened)
+        } ?? "Never"
+    } else {
+      lastSuccess = nil
+    }
   }
 
   private struct Summary {
@@ -88,10 +123,10 @@ public struct SharingStatus: Equatable, Sendable {
     _ phase: Phase, _ roster: [Member]?, _ report: SyncDiagnostics?, _ failure: SyncFailure?
   ) -> Summary {
     switch phase {
-    case .ended: return Summary("Sharing ended", "Off", .off)
+    case .ended: return Summary("Sharing ended", "", .off)
     case .opening, .checkFailed:
       return Summary(nil, "Checking sharing…", retry: phase == .checkFailed ? .membership : nil)
-    case .notEnrolled: return Summary("This iPhone only", "Sync off", .off)
+    case .notEnrolled: return Summary("This iPhone only", "", .off)
     case .redeemedUnresolved:
       return Summary(relationship(roster, offline: false) ?? "Shared log", "Finish setup")
     case .active: break
@@ -109,11 +144,11 @@ public struct SharingStatus: Equatable, Sendable {
     guard let report, report.lastSync != nil else {
       return Summary(relationship, "Waiting to sync")
     }
-    if report.pendingCount > 0 { return Summary(relationship, waiting(report.pendingCount)) }
+    if report.pendingCount > 0 { return Summary(relationship, "Waiting to sync") }
     if report.integrityConflictCount > 0 { return Summary(relationship, "Sync conflict", .failed) }
     if report.heldCount > 0 { return Summary(relationship, "Entries on hold") }
     guard report.status == .synced else { return Summary(relationship, "Waiting to sync") }
-    return Summary(relationship, "Synced", .synced)
+    return Summary(relationship, "", .synced)
   }
 
   private static func relationship(_ roster: [Member]?, offline: Bool) -> String? {
@@ -129,10 +164,10 @@ public struct SharingStatus: Equatable, Sendable {
     count == 1 ? "1 entry waiting" : "\(count) entries waiting"
   }
 
-  private static func details(_ report: SyncDiagnostics, _ line: Summary) -> [String] {
+  private static func details(_ report: SyncDiagnostics, showCount: Bool) -> [String] {
     var lines: [String] = []
     let count = report.pendingCount
-    if line.retry != nil || (count > 0 && report.lastSync == nil) {
+    if showCount {
       lines.append(waiting(count))
     }
     let conflicts = report.integrityConflictCount

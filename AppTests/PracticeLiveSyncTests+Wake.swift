@@ -97,7 +97,7 @@
           phone.store.pendingSyncCount == 1 && phone.store.syncStatus(for: id) == .waiting
             && phone.store.aggregateSyncStatus == .waiting
         }
-        #expect(isWaiting())
+        #expect(isWaiting() && phone.store.unsentEntry(id).savedAt != nil)
         online?.resume()
         try await wait { phone.time.givenBack == 1 }
         #expect(isWaiting() && server.uploads.isEmpty)

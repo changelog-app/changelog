@@ -97,12 +97,13 @@ extension XCTestCase {
       let image = try XCTUnwrap(face.screenshot().image.cgImage)
       let scale = CGFloat(image.width) / face.frame.width
       let half = CGFloat(image.width) / 2
+      let top = CGFloat(image.height) - 28 * scale  // Times sit below the day line.
       for (column, expected) in [(0, feed), (1, diaper)] {
         let left = CGFloat(column) * half
-        let glyph = CGRect(x: left, y: 0, width: 16 * scale, height: 28 * scale).integral
+        let glyph = CGRect(x: left, y: top, width: 16 * scale, height: 28 * scale).integral
         try checkCareTimesGlyph(image, in: glyph, id: "\(id) column \(column)")
         let value = CGRect(
-          x: left + 20 * scale, y: 0, width: half - 20 * scale, height: 28 * scale
+          x: left + 20 * scale, y: top, width: half - 20 * scale, height: 28 * scale
         ).integral
         let width = try careTimesTextWidth(
           image, in: value, expected: expected, probe: "\(id) column \(column)")

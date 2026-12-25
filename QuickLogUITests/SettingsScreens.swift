@@ -210,9 +210,13 @@ extension QuickLogScreenshotTests {
           ? confirm : buttons.matching(identifier: "Erase this iPhone").firstMatch)
       let warning = element("erase-phone-result", in: app)
       XCTAssertTrue(warning.waitForExistence(timeout: Self.busyTimeout))
-      XCTAssertTrue(warning.label.contains("a feed timer may still appear here"))
-      XCTAssertTrue(warning.label.contains("Settings > Caregivers"))
-      XCTAssertTrue(warning.label.hasSuffix("That stops sync for everyone."))
+      XCTAssertEqual(
+        warning.label,
+        """
+        Erased from this iPhone. Couldn't confirm this iPhone was removed from the shared log. \
+        The log's owner can remove you in Settings > Caregivers. That stops sync on all your iPhones. \
+        If you own the log, end sharing from another iPhone signed in as you. That stops sync for everyone.
+        """)
       for _ in 0..<6 where warning.frame.minY > scroll.frame.midY {
         drag(scroll, from: 0.65, to: 0.4)
       }
@@ -327,7 +331,7 @@ extension QuickLogScreenshotTests {
     } else {
       XCTAssertTrue(app.buttons["settingsAccount"].isHittable)
       let caregivers = app.buttons.matching(identifier: "settingsCaregivers")
-        .matching(NSPredicate(format: "value BEGINSWITH %@", "This iPhone only · Sync off"))
+        .matching(NSPredicate(format: "value == %@", "This iPhone only"))
       XCTAssertTrue(caregivers.firstMatch.waitForExistence(timeout: 10))
     }
     add(try capture(app, scroll: scroll, named: name, palette: palette))
@@ -342,7 +346,7 @@ extension QuickLogScreenshotTests {
     }
     XCTAssertTrue(copy.isHittable)
     XCTAssertEqual(element("diagnosticsAccount", in: app).label, "Account")
-    XCTAssertEqual(element("diagnosticsSync", in: app).value as? String, "Off")
+    XCTAssertFalse(element("diagnosticsSync", in: app).exists)
     add(try capture(app, scroll: scroll, named: name, palette: palette))
   }
 }

@@ -235,6 +235,9 @@ proof of enforcement.
   fix a mistake first. Each such pass needs the completed Add or Archive answer, the same
   account and an active server membership. It checks for an unfinished erase before it connects
   and before every request. A phone that doesn't share makes no request. No entry data in logs.
+- Sync problem details can use last sync and unsent count from the matching enrollment.
+  Cached enrollment is not proof of membership. Keep roster names in memory only.
+  After relaunch, show no name until the roster loads. Diagnostics exports gain no names, counts or times.
 - Erase this iPhone leaves earlier backups and exports intact. Unlike sign-out,
   [device erase](sync-design.md#erase-this-iphone) proceeds without confirmed
   device removal. Block late registration, refresh and widget writes. Verify no
@@ -242,11 +245,12 @@ proof of enforcement.
   widget reload cannot restore the journal. A copied widget key may still work
   until server revocation.
 - [#652 choice A](https://github.com/changelog-app/changelog/issues/652#issuecomment-8012375052):
-  the erase warning covers legacy push-to-start delivery. An earlier push can
-  show elapsed time before the app runs. Signed-out wake ends unmatched timers,
-  but iOS may never wake the app. [Current delivery](sync-design.md#92-planning-per-event)
-  sends no remote starts, even for retained tokens. Check on two phones with
-  the erased app terminated. The simulator cannot prove APNs delivery.
+  erase even if device removal is unconfirmed. Warn and explain how to stop sharing.
+  Erase ends local and legacy practice Live Activities. Relaunch leaves the erased journal absent.
+  A signed-out background wake only ends unmatched timers. [Current delivery](sync-design.md#92-planning-per-event)
+  sends no remote starts, even for retained tokens. The migration ended legacy sessions, so queued
+  starts fail validation. Check on two phones with the erased app terminated.
+  The simulator cannot prove APNs delivery.
 
 ## Credentials and admission
 
@@ -399,7 +403,7 @@ configured. Never include matched content in reports.
   `testflight` (main push, after `ci-ios`, env `testflight` main-only, iOS
   runner, contents + actions read) gets `ASC_KEY_ID`, `ASC_ISSUER_ID`, `ASC_KEY_P8`;
   invariants pin that shape. It builds its own SHA or the newest proven
-  `main` commit the pinned `ci_paths.py latest` step names (owner
+  `main` commit the pinned `ci_flow.py latest` step names (owner
   2026-12-22); never a branch or PR ref. PR code never gets signing credentials. Key =
   Admin team key (cloud-managed certificates need Account Holder or Admin):
   can manage the whole team, so revoke on suspicion. `.p8` written mode 600

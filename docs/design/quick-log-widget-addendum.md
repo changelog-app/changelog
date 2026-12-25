@@ -56,10 +56,16 @@ Timer changes confirm themselves. No success on failure, cancellation or pending
 Keep confirmations transient per [ADR 0002](../decisions/0002-storage.md#widget-snapshot).
 No milk type or confirmation fields in the widget file. No Logged text, counts or spoken confirmations under privacy redaction,
 on the Lock Screen or in StandBy. Keep care data times-only on those last two surfaces.
+While iOS hides details (privacy redaction on the Home Screen or in StandBy), Quick log shows the chosen idle keys in
+their usual order whatever runs: no omitted timer added, no hidden key restored, no key displaced. A chosen timer key
+draws idle (fill, one-line title, glyph), says only its kind to VoiceOver, and still starts or stops its own timer. An
+omitted timer stops in the app. Normal layouts keep running keys first ([owner decision](https://github.com/changelog-app/changelog/issues/626#issuecomment-8007997333)).
 Practice and unavailable states keep their existing open-app behavior.
 
 Keep [Pebble §15](pebble-spec.md#15-accessibility) and the widget's `xxLarge` cap, single line and 0.65 minimum scale.
-Increase Contrast keeps the 1 pt `estimateOutline`. Tinted mode keeps the 16% primary fill, no shadow and accented Stop.
+Use flat `surfaceRecessed` keys with gaps on a `surfaceRaised` face.
+StandBy has no face; keep its raised key fill. Stop keeps `stopFill`. No shadows.
+Increase Contrast uses `estimateOutline(for:)` for the 1 pt outline. Tinted mode keeps the 16% primary fill and accented Stop.
 Use text and glyphs without relying on color.
 
 Check VoiceOver in slot order. “Log bottle” hints “Repeats the last amount and milk type. If there’s no previous bottle, opens Changelog.”

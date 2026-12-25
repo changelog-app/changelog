@@ -3,6 +3,27 @@ import XCTest
 
 @MainActor
 extension WidgetScreenshotTests {
+  func captureQuickLogFaces(in app: XCUIApplication) {
+    for fixture: QuickLogFixture in [.idle, .running, .both, .two, .four] {
+      for mode in ["light", "dark"] {
+        app.terminate()
+        app.launchArguments =
+          ["-qaJournal", UUID().uuidString, "-AppleLocale", "en_US", "-AppleLanguages", "(en)"]
+          + quickLogFaceArguments(fixture, mode: mode)
+        app.launch()
+        for size in [HomeSize.small, .medium] {
+          let face = element("widget-\(size.rawValue)", in: app)
+          XCTAssertTrue(face.waitForExistence(timeout: Self.busyTimeout))
+          XCTAssertEqual(fixture.observedButtons(in: face), fixture.buttons(for: size))
+          let attachment = XCTAttachment(screenshot: face.screenshot())
+          attachment.name = "widget-quick-log-\(size.rawValue)-\(fixture.rawValue)-\(mode)"
+          attachment.lifetime = .keepAlways
+          add(attachment)
+        }
+      }
+    }
+  }
+
   func captureInstalledQuickLog(on springboard: XCUIApplication) throws {
     var editors: [String: [UIImage]] = [:]
     var faces: [String: [UIImage]] = [:]

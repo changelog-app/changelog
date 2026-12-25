@@ -11,7 +11,8 @@ protocol PracticeListeningTransport: LiveSyncTransport {
 
 @MainActor @Observable
 final class PracticeLiveSync {
-  private(set) var diagnostics: SyncDiagnostics?
+  private var sharingHistory = SharingHistory()
+  var diagnostics: SyncDiagnostics? { sharingHistory.diagnostics }
   private(set) var entries: [CareEvent] = []
   private var session: SyncSession?
   private var membership: CaregiverFlow.LiveMembership?
@@ -50,17 +51,17 @@ final class PracticeLiveSync {
     self.makeTransport = makeTransport
   }
 
-  var ready: Bool {
-    session != nil && membership != nil && membership == flow?.liveMembership
-  }
+  var ready: Bool { session != nil && membership != nil && membership == flow?.liveMembership }
 
   func diagnostics(for flow: CaregiverFlow) -> SyncDiagnostics? {
     isReady(for: flow) ? diagnostics : nil
   }
 
-  func isReady(for flow: CaregiverFlow) -> Bool {
-    self.flow === flow && ready
+  func history(for flow: CaregiverFlow, member: CaregiverFlow.LiveMembership) -> SharingHistory? {
+    self.flow === flow && membership == member ? sharingHistory : nil
   }
+
+  func isReady(for flow: CaregiverFlow) -> Bool { self.flow === flow && ready }
 
   func start(flow: CaregiverFlow, member: CaregiverFlow.LiveMembership) async {
     do {
@@ -78,7 +79,7 @@ final class PracticeLiveSync {
       listener = Task { await self.listen(transport, session: session) }
       continuation.yield(())
     } catch {
-      diagnostics = SyncDiagnostics(lastErrorCode: "local", status: .failed)
+      sharingHistory.recordLocalFailure()
     }
   }
 
@@ -132,7 +133,7 @@ final class PracticeLiveSync {
     transport = nil
     suspend()
     entries = []
-    diagnostics = nil
+    sharingHistory = SharingHistory()
     // Scene, account and erase can all stop the same pass. Every caller needs its disk barrier.
     if let old {
       let previous = drain
@@ -155,9 +156,7 @@ final class PracticeLiveSync {
     }.value
   }
 
-  private func current(_ candidate: SyncSession) -> Bool {
-    ready && session === candidate
-  }
+  private func current(_ candidate: SyncSession) -> Bool { ready && session === candidate }
 
 }
 
@@ -188,7 +187,6 @@ extension PracticeLiveSync {
       listener?.cancel()
       listener = Task { await self.listen(transport, session: session) }
     }
-
     wake?.yield(())
   }
 
@@ -204,7 +202,7 @@ extension PracticeLiveSync {
           await finishEndedMembership(session)
           continue
         }
-        await reload(session)
+        await reload(session, passCompleted: true)
         if current(session), !Task.isCancelled, !result.catchUpFailed {
           _ = try? await publishWidget(session)
           if current(session), flow?.membershipFailure != nil {
@@ -213,7 +211,7 @@ extension PracticeLiveSync {
         }
       } catch {
         guard current(session), !Task.isCancelled else { return }
-        diagnostics = SyncDiagnostics(lastErrorCode: "local", status: .failed)
+        sharingHistory.recordLocalFailure()
       }
       guard current(session), !Task.isCancelled else { return }
       if diagnostics?.lastErrorCode == SyncFailure.unauthorized.rawValue {
@@ -288,9 +286,17 @@ extension PracticeLiveSync {
   }
 
   @discardableResult
-  private func reload(_ session: SyncSession, localWrite: CareEvent? = nil) async -> [CareEvent]? {
+  private func reload(
+    _ session: SyncSession, localWrite: CareEvent? = nil, passCompleted: Bool = false
+  ) async -> [CareEvent]? {
+    var lastRead: SyncDiagnostics?
     do {
       let report = try await session.diagnostics()
+      guard current(session) else { return nil }
+      lastRead = report
+      if passCompleted {
+        sharingHistory.passFailure = report.lastErrorCode.flatMap(SyncFailure.init(rawValue:))
+      }
       // Events first: a save in between is then in the snapshot, never lost from both.
       let history = try await session.liveHistory()
       let events = history.events
@@ -313,7 +319,7 @@ extension PracticeLiveSync {
       }
       let awaitingListener = !subscribed && report.status == .synced
       if report.lastErrorCode == nil && (connectionError != nil || awaitingListener) {
-        diagnostics = SyncDiagnostics(
+        sharingHistory.diagnostics = SyncDiagnostics(
           lastSync: report.lastSync, pendingCount: report.pendingCount,
           heldCount: report.heldCount,
           integrityConflictCount: report.integrityConflictCount,
@@ -322,26 +328,18 @@ extension PracticeLiveSync {
           clockSkewWarning: report.clockSkewWarning,
           status: connectionError == nil ? .waiting : .failed)
       } else {
-        diagnostics = report
+        sharingHistory.diagnostics = report
       }
+      sharingHistory.known = true
       return events
     } catch {
-      if current(session) { diagnostics = SyncDiagnostics(lastErrorCode: "local", status: .failed) }
+      if current(session) { sharingHistory.recordLocalFailure(lastRead) }
       return nil
     }
   }
-
-  private func timerEvents(_ events: [CareEvent], state: SyncStateSnapshot) -> [CareEvent] {
-    // The practice journal can retain old enrollments and offline samples.
-    // Only confirmed or upload-eligible events belong to this enrollment.
-    events.filter { state.pendingIDs.contains($0.id) || state.status(for: $0.id) == .synced }
-  }
-
 }
 
 extension PracticeLiveSync {
-  enum FetchResult { case newData, noData, failed }
-
   func fetch(flow: CaregiverFlow) async -> FetchResult {
     do {
       guard !erasing(), let member = flow.liveMembership,
@@ -364,10 +362,13 @@ extension PracticeLiveSync {
       if result.catchUpFailed {
         let error = try await session.diagnostics().lastErrorCode
         guard current(session), !Task.isCancelled else { return .noData }
+        sharingHistory.passFailure = error.flatMap(SyncFailure.init(rawValue:))
         if error == SyncFailure.unauthorized.rawValue { flow.eligibleMembership = nil }
         return .failed
       }
-      guard let after = await reload(session), current(session), !Task.isCancelled else {
+      guard let after = await reload(session, passCompleted: true), current(session),
+        !Task.isCancelled
+      else {
         return .noData
       }
       let changed = try await publishWidget(session)

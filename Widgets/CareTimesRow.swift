@@ -1,17 +1,58 @@
 import Core
 import SwiftUI
 import UIKit
+import WidgetKit
 
-struct CareTimesRow<Feed: View, Diaper: View>: View {
-  @ViewBuilder let feed: () -> Feed
-  @ViewBuilder let diaper: () -> Diaper
+enum CareTimesHalf { case feed, diaper }
+
+/// Two equal halves. The row places both glyphs, so they stay level when one time shrinks or wraps.
+struct CareTimesRow<Glyph: View, Value: View>: View {
+  let slot: CareTimesSlot
+  var alignment = VerticalAlignment.firstTextBaseline
+  let minHeight: CGFloat
+  @ViewBuilder let glyph: (CareTimesHalf) -> Glyph
+  @ViewBuilder let value: (CareTimesHalf) -> Value
 
   var body: some View {
-    HStack(alignment: .firstTextBaseline, spacing: 0) {
-      feed().frame(minWidth: 0, maxWidth: .infinity, alignment: .leading)
-      diaper().frame(minWidth: 0, maxWidth: .infinity, alignment: .leading)
+    HStack(alignment: alignment, spacing: 0) {
+      half(value(.feed).padding(.leading, slot.inset).padding(.trailing, slot.trailing))
+      half(value(.diaper).padding(.leading, slot.inset).padding(.trailing, slot.trailing))
+    }
+    .frame(minHeight: minHeight)
+    .overlay {
+      HStack(spacing: 0) {
+        half(glyph(.feed).frame(width: slot.glyph))
+        half(glyph(.diaper).frame(width: slot.glyph))
+      }
+      .accessibilityHidden(true)
     }
   }
+
+  private func half(_ content: some View) -> some View {
+    content.frame(minWidth: 0, maxWidth: .infinity, alignment: .leading)
+  }
+}
+
+/// Where one half puts its glyph and value.
+struct CareTimesSlot {
+  let glyph: CGFloat
+  /// From the half's leading edge to its value.
+  let inset: CGFloat
+  let trailing: CGFloat
+
+  init(_ family: WidgetFamily) {
+    let chips = Pebble.Widget.headChip
+    let gap = Pebble.Widget.chipGap
+    switch family {
+    case .accessoryRectangular: (glyph, inset, trailing) = (16, 19, 3)
+    case .systemSmall: (glyph, inset, trailing) = (chips.small, chips.small + 3, 3)
+    case .systemLarge: (glyph, inset, trailing) = (chips.large, chips.large + gap, 8)
+    default: (glyph, inset, trailing) = (chips.medium, chips.medium + gap, 8)
+    }
+  }
+
+  /// Width left for text in each half of a face this wide.
+  func room(_ width: CGFloat) -> CGFloat { width / 2 - inset - trailing }
 }
 
 /// The one layout a time gets, picked from measured text widths: the first size that fits the full time, else whole
@@ -27,6 +68,26 @@ struct CareTimeFit: Equatable {
   let value: String
   let points: CGFloat
   let showsSuffix: Bool
+
+  /// Under ten hours the minutes always show. With Bold Text, Small needs 10 pt on iPhone SE and 9 with Display Zoom.
+  static func keepsMinutes(_ date: Date?, now: Date) -> Bool {
+    date.map { now.timeIntervalSince($0) < 10 * 3_600 } ?? false
+  }
+
+  /// Digit sizes to try, largest first. `scaled` is the full size at the current text size.
+  static func sizes(_ family: WidgetFamily, scaled: CGFloat, keepsMinutes: Bool) -> [CGFloat] {
+    let smallest: CGFloat = 9
+    let base = Pebble.Widget.hero.small
+    let steps =
+      switch family {
+      case .accessoryRectangular:
+        Array(stride(from: scaled, through: keepsMinutes ? smallest : scaled * smaller, by: -0.5))
+      case .systemSmall: [scaled, base, base * smaller]
+      default: [scaled, scaled * smaller]
+      }
+    guard keepsMinutes, let last = steps.last else { return steps }
+    return steps + stride(from: last - 0.5, through: smallest, by: -0.5)
+  }
 
   /// `sizes` run from largest to smallest.
   init(

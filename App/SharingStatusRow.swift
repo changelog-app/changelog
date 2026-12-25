@@ -8,53 +8,93 @@ extension CaregiverFlow {
     #endif
     return sharingStatus(live: live)
   }
+}
 
-  func clockMayBeOff(live: PracticeLiveSync) -> Bool {
-    #if DEBUG && targetEnvironment(simulator)
-      if QAHooks.enabled, CaregiverQA.outage { return true }
-    #endif
-    return live.diagnostics(for: self)?.clockSkewWarning == true
+struct JournalSyncNotice: View {
+  let store: QuickLogStore
+  let flow: CaregiverFlow?
+  @Environment(PracticeLiveSync.self) private var live
+  @Environment(\.pebblePalette) private var palette
+  @Binding var showCaregivers: Bool
+
+  var body: some View {
+    let status = flow?.displayStatus(live: live)
+    let failed = status?.reportState == .failed && status?.retry != nil
+    let journalFailed =
+      store.aggregateSyncStatus == .failed
+      || (store.syncEnabled && store.catchUpFailed)
+    Group {
+      if status?.showsOfflineIcon == true {
+        Button {
+          showCaregivers = true
+        } label: {
+          Label("Offline, newer entries may be missing", systemImage: "icloud.slash")
+            .labelStyle(.iconOnly)
+            .frame(minWidth: Pebble.Size.minTapTarget, minHeight: Pebble.Size.minTapTarget)
+            .contentShape(Rectangle())
+        }
+        .accessibilityIdentifier("offlineSync")
+      } else if failed || journalFailed {
+        Button {
+          Task {
+            if let flow, status?.retry != nil {
+              await flow.retrySharing(live: live)
+            } else {
+              await store.retrySync()
+            }
+          }
+        } label: {
+          Label("Couldn’t sync. Tap to retry.", systemImage: "exclamationmark.circle")
+            .fixedSize(horizontal: false, vertical: true)
+            .frame(minHeight: Pebble.Size.minTapTarget)
+        }
+        .accessibilityIdentifier("retrySync")
+      }
+    }
+    .buttonStyle(.plain)
+    .font(Pebble.TypeStyle.meta)
+    .foregroundStyle(palette.textSecondary)
+    .padding(.horizontal, Pebble.Spacing.screenMargin)
   }
 }
 
 extension SharingStatus {
-  var aboutHealth: String { reportState == .off ? "Off" : health }
-
   private var lines: [String] {
+    guard showsProblem else { return [] }
     if phase == .redeemedUnresolved { return ["You joined. Sync hasn’t started."] }
-    return ["Last synced: \(lastSuccess)"] + details
+    return (lastSuccess.map { ["Last synced: \($0)"] } ?? []) + details
   }
+
+  var settingsSubtitle: String { ([value] + lines).joined(separator: "\n") }
 
   var spokenValue: String { ([value] + lines).joined(separator: ". ") }
 
-  fileprivate var announcement: String {
+  fileprivate var announcement: String? {
+    guard showsProblem else { return nil }
     if retry == .membership { return "Couldn’t check sharing. Retry available." }
     if phase == .redeemedUnresolved { return spokenValue }
     return ([value] + details).joined(separator: ". ")
   }
 
   private var symbol: String {
-    switch reportState {
-    case .off: "icloud.slash"
-    case .waiting: retry == nil ? SyncStatus.waiting.symbol : "exclamationmark.icloud"
-    case .failed: SyncStatus.failed.symbol
-    case .synced: details.isEmpty ? SyncStatus.synced.symbol : "exclamationmark.icloud"
-    }
+    if showsOfflineIcon { return "icloud.slash" }
+    return showsProblem ? "exclamationmark.circle" : "person.2"
   }
 
   @MainActor func row<Trailing: View>(
     @ViewBuilder trailing: @escaping () -> Trailing
   ) -> some View {
     SettingsRow(
-      title: "\(value)", symbol: symbol, subtitle: lines.joined(separator: "\n"),
+      title: "\(value)", symbol: symbol,
+      subtitle: lines.isEmpty ? nil : lines.joined(separator: "\n"),
       trailing: trailing)
   }
 
   @MainActor func summaryRow(identifier: String) -> some View {
     row { EmptyView() }
       .accessibilityElement(children: .ignore)
-      .accessibilityLabel("Sync status")
-      .accessibilityValue(spokenValue)
+      .accessibilityLabel(showsProblem ? "Sharing status" : value)
+      .accessibilityValue(showsProblem ? spokenValue : "")
       .accessibilityIdentifier(identifier)
   }
 }
@@ -71,7 +111,7 @@ struct SharingAnnouncement: ViewModifier {
       .onAppear { visible = true }
       .onDisappear { visible = false }
       .onChange(of: failure ?? status.announcement) { _, announcement in
-        guard visible, scenePhase == .active, !busy else { return }
+        guard visible, scenePhase == .active, !busy, let announcement else { return }
         AccessibilityNotification.Announcement(announcement).post()
       }
   }
@@ -84,7 +124,7 @@ struct SharingStatusRow: View {
 
   var body: some View {
     SettingsTray(title: "Sharing") {
-      if let member = flow.liveMembership {
+      if status.showsProblem, let member = flow.liveMembership {
         NavigationLink {
           CaregiverLiveStatus(flow: flow, member: member, store: store)
         } label: {

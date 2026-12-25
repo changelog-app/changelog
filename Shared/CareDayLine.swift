@@ -86,10 +86,7 @@ struct CareDayLine: View {
   }
   private var lanes: CGFloat { line.height - line.labelHeight }
   private var feed: CGFloat { line.feedChip }
-  private var surface: Color {
-    if quickLog { return palette.background }
-    return large ? palette.surfaceRecessed : palette.surfaceRaised
-  }
+  private var surface: Color { palette.surfaceRaised }
   private var window: DayLineWindow { DayLineWindow(now: now, quickLog: quickLog) }
   private var hidden: Bool { CareWidgetPrivacy.redacts(family) && redaction.contains(.privacy) }
   private var showsDetails: Bool { CareWidgetPrivacy.redacts(family) && !timesOnly }
@@ -158,7 +155,7 @@ struct CareDayLine: View {
       future.move(to: CGPoint(x: current, y: middle))
       future.addLine(to: CGPoint(x: size.width, y: middle))
       context.stroke(
-        future, with: .color(high ? ink : palette.estimateOutline.opacity(LineStyle.futureOpacity)),
+        future, with: .color(high ? palette.textSecondary : palette.dayLineEstimate),
         style: StrokeStyle(lineWidth: LineStyle.futureWidth, dash: LineStyle.futureDash))
       for date in hours {
         let tick = CGRect(

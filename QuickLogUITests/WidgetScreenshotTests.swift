@@ -114,6 +114,8 @@ final class WidgetScreenshotTests: EvidenceTestCase {
       add(attachment)
     }
     XCTAssertEqual(mismatches, [], "Each Lock Screen face must speak only its summary.")
+    assertLargeTotalsAtCap(in: app)
+    captureSmallHeroesAtCap(in: app)
   }
 
   @MainActor
@@ -169,24 +171,21 @@ extension WidgetScreenshotTests {
         attachment.lifetime = .keepAlways
         add(attachment)
       }
-    }
-  }
-
-  @MainActor
-  private func captureQuickLogFaces(in app: XCUIApplication) {
-    for fixture: QuickLogFixture in [.idle, .running, .both, .two, .four] {
-      for mode in ["light", "dark"] {
+      let redactedCases = [
+        (widgetFaceArguments("running", mode: mode), "face", [HomeSize.large]),
+        (quickLogFaceArguments(.both, mode: mode), "quick-log", [.small, .medium]),
+      ]
+      for (arguments, source, sizes) in redactedCases {
         app.terminate()
         app.launchArguments =
           ["-qaJournal", UUID().uuidString, "-AppleLocale", "en_US", "-AppleLanguages", "(en)"]
-          + quickLogFaceArguments(fixture, mode: mode)
+          + arguments + ["-qaWidgetHomePrivacy", "YES"]
         app.launch()
-        for size in [HomeSize.small, .medium] {
+        for size in sizes {
           let face = element("widget-\(size.rawValue)", in: app)
           XCTAssertTrue(face.waitForExistence(timeout: Self.busyTimeout))
-          XCTAssertEqual(fixture.observedButtons(in: face), fixture.buttons(for: size))
           let attachment = XCTAttachment(screenshot: face.screenshot())
-          attachment.name = "widget-quick-log-\(size.rawValue)-\(fixture.rawValue)-\(mode)"
+          attachment.name = "widget-\(source)-\(size.rawValue)-redacted-\(mode)"
           attachment.lifetime = .keepAlways
           add(attachment)
         }
@@ -283,8 +282,8 @@ extension WidgetScreenshotTests {
     let timeline = app.tabBars.buttons["Timeline"]
     XCTAssertTrue(timeline.waitForExistence(timeout: 10))
     timeline.tap()
-    XCTAssertTrue(
-      element("syncSummary", in: app).waitForExistence(timeout: 10), "Expected Practice")
+    XCTAssertTrue(app.navigationBars["Timeline"].waitForExistence(timeout: 10))
+    XCTAssertFalse(app.buttons["offlineSync"].exists)
     XCUIDevice.shared.press(.home)
     try showHomeWidgetPage(widgetPage, on: springboard)
     let practice = section("Practice", on: springboard)

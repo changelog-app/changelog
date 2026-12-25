@@ -7,6 +7,7 @@ final class ShippedFlowsTests: XCTestCase {
     let tour = try QATour()
     if tour.appearance == "dark" {
       practiceWidgetFaces(tour)
+      redactedWidgetFaces(tour)
       customize(tour)
       sharedFlows(tour)
       pumpStopOunces(tour)
@@ -27,6 +28,7 @@ final class ShippedFlowsTests: XCTestCase {
     practiceWidgetFaces(tour)
     widgetDayLine(tour)
     quickLogWidget(tour)
+    redactedWidgetFaces(tour)
     settings(tour)
     sharedFlows(tour)
     tour.assertQuickLogReachable("quick-log-reach")
@@ -106,12 +108,14 @@ extension ShippedFlowsTests {
         "-syncPractice", "fake", "-qaNow", "2026-01-05T12:00", "-bottleVolumeUnit", "milliliters",
       ])
     let rows = tour.app.descendants(matching: .any).matching(identifier: "lastDiaper")
-    let partner = "by Partner. Synced."
-    let local = "by you. Synced."
+    let partner = "by Partner"
+    let local = "by you"
     tour.step("practice-today") {
       let diaper = rows.matching(NSPredicate(format: "label CONTAINS[c] %@", partner)).firstMatch
       try tour.require(diaper)
       try tour.reveal([diaper])
+      try tour.check(!diaper.label.contains("Synced"), "Healthy Today card exposes sync status")
+      try tour.check(!tour.element("offlineSync").exists, "Healthy Today shows an offline icon")
     }
     tour.step("practice-save") {
       try tour.press(tour.app.buttons["logDiaper"])
@@ -121,13 +125,17 @@ extension ShippedFlowsTests {
     }
     tour.step("practice-timeline") {
       try tour.press(tour.tab("Timeline"))
-      try tour.require(tour.element("syncSummary"))
+      try tour.check(!tour.element("offlineSync").exists, "Healthy Timeline shows an offline icon")
       for (title, metadata) in [
         ("Diaper, mixed", local), ("Bottle, 120 milliliters, formula", partner),
       ] {
         let row = tour.rows(title).matching(NSPredicate(format: "value CONTAINS[c] %@", metadata))
           .firstMatch
         try tour.require(row)
+        let value = row.value as? String ?? ""
+        try tour.check(
+          !value.contains("Synced") && !value.contains("Not synced yet"),
+          "Healthy Timeline row exposes sync status")
       }
     }
   }

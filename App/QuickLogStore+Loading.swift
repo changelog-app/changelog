@@ -161,6 +161,7 @@ extension QuickLogStore {
     live = nil
     syncState = nil
     verifiedForSync.removeAll()
+    recentSyncSaves.removeAll()
     catchUpFailed = false
   }
 
@@ -193,6 +194,7 @@ extension QuickLogStore {
     syncState = state
     catchUpFailed = state.catchUpFailed
     verifiedForSync.subtract(merged.map(\.id))
+    pruneSyncSaves(state)
     let previous = events
     guard previous != merged,
       await Self.publishMerge(
@@ -301,6 +303,7 @@ extension QuickLogStore {
         let state = try await session.synchronize(only: eligible)
         syncState = state
         verifiedForSync = verifiedForSync.filter { state.status(for: $0) != .synced }
+        pruneSyncSaves(state)
         catchUpFailed = state.catchUpFailed
         project(try await session.journal.loadWithNewerEntries())
       } catch {
