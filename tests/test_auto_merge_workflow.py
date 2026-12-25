@@ -696,7 +696,7 @@ class AdmissionTests(unittest.TestCase):
         idea, gates = {"number": 9, "state": "open", "labels": [{"name": "plan:posted"}]}, []
         def api(path, **kw):
             return idea if path == "issues/9" else self.api(path, **kw)
-        def gate(n, head, p, settled):
+        def gate(n, head, p, settled, core):
             gates.append(n)
             return "review_waiting"
         with patch.object(a, "api", api), patch.object(a, "review_gate", gate), \
@@ -731,7 +731,7 @@ class AdmissionTests(unittest.TestCase):
         url = f"https://github.com/{self.repo}/actions/runs/5/artifacts/6"
         def api(path, **kw):
             return idea if path == "issues/9" else self.api(path, **kw)
-        def gate(n, head, p, settled):
+        def gate(n, head, p, settled, core):
             gates.append(n)
             return None
         def write(path, method, body):
@@ -811,8 +811,8 @@ class AdmissionTests(unittest.TestCase):
             self.enterContext(patch.object(module, "datetime", fake))
         self.enterContext(patch.dict(os.environ, FACTORY_OWNER_LOGIN="maintainer"))
         p = self.p | {"body": body, "changed_files": len(files)}
-        def gate(head=self.head, settled=lambda: a.EPOCH, **change):
-            return REVIEW_GATE(7, head, p | change, settled)
+        def gate(head=self.head, settled=lambda: a.EPOCH, core=lambda: False, **change):
+            return REVIEW_GATE(7, head, p | change, settled, core)
         gate.add, gate.answer, gate.clock, gate.lost = add, answer, clock, False
         return gate, rows, posted
 
@@ -848,6 +848,58 @@ class AdmissionTests(unittest.TestCase):
         with patch.object(a, "changed_since", return_value=True):
             self.assertEqual(gate("e" * 40), "review_waiting")  # Changed after the clean verdict.
         self.assertEqual(len(posted), 4)
+
+    def test_second_review_after_a_must_fix_runs_before_the_iphone_tests_and_no_other_does(self):
+        # Owner request 2026-12-25: verdict two waited for green iPhone jobs, then its fix push repeated them.
+        early = {"settled": lambda: None, "core": lambda: True}
+        failed = "x\n\n<!-- factory-review-failed:v1:%s -->"
+        one, two, three = "1" * 40, "2" * 40, "3" * 40
+        def after(kind):
+            gate, rows, posted = self.sensitive_pr("App/BackupView.swift")
+            gate(one), gate.answer(self.verdict_text(one, kind))
+            posted.clear()
+            return gate, posted
+        for name, kind, changed, shots, core in (
+                ("clean before", "clean", True, [], True), ("only main merged", "must-fix", False, [], True),
+                ("mockups need the screenshots", "must-fix", True, [("m.png", "today-light")], True),
+                ("mockups unreadable", "must-fix", True, RuntimeError("HTTP 502"), True),
+                ("Linux not green", "must-fix", True, [], False)):
+            gate, posted = after(kind)
+            with self.subTest(name), patch.object(a, "changed_since", return_value=changed), \
+                    patch.object(a.review, "design_shots", return_value=shots,
+                                 side_effect=shots if isinstance(shots, Exception) else None), \
+                    patch.object(a.review, "ci_running", return_value=False):
+                self.assertEqual((gate(two, lambda: None, lambda: core), posted), ("review_waiting", []))
+        with patch.object(a, "changed_since", return_value=True):
+            gate, posted = after("must-fix")
+            self.assertEqual([gate(two, **early) for _ in range(2)], ["review_waiting"] * 2)
+            self.assertEqual([p[1]["inputs"]["head_sha"] for p in posted if p[0] == "dispatches"], [two])  # One open request.
+            gate.answer(failed % two)
+            self.assertEqual((gate(two, **early), len(posted)), ("review_waiting", 4))  # Its one retry, early too.
+            gate.answer(failed % two)
+            self.assertEqual((gate(two, **early), len(posted)), ("review_waiting", 4))  # The last review waits for green CI.
+            self.assertEqual((gate(two), posted[-1][1]["inputs"]["mode"]), ("review_waiting", "last"))
+            gate, posted = after("must-fix")
+            gate(two, **early), gate.answer(self.verdict_text(two, "must-fix"))
+            self.assertEqual((gate(two, **early), gate(three, **early), len(posted)), ("review_fix", "review_waiting", 2))
+            self.assertEqual((gate(three), posted[-1][1]["inputs"]["head_sha"]), ("review_waiting", three))  # Green: the third.
+            gate, posted = after("must-fix")
+            gate(two, **early), gate.answer(self.verdict_text(two, "clean"))
+            self.assertIsNone(gate(two, **early))
+            self.assertEqual((gate(three, **early), len(posted)), ("review_waiting", 2))  # A changed version: green CI first.
+
+    def test_second_review_needs_green_linux_and_nothing_red(self):
+        def run(name, conclusion, app=15368):
+            return {"name": name, "status": "completed" if conclusion else "in_progress", "conclusion": conclusion, "app": {"id": app}}
+        core, pending = run("ci-core", "success"), [{"name": "ci-ios", "state": "PENDING"}]
+        for runs, checks, passed in (
+                ([core], pending, True), ([core, run("ci-ios-test", None), run("ci-ios-screens", "cancelled")], pending, True),
+                ([run("ci-core", None)], pending, False), ([run("ci-core", "failure")], pending, False),
+                ([run("ci-core", "success", app=5)], pending, False), ([], pending, False),
+                ([core, run("ci-ios-test", "failure")], pending, False), ([core, run("ci-ios-timer", "timed_out")], pending, False),
+                ([core], [{"name": "ci-ios", "state": "FAILURE"}], False)):
+            with self.subTest(runs=runs), patch.object(a, "check_runs", return_value=runs):
+                self.assertIs(a.core_passed(self.head, checks), passed)
 
     def test_copilot_answer_without_a_push_goes_to_the_next_review(self):
         # #684: both must-fix items were about the description, which Copilot can't edit. It posted the evidence as a

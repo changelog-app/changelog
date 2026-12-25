@@ -291,6 +291,22 @@ case " $* " in *QuickLogDark.xcresult*) [ -z "$DARK_FAILS" ] || { red Dark; exit
         self.assertEqual(self.capture_args("screens", AREAS="Backup,Settings", WIDGETS="false"),
                          (common, ["appearance light", *areas, "appearance light"]))
 
+    def test_settings_run_on_the_test_shard_when_a_pull_request_runs_every_area_and_widgets(self):
+        # 2026-12-25: only the shard changes. Each listed test still runs once, light and dark; widgets stay last.
+        test, screens = shares("all", wide=True)
+        _, one = self.capture_args("test", AREAS=test)
+        _, two = self.capture_args("screens", AREAS=screens)
+        def only(args):
+            return [a.removeprefix("-only-testing:QuickLogUITests/") for a in args if a.startswith("-only-testing:QuickLogUITests/")]
+        settings = [t for dark in (False, True) for t in self.area_tests("Settings", dark)]
+        self.assertEqual(len(settings), 4)
+        skipped = {a.removeprefix("-skip-testing:QuickLogUITests/") for a in one if a.startswith("-skip-testing:")}
+        light = [t for t in self.area_tests("all", False) if t not in skipped]  # The test shard runs what it doesn't skip.
+        self.assertEqual(sorted([*light, *only(one), *(t for t in only(two) if "Widget" not in t)]),
+                         sorted([*self.area_tests("all", False), *self.area_tests("all", True)]))
+        self.assertLessEqual(set(settings), {*light, *only(one)})
+        self.assertEqual(only(two)[-1], "WidgetScreenshotTests/testSyntheticWidgets")
+
     def test_touched_ui_tests_run_first_in_their_own_pass(self):
         # Coordinator 2026-12-23: red UI rounds failed ~38 min into the shard. The test shard runs the touched tests it
         # owns right after the unit tests; dark ones and other areas' keep their place or stay skipped.
@@ -687,6 +703,14 @@ esac
             with self.subTest(missing=missing):
                 result, _ = self.export([n for n in mine + today + widgets if n != missing], **pr)
                 self.assertNotEqual(result.returncode, 0)
+        # Every area plus widgets: Settings moves to the test shard, and every light, dark and AX capture still ships.
+        test, screens = shares("all", wide=True)
+        everything = [n for n in self.shots if self.bundle(n) in ("-QuickLog", "-QuickLogDark")] + widgets
+        moved = {"FULL": "", "AREAS": test, "screens": {"AREAS": screens, "WIDGETS": "true"}}
+        result, exported = self.export(self.shots, **moved)
+        self.assertEqual((result.returncode, exported), (0, sorted(f"{name}.png" for name in everything)))
+        result, _ = self.export([n for n in self.shots if n != "settings-dark"], **moved)
+        self.assertNotEqual(result.returncode, 0)
         no_widgets = {**pr, "screens": {"AREAS": "Backup,Settings", "WIDGETS": "false"}}
         result, exported = self.export([*mine, *today], **no_widgets)
         self.assertEqual((result.returncode, exported), (0, sorted(f"{name}.png" for name in mine + today)))

@@ -70,7 +70,10 @@ lists, `AGENTS.md`) come from main, never the PR.
 Sensitive PRs (same decision; paths: `review.SENSITIVE` = sync, server, restore, consent, workflows, factory code): merge
 only with a clean verdict on the final version, at most three verdicts, no fail open. A clean merge of main or a
 docs-only push keeps the verdict; a hand-edited merge or one that drops a main change doesn't. Copilot's reply without a push counts as its fix: the next
-review judges it (#684: it can't always edit the description). Failed review (declined, malformed, none, >30 min) → same request once more, never
+review judges it (#684: it can't always edit the description). Reviews two and three wait for green CI. Exception (owner request 2026-12-25): after a
+first must-fix, the second runs before the iPhone tests on a changed, finished or ready version with green ci-core and
+no `design_shots`; PR shards wait for it within the limits above. A clean verdict still needs green CI and the delivery
+check. Failed review (declined, malformed, none, >30 min) → same request once more, never
 reworded. Second failure in a row, third verdict not clean, or a clean one that missed a sensitive file → one last review
 of the same head by `final_critic`: another family and vendor, so one model's refusal or repeated wrong must-fix (#631:
 three times) doesn't end a good PR. It gets every earlier must-fix, the author's replies and every sensitive file, and must

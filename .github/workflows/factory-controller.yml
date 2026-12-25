@@ -953,7 +953,7 @@ jobs:
               ask = review_fix(comments, repo, n, head, owner)
               if ask:
                   # One round: wait for this head's ci-core (bounded), then fold a red ci-core into the must-fix round.
-                  # Owner 2026-12-18 (Mac contention): never wait for the iOS shards; scripts/ci_paths.py holds them on
+                  # Owner 2026-12-18 (Mac contention): never wait for the iOS shards; scripts/ci_flow.py holds them on
                   # a must-fix head, so the fix push is the first Mac round.
                   verdict = max((stamp(c["created_at"]) for c in comments if c["user"]["id"] == 41898282
                                  and c["body"].startswith(f"Factory review (v1) ")), default=None)
