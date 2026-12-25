@@ -262,30 +262,9 @@ extension Journal {
     try prepareFile()
     if try Data(contentsOf: url).isEmpty { _ = try merge(lines) }
   }
+}
 
-  /// Never re-encode uploaded records: an opaque v2 event must round-trip byte for byte.
-  func pendingLines(only eligible: Set<UUID>?) throws -> [(id: UUID, line: String)] {
-    try prepareFile()
-    let history = try Self.replay(Data(contentsOf: url))
-    return try Self.pendingLines(in: history, excluding: confirmedIDs(), only: eligible)
-  }
-
-  static func pendingLines(
-    in history: Replay, excluding: Set<UUID>, only eligible: Set<UUID>?, author: UUID? = nil
-  ) throws -> [PendingLine] {
-    struct Authorship: Decodable { let by: UUID? }  // swiftlint:disable:this identifier_name
-    var skip = excluding
-    return try history.lines.compactMap { record in
-      guard let line = String(data: record.bytes, encoding: .utf8), let id = Self.remoteID(line)
-      else { throw JournalError.corrupted }
-      guard eligible?.contains(id) != false, skip.insert(id).inserted else { return nil }
-      if let author, (try? JSONDecoder().decode(Authorship.self, from: record.bytes).by) != author {
-        return nil
-      }
-      return (id, line)
-    }
-  }
-
+extension Journal {
   func syncSnapshot(failed: Set<UUID>, catchUpFailed: Bool) throws -> SyncStateSnapshot {
     let pending = try Set(pendingIDs())
     return try SyncStateSnapshot(
@@ -357,12 +336,15 @@ extension Journal {
       confirmedURL, with: Self.canonical(next.map { $0.uuidString.lowercased() }.sorted()))
   }
 
-  /// Journal IDs in file order, opaque lines included, minus confirmed.
+  /// Uploadable IDs in file order, opaque v2 lines included, minus confirmed.
   public func pendingIDs() throws -> [UUID] {
+    try pendingLines(only: nil).map(\.id)
+  }
+
+  func pendingLines(only eligible: Set<UUID>?) throws -> [PendingLine] {
     try prepareFile()
-    let history = try Self.replay(Data(contentsOf: url))
-    var skip = try confirmedIDs()
-    return history.lines.flatMap { Self.known($0).map(\.0) }.filter { skip.insert($0).inserted }
+    return try Self.pendingLines(
+      in: pendingHistory(scoped: false), excluding: confirmedIDs(), only: eligible)
   }
 
   private func confirmedIDs() throws -> Set<UUID> {

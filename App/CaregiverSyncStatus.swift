@@ -5,6 +5,7 @@ struct CaregiverLiveStatus: View {
   @Environment(PracticeLiveSync.self) private var live
   let flow: CaregiverFlow
   let member: CaregiverFlow.LiveMembership
+  let store: QuickLogStore
 
   var body: some View {
     if flow.liveMembership == member {
@@ -12,6 +13,7 @@ struct CaregiverLiveStatus: View {
       SettingsPage(title: "Sync status") {
         SettingsTray(title: "Shared log") {
           status.summaryRow(identifier: "caregiverSyncState")
+          NewerEntriesNotice(store: store)
           if let retry = status.retry {
             SharingStatusRow.SharingRetryButton(flow: flow, retry: retry)
           }
@@ -31,6 +33,7 @@ struct CaregiverLiveStatus: View {
         ? "Sharing ended. Entries stay on this iPhone." : "Sync status is unavailable."
       SettingsPage(title: "Sync status") {
         Text(text).accessibilityIdentifier("caregiverSyncStopped")
+        NewerEntriesNotice(store: store)
       }
       .onAppear { AccessibilityNotification.Announcement(text).post() }
     }

@@ -224,7 +224,7 @@ extension Journal {
     events: [CareEvent], hasPendingUploads: Bool
   ) {
     let state = try scopedState(scope)
-    let history = try Self.replay(verifiedJournalBytes())
+    let history = try pendingHistory(scoped: true)
     let pending = try Self.pendingLines(
       in: history, excluding: state.confirmed.union(state.conflicts),
       only: nil, author: author)
@@ -275,7 +275,7 @@ extension Journal {
     _ scope: SyncScope, state: ScopedSyncState, author: UUID, only: Set<UUID>?,
     history: Replay? = nil
   ) throws -> Candidates {
-    let history = try history ?? Self.replay(verifiedJournalBytes())
+    let history = try history ?? pendingHistory(scoped: true)
     if scope.practice {
       return try Candidates(
         lines: Self.pendingLines(

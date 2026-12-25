@@ -10,6 +10,7 @@
   ],
   "paths": [
     "App/BackupView.swift",
+    "App/BackupMessages.swift",
     "App/HuckleberryImportButton.swift",
     "App/HuckleberryImportSheet.swift",
     "App/SettingsView.swift",

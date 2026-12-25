@@ -305,13 +305,17 @@ extension Journal {
   }
 
   public func archivedEvents(logID: UUID) throws -> [CareEvent] {
+    let history = try archivedHistory(logID: logID)
+    guard history.skipped == 0 else { throw JournalError.unsupportedHistory }
+    return history.events
+  }
+
+  func archivedHistory(logID: UUID) throws -> Replay {
     try requireSharing()
     guard try existingSharingDirectory(), let bytes = try verifiedSidecar(archiveURL(logID)) else {
       throw CocoaError(.fileReadNoSuchFile)
     }
-    let history = try Self.replay(bytes)
-    guard history.skipped == 0 else { throw JournalError.unsupportedHistory }
-    return history.events
+    return try Self.replay(bytes)
   }
 
   private func archiveURL(_ id: UUID) -> URL {

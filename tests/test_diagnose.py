@@ -46,6 +46,9 @@ class DiagnoseTests(unittest.TestCase):
                        TEXT.replace("is missing", "is missing, ask @kivarsha")):
             self.assertFalse(d.valid(broken, HEAD), broken)
         self.assertTrue(d.valid(TEXT.replace("is missing", "is missing (`@MainActor`)"), HEAD))
+        for label in ("Fix (all in `QuickLogUITests/CareTimesEvidence.swift`):", "**Fix:**", "### Fix"):  # #631: deleted.
+            self.assertTrue(d.valid(TEXT.replace("\nFix:", f"\n{label}"), HEAD), label)
+        self.assertFalse(d.valid(TEXT.replace("\nFix:", "\nFixes:"), HEAD))
 
     def test_state_is_one_request_then_ready_failed_or_timed_out(self):
         now = datetime(2026, 12, 16, 6, 10, tzinfo=timezone.utc)
@@ -57,9 +60,29 @@ class DiagnoseTests(unittest.TestCase):
         self.assertEqual(d.state([ask, comment(TEXT, user={"id": 5})], now), "pending")
         self.assertEqual(d.state([ask, comment(f"x\n\n<!-- factory-diagnose-failed:v1:{HEAD} -->")], now), "failed")
         failed = [ask, comment(f"x\n\n<!-- factory-diagnose-failed:v1:{HEAD} -->")]
-        self.assertEqual([d.retriable(c) for c in ([], [ask, comment(TEXT)], failed, failed * 2)], [False, False, True, False])
+        with patch.object(d, "failures", return_value=[]):
+            self.assertEqual([d.again(c, REPO, HEAD) for c in ([], [ask, comment(TEXT)], failed, failed * 2, failed * 3)],
+                             [False, False, True, True, False])
         self.assertEqual(d.state([*failed, ask], now), "pending")  # The old failure doesn't answer the new request.
         self.assertEqual(d.diagnosis([ask, comment(TEXT)], HEAD), f"https://github.com/{REPO}/pull/7#issuecomment-9")
+
+    def test_another_failing_test_after_a_fix_that_worked_gets_its_own_diagnosis(self):
+        # #679: the fix for testSettingsLight worked, testPracticeLight failed next, and the PR stalled for good.
+        ask, told, new = comment(d.REQUEST.format(HEAD)), comment(TEXT), "b" * 40
+        def fast(test):
+            return [({"id": 1}, [{"message": "Process completed with exit code 1."},
+                                 {"message": f"Fast fail: QuickLogScreenshotTests.{test} failed all 2 attempts; this shard stopped."}])]
+        first, second, unnamed = fast("testSettingsLight"), fast("testPracticeLight"), [({"id": 1}, [{"message": "Build failed"}])]
+        for comments, head, before, now, due in (([ask, told], new, first, second, True),
+                                                 ([ask, told], new, first, first, False),
+                                                 ([ask, told], new, first, first + second, False),
+                                                 ([ask, told], HEAD, second, second, False),
+                                                 ([ask, told], new, first, unnamed, False),
+                                                 ([ask, told], new, unnamed, second, False),  # Might be the same one.
+                                                 ([ask, ask, ask, told], new, first, second, False)):
+            with self.subTest(asked=len(comments) - 1, head=head[0], before=before, now=now), \
+                    patch.object(d, "failures", side_effect=lambda _, sha: now if sha == new else before):
+                self.assertEqual(d.again(comments, REPO, head), due)
 
     def test_collect_binds_head_and_sends_errors_annotations_and_named_files(self):
         log = "\n".join([

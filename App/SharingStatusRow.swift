@@ -120,12 +120,13 @@ struct SharingAnnouncement: ViewModifier {
 struct SharingStatusRow: View {
   let flow: CaregiverFlow
   let status: SharingStatus
+  let store: QuickLogStore
 
   var body: some View {
     SettingsTray(title: "Sharing") {
       if status.showsProblem, let member = flow.liveMembership {
         NavigationLink {
-          CaregiverLiveStatus(flow: flow, member: member)
+          CaregiverLiveStatus(flow: flow, member: member, store: store)
         } label: {
           status.row { SettingsChevron() }
         }
@@ -137,6 +138,7 @@ struct SharingStatusRow: View {
       } else {
         status.summaryRow(identifier: "caregiverSharingStatus")
       }
+      NewerEntriesNotice(store: store)
       if let retry = status.retry {
         SharingRetryButton(flow: flow, retry: retry)
       }

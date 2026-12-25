@@ -4,13 +4,13 @@ import Foundation
 enum BackupStoreError: Error { case notReady }
 
 struct RestoredSnapshot: Sendable {
-  let events: [CareEvent]
+  let history: JournalRead
   let timeline: Timeline
   let summary: Summary
 
-  init(_ events: [CareEvent]) {
-    self.events = events
-    timeline = Timeline(events: events)
+  init(_ history: JournalRead) {
+    self.history = history
+    timeline = Timeline(events: history.events)
     summary = Summary(timeline: timeline)
   }
 }
@@ -141,38 +141,42 @@ extension QuickLogStore {
   static func restore(
     _ events: [CareEvent], journal: isolated Journal
   ) throws -> Int {
-    try requirePreparedJournal(journal)
+    try prepareForMerge(journal)
     return try journal.restore(events)
   }
 
   static func confirmImport(
     _ preview: HuckleberryPreview, journal: isolated Journal, publisher: SnapshotPublisher
   ) throws -> (Int, RestoredSnapshot?) {
-    try requirePreparedJournal(journal)
+    try prepareForMerge(journal)
     let count = try journal.confirmImport(preview)
     return snapshotAfterWrite(count, journal: journal, publisher: publisher)
   }
 
-  private static func requirePreparedJournal(_ journal: isolated Journal) throws {
-    try CareJournal.prepareForEdits(journal)
+  private static func prepareForMerge(_ journal: isolated Journal) throws {
+    guard journal === CareJournal.shared, try !journal.hasUpgradedGrowthStorage else { return }
+    guard try journal.skippedLineCount() == 0 else { throw JournalError.unsupportedHistory }
+    try journal.upgradeGrowthStorage()
   }
 
   static func snapshotAfterWrite(
     _ count: Int, journal: isolated Journal, publisher: SnapshotPublisher
   ) -> (Int, RestoredSnapshot?) {
     // A later reload failure must not turn a verified write into a failed write.
-    guard let snapshot = try? RestoredSnapshot(journal.load()) else { return (count, nil) }
+    guard let history = try? journal.loadWithNewerEntries() else { return (count, nil) }
+    let snapshot = RestoredSnapshot(history)
     publisher.publish(snapshot.summary)
-    if journal === CareJournal.shared { publisher.publishTimers(snapshot.events) }
+    if journal === CareJournal.shared { publisher.publishTimers(history.events) }
     return (count, snapshot)
   }
 
   static func snapshot(
     journal: isolated Journal, pending: [CareEvent], publisher: SnapshotPublisher?,
     pairedStops: [UUID: CareEvent] = [:]
-  ) throws -> [CareEvent] {
+  ) throws -> JournalRead {
     // One synchronized replay for the batch; publish only from this journal turn.
-    let events = try journal.load(recovering: pending.first)
+    let history = try journal.loadWithNewerEntries(recovering: pending.first)
+    let events = history.events
     for event in pending.dropFirst()
     where events.contains(where: { $0.id == event.id && $0 != event }) {
       throw JournalError.verificationFailed
@@ -186,20 +190,20 @@ extension QuickLogStore {
       publisher?.publish(events)
       if journal === CareJournal.shared { publisher?.publishTimers(events) }
     }
-    return events
+    return history
   }
 
   static func commitPastFeed(
     start: CareEvent, stop: CareEvent, recovering: Bool = false, journal: isolated Journal,
     publisher: SnapshotPublisher
   ) throws -> (CommitResult, RestoredSnapshot?) {
-    try requirePreparedJournal(journal)
+    try CareJournal.prepareForEdits(journal)
     if recovering {
-      let events = try journal.load(recovering: start)
-      if try pastFeedPresent(start: start, stop: stop, in: events) {
-        let snapshot = RestoredSnapshot(events)
+      let history = try journal.loadWithNewerEntries(recovering: start)
+      if try pastFeedPresent(start: start, stop: stop, in: history.events) {
+        let snapshot = RestoredSnapshot(history)
         publisher.publish(snapshot.summary)
-        if journal === CareJournal.shared { publisher.publishTimers(events) }
+        if journal === CareJournal.shared { publisher.publishTimers(history.events) }
         return (.saved, snapshot)
       }
     }
@@ -318,9 +322,10 @@ extension QuickLogStore {
   static func recover(
     _ event: CareEvent, after anchor: UUID?, expecting value: Entry?,
     journal: isolated Journal, publisher: SnapshotPublisher
-  ) async throws -> ([CareEvent], CommitResult?) {
-    let events = try CareLog.load(journal: journal, recovering: event, publisher: publisher)
-    if events.contains(event) { return (events, nil) }
+  ) async throws -> (JournalRead, CommitResult?) {
+    let history = try snapshot(journal: journal, pending: [event], publisher: publisher)
+    let events = history.events
+    if events.contains(event) { return (history, nil) }
     let next = anchor.flatMap { id in events.lastIndex { $0.id == id } }.map { $0 + 1 } ?? 0
     let amountOwner: UUID?
     if case .pumpAmount(let target, _) = event.kind {
@@ -335,19 +340,19 @@ extension QuickLogStore {
     if events[next...].contains(where: {
       overtakes($0.kind, pending: event.kind, amountOwner: amountOwner)
     }) {
-      if case .correction = event.kind { return (events, .invalidEntry(.entryChanged)) }
+      if case .correction = event.kind { return (history, .invalidEntry(.entryChanged)) }
       switch event.kind {
       case .nursingStop(let id), .pumpStop(let id):
         if let session = Timeline(events: events).session(id), let end = session.end {
-          return (events, .alreadyStopped(by: session.endedBy, at: end))
+          return (history, .alreadyStopped(by: session.endedBy, at: end))
         }
       default: break
       }
-      return (events, .feedChanged)
+      return (history, .feedChanged)
     }
     // Keep stale checks and append on the journal actor, including Shortcut writes.
     return (
-      events,
+      history,
       await CareLog.commit(event, expecting: value, journal: journal, publisher: publisher)
     )
   }

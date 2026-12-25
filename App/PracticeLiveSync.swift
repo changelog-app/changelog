@@ -293,12 +293,13 @@ extension PracticeLiveSync {
         sharingHistory.passFailure = report.lastErrorCode.flatMap(SyncFailure.init(rawValue:))
       }
       let state = try await session.snapshot()
-      let events = try await session.liveEvents()
+      let history = try await session.liveHistory()
+      let events = history.events
       guard current(session), let membership else { return nil }
       if !membership.practice {
         let changed = entries != events || diagnostics == nil
         entries = events
-        await store?.applyLive(events, state: state)
+        await store?.applyLive(history, state: state)
         guard current(session), entries == events else { return nil }
         if changed { reconcileTimers(timerEvents(events, state: state), membership, nil) }
       } else {

@@ -31,6 +31,7 @@ struct HuckleberryImportSheet: View {
     case preview(HuckleberryPreview)
     case writing
     case result(String)
+    case blocked(BackupRefusal.Notice)
   }
   @State private var page: Page = .reading
 
@@ -49,10 +50,11 @@ struct HuckleberryImportSheet: View {
         case .writing: ProgressView("Importing entries…")
         case .result(let text):
           Text(text).font(.body.weight(.medium)).accessibilityIdentifier("backupResult")
+        case .blocked(let notice): BackupRefusalNotice(notice: notice)
         }
       }
       .toolbar {
-        if case .result = page {
+        if isFinished {
           ToolbarItem(placement: .confirmationAction) {
             Button("Done") { dismiss() }.accessibilityIdentifier("backupDone")
           }
@@ -76,6 +78,13 @@ struct HuckleberryImportSheet: View {
     return false
   }
 
+  private var isFinished: Bool {
+    switch page {
+    case .result, .blocked: true
+    default: false
+    }
+  }
+
   private func load() async {
     guard case .reading = page else { return }
     let file: HuckleberryFile
@@ -92,7 +101,7 @@ struct HuckleberryImportSheet: View {
       page = .preview(preview)
       announce("Import preview. \(Self.entries(preview.count)) to import.")
     } catch {
-      if !Task.isCancelled { finish(Self.journalError(error)) }
+      await finishJournalError(error)
     }
   }
 
@@ -108,7 +117,7 @@ struct HuckleberryImportSheet: View {
         if store.phase == .unavailable { result += " Reopen the journal to see your entries." }
         finish(result)
       } catch {
-        finish(Self.journalError(error))
+        await finishJournalError(error)
       }
     }
   }
@@ -124,6 +133,17 @@ struct HuckleberryImportSheet: View {
       "Line \(line) couldn’t be read. Nothing was imported."
     case HuckleberryError.tooLarge: "This export is too large. Choose a smaller Huckleberry export."
     default: "Couldn’t read the file. Check that you can open it in Files."
+    }
+  }
+
+  private func finishJournalError(_ error: any Error) async {
+    if case JournalError.unsupportedHistory = error {
+      let notice = await BackupRefusal.huckleberry(store.sharingSourceJournal).notice()
+      guard !Task.isCancelled else { return }
+      page = .blocked(notice)
+      announce(notice.message)
+    } else if !Task.isCancelled {
+      finish(Self.journalError(error))
     }
   }
 

@@ -53,6 +53,24 @@ struct JournalImportTests {
     }
   }
 
+  @Test func newerHistoryBlocksBothPreviewAndConfirmationWithoutWriting() async throws {
+    try await withJournalFile { url in
+      let journal = Journal(url: url)
+      let input = file([nursing(0, 3)])
+      let preview = try await journal.previewImport(input)
+      try await journal.prepareFile()
+      let bytes = Data("{\"v\":3,\"id\":\"\(UUID())\"}\n".utf8)
+      try bytes.write(to: url)
+      await #expect(throws: JournalError.unsupportedHistory) {
+        try await journal.previewImport(input)
+      }
+      await #expect(throws: JournalError.unsupportedHistory) {
+        try await journal.confirmImport(preview)
+      }
+      #expect(try Data(contentsOf: url) == bytes)
+    }
+  }
+
   @Test func overlappingPreviewsRecheckSharedEntries() async throws {
     try await withJournalFile { url in
       let journal = Journal(url: url)

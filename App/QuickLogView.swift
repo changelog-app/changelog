@@ -33,7 +33,7 @@ struct QuickLogView: View {
     }
     .id(store.eraseGeneration)
     .navigationDestination(isPresented: $showCaregivers) {
-      if let flow = account.caregiverFlow { CaregiversScreen(flow: flow) }
+      if let flow = account.caregiverFlow { CaregiversScreen(flow: flow, store: store) }
     }
     .onChange(of: LogDrawerSettings.running(in: store.summary), initial: true) { _, running in
       drawerSettings.track(running)

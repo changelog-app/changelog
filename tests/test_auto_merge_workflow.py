@@ -839,6 +839,31 @@ class AdmissionTests(unittest.TestCase):
             self.assertEqual(gate("e" * 40), "review_waiting")  # Changed after the clean verdict.
         self.assertEqual(len(posted), 4)
 
+    def test_copilot_answer_without_a_push_goes_to_the_next_review(self):
+        # #684: both must-fix items were about the description, which Copilot can't edit. It posted the evidence as a
+        # reply and pushed nothing, so the PR waited for a new version that never came.
+        gate, rows, posted = self.sensitive_pr("App/BackupView.swift")
+        bot = {"id": 198982749, "type": "Bot", "login": "Copilot"}
+        def ask():
+            gate.add(f"@copilot Fix: https://github.com/{self.repo}/pull/7#issuecomment-{rows[-2]['id']}\n\n"
+                     f"<!-- factory-review-fix:v1:{self.head} -->", {"login": "maintainer", "id": 1})
+        gate(user=bot), gate.answer(self.verdict_text(self.head, "must-fix"))
+        self.assertEqual(gate(user=bot), "review_fix")
+        ask()
+        self.assertEqual(gate(user=bot), "review_fix")  # Its session may still push.
+        gate.add("Not mine.", {"login": "x", "id": 5})
+        self.assertEqual(gate(user=bot), "review_fix")
+        gate.add("The built app asks: \u201cScan the invite code\u201d.", bot)
+        self.assertEqual(gate(), "review_fix")  # A local author pushes.
+        self.assertEqual((gate(self.head, lambda: None, user=bot), len(posted)), ("review_waiting", 3))  # Green CI first.
+        self.assertEqual((gate(user=bot), posted[-1][1]["inputs"]["head_sha"]), ("review_waiting", self.head))
+        gate.answer(self.verdict_text(self.head, "must-fix"))
+        self.assertEqual(gate(user=bot), "review_fix")  # The old reply doesn't answer the new verdict.
+        ask(), gate.add("Same evidence.", bot)
+        self.assertEqual(gate(user=bot), "review_waiting")
+        gate.answer(self.verdict_text(self.head, "must-fix"))
+        self.assertEqual((gate(user=bot), posted[-1][1]["inputs"]["mode"]), ("review_waiting", "last"))
+
     def test_after_three_verdicts_one_last_review_decides_and_a_push_never_lifts_a_hold(self):
         for outcome, result in (("clean", None), ("must-fix", "review_hold"), ("pushed", "review_hold"),
                                 ("silent", "review_waiting")):

@@ -235,7 +235,8 @@ the mockup shows a chart or tray). Synthetic values (times, counts, dates),
 status bar, fonts and small spacing differences are never must-fix. When
 screenshots are unavailable, check that the code captures each mapped name.
 Check each plan acceptance criterion and each evidence requirement (tests,
-screenshots, states, modes, screens) against the diff and description, one
+screenshots, states, modes, screens) against the diff and description (an
+author's reply above counts as part of the description), one
 by one. Evidence the code cannot produce is invalid: for example a dark-mode
 screenshot taken without setting dark mode, a crop that misses required
 content, or a screen the plan names that is never shown.
