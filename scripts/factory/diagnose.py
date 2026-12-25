@@ -2,8 +2,8 @@
 
 At a PR's second red CI round, `stop` dispatches factory-diagnose once. Its read-only agent posts
 `Factory diagnosis (v1) <head>`: root cause plus concrete fix, or what evidence it lacked. Repair links it in one owner
-`@copilot` round. A failed diagnosis or none within WAIT is asked once more; a third red round or a second failure
-stalls the PR.
+`@copilot` round. A failed diagnosis or none within WAIT is asked once more, and a different failing test after a fix gets
+its own, MAX in all; the same failure again or a second failed diagnosis stalls the PR.
 """
 
 from datetime import datetime, timedelta, timezone
@@ -23,6 +23,7 @@ REQUEST = "<!-- factory-diagnose-requested:v1:{} -->"
 REQUESTED = re.compile(r"<!-- factory-diagnose-requested:v1:([a-f0-9]{40}) -->")
 FAILED = re.compile(r"<!-- factory-diagnose-failed:v1:[a-f0-9]{40} -->\Z")
 SHA = re.compile(r"[a-f0-9]{40}")
+MAX, TEST = 3, re.compile(r"\btest[A-Z0-9]\w*")
 CI_APP, REQUIRED = 15368, ("ci-core", "ci-ios")
 # The required ci-ios gate mirrors two macOS shards; failures and logs live in the shards (coordinator 2026-12-16).
 # #598: a real optional ci-ios-timer red is a red round (guardrail_report), so its second round is diagnosed too.
@@ -57,10 +58,18 @@ def requested(comments):
     return REQUESTED.fullmatch(c["body"])[1], timestamp(c["created_at"])
 
 
-def retriable(comments):
-    """One retry after a failed diagnosis (coordinator 2026-12-24). All four failures of 12-22 to 12-24 were `malformed or
-    no named fix` and stalled #585, #631, #679 and #684 for hours."""
-    return len(asks(comments)) == 1 and state(comments) == "failed"
+def again(comments, repo, head):
+    """Ask for one more diagnosis. A failed one gets one retry (coordinator 2026-12-24): all four failures of 12-22 to
+    12-24 were `malformed or no named fix` and stalled #585, #631, #679 and #684 for hours. A fix that worked gets the next
+    one when another test is red on the new head (#679: `testSettingsLight`, then `testPracticeLight`)."""
+    made, phase = len(asks(comments)), state(comments)
+    if phase != "ready" or made >= MAX or requested(comments)[0] == head:
+        return phase == "failed" and made == 1
+    def red(sha):
+        return {test for _, notes in failures(repo, sha) for n in notes for test in TEST.findall(str(n.get("message") or ""))}
+    # Every version compared must name its failed tests: without a name, the same failure would look like a new one.
+    now, before = red(head), [red(REQUESTED.fullmatch(comments[i]["body"])[1]) for i in asks(comments)]
+    return bool(now) and all(before) and not any(now & tests for tests in before)
 
 
 def diagnosis(comments, head):
