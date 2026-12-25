@@ -42,7 +42,8 @@ flowchart LR
     Journal <-->|After Create or Join: finished entries| Cloud[Supabase: Postgres RLS, Realtime, Auth, Edge Functions]
     Cloud -. silent push .-> APNs[APNs]
     APNs -. best-effort wake .-> Other[Other devices: catch-up and widget snapshot]
-    Save -->|Verified timer start| LocalTimer[Local Live Activity]
+    Save -->|Verified timer start when enabled| LocalTimer[Local Live Activity]
+    LocalTimer -->|Private session ID, Stop or Switch side| Save
     APNs -. widget reload .-> Widget
     Widget <-->|Widget key; times only| Cloud
 ```
@@ -309,6 +310,13 @@ Its nursing steps cover start, relaunch with elapsed time,
 and stop after a verified save.
 Neither test proves SpringBoard presentation or delivery to another phone.
 
+`FeedTimers` serializes setting changes and journal reconciliation. Turning Live
+Activity off dismisses both kinds without changing the journal. Live Activity
+intents run in the app, restore the shared-log membership, check the open session,
+then use the same save and retry path as Today and upload like other background saves.
+The extension reads only the kind cache and activity state. The DEBUG simulator
+gallery renders the same faces for the `LiveActivity` screenshot set.
+
 On timer PRs, the path-gated `ci-ios-timer` job runs `bash scripts/capture-feed-timer.sh`.
 It is not a required check. A real red (it ran, test failed; #598) still gets the repair round, a diagnosis on its
 second round, and holds critic PRs from the queue; unacquired never does (#588). Its test call goes through
@@ -316,17 +324,17 @@ second round, and holds critic PRs from the queue; unacquired never does (#588).
 entitlements. In CI it uses the image’s existing iPhone 17 simulator (iOS 27 or newer) to skip
 a fresh simulator’s migration; locally it creates a signed-out one and deletes it on exit.
 `idb` installs in the background while the app builds.
-`FeedTimerTour` starts synthetic nursing with **No side** and waits for ActivityKit to report
-the session active before going Home. It reads “Feeding” and the advancing elapsed time
-from the expanded Island’s pixels; SpringBoard need not expose the widget’s identifier.
+`FeedTimerTour` starts synthetic sessions and waits for ActivityKit before going Home.
+Check “Nursing” and “Pumping” and minute rollover with the app suspended. The script launches the app with
+`simctl` when the tour asks (file handshake in the shots folder); the tour attaches. An app testmanagerd launches
+keeps its “Developer testing” assertion until the test ends and never suspends (#598).
 The host uses Agent QA’s `idb` lock button to lock and wake the same phone without unlocking it.
 SpringBoard exposes no accessibility tree for the Lock Screen card, so the host reads it like the Island:
-Vision OCR (`scripts/ocr-lines.swift`, built for and run inside the simulator: host Vision fails on CI) must find “Feeding” and an elapsed time that advances between two
-screenshots. On the first activity the Lock Screen asks to allow Live Activities; the script taps Allow.
+Vision OCR (`scripts/ocr-lines.swift`, built for and run inside the simulator: host Vision fails on CI).
+On the first activity the Lock Screen asks to allow Live Activities; the script taps Allow.
 
-Before closing [#288](https://github.com/changelog-app/changelog/issues/288), inspect all four
-PNGs in the `feed-timer-surfaces` artifact for the reviewed build:
-`{light,dark}-live-island.png` and `{light,dark}-live-lock-screen.png`.
+Before merging [#568](https://github.com/changelog-app/changelog/issues/568), inspect both
+kinds in light and dark in the reviewed build's `feed-timer-surfaces` artifact.
 Verify the expanded Island and the lit Lock Screen show the timer, without caregiver names,
 notes, amounts or nursing side. Reject previews, Notification Center, blank or redacted images.
 Keep the run link, commit, simulator model and runtime. Missing images stay pending on #288;

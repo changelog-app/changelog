@@ -690,6 +690,15 @@ Live Activity payloads (`timestamp` = server now, seconds):
   Dynamic Island. If the cache is missing, show elapsed time without guessing
   the kind or caregiver ([recorded choice B](https://github.com/changelog-app/changelog/issues/288#issuecomment-7751060774)).
 - Info.plist: `NSSupportsLiveActivities = YES`.
+- `liveActivityEnabled` defaults to true per phone. System authorization still
+  applies. Off ends all timer activities and drops pending starts, never stops
+  the sessions. On skips already-open sessions until they close, including one a
+  merge continues as a new entry (§3.3). The switch is local: nothing to upload or clear.
+- Stop and Switch side run in the app against the displayed private session ID, in a
+  shared log too. The save carries this caregiver and uploads like a Shortcut save.
+  Nursing without a side to switch opens Today instead. Stop during an unfinished erase also
+  ends its card: publishing is paused then. Show no
+  actions until the cache confirms kind. Never send switch feedback to APNs.
 - Local start (this phone taps Start, nursing or pumping): app starts the
   activity in the foreground with no push token (`pushType: nil`). A verified local
   undo that reopens the session starts a new activity. Relevance: nursing 100, pumping 50.

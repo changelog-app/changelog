@@ -19,7 +19,7 @@ Round 1 shows the former Display tray. [Bands](flat-addendum.md#decisions) super
 Put one “Live Activity” switch per device after Time shortcuts in Customize, before Units.
 Use the flat `SettingsRow`, `platter.filled.top.iphone` and `PebbleSwitchStyle` (Settings §§4–5).
 Keep the switch on for new and existing installs. Respect the system Live Activities setting.
-Off dismisses every running timer activity and prevents new ones, including remote starts.
+Off dismisses every running timer activity and prevents new ones. Timers stay on the phone that started them.
 It never stops a feed or pump. On allows the next start. Follow iPhone appearance.
 
 ## B. Lock Screen
@@ -40,12 +40,15 @@ Keep care values `.privacySensitive()`. No new activity payload or snapshot fiel
 ## C. Time and Island
 
 Show elapsed time in whole minutes: “under 1min”, “14min”, “2h” or “2h 30min”.
+For live system ticks, [choice A](https://github.com/changelog-app/changelog/issues/568#issuecomment-7968431728)
+allows the built-in short form: “0m”, “14m”, “2h” or “2h 30m”.
 Use the system time source, without waking the app to tick. Freeze at the recorded end.
 Verify minute rollover with the app suspended. Today and Timeline keep their own timer format.
 
 Expanded Island uses the same actions and hierarchy below the sensor area. Use dark Pebble ink on system black in either appearance.
 Compact: glyph leading, elapsed trailing. Minimal: glyph with spoken elapsed. Unknown: elapsed only in every presentation.
-iOS picks placement when both run. Never combine sessions or transfer an action to the other timer.
+Both running: the Island shows Nursing (relevance 100 over Pumping's 50); the Lock Screen shows both cards.
+Never combine sessions or transfer an action to the other timer.
 Tap the background for Today. Expand for buttons.
 
 ## D. Actions

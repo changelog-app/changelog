@@ -295,12 +295,9 @@ extension WidgetScreenshotTests {
       section("No entries yet.", on: springboard), "empty practice widget",
       on: springboard, family: "large")
     XCTAssertFalse(springboard.descendants(matching: .any)["widgetDayLine"].exists)
-    let rows = [
-      "Nursing", "Last feed", "Diaper", "Next feed estimate", "Last 12 hours", "by bottle",
-    ]
-    for row in rows {
-      XCTAssertFalse(section(row, on: springboard).exists, row)
-    }
+    try checkRowsAbsent(
+      ["Nursing", "Last feed", "Diaper", "Next feed estimate", "Last 12 hours", "by bottle"],
+      on: springboard)
   }
 
   /// A tap while iOS is still animating the app open is lost.

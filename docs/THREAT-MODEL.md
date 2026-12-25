@@ -206,6 +206,11 @@ proof of enforcement.
   Screen or Dynamic Island of the device that runs the timer may see elapsed time
   and the kind from the local timer cache. Later builds upload no Live Activity tokens;
   builds through 2489 still do, and nothing is sent to them.
+- Anyone holding the locked phone after first unlock can stop a displayed private
+  timer or switch nursing sides, in a shared log too. The app checks the open session
+  ID before saving. A timer this phone's journal didn't start requires opening the
+  app. No side or receipt details appear on the locked surface. Turning off Live
+  Activity dismisses this phone's timers. It sends nothing to the server.
 - `widget-summary` accepts a device secret instead of a user JWT. A copied
   key can read the last feed, last diaper, nursing start and last change
   times for one active membership. It cannot read or write journal entries.
