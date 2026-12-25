@@ -10,6 +10,7 @@ struct BackupContent: View {
 
   let store: QuickLogStore
   let start: Start
+  @Binding var isWorking: Bool
   @Environment(\.dismiss) private var dismiss
   @Environment(\.pebblePalette) private var palette
   @Environment(\.scenePhase) private var scenePhase
@@ -26,24 +27,10 @@ struct BackupContent: View {
       }
     }
   }
-  private enum Operation: String {
-    case readJournal = "Reading journal…"
-    case prepareShare = "Preparing file…"
-    case readFile = "Reading backup…"
-    case restore = "Restoring backup…"
-
-    var failure: String {
-      switch self {
-      case .readJournal: "Couldn’t read your journal to make a backup."
-      case .prepareShare: "Couldn’t create the backup file. Check the free space on your iPhone."
-      case .readFile: "Couldn’t read the file. Check that you can open it in Files."
-      case .restore: "Couldn’t save the backup to this iPhone. Your journal hasn’t changed."
-      }
-    }
-  }
   @State private var page: Preview?
-  @State private var busy: Operation?
+  @State private var busy: BackupOperation?
   @State private var message: String?
+  @State private var blocked: BackupRefusal.Notice?
   @State private var importing = false
   @State private var share: BackupExport?
   @State private var archives: [UUID] = []
@@ -51,9 +38,10 @@ struct BackupContent: View {
   @State private var didStart = false
   @State private var didShare = false
 
-  init(store: QuickLogStore, start: Start) {
+  init(store: QuickLogStore, start: Start, isWorking: Binding<Bool>) {
     self.store = store
     self.start = start
+    _isWorking = isWorking
   }
 
   var body: some View {
@@ -61,36 +49,47 @@ struct BackupContent: View {
     SettingsPage(title: title, spacing: Pebble.Size.SettingsGroup.sectionGap) {
       if let busy {
         ProgressView(busy.rawValue)
+          .accessibilityIdentifier("backupProgress")
+        #if DEBUG && targetEnvironment(simulator)
+          if QAHooks.enabled, UserDefaults.standard.bool(forKey: "qaSlowBackup") {
+            Button("Request Open Today") {
+              NotificationCenter.default.post(
+                name: OpenTodayForTimerIntent.notification, object: nil)
+            }
+            .accessibilityIdentifier("qaBackupOpenToday")
+          }
+        #endif
       } else if let page {
         content(page)
+      } else if let blocked {
+        BackupRefusalNotice(notice: blocked)
+        if !archives.isEmpty { restartAction }
       } else if !didShare {
         restartAction
       }
       result
     }
-    .navigationBarBackButtonHidden(busy != nil)
+    .navigationBarBackButtonHidden(busy != nil || page != nil || didShare)
     .toolbar {
-      if page != nil {
+      if busy == nil && page != nil {
         ToolbarItem(placement: .topBarTrailing) {
           Button("Cancel") { dismiss() }
             .accessibilityIdentifier("backupCancel")
-            .disabled(busy != nil)
         }
-      } else if didShare {
+      } else if busy == nil && didShare {
         ToolbarItem(placement: .confirmationAction) {
           Button("Done") { dismiss() }
             .accessibilityIdentifier("backupDone")
         }
       }
     }
-    .interactiveDismissDisabled(busy != nil)
     .fileImporter(isPresented: $importing, allowedContentTypes: [.json]) { result in
       switch result {
       case .success(let url):
         run(.readFile) { try await showRestore(BackupFiles.shared.read(url)) }
       case .failure(let error):
         if (error as? CocoaError)?.code != .userCancelled {
-          report(Self.message(for: error, during: .readFile))
+          report(BackupOperation.readFile.message(for: error))
         }
       }
     }
@@ -102,8 +101,10 @@ struct BackupContent: View {
       didStart = true
       switch start {
       case .export:
-        await loadArchives()
-        if archives.isEmpty && message == nil { readJournal() }
+        run(.readJournal, refusal: .export(store.sharingSourceJournal)) {
+          await loadArchives()
+          if archives.isEmpty && message == nil { try await showJournalPreview() }
+        }
       case .restore: chooseFile()
       }
     }
@@ -191,11 +192,15 @@ struct BackupContent: View {
 
 extension BackupContent {
   private func readJournal() {
-    run(.readJournal) {
-      let backup = try await store.backup(
-        volumeUnit: preferences.volumeUnit, growthUnits: preferences.growthUnits)
-      page = .export(await BackupFiles.shared.preview(backup))
+    run(.readJournal, refusal: .export(store.sharingSourceJournal)) {
+      try await showJournalPreview()
     }
+  }
+
+  private func showJournalPreview() async throws {
+    let backup = try await store.backup(
+      volumeUnit: preferences.volumeUnit, growthUnits: preferences.growthUnits)
+    page = .export(await BackupFiles.shared.preview(backup))
   }
 
   private func chooseFile() {
@@ -221,7 +226,7 @@ extension BackupContent {
 
   private func apply(_ backup: Backup) {
     guard !store.syncEnabled else { return }
-    run(.restore) {
+    run(.restore, refusal: .restore(store.sharingSourceJournal)) {
       let changedUnits = unitsWillChange(backup)
       let count = try await store.restore(backup)
       page = nil
@@ -237,16 +242,33 @@ extension BackupContent {
     }
   }
 
-  private func run(_ operation: Operation, work: @escaping @MainActor () async throws -> Void) {
+  private func run(
+    _ operation: BackupOperation, refusal: BackupRefusal? = nil,
+    work: @escaping @MainActor () async throws -> Void
+  ) {
     guard busy == nil else { return }
     busy = operation
+    isWorking = true
     message = nil
+    blocked = nil
     Task {
-      defer { busy = nil }
+      defer {
+        busy = nil
+        isWorking = false
+      }
       do {
+        #if DEBUG && targetEnvironment(simulator)
+          if QAHooks.enabled, UserDefaults.standard.bool(forKey: "qaSlowBackup") {
+            try await Task.sleep(for: .seconds(12))
+          }
+        #endif
         try await work()
+      } catch JournalError.unsupportedHistory where refusal != nil {
+        page = nil
+        blocked = await refusal?.notice()
+        if let blocked { AccessibilityNotification.Announcement(blocked.message).post() }
       } catch {
-        report(Self.message(for: error, during: operation))
+        report(operation.message(for: error))
       }
     }
   }
@@ -254,27 +276,6 @@ extension BackupContent {
   private func report(_ text: String) {
     message = text
     AccessibilityNotification.Announcement(text).post()
-  }
-}
-
-extension BackupContent {
-  private static func message(for error: any Error, during operation: Operation) -> String {
-    switch error {
-    case BackupError.unsupportedVersion: "This backup needs a newer version of Changelog."
-    case BackupError.invalidFile where operation == .readFile: "This file isn’t a Changelog backup."
-    case JournalError.unsupportedHistory:
-      "Your journal contains events this version of Changelog can’t back up or restore."
-    case JournalError.restoreConflict: "This backup conflicts with your journal. Nothing changed."
-    case JournalError.lineTooLong:
-      "An event in this backup is too large to restore. Nothing changed."
-    case JournalError.corrupted:
-      "Changelog couldn’t read the journal on this iPhone. Nothing changed."
-    case JournalError.verificationFailed:
-      "Changelog couldn’t verify the restored copy. Your original journal hasn’t changed."
-    case BackupStoreError.notReady:
-      "Return to Today and resolve any unsaved entries, then try again."
-    default: operation.failure
-    }
   }
 }
 
@@ -297,7 +298,7 @@ extension BackupContent {
         let title: LocalizedStringKey =
           archives.count == 1 ? "Export archived entries" : "Export archived entries (\(index + 1))"
         SettingsAction(title, symbol: "archivebox") {
-          run(.readJournal) {
+          run(.readJournal, refusal: .archive(archiveJournal, id)) {
             let events = try await archiveJournal.archivedEvents(logID: id)
             page = .export(
               BackupPreview(
@@ -319,10 +320,14 @@ extension BackupContent {
         finishShare(.failed)
         return
       }
+      if QAHooks.enabled, UserDefaults.standard.bool(forKey: "qaCompleteBackupShare") {
+        await BackupFiles.shared.remove(export)
+        finishShare(.shared)
+        return
+      }
     #endif
     share = export
   }
-
   private func finishShare(_ outcome: BackupShareOutcome) {
     share = nil
     switch outcome {
@@ -337,41 +342,25 @@ extension BackupContent {
   }
 }
 
-private enum BackupShareOutcome: Sendable {
-  case shared, cancelled, failed
-}
+struct BackupRefusalNotice: View {
+  let notice: BackupRefusal.Notice
+  @Environment(\.pebblePalette) private var palette
 
-private struct BackupShareSheet: UIViewControllerRepresentable {
-  let export: BackupExport
-  let finished: @MainActor @Sendable (BackupShareOutcome) -> Void
-
-  func makeUIViewController(context: Context) -> UIActivityViewController {
-    let controller = UIActivityViewController(
-      activityItems: [export.url], applicationActivities: nil)
-    let export = export
-    let finished = finished
-    controller.completionWithItemsHandler = { @Sendable _, completed, _, error in
-      let outcome: BackupShareOutcome
-      if error != nil {
-        outcome = .failed
-      } else {
-        outcome = completed ? .shared : .cancelled
-      }
-      Task { @MainActor in
-        await BackupFiles.shared.remove(export)
-        finished(outcome)
-      }
+  var body: some View {
+    VStack(alignment: .leading, spacing: 16) {
+      Text(notice.headline)
+        .font(Pebble.TypeStyle.cardTitle)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .padding(.vertical, 12)
+        .background { palette.surfaceRecessed.padding(.horizontal, -Pebble.Spacing.readingInset) }
+      Text(notice.update)
+      Text(notice.outcome)
     }
-    return controller
-  }
-
-  func updateUIViewController(_ controller: UIActivityViewController, context: Context) {}
-
-  func makeCoordinator() -> BackupExport { export }
-
-  static func dismantleUIViewController(
-    _ controller: UIActivityViewController, coordinator: BackupExport
-  ) {
-    Task { await BackupFiles.shared.remove(coordinator) }
+    .padding(.horizontal, Pebble.Spacing.readingInset - Pebble.Spacing.screenMargin)
+    .padding(.top, -Pebble.Spacing.screenMargin)
+    .accessibilityElement(children: .ignore)
+    .accessibilityLabel(notice.message)
+    .accessibilityAddTraits(.isStaticText)
+    .accessibilityIdentifier("backupResult")
   }
 }

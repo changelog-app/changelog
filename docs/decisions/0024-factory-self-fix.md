@@ -37,6 +37,7 @@ also found and fixed by hand.
 
 ## Consequences
 Shared harness failures and report-script crashes reach a fix without a person.
-Scripts that swallow exceptions (`retro`, "Factory report unavailable") leave no
-traceback, so they never qualify. Widening the script list or adding signatures
+`retro` prints its traceback without the message, so its code bugs qualify
+(2026-12-24; before, it swallowed them). Scripts that swallow exceptions leave no
+traceback and never qualify. Widening the script list or adding signatures
 needs an amendment here.

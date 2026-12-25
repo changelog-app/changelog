@@ -33,6 +33,8 @@
           QALiveActivity(board: board)
         } else if UserDefaults.standard.bool(forKey: "qaLockWidgets") {
           QALockWidgetFaces(now: updated, light: appearance == "light")
+        } else if let board = UserDefaults.standard.string(forKey: "qaCareTimesBoard") {
+          QACareTimesBoard(now: updated, light: appearance == "light", state: board)
         } else if UserDefaults.standard.bool(forKey: "qaLockCareTimes") {
           lockTour(updated)
         } else if UserDefaults.standard.bool(forKey: "qaWidgetPrivacy") {
@@ -69,6 +71,7 @@
         lockFace(SyntheticWidget.running.snapshot(now: now), now, "running")
         lockFace(noDiaper, now, "not-logged")
         lockFace(oldFeed, now, "old")
+        lockFace(SyntheticWidget.careLong.snapshot(now: now), now, "careLong")
       }
     }
 
@@ -211,7 +214,10 @@
     static func makeStore() -> QuickLogStore {
       guard let journal, let directory else { return QuickLogStore(journal: CareJournal.shared) }
       if let fixedDate {
-        if let state = defaults.string(forKey: "qaEstimateFixture") {
+        if let state = defaults.string(forKey: "qaNewerFixture") {
+          let fixture = newerFixture(state, now: fixedDate)
+          try? seedFixture(in: directory, events: fixture.events, extra: fixture.lines)
+        } else if let state = defaults.string(forKey: "qaEstimateFixture") {
           let starts = estimateFixtureOffsets(state)
           let events = starts.map {
             CareEvent(date: fixedDate - Double($0 * 60), kind: .bottle(amount: nil))
@@ -229,7 +235,9 @@
       return store
     }
 
-    private static func seedFixture(in directory: URL, events: [CareEvent]) throws {
+    private static func seedFixture(
+      in directory: URL, events: [CareEvent], extra: Data = Data()
+    ) throws {
       let folder = directory.appending(path: "CareJournal")
       let url = folder.appending(path: "events.jsonl")
       guard !FileManager.default.fileExists(atPath: url.path) else { return }
@@ -239,6 +247,7 @@
         data.append(try encoder.encode(event))
         data.append(0x0A)
       }
+      data.append(extra)
       try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
       try data.write(
         to: url, options: [.atomic, .completeFileProtectionUntilFirstUserAuthentication])
@@ -342,11 +351,13 @@
     var body: some View {
       let flags =
         "contrast=\(contrast == .increased);motion=\(reduceMotion);ax5=\(typeSize == .accessibility5);size=\(typeSize)"
+      let camera = Bundle.main.object(forInfoDictionaryKey: "NSCameraUsageDescription") as? String
       Text("QA probe")
         .font(.system(size: 1))
         .foregroundStyle(.clear)
         .accessibilityIdentifier("qaProbe")
-        .accessibilityValue("\(flags);announcement=\(announcement ?? "");reply=\(reply ?? "")")
+        .accessibilityValue(
+          "\(flags);camera=\(camera ?? "");announcement=\(announcement ?? "");reply=\(reply ?? "")")
     }
   }
 #endif

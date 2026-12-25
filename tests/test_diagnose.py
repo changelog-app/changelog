@@ -39,13 +39,16 @@ class DiagnoseTests(unittest.TestCase):
             with self.subTest(runs=runs), patch.object(d, "read", return_value=json.dumps([{"check_runs": runs}])):
                 self.assertEqual(d.green(REPO, HEAD), green)
 
-    def test_diagnosis_needs_root_cause_a_named_fix_and_a_check(self):
+    def test_diagnosis_needs_root_cause_fix_and_check(self):
         self.assertTrue(d.valid(TEXT, HEAD))
         for broken in (TEXT.replace(HEAD, "b" * 40), TEXT.replace("Check:", "Notes:"),
-                       TEXT.replace("- project.yml:100: add", "- unknown: log was empty;"),
+                       TEXT[:TEXT.index("Fix:")] + "Fix:\n\n\nCheck:\n- ci-ios", TEXT[:TEXT.index("Check:")],
                        TEXT.replace("is missing", "is missing, ask @kivarsha")):
             self.assertFalse(d.valid(broken, HEAD), broken)
         self.assertTrue(d.valid(TEXT.replace("is missing", "is missing (`@MainActor`)"), HEAD))
+        for label in ("Fix (all in `QuickLogUITests/CareTimesEvidence.swift`):", "**Fix:**", "### Fix"):  # #631: deleted.
+            self.assertTrue(d.valid(TEXT.replace("\nFix:", f"\n{label}"), HEAD), label)
+        self.assertFalse(d.valid(TEXT.replace("\nFix:", "\nFixes:"), HEAD))
 
     def test_state_is_one_request_then_ready_failed_or_timed_out(self):
         now = datetime(2026, 12, 16, 6, 10, tzinfo=timezone.utc)
@@ -56,7 +59,30 @@ class DiagnoseTests(unittest.TestCase):
         self.assertEqual(d.state([ask, comment(TEXT)], now + d.WAIT), "ready")
         self.assertEqual(d.state([ask, comment(TEXT, user={"id": 5})], now), "pending")
         self.assertEqual(d.state([ask, comment(f"x\n\n<!-- factory-diagnose-failed:v1:{HEAD} -->")], now), "failed")
+        failed = [ask, comment(f"x\n\n<!-- factory-diagnose-failed:v1:{HEAD} -->")]
+        with patch.object(d, "failures", return_value=[]):
+            self.assertEqual([d.again(c, REPO, HEAD) for c in ([], [ask, comment(TEXT)], failed, failed * 2, failed * 3)],
+                             [False, False, True, True, False])
+        self.assertEqual(d.state([*failed, ask], now), "pending")  # The old failure doesn't answer the new request.
         self.assertEqual(d.diagnosis([ask, comment(TEXT)], HEAD), f"https://github.com/{REPO}/pull/7#issuecomment-9")
+
+    def test_another_failing_test_after_a_fix_that_worked_gets_its_own_diagnosis(self):
+        # #679: the fix for testSettingsLight worked, testPracticeLight failed next, and the PR stalled for good.
+        ask, told, new = comment(d.REQUEST.format(HEAD)), comment(TEXT), "b" * 40
+        def fast(test):
+            return [({"id": 1}, [{"message": "Process completed with exit code 1."},
+                                 {"message": f"Fast fail: QuickLogScreenshotTests.{test} failed all 2 attempts; this shard stopped."}])]
+        first, second, unnamed = fast("testSettingsLight"), fast("testPracticeLight"), [({"id": 1}, [{"message": "Build failed"}])]
+        for comments, head, before, now, due in (([ask, told], new, first, second, True),
+                                                 ([ask, told], new, first, first, False),
+                                                 ([ask, told], new, first, first + second, False),
+                                                 ([ask, told], HEAD, second, second, False),
+                                                 ([ask, told], new, first, unnamed, False),
+                                                 ([ask, told], new, unnamed, second, False),  # Might be the same one.
+                                                 ([ask, ask, ask, told], new, first, second, False)):
+            with self.subTest(asked=len(comments) - 1, head=head[0], before=before, now=now), \
+                    patch.object(d, "failures", side_effect=lambda _, sha: now if sha == new else before):
+                self.assertEqual(d.again(comments, REPO, head), due)
 
     def test_collect_binds_head_and_sends_errors_annotations_and_named_files(self):
         log = "\n".join([
@@ -160,29 +186,21 @@ class DiagnoseTests(unittest.TestCase):
         self.assertIn("NextFeedAccessoryFaceTests.swift:111:5: Expectation failed: size.width > 80", text)
         self.assertNotIn("failedUpgradeStageLeavesOldHistory0(", text)
 
-    def test_real_unknown_fix_stays_rejected_and_its_format_parses(self):
-        # #409 run 50342994624, deleted by verify: the agent's format is current; it named no fix.
-        body = (f"Factory diagnosis (v1) {HEAD}\n\nRoot cause:\n- The log excerpt has no compiler `error:` line. It is "
-                "truncated after the dependency compile steps.\n- I checked the explicit `project.yml` targets against "
-                "the new and changed Swift files.\n\nFix:\n- unknown: the first `error:` line (file:line and message) "
-                "from the xcodebuild log, which sits after the truncation point.\n- Unchecked suspects: "
-                "`QuickLogUITests/QuickLogScreenshotTests.swift` calls `snapshotNode(...)`.\n\nCheck:\n- Rerun "
-                "`xcodebuild test -scheme Changelog` and grep the output for the first `error:`.")
-        self.assertFalse(d.valid(body, HEAD))
-        self.assertTrue(d.valid(body.replace("- unknown: the first", "- TodayLayoutEvidence.swift:187: wait for the"), HEAD))
-
-    def test_sub_bullets_parse_and_a_top_level_unknown_stays_rejected(self):
-        # #427 run 50449143754: a named fix in sub-bullets was deleted as malformed (the PR stalled).
+    def test_code_blocks_sub_bullets_and_unknown_are_answers(self):
         named = (f"Factory diagnosis (v1) {HEAD}\n\nRoot cause:\n- `WidgetScreenshotTests.swift:114` cannot find the "
                  "Practice header.\n\nFix:\n- `Widgets/ChangelogWidget.swift`, in the empty branch of `content`:\n"
-                 "  - For `.emptyDemo`, show `Text(\"Changelog · Practice\")`.\n  - Remove the combined element.\n"
-                 "- Or change `WidgetScreenshotTests.swift:114-121` to the combined label.\n\nCheck:\n- Rerun "
-                 "`testSyntheticWidgets`.\n  - Expect the Practice header.")
-        self.assertTrue(d.valid(named, HEAD))
-        # #455 run 50575400578: honest `unknown` with suggested steps stays rejected (no named fix to relay).
-        unknown = named.replace("- `Widgets/ChangelogWidget.swift`, in", "- unknown: no app log. Suggested: in")
-        self.assertFalse(d.valid(unknown, HEAD))
-        self.assertFalse(d.valid(named.replace("  - For", "      - For"), HEAD))  # Deeper nesting stays malformed.
+                 "%s\n\nCheck:\n- Rerun `testSyntheticWidgets`.\n  - Expect the Practice header.")
+        footer = "\n\n> Generated by [Factory Diagnose](https://example.com/run) · model@1\n\n<!-- gh-aw-execution: {} -->"
+        for fix in ("  - Show `Text(\"Practice\")`.\n  - Remove the combined element.",  # #427, deleted 12-19.
+                    "\n```swift\n@State private var shown = false\nif !shown { app.launch() }\n```",  # #684 run 51579654016.
+                    # #679 run 51547580956: the agent has no checkout; Copilot has.
+                    "- unknown: need `App/EstimateGapStrip.swift` and the failure-time accessibility hierarchy."):
+            with self.subTest(fix):
+                self.assertTrue(d.valid(named % fix, HEAD))
+                self.assertTrue(d.valid(named % fix + footer, HEAD))
+        for fix in ("  - Ask @kivarsha.", "```swift\nlet a = 1\n```\nThen @copilot runs it.", "```swift\n@State var open"):
+            with self.subTest(fix):
+                self.assertFalse(d.valid(named % fix, HEAD))
 
     def test_verify_keeps_a_valid_diagnosis_and_deletes_a_malformed_one(self):
         calls = []

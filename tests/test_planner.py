@@ -407,7 +407,9 @@ class FollowupTests(unittest.TestCase):
                 result, output, summary, writes = self.invoke(self.retry_event(), "bad marker",
                                                               comment_id=comment_id, spent=2)
                 self.assertEqual((result, output, summary), (1, "", f"Planner verification failed: {reason}\n"))
-                self.assertEqual(writes[-2:], [(f"repos/{REPO}/issues/7/comments", {"body": f"<!-- factory-plan-failed:v1:{reason} -->"}),
+                self.assertEqual(writes[-2:], [(f"repos/{REPO}/issues/7/comments", {"body": (
+                    f"<!-- factory-plan-failed:v1:{reason} -->\nPlanning stopped: 3 attempts gave no usable plan (`{reason}`). "
+                    "Edit the idea's title or text and the factory plans it again.")}),
                                                (f"repos/{REPO}/issues/7/labels", {"labels": ["factory:plan-failed"]})])
                 self.assertEqual(len(writes), 3 if comment_id else 2)
                 self.assertFalse(any("dispatches" in path or "@" in repr(body) for path, body in writes))
@@ -465,8 +467,11 @@ class RecoveryTests(unittest.TestCase):
         return self.comments.copy()
 
     def write(self, path, method, data):
-        self.assertEqual(method, "DELETE" if "/labels/" in path else "POST")
+        drop = "/issues/comments/" in path
+        self.assertEqual(method, "DELETE" if "/labels/" in path or drop else "POST")
         self.writes.append((path.removeprefix(f"repos/{REPO}/"), data))
+        if drop:
+            self.comments = [c for c in self.comments if c["id"] != int(path.rsplit("/", 1)[1])]
         if path == self.path + "/comments":
             self.comments.append(self.comment(len(self.comments) + 10, data["body"]))
 
@@ -545,12 +550,28 @@ class RecoveryTests(unittest.TestCase):
                                                              {"labels": ["plan:posted"]}])
         self.issue["labels"] = [{"name": "needs:decision"}]
         self.assertEqual(self.reconcile(), ["issues/7/labels"])
-        self.comments = [self.comment(11, FollowupTests.bad_body, timedelta(hours=1))]
-        with self.assertRaises(InvalidPlan):
-            self.reconcile()
-        self.comments *= 2
+        self.comments = [self.comment(11, FollowupTests.bad_body, timedelta(hours=1))] * 2
         with self.assertRaises(ValueError):
             self.reconcile()
+
+    def test_plan_flagged_by_the_security_scan_is_dropped_and_spends_the_retries(self):
+        # #690 (2026-12-24): the scan's warning above the plan made every pass fail from 20:07Z to 22:53Z.
+        flagged = "> [!CAUTION]\n> agentic threat detected\n\n" + FollowupTests.valid_body
+        for left in (1, 2, None):
+            self.comments.append(self.comment(90, flagged, timedelta(minutes=30)))
+            writes = self.reconcile()
+            self.assertEqual(writes[0], "issues/comments/90")
+            self.assertFalse([c for c in self.comments if "Factory plan (v1)" in c["body"]])
+            if left:
+                self.assertEqual(writes[1:], ["issues/7/comments", recovery.WORKFLOW + "/dispatches"])
+                self.assertIn(f"{recovery.PREFIX}{left}:", self.writes[1][1]["body"])
+                self.now += timedelta(minutes=30)
+        self.assertEqual(writes[1:], ["issues/7/comments", "issues/7/labels"])
+        self.assertEqual(self.writes[2][1], {"labels": ["factory:plan-failed"]})
+        note = self.writes[1][1]["body"].split("-->", 1)[1].strip()
+        self.assertTrue(note.startswith("Planning stopped: 3 attempts gave no usable plan"), note)
+        planner = (Path(__file__).parents[1] / ".github/workflows/factory-planner.lock.yml").read_text()
+        self.assertNotIn('GH_AW_DETECTION_CONTINUE_ON_ERROR: "true"', planner)  # And it is never posted at all.
 
 
 if __name__ == "__main__":

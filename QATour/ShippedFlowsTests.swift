@@ -67,8 +67,14 @@ extension ShippedFlowsTests {
     }
     radialQuickLog(tour)
     todayEnd(tour)
-    tour.launch(tour.appearance)
+    tour.launch(
+      tour.appearance,
+      extra: [
+        "-qaNewerFixture", "empty", "-qaNow", "2026-01-05T12:00", "-qaCaregivers", "owner",
+        "--fake-account-signed-in",
+      ])
     corrections(tour)
+    newerEntries(tour)
   }
 }
 
@@ -256,6 +262,7 @@ extension ShippedFlowsTests {
       try tour.press(app.buttons["Wet"])
       try tour.require(tour.banner("Wet diaper saved"))
       try tour.press(tour.tab("Timeline"))
+      try requireNewerNotice(tour)
       try tour.press(wet)
       try tour.require(save)
     }
@@ -265,6 +272,7 @@ extension ShippedFlowsTests {
       try tour.press(save)
       try tour.require(tour.banner("Changes saved"))
       try tour.require(dirty)
+      try requireNewerNotice(tour)
     }
     let remove = app.buttons["Remove from timeline"]
     tour.step("timeline-remove-confirmation") {
@@ -278,6 +286,7 @@ extension ShippedFlowsTests {
       try tour.require(tour.banner("Entry removed from Timeline"))
       try tour.require(undo)
       try tour.check(!dirty.exists, "Removed entry still in Timeline")
+      try tour.require(tour.element("newerEntriesNotice"))
     }
     tour.step("timeline-restored") {
       try tour.press(undo)

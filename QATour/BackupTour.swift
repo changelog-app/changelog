@@ -12,7 +12,7 @@ extension ShippedFlowsTests {
       try openBackupExport(tour)
       try tour.require(tour.element("backupExportNotice"))
       try tour.require(app.buttons["backupShare"])
-      try requireSingleCancel(tour)
+      try requireBackupExit("backupCancel", on: "Export backup", tour)
     }
     tour.step("backup-share") {
       try tour.press(app.buttons["backupShare"])
@@ -26,8 +26,10 @@ extension ShippedFlowsTests {
       try tour.press(app.buttons["backupShare"])
       try tour.require(tour.labeled("Couldn’t share the backup. Try again."))
       try tour.require(app.navigationBars["Export backup"])
-      try requireSingleCancel(tour)
+      try requireBackupExit("backupCancel", on: "Export backup", tour)
     }
+    restoreStart(tour)
+    backupWorking(tour)
   }
 
   @MainActor
@@ -37,11 +39,66 @@ extension ShippedFlowsTests {
   }
 
   @MainActor
-  private func requireSingleCancel(_ tour: QATour) throws {
-    let cancel = tour.app.buttons.matching(identifier: "backupCancel")
-    try tour.require(cancel.firstMatch)
-    try tour.check(cancel.count == 1 && cancel.firstMatch.label == "Cancel", "Expected one Cancel")
-    try tour.check(!tour.app.buttons["backupDone"].exists, "Done visible on preview")
+  private func requireBackupExit(_ expected: String?, on title: String, _ tour: QATour) throws {
+    let bar = tour.app.navigationBars[title]
+    try tour.require(bar)
+    let exits = bar.buttons.allElementsBoundByIndex.filter(\.isHittable)
+    try tour.check(exits.count == (expected == nil ? 0 : 1), "Wrong exit count on \(title)")
+    if expected == "back" {
+      try tour.check(
+        exits.first?.identifier != "backupCancel" && exits.first?.identifier != "backupDone",
+        "Expected the navigation Back button")
+    } else if let expected {
+      try tour.check(exits.first?.identifier == expected, "Wrong exit on \(title)")
+    }
+    try tour.check(!tour.app.buttons["settingsDone"].isHittable, "Settings Done is reachable")
+  }
+
+  @MainActor
+  private func restoreStart(_ tour: QATour) {
+    tour.launch("light")
+    let app = tour.app
+    tour.step("backup-restore-start") {
+      try tour.press(app.buttons["settings"])
+      try tour.pressSettingsAction("settingsRestore")
+      try tour.press(app.buttons["Cancel"])
+      try tour.require(app.buttons["backupImport"])
+      try requireBackupExit("back", on: "Restore backup", tour)
+      tour.preserveEvidence(audit: false)
+      try tour.press(app.navigationBars["Restore backup"].buttons.firstMatch)
+      try tour.require(app.buttons["settingsDone"])
+    }
+  }
+
+  @MainActor
+  private func backupWorking(_ tour: QATour) {
+    tour.launch("light", extra: ["-qaSlowBackup", "YES"])
+    let app = tour.app
+    let title = "Export backup"
+    tour.step("backup-working") {
+      try openBackupExport(tour)
+      try tour.press(app.buttons["qaBackupOpenToday"])
+      try requireBusyBackup(title, tour)
+      try tour.check(
+        app.buttons["backupShare"].waitForExistence(timeout: 20),
+        "Export preview did not open after the Open Today request")
+      try tour.press(app.buttons["backupShare"])
+      try requireBusyBackup(title, tour)
+      try tour.check(tour.labeled("Save to Files").waitForExistence(timeout: 20), "No share sheet")
+    }
+  }
+
+  @MainActor
+  private func requireBusyBackup(_ title: String, _ tour: QATour) throws {
+    let app = tour.app
+    let progress = tour.element("backupProgress")
+    try tour.require(progress)
+    try requireBackupExit(nil, on: title, tour)
+    let left = app.coordinate(withNormalizedOffset: CGVector(dx: 0.01, dy: 0.4))
+    let right = app.coordinate(withNormalizedOffset: CGVector(dx: 0.8, dy: 0.4))
+    left.press(forDuration: 0.05, thenDragTo: right)
+    app.navigationBars[title].swipeDown()
+    try tour.check(progress.exists, "A gesture left backup while work was in flight")
   }
 
   @MainActor
@@ -71,8 +128,7 @@ extension ShippedFlowsTests {
       let result = tour.element("backupResult")
       try tour.check(result.waitForExistence(timeout: 15), "Share result not shown")
       try tour.check(result.label == "Backup shared.", "Unexpected share result")
-      try tour.require(app.navigationBars["Journal backup"])
-      try tour.require(app.buttons["backupDone"])
+      try requireBackupExit("backupDone", on: "Journal backup", tour)
     }
   }
 
@@ -88,7 +144,7 @@ extension ShippedFlowsTests {
       try checkRestorePreview(tour)
       try tour.require(tour.element("backupRange"))
       try tour.require(tour.element("backupMergeNotice"))
-      try requireSingleCancel(tour)
+      try requireBackupExit("backupCancel", on: "Restore preview", tour)
     }
     tour.step("restore-via-settings-cancel") {
       try tour.press(app.buttons["backupCancel"])
@@ -106,12 +162,14 @@ extension ShippedFlowsTests {
       try checkRestorePreview(tour)
       try tour.press(confirm)
       try tour.require(tour.labeled("Restored 2 events."))
+      try requireBackupExit("back", on: "Restore backup", tour)
     }
     tour.step("backup-import-again") {
       try tour.press(app.buttons["backupImport"])
       try checkRestorePreview(tour)
       try tour.press(confirm)
       try tour.require(tour.labeled("Already up to date."))
+      try requireBackupExit("back", on: "Restore backup", tour)
     }
     tour.step("backup-persisted") {
       tour.relaunch()
@@ -140,6 +198,7 @@ extension QATourTests {
       mode,
       arguments: [
         "-qaJournal", UUID().uuidString, "-qaBackupFixture", "YES",
+        "-qaCompleteBackupShare", "YES",
         "-bottleVolumeUnit", "milliliters", "-growthUnits", "metric",
       ])
     step("backup-export-sheet", flow: "backup") {
@@ -151,6 +210,14 @@ extension QATourTests {
       XCTAssertEqual(element("backupCount").label, "1 event")
       try assertPalette(mode)
     }
+    step("backup-share-result", flow: "backup") {
+      press(app.buttons["backupShare"])
+      let bar = app.navigationBars["Journal backup"]
+      XCTAssertTrue(bar.waitForExistence(timeout: 10))
+      XCTAssertEqual(
+        bar.buttons.allElementsBoundByIndex.filter(\.isHittable).map(\.label), ["Done"])
+      try assertPalette(mode)
+    }
     app.terminate()
     app.launch()
     step("backup-restore-sheet", flow: "backup") {
@@ -158,6 +225,36 @@ extension QATourTests {
       XCTAssertTrue(app.buttons["backupConfirm"].waitForExistence(timeout: 10))
       XCTAssertEqual(element("backupCount").label, "2 events")
       try assertPalette(mode)
+    }
+    step("backup-restore-result", flow: "backup") {
+      press(app.buttons["backupConfirm"])
+      assertBackupBackOnly("Restore backup")
+      try assertPalette(mode)
+    }
+  }
+
+  @MainActor
+  func assertBackupBackOnly(_ title: String) {
+    let bar = app.navigationBars[title]
+    XCTAssertTrue(bar.waitForExistence(timeout: 10))
+    XCTAssertEqual(bar.buttons.allElementsBoundByIndex.filter(\.isHittable).count, 1)
+    XCTAssertFalse(app.buttons["backupCancel"].isHittable)
+    XCTAssertFalse(app.buttons["backupDone"].isHittable)
+  }
+
+  @MainActor
+  func archivePreview() {
+    step("caregiver-archive-export", flow: "caregivers") {
+      press(app.navigationBars["Caregivers"].buttons.firstMatch)
+      pressSettingsRow("settingsExport")
+      XCTAssertTrue(app.buttons["backupArchivedEntries"].waitForExistence(timeout: 10))
+      assertBackupBackOnly("Export backup")
+      press(app.buttons["backupArchivedEntries"])
+      XCTAssertTrue(app.buttons["backupShare"].waitForExistence(timeout: 5))
+      XCTAssertEqual(element("backupCount").label, "132 events")
+      for day in ["Jan 3", "Jan 5"] {
+        XCTAssertTrue(element("backupRange").label.contains(day))
+      }
     }
   }
 

@@ -3,8 +3,9 @@ import unittest
 from datetime import datetime, timedelta, timezone
 from unittest.mock import patch
 
-from scripts.factory import guardrail_report, retro
+from scripts.factory import guardrail_report, retro, selffix, watchdog
 from tests.factory_fixtures import REPO
+from tests.test_assignment_isolation import WORKFLOWS, load_workflow
 
 
 class ReportTests(unittest.TestCase):
@@ -88,6 +89,46 @@ class ReportTests(unittest.TestCase):
         self.assertEqual(made[0]["labels"], ["needs:decision"])
         self.assertTrue(made[0]["body"].startswith("The token the factory uses to assign Copilot expires on 2027-01-11."))
         self.assertTrue(made[0]["body"].endswith("<!-- factory-token-expiry:v1:2027-01-11 -->"))
+
+    def test_failed_stall_note_neither_holds_the_token_ask_nor_hides_its_place(self):
+        # 2026-12-24 11:52Z-19:49Z: the note on stalled PR #631 got 403 (pull-requests: read) on every run. The token ask
+        # came after it, and the log said only "Factory report unavailable".
+        stamp, secret = "2026-12-27T04:05:06Z", "Synthetic private title"
+        pull = {"number": 4, "state": "open", "labels": [], "assignees": [], "updated_at": stamp, "title": secret,
+                "user": {"id": 29, "login": "fixture"}, "head": {"sha": "a" * 40, "repo": {"full_name": REPO}}}
+        made = []
+        def read(path, **kwargs):
+            if "creator=" in path:
+                return [{"user": {"id": retro.BOT_ID}, "body": m["body"]} for m in made]
+            return pull if path.endswith("/issues/4") else [pull] if "/pulls?state=open" in path else []
+        def write(path, method, data):
+            if path != f"repos/{REPO}/issues":
+                raise watchdog.failure(f"gh: {secret} (HTTP 403)")
+            made.append(data)
+        with patch.dict(os.environ, FACTORY_ALLOWED_AUTHORS='["fixture"]', FACTORY_CONTROLS_ISSUE="",
+                        ASSIGNMENT_EXPIRY="2027-01-11"), \
+                patch.object(retro, "api", side_effect=read), patch.object(retro.health_cards, "api", side_effect=read), \
+                patch.object(retro, "write_json", side_effect=write), \
+                patch.object(retro.health_cards, "write_json", side_effect=write):
+            for hour in (9, 10):
+                text = ""
+                try:  # assertRaises would drop the traceback.
+                    retro.report(REPO, datetime(2026, 12, 28, hour, tzinfo=timezone.utc))
+                except watchdog.GitHubOperationError as error:
+                    text = retro.failed(error)
+        self.assertEqual([m["title"] for m in made], ["Renew the factory assignment token by 2027-01-11"])
+        self.assertRegex(text, r'health_cards\.py", line \d+, in card\n')
+        self.assertIn("\nGitHubOperationError: HTTP 403\n", text)
+        self.assertNotIn(secret, text)
+        # A code bug's own message can quote data: type and place only, in the shape self-fix reads (ADR 0024).
+        try:
+            retro.timestamp(secret)
+        except ValueError as error:
+            text = retro.failed(error)
+        self.assertNotIn(secret, text)
+        self.assertEqual(selffix.crash(text), ("scripts/factory/watchdog.py", "timestamp", "ValueError"))
+        report = load_workflow(WORKFLOWS / "factory-controller.yml")["jobs"]["report"]
+        self.assertEqual(report["permissions"]["pull-requests"], "write")
 
     def test_planned_idea_waiting_for_a_seat_is_not_a_stall(self):
         # #261, #264: planned at 16:5xZ, waiting on the FIFO cap (3); "No progress" cards at 00:05Z and 00:55Z.

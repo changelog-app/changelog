@@ -8,6 +8,7 @@
     let light: Bool
 
     private let composition = UserDefaults.standard.string(forKey: "qaLockComposition")
+    private var longClock: Date { now + (7 * 60 + 48) * 60 }  // 00:03 after the 16:15 fixture.
     private var idle: CareWidgetContent { .ready(SyntheticWidget.idle.snapshot(now: now)) }
     private var ink: Color { light ? Color(red: 0.19, green: 0.11, blue: 0.16) : .white }
     private var well: Color { .white.opacity(light ? 0.24 : 0.10) }
@@ -17,7 +18,7 @@
         switch composition {
         case "gallery": frame("gallery") { gallery }
         case "placed": frame("placed") { placed }
-        default: probe
+        default: frame("rows") { rows.padding(.top, 60) }
         }
       }
       .foregroundStyle(ink)
@@ -95,7 +96,9 @@
         }
         sampleRow {
           sample("First use") { estimate(id: "first-use", content: .empty) }
-          sample("Over 12 hours") { estimate(id: "old", content: feed(860, interval: 915)) }
+          sample("Over 12 hours") {
+            estimate(id: "old", content: feed(860, at: longClock, interval: 915), at: longClock)
+          }
         }
         sampleRow {
           sample("Practice journal") { estimate(id: "practice", content: feed(45, practice: true)) }
@@ -106,24 +109,43 @@
       .padding(.top, 24)
     }
 
-    private var probe: some View {
-      VStack(spacing: 8) {
-        estimate(id: "ahead", content: idle)
-        estimate(id: "far", content: feed(10, interval: 180))
-        estimate(id: "none", content: feed(125))
-        estimate(id: "running", content: running)
-        estimate(id: "practice", content: feed(45, practice: true))
-        estimate(id: "unavailable", content: .unavailable)
+    private var rows: some View {
+      VStack(spacing: 12) {
+        HStack(spacing: 24) {
+          careTimes
+          estimate(id: "rows-paired", content: idle)
+        }
+        .dynamicTypeSize(.large)
+        HStack(spacing: 24) {
+          rowsColumn("Default", suffix: "")
+            .dynamicTypeSize(.large)
+          rowsColumn("XXL", suffix: "-xxl")
+            .dynamicTypeSize(.xxLarge)
+        }
       }
       .padding(8)
-      .background { wallpaper }
+    }
+
+    private func rowsColumn(_ title: String, suffix: String) -> some View {
+      VStack(spacing: 8) {
+        Text(title).font(.system(size: 13, weight: .semibold))
+        estimate(id: "ahead" + suffix, content: idle)
+        estimate(id: "far" + suffix, content: feed(10, interval: 180))
+        estimate(
+          id: "old" + suffix, content: feed(860, at: longClock, interval: 915), at: longClock)
+        estimate(id: "none" + suffix, content: feed(125))
+        estimate(id: "running" + suffix, content: running)
+        estimate(id: "first-use" + suffix, content: .empty)
+        estimate(id: "practice" + suffix, content: feed(45, practice: true))
+        estimate(id: "unavailable" + suffix, content: .unavailable)
+      }
     }
 
     private var careTimes: some View {
       CareWidgetFace(
         content: idle, now: now, family: .accessoryRectangular, palette: light ? .light : .dark
       )
-      .frame(width: 160, height: 72)
+      .frame(width: 147, height: 72)
     }
 
     private var running: CareWidgetContent { .ready(SyntheticWidget.running.snapshot(now: now)) }
@@ -143,7 +165,7 @@
       id: String, content: CareWidgetContent, at clock: Date? = nil
     ) -> some View {
       NextFeedAccessoryFace(content: content, now: clock ?? now)
-        .frame(width: 160, height: 72)
+        .frame(width: 147, height: 72)
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("widget-lock-estimate-\(id)")
     }

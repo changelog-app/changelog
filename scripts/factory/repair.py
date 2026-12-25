@@ -64,10 +64,16 @@ def main(mode):
             return
         def log(job):
             return read("--allow-escape-sequences", f"{root}/actions/jobs/{positive(job)}/logs")
-        hold = guardrail_report.reconcile_red(request, pr, repo, allowed, log)
         n, head = positive(pr["number"]), pr["head"]["sha"]
+        # A compile failure is no red round: repair asks Copilot under its own small budget. A stalled PR is judged below.
+        stalled = any(label["name"] == guardrail_report.STALLED for label in pr["labels"])
+        if SHA.fullmatch(head) and not stalled and guardrail_report.uncompiled(repo, head, log):
+            hold = "compile"
+        else:
+            hold = guardrail_report.reconcile_red(request, pr, repo, allowed, log)
         if SHA.fullmatch(head):
-            # Held (CI infra or a known flake): repair skips its red-CI @copilot round.
+            # Held (CI infra or a known flake): repair skips its red-CI @copilot round. `compile` still gets one, `running`
+            # only for a red ci-core.
             checked.append([n, head, hold] if hold else [n, head])
     inspect(api(root + "/pulls?state=open&base=main&per_page=100", paginate=True), stop)
     try:

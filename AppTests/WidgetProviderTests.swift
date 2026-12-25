@@ -299,7 +299,11 @@ extension WidgetProviderTests {
       let item = try #require(entry.timeline.entries.first { $0.date == minute })
       let face = NextFeedAccessoryFace(content: item.content, now: item.date)
       let time = estimate.formatted(.dateTime.hour().minute())
-      #expect(face.rows.last?.label == "Est. feed")
+      #expect(face.rows.last?.glyph == .estimate)
+      guard case .clock? = face.rows.last?.value else {
+        Issue.record("Missing estimate clock")
+        continue
+      }
       #expect(face.rows.last?.speech == "Estimated feed at \(time)")
     }
   }

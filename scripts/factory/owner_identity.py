@@ -21,6 +21,12 @@ def is_owner(user):
     return isinstance(login, str) and login.casefold() == owner_login()
 
 
+def answer_text(body):
+    """An owner comment without the one suffix the coordinator adds when it posts his chat answer for him (owner
+    2026-12-24). Any other extra text still makes it conversation, not an answer."""
+    return (body or "").strip().removesuffix(" (from chat)")
+
+
 def owner_id(lookup):
     login = owner_login()
     if login == DEFAULT_LOGIN:

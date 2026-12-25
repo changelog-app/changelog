@@ -137,8 +137,12 @@ public actor SyncSession {
 
   /// Route live UI reads and writes through the same sign-out barrier as network callbacks.
   public func liveEvents() async throws -> [CareEvent] {
+    try await liveHistory().events
+  }
+
+  public func liveHistory() async throws -> (events: [CareEvent], newerEntries: NewerEntries) {
     guard let live else { throw SyncFailure.unauthorized }
-    return try await live.events()
+    return try await live.history()
   }
 
   public func practiceWidgetState() async throws -> (events: [CareEvent], hasPendingUploads: Bool) {

@@ -246,6 +246,19 @@ class AssignmentTests(unittest.TestCase):
         self.assertEqual(pick()["number"], 1)  # All overlap: FIFO head.
         read["pulls?state=open&per_page=100"] = []
         self.assertEqual(pick()["number"], 1)  # Nothing in flight: plain FIFO.
+        # Owner 2026-12-25: a laptop session's PR takes no seat, but its files count for the order.
+        read["issues/3/comments?per_page=100"] = plan(3, [other])
+        read["pulls/20/files?per_page=100"] = [{"filename": view}]
+        head = {"ref": "fix/today", "repo": {"full_name": REPO}}
+        for change, number in (({}, 3), ({"labels": [{"name": "factory:parked"}]}, 1), ({"user": {"login": "outsider", "id": 9}}, 1),
+                               ({"head": head | {"repo": {"full_name": "outsider/changelog"}}}, 1)):
+            with self.subTest(change=change):
+                read["pulls?state=open&per_page=100"] = [issue(n) | {"body": "", "head": head} | change for n in (20, 21, 22)]
+                read.update(dict.fromkeys(("pulls/21/files?per_page=100", "pulls/22/files?per_page=100"), []))
+                self.assertEqual(pick()["number"], number)  # Three open: still no seat of the limit of 3.
+        read["issues/3/comments?per_page=100"] = plan(3, [view])
+        read["pulls?state=open&per_page=100"] = [issue(20) | {"body": "", "head": head}]
+        self.assertEqual(pick()["number"], 1)  # All overlap: still assigned.
         read["pulls?state=open&per_page=100"] = [flight]
         read["issues/3/comments?per_page=100"] = plan(3, [other])
         del read["pulls/10/files?per_page=100"]
@@ -347,6 +360,10 @@ class AssignmentTests(unittest.TestCase):
             for bad in ({}, {"changed": []}, {"changed": ["docs/x.md"]}, {"gone": ["App/x.swift"]}, {"changed": ["App/x.swift"] * 11}):
                 with self.subTest(fresh=bad), self.assertRaises(ValueError):
                     verify(grant | {"fresh": bad})
+            self.assertTrue(verify(grant | {"shots": ["growth-light-idle"]}))
+            for bad in ([], ["Bad name"], ["a; b"], ["x"] * 17, "x"):
+                with self.subTest(shots=bad), self.assertRaises(ValueError):
+                    verify(grant | {"shots": bad})
             for bad in [{"checks": {}}, {"number": 2}, {"plan": 15}, {"role": "major"}, {"query": a.QUERY},
                         {"batch": []}, {"batch": [{"number": 2, "plan": 21}]},
                         *[{"checks": {k: v for k, v in grant["checks"].items() if k != missing}} for missing in grant["checks"]]]:
@@ -417,6 +434,29 @@ class AssignmentTests(unittest.TestCase):
                     patch("subprocess.check_output") as api, self.assertRaises(ValueError):
                 exec(code, {})
             api.assert_not_called()
+
+    def test_plan_screenshot_names_without_a_fixture_reach_the_builder_as_advice(self):
+        # #585: a green first iPhone round had none of its four approved boards; the review then sent it back.
+        _, _, entries = fixture()
+        text, data = entries[0]["body"].split("```json\n")
+        data = json.loads(data.removesuffix("\n```")) | {"design_shots": {
+            f"docs/design/mockups/x/{i}.png": name for i, name in enumerate(("synthetic-board-light", "timeline-dark-7", "growth-light-1", "timeline-dark-9"))}}
+        plan = {"body": f"{text}```json\n{json.dumps(data)}\n```"}
+        with patch.object(a, "api", return_value=plan), patch.object(a, "freshness", return_value=None):
+            grant = a.annotate(REPO, {"number": 7, "plan": 11, "model": "fixture-model"})
+            self.assertEqual(grant["shots"], ["synthetic-board-light", "timeline-dark-9"])
+            with patch.object(a.shots, "unknown", side_effect=KeyError("area")):  # Unreadable fixtures: no advice, no block.
+                self.assertEqual(a.annotate(REPO, {"number": 7, "plan": 11}), {"number": 7, "plan": 11})
+        code = load_workflow(WORKFLOWS / "factory-controller.yml")["jobs"]["assign"]["steps"][-1]["run"]
+        with patch.dict(os.environ, GRANT=json.dumps(grant), GITHUB_REPOSITORY=REPO), \
+                patch("subprocess.check_output", return_value=b'{"assignees":[{"id":198982749}]}') as api:
+            exec(code, {})
+        note = json.loads(api.call_args.kwargs["input"])["agent_assignment"]["custom_instructions"]
+        self.assertIn("run `python3 -m scripts.factory.shots synthetic-board-light timeline-dark-9`", note)
+        with patch.dict(os.environ, GRANT=json.dumps(grant | {"shots": ["$(x)"]}), GITHUB_REPOSITORY=REPO), \
+                patch("subprocess.check_output") as api, self.assertRaises(ValueError):
+            exec(code, {})
+        api.assert_not_called()
 
     def test_owner_writer_sends_one_fixed_rest_assignment_bound_to_decision(self):
         code = load_workflow(WORKFLOWS / "factory-controller.yml")["jobs"]["assign"]["steps"][-1]["run"]
