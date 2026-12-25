@@ -803,7 +803,7 @@ class AdmissionTests(unittest.TestCase):
             return json.dumps({"id": len(rows)})
         def api(path, **_):
             return (rows if "/comments?" in path else [{"filename": f, "patch": "+x"} for f in files] if "/files?" in path
-                    else changed)
+                    else gate.pushes if path.startswith("activity?") else changed)
         for target, name, value in ((a, "api", api), (a, "issue_write", write), (a.review, "design_shots", lambda *_: [])):
             self.enterContext(patch.object(target, name, value))
         fake = type("Clock", (a.datetime,), {"now": classmethod(lambda cls, tz=None: clock[0])})
@@ -812,8 +812,8 @@ class AdmissionTests(unittest.TestCase):
         self.enterContext(patch.dict(os.environ, FACTORY_OWNER_LOGIN="maintainer"))
         p = self.p | {"body": body, "changed_files": len(files)}
         def gate(head=self.head, settled=lambda: a.EPOCH, core=lambda: False, **change):
-            return REVIEW_GATE(7, head, p | change, settled, core)
-        gate.add, gate.answer, gate.clock, gate.lost = add, answer, clock, False
+            return REVIEW_GATE(7, head, p | {"head": p["head"] | {"sha": head}} | change, settled, core)
+        gate.add, gate.answer, gate.clock, gate.lost, gate.pushes = add, answer, clock, False, []
         return gate, rows, posted
 
     @staticmethod
@@ -947,6 +947,20 @@ class AdmissionTests(unittest.TestCase):
         gate, posted, verdict = after_three()
         with patch.object(a, "changed_since", return_value=False):
             self.assertEqual((gate("4" * 40), last(posted)), ("review_fix", []))  # Only `main` merged: no fix yet.
+        # Review of #725: a push from while the third review ran can't answer it. Only what changed after the verdict does.
+        def push(minutes, before, after):
+            return {"ref": "refs/heads/feat/sample", "timestamp": (gate.clock[0] + timedelta(minutes=minutes)).isoformat(),
+                    "before": before, "after": after}
+        early, changes = push(-1, three, "6" * 40), []
+        def changed(old, new, counts):
+            changes.append((old[0], new[0]))
+            return True
+        with patch.object(a, "changed_since", changed):
+            for gate.pushes, head, result, seen in (([early], "6" * 40, ("review_fix", []), []),
+                                                    ([push(1, "6" * 40, "7" * 40), early], "7" * 40, ("review_waiting", ["7"]), [("6", "7")])):
+                self.assertEqual((gate(head), last(posted), changes), (*result, seen))
+            self.assertRaises(ValueError, a.version_at, self.p, gate.clock[0], three)  # A push between two reads: next pass.
+        gate, posted, verdict = after_three()
         with patch.object(a, "changed_since", return_value=True):
             self.assertEqual((gate("5" * 40, lambda: None), last(posted)), ("review_waiting", []))  # Green CI first.
             self.assertEqual((gate("5" * 40), last(posted)), ("review_waiting", ["5"]))

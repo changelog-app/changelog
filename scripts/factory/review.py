@@ -79,7 +79,7 @@ def bot(c):
 
 
 # One entry per issue; its text runs on over directly following lines, up to a blank one.
-DELIVERY = re.compile(r"\nDelivery:\n+((?:- #[1-9]\d*: (?:complete|partial|inconclusive|device)\b[^\n]*(?:\n(?!- #)[^\n]+)*(?:\n+|$))+"
+DELIVERY = re.compile(r"\nDelivery:\n+((?:- #[1-9]\d*: (?:complete|partial|inconclusive|device)\b[^\n]*(?:\n(?!- #)[^\n]*\S[^\n]*)*(?:\n\s*|$))+"
                       r"|- none[ \t]*(?:\n|$))")
 
 
@@ -92,7 +92,7 @@ def delivery(body):
     if not section:
         return None
     found = {}
-    for number, status, text in re.findall(r"(?m)^- #([1-9]\d*): (\w+)((?:.|\n(?!- #|\n))*)", section[1]):
+    for number, status, text in re.findall(r"(?m)^- #([1-9]\d*): (\w+)((?:.|\n(?!- #|[ \t]*(?:\n|$)))*)", section[1]):
         if status == "complete" and text.strip():
             status = "inconclusive"
         if found.setdefault(int(number), status) != status:

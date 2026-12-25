@@ -446,7 +446,8 @@ request 2026-12-25, `admission.before_tests`): second review, first verdict must
 beyond merging main, ci-core green, nothing red, no `design_shots` → asked before the iPhone tests, its one retry too;
 doubt → after green. Copilot gets a round per must-fix verdict; it replies without a push (say, evidence for a
 description it can't edit, #684) → next review of the same version, replies included. Third verdict must-fix → its
-fix round too (`admission.third_round`, #699 and #718): last review judges the next version (more than main merged), or the
+fix round too (`admission.third_round`, #699 and #718): last review judges the next version (pushed after the verdict, more
+than main merged; a push from while it ran doesn't count, Copilot is asked on that version), or the
 same one once the author replied (local: comment linking that verdict; one PR note says so) or after 4 h
 (`health_cards.STALL`). Three
 without a clean one, two failed reviews in a row, or a clean one that missed a sensitive file (195 KB) → one last review on

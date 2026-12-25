@@ -520,6 +520,8 @@ class ReviewTests(unittest.TestCase):
                              ("- #7: complete\n  but X is untested", {7: "inconclusive"}),
                              ("- #7: complete\n- but X is untested\n- #8: complete", {7: "inconclusive", 8: "complete"}),
                              ("- #7: complete\n\nCI was still running.", {7: "complete"}),  # A remark of its own (#585).
+                             ("- #7: complete\n  \nCI was still running.", {7: "complete"}),
+                             ("- #7: complete\n \n- #8: partial", {7: "complete", 8: "partial"}),
                              ("- #7: partial - #8: complete", {7: "partial"}),
                              ("- #7: complete\n- #7: complete, but X is untested", None),
                              ("- #7: completely untested", None), ("- #7: done", None)):

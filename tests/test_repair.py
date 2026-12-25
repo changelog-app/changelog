@@ -476,6 +476,9 @@ class RepairTests(unittest.TestCase):
         rows += [fix(two, rows), *checked(verdict(three))]
         self.assertIn(f"factory-review-fix:v1:{three}", ask(rows, three))  # #699, #718: the third one too.
         self.assertIsNone(ask([*rows, fix(three, rows)], three))
+        four = "4" * 40  # Review of #725: pushed while the third review ran. No review of it follows, so it gets the round.
+        self.assertIn(f"factory-review-fix:v1:{four}", ask(rows, four))
+        self.assertIsNone(ask([*rows, fix(three, rows)], four))  # One round per verdict: this is its fix.
         self.assertIsNone(ask([*rows, row(review.LAST_REQUEST.format(three))], three))  # A push would hold the PR now.
         old = [fix(one), row("Note.\n\n" + review.STRICT), *checked(verdict(one))]
         self.assertIn(f"factory-review-fix:v1:{one}", ask(old, one))  # A round from before the note doesn't count.
