@@ -38,17 +38,16 @@ extension Pebble {
   }
 
   struct HeadChip {
-    let small: CGFloat = 28
+    let small: CGFloat = 18
     let medium: CGFloat = 32
     let large: CGFloat = 40
   }
 
   struct Hero {
-    let small: CGFloat = 28
+    let small: CGFloat = 17
     let medium: CGFloat = 24
     let large: CGFloat = 26
     let unitScale: CGFloat = 0.5
-    let unitSpaceEm: CGFloat = 0.5
   }
 
   struct Counter {
@@ -90,7 +89,6 @@ extension Pebble {
     static let tight: CGFloat = 3
     static let chipGap: CGFloat = 10
     static let flexMinSmallMedium: CGFloat = 8, flexMinLarge: CGFloat = 12
-    static let groupGap: CGFloat = 16
     static let trayGap: CGFloat = 8
     static let buttonGap: CGFloat = 8
     static let headChip = HeadChip()

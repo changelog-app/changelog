@@ -77,10 +77,9 @@ Never count down, change colour, notify or say “due”, “late” or “overd
 
 [Care times top row](care-times-addendum.md) governs alignment and fit. No change here to either head or the “Last 12 hours” line.
 
-1. **Head row,** 22 tall:
-   - Leading: `glyph-nurse` 14, 5 gap, hero at 19 ("2h 05m"). Running: Stop chip 15, "12m".
-   - Trailing: `glyph-diaper` 16, 5 gap, "45m".
-   - No "ago": the line under it shows the past.
+1. **Head row,** at least 22 pt tall. Two equal leading-aligned halves; feed first, diaper at the midpoint.
+   - Each half reserves 16 pt for the glyph, a 3 pt gap, and 3 pt trailing clearance. Centre the 14 pt feed glyph or 15 pt running disc in its slot.
+   - Start at 19 pt for digits, without "ago". Too wide: the largest size that fits, down to 78%, then whole hours. Under ten hours keep minutes at 147 and 140 pt, xxLarge too: digits may shrink to 15 pt first. Keep both glyphs. Gaps and sizes: [#570 factory decision](https://github.com/changelog-app/changelog/issues/570#issuecomment-8045995082).
 2. **Day line,** 160 × 36, anchored to the bottom.
 
 **Lock Screen day line** (widgets §4, reduced):
@@ -134,7 +133,7 @@ Add Care times for the last feed and diaper, or Next feed estimate for the next 
   - Keep the name in every state. Running: “Feed in progress, 12 minutes. No estimate.”
     Speak “No estimate”, “Practice” or “Unavailable” in place of the estimate when shown.
     Read known history or “No feed logged” only when shown. Hide decorative glyphs.
-  - Care times: "Last feed 2 hours 5 minutes ago. Last diaper 45 minutes ago. Last 12 hours: 5 feeds and 5 diapers."
+  - Care times: "Last feed, 2 hours 5 minutes ago. Last diaper, 45 minutes ago. Last 12 hours: 5 feeds and 5 diapers."
   - Never read the hero string. Spell durations.
 - **Colour never carries meaning:** the glyph and lane say feed or diaper; dashes say estimate.
 - **Dynamic Type:** cap at `.xxLarge`, as widgets §11. `ViewThatFits` drop order:
@@ -143,7 +142,7 @@ Add Care times for the last feed and diaper, or Next feed estimate for the next 
     at the active weight and locale before framing. Step both digit sizes down together until the wider fits.
     At 140 pt with Bold Text and `.xxLarge`, use 21 pt digits for “14h 20m ago” and “12:58 AM”.
     Step down to 17 pt for longer values if needed. Keep gaps, units and clock format. Never truncate.
-  - Care times: follow [top-row fit](care-times-addendum.md).
+  - Care times: follow [top-row fit](care-times-addendum.md). Hour ticks can drop. Head glyphs stay. Status text shrinks on one line.
 - **Contrast:** the system sets vibrant contrast. Check `.secondary` dots and dashes on a light and a dark wallpaper on device.
 
 ## 10. Data

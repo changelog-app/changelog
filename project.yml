@@ -23,6 +23,7 @@ targets:
       - Shared/VolumeText.swift
       - Shared/WidgetCredentials.swift
       - Widgets/CareDetailsView.swift
+      - Widgets/CareTimesRow.swift
       - Widgets/QuickLogFace.swift
       - Widgets/OpenQuickLogAppIntent.swift
       - Widgets/CareWidgetContent.swift
@@ -157,6 +158,7 @@ targets:
       - Shared/LogButtonDefaults.swift
       - Widgets/OpenQuickLogAppIntent.swift
       - Widgets/CareDetailsView.swift
+      - Widgets/CareTimesRow.swift
       - Widgets/CareWidgetContent.swift
       - Widgets/CareWidgetLockScreen.swift
       - Widgets/NextFeedAccessoryFace.swift

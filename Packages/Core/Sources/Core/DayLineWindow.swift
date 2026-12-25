@@ -76,4 +76,12 @@ public struct DayLineWindow: Sendable {
     let remainder = minutes % 60
     return "\(minutes / 60)h \(remainder < 10 ? "0" : "")\(remainder)m"
   }
+
+  public static func heroForms(since date: Date, now: Date, running: Bool) -> [String] {
+    let full = hero(since: date, now: now, running: running)
+    if let end = full.firstIndex(of: " "), full[..<end].hasSuffix("h") {
+      return [full, String(full[..<end])]
+    }
+    return [full]
+  }
 }

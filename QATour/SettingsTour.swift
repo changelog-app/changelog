@@ -19,7 +19,7 @@ extension ShippedFlowsTests {
           let fields =
             id == "smallWidgetFace"
             ? ["Practice", "Last feed", "5 minutes ago", "Last diaper", "16 minutes ago"]
-            : ["Practice. Last feed 5 minutes ago. Last diaper 16 minutes ago."]
+            : ["Practice. Last feed, 5 minutes ago. Last diaper, 16 minutes ago."]
           for field in fields {
             try tour.check(widget.label.contains(field), "\(id) lacks \(field)")
           }
