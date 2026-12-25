@@ -97,12 +97,15 @@ red=0
 # xcodebuild ran to its end with failed tests (65): the next calls still run and the shard ends red. Else (a crash, or
 # xcfail's own limit) stop here and say so. The EXIT trap reports the failed tests of all calls.
 run_on() {
-  [[ "$FAST_FAIL" == false ]] || exit "$1"
-  if [[ "$1" != 65 ]]; then
-    echo "::error::A test run ended early (exit $1), so later tests did not run; this shard stopped."
-    exit "$1"
+  if [[ "$FAST_FAIL" == false && "$1" == 65 ]]; then
+    red=65
+    return
   fi
-  red=65
+  # With fast fail, xcfail already named its own stop (1).
+  if [[ "$FAST_FAIL" == false || "$1" != 1 ]]; then
+    echo "::error::A test run ended early (exit $1), so later tests did not run; this shard stopped."
+  fi
+  exit "$1"
 }
 
 # Coordinator 2026-12-23 (red UI rounds failed ~38 min in): UI tests this PR adds or edits ($FIRST from

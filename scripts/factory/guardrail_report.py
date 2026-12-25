@@ -187,10 +187,11 @@ def infra(request, run, log=None):
         if job["conclusion"] == "cancelled" and TIMEOUT in text and step == TESTS and log and passed(log(job["id"])):
             found.append(f"{job['name']} `{step}` cap after passing tests")
             continue
-        # A full list may hold both: one real failure makes it a red round.
-        named = [str(n.get("message") or "") for n in notes if n.get("annotation_level") == "failure" and n.get("title")]
+        # A full list may hold both: one failure that isn't the host's, or has no assertion here, makes it a red round.
+        named = diagnose.failed_tests(n for n in notes if n.get("annotation_level") == "failure")
+        host = {n["title"] for n in notes if n.get("title") and HOST.search(str(n.get("message") or ""))}
         if job["conclusion"] == "cancelled" and TIMEOUT not in text or not (
-                step and SETUP.fullmatch(step) or all(map(HOST.search, named or [text]))):
+                step and SETUP.fullmatch(step) or (named <= host if named else HOST.search(text))):
             return None
         found.append(f"{job['name']} `{step or 'lost runner'}`")
     return ", ".join(found) or None
@@ -205,14 +206,14 @@ def uncompiled(repo, head, log):
 
 
 def shared(request, run, ideas):
-    """Every titled failing test of this PR run also failed in the red `main` run an open fix idea tracks: the PR
-    didn't cause it (coordinator 2026-12-23: #552, #553 stalled on main's failure). `ideas()` → [(idea, titles)].
-    Names the idea, else None. A failed shard without a titled failure (besides a sibling fast fail) → None."""
+    """Every named failing test of this PR run also failed in the red `main` run an open fix idea tracks: the PR
+    didn't cause it (coordinator 2026-12-23: #552, #553 stalled on main's failure). `ideas()` → [(idea, names)].
+    Names the idea, else None. A failed shard without a named failure (besides a sibling fast fail) → None."""
     titles = set()
     for job in failed_shards(request, run):
         notes = [n for n in request("GET", f"check-runs/{job['id']}/annotations?per_page=50")
                  if n.get("annotation_level") == "failure"]
-        named = {n["title"] for n in notes if n.get("title")}
+        named = diagnose.failed_tests(notes)
         if not named and not any(FAST_FAIL.search(str(n.get("message") or "")) for n in notes):
             return None
         titles |= named
@@ -223,15 +224,15 @@ def shared(request, run, ideas):
 
 
 def red_main_ideas(request):
-    """Open verified red-main fix ideas with the titled failing tests of their red run."""
+    """Open verified red-main fix ideas with the named failing tests of their red run."""
     found = []
     for issue in request("GET", "issues?labels=factory%3Aunblocker&state=open&per_page=20"):
         if not (red := main_red(issue)):
             continue
         jobs = request("GET", f"actions/runs/{red[1]}/jobs?per_page=100")["jobs"]
-        found.append((issue["number"], {n["title"] for j in jobs if j.get("conclusion") == "failure"
-                                        for n in request("GET", f"check-runs/{j['id']}/annotations?per_page=50")
-                                        if n.get("annotation_level") == "failure" and n.get("title")}))
+        found.append((issue["number"], diagnose.failed_tests(
+            n for j in jobs if j.get("conclusion") == "failure"
+            for n in request("GET", f"check-runs/{j['id']}/annotations?per_page=50") if n.get("annotation_level") == "failure")))
     return found
 
 
@@ -512,7 +513,7 @@ def reconcile_red(request, pr, repo, allowed, log=None):
     every = list(pages(request, path))
     if diagnose.updating(every, head):
         return "running"  # Admission updates the branch; the new head's round brings the full list.
-    raw = diagnose.since_restart(every)[1]
+    raw = diagnose.since_restart(every)[-1]
     # An attempt re-run as held never counts as a red round, even if its re-run is red.
     red -= {(m[2], m[3]) for c in every if _owned(c) and (m := HELD.search(c["body"])) and m[1] == str(n)}
     if hold:

@@ -252,7 +252,8 @@ class RepairTests(unittest.TestCase):
         many = "Tests failed: " + ", ".join(f"{n}{i}" for i in range(9) for n in names) + "."  # Longer than an assertion's cap.
         notes = {5: [note("Process completed with exit code 65."), note(many),
                      *[note(f"{n} is wrong", n) for n in names[:4]]],
-                 6: [note("Process completed with exit code 65."), *[note(f"{n} is wrong", n) for n in names[4:]]]}
+                 6: [note("Process completed with exit code 65."), note(f"Tests failed: {', '.join(names[4:])}."),
+                     *[note(f"{n} is wrong", n) for n in names[4:]]]}
         failed = {"app": {"id": 15368}, "head_sha": HEAD, "status": "completed", "conclusion": "failure"}
         self.worker.update(api=lambda path, **_: notes[int(path.split("/check-runs/")[1].split("/")[0])],
                            api_pages=lambda _: [{"check_runs": [failed | {"id": 5, "name": "ci-ios-test"},
@@ -263,8 +264,11 @@ class RepairTests(unittest.TestCase):
         self.assertIn(many, text)
         self.assertNotIn("exit code", text)
         self.assertTrue(text.endswith("These are all failed tests of these jobs. Fix them all in one push."), text)
-        notes[6] = [note("Fast fail: ci-ios-test failed first; this shard stopped.")]
-        self.assertTrue(self.worker["detail"](REPO, HEAD, None).endswith("CI stopped early, so later tests may fail too."))
+        full = notes[6]
+        for short in ([note("Fast fail: ci-ios-test failed first; this shard stopped.")], full[2:],  # Stopped; no list.
+                      [*full, note("A test run ended early (exit 1), so later tests did not run; this shard stopped.")]):
+            notes[6] = short
+            self.assertTrue(self.worker["detail"](REPO, HEAD, None).endswith("CI stopped early, so later tests may fail too."))
 
     def test_repair_requests_count_from_a_restart(self):
         def ask(sha):
@@ -488,6 +492,12 @@ class RepairTests(unittest.TestCase):
                                  "`unknown`, find the cause in the code and the failure artifact.\n\nFailed: ci-ios-test."
                                  f"\n\n<!-- factory-diagnose-fix:v1:{HEAD} -->"])
         self.assertTrue(diagnose.valid(text + "\n", HEAD))
+        # Review of #712: GitHub refused a restarted PR's branch update; the same head's new diagnosis gets its own round.
+        restart = asked | {"body": "Restarted.\n\n" + diagnose.RESTART.format(HEAD)}
+        comments[:], before = [*comments, restart, asked, found], len(posts)
+        for _ in range(2):
+            self.worker["repair"](PR | {"mergeable_state": "clean"}, REPO, [], 17, "synthetic")
+        self.assertEqual(posts[before:], posts[:1])
         # #679: a round for an older head doesn't spend this head's; this head's own does.
         older = {"user": OWNER | {"id": 17}, "created_at": "t", "updated_at": "t", "body": posts[0].replace(HEAD, "b" * 40)}
         labelled = found | {"body": text.replace("Fix:", "Fix (all in `project.yml`):")}  # #631
@@ -752,6 +762,7 @@ class StopTests(unittest.TestCase):
         self.assertEqual(posts, [])  # One note per head.
         # Its own failure too, or an untitled one, or no open fix idea → a normal red round.
         for notes, ideas in (({2: [note(title), note("Mine.test")], 3: [fast], 9: [note(title)]}, [idea]),
+                             ({2: [note(title), note("", f"Tests failed: {title}, Mine.test.")], 3: [fast], 9: [note(title)]}, [idea]),
                              ({2: [{"annotation_level": "failure", "message": "exit code 65"}], 3: [fast], 9: []}, [idea]),
                              ({2: [note(title)], 3: [fast], 9: [note(title)]}, [])):
             self.notes, self.unblockers, self.existing = notes, ideas, []
@@ -1037,9 +1048,13 @@ class StopTests(unittest.TestCase):
         # In a full list a real failure beside it makes the round Copilot's.
         posts, self.notes = [], [{"annotation_level": "failure", "title": t, "message": m} for t, m in (
             ("A.testA", message), ("A.testB", "XCTAssertTrue failed"))]
-        out, _ = self.run_stop(lambda path, method, body: posts.append((path, body)))
-        self.assertEqual((out, len(posts)), (f'checked=[[7,"{HEAD}"]]\n', 1))
-        self.assertIn("factory-ci-round:v1", posts[0][1]["body"])
+        for listed in (None, "Tests failed: A.testA, B.testCrash."):  # Named without an assertion: not known to be the host's.
+            posts.clear()
+            if listed:
+                self.notes = [self.notes[0], {"annotation_level": "failure", "message": listed}]
+            out, _ = self.run_stop(lambda path, method, body: posts.append((path, body)))
+            self.assertEqual((out, len(posts)), (f'checked=[[7,"{HEAD}"]]\n', 1))
+            self.assertIn("factory-ci-round:v1", posts[0][1]["body"])
 
     def test_restarted_pr_waits_for_its_updated_branch_then_starts_over(self):
         from scripts.factory import diagnose, guardrail_report

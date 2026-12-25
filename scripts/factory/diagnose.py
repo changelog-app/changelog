@@ -23,7 +23,7 @@ REQUEST = "<!-- factory-diagnose-requested:v1:{} -->"
 REQUESTED = re.compile(r"<!-- factory-diagnose-requested:v1:([a-f0-9]{40}) -->")
 FAILED = re.compile(r"<!-- factory-diagnose-failed:v1:[a-f0-9]{40} -->\Z")
 SHA = re.compile(r"[a-f0-9]{40}")
-MAX, TEST = 3, re.compile(r"\btest[A-Z0-9]\w*")
+MAX, LISTED, STOPPED_AT = 3, "Tests failed: ", re.compile(r"Fast fail: (?!ci-ios-)(\S+) failed")
 RESTART = "<!-- factory-full-list:v1:{} -->"
 RESTARTED = re.compile(r"<!-- factory-full-list:v1:([a-f0-9]{40}) -->\Z")
 CI_APP, REQUIRED = 15368, ("ci-core", "ci-ios")
@@ -55,18 +55,32 @@ def asks(comments):
 def updating(comments, head, now=None):
     """Restarted on this head within the hour: its branch update is due. After that (GitHub refuses an up-to-date branch)
     the PR goes on with the list it has (review of #712)."""
-    left, rest = since_restart(comments)
-    return left == head and (now or datetime.now(timezone.utc)) - timestamp(
-        comments[len(comments) - len(rest) - 1]["created_at"]) < timedelta(hours=1)
+    left, at, _ = since_restart(comments)
+    return left == head and (now or datetime.now(timezone.utc)) - timestamp(at) < timedelta(hours=1)
 
 
 def since_restart(comments):
-    """(head, comments after it) of the PR's restart with a full failure list, else (None, all). Red rounds, diagnoses and
-    repair requests count from there: before it, fast fail showed one failure per round (#679)."""
+    """(head, time, comments after it) of the PR's restart with a full failure list, else (None, "", all). Red rounds,
+    diagnoses and repair requests count from there: before it, fast fail showed one failure per round (#679)."""
     for i in range(len(comments) - 1, -1, -1):
         if (left := RESTARTED.search(comments[i]["body"] or "")) and bot(comments[i]):
-            return left[1], comments[i + 1:]
-    return None, comments
+            return left[1], comments[i]["created_at"], comments[i + 1:]
+    return None, "", comments
+
+
+def failed_tests(notes):
+    """Names in a shard's failure annotations (scripts/xcfail.py): its full list, the titles of its assertions and the test
+    fast fail stopped at. Swift Testing names carry no `test` prefix."""
+    names = set()
+    for n in notes:
+        message = str(n.get("message") or "")
+        if message.startswith(LISTED):
+            names |= set(message.removeprefix(LISTED).rstrip(".").split(", "))
+        elif n.get("title"):
+            names.add(n["title"])
+        elif at := STOPPED_AT.match(message):
+            names.add(at[1])
+    return names
 
 
 def cut(repo, head):
@@ -95,7 +109,7 @@ def again(comments, repo, head):
     if requested(comments)[0] == head:
         return False
     def red(sha):
-        return {test for _, notes in failures(repo, sha) for n in notes for test in TEST.findall(str(n.get("message") or ""))}
+        return {test for _, notes in failures(repo, sha) for test in failed_tests(notes)}
     # Every version compared must name its failed tests: without a name, the same failure would look like a new one.
     now, before = red(head), [red(REQUESTED.fullmatch(comments[i]["body"])[1]) for i in asks(comments)]
     return bool(now) and all(tests - now for tests in before)

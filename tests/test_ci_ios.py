@@ -94,6 +94,7 @@ else:
                 "sleep": '#!/bin/sh\nprintf "%s\\n" "$@" >> delays\n',
                 "xcodegen": '#!/bin/sh\n[ "$1" = generate ]\n',
                 "xcodebuild": """#!/bin/sh
+red() { echo "Test Case '-[QuickLogUITests.$1 testRed]' failed (1.0 seconds)."; }
 if [ "$TEST_RUNNER_QUICK_LOG_INCREASED_CONTRAST" = 1 ]; then
     echo "capture increased contrast" >> build-args
 fi
@@ -105,8 +106,8 @@ if [ "$TEST_RUNNER_WIDGET_FACES" = 1 ]; then
 fi
 case " $* " in *" test-without-building "*) [ -f booted ] || echo "tested before boot" >> build-args ;; esac
 printf '%s\\n' "$@" >> build-args
-case " $* " in *QuickLogUnit.xcresult*) case "$UNIT_FAILS" in "") ;; 1) exit 65 ;; *) exit "$UNIT_FAILS" ;; esac ;; esac
-case " $* " in *QuickLogDark.xcresult*) [ -z "$DARK_FAILS" ] || exit 65 ;; esac
+case " $* " in *QuickLogUnit.xcresult*) case "$UNIT_FAILS" in "") ;; 1) red CoreAppTests; exit 65 ;; *) exit "$UNIT_FAILS" ;; esac ;; esac
+case " $* " in *QuickLogDark.xcresult*) [ -z "$DARK_FAILS" ] || { red Dark; exit 65; } ;; esac
 """,
                 "codesign": '#!/bin/sh\n[ "$1" = --verify ] && printf "verify %s\\n" "${2##*/}" >> build-args\n',
             }.items():
@@ -213,6 +214,7 @@ case " $* " in *QuickLogDark.xcresult*) [ -z "$DARK_FAILS" ] || exit 65 ;; esac
                                               UNIT_FAILS="1", FAST_FAIL="true")
         self.assertNotEqual(result.returncode, 0)
         self.assertEqual(failed[-len(unit) - 2:], ["appearance light", *unit, "appearance light"])
+        self.assertIn("later tests did not run; this shard stopped.", result.stdout)  # Red without fast fail's own stop.
         result, _, _, failed = self.run_build({"devices": {IOS + "27-10": [image]}}, capture=True, shard="test",
                                               DARK_FAILS="1")
         self.assertNotEqual(result.returncode, 0)
@@ -222,6 +224,8 @@ case " $* " in *QuickLogDark.xcresult*) [ -z "$DARK_FAILS" ] || exit 65 ;; esac
         result, _, _, ran = self.run_build({"devices": {IOS + "27-10": [image]}}, capture=True, shard="test",
                                            UNIT_FAILS="1", DARK_FAILS="1", FAST_FAIL="false")
         self.assertEqual((result.returncode, ran), (65, failed))
+        self.assertIn("::error::Tests failed: CoreAppTests.testRed, Dark.testRed.\n", result.stdout)
+        self.assertNotIn("this shard stopped", result.stdout)
         # Any other exit is a crash or xcfail's own limit: stop, and say that the list may be short.
         result, _, _, ran = self.run_build({"devices": {IOS + "27-10": [image]}}, capture=True, shard="test",
                                            UNIT_FAILS="70", FAST_FAIL="false")

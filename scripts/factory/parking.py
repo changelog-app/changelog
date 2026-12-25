@@ -113,7 +113,7 @@ def resume_pr(repo, item):
              and (m := REPAIR_PARK.fullmatch(c["body"]))]
     if not parks or any(diagnose.bot(c) and HELD.search(c["body"]) for c in comments):  # A critic hold is final.
         return None
-    comments = diagnose.since_restart(comments)[1]
+    comments = diagnose.since_restart(comments)[-1]
     pr = api(f"repos/{repo}/pulls/{number}")
     live, state = {label["name"] for label in pr["labels"]}, pr["mergeable_state"]
     # Drafts too: Copilot PRs stay drafts until admission readies them (#296 parked as a draft).
@@ -177,6 +177,7 @@ def resume_stalled(repo, item):
         return None
     head = pr["head"]["sha"]
     comments = api(f"{path}/comments?per_page=100", paginate=True)
+    left, at, _ = diagnose.since_restart(comments)
     judged = {m[2] for c in comments if c["user"]["id"] == BOT_ID and c["created_at"] == c["updated_at"]
               and (m := ROUND.fullmatch(c["body"])) and m[1] == str(number)}
     judged |= {ask[0]} if (ask := diagnose.requested(comments)) else set()
@@ -184,8 +185,8 @@ def resume_stalled(repo, item):
         why = "is new since the stall"
     elif diagnose.green(repo, head, since=stall["created_at"]):
         why = "went green after the stall"
-    elif (left := diagnose.since_restart(comments)[0]) == head or left is None and diagnose.cut(repo, head):
-        if left is None:  # Marker first: a lost label removal is made up for on the next pass.
+    elif diagnose.cut(repo, head) if left is None else left == head and stall["created_at"] <= at:
+        if left is None:  # Marker first: a lost label removal is made up for on the next pass; a later stall stays.
             write_json(f"{path}/comments", "POST", {"body": (
                 "Restarted: CI stopped at the first failure in each round, so repair never saw the full list. The factory "
                 "updates this branch, every test runs, and the repair limits start over.\n\n" + diagnose.RESTART.format(head))})

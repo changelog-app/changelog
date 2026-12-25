@@ -47,12 +47,16 @@ class FastFailTests(unittest.TestCase):
         code, log = self.run_fake(2, *(line for i in range(5) for line in failed(f"test{i}")), "hang", record=record)
         self.assertEqual((code, log.splitlines()[-1]), (1, "5 tests failed; this shard stopped."))
         self.run_fake(2, *failed("testLast"), record=record)
+        # Review of #712: exit 65 is no full list when the runner left in the middle of a test, or no failure has a name.
+        self.assertEqual(self.run_fake(2, *failed("testLast"), CASE.format("testGone", "started").replace(" (12.3 seconds)", ""),
+                                       record=record)[0], 1)
+        self.assertEqual(self.run_fake(2, "Testing failed: the build failed", record=record + "2")[0], 1)
         xcfail.report(record, out)
         summary, *notes = out.getvalue().splitlines()
-        tests = ["testA", "testC", "testCrash", *(f"test{i}" for i in range(5)), "testLast"]
+        tests = ["testA", "testC", "testCrash", *(f"test{i}" for i in range(5)), "testLast", "testGone"]
         self.assertEqual(summary, f"::error::Tests failed: {', '.join('QuickLogScreenshotTests.' + t for t in tests)}.")
         self.assertEqual([note.split("title=")[1] for note in notes],
-                         [f"QuickLogScreenshotTests.{t}::{t} is wrong" for t in tests if t != "testCrash"][:7])
+                         [f"QuickLogScreenshotTests.{t}::{t} is wrong" for t in tests if t not in ("testCrash", "testGone")][:7])
 
     def test_only_a_pull_request_without_an_earlier_red_round_stops_at_its_first_failure(self):
         env = {"GITHUB_EVENT_NAME": "pull_request", "GITHUB_HEAD_REF": "copilot/x", "GITHUB_RUN_ID": "9", "GITHUB_REPOSITORY": "o/r"}

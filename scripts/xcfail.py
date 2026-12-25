@@ -20,6 +20,7 @@ import subprocess
 import sys
 import threading
 
+STARTED = re.compile(r"Test Case '-\[([\w.]+) (\w+)\]' started")
 FAILED = re.compile(r"Test Case '-\[([\w.]+) (\w+)\]' failed")
 ENDED = re.compile(r"Test Case '-\[([\w.]+) (\w+)\]' (passed|failed)")
 ISSUE = re.compile(r"^(\S+\.swift):(\d+): error: -\[([\w.]+) (\w+)\] : (.*)$")
@@ -94,7 +95,7 @@ def run(tries, command, stdout=sys.stdout, poll=POLL, check=sibling_failed, reco
 
     if fast:
         threading.Thread(target=watch, daemon=True).start()
-    counts, issues, ended, last = {}, {}, {}, None
+    counts, issues, ended, last, running = {}, {}, {}, None, set()
     for line in proc.stdout:
         stdout.write(line)
         text = line.rstrip("\n")
@@ -108,8 +109,11 @@ def run(tries, command, stdout=sys.stdout, poll=POLL, check=sibling_failed, reco
             issues[last][2].append(text)
         else:
             last = None
+        if match := STARTED.search(line):
+            running.add(f"{match[1].rsplit('.', 1)[-1]}.{match[2]}")
         if match := ENDED.search(line):
-            ended[f"{match[1].rsplit('.', 1)[-1]}.{match[2]}"] = match[3]
+            ended[name := f"{match[1].rsplit('.', 1)[-1]}.{match[2]}"] = match[3]
+            running.discard(name)
         if match := FAILED.search(line):
             name = f"{match[1].rsplit('.', 1)[-1]}.{match[2]}"
             counts[name] = counts.get(name, 0) + 1
@@ -131,9 +135,11 @@ def run(tries, command, stdout=sys.stdout, poll=POLL, check=sibling_failed, reco
         if fast:
             stdout.writelines(list(notes.values())[:EVIDENCE_MAX])
         else:
-            crashed = [name for name, end in ended.items() if end == "failed" and name not in notes]
+            bare = [name for name in [*(n for n, end in ended.items() if end == "failed"), *sorted(running)] if name not in notes]
             with open(record, "a", encoding="utf-8") as out:
-                out.writelines(json.dumps([name, notes.get(name, "")]) + "\n" for name in [*notes, *crashed])
+                out.writelines(json.dumps([name, notes.get(name, "")]) + "\n" for name in [*notes, *bare])
+            if code == 65 and (running or not (notes or bare)):  # Cut off in a test, or red for no named one: no full list.
+                code = 1
     if reason:
         stdout.write(f"{'::error::' if fast else ''}{reason[0]}; this shard stopped.\n")
         return 1

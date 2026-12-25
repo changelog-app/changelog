@@ -191,8 +191,11 @@ class ParkingTests(unittest.TestCase):
         restart = writes[0].args[2]["body"]
         self.assertTrue(restart.endswith(parking.diagnose.RESTART.format(bff)))
         self.assertEqual(runs[0].args[-1], "repos/org/repo/issues/366/labels/factory%3Astalled")
-        result, runs, writes = stalled([stall], bff, red, comments=[*history, note(restart)], cut=True)  # Label write lost.
+        after = note(restart, "2026-12-17T16:00:00Z")
+        result, runs, writes = stalled([stall], bff, red, comments=[*history, after], cut=True)  # Label write lost.
         self.assertEqual((result, len(runs), writes), ("restarted", 1, []))
+        again = stall | {"created_at": "2026-12-17T18:00:00Z", "id": 9}
+        self.assertIsNone(stalled([stall, again], bff, red, comments=[*history, after], cut=True)[0])  # A new stall stays.
         later = [*history, note(restart), note(f"<!-- factory-ci-round:v1:366:{c70}:1 -->")]
         self.assertIsNone(stalled([stall], c70, red, comments=later, cut=True)[0])  # Once per PR.
         self.assertIsNone(stalled([stall | {"actor": {"id": owner}}], c70, queued, comments=history)[0])

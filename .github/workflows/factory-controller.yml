@@ -635,14 +635,17 @@ jobs:
               failed = sorted((r for r in runs if r["app"]["id"] == 15368 and r["name"] in REPAIRED
                                and r["status"] == "completed" and r["conclusion"] in FAILED), key=lambda r: r["name"])
               lines = [f"Failed: {', '.join(r['name'] for r in failed)}."] if failed else []
-              named = stopped = False
+              named, complete = False, True
               for r in failed:
                   notes = [n for n in api(f"repos/{repo}/check-runs/{positive(r['id'])}/annotations?per_page=50")
                            if n.get("annotation_level") == "failure"]
-                  stopped |= any("; this shard stopped" in str(n.get("message") or "") for n in notes)
+                  told = [str(n.get("message") or "") for n in notes]
+                  if r["name"] != "ci-core":  # Its full list (xcfail.py report), not cut anywhere.
+                      complete &= any(m.startswith("Tests failed: ") and len(m) <= 4000 for m in told) and not any(
+                          "; this shard stopped" in m for m in told)
                   # The exit code and the sibling's stop say nothing beside a real failure.
                   for note in [n for n in notes if not NOISE.match(str(n.get("message") or ""))] or notes[-1:]:
-                      if len(lines) > 25:
+                      if len(lines) > 40:
                           break
                       test = re.sub(r"[^A-Za-z0-9._]", "", str(note.get("title") or ""))[:120]
                       named |= bool(test)
@@ -652,8 +655,8 @@ jobs:
                       text = text[:4000 if text.startswith("Tests failed: ") else 700]  # Every name, one assertion each.
                       lines.append(f"- {r['name']} {path}:{int(note.get('start_line') or 0)}: {test + ': ' if test else ''}{text}")
               if named:
-                  lines.append("CI stopped early, so later tests may fail too." if stopped else
-                               "These are all failed tests of these jobs. Fix them all in one push.")
+                  lines.append("These are all failed tests of these jobs. Fix them all in one push." if complete else
+                               "CI stopped early, so later tests may fail too.")
               # Failure screenshot and UI tree ride the shard's `ci-ios-failure` artifact.
               run_ids = {m[1] for r in failed if r["name"] in ("ci-ios-test", "ci-ios-screens") and (m := re.fullmatch(
                   rf"https://github\.com/{re.escape(repo)}/actions/runs/([1-9]\d*)/job/[1-9]\d*", str(r.get("details_url") or "")))}
@@ -960,7 +963,8 @@ jobs:
                   if state == "red" and not held:
                       ask = review_fix(comments, repo, n, head, owner,
                                        " Also fix the failed required checks on this head." + detail(repo, head, None))
-              ask = ask or diagnosis_fix(comments, repo, n, head, owner) or blocker_fix(comments, head, owner)
+              current = since_restart(comments)  # A refused branch update leaves the restarted PR on the same head.
+              ask = ask or diagnosis_fix(current, repo, n, head, owner) or blocker_fix(comments, head, owner)
               if ask:
                   if idle(api(issue + "/timeline?per_page=100", paginate=True)):
                       posted = credential(issue + "/comments", token, ask)
@@ -970,7 +974,7 @@ jobs:
                               else "Review")
                       print(f"{kind} fix requested on #{n}.")
                   return
-              if diagnosing(comments, head):
+              if diagnosing(current, head):
                   return  # This head waits for its diagnosis round, not a generic nudge.
               sent = budget(api(issue + "/comments?per_page=100", paginate=True), n, head, owner)
               def evidence():
@@ -987,7 +991,7 @@ jobs:
                   return  # The run's end wakes the controller again.
               if reason == CHECKS and (held or critic_pending(comments, head, datetime.now(timezone.utc)) or any(
                       c["user"]["id"] == owner and f"<!-- factory-review-fix:v1:{head} -->" in c["body"]
-                      and "Also fix the failed required checks" in c["body"] for c in comments)):
+                      and "Also fix the failed required checks" in c["body"] for c in current)):
                   return  # The critic's round carries this head's red CI.
               if not idle(api(issue + "/timeline?per_page=100", paginate=True)) or evidence() != reason:
                   return
