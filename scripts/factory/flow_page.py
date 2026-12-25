@@ -477,9 +477,59 @@ SCRIPT = """
       Plotly.Plots.resize(g); }); });
   });
   matchMedia('(prefers-color-scheme: dark)').addEventListener('change', apply);
+  document.querySelectorAll('.updated time').forEach(function(t){
+    t.textContent = new Date(t.dateTime).toLocaleString('en-US', {month: 'short', day: 'numeric', hour: 'numeric',
+      minute: '2-digit', timeZoneName: 'short'});
+  });
 })();
 </script>
 """
+
+# Only the local server adds this, so the file on disk never shows a button that can't work.
+REFRESH = """
+<style>
+.refresh{float:right;display:flex;align-items:center;gap:12px;max-width:60%%;color:var(--muted);font-size:14px}
+.refresh button{font:inherit;font-weight:600;min-height:44px;padding:0 20px;border:0;border-radius:22px;flex:none;
+background:var(--accent);color:var(--bg);cursor:pointer}
+.refresh button:disabled{opacity:.6;cursor:default}
+.refresh button:focus-visible{outline:3px solid var(--text);outline-offset:2px}
+.refresh .bad{color:var(--bad);font-weight:600}
+@media (max-width:980px){.refresh{float:none;max-width:none;margin-bottom:16px}}
+</style>
+<div class="refresh"><span role="status"></span><button type="button">Refresh</button></div>
+<script>
+(function(){
+  const token = %s, page = %s;
+  const button = document.querySelector('.refresh button'), note = document.querySelector('.refresh span');
+  function say(text, bad){ note.textContent = text; note.className = bad ? 'bad' : ''; }
+  function busy(on){ button.disabled = on; button.textContent = on ? 'Refreshing…' : 'Refresh'; }
+  function lost(){ busy(false); say('The dashboard server is not running; start it and try again.', true); }
+  function show(s){
+    busy(s.running);
+    if (s.running) { say('Reading GitHub, ' + s.seconds + ' s'); setTimeout(check, 1000); }
+    else if (s.page !== page) location.reload();
+    else if (s.error) say('Refresh failed, these are the earlier numbers. ' + s.error, true);
+    else say(s.took === null ? '' : 'Last refresh took ' + s.took + ' s');
+  }
+  function check(){ fetch('/status').then(function(r){ return r.json(); }).then(show).catch(lost); }
+  button.addEventListener('click', function(){
+    busy(true); say('Reading GitHub');
+    fetch('/refresh', {method: 'POST', headers: {'X-Refresh-Token': token}}).then(function(r){
+      if (r.status === 403) location.reload(); else return r.json().then(show);
+    }).catch(lost);
+  });
+  check();
+})();
+</script>
+"""
+EMPTY = (f"<!doctype html><html><head><meta charset='utf-8'><title>Factory health</title><style>"
+         f"{CSS % ({**THEME['light'], 'font': FONT} | {'d' + k: v for k, v in THEME['dark'].items()})}</style></head><body>"
+         "<header><h1>Factory health</h1><p class='updated'>No data read yet.</p></header></body></html>")
+
+
+def with_refresh(page, token, version):
+    """The page as the local server shows it; `version` tells the script when a newer page is ready."""
+    return page.replace("<header>", "<header>" + REFRESH % (json.dumps(token), json.dumps(version)), 1)
 
 
 def render(m, markers):
@@ -492,7 +542,8 @@ def render(m, markers):
     return (
         "<!doctype html><html><head><meta charset='utf-8'><meta name='viewport' content='width=device-width'>"
         f"<title>Factory health</title><style>{css}</style></head><body>"
-        f"<header><h1>Factory health</h1><p class='updated'>Data through {m['now']:%b %-d, %H:%M} UTC · last 7 "
+        f"<header><h1>Factory health</h1><p class='updated'>Data read <time datetime='{m['now']:%Y-%m-%dT%H:%M:%SZ}'>"
+        f"{m['now']:%b %-d, %H:%M} UTC</time> · last 7 "
         "complete UTC days · ▾ marks factory changes (hover it)</p>" + tiles(m) + "</header><main>" + "".join(sections)
         + "</main>"
         "<footer><details><summary>How these are counted</summary><p>Definitions live in scripts/factory/flow.py. "

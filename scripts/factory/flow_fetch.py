@@ -273,21 +273,26 @@ def runs(source, start, end, workflow=None):
     last = source.load("meta.json", {}).get(name)
     if last:
         start = max(start, datetime.fromisoformat(last.replace("Z", "+00:00")) - timedelta(days=3))
-    windows = [(start, end)]
-    while windows:
-        a, b = windows.pop()
+    def read(window, page):
+        a, b = window
         query = urlencode({"created": f"{stamp(a)}..{stamp(b - timedelta(seconds=1))}"})
-        first = source.get(f"{base}?{query}&per_page=100&page=1")
-        if first["total_count"] >= RUN_CAP and b - a > timedelta(minutes=10):
-            windows += [(a, a + (b - a) / 2), (a + (b - a) / 2, b)]
-            continue
-        rows = first["workflow_runs"]
-        page = 2
-        while len(rows) < first["total_count"] and len(rows) == 100 * (page - 1):
-            rows += source.get(f"{base}?{query}&per_page=100&page={page}")["workflow_runs"]
-            page += 1
-        for row in rows:
-            known[row["id"]] = run_facts(row)
+        return source.get(f"{base}?{query}&per_page=100&page={page}")
+    windows, rows, rest = [(start, end)], [], []
+    while windows:
+        split = []
+        for (a, b), first in zip(windows, source.each(lambda w: read(w, 1), windows)):
+            if first["total_count"] >= RUN_CAP and b - a > timedelta(minutes=10):
+                split += [(a, a + (b - a) / 2), (a + (b - a) / 2, b)]
+                continue
+            rows += first["workflow_runs"]
+            last_page = -(-min(first["total_count"], RUN_CAP) // 100)
+            rest += [((a, b), page) for page in range(2, last_page + 1)]
+        windows = split
+    # Pages are slow (about 2 s each), so they are read side by side.
+    for batch in source.each(lambda job: read(*job), rest):
+        rows += batch["workflow_runs"]
+    for row in rows:
+        known[row["id"]] = run_facts(row)
     source.save(name, known)
     source.save("meta.json", source.load("meta.json", {}) | {name: stamp(end - timedelta(minutes=5))})
     return known
