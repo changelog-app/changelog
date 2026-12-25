@@ -18,10 +18,10 @@ ROUND = re.compile(r"<!-- factory-ci-round:v1:([1-9]\d*):([a-f0-9]{40}):([1-9]\d
 STALL = "<!-- factory-ci-stall:v1 -->"
 STALLED = "factory:stalled"
 CONFLICT = re.compile(r"<!-- factory-watchdog:conflict:v1:([a-f0-9]{40}):[a-f0-9]{40} -->\Z")
-# Runner starvation (#241, #249, #253): "not acquired" costs no runner minutes, so re-run every GAP for up to WINDOW
-# per run, then one visible notice (coordinator 2026-12-16; was 3 retries, 30 min apart). A note every NOTE_EVERY
-# attempts keeps the 4 h stall clock fresh without a comment per retry.
-WINDOW = timedelta(hours=6)
+# Runner starvation (#241, #249, #253): "not acquired" costs no runner minutes and says nothing about the code, so
+# re-run every GAP until a job gets a runner (coordinator 2026-12-25: a 6 h limit left #719 for a hand re-run). A note
+# every NOTE_EVERY attempts keeps the 4 h stall clock fresh without a comment per retry. GitHub refuses a run's 51st
+# re-run: the notes end there and the stall note follows.
 NOTE_EVERY = 3
 # GitHub ends a job past `timeout-minutes` as `cancelled` with this annotation (#301, #296, #300 sat 1-3 h silent).
 TIMEOUT = "has exceeded the maximum execution time"
@@ -268,14 +268,9 @@ def report_infra(request, n, head, why, run):
         request("POST", f"issues/{issue['number']}/comments", {"body": f"{line}\n\n{marker}"})
 
 
-def expired(run, now):
-    """Starved for WINDOW since the run's first attempt: stop re-running and say so once."""
-    return now - _time(run["created_at"]) >= WINDOW
-
-
 def due(run, now):
-    """A starved attempt earns the next one GAP after it started, until the run is WINDOW old."""
-    return not expired(run, now) and (run["run_attempt"] == 1 or now - _time(run["run_started_at"]) >= GAP)
+    """A starved attempt earns the next one GAP after it started."""
+    return run["run_attempt"] == 1 or now - _time(run["run_started_at"]) >= GAP
 
 
 def noted(run):
@@ -292,13 +287,6 @@ def rerun(request, run, where, marker):
             f"\n\n<!-- factory-ci-rerun:v1:{marker}:{run['head_sha']}:{attempt} -->")})
 
 
-def starved_out(where, run):
-    """One notice per head once WINDOW of re-runs found no runner: never a silent wait."""
-    return (f"{where} CI at {run['head_sha'][:7]} never got a runner in {WINDOW.seconds // 3600} h of re-runs; "
-            "re-runs stopped. A push starts a new window."
-            f"\n\n<!-- factory-ci-starved:v1:{run['head_sha']} -->")
-
-
 # ci.yml run-name of autonomy.dispatch_full's suite=full dispatch.
 FULL_TITLE = "CI full suite"
 
@@ -313,7 +301,7 @@ def quiet(request, run):
 
 def rerun_main(request, now=None):
     """Newest main push CI run starved, or a release job of it did (coordinator 2026-12-16: TestFlight sat
-    behind a red qa-tour) → re-run failed jobs every GAP for up to WINDOW, then one bot-log notice. Behind quiet
+    behind a red qa-tour) → re-run failed jobs every GAP. Behind quiet
     pushes, the newest push whose release job starved gets the same (coordinator 2026-12-24: #642's script-only
     push hid run 51469384639's starved testflight); its job's `latest` skips a build already uploaded. The newest
     full-suite dispatch gets the same (coordinator 2026-12-23: run 51289394163's ci-ios-test never got a runner,
@@ -336,14 +324,8 @@ def rerun_main(request, now=None):
         if ((run["path"], run["head_branch"], run["event"]) != (CI, "main", event)
                 or run["status"] != "completed" or run["conclusion"] not in ("failure", "cancelled")
                 or not re.fullmatch("[a-f0-9]{40}", run["head_sha"])
-                or not (expired(run, now) or due(run, now))
+                or not due(run, now)
                 or not (starved(request, run) or event == "push" and release_starved(request, run))):
-            continue
-        if expired(run, now):
-            notice = starved_out(where, run)
-            logged = pages(request, f"issues/{LOG}/comments?since={run['created_at']}")
-            if not any(_owned(c) and c["body"] == notice for c in logged):
-                request("POST", f"issues/{LOG}/comments", {"body": notice})
             continue
         rerun(request, run, where, "main" if event == "push" else "main-full")
         done = done or run["id"]
@@ -351,7 +333,7 @@ def rerun_main(request, now=None):
 
 
 def red_history(request, pr, repo, now=None, log=None):
-    """Return (red rounds, starved run to re-run, starved-out run, held, red starts, still running). Runner-starved and infra
+    """Return (red rounds, starved run to re-run, held, red starts, still running). Runner-starved and infra
     attempts never count as red; held = (kind, why, run) when the live head's newest attempt is infra or a first-attempt
     flake."""
     # One branch page, newest runs first. Look behind reruns only until two rounds are proven.
@@ -429,26 +411,24 @@ def red_history(request, pr, repo, now=None, log=None):
         held[key] = ("flake", why)
     hold = newest and key in held and (*held[key], newest)
     running = newest is not None and newest["status"] != "completed"
-    hungry_now = newest is not None and key in hungry
-    retry = newest if hungry_now and due(newest, now) else None
-    spent = newest if hungry_now and expired(newest, now) else None
+    retry = newest if newest is not None and key in hungry and due(newest, now) else None
     budget = 6
     for run in sorted(reruns, key=lambda r: r["head_sha"] != head):
         for attempt in range(run["run_attempt"] - 1, 0, -1):
             if not budget or (len(red) >= 2 and any(sha == head for sha, _ in red)):
-                return red, retry, spent, hold, starts, running
+                return red, retry, hold, starts, running
             old = request("GET", f"actions/runs/{run['id']}/attempts/{attempt}")
             budget -= 1
             if (old["id"], old["head_sha"], old["run_attempt"]) != (run["id"], run["head_sha"], attempt):
                 raise ValueError("Inconsistent CI attempt")
             observe(old)
-    return red, retry, spent, hold, starts, running
+    return red, retry, hold, starts, running
 
 
 def rerun_parked(request, pr, repo, allowed):
     """Coordinator 2026-12-23 (#605 at 6bcf8288): a parked PR's recovery push whose Mac shard never got a runner was
-    never re-run (`eligible` skips parked PRs), so it never went green and never unparked. Starvation only, same gap,
-    window and notes as `reconcile_red`, for a head whose CI run started after the newest park label; never a red
+    never re-run (`eligible` skips parked PRs), so it never went green and never unparked. Starvation only, same gap
+    and notes as `reconcile_red`, for a head whose CI run started after the newest park label; never a red
     round, Copilot ask or stall. A halt, an older head or any other failure: nothing. Nor a hand park: green can't
     unpark it (#598 took five re-runs). Returns the re-run id."""
     names = {label["name"] for label in pr["labels"]}
@@ -462,24 +442,18 @@ def rerun_parked(request, pr, repo, allowed):
                    if e.get("event") == "labeled" and (e.get("label") or {}).get("name") == "factory:parked")
     if not parks or parks[-1][1] != BOT:
         return None
-    _, retry, spent, *_ = red_history(request, pr, repo)
-    for run in (retry, spent):
-        if run is None or run["head_sha"] != head or run["created_at"] < parks[-1][0]:
-            continue
-        live = request("GET", f"pulls/{n}")
-        if (live["head"]["sha"] != head or {label["name"] for label in live["labels"]} != names
-                or live.get("mergeable_state") == "dirty"):
-            return None
-        if run is retry:
-            rerun(request, run, f"#{n}", n)
-            if noted(run):
-                request("POST", f"issues/{n}/comments", {"body": (
-                    f"CI never got a runner. Re-ran failed jobs (retry {run['run_attempt']}).")})
-            return run["id"]
-        notice = starved_out(f"#{n}", run)
-        if not any(_owned(c) and c["body"] == notice for c in pages(request, f"issues/{n}/comments")):
-            request("POST", f"issues/{n}/comments", {"body": notice})
-    return None
+    run = red_history(request, pr, repo)[1]
+    if run is None or run["head_sha"] != head or run["created_at"] < parks[-1][0]:
+        return None
+    live = request("GET", f"pulls/{n}")
+    if (live["head"]["sha"] != head or {label["name"] for label in live["labels"]} != names
+            or live.get("mergeable_state") == "dirty"):
+        return None
+    rerun(request, run, f"#{n}", n)
+    if noted(run):
+        request("POST", f"issues/{n}/comments", {"body": (
+            f"CI never got a runner. Re-ran failed jobs (retry {run['run_attempt']}).")})
+    return run["id"]
 
 
 def reconcile_red(request, pr, repo, allowed, log=None):
@@ -491,7 +465,7 @@ def reconcile_red(request, pr, repo, allowed, log=None):
     if type(n) is not int or n < 1:
         raise ValueError("Invalid PR number")
     head = pr["head"]["sha"]
-    red, retry, spent, hold, starts, running = red_history(request, pr, repo, log=log)
+    red, retry, hold, starts, running = red_history(request, pr, repo, log=log)
     if retry is not None:
         live = request("GET", f"pulls/{n}")
         # A conflicting head can't merge; its fix is a new head with its own CI (#651, 2026-12-24).
@@ -501,12 +475,6 @@ def reconcile_red(request, pr, repo, allowed, log=None):
             if noted(retry):
                 request("POST", f"issues/{n}/comments", {"body": (
                     f"CI never got a runner. Re-ran failed jobs (retry {retry['run_attempt']}).")})
-    if spent is not None:
-        notice = starved_out(f"#{n}", spent)
-        live = request("GET", f"pulls/{n}")
-        if (eligible(live, repo, allowed) and live["head"]["sha"] == head
-                and not any(_owned(c) and c["body"] == notice for c in pages(request, f"issues/{n}/comments"))):
-            request("POST", f"issues/{n}/comments", {"body": notice})
     if not hold and head not in {sha for sha, _ in red}:
         return "running" if running else None
     path = f"issues/{n}/comments"

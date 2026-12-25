@@ -867,7 +867,7 @@ class StopTests(unittest.TestCase):
                                           {"body": f"<!-- factory-ci-round:v1:7:{HEAD}:1 -->"})])
                 self.assertEqual(out, f'checked=[[7,"{HEAD}"]]\n')
 
-    def test_runner_starved_ci_reruns_every_5_min_for_6_h_then_one_notice_and_is_never_a_round(self):
+    def test_runner_starved_ci_reruns_every_5_min_without_a_limit_and_is_never_a_round(self):
         # #253: PR CI 49582008126 starved on attempts 1 and 2; one re-run per head left it red for hours.
         posts = []
         out, _ = self.run_stop(lambda path, method, body: posts.append((path, body)), jobs=self.STARVED)
@@ -880,28 +880,23 @@ class StopTests(unittest.TestCase):
         out, _ = self.run_stop(lambda path, method, body: posts.append((path, body)), jobs=self.STARVED, state="dirty")
         self.assertEqual((posts, out), ([], f'checked=[[7,"{HEAD}"]]\n'))
         now = datetime.now(timezone.utc)
-        # Coordinator 2026-12-16: no 3× cap. PR notes on retries 1, 4, 7, … keep the 4 h stall clock fresh.
+        # No limit on tries or time (coordinator 2026-12-25: #719 stopped 6 h after its run began, all else green). PR
+        # notes on retries 1, 4, 7, … keep the 4 h stall clock fresh.
         for attempt, started, reruns, notes in ((2, now - timedelta(minutes=3), 0, 0), (2, now - timedelta(minutes=6), 1, 0),
                                                 (3, now - timedelta(minutes=40), 1, 0), (4, now - timedelta(hours=2), 1, 1),
-                                                (9, now - timedelta(minutes=6), 1, 0)):
+                                                (9, now - timedelta(minutes=6), 1, 0), (40, now - timedelta(minutes=6), 1, 1)):
             posts.clear()
-            again = self.RED | {"run_attempt": attempt, "run_started_at": started.strftime("%Y-%m-%dT%H:%M:%SZ")}
+            again = self.RED | {"run_attempt": attempt, "created_at": LONG_AGO, "run_started_at": started.strftime("%Y-%m-%dT%H:%M:%SZ")}
             self.run_stop(lambda path, method, body: posts.append((path, body)), runs=[again], jobs=self.STARVED)
             self.assertEqual(len([p for p in posts if p[0].endswith("/rerun-failed-jobs")]), reruns, attempt)
             self.assertEqual(len([p for p in posts if "/comments" in p[0]]), notes, attempt)
             self.assertFalse([p for p in posts if "factory-ci-round" in str(p)])
-        # 6 h after the run's first attempt: no re-run; one notice on the PR, never a silent wait.
-        spent = self.RED | {"run_attempt": 12, "created_at": LONG_AGO, "run_started_at": RECENT}
+        # A job that got a runner and died there is not starved, however long the run has waited.
+        died = [j | {"runner_name": "r"} if j["conclusion"] == "cancelled" else j for j in self.STARVED]
+        self.assertNotEqual(died, self.STARVED)
         posts.clear()
-        self.run_stop(lambda path, method, body: posts.append((path, body)), runs=[spent], jobs=self.STARVED)
-        notice = posts[0][1]["body"]
-        self.assertEqual([p[0] for p in posts], [f"repos/{REPO}/issues/7/comments"])
-        self.assertIn(f"#7 CI at {HEAD[:7]} never got a runner in 6 h", notice)
-        self.assertTrue(notice.endswith(f"<!-- factory-ci-starved:v1:{HEAD} -->"))
-        self.existing = [{"user": {"id": 41898282}, "body": notice, "created_at": "t", "updated_at": "t"}]
-        posts.clear()
-        self.run_stop(lambda path, method, body: posts.append((path, body)), runs=[spent], jobs=self.STARVED)
-        self.assertEqual(posts, [])
+        self.run_stop(lambda path, method, body: posts.append((path, body)), runs=[again], jobs=died)
+        self.assertFalse([p for p in posts if p[0].endswith("/rerun-failed-jobs")])
 
     def test_starved_optional_timer_alone_is_neither_a_rerun_nor_a_round(self):
         # Coordinator 2026-12-22: #580's ci-ios-timer never got an xcode-27 runner 3× (13:26-15:25Z) while the
@@ -943,9 +938,8 @@ class StopTests(unittest.TestCase):
         # A newer full suite supersedes: only the newest is ever re-run.
         newer = full | {"id": 10, "status": "in_progress"}
         self.assertFalse([p for p in stop(jobs=starved, full=[newer, full]) if "rerun" in p[0]])
-        spent = full | {"run_attempt": 14, "created_at": LONG_AGO, "run_started_at": recent}
-        self.assertEqual([p[0] for p in stop(jobs=starved, full=[spent])], [f"repos/{REPO}/issues/84/comments"])
-        self.assertTrue(posts[0][1]["body"].startswith("main full suite CI at"))
+        old = full | {"run_attempt": 14, "created_at": LONG_AGO, "run_started_at": RECENT}  # No limit.
+        self.assertEqual([p[0] for p in stop(jobs=starved, full=[old])], [f"repos/{REPO}/actions/runs/9/rerun-failed-jobs"])
 
     def test_parked_recovery_head_still_gets_its_starved_jobs_rerun(self):
         # Coordinator 2026-12-23: #605 parked at a546caa9; recovery push 6bcf8288's screens shard never got a
@@ -971,7 +965,7 @@ class StopTests(unittest.TestCase):
             with self.subTest(change=change):
                 self.assertEqual(stop(**change), [])
 
-    def test_starved_main_push_reruns_for_6_h_and_never_a_real_failure(self):
+    def test_starved_main_push_reruns_without_a_limit_and_never_a_real_failure(self):
         # Main runs 49552932325, 49555048635: macOS jobs never acquired a runner, testflight skipped.
         main = self.RED | {"id": 9, "event": "push", "head_branch": "main", "pull_requests": []}
         green = self.RED | {"conclusion": "success"}
@@ -999,15 +993,10 @@ class StopTests(unittest.TestCase):
             posts.clear()
             self.run_stop(lambda path, method, body: posts.append((path, body)), runs=[green], jobs=jobs, main=[later])
             self.assertFalse([p for p in posts if "rerun" in p[0] or "/84/" in p[0]])
-        spent = main | {"run_attempt": 14, "created_at": LONG_AGO, "run_started_at": recent}
+        old = main | {"run_attempt": 14, "created_at": LONG_AGO, "run_started_at": RECENT}
         posts.clear()
-        self.run_stop(lambda path, method, body: posts.append((path, body)), runs=[green], jobs=self.STARVED, main=[spent])
-        self.assertEqual([p[0] for p in posts], [f"repos/{REPO}/issues/84/comments"])
-        self.assertIn("main CI at aaaaaaa never got a runner in 6 h", posts[0][1]["body"])
-        self.status = [{"user": {"id": 41898282}, "body": posts[0][1]["body"], "created_at": "t", "updated_at": "t"}]
-        posts.clear()
-        self.run_stop(lambda path, method, body: posts.append((path, body)), runs=[green], jobs=self.STARVED, main=[spent])
-        self.assertEqual(posts, [])
+        self.run_stop(lambda path, method, body: posts.append((path, body)), runs=[green], jobs=self.STARVED, main=[old])
+        self.assertEqual([p[0] for p in posts], [f"repos/{REPO}/actions/runs/9/rerun-failed-jobs"])
 
     def test_starved_testflight_behind_quiet_pushes_reruns_until_a_later_upload_or_failure(self):
         # Coordinator 2026-12-24: run 51469384639 (aea92cb0, #605 + #602): testflight never got a runner. #642's
@@ -1038,9 +1027,7 @@ class StopTests(unittest.TestCase):
                            ([script | {"conclusion": "failure"}, app], {})):       # Newer push really red.
             with self.subTest(main=[r["id"] for r in main], jobs=jobs):
                 self.assertEqual(stop(main, **jobs), [])
-        expired = app | {"created_at": LONG_AGO}
-        self.assertEqual(stop([script, expired]), [f"repos/{REPO}/issues/84/comments"])
-        self.assertTrue(posts[0][1]["body"].startswith("main CI at ccccccc never got a runner in 6 h"))
+        self.assertEqual(stop([script, app | {"created_at": LONG_AGO}])[0], f"repos/{REPO}/actions/runs/11/rerun-failed-jobs")
 
     def test_job_timeout_is_a_red_round_but_a_superseded_cancel_is_not(self):
         # #301 49700580230, #296 49707660584, #300 49713613093: ci-ios hit 30 min, conclusion cancelled, 12 steps.
