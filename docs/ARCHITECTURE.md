@@ -854,7 +854,9 @@ completion wakes controller. Required `ci-ios` (ubuntu) passes only when macOS
 shards did (coordinator 2026-12-16: PR wall time ≤ 30 min, full coverage; one
 job took 32–38 min, #313 hit 50). PRs split touched areas across both shards in light and dark.
 `ci-ios-test` builds and runs unit tests; merge groups compile only.
-`ci-ios-screens` adds Lock Screen faces and widgets for widget paths; never runs for merge groups.
+`ci-ios-screens` adds Lock Screen faces and widgets for widget paths; never runs for merge groups. With the faces: the QA
+tour's two `widget-redacted-*` steps, light, red on failure (2026-12-25: nothing on a PR checked what hidden widgets
+speak, #631 nearly shipped a leak); dark ones stay in the tour.
 Full suite: test runs every light area including AX5. Both shards split dark areas by PR share.
 Screens also runs faces and dark AX5. Widgets go last; their appearance switch left later launches light.
 PR share (`ci_paths.shares`, `SCREENS_AREAS`): Timeline, Settings, DayLine, Practice, Backup on screens (~28 min),
@@ -906,7 +908,8 @@ dark capture only for areas whose `paths` changed (`scripts/screenshot-sets/*.js
 `ci_paths.areas`). Changed iOS path no area claims (shared app code, `ci.yml`, `ci-ios.sh`, the registry) → every
 area; `NO_AREA` (unit and Core tests, QATour, widget code) → none. Widget capture only for
 `ci_paths.WIDGETS` (widget target sources, Core widget snapshot and day-line models, widget test code, build and
-capture plumbing). Owner 2026-12-23 (7 of 21 widget rounds 12-20..23 were list or other-job edits): a `project.yml`
+capture plumbing). New widget tests, QA boards and `*Intents.swift` in both lists by name pattern (`WIDGET_CODE`,
+2026-12-25: hand-listed files made #598, #631 and #714 clash), no list edit. Owner 2026-12-23 (7 of 21 widget rounds 12-20..23 were list or other-job edits): a `project.yml`
 patch that only adds or drops non-WIDGETS `.swift` list entries, or a `ci.yml` patch inside jobs other than `paths`,
 `ci-ios-test`, `ci-ios-screens`, `ci-ios` (read at the head SHA), is not a widget path; no patch, a read error or any
 other line keeps widgets on. `App/QAHooks.swift` stays: its `makeStore` feeds the live widget publisher.

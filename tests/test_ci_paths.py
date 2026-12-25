@@ -205,6 +205,19 @@ class CiPathsTests(unittest.TestCase):
                          ["skip=false", "widgets=false", "first=", "test_areas=none", "screens_areas=none", "screens=false",
                           "timer=true"])
 
+    def test_new_widget_tests_boards_and_intents_are_known_by_name(self):
+        # 2026-12-25: #598, #631 and #714 each listed new files by hand and clashed on those lines.
+        for path, areas, widgets in (
+                ("QuickLogUITests/WidgetScreenshotTests+New.swift", "none", True),
+                ("QuickLogUITests/NewWidgetEvidence.swift", "none", True),
+                ("App/QANewBoard.swift", "none", True), ("App/QANewWidgetFaces.swift", "none", True),
+                ("App/NewIntents.swift", "all", True), ("App/NewWidgetStyle.swift", "all", True),
+                ("Packages/Core/Sources/Core/NewWidgetLayout.swift", "all", True),
+                ("App/QANewFixture.swift", "all", False), ("App/New.swift", "all", False),
+                ("QuickLogUITests/NewScreens.swift", "all", False)):
+            with self.subTest(path=path):
+                self.assertEqual((ci_paths.areas([path]), ci_paths.widgets([path])), (areas, widgets))
+
     def test_widget_token_changes_run_ios_tests_without_screenshots(self):
         files = {"pulls/7/files": [[{"filename": "docs/design/pebble-tokens.json"}]]}
         self.assertEqual(self.run_mode("skip", files, EVENT="pull_request", PR_NUMBER="7"),
