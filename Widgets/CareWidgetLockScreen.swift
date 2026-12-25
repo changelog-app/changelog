@@ -72,6 +72,7 @@ struct CareWidgetLockScreen: View {
         Text("Practice").font(.caption2.weight(.semibold))
           .widgetLayoutMark(.text, "mode")
           .lineLimit(1)
+          .fixedSize()
           .padding(.horizontal, 6).padding(.vertical, 1)
           .widgetLayoutMark(.container)
           .background { Capsule().fill(.primary).opacity(0.16) }

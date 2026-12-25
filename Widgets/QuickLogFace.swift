@@ -32,6 +32,17 @@ struct QuickLogFace: View {
     let rows = Self.layout(
       preferences, slots: slots, small: small, nursing: nursing != nil, pumping: pumping != nil,
       hidden: hidden)
+    GeometryReader { geometry in
+      let mediumHeight = max(
+        0,
+        min(
+          Style.mediumHeight,
+          (geometry.size.height - Style.statusHeight) / CGFloat(max(1, rows.count)) - gap))
+      keys(rows, mediumHeight: mediumHeight)
+    }
+  }
+
+  private func keys(_ rows: [[QuickLogWidgetLayout.Tile]], mediumHeight: CGFloat) -> some View {
     VStack(alignment: .leading, spacing: 0) {
       if small {
         if opensApp {
@@ -51,6 +62,7 @@ struct QuickLogFace: View {
         HStack(spacing: gap) {
           ForEach(row, id: \.self, content: tile)
         }
+        .frame(height: small ? nil : mediumHeight)
         .padding(.top, small && index > 0 ? gap : 0)
       }
     }
@@ -61,7 +73,7 @@ struct QuickLogFace: View {
     .foregroundStyle(palette.textPrimary)
     .dynamicTypeSize(...Pebble.Widget.dynamicTypeCap)
     .lineLimit(1)
-    .minimumScaleFactor(0.65)
+    .minimumScaleFactor(0.55)
   }
 
   private var practice: some View {
@@ -121,6 +133,7 @@ struct QuickLogFace: View {
       }
     }
     .frame(height: Style.statusHeight)
+    .layoutPriority(1)
   }
 
   private func timer(_ start: Date, glyph: String, name: String) -> some View {
@@ -128,6 +141,7 @@ struct QuickLogFace: View {
       CareGlyph(name: glyph, size: 14).foregroundStyle(palette.runBar)
         .widgetLayoutMark(.obstacle, "\(name) timer glyph")
       Text(MinuteText.elapsed(start, now: now)).bold().foregroundStyle(palette.timer)
+        .minimumScaleFactor(0.45)
         .widgetLayoutMark(.text, "\(name) timer")
     }
     .widgetAccentable()
@@ -250,8 +264,12 @@ extension QuickLogFace {
           image
           if let start {
             Text("Stop").widgetLayoutMark(.text, "\(title) key label")
-            Text(MinuteText.elapsed(start, now: now))
-              .widgetLayoutMark(.text, "\(title) key timer")
+            ViewThatFits(in: .horizontal) {
+              Text(MinuteText.elapsed(start, now: now))
+              Text(DayLineWindow.hero(since: start, now: now, running: true))
+                .minimumScaleFactor(0.5)
+            }
+            .widgetLayoutMark(.text, "\(title) key timer")
           } else {
             Text(title).widgetLayoutMark(.text, "\(title) key label")
           }
@@ -261,10 +279,10 @@ extension QuickLogFace {
       } else {
         HStack(spacing: gap) {
           image
-          Text(title).widgetLayoutMark(.text, "\(title) key label")
+          Text(title).minimumScaleFactor(0.45).widgetLayoutMark(.text, "\(title) key label")
         }
         .font(.subheadline.weight(.semibold))
-        .frame(height: Style.mediumHeight)
+        .frame(maxHeight: .infinity)
       }
     }
     .padding(.horizontal, Pebble.Widget.tight)

@@ -75,8 +75,11 @@ struct NextFeedAccessoryFace: View {
       rowStack(digits: 19, suffix: 12)
       rowStack(digits: 18, suffix: 11)
       rowStack(digits: 17, suffix: 10)
+      rowStack(digits: 17, suffix: 10, compact: true)
     }
-    .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .leading)
+    .frame(
+      minWidth: 0, maxWidth: .infinity, minHeight: 0, maxHeight: .infinity, alignment: .leading
+    )
     .foregroundStyle(previewInk ?? .primary)
     .dynamicTypeSize(...DynamicTypeSize.xxLarge)
     .carePrivacy(.accessoryRectangular)
@@ -124,16 +127,17 @@ struct NextFeedAccessoryFace: View {
       time.trimmingCharacters(in: .whitespaces), period: period.isEmpty ? nil : period)
   }
 
-  private func rowStack(digits: CGFloat, suffix: CGFloat) -> some View {
+  private func rowStack(digits: CGFloat, suffix: CGFloat, compact: Bool = false) -> some View {
     VStack(alignment: .leading, spacing: 4) {
       ForEach(Array(rows.enumerated()), id: \.offset) { _, row in
         HStack(spacing: 8) {
           glyph(row.glyph).frame(width: 20, height: 20)
             .accessibilityHidden(true)
           valueView(row.value, digits: digits, suffix: suffix)
+            .fontWidth(compact ? .compressed : nil)
         }
         .fixedSize()
-        .frame(height: (digits * 1.25).rounded())
+        .frame(height: compact ? 20 : (digits * 1.25).rounded())
       }
     }
   }

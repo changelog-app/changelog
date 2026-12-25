@@ -199,6 +199,9 @@ Draw on the face with no tray, lane tint or shaded hours.
 | Small | Up to four flat tiles in two columns with 8 pt gaps and 18 pt corners. The glyph (24) sits above the label (`widgetCaption`). |
 | Medium | 26 pt day line and status above 40 pt capsules with 8 pt gaps and 20 pt corners. One row for one or two choices; 2+1, 2+2, or 3+2 for three to five. |
 
+On short Medium frames, split the available height below the status and gaps
+between the rows. Keep every key visible.
+
 Edit Widget sets slot order and visibility per widget. Empty slots follow Today settings;
 Off removes a slot. See [Quick log widget §A](quick-log-widget-addendum.md#a-which-buttons).
 

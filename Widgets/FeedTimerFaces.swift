@@ -11,7 +11,7 @@ private struct KindGlyph: View {
   let kind: FeedTimerKind
 
   var body: some View {
-    Image(kind.glyph)
+    Image(kind.glyph, bundle: CareGlyph.assetBundle)
       .renderingMode(.template)
       .resizable()
       .scaledToFit()

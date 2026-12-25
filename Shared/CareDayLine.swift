@@ -5,6 +5,8 @@ import WidgetKit
 private typealias LineStyle = Pebble.WidgetDayLine
 
 struct CareGlyph: View {
+  private final class Assets {}
+  static let assetBundle = Bundle(for: Assets.self)
   let name: String
   let size: CGFloat
   @Environment(\.widgetRenderingMode) private var mode
@@ -18,7 +20,9 @@ struct CareGlyph: View {
   }
 
   var body: some View {
-    let image = name == "circle.fill" ? Image(systemName: name) : Image(decorative: name)
+    let image =
+      name == "circle.fill"
+      ? Image(systemName: name) : Image(decorative: name, bundle: Self.assetBundle)
     image.renderingMode(.template).resizable()
       .widgetAccentedRenderingMode(mode == .accented ? .accentedDesaturated : nil)
       .scaledToFit().frame(width: size, height: size)
@@ -79,7 +83,7 @@ struct CareDayLine: View {
   @Environment(\.calendar) private var calendar
   @Environment(\.redactionReasons) private var redaction
   @Environment(\.locale) private var locale
-  @ScaledMetric(relativeTo: .caption2) private var scaledLabelHeight = 13.0
+  @ScaledMetric(relativeTo: .caption2) private var labelScale = 1.0
   #if DEBUG
     @Environment(\.recordWidgetPlot) private var recordPlot
   #endif
@@ -90,7 +94,9 @@ struct CareDayLine: View {
     return family == .systemSmall ? .small : large ? .large : .medium
   }
   private var lanes: CGFloat { line.height - line.labelHeight }
-  private var labelHeight: CGFloat { line.labelHeight == 0 ? 0 : scaledLabelHeight }
+  private var labelHeight: CGFloat {
+    line.labelHeight == 0 ? 0 : ceil((line.labelHeight + 1) * labelScale)
+  }
   private var feed: CGFloat { line.feedChip }
   private var surface: Color { palette.surfaceRaised }
   private var window: DayLineWindow { DayLineWindow(now: now, quickLog: quickLog) }

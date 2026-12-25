@@ -42,7 +42,8 @@ struct WidgetFaceLayoutTests {
             for typeSize in textSizes {
               let elements = careElements(
                 fixture.content, family: family, standby: standby,
-                roomy: typeSize == .large && proposal.size.height >= 132)
+                roomy: typeSize == .large && proposal.size.height >= 132,
+                hasRoomForTotals: proposal.size.height >= 300)
               try options.check(
                 face, size: proposal.size, minimum: fixture.minimum, typeSize: typeSize,
                 context: context, expectsPlotLabels: hasPlot, elements: elements)
@@ -102,7 +103,8 @@ struct WidgetFaceLayoutTests {
 
 extension WidgetFaceLayoutTests {
   private func careElements(
-    _ content: CareWidgetContent, family: WidgetFamily, standby: Bool, roomy: Bool
+    _ content: CareWidgetContent, family: WidgetFamily, standby: Bool, roomy: Bool,
+    hasRoomForTotals: Bool
   ) -> Set<String> {
     var expected: Set<String> = content.practice ? ["mode"] : []
     if content.isDemoSession { return expected }
@@ -130,7 +132,7 @@ extension WidgetFaceLayoutTests {
           expected.insert("feed detail")
         }
         if snapshot?.lastDiaperKind != nil { expected.insert("diaper detail") }
-        if snapshot?.today(on: now) != nil {
+        if hasRoomForTotals && snapshot?.today(on: now) != nil {
           for glyph in ["glyph-nurse", "glyph-bottle", "glyph-wet", "glyph-dirty"] {
             expected.formUnion([
               "\(glyph) total glyph", "\(glyph) total number", "\(glyph) total unit",

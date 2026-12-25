@@ -81,6 +81,7 @@ private struct CareHomeFace: View {
 
   private var practice: some View {
     Text(content.modeLabel).font(.caption.weight(.semibold))
+      .lineLimit(1).minimumScaleFactor(0.75)
       .widgetLayoutMark(.text, "mode")
       .padding(.horizontal, 6).frame(height: 18)
       .widgetLayoutMark(.container)
@@ -95,6 +96,7 @@ private struct CareHomeFace: View {
       }
       Text(content.unavailable ? "Unavailable" : "No entries yet.")
         .font(.headline).privacySensitive()
+        .lineLimit(1).minimumScaleFactor(0.65)
         .widgetLayoutMark(.text, content.unavailable ? "unavailable" : "empty")
       if !content.unavailable {
         Spacer(minLength: gap)
@@ -165,7 +167,7 @@ private struct CareHomeFace: View {
       if showDetails, feedDetail != nil || diaperDetail != nil {
         HStack(spacing: 0) {
           ForEach(Array([feedDetail, diaperDetail].enumerated()), id: \.offset) { index, detail in
-            Text(detail ?? " ").lineLimit(1).minimumScaleFactor(0.7)
+            Text(detail ?? " ").lineLimit(1).minimumScaleFactor(0.55)
               .widgetLayoutMark(.text, index == 0 ? "feed detail" : "diaper detail")
               .padding(.leading, slot.inset).padding(.trailing, slot.trailing)
               .frame(minWidth: 0, maxWidth: .infinity, alignment: .leading)

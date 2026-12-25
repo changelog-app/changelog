@@ -40,12 +40,13 @@ enum WidgetTextLayout {
     var inkedGlyph = false
     var plot = [Line]()
     var plotFailures = [String]()
+    var contentSize: CGSize?
 
     func violations(
       in size: CGSize, minimumTexts: Int, expectsGlyph: Bool = false,
       expectsPlotLabels: Bool = false
     ) -> [String] {
-      let content = CGRect(origin: .zero, size: size)
+      let content = CGRect(origin: .zero, size: contentSize ?? size)
       let measured = Set(lines.map(\.text)).count
       var failures: [String] = measured >= minimumTexts ? [] : ["Only \(measured) text views"]
       if expectsGlyph && !inkedGlyph { failures.append("Missing glyph ink") }
@@ -127,6 +128,7 @@ enum WidgetTextLayout {
   }
 
   private final class Probe {
+    var contentSize: CGSize?
     var layouts: [PlacedLine]?
     var truncated: [Int] = []
     var marks: [Mark] = []
@@ -156,6 +158,7 @@ enum WidgetTextLayout {
     #endif
     let renderer = ImageRenderer(
       content: face.frame(width: size.width, height: size.height)
+        .background(checksGlyphInk ? Color(red: 1, green: 0, blue: 1) : .clear)
         .overlayPreferenceValue(Text.LayoutKey.self) { texts in
           GeometryReader { geometry in
             record(probe, texts: texts, geometry: geometry)
@@ -169,12 +172,14 @@ enum WidgetTextLayout {
     let image = try #require(renderer.cgImage)
     let layouts = try #require(probe.layouts)
     var reading = Reading(
-      lines: try inkBounds(layouts), truncated: probe.truncated, marks: probe.marks)
+      lines: try inkBounds(layouts), truncated: probe.truncated, marks: probe.marks,
+      contentSize: probe.contentSize)
     if checksGlyphInk && probe.marks.contains(where: { $0.kind == .obstacle }) {
       let pixels = try WidgetRaster.rgba(image)
-      reading.inkedGlyph =
-        WidgetRaster.ink(
-          pixels, stride: image.width, top: 0, width: image.width, height: image.height) != nil
+      reading.inkedGlyph = stride(from: 0, to: pixels.count, by: 4).contains { offset in
+        pixels[offset + 3] > 32
+          && (pixels[offset] < 220 || pixels[offset + 1] > 32 || pixels[offset + 2] < 220)
+      }
     }
     #if DEBUG
       let result = plot.withLock { $0 }
@@ -226,6 +231,7 @@ extension WidgetTextLayout {
       }
     }
     probe.layouts = lines
+    probe.contentSize = geometry.size
     probe.truncated = truncated
     return Color.clear
   }
@@ -294,9 +300,9 @@ struct WidgetTextLayoutTests {
   }
 
   @Test func resolvesTextOriginsBeforeCheckingInk() throws {
-    let size = CGSize(width: 100, height: 48)
+    let size = CGSize(width: 160, height: 48)
     let text = Text("MMMM").font(.system(size: 14))
-    for (offset, overlaps) in [(0.0, true), (45, false)] {
+    for (offset, overlaps) in [(0.0, true), (70, false)] {
       let face = ZStack(alignment: .leading) {
         text
         text.padding(.leading, offset)
@@ -304,7 +310,8 @@ struct WidgetTextLayoutTests {
       .frame(maxWidth: .infinity, alignment: .leading)
       let reading = try WidgetTextLayout.read(face, size: size)
       #expect(reading.lines.count == 2)
-      #expect(reading.violations(in: size, minimumTexts: 2).isEmpty == !overlaps)
+      let violations = reading.violations(in: size, minimumTexts: 2)
+      #expect(violations.isEmpty == !overlaps, "\(violations)")
     }
   }
 

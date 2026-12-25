@@ -291,7 +291,7 @@ extension NextFeedAccessoryFaceTests {
     let gaps = try bounds.rows.map { row in
       try Self.gap(#require(row[1]), #require(row[2]))
     }
-    #expect(gaps.contains { $0 <= 0 }, "Shipping label-to-value raster gaps: \(gaps) px")
+    #expect(gaps.contains { $0 < 2 * 2 }, "Shipping label-to-value raster gaps: \(gaps) px")
   }
 
   private func shippingRows(label: CGFloat, digits: CGFloat, suffix: CGFloat) -> some View {

@@ -48,7 +48,7 @@ struct CareTimesSlot {
     let chips = Pebble.Widget.headChip
     let gap = Pebble.Widget.chipGap
     switch family {
-    case .accessoryRectangular: (glyph, inset, trailing) = (16, 19, 3)
+    case .accessoryRectangular: (glyph, inset, trailing) = (16, 20, 2)
     case .systemSmall: (glyph, inset, trailing) = (chips.small, chips.small + 3, 3)
     case .systemLarge: (glyph, inset, trailing) = (chips.large, chips.large + gap, 8)
     default: (glyph, inset, trailing) = (chips.medium, chips.medium + gap, 8)
