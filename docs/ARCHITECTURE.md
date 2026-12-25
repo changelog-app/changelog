@@ -440,7 +440,10 @@ temporary store; main's commits never count) or a docs-only push keeps it. Max t
 request 2026-12-25, `admission.before_tests`): second review, first verdict must-fix, finished or ready version changed
 beyond merging main, ci-core green, nothing red, no `design_shots` → asked before the iPhone tests, its one retry too;
 doubt → after green. Copilot gets a round per must-fix verdict; it replies without a push (say, evidence for a
-description it can't edit, #684) → next review of the same version, replies included. Three
+description it can't edit, #684) → next review of the same version, replies included. Third verdict must-fix → its
+fix round too (`admission.third_round`, #699 and #718): last review judges the next version (more than main merged), or the
+same one once the author replied (local: comment linking that verdict; one PR note says so) or after 4 h
+(`health_cards.STALL`). Three
 without a clean one, two failed reviews in a row, or a clean one that missed a sensitive file (195 KB) → one last review on
 that head: `factory-review` mode `last`, role `final_critic` (Astra), up to 480 KB, every earlier must-fix (numbered `M1`…) and
 author replies included. It rules `real` / `not real` once per number, else the answer counts as failed (coordinator
@@ -878,8 +881,8 @@ trails the end, median 3.9 min, p75 8.2). After the owner's one fix round (`fact
 no wait at all, not even for a later request or must-fix: no fix push can follow (throughput review 2026-12-21 item 2;
 #631 bc3d5a87 waited 75 min, coordinator 2026-12-23); a round posted for this head waits as above. Sensitive PR: a round
 per must-fix, so the wait follows this head's own review: first, or second before the tests (see `before_tests` above; same
-limits, but its 10 min start with the wait, right after ci-core). Never for a later review, approved mockups, a spent third
-verdict or Copilot's finished reply without a push (`ci_flow.critic`, `waited`). Critic failed, timed out or never asked → start. Same checks on the final head and merge group.
+limits, but its 10 min start with the wait, right after ci-core). Never for a later review, approved mockups, once the last
+review was asked, or for Copilot's finished reply without a push (`ci_flow.critic`, `waited`). Critic failed, timed out or never asked → start. Same checks on the final head and merge group.
 Then merge first (coordinator 2026-12-21, Mac queue; 24 h to 17Z: merge-group shard wait p90 16 min, PR shards held
 4.4 of 5 Macs meanwhile): while a merge group's iOS shard is queued, PR shards wait ≤15 min more (`MERGE_FIRST_CAP`).
 `supabase/`-only PRs skip ci-ios (not in TRIGGERS); `Packages/` runs it.

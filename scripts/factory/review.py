@@ -519,10 +519,15 @@ def history(thread, pr, last):
             + ("\n\n".join(map(quoted, replies[-10:])) or "none") + "\n\n")
 
 
-def answered(comments, answer):
-    """Copilot replied to the fix round for this verdict. If the version is still the same, the reply is the fix (#684)."""
+def answered(comments, answer, author=None):
+    """Copilot replied to the fix round for this verdict. If the version is still the same, the reply is the fix (#684).
+    `author`: a local PR's account ID; its reply links the verdict (#699), so a progress note ends no round."""
+    link = re.compile(rf"#issuecomment-{answer['id']}\b")
+    if author is not None:
+        return any((c.get("user") or {}).get("id") == author and link.search(c["body"]) and "<!-- factory-" not in c["body"]
+                   for c in comments)
     asked = [i for i, c in enumerate(comments) if is_owner(c.get("user") or {}) and FIX in c["body"]
-             and re.search(rf"#issuecomment-{answer['id']}\b", c["body"])]
+             and link.search(c["body"])]
     return bool(asked) and any((c.get("user") or {}).get("id") == COPILOT_ID for c in comments[asked[-1] + 1:])
 
 

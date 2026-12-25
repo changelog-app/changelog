@@ -788,7 +788,7 @@ class AdmissionTests(unittest.TestCase):
             return clock[0].strftime("%Y-%m-%dT%H:%M:%SZ")
         def add(text, user=None):
             rows.append({"id": len(rows) + 1, "user": user or {"id": 41898282}, "body": text, "created_at": stamp(),
-                         "updated_at": stamp()})
+                         "updated_at": stamp(), "html_url": f"https://github.com/{self.repo}/pull/7#issuecomment-{len(rows) + 1}"})
             return rows[-1]["id"]
         def answer(text, request=None):  # What the route job leaves: the answer or a failure note, then its receipt.
             asked = [c["id"] for c in rows if a.review.REQUESTED.fullmatch(c["body"]) or a.review.LAST_REQUESTED.fullmatch(c["body"])]
@@ -924,7 +924,42 @@ class AdmissionTests(unittest.TestCase):
         ask(), gate.add("Same evidence.", bot)
         self.assertEqual(gate(user=bot), "review_waiting")
         gate.answer(self.verdict_text(self.head, "must-fix"))
+        self.assertEqual((gate(user=bot), posted[-1][0]), ("review_fix", "dispatches"))  # The third gets its round too; repair asks.
+        ask(), gate.add("Same evidence again.", bot)
         self.assertEqual((gate(user=bot), posted[-1][1]["inputs"]["mode"]), ("review_waiting", "last"))
+
+    def test_third_must_fix_gets_its_fix_round_before_the_last_review(self):
+        # #699 and #718: the last review was asked a minute after the third must-fix, on the version it was about, and both
+        # were held. #718's fix came minutes later.
+        author, three = {"login": "maintainer", "id": 1}, "3" * 40
+        def last(posted):
+            return [p[1]["inputs"]["head_sha"][0] for p in posted if p[0] == "dispatches" and p[1]["inputs"].get("mode") == "last"]
+        def after_three():
+            gate, rows, posted = self.sensitive_pr("App/Sync/SyncClient.swift")
+            for head in ("1" * 40, "2" * 40, three):
+                gate(head), gate.answer(self.verdict_text(head, "must-fix"))
+            verdict = rows[-2]
+            self.assertEqual((gate(three), gate(three), last(posted)), ("review_fix", "review_fix", []))
+            [note] = [c["body"] for c in rows if "factory-review-third:v1" in c["body"]]  # Said once.
+            self.assertIn(verdict["html_url"], note)
+            self.assertIn("after 4 hours", note)
+            return gate, posted, verdict
+        gate, posted, verdict = after_three()
+        with patch.object(a, "changed_since", return_value=False):
+            self.assertEqual((gate("4" * 40), last(posted)), ("review_fix", []))  # Only `main` merged: no fix yet.
+        with patch.object(a, "changed_since", return_value=True):
+            self.assertEqual((gate("5" * 40, lambda: None), last(posted)), ("review_waiting", []))  # Green CI first.
+            self.assertEqual((gate("5" * 40), last(posted)), ("review_waiting", ["5"]))
+        gate, posted, verdict = after_three()
+        gate.add("Working on it.", author), gate.add(f"See {verdict['html_url']}.", {"login": "x", "id": 5})
+        self.assertEqual((gate(three), last(posted)), ("review_fix", []))
+        gate.add(f"Reply to [verdict 3]({verdict['html_url']}): line 9 keeps the row.", author)
+        self.assertEqual((gate(three), last(posted)), ("review_waiting", ["3"]))
+        gate, posted, verdict = after_three()
+        gate.clock[0] += a.health_cards.STALL - timedelta(seconds=1)
+        self.assertEqual((gate(three), last(posted)), ("review_fix", []))
+        gate.clock[0] += timedelta(seconds=1)
+        self.assertEqual((gate(three), last(posted)), ("review_waiting", ["3"]))
 
     def test_after_three_verdicts_one_last_review_decides_and_a_push_never_lifts_a_hold(self):
         for outcome, result in (("clean", None), ("must-fix", "review_hold"), ("pushed", "review_hold"),
@@ -934,8 +969,10 @@ class AdmissionTests(unittest.TestCase):
                 for head in ("1" * 40, "2" * 40, "3" * 40):
                     self.assertEqual(gate(head), "review_waiting")
                     gate.answer(self.verdict_text(head, "must-fix"))
+                head = "f" * 40  # The third one's fix.
                 posted.clear()
-                self.assertEqual((gate(head), gate(head)), ("review_waiting", "review_waiting"))
+                with patch.object(a, "changed_since", return_value=True):
+                    self.assertEqual((gate(head), gate(head)), ("review_waiting", "review_waiting"))
                 self.assertEqual([kind for kind, _ in posted], ["comments", "dispatches"])  # Asked once.
                 self.assertEqual((posted[1][1]["inputs"]["mode"], posted[1][1]["inputs"]["head_sha"]), ("last", head))
                 if outcome == "pushed":
@@ -991,7 +1028,8 @@ class AdmissionTests(unittest.TestCase):
         self.assertEqual([p[1]["inputs"]["head_sha"][0] for p in posted if p[0] == "dispatches"], ["1", "2", "3"])
         self.assertTrue(a.review.spent(rows))  # The open one is reserved.
         gate.answer(self.verdict_text("3" * 40, "must-fix"))
-        self.assertEqual((gate("5" * 40), posted[-1][1]["inputs"]["mode"]), ("review_waiting", "last"))
+        with patch.object(a, "changed_since", return_value=True):
+            self.assertEqual((gate("5" * 40), posted[-1][1]["inputs"]["mode"]), ("review_waiting", "last"))
 
     def test_docs_pushes_on_a_planned_pr_keep_one_review_open(self):
         # Second review of #703: A clean; docs push B reuses it, so delivery asks for B; docs push C asked again.
