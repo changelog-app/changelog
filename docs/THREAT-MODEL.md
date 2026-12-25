@@ -398,7 +398,7 @@ configured. Never include matched content in reports.
   `testflight` (main push, after `ci-ios`, env `testflight` main-only, iOS
   runner, contents + actions read) gets `ASC_KEY_ID`, `ASC_ISSUER_ID`, `ASC_KEY_P8`;
   invariants pin that shape. It builds its own SHA or the newest proven
-  `main` commit the pinned `ci_paths.py latest` step names (owner
+  `main` commit the pinned `ci_flow.py latest` step names (owner
   2026-12-22); never a branch or PR ref. PR code never gets signing credentials. Key =
   Admin team key (cloud-managed certificates need Account Holder or Admin):
   can manage the whole team, so revoke on suspicion. `.p8` written mode 600

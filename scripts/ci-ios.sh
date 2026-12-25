@@ -90,8 +90,23 @@ pick_simulator() {
   done
 }
 
-# Fast fail (coordinator 2026-12-19): stop at a test's last failed attempt, or once the sibling shard failed.
+# Fast fail (coordinator 2026-12-19) on a pull request's first red round: stop at a test's last failed attempt, or once
+# the sibling shard failed. Later rounds and main (2026-12-25): every test runs, so repair gets the full list.
 xcfail="$(dirname "${BASH_SOURCE[0]}")/xcfail.py"
+red=0
+# xcodebuild ran to its end with failed tests (65): the next calls still run and the shard ends red. Else (a crash, or
+# xcfail's own limit) stop here and say so. The EXIT trap reports the failed tests of all calls.
+run_on() {
+  if [[ "$FAST_FAIL" == false && "$1" == 65 ]]; then
+    red=65
+    return
+  fi
+  # With fast fail, xcfail already named its own stop (1).
+  if [[ "$FAST_FAIL" == false || "$1" != 1 ]]; then
+    echo "::error::A test run ended early (exit $1), so later tests did not run; this shard stopped."
+  fi
+  exit "$1"
+}
 
 # Coordinator 2026-12-23 (red UI rounds failed ~38 min in): UI tests this PR adds or edits ($FIRST from
 # scripts/ci_paths.py, comma-separated ids) run right after the unit tests, in their own call; extract merges their
@@ -109,7 +124,7 @@ touched_first() {
 run_first() {
   (( $# > 0 )) || return 0
   python3 -I "$xcfail" 2 xcodebuild "${build_args[@]}" "${result_args[@]}" "${@/#/-only-testing:}" \
-    -resultBundlePath "$RUNNER_TEMP/QuickLogFirst.xcresult" test-without-building
+    -resultBundlePath "$RUNNER_TEMP/QuickLogFirst.xcresult" test-without-building || run_on $?
 }
 
 run_shard() {
@@ -123,6 +138,9 @@ run_shard() {
       -destination "generic/platform=iOS Simulator" CODE_SIGNING_ALLOWED=NO build-for-testing
     return
   fi
+  FAST_FAIL="${FAST_FAIL:-$(python3 -I "$xcfail" first-round || echo false)}"
+  export FAST_FAIL FAILED_TESTS="$RUNNER_TEMP/failed-tests.jsonl"
+  echo "Stop at the first red test: $FAST_FAIL"
   pick_simulator
   IFS=$'\t' read -r sim_udid sim_name sim_os _ <<< "$simulator"
   echo "Using simulator: $sim_name, iOS $sim_os ($sim_udid)"
@@ -152,22 +170,23 @@ run_shard() {
   xcrun simctl spawn "$sim_udid" log stream --style compact --predicate 'process == "Changelog"' \
     > "$RUNNER_TEMP/ci-ios-failure/app-log/$shard.txt" 2>&1 &
   app_log=$!
-  trap 'kill "$app_log" 2>/dev/null || true; xcrun simctl ui "$sim_udid" appearance light' EXIT
+  trap 'python3 -I "$xcfail" report || true; kill "$app_log" 2>/dev/null || true
+        xcrun simctl ui "$sim_udid" appearance light' EXIT
   xcrun simctl ui "$sim_udid" appearance light
   local name tests=()
   if [[ "$shard" == test ]]; then
-    # Unit tests alone first (throughput review 2026-12-21, item 3): a failure ends the shard in minutes. Run
+    # Unit tests alone first (throughput review 2026-12-21, item 3): with fast fail a red one ends the shard in minutes. Run
     # 50705471833: CoreAppTests' Swift Testing failure printed at 01:31, UI tests ran on to 02:03 (xcfail reads XCTest
     # lines only). Unit tests already ran first in the one call, so the UI tests' simulator state is unchanged.
     python3 -I "$xcfail" 2 xcodebuild "${build_args[@]}" "${result_args[@]}" "${unit_tests[@]/#/-only-testing:}" \
-      -resultBundlePath "$RUNNER_TEMP/QuickLogUnit.xcresult" test-without-building
+      -resultBundlePath "$RUNNER_TEMP/QuickLogUnit.xcresult" test-without-building || run_on $?
     local skips=("${unit_tests[@]}" "$dark_ax_test" "$contrast_test") first=()
     while IFS= read -r name; do skips+=("QuickLogUITests/$name"); done < <(area_tests "$light_areas" skip)
     while IFS= read -r name; do first+=("$name"); done < <(touched_first ALL "${skips[@]}")
     run_first ${first[@]+"${first[@]}"}
     skips+=(${first[@]+"${first[@]}"})
     python3 -I "$xcfail" 2 xcodebuild "${build_args[@]}" "${result_args[@]}" "${skips[@]/#/-skip-testing:}" \
-      -skip-testing:QATour -resultBundlePath "$RUNNER_TEMP/QuickLog.xcresult" test-without-building
+      -skip-testing:QATour -resultBundlePath "$RUNNER_TEMP/QuickLog.xcresult" test-without-building || run_on $?
   fi
   # Lock Screen face labels first (throughput review 2026-12-21, item 1): #509's 3 red rounds reached this in-app
   # check after SpringBoard placement, 53-61 min in. Own QATour journal, no SpringBoard: later tests stay fresh.
@@ -175,7 +194,7 @@ run_shard() {
   if [[ "$widgets" == true ]]; then
     TEST_RUNNER_WIDGET_FACES=1 python3 -I "$xcfail" 2 xcodebuild "${build_args[@]}" "${result_args[@]}" \
       -only-testing:QuickLogUITests/WidgetScreenshotTests/testLockWidgetFaces \
-      -resultBundlePath "$RUNNER_TEMP/WidgetFaces.xcresult" test-without-building
+      -resultBundlePath "$RUNNER_TEMP/WidgetFaces.xcresult" test-without-building || run_on $?
   fi
   if [[ "$shard" == screens && "$light_areas" != none ]]; then
     local light=() first=() rest=()
@@ -187,28 +206,28 @@ run_shard() {
     if (( ${#rest[@]} == 0 )); then rest=("${light[@]}") first=(); fi
     run_first ${first[@]+"${first[@]}"}
     python3 -I "$xcfail" 2 xcodebuild "${build_args[@]}" "${result_args[@]}" "${rest[@]/#/-only-testing:}" \
-      -resultBundlePath "$RUNNER_TEMP/QuickLog.xcresult" test-without-building
+      -resultBundlePath "$RUNNER_TEMP/QuickLog.xcresult" test-without-building || run_on $?
   fi
   # Widgets need a warm simulator: first on a fresh one went red 3/3 (#491 runs 50612820157, 50615347890 x2: stale
   # medium timeline, missed banner); after ~30 min of other UI tests ~1/96. Dark-AX first on widget-only rounds.
-  [[ "$dark_areas" != none ]] || return 0
+  [[ "$dark_areas" != none ]] || return "$red"
   xcrun simctl ui "$sim_udid" appearance dark
   if [[ "$dark_ax" == true ]]; then
     python3 -I "$xcfail" 2 xcodebuild "${build_args[@]}" "${result_args[@]}" "-only-testing:$dark_ax_test" \
-      -resultBundlePath "$RUNNER_TEMP/QuickLogDarkAX.xcresult" test-without-building
+      -resultBundlePath "$RUNNER_TEMP/QuickLogDarkAX.xcresult" test-without-building || run_on $?
   fi
   tests=()
   while IFS= read -r name; do tests+=("-only-testing:QuickLogUITests/$name"); done < <(area_tests "$dark_areas" dark)
   (( ${#tests[@]} > 0 ))
   python3 -I "$xcfail" 2 xcodebuild "${build_args[@]}" "${result_args[@]}" "${tests[@]}" \
-      -resultBundlePath "$RUNNER_TEMP/QuickLogDark.xcresult" test-without-building
-  [[ "$widgets" == true ]] || return 0
+      -resultBundlePath "$RUNNER_TEMP/QuickLogDark.xcresult" test-without-building || run_on $?
+  [[ "$widgets" == true ]] || return "$red"
   # Owner, #79 comment 7904776029: only widget-only PR rounds need the extra warm-up.
   if [[ "$contrast" == true ]]; then
     xcrun simctl ui "$sim_udid" increase_contrast enabled
     TEST_RUNNER_QUICK_LOG_INCREASED_CONTRAST=1 \
       python3 -I "$xcfail" 2 xcodebuild "${build_args[@]}" "${result_args[@]}" "-only-testing:$contrast_test" \
-        -resultBundlePath "$RUNNER_TEMP/QuickLogContrast.xcresult" test-without-building
+        -resultBundlePath "$RUNNER_TEMP/QuickLogContrast.xcresult" test-without-building || run_on $?
     xcrun simctl ui "$sim_udid" increase_contrast disabled
   fi
   # Widgets last: after the widget test switched appearance on SpringBoard, every later app launch stayed light
@@ -217,7 +236,8 @@ run_shard() {
   xcrun simctl ui "$sim_udid" appearance light
   TEST_RUNNER_FRESH_WIDGET_SIMULATOR=1 python3 -I "$xcfail" 1 xcodebuild "${build_args[@]}" -parallel-testing-enabled NO \
     -only-testing:QuickLogUITests/WidgetScreenshotTests/testSyntheticWidgets \
-    -resultBundlePath "$RUNNER_TEMP/Widget.xcresult" test-without-building
+    -resultBundlePath "$RUNNER_TEMP/Widget.xcresult" test-without-building || run_on $?
+  return "$red"
 }
 
 extract() {
@@ -348,6 +368,9 @@ extract() {
         ] + [
           ("light", "dark") | "widget-home-small-volume-\(.)"
         ] + ["widget-face-medium-dense-light", "widget-face-large-dense-dark", "widget-face-small-redacted-light"] + [
+          ("light", "dark") as $mode
+          | ("face-large", "quick-log-small", "quick-log-medium") | "widget-\(.)-redacted-\($mode)"
+        ] + [
           ("idle", "running", "practice") as $state | ("light", "dark") | "widget-face-lock-\($state)-\(.)"
         ] + [
           ("small", "medium") as $size | ("idle", "running", "both", "two", "four") as $state
@@ -357,7 +380,7 @@ extract() {
         ] | sort))
       | .[] | [.name, .file] | @tsv
     ' "$source/manifest.json")"; then
-      echo "::error::Widget evidence blocked: need 14 Home Screen, 12 fixed-clock, 2 dense, 7 privacy, 20 Quick log faces and 4 Quick log boards."
+      echo "::error::Widget evidence blocked: need 14 Home Screen, 12 fixed-clock, 2 dense, 13 privacy, 20 Quick log faces and 4 Quick log boards."
       exit 1
     fi
     copy "$source" "$shots"
@@ -365,19 +388,21 @@ extract() {
     if ! shots="$(jq -er '
       [.[] | select(.testIdentifier | endswith("WidgetScreenshotTests/testLockWidgetFaces()"))
        | .attachments[]
-       | (.suggestedHumanReadableName | capture("^(?<name>widget-face-lock-(gallery|placed|rows)-(light|dark|ax5)|widget-care-times-(short|long)-(light|dark))(?:_[^/]+\\.png|\\.png)?$")) as $shot
+       | (.suggestedHumanReadableName | capture("^(?<name>widget-face-lock-(gallery|placed|rows)-(light|dark|ax5)|widget-(face-small-xxl|care-times)-(short|long)-(light|dark))(?:_[^/]+\\.png|\\.png)?$")) as $shot
        | $shot + {file: .exportedFileName}]
       | sort_by(.name)
       | select(map(.name) == ([
           "widget-face-lock-gallery-light", "widget-face-lock-gallery-dark",
           "widget-face-lock-rows-light", "widget-face-lock-rows-dark",
           "widget-face-lock-placed-light", "widget-face-lock-placed-dark", "widget-face-lock-placed-ax5"
+        ] + [
+          ("short", "long") as $length | ("light", "dark") | "widget-face-small-xxl-\($length)-\(.)"
         ]
           + [("short", "long") as $state | ("light", "dark") | "widget-care-times-\($state)-\(.)"]
           | sort))
       | .[] | [.name, .file] | @tsv
     ' "$source/manifest.json")"; then
-      echo "::error::Widget evidence blocked: need seven Lock Screen composition PNGs and four Care times boards."
+      echo "::error::Widget evidence blocked: need 7 Lock Screen composition PNGs, 4 Care times boards and 4 Small xxLarge PNGs."
       exit 1
     fi
     copy "$source" "$shots"

@@ -7,6 +7,7 @@ final class ShippedFlowsTests: XCTestCase {
     let tour = try QATour()
     if tour.appearance == "dark" {
       practiceWidgetFaces(tour)
+      redactedWidgetFaces(tour)
       customize(tour)
       sharedFlows(tour)
       pumpStopOunces(tour)
@@ -27,6 +28,7 @@ final class ShippedFlowsTests: XCTestCase {
     practiceWidgetFaces(tour)
     widgetDayLine(tour)
     quickLogWidget(tour)
+    redactedWidgetFaces(tour)
     settings(tour)
     sharedFlows(tour)
     tour.assertQuickLogReachable("quick-log-reach")

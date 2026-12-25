@@ -33,7 +33,7 @@ module FactoryWorkflowInvariants
   TESTFLIGHT_VARS = %w[ASC_APP_ID SUPABASE_URL SUPABASE_PUBLISHABLE_KEY].freeze
   # Owner 2026-12-22: the TestFlight job that gets a Mac builds the newest tested app commit on main. Only this pinned
   # picker may name it (main push runs, reachable from main, same proof gate; doubt → github.sha).
-  TESTFLIGHT_PICK = 'python3 -I scripts/ci_paths.py latest | tee -a "$GITHUB_OUTPUT" >> "$GITHUB_STEP_SUMMARY"'
+  TESTFLIGHT_PICK = 'python3 -I scripts/ci_flow.py latest | tee -a "$GITHUB_OUTPUT" >> "$GITHUB_STEP_SUMMARY"'
   TESTFLIGHT_REF = "${{ steps.target.outputs.sha }}"
   APP_TOKEN = "actions/create-github-app-token"
   CI_GUARDS = [

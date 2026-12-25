@@ -1,0 +1,52 @@
+import Core
+import SwiftUI
+import WidgetKit
+
+/// Today's totals strip under the Large day line, bled to the widget edges. A privacy placeholder
+/// keeps its shape but not its speech (#626).
+struct CareTotalsStrip: View {
+  private typealias Grid = Pebble.Widget
+  let totals: WidgetSnapshot.Today
+  let unit: VolumeUnit
+  let palette: PebblePalette
+  let margins: EdgeInsets
+  let speech: String
+  let hidden: Bool
+
+  @Environment(\.widgetRenderingMode) private var mode
+  @Environment(\.colorSchemeContrast) private var contrast
+  @ScaledMetric(relativeTo: .title3) private var counterSize = Grid.counter.number
+
+  var body: some View {
+    let bottle = Volume(value: totals.bottleTotal, unit: .milliliters).formattedValue(in: unit)
+    HStack(spacing: Grid.counter.columnGap) {
+      counter("glyph-nurse", "\(totals.feeds)", "feeds")
+      counter("glyph-bottle", bottle, unit.displayName)
+      counter("glyph-wet", "\(totals.wet)", "wet")
+      counter("glyph-dirty", "\(totals.dirty)", "dirty")
+    }
+    .padding(.vertical, Grid.counter.stripPadding)
+    .background {
+      Rectangle()
+        .fill(mode == .accented ? Color.primary.opacity(0.16) : palette.surfaceRecessed)
+        .border(contrast == .increased ? palette.estimateOutline(for: contrast) : .clear)
+        .padding(.leading, -margins.leading)
+        .padding(.trailing, -margins.trailing)
+    }
+    .accessibilityElement(children: .ignore)
+    .accessibilityLabel(hidden ? "" : speech)
+    .accessibilitySortPriority(-1)
+    .accessibilityHidden(hidden)
+  }
+
+  private func counter(_ glyph: String, _ number: String, _ caption: String) -> some View {
+    HStack(spacing: Grid.counter.gap) {
+      CareChip(glyph: glyph, size: Grid.counter.chip, palette: palette)
+      VStack(alignment: .leading, spacing: 0) {
+        Text(number).font(.system(size: counterSize, weight: .bold, design: .rounded))
+        Text(caption).font(.caption2.weight(.medium)).foregroundStyle(palette.textSecondary)
+      }
+      .lineLimit(1).minimumScaleFactor(0.6)
+    }.frame(maxWidth: .infinity, alignment: .leading)
+  }
+}

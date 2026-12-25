@@ -10,9 +10,9 @@ import tempfile
 import time
 from urllib.parse import quote
 
-from scripts import ci_paths
+from scripts import ci_flow, ci_paths
 
-from . import design, guardrail_report, review, selffix
+from . import design, diagnose, guardrail_report, review, selffix
 from .owner_identity import is_owner
 from .watchdog import newest
 
@@ -76,6 +76,13 @@ def timer_red(head):
     return any(c["name"] == "ci-ios-timer" and c["app"]["id"] == 15368 and c["status"] == "completed"
                and c["conclusion"] in {"failure", "timed_out", "action_required"} for c in check_runs(head))
 
+def core_passed(head, checks):
+    """ci-core passed on `head` and nothing there is red: a red check brings another push, which needs its own review."""
+    runs = {c["name"]: c for c in check_runs(head) if c["app"]["id"] == 15368 and c["status"] == "completed"}
+    return not red(checks) and "ci-core" in runs and runs["ci-core"]["conclusion"] == "success" and not any(
+        runs[name]["conclusion"] in {"failure", "timed_out", "action_required"}
+        for name in (*SHARDS["ci-ios"], "ci-ios-timer") if name in runs)
+
 # Owner 2026-12-15: ci-ios skips on PRs and merge groups touching no app, test or build path (scripts/ci_paths.py).
 SKIPPABLE = {"ci-ios"}
 # Coordinator 2026-12-16: required ci-ios gates two macOS shards and fails when either does, starved or not.
@@ -113,23 +120,27 @@ SHARED = re.compile(r"<!-- factory-ci-shared:v1:([1-9]\d*):([a-f0-9]{40}):([1-9]
 def refresh_shared(n, head):
     """#552/#553 (coordinator 2026-12-23): `stop` held this head for `main`'s own failure (bot marker). Once that fix
     idea closed as completed, update the branch once (expected head guards a racing push), so CI tests the fixed main;
-    a re-run would reuse the old merge commit. Not completed, already done, or the update refused → nothing."""
+    a re-run would reuse the old merge commit. Not completed, already done, or the update refused → nothing. A PR restarted
+    for its full failure list (parking.resume_stalled) gets the same update."""
     comments = api(f"issues/{n}/comments?per_page=100", pages=True)
     def bot(c):
         return (c.get("user") or {}).get("id") == 41898282 and c.get("created_at") == c.get("updated_at")
     found = [m for c in comments if bot(c) and (m := SHARED.search(c["body"])) and int(m[1]) == n and m[2] == head]
     done = f"<!-- factory-ci-refreshed:v1:{n}:{head} -->"
-    if not found or any(bot(c) and c["body"].endswith(done) for c in comments):
+    restarted = diagnose.since_restart(comments)[0] == head
+    if not (found or restarted) or any(bot(c) and c["body"].endswith(done) for c in comments):
         return False
-    idea = api(f"issues/{int(found[-1][3])}")
-    if idea.get("state") != "closed" or idea.get("state_reason") != "completed":
-        return False
+    if not restarted:
+        idea = api(f"issues/{int(found[-1][3])}")
+        if idea.get("state") != "closed" or idea.get("state_reason") != "completed":
+            return False
     try:
         gh("api", "--method", "PUT", f"repos/{repo}/pulls/{n}/update-branch", "-f", f"expected_head_sha={head}")
     except RuntimeError:
         return False  # Conflict or moved head: conflict repair or the new head's CI takes over.
     issue_write(f"repos/{repo}/issues/{n}/comments", "POST", {"body": (
-        f"`main`'s fix (#{int(found[-1][3])}) merged, so the factory updated this branch; CI runs again.\n\n{done}")})
+        ("CI no longer stops at the first failure here" if restarted else f"`main`'s fix (#{int(found[-1][3])}) merged")
+        + f", so the factory updated this branch; CI runs again.\n\n{done}")})
     return True
 
 def closing_refs(n):
@@ -348,9 +359,9 @@ def blocker(n, head, code, numbers):
     if not asked or any(mine(c) and c["body"].endswith(stuck) for c in comments):
         return
     timeline = api(f"issues/{n}/timeline?per_page=100", pages=True)
-    ended = [e for e in timeline if (e.get("performed_via_github_app") or {}).get("id") == ci_paths.COPILOT_APP
-             and e.get("event") in ci_paths.SESSION_ENDS and (e.get("created_at") or "") > asked[-1]]
-    if ended and not ci_paths.working(timeline):
+    ended = [e for e in timeline if (e.get("performed_via_github_app") or {}).get("id") == ci_flow.COPILOT_APP
+             and e.get("event") in ci_flow.SESSION_ENDS and (e.get("created_at") or "") > asked[-1]]
+    if ended and not ci_flow.working(timeline):
         refs = ", ".join(f"#{int(x)}" for x in numbers)
         issue_write(f"repos/{repo}/issues/{n}/comments", "POST", {"body": f"{STUCK[code].format(refs=refs)}\n\n{stuck}"})
 
@@ -701,6 +712,18 @@ def design_deferred(n, head, p):
         print(f"::warning::Design fidelity check skipped on #{n}; requesting the critic now.")
         return False
 
+def before_tests(n, head, p, comments, core):
+    """A sensitive PR's second review runs before the iPhone tests, not after them (owner request 2026-12-25), when the
+    first was a must-fix, this version changed more than merging `main`, ci-core passed and no approved mockups wait for
+    this version's screenshots. Doubt → after green CI, like every later review."""
+    reviewed = review.second(comments, head)
+    try:
+        return bool(reviewed) and core() and not review.design_shots(repo, p.get("body")) and changed_since(
+            reviewed, head, lambda path: True)
+    except (*errors, subprocess.SubprocessError):
+        print(f"::warning::Second review of #{n} waits for green CI: could not check this version.")
+        return False
+
 def review_hold(n, head, why):
     """A PR no review could clear: one note, and the park label frees its seat. Nothing lifts it (owner 2026-12-24: he
     doesn't tap PRs); the way out is a new pull request."""
@@ -736,13 +759,13 @@ def ask_review(n, head, last=False):
         print(f"::warning::Build critic request failed on #{n}; it counts as a failed review.")
     return "review_waiting"
 
-def review_gate(n, head, p, settled=lambda: EPOCH):
+def review_gate(n, head, p, settled=lambda: EPOCH, core=lambda: False):
     """Critic for every PR people or Copilot open (owner 2026-12-24). Every failed review, a declined one too, is asked
     once more, unchanged; one request at a time. Most PRs: admit clean, hold must-fix for one fix round, one re-review of
     a changed clean PR, admit with a label after two failures. Sensitive PRs: only a clean verdict on this version admits,
     see review.py; three verdicts without one, two failures in a row or a clean verdict that missed a sensitive file go to
     the last review. Reviews after the first verdict and the last review wait for green CI, so
-    pushes that only fix CI spend none."""
+    pushes that only fix CI spend none; before_tests is the one exception."""
     comments = api(f"issues/{n}/comments?per_page=100", pages=True)
     if any(review.bot(c) and review.HELD.search(c["body"]) for c in comments):
         if "factory:parked" not in labels(p):  # The label write failed after the note.
@@ -774,11 +797,13 @@ def review_gate(n, head, p, settled=lambda: EPOCH):
     # A late answer counts for this head only: a review of a replaced head stops without one.
     tries = [r for r in (recent if strict else asked) if r[1] != "late" or r[0] == head]
     twice = len(tries) > 1 and all(r[1] in review.UNUSABLE for r in tries[-2:])
+    def tests_first():
+        return strict and review.verdicts(recent) and settled() is None and not before_tests(n, head, p, comments, core)
     if tries and tries[-1][0] == head and tries[-1][1] in review.UNUSABLE and not twice:
         # The one retry, before an older clean verdict is reused: the delivery check asked for this one.
         if strict and review.spent(comments):
             return last_review(n, head, files, comments, settled)
-        return "review_waiting" if strict and review.verdicts(recent) and settled() is None else ask_review(n, head)
+        return "review_waiting" if tests_first() else ask_review(n, head)
     if twice and tries[-1][0] == head:
         return last_review(n, head, files, comments, settled) if strict else skip_critic(n, p)
     given, heads = review.verdicts(asked), {r[0] for r in asked}
@@ -804,7 +829,7 @@ def review_gate(n, head, p, settled=lambda: EPOCH):
         return last_review(n, head, files, comments, settled) if strict else skip_critic(n, p)
     if not strict and last == "clean" and len(heads) > 1 and head not in heads:
         return None  # One re-review per PR.
-    if head not in heads and design_deferred(n, head, p) or strict and review.verdicts(recent) and settled() is None:
+    if head not in heads and design_deferred(n, head, p) or tests_first():
         return "review_waiting"
     return ask_review(n, head)
 
@@ -961,7 +986,8 @@ def reconcile(n):
                 # and any red CI share one Copilot round (repair). Reasons keep their order.
                 critic = managed(p) or verify(local_idea, p)  # Closes a planned idea: delivery and full green too.
                 people = managed(p) or p["user"]["type"] == "User"  # Dependabot and model pins bring their own proof.
-                gate = verify(review_gate, n, head, p, lambda: verify(settled_at, head, rules, checks)) if people else None
+                gate = verify(review_gate, n, head, p, lambda: verify(settled_at, head, rules, checks),
+                              lambda: core_passed(head, checks)) if people else None
                 partial, demotable, waiting = verify(delivery_gate, n, head, p, lambda: verify(
                     settled_at, head, rules, checks)) if critic and not gate else ([], [], 0)
                 if partial and managed(p) and not waiting:
@@ -1067,7 +1093,7 @@ def settle(sleep=time.sleep, clock=time.monotonic):
             or c.get("issue_url") != f"https://api.github.com/repos/{repo}/issues/{int(issue['number'])}"):
         return
     start = clock()
-    while ci_paths.working(api(f"issues/{int(issue['number'])}/timeline?per_page=100", pages=True)):
+    while ci_flow.working(api(f"issues/{int(issue['number'])}/timeline?per_page=100", pages=True)):
         if clock() - start >= SETTLE:
             return
         sleep(SETTLE_POLL)
