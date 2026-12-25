@@ -168,5 +168,23 @@ delete from push_jobs;
 select is_empty('select from push_private.marks', 'marks go with their job');
 select ok(not has_table_privilege(who, 'push_private.marks', 'select, insert, update, delete'), who || ' cannot touch marks')
   from unnest(array['anon','authenticated','service_role']) who;
+
+insert into members(log_id,user_id,caregiver_id,display_name,role,status)
+  values (:'log',:'peer',:'pcg','B','member','active');
+insert into devices(id,log_id,user_id,apns_token,widget_token,pts_token)
+  values (:'partner',:'log',:'peer','a3','b3','c3');
+select gen_random_uuid() as running_start, floor(extract(epoch from now()) * 1000)::bigint as start_ms \gset
+select pg_temp.sign_in(:'owner',:'phone');
+set local role authenticated;
+insert into events(log_id,line) values (:'log', jsonb_build_object('v',2,'id',:'running_start',
+  'by',:'cg','at',:start_ms,'hlc',jsonb_build_array(:start_ms,0),'type','nursingStart','side','left')::text);
+select put_summary(:'log', jsonb_build_object('nursing_since_ms',:start_ms,'nursing_by',:'cg'), :start_ms, 0);
+reset role;
+select push_dirty();
+select set_eq(format('select concat_ws('' '', kind, device_id)
+  from push_deliveries join push_jobs using (event_id) where log_id=%L', :'log'),
+  pg_temp.each(:'partner'), 'a running start sends only background and widget pushes, even with a timer token');
+select is_empty(format('select from push_jobs where log_id=%L and source_event_id=%L', :'log', :'running_start'),
+  'a running start queues no event job for later timer delivery');
 select * from finish();
 rollback;

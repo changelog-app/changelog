@@ -47,8 +47,34 @@ struct QuickLogSyncTests {
     FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
   }
 }
-
 extension QuickLogSyncTests {
+  @Test(arguments: [false, true], [false, true])
+  func stoppingAnOlderTimerGetsFreshGrace(pumping: Bool, hasStartTime: Bool) async throws {
+    let (hub, directory) = (InMemorySyncHub(), directory())
+    defer { try? FileManager.default.removeItem(at: directory) }
+    let spy = PracticeSpy(hub: hub)
+    let store = QuickLogStore(session: try .practice(directory: directory, transport: spy))
+    await store.refresh()
+    let start = CareEvent(
+      date: .now.addingTimeInterval(-120), kind: pumping ? .pumpStart : .nursingStart(side: .left))
+    await hub.failNextUpload()
+    #expect(await store.save(start))
+    await store.syncTask?.value
+    #expect(store.aggregateSyncStatus == .failed)
+    #expect(store.pendingForDisplay.contains(start.id) && !store.unsentEntry(start.id).pending)
+    store.recentSyncSaves[start.id] = hasStartTime ? start.date : nil
+    let stop = CareEvent(
+      kind: pumping ? .pumpStop(startID: start.id) : .nursingStop(startID: start.id))
+    await spy.observeNextUpload {
+      let unsent = store.unsentEntry(start.id)
+      #expect(unsent.pending && unsent.savedAt == store.recentSyncSaves[stop.id])
+      #expect(!UnsentEntryIndicator.isVisible(savedAt: unsent.savedAt, now: stop.date + 9))
+    }
+    #expect(await store.save(stop))
+    await store.syncTask?.value
+    #expect(!store.unsentEntry(start.id).pending)
+  }
+
   @Test func unconfirmedPastFeedRetriesAndUploadsBothEventsTogether() async throws {
     let directory = directory()
     defer { try? FileManager.default.removeItem(at: directory) }
@@ -154,7 +180,10 @@ extension QuickLogSyncTests {
     await spy.observeNextUpload {
       #expect(store.banner == .saved(saved))
       #expect(store.syncStatus(for: saved.id) == .waiting)
-      #expect(RowSync(saved.id, in: store)?.subtitle(saved: true) == "by you. Waiting to sync.")
+      let unsent = store.unsentEntry(saved.id)
+      #expect(unsent.pending)
+      #expect(!UnsentEntryIndicator.isVisible(savedAt: unsent.savedAt, now: .now))
+      #expect(RowSync(saved.id, in: store)?.subtitle() == "by you.")
     }
     await hub.failNextUpload()
     #expect(await store.save(draft))
@@ -165,10 +194,9 @@ extension QuickLogSyncTests {
     #expect(store.attribution(for: partner) == "Partner")
     #expect(store.syncStatus(for: saved.id) == .failed)
     #expect(store.attribution(for: saved.id) == "you")
-    #expect(
-      RowSync(saved.id, in: store)?.subtitle(saved: true)
-        == "by you. Saved on this iPhone. Couldn't sync.")
-    #expect(RowSync(saved.id, in: store)?.subtitle() == "by you. Couldn't sync.")
+    #expect(RowSync(saved.id, in: store)?.subtitle() == "by you.")
+    #expect(store.unsentEntry(saved.id).pending)
+    #expect(!store.unsentEntry(partner).pending)
     #expect(store.pendingSyncCount == 1)
     #expect(store.aggregateSyncStatus == .failed)
 
@@ -177,7 +205,8 @@ extension QuickLogSyncTests {
     #expect(store.catchUpFailed)
     #expect(store.aggregateSyncStatus == .synced)
     #expect(store.syncStatus(for: saved.id) == .synced)
-    #expect(RowSync(saved.id, in: store)?.subtitle(saved: true) == "by you. Synced.")
+    #expect(RowSync(saved.id, in: store)?.subtitle() == "by you.")
+    #expect(!store.unsentEntry(saved.id).pending)
     #expect(store.pendingSyncCount == 0)
     #expect(store.savedCount == 1)
     #expect(store.failedCount == 0)

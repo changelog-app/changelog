@@ -55,9 +55,9 @@ Behavior:
 - **Pump card:** same component as the running-feed card (§11).
   - Header: chip with the pump glyph and "Pumping".
   - Timer: "14m 10s" plus "elapsed".
-  - Status line: "Started 2:58 AM by you. Synced."
+  - Subtitle: "Started 2:58 AM".
   - No Switch pill.
-  - VoiceOver: "Pumping, 14 minutes 10 seconds elapsed. Started 2:58 AM by you. Synced."
+  - VoiceOver: "Pumping, 14 minutes 10 seconds elapsed. Started 2:58 AM."
 - **Nursing card:** unchanged, including its Switch pill.
 - **Idle:** the "Last feed" card is unchanged. It shows nursing or bottle, never pump.
 - **Tray:** the latest Nursing, Bottle, Pump and Diaper entries in that order, minus any kind shown in a card above:
@@ -80,13 +80,17 @@ Behavior:
   - After Stop pumping, the after-Stop sheet's note row carries the same "Undo" capsule.
   - Undo reopens the same session (same start ID, timer continues from the original start), closes the banner or sheet, and fires `.success` after the commit. VoiceOver announces "Nursing resumed" or "Pumping resumed".
   - After the banner or sheet is gone, fix mistakes in the Timeline editor.
-- **Stale or duplicate stops are harmless:** every Stop carries the start ID it was shown for. It acts only if that session is still open; otherwise it changes nothing. If the other phone stopped it first, show the banner "Already stopped by Partner at 3:10 AM" with no success haptic.
+- **Stale or duplicate stops are harmless:** each Stop carries its start ID and acts only while that session is open.
+  For a known prior stop, keep the existing feedback and skip the success haptic.
+  Running timers stay on the device that started them.
 - **VoiceOver:** after one session stops while the other runs, announce once: "Pumping stopped. Nursing continues." or "Nursing stopped. Pumping continues." Never announce elapsed seconds on a timer.
 
 ## 5. Timeline
 
-- **Running rows:** one per running session, in the same fixed order as Today. Each row is the §10 running row: chip, title, "14m 10s elapsed", status.
-- **Switch** always lives in the nursing running row on Timeline, as a full-width raised capsule, 44 tall, under the status line, inset 46 from the leading edge to align with the text. It is no longer in the Timeline accessory (change to §11 "Bottom accessory"). Today keeps Switch in the nursing card except at AX sizes, where it stays pinned with Stop.
+- **Running rows:** one per running session, in Today’s order. Show chip, title, elapsed time and start time.
+  No sync icon or text on running rows. Running timers never count as unsent.
+  For finished pumps, use the [unsent Timeline row rule](pebble-spec.md#timeline-row).
+- **Switch** always lives in the nursing running row on Timeline, as a full-width raised capsule, 44 tall, under the start time, inset 46 from the leading edge to align with the text. It is no longer in the Timeline accessory (change to §11 "Bottom accessory"). Today keeps Switch in the nursing card except at AX sizes, where it stays pinned with Stop.
 - **Bottom accessory** (`.tabViewBottomAccessory`, 60 tall, inner padding 7, gap 8) mirrors Today's low row: the left half is the nursing slot and the right half is the pump slot, whatever is running. A second session starting never moves a Stop under the thumb.
 
 | Running | Left half | Right half |
@@ -180,11 +184,11 @@ The editor accepts an unchanged legacy amount, even above the limit, so other fi
 |---|---|
 | Log buttons | "Bottle", "Diaper", "Nursing", "Pump", "Stop nursing", "Stop pumping" |
 | Pump menu | "Start pumping", "Log a past pump" |
-| Running card | "Pumping"; "14m 10s" + "elapsed"; "Started 2:58 AM by you. Synced." |
+| Running card | "Pumping"; "14m 10s" + "elapsed"; "Started 2:58 AM" |
 | Bottle title | "Bottle, 120 mL formula" / "Bottle, 90 mL breast milk" / "Bottle, formula" (no amount) / "Bottle, 120 mL" (no type) / "Bottle" |
 | Pump title | "Pump, 110 mL, 15min" / "Pump, 110 mL" / "Pump, 15min" / "Pump" |
 | Timeline row time | Start time, as for nursing |
-| Summary and sync | "Sunday, 14 December. 3 feeds, 2 pumps, 2 diapers, 1 in progress." / "Since 8 PM: 3 feeds, 1 pump, 3 diapers, 2 in progress." / "1 entry waiting to sync: the pump in progress" / "2 entries waiting to sync: the feed and the pump in progress" |
+| Summary | "Sunday, 14 December. 3 feeds, 2 pumps, 2 diapers, 1 in progress." / "Since 8 PM: 3 feeds, 1 pump, 3 diapers, 2 in progress." |
 | Bottle sheet | "Bottle", "MILK", "Breast milk", "Formula", "AMOUNT", "Same as the last bottle", "Clear", "WHEN", "Log bottle" |
 | Malformed or nonpositive amount | "Enter an amount greater than zero, or leave it blank." |
 | Over-limit amount, selected unit | "Enter up to 500 mL, or leave it blank." / "Enter up to 16 fl oz, or leave it blank." |

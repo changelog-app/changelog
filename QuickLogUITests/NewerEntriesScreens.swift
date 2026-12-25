@@ -19,27 +19,16 @@ extension QuickLogScreenshotTests {
       ])
     tapWhenEnabled(app.buttons["caregiverCreate"])
     tapWhenEnabled(app.buttons["caregiverSubmit"])
-    let status = app.buttons.matching(identifier: "caregiverSyncStatus")
-      .matching(NSPredicate(format: "value BEGINSWITH %@", "Shared with Sage · Synced")).firstMatch
-    XCTAssertTrue(status.waitForExistence(timeout: Self.busyTimeout))
+    let status = healthySharingRow("Shared with Sage", in: app)
     let headline = "2 entries need a newer version of Changelog."
     let notice = newerNotice(in: app, headline: headline)
     XCTAssertGreaterThanOrEqual(notice.frame.minY, status.frame.maxY)
     let caregivers = try captureRow(
       notice, in: app, name: "newer-caregivers-\(mode)", palette: palette)
-    tapWhenEnabled(status)
-    let state = element("caregiverSyncState", in: app)
-    XCTAssertTrue(state.waitForExistence(timeout: Self.busyTimeout))
-    let detail = newerNotice(in: app, headline: headline)
-    XCTAssertGreaterThanOrEqual(detail.frame.minY, state.frame.maxY)
-    tapWhenEnabled(app.navigationBars["Sync status"].buttons.firstMatch)
     tapWhenEnabled(app.navigationBars["Caregivers"].buttons.firstMatch)
     tapWhenEnabled(app.buttons["settingsDone"])
     tapWhenEnabled(app.tabBars.buttons["Timeline"])
-    let summary = element("syncSummary", in: app)
-    waitForLabel(summary, "All entries synced", in: app)
     let band = newerNotice(in: app, headline: headline)
-    XCTAssertGreaterThanOrEqual(band.frame.minY, summary.frame.maxY)
     let row = app.buttons.matching(identifier: "timelineRow").firstMatch
     XCTAssertTrue(row.waitForExistence(timeout: Self.busyTimeout))
     XCTAssertLessThanOrEqual(band.frame.maxY, row.frame.minY)

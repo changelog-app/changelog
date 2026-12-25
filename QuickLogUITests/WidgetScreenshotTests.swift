@@ -282,8 +282,8 @@ extension WidgetScreenshotTests {
     let timeline = app.tabBars.buttons["Timeline"]
     XCTAssertTrue(timeline.waitForExistence(timeout: 10))
     timeline.tap()
-    XCTAssertTrue(
-      element("syncSummary", in: app).waitForExistence(timeout: 10), "Expected Practice")
+    XCTAssertTrue(app.navigationBars["Timeline"].waitForExistence(timeout: 10))
+    XCTAssertFalse(app.buttons["offlineSync"].exists)
     XCUIDevice.shared.press(.home)
     try showHomeWidgetPage(widgetPage, on: springboard)
     let practice = section("Practice", on: springboard)

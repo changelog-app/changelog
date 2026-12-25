@@ -11,7 +11,6 @@ struct JournalFeedback: View {
         if let banner = store.banner {
           QuickLogBanner(
             banner: banner, phase: store.phase,
-            savedStatus: store.resultID.flatMap { store.syncStatus(for: $0) },
             undoStop: undoNursingStop
           ) {
             Task { await store.refresh() }

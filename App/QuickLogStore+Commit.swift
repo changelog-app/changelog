@@ -260,7 +260,7 @@ extension QuickLogStore {
     return outboundStatus(for: related.isEmpty ? [entryID] : related)
   }
 
-  private var pendingForDisplay: Set<UUID> {
+  var pendingForDisplay: Set<UUID> {
     var known = verifiedForSync.filter { syncState?.status(for: $0) != .synced }
     if session == nil, !known.isEmpty {
       for running in timeline.openSessions {
