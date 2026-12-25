@@ -231,7 +231,7 @@ proof of enforcement.
   proves access ended. Recheck membership under the same account before clearing it.
 - Real entries, notes included, may leave a closed or locked phone that shares a log
   ([#694 choice A](https://github.com/changelog-app/changelog/issues/694#issuecomment-8049744699)):
-  after a widget or Siri save and on a silent push. Less time to
+  after a widget or Siri save, when the app leaves the screen, and on a silent push. Less time to
   fix a mistake first. Each such pass needs the completed Add or Archive answer, the same
   account and an active server membership. It checks for an unfinished erase before it connects
   and before every request. A phone that doesn't share makes no request. No entry data in logs.
