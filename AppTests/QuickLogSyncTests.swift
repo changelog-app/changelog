@@ -47,7 +47,6 @@ struct QuickLogSyncTests {
     FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
   }
 }
-
 extension QuickLogSyncTests {
   @Test(arguments: [false, true], [false, true])
   func stoppingAnOlderTimerGetsFreshGrace(pumping: Bool, hasStartTime: Bool) async throws {
@@ -62,6 +61,7 @@ extension QuickLogSyncTests {
     #expect(await store.save(start))
     await store.syncTask?.value
     #expect(store.aggregateSyncStatus == .failed)
+    #expect(store.pendingForDisplay.contains(start.id) && !store.unsentEntry(start.id).pending)
     store.recentSyncSaves[start.id] = hasStartTime ? start.date : nil
     let stop = CareEvent(
       kind: pumping ? .pumpStop(startID: start.id) : .nursingStop(startID: start.id))

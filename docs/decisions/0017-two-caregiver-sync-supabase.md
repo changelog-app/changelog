@@ -22,8 +22,8 @@ Owner decisions, 2026-12-15 (Project chat):
   Functions). No card, no paid plan.
 - No app-level end-to-end encryption.
 - Accept the free plan's pause after a quiet week; no keep-awake job.
-- A partner's nursing session starts a Live Activity on the other phone
-  automatically (push-to-start, per-session broadcast channel).
+- Original decision, superseded by [finished entries only](#amendment-finished-entries-only-2026-12-23):
+  a partner's nursing session started a Live Activity on the other phone.
   [Recorded choice B on #288](https://github.com/changelog-app/changelog/issues/288#issuecomment-7751060774)
   limits the timer label to kind from the local cache. No side or caregiver name.
 - Server deploys run automatically after merge to `main`, with no reviewer gate.
@@ -58,9 +58,10 @@ about something new ([sync design §5](../sync-design.md#5-deletion-semantics)).
 
 [#652 recorded choice A](https://github.com/changelog-app/changelog/issues/652#issuecomment-8012375052):
 erase this iPhone even when the server cannot confirm device removal.
-Warn about unconfirmed removal. Under the original push-to-start policy,
-anyone holding the phone could see a partner's feed timer before the app woke.
-The next amendment ends remote starts without changing offline erase.
+Warn about unconfirmed removal and explain how to remove this iPhone from the shared log.
+Do not warn about a partner's timer appearing here:
+[the #662 scope change](https://github.com/changelog-app/changelog/issues/662#issuecomment-8019061330)
+ended remote starts.
 
 ## Amendment: finished entries only, 2026-12-23
 
