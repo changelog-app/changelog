@@ -32,6 +32,8 @@
       Group {
         if UserDefaults.standard.bool(forKey: "qaLockWidgets") {
           QALockWidgetFaces(now: updated, light: appearance == "light")
+        } else if let board = UserDefaults.standard.string(forKey: "qaCareTimesBoard") {
+          QACareTimesBoard(now: updated, light: appearance == "light", state: board)
         } else if UserDefaults.standard.bool(forKey: "qaLockCareTimes") {
           lockTour(updated)
         } else if UserDefaults.standard.bool(forKey: "qaWidgetPrivacy") {
@@ -70,6 +72,7 @@
         lockFace(SyntheticWidget.running.snapshot(now: now), now, "running")
         lockFace(noDiaper, now, "not-logged")
         lockFace(oldFeed, now, "old")
+        lockFace(SyntheticWidget.careLong.snapshot(now: now), now, "careLong")
       }
     }
 

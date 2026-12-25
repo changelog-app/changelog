@@ -48,7 +48,9 @@ def retry(repo, issue, comments, reason, write_json):
     number, spent = issue["number"], len(retries(comments, issue))
     path = f"repos/{repo}/issues/{number}"
     if spent >= LIMIT:
-        write_json(f"{path}/comments", "POST", {"body": f"{PLAN_FAILED_MARKER}{reason} -->"})
+        write_json(f"{path}/comments", "POST", {"body": (
+            f"{PLAN_FAILED_MARKER}{reason} -->\nPlanning stopped: {LIMIT + 1} attempts gave no usable plan (`{reason}`). "
+            "Edit the idea's title or text and the factory plans it again.")})
         write_json(f"{path}/labels", "POST", {"labels": [PLAN_FAILED_LABEL]})
         return False
     title, body = revision(issue)
@@ -94,14 +96,15 @@ def defer_to_design(comment_path, labels_path, plan, write_json):
 def resume(repo, issue, comments, plan_comment, write_json):
     """Finish a publish the planner route started: input marker, decision label, plan:posted."""
     number = issue["number"]
-    verify_comment(plan_comment, number)
-    plan = parse_comment(plan_comment["body"])
-    check_plan(plan, form_requires_decision(issue["body"]))
     path = f"repos/{repo}/issues/{number}"
     try:
+        verify_comment(plan_comment, number)
+        plan = parse_comment(plan_comment["body"])
+        check_plan(plan, form_requires_decision(issue["body"]))
         verify_design(repo, issue, plan)
     except InvalidPlan as error:
-        # A plan published before `design_shots` existed would fail every wake: drop it and spend the bounded retry.
+        # It would fail every wake without a trace: drop it and spend the bounded retry. #690 (2026-12-24): the security
+        # scan's warning above the plan made it unreadable, and the idea sat wedged for 2 h 46 min.
         write_json(f"repos/{repo}/issues/comments/{int(plan_comment['id'])}", "DELETE", {})
         return retry(repo, issue, comments, error.reason.value, write_json)
     if deferred(issue, plan):  # Route died before its deferral: never publish a plan that needs a design first.

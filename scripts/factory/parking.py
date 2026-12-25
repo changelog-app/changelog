@@ -1,8 +1,12 @@
 """Verify a bot's parking notice against live state in the same repository; revive reopened shelved ideas."""
 
+from datetime import datetime, timedelta
+import json
 import re
 
 from scripts.factory import diagnose
+from scripts.factory.owner_identity import is_owner
+from scripts.factory.review import HELD
 from scripts.factory.watchdog import BOT_ID, COPILOT_ID, api, run, write_json
 
 
@@ -107,7 +111,7 @@ def resume_pr(repo, item):
     comments = api(f"{path}/comments?per_page=100", paginate=True)
     parks = [m[1] for c in comments if c["user"]["id"] == BOT_ID and c["created_at"] == c["updated_at"]
              and (m := REPAIR_PARK.fullmatch(c["body"]))]
-    if not parks:
+    if not parks or any(diagnose.bot(c) and HELD.search(c["body"]) for c in comments):  # A critic hold is final.
         return None
     pr = api(f"repos/{repo}/pulls/{number}")
     live, state = {label["name"] for label in pr["labels"]}, pr["mergeable_state"]
@@ -191,14 +195,35 @@ def retired(body):
             f"<details><summary>Earlier factory comment</summary>\n\n{old}\n\n</details>\n\n{RETIRED}")
 
 
+def unassign(repo, issue, events):
+    """Drop the assignees of the shelved attempt: Copilot, and the owner when the factory added him with it. Planning
+    skips assigned ideas (#596 waited from 21:04Z to 22:53Z on 2026-12-24). A person assigned separately stays."""
+    def at(e):
+        return datetime.fromisoformat(e["created_at"].replace("Z", "+00:00"))
+    given = {}
+    for e in sorted((e for e in events if e.get("event") == "assigned" and e.get("assignee")), key=at):
+        given[e["assignee"]["id"]] = at(e)
+    start = given.get(COPILOT_ID)
+    ours = [u["login"] for u in issue.get("assignees") or [] if u["id"] == COPILOT_ID or is_owner(u) and start
+            and u["id"] in given and abs(given[u["id"]] - start) <= timedelta(minutes=1)]
+    if not ours:
+        return
+    n = issue["number"]
+    left = json.loads(write_json(f"repos/{repo}/issues/{n}/assignees", "DELETE", {"assignees": ours}) or "{}")
+    if stuck := sorted({u["login"] for u in left.get("assignees") or []} & set(ours)):
+        write_json(f"repos/{repo}/issues/{n}/comments", "POST", {"body": (
+            f"Planning waits: the factory couldn't unassign {', '.join(stuck)} from this reopened idea, and it only plans "
+            "unassigned ideas.")})
+
+
 def revive(repo, issue, allowed):
     """Open `shelved` idea an allowlisted login reopened: retire every earlier bot comment (plan, cards, receipts,
     retry and park markers), drop stale labels, `shelved` last. Recovery then plans it fresh. Idempotent."""
     n = issue["number"]
     if "pull_request" in issue or issue["state"] != "open" or SHELVED not in {x["name"] for x in issue["labels"]}:
         return
-    reopened = [e for e in api(f"repos/{repo}/issues/{n}/events?per_page=100", paginate=True)
-                if e.get("event") == "reopened"]
+    events = api(f"repos/{repo}/issues/{n}/events?per_page=100", paginate=True)
+    reopened = [e for e in events if e.get("event") == "reopened"]
     actor = (max(reopened, key=lambda e: (e["created_at"], e["id"])).get("actor") or {}).get("login", "") if reopened else ""
     if actor.casefold() not in allowed:
         print(f"::warning::#{n} is open and shelved, not reopened by an allowlisted login; left shelved.")
@@ -206,6 +231,7 @@ def revive(repo, issue, allowed):
     for c in api(f"repos/{repo}/issues/{n}/comments?per_page=100", paginate=True):
         if (c.get("user") or {}).get("id") == BOT_ID and RETIRED not in c["body"]:
             write_json(f"repos/{repo}/issues/comments/{int(c['id'])}", "PATCH", {"body": retired(c["body"])})
+    unassign(repo, issue, events)
     have = {x["name"] for x in issue["labels"]} & STALE
     for name in [*sorted(have - {SHELVED}), SHELVED]:
         run("api", "--method", "DELETE", f"repos/{repo}/issues/{n}/labels/{name.replace(':', '%3A')}", allowed=(0, 1))

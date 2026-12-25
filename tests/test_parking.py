@@ -98,6 +98,8 @@ class ParkingTests(unittest.TestCase):
             ([event, owner | {"created_at": ago(1), "id": 41}], [notice], pr, False, False),  # Owner re-parked: stays.
             ([event], [notice | {"updated_at": ago(1)}], pr, False, False),
             ([event], [], pr, False, False),
+            # A critic hold on a sensitive PR is final, green or not (owner 2026-12-24).
+            ([event], [notice, notice | {"body": f"Held.\n\n<!-- factory-review-hold:v1:{head}:failed -->"}], pr, False, True),
         ):
             with self.subTest(events=len(events), live=live, notice=comments), \
                  patch.object(parking, "api", side_effect=[events, comments, live]), \
@@ -260,7 +262,7 @@ class ShelvingTests(unittest.TestCase):
         ]
         self.events = [{"event": "closed", "id": 60, "created_at": ago(2), "actor": self.owner},
                        {"event": "reopened", "id": 70, "created_at": ago(1), "actor": self.owner}]
-        self.writes = []
+        self.writes, self.stuck = [], False
 
     def api(self, path, paginate=False):
         if path == "repos/org/repo/issues/9/events?per_page=100":
@@ -276,7 +278,9 @@ class ShelvingTests(unittest.TestCase):
         if method == "PATCH":
             row = next(c for c in self.comments if path.endswith(f"/comments/{c['id']}"))
             row.update(body=body["body"], updated_at=ago(0))
-        return "{}"
+        if path.endswith("/assignees") and not self.stuck:
+            self.issue["assignees"] = [u for u in self.issue["assignees"] if u["login"] not in body["assignees"]]
+        return json.dumps({"assignees": self.issue["assignees"]})
 
     def gh_run(self, *args, allowed=(0,)):
         self.assertEqual((args[:3], allowed), (("api", "--method", "DELETE"), (0, 1)))
@@ -313,6 +317,32 @@ class ShelvingTests(unittest.TestCase):
         self.writes.clear()
         self.revive()  # Revived: nothing left to do.
         self.assertEqual(self.writes, [])
+
+    def test_revived_idea_loses_the_factorys_assignees_so_it_is_planned(self):
+        # #596 (2026-12-24): reopened 21:02Z still assigned to Copilot and the owner from 12-23, never planned.
+        from scripts.factory import planner_recovery
+        copilot, friend = {"id": watchdog.COPILOT_ID, "login": "Copilot"}, {"id": 8, "login": "friend"}
+        def assigned(user, minutes):
+            return {"event": "assigned", "id": 1, "created_at": ago(minutes), "actor": self.owner, "assignee": user}
+        reopened = list(self.events)
+        for events, stay in (([assigned(copilot, 200), assigned(self.owner, 200), assigned(friend, 200)], ["friend"]),
+                             ([assigned(copilot, 200), assigned(self.owner, 90)], ["Owner"]),  # His own, later.
+                             ([assigned(self.owner, 90)], ["Owner"])):
+            with self.subTest(stay=stay), patch.dict("os.environ", FACTORY_OWNER_LOGIN="owner"):
+                self.issue["labels"] = [{"name": "shelved"}]
+                self.issue["assignees"] = [e["assignee"] for e in events]
+                self.events = events + reopened
+                self.revive()
+                self.assertEqual([u["login"] for u in self.issue["assignees"]], stay)
+        self.stuck, self.writes = True, []
+        self.issue.update(labels=[{"name": "shelved"}], assignees=[copilot])
+        self.events = [assigned(copilot, 200), *reopened]
+        self.revive()
+        [note] = [b["body"] for m, p, b in self.writes if m == "POST"]
+        self.assertTrue(note.startswith("Planning waits: the factory couldn't unassign Copilot"))  # Never silent.
+        self.stuck = False
+        self.issue["assignees"] = []
+        self.assertTrue(planner_recovery.eligible(self.issue, frozenset({"Owner"})))
 
     def test_only_an_allowlisted_reopen_of_an_open_shelved_idea_revives(self):
         self.events[-1]["actor"] = {"id": 6, "login": "someone"}

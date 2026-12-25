@@ -43,7 +43,7 @@ final class WidgetScreenshotTests: EvidenceTestCase {
         try removeWidget(showing: "Nursing, left", on: springboard)
         try addHomeWidget(size, on: springboard)
         // Foreground refresh republishes the running feed to the newly installed family.
-        app.activate()
+        reopen(app)
       }
       app.tabBars.buttons["Timeline"].tap()
       XCTAssertTrue(app.navigationBars["Timeline"].waitForExistence(timeout: 10))
@@ -71,6 +71,7 @@ final class WidgetScreenshotTests: EvidenceTestCase {
       ProcessInfo.processInfo.environment["WIDGET_FACES"] == "1", "Run by ci-ios.sh screens.")
     continueAfterFailure = false
     let app = XCUIApplication()
+    try captureCareTimeHeads(in: app)
     var mismatches: [String] = []
     for (composition, mode) in [
       ("gallery", "light"), ("gallery", "dark"),
@@ -140,8 +141,8 @@ extension WidgetScreenshotTests {
         let face = element("widget-lock-\(state)", in: app)
         XCTAssertTrue(face.waitForExistence(timeout: Self.busyTimeout))
         let feed =
-          state == "running" ? "Feed in progress, 12 minutes" : "Last feed 2 hours 5 minutes ago"
-        let times = "\(feed). Last diaper 45 minutes ago."
+          state == "running" ? "Feed in progress, 12 minutes" : "Last feed, 2 hours 5 minutes ago"
+        let times = "\(feed). Last diaper, 45 minutes ago."
         let feeds = state == "running" ? 6 : 5
         let history = "Last 12 hours: \(feeds) feeds and 5 diapers."
         let expected = state == "practice" ? "Practice. \(times)" : "\(times) \(history)"
@@ -289,6 +290,13 @@ extension WidgetScreenshotTests {
     for row in rows {
       XCTAssertFalse(section(row, on: springboard).exists, row)
     }
+  }
+
+  /// A tap while iOS is still animating the app open is lost.
+  @MainActor
+  private func reopen(_ app: XCUIApplication) {
+    app.activate()
+    settle()
   }
 
   @MainActor

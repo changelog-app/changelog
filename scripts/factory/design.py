@@ -28,7 +28,7 @@ from pathlib import Path
 
 from scripts.ci_paths import working
 from scripts.factory.device_test import reply as test_result
-from scripts.factory.owner_identity import is_owner, owner_login
+from scripts.factory.owner_identity import answer_text, is_owner, owner_login
 from scripts.factory.planner import admitted_issue
 from scripts.factory.watchdog import BOT_ID, COPILOT_ID, api, run, write_json
 
@@ -253,7 +253,7 @@ def mockups_text(repo, n, labelled):
 
 def approve_text(body):
     """(True, variant or None) for an exact approval, else (False, None)."""
-    match = APPROVE.fullmatch((body or "").strip())
+    match = APPROVE.fullmatch(answer_text(body))
     return (True, int(match[1]) if match[1] else None) if match else (False, None)
 
 
@@ -447,7 +447,8 @@ def finish(repo, idea, pr, k, variant, source, actions, why=None):
 
 def pick(c, sha):
     """(comment id, variant, owner call, why) for a well-formed factory judge pick on round head `sha`, else None."""
-    m = bot(c) and immutable(c) and PICK.match(c.get("body") or "")
+    # The judge may copy the fence around the format it was shown (#656: a good pick was thrown away).
+    m = bot(c) and immutable(c) and PICK.match(re.sub(r"\A```(?:text)?\n(.*?)\n```", r"\1", c.get("body") or "", flags=re.S))
     if not m or m[1] != sha:
         return None
     why = " ".join(re.sub(r"[`*_]", "", m[4]).split())

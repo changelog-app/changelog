@@ -24,6 +24,7 @@ targets:
       - Shared/WidgetCredentials.swift
       - Widgets/CareDetailsView.swift
       - Widgets/CareTotalsStrip.swift
+      - Widgets/CareTimesRow.swift
       - Widgets/QuickLogFace.swift
       - Widgets/OpenQuickLogAppIntent.swift
       - Widgets/CareWidgetContent.swift
@@ -160,6 +161,7 @@ targets:
       - Widgets/CareDetailsView.swift
       - Widgets/CareTotalsStrip.swift
       - Widgets/QuickLogFace.swift
+      - Widgets/CareTimesRow.swift
       - Widgets/CareWidgetContent.swift
       - Widgets/CareWidgetLockScreen.swift
       - Widgets/NextFeedAccessoryFace.swift

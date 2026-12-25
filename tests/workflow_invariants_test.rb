@@ -33,7 +33,7 @@ class WorkflowInvariantsTest < Minitest::Test
     root = File.expand_path("..", __dir__)
     roles = FactoryModels.load(File.join(root, ".github/factory/models.yml"))
     assert_empty FactoryModels.check(roles, root)
-    %w[planner plan_critic build_critic threat_detection].each do |role|
+    %w[planner plan_critic build_critic final_critic threat_detection].each do |role|
       refute_empty FactoryModels.check(roles.merge(role => "gpt-0-unused"), root), role
     end
   end

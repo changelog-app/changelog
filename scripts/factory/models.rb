@@ -6,7 +6,7 @@ require "yaml"
 # Roles pin a model family; `families` holds each family's pinned version (owner 2026-12-17: always latest; the
 # daily resolver bumps it). Workflows must match the resolved models.
 module FactoryModels
-  ROLES = %w[planner plan_critic threat_detection implementer implementer_sensitive build_critic dependabot qa_agent qa_judge designer].freeze
+  ROLES = %w[planner plan_critic threat_detection implementer implementer_sensitive build_critic final_critic dependabot qa_agent qa_judge designer].freeze
   # Cross-family pairs: Opus plans, Astra attacks the plan; GPT builds, Sonnet critiques the build. No cheap tiers.
   FAMILIES = {
     "opus" => /\Aclaude-opus-\d+(?:\.\d+)*\z/, "sonnet" => /\Aclaude-sonnet-\d+(?:\.\d+)*\z/,
@@ -14,10 +14,12 @@ module FactoryModels
   }.freeze
   ROLE = /\A(#{FAMILIES.keys.join("|")})(\?effort=(?:low|medium|high))?\z/
   PIN = /^(\s*model: )(\S+)$/
+  # factory-review runs two roles from one workflow: the last review in mode `last`, else the build critic.
+  EITHER = /^(\s*model: \$\{\{ inputs\.mode == 'last' && ')([^']+)(' \|\| ')([^']+)(' \}\})$/
   # Workflow file => role => where the model is pinned.
   PINS = {
     "factory-planner.md" => { "planner" => "engine", "threat_detection" => "detector", "plan_critic" => "plan-critic" },
-    "factory-review.md" => { "build_critic" => "engine", "threat_detection" => "detector" },
+    "factory-review.md" => { "build_critic" => "engine", "final_critic" => "engine-last", "threat_detection" => "detector" },
     # Coordinator 2026-12-16: diagnose before stall uses the build critic's model.
     "factory-diagnose.md" => { "build_critic" => "engine", "threat_detection" => "detector" },
     "factory-qa-judge.md" => { "qa_judge" => "engine", "threat_detection" => "detector" }
@@ -58,11 +60,18 @@ module FactoryModels
     families, = config(path)
     PINS.each_key do |file|
       target = File.join(root, ".github/workflows", file)
-      text = File.read(target).gsub(PIN) do
-        prefix, model = Regexp.last_match(1), Regexp.last_match(2)
+      newest = lambda do |model|
         name = family(model)
         raise ArgumentError, "#{file}: model outside every family" unless name
-        prefix + families.fetch(name) + model[/\?.*\z/].to_s
+        families.fetch(name) + model[/\?.*\z/].to_s
+      end
+      text = File.read(target).gsub(EITHER) do |line|
+        m = EITHER.match(line)
+        [m[1], newest.call(m[2]), m[3], newest.call(m[4]), m[5]].join
+      end
+      text = text.gsub(PIN) do |line|
+        m = PIN.match(line)
+        m[1] + newest.call(m[2])
       end
       File.write(target, text)
     end
@@ -78,7 +87,9 @@ module FactoryModels
     agents = text.scan(/^## agent: `([a-z][a-z0-9_-]*)`\n---\n(.*?)\n---\n/m).to_h do |name, front|
       [name, YAML.safe_load(front, aliases: false)["model"]]
     end
-    { "engine" => data.dig("engine", "model"), "detector" => data.dig("safe-outputs", "threat-detection", "model") }
+    engine = data.dig("engine", "model")
+    either = EITHER.match("model: #{engine}")
+    { "engine" => either ? either[4] : engine, "engine-last" => either && either[2], "detector" => data.dig("safe-outputs", "threat-detection", "model") }
       .merge(agents)
   end
 
