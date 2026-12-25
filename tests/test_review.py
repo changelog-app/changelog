@@ -442,12 +442,12 @@ class ReviewTests(unittest.TestCase):
     def test_diff_keeps_app_code_first_within_the_cap_and_names_the_rest(self):
         def f(path, size, patch="+"):
             return {"filename": path, "patch": patch * size if patch else None}
-        files = [f("docs/a.md", 20_000), f("AppTests/ATests.swift", 30_000), f("App/B.swift", 60_000), f("App/A.swift", 60_000),
+        files = [f("docs/a.md", 40_000), f("AppTests/ATests.swift", 30_000), f("App/B.swift", 60_000), f("App/A.swift", 60_000),
                  f("project.yml", 10_000), f("App/icon.png", 1, None), f("App/huge.swift", 120_000), f("README.md", 5, "```")]
         pieces, unreviewed = review.diff_sections(files)
         whole = "".join(pieces)
         self.assertTrue(whole.startswith("`" * 16 + "diff\ndiff --git a/App/A.swift"))  # README patch holds 15 backticks
-        self.assertEqual(unreviewed, ["App/huge.swift", "AppTests/ATests.swift", "docs/a.md"])
+        self.assertEqual(unreviewed, ["App/huge.swift", "docs/a.md"])
         self.assertLess(whole.index("App/B.swift"), whole.index("project.yml"))
         # Sensitive files first: they must be seen, or the PR is held.
         (one, _), unreviewed = review.diff_sections([*files, f("App/Sync/Z.swift", 90_000), f("scripts/z.py", 50_000)])

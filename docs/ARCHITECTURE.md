@@ -418,7 +418,7 @@ and no linked idea → no verdict. Repair holds a must-fix ≤45 min
 for this head's ci-core (owner 2026-12-18: not the iOS shards) and folds a red ci-core into that round; a red
 nudge waits ≤30 min for a pending verdict. Green head → admission links its screenshots;
 must-fix → one `@copilot` round via repair, or the local author's next head. No usable verdict (declined, malformed, none
-in 30 min) → same request once more, then admit + `factory:critic-skipped`. Diff over 150 KB
+in 30 min) → same request once more, then admit + `factory:critic-skipped`. Diff over 195 KB
 → verdict still counts, PR flagged `factory:critic-partial`.
 One request open per PR; request id in the dispatch → a run ending >30 min after it deletes its own answer. Only the
 route job's receipt (`factory-review-result:v1:<request>:<answer>`) closes a request, so a raw, malformed or late answer
@@ -426,7 +426,7 @@ never counts (requests before the PR's sensitive note or `factory-review-bound:v
 Sensitive PR (`review.SENSITIVE`: sync, server, restore, consent, workflows, factory code; both paths of a rename; one PR
 note): only a clean verdict on its final version admits. A merge of main equal to Git's own result (`merge-tree` in a
 temporary store; main's commits never count) or a docs-only push keeps it. Max three verdicts, counted from the note; reviews after the first verdict and the last review wait for green CI; Copilot gets a round per must-fix head. Three
-without a clean one, two failed reviews in a row, or a clean one that missed a sensitive file (150 KB) → one last review on
+without a clean one, two failed reviews in a row, or a clean one that missed a sensitive file (195 KB) → one last review on
 that head: `factory-review` mode `last`, role `final_critic` (Astra), up to 480 KB, every earlier must-fix (numbered `M1`…) and
 author replies included. It rules `real` / `not real` once per number, else the answer counts as failed (coordinator
 2026-12-24). Clean → admit. Else, or a later push beyond main or plain docs (same result seen during or after the review), or a

@@ -46,7 +46,7 @@ for this head's pending verdict (no request yet: up to 10 min after Copilot's se
 and hold on must-fix until the fix push cancels them; the must-fix round waits for
 ci-core only, so the fix push is the first Mac round. Fail open on critic failure or timeout. A red-CI nudge
 waits ≤30 min for a pending verdict. Admission still needs green + verdict. Critic gets plan, PR description, changed-file list, screenshot
-artifact presence (one look at collect, no wait: factory review 2026-12-18) and up to 150 KB of whole-file diffs (app code first;
+artifact presence (one look at collect, no wait: factory review 2026-12-18) and up to 195 KB of whole-file diffs (app code first;
 generated/binary listed only; carried in env-sized pieces the prompt joins). Files left out →
 `factory:critic-partial`, never a must-fix (#223). Checks each
 acceptance criterion and evidence requirement (tests, screenshots); missing

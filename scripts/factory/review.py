@@ -57,8 +57,9 @@ FIX = "<!-- factory-review-fix:v1:"
 VERDICT = re.compile(r"(?m)^Verdict: (clean|must-fix)$")
 HEADER = re.compile(r"Factory (?:last )?review \(v1\) ([a-f0-9]{40})\n")
 SHA = re.compile(r"[a-f0-9]{40}")
-# Prompt data arrives as env vars (128 KiB each on Linux): header plus 150 KB of patches in two pieces (#223).
-DIFF_CAP, PIECE, MAX_LISTED = 150_000, 99_000, 300
+# Prompt data arrives as env vars (128 KiB each on Linux): header plus two full pieces of patches (#223). At 150 KB one
+# design doc of #679 didn't fit, so its `complete` never counted.
+DIFF_CAP, PIECE, MAX_LISTED = 195_000, 99_000, 300
 # The last review must see every sensitive file: more of the same pieces (#681: 309 KB in 74 sensitive files).
 LAST_VIEW = {"cap": 480_000, "parts": 5}
 PARTIAL = "factory:critic-partial"
