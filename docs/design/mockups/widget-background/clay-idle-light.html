@@ -1,9 +1,9 @@
 <!doctype html>
 <html class="light" lang="en">
 <meta charset="utf-8">
-<title>Widget backgrounds · Home Screen comparisons</title>
-<link rel="stylesheet" href="../../pebble.css">
-<link rel="stylesheet" href="../../chrome.css">
+<title>Clay · Idle</title>
+<link rel="stylesheet" href="../pebble.css">
+<link rel="stylesheet" href="../chrome.css">
 <style>
   body { margin: 0; width: 402px; height: 874px; overflow: hidden; }
   main { display: flex; width: 804px; transform: scale(.5); transform-origin: top left; }
@@ -23,34 +23,22 @@
     border-top: 1px solid #ffffff60; border-bottom: 1px solid #ffffff48;
   }
   .light .face::after { background: linear-gradient(#ffffff15, #00000004); }
-  .key { position: absolute; box-sizing: border-box; overflow: hidden; }
-  .key img { position: absolute; width: auto; height: 164px; }
-  .ink .key { border: 1.5px solid var(--edge); }
-  .clay .key { border: 1px solid var(--edge); }
-  .plum .key { outline: 1px solid var(--edge); }
+  .key { position: absolute; box-sizing: border-box; border: 1px solid var(--edge); }
   svg { position: absolute; }
 </style>
 <body>
 <svg width="0" height="0"><defs></defs></svg>
 <main></main>
 <script>
-  // One comparison template. Each sibling page selects a treatment, state and appearance.
-  const [style, state, mode] = (location.hash.slice(1) || 'ink-idle-light').split('-');
-  if (!['ink', 'clay', 'plum'].includes(style) || !['idle', 'running'].includes(state) ||
+  const [state, mode] = (location.hash.slice(1) || 'idle-light').split('-');
+  if (!['idle', 'running'].includes(state) ||
       !['light', 'dark'].includes(mode)) throw Error('Unknown board');
   const dark = mode === 'dark';
-  document.documentElement.className = `${mode} ${style}`;
+  document.documentElement.className = mode;
   // Face, key, chip, key edge, day line. Values precede the simulated system pass.
-  const colors = dark ? {
-    ink:  ['080a0e', '080a0e', '594321', 'b8b4ac', 'aaa59d'],
-    clay: ['23140d', '53311e', '694022', 'dc9d67', 'cb996c'],
-    plum: ['20172a', 'f2dfcc', '573859', 'fff2dd', 'c1a5c7']
-  } : {
-    ink:  ['fff8ec', 'fff8ec', 'f2dab0', '826747', '856f55'],
-    clay: ['fff3e1', 'f2dab0', 'edc992', '996027', '926239'],
-    plum: ['f8eff9', '392940', 'e4cde6', '392940', '825e83']
-  };
-  const [face, key, chip, edge, rule] = colors[style];
+  const [face, key, chip, edge, rule] = dark
+    ? ['23140d', '53311e', '694022', 'dc9d67', 'cb996c']
+    : ['fff3e1', 'f2dab0', 'edc992', '996027', '926239'];
   document.body.style.setProperty('--edge', `#${edge}`);
 
   // Remap the flat regions of the real faces. Interpolate antialiased edges.
@@ -75,15 +63,11 @@
     : [['f2dab0', chip], ['62513c', '58432e'], ['9a4c1c', '78320c'], ['2e2418', '2e2418']];
   const base = dark ? '272018' : 'fff8ec';
   palette('care', [[base, face], [dark ? '120e09' : 'eedfc6', face], ...ink]);
-  palette('quick', [[dark ? '1a150f' : 'f6ebd9', face], [base, style === 'plum' ? face : key], ...ink.slice(1)]);
+  palette('quick', [[dark ? '1a150f' : 'f6ebd9', face], [base, key], ...ink.slice(1)]);
   const axis = [dark ? '362d22' : 'e0ceaf', rule];
   palette('line', [axis, ...ink.slice(1), [base, face],
     [dark ? '120e09' : 'eedfc6', face], [dark ? '1a150f' : 'f6ebd9', face]]);
-  palette('inverse', [[base, key], ...(dark
-    ? [['f2b565', '803909'], ['f5eadb', '302037']]
-    : [['8e5212', 'ffc16b'], ['2e2418', 'fff5e6']])]);
-
-  function keys(widget, small, source) {
+  function keys(widget, small) {
     const rows = small ? [[16, 66, 2], [90, 58, 2]] : [[55, 40, 3], [108, 40, 2]];
     rows.forEach(([top, height, count], row) => {
       const width = ((small ? 132 : 318) - 8 * (count - 1)) / count;
@@ -93,9 +77,6 @@
         const item = document.createElement('div');
         item.className = 'key';
         item.style.cssText = `left:${left}px;top:${top}px;width:${width}px;height:${height}px;border-radius:${small ? 18 : 20}px`;
-        if (style === 'plum') {
-          item.innerHTML = `<img src="${source}" style="left:-${left}px;top:-${top}px;filter:url(#inverse)">`;
-        }
         widget.append(item);
       }
     });
@@ -107,7 +88,7 @@
     for (const family of ['face-large', 'face-medium', 'face-small', 'quick-log-small', 'quick-log-medium']) {
       const size = family.split('-').at(-1);
       const quick = family.startsWith('quick');
-      const source = `../../baseline/widget-${family}-${state}-${mode}.png`;
+      const source = `../baseline/widget-${family}-${state}-${mode}.png`;
       const crop = document.createElement('div');
       crop.className = `phone ${size}`;
       crop.style.setProperty('--real', `url(baseline/widget-home-${size}-${state}-${wallpaper}.png)`);
@@ -124,7 +105,7 @@
         line.style.cssText = `position:absolute;inset:0;filter:url(#line);clip-path:xywh(${x}px ${y}px ${width}px 6px)`;
         widget.append(line);
       }
-      if (quick) keys(widget, size === 'small', source);
+      if (quick) keys(widget, size === 'small');
       column.append(crop);
     }
   }
