@@ -1,5 +1,6 @@
 [
   "light:widget-latest-feed",
+  "light:widget-volume-change",
   "light:widget-estimate-learning",
   "light:widget-opens-today",
   "light:widget-lock-care-times",

@@ -88,10 +88,11 @@ struct TimelineScreen: View {
           FailedEntryBanners(store: store)
             .padding(.horizontal, Pebble.Spacing.screenMargin)
           if let summary = store.summary {
-            if store.entries.isEmpty {
+            NewerEntriesNotice(store: store, timeline: true)
+            if store.entries.isEmpty, store.newerEntriesMessage == nil {
               Text("No entries yet.").font(Pebble.TypeStyle.meta)
                 .padding(.horizontal, Pebble.Spacing.readingInset)
-            } else {
+            } else if !store.entries.isEmpty {
               let prediction = summary.nextFeedEstimate(
                 preference: preferences.estimatePreference, now: store.estimateNow,
                 calendar: calendar)

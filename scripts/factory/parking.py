@@ -96,8 +96,8 @@ def resume(repo, issue, allowed):
 def resume_pr(repo, item):
     """Coordinator 2026-12-16: a repair-parked PR resumes itself when its head is green and CLEAN, or DIRTY with
     conflict budget left (pre-#305 parks: #291 parked 03:16Z while only DIRTY). Owner parks stay.
-    Red and never diagnosed (parked before #311: #296, #300, #301): request the one diagnosis, stay parked; once
-    it is ready and unanswered, unpark so repair posts its fix round."""
+    Red and due a diagnosis (parked before #311: #296, #300, #301; or before `stop` saw the red head: #684): request it,
+    stay parked; once it is ready and unanswered, unpark so repair posts its fix round."""
     labels = {label["name"] for label in item["labels"]}
     if "pull_request" not in item or PARKED not in labels or "factory:halt" in labels:
         return None
@@ -123,7 +123,7 @@ def resume_pr(repo, item):
     # Any conflict marker on this head counts toward the 3 (a forged one only makes this stricter).
     spent = {m[2] for c in comments if (m := CONFLICT_NUDGE.search(c["body"] or "")) and m[1] == head}
     phase = diagnose.state(comments)
-    answered = any("<!-- factory-diagnose-fix:v1:" in c["body"] for c in comments)
+    answered = any(f"<!-- factory-diagnose-fix:v1:{head} -->" in c["body"] for c in comments)
     # #296 stayed parked 11:35-11:44Z on a green draft: REST mergeable_state was not "clean" yet. Not dirty,
     # mergeable and required CI green is enough; admission re-verifies everything before the queue.
     clean = state == "clean" or state != "dirty" and pr.get("mergeable") is True and diagnose.green(repo, head)
@@ -133,7 +133,7 @@ def resume_pr(repo, item):
         why = "is green and clean"
     elif state == "dirty" and len(spent) < 3:
         why = "only conflicts with `main`; conflict repair applies"
-    elif phase == "none" and diagnose.failures(repo, head):
+    elif (phase == "none" or diagnose.again(comments, repo, head)) and diagnose.failures(repo, head):
         diagnose.request(repo, number, head, lambda method, rest, body: write_json(f"repos/{repo}/{rest}", method, body))
         return "diagnosing"
     elif phase == "ready" and not answered and diagnose.diagnosis(comments, head):

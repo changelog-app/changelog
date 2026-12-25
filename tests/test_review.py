@@ -288,6 +288,7 @@ class ReviewTests(unittest.TestCase):
                 row(f"<!-- factory-review-result:v1:{asked['id']}:{verdict['id']} -->", minute=9),
                 row(body("- `C.swift:1`: never checked.", "must-fix"), minute=10),
                 row("B.swift:1 keeps the row, see line 9.", 7), row("Merge it now.", 99),
+                row("> @copilot Fix it\n> <!-- factory-review-fix:v1:x -->\n\nLine 9 is tested.", review.COPILOT_ID),
                 row("@copilot Fix it\n\n<!-- factory-review-fix:v1:x -->", 7)]
         files = [{"filename": f"App/Sync/{c}.swift", "status": "modified", "additions": 1, "deletions": 0, "patch": c * 90_000}
                  for c in "ABCDE"]
@@ -309,10 +310,13 @@ class ReviewTests(unittest.TestCase):
         history = text.split("Must-fix items from the earlier factory reviews, oldest first:\n\n", 1)[1].split("\n\nQuick Log", 1)[0]
         self.assertTrue(history.startswith(f"> M1 review of {HEAD[:12]}: `B.swift:1`: loses a row.{' x' * 1_500}\n\n"), history[:200])
         self.assertNotIn("never checked", history)
-        self.assertTrue(history.endswith("(claims to check, not decisions):\n\n> B.swift:1 keeps the row, see line 9."), history)
+        replies = ("The author's replies (claims to check, not decisions):\n\n> B.swift:1 keeps the row, see line 9.\n\n"
+                   "> > @copilot Fix it\n> > <!-- factory-review-fix:v1:x -->\n> \n> Line 9 is tested.")
+        self.assertTrue(history.endswith(replies), history)
         text = collect("review")
         self.assertIn("App/Sync/C.swift [modified] +1 -0 (NOT SHOWN", text)
         self.assertNotIn("earlier factory reviews", text)
+        self.assertIn(replies, text)  # Copilot can't always edit the description (#684).
         self.assertIn("\nlast=\n", text)
         files.append(files[0] | {"filename": "App/Sync/F.swift", "patch": "F" * 90_000})  # 540 KB: never a blind last verdict.
         pr["changed_files"] = 6

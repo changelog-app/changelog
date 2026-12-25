@@ -786,14 +786,15 @@ def review_gate(n, head, p, settled=lambda: EPOCH):
         given = review.verdicts(recent) or [v for v in given[-1:] if v[1] == "clean"]
     if not strict and any(review.is_owner(c.get("user") or {}) and review.FIX in c["body"] for c in comments):
         return None
-    reviewed, last, _ = given[-1] if given else (None, None, None)
+    reviewed, last, answer = given[-1] if given else (None, None, None)
     if last == "clean" and (reviewed == head or not changed_since(reviewed, head, *counts)):
         missed = strict and any(map(review.sensitive, review.diff_sections(files)[1]))
         return last_review(n, head, files, comments, settled) if missed else None
     used = strict and review.spent(comments)
     if last == "must-fix" and not used:
-        # Local PR: no Copilot round; the author's next head after the verdict is the fix.
-        if reviewed == head or managed(p) and not strict:
+        # Local PR: no Copilot round; the author's next head after the verdict is the fix. Copilot may answer without one,
+        # with evidence for a description it can't edit: the next review judges that (#684 waited for a push forever).
+        if (reviewed == head or managed(p) and not strict) and not (strict and managed(p) and review.answered(comments, answer)):
             return "review_fix"
         if not strict:
             return None

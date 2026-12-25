@@ -30,10 +30,22 @@ extension ShippedFlowsTests {
       ("diaper", "Wet diaper saved.", "lastDiaper"),
       ("last-feed", "Nursing, left side, ended ", "lastNursing"),
     ] {
-      tour.launch("light", journal: journal, extra: ["-qaShortcut", id])
+      tour.launch(
+        "light", journal: journal,
+        extra: ["-qaShortcut", id, "-bottleVolumeUnit", "milliliters"])
       tour.step("shortcut-\(id)") {
         try tour.requireProbe("reply=\(reply)")
         try tour.reveal([tour.element(evidence)])
+      }
+      if id == "bottle" {
+        tour.step("shortcut-last-bottle") {
+          for (unit, amount) in [("milliliters", "120 mL"), ("fluidOunces", "4.06 fl oz")] {
+            tour.launch(
+              "light", journal: journal,
+              extra: ["-qaShortcut", "last-feed", "-bottleVolumeUnit", unit])
+            try tour.requireProbe("reply=Last feed: bottle, \(amount),")
+          }
+        }
       }
     }
   }

@@ -6,7 +6,10 @@ extension QATourTests {
     realJournalSharing(at: mode)
     sharingStatus(at: mode)
     syncOutage(at: mode)
-    if mode != .ax5 { sharingExits(at: mode) }
+    if mode != .ax5 {
+      cameraPermission(at: mode)
+      sharingExits(at: mode)
+    }
     switch mode {
     case .light:
       ownerInvite(mode: mode)
@@ -300,17 +303,4 @@ extension QATourTests {
     if archive { archivePreview() }
   }
 
-  @MainActor
-  private func archivePreview() {
-    step("caregiver-archive-export", flow: "caregivers") {
-      press(app.navigationBars["Caregivers"].buttons.firstMatch)
-      pressSettingsRow("settingsExport")
-      press(app.buttons["backupArchivedEntries"])
-      XCTAssertTrue(app.buttons["backupShare"].waitForExistence(timeout: 5))
-      XCTAssertEqual(element("backupCount").label, "132 events")
-      for day in ["Jan 3", "Jan 5"] {
-        XCTAssertTrue(element("backupRange").label.contains(day))
-      }
-    }
-  }
 }

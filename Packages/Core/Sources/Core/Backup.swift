@@ -16,6 +16,23 @@ extension Journal {
     guard history.skipped == 0 else { throw JournalError.unsupportedHistory }
     return history.events
   }
+
+  /// Only after unsupportedHistory. A failed reread or changed source can't prove a removal.
+  public func newerEntriesAfterRefusal(archiveID: UUID? = nil) -> NewerEntries {
+    do {
+      let history: Replay
+      if let archiveID {
+        history = try archivedHistory(logID: archiveID)
+      } else {
+        guard url.isFileURL else { return .some }
+        try Self.verifyProtection(at: url)
+        history = try Self.replay(Data(contentsOf: url))
+      }
+      return history.skipped > 0 ? history.newerEntries : .some
+    } catch {
+      return .some
+    }
+  }
 }
 
 extension CareEvent {

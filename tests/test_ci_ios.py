@@ -432,6 +432,7 @@ class QuickLogScreenshotExportTests(unittest.TestCase):
     shots += [f"widget-{source}-{size}-{state}-{mode}" for source in ("home", "face")
               for size in ("small", "medium", "large")
               for state in ("idle", "running") for mode in ("light", "dark")]
+    shots += [f"widget-home-small-volume-{mode}" for mode in ("light", "dark")]
     shots += ["widget-face-medium-dense-light", "widget-face-large-dense-dark"]
     shots += ["widget-face-small-redacted-light"]
     shots += [f"widget-{face}-redacted-{mode}" for face in ("face-large", "quick-log-small", "quick-log-medium")
@@ -534,7 +535,7 @@ esac
                         "-WidgetFaces": "testLockWidgetFaces",
                     }[suffix]
                     if name.startswith("backup-"):
-                        _, mode, screen = name.split("-")
+                        _, mode, screen, *_ = name.split("-")
                         test = f"testBackup{screen.title()}{mode.title()}"
                     if name.startswith("caregiver-real-ax-"):
                         test = "testRealJournalSharingAX5Light"

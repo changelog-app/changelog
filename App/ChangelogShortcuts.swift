@@ -270,9 +270,10 @@ struct LastFeedIntent: AppIntent {
         return "\(nursingTitle(summary.lastNursingSide)), ended \(age)."
       }
       if let bottle, case .bottle(let volume, _) = bottle.kind {
+        let unit = env.volumeUnit
         let amount =
           volume.map {
-            ", \($0.value.formatted()) \($0.unit == .milliliters ? "mL" : "fl oz")"
+            ", \($0.formattedValue(in: unit)) \(unit.displayName)"
           } ?? ""
         return "Last feed: bottle\(amount), \(FeedText.ago(bottle.date, now: .now, spoken: true))."
       }
