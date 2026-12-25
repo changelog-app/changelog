@@ -5,12 +5,15 @@ from bisect import bisect_right
 from collections import defaultdict
 from datetime import datetime, timedelta, timezone
 import re
+import textwrap
 
 COPILOT = "Copilot"
 STAGES = ("Idea", "Design", "Planned", "Building", "In CI", "Fixing", "Merge queue", "Shipped", "Done, no PR",
           "Shelved")
 KINDS = ("Idea", "App PR", "Design PR", "Off-factory PR", "Dependabot", "Ask")
 MAC = re.compile(r"\A(?:xcode|macos)", re.I)
+# Title of a PR that changes the factory or CI: its merge marks the charts.
+FACTORY_PR = re.compile(r"(?:ci(?:\([^)]*\))?|(?:feat|fix|perf|refactor)\((?:factory|ci)\))!?:\s*")
 QUEUE_BRANCH = re.compile(r"\Agh-readonly-queue/main/pr-([1-9]\d*)-")
 # Factory canaries (retired 2026-12-23) were test ideas, not app work: left out of every count.
 CANARY = re.compile(r"\bcanary\b", re.I)
@@ -96,6 +99,18 @@ def without(a, b, cuts):
 
 def canary(item):
     return bool(item.get("idea")) and bool(CANARY.search(item["title"]))
+
+
+def markers(items, listed, since):
+    """Chart markers, oldest first: `listed` (`.github/factory/changes.json`) plus every factory or CI PR merged from
+    `since` on. A PR in the list keeps its own label."""
+    known, out = {mk.get("pr") for mk in listed}, list(listed)
+    for n, item in items.items():
+        title = FACTORY_PR.match(item["title"]) if item["pr"] and item.get("merged") and n not in known else None
+        if title and ts(item["merged"]) >= since:
+            out.append({"at": item["merged"], "pr": n,
+                        "label": textwrap.shorten(item["title"][title.end():], 60, placeholder="…")})
+    return sorted(out, key=lambda mk: ts(mk["at"]))
 
 
 def attempts_of(snap, run):

@@ -28,6 +28,8 @@ START = datetime(2026, 12, 11, tzinfo=timezone.utc)
 COUNTED_FROM = datetime(2026, 12, 14, tzinfo=timezone.utc)
 ROOT = Path(__file__).resolve().parents[2]
 MARKERS = ROOT / ".github/factory/changes.json"
+# Up to #717 factory PRs were listed in that file by hand; later ones are taken from their titles.
+MARKED_FROM = datetime(2026, 12, 25, 14, 11, tzinfo=timezone.utc)
 CACHE = Path(os.environ.get("XDG_CACHE_HOME") or Path.home() / ".cache") / "changelog-flow"
 OUT = Path.home() / "Library/Application Support/changelog-flow/dashboard.html"
 PORT = 8421
@@ -125,7 +127,7 @@ def refresh(out, cache, fetch=True):
         else:
             snap = load_cache(cache)
             now = min(now, through(cache) or now).replace(microsecond=0)
-        markers = json.loads(MARKERS.read_text())
+        markers = flow.markers(snap["items"], json.loads(MARKERS.read_text()), MARKED_FROM)
         out.parent.mkdir(parents=True, exist_ok=True)
         tmp = out.with_suffix(".tmp")
         from .flow_page import render

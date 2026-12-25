@@ -40,9 +40,12 @@ Shipped = idea closed completed + merged PR that closes it or says `Part of`
 it (owner 2026-12-25: demoted closing lines hid shipped ideas).
 
 Manual recovery is counted as incidents from evidence, not raw actions under
-a shared login (`flow.Incidents`). Change markers:
-`.github/factory/changes.json`; factory changes that may move flow metrics
-append a line.
+a shared login (`flow.Incidents`).
+
+Change markers come from titles of merged factory and CI PRs. Amended
+2026-12-25 (owner choice): replaces one line per PR in
+`.github/factory/changes.json`, where any two open PRs conflicted. File keeps
+older entries and events without a PR.
 
 ## Consequences
 Factory App needs Organization projects write + Actions read. No controller
