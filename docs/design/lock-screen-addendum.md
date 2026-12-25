@@ -50,7 +50,7 @@ and the circular/inline exception in [Flat F](flat-addendum.md).
 - **Vibrant:** the Lock Screen renders `.vibrant`, so palette colours don't apply. Match widgets § hierarchy and glyphs, not colours.
   - `.primary`: row glyphs, times, feed marks, the running bar, the now dot.
   - `.secondary`: "ago", AM/PM, diaper marks, the day line estimate marker.
-  - `.tertiary`: axis, ticks, night band.
+  - `.tertiary`: axis and ticks.
   - Mockups approximate these with dark or white ink over wallpaper.
 - **Backgrounds:** none. Gallery wells belong to the system.
 - **Type:** SF Pro Rounded Bold, `.monospacedDigit()`. Hero units at 0.5 × (widgets §10).
@@ -75,16 +75,16 @@ Never count down, change colour, notify or say “due”, “late” or “overd
 
 ## 5. Rectangular (`accessoryRectangular`, Care times)
 
-[Care times top row](care-times-addendum.md) governs alignment and fit. No change here to either head or the “Last 12 hours” line.
+[Care times top row](care-times-addendum.md) governs value alignment and fit. [Bands](flat-addendum.md) places the times below the day line.
 
-1. **Head row,** at least 22 pt tall. Two equal leading-aligned halves; feed first, diaper at the midpoint.
+1. **Day line,** 160 × 36, on the system backdrop.
+2. **Times,** at least 22 pt tall. Two equal leading-aligned halves; feed first, diaper at the midpoint.
    - Each half reserves 16 pt for the glyph, a 3 pt gap, and 3 pt trailing clearance. Centre the 14 pt feed glyph or 15 pt running disc in its slot.
-   - Start at 19 pt for digits, without "ago". Too wide: the largest size that fits, down to 78%, then whole hours. Under ten hours keep minutes at 147 and 140 pt, xxLarge too: digits may shrink to 15 pt first. Keep both glyphs. Gaps and sizes: [#570 factory decision](https://github.com/changelog-app/changelog/issues/570#issuecomment-8045995082).
-2. **Day line,** 160 × 36, anchored to the bottom.
+   - Start at 19 pt for digits, without "ago". Too wide: the largest size that fits. From ten hours stop at 78%, then whole hours. Under ten hours always keep the minutes, 15 pt or more from 140 pt up without Bold Text. Keep both glyphs. Gaps and sizes: [#570 factory decision](https://github.com/changelog-app/changelog/issues/570#issuecomment-8045995082).
 
 **Lock Screen day line** (widgets §4, reduced):
 - **Window:** as Care times: now − 12 h to now + 2 h; now at 6/7 of the width.
-- **Night band:** 8 PM to 6 AM, radius 5, `.tertiary` at 25 %.
+- **Backdrop:** draw on the system background. No shaded hours.
 - **Axis:** past 1.6 pt round caps; future 1.1 pt dashed [2, 3]. Hour ticks 5 pt tall, every hour.
 - **Marks (StandBy rule):** plain dots. Kind silhouettes would show kind and blur at this size.
   - Feeds above the axis: r 3.3, `.primary`.
