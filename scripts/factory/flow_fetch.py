@@ -284,15 +284,16 @@ def runs(source, start, end, workflow=None):
             if first["total_count"] >= RUN_CAP and b - a > timedelta(minutes=10):
                 split += [(a, a + (b - a) / 2), (a + (b - a) / 2, b)]
                 continue
-            rows += first["workflow_runs"]
+            rows.append((a, 1, first["workflow_runs"]))
             last_page = -(-min(first["total_count"], RUN_CAP) // 100)
             rest += [((a, b), page) for page in range(2, last_page + 1)]
         windows = split
     # Pages are slow (about 2 s each), so they are read side by side.
-    for batch in source.each(lambda job: read(*job), rest):
-        rows += batch["workflow_runs"]
-    for row in rows:
-        known[row["id"]] = run_facts(row)
+    for (window, page), batch in zip(rest, source.each(lambda job: read(*job), rest)):
+        rows.append((window[0], page, batch["workflow_runs"]))
+    # Newest first: metrics break ties between runs of the same second by this order.
+    for _, _, batch in sorted(rows, key=lambda r: (-r[0].timestamp(), r[1])):
+        known.update((row["id"], run_facts(row)) for row in batch)
     source.save(name, known)
     source.save("meta.json", source.load("meta.json", {}) | {name: stamp(end - timedelta(minutes=5))})
     return known

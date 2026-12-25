@@ -7,6 +7,7 @@ Reads with the local `gh` login into an incremental cache, then renders. Definit
 the page on 127.0.0.1 with a Refresh button; the file on disk has none."""
 
 import argparse
+import contextlib
 from datetime import datetime, timedelta, timezone
 import fcntl
 import hmac
@@ -15,7 +16,6 @@ import json
 import os
 from pathlib import Path
 import secrets
-import sys
 import threading
 import time
 import traceback
@@ -112,12 +112,11 @@ def ask_spans(snap, now):
 
 def refresh(out, cache, fetch=True):
     """Read GitHub (or only the cache) and replace the page. One at a time per cache, across processes."""
-    now = datetime.now(timezone.utc).replace(microsecond=0)
     source = flow_fetch.Source(REPO, cache=cache) if fetch else None
     with open(Path(cache) / "lock", "a") as lock:
         fcntl.flock(lock, fcntl.LOCK_EX)
+        now = datetime.now(timezone.utc).replace(microsecond=0)
         if fetch:
-            now = datetime.now(timezone.utc).replace(microsecond=0)
             snap = flow_fetch.snapshot(source, START, now)
         else:
             snap = load_cache(cache)
@@ -135,7 +134,7 @@ def reason(error):
     text = str(error)
     if isinstance(error, flow_fetch.GitHubOperationError):
         if "HTTP 401" in text:
-            return "GitHub did not accept the login; run gh auth login once, then restart this server."
+            return "GitHub did not accept the login; run gh auth login once, then try again."
         if "HTTP 403" in text or "HTTP 429" in text:
             return "GitHub's request limit is used up; try again in an hour."
         if "network error" in text or "timed out" in text:
@@ -241,10 +240,8 @@ def main(argv=None):
         return
     with server(args.out, Refresher(lambda: refresh(args.out, args.cache)), args.serve) as local:
         print(f"http://127.0.0.1:{local.server_port}/", flush=True)
-        try:
+        with contextlib.suppress(KeyboardInterrupt):
             local.serve_forever()
-        except KeyboardInterrupt:
-            sys.exit(0)
 
 
 if __name__ == "__main__":

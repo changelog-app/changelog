@@ -28,6 +28,12 @@ comment or annotation text. Two consumers:
 - Local dashboard (`flow_dashboard.py`, `flow_page.py`): renders one HTML file
   on the machine that runs it. Never committed or published by CI. Cache
   private to the user; code changes only on an explicit update.
+  `--serve` (owner 2026-12-25): same page at `http://127.0.0.1:8421/` with a
+  Refresh button; file on disk has none. Refresh = POST with random token per
+  server start; other Host or Origin refused, page read too (DNS rebinding).
+  Opening it with data older than an hour refreshes too (no daily job).
+  One refresh at a time: second click joins, file lock across processes.
+  Failure keeps last page, shows one reason. Reads GitHub only, logs no token.
 
 Manual recovery is counted as incidents from evidence, not raw actions under
 a shared login (`flow.Incidents`). Change markers:

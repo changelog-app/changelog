@@ -508,17 +508,26 @@ background:var(--accent);color:var(--bg);cursor:pointer}
     busy(s.running);
     if (s.running) { say('Reading GitHub, ' + s.seconds + ' s'); setTimeout(check, 1000); }
     else if (s.page !== page) location.reload();
-    else if (s.error) say('Refresh failed, these are the earlier numbers. ' + s.error, true);
+    else if (s.error) say('Refresh failed: ' + s.error, true);
     else say(s.took === null ? '' : 'Last refresh took ' + s.took + ' s');
   }
   function check(){ fetch('/status').then(function(r){ return r.json(); }).then(show).catch(lost); }
-  button.addEventListener('click', function(){
+  function start(){
     busy(true); say('Reading GitHub');
     fetch('/refresh', {method: 'POST', headers: {'X-Refresh-Token': token}}).then(function(r){
-      if (r.status === 403) location.reload(); else return r.json().then(show);
+      if (r.ok) return r.json().then(show);
+      busy(false); say('The dashboard server restarted; reload this page.', true);
     }).catch(lost);
-  });
-  check();
+  }
+  // Coming back to the page with data older than an hour refreshes it.
+  function open(){
+    if (document.hidden) return;
+    const read = document.querySelector('.updated time');
+    if (!read || Date.now() - Date.parse(read.dateTime) > 3600000) start(); else check();
+  }
+  button.addEventListener('click', start);
+  document.addEventListener('visibilitychange', open);
+  open();
 })();
 </script>
 """
