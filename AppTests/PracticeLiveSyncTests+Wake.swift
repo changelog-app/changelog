@@ -227,6 +227,26 @@
       }
     }
 
+    /// An entry from a newer app is counted, never sent back. What waits here still goes up.
+    @Test func wakeCountsAnUnreadableEntryAndStillUploads() async throws {
+      try await withSharedPhone { member, directory, server in
+        let sent = try row()
+        let line = sent.line.replacingOccurrences(of: "wet", with: "future")
+        server.rows = [SyncRow(cursor: sent.cursor, line: line)]
+        server.pageFailure = .offline
+        let phone = try launch(member, in: directory, server: server)
+        let id = try await phone.save(.wet, in: directory)
+        try await wait { phone.time.givenBack == 1 }
+        server.pageFailure = nil
+        try await phone.wake()
+        #expect(server.uploads == [id] && phone.store.newerEntries == .count(1))
+        server.beforeUpload = { throw SyncFailure.offline }
+        _ = try await phone.save(.dirty, in: directory)
+        #expect(phone.store.events.count == 2 && phone.store.newerEntries == .count(1))
+        await phone.live.stop()
+      }
+    }
+
     @Test func nothingGoesUpWithoutTheStore() async throws {
       try await withSharedPhone { member, directory, server in
         let phone = try launch(member, in: directory, server: server)
