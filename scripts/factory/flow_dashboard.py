@@ -31,8 +31,8 @@ MARKERS = ROOT / ".github/factory/changes.json"
 CACHE = Path(os.environ.get("XDG_CACHE_HOME") or Path.home() / ".cache") / "changelog-flow"
 OUT = Path.home() / "Library/Application Support/changelog-flow/dashboard.html"
 PORT = 8421
-# Opening the page with older data refreshes it.
-STALE = 3600
+# Opening the page with data older than STALE refreshes it, but not within RETRY of the last try: a failure stays readable.
+STALE, RETRY = 3600, 600
 
 
 def load_cache(cache):
@@ -115,6 +115,7 @@ def ask_spans(snap, now):
 def refresh(out, cache, fetch=True):
     """Read GitHub (or only the cache) and replace the page. One at a time per cache, across processes."""
     source = flow_fetch.Source(REPO, cache=cache) if fetch else None
+    Path(cache).mkdir(parents=True, exist_ok=True)
     with open(Path(cache) / "lock", "a") as lock:
         fcntl.flock(lock, fcntl.LOCK_EX)
         now = datetime.now(timezone.utc).replace(microsecond=0)
@@ -153,6 +154,7 @@ class Refresher:
     def __init__(self, work):
         self.work, self.lock = work, threading.Lock()
         self.since = self.took = self.error = None
+        self.ended = 0
 
     def start(self):
         with self.lock:
@@ -171,6 +173,7 @@ class Refresher:
             traceback.print_exc()
         with self.lock:
             self.took, self.error, self.since = round(time.monotonic() - self.since), error, None
+            self.ended = time.time()
 
     def status(self):
         with self.lock:
@@ -198,8 +201,9 @@ def server(out, refresher, port=PORT):
             self.wfile.write(body)
 
         def state(self):
-            written = out.stat().st_mtime_ns if out.exists() else 0
-            return refresher.status() | {"page": str(written), "stale": time.time() - written / 1e9 > STALE}
+            written, now = out.stat().st_mtime_ns if out.exists() else 0, time.time()
+            return refresher.status() | {"page": str(written), "stale": now - written / 1e9 > STALE
+                                         and now - refresher.ended > RETRY}
 
         def do_GET(self):
             if self.headers.get("Host") not in self.names():
@@ -241,7 +245,8 @@ def main(argv=None):
         refresh(args.out, args.cache, fetch=not args.no_fetch)
         print(args.out)
         return
-    with server(args.out, Refresher(lambda: refresh(args.out, args.cache)), args.serve) as local:
+    work = Refresher(lambda: refresh(args.out, args.cache, fetch=not args.no_fetch))
+    with server(args.out, work, args.serve) as local:
         print(f"http://127.0.0.1:{local.server_port}/", flush=True)
         with contextlib.suppress(KeyboardInterrupt):
             local.serve_forever()

@@ -1,4 +1,5 @@
 import contextlib
+import fcntl
 import http.client
 import io
 import json
@@ -369,6 +370,9 @@ class ServeTests(unittest.TestCase):
         self.out.unlink()
         self.assertTrue(stale())
         self.assertIn("No data read yet", self.ask("GET", "/")[1])
+        self.click()  # The work wrote no page, like a failure: opening it again doesn't retry at once.
+        self.finished()
+        self.assertFalse(stale())
 
     def test_second_click_joins_the_running_refresh(self):
         calls, go = [], threading.Event()
@@ -379,6 +383,22 @@ class ServeTests(unittest.TestCase):
         go.set()
         self.finished()
         self.assertEqual(calls, [1])
+
+    def test_refresh_waits_while_another_process_holds_the_cache(self):
+        read, before = threading.Event(), self.out.read_text()
+        self.cache.mkdir()
+        with open(self.cache / "lock", "a") as other, \
+                patch.object(flow_fetch, "snapshot", side_effect=lambda *_: read.set()), \
+                patch.object(flow_dashboard, "model"), patch("scripts.factory.flow_page.render", return_value="new page"):
+            fcntl.flock(other, fcntl.LOCK_EX)
+            self.serve(lambda: flow_dashboard.refresh(self.out, self.cache))
+            self.click()
+            self.assertFalse(read.wait(0.3))
+            self.assertEqual(self.out.read_text(), before)
+            fcntl.flock(other, fcntl.LOCK_UN)
+            self.assertIsNone(self.finished()["error"])
+        self.assertTrue(read.is_set())
+        self.assertEqual(self.out.read_text(), "new page")
 
     def test_failed_refresh_keeps_the_old_page_and_says_why(self):
         self.serve(lambda: flow_dashboard.refresh(self.out, self.cache))

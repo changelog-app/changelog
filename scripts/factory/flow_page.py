@@ -502,6 +502,7 @@ background:var(--accent);color:var(--bg);cursor:pointer}
   const token = %s, page = %s;
   const button = document.querySelector('.refresh button');
   const [note, clock] = document.querySelectorAll('.refresh span');
+  let timer = 0;
   function say(text, bad){
     if (note.textContent !== text) note.textContent = text;
     note.className = bad ? 'bad' : ''; clock.textContent = '';
@@ -509,8 +510,9 @@ background:var(--accent);color:var(--bg);cursor:pointer}
   function busy(on){ button.disabled = on; button.textContent = on ? 'Refreshing…' : 'Refresh'; }
   function lost(){ busy(false); say('The dashboard server is not running; start it and try again.', true); }
   function show(s){
+    clearTimeout(timer);
     busy(s.running);
-    if (s.running) { say('Reading GitHub'); clock.textContent = s.seconds + ' s'; setTimeout(check, 1000); }
+    if (s.running) { say('Reading GitHub'); clock.textContent = s.seconds + ' s'; timer = setTimeout(check, 1000); }
     else if (s.page !== page) location.reload();
     else if (s.error) say('Refresh failed: ' + s.error, true);
     else say(s.took === null ? '' : 'Last refresh took ' + s.took + ' s');

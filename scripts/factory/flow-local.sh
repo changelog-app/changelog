@@ -54,6 +54,7 @@ case "${1:-}" in
     }
     path="$(dirname "$(command -v gh)"):$(dirname "$(command -v uv)"):$(dirname "$(command -v git)"):/usr/bin:/bin"
     mkdir -p "$(dirname "$PLIST")"
+    # Interactive: launchd slows other jobs down, a refresh on a busy Mac took minutes instead of seconds.
     cat > "$PLIST" <<EOF
 <?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
@@ -63,6 +64,7 @@ case "${1:-}" in
   <key>EnvironmentVariables</key><dict><key>PATH</key><string>$path</string></dict>
   <key>RunAtLoad</key><true/>
   <key>KeepAlive</key><true/>
+  <key>ProcessType</key><string>Interactive</string>
   <key>StandardOutPath</key><string>$BASE/launchd.log</string>
   <key>StandardErrorPath</key><string>$BASE/launchd.log</string>
 </dict></plist>
