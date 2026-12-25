@@ -190,10 +190,14 @@ run_shard() {
   fi
   # Lock Screen face labels first (throughput review 2026-12-21, item 1): #509's 3 red rounds reached this in-app
   # check after SpringBoard placement, 53-61 min in. Own QATour journal, no SpringBoard: later tests stay fresh.
-  # Retried like the area tests: it is the fresh simulator's first launch (#214).
+  # Retried like the area tests: it is the fresh simulator's first launch (#214). With them, the tour's two redaction
+  # steps (2026-12-25): nothing else checks what hidden widgets speak, and the tour never runs on a PR (#631). A red
+  # shard uploads their screenshots.
   if [[ "$widgets" == true ]]; then
-    TEST_RUNNER_WIDGET_FACES=1 python3 -I "$xcfail" 2 xcodebuild "${build_args[@]}" "${result_args[@]}" \
+    TEST_RUNNER_WIDGET_FACES=1 TEST_RUNNER_QA_TOUR_DIR="$RUNNER_TEMP/ci-ios-failure/widget-redaction" \
+      python3 -I "$xcfail" 2 xcodebuild "${build_args[@]}" "${result_args[@]}" \
       -only-testing:QuickLogUITests/WidgetScreenshotTests/testLockWidgetFaces \
+      -only-testing:QATour/ShippedFlowsTests/testRedactedWidgetsHidePrivateSpeech \
       -resultBundlePath "$RUNNER_TEMP/WidgetFaces.xcresult" test-without-building || run_on $?
   fi
   if [[ "$shard" == screens && "$light_areas" != none ]]; then

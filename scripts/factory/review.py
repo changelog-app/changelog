@@ -78,18 +78,23 @@ def bot(c):
     return (c.get("user") or {}).get("id") == BOT_ID and c["created_at"] == c["updated_at"]
 
 
-DELIVERY = re.compile(r"\nDelivery:\n+((?:- #[1-9]\d*: (?:complete|partial|inconclusive|device)[ \t]*(?:\n|$))+|- none[ \t]*(?:\n|$))")
+# One entry per issue; its text runs on over directly following lines, up to a blank one.
+DELIVERY = re.compile(r"\nDelivery:\n+((?:- #[1-9]\d*: (?:complete|partial|inconclusive|device)\b[^\n]*(?:\n(?!- #)[^\n]*\S[^\n]*)*(?:\n\s*|$))+"
+                      r"|- none[ \t]*(?:\n|$))")
 
 
 def delivery(body):
     """{issue: complete|partial|inconclusive|device} from a verdict's Delivery section (coordinator 2026-12-23: closure
     needs evidence per criterion), {} for `- none` (no plan linked), else None: no section, or one issue given two
-    different states."""
+    different states. A state may carry text (#699: `partial — the two test gaps remain` was deleted as malformed), but
+    only a bare `complete` counts: `complete, but X is untested` is `inconclusive`."""
     section = DELIVERY.search(body or "")
     if not section:
         return None
     found = {}
-    for number, status in re.findall(r"- #([1-9]\d*): (\w+)", section[1]):
+    for number, status, text in re.findall(r"(?m)^- #([1-9]\d*): (\w+)((?:.|\n(?!- #|[ \t]*(?:\n|$)))*)", section[1]):
+        if status == "complete" and text.strip():
+            status = "inconclusive"
         if found.setdefault(int(number), status) != status:
             return None
     return found
@@ -514,10 +519,15 @@ def history(thread, pr, last):
             + ("\n\n".join(map(quoted, replies[-10:])) or "none") + "\n\n")
 
 
-def answered(comments, answer):
-    """Copilot replied to the fix round for this verdict. If the version is still the same, the reply is the fix (#684)."""
+def answered(comments, answer, author=None):
+    """Copilot replied to the fix round for this verdict. If the version is still the same, the reply is the fix (#684).
+    `author`: a local PR's account ID; its reply links the verdict (#699), so a progress note ends no round."""
+    link = re.compile(rf"#issuecomment-{answer['id']}\b")
+    if author is not None:
+        return any((c.get("user") or {}).get("id") == author and link.search(c["body"]) and "<!-- factory-" not in c["body"]
+                   for c in comments)
     asked = [i for i, c in enumerate(comments) if is_owner(c.get("user") or {}) and FIX in c["body"]
-             and re.search(rf"#issuecomment-{answer['id']}\b", c["body"])]
+             and link.search(c["body"])]
     return bool(asked) and any((c.get("user") or {}).get("id") == COPILOT_ID for c in comments[asked[-1] + 1:])
 
 

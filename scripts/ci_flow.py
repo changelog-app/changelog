@@ -114,21 +114,21 @@ def critic(number, head):
     first when the owner's fix round for an earlier head was posted: repair (review.state) gives one per PR, so no fix
     push can follow a later must-fix or pending verdict (#631 bc3d5a87 waited the full 75 min; coordinator
     2026-12-23). A round posted for this head is still in flight and waits (throughput review 2026-12-21, item 2).
-    Sensitive PRs get a fix round per must-fix: `later` when this head's next review needs these tests (all but the
-    first review and an early second, admission.before_tests) or no fix push follows: its three verdicts are spent, or Copilot
-    replied without one and finished."""
+    Sensitive PRs get a fix round per must-fix, the third included: `later` when this head's next review needs these tests
+    (all but the first review and an early second, admission.before_tests) or no fix push follows: the last review was
+    asked, or Copilot replied without one and finished."""
     from scripts.factory import review  # Here: its design module imports `working` from this file.
     comments = thread(number)
     if (asked := review.strict_rounds(comments)) is not None:
         given, mine = review.verdicts(asked), [r for r in asked if r[0] == head]
-        if review.spent(comments) or review.strict_rounds(comments, last=True):
+        if review.strict_rounds(comments, last=True):
             return "later"
         if answers := [r for r in given if r[0] == head]:
             _, outcome, answer = answers[-1]
             replied = outcome == "must-fix" and review.answered(comments, answer) and not working(
                 [e for page in ci_paths.gh(f"issues/{number}/timeline?per_page=100") for e in page])
             return "later" if replied else outcome
-        if given and not review.second(comments, head):
+        if review.spent(comments) or given and not review.second(comments, head):
             return "later"
         return mine[-1][1] if mine else None
     owner = os.environ.get("FACTORY_OWNER_LOGIN") or "kivarsha"  # scripts/factory/owner_identity.py (-I: no import)

@@ -100,8 +100,10 @@ class Page:
         for x in at:
             fig.add_shape(type="line", x0=x, x1=x, yref="paper", y0=0, y1=1, layer="below",
                           line={"color": MARK_LINE, "width": 1, "dash": "dot"})
-        text = ["<br>".join(f"{flow.ts(mk['at']):%b %-d %H:%M} · {esc(mk['label'])}" + (f" (#{mk['pr']})" if mk.get("pr") else "")
-                            for mk in rows) for rows in by.values()]
+        # The hover box holds ten lines; the full list is at the end of the page.
+        text = ["<br>".join([f"{flow.ts(mk['at']):%b %-d %H:%M} · {esc(mk['label'])}" + (f" (#{mk['pr']})" if mk.get("pr")
+                             else "") for mk in rows[:10]] + ([f"and {len(rows) - 10} more"] if len(rows) > 10 else []))
+                for rows in by.values()]
         fig.add_scatter(x=at, y=[1] * len(at), yaxis="y9", mode="markers", text=text, showlegend=False,
                         marker={"symbol": "triangle-down", "size": 9, "color": MARK}, cliponaxis=False,
                         hovertemplate="%{text}<extra>Factory changes</extra>")

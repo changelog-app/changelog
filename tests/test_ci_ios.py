@@ -102,7 +102,7 @@ if [ "$TEST_RUNNER_FRESH_WIDGET_SIMULATOR" = 1 ]; then
     echo "capture widgets" >> build-args
 fi
 if [ "$TEST_RUNNER_WIDGET_FACES" = 1 ]; then
-    echo "capture faces" >> build-args
+    echo "capture faces${TEST_RUNNER_QA_TOUR_DIR:+ and redaction in ${TEST_RUNNER_QA_TOUR_DIR#"$RUNNER_TEMP/"}}" >> build-args
 fi
 case " $* " in *" test-without-building "*) [ -f booted ] || echo "tested before boot" >> build-args ;; esac
 printf '%s\\n' "$@" >> build-args
@@ -273,7 +273,10 @@ case " $* " in *QuickLogDark.xcresult*) [ -z "$DARK_FAILS" ] || { red Dark; exit
 
     @staticmethod
     def faces(common):
-        return ["capture faces", *common, "-only-testing:QuickLogUITests/WidgetScreenshotTests/testLockWidgetFaces",
+        # The tour's redaction steps skip without a folder (#631: nothing on a PR checked what hidden widgets speak).
+        return ["capture faces and redaction in ci-ios-failure/widget-redaction", *common,
+                "-only-testing:QuickLogUITests/WidgetScreenshotTests/testLockWidgetFaces",
+                "-only-testing:QATour/ShippedFlowsTests/testRedactedWidgetsHidePrivateSpeech",
                 "-resultBundlePath", "/runner-temp/WidgetFaces.xcresult", "test-without-building"]
 
     def test_pull_request_screens_shard_runs_its_area_share_then_widgets(self):

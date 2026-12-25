@@ -78,7 +78,10 @@ check. Failed review (declined, malformed, none, >30 min) → same request once 
 reworded. Second failure in a row, third verdict not clean, or a clean one that missed a sensitive file → one last review
 of the same head by `final_critic`: another family and vendor, so one model's refusal or repeated wrong must-fix (#631:
 three times) doesn't end a good PR. It gets every earlier must-fix, the author's replies and every sensitive file, and must
-rule on each one. Clean admits; anything else holds, as does a later push beyond main or plain docs: PR note +
+rule on each one. Decided by factory (2026-12-25): a must-fix in the third verdict gets its fix round like the first two, and
+the last review judges the author's next version, because on the same one it could only confirm a real finding. Of 15
+sensitive PRs since #705, 3 went straight to it: #684 cleared, #699 and #718 held. The author's reply instead of a push, or
+4 h without either (the stall limit), sends the same version. Still three verdicts, one last review. Clean admits; anything else holds, as does a later push beyond main or plain docs: PR note +
 `factory:parked`. Nobody lifts a hold; way out = new,
 smaller PR.
 The critic also sees `Decided by factory: …` comments on the idea after its plan, and those and his chat answers (` (from chat)`) on the PR itself. Decisions

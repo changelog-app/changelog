@@ -15,6 +15,7 @@ Never exits non-zero: a failed job would count as a red CI round.
 """
 
 import base64
+import fnmatch
 import json
 import os
 from pathlib import Path
@@ -39,21 +40,18 @@ PR_FILES_CAP, COMPARE_CAP = 3000, 300
 # Paths no light/dark screen area renders: unit tests run on every round; widget code has its own shard.
 NO_AREA = ("AppTests/", "Packages/Core/Tests/", "QATour/", "Widgets/", "docs/design/pebble-tokens.json",
            "App/QALockWidgetFaces.swift", "App/QACareTimesBoard.swift", "QuickLogUITests/WidgetScreenshotTests.swift",
-           "App/QAWidgetReference.swift",
-           "QuickLogUITests/CareTimesEvidence.swift",
-           "QuickLogUITests/HomeWidgetEvidence.swift", "QuickLogUITests/WidgetScreenshotTests+QuickLog.swift")
+           "QuickLogUITests/CareTimesEvidence.swift")
 # Widget capture inputs: every widget target source (tests/test_ci_paths.py pins project.yml), Core widget snapshot
 # and day-line models, widget test code, and the build and capture plumbing.
 WIDGETS = ("Widgets/", "Shared/", "App/SyntheticWidget.swift", "App/QAHooks.swift", "App/QALockWidgetFaces.swift",
-           "App/QACareTimesBoard.swift", "App/QAWidgetReference.swift",
+           "App/QACareTimesBoard.swift",
            "App/Pebble/PebbleTokens.swift",
            "App/Pebble/PebbleWidgetTokens.swift", "App/QuickLogIntent.swift", "App/OpenQuickLogIntents.swift",
            "App/Assets.xcassets/", "Packages/Core/Sources/Core/WidgetSnapshot.swift",
            "Packages/Core/Sources/Core/WidgetSnapshot+Shared.swift",
            "Packages/Core/Sources/Core/PracticeWidgetTimes.swift", "Packages/Core/Sources/Core/DayLineModel.swift",
            "Packages/Core/Sources/Core/DayLineWindow.swift", "Packages/Core/Sources/Core/DurationText.swift",
-           "QuickLogUITests/WidgetScreenshotTests.swift", "QuickLogUITests/WidgetScreenshotTests+QuickLog.swift",
-           "QuickLogUITests/HomeWidgetEvidence.swift", "QuickLogUITests/CareTimesEvidence.swift", "Config/",
+           "QuickLogUITests/CareTimesEvidence.swift", "Config/",
            "project.yml", "Package.resolved", ".github/workflows/ci.yml", "scripts/ci_paths.py", "scripts/ci-ios.sh",
            "scripts/require-xcode.sh", "scripts/install-xcodegen.sh", "scripts/build-unsigned-device.sh",
            "scripts/app-group.sh")
@@ -66,8 +64,17 @@ SETS = Path(__file__).resolve().parent / "screenshot-sets"
 ROOT = Path(__file__).resolve().parents[1]
 
 
+# By name (2026-12-25: #598, #631 and #714 each edited the lists above and clashed there, a Mac round per clash), so a
+# new widget test, QA board or widget intent needs no line in them. A name nothing matches still captures every area.
+WIDGET_CODE = ("App/QA*Widget*.swift", "App/QA*Board.swift", "QuickLogUITests/*Widget*.swift")
+NO_AREA += WIDGET_CODE
+WIDGETS += (*WIDGET_CODE, "App/*Widget*.swift", "App/*Intents.swift", "Packages/Core/Sources/Core/*Widget*.swift")
+
+
 def hit(path, patterns):
-    return any(path.startswith(t) if t.endswith("/") else path == t or path.endswith("/" + t) for t in patterns)
+    """A folder (`x/`), a file, or a name pattern (`*`)."""
+    return any(path.startswith(t) if t.endswith("/") else fnmatch.fnmatchcase(path, t) if "*" in t
+               else path == t or path.endswith("/" + t) for t in patterns)
 
 
 def touches(paths):

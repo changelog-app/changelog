@@ -181,6 +181,43 @@ class RecordTests(unittest.TestCase):
         self.assertEqual(names, ["Blocked", "Other"])
 
 
+class MarkerTests(unittest.TestCase):
+    def test_factory_and_ci_prs_mark_themselves_from_the_start_on(self):
+        def pr(n, title, merged=t(6)):
+            return item(n, pr=True, title=title, merged=merged)
+        listed = [{"at": t(8), "pr": None, "label": "Runner outage"}, {"at": t(6), "pr": 2, "label": "By hand"}]
+        titles = {1: "fix(factory): one thing", 2: "feat(ci): listed already", 3: "ci: bare", 4: "ci(ios): scoped",
+                  5: "perf(ci)!: breaking", 6: "docs(factory): text", 7: "fix(app): crash", 8: "Fix the ci: words",
+                  9: "chore(factory): marker", 10: "test(ci): more", 11: "circle: not ci"}
+        items = {n: pr(n, title, t(5, n)) for n, title in titles.items()}
+        items |= {20: pr(20, "fix(factory): too early", t(4)), 21: pr(21, "fix(factory): not merged", None),
+                  22: item(22, title="fix(factory): an issue"),
+                  23: pr(23, "feat(factory): " + "long words " * 12, t(9))}
+        got = flow.markers(items, listed, flow.ts(t(5)))
+        self.assertEqual([(mk["pr"], mk["label"]) for mk in got[:-1]],
+                         [(1, "one thing"), (3, "bare"), (4, "scoped"), (5, "breaking"), (2, "By hand"),
+                          (None, "Runner outage")])
+        self.assertEqual((got[-1]["pr"], len(got[-1]["label"]) <= 60, got[-1]["label"][-1]), (23, True, "…"))
+
+    def test_a_busy_day_lists_ten_changes_and_counts_the_rest(self):
+        from scripts.factory import flow_page
+        page = flow_page.Page.__new__(flow_page.Page)
+        drawn = {}
+
+        class Figure:
+            def add_shape(self, **_):
+                pass
+            update_layout = add_shape
+
+            def add_scatter(self, **trace):
+                drawn.update(trace)
+        page.markers = [{"at": t(1, n), "pr": n, "label": f"<b>{n}"} for n in range(12)]
+        page.mark(Figure())
+        lines = drawn["text"][0].split("<br>")
+        self.assertEqual((len(lines), lines[-1]), (11, "and 2 more"))
+        self.assertTrue(lines[0].endswith("&lt;b&gt;0"))
+
+
 class StepTests(unittest.TestCase):
     def step(self, n, *items, events=None, runs=()):
         return flow.Flow(snap(items, events, runs), NOW).step(n)
@@ -747,7 +784,7 @@ class ServeTests(unittest.TestCase):
         read, before = threading.Event(), self.out.read_text()
         self.cache.mkdir()
         with open(self.cache / "lock", "a") as other, \
-                patch.object(flow_fetch, "snapshot", side_effect=lambda *_: read.set()), \
+                patch.object(flow_fetch, "snapshot", side_effect=lambda *_: read.set() or snap([])), \
                 patch.object(flow_dashboard, "model"), patch("scripts.factory.flow_page.render", return_value="new page"):
             fcntl.flock(other, fcntl.LOCK_EX)
             self.serve(lambda: flow_dashboard.refresh(self.out, self.cache))
@@ -758,6 +795,16 @@ class ServeTests(unittest.TestCase):
             self.assertIsNone(self.finished()["error"])
         self.assertTrue(read.is_set())
         self.assertEqual(self.out.read_text(), "new page")
+
+    def test_refresh_draws_markers_from_merged_prs_and_the_file(self):
+        later = flow_fetch.stamp(flow_dashboard.MARKED_FROM + timedelta(hours=1))
+        items = snap([item(9999, pr=True, title="fix(ci): newer rule", merged=later)])
+        with patch.object(flow_fetch, "snapshot", return_value=items), patch.object(flow_dashboard, "model"), \
+                patch("scripts.factory.flow_page.render", return_value="page") as render:
+            flow_dashboard.refresh(self.out, self.cache)
+        markers = render.call_args.args[1]
+        self.assertIn({"at": later, "pr": 9999, "label": "newer rule"}, markers)
+        self.assertIn("Build limit back to 4", [mk["label"] for mk in markers])
 
     def test_failed_refresh_keeps_the_old_page_and_says_why(self):
         self.serve(lambda: flow_dashboard.refresh(self.out, self.cache))

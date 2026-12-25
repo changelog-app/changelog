@@ -208,6 +208,19 @@ class CiPathsTests(unittest.TestCase):
                          ["skip=false", "widgets=false", "first=", "test_areas=none", "screens_areas=none", "screens=false",
                           "timer=true"])
 
+    def test_new_widget_tests_boards_and_intents_are_known_by_name(self):
+        # 2026-12-25: #598, #631 and #714 each listed new files by hand and clashed on those lines.
+        for path, areas, widgets in (
+                ("QuickLogUITests/WidgetScreenshotTests+New.swift", "none", True),
+                ("QuickLogUITests/NewWidgetEvidence.swift", "none", True),
+                ("App/QANewBoard.swift", "none", True), ("App/QANewWidgetFaces.swift", "none", True),
+                ("App/NewIntents.swift", "all", True), ("App/NewWidgetStyle.swift", "all", True),
+                ("Packages/Core/Sources/Core/NewWidgetLayout.swift", "all", True),
+                ("App/QANewFixture.swift", "all", False), ("App/New.swift", "all", False),
+                ("QuickLogUITests/NewScreens.swift", "all", False)):
+            with self.subTest(path=path):
+                self.assertEqual((ci_paths.areas([path]), ci_paths.widgets([path])), (areas, widgets))
+
     def test_widget_token_changes_run_ios_tests_without_screenshots(self):
         files = {"pulls/7/files": [[{"filename": "docs/design/pebble-tokens.json"}]]}
         self.assertEqual(self.run_mode("skip", files, EVENT="pull_request", PR_NUMBER="7"),
@@ -543,9 +556,15 @@ class DebounceTests(unittest.TestCase):
         self.assertEqual(run(rows(first), draft=True), 0)
         for ended in (None, 2):  # Its review needs these screenshots.
             self.assertEqual(run(rows(first), ended=ended, shots=[("mockup.png", "today-light")]), 0)
-        # Every later review needs these tests; a spent third verdict gets no fix push.
+        # The third must-fix gets its fix push too (#699, #718); without one, its last review needs these tests.
+        spent = rows(first, (older, "must-fix"), (head, "must-fix"))
+        self.assertEqual(run(spent, ended=2), ci_flow.HOLD_CAP)
+        self.assertEqual(run(answered(spent, 9), ended=2), 0)
+        # Every later review needs these tests.
         for name, comments in (("third", rows(first, (older, "must-fix"), head)), ("third, not asked", rows(first, (older, "must-fix"))),
-                               ("spent", rows(first, (older, "must-fix"), (head, "must-fix"))),
+                               ("third one's fix", rows(first, (older, "must-fix"), ("f" * 40, "must-fix"))),
+                               ("last review asked", [*spent, fix | {"id": 50, "user": {"id": 41898282}, "body": (
+                                   f"One last.\n\n<!-- factory-last-review-requested:v1:{head} -->")}]),
                                ("after clean", rows((old, "clean"), head)), ("after clean, not asked", rows((old, "clean")))):
             self.assertEqual(run(comments, ended=2), 0, name)
         last = rows(first)
