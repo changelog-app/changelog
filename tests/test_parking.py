@@ -223,7 +223,7 @@ class ParkingTests(unittest.TestCase):
             ([notice], [], None, False, 0),  # Not red (still running): wait.
             ([notice, pending], [("ci-ios", [])], None, False, 0),  # Asked: wait.
             ([notice, asked], [("ci-ios", [])], "diagnosing", False, 2),  # #684: failed on an older head, parked on a new one.
-            ([notice, asked, asked], [("ci-ios", [])], None, False, 0),  # One retry.
+            ([notice, asked, asked, asked], [("ci-ios", [])], None, False, 0),  # Three in all.
             ([notice, asked, ready], [("ci-ios", [])], "unparked", True, 1),  # PR note.
             ([notice, asked, ready, fixed], [("ci-ios", [])], None, False, 0),  # Its round is spent: final.
             # A round for an older head doesn't spend this head's (#679's second diagnosis).

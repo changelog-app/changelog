@@ -93,9 +93,9 @@ red round; `stop` re-runs failed jobs once per head (PR marker). Infra still
 red → one line per head on the open `factory:ci-infra` issue (opened once). Flake still red → normal red round. Second red round → one `factory-diagnose` run
 per PR (read-only gh-aw agent, safe-output comment, threat detection);
 repair links its verified diagnosis in one owner `@copilot` round. Failed
-diagnosis or none within 30 min → asked once more, also for a PR it already
+diagnosis or none within 30 min → asked again, also for a PR it already
 stalled or repair parked. Fix worked but another test fails on the new head
-(#679) → its own diagnosis, max three per PR. Same test again or a second failed diagnosis →
+(#679) → its own diagnosis. Max three per PR in all. Same test again or the third failed →
 `factory:stalled` (final once newer than the request). Compile-only red head:
 no round or stall, two nudges per PR outside the repair budget (Copilot can't
 compile the app on Linux; coordinator 2026-12-24, #679/#684). Parks and stalls

@@ -46,6 +46,9 @@ class DiagnoseTests(unittest.TestCase):
                        TEXT.replace("is missing", "is missing, ask @kivarsha")):
             self.assertFalse(d.valid(broken, HEAD), broken)
         self.assertTrue(d.valid(TEXT.replace("is missing", "is missing (`@MainActor`)"), HEAD))
+        for label in ("Fix (all in `QuickLogUITests/CareTimesEvidence.swift`):", "**Fix:**", "### Fix"):  # #631: deleted.
+            self.assertTrue(d.valid(TEXT.replace("\nFix:", f"\n{label}"), HEAD), label)
+        self.assertFalse(d.valid(TEXT.replace("\nFix:", "\nFixes:"), HEAD))
 
     def test_state_is_one_request_then_ready_failed_or_timed_out(self):
         now = datetime(2026, 12, 16, 6, 10, tzinfo=timezone.utc)
@@ -58,7 +61,8 @@ class DiagnoseTests(unittest.TestCase):
         self.assertEqual(d.state([ask, comment(f"x\n\n<!-- factory-diagnose-failed:v1:{HEAD} -->")], now), "failed")
         failed = [ask, comment(f"x\n\n<!-- factory-diagnose-failed:v1:{HEAD} -->")]
         with patch.object(d, "failures", return_value=[]):
-            self.assertEqual([d.again(c, REPO, HEAD) for c in ([], [ask, comment(TEXT)], failed, failed * 2)], [False, False, True, False])
+            self.assertEqual([d.again(c, REPO, HEAD) for c in ([], [ask, comment(TEXT)], failed, failed * 2, failed * 3)],
+                             [False, False, True, True, False])
         self.assertEqual(d.state([*failed, ask], now), "pending")  # The old failure doesn't answer the new request.
         self.assertEqual(d.diagnosis([ask, comment(TEXT)], HEAD), f"https://github.com/{REPO}/pull/7#issuecomment-9")
 

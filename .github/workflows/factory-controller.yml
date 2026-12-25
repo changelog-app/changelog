@@ -846,7 +846,7 @@ jobs:
                   return None
               found = [c for c in comments if c["user"]["id"] == 41898282 and c["created_at"] == c["updated_at"]
                        and c["body"].startswith(f"Factory diagnosis (v1) {head}\n")
-                       and all(f"\n{label}:\n" in c["body"] for label in ("Root cause", "Fix", "Check"))]
+                       and all(re.search(rf"(?m)^[*# ]*{label}\b", c["body"]) for label in ("Root cause", "Fix", "Check"))]
               if not found:
                   return None
               url = found[-1]["html_url"]
