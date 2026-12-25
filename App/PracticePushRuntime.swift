@@ -179,7 +179,8 @@ final class PracticePushRuntime {
       selectWidget()
       return .failed
     }
-    await reconcile(requestToken: false)
+    // Out of time: start no registration that outlives the push.
+    if !Task.isCancelled || member == nil { await reconcile(requestToken: false) }
     return result
   }
 

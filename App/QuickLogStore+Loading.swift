@@ -168,8 +168,10 @@ extension QuickLogStore {
     catchUpFailed = false
   }
 
-  var verifiedLiveIDs: Set<UUID> {
-    var ids = Set(events.map(\.id))
+  var verifiedLiveIDs: Set<UUID> { verifiedLiveIDs(in: events) }
+
+  func verifiedLiveIDs(in snapshot: [CareEvent]) -> Set<UUID> {
+    var ids = Set(snapshot.map(\.id))
     for failure in failures {
       ids.remove(failure.id)
       if let stop = pastFeedStops[failure.id] { ids.remove(stop.id) }

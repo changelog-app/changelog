@@ -65,9 +65,9 @@ archives still never upload.
 
 How: iOS background time around the upload after a Quick log widget or Siri save,
 and when the app leaves the screen with entries waiting.
-A silent push uploads as well as catches up. No scheduler, background mode or
-background `URLSession`. Refused, out of time or offline: the entry stays marked as not
-sent until the next save, push or app open
+A silent push uploads as well as catches up. No new background mode, scheduler or
+background `URLSession`. If iOS refuses time, still try. If the upload goes
+unconfirmed, keep the entry waiting. Retry on the next save, push or app open
 ([sync design §8](../sync-design.md#8-realtime-and-transport)).
 
 ## Amendment: offline erase, 2026-12-23

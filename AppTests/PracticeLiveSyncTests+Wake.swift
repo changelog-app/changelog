@@ -213,6 +213,20 @@
       }
     }
 
+    /// The save landed, reading it back into the store failed. The store's list is old then.
+    @Test func wakeSendsWhatAnUnreadableStoreMissed() async throws {
+      try await withSharedPhone { member, directory, server in
+        let phone = try launch(member, in: directory, server: server)
+        await phone.store.refresh()
+        let event = CareEvent(kind: .diaper(.wet), by: member.join)
+        try await phone.store.journal.append(event)
+        phone.store.unavailable()
+        try await phone.wake()
+        #expect(server.uploads == [event.id])
+        await phone.live.stop()
+      }
+    }
+
     @Test func nothingGoesUpWithoutTheStore() async throws {
       try await withSharedPhone { member, directory, server in
         let phone = try launch(member, in: directory, server: server)

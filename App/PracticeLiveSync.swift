@@ -347,9 +347,9 @@ extension PracticeLiveSync {
       if !member.practice { try await CareJournal.prepareForEdits(session.journal) }
       let before = try await session.liveEvents()
       guard current(session), !Task.isCancelled else { return .noData }
-      // A silent launch never opened the store: what is on disk was saved before.
+      // From disk: a silent launch never opened the store. A save still running isn't verified yet.
       let saved = store.map {
-        $0.phase == .unloaded ? Set(before.map(\.id)) : $0.verifiedLiveIDs
+        $0.phase == .working ? $0.verifiedLiveIDs : $0.verifiedLiveIDs(in: before)
       }
       let result = try await session.synchronize(
         only: member.practice ? [] : saved ?? [], cancelPassOnCancellation: true)
