@@ -162,17 +162,22 @@ def charts(p, name, v):
             f'<div class="split"><div>{draw(time)}</div>{key(v)}</div></figure></div>')
 
 
-def html(p):
-    a = answers(p.m)
+def right_now(a, now):
+    """Open ideas at work, longest in their step first, at most LIMIT; the rest as counts."""
     rows = "".join(f'<li><a href="{esc(r["url"])}">#{r["n"]}</a><span class="title">{esc(r["title"])}</span>'
-                   f'<span>{esc(step)}</span><b>{lasted(p.m["now"] - since)}</b></li>' for r, step, since in a["steps"][:LIMIT])
+                   f'<span>{esc(step)}</span><b>{lasted(now - since)}</b></li>' for r, step, since in a["steps"][:LIMIT])
     more = [f"{len(a['steps']) - LIMIT} more being worked on"] if len(a["steps"]) > LIMIT else []
     more += [f"{a[k]} {words}" for k, words in (("line", "waiting in line"), ("hold", "on hold")) if a[k]]
+    return (f'<h2>Right now <span>{esc(", ".join(more))}</span></h2>'
+            f'<ul class="now">{rows or "<li>Nothing is being worked on.</li>"}</ul>')
+
+
+def html(p):
+    a = answers(p.m)
     return (f'<p class="answer">{esc(headline(a))}</p><div class="bar">{rescues(a)}'
             '<div class="switch" role="group" aria-label="Chart period"><button type="button" value="days" '
             'aria-pressed="true">Days</button><button type="button" value="hours" aria-pressed="false">Hours</button></div>'
-            f'</div>{charts(p, "days", a["days"])}{charts(p, "hours", a["hours"])}'
-            f'<h2>Right now <span>{esc(", ".join(more))}</span></h2><ul class="now">{rows or "<li>Nothing is being worked on.</li>"}</ul>')
+            f'</div>{charts(p, "days", a["days"])}{charts(p, "hours", a["hours"])}{right_now(a, p.m["now"])}')
 
 
 CSS = """

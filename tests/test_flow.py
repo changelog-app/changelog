@@ -189,6 +189,13 @@ class RecordTests(unittest.TestCase):
         self.assertEqual(f.step(8), ("Being designed", flow.ts(t(1))))
         # 3: the PR closes follow-up 1, which shows the work. 4 has no seat, 7 is blocked, 5 is parked.
         self.assertEqual([f.step(n) for n in (3, 4, 7, 5)], ["line", "line", "line", "hold"])
+        for label in flow.IDEA_HOLDS:
+            f.items[8]["labels"] = [label]
+            self.assertEqual(f.step(8), "hold", label)
+            draft = flow.Flow(snap([item(1), pr | {"draft": True, "labels": [label]}]), NOW)
+            self.assertEqual(draft.step(1), "hold", label)
+        f.items[8]["labels"] = ["factory:plan-failed"]
+        self.assertEqual(f.step(8), ("Stuck, needs a manual look", flow.ts(t(1))))
         # A first part merged at 3:00. Assigned again later: the next part is being built.
         first = item(12, pr=True, part=[11], merged=t(3), state="closed", closed=t(3))
         idea = item(11, assignees=["Copilot"])
@@ -243,6 +250,21 @@ class FrontTests(unittest.TestCase):
                              ({"merges": ()}, "but nothing shipped")):
             self.assertIn(why, line(**changed))
             self.assertNotIn("delta good", line(**changed))
+
+    def test_right_now_lists_the_longest_steps_and_counts_the_rest(self):
+        steps = [({"n": n, "title": f"<b>{n}", "url": "u"}, ("Tests running", NOW - timedelta(minutes=n * 30)))
+                 for n in range(1, 11)] + [({"n": 90}, "line"), ({"n": 91}, "line"), ({"n": 92}, "hold")]
+        a = flow_front.answers(self.model([]) | {"steps": steps}, timezone.utc)
+        page = flow_front.right_now(a, NOW)
+        self.assertEqual(re.findall(r">#(\d+)<", page), ["10", "9", "8", "7", "6", "5", "4", "3"])
+        self.assertIn("2 more being worked on, 2 waiting in line, 1 on hold", page)
+        self.assertIn("&lt;b&gt;10</span><span>Tests running</span><b>5 h</b>", page)
+        self.assertIn("Nothing is being worked on", flow_front.right_now(a | {"steps": []}, NOW))
+
+    def test_waiting_in_line_opens_to_its_parts(self):
+        rows = flow_front.key(flow_front.answers(self.model([1, 30], seg="Blocked"), timezone.utc)["days"])
+        self.assertEqual(rows.count("<details>"), 1)
+        self.assertIn("blocked by another idea 4 h, on hold 0 h, waiting for a slot 0 h", rows)
 
     def test_days_and_hours_count_the_same_merges(self):
         a = flow_front.answers(self.model([1, 13, 30, 24 * 8]), timezone.utc)
@@ -402,9 +424,14 @@ class CiHealthTests(unittest.TestCase):
 class ReadTests(unittest.TestCase):
     def test_blocker_number_is_kept(self):
         row = {"event": "blocked_by_added", "created_at": t(2), "actor": {"login": "owner", "type": "User"},
-               "blocked_by": {"number": 8, "title": "Other"}}
+               "url": "https://api.github.com/repos/o/r/issues/events/1",
+               "blocked_by": {"number": 8, "title": "Other", "repository": {"full_name": "o/r"}}}
         self.assertIn("blocked_by_added", flow_fetch.KEEP)
         self.assertEqual(event_facts(row)["blocker"], 8)
+        row["blocked_by"]["repository"]["full_name"] = "o/other"
+        away = event_facts(row)
+        self.assertIsNone(away["blocker"])
+        self.assertEqual(flow.Flow(snap([item(1), item(8)], {1: [away]}), NOW).blocked(1), [])
 
     def test_an_older_cache_reads_every_pr_once_for_part_of_lines(self):
         def pull(n, body):

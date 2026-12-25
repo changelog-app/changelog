@@ -35,8 +35,10 @@ CLASSES = {"recovery": "Confirmed recovery", "unknown": "Unknown", "owner": "Own
            "delivery": "Off-factory delivery", "automation": "Automation side effects"}
 # Holds the factory sets; a person removing one is a manual unstick. Holds a person sets are owner input.
 BOT_HOLDS = {"factory:stalled", "factory:parked", "factory:blocked", "factory:plan-failed", "factory:unblocker"}
-# On an idea that isn't being built yet: no free seat would start it.
-IDEA_HOLDS = ("factory:parked", "factory:blocked", "blocked")
+# The factory starts and builds nothing under these (`assignment.STOP`; a shelved idea is closed).
+IDEA_HOLDS = ("factory:halt", "factory:parked", "factory:rejected", "factory:blocked", "blocked")
+# The factory gave up on its own.
+STUCK = ("factory:stalled", "factory:plan-failed")
 OWNER_LABELS = {"factory:halt", "factory:blocked", "shelved", "design:approved", "decision:made"}
 TEST = "needs:test"
 # Starting a deploy by hand is planned work; re-running a failed one is still a rescue.
@@ -269,7 +271,7 @@ class Flow:
     def blocked(self, n):
         """[(start, end)] an open `blocked by` link was on the idea: until it was removed or the blocker closed."""
         events, out = self.events.get(n, []), []
-        for other in {e["blocker"] for e in events if e["e"] == "blocked_by_added"}:
+        for other in {e["blocker"] for e in events if e["e"] == "blocked_by_added"} - {None}:
             closed = ts(self.items.get(other, {}).get("closed"))
             out += [(a, min(b, closed) if closed else b)
                     for a, b in spans(events, "blocked_by_added", {"blocked_by_removed"}, self.now, blocker=other)]
@@ -277,11 +279,12 @@ class Flow:
 
     def step(self, n):
         """(what is happening, since) for an open idea being worked on, "line" while it waits for its turn (seat,
-        blocker, or a follow-up that carries the rest), "hold" while parked."""
+        blocker, or a follow-up that carries the rest), "hold" under a label of IDEA_HOLDS."""
         item, stage = self.items[n], self.stage(n)
         prs = sorted(p for p in self.prs_of[n] if self.items[p]["state"] == "open")
         rows = [n] + prs
-        if any("factory:parked" in self.items[p]["labels"] for p in rows):
+        labels = {label for m in rows for label in self.items[m]["labels"]}
+        if labels & set(IDEA_HOLDS):
             return "hold"
         if prs and all(self.items[p].get("fixes") and n not in self.items[p]["fixes"] for p in prs):
             return "line"  # The PR closes a follow-up; that row shows the work.
@@ -292,11 +295,10 @@ class Flow:
             """Newest such event on the idea or its open PRs; the filing time if the event is missing."""
             return max((ts(e["t"]) for m in rows for e in self.events.get(m, []) if e["e"] == kind and all(
                 e.get(k) == v for k, v in match.items())), default=filed)
-        labels = {label for m in rows for label in self.items[m]["labels"]}
         if ASK in labels:
             return "Waiting for you", latest("labeled", label=ASK)
-        if "factory:stalled" in labels:
-            return "Stuck, needs a manual look", latest("labeled", label="factory:stalled")
+        if labels & set(STUCK):
+            return "Stuck, needs a manual look", max(latest("labeled", label=x) for x in labels & set(STUCK))
         if stage == "Merge queue":
             return "In the merge queue", latest("added_to_merge_queue")
         rounds = self.rounds(pr) if prs else []

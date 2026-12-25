@@ -20,7 +20,7 @@ ROWS_QUERY = ("query($ids:[ID!]!){nodes(ids:$ids){... on Issue{number projectIte
 
 def closed_by(source, numbers):
     """{issue: [PR numbers in this repository that close it or name it in a `Part of` line]}, merged and closed PRs
-    included, 40 issues a query."""
+    included, 40 issues a query. `Part of`: newest 100 mentions; the daily run reads every PR."""
     owner, name = source.repo.split("/")
     out, numbers = {}, sorted(numbers)
     for i in range(0, len(numbers), 40):

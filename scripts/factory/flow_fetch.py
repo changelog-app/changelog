@@ -237,7 +237,10 @@ def event_facts(row):
     elif event == "closed":
         out["reason"] = row.get("state_reason")
     elif event in ("blocked_by_added", "blocked_by_removed"):
-        out["blocker"] = (row.get("blocked_by") or {}).get("number")
+        # A blocker in another repository is left out: its close can't be seen here.
+        other = row.get("blocked_by") or {}
+        here = f"/repos/{(other.get('repository') or {}).get('full_name')}/" in (row.get("url") or "")
+        out["blocker"] = other.get("number") if here else None
     return out
 
 
