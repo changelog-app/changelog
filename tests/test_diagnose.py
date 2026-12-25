@@ -76,6 +76,7 @@ class DiagnoseTests(unittest.TestCase):
         for comments, head, before, now, due in (([ask, told], new, first, second, True),
                                                  ([ask, told], new, first, first, False),
                                                  ([ask, told], new, first, first + second, False),
+                                                 ([ask, told], new, first + second, second, True),  # One of two fixed.
                                                  ([ask, told], HEAD, second, second, False),
                                                  ([ask, told], new, first, unnamed, False),
                                                  ([ask, told], new, unnamed, second, False),  # Might be the same one.
@@ -83,6 +84,22 @@ class DiagnoseTests(unittest.TestCase):
             with self.subTest(asked=len(comments) - 1, head=head[0], before=before, now=now), \
                     patch.object(d, "failures", side_effect=lambda _, sha: now if sha == new else before):
                 self.assertEqual(d.again(comments, REPO, head), due)
+        # Review of #712: Swift Testing names have no `test` prefix; one of two fixed is progress.
+        def listed(*names):
+            return [({"id": 1}, [{"message": f"Tests failed: {', '.join(names)}."}, {"title": names[0], "message": "wrong"}])]
+        with patch.object(d, "failures", side_effect=lambda _, sha: listed("invalidAmount") if sha == new else listed(
+                "storedUnit", "invalidAmount")):
+            self.assertTrue(d.again([ask, told], REPO, new))
+        for unnamed in ("Fast fail: ci-ios-test failed first; this shard stopped.", "Tests failed: ."):
+            self.assertEqual(d.failed_tests([{"message": unnamed}]), set())
+
+    def test_limits_count_from_the_bots_restart_note(self):
+        ask, new = comment(d.REQUEST.format(HEAD)), "b" * 40
+        note = comment("Restarted.\n\n" + d.RESTART.format(HEAD))
+        self.assertEqual(d.since_restart([ask, ask, ask, note, ask]), (HEAD, note["created_at"], [ask]))
+        for forged in (note | {"user": {"id": 5}}, note | {"updated_at": "edited"}, comment(note["body"] + " x")):
+            self.assertEqual(d.since_restart([ask, forged]), (None, "", [ask, forged]))
+        self.assertEqual(d.state(d.since_restart([ask, comment(TEXT), note])[-1]), "none")
 
     def test_collect_binds_head_and_sends_errors_annotations_and_named_files(self):
         log = "\n".join([

@@ -71,7 +71,12 @@ unedited repair notice only; owner parks stay; #291 parked pre-#305). Conflict (
 per new `main` SHA, max 3 per PR head; never spends the red-CI budget, never
 parks (coordinator relay 2026-12-16, #296/#291 parked while only DIRTY). Per
 head, not per PR (coordinator ask 2026-12-16): #328 resolved 3 nudges, then
-sat DIRTY 74 min unnudged; a resolved nudge is progress, not a loop. Unrelated red
+sat DIRTY 74 min unnudged; a resolved nudge is progress, not a loop.
+Conflict plus an allowed review round on the same head (owner 2026-12-25; #585
+spent an iPhone round on a merge-only push): one comment asks for both in one
+push, with both receipts, each counted in its own budget. Head, `main`, conflict
+and both budgets are read again before the post. Only one allowed → that one
+alone, as before. Unrelated red
 runs do not veto repair; never rerun failed jobs. Exception (coordinator relay
 2026-12-15, #241): PR CI jobs cancelled before any runner picked them up are
 not a red round; `stop` re-runs failed jobs every 5 min for 6 h per run, then
@@ -91,12 +96,15 @@ or every failed shard failed only in iOS tests at sites the #414
 bot-log line (#84; #147 until 2026-12-22) named costliest in 3 days (flake). Held → no `@copilot` round, not a
 red round; `stop` re-runs failed jobs once per head (PR marker). Infra still
 red → one line per head on the open `factory:ci-infra` issue (opened once).
+First red iOS round stops at its first failure, later ones list every failure (coordinator 2026-12-25). A PR
+stalled on a cut list restarts once: branch updated, limits from zero (#679), except merge requests: no cut list ever spent one.
 Head's CI run still open → repair asks only for a red ci-core, never parks (`stop` judges first; #684, #679). Flake still red → normal red round. Second red round → one `factory-diagnose` run
 per PR (read-only gh-aw agent, safe-output comment, threat detection);
 repair links its verified diagnosis in one owner `@copilot` round. Failed
 diagnosis or none within 30 min → asked again, also for a PR it already
 stalled or repair parked. Fix worked but another test fails on the new head
-(#679) → its own diagnosis. Max three per PR in all. Same test again or the third failed →
+(#679) → its own diagnosis; with a full list, one of its tests fixed is enough. Max three per PR in all. No
+progress or the third failed →
 `factory:stalled` (final once newer than the request). Compile-only red head:
 no round or stall, two nudges per PR outside the repair budget (Copilot can't
 compile the app on Linux; coordinator 2026-12-24, #679/#684). Parks and stalls

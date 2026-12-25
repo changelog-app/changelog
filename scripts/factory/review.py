@@ -207,6 +207,13 @@ def spent(comments):
     return since is not None and sum(r[1] in ("clean", "must-fix", "pending") for r in since) >= MAX_VERDICTS
 
 
+def second(comments, head):
+    """The version a sensitive PR's only verdict said must-fix on, once `head` has replaced it: its second review may run
+    before the iPhone tests. None: no second review is due, or like every later one it needs their result."""
+    given = verdicts(strict_rounds(comments) or [])
+    return given[0][0] if len(given) == 1 and given[0][1] == "must-fix" and given[0][0] != head else None
+
+
 def listed(path, patterns):
     return any(fnmatch.fnmatchcase(path.lower(), pattern) for pattern in patterns)
 

@@ -94,6 +94,7 @@ else:
                 "sleep": '#!/bin/sh\nprintf "%s\\n" "$@" >> delays\n',
                 "xcodegen": '#!/bin/sh\n[ "$1" = generate ]\n',
                 "xcodebuild": """#!/bin/sh
+red() { echo "Test Case '-[QuickLogUITests.$1 testRed]' failed (1.0 seconds)."; }
 if [ "$TEST_RUNNER_QUICK_LOG_INCREASED_CONTRAST" = 1 ]; then
     echo "capture increased contrast" >> build-args
 fi
@@ -105,8 +106,8 @@ if [ "$TEST_RUNNER_WIDGET_FACES" = 1 ]; then
 fi
 case " $* " in *" test-without-building "*) [ -f booted ] || echo "tested before boot" >> build-args ;; esac
 printf '%s\\n' "$@" >> build-args
-case " $* " in *QuickLogUnit.xcresult*) [ -z "$UNIT_FAILS" ] || exit 65 ;; esac
-case " $* " in *QuickLogDark.xcresult*) [ -z "$DARK_FAILS" ] || exit 65 ;; esac
+case " $* " in *QuickLogUnit.xcresult*) case "$UNIT_FAILS" in "") ;; 1) red CoreAppTests; exit 65 ;; *) exit "$UNIT_FAILS" ;; esac ;; esac
+case " $* " in *QuickLogDark.xcresult*) [ -z "$DARK_FAILS" ] || { red Dark; exit 65; } ;; esac
 """,
                 "codesign": '#!/bin/sh\n[ "$1" = --verify ] && printf "verify %s\\n" "${2##*/}" >> build-args\n',
             }.items():
@@ -210,14 +211,26 @@ case " $* " in *QuickLogDark.xcresult*) [ -z "$DARK_FAILS" ] || exit 65 ;; esac
         self.assertEqual(full, [*light, "appearance dark", *self.dark_pass(common, shares("all")[0]), "appearance light"])
         image = phone("iPhone 17", 1)
         result, _, _, failed = self.run_build({"devices": {IOS + "27-10": [image]}}, capture=True, shard="test",
-                                              UNIT_FAILS="1")
+                                              UNIT_FAILS="1", FAST_FAIL="true")
         self.assertNotEqual(result.returncode, 0)
         self.assertEqual(failed[-len(unit) - 2:], ["appearance light", *unit, "appearance light"])
+        self.assertIn("later tests did not run; this shard stopped.", result.stdout)  # Red without fast fail's own stop.
         result, _, _, failed = self.run_build({"devices": {IOS + "27-10": [image]}}, capture=True, shard="test",
                                               DARK_FAILS="1")
         self.assertNotEqual(result.returncode, 0)
         self.assertEqual(failed[failed.index("appearance dark"):],
                          ["appearance dark", *self.dark_pass(common, "all"), "appearance light"])
+        # After a pull request's first red round: a red unit pass hides neither the UI tests nor the dark ones.
+        result, _, _, ran = self.run_build({"devices": {IOS + "27-10": [image]}}, capture=True, shard="test",
+                                           UNIT_FAILS="1", DARK_FAILS="1", FAST_FAIL="false")
+        self.assertEqual((result.returncode, ran), (65, failed))
+        self.assertIn("::error::Tests failed: CoreAppTests.testRed, Dark.testRed.\n", result.stdout)
+        self.assertNotIn("this shard stopped", result.stdout)
+        # Any other exit is a crash or xcfail's own limit: stop, and say that the list may be short.
+        result, _, _, ran = self.run_build({"devices": {IOS + "27-10": [image]}}, capture=True, shard="test",
+                                           UNIT_FAILS="70", FAST_FAIL="false")
+        self.assertEqual((result.returncode, ran[-len(unit) - 2:]), (70, ["appearance light", *unit, "appearance light"]))
+        self.assertIn("::error::A test run ended early (exit 70), so later tests did not run; this shard stopped.", result.stdout)
 
     def test_pull_request_round_skips_the_tests_of_areas_its_paths_leave_out(self):
         # Owner test-time plan A (coordinator 2026-12-19): unit and app tests always; only changed areas capture.
@@ -277,6 +290,22 @@ case " $* " in *QuickLogDark.xcresult*) [ -z "$DARK_FAILS" ] || exit 65 ;; esac
                                 "-resultBundlePath", "/runner-temp/Widget.xcresult", "test-without-building", "appearance light"])
         self.assertEqual(self.capture_args("screens", AREAS="Backup,Settings", WIDGETS="false"),
                          (common, ["appearance light", *areas, "appearance light"]))
+
+    def test_settings_run_on_the_test_shard_when_a_pull_request_runs_every_area_and_widgets(self):
+        # 2026-12-25: only the shard changes. Each listed test still runs once, light and dark; widgets stay last.
+        test, screens = shares("all", wide=True)
+        _, one = self.capture_args("test", AREAS=test)
+        _, two = self.capture_args("screens", AREAS=screens)
+        def only(args):
+            return [a.removeprefix("-only-testing:QuickLogUITests/") for a in args if a.startswith("-only-testing:QuickLogUITests/")]
+        settings = [t for dark in (False, True) for t in self.area_tests("Settings", dark)]
+        self.assertEqual(len(settings), 4)
+        skipped = {a.removeprefix("-skip-testing:QuickLogUITests/") for a in one if a.startswith("-skip-testing:")}
+        light = [t for t in self.area_tests("all", False) if t not in skipped]  # The test shard runs what it doesn't skip.
+        self.assertEqual(sorted([*light, *only(one), *(t for t in only(two) if "Widget" not in t)]),
+                         sorted([*self.area_tests("all", False), *self.area_tests("all", True)]))
+        self.assertLessEqual(set(settings), {*light, *only(one)})
+        self.assertEqual(only(two)[-1], "WidgetScreenshotTests/testSyntheticWidgets")
 
     def test_touched_ui_tests_run_first_in_their_own_pass(self):
         # Coordinator 2026-12-23: red UI rounds failed ~38 min into the shard. The test shard runs the touched tests it
@@ -675,6 +704,14 @@ esac
             with self.subTest(missing=missing):
                 result, _ = self.export([n for n in mine + today + widgets if n != missing], **pr)
                 self.assertNotEqual(result.returncode, 0)
+        # Every area plus widgets: Settings moves to the test shard, and every light, dark and AX capture still ships.
+        test, screens = shares("all", wide=True)
+        everything = [n for n in self.shots if self.bundle(n) in ("-QuickLog", "-QuickLogDark")] + widgets
+        moved = {"FULL": "", "AREAS": test, "screens": {"AREAS": screens, "WIDGETS": "true"}}
+        result, exported = self.export(self.shots, **moved)
+        self.assertEqual((result.returncode, exported), (0, sorted(f"{name}.png" for name in everything)))
+        result, _ = self.export([n for n in self.shots if n != "settings-dark"], **moved)
+        self.assertNotEqual(result.returncode, 0)
         no_widgets = {**pr, "screens": {"AREAS": "Backup,Settings", "WIDGETS": "false"}}
         result, exported = self.export([*mine, *today], **no_widgets)
         self.assertEqual((result.returncode, exported), (0, sorted(f"{name}.png" for name in mine + today)))

@@ -120,12 +120,13 @@ ${{ needs.collect.outputs.context }}
 
 ${{ needs.collect.outputs.diff_1 }}${{ needs.collect.outputs.diff_2 }}
 
-Find the first real error in the evidence, not its fallout. Check it against
+Find the first real error in the evidence, not its fallout. When several tests
+failed, do this for each; one cause may explain several. Check it against
 the files and the diff: a missing source in an explicit `project.yml` target,
 a renamed symbol, a moved file or a wrong test expectation are common. Name
 files and lines that exist in the evidence.
 
-Post exactly one comment, at most 300 words, no `@` outside code spans, by
+Post exactly one comment, at most 500 words, no `@` outside code spans, by
 calling the `add_comment` tool once. Text you reply with instead of calling the
 tool is discarded and the diagnosis counts as missing. The comment starts with
 `Factory diagnosis (v1)`; the fence below only shows the format.

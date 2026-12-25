@@ -23,7 +23,9 @@ REQUEST = "<!-- factory-diagnose-requested:v1:{} -->"
 REQUESTED = re.compile(r"<!-- factory-diagnose-requested:v1:([a-f0-9]{40}) -->")
 FAILED = re.compile(r"<!-- factory-diagnose-failed:v1:[a-f0-9]{40} -->\Z")
 SHA = re.compile(r"[a-f0-9]{40}")
-MAX, TEST = 3, re.compile(r"\btest[A-Z0-9]\w*")
+MAX, LISTED, STOPPED_AT = 3, "Tests failed: ", re.compile(r"Fast fail: (?!ci-ios-)(\S+) failed")
+RESTART = "<!-- factory-full-list:v1:{} -->"
+RESTARTED = re.compile(r"<!-- factory-full-list:v1:([a-f0-9]{40}) -->\Z")
 CI_APP, REQUIRED = 15368, ("ci-core", "ci-ios")
 # The required ci-ios gate mirrors two macOS shards; failures and logs live in the shards (coordinator 2026-12-16).
 # #598: a real optional ci-ios-timer red is a red round (guardrail_report), so its second round is diagnosed too.
@@ -50,6 +52,42 @@ def asks(comments):
     return [i for i, c in enumerate(comments) if bot(c) and REQUESTED.fullmatch(c["body"])]
 
 
+def updating(comments, head, now=None):
+    """Restarted on this head within the hour: its branch update is due. After that (GitHub refuses an up-to-date branch)
+    the PR goes on with the list it has (review of #712)."""
+    left, at, _ = since_restart(comments)
+    return left == head and (now or datetime.now(timezone.utc)) - timestamp(at) < timedelta(hours=1)
+
+
+def since_restart(comments):
+    """(head, time, comments after it) of the PR's restart with a full failure list, else (None, "", all). Red rounds,
+    diagnoses and repair requests count from there: before it, fast fail showed one failure per round (#679)."""
+    for i in range(len(comments) - 1, -1, -1):
+        if (left := RESTARTED.search(comments[i]["body"] or "")) and bot(comments[i]):
+            return left[1], comments[i]["created_at"], comments[i + 1:]
+    return None, "", comments
+
+
+def failed_tests(notes):
+    """Names in a shard's failure annotations (scripts/xcfail.py): its full list, the titles of its assertions and the test
+    fast fail stopped at. Swift Testing names carry no `test` prefix."""
+    names = set()
+    for n in notes:
+        message = str(n.get("message") or "")
+        if message.startswith(LISTED):
+            names.update(name for name in message.removeprefix(LISTED).rstrip(".").split(", ") if name)
+        elif n.get("title"):
+            names.add(n["title"])
+        elif at := STOPPED_AT.match(message):
+            names.add(at[1])
+    return names
+
+
+def cut(repo, head):
+    """Fast fail stopped a shard on `head`, so its other failures are unknown."""
+    return any("Fast fail: " in str(n.get("message") or "") for _, notes in failures(repo, head) for n in notes)
+
+
 def requested(comments):
     """(head, time) of the newest diagnosis request on this PR, else None."""
     if not (made := asks(comments)):
@@ -61,7 +99,8 @@ def requested(comments):
 def again(comments, repo, head):
     """Ask for one more diagnosis, up to MAX. After a failed one (coordinator 2026-12-24): all five failures of 12-22 to
     12-25 were good answers in a rejected format and stalled #585, #631, #679 and #684 for hours. After a fix that worked,
-    when another test is red on the new head (#679: `testSettingsLight`, then `testPracticeLight`)."""
+    when a test it was about passes on the new head, whatever else is red (#679: `testSettingsLight`, then
+    `testPracticeLight`)."""
     phase = state(comments)
     if len(asks(comments)) >= MAX or phase in ("none", "pending"):
         return False
@@ -70,10 +109,10 @@ def again(comments, repo, head):
     if requested(comments)[0] == head:
         return False
     def red(sha):
-        return {test for _, notes in failures(repo, sha) for n in notes for test in TEST.findall(str(n.get("message") or ""))}
+        return {test for _, notes in failures(repo, sha) for test in failed_tests(notes)}
     # Every version compared must name its failed tests: without a name, the same failure would look like a new one.
     now, before = red(head), [red(REQUESTED.fullmatch(comments[i]["body"])[1]) for i in asks(comments)]
-    return bool(now) and all(before) and not any(now & tests for tests in before)
+    return bool(now) and all(tests - now for tests in before)
 
 
 def diagnosis(comments, head):

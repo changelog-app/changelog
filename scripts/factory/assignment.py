@@ -13,9 +13,10 @@ import re
 import subprocess
 
 from scripts.ci_paths import touches
-from scripts.factory import decisions as d
+from scripts.factory import decisions as d, shots
 from scripts.factory.owner_identity import is_owner
-from scripts.factory.planner import admitted_issue, form_requires_decision, revision, sensitive_areas
+from scripts.factory.planner import (admitted_issue, form_requires_decision, parse_comment, revision,
+                                     sensitive_areas)
 
 
 COPILOT = 198982749
@@ -283,8 +284,14 @@ def plan_paths(read, number, plan=None):
     return {p for c in plans[-1:] for p in PATHS.findall(c["body"]) if touches([p])}
 
 
+def local(repo, pull, allowed):
+    """A laptop session's open PR: takes no seat, but its files conflict all the same (owner 2026-12-25)."""
+    return (pull["user"].get("login") in allowed and (pull["head"]["repo"] or {}).get("full_name") == repo
+            and not pull["head"]["ref"].startswith("copilot/") and not labels(pull) & STOP)
+
+
 def in_flight(read, seats, pulls):
-    """App paths of seated work: an open PR's changed files, else a reserved idea's plan."""
+    """App paths of current work: an open PR's changed files, else a reserved idea's plan."""
     numbers = {p["number"] for p in pulls}
     found = set()
     for n in seats:
@@ -304,6 +311,7 @@ def select(repo, allowed, limit):
     majors = {p["number"]: major(read, p) for p in pulls if "factory:major-pending" in labels(p)}
     seats = occupied(issues, [p for p in pulls if majors.get(p["number"]) != "expired"],
                      {n for n, state in majors.items() if state == "occupied"}, read)
+    working = {**seats, **{p["number"]: True for p in pulls if local(repo, p, allowed)}}  # Order only, never the limit.
     shared = read.checks.copy()
     head, busy, looked = None, None, 0
     # FIFO; an unblocker jumps the line but never gets an extra seat.
@@ -341,12 +349,12 @@ def select(repo, allowed, limit):
             result = grant | {"number": n, "checks": dict(read.checks), "role": grant.get("role", "major")}
             # Unblocker and major launches keep their FIFO place; only plain ideas yield to avoid overlap.
             plain = "head" not in grant and UNBLOCKER not in labels(issue)
-            if head is None and (not plain or not seats):
+            if head is None and (not plain or not working):
                 return result
             if not plain:
                 continue
             head = head or result
-            busy = unrecorded(read, in_flight, read, seats, pulls) if busy is None else busy
+            busy = unrecorded(read, in_flight, read, working, pulls) if busy is None else busy
             if busy is None:
                 return head
             mine = unrecorded(read, plan_paths, read, n, grant.get("plan"))
@@ -381,9 +389,23 @@ def freshness(repo, plan_id):
     return fresh or None
 
 
+def missing_shots(repo, plan_id):
+    """Approved screenshot names main's extraction fixtures don't know yet (#585: a first green iPhone round without its
+    four boards). Advice for the builder: the fixtures can be incomplete, so it never blocks."""
+    try:
+        plan = parse_comment(api(f"repos/{repo}/issues/comments/{int(plan_id)}")["body"])
+        return shots.unknown(stem for _, stem in plan.design_shots)
+    except (ValueError, KeyError, TypeError, AttributeError, ImportError, OSError, subprocess.SubprocessError):
+        return None
+
+
 def annotate(repo, grant):
-    if grant and grant.get("plan") and (fresh := freshness(repo, grant["plan"])):
-        grant["fresh"] = fresh
+    if grant and grant.get("plan"):
+        if fresh := freshness(repo, grant["plan"]):
+            grant["fresh"] = fresh
+        if missing := missing_shots(repo, grant["plan"]):
+            print(f"#{grant['number']}: plan screenshots without an extraction fixture: {', '.join(missing)}.")
+            grant["shots"] = missing
     return grant
 
 
