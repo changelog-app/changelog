@@ -133,7 +133,7 @@ struct NextFeedAccessoryFace: View {
           valueView(row.value, digits: digits, suffix: suffix)
         }
         .fixedSize()
-        .frame(height: ceil(digits * 1.25))
+        .frame(height: (digits * 1.25).rounded())
       }
     }
   }

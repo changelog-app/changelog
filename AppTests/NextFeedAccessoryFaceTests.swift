@@ -112,10 +112,9 @@ extension NextFeedAccessoryFaceTests {
   }
 
   @Test(arguments: ["en_US", "en_GB"])
-  func rowsFitMeasuredPhoneExtremes(locale: String) throws {
-    let sizes = WidgetSizes.measuredPhones.map(\.rectangular.content)
-      .sorted { $0[0] < $1[0] }
-    for size in [try #require(sizes.first), try #require(sizes.last)] {
+  func rowsFitPhoneSizes(locale: String) throws {
+    for phone in try WidgetSizes.proposals(for: \.rectangular) {
+      let size = phone.rectangular.content
       try checkStates(locale: locale, width: Int(size[0]), height: Int(size[1]))
     }
   }

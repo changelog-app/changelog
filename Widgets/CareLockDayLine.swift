@@ -35,7 +35,7 @@ struct CareLockDayLine: View {
       }
     }
     .padding(.horizontal, style.inset)
-    .frame(minHeight: 26, idealHeight: style.height, maxHeight: style.height)
+    .frame(minHeight: 22, idealHeight: style.height, maxHeight: style.height)
   }
 
   private var hours: [Date] {

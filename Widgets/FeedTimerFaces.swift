@@ -15,6 +15,7 @@ private struct KindGlyph: View {
       .renderingMode(.template)
       .resizable()
       .scaledToFit()
+      .widgetLayoutMark(.obstacle)
       .foregroundStyle(PebblePalette.dark.chipGlyph)
       .accessibilityLabel(Text(kind.label))
       .privacySensitive()

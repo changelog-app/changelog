@@ -44,7 +44,10 @@ Extends [`pebble-spec.md`](pebble-spec.md). Section numbers (§) refer to that f
 
 These rules fix the floating content and uneven gaps in the shipped widgets.
 
-- **Frames:** every iPhone's measured sizes and margins are in `widget.sizes`, [`pebble-tokens.json`](pebble-tokens.json). Never hard-code them; lay out inside the container with the system content margins (16 to 19 on iPhone).
+- **Frames:** use the `widget.sizes` table in [`pebble-tokens.json`](pebble-tokens.json).
+  `frame` includes system margins; `content` excludes them. Each row lists its source.
+  Tests use the measured extremes and the derived Display Zoom row (Part of #671).
+  Lay out inside system margins; don't hard-code the frame.
 - **Anchor, don't centre:**
   - The root is `VStack(alignment: .leading, spacing: 0)` with `.frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)`.
   - The first block sits on the top margin and the last block on the bottom margin.

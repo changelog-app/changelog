@@ -16,8 +16,15 @@ struct WidgetSizes: Decodable {
   }
 
   static let phones: [WidgetPhone] = table?.phones ?? []
-  static let measuredPhones = phones.filter { $0.source == "measured" }
   static let activity = table?.liveActivity
+
+  static func proposals(for face: (WidgetPhone) -> Face) throws -> [WidgetPhone] {
+    let measured = phones.filter { $0.source == "measured" }
+      .sorted { face($0).content[0] < face($1).content[0] }
+    let derived = phones.filter { $0.source != "measured" }
+    try #require(!derived.isEmpty)
+    return [try #require(measured.first), try #require(measured.last)] + derived
+  }
 
   private static let table: WidgetSizes? = {
     let url = Bundle(for: Token.self).url(forResource: "pebble-tokens", withExtension: "json")

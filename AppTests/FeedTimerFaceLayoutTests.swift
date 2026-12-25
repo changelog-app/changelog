@@ -34,7 +34,8 @@ struct FeedTimerFaceLayoutTests {
           try check(
             FeedTimerIslandFace(kind: kind, elapsed: elapsed, region: region),
             sizes: dimensions, count: expected, options: options,
-            context: "Island \(region), \(name)")
+            context: "Island \(region), \(name)",
+            expectsGlyph: kind != nil && (region == .leading || region == .minimal))
         }
       }
     }
@@ -42,14 +43,16 @@ struct FeedTimerFaceLayoutTests {
 
   private func check(
     _ view: some View, sizes: [[CGFloat]], count: Int, options: WidgetTextLayout.Configuration,
-    context: String
+    context: String, expectsGlyph: Bool = false
   ) throws {
     #expect(sizes.count == 2)
     for dimensions in sizes {
       try #require(dimensions.count == 2)
       let size = CGSize(width: dimensions[0], height: dimensions[1])
       for typeSize in DynamicTypeSize.allCases where typeSize >= .large {
-        try options.check(view, size: size, minimum: count, typeSize: typeSize, context: context)
+        try options.check(
+          view, size: size, minimum: count, typeSize: typeSize, context: context,
+          expectsGlyph: expectsGlyph)
       }
     }
   }

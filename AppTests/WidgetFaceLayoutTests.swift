@@ -36,10 +36,13 @@ struct WidgetFaceLayoutTests {
               margins: proposal.margins)
             let context =
               "Care times \(family) \(proposal.screen) \(fixture.name), StandBy \(standby)"
+            let hasPlot =
+              (family == .systemMedium || family == .systemLarge)
+              && !fixture.content.isDemoSession && !fixture.content.unavailable
             for typeSize in textSizes {
               try options.check(
                 face, size: proposal.size, minimum: fixture.minimum, typeSize: typeSize,
-                context: context)
+                context: context, expectsPlotLabels: hasPlot)
             }
           }
         }
@@ -73,21 +76,18 @@ struct WidgetFaceLayoutTests {
   }
 
   private func sizes(_ family: WidgetFamily) throws -> [Proposal] {
-    let phones = WidgetSizes.measuredPhones.map { phone in
-      let face =
-        switch family {
-        case .systemSmall: phone.small
-        case .systemLarge: phone.large
-        case .accessoryRectangular: phone.rectangular
-        default: phone.medium
-        }
-      return (phone.screen, face)
-    }
-    let sorted = phones.sorted { $0.1.content[0] < $1.1.content[0] }
-    return [try #require(sorted.first), try #require(sorted.last)].map { screen, face in
+    let key: KeyPath<WidgetPhone, WidgetSizes.Face> =
+      switch family {
+      case .systemSmall: \.small
+      case .systemLarge: \.large
+      case .accessoryRectangular: \.rectangular
+      default: \.medium
+      }
+    return try WidgetSizes.proposals(for: { $0[keyPath: key] }).map { phone in
+      let face = phone[keyPath: key]
       let horizontal = (face.frame[0] - face.content[0]) / 2
       return Proposal(
-        screen: screen, size: CGSize(width: face.content[0], height: face.content[1]),
+        screen: phone.screen, size: CGSize(width: face.content[0], height: face.content[1]),
         margins: EdgeInsets(top: 0, leading: horizontal, bottom: 0, trailing: horizontal)
       )
     }

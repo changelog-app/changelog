@@ -79,6 +79,10 @@ struct CareDayLine: View {
   @Environment(\.calendar) private var calendar
   @Environment(\.redactionReasons) private var redaction
   @Environment(\.locale) private var locale
+  @ScaledMetric(relativeTo: .caption2) private var scaledLabelHeight = 13.0
+  #if DEBUG
+    @Environment(\.recordWidgetPlot) private var recordPlot
+  #endif
 
   private var large: Bool { family == .systemLarge }
   private var line: LineStyle {
@@ -86,6 +90,7 @@ struct CareDayLine: View {
     return family == .systemSmall ? .small : large ? .large : .medium
   }
   private var lanes: CGFloat { line.height - line.labelHeight }
+  private var labelHeight: CGFloat { line.labelHeight == 0 ? 0 : scaledLabelHeight }
   private var feed: CGFloat { line.feedChip }
   private var surface: Color { palette.surfaceRaised }
   private var window: DayLineWindow { DayLineWindow(now: now, quickLog: quickLog) }
@@ -133,7 +138,7 @@ struct CareDayLine: View {
       }
     }
     .padding(.horizontal, feed / 2 + 1)
-    .frame(height: line.height)
+    .frame(height: lanes + labelHeight)
   }
 
   private var hours: [Date] {
@@ -171,7 +176,7 @@ struct CareDayLine: View {
 
   private var labels: some View {
     Canvas { context, size in
-      let baseline = lanes + line.labelHeight / 2
+      let baseline = lanes + labelHeight / 2
       let limit = CGSize(width: CGFloat.infinity, height: CGFloat.infinity)
       var current = context.resolve(Text("now").font(.caption2.bold()))
       current.shading = .color(palette.textPrimary)
@@ -184,11 +189,13 @@ struct CareDayLine: View {
         hour.shading = .color(palette.textSecondary)
         return (hour, date)
       }
+      let nowSize = current.measure(in: limit)
+      let hourSizes = hourLabels.map { $0.0.measure(in: limit) }
       let labels = DayLineWindow.plotLabels(
         nowCenter: size.width * window.fraction(for: now),
-        nowWidth: current.measure(in: limit).width,
-        hours: hourLabels.map {
-          (size.width * window.fraction(for: $0.1), $0.0.measure(in: limit).width)
+        nowWidth: nowSize.width,
+        hours: hourLabels.enumerated().map { index, label in
+          (size.width * window.fraction(for: label.1), hourSizes[index].width)
         },
         plotWidth: size.width)
       if let frame = labels.now {
@@ -200,8 +207,23 @@ struct CareDayLine: View {
         context.draw(
           label.0, at: CGPoint(x: (frame.lowerBound + frame.upperBound) / 2, y: baseline))
       }
+      #if DEBUG
+        if let recordPlot {
+          func bounds(_ frame: ClosedRange<Double>, height: CGFloat) -> CGRect {
+            CGRect(
+              x: frame.lowerBound, y: baseline - height / 2,
+              width: frame.upperBound - frame.lowerBound, height: height)
+          }
+          recordPlot(
+            .init(
+              band: CGRect(x: 0, y: lanes, width: size.width, height: labelHeight),
+              now: labels.now.map { bounds($0, height: nowSize.height) },
+              hours: labels.hours.map { bounds($0.value, height: hourSizes[$0.key].height) }))
+        }
+      #endif
     }
-    .frame(height: line.height)
+    .frame(height: lanes + labelHeight)
+    .widgetLayoutMark(.plot)
   }
 }
 
