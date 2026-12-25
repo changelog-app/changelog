@@ -8,6 +8,41 @@ struct BackupRefusalTests {
     CareEvent(date: Date(timeIntervalSinceReferenceDate: seconds), kind: kind)
   }
 
+  @Test(arguments: [true, false])
+  func unsupportedHistoryPreservesLiveAndArchiveBytes(_ removed: Bool) async throws {
+    try await withJournalFile { url in
+      let journal = Journal(url: url)
+      try await journal.prepareFile()
+      let root = event(1, .diaper(.wet))
+      let line = try #require(String(data: Journal.line(for: root), encoding: .utf8))
+      var bytes = Data((line.replacingOccurrences(of: "wet", with: "future") + "\n").utf8)
+      if removed {
+        let delete = event(2, .correction(entryID: root.id, replacement: nil, observed: [root.id]))
+        bytes.append(try Journal.line(for: delete))
+        bytes.append(0x0A)
+      }
+      try bytes.write(to: url)
+      let expected: NewerEntries = removed ? .none : .count(1)
+      await #expect(throws: JournalError.unsupportedHistory) { try await journal.eventsForBackup() }
+      #expect(await journal.newerEntriesAfterRefusal() == expected)
+      #expect(try Data(contentsOf: url) == bytes)
+
+      let id = UUID()
+      let archive = url.deletingLastPathComponent().appending(path: "archive-\(id).jsonl")
+      try FileManager.default.moveItem(at: url, to: archive)
+      let live = Data("{\"v\":3,\"id\":\"\(UUID())\"}\n".utf8)
+      try live.write(to: url)
+      await #expect(throws: JournalError.unsupportedHistory) {
+        try await journal.archivedEvents(logID: id)
+      }
+      #expect(await journal.newerEntriesAfterRefusal(archiveID: id) == expected)
+      #expect(try Data(contentsOf: archive) == bytes)
+      #expect(try Data(contentsOf: url) == live)
+      try FileManager.default.removeItem(at: archive)
+      #expect(await journal.newerEntriesAfterRefusal(archiveID: id) == .some)
+    }
+  }
+
   /// A backup that names something only this phone has was altered: refuse all of it.
   @Test(arguments: DestinationOnly.allCases)
   func backupCannotNameWhatOnlyThisPhoneHas(_ name: DestinationOnly) async throws {

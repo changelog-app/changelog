@@ -54,6 +54,9 @@ flowchart LR
 App records bottles with optional milk type, nursing and pumping timers,
 side switches, past feeds and pumps, pump amounts, diapers, measurements, notes and corrections.
 Core reads legacy records and writes [v2 events](sync-design.md#2-event-format-v2).
+`Journal.loadWithNewerEntries` returns readable events and the update notice
+state from one replay. `QuickLogStore` refreshes both even when catch-up
+adds only unsupported lines. The notice stays separate from delivery status.
 Today radial logs use `QuickLogStore.save` and the same verified commit as taps.
 Core computes ring geometry and checks timer start and stop times on the journal actor.
 Undo on an open radial start appends a removal correction.

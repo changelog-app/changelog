@@ -4,6 +4,49 @@ import Testing
 
 @MainActor
 struct BackupStoreTests {
+  @Test func refusalUsesAffectedHistoryAndKeepsNewerBackupFileDistinct() async throws {
+    let folder = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
+    defer { try? FileManager.default.removeItem(at: folder) }
+    let url = folder.appending(path: "events.jsonl")
+    let journal = Journal(url: url)
+    let root = CareEvent(kind: .diaper(.wet))
+    try await journal.append(root)
+    let line = try String(contentsOf: url, encoding: .utf8)
+      .replacingOccurrences(of: "wet", with: "future")
+    try Data(line.utf8).write(to: url)
+    let headline = "1 entry needs a newer version of Changelog. "
+    #expect(
+      await BackupRefusal.export(journal).notice().message
+        == headline
+        + "Update the app to export this backup. Your entries are still on this iPhone. No file was created."
+    )
+    #expect(
+      await BackupRefusal.restore(journal).notice().message
+        == headline + "Update the app to restore this backup. Your log hasn’t changed.")
+    #expect(
+      await BackupRefusal.huckleberry(journal).notice().message
+        == headline + "Update the app to import these entries. Your log hasn’t changed.")
+
+    let id = UUID()
+    let archive = folder.appending(path: "archive-\(id).jsonl")
+    let deletion = CareEvent(
+      kind: .correction(entryID: root.id, replacement: nil, observed: [root.id]))
+    let encoded = try JSONEncoder().encode(deletion)
+    try (Data(line.utf8) + encoded + Data([0x0A])).write(
+      to: archive, options: .completeFileProtectionUntilFirstUserAuthentication)
+    let refusal = BackupRefusal.archive(journal, id)
+    let ending = " Update the app to export this archive. The archive hasn’t changed."
+    #expect(
+      await refusal.notice().message
+        == "Part of a removed entry needs a newer version of Changelog." + ending)
+    try FileManager.default.removeItem(at: archive)
+    #expect(
+      await refusal.notice().message == "Some entries need a newer version of Changelog." + ending)
+    #expect(
+      BackupOperation.readFile.message(for: BackupError.unsupportedVersion)
+        == "This backup needs a newer version of Changelog.")
+  }
+
   @Test func csvPreviewChangesNothingUntilConfirmedAndThenPublishes() async throws {
     let folder = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
     defer { try? FileManager.default.removeItem(at: folder) }
