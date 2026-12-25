@@ -44,3 +44,27 @@ extension QuickLogScreenshotTests {
     }
   }
 }
+
+extension WidgetScreenshotTests {
+  @MainActor
+  func checkRowsAbsent(_ rows: [String], on springboard: XCUIApplication) throws {
+    let widget = try XCTUnwrap(
+      springboard.icons.matching(
+        NSPredicate(format: "identifier == %@ AND value == %@", "Changelog", "Widget")
+      ).allElementsBoundByIndex.first(where: \.isHittable), "No visible Changelog widget")
+    for row in rows {
+      let named = NSPredicate(format: "label CONTAINS[c] %@", row)
+      XCTAssertFalse(widget.descendants(matching: .any).matching(named).firstMatch.exists, row)
+      // The real feed's Live Activity outlives the switch (sync-design §10). Outside the widget,
+      // only the Dynamic Island above it may show that feed, by kind alone.
+      for other in springboard.descendants(matching: .any).matching(named).allElementsBoundByIndex
+      where !widget.frame.contains(other.frame) {
+        let label = other.label.trimmingCharacters(in: .whitespaces)
+        XCTAssertTrue(
+          row == "Nursing" && label == "Nursing" && !other.frame.isEmpty
+            && other.frame.maxY <= widget.frame.minY,
+          "\(row) outside the widget: '\(label)' at \(other.frame)")
+      }
+    }
+  }
+}
