@@ -1,5 +1,5 @@
 import Core
-import SwiftUI
+import Foundation
 
 extension QuickLogStore {
   func recordSyncSave(_ id: UUID, paired: UUID?, now: Date = .now) {
@@ -35,54 +35,6 @@ struct RowSync {
 
   func subtitle(after prefix: String = "", separator: String = " ") -> String {
     (prefix.isEmpty ? "" : prefix + separator) + "by \(author)."
-  }
-}
-
-struct JournalSyncNotice: View {
-  let store: QuickLogStore
-  let flow: CaregiverFlow?
-  @Environment(PracticeLiveSync.self) private var live
-  @Environment(\.pebblePalette) private var palette
-  @Binding var showCaregivers: Bool
-
-  var body: some View {
-    let status = flow?.displayStatus(live: live)
-    let failed = status?.reportState == .failed && status?.retry != nil
-    let journalFailed =
-      store.aggregateSyncStatus == .failed
-      || (store.syncEnabled && store.catchUpFailed)
-    Group {
-      if status?.showsOfflineIcon == true {
-        Button {
-          showCaregivers = true
-        } label: {
-          Label("Offline, newer entries may be missing", systemImage: "icloud.slash")
-            .labelStyle(.iconOnly)
-            .frame(minWidth: Pebble.Size.minTapTarget, minHeight: Pebble.Size.minTapTarget)
-            .contentShape(Rectangle())
-        }
-        .accessibilityIdentifier("offlineSync")
-      } else if failed || journalFailed {
-        Button {
-          Task {
-            if let flow, status?.retry != nil {
-              await flow.retrySharing(live: live)
-            } else {
-              await store.retrySync()
-            }
-          }
-        } label: {
-          Label("Couldn’t sync. Tap to retry.", systemImage: "exclamationmark.circle")
-            .fixedSize(horizontal: false, vertical: true)
-            .frame(minHeight: Pebble.Size.minTapTarget)
-        }
-        .accessibilityIdentifier("retrySync")
-      }
-    }
-    .buttonStyle(.plain)
-    .font(Pebble.TypeStyle.meta)
-    .foregroundStyle(palette.textSecondary)
-    .padding(.horizontal, Pebble.Spacing.screenMargin)
   }
 }
 
