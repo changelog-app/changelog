@@ -295,11 +295,6 @@
 
     static func date(_ live: Date) -> Date { fixedDate ?? live }
 
-    static func minuteTick(_ live: Date) -> Date {
-      guard let fixedDate else { return live }
-      return Calendar.current.dateInterval(of: .minute, for: fixedDate)?.start ?? fixedDate
-    }
-
     static func shortcutReply() async -> String? {
       guard let directory, let journal, let shortcut = defaults.string(forKey: "qaShortcut")
       else { return nil }
