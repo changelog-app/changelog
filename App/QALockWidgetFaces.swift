@@ -10,7 +10,9 @@
     private let composition = UserDefaults.standard.string(forKey: "qaLockComposition")
     private var longClock: Date { now + (7 * 60 + 48) * 60 }  // 00:03 after the 16:15 fixture.
     private var idle: CareWidgetContent { .ready(SyntheticWidget.idle.snapshot(now: now)) }
-    private var ink: Color { light ? Color(red: 0.19, green: 0.11, blue: 0.16) : .white }
+    private var ink: Color {
+      light ? Color(red: 53.0 / 255, green: 30.0 / 255, blue: 42.0 / 255) : .white
+    }
     private var well: Color { .white.opacity(light ? 0.24 : 0.10) }
 
     var body: some View {
@@ -18,7 +20,7 @@
         switch composition {
         case "gallery": frame("gallery") { gallery }
         case "placed": frame("placed") { placed }
-        default: frame("rows") { rows.padding(.top, 60) }
+        default: frame("rows") { rows.padding(.top, 30) }
         }
       }
       .foregroundStyle(ink)
@@ -111,6 +113,7 @@
 
     private var rows: some View {
       VStack(spacing: 12) {
+        Text("Aligned rows").font(.system(size: 26, weight: .bold))
         HStack(spacing: 24) {
           careTimes
           estimate(id: "rows-paired", content: idle)
@@ -122,22 +125,41 @@
           rowsColumn("XXL", suffix: "-xxl")
             .dynamicTypeSize(.xxLarge)
         }
+        Text("xxLarge · Bold Text · 140 and 172 pt").font(.system(size: 15, weight: .semibold))
+        HStack(spacing: 24) {
+          stressColumn(width: 140)
+          stressColumn(width: 172)
+        }
+        .dynamicTypeSize(.xxLarge)
+        .environment(\.legibilityWeight, .bold)
       }
       .padding(8)
     }
 
-    private func rowsColumn(_ title: String, suffix: String) -> some View {
-      VStack(spacing: 8) {
-        Text(title).font(.system(size: 13, weight: .semibold))
-        estimate(id: "ahead" + suffix, content: idle)
-        estimate(id: "far" + suffix, content: feed(10, interval: 180))
+    private func stressColumn(width: CGFloat) -> some View {
+      VStack(spacing: 4) {
         estimate(
-          id: "old" + suffix, content: feed(860, at: longClock, interval: 915), at: longClock)
-        estimate(id: "none" + suffix, content: feed(125))
-        estimate(id: "running" + suffix, content: running)
-        estimate(id: "first-use" + suffix, content: .empty)
-        estimate(id: "practice" + suffix, content: feed(45, practice: true))
-        estimate(id: "unavailable" + suffix, content: .unavailable)
+          id: "stress-12-\(width)", content: feed(860, at: longClock, interval: 915),
+          at: longClock, width: width, height: 58)
+        estimate(
+          id: "stress-24-\(width)", content: idle, width: width, height: 58,
+          clockFormat: .dateTime.locale(Locale(identifier: "en_GB")).hour().minute())
+      }
+    }
+
+    private func rowsColumn(_ title: String, suffix: String) -> some View {
+      VStack(spacing: 4) {
+        Text(title).font(.system(size: 13, weight: .semibold))
+        estimate(id: "ahead" + suffix, content: idle, height: 58)
+        estimate(id: "far" + suffix, content: feed(10, interval: 180), height: 58)
+        estimate(
+          id: "old" + suffix, content: feed(860, at: longClock, interval: 915), at: longClock,
+          height: 58)
+        estimate(id: "none" + suffix, content: feed(125), height: 58)
+        estimate(id: "running" + suffix, content: running, height: 58)
+        estimate(id: "first-use" + suffix, content: .empty, height: 58)
+        estimate(id: "practice" + suffix, content: feed(45, practice: true), height: 58)
+        estimate(id: "unavailable" + suffix, content: .unavailable, height: 58)
       }
     }
 
@@ -162,12 +184,16 @@
     }
 
     private func estimate(
-      id: String, content: CareWidgetContent, at clock: Date? = nil
+      id: String, content: CareWidgetContent, at clock: Date? = nil,
+      width: CGFloat = 147, height: CGFloat = 72,
+      clockFormat: Date.FormatStyle = .dateTime.hour().minute()
     ) -> some View {
-      NextFeedAccessoryFace(content: content, now: clock ?? now)
-        .frame(width: 147, height: 72)
-        .accessibilityElement(children: .contain)
-        .accessibilityIdentifier("widget-lock-estimate-\(id)")
+      NextFeedAccessoryFace(
+        content: content, now: clock ?? now, clockFormat: clockFormat, previewInk: ink
+      )
+      .frame(width: width, height: height)
+      .accessibilityElement(children: .contain)
+      .accessibilityIdentifier("widget-lock-estimate-\(id)")
     }
 
     private func tile<Face: View>(_ title: String, @ViewBuilder face: () -> Face) -> some View {

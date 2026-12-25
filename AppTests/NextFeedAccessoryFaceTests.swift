@@ -105,6 +105,8 @@ extension NextFeedAccessoryFaceTests {
     let is12Hour = locale == "en_US"
     let states: [(String, CareWidgetContent)] = [
       ("idle", snapshot([bottle(ago: 125 * 60)], interval: 165)),
+      ("past", snapshot([bottle(ago: 190 * 60)], interval: 165)),
+      ("future feed", snapshot([bottle(ago: -120)])),
       ("running", snapshot([nursing], interval: 180)),
       ("no estimate", snapshot([bottle(ago: 125 * 60)])),
       ("just now", snapshot([bottle(ago: 59)])),
@@ -112,6 +114,7 @@ extension NextFeedAccessoryFaceTests {
       ("practice with history", snapshot([bottle(ago: 45 * 60)], practice: true)),
       ("practice only", .emptyDemo),
       ("unavailable", .unavailable),
+      ("practice unavailable", .practiceUnavailable),
     ]
     let faces =
       states.map { name, content in
@@ -141,6 +144,18 @@ extension NextFeedAccessoryFaceTests {
       for (state, face) in faces {
         try checkSizes(face, width: width, height: height, context: "\(state), \(locale)")
       }
+    }
+  }
+
+  @Test(arguments: ["en_US", "en_GB"])
+  func rowsFitMeasuredPhoneExtremes(locale: String) throws {
+    let sizes = WidgetSizes.phones.dropFirst().map(\.rectangular.content)
+      .sorted { $0[0] < $1[0] }
+    let content = snapshot([bottle(ago: 860 * 60)], interval: 915)
+    let face = NextFeedAccessoryFace(
+      content: content, now: now, clockFormat: clock(locale), marksTextParts: true)
+    for size in [try #require(sizes.first), try #require(sizes.last)] {
+      try checkSizes(face, width: Int(size[0]), height: Int(size[1]), context: locale)
     }
   }
 
@@ -197,33 +212,17 @@ extension NextFeedAccessoryFaceTests {
     try #require(
       image.width == width * scale + 2 * inset && image.height == height * scale + 2 * inset)
     let pixels = try bitmap(image)
-    var bounds = Array(repeating: [Int: ClosedRange<Int>](), count: rows.count)
-    var fits = true
-    for scanline in 0..<image.height {
-      for column in 0..<image.width {
-        let offset = (scanline * image.width + column) * 4
-        guard pixels[offset + 3] > 32 else { continue }
-        let inkX = column - inset
-        let inkY = scanline - inset
-        fits = fits && inkX >= 0 && inkX < width * scale && inkY >= 0 && inkY < height * scale
-        if rows.count == 2 { fits = fits && abs(inkY - height) >= 2 * scale }
-        let row = rows.count == 2 && inkY >= height ? 1 : 0
-        let channels =
-          (pixels[offset] > 32 ? 1 : 0) | (pixels[offset + 1] > 32 ? 2 : 0)
-          | (pixels[offset + 2] > 32 ? 4 : 0)
-        let part = channels == 7 ? 0 : channels
-        let range = bounds[row][part] ?? inkX...inkX
-        bounds[row][part] = min(range.lowerBound, inkX)...max(range.upperBound, inkX)
-      }
-    }
-    #expect(fits, "Ink outside a row: \(context)")
+    let measurement = inkBounds(
+      pixels, stride: image.width, width: width, height: height, rowCount: rows.count)
+    let bounds = measurement.rows
+    #expect(measurement.fits, "Ink outside a row: \(context)")
     for row in rows.indices {
       let parts = partCount(rows[row].value)
       #expect(bounds[row].keys.sorted() == Array(0...parts), "\(context), row \(row)")
       for part in 1...parts {
         let left = try #require(bounds[row][part - 1], "\(context), row \(row)")
         let right = try #require(bounds[row][part], "\(context), row \(row)")
-        let gap = right.lowerBound - left.upperBound - 1
+        let gap = Self.gap(left, right)
         #expect(
           gap >= (part == 1 ? 8 * scale : 1), "\(context), row \(row), part \(part), gap \(gap)")
         if part == 1 {
@@ -233,6 +232,37 @@ extension NextFeedAccessoryFaceTests {
       }
     }
     return pixels
+  }
+
+  private static func gap(_ left: ClosedRange<Int>, _ right: ClosedRange<Int>) -> Int {
+    right.lowerBound - left.upperBound - 1
+  }
+
+  private func inkBounds(
+    _ pixels: [UInt8], stride: Int, width: Int, height: Int, rowCount: Int
+  ) -> (rows: [[Int: ClosedRange<Int>]], fits: Bool) {
+    let scale = 2
+    let inset = 8 * scale
+    var bounds = Array(repeating: [Int: ClosedRange<Int>](), count: rowCount)
+    var fits = true
+    for scanline in 0..<(pixels.count / (4 * stride)) {
+      for column in 0..<stride {
+        let offset = (scanline * stride + column) * 4
+        guard pixels[offset + 3] > 32 else { continue }
+        let inkX = column - inset
+        let inkY = scanline - inset
+        fits = fits && inkX >= 0 && inkX < width * scale && inkY >= 0 && inkY < height * scale
+        if rowCount == 2 { fits = fits && abs(inkY - height) >= 2 * scale }
+        let row = rowCount == 2 && inkY >= height ? 1 : 0
+        let channels =
+          (pixels[offset] > 32 ? 1 : 0) | (pixels[offset + 1] > 32 ? 2 : 0)
+          | (pixels[offset + 2] > 32 ? 4 : 0)
+        let part = channels == 7 ? 0 : channels
+        let range = bounds[row][part] ?? inkX...inkX
+        bounds[row][part] = min(range.lowerBound, inkX)...max(range.upperBound, inkX)
+      }
+    }
+    return (bounds, fits)
   }
 
   private func partCount(_ value: NextFeedAccessoryFace.Value) -> Int {
@@ -255,6 +285,32 @@ extension NextFeedAccessoryFaceTests {
       .sizeThatFits(in: CGSize(width: 147, height: 72)).width
     let gap = 147.0 / 2 - labelWidth
     #expect(gap < 0, "Shipping label-to-value gap: \(gap) pt")
+  }
+
+  @Test func rasterCheckRejectsShippingMidpoint() throws {
+    // #602's preferred row at XXL: the fixed-size label can leave its half without affecting layout.
+    let row = HStack(spacing: 0) {
+      HStack(spacing: 5) {
+        CareGlyph(name: "glyph-nurse", size: 14).frame(width: 16, height: 16)
+        Text("Last feed").font(.system(size: 14, weight: .semibold, design: .rounded))
+          .foregroundStyle(Color(.sRGB, red: 1, green: 0, blue: 0)).fixedSize()
+      }
+      .frame(width: 147.0 / 2, alignment: .leading)
+      Text("2").font(.system(size: 16, weight: .bold, design: .rounded))
+        .monospacedDigit().foregroundStyle(Color(.sRGB, red: 0, green: 1, blue: 0)).fixedSize()
+    }
+    .foregroundStyle(.white)
+    .fixedSize(horizontal: true, vertical: false)
+    .frame(width: 147, height: 72, alignment: .leading)
+    .padding(8)
+    let renderer = ImageRenderer(content: row)
+    renderer.scale = 2
+    let image = try #require(renderer.cgImage)
+    let bounds = try inkBounds(
+      bitmap(image), stride: image.width, width: 147, height: 72, rowCount: 1)
+    let label = try #require(bounds.rows.first?[1])
+    let digits = try #require(bounds.rows.first?[2])
+    #expect(Self.gap(label, digits) <= 0)
   }
 
   @Test func pushIncludesOnlyRemainingCareKinds() {

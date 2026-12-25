@@ -35,13 +35,17 @@
     "Packages/Core/Sources/Core/PhoneEraseMessage.swift",
     "Packages/Core/Sources/Core/PhoneRemoval.swift",
     "QuickLogUITests/AccountScreens.swift",
-    "QuickLogUITests/SettingsScreens.swift"
+    "QuickLogUITests/SettingsScreens.swift",
+    "QuickLogUITests/SettingsShortcutEvidence.swift"
   ],
   "light": [
     "settings-gear",
     "settings-light",
     "settings-customize-light",
     "settings-time-shortcuts-light",
+    "settings-custom-time-light",
+    "settings-bottle-shortcuts-ml-light",
+    "settings-bottle-shortcuts-floz-light",
     "settings-about-light",
     "settings-erase-light",
     "settings-erase-ax5",
@@ -54,6 +58,9 @@
     "settings-dark",
     "settings-customize-dark",
     "settings-time-shortcuts-dark",
+    "settings-custom-time-dark",
+    "settings-bottle-shortcuts-ml-dark",
+    "settings-bottle-shortcuts-floz-dark",
     "settings-about-dark",
     "settings-erase-dark"
   ]

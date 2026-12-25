@@ -183,6 +183,14 @@ extension QuickLogScreenshotTests {
     try captureAutomatic(palette, state: "learned", time: "5:11 PM")
     try captureEstimateDetails(palette)
     try captureEraseWarning(palette)
+    let ounces = try launchOnFreshSimulator(
+      palette,
+      arguments: [
+        "-qaJournal", UUID().uuidString, "-qaCustomizeSuite", UUID().uuidString,
+        "-AppleLocale", "en_US", "-bottleVolumeUnit", "fluidOunces",
+      ])
+    tapWhenEnabled(ounces.buttons["settings"])
+    add(try captureBottleShortcuts(ounces, palette, unit: "fl oz", stem: "floz"))
   }
 
   @MainActor
@@ -255,6 +263,7 @@ extension QuickLogScreenshotTests {
     let mode = palette.rawValue
     let overview = try capture(
       app, scroll: settings, named: "settings-customize-\(mode)", palette: palette)
+    let amounts = try captureBottleShortcuts(app, palette, unit: "mL", stem: "ml")
     tapWhenEnabled(shortcuts)
     let page = app.navigationBars["Time shortcuts"]
     XCTAssertTrue(page.waitForExistence(timeout: Self.busyTimeout))
@@ -262,8 +271,16 @@ extension QuickLogScreenshotTests {
     let detail = try capture(
       app, scroll: app.scrollViews.firstMatch, named: "settings-time-shortcuts-\(mode)",
       palette: palette)
+    choose(app.buttons["Custom…"], from: element("timeShortcut1", in: app))
+    XCTAssertTrue(
+      app.navigationBars["Custom time shortcut"].waitForExistence(timeout: Self.busyTimeout))
+    let sheet = app.scrollViews.containing(.textField, identifier: "Minutes").firstMatch
+    XCTAssertEqual(sheet.textFields["Minutes"].value as? String, "5")
+    let custom = try capture(
+      app, scroll: sheet, named: "settings-custom-time-\(mode)", palette: palette)
+    tapWhenEnabled(app.navigationBars["Custom time shortcut"].buttons["Cancel"])
     tapWhenEnabled(page.buttons.firstMatch)
-    return [overview, detail]
+    return [overview, amounts, detail, custom]
   }
 
   @MainActor

@@ -24,6 +24,7 @@ struct NextFeedAccessoryFace: View {
   let content: CareWidgetContent
   let now: Date
   var clockFormat: Date.FormatStyle = .dateTime.hour().minute()
+  var previewInk: Color?
   // Tag ink by part for raster bounds tests without changing layout.
   var marksTextParts = false
   @Environment(\.dynamicTypeSize) private var typeSize
@@ -59,10 +60,16 @@ struct NextFeedAccessoryFace: View {
   }
 
   var body: some View {
-    let large = typeSize >= .xLarge
-    let largest = typeSize >= .xxLarge
-    ViewThatFits(in: .horizontal) {
-      rowStack(digits: largest ? 24 : (large ? 22 : 21), suffix: largest ? 15 : (large ? 14 : 13))
+    ViewThatFits {
+      if typeSize >= .xxLarge {
+        rowStack(digits: 24, suffix: 15)
+      }
+      if typeSize >= .xxLarge {
+        rowStack(digits: 23, suffix: 14)
+      }
+      if typeSize >= .xLarge {
+        rowStack(digits: 22, suffix: 14)
+      }
       rowStack(digits: 21, suffix: 13)
       rowStack(digits: 20, suffix: 12)
       rowStack(digits: 19, suffix: 12)
@@ -70,7 +77,7 @@ struct NextFeedAccessoryFace: View {
       rowStack(digits: 17, suffix: 10)
     }
     .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .leading)
-    .foregroundStyle(.primary)
+    .foregroundStyle(previewInk ?? .primary)
     .dynamicTypeSize(...DynamicTypeSize.xxLarge)
     .carePrivacy(.accessoryRectangular)
     .accessibilityElement(children: .ignore)
@@ -125,8 +132,8 @@ struct NextFeedAccessoryFace: View {
             .accessibilityHidden(true)
           valueView(row.value, digits: digits, suffix: suffix)
         }
-        .fixedSize(horizontal: true, vertical: false)
-        .frame(maxHeight: 32)
+        .fixedSize()
+        .frame(height: ceil(digits * 1.25))
       }
     }
   }
@@ -136,7 +143,7 @@ struct NextFeedAccessoryFace: View {
     case .feed:
       feedGlyph(size: 20)
     case .running:
-      Circle().fill(.primary).overlay {
+      Circle().fill(previewInk ?? .primary).overlay {
         feedGlyph(size: 12).blendMode(.destinationOut)
       }
       .compositingGroup()
@@ -144,7 +151,7 @@ struct NextFeedAccessoryFace: View {
     case .estimate:
       Circle()
         .strokeBorder(style: StrokeStyle(lineWidth: 1.67, dash: [2.83, 2.17]))
-        .foregroundStyle(.primary)
+        .foregroundStyle(previewInk ?? .primary)
         .frame(width: 16, height: 16)
     }
   }
@@ -195,7 +202,7 @@ struct NextFeedAccessoryFace: View {
       ? Color(
         .sRGB, red: Double(part & 1), green: Double((part >> 1) & 1),
         blue: Double((part >> 2) & 1))
-      : (weight == .bold ? Color.primary : .secondary)
+      : (weight == .bold ? previewInk ?? .primary : previewInk?.opacity(0.78) ?? .secondary)
     return Text(text)
       .font(.system(size: size, weight: effectiveWeight, design: .rounded))
       .foregroundStyle(ink)
