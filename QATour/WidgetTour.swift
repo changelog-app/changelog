@@ -23,16 +23,46 @@ extension ShippedFlowsTests {
       tour.note = "Check that Care times hides marks, times and totals under privacy redaction."
     }
 
-    tour.launch(mode, extra: quickLogFaceArguments(.added, mode: mode) + privacy)
+    tour.launch(mode, extra: quickLogFaceArguments(.idle, mode: mode) + privacy)
     tour.step("widget-redacted-quick-log", flow: "widget") {
-      for size in [HomeSize.small, .medium] {
-        let face = tour.element("widget-\(size.rawValue)")
-        try tour.require(face)
-        let labels = face.buttons.allElementsBoundByIndex.map(\.label)
-        try tour.check(labels == QuickLogFixture.two.buttons(for: size), "\(size): \(labels)")
-      }
-      tour.note = "Check hidden details keep only the chosen keys, in order."
+      try checkHiddenQuickLog(tour, mode: mode, privacy: privacy)
+      tour.note = "Check hidden details keep the same ordered keys and speech whatever runs."
     }
+  }
+
+  private struct KeySpeech: Equatable {
+    let label: String
+    let value: String?
+  }
+
+  @MainActor
+  private func hiddenKeys(_ tour: QATour) throws -> [[KeySpeech]] {
+    try [HomeSize.small, .medium].map { size in
+      let face = tour.element("widget-\(size.rawValue)")
+      try tour.require(face)
+      return face.buttons.allElementsBoundByIndex.map {
+        KeySpeech(label: $0.label, value: $0.value.map { String(describing: $0) })
+      }
+    }
+  }
+
+  @MainActor
+  private func checkHiddenQuickLog(_ tour: QATour, mode: String, privacy: [String]) throws {
+    let idle = try hiddenKeys(tour)
+    let small = ["Log bottle", "Log wet diaper", "Log dirty diaper", "Nursing"]
+    try tour.check(idle.map { $0.map(\.label) } == [small, small + ["Pump"]], "\(idle)")
+    for fixture: QuickLogFixture in [.running, .both] {
+      tour.launch(mode, extra: quickLogFaceArguments(fixture, mode: mode) + privacy)
+      let running = try hiddenKeys(tour)
+      try tour.check(running == idle, "\(fixture): \(running)")
+    }
+    tour.launch(mode, extra: quickLogFaceArguments(.two, mode: mode) + privacy)
+    let chosen = try hiddenKeys(tour)
+    let expected = QuickLogFixture.two.buttons(for: .small)
+    try tour.check(chosen.map { $0.map(\.label) } == [expected, expected], "\(chosen)")
+    tour.launch(mode, extra: quickLogFaceArguments(.added, mode: mode) + privacy)
+    let omitted = try hiddenKeys(tour)
+    try tour.check(omitted == chosen, "Unselected nursing timer: \(omitted)")
   }
 
   @MainActor

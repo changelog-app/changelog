@@ -37,8 +37,13 @@ Small uses two columns, 8 pt gaps, radius 18, glyph above caption. Two buttons f
 Show elapsed minutes below Stop. Medium gives the buttons the full face inside the widget margins,
 with 8 pt gaps and 20 pt corners. Use one row for one or two choices, 2+1 for three,
 2+2 for four, 3+2 for five. Keep order across rows. Idle keys put the 20 pt glyph above
-the title. Stop keys put the glyph beside “Stop” and elapsed time below. No day line or
+the title; use a 14 pt glyph and caption when height is tight. Stop keys put the glyph beside
+“Stop” and elapsed time below. No day line or
 last-feed row. Demo, Practice and Unavailable keep a label above the keys.
+
+Small before/after #687 (source comparison): same slot and Stop ordering, mode row and
+3 pt clearance, 8 pt key gaps, 62 pt ideal tile height, glyphs, and elapsed label stack.
+Synthetic Small captures check the same idle, running, and selected-slot fixtures.
 
 ## C. What does a tap save?
 

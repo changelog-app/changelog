@@ -5,6 +5,8 @@ import WidgetKit
 
 struct QuickLogFace: View {
   private typealias Style = Pebble.QuickLogWidget
+  static let labelMinimumScale: CGFloat = 0.65
+  static let compactIdleGlyph: CGFloat = 14
   private let gap = Pebble.Widget.buttonGap
   let content: CareWidgetContent
   let now: Date
@@ -31,11 +33,7 @@ struct QuickLogFace: View {
       hidden: hidden)
     VStack(alignment: .leading, spacing: small ? 0 : gap) {
       if opensApp {
-        HStack(spacing: gap) {
-          if content.practice { practice }
-          if content.unavailable { Text("Unavailable").font(.caption) }
-        }
-        .padding(.bottom, small ? Pebble.Widget.tight : 0)
+        modeLabel.padding(.bottom, small ? Pebble.Widget.tight : 0)
       }
       ForEach(Array(rows.enumerated()), id: \.offset) { index, row in
         HStack(spacing: gap) {
@@ -51,7 +49,14 @@ struct QuickLogFace: View {
     .foregroundStyle(palette.textPrimary)
     .dynamicTypeSize(...Pebble.Widget.dynamicTypeCap)
     .lineLimit(1)
-    .minimumScaleFactor(0.65)
+    .minimumScaleFactor(Self.labelMinimumScale)
+  }
+
+  var modeLabel: some View {
+    HStack(spacing: gap) {
+      if content.practice { practice }
+      if content.unavailable { Text("Unavailable").font(.caption) }
+    }
   }
 
   private var practice: some View {
@@ -182,19 +187,13 @@ extension QuickLogFace {
         .font(.caption.weight(.semibold))
         .frame(idealHeight: Style.smallTile, maxHeight: .infinity)
       } else if let start {
-        VStack(spacing: 0) {
-          HStack(spacing: Pebble.Widget.tight) {
-            image
-            Text("Stop")
-          }
-          Text(MinuteText.elapsed(start, now: now))
-        }
-        .font(.caption.weight(.semibold))
-        .frame(maxHeight: .infinity)
+        Self.mediumStopLabel(MinuteText.elapsed(start, now: now), glyph: image)
+          .frame(maxHeight: .infinity)
       } else {
         ViewThatFits(in: .vertical) {
-          mediumIdleLabel(title, glyph: image, font: .subheadline)
-          mediumIdleLabel(title, glyph: idleGlyph(glyph, size: 14), font: .caption)
+          Self.mediumIdleLabel(title, glyph: image, compact: false)
+          Self.mediumIdleLabel(
+            title, glyph: idleGlyph(glyph, size: Self.compactIdleGlyph), compact: true)
         }
         .frame(maxHeight: .infinity)
       }
@@ -206,12 +205,23 @@ extension QuickLogFace {
     .contentShape(Rectangle())
   }
 
-  private func mediumIdleLabel(_ title: String, glyph: some View, font: Font) -> some View {
+  static func mediumIdleLabel(_ title: String, glyph: some View, compact: Bool) -> some View {
     VStack(spacing: Pebble.Widget.tight) {
       glyph
       Text(title)
     }
-    .font(font.weight(.semibold))
+    .font((compact ? Font.caption : .subheadline).weight(.semibold))
+  }
+
+  static func mediumStopLabel(_ elapsed: String, glyph: some View) -> some View {
+    VStack(spacing: 0) {
+      HStack(spacing: Pebble.Widget.tight) {
+        glyph
+        Text("Stop")
+      }
+      Text(elapsed)
+    }
+    .font(.caption.weight(.semibold))
   }
 
   private func idleGlyph(_ name: String, size: CGFloat) -> some View {
