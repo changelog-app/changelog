@@ -74,7 +74,10 @@ enum FeedTimers {
     if !allowed { pending.withLock { $0.removeAll() } }
     for timer in oldestObservedFirst() {
       let id = timer.attributes.sessionID
-      guard system.visibility.update({ $0.dismiss(id, enabled: allowed) }) else { continue }
+      // The list belongs to the real journal. A practice card has nothing to remember there.
+      let real = id.lowercased() == timer.attributes.byID.lowercased()
+      let dismiss = real ? system.visibility.update { $0.dismiss(id, enabled: allowed) } : !allowed
+      guard dismiss else { continue }
       await timer.dismiss()
       try? FeedTimerKindCache.remove(for: id, in: system.kindDirectory)
     }
@@ -89,10 +92,13 @@ enum FeedTimers {
       let projection = FeedTimerPlan.Projection(events, realAuthor: realAuthor)
       let allowed = enabled && system.enabled()
       if !allowed { await dismissHidden(enabled: false) }
-      let skipped = system.visibility.update {
-        $0.reconcile(projection, enabled: allowed, moved: merged ? localStart : nil)
-        return $0.skipped
-      }
+      let skipped: Set<UUID> =
+        practiceAuthor != nil
+        ? []
+        : system.visibility.update {
+          $0.reconcile(projection, enabled: allowed, moved: merged ? localStart : nil)
+          return $0.skipped
+        }
       try? FeedTimerKindCache.removeClosed(projection.closed, in: system.kindDirectory)
       guard allowed else { return }
       let timers = oldestObservedFirst()
