@@ -1,0 +1,28 @@
+{
+  "round": 1,
+  "changes": "Simulator content-fill probe unproven. All three keep simulated iOS shading and rim on real Home Screen crops. Each board compares indigo and sunrise wallpapers, left to right. Rows: Care times large, medium, small; Quick log small, medium. Light idle and nursing first, then dark. New direction: owner pick.",
+  "variants": [
+    {
+      "title": "Ink · Near-black face, outline keys, solid Stop",
+      "images": ["ink-idle-light.png", "ink-running-light.png", "ink-idle-dark.png", "ink-running-dark.png"]
+    },
+    {
+      "title": "Clay · Warm face, filled keys with fine edges",
+      "images": ["clay-idle-light.png", "clay-running-light.png", "clay-idle-dark.png", "clay-running-dark.png"]
+    },
+    {
+      "title": "Plum · Violet face, reverse-contrast keys",
+      "images": ["plum-idle-light.png", "plum-running-light.png", "plum-idle-dark.png", "plum-running-dark.png"]
+    }
+  ],
+  "baseline": {
+    "run": 51699800263,
+    "sha": "a0e946985d0095a30e1d232f1d6198797a36b9af",
+    "created_at": "2026-12-25T01:12:28Z",
+    "images": 324
+  },
+  "recommend": {
+    "variant": 1,
+    "why": "Ink keeps the cream light face. Outlines separate every key without a second surface, leaving Stop as the only solid action. The near-black face gives the amber marks room even at the brighter top."
+  }
+}
