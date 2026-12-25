@@ -22,7 +22,7 @@ ASK = "needs:decision"
 # Filing to merge, highest priority first: a moment counts once, for the first segment active then. Actual work
 # (Copilot, Mac queue, CI) shows before the waits around it; upload to TestFlight is reported apart.
 SEGMENTS = ("Merge queue", "Owner wait", "Design", "Copilot coding", "Mac wait", "CI running", "Gate wait",
-            "Fix rounds", "Seat wait", "Planning", "Other")
+            "Fix rounds", "Blocked", "On hold", "Seat wait", "Planning", "Other")
 # Code: (label, group). Recovery = hands on the machine; decisions = answers to factory asks; other = not proof of
 # a manual fix (comments, unclear assignments, factory work built off-factory).
 INTERVENTIONS = {"c": ("Reruns and dispatches", "recovery"), "b": ("Steering Copilot", "recovery"),
@@ -35,8 +35,12 @@ CLASSES = {"recovery": "Confirmed recovery", "unknown": "Unknown", "owner": "Own
            "delivery": "Off-factory delivery", "automation": "Automation side effects"}
 # Holds the factory sets; a person removing one is a manual unstick. Holds a person sets are owner input.
 BOT_HOLDS = {"factory:stalled", "factory:parked", "factory:blocked", "factory:plan-failed", "factory:unblocker"}
+# The factory starts and builds nothing under these (`assignment.STOP`; a shelved idea is closed).
+IDEA_HOLDS = ("factory:halt", "factory:parked", "factory:rejected", "factory:blocked", "blocked")
 OWNER_LABELS = {"factory:halt", "factory:blocked", "shelved", "design:approved", "decision:made"}
 TEST = "needs:test"
+# Starting a deploy by hand is planned work, unless the deploy before it failed.
+DEPLOY, DEPLOY_CAP = "supabase-deploy.yml", timedelta(minutes=15)  # The job's own time limit.
 RECOVERED = {"failure", "cancelled", "timed_out", "startup_failure"}
 OPS = {"labeled", "unlabeled", "closed", "reopened", "added_to_merge_queue", "removed_from_merge_queue", "merged",
        "ready_for_review", "convert_to_draft", "head_ref_force_pushed"}
@@ -76,6 +80,18 @@ def spans(events, on, off, now, **match):
     return out
 
 
+def without(a, b, cuts):
+    """The parts of [a, b) outside every span in `cuts`."""
+    out = []
+    for c, d in merged_spans(cuts):
+        if c >= b:
+            break
+        if c > a:
+            out.append((a, c))
+        a = max(a, d)
+    return out + ([(a, b)] if a < b else [])
+
+
 def canary(item):
     return bool(item.get("idea")) and bool(CANARY.search(item["title"]))
 
@@ -107,7 +123,8 @@ class Flow:
         for n, item in self.items.items():
             if not item["pr"]:
                 continue
-            for target in item.get("fixes", []):
+            # A PR that delivers an idea in parts says `Part of #N`; the idea closes later, after a check.
+            for target in dict.fromkeys(item.get("fixes", []) + item.get("part", [])):
                 if target in tasks:
                     self.design_prs[tasks[target]].add(n)
                 elif self.items.get(target, {}).get("idea"):
@@ -261,6 +278,17 @@ class Flow:
             "closed": ts(item["closed"]),
         }
 
+    def blocked(self, n):
+        """[(start, end)] the idea had a `blocked by` link to an open issue. A reopened blocker blocks again."""
+        events, out = self.events.get(n, []), []
+        for other in {e["blocker"] for e in events if e["e"] == "blocked_by_added"} - {None}:
+            closed = spans(self.events.get(other, []), "closed", {"reopened"}, self.now)
+            if self.items.get(other, {}).get("closed"):
+                closed.append((ts(self.items[other]["closed"]), self.now))
+            for a, b in spans(events, "blocked_by_added", {"blocked_by_removed"}, self.now, blocker=other):
+                out += without(a, b, closed)
+        return out
+
     def segments(self, n):
         """[(start, end, segment)] for an idea from filing to merge (or close, or now), merged where adjacent."""
         rec = self.record(n)
@@ -276,6 +304,8 @@ class Flow:
         build = rec["build_started"] or rec["pr_opened"]
         if rec["planned"]:
             windows["Seat wait"].append((rec["planned"], build or self.now))
+        windows["Blocked"] += [(a, min(b, build or b)) for a, b in self.blocked(n)]
+        windows["On hold"] += [(a, min(b, build or b)) for a, b, _ in label_spans(events, IDEA_HOLDS, self.now)]
         windows["Planning"].append((rec["filed"], rec["planned"] or build or self.now))
         for p in prs:
             pe = self.events.get(p, [])
@@ -547,7 +577,8 @@ class Incidents:
     def held(self, n, when):
         """A bot hold was on the item (or its open PRs) at `when`, or its last concluded PR round was red."""
         f = self.f
-        prs = [n] if f.items[n]["pr"] else sorted(f.prs_of[n])
+        # Closing links only: incidents don't follow `Part of` PRs.
+        prs = [n] if f.items[n]["pr"] else sorted(p for p in f.prs_of[n] if n in f.items[p].get("fixes", []))
         for m in [n] + prs:
             if any(a <= when < b for a, b, _ in label_spans(self.snap["events"].get(m, []), BOT_HOLDS, self.now)):
                 return True
@@ -577,7 +608,7 @@ class Incidents:
         if code == "c":
             if "prev" in r:
                 return "recovery" if r["prev"] in RECOVERED else "unknown"
-            return "recovery"
+            return "delivery" if r.get("workflow") == DEPLOY and not self.failed_deploy(r) else "recovery"
         if code == "e":
             return "recovery" if self.outage_fix(n) else "delivery"
         if code == "d":
@@ -594,6 +625,18 @@ class Incidents:
                     return "recovery" if self.outage_fix(n) else "delivery"
                 return "recovery" if self.held(n, r["at"]) else "unknown"
         return "unknown"
+
+    def failed_deploy(self, r):
+        """The newest deploy attempt that had ended when this manual start happened failed."""
+        ended = []
+        for run in self.snap["runs"].values():
+            if run["path"].endswith("/" + DEPLOY) and run["id"] != r["run"]:
+                tries = attempts_of(self.snap, run)
+                # An attempt that was run again has no end time of its own.
+                ends = [min(a + DEPLOY_CAP, b) for (_, a, _), (_, b, _) in zip(tries, tries[1:])] + [ts(run["updated"])]
+                ended += [(start, conclusion) for (_, start, conclusion), end in zip(tries, ends)
+                          if conclusion and end <= r["at"]]
+        return bool(ended) and max(ended)[1] in RECOVERED
 
     def key(self, r):
         n = r["n"] if r["n"] is not None else self.run_pr.get(r.get("run"))
