@@ -661,6 +661,9 @@ the `factory:ci-infra` issue; flake still red → normal round. Shared (coordina
 idea (`factory:unblocker`) tracks → held, no re-run (same merge commit), one PR note; once that idea closes as
 completed, admission updates the branch once (`update-branch`, expected head) so CI tests the fixed `main`.
 
+`stop` judges finished CI runs, repair sees single jobs: while the head's run is open, repair asks only for a red
+ci-core and never parks (#684, #679 2026-12-25: parked before `stop` could diagnose or class the failure).
+
 Repair: second red CI round → `stop` dispatches gh-aw `factory-diagnose`
 (build critic model, no tools, threat detection; collect sends
 failed-job log errors, annotations, files they name first (runner path stripped,
