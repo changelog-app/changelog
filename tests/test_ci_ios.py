@@ -483,7 +483,7 @@ class QuickLogScreenshotExportTests(unittest.TestCase):
     shots += lock_compositions + small_hero_sizes + care_times_boards
     shots += [f"widget-quick-log-{size}-{state}-{mode}" for size in ("small", "medium")
               for state in ("idle", "running", "both", "two", "four") for mode in ("light", "dark")]
-    shots += [f"widget-quick-log-{kind}-{mode}" for kind in ("edit", "board")
+    shots += [f"widget-quick-log-{kind}-{mode}" for kind in ("edit", "board", "medium-both-xxl-bold")
               for mode in ("light", "dark")]
     shots += [f"{screen}-{mode}-practice" for screen in ("quick-log", "timeline")
               for mode in ("light", "dark", "ax")]

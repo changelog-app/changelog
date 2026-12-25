@@ -220,8 +220,8 @@ public struct WidgetSnapshot: Codable, Equatable, Sendable {
   /// False after a push, until the app has the entries behind the new times.
   public var countsAreCurrent: Bool { today != nil }
 
-  public func visibleMarks(now: Date, quickLog: Bool = false) -> [Mark] {
-    let window = DayLineWindow(now: now, quickLog: quickLog).start...now
+  public func visibleMarks(now: Date) -> [Mark] {
+    let window = DayLineWindow(now: now).start...now
     if let marks { return marks.filter { window.contains($0.date) } }
     return (recent ?? []).reversed().compactMap { row in
       guard window.contains(row.date),
@@ -231,9 +231,9 @@ public struct WidgetSnapshot: Codable, Equatable, Sendable {
     }
   }
 
-  public func visibleEstimate(now: Date, quickLog: Bool = false) -> Date? {
+  public func visibleEstimate(now: Date) -> Date? {
     guard let nextFeedAround else { return nil }
-    let window = DayLineWindow(now: now, quickLog: quickLog)
+    let window = DayLineWindow(now: now)
     return window.showsEstimate(nextFeedAround, running: runningFeedStart) ? nextFeedAround : nil
   }
 

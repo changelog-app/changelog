@@ -81,12 +81,12 @@ extension XCTestCase {
   }
 
   enum QuickLogFixture: String, CaseIterable {
-    case idle, running, both, practice, unavailable
-    case two, four
+    case idle, running, both, practice, demo, unavailable
+    case two, added, four
 
     var slots: String? {
       switch self {
-      case .two: "wet,off,bottle,off,off"
+      case .two, .added: "wet,off,bottle,off,off"
       case .four: "pump,dirty,nursing,bottle,off"
       default: nil
       }
@@ -98,11 +98,14 @@ extension XCTestCase {
     }
 
     func buttons(for size: HomeSize) -> [String] {
-      if self == .two { return ["Log wet diaper", "Log bottle"] }
+      if self == .two || self == .added {
+        let chosen = ["Log wet diaper", "Log bottle"]
+        return self == .added ? chosen + ["Stop nursing, 12 minutes"] : chosen
+      }
       if self == .four {
         return ["Start pumping", "Log dirty diaper", "Start nursing", "Log bottle"]
       }
-      if self == .practice || self == .unavailable {
+      if self == .practice || self == .demo || self == .unavailable {
         var titles = ["Nursing", "Bottle", "Wet", "Dirty"]
         if size == .medium { titles.append("Pump") }
         return titles.map { "Open Changelog, \($0)" }.sorted()
@@ -122,7 +125,7 @@ extension XCTestCase {
   }
 
   func quickLogFaceArguments(_ fixture: QuickLogFixture, mode: String) -> [String] {
-    let state = fixture.slots == nil ? fixture.rawValue : QuickLogFixture.idle.rawValue
+    let state = fixture == .added ? "running" : fixture.slots == nil ? fixture.rawValue : "idle"
     return widgetFaceArguments(state, mode: mode) + ["-qaQuickLogWidget", "YES"]
       + (fixture.slots.map { ["-qaQuickLogSlots", $0] } ?? [])
   }

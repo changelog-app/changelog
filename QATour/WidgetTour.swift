@@ -23,17 +23,15 @@ extension ShippedFlowsTests {
       tour.note = "Check that Care times hides marks, times and totals under privacy redaction."
     }
 
-    tour.launch(mode, extra: quickLogFaceArguments(.both, mode: mode) + privacy)
+    tour.launch(mode, extra: quickLogFaceArguments(.added, mode: mode) + privacy)
     tour.step("widget-redacted-quick-log", flow: "widget") {
       for size in [HomeSize.small, .medium] {
         let face = tour.element("widget-\(size.rawValue)")
         try tour.require(face)
         let labels = face.buttons.allElementsBoundByIndex.map(\.label)
-        try tour.check(!labels.contains { $0.contains("minutes") }, "Elapsed time must be hidden")
-        try tour.check(!labels.contains { $0.contains("Stop") }, "Running timers must stay hidden")
+        try tour.check(labels == QuickLogFixture.two.buttons(for: size), "\(size): \(labels)")
       }
-      try tour.check(!tour.element("widgetDayLine").exists, "Day line speech must be hidden")
-      tour.note = "Check that Small and Medium hide elapsed times and care marks."
+      tour.note = "Check hidden details keep only the chosen keys, in order."
     }
   }
 
@@ -79,12 +77,19 @@ extension ShippedFlowsTests {
           let labels = fixture.observedButtons(in: face)
           try tour.check(labels == fixture.buttons(for: size), "\(size) buttons: \(labels)")
           if fixture == .practice { try tour.require(face.staticTexts["Practice"]) }
+          if fixture == .demo { try tour.require(face.staticTexts["Demo"]) }
           if fixture == .unavailable { try tour.require(face.staticTexts["Unavailable"]) }
         }
-        if fixture == .practice || fixture == .unavailable {
+        try tour.check(!tour.element("widgetDayLine").exists, "Quick log has no day line")
+        let medium = tour.element("widget-medium")
+        let lastFeed = medium.descendants(matching: .any)
+          .matching(NSPredicate(format: "label CONTAINS %@", "Last feed"))
+        try tour.check(lastFeed.count == 0, "Quick log must not announce the last feed")
+        if fixture == .practice || fixture == .demo || fixture == .unavailable {
           tour.note = "Check that every button opens Changelog without logging."
           return
         }
+        try checkQuickLogGrid(medium, tour: tour)
         if fixture.slots != nil {
           tour.note =
             "On device, open Edit Widget for both sizes in light and dark. "
@@ -96,6 +101,23 @@ extension ShippedFlowsTests {
           + "Verify Bottle opens without saving. "
           + "Run both timers, stop each separately and check both widgets refresh."
       }
+    }
+  }
+
+  @MainActor
+  private func checkQuickLogGrid(_ face: XCUIElement, tour: QATour) throws {
+    let keys = face.buttons.allElementsBoundByIndex.map(\.frame)
+    let split = keys.count == 5 ? 3 : 2
+    let rows = [keys.prefix(split), keys.dropFirst(split)].filter { !$0.isEmpty }
+    let bounds = keys.reduce(CGRect.null) { $0.union($1) }
+    try tour.check(abs(bounds.width - 318) <= 1 && abs(bounds.height - 132) <= 1, "\(bounds)")
+    for row in rows {
+      for (left, right) in zip(row, row.dropFirst()) {
+        try tour.check(abs(right.minX - left.maxX - 8) <= 1, "Expected 8 pt between keys")
+      }
+    }
+    if rows.count == 2, let top = rows[0].first, let bottom = rows[1].first {
+      try tour.check(abs(bottom.minY - top.maxY - 8) <= 1, "Expected 8 pt between rows")
     }
   }
 

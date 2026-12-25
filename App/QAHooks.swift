@@ -8,6 +8,7 @@
     func widgetContent(now: Date) -> CareWidgetContent? {
       guard let state = UserDefaults.standard.string(forKey: "syntheticWidget") else { return nil }
       if state == "practice" { return .emptyDemo }
+      if state == "demo" { return .demoMode }
       if state == "unavailable" { return .unavailable }
       return SyntheticWidget(rawValue: state).map { .ready($0.snapshot(now: now)) }
     }
@@ -16,6 +17,7 @@
   /// Freeze the clock for face comparisons. The installed widget tests use the live timeline.
   struct QAWidgetFaces: View {
     let appearance: String
+    @Environment(\.legibilityWeight) private var legibilityWeight
     private var palette: PebblePalette { appearance == "light" ? .light : .dark }
     private let quickLog = UserDefaults.standard.bool(forKey: "qaQuickLogWidget")
 
@@ -59,6 +61,10 @@
           practice(updated)
         }
       }
+      .environment(
+        \.legibilityWeight,
+        UserDefaults.standard.bool(forKey: "qaWidgetBoldText") ? .bold : legibilityWeight
+      )
       .preferredColorScheme(appearance == "light" ? .light : .dark)
     }
 

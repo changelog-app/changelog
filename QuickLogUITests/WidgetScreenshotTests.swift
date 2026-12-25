@@ -59,7 +59,7 @@ final class WidgetScreenshotTests: EvidenceTestCase {
     try assertPracticeWidget(in: app, on: springboard)
     captureFixedFaces(in: app)
     capturePrivacyFaces(in: app)
-    captureQuickLogFaces(in: app)
+    try captureQuickLogFaces(in: app)
   }
 
   @MainActor

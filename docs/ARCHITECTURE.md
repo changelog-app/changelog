@@ -215,6 +215,7 @@ resumes; anything new asks again. Recovery requires the same membership from the
   ([ADR 0016](decisions/0016-design-language.md)). It uses dark from 10 PM to 6 AM
   and whenever iOS is dark. No stored preference.
 - Quick log, Siri and the Quick log widget use the app's `CareLog.commit` read-back path.
+- Quick log shows actions and their running timers only. Care times owns Home Screen feed history.
 - Data stays private; examples and tests use synthetic data.
 - Accepted ADRs bind changes unless superseded by a decision.
 
