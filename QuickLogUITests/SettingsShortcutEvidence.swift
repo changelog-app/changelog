@@ -9,7 +9,9 @@ extension QuickLogScreenshotTests {
     let settings = app.scrollViews["settingsScroll"]
     for _ in 0..<5 where !bottle.isHittable { drag(settings, from: 0.65, to: 0.35) }
     tapWhenEnabled(bottle)
-    XCTAssertTrue(app.staticTexts["Amounts (\(unit))"].waitForExistence(timeout: Self.busyTimeout))
+    let heading = app.staticTexts.matching(
+      NSPredicate(format: "label ==[c] %@", "Amounts (\(unit))"))
+    XCTAssertTrue(heading.firstMatch.waitForExistence(timeout: Self.busyTimeout))
     let values = unit == "mL" ? ["60", "90", "120"] : ["2.5", "3", "3.5"]
     for (index, value) in values.enumerated() {
       let field = app.textFields["bottleShortcut\(index + 1)"]

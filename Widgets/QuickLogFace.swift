@@ -17,6 +17,7 @@ struct QuickLogFace: View {
   @Environment(\.showsWidgetContainerBackground) private var showsBackground
   @Environment(\.colorSchemeContrast) private var contrast
   @Environment(\.redactionReasons) private var redaction
+  @Environment(\.locale) private var locale
 
   private var small: Bool { family == .systemSmall }
   private var opensApp: Bool { content.quickLogOverride != nil }
@@ -64,6 +65,7 @@ struct QuickLogFace: View {
   private var practice: some View {
     Text(content.modeLabel).font(.caption.weight(.semibold))
       .padding(.horizontal, 6).frame(height: 18)
+      .widgetLayoutMark(.container)
       .background(mode == .accented ? Color.primary.opacity(0.16) : palette.chipFill, in: Capsule())
   }
 
@@ -116,6 +118,7 @@ struct QuickLogFace: View {
   private func timer(_ start: Date, glyph: String, name: String) -> some View {
     HStack(spacing: 4) {
       CareGlyph(name: glyph, size: 14).foregroundStyle(palette.runBar)
+        .widgetLayoutMark(.obstacle)
       Text(MinuteText.elapsed(start, now: now)).bold().foregroundStyle(palette.timer)
     }
     .widgetAccentable()
@@ -231,6 +234,7 @@ extension QuickLogFace {
     let stop = start != nil
     let image = CareGlyph(name: glyph, size: small && !stop ? Style.smallGlyph : Style.mediumGlyph)
       .foregroundStyle(stop ? palette.stopLabel : palette.logButtonGlyph)
+      .widgetLayoutMark(.obstacle)
     return Group {
       if small {
         VStack(spacing: stop ? 0 : Pebble.Widget.tight) {
@@ -256,6 +260,7 @@ extension QuickLogFace {
     .padding(.horizontal, Pebble.Widget.tight)
     .frame(maxWidth: .infinity)
     .foregroundStyle(stop ? palette.stopLabel : palette.logButtonLabel)
+    .widgetLayoutMark(.container)
     .background { surface(stop: stop) }
     .contentShape(Rectangle())
   }
@@ -285,7 +290,8 @@ extension QuickLogFace {
       text += " Last feed, \(last.kind.rawValue), \(MinuteText.spoken(last.date, now: now))."
     }
     if let nursing {
-      text += " Nursing in progress since \(nursing.formatted(.dateTime.hour().minute()))."
+      let time = nursing.formatted(.dateTime.locale(locale).hour().minute())
+      text += " Nursing in progress since \(time)."
     }
     return text
   }

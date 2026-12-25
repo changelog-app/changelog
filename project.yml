@@ -32,6 +32,7 @@ targets:
       - Widgets/NextFeedAccessoryFace.swift
       - Widgets/CareLockDayLine.swift
       - Widgets/CareWidgetPrivacy.swift
+      - Widgets/WidgetLayoutMark.swift
       - Shared/CareDayLine.swift
       - Shared/LogButtonDefaults.swift
     dependencies:
@@ -168,8 +169,10 @@ targets:
       - Widgets/CareWidgetLockScreen.swift
       - Widgets/NextFeedAccessoryFace.swift
       - Widgets/CarePushHandler.swift
+      - Widgets/FeedTimerFaces.swift
       - Widgets/CareLockDayLine.swift
       - Widgets/CareWidgetPrivacy.swift
+      - Widgets/WidgetLayoutMark.swift
       - Shared/CareDayLine.swift
       - App/Assets.xcassets
       - AppTests

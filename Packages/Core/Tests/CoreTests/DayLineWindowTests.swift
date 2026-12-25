@@ -4,6 +4,15 @@ import Testing
 @testable import Core
 
 struct DayLineWindowTests {
+  @Test func plotLabelsStayInsideAndLeaveFourPoints() throws {
+    let labels = DayLineWindow.plotLabels(
+      nowCenter: 97, nowWidth: 24, hours: [(0, 18), (22, 18), (45, 26), (80, 16)], plotWidth: 100)
+    #expect(labels.now == 76...100)
+    #expect(labels.hours == [0: 0...18, 2: 32...58])
+    let now = try #require(labels.now)
+    let last = try #require(labels.hours[2])
+    #expect(now.lowerBound - last.upperBound >= 4)
+  }
   private let now = Date(timeIntervalSinceReferenceDate: 0)
 
   @Test func windowProjectsBothEdgesAndNow() {

@@ -21,8 +21,8 @@ struct CareTimesRow<Glyph: View, Value: View>: View {
     .frame(minHeight: minHeight)
     .overlay {
       HStack(spacing: 0) {
-        half(glyph(.feed).frame(width: slot.glyph))
-        half(glyph(.diaper).frame(width: slot.glyph))
+        half(glyph(.feed).frame(width: slot.glyph).widgetLayoutMark(.obstacle))
+        half(glyph(.diaper).frame(width: slot.glyph).widgetLayoutMark(.obstacle))
       }
       .accessibilityHidden(true)
     }
@@ -155,6 +155,7 @@ struct CareTimeValue: View {
   var suffixColor = Color.secondary
   @Environment(\.dynamicTypeSize) private var typeSize
   @Environment(\.legibilityWeight) private var legibilityWeight
+  @Environment(\.locale) private var locale
 
   var body: some View {
     if let date, date <= now {
@@ -168,7 +169,7 @@ struct CareTimeValue: View {
             boldText: legibilityWeight == .bold))
       }
     } else if let date {
-      status(Text(date, format: .dateTime.hour().minute()))
+      status(Text(date, format: .dateTime.locale(locale).hour().minute()))
     } else {
       status(Text("Not logged"))
     }

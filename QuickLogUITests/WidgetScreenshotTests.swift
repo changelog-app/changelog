@@ -86,6 +86,7 @@ final class WidgetScreenshotTests: EvidenceTestCase {
     var mismatches: [String] = []
     for (composition, mode) in [
       ("gallery", "light"), ("gallery", "dark"),
+      ("probe", "light"), ("probe", "dark"),
       ("rows", "light"), ("rows", "dark"),
       ("placed", "light"), ("placed", "dark"), ("placed", "ax5"),
     ] {
@@ -108,6 +109,7 @@ final class WidgetScreenshotTests: EvidenceTestCase {
           mismatches.append("\(composition)-\(mode)-\(state): \(spoken)")
         }
       }
+      if composition == "probe" { continue }
       let attachment = XCTAttachment(screenshot: frame.screenshot())
       attachment.name = "widget-face-lock-\(composition)-\(mode)"
       attachment.lifetime = .keepAlways
@@ -118,25 +120,6 @@ final class WidgetScreenshotTests: EvidenceTestCase {
     captureSmallHeroesAtCap(in: app)
   }
 
-  @MainActor
-  private func lockLabels(_ composition: String) -> [(String, String)] {
-    let idle = LockEstimateFixture.ahead.spokenLabel
-    if composition == "placed" { return [("placed-estimate", idle)] }
-    if composition == "rows" { return LockEstimateFixture.rowsLabels }
-    let prefix = "Next feed estimate. "
-    return [
-      ("gallery-estimate", idle),
-      ("gallery-detail", idle),
-      ("ahead", prefix + "Last feed 1 hour 48 minutes ago. Estimated feed at 12:58 PM."),
-      ("past", prefix + "Last feed 3 hours 15 minutes ago. Estimated feed at 5:10 PM."),
-      ("running", LockEstimateFixture.running.spokenLabel),
-      ("none", LockEstimateFixture.none.spokenLabel),
-      ("first-use", LockEstimateFixture.firstUse.spokenLabel),
-      ("old", LockEstimateFixture.old.spokenLabel),
-      ("practice", LockEstimateFixture.practice.spokenLabel),
-      ("unavailable", LockEstimateFixture.unavailable.spokenLabel),
-    ]
-  }
 }
 
 extension WidgetScreenshotTests {

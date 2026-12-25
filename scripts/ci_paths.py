@@ -39,12 +39,13 @@ PR_FILES_CAP, COMPARE_CAP = 3000, 300
 # Paths no light/dark screen area renders: unit tests run on every round; widget code has its own shard.
 NO_AREA = ("AppTests/", "Packages/Core/Tests/", "QATour/", "Widgets/", "docs/design/pebble-tokens.json",
            "App/QALockWidgetFaces.swift", "App/QACareTimesBoard.swift", "QuickLogUITests/WidgetScreenshotTests.swift",
+           "App/QAWidgetReference.swift",
            "QuickLogUITests/CareTimesEvidence.swift",
            "QuickLogUITests/HomeWidgetEvidence.swift", "QuickLogUITests/WidgetScreenshotTests+QuickLog.swift")
 # Widget capture inputs: every widget target source (tests/test_ci_paths.py pins project.yml), Core widget snapshot
 # and day-line models, widget test code, and the build and capture plumbing.
 WIDGETS = ("Widgets/", "Shared/", "App/SyntheticWidget.swift", "App/QAHooks.swift", "App/QALockWidgetFaces.swift",
-           "App/QACareTimesBoard.swift",
+           "App/QACareTimesBoard.swift", "App/QAWidgetReference.swift",
            "App/Pebble/PebbleTokens.swift",
            "App/Pebble/PebbleWidgetTokens.swift", "App/QuickLogIntent.swift", "App/OpenQuickLogIntents.swift",
            "App/Assets.xcassets/", "Packages/Core/Sources/Core/WidgetSnapshot.swift",
@@ -58,7 +59,8 @@ WIDGETS = ("Widgets/", "Shared/", "App/SyntheticWidget.swift", "App/QAHooks.swif
            "scripts/app-group.sh")
 # #288 feed-timer capture inputs: the path-gated ci-ios-timer job.
 TIMER = ("App/FeedTimers.swift", "App/FeedTimerPlan.swift", "Shared/FeedTimerAttributes.swift",
-         "Widgets/FeedTimerLiveActivity.swift", "QATour/FeedTimerTour.swift", "scripts/capture-feed-timer.sh",
+         "Widgets/FeedTimerLiveActivity.swift", "Widgets/FeedTimerFaces.swift",
+         "QATour/FeedTimerTour.swift", "scripts/capture-feed-timer.sh",
          "scripts/ocr-lines.swift")
 SETS = Path(__file__).resolve().parent / "screenshot-sets"
 ROOT = Path(__file__).resolve().parents[1]

@@ -78,6 +78,7 @@ struct CareDayLine: View {
   @Environment(\.colorSchemeContrast) private var contrast
   @Environment(\.calendar) private var calendar
   @Environment(\.redactionReasons) private var redaction
+  @Environment(\.locale) private var locale
 
   private var large: Bool { family == .systemLarge }
   private var line: LineStyle {
@@ -174,27 +175,30 @@ struct CareDayLine: View {
       let limit = CGSize(width: CGFloat.infinity, height: CGFloat.infinity)
       var current = context.resolve(Text("now").font(.caption2.bold()))
       current.shading = .color(palette.textPrimary)
-      let center = size.width * window.fraction(for: now)
-      context.draw(current, at: CGPoint(x: center, y: baseline))
-      let halfWidth = current.measure(in: limit).width / 2
-      let nowFrame = Double(center - halfWidth)...Double(center + halfWidth)
-      var previousEdge: CGFloat = -.infinity
-      for date in hours {
+      let hourLabels = hours.compactMap { date -> (GraphicsContext.ResolvedText, Date)? in
         guard calendar.component(.hour, from: date).isMultiple(of: LineStyle.labelEveryHours),
           abs(date.timeIntervalSince(now)) >= LineStyle.labelNowClearance
-        else { continue }
+        else { return nil }
         var hour = context.resolve(
-          Text(date, format: .dateTime.hour()).font(.caption2.weight(.medium)))
+          Text(date, format: .dateTime.locale(locale).hour()).font(.caption2.weight(.medium)))
         hour.shading = .color(palette.textSecondary)
-        let width = hour.measure(in: limit).width
-        let position = size.width * window.fraction(for: date)
-        guard
-          let left = DayLineWindow.hourLabelLeft(
-            center: position, width: width, plotWidth: size.width, nowFrame: nowFrame,
-            previousEdge: previousEdge)
-        else { continue }
-        context.draw(hour, at: CGPoint(x: left + width / 2, y: baseline))
-        previousEdge = left + width
+        return (hour, date)
+      }
+      let labels = DayLineWindow.plotLabels(
+        nowCenter: size.width * window.fraction(for: now),
+        nowWidth: current.measure(in: limit).width,
+        hours: hourLabels.map {
+          (size.width * window.fraction(for: $0.1), $0.0.measure(in: limit).width)
+        },
+        plotWidth: size.width)
+      if let frame = labels.now {
+        context.draw(
+          current, at: CGPoint(x: (frame.lowerBound + frame.upperBound) / 2, y: baseline))
+      }
+      for (index, label) in hourLabels.enumerated() {
+        guard let frame = labels.hours[index] else { continue }
+        context.draw(
+          label.0, at: CGPoint(x: (frame.lowerBound + frame.upperBound) / 2, y: baseline))
       }
     }
     .frame(height: line.height)

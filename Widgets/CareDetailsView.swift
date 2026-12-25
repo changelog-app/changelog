@@ -45,6 +45,7 @@ private struct CareHomeFace: View {
 
   @Environment(\.widgetRenderingMode) private var mode
   @Environment(\.redactionReasons) private var redaction
+  @Environment(\.locale) private var locale
   @ScaledMetric(relativeTo: .title2) private var heroScale: CGFloat = 1
   @ScaledMetric(relativeTo: .title2) private var smallSize = Grid.hero.small
 
@@ -81,6 +82,7 @@ private struct CareHomeFace: View {
   private var practice: some View {
     Text(content.modeLabel).font(.caption.weight(.semibold))
       .padding(.horizontal, 6).frame(height: 18)
+      .widgetLayoutMark(.container)
       .background(mode == .accented ? Color.primary.opacity(0.16) : palette.chipFill, in: Capsule())
   }
 
@@ -221,13 +223,15 @@ private struct CareHomeFace: View {
       if let start, !hidden {
         Image(systemName: "clock").widgetAccentedRenderingMode(.accentedDesaturated)
           .font(.system(size: 14)).accessibilityHidden(true)
-        Text("Started \(start, format: .dateTime.hour().minute())")
+          .widgetLayoutMark(.obstacle)
+        Text("Started \(start, format: clockFormat)")
       } else if let estimate {
         Circle().strokeBorder(
           palette.dayLineEstimate,
           style: StrokeStyle(lineWidth: 1.5, dash: Pebble.WidgetDayLine.estimateDash)
         ).frame(width: 14, height: 14)
-        let time = Text("around \(estimate, format: .dateTime.hour().minute())")
+          .widgetLayoutMark(.obstacle)
+        let time = Text("around \(estimate, format: clockFormat)")
           .fontWeight(.semibold).foregroundStyle(palette.textPrimary)
         Text("Next feed estimate: \(time)")
           .accessibilityLabel(estimateSpeech(estimate))
@@ -279,7 +283,9 @@ extension CareHomeFace {
     timesOnly ? nil : snapshot?.lastDiaperKind?.rawValue.capitalized
   }
 
-  private func clock(_ date: Date) -> String { date.formatted(.dateTime.hour().minute()) }
+  private var clockFormat: Date.FormatStyle { .dateTime.locale(locale).hour().minute() }
+
+  private func clock(_ date: Date) -> String { date.formatted(clockFormat) }
 
   private func quantity(_ count: Int, _ noun: String) -> String {
     "\(count) \(noun)\(count == 1 ? "" : "s")"

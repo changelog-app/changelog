@@ -254,7 +254,8 @@ PR CI shard `ci-ios-screens` first runs `WidgetScreenshotTests/testLockWidgetFac
 in-app Lock Screen faces on synthetic wallpapers, one VoiceOver label each, every mismatch
 in one failure. It exports `widget-face-lock-{gallery,placed,rows}-{light,dark}.png`
 and `widget-face-lock-placed-ax5.png`. The rows sheet compares 147 pt Next feed faces
-at default and `.xxLarge` across states.
+across states. Its last section shows 140 and 172 pt at `.xxLarge` with Bold Text and both clocks.
+The separate spoken-copy probe keeps all states at default and `.xxLarge`.
 Own QATour journal, no SpringBoard; retried like area tests (fresh-simulator first launch, #214).
 SwiftUI still exposes leaf texts and images to XCUITest under a face's ignored children:
 hide each leaf, not just the container. It then runs `WidgetScreenshotTests/testSyntheticWidgets`
@@ -267,6 +268,16 @@ fresh synthetic data, idle and nursing, in system light and dark. The
 `widget-home-{small,medium,large}-{idle,running}-{light,dark}.png` captures.
 The same test captures the 12 faces at a fixed 2:41 PM, plus dense medium
 light and large dark. These `widget-face-*` images supplement SpringBoard evidence.
+Synthetic Home and Care times Lock Screen captures use the 402 pt phone's measured
+frame and content sizes from `widget.sizes` in [Pebble tokens](design/pebble-tokens.json).
+`CoreAppTests` uses the narrowest and widest measured content rectangles. Its layout check
+reads SwiftUI's text layouts, measures drawn ink in separate cells, and tests truncation,
+clearance, and containment against marked glyphs and surfaces. Canvas hours and “now”
+use the shared Core placement check. Next feed also keeps its color-tagged raster check
+and the shipping midpoint collision fixture. Island regions use Apple's published
+dimensions where available; the table marks derived sizes.
+The existing Settings runs export `settings-bottle-shortcuts-{ml,floz}-{light,dark}.png`
+and `settings-custom-time-{light,dark}.png`. The fl oz page uses a separate synthetic launch.
 Under privacy redaction, check `widget-face-lock-{idle,running,practice}-{light,dark}.png`
 for readable times on synthetic wallpapers. Check feeds above the axis, diapers below,
 and Practice instead of marks. On device, check vibrant contrast on both wallpapers

@@ -10,6 +10,7 @@ struct CareWidgetLockScreen: View {
   @ScaledMetric(relativeTo: .caption) private var statusSize = 12.0
   private let slot = CareTimesSlot(.accessoryRectangular)
   @Environment(\.dynamicTypeSize) private var dynamicTypeSize
+  @Environment(\.locale) private var locale
 
   private var running: Date? { content.snapshot?.runningFeedStart }
   private var feed: Date? { running ?? content.snapshot?.lastFeedStart }
@@ -67,6 +68,7 @@ struct CareWidgetLockScreen: View {
         Text("Practice").font(.caption2.weight(.semibold))
           .lineLimit(1)
           .padding(.horizontal, 6).padding(.vertical, 1)
+          .widgetLayoutMark(.container)
           .background { Capsule().fill(.primary).opacity(0.16) }
       }
       CareLockDayLine(
@@ -90,7 +92,7 @@ struct CareWidgetLockScreen: View {
 
   private func elapsed(_ date: Date?, active: Bool = false) -> String {
     guard let date else { return "not logged" }
-    if date > now { return date.formatted(.dateTime.hour().minute()) }
+    if date > now { return date.formatted(.dateTime.locale(locale).hour().minute()) }
     let minutes = Int(now.timeIntervalSince(date) / 60)
     if minutes == 0 && !active { return "just now" }
     let hours = minutes / 60

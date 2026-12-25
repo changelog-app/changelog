@@ -38,6 +38,9 @@ def css(tokens):
                 lines.append(f"  --{group}-{kebab(name)}: {value:g}px;")
             elif value in KEYWORDS:
                 lines.append(f"  --{group}-{kebab(name)}: {KEYWORDS[value]};")
+    comparison = tokens["widget"]["sizes"]["nextFeedComparison"]
+    for name in ("narrow", "reference", "wide", "height"):
+        lines.append(f"  --next-feed-{name}: {comparison[name]:g}px;")
     lines.append("}")
     for mode, palette in tokens["color"].items():
         selector = ":root, .light" if mode == "light" else f".{mode}"

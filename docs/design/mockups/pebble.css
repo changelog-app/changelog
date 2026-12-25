@@ -30,6 +30,10 @@
   --spacing-banner-above-buttons: 16px;
   --spacing-accessory-inner-padding: 7px;
   --spacing-accessory-button-gap: 8px;
+  --next-feed-narrow: 140px;
+  --next-feed-reference: 147px;
+  --next-feed-wide: 172px;
+  --next-feed-height: 72px;
 }
 
 :root, .light {

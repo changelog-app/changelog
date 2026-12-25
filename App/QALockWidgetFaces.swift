@@ -8,11 +8,10 @@
     let light: Bool
 
     private let composition = UserDefaults.standard.string(forKey: "qaLockComposition")
+    private let comparison = Pebble.Widget.nextFeedComparison
     private var longClock: Date { now + (7 * 60 + 48) * 60 }  // 00:03 after the 16:15 fixture.
     private var idle: CareWidgetContent { .ready(SyntheticWidget.idle.snapshot(now: now)) }
-    private var ink: Color {
-      light ? Color(red: 53.0 / 255, green: 30.0 / 255, blue: 42.0 / 255) : .white
-    }
+    private var ink: Color { light ? rgb(0x351E2A) : .white }
     private var well: Color { .white.opacity(light ? 0.24 : 0.10) }
 
     var body: some View {
@@ -20,7 +19,8 @@
         switch composition {
         case "gallery": frame("gallery") { gallery }
         case "placed": frame("placed") { placed }
-        default: frame("rows") { rows.padding(.top, 30) }
+        case "rows": frame("rows") { approvedRows }
+        default: frame("probe") { rows.padding(.top, 40) }
         }
       }
       .foregroundStyle(ink)
@@ -39,13 +39,26 @@
     }
 
     private var wallpaper: some View {
-      let blush = Color(red: 0.94, green: 0.82, blue: 0.82)
-      let peach = Color(red: 0.96, green: 0.74, blue: 0.67)
-      let plum = Color(red: 0.22, green: 0.12, blue: 0.25)
-      let midnight = Color(red: 0.06, green: 0.10, blue: 0.19)
+      if composition == "rows" {
+        return LinearGradient(
+          colors: light
+            ? [rgb(0xEFD3D3), rgb(0xF2C3B6)]
+            : [rgb(0x281528), rgb(0x41172B)],
+          startPoint: .top, endPoint: .bottom)
+      }
+      let blush = rgb(0xF0D1D1)
+      let peach = rgb(0xF5BDAB)
+      let plum = rgb(0x381F40)
+      let midnight = rgb(0x0F1930)
       return LinearGradient(
         colors: light ? [blush, peach] : [plum, midnight],
         startPoint: .topLeading, endPoint: .bottomTrailing)
+    }
+
+    private func rgb(_ hex: UInt32) -> Color {
+      Color(
+        .sRGB, red: Double(hex >> 16) / 255, green: Double(hex >> 8 & 255) / 255,
+        blue: Double(hex & 255) / 255)
     }
 
     private var placed: some View {
@@ -113,7 +126,6 @@
 
     private var rows: some View {
       VStack(spacing: 12) {
-        Text("Aligned rows").font(.system(size: 26, weight: .bold))
         HStack(spacing: 24) {
           careTimes
           estimate(id: "rows-paired", content: idle)
@@ -125,24 +137,83 @@
           rowsColumn("XXL", suffix: "-xxl")
             .dynamicTypeSize(.xxLarge)
         }
-        Text("xxLarge · Bold Text · 140 and 172 pt").font(.system(size: 15, weight: .semibold))
-        HStack(spacing: 24) {
-          stressColumn(width: 140)
-          stressColumn(width: 172)
-        }
-        .dynamicTypeSize(.xxLarge)
-        .environment(\.legibilityWeight, .bold)
       }
       .padding(8)
     }
 
+  }
+
+  extension QALockWidgetFaces {
+    private var approvedRows: some View {
+      VStack(spacing: 0) {
+        Text("Aligned rows").font(.system(size: 26, weight: .bold))
+        sheetHeading("Care times + Next feed estimate · \(Int(comparison.reference)) pt")
+        sheetPair {
+          careTimes
+        } right: {
+          estimate(id: "rows-paired", content: idle)
+        }
+        sheetHeading("On its own · \(Int(comparison.reference)) pt")
+        VStack(spacing: 24) {
+          sheetPair {
+            estimate(id: "ahead", content: idle)
+          } right: {
+            estimate(id: "old", content: feed(860, at: longClock, interval: 915), at: longClock)
+          }
+          sheetPair {
+            estimate(id: "running", content: running)
+          } right: {
+            estimate(id: "short", content: feed(12))
+          }
+          sheetPair {
+            estimate(id: "first-use", content: .empty)
+          } right: {
+            estimate(id: "practice", content: feed(45, practice: true))
+          }
+          sheetPair {
+            estimate(id: "practice-only", content: .emptyDemo)
+          } right: {
+            estimate(id: "unavailable", content: .unavailable)
+          }
+        }
+        sheetHeading(
+          "xxLarge · Bold Text · \(Int(comparison.narrow)) and \(Int(comparison.wide)) pt")
+        sheetPair {
+          stressColumn(width: comparison.narrow)
+        } right: {
+          stressColumn(width: comparison.wide)
+        }
+        .dynamicTypeSize(.xxLarge)
+        .environment(\.legibilityWeight, .bold)
+      }
+      .padding(.top, 26)
+      .dynamicTypeSize(.large)
+    }
+
+    private func sheetHeading(_ title: String) -> some View {
+      Text(title).font(.system(size: 15, weight: .semibold, design: .default))
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .padding(.horizontal, 24).padding(.top, 20).padding(.bottom, 12)
+    }
+
+    private func sheetPair<Left: View, Right: View>(
+      @ViewBuilder _ left: () -> Left, @ViewBuilder right: () -> Right
+    ) -> some View {
+      HStack {
+        left()
+        Spacer(minLength: 0)
+        right()
+      }
+      .padding(.horizontal, 34)
+    }
+
     private func stressColumn(width: CGFloat) -> some View {
-      VStack(spacing: 4) {
+      VStack(spacing: 24) {
         estimate(
-          id: "stress-12-\(width)", content: feed(860, at: longClock, interval: 915),
-          at: longClock, width: width, height: 58)
+          id: "stress-12-\(Int(width))", content: feed(860, at: longClock, interval: 915),
+          at: longClock, width: width)
         estimate(
-          id: "stress-24-\(width)", content: idle, width: width, height: 58,
+          id: "stress-24-\(Int(width))", content: idle, width: width,
           clockFormat: .dateTime.locale(Locale(identifier: "en_GB")).hour().minute())
       }
     }
@@ -167,7 +238,7 @@
       CareWidgetFace(
         content: idle, now: now, family: .accessoryRectangular, palette: light ? .light : .dark
       )
-      .frame(width: 147, height: 72)
+      .frame(width: comparison.reference, height: comparison.height)
     }
 
     private var running: CareWidgetContent { .ready(SyntheticWidget.running.snapshot(now: now)) }
@@ -185,13 +256,13 @@
 
     private func estimate(
       id: String, content: CareWidgetContent, at clock: Date? = nil,
-      width: CGFloat = 147, height: CGFloat = 72,
+      width: CGFloat? = nil, height: CGFloat? = nil,
       clockFormat: Date.FormatStyle = .dateTime.hour().minute()
     ) -> some View {
       NextFeedAccessoryFace(
         content: content, now: clock ?? now, clockFormat: clockFormat, previewInk: ink
       )
-      .frame(width: width, height: height)
+      .frame(width: width ?? comparison.reference, height: height ?? comparison.height)
       .accessibilityElement(children: .contain)
       .accessibilityIdentifier("widget-lock-estimate-\(id)")
     }

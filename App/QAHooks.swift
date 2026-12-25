@@ -19,6 +19,7 @@
     let appearance: String
     private var palette: PebblePalette { appearance == "light" ? .light : .dark }
     private let quickLog = UserDefaults.standard.bool(forKey: "qaQuickLogWidget")
+    private let reference = QAWidgetReference()
 
     private var quickLogSlots: [QuickLogWidgetLayout.Slot] {
       let slots = UserDefaults.standard.string(forKey: "qaQuickLogSlots") ?? ""
@@ -55,7 +56,7 @@
           .redacted(
             reason: UserDefaults.standard.bool(forKey: "qaWidgetHomePrivacy") ? .privacy : [])
         } else {
-          practice(updated)
+          reference.practice(updated, palette: palette)
         }
       }
       .preferredColorScheme(appearance == "light" ? .light : .dark)
@@ -86,7 +87,7 @@
         content: .ready(snapshot), now: now, family: .accessoryRectangular, palette: palette
       )
       .foregroundStyle(dark ? Color.white : Color.black)
-      .frame(width: 160, height: 68)
+      .frame(width: reference.rectangularContent[0], height: reference.rectangularContent[1])
       .padding()
       .background(
         LinearGradient(colors: wallpaper, startPoint: .topLeading, endPoint: .bottomTrailing)
@@ -97,46 +98,24 @@
     private func face(
       _ content: CareWidgetContent, _ now: Date, _ family: WidgetFamily, _ size: String
     ) -> some View {
-      Group {
+      let (frame, margins) = reference.home(family)
+      return Group {
         if quickLog {
           QuickLogFace(
             content: content, now: now, family: family, palette: palette, slots: quickLogSlots)
         } else {
           CareWidgetFace(
             content: content, now: now, family: family, palette: palette,
-            margins: EdgeInsets(top: 0, leading: 16, bottom: 0, trailing: 16))
+            margins: margins)
         }
       }
-      .padding(16)
-      .frame(
-        width: family == .systemSmall ? 164 : 350, height: family == .systemLarge ? 364 : 164
-      )
+      .padding(margins)
+      .frame(width: frame.width, height: frame.height)
       .background(palette.surfaceRaised)
       .accessibilityElement(children: .contain)
       .accessibilityIdentifier("widget-\(size)")
     }
 
-    private func practice(_ updated: Date) -> some View {
-      let snapshot = WidgetSnapshot(
-        practiceRunningFeedStart: nil, lastFeedStart: updated - 240, lastDiaper: updated - 900,
-        generatedAt: updated)
-      return VStack(spacing: 24) {
-        CareWidgetFace(
-          content: .ready(snapshot), now: updated + 60, family: .systemSmall, palette: palette
-        )
-        .padding(12)
-        .frame(width: 158, height: 158)
-        .background(palette.surfaceRaised)
-        .accessibilityElement(children: .combine)
-        .accessibilityIdentifier("smallWidgetFace")
-        CareWidgetFace(
-          content: .ready(snapshot), now: updated + 60, family: .accessoryRectangular,
-          palette: palette
-        )
-        .frame(width: 160, height: 68)
-        .accessibilityIdentifier("lockWidgetFace")
-      }
-    }
   }
 
   @MainActor

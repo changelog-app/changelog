@@ -46,7 +46,8 @@ and the circular/inline exception in [Flat F](flat-addendum.md).
 
 ## 3. Rendering
 
-- **Size:** Next feed content about 147 pt wide on a 402 pt phone. Use available bounds, not the 160 × 72 pt reference. Check 140–172 pt on device.
+- **Size:** Use the measured content sizes in `widget.sizes` ([Pebble tokens](pebble-tokens.json)).
+  The approved 140, 147 and 172 pt comparison widths are design probes, not measurements.
 - **Vibrant:** the Lock Screen renders `.vibrant`, so palette colours don't apply. Match widgets § hierarchy and glyphs, not colours.
   - `.primary`: row glyphs, times, feed marks, the running bar, the now dot.
   - `.secondary`: "ago", AM/PM, diaper marks, the day line estimate marker.
@@ -60,7 +61,7 @@ and the circular/inline exception in [Flat F](flat-addendum.md).
 
 ## 4. Next feed estimate
 
-**Aligned rows.** At 72 pt high, centre two 32 pt rows with 4 pt between.
+**Aligned rows.** Centre two equal rows with 4 pt between. Fit both width and height.
 Reserve 20 pt for each glyph and 8 pt clear before text. At 147 pt that leaves 119 pt for the whole value.
 No midpoint split. Centre a lone status vertically.
 
@@ -139,7 +140,7 @@ Add Care times for the last feed and diaper, or Next feed estimate for the next 
 - **Dynamic Type:** cap at `.xxLarge`, as widgets §11. `ViewThatFits` drop order:
   - Aligned rows: xLarge uses 22 pt digits, 17 pt statuses and 14 pt suffixes.
     xxLarge uses 24 pt digits, 18 pt statuses and 15 pt suffixes. Measure both complete values
-    at the active weight and locale before framing. Step both digit sizes down together until the wider fits.
+    at the active weight and locale before framing. Step both digit sizes down together by 1 pt until both fit.
     At 140 pt with Bold Text and `.xxLarge`, use 21 pt digits for “14h 20m ago” and “12:58 AM”.
     Step down to 17 pt for longer values if needed. Keep gaps, units and clock format. Never truncate.
   - Care times: follow [top-row fit](care-times-addendum.md). Hour ticks can drop. Head glyphs stay. Status text shrinks on one line.
@@ -170,7 +171,8 @@ Add Care times for the last feed and diaper, or Next feed estimate for the next 
   - The Allow Access When Locked switch off.
   - Each kind updates within seconds of a save.
 - **QATour:** `widget-lock-care-times` covers idle, running, not logged and a feed older than 12 hours. The practice probe checks the capsule and times.
-  `widget-lock-next-feed` captures 147 × 72 pt faces side by side at default and `.xxLarge` in light and dark.
+  `widget-lock-next-feed` checks 147 pt faces side by side at default and `.xxLarge` in light and dark,
+  then captures the approved comparison sheet.
   It checks spoken copy for idle, 170 min ahead, long elapsed time, no estimate, running, not logged, Practice and Unavailable.
 - **Care times evidence:** see the synthetic face captures and device checks in [`ARCHITECTURE.md`](../ARCHITECTURE.md). No "Updated" line; times visible while locked.
 

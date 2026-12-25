@@ -26,6 +26,7 @@ struct CareTotalsStrip: View {
       counter("glyph-dirty", "\(totals.dirty)", "dirty")
     }
     .padding(.vertical, Grid.counter.stripPadding)
+    .widgetLayoutMark(.container)
     .background {
       Rectangle()
         .fill(mode == .accented ? Color.primary.opacity(0.16) : palette.surfaceRecessed)
@@ -41,7 +42,7 @@ struct CareTotalsStrip: View {
 
   private func counter(_ glyph: String, _ number: String, _ caption: String) -> some View {
     HStack(spacing: Grid.counter.gap) {
-      CareChip(glyph: glyph, size: Grid.counter.chip, palette: palette)
+      CareChip(glyph: glyph, size: Grid.counter.chip, palette: palette).widgetLayoutMark(.obstacle)
       VStack(alignment: .leading, spacing: 0) {
         Text(number).font(.system(size: counterSize, weight: .bold, design: .rounded))
         Text(caption).font(.caption2.weight(.medium)).foregroundStyle(palette.textSecondary)

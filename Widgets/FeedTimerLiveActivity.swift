@@ -19,91 +19,18 @@ struct FeedTimerLiveActivity: Widget {
       let elapsed = ElapsedTimer(state: context.state)
       return DynamicIsland {
         DynamicIslandExpandedRegion(.bottom) {
-          VStack(alignment: .leading, spacing: 2) {
-            if let kind {
-              Text(kind.label).font(.headline)
-            }
-            elapsed.font(.title2.bold()).foregroundStyle(PebblePalette.dark.timer)
-          }
-          .accessibilityElement(children: .combine)
-          .accessibilityIdentifier("feedTimerExpanded")
-          .privacySensitive()
+          FeedTimerIslandFace(kind: kind, elapsed: elapsed, region: .expanded)
         }
       } compactLeading: {
-        if let kind { KindGlyph(kind: kind) }
+        FeedTimerIslandFace(kind: kind, elapsed: elapsed, region: .leading)
       } compactTrailing: {
-        elapsed.font(.caption2).frame(maxWidth: 58)
+        FeedTimerIslandFace(kind: kind, elapsed: elapsed, region: .trailing)
       } minimal: {
-        if let kind {
-          KindGlyph(kind: kind).accessibilityValue(elapsed.text)
-        } else {
-          elapsed.font(.caption2).minimumScaleFactor(0.65)
-        }
+        FeedTimerIslandFace(kind: kind, elapsed: elapsed, region: .minimal)
       }
       .keylineTint(PebblePalette.dark.timer)
       .widgetURL(CareWidgetFile.todayURL)
     }
-  }
-}
-
-extension FeedTimerKind {
-  fileprivate var label: LocalizedStringKey { self == .nursing ? "Feeding" : "Pumping" }
-  fileprivate var glyph: String { self == .nursing ? "glyph-nurse" : "glyph-pump" }
-}
-
-private struct KindGlyph: View {
-  let kind: FeedTimerKind
-
-  var body: some View {
-    Image(kind.glyph)
-      .renderingMode(.template)
-      .resizable()
-      .scaledToFit()
-      .foregroundStyle(PebblePalette.dark.chipGlyph)
-      .accessibilityLabel(Text(kind.label))
-      .privacySensitive()
-  }
-}
-
-private struct ElapsedTimer: View {
-  let state: FeedTimerAttributes.ContentState
-
-  var text: Text {
-    let start = Date(timeIntervalSince1970: Double(state.startedAtMs) / 1_000)
-    let end = state.endedAtMs.map { max(start, Date(timeIntervalSince1970: Double($0) / 1_000)) }
-    return Text(
-      timerInterval: start...max(start, end ?? .distantFuture), pauseTime: end, countsDown: false)
-  }
-
-  var body: some View {
-    text
-      .monospacedDigit()
-      .lineLimit(1)
-      .accessibilityLabel("Elapsed time")
-      .accessibilityValue(text)
-      .privacySensitive()
-  }
-}
-
-private struct FeedTimerCard: View {
-  @Environment(\.colorScheme) private var colorScheme
-  let kind: FeedTimerKind?
-  let elapsed: ElapsedTimer
-  private var palette: PebblePalette { colorScheme == .dark ? .dark : .light }
-
-  var body: some View {
-    VStack(alignment: .leading, spacing: 2) {
-      if let kind {
-        Text(kind.label).font(.headline).foregroundStyle(palette.textPrimary)
-      }
-      elapsed.font(.title.bold()).foregroundStyle(palette.timer)
-    }
-    .frame(maxWidth: .infinity, alignment: .leading)
-    .padding()
-    .accessibilityElement(children: .combine)
-    .accessibilityIdentifier("feedTimerLockScreen")
-    .privacySensitive()
-    .activityBackgroundTint(palette.surfaceRaised)
   }
 }
 

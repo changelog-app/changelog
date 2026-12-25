@@ -135,9 +135,9 @@ extension ShippedFlowsTests {
   @MainActor
   private func checkGlyph(_ kind: String, in face: XCUIElement, tour: QATour) throws {
     let image = try XCTUnwrap(face.screenshot().image.cgImage)
-    let scale = CGFloat(image.width) / 164
-    // At default text size, Small's 18 pt chip centres a 10 pt glyph inside the 16 pt margin.
-    let rect = CGRect(x: 20 * scale, y: 20 * scale, width: 10 * scale, height: 10 * scale)
+    let scale = CGFloat(image.width) / face.frame.width
+    // At default text size, Small's 18 pt chip centres a 10 pt glyph inside the margin.
+    let rect = CGRect(x: 22 * scale, y: 22 * scale, width: 10 * scale, height: 10 * scale)
     let glyph = try XCTUnwrap(image.cropping(to: rect))
     let context = try XCTUnwrap(
       CGContext(

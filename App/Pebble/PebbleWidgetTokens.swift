@@ -79,8 +79,16 @@ extension Pebble {
     static let statusHeight = WidgetDayLine.quickLog.height
   }
 
+  struct NextFeedComparison {
+    let narrow: CGFloat = 140
+    let reference: CGFloat = 147
+    let wide: CGFloat = 172
+    let height: CGFloat = 72
+  }
+
   enum Widget {
     static let lockLine = LockLine()
+    static let nextFeedComparison = NextFeedComparison()
     static let tight: CGFloat = 3
     static let chipGap: CGFloat = 10
     static let flexMinSmallMedium: CGFloat = 8, flexMinLarge: CGFloat = 12
