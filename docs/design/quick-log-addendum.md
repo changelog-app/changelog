@@ -95,9 +95,9 @@ stop the timer. A recognized hold cancels the tap. Button identifiers stay uncha
 | Ring 1 | labels centred at r 66; band 88–98 (10 thick) | labels 94; band 125–139 |
 | Ring 2 | labels centred at r 120; band 142–152 | labels 170; band 202–216 |
 | Ring 1 segment | 46° (2–3 choices), 38° (4); minimum 34° | Same |
-| Ring 2 segment | 24° | Same |
+| Ring 2 segment | 32° | Same |
 | Notch | 3.5 pt parallel gap between band segments; 3 pt segment corners | 5 / 4.3 |
-| Labels | Text only: "Wet", "Dirty", "Mixed", "Left", "Both", "Right", "120", "15min". Ring 1 16 Semibold, ring 2 15 Semibold, upright, `textPrimary`. Time labels with hours and minutes wrap between units. | 23 / 21, capped there |
+| Labels | Text only: "Wet", "Dirty", "Mixed", "Left", "Both", "Right", "120", "15min". Ring 1 16 Semibold; ring 2 and stop labels 15 Semibold. Upright, `textPrimary`. Hours and minutes wrap between units. Selected stop labels change weight, not size. | 23 / 21, capped there |
 | Last-used marker | 5 pt dot under the matching amount label | 7 pt |
 | Target | Hit areas are angular wedges across the whole zone. Arc at the band: ring 1 ≥ 61 pt (38°), ring 2 ≥ 61 pt; at the labels ring 1 ≥ 44 pt (38° at r 66) | Larger |
 | Reach | Rings end at r 152 | 216 |
@@ -106,7 +106,7 @@ stop the timer. A recognized hold cancels the tap. Button identifiers stay uncha
 **Placement** (deterministic, once when the ring opens):
 1. Preferred centre: 90° (up) if the origin is below the screen's middle, else −90° (down). Log button origins open up; AX rows near the top open down.
 2. Ring 1: rotate the centre from the preferred angle in 0.5° steps, alternating sides, until the band's outer edge (r 98, or the label extent if larger) fits the safe frame. If none fits, shrink segments by 2° (minimum 34°) and retry.
-3. Ring 2: per ring 1 segment, its own arc centred on that segment's angle. Rotate it the same way until it fits. Near a side, ring 2 turns inward.
+3. Ring 2: per ring 1 segment, its own arc centred on that segment's angle. Rotate until the arc and labels fit without label overlap. Near a side, ring 2 turns inward.
 4. List segments left to right by screen x. Labels stay upright.
 5. **Full ring** only if every segment of both rings fits around the origin at 360°/n. Never true for Today's docked log buttons on iPhone.
 

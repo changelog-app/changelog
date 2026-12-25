@@ -1,7 +1,26 @@
 #if DEBUG && targetEnvironment(simulator)
   import Core
   import Foundation
+  import SwiftUI
   import notify
+
+  @Observable final class QAPresentationState {
+    var typeSize = DynamicTypeSize.large
+    var estimateInactive = false
+  }
+
+  struct QAEstimateEnvironment: ViewModifier {
+    @Environment(QAPresentationState.self) private var state
+    @Environment(\.dynamicTypeSize) private var typeSize
+    @Environment(\.scenePhase) private var scenePhase
+
+    func body(content: Content) -> some View {
+      // A presented sheet can retain its inherited override after Today updates.
+      content
+        .dynamicTypeSize(QAHooks.testDynamicType ? state.typeSize : typeSize)
+        .environment(\.scenePhase, state.estimateInactive ? .inactive : scenePhase)
+    }
+  }
 
   extension QAHooks {
     static func estimateFixtureOffsets(_ state: String) -> [Int] {

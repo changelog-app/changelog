@@ -72,7 +72,7 @@ public struct RadialLayout: Sendable {
         if full {
           return placement.segments(count: 3, width: 360 / 3, center: $0.angle)
         }
-        return placement.fit(count: 3, width: 24, preferred: $0.angle, band: .secondary)?.segments
+        return placement.fit(count: 3, width: 32, preferred: $0.angle, band: .secondary)?.segments
       }
       : []
     guard !hasSecondary || outer.count == inner.count else { return nil }
@@ -160,7 +160,7 @@ public struct RadialLayout: Sendable {
       ? previous : nearest
   }
 
-  private struct Band {
+  private struct Band: Equatable {
     let inner: CGFloat
     let outer: CGFloat
     let label: CGFloat
@@ -216,11 +216,18 @@ public struct RadialLayout: Sendable {
         let segments = segments(count: count, width: width, center: center)
         let padding = band.labelPadding
         let labelPadding = CGSize(width: padding.width * scale, height: padding.height * scale)
-        if segments.allSatisfy({
-          contains(point(origin, band.label * scale, $0.angle), padding: labelPadding)
-        }) {
-          return (center, segments)
+        let labels = segments.map { point(origin, band.label * scale, $0.angle) }
+        guard labels.allSatisfy({ contains($0, padding: labelPadding) }) else { continue }
+        if band == .secondary {
+          let overlaps = labels.enumerated().contains { index, label in
+            labels[..<index].contains {
+              abs($0.x - label.x) < 2 * labelPadding.width
+                && abs($0.y - label.y) < 2 * labelPadding.height
+            }
+          }
+          if overlaps { continue }
         }
+        return (center, segments)
       }
       return nil
     }

@@ -19,7 +19,7 @@ struct QuickLogView: View {
   var drawerSettings = LogDrawerSettings()
 
   #if DEBUG && targetEnvironment(simulator)
-    @State private var qaEstimateInactive = false
+    @Environment(QAPresentationState.self) private var qaPresentation
   #endif
 
   var body: some View {
@@ -91,12 +91,6 @@ struct QuickLogView: View {
       }
     }
     .routedLogSheet(item: $sheet, onDismiss: sheetDismissed, content: sheetContent)
-    #if DEBUG && targetEnvironment(simulator)
-      .environment(\.scenePhase, scenePhase)
-      .task {
-        for await inactive in QAHooks.estimatePrivacyRequests() { qaEstimateInactive = inactive }
-      }
-    #endif
   }
 
   private var journalContent: some View {
@@ -256,7 +250,7 @@ struct QuickLogView: View {
 extension QuickLogView {
   fileprivate var scenePhase: ScenePhase {
     #if DEBUG && targetEnvironment(simulator)
-      if qaEstimateInactive { return .inactive }
+      if qaPresentation.estimateInactive { return .inactive }
     #endif
     return systemScenePhase
   }
@@ -298,6 +292,9 @@ extension QuickLogView {
         EstimateDetailsSheet(
           copy: estimatePresentation.copy(for: summary, now: store.estimateNow), store: store
         ) { sheet = .settings(focusEstimate: true) }
+        #if DEBUG && targetEnvironment(simulator)
+          .modifier(QAEstimateEnvironment())
+        #endif
       }
     }
   }

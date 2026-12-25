@@ -194,14 +194,15 @@ private struct RadialFan: View {
       origin: origin, inner: (outer ? 142 : 88) * scale, outer: (outer ? 152 : 98) * scale,
       segment: segment, scale: scale)
     let radius: CGFloat = (outer ? 120 : 66) * scale
-    let labelSize: CGFloat = scale > 1 ? (outer ? 21 : 23) : (outer ? 15 : 16)
+    let timeLabel = outer || state.slot.isStop
+    let labelSize: CGFloat = scale > 1 ? (timeLabel ? 21 : 23) : (timeLabel ? 15 : 16)
+    let selectionBoost: CGFloat = appearance == .active && !state.slot.isStop ? 2 : 0
     let point = RadialLayout.point(origin, radius, segment.angle)
-    let display =
-      outer || state.slot.isStop ? label.replacingOccurrences(of: " ", with: "\n") : label
+    let display = timeLabel ? label.replacingOccurrences(of: " ", with: "\n") : label
     return ZStack(alignment: .topLeading) {
       outline(band, appearance)
       Text(verbatim: display)
-        .font(.system(size: labelSize + (appearance == .active ? 2 : 0), weight: appearance.weight))
+        .font(.system(size: labelSize + selectionBoost, weight: appearance.weight))
         .strikethrough(appearance == .disabled)
         .foregroundStyle(labelColor(appearance))
         .multilineTextAlignment(.center)

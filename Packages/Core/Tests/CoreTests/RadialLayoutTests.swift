@@ -40,7 +40,7 @@ struct RadialLayoutTests {
     expectBand(layout.primary, in: layout, radius: 98)
     for fan in layout.secondary {
       #expect(fan.count == 3)
-      #expect(fan.allSatisfy { $0.width == 24 })
+      #expect(fan.allSatisfy { $0.width == 32 })
       expectBand(fan, in: layout, radius: 152)
     }
   }
@@ -62,7 +62,10 @@ struct RadialLayoutTests {
     #expect(hit(layout, radius: 162, angle: -90).outer)
   }
 
-  @Test(arguments: [(22, 125, false, true), (9, 139, false, false), (9, 150, true, false)])
+  @Test(arguments: [
+    (22, 125, false, true), (9, 139, false, false), (9, 150, true, false),
+    (227, 665, false, false), (227, 665, true, false),
+  ])
   func multilineTimeLabelsFitNearScreenEdge(
     originX: Int, originY: Int, accessibility: Bool, stop: Bool
   ) throws {
@@ -70,16 +73,22 @@ struct RadialLayoutTests {
     let layout = try #require(
       RadialLayout(
         origin: origin, safeFrame: safeFrame, count: 3, accessibility: accessibility, stop: stop))
-    let segments = stop ? layout.primary : layout.secondary.flatMap { $0 }
     let radius: CGFloat = stop ? 66 : 120
     let halfWidth: CGFloat = (stop ? 29 : 27) * layout.scale
     let halfHeight: CGFloat = (stop ? 23 : 22) * layout.scale
-    for segment in segments {
-      let center = RadialLayout.point(origin, radius * layout.scale, segment.angle)
-      let label = CGRect(
-        x: center.x - halfWidth, y: center.y - halfHeight,
-        width: 2 * halfWidth, height: 2 * halfHeight)
-      #expect(safeFrame.contains(label))
+    for fan in stop ? [layout.primary] : layout.secondary {
+      let labels = fan.map { segment in
+        let center = RadialLayout.point(origin, radius * layout.scale, segment.angle)
+        return CGRect(
+          x: center.x - halfWidth, y: center.y - halfHeight,
+          width: 2 * halfWidth, height: 2 * halfHeight)
+      }
+      for (index, label) in labels.enumerated() {
+        #expect(safeFrame.contains(label))
+        if !stop {
+          #expect(!labels[..<index].contains { $0.intersects(label) })
+        }
+      }
     }
   }
 
@@ -203,10 +212,10 @@ struct RadialLayoutTests {
 
     let time = hit(layout, radius: 120, angle: 90)
     #expect(time.secondary == 1)
-    #expect(hit(layout, radius: 120, angle: 106, previous: time).secondary == 1)
-    #expect(hit(layout, radius: 120, angle: 107, previous: time).secondary == 0)
-    #expect(hit(layout, radius: 120, angle: 136, previous: time).secondary == 0)
-    #expect(hit(layout, radius: 120, angle: 136.1, previous: time).secondary == nil)
+    #expect(hit(layout, radius: 120, angle: 110, previous: time).secondary == 1)
+    #expect(hit(layout, radius: 120, angle: 111, previous: time).secondary == 0)
+    #expect(hit(layout, radius: 120, angle: 148, previous: time).secondary == 0)
+    #expect(hit(layout, radius: 120, angle: 148.1, previous: time).secondary == nil)
   }
 
   private func dockedLayout() throws -> RadialLayout {
