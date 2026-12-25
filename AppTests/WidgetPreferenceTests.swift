@@ -140,7 +140,7 @@ struct WidgetPreferenceTests {
         #expect(probe.snapshot?.volumeUnit == .milliliters)
         if fails { throw CocoaError(.fileWriteOutOfSpace) }
         try await journal.append(restored)
-        let snapshot = RestoredSnapshot([bottle, restored])
+        let snapshot = RestoredSnapshot((events: [bottle, restored], newerEntries: .none))
         publisher.publish(snapshot.summary)
         return (1, snapshot)
       }
