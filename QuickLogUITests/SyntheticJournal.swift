@@ -30,6 +30,9 @@ extension XCTestCase {
     continueAfterFailure = false
     let app = XCUIApplication()
     app.launchArguments = (useJournalHour ? [] : ["-qaAppearanceHour", "12"]) + arguments
+    if gate == "FRESH_QUICK_LOG_SIMULATOR", !arguments.contains("-bottleVolumeUnit") {
+      app.launchArguments += ["-bottleVolumeUnit", "milliliters"]
+    }
     if estimateEnabled {
       app.launchArguments += ["-nextFeedEstimateMode", "fixed", "-nextFeedIntervalMinutes", "150"]
     }
