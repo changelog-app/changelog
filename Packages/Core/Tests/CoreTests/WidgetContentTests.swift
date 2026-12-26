@@ -64,7 +64,7 @@ struct WidgetContentTests {
       event(-5, .growth(GrowthMeasurement(weight: Weight(value: 9, unit: .pounds)))),
     ]
     let expected = """
-      {"bottle_ml":90,"day_ms":1767571200000,"diaper":{"at_ms":1767612600000,"kind":"mixed"},\
+      {"bottle_ml":90,"complete":true,"day_ms":1767571200000,"diaper":{"at_ms":1767612600000,"kind":"mixed"},\
       "dirty":1,"feed":{"at_ms":1767610800000,"kind":"bottle","ml":90},"feeds":2,"marks":[\
       {"at_ms":1767608400000,"kind":"nursing","side":"left"},\
       {"at_ms":1767610800000,"kind":"bottle","ml":90},\
@@ -215,13 +215,13 @@ struct WidgetContentTests {
     #expect(ahead.totals(now: noon) == nil && ahead.totals(now: noon + 600)?.feeds == 1)
   }
 
-  /// Half an hour after midnight in New York, on the night that has only 23 hours. Panama is an
-  /// hour behind and still in yesterday. The line is twelve real hours for all of them.
+  /// New York skipped two o'clock half an hour ago: its clocks went on 13 hours since the line began,
+  /// and Panama's 12. The line is twelve real hours for all of them.
   @Test(arguments: ["America/New_York", "America/Panama", "Asia/Tokyo"])
   func publishersDayAndTimeZoneChangeNothing(zone: String) throws {
     var calendar = Calendar(identifier: .gregorian)
     calendar.timeZone = try #require(TimeZone(identifier: zone))
-    let now = try #require(ISO8601DateFormatter().date(from: "2027-03-15T04:30:00Z"))
+    let now = try #require(ISO8601DateFormatter().date(from: "2027-03-14T07:30:00Z"))
     let events = [-43_200.0, -36_000, -600].map {
       CareEvent(date: now + $0, kind: .bottle(amount: milliliters))
     }
@@ -233,19 +233,31 @@ struct WidgetContentTests {
     #expect(totals == [270, 180, 180, 90])
   }
 
-  /// Builds through 2836 don't say what a mark adds. Their marks are all there all the same.
+  /// Builds through 2836 don't say what a mark adds, or that they left one out.
   @Test func olderPublisherLeavesOnlyTheTotalsOut() throws {
     let bottle = event(-60, .bottle(amount: milliliters))
     let own: [CareEvent] = []
     let content = try json(WidgetContent(events: [bottle], now: noon, calendar: utc))
-    let old = content.replacingOccurrences(
-      of: "\"kind\":\"bottle\",\"ml\":90}],", with: "\"kind\":\"bottle\"}],")
-    #expect(old != content)
-    let shown = WidgetSnapshot.showing(
-      server: try reply(old), known: nil, shared: own.revision, local: nil, phone: phone(own))
-    #expect(shown.totals(now: noon) == nil && shown.countsAreCurrent)
-    #expect(shown.lastFeed?.amount == 90 && shown.marks?.count == 1)
-    #expect(shown.totals(now: noon + 11.5 * 3600)?.feeds == 0)
+    for (field, less) in [
+      ("\"kind\":\"bottle\",\"ml\":90}],", "\"kind\":\"bottle\"}],"), ("\"complete\":true,", ""),
+      ("\"complete\":true,", "\"complete\":false,"),
+    ] {
+      let old = content.replacingOccurrences(of: field, with: less)
+      #expect(old != content)
+      let shown = WidgetSnapshot.showing(
+        server: try reply(old), known: nil, shared: own.revision, local: nil, phone: phone(own))
+      #expect(shown.totals(now: noon) == nil && shown.countsAreCurrent)
+      #expect(shown.lastFeed?.amount == 90 && shown.marks?.count == 1)
+    }
+  }
+
+  /// The published start is never earlier than the marks go back.
+  @Test(arguments: [0.0004, 0.0006])
+  func partOfAMillisecondHidesNoEntry(part: Double) throws {
+    let now = noon + part
+    let content = try #require(WidgetContent(events: [], now: now, calendar: utc))
+    let start = DayLineWindow(now: now).start.timeIntervalSince1970
+    #expect((0..<0.0011).contains(Double(content.since) / 1000 - start))
   }
 
   @Test func timerRunningHereJoinsTheOthersEntries() throws {

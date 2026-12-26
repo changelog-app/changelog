@@ -48,30 +48,59 @@ struct WidgetTotalsTests {
     #expect(shown.runningFeedStart != nil && shown.totals(now: now)?.feeds == feeds)
   }
 
-  @Test func moreMarksThanFitHideTotalsUntilTheRestIsGone() {
-    let full = snapshot((0..<48).map { event(Double($0) * -600, .diaper(.wet)) })
-    let more = snapshot((0..<50).map { event(Double($0) * -600, .diaper(.wet)) })
-    #expect(more.marks?.count == 48 && more.totals(now: now) == nil)
-    // The two that didn't fit have left the line by then, and 48 is still right.
-    let gone = now + window - 47 * 600
-    #expect(more.totals(now: gone)?.wet == 48 && more.totals(now: gone - 1) == nil)
-    #expect(full.totals(now: gone)?.wet == 48)
-    #expect(
-      snapshot((0..<47).map { event(Double($0) * -600, .diaper(.wet)) }).totals(now: now)?.wet == 47
-    )
+  /// The snapshot, and what the others' widgets make of the same entries.
+  private func both(_ events: [CareEvent]) throws -> [WidgetSnapshot] {
+    let content = try JSONEncoder().encode(
+      #require(WidgetContent(events: events, now: now, calendar: .current)))
+    let reply =
+      "{\"last_feed_at_ms\":null,\"last_diaper_at_ms\":null,\"nursing_since_ms\":null,"
+      + "\"updated_at_ms\":0,\"content\":" + (String(bytes: content, encoding: .utf8) ?? "") + "}"
+    let own: [CareEvent] = []
+    let phone = PhoneWidgetState(
+      summary: Summary(events: own), revision: own.revision, estimate: .off,
+      volumeUnit: .milliliters)
+    return [
+      snapshot(events),
+      .showing(
+        server: try JSONDecoder().decode(PracticeWidgetTimes.self, from: Data(reply.utf8)),
+        known: nil, shared: own.revision, local: nil, phone: phone),
+    ]
   }
 
-  /// The partner's clock is five minutes ahead. The bottle joins line and totals when it's due.
-  @Test func entryFromAFastClockCountsOnceItsTimeHasCome() throws {
-    let bottle = CareEvent.Kind.bottle(amount: Volume(value: 120, unit: .milliliters))
-    let events = [event(-600, .diaper(.wet)), event(300, bottle)]
-    let content = try #require(WidgetContent(events: events, now: now, calendar: .current))
-    #expect(content.marks.count == 2)
-    let shown = snapshot(events)
-    #expect(shown.totals(now: now)?.feeds == 0 && shown.visibleMarks(now: now).count == 1)
-    let due = try #require(shown.totals(now: now + 300))
-    #expect(due.feeds == 1 && due.bottleTotal == 120 && due.wet == 1)
-    #expect(shown.visibleMarks(now: now + 300).count == 2)
+  @Test func moreMarksThanFitHideTotals() throws {
+    func diapers(_ count: Int) -> [CareEvent] {
+      (0..<count).map { event(Double($0) * -600, .diaper(.wet)) }
+    }
+    for full in try both(diapers(48)) { #expect(full.totals(now: now)?.wet == 48) }
+    for more in try both(diapers(49)) {
+      #expect(more.marks?.count == 48 && more.countsAreCurrent)
+      #expect([0, window, 2 * window].allSatisfy { more.totals(now: now + $0) == nil })
+    }
+  }
+
+  /// The partner's clock is five minutes ahead. The bottle stays off the line, so once it's due it
+  /// would be missing from the totals.
+  @Test(arguments: [CareEvent.Kind.bottle(amount: nil), .nursingStart(side: .left)])
+  func entryFromAFastClockHidesTotals(kind: CareEvent.Kind) throws {
+    let ahead = event(300, kind)
+    let ended = event(400, .nursingStop(startID: ahead.id))
+    let isFeed = kind != .bottle(amount: nil)
+    let events = [event(-600, .diaper(.wet)), ahead] + (isFeed ? [ended] : [])
+    for shown in try both(events) {
+      #expect(shown.marks?.map(\.kind) == [.diaper])
+      #expect([0, 300, window].allSatisfy { shown.totals(now: now + $0) == nil })
+    }
+    // Nothing on the line or in the totals comes from these.
+    let other = [event(300, .note("A synthetic note")), event(300, .pumpStart)]
+    for shown in try both([events[0]] + other) { #expect(shown.totals(now: now)?.wet == 1) }
+  }
+
+  /// An entry only a newer build can read may be a feed.
+  @Test func unreadableEntryHidesTotals() {
+    let shown = WidgetSnapshot(
+      summary: Summary(events: [event(-60, .diaper(.wet))]), generatedAt: now, preference: .off,
+      calendar: .current, readsAll: false)
+    #expect(shown.totals(now: now) == nil && shown.countsAreCurrent && shown.marks?.count == 1)
   }
 
   @Test func clockSetBackHidesTotals() {
@@ -86,8 +115,8 @@ struct WidgetTotalsTests {
     let zero = Date(timeIntervalSinceReferenceDate: 0)
     let old = try decode(#"{"generatedAt":0,\#(marks),\#(today)}"#)
     #expect(old.countsAreCurrent && old.totals(now: zero) == nil)
-    // The bottle has left the line. Nothing unknown is on it.
-    #expect(old.totals(now: zero + window - 40)?.feeds == 1)
+    // The bottle has left the line. That build didn't say if it left an entry out.
+    #expect(old.totals(now: zero + window - 40) == nil)
     let afterPush = try decode(#"{"generatedAt":0,\#(marks)}"#)
     #expect(!afterPush.countsAreCurrent && afterPush.totals(now: zero) == nil)
     let beforeMarks = try decode(

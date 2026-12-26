@@ -24,6 +24,10 @@ extension WidgetScreenshotTests {
       let totals = large.descendants(matching: .any)
         .matching(NSPredicate(format: "label == %@", speech))
       XCTAssertEqual(totals.count, 1, "Totals must count what the line draws")
+      let estimate = large.descendants(matching: .any)
+        .matching(
+          NSPredicate(format: "label MATCHES %@", #"Next feed estimate: around 1:25\sAM\..*"#))
+      XCTAssertTrue(estimate.firstMatch.exists, "Not drawn at 12:30 AM")
       let attachment = XCTAttachment(screenshot: large.screenshot())
       attachment.name = "widget-face-large-midnight-\(mode)"
       attachment.lifetime = .keepAlways
@@ -60,14 +64,13 @@ extension WidgetScreenshotTests {
 
   private func launchCareFace(
     _ app: XCUIApplication, state: String, mode: String, sizeCategory: String,
-    now: String? = nil
+    now: String = "2026-01-05T14:41"
   ) {
     app.terminate()
     app.launchArguments =
       ["-qaJournal", UUID().uuidString, "-AppleLocale", "en_US", "-AppleLanguages", "(en)"]
-      + widgetFaceArguments(state, mode: mode)
+      + widgetFaceArguments(state, mode: mode, now: now)
       + ["-UIPreferredContentSizeCategoryName", "UICTContentSizeCategory\(sizeCategory)"]
-      + (now.map { ["-qaNow", $0] } ?? [])
     app.launch()
   }
 }

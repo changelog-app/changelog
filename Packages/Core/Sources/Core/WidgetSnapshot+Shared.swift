@@ -48,12 +48,11 @@ extension WidgetSnapshot {
     runningPumpStart = phone.pumpStart
     lastDiaper = content.diaper.map { date($0.at) }
     lastDiaperKind = content.diaper?.kind
-    let marks = content.marks.map {
+    marks = content.marks.map {
       Mark(
         date: date($0.at), kind: $0.kind, side: $0.side, amount: $0.milliliters, diaper: $0.diaper)
     }
-    self.marks = marks
-    countsFrom = Self.countsFrom(date(content.since), marks)
+    countsFrom = content.complete == true ? date(content.since) : .distantFuture
     recent = nil
     volumeUnit = phone.volumeUnit
     practice = false

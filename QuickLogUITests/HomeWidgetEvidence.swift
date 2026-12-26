@@ -17,10 +17,12 @@ extension XCTestCase {
       .joined(separator: " ")
   }
 
-  func widgetFaceArguments(_ state: String, mode: String) -> [String] {
+  func widgetFaceArguments(
+    _ state: String, mode: String, now: String = "2026-01-05T14:41"
+  ) -> [String] {
     [
       "-syntheticJournal", "-syntheticWidget", state,
-      "-qaWidgetAppearance", mode, "-qaNow", "2026-01-05T14:41",
+      "-qaWidgetAppearance", mode, "-qaNow", now,
     ]
   }
 

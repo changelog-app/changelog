@@ -99,7 +99,7 @@ generation never returns times from the previous mode.
 - Up to 48 day line marks: nursing, bottle or diaper entries that started no more
   than 12 hours before generation, each with date, kind and nursing side; since
   [#743 choice A](https://github.com/changelog-app/changelog/issues/743#issuecomment-8090149134) also a
-  bottle's amount or a diaper's kind. Plus the time since when the marks are complete.
+  bottle's amount or a diaper's kind. Plus the time since when the marks are complete, if they are.
 
 Never include notes, growth entries, names, milk type, or pump data beyond the
 running pump start. Read older files without these optional fields.

@@ -460,7 +460,7 @@ public let marks: [Mark]?
 
 - **Why 12 h is enough:** the window starts at now − 12 h, and now ≥ `generatedAt`. Every save already reloads the timeline (#359), so later entries arrive with a new snapshot.
 - **Cap: 48** (Q11). The synthetic dense day (18 feeds and 11 diapers in 24 h) puts 14 marks in a 12-hour window, so 48 leaves room for about three times that. It is about 2 KB of JSON.
-- **Totals** ([#743](https://github.com/changelog-app/changelog/issues/743)): a bottle mark also has `amount` (mL, 0 if none was logged), a diaper mark `diaper` (wet, dirty, mixed). Missing means unknown. `countsFrom`: the marks are complete since then; nil if an entry may be missing.
+- **Totals** ([#743](https://github.com/changelog-app/changelog/issues/743)): a bottle mark also has `amount` (mL, 0 if none was logged), a diaper mark `diaper` (wet, dirty, mixed). Missing means unknown. `countsFrom`: the marks are complete since then. In the distant future if one was left out (more than 48, dated ahead of the clock, or readable only by a newer build): totals hide, marks stay. Nil after a push without the entries.
 - **Excluded:** pumps (Care times ignores them; Q7), notes, growth, corrections.
 - **Running nursing** is not a mark. It's drawn from `runningFeedStart`.
 - **Compatibility:** decode with `decodeIfPresent`. When `marks` is nil (a snapshot written by an older app), draw the marks `recent` covers. `recent` can later be derived from `marks`.

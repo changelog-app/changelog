@@ -29,19 +29,16 @@ extension WidgetSnapshot {
   /// False after a push, until the app has the entries behind the new times.
   public var countsAreCurrent: Bool { countsFrom != nil }
 
+  var isComplete: Bool { countsFrom.map { $0 != .distantFuture } ?? false }
+
   /// Nil if an entry, or what it adds, may be missing. A total is right or hidden.
   public func totals(now: Date) -> Totals? {
     let window = DayLineWindow(now: now).start...now
-    guard let countsFrom, marks != nil, window.lowerBound >= countsFrom,
+    guard let countsFrom, window.lowerBound >= countsFrom,
       var totals = Totals(visibleMarks(now: now))
     else { return nil }
     if let runningFeedStart, window.contains(runningFeedStart) { totals.feeds += 1 }
     return totals
-  }
-
-  /// Where complete marks begin. If some didn't fit, that's the oldest one kept.
-  static func countsFrom(_ start: Date, _ marks: [Mark]) -> Date {
-    marks.count < markLimit ? start : max(start, marks[0].date)
   }
 }
 

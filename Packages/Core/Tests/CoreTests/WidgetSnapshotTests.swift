@@ -221,11 +221,11 @@ extension WidgetSnapshotTests {
       CareEvent(date: midnight + 1, kind: .bottle(amount: nil)),
     ])
     let snapshot = WidgetSnapshot(summary: summary, generatedAt: midnight)
-    #expect(snapshot.marks?.map(\.date) == [start, midnight, midnight + 1])
+    #expect(snapshot.marks?.map(\.date) == [start, midnight])
     #expect(snapshot.visibleMarks(now: midnight).map(\.date) == [start, midnight])
     #expect(snapshot.marks?.first?.side == .left)
     #expect(snapshot.lastDiaperKind == .mixed)
-    #expect(snapshot.visibleMarks(now: midnight + 60).map(\.date) == [midnight, midnight + 1])
+    #expect(snapshot.visibleMarks(now: midnight + 60).map(\.date) == [midnight])
     let data = try JSONEncoder().encode(snapshot)
     let fields = try #require(JSONSerialization.jsonObject(with: data) as? [String: Any])
     let marks = try #require(fields["marks"] as? [[String: Any]])

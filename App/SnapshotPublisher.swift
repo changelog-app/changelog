@@ -20,6 +20,13 @@ struct SnapshotPublisher: Sendable {
     let summary: Core.Summary
     /// Nil keeps the widget from trusting another phone's content.
     let revision: UUID?
+    /// False if the journal has an entry only a newer build can read.
+    let readsAll: Bool
+
+    init(summary: Core.Summary, revision: UUID?, newerEntries: NewerEntries?) {
+      (self.summary, self.revision) = (summary, revision)
+      readsAll = newerEntries == NewerEntries.none
+    }
   }
 
   private final class PublicationGate: Sendable {
@@ -113,22 +120,43 @@ struct SnapshotPublisher: Sendable {
     }
   }
 
-  func publish(_ events: [CareEvent]) {
+  /// The store can be ahead of it: a save that ends right after a merge loads the merged entries.
+  /// False too while a publication waits in the queue.
+  func shows(_ history: JournalRead) -> Bool {
+    guard enabled else { return true }
+    return gate.last.withLock {
+      $0?.revision == history.events.revision
+        && $0?.readsAll == (history.newerEntries == .none)
+    }
+  }
+
+  func publish(_ events: [CareEvent], newerEntries: NewerEntries = .none) {
     enqueue {
-      let summary = Core.Summary(events: events)
-      writeSnapshot(.init(summary: summary, revision: events.revision), generatedAt: .now)
+      writeSnapshot(
+        .init(
+          summary: Core.Summary(events: events), revision: events.revision,
+          newerEntries: newerEntries),
+        generatedAt: .now)
     }
   }
 
   func publish(_ snapshot: RestoredSnapshot) {
     enqueue {
-      let revision = snapshot.history.events.revision
-      writeSnapshot(.init(summary: snapshot.summary, revision: revision), generatedAt: .now)
+      let history = snapshot.history
+      writeSnapshot(
+        .init(
+          summary: snapshot.summary, revision: history.events.revision,
+          newerEntries: history.newerEntries),
+        generatedAt: .now)
     }
   }
 
-  func republishPreferences(_ summary: Core.Summary?, generatedAt: Date) {
-    let projection = summary.map { Projection(summary: $0, revision: nil) }
+  func republishPreferences(
+    _ summary: Core.Summary?, newerEntries: NewerEntries?, generatedAt: Date
+  ) {
+    let projection = summary.map {
+      Projection(summary: $0, revision: nil, newerEntries: newerEntries)
+    }
     enqueue { writeSnapshot(projection, generatedAt: generatedAt, preferencesOnly: true) }
   }
 
@@ -176,7 +204,7 @@ struct SnapshotPublisher: Sendable {
     let settings = preferences()
     let snapshot = WidgetSnapshot(
       summary: projection.summary, generatedAt: generatedAt, preference: settings.estimate,
-      calendar: .current, volumeUnit: settings.volumeUnit)
+      calendar: .current, volumeUnit: settings.volumeUnit, readsAll: projection.readsAll)
     do {
       // First: a snapshot with an entry nobody else has must never look shared.
       try writePhone(

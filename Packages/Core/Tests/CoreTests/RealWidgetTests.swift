@@ -199,6 +199,16 @@
         try await phone.log(-50, .nursingStop(startID: feed))
         try await phone.live.synchronize()
         #expect(try await isShared())
+        // The others can make a pump a feed. This phone would keep its reopened one.
+        let pump = try await phone.log(-49, .pumpStart)
+        let end = try await phone.log(-45, .pumpStop(startID: pump))
+        try await phone.live.synchronize()
+        #expect(try await isShared())
+        try await phone.log(-44, .stopUndone(stopID: end))
+        #expect(try await !isShared())
+        try await phone.log(-43, .pumpStop(startID: pump))
+        try await phone.live.synchronize()
+        #expect(try await isShared())
         // The log refuses this edit. It stays here, so this widget must not show the others' total.
         await store.admit(phone.join)
         let amount = Volume(value: 60, unit: .milliliters)

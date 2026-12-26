@@ -31,6 +31,9 @@ public struct WidgetContent: Codable, Equatable, Sendable {
   }
 
   let since: Int64
+  /// `marks` has every feed and diaper since then, each with what it adds. Builds through 2836 don't
+  /// say, and it's nil if one had to be left out.
+  let complete: Bool?
   /// Builds through 2836 drop content without these five. Newer ones count the marks.
   let day: Int64
   let feeds: Int
@@ -45,25 +48,24 @@ public struct WidgetContent: Codable, Equatable, Sendable {
   private enum CodingKeys: String, CodingKey {
     case since = "since_ms"
     case day = "day_ms"
-    case feeds, wet, dirty, marks, feed, diaper, estimate
+    case feeds, wet, dirty, marks, feed, diaper, estimate, complete
     case bottleMilliliters = "bottle_ml"
   }
 
   init?(events: [CareEvent], now: Date, calendar: Calendar) {
-    // As the app itself reads its journal, so both show the same.
-    let running = Set(
-      Timeline(events: events).openSessions
-        .flatMap { Timeline.observedIDs(for: $0.id, in: events) })
-    let summary = Summary(events: events.filter { !running.contains($0.id) })
+    let summary = Self.finished(events)
     let shown = WidgetSnapshot(
       summary: summary, generatedAt: now, preference: .off, calendar: calendar)
+    let start = DayLineWindow(now: now).start
     let today = summary.entries.compactMap { WidgetSnapshot.Mark($0.value) }
       .filter { calendar.isDate($0.date, inSameDayAs: now) }
     guard let totals = WidgetSnapshot.Totals(today),
-      let since = Self.milliseconds(DayLineWindow(now: now).start),
+      let since = Self.milliseconds(start),
       let day = Self.milliseconds(calendar.startOfDay(for: now))
     else { return nil }
-    self.since = since
+    // Never earlier than the marks go back.
+    self.since = Date(timeIntervalSince1970: Double(since) / 1000) < start ? since + 1 : since
+    complete = shown.isComplete ? true : nil
     self.day = day
     feeds = totals.feeds
     bottleMilliliters = totals.bottleTotal
@@ -86,6 +88,14 @@ public struct WidgetContent: Codable, Equatable, Sendable {
     estimate = summary.learnedEstimate(now: now, calendar: calendar).flatMap { learned in
       Self.milliseconds(learned.date).map { Estimate(at: $0, fromMinutes: learned.fromMinutes) }
     }
+  }
+
+  /// As the app itself reads its journal, so both show the same.
+  static func finished(_ events: [CareEvent]) -> Summary {
+    let running = Set(
+      Timeline(events: events).openSessions
+        .flatMap { Timeline.observedIDs(for: $0.id, in: events) })
+    return Summary(events: events.filter { !running.contains($0.id) })
   }
 
   private static func milliseconds(_ date: Date) -> Int64? { CareEvent.milliseconds(date) }

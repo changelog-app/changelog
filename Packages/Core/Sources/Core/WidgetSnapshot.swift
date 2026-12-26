@@ -36,16 +36,17 @@ public struct WidgetSnapshot: Codable, Equatable, Sendable {
   public let runningFeedSide: Side?
   public let lastFeed: LastFeed?
   public let nextFeedAround: Date?
-  /// `marks` has every entry since then. Nil if one may be missing.
+  /// `marks` has every entry since then, each with what it adds. In the distant future if this isn't
+  /// known. Nil if marks may even be missing: after a push, until the app has the entries.
   let countsFrom: Date?
   public let recent: [Recent]?
   public let marks: [Mark]?
   public let volumeUnit: VolumeUnit?
   public let practice: Bool?
   private static let recentLimit = 5
-  static let markLimit = 48
+  private static let markLimit = 48
 
-  /// Builds through 2836 wrote a day's totals. They had all marks then, without what each adds.
+  /// Builds through 2836 wrote a day's totals, and marks without what each adds.
   private enum OldKeys: String, CodingKey { case today }
 
   public init(from decoder: Decoder) throws {
@@ -77,7 +78,7 @@ public struct WidgetSnapshot: Codable, Equatable, Sendable {
     let hadTotals = try decoder.container(keyedBy: OldKeys.self).contains(.today)
     countsFrom =
       try fields.decodeIfPresent(Date.self, forKey: .countsFrom)
-      ?? (hadTotals ? Self.countsFrom(DayLineWindow(now: generatedAt).start, marks ?? []) : nil)
+      ?? (hadTotals ? .distantFuture : nil)
     recent = try fields.decodeIfPresent([Recent].self, forKey: .recent).map {
       Array($0.prefix(Self.recentLimit))
     }
@@ -124,7 +125,7 @@ public struct WidgetSnapshot: Codable, Equatable, Sendable {
 
   public init(
     summary: Summary, generatedAt: Date, preference: EstimatePreference, calendar: Calendar,
-    volumeUnit: VolumeUnit = .milliliters, practice: Bool = false
+    volumeUnit: VolumeUnit = .milliliters, practice: Bool = false, readsAll: Bool = true
   ) {
     if practice {
       self = Self(practiceSummary: summary, generatedAt: generatedAt)
@@ -152,7 +153,8 @@ public struct WidgetSnapshot: Codable, Equatable, Sendable {
     }
 
     let details = Self.details(summary: summary, date: generatedAt)
-    countsFrom = Self.countsFrom(DayLineWindow(now: generatedAt).start, details.marks)
+    countsFrom =
+      readsAll && details.isComplete ? DayLineWindow(now: generatedAt).start : .distantFuture
     recent = details.recent
     marks = details.marks
     lastFeed = details.lastFeed
@@ -161,12 +163,14 @@ public struct WidgetSnapshot: Codable, Equatable, Sendable {
   private struct Details {
     let recent: [Recent]
     let marks: [Mark]
+    let isComplete: Bool
     let lastFeed: LastFeed?
   }
 
   private static func details(summary: Summary, date: Date) -> Details {
     var rows: [Recent] = []
-    let start = DayLineWindow(now: date).start
+    let window = DayLineWindow(now: date).start...date
+    var isComplete = true
     var marks: [Mark] = []
     var latest: LastFeed?
     for entry in summary.entries {
@@ -178,9 +182,11 @@ public struct WidgetSnapshot: Codable, Equatable, Sendable {
       }
 
       // Timeline pins open sessions first. Recent rows use start times instead.
-      // An entry from a phone whose clock is ahead waits in `marks` until its time has come.
-      if !entry.value.isRunning, marks.count < markLimit, mark.date >= start {
+      if !entry.value.isRunning, window.contains(mark.date), marks.count < markLimit {
         marks.append(mark)
+      } else if !entry.value.isRunning, mark.date >= window.lowerBound {
+        // Too many, or from a phone whose clock is ahead: due later, and then it would be missing.
+        isComplete = false
       }
       let index = rows.firstIndex { $0.date < mark.date } ?? rows.endIndex
       if index < recentLimit {
@@ -188,7 +194,8 @@ public struct WidgetSnapshot: Codable, Equatable, Sendable {
         if rows.count > recentLimit { rows.removeLast() }
       }
     }
-    return Details(recent: rows, marks: marks.reversed(), lastFeed: latest)
+    return Details(
+      recent: rows, marks: marks.reversed(), isComplete: isComplete, lastFeed: latest)
   }
 
   public func visibleMarks(now: Date) -> [Mark] {

@@ -644,7 +644,7 @@ stays for the next; a busy device makes its whole log wait for the next sweep.
   diaper kind, an earlier entry, a deletion or an Undo. Pumps, notes, growth, republished times,
   marks that only got too old and a new day mark nothing. Content that isn't `complete` can look the
   same after such a change, so any new feed, diaper, stop, undone stop or correction marks then.
-  One exception: `complete` going away marks too, even if a build through 2836 only logged a note.
+  One exception: `complete` coming or going marks too, even if only a note or a pump was logged.
 - Flagged: every device with a token of every active member, any account. Skipped: the caller's
   own device named by `x-device-id`. No header (builds through 2489) → nobody skipped, so the
   writer gets a harmless extra wake. Naming another member's device does nothing.
@@ -810,14 +810,18 @@ one set of merge rules (§3).
     `shared.json`, the server times it has seen and `shared`, a revision.
   - Revision: XOR of all entry IDs in the journal. Entries never change, so it names their set.
     `shared` is set only if confirmed entries alone would draw the same widget. An unsent entry, a
-    refused one and an undone stop count; a note and a timer running here don't. Set after the first
-    sync of an empty log too.
+    refused one and an undone stop count; a note and a timer running here don't. It goes by
+    all feeds and diapers since the line began, also those that don't fit. Not set while a session
+    the server has as finished runs again here, or the journal has an entry this build can't read.
+    Set after the first sync of an empty log too. Stored as `sharedInFull`, so a record from builds
+    through 2836, which compared less, doesn't count.
   - Same revision in both files: the server has all this phone shows. Then `content` replaces the
     entries, and this phone adds its unit, its estimate setting and its running timers. Works with an
     old or missing `snapshot.json`. A save during the request: local snapshot.
   - Large counts the marks its line draws, plus a feed running here, at the time it draws. No day,
-    no time zone. Hidden if a visible mark doesn't say what it adds (publisher through 2836), if 48 or
-    more were logged, or if the publisher's clock is ahead, until those moments have passed.
+    no time zone. Right or hidden: `complete` is missing, the journal has an entry this build can't
+    read, a mark doesn't say what it adds, or the publisher's clock is ahead. The same rules hold for
+    `snapshot.json`. Its marks stay on the line.
   - Nothing newer on the server (whole milliseconds): local snapshot, unchanged, if there is one.
   - Newer, but no content or no matching revision: move only last feed
     and last diaper. Timers running here never change. The day line stays. Totals hide until the
