@@ -45,6 +45,7 @@
       private(set) var runOut: (@MainActor @Sendable () -> Void)?
       var refuses = false
       var onAsk: (@MainActor () -> Void)?
+      var onReturn: (@MainActor () -> Void)?
 
       func request(
         _ expired: @escaping @MainActor @Sendable () -> Void
@@ -53,7 +54,10 @@
         runOut = expired
         onAsk?()
         if refuses { expired() }
-        return { self.givenBack += 1 }
+        return {
+          self.givenBack += 1
+          self.onReturn?()
+        }
       }
     }
 
