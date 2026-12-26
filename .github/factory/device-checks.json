@@ -25,7 +25,7 @@
     {
       "issue": 652,
       "title": "offline erase on two iPhones",
-      "after": "1e5d7864489863da34fd4759a98416ccd3badd26",
+      "after": "2a44a2b47d3f89cd4c7304a99a4259a697bef62f",
       "setup": "Use two test iPhones (A and B) with different Apple Accounts. The owner is on B. Use a disposable shared log for practice; TestFlight uses real sync. Use made-up entries only: erase deletes every entry on A.",
       "steps": [
         "Install build {build} on both iPhones. Add a Changelog widget to A. Log a practice diaper on B and check that A receives it.",
