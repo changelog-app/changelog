@@ -150,9 +150,10 @@ public actor SyncSession {
     return try await live.widgetState()
   }
 
-  public func knownTimes() async throws -> WidgetSnapshot? {
+  /// For `WidgetSnapshot.showing(server:known:shared:local:phone:)`.
+  public func knownWidget() async throws -> (times: WidgetSnapshot, shared: UUID?)? {
     guard let live, !isPractice else { throw SyncSessionError.realDataBlocked }
-    return try await live.knownTimes()
+    return try await live.knownWidget()
   }
 
   public func appendPractice(_ event: CareEvent) async throws -> AppendOutcome {

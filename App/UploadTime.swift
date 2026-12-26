@@ -55,6 +55,33 @@ extension PracticeLiveSync {
     if flow.liveMembership != nil, Task.isCancelled { return nil }
     return await fetch(flow: flow)
   }
+
+  /// iOS suspends the app seconds after it leaves the screen, often right after a save.
+  func leaveScreen() {
+    suspend()
+    if store?.pendingSyncCount ?? 0 > 0 { localSave() }
+  }
+
+  func uploadOffScreen() {
+    guard let flow else { return }
+    UploadTime(uploadTime).run { _ = await self.fetch(flow: flow) }
+  }
+
+  /// The server refused a pass. Is this phone still in the log? On a task of its own: ending sharing
+  /// cancels the pass before the cleanup is done. A slow check goes on, but holds up no retry.
+  func confirmMembership(_ session: SyncSession) async {
+    let (answered, signal) = AsyncStream<Void>.makeStream()
+    Task {
+      if current(session) { await flow?.refresh() }
+      signal.finish()
+    }
+    let limit = Task {
+      try? await Task.sleep(for: confirmLimit)
+      signal.finish()
+    }
+    for await _ in answered {}
+    limit.cancel()
+  }
 }
 
 extension PracticeLiveSync {

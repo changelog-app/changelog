@@ -116,7 +116,9 @@ struct TimerStops {
       ? ShortcutEnvironment.unlockReply : ShortcutEnvironment.saveFailed
   }
 
-  func stop(_ choice: TimerChoice, env: ShortcutEnvironment) async -> String {
+  func stop(
+    _ choice: TimerChoice, env: ShortcutEnvironment, now: @escaping @Sendable () -> Date = { .now }
+  ) async -> String {
     let observedNursing = choice == .pumping ? nil : nursing
     let observedPump = choice == .nursing ? nil : pump
     do {
@@ -125,7 +127,7 @@ struct TimerStops {
       let publisher = env.publisher
       let stops = try await env.withJournal(access) { journal in
         try CareLog.stopObserved(
-          nursingID: observedNursing?.id, pumpID: observedPump?.id, at: .now, journal: journal,
+          nursingID: observedNursing?.id, pumpID: observedPump?.id, at: now(), journal: journal,
           publisher: publisher, author: author)
       }
       if !stops.isEmpty { try await env.finishSave(store, access: access) }
@@ -133,10 +135,12 @@ struct TimerStops {
       if let stop = stops.first {
         switch (stop.kind, observedNursing, observedPump) {
         case (.nursingStop, let start?, _):
-          let duration = DurationText.spoken(seconds: stop.date.timeIntervalSince(start.date))
+          let duration = FeedText.pastDuration(
+            seconds: stop.date.timeIntervalSince(start.date), spoken: true, startsSentence: true)
           return "Nursing stopped. \(duration)."
         case (.pumpStop, _, let start?):
-          let duration = DurationText.spoken(seconds: stop.date.timeIntervalSince(start.date))
+          let duration = FeedText.pastDuration(
+            seconds: stop.date.timeIntervalSince(start.date), spoken: true, startsSentence: true)
           return "Pumping stopped. \(duration). Add the amount in Changelog."
         default: return ShortcutEnvironment.saveFailed
         }

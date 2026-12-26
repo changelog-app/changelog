@@ -21,6 +21,7 @@ struct TimelineScreen: View {
   let account: AccountHolder
   @Environment(\.calendar) private var calendar
   @Environment(\.scenePhase) private var scenePhase
+  @Environment(\.dynamicTypeSize) private var typeSize
   @Environment(\.pebblePalette) private var palette
   @Environment(\.accessibilityReduceMotion) private var reduceMotion
   @Environment(\.colorSchemeContrast) private var contrast
@@ -57,6 +58,7 @@ struct TimelineScreen: View {
     .navigationDestination(isPresented: $showCaregivers) {
       if let flow = account.caregiverFlow { CaregiversScreen(flow: flow, store: store) }
     }
+    .onChange(of: showCaregivers) { _, showing in if showing { store.leaveUndoTab() } }
     .routedLogSheet(item: $sheet) { sheet in
       switch sheet {
       case .picker: LogPicker(store: store) { self.sheet = .creation($0) }
@@ -73,12 +75,11 @@ struct TimelineScreen: View {
     ScrollViewReader { scroll in
       ScrollView {
         VStack(alignment: .leading, spacing: Pebble.Spacing.sectionGapTimeline) {
+          if typeSize.isAccessibilitySize { JournalNotices(store: store) }
           JournalSyncNotice(
             store: store, flow: account.caregiverFlow, showCaregivers: $showCaregivers)
           let openIDs = Set(
-            [store.summary?.openNursing?.id, store.summary?.openPump?.id].compactMap {
-              $0
-            })
+            [store.summary?.openNursing?.id, store.summary?.openPump?.id].compactMap { $0 })
           ForEach(store.entries.filter { openIDs.contains($0.id) }) { entry in
             VStack(spacing: 0) {
               entryButton(entry, running: true).id(entry.id)
@@ -88,8 +89,7 @@ struct TimelineScreen: View {
             }
             .background(palette.surfaceRecessed)
           }
-          FailedEntryBanners(store: store)
-            .padding(.horizontal, Pebble.Spacing.screenMargin)
+          if !typeSize.isAccessibilitySize { JournalNotices(store: store) }
           if let summary = store.summary {
             NewerEntriesNotice(store: store, timeline: true)
             if store.entries.isEmpty, store.newerEntriesMessage == nil {
@@ -104,13 +104,13 @@ struct TimelineScreen: View {
               }
             }
           } else if store.phase != .unavailable {
-            ProgressView("Opening journal")
-              .padding(.horizontal, Pebble.Spacing.readingInset)
+            ProgressView("Opening journal").padding(.horizontal, Pebble.Spacing.readingInset)
           }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
         .padding(.bottom, Pebble.Spacing.sectionGapTimeline)
       }
+      .revealNewestFailure(store, using: scroll)
     }
     .safeAreaInset(edge: .bottom, spacing: 0) { JournalFeedback(store: store) }
     .foregroundStyle(palette.textPrimary)

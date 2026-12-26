@@ -251,5 +251,5 @@ Owner setup: none (uses O1, O2). blocked_by: 12, #230.
 - Widget key, `register_widget_key`, `widget-summary` function; provider fetches
   with snapshot fallback (§10).
 - "Updated 3:05 AM" on widgets; pumps never shown.
-- Tests: `widget-summary` returns only times for the key's log; an unknown key
-  gets 401.
+- Tests: `widget-summary` returns only times for the key's log (since #731 also
+  [widget content](sync-design.md#94-widget-content)); an unknown key gets 401.

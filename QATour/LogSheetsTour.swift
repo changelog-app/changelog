@@ -26,8 +26,15 @@ extension QATourTests {
     if mode != .ax5 { captureWhenStates() }
     if mode == .ax5 { return }
     for kind in ["Diaper", "Nursing"] {
-      step("sheets-earlier-\(kind.lowercased())", flow: "log-sheets", restore: cancelLogOverlay) {
+      step("sheets-menu-\(kind.lowercased())", flow: "log-sheets", audit: false) {
         try tapLogControl(app.buttons["log\(kind)"])
+        let titles =
+          kind == "Diaper" ? ["Wet", "Dirty", "Mixed"] : ["Left", "Right", "Both", "No side"]
+        for title in titles {
+          try expect(app.buttons[title].waitForExistence(timeout: 10), "Missing \(title) action")
+        }
+      }
+      step("sheets-earlier-\(kind.lowercased())", flow: "log-sheets", restore: cancelLogOverlay) {
         let earlier = app.buttons["menuEarlier"]
         try tapLogControl(earlier.exists ? earlier : app.buttons["Earlier…"])
         let value = element("whenStepper")
@@ -62,9 +69,9 @@ extension QATourTests {
     }
   }
 
-  private func logSheetArguments() -> [String] {
+  private func logSheetArguments(at time: String = "14:26") -> [String] {
     [
-      "-qaJournal", UUID().uuidString, "-qaNow", "2026-01-05T14:26",
+      "-qaJournal", UUID().uuidString, "-qaNow", "2026-01-05T\(time)",
       "-AppleLanguages", "(en)", "-AppleLocale", "en_US",
     ]
   }
@@ -75,7 +82,7 @@ extension QATourTests {
       ("Diaper", "Diaper, wet"), ("Bottle", "Bottle"), ("Pump", "Pump"),
     ]
     for (kind, label) in cases {
-      let arguments = logSheetArguments()
+      let arguments = logSheetArguments(at: "14:26:37")
       step("sheets-\(kind.lowercased())-save", flow: "log-sheets", restore: cancelLogOverlay) {
         launch(mode, arguments: arguments)
         try openLogPicker()
@@ -83,6 +90,12 @@ extension QATourTests {
         if kind == "Pump" { try tapLogControl(app.buttons["Past pump"]) }
         try chooseFifteenMinutesAgo()
         try tapLogControl(app.buttons["save\(kind)"])
+        if kind == "Diaper" {
+          let saved = element("lastDiaper")
+          try expect(
+            saved.wait(for: \.label, toEqual: "Diaper, wet, 15 minutes ago", timeout: 10),
+            "Today did not read 15 minutes immediately")
+        }
         try verifySavedTime("2:11 PM", label: label, arguments: arguments)
       }
     }
@@ -171,6 +184,12 @@ extension QATourTests {
       try expect(value.waitForExistence(timeout: 10), "\(kind) sheet did not open")
       if let segment { try tapLogControl(app.buttons[segment]) }
       XCTAssertEqual(value.label, section)
+      if id == "diaper" || id == "nursing-start" {
+        let title = id == "diaper" ? "Mixed" : "Both"
+        let tile = app.buttons[title]
+        try tapLogControl(tile)
+        XCTAssertTrue(tile.isSelected)
+      }
 
       let earlier = app.buttons["whenEarlier"]
       let later = app.buttons["whenLater"]

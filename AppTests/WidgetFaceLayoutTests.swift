@@ -75,8 +75,7 @@ struct WidgetFaceLayoutTests {
             for typeSize in textSizes {
               try options.check(
                 face, size: proposal.size, minimum: count, typeSize: typeSize, context: context,
-                elements: quickLogElements(
-                  fixture.content, small: family == .systemSmall, selected: selected))
+                elements: quickLogElements(fixture.content, selected: selected))
             }
           }
         }
@@ -143,7 +142,7 @@ extension WidgetFaceLayoutTests {
           expected.insert("feed detail")
         }
         if snapshot?.lastDiaperKind != nil { expected.insert("diaper detail") }
-        if hasRoomForTotals && snapshot?.today(on: now) != nil {
+        if hasRoomForTotals && snapshot?.totals(now: now) != nil {
           for glyph in ["glyph-nurse", "glyph-bottle", "glyph-wet", "glyph-dirty"] {
             expected.formUnion([
               "\(glyph) total glyph", "\(glyph) total number", "\(glyph) total unit",
@@ -156,27 +155,15 @@ extension WidgetFaceLayoutTests {
   }
 
   private func quickLogElements(
-    _ content: CareWidgetContent, small: Bool, selected: [QuickLogWidgetLayout.Tile]
+    _ content: CareWidgetContent, selected: [QuickLogWidgetLayout.Tile]
   ) -> Set<String> {
     let snapshot = content.snapshot
     let nursing = snapshot?.runningFeedStart != nil
     let pumping = snapshot?.runningPumpStart != nil
     var expected: Set<String> = []
-    if !small || content.quickLogOverride != nil {
+    if content.quickLogOverride != nil {
       if content.practice { expected.insert("mode") }
       if content.unavailable { expected.insert("unavailable") }
-    }
-    if !small {
-      if !content.practice { expected.insert("day line") }
-      if nursing { expected.formUnion(["Nursing timer", "Nursing timer glyph"]) }
-      if pumping { expected.formUnion(["Pumping timer", "Pumping timer glyph"]) }
-      if !content.unavailable && !nursing && !pumping {
-        if snapshot?.lastFeedStart != nil {
-          expected.formUnion(["last feed label", "last feed time"])
-        } else {
-          expected.insert(snapshot?.lastDiaper == nil ? "empty" : "missing feed")
-        }
-      }
     }
     var keys = Set(selected)
     if nursing { keys.insert(.nursing) }
@@ -189,7 +176,7 @@ extension WidgetFaceLayoutTests {
         default: key.rawValue.capitalized
         }
       expected.formUnion(["\(title) key glyph", "\(title) key label"])
-      if small && ((key == .nursing && nursing) || (key == .pump && pumping)) {
+      if (key == .nursing && nursing) || (key == .pump && pumping) {
         expected.insert("\(title) key timer")
       }
     }

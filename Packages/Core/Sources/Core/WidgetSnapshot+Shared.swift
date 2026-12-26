@@ -8,6 +8,68 @@ extension WidgetSnapshot {
       generatedAt: changedAt, practice: false)
   }
 
+  /// What this phone's widget shows after asking the server.
+  ///
+  /// Another phone's `content` counts only if the server has all this phone knows, except a timer
+  /// running here. Then it also stands in for a lost snapshot.
+  /// - Parameters:
+  ///   - known: What the server held when this phone last caught up.
+  ///   - shared: The entries here that the server had then. Nil if it lacked one a widget shows.
+  public static func showing(
+    server: PracticeWidgetTimes, known: Self?, shared: UUID?, local: Self?,
+    phone: PhoneWidgetState?
+  ) -> Self {
+    let remote = server.snapshot
+    let newer = known.map { isLater(remote.generatedAt, $0.generatedAt) } ?? true
+    let asks = newer || local == nil
+    if asks, let phone, let shared, phone.revision == shared, let content = server.content {
+      return Self(content: content, changedAt: remote.generatedAt, phone: phone)
+    }
+    return merging(
+      remote: remote, known: known, local: local, automaticEstimate: phone?.isAutomatic ?? true)
+  }
+
+  private init(content: WidgetContent, changedAt: Date, phone: PhoneWidgetState) {
+    func date(_ milliseconds: Int64) -> Date {
+      Date(timeIntervalSince1970: Double(milliseconds) / 1000)
+    }
+    let running = phone.nursingStart
+    let feed = content.feed.map {
+      LastFeed(date: date($0.at), kind: $0.kind, side: $0.side, amount: $0.milliliters)
+    }
+    if let running, feed.map({ !Self.isLater($0.date, running) }) ?? true {
+      lastFeed = LastFeed(date: running, kind: .nursing, side: phone.nursingSide, amount: nil)
+    } else {
+      lastFeed = feed
+    }
+    lastFeedStart = lastFeed?.date
+    runningFeedStart = running
+    runningFeedSide = phone.nursingSide
+    runningPumpStart = phone.pumpStart
+    lastDiaper = content.diaper.map { date($0.at) }
+    lastDiaperKind = content.diaper?.kind
+    marks = content.marks.map {
+      Mark(
+        date: date($0.at), kind: $0.kind, side: $0.side, amount: $0.milliliters, diaper: $0.diaper)
+    }
+    countsFrom = content.complete == true ? date(content.since) : .distantFuture
+    recent = nil
+    volumeUnit = phone.volumeUnit
+    practice = false
+    generatedAt = changedAt
+
+    func around(_ minutes: Int) -> Date? {
+      feed?.date.addingTimeInterval(Double(minutes) * 60)
+    }
+    switch phone.estimate {
+    case .fixed(let minutes) where running == nil: nextFeedAround = around(minutes)
+    case .automatic(let fallback) where running == nil:
+      let learned = content.estimate.flatMap { fallback >= $0.fromMinutes ? date($0.at) : nil }
+      nextFeedAround = learned ?? around(fallback)
+    case .off, .fixed, .automatic: nextFeedAround = nil
+    }
+  }
+
   /// This phone's snapshot, corrected by times another device published since it last caught up.
   ///
   /// `known` is what the server held at that catch-up. Timers belong to this phone, so `remote`
@@ -55,7 +117,7 @@ extension WidgetSnapshot {
         return local.nextFeedAround?.addingTimeInterval(moves ? feed.timeIntervalSince(last) : 0)
       }
     }
-    today = nil
+    countsFrom = nil
     // The server doesn't say whether a new feed was nursing or a bottle. Never guess its mark.
     func added(to diapers: [Date]) -> [Date] {
       [diaper].compactMap(\.self).filter { new in !diapers.contains { Self.same($0, new) } }

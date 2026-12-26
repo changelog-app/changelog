@@ -66,8 +66,8 @@ actor LiveSyncEngine {
     try await withJournal { [scope, author] in try $0.scopedWidgetState(scope, author: author) }
   }
 
-  func knownTimes() async throws -> WidgetSnapshot? {
-    try await withJournal { [scope] in try $0.knownTimes(scope) }
+  func knownWidget() async throws -> (times: WidgetSnapshot, shared: UUID?)? {
+    try await withJournal { [scope] in try $0.knownWidget(scope) }
   }
 
   func appendPractice(_ event: CareEvent) async throws -> AppendOutcome {
@@ -163,12 +163,8 @@ actor LiveSyncEngine {
       errorCode = failure
     }
     if !catchUpFailed {
-      do {
-        try await putSummaryIfDirty()
-      } catch {
-        try checkActive()
-        errorCode = SyncFailure.classify(error, fallback: .invalidResponse)
-      }
+      // Every entry is through by now. A summary that isn't stays pending for the next pass.
+      do { try await putSummaryIfDirty() } catch { try checkActive() }
     }
     try checkActive()
     lastError = errorCode
@@ -191,10 +187,20 @@ actor LiveSyncEngine {
   private func upload(
     _ outgoing: [[Journal.PendingLine]], oneByOne: inout Bool
   ) async throws -> Bool {
+    // More than one request: this phone publishes after it has read them all back.
+    var summary: SyncSummary?
+    if outgoing.count == 1 {
+      let ids = Set(outgoing[0].map(\.id))
+      summary = try await withJournal { [scope] in try $0.uploadSummary(scope, sending: ids) }
+    }
     for batch in outgoing {
       let receipt: SyncUploadReceipt
       do {
-        receipt = try await transport.upload(batch.map(\.line), scope: scope)
+        let lines = batch.map(\.line)
+        receipt =
+          if let summary {
+            try await transport.upload(lines, scope: scope, summary: summary)
+          } else { try await transport.upload(lines, scope: scope) }
       } catch SyncFailure.refused {
         try checkActive()
         if oneByOne { try await withJournal { [scope] in try $0.keepHere(batch[0].id, scope) } }

@@ -15,7 +15,7 @@
       /// As ChangelogApp and PracticePushRuntime do for an intent and for a push.
       func save(_ action: QuickLogAction, in directory: URL) async throws -> UUID {
         let env = ShortcutEnvironment(
-          journal: store.journal, defaults: .standard, publisher: .discarding,
+          journal: store.journal, defaults: .standard, publisher: store.publisher,
           modeStore: DemoModeStore(applicationSupport: directory, realJournal: store.journal),
           sharing: {
             try? await flow.restoreForPush()
@@ -58,13 +58,15 @@
     }
 
     func launch(
-      _ member: CaregiverFlow.LiveMembership, in directory: URL, server: ListenerProbe,
-      signedIn: Bool = true, journal: Journal? = nil
+      _ member: CaregiverFlow.LiveMembership, in directory: URL,
+      server: any PracticeListeningTransport, signedIn: Bool = true, journal: Journal? = nil,
+      publisher: SnapshotPublisher = .discarding,
+      publishKnown: @escaping PracticeLiveSync.KnownPublisher = { _, _ in false }
     ) throws -> Launch {
-      let live = PracticeLiveSync { _, _ in server }
+      let live = PracticeLiveSync(publishKnown: publishKnown) { _, _ in server }
       let flow = makeFlow(
         live, directory: directory, user: signedIn ? member.user : nil, journal: journal)
-      let store = QuickLogStore(journal: try flow.selectedJournal(), publisher: .discarding)
+      let store = QuickLogStore(journal: try flow.selectedJournal(), publisher: publisher)
       store.sharing = flow
       live.store = store
       let launch = Launch(flow: flow, store: store, live: live)
@@ -164,6 +166,23 @@
       }
     }
 
+    @Test func leavingTheScreenHoldsTimeForWaitingEntriesOnly() async throws {
+      try await withSharedPhone { member, directory, server in
+        let phone = try launch(member, in: directory, server: server)
+        try await phone.open()
+        #expect(await phone.store.save(.nursingStart(side: .left)))
+        try await wait { phone.live.diagnostics?.status == .waiting && server.callbacks != nil }
+        phone.live.leaveScreen()
+        #expect(phone.time.asked == 0)
+        // Locked in the middle of a save: it lands after the app left.
+        #expect(await phone.store.save(.diaper(.wet)))
+        #expect(phone.time.asked == 1)
+        try await wait { phone.time.givenBack == 1 }
+        #expect(server.uploads == [try #require(phone.store.events.last).id])
+        await phone.live.stop()
+      }
+    }
+
     @Test func overlappingPassesUploadOnce() async throws {
       try await withSharedPhone { member, directory, server in
         let phone = try launch(member, in: directory, server: server)
@@ -176,15 +195,46 @@
         #expect(await phone.store.save(.diaper(.wet)))
         try await wait { online != nil }
         // The open app uploads, then someone locks it, a push arrives and they come back.
-        phone.live.suspend()
+        phone.live.leaveScreen()
         let push = Task { try await phone.wake() }
         try await Task.sleep(for: .milliseconds(20))
         await phone.live.start(flow: phone.flow, member: member)
+        #expect(phone.time.asked == 1 && phone.time.givenBack == 0)
         online?.resume()
         try await push.value
-        try await wait { phone.store.pendingSyncCount == 0 }
+        try await wait { phone.time.givenBack == 1 && phone.store.pendingSyncCount == 0 }
         #expect(server.uploads == [try #require(phone.store.events.last).id])
         await phone.live.stop()
+      }
+    }
+
+    @Test(arguments: [true, false])
+    func leavingTheScreenSendsNothingOnceStopped(erasing: Bool) async throws {
+      try await withSharedPhone { member, directory, server in
+        let phone = try launch(member, in: directory, server: server)
+        try await phone.open()
+        var hanging = false
+        server.beforeUpload = {
+          hanging = true
+          try await Task.sleep(for: .seconds(60))
+        }
+        #expect(await phone.store.save(.diaper(.wet)))
+        try await wait { hanging }
+        phone.live.leaveScreen()
+        #expect(phone.time.asked == 1)
+        // Sign-out and erase block the account, the end of sharing drops the membership. Then both
+        // stop the live log.
+        if erasing {
+          phone.flow.disconnectingUser = member.user
+        } else {
+          phone.flow.eligibleMembership = nil
+        }
+        await phone.live.stop()
+        try await wait { phone.time.givenBack == 1 }
+        server.beforeUpload = nil
+        #expect(await phone.store.save(.diaper(.dirty)))
+        phone.live.leaveScreen()
+        #expect(phone.time.asked == 1 && phone.time.givenBack == 1 && server.uploads.isEmpty)
       }
     }
 

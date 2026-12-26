@@ -143,6 +143,7 @@ targets:
       - App/PhoneErase.swift
       - App/PushDevices.swift
       - App/PumpShortcuts.swift
+      - App/QuickLogGlyph.swift
       - App/QuickLogIntent.swift
       - App/QuickLogStore.swift
       - App/QuickLogStore+Commit.swift
@@ -150,10 +151,12 @@ targets:
       - App/QuickLogStore+Loading.swift
       - App/QuickLogStore+Newer.swift
       - App/QuickLogStore+TimerActions.swift
+      - App/QuickLogStore+Undo.swift
       - App/RadialSlot.swift
       - App/SettingsPreferences.swift
       - App/SettingsSyncSetup.swift
       - App/SheetVolume.swift
+      - App/SnapshotPublisher.swift
       - App/SyntheticWidget.swift
       - App/SyncConfig.swift
       - App/SyncClient.swift

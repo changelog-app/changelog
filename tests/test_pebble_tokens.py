@@ -64,6 +64,11 @@ class PebbleTokenTests(unittest.TestCase):
     def test_swift_palettes_match_design_tokens(self):
         self.assertEqual(swift_palettes(), TOKENS["color"])
 
+    def test_swift_undo_window_matches_design_token(self):
+        source = (ROOT / "App/Pebble/PebbleTokens.swift").read_text()
+        seconds = re.search(r"undoAutoDismiss: Duration = \.seconds\((\d+)\)", source)[1]
+        self.assertEqual(int(seconds), TOKENS["motion"]["banner"]["undoAutoDismissSeconds"])
+
     def test_swift_lock_line_matches_design_tokens(self):
         source = (ROOT / "App/Pebble/PebbleWidgetTokens.swift").read_text()
         body = re.search(r"struct LockLine \{(.*?)\n  \}", source, re.S)[1]

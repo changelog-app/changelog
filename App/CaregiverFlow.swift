@@ -25,6 +25,7 @@ final class CaregiverFlow {
   var record: CaregiverMembershipRecord? {
     didSet {
       if oldValue?.logID != record?.logID || oldValue?.joinID != record?.joinID {
+        invalidateUndo()
         revision &+= 1
         roster = nil
         invite = nil
@@ -42,7 +43,9 @@ final class CaregiverFlow {
   var checkingMembership = false
   var membershipFailure: MembershipFailure?
   private(set) var revision: UInt = 0
-  var eligibleMembership: LiveMembership?
+  var eligibleMembership: LiveMembership? {
+    willSet { if newValue != eligibleMembership { invalidateUndo() } }
+  }
   var unreadableWidgetUser: UUID?
   var disconnectingUser: UUID?
   var endedMembership: LiveMembership?
@@ -54,6 +57,7 @@ final class CaregiverFlow {
   var page = Page.opening
   private(set) var busy = false
   var message: String?
+  @ObservationIgnored var invalidateUndo: () -> Void = {}
   init(
     account: any AccountService, client: (any MembershipClient)?, directory: URL, project: String,
     realJournal: Journal, recoveryKey: @escaping (UUID, UUID, String) -> UUID,

@@ -19,24 +19,24 @@ struct CaregiverScanner: View {
         case .checking:
           ProgressView("Opening camera")
         case .explain:
-          ContentUnavailableView {
-            Label("Scan your partner’s invite", systemImage: "qrcode.viewfinder")
-          } description: {
-            Text("Changelog uses the camera to read the invite code on your partner’s iPhone.")
-          } actions: {
+          cameraPrompt(
+            "Scan your partner’s invite", systemImage: "qrcode.viewfinder",
+            description:
+              "Changelog uses the camera to read the invite code on your partner’s iPhone."
+          ) {
             SheetPrimaryButton(
-              title: "Continue", id: "caregiverCameraContinue", enabled: true,
+              title: "Continue", id: "caregiverCameraContinue", enabled: true, insetsLabel: true,
               action: requestCamera)
           }
         case .settings:
-          ContentUnavailableView {
-            Label("Camera access is off", systemImage: "camera")
-          } description: {
-            Text("Allow camera access in Settings to scan an invite.")
-          } actions: {
+          cameraPrompt(
+            "Camera access is off", systemImage: "camera",
+            description: "Allow camera access in Settings to scan an invite."
+          ) {
             if let url = URL(string: UIApplication.openSettingsURLString) {
               SheetPrimaryButton(
-                title: "Open Settings", id: "caregiverCameraSettings", enabled: true
+                title: "Open Settings", id: "caregiverCameraSettings", enabled: true,
+                insetsLabel: true
               ) { openURL(url) }
             }
           }
@@ -57,6 +57,26 @@ struct CaregiverScanner: View {
       .onChange(of: scenePhase, initial: true) { refreshCamera() }
     }
     .presentationBackground(palette.background)
+  }
+
+  private func cameraPrompt<Action: View>(
+    _ title: LocalizedStringKey, systemImage: String, description: LocalizedStringKey,
+    @ViewBuilder action: () -> Action
+  ) -> some View {
+    ScrollView {
+      VStack(spacing: Pebble.Size.LogSheet.primaryGap) {
+        ContentUnavailableView {
+          Label(title, systemImage: systemImage)
+        } description: {
+          Text(description)
+        }
+        action()
+          .padding(.horizontal, Pebble.Spacing.screenMargin)
+      }
+      .frame(maxWidth: .infinity)
+    }
+    .defaultScrollAnchor(.center, for: .alignment)
+    .scrollBounceBehavior(.basedOnSize)
   }
 
   @ViewBuilder private var reader: some View {

@@ -37,6 +37,9 @@ Keep Off linked directly to Settings and hide the card during nursing (§11).
 For other states, replace §11’s noninteractive box with the sheet above.
 “Estimate settings” dismisses it and opens Settings at Next feed estimate.
 Close or swipe down returns to the card. Keep Today’s Settings gear.
+Keep the sheet open when text size changes or the app goes inactive. Cover
+the sheet and hide its content from assistive technology while inactive.
+Close it when nursing starts, the estimate turns off, or the journal is erased.
 
 For fallback estimates, show what counted, why Automatic
 couldn't use recent gaps and where the interval came from. Never imply that
@@ -49,8 +52,8 @@ learned and long-gap sheets. The table specifies all other states in text.
 
 | State | Today and sheet content |
 |---|---|
-| Learned, at least 3 matching gaps | Keep “Based on recent feeds.” Show both medians and the weighted interval as pictured. |
-| Learned, fewer than 3 matching gaps | Show overall only. “Only 2 gaps started in the evening. We used the typical gap across all 7 feeds.” Use actual counts. Omit the band comparison and strip marks. |
+| Learned, at least 3 matching gaps | Keep “Based on recent feeds.” First paragraph: “The typical gap was 2h 20min overall and 2h 5min for daytime starts.” Second: “The last feed started in the daytime, so we count the daytime median twice and the overall median once.” |
+| Learned, fewer than 3 matching gaps | First paragraph: “Only 2 gaps started in the evening.” Second: “We used the typical gap of 2h 20min across all 7 feeds.” Use actual counts and gaps. Omit the band comparison and strip marks. |
 | Learning, fewer than 6 groups | Show counted starts in order, with day labels across midnight. “Automatic needs at least 6 feeds in 48 hours to estimate a gap from recent feeds.” No median. |
 | Learning, long gaps | Show count, typical gap and the threshold for extra checks. Explain the first failed check from C. No learned interval. |
 | Fixed | “Your setting adds 2h 30min to the last feed start.” Show start, interval and result only. |
@@ -64,18 +67,23 @@ Use one shared result (§16). Refresh card and sheet together on
 edits, sync, settings or clock changes. Use local times and actual durations.
 Keep full precision for calculation. Round only for display. Use “around”
 even when the time has passed. Card and hero: time only.
-Counted starts and start lines: show the day when the date changes.
+Counted starts and start lines: show a date only outside today, without a year.
+Use “Dec 14 at 11:30 PM” on the start line. Speak “December 14 at 11:30 PM.”
 Use compact durations on the card and sheet: `30min`, `2h`, `2h 30min`.
 Keep number and unit together. Speak hours and minutes in full.
 
 - Automatic counts bottle and finished nursing starts through now. Group
   starts less than 30 minutes from the group’s first. Count groups within
-  48 hours of the newest group’s first start, inclusive. Explain any merge:
-  “Two starts less than 30 minutes apart counted as one feed.”
+  48 hours of the newest group’s first start, inclusive. Add any merge
+  explanation to paragraph one: “Two starts less than 30 minutes apart
+  counted as one feed.”
 - Learning adds the fallback to the latest **raw** start. Use the actual
-  Automatic interval. Say “your last fixed interval” when a prior choice
-  is known, “the default 3h” for a fresh install, otherwise “the fallback
-  interval”. Never infer the source from the duration alone.
+  Automatic interval. Use the reason in paragraph one and the source in
+  paragraph two. Say “your last fixed interval” only after an explicit pick.
+  Track the pick on this device only. Say “the default 3h” before any
+  setting change; otherwise say “the fallback interval” if no pick is known.
+  Record the interval when leaving Fixed. Preserve older Automatic intervals for the math
+  without treating them as picks.
   Fixed uses the latest feed start without grouping. Learned adds the
   interval to the newest group’s **first** start. Label that time “Group
   start” when the two differ.
@@ -102,18 +110,23 @@ Overall 140, daytime 125. `(140 + 2 × 125) / 3 = 130`.
 Use sentences for VoiceOver (§15). Combine Today’s lines and hide decorative
 marks. Hint “Shows estimate details” for the sheet and “Opens Settings” for Off.
 Focus the sheet heading, then read the result and reason once:
-“Next feed estimate: around 3:20 PM. The last feed started at 1:10 PM.
-Across 8 feeds the typical gap was 2 hours 20 minutes. For 3 daytime gaps
-it was 2 hours 5 minutes. Daytime counts twice, giving 2 hours 10 minutes.”
+“Around 3:20 PM. The last feed started at 1:10 PM.
+The typical gap was 2 hours 20 minutes overall and 2 hours 5 minutes for
+daytime starts. The last feed started in the daytime, so we count the
+daytime median twice and the overall median once.”
 Offer individual durations in order after the learned summary.
-For learning, read the reason instead: “We counted 4 feeds in 48 hours.
-Automatic needs at least 6. We used your last fixed interval of 2 hours
-30 minutes.” Keep Close and Estimate settings separate. Restore focus on dismissal.
+For learning, read the two explanation paragraphs:
+“Automatic needs at least 6 feeds in 48 hours to estimate a gap from recent feeds.
+For now, it adds your last fixed interval of 2 hours 30 minutes to the latest feed start.”
+Keep Close and Estimate settings separate. Restore focus on dismissal.
 
 At accessibility sizes expand to a scrolling full sheet. Stack labels and
 values; replace the strip with a list. Keep text independent of color.
 Before shipping, check each state in light and dark with synthetic data,
 including VoiceOver order, AX5, Increase Contrast and a nursing start during review.
+With details open, switch from standard to accessibility text size, then
+leave and return to the app. Check that details disappear while inactive,
+return without reopening, and read as two paragraphs in Automatic.
 
 ## Rejected
 

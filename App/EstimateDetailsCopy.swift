@@ -53,11 +53,15 @@ struct EstimateDetailsCopy {
     return Text("Around \(estimatedTime)")
   }
 
-  var anchorSentence: Text? {
+  var anchorSentence: String? {
     guard let anchor = evidence.anchor else { return nil }
-    return anchor == evidence.latestStart
-      ? Text("The last feed started at \(clock(anchor)).")
-      : Text("The last feed group started at \(clock(anchor)).")
+    let clock = clock(anchor, spoken: true)
+    switch (anchor == evidence.latestStart, isToday(anchor)) {
+    case (true, true): return String(localized: "The last feed started at \(clock).")
+    case (true, false): return String(localized: "The last feed started on \(clock).")
+    case (false, true): return String(localized: "The last feed group started at \(clock).")
+    case (false, false): return String(localized: "The last feed group started on \(clock).")
+    }
   }
 
   var mergeSentence: String? {
@@ -72,30 +76,52 @@ struct EstimateDetailsCopy {
           """)
   }
 
-  func learned(spoken: Bool) -> Text {
-    guard let overall = evidence.overallMedian, let band = evidence.band else { return Text("") }
-    let count = evidence.countedStarts.count
-    let overallGap = EstimateDuration.text(overall, spoken: spoken)
-    if let median = evidence.bandMedian, let interval = evidence.interval {
-      let medianGap = EstimateDuration.text(median, spoken: spoken)
-      let finalGap = EstimateDuration.text(interval, spoken: spoken)
-      return Text(
-        """
-        Across \(count) feeds, the typical gap was \(overallGap). \
-        For \(evidence.bandGapCount) gaps \(bandPhrase(band)), it was \(medianGap). \
-        The last feed group started \(bandPhrase(band)), so we count that median twice \
-        and the overall median once, giving \(finalGap).
-        """)
+  func automaticParagraphs(spoken: Bool) -> [String] {
+    let paragraphs: (String, String)
+    switch result.basis {
+    case .learned:
+      guard let overall = evidence.overallMedian, let band = evidence.band else { return [] }
+      paragraphs = learnedParagraphs(overall: overall, band: band, spoken: spoken)
+    case .learning:
+      paragraphs = (learningReason(spoken: spoken), fallback(spoken: spoken))
+    case .fixed, nil:
+      return []
     }
-    let bandCount =
+    let first = mergeSentence.map { paragraphs.0 + " " + $0 } ?? paragraphs.0
+    return [first, paragraphs.1]
+  }
+
+  private func learnedParagraphs(
+    overall: TimeInterval, band: FeedEstimateExplanation.Band, spoken: Bool
+  ) -> (String, String) {
+    let count = evidence.countedStarts.count
+    let overallGap = EstimateDuration.string(overall, spoken: spoken)
+    let timing = bandPhrase(band)
+    if let median = evidence.bandMedian {
+      let medianGap = EstimateDuration.string(median, spoken: spoken)
+      let band = band.localizedName
+      let typical = String(
+        localized: "The typical gap was \(overallGap) overall and \(medianGap) for \(band) starts.")
+      let weighting =
+        evidence.anchor == evidence.latestStart
+        ? String(
+          localized:
+            "The last feed started \(timing), so we count the \(band) median twice and the overall median once."
+        )
+        : String(
+          localized:
+            "The last feed group started \(timing), so we count the \(band) median twice and the overall median once."
+        )
+      return (typical, weighting)
+    }
+    let matching =
       evidence.bandGapCount == 1
-      ? Text("Only one gap started \(bandPhrase(band)).")
-      : Text("Only \(evidence.bandGapCount) gaps started \(bandPhrase(band)).")
-    return Text(
-      """
-      \(bandCount) \
-      We used the typical gap of \(overallGap) across all \(count) feeds.
-      """)
+      ? String(localized: "Only one gap started \(timing).")
+      : String(localized: "Only \(evidence.bandGapCount) gaps started \(timing).")
+    return (
+      matching,
+      String(localized: "We used the typical gap of \(overallGap) across all \(count) feeds.")
+    )
   }
 
   func fallbackHeading(spoken: Bool) -> String {
@@ -178,8 +204,10 @@ struct EstimateDetailsCopy {
     calendar.isDate(date, inSameDayAs: now)
   }
 
-  func clock(_ date: Date) -> String {
-    isToday(date) ? time(date) : formatted(date, as: .init(date: .abbreviated, time: .shortened))
+  func clock(_ date: Date, spoken: Bool = false) -> String {
+    let time = time(date)
+    guard let day = startDay(date, spoken: spoken) else { return time }
+    return String(localized: "\(day) at \(time)")
   }
 
   var startsCaption: String {
@@ -189,11 +217,7 @@ struct EstimateDetailsCopy {
   }
 
   func startLabel(_ date: Date) -> String {
-    let time = time(date)
-    if let day = startDay(date, spoken: true) {
-      return String(localized: "Feed start, \(day) at \(time)")
-    }
-    return String(localized: "Feed start, \(time)")
+    String(localized: "Feed start, \(clock(date, spoken: true))")
   }
 
   func time(_ date: Date) -> String {
@@ -214,11 +238,21 @@ struct EstimateDetailsCopy {
     return date.formatted(style)
   }
 
-  private func bandPhrase(_ band: FeedEstimateExplanation.Band) -> Text {
+  private func bandPhrase(_ band: FeedEstimateExplanation.Band) -> String {
     switch band {
-    case .day: Text("during the day")
-    case .evening: Text("in the evening")
-    case .overnight: Text("overnight")
+    case .day: String(localized: "in the daytime")
+    case .evening: String(localized: "in the evening")
+    case .overnight: String(localized: "overnight")
+    }
+  }
+}
+
+extension FeedEstimateExplanation.Band {
+  fileprivate var localizedName: String {
+    switch self {
+    case .day: String(localized: "daytime")
+    case .evening: String(localized: "evening")
+    case .overnight: String(localized: "overnight")
     }
   }
 }

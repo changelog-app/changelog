@@ -48,6 +48,7 @@ extension ShippedFlowsTests {
         visibleDuration: "3h", tour: tour)
     }
     estimateDetailsFallbacks(tour)
+    stableEstimateDetails(tour)
     midnightEstimate(tour)
   }
 }
@@ -57,9 +58,9 @@ extension ShippedFlowsTests {
   private func midnightEstimate(_ tour: QATour) {
     tour.launch(
       tour.appearance, interval: 180,
-      extra: ["-qaEstimateFixture", "midnight", "-qaNow", "2026-12-15T23:30"])
+      extra: ["-qaEstimateFixture", "midnight", "-qaNow", "2026-12-15T00:30"])
     tour.step("estimate-after-midnight", flow: "estimate") {
-      try checkToday(time: "2:00 AM", footnote: "from your setting.", tour: tour)
+      try checkToday(time: "2:30 AM", footnote: "from your setting.", tour: tour)
     }
     tour.step("estimate-details-midnight", flow: "estimate") {
       try openEstimateDetails(tour)
@@ -67,8 +68,48 @@ extension ShippedFlowsTests {
         .matching(NSPredicate(format: "label BEGINSWITH 'Around '")).firstMatch
       try tour.require(hero)
       let label = hero.label.split(whereSeparator: \.isWhitespace).joined(separator: " ")
-      try tour.check(label == "Around 2:00 AM", label)
+      try tour.check(label == "Around 2:30 AM", label)
+      let start = tour.app.staticTexts
+        .matching(NSPredicate(format: "label BEGINSWITH 'The last feed started'")).firstMatch
+      try tour.require(start)
+      let spoken = start.label.split(whereSeparator: \.isWhitespace).joined(separator: " ")
+      try tour.check(spoken == "The last feed started on December 14 at 11:30 PM.", spoken)
       try tour.require(tour.app.buttons["estimateSettings"])
+    }
+  }
+
+  @MainActor
+  private func stableEstimateDetails(_ tour: QATour) {
+    let app = tour.app
+    tour.launch(
+      tour.appearance, interval: nil,
+      extra: automaticEstimateArguments + [
+        "-qaEstimateFixture", "merged", "-qaNow", "2026-12-15T13:10",
+        "-qaEstimatePrivacy", "YES", "-qaTestDynamicType", "YES",
+      ])
+    tour.step("estimate-details-merged", flow: "estimate") {
+      try openEstimateDetails(tour)
+      let first = app.staticTexts.matching(
+        NSPredicate(format: "label ENDSWITH 'counted as one feed.'")
+      ).firstMatch
+      try tour.require(first)
+      try tour.check(first.label.hasPrefix("The typical gap was"), first.label)
+      let second = app.staticTexts.matching(
+        NSPredicate(format: "label CONTAINS 'median twice'")
+      ).firstMatch
+      try tour.require(second)
+    }
+    tour.step("estimate-details-stable", flow: "estimate") {
+      let nav = app.navigationBars["Next feed estimate"]
+      let list = app.staticTexts["Oldest to newest · 48 hours"]
+      notify_post("com.kivarsha.changelog.qa-text-size.accessibility1")
+      try tour.require(list)
+      notify_post("com.kivarsha.changelog.qa-estimate-scene.inactive")
+      try tour.check(nav.waitForNonExistence(timeout: 10), "Estimate visible while inactive")
+      try tour.check(!list.exists, "Estimate gaps visible while inactive")
+      notify_post("com.kivarsha.changelog.qa-estimate-scene.active")
+      try tour.require(nav)
+      try tour.require(list)
     }
   }
 }
@@ -173,7 +214,8 @@ extension ShippedFlowsTests {
         mode, interval: nil,
         extra: [
           "-nextFeedEstimateMode", "automatic", "-nextFeedIntervalMinutes", "150",
-          "-nextFeedLastFixedMinutes", "150", "-qaEstimateFixture", "sparse",
+          "-nextFeedLastFixedMinutes", "150", "-nextFeedPickedFixedInterval", "YES",
+          "-qaEstimateFixture", "sparse",
           "-qaNow", "2026-12-15T\(time)",
         ])
       tour.step("estimate-details-sparse", flow: "estimate") {
@@ -198,7 +240,8 @@ extension ShippedFlowsTests {
       let lastFixed = mode == "dark"
       tour.launch(
         mode, interval: nil,
-        extra: (lastFixed ? automaticEstimateArguments : [])
+        extra: (lastFixed
+          ? automaticEstimateArguments + ["-nextFeedPickedFixedInterval", "YES"] : [])
           + ["-qaEstimateFixture", "long", "-qaNow", "2026-12-15T14:41"])
       tour.step("estimate-details-long", flow: "estimate") {
         try openEstimateDetails(tour)

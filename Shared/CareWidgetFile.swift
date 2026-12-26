@@ -1,6 +1,14 @@
 import Core
 import Foundation
 
+extension CareWidgetFile.Known {
+  /// Builds through 2836 wrote `shared` without comparing each amount and diaper kind.
+  private enum CodingKeys: String, CodingKey {
+    case member, times
+    case shared = "sharedInFull"
+  }
+}
+
 enum CareWidgetFile {
   enum Mode: String, Codable { case real, practice, membershipPractice }
   struct Member: Codable, Equatable, Sendable {
@@ -22,8 +30,8 @@ enum CareWidgetFile {
   struct Known: Codable, Equatable {
     let member: Member
     let times: WidgetSnapshot
-    /// How the estimate moves with a feed from another phone.
-    let automaticEstimate: Bool
+    /// Names the entries here, if the server had all of them that a widget shows.
+    let shared: UUID?
   }
 
   private static let selectionLock = NSLock()
@@ -248,6 +256,15 @@ enum CareWidgetFile {
 
   static func write(_ snapshot: WidgetSnapshot, in container: URL?) throws {
     try write(snapshot, in: container, filename: "snapshot.json")
+  }
+
+  static func phone(in container: URL? = container) throws -> PhoneWidgetState? {
+    try read(in: container, filename: "phone.json")
+  }
+
+  /// Call before `write(_:)`. Entries only the snapshot has would count as shared.
+  static func write(_ phone: PhoneWidgetState, in container: URL? = container) throws {
+    try write(phone, in: container, filename: "phone.json")
   }
 
   private static func write<T: Encodable>(

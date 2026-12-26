@@ -59,7 +59,7 @@ private struct BottleShortcutsSettings: View {
   @Environment(\.locale) private var locale
   @Environment(\.pebblePalette) private var palette
   @State private var fields = ["", "", ""]
-  private var shortcuts = ShortcutSettings()
+  var shortcuts = ShortcutSettings()
 
   private var values: [Double]? {
     let amounts = fields.compactMap {

@@ -31,7 +31,8 @@ from unnest(array['public.is_member(uuid)', 'public.create_log(text,uuid,boolean
                   'public.invite_member_name(text,boolean)',
                   'public.membership_status(uuid,boolean)', 'public.membership_for_caregiver(uuid,boolean)',
                   'public.approve_member(uuid,uuid)', 'public.put_summary(uuid,jsonb,bigint,integer)',
-                  'public.register_widget_key(uuid,bytea)']) rpc;
+                  'public.register_widget_key(uuid,bytea)',
+                  'public.add_events(uuid,text[],uuid,jsonb,bigint,integer)']) rpc;
 select ok(not has_function_privilege('authenticated', rpc, 'execute')
           and not has_function_privilege('anon', rpc, 'execute'), 'unscoped client RPC disabled: ' || rpc)
 from unnest(array['public.create_invite(uuid)', 'public.accept_invite(text,text,uuid)']) rpc;
@@ -52,6 +53,7 @@ from (values
     ('membership_status', 'select membership_status(gen_random_uuid(), true)'),
     ('approve_member', 'select approve_member(gen_random_uuid(), gen_random_uuid())'),
     ('put_summary', 'select put_summary(gen_random_uuid(), ''{}'', 1, 0)'),
+    ('add_events', 'select add_events(gen_random_uuid(), array[''{}''], null, ''{}'', 1, 0)'),
     ('register_widget_key', 'select register_widget_key(gen_random_uuid(), sha256(''synthetic''::bytea))')
 ) t(rpc, statement);
 

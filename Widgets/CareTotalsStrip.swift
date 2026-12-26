@@ -2,11 +2,11 @@ import Core
 import SwiftUI
 import WidgetKit
 
-/// Today's totals strip under the Large day line, bled to the widget edges. A privacy placeholder
-/// keeps its shape but not its speech (#626).
+/// The Large day line's totals, bled to the widget edges. A privacy placeholder keeps its shape but
+/// not its speech (#626).
 struct CareTotalsStrip: View {
   private typealias Grid = Pebble.Widget
-  let totals: WidgetSnapshot.Today
+  let totals: WidgetSnapshot.Totals
   let unit: VolumeUnit
   let palette: PebblePalette
   let margins: EdgeInsets

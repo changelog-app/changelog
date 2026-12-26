@@ -10,11 +10,18 @@
     var uploads: [UUID] { requests.flatMap(\.self) }
     var rows: [SyncRow] = []
     var offline = false
+    var pageSize = 500
+    /// The connection breaks after this many pages of one read.
+    var pagesPerRead = Int.max
+    var reads: [(after: SyncCursor?, pages: Int)] = []
     var summaryFails = false
     var status = MembershipStatus.owner
     /// Someone else in the log now. New lines under this ID are refused.
     var member: UUID?
     private var onUpload: (@Sendable () async throws -> Void)?
+    /// What the phones published, with an upload or alone.
+    var summaries: [SyncSummary] = []
+    private var shown: (summary: SyncSummary, through: UUID?)?
 
     func membership(logID: UUID) -> MembershipStatus { status }
     func leave(logID: UUID, joinID: UUID) { status = .none }
@@ -22,9 +29,40 @@
     func deleteLog(logID: UUID) {}
     func putSummary(_ summary: SyncSummary, scope: SyncScope) throws {
       if summaryFails { throw SyncFailure.unavailable }
+      publish(summary, through: summary.through)
     }
+
+    private func publish(_ summary: SyncSummary, through: UUID?) {
+      summaries.append(summary)
+      let newest = rows.last?.cursor.id
+      let covered = shown?.summary.content != nil && shown?.through == newest
+      guard !covered, summary.content == nil || through == newest else { return }
+      shown = (summary, newest)
+    }
+
+    /// What a widget's request gets.
+    func widget() throws -> PracticeWidgetTimes {
+      func text(_ value: Int64?) -> String { value.map(String.init) ?? "null" }
+      let changed = (rows.last?.cursor.createdAt.timeIntervalSince1970 ?? 0) * 1000
+      var fields = [
+        "\"last_feed_at_ms\":\(text(shown?.summary.lastFeedAtMs))",
+        "\"last_diaper_at_ms\":\(text(shown?.summary.lastDiaperAtMs))",
+        "\"nursing_since_ms\":null", "\"updated_at_ms\":\(Int64(changed.rounded(.down)))",
+      ]
+      if let content = shown?.summary.content, shown?.through == rows.last?.cursor.id {
+        let json = try JSONEncoder().encode(content)
+        fields.append("\"content\":" + (String(bytes: json, encoding: .utf8) ?? ""))
+      }
+      let reply = "{" + fields.joined(separator: ",") + "}"
+      return try JSONDecoder().decode(PracticeWidgetTimes.self, from: Data(reply.utf8))
+    }
+
+    func forgetRequests() { (requests, summaries) = ([], []) }
     func failSummary(_ value: Bool) { summaryFails = value }
     func disconnect(_ value: Bool) { offline = value }
+    func page(by size: Int, breakingAfter pages: Int = .max) {
+      (pageSize, pagesPerRead) = (size, pages)
+    }
     func admit(_ value: UUID) { member = value }
     func afterUpload(_ action: @escaping @Sendable () async throws -> Void) { onUpload = action }
 
@@ -38,7 +76,23 @@
     func add(id: UUID, _ line: String) {
       let last = rows.last?.cursor.createdAt ?? Date(timeIntervalSince1970: 1_767_614_400.1234)
       rows.append(
-        .init(cursor: SyncCursor(createdAt: last + 0.0005, id: id), line: line))
+        .init(cursor: SyncCursor(createdAt: last + 1.0005, id: id), line: line))
+    }
+
+    /// Entries and what widgets show after them, together or not at all.
+    func upload(
+      _ lines: [String], scope: SyncScope, summary: SyncSummary
+    ) async throws -> SyncUploadReceipt {
+      let lost = onUpload
+      onUpload = nil
+      let receipt = try await upload(lines, scope: scope)
+      let ids = Set(lines.compactMap(Journal.remoteID))
+      let since = rows.firstIndex { $0.cursor.id == summary.through }.map { $0 + 1 } ?? 0
+      if rows[since...].allSatisfy({ ids.contains($0.cursor.id) }) {
+        publish(summary, through: rows.last?.cursor.id)
+      }
+      try await lost?()
+      return receipt
     }
 
     func upload(_ lines: [String], scope: SyncScope) async throws -> SyncUploadReceipt {
@@ -64,8 +118,14 @@
 
     func read(scope: SyncScope, after: SyncCursor?) throws -> SyncPage {
       guard !offline else { throw SyncFailure.offline }
-      return SyncPage(
-        scope: scope, rows: rows.filter { row in after.map { $0 < row.cursor } ?? true })
+      let new = rows.filter { row in after.map { $0 < row.cursor } ?? true }
+      // Page by page like the real transport, which returns all of them or fails.
+      reads.append((after, 0))
+      for _ in stride(from: 0, to: new.count, by: pageSize) {
+        guard reads[reads.count - 1].pages < pagesPerRead else { throw SyncFailure.offline }
+        reads[reads.count - 1].pages += 1
+      }
+      return SyncPage(scope: scope, rows: new)
     }
   }
 #endif

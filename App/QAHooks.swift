@@ -8,6 +8,7 @@
     func widgetContent(now: Date) -> CareWidgetContent? {
       guard let state = UserDefaults.standard.string(forKey: "syntheticWidget") else { return nil }
       if state == "practice" { return .emptyDemo }
+      if state == "demo" { return .demoMode }
       if state == "unavailable" { return .unavailable }
       return SyntheticWidget(rawValue: state).map { .ready($0.snapshot(now: now)) }
     }
@@ -16,6 +17,7 @@
   /// Freeze the clock for face comparisons. The installed widget tests use the live timeline.
   struct QAWidgetFaces: View {
     let appearance: String
+    @Environment(\.legibilityWeight) private var legibilityWeight
     private var palette: PebblePalette { appearance == "light" ? .light : .dark }
     private let quickLog = UserDefaults.standard.bool(forKey: "qaQuickLogWidget")
     private let reference = QAWidgetReference()
@@ -60,6 +62,10 @@
           reference.practice(updated, palette: palette)
         }
       }
+      .environment(
+        \.legibilityWeight,
+        UserDefaults.standard.bool(forKey: "qaWidgetBoldText") ? .bold : legibilityWeight
+      )
       .preferredColorScheme(appearance == "light" ? .light : .dark)
     }
 
@@ -134,7 +140,7 @@
       let formatter = DateFormatter()
       formatter.locale = Locale(identifier: "en_US_POSIX")
       formatter.calendar = Calendar(identifier: .gregorian)
-      formatter.dateFormat = "yyyy-MM-dd'T'HH:mm"
+      formatter.dateFormat = text.count == 19 ? "yyyy-MM-dd'T'HH:mm:ss" : "yyyy-MM-dd'T'HH:mm"
       return formatter.date(from: text)
     }()
 
@@ -210,11 +216,17 @@
           try? seedFixture(in: directory, events: dayLineEvents(now: fixedDate))
         }
       }
+      let undoClock: RemovalUndoClock =
+        defaults.bool(forKey: "qaHoldRemovalUndo")
+        ? .init(now: { .zero }, sleep: { _ in try await Task.sleep(for: .seconds(3600)) })
+        : .continuous
       let store = QuickLogStore(
         source: .local(journal),
         widgetPublisher: defaults.bool(forKey: "qaWidget") ? .live : .disabled,
-        accountFiles: AccountJournalFiles(directory: directory), clock: { QAHooks.date(.now) })
+        accountFiles: AccountJournalFiles(directory: directory), clock: { QAHooks.date(.now) },
+        undoClock: undoClock)
       store.qaFailNextStop = defaults.bool(forKey: "qaFailSaves")
+      store.qaFailRemovalUndo = defaults.bool(forKey: "qaFailRemovalUndo")
       return store
     }
 

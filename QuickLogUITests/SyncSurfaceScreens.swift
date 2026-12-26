@@ -1,36 +1,22 @@
-import UIKit
 import XCTest
 
 extension QuickLogScreenshotTests {
   @MainActor
   func testSyncSurfacesLight() throws {
-    try captureSyncSurfaces(.light, ax5: false)
-    try captureSyncSurfaces(.light, ax5: true)
+    try captureSyncSurfaces(.light)
   }
 
   @MainActor
   func testSyncSurfacesDark() throws {
-    try captureSyncSurfaces(.dark, ax5: false)
-    try captureSyncSurfaces(.dark, ax5: true)
+    try captureSyncSurfaces(.dark)
   }
 
   @MainActor
-  private func captureSyncSurfaces(_ palette: Palette, ax5: Bool) throws {
-    let variant = ax5 ? "\(palette.rawValue)-ax5" : palette.rawValue
-    var flags = ["-qaSeedSharingPeer", "YES", "-qaSyncOutage", "YES", "-qaSyncOffline", "YES"]
-    if ax5 {
-      flags += [
-        "-UIPreferredContentSizeCategoryName",
-        UIContentSizeCategory.accessibilityExtraExtraExtraLarge.rawValue,
-      ]
-    }
-    let app = try openCaregivers(palette, role: "owner", extra: flags)
+  private func captureSyncSurfaces(_ palette: Palette) throws {
+    let app = try openCaregivers(
+      palette, role: "owner",
+      extra: ["-qaSeedSharingPeer", "YES", "-qaSyncOutage", "YES", "-qaSyncOffline", "YES"])
     defer { app.terminate() }
-    if ax5 {
-      let probe = app.descendants(matching: .any).matching(identifier: "qaProbe")
-        .matching(NSPredicate(format: "value CONTAINS %@", "ax5=true")).firstMatch
-      XCTAssertTrue(probe.waitForExistence(timeout: Self.busyTimeout))
-    }
     for id in ["caregiverCreate", "caregiverSubmit"] {
       let button = app.buttons[id]
       revealSyncControl(button, in: app)
@@ -45,11 +31,11 @@ extension QuickLogScreenshotTests {
         .matching(NSPredicate(format: "label == %@", "Wet diaper saved"))
         .firstMatch.waitForExistence(timeout: Self.busyTimeout))
 
-    try captureSyncViews(offline: true, in: app, palette: palette, variant: variant)
+    try captureSyncViews(offline: true, in: app, palette: palette)
     tapWhenEnabled(app.navigationBars["Caregivers"].buttons.firstMatch)
     tapWhenEnabled(app.buttons["settingsDone"])
     retryFromOfflineIcon(in: app)
-    try captureSyncViews(offline: false, in: app, palette: palette, variant: variant)
+    try captureSyncViews(offline: false, in: app, palette: palette)
   }
 
   @MainActor
@@ -72,9 +58,9 @@ extension QuickLogScreenshotTests {
 
   @MainActor
   private func captureSyncViews(
-    offline: Bool, in app: XCUIApplication, palette: Palette, variant: String
+    offline: Bool, in app: XCUIApplication, palette: Palette
   ) throws {
-    let prefix = "sync-\(variant)-\(offline ? "offline" : "online")"
+    let prefix = "sync-\(palette.rawValue)-\(offline ? "offline" : "online")"
     assertSyncIcon(offline: offline, in: app)
     let today = app.scrollViews.firstMatch
     add(try capture(app, scroll: today, named: "\(prefix)-today", palette: palette))

@@ -73,10 +73,11 @@ extension ShippedFlowsTests {
       tour.appearance,
       extra: [
         "-qaNewerFixture", "empty", "-qaNow", "2026-01-05T12:00", "-qaCaregivers", "owner",
-        "--fake-account-signed-in",
+        "--fake-account-signed-in", "-qaHoldRemovalUndo", "YES",
       ])
     corrections(tour)
     newerEntries(tour)
+    tour.timelineUndo()
   }
 }
 
@@ -255,7 +256,6 @@ extension ShippedFlowsTests {
     }
     try tour.check(false, "Could not reach the bottom of Today.")
   }
-
 }
 
 extension ShippedFlowsTests {
@@ -316,9 +316,15 @@ extension ShippedFlowsTests {
       try tour.press(stop)
       let failure = tour.labeled("Couldn't save the feed")
       try tour.require(failure)
-      try tour.reveal([failure, retry])
       if tour.mode == "ax5" {
         try tour.requireProbe("ax5=true")
+        let discard = tour.app.buttons["Discard the feed"]
+        try tour.require(discard)
+        try tour.check(
+          failure.isHittable && retry.isHittable && discard.isHittable,
+          "Failure and recovery actions must be visible without scrolling")
+      } else {
+        try tour.reveal([failure, retry])
       }
     }
     tour.step("feed-retry-saved") {

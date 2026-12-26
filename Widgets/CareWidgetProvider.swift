@@ -25,14 +25,17 @@ struct CareWidgetEntry: WidgetKit.TimelineEntry {
       return .init(entries: [self], policy: retryDate.map { .after($0) } ?? .never)
     }
     let minute = floor(date.timeIntervalSinceReferenceDate / 60) * 60
+    let exact = (1...60).map { minute + Double($0 * 60) }
+    // iOS stores a drawing of every entry and rejects them all past 10 MB. The ten-minute steps
+    // show only when its refresh is late.
+    let late = stride(
+      from: (floor((minute + 60 * 60) / 600) + 1) * 600, through: minute + 180 * 60, by: 600)
     let entries =
       [self]
-      + (1...180).map { offset in
-        Self(
-          date: Date(timeIntervalSinceReferenceDate: minute + Double(offset * 60)), content: content
-        )
+      + (exact + late).map {
+        Self(date: Date(timeIntervalSinceReferenceDate: $0), content: content)
       }
-    return .init(entries: entries, policy: .after(date.addingTimeInterval(150 * 60)))
+    return .init(entries: entries, policy: .after(date.addingTimeInterval(60 * 60)))
   }
 }
 
@@ -50,6 +53,7 @@ struct CareWidgetProvider: TimelineProvider {
     var known: @Sendable (CareWidgetFile.Member) throws -> CareWidgetFile.Known? = {
       try CareWidgetFile.known(for: $0)
     }
+    var phone: @Sendable () throws -> PhoneWidgetState? = { try CareWidgetFile.phone() }
     var fetch: @Sendable (URL, Data) async throws -> PracticeWidgetTimes = PracticeWidgetRequest
       .fetch
   }
@@ -140,15 +144,15 @@ struct CareWidgetProvider: TimelineProvider {
   private func refreshReal(
     _ selected: CareWidgetFile.Selection, member: CareWidgetFile.Member
   ) async throws -> CareWidgetEntry {
-    // Read before the snapshot: the app writes them in the opposite order.
+    // A save in between must not look shared. The app writes the last of these first.
     let known = try? sources.known(member)
     let local = try read()
+    let phone = try? sources.phone()
     guard local?.practice != true else { return CareWidgetEntry(date: .now, content: .unavailable) }
     guard let access = try? sources.access(), access.real == true, access.member == member,
-      let times = try? await sources.fetch(access.endpoint, access.key),
-      let remote = PracticeWidgetTimes.choose(
-        server: times, fallback: nil, hasPendingUploads: false),
-      (try? sources.access()) == access, try read() == local, try sources.selection() == selected
+      let server = try? await sources.fetch(access.endpoint, access.key),
+      (try? sources.access()) == access, try read() == local, (try? sources.phone()) == phone,
+      try sources.selection() == selected
     else {
       let latest = entry(isPreview: false)
       guard try sources.selection() == selected else {
@@ -156,9 +160,8 @@ struct CareWidgetProvider: TimelineProvider {
       }
       return latest
     }
-    let snapshot = WidgetSnapshot.merging(
-      remote: remote, known: known?.times, local: local,
-      automaticEstimate: known?.automaticEstimate ?? true)
+    let snapshot = WidgetSnapshot.showing(
+      server: server, known: known?.times, shared: known?.shared, local: local, phone: phone)
     return CareWidgetEntry(date: .now, content: .ready(snapshot))
   }
 

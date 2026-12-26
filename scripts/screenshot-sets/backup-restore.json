@@ -1,0 +1,20 @@
+{
+  "area": "BackupRestore",
+  "minutes": 3,
+  "tests": [
+    "QuickLogScreenshotTests/testBackupRestoreLight",
+    "QuickLogScreenshotTests/testBackupRestoreDark"
+  ],
+  "paths": [
+    "App/BackupMessages.swift",
+    "App/BackupView.swift"
+  ],
+  "light": [
+    "backup-light-restore",
+    "backup-light-restore-result"
+  ],
+  "dark": [
+    "backup-dark-restore",
+    "backup-dark-restore-result"
+  ]
+}

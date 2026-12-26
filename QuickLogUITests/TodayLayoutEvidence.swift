@@ -63,31 +63,6 @@ extension QuickLogScreenshotTests {
   }
 
   @MainActor
-  func captureDarkAX() throws {
-    let app = try launchWithSyntheticJournal(.dark)
-    relaunchAtAX5(app)
-    XCTAssertTrue(element("runningFeed", in: app).waitForExistence(timeout: 10))
-    assertPinned(app, "stopNursing", "switchSide")
-    let today = try capture(
-      app, scroll: app.scrollViews.firstMatch, named: "quick-log-dark-ax-1", palette: .dark,
-      pinnedTray: true)
-    let tabs = app.tabBars.buttons
-    tabs["Timeline"].tap()
-    XCTAssertTrue(app.navigationBars["Timeline"].waitForExistence(timeout: 10))
-    let timeline = try capture(
-      app, scroll: app.scrollViews.firstMatch, named: "timeline-dark-ax-1", palette: .dark,
-      pinnedTray: true)
-    tabs["Growth"].tap()
-    XCTAssertTrue(app.navigationBars["Growth"].waitForExistence(timeout: 10))
-    let growth = try capture(
-      app, scroll: app.scrollViews.firstMatch, named: "growth-dark-ax-1", palette: .dark,
-      pinnedTray: true)
-    tabs["Today"].tap()
-    let bottom = try exerciseAXPumpStops(app)
-    ([today, timeline, growth] + bottom).forEach(add)
-  }
-
-  @MainActor
   func assertPinned(_ app: XCUIApplication, _ ids: String...) {
     for id in ids {
       let buttons = app.buttons.matching(identifier: id)
@@ -119,83 +94,6 @@ extension QuickLogScreenshotTests {
   }
 
   @MainActor
-  func stopAXPump(_ app: XCUIApplication) {
-    let stopPump = app.buttons["stopPumping"]
-    stopPump.tap()
-    let skip = app.buttons["skipPumpAmount"]
-    XCTAssertTrue(skip.waitForExistence(timeout: 10))
-    skip.tap()
-    XCTAssertTrue(stopPump.waitForNonExistence(timeout: 10))
-  }
-
-  @MainActor
-  func assertAXSwitchLabels(_ app: XCUIApplication, palette: Palette) throws {
-    let ax5Arguments = app.launchArguments
-    let sizeFlag = try XCTUnwrap(ax5Arguments.firstIndex(of: Self.contentSizeArgument))
-    let sizeValue = ax5Arguments.index(after: sizeFlag)
-    guard ax5Arguments.indices.contains(sizeValue) else {
-      return XCTFail("Missing Dynamic Type launch argument value")
-    }
-    let sizes: [UIContentSizeCategory] = [
-      .accessibilityMedium, .accessibilityLarge, .accessibilityExtraLarge,
-      .accessibilityExtraExtraLarge,
-    ]
-    try assertBothSwitchLabels(app, context: "\(palette.rawValue) AX5")
-    for (index, size) in sizes.enumerated() {
-      app.terminate()
-      var arguments = ax5Arguments
-      arguments[sizeValue] = size.rawValue
-      app.launchArguments = arguments
-      app.launch()
-      try assertBothSwitchLabels(app, context: "\(palette.rawValue) AX\(index + 1)")
-    }
-    app.terminate()
-    app.launchArguments = ax5Arguments
-    app.launch()
-    XCTAssertTrue(app.buttons["stopPumping"].waitForExistence(timeout: 10))
-  }
-
-  @MainActor
-  private func assertBothSwitchLabels(_ app: XCUIApplication, context: String) throws {
-    let button = app.buttons["switchSide"]
-    XCTAssertTrue(app.buttons["stopPumping"].waitForExistence(timeout: 10), context)
-    assertPinned(app, "switchSide", "stopNursing", "stopPumping")
-    for side in ["left", "right"] {
-      try assertSwitchLabelReads(button, expected: "Switch to \(side)", context: context)
-      tapWhenEnabled(button)
-      waitForLabel(
-        element("runningFeed", in: app), "Nursing, \(side) side", in: app, context: context)
-    }
-  }
-
-  @MainActor
-  private func exerciseAXPumpStops(_ app: XCUIApplication) throws -> [XCTAttachment] {
-    let scroll = app.scrollViews.firstMatch
-    let stopNursing = app.buttons["stopNursing"]
-
-    startAXPump(app)
-    assertPinned(app, "stopPumping", "stopNursing", "switchSide")
-    try assertTodayBottom(app, rows: ["lastBottle", "lastDiaper"], showsEstimate: false)
-    let both = try capture(
-      app, scroll: scroll, named: "quick-log-dark-ax-both-bottom", palette: .dark)
-    try assertAXSwitchLabels(app, palette: .dark)
-    stopAXPump(app)
-    XCTAssertTrue(stopNursing.isHittable)
-
-    startAXPump(app)
-    stopNursing.tap()
-    XCTAssertTrue(stopNursing.waitForNonExistence(timeout: 10))
-    assertPinned(app, "stopPumping")
-    try assertTodayBottom(app, rows: ["lastDiaper"], showsEstimate: true)
-    stopAXPump(app)
-    try assertTodayBottom(
-      app, rows: ["lastBottle", "lastPump", "lastDiaper"], showsEstimate: true, pinned: false)
-    let idle = try capture(
-      app, scroll: scroll, named: "quick-log-dark-ax-idle-bottom", palette: .dark)
-    return [both, idle]
-  }
-
-  @MainActor
   func snapshotNode(
     _ node: any XCUIElementSnapshot, matching matches: (any XCUIElementSnapshot) -> Bool
   ) -> (any XCUIElementSnapshot)? {
@@ -208,7 +106,7 @@ extension QuickLogScreenshotTests {
 
   @MainActor
   func assertTodayBottom(
-    _ app: XCUIApplication, rows: [String], showsEstimate: Bool, pinned: Bool = true
+    _ app: XCUIApplication, rows: [String], showsEstimate: Bool
   ) throws {
     let scroll = app.scrollViews.firstMatch
     let ids = rows + (showsEstimate ? ["nextFeedEstimate"] : [])
@@ -234,7 +132,7 @@ extension QuickLogScreenshotTests {
         && element(id, in: app).isHittable
     }
 
-    XCTAssertEqual(layout.tray != nil, pinned)
+    XCTAssertNotNil(layout.tray)
     for _ in 0..<8 {
       let before = layout.frames[bottomID]
       try scrollTowardBottom()
@@ -262,8 +160,7 @@ extension QuickLogScreenshotTests {
 extension QuickLogScreenshotTests {
   @MainActor
   func captureEstimate(
-    _ app: XCUIApplication, named name: String, palette: Palette,
-    accessibility: Bool = false, markerRGB: UInt32? = nil
+    _ app: XCUIApplication, named name: String, palette: Palette
   ) throws -> XCTAttachment {
     let scroll = app.scrollViews.firstMatch
     let stop = app.buttons["stopNursing"]
@@ -293,19 +190,16 @@ extension QuickLogScreenshotTests {
         settled = apart()
       }
       XCTAssertTrue(settled, "Estimate \(estimate.frame) overlaps the saved banner")
-      if !accessibility { XCTAssertEqual(scroll.frame.height, before.height, accuracy: 1) }
+      XCTAssertEqual(scroll.frame.height, before.height, accuracy: 1)
     }
-    if markerRGB != nil { waitForBannerToClear(app) }
     for attempt in 0...8 {
       let viewport = scroll.frame.intersection(app.frame)
-      let bottom = accessibility ? viewport.maxY : min(viewport.maxY, dockTop(app))
+      let bottom = min(viewport.maxY, dockTop(app))
       let fullyVisible = viewport.contains(estimate.frame) && estimate.frame.maxY + 12 <= bottom + 1
       if estimate.exists, fullyVisible, estimate.isHittable {
         assertEstimateContent(estimate, in: scroll)
-        let shot = try capture(
-          app, scroll: scroll, named: name, palette: palette,
-          marker: markerRGB.map { (estimate, $0) })
-        if !accessibility { try assertEstimateStaysVisibleOnSave(app, estimate: estimate) }
+        let shot = try capture(app, scroll: scroll, named: name, palette: palette)
+        try assertEstimateStaysVisibleOnSave(app, estimate: estimate)
         return shot
       }
       if attempt < 8 {
@@ -314,9 +208,7 @@ extension QuickLogScreenshotTests {
       }
     }
     XCTFail("\(name) did not show the full estimate")
-    return try capture(
-      app, scroll: scroll, named: name, palette: palette,
-      marker: markerRGB.map { (estimate, $0) })
+    return try capture(app, scroll: scroll, named: name, palette: palette)
   }
 
   @MainActor

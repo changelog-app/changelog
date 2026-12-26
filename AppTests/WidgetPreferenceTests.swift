@@ -1,7 +1,9 @@
-import Core
 import Foundation
 import Observation
+import Synchronization
 import Testing
+
+@testable import Core
 
 private func holdJournal(
   _ journal: isolated Journal, until release: DispatchSemaphore,
@@ -87,9 +89,59 @@ struct WidgetPreferenceTests {
     publisher.pausePublication()
     publisher.resumePublication()
     let calls = probe.calls
-    publisher.republishPreferences(nil, generatedAt: .now)
+    publisher.republishPreferences(nil, newerEntries: nil, generatedAt: .now)
     await publisher.finishPublication()
     #expect(probe.calls == calls)
+  }
+
+  @Test(arguments: [false, true])
+  func recordOfThisPhoneLandsBeforeEachSnapshot(fails: Bool) async throws {
+    enum Write: Equatable {
+      case phone(PhoneWidgetState)
+      case snapshot(Date?)
+      case reload
+    }
+    let writes = Mutex<[Write]>([])
+    let unit = Mutex(VolumeUnit.milliliters)
+    let publisher = SnapshotPublisher(
+      write: { snapshot in writes.withLock { $0.append(.snapshot(snapshot.lastDiaper)) } },
+      writePhone: { phone in
+        if fails { throw CocoaError(.fileWriteOutOfSpace) }
+        writes.withLock { $0.append(.phone(phone)) }
+      }, reload: { writes.withLock { $0.append(.reload) } },
+      preferences: {
+        .init(interval: 90, mode: nil, lastFixed: nil, volumeUnit: unit.withLock { $0 })
+      })
+    let events = [
+      CareEvent(kind: .diaper(.wet)), CareEvent(kind: .pumpStart),
+      CareEvent(kind: .nursingStart(side: .left)),
+    ]
+    let summary = Summary(events: events)
+    func record(_ revision: UUID?) -> Write {
+      .phone(
+        PhoneWidgetState(
+          summary: summary, revision: revision, estimate: .fixed(90),
+          volumeUnit: unit.withLock { $0 }))
+    }
+    func check(_ expected: Write) async {
+      await publisher.finishPublication()
+      // A snapshot newer than its record would pass for shared.
+      let now = writes.withLock { $0 }
+      #expect(now == (fails ? [] : [expected, .snapshot(summary.lastDiaper?.date), .reload]))
+      writes.withLock { $0 = [] }
+    }
+    publisher.publish(events)
+    await check(record(events.revision))
+    publisher.publish(RestoredSnapshot((events: events, newerEntries: .none)))
+    await check(record(events.revision))
+    unit.withLock { $0 = .fluidOunces }
+    publisher.republishPreferences(nil, newerEntries: nil, generatedAt: .now)
+    await check(record(events.revision))
+    // After an erase, nobody knows which entries a leftover summary stands for.
+    publisher.pausePublication()
+    publisher.resumePublication()
+    publisher.republishPreferences(summary, newerEntries: .some(.none), generatedAt: .now)
+    await check(record(nil))
   }
 
   @Test func preferenceRepublishKeepsANewerVerifiedProjection() async throws {
@@ -103,7 +155,8 @@ struct WidgetPreferenceTests {
     let publisher = probe.publisher(suite: suite)
     publisher.publish([older, newer])
     defaults.set(VolumeUnit.fluidOunces.rawValue, forKey: "bottleVolumeUnit")
-    publisher.republishPreferences(Summary(events: [older]), generatedAt: start + 120)
+    publisher.republishPreferences(
+      Summary(events: [older]), newerEntries: .some(.none), generatedAt: start + 120)
     await publisher.finishPublication()
     #expect(probe.snapshot?.volumeUnit == .fluidOunces)
     #expect(probe.snapshot?.lastFeedStart == newer.date)
@@ -141,7 +194,7 @@ struct WidgetPreferenceTests {
         if fails { throw CocoaError(.fileWriteOutOfSpace) }
         try await journal.append(restored)
         let snapshot = RestoredSnapshot((events: [bottle, restored], newerEntries: .none))
-        publisher.publish(snapshot.summary)
+        publisher.publish(snapshot)
         return (1, snapshot)
       }
       #expect(!fails)
@@ -153,5 +206,36 @@ struct WidgetPreferenceTests {
     #expect(probe.snapshot?.volumeUnit == .fluidOunces)
     #expect(probe.snapshot?.lastDiaper == (fails ? nil : restored.date))
     #expect(probe.calls.count == calls + (fails ? 2 : 4))
+  }
+}
+
+extension WidgetPreferenceTests {
+  /// The partner's new amount arrives while an edit of the old one is on its way.
+  @Test func mergedEditReachesTheWidgetAfterARefusedSave() async throws {
+    let folder = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
+    defer { try? FileManager.default.removeItem(at: folder) }
+    let journal = Journal(url: folder.appending(path: "events.jsonl"))
+    func amount(_ value: Double) -> Volume { Volume(value: value, unit: .milliliters) }
+    let bottle = CareEvent(kind: .bottle(amount: amount(90)))
+    func edited(_ value: Double) -> Entry { .bottle(date: bottle.date, amount: amount(value)) }
+    try await journal.append(bottle)
+    let probe = SnapshotProbe()
+    let publisher = probe.publisher()
+    let store = QuickLogStore(journal: journal, publisher: publisher)
+    await store.refresh()
+    try await journal.append(
+      CareEvent(kind: .correction(entryID: bottle.id, replacement: edited(120))))
+    #expect(await !store.correct(bottle.id, replacement: edited(60), expecting: edited(90)))
+    let state = SyncStateSnapshot(confirmed: [], failed: [], pendingIDs: [], catchUpFailed: false)
+    let history = try await journal.loadWithNewerEntries()
+    try #require(store.events == history.events)
+    await store.applyLive(history, state: state)
+    await publisher.finishPublication()
+    #expect(probe.snapshot?.lastFeed?.amount == 120)
+    // The widget has it. Later passes without news leave it alone.
+    let calls = probe.calls.count
+    await store.applyLive(history, state: state)
+    await publisher.finishPublication()
+    #expect(probe.calls.count == calls)
   }
 }

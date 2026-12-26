@@ -82,6 +82,8 @@ public struct SyncStateSnapshot: Equatable, Sendable {
   public let catchUpFailed: Bool
   var passStatus: SyncStatus?
   public internal(set) var sharingEnded = false
+  /// The others' widgets lack something the log has. Worth another pass, not a message.
+  public internal(set) var summaryPending = false
 
   static var ended: Self {
     Self(confirmed: [], failed: [], pendingIDs: [], catchUpFailed: false, sharingEnded: true)

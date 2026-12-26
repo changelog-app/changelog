@@ -3,6 +3,8 @@ import Core
 import Foundation
 
 extension QuickLogStore {
+  func journalNow(tick: Date) -> Date { max(tick, estimateNow) }
+
   func observeWidgetPreferences() -> AnyCancellable? {
     publisher.observePreferenceChanges { [weak self] in
       guard let self, phase == .ready || phase == .working else { return }
@@ -16,7 +18,8 @@ extension QuickLogStore {
     pendingWidgetRepublish = false
     guard !events.isEmpty else { return }
     // An unreadable journal can refresh only the already verified widget projection.
-    publisher.republishPreferences(phase == .ready ? summary : nil, generatedAt: estimateNow)
+    publisher.republishPreferences(
+      phase == .ready ? summary : nil, newerEntries: newerEntries, generatedAt: estimateNow)
   }
 
   func refreshAtNextFeedStart() async {

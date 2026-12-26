@@ -23,63 +23,42 @@ struct EstimateRefresh: ViewModifier {
   }
 }
 
-struct EstimateBox: View {
-  let summary: Summary
-  let now: Date
-  let store: QuickLogStore
-  let openSettings: () -> Void
-
+struct EstimatePresentation: DynamicProperty {
   @Environment(\.calendar) private var calendar
   @Environment(\.timeZone) private var timeZone
   private var preferences = SettingsPreferences()
-  @Environment(\.pebblePalette) private var palette
-  @Environment(\.colorSchemeContrast) private var contrast
-  @State private var showsDetails = false
-  @State private var wantsSettings = false
-  @AccessibilityFocusState private var cardFocused: Bool
 
-  // Xcode 26.6 (nightly CodeQL `build`) keeps the memberwise init private beside `preferences`.
-  init(summary: Summary, now: Date, store: QuickLogStore, openSettings: @escaping () -> Void) {
-    self.summary = summary
-    self.now = now
-    self.store = store
-    self.openSettings = openSettings
-  }
+  var isEnabled: Bool { preferences.estimateEnabled }
 
-  var body: some View {
-    let calendar = calendarWithTimeZone
-    let estimate = summary.nextFeedEstimate(
-      preference: preferences.estimatePreference, now: now, calendar: calendar)
-    let copy = EstimateDetailsCopy(
-      result: estimate, now: now, calendar: calendar, timeZone: timeZone,
-      fallbackSource: preferences.estimateFallbackSource)
-    Group {
-      switch estimate.estimate {
-      case .off:
-        offCard
-      case .running:
-        EmptyView()
-      case .noFeed, .around:
-        detailsCard(copy)
-      }
-    }
-    .sheet(isPresented: $showsDetails, onDismiss: detailsDismissed) {
-      if estimate.estimate != .running, estimate.estimate != .off {
-        EstimateDetailsSheet(copy: copy, store: store) {
-          wantsSettings = true
-          showsDetails = false
-        }
-      }
-    }
-    .onChange(of: estimate.estimate) {
-      if estimate.estimate == .running || estimate.estimate == .off { showsDetails = false }
-    }
-  }
-
-  private var calendarWithTimeZone: Calendar {
+  func copy(for summary: Summary, now: Date) -> EstimateDetailsCopy {
     var calendar = calendar
     calendar.timeZone = timeZone
-    return calendar
+    return EstimateDetailsCopy(
+      result: summary.nextFeedEstimate(
+        preference: preferences.estimatePreference, now: now, calendar: calendar),
+      now: now, calendar: calendar, timeZone: timeZone,
+      fallbackSource: preferences.estimateFallbackSource)
+  }
+}
+
+struct EstimateBox: View {
+  let copy: EstimateDetailsCopy
+  let cardFocused: AccessibilityFocusState<Bool>.Binding
+  let openSettings: () -> Void
+  let openDetails: () -> Void
+
+  @Environment(\.pebblePalette) private var palette
+  @Environment(\.colorSchemeContrast) private var contrast
+
+  var body: some View {
+    switch copy.result.estimate {
+    case .off:
+      offCard
+    case .running:
+      EmptyView()
+    case .noFeed, .around:
+      detailsCard(copy)
+    }
   }
 
   private var offCard: some View {
@@ -92,26 +71,14 @@ struct EstimateBox: View {
   }
 
   private func detailsCard(_ copy: EstimateDetailsCopy) -> some View {
-    Button {
-      cardFocused = false
-      showsDetails = true
-    } label: {
+    Button(action: openDetails) {
       row(copy.cardTitle, detail: copy.footnote())
     }
     .buttonStyle(.plain)
     .accessibilityLabel(copy.cardLabel)
     .accessibilityHint("Shows estimate details")
     .accessibilityIdentifier("nextFeedEstimate")
-    .accessibilityFocused($cardFocused)
-  }
-
-  private func detailsDismissed() {
-    if wantsSettings {
-      wantsSettings = false
-      openSettings()
-    } else if summary.openNursing == nil {
-      cardFocused = true
-    }
+    .accessibilityFocused(cardFocused)
   }
 
   private func row(_ title: Text, detail: Text?) -> some View {

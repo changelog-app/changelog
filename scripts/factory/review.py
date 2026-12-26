@@ -18,7 +18,7 @@ import zipfile
 
 from . import design
 from .owner_identity import is_owner, owner_login
-from .watchdog import BOT_ID, COPILOT_ID, GitHubOperationError, api, run, timestamp
+from .watchdog import BOT_ID, COPILOT_ID, LINKS, GitHubOperationError, api, run, timestamp
 
 WORKFLOW = "actions/workflows/factory-review.lock.yml"
 WAIT = timedelta(minutes=30)
@@ -295,7 +295,6 @@ def screenshot_status(repo, n, head, success=True):
     return "pending" if pending else None
 
 
-LINKS = re.compile(r"(?im)^\s*(?:- )?(?:fix(?:es|ed)?|clos(?:e|es|ed)|resolv(?:e|es|ed)|part of) +#([1-9]\d*)[. \t]*$")
 BATCHED = "Batched into #{}'s Copilot task (factory).\n\n<!-- factory-batch:v1:{} -->"
 
 

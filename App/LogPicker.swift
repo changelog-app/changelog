@@ -139,13 +139,14 @@ struct LogDestination: View {
 
 extension View {
   func routedLogSheet<Route: Identifiable, Content: View>(
-    item: Binding<Route?>, @ViewBuilder content: @escaping (Route) -> Content
+    item: Binding<Route?>, onDismiss: (() -> Void)? = nil,
+    @ViewBuilder content: @escaping (Route) -> Content
   ) -> some View {
     let presented = Binding(
       get: { item.wrappedValue != nil },
       set: { if !$0 { item.wrappedValue = nil } })
     // Keep one presentation while picker and destination swap content.
-    return sheet(isPresented: presented) {
+    return sheet(isPresented: presented, onDismiss: onDismiss) {
       RoutedLogSheetContent(item: item, content: content)
     }
   }

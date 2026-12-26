@@ -1,6 +1,9 @@
 [
   "light:radial-held-label",
   "dark:radial-held-label",
+  "light:radial-time-labels",
+  "dark:radial-time-labels",
+  "ax5:radial-time-labels",
   "light:radial-hub-cancel",
   "light:radial-diaper-undo",
   "dark:radial-diaper-undo",

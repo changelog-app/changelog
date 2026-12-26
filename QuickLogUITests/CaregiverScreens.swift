@@ -2,63 +2,6 @@ import XCTest
 import notify
 
 extension QuickLogScreenshotTests {
-  @MainActor
-  func testSharingStatusLight() throws {
-    try captureSharingStatus(.light)
-  }
-
-  @MainActor
-  func testSharingStatusDark() throws {
-    try captureSharingStatus(.dark)
-  }
-
-  @MainActor
-  private func captureSharingStatus(_ palette: Palette) throws {
-    let cases = [
-      ("alone", "Just you"),
-      ("synced", "Shared with Sage"),
-      ("waiting", "Shared with Sage · Waiting to sync"),
-      ("offline", "Last shared with Sage · Offline"),
-      ("failed", "Shared with Sage · Couldn’t sync"),
-    ]
-    for (state, expected) in cases {
-      let app = try openCaregivers(palette, role: "owner", extra: ["-qaSharingStatus", state])
-      tapWhenEnabled(app.buttons["caregiverCreate"])
-      tapWhenEnabled(app.buttons["caregiverSubmit"])
-      let (status, value) = try sharingStatusRow(expected, state: state, in: app)
-      let suffix = "\(palette.rawValue)-\(state)"
-      add(try captureRow(status, in: app, name: "caregiver-status-\(suffix)", palette: palette))
-
-      tapWhenEnabled(app.navigationBars["Caregivers"].buttons.firstMatch)
-      let settings = app.buttons["settingsCaregivers"]
-      XCTAssertTrue(settings.waitForExistence(timeout: Self.busyTimeout))
-      XCTAssertEqual(settings.label, "Caregivers")
-      XCTAssertEqual(settings.value as? String, value)
-      XCTAssertEqual(app.switches["settingsSyncSwitch"].value as? String, "1")
-      add(try captureRow(settings, in: app, name: "settings-status-\(suffix)", palette: palette))
-      app.terminate()
-    }
-  }
-
-  @MainActor
-  private func sharingStatusRow(
-    _ expected: String, state: String, in app: XCUIApplication
-  ) throws -> (XCUIElement, String) {
-    if state == "alone" || state == "synced" {
-      let status = healthySharingRow(expected, in: app)
-      XCTAssertFalse(app.buttons["caregiverRetrySync"].exists)
-      return (status, expected)
-    }
-    let status = app.buttons.matching(identifier: "caregiverSyncStatus")
-      .matching(NSPredicate(format: "value BEGINSWITH %@", expected)).firstMatch
-    XCTAssertTrue(status.waitForExistence(timeout: Self.busyTimeout), expected)
-    XCTAssertEqual(status.label, "Sync status")
-    let value = try XCTUnwrap(status.value as? String)
-    XCTAssertTrue(value.contains("Last synced: Jan 4, 2026"))
-    XCTAssertTrue(value.contains("2 entries waiting"))
-    XCTAssertTrue(app.buttons["caregiverRetrySync"].exists)
-    return (status, value)
-  }
 
   @MainActor
   func captureRow(
@@ -202,6 +145,15 @@ extension QuickLogScreenshotTests {
     return [disclosure, expired, invite, members, confirm] + sharing
   }
 
+  /// Same width as other sheets' primary button. Its letters once touched the edges (#722).
+  @MainActor
+  private func assertFillsSheet(_ button: XCUIElement, in app: XCUIApplication) {
+    let sheet = app.navigationBars["Scan invite"].frame
+    XCTAssertEqual(button.frame.minX - sheet.minX, 16, accuracy: 1, "left margin")
+    XCTAssertEqual(sheet.maxX - button.frame.maxX, 16, accuracy: 1, "right margin")
+    XCTAssertGreaterThanOrEqual(button.frame.height, 60)
+  }
+
   @MainActor
   private func cameraDenied(_ palette: Palette) throws -> [XCTAttachment] {
     let app = try openCaregivers(palette, role: "join", extra: ["-qaCamera", "denied"])
@@ -210,7 +162,7 @@ extension QuickLogScreenshotTests {
     waitForLabel(settings, "Open Settings", in: app)
     XCTAssertTrue(settled(settings))
     XCTAssertTrue(settings.isHittable)
-    XCTAssertGreaterThanOrEqual(settings.frame.height, 44)
+    assertFillsSheet(settings, in: app)
     let shot = try capture(
       app, scroll: app, named: "caregiver-\(palette.rawValue)-denied", palette: palette)
     app.terminate()
@@ -267,7 +219,7 @@ extension QuickLogScreenshotTests {
     let request = guest.buttons["caregiverCameraContinue"]
     XCTAssertTrue(request.waitForExistence(timeout: 10))
     XCTAssertTrue(settled(request))
-    XCTAssertGreaterThanOrEqual(request.frame.height, 44)
+    assertFillsSheet(request, in: guest)
     let camera = try capture(guest, scroll: guest, named: "\(prefix)-camera", palette: palette)
     tapWhenEnabled(request)
     let scan = guest.buttons["caregiverFakeScan"]

@@ -1,0 +1,11 @@
+{
+  "area": "Widgets",
+  "minutes": 0.7,
+  "tests": [
+    "QATour/ShippedFlowsTests/testRedactedWidgetsHidePrivateSpeech"
+  ],
+  "paths": [
+    "QATour/WidgetRedactionTests.swift",
+    "QATour/WidgetTour.swift"
+  ]
+}

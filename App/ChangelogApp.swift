@@ -1,5 +1,6 @@
 import Core
 import SwiftUI
+import UIKit
 
 @main
 struct ChangelogApp: App {
@@ -76,7 +77,7 @@ struct PebbleRoot: View {
   @State private var lastFailureAnnouncement: String?
   #if DEBUG && targetEnvironment(simulator)
     @State private var qaReply: String?
-    @State private var qaTypeSize = DynamicTypeSize.large
+    @State private var qaPresentation = QAPresentationState()
   #endif
 
   init(runtime: PracticePushRuntime) {
@@ -85,11 +86,21 @@ struct PebbleRoot: View {
 
   var body: some View {
     #if DEBUG && targetEnvironment(simulator)
-      if QAHooks.testDynamicType {
-        journal.dynamicTypeSize(qaTypeSize)
-          .task { for await size in QAHooks.typeSizeRequests() { qaTypeSize = size } }
-      } else {
-        journal
+      Group {
+        if QAHooks.testDynamicType {
+          journal.dynamicTypeSize(qaPresentation.typeSize)
+            .task {
+              for await size in QAHooks.typeSizeRequests() { qaPresentation.typeSize = size }
+            }
+        } else {
+          journal
+        }
+      }
+      .environment(qaPresentation)
+      .task {
+        for await inactive in QAHooks.estimatePrivacyRequests() {
+          qaPresentation.estimateInactive = inactive
+        }
       }
     #else
       journal
@@ -98,7 +109,7 @@ struct PebbleRoot: View {
 
   private var typeSize: DynamicTypeSize {
     #if DEBUG && targetEnvironment(simulator)
-      if QAHooks.testDynamicType { return qaTypeSize }
+      if QAHooks.testDynamicType { return qaPresentation.typeSize }
     #endif
     return systemTypeSize
   }
@@ -108,10 +119,10 @@ struct PebbleRoot: View {
     let openToday = NotificationCenter.default.publisher(for: OpenTodayForTimerIntent.notification)
     return TimelineView(.everyMinute) { context in
       #if DEBUG && targetEnvironment(simulator)
-        let now = QAHooks.date(context.date)
+        let now = QAHooks.date(store.journalNow(tick: context.date))
         let hour = QAHooks.appearanceHour ?? Calendar.current.component(.hour, from: now)
       #else
-        let now = context.date
+        let now = store.journalNow(tick: context.date)
         let hour = Calendar.current.component(.hour, from: now)
       #endif
       let preferredScheme = PebbleMode.preferredScheme(hour: hour)
@@ -194,7 +205,7 @@ struct PebbleRoot: View {
         return
       }
       guard scenePhase == .active else {
-        live.suspend()
+        live.leaveScreen()
         return
       }
       if !member.practice {
@@ -222,6 +233,16 @@ struct PebbleRoot: View {
     .onReceive(openToday) { _ in
       page = .today
     }
+    .onChange(of: page, initial: true) { old, new in
+      if old != new { store.updateUndoPresentation(visible: false, assistiveTechnology: false) }
+      updateUndoAccessibility()
+    }
+    .onReceive(NotificationCenter.default.publisher(for: Self.voiceOverStatusChanged)) { _ in
+      updateUndoAccessibility()
+    }
+    .onReceive(NotificationCenter.default.publisher(for: Self.switchControlStatusChanged)) { _ in
+      updateUndoAccessibility()
+    }
     .onOpenURL { url in
       if url == CareWidgetFile.todayURL {
         NotificationCenter.default.post(name: OpenTodayForTimerIntent.notification, object: nil)
@@ -245,6 +266,17 @@ struct PebbleRoot: View {
 }
 
 extension PebbleRoot {
+  private static let voiceOverStatusChanged = UIAccessibility.voiceOverStatusDidChangeNotification
+  private static let switchControlStatusChanged =
+    UIAccessibility.switchControlStatusDidChangeNotification
+
+  private func updateUndoAccessibility() {
+    store.updateUndoPresentation(
+      visible: page != .today,
+      assistiveTechnology: UIAccessibility.isVoiceOverRunning
+        || UIAccessibility.isSwitchControlRunning)
+  }
+
   private func announceSyncFailure(_ status: SyncStatus?) {
     guard scenePhase == .active, status == .failed else { return }
     AccessibilityNotification.Announcement("Couldn't sync. Tap to retry.").post()
@@ -271,7 +303,9 @@ extension PebbleRoot {
     #endif
     do {
       let delay: Duration =
-        if case .nursingStop = event.kind { .seconds(8) } else { .seconds(minutes == nil ? 4 : 8) }
+        if case .nursingStop = event.kind { Pebble.undoAutoDismiss } else {
+          minutes == nil ? .seconds(4) : Pebble.undoAutoDismiss
+        }
       try await Task.sleep(for: delay)
       store.dismissSaved(event.id)
     } catch {}

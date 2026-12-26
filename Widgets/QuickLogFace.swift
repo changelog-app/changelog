@@ -5,6 +5,8 @@ import WidgetKit
 
 struct QuickLogFace: View {
   private typealias Style = Pebble.QuickLogWidget
+  static let labelMinimumScale: CGFloat = 0.65
+  static let compactIdleGlyph: CGFloat = 14
   private let gap = Pebble.Widget.buttonGap
   let content: CareWidgetContent
   let now: Date
@@ -17,57 +19,26 @@ struct QuickLogFace: View {
   @Environment(\.showsWidgetContainerBackground) private var showsBackground
   @Environment(\.colorSchemeContrast) private var contrast
   @Environment(\.redactionReasons) private var redaction
-  @Environment(\.locale) private var locale
 
   private var small: Bool { family == .systemSmall }
   private var opensApp: Bool { content.quickLogOverride != nil }
-  private var timesOnly: Bool { !showsBackground || content.practice }
   private var snapshot: WidgetSnapshot? { content.snapshot }
   private var nursing: Date? { snapshot?.runningFeedStart }
   private var pumping: Date? { snapshot?.runningPumpStart }
-  private var side: Side? { timesOnly ? nil : snapshot?.runningFeedSide }
   private var hidden: Bool { redaction.contains(.privacy) }
 
   var body: some View {
     let rows = Self.layout(
       preferences, slots: slots, small: small, nursing: nursing != nil, pumping: pumping != nil,
       hidden: hidden)
-    GeometryReader { geometry in
-      let mediumHeight = max(
-        0,
-        min(
-          Style.mediumHeight,
-          (geometry.size.height - Style.statusHeight) / CGFloat(max(1, rows.count)) - gap))
-      keys(rows, width: geometry.size.width, mediumHeight: mediumHeight)
-    }
-  }
-
-  private func keys(
-    _ rows: [[QuickLogWidgetLayout.Tile]], width: CGFloat, mediumHeight: CGFloat
-  ) -> some View {
-    VStack(alignment: .leading, spacing: 0) {
-      if small {
-        if opensApp {
-          HStack(spacing: gap) {
-            if content.practice { practice }
-            if content.unavailable {
-              Text("Unavailable").font(.caption).widgetLayoutMark(.text, "unavailable")
-            }
-          }
-          .padding(.bottom, Pebble.Widget.tight)
-        }
-      } else {
-        header.invalidatableContent()
+    VStack(alignment: .leading, spacing: small ? 0 : gap) {
+      if opensApp {
+        modeLabel.padding(.bottom, small ? Pebble.Widget.tight : 0)
       }
       ForEach(Array(rows.enumerated()), id: \.offset) { index, row in
-        let tileWidth = floor(max(0, width - gap * CGFloat(row.count - 1)) / CGFloat(row.count))
-        if !small { Spacer(minLength: gap) }
         HStack(spacing: gap) {
-          ForEach(row, id: \.self) { key in
-            tile(key).frame(width: small ? nil : tileWidth)
-          }
+          ForEach(row, id: \.self, content: tile)
         }
-        .frame(height: small ? nil : mediumHeight)
         .padding(.top, small && index > 0 ? gap : 0)
       }
     }
@@ -78,7 +49,16 @@ struct QuickLogFace: View {
     .foregroundStyle(palette.textPrimary)
     .dynamicTypeSize(...Pebble.Widget.dynamicTypeCap)
     .lineLimit(1)
-    .minimumScaleFactor(0.55)
+    .minimumScaleFactor(Self.labelMinimumScale)
+  }
+
+  var modeLabel: some View {
+    HStack(spacing: gap) {
+      if content.practice { practice }
+      if content.unavailable {
+        Text("Unavailable").font(.caption).widgetLayoutMark(.text, "unavailable")
+      }
+    }
   }
 
   private var practice: some View {
@@ -89,79 +69,13 @@ struct QuickLogFace: View {
       .background(mode == .accented ? Color.primary.opacity(0.16) : palette.chipFill, in: Capsule())
   }
 
-  private var header: some View {
-    let width = Pebble.WidgetDayLine.quickLog.width
-    let marks = snapshot?.visibleMarks(now: now, quickLog: true) ?? []
-    let last = snapshot?.lastFeedStart
-    let empty = nursing == nil && pumping == nil && last == nil && snapshot?.lastDiaper == nil
-    return HStack(spacing: gap) {
-      if content.practice {
-        practice
-      } else {
-        CareDayLine(
-          now: now, family: family, palette: palette, marks: marks, running: nursing,
-          side: side,
-          estimate: timesOnly ? nil : snapshot?.visibleEstimate(now: now, quickLog: true),
-          timesOnly: timesOnly, axisOnly: empty, summary: summary(marks), quickLog: true
-        )
-        .frame(minWidth: width / 2, maxWidth: width)
-        .widgetLayoutMark(.region, "day line")
-      }
-      Spacer(minLength: 0)
-      if !hidden {
-        Group {
-          if content.unavailable {
-            Text("Unavailable")
-              .widgetLayoutMark(.text, "unavailable")
-          } else if nursing != nil || pumping != nil {
-            HStack(spacing: gap) {
-              if let nursing { timer(nursing, glyph: CareGlyph.nursing(side), name: "Nursing") }
-              if let pumping { timer(pumping, glyph: "glyph-pump", name: "Pumping") }
-            }
-          } else if let last {
-            HStack(spacing: 4) {
-              Text("Last feed").foregroundStyle(palette.textSecondary)
-                .widgetLayoutMark(.text, "last feed label")
-              Text(MinuteText.ago(last, now: now)).bold()
-                .widgetLayoutMark(.text, "last feed time")
-            }
-            .accessibilityElement(children: .ignore)
-            .accessibilityLabel("Last feed, \(MinuteText.spoken(last, now: now))")
-          } else {
-            Text(empty ? "No entries yet." : "Last feed not logged")
-              .widgetLayoutMark(.text, empty ? "empty" : "missing feed")
-          }
-        }
-        .font(.footnote.weight(.medium))
-        .privacySensitive()
-        .layoutPriority(1)
-      }
-    }
-    .frame(height: Style.statusHeight)
-    .layoutPriority(1)
-  }
-
-  private func timer(_ start: Date, glyph: String, name: String) -> some View {
-    HStack(spacing: 4) {
-      CareGlyph(name: glyph, size: 14).foregroundStyle(palette.runBar)
-        .widgetLayoutMark(.obstacle, "\(name) timer glyph")
-      Text(MinuteText.elapsed(start, now: now)).bold().foregroundStyle(palette.timer)
-        .minimumScaleFactor(0.45)
-        .widgetLayoutMark(.text, "\(name) timer")
-    }
-    .widgetAccentable()
-    .accessibilityElement(children: .ignore)
-    .accessibilityLabel("\(name), \(MinuteText.spokenElapsed(start, now: now)) elapsed")
-  }
-
   private var nursingButton: some View {
     button(
       nursing == nil || hidden ? "Nursing" : "Stop nursing", glyph: "glyph-nurse",
       speech: nursing == nil ? "Start nursing" : "Stop nursing", action: action(.nursing),
       start: nursing
     )
-    .invalidatableContent()
-    .privacySensitive()
+    .quickLogTimerKey(hidden: hidden)
   }
 
   @ViewBuilder private func tile(_ tile: QuickLogWidgetLayout.Tile) -> some View {
@@ -177,8 +91,7 @@ struct QuickLogFace: View {
         speech: pumping == nil ? "Start pumping" : "Stop pumping", action: action(.pump),
         start: pumping
       )
-      .invalidatableContent()
-      .privacySensitive()
+      .quickLogTimerKey(hidden: hidden)
     }
   }
 
@@ -206,10 +119,18 @@ struct QuickLogFace: View {
   }
 }
 
+extension View {
+  /// Hidden details already draw this key neutral. `privacySensitive` there too would cover it with gray boxes and
+  /// leave a second button for VoiceOver.
+  fileprivate func quickLogTimerKey(hidden: Bool) -> some View {
+    invalidatableContent().privacySensitive(!hidden)
+  }
+}
+
 extension QuickLogFace {
   /// Owner decision on #626 (comment 8007997333): while iOS hides details, the chosen idle keys in
   /// their usual order, Edit Widget slots included (#605). Never add an omitted timer or displace a
-  /// key; an omitted timer stops in the app. Normal layouts keep running keys first.
+  /// key; an omitted timer stops in the app.
   static func layout(
     _ preferences: LogButtonPreferences, slots: [QuickLogWidgetLayout.Slot] = [], small: Bool,
     nursing: Bool, pumping: Bool, hidden: Bool
@@ -269,34 +190,25 @@ extension QuickLogFace {
           image
           if let start {
             Text("Stop").widgetLayoutMark(.text, "\(title) key label")
-            ViewThatFits(in: .horizontal) {
-              Text(MinuteText.elapsed(start, now: now))
-              Text(DayLineWindow.hero(since: start, now: now, running: true))
-                .minimumScaleFactor(0.5)
-            }
-            .widgetLayoutMark(.text, "\(title) key timer")
+            Text(MinuteText.elapsed(start, now: now)).widgetLayoutMark(.text, "\(title) key timer")
           } else {
             Text(title).widgetLayoutMark(.text, "\(title) key label")
           }
         }
         .font(.caption.weight(.semibold))
         .frame(idealHeight: Style.smallTile, maxHeight: .infinity)
+      } else if let start {
+        Self.mediumStopLabel(MinuteText.elapsed(start, now: now), glyph: image, key: title)
+          .frame(maxHeight: .infinity)
       } else {
-        HStack(spacing: stop ? Pebble.Widget.tight : gap) {
-          image
-          Group {
-            if stop {
-              ViewThatFits(in: .horizontal) {
-                Text(title).fixedSize(horizontal: true, vertical: false)
-                Text("Stop").minimumScaleFactor(0.45)
-              }
-            } else {
-              Text(title).minimumScaleFactor(0.45)
-            }
-          }
-          .widgetLayoutMark(.text, "\(title) key label")
+        ViewThatFits(in: .vertical) {
+          Self.mediumIdleLabel(title, glyph: image, compact: false)
+          Self.mediumIdleLabel(
+            title,
+            glyph: idleGlyph(glyph, size: Self.compactIdleGlyph)
+              .widgetLayoutMark(.obstacle, "\(title) key glyph"),
+            compact: true)
         }
-        .font(.subheadline.weight(.semibold))
         .frame(maxHeight: .infinity)
       }
     }
@@ -306,6 +218,31 @@ extension QuickLogFace {
     .widgetLayoutMark(.container)
     .background { surface(stop: stop) }
     .contentShape(Rectangle())
+  }
+
+  static func mediumIdleLabel(_ title: String, glyph: some View, compact: Bool) -> some View {
+    VStack(spacing: Pebble.Widget.tight) {
+      glyph
+      Text(title).widgetLayoutMark(.text, "\(title) key label")
+    }
+    .font((compact ? Font.caption : .subheadline).weight(.semibold))
+  }
+
+  static func mediumStopLabel(
+    _ elapsed: String, glyph: some View, key: String = "Stop"
+  ) -> some View {
+    VStack(spacing: 0) {
+      HStack(spacing: Pebble.Widget.tight) {
+        glyph
+        Text("Stop").widgetLayoutMark(.text, "\(key) key label")
+      }
+      Text(elapsed).widgetLayoutMark(.text, "\(key) key timer")
+    }
+    .font(.caption.weight(.semibold))
+  }
+
+  private func idleGlyph(_ name: String, size: CGFloat) -> some View {
+    CareGlyph(name: name, size: size).foregroundStyle(palette.logButtonGlyph)
   }
 
   private func surface(stop: Bool) -> some View {
@@ -319,23 +256,5 @@ extension QuickLogFace {
         }
       }
       .widgetAccentable(stop)
-  }
-
-  private func summary(_ marks: [WidgetSnapshot.Mark]) -> String {
-    let diapers = marks.count { $0.kind == .diaper }
-    let feeds = marks.count - diapers
-    var text = "\(feeds) \(feeds == 1 ? "feed" : "feeds") and "
-    text += "\(diapers) \(diapers == 1 ? "diaper" : "diapers")."
-    if let snapshot, snapshot.practice != true, !snapshot.countsAreCurrent {
-      let feed = snapshot.lastFeedStart.map { MinuteText.spoken($0, now: now) } ?? "not logged"
-      text = "Last feed, \(feed)."
-    } else if let last = marks.last(where: { $0.kind != .diaper }) {
-      text += " Last feed, \(last.kind.rawValue), \(MinuteText.spoken(last.date, now: now))."
-    }
-    if let nursing {
-      let time = nursing.formatted(.dateTime.locale(locale).hour().minute())
-      text += " Nursing in progress since \(time)."
-    }
-    return text
   }
 }

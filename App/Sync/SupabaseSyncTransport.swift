@@ -194,16 +194,21 @@ struct SupabaseSyncTransport: LiveSyncTransport {
   }
 
   func upload(_ lines: [String], scope: SyncScope) async throws -> SyncUploadReceipt {
-    try await request(scope: scope) { try await write(lines, using: $0) }
+    try await request(scope: scope) { try await write(lines, summary: nil, using: $0) }
+  }
+
+  func upload(
+    _ lines: [String], scope: SyncScope, summary: SyncSummary
+  ) async throws -> SyncUploadReceipt {
+    try await request(scope: scope) { try await write(lines, summary: summary, using: $0) }
   }
 
   private func write(
-    _ lines: [String], using pinned: PostgrestClient
+    _ lines: [String], summary: SyncSummary?, using pinned: PostgrestClient
   ) async throws -> SyncUploadReceipt {
     let ids = try lines.map(SyncEventRecord.lineID)
     guard !ids.isEmpty, Set(ids).count == ids.count else { throw SyncFailure.invalidResponse }
-    let inserted = try await insert(
-      lines.map { ["log_id": scope.logID.uuidString, "line": $0] }, using: pinned)
+    let inserted = try await insert(lines, summary: summary, using: pinned)
     var stored = [SyncEventRecord]()
     var time: Date?
     // The request stays whole. Only the IDs to read back are split, to bound the URL.
@@ -225,12 +230,21 @@ struct SupabaseSyncTransport: LiveSyncTransport {
   }
 
   private func insert(
-    _ values: [[String: String]], using pinned: PostgrestClient
+    _ lines: [String], summary: SyncSummary?, using pinned: PostgrestClient
   ) async throws -> Bool {
     do {
-      try await pinned.from("events").upsert(
-        values, onConflict: "log_id,id", returning: .minimal, ignoreDuplicates: true
-      ).execute()
+      if let summary {
+        // One transaction. An app that iOS ends in between can't leave widgets without the entries.
+        var params = try parameters(summary)
+        params["lines"] = .array(lines.map { .string($0) })
+        params["seen"] = summary.through.map { .string($0.uuidString) } ?? .null
+        try await pinned.rpc("add_events", params: params).execute()
+      } else {
+        try await pinned.from("events").upsert(
+          lines.map { ["log_id": scope.logID.uuidString, "line": $0] },
+          onConflict: "log_id,id", returning: .minimal, ignoreDuplicates: true
+        ).execute()
+      }
       return true
     } catch let error as PostgrestError where error.code == "23505" {
       return false
@@ -256,17 +270,24 @@ struct SupabaseSyncTransport: LiveSyncTransport {
 
   func putSummary(_ summary: SyncSummary, scope: SyncScope) async throws {
     try await request(scope: scope) { pinned in
-      let fields: [String: AnyJSON] = [
-        "last_feed_at_ms": summary.lastFeedAtMs.map { .integer(Int($0)) } ?? .null,
-        "last_diaper_at_ms": summary.lastDiaperAtMs.map { .integer(Int($0)) } ?? .null,
-        "nursing_since_ms": summary.nursingSinceMs.map { .integer(Int($0)) } ?? .null,
-        "nursing_by": summary.nursingBy.map { .string($0.uuidString) } ?? .null,
-      ]
-      let params: [String: AnyJSON] = [
-        "log_id": .string(scope.logID.uuidString), "fields": .object(fields),
-        "hlc_w": .integer(Int(summary.stamp.wall)), "hlc_c": .integer(Int(summary.stamp.counter)),
-      ]
-      try await pinned.rpc("put_summary", params: params).execute()
+      try await pinned.rpc("put_summary", params: parameters(summary)).execute()
     }
+  }
+
+  private func parameters(_ summary: SyncSummary) throws -> [String: AnyJSON] {
+    var fields: [String: AnyJSON] = [
+      "last_feed_at_ms": summary.lastFeedAtMs.map { .integer(Int($0)) } ?? .null,
+      "last_diaper_at_ms": summary.lastDiaperAtMs.map { .integer(Int($0)) } ?? .null,
+      "nursing_since_ms": summary.nursingSinceMs.map { .integer(Int($0)) } ?? .null,
+      "nursing_by": summary.nursingBy.map { .string($0.uuidString) } ?? .null,
+    ]
+    if let content = summary.content {
+      fields["content"] = try AnyJSON(content)
+      fields["through"] = summary.through.map { .string($0.uuidString) } ?? .null
+    }
+    return [
+      "log_id": .string(scope.logID.uuidString), "fields": .object(fields),
+      "hlc_w": .integer(Int(summary.stamp.wall)), "hlc_c": .integer(Int(summary.stamp.counter)),
+    ]
   }
 }

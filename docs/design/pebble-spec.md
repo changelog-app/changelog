@@ -227,7 +227,7 @@ The content scrolls under the log buttons. There are no other bottom controls on
 - The running card becomes a **Last feed** card (recessed, same size):
   - Header: chip and "Last feed".
   - Time since the feed ended: "Ended 12min ago".
-  - Duration and side: "3min, nursing, right side". Below 60 seconds, show "under 1min" and speak "under 1 minute".
+  - Duration and side: "3min, nursing, right side". Below 60 seconds, show "under 1 min" and speak "under 1 minute".
   - Status line: "At 3:20 AM."
   - For a bottle, show "Logged 12min ago" before the amount and bottle type.
   - VoiceOver reads the time ago before the duration or amount.
@@ -245,7 +245,17 @@ The content scrolls under the log buttons. There are no other bottom controls on
 Show no day-level sync summary. Mark unsent entries in their rows only.
 Tap any entry, including the running feed, to edit it.
 Confirm removal before hiding an entry; explain that the journal and backups
-keep it. Offer Undo after the write succeeds.
+keep it. Offer Undo for 8 seconds after the write succeeds. A new removal
+replaces the offer and starts a new window. Clear Undo when the phone changes
+logs or accounts, or erases its data.
+
+While VoiceOver or Switch Control runs, keep Undo until the person logs
+an entry, leaves the tab, or removes another entry. Keep running and failed
+Undo visible with its status or reason; disable the button while it runs.
+Retry the same correction after a failed write. A failed removal that saves on
+retry counts as a new removal. Another save never hides a failed Undo's reason.
+Leave enough scroll space
+for the last row above Undo, including at the largest text size.
 
 Inside a `ScrollView`, 16 pt margins, 10 pt gaps:
 
@@ -310,8 +320,9 @@ whether a backup was shared (yes/no), and the [account state word](account-adden
 ([owner choice A](https://github.com/changelog-app/changelog/issues/383#issuecomment-7824527330)).
 No journal content, timestamps, counts, preferences, names, notes, device name or IDs. Keep the pasteboard
 local to the device and expire the copy after 10 minutes.
-Problem reports and exported diagnostics keep the full sync state. Hiding it
-on screen does not change the report fields.
+The sync state follows the entries, not the live connection
+([rules](../sync-design.md#8-realtime-and-transport)). Hiding a kept conflict on Today and Timeline
+does not change it.
 
 ### Huckleberry import
 
@@ -396,6 +407,7 @@ confirmation. Use the active Pebble palette throughout.
 - Show the entry's time and details so two failed entries can be told apart.
 - Each failed entry has its own banner. Retry is primary; Discard drops the pending entry without confirmation or a write.
 - Both buttons have 44 pt targets and entry-specific VoiceOver labels. Stack them at accessibility text sizes.
+- At accessibility sizes, Today and Timeline put failures first, newest first. Reveal new failures at the top. Retry and Discard follow the title; entry details come next.
 - Keep other log controls enabled while the journal is readable, including Stop and Switch. No success haptic for a failed save.
 
 ### Nav buttons
@@ -471,7 +483,7 @@ Voice: plain, short and calm. No exclamation marks. Never cute about the baby, a
 - Side pill: "Set side" when no side is set; "Switch to right" / "Switch to left" otherwise.
 - Stop button: "Stop" / "nursing" on two lines. In the accessory: "Stop nursing".
 - Records: "Bottle, 120 mL" (unit follows the user setting: mL or fl oz); "Diaper, wet" / "Diaper, dirty" / "Diaper, mixed"; "2h 5min ago, by Partner"; "45min ago, by you".
-- Idle card: "Last feed"; "Ended 12min ago"; "3min, nursing, right side"; "At 3:20 AM." Show "under 1min" below 60 seconds.
+- Idle card: "Last feed"; "Ended 12min ago"; "3min, nursing, right side"; "At 3:20 AM." Show "under 1 min" below 60 seconds.
 - Log buttons: "Bottle", "Nursing", "Diaper".
 
 **Estimate**
@@ -485,7 +497,9 @@ Voice: plain, short and calm. No exclamation marks. Never cute about the baby, a
 
 **Timeline**
 - "Timeline"
-- Saved edit: "Changes saved". Saved deletion: "Entry removed from Timeline", with "Undo removal".
+- Saved edit: "Changes saved". Saved deletion: "Entry removed from Timeline", with "Undo removal" for 8 seconds.
+- While Undo runs, show "Saving" and disable the button. On failure, keep the button and show why it failed. Retry the same correction.
+- Clear the previous Undo when a new deletion saves, the phone changes logs or accounts, or the phone erases its data.
 - Show the validation message beside the fields before saving: future time, end before start, or overlapping feeds.
 - "Sunday, 14 December. 3 feeds, 3 diapers, 1 in progress."
 - "Since 8 PM: 3 feeds, 3 diapers, 1 in progress."
@@ -504,6 +518,8 @@ Voice: plain, short and calm. No exclamation marks. Never cute about the baby, a
 - Today and Timeline timers: "8m 42s". [Live Activities](live-activity-addendum.md#c-time-and-island):
   "14min" or "2h 30min".
 - Duration text uses whole minutes: "14min", "2h 5min" (owner chat, 2026-12-21).
+- Completed Nursing and Pump sessions below 60 seconds show "under 1 min" in entry titles and radial stop banners. The pump after-Stop note says "Pump saved, under 1 min". At 60 seconds, show "1min".
+- Siri: "Nursing stopped. Under 1 minute." or "Pumping stopped. Under 1 minute. Add the amount in Changelog." At 60 seconds, say "1 minute".
 - "Ago" values: "45min ago", "2h 5min ago", "just now" under 1 minute. VoiceOver speaks full units.
 - Clock times use the user's locale (`Date.FormatStyle`), for example "2:32 PM".
 - Attribution: "by you" for this phone's caregiver, and the partner's display name for the other. The mockups use the placeholder "Partner". "By" means who logged the entry, not who fed or changed the baby.
@@ -546,10 +562,12 @@ All text uses text styles. At accessibility sizes (`dynamicTypeSize.isAccessibil
 - **Bottom accessory:** pin Switch and the active Stop controls above the tab bar. Stack them when they do not fit side by side. Wrap the full Switch label onto two lines when needed; never truncate it. Keep controls tappable without scrolling, including when nursing and pumping run together.
 - **AX tray:** Today, Timeline and Growth use `surfaceRecessed`, radius 34, inset by `screenMargin`. Leave gaps and corners clear. No bar backing.
 - **Tab bar:** native, with Large Content Viewer.
+- **Timeline Undo:** Keep the banner, Undo button and reason in the footer. The last row must scroll fully above them at AX5.
 - Check the glyph caps and pinned controls at AX5 on the smallest supported iPhone, with both timers running.
 
 ### VoiceOver
 - Last feed: one element. Read "Last feed", time since the feed ended, then duration and side (or bottle details).
+- Read "under 1 minute" for completed Nursing and Pump sessions below 60 seconds, and "1 minute" at 60 seconds.
 - Running card: one combined element with the label shown in section 11. Switch and Stop are separate buttons.
 - Don't announce every second. The elapsed value is read on focus.
 - Estimate box: combine both lines into one element. Hide the decorative clock from VoiceOver.
@@ -558,6 +576,8 @@ All text uses text styles. At accessibility sizes (`dynamicTypeSize.isAccessibil
 - Offline button label: "Offline, newer entries may be missing". Hint: "Opens Caregivers".
 - Add "Not synced yet" to the unsent Timeline row's spoken text. Do not make the row icon a separate focus stop.
 - Announce save results once with `AccessibilityNotification.Announcement`. Say nothing about healthy sync.
+- VoiceOver and Switch Control hold Undo if Timeline or Growth was visible when the offer appeared. A Today offer still expires after 8 seconds.
+- Release the hold when the person logs an entry, leaves the tab, or removes another entry. Running and failed Undo keep their status and reason.
 
 ### Other settings
 - **Reduce Transparency** (`accessibilityReduceTransparency`): the system handles glass bars.

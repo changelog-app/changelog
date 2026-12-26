@@ -37,7 +37,7 @@ struct FeedCard: View {
       let duration = Duration.seconds(seconds).formatted(
         .units(allowed: [.hours, .minutes, .seconds], width: .wide))
       VStack(spacing: 4) {
-        header(title, image: pumping ? Image("glyph-pump") : nursingGlyph(side))
+        header(title, image: pumping ? Image("glyph-pump") : QuickLogGlyph.nursing(side).image)
         timerDigits(seconds)
           .contentTransition(reduceMotion ? .identity : .numericText(countsDown: false))
           .animation(reduceMotion ? nil : .default, value: seconds)
@@ -93,7 +93,7 @@ struct FeedCard: View {
         spoken: true)
       let duration = FeedText.pastDuration(seconds: end.timeIntervalSince(nursing.date))
       completedFeed(
-        image: nursingGlyph(summary.lastNursingSide),
+        image: QuickLogGlyph.nursing(summary.lastNursingSide).image,
         date: end,
         detail: (
           "\(nursingTitle(summary.lastNursingSide)) · \(duration)",
@@ -159,15 +159,6 @@ struct FeedCard: View {
     case .right: "Nursing, right side"
     case .both: "Nursing, both sides"
     case nil: "Nursing"
-    }
-  }
-
-  private func nursingGlyph(_ side: Side?) -> Image {
-    switch side {
-    case .left: Image("glyph-nurse")
-    case .right: Image("glyph-nurseR")
-    case .both: Image(systemName: "circle.fill")
-    case nil: Image(systemName: "circle")
     }
   }
 }

@@ -88,6 +88,15 @@ final class RadialInteraction {
             qaPreview?.hit = RadialLayout.Hit()
             qaPreview?.hit.primary = 1
           }
+          if UserDefaults.standard.bool(forKey: "qaRadialTimePreview"), var preview = qaPreview {
+            preview.hit = RadialLayout.Hit()
+            preview.hit.primary = 1
+            if !preview.layout.secondary.isEmpty {
+              preview.hit.outer = true
+              preview.hit.secondary = 1
+            }
+            qaPreview = preview
+          }
         }
       #endif
     case .changed: move(to: location.current)
