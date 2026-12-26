@@ -80,6 +80,15 @@ struct SwitchFeedSideIntent: LiveActivityIntent {
     }
 
     @MainActor
+    private static var confirmation: Duration {
+      #if DEBUG && targetEnvironment(simulator)
+        // Run 51969516587: a slow runner's Island had not drawn the label when two seconds were over.
+        if QAHooks.capturesTimer { return .seconds(6) }
+      #endif
+      return .seconds(2)
+    }
+
+    @MainActor
     private static func confirmSwitch(activityID: String) async {
       AccessibilityNotification.Announcement("Switched").post()
       await FeedTimers.drain()
@@ -99,7 +108,7 @@ struct SwitchFeedSideIntent: LiveActivityIntent {
       }.value
       // Never hold the reconciliation queue while the label is visible. Stop
       // must still be able to end this activity before the delay expires.
-      try? await Task.sleep(for: .seconds(2))
+      try? await Task.sleep(for: confirmation)
       await FeedTimers.enqueue {
         guard let timer = FeedTimers.Timer.activities.first(where: { $0.id == activityID }),
           timer.activityState == .active || timer.activityState == .stale,

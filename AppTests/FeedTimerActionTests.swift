@@ -99,6 +99,42 @@ struct FeedTimerActionTests {
     }
   }
 
+  @Test func offEndsPracticeCardWithoutRememberingIt() async throws {
+    defer { try? FileManager.default.removeItem(at: directory) }
+    try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+    let cards = TimerCards()
+    let system = cards.system(in: directory)
+    let state = FeedTimerAttributes.ContentState(startedAtMs: 0, endedAtMs: nil)
+    _ = try system.request(
+      FeedTimerAttributes(sessionID: UUID().uuidString, byID: UUID().uuidString),
+      .init(state: state, staleDate: nil))
+    await FeedTimers.$system.withValue(system) {
+      cards.setEnabled(false)
+      FeedTimers.preferenceChanged(enabled: false, events: [])
+      await FeedTimers.drain()
+    }
+    #expect(cards.sessions.isEmpty)
+    #expect(system.visibility.update { $0.skipped }.isEmpty)
+  }
+
+  @Test func offKeepsPracticeSessionsOutOfTheHiddenList() async throws {
+    defer { try? FileManager.default.removeItem(at: directory) }
+    try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+    let cards = TimerCards()
+    let system = cards.system(in: directory)
+    let real = CareEvent(kind: .nursingStart(side: .left))
+    let practice = CareEvent(kind: .nursingStart(side: .right))
+    cards.setEnabled(false)
+    await FeedTimers.$system.withValue(system) {
+      FeedTimers.reconcile([real])
+      FeedTimers.reconcile([practice], practiceAuthor: UUID())
+      await FeedTimers.drain()
+    }
+    let hidden = system.visibility.update { $0.skipped }
+    #expect(hidden == [real.id])
+    #expect(cards.sessions.isEmpty)
+  }
+
   @Test func systemDenialPreventsRequestsWithoutOptingOut() async throws {
     defer { try? FileManager.default.removeItem(at: directory) }
     let cards = TimerCards()
@@ -248,6 +284,38 @@ extension FeedTimerActionTests {
     #expect(confirmations == (action == .switchSide ? 1 : 0))
     #expect(store.banner == .saved(failed))
     #expect(try await journal.load() == [feed, failed])
+  }
+
+  @Test func savedSwitchReplacedInTheAppDoesNotCountForTheNextTap() async throws {
+    defer { try? FileManager.default.removeItem(at: directory) }
+    let feed = CareEvent(kind: .nursingStart(side: .left))
+    try await Journal(url: url).append(feed)
+    let unreadable = Mutex(true)
+    let journal = Journal(url: url) { file, offset in
+      guard !unreadable.withLock({ $0 }) else { return Data() }
+      let handle = try FileHandle(forReadingFrom: file)
+      defer { try? handle.close() }
+      try handle.seek(toOffset: offset)
+      return try handle.readToEnd() ?? Data()
+    }
+    let store = QuickLogStore(journal: journal, publisher: .disabled)
+    var confirmations = 0
+    func tap() async -> FeedTimerAction.Outcome {
+      await store.performTimerAction(
+        .switchSide, attributes: attributes(feed), enabled: { true },
+        switched: { confirmations += 1 })
+    }
+    #expect(await tap() == .ignored)
+    unreadable.withLock { $0 = false }
+    #expect(await store.save(.nursingSwitch(startID: feed.id, side: .left)))
+    #expect(await tap() == .saved)
+    #expect(confirmations == 1)
+    #expect(
+      try await journal.load().map(\.kind) == [
+        feed.kind, .nursingSwitch(startID: feed.id, side: .right),
+        .nursingSwitch(startID: feed.id, side: .left),
+        .nursingSwitch(startID: feed.id, side: .right),
+      ])
   }
 
   @Test func unreadableColdJournalDoesNotConfirmOrWrite() async throws {

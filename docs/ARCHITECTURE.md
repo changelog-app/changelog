@@ -330,7 +330,9 @@ entitlements. In CI it uses the image’s existing iPhone 17 simulator (iOS 27 o
 a fresh simulator’s migration; locally it creates a signed-out one and deletes it on exit.
 `idb` installs in the background while the app builds.
 `FeedTimerTour` starts synthetic sessions and waits for ActivityKit before going Home.
-Check “Nursing” and “Pumping” and minute rollover with the app suspended. The script launches the app with
+Check “Nursing” and “Pumping” and minute rollover with the app suspended.
+The reader also measures the time: bold on both cards, and at the right edge on Nursing. iOS drops a weight set
+inside `Font.system(style, weight:)` there; in-app boards still show it (#568). The script launches the app with
 `simctl` when the tour asks (file handshake in the shots folder); the tour attaches. An app testmanagerd launches
 keeps its “Developer testing” assertion until the test ends and never suspends (#598).
 The host uses Agent QA’s `idb` lock button to lock and wake the same phone without unlocking it.
