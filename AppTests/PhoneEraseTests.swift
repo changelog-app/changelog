@@ -259,3 +259,53 @@ struct PhoneEraseTests {
     #expect(storage.retrieve(key: "session") == Data([3]))
   }
 }
+
+extension PhoneEraseTests {
+  @Test(arguments: [false, true])
+  func pendingEraseRefusesNewAccountDeletion(pending: Bool) async throws {
+    let fixture = try Fixture()
+    defer { try? FileManager.default.removeItem(at: fixture.root) }
+    let phone = fixture.phone()
+    if pending { try phone.begin() }
+    let subject = "synthetic-apple"
+    let deletion = AccountDeletion(
+      store: AccountDeletionStore(),
+      session: {
+        fixture.session.map { .init(id: $0.id, appleSubjects: [subject], canInvoke: true) }
+      },
+      authorize: {
+        fixture.steps.append("authorize")
+        return (subject, "synthetic")
+      }, submit: { _, _ in fixture.steps.append("delete") })
+    let relaunched = SessionAccountService(
+      deletion: deletion, authenticate: {},
+      logout: {
+        fixture.steps.append("logout")
+        fixture.session = nil
+      },
+      cleanup: { erase in
+        #expect(erase)
+        fixture.steps.append("stores")
+        try LocalErase.remove(fixture.journal)
+      }, stopSync: { fixture.steps.append("stop") },
+      drainWrites: { fixture.steps.append("drain") }, phone: phone)
+    #expect(relaunched.state == .signedIn)
+
+    if pending {
+      do {
+        try await relaunched.deleteAccount(eraseThisIPhone: true)
+        Issue.record("Account deletion proceeded while erase was pending")
+      } catch AccountRequestError.unavailable {}
+      #expect(fixture.steps.isEmpty)
+      #expect(relaunched.state == .signedIn)
+      #expect(try !LocalErase.isAbsent(fixture.marker))
+      #expect(try !LocalErase.isAbsent(fixture.journal))
+    } else {
+      try await relaunched.deleteAccount(eraseThisIPhone: true)
+      #expect(fixture.steps == ["authorize", "delete", "stop", "drain", "stores", "logout"])
+      #expect(relaunched.state == .signedOut)
+      #expect(try LocalErase.isAbsent(fixture.journal))
+    }
+    #expect(try deletion.store.read() == nil)
+  }
+}
