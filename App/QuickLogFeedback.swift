@@ -207,32 +207,25 @@ struct JournalFeedback: View {
     let offer = store.activeUndo
     if store.banner != nil || offer != nil {
       VStack(spacing: 4) {
-        let pending = store.failures.first { $0.id == offer?.pendingID }
-        let showUndoFailure = pending != nil && store.phase != .working
-        banner(hiding: showUndoFailure ? offer?.id : nil)
-        if showUndoFailure, let pending {
-          QuickLogBanner(
-            banner: .rejected(pending.failedTitle), phase: store.phase,
-            retry: {}
-          )
-          .accessibilityElement(children: .combine)
-          .accessibilityIdentifier("entryUndoFailure")
+        let status = store.undoStatus
+        banner(hiding: status?.failure == nil ? nil : offer?.id)
+        if let failed = status?.failure {
+          QuickLogBanner(banner: .rejected(failed.failedTitle), phase: store.phase, retry: {})
+            .accessibilityElement(children: .combine)
+            .accessibilityIdentifier("entryUndoFailure")
         }
         if let offer {
-          let reason = store.validation(for: offer.entry.id, replacement: offer.entry.value)
-          let canUndo = store.phase == .ready && reason == nil
           Button("Undo removal") { Task { _ = await store.undo(offerID: offer.id) } }
             .padding(.horizontal, Pebble.Size.pillPaddingHorizontal)
             .frame(minHeight: Pebble.Size.minTapTarget)
             .buttonStyle(.bordered)
             .accessibilityIdentifier("entryUndo")
-            .disabled(store.phase == .working || (pending == nil && !canUndo))
-          if offer.pendingID != nil, store.phase == .working {
-            ProgressView("Saving")
-          } else if pending != nil {
-            Text(offer.failureReason ?? "Your entry is kept on this screen.").font(.footnote)
-          } else if let reason {
-            Text(reason).font(.footnote)
+            .disabled(!store.canUndo)
+          switch status {
+          case .running: ProgressView("Saving")
+          case .failed(_, let reason): Text(reason).font(.footnote)
+          case .offered(let blocked): if let blocked { Text(blocked).font(.footnote) }
+          case nil: EmptyView()
           }
         }
       }

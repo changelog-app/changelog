@@ -7,7 +7,7 @@ import Testing
 @MainActor
 struct QuickLogUndoTests {
   @MainActor
-  private final class ManualClock {
+  final class ManualClock {
     var now: Duration = .zero
 
     func clock(wake: Bool = true) -> RemovalUndoClock {
@@ -221,7 +221,7 @@ struct QuickLogUndoTests {
     }
   }
 
-  private func removeDiaper(in store: QuickLogStore) async throws -> TimelineEntry {
+  func removeDiaper(in store: QuickLogStore) async throws -> TimelineEntry {
     let event = CareEvent(kind: .diaper(.wet))
     try #require(await store.save(event))
     let entry = try #require(store.entries.first { $0.id == event.id })

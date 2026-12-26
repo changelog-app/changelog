@@ -43,6 +43,8 @@ final class QuickLogStore {
   var undoTabVisible = false
   var undoAssistiveTechnology = false
   @ObservationIgnored var undoExpiry: Task<Void, Never>?
+  /// The one event being written or checked now. `phase` alone can't tell whose save runs.
+  var savingID: UUID?
   var entries: [TimelineEntry] { timeline.entries }
   @ObservationIgnored private var preferenceObserver: AnyCancellable?
   @ObservationIgnored var pendingWidgetRepublish = false
@@ -193,11 +195,14 @@ final class QuickLogStore {
     let scope = removalScopes[id]
     guard checkRemovalResult(scope, id: id) else { return false }
     phase = .working
+    savingID = id
+    defer { savingID = nil }
     show(nil)
     do {
       let (snapshot, result) = try await Self.recover(
         event, after: retryAnchors[id], expecting: expectedEntries[id], journal: journal,
         publisher: publisher, removalWrite: removalWrite(scope, undoID: id))
+      if case .saved = result { renewRemoval(id) }
       if !isCurrent(scope) {
         if let result { return await finish(result, for: event, scope: scope) }
         return await reconcileLandedRemoval(event)

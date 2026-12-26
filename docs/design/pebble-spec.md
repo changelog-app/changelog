@@ -252,7 +252,9 @@ logs or accounts, or erases its data.
 While VoiceOver or Switch Control runs, keep Undo until the person logs
 an entry, leaves the tab, or removes another entry. Keep running and failed
 Undo visible with its status or reason; disable the button while it runs.
-Retry the same correction after a failed write. Leave enough scroll space
+Retry the same correction after a failed write. A failed removal that saves on
+retry counts as a new removal. Another save never hides a failed Undo's reason.
+Leave enough scroll space
 for the last row above Undo, including at the largest text size.
 
 Inside a `ScrollView`, 16 pt margins, 10 pt gaps:

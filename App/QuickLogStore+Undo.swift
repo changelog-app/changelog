@@ -104,7 +104,18 @@ extension QuickLogStore {
 
   struct PendingRemoval {
     let entry: TimelineEntry
-    let sequence: UInt
+    var sequence: UInt
+  }
+
+  enum UndoStatus: Equatable {
+    case offered(blocked: String?)
+    case running
+    case failed(CareEvent, reason: String)
+
+    var failure: CareEvent? {
+      if case .failed(let event, _) = self { return event }
+      return nil
+    }
   }
 
   struct RemovalScope: Equatable {
@@ -127,6 +138,25 @@ extension QuickLogStore {
   }
 
   var undoEntry: TimelineEntry? { activeUndo?.entry }
+
+  var undoStatus: UndoStatus? {
+    guard let offer = activeUndo else { return nil }
+    if let pendingID = offer.pendingID {
+      if savingID == pendingID { return .running }
+      if let event = failures.first(where: { $0.id == pendingID }) {
+        return .failed(event, reason: offer.failureReason ?? "Your entry is kept on this screen.")
+      }
+    }
+    return .offered(blocked: validation(for: offer.entry.id, replacement: offer.entry.value))
+  }
+
+  var canUndo: Bool {
+    switch undoStatus {
+    case .offered(let blocked): phase == .ready && blocked == nil
+    case .failed: phase != .working
+    case .running, nil: false
+    }
+  }
 
   private var holdsRemovalUndo: Bool {
     undoOffer?.canHold == true && undoTabVisible && undoAssistiveTechnology
@@ -159,7 +189,16 @@ extension QuickLogStore {
     return true
   }
 
+  /// A retry that writes only now is the newest removal. One found already written keeps its place.
+  func renewRemoval(_ id: UUID) {
+    guard pendingRemovals[id] != nil else { return }
+    removalSequence += 1
+    pendingRemovals[id]?.sequence = removalSequence
+  }
+
   func commitSave(_ event: CareEvent) async -> Bool {
+    savingID = event.id
+    defer { savingID = nil }
     let scope = removalScopes[event.id]
     guard checkRemovalResult(scope, id: event.id) else { return false }
     let write = removalWrite(scope, undoID: event.id)
