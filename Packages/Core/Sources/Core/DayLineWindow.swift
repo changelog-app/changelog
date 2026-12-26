@@ -57,7 +57,7 @@ public struct DayLineWindow: Sendable {
     }
     while groups.count > 1 {
       let gaps = zip(groups, groups.dropFirst()).map { $1.center - $0.center }
-      // On a tie take the later pair, so an old mark leaving the line moves no other chip.
+      // On a tie take the later pair. Evenly spaced chips then stay put when the oldest mark leaves.
       guard let gap = gaps.min(), gap * width < 0.9 * chip * duration,
         let index = gaps.lastIndex(of: gap)
       else { break }

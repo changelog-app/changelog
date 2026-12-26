@@ -278,6 +278,7 @@ extension WidgetProviderTests {
     let entry = CareWidgetProvider().entry(isPreview: true, now: now)
     let timeline = entry.timeline
     let dates = timeline.entries.map(\.date)
+    #expect(timeline.policy == .after(now + 60 * 60))
     let minute = now - now.timeIntervalSinceReferenceDate.truncatingRemainder(dividingBy: 60)
     #expect(dates.first == now)
     #expect(Array(dates[1...60]) == (1...60).map { minute + Double($0) * 60 })
