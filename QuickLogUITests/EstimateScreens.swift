@@ -4,36 +4,34 @@ import notify
 
 extension QuickLogScreenshotTests {
   @MainActor
-  func captureEstimateDetails(_ palette: Palette) throws {
+  func captureEstimateDetails() throws {
     let states = [
       ("band", "The typical gap was"), ("sparse", "Automatic needs at least 6"),
       ("midnight", "Your setting adds 3 hours"),
     ]
     for (state, reason) in states {
-      try captureDetailsState(state, reason: reason, palette: palette)
+      try captureDetailsState(state, reason: reason)
     }
-    if palette == .dark {
-      let axApp = try launchEstimateDetails("band", palette: .dark, ax5: true)
-      defer { axApp.terminate() }
-      tapWhenEnabled(try revealEstimate(in: axApp))
-      XCTAssertTrue(
-        axApp.navigationBars["Next feed estimate"].waitForExistence(timeout: Self.busyTimeout))
-      XCTAssertFalse(element("estimateGapStrip", in: axApp).exists)
-      addEstimateScreenshot(axApp, named: "estimate-dark-details-ax5")
-    }
+    let largest = try launchEstimateDetails("band", ax5: true)
+    tapWhenEnabled(try revealEstimate(in: largest))
+    XCTAssertTrue(
+      largest.navigationBars["Next feed estimate"].waitForExistence(timeout: Self.busyTimeout))
+    XCTAssertFalse(element("estimateGapStrip", in: largest).exists)
+    try shoot(largest, named: "estimate-light-details-ax5")
+    largest.terminate()
 
-    let off = try launchEstimateDetails("off", palette: palette)
+    let off = try launchEstimateDetails("off")
     defer { off.terminate() }
     let card = try revealEstimate(in: off)
     XCTAssertTrue(card.label.contains("is off"))
-    addEstimateScreenshot(off, named: "estimate-\(palette.rawValue)-details-off")
+    try shoot(off, named: "estimate-light-details-off")
     tapWhenEnabled(card)
     assertFocusedEstimateSettings(in: off)
   }
 
   @MainActor
   private func launchEstimateDetails(
-    _ state: String, palette: Palette, ax5: Bool = false
+    _ state: String, ax5: Bool = false
   ) throws -> XCUIApplication {
     let automatic = state == "band" || state == "sparse"
     let time =
@@ -65,12 +63,12 @@ extension QuickLogScreenshotTests {
         UIContentSizeCategory.accessibilityExtraExtraExtraLarge.rawValue,
       ]
     }
-    return try launchOnFreshSimulator(palette, arguments: arguments)
+    return try launchOnFreshSimulator(arguments: arguments)
   }
 
   @MainActor
-  private func captureDetailsState(_ state: String, reason: String, palette: Palette) throws {
-    let app = try launchEstimateDetails(state, palette: palette)
+  private func captureDetailsState(_ state: String, reason: String) throws {
+    let app = try launchEstimateDetails(state)
     defer { app.terminate() }
     let card = try revealEstimate(in: app)
     let navigation = app.navigationBars["Next feed estimate"]
@@ -81,7 +79,7 @@ extension QuickLogScreenshotTests {
       let rendered = try renderedText(in: card)
       XCTAssertTrue(rendered.contains("around"), rendered)
       XCTAssertFalse(rendered.contains("Details"), rendered)
-      addEstimateScreenshot(app, named: "estimate-\(palette.rawValue)-midnight")
+      try shoot(app, named: "estimate-light-midnight")
     }
     tapWhenEnabled(card)
     XCTAssertTrue(navigation.waitForExistence(timeout: Self.busyTimeout))
@@ -99,7 +97,7 @@ extension QuickLogScreenshotTests {
       XCTAssertTrue(rendered.contains("Dec 14 at 11:30 PM"), rendered)
       XCTAssertTrue(app.buttons["estimateSettings"].isHittable)
     }
-    addEstimateScreenshot(app, named: "estimate-\(palette.rawValue)-details-\(state)")
+    try shoot(app, named: "estimate-light-details-\(state)")
     guard state == "band" else { return }
     assertEstimateDetailsStayOpen(in: app)
     tapWhenEnabled(navigation.buttons["Close"])
@@ -117,7 +115,7 @@ extension QuickLogScreenshotTests {
     XCTAssertTrue(navigation.waitForNonExistence(timeout: Self.busyTimeout))
     XCTAssertTrue(app.buttons["stopNursing"].waitForExistence(timeout: Self.busyTimeout))
     XCTAssertFalse(card.exists)
-    addEstimateScreenshot(app, named: "estimate-\(palette.rawValue)-details-running")
+    try shoot(app, named: "estimate-light-details-running")
   }
 
   @MainActor
@@ -183,14 +181,6 @@ extension QuickLogScreenshotTests {
   private func assertFocusedEstimateSettings(in app: XCUIApplication) {
     XCTAssertTrue(app.navigationBars["Settings"].waitForExistence(timeout: Self.busyTimeout))
     XCTAssertTrue(app.switches["estimateEnabled"].isHittable)
-  }
-
-  @MainActor
-  private func addEstimateScreenshot(_ app: XCUIApplication, named name: String) {
-    let attachment = XCTAttachment(screenshot: app.screenshot())
-    attachment.name = name
-    attachment.lifetime = .keepAlways
-    add(attachment)
   }
 }
 

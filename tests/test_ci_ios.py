@@ -100,7 +100,7 @@ esac
 case " $* " in *" test-without-building "*) [ -f booted ] || echo "tested before boot" >> build-args ;; esac
 printf '%s\\n' "$@" >> build-args
 case " $* " in *QuickLogUnit.xcresult*) case "$UNIT_FAILS" in "") ;; 1) red CoreAppTests; exit 65 ;; *) exit "$UNIT_FAILS" ;; esac ;; esac
-case " $* " in *QuickLogDark.xcresult*) [ -z "$DARK_FAILS" ] || { red Dark; exit 65; } ;; esac
+case " $* " in *QuickLog.xcresult*) [ -z "$UI_FAILS" ] || { red Today; exit 65; } ;; esac
 """,
                 "codesign": '#!/bin/sh\n[ "$1" = --verify ] && printf "verify %s\\n" "${2##*/}" >> build-args\n',
             }.items():
@@ -177,14 +177,13 @@ case " $* " in *QuickLogDark.xcresult*) [ -z "$DARK_FAILS" ] || { red Dark; exit
         return [*common, *(f"-only-testing:{t}" for t in tests),
                 "-resultBundlePath", f"/runner-temp/{bundle}.xcresult", "test-without-building"]
 
-    def test_test_job_runs_units_then_its_areas_light_then_dark(self):
+    def test_test_job_runs_units_then_its_areas(self):
         common, args = self.capture_args("test", AREAS="Today")
         suite = "QuickLogUITests/QuickLogScreenshotTests/test"
         timer = "QuickLogUITests/TimerFailureTests/testTimerControlsPreserveFailedDiaperUntilRetry"
         # Unit tests alone first (review 2026-12-21 item 3): a Swift Testing failure ends the job before UI tests.
         unit = self.one(common, "QuickLogUnit", "CoreAppTests")
-        dark = ["appearance dark", *self.one(common, "QuickLogDark", f"{suite}TodayDark"), "appearance light"]
-        everything = [*unit, "appearance light", *self.one(common, "QuickLog", f"{suite}TodayLight", timer), *dark]
+        everything = [*unit, "appearance light", *self.one(common, "QuickLog", f"{suite}Today", timer), "appearance light"]
         self.assertEqual(args, everything)
         # No area: the unit tests and the one test every round runs.
         self.assertEqual(self.capture_args("test", AREAS="none")[1],
@@ -197,10 +196,10 @@ case " $* " in *QuickLogDark.xcresult*) [ -z "$DARK_FAILS" ] || { red Dark; exit
         self.assertNotEqual(code, 0)
         self.assertEqual(ran[-len(unit) - 1:], [*unit, "appearance light"])
         self.assertIn("later tests did not run; this shard stopped.", log)  # Red without fast fail's own stop.
-        # After a pull request's first red round: a red unit pass hides neither the UI tests nor the dark ones.
-        code, log, ran = failed(UNIT_FAILS="1", DARK_FAILS="1", FAST_FAIL="false")
+        # After a pull request's first red round: a red unit pass doesn't hide the UI tests.
+        code, log, ran = failed(UNIT_FAILS="1", UI_FAILS="1", FAST_FAIL="false")
         self.assertEqual((code, ran), (65, everything))
-        self.assertIn("::error::Tests failed: CoreAppTests.testRed, Dark.testRed.\n", log)
+        self.assertIn("::error::Tests failed: CoreAppTests.testRed, Today.testRed.\n", log)
         self.assertNotIn("this shard stopped", log)
         # Any other exit is a crash or xcfail's own limit: stop, and say that the list may be short.
         code, log, ran = failed(UNIT_FAILS="70", FAST_FAIL="false")
@@ -213,8 +212,7 @@ case " $* " in *QuickLogDark.xcresult*) [ -z "$DARK_FAILS" ] || { red Dark; exit
         redaction = "QATour/ShippedFlowsTests/testRedactedWidgetsHidePrivateSpeech"
         self.assertEqual(args, [
             "appearance light", "redaction 1 in ci-ios-failure/widget-redaction",
-            *self.one(common, "QuickLog", redaction, f"{suite}DayLineLight", f"{widget}LockWidgetFaces", f"{widget}WidgetBoards"),
-            "appearance dark", *self.one(common, "QuickLogDark", f"{suite}DayLineDark"),
+            *self.one(common, "QuickLog", redaction, f"{suite}DayLine", f"{widget}LockWidgetFaces", f"{widget}WidgetBoards"),
             # Its SpringBoard appearance switch left later launches light, and a retry finds the widget placed.
             "appearance light", *self.one(common[:-3], "WidgetEditor", f"{widget}QuickLogEditor"), "appearance light"])
 
@@ -337,18 +335,17 @@ class ScreenshotExportTests(unittest.TestCase):
         """Runs `extract` over result bundles in which each test took its own pictures (`by`: {name: another test}):
         (exit code, output, copied PNGs)."""
         sets = [json.loads(p.read_text()) for p in (SCRIPT.parent / "screenshot-sets").glob("*.json")]
-        owner = {n: own["tests"][i] for own in sets for mode, i in (("light", 0), ("dark", -1)) for n in own.get(mode, [])}
+        owner = {n: own["tests"][0] for own in sets for n in own.get("light", []) + own.get("dark", [])}
         test = lambda n: (by or {}).get(n) or owner.get(n) or owner.get(re.sub("-[2-8]$", "-1", n), "Suite/test")  # noqa: E731
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
             (root / "xcrun").write_text('#!/bin/sh\n[ "$5" = "$RUNNER_TEMP/$(basename "$5")" ] && [ -d "$7" ]\n')
             (root / "xcrun").chmod(0o755)
             png = base64.b64decode("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVQIHWP4z8DwHwAFgAI/ScLbtAAAAABJRU5ErkJggg==")
-            for bundle in ("QuickLog", "QuickLogDark", "WidgetEditor"):
+            for bundle in ("QuickLog", "WidgetEditor"):
                 folder = root / f"quick-log-attachments-{bundle}"
                 folder.mkdir()
-                mine = [n for n in names if bundle == ("WidgetEditor" if test(n).endswith("/testQuickLogEditor") else
-                                                      "QuickLogDark" if test(n).endswith("Dark") else "QuickLog")]
+                mine = [n for n in names if test(n).endswith("/testQuickLogEditor") == (bundle == "WidgetEditor")]
                 shots = [(n, {"exportedFileName": f"{i}.png", "suggestedHumanReadableName": f"{n}_0_{i}.png",
                               "repetitionNumber": 2}) for i, n in enumerate(mine)]
                 shots += [(n, {"exportedFileName": f"stale-{i}.png", "suggestedHumanReadableName": f"{n}_0_{i}.png"})
@@ -383,9 +380,9 @@ class ScreenshotExportTests(unittest.TestCase):
         code, log, _ = self.export([*names, "account-light-signin", "quick-log-dark-2"])
         self.assertEqual(code, 1)
         self.assertIn("account-light-signin came twice, quick-log-dark-2 came twice.", log)
-        # A picture another test took is no proof: a light test's dark one, or the editor's from the widget boards.
-        by = {"timeline-dark-near-hour": "QuickLogScreenshotTests/testDayLineLight",
-              "quick-log-dark-3": "QuickLogScreenshotTests/testTodayLight",
+        # A picture another test took is no proof: another area's, or the editor's from the widget boards.
+        by = {"timeline-dark-near-hour": "QuickLogScreenshotTests/testTimeline",
+              "quick-log-dark-3": "QuickLogScreenshotTests/testTimers",
               "widget-quick-log-edit-light": "WidgetScreenshotTests/testWidgetBoards"}
         code, log, _ = self.export([*names, "quick-log-dark-3"], by=by)
         self.assertEqual(code, 1)

@@ -31,14 +31,14 @@ extension QuickLogScreenshotTests {
   }
 
   @MainActor
-  func capturePractice(_ palette: Palette) throws -> [XCTAttachment] {
-    let mode = palette.rawValue
+  func capturePractice() throws {
     let app = XCUIApplication()
     app.launchArguments = [
       "-syncPractice", "fake", "-qaJournal", UUID().uuidString, "-qaNow", "2026-01-05T12:00",
       "-bottleVolumeUnit", "milliliters",
       "-AppleLanguages", "(en)", "-AppleLocale", "en_US",
     ]
+    show(.light)
     app.launch()
     XCTAssertTrue(app.navigationBars["Today"].waitForExistence(timeout: 10))
 
@@ -51,8 +51,7 @@ extension QuickLogScreenshotTests {
     revealPracticeRow(today, in: app, dock: dock)
     XCTAssertFalse(today.label.contains("Synced"))
     XCTAssertFalse(app.buttons["offlineSync"].exists)
-    let todayShot = try capture(
-      app, scroll: scroll, named: "quick-log-\(mode)-practice", palette: palette)
+    try shoot(app, scroll: scroll, named: "quick-log-light-practice")
 
     app.tabBars.buttons["Timeline"].tap()
     let matchesPartnerUpload = NSPredicate(
@@ -64,9 +63,7 @@ extension QuickLogScreenshotTests {
     let spokenValue = (timeline.value as? String ?? "").lowercased()
     XCTAssertFalse(spokenValue.contains("synced"))
     XCTAssertFalse(app.buttons["offlineSync"].exists)
-    let timelineShot = try capture(
-      app, scroll: scroll, named: "timeline-\(mode)-practice", palette: palette)
-    return [todayShot, timelineShot]
+    try shoot(app, scroll: scroll, named: "timeline-light-practice")
   }
 
   @MainActor

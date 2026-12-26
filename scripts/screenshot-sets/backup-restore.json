@@ -1,9 +1,8 @@
 {
   "area": "BackupRestore",
-  "minutes": 3,
+  "minutes": 1.0,
   "tests": [
-    "QuickLogScreenshotTests/testBackupRestoreLight",
-    "QuickLogScreenshotTests/testBackupRestoreDark"
+    "QuickLogScreenshotTests/testBackupRestore"
   ],
   "paths": [
     "App/BackupMessages.swift",

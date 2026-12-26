@@ -1,9 +1,8 @@
 {
   "area": "Radial",
-  "minutes": 9.6,
+  "minutes": 4.2,
   "tests": [
-    "QuickLogScreenshotTests/testRadialQuickLogLight",
-    "QuickLogScreenshotTests/testRadialQuickLogDark"
+    "QuickLogScreenshotTests/testRadialQuickLog"
   ],
   "paths": [
     "App/Radial*.swift",
@@ -34,6 +33,9 @@
     "radial-stop-nursing-large-dark",
     "radial-stop-pumping-large-dark",
     "radial-time-dark",
-    "radial-stop-time-dark"
+    "radial-stop-time-dark",
+    "radial-stop-pumping-dark",
+    "radial-time-ax5-dark",
+    "radial-stop-time-ax5-dark"
   ]
 }

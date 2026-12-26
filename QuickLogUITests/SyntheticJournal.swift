@@ -14,13 +14,11 @@ extension XCTestCase {
     }
   }
 
-  enum Palette: String {
-    case light, dark
-  }
+  enum Palette { case light, dark }
 
   @MainActor
   func launchOnFreshSimulator(
-    _ palette: Palette, estimateEnabled: Bool = false, arguments: [String] = []
+    estimateEnabled: Bool = false, arguments: [String] = []
   ) throws -> XCUIApplication {
     try XCTSkipUnless(
       ProcessInfo.processInfo.environment["FRESH_QUICK_LOG_SIMULATOR"] == "1",
@@ -35,7 +33,7 @@ extension XCTestCase {
     if estimateEnabled {
       app.launchArguments += ["-nextFeedEstimateMode", "fixed", "-nextFeedIntervalMinutes", "150"]
     }
-    XCUIDevice.shared.appearance = palette == .dark ? .dark : .light
+    XCUIDevice.shared.appearance = .light
     app.launch()
     return app
   }
@@ -80,11 +78,8 @@ extension XCTestCase {
     _ control: XCUIElement, file: StaticString = #filePath, line: UInt = #line
   ) {
     XCTAssertTrue(
-      control.wait(for: \.isEnabled, toEqual: true, timeout: Self.busyTimeout),
-      "\(control.identifier) stayed disabled", file: file, line: line)
-    XCTAssertTrue(
-      settled(control), "\(control.identifier) never came to rest on screen", file: file,
-      line: line)
+      settled(control, enabled: true), "\(control.identifier) never came to rest, enabled",
+      file: file, line: line)
     XCTAssertTrue(
       control.wait(for: \.isHittable, toEqual: true, timeout: Self.busyTimeout),
       "\(control.identifier) not hittable", file: file, line: line)
@@ -94,15 +89,17 @@ extension XCTestCase {
   /// Menus morph in from their button. A hittability query mid-morph fails the test with "Activation point
   /// invalid" ("Left" in the side menu: 3 first attempts in 24 h, #428 run 50480788287). Wait for a still frame.
   @MainActor
-  func settled(_ control: XCUIElement) -> Bool {
-    var last = CGRect.null
+  func settled(_ control: XCUIElement, enabled: Bool = false) -> Bool {
+    var last: CGRect?
     let deadline = Date.now.addingTimeInterval(Self.busyTimeout)
-    while Date.now < deadline {
-      let frame = control.frame
-      if !frame.isEmpty, frame == last { return true }
+    repeat {
+      // One snapshot holds the frame and the state; each property read is a query of its own.
+      let now = try? control.snapshot()
+      let frame = now.flatMap { $0.frame.isEmpty || enabled && !$0.isEnabled ? nil : $0.frame }
+      if let frame, frame == last { return true }
       last = frame
-      _ = XCTWaiter.wait(for: [XCTestExpectation(description: "Frame settles")], timeout: 0.3)
-    }
+      _ = XCTWaiter.wait(for: [XCTestExpectation(description: "Frame settles")], timeout: 0.2)
+    } while Date.now < deadline
     return false
   }
 
@@ -145,17 +142,12 @@ extension XCTestCase {
   }
 
   @MainActor
-  func seedJournal(_ app: XCUIApplication, onSave: ((String, String) -> Void)? = nil) {
+  func seedJournal(_ app: XCUIApplication) {
     let bottle = app.buttons["logBottle"]
     XCTAssertTrue(bottle.waitForExistence(timeout: 10))
-    // A previous capture attempt might have stopped inside the concurrent-timer test.
     // Each save shows its rows before it confirms; controls stay disabled until then
     // (#499 run 50665782862: a plain logDiaper tap in that window was dropped, Wet never
     // appeared). Every seed tap waits for enabled.
-    if app.buttons["stopPumping"].exists {
-      tapWhenEnabled(app.buttons["stopPumping"])
-      app.buttons["skipPumpAmount"].tap()
-    }
     tapWhenEnabled(bottle)
     let formula = app.buttons["Formula"]
     XCTAssertTrue(formula.waitForExistence(timeout: 10), "Bottle sheet did not finish loading")
@@ -164,12 +156,9 @@ extension XCTestCase {
     let saveBottle = app.buttons["saveBottle"]
     XCTAssertTrue(saveBottle.wait(for: \.isEnabled, toEqual: true, timeout: 10))
     saveBottle.tap()
-    onSave?("bottle", "Bottle saved")
     XCTAssertTrue(saveBottle.waitForNonExistence(timeout: 10), "Bottle sheet did not dismiss")
 
-    // Appearance runs and Xcode retries share the disposable synthetic journal.
     let stop = app.buttons["stopNursing"]
-    if stop.exists { tapWhenEnabled(stop) }
     let start = app.buttons["logNursing"]
     XCTAssertTrue(start.waitForExistence(timeout: 10))
     choose(app.buttons["Left"], from: start)
@@ -181,7 +170,6 @@ extension XCTestCase {
     assertSavedRow("lastBottle", prefix: "Bottle, 120 milliliters, formula", in: app)
 
     choose(app.buttons["Wet"], from: app.buttons["logDiaper"])
-    onSave?("wet-diaper", "Wet diaper saved")
     assertSavedRow("lastDiaper", prefix: "Diaper, wet", in: app)
   }
 

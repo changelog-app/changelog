@@ -4,8 +4,8 @@ import XCTest
 
 extension QuickLogScreenshotTests {
   @MainActor
-  func captureAccount(_ palette: Palette, accessibility: Bool = false) throws -> [XCTAttachment] {
-    let mode = accessibility ? "ax" : palette.rawValue
+  func captureAccount(accessibility: Bool = false) throws {
+    let mode = accessibility ? "ax" : "light"
     var arguments = [
       "-qaJournal", UUID().uuidString, "--fake-account-signed-out",
       "-AppleLanguages", "(en)", "-AppleLocale", "en_US",
@@ -16,13 +16,13 @@ extension QuickLogScreenshotTests {
         UIContentSizeCategory.accessibilityExtraExtraExtraLarge.rawValue,
       ]
     }
-    let app = try launchOnFreshSimulator(palette, arguments: arguments)
+    let app = try launchOnFreshSimulator(arguments: arguments)
     if accessibility {
       let ax5 = app.descendants(matching: .any).matching(identifier: "qaProbe")
         .matching(NSPredicate(format: "value CONTAINS %@", "ax5=true")).firstMatch
       XCTAssertTrue(ax5.waitForExistence(timeout: 10))
     }
-    var shots = try openSignedOutAccount(in: app, palette: palette, accessibility: accessibility)
+    try openSignedOutAccount(in: app, accessibility: accessibility)
 
     let signIn = element("accountSignIn", in: app)
     let scroll = app.scrollViews.firstMatch
@@ -33,37 +33,30 @@ extension QuickLogScreenshotTests {
       .matching(NSPredicate(format: "label BEGINSWITH %@", "No name or email")).firstMatch
     XCTAssertTrue(explanation.waitForExistence(timeout: 10))
     XCTAssertLessThanOrEqual(explanation.frame.maxY, signIn.frame.minY)
-    shots.append(
-      try capture(app, scroll: scroll, named: "account-\(mode)-signin", palette: palette))
+    try shoot(app, scroll: scroll, named: "account-\(mode)-signin")
     signIn.tap()
     let delete = app.buttons["accountDelete"]
     XCTAssertTrue(delete.waitForExistence(timeout: 10))
     if !accessibility {
       XCTAssertEqual(element("accountStatus", in: app).label, "Signed in with Apple")
-      shots.append(
-        try capture(app, scroll: scroll, named: "account-\(mode)-signed-in", palette: palette))
+      try shoot(app, scroll: scroll, named: "account-\(mode)-signed-in")
     }
     revealAccountControl(delete, in: scroll)
     delete.tap()
-    shots += try captureDeleteSheet(in: app, palette: palette, accessibility: accessibility)
-    return shots
+    try captureDeleteSheet(in: app, accessibility: accessibility)
   }
 
   @MainActor
   private func openSignedOutAccount(
-    in app: XCUIApplication, palette: Palette, accessibility: Bool
-  ) throws -> [XCTAttachment] {
-    var shots: [XCTAttachment] = []
+    in app: XCUIApplication, accessibility: Bool
+  ) throws {
     let gear = app.buttons["settings"]
     XCTAssertTrue(gear.waitForExistence(timeout: 10))
     if !accessibility {
       XCTAssertEqual(
         app.tabBars.buttons.allElementsBoundByIndex.map(\.label), ["Today", "Timeline", "Growth"])
-      if palette == .dark { try assertDarkTab("Timeline", in: app) }
-      shots.append(
-        try capture(
-          app, scroll: app.scrollViews.firstMatch, named: "account-\(palette.rawValue)-tabs",
-          palette: palette))
+      try shoot(
+        app, scroll: app.scrollViews.firstMatch, named: "account-light-tabs")
     }
     gear.tap()
     let account = app.buttons["settingsAccount"]
@@ -72,22 +65,19 @@ extension QuickLogScreenshotTests {
     XCTAssertEqual(account.value as? String, "Not signed in")
     if !accessibility {
       XCTAssertTrue(app.buttons["settingsCaregivers"].isHittable)
-      shots.append(
-        try capture(
-          app, scroll: app.scrollViews["settingsScroll"],
-          named: "account-\(palette.rawValue)-settings",
-          palette: palette))
+      try shoot(
+        app, scroll: app.scrollViews["settingsScroll"],
+        named: "account-light-settings")
     }
     revealAccountControl(account, in: app.scrollViews["settingsScroll"])
     account.tap()
-    return shots
   }
 
   @MainActor
   private func captureDeleteSheet(
-    in app: XCUIApplication, palette: Palette, accessibility: Bool
-  ) throws -> [XCTAttachment] {
-    let mode = accessibility ? "ax" : palette.rawValue
+    in app: XCUIApplication, accessibility: Bool
+  ) throws {
+    let mode = accessibility ? "ax" : "light"
     let toggle = app.switches["eraseThisIPhone"]
     let sheet = app.scrollViews.containing(.switch, identifier: "eraseThisIPhone").firstMatch
     XCTAssertTrue(sheet.waitForExistence(timeout: 10))
@@ -95,18 +85,17 @@ extension QuickLogScreenshotTests {
     let confirm = app.buttons["confirmAccountDelete"]
     if accessibility { revealAccountControl(confirm, in: sheet) }
     checkDeleteControl(confirm, in: sheet)
-    try assertDeleteAccountInk(confirm, palette: palette)
     if accessibility { try assertAX5TitleFits(confirm, in: app) }
-    var shots = [try capture(app, scroll: sheet, named: "account-\(mode)-delete", palette: palette)]
+    try shoot(app, scroll: sheet, named: "account-\(mode)-delete") {
+      try assertDeleteAccountInk(confirm, palette: $1)
+    }
     if !accessibility {
       revealAccountControl(toggle, in: sheet)
       toggle.tap()
       XCTAssertEqual(toggle.value as? String, "1")
       XCTAssertEqual(confirm.label, "Delete account and erase journal")
-      shots.append(
-        try capture(app, scroll: sheet, named: "account-\(mode)-delete-erase", palette: palette))
+      try shoot(app, scroll: sheet, named: "account-\(mode)-delete-erase")
     }
-    return shots
   }
 
   @MainActor
@@ -147,7 +136,7 @@ extension QuickLogScreenshotTests {
     let matches = pixels.count { pixel in
       [0, 8, 16].allSatisfy { abs(((pixel >> $0) & 255) - ((ink >> $0) & 255)) <= 6 }
     }
-    XCTAssertGreaterThan(matches, 12, "No Delete account label ink in \(palette.rawValue)")
+    XCTAssertGreaterThan(matches, 12, "No Delete account label ink in \(palette)")
   }
 
   @MainActor

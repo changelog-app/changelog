@@ -1,125 +1,42 @@
 import XCTest
 
+/// One walk per area (scripts/screenshot-sets). Each picture is taken in light and in dark on the way.
 extension QuickLogScreenshotTests {
-  // Per-area capture tests (coordinator 2026-12-19, owner test-time plan step 3): one area per test, so a PR round can
-  // run only the areas its paths touch. Each seeded area starts from the shared synthetic journal.
   @MainActor
-  func testTodayLight() throws {
-    // Seed-time save confirmations (#451) come from this area only: one set per mode.
-    var confirmations: [XCTAttachment] = []
-    let app = try launchWithSyntheticJournal(.light) { confirmations.append($0) }
+  func testToday() throws {
+    let app = try launchWithSyntheticJournal()
     let feed = element("runningFeed", in: app)
     let standard = try baselineMeasurements(app)
-    let light = try captureJournal(app, named: "quick-log-light", palette: .light)
+    let pages = try captureJournal(app)
+    show(.dark)
+    try assertDarkTab("Timeline", in: app)
+    app.tabBars.buttons["Timeline"].tap()
+    try assertDarkTab("Today", in: app)
 
     // Largest text has its own layout: Stop and Switch stay pinned and the log buttons go full width.
     relaunchAtAX5(app)
     XCTAssertTrue(feed.waitForExistence(timeout: 10))
     XCTAssertGreaterThan(feed.frame.height, standard.feedHeight)
     assertPinned(app, "stopNursing", "switchSide")
-    let axNursing = try capture(
-      app, scroll: app.scrollViews.firstMatch, named: "quick-log-ax-nursing", palette: .light,
-      pinnedTray: true)
+    XCTAssertTrue(element("pinnedTray", in: app).waitForExistence(timeout: 10))
+    try shoot(app, scroll: app.scrollViews.firstMatch, named: "quick-log-ax-nursing") {
+      try assertAXTray(app, image: $0, palette: $1)
+    }
     XCTAssertGreaterThan(app.buttons["logBottle"].frame.width, standard.buttonWidth)
 
     app.terminate()
     app.launchArguments.removeLast(2)
     app.launch()
-    let lightEstimate = try captureEstimate(
-      app, named: "quick-log-light-\(light.count + 1)", palette: .light)
-    // Failed attempts must not leave named screenshots that collide with the retry.
-    let radial = try captureRadialBanner(.light)
-    (confirmations + light + [axNursing, lightEstimate, radial]).forEach(add)
-  }
-
-  @MainActor
-  func testTimelineLight() throws {
-    let app = try launchWithSyntheticJournal(.light)
-    exerciseCorrections(app)
-    try captureEntries(app, mode: "light", palette: .light).forEach(add)
-  }
-
-  @MainActor
-  func testTimersLight() throws {
-    try timers(.light, mode: "light").forEach(add)
-  }
-
-  @MainActor
-  func testPracticeLight() throws {
-    try capturePractice(.light).forEach(add)
-  }
-
-  @MainActor
-  func testCaregiversLight() throws {
-    try captureCaregivers(.light).forEach(add)
-  }
-
-  @MainActor
-  func testFailedSaveLight() throws {
-    add(try captureFailedSave(.light))
-    try captureAX5FailedSaves(.light).forEach(add)
-  }
-
-  @MainActor
-  func testSettingsLight() throws {
-    try captureSettings(.light)
-  }
-
-  @MainActor
-  func testAccountLight() throws {
-    let account = try captureAccount(.light)
-    let axShots = try captureAccount(.light, accessibility: true)
-    (account + axShots).forEach(add)
-  }
-
-  @MainActor
-  func testEstimatesLight() throws {
-    try captureAutomatic(.light)
-    try captureEstimateDetails(.light)
-  }
-
-  @MainActor
-  func testDayLineLight() throws {
-    add(try captureDayLineNearHour(.light))
-  }
-
-  @MainActor
-  func testLogSheetsLight() throws {
-    try captureLogSheets(.light).forEach(add)
-  }
-
-  /// Seeded journal with nursing stopped first: the timer tour starts idle (it followed the estimate's stop).
-  @MainActor
-  private func timers(_ palette: Palette, mode: String) throws -> [XCTAttachment] {
-    let app = try launchWithSyntheticJournal(palette)
-    let stop = app.buttons["stopNursing"]
-    waitForBannerToClear(app)
-    tapWhenEnabled(stop)
-    XCTAssertTrue(stop.waitForNonExistence(timeout: Self.busyTimeout))
+    try captureEstimate(app, named: "quick-log-light-\(pages + 1)")
     app.terminate()
-    app.launch()
-    return try exerciseConcurrentTimers(app, mode: mode, palette: palette)
+    try captureConfirmations()
   }
 
+  /// Save confirmations (#451), kept on screen: the real one leaves after 4 s.
   @MainActor
-  func testTodayDark() throws {
-    var confirmations: [XCTAttachment] = []
-    let app = try launchWithSyntheticJournal(.dark) { confirmations.append($0) }
-    let pages = try captureJournal(app, named: "quick-log-dark", palette: .dark)
-    try assertDarkTab("Timeline", in: app)
-    app.tabBars.buttons["Timeline"].tap()
-    try assertDarkTab("Today", in: app)
-    app.tabBars.buttons["Today"].tap()
-    let estimate = try captureEstimate(
-      app, named: "quick-log-dark-\(pages.count + 1)", palette: .dark)
-    let radial = try captureRadialBanner(.dark)
-    (confirmations + pages + [estimate, radial]).forEach(add)
-  }
-
-  @MainActor
-  private func captureRadialBanner(_ palette: Palette) throws -> XCTAttachment {
+  private func captureConfirmations() throws {
     let app = try launchOnFreshSimulator(
-      palette, arguments: ["-qaJournal", UUID().uuidString, "-AppleLocale", "en_US"])
+      arguments: ["-syntheticJournal", "-syntheticKeepSavedBanner", "-AppleLocale", "en_US"])
     let button = app.buttons["logDiaper"]
     XCTAssertTrue(button.wait(for: \.isEnabled, toEqual: true, timeout: Self.busyTimeout))
     let frame = button.frame
@@ -132,64 +49,71 @@ extension QuickLogScreenshotTests {
     let detail = app.staticTexts.matching(NSPredicate(format: "label ENDSWITH '15 minutes ago'"))
       .firstMatch
     XCTAssertTrue(detail.waitForExistence(timeout: Self.busyTimeout))
-    let attachment = XCTAttachment(screenshot: app.screenshot())
-    let text = try renderedText(in: detail)
-    XCTAssertTrue(text.filter { !$0.isWhitespace }.contains("15minago"), text)
-    attachment.name = "quick-log-\(palette.rawValue)-radial-saved"
-    attachment.lifetime = .keepAlways
-    return attachment
+    try shoot(app, named: "quick-log-light-radial-saved") { _, _ in
+      let text = try renderedText(in: detail)
+      XCTAssertTrue(text.filter { !$0.isWhitespace }.contains("15minago"), text)
+    }
+
+    choose(app.buttons["Wet"], from: button)
+    assertSaved("Wet diaper saved", in: app)
+    try shoot(app, named: "quick-log-light-wet-diaper-saved")
+    tapWhenEnabled(app.buttons["logBottle"])
+    tapWhenEnabled(app.buttons["amountChip120"])
+    tapWhenEnabled(app.buttons["saveBottle"])
+    assertSaved("Bottle saved", in: app)
+    try shoot(app, named: "quick-log-light-bottle-saved")
   }
 
   @MainActor
-  func testTimelineDark() throws {
-    let app = try launchWithSyntheticJournal(.dark)
-    try captureEntries(app, mode: "dark", palette: .dark).forEach(add)
+  func testTimeline() throws {
+    let app = try launchWithSyntheticJournal()
+    exerciseCorrections(app)
+    try captureEntries(app)
+  }
+
+  /// Starts idle: the seeded nursing stops first.
+  @MainActor
+  func testTimers() throws {
+    let app = try launchWithSyntheticJournal()
+    let stop = app.buttons["stopNursing"]
+    waitForBannerToClear(app)
+    tapWhenEnabled(stop)
+    XCTAssertTrue(stop.waitForNonExistence(timeout: Self.busyTimeout))
+    app.terminate()
+    app.launch()
+    try exerciseConcurrentTimers(app)
   }
 
   @MainActor
-  func testTimersDark() throws {
-    try timers(.dark, mode: "dark").forEach(add)
+  func testPractice() throws { try capturePractice() }
+
+  @MainActor
+  func testCaregivers() throws { try captureCaregivers() }
+
+  @MainActor
+  func testFailedSave() throws {
+    try captureFailedSave()
+    try captureAX5FailedSaves()
   }
 
   @MainActor
-  func testPracticeDark() throws {
-    try capturePractice(.dark).forEach(add)
+  func testSettings() throws { try captureSettings() }
+
+  @MainActor
+  func testAccount() throws {
+    try captureAccount()
+    try captureAccount(accessibility: true)
   }
 
   @MainActor
-  func testCaregiversDark() throws {
-    try captureCaregivers(.dark).forEach(add)
+  func testEstimates() throws {
+    try captureAutomatic()
+    try captureEstimateDetails()
   }
 
   @MainActor
-  func testFailedSaveDark() throws {
-    add(try captureFailedSave(.dark))
-    try captureAX5FailedSaves(.dark).forEach(add)
-  }
+  func testDayLine() throws { try captureDayLineNearHour() }
 
   @MainActor
-  func testSettingsDark() throws {
-    try captureSettings(.dark)
-  }
-
-  @MainActor
-  func testAccountDark() throws {
-    try captureAccount(.dark).forEach(add)
-  }
-
-  @MainActor
-  func testEstimatesDark() throws {
-    try captureAutomatic(.dark)
-    try captureEstimateDetails(.dark)
-  }
-
-  @MainActor
-  func testDayLineDark() throws {
-    add(try captureDayLineNearHour(.dark))
-  }
-
-  @MainActor
-  func testLogSheetsDark() throws {
-    try captureLogSheets(.dark).forEach(add)
-  }
+  func testLogSheets() throws { try captureLogSheets() }
 }

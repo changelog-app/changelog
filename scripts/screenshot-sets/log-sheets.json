@@ -1,9 +1,8 @@
 {
   "area": "LogSheets",
-  "minutes": 3.8,
+  "minutes": 2.0,
   "tests": [
-    "QuickLogScreenshotTests/testLogSheetsLight",
-    "QuickLogScreenshotTests/testLogSheetsDark"
+    "QuickLogScreenshotTests/testLogSheets"
   ],
   "paths": [
     "App/AmountControl.swift",

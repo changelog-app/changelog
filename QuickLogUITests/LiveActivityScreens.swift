@@ -1,46 +1,45 @@
 import XCTest
 
 extension QuickLogScreenshotTests {
+  /// The board sets its own mode, so each picture needs a launch.
   @MainActor
-  func testLiveActivityLight() throws {
-    try captureLiveActivity(.light)
-  }
-
-  @MainActor
-  func testLiveActivityDark() throws {
-    try captureLiveActivity(.dark)
-  }
-
-  @MainActor
-  private func captureLiveActivity(_ palette: Palette) throws {
+  func testLiveActivity() throws {
     for board in ["lock", "island-ax"] {
       let app = try launchOnFreshSimulator(
-        palette,
         arguments: [
-          "-qaJournal", UUID().uuidString, "-qaWidgetAppearance", palette.rawValue,
-          "-qaLiveActivity", board, "-AppleLanguages", "(en)", "-AppleLocale", "en_US",
+          "-qaJournal", UUID().uuidString, "-qaLiveActivity", board, "-AppleLanguages", "(en)",
+          "-AppleLocale", "en_US", "-qaWidgetAppearance", "light",
         ])
-      XCTAssertTrue(app.buttons["Stop pumping"].firstMatch.waitForExistence(timeout: 10))
-      XCTAssertTrue(app.buttons["Stop nursing"].firstMatch.exists)
-      XCTAssertTrue(app.buttons["Switch side"].firstMatch.exists)
-      if board == "island-ax" {
-        XCTAssertEqual(element("feedTimerSwitched", in: app).label, "Switched")
-        XCTAssertFalse(app.buttons["Switched"].firstMatch.exists)
-        for label in ["Stop nursing", "Stop pumping", "Switch side"] {
-          let controls = app.buttons.matching(NSPredicate(format: "label == %@", label))
-          XCTAssertEqual(controls.count, label == "Stop nursing" ? 3 : 2)
-          for button in controls.allElementsBoundByIndex {
-            XCTAssertGreaterThanOrEqual(button.frame.width, 44)
-            XCTAssertGreaterThanOrEqual(button.frame.height, 44)
-            XCTAssertTrue(app.frame.contains(button.frame))
+      try shoot(
+        app, named: "live-activity-\(board)-light",
+        enter: { mode in
+          if app.launchArguments.last != "\(mode)" {
+            app.terminate()
+            app.launchArguments[app.launchArguments.endIndex - 1] = "\(mode)"
+            app.launch()
           }
-        }
-      }
-      let shot = XCTAttachment(screenshot: app.screenshot())
-      shot.name = "live-activity-\(board)-\(palette.rawValue)"
-      shot.lifetime = .keepAlways
-      add(shot)
+          checkLiveActivity(board, in: app)
+        })
       app.terminate()
+    }
+  }
+
+  @MainActor
+  private func checkLiveActivity(_ board: String, in app: XCUIApplication) {
+    XCTAssertTrue(app.buttons["Stop pumping"].firstMatch.waitForExistence(timeout: 10))
+    XCTAssertTrue(app.buttons["Stop nursing"].firstMatch.exists)
+    XCTAssertTrue(app.buttons["Switch side"].firstMatch.exists)
+    guard board == "island-ax" else { return }
+    XCTAssertEqual(element("feedTimerSwitched", in: app).label, "Switched")
+    XCTAssertFalse(app.buttons["Switched"].firstMatch.exists)
+    for label in ["Stop nursing", "Stop pumping", "Switch side"] {
+      let controls = app.buttons.matching(NSPredicate(format: "label == %@", label))
+      XCTAssertEqual(controls.count, label == "Stop nursing" ? 3 : 2)
+      for button in controls.allElementsBoundByIndex {
+        XCTAssertGreaterThanOrEqual(button.frame.width, 44)
+        XCTAssertGreaterThanOrEqual(button.frame.height, 44)
+        XCTAssertTrue(app.frame.contains(button.frame))
+      }
     }
   }
 }

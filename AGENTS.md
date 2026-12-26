@@ -17,7 +17,7 @@
 
 - `swift test --package-path Packages/Core`
 - `swift build --package-path Packages/Core`
-- `swift format lint --strict --recursive App Packages/Core/Sources Packages/Core/Tests`
+- `swift format lint --strict --recursive App Packages/Core/Sources Packages/Core/Tests QuickLogUITests`
 - `xcodegen generate`
 - `xcodebuild -project Changelog.xcodeproj -scheme Changelog -sdk iphonesimulator CODE_SIGNING_ALLOWED=NO build`
 - `swiftlint lint --strict` before every push. Keep each Swift file you touch
@@ -38,14 +38,16 @@ GitHub manages `copilot/*` and `dependabot/*` prefixes.
 Everything here public. Synthetic data only. Never publish personal
 information, secrets or private fixtures. Keep Core independent of UI and
 backend frameworks. Test affected behavior. Run applicable checks; never
-claim unrun checks passed. UI feature or flow change → add or extend its
-`QATour/` steps (replace the flow's probe); missing steps = review must-fix.
-New UI test or area-only screen file → list it in its area's
-`scripts/screenshot-sets/<area>.json` (`tests`, `paths`). PR rounds capture
-touched areas, light + dark; merge queue compiles only. Main full suite runs
-every area and dark AX5 every 2 h, 12 h in drain mode (owner 2026-12-19/20, #79 comment 7925401172);
-contrast only as PR widget warm-up (#79 comment 7904776029).
-PR areas split over both shards (`ci_paths.shares`); widgets run last on a warm simulator.
+claim unrun checks passed. Prefer a unit test. New UI test or `QATour/` step →
+PR names the serious failure only it catches (owner 2026-12-25, UI tests cut;
+[ADR 0025](docs/decisions/0025-ui-test-budget.md)). New screen → `shoot` it
+in the UI test that already opens its area; no new launch.
+UI test → its area's `scripts/screenshot-sets/<area>.json` (`tests`, `minutes`,
+picture names; one picture-taking test per set). Screen file → `paths` of every
+area that pictures it. PR rounds run touched areas,
+light + dark, one Mac up to 30 min, else two (`ci_paths.shares`); merge queue
+compiles only. Main full suite runs every area every 2 h, 12 h in drain mode
+(#79 comment 7925401172).
 Volume preset changes: set units in Settings. Check the visible unit and
 spoken chip labels; see [pump spec §9](docs/design/pump-addendum.md#9-amount-control-bottle-and-pump).
 Update product, architecture and decision docs

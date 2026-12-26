@@ -23,7 +23,7 @@ print(paths["shares"](paths["areas"](None))[sys.argv[2] == "screens"])' "${BASH_
   if [[ "$1" == test ]]; then areas="EveryRound,$areas"; fi
   bundles=()
   local pass
-  for pass in QuickLog QuickLogDark WidgetEditor; do
+  for pass in QuickLog WidgetEditor; do
     if [[ -n "$(area_tests "$pass")" ]]; then bundles+=("$pass"); fi
   done
 }
@@ -34,8 +34,7 @@ area_tests() {
   jq -sr --arg on "$areas" --arg pass "$1" '
     ($on | split(",")) as $on
     | [.[] | select(.area | IN($on[])) | .tests[]
-       | select((if endswith("Dark") then "QuickLogDark" elif endswith("/testQuickLogEditor") then "WidgetEditor"
-                 else "QuickLog" end) == $pass)
+       | select((if endswith("/testQuickLogEditor") then "WidgetEditor" else "QuickLog" end) == $pass)
        | if startswith("QATour/") then . else "QuickLogUITests/\(.)" end]
     | unique[]' "$sets_dir"/*.json
 }
@@ -133,23 +132,22 @@ run_shard() {
   app_log=$!
   trap 'python3 -I "$xcfail" report || true; kill "$app_log" 2>/dev/null || true
         xcrun simctl ui "$sim_udid" appearance light' EXIT
-  local pass name tests look attempts
+  local pass name tests attempts
   # Unit tests alone first (throughput review 2026-12-21, item 3): with fast fail a red one ends the job in minutes.
   if [[ "$shard" == test ]]; then run_tests 2 QuickLogUnit CoreAppTests; fi
   for pass in ${bundles[@]+"${bundles[@]}"}; do
-    tests=() look=light attempts=2
+    tests=() attempts=2
     while IFS= read -r name; do tests+=("$name"); done < <(area_tests "$pass")
-    if [[ "$pass" == QuickLogDark ]]; then look=dark; fi
     if [[ "$pass" == WidgetEditor ]]; then attempts=1; fi
-    xcrun simctl ui "$sim_udid" appearance "$look"
+    xcrun simctl ui "$sim_udid" appearance light
     run_tests "$attempts" "$pass" "${tests[@]}"
   done
   return "$red"
 }
 
-# Copies every screenshot this job owes, each from the test that must take it: a set's one test, or its light and dark
-# pair in that order (tests/test_ci_paths.py checks the sets), and in $PLANNED the later pages of a long screen that the
-# plan names. Missing, taken twice or by another test: red. More pages of an owed page 1 come along, without a gap.
+# Copies every screenshot this job owes, each from its set's one test (tests/test_ci_paths.py checks the sets), and in
+# $PLANNED the later pages of a long screen that the plan names. Missing, taken twice or by another test: red. More pages
+# of an owed page 1 come along, without a gap. `shoot` checks light and dark.
 extract() {
   local out="$RUNNER_TEMP/quick-log-attachments" shots="$RUNNER_TEMP/quick-log-shots" bundle manifests=() problems name file
   mkdir -p "$shots"
@@ -168,8 +166,8 @@ extract() {
     --slurpfile taken <(cat /dev/null ${manifests[@]+"${manifests[@]}"}) '
     def page1: sub("-[2-8]$"; "-1");
     ($on | split(",")) as $on
-    | ([$sets[] | select(.area | IN($on[])) | .tests as $tests
-        | (.light // [] | .[] | {(.): $tests[0]}), (.dark // [] | .[] | {(.): $tests[-1]})] | add // {}) as $sets
+    | ([$sets[] | select(.area | IN($on[])) | .tests[0] as $test | (.light, .dark) // [] | .[] | {(.): $test}]
+       | add // {}) as $sets
     | (reduce ($planned | split(",")[]) as $page ($sets; if $sets[$page] or ($sets[$page | page1] | not) then .
         else .[$page] = $sets[$page | page1] end)) as $owed
     | [$taken[][] | .by = ($owed[.name] // $owed[.name | page1]) | select(.by)] as $found

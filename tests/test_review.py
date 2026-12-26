@@ -145,8 +145,7 @@ class ReviewTests(unittest.TestCase):
         self.assertTrue(text.endswith(f"partial=false\nscreenshots_url={SCREENSHOTS_URL}\n"))
         self.assertNotIn(SCREENSHOTS_URL, text.split("screenshots_url=", 1)[0])
         self.assertIn("screenshots artifact (found by the factory in this PR's CI): present", text)
-        self.assertIn("present; the factory links it under your verdict. Only one shard had captures.", text)
-        self.assertIn("Expect light and dark for selected areas", text)
+        self.assertIn("present; the factory links it under your verdict. A round captures light and dark only for", text)
         self.assertIn("Published plan:\n\nFactory plan (v1)\nShow dark mode.", text)
         self.assertIn("Source acceptance criteria (the issue text each plan was made from):\n\n#4:\n"
                       "- Dark mode follows the system.\n- A dark screenshot.\n\nOwner decision", text)

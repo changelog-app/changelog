@@ -1,9 +1,8 @@
 {
   "area": "Settings",
-  "minutes": 5,
+  "minutes": 2.0,
   "tests": [
-    "QuickLogScreenshotTests/testSettingsLight",
-    "QuickLogScreenshotTests/testSettingsDark"
+    "QuickLogScreenshotTests/testSettings"
   ],
   "paths": [
     "App/DiagnosticsReport.swift",

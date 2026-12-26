@@ -1,9 +1,8 @@
 {
   "area": "Today",
-  "minutes": 8,
+  "minutes": 3.5,
   "tests": [
-    "QuickLogScreenshotTests/testTodayLight",
-    "QuickLogScreenshotTests/testTodayDark"
+    "QuickLogScreenshotTests/testToday"
   ],
   "paths": [
     "App/Assets.xcassets/",

@@ -3,16 +3,9 @@ import XCTest
 
 extension QuickLogScreenshotTests {
   @MainActor
-  func testNewerEntriesLight() throws { try captureNewerEntries(.light) }
-
-  @MainActor
-  func testNewerEntriesDark() throws { try captureNewerEntries(.dark) }
-
-  @MainActor
-  private func captureNewerEntries(_ palette: Palette) throws {
-    let mode = palette.rawValue
+  func testNewerEntries() throws {
     let app = try openCaregivers(
-      palette, role: "owner",
+      role: "owner",
       extra: [
         "-qaNewerFixture", "mixed", "-qaNow", "2026-01-05T12:00", "-qaSharingStatus", "synced",
         "-bottleVolumeUnit", "milliliters",
@@ -23,8 +16,7 @@ extension QuickLogScreenshotTests {
     let headline = "2 entries need a newer version of Changelog."
     let notice = newerNotice(in: app, headline: headline)
     XCTAssertGreaterThanOrEqual(notice.frame.minY, status.frame.maxY)
-    let caregivers = try captureRow(
-      notice, in: app, name: "newer-caregivers-\(mode)", palette: palette)
+    try captureRow(notice, in: app, name: "newer-caregivers-light")
     tapWhenEnabled(app.navigationBars["Caregivers"].buttons.firstMatch)
     tapWhenEnabled(app.buttons["settingsDone"])
     tapWhenEnabled(app.tabBars.buttons["Timeline"])
@@ -32,14 +24,13 @@ extension QuickLogScreenshotTests {
     let row = app.buttons.matching(identifier: "timelineRow").firstMatch
     XCTAssertTrue(row.waitForExistence(timeout: Self.busyTimeout))
     XCTAssertLessThanOrEqual(band.frame.maxY, row.frame.minY)
-    let timeline = try captureRow(band, in: app, name: "newer-band-\(mode)", palette: palette)
+    try captureRow(band, in: app, name: "newer-band-light")
     tapWhenEnabled(app.tabBars.buttons["Today"])
     tapWhenEnabled(app.buttons["settings"])
     let result = blockedExport(in: app, headline: headline)
-    let blocked = try captureRow(result, in: app, name: "newer-export-\(mode)", palette: palette)
+    try captureRow(result, in: app, name: "newer-export-light")
     app.terminate()
-    let empty = try captureNewerEmpty(palette)
-    [caregivers, timeline, blocked, empty].forEach(add)
+    try captureNewerEmpty()
   }
 
   @MainActor
@@ -72,9 +63,8 @@ extension QuickLogScreenshotTests {
   }
 
   @MainActor
-  private func captureNewerEmpty(_ palette: Palette) throws -> XCTAttachment {
+  private func captureNewerEmpty() throws {
     let app = try launchOnFreshSimulator(
-      palette,
       arguments: [
         "-qaJournal", UUID().uuidString, "-qaNewerFixture", "empty", "-qaNow", "2026-01-05T12:00",
         "-qaCaregivers", "owner", "--fake-account-signed-in", "-AppleLocale", "en_US",
@@ -90,8 +80,7 @@ extension QuickLogScreenshotTests {
     let spoken = notice.label
     XCTAssertFalse(app.buttons["timelineRow"].exists)
     XCTAssertTrue(app.buttons["addEntry"].isEnabled)
-    let shot = try captureRow(
-      notice, in: app, name: "newer-empty-ax5-\(palette.rawValue)", palette: palette)
+    try captureRow(notice, in: app, name: "newer-empty-ax5-light")
     tapWhenEnabled(app.tabBars.buttons["Today"])
     tapWhenEnabled(app.buttons["settings"])
     let link = app.buttons["settingsCaregivers"]
@@ -104,6 +93,5 @@ extension QuickLogScreenshotTests {
     let scroll = app.scrollViews.firstMatch
     for _ in 0..<4 where result.frame.maxY > scroll.frame.maxY { scroll.swipeUp() }
     XCTAssertLessThanOrEqual(result.frame.maxY, scroll.frame.maxY)
-    return shot
   }
 }

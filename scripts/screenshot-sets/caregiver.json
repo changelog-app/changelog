@@ -1,9 +1,8 @@
 {
   "area": "SharingSetup",
-  "minutes": 10,
+  "minutes": 6.0,
   "tests": [
-    "QuickLogScreenshotTests/testCaregiversLight",
-    "QuickLogScreenshotTests/testCaregiversDark"
+    "QuickLogScreenshotTests/testCaregivers"
   ],
   "paths": [
     "App/CaregiverCamera.swift",

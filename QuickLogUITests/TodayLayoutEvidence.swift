@@ -159,9 +159,7 @@ extension QuickLogScreenshotTests {
 
 extension QuickLogScreenshotTests {
   @MainActor
-  func captureEstimate(
-    _ app: XCUIApplication, named name: String, palette: Palette
-  ) throws -> XCTAttachment {
+  func captureEstimate(_ app: XCUIApplication, named name: String) throws {
     let scroll = app.scrollViews.firstMatch
     let stop = app.buttons["stopNursing"]
     let estimate = element("nextFeedEstimate", in: app)
@@ -198,9 +196,8 @@ extension QuickLogScreenshotTests {
       let fullyVisible = viewport.contains(estimate.frame) && estimate.frame.maxY + 12 <= bottom + 1
       if estimate.exists, fullyVisible, estimate.isHittable {
         assertEstimateContent(estimate, in: scroll)
-        let shot = try capture(app, scroll: scroll, named: name, palette: palette)
-        try assertEstimateStaysVisibleOnSave(app, estimate: estimate)
-        return shot
+        try shoot(app, scroll: scroll, named: name)
+        return try assertEstimateStaysVisibleOnSave(app, estimate: estimate)
       }
       if attempt < 8 {
         let visible = min(1, (bottom - scroll.frame.minY) / scroll.frame.height)
@@ -208,7 +205,6 @@ extension QuickLogScreenshotTests {
       }
     }
     XCTFail("\(name) did not show the full estimate")
-    return try capture(app, scroll: scroll, named: name, palette: palette)
   }
 
   @MainActor

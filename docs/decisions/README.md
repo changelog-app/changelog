@@ -30,3 +30,4 @@ For a new ADR, take the next number, name the file `NNNN-short-slug.md`, and add
 - [0022](0022-owner-device-checks.md): Owner device checks
 - [0023](0023-delivery-check.md): Delivery check before an idea closes
 - [0024](0024-factory-self-fix.md): Factory self-fix pilot
+- [0025](0025-ui-test-budget.md): UI test budget

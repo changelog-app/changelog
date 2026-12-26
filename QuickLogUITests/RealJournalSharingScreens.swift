@@ -2,27 +2,16 @@ import XCTest
 
 extension QuickLogScreenshotTests {
   @MainActor
-  func testRealJournalSharingLight() throws {
-    try captureRealSharing(.light)
-  }
+  func testRealJournalSharing() throws {
+    try captureRealHealth()
 
-  @MainActor
-  func testRealJournalSharingDark() throws {
-    try captureRealSharing(.dark)
-  }
-
-  @MainActor
-  private func captureRealSharing(_ palette: Palette) throws {
-    let prefix = "caregiver-real-\(palette.rawValue)"
-    try captureRealHealth(palette, prefix: prefix)
-
-    let owner = try openCaregivers(palette, role: "owner")
+    let owner = try openCaregivers(role: "owner")
     tapWhenEnabled(owner.buttons["caregiverCreate"])
     let disclosure = element("caregiverUpload", in: owner)
     XCTAssertTrue(disclosure.waitForExistence(timeout: Self.busyTimeout))
     XCTAssertTrue(disclosure.label.contains("already removed"))
     let submit = owner.buttons["caregiverSubmit"]
-    add(try captureRow(submit, in: owner, name: "\(prefix)-create", palette: palette))
+    try captureRow(submit, in: owner, name: "caregiver-real-light-create")
     tapWhenEnabled(submit)
     for id in ["caregiverInvite", "caregiverShowCode"] {
       tapWhenEnabled(owner.buttons[id])
@@ -30,12 +19,12 @@ extension QuickLogScreenshotTests {
     let status = healthySharingRow("Shared with Partner", in: owner)
     waitForLabel(element("caregiverMemberSelf", in: owner), "Caregiver (You), Owner", in: owner)
     waitForLabel(element("caregiverMemberPeer", in: owner), "Partner, Partner", in: owner)
-    add(try captureRow(status, in: owner, name: "\(prefix)-members", palette: palette))
-    try captureRealEnd(owner, palette: palette, prefix: prefix)
+    try captureRow(status, in: owner, name: "caregiver-real-light-members")
+    try captureRealEnd(owner)
   }
 
   @MainActor
-  private func captureRealHealth(_ palette: Palette, prefix: String) throws {
+  private func captureRealHealth() throws {
     let states = [
       ("waiting", "Shared with Owner · Waiting to sync"),
       ("offline", "Last shared with Owner · Offline"),
@@ -43,7 +32,7 @@ extension QuickLogScreenshotTests {
     ]
     for (state, expected) in states {
       let guest = try openCaregivers(
-        palette, role: "join", extra: ["-qaRealSyncHistory", "YES", "-qaSharingStatus", state])
+        role: "join", extra: ["-qaRealSyncHistory", "YES", "-qaSharingStatus", state])
       defer { guest.terminate() }
       for id in ["caregiverJoin", "caregiverFakeScan", "caregiverSubmit"] {
         tapWhenEnabled(guest.buttons[id])
@@ -54,10 +43,8 @@ extension QuickLogScreenshotTests {
         XCTAssertFalse(guest.buttons["caregiverSyncStatus"].exists)
         let notice = guest.buttons["caregiverAdd"].value as? String
         XCTAssertTrue(notice?.contains("notes from earlier shared logs") == true)
-        add(
-          try captureRow(
-            guest.buttons["caregiverArchive"], in: guest, name: "\(prefix)-choice",
-            palette: palette))
+        try captureRow(
+          guest.buttons["caregiverArchive"], in: guest, name: "caregiver-real-light-choice")
       }
       tapWhenEnabled(guest.buttons["caregiverAdd"])
       let status = guest.buttons.matching(identifier: "caregiverSyncStatus")
@@ -73,21 +60,21 @@ extension QuickLogScreenshotTests {
       waitForLabel(summary, "Sharing status", in: guest)
       XCTAssertEqual(summary.value as? String, value)
       XCTAssertTrue(guest.buttons["caregiverRetrySync"].exists)
-      add(try captureRow(summary, in: guest, name: "\(prefix)-\(state)", palette: palette))
+      try captureRow(summary, in: guest, name: "caregiver-real-light-\(state)")
     }
   }
 
   @MainActor
-  private func captureRealEnd(_ app: XCUIApplication, palette: Palette, prefix: String) throws {
+  private func captureRealEnd(_ app: XCUIApplication) throws {
     tapWhenEnabled(app.navigationBars["Caregivers"].buttons.firstMatch)
     let toggle = app.switches["settingsSyncSwitch"]
     waitForLabel(toggle, "Sync with caregivers", in: app)
     XCTAssertEqual(toggle.value as? String, "1")
     XCTAssertTrue(toggle.isEnabled)
-    add(try captureRow(toggle, in: app, name: "\(prefix)-settings", palette: palette))
+    try captureRow(toggle, in: app, name: "caregiver-real-light-settings")
     tapWhenEnabled(toggle)
     let end = app.buttons["confirmEndSharing"]
-    add(captureConfirmation(app, action: end, name: "\(prefix)-end"))
+    try captureConfirmation(app, action: end, name: "caregiver-real-light-end")
     tapWhenEnabled(end)
     let off = app.switches.matching(identifier: "settingsSyncSwitch")
       .matching(NSPredicate(format: "value == %@", "0")).firstMatch

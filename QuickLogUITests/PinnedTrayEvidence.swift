@@ -3,24 +3,22 @@ import XCTest
 
 extension QuickLogScreenshotTests {
   @MainActor
-  func assertAXTray(
-    _ app: XCUIApplication, image: CGImage, palette: Palette, named name: String
-  ) throws {
+  func assertAXTray(_ app: XCUIApplication, image: CGImage, palette: Palette) throws {
     let tray = element("pinnedTray", in: app)
     assertPinned(app, "stopNursing")
     let frame = tray.frame
     let window = app.frame
     let tabTop = app.tabBars.firstMatch.frame.minY
-    XCTAssertGreaterThan(frame.minX, window.minX, name)
-    XCTAssertLessThan(frame.maxX, window.maxX, name)
-    XCTAssertLessThanOrEqual(frame.maxY, tabTop, name)
-    XCTAssertTrue(frame.contains(app.buttons["stopNursing"].frame), name)
+    XCTAssertGreaterThan(frame.minX, window.minX)
+    XCTAssertLessThan(frame.maxX, window.maxX)
+    XCTAssertLessThanOrEqual(frame.maxY, tabTop)
+    XCTAssertTrue(frame.contains(app.buttons["stopNursing"].frame))
 
-    try assertAccessoryFill(image, frame: frame, window: window, palette: palette, named: name)
+    try assertAccessoryFill(image, frame: frame, window: window, palette: palette)
   }
 
   private func assertAccessoryFill(
-    _ image: CGImage, frame: CGRect, window: CGRect, palette: Palette, named name: String
+    _ image: CGImage, frame: CGRect, window: CGRect, palette: Palette
   ) throws {
     let scaleX = CGFloat(image.width) / window.width
     let scaleY = CGFloat(image.height) / window.height
@@ -43,11 +41,11 @@ extension QuickLogScreenshotTests {
       let pixel = CGRect(
         x: floor((point.x - window.minX) * scaleX),
         y: floor((point.y - window.minY) * scaleY), width: 1, height: 1)
-      let crop = try XCTUnwrap(image.cropping(to: pixel), name)
+      let crop = try XCTUnwrap(image.cropping(to: pixel))
       let rgb = try evidenceRGB(in: crop)
       XCTAssertTrue(
         zip(rgb, background).allSatisfy { abs($0.0 - $0.1) <= tolerance },
-        "\(name) backing at \(point): \(rgb), expected \(background) ± \(tolerance)")
+        "Backing at \(point): \(rgb), expected \(background) ± \(tolerance)")
     }
     let recessed: [Int] =
       switch palette {
@@ -61,7 +59,7 @@ extension QuickLogScreenshotTests {
       let rgb = try evidenceRGB(in: XCTUnwrap(image.cropping(to: strip.integral)))
       XCTAssertTrue(
         zip(rgb, recessed).allSatisfy { abs($0.0 - $0.1) <= tolerance },
-        "\(name) accessory fill at \(edge): \(rgb), expected \(recessed)")
+        "Accessory fill at \(edge): \(rgb), expected \(recessed)")
     }
   }
 }

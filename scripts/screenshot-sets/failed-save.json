@@ -1,9 +1,8 @@
 {
   "area": "FailedSave",
-  "minutes": 5,
+  "minutes": 2.5,
   "tests": [
-    "QuickLogScreenshotTests/testFailedSaveLight",
-    "QuickLogScreenshotTests/testFailedSaveDark"
+    "QuickLogScreenshotTests/testFailedSave"
   ],
   "paths": [
     "App/QuickLogFeedback.swift",
@@ -20,6 +19,8 @@
   "dark": [
     "quick-log-dark-save-failed",
     "save-failed-today-dark-ax5-2",
-    "save-failed-timeline-dark-ax5-2"
+    "save-failed-timeline-dark-ax5-2",
+    "save-failed-today-dark-ax5-0",
+    "save-failed-timeline-dark-ax5-0"
   ]
 }
