@@ -34,8 +34,9 @@ proof of enforcement.
   The extension cannot read the private journal. Its local App Group file holds only
   the [approved fields](decisions/0002-storage.md#widget-snapshot). It excludes notes,
   growth, names, milk type and all pump data except the running pump start.
-  Care times never displays pumps. The file stays unreadable until first unlock
-  after restart and is excluded from backups. The remote widget answer has its own
+  Care times never displays pumps. Beside it, `phone.json` holds the running timers' start, two
+  settings and one ID computed from all entry IDs. The files stay unreadable until first unlock
+  after restart and are excluded from backups. The remote widget answer has its own
   [field list](sync-design.md#94-widget-content).
 - Quick log shows running timers and accepts taps in locked StandBy after first unlock
   ([choice A](https://github.com/changelog-app/changelog/issues/435#issuecomment-7875951609)).

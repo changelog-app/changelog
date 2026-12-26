@@ -53,6 +53,7 @@ struct CareWidgetProvider: TimelineProvider {
     var known: @Sendable (CareWidgetFile.Member) throws -> CareWidgetFile.Known? = {
       try CareWidgetFile.known(for: $0)
     }
+    var phone: @Sendable () throws -> PhoneWidgetState? = { try CareWidgetFile.phone() }
     var fetch: @Sendable (URL, Data) async throws -> PracticeWidgetTimes = PracticeWidgetRequest
       .fetch
   }
@@ -143,15 +144,15 @@ struct CareWidgetProvider: TimelineProvider {
   private func refreshReal(
     _ selected: CareWidgetFile.Selection, member: CareWidgetFile.Member
   ) async throws -> CareWidgetEntry {
-    // Read before the snapshot: the app writes them in the opposite order.
+    // A save in between must not look shared. The app writes the last of these first.
     let known = try? sources.known(member)
     let local = try read()
+    let phone = try? sources.phone()
     guard local?.practice != true else { return CareWidgetEntry(date: .now, content: .unavailable) }
     guard let access = try? sources.access(), access.real == true, access.member == member,
-      let times = try? await sources.fetch(access.endpoint, access.key),
-      let remote = PracticeWidgetTimes.choose(
-        server: times, fallback: nil, hasPendingUploads: false),
-      (try? sources.access()) == access, try read() == local, try sources.selection() == selected
+      let server = try? await sources.fetch(access.endpoint, access.key),
+      (try? sources.access()) == access, try read() == local, (try? sources.phone()) == phone,
+      try sources.selection() == selected
     else {
       let latest = entry(isPreview: false)
       guard try sources.selection() == selected else {
@@ -159,9 +160,8 @@ struct CareWidgetProvider: TimelineProvider {
       }
       return latest
     }
-    let snapshot = WidgetSnapshot.merging(
-      remote: remote, known: known?.times, local: local,
-      automaticEstimate: known?.automaticEstimate ?? true)
+    let snapshot = WidgetSnapshot.showing(
+      server: server, known: known?.times, shared: known?.shared, local: local, phone: phone)
     return CareWidgetEntry(date: .now, content: .ready(snapshot))
   }
 

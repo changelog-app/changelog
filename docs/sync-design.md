@@ -698,7 +698,7 @@ Live Activity payloads (`timestamp` = server now, seconds):
 Decided on [#731](https://github.com/changelog-app/changelog/issues/731#issuecomment-8078889037):
 the phone that writes the summary also sends what a widget shows, built by Core from the
 entries the server has. The server stores it and gives it out. It never folds entries itself:
-one set of merge rules (§3). Server part first; the app sends and shows content from its own PR on.
+one set of merge rules (§3).
 
 | Field | Meaning |
 |---|---|
@@ -723,6 +723,11 @@ one set of merge rules (§3). Server part first; the app sends and shows content
   after catching up. A phone with the whole log wins over a later clock. The call waits for a save
   in flight (same per-log lock), so it can't miss an entry and still replace its row. With accepted
   content, the last feed and diaper times come from it: they always match.
+- The app sends content with its entries when they fit one request (up to 100 lines, §8), so a save
+  from a widget or Siri publishes both in the same background time. More requests: the pass
+  publishes after reading them back. Built from confirmed entries plus the ones in that request.
+  Running timers stay out. No content from a phone that can't read one of the log's entries, or has
+  another line under its ID: the totals would miss it. An entry the log refused doesn't count.
 - Builds through 2782 send times only and ignore `content`. Their new entry clears the stored
   content. Republishing the same log doesn't.
 
@@ -765,14 +770,29 @@ one set of merge rules (§3). Server part first; the app sends and shows content
     `updated_at_ms`: when the log last got an entry, not when a phone republished its times,
     and `content` (§9.4) while it covers the whole log. No shared
     refresh token (avoids the refresh race in supabase-swift #703).
-  - After catch-up the app writes the local snapshot, then the server times it has seen
-    (`shared.json`, [ADR 0002](decisions/0002-storage.md#widget-snapshot)), once its own
-    summary is published. Nothing newer on
-    the server (whole milliseconds): local snapshot, unchanged. Newer: move only last feed
+  - The app leaves three files ([ADR 0002](decisions/0002-storage.md#widget-snapshot)). With each
+    snapshot, first `phone.json`: what only this phone knows (revision, unit, estimate setting,
+    running timers), then `snapshot.json`. After catch-up, once its own summary is published:
+    `shared.json`, the server times it has seen and `shared`, a revision.
+  - Revision: XOR of all entry IDs in the journal. Entries never change, so it names their set.
+    `shared` is set only if confirmed entries alone would draw the same widget. An unsent entry, a
+    refused one and an undone stop count; a note and a timer running here don't. Set after the first
+    sync of an empty log too.
+  - Same revision in both files: the server has all this phone shows. Then `content` replaces the
+    entries, and this phone adds its unit, its estimate setting and its running timers. Works with an
+    old or missing `snapshot.json`. A save during the request: local snapshot. A feed running here adds one to the totals of the day it began.
+  - Totals belong to the publisher's day. An earlier day's end at midnight. Hidden while that day
+    hasn't begun here or starts at another moment (time zone).
+  - Nothing newer on the server (whole milliseconds): local snapshot, unchanged, if there is one.
+  - Newer, but no content or no matching revision: move only last feed
     and last diaper. Timers running here never change. The day line stays. Totals hide until the
     app catches up: never a wrong total. So do kind and amount, unless the latest entry is this phone's own and
     unsent: an edit can keep the time.
-  - Estimate after such a push: fixed interval moves with the last feed. Automatic stays if the new
+  - Estimate from content, the same as in the app: a fixed interval counts from the latest feed start.
+    Automatic takes `estimate` if this phone's fallback is at least `from_min`. Else nothing learned
+    applies, and the fallback counts from the latest feed start too, also after a top-up
+    ([spec](design/estimate-fallbacks-addendum.md)).
+  - Estimate with times only: fixed interval moves with the last feed. Automatic stays if the new
     feed is in the same 30-minute group, else moves by the difference. Small error accepted;
     exact after catch-up.
   - Request failed or enrollment changed: local snapshot.
