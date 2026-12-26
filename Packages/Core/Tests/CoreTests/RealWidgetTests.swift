@@ -29,6 +29,19 @@
       return event.id
     }
 
+    /// The sync record as an older build left it.
+    func rewriteState(_ change: (inout [String: Any]) -> Void) throws {
+      let folder = url.deletingLastPathComponent()
+      let name = try #require(
+        try FileManager.default.contentsOfDirectory(atPath: folder.path)
+          .first { $0.hasPrefix("live-real-") })
+      let file = folder.appendingPathComponent(name)
+      var state = try #require(
+        try JSONSerialization.jsonObject(with: Data(contentsOf: file)) as? [String: Any])
+      change(&state)
+      try JSONSerialization.data(withJSONObject: state).write(to: file)
+    }
+
     func snapshot(_ preference: EstimatePreference) async throws -> WidgetSnapshot {
       WidgetSnapshot(
         summary: Summary(events: try await journal.load()), generatedAt: noon,
@@ -116,11 +129,11 @@
     ) async throws {
       try await withPhones { writer, reader in
         let (bottle, diaper) = try await logDay(writer)
-        var removed: UUID?
-        if change == .undo {
-          removed = try await writer.log(-190, .correction(entryID: bottle, replacement: nil))
-        }
+        let removal = CareEvent.Kind.correction(entryID: bottle, replacement: nil)
+        let removed = change == .undo ? try await writer.log(-190, removal) : nil
         try await writer.live.synchronize()
+        // Updated from an older build in between, without any conflict.
+        try writer.rewriteState { $0["collisions"] = nil }
         // Timers here stay here, in the entries and on the widget.
         if estimate == .off { try await reader.log(-20, .nursingStart(side: .right)) }
         try await reader.log(-15, .pumpStart)
@@ -257,7 +270,8 @@
   /// What may go out, and when this phone's own widget may trust it.
   extension RealWidgetTests {
     /// Another line has the ID of an entry here. The totals would miss the log's one.
-    @Test func collisionLeavesOnlyTimesUntilTheLogAgrees() async throws {
+    @Test(arguments: [false, true])
+    func collisionLeavesOnlyTimesUntilTheLogAgrees(fromOlderBuild: Bool) async throws {
       try await withPhones { phone, _ in
         let id = UUID()
         func bottle(_ amount: Double) -> CareEvent {
@@ -269,6 +283,7 @@
         try await phone.journal.append(bottle(90))
         try await phone.live.synchronize()
         #expect(try await phone.live.diagnostics().integrityConflictCount == 1)
+        if fromOlderBuild { try phone.rewriteState { $0["collisions"] = nil } }
         try await phone.log(-30, .diaper(.wet))
         try await phone.live.synchronize()
         let reply = try await store.widget()

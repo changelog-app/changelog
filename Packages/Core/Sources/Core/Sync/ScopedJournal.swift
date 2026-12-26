@@ -5,7 +5,8 @@ struct ScopedSyncState: Codable {
   var cursor: SyncCursor?
   var confirmed: Set<UUID> = []
   var conflicts: Set<UUID> = []
-  /// The conflicts among them where the log has another line under that ID.
+  /// The conflicts among them where the log has another line under that ID. Builds through 2782
+  /// didn't tell.
   var collisions: Set<UUID>?
   // A concurrent merge can dirty a newer projection while the previous RPC is in flight.
   var summaryRevision: UUID?
@@ -77,7 +78,10 @@ extension Journal {
 
   private func readScopedState(_ scope: SyncScope) throws -> ScopedSyncState {
     guard let bytes = try verifiedSidecar(scopedURL(scope)) else { return ScopedSyncState() }
-    return try JSONDecoder().decode(ScopedSyncState.self, from: bytes)
+    var state = try JSONDecoder().decode(ScopedSyncState.self, from: bytes)
+    // Any of them can be one. The log's line is behind the cursor and never comes again.
+    state.collisions = state.collisions ?? state.conflicts
+    return state
   }
 
   /// Local history only. Does not prepare the journal, enable sharing, or contact the server.
