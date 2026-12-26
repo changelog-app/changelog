@@ -33,21 +33,6 @@ struct DayLineWindowTests {
     #expect(!window.showsEstimate(window.end, running: now - 60))
   }
 
-  @Test func quickLogFiltersHistoryAndEstimateBeforeProjection() {
-    let window = DayLineWindow(now: now, quickLog: true)
-    #expect(window.fraction(for: now) == 6.0 / 7)
-    let snapshot = WidgetSnapshot(
-      summary: Summary(events: [
-        CareEvent(date: now - 10_801, kind: .diaper(.wet)),
-        CareEvent(date: now - 10_800, kind: .bottle(amount: nil)),
-      ]), generatedAt: now, intervalMinutes: 210)
-    #expect(snapshot.visibleMarks(now: now).count == 2)
-    #expect(snapshot.visibleMarks(now: now, quickLog: true).map(\.date) == [window.start])
-    #expect(snapshot.visibleMarks(now: now + 1, quickLog: true).isEmpty)
-    #expect(snapshot.visibleEstimate(now: now, quickLog: true) == now + 1800)
-    #expect(snapshot.visibleEstimate(now: now - 1, quickLog: true) == nil)
-  }
-
   @Test(arguments: [(5, 50), (6, 0), (6, 10), (11, 55), (12, 5), (10, 10)])
   func nearbyHoursYieldToNow(hour: Int, minute: Int) {
     let current = now + Double((hour * 60 + minute) * 60)

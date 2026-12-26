@@ -226,9 +226,10 @@ extension Journal {
     if !scope.practice {
       snapshot.pendingEntryCount = pending.count(in: scope)
     }
-    if catchUpFailed || !state.conflicts.isEmpty {
+    snapshot.summaryPending = state.summaryRevision != nil
+    if catchUpFailed {
       snapshot.passStatus = .failed
-    } else if snapshot.aggregate != .failed, state.summaryRevision != nil || state.lastSync == nil {
+    } else if snapshot.aggregate != .failed, state.lastSync == nil {
       snapshot.passStatus = .waiting
     }
     return snapshot

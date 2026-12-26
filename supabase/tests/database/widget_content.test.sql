@@ -27,11 +27,11 @@ $$;
 create function pg_temp.line(p_id uuid, p_by uuid, p_type text default 'bottle') returns text language sql as $$
   select jsonb_build_object('v',2,'id',p_id,'by',p_by,'at',1,'hlc','[1,0]'::jsonb,'type',p_type)::text;
 $$;
--- One bottle of 120 mL and one wet diaper today, unless changed.
+-- One bottle of 120 mL and one wet diaper, unless changed.
 create function pg_temp.shown(p_change jsonb default '{}') returns jsonb language sql as $$
   select '{"since_ms":1000,"day_ms":500,"feeds":1,"bottle_ml":120.5,"wet":1,"dirty":0,
     "feed":{"at_ms":2000,"kind":"bottle","side":null,"ml":120.5},"diaper":{"at_ms":3000,"kind":"wet"},
-    "marks":[{"at_ms":2000,"kind":"bottle","side":null},{"at_ms":3000,"kind":"diaper","side":null}],
+    "marks":[{"at_ms":2000,"kind":"bottle","side":null,"ml":120.5},{"at_ms":3000,"kind":"diaper","side":null,"diaper":"wet"}],
     "estimate":{"at_ms":9000,"from_min":120}}'::jsonb || p_change;
 $$;
 create function pg_temp.fields(p_content jsonb) returns jsonb language sql as $$
@@ -59,8 +59,13 @@ select is(push_private.widget_content(pg_temp.shown()), pg_temp.shown(), 'what a
 select is(push_private.widget_content(pg_temp.shown('{"note":"n","names":["x"],"milk":"formula","pump":{"ml":1},"growth":4}')
     || jsonb_build_object('feed', '{"at_ms":2000,"kind":"bottle","side":null,"ml":120.5,"milk":"breast","note":"n","by":"x"}'::jsonb,
       'diaper', '{"at_ms":3000,"kind":"wet","note":"n"}'::jsonb,
-      'marks', '[{"at_ms":2000,"kind":"bottle","side":null,"id":"x","note":"n"},{"at_ms":3000,"kind":"diaper","side":null}]'::jsonb)),
+      'marks', '[{"at_ms":2000,"kind":"bottle","side":null,"ml":120.5,"diaper":"wet","milk":"breast","id":"x","note":"n"},
+        {"at_ms":3000,"kind":"diaper","side":null,"diaper":"wet","ml":5}]'::jsonb)),
   pg_temp.shown(), 'notes, names, milk type, growth, pumps and IDs are dropped at every level');
+select is(push_private.widget_content(pg_temp.shown(m)), pg_temp.shown(m), 'builds through 2836 send marks without details: no zero is made up')
+from (values ('{"marks":[{"at_ms":2000,"kind":"bottle","side":null},{"at_ms":3000,"kind":"diaper","side":null}]}'::jsonb)) t(m);
+select is(push_private.widget_content(pg_temp.shown('{"marks":[{"at_ms":2000,"kind":"bottle","ml":0},{"at_ms":3000,"kind":"diaper","diaper":null,"ml":null}]}'))->'marks',
+  '[{"at_ms":2000,"kind":"bottle","side":null,"ml":0},{"at_ms":3000,"kind":"diaper","side":null}]', 'a bottle without an amount says 0, unknown says nothing');
 select is(push_private.widget_content(pg_temp.shown('{"feed":null,"diaper":null,"estimate":null,"marks":[]}')),
   pg_temp.shown('{"feed":null,"diaper":null,"estimate":null,"marks":[]}'), 'an empty day is content too');
 select is(push_private.widget_content(bad), null, 'unusable: ' || left(coalesce(bad::text, 'nothing'), 60))
@@ -68,6 +73,8 @@ from (values (null::jsonb), ('[]'), ('"text"'), ('{}'),
   (pg_temp.shown('{"feeds":null}')), (pg_temp.shown('{"wet":"many"}')), (pg_temp.shown('{"feeds":99999999999}')),
   (pg_temp.shown('{"marks":null}')), (pg_temp.shown('{"marks":[{"at_ms":1,"kind":"pump"}]}')),
   (pg_temp.shown('{"marks":[{"kind":"diaper"}]}')), (pg_temp.shown('{"marks":[{"at_ms":1,"kind":"nursing","side":"up"}]}')),
+  (pg_temp.shown('{"marks":[{"at_ms":1,"kind":"bottle","ml":-1}]}')), (pg_temp.shown('{"marks":[{"at_ms":1,"kind":"bottle","ml":"90"}]}')),
+  (pg_temp.shown('{"marks":[{"at_ms":1,"kind":"bottle","ml":1e999}]}')), (pg_temp.shown('{"marks":[{"at_ms":1,"kind":"diaper","diaper":"both"}]}')),
   (pg_temp.shown('{"feed":{"at_ms":1,"kind":"growth"}}')), (pg_temp.shown('{"feed":{"kind":"bottle"}}')),
   (pg_temp.shown('{"diaper":{"at_ms":1}}')), (pg_temp.shown('{"estimate":{"at_ms":1}}')),
   (pg_temp.shown(jsonb_build_object('marks', (select jsonb_agg('{"at_ms":1,"kind":"diaper"}'::jsonb)
@@ -208,13 +215,16 @@ from (values
   (2, '{}', 1, 'so does undoing it'),
   (3, '{"diaper":{"at_ms":3000,"kind":"dirty"},"wet":0,"dirty":1}', 1, 'an edited diaper kind'),
   (4, '{}', 1, 'and back'),
-  (5, '{"marks":[{"at_ms":1500,"kind":"nursing","side":"left"},{"at_ms":2000,"kind":"bottle","side":null},{"at_ms":3000,"kind":"diaper","side":null}],"feeds":2}', 1, 'an earlier feed'),
+  (5, '{"marks":[{"at_ms":1500,"kind":"nursing","side":"left"},{"at_ms":2000,"kind":"bottle","side":null,"ml":120.5},{"at_ms":3000,"kind":"diaper","side":null,"diaper":"wet"}],"feeds":2}', 1, 'an earlier feed'),
   (6, '{}', 1, 'its removal'),
-  (6.1, '{"marks":[{"at_ms":2000,"kind":"bottle","side":null},{"at_ms":2900,"kind":"diaper","side":null},{"at_ms":3000,"kind":"diaper","side":null}]}', 1, 'a mark from before midnight'),
+  (6.1, '{"marks":[{"at_ms":2000,"kind":"bottle","side":null,"ml":120.5},{"at_ms":2900,"kind":"diaper","side":null,"diaper":"wet"},{"at_ms":3000,"kind":"diaper","side":null,"diaper":"wet"}]}', 1, 'a mark from before midnight'),
   (6.2, '{}', 1, 'and its removal, with the same totals'),
+  (6.3, '{"marks":[{"at_ms":2000,"kind":"bottle","side":null,"ml":90},{"at_ms":3000,"kind":"diaper","side":null,"diaper":"wet"}]}', 1, 'an amount edited before midnight'),
+  (6.4, '{"marks":[{"at_ms":2000,"kind":"bottle","side":null,"ml":120.5},{"at_ms":3000,"kind":"diaper","side":null,"diaper":"mixed"}]}', 1, 'a diaper kind edited before midnight'),
+  (6.5, '{}', 1, 'and back'),
   (7, '{}', 0, 'a note, growth or pump entry changes nothing a widget shows'),
-  (8, '{"since_ms":2500,"marks":[{"at_ms":3000,"kind":"diaper","side":null}]}', 0, 'nor does a mark that only got too old'),
-  (9, '{"since_ms":2500,"marks":[{"at_ms":3000,"kind":"diaper","side":null}],"day_ms":86400500,"feeds":0,"bottle_ml":0,"wet":0}', 0, 'nor a new day')
+  (8, '{"since_ms":2500,"marks":[{"at_ms":3000,"kind":"diaper","side":null,"diaper":"wet"}]}', 0, 'nor does a mark that only got too old'),
+  (9, '{"since_ms":2500,"marks":[{"at_ms":3000,"kind":"diaper","side":null,"diaper":"wet"}],"day_ms":86400500,"feeds":0,"bottle_ml":0,"wet":0}', 0, 'nor a new day')
 ) t(n, change, wakes, what) order by n;
 
 -- Access ends.

@@ -2,12 +2,12 @@ import XCTest
 
 final class WidgetScreenshotTests: EvidenceTestCase {
   @MainActor
-  func testWidgetBoards() {
+  func testWidgetBoards() throws {
     continueAfterFailure = false
     let app = XCUIApplication()
     captureFixedFaces(in: app)
     capturePrivacyFaces(in: app)
-    captureQuickLogFaces(in: app)
+    try captureQuickLogFaces(in: app)
   }
 
   /// The installed widget: iOS's own editor sets the button order, so no board can show it. Runs last and once: a
