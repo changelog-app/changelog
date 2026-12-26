@@ -15,7 +15,7 @@
       /// As ChangelogApp and PracticePushRuntime do for an intent and for a push.
       func save(_ action: QuickLogAction, in directory: URL) async throws -> UUID {
         let env = ShortcutEnvironment(
-          journal: store.journal, defaults: .standard, publisher: .discarding,
+          journal: store.journal, defaults: .standard, publisher: store.publisher,
           modeStore: DemoModeStore(applicationSupport: directory, realJournal: store.journal),
           sharing: {
             try? await flow.restoreForPush()
@@ -58,13 +58,15 @@
     }
 
     func launch(
-      _ member: CaregiverFlow.LiveMembership, in directory: URL, server: ListenerProbe,
-      signedIn: Bool = true, journal: Journal? = nil
+      _ member: CaregiverFlow.LiveMembership, in directory: URL,
+      server: any PracticeListeningTransport, signedIn: Bool = true, journal: Journal? = nil,
+      publisher: SnapshotPublisher = .discarding,
+      publishKnown: @escaping PracticeLiveSync.KnownPublisher = { _, _ in false }
     ) throws -> Launch {
-      let live = PracticeLiveSync { _, _ in server }
+      let live = PracticeLiveSync(publishKnown: publishKnown) { _, _ in server }
       let flow = makeFlow(
         live, directory: directory, user: signedIn ? member.user : nil, journal: journal)
-      let store = QuickLogStore(journal: try flow.selectedJournal(), publisher: .discarding)
+      let store = QuickLogStore(journal: try flow.selectedJournal(), publisher: publisher)
       store.sharing = flow
       live.store = store
       let launch = Launch(flow: flow, store: store, live: live)

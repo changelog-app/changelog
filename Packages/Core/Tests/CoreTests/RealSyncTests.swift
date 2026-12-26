@@ -235,10 +235,10 @@
         await store.failSummary(true)
         try await live.synchronize()
         #expect(await store.requests.count == 1)
-        #expect(try await live.knownTimes() == nil)
+        #expect(try await live.knownWidget() == nil)
         await store.failSummary(false)
         try await live.synchronize()
-        #expect(try await live.knownTimes()?.lastFeedStart != nil)
+        #expect(try await live.knownWidget()?.times.lastFeedStart != nil)
       }
     }
 
@@ -248,14 +248,15 @@
           let real = Journal(url: url)
           try await complete(real)
           let live = try session(real)
+          #expect(try await live.knownWidget() == nil)
           try await live.synchronize()
-          #expect(try await live.knownTimes() == nil)
+          #expect(try await live.knownWidget()?.times.generatedAt == .distantPast)
           let bottle = CareEvent(
             date: Date(timeIntervalSince1970: 1_767_614_400), kind: .bottle(amount: nil), by: join)
           try await real.append(bottle)
           try await real.append(CareEvent(kind: .nursingStart(side: nil), by: join))
           try await live.synchronize()
-          let known = try #require(try await live.knownTimes())
+          let known = try #require(try await live.knownWidget()?.times)
           #expect(known.lastFeedStart == bottle.date && known.runningFeedStart == nil)
           // The server reports this time in milliseconds, cut off.
           let row = try #require(await store.rows.last?.cursor.createdAt)

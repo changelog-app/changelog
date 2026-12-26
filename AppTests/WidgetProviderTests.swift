@@ -100,7 +100,7 @@ struct WidgetProviderTests {
             member: asked,
             times: WidgetSnapshot(
               practiceRunningFeedStart: nil, lastFeedStart: nil, lastDiaper: now,
-              generatedAt: .distantFuture, practice: false), automaticEstimate: true)
+              generatedAt: .distantFuture, practice: false), shared: nil)
         }
         let own = await CareWidgetProvider(sources: caughtUp, read: { local })
           .refreshedEntry(isPreview: false)

@@ -6,12 +6,15 @@ public struct PracticeWidgetTimes: Decodable, Equatable, Sendable {
   public let lastDiaper: Int64?
   public let nursingSince: Int64?
   public let updatedAt: Int64
+  /// What a widget shows, while it covers the whole log. Older servers don't send it.
+  public let content: WidgetContent?
 
   private enum CodingKeys: String, CodingKey {
     case lastFeed = "last_feed_at_ms"
     case lastDiaper = "last_diaper_at_ms"
     case nursingSince = "nursing_since_ms"
     case updatedAt = "updated_at_ms"
+    case content
   }
 
   public init(from decoder: Decoder) throws {
@@ -20,9 +23,11 @@ public struct PracticeWidgetTimes: Decodable, Equatable, Sendable {
     lastDiaper = try fields.decode(Int64?.self, forKey: .lastDiaper)
     nursingSince = try fields.decode(Int64?.self, forKey: .nursingSince)
     updatedAt = try fields.decode(Int64.self, forKey: .updatedAt)
+    // Damaged content never costs the times.
+    content = try? fields.decodeIfPresent(WidgetContent.self, forKey: .content)
   }
 
-  private var snapshot: WidgetSnapshot {
+  var snapshot: WidgetSnapshot {
     func date(_ milliseconds: Int64) -> Date {
       Date(timeIntervalSince1970: Double(milliseconds) / 1000)
     }

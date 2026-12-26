@@ -1,6 +1,6 @@
 import Foundation
 
-public enum EstimatePreference: Equatable, Sendable {
+public enum EstimatePreference: Codable, Equatable, Sendable {
   case off
   case automatic(fallbackMinutes: Int)
   case fixed(Int)
@@ -88,18 +88,46 @@ struct FeedGroup {
   }
 }
 
+extension Summary {
+  /// The automatic estimate once it is learned, and the smallest fallback setting that accepts it.
+  func learnedEstimate(now: Date, calendar: Calendar) -> (date: Date, fromMinutes: Int)? {
+    guard openNursing == nil, let evidence = automaticEvidence(entries: entries, now: now) else {
+      return nil
+    }
+    func learned(_ minutes: Int) -> Date? {
+      let result = explainAutomatic(evidence, fallbackMinutes: minutes, calendar: calendar)
+      guard result.basis == .learned, case .around(let date) = result.estimate else { return nil }
+      return date
+    }
+    var (low, high) = (1, FeedEstimate.windowHours * 60)
+    guard let date = learned(high) else { return nil }
+    // A longer setting accepts whatever a shorter one does.
+    while low < high {
+      let middle = (low + high) / 2
+      if learned(middle) == nil { low = middle + 1 } else { high = middle }
+    }
+    return (date, low)
+  }
+}
+
 private func automaticEstimate(
   entries: [TimelineEntry], fallbackMinutes: Int, now: Date, calendar: Calendar
 ) -> FeedEstimate {
+  automaticEvidence(entries: entries, now: now).map {
+    explainAutomatic($0, fallbackMinutes: fallbackMinutes, calendar: calendar)
+  } ?? FeedEstimate(estimate: .noFeed)
+}
+
+private func automaticEvidence(
+  entries: [TimelineEntry], now: Date
+) -> FeedEstimate.Explanation? {
   let starts = entries.compactMap { entry -> (date: Date, id: UUID)? in
     guard let date = entry.value.feedStart, date <= now else { return nil }
     return (date, entry.id)
   }.sorted { ($0.date, $0.id) < ($1.date, $1.id) }
 
   let groups = FeedGroup.all(starts.map(\.date))
-  guard let anchor = groups.last?.start, let latest = starts.last else {
-    return FeedEstimate(estimate: .noFeed)
-  }
+  guard let anchor = groups.last?.start, let latest = starts.last else { return nil }
 
   // A group straddling the cutoff belongs to its first start.
   let window = groups.drop {
@@ -110,15 +138,15 @@ private func automaticEstimate(
   explanation.mergedStartCount = window.reduce(0) { $0 + $1.count - 1 }
   explanation.latestStart = latest.date
   explanation.anchor = anchor
-  return explainAutomatic(
-    explanation, anchor: anchor, latest: latest.date, fallbackMinutes: fallbackMinutes,
-    calendar: calendar)
+  return explanation
 }
 
 private func explainAutomatic(
-  _ evidence: FeedEstimate.Explanation, anchor: Date, latest: Date, fallbackMinutes: Int,
-  calendar: Calendar
+  _ evidence: FeedEstimate.Explanation, fallbackMinutes: Int, calendar: Calendar
 ) -> FeedEstimate {
+  guard let anchor = evidence.anchor, let latest = evidence.latestStart else {
+    return FeedEstimate(estimate: .noFeed)
+  }
   var explanation = evidence
   let fallback = TimeInterval(fallbackMinutes) * 60
   let cutoff = 1.5 * fallback
