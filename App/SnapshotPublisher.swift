@@ -46,6 +46,21 @@ struct SnapshotPublisher: Sendable {
   }
   private(set) var enabled = true
   var queue = DispatchQueue(label: "Changelog.widget-publication", qos: .utility)
+  var confirmationContainer: URL?
+  var eraseBlocked: @Sendable () -> Bool = { false }
+  private(set) var tap: QuickLogConfirmation.Action?
+
+  func confirming(_ action: QuickLogConfirmation.Action) -> Self {
+    var publisher = self
+    publisher.tap = action
+    return publisher
+  }
+
+  func clearConfirmation() {
+    enqueue {
+      if CareWidgetFile.confirmation(.clear, in: confirmationContainer) != nil { reload() }
+    }
+  }
 
   static func preferences(in defaults: UserDefaults) -> Preferences {
     let unit = defaults.string(forKey: "bottleVolumeUnit").flatMap(VolumeUnit.init(rawValue:))
@@ -70,15 +85,9 @@ struct SnapshotPublisher: Sendable {
   }
 
   static let live = Self(
-    write: {
-      guard !PhoneErase.blocked else { return }
-      try CareWidgetFile.write($0)
-    },
-    writePhone: {
-      guard !PhoneErase.blocked else { return }
-      try CareWidgetFile.write($0)
-    },
-    reload: requestReload)
+    write: { try CareWidgetFile.write($0) }, writePhone: { try CareWidgetFile.write($0) },
+    reload: requestReload, confirmationContainer: CareWidgetFile.container,
+    eraseBlocked: { PhoneErase.blocked })
 
   static func reloadNow() {
     reloadWidgets { WidgetCenter.shared.reloadTimelines(ofKind: $0) }
@@ -189,6 +198,16 @@ struct SnapshotPublisher: Sendable {
     }
   }
 
+  /// False once an erase is under way. It can start between two writes, so each one asks again.
+  private func writeFiles(_ phone: PhoneWidgetState, _ snapshot: WidgetSnapshot) throws -> Bool {
+    guard !eraseBlocked() else { return false }
+    // First: a snapshot with an entry nobody else has must never look shared.
+    try writePhone(phone)
+    guard !eraseBlocked() else { return false }
+    try write(snapshot)
+    return !eraseBlocked()
+  }
+
   private func writeSnapshot(
     _ projection: Projection?, generatedAt: Date, preferencesOnly: Bool = false
   ) {
@@ -207,15 +226,16 @@ struct SnapshotPublisher: Sendable {
       summary: projection.summary, generatedAt: generatedAt, preference: settings.estimate,
       calendar: .current, volumeUnit: settings.volumeUnit, readsAll: projection.readsAll)
     do {
-      // First: a snapshot with an entry nobody else has must never look shared.
-      try writePhone(
-        PhoneWidgetState(
-          summary: projection.summary, revision: projection.revision,
-          estimate: settings.estimate, volumeUnit: settings.volumeUnit))
-      try write(snapshot)
+      let phone = PhoneWidgetState(
+        summary: projection.summary, revision: projection.revision,
+        estimate: settings.estimate, volumeUnit: settings.volumeUnit)
+      let confirmed = try writeFiles(phone, snapshot) ? tap : nil
+      CareWidgetFile.confirmation(
+        confirmed.map(CareWidgetFile.ConfirmationUpdate.tap) ?? .clear, in: confirmationContainer)
       reload()
     } catch {
       // The widget is derived data. A failed write must not change the journal result.
+      if CareWidgetFile.confirmation(.clear, in: confirmationContainer) != nil { reload() }
     }
   }
 }
