@@ -80,6 +80,10 @@ from (values (null::jsonb), ('[]'), ('"text"'), ('{}'),
   (pg_temp.shown(jsonb_build_object('marks', (select jsonb_agg('{"at_ms":1,"kind":"diaper"}'::jsonb)
     from generate_series(1, 49)))))) t(bad);
 
+select is(push_private.widget_content(pg_temp.shown(jsonb_build_object('complete', said))),
+  case when said = 'true' then pg_temp.shown('{"complete":true}') else pg_temp.shown() end, 'complete: ' || said::text)
+from unnest(array['true','false','"true"','1','null','{}']::jsonb[]) said;
+
 -- Entry and content in one request.
 select gen_random_uuid() as e1, gen_random_uuid() as e2, gen_random_uuid() as e3, gen_random_uuid() as e4,
        gen_random_uuid() as e5, gen_random_uuid() as e6, gen_random_uuid() as e7 \gset
@@ -222,6 +226,9 @@ from (values
   (6.3, '{"marks":[{"at_ms":2000,"kind":"bottle","side":null,"ml":90},{"at_ms":3000,"kind":"diaper","side":null,"diaper":"wet"}]}', 1, 'an amount edited before midnight'),
   (6.4, '{"marks":[{"at_ms":2000,"kind":"bottle","side":null,"ml":120.5},{"at_ms":3000,"kind":"diaper","side":null,"diaper":"mixed"}]}', 1, 'a diaper kind edited before midnight'),
   (6.5, '{}', 1, 'and back'),
+  (6.6, '{"complete":true}', 1, 'the marks are complete from now on'),
+  (6.7, '{"complete":true}', 0, 'and still are'),
+  (6.8, '{}', 1, 'something had to be left out: totals must hide'),
   (7, '{}', 0, 'a note, growth or pump entry changes nothing a widget shows'),
   (8, '{"since_ms":2500,"marks":[{"at_ms":3000,"kind":"diaper","side":null,"diaper":"wet"}]}', 0, 'nor does a mark that only got too old'),
   (9, '{"since_ms":2500,"marks":[{"at_ms":3000,"kind":"diaper","side":null,"diaper":"wet"}],"day_ms":86400500,"feeds":0,"bottle_ml":0,"wet":0}', 0, 'nor a new day')
