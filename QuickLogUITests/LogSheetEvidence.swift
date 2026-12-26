@@ -62,6 +62,7 @@ extension QuickLogScreenshotTests {
     _ app: XCUIApplication, captureScreen: @MainActor (String) -> Void
   ) {
     let when = element("whenStepper", in: app)
+    let earlier = app.buttons["whenEarlier"]
     let sheet = app.scrollViews.containing(.any, identifier: "whenStepper").firstMatch
     let cancel = app.buttons["Cancel"].firstMatch
     let screens = [
@@ -69,12 +70,13 @@ extension QuickLogScreenshotTests {
       ("nursing", "nursing-start", "startNursing"), ("pump", "pump-start", "startPump"),
     ]
     for (kind, screen, primary) in screens {
+      let bar = app.navigationBars[kind.capitalized]
       if kind != "bottle" { tapWhenEnabled(app.buttons["logAnything"]) }
       tapWhenEnabled(app.buttons["logPicker.\(kind)"])
       if kind == "diaper" { tapWhenEnabled(app.buttons["Mixed"]) }
       if kind == "nursing" { tapWhenEnabled(app.buttons["Both"]) }
       revealLogSheetControl(when, in: sheet)
-      assertLogPrimarySize(app.buttons[primary], in: app.navigationBars.firstMatch)
+      assertLogPrimarySize(app.buttons[primary], in: bar, relativeTo: earlier)
       captureScreen(screen)
       if kind == "bottle" {
         for _ in 0..<3 { tapWhenEnabled(app.buttons["whenEarlier"]) }
@@ -86,7 +88,7 @@ extension QuickLogScreenshotTests {
         tapWhenEnabled(app.buttons["Past pump"])
         XCTAssertTrue(when.wait(for: \.label, toEqual: "Ended", timeout: Self.busyTimeout))
         revealLogSheetControl(when, in: sheet)
-        assertLogPrimarySize(app.buttons["savePump"], in: app.navigationBars.firstMatch)
+        assertLogPrimarySize(app.buttons["savePump"], in: bar, relativeTo: earlier)
         captureScreen("pump-past")
       }
       tapWhenEnabled(cancel)
@@ -95,13 +97,21 @@ extension QuickLogScreenshotTests {
   }
 
   @MainActor
-  private func assertLogPrimarySize(_ button: XCUIElement, in bar: XCUIElement) {
+  private func assertLogPrimarySize(
+    _ button: XCUIElement, in bar: XCUIElement, relativeTo step: XCUIElement
+  ) {
     XCTAssertTrue(button.waitForExistence(timeout: Self.busyTimeout))
+    XCTAssertTrue(bar.waitForExistence(timeout: Self.busyTimeout))
+    XCTAssertTrue(step.waitForExistence(timeout: Self.busyTimeout))
     XCTAssertTrue(settled(button))
+    // XCTest reports presented frames. The 56 pt time step shares the sheet's scale.
+    let scale = step.frame.height / 56
+    guard scale > 0 else { return XCTFail("Missing time step frame for \(button.identifier)") }
     let frame = button.frame
-    XCTAssertEqual(frame.minX - bar.frame.minX, 16, accuracy: 1, button.identifier)
-    XCTAssertEqual(bar.frame.maxX - frame.maxX, 16, accuracy: 1, button.identifier)
-    XCTAssertEqual(frame.height, 60, accuracy: 1, button.identifier)
+    let sheet = bar.frame
+    XCTAssertEqual((frame.minX - sheet.minX) / scale, 16, accuracy: 1, button.identifier)
+    XCTAssertEqual((sheet.maxX - frame.maxX) / scale, 16, accuracy: 1, button.identifier)
+    XCTAssertEqual(frame.height / scale, 60, accuracy: 1, button.identifier)
   }
 
   @MainActor
