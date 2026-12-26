@@ -120,16 +120,18 @@ struct FeedTimerActionTests {
   func stopWithPublishingPausedCleansUpOnlyDuringErase(blocked: Bool) async throws {
     try await CareShortcutsTests.withEnvironment(publisher: .disabled) { env, url in
       let cards = TimerCards()
-      let system = cards.system(in: url.deletingLastPathComponent(), eraseBlocked: blocked)
+      let directory = url.deletingLastPathComponent()
       let feed = CareEvent(kind: .nursingStart(side: .left))
       let pump = CareEvent(kind: .pumpStart)
       try await env.journal.append(feed)
       try await env.journal.append(pump)
       let store = QuickLogStore(journal: env.journal, publisher: .disabled)
-      await FeedTimers.$system.withValue(system) {
+      await FeedTimers.$system.withValue(cards.system(in: directory, eraseBlocked: false)) {
         FeedTimers.reconcile([feed, pump])
         await FeedTimers.drain()
-        #expect(cards.sessions == [feed.id, pump.id])
+      }
+      #expect(cards.sessions == [feed.id, pump.id])
+      await FeedTimers.$system.withValue(cards.system(in: directory, eraseBlocked: blocked)) {
         let result = await env.timerAction(
           .stop, attributes: attributes(feed), local: store, enabled: { true }, switched: {})
         #expect(result == .saved)
