@@ -255,7 +255,8 @@ On two devices in one log, log a synthetic bottle on one. Without opening the ap
 the other, check its feed time, day line and estimate. A timer running there must not
 change. Large's totals include the bottle. While an entry waits to upload there, they hide
 instead, until the app catches up. Disconnect the recipient and reload:
-its own snapshot stays. A pump must not trigger a widget push or appear as a feed.
+its own snapshot stays. A pump must not appear as a feed or, with this build on both, trigger a
+widget push.
 
 PR CI shard `ci-ios-screens` first runs `WidgetScreenshotTests/testLockWidgetFaces`:
 in-app Lock Screen faces on synthetic wallpapers, one VoiceOver label each, every mismatch

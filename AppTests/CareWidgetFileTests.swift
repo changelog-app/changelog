@@ -369,7 +369,8 @@ extension CareWidgetFileTests {
     var fields = try #require(
       JSONSerialization.jsonObject(with: Data(contentsOf: file)) as? [String: Any])
     // Builds through 2836 didn't compare amounts and diaper kinds.
-    fields["shared"] = fields.removeValue(forKey: "sharedInFull")
+    let proof = fields.removeValue(forKey: "sharedInFull")
+    fields["shared"] = try #require(proof)
     fields["automaticEstimate"] = false
     try JSONSerialization.data(withJSONObject: fields).write(to: file)
     let old = try #require(try CareWidgetFile.known(for: member, in: container))
