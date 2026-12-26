@@ -173,6 +173,8 @@ targets:
       - Shared/MinuteText.swift
       - Shared/VolumeText.swift
       - Widgets/CareWidgetProvider.swift
+      - Widgets/QuickLogFace.swift
+      - Widgets/QuickLogWidget.swift
       - Shared/LogButtonDefaults.swift
       - Widgets/OpenQuickLogAppIntent.swift
       - Widgets/CareDetailsView.swift
@@ -219,6 +221,7 @@ targets:
     sources:
       - QATour
       - QuickLogUITests/HomeWidgetEvidence.swift
+      - QuickLogUITests/QuickLogBoardEvidence.swift
       - QuickLogUITests/RadialDrag.swift
       - QuickLogUITests/SwitchLabelEvidence.swift
     dependencies:

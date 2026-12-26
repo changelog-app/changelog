@@ -77,7 +77,7 @@ class CiPathsTests(unittest.TestCase):
     def test_skip_only_when_no_trigger_path_changed_and_fails_closed(self):
         docs = [[{"filename": "docs/a.md"}, {"filename": "scripts/factory/x.py"}]]
         renamed = [[{"filename": "docs/a.md", "previous_filename": "App/a.swift"}]]
-        pr = {"EVENT": "pull_request", "PR_NUMBER": "7"}
+        pr = {"PR_NUMBER": "7"}
         skip = lambda responses, **env: self.run_mode("skip", responses, **env)[0]  # noqa: E731
         self.assertEqual(skip({"pulls/7/files": docs}, **pr), "skip=true")
         self.assertEqual(skip({"pulls/7/files": renamed}, **pr), "skip=false")
@@ -86,11 +86,6 @@ class CiPathsTests(unittest.TestCase):
         self.assertEqual(skip({"pulls/7/files": [[{"filename": "supabase/migrations/1.sql"}, {"filename": "docs/a.md"}]]}, **pr),
                          "skip=true")
         self.assertEqual(skip({"pulls/7/files": [[{"filename": "Packages/Core/Sources/Core/Feed.swift"}]]}, **pr), "skip=false")
-        group = {"EVENT": "merge_group", "BASE_SHA": "b" * 40, "HEAD_SHA": "c" * 40}
-        compare = f"compare/{'b' * 40}...{'c' * 40}"
-        self.assertEqual(skip({compare: [{"status": "ahead", "files": docs[0]}]}, **group), "skip=true")
-        self.assertEqual(skip({compare: [{"status": "ahead", "files": docs[0] * 150}]}, **group), "skip=false")
-        self.assertEqual(skip({compare: [{"status": "diverged", "files": docs[0]}]}, **group), "skip=false")
         test, screens = ci_paths.shares(ci_paths.areas(None))
         self.assertEqual(self.run_mode("skip", {}, **pr),  # API error: every area, as on main.
                          ["skip=false", f"test_areas={test}", f"screens_areas={screens}", "planned=", "timer=true"])
@@ -280,7 +275,7 @@ extension XCUIApplication {
             self.assertEqual(ci_paths.shares(ci_paths.areas(self.changed(*paths)))[1], "none", paths)
 
     def test_a_round_reads_its_paths_and_the_plan_it_builds(self):
-        pr = {"EVENT": "pull_request", "PR_NUMBER": "7"}
+        pr = {"PR_NUMBER": "7"}
         # The review also reads a line with text after the number; this copy waits for a PR that runs iPhone jobs anyway.
         lines = "- Fixes #5\nPart of #6.\nclose #7 \nIt fixes #8\nresolved #9\n"
         self.assertEqual(ci_paths.CLOSES.findall(lines), review.LINKS.findall(lines))
@@ -334,54 +329,45 @@ extension XCUIApplication {
         # A test no set lists would never run.
         self.assertEqual(sorted(t for t in tests if not t.startswith("QATour/")), sorted(written))
 
-    def test_main_push_proof_accepts_a_skipped_group_only_without_trigger_changes_since_last_tested_main(self):
-        sha, tested = "c" * 40, "a" * 40
-        def jobs(conclusion):
-            return [{"jobs": [{"name": "ci-ios", "conclusion": conclusion}]}]
-        def runs(path):
-            if "event=merge_group&head_sha" in path:
-                return [{"workflow_runs": [{"id": 1, "head_sha": sha}]}]
-            return [{"workflow_runs": [{"id": 2, "head_sha": "d" * 40}, {"id": 3, "head_sha": tested}]}]
-        def responses(group, files):
-            return {"actions/workflows/ci.yml/runs": runs, "actions/runs/1/": jobs(group), "actions/runs/2/": jobs("failure"),
-                    "actions/runs/3/": jobs("success"), f"compare/{tested}...{sha}": [{"status": "ahead", "files": files}]}
-        env = {"HEAD_SHA": sha}
-        tested = lambda group, files: self.run_mode("proof", responses(group, files), **env)[0]  # noqa: E731
-        self.assertEqual(tested("success", []), "tested=true")
-        self.assertEqual(tested("skipped", [{"filename": "docs/a.md"}]), "tested=true")
-        self.assertEqual(tested("skipped", [{"filename": "App/a.swift"}]), "tested=false")
-        self.assertEqual(tested("failure", []), "tested=false")
+    GREEN = {"ci-ios-test": "success", "ci-ios-screens": "success", "ci-ios": "success"}
 
-    def test_merge_group_skips_mac_when_its_pr_head_passed_both_shards_and_no_trigger_changed_since(self):
-        # Owner drain 2026-12-19: 19 groups 12-18/19 cost ~12 Mac-min each; about half only repeated a passed suite.
-        base, head, group = "b" * 40, "a" * 40, "c" * 40
-        def responses(delta, shards, parents=(base, head)):
-            def runs(path):
-                if "event=pull_request&head_sha" in path:
-                    return [{"workflow_runs": [{"id": 4, "head_sha": head}]}]
-                if "event=merge_group&head_sha" in path:
-                    return [{"workflow_runs": [{"id": 1, "head_sha": group}]}]
-                return [{"workflow_runs": []}]
-            return {f"compare/{base}...{group}": [{"status": "ahead", "files": [{"filename": "App/a.swift"}]}],
-                    f"commits/{group}": [{"parents": [{"sha": p} for p in parents]}],
-                    f"compare/{head}...{group}": [{"status": "ahead", "files": [{"filename": f} for f in delta]}],
-                    "actions/workflows/ci.yml/runs": runs,
-                    "actions/runs/1/": [{"jobs": [{"name": "ci-ios", "conclusion": "skipped"}]}],
-                    "actions/runs/4/": [{"jobs": [{"name": n, "conclusion": c} for n, c in shards.items()]}]}
-        green = {"ci-ios-test": "success", "ci-ios-screens": "success", "ci-ios": "success"}
-        env = {"EVENT": "merge_group", "BASE_SHA": base, "HEAD_SHA": group}
-        skip = lambda *a, **k: self.run_mode("skip", responses(*a, **k), **env)[0]  # noqa: E731
-        self.assertEqual(skip(["docs/a.md", "scripts/factory/x.py"], green), "skip=true")
-        self.assertEqual(skip([], green), "skip=true")  # Tree equals the tested head.
-        self.assertEqual(skip(["App/b.swift"], green), "skip=false")  # main moved app code since.
-        # Owner 2026-12-20: merge groups compile only; the head's test shard compiled the tree (screens skip by design).
-        self.assertEqual(skip([], green | {"ci-ios-screens": "skipped"}), "skip=true")
-        self.assertEqual(skip([], green | {"ci-ios": "failure"}), "skip=false")
-        self.assertEqual(skip([], green | {"ci-ios-test": "failure"}), "skip=false")
-        self.assertEqual(skip([], green, parents=(base,)), "skip=false")
-        # Main push of that group: proof accepts it, so the skip does not move the Mac run to main.
-        self.assertEqual(self.run_mode("proof", responses([], green), HEAD_SHA=group)[0], "tested=true")
-        self.assertEqual(self.run_mode("proof", responses(["App/b.swift"], green), HEAD_SHA=group)[0], "tested=false")
+    def merged(self, *merges, base="b" * 40):
+        """Responses for a push of queue merges, oldest first: (sha, changed paths, the PR head's CI jobs or None)."""
+        found = {}
+        for n, (sha, paths, jobs) in enumerate(merges, 40):
+            head = sha[:20] + "9" * 20
+            found |= {f"commits/{sha}": [{"parents": [{"sha": base}, {"sha": head}]}],
+                      f"compare/{base}...{sha}": [{"status": "ahead", "files": [{"filename": f} for f in paths]}],
+                      f"actions/workflows/ci.yml/runs?event=pull_request&head_sha={head}": [
+                          {"workflow_runs": [] if jobs is None else [{"id": n, "head_sha": head}]}],
+                      f"actions/runs/{n}/jobs": [{"jobs": [{"name": k, "conclusion": v} for k, v in (jobs or {}).items()]}]}
+            base = sha
+        return found
+
+    def test_testflight_proof_needs_the_own_round_of_every_pr_the_push_merged(self):
+        # Owner 2026-12-26: merge groups start no Mac job, so the PR's round is the only one before TestFlight.
+        before, low, top, app, docs = "b" * 40, "c" * 40, "d" * 40, ["App/a.swift"], ["docs/a.md"]
+        def tested(*merges, **env):
+            responses = {k: v for k, v in self.merged(*merges).items() if k not in env.pop("drop", ())}
+            return self.run_mode("proof", responses, HEAD_SHA=merges[-1][0], **({"BEFORE_SHA": before} | env))[0]
+        for merges, passed in (([(low, app, self.GREEN)], True), ([(low, docs, None)], True),
+                               ([(low, app, self.GREEN | {"ci-ios-screens": "skipped"})], True),  # One Mac was enough.
+                               ([(low, app, None)], False),
+                               ([(low, app, self.GREEN | {"ci-ios-test": "cancelled", "ci-ios": "skipped"})], False),
+                               ([(low, app, self.GREEN | {"ci-ios-test": "failure", "ci-ios": "failure"})], False),
+                               ([(low, app, self.GREEN | {"ci-ios": "failure"})], False),  # The second Mac was red.
+                               ([(low, app, self.GREEN), (top, docs, None)], True),
+                               ([(low, app, None), (top, docs, None)], False),  # Hidden under a docs merge.
+                               ([(low, app, None), (top, app, self.GREEN)], False),
+                               ([(low, docs * ci_paths.COMPARE_CAP, self.GREEN)], True),  # Too many files to list: its round.
+                               ([(low, docs * ci_paths.COMPARE_CAP, None)], False)):
+            with self.subTest(merges=[(m[0][0], m[1][0], m[2]) for m in merges]):
+                self.assertEqual(tested(*merges), f"tested={'true' if passed else 'false'}")
+        for before_sha in ("0" * 40, "", "e" * 40):  # Unknown start: the rest of the push is unproven.
+            self.assertEqual(tested((low, app, self.GREEN), BEFORE_SHA=before_sha), "tested=false")
+        direct = self.merged((low, app, self.GREEN)) | {f"commits/{low}": [{"parents": [{"sha": before}]}]}
+        self.assertEqual(self.run_mode("proof", direct, HEAD_SHA=low, BEFORE_SHA=before)[0], "tested=false")  # No queue merge.
+        self.assertEqual(self.run_mode("proof", {}, HEAD_SHA=low, BEFORE_SHA=before)[0], "tested=false")  # API error.
 
     def test_main_push_uploads_only_when_it_changed_the_shipped_app_and_on_any_doubt(self):
         # Owner #79 comment 7904776029: docs and factory merges ship the same binary; never guess, upload when unsure.
@@ -417,18 +403,14 @@ extension XCUIApplication {
             return [{"jobs": [{"name": "testflight", "steps": [
                 {"name": "Archive, cloud-sign and upload to TestFlight", "conclusion": conclusion},
                 {"name": ci_flow.UPLOADED + sha, "conclusion": conclusion}]}]}]
-        def responses(group="success", records=None):
+        def responses(round=self.GREEN, records=None):
             records = records or {}
             found = {f"compare/{own}...main": [{"status": "ahead", "commits": [{"sha": s} for s in (app, side, docs, untested)]}],
                      "actions/workflows/ci.yml/runs?event=push&branch=main": [{"workflow_runs": [
                          push(13, untested), push(12, docs), push(11, app), push(10, own), push(9, old)]}]}
-            for sha, run, conclusion in ((untested, 23, "failure"), (docs, 22, "success"), (app, 21, group)):
-                found[f"actions/workflows/ci.yml/runs?event=merge_group&head_sha={sha}"] = [{"workflow_runs": [
-                    {"id": run, "head_sha": sha}]}]
-                found[f"actions/runs/{run}/jobs"] = [{"jobs": [{"name": "ci-ios", "conclusion": conclusion}]}]
             # Each push's base is the next older main push run's head: own → app, then app → docs (separate push).
-            found[f"compare/{own}...{app}"] = [{"status": "ahead", "files": [{"filename": "App/a.swift"}]}]
-            found[f"compare/{app}...{docs}"] = [{"status": "ahead", "files": [{"filename": "docs/a.md"}]}]
+            found |= self.merged((app, ["App/a.swift"], round), (docs, ["docs/a.md"], None), (untested, ["App/b.swift"], None),
+                                 base=own)
             for n in (13, 12, 11, 10, 9):
                 found[f"actions/runs/{n}/jobs"] = records.get(n, [{"jobs": [{"name": "proof", "steps": []}]}])
             return found
@@ -437,8 +419,8 @@ extension XCUIApplication {
         self.assertEqual(latest(records={9: uploaded(app)}), [f"sha={app}", "built=9"])  # Superseded: skip green.
         self.assertEqual(latest(records={9: uploaded(app, "failure")}), [f"sha={app}", "built="])
         self.assertEqual(latest(records={9: uploaded(own)}), [f"sha={app}", "built="])  # Older upload: newer app wins.
-        self.assertEqual(latest(group="failure"), [f"sha={own}", "built="])  # Nothing newer passed the gate.
-        self.assertEqual(latest(group="failure", records={12: uploaded(own)}), [f"sha={own}", "built=12"])
+        self.assertEqual(latest(round=None), [f"sha={own}", "built="])  # Nothing newer passed its round.
+        self.assertEqual(latest(round=None, records={12: uploaded(own)}), [f"sha={own}", "built=12"])
         self.assertEqual(self.run_mode("latest", {}, HEAD_SHA=own), [f"sha={own}", "built="])  # Doubt: upload own.
 
         # Coordinator 2026-12-23, push 94ff826d..93d1b414: an app merge (`mid`) under a docs merge in one push. Its
@@ -450,11 +432,7 @@ extension XCUIApplication {
                      f"compare/{bundled}...main": [{"status": "identical", "commits": []}],
                      "actions/workflows/ci.yml/runs?event=push&branch=main": [{"workflow_runs": [
                          push(15, bundled), *([push(10, own)] if previous else [])]}],
-                     f"actions/workflows/ci.yml/runs?event=merge_group&head_sha={bundled}": [{"workflow_runs": [
-                         {"id": 25, "head_sha": bundled}]}],
-                     "actions/runs/25/jobs": [{"jobs": [{"name": "ci-ios", "conclusion": "success"}]}],
-                     f"commits/{bundled}": [{"parents": [{"sha": mid}]}],
-                     f"compare/{mid}...{bundled}": [{"status": "ahead", "files": [{"filename": "docs/a.md"}]}],
+                     **self.merged((mid, ["scripts/testflight-upload.sh"], None), (bundled, ["docs/a.md"], None), base=own),
                      f"compare/{own}...{bundled}": [{"status": "ahead", "files": [
                          {"filename": "scripts/testflight-upload.sh"}, {"filename": "docs/a.md"}]}]}
             for n in (15, 10):
@@ -464,7 +442,7 @@ extension XCUIApplication {
         self.assertEqual(self.run_mode("latest", bundle({10: uploaded(bundled)}), HEAD_SHA=bundled),
                          [f"sha={bundled}", "built=10"])  # The bundled push's own job: superseded, no duplicate.
         self.assertEqual(self.run_mode("latest", bundle(previous=False), HEAD_SHA=own),
-                         [f"sha={bundled}", "built="])  # No older run to bound the push: doubt counts as APP.
+                         [f"sha={own}", "built="])  # No older run to bound the push: nothing proves all of it.
 
 
 class DebounceTests(unittest.TestCase):
@@ -507,46 +485,20 @@ class DebounceTests(unittest.TestCase):
         job = load_workflow(WORKFLOWS / "ci.yml")["jobs"]["paths"]
         step = job["steps"][-1]
         self.assertEqual(step["run"], "python3 -I scripts/ci_flow.py debounce")
-        self.assertEqual(step["if"], "github.event_name == 'pull_request' && steps.paths.outputs.skip != 'true'")
+        self.assertEqual((job["if"], step["if"]), ("github.event_name == 'pull_request'", "steps.paths.outputs.skip != 'true'"))
         self.assertEqual(step["id"], "debounce")
         self.assertGreater(job["timeout-minutes"] * 60, ci_flow.QUIET + ci_flow.SESSION_CAP + ci_flow.CORE_CAP
-                           + ci_flow.HOLD_CAP + ci_flow.MERGE_FIRST_CAP + 60)
+                           + ci_flow.HOLD_CAP + 60)
 
-    def test_pr_shards_let_a_queued_merge_group_take_the_next_mac(self):
-        # Coordinator 2026-12-21 (Mac queue): merge groups waited p90 16 min while PR shards held 4.4 of 5 Macs.
-        def get(jobs):
-            def page(path):
-                if "runs?status=in_progress" in path:
-                    return {"workflow_runs": [{"id": 8, "event": "pull_request"}, {"id": 9, "event": "merge_group"}]}
-                if "runs?status=queued" in path:
-                    return {"workflow_runs": []}
-                return {"jobs": jobs[path.split("/")[2]]}
-            return page
-        queued = {"8": [{"name": "ci-ios-test", "status": "queued"}],
-                  "9": [{"name": "ci-ios-test", "status": "queued"}, {"name": "paths", "status": "completed"}]}
-        self.assertTrue(ci_flow.mac_waiting(get(queued), ("merge_group",)))
-        started = queued | {"9": [{"name": "ci-ios-test", "status": "in_progress"}]}
-        self.assertFalse(ci_flow.mac_waiting(get(started), ("merge_group",)))  # A PR shard queued doesn't count.
-        self.assertTrue(ci_flow.mac_waiting(get(started), ("pull_request", "merge_group")))
-        other = {"8": [{"name": "testflight", "status": "queued"}], "9": []}
-        self.assertFalse(ci_flow.mac_waiting(get(other), ("pull_request", "merge_group")))
-        def run(states):
-            clock, sleeps, states, state = [0.0], [], iter(states), ["started"]
-            def sleep(seconds):
-                sleeps.append(seconds)
-                clock[0] += seconds
-            def gh(path):
-                if "runs?status=queued" in path:  # Each poll starts here.
-                    state[0] = next(states, "started")
-                if isinstance(state[0], Exception):
-                    raise state[0]
-                return [get(queued if state[0] == "queued" else started)(path)]
-            with patch.object(ci_paths, "gh", gh):
-                ci_flow.merge_first(sleep, lambda: clock[0])
-            return sleeps
-        self.assertEqual(run(["queued", "queued", "started"]), [ci_flow.POLL, ci_flow.POLL])
-        self.assertEqual(sum(run(["queued"] * 10_000)), ci_flow.MERGE_FIRST_CAP)  # Never past the cap.
-        self.assertEqual(run([ValueError("api")]), [])  # Doubt: start the shards.
+    def test_only_a_queued_pr_shard_holds_the_full_suite(self):
+        def waiting(jobs, event="pull_request"):
+            return ci_flow.mac_waiting(lambda path: {"workflow_runs": [{"id": 8, "event": event}] if "=in_progress" in path else []}
+                                       if "runs?" in path else {"jobs": jobs})
+        shard = {"name": "ci-ios-test", "status": "queued"}
+        self.assertTrue(waiting([shard]))
+        self.assertFalse(waiting([shard], "workflow_dispatch"))
+        self.assertFalse(waiting([shard | {"status": "in_progress"}]))
+        self.assertFalse(waiting([shard | {"name": "testflight"}]))
 
     def test_must_fix_head_holds_the_shards_for_its_fix_push(self):
         # Owner 2026-12-18: on most PRs the critic's must-fix push cost a full Mac round; now it is the first one.

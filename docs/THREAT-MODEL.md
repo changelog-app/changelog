@@ -40,8 +40,15 @@ proof of enforcement.
   [field list](sync-design.md#94-widget-content).
 - Quick log shows running timers and accepts taps in locked StandBy after first unlock
   ([choice A](https://github.com/changelog-app/changelog/issues/435#issuecomment-7875951609)).
-  Anyone holding the phone can log diapers or change a visible timer.
-  Bottle requires app entry. The app rejects stale log actions outside real mode.
+  Anyone holding the phone can log diapers, change a visible timer or repeat a bottle
+  without authentication ([#664 choice A](https://github.com/changelog-app/changelog/issues/664#issuecomment-8018608849)).
+  A mistaken tap can add a real entry. Correct it in Timeline.
+  Only the app reads the last usable bottle's amount and milk type from the journal.
+  Without one, Bottle opens the sheet. The app rejects stale log actions outside real mode.
+  `confirmation.json` reveals only recent Bottle, Wet and Dirty tap counts and expiry.
+  It shares the snapshot's protection and backup exclusion. Neither file includes milk type.
+  Delete confirmations on expiry, foreground, erase or any other publication.
+  Never show or speak them under redaction, on the Lock Screen or in StandBy.
 - Timeline deletion hides an entry from app reads. Original values remain
   recoverable from the local journal and device backups. The confirmation
   dialog discloses retention. Purging deleted values is a follow-up
@@ -322,8 +329,8 @@ model family, or held (owner 2026-12-24). Rules and path
 lists come from main; the PR's own copy is diff data.
 
 [Owner's queue decision](https://github.com/changelog-app/changelog/issues/143):
-`ci-core` and `ci-ios` required, no bypass; GitHub tests merge groups
-against `main`. Verify effective ruleset and bypass settings separately.
+`ci-core` and `ci-ios` required, no bypass; merge groups run the Linux checks
+against `main`, the iOS round is the PR's own (owner 2026-12-26). Verify effective ruleset and bypass settings separately.
 Controller checks live PR state and required CI before requesting admission.
 Copilot PRs also need a finished session on the live head and no hold label.
 Runner stop between `gh pr merge --auto` and queue check can leave a

@@ -1,9 +1,21 @@
 Changelog: native iPhone app, dependency-free domain core.
 Quick log, Timeline, Growth, imports and Siri use one app-private journal. Widgets read a separate
 [local care summary](decisions/0002-storage.md#widget-snapshot); they cannot read the journal.
-Quick log sends explicit starts, stops and diapers to the app process. The app checks
+Quick log sends explicit starts, stops, diapers and bottle repeats to the app process. The app checks
 real mode, resolves open sessions by kind and uses the same verified commit as Siri.
-Publication reloads widgets. Bottle requests the Today sheet.
+Under [#664 choice A](https://github.com/changelog-app/changelog/issues/664#issuecomment-8018608849),
+`LogLastBottleIntent` repeats a bottle even in locked StandBy after first unlock.
+One journal-actor turn selects the newest visible bottle with a positive amount and
+calls `CareLog.commitVerified` with its exact amount and milk type, preserving nil.
+Keep author attribution and `finishSave` for shared logs. Without a match,
+return `OpenBottleSheetIntent` to open the Today sheet.
+
+After a verified Bottle, Wet or Dirty widget save, one publication queue block writes
+the snapshot, updates `confirmation.json` and reloads once. Any other publication
+clears the counts, even for identical content. An unchanged sync merge skips publication.
+Clear on foreground and erase. At process start, clear only expired counts.
+End “Logged” at the first minute entry at least 60 seconds after the last tap.
+On reload, recheck expiry under file coordination before deleting to preserve newer taps.
 In Release, caregiver sync ([ADR 0017](decisions/0017-two-caregiver-sync-supabase.md), [design](sync-design.md)) connects this phone's journal to Supabase once someone creates or joins a log on it. The debug demo uses an in-memory transport.
 CodeQL default setup covers actions, python and ruby. Swift: CI job `build`
 nightly on main tip (owner 2026-12-18 Mac budget; `macos-26` + Xcode 26.6: CodeQL can't trace Xcode 27 or analyze Swift 6.4,
@@ -292,18 +304,24 @@ and `widget-quick-log-{small,medium}-redacted-{light,dark}.png` for hidden Home 
 It also checks the redacted Quick log keeps the chosen idle keys in order whatever runs, a chosen timer key keeps its own
 timer's intent (an omitted timer stops in the app; owner decision on #626) and timer keys speak only their kind.
 `testLockWidgetFaces` also checks Large keeps its totals strip at the xxLarge cap.
-Quick log uses one `AppIntentConfiguration`, with four slots on small and five on medium.
+Quick log uses one `AppIntentConfiguration`, with four optional positions on small and five numbered slots on medium.
+Unset positions fall back to the saved `first` through `fourth` choices, including Off.
 Keep the existing widget kind. WidgetKit stores slots per widget. Core resolves them against
 the current Today settings and keeps running timers reachable, except while iOS hides details (above).
 The snapshot format is unchanged.
 Quick log adds 20 fixed-clock captures:
 `widget-quick-log-{small,medium}-{idle,running,both,two,four}-{light,dark}.png`.
 SpringBoard evidence pairs both native editors in `widget-quick-log-edit-{light,dark}.png`
-and both configured widget sizes in `widget-quick-log-board-{light,dark}.png`.
+and seven synthetic panels in `widget-quick-log-board-{light,dark}.png`.
+Check both configured sizes in `widget-quick-log-installed-{light,dark}.png`.
+Reopen each editor after switching appearance. Check Button 5 is readable.
 On device, check VoiceOver and that an installed widget survives upgrade.
 On device, start both timers. Stop each separately. Check both widgets refresh.
-Try Bottle from a cold launch and from Timeline. Cancel and check no entry appeared.
-Verify locked StandBy logging after first unlock and redaction of elapsed time.
+With no usable bottle, try Bottle from a cold launch and from Timeline.
+Cancel and check no entry or confirmation appeared. Save a bottle, then tap Bottle twice.
+Check “Logged”, then “Logged 2” and both repeats in Timeline.
+Check locked StandBy logging after first unlock and redaction of elapsed time.
+Check no visible or spoken confirmation under redaction, on the Lock Screen or in StandBy.
 In practice, verify buttons open Changelog without adding real entries.
 Check Tinted and Clear on device: the simulator test switches light and dark only.
 Leave Changelog on Timeline, go Home, then tap the installed widget.
@@ -671,19 +689,21 @@ waits for a later success, repair re-posts the owner's last `@copilot` request o
 waiting once ci-core is red; other end events stay held; coordinator 2026-12-18, #409), no hold label, author allowlisted,
 Copilot-managed or ready Dependabot. Native merge queue
 ([#143](https://github.com/changelog-app/changelog/issues/143)) tests the
-merge-group SHA against `main`; PR branches need no update. Holds cancel
+merge-group SHA against `main`, Linux checks only; PR branches need no update. Merge groups start no Mac job (owner 2026-12-26:
+115 iPhone compiles there since 12-20, 68 passed, 47 lost their Mac, none found a failure; app PRs queued 43 min on average, 10
+without it); `ci-ios` reports skipped there. The PR's own iOS round is the only one before `main`: every PR needs it passed on
+its head (`ci-ios-test` + gate of a `pull_request` run) or no `TRIGGERS` path changed (`admission.round_done`); a skipped `ci-ios`
+or a run by hand is no proof. Holds cancel
 auto-merge or dequeue: `factory:halt`, `factory:parked`, `needs:decision`,
 `factory:major-pending`, `factory:rejected`, `factory:blocked`, `blocked`,
 `factory:stalled`. GitHub's closing references must equal the PR body's
 `Fixes #N` lines (keyword first; text after the number is fine, #749), else hold `closing_mismatch` (coordinator 2026-12-16: #323's
 prose "blockers close: #292" closed #292); factory-only PR closes nothing.
-Failed queue check → PR note; head stays out. Merge group removed
-only because required jobs never got a runner (cancelled, no runner, no
-steps; #209, #249) → re-enqueue every 5 min until it gets one (PR marker; no limit, coordinator 2026-12-25); repair never nudges Copilot for it. Removed for
+Failed queue check → PR note; head stays out. Merge group removed for
 `checks_timed_out` (owner 2026-12-18, #385: a Mac wait outran the queue's 60-min check timeout; group went green
 after, PR sat 4 h, went DIRTY) → re-enqueue once per head (PR marker); again → hold
 `queue_timed_out`. Removed for `failed_checks` whose merge-group CI run failed only outside its tests
-(`guardrail_report.infra`: setup or upload step, lost runner, simulator host; #472) → re-enqueue once per head (PR
+(`guardrail_report.infra`: setup or upload step, lost runner; or no runner at all; #472) → re-enqueue once per head (PR
 marker `factory-requeue-infra`); a test failure or infra again → `queue_failed`. Repair's queue check waits 10 min after
 a removal (and on that marker) so admission judges it first. Dequeue without a
 merge group (e.g. merge conflict) → readmit only after a newer push. `Blocked:` handling:
@@ -873,12 +893,12 @@ Recovery bar 25 h (ADR 0013).
 
 ### Builds
 
-`CI` runs `ci-core` and `ci-ios` on PRs, merge groups and `main` pushes;
+`CI` runs `ci-core` on PRs, merge groups and `main` pushes, `ci-ios` on PRs;
 completion wakes controller. Required `ci-ios` (ubuntu) passes only when macOS
 shards did (coordinator 2026-12-16: PR wall time ≤ 30 min, full coverage; one
 job took 32–38 min, #313 hit 50). PRs split touched areas across both shards in light and dark.
-`ci-ios-test` builds and runs unit tests; merge groups compile only.
-`ci-ios-screens` adds Lock Screen faces and widgets for widget paths; never runs for merge groups. With the faces: the QA
+`ci-ios-test` builds and runs unit tests.
+`ci-ios-screens` adds Lock Screen faces and widgets for widget paths. With the faces: the QA
 tour's two `widget-redacted-*` steps, light, red on failure (2026-12-25: nothing on a PR checked what hidden widgets
 speak, #631 nearly shipped a leak); dark ones stay in the tour.
 Full suite: test runs every light area including AX5. Both shards split dark areas by PR share.
@@ -904,7 +924,7 @@ Red PR shard uploads XCTest failure screenshots, UI hierarchy text and the app's
 this app), builds, then boots and tests while migration finishes. Migration beside the build slows the build: a
 `bootstatus` wait took it 1.2 → 5.9 min (run 49777291030); booting during it (step 2) 2.6 → 11.6 min, first test
 9.3 → 16.7 min (run 50590962621), so step 2 was reverted. Owner 2026-12-15:
-factory/docs-only PRs skip ci-ios: job `paths` (PRs, merge groups) skips it
+factory/docs-only PRs skip ci-ios: job `paths` skips it
 when no changed path is in `TRIGGERS` (`scripts/ci_paths.py`: app, widget,
 shared, tests, Core, `project.yml`, `Package.resolved`, `ci.yml`,
 scripts ci-ios runs; pinned by test); any doubt runs it. Waits, holds and the TestFlight pick live in
@@ -922,9 +942,7 @@ no wait at all, not even for a later request or must-fix: no fix push can follow
 #631 bc3d5a87 waited 75 min, coordinator 2026-12-23); a round posted for this head waits as above. Sensitive PR: a round
 per must-fix, so the wait follows this head's own review: first, or second before the tests (see `before_tests` above; same
 limits, but its 10 min start with the wait, right after ci-core). Never for a later review, approved mockups, once the last
-review was asked, or for Copilot's finished reply without a push (`ci_flow.critic`, `waited`). Critic failed, timed out or never asked → start. Same checks on the final head and merge group.
-Then merge first (coordinator 2026-12-21, Mac queue; 24 h to 17Z: merge-group shard wait p90 16 min, PR shards held
-4.4 of 5 Macs meanwhile): while a merge group's iOS shard is queued, PR shards wait ≤15 min more (`MERGE_FIRST_CAP`).
+review was asked, or for Copilot's finished reply without a push (`ci_flow.critic`, `waited`). Critic failed, timed out or never asked → start. Same checks on the final head.
 `supabase/`-only PRs skip ci-ios (not in TRIGGERS); `Packages/` runs it.
 Owner test-time plan A (coordinator 2026-12-19, owner-authorized rigor change; UI tests 73 of ~94 Mac-min per round,
 run 50553359416; 24 h: PR screens 1,497 Mac-min, half not green): PR rounds always run unit and app tests; light +
@@ -942,14 +960,12 @@ Increase Contrast: PR widget warm-up only (owner,
 [#79 comment 7904776029](https://github.com/changelog-app/changelog/issues/79#issuecomment-7904776029): ~7 Mac-min a
 full run, no catch in 3 runs). Widgets need a warm simulator (first on a fresh one: 3/3 red on #491, stale
 medium timeline or missed banner; after ~30 min of other UI tests ~1/96): on PRs they follow screens' area share, or
-dark AX5, screens' dark areas and contrast when that share is empty. Owner 2026-12-20 (rigor change; 100 merge groups since 12-16: 7 red,
-2 real `ci-ios-test` failures, 0 in 48 h): merge groups compile only (`ci-ios-test` = unsigned `build-for-testing` of
-app, widgets and every test target for a generic simulator, no boot, no tests; #470's tested-head skip skips it too).
+dark AX5, screens' dark areas and contrast when that share is empty. Merge groups: none of it (see the queue above).
 Main pushes run `ci-core` + `testflight` only. Full suite (every area, AX5, widgets) = ci.yml dispatch
 `suite: full` (title "CI full suite") from the controller's autonomy wake (`autonomy.dispatch_full`, sweep or main CI
 wake; Actions cron is unreliable): ≥2 h after the last full run (≥12 h while `.github/factory/drain.json` exists: owner
 B, [#79 comment 7925401172](https://github.com/changelog-app/changelog/issues/79#issuecomment-7925401172), was 6 h), only when main changed TRIGGERS since it, never while
-one runs; per-shard concurrency keeps one. A due run waits while a PR or merge-group shard waits for a Mac, at most
+one runs; per-shard concurrency keeps one. A due run waits while a PR shard waits for a Mac, at most
 6 h past its gap (`FULL_YIELD`; so ≤18 h in drain; it held 0.6–0.7 of 5 Macs while PR shards queued). Red full run → fix idea naming
 the commits since the last green run;
 `testflight` never waits for it.
@@ -982,18 +998,15 @@ excluded, warm-simulator rule; ≤15; doubt → none). Each shard runs the ones 
 (`QuickLogFirst.xcresult`, same retry and stop rule) right after the unit tests (test) or the faces (screens), then
 the rest; extract merges that pass's pages into the QuickLog pass and still demands every page. All touched → one
 call as before. Dark tests keep their place.
-Owner drain 2026-12-19: a merge group also skips ci-ios when its PR head (second parent) passed its iOS round
-(`ci-ios-test` + gate) and nothing in `TRIGGERS` changed from that head to the group commit (`ci_paths.tested_head`;
-that head's test shard compiled the same tree). Main-push `proof` accepts the same. 12-18/19: ~12 Mac-min per group,
-about half qualified.
 Owner 2026-12-18 (10 of 14 merge-main conflict
 pushes hit `tests/test_ci_ios.py` or `ci-ios.sh`, 2 `qa-tour-steps.json`; each a Mac round): a PR capture set is one
 file `scripts/screenshot-sets/<set>.json` (`area`, mode → exact names; extract merges, rejects unknown modes, bad names,
 names in two sets and a new area without light and dark names; fixtures read the same files); QA tour expected steps live in `QATour/steps/<first word of the
 step id>.json`. Adding a set or steps edits no shared list.
 TestFlight proof
-(coordinator 2026-12-15): job `proof` finds a merge-group CI run on the same SHA whose `ci-ios` passed (or skipped,
-with no `TRIGGERS` change since the newest main ancestor whose `ci-ios` passed). `testflight` uploads only with it (one
+(coordinator 2026-12-15; owner 2026-12-26): job `proof` walks the push's queue merges (first parents back to
+`github.event.before`): each PR head passed its own iOS round (`ci_flow.round_passed`) or changed no `TRIGGERS` path. An
+untested PR under a tested one, a commit that is no queue merge, or doubt → no proof. `testflight` uploads only with it (one
 at a time, newest pending wins), beside the main full suite (coordinator 2026-12-19: a dark or AX5 glitch may reach
 one build). No proof (1 of 60 main pushes) → no upload; next proven push uploads. Gate `ci-ios` skips main.
 `proof` also prints `app` (owner, [#79 comment 7904776029](https://github.com/changelog-app/changelog/issues/79#issuecomment-7904776029)):
@@ -1004,13 +1017,15 @@ Missing or zero `before`, a non-ahead compare, ≥300 files, an API error or no 
 change uploads with the next app merge.
 Latest wins (owner 2026-12-22: "by the time we get [a Mac], we should just upload the latest change"): the job that gets
 a Mac runs `ci_flow.py latest` first. Newest main push run ahead of its SHA with `proof` tested + an APP change over
-its whole push (from the next older main push run's head, as its own job's `BEFORE_SHA`; none → counts as APP; one
+its whole push (from the next older main push run's head, as its own job's `BEFORE_SHA`; none → no proof; one
 push can bundle an app merge under a docs merge) → checkout and build that commit (invariant: only the pinned `target` step may name the ref). A
 successful upload ends with step `TestFlight uploaded <sha>`; a later job whose pick already has one exits green in
 `testflight-upload.sh` after the settings check ("Superseded by TestFlight build N"). Non-app pushes never become
 the pick. API error or empty pick → this run's SHA, upload. Build number = this run's number; uploads stay serialized
 in run order.
-Red `main` CI (owner test-time plan A, coordinator 2026-12-19): newest verdict per `ci-core` (push),
+Red `main` CI (owner test-time plan A, coordinator 2026-12-19): newest verdict per `ci-core` (push), `testflight` (push; red
+only when the app didn't build, by its log (`autonomy.unbuilt`): the first build of two merged PRs together, owner 2026-12-26; signing, export,
+upload or a lost Mac don't count),
 `ci-ios-test`/`ci-ios-screens` (full-suite dispatch) and nightly CodeQL `build` (coordinator 2026-12-21: red 2 nights
 unseen; red only on a compile step, since findings open their own ideas; idea titled "CodeQL build (Xcode 26.6)", Xcode
 26.6 compat only); superseded never-started jobs and CI infra (`guardrail_report.infra`) don't count. Controller `autonomy` (main CI wake or sweep) opens one App `factory:unblocker` fix idea naming the commits

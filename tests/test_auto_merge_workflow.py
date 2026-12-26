@@ -267,7 +267,7 @@ class AdmissionTests(unittest.TestCase):
                 patch.object(a, "delivery_gate", DELIVERY_GATE), \
                 patch.object(a, "gh", fake_gh), patch.object(a, "api", fake_api), patch.object(a.review, "request", request), \
                 patch.object(a, "device_issues", return_value=set(devices)), patch.object(a, "green", return_value=ci != "pending"), \
-                patch.object(a, "check_runs", lambda _: [{"name": "ci-core", "completed_at": ci}] if ci and ci != "pending" else []), \
+                patch.object(a, "check_runs", lambda _: [{"name": "ci-core", "app": {"id": 15368}, "conclusion": "success", "completed_at": ci}] if ci and ci != "pending" else []), \
                 patch.object(a, "link_screenshots"), patch.object(a, "local_idea", return_value=not managed):
             for _ in range(sweeps):
                 self.q["mergeQueueEntry"] = None
@@ -510,13 +510,18 @@ class AdmissionTests(unittest.TestCase):
         setup = {"id": 2, "name": "ci-ios-test", "conclusion": "failure", "runner_name": "r",
                  "steps": [{"name": "Require Xcode 27.2", "conclusion": "failure"}]}
         tests = setup | {"steps": [{"name": "Build and test simulator", "conclusion": "failure"}]}
+        lost = {"id": 2, "name": "ci-core", "conclusion": "cancelled", "runner_name": "", "steps": []}
         posted = []
         def write(path, method, body):
             posted.append(body["body"])
             self.comments.append({"user": {"id": 41898282}, "body": body["body"], "created_at": "2026-01-01T10:01:00Z"})
         held = f"queue_failed:{self.head}"
-        with patch.object(a, "issue_write", write), \
-                patch.object(a, "requeue_starved", return_value=False):
+        with patch.object(a, "issue_write", write):
+            self.group_jobs = {"jobs": [lost | {"runner_name": "r", "steps": [{}]}], "notes": []}
+            self.assertEqual(a.reconcile(7), held)  # It ran and was cancelled.
+            self.group_jobs = {"jobs": [lost], "notes": []}  # Never got a runner: says nothing about the code either.
+            self.assertIsNone(a.reconcile(7))
+            self.comments.clear(), posted.clear(), self.writes.clear(), self.q.update(mergeQueueEntry=None)
             self.group_jobs = {"jobs": [tests], "notes": []}
             self.assertEqual(a.reconcile(7), held)  # A test failure holds (Copilot's to fix).
             self.group_jobs = {"jobs": [setup], "notes": []}
@@ -558,78 +563,6 @@ class AdmissionTests(unittest.TestCase):
         self.assertEqual((len(posted), len(logged), self.writes), (1, 0, ["enqueue", "enqueue"]))
         self.assertEqual(a.public_reason({"head": {"sha": self.head}, "base": {"sha": self.base}}, f"queue_timed_out:{self.head}"),
                          f"queue_timed_out:{self.head}")
-
-    def test_starved_merge_group_requeues_every_5_min_without_a_limit(self):
-        # #209, #249, #252: merge-group ci-ios "not acquired by Runner" → cancelled → failed_checks removal.
-        group = "c" * 40
-        clock = [a.datetime(2026, 1, 1, 10, 1, tzinfo=a.timezone.utc)]
-        def removed(at):
-            self.q["timelineItems"]["nodes"] = [{
-                "__typename": "RemovedFromMergeQueueEvent", "reason": "FAILED_CHECKS", "createdAt": at,
-                "actor": {"login": "github-merge-queue"},
-                "beforeCommit": {"oid": group, "parents": {"totalCount": 2, "nodes": [{"oid": self.base}, {"oid": self.head}]}}}]
-        def run(name, conclusion):
-            return {"id": len(name) + len(conclusion), "name": name, "status": "completed", "conclusion": conclusion,
-                    "app": {"id": 15368}}
-        jobs = {}
-        def api(path, issue=False, **kwargs):
-            if path.startswith("actions/jobs/"):
-                self.assertTrue(issue)
-                return jobs[int(path.rsplit("/", 1)[1])]
-            return self.api(path, **kwargs)
-        rules = [{"context": "ci-core"}, {"context": "ci-ios"}]
-        posted, logged = [], []
-        self.enterContext(patch.object(a, "api", api))
-        self.enterContext(patch.object(a, "utcnow", lambda: clock[0]))
-        self.enterContext(patch.object(a, "queue_rules", lambda: rules))
-        self.enterContext(patch.object(a, "required", lambda _: [{"state": "SUCCESS", "name": c["context"]} for c in rules]))
-        def write(path, method, body):
-            # #251: a bare `issues/N/comments` path hit api.github.com/issues → 404 → merge_error every wake.
-            if path == f"repos/{a.repo}/issues/147/comments":
-                return logged.append(body["body"])
-            self.assertEqual(path, f"repos/{a.repo}/issues/7/comments")
-            posted.append(body["body"])
-            self.comments.append({"user": {"id": 41898282}, "body": body["body"],
-                                  "created_at": clock[0].strftime("%Y-%m-%dT%H:%M:%SZ")})
-        self.enterContext(patch.object(a, "issue_write", write))
-        # Coordinator 2026-12-16: the required ci-ios gate fails when a shard starves; the shard is the evidence.
-        starved, gate = run("ci-ios-test", "cancelled"), run("ci-ios", "failure")
-        jobs[starved["id"]] = {"id": starved["id"], "conclusion": "cancelled", "runner_name": "", "steps": []}
-        for runs in ([run("ci-core", "success"), gate], [run("ci-core", "success"), run("ci-ios", "timed_out")],
-                     [run("ci-core", "success")], [run("ci-core", "success"), run("ci-ios", "success")],
-                     [run("ci-core", "success"), gate, run("ci-ios-test", "failure")],
-                     [run("ci-core", "success"), gate, run("ci-ios-screens", "timed_out"), starved],
-                     [run("ci-core", "success"), gate, starved | {"app": {"id": 99}}]):
-            with self.subTest(runs=runs), patch.object(a, "check_runs", return_value=runs):
-                removed("2026-01-01T10:00:00Z")
-                self.assertEqual(a.reconcile(7), f"queue_failed:{self.head}")
-        with patch.object(a, "check_runs", return_value=[run("ci-core", "success"), gate, starved]) as reads:
-            jobs[starved["id"]] |= {"runner_name": "GitHub Actions 1", "steps": [{}]}  # Ran, then cancelled.
-            self.assertEqual(a.reconcile(7), f"queue_failed:{self.head}")
-            jobs[starved["id"]] |= {"runner_name": "", "steps": []}
-            self.assertIsNone(a.reconcile(7))
-            self.assertEqual(reads.call_args.args, (group,))
-            self.assertEqual(self.writes, ["enqueue"])
-            self.q["mergeQueueEntry"] = None  # Same removal seen again (lost enqueue): same retry, no new note.
-            self.assertIsNone(a.reconcile(7))
-            self.assertEqual(len(posted), 1)
-            self.assertIn(f"<!-- factory-requeue:v1:{self.head}:2026-01-01T10:00:00Z -->", posted[0])
-            self.assertIn("(re-queue 1)", posted[0])
-            self.assertEqual(logged, [])  # PR notes only (#147 retired 2026-12-22).
-            # Every 5 min, no limit on tries or time (coordinator 2026-12-25; was 6 h after the first re-queue, 10:01).
-            for at, now, expected in (("2026-01-01T10:02:00Z", (10, 4), f"queue_starved:{self.head}"),
-                                      ("2026-01-01T10:02:00Z", (10, 7), None),
-                                      ("2026-01-01T10:20:00Z", (10, 21), None),
-                                      ("2026-01-01T12:00:00Z", (12, 30), None),
-                                      ("2026-01-01T16:00:00Z", (16, 2), None),
-                                      ("2026-01-01T23:00:00Z", (23, 2), None)):
-                self.q["mergeQueueEntry"] = None
-                clock[0] = clock[0].replace(hour=now[0], minute=now[1])
-                removed(at)
-                self.assertEqual(a.reconcile(7), expected, at)
-            self.assertEqual([f"(re-queue {i})" in body for i, body in enumerate(posted, 1)], [True] * 6)
-            self.assertEqual(logged, [])
-            self.assertEqual(a.public_reason(dict(self.p), f"queue_starved:{self.head}"), f"queue_starved:{self.head}")
 
     def test_build_critic_requests_once_holds_must_fix_and_fails_open(self):
         # Reviews from before receipts, paired by head and time: `write` leaves the receipt boundary out.
@@ -1277,13 +1210,12 @@ class AdmissionTests(unittest.TestCase):
             self.assertEqual(a.public_reason(self.p, reason), "stale_revision")
 
     def test_admits_on_required_checks_without_any_factory_check_run(self):
-        for runs in ([], [{"name": "factory/privacy", "conclusion": "failure"}]):
-            with self.subTest(runs=runs), patch.object(a, "check_runs", return_value=runs) as reads:
+        for runs in ([], [{"name": "factory/privacy", "app": {"id": 15368}, "conclusion": "failure"}]):
+            with self.subTest(runs=runs), patch.object(a, "check_runs", return_value=runs):
                 self.q["mergeQueueEntry"] = None
                 self.writes.clear()
                 self.assertIsNone(a.reconcile(7))
                 self.assertEqual(self.writes, ["enqueue"])
-                reads.assert_not_called()
 
     def test_managed_head_without_push_record_waits_without_error(self):
         self.p.update(draft=True, assignees=[{"id": 198982749}])
@@ -1359,6 +1291,51 @@ class AdmissionTests(unittest.TestCase):
                 self.writes.clear()
                 self.assertEqual(a.reconcile(7), expected)
                 self.assertEqual(self.writes, ["enqueue"] if expected is None else [])
+
+    def test_no_pr_enters_the_queue_without_its_own_ios_round(self):
+        # Owner 2026-12-26: merge groups start no Mac job, so what this lets through reaches `main` as it is.
+        rules = [{"context": "ci-core", "integration_id": 15368}, {"context": "ci-ios", "integration_id": 15368}]
+        def run(name, conclusion, app=15368):
+            return {"id": len(name), "name": name, "status": "completed" if conclusion else "in_progress",
+                    "conclusion": conclusion, "app": {"id": app}}
+        app, docs = [{"filename": "App/TodayView.swift"}], [{"filename": "docs/a.md"}]
+        moved = [{"filename": "docs/a.md", "previous_filename": "App/TodayView.swift"}]
+        copilot = {"user": dict(id=198982749, type="Bot", login="Copilot")}
+        dependabot = {"user": dict(id=49699333, type="Bot", login="dependabot[bot]")}
+        self.enterContext(patch.object(a, "queue_rules", lambda: rules))
+        self.enterContext(patch.object(a, "finished", return_value=True))
+        self.enterContext(patch.object(a, "authorized", return_value=True))
+        self.enterContext(patch.object(a, "link_screenshots"))
+        for author, idea in ((copilot, False), ({}, True), ({}, False), (dependabot, False)):  # {}: a local session.
+            for gate, shard, files, enters in (
+                    ("success", "success", app, True), ("skipped", None, docs, True),
+                    ("skipped", None, app, False), ("skipped", "cancelled", app, False),  # Skipped is no proof by itself.
+                    ("skipped", None, moved, False), ("skipped", None, docs * 3000, False),
+                    ("cancelled", "cancelled", app, False), ("failure", "failure", app, False), (None, None, app, False),
+                    ("missing", None, app, False), ("success", None, app, False), ("success", "failure", app, False),
+                    ("core runs", "success", app, False), ("by hand", "success", app, False)):
+                own = [] if gate == "by hand" else [{"id": 5, "head_sha": self.head}]  # The PR's own CI runs on this head.
+                core, gate = None if gate == "core runs" else "success", "success" if gate in ("core runs", "by hand") else gate
+                runs = [run("ci-core", core), *([] if gate == "missing" else [run("ci-ios", gate)]),
+                        *([run("ci-ios-test", shard)] if shard else []), run("ci-ios-test", "success", app=99)]
+                def api(path, issue=False, **kwargs):
+                    if path.startswith("actions/"):
+                        self.assertTrue(issue)  # The App token can't read Actions.
+                        self.assertIn(f"event=pull_request&head_sha={self.head}" if "runs?" in path else "runs/5/jobs?", path)
+                        return {"workflow_runs": own} if "runs?" in path else {"jobs": [c for c in runs if c["app"]["id"] == 15368]}
+                    return self.api(path, **kwargs)
+                states = [{"name": c["name"], "state": (c["conclusion"] or "in_progress").upper()} for c in runs
+                          if c["name"] in ("ci-core", "ci-ios")]
+                self.p, self.files = self.p | {"user": dict(id=1, type="User", login="maintainer")} | author, files
+                self.q["mergeQueueEntry"] = None
+                self.writes.clear()
+                with self.subTest(author=author, idea=idea, gate=gate, shard=shard, files=files[0], own=len(own)), \
+                        patch.object(a, "api", api), \
+                        patch.object(a, "required", return_value=states), patch.object(a, "check_runs", return_value=runs), \
+                        patch.object(a, "local_idea", return_value=idea):
+                    reason = a.reconcile(7)
+                    self.assertEqual(self.writes, ["enqueue"] if enters else [])
+                    self.assertEqual(reason is None, enters)
 
     def test_green_reads_the_newest_run_per_check_across_reopened_suites(self):
         # #553 1e94dfb 2026-12-22: a close/reopen left 3 suites; filter=latest kept the old failed and cancelled ci-ios.
