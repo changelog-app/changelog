@@ -73,3 +73,20 @@ language sql immutable set search_path = '' as $$
         >= greatest((old_content->>'since_ms')::bigint, (new_content->>'since_ms')::bigint)
       group by m having sum(n) <> 0));
 $$;
+
+-- Content that isn't complete can look the same although a total changed: builds through 2836
+-- send no amount for an entry from before midnight. Go by what arrived instead.
+create function push_private.entries_arrived(log uuid, since timestamptz) returns boolean
+language sql stable set search_path = '' as $$
+  select exists (select from public.events e where e.log_id = log and e.created_at > since
+    and e.type in ('bottle', 'diaper', 'nursingStart', 'nursingStop', 'stopUndone', 'correction'));
+$$;
+revoke all on function push_private.entries_arrived(uuid, timestamptz) from public, anon, authenticated;
+
+create or replace trigger mark_widgets after update on public.summary for each row
+  when ((old.last_feed_at_ms, old.last_diaper_at_ms, old.nursing_since_ms)
+    is distinct from (new.last_feed_at_ms, new.last_diaper_at_ms, new.nursing_since_ms)
+    or push_private.widget_changed(old.content, new.content)
+    or (new.content->'complete' is distinct from 'true'
+      and push_private.entries_arrived(new.log_id, old.content_through)))
+  execute function push_private.summary_changed();

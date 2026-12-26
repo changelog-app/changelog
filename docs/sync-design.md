@@ -629,7 +629,9 @@ stays for the next; a busy device makes its whole log wait for the next sweep.
 - `summary` insert or update → `widget_dirty`, only if the last feed, last diaper or nursing
   time changed, or the content (§9.4) would make a widget look different: an edited amount or
   diaper kind, an earlier entry, a deletion or an Undo. Pumps, notes, growth, republished times,
-  marks that only got too old and a new day mark nothing.
+  marks that only got too old and a new day mark nothing. Content that isn't `complete` can look the
+  same after such a change, so any new feed, diaper, stop, undone stop or correction marks then.
+  One exception: `complete` going away marks too, even if a build through 2836 only logged a note.
 - Flagged: every device with a token of every active member, any account. Skipped: the caller's
   own device named by `x-device-id`. No header (builds through 2489) → nobody skipped, so the
   writer gets a harmless extra wake. Naming another member's device does nothing.
