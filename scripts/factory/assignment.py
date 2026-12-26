@@ -15,13 +15,13 @@ import subprocess
 from scripts.ci_paths import touches
 from scripts.factory import decisions as d, shots
 from scripts.factory.owner_identity import is_owner
+from scripts.factory.watchdog import FIXES
 from scripts.factory.planner import (admitted_issue, form_requires_decision, parse_comment, revision,
                                      sensitive_areas)
 
 
 COPILOT = 198982749
 BOT = 41898282
-FIXES = re.compile(r"(?im)^\s*(?:- )?(?:fix(?:es|ed)?|clos(?:e|es|ed)|resolv(?:e|es|ed)) +#([1-9]\d*)[. \t]*$")
 # Admission's demotion (#624, #635) rewrites only these generated lines and unlinks the issue: the PR keeps its seat.
 SUFFIX, PART = "<!-- START COPILOT CODING AGENT SUFFIX -->", re.compile(r"(?m)^- Part of #([1-9]\d*)$")
 STOP = {"factory:halt", "factory:parked", "factory:rejected", "factory:blocked", "blocked", "shelved"}

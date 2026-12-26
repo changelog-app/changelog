@@ -31,5 +31,6 @@
   {"at": "2026-12-25T11:30:15Z", "pr": 715, "label": "One push for fix and merge"},
   {"at": "2026-12-25T14:10:42Z", "pr": 717, "label": "Full failure lists, earlier 2nd review"},
   {"at": "2026-12-25T14:12:54Z", "pr": null, "label": "Build limit back to 4"},
-  {"at": "2026-12-25T14:58:19Z", "pr": 725, "label": "Fix round after 3rd review"}
+  {"at": "2026-12-25T14:58:19Z", "pr": 725, "label": "Fix round after 3rd review"},
+  {"at": "2026-12-25T22:08:01Z", "pr": 729, "label": "No runner re-run limit"}
 ]
