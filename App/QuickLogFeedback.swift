@@ -208,15 +208,15 @@ struct JournalFeedback: View {
     if store.banner != nil || offer != nil {
       VStack(spacing: 4) {
         let pending = store.failures.first { $0.id == offer?.pendingID }
-        if let pending, store.phase != .working {
+        let showUndoFailure = pending != nil && store.phase != .working
+        banner(hiding: showUndoFailure ? offer?.id : nil)
+        if showUndoFailure, let pending {
           QuickLogBanner(
             banner: .rejected(pending.failedTitle), phase: store.phase,
             retry: {}
           )
           .accessibilityElement(children: .combine)
           .accessibilityIdentifier("entryUndoFailure")
-        } else {
-          banner
         }
         if let offer {
           let reason = store.validation(for: offer.entry.id, replacement: offer.entry.value)
@@ -243,8 +243,10 @@ struct JournalFeedback: View {
     }
   }
 
-  @ViewBuilder private var banner: some View {
-    if let banner = store.banner {
+  @ViewBuilder private func banner(hiding removalID: UUID?) -> some View {
+    if case .saved(let event) = store.banner, event.id == removalID {
+      EmptyView()
+    } else if let banner = store.banner {
       QuickLogBanner(banner: banner, phase: store.phase, undoStop: undoNursingStop) {
         Task { await store.refresh() }
       }

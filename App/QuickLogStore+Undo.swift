@@ -92,7 +92,7 @@ extension QuickLogStore {
   }
 
   struct UndoOffer {
-    let id = UUID()
+    let id: UUID
     let entry: TimelineEntry
     let deadline: Duration
     let scope: RemovalScope
@@ -254,7 +254,7 @@ extension QuickLogStore {
       if replacement == nil, entryIsGone, let removal, let scope, isCurrent(scope) {
         guard removal.sequence > lastOfferedRemoval else { return }
         lastOfferedRemoval = removal.sequence
-        offerUndo(removal.entry, scope: scope, observations: Set(observed).union([event.id]))
+        offerUndo(removal.entry, removalID: event.id, scope: scope, observations: Set(observed))
       } else if undoOffer?.entry.id == id {
         clearUndo()
       }
@@ -290,11 +290,13 @@ extension QuickLogStore {
     }
   }
 
-  private func offerUndo(_ entry: TimelineEntry, scope: RemovalScope, observations: Set<UUID>) {
+  private func offerUndo(
+    _ entry: TimelineEntry, removalID: UUID, scope: RemovalScope, observations: Set<UUID>
+  ) {
     clearUndo()
     let offer = UndoOffer(
-      entry: entry, deadline: undoClock.now() + Pebble.undoAutoDismiss, scope: scope,
-      observations: observations, canHold: undoTabVisible)
+      id: removalID, entry: entry, deadline: undoClock.now() + Pebble.undoAutoDismiss, scope: scope,
+      observations: observations.union([removalID]), canHold: undoTabVisible)
     undoOffer = offer
     undoExpiry = Task { [weak self, undoClock] in
       do { try await undoClock.sleep(offer.deadline) } catch { return }
