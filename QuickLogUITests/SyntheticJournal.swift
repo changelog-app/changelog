@@ -20,17 +20,16 @@ extension XCTestCase {
 
   @MainActor
   func launchOnFreshSimulator(
-    _ palette: Palette, estimateEnabled: Bool = false, arguments: [String] = [],
-    gate: String = "FRESH_QUICK_LOG_SIMULATOR"
+    _ palette: Palette, estimateEnabled: Bool = false, arguments: [String] = []
   ) throws -> XCUIApplication {
     try XCTSkipUnless(
-      ProcessInfo.processInfo.environment[gate] == "1",
+      ProcessInfo.processInfo.environment["FRESH_QUICK_LOG_SIMULATOR"] == "1",
       "Capture only on a fresh synthetic simulator."
     )
     continueAfterFailure = false
     let app = XCUIApplication()
     app.launchArguments = ["-qaAppearanceHour", "12"] + arguments
-    if gate == "FRESH_QUICK_LOG_SIMULATOR", !arguments.contains("-bottleVolumeUnit") {
+    if !arguments.contains("-bottleVolumeUnit") {
       app.launchArguments += ["-bottleVolumeUnit", "milliliters"]
     }
     if estimateEnabled {

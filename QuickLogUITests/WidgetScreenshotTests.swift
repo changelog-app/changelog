@@ -14,7 +14,7 @@ final class WidgetScreenshotTests: EvidenceTestCase {
   /// retry finds the widget already placed.
   @MainActor
   func testQuickLogEditor() throws {
-    let app = try launchOnFreshSimulator(.light, gate: "FRESH_WIDGET_SIMULATOR")
+    let app = try launchOnFreshSimulator(.light)
     seedJournal(app)
     tapWhenEnabled(app.buttons["stopNursing"])
     assertSaved("Feed saved", in: app)
