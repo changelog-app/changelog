@@ -76,7 +76,7 @@ struct PebbleRoot: View {
   @State private var lastFailureAnnouncement: String?
   #if DEBUG && targetEnvironment(simulator)
     @State private var qaReply: String?
-    @State private var qaTypeSize = DynamicTypeSize.large
+    @State private var qaPresentation = QAPresentationState()
   #endif
 
   init(runtime: PracticePushRuntime) {
@@ -85,11 +85,21 @@ struct PebbleRoot: View {
 
   var body: some View {
     #if DEBUG && targetEnvironment(simulator)
-      if QAHooks.testDynamicType {
-        journal.dynamicTypeSize(qaTypeSize)
-          .task { for await size in QAHooks.typeSizeRequests() { qaTypeSize = size } }
-      } else {
-        journal
+      Group {
+        if QAHooks.testDynamicType {
+          journal.dynamicTypeSize(qaPresentation.typeSize)
+            .task {
+              for await size in QAHooks.typeSizeRequests() { qaPresentation.typeSize = size }
+            }
+        } else {
+          journal
+        }
+      }
+      .environment(qaPresentation)
+      .task {
+        for await inactive in QAHooks.estimatePrivacyRequests() {
+          qaPresentation.estimateInactive = inactive
+        }
       }
     #else
       journal
@@ -98,7 +108,7 @@ struct PebbleRoot: View {
 
   private var typeSize: DynamicTypeSize {
     #if DEBUG && targetEnvironment(simulator)
-      if QAHooks.testDynamicType { return qaTypeSize }
+      if QAHooks.testDynamicType { return qaPresentation.typeSize }
     #endif
     return systemTypeSize
   }
@@ -108,10 +118,10 @@ struct PebbleRoot: View {
     let openToday = NotificationCenter.default.publisher(for: OpenTodayForTimerIntent.notification)
     return TimelineView(.everyMinute) { context in
       #if DEBUG && targetEnvironment(simulator)
-        let now = QAHooks.date(context.date)
+        let now = QAHooks.date(store.journalNow(tick: context.date))
         let hour = QAHooks.appearanceHour ?? Calendar.current.component(.hour, from: now)
       #else
-        let now = context.date
+        let now = store.journalNow(tick: context.date)
         let hour = Calendar.current.component(.hour, from: now)
       #endif
       let preferredScheme = PebbleMode.preferredScheme(hour: hour)

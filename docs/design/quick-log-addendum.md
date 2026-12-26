@@ -37,7 +37,7 @@ Extends [`pebble-spec.md`](pebble-spec.md), [`pump-addendum.md`](pump-addendum.m
 | D17 | At least one log button stays shown (settings §7) | coordinator call under owner delegation (#79, 2026-12-15) |
 | D18 | Undo of an open start and the past-feed write are implementer checks (section 12, Q6 and Q7) | owner, chat 2026-12-19 |
 | D19 | Diaper and Nursing menus end with "Earlier…", which opens the sheet | owner, chat 2026-12-19 |
-| D20 | Ring style **T2 "Slim band"**: 10 pt notched band, text-only segments ("Wet", "120", "15m"), the choice filled, no circles. Not chosen: T1 hairline, T3 text on arc. Comparison: `mockups/quick-log/radial-compare.png` | owner, chat 2026-12-19 |
+| D20 | Ring style **T2 "Slim band"**: 10 pt notched band, text-only segments ("Wet", "120", "15min"), the choice filled, no circles. Not chosen: T1 hairline, T3 text on arc. Comparison: `mockups/quick-log/radial-compare.png`. #655 aligns time labels with the readout. | owner, chat 2026-12-19 |
 | D21 | WHEN stepper: − moves earlier; + moves later. Replaces the original §4.1 mapping | owner, chat 2026-12-20 ([#493](https://github.com/changelog-app/changelog/issues/493)) |
 
 **Order and D9.** Settings §7 lets people order the buttons. Slots are pairs in that order (1–2, 3–4); D9 applies within those rows (section 5.1).
@@ -72,11 +72,11 @@ stop the timer. A recognized hold cancels the tap. Button identifiers stay uncha
 
 | Button | Ring 1, left to right | Ring 2 | Release on ring 1 | Release on ring 2 |
 |---|---|---|---|---|
-| Diaper | Wet, Dirty, Mixed | 5m, 15m, 30m ago | Diaper now | Diaper at now − Δ |
-| Bottle | Last amount with a smaller and larger choice, or three [custom shortcuts](bottle-step-addendum.md) | 5m, 15m, 30m ago | Bottle, chosen amount, last milk type, now | Same at now − Δ |
-| Nursing | Left, Both, Right | 5m, 15m, 30m ago | Timer starts now | Timer starts at now − Δ |
-| Pump | 60, 90, 120 mL (2, 3, 4 fl oz) | 5m, 15m, 30m ago | Finished pump, preset, ended now | Same, ended now − Δ |
-| Stop nursing / Stop pumping | 5m, 15m, 30m ago | none | Stop with end at now − Δ | n/a |
+| Diaper | Wet, Dirty, Mixed | 5min, 15min, 30min | Diaper now | Diaper at now − Δ |
+| Bottle | Last amount with a smaller and larger choice, or three [custom shortcuts](bottle-step-addendum.md) | 5min, 15min, 30min | Bottle, chosen amount, last milk type, now | Same at now − Δ |
+| Nursing | Left, Both, Right | 5min, 15min, 30min | Timer starts now | Timer starts at now − Δ |
+| Pump | 60, 90, 120 mL (2, 3, 4 fl oz) | 5min, 15min, 30min | Finished pump, preset, ended now | Same, ended now − Δ |
+| Stop nursing / Stop pumping | 5min, 15min, 30min | none | Stop with end at now − Δ | n/a |
 
 - **Left sits left, Right sits right** on the nursing ring.
 - **Last-used marker:** the choice equal to the last bottle (or pump) amount gets a 5 pt dot. No exact match, no dot.
@@ -95,9 +95,9 @@ stop the timer. A recognized hold cancels the tap. Button identifiers stay uncha
 | Ring 1 | labels centred at r 66; band 88–98 (10 thick) | labels 94; band 125–139 |
 | Ring 2 | labels centred at r 120; band 142–152 | labels 170; band 202–216 |
 | Ring 1 segment | 46° (2–3 choices), 38° (4); minimum 34° | Same |
-| Ring 2 segment | 24° | Same |
+| Ring 2 segment | 32° | Same |
 | Notch | 3.5 pt parallel gap between band segments; 3 pt segment corners | 5 / 4.3 |
-| Labels | Text only: "Wet", "Dirty", "Mixed", "Left", "Both", "Right", "120", "15m". Ring 1 16 Semibold, ring 2 15 Semibold, upright, `textPrimary`. No glyphs or second line | 23 / 21, capped there |
+| Labels | Text only: "Wet", "Dirty", "Mixed", "Left", "Both", "Right", "120", "15min". Ring 1 16 Semibold; ring 2 and stop labels 15 Semibold. Upright, `textPrimary`. Hours and minutes wrap between units. Selected stop labels change weight, not size. | 23 / 21, capped there |
 | Last-used marker | 5 pt dot under the matching amount label | 7 pt |
 | Target | Hit areas are angular wedges across the whole zone. Arc at the band: ring 1 ≥ 61 pt (38°), ring 2 ≥ 61 pt; at the labels ring 1 ≥ 44 pt (38° at r 66) | Larger |
 | Reach | Rings end at r 152 | 216 |
@@ -106,7 +106,7 @@ stop the timer. A recognized hold cancels the tap. Button identifiers stay uncha
 **Placement** (deterministic, once when the ring opens):
 1. Preferred centre: 90° (up) if the origin is below the screen's middle, else −90° (down). Log button origins open up; AX rows near the top open down.
 2. Ring 1: rotate the centre from the preferred angle in 0.5° steps, alternating sides, until the band's outer edge (r 98, or the label extent if larger) fits the safe frame. If none fits, shrink segments by 2° (minimum 34°) and retry.
-3. Ring 2: per ring 1 segment, its own arc centred on that segment's angle. Rotate it the same way until it fits. Near a side, ring 2 turns inward.
+3. Ring 2: per ring 1 segment, its own arc centred on that segment's angle. Rotate until the arc and labels fit without label overlap. Near a side, ring 2 turns inward.
 4. List segments left to right by screen x. Labels stay upright.
 5. **Full ring** only if every segment of both rings fits around the origin at 360°/n. Never true for Today's docked log buttons on iPhone.
 
@@ -149,7 +149,7 @@ func point(_ o: CGPoint, _ r: CGFloat, _ deg: Double) -> CGPoint {
 <img src="mockups/quick-log/radial-compare.png" width="560">
 
 - Each ring is a 10 pt band split into segments by 3.5 pt notches. Labels sit upright just inside the band.
-- Text only. No glyphs, units or second lines on the ring; units live in the readout.
+- Text only. Time labels use the readout's compact duration without “ago”. “1h 30min” wraps to two lines. Volume units stay in the readout.
 - The selection is the filled segment and a heavier label. Nothing is circled.
 - Sequences: `mockups/quick-log/radial-{diaper,bottle,nursing,pump}-{light,night}.png`.
 
@@ -171,7 +171,7 @@ func point(_ o: CGPoint, _ r: CGFloat, _ deg: Double) -> CGPoint {
   lines, then glyph alone. No truncation or text shrinking. Hub stays at
   touch-down. Spoken button label stays unchanged.
 - **No shadows** on the arcs, in any palette.
-- **Readout:** raised capsule, min 44 tall, centred, 14 above the top of the visible rings. Text only: `headline` "Wet diaper" + `textSecondary` " · 15 min ago". AX sizes wrap, capped at AX3, and the readout goes under the rings when they open down.
+- **Readout:** raised capsule, min 44 tall, centred, 14 above the top of the visible rings. Text only: `headline` "Wet diaper" + `textSecondary` " · 15min ago". AX sizes wrap, capped at AX3, and the readout goes under the rings when they open down.
 - **No finger marker** in the shipped UI; the finger covers the touch point.
 
 ### 3.8 After release: banner with Undo and Edit
@@ -193,7 +193,7 @@ func point(_ o: CGPoint, _ r: CGFloat, _ deg: Double) -> CGPoint {
 ### 3.10 Validation (disabled segments)
 
 Run `CorrectionValidator` rules before showing a ring:
-- **Nursing start** at now − Δ must not overlap another nursing session (`.overlapsNursing`). Night mockup: the last feed ended 3:04 AM, so 15m (2:57) and 30m (2:42) are disabled.
+- **Nursing start** at now − Δ must not overlap another nursing session (`.overlapsNursing`). Night mockup: the last feed ended 3:04 AM, so 15min (2:57) and 30min (2:42) are disabled.
 - **Stop** at now − Δ must be after the session start and its last side switch (`.endBeforeStart`).
 - **Pump** ended at now − Δ must not overlap a pumping session (`.overlapsPump`).
 - Readout for a disabled segment: "Overlaps the 3:04 AM feed" / "Before the 2:33 PM start".
@@ -245,6 +245,8 @@ Same shell as the amount stepper (pump §9). Sheet mockups predate D21; simulato
 
 - Diaper menu: Wet, Dirty, Mixed, then a separated "Earlier…" (`clock.arrow.circlepath`) that opens the Diaper sheet.
 - Nursing menu: Left, Right, Both, No side, then "Earlier…" that opens the Nursing sheet on "Start timer".
+- Diaper tiles and menu actions share glyphs. Wet has a drop; Dirty has a dot; Mixed has a left dot and a right drop.
+- Nursing tiles, menu actions and Today's last-nursing row share glyphs. Left and Right fill their half; Both fills the circle; No side leaves it hollow. iOS places menu icons.
 - Pump menu: unchanged ("Log a past pump" already covers it).
 
 ## 5. Hidden log buttons
@@ -427,7 +429,7 @@ Add with the implementation: `tests/test_pebble_tokens.py` requires the `color` 
 | Where | Strings |
 |---|---|
 | Readout | "Wet diaper · now", "Wet diaper · 15min ago", "120 mL formula · 15min ago", "Left side · started 5min ago", "Pump, 120 mL · ended 15min ago", "Stop nursing · ended 5min ago", "Cancel · nothing logged", "Overlaps the 3:04 AM feed", "Before the 2:33 PM start" |
-| Ring | "Wet", "Dirty", "Mixed", "Left", "Both", "Right", "60", "90", "120", "150", "5m", "15m", "30m". Full units live in the readout |
+| Ring | "Wet", "Dirty", "Mixed", "Left", "Both", "Right", "60", "90", "120", "150", "5min", "15min", "30min", "1h 30min". Volume units stay in the readout. |
 | Banner | "Wet diaper saved" / "At 2:26 PM, 15min ago"; "Bottle saved, formula" / "120 mL at 2:26 PM"; "Feed started" / "Left side, at 2:36 PM"; "Pump saved, 120 mL" / "Ended 2:26 PM"; "Feed saved" / "Ended 2:36 PM, 3min"; "Undo", "Edit" |
 | Stepper | "WHEN", "STARTED", "ENDED", "Now", "15min ago", "1h 5min ago", "2:26 PM", "Timer from 2:36 PM", "2:11 to 2:26 PM", "Earlier overlaps the feed that ended 3:04 AM.", "Earlier is before the 2:33 PM start." |
 | Sheets | "Diaper", "KIND", "Log diaper"; "Nursing", "Start timer", "Past feed", "SIDE", "Start nursing", "Log feed"; "Pump", "Past pump", "Start pumping"; "Same as the last bottle", "Clear" |

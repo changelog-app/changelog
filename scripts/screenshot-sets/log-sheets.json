@@ -5,8 +5,12 @@
     "QuickLogScreenshotTests/testLogSheetsDark"
   ],
   "paths": [
+    "App/Assets.xcassets/glyph-mixed.imageset/",
+    "App/DiaperAndNursingSheets.swift",
     "App/LogEntrySheets.swift",
     "App/LogTimeStepper.swift",
+    "App/QuickLogActions.swift",
+    "App/QuickLogGlyph.swift",
     "Packages/Core/Sources/Core/DurationText.swift",
     "Packages/Core/Sources/Core/LogTimeOffset.swift",
     "QuickLogUITests/LogSheetEvidence.swift"
@@ -19,7 +23,9 @@
     "log-sheets-light-nursing-start",
     "log-sheets-light-pump-start",
     "log-sheets-light-wheel",
-    "log-sheets-light-pump-past"
+    "log-sheets-light-pump-past",
+    "log-sheets-light-menu-diaper",
+    "log-sheets-light-menu-nursing"
   ],
   "dark": [
     "log-sheets-dark-toolbar",
@@ -29,7 +35,9 @@
     "log-sheets-dark-nursing-start",
     "log-sheets-dark-pump-start",
     "log-sheets-dark-wheel",
-    "log-sheets-dark-pump-past"
+    "log-sheets-dark-pump-past",
+    "log-sheets-dark-menu-diaper",
+    "log-sheets-dark-menu-nursing"
   ],
   "ax": [
     "log-sheets-ax-picker",

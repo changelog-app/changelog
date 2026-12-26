@@ -223,9 +223,10 @@ private struct PumpStopNote: View {
         .foregroundStyle(palette.chipGlyph)
         .accessibilityHidden(true)
       VStack(alignment: .leading, spacing: 4) {
-        Text("Pump saved, \(DurationText.compact(seconds: seconds))")
+        Text("Pump saved, \(FeedText.pastDuration(seconds: seconds))")
           .font(Pebble.TypeStyle.rowTitle)
-          .accessibilityLabel("Pump saved, \(DurationText.spoken(seconds: seconds))")
+          .accessibilityLabel(
+            "Pump saved, \(FeedText.pastDuration(seconds: seconds, spoken: true))")
         Text("\(interval). Add the amount now or later.")
           .font(Pebble.TypeStyle.rowSubtitle).foregroundStyle(palette.textSecondary)
       }

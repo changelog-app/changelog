@@ -1,6 +1,37 @@
+import UIKit
 import XCTest
 
 extension QuickLogScreenshotTests {
+  @MainActor
+  func testShortPumpStopLight() throws {
+    try captureShortPumpStop(.light)
+  }
+
+  @MainActor
+  func testShortPumpStopDark() throws {
+    try captureShortPumpStop(.dark)
+  }
+
+  @MainActor
+  private func captureShortPumpStop(_ palette: Palette) throws {
+    let app = try launchOnFreshSimulator(
+      palette,
+      arguments: [
+        "-qaJournal", UUID().uuidString, "-qaNow", "2026-12-15T12:00",
+        "-qaRadialClock", "YES",
+      ])
+    choose(app.buttons["Start pumping"], from: app.buttons["logPump"])
+    tapWhenEnabled(app.buttons["stopPumping"])
+    let note = app.descendants(matching: .any)
+      .matching(NSPredicate(format: "label BEGINSWITH %@", "Pump saved, under 1 minute"))
+      .firstMatch
+    XCTAssertTrue(note.waitForExistence(timeout: Self.busyTimeout))
+    add(
+      try capture(
+        app, scroll: app.scrollViews.firstMatch, named: "short-pump-stop-\(palette.rawValue)",
+        palette: palette))
+  }
+
   @MainActor
   func testPumpStopBannerKeepsEstimateAboveTray() throws {
     let app = try launchOnFreshSimulator(
@@ -103,6 +134,96 @@ extension QuickLogScreenshotTests {
     return try capture(
       app, scroll: app.scrollViews.firstMatch, named: "quick-log-\(palette.rawValue)-save-failed",
       palette: palette)
+  }
+
+  @MainActor
+  func captureAX5FailedSaves(_ palette: Palette) throws -> [XCTAttachment] {
+    var shots: [XCTAttachment] = []
+    for timers in palette == .light ? [0, 1, 2] : [2] {
+      let verifyFailureOrder = timers == 0
+      let repeatFailure = verifyFailureOrder ? ["-syntheticSaveFailure", "diaper"] : []
+      let app = try launchOnFreshSimulator(
+        palette,
+        arguments: [
+          "-syntheticJournal", "-syntheticSaveFailure", "diaper",
+          "-UIPreferredContentSizeCategoryName",
+          UIContentSizeCategory.accessibilityExtraExtraExtraLarge.rawValue,
+        ] + repeatFailure)
+      if timers > 0 {
+        choose(app.buttons["Left"], from: app.buttons["logNursing"])
+        XCTAssertTrue(app.buttons["stopNursing"].waitForExistence(timeout: Self.busyTimeout))
+      }
+      if timers == 2 { startAXPump(app) }
+      if timers > 0 { waitForBannerToClear(app) }
+      submitDiaper(in: app)
+
+      let warning = app.descendants(matching: .any)
+        .matching(NSPredicate(format: "label BEGINSWITH %@", "Couldn't save the diaper"))
+        .firstMatch
+      let retry = app.buttons["Retry saving the diaper"]
+      let discard = app.buttons["Discard the diaper"]
+      let tabs = app.tabBars.buttons
+      for screen in ["Today", "Timeline"] {
+        if screen == "Timeline" { tabs[screen].tap() }
+        XCTAssertTrue(warning.wait(for: \.isHittable, toEqual: true, timeout: Self.busyTimeout))
+        let layout = try TodayLayout.settled(in: app)
+        for control in [warning, retry, discard] {
+          XCTAssertTrue(control.isHittable, control.debugDescription)
+          XCTAssertGreaterThanOrEqual(control.frame.minY, layout.viewport.minY - 4)
+          XCTAssertLessThanOrEqual(control.frame.maxY, layout.clearanceTop + 4)
+        }
+        XCTAssertLessThan(warning.frame.maxY, retry.frame.minY)
+        XCTAssertTrue(retry.isEnabled && discard.isEnabled)
+        shots.append(
+          try capture(
+            app, scroll: app.scrollViews.firstMatch,
+            named: "save-failed-\(screen.lowercased())-\(palette.rawValue)-ax5-\(timers)",
+            palette: palette
+          ))
+      }
+      if verifyFailureOrder {
+        tabs["Today"].tap()
+        try assertNewestFailureRevealed(in: app)
+      }
+    }
+    return shots
+  }
+
+  @MainActor
+  private func assertNewestFailureRevealed(in app: XCUIApplication) throws {
+    let retry = app.buttons.matching(NSPredicate(format: "label == %@", "Retry saving the diaper"))
+    let wet = retry.matching(NSPredicate(format: "value BEGINSWITH %@", "Wet diaper")).firstMatch
+    let mixed = retry.matching(NSPredicate(format: "value BEGINSWITH %@", "Mixed diaper"))
+      .firstMatch
+    XCTAssertTrue(wet.wait(for: \.isHittable, toEqual: true, timeout: Self.busyTimeout))
+
+    let scroll = app.scrollViews.firstMatch
+    for _ in 0..<5 where wet.isHittable { drag(scroll, from: 0.85, to: 0.2) }
+    XCTAssertFalse(wet.isHittable, "Test must start the second save below the failure banner")
+    XCTAssertLessThan(wet.frame.maxY, try TodayLayout.settled(in: app).viewport.minY)
+
+    submitDiaper(in: app, kind: "Mixed")
+    XCTAssertTrue(mixed.wait(for: \.isHittable, toEqual: true, timeout: Self.busyTimeout))
+    let viewport = try TodayLayout.settled(in: app).viewport
+    XCTAssertTrue(viewport.insetBy(dx: -4, dy: -4).contains(mixed.frame))
+    XCTAssertEqual(retry.count, 2)
+    XCTAssertLessThan(mixed.frame.minY, wet.frame.minY, "Newest failure must be first")
+  }
+
+  @MainActor
+  private func submitDiaper(in app: XCUIApplication, kind: String? = nil) {
+    tapWhenEnabled(app.buttons["logAnything"])
+    let diaper = app.buttons["logPicker.diaper"]
+    revealLogSheetControl(
+      diaper, in: app.scrollViews.containing(.button, identifier: "logPicker.bottle").firstMatch)
+    tapWhenEnabled(diaper)
+    if let kind {
+      let tile = app.buttons[kind]
+      revealLogSheetControl(
+        tile, in: app.scrollViews.containing(.any, identifier: "whenStepper").firstMatch)
+      tapWhenEnabled(tile)
+    }
+    tapWhenEnabled(app.buttons["saveDiaper"])
   }
 
   @MainActor

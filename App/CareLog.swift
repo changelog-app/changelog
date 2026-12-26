@@ -16,7 +16,7 @@ import WidgetKit
     let journal: Journal
     let keepSavedBanner: Bool
     private let backdateNursingStart: Bool
-    private let fault: Mutex<Fault?>
+    private let faults: Mutex<[Fault]>
 
     private init?(arguments: [String]) {
       guard arguments.contains("-syntheticJournal") else { return nil }
@@ -25,21 +25,20 @@ import WidgetKit
         url: FileManager.default.temporaryDirectory.appending(path: "\(UUID())/events.jsonl"))
       backdateNursingStart = arguments.contains("-syntheticThreeMinuteFeed")
       let options = zip(arguments, arguments.dropFirst())
-      if options.contains(where: { $0 == ("-syntheticSaveFailure", "diaper") }) {
-        fault = Mutex(.beforeAppend)
-      } else if options.contains(where: { $0 == ("-syntheticUnconfirmedWrite", "diaper") }) {
-        fault = Mutex(.afterAppend)
-      } else {
-        fault = Mutex(nil)
-      }
+      faults = Mutex(
+        options.compactMap { flag, kind in
+          guard kind == "diaper" else { return nil }
+          switch flag {
+          case "-syntheticSaveFailure": return .beforeAppend
+          case "-syntheticUnconfirmedWrite": return .afterAppend
+          default: return nil
+          }
+        })
     }
 
     func takeFault(for event: CareEvent, in target: Journal) -> Fault? {
       guard target === journal, case .diaper = event.kind else { return nil }
-      return fault.withLock { pending in
-        defer { pending = nil }
-        return pending
-      }
+      return faults.withLock { $0.isEmpty ? nil : $0.removeFirst() }
     }
 
     func eventDate(_ date: Date, for kind: CareEvent.Kind, in target: Journal) -> Date {

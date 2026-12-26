@@ -3,6 +3,8 @@ import Core
 import Foundation
 
 extension QuickLogStore {
+  func journalNow(tick: Date) -> Date { max(tick, estimateNow) }
+
   func observeWidgetPreferences() -> AnyCancellable? {
     publisher.observePreferenceChanges { [weak self] in
       guard let self, phase == .ready || phase == .working else { return }
