@@ -71,7 +71,7 @@ struct QuickLogFace: View {
       speech: nursing == nil ? "Start nursing" : "Stop nursing", action: action(.nursing),
       start: nursing
     )
-    .quickLogTimerKey()
+    .quickLogTimerKey(hidden: hidden)
   }
 
   @ViewBuilder private func tile(_ tile: QuickLogWidgetLayout.Tile) -> some View {
@@ -87,7 +87,7 @@ struct QuickLogFace: View {
         speech: pumping == nil ? "Start pumping" : "Stop pumping", action: action(.pump),
         start: pumping
       )
-      .quickLogTimerKey()
+      .quickLogTimerKey(hidden: hidden)
     }
   }
 
@@ -116,14 +116,10 @@ struct QuickLogFace: View {
 }
 
 extension View {
-  fileprivate func quickLogTimerKey() -> some View {
-    #if WIDGET_EXTENSION
-      invalidatableContent().privacySensitive()
-    #else
-      // In-app screenshot buttons never run an intent. WidgetKit's pending-action
-      // modifier exposes an extra button node in their accessibility tree.
-      privacySensitive()
-    #endif
+  /// Hidden details already draw this key neutral. `privacySensitive` there too would cover it with gray boxes and
+  /// leave a second button for VoiceOver.
+  fileprivate func quickLogTimerKey(hidden: Bool) -> some View {
+    invalidatableContent().privacySensitive(!hidden)
   }
 }
 

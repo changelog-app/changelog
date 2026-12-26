@@ -65,7 +65,8 @@ No milk type or confirmation fields in the widget file. No Logged text, counts o
 on the Lock Screen or in StandBy. Keep care data times-only on those last two surfaces.
 While iOS hides details (privacy redaction on the Home Screen or in StandBy), Quick log shows the chosen idle keys in
 their usual order whatever runs: no omitted timer added, no hidden key restored, no key displaced. A chosen timer key
-draws idle (fill, one-line title, glyph), says only its kind to VoiceOver, and still starts or stops its own timer. An
+draws idle (fill, one-line title, glyph), says only its kind to VoiceOver, and still starts or stops its own timer. No
+`privacySensitive` on it then: iOS would draw gray boxes over the key and VoiceOver would find it twice. An
 omitted timer stops in the app ([owner decision](https://github.com/changelog-app/changelog/issues/626#issuecomment-8007997333)).
 Practice and unavailable states keep their existing open-app behavior.
 
