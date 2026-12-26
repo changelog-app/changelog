@@ -40,6 +40,7 @@
     }
 
     private func withOpenPhone(
+      hub: InMemoryMembershipHub = InMemoryMembershipHub(),
       _ prepare: (ListenerProbe) -> Void, _ test: (Screen, ListenerProbe) async throws -> Void
     ) async throws {
       try await SyncPolicy.$realDataOverride.withValue(true) {
@@ -47,7 +48,7 @@
         defer { try? FileManager.default.removeItem(at: directory) }
         let server = ListenerProbe()
         let live = PracticeLiveSync { _, _ in server }
-        let flow = makeFlow(live, directory: directory, user: UUID())
+        let flow = makeFlow(live, directory: directory, user: UUID(), hub: hub)
         let store = QuickLogStore(journal: try flow.selectedJournal(), publisher: .discarding)
         let screen = Screen(flow, store, live)
         live.store = store
@@ -143,15 +144,17 @@
         })
     }
 
-    @Test(arguments: [true, false])
-    func failedPassesRetrySlowerButStillLookInTime(connected: Bool) async throws {
+    @Test(arguments: [true, false], [SyncFailure.invalidResponse, .unauthorized])
+    func failedPassesRetrySlowerButStillLookInTime(
+      connected: Bool, failure: SyncFailure
+    ) async throws {
       try await withOpenPhone(
         { _ in },
         { screen, server in
           if connected { try await #require(server.callbacks).subscribed(#require(server.scope)) }
           try await ring(server)
           let before = screen.pauses.count
-          server.pageFailure = .invalidResponse
+          server.pageFailure = failure
           try await #require(server.callbacks).insert(#require(server.scope))
           try await wait { screen.pauses.count >= before + 9 && screen.says == "failed" }
           let asked = screen.pauses.dropFirst(before).filter { $0 < 9 || $0 > 10 || !connected }
@@ -160,6 +163,8 @@
           } else {
             #expect(asked.allSatisfy { $0 <= 10 } && [1, 2, 4, 8].allSatisfy(asked.contains))
           }
+          server.pageFailure = nil
+          try await wait { screen.says.isEmpty && screen.error == nil }
         })
     }
 
@@ -224,6 +229,104 @@
           server.pageFailure = nil
           try await wait { screen.says.isEmpty && screen.error == nil }
           #expect(screen.status.showsProblem && screen.status.retry == nil)
+        })
+    }
+
+    // MARK: The server refuses a pass (#752)
+
+    enum Refused: CaseIterable { case pass, fetch }
+
+    /// One pass of the open app, or one for a push, a widget or Siri while the app is open.
+    private func refuse(_ kind: Refused, _ screen: Screen, _ server: ListenerProbe) async throws {
+      try await #require(server.callbacks).subscribed(#require(server.scope))
+      try await ring(server)
+      // From here on nothing else starts a pass.
+      try await Task.sleep(for: .milliseconds(200))
+      server.pageFailure = .unauthorized
+      switch kind {
+      case .pass: try await ring(server)
+      case .fetch: #expect(await screen.live.fetch(flow: screen.flow) == .failed)
+      }
+    }
+
+    @Test(arguments: Refused.allCases)
+    func refusedPassIsTriedAgainWithoutARing(_ kind: Refused) async throws {
+      try await withOpenPhone(
+        { _ in },
+        { screen, server in
+          let member = screen.flow.liveMembership
+          try await refuse(kind, screen, server)
+          try await wait { screen.says == "failed" }
+          server.pageFailure = nil
+          try await wait { screen.says.isEmpty && screen.error == nil }
+          #expect(screen.flow.liveMembership == member && !screen.flow.sharingEnded)
+        })
+    }
+
+    @Test(arguments: Refused.allCases)
+    func refusedPassOfAnEndedLogStops(_ kind: Refused) async throws {
+      let hub = InMemoryMembershipHub()
+      try await withOpenPhone(
+        hub: hub, { _ in },
+        { screen, server in
+          #expect(await screen.store.save(.diaper(.wet)))
+          try await wait { server.uploads.count == 1 }
+          let member = try #require(screen.flow.liveMembership)
+          try await hub.endpoint(userID: member.scope.accountID).endSharing(
+            logID: member.scope.logID)
+          try await refuse(kind, screen, server)
+          try await wait { screen.flow.sharingEnded && !screen.live.isReady(for: screen.flow) }
+          let (pages, asked) = (server.pages, screen.pauses.count)
+          server.pageFailure = nil
+          try await Task.sleep(for: .milliseconds(200))
+          #expect(server.pages == pages && screen.pauses.count == asked)
+          #expect(screen.store.entries.count == 1)
+        })
+    }
+
+    /// A failed question never proves that access ended.
+    @Test func refusedPassSurvivesAFailedCheck() async throws {
+      var fails = false
+      let hub = InMemoryMembershipHub(
+        checkStatus: { if fails { throw MembershipError.unavailable } })
+      try await withOpenPhone(
+        hub: hub, { _ in },
+        { screen, server in
+          let member = screen.flow.liveMembership
+          fails = true
+          try await refuse(.pass, screen, server)
+          try await wait { screen.flow.membershipFailure != nil && !screen.says.isEmpty }
+          #expect(screen.flow.liveMembership == member)
+          fails = false
+          server.pageFailure = nil
+          try await wait { screen.flow.membershipFailure == nil && screen.says.isEmpty }
+        })
+    }
+
+    @Test(arguments: [true, false])
+    func slowCheckHoldsUpNoRetry(connected: Bool) async throws {
+      var hangs = false
+      let (gate, open) = AsyncStream<Void>.makeStream()
+      let hub = InMemoryMembershipHub(checkRoster: { if hangs { for await _ in gate {} } })
+      try await withOpenPhone(
+        hub: hub, { _ in },
+        { screen, server in
+          screen.live.confirmLimit = .milliseconds(20)
+          hangs = true
+          if connected {
+            try await refuse(.pass, screen, server)
+          } else {
+            // Nobody rings. The regular look finds out, and the next one still comes in time.
+            server.pageFailure = .unauthorized
+          }
+          try await wait { screen.flow.busy }
+          let (pages, asked) = (server.pages, screen.pauses.count)
+          try await wait { server.pages > pages + 1 }
+          #expect(screen.flow.busy)
+          #expect(connected || screen.pauses.dropFirst(asked).allSatisfy { $0 <= 10 })
+          open.finish()
+          server.pageFailure = nil
+          try await wait { screen.says.isEmpty && !screen.flow.busy }
         })
     }
 
