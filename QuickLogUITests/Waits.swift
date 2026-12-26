@@ -14,7 +14,9 @@ extension XCUIElement {
   func wait<Value: Equatable>(
     for property: KeyPath<XCUIElement, Value>, toEqual expected: Value, timeout: TimeInterval
   ) -> Bool {
-    poll(timeout) { exists && self[keyPath: property] == expected }
+    // Any other property of a missing element fails the test.
+    let canRead = property as AnyKeyPath == \XCUIElement.exists
+    return poll(timeout) { (canRead || exists) && self[keyPath: property] == expected }
   }
 
   private func poll(_ timeout: TimeInterval, until done: () -> Bool) -> Bool {

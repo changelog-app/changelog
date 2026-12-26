@@ -24,16 +24,17 @@ extension QuickLogScreenshotTests {
   private func captureAlert(
     _ app: XCUIApplication, from trigger: XCUIElement, action: String, name: String
   ) throws {
-    for mode: Palette in [.light, .dark] {
-      show(mode)
-      tapWhenEnabled(trigger)
-      XCTAssertTrue(settled(app.alerts.buttons[action]))
-      try shoot(app, named: name, only: mode)
-      if mode == .light {
-        tapWhenEnabled(app.alerts.buttons["Cancel"])
-        XCTAssertTrue(app.alerts.firstMatch.waitForNonExistence(timeout: Self.busyTimeout))
-      }
-    }
+    try shoot(
+      app, named: name,
+      enter: { mode in
+        if app.alerts.firstMatch.exists {
+          tapWhenEnabled(app.alerts.buttons["Cancel"])
+          XCTAssertTrue(app.alerts.firstMatch.waitForNonExistence(timeout: Self.busyTimeout))
+        }
+        show(mode)
+        tapWhenEnabled(trigger)
+        XCTAssertTrue(settled(app.alerts.buttons[action]))
+      })
   }
 
   @MainActor

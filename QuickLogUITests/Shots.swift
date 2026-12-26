@@ -3,12 +3,14 @@ import XCTest
 
 extension QuickLogScreenshotTests {
   /// Attaches the screen as it is, in light and in dark: one walk, both modes. `light` in the name becomes `dark`;
-  /// a name without it is light only. `only`: just that mode. With `scroll`, its gutter must show the mode's page
-  /// color. `check` reads each picture.
+  /// a name without it is light only. Fails unless the picture shows its mode: with `scroll`, by the page color in
+  /// its gutter; else the light picture must be brighter than the dark one. `enter` runs before each mode, for a
+  /// screen that can't change while it shows. `check` reads each picture.
   @MainActor
   func shoot(
-    _ app: XCUIApplication, scroll: XCUIElement? = nil, named name: String, only: Palette? = nil,
-    check: (CGImage, Palette) throws -> Void = { _, _ in }
+    _ app: XCUIApplication, scroll: XCUIElement? = nil, named name: String,
+    check: (CGImage, Palette) throws -> Void = { _, _ in },
+    enter: (Palette) throws -> Void = { _ in }
   ) throws {
     let window = app.frame
     let gutter = scroll.map { $0.frame.intersection(window) }.map {
@@ -26,11 +28,11 @@ extension QuickLogScreenshotTests {
 
     let dark = XCUIDevice.shared.appearance == .dark
     let modes: [Palette] =
-      if let only { [only] } else if !name.contains("light") { [.light] } else {
-        dark ? [.dark, .light] : [.light, .dark]
-      }
+      if !name.contains("light") { [.light] } else { dark ? [.dark, .light] : [.light, .dark] }
+    XCTAssertTrue(modes.count == 2 || gutter != nil, "\(name) needs `scroll` to check its one mode")
     var other: Int?
     for mode in modes {
+      try enter(mode)
       show(mode)
       func shows(_ red: Int) -> Bool {
         if gutter != nil { return mode == .light ? red > 180 : (12...60).contains(red) }
