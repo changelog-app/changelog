@@ -103,8 +103,12 @@ class AdmissionTests(unittest.TestCase):
             ("Today fix.\n\nFixes #4", [(4, None), (292, None)], hold),
             ("Fixes #4", [(4, "elsewhere")], hold),               # Same number, other repository.
             ("Today fix, fixes #4.", [(4, None)], hold),         # Prose, not a Fixes line.
+            ("Fixes #4. The plan's one-word fix.", [(4, None)], None),  # #749 waited 50 minutes on this line.
+            ("Fixes #4. This also closes #5.", [(4, None), (5, None)], hold),
+            ("First candidates once their blockers close: #292 + #299", [(292, None)], hold),
         ):
-            with self.subTest(body=body, closes=closes), patch.object(a, "local_idea", return_value=False):
+            with self.subTest(body=body, closes=closes), patch.object(a, "local_idea", return_value=False), \
+                    patch.object(a, "held_note"):
                 self.p["body"], self.closes = body, closes
                 self.writes.clear()
                 self.q["mergeQueueEntry"] = None
@@ -112,6 +116,31 @@ class AdmissionTests(unittest.TestCase):
                 self.assertEqual(self.writes, [] if reason else ["enqueue"])
                 if reason:
                     self.assertEqual(a.public_reason(self.p, reason), reason)
+
+    def test_a_held_local_pr_gets_one_note_per_version_and_reason(self):
+        # #749: 50 minutes on its closing line, then 100 on an `inconclusive` delivery, and nothing on the pull request.
+        posted = []
+        def write(path, method, data):
+            posted.append(data["body"])
+            self.comments.append({"user": {"id": 41898282}, "body": data["body"]})
+        self.p["body"], self.closes = "Now closes #4.", [(4, None)]
+        with patch.object(a, "issue_write", write), patch.object(a, "local_idea", return_value=True), \
+                patch.object(a, "green", return_value=True), patch.object(a, "finished", return_value=True), \
+                patch.object(a, "delivery_gate", return_value=([4], [], False)):
+            for change in ({"draft": True}, {"user": {"id": 198982749, "type": "Bot", "login": "Copilot"}}):
+                with patch.dict(self.p, change):
+                    self.assertEqual(a.reconcile(7), f"closing_mismatch:{self.head}:{self.base}")
+            self.assertEqual(posted, [])  # A draft isn't waiting yet; Copilot can't act on a note.
+            for _ in range(2):
+                self.assertEqual(a.reconcile(7), f"closing_mismatch:{self.head}:{self.base}")
+            self.p["body"] = "Fixes #4"
+            for _ in range(2):
+                self.assertEqual(a.reconcile(7), f"partial_delivery:{self.head}:{self.base}")
+        self.assertEqual([body.splitlines()[-1] for body in posted],
+                         [a.HELD.format(self.head, code) for code in ("closing_mismatch", "partial_delivery")])
+        self.assertIn("differ on #4. Give every issue", posted[0])
+        self.assertIn("merging would close #4, but", posted[1])
+        self.assertIn("Change `Fixes` to `Part of`", posted[1])
 
     def test_design_pr_holds_until_the_owner_approves_and_asks_to_finalize(self):
         # Owner 2026-12-21 (ADR 0020): a designer docs PR never merges on green alone.
@@ -160,11 +189,13 @@ class AdmissionTests(unittest.TestCase):
             ("Fixes #4", [(4, None)], None),                             # Not a batch.
             ("Factory change.", [], None),
         ):
-            with self.subTest(body=body), patch.object(a, "local_idea", return_value=False):
+            with self.subTest(body=body), patch.object(a, "local_idea", return_value=False), \
+                    patch.object(a, "held_note") as note:
                 self.p["body"], self.closes = body, closes
                 self.writes.clear()
                 self.q["mergeQueueEntry"] = None
                 self.assertEqual(a.reconcile(7), reason)
+                self.assertEqual([c.args[2:] for c in note.call_args_list], [("batch_incomplete", ["#346"])] if reason else [])
                 if reason:
                     self.assertEqual(a.public_reason(self.p, reason), reason)
         self.enterContext(patch.object(a, "local_idea", return_value=False))
@@ -609,6 +640,8 @@ class AdmissionTests(unittest.TestCase):
         def api(path, **_):
             if path == "pulls/7/files?per_page=100":
                 return [{"filename": "App/TodayView.swift"}, {"filename": "App/BandView.swift"}]
+            if path == "pulls/7":
+                return self.p
             self.assertEqual(path, "issues/7/comments?per_page=100")
             return [{"id": i} | c for i, c in enumerate(comments, 50)]
         def write(*args, issue=False):
@@ -800,7 +833,7 @@ class AdmissionTests(unittest.TestCase):
             return json.dumps({"id": len(rows)})
         def api(path, **_):
             return (rows if "/comments?" in path else [{"filename": f, "patch": "+x"} for f in files] if "/files?" in path
-                    else gate.pushes if path.startswith("activity?") else changed)
+                    else gate.pushes if path.startswith("activity?") else p | gate.live if path == "pulls/7" else changed)
         for target, name, value in ((a, "api", api), (a, "issue_write", write), (a.review, "design_shots", lambda *_: [])):
             self.enterContext(patch.object(target, name, value))
         fake = type("Clock", (a.datetime,), {"now": classmethod(lambda cls, tz=None: clock[0])})
@@ -810,7 +843,7 @@ class AdmissionTests(unittest.TestCase):
         p = self.p | {"body": body, "changed_files": len(files)}
         def gate(head=self.head, settled=lambda: a.EPOCH, core=lambda: False, **change):
             return REVIEW_GATE(7, head, p | {"head": p["head"] | {"sha": head}} | change, settled, core)
-        gate.add, gate.answer, gate.clock, gate.lost, gate.pushes = add, answer, clock, False, []
+        gate.add, gate.answer, gate.clock, gate.lost, gate.pushes, gate.live = add, answer, clock, False, [], {}
         return gate, rows, posted
 
     @staticmethod
@@ -845,6 +878,38 @@ class AdmissionTests(unittest.TestCase):
         with patch.object(a, "changed_since", return_value=True):
             self.assertEqual(gate("e" * 40), "review_waiting")  # Changed after the clean verdict.
         self.assertEqual(len(posted), 4)
+
+    def test_no_review_is_requested_while_the_version_conflicts_with_main(self):
+        # #741: parked after its third fix push, unparked four minutes after #748 merged, last review asked on a conflict.
+        copilot = {"user": {"id": 198982749, "type": "Bot", "login": "Copilot"}}
+        for verdicts, mode in ((0, None), (1, None), (3, "last")):
+            for author in ({}, copilot):
+                with self.subTest(verdicts=verdicts, author=author), patch.object(a, "changed_since", return_value=True):
+                    gate, rows, posted = self.sensitive_pr("App/Sync/SyncClient.swift")
+                    for i in range(verdicts):
+                        gate(str(i) * 40, **author), gate.answer(self.verdict_text(str(i) * 40, "must-fix"))
+                    gate.clock[0] += a.health_cards.STALL
+                    head, gate.live = "d" * 40, author | {"mergeable_state": "dirty", "head": self.p["head"] | {"sha": "d" * 40}}
+                    before = [p for p in posted if p[0] == "dispatches"]
+                    self.assertEqual([gate(head, **author) for _ in range(2)], ["review_waiting"] * 2)
+                    self.assertEqual([p for p in posted if p[0] == "dispatches"], before)
+                    notes = [c["body"] for c in rows if a.HELD.format(head, "conflict") in c["body"]]
+                    self.assertEqual(len(notes), 0 if author else 1)  # Repair asks Copilot for the merge.
+                    states = iter(("unknown", "clean"))  # GitHub is still working it out right after a merge.
+                    gate.live = author
+                    with patch.object(a, "api", (lambda live: lambda path, **k: live(path, **k) | {"mergeable_state": next(states)}
+                                                 if path == "pulls/7" else live(path, **k))(a.api)), patch.object(a.time, "sleep") as slept:
+                        self.assertEqual(gate(head, **author), "review_waiting")
+                    slept.assert_called_once()
+                    self.assertEqual((posted[-1][0], posted[-1][1]["inputs"].get("mode")), ("dispatches", mode))
+
+    def test_the_delivery_check_asks_for_no_review_of_a_conflicting_version(self):
+        with patch.dict(self.p, mergeable_state="dirty"), patch.dict(os.environ, FACTORY_OWNER_LOGIN="kivarsha"):
+            waiting = f"review_waiting:{self.head}:{self.base}"
+            for comments in ([], [self.verdict()]):  # Never reviewed; a review from before `Delivery:`.
+                self.assertEqual(self.delivery(comments), ([waiting], [], [], []))
+            early = self.verdict("#596: inconclusive")  # Judged before its captures existed.
+            self.assertEqual(self.delivery([early], ci="2999-01-01T00:00:00Z"), ([waiting], [], [], []))
 
     def test_second_review_after_a_must_fix_runs_before_the_iphone_tests_and_no_other_does(self):
         # Owner request 2026-12-25: verdict two waited for green iPhone jobs, then its fix push repeated them.
@@ -1462,10 +1527,10 @@ class ChangedSinceTests(unittest.TestCase):
                 a.changed_since(self.reviewed, head)
 
 class ReadySignalTests(unittest.TestCase):
-    def test_marking_ready_wakes_the_controller_on_main_without_giving_the_pull_request_anything(self):
-        # #681 was marked ready 19:04Z and queued 19:39Z. A pull_request run uses the PR's own file, so it only signals.
+    def test_marking_ready_or_editing_wakes_the_controller_on_main_without_giving_the_pull_request_anything(self):
+        # #681 was marked ready 19:04Z and queued 19:39Z; an edit of #749's text woke nothing. A pull_request run uses the PR's own file, so it only signals.
         ready = load_workflow(WORKFLOWS / "factory-ready.yml")  # Ruby reads the `on` key as true.
-        self.assertEqual(ready["true"], {"pull_request": {"types": ["ready_for_review"]}})
+        self.assertEqual(ready["true"], {"pull_request": {"types": ["ready_for_review", "edited"]}})
         self.assertEqual([ready["permissions"], *(j["permissions"] for j in ready["jobs"].values())], [{}, {}])
         self.assertNotRegex((WORKFLOWS / "factory-ready.yml").read_text(), r"secrets\.|environment:|uses:")
         controller = load_workflow(WORKFLOWS / "factory-controller.yml")

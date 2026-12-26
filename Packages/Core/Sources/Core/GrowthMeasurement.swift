@@ -92,16 +92,22 @@ public struct GrowthMeasurement: Codable, Equatable, Sendable {
   }
 }
 
+extension Entry {
+  var canonicalizingGrowth: Self {
+    guard case .growth(let date, let measurement) = self else { return self }
+    return .growth(date: date, measurement: measurement.canonicalized)
+  }
+}
+
 extension CareEvent {
   var canonicalizingGrowth: Self {
     let updated: Kind
     switch kind {
     case .growth(let measurement):
       updated = .growth(measurement.canonicalized)
-    case .correction(let id, .growth(let date, let measurement), let observed):
+    case .correction(let id, let replacement?, let observed):
       updated = .correction(
-        entryID: id, replacement: .growth(date: date, measurement: measurement.canonicalized),
-        observed: observed)
+        entryID: id, replacement: replacement.canonicalizingGrowth, observed: observed)
     default: return self
     }
     return Self(storedID: id, date: date, kind: updated, by: by, hlc: hlc)

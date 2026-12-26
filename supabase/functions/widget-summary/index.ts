@@ -78,6 +78,7 @@ function shown(raw: unknown) {
   try {
     const { since_ms, day_ms, feeds, bottle_ml, wet, dirty, marks, ...last } =
       of(raw);
+    const complete = last.complete === true;
     if (!Array.isArray(marks) || marks.length > 48) return;
     return {
       since_ms: int(since_ms),
@@ -110,6 +111,7 @@ function shown(raw: unknown) {
           from_min: int(estimate.from_min),
         };
       }),
+      ...(complete && { complete }),
     };
   } catch {
     return;
