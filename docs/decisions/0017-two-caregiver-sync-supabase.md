@@ -63,7 +63,8 @@ entry or note may go out before it is removed; the other phone and the server
 then keep a hidden copy. Entries removed before sharing, running timers and
 archives still never upload.
 
-How: iOS background time around the upload after a Quick log widget or Siri save.
+How: iOS background time around the upload after a Quick log widget or Siri save,
+and when the app leaves the screen with entries waiting.
 A silent push uploads as well as catches up. No new background mode, scheduler or
 background `URLSession`. If iOS refuses time, still try. If the upload goes
 unconfirmed, keep the entry waiting. Retry on the next save, push or app open
