@@ -141,7 +141,7 @@ jobs:
           python3 -m unittest discover -s tests -v
           ruby tests/workflow_invariants_test.rb
       - name: Format and lint
-        run: swift format lint --strict --recursive App Packages/Core/Sources Packages/Core/Tests
+        run: swift format lint --strict --recursive App Packages/Core/Sources Packages/Core/Tests QuickLogUITests
       - name: Check Core boundary and lint
         run: |
           mkdir -p "$RUNNER_TEMP/Packages/Core/Sources"

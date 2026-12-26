@@ -73,7 +73,9 @@ import XCTest
     }
 
     @MainActor
-    private func tapWhenShown(_ button: XCUIElement, file: StaticString = #filePath, line: UInt = #line) {
+    private func tapWhenShown(
+      _ button: XCUIElement, file: StaticString = #filePath, line: UInt = #line
+    ) {
       XCTAssertTrue(button.waitForExistence(timeout: 10), file: file, line: line)
       button.tap()
     }

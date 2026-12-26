@@ -17,7 +17,7 @@
 
 - `swift test --package-path Packages/Core`
 - `swift build --package-path Packages/Core`
-- `swift format lint --strict --recursive App Packages/Core/Sources Packages/Core/Tests`
+- `swift format lint --strict --recursive App Packages/Core/Sources Packages/Core/Tests QuickLogUITests`
 - `xcodegen generate`
 - `xcodebuild -project Changelog.xcodeproj -scheme Changelog -sdk iphonesimulator CODE_SIGNING_ALLOWED=NO build`
 - `swiftlint lint --strict` before every push. Keep each Swift file you touch

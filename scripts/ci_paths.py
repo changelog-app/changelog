@@ -123,7 +123,7 @@ def source(path):
 
 def members(lines):
     """{line number: (type, name)} of a UI test file: the function, property or nested type each line belongs to, with the
-    lines right above it (attributes, comments). Read from the indentation, which `swift format lint --strict` holds."""
+    lines right above it (attributes, comments). Read from the indentation, which ci-core's `swift format lint` holds."""
     own, kind, outer, inside, current, level, edge, blank = {}, "", 0, 0, None, 0, 0, []
     for number, line in enumerate(lines, 1):
         code = line.lstrip()
