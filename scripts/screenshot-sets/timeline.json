@@ -13,6 +13,8 @@
     "App/EntryLogTitle.swift",
     "App/GrowthEntryFields.swift",
     "App/GrowthScreen.swift",
+    "App/QuickLogFeedback.swift",
+    "App/QuickLogStore+Undo.swift",
     "App/TimelineScreen.swift",
     "Packages/Core/Sources/Core/DurationText.swift",
     "Shared/CareDayLine.swift"

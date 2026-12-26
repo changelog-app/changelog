@@ -109,6 +109,7 @@ extension PracticeLiveSync {
       guard !Task.isCancelled else { return }
       if previous != flow.currentUser {
         previous = flow.currentUser
+        flow.invalidateUndo()
         await stop()
         await onChange()
         await flow.refresh()

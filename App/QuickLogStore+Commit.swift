@@ -46,11 +46,6 @@ extension QuickLogStore {
     await save(CareEvent(id: id, date: date, kind: .bottle(amount: amount, milk: milk)))
   }
 
-  func undo() async -> Bool {
-    guard let undoEntry else { return false }
-    return await correct(undoEntry.id, replacement: undoEntry.value)
-  }
-
   func backup(volumeUnit: VolumeUnit, growthUnits: GrowthUnits) async throws -> Backup {
     try await Self.readBackup(
       journal: sharingSourceJournal, volumeUnit: volumeUnit, growthUnits: growthUnits)
@@ -300,7 +295,7 @@ extension QuickLogStore {
 
   func commit(
     _ event: CareEvent, expecting entry: Entry?, journal: Journal,
-    publisher: SnapshotPublisher
+    publisher: SnapshotPublisher, removalWrite: RemovalGeneration.Write? = nil
   ) async -> CommitResult {
     #if DEBUG && targetEnvironment(simulator)
       if let qaBeforeNursingStop, case .nursingStop(let startID) = event.kind {
@@ -316,14 +311,18 @@ extension QuickLogStore {
         return .notConfirmed
       }
     #endif
-    return await CareLog.commit(event, expecting: entry, journal: journal, publisher: publisher)
+    return await Self.commitScoped(
+      event, expecting: entry, journal: journal, publisher: publisher, removalWrite: removalWrite)
   }
 
   static func recover(
     _ event: CareEvent, after anchor: UUID?, expecting value: Entry?,
-    journal: isolated Journal, publisher: SnapshotPublisher
+    journal: isolated Journal, publisher: SnapshotPublisher,
+    removalWrite: RemovalGeneration.Write? = nil
   ) async throws -> (JournalRead, CommitResult?) {
-    let history = try snapshot(journal: journal, pending: [event], publisher: publisher)
+    let history = try scopedSnapshot(
+      journal: journal, pending: [event], publisher: publisher,
+      removalWrite: removalWrite)
     let events = history.events
     if events.contains(event) { return (history, nil) }
     let next = anchor.flatMap { id in events.lastIndex { $0.id == id } }.map { $0 + 1 } ?? 0
@@ -353,7 +352,8 @@ extension QuickLogStore {
     // Keep stale checks and append on the journal actor, including Shortcut writes.
     return (
       history,
-      await CareLog.commit(event, expecting: value, journal: journal, publisher: publisher)
+      await commitScoped(
+        event, expecting: value, journal: journal, publisher: publisher, removalWrite: removalWrite)
     )
   }
 

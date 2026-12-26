@@ -245,7 +245,15 @@ The content scrolls under the log buttons. There are no other bottom controls on
 Show no day-level sync summary. Mark unsent entries in their rows only.
 Tap any entry, including the running feed, to edit it.
 Confirm removal before hiding an entry; explain that the journal and backups
-keep it. Offer Undo after the write succeeds.
+keep it. Offer Undo for 8 seconds after the write succeeds. A new removal
+replaces the offer and starts a new window. Clear Undo when the phone changes
+logs or accounts, or erases its data.
+
+While VoiceOver or Switch Control runs, keep Undo until the person logs
+an entry, leaves the tab, or removes another entry. Keep running and failed
+Undo visible with its status or reason; disable the button while it runs.
+Retry the same correction after a failed write. Leave enough scroll space
+for the last row above Undo, including at the largest text size.
 
 Inside a `ScrollView`, 16 pt margins, 10 pt gaps:
 
