@@ -150,7 +150,7 @@ class CiPathsTests(unittest.TestCase):
   func testDayLineDark() throws {
     a()
   }
-  @MainActor
+  @available(iOS 27.2, *)  // Why.
   func testBottleSheetHidesWhileInactive() throws {
     b()
   }  // A note.
@@ -173,13 +173,15 @@ class CiPathsTests(unittest.TestCase):
             # A test ends at its closing brace. A helper before or after one belongs to no test (#738: after a main-only
             # test it chose zero pictures), and an edit of both runs both.
             for lines, found in (((2,), {"Today"}), ((5,), {"DayLine"}), ((9,), {"MainOnly"}), ((13,), {"Today"}),
-                                 ((16,), {"Today"}), ((9, 13), {"MainOnly", "Today"})):
+                                 ((3,), {"DayLine", "Today"}), ((15,), {"DayLine", "Today"}),
+                                 ((16,), {"DayLine", "Today"}), ((9, 13), {"MainOnly", "Today"})):
                 with self.subTest(lines=lines):
                     self.assertEqual(areas(**self.edit(text, *lines)), found)
-            # Only removed lines: in a test, then a helper between two tests.
+            # Only added or removed lines: an attribute, a line in a test, a helper or attribute above a test.
+            self.assertEqual(areas(patch="@@ -6,1 +6,2 @@\n   }\n+" + text.splitlines()[6], changes=1), {"MainOnly"})
             self.assertEqual(areas(patch="@@ -9,2 +9,1 @@\n-    x()\n     b()", changes=1), {"MainOnly"})
             self.assertEqual(areas(patch="@@ -15,2 +15,1 @@\n-  func x() {}\n " + text.splitlines()[14],
-                                   changes=1), {"Today"})
+                                   changes=1), {"DayLine", "Today"})
             # No patch, one cut short, or main moved the lines: every test in the file.
             for more in ({}, self.edit(text, 9, changes=9), self.edit("\n" + text, 10)):
                 self.assertEqual(areas(**more), {"DayLine", "MainOnly", "Today"})

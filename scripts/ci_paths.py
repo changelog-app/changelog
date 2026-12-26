@@ -88,6 +88,7 @@ def registry():
 
 HUNK = re.compile(r"@@ -\d+(?:,\d+)? \+(\d+)(?:,\d+)? @@")
 TEST_FUNC = re.compile(r"(\s*)(?:@?\w+\s+)*func (test\w+)\(\)")
+ABOVE_TEST = re.compile(r"(?=.*\S)\s*(?:@\w+(?:\([^)]*\))?\s*)*(?://.*)?")  # Attributes and comments.
 TEST_TYPE = re.compile(r"\s*(?:@?\w+\s+)*(?:class|extension)\s+(?!func\b|var\b)(\w+)")
 
 
@@ -124,7 +125,10 @@ def edited_tests(file, text):
         if match := TEST_TYPE.match(line):
             kind, current = match[1], None
         elif match := TEST_FUNC.match(line):
-            current, end = f"{kind}/{match[2]}", match[1] + "}"
+            current, end, above = f"{kind}/{match[2]}", match[1] + "}", number - 1
+            while above and ABOVE_TEST.fullmatch(lines[above - 1]):
+                tests[above] = current
+                above -= 1
         if current:
             tests[number] = current
             below = next((row for row in lines[number:] if row.strip()), "")
@@ -134,9 +138,9 @@ def edited_tests(file, text):
     edits = touched(file, lines)
     if edits is None:
         return set(tests.values()), True
-    # Between two tests, or a test and a helper, a removed line belonged to neither.
-    found = {tests.get(before) if tests.get(before) == tests.get(after) else None for before, after in edits}
-    return found - {None}, None in found
+    # A line removed at a test's edge can have been its attribute or a helper: count both.
+    found = {tests.get(line) for edit in edits for line in edit}
+    return found - {None}, None in found or any(tests.get(before) != tests.get(after) for before, after in edits)
 
 
 BOT = 41898282  # github-actions[bot] posts the plans.

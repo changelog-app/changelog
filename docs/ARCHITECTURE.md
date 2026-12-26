@@ -861,8 +861,8 @@ that is missing, cut short or doesn't fit the checkout counts as an edit of ever
 picture for unit tests, Core, project files and app files that import no UI framework; Today for the rest, shared UI
 test helpers included. No file list from GitHub → every area. UI test file with a helper only another area uses →
 that area claims the file too.
-`ci_paths.shares`: setup 14 min + `minutes` ≤ 30 → all on `ci-ios-test`, else the longest areas go in turn to the job
-with less; the widget editor runs after the widget boards, in the same job. `ci-ios-test` adds unit tests and
+`ci_paths.shares`: setup 14.3 min + `minutes` ≤ 30 → all on `ci-ios-test`, else the longest areas go in turn to the job
+with less; the widget editor runs after the widget boards, in the same job (33 min on one Mac if nothing else runs). `ci-ios-test` adds unit tests and
 `EveryRound`; merge groups compile only. Update `minutes` when a test grows.
 Both run `scripts/ci-ios.sh`: build, boot, unit tests (`ci-ios-test`), light pass, dark pass, widget editor. Same signing
 in both, for the App Group. `MainOnly` runs in the full suite, and on a PR that edits its tests or a claimed helper file.

@@ -10,7 +10,8 @@ faults (`testSyntheticWidgets` 20). Real bugs surfaced on PRs that changed that
 feature (#509, #531, #549, #557, #585, #631). Main's full suite: 14 runs, none.
 
 ## Decision
-- One Mac, ≤30 min with setup, unless the touched areas need more; then two.
+- One Mac, ≤30 min with setup, unless the touched areas need more; then two. Widget
+  boards plus editor alone: one Mac, 33 min, because the boards warm the simulator.
 - PR rounds run touched areas only, light and dark, plus one test every round:
   both timers keep working after a failed save, and its retry saves. Unclaimed UI file → Today pictures, never none.
 - Deleted: dark AX5, contrast and repeated AX5 tours, the AX1-AX4 switch-side labels, repeated

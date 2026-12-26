@@ -327,7 +327,7 @@ case " $* " in *QuickLogDark.xcresult*) [ -z "$DARK_FAILS" ] || { red Dark; exit
 
 
 class ScreenshotExportTests(unittest.TestCase):
-    AREAS = "Account,DayLine,EveryRound,Today,WidgetEditor"
+    AREAS = "Account,DayLine,EveryRound,FailedSave,Today,WidgetEditor,Widgets"
 
     def named(self, wanted):
         return [n for p in (SCRIPT.parent / "screenshot-sets").glob("*.json") if (own := json.loads(p.read_text()))["area"]
@@ -343,9 +343,9 @@ class ScreenshotExportTests(unittest.TestCase):
             for bundle in ("QuickLog", "QuickLogDark", "WidgetEditor"):
                 folder = root / f"quick-log-attachments-{bundle}"
                 folder.mkdir()
-                mine = [n for n in names if bundle == ("WidgetEditor" if n.startswith("widget-quick-log-") else
+                mine = [n for n in names if bundle == ("WidgetEditor" if n in self.named("WidgetEditor") else
                                                       "QuickLogDark" if (n.endswith("-dark") or "-dark-" in n)
-                                                      and n not in light else "QuickLog")]
+                                                      and not n.startswith("widget-") and n not in light else "QuickLog")]
                 shots = [{"exportedFileName": f"{i}.png", "suggestedHumanReadableName": f"{n}_0_{i}.png", "repetitionNumber": 2}
                          for i, n in enumerate(mine)]
                 shots += [{"exportedFileName": f"stale-{i}.png", "suggestedHumanReadableName": f"{n}_0_{i}.png"}
