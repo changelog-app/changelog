@@ -244,6 +244,40 @@ class RepairTests(unittest.TestCase):
         self.worker["repair"](live[0], REPO, [], 17, "synthetic")
         self.assertEqual(len(comments), 6)
 
+    def test_one_request_lists_every_failed_test_of_both_shards(self):
+        # Coordinator 2026-12-25: Copilot can't run the app; #679 got one failure per round.
+        def note(message, title=""):
+            return {"annotation_level": "failure", "path": "QuickLogUITests/A.swift", "start_line": 7, "title": title, "message": message}
+        names = [f"QuickLogScreenshotTests.test{c}" for c in "ABCDEF"]
+        many = "Tests failed: " + ", ".join(f"{n}{i}" for i in range(9) for n in names) + "."  # Longer than an assertion's cap.
+        notes = {5: [note("Process completed with exit code 65."), note(many),
+                     *[note(f"{n} is wrong", n) for n in names[:4]]],
+                 6: [note("Process completed with exit code 65."), note(f"Tests failed: {', '.join(names[4:])}."),
+                     *[note(f"{n} is wrong", n) for n in names[4:]]]}
+        failed = {"app": {"id": 15368}, "head_sha": HEAD, "status": "completed", "conclusion": "failure"}
+        self.worker.update(api=lambda path, **_: notes[int(path.split("/check-runs/")[1].split("/")[0])],
+                           api_pages=lambda _: [{"check_runs": [failed | {"id": 5, "name": "ci-ios-test"},
+                                                                failed | {"id": 6, "name": "ci-ios-screens"}]}])
+        text = self.worker["detail"](REPO, HEAD, None)
+        for n, job in zip(names, ["ci-ios-test"] * 4 + ["ci-ios-screens"] * 2):
+            self.assertIn(f"\n- {job} QuickLogUITests/A.swift:7: {n}: {n} is wrong", text)
+        self.assertIn(many, text)
+        self.assertNotIn("exit code", text)
+        self.assertTrue(text.endswith("These are all failed tests of these jobs. Fix them all in one push."), text)
+        full = notes[6]
+        for short in ([note("Fast fail: ci-ios-test failed first; this shard stopped.")], full[2:],  # Stopped; no list.
+                      [*full, note("A test run ended early (exit 1), so later tests did not run; this shard stopped.")]):
+            notes[6] = short
+            self.assertTrue(self.worker["detail"](REPO, HEAD, None).endswith("CI stopped early, so later tests may fail too."))
+
+    def test_repair_requests_count_from_a_restart(self):
+        def ask(sha):
+            return {"user": OWNER, "created_at": "t", "updated_at": "t", "body": self.worker["message"](7, sha * 40, self.worker["CHECKS"])}
+        restart = {"user": {"id": 41898282}, "created_at": "t", "updated_at": "t",
+                   "body": "Restarted.\n\n<!-- factory-full-list:v1:" + "d" * 40 + " -->"}
+        self.assertEqual(self.worker["budget"]([ask("c"), ask("d"), restart, ask("e")], 7, HEAD, 17), {"e" * 40})
+        self.assertEqual(len(self.worker["budget"]([ask("c"), ask("d"), restart | {"user": {"id": 5}}], 7, HEAD, 17)), 2)
+
     def test_park_notice_names_no_owner_step_and_matches_auto_unpark(self):
         from scripts.factory import parking
         calls = []
@@ -394,8 +428,18 @@ class RepairTests(unittest.TestCase):
             self.assertEqual(wake([verdict], pulls=[first]), [])  # Not even the review round alone.
         newer = verdict | {"id": 56, "html_url": url.replace("55", "56")}
         self.assertEqual(wake([[verdict], [verdict], [verdict], [verdict, newer]]), [])  # Another verdict replaced this one.
+        # A PR restarted for its full failure list (#712), its branch update refused by the conflict: the diagnosis asked
+        # for before the restart no longer holds this version, and one asked for since doesn't hold a joint request.
+        restart = row(f"Restarted.\n\n<!-- factory-full-list:v1:{HEAD} -->", 41898282)
+        waiting = row(f"Asked.\n\n<!-- factory-diagnose-requested:v1:{HEAD} -->", 41898282)
+        self.assertEqual(wake([waiting, verdict, restart]), [both])
+        self.assertEqual(wake([verdict, restart, waiting]), [both])
+        self.assertEqual(wake([waiting, verdict, restart, row(both)]), [])
+        self.assertEqual(wake([waiting, restart]), [merge(7, HEAD, main)])
+        # Failure lists never decided merge requests, so a restart doesn't ask twice for the same `main`.
+        self.assertEqual(wake([verdict, row(merge(7, HEAD, main)), restart]), [fix])
 
-    def test_sensitive_pr_gets_a_round_per_must_fix_head_until_its_three_verdicts_are_spent(self):
+    def test_sensitive_pr_gets_a_round_per_must_fix_head_until_its_last_review_is_asked(self):
         from scripts.factory import review
         ids = iter(range(100, 900))
         def row(body, user=41898282, at="12:00:00"):
@@ -430,7 +474,12 @@ class RepairTests(unittest.TestCase):
         clean = [*rows[:2], *checked(verdict(one)), *checked(row(verdict(two)["body"].replace("must-fix\n\nMust", "clean\n\nMust")))]
         self.assertIsNone(ask(clean, two))  # Clean version: the older must-fix is not its defect.
         rows += [fix(two, rows), *checked(verdict(three))]
-        self.assertIsNone(ask(rows, three))  # Held.
+        self.assertIn(f"factory-review-fix:v1:{three}", ask(rows, three))  # #699, #718: the third one too.
+        self.assertIsNone(ask([*rows, fix(three, rows)], three))
+        four = "4" * 40  # Review of #725: pushed while the third review ran. No review of it follows, so it gets the round.
+        self.assertIn(f"factory-review-fix:v1:{four}", ask(rows, four))
+        self.assertIsNone(ask([*rows, fix(three, rows)], four))  # One round per verdict: this is its fix.
+        self.assertIsNone(ask([*rows, row(review.LAST_REQUEST.format(three))], three))  # A push would hold the PR now.
         old = [fix(one), row("Note.\n\n" + review.STRICT), *checked(verdict(one))]
         self.assertIn(f"factory-review-fix:v1:{one}", ask(old, one))  # A round from before the note doesn't count.
         # Any other PR: one round, and after its boundary only for a checked answer.
@@ -517,6 +566,12 @@ class RepairTests(unittest.TestCase):
                                  "`unknown`, find the cause in the code and the failure artifact.\n\nFailed: ci-ios-test."
                                  f"\n\n<!-- factory-diagnose-fix:v1:{HEAD} -->"])
         self.assertTrue(diagnose.valid(text + "\n", HEAD))
+        # Review of #712: GitHub refused a restarted PR's branch update; the same head's new diagnosis gets its own round.
+        restart = asked | {"body": "Restarted.\n\n" + diagnose.RESTART.format(HEAD)}
+        comments[:], before = [*comments, restart, asked, found], len(posts)
+        for _ in range(2):
+            self.worker["repair"](PR | {"mergeable_state": "clean"}, REPO, [], 17, "synthetic")
+        self.assertEqual(posts[before:], posts[:1])
         # #679: a round for an older head doesn't spend this head's; this head's own does.
         older = {"user": OWNER | {"id": 17}, "created_at": "t", "updated_at": "t", "body": posts[0].replace(HEAD, "b" * 40)}
         labelled = found | {"body": text.replace("Fix:", "Fix (all in `project.yml`):")}  # #631
@@ -781,6 +836,7 @@ class StopTests(unittest.TestCase):
         self.assertEqual(posts, [])  # One note per head.
         # Its own failure too, or an untitled one, or no open fix idea → a normal red round.
         for notes, ideas in (({2: [note(title), note("Mine.test")], 3: [fast], 9: [note(title)]}, [idea]),
+                             ({2: [note(title), note("", f"Tests failed: {title}, Mine.test.")], 3: [fast], 9: [note(title)]}, [idea]),
                              ({2: [{"annotation_level": "failure", "message": "exit code 65"}], 3: [fast], 9: []}, [idea]),
                              ({2: [note(title)], 3: [fast], 9: [note(title)]}, [])):
             self.notes, self.unblockers, self.existing = notes, ideas, []
@@ -811,7 +867,7 @@ class StopTests(unittest.TestCase):
                                           {"body": f"<!-- factory-ci-round:v1:7:{HEAD}:1 -->"})])
                 self.assertEqual(out, f'checked=[[7,"{HEAD}"]]\n')
 
-    def test_runner_starved_ci_reruns_every_5_min_for_6_h_then_one_notice_and_is_never_a_round(self):
+    def test_runner_starved_ci_reruns_every_5_min_without_a_limit_and_is_never_a_round(self):
         # #253: PR CI 49582008126 starved on attempts 1 and 2; one re-run per head left it red for hours.
         posts = []
         out, _ = self.run_stop(lambda path, method, body: posts.append((path, body)), jobs=self.STARVED)
@@ -824,28 +880,24 @@ class StopTests(unittest.TestCase):
         out, _ = self.run_stop(lambda path, method, body: posts.append((path, body)), jobs=self.STARVED, state="dirty")
         self.assertEqual((posts, out), ([], f'checked=[[7,"{HEAD}"]]\n'))
         now = datetime.now(timezone.utc)
-        # Coordinator 2026-12-16: no 3× cap. PR notes on retries 1, 4, 7, … keep the 4 h stall clock fresh.
+        # No limit on tries or time (coordinator 2026-12-25: #719 stopped 6 h after its run began, all else green). PR
+        # notes on retries 1, 4, 7, … keep the 4 h stall clock fresh.
         for attempt, started, reruns, notes in ((2, now - timedelta(minutes=3), 0, 0), (2, now - timedelta(minutes=6), 1, 0),
                                                 (3, now - timedelta(minutes=40), 1, 0), (4, now - timedelta(hours=2), 1, 1),
-                                                (9, now - timedelta(minutes=6), 1, 0)):
+                                                (9, now - timedelta(minutes=6), 1, 0), (40, now - timedelta(minutes=6), 1, 1),
+                                                (50, now - timedelta(minutes=6), 1, 0), (51, now - timedelta(minutes=6), 0, 0)):
             posts.clear()
-            again = self.RED | {"run_attempt": attempt, "run_started_at": started.strftime("%Y-%m-%dT%H:%M:%SZ")}
+            again = self.RED | {"run_attempt": attempt, "created_at": LONG_AGO, "run_started_at": started.strftime("%Y-%m-%dT%H:%M:%SZ")}
             self.run_stop(lambda path, method, body: posts.append((path, body)), runs=[again], jobs=self.STARVED)
             self.assertEqual(len([p for p in posts if p[0].endswith("/rerun-failed-jobs")]), reruns, attempt)
             self.assertEqual(len([p for p in posts if "/comments" in p[0]]), notes, attempt)
             self.assertFalse([p for p in posts if "factory-ci-round" in str(p)])
-        # 6 h after the run's first attempt: no re-run; one notice on the PR, never a silent wait.
-        spent = self.RED | {"run_attempt": 12, "created_at": LONG_AGO, "run_started_at": RECENT}
+        # A job that got a runner and died there is not starved, however long the run has waited.
+        died = [j | {"runner_name": "r"} if j["conclusion"] == "cancelled" else j for j in self.STARVED]
+        self.assertNotEqual(died, self.STARVED)
         posts.clear()
-        self.run_stop(lambda path, method, body: posts.append((path, body)), runs=[spent], jobs=self.STARVED)
-        notice = posts[0][1]["body"]
-        self.assertEqual([p[0] for p in posts], [f"repos/{REPO}/issues/7/comments"])
-        self.assertIn(f"#7 CI at {HEAD[:7]} never got a runner in 6 h", notice)
-        self.assertTrue(notice.endswith(f"<!-- factory-ci-starved:v1:{HEAD} -->"))
-        self.existing = [{"user": {"id": 41898282}, "body": notice, "created_at": "t", "updated_at": "t"}]
-        posts.clear()
-        self.run_stop(lambda path, method, body: posts.append((path, body)), runs=[spent], jobs=self.STARVED)
-        self.assertEqual(posts, [])
+        self.run_stop(lambda path, method, body: posts.append((path, body)), runs=[again], jobs=died)
+        self.assertFalse([p for p in posts if p[0].endswith("/rerun-failed-jobs")])
 
     def test_starved_optional_timer_alone_is_neither_a_rerun_nor_a_round(self):
         # Coordinator 2026-12-22: #580's ci-ios-timer never got an xcode-27 runner 3× (13:26-15:25Z) while the
@@ -887,9 +939,8 @@ class StopTests(unittest.TestCase):
         # A newer full suite supersedes: only the newest is ever re-run.
         newer = full | {"id": 10, "status": "in_progress"}
         self.assertFalse([p for p in stop(jobs=starved, full=[newer, full]) if "rerun" in p[0]])
-        spent = full | {"run_attempt": 14, "created_at": LONG_AGO, "run_started_at": recent}
-        self.assertEqual([p[0] for p in stop(jobs=starved, full=[spent])], [f"repos/{REPO}/issues/84/comments"])
-        self.assertTrue(posts[0][1]["body"].startswith("main full suite CI at"))
+        old = full | {"run_attempt": 14, "created_at": LONG_AGO, "run_started_at": RECENT}  # No limit.
+        self.assertEqual([p[0] for p in stop(jobs=starved, full=[old])], [f"repos/{REPO}/actions/runs/9/rerun-failed-jobs"])
 
     def test_parked_recovery_head_still_gets_its_starved_jobs_rerun(self):
         # Coordinator 2026-12-23: #605 parked at a546caa9; recovery push 6bcf8288's screens shard never got a
@@ -915,7 +966,7 @@ class StopTests(unittest.TestCase):
             with self.subTest(change=change):
                 self.assertEqual(stop(**change), [])
 
-    def test_starved_main_push_reruns_for_6_h_and_never_a_real_failure(self):
+    def test_starved_main_push_reruns_without_a_limit_and_never_a_real_failure(self):
         # Main runs 49552932325, 49555048635: macOS jobs never acquired a runner, testflight skipped.
         main = self.RED | {"id": 9, "event": "push", "head_branch": "main", "pull_requests": []}
         green = self.RED | {"conclusion": "success"}
@@ -943,15 +994,16 @@ class StopTests(unittest.TestCase):
             posts.clear()
             self.run_stop(lambda path, method, body: posts.append((path, body)), runs=[green], jobs=jobs, main=[later])
             self.assertFalse([p for p in posts if "rerun" in p[0] or "/84/" in p[0]])
-        spent = main | {"run_attempt": 14, "created_at": LONG_AGO, "run_started_at": recent}
+        old = main | {"run_attempt": 14, "created_at": LONG_AGO, "run_started_at": RECENT}
         posts.clear()
-        self.run_stop(lambda path, method, body: posts.append((path, body)), runs=[green], jobs=self.STARVED, main=[spent])
-        self.assertEqual([p[0] for p in posts], [f"repos/{REPO}/issues/84/comments"])
-        self.assertIn("main CI at aaaaaaa never got a runner in 6 h", posts[0][1]["body"])
-        self.status = [{"user": {"id": 41898282}, "body": posts[0][1]["body"], "created_at": "t", "updated_at": "t"}]
+        self.run_stop(lambda path, method, body: posts.append((path, body)), runs=[green], jobs=self.STARVED, main=[old])
+        self.assertEqual([p[0] for p in posts], [f"repos/{REPO}/actions/runs/9/rerun-failed-jobs"])
+        # GitHub refuses a 51st re-run: never asked for, and the full suite behind it still gets its own.
+        suite = old | {"id": 10, "event": "workflow_dispatch", "display_title": "CI full suite"}
         posts.clear()
-        self.run_stop(lambda path, method, body: posts.append((path, body)), runs=[green], jobs=self.STARVED, main=[spent])
-        self.assertEqual(posts, [])
+        self.run_stop(lambda path, method, body: posts.append((path, body)), runs=[green], jobs=self.STARVED,
+                      main=[old | {"run_attempt": 51}], full=[suite])
+        self.assertEqual([p[0] for p in posts], [f"repos/{REPO}/actions/runs/10/rerun-failed-jobs"])
 
     def test_starved_testflight_behind_quiet_pushes_reruns_until_a_later_upload_or_failure(self):
         # Coordinator 2026-12-24: run 51469384639 (aea92cb0, #605 + #602): testflight never got a runner. #642's
@@ -982,9 +1034,7 @@ class StopTests(unittest.TestCase):
                            ([script | {"conclusion": "failure"}, app], {})):       # Newer push really red.
             with self.subTest(main=[r["id"] for r in main], jobs=jobs):
                 self.assertEqual(stop(main, **jobs), [])
-        expired = app | {"created_at": LONG_AGO}
-        self.assertEqual(stop([script, expired]), [f"repos/{REPO}/issues/84/comments"])
-        self.assertTrue(posts[0][1]["body"].startswith("main CI at ccccccc never got a runner in 6 h"))
+        self.assertEqual(stop([script, app | {"created_at": LONG_AGO}])[0], f"repos/{REPO}/actions/runs/11/rerun-failed-jobs")
 
     def test_job_timeout_is_a_red_round_but_a_superseded_cancel_is_not(self):
         # #301 49700580230, #296 49707660584, #300 49713613093: ci-ios hit 30 min, conclusion cancelled, 12 steps.
@@ -1063,6 +1113,46 @@ class StopTests(unittest.TestCase):
                 out, _ = self.run_stop(lambda path, method, body: posts.append((path, body)))
                 self.assertEqual(out, f'checked=[[7,"{HEAD}","infra"]]\n')
                 self.assertEqual(posts[0][0], f"repos/{REPO}/actions/runs/5/rerun-failed-jobs")
+        # In a full list a real failure beside it makes the round Copilot's.
+        posts, self.notes = [], [{"annotation_level": "failure", "title": t, "message": m} for t, m in (
+            ("A.testA", message), ("A.testB", "XCTAssertTrue failed"))]
+        for listed in (None, "Tests failed: A.testA, B.testCrash."):  # Named without an assertion: not known to be the host's.
+            posts.clear()
+            if listed:
+                self.notes = [self.notes[0], {"annotation_level": "failure", "message": listed}]
+            out, _ = self.run_stop(lambda path, method, body: posts.append((path, body)))
+            self.assertEqual((out, len(posts)), (f'checked=[[7,"{HEAD}"]]\n', 1))
+            self.assertIn("factory-ci-round:v1", posts[0][1]["body"])
+
+    def test_restarted_pr_waits_for_its_updated_branch_then_starts_over(self):
+        from scripts.factory import diagnose, guardrail_report
+        now = datetime.now(timezone.utc)
+        def bot(body, at=now.strftime("%Y-%m-%dT%H:%M:%SZ")):
+            return {"user": {"id": 41898282}, "body": body, "created_at": at, "updated_at": at}
+        spent = [bot(diagnose.REQUEST.format("c" * 40))] * 3 + [
+            bot(f"{guardrail_report.STALL}\n#7 stopped after two red CI rounds. Please review the failed checks."),
+            bot("Restarted.\n\n" + diagnose.RESTART.format(HEAD))]
+        old, new = self.RED, self.RED | {"id": 9, "head_sha": "e" * 40}
+        for head, runs, checked, asked in ((HEAD, [old], ["running"], False), ("e" * 40, [new, old], [], True)):
+            with self.subTest(head=head[0]):
+                self.existing, posts = spent, []
+                out, _ = self.run_stop(lambda path, method, body: posts.append(str(body)), runs=runs, head=head)
+                self.assertEqual(out, "checked=" + json.dumps([[7, head, *checked]], separators=(",", ":")) + "\n")
+                self.assertEqual(diagnose.REQUEST.format(head) in " ".join(posts), asked)  # Diagnosed with the full list.
+                self.assertNotIn("factory:stalled", str(posts))
+        # Review of #712: GitHub refuses to update a branch that has all of `main`. After an hour the PR goes on as it is.
+        hour_ago = (now - timedelta(minutes=61)).strftime("%Y-%m-%dT%H:%M:%SZ")
+        older = self.RED | {"id": 4, "head_sha": "c" * 40}
+        self.existing, posts = [*spent[:-1], bot(spent[-1]["body"], hour_ago)], []
+        out, _ = self.run_stop(lambda path, method, body: posts.append(str(body)), runs=[old, older])
+        self.assertEqual(out, f'checked=[[7,"{HEAD}"]]\n')
+        self.assertIn(diagnose.REQUEST.format(HEAD), " ".join(posts))
+        # An attempt held before the restart is still no red round.
+        held = bot(f"CI infra\n\n<!-- factory-ci-held:v1:7:{HEAD}:1 -->", hour_ago)
+        self.existing, posts = [held, *self.existing], []
+        self.run_stop(lambda path, method, body: posts.append(str(body)), runs=[old])
+        self.assertEqual(posts, [])
+        self.existing = ()
 
     def test_second_red_round_requests_one_diagnosis_then_third_round_or_failure_stalls(self):
         # #291: Linux Copilot split QuickLogStore for SwiftLint, missed the explicit CoreAppTests list, stalled; ~8 hand

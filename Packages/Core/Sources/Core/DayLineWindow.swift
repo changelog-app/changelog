@@ -4,9 +4,9 @@ public struct DayLineWindow: Sendable {
   public let start: Date
   public let end: Date
 
-  public init(now: Date, quickLog: Bool = false) {
-    start = now - (quickLog ? 3 : 12) * 3600
-    end = now + (quickLog ? 30 : 120) * 60
+  public init(now: Date) {
+    start = now - 12 * 3600
+    end = now + 2 * 3600
   }
 
   public func fraction(for date: Date) -> Double {
@@ -47,26 +47,28 @@ public struct DayLineWindow: Sendable {
     public let fraction: Double
   }
 
-  /// Group adjacent marks in one lane. The newest mark represents each cluster.
+  /// Group marks whose chips would overlap in one lane, closest first. The newest mark represents
+  /// each cluster. Distances run between cluster centers: a day of evenly spaced marks never ends
+  /// up as one chip.
   public func clusters(_ marks: [WidgetSnapshot.Mark], width: Double, chip: Double) -> [Cluster] {
-    let lane = marks.sorted { $0.date < $1.date }
     let duration = end.timeIntervalSince(start)
-    var result: [Cluster] = []
-    var index = 0
-    while index < lane.count {
-      let first = index
-      var sum = fraction(for: lane[index].date)
-      index += 1
-      while index < lane.count {
-        let gap = lane[index].date.timeIntervalSince(lane[index - 1].date)
-        guard gap * width < 0.9 * chip * duration else { break }
-        sum += fraction(for: lane[index].date)
-        index += 1
-      }
-      let count = index - first
-      result.append(Cluster(mark: lane[index - 1], count: count, fraction: sum / Double(count)))
+    var groups = marks.sorted { $0.date < $1.date }.map {
+      (mark: $0, count: 1, center: min(duration, max(0, $0.date.timeIntervalSince(start))))
     }
-    return result
+    while groups.count > 1 {
+      let gaps = zip(groups, groups.dropFirst()).map { $1.center - $0.center }
+      // On a tie take the later pair. Evenly spaced chips then stay put when the oldest mark leaves.
+      guard let gap = gaps.min(), gap * width < 0.9 * chip * duration,
+        let index = gaps.lastIndex(of: gap)
+      else { break }
+      let (old, new) = (groups[index], groups.remove(at: index + 1))
+      let count = old.count + new.count
+      let sum = old.center * Double(old.count) + new.center * Double(new.count)
+      groups[index] = (new.mark, count, sum / Double(count))
+    }
+    return groups.map {
+      Cluster(mark: $0.mark, count: $0.count, fraction: $0.center / duration)
+    }
   }
 
   public static func hero(since date: Date, now: Date, running: Bool) -> String {

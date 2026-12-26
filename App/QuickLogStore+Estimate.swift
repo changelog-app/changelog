@@ -2,31 +2,9 @@ import Combine
 import Core
 import Foundation
 
-extension SnapshotPublisher {
-  static func preferences(in defaults: UserDefaults) -> Preferences {
-    let unit = defaults.string(forKey: "bottleVolumeUnit").flatMap(VolumeUnit.init(rawValue:))
-    return Preferences(
-      interval: defaults.object(forKey: "nextFeedIntervalMinutes") as? Int,
-      mode: defaults.string(forKey: "nextFeedEstimateMode"),
-      lastFixed: defaults.object(forKey: "nextFeedLastFixedMinutes") as? Int,
-      volumeUnit: unit ?? .milliliters)
-  }
-
-  func observePreferenceChanges(
-    _ changed: @escaping @MainActor @Sendable () -> Void
-  ) -> AnyCancellable? {
-    guard enabled else { return nil }
-    let changes: AnyPublisher<Preferences, Never> = NotificationCenter.default
-      .publisher(for: UserDefaults.didChangeNotification)
-      .receive(on: DispatchQueue.main)
-      .map { (_: Notification) -> Preferences in preferences() }
-      .eraseToAnyPublisher()
-    return changes.prepend(preferences()).removeDuplicates().dropFirst()
-      .sink { (_: Preferences) in MainActor.assumeIsolated { changed() } }
-  }
-}
-
 extension QuickLogStore {
+  func journalNow(tick: Date) -> Date { max(tick, estimateNow) }
+
   func observeWidgetPreferences() -> AnyCancellable? {
     publisher.observePreferenceChanges { [weak self] in
       guard let self, phase == .ready || phase == .working else { return }

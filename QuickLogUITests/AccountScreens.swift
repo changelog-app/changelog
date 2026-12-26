@@ -85,10 +85,9 @@ extension QuickLogScreenshotTests {
 
   @MainActor
   private func captureDeleteSheet(
-    in app: XCUIApplication, palette: Palette, accessibility: Bool, increasedContrast: Bool = false
+    in app: XCUIApplication, palette: Palette, accessibility: Bool
   ) throws -> [XCTAttachment] {
-    let mode =
-      increasedContrast ? "contrast-\(palette.rawValue)" : (accessibility ? "ax" : palette.rawValue)
+    let mode = accessibility ? "ax" : palette.rawValue
     let toggle = app.switches["eraseThisIPhone"]
     let sheet = app.scrollViews.containing(.switch, identifier: "eraseThisIPhone").firstMatch
     XCTAssertTrue(sheet.waitForExistence(timeout: 10))
@@ -99,7 +98,7 @@ extension QuickLogScreenshotTests {
     try assertDeleteAccountInk(confirm, palette: palette)
     if accessibility { try assertAX5TitleFits(confirm, in: app) }
     var shots = [try capture(app, scroll: sheet, named: "account-\(mode)-delete", palette: palette)]
-    if !accessibility && !increasedContrast {
+    if !accessibility {
       revealAccountControl(toggle, in: sheet)
       toggle.tap()
       XCTAssertEqual(toggle.value as? String, "1")
@@ -149,28 +148,6 @@ extension QuickLogScreenshotTests {
       [0, 8, 16].allSatisfy { abs(((pixel >> $0) & 255) - ((ink >> $0) & 255)) <= 6 }
     }
     XCTAssertGreaterThan(matches, 12, "No Delete account label ink in \(palette.rawValue)")
-  }
-
-  @MainActor
-  func captureIncreasedContrastDelete(_ palette: Palette) throws -> [XCTAttachment] {
-    let app = try launchOnFreshSimulator(
-      palette, arguments: ["-qaJournal", UUID().uuidString, "--fake-account-signed-in"],
-      gate: "QUICK_LOG_INCREASED_CONTRAST")
-    defer { app.terminate() }
-    let probe = app.descendants(matching: .any).matching(identifier: "qaProbe")
-      .matching(NSPredicate(format: "value CONTAINS %@", "contrast=true")).firstMatch
-    XCTAssertTrue(probe.waitForExistence(timeout: 10))
-    let gear = app.buttons["settings"]
-    XCTAssertTrue(gear.waitForExistence(timeout: 10))
-    gear.tap()
-    let account = app.buttons["settingsAccount"]
-    XCTAssertTrue(account.wait(for: \.isEnabled, toEqual: true, timeout: 10))
-    account.tap()
-    let delete = app.buttons["accountDelete"]
-    revealAccountControl(delete, in: app.scrollViews.firstMatch)
-    delete.tap()
-    return try captureDeleteSheet(
-      in: app, palette: palette, accessibility: false, increasedContrast: true)
   }
 
   @MainActor

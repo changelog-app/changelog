@@ -104,6 +104,26 @@ struct QuickLogConfirmationTests {
   }
 
   @MainActor
+  @Test func twoQuickBottleTapsSaveTwoEntries() async throws {
+    defer { try? FileManager.default.removeItem(at: group) }
+    let publisher = publisher()
+    try await CareShortcutsTests.withEnvironment(publisher: publisher) { env, _ in
+      let bottle = CareEvent.Kind.bottle(
+        amount: Volume(value: 120, unit: .milliliters), milk: .formula)
+      try await env.journal.append(CareEvent(kind: bottle))
+      async let first = LogLastBottleIntent().save(env: env) { .real }
+      async let second = LogLastBottleIntent().save(env: env) { .real }
+      let saved = try await [first, second]
+      #expect(saved == [true, true])
+      let events = try await env.journal.load()
+      #expect(events.map(\.kind) == [bottle, bottle, bottle])
+      #expect(Set(events.map(\.id)).count == 3)
+      await publisher.finishPublication()
+      #expect(CareWidgetFile.confirmation(in: group)?.bottle == 2)
+    }
+  }
+
+  @MainActor
   @Test func uploadKeepsConfirmationUntilForegroundOrErase() async throws {
     defer { try? FileManager.default.removeItem(at: group) }
     let publisher = publisher()

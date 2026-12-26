@@ -175,6 +175,11 @@ final class QATour {
     return issues
   }
 
+  var failures: [String] {
+    manifest.steps.filter { $0.status != .passed }
+      .map { "\($0.mode) \($0.id): \($0.reason ?? "")" }
+  }
+
   func finish() throws {
     let encoder = JSONEncoder()
     encoder.outputFormatting = [.prettyPrinted, .sortedKeys]

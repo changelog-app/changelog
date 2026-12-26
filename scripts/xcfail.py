@@ -1,8 +1,12 @@
-"""Fast fail for iOS shards (coordinator 2026-12-19, step 1 of the owner's test-time plan).
+"""Test runs of the iOS shards: every failure named, and fast fail on a pull request's first red round.
 
-xcfail.py TRIES CMD... runs an xcodebuild test command and streams its log. It stops the run (SIGINT, so xcodebuild
-still writes the partial result bundle) when one test has failed TRIES times (its retry included), or when the sibling
-iOS shard of this run already failed. Exit 1 then, with one annotation naming the cause; else xcodebuild's exit code.
+xcfail.py TRIES CMD... runs an xcodebuild test command and streams its log. With fast fail (coordinator 2026-12-19) it
+stops the run (SIGINT, so xcodebuild still writes the partial result bundle) when one test has failed TRIES times (its
+retry included), or when the sibling iOS shard of this run already failed. Exit 1 then, with one annotation naming the
+cause; else xcodebuild's exit code. FAST_FAIL=false (coordinator 2026-12-25: Copilot can't run the app, and #679 got one
+failure per 2-3 h round) runs to the end and records every failed test in $FAILED_TESTS; only MAX_FAILED of them stop it,
+say an app that crashes at launch. `xcfail.py report` prints the shard's record once, over all its calls: every name in
+one annotation, then the first EVIDENCE_MAX with their assertion. `xcfail.py first-round` prints which mode applies.
 Each failing test also gets one annotation with its last assertion, file and line (coordinator 2026-12-23: the repair
 note quotes annotations; Copilot cannot run iOS). A multi-line thrown error keeps its first line and the labels in its
 element subtree; UI tests append the labels on screen (EvidenceTestCase).
@@ -16,8 +20,9 @@ import subprocess
 import sys
 import threading
 
+STARTED = re.compile(r"Test Case '-\[([\w.]+) (\w+)\]' started")
 FAILED = re.compile(r"Test Case '-\[([\w.]+) (\w+)\]' failed")
-ENDED = re.compile(r"Test Case '-\[([\w.]+) (\w+)\]' (passed|failed)")
+ENDED = re.compile(r"Test Case '-\[([\w.]+) (\w+)\]' (passed|failed|skipped)")
 ISSUE = re.compile(r"^(\S+\.swift):(\d+): error: -\[([\w.]+) (\w+)\] : (.*)$")
 # #602 run 51221720242: parameterized tests print `recorded an issue with 2 arguments … at F.swift:L:C: …`.
 SWIFT_TESTING = re.compile(r"Test (\w+)\(.*?\) recorded an issue(?: with \d+ arguments? .*?)? at (\S+?\.swift):(\d+):\d+: (.*)$")
@@ -26,9 +31,35 @@ NEXT = re.compile(r"^\s*(?:t = |Test Case '|Test Suite '|\*\* |\u200b?[\u2718\u2
 # #585 run 51212354979: `Could not place small` named no cause; the widget's own labels in the subtree did.
 LABEL = re.compile(r"^\s*\u2192?(\w+), 0x[0-9a-f]+, .*?label: '(.*?)'(?:,|$)")
 LINES_MAX, LABELS_MAX = 400, 20
-EVIDENCE_MAX, MESSAGE_MAX = 3, 900
+MAX_FAILED, MESSAGE_MAX = 5, 900  # Most in one round before fast fail: 4.
+EVIDENCE_MAX = 7  # GitHub keeps ten error annotations per step: these, the names, an early stop and the exit code.
 SIBLING = {"test": "ci-ios-screens", "screens": "ci-ios-test"}
 POLL, GRACE = 30, 120
+FAILURE_ARTIFACTS = ("ci-ios-failure", "ci-ios-screens-failure")
+DOUBT = (OSError, ValueError, KeyError, TypeError, AttributeError, subprocess.SubprocessError)
+
+
+def api(path):
+    out = subprocess.run(["gh", "api", path], capture_output=True, text=True, timeout=30)
+    if out.returncode:
+        raise ValueError("GitHub API error")
+    return json.loads(out.stdout)
+
+
+def first_round(env=os.environ):
+    """A pull request whose earlier CI runs never failed in the iOS tests: such a run leaves a failure artifact (7 days).
+    Run history 12-20 to 12-25: fast fail saves ~48 Mac-min per red round, more than the rounds it adds. Main and any
+    doubt: False, every test runs."""
+    branch, run, repo = env.get("GITHUB_HEAD_REF", ""), env.get("GITHUB_RUN_ID", ""), env.get("GITHUB_REPOSITORY", "")
+    rerun = env.get("GITHUB_RUN_ATTEMPT", "1") != "1"  # Its first attempt may be the earlier red round.
+    if env.get("GITHUB_EVENT_NAME") != "pull_request" or not branch or not re.fullmatch(r"[\w.-]+/[\w.-]+", repo):
+        return False
+    try:
+        runs = [a.get("workflow_run") or {} for name in FAILURE_ARTIFACTS
+                for a in api(f"repos/{repo}/actions/artifacts?name={name}&per_page=100")["artifacts"]]
+        return not any(r.get("head_branch") == branch and (rerun or str(r.get("id")) != run) for r in runs)
+    except DOUBT:
+        return False
 
 
 def sibling_failed(env=os.environ):
@@ -38,15 +69,15 @@ def sibling_failed(env=os.environ):
     if not (other and run.isdigit() and attempt.isdigit() and re.fullmatch(r"[\w.-]+/[\w.-]+", repo)):
         return False
     try:
-        out = subprocess.run(["gh", "api", f"repos/{repo}/actions/runs/{run}/attempts/{attempt}/jobs?per_page=100"],
-                             capture_output=True, text=True, timeout=30)
-        jobs = json.loads(out.stdout)["jobs"] if out.returncode == 0 else []
-    except (OSError, ValueError, KeyError, TypeError, subprocess.SubprocessError):
+        jobs = api(f"repos/{repo}/actions/runs/{run}/attempts/{attempt}/jobs?per_page=100")["jobs"]
+    except DOUBT:
         return False
     return any(j.get("name") == other and j.get("conclusion") == "failure" for j in jobs)
 
 
-def run(tries, command, stdout=sys.stdout, poll=POLL, check=sibling_failed):
+def run(tries, command, stdout=sys.stdout, poll=POLL, check=sibling_failed, record=None):
+    """`record`: file for the shard's failed tests; without one, fast fail."""
+    fast = record is None
     proc = subprocess.Popen(command, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, bufsize=1,
                             env=os.environ | {"NSUnbufferedIO": "YES"})
     reason, done = [], threading.Event()
@@ -59,11 +90,12 @@ def run(tries, command, stdout=sys.stdout, poll=POLL, check=sibling_failed):
     def watch():
         while not done.wait(poll):
             if check():
-                stop(f"{SIBLING.get(os.environ.get('SHARD', ''), 'the sibling shard')} failed first")
+                stop(f"Fast fail: {SIBLING.get(os.environ.get('SHARD', ''), 'the sibling shard')} failed first")
                 return
 
-    threading.Thread(target=watch, daemon=True).start()
-    counts, issues, ended, last = {}, {}, {}, None
+    if fast:
+        threading.Thread(target=watch, daemon=True).start()
+    counts, issues, ended, last, running = {}, {}, {}, None, set()
     for line in proc.stdout:
         stdout.write(line)
         text = line.rstrip("\n")
@@ -77,13 +109,19 @@ def run(tries, command, stdout=sys.stdout, poll=POLL, check=sibling_failed):
             issues[last][2].append(text)
         else:
             last = None
+        if match := STARTED.search(line):
+            running.add(f"{match[1].rsplit('.', 1)[-1]}.{match[2]}")
         if match := ENDED.search(line):
-            ended[f"{match[1].rsplit('.', 1)[-1]}.{match[2]}"] = match[3]
+            ended[name := f"{match[1].rsplit('.', 1)[-1]}.{match[2]}"] = match[3]
+            running.discard(name)
         if match := FAILED.search(line):
             name = f"{match[1].rsplit('.', 1)[-1]}.{match[2]}"
             counts[name] = counts.get(name, 0) + 1
-            if counts[name] >= tries:
-                stop(f"{name} failed" + (f" all {tries} attempts" if tries > 1 else ""))
+            spent = sum(count >= tries for count in counts.values())
+            if fast and counts[name] >= tries:
+                stop(f"Fast fail: {name} failed" + (f" all {tries} attempts" if tries > 1 else ""))
+            elif spent >= MAX_FAILED:
+                stop(f"{spent} tests failed")
     done.set()
     proc.stdout.close()
     try:
@@ -92,13 +130,33 @@ def run(tries, command, stdout=sys.stdout, poll=POLL, check=sibling_failed):
         proc.kill()
         code = proc.wait()
     if reason or code:
-        failing = [(name, found) for name, found in issues.items() if ended.get(name) != "passed"]
-        for name, (path, number, lines) in failing[:EVIDENCE_MAX]:
-            stdout.write(evidence(name, path, number, condensed(lines)))
+        failing = [(name, found) for name, found in issues.items() if ended.get(name) not in ("passed", "skipped")]
+        notes = {name: evidence(name, path, number, condensed(lines)) for name, (path, number, lines) in failing}
+        if fast:
+            stdout.writelines(list(notes.values())[:EVIDENCE_MAX])
+        else:
+            bare = [name for name in [*(n for n, end in ended.items() if end == "failed"), *sorted(running)] if name not in notes]
+            with open(record, "a", encoding="utf-8") as out:
+                out.writelines(json.dumps([name, notes.get(name, "")]) + "\n" for name in [*notes, *bare])
+            if code == 65 and (running or not (notes or bare)):  # Cut off in a test, or red for no named one: no full list.
+                code = 1
     if reason:
-        stdout.write(f"::error::Fast fail: {reason[0]}; this shard stopped.\n")
+        stdout.write(f"{'::error::' if fast else ''}{reason[0]}; this shard stopped.\n")
         return 1
     return code
+
+
+def report(record, stdout=sys.stdout):
+    """One list for the whole shard: later calls' failures must not fall off GitHub's annotation limit (review of #712)."""
+    try:
+        with open(record, encoding="utf-8") as rows:
+            failed = dict(json.loads(row) for row in rows)
+    except FileNotFoundError:
+        return
+    if not failed:  # Red without a named test: ci-ios.sh said so.
+        return
+    stdout.write(f"::error::Tests failed: {', '.join(failed)}.\n")
+    stdout.writelines([note for note in failed.values() if note][:EVIDENCE_MAX])
 
 
 def condensed(lines):
@@ -124,4 +182,10 @@ def evidence(name, path, line, message, root=None):
 
 
 if __name__ == "__main__":
-    sys.exit(run(int(sys.argv[1]), sys.argv[2:]))
+    if sys.argv[1:] == ["first-round"]:
+        print(str(first_round()).lower())
+    elif sys.argv[1:] == ["report"]:
+        report(os.environ["FAILED_TESTS"])
+    else:
+        sys.exit(run(int(sys.argv[1]), sys.argv[2:],
+                     record=os.environ["FAILED_TESTS"] if os.environ.get("FAST_FAIL") == "false" else None))

@@ -22,8 +22,8 @@ Owner decisions, 2026-12-15 (Project chat):
   Functions). No card, no paid plan.
 - No app-level end-to-end encryption.
 - Accept the free plan's pause after a quiet week; no keep-awake job.
-- A partner's nursing session starts a Live Activity on the other phone
-  automatically (push-to-start, per-session broadcast channel).
+- Original decision, superseded by [finished entries only](#amendment-finished-entries-only-2026-12-23):
+  a partner's nursing session started a Live Activity on the other phone.
   [Recorded choice B on #288](https://github.com/changelog-app/changelog/issues/288#issuecomment-7751060774)
   limits the timer label to kind from the local cache. No side or caregiver name.
 - Server deploys run automatically after merge to `main`, with no reviewer gate.
@@ -54,13 +54,30 @@ entries from an earlier shared log, whoever logged them. Real logs therefore acc
 who isn't in the log, never another current member. Coming back to a log asks again only
 about something new ([sync design §5](../sync-design.md#5-deletion-semantics)).
 
+## Amendment: uploads while the app is closed, 2026-12-24
+
+[#694 recorded choice A](https://github.com/changelog-app/changelog/issues/694#issuecomment-8049744699):
+a phone in a shared log sends everything waiting, notes included, while the app
+is closed or the phone is locked. The other phone is current soonest. A mistaken
+entry or note may go out before it is removed; the other phone and the server
+then keep a hidden copy. Entries removed before sharing, running timers and
+archives still never upload.
+
+How: iOS background time around the upload after a Quick log widget or Siri save,
+and when the app leaves the screen with entries waiting.
+A silent push uploads as well as catches up. No new background mode, scheduler or
+background `URLSession`. If iOS refuses time, still try. If the upload goes
+unconfirmed, keep the entry waiting. Retry on the next save, push or app open
+([sync design §8](../sync-design.md#8-realtime-and-transport)).
+
 ## Amendment: offline erase, 2026-12-23
 
 [#652 recorded choice A](https://github.com/changelog-app/changelog/issues/652#issuecomment-8012375052):
 erase this iPhone even when the server cannot confirm device removal.
-Warn about unconfirmed removal. Under the original push-to-start policy,
-anyone holding the phone could see a partner's feed timer before the app woke.
-The next amendment ends remote starts without changing offline erase.
+Warn about unconfirmed removal and explain how to remove this iPhone from the shared log.
+Do not warn about a partner's timer appearing here:
+[the #662 scope change](https://github.com/changelog-app/changelog/issues/662#issuecomment-8019061330)
+ended remote starts.
 
 ## Amendment: finished entries only, 2026-12-23
 

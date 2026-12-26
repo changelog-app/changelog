@@ -37,7 +37,7 @@ struct FeedCard: View {
       let duration = Duration.seconds(seconds).formatted(
         .units(allowed: [.hours, .minutes, .seconds], width: .wide))
       VStack(spacing: 4) {
-        header(title, image: pumping ? Image("glyph-pump") : nursingGlyph(side))
+        header(title, image: pumping ? Image("glyph-pump") : QuickLogGlyph.nursing(side).image)
         timerDigits(seconds)
           .contentTransition(reduceMotion ? .identity : .numericText(countsDown: false))
           .animation(reduceMotion ? nil : .default, value: seconds)
@@ -93,7 +93,7 @@ struct FeedCard: View {
         spoken: true)
       let duration = FeedText.pastDuration(seconds: end.timeIntervalSince(nursing.date))
       completedFeed(
-        image: nursingGlyph(summary.lastNursingSide),
+        image: QuickLogGlyph.nursing(summary.lastNursingSide).image,
         date: end,
         detail: (
           "\(nursingTitle(summary.lastNursingSide)) · \(duration)",
@@ -129,8 +129,8 @@ struct FeedCard: View {
   ) -> some View {
     let time = date.formatted(date: .omitted, time: .shortened)
     let caption = "\(timeLabel) \(time)"
-    let status = sync?.subtitle(after: caption, saved: true) ?? caption
-    let spokenStatus = sync?.subtitle(after: "At \(time)", saved: true) ?? "At \(time)."
+    let status = sync?.subtitle(after: caption) ?? caption
+    let spokenStatus = sync?.subtitle(after: "At \(time)") ?? "At \(time)."
     return VStack(spacing: 4) {
       header("Last feed", image: image)
       Text(FeedText.ago(date, now: now))
@@ -159,15 +159,6 @@ struct FeedCard: View {
     case .right: "Nursing, right side"
     case .both: "Nursing, both sides"
     case nil: "Nursing"
-    }
-  }
-
-  private func nursingGlyph(_ side: Side?) -> Image {
-    switch side {
-    case .left: Image("glyph-nurse")
-    case .right: Image("glyph-nurseR")
-    case .both: Image(systemName: "circle.fill")
-    case nil: Image(systemName: "circle")
     }
   }
 }

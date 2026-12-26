@@ -446,6 +446,16 @@ class AdmissionTests(unittest.TestCase):
             self.assertIsNone(a.reconcile(7))  # Once per head.
         self.assertEqual(updates, [(f"repos/{self.repo}/pulls/7/update-branch", "-f", f"expected_head_sha={self.head}")])
         self.assertTrue(posted[0].endswith(f"<!-- factory-ci-refreshed:v1:7:{self.head} -->"))
+        # A PR restarted for its full failure list (#679) needs the same update: a re-run would reuse the old scripts.
+        updates.clear(), posted.clear()
+        self.comments = [{"user": bot, "created_at": "t", "updated_at": "t",
+                          "body": f"Restarted.\n\n<!-- factory-full-list:v1:{sha} -->"} for sha in ("e" * 40, self.head)]
+        with patch.object(a, "gh", fake_gh), patch.object(a, "issue_write", write):
+            for reason in (f"checks_waiting:{self.head}:{self.base}", None):
+                self.q["mergeQueueEntry"] = None
+                self.assertEqual(a.reconcile(7), reason)
+        self.assertEqual((len(updates), len(posted)), (1, 1))
+        self.assertTrue(posted[0].startswith("CI no longer stops at the first failure here, so"))
 
     def test_conflict_dequeue_without_merge_group_readmits_only_after_a_newer_push(self):
         self.q["timelineItems"]["nodes"] = [{"__typename": "RemovedFromMergeQueueEvent", "reason": "MERGE_CONFLICT",
@@ -518,7 +528,7 @@ class AdmissionTests(unittest.TestCase):
         self.assertEqual(a.public_reason({"head": {"sha": self.head}, "base": {"sha": self.base}}, f"queue_timed_out:{self.head}"),
                          f"queue_timed_out:{self.head}")
 
-    def test_starved_merge_group_requeues_every_5_min_for_6_h_then_holds_with_one_notice(self):
+    def test_starved_merge_group_requeues_every_5_min_without_a_limit(self):
         # #209, #249, #252: merge-group ci-ios "not acquired by Runner" → cancelled → failed_checks removal.
         group = "c" * 40
         clock = [a.datetime(2026, 1, 1, 10, 1, tzinfo=a.timezone.utc)]
@@ -575,22 +585,19 @@ class AdmissionTests(unittest.TestCase):
             self.assertIn(f"<!-- factory-requeue:v1:{self.head}:2026-01-01T10:00:00Z -->", posted[0])
             self.assertIn("(re-queue 1)", posted[0])
             self.assertEqual(logged, [])  # PR notes only (#147 retired 2026-12-22).
-            # Coordinator 2026-12-16: no 3× cap; every 5 min until 6 h after the first re-queue (10:01).
+            # Every 5 min, no limit on tries or time (coordinator 2026-12-25; was 6 h after the first re-queue, 10:01).
             for at, now, expected in (("2026-01-01T10:02:00Z", (10, 4), f"queue_starved:{self.head}"),
                                       ("2026-01-01T10:02:00Z", (10, 7), None),
                                       ("2026-01-01T10:20:00Z", (10, 21), None),
                                       ("2026-01-01T12:00:00Z", (12, 30), None),
-                                      ("2026-01-01T16:00:00Z", (16, 2), f"queue_failed:{self.head}"),
-                                      ("2026-01-01T16:10:00Z", (16, 12), f"queue_failed:{self.head}")):
+                                      ("2026-01-01T16:00:00Z", (16, 2), None),
+                                      ("2026-01-01T23:00:00Z", (23, 2), None)):
                 self.q["mergeQueueEntry"] = None
                 clock[0] = clock[0].replace(hour=now[0], minute=now[1])
                 removed(at)
                 self.assertEqual(a.reconcile(7), expected, at)
-            self.assertEqual([f"(re-queue {i})" in body for i, body in enumerate(posted[:4], 1)], [True] * 4)
-            stop = f"<!-- factory-requeue-stopped:v1:{self.head} -->"
-            self.assertEqual([body.endswith(stop) for body in posted], [False] * 4 + [True])  # One notice, never silent.
+            self.assertEqual([f"(re-queue {i})" in body for i, body in enumerate(posted, 1)], [True] * 6)
             self.assertEqual(logged, [])
-            self.assertIn("re-queues stopped", posted[-1])
             self.assertEqual(a.public_reason(dict(self.p), f"queue_starved:{self.head}"), f"queue_starved:{self.head}")
 
     def test_build_critic_requests_once_holds_must_fix_and_fails_open(self):
@@ -686,7 +693,7 @@ class AdmissionTests(unittest.TestCase):
         idea, gates = {"number": 9, "state": "open", "labels": [{"name": "plan:posted"}]}, []
         def api(path, **kw):
             return idea if path == "issues/9" else self.api(path, **kw)
-        def gate(n, head, p, settled):
+        def gate(n, head, p, settled, core):
             gates.append(n)
             return "review_waiting"
         with patch.object(a, "api", api), patch.object(a, "review_gate", gate), \
@@ -721,7 +728,7 @@ class AdmissionTests(unittest.TestCase):
         url = f"https://github.com/{self.repo}/actions/runs/5/artifacts/6"
         def api(path, **kw):
             return idea if path == "issues/9" else self.api(path, **kw)
-        def gate(n, head, p, settled):
+        def gate(n, head, p, settled, core):
             gates.append(n)
             return None
         def write(path, method, body):
@@ -778,7 +785,7 @@ class AdmissionTests(unittest.TestCase):
             return clock[0].strftime("%Y-%m-%dT%H:%M:%SZ")
         def add(text, user=None):
             rows.append({"id": len(rows) + 1, "user": user or {"id": 41898282}, "body": text, "created_at": stamp(),
-                         "updated_at": stamp()})
+                         "updated_at": stamp(), "html_url": f"https://github.com/{self.repo}/pull/7#issuecomment-{len(rows) + 1}"})
             return rows[-1]["id"]
         def answer(text, request=None):  # What the route job leaves: the answer or a failure note, then its receipt.
             asked = [c["id"] for c in rows if a.review.REQUESTED.fullmatch(c["body"]) or a.review.LAST_REQUESTED.fullmatch(c["body"])]
@@ -793,7 +800,7 @@ class AdmissionTests(unittest.TestCase):
             return json.dumps({"id": len(rows)})
         def api(path, **_):
             return (rows if "/comments?" in path else [{"filename": f, "patch": "+x"} for f in files] if "/files?" in path
-                    else changed)
+                    else gate.pushes if path.startswith("activity?") else changed)
         for target, name, value in ((a, "api", api), (a, "issue_write", write), (a.review, "design_shots", lambda *_: [])):
             self.enterContext(patch.object(target, name, value))
         fake = type("Clock", (a.datetime,), {"now": classmethod(lambda cls, tz=None: clock[0])})
@@ -801,9 +808,9 @@ class AdmissionTests(unittest.TestCase):
             self.enterContext(patch.object(module, "datetime", fake))
         self.enterContext(patch.dict(os.environ, FACTORY_OWNER_LOGIN="maintainer"))
         p = self.p | {"body": body, "changed_files": len(files)}
-        def gate(head=self.head, settled=lambda: a.EPOCH, **change):
-            return REVIEW_GATE(7, head, p | change, settled)
-        gate.add, gate.answer, gate.clock, gate.lost = add, answer, clock, False
+        def gate(head=self.head, settled=lambda: a.EPOCH, core=lambda: False, **change):
+            return REVIEW_GATE(7, head, p | {"head": p["head"] | {"sha": head}} | change, settled, core)
+        gate.add, gate.answer, gate.clock, gate.lost, gate.pushes = add, answer, clock, False, []
         return gate, rows, posted
 
     @staticmethod
@@ -839,6 +846,58 @@ class AdmissionTests(unittest.TestCase):
             self.assertEqual(gate("e" * 40), "review_waiting")  # Changed after the clean verdict.
         self.assertEqual(len(posted), 4)
 
+    def test_second_review_after_a_must_fix_runs_before_the_iphone_tests_and_no_other_does(self):
+        # Owner request 2026-12-25: verdict two waited for green iPhone jobs, then its fix push repeated them.
+        early = {"settled": lambda: None, "core": lambda: True}
+        failed = "x\n\n<!-- factory-review-failed:v1:%s -->"
+        one, two, three = "1" * 40, "2" * 40, "3" * 40
+        def after(kind):
+            gate, rows, posted = self.sensitive_pr("App/BackupView.swift")
+            gate(one), gate.answer(self.verdict_text(one, kind))
+            posted.clear()
+            return gate, posted
+        for name, kind, changed, shots, core in (
+                ("clean before", "clean", True, [], True), ("only main merged", "must-fix", False, [], True),
+                ("mockups need the screenshots", "must-fix", True, [("m.png", "today-light")], True),
+                ("mockups unreadable", "must-fix", True, RuntimeError("HTTP 502"), True),
+                ("Linux not green", "must-fix", True, [], False)):
+            gate, posted = after(kind)
+            with self.subTest(name), patch.object(a, "changed_since", return_value=changed), \
+                    patch.object(a.review, "design_shots", return_value=shots,
+                                 side_effect=shots if isinstance(shots, Exception) else None), \
+                    patch.object(a.review, "ci_running", return_value=False):
+                self.assertEqual((gate(two, lambda: None, lambda: core), posted), ("review_waiting", []))
+        with patch.object(a, "changed_since", return_value=True):
+            gate, posted = after("must-fix")
+            self.assertEqual([gate(two, **early) for _ in range(2)], ["review_waiting"] * 2)
+            self.assertEqual([p[1]["inputs"]["head_sha"] for p in posted if p[0] == "dispatches"], [two])  # One open request.
+            gate.answer(failed % two)
+            self.assertEqual((gate(two, **early), len(posted)), ("review_waiting", 4))  # Its one retry, early too.
+            gate.answer(failed % two)
+            self.assertEqual((gate(two, **early), len(posted)), ("review_waiting", 4))  # The last review waits for green CI.
+            self.assertEqual((gate(two), posted[-1][1]["inputs"]["mode"]), ("review_waiting", "last"))
+            gate, posted = after("must-fix")
+            gate(two, **early), gate.answer(self.verdict_text(two, "must-fix"))
+            self.assertEqual((gate(two, **early), gate(three, **early), len(posted)), ("review_fix", "review_waiting", 2))
+            self.assertEqual((gate(three), posted[-1][1]["inputs"]["head_sha"]), ("review_waiting", three))  # Green: the third.
+            gate, posted = after("must-fix")
+            gate(two, **early), gate.answer(self.verdict_text(two, "clean"))
+            self.assertIsNone(gate(two, **early))
+            self.assertEqual((gate(three, **early), len(posted)), ("review_waiting", 2))  # A changed version: green CI first.
+
+    def test_second_review_needs_green_linux_and_nothing_red(self):
+        def run(name, conclusion, app=15368):
+            return {"name": name, "status": "completed" if conclusion else "in_progress", "conclusion": conclusion, "app": {"id": app}}
+        core, pending = run("ci-core", "success"), [{"name": "ci-ios", "state": "PENDING"}]
+        for runs, checks, passed in (
+                ([core], pending, True), ([core, run("ci-ios-test", None), run("ci-ios-screens", "cancelled")], pending, True),
+                ([run("ci-core", None)], pending, False), ([run("ci-core", "failure")], pending, False),
+                ([run("ci-core", "success", app=5)], pending, False), ([], pending, False),
+                ([core, run("ci-ios-test", "failure")], pending, False), ([core, run("ci-ios-timer", "timed_out")], pending, False),
+                ([core], [{"name": "ci-ios", "state": "FAILURE"}], False)):
+            with self.subTest(runs=runs), patch.object(a, "check_runs", return_value=runs):
+                self.assertIs(a.core_passed(self.head, checks), passed)
+
     def test_copilot_answer_without_a_push_goes_to_the_next_review(self):
         # #684: both must-fix items were about the description, which Copilot can't edit. It posted the evidence as a
         # reply and pushed nothing, so the PR waited for a new version that never came.
@@ -862,7 +921,56 @@ class AdmissionTests(unittest.TestCase):
         ask(), gate.add("Same evidence.", bot)
         self.assertEqual(gate(user=bot), "review_waiting")
         gate.answer(self.verdict_text(self.head, "must-fix"))
+        self.assertEqual((gate(user=bot), posted[-1][0]), ("review_fix", "dispatches"))  # The third gets its round too; repair asks.
+        ask(), gate.add("Same evidence again.", bot)
         self.assertEqual((gate(user=bot), posted[-1][1]["inputs"]["mode"]), ("review_waiting", "last"))
+
+    def test_third_must_fix_gets_its_fix_round_before_the_last_review(self):
+        # #699 and #718: the last review was asked a minute after the third must-fix, on the version it was about, and both
+        # were held. #718's fix came minutes later.
+        author, three = {"login": "maintainer", "id": 1}, "3" * 40
+        def last(posted):
+            return [p[1]["inputs"]["head_sha"][0] for p in posted if p[0] == "dispatches" and p[1]["inputs"].get("mode") == "last"]
+        def after_three():
+            gate, rows, posted = self.sensitive_pr("App/Sync/SyncClient.swift")
+            for head in ("1" * 40, "2" * 40, three):
+                gate(head), gate.answer(self.verdict_text(head, "must-fix"))
+            verdict = rows[-2]
+            self.assertEqual((gate(three), gate(three), last(posted)), ("review_fix", "review_fix", []))
+            [note] = [c["body"] for c in rows if "factory-review-third:v1" in c["body"]]  # Said once.
+            self.assertIn(verdict["html_url"], note)
+            self.assertIn("after 4 hours", note)
+            return gate, posted, verdict
+        gate, posted, verdict = after_three()
+        with patch.object(a, "changed_since", return_value=False):
+            self.assertEqual((gate("4" * 40), last(posted)), ("review_fix", []))  # Only `main` merged: no fix yet.
+        # Review of #725: a push from while the third review ran can't answer it. Only what changed after the verdict does.
+        def push(minutes, before, after):
+            return {"ref": "refs/heads/feat/sample", "timestamp": (gate.clock[0] + timedelta(minutes=minutes)).isoformat(),
+                    "before": before, "after": after}
+        early, changes = push(-1, three, "6" * 40), []
+        def changed(old, new, counts):
+            changes.append((old[0], new[0]))
+            return True
+        with patch.object(a, "changed_since", changed):
+            for gate.pushes, head, result, seen in (([early], "6" * 40, ("review_fix", []), []),
+                                                    ([push(1, "6" * 40, "7" * 40), early], "7" * 40, ("review_waiting", ["7"]), [("6", "7")])):
+                self.assertEqual((gate(head), last(posted), changes), (*result, seen))
+            self.assertRaises(ValueError, a.version_at, self.p, gate.clock[0], three)  # A push between two reads: next pass.
+        gate, posted, verdict = after_three()
+        with patch.object(a, "changed_since", return_value=True):
+            self.assertEqual((gate("5" * 40, lambda: None), last(posted)), ("review_waiting", []))  # Green CI first.
+            self.assertEqual((gate("5" * 40), last(posted)), ("review_waiting", ["5"]))
+        gate, posted, verdict = after_three()
+        gate.add("Working on it.", author), gate.add(f"See {verdict['html_url']}.", {"login": "x", "id": 5})
+        self.assertEqual((gate(three), last(posted)), ("review_fix", []))
+        gate.add(f"Reply to [verdict 3]({verdict['html_url']}): line 9 keeps the row.", author)
+        self.assertEqual((gate(three), last(posted)), ("review_waiting", ["3"]))
+        gate, posted, verdict = after_three()
+        gate.clock[0] += a.health_cards.STALL - timedelta(seconds=1)
+        self.assertEqual((gate(three), last(posted)), ("review_fix", []))
+        gate.clock[0] += timedelta(seconds=1)
+        self.assertEqual((gate(three), last(posted)), ("review_waiting", ["3"]))
 
     def test_after_three_verdicts_one_last_review_decides_and_a_push_never_lifts_a_hold(self):
         for outcome, result in (("clean", None), ("must-fix", "review_hold"), ("pushed", "review_hold"),
@@ -872,8 +980,10 @@ class AdmissionTests(unittest.TestCase):
                 for head in ("1" * 40, "2" * 40, "3" * 40):
                     self.assertEqual(gate(head), "review_waiting")
                     gate.answer(self.verdict_text(head, "must-fix"))
+                head = "f" * 40  # The third one's fix.
                 posted.clear()
-                self.assertEqual((gate(head), gate(head)), ("review_waiting", "review_waiting"))
+                with patch.object(a, "changed_since", return_value=True):
+                    self.assertEqual((gate(head), gate(head)), ("review_waiting", "review_waiting"))
                 self.assertEqual([kind for kind, _ in posted], ["comments", "dispatches"])  # Asked once.
                 self.assertEqual((posted[1][1]["inputs"]["mode"], posted[1][1]["inputs"]["head_sha"]), ("last", head))
                 if outcome == "pushed":
@@ -929,7 +1039,8 @@ class AdmissionTests(unittest.TestCase):
         self.assertEqual([p[1]["inputs"]["head_sha"][0] for p in posted if p[0] == "dispatches"], ["1", "2", "3"])
         self.assertTrue(a.review.spent(rows))  # The open one is reserved.
         gate.answer(self.verdict_text("3" * 40, "must-fix"))
-        self.assertEqual((gate("5" * 40), posted[-1][1]["inputs"]["mode"]), ("review_waiting", "last"))
+        with patch.object(a, "changed_since", return_value=True):
+            self.assertEqual((gate("5" * 40), posted[-1][1]["inputs"]["mode"]), ("review_waiting", "last"))
 
     def test_docs_pushes_on_a_planned_pr_keep_one_review_open(self):
         # Second review of #703: A clean; docs push B reuses it, so delivery asks for B; docs push C asked again.

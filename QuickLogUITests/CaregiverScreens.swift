@@ -2,52 +2,6 @@ import XCTest
 import notify
 
 extension QuickLogScreenshotTests {
-  @MainActor
-  func testSharingStatusLight() throws {
-    try captureSharingStatus(.light)
-  }
-
-  @MainActor
-  func testSharingStatusDark() throws {
-    try captureSharingStatus(.dark)
-  }
-
-  @MainActor
-  private func captureSharingStatus(_ palette: Palette) throws {
-    let cases = [
-      ("alone", "Just you · Synced"),
-      ("synced", "Shared with Sage · Synced"),
-      ("waiting", "Shared with Sage · 2 entries waiting"),
-      ("offline", "Last shared with Sage · Offline"),
-      ("failed", "Shared with Sage · Couldn’t sync"),
-    ]
-    for (state, expected) in cases {
-      let app = try openCaregivers(palette, role: "owner", extra: ["-qaSharingStatus", state])
-      tapWhenEnabled(app.buttons["caregiverCreate"])
-      tapWhenEnabled(app.buttons["caregiverSubmit"])
-      let status = app.buttons.matching(identifier: "caregiverSyncStatus")
-        .matching(NSPredicate(format: "value BEGINSWITH %@", expected)).firstMatch
-      XCTAssertTrue(status.waitForExistence(timeout: Self.busyTimeout), expected)
-      XCTAssertEqual(status.label, "Sync status")
-      let value = try XCTUnwrap(status.value as? String)
-      XCTAssertTrue(value.contains("Last synced: Jan 4, 2026"))
-      if state == "offline" { XCTAssertTrue(value.contains("2 entries waiting")) }
-      if state == "offline" || state == "failed" {
-        XCTAssertTrue(app.buttons["caregiverRetrySync"].exists)
-      }
-      let suffix = "\(palette.rawValue)-\(state)"
-      add(try captureRow(status, in: app, name: "caregiver-status-\(suffix)", palette: palette))
-
-      tapWhenEnabled(app.navigationBars["Caregivers"].buttons.firstMatch)
-      let settings = app.buttons["settingsCaregivers"]
-      XCTAssertTrue(settings.waitForExistence(timeout: Self.busyTimeout))
-      XCTAssertEqual(settings.label, "Caregivers")
-      XCTAssertEqual(settings.value as? String, value)
-      XCTAssertEqual(app.switches["settingsSyncSwitch"].value as? String, "1")
-      add(try captureRow(settings, in: app, name: "settings-status-\(suffix)", palette: palette))
-      app.terminate()
-    }
-  }
 
   @MainActor
   func captureRow(
@@ -55,10 +9,12 @@ extension QuickLogScreenshotTests {
   ) throws -> XCTAttachment {
     let scroll = app.scrollViews.firstMatch
     XCTAssertTrue(settled(row))
+    let top = app.navigationBars.firstMatch.frame.maxY
     let bottom = min(app.frame.maxY, scroll.frame.maxY)
+    for _ in 0..<4 where row.frame.minY < top { drag(scroll, from: 0.35, to: 0.6) }
     for _ in 0..<4 where row.frame.maxY > bottom { drag(scroll, from: 0.7, to: 0.45) }
     if row.elementType == .button { XCTAssertTrue(row.isHittable) }
-    XCTAssertGreaterThanOrEqual(row.frame.minY, app.navigationBars.firstMatch.frame.maxY)
+    XCTAssertGreaterThanOrEqual(row.frame.minY, top)
     XCTAssertLessThanOrEqual(row.frame.maxY, bottom)
     return try capture(app, scroll: scroll, named: name, palette: palette)
   }

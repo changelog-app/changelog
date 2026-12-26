@@ -5,12 +5,15 @@ from bisect import bisect_right
 from collections import defaultdict
 from datetime import datetime, timedelta, timezone
 import re
+import textwrap
 
 COPILOT = "Copilot"
 STAGES = ("Idea", "Design", "Planned", "Building", "In CI", "Fixing", "Merge queue", "Shipped", "Done, no PR",
           "Shelved")
 KINDS = ("Idea", "App PR", "Design PR", "Off-factory PR", "Dependabot", "Ask")
 MAC = re.compile(r"\A(?:xcode|macos)", re.I)
+# Title of a PR that changes the factory or CI: its merge marks the charts.
+FACTORY_PR = re.compile(r"(?:ci(?:\([^)]*\))?|(?:feat|fix|perf|refactor)\((?:factory|ci)\))!?:\s*")
 QUEUE_BRANCH = re.compile(r"\Agh-readonly-queue/main/pr-([1-9]\d*)-")
 # Factory canaries (retired 2026-12-23) were test ideas, not app work: left out of every count.
 CANARY = re.compile(r"\bcanary\b", re.I)
@@ -37,6 +40,8 @@ CLASSES = {"recovery": "Confirmed recovery", "unknown": "Unknown", "owner": "Own
 BOT_HOLDS = {"factory:stalled", "factory:parked", "factory:blocked", "factory:plan-failed", "factory:unblocker"}
 # The factory starts and builds nothing under these (`assignment.STOP`; a shelved idea is closed).
 IDEA_HOLDS = ("factory:halt", "factory:parked", "factory:rejected", "factory:blocked", "blocked")
+# The factory gave up on its own.
+STUCK = ("factory:stalled", "factory:plan-failed")
 OWNER_LABELS = {"factory:halt", "factory:blocked", "shelved", "design:approved", "decision:made"}
 TEST = "needs:test"
 # Starting a deploy by hand is planned work, unless the deploy before it failed.
@@ -94,6 +99,18 @@ def without(a, b, cuts):
 
 def canary(item):
     return bool(item.get("idea")) and bool(CANARY.search(item["title"]))
+
+
+def markers(items, listed, since):
+    """Chart markers, oldest first: `listed` (`.github/factory/changes.json`) plus every factory or CI PR merged from
+    `since` on. A PR in the list keeps its own label."""
+    known, out = {mk.get("pr") for mk in listed}, list(listed)
+    for n, item in items.items():
+        title = FACTORY_PR.match(item["title"]) if item["pr"] and item.get("merged") and n not in known else None
+        if title and ts(item["merged"]) >= since:
+            out.append({"at": item["merged"], "pr": n,
+                        "label": textwrap.shorten(item["title"][title.end():], 60, placeholder="…")})
+    return sorted(out, key=lambda mk: ts(mk["at"]))
 
 
 def attempts_of(snap, run):
@@ -289,6 +306,67 @@ class Flow:
                 out += without(a, b, closed)
         return out
 
+    def step(self, n):
+        """(what is happening, since) for an open idea being worked on; "line" while it waits for its turn (seat,
+        blocker, or a follow-up that carries the rest); "hold" under a label of IDEA_HOLDS. `since` is None when no
+        event says when the step began. The newest open PR stands for the idea, as in `stage`."""
+        item, stage = self.items[n], self.stage(n)
+        pr = max((p for p in self.prs_of[n] if self.items[p]["state"] == "open"), default=None)
+        rows = [n] if pr is None else [n, pr]
+        labels = {label for m in rows for label in self.items[m]["labels"]}
+
+        def latest(kind, where=rows, **match):
+            return max((ts(e["t"]) for m in where for e in self.events.get(m, []) if e["e"] == kind and all(
+                e.get(k) == v for k, v in match.items())), default=None)
+
+        def labeled(names, where=rows):
+            """Start of the oldest of these labels still on: a label taken off again says nothing about now."""
+            return min((a for m in where for name in names for a, b in spans(
+                self.events.get(m, []), "labeled", {"unlabeled"}, self.now, label=name) if b == self.now), default=None)
+        if ASK in item["labels"]:
+            return "Waiting for you", labeled([ASK], [n])
+        if pr and self.items[pr].get("fixes") and n not in self.items[pr]["fixes"]:
+            # The PR closes a follow-up; that row shows the work.
+            return "hold" if set(item["labels"]) & set(IDEA_HOLDS) else "line"
+        if ASK in labels:
+            return "Waiting for you", labeled([ASK])
+        if labels & set(IDEA_HOLDS):
+            return "hold"
+        if labels & set(STUCK):
+            return "Stuck, needs a manual look", labeled(STUCK)
+        if pr:
+            opened, rounds = ts(self.items[pr]["created"]), self.rounds(pr)
+            if stage == "Merge queue":
+                return "In the merge queue", latest("added_to_merge_queue")
+            if stage == "Fixing":
+                return "Fixing a failed test run", max((r[1] for r in rounds if r[2] == "red"), default=None)
+            stopped = max((t for t in (latest("copilot_work_finished"), latest("copilot_work_finished_failure")) if t),
+                          default=None)
+            if stage == "Building":
+                started = latest("copilot_work_started")
+                return ("Copilot stopped, no test run yet", stopped) if stopped and (not started or started < stopped) \
+                    else ("Being built", started or opened)
+            running = [ts(r.get("started") or r["created"]) for r in self.ci_runs[pr]
+                       if r["event"] == "pull_request" and r["status"] != "completed"]
+            if running:
+                return "Tests running", min(running)
+            if not rounds:
+                return "Waiting for tests", max(t for t in (opened, stopped, latest("reopened", [pr])) if t)
+            return ("Tests passed, still a draft" if self.items[pr].get("draft") else "Tests passed, waiting to merge",
+                    max(rounds[-1][1], stopped or opened))
+        if stage == "Building":
+            # Assigned again after an earlier part: being built. Not since: a follow-up carries the rest.
+            assigned = latest("assigned", to=COPILOT)
+            earlier = [ts(self.items[p]["closed"]) for p in self.prs_of[n]]
+            return ("Being built", assigned) if not earlier or assigned and max(earlier) < assigned else "line"
+        if stage == "Design":
+            # One label hands over to the other: the design began with the first one, as in `segments`.
+            return "Being designed", labeled(DESIGNING) and min(
+                ts(e["t"]) for e in self.events[n] if e["e"] == "labeled" and e["label"] in DESIGNING)
+        if stage == "Idea" and not any(b == self.now for _, b in self.blocked(n)):
+            return "Being planned", max(ts(item["created"]), latest("reopened") or ts(item["created"]))
+        return "line"
+
     def segments(self, n):
         """[(start, end, segment)] for an idea from filing to merge (or close, or now), merged where adjacent."""
         rec = self.record(n)
@@ -427,7 +505,7 @@ def mac_jobs(snap):
 
 # First match wins. A shard stopped by its sibling says "Fast fail: ci-ios-… failed first"; the sibling's own
 # annotation names the cause. The ci-ios gate names each shard's result ("cancelled", older runs "abandoned").
-CAUSES = (("Test failed", re.compile(r"Fast fail: (?!ci-ios-(?:test|screens) failed first)")),
+CAUSES = (("Test failed", re.compile(r"Tests failed: |Fast fail: (?!ci-ios-(?:test|screens) failed first)")),
           ("Build or test failed", re.compile(r"exit code 65")),
           ("ci-core", re.compile(r"ci-core failed on this head")),
           ("Timed out", re.compile(r"maximum execution time|timed out", re.I)),

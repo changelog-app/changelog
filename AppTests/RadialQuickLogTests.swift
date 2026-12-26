@@ -5,6 +5,15 @@ import Testing
 
 @MainActor
 struct RadialQuickLogTests {
+  @Test func stopTimeLabelsUseCompactDurations() {
+    let journal = Journal(url: URL(fileURLWithPath: "unused-radial-labels-\(UUID()).jsonl"))
+    let store = QuickLogStore(journal: journal, publisher: .discarding)
+    let slot = RadialSlot.stopNursing(UUID())
+    let minutes = Array(TimeShortcutPreferences.allowedMinutes)
+    let choices = slot.choices(store: store, unit: .milliliters, times: minutes)
+    #expect(choices.map(\.label) == minutes.map { DurationText.compact(minutes: $0) })
+  }
+
   @Test func bottleShortcutOverridesRestorePerUnitWithTimeRingOff() throws {
     let suite = UUID().uuidString
     let defaults = try #require(UserDefaults(suiteName: suite))

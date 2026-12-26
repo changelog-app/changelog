@@ -79,10 +79,12 @@ and both budgets are read again before the post. Only one allowed → that one
 alone, as before. Unrelated red
 runs do not veto repair; never rerun failed jobs. Exception (coordinator relay
 2026-12-15, #241): PR CI jobs cancelled before any runner picked them up are
-not a red round; `stop` re-runs failed jobs every 5 min for 6 h per run, then
-posts one notice on the PR (main runs: #84 bot log; Actions token; coordinator 2026-12-16: was
-3×, 30 min apart, but "not acquired" costs no runner minutes, and a spent cap
-left #341 silent). None on a conflicting PR or a hand-parked one: green can't
+not a red round; `stop` re-runs failed jobs every 5 min until they get a runner,
+the head changes or the PR closes or is halted (Actions token). Decided by factory
+2026-12-25 (coordinator relay): no limit of our own, because "not acquired"
+costs no runner minutes and says nothing about the code; 3× left #341 silent,
+6 h left #719 for a hand re-run. GitHub allows 50 re-runs per run. A job that
+got a runner and died is not this case. None on a conflicting PR or a hand-parked one: green can't
 merge or unpark it (coordinator 2026-12-24, #651, #598). Optional `ci-ios-timer` alone unacquired: no re-run, not red
 (coordinator 2026-12-22, xcode-27 shortage). A real timer red (ran, failed) is a red round like a shard's: repair,
 diagnosis, admission hold (coordinator 2026-12-23, #598). Same for the newest `main` push CI run
@@ -96,12 +98,15 @@ or every failed shard failed only in iOS tests at sites the #414
 bot-log line (#84; #147 until 2026-12-22) named costliest in 3 days (flake). Held → no `@copilot` round, not a
 red round; `stop` re-runs failed jobs once per head (PR marker). Infra still
 red → one line per head on the open `factory:ci-infra` issue (opened once).
+First red iOS round stops at its first failure, later ones list every failure (coordinator 2026-12-25). A PR
+stalled on a cut list restarts once: branch updated, limits from zero (#679), except merge requests: no cut list ever spent one.
 Head's CI run still open → repair asks only for a red ci-core, never parks (`stop` judges first; #684, #679). Flake still red → normal red round. Second red round → one `factory-diagnose` run
 per PR (read-only gh-aw agent, safe-output comment, threat detection);
 repair links its verified diagnosis in one owner `@copilot` round. Failed
 diagnosis or none within 30 min → asked again, also for a PR it already
 stalled or repair parked. Fix worked but another test fails on the new head
-(#679) → its own diagnosis. Max three per PR in all. Same test again or the third failed →
+(#679) → its own diagnosis; with a full list, one of its tests fixed is enough. Max three per PR in all. No
+progress or the third failed →
 `factory:stalled` (final once newer than the request). Compile-only red head:
 no round or stall, two nudges per PR outside the repair budget (Copilot can't
 compile the app on Linux; coordinator 2026-12-24, #679/#684). Parks and stalls
@@ -141,7 +146,7 @@ serializes runs. Verified plan, incomplete publish → controller finishes it
 (input marker, decision label, `plan:posted`).
 
 Recovery limits, not a promise a retry runs. Controller automates only
-missing-plan retries, 6 h of runner-starved CI re-runs and one held
+missing-plan retries, runner-starved CI re-runs (no limit) and one held
 (infra or flake) re-run per head; a merge group that failed only outside
 its tests re-queues once per head; a head failing only `main`'s tracked
 failure waits, then gets one branch update when that fix merges

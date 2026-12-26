@@ -150,9 +150,10 @@ public actor SyncSession {
     return try await live.widgetState()
   }
 
-  public func knownTimes() async throws -> WidgetSnapshot? {
+  /// For `WidgetSnapshot.showing(server:known:shared:local:phone:)`.
+  public func knownWidget() async throws -> (times: WidgetSnapshot, shared: UUID?)? {
     guard let live, !isPractice else { throw SyncSessionError.realDataBlocked }
-    return try await live.knownTimes()
+    return try await live.knownWidget()
   }
 
   public func appendPractice(_ event: CareEvent) async throws -> AppendOutcome {
@@ -167,9 +168,13 @@ public actor SyncSession {
   }
 
   /// Run each caller's verified batch after the preceding pass, even across actor suspension.
+  /// A caller whose time runs out can end its own pass. The others in the queue go on.
   @discardableResult
-  public func synchronize(only verified: Set<UUID>? = nil) async throws -> SyncStateSnapshot {
+  public func synchronize(
+    only verified: Set<UUID>? = nil, cancelPassOnCancellation: Bool = false
+  ) async throws -> SyncStateSnapshot {
     guard !invalidated else { throw CancellationError() }
+    if cancelPassOnCancellation { try Task.checkCancellation() }
     let previous = tail
     let id = UUID()
     let task = Task {
@@ -183,7 +188,11 @@ public actor SyncSession {
       passes[id] = nil
       if tail == task { tail = nil }
     }
-    return try await task.value
+    return try await withTaskCancellationHandler {
+      try await task.value
+    } onCancel: {
+      if cancelPassOnCancellation { task.cancel() }
+    }
   }
 
   private func runPass(only verified: Set<UUID>?) async throws -> SyncStateSnapshot {

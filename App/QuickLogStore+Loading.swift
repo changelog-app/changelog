@@ -136,18 +136,23 @@ struct ShortcutEnvironment {
   }
 
   func finishSave(_ store: QuickLogStore?, access: DemoModeStore.Access) async throws {
+    // Ask now: iOS grants the time a moment later, and may suspend the app once the intent returns.
+    let time = store?.live.map { UploadTime($0.uploadTime) }
+    var uploading = false
+    defer { if !uploading { time?.end() } }
     await publisher.finishPublication()
     try await check(access)
-    guard let store, let flow = store.sharing, let live = store.live,
+    guard let time, let store, let flow = store.sharing, let live = store.live,
       let member = flow.liveMembership, !member.practice
     else { return }
     let history = try await withJournal(access) { try? $0.loadWithNewerEntries() }
     if let history, flow.liveMembership == member {
-      store.project(history)
+      store.showSaved(history, author: member.join)
     }
-    Task {
+    uploading = true
+    time.run {
       guard (try? await check(access)) != nil, flow.liveMembership == member else { return }
-      _ = await live.fetch(flow: flow, upload: true)
+      _ = await live.fetch(flow: flow)
     }
   }
 }
@@ -157,11 +162,14 @@ extension QuickLogStore {
     live = nil
     syncState = nil
     verifiedForSync.removeAll()
+    recentSyncSaves.removeAll()
     catchUpFailed = false
   }
 
-  var verifiedLiveIDs: Set<UUID> {
-    var ids = Set(events.map(\.id))
+  var verifiedLiveIDs: Set<UUID> { verifiedLiveIDs(in: events) }
+
+  func verifiedLiveIDs(in snapshot: [CareEvent]) -> Set<UUID> {
+    var ids = Set(snapshot.map(\.id))
     for failure in failures {
       ids.remove(failure.id)
       if let stop = pastFeedStops[failure.id] { ids.remove(stop.id) }
@@ -187,6 +195,7 @@ extension QuickLogStore {
     syncState = state
     catchUpFailed = state.catchUpFailed
     verifiedForSync.subtract(merged.map(\.id))
+    pruneSyncSaves(state)
     let previous = events
     guard previous != merged,
       await Self.publishMerge(
@@ -238,7 +247,6 @@ extension QuickLogStore {
       CareEvent(
         id: eventID, kind: .correction(entryID: id, replacement: replacement, observed: observed)))
   }
-
 }
 
 extension QuickLogStore {
@@ -296,6 +304,7 @@ extension QuickLogStore {
         let state = try await session.synchronize(only: eligible)
         syncState = state
         verifiedForSync = verifiedForSync.filter { state.status(for: $0) != .synced }
+        pruneSyncSaves(state)
         catchUpFailed = state.catchUpFailed
         project(try await session.journal.loadWithNewerEntries())
       } catch {

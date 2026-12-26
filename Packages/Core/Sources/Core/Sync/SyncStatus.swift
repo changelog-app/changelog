@@ -25,6 +25,16 @@ public enum SyncStatus: Equatable, Sendable {
   }
 }
 
+public enum UnsentEntryIndicator {
+  public static func visibleAt(after save: Date) -> Date {
+    save.addingTimeInterval(10)
+  }
+
+  public static func isVisible(savedAt: Date?, now: Date) -> Bool {
+    savedAt.map { now >= visibleAt(after: $0) } ?? true
+  }
+}
+
 public struct ClockSkewMonitor: Sendable {
   private var previousOutside = false
   public private(set) var warning = false
@@ -72,6 +82,8 @@ public struct SyncStateSnapshot: Equatable, Sendable {
   public let catchUpFailed: Bool
   var passStatus: SyncStatus?
   public internal(set) var sharingEnded = false
+  /// The others' widgets lack something the log has. Worth another pass, not a message.
+  public internal(set) var summaryPending = false
 
   static var ended: Self {
     Self(confirmed: [], failed: [], pendingIDs: [], catchUpFailed: false, sharingEnded: true)

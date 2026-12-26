@@ -74,10 +74,11 @@ struct PebbleRoot: View {
   @State private var radial = RadialInteraction()
   @State private var stopAccessibilityFocus = StopAccessibilityFocus()
   @State private var account = AccountHolder()
+  @State private var savedBanner = SavedBannerPresentation()
   @State private var lastFailureAnnouncement: String?
   #if DEBUG && targetEnvironment(simulator)
     @State private var qaReply: String?
-    @State private var qaTypeSize = DynamicTypeSize.large
+    @State private var qaPresentation = QAPresentationState()
   #endif
 
   init(runtime: PracticePushRuntime) {
@@ -86,11 +87,21 @@ struct PebbleRoot: View {
 
   var body: some View {
     #if DEBUG && targetEnvironment(simulator)
-      if QAHooks.testDynamicType {
-        journal.dynamicTypeSize(qaTypeSize)
-          .task { for await size in QAHooks.typeSizeRequests() { qaTypeSize = size } }
-      } else {
-        journal
+      Group {
+        if QAHooks.testDynamicType {
+          journal.dynamicTypeSize(qaPresentation.typeSize)
+            .task {
+              for await size in QAHooks.typeSizeRequests() { qaPresentation.typeSize = size }
+            }
+        } else {
+          journal
+        }
+      }
+      .environment(qaPresentation)
+      .task {
+        for await inactive in QAHooks.estimatePrivacyRequests() {
+          qaPresentation.estimateInactive = inactive
+        }
       }
     #else
       journal
@@ -99,7 +110,7 @@ struct PebbleRoot: View {
 
   private var typeSize: DynamicTypeSize {
     #if DEBUG && targetEnvironment(simulator)
-      if QAHooks.testDynamicType { return qaTypeSize }
+      if QAHooks.testDynamicType { return qaPresentation.typeSize }
     #endif
     return systemTypeSize
   }
@@ -109,10 +120,10 @@ struct PebbleRoot: View {
     let openToday = NotificationCenter.default.publisher(for: OpenTodayForTimerIntent.notification)
     return TimelineView(.everyMinute) { context in
       #if DEBUG && targetEnvironment(simulator)
-        let now = QAHooks.date(context.date)
+        let now = QAHooks.date(store.journalNow(tick: context.date))
         let hour = QAHooks.appearanceHour ?? Calendar.current.component(.hour, from: now)
       #else
-        let now = context.date
+        let now = store.journalNow(tick: context.date)
         let hour = Calendar.current.component(.hour, from: now)
       #endif
       let preferredScheme = PebbleMode.preferredScheme(hour: hour)
@@ -128,7 +139,7 @@ struct PebbleRoot: View {
         }
         Tab("Timeline", systemImage: "list.bullet", value: Page.timeline) {
           journalNavigation(palette) {
-            TimelineScreen(store: store, now: now)
+            TimelineScreen(store: store, now: now, account: account)
           }
           .environment(\.ownsStopFocus, page == .timeline)
           .id(store.eraseGeneration)
@@ -195,7 +206,7 @@ struct PebbleRoot: View {
         return
       }
       guard scenePhase == .active else {
-        live.suspend()
+        live.leaveScreen()
         return
       }
       if !member.practice {
@@ -232,23 +243,23 @@ struct PebbleRoot: View {
     .sensoryFeedback(.warning, trigger: store.failedCount)
     // Bodies live in typed methods: inline, they made `body` one expression too slow to type-check under load
     // (nightly run 50558931933: "unable to type-check this expression in reasonable time").
-    .onChange(of: store.aggregateSyncStatus) { previous, status in
-      announceSync(from: previous, to: status)
+    .onChange(of: store.aggregateSyncStatus) { _, status in
+      announceSyncFailure(status)
     }
     .onChange(of: store.failedCount) { announceFailedSave() }
-    .task(id: store.savedCount) { await showSavedBanner() }
+    .task(id: savedBanner.taskID(savedCount: store.savedCount, active: scenePhase == .active)) {
+      guard scenePhase == .active, !Task.isCancelled else { return }
+      savedBanner.shownCount = store.savedCount
+      await showSavedBanner()
+    }
     .onChange(of: store.banner) { announceBannerFailure() }
   }
 }
 
 extension PebbleRoot {
-  private func announceSync(from previous: SyncStatus?, to status: SyncStatus?) {
-    guard scenePhase == .active, let previous, let status else { return }
-    if status == .failed {
-      AccessibilityNotification.Announcement("Couldn't sync. Tap to retry.").post()
-    } else if status == .synced, previous == .failed {
-      AccessibilityNotification.Announcement("All entries synced").post()
-    }
+  private func announceSyncFailure(_ status: SyncStatus?) {
+    guard scenePhase == .active, status == .failed else { return }
+    AccessibilityNotification.Announcement("Couldn't sync. Tap to retry.").post()
   }
 
   private func announceFailedSave() {

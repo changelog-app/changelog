@@ -6,10 +6,8 @@ extension QuickLogScreenshotTests {
   @MainActor
   func captureEstimateDetails(_ palette: Palette) throws {
     let states = [
-      ("band", "Across 8 feeds"), ("learned", "Only 2 gaps"),
-      ("sparse", "Automatic needs at least 6"), ("long", "Long gaps need 10"),
-      ("fixed", "Your setting adds 2 hours"), ("midnight", "Your setting adds 3 hours"),
-      ("empty", "There’s no feed start"),
+      ("band", "The typical gap was"), ("sparse", "Automatic needs at least 6"),
+      ("midnight", "Your setting adds 3 hours"),
     ]
     for (state, reason) in states {
       try captureDetailsState(state, reason: reason, palette: palette)
@@ -37,11 +35,11 @@ extension QuickLogScreenshotTests {
   private func launchEstimateDetails(
     _ state: String, palette: Palette, ax5: Bool = false
   ) throws -> XCUIApplication {
-    let automatic = state != "fixed" && state != "midnight" && state != "off"
+    let automatic = state == "band" || state == "sparse"
     let time =
       switch state {
-      case "sparse", "long": "14:41"
-      case "midnight": "23:30"
+      case "sparse": "14:41"
+      case "midnight": "00:30"
       default: "13:10"
       }
     var arguments = [
@@ -49,16 +47,18 @@ extension QuickLogScreenshotTests {
       "-qaEstimateFixture", state, "-AppleLanguages", "(en)", "-AppleLocale", "en_US",
       "-qaEstimateNursing", state == "band" ? "YES" : "NO", "-qaInAppTimersOnly",
       "-nextFeedEstimateMode", automatic ? "automatic" : "fixed",
+      "-nextFeedIntervalMinutes", state == "off" ? "0" : (state == "sparse" ? "150" : "180"),
     ]
-    if state != "long" {
-      arguments += [
-        "-nextFeedIntervalMinutes", state == "off" ? "0" : (state == "fixed" ? "150" : "180"),
-      ]
-    }
     if state == "midnight" {
       arguments += ["-UIPreferredContentSizeCategoryName", UIContentSizeCategory.large.rawValue]
     }
     arguments += ["-nextFeedLastFixedMinutes", state == "sparse" ? "150" : "0"]
+    if state == "sparse" {
+      arguments += ["-nextFeedPickedFixedInterval", "YES"]
+    }
+    if state == "band", !ax5 {
+      arguments += ["-qaEstimatePrivacy", "YES", "-qaTestDynamicType", "YES"]
+    }
     if ax5 {
       arguments += [
         "-UIPreferredContentSizeCategoryName",
@@ -76,7 +76,7 @@ extension QuickLogScreenshotTests {
     let navigation = app.navigationBars["Next feed estimate"]
     if state == "midnight" {
       let label = card.label.split(whereSeparator: \.isWhitespace).joined(separator: " ")
-      XCTAssertTrue(label.hasPrefix("Next feed estimate: around 2:00 AM."), label)
+      XCTAssertTrue(label.hasPrefix("Next feed estimate: around 2:30 AM."), label)
       XCTAssertFalse(label.contains("Dec"), label)
       let rendered = try renderedText(in: card)
       XCTAssertTrue(rendered.contains("around"), rendered)
@@ -88,15 +88,20 @@ extension QuickLogScreenshotTests {
     let explanation = app.descendants(matching: .any)
       .matching(NSPredicate(format: "label CONTAINS %@", reason)).firstMatch
     XCTAssertTrue(explanation.exists, reason)
-    try assertFallbackDetails(state, in: app)
+    if state == "sparse" { try assertFallbackDetails(in: app) }
     if state == "midnight" {
       let hero = app.staticTexts.matching(NSPredicate(format: "label BEGINSWITH 'Around '"))
       let label = hero.firstMatch.label.split(whereSeparator: \.isWhitespace).joined(separator: " ")
-      XCTAssertEqual(label, "Around 2:00 AM")
+      XCTAssertEqual(label, "Around 2:30 AM")
+      assertMidnightAnchor(in: app)
+      let rendered = try renderedText(in: app).split(whereSeparator: \.isWhitespace)
+        .joined(separator: " ")
+      XCTAssertTrue(rendered.contains("Dec 14 at 11:30 PM"), rendered)
       XCTAssertTrue(app.buttons["estimateSettings"].isHittable)
     }
     addEstimateScreenshot(app, named: "estimate-\(palette.rawValue)-details-\(state)")
     guard state == "band" else { return }
+    assertEstimateDetailsStayOpen(in: app)
     tapWhenEnabled(navigation.buttons["Close"])
     XCTAssertTrue(navigation.waitForNonExistence(timeout: Self.busyTimeout))
     tapWhenEnabled(try revealEstimate(in: app))
@@ -116,35 +121,50 @@ extension QuickLogScreenshotTests {
   }
 
   @MainActor
-  private func assertFallbackDetails(_ state: String, in app: XCUIApplication) throws {
-    let visibleTitle: String
-    switch state {
-    case "sparse":
-      visibleTitle = "Why2h30min"
-      let heading = app.staticTexts.matching(
-        NSPredicate(format: "label BEGINSWITH 'Why 2 hours' AND label ENDSWITH '30 minutes?'"))
-      XCTAssertTrue(heading.firstMatch.exists)
-      XCTAssertTrue(app.staticTexts["4 feeds in 48 hours"].exists)
-      XCTAssertTrue(app.staticTexts["Feed starts today"].exists)
-      let starts = app.staticTexts.matching(NSPredicate(format: "label BEGINSWITH 'Feed start,'"))
-      let labels = starts.allElementsBoundByIndex.map {
-        $0.label.split(whereSeparator: \.isWhitespace).joined(separator: " ")
-      }
-      XCTAssertEqual(
-        labels, ["6:00 AM", "8:25 AM", "11:00 AM", "2:41 PM"].map { "Feed start, \($0)" })
-    case "long":
-      visibleTitle = "Whythedefault3h"
-      XCTAssertTrue(app.staticTexts["Why the default 3 hours?"].exists)
-      let lead = "The typical gap of 5 hours exceeds 4 hours"
-      let reason = app.staticTexts.matching(NSPredicate(format: "label BEGINSWITH %@", lead))
-      XCTAssertTrue(reason.firstMatch.exists)
-      XCTAssertTrue(
-        app.staticTexts[
-          "With fewer than 10 feeds, Automatic adds the default 3 hours to the latest feed start."
-        ].exists)
-    default: return
+  private func assertMidnightAnchor(in app: XCUIApplication) {
+    let anchor = app.staticTexts.matching(NSPredicate(format: "label BEGINSWITH 'The last feed'"))
+      .firstMatch
+    let spoken = anchor.label.split(whereSeparator: \.isWhitespace).joined(separator: " ")
+    XCTAssertEqual(spoken, "The last feed started on December 14 at 11:30 PM.")
+  }
+
+  @MainActor
+  private func assertEstimateDetailsStayOpen(in app: XCUIApplication) {
+    let nav = app.navigationBars["Next feed estimate"]
+    let standard = element("estimateGapStrip", in: app)
+    let large = app.staticTexts["Oldest to newest · 48 hours"]
+    XCTAssertTrue(standard.exists)
+    notify_post("com.kivarsha.changelog.qa-text-size.accessibility1")
+    XCTAssertTrue(large.waitForExistence(timeout: Self.busyTimeout))
+    XCTAssertFalse(standard.exists)
+    notify_post("com.kivarsha.changelog.qa-estimate-scene.inactive")
+    XCTAssertTrue(nav.waitForNonExistence(timeout: Self.busyTimeout))
+    XCTAssertFalse(large.exists)
+    XCTAssertFalse(app.buttons["estimateSettings"].exists)
+    notify_post("com.kivarsha.changelog.qa-estimate-scene.active")
+    XCTAssertTrue(nav.waitForExistence(timeout: Self.busyTimeout))
+    XCTAssertTrue(large.exists)
+    notify_post("com.kivarsha.changelog.qa-text-size.large")
+    XCTAssertTrue(standard.waitForExistence(timeout: Self.busyTimeout))
+  }
+
+  @MainActor
+  private func assertFallbackDetails(in app: XCUIApplication) throws {
+    let heading = app.staticTexts.matching(
+      NSPredicate(format: "label BEGINSWITH 'Why 2 hours' AND label ENDSWITH '30 minutes?'"))
+    XCTAssertTrue(heading.firstMatch.exists)
+    XCTAssertTrue(app.staticTexts["4 feeds in 48 hours"].exists)
+    XCTAssertTrue(app.staticTexts["Feed starts today"].exists)
+    let fallback = app.staticTexts.matching(
+      NSPredicate(format: "label CONTAINS 'your last fixed interval of 2 hours'"))
+    XCTAssertTrue(fallback.firstMatch.exists)
+    let starts = app.staticTexts.matching(NSPredicate(format: "label BEGINSWITH 'Feed start,'"))
+    let labels = starts.allElementsBoundByIndex.map {
+      $0.label.split(whereSeparator: \.isWhitespace).joined(separator: " ")
     }
-    XCTAssertTrue(try renderedText(in: app).filter { !$0.isWhitespace }.contains(visibleTitle))
+    XCTAssertEqual(
+      labels, ["6:00 AM", "8:25 AM", "11:00 AM", "2:41 PM"].map { "Feed start, \($0)" })
+    XCTAssertTrue(try renderedText(in: app).filter { !$0.isWhitespace }.contains("Why2h30min"))
   }
 
   @MainActor
@@ -182,35 +202,6 @@ extension QuickLogScreenshotTests {
     let version = scroll.staticTexts
       .matching(NSPredicate(format: "label BEGINSWITH %@", "Version "))
     XCTAssertFalse(version.firstMatch.exists, "Today must not show the app version.")
-  }
-
-  @MainActor
-  func captureIncreasedContrastEstimate(
-    _ palette: Palette, named name: String, rgb: UInt32
-  ) throws -> XCTAttachment {
-    let app = try launchWithSyntheticJournal(palette)
-    defer { app.terminate() }
-    return try captureEstimate(app, named: name, palette: palette, markerRGB: rgb)
-  }
-
-  @MainActor
-  func assertEstimateClock(
-    _ estimate: XCUIElement, scale: CGFloat, rgb: UInt32, named name: String
-  ) throws {
-    // Isolate the leading clock; the source text also uses textSecondary at normal contrast.
-    let frame = estimate.frame
-    let band = CGRect(
-      x: frame.minX * scale, y: (frame.midY - 14) * scale,
-      width: 24 * scale, height: 28 * scale)
-    let pixels = try rgbRows(of: XCUIScreen.main.screenshot(), in: band)
-    let expected = [16, 8, 0].map { Int((rgb >> $0) & 0xFF) }
-    let count = pixels.joined().count { color in
-      expected.indices.allSatisfy { abs((color >> (16 - 8 * $0) & 0xFF) - expected[$0]) <= 6 }
-    }
-    XCTAssertGreaterThan(
-      count, Int(16 * scale * scale),
-      "\(name) missing \(String(format: "%06X", rgb)) Increase Contrast clock at \(frame)"
-    )
   }
 
   /// Rows of 0xRRGGBB sRGB pixels inside `rect` (pixels) of a screenshot.

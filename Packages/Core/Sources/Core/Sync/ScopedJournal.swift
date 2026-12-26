@@ -5,6 +5,9 @@ struct ScopedSyncState: Codable {
   var cursor: SyncCursor?
   var confirmed: Set<UUID> = []
   var conflicts: Set<UUID> = []
+  /// The conflicts among them where the log has another line under that ID. Builds through 2782
+  /// didn't tell.
+  var collisions: Set<UUID>?
   // A concurrent merge can dirty a newer projection while the previous RPC is in flight.
   var summaryRevision: UUID?
   var summaryStamp: CareEvent.HLC?
@@ -70,8 +73,30 @@ extension Journal {
   func scopedState(_ scope: SyncScope) throws -> ScopedSyncState {
     try requireScope(scope)
     try prepareFile()
+    return try readScopedState(scope)
+  }
+
+  private func readScopedState(_ scope: SyncScope) throws -> ScopedSyncState {
     guard let bytes = try verifiedSidecar(scopedURL(scope)) else { return ScopedSyncState() }
-    return try JSONDecoder().decode(ScopedSyncState.self, from: bytes)
+    var state = try JSONDecoder().decode(ScopedSyncState.self, from: bytes)
+    // Any of them can be one. The log's line is behind the cursor and never comes again.
+    state.collisions = state.collisions ?? state.conflicts
+    return state
+  }
+
+  /// Local history only. Does not prepare the journal, enable sharing, or contact the server.
+  public func sharingHistory(_ scope: SyncScope, enrollment: UUID) throws -> SyncDiagnostics? {
+    try requireScope(scope)
+    guard try existingSharingDirectory(), let bytes = try verifiedSidecar(url) else { return nil }
+    let state = try readScopedState(scope)
+    let history = try Self.replay(bytes)
+    let pending = try candidates(
+      scope, state: state, author: enrollment, only: nil, history: history)
+    let timeline = Timeline(events: history.events, now: now())
+    return SyncDiagnostics(
+      lastSync: state.lastSync, pendingCount: pending.count(in: scope),
+      heldCount: timeline.heldCount + (state.held?.count ?? 0),
+      integrityConflictCount: state.conflicts.count)
   }
 
   private func saveScoped(_ state: ScopedSyncState, scope: SyncScope) throws {
@@ -135,6 +160,8 @@ extension Journal {
     state.conflicts.formUnion(merged.conflicts)
     // The log has since taken an entry it refused from here.
     state.conflicts.subtract(matches.subtracting(merged.conflicts))
+    state.collisions = (state.collisions ?? []).union(merged.conflicts)
+      .intersection(state.conflicts)
     state.confirmed.formUnion(matches)
     state.confirmed.subtract(state.conflicts)
     if changed {
@@ -150,41 +177,6 @@ extension Journal {
       try saveScoped(state, scope: scope)
     }
     return merged.conflicts.count
-  }
-
-  func scopedSummary(_ scope: SyncScope) throws -> (SyncSummary, UUID)? {
-    let state = try scopedState(scope)
-    guard let revision = state.summaryRevision, let stamp = state.summaryStamp
-    else { return nil }
-    let timeline = try confirmedTimeline(state)
-    let summary = Summary(timeline: timeline)
-    let nursing = summary.openNursing
-    let fields = SyncSummary(
-      lastFeedAtMs: summary.lastFeedStart.flatMap(CareEvent.milliseconds),
-      lastDiaperAtMs: summary.lastDiaper.flatMap { CareEvent.milliseconds($0.date) },
-      nursingSinceMs: nursing.flatMap { CareEvent.milliseconds($0.date) },
-      nursingBy: nursing.flatMap { timeline.session($0.id)?.by },
-      stamp: stamp)
-    return (fields, revision)
-  }
-
-  // Unrelated pending uploads do not block retries of the last verified projection.
-  private func confirmedTimeline(_ state: ScopedSyncState) throws -> Timeline {
-    let history = try Self.replay(verifiedJournalBytes())
-    return Timeline(events: history.events.filter { state.confirmed.contains($0.id) }, now: now())
-  }
-
-  /// What the server held when this phone last caught up, in the terms a widget reads.
-  func knownTimes(_ scope: SyncScope) throws -> WidgetSnapshot? {
-    let state = try scopedState(scope)
-    // Until our own times are published, the server still shows older ones.
-    guard let caughtUp = state.cursor?.createdAt, state.summaryRevision == nil else { return nil }
-    let summary = try Summary(timeline: confirmedTimeline(state))
-    // The widget gets this time from the server in whole milliseconds, cut off.
-    let micros = (caughtUp.timeIntervalSince1970 * 1_000_000).rounded()
-    return WidgetSnapshot(
-      serverFeed: summary.lastFeedStart, serverDiaper: summary.lastDiaper?.date,
-      changedAt: Date(timeIntervalSince1970: (micros / 1000).rounded(.down) / 1000))
   }
 
   /// The log won't take this entry. One conflict keeps all of it on this phone.
@@ -232,11 +224,12 @@ extension Journal {
       pendingIDs: Set(pending.lines.map(\.id)),
       catchUpFailed: catchUpFailed)
     if !scope.practice {
-      snapshot.pendingEntryCount = Set(pending.lines.map { pending.owners[$0.id] ?? $0.id }).count
+      snapshot.pendingEntryCount = pending.count(in: scope)
     }
-    if catchUpFailed || !state.conflicts.isEmpty {
+    snapshot.summaryPending = state.summaryRevision != nil
+    if catchUpFailed {
       snapshot.passStatus = .failed
-    } else if snapshot.aggregate != .failed, state.summaryRevision != nil || state.lastSync == nil {
+    } else if snapshot.aggregate != .failed, state.lastSync == nil {
       snapshot.passStatus = .waiting
     }
     return snapshot
@@ -246,12 +239,17 @@ extension Journal {
     let lines: [PendingLine]
     /// Event to entry.
     var owners: [UUID: UUID] = [:]
+
+    func count(in scope: SyncScope) -> Int {
+      scope.practice ? lines.count : Set(lines.map { owners[$0.id] ?? $0.id }).count
+    }
   }
 
   private func candidates(
-    _ scope: SyncScope, state: ScopedSyncState, author: UUID, only: Set<UUID>?
+    _ scope: SyncScope, state: ScopedSyncState, author: UUID, only: Set<UUID>?,
+    history: Replay? = nil
   ) throws -> Candidates {
-    let history = try pendingHistory(scoped: true)
+    let history = try history ?? pendingHistory(scoped: true)
     if scope.practice {
       return try Candidates(
         lines: Self.pendingLines(

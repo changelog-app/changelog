@@ -25,11 +25,11 @@ public struct WidgetSnapshot: Codable, Equatable, Sendable {
 
   public struct Today: Codable, Equatable, Sendable {
     public let day: Date
-    public fileprivate(set) var feeds = 0
+    public internal(set) var feeds = 0
     /// Total bottle volume in mL.
-    public fileprivate(set) var bottleTotal = 0.0
-    public fileprivate(set) var wet = 0
-    public fileprivate(set) var dirty = 0
+    public internal(set) var bottleTotal = 0.0
+    public internal(set) var wet = 0
+    public internal(set) var dirty = 0
   }
 
   public let runningFeedStart: Date?
@@ -220,8 +220,8 @@ public struct WidgetSnapshot: Codable, Equatable, Sendable {
   /// False after a push, until the app has the entries behind the new times.
   public var countsAreCurrent: Bool { today != nil }
 
-  public func visibleMarks(now: Date, quickLog: Bool = false) -> [Mark] {
-    let window = DayLineWindow(now: now, quickLog: quickLog).start...now
+  public func visibleMarks(now: Date) -> [Mark] {
+    let window = DayLineWindow(now: now).start...now
     if let marks { return marks.filter { window.contains($0.date) } }
     return (recent ?? []).reversed().compactMap { row in
       guard window.contains(row.date),
@@ -231,9 +231,9 @@ public struct WidgetSnapshot: Codable, Equatable, Sendable {
     }
   }
 
-  public func visibleEstimate(now: Date, quickLog: Bool = false) -> Date? {
+  public func visibleEstimate(now: Date) -> Date? {
     guard let nextFeedAround else { return nil }
-    let window = DayLineWindow(now: now, quickLog: quickLog)
+    let window = DayLineWindow(now: now)
     return window.showsEstimate(nextFeedAround, running: runningFeedStart) ? nextFeedAround : nil
   }
 
@@ -241,6 +241,8 @@ public struct WidgetSnapshot: Codable, Equatable, Sendable {
     // A changed time zone can invalidate the saved day boundary without a midnight rollover.
     guard let today, calendar.startOfDay(for: today.day) == today.day else { return nil }
     let day = calendar.startOfDay(for: date)
+    // Another phone's day can start before this one's. Nobody knows this day's totals then.
+    guard today.day <= day else { return nil }
     return today.day == day ? today : Today(day: day)
   }
 }

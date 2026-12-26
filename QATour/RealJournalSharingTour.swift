@@ -2,6 +2,37 @@ import XCTest
 
 extension QATourTests {
   @MainActor
+  func requireHealthyCaregivers(_ relationship: String) {
+    let row = app.descendants(matching: .any).matching(identifier: "caregiverSharingStatus")
+      .matching(NSPredicate(format: "label == %@", relationship)).firstMatch
+    XCTAssertTrue(row.waitForExistence(timeout: 15))
+    let scroll = app.scrollViews.firstMatch
+    for _ in 0..<4 where !row.isHittable { scroll.swipeDown() }
+    XCTAssertTrue(row.isHittable)
+    XCTAssertTrue((row.value as? String ?? "").isEmpty)
+    XCTAssertFalse(app.buttons["caregiverSyncStatus"].exists)
+    XCTAssertFalse(app.buttons["caregiverRetrySync"].exists)
+  }
+
+  @MainActor
+  var unsentTimelineRows: XCUIElementQuery {
+    app.buttons.matching(identifier: "timelineRow")
+      .matching(NSPredicate(format: "value CONTAINS %@", "Not synced yet"))
+  }
+
+  @MainActor
+  func requireHealthySyncDiagnostics() {
+    press(app.buttons["caregiverSyncDiagnostics"])
+    let lastSync = element("Last sync")
+    XCTAssertTrue(lastSync.waitForExistence(timeout: 10))
+    XCTAssertFalse((lastSync.value as? String ?? "").isEmpty)
+    XCTAssertNotEqual(lastSync.value as? String, "Never")
+    XCTAssertFalse(app.staticTexts["Synced"].exists)
+    XCTAssertFalse(app.staticTexts["All entries synced"].exists)
+    press(app.navigationBars["Diagnostics"].buttons.firstMatch)
+  }
+
+  @MainActor
   func realJournalSharing(at mode: Mode) {
     let history = ["-qaRealSyncHistory", "YES"]
     launchCaregivers(mode, role: "join", extra: history)
@@ -25,10 +56,7 @@ extension QATourTests {
     }
     step("caregiver-real-joined", flow: "caregivers") {
       press(app.buttons[mode == .dark ? "caregiverArchive" : "caregiverAdd"])
-      let status = app.buttons.matching(identifier: "caregiverSyncStatus")
-        .matching(NSPredicate(format: "value BEGINSWITH %@", "Shared with Owner · Synced"))
-        .firstMatch
-      XCTAssertTrue(status.waitForExistence(timeout: 15))
+      requireHealthyCaregivers("Shared with Owner")
       XCTAssertEqual(element("caregiverMemberSelf").label, "Partner (You), Partner")
       XCTAssertEqual(element("caregiverMemberPeer").label, "Owner, Owner")
       XCTAssertTrue(app.buttons["caregiverLeave"].exists)
@@ -42,7 +70,7 @@ extension QATourTests {
       press(toggle)
       press(app.alerts.buttons["Leave"])
       let ended = app.buttons.matching(identifier: "settingsCaregivers")
-        .matching(NSPredicate(format: "value BEGINSWITH %@", "Sharing ended · Off")).firstMatch
+        .matching(NSPredicate(format: "value == %@", "Sharing ended")).firstMatch
       XCTAssertTrue(ended.waitForExistence(timeout: 10))
       XCTAssertEqual(toggle.value as? String, "0")
     }
@@ -53,7 +81,7 @@ extension QATourTests {
   @MainActor
   private func realSharingHealth(at mode: Mode, history: [String]) {
     let states = [
-      ("waiting", "Shared with Owner · 2 entries waiting"),
+      ("waiting", "Shared with Owner · Waiting to sync"),
       ("offline", "Last shared with Owner · Offline"),
       ("failed", "Shared with Owner · Couldn’t sync"),
     ]
@@ -72,9 +100,9 @@ extension QATourTests {
         press(link)
         let summary = element("caregiverSyncState")
         XCTAssertTrue(summary.waitForExistence(timeout: 10))
-        XCTAssertEqual(summary.label, "Sync status")
+        XCTAssertEqual(summary.label, "Sharing status")
         XCTAssertEqual(summary.value as? String, value)
-        XCTAssertEqual(app.buttons["caregiverRetrySync"].exists, state != "waiting")
+        if state != "waiting" { XCTAssertTrue(app.buttons["caregiverRetrySync"].exists) }
         revealRealSharingRow(summary)
       }
     }

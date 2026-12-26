@@ -28,6 +28,8 @@ START = datetime(2026, 12, 11, tzinfo=timezone.utc)
 COUNTED_FROM = datetime(2026, 12, 14, tzinfo=timezone.utc)
 ROOT = Path(__file__).resolve().parents[2]
 MARKERS = ROOT / ".github/factory/changes.json"
+# Up to #717 factory PRs were listed in that file by hand; later ones are taken from their titles.
+MARKED_FROM = datetime(2026, 12, 25, 14, 11, tzinfo=timezone.utc)
 CACHE = Path(os.environ.get("XDG_CACHE_HOME") or Path.home() / ".cache") / "changelog-flow"
 OUT = Path.home() / "Library/Application Support/changelog-flow/dashboard.html"
 PORT = 8421
@@ -95,7 +97,8 @@ def model(snap, now):
             "missing": missing, "stalls": stalls, "mac": flow.mac_jobs(snap),
             "red": flow.red_causes(snap), "rounds": [r for n in snap["items"] if snap["items"][n]["pr"]
                                                      and f.kind(n) != "Dependabot" for r in f.rounds(n)],
-            "asks": ask_spans(snap, now)}
+            "asks": ask_spans(snap, now), "steps": [(r, f.step(r["n"])) for r in ideas if r["open"]],
+            "stuck": any(i["state"] == "open" and set(flow.STUCK) & set(i["labels"]) for i in snap["items"].values())}
 
 
 def ask_spans(snap, now):
@@ -124,7 +127,7 @@ def refresh(out, cache, fetch=True):
         else:
             snap = load_cache(cache)
             now = min(now, through(cache) or now).replace(microsecond=0)
-        markers = json.loads(MARKERS.read_text())
+        markers = flow.markers(snap["items"], json.loads(MARKERS.read_text()), MARKED_FROM)
         out.parent.mkdir(parents=True, exist_ok=True)
         tmp = out.with_suffix(".tmp")
         from .flow_page import render

@@ -1,11 +1,9 @@
 {
-  "area": "Practice",
+  "area": "SharingSetup",
+  "minutes": 10,
   "tests": [
-    "QuickLogScreenshotTests/testSharingStatusLight",
-    "QuickLogScreenshotTests/testSharingStatusDark",
-    "QuickLogScreenshotTests/testRealJournalSharingLight",
-    "QuickLogScreenshotTests/testRealJournalSharingDark",
-    "QuickLogScreenshotTests/testRealJournalSharingAX5Light"
+    "QuickLogScreenshotTests/testCaregiversLight",
+    "QuickLogScreenshotTests/testCaregiversDark"
   ],
   "paths": [
     "App/CaregiverCamera.swift",
@@ -14,28 +12,12 @@
     "App/CaregiverInviteCode.swift",
     "App/CaregiverQA.swift",
     "App/CaregiverScanner.swift",
-    "App/CaregiverSyncStatus.swift",
-    "App/CaregiversScreen+Choice.swift",
-    "App/CaregiversScreen+Exit.swift",
-    "App/CaregiversScreen+Invite.swift",
-    "App/CaregiversScreen.swift",
-    "App/PracticeLiveSync.swift",
+    "App/CaregiversScreen*.swift",
+    "App/SettingsRows.swift",
     "App/SettingsSyncSetup.swift",
-    "App/SettingsView+Sharing.swift",
-    "App/SharingStatusRow.swift",
-    "QuickLogUITests/CaregiverScreens.swift",
-    "QuickLogUITests/RealJournalSharingScreens.swift"
+    "App/SettingsView*.swift"
   ],
   "light": [
-    "caregiver-real-light-choice",
-    "caregiver-real-light-waiting",
-    "caregiver-real-light-offline",
-    "caregiver-real-light-failed",
-    "caregiver-real-light-create",
-    "caregiver-real-light-members",
-    "caregiver-real-light-health",
-    "caregiver-real-light-settings",
-    "caregiver-real-light-end",
     "caregiver-light-switch",
     "caregiver-light-switch-on",
     "caregiver-light-end-sharing",
@@ -57,33 +39,9 @@
     "caregiver-light-choice",
     "caregiver-light-resume",
     "caregiver-light-partner-members",
-    "caregiver-light-ended",
-    "caregiver-status-light-alone",
-    "caregiver-status-light-synced",
-    "caregiver-status-light-waiting",
-    "caregiver-status-light-offline",
-    "caregiver-status-light-failed",
-    "settings-status-light-alone",
-    "settings-status-light-synced",
-    "settings-status-light-waiting",
-    "settings-status-light-offline",
-    "settings-status-light-failed"
-  ],
-  "ax": [
-    "caregiver-real-ax-waiting",
-    "caregiver-real-ax-offline",
-    "caregiver-real-ax-failed"
+    "caregiver-light-ended"
   ],
   "dark": [
-    "caregiver-real-dark-choice",
-    "caregiver-real-dark-waiting",
-    "caregiver-real-dark-offline",
-    "caregiver-real-dark-failed",
-    "caregiver-real-dark-create",
-    "caregiver-real-dark-members",
-    "caregiver-real-dark-health",
-    "caregiver-real-dark-settings",
-    "caregiver-real-dark-end",
     "caregiver-dark-switch",
     "caregiver-dark-switch-on",
     "caregiver-dark-end-sharing",
@@ -105,16 +63,6 @@
     "caregiver-dark-choice",
     "caregiver-dark-resume",
     "caregiver-dark-partner-members",
-    "caregiver-dark-ended",
-    "caregiver-status-dark-alone",
-    "caregiver-status-dark-synced",
-    "caregiver-status-dark-waiting",
-    "caregiver-status-dark-offline",
-    "caregiver-status-dark-failed",
-    "settings-status-dark-alone",
-    "settings-status-dark-synced",
-    "settings-status-dark-waiting",
-    "settings-status-dark-offline",
-    "settings-status-dark-failed"
+    "caregiver-dark-ended"
   ]
 }

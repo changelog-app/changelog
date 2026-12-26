@@ -1,7 +1,6 @@
 import Core
 import Foundation
 import Synchronization
-import WidgetKit
 
 #if canImport(UIKit)
   import UIKit
@@ -15,7 +14,7 @@ import WidgetKit
     let journal: Journal
     let keepSavedBanner: Bool
     private let backdateNursingStart: Bool
-    private let fault: Mutex<Fault?>
+    private let faults: Mutex<[Fault]>
 
     private init?(arguments: [String]) {
       guard arguments.contains("-syntheticJournal") else { return nil }
@@ -24,21 +23,20 @@ import WidgetKit
         url: FileManager.default.temporaryDirectory.appending(path: "\(UUID())/events.jsonl"))
       backdateNursingStart = arguments.contains("-syntheticThreeMinuteFeed")
       let options = zip(arguments, arguments.dropFirst())
-      if options.contains(where: { $0 == ("-syntheticSaveFailure", "diaper") }) {
-        fault = Mutex(.beforeAppend)
-      } else if options.contains(where: { $0 == ("-syntheticUnconfirmedWrite", "diaper") }) {
-        fault = Mutex(.afterAppend)
-      } else {
-        fault = Mutex(nil)
-      }
+      faults = Mutex(
+        options.compactMap { flag, kind in
+          guard kind == "diaper" else { return nil }
+          switch flag {
+          case "-syntheticSaveFailure": return .beforeAppend
+          case "-syntheticUnconfirmedWrite": return .afterAppend
+          default: return nil
+          }
+        })
     }
 
     func takeFault(for event: CareEvent, in target: Journal) -> Fault? {
       guard target === journal, case .diaper = event.kind else { return nil }
-      return fault.withLock { pending in
-        defer { pending = nil }
-        return pending
-      }
+      return faults.withLock { $0.isEmpty ? nil : $0.removeFirst() }
     }
 
     func eventDate(_ date: Date, for kind: CareEvent.Kind, in target: Journal) -> Date {
@@ -68,168 +66,6 @@ enum CommitResult: Equatable, Sendable {
   case invalidEntry(CorrectionError)
   case needsFirstUnlock
   case notConfirmed
-}
-
-struct SnapshotPublisher: Sendable {
-  struct Preferences: Equatable, Sendable {
-    let interval: Int?
-    let mode: String?
-    let lastFixed: Int?
-    let volumeUnit: VolumeUnit
-
-    var estimate: EstimatePreference {
-      .decode(interval: interval, mode: mode, lastFixed: lastFixed)
-    }
-  }
-
-  private final class PublicationGate: Sendable {
-    let activeErases = Mutex(0)
-    let lastSummary = Mutex<Core.Summary?>(nil)
-  }
-
-  private let gate = PublicationGate()
-  private static let reloadPending = Mutex(false)
-  static let disabled = Self(write: { _ in }, reload: {}, enabled: false)
-
-  let write: @Sendable (WidgetSnapshot) throws -> Void
-  var reload: @Sendable () -> Void
-  var preferences: @Sendable () -> Preferences = {
-    Self.preferences(in: .standard)
-  }
-  private(set) var enabled = true
-  var queue = DispatchQueue(label: "Changelog.widget-publication", qos: .utility)
-
-  var confirmationContainer: URL?
-  var eraseBlocked: @Sendable () -> Bool = { false }
-  private(set) var tap: QuickLogConfirmation.Action?
-
-  func confirming(_ action: QuickLogConfirmation.Action) -> Self {
-    var publisher = self
-    publisher.tap = action
-    return publisher
-  }
-
-  func clearConfirmation() {
-    enqueue {
-      if CareWidgetFile.confirmation(.clear, in: confirmationContainer) != nil { reload() }
-    }
-  }
-
-  static let live = Self(
-    write: CareWidgetFile.write, reload: requestReload,
-    confirmationContainer: CareWidgetFile.container, eraseBlocked: { PhoneErase.blocked })
-
-  static func reloadNow() {
-    reloadWidgets { WidgetCenter.shared.reloadTimelines(ofKind: $0) }
-  }
-
-  static func reloadWidgets(_ reload: (String) -> Void) {
-    reload(CareWidgetFile.kind)
-    reload(CareWidgetFile.nextFeedKind)
-    reload(CareWidgetFile.quickLogKind)
-  }
-
-  func finishPublication() async {
-    await withCheckedContinuation { continuation in
-      queue.async { continuation.resume() }
-    }
-    await FeedTimers.drain()
-  }
-
-  func pausePublication() {
-    gate.activeErases.withLock {
-      $0 += 1
-      gate.lastSummary.withLock { $0 = nil }
-    }
-  }
-
-  func resumePublication() {
-    gate.activeErases.withLock { $0 -= 1 }
-  }
-
-  private static func requestReload() {
-    let scheduled = reloadPending.withLock { pending in
-      defer { pending = true }
-      return pending
-    }
-    guard !scheduled else { return }
-    live.queue.asyncAfter(deadline: .now() + .milliseconds(250)) {
-      reloadPending.withLock { $0 = false }
-      reloadNow()
-    }
-  }
-
-  func publish(_ events: [CareEvent]) {
-    enqueue { writeSnapshot(Core.Summary(events: events), generatedAt: .now) }
-  }
-
-  func publish(_ summary: Core.Summary) {
-    enqueue { writeSnapshot(summary, generatedAt: .now) }
-  }
-
-  func republishPreferences(_ summary: Core.Summary?, generatedAt: Date) {
-    enqueue { writeSnapshot(summary, generatedAt: generatedAt, preferencesOnly: true) }
-  }
-
-  func publishTimers(
-    _ events: [CareEvent], localWrite: CareEvent? = nil, merged: Bool = false,
-    realAuthor: UUID? = nil
-  ) {
-    guard enabled, !PhoneErase.blocked else { return }
-    #if DEBUG && targetEnvironment(simulator)
-      // In-app screenshot tours exercise journal timers without SpringBoard consent UI.
-      if ProcessInfo.processInfo.arguments.contains("-qaInAppTimersOnly") { return }
-    #endif
-    gate.activeErases.withLock { count in
-      if count == 0 {
-        let start = localWrite.flatMap {
-          FeedTimerPlan.Projection.localStart(after: $0, in: events)
-        }
-        FeedTimers.reconcile(
-          events, localStart: SyncPolicy.realDataEnabled ? start : nil, merged: merged,
-          realAuthor: realAuthor)
-      }
-    }
-  }
-
-  private func enqueue(_ write: @escaping @Sendable () -> Void) {
-    guard enabled else { return }
-    gate.activeErases.withLock { count in
-      if count == 0 { queue.async(execute: write) }
-    }
-  }
-
-  private func writeSnapshot(
-    _ summary: Core.Summary?, generatedAt: Date, preferencesOnly: Bool = false
-  ) {
-    let projection = gate.activeErases.withLock { count -> Core.Summary? in
-      guard count == 0 else { return nil }
-      return gate.lastSummary.withLock { latest in
-        // A shortcut or merge can publish before the store projects its result.
-        if preferencesOnly { return latest ?? summary }
-        latest = summary
-        return summary
-      }
-    }
-    guard let projection else { return }
-    let settings = preferences()
-    let snapshot = WidgetSnapshot(
-      summary: projection, generatedAt: generatedAt, preference: settings.estimate,
-      calendar: .current, volumeUnit: settings.volumeUnit)
-    do {
-      if eraseBlocked() {
-        CareWidgetFile.confirmation(.clear, in: confirmationContainer)
-      } else {
-        try write(snapshot)
-        let update = tap.map(CareWidgetFile.ConfirmationUpdate.tap) ?? .clear
-        CareWidgetFile.confirmation(update, in: confirmationContainer)
-      }
-      reload()
-    } catch {
-      // The widget is derived data. A failed write must not change the journal result.
-      if CareWidgetFile.confirmation(.clear, in: confirmationContainer) != nil { reload() }
-    }
-  }
 }
 
 enum CareLog {

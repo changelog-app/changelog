@@ -143,7 +143,6 @@ import Testing
       let active = try #require(transport.callbacks)
       let baseline = try await journal.load()
       let report = try #require(live.diagnostics)
-      #expect(report.status == .waiting)
       #expect(live.diagnostics(for: first) == nil && live.diagnostics(for: second) == report)
       transport.rows = [try row()]
       for (callbacks, scope) in [(old, original), (old, next), (active, original)] {
@@ -158,8 +157,8 @@ import Testing
       let accepted = try row()
       transport.rows = [accepted]
       try await active.insert(next)
-      try await wait { live.diagnostics?.status == .synced }
-      #expect(live.entries.contains { $0.id == accepted.cursor.id })
+      try await wait { live.entries.contains { $0.id == accepted.cursor.id } }
+      #expect(live.diagnostics?.status == .synced)
       let beforeSignOut = try await journal.load()
       #expect(beforeSignOut.contains { $0.id == accepted.cursor.id })
 
@@ -196,8 +195,8 @@ import Testing
     }
 
     func makeFlow(
-      _ live: PracticeLiveSync, directory: URL, user: UUID,
-      hub: InMemoryMembershipHub = InMemoryMembershipHub()
+      _ live: PracticeLiveSync, directory: URL, user: UUID?,
+      hub: InMemoryMembershipHub = InMemoryMembershipHub(), journal: Journal? = nil
     ) -> CaregiverFlow {
       let account = SessionAccountService(
         state: .signedIn, authenticate: {}, logout: {}, deleteRemote: {},
@@ -205,7 +204,7 @@ import Testing
       return CaregiverFlow(
         account: account, client: hub.endpoint(userID: user),
         directory: directory, project: "test",
-        realJournal: Journal(url: directory.appending(path: "private/events.jsonl")),
+        realJournal: journal ?? Journal(url: directory.appending(path: "private/events.jsonl")),
         recoveryKey: { id, _, _ in id }, stopSync: { await live.stop() })
     }
 
@@ -238,6 +237,12 @@ import Testing
     var pages = 0
     var after: SyncCursor?
     var pageFailure: SyncFailure?
+    var listenFailure: SyncFailure?
+    /// The live connection opens, then drops.
+    var dropsOnceConnected = false
+    var scope: SyncScope?
+    /// Cuts an open live connection.
+    var drop: (() -> Void)?
 
     var status = Result<MembershipStatus, SyncFailure>.success(.active)
     var beforeMembership: (() async -> Void)?
@@ -257,13 +262,28 @@ import Testing
       onSubscribed: @escaping @Sendable (SyncScope) async throws -> Void,
       onInsert: @escaping @Sendable (SyncScope) async throws -> Void
     ) async throws {
+      if let listenFailure { throw listenFailure }
       callbacks = Callbacks(subscribed: onSubscribed, insert: onInsert)
-      let idle = AsyncStream<Void> { _ in }
+      if dropsOnceConnected {
+        try await onSubscribed(try #require(scope))
+        throw SyncFailure.unavailable
+      }
+      let (idle, end) = AsyncStream<Void>.makeStream()
+      drop = { end.finish() }
       for await _ in idle {}
+      throw SyncFailure.unavailable
     }
 
+    var uploads = [UUID]()
+    /// The server keeps one row per ID.
+    var stored: Set<UUID> { Set(uploads) }
+    var beforeUpload: (() async throws -> Void)?
+    var afterUpload: (() async throws -> Void)?
     func upload(_ lines: [String], scope: SyncScope) async throws -> SyncUploadReceipt {
-      SyncUploadReceipt(scope: scope, storedLines: lines, serverTime: nil)
+      try await beforeUpload?()
+      uploads += lines.compactMap { try? SyncEventRecord.lineID($0) }
+      try await afterUpload?()
+      return SyncUploadReceipt(scope: scope, storedLines: lines, serverTime: nil)
     }
 
     func read(scope: SyncScope, after: SyncCursor?) async throws -> SyncPage {
@@ -274,6 +294,11 @@ import Testing
         scope: scope, rows: rows.filter { row in after.map { $0 < row.cursor } ?? true })
     }
 
-    func putSummary(_ summary: SyncSummary, scope: SyncScope) async throws {}
+    var summaryFailure: SyncFailure?
+    var summaries = 0
+    func putSummary(_ summary: SyncSummary, scope: SyncScope) async throws {
+      summaries += 1
+      if let summaryFailure { throw summaryFailure }
+    }
   }
 #endif

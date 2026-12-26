@@ -18,16 +18,12 @@ extension PracticeLiveSync {
         SnapshotPublisher.reloadNow()
         return true
       },
-      publishKnown: { times, member in
+      publishKnown: { known, member in
         guard !PhoneErase.blocked else { return false }
-        var automatic = false
-        if case .automatic = SnapshotPublisher.preferences(in: .standard).estimate {
-          automatic = true
-        }
         return try CareWidgetFile.writeKnown(
           .init(
-            member: .init(user: member.user, log: member.log, join: member.join), times: times,
-            automaticEstimate: automatic))
+            member: .init(user: member.user, log: member.log, join: member.join),
+            times: known.times, shared: known.shared))
       },
       reconcileTimers: timers,
       makeTransport: { scope, caregiverID in
@@ -41,6 +37,7 @@ extension PracticeLiveSync {
           PushDevices.registeredDevice(account: scope.accountID, log: scope.logID)
         }
       })
+    uploadTime = UploadTime.system
   }
 
   #if DEBUG && targetEnvironment(simulator)
@@ -54,7 +51,7 @@ extension PracticeLiveSync {
 
       func upload(_ lines: [String], scope: SyncScope) async throws -> SyncUploadReceipt {
         guard self.scope == scope else { throw SyncFailure.unauthorized }
-        if await CaregiverQA.outage { throw SyncFailure.unavailable }
+        if let failure = await CaregiverQA.syncFailure { throw failure }
         let stored = try lines.map { line in
           let id = try SyncEventRecord.lineID(line)
           if let existing = rows.first(where: { $0.cursor.id == id }) { return existing.line }
@@ -69,7 +66,7 @@ extension PracticeLiveSync {
 
       func read(scope: SyncScope, after: SyncCursor?) async throws -> SyncPage {
         guard self.scope == scope else { throw SyncFailure.unauthorized }
-        if await CaregiverQA.outage { throw SyncFailure.unavailable }
+        if let failure = await CaregiverQA.syncFailure { throw failure }
         return SyncPage(
           scope: scope, rows: rows.filter { row in after.map { row.cursor > $0 } ?? true })
       }

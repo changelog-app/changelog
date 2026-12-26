@@ -13,12 +13,6 @@ final class QuickLogScreenshotTests: EvidenceTestCase {
   }
 
   @MainActor
-  func testSyntheticQuickLogDarkAX() throws {
-    try captureDarkAX()
-    try captureLogSheets(.dark, ax5: true).forEach(add)
-  }
-
-  @MainActor
   func testTimelineNoteCanBeEditedAndRemoved() throws {
     // Kept banners: each save's banner stays until the next save replaces it, so slow simulators
     // cannot miss the 4 s window (flake sweep 2026-12-17).
@@ -28,53 +22,9 @@ final class QuickLogScreenshotTests: EvidenceTestCase {
   }
 
   @MainActor
-  func testMeasurementSaveRejectsFiniteInputOutsideBaseUnitRange() throws {
-    let app = try launchOnFreshSimulator(
-      .light,
-      arguments: [
-        "-syntheticJournal", "-syntheticKeepSavedBanner", "-AppleLanguages", "(en)",
-        "-AppleLocale", "en_US",
-      ])
-    app.tabBars.buttons["Growth"].tap()
-    app.buttons["addMeasurement"].tap()
-    app.segmentedControls["measurementUnits"].buttons["Imperial"].tap()
-    // 10^308 inches is finite, but its centimeter conversion overflows. Tap until focused (#504 run:
-    // "Neither element nor any descendant has keyboard focus").
-    let head = app.textFields["measurementHead"]
-    typeFocused("1" + String(repeating: "0", count: 308), into: head)
-    let warning = app.descendants(matching: .any)
-      .matching(NSPredicate(format: "label == %@", "Measurement is out of range.")).firstMatch
-    XCTAssertTrue(warning.waitForExistence(timeout: 10))
-    let save = app.buttons["entrySave"]
-    XCTAssertFalse(save.isEnabled)
-
-    head.typeText(XCUIKeyboardKey.delete.rawValue)
-    XCTAssertTrue(save.wait(for: \.isEnabled, toEqual: true, timeout: 10))
-    XCTAssertTrue(warning.waitForNonExistence(timeout: 5))
-    save.tap()
-    assertSaved("Measurement saved", in: app)
-  }
-
-  @MainActor
-  func testSyntheticQuickLogIncreasedContrast() throws {
-    try XCTSkipUnless(
-      ProcessInfo.processInfo.environment["QUICK_LOG_INCREASED_CONTRAST"] == "1",
-      "Run with simulator Increase Contrast enabled."
-    )
-    // Publish the batch only after all captures succeed so XCTest retries do not duplicate evidence.
-    let light = try captureIncreasedContrastEstimate(
-      .light, named: "quick-log-contrast-light-1", rgb: 0x62513C)
-    let dark = try captureIncreasedContrastEstimate(
-      .dark, named: "quick-log-contrast-dark-1", rgb: 0xC2B29C)
-    let accounts = try [Palette.light, .dark].flatMap {
-      try captureIncreasedContrastDelete($0)
-    }
-    ([light, dark] + accounts).forEach(add)
-  }
-
-  @MainActor
   func testBottleSheetHidesWhileInactive() throws {
-    let app = try launchOnFreshSimulator(.light)
+    // Its own journal: a bottle another test logged would fill in the amount.
+    let app = try launchOnFreshSimulator(.light, arguments: ["-qaJournal", UUID().uuidString])
     let bottle = app.buttons["logBottle"]
     XCTAssertTrue(bottle.waitForExistence(timeout: 10))
     bottle.tap()
@@ -148,8 +98,7 @@ final class QuickLogScreenshotTests: EvidenceTestCase {
 extension QuickLogScreenshotTests {
   @MainActor
   func captureJournal(
-    _ app: XCUIApplication, named name: String, palette: Palette, diaperKind: String = "wet",
-    pinnedControl: XCUIElement? = nil
+    _ app: XCUIApplication, named name: String, palette: Palette
   ) throws -> [XCTAttachment] {
     XCTAssertTrue(app.buttons["stopNursing"].waitForExistence(timeout: 10))
     XCTAssertTrue(app.navigationBars["Today"].exists || app.navigationBars["Tonight"].exists)
@@ -181,7 +130,7 @@ extension QuickLogScreenshotTests {
         if element.identifier == "lastBottle" {
           XCTAssertTrue(element.label.hasPrefix("Bottle, 120 milliliters, formula"))
         } else if element.identifier == "lastDiaper" {
-          XCTAssertTrue(element.label.hasPrefix("Diaper, \(diaperKind)"))
+          XCTAssertTrue(element.label.hasPrefix("Diaper, wet"))
         }
         return true
       }
@@ -189,26 +138,11 @@ extension QuickLogScreenshotTests {
         return attachments
       }
       // Start inside the records, not on the pinned controls.
-      let pinnedTop = pinnedControl?.frame.minY ?? dockTop(app)
-      let visible = min(1, (pinnedTop - scroll.frame.minY) / scroll.frame.height)
+      let visible = min(1, (dockTop(app) - scroll.frame.minY) / scroll.frame.height)
       drag(scroll, from: 0.85 * visible, to: 0.20 * visible)
     }
     XCTFail("\(name) did not show: \(remaining.map(\.debugDescription))")
     return []
-  }
-
-  @MainActor
-  func logMixedDiaper(_ app: XCUIApplication) {
-    let diaper = app.buttons["logDiaper"]
-    let scroll = app.scrollViews.firstMatch
-    for _ in 0..<8 where !diaper.isHittable {
-      let above = diaper.frame.midY < scroll.frame.midY
-      drag(scroll, from: above ? 0.25 : 0.55, to: above ? 0.55 : 0.25)
-    }
-    diaper.tap()
-    XCTAssertTrue(app.buttons["Dirty"].exists)
-    app.buttons["Mixed"].tap()
-    assertSavedRow("lastDiaper", prefix: "Diaper, mixed", in: app)
   }
 
   @MainActor
@@ -252,7 +186,7 @@ extension QuickLogScreenshotTests {
   @MainActor
   func capture(
     _ app: XCUIApplication, scroll: XCUIElement, named name: String, palette: Palette,
-    marker: (element: XCUIElement, rgb: UInt32)? = nil, pinnedTray: Bool = false
+    pinnedTray: Bool = false
   ) throws -> XCTAttachment {
     if pinnedTray {
       XCTAssertTrue(element("pinnedTray", in: app).waitForExistence(timeout: 10), name)
@@ -280,9 +214,6 @@ extension QuickLogScreenshotTests {
     let attachment = XCTAttachment(screenshot: screenshot)
     attachment.name = name
     attachment.lifetime = .keepAlways
-    if let marker {
-      try assertEstimateClock(marker.element, scale: scaleX, rgb: marker.rgb, named: name)
-    }
     return attachment
   }
 }

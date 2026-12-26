@@ -7,6 +7,82 @@ struct FeedTimerPlanTests {
   private let other = UUID()
   private let now = Date()
 
+  @Test func missingPreferenceIsOnAndOffPersists() throws {
+    let suite = UUID().uuidString
+    let defaults = try #require(UserDefaults(suiteName: suite))
+    defer { defaults.removePersistentDomain(forName: suite) }
+    #expect(defaults.liveActivityEnabled)
+    defaults.set(false, forKey: "liveActivityEnabled")
+    #expect(UserDefaults(suiteName: suite)?.liveActivityEnabled == false)
+  }
+
+  @Test func enablingSkipsBothRunningTimersUntilClose() {
+    let nursing = CareEvent(kind: .nursingStart(side: nil))
+    let pump = CareEvent(kind: .pumpStart)
+    let running = [nursing, pump]
+    var visibility = FeedTimerPlan.Visibility()
+    visibility.reconcile(.init(running), enabled: false)
+    visibility.reconcile(.init(running), enabled: true)
+    let timers = [
+      existing("feed", session: nursing.id, by: nursing.id),
+      existing("pump", session: pump.id, by: pump.id),
+    ]
+    let resumed = FeedTimerPlan(
+      projection: .init(running), existing: timers, practiceAuthor: nil, now: now,
+      skipped: visibility.skipped)
+    #expect(resumed.end == ["feed", "pump"])
+    #expect(resumed.start.isEmpty)
+
+    let stop = CareEvent(kind: .nursingStop(startID: nursing.id))
+    let stopped = running + [stop]
+    visibility.reconcile(.init(stopped), enabled: true)
+    #expect(visibility.skipped == [pump.id])
+    let fresh = CareEvent(kind: .nursingStart(side: nil))
+    let undo = CareEvent(kind: .stopUndone(stopID: stop.id))
+    for (next, expected) in [(fresh, fresh.id), (undo, nursing.id)] {
+      let plan = FeedTimerPlan(
+        projection: .init(stopped + [next]), existing: [], practiceAuthor: nil, now: now,
+        skipped: visibility.skipped)
+      #expect(plan.start.map(\.id) == [expected])
+    }
+  }
+
+  @Test func skippedTimerStaysHiddenWhenMergeContinuesItUnderNewID() {
+    let old = CareEvent(kind: .nursingStart(side: nil), by: author)
+    let deletion = CareEvent(
+      kind: .correction(entryID: old.id, replacement: nil, observed: [old.id]), by: other)
+    let moved = CareEvent(kind: .nursingStart(side: nil), by: author)
+    let merged = FeedTimerPlan.Projection([old, deletion, moved])
+    var hidden = FeedTimerPlan.Visibility(skipped: [old.id])
+    hidden.reconcile(merged, enabled: true, moved: moved.id)
+    #expect(hidden.skipped == [moved.id])
+    var shown = FeedTimerPlan.Visibility()
+    shown.reconcile(merged, enabled: true, moved: moved.id)
+    #expect(shown.skipped.isEmpty)
+  }
+
+  #if canImport(ActivityKit)
+    @Test func skipListPersistsWithoutRecreatingErasedJournal() throws {
+      let journal = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
+      defer { try? FileManager.default.removeItem(at: journal) }
+      let id = UUID()
+      let file = TimerVisibilityFile(journal: journal)
+      try FileManager.default.createDirectory(at: journal, withIntermediateDirectories: false)
+      #expect(file.update { $0.dismiss(id.uuidString, enabled: false) })
+      file.update { $0.skipped.insert(UUID()) }
+      #expect(file.update { $0.dismiss(id.uuidString, enabled: true) })
+      file.update { $0.skipped.removeAll() }
+      #expect(file.update { $0.skipped }.isEmpty)
+
+      // The erase lands between reading the list and writing it.
+      file.update {
+        try? FileManager.default.removeItem(at: journal)
+        $0.skipped = [id]
+      }
+      #expect(try LocalErase.isAbsent(journal))
+    }
+  #endif
+
   @Test func realMergeKeepsOneRemoteTimerAndStartsOnlyLocalNursing() {
     let remote = CareEvent(kind: .nursingStart(side: nil), by: other)
     let local = CareEvent(kind: .nursingStart(side: nil), by: author)

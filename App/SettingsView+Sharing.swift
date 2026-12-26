@@ -41,7 +41,7 @@ extension SettingsView {
   private var accountTray: some View {
     let status = sharingStatus
     let notice = store.newerEntriesMessage
-    let subtitle = [status.value, notice].compactMap { $0 }.joined(separator: "\n")
+    let subtitle = [status.settingsSubtitle, notice].compactMap { $0 }.joined(separator: "\n")
     let spoken = [status.spokenValue, notice].compactMap { $0 }.joined(separator: "\n")
     return SettingsTray(title: "Account and sharing") {
       settingsLink("Account", subtitle: accountStatus, symbol: "person.crop.circle") {
@@ -68,7 +68,12 @@ extension SettingsView {
       )
       .accessibilityIdentifier("settingsCaregivers")
 
-      if let flow = account.caregiverFlow { syncSwitch(flow) }
+      if let flow = account.caregiverFlow {
+        if let retry = status.retry {
+          SharingStatusRow.SharingRetryButton(flow: flow, retry: retry)
+        }
+        syncSwitch(flow)
+      }
     }
   }
 

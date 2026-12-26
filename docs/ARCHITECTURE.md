@@ -54,9 +54,10 @@ flowchart LR
     Journal <-->|After Create or Join: finished entries| Cloud[Supabase: Postgres RLS, Realtime, Auth, Edge Functions]
     Cloud -. silent push .-> APNs[APNs]
     APNs -. best-effort wake .-> Other[Other devices: catch-up and widget snapshot]
-    Save -->|Verified timer start| LocalTimer[Local Live Activity]
+    Save -->|Verified timer start when enabled| LocalTimer[Local Live Activity]
+    LocalTimer -->|Private session ID, Stop or Switch side| Save
     APNs -. widget reload .-> Widget
-    Widget <-->|Widget key; times only| Cloud
+    Widget <-->|Widget key; widget content| Cloud
 ```
 
 | App view | Responsibility |
@@ -137,17 +138,19 @@ A running timer stays on this phone, unmarked and not counted as waiting.
 `CaregiverFlow` pairs membership and in-memory roster with `PracticeLiveSync`
 diagnostics. Account, log and enrollment must match. Create and Join both require
 a completed receipt. A separate checkpoint tracks confirmed entries. Merges refresh
-the store, local widget snapshot and timers. Remote widget reads return times only.
+the store, local widget snapshot and timers. Remote widget reads return times and, while it covers
+the whole log, the [content a widget shows](sync-design.md#94-widget-content) (#731).
 Settings, Caregivers and About read `SharingStatus`, never Today’s session.
 Copy diagnostics exports only the sync word for sharing.
 After any failed check, successful catch-up triggers a membership recheck.
 Each entry marks every other device in the log, whichever account it uses, for a silent
-push. A wake runs catch-up, then writes the local snapshot and `shared.json`, the server
+push. A wake catches up and uploads what waits, then writes the local snapshot and `shared.json`, the server
 times this phone has seen. Widget pushes ask WidgetKit to reload Care times without opening
-the app. The provider fetches four times from `widget-summary` with a device key, not an
-Auth session. Newer server times move only the last feed and last diaper; timers running
-on this phone, the day line and the estimate stay correct, and totals hide until the app
-catches up. No answer or a changed enrollment: local snapshot.
+the app. The provider asks `widget-summary` with a device key, not an Auth session. If the server
+has all this phone shows, the widget draws the content plus `phone.json` (`PhoneWidgetState`: unit,
+estimate setting, timers running here), with no snapshot needed. Otherwise newer server times move
+only the last feed and last diaper; timers running on this phone, the day line and the estimate stay
+correct, and totals hide until the app catches up. No answer or a changed enrollment: local snapshot.
 A push cannot switch the widget out of demo mode.
 Foreground catch-up covers missed wakes.
 Timers use ActivityKit on the phone that started them, after a verified write. No device
@@ -226,6 +229,7 @@ resumes; anything new asks again. Recovery requires the same membership from the
   ([ADR 0016](decisions/0016-design-language.md)). It uses dark from 10 PM to 6 AM
   and whenever iOS is dark. No stored preference.
 - Quick log, Siri and the Quick log widget use the app's `CareLog.commit` read-back path.
+- Quick log shows actions and their running timers only. Care times owns Home Screen feed history.
 - Data stays private; examples and tests use synthetic data.
 - Accepted ADRs bind changes unless superseded by a decision.
 
@@ -234,8 +238,10 @@ resumes; anything new asks again. Recovery requires the same membership from the
 On a clean iPhone simulator with the App Group available, add **Care times**.
 Check for “No entries yet.” Start synthetic nursing and log a diaper through Siri.
 Check both times without reopening Changelog. Elapsed times advance in whole minutes,
-even past 24 hours. The timeline supplies 180 minute-aligned entries and requests
-refresh after 150 minutes. At local midnight, yesterday's totals become zero.
+even past 24 hours. The timeline supplies one entry per minute for 60 minutes and requests
+refresh then. If iOS is late, entries go on every 10 minutes up to 3 hours. More entries fail
+on a Clear or Tinted Home Screen: iOS stores each one four times and drops the whole update
+past 10 MB. At local midnight, yesterday's totals become zero.
 
 Each entry projects the newest 48 feed and diaper marks onto a rolling 12-hour
 line. Marks age off without a save. Older files use up to five recent entries.
@@ -327,6 +333,13 @@ Its nursing steps cover start, relaunch with elapsed time,
 and stop after a verified save.
 Neither test proves SpringBoard presentation or delivery to another phone.
 
+`FeedTimers` serializes setting changes and journal reconciliation. Turning Live
+Activity off dismisses both kinds without changing the journal. Live Activity
+intents run in the app, restore the shared-log membership, check the open session,
+then use the same save and retry path as Today and upload like other background saves.
+The extension reads only the kind cache and activity state. The DEBUG simulator
+gallery renders the same faces for the `LiveActivity` screenshot set.
+
 On timer PRs, the path-gated `ci-ios-timer` job runs `bash scripts/capture-feed-timer.sh`.
 It is not a required check. A real red (it ran, test failed; #598) still gets the repair round, a diagnosis on its
 second round, and holds critic PRs from the queue; unacquired never does (#588). Its test call goes through
@@ -334,17 +347,17 @@ second round, and holds critic PRs from the queue; unacquired never does (#588).
 entitlements. In CI it uses the image’s existing iPhone 17 simulator (iOS 27 or newer) to skip
 a fresh simulator’s migration; locally it creates a signed-out one and deletes it on exit.
 `idb` installs in the background while the app builds.
-`FeedTimerTour` starts synthetic nursing with **No side** and waits for ActivityKit to report
-the session active before going Home. It reads “Feeding” and the advancing elapsed time
-from the expanded Island’s pixels; SpringBoard need not expose the widget’s identifier.
+`FeedTimerTour` starts synthetic sessions and waits for ActivityKit before going Home.
+Check “Nursing” and “Pumping” and minute rollover with the app suspended. The script launches the app with
+`simctl` when the tour asks (file handshake in the shots folder); the tour attaches. An app testmanagerd launches
+keeps its “Developer testing” assertion until the test ends and never suspends (#598).
 The host uses Agent QA’s `idb` lock button to lock and wake the same phone without unlocking it.
 SpringBoard exposes no accessibility tree for the Lock Screen card, so the host reads it like the Island:
-Vision OCR (`scripts/ocr-lines.swift`, built for and run inside the simulator: host Vision fails on CI) must find “Feeding” and an elapsed time that advances between two
-screenshots. On the first activity the Lock Screen asks to allow Live Activities; the script taps Allow.
+Vision OCR (`scripts/ocr-lines.swift`, built for and run inside the simulator: host Vision fails on CI).
+On the first activity the Lock Screen asks to allow Live Activities; the script taps Allow.
 
-Before closing [#288](https://github.com/changelog-app/changelog/issues/288), inspect all four
-PNGs in the `feed-timer-surfaces` artifact for the reviewed build:
-`{light,dark}-live-island.png` and `{light,dark}-live-lock-screen.png`.
+Before merging [#568](https://github.com/changelog-app/changelog/issues/568), inspect both
+kinds in light and dark in the reviewed build's `feed-timer-surfaces` artifact.
 Verify the expanded Island and the lit Lock Screen show the timer, without caregiver names,
 notes, amounts or nursing side. Reject previews, Notification Center, blank or redacted images.
 Keep the run link, commit, simulator model and runtime. Missing images stay pending on #288;
@@ -459,8 +472,15 @@ route job's receipt (`factory-review-result:v1:<request>:<answer>`) closes a req
 never counts (requests before the PR's sensitive note or `factory-review-bound:v1`: paired by head and time).
 Sensitive PR (`review.SENSITIVE`: sync, server, restore, consent, workflows, factory code; both paths of a rename; one PR
 note): only a clean verdict on its final version admits. A merge of main equal to Git's own result (`merge-tree` in a
-temporary store; main's commits never count) or a docs-only push keeps it. Max three verdicts, counted from the note; reviews after the first verdict and the last review wait for green CI; Copilot gets a round per must-fix verdict; it replies without a push (say, evidence for a
-description it can't edit, #684) → next review of the same version, replies included. Three
+temporary store; main's commits never count) or a docs-only push keeps it. Max three verdicts, counted from the note; reviews after the first verdict and the last review wait for green CI. One exception (owner
+request 2026-12-25, `admission.before_tests`): second review, first verdict must-fix, finished or ready version changed
+beyond merging main, ci-core green, nothing red, no `design_shots` → asked before the iPhone tests, its one retry too;
+doubt → after green. Copilot gets a round per must-fix verdict; it replies without a push (say, evidence for a
+description it can't edit, #684) → next review of the same version, replies included. Third verdict must-fix → its
+fix round too (`admission.third_round`, #699 and #718): last review judges the next version (pushed after the verdict, more
+than main merged; a push from while it ran doesn't count, Copilot is asked on that version), or the
+same one once the author replied (local: comment linking that verdict; one PR note says so) or after 4 h
+(`health_cards.STALL`). Three
 without a clean one, two failed reviews in a row, or a clean one that missed a sensitive file (195 KB) → one last review on
 that head: `factory-review` mode `last`, role `final_critic` (Astra), up to 480 KB, every earlier must-fix (numbered `M1`…) and
 author replies included. It rules `real` / `not real` once per number, else the answer counts as failed (coordinator
@@ -615,7 +635,7 @@ still holds its idea out of FIFO while the host is Copilot-assigned (#569 in
 #572), and admission still holds `batch_incomplete` until every open partner
 of a linked host has its own `Fixes`/`Part of` line, until old bundles finish. Delivery check (ADR 0023): the critic sees each linked or batched
 idea's plan, owner decision and source acceptance criteria (issue text still hashing
-to its `factory-input:v2` marker; else UNVERIFIED). Its verdict ends with `Delivery:`
+to its `factory-input:v2` marker; else UNVERIFIED). Its verdict ends with `Delivery:` (text after a state is fine, #699; only a bare `complete` counts, else `inconclusive`)
 (`complete` = every source and plan criterion has evidence in this head's diff;
 `partial`, `inconclusive`, `device`); no section → invalid. Cut plan, unverified or
 cut criteria, or files not shown → head-bound `factory-review-partial` marker. A merge
@@ -667,7 +687,7 @@ auto-merge or dequeue: `factory:halt`, `factory:parked`, `needs:decision`,
 prose "blockers close: #292" closed #292); factory-only PR closes nothing.
 Failed queue check → PR note; head stays out. Merge group removed
 only because required jobs never got a runner (cancelled, no runner, no
-steps; #209, #249) → re-enqueue every 5 min for 6 h per head (PR marker), then one PR notice and hold; repair never nudges Copilot for it. Removed for
+steps; #209, #249) → re-enqueue every 5 min until it gets one (PR marker; no limit, coordinator 2026-12-25); repair never nudges Copilot for it. Removed for
 `checks_timed_out` (owner 2026-12-18, #385: a Mac wait outran the queue's 60-min check timeout; group went green
 after, PR sat 4 h, went DIRTY) → re-enqueue once per head (PR marker); again → hold
 `queue_timed_out`. Removed for `failed_checks` whose merge-group CI run failed only outside its tests
@@ -695,6 +715,12 @@ completed, admission updates the branch once (`update-branch`, expected head) so
 `stop` judges finished CI runs, repair sees single jobs: while the head's run is open, repair asks only for a red
 ci-core and never parks (#684, #679 2026-12-25: parked before `stop` could diagnose or class the failure).
 
+Repair request and diagnosis round quote every failed test of both shards (annotations; no exit codes or sibling stops),
+and say whether CI stopped early. A shard with both a machine message and a real failure = red round.
+Stall on a list fast fail cut short (#679) → one restart per PR: `factory-full-list:v1` note, label off, admission updates
+the branch (as for shared failures), rounds, diagnoses and repair requests count from the note. No new head within 1 h
+(update refused) → goes on with the list it has.
+
 Repair: second red CI round → `stop` dispatches gh-aw `factory-diagnose`
 (build critic model, no tools, threat detection; collect sends
 failed-job log errors, annotations, files they name first (runner path stripped,
@@ -704,8 +730,8 @@ fix sat in a code block and was deleted; `unknown` counts, it names what the age
 the failure artifact, #679) → repair links it in one owner `@copilot` round with the failed jobs and artifact; that
 head gets no generic nudge. Failed or malformed diagnosis, or none within 30 min → asked again, also when it already
 stalled the PR (label drops first, so conflict repair can run) or repair parked it before `stop` saw the red head (#684).
-Fix worked, another test red on the new head → its own diagnosis (both heads' failure annotations must name tests, none in common; max 3 per PR;
-#679). Same test red again or the third diagnosis failed →
+Fix worked, another test red on the new head → its own diagnosis (both heads' failure annotations must name tests, one of each earlier list now fixed; max 3 per PR;
+#679). Every named test still red or the third diagnosis failed →
 `factory:stalled` + PR notice, no @mention. Head whose failed checks are all Xcode compile failures (`** TEST BUILD
 FAILED **`; Copilot can't compile the app on Linux) = no red round, no stall; its first two nudges per PR spend no repair
 round (coordinator 2026-12-24: 4 of 6 red Mac runs on #679 and #684); still conflicting after 3 merge asks → one PR note. Not when every red run on that head (by run and attempt) started before its unedited repair park
@@ -721,8 +747,9 @@ ask on its source item). ci-core test `test_target_sources`: a `Stem+Part.swift`
 `Stem.swift` listed explicitly in a `project.yml` target must be listed too
 (#291). Run red only
 from failed or timed-out jobs; jobs cancelled before any runner = automatic
-re-runs every 5 min for 6 h per run (Actions token; PR note on retries 1, 4, 7, …; main runs: bot-log note),
-then one notice (PR, or bot log for main); never a round or stall (coordinator 2026-12-16: was 3×). None on a
+re-runs every 5 min until they get one, the head changes or the PR closes or is halted (Actions token; PR note on
+retries 1, 4, 7, …; main runs: bot-log note); never a round or stall (coordinator 2026-12-25, #719: was 6 h per run).
+GitHub allows 50 re-runs per run; then none is asked for, notes stop, the 4 h stall note follows. None on a
 conflicting PR (needs a new head) or a hand-parked one (green can't unpark it) (coordinator 2026-12-24, #651, #598). Same for the newest `main` push CI run, also when
 only a release job (`testflight`, `qa-tour`, `build`) starved beside a real
 failure (coordinator 2026-12-16: TestFlight sat behind a red qa-tour), and for the newest older push whose release
@@ -736,7 +763,7 @@ names failed jobs + first 5 failure annotations (≤700 chars each) + the run ho
 `ci-ios-failure`; round 2 adds "The previous attempt did not fix this failure.";
 never during an active session; then PR parked, slot freed;
 green + CLEAN new head (or DIRTY, conflict budget left) unparks itself next wake (a parked head pushed after the park
-still gets runner-starved jobs re-run, same gap and window, never a round; #605 2026-12-23); green = REST `clean`,
+still gets runner-starved jobs re-run, same gap, never a round; #605 2026-12-23); green = REST `clean`,
 or not dirty + `mergeable` + required CI passed (#296: green draft read not `clean` 11:35-11:44Z). Conflict: own budget, one nudge
 per new `main` SHA, 3 per head (#328: 3 resolved, then silent), never parks. No other
 reruns, stuck-session restarts or date-based resumes; investigate manually.
@@ -828,13 +855,18 @@ annotation text), `flow.py` derives; both consumers share them.
   controller assignments), unknown. `flow.Incidents` groups recovery by item lineage (off-factory fix joins the held
   item; re-run joins its PR) and closes on a green round, merge or close; a later failure opens a new one. Owner-token
   factory comments end with a recognized `AUTOMATION` marker. Counted from 12-14 (old workflows dispatched as owner).
-- Local dashboard (`flow_dashboard.py` + `flow_page.py`, Plotly pinned): renders locally, never committed. Last 7
+- Local dashboard (`flow_dashboard.py` + `flow_front.py` + `flow_page.py`, Plotly pinned): renders locally, never
+  committed. First screen (`flow_front.py`): pace vs week before, ideas shipped, hours per shipped idea in six groups,
+  open ideas at work; Days (local) or Hours (rolling 24 h). Rescues never green with missing reads, stuck work or no
+  shipments; missing reads said outright, then no green hours and no claim where time went. Nothing shipped → no hours.
+  Step start without an event → "–". Newest open PR stands for its idea. Rest under "All charts". There: last 7
   complete UTC days for tiles and charts, today shaded partial, data-read time, no green zero with missing reads,
   aging stalls or no shipments. Cache private (0700); `flow-local.sh` refreshes with installed code, moves code only on
   `update`; `install` keeps `serve` running: same page on 127.0.0.1 with Refresh button, refreshes on opening when data
   is over an hour old.
-- Change markers: `.github/factory/changes.json` (`at`, `pr`, `label`). Factory change that may move flow metrics →
-  append a line.
+- Change markers (`flow.markers`): merge of a PR titled `feat|fix|perf|refactor(factory|ci):` or `ci:` / `ci(…):`
+  (`flow.FACTORY_PR`), from #717 on. `.github/factory/changes.json` (`at`, `pr`: null, `label`): events without a PR, plus
+  PRs listed by hand up to #717. No PR edits the file for itself: two open ones would always conflict.
 
 ### Missed-wake drill
 
@@ -854,12 +886,16 @@ completion wakes controller. Required `ci-ios` (ubuntu) passes only when macOS
 shards did (coordinator 2026-12-16: PR wall time ≤ 30 min, full coverage; one
 job took 32–38 min, #313 hit 50). PRs split touched areas across both shards in light and dark.
 `ci-ios-test` builds and runs unit tests; merge groups compile only.
-`ci-ios-screens` adds Lock Screen faces and widgets for widget paths; never runs for merge groups.
+`ci-ios-screens` adds Lock Screen faces and widgets for widget paths; never runs for merge groups. With the faces: the QA
+tour's two `widget-redacted-*` steps, light, red on failure (2026-12-25: nothing on a PR checked what hidden widgets
+speak, #631 nearly shipped a leak); dark ones stay in the tour.
 Full suite: test runs every light area including AX5. Both shards split dark areas by PR share.
 Screens also runs faces and dark AX5. Widgets go last; their appearance switch left later launches light.
 PR share (`ci_paths.shares`, `SCREENS_AREAS`): Timeline, Settings, DayLine, Practice, Backup on screens (~28 min),
 the rest on test with unlisted tests (~37 min); one shard held all of them in 54 min (#491 run 50627281217), and 19
-of the last 21 iOS PRs touched every area. With LogSheets on screens: test 48 min, screens 60 (run 50656588382). Balance: with both night tests in
+of the last 21 iOS PRs touched every area. With LogSheets on screens: test 48 min, screens 60 (run 50656588382). PR runs every area plus widgets → all four
+Settings tests move to test (2026-12-25: ten linked pairs would end 67 min sooner in all; no Mac time saved); smaller
+rounds and the full suite keep the split. Balance: with both night tests in
 screens, run 49835436960 took test 15.5 min, screens 27.9; widgets add ~1.5. iOS 27.2 is slower:
 test 48.8 min, screens 40.8 (run 50153075478); timeouts leave room for one retry of the longest capture
 (PR and full suite: `ci-ios-test` 120 min, `ci-ios-screens` 160: #606's all-area round passed its 21 area tests at
@@ -879,7 +915,8 @@ this app), builds, then boots and tests while migration finishes. Migration besi
 factory/docs-only PRs skip ci-ios: job `paths` (PRs, merge groups) skips it
 when no changed path is in `TRIGGERS` (`scripts/ci_paths.py`: app, widget,
 shared, tests, Core, `project.yml`, `Package.resolved`, `ci.yml`,
-scripts ci-ios runs; pinned by test); any doubt runs it. PR shards wait
+scripts ci-ios runs; pinned by test); any doubt runs it. Waits, holds and the TestFlight pick live in
+`scripts/ci_flow.py`, outside `TRIGGERS`: editing them costs no Mac (coordinator 2026-12-23). PR shards wait
 on ubuntu `paths` (retro 2026-12-17: 878 Mac-min/2 days on superseded pushes): 4 min,
 then while Copilot's session still works (≤60 min); a newer push cancels the run
 before any Mac. Session check fails → start. Owner 2026-12-18 Mac budget: then `paths` waits for
@@ -890,8 +927,10 @@ pending build critic (≤30 min, `review.WAIT`); must-fix → hold for the fix p
 all, then start); no request yet → wait ≤10 min after Copilot's session end for one (coordinator 2026-12-18: request
 trails the end, median 3.9 min, p75 8.2). After the owner's one fix round (`factory-review-fix` on an earlier head)
 no wait at all, not even for a later request or must-fix: no fix push can follow (throughput review 2026-12-21 item 2;
-#631 bc3d5a87 waited 75 min, coordinator 2026-12-23); a round posted for this head waits as above. Critic failed,
-timed out or never asked → start. Same checks on the final head and merge group.
+#631 bc3d5a87 waited 75 min, coordinator 2026-12-23); a round posted for this head waits as above. Sensitive PR: a round
+per must-fix, so the wait follows this head's own review: first, or second before the tests (see `before_tests` above; same
+limits, but its 10 min start with the wait, right after ci-core). Never for a later review, approved mockups, once the last
+review was asked, or for Copilot's finished reply without a push (`ci_flow.critic`, `waited`). Critic failed, timed out or never asked → start. Same checks on the final head and merge group.
 Then merge first (coordinator 2026-12-21, Mac queue; 24 h to 17Z: merge-group shard wait p90 16 min, PR shards held
 4.4 of 5 Macs meanwhile): while a merge group's iOS shard is queued, PR shards wait ≤15 min more (`MERGE_FIRST_CAP`).
 `supabase/`-only PRs skip ci-ios (not in TRIGGERS); `Packages/` runs it.
@@ -901,7 +940,8 @@ dark capture only for areas whose `paths` changed (`scripts/screenshot-sets/*.js
 `ci_paths.areas`). Changed iOS path no area claims (shared app code, `ci.yml`, `ci-ios.sh`, the registry) → every
 area; `NO_AREA` (unit and Core tests, QATour, widget code) → none. Widget capture only for
 `ci_paths.WIDGETS` (widget target sources, Core widget snapshot and day-line models, widget test code, build and
-capture plumbing). Owner 2026-12-23 (7 of 21 widget rounds 12-20..23 were list or other-job edits): a `project.yml`
+capture plumbing). New widget tests, QA boards and `*Intents.swift` in both lists by name pattern (`WIDGET_CODE`,
+2026-12-25: hand-listed files made #598, #631 and #714 clash), no list edit. Owner 2026-12-23 (7 of 21 widget rounds 12-20..23 were list or other-job edits): a `project.yml`
 patch that only adds or drops non-WIDGETS `.swift` list entries, or a `ci.yml` patch inside jobs other than `paths`,
 `ci-ios-test`, `ci-ios-screens`, `ci-ios` (read at the head SHA), is not a widget path; no patch, a read error or any
 other line keeps widgets on. `App/QAHooks.swift` stays: its `makeStore` feeds the live widget publisher.
@@ -925,9 +965,16 @@ Light and dark captures run by area (`AreaScreenshotTests.swift`). Seeded areas 
 Set simulator appearance before dark launches and restore light on exit, including failure.
 `ci-ios.sh extract` gathers each pass from its own result bundle: `QuickLog`, `QuickLogDark`,
 `QuickLogDarkAX`, `QuickLogContrast`.
-Fast fail (coordinator 2026-12-19, owner test-time plan step 1): `scripts/xcfail.py` runs every shard test call,
-stops (SIGINT; partial xcresult kept) at a test's last failed attempt (2 with PR retry, else 1) or once the sibling
-shard failed (`actions: read`), and annotates `Fast fail: <test>`; the run ends red at once for repair.
+Every shard test call runs through `scripts/xcfail.py`. Fast fail (coordinator 2026-12-19, owner test-time plan step 1)
+only until a PR's first red iOS round: stops (SIGINT; partial xcresult kept) at a test's last failed attempt (2 with PR
+retry, else 1) or once the sibling shard failed (`actions: read`), annotates `Fast fail: <test>`. Earlier red round = a
+failure artifact from another run (or attempt) of the branch (7 days). After it, and on main: every test and later test
+call runs, shard ends red, `xcfail.py report` annotates once per shard: `Tests failed: <all names>` + the first 7
+assertions (GitHub keeps 10 per step). Stops only at 5 failed tests per call (app crashing at launch) or a crashed
+xcodebuild, and says so.
+Lookup doubt → every test. Why (coordinator 2026-12-25, #679: four failures, one per 2–3 h round; Copilot can't run the
+app). 55 red rounds 12-20 to 12-25: fast fail saved ~2,640 Mac-min; ≤8 later rounds (680 Mac-min) failed on a test the
+round before never reached; first rounds saved 1,147 of it.
 Evidence (coordinator 2026-12-23: Copilot cannot run iOS; 6 of 21 named red rounds repeated the same test): each
 failing test also gets one annotation, file:line + last assertion (XCTest or Swift Testing, parameterized `with N
 arguments` too; #602). A multi-line thrown error keeps its first line plus `Subtree:` labels from its element dump, no
@@ -935,12 +982,12 @@ SpringBoard icons (#585: "Could not place small" named no cause; the widget's la
 `EvidenceTestCase`: on a failure it attaches the screenshot and UI tree (`ci-ios-failure`) and appends
 "Visible: <first 25 labels>" to the assertion; stalled accessibility (UI query timeout) → screenshot only.
 `ci-ios-test` runs CoreAppTests alone first, same build,
-boot and retry: a red unit pass, Swift Testing included, ends the shard in minutes (throughput review 2026-12-21 item 3;
+boot and retry: a red unit pass, Swift Testing included, ends a fast-fail shard in minutes (throughput review 2026-12-21 item 3;
 run 50705471833 printed one at 01:31, UI tests ran to 02:03). Drop the split if green overhead beats the catches.
 Touched first (coordinator 2026-12-23: red UI rounds failed ~38 min in): `paths` outputs `first`, the
 `QuickLogUITests/<Class>/<test>` ids whose bodies the PR patch touches (every test of an added file; widget tests
 excluded, warm-simulator rule; ≤15; doubt → none). Each shard runs the ones its light pass owns in one call
-(`QuickLogFirst.xcresult`, same retry and fast fail) right after the unit tests (test) or the faces (screens), then
+(`QuickLogFirst.xcresult`, same retry and stop rule) right after the unit tests (test) or the faces (screens), then
 the rest; extract merges that pass's pages into the QuickLog pass and still demands every page. All touched → one
 call as before. Dark tests keep their place.
 Owner drain 2026-12-19: a merge group also skips ci-ios when its PR head (second parent) passed its iOS round
@@ -964,7 +1011,7 @@ XcodeGen pin, `testflight-upload.sh`) → `testflight` skips: same binary as the
 Missing or zero `before`, a non-ahead compare, ≥300 files, an API error or no output → upload. A `ci.yml`-only toolchain
 change uploads with the next app merge.
 Latest wins (owner 2026-12-22: "by the time we get [a Mac], we should just upload the latest change"): the job that gets
-a Mac runs `ci_paths.py latest` first. Newest main push run ahead of its SHA with `proof` tested + an APP change over
+a Mac runs `ci_flow.py latest` first. Newest main push run ahead of its SHA with `proof` tested + an APP change over
 its whole push (from the next older main push run's head, as its own job's `BEFORE_SHA`; none → counts as APP; one
 push can bundle an app merge under a docs merge) → checkout and build that commit (invariant: only the pinned `target` step may name the ref). A
 successful upload ends with step `TestFlight uploaded <sha>`; a later job whose pick already has one exits green in

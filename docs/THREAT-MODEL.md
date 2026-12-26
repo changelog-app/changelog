@@ -34,8 +34,10 @@ proof of enforcement.
   The extension cannot read the private journal. Its local App Group file holds only
   the [approved fields](decisions/0002-storage.md#widget-snapshot). It excludes notes,
   growth, names, milk type and all pump data except the running pump start.
-  Care times never displays pumps. The file stays unreadable until first unlock
-  after restart and is excluded from backups. The remote widget summary still returns times only.
+  Care times never displays pumps. Beside it, `phone.json` holds the running timers' start, two
+  settings and one ID computed from all entry IDs. The files stay unreadable until first unlock
+  after restart and are excluded from backups. The remote widget answer has its own
+  [field list](sync-design.md#94-widget-content).
 - Quick log shows running timers and accepts taps in locked StandBy after first unlock
   ([choice A](https://github.com/changelog-app/changelog/issues/435#issuecomment-7875951609)).
   Anyone holding the phone can log diapers, change a visible timer or repeat a bottle
@@ -213,9 +215,25 @@ proof of enforcement.
   Screen or Dynamic Island of the device that runs the timer may see elapsed time
   and the kind from the local timer cache. Later builds upload no Live Activity tokens;
   builds through 2489 still do, and nothing is sent to them.
+- Anyone holding the locked phone after first unlock can stop a displayed private
+  timer or switch nursing sides, in a shared log too. The app checks the open session
+  ID before saving. A timer this phone's journal didn't start requires opening the
+  app. No side or receipt details appear on the locked surface. Turning off Live
+  Activity dismisses this phone's timers. It sends nothing to the server.
 - `widget-summary` accepts a device secret instead of a user JWT. A copied
   key can read the last feed, last diaper, nursing start and last change
-  times for one active membership. It cannot read or write journal entries.
+  times for one active membership, and since 2026-12-25 what a widget shows
+  ([owner decision, #731](https://github.com/changelog-app/changelog/issues/731)): feed and diaper
+  marks of the last 12 hours, since 2026-12-26 with each bottle's amount and each diaper's kind
+  ([choice A, #743](https://github.com/changelog-app/changelog/issues/743#issuecomment-8090149134)),
+  one day's totals, kind, side and amount of the last feed, kind of the last diaper, the automatic next-feed time. It cannot read or write journal entries. Never in
+  the answer: notes, names, milk type, growth, pumps, entry IDs, authors. Database and function
+  each rebuild it from the field list, whatever a phone sends. Stale content reveals no amount or
+  diaper kind from more than 12 hours ago, except the last feed and diaper.
+  Leave, Remove, End, sign-out, erase and account deletion end access as before. `Cache-Control: no-store`; no logs of content.
+- A member's phone sends that content. A modified client could publish wrong totals
+  to the other phones' widgets, as it could already log wrong entries. Opening the app shows the
+  entries themselves.
   Keep the random 32-byte key in shared Keychain storage; register only its
   SHA-256 digest. Check membership on each read. Deleting the device revokes
   its key and push tokens. Never cache the response or log the credential.
@@ -236,6 +254,15 @@ proof of enforcement.
   log and events until the owner deletes that log or their account. Only the
   owner can list and delete ended logs and leftover practice logs; an active shared log is never listed. A failed request alone never
   proves access ended. Recheck membership under the same account before clearing it.
+- Real entries, notes included, may leave a closed or locked phone that shares a log
+  ([#694 choice A](https://github.com/changelog-app/changelog/issues/694#issuecomment-8049744699)):
+  after a widget or Siri save, when the app leaves the screen, and on a silent push. Less time to
+  fix a mistake first. Each such pass needs the completed Add or Archive answer, the same
+  account and an active server membership. It checks for an unfinished erase before it connects
+  and before every request. A phone that doesn't share makes no request. No entry data in logs.
+- Sync problem details can use last sync and unsent count from the matching enrollment.
+  Cached enrollment is not proof of membership. Keep roster names in memory only.
+  After relaunch, show no name until the roster loads. Diagnostics exports gain no names, counts or times.
 - Erase this iPhone leaves earlier backups and exports intact. Unlike sign-out,
   [device erase](sync-design.md#erase-this-iphone) proceeds without confirmed
   device removal. Block late registration, refresh and widget writes. Verify no
@@ -243,11 +270,12 @@ proof of enforcement.
   widget reload cannot restore the journal. A copied widget key may still work
   until server revocation.
 - [#652 choice A](https://github.com/changelog-app/changelog/issues/652#issuecomment-8012375052):
-  the erase warning covers legacy push-to-start delivery. An earlier push can
-  show elapsed time before the app runs. Signed-out wake ends unmatched timers,
-  but iOS may never wake the app. [Current delivery](sync-design.md#92-planning-per-event)
-  sends no remote starts, even for retained tokens. Check on two phones with
-  the erased app terminated. The simulator cannot prove APNs delivery.
+  erase even if device removal is unconfirmed. Warn and explain how to stop sharing.
+  Erase ends local and legacy practice Live Activities. Relaunch leaves the erased journal absent.
+  A signed-out background wake only ends unmatched timers. [Current delivery](sync-design.md#92-planning-per-event)
+  sends no remote starts, even for retained tokens. The migration ended legacy sessions, so queued
+  starts fail validation. Check on two phones with the erased app terminated.
+  The simulator cannot prove APNs delivery.
 
 ## Credentials and admission
 
@@ -400,7 +428,7 @@ configured. Never include matched content in reports.
   `testflight` (main push, after `ci-ios`, env `testflight` main-only, iOS
   runner, contents + actions read) gets `ASC_KEY_ID`, `ASC_ISSUER_ID`, `ASC_KEY_P8`;
   invariants pin that shape. It builds its own SHA or the newest proven
-  `main` commit the pinned `ci_paths.py latest` step names (owner
+  `main` commit the pinned `ci_flow.py latest` step names (owner
   2026-12-22); never a branch or PR ref. PR code never gets signing credentials. Key =
   Admin team key (cloud-managed certificates need Account Holder or Admin):
   can manage the whole team, so revoke on suspicion. `.p8` written mode 600

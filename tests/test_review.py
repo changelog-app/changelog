@@ -510,6 +510,26 @@ class ReviewTests(unittest.TestCase):
         self.assertEqual(found[1][2]["body"], good["body"])
         self.assertEqual(review.rounds([marker | {"updated_at": "edited"}]), [])
 
+    def test_text_after_a_delivery_state_keeps_the_review_and_never_makes_it_complete(self):
+        # #699 at 393e21b7: the last review was deleted as malformed for the text after `partial`.
+        told = "- #694: partial — the two test gaps remain, and the real two-phone check is deferred under #694."
+        for lines, state in ((told, {694: "partial"}), ("- #7: device (needs a phone)", {7: "device"}),
+                             ("- #7: complete", {7: "complete"}), ("- #7: complete  ", {7: "complete"}),
+                             ("- #7: complete\n- #8: partial, no test", {7: "complete", 8: "partial"}),
+                             ("- #7: complete, but X is untested", {7: "inconclusive"}),
+                             ("- #7: complete\n  but X is untested", {7: "inconclusive"}),
+                             ("- #7: complete\n- but X is untested\n- #8: complete", {7: "inconclusive", 8: "complete"}),
+                             ("- #7: complete\n\nCI was still running.", {7: "complete"}),  # A remark of its own (#585).
+                             ("- #7: complete\n  \nCI was still running.", {7: "complete"}),
+                             ("- #7: complete\n \n- #8: partial", {7: "complete", 8: "partial"}),
+                             ("- #7: partial - #8: complete", {7: "partial"}),
+                             ("- #7: complete\n- #7: complete, but X is untested", None),
+                             ("- #7: completely untested", None), ("- #7: done", None)):
+            with self.subTest(lines):
+                text = body().replace("- #7: complete", lines)
+                self.assertEqual(review.delivery(text), state)
+                self.assertEqual(review.valid(text, HEAD), state is not None)
+
     def test_route_accepts_a_last_answer_only_when_it_rules_on_every_earlier_must_fix(self):
         posted, deleted, labelled = [], [], []
         def run(*args, input_data=None):

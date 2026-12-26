@@ -3,7 +3,7 @@ import XCTest
 
 @MainActor
 extension WidgetScreenshotTests {
-  func captureQuickLogFaces(in app: XCUIApplication) {
+  func captureQuickLogFaces(in app: XCUIApplication) throws {
     for fixture: QuickLogFixture in [.idle, .running, .both, .two, .four] {
       for mode in ["light", "dark"] {
         app.terminate()
@@ -23,9 +23,40 @@ extension WidgetScreenshotTests {
       }
     }
     captureQuickLogBoards(in: app)
+    try captureQuickLogAtTextCap(in: app)
   }
 
-  func captureInstalledQuickLog(on springboard: XCUIApplication, app: XCUIApplication) throws {
+  private func captureQuickLogAtTextCap(in app: XCUIApplication) throws {
+    for mode in ["light", "dark"] {
+      app.terminate()
+      app.launchArguments =
+        ["-qaJournal", UUID().uuidString, "-AppleLocale", "en_US", "-AppleLanguages", "(en)"]
+        + quickLogFaceArguments(.both, mode: mode)
+        + ["-UIPreferredContentSizeCategoryName", "UICTContentSizeCategoryXXL"]
+        + ["-qaWidgetBoldText", "YES"]
+      app.launch()
+      let face = element("widget-medium", in: app)
+      XCTAssertTrue(face.waitForExistence(timeout: Self.busyTimeout))
+      XCTAssertEqual(
+        QuickLogFixture.both.observedButtons(in: face), QuickLogFixture.both.buttons(for: .medium))
+      let stops = [
+        ("Stop nursing, 12 minutes", "12min"),
+        ("Stop pumping, 6 minutes", "6min"),
+      ]
+      for (spoken, visible) in stops {
+        let key = face.buttons[spoken]
+        XCTAssertTrue(face.frame.contains(key.frame))
+        let text = try renderedText(in: key).lowercased().filter { !$0.isWhitespace }
+        XCTAssertTrue(text.contains("stop") && text.contains(visible), text)
+      }
+      let attachment = XCTAttachment(screenshot: face.screenshot())
+      attachment.name = "widget-quick-log-medium-both-xxl-bold-\(mode)"
+      attachment.lifetime = .keepAlways
+      add(attachment)
+    }
+  }
+
+  func captureInstalledQuickLog(on springboard: XCUIApplication) throws {
     var editors: [String: [UIImage]] = [:]
     var faces: [String: [UIImage]] = [:]
     let outside = springboard.coordinate(withNormalizedOffset: CGVector(dx: 0.12, dy: 0.1))
@@ -45,9 +76,6 @@ extension WidgetScreenshotTests {
       let first = ["Log bottle", "Log wet diaper"]
       let rest = size == .small ? [] : ["Log dirty diaper", "Start nursing"]
       requireQuickLogButtons(first + rest, in: icon)
-      if size == .small {
-        try checkBottle(in: icon, on: springboard, app: app)
-      }
 
       try editQuickLog(icon, on: springboard)
       try chooseSlot(titles[0], "Wet", on: springboard)
@@ -90,63 +118,6 @@ extension WidgetScreenshotTests {
     }
     XCTAssertEqual(slot("Button 5", on: springboard).exists, size == .medium)
     return titles
-  }
-
-  private func checkBottle(
-    in widget: XCUIElement, on springboard: XCUIApplication, app: XCUIApplication
-  ) throws {
-    let page = try homeWidgetPage(on: springboard)
-    let bottle = widget.buttons["Log bottle"]
-    tapWhenEnabled(bottle)
-    XCTAssertTrue(app.wait(for: .runningForeground, timeout: Self.busyTimeout))
-    let save = app.buttons["saveBottle"]
-    XCTAssertTrue(save.waitForExistence(timeout: Self.busyTimeout))
-    tapWhenEnabled(app.buttons["Cancel"])
-    XCTAssertTrue(save.waitForNonExistence(timeout: Self.busyTimeout))
-    tapWhenEnabled(app.tabBars.buttons["Timeline"])
-    XCTAssertTrue(app.staticTexts["No entries yet."].waitForExistence(timeout: Self.busyTimeout))
-    tapWhenEnabled(app.tabBars.buttons["Today"])
-    XCUIDevice.shared.press(.home)
-    try showHomeWidgetPage(page, on: springboard)
-    XCTAssertTrue(bottle.waitForExistence(timeout: Self.busyTimeout))
-    XCTAssertFalse((bottle.value as? String ?? "").contains("Logged"))
-
-    app.activate()
-    tapWhenEnabled(app.buttons["logBottle"])
-    let formula = app.buttons["Formula"]
-    XCTAssertTrue(formula.waitForExistence(timeout: Self.busyTimeout))
-    if !formula.isSelected { formula.tap() }
-    tapWhenEnabled(app.buttons["amountChip120"])
-    tapWhenEnabled(save)
-    assertSaved("Bottle saved", in: app)
-    XCUIDevice.shared.press(.home)
-    try showHomeWidgetPage(page, on: springboard)
-    tapWhenEnabled(bottle)
-    let logged = XCTNSPredicateExpectation(
-      predicate: NSPredicate(format: "value == %@", "Logged"), object: bottle)
-    XCTAssertEqual(XCTWaiter.wait(for: [logged], timeout: Self.busyTimeout), .completed)
-    XCTAssertNotEqual(app.state, .runningForeground)
-
-    app.activate()
-    tapWhenEnabled(app.tabBars.buttons["Timeline"])
-    let rows = app.buttons.matching(identifier: "timelineRow")
-    XCTAssertTrue(rows.element(boundBy: 1).waitForExistence(timeout: Self.busyTimeout))
-    XCTAssertEqual(rows.count, 2)
-    for row in rows.allElementsBoundByIndex {
-      XCTAssertEqual(row.label, "Bottle, 120 milliliters, formula")
-    }
-    // Restore the empty journal for the Care times seed and estimate.
-    for index in [1, 0] {
-      tapWhenEnabled(rows.firstMatch)
-      let delete = app.buttons["entryDelete"]
-      if delete.waitForExistence(timeout: 10), !delete.isHittable { app.swipeUp() }
-      tapWhenEnabled(delete)
-      tapWhenEnabled(app.buttons["Remove from timeline"])
-      XCTAssertTrue(rows.element(boundBy: index).waitForNonExistence(timeout: Self.busyTimeout))
-    }
-    tapWhenEnabled(app.tabBars.buttons["Today"])
-    XCUIDevice.shared.press(.home)
-    try showHomeWidgetPage(page, on: springboard)
   }
 
   private func slot(_ title: String, on springboard: XCUIApplication) -> XCUIElement {

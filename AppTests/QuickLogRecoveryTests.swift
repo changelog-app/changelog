@@ -241,6 +241,77 @@ struct QuickLogRecoveryTests {
 }
 
 extension QuickLogRecoveryTests {
+  enum StaleTransition: CaseIterable {
+    case alreadyRunning, notRunning, feedChanged
+  }
+
+  @Test(arguments: StaleTransition.allCases)
+  func staleTransitionReloadsAndReplacesSavedBanner(transition: StaleTransition) async throws {
+    try await CareShortcutsTests.withEnvironment { env, _ in
+      let store = QuickLogStore(journal: env.journal, publisher: .discarding)
+      await store.refresh()
+      let staleKind: CareEvent.Kind
+      let saved: CareEvent
+      switch transition {
+      case .alreadyRunning:
+        try #require(await store.save(.diaper(.wet)))
+        saved = try #require(store.summary?.lastDiaper)
+        staleKind = .nursingStart(side: nil)
+      case .notRunning, .feedChanged:
+        try #require(await store.save(.nursingStart(side: nil)))
+        saved = try #require(store.summary?.openNursing)
+        staleKind = .nursingStop(startID: saved.id)
+      }
+      #expect(store.banner == .saved(saved))
+      let staleFeed = store.summary?.openNursing
+      if transition != .alreadyRunning {
+        let stopped = await StopNursingIntent().reply(env: env)
+        try #require(stopped == "Nursing stopped. Under 1 minute.")
+      }
+      if transition != .notRunning {
+        let started = await StartNursingIntent().reply(env: env)
+        try #require(started == "Feed saved.")
+      }
+      let events = try await env.journal.load()
+      let currentFeed = Summary(events: events).openNursing
+      #expect(store.summary?.openNursing == staleFeed)
+      #expect(staleFeed != currentFeed)
+
+      #expect(await !store.save(staleKind))
+      #expect(store.summary?.openNursing == currentFeed)
+      switch transition {
+      case .alreadyRunning:
+        #expect(store.banner == nil)
+      case .notRunning, .feedChanged:
+        guard case .staleStop = store.banner else {
+          Issue.record("Expected a harmless stale stop")
+          return
+        }
+      }
+      #expect(store.phase == .ready)
+      #expect(store.savedCount == 1)
+      #expect(store.failedCount == 0)
+      #expect(try await env.journal.load() == events)
+    }
+  }
+
+  @Test func backdatedSaveUsesSecondsBeforeNextMinuteTick() async throws {
+    let directory = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
+    defer { try? FileManager.default.removeItem(at: directory) }
+    let journal = Journal(url: directory.appending(path: "events.jsonl"))
+    let tick = Date(timeIntervalSince1970: 36_000)
+    let saveTime = tick.addingTimeInterval(37)
+    let store = QuickLogStore(
+      source: .local(journal), widgetPublisher: .discarding, clock: { saveTime })
+    await store.refresh()
+    #expect(await store.save(.diaper(.wet), at: saveTime.addingTimeInterval(-900)))
+    let date = try #require(store.summary?.lastDiaper?.date)
+    #expect(FeedText.ago(date, now: store.journalNow(tick: tick)) == "15min ago")
+    let nextTick = tick.addingTimeInterval(60)
+    #expect(store.journalNow(tick: nextTick) == nextTick)
+    #expect(FeedText.ago(date, now: store.journalNow(tick: nextTick)) == "15min ago")
+  }
+
   @Test(arguments: [true, false])
   func pumpAmountRetryCannotOverwriteEditedPump(timed: Bool) async throws {
     try await CareShortcutsTests.withEnvironment { env, url in

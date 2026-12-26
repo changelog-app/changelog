@@ -9,8 +9,8 @@
 - `docs/ARCHITECTURE.md`: boundaries, factory overview.
 - `docs/decisions/`: architectural decision records (ADRs).
 - `.github/factory/models.yml`: pinned model per factory role; CI checks workflows match.
-- `.github/factory/changes.json`: flow-metric markers. Factory or CI change that may move throughput, lead time or
-  Mac use → append `at` (merge time), `pr`, `label`.
+- `.github/factory/changes.json`: dashboard chart markers for events without a PR (limit change, runner outage).
+  Factory and CI PRs mark themselves by title: `feat|fix|perf|refactor(factory|ci): …` or `ci: …`.
 - `docs/THREAT-MODEL.md`: security requirements, release gate.
 
 ## Commands

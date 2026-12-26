@@ -15,10 +15,12 @@ from collections import Counter
 from datetime import datetime, timedelta, timezone
 from unittest.mock import patch
 from urllib.parse import parse_qs
+from zoneinfo import ZoneInfo
 
 from scripts.factory import flow
 from scripts.factory import flow_dashboard
 from scripts.factory import flow_fetch
+from scripts.factory import flow_front
 from scripts.factory.flow_fetch import event_facts
 
 NOW = datetime(2026, 12, 20, 12, tzinfo=timezone.utc)
@@ -179,6 +181,112 @@ class RecordTests(unittest.TestCase):
         self.assertEqual(names, ["Blocked", "Other"])
 
 
+class MarkerTests(unittest.TestCase):
+    def test_factory_and_ci_prs_mark_themselves_from_the_start_on(self):
+        def pr(n, title, merged=t(6)):
+            return item(n, pr=True, title=title, merged=merged)
+        listed = [{"at": t(8), "pr": None, "label": "Runner outage"}, {"at": t(6), "pr": 2, "label": "By hand"}]
+        titles = {1: "fix(factory): one thing", 2: "feat(ci): listed already", 3: "ci: bare", 4: "ci(ios): scoped",
+                  5: "perf(ci)!: breaking", 6: "docs(factory): text", 7: "fix(app): crash", 8: "Fix the ci: words",
+                  9: "chore(factory): marker", 10: "test(ci): more", 11: "circle: not ci"}
+        items = {n: pr(n, title, t(5, n)) for n, title in titles.items()}
+        items |= {20: pr(20, "fix(factory): too early", t(4)), 21: pr(21, "fix(factory): not merged", None),
+                  22: item(22, title="fix(factory): an issue"),
+                  23: pr(23, "feat(factory): " + "long words " * 12, t(9))}
+        got = flow.markers(items, listed, flow.ts(t(5)))
+        self.assertEqual([(mk["pr"], mk["label"]) for mk in got[:-1]],
+                         [(1, "one thing"), (3, "bare"), (4, "scoped"), (5, "breaking"), (2, "By hand"),
+                          (None, "Runner outage")])
+        self.assertEqual((got[-1]["pr"], len(got[-1]["label"]) <= 60, got[-1]["label"][-1]), (23, True, "…"))
+
+    def test_a_busy_day_lists_ten_changes_and_counts_the_rest(self):
+        from scripts.factory import flow_page
+        page = flow_page.Page.__new__(flow_page.Page)
+        drawn = {}
+
+        class Figure:
+            def add_shape(self, **_):
+                pass
+            update_layout = add_shape
+
+            def add_scatter(self, **trace):
+                drawn.update(trace)
+        page.markers = [{"at": t(1, n), "pr": n, "label": f"<b>{n}"} for n in range(12)]
+        page.mark(Figure())
+        lines = drawn["text"][0].split("<br>")
+        self.assertEqual((len(lines), lines[-1]), (11, "and 2 more"))
+        self.assertTrue(lines[0].endswith("&lt;b&gt;0"))
+
+
+class StepTests(unittest.TestCase):
+    def step(self, n, *items, events=None, runs=()):
+        return flow.Flow(snap(items, events, runs), NOW).step(n)
+
+    def test_each_stage_says_what_happens_and_since_when(self):
+        pr = item(2, pr=True, fixes=[1], created=t(2))
+        def ci(**kw):
+            return run(10, pr["head"], created=t(4), updated=t(5), **kw)
+        ask = {1: [ev("labeled", t(8), human=False, label=flow.ASK)]}
+        idea = item(1)
+        for want, args in (
+                (("Fixing a failed test run", t(5)), dict(items=[idea, pr], runs=[ci(conclusion="failure")])),
+                (("Tests running", t(6)), dict(items=[idea, pr], runs=[ci(status="in_progress", conclusion=None, started=t(6))])),
+                (("Tests passed, waiting to merge", t(5)), dict(items=[idea, pr], runs=[ci()])),
+                (("Tests passed, still a draft", t(5)), dict(items=[idea, pr | {"draft": True}], runs=[ci()])),
+                (("Waiting for tests", t(2)), dict(items=[idea, pr])),
+                (("Waiting for tests", t(9)), dict(items=[idea, pr], events={2: [
+                    ev("copilot_work_started", t(3), human=False), ev("copilot_work_finished", t(9), human=False)]})),
+                (("Copilot stopped, no test run yet", t(9)), dict(items=[idea, pr | {"draft": True}], events={2: [
+                    ev("copilot_work_started", t(3), human=False), ev("copilot_work_finished_failure", t(9), human=False)]})),
+                (("Waiting for you", t(8)), dict(items=[idea, pr | {"labels": [flow.ASK, "factory:parked"]}], events={
+                    2: ask[1]})),
+                (("Being built", t(2)), dict(items=[idea, pr | {"draft": True}])),
+                (("In the merge queue", t(7)), dict(items=[idea, pr], runs=[ci()], events={
+                    2: [ev("added_to_merge_queue", t(7), human=False)]})),
+                (("Waiting for you", t(8)), dict(items=[item(1, labels=[flow.ASK, "factory:parked"])], events=ask)),
+                (("Being planned", t(1)), dict(items=[idea])),
+                (("Being planned", t(9)), dict(items=[idea], events={1: [ev("closed", t(3)), ev("reopened", t(9))]})),
+                (("Being designed", t(7)), dict(items=[item(1, labels=["design:iterating"])], events={
+                    1: [ev("labeled", t(7), human=False, label="design:needed"),
+                        ev("unlabeled", t(10), human=False, label="design:needed"),
+                        ev("labeled", t(10), human=False, label="design:iterating")]})),
+                (("Being built", t(3)), dict(items=[item(1, assignees=["Copilot"])], events={
+                    1: [ev("assigned", t(3), to="Copilot")]}))):
+            items = args.pop("items")
+            with self.subTest(want=want):
+                self.assertEqual(self.step(1, *items, **args), (want[0], flow.ts(want[1])))
+
+    def test_a_start_nobody_recorded_is_unknown(self):
+        for labels, want in ((["factory:stalled"], "Stuck, needs a manual look"), (["design:needed"], "Being designed"),
+                             (["factory:plan-failed"], "Stuck, needs a manual look"), ([flow.ASK], "Waiting for you")):
+            self.assertEqual(self.step(1, item(1, labels=labels)), (want, None))
+            earlier = [ev("labeled", t(2), label=labels[0]), ev("unlabeled", t(3), label=labels[0])]  # Not this time's.
+            self.assertEqual(self.step(1, item(1, labels=labels), events={1: earlier}), (want, None))
+
+    def test_waiting_and_held_ideas_are_not_work(self):
+        blocked = {1: [ev("blocked_by_added", t(1), blocker=8)]}
+        self.assertEqual(self.step(1, item(1), item(8), events=blocked), "line")
+        self.assertEqual(self.step(1, item(1, labels=["plan:posted"])), "line")
+        follow_up = item(2, pr=True, fixes=[3], part=[1])
+        self.assertEqual(self.step(1, item(1), item(3), follow_up), "line")  # Row 3 shows the work.
+        self.assertEqual(self.step(1, item(1, labels=[flow.ASK]), item(3), follow_up)[0], "Waiting for you")
+        for label in flow.IDEA_HOLDS:
+            self.assertEqual(self.step(1, item(1, labels=[label])), "hold", label)
+            self.assertEqual(self.step(1, item(1), item(2, pr=True, fixes=[1], draft=True, labels=[label])), "hold", label)
+
+    def test_the_newest_open_pr_stands_for_the_idea(self):
+        old = item(2, pr=True, fixes=[1], labels=["factory:parked"])
+        new = item(3, pr=True, fixes=[1], draft=True, created=t(4))
+        events = {2: [ev("copilot_work_started", t(10), human=False)], 3: [ev("copilot_work_started", t(5), human=False)]}
+        self.assertEqual(self.step(1, item(1), old, new, events=events), ("Being built", flow.ts(t(5))))
+
+    def test_a_second_part_shows_as_work_once_it_is_assigned(self):
+        first = item(2, pr=True, part=[1], merged=t(3), state="closed", closed=t(3))
+        idea = item(1, assignees=["Copilot"])
+        for assigned, want in ((t(2), "line"), (t(4), ("Being built", flow.ts(t(4))))):
+            self.assertEqual(self.step(1, idea, first, events={1: [ev("assigned", assigned, to="Copilot")]}), want)
+
+
 class DeployTests(unittest.TestCase):
     def test_a_planned_deploy_is_no_rescue_but_its_rerun_is(self):
         by_hand = dict(event="workflow_dispatch", trigger="owner", human=True)
@@ -200,6 +308,174 @@ class DeployTests(unittest.TestCase):
         self.assertEqual(rescues([later | {"event": "push", "conclusion": "failure"}, fresh], passed), [])
         again = first_try | {"attempt": 2, "started": t(3), "conclusion": "success"}
         self.assertEqual(rescues([again], {10: [[1, "owner", True, t(2), "failure"]]}), ["CI re-run"])
+
+
+class SpyPage:
+    """Stands in for `flow_page.Page`: ci-core has no Plotly. Keeps the traces of every chart."""
+
+    def __init__(self, m):
+        self.m, self.drawn = m, []
+
+    def figure(self):
+        page = self
+
+        class Figure:
+            def __init__(self):
+                self.traces = []
+
+            def add_bar(self, **trace):
+                self.traces.append(trace)
+            add_scatter = add_bar
+
+            def update_xaxes(self, **_):
+                pass
+            update_traces = update_xaxes
+        return Figure()
+
+    def chart(self, fig, *_, **__):
+        self.drawn.append(fig.traces)
+        return "[chart]"
+
+
+class FrontTests(unittest.TestCase):
+    def model(self, hours_ago, seg="Seat wait", now=NOW, **changed):
+        merged = [now - timedelta(hours=h) for h in hours_ago]
+        return {"now": now, "days": [now.date() - timedelta(days=i) for i in range(20, -1, -1)], "incidents": [],
+                "missing": 0, "stalls": 0, "stuck": False, "steps": [], "shipped": [{"n": n, "merged": at} for n, at in enumerate(merged)],
+                "segments": {n: [(at - timedelta(hours=6), at - timedelta(hours=2), seg),
+                                 (at - timedelta(hours=2), at, "CI running")] for n, at in enumerate(merged)}} | changed
+
+    def answers(self, hours_ago, tz=timezone.utc, **changed):
+        return flow_front.answers(self.model(hours_ago, **changed), tz)
+
+    def test_headline_compares_a_day_with_the_week_before_it(self):
+        week = [30 + 12 * i for i in range(14)]  # Two a day.
+        for recent, start in (([1], "Slower: 1 idea shipped in the last 24 hours, 2 a day the week before."),
+                              ([1, 2], "About the usual pace: 2 ideas"), ([1, 2, 3], "Faster: 3 ideas")):
+            line = flow_front.headline(self.answers(recent + week))
+            self.assertTrue(line.startswith(start), line)
+            self.assertTrue(line.endswith("In the last 7 days most time went to waiting in line: 4 of 6 hours per idea."),
+                            line)
+        self.assertTrue(flow_front.headline(self.answers([1, 50])).startswith("Faster: 1 idea shipped"))
+        self.assertTrue(flow_front.headline(self.answers([50])).startswith("Slower: 0 ideas shipped"))
+        self.assertEqual(flow_front.headline(self.answers([])),
+                         "About the usual pace: 0 ideas shipped in the last 24 hours, 0 a day the week before.")
+        # An unread test run would pass as building time: no claim about where the time went.
+        self.assertNotIn("most time", flow_front.headline(self.answers([1], missing=1)))
+
+    def test_nothing_looks_better_while_reads_are_missing_or_work_is_stuck(self):
+        def line(merges=(1,), **changed):
+            before = {"start": NOW - timedelta(hours=30)}
+            return flow_front.rescues(self.answers(merges, incidents=[before], **changed))
+        self.assertIn("delta good", line())
+        self.assertNotIn("could not be read", line())
+        for changed, why in (({"missing": 2}, "could not be read"), ({"stalls": 1}, "but something is stuck"),
+                             ({"stuck": True}, "but something is stuck"), ({"merges": ()}, "but nothing shipped")):
+            self.assertIn(why, line(**changed))
+            self.assertNotIn("delta good", line(**changed))
+        faster = self.model([1, 30])
+        faster["segments"][1] = [(NOW - timedelta(hours=60), NOW - timedelta(hours=30), "Seat wait")]
+        for missing in (0, 3):
+            hours = flow_front.answers(faster | {"missing": missing}, timezone.utc)["hours"]
+            for part in (flow_front.total(hours), flow_front.key(hours)):
+                self.assertEqual("delta good" in part, not missing)
+
+    def test_right_now_lists_the_longest_steps_and_counts_the_rest(self):
+        steps = [({"n": n, "title": f"<b>{n}", "url": "u"}, ("Tests running", NOW - timedelta(minutes=n * 30)))
+                 for n in range(1, 11)] + [({"n": 90}, "line"), ({"n": 91}, "line"), ({"n": 92}, "hold")]
+        a = self.answers([], steps=steps)
+        page = flow_front.right_now(a, NOW)
+        self.assertEqual(re.findall(r">#(\d+)<", page), ["10", "9", "8", "7", "6", "5", "4", "3"])
+        self.assertIn("2 more being worked on, 2 waiting in line, 1 on hold", page)
+        self.assertIn("&lt;b&gt;10</span><span>Tests running</span><b>5 h</b>", page)
+        self.assertIn("Nothing is being worked on", flow_front.right_now(a | {"steps": []}, NOW))
+        unknown = [({"n": 1, "title": "x", "url": "u"}, ("Waiting for you", None)), steps[0]]
+        page = flow_front.right_now(self.answers([], steps=unknown), NOW)
+        self.assertEqual(re.findall(r"<b>(.*?)</b>", page), ["30 min", "–"])
+
+    def test_waiting_in_line_opens_to_its_parts(self):
+        rows = flow_front.key(self.answers([1, 30], seg="Blocked")["days"])
+        self.assertEqual(rows.count("<details>"), 1)
+        self.assertIn("blocked by another idea 4 h, on hold 0 h, waiting for a slot 0 h", rows)
+
+    def test_a_window_without_shipped_ideas_shows_no_hours_and_no_trend(self):
+        for merges, big in (([30], "<p class=\"big\">– <span class=\"delta\">no idea shipped</span></p>"),
+                            ([1], "<p class=\"big\">6 h <span class=\"delta\">no idea shipped the day before</span></p>")):
+            hours = self.answers(merges)["hours"]
+            self.assertEqual(flow_front.total(hours), big)
+            for page in (flow_front.key(hours), flow_front.total(hours)):
+                self.assertFalse(re.search("delta (good|bad)|from ", page), page)
+        self.assertIn("from 6 h the day before", flow_front.total(self.answers([1, 30])["hours"]))
+
+    def test_days_and_hours_count_the_same_merges(self):
+        a = self.answers([1, 13, 30, 24 * 8])
+        self.assertEqual(a["days"]["ships"][-3:], [0, 2, 1])  # Noon: 1 h ago is today, 13 h and 30 h ago yesterday.
+        self.assertEqual((a["days"]["pace"], a["hours"]["pace"]), ((3 / 7, 1 / 7), (2, 1)))
+        self.assertEqual((a["hours"]["ships"][-1], a["hours"]["ships"][-3], len(a["hours"]["ships"])), (2, 1, 49))
+        self.assertEqual(self.answers([12])["days"]["ships"][-2:], [0, 1])  # Midnight belongs to the day it starts.
+        self.assertEqual(self.answers([0])["last"], 1)  # Merged in the second the data was read.
+        self.assertEqual(sorted(s for segs in flow_front.GROUPS.values() for s in segs), sorted(flow.SEGMENTS))
+        for now, line in zip(a["days"]["spent"], a["days"]["line"]):
+            self.assertAlmostEqual(sum(line.values()), now["Waiting in line"])
+
+    def test_days_follow_the_clock_of_that_day(self):
+        # Los Angeles left winter time on March 14, 2027; 07:30 UTC on the 13th was still the evening of the 12th.
+        now = datetime(2027, 3, 16, 12, tzinfo=timezone.utc)
+        merged = (now - datetime(2027, 3, 13, 7, 30, tzinfo=timezone.utc)) / timedelta(hours=1)
+        here = os.environ.get("TZ")
+        self.addCleanup(lambda: (os.environ.pop("TZ") if here is None else os.environ.update(TZ=here), time.tzset()))
+        os.environ["TZ"] = "America/Los_Angeles"
+        time.tzset()
+        for tz in (None, ZoneInfo("America/Los_Angeles")):
+            days = self.answers([merged], tz, now=now)["days"]
+            self.assertEqual([x for x, count in zip(days["x"], days["ships"]) if count], ["2027-03-12"])
+            autumn = self.answers([], tz, now=datetime(2027, 11, 8, 0, tzinfo=timezone.utc))["hours"]["x"]
+            self.assertEqual(len(set(autumn)), 49)
+
+    def test_the_average_line_waits_for_seven_days_of_data(self):
+        m = self.model([1]) | {"days": [NOW.date() - timedelta(days=i) for i in range(9, -1, -1)]}
+        for tz in (timezone.utc, timezone(timedelta(hours=5, minutes=30))):
+            days = flow_front.answers(m, tz)["days"]
+            first = next(x for x, value in zip(days["x"], days["week"]) if value is not None)
+            self.assertEqual(first, "2026-12-17" if tz is timezone.utc else "2026-12-18")
+            self.assertEqual((days["week"][-2], days["week"][-1]), (0, 1 / 7))
+
+    def test_page_shows_days_first_with_a_switch_and_no_bar_for_an_empty_window(self):
+        page = SpyPage(self.model([30]))
+        html = flow_front.html(page)
+        shown = re.findall(r'data-view="(\w+)"( hidden)?', html)
+        self.assertEqual(shown, [("days", ""), ("hours", " hidden")])
+        self.assertEqual(re.findall(r'<button type="button" value="(\w+)"', html), [view for view, _ in shown])
+        self.assertEqual(html.count("[chart]"), 4)
+        order = [html.index(part) for part in ('class="answer"', "Manual rescues", "Ideas shipped", "Where the time goes",
+                                               "Right now")]
+        self.assertEqual(order, sorted(order))
+        spending = page.drawn[3]
+        self.assertEqual([trace["y"][-1] for trace in spending], [None] * len(flow_front.GROUPS))
+        self.assertIn(4.0, spending[1]["y"])
+
+    def test_a_real_snapshot_reaches_the_page(self):
+        pr = item(2, pr=True, fixes=[1], merged=t(9), state="closed", closed=t(9))
+        shipped = item(1, state="closed", reason="completed", closed=t(9))
+        stuck = item(3, labels=["factory:stalled", flow.ASK], title="Stuck idea")
+        s = snap([shipped, pr, stuck], {3: [ev("labeled", t(6), human=False, label=flow.ASK)]})
+        html = flow_front.html(SpyPage(flow_dashboard.model(s, NOW)))
+        self.assertIn("Faster: 1 idea shipped in the last 24 hours, 0 a day the week before.", html)
+        self.assertIn("<span>Waiting for you</span><b>6 h</b>", html)
+        self.assertIn("but something is stuck", html)
+
+    def test_older_charts_stay_under_one_closed_section(self):
+        from scripts.factory import flow_page
+        names = ("interventions", "throughput", "lead_time", "time_goes", "sankey", "ci_health", "owner_load", "tiles")
+        page = SpyPage(self.model([1]))
+        page.markers = []
+        with patch.multiple(flow_page, Page=lambda m, markers: page, **{n: lambda _, n=n: f"[{n}]" for n in names}):
+            html = flow_page.render(page.m, [])
+        front, rest = html.split("<details class='all'><summary>All charts</summary>")
+        self.assertIn('class="answer"', front)
+        for name in names:
+            self.assertNotIn(f"[{name}]", front)
+            self.assertIn(f"[{name}]", rest)
 
 
 class InterventionTests(unittest.TestCase):
@@ -354,6 +630,7 @@ class CiHealthTests(unittest.TestCase):
                  2: flow.cause(["Fast fail: ci-ios-test failed first; this shard stopped."])}
         self.assertEqual([c for _, c in flow.red_causes(snap([], runs=runs, jobs=jobs, annotations=notes))],
                          ["Test failed"])
+        self.assertEqual(flow.cause(["Process completed with exit code 65.", "Tests failed: A.testB, A.testC."]), "Test failed")
 
 
 class ReadTests(unittest.TestCase):
@@ -507,7 +784,7 @@ class ServeTests(unittest.TestCase):
         read, before = threading.Event(), self.out.read_text()
         self.cache.mkdir()
         with open(self.cache / "lock", "a") as other, \
-                patch.object(flow_fetch, "snapshot", side_effect=lambda *_: read.set()), \
+                patch.object(flow_fetch, "snapshot", side_effect=lambda *_: read.set() or snap([])), \
                 patch.object(flow_dashboard, "model"), patch("scripts.factory.flow_page.render", return_value="new page"):
             fcntl.flock(other, fcntl.LOCK_EX)
             self.serve(lambda: flow_dashboard.refresh(self.out, self.cache))
@@ -518,6 +795,16 @@ class ServeTests(unittest.TestCase):
             self.assertIsNone(self.finished()["error"])
         self.assertTrue(read.is_set())
         self.assertEqual(self.out.read_text(), "new page")
+
+    def test_refresh_draws_markers_from_merged_prs_and_the_file(self):
+        later = flow_fetch.stamp(flow_dashboard.MARKED_FROM + timedelta(hours=1))
+        items = snap([item(9999, pr=True, title="fix(ci): newer rule", merged=later)])
+        with patch.object(flow_fetch, "snapshot", return_value=items), patch.object(flow_dashboard, "model"), \
+                patch("scripts.factory.flow_page.render", return_value="page") as render:
+            flow_dashboard.refresh(self.out, self.cache)
+        markers = render.call_args.args[1]
+        self.assertIn({"at": later, "pr": 9999, "label": "newer rule"}, markers)
+        self.assertIn("Build limit back to 4", [mk["label"] for mk in markers])
 
     def test_failed_refresh_keeps_the_old_page_and_says_why(self):
         self.serve(lambda: flow_dashboard.refresh(self.out, self.cache))

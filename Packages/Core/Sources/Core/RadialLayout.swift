@@ -51,9 +51,10 @@ public struct RadialLayout: Sendable {
       center = preferred
       inner = placement.segments(count: count, width: 360 / Double(count), center: center)
     } else {
+      let band: Band = stop ? .stop : .primary
       guard
         let fit = stride(from: initialWidth, through: 34, by: -2).lazy.compactMap({ width in
-          placement.fit(count: count, width: width, preferred: preferred, band: .primary)
+          placement.fit(count: count, width: width, preferred: preferred, band: band)
         }).first
       else { return nil }
       (center, inner) = fit
@@ -71,7 +72,7 @@ public struct RadialLayout: Sendable {
         if full {
           return placement.segments(count: 3, width: 360 / 3, center: $0.angle)
         }
-        return placement.fit(count: 3, width: 24, preferred: $0.angle, band: .secondary)?.segments
+        return placement.fit(count: 3, width: 32, preferred: $0.angle, band: .secondary)?.segments
       }
       : []
     guard !hasSecondary || outer.count == inner.count else { return nil }
@@ -159,7 +160,7 @@ public struct RadialLayout: Sendable {
       ? previous : nearest
   }
 
-  private struct Band {
+  private struct Band: Equatable {
     let inner: CGFloat
     let outer: CGFloat
     let label: CGFloat
@@ -167,8 +168,10 @@ public struct RadialLayout: Sendable {
 
     static let primary = Band(
       inner: 88, outer: 98, label: 66, labelPadding: CGSize(width: 24, height: 10))
+    static let stop = Band(
+      inner: 88, outer: 98, label: 66, labelPadding: CGSize(width: 29, height: 23))
     static let secondary = Band(
-      inner: 142, outer: 152, label: 120, labelPadding: CGSize(width: 16, height: 10))
+      inner: 142, outer: 152, label: 120, labelPadding: CGSize(width: 27, height: 22))
   }
 
   private typealias Fit = (center: Double, segments: [Segment])
@@ -213,11 +216,18 @@ public struct RadialLayout: Sendable {
         let segments = segments(count: count, width: width, center: center)
         let padding = band.labelPadding
         let labelPadding = CGSize(width: padding.width * scale, height: padding.height * scale)
-        if segments.allSatisfy({
-          contains(point(origin, band.label * scale, $0.angle), padding: labelPadding)
-        }) {
-          return (center, segments)
+        let labels = segments.map { point(origin, band.label * scale, $0.angle) }
+        guard labels.allSatisfy({ contains($0, padding: labelPadding) }) else { continue }
+        if band == .secondary {
+          let overlaps = labels.enumerated().contains { index, label in
+            labels[..<index].contains {
+              abs($0.x - label.x) < 2 * labelPadding.width
+                && abs($0.y - label.y) < 2 * labelPadding.height
+            }
+          }
+          if overlaps { continue }
         }
+        return (center, segments)
       }
       return nil
     }

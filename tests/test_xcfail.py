@@ -1,5 +1,7 @@
 import io
+import os
 import sys
+import tempfile
 import textwrap
 import unittest
 import unittest.mock
@@ -22,10 +24,56 @@ CASE = "Test Case '-[QuickLogUITests.QuickLogScreenshotTests {}]' {} (12.3 secon
 class FastFailTests(unittest.TestCase):
     """Coordinator 2026-12-19 (owner test-time plan, step 1): stop at a test's last failed attempt."""
 
-    def run_fake(self, tries, *lines, check=lambda: False, poll=0.05):
+    def run_fake(self, tries, *lines, check=lambda: False, poll=0.05, record=None):
         out = io.StringIO()
-        code = xcfail.run(tries, [sys.executable, "-c", FAKE, *lines], stdout=out, poll=poll, check=check)
+        code = xcfail.run(tries, [sys.executable, "-c", FAKE, *lines], stdout=out, poll=poll, check=check, record=record)
         return code, out.getvalue()
+
+    def test_without_fast_fail_every_failed_test_is_named_and_a_red_sibling_stops_nothing(self):
+        # #679: four failures, one per 2-3 h round, because each round stopped at its first.
+        def failed(test):
+            return [f"/w/QuickLogUITests/A.swift:7: error: -[QuickLogUITests.QuickLogScreenshotTests {test}] : {test} is wrong",
+                    CASE.format(test, "failed")] * 2
+        record, out = os.path.join(self.enterContext(tempfile.TemporaryDirectory()), "failed"), io.StringIO()
+        xcfail.report(record, out)
+        self.assertEqual(out.getvalue(), "")  # Green shard.
+        code, log = self.run_fake(2, *failed("testA"), CASE.format("testB", "failed"), CASE.format("testB", "passed"),
+                                  CASE.format("testSkip", "started"), CASE.format("testSkip", "skipped"), *failed("testC"), CASE.format("testD", "passed"), check=lambda: True, record=record)
+        self.assertEqual(code, 65)  # xcodebuild ran to its end.
+        self.assertNotIn("::error", log)
+        # Review of #712: GitHub keeps ten error annotations per step. Three red calls: still every name, seven assertions.
+        self.run_fake(2, CASE.format("testCrash", "failed"), CASE.format("testCrash", "failed"), record=record)
+        # An app that crashes at launch fails every test, 3 min each: five are enough.
+        code, log = self.run_fake(2, *(line for i in range(5) for line in failed(f"test{i}")), "hang", record=record)
+        self.assertEqual((code, log.splitlines()[-1]), (1, "5 tests failed; this shard stopped."))
+        self.run_fake(2, *failed("testLast"), record=record)
+        # Review of #712: exit 65 is no full list when the runner left in the middle of a test, or no failure has a name.
+        self.assertEqual(self.run_fake(2, *failed("testLast"), CASE.format("testGone", "started").replace(" (12.3 seconds)", ""),
+                                       record=record)[0], 1)
+        self.assertEqual(self.run_fake(2, "Testing failed: the build failed", record=record + "2")[0], 1)
+        xcfail.report(record + "2", out)
+        self.assertEqual(out.getvalue(), "")  # No empty list: it would hide a simulator failure.
+        xcfail.report(record, out)
+        summary, *notes = out.getvalue().splitlines()
+        tests = ["testA", "testC", "testCrash", *(f"test{i}" for i in range(5)), "testLast", "testGone"]
+        self.assertEqual(summary, f"::error::Tests failed: {', '.join('QuickLogScreenshotTests.' + t for t in tests)}.")
+        self.assertEqual([note.split("title=")[1] for note in notes],
+                         [f"QuickLogScreenshotTests.{t}::{t} is wrong" for t in tests if t not in ("testCrash", "testGone")][:7])
+
+    def test_only_a_pull_request_without_an_earlier_red_round_stops_at_its_first_failure(self):
+        env = {"GITHUB_EVENT_NAME": "pull_request", "GITHUB_HEAD_REF": "copilot/x", "GITHUB_RUN_ID": "9", "GITHUB_REPOSITORY": "o/r"}
+        def ran(branch, run):
+            return {"workflow_run": {"id": run, "head_branch": branch}}
+        for test, screens, change, first in (
+                ([], [], {}, True), ([ran("copilot/y", 8), {"workflow_run": None}], [ran("copilot/x", 9)], {}, True),
+                ([], [ran("copilot/x", 8)], {}, False), ([ran("copilot/x", 8)], [], {}, False),
+                ([], [ran("copilot/x", 9)], {"GITHUB_RUN_ATTEMPT": "2"}, False),  # Re-run of a red round.
+                ([], [], {"GITHUB_EVENT_NAME": "workflow_dispatch", "GITHUB_HEAD_REF": ""}, False)):  # Main.
+            with self.subTest(test=test, screens=screens, change=change), unittest.mock.patch.object(
+                    xcfail, "api", side_effect=[{"artifacts": test}, {"artifacts": screens}]):
+                self.assertIs(xcfail.first_round(env | change), first)
+        with unittest.mock.patch.object(xcfail, "api", side_effect=ValueError("GitHub API error")):
+            self.assertFalse(xcfail.first_round(env))  # Doubt: every test runs.
 
     def test_stops_when_a_test_fails_its_retry_and_names_it(self):
         code, log = self.run_fake(2, CASE.format("testSyntheticQuickLog", "failed"),
@@ -134,9 +182,6 @@ class FastFailTests(unittest.TestCase):
         script = (Path(__file__).resolve().parents[1] / "scripts/ci-ios.sh").read_text()
         runs = [line for line in script.splitlines()
                 if 'xcodebuild "${build_args[@]}"' in line and "build-for-testing" not in line]
-        # Test shard unit then UI; screens' lock faces, PR area share, dark-AX, shared dark pass, contrast, widgets; touched
-        # tests first (run_first, coordinator 2026-12-23). Merge groups only compile.
-        self.assertEqual(len(runs), 9)
-        for line in runs:
-            self.assertIn('python3 -I "$xcfail" ', line)
-        self.assertEqual(sum('"$xcfail" 1 ' in line for line in runs), 1)  # Unretried: widgets.
+        # One function runs them all (tests/test_ci_ios.py: which passes, how often). Merge groups only compile.
+        [line] = runs
+        self.assertIn('python3 -I "$xcfail" "$attempts" ', line)

@@ -12,7 +12,7 @@ Open the Bottle sheet only when no usable bottle exists.
 | Synthetic previews | Light | Dark |
 |---|---|---|
 | Edit Widget, both sizes | <img src="mockups/quick-log-widget/edit-light.png" width="200" alt="Small and medium editors in light mode"> | <img src="mockups/quick-log-widget/edit-dark.png" width="200" alt="Small and medium editors in dark mode"> |
-| Two and four buttons, Stop, confirmations, privacy | <img src="mockups/quick-log-widget/faces-light.png" width="200" alt="Quick log states in light mode"> | <img src="mockups/quick-log-widget/faces-dark.png" width="200" alt="Quick log states in dark mode"> |
+| Historical faces (medium header superseded by [#687](https://github.com/changelog-app/changelog/issues/687)) | <img src="mockups/quick-log-widget/faces-light.png" width="200" alt="Quick log states in light mode"> | <img src="mockups/quick-log-widget/faces-dark.png" width="200" alt="Quick log states in dark mode"> |
 
 ## A. Which buttons?
 
@@ -37,9 +37,16 @@ For an unselected session, append Stop if space permits. Otherwise replace the l
 Keep both stops reachable, nursing first when both need space. Restore displaced buttons when sessions end. Never rewrite preferences.
 
 Small uses two columns, 8 pt gaps, radius 18, glyph above caption. Two buttons fill the height.
-Show elapsed minutes below Stop. Medium keeps the 26 pt status and day line above 40 pt capsules.
-Use one row for one or two choices, 2+1 for three, 2+2 for four, 3+2 for five.
-Keep order across rows. Show “Stop nursing” or “Stop pumping” with elapsed time in the header.
+Show elapsed minutes below Stop, “0min” in the first one ([Care times](care-times-addendum.md) does the same). Medium gives the buttons the full face inside the widget margins,
+with 8 pt gaps and 20 pt corners. Use one row for one or two choices, 2+1 for three,
+2+2 for four, 3+2 for five. Keep order across rows. Idle keys put the 20 pt glyph above
+the title; use a 14 pt glyph and caption when height is tight. Stop keys put the glyph beside
+“Stop” and elapsed time below. No day line or
+last-feed row. Demo, Practice and Unavailable keep a label above the keys.
+
+Small before/after #687 (source comparison): same slot and Stop ordering, mode row and
+3 pt clearance, 8 pt key gaps, 62 pt ideal tile height, glyphs, and elapsed label stack.
+Synthetic Small captures check the same idle, running, and selected-slot fixtures.
 
 ## C. What does a tap save?
 
@@ -62,8 +69,9 @@ No milk type or confirmation fields in the widget file. No Logged text, counts o
 on the Lock Screen or in StandBy. Keep care data times-only on those last two surfaces.
 While iOS hides details (privacy redaction on the Home Screen or in StandBy), Quick log shows the chosen idle keys in
 their usual order whatever runs: no omitted timer added, no hidden key restored, no key displaced. A chosen timer key
-draws idle (fill, one-line title, glyph), says only its kind to VoiceOver, and still starts or stops its own timer. An
-omitted timer stops in the app. Normal layouts keep running keys first ([owner decision](https://github.com/changelog-app/changelog/issues/626#issuecomment-8007997333)).
+draws idle (fill, one-line title, glyph), says only its kind to VoiceOver, and still starts or stops its own timer. No
+`privacySensitive` on it then: iOS would draw gray boxes over the key and VoiceOver would find it twice. An
+omitted timer stops in the app ([owner decision](https://github.com/changelog-app/changelog/issues/626#issuecomment-8007997333)).
 Practice and unavailable states keep their existing open-app behavior.
 
 Keep [Pebble §15](pebble-spec.md#15-accessibility) and the widget's `xxLarge` cap, single line and 0.65 minimum scale.
@@ -74,7 +82,8 @@ Use text and glyphs without relying on color.
 
 Check VoiceOver in slot order. “Log bottle” hints “Repeats the last amount and milk type. If there’s no previous bottle, opens Changelog.”
 Keep the action name and add the value “Logged” or “Logged twice”. Check “Log wet diaper” and “Log dirty diaper” the same way.
-Confirm Stop names the session and elapsed time. Verify redaction clears spoken state too.
+Confirm Stop names the session and elapsed time. Quick log never reads the last feed.
+Verify redaction clears spoken timer state too.
 
 ## Rejected
 

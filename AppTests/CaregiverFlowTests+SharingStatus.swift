@@ -138,10 +138,11 @@
       await owner.checkMembership()
       let status = owner.sharingStatus(live: live)
       #expect(owner.liveMembership == member)
-      #expect(status.value == "Checking sharing…")
+      #expect(status.value == "Shared log · Offline")
       #expect(status.retry == .membership && status.reportState == .waiting)
       await owner.retrySharing(live: live)
-      #expect(owner.sharingStatus(live: live) == status)
+      let retried = owner.sharingStatus(live: live)
+      #expect(retried.value == status.value && retried.reportState == status.reportState)
       offline = false
       await owner.retrySharing(live: live)
       #expect(owner.sharingStatus(live: live).value == "Just you · Waiting to sync")
@@ -163,11 +164,57 @@
       }
       await owner.checkMembership()
       #expect(owner.roster == nil && owner.liveMembership == nil)
-      #expect(owner.sharingStatus(live: live).value == "This iPhone only · Sync off")
+      #expect(owner.sharingStatus(live: live).value == "This iPhone only")
     }
   }
 
   extension PracticeLiveSyncTests {
+    @Test(arguments: [SyncFailure.offline, .unavailable])
+    func failedColdCheckReadsHistoryWithoutEnablingSync(_ failure: SyncFailure) async throws {
+      let directory = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
+      defer { try? FileManager.default.removeItem(at: directory) }
+      let transport = ListenerProbe()
+      let live = PracticeLiveSync { _, _ in transport }
+      let user = UUID()
+      let owner = makeFlow(live, directory: directory, user: user)
+      owner.startCreate()
+      await owner.submit(name: "Robin")
+      let member = try #require(owner.liveMembership)
+      _ = await live.fetch(flow: owner)
+      #expect(live.diagnostics?.lastSync != nil)
+      let journal = try owner.selectedJournal()
+      try await journal.append(CareEvent(kind: .diaper(.wet), by: member.join))
+      await live.stop()
+
+      let relaunched = makeFlow(live, directory: directory, user: user)
+      await relaunched.runMembershipCheck {
+        _ = try relaunched.scope()
+        throw failure
+      }
+      let status = relaunched.sharingStatus(live: live)
+      #expect(relaunched.liveMembership == nil && !live.ready)
+      #expect(relaunched.record == nil && relaunched.roster == nil)
+      #expect(status.relationship == "Shared log" && status.showsOfflineIcon)
+      #expect(status.lastSuccess != nil && status.lastSuccess != "Never")
+      #expect(status.details.contains("1 entry waiting"))
+      #expect(status.reportState == .waiting && status.retry == .membership)
+
+      relaunched.record = CaregiverMembershipRecord(
+        logID: member.log, joinID: UUID(), completed: true)
+      #expect(relaunched.sharingStatus(live: live).lastSuccess == nil)
+    }
+
+    @Test func localReadFailureKeepsKnownHistory() {
+      var history = PracticeLiveSync.SharingHistory()
+      history.recordLocalFailure()
+      #expect(!history.known && history.diagnostics?.status == .failed)
+      let lastSync = Date(timeIntervalSince1970: 12)
+      history.recordLocalFailure(SyncDiagnostics(lastSync: lastSync, pendingCount: 2))
+      history.recordLocalFailure()
+      #expect(history.known && history.diagnostics?.status == .failed)
+      #expect(history.diagnostics?.lastSync == lastSync && history.diagnostics?.pendingCount == 2)
+    }
+
     @Test(arguments: [URLError.Code.notConnectedToInternet, .cannotConnectToHost, .timedOut])
     func goodPassRechecksFailedMembershipOnce(_ code: URLError.Code) async throws {
       let directory = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
@@ -192,7 +239,9 @@
       try await wait { failed == 1 && probe.callbacks != nil }
       // Entries sync again before the membership check does. It waits for the next pass.
       try await Task.sleep(for: .milliseconds(50))
-      #expect(failed == 1 && owner.sharingStatus(live: live).value == "Checking sharing…")
+      let expected =
+        code == .notConnectedToInternet ? "Shared log · Offline" : "Shared log · Couldn’t sync"
+      #expect(failed == 1 && owner.sharingStatus(live: live).value == expected)
       down = false
       let callbacks = try #require(probe.callbacks)
       try await callbacks.subscribed(member.scope)

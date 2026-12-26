@@ -18,7 +18,7 @@ enum FeedTimerKind: String, Sendable {
 
 enum FeedTimerKindCache {
   // Keep the cache inside the verified widget erase boundary.
-  private static var directory: URL? { CareWidgetFile.storeURL?.appending(path: "TimerKinds") }
+  static var directory: URL? { CareWidgetFile.storeURL?.appending(path: "TimerKinds") }
 
   private static func file(for identifier: String, in directory: URL?) throws -> URL {
     guard let directory else { throw CocoaError(.fileWriteNoPermission) }

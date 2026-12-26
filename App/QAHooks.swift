@@ -1,5 +1,4 @@
 #if DEBUG && targetEnvironment(simulator)
-  import ActivityKit
   import Core
   import SwiftUI
   import WidgetKit
@@ -9,6 +8,7 @@
     func widgetContent(now: Date) -> CareWidgetContent? {
       guard let state = UserDefaults.standard.string(forKey: "syntheticWidget") else { return nil }
       if state == "practice" { return .emptyDemo }
+      if state == "demo" { return .demoMode }
       if state == "unavailable" { return .unavailable }
       return SyntheticWidget(rawValue: state).map { .ready($0.snapshot(now: now)) }
     }
@@ -17,13 +17,16 @@
   /// Freeze the clock for face comparisons. The installed widget tests use the live timeline.
   struct QAWidgetFaces: View {
     let appearance: String
+    @Environment(\.legibilityWeight) private var legibilityWeight
     private var palette: PebblePalette { appearance == "light" ? .light : .dark }
     private let quickLog = UserDefaults.standard.bool(forKey: "qaQuickLogWidget")
 
     var body: some View {
       let updated = QAHooks.date(.now)
       Group {
-        if UserDefaults.standard.bool(forKey: "qaLockWidgets") {
+        if let board = UserDefaults.standard.string(forKey: "qaLiveActivity") {
+          QALiveActivity(board: board)
+        } else if UserDefaults.standard.bool(forKey: "qaLockWidgets") {
           QALockWidgetFaces(now: updated, light: appearance == "light")
         } else if let page = UserDefaults.standard.string(forKey: "qaQuickLogBoard") {
           QAQuickLogBoard(now: updated, palette: palette, page: page)
@@ -53,6 +56,10 @@
           practice(updated)
         }
       }
+      .environment(
+        \.legibilityWeight,
+        UserDefaults.standard.bool(forKey: "qaWidgetBoldText") ? .bold : legibilityWeight
+      )
       .preferredColorScheme(appearance == "light" ? .light : .dark)
     }
 
@@ -149,7 +156,7 @@
       let formatter = DateFormatter()
       formatter.locale = Locale(identifier: "en_US_POSIX")
       formatter.calendar = Calendar(identifier: .gregorian)
-      formatter.dateFormat = "yyyy-MM-dd'T'HH:mm"
+      formatter.dateFormat = text.count == 19 ? "yyyy-MM-dd'T'HH:mm:ss" : "yyyy-MM-dd'T'HH:mm"
       return formatter.date(from: text)
     }()
 
@@ -336,29 +343,6 @@
       default:
         return nil
       }
-    }
-  }
-
-  struct QATimerProbe: View {
-    let session: UUID
-    @State private var active = false
-
-    var body: some View {
-      Text("Timer status")
-        .font(.system(size: 1))
-        .foregroundStyle(.clear)
-        .accessibilityIdentifier("qaTimerStatus")
-        .accessibilityValue(active ? "active" : "waiting")
-        .task(id: session) {
-          await FeedTimers.drain()
-          while !Task.isCancelled {
-            active = Activity<FeedTimerAttributes>.activities.contains {
-              UUID(uuidString: $0.attributes.sessionID) == session && $0.activityState == .active
-            }
-            if active { return }
-            try? await Task.sleep(for: .milliseconds(250))
-          }
-        }
     }
   }
 

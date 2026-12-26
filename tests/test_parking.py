@@ -137,7 +137,7 @@ class ParkingTests(unittest.TestCase):
         def note(body, at="2026-12-17T15:50:00Z", user=bot):
             return {"user": {"id": user}, "body": body, "created_at": at, "updated_at": at}
 
-        def stalled(events, head, runs, extra=(), comments=None):
+        def stalled(events, head, runs, extra=(), comments=None, cut=False):
             item = {"number": 366, "pull_request": {}, "labels": [{"name": "factory:stalled"}, *extra]}
             pr = {"state": "open", "base": {"ref": "main"}, "head": {"sha": head, "repo": {"full_name": repo}},
                   "labels": item["labels"]}
@@ -145,6 +145,7 @@ class ParkingTests(unittest.TestCase):
                 comments = [note(f"<!-- factory-ci-round:v1:366:{head}:1 -->")]
             with patch.object(parking, "api", side_effect=[events, pr, comments]), \
                     patch.object(parking.diagnose, "read", return_value=runs), \
+                    patch.object(parking.diagnose, "cut", return_value=cut), \
                     patch.object(parking, "run") as run, patch.object(parking, "write_json") as write:
                 return parking.resume_stalled(repo, item), run.call_args_list, write.call_args_list
 
@@ -182,6 +183,21 @@ class ParkingTests(unittest.TestCase):
         self.assertEqual(writes[0].args[2]["body"], "Unstalled: head c70b7ff is new since the stall.")
         forged = [note(f"<!-- factory-ci-round:v1:366:{bff}:1 -->", user=owner)]
         self.assertIsNone(stalled([stall], c70, queued, comments=forged)[0])  # Rounds count from the bot only.
+
+        # #679 2026-12-25: stalled on its fourth failure, each round stopped at the first. One restart, with the full list.
+        red = checks("success", "failure", "2026-12-17T15:40:00Z")
+        result, runs, writes = stalled([stall], bff, red, comments=history, cut=True)
+        self.assertEqual((result, len(runs), len(writes)), ("restarted", 1, 1))
+        restart = writes[0].args[2]["body"]
+        self.assertTrue(restart.endswith(parking.diagnose.RESTART.format(bff)))
+        self.assertEqual(runs[0].args[-1], "repos/org/repo/issues/366/labels/factory%3Astalled")
+        after = note(restart, "2026-12-17T16:00:00Z")
+        result, runs, writes = stalled([stall], bff, red, comments=[*history, after], cut=True)  # Label write lost.
+        self.assertEqual((result, len(runs), writes), ("restarted", 1, []))
+        again = stall | {"created_at": "2026-12-17T18:00:00Z", "id": 9}
+        self.assertIsNone(stalled([stall, again], bff, red, comments=[*history, after], cut=True)[0])  # A new stall stays.
+        later = [*history, note(restart), note(f"<!-- factory-ci-round:v1:366:{c70}:1 -->")]
+        self.assertIsNone(stalled([stall], c70, red, comments=later, cut=True)[0])  # Once per PR.
         self.assertIsNone(stalled([stall | {"actor": {"id": owner}}], c70, queued, comments=history)[0])
 
         # #366's repair park at 19:53Z sat on bac9341 itself; its infra-red ci-core re-ran green at 20:22Z.

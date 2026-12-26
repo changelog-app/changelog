@@ -174,16 +174,12 @@ final class PracticePushRuntime {
       await reconcile(requestToken: false)
       return .noData
     }
-    do { try await flow.restoreForPush() } catch {
+    let result: PracticeLiveSync.FetchResult?
+    do { result = try await live.wake(flow: flow) } catch {
       selectWidget()
       return .failed
     }
-    guard member != nil else {
-      await reconcile(requestToken: false)
-      return .noData
-    }
-    guard !Task.isCancelled else { return .noData }
-    let result = await live.fetch(flow: flow)
+    guard let result else { return .noData }
     await reconcile(requestToken: false)
     return result
   }

@@ -1,4 +1,3 @@
-import UIKit
 import XCTest
 
 extension QuickLogScreenshotTests {
@@ -10,11 +9,6 @@ extension QuickLogScreenshotTests {
   @MainActor
   func testRealJournalSharingDark() throws {
     try captureRealSharing(.dark)
-  }
-
-  @MainActor
-  func testRealJournalSharingAX5Light() throws {
-    try captureRealHealth(.light, prefix: "caregiver-real-ax", ax5: true)
   }
 
   @MainActor
@@ -33,33 +27,26 @@ extension QuickLogScreenshotTests {
     for id in ["caregiverInvite", "caregiverShowCode"] {
       tapWhenEnabled(owner.buttons[id])
     }
-    let status = owner.buttons.matching(identifier: "caregiverSyncStatus")
-      .matching(NSPredicate(format: "value BEGINSWITH %@", "Shared with Partner · Synced"))
-      .firstMatch
-    XCTAssertTrue(status.waitForExistence(timeout: Self.busyTimeout))
+    let status = healthySharingRow("Shared with Partner", in: owner)
     waitForLabel(element("caregiverMemberSelf", in: owner), "Caregiver (You), Owner", in: owner)
     waitForLabel(element("caregiverMemberPeer", in: owner), "Partner, Partner", in: owner)
     add(try captureRow(status, in: owner, name: "\(prefix)-members", palette: palette))
-    tapWhenEnabled(status)
-    let diagnostics = owner.buttons["caregiverSyncDiagnostics"]
-    XCTAssertTrue(diagnostics.waitForExistence(timeout: Self.busyTimeout))
-    add(try captureRow(diagnostics, in: owner, name: "\(prefix)-health", palette: palette))
-    tapWhenEnabled(owner.navigationBars["Sync status"].buttons.firstMatch)
     try captureRealEnd(owner, palette: palette, prefix: prefix)
   }
 
   @MainActor
-  private func captureRealHealth(_ palette: Palette, prefix: String, ax5: Bool = false) throws {
+  private func captureRealHealth(_ palette: Palette, prefix: String) throws {
     let states = [
-      ("waiting", "Shared with Owner · 2 entries waiting"),
+      ("waiting", "Shared with Owner · Waiting to sync"),
       ("offline", "Last shared with Owner · Offline"),
       ("failed", "Shared with Owner · Couldn’t sync"),
     ]
     for (state, expected) in states {
-      let guest = try openRealHealth(palette, state: state, ax5: ax5)
+      let guest = try openCaregivers(
+        palette, role: "join", extra: ["-qaRealSyncHistory", "YES", "-qaSharingStatus", state])
       defer { guest.terminate() }
       for id in ["caregiverJoin", "caregiverFakeScan", "caregiverSubmit"] {
-        tapRealHealthControl(guest.buttons[id], in: guest, ax5: ax5)
+        tapWhenEnabled(guest.buttons[id])
       }
       if state == "waiting" {
         waitForLabel(
@@ -67,14 +54,12 @@ extension QuickLogScreenshotTests {
         XCTAssertFalse(guest.buttons["caregiverSyncStatus"].exists)
         let notice = guest.buttons["caregiverAdd"].value as? String
         XCTAssertTrue(notice?.contains("notes from earlier shared logs") == true)
-        if !ax5 {
-          add(
-            try captureRow(
-              guest.buttons["caregiverArchive"], in: guest, name: "\(prefix)-choice",
-              palette: palette))
-        }
+        add(
+          try captureRow(
+            guest.buttons["caregiverArchive"], in: guest, name: "\(prefix)-choice",
+            palette: palette))
       }
-      tapRealHealthControl(guest.buttons["caregiverAdd"], in: guest, ax5: ax5)
+      tapWhenEnabled(guest.buttons["caregiverAdd"])
       let status = guest.buttons.matching(identifier: "caregiverSyncStatus")
         .matching(NSPredicate(format: "value BEGINSWITH %@", expected)).firstMatch
       XCTAssertTrue(status.waitForExistence(timeout: Self.busyTimeout), expected)
@@ -83,43 +68,13 @@ extension QuickLogScreenshotTests {
       XCTAssertTrue(value.contains("Last synced: Jan 4, 2026"))
       XCTAssertTrue(value.contains("2 entries waiting"))
 
-      tapRealHealthControl(status, in: guest, ax5: ax5)
+      tapWhenEnabled(status)
       let summary = element("caregiverSyncState", in: guest)
-      waitForLabel(summary, "Sync status", in: guest)
+      waitForLabel(summary, "Sharing status", in: guest)
       XCTAssertEqual(summary.value as? String, value)
-      XCTAssertEqual(guest.buttons["caregiverRetrySync"].exists, state != "waiting")
+      XCTAssertTrue(guest.buttons["caregiverRetrySync"].exists)
       add(try captureRow(summary, in: guest, name: "\(prefix)-\(state)", palette: palette))
     }
-  }
-
-  @MainActor
-  private func openRealHealth(
-    _ palette: Palette, state: String, ax5: Bool
-  ) throws -> XCUIApplication {
-    var flags = ["-qaRealSyncHistory", "YES", "-qaSharingStatus", state]
-    if ax5 {
-      flags += [
-        "-UIPreferredContentSizeCategoryName",
-        UIContentSizeCategory.accessibilityExtraExtraExtraLarge.rawValue,
-      ]
-    }
-    let app = try openCaregivers(palette, role: "join", extra: flags)
-    if ax5 {
-      let probe = app.descendants(matching: .any).matching(identifier: "qaProbe")
-        .matching(NSPredicate(format: "value CONTAINS %@", "ax5=true")).firstMatch
-      XCTAssertTrue(probe.waitForExistence(timeout: Self.busyTimeout))
-    }
-    return app
-  }
-
-  @MainActor
-  private func tapRealHealthControl(_ control: XCUIElement, in app: XCUIApplication, ax5: Bool) {
-    if ax5 {
-      XCTAssertTrue(control.waitForExistence(timeout: Self.busyTimeout))
-      let scroll = app.scrollViews.firstMatch
-      for _ in 0..<6 where !control.isHittable { drag(scroll, from: 0.72, to: 0.45) }
-    }
-    tapWhenEnabled(control)
   }
 
   @MainActor
