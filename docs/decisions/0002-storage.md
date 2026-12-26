@@ -184,6 +184,9 @@ Verify all new records together before installing the updated journal.
 Restore keeps the local clock for matching Huckleberry records. If an added
 legacy correction has no explicit observations, keep the earlier clock on
 matching imported records for that entry so the correction can see the feed's stop.
+The shared log matches the same way ([sync design §3.1](../sync-design.md#31-merge)): one file
+imported on both phones is one set of entries. Changes stuck by the old rule go up without asking
+([owner answer A on #745](https://github.com/changelog-app/changelog/issues/745#issuecomment-8090265459)).
 
 ## Siri and Shortcuts
 [Recorded choice A](https://github.com/changelog-app/changelog/issues/235#issuecomment-7732019657):

@@ -97,7 +97,7 @@
         let removed = change == .undo ? try await writer.log(-190, removal) : nil
         try await writer.live.synchronize()
         // Updated from an older build in between, without any conflict.
-        try writer.rewriteState { $0["collisions"] = nil }
+        try writer.rewriteState { $0["clashes"] = nil }
         // Timers here stay here, in the entries and on the widget.
         if estimate == .off { try await reader.log(-20, .nursingStart(side: .right)) }
         try await reader.log(-15, .pumpStart)
