@@ -20,12 +20,15 @@
       let times = WidgetSnapshot(summary: Core.Summary(events: events), generatedAt: .now)
       let known = (times: times, shared: UUID())
       try PhoneErase.recordDirectory.withValue(marker) {
-        #expect(
-          try !PracticeWidgetPublication.publish(
-            events, member: member, pending: false, in: container,
-            reload: { Issue.record("Reloaded after interrupted erase") }))
-        #expect(try !PracticeWidgetPublication.publishKnown(known, member: member, in: container))
-        #expect(try LocalErase.isAbsent(container))
+        let published = try PracticeWidgetPublication.publish(
+          events, member: member, pending: false, in: container,
+          reload: { Issue.record("Reloaded after interrupted erase") })
+        let publishedKnown = try PracticeWidgetPublication.publishKnown(
+          known, member: member, in: container)
+        let containerAbsent = try LocalErase.isAbsent(container)
+        #expect(!published)
+        #expect(!publishedKnown)
+        #expect(containerAbsent)
       }
       #expect(
         try PracticeWidgetPublication.publish(
