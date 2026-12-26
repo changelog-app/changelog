@@ -2,6 +2,19 @@ import XCTest
 
 extension QuickLogScreenshotTests {
   @MainActor
+  func captureOunceShortcuts(_ palette: Palette) throws {
+    let app = try launchOnFreshSimulator(
+      palette,
+      arguments: [
+        "-qaJournal", UUID().uuidString, "-qaCustomizeSuite", UUID().uuidString,
+        "-AppleLocale", "en_US", "-bottleVolumeUnit", "fluidOunces",
+      ])
+    tapWhenEnabled(app.buttons["settings"])
+    add(try captureBottleShortcuts(app, palette, unit: "fl oz", stem: "floz"))
+    app.terminate()
+  }
+
+  @MainActor
   func captureBottleShortcuts(
     _ app: XCUIApplication, _ palette: Palette, unit: String, stem: String
   ) throws -> XCTAttachment {

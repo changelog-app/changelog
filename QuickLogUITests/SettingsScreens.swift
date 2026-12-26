@@ -108,6 +108,7 @@ extension QuickLogScreenshotTests {
 extension QuickLogScreenshotTests {
   @MainActor
   func captureSettings(_ palette: Palette) throws {
+    try captureOunceShortcuts(palette)
     let app = try launchOnFreshSimulator(
       palette,
       arguments: [
@@ -135,14 +136,6 @@ extension QuickLogScreenshotTests {
     }
     app.terminate()
     try captureEraseWarning(palette)
-    let ounces = try launchOnFreshSimulator(
-      palette,
-      arguments: [
-        "-qaJournal", UUID().uuidString, "-qaCustomizeSuite", UUID().uuidString,
-        "-AppleLocale", "en_US", "-bottleVolumeUnit", "fluidOunces",
-      ])
-    tapWhenEnabled(ounces.buttons["settings"])
-    add(try captureBottleShortcuts(ounces, palette, unit: "fl oz", stem: "floz"))
   }
 
   @MainActor
@@ -213,7 +206,9 @@ extension QuickLogScreenshotTests {
   }
 
   @MainActor
-  private func captureCustomTime(_ app: XCUIApplication, _ palette: Palette) throws -> XCTAttachment {
+  private func captureCustomTime(
+    _ app: XCUIApplication, _ palette: Palette
+  ) throws -> XCTAttachment {
     let navigation = app.navigationBars["Custom time shortcut"]
     XCTAssertTrue(navigation.waitForExistence(timeout: Self.busyTimeout))
     let sheet = app.scrollViews.containing(.textField, identifier: "Minutes").firstMatch

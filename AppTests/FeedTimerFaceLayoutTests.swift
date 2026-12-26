@@ -37,7 +37,8 @@ struct FeedTimerFaceLayoutTests {
   }
 
   private func checkCards(
-    _ face: FeedTimerFace, sizes: WidgetSizes.ActivitySizes, options: WidgetTextLayout.Configuration,
+    _ face: FeedTimerFace, sizes: WidgetSizes.ActivitySizes,
+    options: WidgetTextLayout.Configuration,
     state: String
   ) throws {
     var count = face.kind == nil ? 1 : 2
