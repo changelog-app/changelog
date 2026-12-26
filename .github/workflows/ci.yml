@@ -92,7 +92,15 @@ jobs:
         run: |
           scripts/install-supabase-cli.sh "$RUNNER_TEMP/supabase-cli"
           cli="$RUNNER_TEMP/supabase-cli/supabase"
-          "$cli" start --exclude storage-api,imgproxy,kong,mailpit,postgrest,postgres-meta,studio,edge-runtime,logflare,vector,supavisor > /dev/null
+          start() {
+            "$cli" start --exclude storage-api,imgproxy,kong,mailpit,postgrest,postgres-meta,studio,edge-runtime,logflare,vector,supavisor > /dev/null
+          }
+          # Another connection on the runner can hold port 54322 for a moment (#740). Once more, then red.
+          if ! start; then
+            "$cli" stop --no-backup || true
+            sleep 10
+            start
+          fi
           "$cli" db reset --no-seed --version 20261219030000
           "$cli" status -o json | python3 supabase/tests/instant_join.py "$cli" migration up
           "$cli" test db
