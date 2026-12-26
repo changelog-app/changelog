@@ -492,7 +492,7 @@ public let marks: [Mark]?
 
 Q6 and Q8 applied only to the rejected dial and are retired.
 
-**ADR 0002.** The [owner's choice on #432](https://github.com/changelog-app/changelog/pull/432#issuecomment-7861397168) amends [ADR 0002 "Widget snapshot"](../decisions/0002-storage.md#widget-snapshot) to allow `marks` (12 h; date, kind, nursing side; at most 48), `runningPumpStart` (start time only) and `lastDiaperKind`. [#743 choice A](https://github.com/changelog-app/changelog/issues/743#issuecomment-8090149134) adds a bottle's amount and a diaper's kind to its mark. Milk type, notes, growth, names and pump amounts stay out. Lock Screen, StandBy and the remote `widget-summary` stay times-only.
+**ADR 0002.** The [owner's choice on #432](https://github.com/changelog-app/changelog/pull/432#issuecomment-7861397168) amends [ADR 0002 "Widget snapshot"](../decisions/0002-storage.md#widget-snapshot) to allow `marks` (12 h; date, kind, nursing side; at most 48), `runningPumpStart` (start time only) and `lastDiaperKind`. [#743 choice A](https://github.com/changelog-app/changelog/issues/743#issuecomment-8090149134) adds a bottle's amount and a diaper's kind to its mark. Milk type, notes, growth, names and pump amounts stay out. Lock Screen and StandBy stay times-only. The remote `widget-summary` carries what a widget shows ([sync design §9.4](../sync-design.md#94-widget-content)).
 
 ### Timeline
 

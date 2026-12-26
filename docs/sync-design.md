@@ -799,8 +799,8 @@ one set of merge rules (§3).
     entries, and this phone adds its unit, its estimate setting and its running timers. Works with an
     old or missing `snapshot.json`. A save during the request: local snapshot.
   - Large counts the marks its line draws, plus a feed running here, at the time it draws. No day,
-    no time zone. Hidden if a visible mark doesn't say what it adds (publisher through 2836), if more
-    than 48 were logged, or if the publisher's clock is ahead, until those moments have passed.
+    no time zone. Hidden if a visible mark doesn't say what it adds (publisher through 2836), if 48 or
+    more were logged, or if the publisher's clock is ahead, until those moments have passed.
   - Nothing newer on the server (whole milliseconds): local snapshot, unchanged, if there is one.
   - Newer, but no content or no matching revision: move only last feed
     and last diaper. Timers running here never change. The day line stays. Totals hide until the
