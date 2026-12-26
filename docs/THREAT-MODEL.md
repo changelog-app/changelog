@@ -222,7 +222,8 @@ proof of enforcement.
   one day's totals, kind, side and amount of the last feed, kind of the last diaper, the automatic next-feed time. It cannot read or write journal entries. Never in
   the answer: notes, names, milk type, growth, pumps, entry IDs, authors. Database and function
   each rebuild it from the field list, whatever a phone sends. Stale content reveals no amount or
-  diaper kind from more than 12 hours ago, except the last feed and diaper.
+  diaper kind from more than 12 hours ago, except the last feed and diaper
+  and one day's totals for builds through 2836.
   Leave, Remove, End, sign-out, erase and account deletion end access as before. `Cache-Control: no-store`; no logs of content.
 - A member's phone sends that content. A modified client could publish wrong totals
   to the other phones' widgets, as it could already log wrong entries. Opening the app shows the
