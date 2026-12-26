@@ -96,6 +96,7 @@ struct PebbleRoot: View {
         }
       }
       .environment(qaPresentation)
+      .task { QAHooks.followAppearance() }
       .task {
         for await inactive in QAHooks.estimatePrivacyRequests() {
           qaPresentation.estimateInactive = inactive

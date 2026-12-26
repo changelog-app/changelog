@@ -1,5 +1,6 @@
 import UIKit
 import XCTest
+import notify
 
 extension QuickLogScreenshotTests {
   /// Attaches the screen as it is, in light and in dark: one walk, both modes. `light` in the name becomes `dark`;
@@ -26,9 +27,7 @@ extension QuickLogScreenshotTests {
       return (shot, try evidenceRGB(in: part ?? image)[0])
     }
 
-    let dark = XCUIDevice.shared.appearance == .dark
-    let modes: [Palette] =
-      if !name.contains("light") { [.light] } else { dark ? [.dark, .light] : [.light, .dark] }
+    let modes: [Palette] = name.contains("light") ? [.light, .dark] : [.light]
     XCTAssertTrue(modes.count == 2 || gutter != nil, "\(name) needs `scroll` to check its one mode")
     var other: Int?
     for mode in modes {
@@ -54,12 +53,12 @@ extension QuickLogScreenshotTests {
       attachment.lifetime = .keepAlways
       add(attachment)
     }
+    show(.light)
   }
 
-  @MainActor
+  /// Changes the running app only (`QAHooks.followAppearance`); each launch starts in light.
   func show(_ mode: Palette) {
-    let wanted: XCUIDevice.Appearance = mode == .dark ? .dark : .light
-    if XCUIDevice.shared.appearance != wanted { XCUIDevice.shared.appearance = wanted }
+    notify_post("com.kivarsha.changelog.qa-appearance.\(mode)")
   }
 
   func pause(_ seconds: TimeInterval) {
