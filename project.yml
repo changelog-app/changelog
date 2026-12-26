@@ -215,6 +215,7 @@ targets:
     sources:
       - QATour
       - QuickLogUITests/HomeWidgetEvidence.swift
+      - QuickLogUITests/QuickLogBoardEvidence.swift
       - QuickLogUITests/RadialDrag.swift
       - QuickLogUITests/SwitchLabelEvidence.swift
     dependencies:

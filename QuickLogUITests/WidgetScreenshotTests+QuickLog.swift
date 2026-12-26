@@ -73,7 +73,7 @@ extension WidgetScreenshotTests {
         NSPredicate(format: "identifier == %@ AND value == %@", "Changelog", "Widget")
       ).firstMatch
       try requireVisible(icon, "installed Quick log", on: springboard, family: size.rawValue)
-      let titles = try configure(icon, size: size, choices: choices, on: springboard)
+      let titles = try fillSlots(icon, size: size, choices: choices, on: springboard)
       outside.tap()
       let first = ["Log bottle", "Log wet diaper"]
       let rest = size == .small ? [] : ["Log dirty diaper", "Start nursing"]
@@ -99,7 +99,7 @@ extension WidgetScreenshotTests {
       if size == .small {
         try checkFallbackAndSeed(icon)
       } else {
-        logBottle(from: icon)
+        repeatBottle(from: icon)
       }
       icon.press(forDuration: 1.5)
       try tap("Remove Widget", on: springboard, family: "home")
@@ -113,7 +113,7 @@ extension WidgetScreenshotTests {
   }
 
   /// One real tap: no unit test reaches the way from the installed button to the journal.
-  private func logBottle(from widget: XCUIElement) {
+  private func repeatBottle(from widget: XCUIElement) {
     let bottle = widget.buttons["Log bottle"]
     bottle.tap()
     let logged = XCTNSPredicateExpectation(
@@ -121,7 +121,7 @@ extension WidgetScreenshotTests {
     XCTAssertEqual(XCTWaiter.wait(for: [logged], timeout: Self.busyTimeout), .completed)
   }
 
-  private func configure(
+  private func fillSlots(
     _ icon: XCUIElement, size: HomeSize, choices: [String], on springboard: XCUIApplication
   ) throws -> [String] {
     let titles =
@@ -132,16 +132,16 @@ extension WidgetScreenshotTests {
     for (title, choice) in zip(titles, choices) {
       try chooseSlot(title, choice, on: springboard)
     }
-    XCTAssertEqual(slot("Button 5", on: springboard).exists, size == .medium)
+    XCTAssertEqual(editorSlot("Button 5", on: springboard).exists, size == .medium)
     return titles
   }
 
-  private func slot(_ title: String, on springboard: XCUIApplication) -> XCUIElement {
+  private func editorSlot(_ title: String, on springboard: XCUIApplication) -> XCUIElement {
     springboard.cells.containing(.staticText, identifier: title).buttons.firstMatch
   }
 
   private func visibleSlot(_ title: String, on springboard: XCUIApplication) throws -> XCUIElement {
-    let field = slot(title, on: springboard)
+    let field = editorSlot(title, on: springboard)
     if title == "Button 5" {
       for _ in 0..<2 where !field.waitForExistence(timeout: 2) || !field.isHittable {
         springboard.scrollViews.containing(.staticText, identifier: "Button 1").firstMatch.swipeUp()
