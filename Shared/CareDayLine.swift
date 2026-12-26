@@ -72,7 +72,6 @@ struct CareDayLine: View {
   let timesOnly: Bool
   let axisOnly: Bool
   let summary: String
-  var quickLog = false
 
   @Environment(\.widgetRenderingMode) private var mode
   @Environment(\.colorSchemeContrast) private var contrast
@@ -81,13 +80,12 @@ struct CareDayLine: View {
 
   private var large: Bool { family == .systemLarge }
   private var line: LineStyle {
-    if quickLog { return .quickLog }
-    return family == .systemSmall ? .small : large ? .large : .medium
+    family == .systemSmall ? .small : large ? .large : .medium
   }
   private var lanes: CGFloat { line.height - line.labelHeight }
   private var feed: CGFloat { line.feedChip }
   private var surface: Color { palette.surfaceRaised }
-  private var window: DayLineWindow { DayLineWindow(now: now, quickLog: quickLog) }
+  private var window: DayLineWindow { DayLineWindow(now: now) }
   private var hidden: Bool { CareWidgetPrivacy.redacts(family) && redaction.contains(.privacy) }
   private var showsDetails: Bool { CareWidgetPrivacy.redacts(family) && !timesOnly }
 
@@ -98,7 +96,7 @@ struct CareDayLine: View {
       drawing
         .accessibilityElement(children: .ignore)
         .accessibilityIdentifier("widgetDayLine")
-        .accessibilityLabel(quickLog ? "Last 3 hours" : "Last 12 hours")
+        .accessibilityLabel("Last 12 hours")
         .accessibilityValue(summary)
     }
   }
@@ -252,10 +250,6 @@ extension CareDayLine {
       Group {
         if !showsDetails {
           Circle().fill(palette.runBar).frame(width: 6, height: 6)
-        } else if quickLog {
-          let name = CareGlyph.nursing(side)
-          CareGlyph(name: name == "circle.fill" ? name : name + "-fill", size: feed)
-            .foregroundStyle(palette.runBar)
         } else {
           CareChip(
             glyph: CareGlyph.nursing(side), size: feed, palette: palette, running: true,
