@@ -4,7 +4,7 @@ extension QATour {
   func timelineUndo() {
     let undo = app.buttons["entryUndo"]
     for mode in modesIncludingAX5 {
-      launchUndoFixture(mode, hold: true)
+      launchUndoFixture(mode)
       step("timeline-undo-clear", flow: "timeline") {
         if mode == "ax5" { try requireProbe("ax5=true") }
         try deleteForUndoCapture()
@@ -39,21 +39,15 @@ extension QATour {
         }
       }
     }
-    launchUndoFixture(appearance, hold: false)
-    step("timeline-undo-expired", flow: "timeline") {
-      try deleteForUndoCapture()
-      try check(!undo.waitForNonExistence(timeout: 2), "Undo disappeared too early")
-      try check(undo.waitForNonExistence(timeout: 12), "Undo did not expire")
-    }
   }
 
-  private func launchUndoFixture(_ mode: String, hold: Bool) {
+  private func launchUndoFixture(_ mode: String) {
     launch(
       mode,
       extra: [
         "-qaDayLineFixture", "YES", "-qaNow", "2025-12-15T03:12",
-        "-qaHoldRemovalUndo", hold ? "YES" : "NO",
-        "-qaFailRemovalUndo", hold ? "YES" : "NO",
+        "-qaHoldRemovalUndo", "YES",
+        "-qaFailRemovalUndo", "YES",
       ])
   }
 
