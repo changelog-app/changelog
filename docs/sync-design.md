@@ -703,7 +703,7 @@ one set of merge rules (§3).
 | Field | Meaning |
 |---|---|
 | `since_ms` | Start of the 12 hours `marks` covers |
-| `marks` | Up to 48: `at_ms`, `kind` (nursing, bottle, diaper), nursing `side` |
+| `marks` | Up to 48: `at_ms`, `kind` (nursing, bottle, diaper), nursing `side`; `ml` of a bottle, `diaper` (wet, dirty, mixed) of a diaper |
 | `day_ms`, `feeds`, `bottle_ml`, `wet`, `dirty` | Start of the publisher's day and its totals |
 | `feed` | Last feed: `at_ms`, `kind`, `side`, `ml` |
 | `diaper` | Last diaper: `at_ms`, `kind` |
@@ -712,6 +712,11 @@ one set of merge rules (§3).
 - Allowlist twice: `push_private.widget_content` rebuilds it before storing, `widget-summary`
   before replying. Never a note, name, milk type, growth, pump, entry ID or author. Unusable
   content counts as none and never costs the times. Nothing in `fields` can cost an entry.
+- `ml` and `diaper` on a mark let a widget count the same 12 hours its timeline draws
+  ([#743 choice A](https://github.com/changelog-app/changelog/issues/743#issuecomment-8090149134)).
+  `ml` is 0 for a bottle logged without an amount. Missing means unknown, never zero: builds through
+  2836 send neither. `widget-summary` leaves both out of a mark older than 12 hours when it answers,
+  however old the content. `day_ms` to `dirty` stay for those builds, which drop content without them.
 - Current or nothing: stored with the `created_at` of the newest entry it covers. Arrival order is
   strict (§6), so that is an exact version. A newer entry in the log: `content` stays out of the
   reply until a phone with the whole log publishes again.

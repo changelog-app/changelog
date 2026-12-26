@@ -119,6 +119,38 @@ Deno.test("content goes out field by field; nothing else in the row does", async
   );
 });
 
+Deno.test("a mark says what it adds for 12 hours, then only that it was", async () => {
+  const hour = 60 * 60 * 1000;
+  const at = (hours: number) => Date.now() - hours * hour;
+  const bottle = { at_ms: at(1), kind: "bottle", side: null, ml: 0 };
+  const diaper = {
+    at_ms: at(11.9),
+    kind: "diaper",
+    side: null,
+    diaper: "mixed",
+  };
+  const nursing = { at_ms: at(2), kind: "nursing", side: "left" };
+  const answers = async (stored: unknown[], marks: unknown[]) =>
+    assert(
+      await reply({ ...content, marks: stored }) ===
+        JSON.stringify({ ...times(100), content: { ...content, marks } }),
+    );
+  await answers([bottle, diaper, nursing], [bottle, diaper, nursing]);
+  // Old by the time a widget asks, or on the wrong kind of entry.
+  const { ml: _ml, ...onlyBottle } = { ...bottle, at_ms: at(12.1) };
+  const { diaper: _kind, ...onlyDiaper } = { ...diaper, at_ms: at(30) };
+  await answers([
+    { ...onlyBottle, ml: 90 },
+    { ...onlyDiaper, diaper: "wet" },
+    { ...nursing, ml: 90, diaper: "wet" },
+    { ...bottle, diaper: "wet", ml: null },
+  ], [onlyBottle, onlyDiaper, nursing, {
+    at_ms: bottle.at_ms,
+    kind: "bottle",
+    side: null,
+  }]);
+});
+
 Deno.test("missing or damaged content leaves exactly the four times", async () => {
   const mark = content.marks[0];
   for (
@@ -136,6 +168,9 @@ Deno.test("missing or damaged content leaves exactly the four times", async () =
       { ...content, marks: [null] },
       { ...content, marks: [{ ...mark, kind: "pump" }] },
       { ...content, marks: [{ ...mark, side: "up" }] },
+      { ...content, marks: [{ ...mark, ml: -1 }] },
+      { ...content, marks: [{ ...mark, ml: "90" }] },
+      { ...content, marks: [{ ...mark, diaper: "both" }] },
       { ...content, marks: Array(49).fill(mark) },
       { ...content, feed: { ...content.feed, kind: "growth" } },
       { ...content, feed: { ...content.feed, ml: "120" } },
