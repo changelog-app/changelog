@@ -23,6 +23,7 @@ extension QATour {
     launchUndoFixture(appearance, hold: false)
     step("timeline-undo-expired", flow: "timeline") {
       try deleteForUndoCapture()
+      try check(!undo.waitForNonExistence(timeout: 2), "Undo disappeared too early")
       try check(undo.waitForNonExistence(timeout: 12), "Undo did not expire")
     }
   }

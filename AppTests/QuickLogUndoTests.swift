@@ -1,7 +1,8 @@
-import Core
 import Foundation
 import Synchronization
 import Testing
+
+@testable import Core
 
 @MainActor
 struct QuickLogUndoTests {
@@ -17,6 +18,7 @@ struct QuickLogUndoTests {
           while self.now < deadline { try await Task.sleep(for: .milliseconds(1)) }
         })
     }
+
   }
 
   @Test func deadlineRejectsLateTapBeforeExpiryTaskWakes() async throws {
@@ -225,5 +227,80 @@ struct QuickLogUndoTests {
     let entry = try #require(store.entries.first { $0.id == event.id })
     try #require(await store.correct(entry.id, replacement: nil, expecting: entry.value))
     return entry
+  }
+}
+
+extension QuickLogUndoTests {
+  @Test func queuedWriteChecksIdentityBeforeItsObserverCanAdvanceTheGeneration() {
+    let generation = RemovalGeneration()
+    let user = UUID()
+    let account = Mutex(user)
+    let write = RemovalGeneration.Write(
+      generation: generation, expected: generation.advance(),
+      accountIsCurrent: { account.withLock { $0 == user } }, undoObservations: nil)
+    #expect(write.perform { true } == true)
+    account.withLock { $0 = UUID() }
+    #expect(write.perform { true } == nil)
+  }
+
+  @Test func firstUndoCannotOverwriteAnEditItHasNotSeen() async throws {
+    try await CareShortcutsTests.withEnvironment { env, url in
+      let clock = ManualClock()
+      let store = QuickLogStore(
+        source: .local(env.journal), widgetPublisher: .discarding, undoClock: clock.clock())
+      await store.refresh()
+      let entry = try await removeDiaper(in: store)
+      let history = try await env.journal.load()
+      let observed = Timeline.observedIDs(for: entry.id, in: history)
+      let restore = CareEvent(
+        kind: .correction(entryID: entry.id, replacement: entry.value, observed: observed))
+      try await env.journal.append(restore)
+      let edited = Entry.diaper(date: entry.value.date, kind: .dirty)
+      try await env.journal.append(
+        CareEvent(
+          kind: .correction(
+            entryID: entry.id, replacement: edited, observed: observed + [restore.id])))
+      let bytes = try Data(contentsOf: url)
+      #expect(await !store.undo())
+      #expect(store.entries.first?.value == edited)
+      #expect(try Data(contentsOf: url) == bytes)
+    }
+  }
+
+  @Test func confirmingAnOlderRemovalDoesNotReplaceTheRecentOffer() async throws {
+    try await CareShortcutsTests.withEnvironment { env, url in
+      let first = CareEvent(kind: .diaper(.wet))
+      let second = CareEvent(kind: .diaper(.dirty))
+      try await env.journal.append(first)
+      try await env.journal.append(second)
+      let loseConfirmation = Mutex(true)
+      let journal = Journal(url: url) { url, offset in
+        let lost = loseConfirmation.withLock { pending in
+          defer { pending = false }
+          return pending
+        }
+        if lost { return Data() }
+        let file = try FileHandle(forReadingFrom: url)
+        defer { try? file.close() }
+        try file.seek(toOffset: offset)
+        return try file.readToEnd() ?? Data()
+      }
+      let clock = ManualClock()
+      let store = QuickLogStore(
+        source: .local(journal), widgetPublisher: .discarding, undoClock: clock.clock())
+      await store.refresh()
+      let older = try #require(store.entries.first { $0.id == first.id })
+      let newer = try #require(store.entries.first { $0.id == second.id })
+      #expect(await !store.correct(older.id, replacement: nil, expecting: older.value))
+      #expect(await store.correct(newer.id, replacement: nil, expecting: newer.value))
+      let offer = try #require(store.activeUndo)
+      clock.now = .seconds(7)
+      await store.refresh()
+      #expect(store.failures.isEmpty)
+      #expect(store.activeUndo?.id == offer.id)
+      #expect(store.undoEntry == newer)
+      clock.now = .seconds(8)
+      #expect(store.undoEntry == nil)
+    }
   }
 }

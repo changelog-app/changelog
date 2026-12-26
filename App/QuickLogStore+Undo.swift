@@ -1,5 +1,6 @@
 import Core
 import Foundation
+import Supabase
 import Synchronization
 
 struct RemovalUndoClock: Sendable {
@@ -28,11 +29,13 @@ final class RemovalGeneration: Sendable {
   struct Write: Sendable {
     let generation: RemovalGeneration
     let expected: UInt
+    let accountIsCurrent: @Sendable () -> Bool
+    let undoObservations: Set<UUID>?
 
     // Serialize the final journal write with log transitions, not just the UI check.
     func perform<Value>(_ operation: () throws -> Value) rethrows -> Value? {
       try generation.generation.withLock { current in
-        guard current == expected else { return nil }
+        guard current == expected, accountIsCurrent() else { return nil }
         return try operation()
       }
     }
@@ -64,8 +67,13 @@ extension QuickLogStore {
     }
     do {
       return try removalWrite.perform {
-        try CareLog.commitVerified(event, expecting: value, journal: journal, publisher: publisher)
-      } ?? .notConfirmed
+        guard try canApplyUndo(event, observations: removalWrite.undoObservations, journal: journal)
+        else {
+          return .invalidEntry(.entryChanged)
+        }
+        return try CareLog.commitVerified(
+          event, expecting: value, journal: journal, publisher: publisher)
+      } ?? .invalidEntry(.entryChanged)
     } catch {
       return CareLog.needsFirstUnlock(
         error, protectedDataAvailable: await CareLog.protectedDataAvailable())
@@ -73,13 +81,29 @@ extension QuickLogStore {
     }
   }
 
+  private static func canApplyUndo(
+    _ event: CareEvent, observations: Set<UUID>?, journal: isolated Journal
+  ) throws -> Bool {
+    guard let observations, case .correction(let target, .some, _) = event.kind else { return true }
+    let events = try journal.load()
+    let observed = Set(Timeline.observedIDs(for: target, in: events))
+    let visible = Timeline(events: events).entries.contains { $0.id == target }
+    return observed == observations && !visible
+  }
+
   struct UndoOffer {
     let id = UUID()
     let entry: TimelineEntry
     let deadline: Duration
     let scope: RemovalScope
+    let observations: Set<UUID>
     var pendingID: UUID?
     var failureReason: String?
+  }
+
+  struct PendingRemoval {
+    let entry: TimelineEntry
+    let sequence: UInt
   }
 
   struct RemovalScope: Equatable {
@@ -110,8 +134,17 @@ extension QuickLogStore {
     return scope == removalScope && sharing?.account.isErasing != true
   }
 
-  func removalWrite(_ scope: RemovalScope?) -> RemovalGeneration.Write? {
-    scope.map { .init(generation: removalGeneration, expected: $0.generation) }
+  func removalWrite(_ scope: RemovalScope?, undoID: UUID? = nil) -> RemovalGeneration.Write? {
+    guard let scope else { return nil }
+    let usesRealJournal = journal === CareJournal.shared
+    let auth = usesRealJournal ? SyncClient.shared?.auth : nil
+    let user = auth?.currentUser?.id
+    return .init(
+      generation: removalGeneration, expected: scope.generation,
+      accountIsCurrent: {
+        (!usesRealJournal || !PhoneErase.blocked) && auth?.currentUser?.id == user
+      },
+      undoObservations: undoID.flatMap { undoObservations[$0] })
   }
 
   func checkRemovalResult(_ scope: RemovalScope?, id: UUID) -> Bool {
@@ -128,7 +161,7 @@ extension QuickLogStore {
     guard checkRemovalResult(scope, id: event.id) else { return false }
     let result = await commit(
       event, expecting: expectedEntries[event.id], journal: journal, publisher: publisher,
-      removalWrite: removalWrite(scope))
+      removalWrite: removalWrite(scope, undoID: event.id))
     guard checkRemovalResult(scope, id: event.id) else { return false }
     return await finish(result, for: event, scope: scope)
   }
@@ -142,6 +175,7 @@ extension QuickLogStore {
     let id = UUID()
     undoOffer?.pendingID = id
     removalScopes[id] = offer.scope
+    undoObservations[id] = offer.observations
     return await correct(offer.entry.id, replacement: offer.entry.value, eventID: id)
   }
 
@@ -184,12 +218,14 @@ extension QuickLogStore {
   }
 
   func updateUndo(for event: CareEvent) {
-    if case .correction(let id, let replacement, _) = event.kind {
+    if case .correction(let id, let replacement, let observed) = event.kind {
       let entryIsGone = phase == .unavailable || !entries.contains { $0.id == id }
-      let entry = pendingRemovals[event.id]
+      let removal = pendingRemovals[event.id]
       let scope = removalScopes[event.id]
-      if replacement == nil, entryIsGone, let entry, let scope, isCurrent(scope) {
-        offerUndo(entry, scope: scope)
+      if replacement == nil, entryIsGone, let removal, let scope, isCurrent(scope) {
+        guard removal.sequence > lastOfferedRemoval else { return }
+        lastOfferedRemoval = removal.sequence
+        offerUndo(removal.entry, scope: scope, observations: Set(observed).union([event.id]))
       } else if undoOffer?.entry.id == id {
         clearUndo()
       }
@@ -225,10 +261,11 @@ extension QuickLogStore {
     }
   }
 
-  private func offerUndo(_ entry: TimelineEntry, scope: RemovalScope) {
+  private func offerUndo(_ entry: TimelineEntry, scope: RemovalScope, observations: Set<UUID>) {
     clearUndo()
     let offer = UndoOffer(
-      entry: entry, deadline: undoClock.now() + Pebble.undoAutoDismiss, scope: scope)
+      entry: entry, deadline: undoClock.now() + Pebble.undoAutoDismiss, scope: scope,
+      observations: observations)
     undoOffer = offer
     undoExpiry = Task { [weak self, undoClock] in
       do { try await undoClock.sleep(offer.deadline) } catch { return }
@@ -249,7 +286,9 @@ extension QuickLogStore {
       guard let original = value ?? entries.first(where: { $0.id == id })?.value else {
         return false
       }
-      pendingRemovals[eventID] = TimelineEntry(id: id, value: original)
+      removalSequence += 1
+      pendingRemovals[eventID] = .init(
+        entry: TimelineEntry(id: id, value: original), sequence: removalSequence)
       removalScopes[eventID] = removalScope
     }
     expectedEntries[eventID] = value
