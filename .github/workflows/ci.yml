@@ -191,7 +191,7 @@ jobs:
     needs: [paths]
     if: ${{ !cancelled() && needs.paths.outputs.skip != 'true' && needs.paths.outputs.core != 'failed' && (github.ref != 'refs/heads/main' || (github.event_name == 'workflow_dispatch' && inputs.suite == 'full')) }}
     concurrency:
-      group: ${{ github.event_name == 'workflow_dispatch' && 'main-ci-ios-test' || format('ci-ios-test-{0}', github.run_id) }}
+      group: ci-ios-test-${{ github.run_id }}
       cancel-in-progress: false
     runs-on: xcode-27
     env:
@@ -219,12 +219,13 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
           CAPTURE_QUICK_LOG: ${{ github.event_name != 'merge_group' }}
-          AREAS: ${{ needs.paths.outputs.test_areas }}  # Empty (main, or no answer): this job's half of every area.
+          FAST_FAIL: false
+          AREAS: LiveActivity,Timers,Timeline,SharingHealth,OfflineSync,Estimates,Huckleberry,BackupRestore,Settings,SharingSetup,Today  # Empty (main, or no answer): this job's half of every area.
         run: bash scripts/ci-ios.sh test
       - name: Extract synthetic screenshots
         if: github.event_name != 'merge_group' && needs.paths.outputs.test_areas != 'none'
         env:
-          AREAS: ${{ needs.paths.outputs.test_areas }}
+          AREAS: LiveActivity,Timers,Timeline,SharingHealth,OfflineSync,Estimates,Huckleberry,BackupRestore,Settings,SharingSetup,Today
           PLANNED: ${{ needs.paths.outputs.planned }}
         run: bash scripts/ci-ios.sh extract test
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
@@ -239,7 +240,7 @@ jobs:
       - name: Export failure screenshots
         if: failure() && github.event_name != 'merge_group'
         env:
-          AREAS: ${{ needs.paths.outputs.test_areas }}
+          AREAS: LiveActivity,Timers,Timeline,SharingHealth,OfflineSync,Estimates,Huckleberry,BackupRestore,Settings,SharingSetup,Today
         run: bash scripts/ci-ios.sh failures test
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: failure() && github.event_name != 'merge_group'
