@@ -23,7 +23,8 @@ final class QuickLogScreenshotTests: EvidenceTestCase {
 
   @MainActor
   func testBottleSheetHidesWhileInactive() throws {
-    let app = try launchOnFreshSimulator(.light)
+    // Its own journal: a bottle another test logged would fill in the amount.
+    let app = try launchOnFreshSimulator(.light, arguments: ["-qaJournal", UUID().uuidString])
     let bottle = app.buttons["logBottle"]
     XCTAssertTrue(bottle.waitForExistence(timeout: 10))
     bottle.tap()
