@@ -90,19 +90,21 @@ struct WidgetContentTests {
   }
 
   /// One number stands for every reader's own setting.
-  @Test(arguments: [1, 6, 11, 16])
-  func learnedEstimateHoldsForEveryFallback(count: Int) {
+  @Test(arguments: [1, 6, 11, 16], [false, true])
+  func learnedEstimateHoldsForEveryFallback(count: Int, topUp: Bool) {
     for gap in [100.0, 180, 290] {
       // Long nights: a setting can accept them only with enough daytime feeds.
-      let events = (0..<count).map { index in
-        event(-Double(index) * gap - (index % 4 == 3 ? 60 : 0) - 20, .bottle(amount: nil))
+      var events = (0..<count).map { index in
+        event(-Double(index) * gap - (index % 4 == 3 ? 60 : 0) - 30, .bottle(amount: nil))
       }
+      // Within the last feed's half hour. Until something is learned, the app counts from it.
+      if topUp { events.append(event(-10, .bottle(amount: nil))) }
       let summary = Summary(events: events)
       let learned = summary.learnedEstimate(now: noon, calendar: utc)
       for minutes in stride(from: 5, through: 600, by: 5) {
         let own = summary.nextFeedEstimate(
           preference: .automatic(fallbackMinutes: minutes), now: noon, calendar: utc)
-        let last = noon + (Double(minutes) - 20) * 60
+        let last = noon + (Double(minutes) - (topUp ? 10 : 30)) * 60
         let date = learned.flatMap { minutes >= $0.fromMinutes ? $0.date : nil } ?? last
         #expect(own.estimate == .around(date), "\(gap) \(minutes)")
       }

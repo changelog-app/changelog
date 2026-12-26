@@ -788,8 +788,10 @@ one set of merge rules (§3).
     and last diaper. Timers running here never change. The day line stays. Totals hide until the
     app catches up: never a wrong total. So do kind and amount, unless the latest entry is this phone's own and
     unsent: an edit can keep the time.
-  - Estimate from content: a fixed interval counts from its last feed. Automatic takes its
-    `estimate` if this phone's fallback is at least `from_min`, else last feed plus fallback.
+  - Estimate from content, the same as in the app: a fixed interval counts from the latest feed start.
+    Automatic takes `estimate` if this phone's fallback is at least `from_min`. Else nothing learned
+    applies, and the fallback counts from the latest feed start too, also after a top-up
+    ([spec](design/estimate-fallbacks-addendum.md)).
   - Estimate with times only: fixed interval moves with the last feed. Automatic stays if the new
     feed is in the same 30-minute group, else moves by the difference. Small error accepted;
     exact after catch-up.

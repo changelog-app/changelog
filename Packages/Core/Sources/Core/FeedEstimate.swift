@@ -54,7 +54,7 @@ extension Summary {
       let estimate = nextFeedEstimate(intervalMinutes: minutes)
       var explanation = FeedEstimate.Explanation()
       explanation.fixedMinutes = minutes
-      if case .around = estimate, let start = latestEstimateStart {
+      if case .around = estimate, let start = lastFeedStart {
         explanation.latestStart = start
         explanation.anchor = start
       }
