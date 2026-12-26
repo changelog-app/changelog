@@ -18,18 +18,21 @@
       }
       let events = [CareEvent(kind: .diaper(.wet))]
       let times = WidgetSnapshot(summary: Core.Summary(events: events), generatedAt: .now)
+      let known = (times: times, shared: UUID())
       try PhoneErase.recordDirectory.withValue(marker) {
         #expect(
           try !PracticeWidgetPublication.publish(
             events, member: member, pending: false, in: container,
             reload: { Issue.record("Reloaded after interrupted erase") }))
-        #expect(try !PracticeWidgetPublication.publishKnown(times, member: member, in: container))
+        #expect(try !PracticeWidgetPublication.publishKnown(known, member: member, in: container))
         #expect(try LocalErase.isAbsent(container))
       }
       #expect(
         try PracticeWidgetPublication.publish(
           events, member: member, pending: false, in: container, reload: {}))
-      #expect(try PracticeWidgetPublication.publishKnown(times, member: member, in: container))
+      #expect(try PracticeWidgetPublication.publishKnown(known, member: member, in: container))
+      let scope = CareWidgetFile.Member(user: member.user, log: member.log, join: member.join)
+      #expect(try CareWidgetFile.known(for: scope, in: container)?.shared == known.shared)
     }
 
     @Test func eraseWarningUsesOnlyCurrentMembershipRole() throws {

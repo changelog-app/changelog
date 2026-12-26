@@ -18,19 +18,13 @@ enum PracticeWidgetPublication {
   }
 
   static func publishKnown(
-    _ times: WidgetSnapshot, member: CaregiverFlow.LiveMembership,
+    _ known: (times: WidgetSnapshot, shared: UUID?), member: CaregiverFlow.LiveMembership,
     in container: URL? = CareWidgetFile.container
   ) throws -> Bool {
     guard !PhoneErase.blocked else { return false }
-    let automatic: Bool
-    if case .automatic = SnapshotPublisher.preferences(in: .standard).estimate {
-      automatic = true
-    } else {
-      automatic = false
-    }
     return try CareWidgetFile.writeKnown(
       .init(
-        member: .init(user: member.user, log: member.log, join: member.join), times: times,
-        automaticEstimate: automatic), in: container)
+        member: .init(user: member.user, log: member.log, join: member.join),
+        times: known.times, shared: known.shared), in: container)
   }
 }

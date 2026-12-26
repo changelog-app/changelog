@@ -1,6 +1,7 @@
 import Core
 import Foundation
 import Observation
+import Synchronization
 import Testing
 
 private func holdJournal(
@@ -92,6 +93,56 @@ struct WidgetPreferenceTests {
     #expect(probe.calls == calls)
   }
 
+  @Test(arguments: [false, true])
+  func recordOfThisPhoneLandsBeforeEachSnapshot(fails: Bool) async throws {
+    enum Write: Equatable {
+      case phone(PhoneWidgetState)
+      case snapshot(Date?)
+      case reload
+    }
+    let writes = Mutex<[Write]>([])
+    let unit = Mutex(VolumeUnit.milliliters)
+    let publisher = SnapshotPublisher(
+      write: { snapshot in writes.withLock { $0.append(.snapshot(snapshot.lastDiaper)) } },
+      writePhone: { phone in
+        if fails { throw CocoaError(.fileWriteOutOfSpace) }
+        writes.withLock { $0.append(.phone(phone)) }
+      }, reload: { writes.withLock { $0.append(.reload) } },
+      preferences: {
+        .init(interval: 90, mode: nil, lastFixed: nil, volumeUnit: unit.withLock { $0 })
+      })
+    let events = [
+      CareEvent(kind: .diaper(.wet)), CareEvent(kind: .pumpStart),
+      CareEvent(kind: .nursingStart(side: .left)),
+    ]
+    let summary = Summary(events: events)
+    func record(_ revision: UUID?) -> Write {
+      .phone(
+        PhoneWidgetState(
+          summary: summary, revision: revision, estimate: .fixed(90),
+          volumeUnit: unit.withLock { $0 }))
+    }
+    func check(_ expected: Write) async {
+      await publisher.finishPublication()
+      // A snapshot newer than its record would pass for shared.
+      let now = writes.withLock { $0 }
+      #expect(now == (fails ? [] : [expected, .snapshot(summary.lastDiaper?.date), .reload]))
+      writes.withLock { $0 = [] }
+    }
+    publisher.publish(events)
+    await check(record(events.revision))
+    publisher.publish(RestoredSnapshot((events: events, newerEntries: .none)))
+    await check(record(events.revision))
+    unit.withLock { $0 = .fluidOunces }
+    publisher.republishPreferences(nil, generatedAt: .now)
+    await check(record(events.revision))
+    // After an erase, nobody knows which entries a leftover summary stands for.
+    publisher.pausePublication()
+    publisher.resumePublication()
+    publisher.republishPreferences(summary, generatedAt: .now)
+    await check(record(nil))
+  }
+
   @Test func preferenceRepublishKeepsANewerVerifiedProjection() async throws {
     let suite = UUID().uuidString
     let defaults = try #require(UserDefaults(suiteName: suite))
@@ -141,7 +192,7 @@ struct WidgetPreferenceTests {
         if fails { throw CocoaError(.fileWriteOutOfSpace) }
         try await journal.append(restored)
         let snapshot = RestoredSnapshot((events: [bottle, restored], newerEntries: .none))
-        publisher.publish(snapshot.summary)
+        publisher.publish(snapshot)
         return (1, snapshot)
       }
       #expect(!fails)

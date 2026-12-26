@@ -147,6 +147,7 @@ targets:
       - App/PushDevices.swift
       - App/PushWake.swift
       - App/PumpShortcuts.swift
+      - App/QuickLogGlyph.swift
       - App/QuickLogIntent.swift
       - App/QuickLogStore.swift
       - App/QuickLogStore+Commit.swift
@@ -158,6 +159,7 @@ targets:
       - App/SettingsPreferences.swift
       - App/SettingsSyncSetup.swift
       - App/SheetVolume.swift
+      - App/SnapshotPublisher.swift
       - App/SyntheticWidget.swift
       - App/SyncConfig.swift
       - App/SyncClient.swift

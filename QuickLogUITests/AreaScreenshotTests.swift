@@ -73,6 +73,7 @@ extension QuickLogScreenshotTests {
   @MainActor
   func testFailedSaveLight() throws {
     add(try captureFailedSave(.light))
+    try captureAX5FailedSaves(.light).forEach(add)
   }
 
   @MainActor
@@ -168,6 +169,7 @@ extension QuickLogScreenshotTests {
   @MainActor
   func testFailedSaveDark() throws {
     add(try captureFailedSave(.dark))
+    try captureAX5FailedSaves(.dark).forEach(add)
   }
 
   @MainActor

@@ -11,8 +11,8 @@ extension PracticeLiveSync {
       publish: { events, member, pending in
         try PracticeWidgetPublication.publish(events, member: member, pending: pending)
       },
-      publishKnown: { times, member in
-        try PracticeWidgetPublication.publishKnown(times, member: member)
+      publishKnown: { known, member in
+        try PracticeWidgetPublication.publishKnown(known, member: member)
       },
       reconcileTimers: timers,
       makeTransport: { scope, caregiverID in
