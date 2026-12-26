@@ -293,6 +293,28 @@ extension QuickLogStore {
 }
 
 extension QuickLogStore {
+  func discard(_ id: UUID) async {
+    guard phase != .working, let event = failures.first(where: { $0.id == id }) else { return }
+    phase = .working
+    let pairedStop = pastFeedStops[id]
+    if pairedStop == nil { forget(id) }
+    guard await load(recovering: [event], publish: true) else {
+      clearSummary()
+      return
+    }
+    if pairedStop != nil { forget(id) }
+    if events.contains(event) {
+      show(.alreadySaved, id: id)
+      if syncEnabled {
+        recordSyncSave(id, paired: pairedStop?.id)
+        queueSync()
+      }
+    } else if resultID == id || banner == .unreadable {
+      show(nil)
+    }
+    phase = .ready
+  }
+
   func refresh() async {
     guard phase != .working else {
       if summary != nil { await retrySync() }
@@ -352,10 +374,5 @@ extension QuickLogStore {
       if isCurrent(scope) { unavailable() }
       return false
     }
-  }
-
-  func unavailable() {
-    phase = .unavailable
-    show(.unreadable)
   }
 }

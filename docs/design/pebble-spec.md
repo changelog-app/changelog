@@ -495,7 +495,9 @@ Voice: plain, short and calm. No exclamation marks. Never cute about the baby, a
 
 **Timeline**
 - "Timeline"
-- Saved edit: "Changes saved". Saved deletion: "Entry removed from Timeline", with "Undo removal".
+- Saved edit: "Changes saved". Saved deletion: "Entry removed from Timeline", with "Undo removal" for 8 seconds.
+- While Undo runs, show "Saving" and disable the button. On failure, keep the button and show why it failed. Retry the same correction.
+- Clear the previous Undo when a new deletion saves, the phone changes logs or accounts, or the phone erases its data.
 - Show the validation message beside the fields before saving: future time, end before start, or overlapping feeds.
 - "Sunday, 14 December. 3 feeds, 3 diapers, 1 in progress."
 - "Since 8 PM: 3 feeds, 3 diapers, 1 in progress."
@@ -558,6 +560,7 @@ All text uses text styles. At accessibility sizes (`dynamicTypeSize.isAccessibil
 - **Bottom accessory:** pin Switch and the active Stop controls above the tab bar. Stack them when they do not fit side by side. Wrap the full Switch label onto two lines when needed; never truncate it. Keep controls tappable without scrolling, including when nursing and pumping run together.
 - **AX tray:** Today, Timeline and Growth use `surfaceRecessed`, radius 34, inset by `screenMargin`. Leave gaps and corners clear. No bar backing.
 - **Tab bar:** native, with Large Content Viewer.
+- **Timeline Undo:** Keep the banner, Undo button and reason in the footer. The last row must scroll fully above them at AX5.
 - Check the glyph caps and pinned controls at AX5 on the smallest supported iPhone, with both timers running.
 
 ### VoiceOver
@@ -571,6 +574,8 @@ All text uses text styles. At accessibility sizes (`dynamicTypeSize.isAccessibil
 - Offline button label: "Offline, newer entries may be missing". Hint: "Opens Caregivers".
 - Add "Not synced yet" to the unsent Timeline row's spoken text. Do not make the row icon a separate focus stop.
 - Announce save results once with `AccessibilityNotification.Announcement`. Say nothing about healthy sync.
+- VoiceOver and Switch Control hold Undo if Timeline or Growth was visible when the offer appeared. A Today offer still expires after 8 seconds.
+- Release the hold when the person logs an entry, leaves the tab, or removes another entry. Running and failed Undo keep their status and reason.
 
 ### Other settings
 - **Reduce Transparency** (`accessibilityReduceTransparency`): the system handles glass bars.

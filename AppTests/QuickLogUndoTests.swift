@@ -231,6 +231,22 @@ struct QuickLogUndoTests {
 }
 
 extension QuickLogUndoTests {
+  @Test func todayOfferStillExpiresAfterOpeningTimelineWithAssistiveTechnology() async throws {
+    try await CareShortcutsTests.withEnvironment { env, _ in
+      let clock = ManualClock()
+      let store = QuickLogStore(
+        source: .local(env.journal), widgetPublisher: .discarding, undoClock: clock.clock())
+      await store.refresh()
+      store.updateUndoPresentation(visible: false, assistiveTechnology: true)
+      let entry = try await removeDiaper(in: store)
+      clock.now = .seconds(7)
+      store.updateUndoPresentation(visible: true, assistiveTechnology: true)
+      #expect(store.undoEntry == entry)
+      clock.now = .seconds(8)
+      #expect(store.undoEntry == nil)
+    }
+  }
+
   @Test func queuedWriteChecksIdentityBeforeItsObserverCanAdvanceTheGeneration() {
     let generation = RemovalGeneration()
     let user = UUID()
