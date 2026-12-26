@@ -22,7 +22,7 @@
         try await phone.journal.append(bottle(90))
         try await phone.live.synchronize()
         #expect(try await phone.live.diagnostics().integrityConflictCount == 1)
-        if fromOlderBuild { try phone.rewriteState { $0["collisions"] = nil } }
+        if fromOlderBuild { try phone.rewriteState { $0["clashes"] = nil } }
         try await phone.log(-30, .diaper(.wet))
         try await phone.live.synchronize()
         let reply = try await store.widget()

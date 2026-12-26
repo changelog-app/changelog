@@ -29,7 +29,8 @@ extension Journal {
     let summary = Summary(timeline: timeline)
     let nursing = summary.openNursing
     // An entry this phone can't read or keep would be missing from the totals.
-    let isWhole = history.newerEntries == .none && state.collisions?.isEmpty != false
+    let isWhole =
+      history.newerEntries == .none && !state.mustReread && state.clashes?.isEmpty != false
     let content =
       !scope.practice && isWhole
       ? WidgetContent(events: events, now: now(), calendar: .current) : nil
@@ -46,7 +47,7 @@ extension Journal {
   func knownWidget(_ scope: SyncScope) throws -> (times: WidgetSnapshot, shared: UUID?)? {
     let state = try scopedState(scope)
     // Until our own times are published, the server still shows older ones.
-    guard state.summaryRevision == nil else { return nil }
+    guard state.summaryRevision == nil, !state.mustReread else { return nil }
     let caughtUp: Date
     if let cursor = state.cursor {
       caughtUp = cursor.createdAt

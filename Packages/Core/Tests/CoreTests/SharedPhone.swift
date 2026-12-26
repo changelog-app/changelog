@@ -6,21 +6,41 @@
 
   private let noon = Date(timeIntervalSince1970: 1_767_614_400)
 
-  /// A phone in a shared log, its clock at noon.
+  /// A phone in a shared log.
   struct SharedPhone {
     let url: URL
     let journal: Journal
     let live: SyncSession
     let join = UUID()
+    let scope: SyncScope
+    private let clock: Date
 
-    init(at url: URL, store: RealStore, logID: UUID) async throws {
-      self.url = url
-      journal = Journal(url: url, now: { noon })
-      let scope = SyncScope(accountID: UUID(), logID: logID, practice: false)
+    init(
+      at url: URL, store: RealStore, logID: UUID, clock: Date = noon,
+      before: (Journal) async throws -> Void = { _ in }
+    ) async throws {
+      (self.url, self.clock) = (url, clock)
+      journal = Journal(url: url, now: { clock })
+      scope = SyncScope(accountID: UUID(), logID: logID, practice: false)
       live = try .live(journal: journal, transport: store, scope: scope, caregiverID: join)
+      try await before(journal)
       let summary = try await journal.joinSummary()
       try await journal.finishJoin(
-        logID: logID, joinID: join, choice: .add, summary: summary, lines: [], scope: scope)
+        logID: logID, joinID: join, choice: .add, summary: summary,
+        lines: store.rows.map(\.line), scope: scope)
+    }
+
+    /// The app after a restart: only what is on disk.
+    func restarted(_ store: RealStore) throws -> (journal: Journal, live: SyncSession) {
+      let journal = Journal(url: url, now: { [clock] in clock })
+      return try (
+        journal,
+        .live(journal: journal, transport: store, scope: scope, caregiverID: join)
+      )
+    }
+
+    func receipt() async throws -> JoinReceipt {
+      try #require(try await journal.joinReceipt(logID: scope.logID, joinID: join, scope: scope))
     }
 
     @discardableResult
@@ -32,10 +52,18 @@
 
     /// The sync record as an older build left it.
     func rewriteState(_ change: (inout [String: Any]) -> Void) throws {
+      try rewrite("live-real-", change)
+    }
+
+    func rewriteReceipt(_ change: (inout [String: Any]) -> Void) throws {
+      try rewrite("join-", change)
+    }
+
+    private func rewrite(_ prefix: String, _ change: (inout [String: Any]) -> Void) throws {
       let folder = url.deletingLastPathComponent()
       let name = try #require(
         try FileManager.default.contentsOfDirectory(atPath: folder.path)
-          .first { $0.hasPrefix("live-real-") })
+          .first { $0.hasPrefix(prefix) })
       let file = folder.appendingPathComponent(name)
       var state = try #require(
         try JSONSerialization.jsonObject(with: Data(contentsOf: file)) as? [String: Any])
