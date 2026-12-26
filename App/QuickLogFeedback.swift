@@ -171,6 +171,14 @@ private struct FailedSaveMessage: View {
   }
 }
 
+struct JournalNotices: View {
+  let store: QuickLogStore
+
+  var body: some View {
+    FailedEntryBanners(store: store).padding(.horizontal, Pebble.Spacing.screenMargin)
+  }
+}
+
 extension View {
   func revealNewestFailure(_ store: QuickLogStore, using scroll: ScrollViewProxy) -> some View {
     modifier(RevealNewestFailure(store: store, scroll: scroll))
@@ -196,31 +204,45 @@ struct JournalFeedback: View {
   @Environment(\.pebblePalette) private var palette
 
   var body: some View {
-    if store.banner != nil || store.undoEntry != nil {
+    let offer = store.activeUndo
+    if store.banner != nil || offer != nil {
       VStack(spacing: 4) {
-        if let banner = store.banner {
-          QuickLogBanner(
-            banner: banner, phase: store.phase,
-            undoStop: undoNursingStop
-          ) {
-            Task { await store.refresh() }
-          }
+        let status = store.undoStatus
+        banner(hiding: status?.failure == nil ? nil : offer?.id)
+        if let failed = status?.failure {
+          QuickLogBanner(banner: .rejected(failed.failedTitle), phase: store.phase, retry: {})
+            .accessibilityElement(children: .combine)
+            .accessibilityIdentifier("entryUndoFailure")
         }
-        if let entry = store.undoEntry {
-          let reason = store.validation(for: entry.id, replacement: entry.value)
-          Button("Undo removal") { Task { _ = await store.undo() } }
+        if let offer {
+          Button("Undo removal") { Task { _ = await store.undo(offerID: offer.id) } }
             .padding(.horizontal, Pebble.Size.pillPaddingHorizontal)
             .frame(minHeight: Pebble.Size.minTapTarget)
             .buttonStyle(.bordered)
             .accessibilityIdentifier("entryUndo")
-            .disabled(store.phase != .ready || reason != nil)
-          if let reason { Text(reason).font(.footnote) }
+            .disabled(!store.canUndo)
+          switch status {
+          case .running: ProgressView("Saving")
+          case .failed(_, let reason): Text(reason).font(.footnote)
+          case .offered(let blocked): if let blocked { Text(blocked).font(.footnote) }
+          case nil: EmptyView()
+          }
         }
       }
       .padding(.horizontal, Pebble.Spacing.screenMargin)
       .padding(.vertical, 4)
       .foregroundStyle(palette.textPrimary)
       .background(palette.background)
+    }
+  }
+
+  @ViewBuilder private func banner(hiding removalID: UUID?) -> some View {
+    if case .saved(let event) = store.banner, event.id == removalID {
+      EmptyView()
+    } else if let banner = store.banner {
+      QuickLogBanner(banner: banner, phase: store.phase, undoStop: undoNursingStop) {
+        Task { await store.refresh() }
+      }
     }
   }
 

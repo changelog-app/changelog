@@ -113,6 +113,7 @@ struct PebblePalette {
 }
 
 enum Pebble {
+  static let undoAutoDismiss: Duration = .seconds(8)
   static func palette(for mode: PebbleMode) -> PebblePalette {
     switch mode {
     case .light: .light

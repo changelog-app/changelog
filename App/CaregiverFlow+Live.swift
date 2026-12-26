@@ -46,6 +46,7 @@ extension CaregiverFlow {
     let journal = try selectedJournal()
     let summary = try await journal.joinSummary()
     try check(scope)
+    invalidateUndo()
     try await journal.finishJoin(
       logID: value.logID, joinID: value.joinID, choice: .add, summary: summary,
       lines: [], scope: binding(scope, value).scope)
@@ -63,8 +64,8 @@ extension CaregiverFlow {
   func finishEndedMembership(_ member: LiveMembership) async {
     guard member == liveMembership else { return }
     // Hide the ended enrollment even if another operation must finish before cleanup.
-    endedMembership = member
     eligibleMembership = nil
+    endedMembership = member
     roster = nil
     invite = nil
     if busy {

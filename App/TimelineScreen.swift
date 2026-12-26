@@ -58,6 +58,7 @@ struct TimelineScreen: View {
     .navigationDestination(isPresented: $showCaregivers) {
       if let flow = account.caregiverFlow { CaregiversScreen(flow: flow, store: store) }
     }
+    .onChange(of: showCaregivers) { _, showing in if showing { store.leaveUndoTab() } }
     .routedLogSheet(item: $sheet) { sheet in
       switch sheet {
       case .picker: LogPicker(store: store) { self.sheet = .creation($0) }
@@ -74,7 +75,7 @@ struct TimelineScreen: View {
     ScrollViewReader { scroll in
       ScrollView {
         VStack(alignment: .leading, spacing: Pebble.Spacing.sectionGapTimeline) {
-          if typeSize.isAccessibilitySize { failureBanners }
+          if typeSize.isAccessibilitySize { JournalNotices(store: store) }
           JournalSyncNotice(
             store: store, flow: account.caregiverFlow, showCaregivers: $showCaregivers)
           let openIDs = Set(
@@ -88,7 +89,7 @@ struct TimelineScreen: View {
             }
             .background(palette.surfaceRecessed)
           }
-          if !typeSize.isAccessibilitySize { failureBanners }
+          if !typeSize.isAccessibilitySize { JournalNotices(store: store) }
           if let summary = store.summary {
             NewerEntriesNotice(store: store, timeline: true)
             if store.entries.isEmpty, store.newerEntriesMessage == nil {
@@ -123,10 +124,6 @@ struct TimelineScreen: View {
       guard highlight?.stamp == stamp else { return }
       withAnimation(reduceMotion ? nil : .easeOut(duration: 0.2)) { highlight = nil }
     }
-  }
-
-  private var failureBanners: some View {
-    FailedEntryBanners(store: store).padding(.horizontal, Pebble.Spacing.screenMargin)
   }
 
   private func switchButton(id: UUID, current: Side?) -> some View {
