@@ -151,6 +151,30 @@
       }
     }
 
+    /// Until the log has been read, nobody knows which conflicts hide an entry from the totals.
+    @Test func noWidgetTotalsBeforeTheLogIsReadAgain() async throws {
+      let imports = try Set(file().entries.flatMap(\.events).map(\.id))
+      let other = UUID()
+      try await store.add([CareEvent(id: other, date: noon, kind: .diaper(.dirty))])
+      let addOther: @Sendable (Journal) async throws -> Void = {
+        try await $0.append(CareEvent(id: other, date: noon, kind: .diaper(.wet)))
+      }
+      try await withPhones(before: addOther) { owner, partner in
+        func content(_ phone: SharedPhone) async throws -> WidgetContent? {
+          try await phone.journal.uploadSummary(phone.scope, sending: [])?.content
+        }
+        // Just joined: the conflict is known, but no read with a cursor has come in yet.
+        #expect(try await content(partner) == nil)
+        try await partner.live.synchronize()
+        #expect(try await content(partner) == nil)
+        #expect(try await content(owner) != nil)
+        try leaveConflicts(on: owner, imports)
+        #expect(try await content(owner) == nil)
+        try await owner.live.synchronize()
+        #expect(try await content(owner) != nil)
+      }
+    }
+
     @Test func brokenRereadStartsOverAfterARestart() async throws {
       let milk = try id(.bottle)
       let imports = try Set(file().entries.flatMap(\.events).map(\.id))

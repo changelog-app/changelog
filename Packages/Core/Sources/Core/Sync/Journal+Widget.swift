@@ -29,7 +29,8 @@ extension Journal {
     let summary = Summary(timeline: timeline)
     let nursing = summary.openNursing
     // An entry this phone can't read or keep would be missing from the totals.
-    let isWhole = history.newerEntries == .none && state.clashes?.isEmpty != false
+    let isWhole =
+      history.newerEntries == .none && !state.mustReread && state.clashes?.isEmpty != false
     let content =
       !scope.practice && isWhole
       ? WidgetContent(events: events, now: now(), calendar: .current) : nil
