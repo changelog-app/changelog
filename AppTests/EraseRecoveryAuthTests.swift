@@ -136,8 +136,8 @@ struct EraseRecoveryAuthTests {
         #expect(SyncClient.shared == nil)
         #expect(relaunched.eraseAuth?.currentUser?.id == Network.user)
         #expect(Network.requests.withLock { $0.isEmpty })
-        let expected: PhoneRemoval = status == 204 && !slow ? .removed : .unconfirmed
-        #expect(try await phone.eraseCredentials() == expected)
+        let removal = try await phone.eraseCredentials()
+        #expect(removal == (status == 204 && !slow ? .removed : .unconfirmed))
         #expect(Network.requests.withLock { $0 } == ["/auth/v1/token", "/rest/v1/devices"])
         #expect(storage.retrieve(key: storageKey) == nil)
       }
