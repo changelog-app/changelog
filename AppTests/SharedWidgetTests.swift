@@ -131,13 +131,16 @@
         let shown = try await mine.drawn(server)
         #expect(shown.volumeUnit == .fluidOunces)
         // Its own unsent diaper is on no other phone. A total would leave it out.
-        guard loss != .unsent else { return #expect(shown.today == nil && shown.marks?.count == 3) }
+        guard loss != .unsent else {
+          return #expect(shown.totals(now: .now) == nil && shown.marks?.count == 3)
+        }
 
         let woken = try start()
         try await woken.wake()
         await woken.store.publisher.finishPublication()
         let opened = try #require(try CareWidgetFile.read(in: mine.container))
-        #expect(shown.today?.wet == 1 && shown.today?.bottleTotal == 90)
+        let totals = shown.totals(now: .now)
+        #expect(totals?.wet == 1 && totals?.bottleTotal == 90)
         #expect((shown.runningFeedStart != nil) == (loss == .nothing))
         #expect(same(shown, opened))
         await woken.live.stop()
@@ -145,7 +148,7 @@
     }
 
     private func same(_ shown: WidgetSnapshot, _ opened: WidgetSnapshot) -> Bool {
-      shown.today == opened.today && shown.marks == opened.marks
+      shown.totals(now: .now) == opened.totals(now: .now) && shown.marks == opened.marks
         && shown.runningFeedStart == opened.runningFeedStart && shown.lastFeed == opened.lastFeed
         && shown.nextFeedAround == opened.nextFeedAround && shown.lastDiaper == opened.lastDiaper
         && shown.lastDiaperKind == opened.lastDiaperKind

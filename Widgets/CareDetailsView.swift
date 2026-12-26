@@ -120,7 +120,7 @@ private struct CareHomeFace: View {
       heads(showDetails: showDetails)
       Spacer(minLength: gap)
       chart
-      if showCounters, !timesOnly, let totals = snapshot?.today(on: now) {
+      if showCounters, !timesOnly, let totals = snapshot?.totals(now: now) {
         Spacer(minLength: gap)
         CareTotalsStrip(
           totals: totals, unit: unit, palette: palette, margins: margins,
@@ -324,9 +324,9 @@ extension CareHomeFace {
     "Next feed estimate: around \(clock(date))."
   }
 
-  private func totalsSpeech(_ today: WidgetSnapshot.Today) -> String {
-    "Today: \(quantity(today.feeds, "feed")), \(spokenVolume(today.bottleTotal)) by bottle, "
-      + "\(today.wet) wet, \(today.dirty) dirty."
+  private func totalsSpeech(_ totals: WidgetSnapshot.Totals) -> String {
+    "Last 12 hours: \(quantity(totals.feeds, "feed")), \(spokenVolume(totals.bottleTotal)) by bottle, "
+      + "\(totals.wet) wet, \(totals.dirty) dirty."
   }
 
   private func lineSpeech(_ marks: [WidgetSnapshot.Mark]) -> String {
