@@ -5,7 +5,8 @@ struct LiveActivityToggle: View {
   @AppStorage("liveActivityEnabled", store: .standard) private var enabled = true
 
   var body: some View {
-    LiveActivitySetting(isOn: Binding(get: { enabled }, set: change))
+    // Passing `change` itself crashes the Swift 6.3 compiler in the Xcode 26.6 build.
+    LiveActivitySetting(isOn: Binding(get: { enabled }, set: { change($0) }))
   }
 
   private func change(_ enabled: Bool) {

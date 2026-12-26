@@ -224,8 +224,10 @@ resumes; anything new asks again. Recovery requires the same membership from the
 On a clean iPhone simulator with the App Group available, add **Care times**.
 Check for “No entries yet.” Start synthetic nursing and log a diaper through Siri.
 Check both times without reopening Changelog. Elapsed times advance in whole minutes,
-even past 24 hours. The timeline supplies 180 minute-aligned entries and requests
-refresh after 150 minutes. At local midnight, yesterday's totals become zero.
+even past 24 hours. The timeline supplies one entry per minute for 60 minutes and requests
+refresh then. If iOS is late, entries go on every 10 minutes up to 3 hours. More entries fail
+on a Clear or Tinted Home Screen: iOS stores each one four times and drops the whole update
+past 10 MB. At local midnight, yesterday's totals become zero.
 
 Each entry projects the newest 48 feed and diaper marks onto a rolling 12-hour
 line. Marks age off without a save. Older files use up to five recent entries.

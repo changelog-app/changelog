@@ -55,6 +55,17 @@ extension PracticeLiveSync {
     if flow.liveMembership != nil, Task.isCancelled { return nil }
     return await fetch(flow: flow)
   }
+
+  /// iOS suspends the app seconds after it leaves the screen, often right after a save.
+  func leaveScreen() {
+    suspend()
+    if store?.pendingSyncCount ?? 0 > 0 { localSave() }
+  }
+
+  func uploadOffScreen() {
+    guard let flow else { return }
+    UploadTime(uploadTime).run { _ = await self.fetch(flow: flow) }
+  }
 }
 
 extension PracticeLiveSync {

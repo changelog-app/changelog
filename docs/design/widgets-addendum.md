@@ -110,7 +110,7 @@ Draw on the face with no tray, lane tint or shaded hours.
 
 ### Clusters (dense days)
 
-- **When:** within one lane, a mark whose centre is closer than 0.9 × chip to the previous mark joins its cluster.
+- **When:** within one lane, two marks or clusters whose centres are closer than 0.9 × chip join, closest first. Measure from a cluster's mean x, never from its last mark: a day of evenly spaced feeds must not end up as one chip.
 - **Drawn as:** one chip at the cluster's mean x, showing the count (Heavy, 0.56 × chip, `chipGlyph`). A second `chipFill` edge offset 0.18 × chip suggests a stack.
 - **Running mark:** never clusters.
 - **Tap (Timeline):** a cluster scrolls to its newest entry.

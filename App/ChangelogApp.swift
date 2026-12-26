@@ -204,7 +204,7 @@ struct PebbleRoot: View {
         return
       }
       guard scenePhase == .active else {
-        live.suspend()
+        live.leaveScreen()
         return
       }
       if !member.practice {
