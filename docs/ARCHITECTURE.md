@@ -229,15 +229,15 @@ Check both times without reopening Changelog. Elapsed times advance in whole min
 even past 24 hours. The timeline supplies one entry per minute for 60 minutes and requests
 refresh then. If iOS is late, entries go on every 10 minutes up to 3 hours. More entries fail
 on a Clear or Tinted Home Screen: iOS stores each one four times and drops the whole update
-past 10 MB. At local midnight, yesterday's totals become zero.
+past 10 MB. Large totals the 12 hours its line draws, so midnight changes nothing.
 
 Each entry projects the newest 48 feed and diaper marks onto a rolling 12-hour
-line. Marks age off without a save. Older files use up to five recent entries.
+line. Marks age off without a save. If one was left out, totals hide. Older files use up to five recent entries.
 Check the bottle and nursing glyphs, dense clusters and the running bar.
 Check medium and large with the estimate on, off and during nursing. Only the idle,
 enabled state with a feed shows an estimated clock time. Beyond two hours ahead,
-the estimate stays in the footer without a marker. Check bottle units and today's
-totals on large. Tap each size to open Today. Verify VoiceOver reads one line summary.
+the estimate stays in the footer without a marker. Check bottle units and the
+totals of the last 12 hours on large. Tap each size to open Today. Verify VoiceOver reads one line summary.
 The Lock Screen starts without a Changelog widget. Add the rectangular **Care times**
 and **Next feed estimate** widgets below the clock.
 Check the glyphs, times, and Care times day line on light and dark wallpapers,
@@ -253,7 +253,8 @@ StandBy shows only times and redacts them when locked data is hidden.
 
 On two devices in one log, log a synthetic bottle on one. Without opening the app on
 the other, check its feed time, day line and estimate. A timer running there must not
-change. Totals stay hidden until the app catches up. Disconnect the recipient and reload:
+change. Large's totals include the bottle. While an entry waits to upload there, they hide
+instead, until the app catches up. Disconnect the recipient and reload:
 its own snapshot stays. A pump must not trigger a widget push or appear as a feed.
 
 PR CI shard `ci-ios-screens` first runs `WidgetScreenshotTests/testLockWidgetFaces`:

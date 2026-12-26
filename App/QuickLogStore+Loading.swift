@@ -196,9 +196,8 @@ extension QuickLogStore {
     verifiedForSync.subtract(merged.map(\.id))
     pruneSyncSaves(state)
     let previous = events
-    guard previous != merged,
-      await Self.publishMerge(
-        merged, over: previous, journal: journal, publisher: publisher),
+    guard previous != merged || !publisher.shows(history),
+      await Self.publishMerge(merged, over: previous, journal: journal, publisher: publisher),
       events == previous
     else { return }
     project(history)
@@ -209,8 +208,9 @@ extension QuickLogStore {
     publisher: SnapshotPublisher
   ) -> Bool {
     // An intervening shortcut already published a newer snapshot on this actor.
-    guard (try? journal.load()) == merged else { return false }
-    publisher.publish(merged)
+    guard let read = try? journal.loadWithNewerEntries(), read.events == merged
+    else { return false }
+    publisher.publish(merged, newerEntries: read.newerEntries)
     if journal === CareJournal.shared {
       // A partner deleted the feed that runs here: it goes on as a new entry, so it needs a new
       // activity. Every other start that arrives is already stopped.

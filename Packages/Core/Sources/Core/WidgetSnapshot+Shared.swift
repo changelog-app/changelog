@@ -17,23 +17,19 @@ extension WidgetSnapshot {
   ///   - shared: The entries here that the server had then. Nil if it lacked one a widget shows.
   public static func showing(
     server: PracticeWidgetTimes, known: Self?, shared: UUID?, local: Self?,
-    phone: PhoneWidgetState?,
-    now: Date = .now, calendar: Calendar = .current
+    phone: PhoneWidgetState?
   ) -> Self {
     let remote = server.snapshot
     let newer = known.map { isLater(remote.generatedAt, $0.generatedAt) } ?? true
     let asks = newer || local == nil
     if asks, let phone, let shared, phone.revision == shared, let content = server.content {
-      return Self(
-        content: content, changedAt: remote.generatedAt, phone: phone, now: now, calendar: calendar)
+      return Self(content: content, changedAt: remote.generatedAt, phone: phone)
     }
     return merging(
       remote: remote, known: known, local: local, automaticEstimate: phone?.isAutomatic ?? true)
   }
 
-  private init(
-    content: WidgetContent, changedAt: Date, phone: PhoneWidgetState, now: Date, calendar: Calendar
-  ) {
+  private init(content: WidgetContent, changedAt: Date, phone: PhoneWidgetState) {
     func date(_ milliseconds: Int64) -> Date {
       Date(timeIntervalSince1970: Double(milliseconds) / 1000)
     }
@@ -53,8 +49,10 @@ extension WidgetSnapshot {
     lastDiaper = content.diaper.map { date($0.at) }
     lastDiaperKind = content.diaper?.kind
     marks = content.marks.map {
-      Mark(date: date($0.at), kind: $0.kind, side: $0.side)
+      Mark(
+        date: date($0.at), kind: $0.kind, side: $0.side, amount: $0.milliliters, diaper: $0.diaper)
     }
+    countsFrom = content.complete == true ? date(content.since) : .distantFuture
     recent = nil
     volumeUnit = phone.volumeUnit
     practice = false
@@ -70,22 +68,6 @@ extension WidgetSnapshot {
       nextFeedAround = learned ?? around(fallback)
     case .off, .fixed, .automatic: nextFeedAround = nil
     }
-
-    // Another time zone's day can't be split again. An earlier day's totals are over.
-    let day = date(content.day)
-    guard calendar.startOfDay(for: content.published) == day else {
-      today = nil
-      return
-    }
-    var totals = Today(day: max(day, calendar.startOfDay(for: now)))
-    if totals.day == day {
-      totals.feeds = content.feeds
-      totals.bottleTotal = content.bottleMilliliters
-      totals.wet = content.wet
-      totals.dirty = content.dirty
-    }
-    if let running, calendar.isDate(running, inSameDayAs: totals.day) { totals.feeds += 1 }
-    today = totals
   }
 
   /// This phone's snapshot, corrected by times another device published since it last caught up.
@@ -135,7 +117,7 @@ extension WidgetSnapshot {
         return local.nextFeedAround?.addingTimeInterval(moves ? feed.timeIntervalSince(last) : 0)
       }
     }
-    today = nil
+    countsFrom = nil
     // The server doesn't say whether a new feed was nursing or a bottle. Never guess its mark.
     func added(to diapers: [Date]) -> [Date] {
       [diaper].compactMap(\.self).filter { new in !diapers.contains { Self.same($0, new) } }

@@ -28,7 +28,8 @@ extension Journal {
     let timeline = Timeline(events: events, now: now())
     let summary = Summary(timeline: timeline)
     let nursing = summary.openNursing
-    // An entry this phone can't read or keep would be missing from the totals.
+    // An entry this phone can't read or keep would be missing from the totals. Then no content goes
+    // out at all, so none can claim to be complete.
     let isWhole =
       history.newerEntries == .none && !state.mustReread && state.clashes?.isEmpty != false
     let content =
@@ -56,7 +57,8 @@ extension Journal {
       guard state.lastSync != nil else { return nil }
       caughtUp = .distantPast
     }
-    let events = try Self.replay(verifiedJournalBytes()).events
+    let history = try Self.replay(verifiedJournalBytes())
+    let events = history.events
     let confirmed = events.filter { state.confirmed.contains($0.id) }
     let now = now()
     let summary = Summary(timeline: Timeline(events: confirmed, now: now))
@@ -67,9 +69,20 @@ extension Journal {
       changedAt: Date(timeIntervalSince1970: (micros / 1000).rounded(.down) / 1000))
     // Compare what widgets show, not lists of what waits: an entry the log refused, a failed save
     // and a reopened session count too. A note doesn't, and neither does a timer running here.
+    // The others still have a reopened session as finished, and can make a pump a feed.
+    let reopened = Timeline(events: events).openSessions.contains {
+      state.confirmed.contains($0.id)
+    }
+    // Content leaves out what doesn't fit or isn't due yet. Compare those too.
+    let start = DayLineWindow(now: now).start
+    func marks(_ events: [CareEvent]) -> [WidgetSnapshot.Mark] {
+      WidgetContent.finished(events).entries.compactMap { .init($0.value) }
+        .filter { $0.date >= start }
+    }
     let shared =
-      WidgetContent(events: events, now: now, calendar: .current)
-      == WidgetContent(events: confirmed, now: now, calendar: .current)
+      history.newerEntries == .none && !reopened && marks(events) == marks(confirmed)
+      && WidgetContent(events: events, now: now, calendar: .current)
+        == WidgetContent(events: confirmed, now: now, calendar: .current)
     return (times, shared ? events.revision : nil)
   }
 }

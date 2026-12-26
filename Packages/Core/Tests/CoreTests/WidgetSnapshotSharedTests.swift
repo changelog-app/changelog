@@ -39,7 +39,7 @@ struct WidgetSnapshotSharedTests {
     #expect(shown.lastFeedStart == local.lastFeedStart && shown.lastFeed == local.lastFeed)
     #expect(shown.lastDiaper == noon + 120 && shown.lastDiaperKind == nil)
     #expect(shown.marks?.map(\.date) == [noon - 5400, noon - 3600, noon + 120])
-    #expect(shown.today == nil && !shown.countsAreCurrent)
+    #expect(shown.totals(now: noon) == nil && !shown.countsAreCurrent)
   }
 
   @Test func remoteFeedMovesTheEstimateAndKeepsTheDayLine() throws {
@@ -52,7 +52,7 @@ struct WidgetSnapshotSharedTests {
     #expect(shown.nextFeedAround == noon + 300 + 3 * 3600)
     #expect(shown.lastDiaper == local.lastDiaper && shown.lastDiaperKind == nil)
     #expect(shown.marks == local.marks && shown.recent == local.recent)
-    #expect(shown.today == nil)
+    #expect(shown.totals(now: noon) == nil)
   }
 
   @Test func caughtUpPhoneKeepsItsOwnSnapshot() {
@@ -96,7 +96,7 @@ struct WidgetSnapshotSharedTests {
       remote: server(feed: -120, diaper: nil, changed: 1), known: known, local: local)
     #expect(shown.lastFeedStart == local.lastFeedStart && shown.lastFeed == nil)
     #expect(shown.nextFeedAround == local.nextFeedAround)
-    #expect(local.today?.feeds == 1 && shown.today == nil)
+    #expect(local.totals(now: noon)?.feeds == 1 && shown.totals(now: noon) == nil)
   }
 
   @Test func aChangeLessThanAMillisecondLaterStillHidesTotals() {
@@ -104,7 +104,7 @@ struct WidgetSnapshotSharedTests {
     func at(_ seconds: Double) -> WidgetSnapshot {
       WidgetSnapshot(serverFeed: noon - 7200, serverDiaper: nil, changedAt: noon + seconds)
     }
-    #expect(merging(remote: at(0.124), known: at(0.123), local: local).today == nil)
+    #expect(merging(remote: at(0.124), known: at(0.123), local: local).totals(now: noon) == nil)
     #expect(merging(remote: at(0.123), known: at(0.123), local: local) == local)
   }
 

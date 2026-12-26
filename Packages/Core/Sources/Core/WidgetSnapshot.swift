@@ -21,15 +21,10 @@ public struct WidgetSnapshot: Codable, Equatable, Sendable {
     public let date: Date
     public let kind: Kind
     public let side: Side?
-  }
-
-  public struct Today: Codable, Equatable, Sendable {
-    public let day: Date
-    public internal(set) var feeds = 0
-    /// Total bottle volume in mL.
-    public internal(set) var bottleTotal = 0.0
-    public internal(set) var wet = 0
-    public internal(set) var dirty = 0
+    /// A bottle's volume in mL, 0 if none was logged. Nil: unknown.
+    public internal(set) var amount: Double?
+    /// Nil: unknown.
+    public internal(set) var diaper: DiaperKind?
   }
 
   public let runningFeedStart: Date?
@@ -41,13 +36,18 @@ public struct WidgetSnapshot: Codable, Equatable, Sendable {
   public let runningFeedSide: Side?
   public let lastFeed: LastFeed?
   public let nextFeedAround: Date?
-  public let today: Today?
+  /// `marks` has every entry since then, each with what it adds. In the distant future if this isn't
+  /// known. Nil if marks may even be missing: after a push, until the app has the entries.
+  let countsFrom: Date?
   public let recent: [Recent]?
   public let marks: [Mark]?
   public let volumeUnit: VolumeUnit?
   public let practice: Bool?
   private static let recentLimit = 5
   private static let markLimit = 48
+
+  /// Builds through 2836 wrote a day's totals, and marks without what each adds.
+  private enum OldKeys: String, CodingKey { case today }
 
   public init(from decoder: Decoder) throws {
     let fields = try decoder.container(keyedBy: CodingKeys.self)
@@ -75,7 +75,10 @@ public struct WidgetSnapshot: Codable, Equatable, Sendable {
     runningFeedSide = try fields.decodeIfPresent(Side.self, forKey: .runningFeedSide)
     lastFeed = try fields.decodeIfPresent(LastFeed.self, forKey: .lastFeed)
     nextFeedAround = try fields.decodeIfPresent(Date.self, forKey: .nextFeedAround)
-    today = try fields.decodeIfPresent(Today.self, forKey: .today)
+    let hadTotals = try decoder.container(keyedBy: OldKeys.self).contains(.today)
+    countsFrom =
+      try fields.decodeIfPresent(Date.self, forKey: .countsFrom)
+      ?? (hadTotals ? .distantFuture : nil)
     recent = try fields.decodeIfPresent([Recent].self, forKey: .recent).map {
       Array($0.prefix(Self.recentLimit))
     }
@@ -105,7 +108,7 @@ public struct WidgetSnapshot: Codable, Equatable, Sendable {
     runningFeedSide = nil
     lastFeed = nil
     nextFeedAround = nil
-    today = nil
+    countsFrom = nil
     recent = nil
     volumeUnit = nil
   }
@@ -122,7 +125,7 @@ public struct WidgetSnapshot: Codable, Equatable, Sendable {
 
   public init(
     summary: Summary, generatedAt: Date, preference: EstimatePreference, calendar: Calendar,
-    volumeUnit: VolumeUnit = .milliliters, practice: Bool = false
+    volumeUnit: VolumeUnit = .milliliters, practice: Bool = false, readsAll: Bool = true
   ) {
     if practice {
       self = Self(practiceSummary: summary, generatedAt: generatedAt)
@@ -149,76 +152,51 @@ public struct WidgetSnapshot: Codable, Equatable, Sendable {
       nextFeedAround = nil
     }
 
-    let details = Self.details(summary: summary, date: generatedAt, calendar: calendar)
-    today = details.today
+    let details = Self.details(summary: summary, date: generatedAt)
+    countsFrom =
+      readsAll && details.isComplete ? DayLineWindow(now: generatedAt).start : .distantFuture
     recent = details.recent
     marks = details.marks
     lastFeed = details.lastFeed
   }
 
   private struct Details {
-    let today: Today
     let recent: [Recent]
     let marks: [Mark]
+    let isComplete: Bool
     let lastFeed: LastFeed?
   }
 
-  private static func details(summary: Summary, date: Date, calendar: Calendar) -> Details {
-    let day = calendar.dateInterval(of: .day, for: date)
-    var totals = Today(day: calendar.startOfDay(for: date))
+  private static func details(summary: Summary, date: Date) -> Details {
     var rows: [Recent] = []
     let window = DayLineWindow(now: date).start...date
+    var isComplete = true
     var marks: [Mark] = []
     var latest: LastFeed?
     for entry in summary.entries {
-      let date = entry.value.date
-      let isToday = day.map { $0.start <= date && date < $0.end } ?? false
-      let kind: RecentKind
-      var isRunning = false
-      var nursingSide: Side?
-      switch entry.value {
-      case .nursing(_, let end, let side):
-        kind = .nursing
-        isRunning = end == nil
-        nursingSide = side
-        if latest == nil && date == summary.lastFeedStart {
-          latest = LastFeed(date: date, kind: .nursing, side: side, amount: nil)
-        }
-        if isToday { totals.feeds += 1 }
-      case .bottle(_, let amount, _):
-        kind = .bottle
-        let milliliters = amount?.value(in: .milliliters)
-        if latest == nil && date == summary.lastFeedStart {
-          latest = LastFeed(date: date, kind: .bottle, side: nil, amount: milliliters)
-        }
-        if isToday {
-          totals.feeds += 1
-          totals.bottleTotal += milliliters ?? 0
-        }
-      case .diaper(_, let diaper):
-        kind = .diaper
-        if isToday {
-          if diaper != .dirty { totals.wet += 1 }
-          if diaper != .wet { totals.dirty += 1 }
-        }
-      case .growth, .note, .pump, .pumping: continue
+      guard let mark = Mark(entry.value) else { continue }
+      if latest == nil, mark.kind != .diaper, mark.date == summary.lastFeedStart {
+        latest = LastFeed(
+          date: mark.date, kind: mark.kind == .bottle ? .bottle : .nursing, side: mark.side,
+          amount: mark.amount == 0 ? nil : mark.amount)
       }
 
       // Timeline pins open sessions first. Recent rows use start times instead.
-      if !isRunning, marks.count < markLimit, window.contains(date) {
-        marks.append(Mark(date: date, kind: kind, side: nursingSide))
+      if !entry.value.isRunning, window.contains(mark.date), marks.count < markLimit {
+        marks.append(mark)
+      } else if !entry.value.isRunning, mark.date >= window.lowerBound {
+        // Too many, or from a phone whose clock is ahead: due later, and then it would be missing.
+        isComplete = false
       }
-      let index = rows.firstIndex { $0.date < date } ?? rows.endIndex
+      let index = rows.firstIndex { $0.date < mark.date } ?? rows.endIndex
       if index < recentLimit {
-        rows.insert(Recent(date: date, kind: kind), at: index)
+        rows.insert(Recent(date: mark.date, kind: mark.kind), at: index)
         if rows.count > recentLimit { rows.removeLast() }
       }
     }
-    return Details(today: totals, recent: rows, marks: marks.reversed(), lastFeed: latest)
+    return Details(
+      recent: rows, marks: marks.reversed(), isComplete: isComplete, lastFeed: latest)
   }
-
-  /// False after a push, until the app has the entries behind the new times.
-  public var countsAreCurrent: Bool { today != nil }
 
   public func visibleMarks(now: Date) -> [Mark] {
     let window = DayLineWindow(now: now).start...now
@@ -236,17 +214,4 @@ public struct WidgetSnapshot: Codable, Equatable, Sendable {
     let window = DayLineWindow(now: now)
     return window.showsEstimate(nextFeedAround, running: runningFeedStart) ? nextFeedAround : nil
   }
-
-  public func today(on date: Date, calendar: Calendar = .current) -> Today? {
-    // A changed time zone can invalidate the saved day boundary without a midnight rollover.
-    guard let today, calendar.startOfDay(for: today.day) == today.day else { return nil }
-    let day = calendar.startOfDay(for: date)
-    // Another phone's day can start before this one's. Nobody knows this day's totals then.
-    guard today.day <= day else { return nil }
-    return today.day == day ? today : Today(day: day)
-  }
-}
-
-extension WidgetSnapshot.Mark {
-  public typealias Kind = WidgetSnapshot.RecentKind
 }

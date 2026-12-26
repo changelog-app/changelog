@@ -46,6 +46,53 @@
       }
     }
 
+    /// What doesn't fit the line, isn't due yet or this build can't read could wait here unnoticed.
+    @Test func sharedOnlyIfNothingWaitsOutOfView() async throws {
+      try await withPhones { phone, _ in
+        func isShared() async throws -> Bool { try await phone.live.knownWidget()?.shared != nil }
+        // The last feed shows its amount, however long ago it was.
+        let feed = try await phone.log(-13 * 60, .bottle(amount: nil))
+        try await phone.live.synchronize()
+        #expect(try await isShared())
+        let amount = Volume(value: 60, unit: .milliliters)
+        try await phone.log(
+          -50,
+          .correction(
+            entryID: feed, replacement: .bottle(date: noon - 13 * 3600, amount: amount)))
+        #expect(try await !isShared())
+        // In western time zones, content has no trace of this one.
+        let oldest = try await phone.log(-690, .diaper(.wet))
+        for minute in 1...48 { try await phone.log(-Double(minute), .diaper(.wet)) }
+        try await phone.log(5, .bottle(amount: nil))
+        try await phone.live.synchronize()
+        // The others' entries still arrive with their details. Totals wait.
+        #expect(try await store.widget().content?.complete == nil)
+        #expect(try await isShared())
+        try await phone.log(
+          0,
+          .correction(
+            entryID: oldest, replacement: .diaper(date: noon - 690 * 60, kind: .dirty)))
+        #expect(try await !isShared())
+        try await phone.live.synchronize()
+        #expect(try await isShared())
+        try await phone.log(6, .bottle(amount: nil))
+        #expect(try await !isShared())
+        try await phone.live.synchronize()
+        let line =
+          #"{"v":2,"id":"\#(UUID().uuidString.lowercased())","at":1,"by":null,"hlc":[1,0],"#
+          + #""type":"diaper","diaper":"future"}"#
+        #expect(try await isShared())
+        #expect(try await phone.journal.merge([line]).unknownKept == 1)
+        #expect(try await !isShared())
+        // Nor does this phone tell the others that it has everything: it sends the times alone.
+        #expect(try await store.widget().content != nil)
+        try await phone.log(-1, .diaper(.wet))
+        try await phone.live.synchronize()
+        let reply = try await store.widget()
+        #expect(reply.lastDiaper != nil && reply.content == nil)
+      }
+    }
+
     @Test func firstEntryOfAnEmptyLogArrivesWhole() async throws {
       try await withPhones { writer, reader in
         try await reader.live.synchronize()
@@ -55,8 +102,8 @@
         for local in [try await reader.snapshot(.off), nil] {
           let shown = WidgetSnapshot.showing(
             server: try await store.widget(), known: left.known?.times,
-            shared: left.known?.shared, local: local, phone: left.phone, now: noon)
-          #expect(shown.lastFeed?.amount == 80 && shown.today?.feeds == 1)
+            shared: left.known?.shared, local: local, phone: left.phone)
+          #expect(shown.lastFeed?.amount == 80 && shown.totals(now: noon)?.feeds == 1)
         }
       }
     }

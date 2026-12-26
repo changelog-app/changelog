@@ -359,7 +359,7 @@ extension CareWidgetFileTests {
 }
 
 extension CareWidgetFileTests {
-  /// Builds up to 2782 wrote no revision. Their record stands for the times alone.
+  /// The record of an older build stands for the times alone.
   @Test func recordsSurviveAnUpdateAndGoWithAnErase() throws {
     let container = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
     defer { try? FileManager.default.removeItem(at: container) }
@@ -368,7 +368,8 @@ extension CareWidgetFileTests {
     let file = folder.appending(path: "shared.json")
     var fields = try #require(
       JSONSerialization.jsonObject(with: Data(contentsOf: file)) as? [String: Any])
-    fields["shared"] = nil
+    // Builds through 2836 didn't compare amounts and diaper kinds.
+    fields["shared"] = fields.removeValue(forKey: "sharedInFull")
     fields["automaticEstimate"] = false
     try JSONSerialization.data(withJSONObject: fields).write(to: file)
     let old = try #require(try CareWidgetFile.known(for: member, in: container))

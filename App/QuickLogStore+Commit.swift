@@ -187,7 +187,7 @@ extension QuickLogStore {
       }
     }
     if pending.isEmpty || pending.contains(where: events.contains) {
-      publisher?.publish(events)
+      publisher?.publish(events, newerEntries: history.newerEntries)
       if journal === CareJournal.shared { publisher?.publishTimers(events) }
     }
     return history

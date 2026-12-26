@@ -38,7 +38,7 @@
     }
 
     enum Change: CaseIterable {
-      case nursing, topUp, overlap, bottle, diaper, edit, delete, undo, note
+      case nursing, topUp, overlap, bottle, diaper, edit, editKind, delete, undo, note
     }
 
     private func make(
@@ -69,6 +69,11 @@
           -60,
           .correction(
             entryID: bottle, replacement: .bottle(date: noon - 290 * 60, amount: amount)))
+      case .editKind:
+        try await writer.log(
+          -60,
+          .correction(
+            entryID: diaper, replacement: .diaper(date: noon - 200 * 60, kind: .dirty)))
       case .delete: try await writer.log(-60, .correction(entryID: diaper, replacement: nil))
       case .undo:
         let amount = Volume(value: 90, unit: .milliliters)
@@ -116,8 +121,9 @@
         for local in [local, nil] {
           let shown = WidgetSnapshot.showing(
             server: reply, known: left.known?.times, shared: left.known?.shared, local: local,
-            phone: left.phone, now: noon)
-          #expect(DrawnWidget(shown) == DrawnWidget(opened))
+            phone: left.phone)
+          let drawn = DrawnWidget(shown)
+          #expect(drawn == DrawnWidget(opened) && !drawn.totals.contains(nil))
           #expect(shown.practice == false && shown.countsAreCurrent)
         }
       }
@@ -141,7 +147,7 @@
         #expect(await store.summaries.count == 1)
         let shown = WidgetSnapshot.showing(
           server: try await store.widget(), known: left.known?.times, shared: left.known?.shared,
-          local: nil, phone: left.phone, now: noon)
+          local: nil, phone: left.phone)
         #expect(shown.lastFeed?.amount == 80 && shown.marks?.count == 2)
       }
     }
@@ -191,6 +197,16 @@
         try await phone.live.synchronize()
         #expect(try await !isShared())
         try await phone.log(-50, .nursingStop(startID: feed))
+        try await phone.live.synchronize()
+        #expect(try await isShared())
+        // The others can make a pump a feed. This phone would keep its reopened one.
+        let pump = try await phone.log(-49, .pumpStart)
+        let end = try await phone.log(-45, .pumpStop(startID: pump))
+        try await phone.live.synchronize()
+        #expect(try await isShared())
+        try await phone.log(-44, .stopUndone(stopID: end))
+        #expect(try await !isShared())
+        try await phone.log(-43, .pumpStop(startID: pump))
         try await phone.live.synchronize()
         #expect(try await isShared())
         // The log refuses this edit. It stays here, so this widget must not show the others' total.

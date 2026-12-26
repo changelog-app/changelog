@@ -1,6 +1,14 @@
 import Core
 import Foundation
 
+extension CareWidgetFile.Known {
+  /// Builds through 2836 wrote `shared` without comparing each amount and diaper kind.
+  private enum CodingKeys: String, CodingKey {
+    case member, times
+    case shared = "sharedInFull"
+  }
+}
+
 enum CareWidgetFile {
   enum Mode: String, Codable { case real, practice, membershipPractice }
   struct Member: Codable, Equatable, Sendable {
