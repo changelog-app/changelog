@@ -227,6 +227,22 @@
         })
     }
 
+    /// The server refused once, for example while sign-in renewed. The membership still holds.
+    @Test(arguments: [true, false])
+    func refusedPassIsTriedAgain(connected: Bool) async throws {
+      try await withOpenPhone(
+        { _ in },
+        { screen, server in
+          if connected { try await #require(server.callbacks).subscribed(#require(server.scope)) }
+          try await ring(server)
+          server.status = .failure(.unauthorized)
+          try await #require(server.callbacks).insert(#require(server.scope))
+          try await wait { screen.says == "failed" }
+          server.status = .success(.active)
+          try await wait { screen.says.isEmpty && screen.error == nil }
+        })
+    }
+
     /// Each scene change starts over and cancels the start before it.
     @Test func startingOverSaysNothing() async throws {
       try await withOpenPhone(
