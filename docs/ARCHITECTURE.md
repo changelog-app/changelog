@@ -45,7 +45,7 @@ flowchart LR
     Save -->|Verified timer start when enabled| LocalTimer[Local Live Activity]
     LocalTimer -->|Private session ID, Stop or Switch side| Save
     APNs -. widget reload .-> Widget
-    Widget <-->|Widget key; times only| Cloud
+    Widget <-->|Widget key; widget content| Cloud
 ```
 
 | App view | Responsibility |
@@ -126,7 +126,8 @@ A running timer stays on this phone, unmarked and not counted as waiting.
 `CaregiverFlow` pairs membership and in-memory roster with `PracticeLiveSync`
 diagnostics. Account, log and enrollment must match. Create and Join both require
 a completed receipt. A separate checkpoint tracks confirmed entries. Merges refresh
-the store, local widget snapshot and timers. Remote widget reads return times only.
+the store, local widget snapshot and timers. Remote widget reads return times and, while it covers
+the whole log, the [content a widget shows](sync-design.md#94-widget-content) (#731, server part).
 Settings, Caregivers and About read `SharingStatus`, never Today’s session.
 Copy diagnostics exports only the sync word for sharing.
 After any failed check, successful catch-up triggers a membership recheck.

@@ -149,7 +149,7 @@ Add Care times for the last feed and diaper, or Next feed estimate for the next 
 
 - **No new `WidgetSnapshot` fields.** Uses `runningFeedStart`, `lastFeedStart`, `lastDiaper`, `nextFeedAround`, `practice` and `marks`.
 - `Mark.kind` picks the lane only. The side and `lastDiaperKind` stay unused on the Lock Screen.
-- The remote `widget-summary` stays times-only.
+- The remote `widget-summary` may return what Home Screen widgets show ([#731](https://github.com/changelog-app/changelog/issues/731)). Lock Screen widgets still show times only.
 
 ## 11. Tests and QA
 

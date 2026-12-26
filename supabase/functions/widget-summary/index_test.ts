@@ -42,7 +42,7 @@ Deno.test("returns only the key's four times; unknown and revoked keys get empty
   const logs = new Map([[hashA, times(100)], [hashB, times(200)]]);
   const handle = createHandler(env, async (input, init) => {
     const rpc = new Request(input, init);
-    assert(rpc.url === `${project}/rest/v1/rpc/read_widget_summary`);
+    assert(rpc.url === `${project}/rest/v1/rpc/read_widget`);
     assert(rpc.method === "POST");
     assert(
       !rpc.headers.has("x-widget-key") && !rpc.headers.has("Authorization"),
@@ -63,6 +63,88 @@ Deno.test("returns only the key's four times; unknown and revoked keys get empty
   await empty(await handle(request("A".repeat(43))), 401);
   logs.delete(hashA);
   await empty(await handle(request(keyA)), 401);
+});
+
+const content = {
+  since_ms: 1000,
+  day_ms: 500,
+  feeds: 1,
+  bottle_ml: 120.5,
+  wet: 1,
+  dirty: 0,
+  marks: [
+    { at_ms: 2000, kind: "bottle", side: null },
+    { at_ms: 3000, kind: "nursing", side: "left" },
+  ],
+  feed: { at_ms: 2000, kind: "bottle", side: null, ml: 120.5 },
+  diaper: { at_ms: 3000, kind: "wet" },
+  estimate: { at_ms: 9000, from_min: 120 },
+};
+const reply = async (stored: unknown) => {
+  const response = await createHandler(
+    env,
+    () => Promise.resolve(Response.json([{ ...times(100), content: stored }])),
+  )(request(keyA));
+  assert(
+    response.status === 200 &&
+      response.headers.get("Cache-Control") === "no-store",
+  );
+  return JSON.stringify(await response.json());
+};
+
+Deno.test("content goes out field by field; nothing else in the row does", async () => {
+  const whole = JSON.stringify({ ...times(100), content });
+  assert(await reply(content) === whole);
+  const extra = { note: "n", name: "x", milk: "formula", growth: 4, pump: 1 };
+  assert(
+    await reply({
+      ...content,
+      ...extra,
+      marks: content.marks.map((m) => ({ ...m, ...extra, id: phone })),
+      feed: { ...content.feed, ...extra },
+      diaper: { ...content.diaper, ...extra },
+      estimate: { ...content.estimate, ...extra },
+    }) === whole,
+  );
+  const empty = {
+    ...content,
+    marks: [],
+    feed: null,
+    diaper: null,
+    estimate: null,
+  };
+  assert(
+    await reply(empty) ===
+      JSON.stringify({ ...times(100), content: empty }),
+  );
+});
+
+Deno.test("missing or damaged content leaves exactly the four times", async () => {
+  const mark = content.marks[0];
+  for (
+    const stored of [
+      null,
+      undefined,
+      "text",
+      [],
+      {},
+      { ...content, feeds: null },
+      { ...content, wet: "1" },
+      { ...content, day_ms: 1.5 },
+      { ...content, bottle_ml: "120" },
+      { ...content, marks: null },
+      { ...content, marks: [null] },
+      { ...content, marks: [{ ...mark, kind: "pump" }] },
+      { ...content, marks: [{ ...mark, side: "up" }] },
+      { ...content, marks: Array(49).fill(mark) },
+      { ...content, feed: { ...content.feed, kind: "growth" } },
+      { ...content, feed: { ...content.feed, ml: "120" } },
+      { ...content, diaper: { at_ms: 3000 } },
+      { ...content, estimate: { at_ms: 9000 } },
+    ]
+  ) {
+    assert(await reply(stored) === JSON.stringify(times(100)));
+  }
 });
 
 Deno.test("missing, malformed and noncanonical keys never reach the database", async () => {
