@@ -139,8 +139,13 @@ targets:
       - App/InMemoryMembershipHub.swift
       - App/LiveMembershipClient.swift
       - App/PracticeLiveSync.swift
+      - App/PracticeWidgetPublication.swift
       - App/PhoneErase.swift
+      - App/PhoneCredentials.swift
+      - App/ErasePhoneButton.swift
+      - App/PushConnection.swift
       - App/PushDevices.swift
+      - App/PushWake.swift
       - App/PumpShortcuts.swift
       - App/QuickLogIntent.swift
       - App/QuickLogStore.swift

@@ -194,10 +194,10 @@ proof of enforcement.
 - Background and widget push bodies contain only an APS refresh flag. Apple
   sees the destination token and timing, not journal entries or caregiver IDs.
 - Every active device in a log gets pushes, the author's other devices included
-  (#662). Sign-out and erase delete the device row; Leave, Remove and End drop its
-  active membership. Sweep and send both recheck. Sign-out and erase finish only
-  after the server deletes the device. Local recovery from an unconfirmed account
-  deletion is the exception (above): that device can get contentless wakes until its retry.
+  (#662). Leave, Remove and End drop active membership. Sweep and send both recheck.
+  Sign-out waits for device removal. Offline erase and local recovery from an
+  unconfirmed account deletion can leave the device row behind. That device may
+  still get contentless wakes; local credentials and journal data cannot be restored.
 - `x-device-id` = random install ID. It only skips a push to the caller's own device; naming
   another member's device does nothing. The private `marks` table holds a SHA-256 of account and
   device until the next sweep, normally seconds, then clears it. The row goes with its job after
@@ -262,7 +262,8 @@ proof of enforcement.
 - [#652 choice A](https://github.com/changelog-app/changelog/issues/652#issuecomment-8012375052):
   erase even if device removal is unconfirmed. Warn and explain how to stop sharing.
   Erase ends local and legacy practice Live Activities. Relaunch leaves the erased journal absent.
-  A signed-out background wake only ends unmatched timers. [Current delivery](sync-design.md#92-planning-per-event)
+  A signed-out background wake or interrupted erase only ends unmatched timers.
+  [Current delivery](sync-design.md#92-planning-per-event)
   sends no remote starts, even for retained tokens. The migration ended legacy sessions, so queued
   starts fail validation. Check on two phones with the erased app terminated.
   The simulator cannot prove APNs delivery.

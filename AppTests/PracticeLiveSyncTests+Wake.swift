@@ -7,6 +7,53 @@
 
   /// A push, the time iOS gives, and what goes up when either runs out.
   extension PracticeLiveSyncTests {
+    @Test func interruptedEraseKeepsLiveWidgetDataFromReturning() throws {
+      let directory = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
+      defer { try? FileManager.default.removeItem(at: directory) }
+      let marker = directory.appending(path: "PhoneErase")
+      try FileManager.default.createDirectory(at: marker, withIntermediateDirectories: true)
+      let container = directory.appending(path: "widget")
+      let member = SyncPolicy.$realDataOverride.withValue(false) {
+        PushDevices.Member(user: UUID(), log: UUID(), join: UUID())
+      }
+      let events = [CareEvent(kind: .diaper(.wet))]
+      let times = WidgetSnapshot(summary: Core.Summary(events: events), generatedAt: .now)
+      try PhoneErase.recordDirectory.withValue(marker) {
+        #expect(
+          try !PracticeWidgetPublication.publish(
+            events, member: member, pending: false, in: container,
+            reload: { Issue.record("Reloaded after interrupted erase") }))
+        #expect(try !PracticeWidgetPublication.publishKnown(times, member: member, in: container))
+        #expect(try LocalErase.isAbsent(container))
+      }
+      #expect(
+        try PracticeWidgetPublication.publish(
+          events, member: member, pending: false, in: container, reload: {}))
+      #expect(try PracticeWidgetPublication.publishKnown(times, member: member, in: container))
+    }
+
+    @Test func eraseWarningUsesOnlyCurrentMembershipRole() throws {
+      let directory = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
+      defer { try? FileManager.default.removeItem(at: directory) }
+      let user = UUID()
+      let flow = makeFlow(PracticeLiveSync { _, _ in nil }, directory: directory, user: user)
+      flow.page = .home
+      #expect(flow.ownerBeforeErase == nil)
+      flow.page = .owner
+      #expect(flow.ownerBeforeErase == true)
+      flow.page = .joined(conflicts: nil)
+      #expect(flow.ownerBeforeErase == false)
+      flow.page = .home
+      try flow.scope().file.write(
+        CaregiverMembershipRecord(logID: UUID(), joinID: UUID(), completed: true, wasOwner: true))
+      #expect(flow.ownerBeforeErase == true)
+      flow.sharingEnded = true
+      #expect(flow.ownerBeforeErase == nil)
+      flow.sharingEnded = false
+      flow.recordedUser = UUID()
+      #expect(flow.ownerBeforeErase == nil)
+    }
+
     @Test func wakeUploadsWhatWasSavedOfflineAndTimersOnlyOnceStopped() async throws {
       try await withSharedPhone { member, directory, server in
         server.pageFailure = .offline

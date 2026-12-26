@@ -23,7 +23,7 @@ private final class TimerCards: Sendable {
   func setEnabled(_ enabled: Bool) { state.withLock { $0.enabled = enabled } }
   func setAuthorized(_ authorized: Bool) { state.withLock { $0.authorized = authorized } }
 
-  func system(in directory: URL, eraseBlocked: Bool = false) -> FeedTimerSystem {
+  func system(in directory: URL, eraseBlocked: Bool? = nil) -> FeedTimerSystem {
     FeedTimerSystem(
       visibility: TimerVisibilityFile(journal: directory),
       kindDirectoryOverride: directory.appending(path: "TimerKinds"),
@@ -34,7 +34,7 @@ private final class TimerCards: Sendable {
           return $0.authorized
         }
       },
-      eraseBlocked: { eraseBlocked },
+      eraseBlocked: { eraseBlocked ?? PhoneErase.blocked },
       active: {
         let cards = self.state.withLock { $0.cards }
         return cards.map { id, card in
@@ -146,7 +146,9 @@ struct FeedTimerActionTests {
     let journal = Journal(url: url)
     let feed = CareEvent(kind: .nursingStart(side: .left))
     let stop = CareEvent(kind: .nursingStop(startID: feed.id))
+    let pump = CareEvent(kind: .pumpStart)
     try await journal.append(feed)
+    try await journal.append(pump)
     let devices = PushDevices(
       load: { nil }, save: { _ in }, connect: { _ in throw AccountRequestError.unavailable })
     let erase = PhoneErase(
@@ -158,18 +160,21 @@ struct FeedTimerActionTests {
     let publisher = SnapshotPublisher(
       write: { _ in Issue.record("Published a widget during interrupted erase") },
       reload: { Issue.record("Reloaded widgets during interrupted erase") })
-    try await PhoneErase.recordDirectory.withValue(marker) {
-      try await FeedTimers.$system.withValue(cards.system(in: directory)) {
-        FeedTimers.reconcile([feed])
-        await FeedTimers.drain()
-        #expect(cards.sessions == [feed.id])
+    try await FeedTimers.$system.withValue(cards.system(in: directory)) {
+      FeedTimers.reconcile([feed, pump])
+      await FeedTimers.drain()
+      #expect(cards.sessions == [feed.id, pump.id])
+      try await PhoneErase.recordDirectory.withValue(marker) {
         try await journal.append(stop)
+        let fresh = CareEvent(kind: .nursingStart(side: .right))
+        try await journal.append(fresh)
         let events = try await journal.load()
         publisher.publish(events)
-        publisher.publishTimers(events)
+        publisher.publishTimers(events, localWrite: fresh)
         await publisher.finishPublication()
-        #expect(events.map(\.id) == [feed.id, stop.id])
-        #expect(cards.sessions.isEmpty)
+        #expect(events.map(\.id) == [feed.id, pump.id, stop.id, fresh.id])
+        #expect(cards.sessions == [pump.id])
+        #expect(cards.requests == 2)
       }
     }
   }
@@ -181,12 +186,23 @@ struct FeedTimerActionTests {
     let pump = CareEvent(kind: .pumpStart)
     try await journal.append(feed)
     let cards = TimerCards()
-    await FeedTimers.$system.withValue(cards.system(in: directory)) {
+    try await FeedTimers.$system.withValue(cards.system(in: directory)) {
       FeedTimers.reconcile([feed, pump])
       await FeedTimers.drain()
       #expect(cards.sessions == [feed.id, pump.id])
-      await FeedTimers.endUnmatched(in: journal)
+      await PushWake.restoreTimerObservers(state: .signedIn, journal: journal)
+      #expect(await PushWake.fetch(state: .signedIn, journal: journal) { .newData } == .newData)
+      #expect(cards.sessions == [feed.id, pump.id])
+      let fetched = await PushWake.fetch(state: .signedOut, journal: journal) {
+        Issue.record("Signed-out wake tried to sync")
+        return .failed
+      }
+      #expect(fetched == .noData)
       #expect(cards.sessions == [feed.id])
+      try LocalErase.remove(url)
+      await PushWake.restoreTimerObservers(state: .signedOut, journal: journal)
+      #expect(cards.sessions.isEmpty)
+      #expect(try LocalErase.isAbsent(url))
     }
   }
 }

@@ -36,17 +36,33 @@ final class EraseAuthStorage: AuthLocalStorage {
 
 @MainActor @Observable
 final class SyncClient {
-  static let current = SyncClient()
-  static var shared: SupabaseClient? { current.client }
-  private var storage = EraseAuthStorage()
+  private static let live = SyncClient()
+  static let override = TaskLocal<SyncClient?>(wrappedValue: nil)
+  static var current: SyncClient { override.get() ?? live }
+  static var shared: SupabaseClient? { current.recoveringErase ? nil : current.client }
+  private let config: SyncConfig
+  private let baseStorage: any AuthLocalStorage
+  private let network: URLSession
+  private var storage: EraseAuthStorage
   private var fenced = false
+  private var recoveringErase: Bool
   private(set) var generation = 0
   @ObservationIgnored weak var account: SessionAccountService?
   @ObservationIgnored private lazy var client = makeClient()
+  @ObservationIgnored private lazy var recoveryAuth = makeRecoveryAuth()
 
-  private init() {
-    if PhoneErase.blocked { fence() }
+  init(
+    config: SyncConfig = .current, storage: any AuthLocalStorage = KeychainLocalStorage(),
+    network: URLSession = .shared
+  ) {
+    self.config = config
+    baseStorage = storage
+    self.network = network
+    self.storage = EraseAuthStorage(storage)
+    recoveringErase = PhoneErase.blocked
   }
+
+  var eraseAuth: AuthClient? { recoveringErase ? recoveryAuth : client?.auth }
 
   func fence() {
     storage.fence()
@@ -55,19 +71,35 @@ final class SyncClient {
 
   // Give a new sign-in its own storage handle. SDK refreshes outlive their awaiting task.
   func prepareSignIn() {
-    guard fenced else { return }
+    guard fenced || recoveringErase else { return }
     storage.retire()
-    storage = EraseAuthStorage()
+    storage = EraseAuthStorage(baseStorage)
     fenced = false
+    recoveringErase = false
+    recoveryAuth = nil
     client = makeClient()
     generation += 1
     if let client { account?.observeSession(changes: client.auth.authStateChanges) }
   }
 
   private func makeClient() -> SupabaseClient? {
-    guard case .configured(let url, let key) = SyncConfig.current else { return nil }
+    guard case .configured(let url, let key) = config else { return nil }
     return SupabaseClient(
       supabaseURL: url, supabaseKey: key,
-      options: .init(auth: .init(storage: storage, autoRefreshToken: !fenced)))
+      options: .init(
+        auth: .init(storage: storage, autoRefreshToken: !fenced), global: .init(session: network)))
+  }
+
+  private func makeRecoveryAuth() -> AuthClient? {
+    guard case .configured(let url, let key) = config,
+      let project = url.host(percentEncoded: false)?.split(separator: ".").first
+    else { return nil }
+    // SupabaseClient subscribes on init and can refresh even with auto-refresh off.
+    return AuthClient(
+      configuration: .init(
+        url: url.appending(path: "auth/v1"),
+        headers: ["apikey": key, "Authorization": ["Bearer", key].joined(separator: " ")],
+        storageKey: "sb-\(project)-auth-token", localStorage: storage,
+        fetch: { [network] in try await network.data(for: $0) }, autoRefreshToken: false))
   }
 }

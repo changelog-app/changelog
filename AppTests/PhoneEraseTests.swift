@@ -14,6 +14,7 @@ struct PhoneEraseTests {
     var marker: URL { root.appending(path: "PhoneErase") }
     var flag: URL { root.appending(path: "paused") }
     var journal: URL { root.appending(path: "journal") }
+    var sidecar: URL { root.appending(path: "sidecar") }
     let member = PushDevices.Member(user: UUID(), log: UUID(), join: UUID())
     let device = UUID()
     var session: DeletionSession?
@@ -23,12 +24,16 @@ struct PhoneEraseTests {
     var stalled: CheckedContinuation<Void, Never>?
     var stallLogout = false
     var failClear = false
+    var interruptBeforeLogout = false
+    var clearSessionOnLogout = false
     var retainJournal = false
+    var interruptFinish = false
 
     init() throws {
       session = .init(id: member.user, appleSubjects: [], canInvoke: true)
       try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
       try Data().write(to: journal)
+      try Data().write(to: sidecar)
     }
 
     func phone() -> PhoneErase {
@@ -55,7 +60,9 @@ struct PhoneEraseTests {
         requests: EraseRequests(limit: .milliseconds(50)),
         fenceSession: { self.steps.append("fence") },
         logout: {
+          if self.interruptBeforeLogout { throw CancellationError() }
           self.steps.append("logout")
+          if self.clearSessionOnLogout { self.session = nil }
           if self.stallLogout { await withCheckedContinuation { self.stalled = $0 } }
           throw URLError(.notConnectedToInternet)
         },
@@ -64,6 +71,13 @@ struct PhoneEraseTests {
           self.steps.append("clear")
           self.session = nil
           self.registered = false
+        },
+        remove: { location in
+          if self.interruptFinish, location == self.marker {
+            try LocalErase.remove(location.appending(path: "pending.json"))
+            throw AccountRequestError.unavailable
+          }
+          try LocalErase.remove(location)
         })
     }
 
@@ -78,8 +92,9 @@ struct PhoneEraseTests {
           #expect(erase)
           #expect(try !LocalErase.isAbsent(self.marker))
           self.steps.append("stores")
+          try LocalErase.remove(self.sidecar)
           if !self.retainJournal { try LocalErase.remove(self.journal) }
-        }, storeURLs: [journal],
+        }, storeURLs: [journal, sidecar],
         stopSync: {
           #expect((try? LocalErase.isAbsent(self.flag)) == false)
           self.steps.append("stop")
@@ -124,48 +139,82 @@ struct PhoneEraseTests {
   }
 
   enum Interruption: CaseIterable {
-    case beforeRequest, afterRemoval, retainedStore, storesCleared, flagCleared, corrupt
+    case flagOnly, beforeRequest, afterRemoval, afterFence, afterLogout, retainedStore
+    case credentialsCleared, storesCleared
+    case flagCleared, recordFileCleared, corrupt
 
-    var journalRetained: Bool { self != .storesCleared && self != .flagCleared }
+    var journalRetained: Bool {
+      ![.storesCleared, .flagCleared, .recordFileCleared].contains(self)
+    }
+    var retriesRemoval: Bool { [.flagOnly, .beforeRequest, .retainedStore].contains(self) }
+    var outcome: PhoneRemoval {
+      [.corrupt, .retainedStore, .recordFileCleared].contains(self) ? .unconfirmed : .removed
+    }
   }
 
-  @Test(arguments: Interruption.allCases)
-  func relaunchRequiresConfirmationAndRetainsRemovalOutcome(_ point: Interruption) async throws {
-    let fixture = try Fixture()
-    defer { try? FileManager.default.removeItem(at: fixture.root) }
+  private func interrupt(_ fixture: Fixture, at point: Interruption) async throws {
     switch point {
+    case .flagOnly:
+      try Data().write(to: fixture.flag)
     case .beforeRequest, .corrupt:
       try fixture.phone().begin()
       if point == .corrupt {
         try Data([0]).write(to: fixture.marker.appending(path: "pending.json"))
       }
     case .afterRemoval:
+      let interrupted = fixture.phone()
+      try interrupted.begin()
+      #expect(try await interrupted.resolveRegistration() == .removed)
+      #expect(fixture.steps == ["remove"])
+    case .afterFence, .afterLogout:
       fixture.failClear = true
+      fixture.interruptBeforeLogout = point == .afterFence
+      fixture.clearSessionOnLogout = point == .afterLogout
       await #expect(throws: AccountRequestError.self) { try await fixture.account().erasePhone() }
+      #expect(fixture.steps.contains("fence"))
+      #expect(fixture.steps.contains("logout") == (point == .afterLogout))
+      #expect((fixture.session == nil) == (point == .afterLogout))
       fixture.failClear = false
+      fixture.interruptBeforeLogout = false
     case .retainedStore:
       fixture.server = .offline
       fixture.retainJournal = true
       await #expect(throws: JournalError.self) { try await fixture.account().erasePhone() }
       fixture.retainJournal = false
-    case .storesCleared, .flagCleared:
+      #expect(try LocalErase.isAbsent(fixture.sidecar))
+    case .credentialsCleared, .storesCleared, .flagCleared:
       let interrupted = fixture.phone()
       try interrupted.begin()
       #expect(try await interrupted.eraseCredentials() == .removed)
-      try LocalErase.remove(fixture.journal)
+      if !point.journalRetained {
+        try LocalErase.remove(fixture.journal)
+        try LocalErase.remove(fixture.sidecar)
+      }
       if point == .flagCleared { try LocalErase.remove(fixture.flag) }
+    case .recordFileCleared:
+      fixture.interruptFinish = true
+      await #expect(throws: AccountRequestError.self) { try await fixture.account().erasePhone() }
+      fixture.interruptFinish = false
     }
-    fixture.registered = false
+  }
+
+  @Test(arguments: Interruption.allCases)
+  func relaunchRequiresConfirmationAndRetainsRemovalOutcome(_ point: Interruption) async throws {
+    let fixture = try Fixture()
+    defer { try? FileManager.default.removeItem(at: fixture.root) }
+    try await interrupt(fixture, at: point)
+    if point != .flagOnly { fixture.registered = false }
     fixture.steps.removeAll()
     let relaunched = fixture.account()
     #expect(try LocalErase.isAbsent(fixture.journal) != point.journalRetained)
     #expect(throws: AccountRequestError.self) { try fixture.phone().checkSignIn() }
+    await #expect(throws: AccountRequestError.self) { try await relaunched.signIn() }
+    await #expect(throws: AccountRequestError.self) { try await relaunched.signOut() }
     #expect(fixture.steps.isEmpty)
     let result = try await relaunched.erasePhone()
-    #expect(result == (point == .corrupt || point == .retainedStore ? .unconfirmed : .removed))
-    #expect(
-      fixture.steps.contains("remove") == (point == .beforeRequest || point == .retainedStore))
-    try LocalErase.verifyAbsent([fixture.journal, fixture.flag, fixture.marker])
+    #expect(result == point.outcome)
+    #expect(fixture.steps.contains("remove") == point.retriesRemoval)
+    try LocalErase.verifyAbsent([fixture.journal, fixture.sidecar, fixture.flag, fixture.marker])
   }
 
   @Test(arguments: [false, true])

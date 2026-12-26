@@ -26,19 +26,20 @@
       "issue": 652,
       "title": "offline erase on two iPhones",
       "after": "1e5d7864489863da34fd4759a98416ccd3badd26",
-      "setup": "Use two test iPhones (A and B) in a disposable shared log, with the owner on B. Use synthetic entries only. This test deletes the journal on A.",
+      "setup": "Use two test iPhones (A and B) with different Apple Accounts. The owner is on B. Use a disposable shared log for practice; TestFlight uses real sync. Use made-up entries only: erase deletes every entry on A.",
       "steps": [
-        "Install build {build} on both iPhones. Save a test entry on B and confirm it syncs to A.",
-        "Disconnect A from all networks. On A, open Settings, then Data, and confirm Erase this iPhone. Check that the result says removal could not be confirmed and tells you what the owner can do.",
-        "Check that A's Timeline is empty. Force-quit Changelog on A, reconnect it, and lock it without reopening the app.",
-        "Start a feed timer on B. Check that no timer appears on A's Lock Screen or Dynamic Island. Stop the feed on B, then reopen Changelog on A."
+        "Install build {build} on both iPhones. Add a Changelog widget to A. Log a practice diaper on B and check that A receives it.",
+        "Start a feed timer on A and verify that the Lock Screen shows it. Turn on Airplane Mode on A and make sure Wi-Fi is off.",
+        "On A, open Settings, then Data, and confirm Erase this iPhone. Check for the warning, an empty Timeline, a cleared widget and no timer on the Lock Screen.",
+        "Force-quit Changelog on A, turn off Airplane Mode and lock A without reopening the app.",
+        "On B, log a practice diaper, then start and stop a practice feed. Check A's Lock Screen and widget before reopening the app. Then check A's Timeline."
       ],
-      "expected": "A stays signed out with an empty Timeline and receives no remote timer. B keeps the original entry and the finished feed.",
+      "expected": "A stays signed out. No timer, entry or widget data returns on A. B keeps its entries.",
       "evidence": {
         "images": 2,
         "note": "The erase warning and A's Lock Screen while the timer runs on B"
       },
-      "complete": true
+      "complete": false
     }
   ]
 }

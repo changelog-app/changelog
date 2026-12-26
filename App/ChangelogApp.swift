@@ -188,6 +188,9 @@ struct PebbleRoot: View {
         }
       }
     }
+    .task(id: scenePhase) {
+      if scenePhase == .active { await runtime.restoreTimerObservers() }
+    }
     .task(id: scenePhase == .active ? runtime.member : nil) {
       guard let caregiverFlow, let member = runtime.member else {
         await live.stop()
@@ -197,9 +200,7 @@ struct PebbleRoot: View {
         live.leaveScreen()
         return
       }
-      if !member.practice {
-        await store.restoreRealTimers(author: member.join)
-      }
+      if !member.practice { await store.restoreRealTimers(author: member.join) }
       await live.start(flow: caregiverFlow, member: member)
     }
     .onChange(of: caregiverFlow?.liveMembership) { old, new in
