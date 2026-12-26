@@ -13,12 +13,13 @@
     let live: SyncSession
     let join = UUID()
     let scope: SyncScope
+    private let clock: Date
 
     init(
       at url: URL, store: RealStore, logID: UUID, clock: Date = noon,
       before: (Journal) async throws -> Void = { _ in }
     ) async throws {
-      self.url = url
+      (self.url, self.clock) = (url, clock)
       journal = Journal(url: url, now: { clock })
       scope = SyncScope(accountID: UUID(), logID: logID, practice: false)
       live = try .live(journal: journal, transport: store, scope: scope, caregiverID: join)
@@ -27,6 +28,15 @@
       try await journal.finishJoin(
         logID: logID, joinID: join, choice: .add, summary: summary,
         lines: store.rows.map(\.line), scope: scope)
+    }
+
+    /// The app after a restart: only what is on disk.
+    func restarted(_ store: RealStore) throws -> (journal: Journal, live: SyncSession) {
+      let journal = Journal(url: url, now: { [clock] in clock })
+      return try (
+        journal,
+        .live(journal: journal, transport: store, scope: scope, caregiverID: join)
+      )
     }
 
     func receipt() async throws -> JoinReceipt {
