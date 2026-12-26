@@ -328,7 +328,7 @@ extension PracticeLiveSync {
       sharingHistory.known = true
       return events
     } catch {
-      if current(session) { sharingHistory.recordLocalFailure(lastRead) }
+      if current(session), !Task.isCancelled { sharingHistory.recordLocalFailure(lastRead) }
       return nil
     }
   }

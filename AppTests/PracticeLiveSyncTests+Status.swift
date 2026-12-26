@@ -227,6 +227,22 @@
         })
     }
 
+    /// Each scene change starts over and cancels the start before it.
+    @Test func startingOverSaysNothing() async throws {
+      try await withOpenPhone(
+        { _ in },
+        { screen, _ in
+          let member = try #require(screen.flow.liveMembership)
+          for _ in 0..<20 {
+            let start = Task { await screen.live.start(flow: screen.flow, member: member) }
+            await Task.yield()
+            start.cancel()
+            await start.value
+            #expect(screen.says.isEmpty && screen.error == nil)
+          }
+        })
+    }
+
     @Test func closedAppNeverLooks() async throws {
       try await withOpenPhone(
         { $0.listenFailure = .unavailable },
