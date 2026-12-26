@@ -24,10 +24,48 @@ extension XCTestCase {
     ]
   }
 
-  func lockWidgetArguments(mode: String, composition: String = "rows") -> [String] {
+  func lockWidgetArguments(mode: String, composition: String = "probe") -> [String] {
     [
       "-syntheticJournal", "-syntheticWidget", "idle", "-qaWidgetAppearance", mode,
       "-qaNow", "2025-12-14T16:15", "-qaLockWidgets", "YES", "-qaLockComposition", composition,
+    ]
+  }
+
+  func lockLabels(_ composition: String) -> [(String, String)] {
+    let idle = LockEstimateFixture.ahead.spokenLabel
+    if composition == "placed" { return [("placed-estimate", idle)] }
+    if composition == "probe" { return LockEstimateFixture.rowsLabels }
+    let prefix = "Next feed estimate. "
+    if composition == "rows" {
+      let states: [LockEstimateFixture] = [
+        .ahead, .old, .running, .firstUse, .practice, .unavailable,
+      ]
+      return [
+        ("rows-paired", idle),
+        ("short", prefix + "Last feed 12 minutes ago. No estimate."),
+        ("practice-only", prefix + "Practice."),
+      ] + states.map { ($0.rawValue, $0.spokenLabel) }
+        + [140, 172].flatMap { width in
+          [
+            ("stress-12-\(width)", LockEstimateFixture.old.spokenLabel),
+            (
+              "stress-24-\(width)",
+              prefix + "Last feed 2 hours 5 minutes ago. Estimated feed at 17:10."
+            ),
+          ]
+        }
+    }
+    return [
+      ("gallery-estimate", idle),
+      ("gallery-detail", idle),
+      ("ahead", prefix + "Last feed 1 hour 48 minutes ago. Estimated feed at 12:58 PM."),
+      ("past", prefix + "Last feed 3 hours 15 minutes ago. Estimated feed at 5:10 PM."),
+      ("running", LockEstimateFixture.running.spokenLabel),
+      ("none", LockEstimateFixture.none.spokenLabel),
+      ("first-use", LockEstimateFixture.firstUse.spokenLabel),
+      ("old", LockEstimateFixture.old.spokenLabel),
+      ("practice", LockEstimateFixture.practice.spokenLabel),
+      ("unavailable", LockEstimateFixture.unavailable.spokenLabel),
     ]
   }
 

@@ -150,7 +150,7 @@ extension QuickLogScreenshotTests {
       palette,
       arguments: [
         "-qaJournal", UUID().uuidString, "-nextFeedIntervalMinutes", "0", "-AppleLocale", "en_US",
-        "-qaCustomizeSuite", UUID().uuidString, "-nightPalette", "on",
+        "-qaCustomizeSuite", UUID().uuidString, "-nightPalette", "on", "-qaCaptureCustomTime",
       ])
     let gear = app.buttons["settings"]
     XCTAssertTrue(gear.waitForExistence(timeout: 10))
@@ -183,6 +183,14 @@ extension QuickLogScreenshotTests {
     try captureAutomatic(palette, state: "learned", time: "5:11 PM")
     try captureEstimateDetails(palette)
     try captureEraseWarning(palette)
+    let ounces = try launchOnFreshSimulator(
+      palette,
+      arguments: [
+        "-qaJournal", UUID().uuidString, "-qaCustomizeSuite", UUID().uuidString,
+        "-AppleLocale", "en_US", "-bottleVolumeUnit", "fluidOunces",
+      ])
+    tapWhenEnabled(ounces.buttons["settings"])
+    add(try captureBottleShortcuts(ounces, palette, unit: "fl oz", stem: "floz"))
   }
 
   @MainActor
@@ -255,15 +263,29 @@ extension QuickLogScreenshotTests {
     let mode = palette.rawValue
     let overview = try capture(
       app, scroll: settings, named: "settings-customize-\(mode)", palette: palette)
+    let amounts = try captureBottleShortcuts(app, palette, unit: "mL", stem: "ml")
     tapWhenEnabled(shortcuts)
     let page = app.navigationBars["Time shortcuts"]
-    XCTAssertTrue(page.waitForExistence(timeout: Self.busyTimeout))
+    let custom = try captureCustomTime(app, palette)
+    XCTAssertTrue(page.wait(for: \.isHittable, toEqual: true, timeout: Self.busyTimeout))
     XCTAssertTrue(app.switches["timeRingEnabled"].exists)
     let detail = try capture(
       app, scroll: app.scrollViews.firstMatch, named: "settings-time-shortcuts-\(mode)",
       palette: palette)
     tapWhenEnabled(page.buttons.firstMatch)
-    return [overview, detail]
+    return [overview, amounts, detail, custom]
+  }
+
+  @MainActor
+  private func captureCustomTime(_ app: XCUIApplication, _ palette: Palette) throws -> XCTAttachment {
+    let navigation = app.navigationBars["Custom time shortcut"]
+    XCTAssertTrue(navigation.waitForExistence(timeout: Self.busyTimeout))
+    let sheet = app.scrollViews.containing(.textField, identifier: "Minutes").firstMatch
+    XCTAssertEqual(sheet.textFields["Minutes"].value as? String, "5")
+    let custom = try capture(
+      app, scroll: sheet, named: "settings-custom-time-\(palette.rawValue)", palette: palette)
+    tapWhenEnabled(navigation.buttons["Cancel"])
+    return custom
   }
 
   @MainActor

@@ -60,16 +60,23 @@ struct FeedTimerFace {
   }
 
   var compactTrailing: some View {
+    ViewThatFits {
+      compactTime
+      compactTime.dynamicTypeSize(...DynamicTypeSize.large)
+    }
+    .frame(maxWidth: 58)
+    .accessibilityLabel(Text(kind?.label ?? "Elapsed time"))
+    .accessibilityValue(elapsed.text(spoken: true))
+    .privacySensitive()
+  }
+
+  private var compactTime: some View {
     elapsed.text()
       .font(.system(.footnote, design: .rounded, weight: .bold))
       .foregroundStyle(PebblePalette.dark.timer)
       .monospacedDigit()
       .lineLimit(1)
       .minimumScaleFactor(0.55)
-      .frame(maxWidth: 58)
-      .accessibilityLabel(Text(kind?.label ?? "Elapsed time"))
-      .accessibilityValue(elapsed.text(spoken: true))
-      .privacySensitive()
   }
 
   @ViewBuilder var minimal: some View {
@@ -85,11 +92,12 @@ struct FeedTimerFace {
   fileprivate func glyph(
     _ kind: FeedTimerKind, palette: PebblePalette, size: CGFloat
   ) -> some View {
-    Image(kind.glyph)
+    Image(kind.glyph, bundle: CareGlyph.assetBundle)
       .renderingMode(.template)
       .resizable()
       .scaledToFit()
       .frame(width: size, height: size)
+      .widgetLayoutMark(.obstacle)
       .foregroundStyle(palette.chipGlyph)
       .privacySensitive()
   }
@@ -183,7 +191,9 @@ private struct FeedTimerCard: View {
 
   private var switchLabel: some View {
     HStack(spacing: 6) {
-      if face.switched { Image(systemName: "checkmark").accessibilityHidden(true) }
+      if face.switched {
+        Image(systemName: "checkmark").widgetLayoutMark(.obstacle).accessibilityHidden(true)
+      }
       Text(face.switched ? "Switched" : "Switch side")
     }
     .foregroundStyle(palette.chipGlyph)
@@ -197,6 +207,7 @@ private struct FeedTimerCard: View {
     Button(intent: StopFeedTimerIntent(sessionID: face.sessionID)) {
       HStack(spacing: large ? 6 : 10) {
         RoundedRectangle(cornerRadius: 3).frame(width: 12, height: 12)
+          .widgetLayoutMark(.obstacle)
         Text("Stop")
       }
       .foregroundStyle(palette.stopLabel)

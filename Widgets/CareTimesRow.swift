@@ -15,14 +15,18 @@ struct CareTimesRow<Glyph: View, Value: View>: View {
 
   var body: some View {
     HStack(alignment: alignment, spacing: 0) {
-      half(value(.feed).padding(.leading, slot.inset).padding(.trailing, slot.trailing))
-      half(value(.diaper).padding(.leading, slot.inset).padding(.trailing, slot.trailing))
+      half(
+        value(.feed).widgetLayoutMark(.text, "feed time")
+          .padding(.leading, slot.inset).padding(.trailing, slot.trailing))
+      half(
+        value(.diaper).widgetLayoutMark(.text, "diaper time")
+          .padding(.leading, slot.inset).padding(.trailing, slot.trailing))
     }
     .frame(minHeight: minHeight)
     .overlay {
       HStack(spacing: 0) {
-        half(glyph(.feed).frame(width: slot.glyph))
-        half(glyph(.diaper).frame(width: slot.glyph))
+        half(glyph(.feed).frame(width: slot.glyph).widgetLayoutMark(.obstacle, "feed glyph"))
+        half(glyph(.diaper).frame(width: slot.glyph).widgetLayoutMark(.obstacle, "diaper glyph"))
       }
       .accessibilityHidden(true)
     }
@@ -44,8 +48,8 @@ struct CareTimesSlot {
     let chips = Pebble.Widget.headChip
     let gap = Pebble.Widget.chipGap
     switch family {
-    case .accessoryRectangular: (glyph, inset, trailing) = (16, 19, 3)
-    case .systemSmall: (glyph, inset, trailing) = (chips.small, chips.small + 3, 3)
+    case .accessoryRectangular: (glyph, inset, trailing) = (16, 20, 2)
+    case .systemSmall: (glyph, inset, trailing) = (chips.small, chips.small + 4, 2)
     case .systemLarge: (glyph, inset, trailing) = (chips.large, chips.large + gap, 8)
     default: (glyph, inset, trailing) = (chips.medium, chips.medium + gap, 8)
     }
@@ -155,6 +159,7 @@ struct CareTimeValue: View {
   var suffixColor = Color.secondary
   @Environment(\.dynamicTypeSize) private var typeSize
   @Environment(\.legibilityWeight) private var legibilityWeight
+  @Environment(\.locale) private var locale
 
   var body: some View {
     if let date, date <= now {
@@ -168,7 +173,7 @@ struct CareTimeValue: View {
             boldText: legibilityWeight == .bold))
       }
     } else if let date {
-      status(Text(date, format: .dateTime.hour().minute()))
+      status(Text(date, format: .dateTime.locale(locale).hour().minute()))
     } else {
       status(Text("Not logged"))
     }

@@ -17,6 +17,7 @@ struct QuickLogFace: View {
   @Environment(\.showsWidgetContainerBackground) private var showsBackground
   @Environment(\.colorSchemeContrast) private var contrast
   @Environment(\.redactionReasons) private var redaction
+  @Environment(\.locale) private var locale
 
   private var small: Bool { family == .systemSmall }
   private var opensApp: Bool { content.quickLogOverride != nil }
@@ -31,12 +32,27 @@ struct QuickLogFace: View {
     let rows = Self.layout(
       preferences, slots: slots, small: small, nursing: nursing != nil, pumping: pumping != nil,
       hidden: hidden)
+    GeometryReader { geometry in
+      let mediumHeight = max(
+        0,
+        min(
+          Style.mediumHeight,
+          (geometry.size.height - Style.statusHeight) / CGFloat(max(1, rows.count)) - gap))
+      keys(rows, width: geometry.size.width, mediumHeight: mediumHeight)
+    }
+  }
+
+  private func keys(
+    _ rows: [[QuickLogWidgetLayout.Tile]], width: CGFloat, mediumHeight: CGFloat
+  ) -> some View {
     VStack(alignment: .leading, spacing: 0) {
       if small {
         if opensApp {
           HStack(spacing: gap) {
             if content.practice { practice }
-            if content.unavailable { Text("Unavailable").font(.caption) }
+            if content.unavailable {
+              Text("Unavailable").font(.caption).widgetLayoutMark(.text, "unavailable")
+            }
           }
           .padding(.bottom, Pebble.Widget.tight)
         }
@@ -44,10 +60,14 @@ struct QuickLogFace: View {
         header.invalidatableContent()
       }
       ForEach(Array(rows.enumerated()), id: \.offset) { index, row in
+        let tileWidth = floor(max(0, width - gap * CGFloat(row.count - 1)) / CGFloat(row.count))
         if !small { Spacer(minLength: gap) }
         HStack(spacing: gap) {
-          ForEach(row, id: \.self, content: tile)
+          ForEach(row, id: \.self) { key in
+            tile(key).frame(width: small ? nil : tileWidth)
+          }
         }
+        .frame(height: small ? nil : mediumHeight)
         .padding(.top, small && index > 0 ? gap : 0)
       }
     }
@@ -58,12 +78,14 @@ struct QuickLogFace: View {
     .foregroundStyle(palette.textPrimary)
     .dynamicTypeSize(...Pebble.Widget.dynamicTypeCap)
     .lineLimit(1)
-    .minimumScaleFactor(0.65)
+    .minimumScaleFactor(0.55)
   }
 
   private var practice: some View {
     Text(content.modeLabel).font(.caption.weight(.semibold))
+      .widgetLayoutMark(.text, "mode")
       .padding(.horizontal, 6).frame(height: 18)
+      .widgetLayoutMark(.container)
       .background(mode == .accented ? Color.primary.opacity(0.16) : palette.chipFill, in: Capsule())
   }
 
@@ -83,12 +105,14 @@ struct QuickLogFace: View {
           timesOnly: timesOnly, axisOnly: empty, summary: summary(marks), quickLog: true
         )
         .frame(minWidth: width / 2, maxWidth: width)
+        .widgetLayoutMark(.region, "day line")
       }
       Spacer(minLength: 0)
       if !hidden {
         Group {
           if content.unavailable {
             Text("Unavailable")
+              .widgetLayoutMark(.text, "unavailable")
           } else if nursing != nil || pumping != nil {
             HStack(spacing: gap) {
               if let nursing { timer(nursing, glyph: CareGlyph.nursing(side), name: "Nursing") }
@@ -97,12 +121,15 @@ struct QuickLogFace: View {
           } else if let last {
             HStack(spacing: 4) {
               Text("Last feed").foregroundStyle(palette.textSecondary)
+                .widgetLayoutMark(.text, "last feed label")
               Text(MinuteText.ago(last, now: now)).bold()
+                .widgetLayoutMark(.text, "last feed time")
             }
             .accessibilityElement(children: .ignore)
             .accessibilityLabel("Last feed, \(MinuteText.spoken(last, now: now))")
           } else {
             Text(empty ? "No entries yet." : "Last feed not logged")
+              .widgetLayoutMark(.text, empty ? "empty" : "missing feed")
           }
         }
         .font(.footnote.weight(.medium))
@@ -111,12 +138,16 @@ struct QuickLogFace: View {
       }
     }
     .frame(height: Style.statusHeight)
+    .layoutPriority(1)
   }
 
   private func timer(_ start: Date, glyph: String, name: String) -> some View {
     HStack(spacing: 4) {
       CareGlyph(name: glyph, size: 14).foregroundStyle(palette.runBar)
+        .widgetLayoutMark(.obstacle, "\(name) timer glyph")
       Text(MinuteText.elapsed(start, now: now)).bold().foregroundStyle(palette.timer)
+        .minimumScaleFactor(0.45)
+        .widgetLayoutMark(.text, "\(name) timer")
     }
     .widgetAccentable()
     .accessibilityElement(children: .ignore)
@@ -231,31 +262,48 @@ extension QuickLogFace {
     let stop = start != nil
     let image = CareGlyph(name: glyph, size: small && !stop ? Style.smallGlyph : Style.mediumGlyph)
       .foregroundStyle(stop ? palette.stopLabel : palette.logButtonGlyph)
+      .widgetLayoutMark(.obstacle, "\(title) key glyph")
     return Group {
       if small {
         VStack(spacing: stop ? 0 : Pebble.Widget.tight) {
           image
           if let start {
-            Text("Stop")
-            Text(MinuteText.elapsed(start, now: now))
+            Text("Stop").widgetLayoutMark(.text, "\(title) key label")
+            ViewThatFits(in: .horizontal) {
+              Text(MinuteText.elapsed(start, now: now))
+              Text(DayLineWindow.hero(since: start, now: now, running: true))
+                .minimumScaleFactor(0.5)
+            }
+            .widgetLayoutMark(.text, "\(title) key timer")
           } else {
-            Text(title)
+            Text(title).widgetLayoutMark(.text, "\(title) key label")
           }
         }
         .font(.caption.weight(.semibold))
         .frame(idealHeight: Style.smallTile, maxHeight: .infinity)
       } else {
-        HStack(spacing: gap) {
+        HStack(spacing: stop ? Pebble.Widget.tight : gap) {
           image
-          Text(title)
+          Group {
+            if stop {
+              ViewThatFits(in: .horizontal) {
+                Text(title).fixedSize(horizontal: true, vertical: false)
+                Text("Stop").minimumScaleFactor(0.45)
+              }
+            } else {
+              Text(title).minimumScaleFactor(0.45)
+            }
+          }
+          .widgetLayoutMark(.text, "\(title) key label")
         }
         .font(.subheadline.weight(.semibold))
-        .frame(height: Style.mediumHeight)
+        .frame(maxHeight: .infinity)
       }
     }
     .padding(.horizontal, Pebble.Widget.tight)
     .frame(maxWidth: .infinity)
     .foregroundStyle(stop ? palette.stopLabel : palette.logButtonLabel)
+    .widgetLayoutMark(.container)
     .background { surface(stop: stop) }
     .contentShape(Rectangle())
   }
@@ -285,7 +333,8 @@ extension QuickLogFace {
       text += " Last feed, \(last.kind.rawValue), \(MinuteText.spoken(last.date, now: now))."
     }
     if let nursing {
-      text += " Nursing in progress since \(nursing.formatted(.dateTime.hour().minute()))."
+      let time = nursing.formatted(.dateTime.locale(locale).hour().minute())
+      text += " Nursing in progress since \(time)."
     }
     return text
   }

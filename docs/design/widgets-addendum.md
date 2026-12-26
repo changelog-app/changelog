@@ -44,7 +44,10 @@ Extends [`pebble-spec.md`](pebble-spec.md). Section numbers (§) refer to that f
 
 These rules fix the floating content and uneven gaps in the shipped widgets.
 
-- **Frames:** every iPhone's measured sizes and margins are in `widget.sizes`, [`pebble-tokens.json`](pebble-tokens.json). Never hard-code them; lay out inside the container with the system content margins (16 to 19 on iPhone).
+- **Frames:** use the `widget.sizes` table in [`pebble-tokens.json`](pebble-tokens.json).
+  `frame` includes system margins; `content` excludes them. Each row lists its source.
+  Tests use the measured extremes and the derived Display Zoom row (Part of #671).
+  Lay out inside system margins; don't hard-code the frame.
 - **Anchor, don't centre:**
   - The root is `VStack(alignment: .leading, spacing: 0)` with `.frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)`.
   - The first block sits on the top margin and the last block on the bottom margin.
@@ -148,7 +151,7 @@ Draw on the face with no tray, lane tint or shaded hours.
 
 ### Small (`systemSmall`, StandBy)
 
-1. **Top row:** 18 pt chips, 3 pt gap, 17 pt digits. Feed shows the last feed glyph or the running chip. Diaper starts at the midpoint. No text suffix.
+1. **Top row:** 18 pt chips, 4 pt gap, 17 pt digits. Feed shows the last feed glyph or the running chip. Diaper starts at the midpoint. No text suffix.
    - Minutes and whole hours grow with text through xxLarge. A time with both keeps the size that fits.
 2. **Practice:** place the capsule on its own leading line below both times.
 3. **Day line:** anchor at the bottom. No labels; the solid axis ends at now.
@@ -196,10 +199,13 @@ Draw on the face with no tray, lane tint or shaded hours.
 | Small | Up to four flat tiles in two columns with 8 pt gaps and 18 pt corners. The glyph (24) sits above the label (`widgetCaption`). |
 | Medium | 26 pt day line and status above 40 pt capsules with 8 pt gaps and 20 pt corners. One row for one or two choices; 2+1, 2+2, or 3+2 for three to five. |
 
+On short Medium frames, split the available height below the status and gaps
+between the rows. Keep every key visible.
+
 Edit Widget sets slot order and visibility per widget. Empty slots follow Today settings;
 Off removes a slot. See [Quick log widget §A](quick-log-widget-addendum.md#a-which-buttons).
 
-- **Stop:** a running session's button becomes `stopFill` with the session glyph and label in `stopLabel`. Never `stop.fill` (pump addendum §12).
+- **Stop:** a running session's button becomes `stopFill` with the session glyph and label in `stopLabel`. If the full label doesn't fit, show “Stop” and keep the session name in the spoken label. Never `stop.fill` (pump addendum §12).
   - Small: the glyph (20) above "Stop" and "12min".
   - Medium: "Stop nursing" / "Stop pumping".
 - **Medium status:**
@@ -270,7 +276,7 @@ Off removes a slot. See [Quick log widget §A](quick-log-widget-addendum.md#a-wh
 | No feed or no diaper ever | Head: "Not logged" (`widgetValue`) in place of that hero | n/a |
 | Empty journal | Axis only; "No entries yet." (`widgetValue`) in place of the head row | §14 empty state |
 | Snapshot unreadable | "Unavailable", retry after 15 min (existing) | n/a |
-| Practice journal | A "Practice" capsule (`widgetCaption`, `chipFill`, 18 tall) leads the foot line; on small it takes its own line below both times | §10 practice rules |
+| Practice journal | A "Practice" capsule (`widgetCaption`, `chipFill`, 18 tall) leads the foot line. On small it takes its own line below both times. On short medium faces it sits beside the day line. | §10 practice rules |
 | Over 12 h since the last feed | The feed mark is off the line; the head keeps the time, in whole hours if needed | n/a |
 | Redacted (privacy) | Home Screen and StandBy: `.privacySensitive()` on all care content: the hero, details, marks and bar hide; the axis stays. A running feed draws like an idle one: neutral chip, no timer color, "Started" line or estimate foot; totals speech hidden (#626). Lock Screen families show times while locked ([Lock Screen addendum](lock-screen-addendum.md) §8) | n/a |
 | StandBy | Times only: fixed feed glyph, plain-dot marks (section 5) | n/a |

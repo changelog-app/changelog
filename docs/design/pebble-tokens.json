@@ -59,7 +59,19 @@
         { "screen": "466x678", "phones": "iPhone Duo, outer screen; the open one scales it up", "source": "measured",
           "small": { "frame": [158, 158], "content": [123.32, 123.32] }, "medium": { "frame": [334, 158], "content": [299.32, 123.32] },
           "large": { "frame": [334, 354], "content": [299.32, 319.32] }, "rectangular": { "frame": [157, 73.5], "content": [143, 59.5] } }
-      ]
+      ],
+      "nextFeedComparison": {
+        "source": "#663 approved mockup sweep; comparison sizes, not system frame measurements",
+        "narrow": 140, "reference": 147, "wide": 172, "height": 72
+      },
+      "liveActivity": {
+        "source": "https://developer.apple.com/design/human-interface-guidelines/live-activities",
+        "notes": "Content proposals in points. Compact slots and minimal bounds are Apple figures. Card width at the phone extremes and expanded bottom region are derived, not measured. Expanded subtracts 14 pt on each side and 37 pt for the camera region. Test the card and expanded Island at their 160 pt maximum frame height.",
+        "card": [[353, 160], [418, 160]],
+        "expanded": [[343, 123], [380, 123]],
+        "compact": [[52.33, 36.67], [62.33, 36.67]],
+        "minimal": [[36.67, 36.67], [45, 36.67]]
+      }
     },
     "gap": { "tight": 3, "chipGap": 10, "flexMinSmallMedium": 8, "flexMinLarge": 12, "titleGap": 8, "buttonGap": 8 },
     "headChip": { "small": 18, "medium": 32, "large": 40 },

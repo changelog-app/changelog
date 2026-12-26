@@ -70,6 +70,23 @@ class PebbleTokenTests(unittest.TestCase):
         fields = re.findall(r"let (\w+): (?:CGFloat|Double|\[CGFloat\]) = ([^\n]+)", body)
         self.assertEqual({key: json.loads(value) for key, value in fields}, TOKENS["widget"]["lockLine"])
 
+    def test_swift_next_feed_comparison_matches_design_tokens(self):
+        source = (ROOT / "App/Pebble/PebbleWidgetTokens.swift").read_text()
+        body = re.search(r"struct NextFeedComparison \{(.*?)\n  \}", source, re.S)[1]
+        fields = dict(re.findall(r"let (\w+): CGFloat = (\d+)", body))
+        self.assertEqual({key: int(value) for key, value in fields.items()},
+                         {key: value for key, value in TOKENS["widget"]["sizes"]["nextFeedComparison"].items()
+                          if key != "source"})
+
+    def test_qa_widgets_match_the_measured_reference_phone(self):
+        source = (ROOT / "App/QAWidgetReference.swift").read_text()
+        fields = dict(re.findall(r"let (\w+): \[CGFloat\] = (\[[^\n]+\])", source))
+        phone = next(phone for phone in TOKENS["widget"]["sizes"]["phones"] if phone["screen"] == "402x874")
+        for family in ("small", "medium", "large"):
+            for kind in ("frame", "content"):
+                self.assertEqual(json.loads(fields[family + kind.capitalize()]), phone[family][kind])
+        self.assertEqual(json.loads(fields["rectangularContent"]), phone["rectangular"]["content"])
+
     def test_swift_settings_sizes_match_design_tokens(self):
         source = "\n".join((ROOT / "App/Pebble" / path).read_text()
                            for path in ("PebbleTokens.swift", "PebbleSettingsTokens.swift"))

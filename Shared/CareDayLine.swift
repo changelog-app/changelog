@@ -5,6 +5,8 @@ import WidgetKit
 private typealias LineStyle = Pebble.WidgetDayLine
 
 struct CareGlyph: View {
+  private final class Assets {}
+  static let assetBundle = Bundle(for: Assets.self)
   let name: String
   let size: CGFloat
   @Environment(\.widgetRenderingMode) private var mode
@@ -18,7 +20,9 @@ struct CareGlyph: View {
   }
 
   var body: some View {
-    let image = name == "circle.fill" ? Image(systemName: name) : Image(decorative: name)
+    let image =
+      name == "circle.fill"
+      ? Image(systemName: name) : Image(decorative: name, bundle: Self.assetBundle)
     image.renderingMode(.template).resizable()
       .widgetAccentedRenderingMode(mode == .accented ? .accentedDesaturated : nil)
       .scaledToFit().frame(width: size, height: size)
@@ -78,6 +82,11 @@ struct CareDayLine: View {
   @Environment(\.colorSchemeContrast) private var contrast
   @Environment(\.calendar) private var calendar
   @Environment(\.redactionReasons) private var redaction
+  @Environment(\.locale) private var locale
+  @ScaledMetric(relativeTo: .caption2) private var scaledLabelHeight: CGFloat = 14
+  #if DEBUG
+    @Environment(\.recordWidgetPlot) private var recordPlot
+  #endif
 
   private var large: Bool { family == .systemLarge }
   private var line: LineStyle {
@@ -85,6 +94,9 @@ struct CareDayLine: View {
     return family == .systemSmall ? .small : large ? .large : .medium
   }
   private var lanes: CGFloat { line.height - line.labelHeight }
+  private var labelHeight: CGFloat {
+    line.labelHeight == 0 ? 0 : ceil(scaledLabelHeight) + 2
+  }
   private var feed: CGFloat { line.feedChip }
   private var surface: Color { palette.surfaceRaised }
   private var window: DayLineWindow { DayLineWindow(now: now, quickLog: quickLog) }
@@ -132,7 +144,7 @@ struct CareDayLine: View {
       }
     }
     .padding(.horizontal, feed / 2 + 1)
-    .frame(height: line.height)
+    .frame(height: lanes + labelHeight)
   }
 
   private var hours: [Date] {
@@ -170,34 +182,54 @@ struct CareDayLine: View {
 
   private var labels: some View {
     Canvas { context, size in
-      let baseline = lanes + line.labelHeight / 2
+      let baseline = lanes + labelHeight / 2
       let limit = CGSize(width: CGFloat.infinity, height: CGFloat.infinity)
       var current = context.resolve(Text("now").font(.caption2.bold()))
       current.shading = .color(palette.textPrimary)
-      let center = size.width * window.fraction(for: now)
-      context.draw(current, at: CGPoint(x: center, y: baseline))
-      let halfWidth = current.measure(in: limit).width / 2
-      let nowFrame = Double(center - halfWidth)...Double(center + halfWidth)
-      var previousEdge: CGFloat = -.infinity
-      for date in hours {
+      let hourLabels = hours.compactMap { date -> (GraphicsContext.ResolvedText, Date)? in
         guard calendar.component(.hour, from: date).isMultiple(of: LineStyle.labelEveryHours),
           abs(date.timeIntervalSince(now)) >= LineStyle.labelNowClearance
-        else { continue }
+        else { return nil }
         var hour = context.resolve(
-          Text(date, format: .dateTime.hour()).font(.caption2.weight(.medium)))
+          Text(date, format: .dateTime.locale(locale).hour()).font(.caption2.weight(.medium)))
         hour.shading = .color(palette.textSecondary)
-        let width = hour.measure(in: limit).width
-        let position = size.width * window.fraction(for: date)
-        guard
-          let left = DayLineWindow.hourLabelLeft(
-            center: position, width: width, plotWidth: size.width, nowFrame: nowFrame,
-            previousEdge: previousEdge)
-        else { continue }
-        context.draw(hour, at: CGPoint(x: left + width / 2, y: baseline))
-        previousEdge = left + width
+        return (hour, date)
       }
+      let nowSize = current.measure(in: limit)
+      let hourSizes = hourLabels.map { $0.0.measure(in: limit) }
+      let labels = DayLineWindow.plotLabels(
+        nowCenter: size.width * window.fraction(for: now),
+        nowWidth: nowSize.width,
+        hours: hourLabels.enumerated().map { index, label in
+          (size.width * window.fraction(for: label.1), hourSizes[index].width)
+        },
+        plotWidth: size.width)
+      if let frame = labels.now {
+        context.draw(
+          current, at: CGPoint(x: (frame.lowerBound + frame.upperBound) / 2, y: baseline))
+      }
+      for (index, label) in hourLabels.enumerated() {
+        guard let frame = labels.hours[index] else { continue }
+        context.draw(
+          label.0, at: CGPoint(x: (frame.lowerBound + frame.upperBound) / 2, y: baseline))
+      }
+      #if DEBUG
+        if let recordPlot {
+          func bounds(_ frame: ClosedRange<Double>, height: CGFloat) -> CGRect {
+            CGRect(
+              x: frame.lowerBound, y: baseline - height / 2,
+              width: frame.upperBound - frame.lowerBound, height: height)
+          }
+          recordPlot(
+            .init(
+              band: CGRect(x: 0, y: lanes, width: size.width, height: labelHeight),
+              now: labels.now.map { bounds($0, height: nowSize.height) },
+              hours: labels.hours.map { bounds($0.value, height: hourSizes[$0.key].height) }))
+        }
+      #endif
     }
-    .frame(height: line.height)
+    .frame(height: lanes + labelHeight)
+    .widgetLayoutMark(.plot)
   }
 }
 

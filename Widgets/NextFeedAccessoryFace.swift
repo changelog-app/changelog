@@ -24,6 +24,7 @@ struct NextFeedAccessoryFace: View {
   let content: CareWidgetContent
   let now: Date
   var clockFormat: Date.FormatStyle = .dateTime.hour().minute()
+  var previewInk: Color?
   // Tag ink by part for raster bounds tests without changing layout.
   var marksTextParts = false
   @Environment(\.dynamicTypeSize) private var typeSize
@@ -59,18 +60,27 @@ struct NextFeedAccessoryFace: View {
   }
 
   var body: some View {
-    let large = typeSize >= .xLarge
-    let largest = typeSize >= .xxLarge
-    ViewThatFits(in: .horizontal) {
-      rowStack(digits: largest ? 24 : (large ? 22 : 21), suffix: largest ? 15 : (large ? 14 : 13))
+    ViewThatFits {
+      if typeSize >= .xxLarge {
+        rowStack(digits: 24, suffix: 15)
+      }
+      if typeSize >= .xxLarge {
+        rowStack(digits: 23, suffix: 14)
+      }
+      if typeSize >= .xLarge {
+        rowStack(digits: 22, suffix: 14)
+      }
       rowStack(digits: 21, suffix: 13)
       rowStack(digits: 20, suffix: 12)
       rowStack(digits: 19, suffix: 12)
       rowStack(digits: 18, suffix: 11)
       rowStack(digits: 17, suffix: 10)
+      rowStack(digits: 17, suffix: 9, compact: true)
     }
-    .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .leading)
-    .foregroundStyle(.primary)
+    .frame(
+      minWidth: 0, maxWidth: .infinity, minHeight: 0, maxHeight: .infinity, alignment: .leading
+    )
+    .foregroundStyle(previewInk ?? .primary)
     .dynamicTypeSize(...DynamicTypeSize.xxLarge)
     .carePrivacy(.accessoryRectangular)
     .accessibilityElement(children: .ignore)
@@ -117,16 +127,17 @@ struct NextFeedAccessoryFace: View {
       time.trimmingCharacters(in: .whitespaces), period: period.isEmpty ? nil : period)
   }
 
-  private func rowStack(digits: CGFloat, suffix: CGFloat) -> some View {
+  private func rowStack(digits: CGFloat, suffix: CGFloat, compact: Bool = false) -> some View {
     VStack(alignment: .leading, spacing: 4) {
       ForEach(Array(rows.enumerated()), id: \.offset) { _, row in
         HStack(spacing: 8) {
           glyph(row.glyph).frame(width: 20, height: 20)
             .accessibilityHidden(true)
-          valueView(row.value, digits: digits, suffix: suffix)
+          valueView(row.value, digits: digits, suffix: suffix, compact: compact)
+            .fontWidth(compact ? .compressed : nil)
         }
-        .fixedSize(horizontal: true, vertical: false)
-        .frame(maxHeight: 32)
+        .fixedSize()
+        .frame(height: compact ? 20 : (digits * 1.25).rounded())
       }
     }
   }
@@ -136,7 +147,7 @@ struct NextFeedAccessoryFace: View {
     case .feed:
       feedGlyph(size: 20)
     case .running:
-      Circle().fill(.primary).overlay {
+      Circle().fill(previewInk ?? .primary).overlay {
         feedGlyph(size: 12).blendMode(.destinationOut)
       }
       .compositingGroup()
@@ -144,7 +155,7 @@ struct NextFeedAccessoryFace: View {
     case .estimate:
       Circle()
         .strokeBorder(style: StrokeStyle(lineWidth: 1.67, dash: [2.83, 2.17]))
-        .foregroundStyle(.primary)
+        .foregroundStyle(previewInk ?? .primary)
         .frame(width: 16, height: 16)
     }
   }
@@ -157,27 +168,34 @@ struct NextFeedAccessoryFace: View {
   }
 
   @ViewBuilder private func valueView(
-    _ value: Value, digits: CGFloat, suffix: CGFloat
+    _ value: Value, digits: CGFloat, suffix: CGFloat, compact: Bool
   ) -> some View {
-    HStack(alignment: .firstTextBaseline, spacing: 5) {
+    let design: Font.Design = compact ? .default : .rounded
+    HStack(alignment: .firstTextBaseline, spacing: compact ? 1.5 : 5) {
       switch value {
       case .duration(let hero, let tail):
-        HStack(alignment: .firstTextBaseline, spacing: digits * 0.13) {
+        HStack(alignment: .firstTextBaseline, spacing: compact ? 1 : digits * 0.13) {
           ForEach(Array(hero.split(separator: " ").enumerated()), id: \.offset) { index, part in
             HStack(alignment: .firstTextBaseline, spacing: 1) {
-              word(String(part.dropLast()), size: digits, weight: .bold, part: index * 2 + 1)
-              word(String(part.suffix(1)), size: digits / 2, weight: .bold, part: index * 2 + 2)
+              word(
+                String(part.dropLast()), size: digits, weight: .bold, design: design,
+                part: index * 2 + 1)
+              word(
+                String(part.suffix(1)), size: digits / 2, weight: .bold, design: design,
+                part: index * 2 + 2)
             }
           }
         }
         if let tail {
-          word(tail, size: suffix, weight: .semibold, part: hero.contains(" ") ? 5 : 3)
+          word(
+            tail, size: suffix, weight: .semibold, design: design,
+            part: hero.contains(" ") ? 5 : 3)
         }
       case .clock(let time, let period):
-        word(time, size: digits, weight: .bold)
-        if let period { word(period, size: suffix, weight: .semibold, part: 2) }
+        word(time, size: digits, weight: .bold, design: design)
+        if let period { word(period, size: suffix, weight: .semibold, design: design, part: 2) }
       case .words(let text):
-        word(text, size: suffix + 3, weight: .bold)
+        word(text, size: suffix + 3, weight: .bold, design: design)
           // Rounded lowercase j draws left of its layout bounds.
           .padding(.leading, text == "just now" ? 2 : 0)
       }
@@ -186,7 +204,7 @@ struct NextFeedAccessoryFace: View {
   }
 
   private func word(
-    _ text: String, size: CGFloat, weight: Font.Weight, part: Int = 1
+    _ text: String, size: CGFloat, weight: Font.Weight, design: Font.Design, part: Int = 1
   ) -> some View {
     let effectiveWeight: Font.Weight =
       legibilityWeight == .bold ? (weight == .bold ? .heavy : .bold) : weight
@@ -195,9 +213,9 @@ struct NextFeedAccessoryFace: View {
       ? Color(
         .sRGB, red: Double(part & 1), green: Double((part >> 1) & 1),
         blue: Double((part >> 2) & 1))
-      : (weight == .bold ? Color.primary : .secondary)
+      : (weight == .bold ? previewInk ?? .primary : previewInk?.opacity(0.78) ?? .secondary)
     return Text(text)
-      .font(.system(size: size, weight: effectiveWeight, design: .rounded))
+      .font(.system(size: size, weight: effectiveWeight, design: design))
       .foregroundStyle(ink)
       .lineLimit(1)
       .fixedSize()

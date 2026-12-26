@@ -275,6 +275,14 @@ private struct TimeShortcutsSettings: View {
         .accessibilityIdentifier("timeRingEnabled")
       }
     }
+    .onAppear {
+      #if DEBUG
+        let capture = ProcessInfo.processInfo.arguments.contains("-qaCaptureCustomTime")
+        if QAHooks.enabled, capture, editing == nil {
+          editCustomMinutes(at: 0)
+        }
+      #endif
+    }
     .sheet(isPresented: $showsCustomMinutes) {
       NavigationStack {
         CustomizePage(title: "Custom time shortcut") {
@@ -304,6 +312,12 @@ private struct TimeShortcutsSettings: View {
     }
   }
 
+  private func editCustomMinutes(at index: Int) {
+    editing = index
+    customMinutes = String(shortcuts.value.minutes[index])
+    showsCustomMinutes = true
+  }
+
   private func shortcut(_ index: Int) -> some View {
     let title: LocalizedStringKey = "Shortcut \(index + 1)"
     let current = shortcuts.value.minutes[index]
@@ -326,9 +340,7 @@ private struct TimeShortcutsSettings: View {
           .disabled(value != current && shortcuts.value.minutes.contains(value))
         }
         Button("Custom…") {
-          editing = index
-          customMinutes = String(current)
-          showsCustomMinutes = true
+          editCustomMinutes(at: index)
         }
       } label: {
         HStack(spacing: 6) {
@@ -344,23 +356,6 @@ private struct TimeShortcutsSettings: View {
       .accessibilityValue("\(DurationText.spoken(minutes: current)) ago")
       .accessibilityIdentifier("timeShortcut\(index + 1)")
     }
-  }
-}
-
-private struct CustomizePage<Content: View>: View {
-  let title: LocalizedStringKey
-  @ViewBuilder let content: () -> Content
-
-  var body: some View {
-    ScrollView {
-      VStack(alignment: .leading, spacing: Pebble.Size.SettingsGroup.sectionGap, content: content)
-        .padding(Pebble.Spacing.screenMargin)
-    }
-    .background { PebbleBackground() }
-    .scrollDismissesKeyboard(.interactively)
-    .navigationTitle(title)
-    .navigationBarTitleDisplayMode(.inline)
-    .pebbleInlineTitleColor()
   }
 }
 

@@ -10,6 +10,7 @@ struct CareWidgetLockScreen: View {
   @ScaledMetric(relativeTo: .caption) private var statusSize = 12.0
   private let slot = CareTimesSlot(.accessoryRectangular)
   @Environment(\.dynamicTypeSize) private var dynamicTypeSize
+  @Environment(\.locale) private var locale
 
   private var running: Date? { content.snapshot?.runningFeedStart }
   private var feed: Date? { running ?? content.snapshot?.lastFeedStart }
@@ -22,10 +23,14 @@ struct CareWidgetLockScreen: View {
     Group {
       if content.isDemoSession {
         Text(content.modeLabel).font(.caption.weight(.bold))
+          .widgetLayoutMark(.text, "mode")
       } else if content.unavailable {
         VStack(alignment: .leading, spacing: 4) {
-          if content.practice { Text("Practice").font(.caption2) }
+          if content.practice {
+            Text("Practice").font(.caption2).widgetLayoutMark(.text, "mode")
+          }
           Text("Unavailable").font(.caption.weight(.bold))
+            .widgetLayoutMark(.text, "unavailable")
         }
       } else {
         VStack(spacing: 2) {
@@ -65,14 +70,19 @@ struct CareWidgetLockScreen: View {
     HStack(spacing: 6) {
       if content.practice {
         Text("Practice").font(.caption2.weight(.semibold))
+          .widgetLayoutMark(.text, "mode")
           .lineLimit(1)
+          .fixedSize()
           .padding(.horizontal, 6).padding(.vertical, 1)
+          .widgetLayoutMark(.container)
           .background { Capsule().fill(.primary).opacity(0.16) }
       }
       CareLockDayLine(
         now: now, marks: marks, running: content.practice ? nil : running,
         estimate: content.practice ? nil : content.snapshot?.nextFeedAround,
-        axisOnly: content.practice, ticks: dynamicTypeSize < .xLarge)
+        axisOnly: content.practice, ticks: dynamicTypeSize < .xLarge
+      )
+      .widgetLayoutMark(.region, "day line")
     }
   }
 
@@ -90,7 +100,7 @@ struct CareWidgetLockScreen: View {
 
   private func elapsed(_ date: Date?, active: Bool = false) -> String {
     guard let date else { return "not logged" }
-    if date > now { return date.formatted(.dateTime.hour().minute()) }
+    if date > now { return date.formatted(.dateTime.locale(locale).hour().minute()) }
     let minutes = Int(now.timeIntervalSince(date) / 60)
     if minutes == 0 && !active { return "just now" }
     let hours = minutes / 60
