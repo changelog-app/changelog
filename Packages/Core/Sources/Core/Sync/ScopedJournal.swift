@@ -162,8 +162,11 @@ extension Journal {
     state.conflicts.formUnion(merged.conflicts)
     // The log has since taken an entry it refused from here.
     state.conflicts.subtract(matches.subtracting(merged.conflicts))
+    // Joining compares too, but only a read with a cursor corrects what an older build left.
     let isFirstRead = state.clashes == nil && cursor != nil
-    state.clashes = (state.clashes ?? []).union(merged.conflicts).intersection(state.conflicts)
+    if isFirstRead || state.clashes != nil {
+      state.clashes = (state.clashes ?? []).union(merged.conflicts).intersection(state.conflicts)
+    }
     state.confirmed.formUnion(matches)
     state.confirmed.subtract(state.conflicts)
     if changed {

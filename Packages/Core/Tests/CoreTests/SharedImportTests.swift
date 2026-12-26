@@ -20,24 +20,28 @@
       "Growth,2026-01-05 11:00,,,7.85lbs.oz,,,A synthetic note,",
     ]
 
-    private func file(_ timeZone: TimeZone = .gmt) throws -> HuckleberryFile {
+    private func file(
+      _ rows: [String] = rows, timeZone: TimeZone = .gmt
+    ) throws -> HuckleberryFile {
       try HuckleberryCSV.parse(
-        Data(([Self.header] + Self.rows).joined(separator: "\n").utf8), timeZone: timeZone)
+        Data(([Self.header] + rows).joined(separator: "\n").utf8), timeZone: timeZone)
     }
 
     private func add(_ file: HuckleberryFile, to journal: Journal) async throws {
-      #expect(try await journal.confirmImport(journal.previewImport(file)) == 6)
+      #expect(
+        try await journal.confirmImport(journal.previewImport(file)) == file.entries.count)
     }
 
     /// `owner` starts the log. Their phones' clocks differ, so their records do too.
     private func withPhones(
-      ownerFirst: Bool = true, partnersFile: HuckleberryFile? = nil,
+      ownerFirst: Bool = true, partnersRows: [String] = rows, partnersZone: TimeZone = .gmt,
       before: @escaping @Sendable (_ partner: Journal) async throws -> Void = { _ in },
       _ body:
         @escaping @Sendable (_ owner: SharedPhone, _ partner: SharedPhone) async throws ->
         Void
     ) async throws {
       let file = try file()
+      let partnersFile = try self.file(partnersRows, timeZone: partnersZone)
       try await SyncPolicy.$realDataOverride.withValue(true) {
         try await withJournalFile { first in
           try await withJournalFile { second in
@@ -48,7 +52,7 @@
             let partner = try await SharedPhone(
               at: second, store: store, logID: logID, clock: noon + 3600
             ) {
-              try await add(partnersFile ?? file, to: $0)
+              try await add(partnersFile, to: $0)
               try await before($0)
             }
             try await body(owner, partner)
@@ -191,7 +195,9 @@
         #expect(try await value(milk, on: owner) == bottle(120))
       }
     }
+  }
 
+  extension SharedImportTests {
     @Test func removedBeforeSharingStaysAndRemovedSinceGoesUp() async throws {
       let (milk, diaper) = try (id(.bottle), id(.diaper))
       let imports = try Set(file().entries.flatMap(\.events).map(\.id))
@@ -217,6 +223,59 @@
       }
     }
 
+    /// An old build listed the removal as private. This phone comes back through the Add screen.
+    @Test func removalListedBeforeComingBackStillGoesUp() async throws {
+      let diaper = try id(.diaper)
+      try await withPhones { owner, partner in
+        try await partner.live.synchronize()
+        try await change(diaper, to: nil, on: partner)
+        try partner.rewriteReceipt { $0["removedRoots"] = [diaper.uuidString] }
+        let journal = partner.journal
+        try await journal.stopSharing()
+        try await journal.append(CareEvent(date: noon, kind: .diaper(.mixed)))
+        let lines = await store.rows.map(\.line)
+        let back = try await journal.returnToLog(
+          joinID: partner.join, scope: partner.scope, lines: lines)
+        guard case .choose(let summary) = back else {
+          Issue.record("Expected a question about one entry")
+          return
+        }
+        try await journal.finishJoin(
+          logID: logID, joinID: partner.join, choice: .add, summary: summary, lines: lines,
+          scope: partner.scope)
+        try await expectSame(owner, partner)
+        #expect(try await value(diaper, on: owner) == nil)
+        #expect(try await partner.receipt().removedRoots == [])
+      }
+    }
+
+    /// One phone kept the pounds of an older build. Undo restores what it removed on both.
+    @Test(arguments: [true, false])
+    func undoRestoresAWeightKeptInPounds(poundsUndo: Bool) async throws {
+      let weight = try id(.weight)
+      let stored = Data(#"{"weight":{"value":7.85,"unit":"pounds"}}"#.utf8)
+      let pounds = try JSONDecoder().decode(GrowthMeasurement.self, from: stored)
+      let grams = try #require(try file().entries.first { $0.kind == .weight }?.events.first)
+      let old = CareEvent(id: grams.id, date: grams.date, kind: .growth(pounds))
+      let addOld: @Sendable (Journal) async throws -> Void = {
+        let line = String(bytes: try Journal.line(for: old), encoding: .utf8) ?? ""
+        #expect(try await $0.merge([line]).appended == 1)
+      }
+      try await withPhones(partnersRows: Self.rows.dropLast(), before: addOld) { owner, partner in
+        try await partner.live.synchronize()
+        #expect(try await value(weight, on: partner) != value(weight, on: owner))
+        #expect(try await partner.live.diagnostics().integrityConflictCount == 0)
+        let phone = poundsUndo ? partner : owner
+        let logged = try #require(try await value(weight, on: phone))
+        try await change(weight, to: nil, on: phone)
+        try await expectSame(owner, partner)
+        try await change(weight, to: logged, on: phone)
+        for phone in [owner, partner, owner] { try await phone.live.synchronize() }
+        #expect(try await value(weight, on: owner) != nil)
+        #expect(try await value(weight, on: partner) != nil)
+      }
+    }
+
     @Test func comingBackDoesntAskAboutImportsTheLogHas() async throws {
       try await withPhones { _, partner in
         try await partner.live.synchronize()
@@ -236,8 +295,8 @@
     /// Another time zone moves every entry, so people see different ones.
     @Test func sameRowAtAnotherTimeIsStillAConflict() async throws {
       let milk = try id(.bottle)
-      let shifted = try file(#require(TimeZone(secondsFromGMT: 3600)))
-      try await withPhones(partnersFile: shifted) { owner, partner in
+      let zone = try #require(TimeZone(secondsFromGMT: 3600))
+      try await withPhones(partnersZone: zone) { owner, partner in
         try await change(milk, to: bottle(120), on: partner)
         for _ in 0..<2 { try await partner.live.synchronize() }
         #expect(try await partner.live.diagnostics().integrityConflictCount == 7)

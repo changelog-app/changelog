@@ -188,9 +188,10 @@ extension Timeline {
     in history: History, before: (CareEvent) -> Record
   ) -> CareEvent? {
     history.corrections.filter { replacement($0) == nil }.filter { delete in
-      let removed = before(delete).value
+      // Another phone can hold the same weight in an older build's unit.
+      let removed = before(delete).value.canonicalizingGrowth
       return !history.corrections.contains { undo in
-        guard let restored = replacement(undo) else { return false }
+        guard let restored = replacement(undo)?.canonicalizingGrowth else { return false }
         return observed(by: undo, in: history).contains(delete.id)
           && (restored == removed || restored == CareEvent.roundedEntry(removed))
       }
