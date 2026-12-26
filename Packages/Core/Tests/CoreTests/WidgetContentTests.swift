@@ -215,6 +215,24 @@ struct WidgetContentTests {
     #expect(ahead.totals(now: noon) == nil && ahead.totals(now: noon + 600)?.feeds == 1)
   }
 
+  /// Half an hour after midnight in New York, on the night that has only 23 hours. Panama is an
+  /// hour behind and still in yesterday. The line is twelve real hours for all of them.
+  @Test(arguments: ["America/New_York", "America/Panama", "Asia/Tokyo"])
+  func publishersDayAndTimeZoneChangeNothing(zone: String) throws {
+    var calendar = Calendar(identifier: .gregorian)
+    calendar.timeZone = try #require(TimeZone(identifier: zone))
+    let now = try #require(ISO8601DateFormatter().date(from: "2027-03-15T04:30:00Z"))
+    let events = [-43_200.0, -36_000, -600].map {
+      CareEvent(date: now + $0, kind: .bottle(amount: milliliters))
+    }
+    let own: [CareEvent] = []
+    let content = try json(WidgetContent(events: events, now: now, calendar: calendar))
+    let shown = WidgetSnapshot.showing(
+      server: try reply(content), known: nil, shared: own.revision, local: nil, phone: phone(own))
+    let totals = [0, 60, 7200, 7260].map { shown.totals(now: now + $0)?.bottleTotal }
+    #expect(totals == [270, 180, 180, 90])
+  }
+
   /// Builds through 2836 don't say what a mark adds. Their marks are all there all the same.
   @Test func olderPublisherLeavesOnlyTheTotalsOut() throws {
     let bottle = event(-60, .bottle(amount: milliliters))

@@ -38,7 +38,7 @@
     }
 
     enum Change: CaseIterable {
-      case nursing, topUp, overlap, bottle, diaper, edit, delete, undo, note
+      case nursing, topUp, overlap, bottle, diaper, edit, editKind, delete, undo, note
     }
 
     private func make(
@@ -69,6 +69,11 @@
           -60,
           .correction(
             entryID: bottle, replacement: .bottle(date: noon - 290 * 60, amount: amount)))
+      case .editKind:
+        try await writer.log(
+          -60,
+          .correction(
+            entryID: diaper, replacement: .diaper(date: noon - 200 * 60, kind: .dirty)))
       case .delete: try await writer.log(-60, .correction(entryID: diaper, replacement: nil))
       case .undo:
         let amount = Volume(value: 90, unit: .milliliters)
@@ -117,7 +122,8 @@
           let shown = WidgetSnapshot.showing(
             server: reply, known: left.known?.times, shared: left.known?.shared, local: local,
             phone: left.phone)
-          #expect(DrawnWidget(shown) == DrawnWidget(opened))
+          let drawn = DrawnWidget(shown)
+          #expect(drawn == DrawnWidget(opened) && !drawn.totals.contains(nil))
           #expect(shown.practice == false && shown.countsAreCurrent)
         }
       }
