@@ -3,75 +3,6 @@ import Testing
 
 @testable import Core
 
-private actor LiveStore: LiveSyncTransport {
-  let endpoint: (any MembershipTransport)?
-  private var membershipFailure: SyncFailure?
-  init(endpoint: (any MembershipTransport)? = nil) { self.endpoint = endpoint }
-
-  func failMembership(_ failure: SyncFailure?) { membershipFailure = failure }
-  func membership(logID: UUID) async throws -> MembershipStatus {
-    if let membershipFailure { throw membershipFailure }
-    return try await endpoint?.membership(logID: logID) ?? .active
-  }
-  func leave(logID: UUID, joinID: UUID) async throws {
-    try await #require(endpoint).leave(logID: logID, joinID: joinID)
-  }
-  func removeMember(logID: UUID, userID: UUID, joinID: UUID) async throws {
-    try await #require(endpoint).removeMember(logID: logID, userID: userID, joinID: joinID)
-  }
-  func deleteLog(logID: UUID) async throws {
-    try await #require(endpoint).deleteLog(logID: logID)
-  }
-
-  var rows: [SyncRow] = []
-  var uploads: [UUID] = []
-  var summaries: [SyncSummary] = []
-  var keys: [SyncCursor?] = []
-  var failSummary = false
-  var offline: SyncScope?
-  var onPage: (@Sendable () async throws -> Void)?
-
-  func add(_ row: SyncRow) { rows.append(row) }
-  func startOutage() { failSummary = true }
-  func disconnect(_ scope: SyncScope?) { offline = scope }
-  func nextPage(_ action: @escaping @Sendable () async throws -> Void) { onPage = action }
-
-  func upload(_ lines: [String], scope: SyncScope) throws -> SyncUploadReceipt {
-    guard offline != scope else { throw SyncFailure.unavailable }
-    let stored = try lines.map { line in
-      let id = try #require(Journal.remoteID(line))
-      uploads.append(id)
-      if let row = rows.first(where: { $0.cursor.id == id }) { return row.line }
-      let last = rows.map(\.cursor.createdAt).max() ?? Date(timeIntervalSince1970: 0)
-      let cursor = SyncCursor(createdAt: last + 1, id: id)
-      rows.append(SyncRow(cursor: cursor, line: " " + line))
-      return " " + line
-    }
-    return SyncUploadReceipt(scope: scope, storedLines: stored, serverTime: .now)
-  }
-
-  func read(scope: SyncScope, after: SyncCursor?) async throws -> SyncPage {
-    guard offline != scope else { throw SyncFailure.unavailable }
-    keys.append(after)
-    let action = onPage
-    onPage = nil
-    try await action?()
-    return SyncPage(
-      scope: scope,
-      rows: rows.filter { row in after.map { row.cursor > $0 } != false }
-        .sorted { $0.cursor < $1.cursor })
-  }
-
-  func putSummary(_ summary: SyncSummary, scope: SyncScope) throws {
-    guard offline != scope else { throw SyncFailure.unavailable }
-    summaries.append(summary)
-    if failSummary {
-      failSummary = false
-      throw SyncFailure.unavailable
-    }
-  }
-}
-
 private func row(_ number: Int, at timestamp: TimeInterval = 10) throws -> SyncRow {
   let suffix = String(format: "%012d", number)
   let id = try #require(UUID(uuidString: "abcdef00-0000-4000-8000-\(suffix)"))
@@ -225,14 +156,15 @@ extension LiveSyncTests {
       await store.startOutage()
       #expect(try await first.synchronize().pendingCount == 0)
       #expect(try await first.practiceWidgetState().hasPendingUploads)
+      // The entry is through. Only the others' widgets wait, and nobody has to do anything.
       let outage = try await first.diagnostics()
-      #expect(outage.status == .failed && outage.serverMaybePaused)
-      #expect(outage.lastErrorCode == "unavailable")
+      #expect(outage.status == .synced && outage.lastErrorCode == nil && outage.lastSync != nil)
+      #expect(try await first.snapshot().summaryPending)
       #expect(await store.summaries.first?.lastDiaperAtMs == CareEvent.milliseconds(own.date))
       #expect(await store.summaries.first?.lastFeedAtMs == nil)
       #expect(await store.uploads == [own.id])
       let relaunch = try session(Journal(practiceURL: url, readBack: nil), store)
-      #expect(try await relaunch.diagnostics().status == .waiting)
+      #expect(try await relaunch.snapshot().summaryPending)
       let next = CareEvent(kind: .bottle(amount: nil), by: relaunch.caregiverID)
       #expect(try await relaunch.appendPractice(next) == .saved)
       await store.nextPage { throw SyncFailure.unavailable }
@@ -249,6 +181,7 @@ extension LiveSyncTests {
       try await relaunch.synchronize()
       let recovered = try await relaunch.diagnostics()
       #expect(recovered.status == .synced && recovered.lastSync != nil)
+      #expect(try await !relaunch.snapshot().summaryPending)
       #expect(try await !relaunch.practiceWidgetState().hasPendingUploads)
       #expect(await store.summaries.count == 3)
       #expect(await store.summaries.last?.lastFeedAtMs == CareEvent.milliseconds(next.date))

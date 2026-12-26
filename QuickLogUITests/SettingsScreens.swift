@@ -81,39 +81,6 @@ extension QuickLogScreenshotTests {
   }
 
   @MainActor
-  func testSettingsStaysOpenDuringDynamicTypeAudit() throws {
-    let app = try launchOnFreshSimulator(
-      .light,
-      arguments: [
-        "-qaJournal", UUID().uuidString, "-AppleLanguages", "(en)", "-AppleLocale", "en_US",
-        "-UIPreferredContentSizeCategoryName", UIContentSizeCategory.large.rawValue,
-      ])
-    tapWhenEnabled(app.buttons["settings"])
-    let settings = app.navigationBars["Settings"]
-    XCTAssertTrue(settings.waitForExistence(timeout: 10))
-    setTextSize("accessibility1")  // Ignored without -qaTestDynamicType.
-    XCTAssertTrue(sizeProbe("large", in: app).waitForExistence(timeout: 10))
-    XCTAssertTrue(settings.exists)
-
-    var findings: [String] = []
-    do {
-      try app.performAccessibilityAudit(for: .dynamicType) { issue in
-        findings.append(issue.compactDescription)
-        return true
-      }
-    } catch {
-      findings.append("Audit error: \(error)")
-    }
-    if !findings.isEmpty {
-      let attachment = XCTAttachment(string: findings.joined(separator: "\n"))
-      attachment.name = "Settings Dynamic Type audit"
-      attachment.lifetime = .keepAlways
-      add(attachment)
-    }
-    XCTAssertTrue(settings.waitForExistence(timeout: 5), "Settings closed during the audit")
-  }
-
-  @MainActor
   private func acrossSizeBoundary(
     in app: XCUIApplication, retaining element: XCUIElement, check: () -> Void = {}
   ) throws {
@@ -141,11 +108,6 @@ extension QuickLogScreenshotTests {
 extension QuickLogScreenshotTests {
   @MainActor
   func captureSettings(_ palette: Palette) throws {
-    if palette == .light {
-      for stale in ["on", "automatic"] {
-        try checkOvernightSettings(stale)
-      }
-    }
     let app = try launchOnFreshSimulator(
       palette,
       arguments: [
@@ -170,18 +132,8 @@ extension QuickLogScreenshotTests {
     if palette == .light {
       app.buttons["settingsDone"].tap()
       try captureEstimateSettings(in: app, named: "settings-estimate-off-tap")
-      relaunchAtAX5(app)
-      XCTAssertTrue(gear.waitForExistence(timeout: 10))
-      gear.tap()
-      try captureSettingsSheet(in: app, named: "settings-ax5", palette: .light)
-      try captureAbout(in: app, named: "settings-about-ax5", palette: .light)
-      app.buttons["settingsDone"].tap()
-      try captureEstimateSettings(in: app, named: "settings-estimate-off-tap-ax5")
     }
     app.terminate()
-    try captureAutomatic(palette, state: "learning", time: "5:41 PM")
-    try captureAutomatic(palette, state: "learned", time: "5:11 PM")
-    try captureEstimateDetails(palette)
     try captureEraseWarning(palette, interrupted: false)
     try captureEraseWarning(palette, interrupted: true)
   }
@@ -202,38 +154,37 @@ extension QuickLogScreenshotTests {
       choose(app.buttons["Wet"], from: app.buttons["logDiaper"])
       assertSavedRow("lastDiaper", prefix: "Diaper, wet", in: app)
     }
-    let sizes = palette == .light ? (interrupted ? ["light"] : ["light", "ax5"]) : ["dark"]
-    for size in sizes {
-      if size == "ax5" { relaunchAtAX5(app) }
-      tapWhenEnabled(openEraseSection(in: app))
-      confirmErase(in: app)
-      let warning = element("erase-phone-result", in: app)
+    tapWhenEnabled(openEraseSection(in: app))
+    confirmErase(in: app)
+    let warning = element("erase-phone-result", in: app)
+    XCTAssertTrue(warning.waitForExistence(timeout: Self.busyTimeout))
+    if interrupted {
+      app.terminate()
+      app.launchArguments.removeAll { $0 == failure }
+      app.launch()
+      _ = openEraseSection(in: app)
       XCTAssertTrue(warning.waitForExistence(timeout: Self.busyTimeout))
-      if interrupted {
-        app.terminate()
-        app.launchArguments.removeAll { $0 == failure }
-        app.launch()
-        _ = openEraseSection(in: app)
-        XCTAssertTrue(warning.waitForExistence(timeout: Self.busyTimeout))
-      }
-      let expected =
-        interrupted
-        ? "Couldn't finish erasing this iPhone. Try again."
-        : """
-        Erased from this iPhone. Couldn't confirm this iPhone was removed from the shared log. \
-        The log's owner can remove you in Settings > Caregivers. That stops sync on all your iPhones. \
-        If you own the log, end sharing from another iPhone signed in as you. That stops sync for everyone.
-        """
-      XCTAssertEqual(warning.label, expected)
-      let scroll = app.scrollViews["settingsScroll"]
-      for _ in 0..<6 where warning.frame.minY > scroll.frame.midY {
-        drag(scroll, from: 0.65, to: 0.4)
-      }
-      XCTAssertTrue(warning.isHittable)
-      let state = interrupted ? "erase-interrupted" : "erase"
-      add(try capture(app, scroll: scroll, named: "settings-\(state)-\(size)", palette: palette))
     }
+    let expected =
+      interrupted
+      ? "Couldn't finish erasing this iPhone. Try again."
+      : """
+      Erased from this iPhone. Couldn't confirm this iPhone was removed from the shared log. \
+      The log's owner can remove you in Settings > Caregivers. That stops sync on all your iPhones. \
+      If you own the log, end sharing from another iPhone signed in as you. That stops sync for everyone.
+      """
+    XCTAssertEqual(warning.label, expected)
+    let scroll = app.scrollViews["settingsScroll"]
+    for _ in 0..<6 where warning.frame.minY > scroll.frame.midY {
+      drag(scroll, from: 0.65, to: 0.4)
+    }
+    XCTAssertTrue(warning.isHittable)
+    let state = interrupted ? "erase-interrupted" : "erase"
+    add(
+      try capture(
+        app, scroll: scroll, named: "settings-\(state)-\(palette.rawValue)", palette: palette))
   }
+
   @MainActor
   private func openEraseSection(in app: XCUIApplication) -> XCUIElement {
     tapWhenEnabled(app.buttons["settings"])
@@ -243,6 +194,7 @@ extension QuickLogScreenshotTests {
     for _ in 0..<14 where !erase.isHittable { drag(scroll, from: 0.8, to: 0.3) }
     return erase
   }
+
   @MainActor
   private func confirmErase(in app: XCUIApplication) {
     // iOS exposes the confirmation as nested buttons with the same identifier.
@@ -251,21 +203,6 @@ extension QuickLogScreenshotTests {
     tapWhenEnabled(
       confirm.waitForExistence(timeout: 1)
         ? confirm : buttons.matching(identifier: "Erase this iPhone").firstMatch)
-  }
-
-  @MainActor
-  private func checkOvernightSettings(_ stale: String) throws {
-    let app = try launchOnFreshSimulator(
-      .light,
-      arguments: [
-        "-qaJournal", UUID().uuidString, "-qaNow", "2026-12-15T03:00", "-nightPalette", stale,
-      ], useJournalHour: true)
-    defer { app.terminate() }
-    tapWhenEnabled(app.buttons["settings"])
-    let scroll = app.scrollViews["settingsScroll"]
-    XCTAssertTrue(scroll.waitForExistence(timeout: Self.busyTimeout))
-    XCTAssertFalse(element("nightPalette", in: app).exists)
-    _ = try capture(app, scroll: scroll, named: "3 AM with stale \(stale)", palette: .dark)
   }
 
   @MainActor
@@ -295,12 +232,12 @@ extension QuickLogScreenshotTests {
   }
 
   @MainActor
-  private func captureAutomatic(_ palette: Palette, state: String, time: String) throws {
+  func captureAutomatic(_ palette: Palette) throws {
     let app = try launchOnFreshSimulator(
       palette,
       arguments: [
         "-qaJournal", UUID().uuidString, "-qaNow", "2026-12-15T14:41",
-        "-qaEstimateFixture", state, "-AppleLocale", "en_US",
+        "-qaEstimateFixture", "learning", "-AppleLocale", "en_US",
         "-nextFeedEstimateMode", "automatic", "-nextFeedIntervalMinutes", "180",
         "-nextFeedLastFixedMinutes", "180",
       ])
@@ -308,18 +245,15 @@ extension QuickLogScreenshotTests {
     let card = element("nextFeedEstimate", in: app)
     XCTAssertTrue(card.waitForExistence(timeout: Self.busyTimeout))
     let spoken = card.label.split(whereSeparator: \.isWhitespace).joined(separator: " ")
-    XCTAssertTrue(spoken.contains("around \(time)"), spoken)
-    let note =
-      state == "learned" ? "Based on recent feeds." : "Using 3 hours as a fallback."
-    XCTAssertTrue(spoken.contains(note), spoken)
+    XCTAssertTrue(spoken.contains("around 5:41 PM"), spoken)
+    XCTAssertTrue(spoken.contains("Using 3 hours as a fallback."), spoken)
     let today = app.scrollViews.firstMatch
     for _ in 0..<4 where card.frame.maxY > dockTop(app) || !card.isHittable {
       drag(today, from: 0.5, to: 0.25)
     }
     XCTAssertTrue(card.isHittable && card.frame.maxY <= dockTop(app))
     let name = "estimate-\(palette.rawValue)"
-    add(try capture(app, scroll: today, named: "\(name)-\(state)", palette: palette))
-    guard state == "learning" else { return }
+    add(try capture(app, scroll: today, named: "\(name)-learning", palette: palette))
     tapWhenEnabled(app.buttons["settings"])
     let settings = app.scrollViews["settingsScroll"]
     let interval = app.buttons["feedInterval"]

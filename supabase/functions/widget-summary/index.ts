@@ -47,10 +47,34 @@ function shown(raw: unknown) {
     if (!allowed.includes(value as string)) throw new TypeError();
     return value as string;
   };
+  const volume = (value: unknown) => {
+    if (amount(value) < 0) throw new TypeError();
+    return value as number;
+  };
   const maybe = <T>(value: unknown, read: (value: unknown) => T) =>
     value === null || value === undefined ? null : read(value);
   const side = (value: unknown) =>
     maybe(value, (v) => one(v, ["left", "right", "both"]));
+  const diaperKind = (value: unknown) => one(value, ["wet", "dirty", "mixed"]);
+  // A widget counts the last 12 hours. What an older entry was stays here.
+  const counted = Date.now() - 12 * 60 * 60 * 1000;
+  const mark = (value: unknown) => {
+    const m = of(value);
+    const at_ms = int(m.at_ms);
+    const kind = one(m.kind, ["nursing", "bottle", "diaper"]);
+    const ml = maybe(m.ml, volume);
+    const diaper = maybe(m.diaper, diaperKind);
+    return {
+      at_ms,
+      kind,
+      side: side(m.side),
+      // Left out if unknown: that isn't zero.
+      ...(at_ms >= counted && {
+        ...(kind === "bottle" && ml !== null && { ml }),
+        ...(kind === "diaper" && diaper !== null && { diaper }),
+      }),
+    };
+  };
   try {
     const { since_ms, day_ms, feeds, bottle_ml, wet, dirty, marks, ...last } =
       of(raw);
@@ -62,11 +86,7 @@ function shown(raw: unknown) {
       bottle_ml: amount(bottle_ml),
       wet: int(wet),
       dirty: int(dirty),
-      marks: marks.map(of).map((m) => ({
-        at_ms: int(m.at_ms),
-        kind: one(m.kind, ["nursing", "bottle", "diaper"]),
-        side: side(m.side),
-      })),
+      marks: marks.map(mark),
       feed: maybe(last.feed, (value) => {
         const feed = of(value);
         return {
@@ -80,7 +100,7 @@ function shown(raw: unknown) {
         const diaper = of(value);
         return {
           at_ms: int(diaper.at_ms),
-          kind: one(diaper.kind, ["wet", "dirty", "mixed"]),
+          kind: diaperKind(diaper.kind),
         };
       }),
       estimate: maybe(last.estimate, (value) => {

@@ -217,11 +217,13 @@ proof of enforcement.
   key can read the last feed, last diaper, nursing start and last change
   times for one active membership, and since 2026-12-25 what a widget shows
   ([owner decision, #731](https://github.com/changelog-app/changelog/issues/731)): feed and diaper
-  marks of the last 12 hours, one day's totals, kind, side and amount of the last feed, kind of the
-  last diaper, the automatic next-feed time. It cannot read or write journal entries. Never in
+  marks of the last 12 hours, since 2026-12-26 with each bottle's amount and each diaper's kind
+  ([choice A, #743](https://github.com/changelog-app/changelog/issues/743#issuecomment-8090149134)),
+  one day's totals, kind, side and amount of the last feed, kind of the last diaper, the automatic next-feed time. It cannot read or write journal entries. Never in
   the answer: notes, names, milk type, growth, pumps, entry IDs, authors. Database and function
-  each rebuild it from the field list, whatever a phone sends. Leave, Remove, End, sign-out, erase
-  and account deletion end access as before. `Cache-Control: no-store`; no logs of content.
+  each rebuild it from the field list, whatever a phone sends. Stale content reveals no amount or
+  diaper kind from more than 12 hours ago, except the last feed and diaper.
+  Leave, Remove, End, sign-out, erase and account deletion end access as before. `Cache-Control: no-store`; no logs of content.
 - A member's phone sends that content. A modified client could publish wrong totals
   to the other phones' widgets, as it could already log wrong entries. Opening the app shows the
   entries themselves.
