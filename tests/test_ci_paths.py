@@ -182,7 +182,7 @@ extension QuickLogScreenshotTests {
   #endif
 
   private final class Box {
-    let id = guarded()
+    let id = guarded("https://a.b", app.home())
   }
 
   @MainActor internal func testTimersLight() throws { try seed("{", Box()) }
@@ -190,6 +190,10 @@ extension QuickLogScreenshotTests {
   func only() {}
 
   override func setUp() {}
+}
+
+extension XCUIApplication {
+  func home() {}
 }
 """
         rows = text.splitlines()
@@ -208,7 +212,7 @@ extension QuickLogScreenshotTests {
             for code, found in (('"x")', {"DayLine"}), ("only()", {"MainOnly", "Today"}), ("static let wait", both),
                                 ("_ name: String", both), ("app(Self.wait", both), ("      b", both), ("a()", {"Timers"}),
                                 ("let id", {"Timers"}), ("func only", {"MainOnly", "Today"}), ("import XCTest", today),
-                                ("extension", today), ("setUp", today)):
+                                ("extension", today), ("setUp", both), ("func home", {"Timers"})):
                 with self.subTest(code=code):
                     self.assertEqual(areas(**self.edit(text, at(code))), found)
             self.assertEqual(areas(**self.edit(text, at('"x")'), at("only()"))), {"DayLine", "MainOnly"})
@@ -223,6 +227,8 @@ extension QuickLogScreenshotTests {
             self.assertEqual(areas(**one("+", at("@available"))), {"MainOnly", "Today"})
             self.assertEqual(areas(**one("+", at("      b") - 1)), both)
             self.assertEqual(areas(**one("-", at("@available"))), {"DayLine", "MainOnly"})
+            gone = {"patch": "@@ -3,2 +3,1 @@\n-  override func tearDown() {}\n extension QuickLogScreenshotTests {", "changes": 1}
+            self.assertEqual(len(areas(**gone)), 1)
             # No patch, one cut short in its changes or its context, or main moved the lines: everything in the file.
             fits = self.edit(text, at('"x")'))
             for more in ({}, {**fits, "changes": 9}, {**fits, "patch": fits["patch"].replace("-9,1 +9,1", "-9,2 +9,2")},
@@ -241,6 +247,7 @@ extension QuickLogScreenshotTests {
         for name, code, areas in (("CaregiverScreens", "func openCaregivers", {"OfflineSync", "SharingHealth", "SharingSetup"}),
                                   ("LogSheetEvidence", "func revealLogSheetControl", {"FailedSave", "LogSheets"}),
                                   ("SyntheticJournal", "func launchOnFreshSimulator", pictures),
+                                  ("EvidenceTestCase", "override func record", pictures),
                                   ("ConcurrentTimerScreens", "func captureFailedSave", {"FailedSave"}),
                                   # #714: every `button.label` and `.tap()` counted as a use, so all 22 areas ran.
                                   ("HomeWidgetEvidence", "func label", {"WidgetEditor", "Widgets"}),

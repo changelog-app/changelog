@@ -162,33 +162,37 @@ def edited(file, lines):
     return {own[line][1] for edit in edits for line in edit if line in own}
 
 
-# A name on its own, or after `self.` or a type; not `button.label`. Then whether it is called.
-USE = re.compile(r"(?:\b(self|[A-Z]\w*)\.|(?<![\w.]))(\w+)(\s*[({])?")
+# A name on its own, or after `self.` or a type, or after anything else (`button.label`). Then whether it is called.
+USE = re.compile(r"(?:\b(self|[A-Z]\w*)\.|(\.)|(?<![\w.]))(\w+)(\s*[({])?")
 
 
 def users():
     """{member name: `<Class>/<test>` ids that reach it}: tests that use it, or use a member that reaches it. A function
-    counts where it is called (#714: `label` and `tap` matched every `button.label` and `.tap()`)."""
-    named, called, functions, tests, found = {}, {}, set(), {}, {}
+    counts where it is called; `x.name` only for the members of other types than the tests' own (#714: `label` and `tap`
+    matched every `button.label` and `.tap()`). XCTest calls an override itself, so every test reaches it."""
+    uses, functions, others, tests, hooks, found = {}, set(), set(), {}, set(), {}
     for path in sorted((ROOT / UI_TESTS).glob("*.swift")):
         lines = source(path).splitlines()
         for number, (kind, name) in members(lines).items():
-            code = lines[number - 1].split("//")[0]
-            for owner, word, call in USE.findall(code):
-                named.setdefault(name, set()).update((owner, word))
-                if call:
-                    called.setdefault(name, set()).add(word)
+            code = re.sub(r"(^|\s)//.*", "", lines[number - 1])
+            for owner, dot, word, call in USE.findall(code):
+                uses.setdefault(name, set()).update({(word, bool(dot), bool(call)), (owner, False, False)})
             if re.search(rf"\bfunc {name}\b", code):
                 functions.add(name)
+            if "override " in code:
+                hooks.add(name)
+            if not kind.endswith(("Tests", "TestCase")):
+                others.add(name)
             if name.startswith("test"):
                 tests.setdefault(name, set()).add(f"{kind}/{name}")
     for test, ids in tests.items():
-        queue, seen = [test], set()
+        queue, seen = [test, *hooks], set()
         while queue:
             name = queue.pop()
-            if name in named and name not in seen:
+            if name in uses and name not in seen:
                 seen.add(name)
-                queue += named[name] - functions | called.get(name, set())
+                queue += [word for word, dot, call in uses[name]
+                          if (call or word not in functions) and (not dot or word in others)]
                 found.setdefault(name, set()).update(ids)
     return found
 
@@ -250,6 +254,9 @@ def areas(files, plan="", sets=None):
                         claimed |= mine
                     elif mine:
                         shared.append(mine & pictured or mine)
+                if re.search(r"(?m)^-.*\boverride ", file.get("patch") or ""):  # Gone: XCTest called it in every test.
+                    shared.append(pictured)
+                    using |= pictured
                 draws = not using & pictured
             else:
                 draws = not claimed and (DRAWS.search(text) or not (text and path.startswith("App/")))
