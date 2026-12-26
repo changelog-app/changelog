@@ -21,6 +21,24 @@
       "covers": [
         285
       ]
+    },
+    {
+      "issue": 652,
+      "title": "offline erase on two iPhones",
+      "after": "1e5d7864489863da34fd4759a98416ccd3badd26",
+      "setup": "Use two test iPhones (A and B) in a disposable shared log, with the owner on B. Use synthetic entries only. This test deletes the journal on A.",
+      "steps": [
+        "Install build {build} on both iPhones. Save a test entry on B and confirm it syncs to A.",
+        "Disconnect A from all networks. On A, open Settings, then Data, and confirm Erase this iPhone. Check that the result says removal could not be confirmed and tells you what the owner can do.",
+        "Check that A's Timeline is empty. Force-quit Changelog on A, reconnect it, and lock it without reopening the app.",
+        "Start a feed timer on B. Check that no timer appears on A's Lock Screen or Dynamic Island. Stop the feed on B, then reopen Changelog on A."
+      ],
+      "expected": "A stays signed out with an empty Timeline and receives no remote timer. B keeps the original entry and the finished feed.",
+      "evidence": {
+        "images": 2,
+        "note": "The erase warning and A's Lock Screen while the timer runs on B"
+      },
+      "complete": true
     }
   ]
 }
