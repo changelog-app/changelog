@@ -204,22 +204,23 @@ struct JournalFeedback: View {
   @Environment(\.pebblePalette) private var palette
 
   var body: some View {
-    if store.banner != nil || store.activeUndo != nil {
+    let offer = store.activeUndo
+    if store.banner != nil || offer != nil {
       VStack(spacing: 4) {
-        if let offer = store.activeUndo {
-          let pending = store.failures.first { $0.id == offer.pendingID }
+        let pending = store.failures.first { $0.id == offer?.pendingID }
+        if let pending, store.phase != .working {
+          QuickLogBanner(
+            banner: .rejected(pending.failedTitle), phase: store.phase,
+            retry: {}
+          )
+          .accessibilityElement(children: .combine)
+          .accessibilityIdentifier("entryUndoFailure")
+        } else {
+          banner
+        }
+        if let offer {
           let reason = store.validation(for: offer.entry.id, replacement: offer.entry.value)
           let canUndo = store.phase == .ready && reason == nil
-          if let pending, store.phase != .working {
-            QuickLogBanner(
-              banner: .rejected(pending.failedTitle), phase: store.phase,
-              retry: {}
-            )
-            .accessibilityElement(children: .combine)
-            .accessibilityIdentifier("entryUndoFailure")
-          } else {
-            banner
-          }
           Button("Undo removal") { Task { _ = await store.undo(offerID: offer.id) } }
             .padding(.horizontal, Pebble.Size.pillPaddingHorizontal)
             .frame(minHeight: Pebble.Size.minTapTarget)
@@ -232,8 +233,6 @@ struct JournalFeedback: View {
             Text(offer.failureReason ?? "Your entry is kept on this screen.").font(.footnote)
           } else if let reason {
             Text(reason).font(.footnote)
-          } else {
-            banner
           }
         }
       }
