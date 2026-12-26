@@ -231,10 +231,15 @@
           try? seedFixture(in: directory, events: dayLineEvents(now: fixedDate))
         }
       }
+      let undoClock: RemovalUndoClock =
+        defaults.bool(forKey: "qaHoldRemovalUndo")
+        ? .init(now: { .zero }, sleep: { _ in try await Task.sleep(for: .seconds(3600)) })
+        : .continuous
       let store = QuickLogStore(
         source: .local(journal),
         widgetPublisher: defaults.bool(forKey: "qaWidget") ? .live : .disabled,
-        accountFiles: AccountJournalFiles(directory: directory), clock: { QAHooks.date(.now) })
+        accountFiles: AccountJournalFiles(directory: directory), clock: { QAHooks.date(.now) },
+        undoClock: undoClock)
       store.qaFailNextStop = defaults.bool(forKey: "qaFailSaves")
       return store
     }

@@ -11,7 +11,9 @@ final class QuickLogStore {
   let publisher: SnapshotPublisher
   let accountFiles: AccountJournalFiles?
   let session: SyncSession?
-  weak var sharing: CaregiverFlow?
+  weak var sharing: CaregiverFlow? {
+    didSet { if oldValue !== sharing { connectUndo(to: sharing) } }
+  }
   weak var live: PracticeLiveSync?
   private(set) var events: [CareEvent] = []
   var newerNotice = NewerNoticeState()
@@ -30,16 +32,14 @@ final class QuickLogStore {
   var confirmedPumpStop: CareEvent?
   var timelinePastPumpPresented = false
   private(set) var resumedNursing = false
-  private var removedEntry: TimelineEntry?
-  var undoEntry: TimelineEntry? {
-    guard let removedEntry,
-      !failures.contains(where: {
-        if case .correction(let id, .some, _) = $0.kind { return id == removedEntry.id }
-        return false
-      })
-    else { return nil }
-    return removedEntry
-  }
+  let undoClock: RemovalUndoClock
+  let removalGeneration = RemovalGeneration()
+  @ObservationIgnored var removalEpoch: UInt = 0
+  var removalScopes: [UUID: RemovalScope] = [:]
+  var undoOffer: UndoOffer?
+  var undoTabVisible = false
+  var undoAssistiveTechnology = false
+  @ObservationIgnored var undoExpiry: Task<Void, Never>?
   var entries: [TimelineEntry] { timeline.entries }
   @ObservationIgnored private var preferenceObserver: AnyCancellable?
   @ObservationIgnored var pendingWidgetRepublish = false
@@ -65,9 +65,10 @@ final class QuickLogStore {
 
   init(
     source: Source, widgetPublisher: SnapshotPublisher, accountFiles: AccountJournalFiles? = nil,
-    clock: @escaping () -> Date = { .now }
+    clock: @escaping () -> Date = { .now }, undoClock: RemovalUndoClock = .continuous
   ) {
     self.clock = clock
+    self.undoClock = undoClock
     estimateNow = clock()
     switch source {
     case .local(let journal):
@@ -94,7 +95,7 @@ final class QuickLogStore {
     do {
       let (count, snapshot) = try await write(journal, publisher)
       if count > 0 || banner == .unreadable {
-        removedEntry = nil
+        clearUndo()
         confirmedPumpStop = nil
         show(nil)
       }
@@ -139,9 +140,7 @@ final class QuickLogStore {
     show(nil)
     retryAnchors[event.id] = events.last?.id
     pendingRadialMinutes[event.id] = radialMinutes
-    let result = await commit(
-      event, expecting: expectedEntries[event.id], journal: journal, publisher: publisher)
-    return await finish(result, for: event)
+    return await commitSave(event)
   }
 
   func savePastFeed(side: Side?, duration: TimeInterval, endingAt end: Date) async -> Bool {
@@ -184,19 +183,24 @@ final class QuickLogStore {
     if let stop = pastFeedStops[id] {
       return await savePastFeed(start: event, stop: stop, recovering: true)
     }
+    let scope = removalScopes[id]
+    guard checkRemovalResult(scope, id: id) else { return false }
     phase = .working
     show(nil)
     do {
       let (snapshot, result) = try await Self.recover(
         event, after: retryAnchors[id], expecting: expectedEntries[id], journal: journal,
-        publisher: publisher)
+        publisher: publisher, removalWrite: removalWrite(scope))
+      guard checkRemovalResult(scope, id: id) else { return false }
       project(snapshot)
-      if let result { return await finish(result, for: event) }
+      if let result { return await finish(result, for: event, scope: scope) }
       confirm(event)
       queueSync()
       return true
     } catch {
+      guard checkRemovalResult(scope, id: id) else { return false }
       unavailable()
+      explainUndoFailure(event)
       return false
     }
   }
@@ -223,7 +227,9 @@ final class QuickLogStore {
     phase = .ready
   }
 
-  private func forget(_ id: UUID) {
+  func forget(_ id: UUID) {
+    if undoOffer?.pendingID == id { clearUndo() }
+    removalScopes.removeValue(forKey: id)
     failures.removeAll { $0.id == id }
     retryAnchors.removeValue(forKey: id)
     pastFeedStops.removeValue(forKey: id)
@@ -243,65 +249,43 @@ final class QuickLogStore {
 }
 
 extension QuickLogStore {
-  func cleanUpAccount(eraseThisIPhone: Bool) async throws {
-    guard let accountFiles, phase != .working else { throw BackupStoreError.notReady }
-    let previousPhase = phase
-    phase = .working
-    do {
-      try await accountFiles.cleanUp(
-        erase: eraseThisIPhone, journal: journal, widgetPublisher: publisher)
-    } catch {
-      phase = previousPhase
-      throw error
-    }
-    if eraseThisIPhone {
-      pendingRemovals.removeAll()
-      expectedEntries.removeAll()
-      retryAnchors.removeAll()
-      pendingRadialMinutes.removeAll()
-      confirmedRadial = nil
-      pastFeedStops.removeAll()
-      failures.removeAll()
-      syncState = nil
-      verifiedForSync.removeAll()
-      recentSyncSaves.removeAll()
-      catchUpFailed = false
-      removedEntry = nil
-      confirmedPumpStop = nil
-      resumedNursing = false
-      timelinePastPumpPresented = false
-      eraseGeneration = UUID()
-      show(nil)
-      project(([], .none))
-    }
-    phase = eraseThisIPhone ? .ready : previousPhase
+  func resetAfterErase() {
+    expectedEntries.removeAll()
+    retryAnchors.removeAll()
+    pendingRadialMinutes.removeAll()
+    confirmedRadial = nil
+    pastFeedStops.removeAll()
+    failures.removeAll()
+    syncState = nil
+    verifiedForSync.removeAll()
+    recentSyncSaves.removeAll()
+    catchUpFailed = false
+    confirmedPumpStop = nil
+    resumedNursing = false
+    timelinePastPumpPresented = false
+    eraseGeneration = UUID()
+    show(nil)
+    project(([], .none))
   }
 
-  private func finish(_ result: CommitResult, for event: CareEvent) async -> Bool {
+  func finish(
+    _ result: CommitResult, for event: CareEvent, scope: RemovalScope? = nil
+  ) async -> Bool {
     switch result {
     case .invalidEntry(let error):
       // Validation runs before any bytes are written. Retrying cannot recover this change.
       let wasRadial = pendingRadialMinutes[event.id] != nil
       forget(event.id)
       if error == .entryChanged || wasRadial {
-        guard await load() else { return false }
+        let loaded = await load(scope: scope)
+        guard checkRemovalResult(scope, id: event.id), loaded else { return false }
       }
       show(.rejected(Self.message(for: error)), id: event.id)
       phase = .ready
       failedCount += 1
       return false
     case .saved:
-      // Reload entries written by shortcuts since the last refresh.
-      if await load() {
-        confirm(event)
-        queueSync()
-      } else {
-        updateUndo(for: event)
-        confirmedRadial = pendingRadialMinutes[event.id].map { (event.id, $0) }
-        forget(event.id)
-        savedCount += 1
-      }
-      return true
+      return await finishSaved(event, scope: scope)
     case .alreadyRunning, .notRunning, .feedChanged, .alreadyStopped:
       let wasPending = failures.contains { $0.id == event.id }
       forget(event.id)
@@ -327,10 +311,29 @@ extension QuickLogStore {
       // Verification can fail after a write lands. Retry must check the same event.
       failures.removeAll { $0.id == event.id }
       failures.append(event)
-      if await load(recovering: [event]) { phase = .ready }
+      let loaded = await load(recovering: [event], scope: scope)
+      guard checkRemovalResult(scope, id: event.id) else { return false }
+      if loaded { phase = .ready }
+      explainUndoFailure(event, result: result)
       failedCount += 1
       return false
     }
+  }
+
+  private func finishSaved(_ event: CareEvent, scope: RemovalScope?) async -> Bool {
+    // Reload entries written by shortcuts since the last refresh.
+    let loaded = await load(scope: scope)
+    guard checkRemovalResult(scope, id: event.id) else { return false }
+    if loaded {
+      confirm(event)
+      queueSync()
+    } else {
+      updateUndo(for: event)
+      confirmedRadial = pendingRadialMinutes[event.id].map { (event.id, $0) }
+      forget(event.id)
+      savedCount += 1
+    }
+    return true
   }
 
   func project(_ history: JournalRead) {
@@ -340,9 +343,7 @@ extension QuickLogStore {
     events = history.events
     timeline = Timeline(events: events)
     summary = Summary(timeline: timeline)
-    if let removedEntry, entries.contains(where: { $0.id == removedEntry.id }) {
-      self.removedEntry = nil
-    }
+    reconcileUndo()
   }
 
   func confirm(_ event: CareEvent) {
@@ -369,15 +370,5 @@ extension QuickLogStore {
     show(.saved(event), id: event.id)
     phase = .ready
     savedCount += 1
-  }
-
-  private func updateUndo(for event: CareEvent) {
-    if case .correction(let id, let replacement, _) = event.kind {
-      if replacement == nil, phase == .unavailable || !entries.contains(where: { $0.id == id }) {
-        removedEntry = pendingRemovals[event.id]
-      } else if removedEntry?.id == id {
-        removedEntry = nil
-      }
-    }
   }
 }

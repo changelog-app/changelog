@@ -1,5 +1,6 @@
 import Core
 import SwiftUI
+import UIKit
 
 @main
 struct ChangelogApp: App {
@@ -232,6 +233,16 @@ struct PebbleRoot: View {
     .onReceive(openToday) { _ in
       page = .today
     }
+    .onChange(of: page, initial: true) { old, new in
+      if old != new { store.updateUndoPresentation(visible: false, assistiveTechnology: false) }
+      updateUndoAccessibility()
+    }
+    .onReceive(NotificationCenter.default.publisher(for: Self.voiceOverStatusChanged)) { _ in
+      updateUndoAccessibility()
+    }
+    .onReceive(NotificationCenter.default.publisher(for: Self.switchControlStatusChanged)) { _ in
+      updateUndoAccessibility()
+    }
     .onOpenURL { url in
       if url == CareWidgetFile.todayURL {
         NotificationCenter.default.post(name: OpenTodayForTimerIntent.notification, object: nil)
@@ -255,6 +266,17 @@ struct PebbleRoot: View {
 }
 
 extension PebbleRoot {
+  private static let voiceOverStatusChanged = UIAccessibility.voiceOverStatusDidChangeNotification
+  private static let switchControlStatusChanged =
+    UIAccessibility.switchControlStatusDidChangeNotification
+
+  private func updateUndoAccessibility() {
+    store.updateUndoPresentation(
+      visible: page != .today,
+      assistiveTechnology: UIAccessibility.isVoiceOverRunning
+        || UIAccessibility.isSwitchControlRunning)
+  }
+
   private func announceSyncFailure(_ status: SyncStatus?) {
     guard scenePhase == .active, status == .failed else { return }
     AccessibilityNotification.Announcement("Couldn't sync. Tap to retry.").post()
@@ -281,7 +303,9 @@ extension PebbleRoot {
     #endif
     do {
       let delay: Duration =
-        if case .nursingStop = event.kind { .seconds(8) } else { .seconds(minutes == nil ? 4 : 8) }
+        if case .nursingStop = event.kind { Pebble.undoAutoDismiss } else {
+          minutes == nil ? .seconds(4) : Pebble.undoAutoDismiss
+        }
       try await Task.sleep(for: delay)
       store.dismissSaved(event.id)
     } catch {}

@@ -1,0 +1,50 @@
+import XCTest
+
+extension QATour {
+  func timelineUndo() {
+    let undo = app.buttons["entryUndo"]
+    for mode in modesIncludingAX5 {
+      launchUndoFixture(mode, hold: true)
+      step("timeline-undo-clear", flow: "timeline") {
+        if mode == "ax5" { try requireProbe("ax5=true") }
+        try deleteForUndoCapture()
+        let last = app.buttons.matching(identifier: "timelineRow")
+          .matching(NSPredicate(format: "label BEGINSWITH %@", "Nursing, left")).firstMatch
+        let scroll = app.scrollViews.firstMatch
+        for _ in 0..<12 where !last.isHittable || last.frame.maxY > undo.frame.minY {
+          scroll.swipeUp()
+        }
+        try check(last.isHittable, "Last row cannot be reached")
+        try check(last.frame.minY >= app.navigationBars["Timeline"].frame.maxY, "Row top clipped")
+        try check(last.frame.maxY <= undo.frame.minY, "Undo covers the last row")
+        try check(undo.isHittable, "Undo is no longer visible")
+      }
+    }
+    launchUndoFixture(appearance, hold: false)
+    step("timeline-undo-expired", flow: "timeline") {
+      try deleteForUndoCapture()
+      try check(undo.waitForNonExistence(timeout: 12), "Undo did not expire")
+    }
+  }
+
+  private func launchUndoFixture(_ mode: String, hold: Bool) {
+    launch(
+      mode,
+      extra: [
+        "-qaDayLineFixture", "YES", "-qaNow", "2025-12-15T03:12",
+        "-qaHoldRemovalUndo", hold ? "YES" : "NO",
+      ])
+  }
+
+  private func deleteForUndoCapture() throws {
+    try press(tab("Timeline"))
+    let row = app.buttons.matching(identifier: "timelineRow")
+      .matching(NSPredicate(format: "label BEGINSWITH %@", "Diaper, wet")).firstMatch
+    let scroll = app.scrollViews.firstMatch
+    for _ in 0..<8 where !row.isHittable { scroll.swipeUp() }
+    try press(row)
+    try press(app.buttons["entryDelete"])
+    try press(app.buttons["Remove from timeline"])
+    try require(app.buttons["entryUndo"])
+  }
+}

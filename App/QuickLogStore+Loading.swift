@@ -225,27 +225,6 @@ extension QuickLogStore {
     }
     return true
   }
-
-  func correct(
-    _ id: UUID, replacement: Entry?, expecting value: Entry? = nil, eventID: UUID = UUID()
-  ) async -> Bool {
-    guard phase == .ready, !failures.contains(where: { $0.id == eventID }),
-      value != nil || validation(for: id, replacement: replacement) == nil
-    else {
-      return false
-    }
-    if replacement == nil {
-      guard let original = value ?? entries.first(where: { $0.id == id })?.value else {
-        return false
-      }
-      pendingRemovals[eventID] = TimelineEntry(id: id, value: original)
-    }
-    expectedEntries[eventID] = value
-    let observed = Timeline.observedIDs(for: id, in: events)
-    return await save(
-      CareEvent(
-        id: eventID, kind: .correction(entryID: id, replacement: replacement, observed: observed)))
-  }
 }
 
 extension QuickLogStore {
@@ -351,23 +330,26 @@ extension QuickLogStore {
       verifiedForSync.subtract(pending.compactMap { pastFeedStops[$0.id]?.id })
     }
     if banner == .unreadable { show(nil) }
-    for event in pending where events.contains(event) {
+    for event in pending where failures.contains(event) && events.contains(event) {
       confirm(event)
     }
     phase = .ready
     await retrySync()
   }
 
-  func load(recovering pending: [CareEvent] = [], publish: Bool = false) async -> Bool {
+  func load(
+    recovering pending: [CareEvent] = [], publish: Bool = false, scope: RemovalScope? = nil
+  ) async -> Bool {
     do {
-      project(
-        try await Self.snapshot(
-          journal: journal, pending: pending, publisher: publish ? publisher : nil,
-          pairedStops: pastFeedStops))
+      let history = try await Self.scopedSnapshot(
+        journal: journal, pending: pending, publisher: publish ? publisher : nil,
+        pairedStops: pastFeedStops, removalWrite: removalWrite(scope))
+      guard isCurrent(scope) else { return false }
+      project(history)
       return true
     } catch {
       // Keep the last known summary (including the timer) behind disabled controls.
-      unavailable()
+      if isCurrent(scope) { unavailable() }
       return false
     }
   }
