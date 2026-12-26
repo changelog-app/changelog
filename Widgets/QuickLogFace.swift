@@ -262,7 +262,7 @@ extension QuickLogFace {
 
   private func surface(stop: Bool) -> some View {
     let shape = RoundedRectangle(cornerRadius: small ? Style.smallRadius : Style.mediumRadius)
-    let idleFill = showsBackground ? palette.surfaceRecessed : palette.logButtonFill
+    let idleFill = showsBackground && !standby ? palette.surfaceRecessed : palette.logButtonFill
     let fill = stop ? palette.stopFill : idleFill
     return shape.fill(mode == .accented ? Color.primary.opacity(0.16) : fill)
       .overlay {

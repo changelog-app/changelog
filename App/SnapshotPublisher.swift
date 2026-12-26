@@ -169,6 +169,16 @@ struct SnapshotPublisher: Sendable {
     }
   }
 
+  /// False once an erase is under way. It can start between two writes, so each one asks again.
+  private func writeFiles(_ phone: PhoneWidgetState, _ snapshot: WidgetSnapshot) throws -> Bool {
+    guard !eraseBlocked() else { return false }
+    // First: a snapshot with an entry nobody else has must never look shared.
+    try writePhone(phone)
+    guard !eraseBlocked() else { return false }
+    try write(snapshot)
+    return !eraseBlocked()
+  }
+
   private func writeSnapshot(
     _ projection: Projection?, generatedAt: Date, preferencesOnly: Bool = false
   ) {
@@ -187,18 +197,12 @@ struct SnapshotPublisher: Sendable {
       summary: projection.summary, generatedAt: generatedAt, preference: settings.estimate,
       calendar: .current, volumeUnit: settings.volumeUnit)
     do {
-      if eraseBlocked() {
-        CareWidgetFile.confirmation(.clear, in: confirmationContainer)
-      } else {
-        // First: a snapshot with an entry nobody else has must never look shared.
-        try writePhone(
-          PhoneWidgetState(
-            summary: projection.summary, revision: projection.revision,
-            estimate: settings.estimate, volumeUnit: settings.volumeUnit))
-        try write(snapshot)
-        let update = tap.map(CareWidgetFile.ConfirmationUpdate.tap) ?? .clear
-        CareWidgetFile.confirmation(update, in: confirmationContainer)
-      }
+      let phone = PhoneWidgetState(
+        summary: projection.summary, revision: projection.revision,
+        estimate: settings.estimate, volumeUnit: settings.volumeUnit)
+      let confirmed = try writeFiles(phone, snapshot) ? tap : nil
+      CareWidgetFile.confirmation(
+        confirmed.map(CareWidgetFile.ConfirmationUpdate.tap) ?? .clear, in: confirmationContainer)
       reload()
     } catch {
       // The widget is derived data. A failed write must not change the journal result.

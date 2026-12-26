@@ -187,6 +187,37 @@ struct QuickLogConfirmationTests {
     #expect(entry.content.snapshot == nil)
   }
 
+  @Test func eraseStartingBetweenTheWritesStopsSnapshotAndConfirmation() async throws {
+    defer { try? FileManager.default.removeItem(at: group) }
+    try #require(CareWidgetFile.confirmation(.tap(.bottle), in: group) != nil)
+    let erasing = Mutex(false)
+    let reloads = Mutex(0)
+    let publisher = SnapshotPublisher(
+      write: { _ in Issue.record("Snapshot written during erase") },
+      writePhone: { _ in erasing.withLock { $0 = true } },
+      reload: { reloads.withLock { $0 += 1 } }, confirmationContainer: group,
+      eraseBlocked: { erasing.withLock { $0 } })
+    publisher.confirming(.bottle).publish([CareEvent(kind: .diaper(.wet))])
+    await publisher.finishPublication()
+    #expect(reloads.withLock { $0 } == 1)
+    #expect(!FileManager.default.fileExists(atPath: file.path))
+  }
+
+  @Test func onlyAReadableRealSnapshotShowsAConfirmation() {
+    let now = Date.now
+    let taps = QuickLogConfirmation(bottle: 1, expiry: now + 90)
+    func confirmed(_ content: CareWidgetContent) -> Int {
+      QuickLogWidgetEntry.timeline(
+        CareWidgetEntry(date: now, content: content).timeline, slots: [], confirmation: taps
+      ).entries.count(where: { $0.confirmation != nil })
+    }
+    let summary = Core.Summary(events: [CareEvent(kind: .diaper(.wet))])
+    #expect(confirmed(.ready(WidgetSnapshot(summary: summary, generatedAt: now))) > 0)
+    for content: CareWidgetContent in [.empty, .unavailable, .emptyDemo, .demoMode] {
+      #expect(confirmed(content) == 0)
+    }
+  }
+
   @Test func failedSnapshotCannotConfirmATap() async {
     defer { try? FileManager.default.removeItem(at: group) }
     let publisher = SnapshotPublisher(

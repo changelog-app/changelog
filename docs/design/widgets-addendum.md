@@ -35,7 +35,7 @@ Extends [`pebble-spec.md`](pebble-spec.md). Section numbers (§) refer to that f
 | Kind | Display name | Gallery description | Families | Tap |
 |---|---|---|---|---|
 | `CareWidgetFile.kind` (existing) | Care times | "See the last 12 hours of feeds and diapers." | `systemSmall`, `systemMedium`, `systemLarge`, `accessoryRectangular` ([Lock Screen addendum](lock-screen-addendum.md) §5) | Anywhere opens Today (`widgetURL`) |
-| `QuickLogWidget.kind` | Quick log | "Log a diaper or start and stop timers." | `systemSmall`, `systemMedium` | Bottle repeats the last usable bottle or opens the sheet; other buttons log diapers or control timers |
+| `QuickLogWidget.kind` | Quick log | "Log a bottle or diaper in one tap, or start and stop timers." plus the [slot guidance](quick-log-widget-addendum.md#a-which-buttons) | `systemSmall`, `systemMedium` | Bottle repeats the last usable bottle or opens the sheet; other buttons log diapers or control timers |
 
 - **Backgrounds:** Care times and Quick log use `surfaceRaised`. Quick log keys use `surfaceRecessed` on Home and the raised fill in StandBy.
 - **Remove** the in-tile "Changelog" / "Changelog · Practice" caption. iOS prints the name under the widget. Practice gets its own marker (section 8).
@@ -386,7 +386,7 @@ Targets as §15: 7:1 for primary text and timers, 4.5:1 for other text, 3:1 for 
   - Estimate: "Next feed estimate: around 3:36 PM."
   - Large: "Today: 6 feeds, 300 milliliters by bottle, 5 wet, 3 dirty."
 - **Never read the hero string.** Spell durations. Don't announce every minute.
-- **Quick log:** read each button in slot order, not the last feed. "Start nursing"; "Stop nursing, 12 minutes"; "Log bottle", hint "Opens Changelog to enter the amount"; "Log wet diaper"; "Log dirty diaper"; "Start pumping"; "Stop pumping, 6 minutes". Hidden details use idle timer names with no time.
+- **Quick log:** read each button in slot order, not the last feed. "Start nursing"; "Stop nursing, 12 minutes"; "Log bottle", hint "Repeats the last amount and milk type. If there’s no previous bottle, opens Changelog."; "Log wet diaper"; "Log dirty diaper"; "Start pumping"; "Stop pumping, 6 minutes". Hidden details use idle timer names with no time.
 
 ### Other
 

@@ -5,6 +5,7 @@
     "WidgetScreenshotTests/testQuickLogEditor"
   ],
   "paths": [
+    "App/OpenQuickLogIntents.swift",
     "Widgets/QuickLogWidget.swift"
   ],
   "light": [

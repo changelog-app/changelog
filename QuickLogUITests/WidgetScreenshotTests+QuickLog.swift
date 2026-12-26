@@ -94,6 +94,7 @@ extension WidgetScreenshotTests {
         outside.tap()
         settle()
       }
+      if size == .medium { logBottle(from: icon) }
       icon.press(forDuration: 1.5)
       try tap("Remove Widget", on: springboard, family: "home")
       try tap("Remove", on: springboard, family: "home")
@@ -103,6 +104,15 @@ extension WidgetScreenshotTests {
       addQuickLogBoard(try XCTUnwrap(editors[mode]), named: "widget-quick-log-edit-\(mode)")
       addQuickLogBoard(try XCTUnwrap(faces[mode]), named: "widget-quick-log-installed-\(mode)")
     }
+  }
+
+  /// One real tap: no unit test reaches the way from the installed button to the journal.
+  private func logBottle(from widget: XCUIElement) {
+    let bottle = widget.buttons["Log bottle"]
+    bottle.tap()
+    let logged = XCTNSPredicateExpectation(
+      predicate: NSPredicate(format: "value == %@", "Logged"), object: bottle)
+    XCTAssertEqual(XCTWaiter.wait(for: [logged], timeout: Self.busyTimeout), .completed)
   }
 
   private func configure(

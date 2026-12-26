@@ -31,19 +31,14 @@ struct QuickLogConfiguration: WidgetConfigurationIntent {
 
   static var parameterSummary: some ParameterSummary {
     When(widgetFamily: .equalTo, .systemSmall) {
-      Summary(
-        """
-        Empty slots follow Settings. Choose Off to show fewer buttons. \
-        On the small widget, a running timer can replace the last button so you can stop it.
-        """
-      ) {
+      Summary("Choose which buttons appear.") {
         \.$topLeft
         \.$topRight
         \.$bottomLeft
         \.$bottomRight
       }
     } otherwise: {
-      Summary("Empty slots follow Settings. Choose Off to show fewer buttons.") {
+      Summary("Choose which buttons appear.") {
         \.$first
         \.$second
         \.$third
@@ -70,6 +65,22 @@ struct QuickLogWidgetEntry: WidgetKit.TimelineEntry {
   var confirmation: QuickLogConfirmation?
 
   var date: Date { care.date }
+
+  /// Without a readable real snapshot there is no save to confirm. The reload at expiry still removes the file.
+  static func timeline(
+    _ care: WidgetKit.Timeline<CareWidgetEntry>, slots: [QuickLogWidgetLayout.Slot],
+    confirmation: QuickLogConfirmation?
+  ) -> WidgetKit.Timeline<Self> {
+    let ready = care.entries.first.map { $0.content.snapshot != nil && !$0.content.practice }
+    let shown = ready == true ? confirmation : nil
+    return WidgetKit.Timeline(
+      entries: care.entries.map { minute in
+        Self(
+          care: minute, slots: slots,
+          confirmation: shown.flatMap { minute.date < $0.expiry ? $0 : nil })
+      },
+      policy: confirmation.map { .after($0.expiry) } ?? care.policy)
+  }
 }
 
 private struct QuickLogWidgetProvider: AppIntentTimelineProvider {
@@ -89,16 +100,9 @@ private struct QuickLogWidgetProvider: AppIntentTimelineProvider {
     for intent: QuickLogConfiguration, in context: Context
   ) async -> WidgetKit.Timeline<Entry> {
     let entry = await care.refreshedEntry(isPreview: context.isPreview)
-    let timeline = entry.timeline
-    let slots = intent.slots(for: context.family)
-    let confirmation = context.isPreview ? nil : CareWidgetFile.confirmation()
-    return WidgetKit.Timeline(
-      entries: timeline.entries.map { minute in
-        QuickLogWidgetEntry(
-          care: minute, slots: slots,
-          confirmation: confirmation.flatMap { minute.date < $0.expiry ? $0 : nil })
-      },
-      policy: confirmation.map { .after($0.expiry) } ?? timeline.policy)
+    return QuickLogWidgetEntry.timeline(
+      entry.timeline, slots: intent.slots(for: context.family),
+      confirmation: context.isPreview ? nil : CareWidgetFile.confirmation())
   }
 }
 
@@ -112,7 +116,14 @@ struct QuickLogWidget: Widget {
       QuickLogWidgetView(entry: entry)
     }
     .configurationDisplayName("Quick log")
-    .description("Log a diaper or start and stop timers.")
+    // iOS shows this in the gallery and in Edit Widget, but never the parameter summary.
+    .description(
+      """
+      Log a bottle or diaper in one tap, or start and stop timers. \
+      Empty slots follow Settings. Choose Off to show fewer buttons. \
+      On the small widget, a running timer can replace the last button so you can stop it.
+      """
+    )
     .supportedFamilies([.systemSmall, .systemMedium])
   }
 }

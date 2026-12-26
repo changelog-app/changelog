@@ -26,9 +26,10 @@ Choose Bottle, Wet, Dirty, Nursing or Pump. Today's Diaper supplies Wet and Dirt
 - Reserve explicit choices first. Fill Empty slots in order with unused Settings actions. Skip duplicates after the first.
 - Off excludes a slot. Compact gaps in reading order. If nothing remains, fall back to Settings.
   To show only Bottle and Nursing, choose those first and set the rest to Off.
-- Request guidance through the parameter summary. iOS controls its display.
-  “Empty slots follow Settings. Choose Off to show fewer buttons.”
-  Small adds “On the small widget, a running timer can replace the last button so you can stop it.”
+- iOS 27.3 never shows the parameter summary in Edit Widget, only the widget's description (editor captures on
+  [#714](https://github.com/changelog-app/changelog/pull/714)). So the description carries the guidance, on both sizes:
+  “Empty slots follow Settings. Choose Off to show fewer buttons. On the small widget, a running timer can replace the
+  last button so you can stop it.”
 
 ## B. Where does Stop go?
 

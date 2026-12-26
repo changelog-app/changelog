@@ -86,7 +86,7 @@
         .padding(16)
         .frame(width: family == .systemSmall ? 164 : 350, height: 164)
         .background(
-          standby ? Color.clear : palette.background, in: RoundedRectangle(cornerRadius: 26)
+          standby ? Color.clear : palette.surfaceRaised, in: RoundedRectangle(cornerRadius: 26)
         )
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("quick-log-panel-\(id)")
