@@ -79,6 +79,7 @@ struct SwitchFeedSideIntent: LiveActivityIntent {
       return .result()
     }
 
+    @MainActor
     private static var confirmation: Duration {
       #if DEBUG && targetEnvironment(simulator)
         // Run 51969516587: a slow runner's Island had not drawn the label when two seconds were over.
