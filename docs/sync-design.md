@@ -531,6 +531,10 @@ Keep the log and events until the owner deletes the log or their account
 - Subscribe `postgres_changes` INSERT on `public.events`, filter
   `log_id=eq.<log>`; RLS applies (doc). An insert is only a doorbell: it starts a catch-up
   and its payload is ignored. Realtime has no replay; catch up on subscribe, foreground and reconnect too.
+- No live connection while the app is open: start a catch-up every 10 s, also after a failed one, so
+  entries still come in. Reconnect after 1 s, doubling to 60 s, from 1 s again once it was connected. A
+  drop starts one catch-up at once, a failed attempt none. A lost live connection alone is no sync
+  failure ([#744](https://github.com/changelog-app/changelog/issues/744)).
 - One reader for join, catch-up and background push. Take the log's newest `(created_at, id)`
   once. Read up to it in pages of 500 in that order, starting after the durable cursor.
   Then one verified atomic merge, then move the cursor. Interrupted: nothing saved, start over.
@@ -559,12 +563,18 @@ Keep the log and events until the owner deletes the log or their account
   log has the same line; the rest go up.
 - Scope confirmations, conflicts, cursor and pending summary work by account
   and log. Drop late results when that scope changes. Retry `put_summary`
-  after a successful catch-up in the current pass, even if no upload remains.
+  after a successful catch-up in the current pass, even if no upload remains. If only that fails, the
+  pass still counts: entries are through. Retry silently after 1 s, doubling to 60 s.
   A failed read leaves the summary pending.
 - [Status (Pebble)](design/sharing-addendum.md#what-this-iphone-shares): healthy sync stays silent.
+  “Couldn’t sync” means one thing: the last pass failed, so entries don't go up or don't come in. The
+  next good pass clears it. A kept conflict shows in Settings only. Until the first pass after opening
+  ends, Settings shows the state of the last sync.
   Show pending work and problems in Settings and Caregivers. Today and Timeline use
   the [offline button](design/pebble-spec.md#offline-button); only unsent finished entries get row icons.
-  Never claim the partner has seen something. Problem reports and exported diagnostics keep the full sync state.
+  Never claim the partner has seen something. Exported diagnostics carry one state word: `failed` for a
+  failed pass or a kept conflict, `synced` if only the live connection or the summary fails
+  ([decided on #744](https://github.com/changelog-app/changelog/issues/744)).
 - Check membership before each live sync pass, on foreground, and every five
   minutes while active. Only an authenticated `membership_status` reply of
   `removed` sets Core's `sharingEnded` state. Clear the scoped checkpoint and
@@ -727,7 +737,9 @@ one set of merge rules (§3).
   from a widget or Siri publishes both in the same background time. More requests: the pass
   publishes after reading them back. Built from confirmed entries plus the ones in that request.
   Running timers stay out. No content from a phone that can't read one of the log's entries, or has
-  another line under its ID: the totals would miss it. An entry the log refused doesn't count.
+  another line under its ID: the totals would miss it. An entry the log refused doesn't count, but a
+  conflict recorded by builds through 2782 does: they didn't tell the two apart
+  ([#745](https://github.com/changelog-app/changelog/issues/745)).
 - Builds through 2782 send times only and ignore `content`. Their new entry clears the stored
   content. Republishing the same log doesn't.
 
