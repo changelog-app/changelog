@@ -1,24 +1,37 @@
 {
   "area": "Timers",
+  "minutes": 12.2,
   "tests": [
     "QuickLogScreenshotTests/testTimersLight",
-    "QuickLogScreenshotTests/testTimersDark",
-    "QuickLogScreenshotTests/testShortPumpStopLight",
-    "QuickLogScreenshotTests/testShortPumpStopDark",
-    "QuickLogScreenshotTests/testPumpStopBannerKeepsEstimateAboveTray",
-    "TimerFailureTests/testTimerControlsPreserveFailedDiaperUntilRetry"
+    "QuickLogScreenshotTests/testTimersDark"
   ],
   "paths": [
-    "App/EntryLogTitle.swift",
-    "App/EstimateBox.swift",
-    "App/FeedText.swift",
-    "App/LogEntrySheets.swift",
+    "App/PumpStopSheet.swift",
     "App/QuickLogCards.swift",
     "App/RunningFeedAccessory.swift",
-    "App/PumpStopSheet.swift",
     "QuickLogUITests/ConcurrentTimerScreens.swift",
-    "QuickLogUITests/TimerFailureTests.swift"
+    "QuickLogUITests/TodayLayoutEvidence.swift"
   ],
-  "light": ["short-pump-stop-light"],
-  "dark": ["short-pump-stop-dark"]
+  "light": [
+    "quick-log-light-idle",
+    "quick-log-light-bottle-sheet",
+    "quick-log-light-pump-sheet",
+    "quick-log-light-nursing",
+    "quick-log-light-both",
+    "quick-log-light-both-bottom",
+    "quick-log-light-pump-after-stop",
+    "quick-log-light-pumping",
+    "quick-log-light-pumping-bottom"
+  ],
+  "dark": [
+    "quick-log-dark-idle",
+    "quick-log-dark-bottle-sheet",
+    "quick-log-dark-pump-sheet",
+    "quick-log-dark-nursing",
+    "quick-log-dark-both",
+    "quick-log-dark-both-bottom",
+    "quick-log-dark-pump-after-stop",
+    "quick-log-dark-pumping",
+    "quick-log-dark-pumping-bottom"
+  ]
 }

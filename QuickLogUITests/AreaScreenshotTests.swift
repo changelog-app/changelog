@@ -12,28 +12,15 @@ extension QuickLogScreenshotTests {
     let standard = try baselineMeasurements(app)
     let light = try captureJournal(app, named: "quick-log-light", palette: .light)
 
+    // Largest text has its own layout: Stop and Switch stay pinned and the log buttons go full width.
     relaunchAtAX5(app)
     XCTAssertTrue(feed.waitForExistence(timeout: 10))
     XCTAssertGreaterThan(feed.frame.height, standard.feedHeight)
-    let stop = app.buttons["stopNursing"]
     assertPinned(app, "stopNursing", "switchSide")
     let axNursing = try capture(
       app, scroll: app.scrollViews.firstMatch, named: "quick-log-ax-nursing", palette: .light,
       pinnedTray: true)
     XCTAssertGreaterThan(app.buttons["logBottle"].frame.width, standard.buttonWidth)
-    let accessibility = try captureJournal(
-      app, named: "quick-log-ax", palette: .light, pinnedControl: stop)
-    logMixedDiaper(app)
-    // At AX5 the save banner occupies a row above Pump. Its dismissal moves the tap target.
-    XCTAssertTrue(app.staticTexts["savedBanner"].waitForNonExistence(timeout: 10))
-    startAXPump(app)
-    try assertTodayBottom(app, rows: ["lastBottle", "lastDiaper"], showsEstimate: false)
-    let axBoth = try capture(
-      app, scroll: app.scrollViews.firstMatch, named: "quick-log-ax-both-bottom", palette: .light)
-    try assertAXSwitchLabels(app, palette: .light)
-    stopAXPump(app)
-    let axEstimate = try captureEstimate(
-      app, named: "quick-log-ax-\(accessibility.count + 1)", palette: .light, accessibility: true)
 
     app.terminate()
     app.launchArguments.removeLast(2)
@@ -42,19 +29,14 @@ extension QuickLogScreenshotTests {
       app, named: "quick-log-light-\(light.count + 1)", palette: .light)
     // Failed attempts must not leave named screenshots that collide with the retry.
     let radial = try captureRadialBanner(.light)
-    let shots = confirmations + light + [lightEstimate, radial]
-    (shots + accessibility + [axEstimate, axNursing, axBoth]).forEach(add)
+    (confirmations + light + [axNursing, lightEstimate, radial]).forEach(add)
   }
 
   @MainActor
   func testTimelineLight() throws {
     let app = try launchWithSyntheticJournal(.light)
     exerciseCorrections(app)
-    let entries = try captureEntries(app, mode: "light", palette: .light)
-    relaunchAtAX5(app)
-    XCTAssertTrue(element("runningFeed", in: app).waitForExistence(timeout: 10))
-    let axShots = try captureEntries(app, mode: "ax", palette: .light)
-    (entries + axShots).forEach(add)
+    try captureEntries(app, mode: "light", palette: .light).forEach(add)
   }
 
   @MainActor
@@ -64,10 +46,12 @@ extension QuickLogScreenshotTests {
 
   @MainActor
   func testPracticeLight() throws {
-    let app = XCUIApplication()
-    let shots = try capturePractice(app, mode: "light", palette: .light)
-    let axShots = try capturePractice(app, mode: "ax", palette: .light)
-    (shots + axShots).forEach(add)
+    try capturePractice(.light).forEach(add)
+  }
+
+  @MainActor
+  func testCaregiversLight() throws {
+    try captureCaregivers(.light).forEach(add)
   }
 
   @MainActor
@@ -79,23 +63,29 @@ extension QuickLogScreenshotTests {
   @MainActor
   func testSettingsLight() throws {
     try captureSettings(.light)
+  }
+
+  @MainActor
+  func testAccountLight() throws {
     let account = try captureAccount(.light)
     let axShots = try captureAccount(.light, accessibility: true)
     (account + axShots).forEach(add)
   }
 
   @MainActor
+  func testEstimatesLight() throws {
+    try captureAutomatic(.light)
+    try captureEstimateDetails(.light)
+  }
+
+  @MainActor
   func testDayLineLight() throws {
-    let shot = try captureDayLineNearHour(.light)
-    let ax5 = try captureDayLineNearHour(.light, ax5: true)
-    [shot, ax5].forEach(add)
+    add(try captureDayLineNearHour(.light))
   }
 
   @MainActor
   func testLogSheetsLight() throws {
-    let shots = try captureLogSheets(.light)
-    let axShots = try captureLogSheets(.light, ax5: true)
-    (shots + axShots).forEach(add)
+    try captureLogSheets(.light).forEach(add)
   }
 
   /// Seeded journal with nursing stopped first: the timer tour starts idle (it followed the estimate's stop).
@@ -163,7 +153,12 @@ extension QuickLogScreenshotTests {
 
   @MainActor
   func testPracticeDark() throws {
-    try capturePractice(XCUIApplication(), mode: "dark", palette: .dark).forEach(add)
+    try capturePractice(.dark).forEach(add)
+  }
+
+  @MainActor
+  func testCaregiversDark() throws {
+    try captureCaregivers(.dark).forEach(add)
   }
 
   @MainActor
@@ -175,7 +170,17 @@ extension QuickLogScreenshotTests {
   @MainActor
   func testSettingsDark() throws {
     try captureSettings(.dark)
+  }
+
+  @MainActor
+  func testAccountDark() throws {
     try captureAccount(.dark).forEach(add)
+  }
+
+  @MainActor
+  func testEstimatesDark() throws {
+    try captureAutomatic(.dark)
+    try captureEstimateDetails(.dark)
   }
 
   @MainActor

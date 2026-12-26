@@ -1,0 +1,18 @@
+{
+  "area": "Huckleberry",
+  "minutes": 1.6,
+  "tests": [
+    "QuickLogScreenshotTests/testBackupHuckleberryLight",
+    "QuickLogScreenshotTests/testBackupHuckleberryDark"
+  ],
+  "paths": [
+    "App/HuckleberryImport*.swift",
+    "QuickLogUITests/BackupScreens.swift"
+  ],
+  "light": [
+    "backup-light-huckleberry"
+  ],
+  "dark": [
+    "backup-dark-huckleberry"
+  ]
+}

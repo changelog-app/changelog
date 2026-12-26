@@ -1,12 +1,26 @@
 {
-  "area": "Settings",
+  "area": "Account",
+  "minutes": 4.5,
+  "tests": [
+    "QuickLogScreenshotTests/testAccountLight",
+    "QuickLogScreenshotTests/testAccountDark"
+  ],
+  "paths": [
+    "App/AccountConfirmationSheet.swift",
+    "App/AccountFeedback.swift",
+    "App/AccountScreen.swift",
+    "App/Pebble/PebbleAccount*.swift",
+    "QuickLogUITests/AccountScreens.swift"
+  ],
   "light": [
     "account-light-delete",
     "account-light-delete-erase",
     "account-light-settings",
     "account-light-signed-in",
     "account-light-signin",
-    "account-light-tabs"
+    "account-light-tabs",
+    "account-ax-delete",
+    "account-ax-signin"
   ],
   "dark": [
     "account-dark-delete",
@@ -15,15 +29,5 @@
     "account-dark-signed-in",
     "account-dark-signin",
     "account-dark-tabs"
-  ],
-  "ax": [
-    "account-ax-delete",
-    "account-ax-signin"
-  ],
-  "contrast-light": [
-    "account-contrast-light-delete"
-  ],
-  "contrast-dark": [
-    "account-contrast-dark-delete"
   ]
 }

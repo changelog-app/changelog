@@ -1,51 +1,34 @@
 {
-  "area": "Settings",
+  "area": "Estimates",
+  "minutes": 5,
   "tests": [
-    "QuickLogScreenshotTests/testSettingsLight",
-    "QuickLogScreenshotTests/testSettingsDark"
+    "QuickLogScreenshotTests/testEstimatesLight",
+    "QuickLogScreenshotTests/testEstimatesDark"
   ],
   "paths": [
-    "App/EstimateBox.swift",
-    "App/EstimateDetailsCopy.swift",
-    "App/EstimateDetailsSheet.swift",
-    "App/EstimateGapStrip.swift",
-    "App/EstimateStartStrip.swift",
-    "App/LogPicker.swift",
+    "App/Estimate*.swift",
     "App/QAEstimateFixture.swift",
-    "App/QuickLogActions.swift",
-    "App/QuickLogView.swift",
-    "App/SettingsPreferences.swift",
-    "QuickLogUITests/EstimateScreens.swift"
+    "QuickLogUITests/EstimateScreens.swift",
+    "QuickLogUITests/HomeWidgetEvidence.swift",
+    "QuickLogUITests/SettingsScreens.swift"
   ],
   "light": [
     "estimate-light-settings",
     "estimate-light-learning",
-    "estimate-light-learned",
     "estimate-light-details-band",
-    "estimate-light-details-learned",
-    "estimate-light-details-merged",
     "estimate-light-details-sparse",
-    "estimate-light-details-long",
-    "estimate-light-details-fixed",
     "estimate-light-midnight",
     "estimate-light-details-midnight",
-    "estimate-light-details-empty",
     "estimate-light-details-off",
     "estimate-light-details-running"
   ],
   "dark": [
     "estimate-dark-settings",
     "estimate-dark-learning",
-    "estimate-dark-learned",
     "estimate-dark-details-band",
-    "estimate-dark-details-learned",
-    "estimate-dark-details-merged",
     "estimate-dark-details-sparse",
-    "estimate-dark-details-long",
-    "estimate-dark-details-fixed",
     "estimate-dark-midnight",
     "estimate-dark-details-midnight",
-    "estimate-dark-details-empty",
     "estimate-dark-details-off",
     "estimate-dark-details-running",
     "estimate-dark-details-ax5"

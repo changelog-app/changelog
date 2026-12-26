@@ -1,27 +1,25 @@
 {
   "area": "FailedSave",
+  "minutes": 5,
   "tests": [
     "QuickLogScreenshotTests/testFailedSaveLight",
     "QuickLogScreenshotTests/testFailedSaveDark"
   ],
   "paths": [
-    "App/EstimateBox.swift",
-    "App/QuickLogCards.swift",
     "App/QuickLogFeedback.swift",
     "App/QuickLogView.swift",
-    "App/RunningFeedAccessory.swift",
-    "App/TimelineScreen.swift",
-    "QuickLogUITests/ConcurrentTimerScreens.swift"
+    "QuickLogUITests/ConcurrentTimerScreens.swift",
+    "QuickLogUITests/TodayLayoutEvidence.swift"
   ],
   "light": [
+    "quick-log-light-save-failed",
     "save-failed-today-light-ax5-0",
-    "save-failed-today-light-ax5-1",
     "save-failed-today-light-ax5-2",
     "save-failed-timeline-light-ax5-0",
-    "save-failed-timeline-light-ax5-1",
     "save-failed-timeline-light-ax5-2"
   ],
   "dark": [
+    "quick-log-dark-save-failed",
     "save-failed-today-dark-ax5-2",
     "save-failed-timeline-dark-ax5-2"
   ]

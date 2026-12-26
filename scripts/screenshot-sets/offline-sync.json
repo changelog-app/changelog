@@ -1,0 +1,32 @@
+{
+  "area": "OfflineSync",
+  "minutes": 5.5,
+  "tests": [
+    "QuickLogScreenshotTests/testSyncSurfacesLight",
+    "QuickLogScreenshotTests/testSyncSurfacesDark"
+  ],
+  "paths": [
+    "App/JournalSyncFeedback.swift",
+    "QuickLogUITests/SyncSurfaceScreens.swift"
+  ],
+  "light": [
+    "sync-light-online-today",
+    "sync-light-online-timeline",
+    "sync-light-online-settings",
+    "sync-light-online-caregivers",
+    "sync-light-offline-today",
+    "sync-light-offline-timeline",
+    "sync-light-offline-settings",
+    "sync-light-offline-caregivers"
+  ],
+  "dark": [
+    "sync-dark-online-today",
+    "sync-dark-online-timeline",
+    "sync-dark-online-settings",
+    "sync-dark-online-caregivers",
+    "sync-dark-offline-today",
+    "sync-dark-offline-timeline",
+    "sync-dark-offline-settings",
+    "sync-dark-offline-caregivers"
+  ]
+}

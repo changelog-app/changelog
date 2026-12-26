@@ -1,12 +1,13 @@
 {
   "area": "DayLine",
+  "minutes": 1.6,
   "tests": [
     "QuickLogScreenshotTests/testDayLineLight",
     "QuickLogScreenshotTests/testDayLineDark"
   ],
   "paths": [
     "App/DayLine.swift",
-    "App/TimelineScreen.swift",
+    "QuickLogUITests/GrowthAndNoteEvidence.swift",
     "Shared/CareDayLine.swift"
   ],
   "light": [
@@ -14,8 +15,5 @@
   ],
   "dark": [
     "timeline-dark-near-hour"
-  ],
-  "ax": [
-    "timeline-ax-near-hour"
   ]
 }

@@ -1,0 +1,30 @@
+{
+  "area": "Widgets",
+  "minutes": 7.1,
+  "tests": [
+    "WidgetScreenshotTests/testLockWidgetFaces"
+  ],
+  "paths": [
+    "App/QALockWidgetFaces.swift",
+    "QuickLogUITests/CareTimesEvidence.swift"
+  ],
+  "light": [
+    "widget-face-lock-gallery-light",
+    "widget-face-lock-rows-light",
+    "widget-face-lock-placed-light",
+    "widget-care-times-short-light",
+    "widget-care-times-long-light",
+    "widget-face-small-xxl-short-light",
+    "widget-face-small-xxl-long-light"
+  ],
+  "dark": [
+    "widget-face-lock-gallery-dark",
+    "widget-face-lock-rows-dark",
+    "widget-face-lock-placed-dark",
+    "widget-care-times-short-dark",
+    "widget-care-times-long-dark",
+    "widget-face-small-xxl-short-dark",
+    "widget-face-small-xxl-long-dark",
+    "widget-face-lock-placed-ax5"
+  ]
+}
