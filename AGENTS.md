@@ -42,7 +42,7 @@ claim unrun checks passed. UI feature or flow change → add or extend its
 `QATour/` steps (replace the flow's probe); missing steps = review must-fix.
 New UI test or area-only screen file → list it in its area's
 `scripts/screenshot-sets/<area>.json` (`tests`, `paths`). PR rounds capture
-touched areas, light + dark; merge queue compiles only. Main full suite runs
+touched areas, light + dark; merge queue runs no iPhone job. Main full suite runs
 every area and dark AX5 every 2 h, 12 h in drain mode (owner 2026-12-19/20, #79 comment 7925401172);
 contrast only as PR widget warm-up (#79 comment 7904776029).
 PR areas split over both shards (`ci_paths.shares`); widgets run last on a warm simulator.

@@ -1,10 +1,10 @@
 """CI flow that neither selects nor runs iPhone tests, so it sits outside ci_paths.TRIGGERS: editing it costs no
 Mac (coordinator 2026-12-23: factory-only edits spent ~25% of occupied Mac minutes). Test selection (skip, areas,
-widgets, first tests, tested merge groups) stays in scripts/ci_paths.py.
+widgets, first tests) stays in scripts/ci_paths.py.
 
-proof: main push → `tested=true` (TestFlight may upload) when the merge group for this SHA passed ci-ios, or skipped it
-       and nothing in TRIGGERS changed since the newest main ancestor whose ci-ios passed. `app=false` when this push
-       changed nothing in APP: TestFlight skips (owner, #79 comment 7904776029: same binary as the last build).
+proof: main push → `tested=true` (TestFlight may upload) when every pull request it merged passed its own iOS round or
+       changed nothing in TRIGGERS. `app=false` when this push changed nothing in APP: TestFlight skips (owner,
+       #79 comment 7904776029: same binary as the last build).
 latest: TestFlight job on its Mac → `sha` = newest main push commit at or after this one that passes the same gate
        (owner 2026-12-22: "by the time we get one, we should just upload the latest change"); `built` = run number
        of an earlier job that already uploaded it (skip green), else empty. Doubt → this commit, upload.
@@ -12,8 +12,6 @@ debounce: pull_request → hold the macOS shards on this cheap job (retro 2026-1
        to PR runs a newer push cancelled). Wait QUIET, then while the PR's Copilot session still works, up to
        SESSION_CAP. A newer push cancels the run here, before any Mac. Then wait for this run's ci-core: failed →
        `core=failed`, no Mac (owner 2026-12-18 Mac budget: 12 of 191 PR runs, 171 Mac-min/day). Doubt → proceed.
-merge first: pull_request → after the hold, PR shards wait (≤ MERGE_FIRST_CAP) while a merge group's shard is
-       queued for a Mac, so the group takes the next free Mac (coordinator 2026-12-21, Mac queue).
 Never exits non-zero: a failed job would count as a red CI round.
 """
 
@@ -32,9 +30,6 @@ QUIET, SESSION_CAP, POLL, CORE_CAP = 240, 3600, 30, 1200
 # Owner 2026-12-18 (Mac contention: a must-fix push cost a full Mac round on most PRs): wait for this head's pending
 # build critic (review.WAIT), then hold a must-fix head for its fix push, which cancels this run before any Mac.
 CRITIC_CAP, HOLD_CAP = 1800, 4500
-# Coordinator 2026-12-21 (Mac queue): merge groups gate every merge and compile in ~5 Mac-min, yet waited p90 16 min
-# (24 h to 12-21 17Z) while PR shards held 4.4 of the 5 Macs. Fresh PR shards let a queued group go first.
-MERGE_FIRST_CAP = 900
 SHARDS = ("ci-ios-test", "ci-ios-screens")
 # Coordinator 2026-12-18 (option A): the review request trails Copilot's session end (median 3.9 min, p75 8.2, max 17.5
 # over 19); with no request yet, wait up to GRACE after that end for one. Fallback to admission.settle (#419).
@@ -79,30 +74,17 @@ def debounce(sleep=time.sleep, clock=time.monotonic):
             print("core=failed", file=output)
         return
     hold(number, os.environ.get("PR_HEAD", ""), sleep, clock)
-    merge_first(sleep, clock)
 
 
-def mac_waiting(get, events):
-    """A CI run of `events` has an iOS shard waiting for a runner. `get(path)` returns one API page."""
+def mac_waiting(get):
+    """A pull request's iOS shard waits for a runner. `get(path)` returns one API page."""
     for status in ("queued", "in_progress"):
         for run in get(f"actions/workflows/ci.yml/runs?status={status}&per_page=50")["workflow_runs"]:
-            if run["event"] in events and any(
+            if run["event"] == "pull_request" and any(
                     j["status"] == "queued" and j["name"] in SHARDS
                     for j in get(f"actions/runs/{int(run['id'])}/jobs?per_page=100")["jobs"]):
                 return True
     return False
-
-
-def merge_first(sleep=time.sleep, clock=time.monotonic):
-    start = clock()
-    while clock() - start < MERGE_FIRST_CAP:
-        try:
-            if not mac_waiting(lambda path: ci_paths.gh(path)[0], ("merge_group",)):
-                return
-        except (KeyError, IndexError, OSError, TypeError, ValueError, subprocess.SubprocessError):
-            return
-        print("A merge group waits for a Mac; this PR's iOS shards start after it.")
-        sleep(POLL)
 
 
 def thread(number):
@@ -222,24 +204,34 @@ def core(sleep=time.sleep, clock=time.monotonic):
     return None
 
 
-def proof(sha=None):
-    sha = sha or os.environ["HEAD_SHA"]
-    groups = [r for page in ci_paths.gh(f"actions/workflows/ci.yml/runs?event=merge_group&head_sha={sha}&per_page=20")
-              for r in page["workflow_runs"] if r["head_sha"] == sha]
-    seen = [c for r in groups for c in ci_paths.ios(r["id"])]
-    if "success" in seen:
-        return True
-    if not seen or set(seen) != {"skipped"}:
-        return False
-    for event in ("merge_group", "push"):
-        for page in ci_paths.gh(f"actions/workflows/ci.yml/runs?event={event}&per_page=30"):
-            for run in page["workflow_runs"]:
-                if run["head_sha"] == sha or "success" not in ci_paths.ios(run["id"]):
-                    continue
-                paths = ci_paths.changed(run["head_sha"], sha)
-                if paths is not None:
-                    return not ci_paths.touches(paths) or ci_paths.tested_head(sha)
-    return ci_paths.tested_head(sha)
+def round_passed(head):
+    """A pull_request CI run on `head` passed ci-ios-test and the ci-ios gate, which holds ci-ios-screens to success when
+    it ran (latest attempt)."""
+    for page in ci_paths.gh(f"actions/workflows/ci.yml/runs?event=pull_request&head_sha={head}&per_page=20"):
+        for run in page["workflow_runs"]:
+            jobs = {j["name"]: j["conclusion"] for p in ci_paths.gh(f"actions/runs/{int(run['id'])}/jobs?per_page=100")
+                    for j in p["jobs"]}
+            if run["head_sha"] == head and all(jobs.get(n) == "success" for n in ("ci-ios-test", "ci-ios")):
+                return True
+    return False
+
+
+def proof(before, sha):
+    """Every queue merge (parents: base, PR head) in the push `before`..`sha` changed nothing in TRIGGERS, or its pull
+    request passed its own round. Merge groups start no Mac job (owner 2026-12-26), so nothing else tested it. Two
+    entries at most merge at once; anything that isn't such a chain is no proof."""
+    for _ in range(10):
+        [commit, *_] = ci_paths.gh(f"commits/{sha}")
+        parents = [p["sha"] for p in commit["parents"]]
+        if len(parents) != 2:
+            return False
+        paths = ci_paths.changed(parents[0], sha)
+        if (paths is None or ci_paths.touches(paths)) and not round_passed(parents[1]):
+            return False
+        sha = parents[0]
+        if sha == before:
+            return True
+    return False
 
 
 def shipped(before=None, head=None):
@@ -256,7 +248,7 @@ UPLOADED = "TestFlight uploaded "  # ci.yml testflight: the step after a success
 
 def latest():
     """(sha, built): newest main push commit ahead of HEAD_SHA whose own testflight job runs: `proof` and an APP change
-    over its whole push (base: the next older main push run's head; none → doubt, counts as APP), else HEAD_SHA; run
+    over its whole push (base: the next older main push run's head; none → no proof), else HEAD_SHA; run
     number of a testflight job whose upload step for it passed, else "". Skip only on that proof. Coordinator
     2026-12-23: push 94ff826d..93d1b414 bundled #606 (APP) under #646 (docs); its first-parent delta was docs only."""
     head = os.environ["HEAD_SHA"]
@@ -268,7 +260,7 @@ def latest():
     for index, run in enumerate(runs):  # Newest first; every main push runs ci.yml.
         if run["head_sha"] in ahead:
             before = runs[index + 1]["head_sha"] if index + 1 < len(runs) else ""
-            if proof(run["head_sha"]) and shipped(before, run["head_sha"]):
+            if proof(before, run["head_sha"]) and shipped(before, run["head_sha"]):
                 target = run["head_sha"]
                 break
     if not re.fullmatch(r"[0-9a-f]{40}", target):
@@ -299,7 +291,8 @@ def main(mode):
     if mode != "proof":
         raise SystemExit(f"unknown mode {mode}")
     values = {}
-    for key, check, doubt in (("tested", proof, False), ("app", shipped, True)):
+    for key, check, doubt in (("tested", lambda: proof(os.environ.get("BEFORE_SHA", ""), os.environ["HEAD_SHA"]), False),
+                              ("app", shipped, True)):
         try:
             values[key] = check()
         except (KeyError, OSError, TypeError, ValueError, subprocess.SubprocessError) as error:

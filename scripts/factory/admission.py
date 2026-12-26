@@ -1,6 +1,6 @@
 """Reconcile native queue entries against live, independently issued evidence."""
 
-from datetime import datetime, timedelta, timezone
+from datetime import datetime, timezone
 import json
 import os
 from pathlib import Path
@@ -83,7 +83,7 @@ def core_passed(head, checks):
         runs[name]["conclusion"] in {"failure", "timed_out", "action_required"}
         for name in (*SHARDS["ci-ios"], "ci-ios-timer") if name in runs)
 
-# Owner 2026-12-15: ci-ios skips on PRs and merge groups touching no app, test or build path (scripts/ci_paths.py).
+# Owner 2026-12-15: ci-ios skips on PRs touching no app, test or build path (scripts/ci_paths.py; see round_done).
 SKIPPABLE = {"ci-ios"}
 # Coordinator 2026-12-16: required ci-ios gates two macOS shards and fails when either does, starved or not.
 SHARDS = {"ci-ios": ("ci-ios-test", "ci-ios-screens")}
@@ -102,6 +102,15 @@ def green(head, rules, checks):
                 any(c["status"] != "completed" or c["conclusion"] not in ok for c in matches)):
             return False
     return True
+
+def round_done(n, head):
+    """The PR's own iOS round is the only one before `main`: merge groups start no Mac job (owner 2026-12-26). It passed on
+    this version, or the PR changes nothing iOS builds. A skipped `ci-ios` alone proves neither."""
+    passed = {c["name"] for c in check_runs(head) if c["app"]["id"] == 15368 and c["conclusion"] == "success"}
+    if {"ci-ios", "ci-ios-test"} <= passed:
+        return True
+    files = api(f"pulls/{n}/files?per_page=100", pages=True)
+    return len(files) < ci_paths.PR_FILES_CAP and ci_paths.skip(ci_paths.names(files))
 
 def labels(p):
     return {label["name"] for label in p["labels"]}
@@ -551,53 +560,6 @@ def withdrawn(n, q):
         if q["autoMergeRequest"] is not None or q["mergeQueueEntry"] is not None:
             raise RuntimeError("Auto-merge withdrawal not verified")
 
-# "Not acquired" costs no runner minutes and says nothing about the code: re-queue every REQUEUE_GAP, no limit
-# (coordinator 2026-12-25, as for PR runs; was 6 h per head). The group's only Mac job is the one that starved.
-REQUEUE_GAP = timedelta(minutes=5)
-
-def utcnow():
-    return datetime.now(timezone.utc)
-
-def requeue_starved(p, group, removed_at, rules):
-    """Merge group removed only because required jobs never got a runner (cancelled, no runner, no steps):
-    re-enqueue REQUEUE_GAP apart. Returns True (re-enqueue), "wait" (gap not over) or False (normal hold: any
-    failure, timeout, missing check or job that ran)."""
-    if not re.fullmatch(r"\d{4}-\d\d-\d\dT\d\d:\d\d:\d\dZ", removed_at or ""):
-        return False
-    runs = check_runs(group)
-    contexts = {r["context"] for r in rules}
-    for rule in rules:
-        issuer = rule.get("integration_id")
-        names, ok = (rule["context"],), ("success", "cancelled")
-        if rule["context"] in SHARDS and any(c["name"] == rule["context"] and c["conclusion"] == "failure" for c in runs):
-            # A failed gate is judged by its shards: starved shards re-queue, a failed or timed-out one holds.
-            names, ok = SHARDS[rule["context"]], ("success", "cancelled", "skipped")
-            contexts |= set(names)
-        matches = [c for c in runs if c["name"] in names and (issuer in (None, -1) or c["app"]["id"] == issuer)]
-        if not matches or any(c["status"] != "completed" or c["conclusion"] not in ok for c in matches):
-            return False
-    cancelled = [c for c in runs if c["name"] in contexts and c["conclusion"] == "cancelled"]
-    if not cancelled:
-        return False
-    for c in cancelled:
-        # An Actions check run id is its job id. A job that got a runner or ran a step was cancelled, not starved.
-        job = c["app"]["id"] == 15368 and api(f"actions/jobs/{c['id']}", issue=True)
-        if not job or job["id"] != c["id"] or job["conclusion"] != "cancelled" or job["runner_name"] or job["steps"]:
-            return False
-    head = p["head"]["sha"]
-    prefix = f"<!-- factory-requeue:v1:{head}:"
-    marker = f"{prefix}{removed_at} -->"
-    seen = [c for c in api(f"issues/{p['number']}/comments?per_page=100", pages=True)
-            if c["user"]["id"] == 41898282 and prefix in (c["body"] or "")]
-    if any(marker in c["body"] for c in seen):
-        return True
-    if seen and utcnow() - max(datetime.fromisoformat(c["created_at"]) for c in seen) < REQUEUE_GAP:
-        return "wait"
-    count = f"re-queue {len(seen) + 1}"
-    issue_write(f"repos/{repo}/issues/{p['number']}/comments", "POST", {"body": (
-        f"A required merge queue job never got a runner. Re-queued ({count}).\n\n{marker}")})
-    return True
-
 def removal_gate(p, q, rules):
     nodes = q["timelineItems"]["nodes"]
     if not nodes:
@@ -623,10 +585,7 @@ def removal_gate(p, q, rules):
     if p["head"]["sha"] == nodes[1]["oid"] and reason == "checks_timed_out":
         return None if requeue_timed_out(p, event["createdAt"]) else f"queue_timed_out:{p['head']['sha']}"
     if p["head"]["sha"] == nodes[1]["oid"] and reason == "failed_checks":
-        retry = requeue_starved(p, group["oid"], event["createdAt"], rules)
-        if retry is False and requeue_infra(p, group["oid"], event["createdAt"]):
-            return None
-        return None if retry is True else f"queue_{'starved' if retry == 'wait' else 'failed'}:{p['head']['sha']}"
+        return None if requeue_infra(p, group["oid"], event["createdAt"]) else f"queue_failed:{p['head']['sha']}"
     last = None if p["head"]["sha"] in {c["oid"] for c in nodes} else pushed(p)
     if last is None or last <= datetime.fromisoformat(event["createdAt"]):
         return "queue_unverified"
@@ -634,7 +593,7 @@ def removal_gate(p, q, rules):
 
 def requeue_infra(p, group, removed_at):
     """#472 (2026-12-20: parked after its merge group failed, merged 11 min after a hand re-queue): the group's CI run
-    failed only outside its tests (setup or upload step, lost runner, simulator host; guardrail_report.infra). Re-queue
+    failed only outside its tests (setup or upload step, lost or missing runner; guardrail_report.infra, starved). Re-queue
     once per head, one PR note; repair waits on the same marker. A test failure, or a second infra failure, holds."""
     if not re.fullmatch(r"\d{4}-\d\d-\d\dT\d\d:\d\d:\d\dZ", removed_at or ""):
         return False
@@ -644,7 +603,8 @@ def requeue_infra(p, group, removed_at):
         if method != "GET":
             raise ValueError("Read only")
         return api(path)
-    if len(runs) != 1 or runs[0].get("conclusion") != "failure" or not guardrail_report.infra(request, runs[0]):
+    if len(runs) != 1 or runs[0].get("conclusion") != "failure" or not (
+            guardrail_report.infra(request, runs[0]) or guardrail_report.starved(request, runs[0])):
         return False
     head = p["head"]["sha"]
     prefix = f"<!-- factory-requeue-infra:v1:{head}:"
@@ -1060,7 +1020,7 @@ def reconcile(n):
                         verify(blocker, n, head, "partial_delivery", rest)
                 if red(checks) or critic and verify(timer_red, head):
                     reason = f"checks_failed:{head}:{base}"
-                elif critic and not verify(green, head, rules, checks):
+                elif not verify(green, head, rules, checks) or not verify(round_done, n, head):
                     reason = f"checks_waiting:{head}:{base}"
                 elif gate:
                     reason = f"{gate}:{head}:{base}"
@@ -1128,7 +1088,7 @@ def public_reason(row, reason):
     head, base = row["head"]["sha"], row["base"]["sha"]
     if not all(re.fullmatch(r"[a-f0-9]{40}", sha) for sha in (head, base)):
         return "merge_error"
-    if reason in (f"queue_failed:{head}", f"queue_starved:{head}", f"queue_timed_out:{head}"):
+    if reason in (f"queue_failed:{head}", f"queue_timed_out:{head}"):
         return reason
     codes = [f"{code}:{head}:{base}" for code in ("checks_failed", "checks_waiting", "session_waiting",
                                                   "review_waiting", "review_fix", "closing_mismatch",

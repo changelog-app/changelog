@@ -26,7 +26,7 @@ class CIConcurrencyTests(unittest.TestCase):
                          "(github.event_name != 'workflow_dispatch' && github.event_name != 'schedule')) }}")
         # Gate on PRs and merge groups only; owner 2026-12-15: no TRIGGERS path → skip. Owner 2026-12-20: main shards run
         # only in the 2-hourly full-suite dispatch, one run at a time; main pushes keep ci-core and testflight.
-        self.assertEqual(ci["ci-ios"]["if"], "${{ !cancelled() && needs.paths.outputs.skip != 'true' && "
+        self.assertEqual(ci["ci-ios"]["if"], "${{ !cancelled() && github.event_name != 'merge_group' && needs.paths.outputs.skip != 'true' && "
                          "github.ref != 'refs/heads/main' }}")
         for shard in ("ci-ios-test", "ci-ios-screens"):
             self.assertIn("github.event_name == 'workflow_dispatch'", ci[shard]["if"])
@@ -125,6 +125,15 @@ class CIConcurrencyTests(unittest.TestCase):
         workflow = load_workflow(WORKFLOWS / "ci.yml")
         self.assertIsNone(workflow["true"]["pull_request"])
         self.assertEqual(workflow["true"]["merge_group"], {"types": ["checks_requested"]})
+        # Owner 2026-12-26: a merge group starts no Mac job. Each one names the only events it runs on, or excludes groups.
+        for name, job in workflow["jobs"].items():
+            if job["runs-on"].startswith(("xcode", "macos")):
+                with self.subTest(mac=name):
+                    self.assertRegex(job["if"], r"event_name != 'merge_group' && |event_name == '(pull_request|push)' &&"
+                                                r"|needs\.release-gate\.outputs\.\w+ == 'true'")
+        self.assertIn("github.event_name == 'workflow_dispatch'", workflow["jobs"]["release-gate"]["if"])
+        self.assertNotIn("event_name", workflow["jobs"]["ci-core"]["if"].replace("github.event_name != 'workflow_dispatch'", "")
+                         .replace("github.event_name != 'schedule'", ""))  # The queue keeps its Linux check.
         for job in ("ci-core", "ci-ios-test", "ci-ios-screens"):
             with self.subTest(job=job):
                 checkout = next(step for step in workflow["jobs"][job]["steps"]

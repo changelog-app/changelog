@@ -1,15 +1,12 @@
 """ci-ios path rule. Owner 2026-12-15: factory/docs-only PRs skip ci-ios. Every doubt runs ci-ios.
 
-skip:  pull_request / merge_group → `skip=true` only when no changed path is in TRIGGERS.
+skip:  pull_request → `skip=true` only when no changed path is in TRIGGERS.
 areas: a PR round runs only the UI tests of the areas its paths touch (scripts/screenshot-sets/*.json), light and dark,
        plus EveryRound's one test (owner 2026-12-25: a round took two hours). Pictures its approved plan maps count as
        touched. An edit in the UI tests runs the area whose tests use it; a helper of several areas gets one try, in the
        shortest, and main's full suite runs the rest (owner 2026-12-26: rounds took 83 min). What nobody claims runs
        Today, so a new screen never gets zero pictures. `shares`: one Mac when setup and tests fit LIMIT minutes, else
        two. Main full suite: every area.
-tested: merge_group → `skip=true` also when the group's PR head passed its iOS round (ci-ios-test + the ci-ios gate)
-       and nothing in TRIGGERS changed from that head to the group commit (owner drain 2026-12-19; owner 2026-12-20:
-       merge groups compile only, and that head's test shard compiled the same tree). main push `proof` accepts it.
 Waits, holds, `proof` and the TestFlight pick: scripts/ci_flow.py.
 Never exits non-zero: a failed job would count as a red CI round.
 """
@@ -68,19 +65,11 @@ def names(files):
     return [n for f in files for n in (f["filename"], f.get("previous_filename")) if n]
 
 
-def changed_files(base, head):
-    """Files changed base...head (with patches), or None when GitHub can't say for sure."""
-    [page, *_] = gh(f"compare/{base}...{head}")
-    files = page.get("files") or []
-    if page.get("status") not in ("ahead", "identical") or len(files) >= COMPARE_CAP:
-        return None
-    return files
-
-
 def changed(base, head):
     """Paths changed base...head, or None when GitHub can't say for sure."""
-    files = changed_files(base, head)
-    return None if files is None else names(files)
+    [page, *_] = gh(f"compare/{base}...{head}")
+    files = page.get("files") or []
+    return None if page.get("status") not in ("ahead", "identical") or len(files) >= COMPARE_CAP else names(files)
 
 
 def registry():
@@ -297,47 +286,12 @@ def shares(selected, sets=None):
 
 
 def files_changed():
-    if os.environ["EVENT"] == "pull_request":
-        files = [f for page in gh(f"pulls/{int(os.environ['PR_NUMBER'])}/files?per_page=100") for f in page]
-        return None if len(files) >= PR_FILES_CAP else files
-    return changed_files(os.environ["BASE_SHA"], os.environ["HEAD_SHA"])
-
-
-def changed_paths():
-    files = files_changed()
-    return None if files is None else names(files)
+    files = [f for page in gh(f"pulls/{int(os.environ['PR_NUMBER'])}/files?per_page=100") for f in page]
+    return None if len(files) >= PR_FILES_CAP else files
 
 
 def skip(paths):
     return paths is not None and not touches(paths)
-
-
-def ios(run_id):
-    jobs = [j for page in gh(f"actions/runs/{int(run_id)}/jobs?per_page=100") for j in page["jobs"]]
-    return [j["conclusion"] for j in jobs if j["name"] == "ci-ios"]
-
-
-def shards_passed(head):
-    """A pull_request CI run on `head` passed ci-ios-test and the ci-ios gate (latest attempt). The gate holds
-    ci-ios-screens to success when it ran; owner 2026-12-20: merge groups only compile."""
-    for page in gh(f"actions/workflows/ci.yml/runs?event=pull_request&head_sha={head}&per_page=20"):
-        for run in page["workflow_runs"]:
-            jobs = {j["name"]: j["conclusion"] for p in gh(f"actions/runs/{int(run['id'])}/jobs?per_page=100")
-                    for j in p["jobs"]}
-            if run["head_sha"] == head and all(jobs.get(n) == "success" for n in ("ci-ios-test", "ci-ios")):
-                return True
-    return False
-
-
-def tested_head(sha):
-    """Merge group commit (parents: base, PR head) whose iOS inputs equal its PR head's, and that head passed its iOS
-    round: the group's compile would repeat a passed build. Measured 12-18/19: ~12 Mac-min per group, about half qualify."""
-    [commit, *_] = gh(f"commits/{sha}")
-    parents = [p["sha"] for p in commit["parents"]]
-    if len(parents) != 2:
-        return False
-    paths = changed(parents[1], sha)
-    return paths is not None and not touches(paths) and shards_passed(parents[1])
 
 
 def main(mode):
@@ -350,7 +304,7 @@ def main(mode):
         files = None
     paths = None if files is None else names(files)
     plan = ""
-    if os.environ.get("EVENT") == "pull_request" and not skip(paths):
+    if not skip(paths):
         try:
             plan = plans(os.environ["PR_NUMBER"])
         except (KeyError, OSError, TypeError, ValueError, subprocess.SubprocessError) as error:
@@ -362,13 +316,6 @@ def main(mode):
         test = screens = ""  # ci-ios.sh then runs half of every area in each job.
     values = {"skip": skip(paths), "test_areas": test, "screens_areas": screens, "planned": ",".join(pages(plan)),
               "timer": paths is None or any(p in TIMER for p in paths)}
-    if os.environ.get("EVENT") == "merge_group" and not values["skip"]:
-        try:
-            if tested_head(os.environ["HEAD_SHA"]):
-                print("PR head passed its iOS round; nothing in TRIGGERS changed since. ci-ios skips.", file=sys.stderr)
-                values["skip"] = True
-        except (KeyError, OSError, TypeError, ValueError, subprocess.SubprocessError) as error:
-            print(f"::warning::ci-ios tested-head check failed ({type(error).__name__}); compiling.", file=sys.stderr)
     for key, value in values.items():
         print(f"{key}={value if isinstance(value, str) else 'true' if value else 'false'}")
 

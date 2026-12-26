@@ -14,12 +14,13 @@ and Pages dashboard (pinned #147 Factory status replaced it; #147 itself retired
 (#97 gap): Swift CodeQL returns inside CI job `build` (nightly on main tip since owner
 2026-12-18 Mac budget); any finding fails it. No upload (default setup, kept for actions, python, ruby,
 blocks advanced uploads). Controller opens one verified `factory:codeql`
-idea per rule + file (coordinator relay 2026-12-15). Main push reuses
-merge-group ci-ios by SHA; `testflight` needs that proof or a passing
-`ci-ios` (coordinator relay 2026-12-15). Owner 2026-12-15: factory/docs-only
-PRs skip ci-ios (job `paths`, `scripts/ci_paths.py` `TRIGGERS`; merge groups
-too; a skipped merge-group ci-ios counts for `testflight` only with no trigger
-change since the last tested main). Supersedes
+idea per rule + file (coordinator relay 2026-12-15). Owner 2026-12-15: factory/docs-only
+PRs skip ci-ios (job `paths`, `scripts/ci_paths.py` `TRIGGERS`). Owner 2026-12-26 (chat, coordinator relay; changes his
+2026-12-20 call that merge groups compile): merge groups start no Mac job. 115 compiles since then found no failure and 47
+lost their Mac; app PRs queued 43 min on average, 10 without it. Accepted risk: two PRs that don't build together reach
+`main`; the `testflight` job is their first build, and a build error there opens a top-priority fix idea. In return the
+PR's own iOS round, passed on its head, is checked by admission for every PR and by `testflight`'s proof for every PR in
+the push. Supersedes
 [#159 choice C](https://github.com/changelog-app/changelog/issues/159#issuecomment-7679993350),
 [#161 choice A](https://github.com/changelog-app/changelog/issues/161#issuecomment-7681966839),
 [#151](https://github.com/changelog-app/changelog/issues/151), [#89](https://github.com/changelog-app/changelog/issues/89#issuecomment-7659535044)

@@ -119,9 +119,15 @@ CODEQL_COMPILE = ("Build unsigned iPhone app", "Package device IPA", "Verify uns
                   "Build unsigned simulator app")
 
 
+# A build error in the archive, never signing, export, upload or a lost Mac: those say nothing about the code. The three
+# failures up to 2026-12-26 were all Apple's side or signing.
+UNBUILT = re.compile(r"\*\* ARCHIVE FAILED \*\*|\.swift:\d+:\d+: error: ")
+
+
 def verdicts(root, run):
     """{job: red} for required jobs that finished in this attempt. Superseded (never started) jobs give none; a
-    cancel with steps counts only on its timeout annotation. `build` is red only when a compile step failed."""
+    cancel with steps counts only on its timeout annotation. `build` is red only when a compile step failed, `testflight`
+    only when the app didn't build."""
     found = {}
     for job in api(f"{root}/actions/runs/{run['id']}/attempts/{run['run_attempt']}/jobs?per_page=100")["jobs"]:
         if job["name"] not in JOBS:
@@ -133,6 +139,13 @@ def verdicts(root, run):
                      for step in job["steps"]):
                 found[CODEQL] = True
             continue
+        if job["name"] == "testflight":
+            if job["conclusion"] == "success":
+                found["testflight"] = False
+            elif job["conclusion"] == "failure" and UNBUILT.search(
+                    read("--allow-escape-sequences", f"{root}/actions/jobs/{int(job['id'])}/logs")):
+                found["testflight"] = True
+            continue
         if job["conclusion"] in ("success", "failure", "timed_out"):
             found[job["name"]] = job["conclusion"] != "success"
         elif job["conclusion"] == "cancelled" and job["steps"] and any(
@@ -143,7 +156,7 @@ def verdicts(root, run):
 
 
 def red_main(repo):
-    """(sha, run, red jobs, since) of the newest main CI run (push: ci-core; full-suite dispatch: the iOS shards) with
+    """(sha, run, red jobs, since) of the newest main CI run (push: ci-core, testflight; full-suite dispatch: the iOS shards) with
     a red required job no newer run passed; since = the newest older run where those jobs passed, else None. Failures
     that are CI infra (`guardrail_report.infra`; starved runs re-run in `rerun_main`) → None."""
     root, seen, red = f"repos/{repo}", set(), None
@@ -344,13 +357,13 @@ def main_ci(event, payload):
 # a cross-area regression on main may go unseen up to 12 h, 18 h with FULL_YIELD).
 FULL_GAP, DRAIN_FULL_GAP, FULL_TITLE = timedelta(hours=2), timedelta(hours=12), guardrail_report.FULL_TITLE
 # Coordinator 2026-12-21 (Mac queue): the full suite held 0.6-0.7 of 5 Macs while PR shards queued (24 h to 12-21
-# 17Z). A due run waits while a PR or merge-group shard waits for a Mac, at most FULL_YIELD past its gap.
+# 17Z). A due run waits while a PR shard waits for a Mac, at most FULL_YIELD past its gap.
 FULL_YIELD = timedelta(hours=6)
 
 
 def dispatch_full(repo, now):
     """Owner 2026-12-20: the full iOS suite (every area and mode, widgets) runs on main tip every 2 h (12 h while
-    `DRAIN` exists), not per merge (merge groups compile only), and only when a TRIGGERS path changed since the last
+    `DRAIN` exists), not per merge, and only when a TRIGGERS path changed since the last
     full run. Doubt → dispatch."""
     gap = DRAIN_FULL_GAP if drain() else FULL_GAP
     root = f"repos/{repo}"
@@ -368,11 +381,11 @@ def dispatch_full(repo, now):
             return None
         late = now - timestamp(last["created_at"]) >= gap + FULL_YIELD
     try:
-        busy = not late and ci_flow.mac_waiting(lambda path: api(f"{root}/{path}"), ("pull_request", "merge_group"))
+        busy = not late and ci_flow.mac_waiting(lambda path: api(f"{root}/{path}"))
     except ERRORS:
         busy = False
     if busy:
-        print("Full suite due; it waits while PR or merge-group shards wait for a Mac.")
+        print("Full suite due; it waits while PR shards wait for a Mac.")
         return None
     write_json(f"{root}/actions/workflows/ci.yml/dispatches", "POST", {"ref": "main", "inputs": {"suite": "full"}})
     return head
