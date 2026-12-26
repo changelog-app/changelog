@@ -97,8 +97,14 @@ generation never returns times from the previous mode.
 
 Never include notes, growth entries, names, milk type, or pump data beyond the
 running pump start. Read older files without these optional fields.
-Lock Screen and StandBy widgets show only times;
-the remote `widget-summary` stays times-only. After journal verification, atomically replace
+Lock Screen and StandBy widgets show only times.
+The remote `widget-summary` may return what the widget shows
+([owner decision, 2026-12-25](https://github.com/changelog-app/changelog/issues/731)): marks of the last
+12 hours, one day's totals, kind, side and amount of the last feed, kind of the last diaper and the
+automatic next-feed time. Same exclusions as above, and no entry IDs. A phone publishes it, built by the
+Core code that writes `snapshot.json`; the server checks the fields and passes it on, and never
+folds entries itself ([decided on #731](https://github.com/changelog-app/changelog/issues/731#issuecomment-8078889037),
+[fields and rules](../sync-design.md#94-widget-content)). After journal verification, atomically replace
 `Library/Application Support/WidgetSnapshot/snapshot.json` in the App Group
 and request a widget reload. Exclude the directory from backups. Protect the
 file with `completeUntilFirstUserAuthentication`. A snapshot failure does not

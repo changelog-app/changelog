@@ -394,7 +394,9 @@ create table summary (
   last_feed_at_ms bigint, last_diaper_at_ms bigint,
   nursing_since_ms bigint, nursing_by uuid,
   hlc_w bigint not null, hlc_c int not null,
-  updated_at timestamptz not null default now()
+  updated_at timestamptz not null default now(),
+  content jsonb,                       -- what a widget shows (§9.4)
+  content_through timestamptz          -- `created_at` of the newest entry it covers
 );
 -- function-only tables (RLS on, no client policies)
 create table push_jobs (
@@ -494,7 +496,14 @@ RPCs (`security definer`, `search_path = ''`, check `auth.uid()`):
   Keep names in memory only. Direct table reads stay unchanged
   ([choice B](https://github.com/changelog-app/changelog/issues/517#issuecomment-7906722967)).
 - `put_summary(log_id, fields, hlc_w, hlc_c)`: member; writes only if
-  `(hlc_w, hlc_c)` is greater than stored.
+  `(hlc_w, hlc_c)` is greater than stored, or `fields` has widget content that covers the
+  log's newest entry. Never replaces a row whose content covers as much or more (§9.4).
+- `add_events(log_id, lines, seen, fields, hlc_w, hlc_c)`: member; inserts the lines under the
+  same rules, policies and error codes as a table insert, then calls `put_summary` if nobody
+  else's entry is newer than `seen`. One transaction. Returns whether that worked; if not, the
+  entries are stored and the phone publishes with `put_summary` after catching up.
+- `read_widget(key_hash)`: service role only. The four times and `content` for an active member's
+  own device on a log that hasn't ended.
 - `register_widget_key(device_id, key_hash)`: own device.
 
 Leave, removal and log deletion use table DELETE policies, not RPCs
@@ -608,13 +617,16 @@ stays for the next; a busy device makes its whole log wait for the next sweep.
 - `events` insert, once per statement → `bg_dirty`. Real entries older than 24 hours mark
   nothing.
 - `summary` insert or update → `widget_dirty`, only if the last feed, last diaper or nursing
-  time changed. A widget reads only those. Pumps, notes and republished times mark nothing.
+  time changed, or the content (§9.4) would make a widget look different: an edited amount or
+  diaper kind, an earlier entry, a deletion or an Undo. Pumps, notes, growth, republished times,
+  marks that only got too old and a new day mark nothing.
 - Flagged: every device with a token of every active member, any account. Skipped: the caller's
   own device named by `x-device-id`. No header (builds through 2489) → nobody skipped, so the
   writer gets a harmless extra wake. Naming another member's device does nothing.
 - The row holds the log, the kind and, until the sweep takes it, a SHA-256 of account and device
   to skip. It goes with its job after 1 day.
-- `put_summary` locks the log before its summary, the order a log deletion uses.
+- `put_summary` takes the log's upload lock (§6), then locks the log before its summary, the order a
+  log deletion uses.
 - Leave, Remove, End, sign-out and erase take away the device or its active membership.
 
 Limits, for every change, session starts and stops included. The minute sweep sends what waits.
@@ -681,6 +693,39 @@ Live Activity payloads (`timestamp` = server now, seconds):
 - Privacy (App Review 4.5.4, doc): payloads carry only times and random IDs. No
   kind, side, amount, name or note. Deleted session: `dismissal-date` = now.
 
+### 9.4 Widget content
+
+Decided on [#731](https://github.com/changelog-app/changelog/issues/731#issuecomment-8078889037):
+the phone that writes the summary also sends what a widget shows, built by Core from the
+entries the server has. The server stores it and gives it out. It never folds entries itself:
+one set of merge rules (§3). Server part first; the app sends and shows content from its own PR on.
+
+| Field | Meaning |
+|---|---|
+| `since_ms` | Start of the 12 hours `marks` covers |
+| `marks` | Up to 48: `at_ms`, `kind` (nursing, bottle, diaper), nursing `side` |
+| `day_ms`, `feeds`, `bottle_ml`, `wet`, `dirty` | Start of the publisher's day and its totals |
+| `feed` | Last feed: `at_ms`, `kind`, `side`, `ml` |
+| `diaper` | Last diaper: `at_ms`, `kind` |
+| `estimate` | Automatic next feed: `at_ms`, and `from_min`, the smallest fallback setting it holds for |
+
+- Allowlist twice: `push_private.widget_content` rebuilds it before storing, `widget-summary`
+  before replying. Never a note, name, milk type, growth, pump, entry ID or author. Unusable
+  content counts as none and never costs the times. Nothing in `fields` can cost an entry.
+- Current or nothing: stored with the `created_at` of the newest entry it covers. Arrival order is
+  strict (§6), so that is an exact version. A newer entry in the log: `content` stays out of the
+  reply until a phone with the whole log publishes again.
+- `add_events` stores entries and content in one transaction. The phone names the newest entry it
+  had (`seen`). Anyone else's entry since: only the entries are stored, and the phone publishes with
+  `put_summary` after catching up. A retry after a lost reply counts its own rows as seen.
+- `put_summary` takes `content` with `through`, the ID of the newest entry it covers. If that isn't
+  the log's newest entry, the phone is behind: ignore the call, times included. It publishes again
+  after catching up. A phone with the whole log wins over a later clock. The call waits for a save
+  in flight (same per-log lock), so it can't miss an entry and still replace its row. With accepted
+  content, the last feed and diaper times come from it: they always match.
+- Builds through 2782 send times only and ignore `content`. Their new entry clears the stored
+  content. Republishing the same log doesn't.
+
 ## 10. Live Activities and widgets (app side)
 
 - `FeedTimerAttributes: ActivityAttributes { sessionID: String; byID: String }`,
@@ -716,9 +761,9 @@ Live Activity payloads (`timestamp` = server now, seconds):
   - Widget push only reloads (doc). On reload the provider calls the
     `widget-summary` function with header `x-widget-key` (random 32 bytes per
     device, stored in the App Group Keychain; `sha256` registered via
-    `register_widget_key`). Returns only `summary` times for that device's log, plus
-    `updated_at_ms`: when the log last got an entry, not when a phone republished its times.
-    Feed details, totals and recent entry kinds stay out of this response. No shared
+    `register_widget_key`). Returns `summary` times for that device's log,
+    `updated_at_ms`: when the log last got an entry, not when a phone republished its times,
+    and `content` (§9.4) while it covers the whole log. No shared
     refresh token (avoids the refresh race in supabase-swift #703).
   - After catch-up the app writes the local snapshot, then the server times it has seen
     (`shared.json`, [ADR 0002](decisions/0002-storage.md#widget-snapshot)), once its own

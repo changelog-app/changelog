@@ -226,8 +226,60 @@ class InstantJoinTests(unittest.TestCase):
             self.upload(home)
         self.assertEqual(self.swept(home), ["phone", "tablet"])
 
+    def content(self, feeds, **more):
+        """Times and what a widget shows, as the app sends them."""
+        shown = {"since_ms": 1, "day_ms": 1, "feeds": feeds, "bottle_ml": 0, "wet": 0, "dirty": 0, "marks": [],
+                 "feed": {"at_ms": feeds, "kind": "bottle"}}
+        return json.dumps({"content": shown, **more})
+
+    def save(self, home, user, entry, seen, feeds):
+        """One request with an entry and the content after it."""
+        return f"""{signed_in(user)}
+            select add_events('{home.log}', array[jsonb_build_object('v', 2, 'id', '{entry}', 'by', caregiver_id, 'at', 1,
+                'hlc', '[1,0]'::jsonb, 'type', 'bottle')::text], '{seen}', '{self.content(feeds)}', 1, 0)
+                from members where log_id = '{home.log}' and user_id = '{user}'; reset role;"""
+
+    def shown(self, home):
+        """Entries in the log, the last feed, and the content's count if it covers the log."""
+        return sql(f"""select (select count(*) from events where log_id = s.log_id), last_feed_at_ms,
+            case when content_through = (select max(created_at) from events where log_id = s.log_id)
+                then content->>'feeds' end from summary s where log_id = '{home.log}'""")
+
+    def test_a_summary_waits_for_a_save_in_flight(self):
+        first, second = uuid4(), uuid4()
+
+        def publish(home, fields):
+            return f"{signed_in(home.guest)} select put_summary('{home.log}', '{fields}', 9, 0);"
+
+        old = lambda feed: json.dumps({"last_feed_at_ms": feed})
+        behind = self.content(1, through=str(first))
+        cases = {
+            "content that is behind": (True, lambda home: self.save(home, home.owner, second, first, 2), behind, "2|2|2"),
+            "times for the log's first entry": (False, lambda home: self.save(home, home.owner, first, first, 2), old(1), "1|2|2"),
+            "content an older build just cleared": (True, lambda home: self.entry(home, home.owner)
+                + f"{signed_in(home.owner)} select put_summary('{home.log}', '{old(2)}', 2, 0); reset role;", behind, "2|2|"),
+        }
+        for label, (started, work, fields, expected) in cases.items():
+            with self.subTest(label):
+                home = self.family()
+                if started:
+                    sql(self.save(home, home.owner, first, first, 1))
+                with self.held(work(home)):
+                    late = self.blocked(publish(home, fields))
+                self.assertEqual(late.communicate(timeout=10)[1], "")
+                self.assertEqual(self.shown(home), expected)
+
+    def test_two_phones_save_at_once(self):
+        home, first, one, other = self.family(), uuid4(), uuid4(), uuid4()
+        sql(self.save(home, home.owner, first, first, 1))
+        with self.held(self.save(home, home.owner, one, first, 2)):
+            late = self.blocked(self.save(home, home.guest, other, first, 2))
+        self.assertEqual(late.communicate(timeout=10)[1], "")
+        self.assertEqual(self.shown(home), "3|2|", "both entries, and no content that misses one")
+
     def test_log_deletion_survives_calls_in_flight(self):
         calls = {
+            "save": ("add_events('{log}', array['{line}'], null, '{{}}', 1, 0)", "events_log_id_fkey"),
             "summary": ("put_summary('{log}', '{{\"last_feed_at_ms\":2}}', 2, 0)", "Active member required"),
             "push token": ("register_push_device('{partner}', '{log}', 'a4', '{caregiver}')", "Active membership required"),
             "timer token": ("register_timer_token('{partner}', '{log}', '{caregiver}', 'a4')", "Active membership required"),
@@ -240,6 +292,7 @@ class InstantJoinTests(unittest.TestCase):
     def delete_log_during(self, call, refusal):
         home = self.family()
         home.caregiver = sql(f"select caregiver_id from members where user_id = '{home.guest}'")
+        home.line = json.dumps({"v": 2, "id": str(uuid4()), "by": home.caregiver, "at": 1, "hlc": [1, 0], "type": "bottle"})
         sql(f"insert into summary(log_id, last_feed_at_ms, hlc_w, hlc_c) values ('{home.log}', 1, 1, 0)")
         # A cascade holds the log before it reaches the rows below it. Stop it there.
         with self.held(f"select from logs where id = '{home.log}' for update;") as deletion:
