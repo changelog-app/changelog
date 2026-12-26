@@ -1,7 +1,6 @@
 #!/usr/bin/env bash
 # iOS CI jobs. Which UI tests run where: scripts/ci_paths.py from scripts/screenshot-sets/*.json (owner 2026-12-25).
 #   ci-ios.sh test      units, EveryRound and $AREAS (empty, as on main: this job's half of every area)
-#                       merge group: unsigned build-for-testing only, no simulator (owner 2026-12-20)
 #   ci-ios.sh screens   $AREAS, the second job of a round too long for one Mac
 #   ci-ios.sh extract test|screens    copy the screenshots $AREAS names to $RUNNER_TEMP/quick-log-shots
 #   ci-ios.sh failures test|screens   export XCTest failure attachments to $RUNNER_TEMP/ci-ios-failure
@@ -99,14 +98,6 @@ run_tests() {
 run_shard() {
   local shard="$1"
   export SHARD="$shard"
-  if [[ "${CAPTURE_QUICK_LOG:-}" != true ]]; then
-    [[ "$shard" == test ]] || { echo "::error::ci-ios-screens captures on pull requests and main only." >&2; exit 1; }
-    # Merge group (owner 2026-12-20): compile app, widgets and every test target, unsigned; tests ran on the PR round
-    # and run again in the main full suite. 100 groups since 12-16: 2 real ci-ios-test failures, 0 in 48 h.
-    xcodebuild -project Changelog.xcodeproj -scheme Changelog -onlyUsePackageVersionsFromResolvedFile \
-      -destination "generic/platform=iOS Simulator" CODE_SIGNING_ALLOWED=NO build-for-testing
-    return
-  fi
   FAST_FAIL="${FAST_FAIL:-$(python3 -I "$xcfail" first-round || echo false)}"
   export FAST_FAIL FAILED_TESTS="$RUNNER_TEMP/failed-tests.jsonl"
   echo "Stop at the first red test: $FAST_FAIL"

@@ -68,7 +68,7 @@ def finding(issue):
 # Owner test-time plan A (coordinator 2026-12-19): a red `main` CI run opens one top-priority fix idea.
 # `build`: the nightly Swift CodeQL build on the Xcode 26.6 pin (coordinator 2026-12-21: red 2 nights unseen).
 UNBLOCKER, CODEQL = "factory:unblocker", "build"
-JOBS = ("ci-core", "ci-ios-test", "ci-ios-screens", CODEQL)
+JOBS = ("ci-core", "ci-ios-test", "ci-ios-screens", CODEQL, "testflight")
 RED = re.compile(r"<!-- factory-main-red:v1:([a-f0-9]{40}):([1-9]\d{0,15}):([a-z-]+(?:,[a-z-]+)*):([a-f0-9]{40}|none) -->\Z")
 
 
@@ -84,6 +84,9 @@ def red_body(sha, run, jobs, since=None):
     codeql = (f"\n\n`{CODEQL}` is the nightly Swift CodeQL build (CodeQL build, Xcode 26.6 pin in `ci.yml`): fix "
               "Xcode 26.6 compatibility only. Keep the app's behavior, the pin and the CodeQL steps."
               if CODEQL in jobs else "")
+    if "testflight" in jobs:  # Owner 2026-12-26: merge groups build nothing, so two PRs meet here first.
+        codeql += ("\n\n`testflight` archives the newest tested commit on `main`, named in its log. It didn't build, though "
+                   "every pull request built alone: look for two merged changes that don't fit together.")
     return "\n\n".join([
         "### Problem",
         f"`main` CI at `{sha}` failed {', '.join(f'`{job}`' for job in jobs)} in CI run {run}. {span}{codeql}",

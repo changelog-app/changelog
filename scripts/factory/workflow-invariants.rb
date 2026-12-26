@@ -39,10 +39,10 @@ module FactoryWorkflowInvariants
   CI_GUARDS = [
     "!cancelled()", "always()",
     "!cancelled() && (github.ref != 'refs/heads/main' || (github.event_name != 'workflow_dispatch' && github.event_name != 'schedule'))",
-    # ci-ios gates PRs and merge groups (their refs are never main); main push shards report red to the factory
-    # (owner test-time plan A, coordinator 2026-12-19). Owner 2026-12-15: PRs and merge groups touching no TRIGGERS
-    # path skip it (scripts/ci_paths.py, pinned by tests/test_ci_paths.py).
-    "!cancelled() && needs.paths.outputs.skip != 'true' && github.ref != 'refs/heads/main'"
+    # ci-ios gates PRs; main push shards report red to the factory (owner test-time plan A, coordinator 2026-12-19).
+    # Owner 2026-12-15: PRs touching no TRIGGERS path skip it (scripts/ci_paths.py, pinned by tests/test_ci_paths.py).
+    # Owner 2026-12-26: merge groups skip it; admission checks the PR's own round (admission.round_done).
+    "!cancelled() && github.event_name != 'merge_group' && needs.paths.outputs.skip != 'true' && github.ref != 'refs/heads/main'"
   ].freeze
 
   # Owner decision 2026-12-17: iOS 27 only, iOS 27 SDK. Each macOS label has one pinned Xcode; only the Swift CodeQL
