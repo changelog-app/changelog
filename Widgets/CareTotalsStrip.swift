@@ -50,7 +50,7 @@ struct CareTotalsStrip: View {
         Text(caption).font(.caption2.weight(.medium)).foregroundStyle(palette.textSecondary)
           .widgetLayoutMark(.text, "\(glyph) total unit")
       }
-      .lineLimit(1).minimumScaleFactor(0.5)
+      .lineLimit(1).minimumScaleFactor(0.45)
     }.frame(maxWidth: .infinity, alignment: .leading)
   }
 }

@@ -71,14 +71,20 @@ struct WidgetFaceLayoutTests {
       "idle", "pump", "both timers", "nursing left", "practice", "practice empty", "demo",
       "empty", "unavailable", "practice unavailable",
     ]
-    let fixtures = states().filter { names.contains($0.name) }
-    #expect(fixtures.count == names.count)
+    let plain = states().filter { names.contains($0.name) }
+    #expect(plain.count == names.count)
+    let taps = QuickLogConfirmation(bottle: 1, wet: 2, dirty: 2, expiry: now + 60)
+    let fixtures =
+      plain.map { ($0, nil) }
+      + plain.filter { ["idle", "both timers"].contains($0.name) }.map {
+        (Fixture("\($0.name), logged", $0.content), taps)
+      }
     let tiles: [QuickLogWidgetLayout.Tile] = [
       .bottle, .nursing, .pump, .wet, .dirty,
     ]
     for family: WidgetFamily in [.systemSmall, .systemMedium] {
       for proposal in try sizes(family) {
-        for fixture in fixtures {
+        for (fixture, confirmation) in fixtures {
           for count in 1...(family == .systemSmall ? 4 : 5) {
             let selected = Array(tiles.prefix(count))
             let slots =
@@ -86,12 +92,13 @@ struct WidgetFaceLayoutTests {
               + Array(repeating: .off, count: 5 - count)
             let face = QuickLogFace(
               content: fixture.content, now: now, family: family, palette: .light,
-              preferences: LogButtonPreferences(), slots: slots)
+              preferences: LogButtonPreferences(), slots: slots, confirmation: confirmation)
             let context = "Quick log \(family) \(proposal.screen) \(fixture.name), \(count) keys"
             for typeSize in textSizes {
               try options.check(
                 face, size: proposal.size, minimum: count, typeSize: typeSize, context: context,
-                elements: quickLogElements(fixture.content, selected: selected))
+                elements: quickLogElements(
+                  fixture.content, selected: selected, logged: confirmation != nil))
             }
           }
         }
@@ -190,7 +197,7 @@ extension WidgetFaceLayoutTests {
   }
 
   private func quickLogElements(
-    _ content: CareWidgetContent, selected: [QuickLogWidgetLayout.Tile]
+    _ content: CareWidgetContent, selected: [QuickLogWidgetLayout.Tile], logged: Bool
   ) -> Set<String> {
     let snapshot = content.snapshot
     let nursing = snapshot?.runningFeedStart != nil
@@ -208,6 +215,8 @@ extension WidgetFaceLayoutTests {
         switch key {
         case .nursing where nursing: "Stop nursing"
         case .pump where pumping: "Stop pumping"
+        case .bottle where logged: "Logged"
+        case .wet where logged, .dirty where logged: "Logged 2"
         default: key.rawValue.capitalized
         }
       expected.formUnion(["\(title) key glyph", "\(title) key label"])

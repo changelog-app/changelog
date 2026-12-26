@@ -46,7 +46,7 @@ These rules fix the floating content and uneven gaps in the shipped widgets.
 
 - **Frames:** use the `widget.sizes` table in [`pebble-tokens.json`](pebble-tokens.json).
   `frame` includes system margins; `content` excludes them. Each row lists its source.
-  Tests use the measured extremes and the derived Display Zoom row (Part of #671).
+  Tests use the measured extremes and the derived Display Zoom row (#671).
   Lay out inside system margins; don't hard-code the frame.
 - **Anchor, don't centre:**
   - The root is `VStack(alignment: .leading, spacing: 0)` with `.frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)`.
@@ -376,8 +376,8 @@ Targets as §15: 7:1 for primary text and timers, 4.5:1 for other text, 3:1 for 
 - **Widgets:**
   - Cap at `.dynamicTypeSize(...DynamicTypeSize.xxLarge)`. Only text scales; the line and chips keep their size.
   - Within the cap, `ViewThatFits` drops in the priority order of section 5. Medium: (1) full; (2) no detail lines; (3) no foot line (VoiceOver still reads it). Large counters put units under the numbers.
-  - Before a text would be cut off it shrinks: detail lines and counters to 50 %, “No entries yet.” to 65 %. Decided by factory: the layout check (#671)
-    found all three cut off on the smallest iPhone or with Display Zoom.
+  - Before a text would be cut off it shrinks: detail lines to 50 %, counters to 45 %, “No entries yet.” to 65 %, Quick log Small titles
+    and its mode label to 55 %. Decided by factory: the layout check (#671) found each cut off on the smallest iPhone or with Display Zoom.
   - Check xSmall, Large and xxLarge.
 - **Timeline:** see section 7 (AM and PM rows at accessibility sizes). Check AX5 on the smallest iPhone with nursing and pumping running.
 

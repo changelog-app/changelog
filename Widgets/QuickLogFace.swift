@@ -223,7 +223,8 @@ extension QuickLogFace {
             }
             .widgetLayoutMark(.text, "\(title) key timer")
           } else {
-            Text(title).widgetLayoutMark(.text, "\(title) key label")
+            Text(title).minimumScaleFactor(0.55)
+              .widgetLayoutMark(.text, "\(title) key label")
           }
         }
         .font(.caption.weight(.semibold))
