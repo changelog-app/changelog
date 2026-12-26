@@ -130,7 +130,8 @@ struct SnapshotPublisher: Sendable {
     }
   }
 
-  func publish(_ events: [CareEvent], newerEntries: NewerEntries = .none) {
+  /// Left out, `newerEntries` is unknown and totals hide.
+  func publish(_ events: [CareEvent], newerEntries: NewerEntries? = nil) {
     enqueue {
       writeSnapshot(
         .init(

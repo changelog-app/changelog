@@ -28,7 +28,8 @@ extension Journal {
     let timeline = Timeline(events: events, now: now())
     let summary = Summary(timeline: timeline)
     let nursing = summary.openNursing
-    // An entry this phone can't read or keep would be missing from the totals.
+    // An entry this phone can't read or keep would be missing from the totals. Then no content goes
+    // out at all, so none can claim to be complete.
     let isWhole =
       history.newerEntries == .none && !state.mustReread && state.clashes?.isEmpty != false
     let content =

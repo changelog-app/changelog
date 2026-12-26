@@ -84,6 +84,12 @@
         #expect(try await isShared())
         #expect(try await phone.journal.merge([line]).unknownKept == 1)
         #expect(try await !isShared())
+        // Nor does this phone tell the others that it has everything: it sends the times alone.
+        #expect(try await store.widget().content != nil)
+        try await phone.log(-1, .diaper(.wet))
+        try await phone.live.synchronize()
+        let reply = try await store.widget()
+        #expect(reply.lastDiaper != nil && reply.content == nil)
       }
     }
 
