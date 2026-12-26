@@ -29,6 +29,7 @@ final class PracticeLiveSync {
   @ObservationIgnored var pause: @MainActor (Double) async throws -> Void = {
     try await Task.sleep(for: .seconds($0 + Double.random(in: 0...1)))
   }
+  @ObservationIgnored var confirmLimit = Duration.seconds(10)
   @ObservationIgnored var prepareJournal: @MainActor (Journal) async throws -> Void = {
     try await CareJournal.prepareForEdits($0)
   }
@@ -160,10 +161,9 @@ final class PracticeLiveSync {
     }.value
   }
 
-  private func current(_ candidate: SyncSession) -> Bool {
+  func current(_ candidate: SyncSession) -> Bool {
     !erasing() && ready && session === candidate
   }
-
 }
 
 extension PracticeLiveSync {
@@ -225,9 +225,8 @@ extension PracticeLiveSync {
       }
       guard current(session), !Task.isCancelled else { return }
       if diagnostics?.lastErrorCode == SyncFailure.unauthorized.rawValue {
-        // Confirm on a separate task: ending sharing cancels this pass before local cleanup finishes.
-        await Task { if current(session) { await flow?.refresh() } }.value
-        continue
+        await confirmMembership(session)
+        guard current(session), !Task.isCancelled else { return }
       }
       let failed = diagnostics?.lastErrorCode != nil || summaryPending
       if failed || !subscribed {
@@ -358,7 +357,14 @@ extension PracticeLiveSync {
         let error = try await session.diagnostics().lastErrorCode
         guard current(session), !Task.isCancelled else { return .noData }
         sharingHistory.passFailure = error.flatMap(SyncFailure.init(rawValue:))
-        if error == SyncFailure.unauthorized.rawValue { flow.eligibleMembership = nil }
+        guard error == SyncFailure.unauthorized.rawValue else { return .failed }
+        if wake == nil {
+          flow.eligibleMembership = nil
+        } else {
+          // The app is open. Without its membership the loop would stop, too.
+          await confirmMembership(session)
+          if current(session) { wake?.yield(()) }
+        }
         return .failed
       }
       guard let after = await reload(session, passCompleted: true), current(session),

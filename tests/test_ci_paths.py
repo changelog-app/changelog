@@ -188,7 +188,7 @@ extension QuickLogScreenshotTests {
   #endif
 
   private final class Box {
-    let id = guarded()
+    let id = guarded("https://a.b", app.home())
   }
 
   @MainActor internal func testTimersLight() throws { try seed("{", Box()) }
@@ -196,6 +196,10 @@ extension QuickLogScreenshotTests {
   func only() {}
 
   override func setUp() {}
+}
+
+extension XCUIApplication {
+  func home() {}
 }
 """
         rows = text.splitlines()
@@ -208,16 +212,18 @@ extension QuickLogScreenshotTests {
             areas = lambda **more: ci_paths.areas(self.changed(shared, **more))  # noqa: E731
             self.assertEqual(ci_paths.areas(self.changed("App/New.swift")), {"Today"})
             self.assertEqual(ci_paths.areas(self.changed("App/NewClient.swift")), set())
-            # Its own test; a helper's tests, through another helper too; Today without a picture. A line of no function,
-            # property or type: every test in the file.
-            both, every = {"DayLine", "Timers"}, {"DayLine", "MainOnly", "Timers"}
+            # Its own test; a helper's area, through another helper too, the shortest of several; Today without a picture. A
+            # line of no function, property or type says nothing.
+            both, every, today = {"DayLine"}, {"DayLine", "MainOnly", "Timers"}, {"Today"}
             for code, found in (('"x")', {"DayLine"}), ("only()", {"MainOnly", "Today"}), ("static let wait", both),
                                 ("_ name: String", both), ("app(Self.wait", both), ("      b", both), ("a()", {"Timers"}),
-                                ("let id", {"Timers"}), ("func only", {"MainOnly", "Today"}), ("import XCTest", every),
-                                ("extension", every), ("setUp", every)):
+                                ("let id", {"Timers"}), ("func only", {"MainOnly", "Today"}), ("import XCTest", today),
+                                ("extension", today), ("setUp", both), ("func home", {"Timers"})):
                 with self.subTest(code=code):
                     self.assertEqual(areas(**self.edit(text, at(code))), found)
             self.assertEqual(areas(**self.edit(text, at('"x")'), at("only()"))), {"DayLine", "MainOnly"})
+            # A chosen area that uses the shared helper is its try.
+            self.assertEqual(areas(**self.edit(text, at("a()"), at("_ name: String"))), {"Timers"})
             # Only added or only removed lines: an attribute, a blank line in a string, a line between two functions.
             def one(sign, line):
                 kept = [f" {rows[n - 1]}" for n in (line - 1, line) if n != line or sign == "-"]
@@ -226,9 +232,9 @@ extension QuickLogScreenshotTests {
                         "changes": 1}
             self.assertEqual(areas(**one("+", at("@available"))), {"MainOnly", "Today"})
             self.assertEqual(areas(**one("+", at("      b") - 1)), both)
-            self.assertEqual(areas(**one("-", at("@available"))), every)
+            self.assertEqual(areas(**one("-", at("@available"))), {"DayLine", "MainOnly"})
             gone = {"patch": "@@ -3,2 +3,1 @@\n-  override func tearDown() {}\n extension QuickLogScreenshotTests {", "changes": 1}
-            self.assertEqual(areas(**gone), ci_paths.areas(None))
+            self.assertEqual(len(areas(**gone)), 1)
             # No patch, one cut short in its changes or its context, or main moved the lines: everything in the file.
             fits = self.edit(text, at('"x")'))
             for more in ({}, {**fits, "changes": 9}, {**fits, "patch": fits["patch"].replace("-9,1 +9,1", "-9,2 +9,2")},
@@ -243,16 +249,21 @@ extension QuickLogScreenshotTests {
                 path, text = f"QuickLogUITests/{file.name}", file.read_text(encoding="utf-8")
                 for line in range(1, len(text.splitlines()) + 1):
                     self.assertTrue(ci_paths.areas(self.changed(path, **self.edit(text, line))) & pictures, (path, line))
-        # Shared helpers no single area owns (review of #748).
+        # Owner 2026-12-26: a helper of several areas runs one of them, a helper of one area only that one.
         for name, code, areas in (("CaregiverScreens", "func openCaregivers", {"OfflineSync", "SharingHealth", "SharingSetup"}),
                                   ("LogSheetEvidence", "func revealLogSheetControl", {"FailedSave", "LogSheets"}),
-                                  ("SettingsScreens", "func setTextSize", {"MainOnly"}),
+                                  ("SyntheticJournal", "func launchOnFreshSimulator", pictures),
                                   ("EvidenceTestCase", "override func record", pictures),
-                                  ("SyntheticJournal", "func launchOnFreshSimulator", {"Account", "Settings", "Timeline", "Today"})):
+                                  ("ConcurrentTimerScreens", "func captureFailedSave", {"FailedSave"}),
+                                  # #714: every `button.label` and `.tap()` counted as a use, so all 22 areas ran.
+                                  ("HomeWidgetEvidence", "func label", {"WidgetEditor", "Widgets"}),
+                                  ("HomeWidgetEvidence", "func tap(", {"WidgetEditor", "Widgets"})):
             path = f"QuickLogUITests/{name}.swift"
             text = (ROOT / path).read_text(encoding="utf-8")
             line = next(n for n, row in enumerate(text.splitlines(), 1) if code in row)
-            self.assertLessEqual(areas, ci_paths.areas(self.changed(path, **self.edit(text, line))), code)
+            found = ci_paths.areas(self.changed(path, **self.edit(text, line)))
+            self.assertLessEqual(found, areas, code)
+            self.assertEqual(len(found - {"WidgetEditor"}), 1, code)  # The editor brings the boards.
 
     def test_one_mac_until_the_selected_minutes_pass_thirty(self):
         sets = {n: {"area": n, "minutes": m} for n, m in (("A", 9), ("B", 6), ("C", 5), ("D", 1), (ci_paths.EVERY, 1.3))}
@@ -270,7 +281,9 @@ extension QuickLogScreenshotTests {
 
     def test_a_round_reads_its_paths_and_the_plan_it_builds(self):
         pr = {"EVENT": "pull_request", "PR_NUMBER": "7"}
-        self.assertEqual(ci_paths.CLOSES.pattern, review.LINKS.pattern)
+        # The review also reads a line with text after the number; this copy waits for a PR that runs iPhone jobs anyway.
+        lines = "- Fixes #5\nPart of #6.\nclose #7 \nIt fixes #8\nresolved #9\n"
+        self.assertEqual(ci_paths.CLOSES.findall(lines), review.LINKS.findall(lines))
         bot = {"id": ci_paths.BOT}  # Anyone can comment on an issue; only the factory's plan counts.
         files = {"pulls/7/files": [self.changed("App/ErasePhoneButton.swift")], "pulls/7": [{"body": "- Fixes #5\n- Fixes #6\n"}],
                  "issues/5/comments": [[{"user": bot, "body": "timers"}, {"user": None, "body": "Factory plan (v1)"},

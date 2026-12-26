@@ -121,9 +121,10 @@ enum CareLog {
     journal: isolated Journal, recovering event: CareEvent? = nil, publisher: SnapshotPublisher?,
     localWrite: CareEvent? = nil
   ) throws -> [CareEvent] {
-    let events = try journal.load(recovering: event)
+    let history = try journal.loadWithNewerEntries(recovering: event)
+    let events = history.events
     if event.map(events.contains) ?? true {
-      publisher?.publish(events)
+      publisher?.publish(events, newerEntries: history.newerEntries)
       if journal === CareJournal.shared { publisher?.publishTimers(events, localWrite: localWrite) }
     }
     return events

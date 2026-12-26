@@ -232,15 +232,15 @@ Check both times without reopening Changelog. Elapsed times advance in whole min
 even past 24 hours. The timeline supplies one entry per minute for 60 minutes and requests
 refresh then. If iOS is late, entries go on every 10 minutes up to 3 hours. More entries fail
 on a Clear or Tinted Home Screen: iOS stores each one four times and drops the whole update
-past 10 MB. At local midnight, yesterday's totals become zero.
+past 10 MB. Large totals the 12 hours its line draws, so midnight changes nothing.
 
 Each entry projects the newest 48 feed and diaper marks onto a rolling 12-hour
-line. Marks age off without a save. Older files use up to five recent entries.
+line. Marks age off without a save. If one was left out, totals hide. Older files use up to five recent entries.
 Check the bottle and nursing glyphs, dense clusters and the running bar.
 Check medium and large with the estimate on, off and during nursing. Only the idle,
 enabled state with a feed shows an estimated clock time. Beyond two hours ahead,
-the estimate stays in the footer without a marker. Check bottle units and today's
-totals on large. Tap each size to open Today. Verify VoiceOver reads one line summary.
+the estimate stays in the footer without a marker. Check bottle units and the
+totals of the last 12 hours on large. Tap each size to open Today. Verify VoiceOver reads one line summary.
 The Lock Screen starts without a Changelog widget. Add the rectangular **Care times**
 and **Next feed estimate** widgets below the clock.
 Check the glyphs, times, and Care times day line on light and dark wallpapers,
@@ -256,8 +256,10 @@ StandBy shows only times and redacts them when locked data is hidden.
 
 On two devices in one log, log a synthetic bottle on one. Without opening the app on
 the other, check its feed time, day line and estimate. A timer running there must not
-change. Totals stay hidden until the app catches up. Disconnect the recipient and reload:
-its own snapshot stays. A pump must not trigger a widget push or appear as a feed.
+change. Large's totals include the bottle. While an entry waits to upload there, they hide
+instead, until the app catches up. Disconnect the recipient and reload:
+its own snapshot stays. A pump must not appear as a feed or, with this build on both, trigger a
+widget push.
 
 PR CI shard `ci-ios-screens` first runs `WidgetScreenshotTests/testLockWidgetFaces`:
 in-app Lock Screen faces on synthetic wallpapers, one VoiceOver label each, every mismatch
@@ -333,7 +335,9 @@ entitlements. In CI it uses the image’s existing iPhone 17 simulator (iOS 27 o
 a fresh simulator’s migration; locally it creates a signed-out one and deletes it on exit.
 `idb` installs in the background while the app builds.
 `FeedTimerTour` starts synthetic sessions and waits for ActivityKit before going Home.
-Check “Nursing” and “Pumping” and minute rollover with the app suspended. The script launches the app with
+Check “Nursing” and “Pumping” and minute rollover with the app suspended.
+The reader also measures the time: bold on both cards, and at the right edge on Nursing. iOS drops a weight set
+inside `Font.system(style, weight:)` there; in-app boards still show it (#568). The script launches the app with
 `simctl` when the tour asks (file handshake in the shots folder); the tour attaches. An app testmanagerd launches
 keeps its “Developer testing” assertion until the test ends and never suspends (#598).
 The host uses Agent QA’s `idb` lock button to lock and wake the same phone without unlocking it.
@@ -373,7 +377,7 @@ flowchart LR
 | `copilot-setup-steps.yml` | Coding agent build environment; Chrome + SF fonts for HTML mockups (outside the checkout). |
 | `factory-planner.md` | Plan an idea. gh-aw lock generated; `aw.json` = configuration. |
 | `factory-controller.yml` | Privacy scan, assignment, queue admission, decisions, design rounds, Dependabot triage, plan retry, repair, stall notes, digest, CodeQL, red-main and self-fix ideas, drill, Project sync dispatch. |
-| `factory-ready.yml` | PR marked ready → wake the controller. Signal only, no permissions. |
+| `factory-ready.yml` | PR marked ready, or its title or text edited → wake the controller. Signal only, no permissions. |
 | `factory-project.yml` | Org Project sync: event updates from the controller, daily full run; stage, dates, CI rounds, Mac minutes ([flow metrics](#flow-metrics)). |
 
 Owner decides consequential options, not routine PRs
@@ -452,7 +456,8 @@ nudge waits ≤30 min for a pending verdict. Green head → admission links its 
 must-fix → one `@copilot` round via repair, or the local author's next head. No usable verdict (declined, malformed, none
 in 30 min) → same request once more, then admit + `factory:critic-skipped`. Diff over 195 KB
 → verdict still counts, PR flagged `factory:critic-partial`.
-One request open per PR; request id in the dispatch → a run ending >30 min after it deletes its own answer. Only the
+No request while the version conflicts with `main` (`admission.conflicting`; #741 got its last review on one): repair asks
+Copilot for the merge first, a local PR gets one note. One request open per PR; request id in the dispatch → a run ending >30 min after it deletes its own answer. Only the
 route job's receipt (`factory-review-result:v1:<request>:<answer>`) closes a request, so a raw, malformed or late answer
 never counts (requests before the PR's sensitive note or `factory-review-bound:v1`: paired by head and time).
 Sensitive PR (`review.SENSITIVE`: sync, server, restore, consent, workflows, factory code; both paths of a rename; one PR
@@ -637,7 +642,9 @@ Actions token; that link closes on merge whatever the body says, #613/#612/#605)
 Receipt only once GitHub's closing refs drop N; a refused unlink → one note per
 head, hold stays. `closing_mismatch` lets a demoted suffix line's leftover link
 through to this gate. `inconclusive`, unlisted or vague (#605: literal `Part of #N`) → hold only;
-a local PR's closer is held until its author edits it (code fail-open stays theirs). Anything still held leaves one bot marker per head
+a local PR's closer is held until its author edits it (code fail-open stays theirs). Ready local PR held for `closing_mismatch`,
+`batch_incomplete` or `partial_delivery` → one note per head and reason with the way out (`admission.held_note`; #749 waited
+150 min in silence); the edit wakes the controller. Copilot PR still held leaves one bot marker per head
 (`factory-admission-blocker`); repair posts one owner `@copilot` round per head:
 match delivered scope to each accepted plan, `Fixes` only if complete, else `Part
 of` with what remains, description only (no commit, no Mac round). Still held after
@@ -668,7 +675,7 @@ merge-group SHA against `main`; PR branches need no update. Holds cancel
 auto-merge or dequeue: `factory:halt`, `factory:parked`, `needs:decision`,
 `factory:major-pending`, `factory:rejected`, `factory:blocked`, `blocked`,
 `factory:stalled`. GitHub's closing references must equal the PR body's
-`Fixes #N` lines, else hold `closing_mismatch` (coordinator 2026-12-16: #323's
+`Fixes #N` lines (keyword first; text after the number is fine, #749), else hold `closing_mismatch` (coordinator 2026-12-16: #323's
 prose "blockers close: #292" closed #292); factory-only PR closes nothing.
 Failed queue check → PR note; head stays out. Merge group removed
 only because required jobs never got a runner (cancelled, no runner, no

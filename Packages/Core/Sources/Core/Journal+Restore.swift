@@ -190,13 +190,11 @@ extension Journal {
       })
     return try local.map { event in
       guard let other = byID[event.id] else { return event }
-      let normalized = event.canonicalizingGrowth
-      let incomingNormalized = other.canonicalizingGrowth
-      let independentlyImported = HuckleberryID.matchesIndependentImport(
-        normalized, incomingNormalized)
-      guard CareEvent.sameRecord(normalized, incomingNormalized) || independentlyImported else {
-        throw JournalError.restoreConflict
-      }
+      let independentlyImported = HuckleberryID.matchesIndependentImport(event, other)
+      guard
+        independentlyImported
+          || CareEvent.sameRecord(event.canonicalizingGrowth, other.canonicalizingGrowth)
+      else { throw JournalError.restoreConflict }
       guard independentlyImported, other.hlc < event.hlc else { return event }
       let root: UUID
       if case .nursingStop(let target) = event.kind { root = target } else { root = event.id }

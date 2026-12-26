@@ -5,15 +5,18 @@ struct ScopedSyncState: Codable {
   var cursor: SyncCursor?
   var confirmed: Set<UUID> = []
   var conflicts: Set<UUID> = []
-  /// The conflicts among them where the log has another line under that ID. Builds through 2782
-  /// didn't tell.
-  var collisions: Set<UUID>?
+  /// The conflicts among them where the log has another line under that ID.
+  var clashes: Set<UUID>?
   // A concurrent merge can dirty a newer projection while the previous RPC is in flight.
   var summaryRevision: UUID?
   var summaryStamp: CareEvent.HLC?
   var lastSync: Date?
   /// Lines of entries that would look like someone's running timer. Tried again with later lines.
   var held: [String]?
+
+  /// Builds before #745 took the same file imported on two phones for a conflict. The log's line
+  /// is behind the cursor and never comes again, so read the whole log once more.
+  var mustReread: Bool { clashes == nil && !conflicts.isEmpty }
 }
 
 extension Journal {
@@ -79,8 +82,7 @@ extension Journal {
   private func readScopedState(_ scope: SyncScope) throws -> ScopedSyncState {
     guard let bytes = try verifiedSidecar(scopedURL(scope)) else { return ScopedSyncState() }
     var state = try JSONDecoder().decode(ScopedSyncState.self, from: bytes)
-    // Any of them can be one. The log's line is behind the cursor and never comes again.
-    state.collisions = state.collisions ?? state.conflicts
+    if state.mustReread { (state.cursor, state.held) = (nil, nil) }
     return state
   }
 
@@ -160,8 +162,11 @@ extension Journal {
     state.conflicts.formUnion(merged.conflicts)
     // The log has since taken an entry it refused from here.
     state.conflicts.subtract(matches.subtracting(merged.conflicts))
-    state.collisions = (state.collisions ?? []).union(merged.conflicts)
-      .intersection(state.conflicts)
+    // Joining compares too, but only a read with a cursor corrects what an older build left.
+    let isFirstRead = state.clashes == nil && cursor != nil
+    if isFirstRead || state.clashes != nil {
+      state.clashes = (state.clashes ?? []).union(merged.conflicts).intersection(state.conflicts)
+    }
     state.confirmed.formUnion(matches)
     state.confirmed.subtract(state.conflicts)
     if changed {
@@ -170,6 +175,7 @@ extension Journal {
       var clock = HybridClock(last: max(merged.stamp, state.summaryStamp ?? merged.stamp))
       state.summaryStamp = clock.tick(nowMs: CareEvent.milliseconds(now()) ?? 0)
     }
+    if isFirstRead, !scope.practice { try correctReceipt(scope, author: author, state: state) }
     if let cursor, state.cursor.map({ $0 < cursor }) != false {
       state.cursor = cursor
       try saveScoped(state, scope: scope)
@@ -177,6 +183,23 @@ extension Journal {
       try saveScoped(state, scope: scope)
     }
     return merged.conflicts.count
+  }
+
+  /// Joining counted imports as conflicts too. Coming back took a removal made while sharing for
+  /// one made before, because the log seemed to lack the entry.
+  private func correctReceipt(_ scope: SyncScope, author: UUID, state: ScopedSyncState) throws {
+    var receipt = try realEnrollment(scope, author: author)
+    var removedBy: [UUID: Set<UUID?>] = [:]
+    for event in try Self.replay(verifiedJournalBytes()).events {
+      guard case .correction(let id, nil, _) = event.kind else { continue }
+      removedBy[id, default: []].insert(event.by)
+    }
+    receipt.conflictCount = receipt.conflictCount.map { min($0, state.conflicts.count) }
+    // Only this enrollment's own removals are surely newer than sharing.
+    receipt.removedRoots = receipt.removedRoots?.filter { id in
+      !state.confirmed.contains(id) || removedBy[id] != [author]
+    }
+    try record(receipt, joinID: author)
   }
 
   /// The log won't take this entry. One conflict keeps all of it on this phone.

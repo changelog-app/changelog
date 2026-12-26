@@ -30,7 +30,7 @@ from scripts.ci_flow import working
 from scripts.factory.device_test import reply as test_result
 from scripts.factory.owner_identity import answer_text, is_owner, owner_login
 from scripts.factory.planner import admitted_issue
-from scripts.factory.watchdog import BOT_ID, COPILOT_ID, api, run, write_json
+from scripts.factory.watchdog import BOT_ID, COPILOT_ID, FIXES, api, run, write_json
 
 
 NEEDED, ITERATING, APPROVED, TASK = "design:needed", "design:iterating", "design:approved", "factory:design"
@@ -41,7 +41,6 @@ OPEN_MAX = 2
 # Owner 2026-12-22: round 1 draws 3 clearly different variants; later rounds refine the pick (1 to 3).
 FIRST, VARIANTS_MAX, IMAGES_MAX, TEXT_MAX, MANIFEST_MAX, FEEDBACK_MAX = 3, 3, 4, 400, 16384, 10
 ASK = "needs:decision"
-FIXES = re.compile(r"(?im)^\s*(?:- )?(?:fix(?:es|ed)?|clos(?:e|es|ed)|resolv(?:e|es|ed)) +#([1-9]\d*)[. \t]*$")
 MANIFEST = re.compile(r"docs/design/mockups/([a-z0-9]+(?:-[a-z0-9]+)*)/r([1-9]\d?)/round\.json")
 IMAGE = re.compile(r"[a-z0-9][a-z0-9-]{0,63}\.png")
 # Plain single-line text only: no mentions, links, HTML or code (posted by the bot where the owner reads).

@@ -48,6 +48,7 @@ final class PracticePushRuntime {
   }
 
   private func stopAccountSync() async {
+    store.invalidateRemovalUndo()
     flow?.disconnectingUser = flow?.currentUser
     await live.stop()
     if allowsPush || (account.isErasing && store.journal === CareJournal.shared) {
@@ -57,6 +58,7 @@ final class PracticePushRuntime {
   }
 
   private func cleanUp(erase: Bool) async throws {
+    store.invalidateRemovalUndo()
     let original = flow?.currentUser
     flow?.disconnectingUser = original
     token = nil

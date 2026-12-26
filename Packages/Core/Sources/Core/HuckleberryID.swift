@@ -1,11 +1,18 @@
 import Foundation
 
 enum HuckleberryID {
+  /// CSV imports reserve UUIDv8.
+  static func isImport(_ id: UUID) -> Bool {
+    id.uuid.6 >> 4 == 8 && id.uuid.8 >> 6 == 2
+  }
+
+  /// The same file imported on two phones. Each stamps the records with its own clock, and older
+  /// builds kept pounds.
   static func matchesIndependentImport(_ local: CareEvent, _ incoming: CareEvent) -> Bool {
-    // CSV imports reserve UUIDv8 and stamp their records on the importing device.
     // The CSV fields used to derive the ID are not all kept in the journal.
-    let id = local.id.uuid
-    guard local.by == nil, local == incoming, id.6 >> 4 == 8, id.8 >> 6 == 2 else { return false }
+    guard isImport(local.id), local.by == nil,
+      local.canonicalizingGrowth == incoming.canonicalizingGrowth
+    else { return false }
     switch local.kind {
     case .bottle, .diaper, .growth, .note, .pump, .nursingStart, .nursingStop: return true
     default: return false

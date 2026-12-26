@@ -3,9 +3,10 @@
 skip:  pull_request / merge_group → `skip=true` only when no changed path is in TRIGGERS.
 areas: a PR round runs only the UI tests of the areas its paths touch (scripts/screenshot-sets/*.json), light and dark,
        plus EveryRound's one test (owner 2026-12-25: a round took two hours). Pictures its approved plan maps count as
-       touched. A screen's file is claimed by every area that takes a picture of it; an edit in the UI tests runs the
-       areas whose tests reach it by name. What nobody claims runs Today, so a new screen never gets zero pictures. `shares`: one Mac when setup
-       and tests fit LIMIT minutes, else two. Main full suite: every area.
+       touched. An edit in the UI tests runs the area whose tests use it; a helper of several areas gets one try, in the
+       shortest, and main's full suite runs the rest (owner 2026-12-26: rounds took 83 min). What nobody claims runs
+       Today, so a new screen never gets zero pictures. `shares`: one Mac when setup and tests fit LIMIT minutes, else
+       two. Main full suite: every area.
 tested: merge_group → `skip=true` also when the group's PR head passed its iOS round (ci-ios-test + the ci-ios gate)
        and nothing in TRIGGERS changed from that head to the group commit (owner drain 2026-12-19; owner 2026-12-20:
        merge groups compile only, and that head's test shard compiled the same tree). main push `proof` accepts it.
@@ -153,39 +154,45 @@ def members(lines):
 
 
 def edited(file, lines):
-    """Names of the members a changed UI test file edits: every member when its patch can't say, or an edit is in none."""
+    """Names of the members a changed UI test file edits, all of them when its patch can't say. A line in none of them (an
+    import, a type's header, a comment) says nothing."""
     own, edits = members(lines), touched(file, lines)
-    every = {name for _, name in own.values()}
     if edits is None:
-        return every
-    added = {before for before, after in edits if before == after}
-    if any(after not in added and (before not in own or own[before] != own.get(after)) for before, after in edits):
-        return every  # A line removed outside the members or between two, with nothing in its place.
-    if any(line not in own and lines[line - 1].strip() for line in added):  # A blank line between members says nothing.
-        return every
+        return {name for _, name in own.values()}
     return {own[line][1] for edit in edits for line in edit if line in own}
 
 
+# A name on its own, or after `self.` or a type, or after anything else (`button.label`). Then whether it is called.
+USE = re.compile(r"(?:\b(self|[A-Z]\w*)\.|(\.)|(?<![\w.]))(\w+)(\s*[({])?")
+
+
 def users():
-    """{member name: `<Class>/<test>` ids that reach it}: tests that name it, or name a member that reaches it. XCTest calls
-    an override itself, so every test reaches it. Words in strings and comments count too; a name too many only runs an
-    area too many."""
-    words, tests, found, hooks = {}, {}, {}, set()
+    """{member name: `<Class>/<test>` ids that reach it}: tests that use it, or use a member that reaches it. A function
+    counts where it is called; `x.name` only for the members of other types than the tests' own (#714: `label` and `tap`
+    matched every `button.label` and `.tap()`). XCTest calls an override itself, so every test reaches it."""
+    uses, functions, others, tests, hooks, found = {}, set(), set(), {}, set(), {}
     for path in sorted((ROOT / UI_TESTS).glob("*.swift")):
         lines = source(path).splitlines()
         for number, (kind, name) in members(lines).items():
-            words.setdefault(name, set()).update(re.findall(r"\w+", lines[number - 1]))
-            if "override " in lines[number - 1]:
+            code = re.sub(r"(^|\s)//.*", "", lines[number - 1])
+            for owner, dot, word, call in USE.findall(code):
+                uses.setdefault(name, set()).update({(word, bool(dot), bool(call)), (owner, False, False)})
+            if re.search(rf"\bfunc {name}\b", code):
+                functions.add(name)
+            if "override " in code:
                 hooks.add(name)
+            if not kind.endswith(("Tests", "TestCase")):
+                others.add(name)
             if name.startswith("test"):
                 tests.setdefault(name, set()).add(f"{kind}/{name}")
     for test, ids in tests.items():
         queue, seen = [test, *hooks], set()
         while queue:
             name = queue.pop()
-            if name in words and name not in seen:
+            if name in uses and name not in seen:
                 seen.add(name)
-                queue += words[name]
+                queue += [word for word, dot, call in uses[name]
+                          if (call or word not in functions) and (not dot or word in others)]
                 found.setdefault(name, set()).update(ids)
     return found
 
@@ -231,25 +238,35 @@ def areas(files, plan="", sets=None):
     words = set(re.findall(r"[a-z0-9-]+", plan))
     words |= {PAGE.sub("-1", word) for word in words}  # A set names a long screen's page 1.
     found = owners(lambda _, own: words.intersection(own.get("light", []) + own.get("dark", [])))
-    pictured, reach = owners(lambda _, own: own.get("light")), None
+    pictured, reach, shared = owners(lambda _, own: own.get("light")), None, []
     for file in files:
         for path in names([file]):
             if not touches([path]):
                 continue
             text = source(path)
             claimed = owners(lambda name, own: hit(path, own.get("paths", ())) or path == f"scripts/screenshot-sets/{name}")
-            if path.startswith(UI_TESTS):  # The areas whose tests reach what it edits; Today if none has a picture.
+            if path.startswith(UI_TESTS):  # The area whose tests reach what it edits; Today if none has a picture.
+                reach, using = users() if reach is None else reach, set(claimed)
+                for name in sorted(edited(file, text.splitlines())):
+                    mine = owners(lambda _, own: reach.get(name, set()).intersection(own["tests"]))
+                    using |= mine
+                    if len(mine) == 1:
+                        claimed |= mine
+                    elif mine:
+                        shared.append(mine & pictured or mine)
                 if re.search(r"(?m)^-.*\boverride ", file.get("patch") or ""):  # Gone: XCTest called it in every test.
-                    return areas(None, sets=sets)
-                reach = users() if reach is None else reach
-                tests = {test for name in edited(file, text.splitlines()) for test in reach.get(name, ())}
-                claimed |= owners(lambda _, own: tests.intersection(own["tests"]))
-                draws = not claimed & pictured
+                    shared.append(pictured)
+                    using |= pictured
+                draws = not using & pictured
             else:
                 draws = not claimed and (DRAWS.search(text) or not (text and path.startswith("App/")))
             found |= claimed
             if draws and not hit(path, NO_PICTURES):
                 found.add("Today")
+    minutes = {area: sum(own["minutes"] for own in sets.values() if own["area"] == area) for area in set().union(*shared)}
+    for using in shared:  # A helper of several areas: one try, in the shortest. Main's full suite runs the others.
+        if not using & found:
+            found.add(min(using, key=lambda area: (minutes[area], area)))
     return found | ({"Widgets"} if "WidgetEditor" in found else set())  # They warm the simulator for it (#491: red 3/3).
 
 

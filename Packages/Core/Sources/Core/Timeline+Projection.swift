@@ -107,11 +107,13 @@ extension Timeline {
   }
 
   /// What a correction's author had seen. Legacy corrections (no `observed`) saw every
-  /// earlier event of the entry, so single-phone histories keep their order.
+  /// earlier event of the entry, so single-phone histories keep their order. They always saw an
+  /// imported feed's stop: it came with the feed, whatever clock another phone imported it with.
   static func observed(by correction: CareEvent, in history: History) -> Set<UUID> {
     guard case .correction(_, _, let observed) = correction.kind else { return [] }
     if !observed.isEmpty { return Set(observed) }
-    return Set(history.all.filter { precedes($0, correction) }.map(\.id))
+    return Set(
+      history.all.filter { HuckleberryID.isImport($0.id) || precedes($0, correction) }.map(\.id))
   }
 
   static func replacement(_ correction: CareEvent) -> Entry? {
@@ -186,9 +188,10 @@ extension Timeline {
     in history: History, before: (CareEvent) -> Record
   ) -> CareEvent? {
     history.corrections.filter { replacement($0) == nil }.filter { delete in
-      let removed = before(delete).value
+      // Another phone can hold the same weight in an older build's unit.
+      let removed = before(delete).value.canonicalizingGrowth
       return !history.corrections.contains { undo in
-        guard let restored = replacement(undo) else { return false }
+        guard let restored = replacement(undo)?.canonicalizingGrowth else { return false }
         return observed(by: undo, in: history).contains(delete.id)
           && (restored == removed || restored == CareEvent.roundedEntry(removed))
       }

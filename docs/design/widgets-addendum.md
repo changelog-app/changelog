@@ -140,7 +140,7 @@ Draw on the face with no tray, lane tint or shaded hours.
 3. The day line.
 4. Last feed kind with side or amount; diaper kind.
 5. Next-feed estimate (idle) or "Started" time (running).
-6. Today's totals (large).
+6. The line's totals (large).
 
 <img src="mockups/widgets/widgets-B2-small-idle-light.png" width="200"> <img src="mockups/widgets/widgets-B2-small-running-dark.png" width="200">
 
@@ -182,7 +182,9 @@ Draw on the face with no tray, lane tint or shaded hours.
    - Bottle: bottle chip, "300" "mL".
    - Wet: wet chip, "5" "wet".
    - Dirty: dirty chip, "3" "dirty".
-   - Mixed counts as both, as `WidgetSnapshot.Today` does. Counts are for the calendar day; the line is for 12 hours.
+   - Mixed counts as both. The totals count the 12 hours the line draws, a running feed included
+     ([owner, #743](https://github.com/changelog-app/changelog/issues/743)): “Last 12 hours” is true for the whole widget, and midnight changes
+     nothing. An entry leaves both in the same step. If one total can't be known, the whole strip hides.
 4. **Foot line,** as medium.
 
 ## 6. Quick log (#360)
@@ -381,7 +383,7 @@ Targets as §15: 7:1 for primary text and timers, 4.5:1 for other text, 3:1 for 
   - Feed: "Last feed, bottle, 120 milliliters, 2 hours 5 minutes ago." or "Nursing, left side, 12 minutes elapsed, started 2:29 PM."
   - Diaper: "Last diaper, wet, 45 minutes ago." (kind from `lastDiaperKind`, Q1)
   - Estimate: "Next feed estimate: around 3:36 PM."
-  - Large: "Today: 6 feeds, 300 milliliters by bottle, 5 wet, 3 dirty."
+  - Large: "Last 12 hours: 6 feeds, 300 milliliters by bottle, 5 wet, 3 dirty."
 - **Never read the hero string.** Spell durations. Don't announce every minute.
 - **Quick log:** read each button in slot order, not the last feed. "Start nursing"; "Stop nursing, 12 minutes"; "Log bottle", hint "Opens Changelog to enter the amount"; "Log wet diaper"; "Log dirty diaper"; "Start pumping"; "Stop pumping, 6 minutes". Hidden details use idle timer names with no time.
 
@@ -437,7 +439,7 @@ Add them with the implementation: `tests/test_pebble_tokens.py` requires the `co
 - `lastFeedStart`, `lastFeed` (kind, side, mL)
 - `lastDiaper` (date only)
 - `nextFeedAround`
-- `today` (feeds, bottle total, wet, dirty)
+- `today` (feeds, bottle total, wet, dirty). Gone since [#743](https://github.com/changelog-app/changelog/issues/743): the totals count `marks`.
 - `recent` (≤ 5: date and kind)
 - `volumeUnit`, `practice`
 
@@ -457,7 +459,8 @@ public let marks: [Mark]?
 ```
 
 - **Why 12 h is enough:** the window starts at now − 12 h, and now ≥ `generatedAt`. Every save already reloads the timeline (#359), so later entries arrive with a new snapshot.
-- **Cap: 48** (Q11). The synthetic dense day (18 feeds and 11 diapers in 24 h) puts 14 marks in a 12-hour window, so 48 leaves room for about three times that. It is about 2 KB of JSON. `Mark` has no diaper kind.
+- **Cap: 48** (Q11). The synthetic dense day (18 feeds and 11 diapers in 24 h) puts 14 marks in a 12-hour window, so 48 leaves room for about three times that. It is about 2 KB of JSON.
+- **Totals** ([#743](https://github.com/changelog-app/changelog/issues/743)): a bottle mark also has `amount` (mL, 0 if none was logged), a diaper mark `diaper` (wet, dirty, mixed). Missing means unknown. `countsFrom`: the marks are complete since then. In the distant future if one was left out (more than 48, dated ahead of the clock, or readable only by a newer build): totals hide, marks stay. Nil after a push without the entries.
 - **Excluded:** pumps (Care times ignores them; Q7), notes, growth, corrections.
 - **Running nursing** is not a mark. It's drawn from `runningFeedStart`.
 - **Compatibility:** decode with `decodeIfPresent`. When `marks` is nil (a snapshot written by an older app), draw the marks `recent` covers. `recent` can later be derived from `marks`.
@@ -483,7 +486,7 @@ public let marks: [Mark]?
 
 Q6 and Q8 applied only to the rejected dial and are retired.
 
-**ADR 0002.** The [owner's choice on #432](https://github.com/changelog-app/changelog/pull/432#issuecomment-7861397168) amends [ADR 0002 "Widget snapshot"](../decisions/0002-storage.md#widget-snapshot) to allow `marks` (12 h; date, kind, nursing side; at most 48), `runningPumpStart` (start time only) and `lastDiaperKind`. Milk type, notes, growth, names and pump amounts stay out. Lock Screen, StandBy and the remote `widget-summary` stay times-only.
+**ADR 0002.** The [owner's choice on #432](https://github.com/changelog-app/changelog/pull/432#issuecomment-7861397168) amends [ADR 0002 "Widget snapshot"](../decisions/0002-storage.md#widget-snapshot) to allow `marks` (12 h; date, kind, nursing side; at most 48), `runningPumpStart` (start time only) and `lastDiaperKind`. [#743 choice A](https://github.com/changelog-app/changelog/issues/743#issuecomment-8090149134) adds a bottle's amount and a diaper's kind to its mark. Milk type, notes, growth, names and pump amounts stay out. Lock Screen and StandBy stay times-only. The remote `widget-summary` carries what a widget shows ([sync design §9.4](../sync-design.md#94-widget-content)).
 
 ### Timeline
 
@@ -535,6 +538,7 @@ struct DayLine: View {
   - The estimate is hidden outside the window and while nursing.
   - `marks` is filtered to 12 h and capped; nil `marks` falls back to `recent`.
   - Mixed diapers count as both.
+  - Totals count the line's entries at every time, and hide if one is unknown.
   - The hero formatter: "0m", "45m", "2h 05m", "26h 05m".
 - **Previews:** every family in light, dark and accented, at the default size and at xxLarge. Include the dense-day data.
 - **CI capture (Q9):** capture the widgets in tinted and clear where the simulator renders them. List any mode CI can't capture for device QA.
@@ -542,7 +546,7 @@ struct DayLine: View {
   - Home Screen light, dark, tinted and clear (whatever CI didn't capture); StandBy shows times only.
   - Home Screen and StandBy redact care data. Lock Screen times stay visible while locked.
   - Quick log with nursing and pumping together; check both widgets update within seconds.
-  - Cross midnight: today's counters reset, and the 12-hour line doesn't.
+  - Cross midnight: neither the totals nor the line change.
 - **Timeline:**
   - At 06:05, keep "now" and the 6 AM tick. Hide the colliding hour label. Capture the full-day axis in light, dark and AX5.
   - Tap marks and clusters; check the row highlight.

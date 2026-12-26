@@ -69,6 +69,13 @@ extension Journal {
   private enum Known: Equatable {
     case event(CareEvent, HLC)
     case opaque(NSDictionary)
+
+    func matches(_ incoming: Self) -> Bool {
+      guard case .event(let own, _) = self, case .event(let other, _) = incoming else {
+        return self == incoming
+      }
+      return self == incoming || HuckleberryID.matchesIndependentImport(own, other)
+    }
   }
 
   private struct Remote {
@@ -202,7 +209,7 @@ extension Journal {
         continue
       }
       if let first = known[record.id] {
-        if first == record.value {
+        if first.matches(record.value) {
           merged.result.duplicates += 1
           merged.matching.append(record.id)
         } else {

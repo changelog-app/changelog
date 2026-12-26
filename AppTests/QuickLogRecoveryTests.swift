@@ -201,8 +201,7 @@ struct QuickLogRecoveryTests {
       let pending = try #require(store.failures.first)
       try removed.write(to: url)
       await store.refresh()
-      #expect(store.undoEntry == nil)
-      #expect(await !store.undo())
+      #expect(store.undoEntry == original)
       #expect(try Data(contentsOf: url) == removed)
 
       try await env.journal.append(

@@ -52,7 +52,8 @@ $$;
 
 select ok(not has_function_privilege(r, f, 'execute'), r || ' cannot call ' || f)
 from unnest(array['anon','authenticated']) r, unnest(array['read_widget(bytea)',
-  'push_private.widget_content(jsonb)','push_private.widget_changed(jsonb,jsonb)']) f;
+  'push_private.widget_content(jsonb)','push_private.widget_changed(jsonb,jsonb)',
+  'push_private.entries_arrived(uuid,timestamptz)']) f;
 
 -- The allowlist.
 select is(push_private.widget_content(pg_temp.shown()), pg_temp.shown(), 'what a widget shows passes unchanged');
@@ -79,6 +80,10 @@ from (values (null::jsonb), ('[]'), ('"text"'), ('{}'),
   (pg_temp.shown('{"diaper":{"at_ms":1}}')), (pg_temp.shown('{"estimate":{"at_ms":1}}')),
   (pg_temp.shown(jsonb_build_object('marks', (select jsonb_agg('{"at_ms":1,"kind":"diaper"}'::jsonb)
     from generate_series(1, 49)))))) t(bad);
+
+select is(push_private.widget_content(pg_temp.shown(jsonb_build_object('complete', said))),
+  case when said = 'true' then pg_temp.shown('{"complete":true}') else pg_temp.shown() end, 'complete: ' || said::text)
+from unnest(array['true','false','"true"','1','null','{}']::jsonb[]) said;
 
 -- Entry and content in one request.
 select gen_random_uuid() as e1, gen_random_uuid() as e2, gen_random_uuid() as e3, gen_random_uuid() as e4,
@@ -222,10 +227,21 @@ from (values
   (6.3, '{"marks":[{"at_ms":2000,"kind":"bottle","side":null,"ml":90},{"at_ms":3000,"kind":"diaper","side":null,"diaper":"wet"}]}', 1, 'an amount edited before midnight'),
   (6.4, '{"marks":[{"at_ms":2000,"kind":"bottle","side":null,"ml":120.5},{"at_ms":3000,"kind":"diaper","side":null,"diaper":"mixed"}]}', 1, 'a diaper kind edited before midnight'),
   (6.5, '{}', 1, 'and back'),
-  (7, '{}', 0, 'a note, growth or pump entry changes nothing a widget shows'),
-  (8, '{"since_ms":2500,"marks":[{"at_ms":3000,"kind":"diaper","side":null,"diaper":"wet"}]}', 0, 'nor does a mark that only got too old'),
-  (9, '{"since_ms":2500,"marks":[{"at_ms":3000,"kind":"diaper","side":null,"diaper":"wet"}],"day_ms":86400500,"feeds":0,"bottle_ml":0,"wet":0}', 0, 'nor a new day')
+  (6.6, '{"complete":true}', 1, 'the marks are complete from now on'),
+  (6.7, '{"complete":true}', 0, 'and still are'),
+  (7, '{"complete":true,"since_ms":2500,"marks":[{"at_ms":3000,"kind":"diaper","side":null,"diaper":"wet"}]}', 0, 'a mark that only got too old changes nothing a widget shows'),
+  (8, '{"complete":true,"since_ms":2500,"marks":[{"at_ms":3000,"kind":"diaper","side":null,"diaper":"wet"}],"day_ms":86400500,"feeds":0,"bottle_ml":0,"wet":0}', 0, 'nor does a new day'),
+  (9, '{}', 1, 'something had to be left out: totals must hide')
 ) t(n, change, wakes, what) order by n;
+
+-- Without `complete`, the same content can hide a new total.
+select is(pg_temp.publish(:'log', :'cg', '{}', type), wakes, 'the same incomplete content, ' || type)
+from (values ('bottle', 1::bigint), ('diaper', 1), ('nursingStart', 1), ('nursingStop', 1), ('stopUndone', 1), ('correction', 1),
+  ('note', 0), ('growth', 0), ('pump', 0), ('pumpStart', 0), ('pumpStop', 0), ('pumpAmount', 0)) t(type, wakes);
+select setval('pg_temp.clock', 10000);
+select is(pg_temp.publish(:'log', :'cg', null, 'note'), 0::bigint, 'no content any more, after a note');
+select pg_temp.publish(:'log', :'cg', '{}');
+select is(pg_temp.publish(:'log', :'cg', null), 1::bigint, 'no content any more, after a change: totals must hide');
 
 -- Access ends.
 update members set status = 'pending' where log_id = :'log' and user_id = :'peer';
