@@ -1,0 +1,14 @@
+{
+  "area": "SharingSetup",
+  "minutes": 2,
+  "tests": [
+    "QuickLogScreenshotTests/testCaregiverScannerAX5Light"
+  ],
+  "paths": [
+    "QuickLogUITests/CaregiverScannerScreens.swift"
+  ],
+  "light": [
+    "caregiver-ax-camera",
+    "caregiver-ax-denied"
+  ]
+}

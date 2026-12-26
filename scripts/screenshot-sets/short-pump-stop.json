@@ -1,0 +1,17 @@
+{
+  "area": "Timers",
+  "minutes": 1.6,
+  "tests": [
+    "QuickLogScreenshotTests/testShortPumpStopLight",
+    "QuickLogScreenshotTests/testShortPumpStopDark"
+  ],
+  "paths": [
+    "App/PumpStopSheet.swift"
+  ],
+  "light": [
+    "short-pump-stop-light"
+  ],
+  "dark": [
+    "short-pump-stop-dark"
+  ]
+}

@@ -1,21 +1,22 @@
 {
   "area": "Practice",
+  "minutes": 2.5,
   "tests": [
     "QuickLogScreenshotTests/testPracticeLight",
     "QuickLogScreenshotTests/testPracticeDark"
   ],
   "paths": [
-    "App/DayLine.swift",
-    "App/EstimateBox.swift",
     "App/PracticeLaunch.swift",
-    "App/PracticeLiveSync.swift",
-    "App/PracticePushDelegate.swift",
-    "App/PracticePushRuntime.swift",
     "App/QuickLogCards.swift",
-    "App/RunningFeedAccessory.swift",
-    "App/SupabasePracticeLiveSync.swift",
-    "App/TimelineScreen.swift",
-    "QuickLogUITests/PracticeSyncScreens.swift",
-    "Shared/CareDayLine.swift"
+    "App/QuickLogView.swift",
+    "App/TimelineScreen.swift"
+  ],
+  "light": [
+    "quick-log-light-practice",
+    "timeline-light-practice"
+  ],
+  "dark": [
+    "quick-log-dark-practice",
+    "timeline-dark-practice"
   ]
 }

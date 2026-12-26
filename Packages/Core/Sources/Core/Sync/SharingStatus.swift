@@ -90,7 +90,8 @@ public struct SharingStatus: Equatable, Sendable {
         Self.details($0, showCount: historyKnown && (!displayHealth.isEmpty || $0.clockSkewWarning))
       } ?? []
     let activeProblem = phase == .active && (!health.isEmpty || !details.isEmpty)
-    retry = summary.retry ?? (activeProblem ? .pass : nil)
+    // Another pass can't settle a conflict.
+    retry = summary.retry ?? (activeProblem && health != Self.conflict ? .pass : nil)
     if let history, historyKnown {
       lastSuccess =
         history.lastSync.map {
@@ -101,6 +102,8 @@ public struct SharingStatus: Equatable, Sendable {
       lastSuccess = nil
     }
   }
+
+  private static let conflict = "Sync conflict"
 
   private struct Summary {
     let relationship: String?
@@ -145,7 +148,7 @@ public struct SharingStatus: Equatable, Sendable {
       return Summary(relationship, "Waiting to sync")
     }
     if report.pendingCount > 0 { return Summary(relationship, "Waiting to sync") }
-    if report.integrityConflictCount > 0 { return Summary(relationship, "Sync conflict", .failed) }
+    if report.integrityConflictCount > 0 { return Summary(relationship, conflict, .failed) }
     if report.heldCount > 0 { return Summary(relationship, "Entries on hold") }
     guard report.status == .synced else { return Summary(relationship, "Waiting to sync") }
     return Summary(relationship, "", .synced)

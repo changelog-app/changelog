@@ -4,13 +4,22 @@ import XCTest
 extension QuickLogScreenshotTests {
   @MainActor
   func assertScannerButtonSize(_ button: XCUIElement, in app: XCUIApplication) {
+    assertScannerButtonSize(scannerButtonFrames(button, in: app), id: button.identifier)
+  }
+
+  @MainActor
+  private func scannerButtonFrames(_ button: XCUIElement, in app: XCUIApplication) -> (
+    button: CGRect, sheet: CGRect
+  ) {
     let bar = app.navigationBars["Scan invite"]
     XCTAssertTrue(bar.waitForExistence(timeout: Self.busyTimeout))
-    let sheet = bar.frame
-    let frame = button.frame
-    XCTAssertEqual(frame.minX - sheet.minX, 16, accuracy: 1, "\(button.identifier) left margin")
-    XCTAssertEqual(sheet.maxX - frame.maxX, 16, accuracy: 1, "\(button.identifier) right margin")
-    XCTAssertGreaterThanOrEqual(frame.height, 60, button.identifier)
+    return (button.frame, bar.frame)
+  }
+
+  private func assertScannerButtonSize(_ frames: (button: CGRect, sheet: CGRect), id: String) {
+    XCTAssertEqual(frames.button.minX - frames.sheet.minX, 16, accuracy: 1, "\(id) left margin")
+    XCTAssertEqual(frames.sheet.maxX - frames.button.maxX, 16, accuracy: 1, "\(id) right margin")
+    XCTAssertGreaterThanOrEqual(frames.button.height, 60, id)
   }
 
   @MainActor
@@ -19,7 +28,7 @@ extension QuickLogScreenshotTests {
       ("explain", "caregiverCameraContinue", "Continue", "camera"),
       ("denied", "caregiverCameraSettings", "Open Settings", "denied"),
     ]
-    for (state, id, label, shot) in prompts {
+    let measurements = try prompts.map { state, id, label, shot in
       let app = try openCaregivers(
         .light, role: "join",
         extra: [
@@ -41,13 +50,21 @@ extension QuickLogScreenshotTests {
         for _ in 0..<5 where button.frame.maxY > scroll.frame.maxY {
           drag(scroll, from: 0.75, to: 0.35)
         }
-        XCTAssertTrue(scroll.frame.contains(button.frame))
       }
       XCTAssertTrue(settled(button))
       XCTAssertTrue(button.isHittable)
       add(try capture(app, scroll: app, named: "caregiver-ax-\(shot)", palette: .light))
-      assertScannerButtonSize(button, in: app)
+      let frames = scannerButtonFrames(button, in: app)
+      let viewport = scroll.exists ? scroll.frame : nil
       app.terminate()
+      return (id, frames, viewport)
+    }
+    continueAfterFailure = true
+    for (id, frames, viewport) in measurements {
+      assertScannerButtonSize(frames, id: id)
+      XCTAssertTrue(
+        viewport?.contains(frames.button) == true, "\(id) missing or clipped by scanner scroll view"
+      )
     }
   }
 }
