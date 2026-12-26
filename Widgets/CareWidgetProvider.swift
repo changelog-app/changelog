@@ -25,14 +25,17 @@ struct CareWidgetEntry: WidgetKit.TimelineEntry {
       return .init(entries: [self], policy: retryDate.map { .after($0) } ?? .never)
     }
     let minute = floor(date.timeIntervalSinceReferenceDate / 60) * 60
+    let exact = (1...60).map { minute + Double($0 * 60) }
+    // iOS stores a drawing of every entry and rejects them all past 10 MB. The ten-minute steps
+    // show only when its refresh is late.
+    let late = stride(
+      from: (floor((minute + 60 * 60) / 600) + 1) * 600, through: minute + 180 * 60, by: 600)
     let entries =
       [self]
-      + (1...180).map { offset in
-        Self(
-          date: Date(timeIntervalSinceReferenceDate: minute + Double(offset * 60)), content: content
-        )
+      + (exact + late).map {
+        Self(date: Date(timeIntervalSinceReferenceDate: $0), content: content)
       }
-    return .init(entries: entries, policy: .after(date.addingTimeInterval(150 * 60)))
+    return .init(entries: entries, policy: .after(date.addingTimeInterval(60 * 60)))
   }
 }
 

@@ -731,7 +731,7 @@ Live Activity payloads (`timestamp` = server now, seconds):
     feed is in the same 30-minute group, else moves by the difference. Small error accepted;
     exact after catch-up.
   - Request failed or enrollment changed: local snapshot.
-  - With no push, the widget asks again after 150 minutes.
+  - With no push, the widget asks again after 60 minutes.
 
 ## 11. Sign in with Apple and account deletion
 

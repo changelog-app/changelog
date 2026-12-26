@@ -271,30 +271,42 @@ extension WidgetProviderTests {
       summary: Summary(events: [CareEvent(date: now, kind: .pumpStart)]), generatedAt: now)
     let entry = CareWidgetProvider { snapshot }.entry(isPreview: false, now: now)
     #expect(entry.content.snapshot?.runningPumpStart == now)
-    #expect(entry.timeline.entries.count == 181)
+    #expect(entry.timeline.entries[1...60].allSatisfy { $0.content.snapshot == snapshot })
   }
 
-  @Test func populatedTimelineCoversThreeHoursOnMinuteBoundaries() {
+  @Test func timelineKeepsEveryMinuteUntilItsRefreshThenTenMinuteSteps() {
     let entry = CareWidgetProvider().entry(isPreview: true, now: now)
-    let dates = entry.timeline.entries.map(\.date)
+    let timeline = entry.timeline
+    let dates = timeline.entries.map(\.date)
+    let minute = now - now.timeIntervalSinceReferenceDate.truncatingRemainder(dividingBy: 60)
     #expect(dates.first == now)
-    #expect(dates.count == 181)
-    #expect(dates[1] > now && dates[1].timeIntervalSince(now) <= 60)
-    for (index, date) in dates.enumerated().dropFirst() {
-      #expect(date.timeIntervalSinceReferenceDate.truncatingRemainder(dividingBy: 60) == 0)
-      if index > 1 { #expect(date.timeIntervalSince(dates[index - 1]) == 60) }
-    }
+    #expect(Array(dates[1...60]) == (1...60).map { minute + Double($0) * 60 })
+    let late = dates.dropFirst(61)
+    #expect(
+      late.allSatisfy {
+        $0.timeIntervalSinceReferenceDate.truncatingRemainder(dividingBy: 600) == 0
+      })
+    #expect(zip(late, late.dropFirst()).allSatisfy { $1.timeIntervalSince($0) == 600 })
+    #expect(late.first.map { $0 > dates[60] && $0 <= dates[60] + 600 } == true)
+    #expect(late.last.map { $0 > minute + 170 * 60 && $0 <= minute + 180 * 60 } == true)
+  }
+
+  /// iOS rejects an update past 10 MB. A Large drawing of the busiest day measured 27 KB; 30 KB leaves
+  /// room for wider iPhones. Clear and Tinted store four per entry: two looks, light and dark.
+  @Test func aBusyDayFitsOnAClearHomeScreen() {
+    let entries = CareWidgetProvider().entry(isPreview: true, now: now).timeline.entries.count
+    #expect(entries * 4 * 30_000 < 10_485_760 * 9 / 10)
   }
 
   @MainActor
   @Test func nextFeedEstimateSurvivesTimelineBeforeAndAfterItsTime() throws {
     let now = self.now - self.now.timeIntervalSinceReferenceDate.truncatingRemainder(dividingBy: 60)
-    let feed = CareEvent(date: now - 10 * 60, kind: .bottle(amount: nil))
+    let feed = CareEvent(date: now - 130 * 60, kind: .bottle(amount: nil))
     let snapshot = WidgetSnapshot(
       summary: Summary(events: [feed]), generatedAt: now, intervalMinutes: 180)
     let provider = CareWidgetProvider { snapshot }
     let entry = provider.entry(isPreview: false, now: now)
-    let estimate = now + 170 * 60
+    let estimate = now + 50 * 60
     for minute in [estimate - 60, estimate, estimate + 60] {
       let item = try #require(entry.timeline.entries.first { $0.date == minute })
       let face = NextFeedAccessoryFace(content: item.content, now: item.date)
