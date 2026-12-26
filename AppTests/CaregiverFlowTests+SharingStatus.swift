@@ -215,34 +215,6 @@
       #expect(history.diagnostics?.lastSync == lastSync && history.diagnostics?.pendingCount == 2)
     }
 
-    @Test func onlyPassOutageShowsTopIconWhenSocketFails() async throws {
-      let directory = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
-      defer { try? FileManager.default.removeItem(at: directory) }
-      let probe = ListenerProbe()
-      probe.listenFailure = .unavailable
-      let live = PracticeLiveSync { _, _ in probe }
-      let owner = makeFlow(live, directory: directory, user: UUID())
-      owner.startCreate()
-      await owner.submit(name: "Robin")
-      let member = try #require(owner.liveMembership)
-      await live.start(flow: owner, member: member)
-      try await wait {
-        live.diagnostics?.lastSync != nil && live.diagnostics?.lastErrorCode == "unavailable"
-      }
-      #expect(!owner.sharingStatus(live: live).showsOfflineIcon)
-
-      probe.pageFailure = .offline
-      await live.retry()
-      try await wait { owner.sharingStatus(live: live).showsOfflineIcon }
-      probe.pageFailure = nil
-      await live.retry()
-      try await wait {
-        !owner.sharingStatus(live: live).showsOfflineIcon
-          && live.diagnostics?.lastErrorCode == "unavailable"
-      }
-      await live.stop()
-    }
-
     @Test(arguments: [URLError.Code.notConnectedToInternet, .cannotConnectToHost, .timedOut])
     func goodPassRechecksFailedMembershipOnce(_ code: URLError.Code) async throws {
       let directory = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)

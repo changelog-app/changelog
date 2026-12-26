@@ -67,16 +67,22 @@ public struct SyncSummary: Sendable {
   public let nursingSinceMs: Int64?
   public let nursingBy: UUID?
   public let stamp: CareEvent.HLC
+  /// What a widget shows. The server takes it only from a phone that has the whole log.
+  public let content: WidgetContent?
+  /// The newest entry in the log this phone has.
+  public let through: UUID?
 
   public init(
     lastFeedAtMs: Int64?, lastDiaperAtMs: Int64?, nursingSinceMs: Int64?, nursingBy: UUID?,
-    stamp: CareEvent.HLC
+    stamp: CareEvent.HLC, content: WidgetContent? = nil, through: UUID? = nil
   ) {
     self.lastFeedAtMs = lastFeedAtMs
     self.lastDiaperAtMs = lastDiaperAtMs
     self.nursingSinceMs = nursingSinceMs
     self.nursingBy = nursingBy
     self.stamp = stamp
+    self.content = content
+    self.through = through
   }
 }
 
@@ -97,6 +103,10 @@ public enum SyncFailure: String, Error {
 
 public protocol LiveSyncTransport: SyncTransport {
   func upload(_ lines: [String], scope: SyncScope) async throws -> SyncUploadReceipt
+  /// `summary`: what the log looks like once these lines are in it.
+  func upload(
+    _ lines: [String], scope: SyncScope, summary: SyncSummary
+  ) async throws -> SyncUploadReceipt
   func read(scope: SyncScope, after: SyncCursor?) async throws -> SyncPage
   func putSummary(_ summary: SyncSummary, scope: SyncScope) async throws
 }
@@ -104,6 +114,9 @@ public protocol LiveSyncTransport: SyncTransport {
 extension LiveSyncTransport {
   public func endSharing(logID: UUID) async throws { throw SyncFailure.unauthorized }
   public func upload(_ lines: [String]) async throws -> Set<UUID> { throw SyncFailure.unauthorized }
+  public func upload(
+    _ lines: [String], scope: SyncScope, summary: SyncSummary
+  ) async throws -> SyncUploadReceipt { try await upload(lines, scope: scope) }
   public func catchUp(after cursor: SyncCursor?) async throws -> SyncBatch {
     throw SyncFailure.unauthorized
   }

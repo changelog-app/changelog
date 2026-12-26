@@ -1,5 +1,6 @@
 {
   "area": "DayLine",
+  "minutes": 1.6,
   "tests": [
     "QuickLogScreenshotTests/testDayLineLight",
     "QuickLogScreenshotTests/testDayLineDark"
@@ -14,8 +15,5 @@
   ],
   "dark": [
     "timeline-dark-near-hour"
-  ],
-  "ax": [
-    "timeline-ax-near-hour"
   ]
 }

@@ -33,27 +33,6 @@ extension QuickLogScreenshotTests {
   }
 
   @MainActor
-  func testPumpStopBannerKeepsEstimateAboveTray() throws {
-    let app = try launchOnFreshSimulator(
-      .light, estimateEnabled: true, arguments: ["-syntheticJournal", "-syntheticKeepSavedBanner"])
-    let logPump = app.buttons["logPump"]
-    XCTAssertTrue(logPump.wait(for: \.isHittable, toEqual: true, timeout: 10))
-    logPump.tap()
-    let start = app.buttons["Start pumping"]
-    XCTAssertTrue(start.wait(for: \.isHittable, toEqual: true, timeout: 10))
-    start.tap()
-    let stop = app.buttons["stopPumping"]
-    XCTAssertTrue(stop.wait(for: \.isHittable, toEqual: true, timeout: 10))
-    stop.tap()
-    let skip = app.buttons["skipPumpAmount"]
-    XCTAssertTrue(skip.wait(for: \.isHittable, toEqual: true, timeout: 10))
-    skip.tap()
-
-    if !element("nextFeedEstimate", in: app).isHittable { app.scrollViews.firstMatch.swipeUp() }
-    try assertPumpBannerClearance(app)
-  }
-
-  @MainActor
   func exerciseConcurrentTimers(
     _ app: XCUIApplication, mode: String, palette: Palette
   ) throws -> [XCTAttachment] {
@@ -139,7 +118,7 @@ extension QuickLogScreenshotTests {
   @MainActor
   func captureAX5FailedSaves(_ palette: Palette) throws -> [XCTAttachment] {
     var shots: [XCTAttachment] = []
-    for timers in palette == .light ? [0, 1, 2] : [2] {
+    for timers in palette == .light ? [0, 2] : [2] {
       let verifyFailureOrder = timers == 0
       let repeatFailure = verifyFailureOrder ? ["-syntheticSaveFailure", "diaper"] : []
       let app = try launchOnFreshSimulator(

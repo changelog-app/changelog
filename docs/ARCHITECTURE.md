@@ -127,17 +127,18 @@ A running timer stays on this phone, unmarked and not counted as waiting.
 diagnostics. Account, log and enrollment must match. Create and Join both require
 a completed receipt. A separate checkpoint tracks confirmed entries. Merges refresh
 the store, local widget snapshot and timers. Remote widget reads return times and, while it covers
-the whole log, the [content a widget shows](sync-design.md#94-widget-content) (#731, server part).
+the whole log, the [content a widget shows](sync-design.md#94-widget-content) (#731).
 Settings, Caregivers and About read `SharingStatus`, never Today’s session.
 Copy diagnostics exports only the sync word for sharing.
 After any failed check, successful catch-up triggers a membership recheck.
 Each entry marks every other device in the log, whichever account it uses, for a silent
 push. A wake catches up and uploads what waits, then writes the local snapshot and `shared.json`, the server
 times this phone has seen. Widget pushes ask WidgetKit to reload Care times without opening
-the app. The provider fetches four times from `widget-summary` with a device key, not an
-Auth session. Newer server times move only the last feed and last diaper; timers running
-on this phone, the day line and the estimate stay correct, and totals hide until the app
-catches up. No answer or a changed enrollment: local snapshot.
+the app. The provider asks `widget-summary` with a device key, not an Auth session. If the server
+has all this phone shows, the widget draws the content plus `phone.json` (`PhoneWidgetState`: unit,
+estimate setting, timers running here), with no snapshot needed. Otherwise newer server times move
+only the last feed and last diaper; timers running on this phone, the day line and the estimate stay
+correct, and totals hide until the app catches up. No answer or a changed enrollment: local snapshot.
 A push cannot switch the widget out of demo mode.
 Foreground catch-up covers missed wakes.
 Timers use ActivityKit on the phone that started them, after a verified write. No device
@@ -224,8 +225,10 @@ resumes; anything new asks again. Recovery requires the same membership from the
 On a clean iPhone simulator with the App Group available, add **Care times**.
 Check for “No entries yet.” Start synthetic nursing and log a diaper through Siri.
 Check both times without reopening Changelog. Elapsed times advance in whole minutes,
-even past 24 hours. The timeline supplies 180 minute-aligned entries and requests
-refresh after 150 minutes. At local midnight, yesterday's totals become zero.
+even past 24 hours. The timeline supplies one entry per minute for 60 minutes and requests
+refresh then. If iOS is late, entries go on every 10 minutes up to 3 hours. More entries fail
+on a Clear or Tinted Home Screen: iOS stores each one four times and drops the whole update
+past 10 MB. At local midnight, yesterday's totals become zero.
 
 Each entry projects the newest 48 feed and diaper marks onto a rolling 12-hour
 line. Marks age off without a save. Older files use up to five recent entries.
