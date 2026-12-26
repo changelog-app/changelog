@@ -124,6 +124,11 @@ class CiPathsTests(unittest.TestCase):
             with self.subTest(paths=paths):
                 self.assertEqual(ci_paths.areas(self.changed(*paths)), areas)
         self.assertEqual(ci_paths.areas([{"filename": "docs/a.md", "previous_filename": "App/DayLine.swift"}]), {"DayLine"})
+        # Whatever the widget target compiles shows on a widget or a Live Activity.
+        for own in load_workflow(ROOT / "project.yml")["targets"]["ChangelogWidgets"]["sources"]:
+            path = own["path"] if isinstance(own, dict) else own
+            path += "" if path.endswith(".swift") else "/x"
+            self.assertTrue(ci_paths.areas(self.changed(path)) & {"Widgets", "LiveActivity"}, path)
         # A plan's mapped pictures are captured whatever the paths say.
         plan = '"design_shots": {"docs/design/mockups/flat/app.png": "quick-log-light-idle", "x.png": "not-a-capture"}'
         self.assertEqual(ci_paths.areas(self.changed("App/SettingsView.swift"), plan), {"Settings", "Timers"})
@@ -133,14 +138,21 @@ class CiPathsTests(unittest.TestCase):
             for name, text in (("App/New.swift", "import Core\nimport SwiftUI\n"), ("App/NewClient.swift", "import Core\n"),
                                ("QuickLogUITests/Shared.swift", "extension QuickLogScreenshotTests {\n  func helper() {}\n"
                                 "  @MainActor\n  func testDayLineDark() throws {\n    a()\n  }\n  @MainActor\n"
-                                "  func testBottleSheetHidesWhileInactive() throws {\n    b()\n  }\n}\n")):
+                                "  func testBottleSheetHidesWhileInactive() throws {\n    b()\n  }\n\n"
+                                "  func seed() {\n    c()\n  }\n  @MainActor\n  func testDayLineLight() throws { try d() }\n"
+                                "  func last() {}\n}\n")):
                 (Path(directory) / name).parent.mkdir(exist_ok=True)
                 (Path(directory) / name).write_text(text)
             self.assertEqual(ci_paths.areas(self.changed("App/New.swift")), {"Today"})
             self.assertEqual(ci_paths.areas(self.changed("App/NewClient.swift")), set())
-            for line, areas in ((2, {"Today"}), (5, {"DayLine"}), (9, {"MainOnly"})):
-                patch_at = f"@@ -{line},1 +{line},1 @@\n-x\n+y"
-                self.assertEqual(ci_paths.areas(self.changed("QuickLogUITests/Shared.swift", patch=patch_at)), areas)
+            # A test ends at its closing brace. A helper before or after one belongs to no test (#738: after a main-only
+            # test it chose zero pictures), and an edit of both runs both.
+            for lines, areas in (((2,), {"Today"}), ((5,), {"DayLine"}), ((6,), {"DayLine"}), ((9,), {"MainOnly"}),
+                                 ((13,), {"Today"}), ((16,), {"DayLine"}), ((17,), {"Today"}), ((9, 13), {"MainOnly", "Today"})):
+                with self.subTest(lines=lines):
+                    patch_at = "\n".join(f"@@ -{line},1 +{line},1 @@\n-x\n+y" for line in lines)
+                    self.assertEqual(ci_paths.areas(self.changed("QuickLogUITests/Shared.swift", patch=patch_at)), areas)
+            self.assertEqual(ci_paths.areas(self.changed("QuickLogUITests/Shared.swift")), {"Today"})  # GitHub sent no patch.
         # A claimed file can hold another area's test: `SettingsScreens.swift` holds a main-only one.
         path = "QuickLogUITests/SettingsScreens.swift"
         line = next(n for n, text in enumerate((ROOT / path).read_text().splitlines(), 1)
@@ -148,19 +160,40 @@ class CiPathsTests(unittest.TestCase):
         self.assertEqual(ci_paths.areas(self.changed(path, patch=f"@@ -{line},1 +{line},1 @@\n-x\n+y")), {"MainOnly", "Settings"})
         self.assertEqual(ci_paths.areas(self.changed(path)), {"Settings"})
 
+    def test_an_edited_line_of_a_ui_test_file_nobody_claims_never_runs_zero_pictures(self):
+        pictures = {own["area"] for own in ci_paths.registry().values() if own.get("light")}
+        claims = [claim for own in ci_paths.registry().values() for claim in own.get("paths", ())]
+        for file in sorted((ROOT / "QuickLogUITests").glob("*.swift")):
+            path = f"QuickLogUITests/{file.name}"
+            if ci_paths.hit(path, claims):
+                continue
+            text = file.read_text(encoding="utf-8")
+            for line in range(1, len(text.splitlines()) + 1):
+                hunk = f"@@ -{line},1 +{line},1 @@\n-x\n+y"
+                if ci_paths.edited_tests(hunk, text)[1]:  # Outside every test.
+                    self.assertTrue(ci_paths.areas(self.changed(path, patch=hunk)) & pictures, (path, line))
+
     def test_one_mac_until_the_selected_minutes_pass_thirty(self):
         sets = {n: {"area": n, "minutes": m} for n, m in (("A", 9), ("B", 6), ("C", 5), ("D", 1), (ci_paths.EVERY, 1.3))}
         self.assertEqual(ci_paths.shares({"A", "B"}, sets), ("A,B", "none"))  # 29.3
         self.assertEqual(ci_paths.shares({"A", "B", "D"}, sets), ("B,D", "A"))  # 30.3
         self.assertEqual(ci_paths.shares({"A", "B", "C", "D", ci_paths.EVERY}, sets), ("B,C", "A,D"))
         self.assertEqual(ci_paths.shares(set(), sets), ("none", "none"))
-        for paths in (["App/QuickLogView.swift"], ["App/SettingsView.swift"], ["Widgets/CareTotalsStrip.swift"]):
+        # The editor stays with the widget boards, which warm its simulator, and takes no second Mac without other areas.
+        sets = {n: {"area": n, "minutes": m} for n, m in (("Widgets", 9), ("WidgetEditor", 8), ("A", 6), ("B", 5))}
+        self.assertEqual(ci_paths.shares({"Widgets", "WidgetEditor"}, sets), ("WidgetEditor,Widgets", "none"))
+        self.assertEqual(ci_paths.shares(set(sets), sets), ("A,B", "WidgetEditor,Widgets"))
+        for paths in (["App/QuickLogView.swift"], ["App/SettingsView.swift"], ["Widgets/CareTotalsStrip.swift"],
+                      ["Widgets/QuickLogWidget.swift"]):
             self.assertEqual(ci_paths.shares(ci_paths.areas(self.changed(*paths)))[1], "none", paths)
 
     def test_a_round_reads_its_paths_and_the_plan_it_builds(self):
         pr = {"EVENT": "pull_request", "PR_NUMBER": "7"}
+        bot = {"id": ci_paths.BOT}  # Anyone can comment on an issue; only the factory's plan counts.
         files = {"pulls/7/files": [self.changed("App/SettingsView.swift")], "pulls/7": [{"body": "- Fixes #5\n"}],
-                 "issues/5/comments": [[{"body": "timeline-light-1"}, {"body": "Factory plan (v1)\n`growth-dark-1`"}]]}
+                 "issues/5/comments": [[{"user": bot, "body": "timers"}, {"user": None, "body": "Factory plan (v1)"},
+                                        {"user": {"id": 1}, "body": "Factory plan (v1)\n`radial-pump-large-light`"},
+                                        {"user": bot, "body": "Factory plan (v1)\n`growth-dark-1`"}]]}
         self.assertEqual(self.run_mode("skip", files, **pr),
                          ["skip=false", "test_areas=Settings", "screens_areas=Timeline", "timer=false"])
         del files["issues/5/comments"]  # No answer: the paths alone.
@@ -196,7 +229,7 @@ class CiPathsTests(unittest.TestCase):
                 if match := ci_paths.TEST_TYPE.match(line):
                     kind = match[1]
                 elif match := ci_paths.TEST_FUNC.match(line):
-                    written.append(f"{kind}/{match[1]}")
+                    written.append(f"{kind}/{match[2]}")
         # A test no set lists would never run.
         self.assertEqual(sorted(t for t in tests if not t.startswith("QATour/")), sorted(written))
 

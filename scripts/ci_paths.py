@@ -87,7 +87,7 @@ def registry():
 
 
 HUNK = re.compile(r"@@ -\d+(?:,\d+)? \+(\d+)(?:,\d+)? @@")
-TEST_FUNC = re.compile(r"\s*(?:@MainActor\s+)?func (test\w+)\(\)")
+TEST_FUNC = re.compile(r"(\s*)(?:@MainActor\s+)?func (test\w+)\(\)")
 TEST_TYPE = re.compile(r"\s*(?:final\s+)?(?:class|extension)\s+(\w+)")
 
 
@@ -115,18 +115,21 @@ def source(path):
 
 
 def edited_tests(patch, text):
-    """`<Class>/<test>` ids of the UI tests a patch touches."""
-    changed, tests, kind, current = set(touched(patch or "")), set(), None, None
+    """`<Class>/<test>` ids of the UI tests a patch touches, and whether it touches anything outside a test."""
+    changed, tests, kind, current, end = set(touched(patch or "")), {}, None, None, ""
     for number, line in enumerate(text.splitlines(), 1):
         if match := TEST_TYPE.match(line):
             kind, current = match[1], None
         elif match := TEST_FUNC.match(line):
-            current = f"{kind}/{match[1]}"
-        if current and number in changed:
-            tests.add(current)
-    return tests
+            current, end = f"{kind}/{match[2]}", match[1] + "}"
+        if current:
+            tests[number] = current
+            if line == end or match and line.endswith("}"):  # Its closing brace: what follows belongs to no test.
+                current = None
+    return {tests[n] for n in changed if n in tests}, not changed or any(n not in tests for n in changed)
 
 
+BOT = 41898282  # github-actions[bot] posts the plans.
 CLOSES = re.compile(r"(?i)\b(?:fix(?:es|ed)?|clos(?:e|es|ed)|resolv(?:e|es|ed)|part of) +#(\d+)")
 
 
@@ -134,8 +137,9 @@ def plans(number):
     """The published plans a PR builds. The review compares the pictures they name, so the round captures those too."""
     [pull, *_] = gh(f"pulls/{int(number)}")
     links = list(dict.fromkeys(CLOSES.findall(pull["body"] or "")))[:3]
-    comments = [c["body"] for link in links for page in gh(f"issues/{link}/comments?per_page=100") for c in page]
-    return "\n".join(body for body in comments if body.startswith("Factory plan (v1)"))
+    comments = [c for link in links for page in gh(f"issues/{link}/comments?per_page=100") for c in page]
+    return "\n".join(c["body"] for c in comments
+                     if (c.get("user") or {}).get("id") == BOT and c["body"].startswith("Factory plan (v1)"))
 
 
 def areas(files, plan="", sets=None):
@@ -154,12 +158,12 @@ def areas(files, plan="", sets=None):
             if not touches([path]):
                 continue
             text = source(path)
-            tests = edited_tests(file.get("patch"), text)
-            area = owners(lambda name, own: hit(path, own.get("paths", ())) or tests.intersection(own["tests"])
-                          or path == f"scripts/screenshot-sets/{name}")
-            if not area and not hit(path, NO_PICTURES) and (DRAWS.search(text) or not (text and path.startswith("App/"))):
-                area = {"Today"}
-            found |= area
+            claimed = owners(lambda name, own: hit(path, own.get("paths", ())) or path == f"scripts/screenshot-sets/{name}")
+            tests, rest = edited_tests(file.get("patch"), text)
+            found |= claimed | owners(lambda _, own: tests.intersection(own["tests"]))
+            draws = DRAWS.search(text) or not (text and path.startswith("App/"))
+            if rest and draws and not claimed and not hit(path, NO_PICTURES):
+                found.add("Today")
     return found
 
 
@@ -173,12 +177,19 @@ def shares(selected, sets=None):
     for own in (registry() if sets is None else sets).values():
         if own["area"] in selected and own["area"] != EVERY:
             minutes[own["area"]] = minutes.get(own["area"], 0) + own["minutes"]
+    groups = {}  # The editor follows the widget boards: a widget test on a cold simulator went red 3/3 (#491).
+    for area in minutes:
+        groups.setdefault("Widgets" if area == "WidgetEditor" else area, []).append(area)
+
+    def length(areas):
+        return sum(minutes[area] for area in areas)
+
     test, screens = [], []
-    if SETUP + sum(minutes.values()) <= LIMIT:
+    if SETUP + length(minutes) <= LIMIT or len(groups) == 1:  # A second Mac can't shorten one group.
         test = list(minutes)
     else:  # The longest first, each to the job with less so far.
-        for area in sorted(minutes, key=minutes.get, reverse=True):
-            min(screens, test, key=lambda half: sum(minutes[a] for a in half)).append(area)
+        for group in sorted(groups.values(), key=length, reverse=True):
+            min(screens, test, key=length).extend(group)
     return ",".join(sorted(test)) or "none", ",".join(sorted(screens)) or "none"
 
 

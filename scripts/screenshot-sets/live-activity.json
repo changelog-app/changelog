@@ -6,6 +6,7 @@
     "QuickLogScreenshotTests/testLiveActivityDark"
   ],
   "paths": [
+    "App/FeedTimerIntents.swift",
     "App/QALiveActivity.swift",
     "QuickLogUITests/LiveActivityScreens.swift",
     "Shared/FeedTimerFaces.swift",
