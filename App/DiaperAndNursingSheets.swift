@@ -5,12 +5,14 @@ struct SheetPrimaryButton: View {
   let title: String
   let id: String
   let enabled: Bool
+  var insetsLabel = false
   let action: () -> Void
   @Environment(\.pebblePalette) private var palette
 
   var body: some View {
     Button(action: action) {
-      Text(title).font(Pebble.TypeStyle.logButtonLabel)
+      label
+        .font(Pebble.TypeStyle.logButtonLabel)
         .frame(maxWidth: .infinity, minHeight: Pebble.Size.SheetPrimary.height)
         .foregroundStyle(palette.stopLabel)
     }
@@ -18,6 +20,19 @@ struct SheetPrimaryButton: View {
     .disabled(!enabled)
     .opacity(enabled ? 1 : Pebble.Size.SheetPrimary.disabledOpacity)
     .accessibilityIdentifier(id)
+  }
+
+  @ViewBuilder private var label: some View {
+    if insetsLabel {
+      Text(title)
+        .multilineTextAlignment(.center)
+        .lineLimit(nil)
+        .fixedSize(horizontal: false, vertical: true)
+        .padding(.horizontal, Pebble.Spacing.screenMargin)
+        .padding(.vertical, 8)
+    } else {
+      Text(title)
+    }
   }
 }
 
