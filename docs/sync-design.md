@@ -642,7 +642,9 @@ stays for the next; a busy device makes its whole log wait for the next sweep.
 - `summary` insert or update → `widget_dirty`, only if the last feed, last diaper or nursing
   time changed, or the content (§9.4) would make a widget look different: an edited amount or
   diaper kind, an earlier entry, a deletion or an Undo. Pumps, notes, growth, republished times,
-  marks that only got too old and a new day mark nothing.
+  marks that only got too old and a new day mark nothing. Content that isn't `complete` can look the
+  same after such a change, so any new feed, diaper, stop, undone stop or correction marks then.
+  One exception: `complete` going away marks too, even if a build through 2836 only logged a note.
 - Flagged: every device with a token of every active member, any account. Skipped: the caller's
   own device named by `x-device-id`. No header (builds through 2489) → nobody skipped, so the
   writer gets a harmless extra wake. Naming another member's device does nothing.
@@ -730,6 +732,7 @@ one set of merge rules (§3).
 | `day_ms`, `feeds`, `bottle_ml`, `wet`, `dirty` | Start of the publisher's day and its totals |
 | `feed` | Last feed: `at_ms`, `kind`, `side`, `ml` |
 | `diaper` | Last diaper: `at_ms`, `kind` |
+| `complete` | `true` if `marks` has every feed and diaper of those 12 hours with its details. Missing: unknown |
 | `estimate` | Automatic next feed: `at_ms`, and `from_min`, the smallest fallback setting it holds for |
 
 - Allowlist twice: `push_private.widget_content` rebuilds it before storing, `widget-summary`
@@ -739,7 +742,10 @@ one set of merge rules (§3).
   ([#743 choice A](https://github.com/changelog-app/changelog/issues/743#issuecomment-8090149134)).
   `ml` is 0 for a bottle logged without an amount. Missing means unknown, never zero: builds through
   2836 send neither. `widget-summary` leaves both out of a mark older than 12 hours when it answers,
-  however old the content. `day_ms` to `dirty` stay for those builds, which drop content without them.
+  however old the content. A widget totals the marks only if the content is `complete`; gaining or
+  losing that wakes the others. A phone that left something out doesn't claim it: more than 48 marks,
+  or an entry dated after its own clock. `day_ms` to `dirty` stay for those builds, which drop
+  content without them.
 - Current or nothing: stored with the `created_at` of the newest entry it covers. Arrival order is
   strict (§6), so that is an exact version. A newer entry in the log: `content` stays out of the
   reply until a phone with the whole log publishes again.
