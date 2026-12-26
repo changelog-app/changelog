@@ -147,7 +147,7 @@ extension QuickLogScreenshotTests {
 
   @MainActor
   private func captureRadialTimeLabels(_ palette: Palette) throws {
-    for ax5 in [false, true] {
+    for ax5 in palette == .light ? [false, true] : [false] {
       let timeArgs = [
         "-qaJournal", UUID().uuidString, "-qaNow", "2026-12-15T10:00", "-qaRadialClock", "YES",
         "-qaRadialPreview", "YES", "-qaRadialTimePreview", "YES",
@@ -252,6 +252,9 @@ extension QuickLogScreenshotTests {
     _ slots: [(String, String)], palette: Palette, in app: XCUIApplication
   ) throws {
     for size in ["large", "xxxLarge"] {
+      // The narrowest button at the largest size is the one that drops its label.
+      let slots = size == "large" ? slots : slots.filter { $0.0 == "stopPumping" }
+      if slots.isEmpty || (size == "xxxLarge" && palette == .dark) { continue }
       setRadialTextSize(size, in: app)
       for (id, slot) in slots {
         let button = app.buttons[id]

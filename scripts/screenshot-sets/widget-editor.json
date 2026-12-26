@@ -1,0 +1,18 @@
+{
+  "area": "WidgetEditor",
+  "minutes": 6,
+  "tests": [
+    "WidgetScreenshotTests/testQuickLogEditor"
+  ],
+  "paths": [
+    "Widgets/QuickLogWidget.swift"
+  ],
+  "light": [
+    "widget-quick-log-edit-light",
+    "widget-quick-log-board-light"
+  ],
+  "dark": [
+    "widget-quick-log-edit-dark",
+    "widget-quick-log-board-dark"
+  ]
+}

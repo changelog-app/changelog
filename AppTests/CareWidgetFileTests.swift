@@ -42,6 +42,38 @@ final class SnapshotProbe: Sendable {
   }
 }
 
+extension CareWidgetFileTests {
+  /// Installed widgets read these files on their own, so the switch must hide the real journal there too.
+  @Test func practiceHidesTheRealJournalEvenIfItSavesAgain() throws {
+    let container = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
+    defer { try? FileManager.default.removeItem(at: container) }
+    let events = [
+      CareEvent(date: .now, kind: .nursingStart(side: .left)),
+      CareEvent(date: .now, kind: .diaper(.wet)),
+    ]
+    let real = WidgetSnapshot(summary: Summary(events: events), generatedAt: .now)
+    try CareWidgetFile.select(.real, in: container) {}
+    try CareWidgetFile.write(real, in: container)
+    #expect(try CareWidgetFile.selectedSnapshot(in: container)?.runningFeedStart != nil)
+
+    var reloads = 0
+    try CareWidgetFile.select(.practice, in: container) { reloads += 1 }
+    #expect(reloads == 1)
+    for _ in 0..<2 {
+      let entry = CareWidgetProvider { try CareWidgetFile.selectedSnapshot(in: container) }
+        .entry(isPreview: false)
+      guard case .ready(let shown) = entry.content else {
+        Issue.record("Practice must show its own empty journal")
+        return
+      }
+      #expect(shown.practice == true)
+      #expect(
+        shown.runningFeedStart == nil && shown.lastFeedStart == nil && shown.lastDiaper == nil)
+      try CareWidgetFile.write(real, in: container)
+    }
+  }
+}
+
 struct CareWidgetFileTests {
   private let member = CareWidgetFile.Member(user: UUID(), log: UUID(), join: UUID())
 
