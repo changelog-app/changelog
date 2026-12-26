@@ -310,8 +310,9 @@ whether a backup was shared (yes/no), and the [account state word](account-adden
 ([owner choice A](https://github.com/changelog-app/changelog/issues/383#issuecomment-7824527330)).
 No journal content, timestamps, counts, preferences, names, notes, device name or IDs. Keep the pasteboard
 local to the device and expire the copy after 10 minutes.
-Problem reports and exported diagnostics keep the full sync state. Hiding it
-on screen does not change the report fields.
+The sync state follows the entries, not the live connection
+([rules](../sync-design.md#8-realtime-and-transport)). Hiding a kept conflict on Today and Timeline
+does not change it.
 
 ### Huckleberry import
 
