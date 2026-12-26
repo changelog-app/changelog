@@ -225,7 +225,7 @@ extension PracticeLiveSync {
       if diagnostics?.lastErrorCode == SyncFailure.unauthorized.rawValue {
         // Confirm on a separate task: ending sharing cancels this pass before local cleanup finishes.
         await Task { if current(session) { await flow?.refresh() } }.value
-        guard current(session), !Task.isCancelled else { return }
+        continue
       }
       let failed = diagnostics?.lastErrorCode != nil || summaryPending
       if failed || !subscribed {
