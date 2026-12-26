@@ -136,8 +136,21 @@ without the journal folder fails.
 [Recorded choice A on #435](https://github.com/changelog-app/changelog/issues/435#issuecomment-7875951609)
 allows Quick log actions in locked StandBy after first unlock. Show elapsed time
 only for a running session, never its side. The app resolves the current start
-ID and verifies each save. No journal access in the extension. Bottle opens the
-app for entry. Practice buttons open the app without writing the real journal.
+ID and verifies each save. No journal access in the extension.
+Practice buttons open the app without writing the real journal.
+
+[Recorded choice A on #664](https://github.com/changelog-app/changelog/issues/664#issuecomment-8018608849)
+replaces mandatory Bottle entry. In real mode, one tap repeats the newest visible
+bottle with a positive amount, even in locked StandBy after first unlock.
+The app copies that bottle's exact amount and milk type, including a missing type.
+Without a match, open the Bottle sheet. Save only on submission.
+
+After a verified widget save, allow `confirmation.json` beside `snapshot.json`
+with the same protection and backup exclusion. Store only Bottle, Wet and Dirty
+tap counts and one expiry. No milk type in either file. Never show or speak
+confirmations under privacy redaction, on the Lock Screen or in StandBy.
+Clear on any other publication, app foreground, erase or expiry.
+At process start, remove only expired confirmations so consecutive taps can accumulate.
 
 ## Timeline corrections
 Append corrections against the original entry ID (start ID for timed sessions).

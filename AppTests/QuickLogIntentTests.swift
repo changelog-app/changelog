@@ -120,6 +120,100 @@ struct QuickLogIntentTests {
 }
 
 extension CareShortcutsTests {
+  @Test(arguments: [MilkType.breastMilk, .formula, nil])
+  func repeatPreservesExactVolumeAndOnlyTheSelectedBottlesMilk(milk: MilkType?) async throws {
+    let probe = SnapshotProbe()
+    try await Self.withEnvironment(publisher: probe.publisher()) { env, _ in
+      let date = Date.now.addingTimeInterval(-60)
+      let amount = Volume(value: 18.125, unit: .fluidOunces)
+      let source = CareEvent(date: date, kind: .bottle(amount: amount, milk: milk), by: UUID())
+      try await env.journal.append(source)
+      try await env.journal.append(CareEvent(kind: .bottle(amount: nil, milk: .formula)))
+      try await env.journal.append(
+        CareEvent(
+          date: date.addingTimeInterval(-60),
+          kind: .bottle(amount: Volume(value: 80, unit: .milliliters))))
+
+      let saved = try await LogLastBottleIntent().save(env: env) { .real }
+      #expect(saved)
+      let events = try await env.journal.load()
+      #expect(events.count == 4)
+      let repeated = try #require(events.last)
+      #expect(repeated.id != source.id)
+      #expect(repeated.date > source.date)
+      #expect(repeated.by == nil)
+      #expect(repeated.kind == source.kind)
+      #expect(probe.calls == [.write(feed: repeated.date, diaper: nil), .reload])
+    }
+  }
+
+  @Test func repeatUsesEditedBottleAndSkipsDeletedBottle() async throws {
+    try await Self.withEnvironment { env, _ in
+      let date = Date.now.addingTimeInterval(-60)
+      let edited = CareEvent(date: date, kind: .bottle(amount: nil))
+      let removed = CareEvent(kind: .bottle(amount: Volume(value: 120, unit: .milliliters)))
+      let amount = Volume(value: 95, unit: .milliliters)
+      let replacement = Entry.bottle(date: date, amount: amount, milk: .breastMilk)
+      try await env.journal.append(edited)
+      try await env.journal.append(removed)
+      try await env.journal.append(
+        CareEvent(kind: .correction(entryID: edited.id, replacement: replacement)))
+      try await env.journal.append(
+        CareEvent(kind: .correction(entryID: removed.id, replacement: nil)))
+
+      let saved = try await LogLastBottleIntent().save(env: env) { .real }
+      #expect(saved)
+      let events = try await env.journal.load()
+      #expect(events.last?.kind == .bottle(amount: amount, milk: .breastMilk))
+    }
+  }
+
+  @Test func bottleSheetFallbackDoesNotSaveOrPublish() async throws {
+    let probe = SnapshotProbe()
+    try await Self.withEnvironment(publisher: probe.publisher()) { env, _ in
+      let intent = LogLastBottleIntent()
+      let empty = try await intent.save(env: env) { .real }
+      #expect(!empty)
+      #expect(try await env.journal.load().isEmpty)
+      try await env.journal.append(CareEvent(kind: .bottle(amount: nil)))
+      for value in [0.0, -1.0] {
+        try await env.journal.append(
+          CareEvent(kind: .bottle(amount: Volume(value: value, unit: .milliliters))))
+      }
+      let before = try await env.journal.load()
+      let unusable = try await intent.save(env: env) { .real }
+      #expect(!unusable)
+      #expect(try await env.journal.load() == before)
+      #expect(probe.calls.isEmpty)
+    }
+  }
+
+  @Test func repeatRejectsPracticeAndMissingMode() async throws {
+    try await Self.withEnvironment { env, _ in
+      let source = CareEvent(kind: .bottle(amount: Volume(value: 90, unit: .milliliters)))
+      try await env.journal.append(source)
+      for mode: CareWidgetFile.Mode? in [.practice, .membershipPractice, nil] {
+        await #expect(throws: CareIntentError.self) {
+          try await LogLastBottleIntent().save(env: env) { mode }
+        }
+      }
+      #expect(try await env.journal.load() == [source])
+    }
+  }
+
+  @Test func repeatReadBackFailureNeitherPublishesNorOpensSheet() async throws {
+    let probe = SnapshotProbe()
+    let readBack: @Sendable (URL, UInt64) -> Data = { _, _ in Data() }
+    try await Self.withEnvironment(readBack: readBack, publisher: probe.publisher()) { env, url in
+      try await Journal(url: url).append(
+        CareEvent(kind: .bottle(amount: Volume(value: 90, unit: .milliliters))))
+      await #expect(throws: CareIntentError.self) {
+        try await LogLastBottleIntent().save(env: env) { .real }
+      }
+      #expect(probe.calls.isEmpty)
+    }
+  }
+
   @Test func activeDemoRefusesReadsWritesAndStaleWidgetActions() async throws {
     let probe = SnapshotProbe()
     try await Self.withEnvironment(publisher: probe.publisher()) { env, url in
@@ -144,6 +238,10 @@ extension CareShortcutsTests {
         try await QuickLogIntent(action: .wet).save(env: env) { .real }
       }
       #expect(widget?.message == refusal)
+      let repeated = await #expect(throws: CareIntentError.self) {
+        try await LogLastBottleIntent().save(env: env) { .real }
+      }
+      #expect(repeated?.message == refusal)
       #expect(try Data(contentsOf: url) == before)
       let demoAfter = try await env.modeStore.withJournal(demoAccess) { try $0.load() }
       #expect(demoAfter == demoBefore)

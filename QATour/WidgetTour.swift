@@ -98,6 +98,7 @@ extension ShippedFlowsTests {
 
   @MainActor
   func quickLogWidget(_ tour: QATour) {
+    quickLogBoards(tour)
     for fixture in QuickLogFixture.allCases {
       tour.launch("light", extra: quickLogFaceArguments(fixture, mode: "light"))
       tour.step("widget-quick-log-\(fixture.rawValue)", audit: true, flow: "widget") {
@@ -128,8 +129,35 @@ extension ShippedFlowsTests {
         }
         tour.note =
           "Check flat keys and gaps in light and dark. On device, check Tinted and Clear. "
-          + "Verify Bottle opens without saving. "
+          + "With an empty log, tap Bottle on the installed widget. "
+          + "Cancel the sheet. Check Timeline stays empty and VoiceOver announces no confirmation. "
           + "Run both timers, stop each separately and check both widgets refresh."
+      }
+    }
+  }
+
+  @MainActor
+  private func quickLogBoards(_ tour: QATour) {
+    for page in QuickLogBoardPage.allCases {
+      tour.launch("light", extra: boardArguments(page, mode: "light"))
+      tour.step("widget-quick-log-\(page.rawValue)", audit: true, flow: "widget") {
+        let board = tour.element("quick-log-board-\(page.rawValue)")
+        try tour.require(board)
+        try verifyQuickLogBoard(page, in: board)
+        switch page {
+        case .configured:
+          tour.note =
+            "On device, upgrade over customized #605 widgets. Check choices, order and Off. "
+            + "Check small position names and medium Button 5. With VoiceOver, check slot order, "
+            + "Stop session and elapsed time. Log bottle hint: Repeats the last amount and milk type. "
+            + "If there’s no previous bottle, opens Changelog."
+        case .confirmations:
+          tour.note =
+            "Tap Bottle twice, then Wet and Dirty. Check glyphs, Logged 2 and separate counts. "
+            + "VoiceOver should keep action names and say Logged twice or Logged. Check expiry. "
+            + "Repeat Bottle in locked StandBy. Verify the saved amount and milk type in Timeline. "
+            + "Check StandBy, Lock Screen and redaction never show or speak confirmations."
+        }
       }
     }
   }

@@ -18,8 +18,19 @@ final class WidgetScreenshotTests: EvidenceTestCase {
     seedJournal(app)
     tapWhenEnabled(app.buttons["stopNursing"])
     assertSaved("Feed saved", in: app)
+    tapWhenEnabled(app.tabBars.buttons["Timeline"])
+    let rows = app.buttons.matching(identifier: "timelineRow")
+    XCTAssertTrue(rows.firstMatch.waitForExistence(timeout: Self.busyTimeout))
+    let newest = rows.firstMatch.label
+    XCTAssertFalse(newest.hasPrefix("Bottle"), newest)
     XCUIDevice.shared.press(.home)
     try captureInstalledQuickLog(on: XCUIApplication(bundleIdentifier: "com.apple.springboard"))
+    // The widget's one tap saved one bottle: not lost, not doubled.
+    app.activate()
+    let saved = XCTNSPredicateExpectation(
+      predicate: NSPredicate(format: "label BEGINSWITH %@", "Bottle, 120"), object: rows.firstMatch)
+    XCTAssertEqual(XCTWaiter.wait(for: [saved], timeout: Self.busyTimeout), .completed)
+    XCTAssertEqual(rows.element(boundBy: 1).label, newest)
   }
 
   /// In-app Lock Screen faces. Reports every mismatch at once (#509 met one per red round).

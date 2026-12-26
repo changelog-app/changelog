@@ -4,9 +4,10 @@
 Extends [Pebble §11](pebble-spec.md#11-components). The rules below supersede
 conflicting guidance in [widgets §6](widgets-addendum.md#6-quick-log-360). Care times and Today stay unchanged.
 
-The ordered slots and flat keys ship separately. Bottle still opens its sheet under
-[ADR 0002](../decisions/0002-storage.md#widget-snapshot). The proposed repeat tap and
-cross-process confirmation in §§C–D need a recorded owner choice.
+[Owner choice A on #664](https://github.com/changelog-app/changelog/issues/664#issuecomment-8018608849)
+approves one-tap bottle repeats in locked StandBy after first unlock and transient
+confirmations under [ADR 0002](../decisions/0002-storage.md#widget-snapshot).
+Open the Bottle sheet only when no usable bottle exists.
 
 | Synthetic previews | Light | Dark |
 |---|---|---|
@@ -17,15 +18,18 @@ cross-process confirmation in §§C–D need a recorded owner choice.
 
 Each widget has its own ordered slots. Long-press Quick log and choose Edit Widget.
 iOS owns the sheet and pickers. The edit board stacks two separate App Intent configurations.
-Small has four positions in reading order. Medium has five numbered buttons.
+Small uses Top left, Top right, Bottom left and Bottom right. Unset positions keep earlier saved choices, including Off.
+Medium uses Button 1 through Button 5.
 Choose Bottle, Wet, Dirty, Nursing or Pump. Today's Diaper supplies Wet and Dirty separately, so neither needs a second tap.
 
 - Start with every slot Empty. Follow Today's visible buttons and order in Settings, up to capacity.
 - Reserve explicit choices first. Fill Empty slots in order with unused Settings actions. Skip duplicates after the first.
 - Off excludes a slot. Compact gaps in reading order. If nothing remains, fall back to Settings.
   To show only Bottle and Nursing, choose those first and set the rest to Off.
-- Sheet copy: “Empty slots follow Settings. Choose Off to show fewer buttons.”
-  Small adds “On the small widget, a running timer can replace the last button so you can stop it.”
+- iOS 27.3 never shows the parameter summary in Edit Widget, only the widget's description (editor captures on
+  [#714](https://github.com/changelog-app/changelog/pull/714)). So the description carries the guidance, on both sizes:
+  “Empty slots follow Settings. Choose Off to show fewer buttons. On the small widget, a running timer can replace the
+  last button so you can stop it.”
 
 ## B. Where does Stop go?
 
@@ -47,7 +51,7 @@ Synthetic Small captures check the same idle, running, and selected-slot fixture
 
 ## C. What does a tap save?
 
-Bottle repeats the last bottle. The app process reads the most recent valid bottle for the current log at tap time.
+Bottle repeats the newest visible bottle with a positive amount in the current log at tap time.
 Reuse its amount and milk type together, like the radial middle slot. Never guess from a feed total or unit preset.
 Without a usable bottle, open Changelog's Bottle sheet. Save only on submission.
 Wet and Dirty log their own kind immediately. Nursing and Pump start or stop their respective timer.
@@ -55,7 +59,8 @@ Wet and Dirty log their own kind immediately. Nursing and Pump start or stop the
 Confirm on the tapped tile ([Pebble §§14–16](pebble-spec.md#14-copy)).
 Only after a verified save, keep the glyph and replace Bottle, Wet or Dirty with “Logged”.
 A second verified tap on that action reads “Logged 2”. Count separately per action, not daily totals.
-The board combines independent examples. Keep buttons tappable. Restore labels on the next ordinary refresh.
+The board combines independent examples. Keep buttons tappable. Restore labels on any other publication,
+app foreground, erase or the first minute entry at least 60 seconds after the last tap.
 Timer changes confirm themselves. No success on failure, cancellation or pending writes. Undo stays in Changelog.
 
 ## D. What stays private and accessible?
