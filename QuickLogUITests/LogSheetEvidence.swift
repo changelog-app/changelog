@@ -65,15 +65,16 @@ extension QuickLogScreenshotTests {
     let sheet = app.scrollViews.containing(.any, identifier: "whenStepper").firstMatch
     let cancel = app.buttons["Cancel"].firstMatch
     let screens = [
-      ("bottle", "bottle"), ("diaper", "diaper"), ("nursing", "nursing-start"),
-      ("pump", "pump-start"),
+      ("bottle", "bottle", "saveBottle"), ("diaper", "diaper", "saveDiaper"),
+      ("nursing", "nursing-start", "startNursing"), ("pump", "pump-start", "startPump"),
     ]
-    for (kind, screen) in screens {
+    for (kind, screen, primary) in screens {
       if kind != "bottle" { tapWhenEnabled(app.buttons["logAnything"]) }
       tapWhenEnabled(app.buttons["logPicker.\(kind)"])
       if kind == "diaper" { tapWhenEnabled(app.buttons["Mixed"]) }
       if kind == "nursing" { tapWhenEnabled(app.buttons["Both"]) }
       revealLogSheetControl(when, in: sheet)
+      assertLogPrimarySize(app.buttons[primary], in: app.navigationBars.firstMatch)
       captureScreen(screen)
       if kind == "bottle" {
         for _ in 0..<3 { tapWhenEnabled(app.buttons["whenEarlier"]) }
@@ -85,11 +86,22 @@ extension QuickLogScreenshotTests {
         tapWhenEnabled(app.buttons["Past pump"])
         XCTAssertTrue(when.wait(for: \.label, toEqual: "Ended", timeout: Self.busyTimeout))
         revealLogSheetControl(when, in: sheet)
+        assertLogPrimarySize(app.buttons["savePump"], in: app.navigationBars.firstMatch)
         captureScreen("pump-past")
       }
       tapWhenEnabled(cancel)
       XCTAssertTrue(cancel.waitForNonExistence(timeout: Self.busyTimeout))
     }
+  }
+
+  @MainActor
+  private func assertLogPrimarySize(_ button: XCUIElement, in bar: XCUIElement) {
+    XCTAssertTrue(button.waitForExistence(timeout: Self.busyTimeout))
+    XCTAssertTrue(settled(button))
+    let frame = button.frame
+    XCTAssertEqual(frame.minX - bar.frame.minX, 16, accuracy: 1, button.identifier)
+    XCTAssertEqual(bar.frame.maxX - frame.maxX, 16, accuracy: 1, button.identifier)
+    XCTAssertEqual(frame.height, 60, accuracy: 1, button.identifier)
   }
 
   @MainActor

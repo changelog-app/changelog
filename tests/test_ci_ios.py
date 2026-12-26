@@ -571,6 +571,8 @@ esac
                         test = f"testBackup{screen.title()}{mode.title()}"
                     if name.startswith("caregiver-real-ax-"):
                         test = "testRealJournalSharingAX5Light"
+                    if name in ("caregiver-ax-camera", "caregiver-ax-denied"):
+                        test = "testCaregiverScannerAX5Light"
                     by_test.setdefault(test, []).append({
                         "exportedFileName": filename, "suggestedHumanReadableName": f"{name}_0_{index}.png",
                     })

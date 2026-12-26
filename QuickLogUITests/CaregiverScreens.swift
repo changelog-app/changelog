@@ -210,7 +210,7 @@ extension QuickLogScreenshotTests {
     waitForLabel(settings, "Open Settings", in: app)
     XCTAssertTrue(settled(settings))
     XCTAssertTrue(settings.isHittable)
-    XCTAssertGreaterThanOrEqual(settings.frame.height, 44)
+    assertScannerButtonSize(settings, in: app)
     let shot = try capture(
       app, scroll: app, named: "caregiver-\(palette.rawValue)-denied", palette: palette)
     app.terminate()
@@ -267,7 +267,7 @@ extension QuickLogScreenshotTests {
     let request = guest.buttons["caregiverCameraContinue"]
     XCTAssertTrue(request.waitForExistence(timeout: 10))
     XCTAssertTrue(settled(request))
-    XCTAssertGreaterThanOrEqual(request.frame.height, 44)
+    assertScannerButtonSize(request, in: guest)
     let camera = try capture(guest, scroll: guest, named: "\(prefix)-camera", palette: palette)
     tapWhenEnabled(request)
     let scan = guest.buttons["caregiverFakeScan"]

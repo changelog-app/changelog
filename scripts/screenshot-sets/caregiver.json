@@ -3,6 +3,7 @@
   "tests": [
     "QuickLogScreenshotTests/testSharingStatusLight",
     "QuickLogScreenshotTests/testSharingStatusDark",
+    "QuickLogScreenshotTests/testCaregiverScannerAX5Light",
     "QuickLogScreenshotTests/testRealJournalSharingLight",
     "QuickLogScreenshotTests/testRealJournalSharingDark",
     "QuickLogScreenshotTests/testRealJournalSharingAX5Light",
@@ -28,6 +29,7 @@
     "App/SettingsView+Sharing.swift",
     "App/SharingStatusRow.swift",
     "App/TimelineScreen.swift",
+    "QuickLogUITests/CaregiverScannerScreens.swift",
     "QuickLogUITests/CaregiverScreens.swift",
     "QuickLogUITests/RealJournalSharingScreens.swift",
     "QuickLogUITests/SyncSurfaceScreens.swift"
@@ -83,6 +85,8 @@
     "sync-light-offline-caregivers"
   ],
   "ax": [
+    "caregiver-ax-camera",
+    "caregiver-ax-denied",
     "caregiver-real-ax-waiting",
     "caregiver-real-ax-offline",
     "caregiver-real-ax-failed",

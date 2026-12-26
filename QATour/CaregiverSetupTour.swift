@@ -13,7 +13,11 @@ extension QATourTests {
         let button = app.buttons[id]
         XCTAssertTrue(button.waitForExistence(timeout: 10))
         XCTAssertTrue(button.isHittable)
-        XCTAssertGreaterThanOrEqual(button.frame.height, 44)
+        let sheet = app.navigationBars["Scan invite"].frame
+        let frame = button.frame
+        XCTAssertEqual(frame.minX - sheet.minX, 16, accuracy: 1)
+        XCTAssertEqual(sheet.maxX - frame.maxX, 16, accuracy: 1)
+        XCTAssertGreaterThanOrEqual(frame.height, 60)
       }
     }
   }
