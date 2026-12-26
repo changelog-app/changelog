@@ -128,7 +128,9 @@ struct NextFeedAccessoryFace: View {
   }
 
   private func rowStack(digits: CGFloat, suffix: CGFloat, compact: Bool = false) -> some View {
-    VStack(alignment: .leading, spacing: 4) {
+    // `ViewThatFits` picks by the height the digits need. Rows then spread to the approved 32 pt where there is room.
+    let height = max(20, (digits * 1.08).rounded())
+    return VStack(alignment: .leading, spacing: 4) {
       ForEach(Array(rows.enumerated()), id: \.offset) { _, row in
         HStack(spacing: 8) {
           glyph(row.glyph).frame(width: 20, height: 20)
@@ -137,7 +139,7 @@ struct NextFeedAccessoryFace: View {
             .fontWidth(compact ? .compressed : nil)
         }
         .fixedSize()
-        .frame(height: max(20, (digits * 1.08).rounded()))
+        .frame(minHeight: height, idealHeight: height, maxHeight: 32)
       }
     }
   }

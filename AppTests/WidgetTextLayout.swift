@@ -104,7 +104,7 @@ enum WidgetTextLayout {
             }
             continue
           }
-          if Self.touches(mark.bounds, other.bounds) {
+          if Self.touches(mark.bounds, other.bounds, apart: 2) {
             failures.append(
               "\(mark.kind) at \(mark.bounds) touches \(other.kind) at \(other.bounds)")
           }
@@ -113,11 +113,11 @@ enum WidgetTextLayout {
       return failures
     }
 
-    /// Side by side at least 2 pt apart. Ink is measured in half points, rounded outward.
-    private static func touches(_ first: CGRect, _ second: CGRect) -> Bool {
+    /// Side by side at least 2 pt apart; text ink half a point less, because it is measured in half points.
+    private static func touches(_ first: CGRect, _ second: CGRect, apart: CGFloat = 1.5) -> Bool {
       let xGap = max(first.minX, second.minX) - min(first.maxX, second.maxX)
       let yGap = max(first.minY, second.minY) - min(first.maxY, second.maxY)
-      return (yGap < 0 && xGap < 1.5) || (xGap <= 0 && yGap == 0)
+      return (yGap < 0 && xGap < apart) || (xGap <= 0 && yGap == 0)
     }
   }
   struct Mark {

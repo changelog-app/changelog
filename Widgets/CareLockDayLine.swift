@@ -85,8 +85,10 @@ struct CareLockDayLine: View {
       .frame(width: current - start + style.runningWidth, height: style.runningWidth)
       .position(x: (start + current) / 2, y: axis)
     if running >= window.start {
+      // The shortest line leaves less than the full lift above this larger dot.
+      let lift = min(style.lift, axis - style.runningRadius * 2)
       dot(
-        at: start, axis: axis, center: axis - style.lift - style.runningRadius,
+        at: start, axis: axis, center: axis - lift - style.runningRadius,
         radius: style.runningRadius, ink: .primary)
     }
   }
@@ -97,7 +99,8 @@ struct CareLockDayLine: View {
   ) -> some View {
     ZStack {
       stem(at: position, from: axis, to: center).stroke(ink, lineWidth: style.stemWidth)
-      circle(radius: radius, ink: ink).position(x: position, y: center)
+      circle(radius: radius, ink: ink).widgetLayoutMark(.region, "dot")
+        .position(x: position, y: center)
     }
   }
 

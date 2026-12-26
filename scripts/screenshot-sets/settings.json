@@ -1,6 +1,6 @@
 {
   "area": "Settings",
-  "minutes": 5,
+  "minutes": 6,
   "tests": [
     "QuickLogScreenshotTests/testSettingsLight",
     "QuickLogScreenshotTests/testSettingsDark"

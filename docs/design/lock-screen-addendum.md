@@ -62,7 +62,7 @@ and the circular/inline exception in [Flat F](flat-addendum.md).
 
 ## 4. Next feed estimate
 
-**Aligned rows.** Centre two equal rows with 4 pt between. Fit both width and height.
+**Aligned rows.** At 72 pt high, centre two 32 pt rows with 4 pt between. On a shorter face the rows get lower, down to what the digits need.
 Reserve 20 pt for each glyph and 8 pt clear before text. At 147 pt that leaves 119 pt for the whole value.
 No midpoint split. Centre a lone status vertically.
 

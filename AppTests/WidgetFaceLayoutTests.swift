@@ -50,9 +50,12 @@ struct WidgetFaceLayoutTests {
               (family == .systemMedium || family == .systemLarge)
               && !fixture.content.isDemoSession && !fixture.content.unavailable
             for typeSize in textSizes {
-              let elements = careElements(
+              var elements = careElements(
                 fixture.content, family: family, standby: standby,
                 room: Room(height: proposal.size.height, typeSize: typeSize, bold: weight == .bold))
+              if fixture.name == "dense", !standby, family != .accessoryRectangular {
+                elements.insert("cluster count")
+              }
               try options.check(
                 face, size: proposal.size, minimum: fixture.minimum, typeSize: typeSize,
                 context: context, expectsPlotLabels: hasPlot, elements: elements)
@@ -110,7 +113,9 @@ struct WidgetFaceLayoutTests {
   @Test func nextFeedGrowsWithTextOnEveryPhone() throws {
     let bottle = CareEvent(date: now - 12 * 60, kind: .bottle(amount: nil))
     let face = NextFeedAccessoryFace(content: content([bottle], interval: 165), now: now)
-    for phone in try WidgetSizes.proposals(for: \.rectangular) where phone.source == "measured" {
+    let phones = WidgetSizes.phones.filter { $0.source == "measured" }
+    #expect(phones.count > 2)
+    for phone in phones {
       let size = phone.rectangular.content
       let heights = try [DynamicTypeSize.large, .xLarge, .xxLarge].map { typeSize in
         let reading = try WidgetTextLayout.read(
@@ -219,9 +224,14 @@ extension WidgetFaceLayoutTests {
         case .wet where logged, .dirty where logged: "Logged 2"
         default: key.rawValue.capitalized
         }
-      expected.formUnion(["\(title) key glyph", "\(title) key label"])
+      let glyph =
+        switch key {
+        case .nursing: "glyph-nurse"
+        case .bottle, .wet, .dirty, .pump: "glyph-\(key.rawValue)"
+        }
+      expected.formUnion(["\(title) \(glyph) key glyph", "\(title) \(glyph) key label"])
       if (key == .nursing && nursing) || (key == .pump && pumping) {
-        expected.insert("\(title) key timer")
+        expected.insert("\(title) \(glyph) key timer")
       }
     }
     return expected
@@ -257,7 +267,9 @@ extension WidgetFaceLayoutTests {
     let future = CareEvent(date: now + (8 * 60 + 28) * 60, kind: .bottle(amount: nil))
     let recent = CareEvent(date: now - 15, kind: .bottle(amount: nil))
     let dense = (0..<12).map { CareEvent(date: now - Double(60 * $0), kind: .diaper(.mixed)) }
+    let started = CareEvent(date: now - 45 * 60, kind: .nursingStart(side: .left))
     return [
+      Fixture("nursing since 45 min", content([started, bottle, diaper])),
       Fixture("idle", content([bottle, diaper], interval: 180)),
       Fixture("no estimate", content([bottle, diaper])),
       Fixture("dense", content([bottle] + dense)),
@@ -300,6 +312,9 @@ extension WidgetTextLayout.Reading {
         }
         return mark.element
       })
+    let tagged = marks.filter { $0.kind == .text }.flatMap(\.textOrigins)
+    let untagged = lines.filter { line in !tagged.contains { $0 == line.origin } }
     return expected.subtracting(present).sorted().map { "Missing element: \($0)" }
+      + untagged.map { "Untagged text at \($0.bounds)" }
   }
 }
