@@ -154,6 +154,7 @@ targets:
       - App/SettingsPreferences.swift
       - App/SettingsSyncSetup.swift
       - App/SheetVolume.swift
+      - App/SnapshotPublisher.swift
       - App/SyntheticWidget.swift
       - App/SyncConfig.swift
       - App/SyncClient.swift

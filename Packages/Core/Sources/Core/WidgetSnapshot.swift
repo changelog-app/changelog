@@ -25,11 +25,11 @@ public struct WidgetSnapshot: Codable, Equatable, Sendable {
 
   public struct Today: Codable, Equatable, Sendable {
     public let day: Date
-    public fileprivate(set) var feeds = 0
+    public internal(set) var feeds = 0
     /// Total bottle volume in mL.
-    public fileprivate(set) var bottleTotal = 0.0
-    public fileprivate(set) var wet = 0
-    public fileprivate(set) var dirty = 0
+    public internal(set) var bottleTotal = 0.0
+    public internal(set) var wet = 0
+    public internal(set) var dirty = 0
   }
 
   public let runningFeedStart: Date?
@@ -241,6 +241,8 @@ public struct WidgetSnapshot: Codable, Equatable, Sendable {
     // A changed time zone can invalidate the saved day boundary without a midnight rollover.
     guard let today, calendar.startOfDay(for: today.day) == today.day else { return nil }
     let day = calendar.startOfDay(for: date)
+    // Another phone's day can start before this one's. Nobody knows this day's totals then.
+    guard today.day <= day else { return nil }
     return today.day == day ? today : Today(day: day)
   }
 }

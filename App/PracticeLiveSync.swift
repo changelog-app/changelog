@@ -34,7 +34,9 @@ final class PracticeLiveSync {
   private var subscribed = false
   typealias Publisher = ([CareEvent], CaregiverFlow.LiveMembership, Bool) throws -> Bool
   private let publish: Publisher
-  typealias KnownPublisher = (WidgetSnapshot, CaregiverFlow.LiveMembership) throws -> Bool
+  typealias KnownPublisher = (
+    (times: WidgetSnapshot, shared: UUID?), CaregiverFlow.LiveMembership
+  ) throws -> Bool
   private let publishKnown: KnownPublisher
   typealias TimerProjection = ([CareEvent], CaregiverFlow.LiveMembership, UUID?) -> Void
   private let reconcileTimers: TimerProjection
@@ -264,7 +266,7 @@ extension PracticeLiveSync {
     guard membership?.practice == true else {
       // A widget trusts this phone's snapshot up to these times, so the snapshot lands first.
       await store?.publisher.finishPublication()
-      let known = try await session.knownTimes()
+      let known = try await session.knownWidget()
       guard current(session), let known, let membership else { return false }
       if try publishKnown(known, membership) { store?.publisher.reload() }
       return false
