@@ -75,10 +75,14 @@ latest feed start, latest diaper and snapshot generation time. Allow these optio
 Shared log ([#525](https://github.com/changelog-app/changelog/issues/525), [#662 scope](https://github.com/changelog-app/changelog/issues/662#issuecomment-8019061330)):
 a second App Group file, `shared.json`, holds the account, log and enrollment IDs with the
 last feed, last diaper and change times the server had when this phone last caught up.
-Plus one setting: is the next-feed estimate automatic. No entry details, no new
-`WidgetSnapshot` field, same protection and backup exclusion. Leaving,
-sign-out and erase delete it. The extension moves the last feed and diaper to newer server
-times in memory. It never changes a timer running on this phone or shows an outdated total.
+Plus a revision: one ID computed from all entry IDs, present if the server had all this phone shows.
+A third file, `phone.json` ([#731](https://github.com/changelog-app/changelog/issues/731)), is written before
+each `snapshot.json`: that revision for the snapshot's entries, volume unit, next-feed setting,
+running nursing start and side, running pump start. No entry details in either, no new
+`WidgetSnapshot` field, same protection and backup exclusion. Leaving and sign-out delete
+`shared.json`; erase deletes all three. The extension combines them with the server's answer in memory
+([rules](../sync-design.md#10-live-activities-and-widgets-app-side)). It never changes a timer
+running on this phone or shows an outdated total.
 
 For app-wide Demo mode, [choice A on #643](https://github.com/changelog-app/changelog/issues/643#issuecomment-8007997341)
 uses “Demo”; the legacy practice label stays “Practice”. The extension checks
@@ -97,8 +101,16 @@ generation never returns times from the previous mode.
 
 Never include notes, growth entries, names, milk type, or pump data beyond the
 running pump start. Read older files without these optional fields.
-Lock Screen and StandBy widgets show only times;
-the remote `widget-summary` stays times-only. After journal verification, atomically replace
+Lock Screen and StandBy widgets show only times.
+The remote `widget-summary` may return what the widget shows
+([owner decision, 2026-12-25](https://github.com/changelog-app/changelog/issues/731)): marks of the last
+12 hours, each with a bottle's amount or a diaper's kind
+([#743 choice A](https://github.com/changelog-app/changelog/issues/743#issuecomment-8090149134)),
+one day's totals, kind, side and amount of the last feed, kind of the last diaper and the
+automatic next-feed time. Same exclusions as above, and no entry IDs. A phone publishes it, built by the
+Core code that writes `snapshot.json`; the server checks the fields and passes it on, and never
+folds entries itself ([decided on #731](https://github.com/changelog-app/changelog/issues/731#issuecomment-8078889037),
+[fields and rules](../sync-design.md#94-widget-content)). After journal verification, atomically replace
 `Library/Application Support/WidgetSnapshot/snapshot.json` in the App Group
 and request a widget reload. Exclude the directory from backups. Protect the
 file with `completeUntilFirstUserAuthentication`. A snapshot failure does not

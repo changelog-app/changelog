@@ -165,7 +165,7 @@ extension QuickLogStore {
     // A later reload failure must not turn a verified write into a failed write.
     guard let history = try? journal.loadWithNewerEntries() else { return (count, nil) }
     let snapshot = RestoredSnapshot(history)
-    publisher.publish(snapshot.summary)
+    publisher.publish(snapshot)
     if journal === CareJournal.shared { publisher.publishTimers(history.events) }
     return (count, snapshot)
   }
@@ -202,7 +202,7 @@ extension QuickLogStore {
       let history = try journal.loadWithNewerEntries(recovering: start)
       if try pastFeedPresent(start: start, stop: stop, in: history.events) {
         let snapshot = RestoredSnapshot(history)
-        publisher.publish(snapshot.summary)
+        publisher.publish(snapshot)
         if journal === CareJournal.shared { publisher.publishTimers(history.events) }
         return (.saved, snapshot)
       }

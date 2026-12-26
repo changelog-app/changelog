@@ -26,6 +26,96 @@ async function digest(key: string) {
     Array.from(hash, (b) => b.toString(16).padStart(2, "0")).join("");
 }
 
+type Fields = Record<string, unknown>;
+
+// Built from named fields only, so nothing else in the database can leave it.
+// Unusable content is left out. The times still go.
+function shown(raw: unknown) {
+  const of = (value: unknown): Fields => {
+    if (typeof value !== "object" || !value) throw new TypeError();
+    return value as Fields;
+  };
+  const int = (value: unknown) => {
+    if (!Number.isSafeInteger(value)) throw new TypeError();
+    return value as number;
+  };
+  const amount = (value: unknown) => {
+    if (!Number.isFinite(value)) throw new TypeError();
+    return value as number;
+  };
+  const one = (value: unknown, allowed: string[]) => {
+    if (!allowed.includes(value as string)) throw new TypeError();
+    return value as string;
+  };
+  const volume = (value: unknown) => {
+    if (amount(value) < 0) throw new TypeError();
+    return value as number;
+  };
+  const maybe = <T>(value: unknown, read: (value: unknown) => T) =>
+    value === null || value === undefined ? null : read(value);
+  const side = (value: unknown) =>
+    maybe(value, (v) => one(v, ["left", "right", "both"]));
+  const diaperKind = (value: unknown) => one(value, ["wet", "dirty", "mixed"]);
+  // A widget counts the last 12 hours. What an older entry was stays here.
+  const counted = Date.now() - 12 * 60 * 60 * 1000;
+  const mark = (value: unknown) => {
+    const m = of(value);
+    const at_ms = int(m.at_ms);
+    const kind = one(m.kind, ["nursing", "bottle", "diaper"]);
+    const ml = maybe(m.ml, volume);
+    const diaper = maybe(m.diaper, diaperKind);
+    return {
+      at_ms,
+      kind,
+      side: side(m.side),
+      // Left out if unknown: that isn't zero.
+      ...(at_ms >= counted && {
+        ...(kind === "bottle" && ml !== null && { ml }),
+        ...(kind === "diaper" && diaper !== null && { diaper }),
+      }),
+    };
+  };
+  try {
+    const { since_ms, day_ms, feeds, bottle_ml, wet, dirty, marks, ...last } =
+      of(raw);
+    if (!Array.isArray(marks) || marks.length > 48) return;
+    return {
+      since_ms: int(since_ms),
+      day_ms: int(day_ms),
+      feeds: int(feeds),
+      bottle_ml: amount(bottle_ml),
+      wet: int(wet),
+      dirty: int(dirty),
+      marks: marks.map(mark),
+      feed: maybe(last.feed, (value) => {
+        const feed = of(value);
+        return {
+          at_ms: int(feed.at_ms),
+          kind: one(feed.kind, ["nursing", "bottle"]),
+          side: side(feed.side),
+          ml: maybe(feed.ml, amount),
+        };
+      }),
+      diaper: maybe(last.diaper, (value) => {
+        const diaper = of(value);
+        return {
+          at_ms: int(diaper.at_ms),
+          kind: diaperKind(diaper.kind),
+        };
+      }),
+      estimate: maybe(last.estimate, (value) => {
+        const estimate = of(value);
+        return {
+          at_ms: int(estimate.at_ms),
+          from_min: int(estimate.from_min),
+        };
+      }),
+    };
+  } catch {
+    return;
+  }
+}
+
 export function createHandler(env: Env, fetcher = fetch) {
   return async (request: Request): Promise<Response> => {
     const revoke = request.method === "DELETE";
@@ -44,7 +134,7 @@ export function createHandler(env: Env, fetcher = fetch) {
           typeof key === "string" && key.startsWith("sb_secret_")
         );
       if (!apikey) return reply(500);
-      const rpc = revoke ? "revoke_widget_device" : "read_widget_summary";
+      const rpc = revoke ? "revoke_widget_device" : "read_widget";
       const response = await fetcher(
         new URL(`/rest/v1/rpc/${rpc}`, env("SUPABASE_URL")),
         {
@@ -86,6 +176,8 @@ export function createHandler(env: Env, fetcher = fetch) {
           last_diaper_at_ms,
           nursing_since_ms,
           updated_at_ms,
+          // Undefined leaves the field out: the reply builds through 2782 know.
+          content: shown(rows[0].content),
         }),
       );
     } catch {

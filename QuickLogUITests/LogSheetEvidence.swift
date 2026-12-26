@@ -3,57 +3,32 @@ import XCTest
 
 extension QuickLogScreenshotTests {
   @MainActor
-  func captureLogSheets(_ palette: Palette, ax5: Bool = false) throws -> [XCTAttachment] {
-    var arguments = [
+  func captureLogSheets(_ palette: Palette) throws -> [XCTAttachment] {
+    let arguments = [
       "-qaJournal", UUID().uuidString, "-qaNow", "2026-12-15T14:26",
       "-AppleLanguages", "(en)", "-AppleLocale", "en_US",
     ]
-    if ax5 {
-      arguments += [
-        "-UIPreferredContentSizeCategoryName",
-        UIContentSizeCategory.accessibilityExtraExtraExtraLarge.rawValue,
-      ]
-    }
     let app = try launchOnFreshSimulator(palette, arguments: arguments)
-    let mode = ax5 ? (palette == .dark ? "dark-ax" : "ax") : palette.rawValue
     let toolbar = app.buttons["logAnything"]
     let picker = app.buttons["logPicker.bottle"]
     var shots: [XCTAttachment] = []
 
     func captureScreen(_ screen: String) {
       let shot = XCTAttachment(screenshot: app.screenshot())
-      shot.name = "log-sheets-\(mode)-\(screen)"
+      shot.name = "log-sheets-\(palette.rawValue)-\(screen)"
       shot.lifetime = .keepAlways
       shots.append(shot)
     }
 
     XCTAssertTrue(toolbar.wait(for: \.isEnabled, toEqual: true, timeout: Self.busyTimeout))
-    if !ax5 { captureScreen("toolbar") }
+    captureScreen("toolbar")
     tapWhenEnabled(toolbar)
     XCTAssertTrue(picker.wait(for: \.isHittable, toEqual: true, timeout: Self.busyTimeout))
     captureScreen("picker")
 
-    if ax5 {
-      captureAXLogSheet(app, captureScreen: captureScreen)
-    } else {
-      captureStandardLogSheets(app, captureScreen: captureScreen)
-    }
+    captureStandardLogSheets(app, captureScreen: captureScreen)
+    captureLogMenus(app, captureScreen: captureScreen)
     return shots
-  }
-
-  @MainActor
-  private func captureAXLogSheet(
-    _ app: XCUIApplication, captureScreen: @MainActor (String) -> Void
-  ) {
-    let diaper = app.buttons["logPicker.diaper"]
-    let pickerScroll = app.scrollViews.containing(.button, identifier: "logPicker.bottle")
-    revealLogSheetControl(diaper, in: pickerScroll.firstMatch)
-    tapWhenEnabled(diaper)
-    let earlier = app.buttons["whenEarlier"]
-    let sheet = app.scrollViews.containing(.any, identifier: "whenStepper").firstMatch
-    revealLogSheetControl(earlier, in: sheet)
-    for _ in 0..<3 { tapWhenEnabled(earlier) }
-    captureScreen("diaper-stepper")
   }
 
   @MainActor
@@ -70,6 +45,8 @@ extension QuickLogScreenshotTests {
     for (kind, screen) in screens {
       if kind != "bottle" { tapWhenEnabled(app.buttons["logAnything"]) }
       tapWhenEnabled(app.buttons["logPicker.\(kind)"])
+      if kind == "diaper" { tapWhenEnabled(app.buttons["Mixed"]) }
+      if kind == "nursing" { tapWhenEnabled(app.buttons["Both"]) }
       revealLogSheetControl(when, in: sheet)
       captureScreen(screen)
       if kind == "bottle" {
@@ -90,7 +67,31 @@ extension QuickLogScreenshotTests {
   }
 
   @MainActor
-  private func revealLogSheetControl(_ control: XCUIElement, in scroll: XCUIElement) {
+  private func captureLogMenus(
+    _ app: XCUIApplication, captureScreen: @MainActor (String) -> Void
+  ) {
+    for (kind, titles) in [
+      ("Diaper", ["Wet", "Dirty", "Mixed"]), ("Nursing", ["Left", "Right", "Both", "No side"]),
+    ] {
+      let button = app.buttons["log\(kind)"]
+      let earlier = app.buttons["Earlier…"]
+      for _ in 0..<3 {
+        if earlier.exists { break }
+        tapWhenEnabled(button)
+        if earlier.waitForExistence(timeout: 5) { break }
+      }
+      XCTAssertTrue(settled(earlier))
+      for title in titles { XCTAssertTrue(app.buttons[title].isHittable, title) }
+      captureScreen("menu-\(kind.lowercased())")
+      tapWhenEnabled(earlier)
+      let cancel = app.buttons["Cancel"].firstMatch
+      tapWhenEnabled(cancel)
+      XCTAssertTrue(cancel.waitForNonExistence(timeout: Self.busyTimeout))
+    }
+  }
+
+  @MainActor
+  func revealLogSheetControl(_ control: XCUIElement, in scroll: XCUIElement) {
     XCTAssertTrue(control.waitForExistence(timeout: Self.busyTimeout))
     guard !control.isHittable else { return }
     XCTAssertTrue(scroll.waitForExistence(timeout: Self.busyTimeout))

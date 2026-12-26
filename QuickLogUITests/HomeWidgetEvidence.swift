@@ -147,31 +147,6 @@ extension XCTestCase {
     _ = XCTWaiter.wait(for: [XCTestExpectation(description: "redraw")], timeout: 2)
   }
 
-  func captureWidgetUnitChange(
-    in app: XCUIApplication, on springboard: XCUIApplication,
-    selectVolume: (String, XCUIApplication) -> Void
-  ) throws {
-    let page = try homeWidgetPage(on: springboard)
-    app.activate()
-    selectVolume("Fluid ounces", app)
-    XCUIDevice.shared.press(.home)
-    try showHomeWidgetPage(page, on: springboard)
-    for mode in ["light", "dark"] {
-      XCUIDevice.shared.appearance = mode == "light" ? .light : .dark
-      settle()
-      let feed = section("Last feed, bottle, 4.06 fluid ounces", on: springboard)
-      try requireVisible(feed, "updated bottle unit", on: springboard, family: "small")
-      let shot = XCTAttachment(screenshot: XCUIScreen.main.screenshot())
-      shot.name = "widget-home-small-volume-\(mode)"
-      shot.lifetime = .keepAlways
-      add(shot)
-    }
-    XCUIDevice.shared.appearance = .light
-    app.activate()
-    selectVolume("Milliliters", app)
-    XCUIDevice.shared.press(.home)
-  }
-
   func homeWidgetPage(on springboard: XCUIApplication) throws -> String {
     let pageControl = springboard.pageIndicators["Page control"]
     XCTAssertTrue(pageControl.waitForExistence(timeout: 10))

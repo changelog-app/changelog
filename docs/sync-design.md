@@ -394,7 +394,9 @@ create table summary (
   last_feed_at_ms bigint, last_diaper_at_ms bigint,
   nursing_since_ms bigint, nursing_by uuid,
   hlc_w bigint not null, hlc_c int not null,
-  updated_at timestamptz not null default now()
+  updated_at timestamptz not null default now(),
+  content jsonb,                       -- what a widget shows (§9.4)
+  content_through timestamptz          -- `created_at` of the newest entry it covers
 );
 -- function-only tables (RLS on, no client policies)
 create table push_jobs (
@@ -494,7 +496,14 @@ RPCs (`security definer`, `search_path = ''`, check `auth.uid()`):
   Keep names in memory only. Direct table reads stay unchanged
   ([choice B](https://github.com/changelog-app/changelog/issues/517#issuecomment-7906722967)).
 - `put_summary(log_id, fields, hlc_w, hlc_c)`: member; writes only if
-  `(hlc_w, hlc_c)` is greater than stored.
+  `(hlc_w, hlc_c)` is greater than stored, or `fields` has widget content that covers the
+  log's newest entry. Never replaces a row whose content covers as much or more (§9.4).
+- `add_events(log_id, lines, seen, fields, hlc_w, hlc_c)`: member; inserts the lines under the
+  same rules, policies and error codes as a table insert, then calls `put_summary` if nobody
+  else's entry is newer than `seen`. One transaction. Returns whether that worked; if not, the
+  entries are stored and the phone publishes with `put_summary` after catching up.
+- `read_widget(key_hash)`: service role only. The four times and `content` for an active member's
+  own device on a log that hasn't ended.
 - `register_widget_key(device_id, key_hash)`: own device.
 
 Leave, removal and log deletion use table DELETE policies, not RPCs
@@ -522,6 +531,10 @@ Keep the log and events until the owner deletes the log or their account
 - Subscribe `postgres_changes` INSERT on `public.events`, filter
   `log_id=eq.<log>`; RLS applies (doc). An insert is only a doorbell: it starts a catch-up
   and its payload is ignored. Realtime has no replay; catch up on subscribe, foreground and reconnect too.
+- No live connection while the app is open: start a catch-up every 10 s, also after a failed one, so
+  entries still come in. Reconnect after 1 s, doubling to 60 s, from 1 s again once it was connected. A
+  drop starts one catch-up at once, a failed attempt none. A lost live connection alone is no sync
+  failure ([#744](https://github.com/changelog-app/changelog/issues/744)).
 - One reader for join, catch-up and background push. Take the log's newest `(created_at, id)`
   once. Read up to it in pages of 500 in that order, starting after the durable cursor.
   Then one verified atomic merge, then move the cursor. Interrupted: nothing saved, start over.
@@ -529,10 +542,10 @@ Keep the log and events until the owner deletes the log or their account
   sync status, not counted as waiting. Stopped: the whole session uploads. An undone stop
   stays local too; other devices keep the last finished version until the next stop.
   Deleting a reopened session still uploads.
-- When a save uploads: at once while the app is open. A save from the Quick log widget or Siri
-  holds iOS background time (`beginBackgroundTask`, doc) until its upload ends; a later Lock
-  Screen or Live Activity button inherits it by saving through `finishSave`. Leaving the open app
-  right after a save holds no time yet: that entry goes up as if offline. Save and confirmation never wait for the
+- When a save uploads: at once while the app is open. Leaving the app with entries waiting, or in
+  the middle of a save, holds iOS background time (`beginBackgroundTask`, doc) until that upload
+  ends. So does a save from the Quick log widget or Siri; a later Lock Screen or Live Activity
+  button inherits it by saving through `finishSave`. Save and confirmation never wait for the
   network. Offline, out of time or suspended: the entry stays marked as not sent. It goes up when
   the app opens, with the next save outside the app or on the next background push, whose wake
   uploads as well as catches up. Best effort: with a quiet partner and nothing else logged, that
@@ -550,12 +563,18 @@ Keep the log and events until the owner deletes the log or their account
   log has the same line; the rest go up.
 - Scope confirmations, conflicts, cursor and pending summary work by account
   and log. Drop late results when that scope changes. Retry `put_summary`
-  after a successful catch-up in the current pass, even if no upload remains.
+  after a successful catch-up in the current pass, even if no upload remains. If only that fails, the
+  pass still counts: entries are through. Retry silently after 1 s, doubling to 60 s.
   A failed read leaves the summary pending.
 - [Status (Pebble)](design/sharing-addendum.md#what-this-iphone-shares): healthy sync stays silent.
+  “Couldn’t sync” means one thing: the last pass failed, so entries don't go up or don't come in. The
+  next good pass clears it. A kept conflict shows in Settings only. Until the first pass after opening
+  ends, Settings shows the state of the last sync.
   Show pending work and problems in Settings and Caregivers. Today and Timeline use
   the [offline button](design/pebble-spec.md#offline-button); only unsent finished entries get row icons.
-  Never claim the partner has seen something. Problem reports and exported diagnostics keep the full sync state.
+  Never claim the partner has seen something. Exported diagnostics carry one state word: `failed` for a
+  failed pass or a kept conflict, `synced` if only the live connection or the summary fails
+  ([decided on #744](https://github.com/changelog-app/changelog/issues/744)).
 - Check membership before each live sync pass, on foreground, and every five
   minutes while active. Only an authenticated `membership_status` reply of
   `removed` sets Core's `sharingEnded` state. Clear the scoped checkpoint and
@@ -608,13 +627,16 @@ stays for the next; a busy device makes its whole log wait for the next sweep.
 - `events` insert, once per statement → `bg_dirty`. Real entries older than 24 hours mark
   nothing.
 - `summary` insert or update → `widget_dirty`, only if the last feed, last diaper or nursing
-  time changed. A widget reads only those. Pumps, notes and republished times mark nothing.
+  time changed, or the content (§9.4) would make a widget look different: an edited amount or
+  diaper kind, an earlier entry, a deletion or an Undo. Pumps, notes, growth, republished times,
+  marks that only got too old and a new day mark nothing.
 - Flagged: every device with a token of every active member, any account. Skipped: the caller's
   own device named by `x-device-id`. No header (builds through 2489) → nobody skipped, so the
   writer gets a harmless extra wake. Naming another member's device does nothing.
 - The row holds the log, the kind and, until the sweep takes it, a SHA-256 of account and device
   to skip. It goes with its job after 1 day.
-- `put_summary` locks the log before its summary, the order a log deletion uses.
+- `put_summary` takes the log's upload lock (§6), then locks the log before its summary, the order a
+  log deletion uses.
 - Leave, Remove, End, sign-out and erase take away the device or its active membership.
 
 Limits, for every change, session starts and stops included. The minute sweep sends what waits.
@@ -681,6 +703,51 @@ Live Activity payloads (`timestamp` = server now, seconds):
 - Privacy (App Review 4.5.4, doc): payloads carry only times and random IDs. No
   kind, side, amount, name or note. Deleted session: `dismissal-date` = now.
 
+### 9.4 Widget content
+
+Decided on [#731](https://github.com/changelog-app/changelog/issues/731#issuecomment-8078889037):
+the phone that writes the summary also sends what a widget shows, built by Core from the
+entries the server has. The server stores it and gives it out. It never folds entries itself:
+one set of merge rules (§3).
+
+| Field | Meaning |
+|---|---|
+| `since_ms` | Start of the 12 hours `marks` covers |
+| `marks` | Up to 48: `at_ms`, `kind` (nursing, bottle, diaper), nursing `side`; `ml` of a bottle, `diaper` (wet, dirty, mixed) of a diaper |
+| `day_ms`, `feeds`, `bottle_ml`, `wet`, `dirty` | Start of the publisher's day and its totals |
+| `feed` | Last feed: `at_ms`, `kind`, `side`, `ml` |
+| `diaper` | Last diaper: `at_ms`, `kind` |
+| `estimate` | Automatic next feed: `at_ms`, and `from_min`, the smallest fallback setting it holds for |
+
+- Allowlist twice: `push_private.widget_content` rebuilds it before storing, `widget-summary`
+  before replying. Never a note, name, milk type, growth, pump, entry ID or author. Unusable
+  content counts as none and never costs the times. Nothing in `fields` can cost an entry.
+- `ml` and `diaper` on a mark let a widget count the same 12 hours its timeline draws
+  ([#743 choice A](https://github.com/changelog-app/changelog/issues/743#issuecomment-8090149134)).
+  `ml` is 0 for a bottle logged without an amount. Missing means unknown, never zero: builds through
+  2836 send neither. `widget-summary` leaves both out of a mark older than 12 hours when it answers,
+  however old the content. `day_ms` to `dirty` stay for those builds, which drop content without them.
+- Current or nothing: stored with the `created_at` of the newest entry it covers. Arrival order is
+  strict (§6), so that is an exact version. A newer entry in the log: `content` stays out of the
+  reply until a phone with the whole log publishes again.
+- `add_events` stores entries and content in one transaction. The phone names the newest entry it
+  had (`seen`). Anyone else's entry since: only the entries are stored, and the phone publishes with
+  `put_summary` after catching up. A retry after a lost reply counts its own rows as seen.
+- `put_summary` takes `content` with `through`, the ID of the newest entry it covers. If that isn't
+  the log's newest entry, the phone is behind: ignore the call, times included. It publishes again
+  after catching up. A phone with the whole log wins over a later clock. The call waits for a save
+  in flight (same per-log lock), so it can't miss an entry and still replace its row. With accepted
+  content, the last feed and diaper times come from it: they always match.
+- The app sends content with its entries when they fit one request (up to 100 lines, §8), so a save
+  from a widget or Siri publishes both in the same background time. More requests: the pass
+  publishes after reading them back. Built from confirmed entries plus the ones in that request.
+  Running timers stay out. No content from a phone that can't read one of the log's entries, or has
+  another line under its ID: the totals would miss it. An entry the log refused doesn't count, but a
+  conflict recorded by builds through 2782 does: they didn't tell the two apart
+  ([#745](https://github.com/changelog-app/changelog/issues/745)).
+- Builds through 2782 send times only and ignore `content`. Their new entry clears the stored
+  content. Republishing the same log doesn't.
+
 ## 10. Live Activities and widgets (app side)
 
 - `FeedTimerAttributes: ActivityAttributes { sessionID: String; byID: String }`,
@@ -716,22 +783,37 @@ Live Activity payloads (`timestamp` = server now, seconds):
   - Widget push only reloads (doc). On reload the provider calls the
     `widget-summary` function with header `x-widget-key` (random 32 bytes per
     device, stored in the App Group Keychain; `sha256` registered via
-    `register_widget_key`). Returns only `summary` times for that device's log, plus
-    `updated_at_ms`: when the log last got an entry, not when a phone republished its times.
-    Feed details, totals and recent entry kinds stay out of this response. No shared
+    `register_widget_key`). Returns `summary` times for that device's log,
+    `updated_at_ms`: when the log last got an entry, not when a phone republished its times,
+    and `content` (§9.4) while it covers the whole log. No shared
     refresh token (avoids the refresh race in supabase-swift #703).
-  - After catch-up the app writes the local snapshot, then the server times it has seen
-    (`shared.json`, [ADR 0002](decisions/0002-storage.md#widget-snapshot)), once its own
-    summary is published. Nothing newer on
-    the server (whole milliseconds): local snapshot, unchanged. Newer: move only last feed
+  - The app leaves three files ([ADR 0002](decisions/0002-storage.md#widget-snapshot)). With each
+    snapshot, first `phone.json`: what only this phone knows (revision, unit, estimate setting,
+    running timers), then `snapshot.json`. After catch-up, once its own summary is published:
+    `shared.json`, the server times it has seen and `shared`, a revision.
+  - Revision: XOR of all entry IDs in the journal. Entries never change, so it names their set.
+    `shared` is set only if confirmed entries alone would draw the same widget. An unsent entry, a
+    refused one and an undone stop count; a note and a timer running here don't. Set after the first
+    sync of an empty log too.
+  - Same revision in both files: the server has all this phone shows. Then `content` replaces the
+    entries, and this phone adds its unit, its estimate setting and its running timers. Works with an
+    old or missing `snapshot.json`. A save during the request: local snapshot. A feed running here adds one to the totals of the day it began.
+  - Totals belong to the publisher's day. An earlier day's end at midnight. Hidden while that day
+    hasn't begun here or starts at another moment (time zone).
+  - Nothing newer on the server (whole milliseconds): local snapshot, unchanged, if there is one.
+  - Newer, but no content or no matching revision: move only last feed
     and last diaper. Timers running here never change. The day line stays. Totals hide until the
     app catches up: never a wrong total. So do kind and amount, unless the latest entry is this phone's own and
     unsent: an edit can keep the time.
-  - Estimate after such a push: fixed interval moves with the last feed. Automatic stays if the new
+  - Estimate from content, the same as in the app: a fixed interval counts from the latest feed start.
+    Automatic takes `estimate` if this phone's fallback is at least `from_min`. Else nothing learned
+    applies, and the fallback counts from the latest feed start too, also after a top-up
+    ([spec](design/estimate-fallbacks-addendum.md)).
+  - Estimate with times only: fixed interval moves with the last feed. Automatic stays if the new
     feed is in the same 30-minute group, else moves by the difference. Small error accepted;
     exact after catch-up.
   - Request failed or enrollment changed: local snapshot.
-  - With no push, the widget asks again after 150 minutes.
+  - With no push, the widget asks again after 60 minutes.
 
 ## 11. Sign in with Apple and account deletion
 

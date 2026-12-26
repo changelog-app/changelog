@@ -1,0 +1,21 @@
+{
+  "area": "BackupExport",
+  "minutes": 2.9,
+  "tests": [
+    "QuickLogScreenshotTests/testBackupExportLight",
+    "QuickLogScreenshotTests/testBackupExportDark"
+  ],
+  "paths": [
+    "App/BackupMessages.swift",
+    "App/BackupShareSheet.swift",
+    "App/BackupView.swift"
+  ],
+  "light": [
+    "backup-light-export",
+    "backup-light-export-result"
+  ],
+  "dark": [
+    "backup-dark-export",
+    "backup-dark-export-result"
+  ]
+}

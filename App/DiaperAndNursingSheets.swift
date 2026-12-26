@@ -32,7 +32,8 @@ struct DiaperEntrySheet: View {
       LogKindTiles(title: "KIND") {
         ForEach(DiaperKind.allCases, id: \.self) { option in
           LogKindTile(
-            title: option.rawValue.capitalized, glyph: glyph(for: option), selected: kind == option
+            title: option.rawValue.capitalized, glyph: QuickLogGlyph.diaper(option).image,
+            selected: kind == option
           ) { kind = option }
         }
       }
@@ -48,14 +49,6 @@ struct DiaperEntrySheet: View {
           }
         }
       }
-    }
-  }
-
-  private func glyph(for kind: DiaperKind) -> String {
-    switch kind {
-    case .wet: "glyph-wet"
-    case .dirty: "glyph-dirty"
-    case .mixed: "glyph-diaper"
     }
   }
 }
@@ -76,7 +69,7 @@ struct NursingEntrySheet: View {
         ForEach(Side.allCases, id: \.self) { option in
           LogKindTile(
             title: option.rawValue.capitalized,
-            glyph: option == .right ? "glyph-nurseR" : "glyph-nurse",
+            glyph: QuickLogGlyph.nursing(option).image,
             selected: side == option
           ) { side = side == option ? nil : option }
         }
@@ -183,7 +176,7 @@ private struct LogKindTiles<Content: View>: View {
 
 private struct LogKindTile: View {
   let title: String
-  let glyph: String
+  let glyph: Image
   let selected: Bool
   let action: () -> Void
   @Environment(\.pebblePalette) private var palette
@@ -192,7 +185,7 @@ private struct LogKindTile: View {
   var body: some View {
     Button(action: action) {
       VStack(spacing: 12) {
-        Image(glyph).resizable().scaledToFit()
+        glyph.resizable().scaledToFit()
           .frame(width: Size.glyph, height: Size.glyph)
           .foregroundStyle(palette.logButtonGlyph)
           .accessibilityHidden(true)

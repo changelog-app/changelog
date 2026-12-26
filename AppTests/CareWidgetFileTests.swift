@@ -42,6 +42,38 @@ final class SnapshotProbe: Sendable {
   }
 }
 
+extension CareWidgetFileTests {
+  /// Installed widgets read these files on their own, so the switch must hide the real journal there too.
+  @Test func practiceHidesTheRealJournalEvenIfItSavesAgain() throws {
+    let container = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
+    defer { try? FileManager.default.removeItem(at: container) }
+    let events = [
+      CareEvent(date: .now, kind: .nursingStart(side: .left)),
+      CareEvent(date: .now, kind: .diaper(.wet)),
+    ]
+    let real = WidgetSnapshot(summary: Summary(events: events), generatedAt: .now)
+    try CareWidgetFile.select(.real, in: container) {}
+    try CareWidgetFile.write(real, in: container)
+    #expect(try CareWidgetFile.selectedSnapshot(in: container)?.runningFeedStart != nil)
+
+    var reloads = 0
+    try CareWidgetFile.select(.practice, in: container) { reloads += 1 }
+    #expect(reloads == 1)
+    for _ in 0..<2 {
+      let entry = CareWidgetProvider { try CareWidgetFile.selectedSnapshot(in: container) }
+        .entry(isPreview: false)
+      guard case .ready(let shown) = entry.content else {
+        Issue.record("Practice must show its own empty journal")
+        return
+      }
+      #expect(shown.practice == true)
+      #expect(
+        shown.runningFeedStart == nil && shown.lastFeedStart == nil && shown.lastDiaper == nil)
+      try CareWidgetFile.write(real, in: container)
+    }
+  }
+}
+
 struct CareWidgetFileTests {
   private let member = CareWidgetFile.Member(user: UUID(), log: UUID(), join: UUID())
 
@@ -129,7 +161,7 @@ struct CareWidgetFileTests {
     let times = WidgetSnapshot(
       practiceRunningFeedStart: nil, lastFeedStart: .now, lastDiaper: nil, generatedAt: .now,
       practice: false)
-    return CareWidgetFile.Known(member: member, times: times, automaticEstimate: false)
+    return CareWidgetFile.Known(member: member, times: times, shared: UUID())
   }
 
   @Test(.practiceSync) func onlyMembershipModeReadsPushedTimes() throws {
@@ -323,5 +355,38 @@ extension CareWidgetFileTests {
     let url = container.appending(path: "Library/Application Support/WidgetMode/mode.json")
     #expect(try !String(contentsOf: url, encoding: .utf8).contains(member.log.uuidString))
     #expect(try CareWidgetFile.selectedSnapshot(in: container) == own)
+  }
+}
+
+extension CareWidgetFileTests {
+  /// Builds up to 2782 wrote no revision. Their record stands for the times alone.
+  @Test func recordsSurviveAnUpdateAndGoWithAnErase() throws {
+    let container = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
+    defer { try? FileManager.default.removeItem(at: container) }
+    let folder = container.appending(path: "Library/Application Support/WidgetSnapshot")
+    #expect(try CareWidgetFile.writeKnown(knownTimes(member), in: container))
+    let file = folder.appending(path: "shared.json")
+    var fields = try #require(
+      JSONSerialization.jsonObject(with: Data(contentsOf: file)) as? [String: Any])
+    fields["shared"] = nil
+    fields["automaticEstimate"] = false
+    try JSONSerialization.data(withJSONObject: fields).write(to: file)
+    let old = try #require(try CareWidgetFile.known(for: member, in: container))
+    #expect(old.shared == nil && old.times.lastFeedStart != nil)
+
+    let events = [CareEvent(kind: .diaper(.wet))]
+    let phone = PhoneWidgetState(
+      summary: Summary(events: events), revision: events.revision, estimate: .fixed(150),
+      volumeUnit: .fluidOunces)
+    try CareWidgetFile.write(phone, in: container)
+    #expect(try CareWidgetFile.phone(in: container) == phone)
+    // Leaving a log forgets the server, not this phone.
+    try CareWidgetFile.clearShared(in: container)
+    #expect(try CareWidgetFile.phone(in: container) == phone)
+    _ = try CareWidgetFile.selectMember(
+      member, practice: false, in: container, normalLaunch: true)
+    try CareWidgetFile.erase(in: container)
+    #expect(try CareWidgetFile.phone(in: container) == nil)
+    #expect(!FileManager.default.fileExists(atPath: folder.path))
   }
 }

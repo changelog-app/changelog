@@ -18,16 +18,12 @@ extension PracticeLiveSync {
         SnapshotPublisher.reloadNow()
         return true
       },
-      publishKnown: { times, member in
+      publishKnown: { known, member in
         guard !PhoneErase.blocked else { return false }
-        var automatic = false
-        if case .automatic = SnapshotPublisher.preferences(in: .standard).estimate {
-          automatic = true
-        }
         return try CareWidgetFile.writeKnown(
           .init(
-            member: .init(user: member.user, log: member.log, join: member.join), times: times,
-            automaticEstimate: automatic))
+            member: .init(user: member.user, log: member.log, join: member.join),
+            times: known.times, shared: known.shared))
       },
       reconcileTimers: timers,
       makeTransport: { scope, caregiverID in

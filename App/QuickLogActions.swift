@@ -3,7 +3,7 @@ import SwiftUI
 import UIKit
 
 enum QuickLogSheet: Identifiable {
-  case picker, bottle, pastPump
+  case picker, bottle, pastPump, estimateDetails
   case entry(LogPicker.Kind)
   case addAmount(UUID, TimelineEntry)
   case edit(TimelineEntry)
@@ -14,6 +14,7 @@ enum QuickLogSheet: Identifiable {
     case .picker: "picker"
     case .bottle: "bottle"
     case .pastPump: "pastPump"
+    case .estimateDetails: "estimateDetails"
     case .entry(let kind): kind.rawValue
     case .addAmount(let target, _): target.uuidString
     case .edit(let entry): "edit-\(entry.id)"
@@ -28,7 +29,7 @@ extension QuickLogStore {
       !timelinePastPumpPresented, confirmedPumpStop == nil, journal === CareJournal.shared
     else { return false }
     switch sheet {
-    case nil, .bottle: return true
+    case nil, .bottle, .estimateDetails: return true
     default: return false
     }
   }
@@ -88,14 +89,12 @@ struct QuickLogActions: View {
 
   private var diaper: some View {
     let face = SlotFace(title: "Diaper", glyph: "glyph-diaper")
-    let actions: [UIMenuElement] = DiaperKind.allCases.map { kind in
-      UIAction(title: kind.rawValue.capitalized) { _ in
-        Task { _ = await store.save(.diaper(kind)) }
-      }
-    }
     return RadialSlotControl(
       slot: .diaper, store: store, face: face, label: "Log diaper", id: "logDiaper",
-      primary: .menu(UIMenu(children: actions + [earlierMenu { showEntry(.diaper) }])))
+      primary: .menu(
+        QuickLogMenu.diaper(
+          earlier: { showEntry(.diaper) },
+          log: { kind in Task { _ = await store.save(.diaper(kind)) } })))
   }
 
   private var nursing: some View {
@@ -212,12 +211,9 @@ struct SessionSlot: View {
 
   private var nativeMenu: UIMenu {
     if kind == .nursing {
-      var actions: [UIMenuElement] = Side.allCases.map { side in
-        UIAction(title: side.rawValue.capitalized) { _ in save(.nursingStart(side: side)) }
+      return QuickLogMenu.nursing(earlier: showEarlier) { side in
+        save(.nursingStart(side: side))
       }
-      actions.append(UIAction(title: "No side") { _ in save(.nursingStart(side: nil)) })
-      if let showEarlier { actions.append(earlierMenu(action: showEarlier)) }
-      return UIMenu(children: actions)
     }
     return UIMenu(children: [
       UIAction(title: "Start pumping", image: UIImage(systemName: "play.fill")) { _ in
@@ -238,15 +234,4 @@ struct SessionSlot: View {
     let tapTime = RadialSlot.now
     Task { _ = await store.save(kind, at: tapTime) }
   }
-}
-
-@MainActor private func earlierMenu(action: @escaping () -> Void) -> UIMenu {
-  UIMenu(
-    options: .displayInline,
-    children: [
-      UIAction(
-        title: "Earlier…", image: UIImage(systemName: "clock.arrow.circlepath"),
-        identifier: UIAction.Identifier(rawValue: "menuEarlier")
-      ) { _ in action() }
-    ])
 }

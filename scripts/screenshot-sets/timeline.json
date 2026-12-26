@@ -1,20 +1,25 @@
 {
   "area": "Timeline",
+  "minutes": 5.5,
   "tests": [
     "QuickLogScreenshotTests/testTimelineLight",
-    "QuickLogScreenshotTests/testTimelineDark",
-    "QuickLogScreenshotTests/testTimelineNoteCanBeEditedAndRemoved",
-    "QuickLogScreenshotTests/testMeasurementSaveRejectsFiniteInputOutsideBaseUnitRange"
+    "QuickLogScreenshotTests/testTimelineDark"
   ],
   "paths": [
-    "App/DayLine.swift",
     "App/EntryDraft.swift",
     "App/EntryEditor.swift",
     "App/EntryLogTitle.swift",
-    "App/GrowthEntryFields.swift",
-    "App/GrowthScreen.swift",
-    "App/TimelineScreen.swift",
-    "Packages/Core/Sources/Core/DurationText.swift",
-    "Shared/CareDayLine.swift"
+    "App/Growth*.swift",
+    "App/TimelineScreen.swift"
+  ],
+  "light": [
+    "timeline-light-1",
+    "growth-light-1",
+    "growth-light-2"
+  ],
+  "dark": [
+    "timeline-dark-1",
+    "growth-dark-1",
+    "growth-dark-2"
   ]
 }

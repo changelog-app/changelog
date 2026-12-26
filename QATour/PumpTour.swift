@@ -4,7 +4,7 @@ extension ShippedFlowsTests {
   @MainActor
   func pumpStopOunces(_ tour: QATour) {
     let app = tour.app
-    tour.launch(tour.appearance)
+    tour.launch(tour.appearance, hour: "12", extra: ["-qaRadialClock", "YES"])
     tour.step("pump-stop-ounces") {
       try setPumpUnit("Milliliters", in: tour)
       tour.relaunch()
@@ -13,6 +13,10 @@ extension ShippedFlowsTests {
       try tour.press(app.buttons["Start pumping"])
       try tour.press(app.buttons["stopPumping"])
       try tour.require(app.buttons["skipPumpAmount"])
+      let stopNote = tour.labeled("Pump saved, under 1 minute")
+      try tour.require(stopNote)
+      let text = try renderedText(in: stopNote)
+      try tour.check(text.contains("Pump saved, under 1 min"), text)
       let ounces = app.buttons["Fluid ounces"]
       try tour.require(ounces)
       try tour.check(ounces.isSelected, "Pump sheet did not inherit fluid ounces")
@@ -24,8 +28,7 @@ extension ShippedFlowsTests {
       try tour.press(app.buttons["addPumpAmount"])
       try tour.require(tour.banner("Pump amount saved"))
       try tour.press(tour.tab("Timeline"))
-      // Timeline exposes the spoken form of the visual title “Pump, 2 fl oz”.
-      try tour.require(tour.row("Pump, 2 fluid ounces"))
+      try tour.require(tour.row("Pump, 2 fluid ounces, under 1 minute"))
     }
   }
 

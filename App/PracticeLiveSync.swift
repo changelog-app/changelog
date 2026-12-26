@@ -16,7 +16,7 @@ final class PracticeLiveSync {
   private(set) var entries: [CareEvent] = []
   private var session: SyncSession?
   private var membership: CaregiverFlow.LiveMembership?
-  private weak var flow: CaregiverFlow?
+  private(set) weak var flow: CaregiverFlow?
   weak var store: QuickLogStore?
   @ObservationIgnored private var pass: Task<Void, Never>?
   @ObservationIgnored private var drain: Task<Void, Never>?
@@ -25,16 +25,21 @@ final class PracticeLiveSync {
   @ObservationIgnored private var wake: AsyncStream<Void>.Continuation?
   @ObservationIgnored var uploadTime: UploadTime.Request = { _ in {} }
   @ObservationIgnored var erasing: @MainActor () -> Bool = { PhoneErase.blocked }
+  /// Up to a second more, so phones that lost the server together don't return together.
+  @ObservationIgnored var pause: @MainActor (Double) async throws -> Void = {
+    try await Task.sleep(for: .seconds($0 + Double.random(in: 0...1)))
+  }
   @ObservationIgnored var prepareJournal: @MainActor (Journal) async throws -> Void = {
     try await CareJournal.prepareForEdits($0)
   }
   private let makeTransport: (SyncScope, UUID) -> (any PracticeListeningTransport)?
   @ObservationIgnored private var transport: (any PracticeListeningTransport)?
-  private var connectionError: SyncFailure?
   private var subscribed = false
   typealias Publisher = ([CareEvent], CaregiverFlow.LiveMembership, Bool) throws -> Bool
   private let publish: Publisher
-  typealias KnownPublisher = (WidgetSnapshot, CaregiverFlow.LiveMembership) throws -> Bool
+  typealias KnownPublisher = (
+    (times: WidgetSnapshot, shared: UUID?), CaregiverFlow.LiveMembership
+  ) throws -> Bool
   private let publishKnown: KnownPublisher
   typealias TimerProjection = ([CareEvent], CaregiverFlow.LiveMembership, UUID?) -> Void
   private let reconcileTimers: TimerProjection
@@ -122,7 +127,6 @@ final class PracticeLiveSync {
     listener = nil
     delayed = nil
     subscribed = false
-    connectionError = nil
   }
 
   func stop() async {
@@ -163,7 +167,8 @@ final class PracticeLiveSync {
 extension PracticeLiveSync {
   func localSave() {
     guard ready, membership?.practice == false else { return }
-    wake?.yield(())
+    // Off screen nobody listens: the save finished after the app left.
+    if let wake { wake.yield(()) } else { uploadOffScreen() }
   }
 
   @discardableResult
@@ -183,7 +188,7 @@ extension PracticeLiveSync {
   func retry() async {
     guard let session, current(session) else { return }
     delayed?.cancel()
-    if connectionError != nil, let transport {
+    if !subscribed, let transport {
       listener?.cancel()
       listener = Task { await self.listen(transport, session: session) }
     }
@@ -195,6 +200,8 @@ extension PracticeLiveSync {
     for await _ in stream {
       guard current(session), !Task.isCancelled else { return }
       delayed?.cancel()
+      let began = ContinuousClock.now
+      var summaryPending = false
       do {
         let verified = membership?.practice == false ? store?.verifiedLiveIDs : nil
         let result = try await session.synchronize(only: verified)
@@ -202,6 +209,7 @@ extension PracticeLiveSync {
           await finishEndedMembership(session)
           continue
         }
+        summaryPending = result.summaryPending
         await reload(session, passCompleted: true)
         if current(session), !Task.isCancelled, !result.catchUpFailed {
           _ = try? await publishWidget(session)
@@ -219,16 +227,17 @@ extension PracticeLiveSync {
         await Task { if current(session) { await flow?.refresh() } }.value
         continue
       }
-      if diagnostics?.lastErrorCode != nil && connectionError == nil {
-        let seconds = delay + Double.random(in: 0...1)
+      let failed = diagnostics?.lastErrorCode != nil || summaryPending
+      if failed || !subscribed {
+        // Nobody rings without a live connection. Look for the others' entries anyway.
+        let look = max(0, 10 - (ContinuousClock.now - began) / .seconds(1))
+        let seconds = subscribed ? delay : failed ? min(delay, look) : look
         delayed = Task {
-          do { try await Task.sleep(for: .seconds(seconds)) } catch { return }
-          if current(session) { wake?.yield(()) }
+          do { try await pause(seconds) } catch { return }
+          if current(session), !Task.isCancelled { wake?.yield(()) }
         }
-        delay = min(delay * 2, 60)
-      } else {
-        delay = 1
       }
+      delay = failed ? min(delay * 2, 60) : 1
     }
   }
 
@@ -241,15 +250,14 @@ extension PracticeLiveSync {
           onInsert: { scope in try await self.ring(session, scope: scope) })
       } catch {
         guard current(session), !Task.isCancelled else { return }
+        // A drop can mean a real outage: find out at once. A failed attempt says nothing new.
+        if subscribed {
+          delay = 1
+          wake?.yield(())
+        }
         subscribed = false
-        connectionError = SyncFailure.classify(error)
-        wake?.yield(())
-        await reload(session)
-        await Task { if current(session) { await flow?.checkMembership() } }.value
       }
-      do {
-        try await Task.sleep(for: .seconds(delay + Double.random(in: 0...1)))
-      } catch { return }
+      do { try await pause(delay) } catch { return }
       delay = min(delay * 2, 60)
     }
   }
@@ -263,7 +271,7 @@ extension PracticeLiveSync {
     guard membership?.practice == true else {
       // A widget trusts this phone's snapshot up to these times, so the snapshot lands first.
       await store?.publisher.finishPublication()
-      let known = try await session.knownTimes()
+      let known = try await session.knownWidget()
       guard current(session), let known, let membership else { return false }
       if try publishKnown(known, membership) { store?.publisher.reload() }
       return false
@@ -276,7 +284,6 @@ extension PracticeLiveSync {
   private func connected(_ session: SyncSession, scope: SyncScope) throws {
     try checkCallback(session, scope: scope)
     subscribed = true
-    connectionError = nil
     wake?.yield(())
   }
 
@@ -317,23 +324,11 @@ extension PracticeLiveSync {
         }
         reconcileTimers(scoped, membership, start)
       }
-      let awaitingListener = !subscribed && report.status == .synced
-      if report.lastErrorCode == nil && (connectionError != nil || awaitingListener) {
-        sharingHistory.diagnostics = SyncDiagnostics(
-          lastSync: report.lastSync, pendingCount: report.pendingCount,
-          heldCount: report.heldCount,
-          integrityConflictCount: report.integrityConflictCount,
-          lastErrorCode: connectionError?.rawValue,
-          serverMaybePaused: connectionError == .unavailable,
-          clockSkewWarning: report.clockSkewWarning,
-          status: connectionError == nil ? .waiting : .failed)
-      } else {
-        sharingHistory.diagnostics = report
-      }
+      sharingHistory.diagnostics = report
       sharingHistory.known = true
       return events
     } catch {
-      if current(session) { sharingHistory.recordLocalFailure(lastRead) }
+      if current(session), !Task.isCancelled { sharingHistory.recordLocalFailure(lastRead) }
       return nil
     }
   }
