@@ -71,8 +71,7 @@ struct QuickLogFace: View {
       speech: nursing == nil ? "Start nursing" : "Stop nursing", action: action(.nursing),
       start: nursing
     )
-    .invalidatableContent()
-    .privacySensitive()
+    .quickLogTimerKey()
   }
 
   @ViewBuilder private func tile(_ tile: QuickLogWidgetLayout.Tile) -> some View {
@@ -88,8 +87,7 @@ struct QuickLogFace: View {
         speech: pumping == nil ? "Start pumping" : "Stop pumping", action: action(.pump),
         start: pumping
       )
-      .invalidatableContent()
-      .privacySensitive()
+      .quickLogTimerKey()
     }
   }
 
@@ -114,6 +112,18 @@ struct QuickLogFace: View {
     }
     .accessibilityLabel(name)
     .accessibilityHint(action == nil && !opensApp ? "Opens Changelog to enter the amount" : "")
+  }
+}
+
+extension View {
+  fileprivate func quickLogTimerKey() -> some View {
+    #if WIDGET_EXTENSION
+      invalidatableContent().privacySensitive()
+    #else
+      // In-app screenshot buttons never run an intent. WidgetKit's pending-action
+      // modifier exposes an extra button node in their accessibility tree.
+      privacySensitive()
+    #endif
   }
 }
 
