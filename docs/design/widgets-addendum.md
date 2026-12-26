@@ -65,14 +65,13 @@ These rules fix the floating content and uneven gaps in the shipped widgets.
 
 ## 4. The day line
 
-A component, `DayLine`, used by every Care times family, Quick log medium and Timeline. It draws a time axis. Feeds sit above the axis, diapers below, at their start time.
+The day line appears in Care times and Timeline. Feeds sit above the axis, diapers below, at their start time.
 
 ### Window
 
 | Where | Start | End | "Now" position |
 |---|---|---|---|
 | Care times (all) | now − 12 h | now + 2 h | 6/7 of the width |
-| Quick log medium | now − 3 h | now + 30 min | 6/7 |
 | Timeline, a calendar day | 12:00 AM | 12:00 AM next day | Today only |
 | Timeline, the top day at night (§10 night summary) | 8 PM | 8 AM | Yes |
 
@@ -122,7 +121,6 @@ Draw on the face with no tray, lane tint or shaded hours.
 | Small | 132 × 40 | 14 / 13 | 3 | None | Silhouettes (below) |
 | Medium | 318 × 54 (41 lanes + 13 labels) | 18 / 16 | 4 | `caption2` | Chips |
 | Large | available width × 104 | 22 / 20 | 6 | `caption2` | Chips |
-| Quick log medium | 150 × 26 | 11 / 10 | 2 | None | Silhouettes |
 | Timeline, default | tray width − 32 × 78 | 20 / 18 | 6 | `caption2` | Chips |
 | Timeline, AX sizes | 2 rows (AM, PM), each (tray − 28 − 50) × 92 | 28 / 26 | 6 | `caption`, capped at 20 | Chips |
 
@@ -191,23 +189,20 @@ Draw on the face with no tray, lane tint or shaded hours.
 
 ## 6. Quick log (#360)
 
-<img src="mockups/widgets/widgets-B2-quicklog-small-running-light.png" width="200"> <img src="mockups/widgets/widgets-B2-quicklog-medium-running-dark.png" width="200">
+<img src="mockups/widgets/widgets-B2-quicklog-small-running-light.png" width="200">
 
 | Family | Layout |
 |---|---|
 | Small | Up to four flat tiles in two columns with 8 pt gaps and 18 pt corners. The glyph (24) sits above the label (`widgetCaption`). |
-| Medium | 26 pt day line and status above 40 pt capsules with 8 pt gaps and 20 pt corners. One row for one or two choices; 2+1, 2+2, or 3+2 for three to five. |
+| Medium | Flat tiles fill the content area with 8 pt gaps and 20 pt corners. The idle glyph (20) sits above the title. One row for one or two choices; 2+1, 2+2, or 3+2 for three to five. |
 
 Edit Widget sets slot order and visibility per widget. Empty slots follow Today settings;
 Off removes a slot. See [Quick log widget §A](quick-log-widget-addendum.md#a-which-buttons).
 
 - **Stop:** a running session's button becomes `stopFill` with the session glyph and label in `stopLabel`. Never `stop.fill` (pump addendum §12).
   - Small: the glyph (20) above "Stop" and "12min".
-  - Medium: "Stop nursing" / "Stop pumping".
-- **Medium status:**
-  - Idle: "Last feed **2h 5min ago**".
-  - Running: the side glyph (`runBar`) and "**12min**" (`timer`).
-  - Both running: the nursing part, then the pump glyph and "**6min**".
+  - Medium: the glyph (20) beside “Stop”, with “12min” below in the same caption style.
+- **Mode label only:** Demo, Practice and Unavailable appear above the keys. No day line or last-feed row.
 - **Wet and Dirty glyphs:** the diaper glyph with a badge at 0.5 × the glyph, filled with the surface behind it. Wet uses `drop.fill`; Dirty uses `circle.fill`.
 
 **Actions:** `Button(intent:)`.
@@ -221,8 +216,8 @@ Off removes a slot. See [Quick log widget §A](quick-log-widget-addendum.md#a-wh
 
 - **After a tap:** the app verifies the save through the same path Siri uses, then reloads widgets.
 - **Bottle units:** a Settings unit change republishes the current snapshot and reloads widgets without a journal read or save.
-- **While saving:** mark the status and session buttons `.invalidatableContent()`.
-- **No banner** in the widget. A mistaken tap shows in the status within seconds and is fixed in Timeline.
+- **While saving:** mark session buttons `.invalidatableContent()`.
+- **No banner** in the widget. Fix a mistaken tap in Timeline.
 
 ## 7. The day line in the app: Timeline
 
@@ -304,7 +299,7 @@ SF Pro Rounded; `.monospacedDigit()` on numbers.
 | `widgetHeroUnit` | 0.5 × hero | Bold | Same font and baseline | "h", "m" |
 | `widgetValue` | 17/20 | Semibold | `.headline` | "Not logged", "No entries yet.", Quick log medium labels at 15 |
 | `widgetDetail` | 13/16 | Medium | `.footnote.weight(.medium)` | "ago", "Bottle, 120 mL", foot line |
-| `widgetCaption` | 12/15 | Semibold | `.caption.weight(.semibold)` | Large chart title, Quick log small labels |
+| `widgetCaption` | 12/15 | Semibold | `.caption.weight(.semibold)` | Large chart title, Quick log small and medium Stop labels |
 | `widgetMicro` | 11/13 | Medium | `.caption2.weight(.medium)` | Day line labels, counter units. The medium mockup uses 10; use the text style |
 | `widgetCounter` | 19/21 | Bold | `@ScaledMetric(relativeTo: .title3) var counter = 19` | Counter numbers |
 
@@ -390,7 +385,7 @@ Targets as §15: 7:1 for primary text and timers, 4.5:1 for other text, 3:1 for 
   - Estimate: "Next feed estimate: around 3:36 PM."
   - Large: "Last 12 hours: 6 feeds, 300 milliliters by bottle, 5 wet, 3 dirty."
 - **Never read the hero string.** Spell durations. Don't announce every minute.
-- **Quick log:** "Start nursing"; "Stop nursing, 12 minutes"; "Log bottle", hint "Opens Changelog to enter the amount"; "Log wet diaper"; "Log dirty diaper"; "Start pumping"; "Stop pumping, 6 minutes".
+- **Quick log:** read each button in slot order, not the last feed. "Start nursing"; "Stop nursing, 12 minutes"; "Log bottle", hint "Opens Changelog to enter the amount"; "Log wet diaper"; "Log dirty diaper"; "Start pumping"; "Stop pumping, 6 minutes". Hidden details use idle timer names with no time.
 
 ### Other
 
@@ -408,7 +403,7 @@ Add them with the implementation: `tests/test_pebble_tokens.py` requires the `co
     "dayLineEstimate": { "light": "#887358", "dark": "#897860" }
   },
   "dayLine": {
-    "window": { "widgetPastMinutes": 720, "widgetFutureMinutes": 120, "quickLogPastMinutes": 180, "quickLogFutureMinutes": 30,
+    "window": { "widgetPastMinutes": 720, "widgetFutureMinutes": 120,
                 "timeline": "calendarDay", "timelineNight": ["20:00", "08:00"] },
     "axis": { "pastWidth": 2, "futureWidth": 1.2, "futureDash": [2, 3], "tickHeight": 5, "tickWidth": 1.1,
               "tickOpacityPast": 0.4, "tickOpacityFuture": 0.2 },
@@ -419,7 +414,6 @@ Add them with the implementation: `tests/test_pebble_tokens.py` requires the `co
       "small":    { "width": 132, "height": 40,  "feedChip": 14, "diaperChip": 13, "lift": 3, "marks": "silhouette" },
       "medium":   { "width": 318, "height": 54,  "feedChip": 18, "diaperChip": 16, "lift": 4, "labelHeight": 13 },
       "large":    { "width": 294, "height": 104, "feedChip": 22, "diaperChip": 20, "lift": 6, "labelHeight": 13 },
-      "quickLog": { "width": 150, "height": 26,  "feedChip": 11, "diaperChip": 10, "lift": 2, "marks": "silhouette" },
       "timeline": { "height": 78, "feedChip": 20, "diaperChip": 18, "lift": 6, "hitSlop": 22 },
       "timelineAX": { "rowHeight": 92, "feedChip": 28, "diaperChip": 26, "rowLabelWidth": 44, "labelMax": 20 }
     }
@@ -429,7 +423,7 @@ Add them with the implementation: `tests/test_pebble_tokens.py` requires the `co
     "headChip": { "small": 18, "medium": 32, "large": 40 },
     "hero": { "small": 17, "medium": 24, "large": 26, "unitScale": 0.5 },
     "counter": { "chip": 26, "gap": 7, "columnGap": 4, "number": 19, "stripPadding": 8 },
-    "quickLog": { "smallTile": 62, "smallRadius": 18, "smallGlyph": 24, "mediumHeight": 40, "mediumRadius": 20, "mediumGlyph": 20, "statusHeight": 26 },
+    "quickLog": { "smallTile": 62, "smallRadius": 18, "smallGlyph": 24, "mediumRadius": 20, "mediumGlyph": 20 },
     "dynamicTypeCap": "xxLarge"
   },
   "timelineDayHeader": { "padding": [14, 16, 10, 16], "titleToSummary": 2, "summaryToLine": 10, "selectedRing": 2, "highlightSeconds": 1.5 }
@@ -570,7 +564,7 @@ All in `mockups/widgets/`.
 | `widgets-B2-medium-idle-light.png`, `widgets-B2-medium-running-light.png` | Care times, medium |
 | `widgets-B2-large-idle-light.png`, `widgets-B2-large-idle-dark.png` | Care times, large |
 | `widgets-B2-medium-dense-light.png`, `widgets-B2-large-dense-dark.png` | Dense day (18 feeds and 11 diapers in 24 h); clusters |
-| `widgets-B2-quicklog-small-running-light.png`, `widgets-B2-quicklog-medium-running-dark.png` | Quick log, nursing running |
+| `widgets-B2-quicklog-small-running-light.png`, `widgets-B2-quicklog-medium-running-dark.png` | Quick log, nursing running; medium's header is historical |
 | `timeline-dayline-{light,dark}.png` | Timeline day header with the line, nursing running, 2:41 PM |
 | `timeline-dayline-night.png` | Night palette, 3:12 AM, "Tonight" 8 PM–8 AM window |
 | `timeline-dayline-tapped-light.png` | After tapping the 12:36 PM bottle |

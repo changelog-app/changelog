@@ -10,6 +10,10 @@
     var uploads: [UUID] { requests.flatMap(\.self) }
     var rows: [SyncRow] = []
     var offline = false
+    var pageSize = 500
+    /// The connection breaks after this many pages of one read.
+    var pagesPerRead = Int.max
+    var reads: [(after: SyncCursor?, pages: Int)] = []
     var summaryFails = false
     var status = MembershipStatus.owner
     /// Someone else in the log now. New lines under this ID are refused.
@@ -56,6 +60,9 @@
     func forgetRequests() { (requests, summaries) = ([], []) }
     func failSummary(_ value: Bool) { summaryFails = value }
     func disconnect(_ value: Bool) { offline = value }
+    func page(by size: Int, breakingAfter pages: Int = .max) {
+      (pageSize, pagesPerRead) = (size, pages)
+    }
     func admit(_ value: UUID) { member = value }
     func afterUpload(_ action: @escaping @Sendable () async throws -> Void) { onUpload = action }
 
@@ -111,8 +118,14 @@
 
     func read(scope: SyncScope, after: SyncCursor?) throws -> SyncPage {
       guard !offline else { throw SyncFailure.offline }
-      return SyncPage(
-        scope: scope, rows: rows.filter { row in after.map { $0 < row.cursor } ?? true })
+      let new = rows.filter { row in after.map { $0 < row.cursor } ?? true }
+      // Page by page like the real transport, which returns all of them or fails.
+      reads.append((after, 0))
+      for _ in stride(from: 0, to: new.count, by: pageSize) {
+        guard reads[reads.count - 1].pages < pagesPerRead else { throw SyncFailure.offline }
+        reads[reads.count - 1].pages += 1
+      }
+      return SyncPage(scope: scope, rows: new)
     }
   }
 #endif

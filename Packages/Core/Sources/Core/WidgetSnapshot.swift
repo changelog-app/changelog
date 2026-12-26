@@ -191,8 +191,8 @@ public struct WidgetSnapshot: Codable, Equatable, Sendable {
     return Details(recent: rows, marks: marks.reversed(), lastFeed: latest)
   }
 
-  public func visibleMarks(now: Date, quickLog: Bool = false) -> [Mark] {
-    let window = DayLineWindow(now: now, quickLog: quickLog).start...now
+  public func visibleMarks(now: Date) -> [Mark] {
+    let window = DayLineWindow(now: now).start...now
     if let marks { return marks.filter { window.contains($0.date) } }
     return (recent ?? []).reversed().compactMap { row in
       guard window.contains(row.date),
@@ -202,9 +202,9 @@ public struct WidgetSnapshot: Codable, Equatable, Sendable {
     }
   }
 
-  public func visibleEstimate(now: Date, quickLog: Bool = false) -> Date? {
+  public func visibleEstimate(now: Date) -> Date? {
     guard let nextFeedAround else { return nil }
-    let window = DayLineWindow(now: now, quickLog: quickLog)
+    let window = DayLineWindow(now: now)
     return window.showsEstimate(nextFeedAround, running: runningFeedStart) ? nextFeedAround : nil
   }
 }

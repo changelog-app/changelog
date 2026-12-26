@@ -151,6 +151,17 @@ Deno.test("a mark says what it adds for 12 hours, then only that it was", async 
   }]);
 });
 
+Deno.test("only true means complete; anything else is left out", async () => {
+  const whole = (extra: object) =>
+    JSON.stringify({ ...times(100), content: { ...content, ...extra } });
+  assert(
+    await reply({ ...content, complete: true }) === whole({ complete: true }),
+  );
+  for (const said of [false, "true", 1, null, {}]) {
+    assert(await reply({ ...content, complete: said }) === whole({}));
+  }
+});
+
 Deno.test("missing or damaged content leaves exactly the four times", async () => {
   const mark = content.marks[0];
   for (

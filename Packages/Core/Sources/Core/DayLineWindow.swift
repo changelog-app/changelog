@@ -4,9 +4,9 @@ public struct DayLineWindow: Sendable {
   public let start: Date
   public let end: Date
 
-  public init(now: Date, quickLog: Bool = false) {
-    start = now - (quickLog ? 3 : 12) * 3600
-    end = now + (quickLog ? 30 : 120) * 60
+  public init(now: Date) {
+    start = now - 12 * 3600
+    end = now + 2 * 3600
   }
 
   public func fraction(for date: Date) -> Double {
