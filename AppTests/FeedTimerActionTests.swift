@@ -117,6 +117,24 @@ struct FeedTimerActionTests {
     #expect(system.visibility.update { $0.skipped }.isEmpty)
   }
 
+  @Test func offKeepsPracticeSessionsOutOfTheHiddenList() async throws {
+    defer { try? FileManager.default.removeItem(at: directory) }
+    try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+    let cards = TimerCards()
+    let system = cards.system(in: directory)
+    let real = CareEvent(kind: .nursingStart(side: .left))
+    let practice = CareEvent(kind: .nursingStart(side: .right))
+    cards.setEnabled(false)
+    await FeedTimers.$system.withValue(system) {
+      FeedTimers.reconcile([real])
+      FeedTimers.reconcile([practice], practiceAuthor: UUID())
+      await FeedTimers.drain()
+    }
+    let hidden = system.visibility.update { $0.skipped }
+    #expect(hidden == [real.id])
+    #expect(cards.sessions.isEmpty)
+  }
+
   @Test func systemDenialPreventsRequestsWithoutOptingOut() async throws {
     defer { try? FileManager.default.removeItem(at: directory) }
     let cards = TimerCards()

@@ -12,6 +12,13 @@ struct TimerReading {
   var right: CGFloat = 0
   var stroke: CGFloat = 0
 
+  /// What a miss reports: the text, and for a time what `styled` measured.
+  var measured: String {
+    guard stroke > 0 else { return text }
+    let style = FloatingPointFormatStyle<Double>.number.precision(.fractionLength(2))
+    return "\(text) (stroke \(Double(stroke).formatted(style)), right \(Double(right).formatted(style)))"
+  }
+
   static let islandRegion = CGRect(x: 0, y: 0.67, width: 1, height: 0.29)
 
   /// Vision boxes are normalized to the region of interest, bottom-left origin (run 51417535923: the Switch
@@ -217,6 +224,7 @@ struct TimerReading {
     ) async throws -> ArraySlice<TimerReading> {
       let began = ContinuousClock.now
       var frames: [(shot: XCUIScreenshot, label: String)] = []
+      var seen = ""
       for press in 0..<3 {
         for attempt in 0..<4 {
           let shot = XCUIScreen.main.screenshot()
@@ -225,6 +233,7 @@ struct TimerReading {
           let lines = try TimerReading.read(XCTUnwrap(shot.image.cgImage), island: true)
           let card = TimerReading.card(kind, in: lines)
           let nursing = kind == "Nursing"
+          seen = lines.map(\.measured).joined(separator: " | ")
           if TimerReading.valid(card, nursing: nursing), TimerReading.styled(card, nursing: nursing) {
             try shot.pngRepresentation.write(to: output.appending(path: "\(name).png"))
             return card
@@ -238,7 +247,7 @@ struct TimerReading {
       for (shot, label) in frames {
         try shot.pngRepresentation.write(to: output.appending(path: "\(name)-\(label).png"))
       }
-      XCTFail("Expanded Island missing \(kind), actions, or a bold time in its place: \(name)")
+      XCTFail("Expanded Island missing \(kind), actions, or a bold time in its place: \(name). Read: \(seen)")
       return []
     }
 
@@ -249,13 +258,13 @@ struct TimerReading {
       let point = try XCTUnwrap(card.first { $0.text.contains("Switch") }).center
       let tapped = ContinuousClock.now
       board.coordinate(withNormalizedOffset: CGVector(dx: point.x, dy: point.y)).tap()
-      // Collect frames before running Vision. Confirmation lasts two seconds; from suspension it can start late
-      // (run 51459904815: the tap woke the app, its intent ran 2.8 s).
+      // Collect frames before running Vision: at least 15 s, usually 25. The label lasts six seconds here and can
+      // start late (run 51969516587: a slow runner woke the app 10.7 s after the tap).
       var frames: [(shot: XCUIScreenshot, elapsed: Int)] = []
       for _ in 0..<30 {
         let shot = XCUIScreen.main.screenshot()
         frames.append((shot, Int((ContinuousClock.now - tapped) / .milliseconds(1))))
-        try await Task.sleep(for: .milliseconds(200))
+        try await Task.sleep(for: .milliseconds(500))
       }
       for (shot, elapsed) in frames {
         let lines = try TimerReading.read(XCTUnwrap(shot.image.cgImage), island: true)

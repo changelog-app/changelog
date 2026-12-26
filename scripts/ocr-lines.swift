@@ -22,7 +22,7 @@ enum LockProof {
     let nursing = TimerReading.card("Nursing", in: lines)
     let pump = TimerReading.card("Pumping", in: lines)
     // A miss names what Vision read; the capture script shows it with the miss frame.
-    let miss = Data(("Read: " + lines.map(\.text).joined(separator: " | ") + "\n").utf8)
+    let miss = Data(("Read: " + lines.map(\.measured).joined(separator: " | ") + "\n").utf8)
     guard TimerReading.valid(nursing, nursing: true), TimerReading.styled(nursing, nursing: true) else {
       FileHandle.standardError.write(miss)
       exit(1)
