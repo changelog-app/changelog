@@ -27,6 +27,16 @@ extension QATour {
         try check(last.frame.maxY <= banner.frame.minY, "Feedback covers the last row")
         try check(banner.isHittable && reason.isHittable, "Undo failure feedback is offscreen")
         try check(undo.isHittable, "Undo is no longer visible")
+        try check(!removal.firstMatch.exists, "Failed Undo still shows its removal confirmation")
+        if mode != "ax5" {
+          preserveEvidence(audit: false)
+          try press(app.buttons["stopNursing"])
+          try require(self.banner("Feed saved"))
+          let undoStop = app.buttons["undoStop"]
+          try require(undoStop)
+          try check(undoStop.isEnabled && undoStop.isHittable, "Feed Stop Undo is not actionable")
+          try check(undo.isHittable && reason.isHittable, "Save hid the failed removal Undo")
+        }
       }
     }
     launchUndoFixture(appearance, hold: false)
