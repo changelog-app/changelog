@@ -126,44 +126,72 @@ extension QuickLogScreenshotTests {
     app.buttons["settingsDone"].tap()
     try captureEstimateSettings(in: app, named: "settings-estimate-off-tap")
     app.terminate()
-    try captureEraseWarning()
+    try captureEraseWarning(interrupted: false)
+    try captureEraseWarning(interrupted: true)
+  }
+  @MainActor
+  private func captureEraseWarning(interrupted: Bool) throws {
+    let failure = "--fake-account-cleanup-failure"
+    let scenario =
+      interrupted
+      ? ["--fake-account-signed-out", "--fake-account-erase-interrupted", failure]
+      : ["--fake-account-signed-in", "--fake-account-erase-unconfirmed"]
+    let app = try launchOnFreshSimulator(
+      arguments: [
+        "-qaJournal", UUID().uuidString, "-AppleLanguages", "(en)", "-AppleLocale", "en_US",
+      ] + scenario)
+    defer { app.terminate() }
+    if interrupted {
+      choose(app.buttons["Wet"], from: app.buttons["logDiaper"])
+      assertSavedRow("lastDiaper", prefix: "Diaper, wet", in: app)
+    }
+    tapWhenEnabled(openEraseSection(in: app))
+    confirmErase(in: app)
+    let warning = element("erase-phone-result", in: app)
+    XCTAssertTrue(warning.waitForExistence(timeout: Self.busyTimeout))
+    if interrupted {
+      app.terminate()
+      app.launchArguments.removeAll { $0 == failure }
+      app.launch()
+      _ = openEraseSection(in: app)
+      XCTAssertTrue(warning.waitForExistence(timeout: Self.busyTimeout))
+    }
+    let expected =
+      interrupted
+      ? "Couldn't finish erasing this iPhone. Try again."
+      : """
+      Erased from this iPhone. Couldn't confirm this iPhone was removed from the shared log. \
+      The log's owner can remove you in Settings > Caregivers. That stops sync on all your iPhones. \
+      If you own the log, end sharing from another iPhone signed in as you. That stops sync for everyone.
+      """
+    XCTAssertEqual(warning.label, expected)
+    let scroll = app.scrollViews["settingsScroll"]
+    for _ in 0..<6 where warning.frame.minY > scroll.frame.midY {
+      drag(scroll, from: 0.65, to: 0.4)
+    }
+    XCTAssertTrue(warning.isHittable)
+    let state = interrupted ? "erase-interrupted" : "erase"
+    try shoot(app, scroll: scroll, named: "settings-\(state)-light")
   }
 
   @MainActor
-  private func captureEraseWarning() throws {
-    let app = try launchOnFreshSimulator(
-      arguments: [
-        "-qaJournal", UUID().uuidString, "--fake-account-signed-in",
-        "--fake-account-erase-unconfirmed", "-AppleLanguages", "(en)", "-AppleLocale", "en_US",
-      ])
-    defer { app.terminate() }
+  private func openEraseSection(in app: XCUIApplication) -> XCUIElement {
     tapWhenEnabled(app.buttons["settings"])
     let scroll = app.scrollViews["settingsScroll"]
     let erase = app.buttons["erase-phone"]
     XCTAssertTrue(scroll.waitForExistence(timeout: Self.busyTimeout))
     for _ in 0..<14 where !erase.isHittable { drag(scroll, from: 0.8, to: 0.3) }
-    tapWhenEnabled(erase)
+    return erase
+  }
+
+  @MainActor
+  private func confirmErase(in app: XCUIApplication) {
     // iOS exposes the confirmation as nested buttons with the same identifier.
     let buttons = app.sheets["Erase this iPhone?"].buttons
     let confirm = buttons.matching(identifier: "confirm-erase-phone").firstMatch
     tapWhenEnabled(
       confirm.waitForExistence(timeout: 1)
         ? confirm : buttons.matching(identifier: "Erase this iPhone").firstMatch)
-    let warning = element("erase-phone-result", in: app)
-    XCTAssertTrue(warning.waitForExistence(timeout: Self.busyTimeout))
-    XCTAssertEqual(
-      warning.label,
-      """
-      Erased from this iPhone. Couldn't confirm this iPhone was removed from the shared log. \
-      The log's owner can remove you in Settings > Caregivers. That stops sync on all your iPhones. \
-      If you own the log, end sharing from another iPhone signed in as you. That stops sync for everyone.
-      """)
-    for _ in 0..<6 where warning.frame.minY > scroll.frame.midY {
-      drag(scroll, from: 0.65, to: 0.4)
-    }
-    XCTAssertTrue(warning.isHittable)
-    try shoot(
-      app, scroll: scroll, named: "settings-erase-light")
   }
 
   @MainActor

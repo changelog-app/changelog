@@ -29,10 +29,9 @@ enum AccountServices {
     let phone = PhoneErase(
       devices: devices, fenceSession: { SyncClient.current.fence() },
       logout: {
-        if let client = SyncClient.shared { try await logout(client) }
+        if let auth = SyncClient.current.eraseAuth { try await logout(auth) }
       }, clear: PhoneCredentials.erase)
-    guard let client = SyncClient.shared,
-      case .configured(let url, let key) = SyncConfig.current
+    guard case .configured(let url, let key) = SyncConfig.current
     else {
       return UnconfiguredAccountService(
         storeURLs: storeURLs, stopSync: stopSync, drainWrites: drainWrites, cleanup: cleanup,
@@ -52,12 +51,14 @@ enum AccountServices {
       },
       logout: {
         guard let client = SyncClient.shared else { throw AccountRequestError.unavailable }
-        try await logout(client)
+        try await logout(client.auth)
       }, cleanup: cleanup, storeURLs: storeURLs, stopSync: stopSync, drainWrites: drainWrites,
       phone: phone,
       verifyCredentials: PhoneCredentials.verifyAbsent)
     SyncClient.current.account = service
-    service.observeSession(changes: client.auth.authStateChanges)
+    if !PhoneErase.blocked, let client = SyncClient.shared {
+      service.observeSession(changes: client.auth.authStateChanges)
+    }
     return service
   }
 
@@ -68,14 +69,14 @@ enum AccountServices {
     }
   }
 
-  private static func logout(_ client: SupabaseClient) async throws {
+  private static func logout(_ auth: AuthClient) async throws {
     do {
-      try await client.auth.signOut(scope: .local)
+      try await auth.signOut(scope: .local)
     } catch {
       // The SDK removes the Keychain session before contacting the logout endpoint.
-      guard client.auth.currentSession == nil else { throw error }
+      guard auth.currentSession == nil else { throw error }
     }
-    guard client.auth.currentSession == nil else { throw AccountRequestError.unavailable }
+    guard auth.currentSession == nil else { throw AccountRequestError.unavailable }
   }
 
   private static func deletion(url: URL, key: String) -> AccountDeletion {
@@ -88,7 +89,7 @@ enum AccountServices {
     return AccountDeletion(
       project: digest(url.absoluteString), store: store,
       session: {
-        guard let session = SyncClient.shared?.auth.currentSession else { return nil }
+        guard let session = SyncClient.current.eraseAuth?.currentSession else { return nil }
         return DeletionSession(
           id: session.user.id, appleSubjects: subjects(of: session.user),
           canInvoke: session.expiresAt > Date.now.timeIntervalSince1970
@@ -99,16 +100,16 @@ enum AccountServices {
         return (digest(apple.subject), apple.code)
       },
       verifyLink: { id, subject in
-        guard let client = SyncClient.shared else { throw AccountRequestError.unavailable }
-        let jwt = try await token(client: client, id: id)
-        let user = try await client.auth.user(jwt: jwt)
+        guard let auth = SyncClient.current.eraseAuth else { throw AccountRequestError.unavailable }
+        let jwt = try await token(auth: auth, id: id)
+        let user = try await auth.user(jwt: jwt)
         guard user.id == id, subjects(of: user).contains(subject) else {
           throw AccountRequestError.incompleteAuthorization
         }
       },
       submit: { id, code in
-        guard let client = SyncClient.shared else { throw AccountRequestError.unavailable }
-        let jwt = try await token(client: client, id: id)
+        guard let auth = SyncClient.current.eraseAuth else { throw AccountRequestError.unavailable }
+        let jwt = try await token(auth: auth, id: id)
         do {
           try await functions.invoke(
             "delete-account",
@@ -131,13 +132,13 @@ enum AccountServices {
       })
   }
 
-  private static func token(client: SupabaseClient, id: UUID) async throws -> String {
-    guard let stored = client.auth.currentSession, stored.user.id == id else {
+  private static func token(auth: AuthClient, id: UUID) async throws -> String {
+    guard let stored = auth.currentSession, stored.user.id == id else {
       throw AccountRequestError.unavailable
     }
     let session =
-      stored.expiresAt > Date.now.timeIntervalSince1970 ? stored : try await client.auth.session
-    guard session.user.id == id, client.auth.currentUser?.id == id else {
+      stored.expiresAt > Date.now.timeIntervalSince1970 ? stored : try await auth.session
+    guard session.user.id == id, auth.currentUser?.id == id else {
       throw AccountRequestError.unavailable
     }
     return session.accessToken
@@ -198,9 +199,20 @@ enum AccountServices {
           }
           try await cleanup(erase)
         }, store: store, cancelAuthorization: cancels, storeURLs: storeURLs, stopSync: stopSync,
-        drainWrites: drainWrites,
+        drainWrites: drainWrites, phone: interruptedEraseFixture(),
         simulatedRemoval: arguments.contains("--fake-account-erase-unconfirmed")
           ? .unconfirmed : .notRegistered)
+    }
+
+    private static func interruptedEraseFixture() -> PhoneErase? {
+      guard let directory = PhoneErase.fixtureDirectory else { return nil }
+      return PhoneErase(
+        flag: directory.appending(path: "erase-flag"),
+        devices: PushDevices(
+          load: { nil }, save: { _ in },
+          connect: { _ in throw AccountRequestError.unavailable }
+        ),
+        fenceSession: {}, logout: {}, clear: {})
     }
 
     private static func unavailableRecovery(

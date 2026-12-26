@@ -1,5 +1,4 @@
 import Core
-import CryptoKit
 import Supabase
 import UIKit
 
@@ -165,11 +164,14 @@ final class PracticePushRuntime {
   }
 
   func fetch() async -> PracticeLiveSync.FetchResult {
-    guard allowsPush, let flow else { return .noData }
-    if account.state == .signedOut {
-      await FeedTimers.endUnmatched(in: store.journal)
-      return .noData
+    guard store.sharingSourceJournal === CareJournal.shared else { return .noData }
+    return await PushWake.fetch(state: account.state, journal: store.journal) {
+      await fetchShared()
     }
+  }
+
+  private func fetchShared() async -> PracticeLiveSync.FetchResult {
+    guard allowsPush, let flow else { return .noData }
     guard let user = flow.currentUser, flow.disconnectingUser != user else {
       await reconcile(requestToken: false)
       return .noData
@@ -182,6 +184,11 @@ final class PracticePushRuntime {
     guard let result else { return .noData }
     await reconcile(requestToken: false)
     return result
+  }
+
+  func restoreTimerObservers() async {
+    guard store.sharingSourceJournal === CareJournal.shared else { return }
+    await PushWake.restoreTimerObservers(state: account.state, journal: store.journal)
   }
 
   private func clearSnapshot() throws {
@@ -236,55 +243,15 @@ extension PushDevices {
           device: access.device,
           member: Member(user: access.user, log: access.log, join: access.join))
       }, save: file.write, stagedToken: WidgetCredentials.staged, clearKey: WidgetCredentials.clear,
-      quarantine: .init(read: pending.read, write: pending.write),
-      blocked: { PhoneErase.blocked },
-      connect: connect)
+      quarantine: .init(read: pending.read, write: pending.write), connect: connect)
   }
 
   private static func connect(user: UUID) async throws -> Connection {
-    guard let client = SyncClient.shared, client.auth.currentUser?.id == user,
+    guard let auth = SyncClient.current.eraseAuth,
       case .configured(let url, let key) = SyncConfig.current
     else { throw AccountRequestError.unavailable }
-    let session = try await client.auth.session
-    guard session.user.id == user, client.auth.currentUser?.id == user else {
-      throw AccountRequestError.unavailable
-    }
-    let database = PostgrestClient(
-      url: url.appending(path: "rest/v1"), headers: ["apikey": key],
-      logger: nil, fetch: { try await network.data(for: $0) }, retryEnabled: false
-    ).setAuth(session.accessToken)
-    return Connection(
-      register: { binding, token in
-        try await database.rpc(
-          "register_push_device",
-          params: [
-            "p_device": binding.device.uuidString, "p_log": binding.member.log.uuidString,
-            "p_token": token, "p_caregiver": binding.member.join.uuidString,
-          ] as [String: String?]
-        ).execute()
-      },
-      remove: { target in
-        try await database.from("devices").delete().eq("id", value: target.device)
-          .eq("user_id", value: user).execute()
-      },
-      registerWidgetKey: { binding in
-        let member = binding.member
-        let access = try WidgetCredentials.provision(
-          device: binding.device, user: member.user, log: member.log, join: member.join,
-          endpoint: url.appending(path: "functions/v1/widget-summary"), practice: member.practice)
-        let digest = hex(Data(SHA256.hash(data: access.key)))
-        try await database.rpc(
-          "register_widget_key",
-          params: ["device_id": binding.device.uuidString, "key_hash": "\\x" + digest]
-        ).execute()
-      },
-      uploadWidgetToken: { binding, token in
-        try await database.from("devices").update(["widget_token": token])
-          .eq("id", value: binding.device).eq("user_id", value: user)
-          .eq("log_id", value: binding.member.log).select("id").single().execute()
-      })
+    return try await connect(user: user, auth: auth, url: url, key: key, network: network)
   }
-
   private static let network: URLSession = {
     let configuration = URLSessionConfiguration.ephemeral
     configuration.urlCache = nil

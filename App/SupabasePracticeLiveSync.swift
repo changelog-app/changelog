@@ -9,21 +9,10 @@ extension PracticeLiveSync {
   ) {
     self.init(
       publish: { events, member, pending in
-        guard !PhoneErase.blocked, member.practice else { return false }
-        let scope = CareWidgetFile.Member(user: member.user, log: member.log, join: member.join)
-        let changed = try CareWidgetFile.writePractice(
-          events, for: scope, hasPendingUploads: pending)
-        let selected = try CareWidgetFile.selectMember(scope)
-        guard changed || selected else { return false }
-        SnapshotPublisher.reloadNow()
-        return true
+        try PracticeWidgetPublication.publish(events, member: member, pending: pending)
       },
       publishKnown: { known, member in
-        guard !PhoneErase.blocked else { return false }
-        return try CareWidgetFile.writeKnown(
-          .init(
-            member: .init(user: member.user, log: member.log, join: member.join),
-            times: known.times, shared: known.shared))
+        try PracticeWidgetPublication.publishKnown(known, member: member)
       },
       reconcileTimers: timers,
       makeTransport: { scope, caregiverID in

@@ -7,8 +7,15 @@
   "paths": [
     "App/DiagnosticsReport.swift",
     "App/ErasePhoneButton.swift",
+    "App/LiveAccountService.swift",
     "App/LiveActivitySetting.swift",
     "App/Pebble/PebbleSettingsTokens.swift",
+    "App/PhoneCredentials.swift",
+    "App/PhoneErase.swift",
+    "App/PracticePushRuntime.swift",
+    "App/PracticeWidgetPublication.swift",
+    "App/PushConnection.swift",
+    "App/PushWake.swift",
     "App/QuickLogCustomize.swift",
     "App/QuickLogView.swift",
     "App/SettingsPreferences.swift",
@@ -23,6 +30,7 @@
     "settings-time-shortcuts-light",
     "settings-about-light",
     "settings-erase-light",
+    "settings-erase-interrupted-light",
     "settings-estimate-off-tap"
   ],
   "dark": [
@@ -30,6 +38,7 @@
     "settings-customize-dark",
     "settings-time-shortcuts-dark",
     "settings-about-dark",
-    "settings-erase-dark"
+    "settings-erase-dark",
+    "settings-erase-interrupted-dark"
   ]
 }

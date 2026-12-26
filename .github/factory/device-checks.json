@@ -21,6 +21,25 @@
       "covers": [
         285
       ]
+    },
+    {
+      "issue": 652,
+      "title": "offline erase on two iPhones",
+      "after": "2a44a2b47d3f89cd4c7304a99a4259a697bef62f",
+      "setup": "Use two test iPhones (A and B) with different Apple Accounts. The owner is on B. Use a disposable shared log for practice; TestFlight uses real sync. Use made-up entries only: erase deletes every entry on A.",
+      "steps": [
+        "Install build {build} on both iPhones. Add a Changelog widget to A. Log a practice diaper on B and check that A receives it.",
+        "Start a feed timer on A and verify that the Lock Screen shows it. Turn on Airplane Mode on A and make sure Wi-Fi is off.",
+        "On A, open Settings, then Data, and confirm Erase this iPhone. Check for the warning, an empty Timeline, a cleared widget and no timer on the Lock Screen.",
+        "Force-quit Changelog on A, turn off Airplane Mode and lock A without reopening the app.",
+        "On B, log a practice diaper, then start and stop a practice feed. Check A's Lock Screen and widget before reopening the app. Then check A's Timeline."
+      ],
+      "expected": "A stays signed out. No timer, entry or widget data returns on A. B keeps its entries.",
+      "evidence": {
+        "images": 2,
+        "note": "The erase warning and A's Lock Screen while the timer runs on B"
+      },
+      "complete": false
     }
   ]
 }
