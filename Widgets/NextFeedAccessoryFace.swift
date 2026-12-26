@@ -75,7 +75,7 @@ struct NextFeedAccessoryFace: View {
       rowStack(digits: 19, suffix: 12)
       rowStack(digits: 18, suffix: 11)
       rowStack(digits: 17, suffix: 10)
-      rowStack(digits: 17, suffix: 10, compact: true)
+      rowStack(digits: 17, suffix: 9, compact: true)
     }
     .frame(
       minWidth: 0, maxWidth: .infinity, minHeight: 0, maxHeight: .infinity, alignment: .leading
@@ -130,7 +130,7 @@ struct NextFeedAccessoryFace: View {
   private func rowStack(digits: CGFloat, suffix: CGFloat, compact: Bool = false) -> some View {
     VStack(alignment: .leading, spacing: 4) {
       ForEach(Array(rows.enumerated()), id: \.offset) { _, row in
-        HStack(spacing: compact ? 5 : 8) {
+        HStack(spacing: 8) {
           glyph(row.glyph).frame(width: 20, height: 20)
             .accessibilityHidden(true)
           valueView(row.value, digits: digits, suffix: suffix, compact: compact)
@@ -171,10 +171,10 @@ struct NextFeedAccessoryFace: View {
     _ value: Value, digits: CGFloat, suffix: CGFloat, compact: Bool
   ) -> some View {
     let design: Font.Design = compact ? .default : .rounded
-    HStack(alignment: .firstTextBaseline, spacing: compact ? 3 : 5) {
+    HStack(alignment: .firstTextBaseline, spacing: compact ? 1.5 : 5) {
       switch value {
       case .duration(let hero, let tail):
-        HStack(alignment: .firstTextBaseline, spacing: compact ? 2 : digits * 0.13) {
+        HStack(alignment: .firstTextBaseline, spacing: compact ? 1 : digits * 0.13) {
           ForEach(Array(hero.split(separator: " ").enumerated()), id: \.offset) { index, part in
             HStack(alignment: .firstTextBaseline, spacing: 1) {
               word(

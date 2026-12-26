@@ -121,7 +121,7 @@ extension ShippedFlowsTests {
       try tour.check(shortcut.isEnabled, "Shortcuts are disabled with the ring on")
       try tour.check(shortcut.value as? String == "5 minutes ago", "Shortcut value was lost")
       try tour.press(shortcut)
-      try tour.press(tour.element("customTimeShortcut"))
+      try tour.press(app.buttons["Custom…"])
       let minutes = app.textFields["Minutes"]
       try tour.require(minutes)
       app.replaceText(in: minutes, with: "7")
