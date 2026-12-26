@@ -9,6 +9,13 @@
 
     private let composition = UserDefaults.standard.string(forKey: "qaLockComposition")
     private let comparison = Pebble.Widget.nextFeedComparison
+    /// The approved sheet keeps its own size. Every other face has the phone's measured one.
+    private var faceSize: CGSize {
+      let measured = QAWidgetReference().rectangularContent
+      return composition == "rows"
+        ? CGSize(width: comparison.reference, height: comparison.height)
+        : CGSize(width: measured[0], height: measured[1])
+    }
     private var longClock: Date { now + (7 * 60 + 48) * 60 }  // 00:03 after the 16:15 fixture.
     private var idle: CareWidgetContent { .ready(SyntheticWidget.idle.snapshot(now: now)) }
     private var ink: Color { light ? rgb(0x351E2A) : .white }
@@ -221,16 +228,15 @@
     private func rowsColumn(_ title: String, suffix: String) -> some View {
       VStack(spacing: 4) {
         Text(title).font(.system(size: 13, weight: .semibold))
-        estimate(id: "ahead" + suffix, content: idle, height: 58)
-        estimate(id: "far" + suffix, content: feed(10, interval: 180), height: 58)
+        estimate(id: "ahead" + suffix, content: idle)
+        estimate(id: "far" + suffix, content: feed(10, interval: 180))
         estimate(
-          id: "old" + suffix, content: feed(860, at: longClock, interval: 915), at: longClock,
-          height: 58)
-        estimate(id: "none" + suffix, content: feed(125), height: 58)
-        estimate(id: "running" + suffix, content: running, height: 58)
-        estimate(id: "first-use" + suffix, content: .empty, height: 58)
-        estimate(id: "practice" + suffix, content: feed(45, practice: true), height: 58)
-        estimate(id: "unavailable" + suffix, content: .unavailable, height: 58)
+          id: "old" + suffix, content: feed(860, at: longClock, interval: 915), at: longClock)
+        estimate(id: "none" + suffix, content: feed(125))
+        estimate(id: "running" + suffix, content: running)
+        estimate(id: "first-use" + suffix, content: .empty)
+        estimate(id: "practice" + suffix, content: feed(45, practice: true))
+        estimate(id: "unavailable" + suffix, content: .unavailable)
       }
     }
 
@@ -238,7 +244,7 @@
       CareWidgetFace(
         content: idle, now: now, family: .accessoryRectangular, palette: light ? .light : .dark
       )
-      .frame(width: comparison.reference, height: comparison.height)
+      .frame(width: faceSize.width, height: faceSize.height)
     }
 
     private var running: CareWidgetContent { .ready(SyntheticWidget.running.snapshot(now: now)) }
@@ -256,13 +262,13 @@
 
     private func estimate(
       id: String, content: CareWidgetContent, at clock: Date? = nil,
-      width: CGFloat? = nil, height: CGFloat? = nil,
+      width: CGFloat? = nil,
       clockFormat: Date.FormatStyle = .dateTime.hour().minute()
     ) -> some View {
       NextFeedAccessoryFace(
         content: content, now: clock ?? now, clockFormat: clockFormat, previewInk: ink
       )
-      .frame(width: width ?? comparison.reference, height: height ?? comparison.height)
+      .frame(width: width ?? faceSize.width, height: faceSize.height)
       .accessibilityElement(children: .contain)
       .accessibilityIdentifier("widget-lock-estimate-\(id)")
     }

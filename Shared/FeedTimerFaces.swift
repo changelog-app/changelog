@@ -61,23 +61,17 @@ struct FeedTimerFace {
   }
 
   var compactTrailing: some View {
-    ViewThatFits {
-      compactTime
-      compactTime.dynamicTypeSize(...DynamicTypeSize.large)
-    }
-    .frame(maxWidth: 58)
-    .accessibilityLabel(Text(kind?.label ?? "Elapsed time"))
-    .accessibilityValue(elapsed.text(spoken: true))
-    .privacySensitive()
-  }
-
-  private var compactTime: some View {
     elapsed.text()
       .font(.system(.footnote, design: .rounded, weight: .bold))
       .foregroundStyle(PebblePalette.dark.timer)
       .monospacedDigit()
       .lineLimit(1)
-      .minimumScaleFactor(0.55)
+      .minimumScaleFactor(0.15)
+      .widgetLayoutMark(.text, "time")
+      .frame(maxWidth: 58)
+      .accessibilityLabel(Text(kind?.label ?? "Elapsed time"))
+      .accessibilityValue(elapsed.text(spoken: true))
+      .privacySensitive()
   }
 
   @ViewBuilder var minimal: some View {
@@ -98,7 +92,7 @@ struct FeedTimerFace {
       .resizable()
       .scaledToFit()
       .frame(width: size, height: size)
-      .widgetLayoutMark(.obstacle)
+      .widgetLayoutMark(.obstacle, "kind glyph")
       .foregroundStyle(palette.chipGlyph)
       .privacySensitive()
   }
@@ -146,15 +140,18 @@ private struct FeedTimerCard: View {
       if let kind = face.kind {
         face.glyph(kind, palette: palette, size: 24)
           .frame(width: 36, height: 36)
+          .widgetLayoutMark(.container)
           .background(expanded ? Color.clear : palette.chipFill, in: Circle())
           .accessibilityHidden(true)
         if kind == .pumping {
           VStack(alignment: .leading, spacing: 0) {
             Text(kind.label).foregroundStyle(palette.textPrimary)
+              .widgetLayoutMark(.text, "kind label")
             time
           }
         } else {
           Text(kind.label).foregroundStyle(palette.textPrimary)
+            .widgetLayoutMark(.text, "kind label")
           Spacer(minLength: 0)
           // A ticking text takes the rest of the row there, so align inside it.
           time.multilineTextAlignment(.trailing)
@@ -176,6 +173,7 @@ private struct FeedTimerCard: View {
       .font(.system(.title, design: .rounded, weight: .bold))
       .foregroundStyle(palette.timer)
       .monospacedDigit()
+      .widgetLayoutMark(.text, "time")
   }
 
   @ViewBuilder private var switchSide: some View {
@@ -194,13 +192,16 @@ private struct FeedTimerCard: View {
   private var switchLabel: some View {
     HStack(spacing: 6) {
       if face.switched {
-        Image(systemName: "checkmark").widgetLayoutMark(.obstacle).accessibilityHidden(true)
+        Image(systemName: "checkmark").widgetLayoutMark(.obstacle, "checkmark")
+          .accessibilityHidden(true)
       }
       Text(face.switched ? "Switched" : "Switch side")
+        .widgetLayoutMark(.text, "switch label")
     }
     .foregroundStyle(palette.chipGlyph)
     .padding(.horizontal, 14)
     .frame(minWidth: 0, maxWidth: .infinity, minHeight: large ? 56 : 46)
+    .widgetLayoutMark(.container)
     .background(palette.chipFill, in: Capsule())
     .privacySensitive()
   }
@@ -209,13 +210,14 @@ private struct FeedTimerCard: View {
     Button(intent: StopFeedTimerIntent(sessionID: face.sessionID)) {
       HStack(spacing: large ? 6 : 10) {
         RoundedRectangle(cornerRadius: 3).frame(width: 12, height: 12)
-          .widgetLayoutMark(.obstacle)
-        Text("Stop")
+          .widgetLayoutMark(.obstacle, "stop glyph")
+        Text("Stop").widgetLayoutMark(.text, "stop label")
       }
       .foregroundStyle(palette.stopLabel)
       .padding(.horizontal, 14)
       .frame(width: large ? 112 : 128)
       .frame(minHeight: large ? 56 : 46)
+      .widgetLayoutMark(.container)
       .background(palette.stopFill, in: Capsule())
     }
     .buttonStyle(.plain)

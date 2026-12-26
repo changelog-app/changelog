@@ -276,7 +276,7 @@ private struct TimeShortcutsSettings: View {
       }
     }
     .onAppear {
-      #if DEBUG
+      #if DEBUG && targetEnvironment(simulator)
         let capture = ProcessInfo.processInfo.arguments.contains("-qaCaptureCustomTime")
         if QAHooks.enabled, capture, editing == nil {
           editCustomMinutes(at: 0)

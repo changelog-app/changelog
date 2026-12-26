@@ -59,6 +59,8 @@ struct QuickLogFace: View {
         Text("Unavailable").font(.caption).widgetLayoutMark(.text, "unavailable")
       }
     }
+    .minimumScaleFactor(small ? 0.55 : Self.labelMinimumScale)
+    .frame(height: 18)
   }
 
   private var practice: some View {
@@ -190,7 +192,12 @@ extension QuickLogFace {
           image
           if let start {
             Text("Stop").widgetLayoutMark(.text, "\(title) key label")
-            Text(MinuteText.elapsed(start, now: now)).widgetLayoutMark(.text, "\(title) key timer")
+            ViewThatFits(in: .horizontal) {
+              Text(MinuteText.elapsed(start, now: now))
+              Text(DayLineWindow.hero(since: start, now: now, running: true))
+                .minimumScaleFactor(0.6)
+            }
+            .widgetLayoutMark(.text, "\(title) key timer")
           } else {
             Text(title).widgetLayoutMark(.text, "\(title) key label")
           }

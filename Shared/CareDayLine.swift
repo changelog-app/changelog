@@ -56,6 +56,8 @@ struct CareChip: View {
         Text("\(count)")
           .font(.system(size: size * LineStyle.clusterCountRatio, weight: .heavy, design: .rounded))
           .monospacedDigit().minimumScaleFactor(0.7)
+          .widgetLayoutMark(.text, "cluster count")
+          .frame(width: size, height: size).widgetLayoutMark(.container)
       } else {
         CareGlyph(name: glyph, size: size * ratio)
       }
@@ -82,7 +84,6 @@ struct CareDayLine: View {
   @Environment(\.calendar) private var calendar
   @Environment(\.redactionReasons) private var redaction
   @Environment(\.locale) private var locale
-  @ScaledMetric(relativeTo: .caption2) private var scaledLabelHeight: CGFloat = 14
   #if DEBUG
     @Environment(\.recordWidgetPlot) private var recordPlot
   #endif
@@ -92,9 +93,6 @@ struct CareDayLine: View {
     family == .systemSmall ? .small : large ? .large : .medium
   }
   private var lanes: CGFloat { line.height - line.labelHeight }
-  private var labelHeight: CGFloat {
-    line.labelHeight == 0 ? 0 : ceil(scaledLabelHeight) + 2
-  }
   private var feed: CGFloat { line.feedChip }
   private var surface: Color { palette.surfaceRaised }
   private var window: DayLineWindow { DayLineWindow(now: now) }
@@ -142,7 +140,7 @@ struct CareDayLine: View {
       }
     }
     .padding(.horizontal, feed / 2 + 1)
-    .frame(height: lanes + labelHeight)
+    .frame(height: line.height)
   }
 
   private var hours: [Date] {
@@ -180,7 +178,7 @@ struct CareDayLine: View {
 
   private var labels: some View {
     Canvas { context, size in
-      let baseline = lanes + labelHeight / 2
+      let baseline = lanes + line.labelHeight / 2
       let limit = CGSize(width: CGFloat.infinity, height: CGFloat.infinity)
       var current = context.resolve(Text("now").font(.caption2.bold()))
       current.shading = .color(palette.textPrimary)
@@ -193,13 +191,12 @@ struct CareDayLine: View {
         hour.shading = .color(palette.textSecondary)
         return (hour, date)
       }
-      let nowSize = current.measure(in: limit)
-      let hourSizes = hourLabels.map { $0.0.measure(in: limit) }
+      let hourWidths = hourLabels.map { $0.0.measure(in: limit).width }
       let labels = DayLineWindow.plotLabels(
         nowCenter: size.width * window.fraction(for: now),
-        nowWidth: nowSize.width,
+        nowWidth: current.measure(in: limit).width,
         hours: hourLabels.enumerated().map { index, label in
-          (size.width * window.fraction(for: label.1), hourSizes[index].width)
+          (size.width * window.fraction(for: label.1), hourWidths[index])
         },
         plotWidth: size.width)
       if let frame = labels.now {
@@ -213,20 +210,23 @@ struct CareDayLine: View {
       }
       #if DEBUG
         if let recordPlot {
-          func bounds(_ frame: ClosedRange<Double>, height: CGFloat) -> CGRect {
-            CGRect(
-              x: frame.lowerBound, y: baseline - height / 2,
-              width: frame.upperBound - frame.lowerBound, height: height)
+          // SF capitals and digits reach 0.74 of the ascent, and no label goes below its line.
+          func ink(_ text: GraphicsContext.ResolvedText, _ frame: ClosedRange<Double>) -> CGRect {
+            let ascent = text.firstBaseline(in: limit)
+            let bottom = baseline - text.measure(in: limit).height / 2 + ascent
+            return CGRect(
+              x: frame.lowerBound, y: bottom - ascent * 0.74,
+              width: frame.upperBound - frame.lowerBound, height: ascent * 0.74)
           }
           recordPlot(
             .init(
-              band: CGRect(x: 0, y: lanes, width: size.width, height: labelHeight),
-              now: labels.now.map { bounds($0, height: nowSize.height) },
-              hours: labels.hours.map { bounds($0.value, height: hourSizes[$0.key].height) }))
+              band: CGRect(x: 0, y: lanes, width: size.width, height: line.labelHeight),
+              now: labels.now.map { ink(current, $0) },
+              hours: labels.hours.map { ink(hourLabels[$0.key].0, $0.value) }))
         }
       #endif
     }
-    .frame(height: lanes + labelHeight)
+    .frame(height: line.height)
     .widgetLayoutMark(.plot)
   }
 }

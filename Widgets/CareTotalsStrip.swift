@@ -12,7 +12,6 @@ struct CareTotalsStrip: View {
   let margins: EdgeInsets
   let speech: String
   let hidden: Bool
-  let compact: Bool
 
   @Environment(\.widgetRenderingMode) private var mode
   @Environment(\.colorSchemeContrast) private var contrast
@@ -42,8 +41,8 @@ struct CareTotalsStrip: View {
   }
 
   private func counter(_ glyph: String, _ number: String, _ caption: String) -> some View {
-    HStack(spacing: compact ? 4 : Grid.counter.gap) {
-      CareChip(glyph: glyph, size: compact ? 20 : Grid.counter.chip, palette: palette)
+    HStack(spacing: Grid.counter.gap) {
+      CareChip(glyph: glyph, size: Grid.counter.chip, palette: palette)
         .widgetLayoutMark(.obstacle, "\(glyph) total glyph")
       VStack(alignment: .leading, spacing: 0) {
         Text(number).font(.system(size: counterSize, weight: .bold, design: .rounded))
@@ -51,7 +50,7 @@ struct CareTotalsStrip: View {
         Text(caption).font(.caption2.weight(.medium)).foregroundStyle(palette.textSecondary)
           .widgetLayoutMark(.text, "\(glyph) total unit")
       }
-      .lineLimit(1).minimumScaleFactor(0.6)
+      .lineLimit(1).minimumScaleFactor(0.5)
     }.frame(maxWidth: .infinity, alignment: .leading)
   }
 }

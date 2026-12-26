@@ -278,7 +278,7 @@ The same test captures the 12 faces at a fixed 2:41 PM, plus dense medium
 light and large dark. These `widget-face-*` images supplement SpringBoard evidence.
 Synthetic Home and Care times Lock Screen captures use the 402 pt phone's measured
 frame and content sizes from `widget.sizes` in [Pebble tokens](design/pebble-tokens.json).
-`CoreAppTests` uses the narrowest and widest measured content rectangles. Its layout check
+`CoreAppTests` uses the narrowest, widest and derived (Display Zoom) content sizes. Its layout check
 reads SwiftUI's text layouts, measures drawn ink in separate cells, and tests truncation,
 clearance, and containment against marked glyphs and surfaces. Canvas hours and “now”
 use the shared Core placement check. Next feed also keeps its color-tagged raster check

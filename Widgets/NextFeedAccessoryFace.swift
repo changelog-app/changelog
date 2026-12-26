@@ -137,7 +137,7 @@ struct NextFeedAccessoryFace: View {
             .fontWidth(compact ? .compressed : nil)
         }
         .fixedSize()
-        .frame(height: compact ? 20 : (digits * 1.25).rounded())
+        .frame(height: max(20, (digits * 1.08).rounded()))
       }
     }
   }

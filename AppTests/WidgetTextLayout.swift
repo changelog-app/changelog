@@ -73,7 +73,7 @@ enum WidgetTextLayout {
             let belongs = line.origin.map { mark.textOrigins.contains($0) } ?? false
             if belongs && !mark.bounds.contains(line.bounds) {
               failures.append("Text \(line.text) at \(line.bounds) leaves container \(mark.bounds)")
-            } else if !belongs && Self.touches(line.bounds, mark.bounds, clearance: 0) {
+            } else if !belongs && Self.touches(line.bounds, mark.bounds) {
               failures.append(
                 "Text \(line.text) at \(line.bounds) touches container \(mark.bounds)")
             }
@@ -104,7 +104,7 @@ enum WidgetTextLayout {
             }
             continue
           }
-          if Self.touches(mark.bounds, other.bounds, clearance: 0) {
+          if Self.touches(mark.bounds, other.bounds) {
             failures.append(
               "\(mark.kind) at \(mark.bounds) touches \(other.kind) at \(other.bounds)")
           }
@@ -113,10 +113,11 @@ enum WidgetTextLayout {
       return failures
     }
 
-    private static func touches(_ first: CGRect, _ second: CGRect, clearance: CGFloat = 2) -> Bool {
+    /// Side by side at least 2 pt apart. Ink is measured in half points, rounded outward.
+    private static func touches(_ first: CGRect, _ second: CGRect) -> Bool {
       let xGap = max(first.minX, second.minX) - min(first.maxX, second.maxX)
       let yGap = max(first.minY, second.minY) - min(first.maxY, second.maxY)
-      return (yGap < 0 && (xGap < clearance || xGap == 0)) || (xGap <= 0 && yGap == 0)
+      return (yGap < 0 && xGap < 1.5) || (xGap <= 0 && yGap == 0)
     }
   }
   struct Mark {

@@ -149,7 +149,7 @@ Draw on the face with no tray, lane tint or shaded hours.
 
 ### Small (`systemSmall`, StandBy)
 
-1. **Top row:** 18 pt chips, 4 pt gap, 17 pt digits. Feed shows the last feed glyph or the running chip. Diaper starts at the midpoint. No text suffix.
+1. **Top row:** 18 pt chips, 3 pt gap, 17 pt digits. Feed shows the last feed glyph or the running chip. Diaper starts at the midpoint. No text suffix.
    - Minutes and whole hours grow with text through xxLarge. A time with both keeps the size that fits.
 2. **Practice:** place the capsule on its own leading line below both times.
 3. **Day line:** anchor at the bottom. No labels; the solid axis ends at now.
@@ -203,7 +203,7 @@ Edit Widget sets slot order and visibility per widget. Empty slots follow Today 
 Off removes a slot. See [Quick log widget §A](quick-log-widget-addendum.md#a-which-buttons).
 
 - **Stop:** a running session's button becomes `stopFill` with the session glyph and label in `stopLabel`. Never `stop.fill` (pump addendum §12).
-  - Small: the glyph (20) above "Stop" and "12min".
+  - Small: the glyph (20) above "Stop" and "12min". A longer time that doesn't fit drops “in”: "14h 20m".
   - Medium: the glyph (20) beside “Stop”, with “12min” below in the same caption style.
 - **Mode label only:** Demo, Practice and Unavailable appear above the keys. No day line or last-feed row.
 - **Wet and Dirty glyphs:** the diaper glyph with a badge at 0.5 × the glyph, filled with the surface behind it. Wet uses `drop.fill`; Dirty uses `circle.fill`.
@@ -373,6 +373,8 @@ Targets as §15: 7:1 for primary text and timers, 4.5:1 for other text, 3:1 for 
 - **Widgets:**
   - Cap at `.dynamicTypeSize(...DynamicTypeSize.xxLarge)`. Only text scales; the line and chips keep their size.
   - Within the cap, `ViewThatFits` drops in the priority order of section 5. Medium: (1) full; (2) no detail lines; (3) no foot line (VoiceOver still reads it). Large counters put units under the numbers.
+  - Before a text would be cut off it shrinks: detail lines and counters to 50 %, “No entries yet.” to 65 %. Decided by factory: the layout check (#671)
+    found all three cut off on the smallest iPhone or with Display Zoom.
   - Check xSmall, Large and xxLarge.
 - **Timeline:** see section 7 (AM and PM rows at accessibility sizes). Check AX5 on the smallest iPhone with nursing and pumping running.
 

@@ -65,13 +65,11 @@ private struct CareHomeFace: View {
   var body: some View {
     if content.isDemoSession {
       practice
-    } else if isEmpty && family == .systemMedium && content.practice {
+    } else if isEmpty {
       ViewThatFits(in: .vertical) {
         empty(inlinePractice: false)
-        empty(inlinePractice: true)
+        if inlinesPractice { empty(inlinePractice: true) }
       }
-    } else if isEmpty {
-      empty(inlinePractice: false)
     } else if small {
       smallFace
     } else {
@@ -80,20 +78,21 @@ private struct CareHomeFace: View {
         if large { details(showDetails: true, showFoot: true, showCounters: false) }
         details(showDetails: false, showFoot: true, showCounters: false)
         details(
-          showDetails: false, showFoot: false, showCounters: false,
-          inlinePractice: family == .systemMedium && content.practice)
+          showDetails: false, showFoot: false, showCounters: false, inlinePractice: inlinesPractice)
       }
     }
   }
 
   private var practice: some View {
     Text(content.modeLabel).font(.caption.weight(.semibold))
-      .lineLimit(1).minimumScaleFactor(0.75)
       .widgetLayoutMark(.text, "mode")
       .padding(.horizontal, 6).frame(height: 18)
       .widgetLayoutMark(.container)
       .background(mode == .accented ? Color.primary.opacity(0.16) : palette.chipFill, in: Capsule())
   }
+
+  /// A short Medium face has no room for the capsule's own line.
+  private var inlinesPractice: Bool { family == .systemMedium && content.practice }
 
   private func empty(inlinePractice: Bool) -> some View {
     VStack(alignment: .leading, spacing: 0) {
@@ -107,7 +106,7 @@ private struct CareHomeFace: View {
         .widgetLayoutMark(.text, content.unavailable ? "unavailable" : "empty")
       if !content.unavailable {
         Spacer(minLength: gap)
-        chartWithMode(inlinePractice)
+        chartRow(inlinePractice)
       }
       if !small && content.practice && !inlinePractice {
         Spacer(minLength: gap)
@@ -134,12 +133,12 @@ private struct CareHomeFace: View {
     VStack(alignment: .leading, spacing: 0) {
       heads(showDetails: showDetails)
       Spacer(minLength: gap)
-      chartWithMode(inlinePractice)
+      chartRow(inlinePractice)
       if showCounters, !timesOnly, let totals = snapshot?.totals(now: now) {
         Spacer(minLength: gap)
         CareTotalsStrip(
           totals: totals, unit: unit, palette: palette, margins: margins,
-          speech: totalsSpeech(totals), hidden: hidden, compact: width < 280
+          speech: totalsSpeech(totals), hidden: hidden
         ).privacySensitive()
       }
       if (content.practice && !inlinePractice) || (showFoot && (live || estimate != nil)) {
@@ -152,13 +151,9 @@ private struct CareHomeFace: View {
     }
   }
 
-  @ViewBuilder private func chartWithMode(_ inlinePractice: Bool) -> some View {
-    if inlinePractice {
-      HStack(spacing: gap) {
-        practice.fixedSize(horizontal: true, vertical: false)
-        chart
-      }
-    } else {
+  private func chartRow(_ inlinePractice: Bool) -> some View {
+    HStack(spacing: gap) {
+      if inlinePractice { practice.fixedSize() }
       chart
     }
   }
@@ -187,9 +182,7 @@ private struct CareHomeFace: View {
       if showDetails, feedDetail != nil || diaperDetail != nil {
         HStack(spacing: 0) {
           ForEach(Array([feedDetail, diaperDetail].enumerated()), id: \.offset) { index, detail in
-            Text(detail ?? " ").lineLimit(1).minimumScaleFactor(0.55)
-              .fontDesign(width < 280 ? .default : .rounded)
-              .fontWidth(width < 280 ? .compressed : nil)
+            Text(detail ?? " ").lineLimit(1).minimumScaleFactor(0.5)
               .widgetLayoutMark(.text, index == 0 ? "feed detail" : "diaper detail")
               .padding(.leading, slot.inset).padding(.trailing, slot.trailing)
               .frame(minWidth: 0, maxWidth: .infinity, alignment: .leading)

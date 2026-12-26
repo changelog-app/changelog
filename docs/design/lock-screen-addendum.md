@@ -79,7 +79,7 @@ Never count down, change colour, notify or say “due”, “late” or “overd
 
 [Care times top row](care-times-addendum.md) governs value alignment and fit. [Bands](flat-addendum.md) places the times below the day line.
 
-1. **Day line,** 160 × 36, on the system backdrop.
+1. **Day line,** full width × 36, on the system backdrop. Where the phone leaves less height, down to 22 (`widget.sizes`).
 2. **Times,** at least 22 pt tall. Two equal leading-aligned halves; feed first, diaper at the midpoint.
    - Each half reserves 16 pt for the glyph, a 3 pt gap, and 3 pt trailing clearance. Centre the 14 pt feed glyph or 15 pt running disc in its slot.
    - Start at 19 pt for digits, without "ago". Too wide: the largest size that fits. From ten hours stop at 78%, then whole hours. Under ten hours always keep the minutes, 15 pt or more from 140 pt up without Bold Text. Keep both glyphs. Gaps and sizes: [#570 factory decision](https://github.com/changelog-app/changelog/issues/570#issuecomment-8045995082).
@@ -141,7 +141,8 @@ Add Care times for the last feed and diaper, or Next feed estimate for the next 
 - **Dynamic Type:** cap at `.xxLarge`, as widgets §11. `ViewThatFits` drop order:
   - Aligned rows: xLarge uses 22 pt digits, 17 pt statuses and 14 pt suffixes.
     xxLarge uses 24 pt digits, 18 pt statuses and 15 pt suffixes. Measure both complete values
-    at the active weight and locale before framing. Step both digit sizes down together by 1 pt until both fit.
+    at the active weight and locale before framing. Step both digit sizes down together by 1 pt until both fit
+    every content size in `widget.sizes`, width and height. A short value grows with each text size on every measured phone.
     At 140 pt with Bold Text and `.xxLarge`, use 21 pt digits for “14h 20m ago” and “12:58 AM”.
     Step down to 17 pt for longer values if needed. Keep gaps, units and clock format. Never truncate.
   - Care times: follow [top-row fit](care-times-addendum.md). Hour ticks can drop. Head glyphs stay. Status text shrinks on one line.
@@ -158,8 +159,8 @@ Add Care times for the last feed and diaper, or Next feed estimate for the next 
 - **Unit:**
   - Add a regression that fails on the shipping label collision. Measure actual glyph and text bounds,
     not their outer frames. Check clear gaps, full strings and containment across §7, “just now”,
-    “14h 20m ago” with “12:58 AM”, and 24-hour time. Sweep 140–172 pt, including 147,
-    at default, xLarge and xxLarge with Bold Text off and on.
+    “14h 20m ago” with “12:58 AM”, and 24-hour time. Use the smallest, largest and derived phones in `widget.sizes`,
+    plus the 140–172 pt comparison widths, at default, xLarge and xxLarge with Bold Text off and on.
   - Check “Last feed” and “Estimated feed at” in full even without visible labels.
   - Check §7 states, including the minute the clock passes the estimate.
   - Lock Screen families skip privacy redaction; Home and StandBy keep it.
@@ -172,7 +173,7 @@ Add Care times for the last feed and diaper, or Next feed estimate for the next 
   - The Allow Access When Locked switch off.
   - Each kind updates within seconds of a save.
 - **QATour:** `widget-lock-care-times` covers idle, running, not logged and a feed older than 12 hours. The practice probe checks the capsule and times.
-  `widget-lock-next-feed` checks 147 pt faces side by side at default and `.xxLarge` in light and dark,
+  `widget-lock-next-feed` checks faces at the phone's measured size, side by side, at default and `.xxLarge` in light and dark,
   then captures the approved comparison sheet.
   It checks spoken copy for idle, 170 min ahead, long elapsed time, no estimate, running, not logged, Practice and Unavailable.
 - **Care times evidence:** see the synthetic face captures and device checks in [`ARCHITECTURE.md`](../ARCHITECTURE.md). No "Updated" line; times visible while locked.

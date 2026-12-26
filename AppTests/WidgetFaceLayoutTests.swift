@@ -18,6 +18,12 @@ struct WidgetFaceLayoutTests {
     }
   }
 
+  private struct Room {
+    let height: CGFloat
+    let typeSize: DynamicTypeSize
+    let bold: Bool
+  }
+
   private struct Proposal {
     let screen: String
     let size: CGSize
@@ -30,7 +36,11 @@ struct WidgetFaceLayoutTests {
     for family: WidgetFamily in [.systemSmall, .systemMedium, .systemLarge, .accessoryRectangular] {
       for proposal in try sizes(family) {
         for standby in family == .accessoryRectangular ? [false] : [false, true] {
-          for fixture in states() {
+          // Care times ignores pumps, and StandBy also hides sides, amounts and the estimate.
+          let same =
+            ["pump"]
+            + (standby ? ["no estimate", "fluid ounces", "nursing right", "nursing both"] : [])
+          for fixture in states() where !same.contains(fixture.name) {
             let face = CareWidgetFace(
               content: fixture.content, now: now, family: family, palette: .light, standby: standby,
               margins: proposal.margins)
@@ -42,8 +52,7 @@ struct WidgetFaceLayoutTests {
             for typeSize in textSizes {
               let elements = careElements(
                 fixture.content, family: family, standby: standby,
-                roomy: typeSize == .large && proposal.size.height >= 132,
-                hasRoomForTotals: proposal.size.height >= 300)
+                room: Room(height: proposal.size.height, typeSize: typeSize, bold: weight == .bold))
               try options.check(
                 face, size: proposal.size, minimum: fixture.minimum, typeSize: typeSize,
                 context: context, expectsPlotLabels: hasPlot, elements: elements)
@@ -54,15 +63,22 @@ struct WidgetFaceLayoutTests {
     }
   }
 
-  @Test(arguments: ["en_US", "en_GB"], [LegibilityWeight.regular, .bold])
-  func quickLog(locale: String, weight: LegibilityWeight) throws {
-    let options = WidgetTextLayout.Configuration(locale: locale, weight: weight)
+  /// Quick log shows no clock time and no side, so one locale and one of each kind of state cover it.
+  @Test(arguments: [LegibilityWeight.regular, .bold])
+  func quickLog(weight: LegibilityWeight) throws {
+    let options = WidgetTextLayout.Configuration(locale: "en_US", weight: weight)
+    let names = [
+      "idle", "pump", "both timers", "nursing left", "practice", "practice empty", "demo",
+      "empty", "unavailable", "practice unavailable",
+    ]
+    let fixtures = states().filter { names.contains($0.name) }
+    #expect(fixtures.count == names.count)
     let tiles: [QuickLogWidgetLayout.Tile] = [
       .bottle, .nursing, .pump, .wet, .dirty,
     ]
     for family: WidgetFamily in [.systemSmall, .systemMedium] {
       for proposal in try sizes(family) {
-        for fixture in states() {
+        for fixture in fixtures {
           for count in 1...(family == .systemSmall ? 4 : 5) {
             let selected = Array(tiles.prefix(count))
             let slots =
@@ -80,6 +96,21 @@ struct WidgetFaceLayoutTests {
           }
         }
       }
+    }
+  }
+
+  /// The row height once kept larger text from growing on every phone.
+  @Test func nextFeedGrowsWithTextOnEveryPhone() throws {
+    let bottle = CareEvent(date: now - 12 * 60, kind: .bottle(amount: nil))
+    let face = NextFeedAccessoryFace(content: content([bottle], interval: 165), now: now)
+    for phone in try WidgetSizes.proposals(for: \.rectangular) where phone.source == "measured" {
+      let size = phone.rectangular.content
+      let heights = try [DynamicTypeSize.large, .xLarge, .xxLarge].map { typeSize in
+        let reading = try WidgetTextLayout.read(
+          face.dynamicTypeSize(typeSize), size: CGSize(width: size[0], height: size[1]))
+        return try #require(reading.lines.map(\.bounds.height).max())
+      }
+      #expect(heights[0] < heights[1] && heights[1] < heights[2], "\(phone.screen): \(heights)")
     }
   }
 
@@ -113,8 +144,7 @@ struct WidgetFaceLayoutTests {
 
 extension WidgetFaceLayoutTests {
   private func careElements(
-    _ content: CareWidgetContent, family: WidgetFamily, standby: Bool, roomy: Bool,
-    hasRoomForTotals: Bool
+    _ content: CareWidgetContent, family: WidgetFamily, standby: Bool, room: Room
   ) -> Set<String> {
     var expected: Set<String> = content.practice ? ["mode"] : []
     if content.isDemoSession { return expected }
@@ -130,25 +160,30 @@ extension WidgetFaceLayoutTests {
     expected.formUnion(["feed time", "diaper time", "feed glyph", "diaper glyph"])
     let large = family == .systemLarge
     if large { expected.insert("day-line title") }
-    // The design may drop secondary rows under height pressure.
-    if roomy && (large || family == .systemMedium) {
-      if nursing {
-        expected.formUnion(["start glyph", "start time"])
-      } else if !standby && !content.practice && snapshot?.nextFeedAround != nil {
-        expected.formUnion(["estimate glyph", "estimate time"])
+    guard large || family == .systemMedium else { return expected }
+    // Without room, rows drop from the lowest priority up (widgets §5). Each limit is what the measured sizes hold.
+    let tall = room.height >= 132
+    let estimate = !nursing && !standby && !content.practice && snapshot?.nextFeedAround != nil
+    let foot = nursing || estimate
+    if large || tall {
+      if nursing { expected.formUnion(["start glyph", "start time"]) }
+      if estimate { expected.formUnion(["estimate glyph", "estimate time"]) }
+    }
+    guard !standby && !content.practice else { return expected }
+    let regular = room.typeSize == .large
+    let details = foot ? tall && regular && !room.bold : tall || (regular && room.height >= 113)
+    if large || details {
+      if nursing ? snapshot?.runningFeedSide != nil : snapshot?.lastFeed != nil {
+        expected.insert("feed detail")
       }
-      if large && !standby && !content.practice {
-        if nursing ? snapshot?.runningFeedSide != nil : snapshot?.lastFeed != nil {
-          expected.insert("feed detail")
-        }
-        if snapshot?.lastDiaperKind != nil { expected.insert("diaper detail") }
-        if hasRoomForTotals && snapshot?.totals(now: now) != nil {
-          for glyph in ["glyph-nurse", "glyph-bottle", "glyph-wet", "glyph-dirty"] {
-            expected.formUnion([
-              "\(glyph) total glyph", "\(glyph) total number", "\(glyph) total unit",
-            ])
-          }
-        }
+      if snapshot?.lastDiaperKind != nil { expected.insert("diaper detail") }
+    }
+    let totals = room.height >= 300 || (!foot && (room.height >= 285 || room.typeSize < .xxLarge))
+    if large && totals && snapshot?.totals(now: now) != nil {
+      for glyph in ["glyph-nurse", "glyph-bottle", "glyph-wet", "glyph-dirty"] {
+        expected.formUnion([
+          "\(glyph) total glyph", "\(glyph) total number", "\(glyph) total unit",
+        ])
       }
     }
     return expected
@@ -207,7 +242,7 @@ extension WidgetFaceLayoutTests {
     let diaper = CareEvent(date: now - 45 * 60, kind: .diaper(.mixed))
     let pump = CareEvent(date: now - 860 * 60, kind: .pumpStart)
     let nursing = [Side.left, .right, .both].map { side in
-      (side, CareEvent(date: now - 860 * 60, kind: .nursingStart(side: side)))
+      (side.rawValue, CareEvent(date: now - 860 * 60, kind: .nursingStart(side: side)))
     }
     let old = CareEvent(date: now - 860 * 60, kind: .bottle(amount: nil))
     let future = CareEvent(date: now + (8 * 60 + 28) * 60, kind: .bottle(amount: nil))
