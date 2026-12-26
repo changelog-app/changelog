@@ -150,6 +150,7 @@ targets:
       - App/QuickLogStore+Loading.swift
       - App/QuickLogStore+Newer.swift
       - App/QuickLogStore+TimerActions.swift
+      - App/QuickLogStore+Undo.swift
       - App/RadialSlot.swift
       - App/SettingsPreferences.swift
       - App/SettingsSyncSetup.swift

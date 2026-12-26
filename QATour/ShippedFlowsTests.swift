@@ -73,10 +73,11 @@ extension ShippedFlowsTests {
       tour.appearance,
       extra: [
         "-qaNewerFixture", "empty", "-qaNow", "2026-01-05T12:00", "-qaCaregivers", "owner",
-        "--fake-account-signed-in",
+        "--fake-account-signed-in", "-qaHoldRemovalUndo", "YES",
       ])
     corrections(tour)
     newerEntries(tour)
+    tour.timelineUndo()
   }
 }
 
@@ -255,7 +256,6 @@ extension ShippedFlowsTests {
     }
     try tour.check(false, "Could not reach the bottom of Today.")
   }
-
 }
 
 extension ShippedFlowsTests {
