@@ -286,6 +286,9 @@ The stacked rows (§15) drop hidden kinds; order unchanged. Pinned Stops follow 
 
 ### 5.4 Quick log widget (widgets addendum §6)
 
+- Unlike Today's Bottle button, the widget repeats the latest usable bottle in one tap,
+  even in locked StandBy after first unlock ([#664 choice A](https://github.com/changelog-app/changelog/issues/664#issuecomment-8018608849)).
+  Without one, open the Bottle sheet. See [widget actions and confirmations](quick-log-widget-addendum.md#c-what-does-a-tap-save).
 - Edit Widget sets four slots on small and five on medium. Empty follows Today's visible
   buttons in Settings order. Off omits a slot. Explicit picks take priority; skip duplicates.
 - Default small order: Bottle, Wet, Dirty, Nursing. Default medium adds Pump.

@@ -6,6 +6,7 @@ struct ChangelogApp: App {
   @UIApplicationDelegateAdaptor(PracticePushDelegate.self) private var pushDelegate
 
   init() {
+    SnapshotPublisher.live.queue.async { CareWidgetFile.confirmation() }
     try? AccountJournalFiles.removeLegacyNursingFlag(in: AccountJournalFiles.appGroupDefaults)
     ShortcutEnvironment.resolveSharing = {
       let runtime = PracticePushRuntime.shared
@@ -53,6 +54,7 @@ private struct LocalJournalRoot: View {
     PebbleRoot(runtime: .shared)
       .task(id: scenePhase) {
         guard scenePhase == .active else { return }
+        SnapshotPublisher.live.clearConfirmation()
         await PracticePushRuntime.shared.selectForegroundWidget()
       }
   }

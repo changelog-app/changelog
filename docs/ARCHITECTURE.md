@@ -1,9 +1,21 @@
 Changelog: native iPhone app, dependency-free domain core.
 Quick log, Timeline, Growth, imports and Siri use one app-private journal. Widgets read a separate
 [local care summary](decisions/0002-storage.md#widget-snapshot); they cannot read the journal.
-Quick log sends explicit starts, stops and diapers to the app process. The app checks
+Quick log sends explicit starts, stops, diapers and bottle repeats to the app process. The app checks
 real mode, resolves open sessions by kind and uses the same verified commit as Siri.
-Publication reloads widgets. Bottle requests the Today sheet.
+Under [#664 choice A](https://github.com/changelog-app/changelog/issues/664#issuecomment-8018608849),
+`LogLastBottleIntent` repeats a bottle even in locked StandBy after first unlock.
+One journal-actor turn selects the newest visible bottle with a positive amount and
+calls `CareLog.commitVerified` with its exact amount and milk type, preserving nil.
+Keep author attribution and `finishSave` for shared logs. Without a match,
+return `OpenBottleSheetIntent` to open the Today sheet.
+
+After a verified Bottle, Wet or Dirty widget save, one publication queue block writes
+the snapshot, updates `confirmation.json` and reloads once. Any other publication
+clears the counts, even for identical content. An unchanged sync merge skips publication.
+Clear on foreground and erase. At process start, clear only expired counts.
+End “Logged” at the first minute entry at least 60 seconds after the last tap.
+On reload, recheck expiry under file coordination before deleting to preserve newer taps.
 In Release, caregiver sync ([ADR 0017](decisions/0017-two-caregiver-sync-supabase.md), [design](sync-design.md)) connects this phone's journal to Supabase once someone creates or joins a log on it. The debug demo uses an in-memory transport.
 CodeQL default setup covers actions, python and ruby. Swift: CI job `build`
 nightly on main tip (owner 2026-12-18 Mac budget; `macos-26` + Xcode 26.6: CodeQL can't trace Xcode 27 or analyze Swift 6.4,
@@ -287,18 +299,24 @@ and `widget-quick-log-{small,medium}-redacted-{light,dark}.png` for hidden Home 
 It also checks the redacted Quick log keeps the chosen idle keys in order whatever runs, a chosen timer key keeps its own
 timer's intent (an omitted timer stops in the app; owner decision on #626) and timer keys speak only their kind.
 `testLockWidgetFaces` also checks Large keeps its totals strip at the xxLarge cap.
-Quick log uses one `AppIntentConfiguration`, with four slots on small and five on medium.
+Quick log uses one `AppIntentConfiguration`, with four optional positions on small and five numbered slots on medium.
+Unset positions fall back to the saved `first` through `fourth` choices, including Off.
 Keep the existing widget kind. WidgetKit stores slots per widget. Core resolves them against
 the current Today settings and keeps running timers reachable, except while iOS hides details (above).
 The snapshot format is unchanged.
 Quick log adds 20 fixed-clock captures:
 `widget-quick-log-{small,medium}-{idle,running,both,two,four}-{light,dark}.png`.
 SpringBoard evidence pairs both native editors in `widget-quick-log-edit-{light,dark}.png`
-and both configured widget sizes in `widget-quick-log-board-{light,dark}.png`.
+and seven synthetic panels in `widget-quick-log-board-{light,dark}.png`.
+Check both configured sizes in `widget-quick-log-installed-{light,dark}.png`.
+Reopen each editor after switching appearance. Check Button 5 is readable.
 On device, check VoiceOver and that an installed widget survives upgrade.
 On device, start both timers. Stop each separately. Check both widgets refresh.
-Try Bottle from a cold launch and from Timeline. Cancel and check no entry appeared.
-Verify locked StandBy logging after first unlock and redaction of elapsed time.
+With no usable bottle, try Bottle from a cold launch and from Timeline.
+Cancel and check no entry or confirmation appeared. Save a bottle, then tap Bottle twice.
+Check “Logged”, then “Logged 2” and both repeats in Timeline.
+Check locked StandBy logging after first unlock and redaction of elapsed time.
+Check no visible or spoken confirmation under redaction, on the Lock Screen or in StandBy.
 In practice, verify buttons open Changelog without adding real entries.
 Check Tinted and Clear on device: the simulator test switches light and dark only.
 Leave Changelog on Timeline, go Home, then tap the installed widget.

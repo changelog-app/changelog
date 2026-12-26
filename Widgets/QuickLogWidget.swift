@@ -15,11 +15,13 @@ enum QuickLogSlot: String, AppEnum {
 
 struct QuickLogConfiguration: WidgetConfigurationIntent {
   static let title: LocalizedStringResource = "Quick log buttons"
-  static let description = IntentDescription(
-    """
-    Empty slots follow Settings. Choose Off to show fewer buttons. \
-    On the small widget, a running timer can replace the last button so you can stop it.
-    """)
+  static let description = IntentDescription("Choose which buttons appear on this widget.")
+
+  // Older small widgets stored the numbered fields. Only an unset position inherits one.
+  @Parameter(title: "Top left") var topLeft: QuickLogSlot?
+  @Parameter(title: "Top right") var topRight: QuickLogSlot?
+  @Parameter(title: "Bottom left") var bottomLeft: QuickLogSlot?
+  @Parameter(title: "Bottom right") var bottomRight: QuickLogSlot?
 
   @Parameter(title: "Button 1", default: .empty) var first: QuickLogSlot
   @Parameter(title: "Button 2", default: .empty) var second: QuickLogSlot
@@ -29,14 +31,14 @@ struct QuickLogConfiguration: WidgetConfigurationIntent {
 
   static var parameterSummary: some ParameterSummary {
     When(widgetFamily: .equalTo, .systemSmall) {
-      Summary {
-        \.$first
-        \.$second
-        \.$third
-        \.$fourth
+      Summary("Choose which buttons appear.") {
+        \.$topLeft
+        \.$topRight
+        \.$bottomLeft
+        \.$bottomRight
       }
     } otherwise: {
-      Summary {
+      Summary("Choose which buttons appear.") {
         \.$first
         \.$second
         \.$third
@@ -46,8 +48,12 @@ struct QuickLogConfiguration: WidgetConfigurationIntent {
     }
   }
 
-  var slots: [QuickLogWidgetLayout.Slot] {
-    [first, second, third, fourth, fifth].compactMap {
+  func slots(for family: WidgetFamily) -> [QuickLogWidgetLayout.Slot] {
+    let choices =
+      family == .systemSmall
+      ? [topLeft ?? first, topRight ?? second, bottomLeft ?? third, bottomRight ?? fourth]
+      : [first, second, third, fourth, fifth]
+    return choices.compactMap {
       QuickLogWidgetLayout.Slot(rawValue: $0.rawValue)
     }
   }
@@ -56,8 +62,25 @@ struct QuickLogConfiguration: WidgetConfigurationIntent {
 struct QuickLogWidgetEntry: WidgetKit.TimelineEntry {
   let care: CareWidgetEntry
   let slots: [QuickLogWidgetLayout.Slot]
+  var confirmation: QuickLogConfirmation?
 
   var date: Date { care.date }
+
+  /// Without a readable real snapshot there is no save to confirm. The reload at expiry still removes the file.
+  static func timeline(
+    _ care: WidgetKit.Timeline<CareWidgetEntry>, slots: [QuickLogWidgetLayout.Slot],
+    confirmation: QuickLogConfirmation?
+  ) -> WidgetKit.Timeline<Self> {
+    let ready = care.entries.first.map { $0.content.snapshot != nil && !$0.content.practice }
+    let shown = ready == true ? confirmation : nil
+    return WidgetKit.Timeline(
+      entries: care.entries.map { minute in
+        Self(
+          care: minute, slots: slots,
+          confirmation: shown.flatMap { minute.date < $0.expiry ? $0 : nil })
+      },
+      policy: confirmation.map { .after($0.expiry) } ?? care.policy)
+  }
 }
 
 private struct QuickLogWidgetProvider: AppIntentTimelineProvider {
@@ -70,18 +93,16 @@ private struct QuickLogWidgetProvider: AppIntentTimelineProvider {
 
   func snapshot(for intent: QuickLogConfiguration, in context: Context) async -> Entry {
     let entry = await care.refreshedEntry(isPreview: context.isPreview)
-    return QuickLogWidgetEntry(care: entry, slots: intent.slots)
+    return QuickLogWidgetEntry(care: entry, slots: intent.slots(for: context.family))
   }
 
   func timeline(
     for intent: QuickLogConfiguration, in context: Context
   ) async -> WidgetKit.Timeline<Entry> {
     let entry = await care.refreshedEntry(isPreview: context.isPreview)
-    let timeline = entry.timeline
-    let slots = intent.slots
-    return WidgetKit.Timeline(
-      entries: timeline.entries.map { QuickLogWidgetEntry(care: $0, slots: slots) },
-      policy: timeline.policy)
+    return QuickLogWidgetEntry.timeline(
+      entry.timeline, slots: intent.slots(for: context.family),
+      confirmation: context.isPreview ? nil : CareWidgetFile.confirmation())
   }
 }
 
@@ -95,7 +116,14 @@ struct QuickLogWidget: Widget {
       QuickLogWidgetView(entry: entry)
     }
     .configurationDisplayName("Quick log")
-    .description("Log a diaper or start and stop timers.")
+    // iOS shows this in the gallery and in Edit Widget, but never the parameter summary.
+    .description(
+      """
+      Log a bottle or diaper in one tap, or start and stop timers. \
+      Empty slots follow Settings. Choose Off to show fewer buttons. \
+      On the small widget, a running timer can replace the last button so you can stop it.
+      """
+    )
     .supportedFamilies([.systemSmall, .systemMedium])
   }
 }
@@ -109,7 +137,7 @@ private struct QuickLogWidgetView: View {
     let palette: PebblePalette = colorScheme == .dark ? .dark : .light
     QuickLogFace(
       content: entry.care.content, now: entry.date, family: family, palette: palette,
-      slots: entry.slots
+      slots: entry.slots, confirmation: entry.confirmation
     )
     .containerBackground(palette.surfaceRaised, for: .widget)
   }

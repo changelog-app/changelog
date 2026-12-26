@@ -14,6 +14,8 @@ struct QuickLogFace: View {
   let palette: PebblePalette
   var preferences = LogButtonDefaults.current
   var slots: [QuickLogWidgetLayout.Slot] = []
+  var standby = false
+  var confirmation: QuickLogConfirmation?
 
   @Environment(\.widgetRenderingMode) private var mode
   @Environment(\.showsWidgetContainerBackground) private var showsBackground
@@ -22,6 +24,7 @@ struct QuickLogFace: View {
 
   private var small: Bool { family == .systemSmall }
   private var opensApp: Bool { content.quickLogOverride != nil }
+  private var timesOnly: Bool { standby || !showsBackground || content.practice }
   private var snapshot: WidgetSnapshot? { content.snapshot }
   private var nursing: Date? { snapshot?.runningFeedStart }
   private var pumping: Date? { snapshot?.runningPumpStart }
@@ -94,7 +97,9 @@ struct QuickLogFace: View {
   @ViewBuilder private func button(
     _ title: String, glyph: String, speech: String, action: QuickLogAction?, start: Date? = nil
   ) -> some View {
-    let label = buttonLabel(title, glyph: glyph, start: start)
+    let count = loggedCount(action)
+    let logged = count == 1 ? "Logged" : "Logged \(count)"
+    let label = buttonLabel(count > 0 ? logged : title, glyph: glyph, start: start)
     let name = buttonName(title, action: action, speech: speech, start: start)
     Group {
       #if WIDGET_EXTENSION
@@ -103,7 +108,7 @@ struct QuickLogFace: View {
         } else if let action {
           Button(intent: QuickLogIntent(action: action)) { label }
         } else {
-          Button(intent: OpenBottleSheetIntent()) { label }
+          Button(intent: LogLastBottleIntent()) { label }
         }
       #else
         // Synthetic screenshot faces must never run an intent.
@@ -111,7 +116,26 @@ struct QuickLogFace: View {
       #endif
     }
     .accessibilityLabel(name)
-    .accessibilityHint(action == nil && !opensApp ? "Opens Changelog to enter the amount" : "")
+    .accessibilityValue(count > 0 ? (count == 2 ? "Logged twice" : logged) : "")
+    .accessibilityHint(
+      action == nil && !opensApp
+        ? "Repeats the last amount and milk type. If there’s no previous bottle, opens Changelog."
+        : "")
+  }
+
+  private func loggedCount(_ action: QuickLogAction?) -> Int {
+    guard let confirmation, !opensApp, family == .systemSmall || family == .systemMedium else {
+      return 0
+    }
+    let key: QuickLogConfirmation.Action
+    switch action {
+    case nil: key = .bottle
+    case .wet: key = .wet
+    case .dirty: key = .dirty
+    default: return 0
+    }
+    return confirmation.count(
+      for: key, at: now, redacted: !redaction.isEmpty, showsBackground: !timesOnly)
   }
 }
 
@@ -210,7 +234,9 @@ extension QuickLogFace {
     .background { surface(stop: stop) }
     .contentShape(Rectangle())
   }
+}
 
+extension QuickLogFace {
   static func mediumIdleLabel(_ title: String, glyph: some View, compact: Bool) -> some View {
     VStack(spacing: Pebble.Widget.tight) {
       glyph
@@ -236,7 +262,7 @@ extension QuickLogFace {
 
   private func surface(stop: Bool) -> some View {
     let shape = RoundedRectangle(cornerRadius: small ? Style.smallRadius : Style.mediumRadius)
-    let idleFill = showsBackground ? palette.surfaceRecessed : palette.logButtonFill
+    let idleFill = showsBackground && !standby ? palette.surfaceRecessed : palette.logButtonFill
     let fill = stop ? palette.stopFill : idleFill
     return shape.fill(mode == .accented ? Color.primary.opacity(0.16) : fill)
       .overlay {
