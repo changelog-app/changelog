@@ -9,13 +9,13 @@ own, MAX per PR in all; then, or when the same failure is back, the PR stalls.
 from datetime import datetime, timedelta, timezone
 import json
 import os
+from pathlib import Path
 import re
-import secrets
 import sys
 
 from .owner_identity import owner_login
-from .review import bot, diff_sections, file_list, pull
-from .watchdog import BOT_ID, GitHubOperationError, api, newest, read, run, timestamp
+from .review import bot, outputs, pull
+from .watchdog import BOT_ID, api, newest, read, run, timestamp
 
 WORKFLOW = "actions/workflows/factory-diagnose.lock.yml"
 WAIT = timedelta(minutes=30)
@@ -31,21 +31,8 @@ CI_APP, REQUIRED = 15368, ("ci-core", "ci-ios")
 # #598: a real optional ci-ios-timer red is a red round (guardrail_report), so its second round is diagnosed too.
 FAILING = ("ci-core", "ci-ios-test", "ci-ios-screens", "ci-ios-timer")
 TIMEOUT = "has exceeded the maximum execution time"
-ERROR = re.compile(r"error|fail|assert|exceeded|cannot find|undefined|violation", re.I)
-# Lines that name the failure. #409 run 50329175926: compile lines (`-warnings-as-errors`, `ErrorReporting.swift`)
-# filled LOG_CAP before `TodayLayoutEvidence.swift:187: error:`; four diagnoses in a row answered `unknown`.
-# #602 run 51221720242: CoreUI's `fromBundle:error:]` selector lines counted as decisive and passing tests named
-# `failed…` filled the cap; the Swift Testing `✘ Test … recorded an issue` line never reached the agent (`unknown`).
-DECISIVE = re.compile(rf"(?<![\w:])error:|Test Case .* failed|✘ Test .* recorded an issue|\*\* .*FAILED \*\*"
-                      rf"|^(?:FAIL|ERROR):|Traceback|{TIMEOUT}", re.I)
-QUIET = re.compile(r"[✔◇] |Test Case '.*' (?:passed|started)")
-STAMP = re.compile(r"^\d{4}-\d\d-\d\dT[\d:.]+Z ")
 ANSI = re.compile(r"\x1b\[[0-9;]*[A-Za-z]")
-PATH = re.compile(r"(?<![\w/.-])((?:App|Packages|Shared|Widgets|Controls|AppTests|QuickLogUITests|ControlIntentTests"
-                  r"|QATour|scripts|tests|docs)/[\w+./-]+\.(?:swift|py|rb|sh|yml|json|md))")
-WORKSPACE = re.compile(r"/(?:Users|home)/runner/work/[^/\s]+/[^/\s]+/")
-# #296: a 300-char line cap cut the decisive `strip holds FFF8EC×4579`; the agent answered `unknown`.
-LOG_CAP, LINE_CAP, FILE_CAP, FILES = 16_000, 1_000, 40_000, 8
+TREES = {"ci-ios-test": "ci-ios-failure", "ci-ios-screens": "ci-ios-screens-failure"}
 
 
 def asks(comments):
@@ -171,52 +158,9 @@ def failures(repo, head):
     return out
 
 
-def excerpt(log):
-    """Error lines with one line of context, timestamps and colour stripped, capped; decisive lines claim the cap
-    first, output keeps log order."""
-    lines = [ANSI.sub("", STAMP.sub("", line)).rstrip()[:LINE_CAP] for line in log.splitlines()]
-    hits = [i for i, line in enumerate(lines)
-            if ERROR.search(line) and not QUIET.search(line) and not line.lstrip().startswith(("+", "echo ", "if ", "#"))]
-    keep, seen, size, cut = set(), set(), 0, False
-    for tier in ([i for i in hits if DECISIVE.search(lines[i].lstrip())], hits):
-        for i in tier:
-            for j in range(max(i - 1, 0), min(i + 2, len(lines))):
-                if not lines[j] or lines[j] in seen:
-                    continue
-                if size + len(lines[j]) + 1 > LOG_CAP:
-                    cut = True
-                    continue
-                seen.add(lines[j])
-                keep.add(j)
-                size += len(lines[j]) + 1
-    return "\n".join(lines[j] for j in sorted(keep)) + ("\n[log excerpt truncated]" if cut else "")
-
-
-def evidence_paths(evidence, changed):
-    """Files the failure names first (runner workspace prefix stripped), then project.yml, then changed Swift.
-    #313: the failing test, named only by its absolute path, sat behind project.yml, repeated script mentions
-    from the whole log and changed files; it never reached the prompt and the agent answered `unknown`."""
-    named = PATH.findall(WORKSPACE.sub("", evidence))
-    return list(dict.fromkeys([*named, "project.yml", *(f for f in changed if f.endswith(".swift"))]))
-
-
-def contents(repo, head, paths):
-    """Files the evidence names, at the PR head, within FILE_CAP; an oversized file is skipped, not a stop."""
-    blocks, total = [], 0
-    for path in paths[:FILES]:
-        try:
-            text = read("-H", "Accept: application/vnd.github.raw", f"repos/{repo}/contents/{path}?ref={head}")
-        except (GitHubOperationError, OSError):  # A deleted or binary path just stays out of the prompt.
-            continue
-        block = f"--- {path} (numbered)\n" + "\n".join(f"{i}: {line}" for i, line in enumerate(text.splitlines(), 1))
-        if total + len(block) > FILE_CAP:
-            continue
-        blocks.append(block)
-        total += len(block)
-    return "\n\n".join(blocks) or "none"
-
-
 def collect():
+    """The failure as files for the read-only agent; the workflow puts the PR head's files beside them. Packed into the prompt
+    under caps, the decisive line or file went missing (#296, #313, #409, #602, #679)."""
     repo, n, head = os.environ["GITHUB_REPOSITORY"], int(os.environ["PR_NUMBER"]), os.environ["HEAD_SHA"]
     if n <= 0 or not SHA.fullmatch(head):
         raise ValueError("Invalid diagnosis input")
@@ -224,23 +168,20 @@ def collect():
     failed = failures(repo, head)
     if not failed:
         raise ValueError("No failed required check on the bound head")
-    evidence = []
+    out, summary = Path("evidence"), [f"Head SHA: {head}", f"Pull request: {pr['title'][:200]}"]
+    out.mkdir(exist_ok=True)
     for r, notes in failed:
         log = read("--allow-escape-sequences", f"repos/{repo}/actions/jobs/{r['id']}/logs")
-        lines = [f"- {n.get('path')}:{n.get('start_line')}: {' '.join(str(n.get('message') or '').split())[:LINE_CAP]}"
-                 for n in notes[:20]]
-        evidence.append(f"Job {r['name']}: {r['conclusion']}\nAnnotations:\n" + ("\n".join(lines) or "none")
-                        + f"\nLog excerpt:\n{excerpt(log)}")
-    files = api(f"repos/{repo}/pulls/{n}/files?per_page=100", paginate=True)
-    named = evidence_paths("\n\n".join(evidence), [f["filename"] for f in files])
-    diffs, unreviewed = diff_sections(files)
-    text = (f"Head SHA: {head}\n\nPull request: {pr['title'][:200]}\n\n" + "\n\n".join(evidence)
-            + f"\n\nRepository files at the head:\n\n{contents(repo, head, named)}"
-            + f"\n\nChanged files ({len(files)}):\n{file_list(files, unreviewed)}\n\nPull request diff:")
-    with open(os.environ["GITHUB_OUTPUT"], "a", encoding="utf-8") as out:
-        for key, value in (("context", text), ("diff_1", diffs[0]), ("diff_2", diffs[1])):
-            fence = "EOF_" + secrets.token_hex(16)
-            out.write(f"{key}<<{fence}\n{value}\n{fence}\n")
+        (out / f"{r['name']}.log").write_text(ANSI.sub("", log), encoding="utf-8")
+        summary.append("\n".join([f"Job {r['name']}: {r['conclusion']}", *(
+            f"- {x.get('path')}:{x.get('start_line')}: {' '.join(str(x.get('message') or '').split())}" for x in notes)]))
+        if r["name"] in TREES:  # A build failure has none.
+            run("run", "download", r["details_url"].split("/runs/")[1].split("/")[0], "--repo", repo, "--name", TREES[r["name"]],
+                "--dir", str(out / f"{r['name']}-ui"), allowed=(0, 1))
+    (out / "pr.diff").write_text("".join(
+        f"diff --git a/{f.get('previous_filename') or f['filename']} b/{f['filename']} [{f['status']}]\n{f.get('patch') or 'no patch'}\n"
+        for f in api(f"repos/{repo}/pulls/{n}/files?per_page=100", paginate=True)), encoding="utf-8")
+    outputs(context="\n\n".join(summary)[:60_000])  # Fits an environment variable; the logs have every line.
 
 
 def valid(body, head):

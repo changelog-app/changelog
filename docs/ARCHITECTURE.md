@@ -714,9 +714,9 @@ the branch (as for shared failures), rounds, diagnoses and repair requests count
 (update refused) → goes on with the list it has.
 
 Repair: second red CI round → `stop` dispatches gh-aw `factory-diagnose`
-(build critic model, no tools, threat detection; collect sends
-failed-job log errors, annotations, files they name first (runner path stripped,
-deduped; #313's failing test never reached the prompt) + `project.yml`, diff).
+(build critic model, read-only file tools, threat detection). Evidence = one artifact: whole failed-job logs, UI trees,
+annotations, diff, repo at the head (no links, hidden files or pictures), all data, nothing from it runs (packed excerpts
+lost the decisive line: #296, #313, #409, #602, #679). Fix only in test code → says whether the shipped app has the fault (#733).
 Verified `Factory diagnosis (v1)` comment (Root cause, Fix, Check; any label ending and Markdown inside, `@` only in code: #684's exact
 fix sat in a code block and was deleted; `unknown` counts, it names what the agent lacks and Copilot has the code and
 the failure artifact, #679) → repair links it in one owner `@copilot` round with the failed jobs and artifact; that
@@ -741,7 +741,7 @@ ask on its source item). ci-core test `test_target_sources`: a `Stem+Part.swift`
 from failed or timed-out jobs; jobs cancelled before any runner = automatic
 re-runs every 5 min until they get one, the head changes or the PR closes or is halted (Actions token; PR note on
 retries 1, 4, 7, …; main runs: bot-log note); never a round or stall (coordinator 2026-12-25, #719: was 6 h per run).
-GitHub allows 50 re-runs per run; then none is asked for, notes stop, the 4 h stall note follows. None on a
+GitHub allows 50 re-runs per run; then none is asked for and notes stop (open, unparked PR: 4 h stall note follows). None on a
 conflicting PR (needs a new head) or a hand-parked one (green can't unpark it) (coordinator 2026-12-24, #651, #598). Same for the newest `main` push CI run, also when
 only a release job (`testflight`, `qa-tour`, `build`) starved beside a real
 failure (coordinator 2026-12-16: TestFlight sat behind a red qa-tour), and for the newest older push whose release
