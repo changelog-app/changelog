@@ -270,11 +270,8 @@ extension QuickLogScreenshotTests {
 
     def test_a_round_reads_its_paths_and_the_plan_it_builds(self):
         pr = {"EVENT": "pull_request", "PR_NUMBER": "7"}
-        # The review also reads a line with text after the number; this copy waits for a PR that runs iPhone jobs anyway.
-        lines = "- Fixes #5\nPart of #6.\nclose #7 \nIt fixes #8\nresolved #9\n"
-        self.assertEqual(ci_paths.CLOSES.findall(lines), review.LINKS.findall(lines))
-        bot = {"id": ci_paths.BOT}  # Anyone can comment on an issue; only the factory's plan counts.
-        files = {"pulls/7/files": [self.changed("App/ErasePhoneButton.swift")], "pulls/7": [{"body": "- Fixes #5\n- Fixes #6\n"}],
+        bot = {"id": ci_paths.BOT_ID}  # Anyone can comment on an issue; only the factory's plan counts.
+        files = {"pulls/7/files": [self.changed("App/ErasePhoneButton.swift")], "pulls/7": [{"body": "- Fixes #5. The plan's two pictures.\n- Fixes #6\n"}],
                  "issues/5/comments": [[{"user": bot, "body": "timers"}, {"user": None, "body": "Factory plan (v1)"},
                                         {"user": {"id": 1}, "body": "Factory plan (v1)\n`radial-pump-large-light`"},
                                         {"user": bot, "body": "Factory plan (v1)\n`growth-dark-1` `timeline-dark-2`"}]]}

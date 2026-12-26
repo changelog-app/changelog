@@ -21,6 +21,9 @@ import re
 import subprocess
 import sys
 
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))  # `python3 -I` leaves the checkout off sys.path.
+from scripts.factory.watchdog import BOT_ID, LINKS  # noqa: E402
+
 # Everything ci-ios builds, tests, runs or installs. tests/test_ci_paths.py pins it: may grow, never shrink.
 # #571 retired the Control Center extension and its test paths.
 TRIGGERS = (
@@ -190,15 +193,10 @@ def users():
     return found
 
 
-BOT = 41898282  # github-actions[bot] posts the plans.
-# scripts/factory/review.py LINKS: the review reads the same plans.
-CLOSES = re.compile(r"(?im)^\s*(?:- )?(?:fix(?:es|ed)?|clos(?:e|es|ed)|resolv(?:e|es|ed)|part of) +#([1-9]\d*)[. \t]*$")
-
-
 def plans(number):
     """The published plans a PR builds. The review compares the pictures they name, so the round captures those too."""
     [pull, *_] = gh(f"pulls/{int(number)}")
-    links = list(dict.fromkeys(CLOSES.findall(pull["body"] or "")))[:3]
+    links = list(dict.fromkeys(LINKS.findall(pull["body"] or "")))[:3]
     found = []
     for link in links:
         try:
@@ -207,7 +205,7 @@ def plans(number):
             print(f"::warning::Plan check of #{link} failed ({type(error).__name__}); its pictures don't count.", file=sys.stderr)
             continue
         found += [c["body"] for c in comments
-                  if (c.get("user") or {}).get("id") == BOT and c["body"].startswith("Factory plan (v1)")]
+                  if (c.get("user") or {}).get("id") == BOT_ID and c["body"].startswith("Factory plan (v1)")]
     return "\n".join(found)
 
 

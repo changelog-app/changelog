@@ -15,7 +15,7 @@ LOG = 84
 COPILOT_ID = 198982749
 DEPENDABOT_ID = 49699333
 # The lines of a pull request that name its issues: the keyword comes first, a sentence may follow, as GitHub reads them
-# (#749 waited on `Fixes #736. The plan's one-word fix.`). scripts/ci_paths.py keeps its own copy.
+# (#749 waited on `Fixes #736. The plan's one-word fix.`).
 NAMES = r"(?im)^\s*(?:- )?(?:fix(?:es|ed)?|clos(?:e|es|ed)|resolv(?:e|es|ed)%s) +#([1-9]\d*)\b"
 FIXES, LINKS = re.compile(NAMES % ""), re.compile(NAMES % "|part of")
 
