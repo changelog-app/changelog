@@ -351,7 +351,7 @@ Partner Off reuses #408 Leave copy. Owner Off uses [End sharing](sharing-addendu
 
 ## 12. Tests and QA tour
 
-- **`QATour/SharingExitTour.swift`:** check the unconfirmed warning, then relaunch to an empty Timeline. Check wrapping at AX5 and one VoiceOver announcement on device.
+- **`QATour/SharingExitTour.swift`:** check the unconfirmed warning, then relaunch to an empty Timeline. After interrupted erase, relaunch, log locally, and check the Data footnote. Check wrapping at AX5 and one VoiceOver announcement on device.
 
 - **`QATour/steps/settings.json`:** retake every `settings` and `settings-about` frame (light, dark, ax5). The erase steps show the Data row (`erase-phone`), dialog, result, then the empty Timeline.
 - **New steps:** `light:settings-log-buttons`, `dark:settings-log-buttons`, `ax5:settings-log-buttons`, `light:settings-time-shortcuts`, `dark:settings-time-shortcuts`, `light:settings-sync-off`.

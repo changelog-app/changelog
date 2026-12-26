@@ -76,7 +76,7 @@ final class PushDevices {
     clearKey: @escaping (UUID) throws -> Void = { _ in },
     quarantine: Quarantine = .init(
       read: { nil }, write: { _ in throw CocoaError(.fileWriteUnknown) }),
-    blocked: @escaping @MainActor () -> Bool = { false },
+    blocked: @escaping @MainActor () -> Bool = { PhoneErase.blocked },
     connect: @escaping (UUID) async throws -> Connection
   ) {
     self.load = load

@@ -141,6 +141,12 @@ class CiPathsTests(unittest.TestCase):
         self.assertEqual(ci_paths.areas([], "`timeline-dark-2` `save-failed-today-light-ax5-2`"), {"FailedSave", "Timeline"})
         self.assertEqual(ci_paths.areas([], "`widget-quick-log-edit-dark`"), {"WidgetEditor", "Widgets"})
 
+    def test_interrupted_erase_routes_to_settings_pair(self):
+        self.assertEqual(ci_paths.areas(self.changed("App/PhoneErase.swift")), {"Settings"})
+        for palette in ("light", "dark"):
+            with self.subTest(palette=palette):
+                self.assertEqual(ci_paths.areas([], f"`settings-erase-interrupted-{palette}`"), {"Settings"})
+
     @staticmethod
     def edit(text, *lines, **more):
         """A patch that rewrites these lines, as GitHub sends it for a file that now reads `text`."""

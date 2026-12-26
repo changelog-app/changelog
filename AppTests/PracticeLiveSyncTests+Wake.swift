@@ -7,6 +7,59 @@
 
   /// A push, the time iOS gives, and what goes up when either runs out.
   extension PracticeLiveSyncTests {
+    @Test func interruptedEraseKeepsLiveWidgetDataFromReturning() throws {
+      let directory = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
+      defer { try? FileManager.default.removeItem(at: directory) }
+      let marker = directory.appending(path: "PhoneErase")
+      try FileManager.default.createDirectory(at: marker, withIntermediateDirectories: true)
+      let container = directory.appending(path: "widget")
+      let member = SyncPolicy.$realDataOverride.withValue(false) {
+        PushDevices.Member(user: UUID(), log: UUID(), join: UUID())
+      }
+      let events = [CareEvent(kind: .diaper(.wet))]
+      let times = WidgetSnapshot(summary: Core.Summary(events: events), generatedAt: .now)
+      let known = (times: times, shared: UUID())
+      try PhoneErase.recordDirectory.withValue(marker) {
+        let published = try PracticeWidgetPublication.publish(
+          events, member: member, pending: false, in: container,
+          reload: { Issue.record("Reloaded after interrupted erase") })
+        let publishedKnown = try PracticeWidgetPublication.publishKnown(
+          known, member: member, in: container)
+        let containerAbsent = try LocalErase.isAbsent(container)
+        #expect(!published)
+        #expect(!publishedKnown)
+        #expect(containerAbsent)
+      }
+      #expect(
+        try PracticeWidgetPublication.publish(
+          events, member: member, pending: false, in: container, reload: {}))
+      #expect(try PracticeWidgetPublication.publishKnown(known, member: member, in: container))
+      let scope = CareWidgetFile.Member(user: member.user, log: member.log, join: member.join)
+      #expect(try CareWidgetFile.known(for: scope, in: container)?.shared == known.shared)
+    }
+
+    @Test func eraseWarningUsesOnlyCurrentMembershipRole() throws {
+      let directory = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
+      defer { try? FileManager.default.removeItem(at: directory) }
+      let user = UUID()
+      let flow = makeFlow(PracticeLiveSync { _, _ in nil }, directory: directory, user: user)
+      flow.page = .home
+      #expect(flow.ownerBeforeErase == nil)
+      flow.page = .owner
+      #expect(flow.ownerBeforeErase == true)
+      flow.page = .joined(conflicts: nil)
+      #expect(flow.ownerBeforeErase == false)
+      flow.page = .home
+      try flow.scope().file.write(
+        CaregiverMembershipRecord(logID: UUID(), joinID: UUID(), completed: true, wasOwner: true))
+      #expect(flow.ownerBeforeErase == true)
+      flow.sharingEnded = true
+      #expect(flow.ownerBeforeErase == nil)
+      flow.sharingEnded = false
+      flow.recordedUser = UUID()
+      #expect(flow.ownerBeforeErase == nil)
+    }
+
     @Test func wakeUploadsWhatWasSavedOfflineAndTimersOnlyOnceStopped() async throws {
       try await withSharedPhone { member, directory, server in
         server.pageFailure = .offline
@@ -47,12 +100,18 @@
         try await hidden.wake()
         // Its mark alone is enough: not even a membership check, whatever the account says.
         let marked = try launch(member, in: directory, server: server)
-        marked.live.erasing = { true }
         server.checkingMembership = false
-        try await marked.wake()
-        #expect(marked.flow.liveMembership == nil)
-        try await marked.flow.restoreForPush()
-        #expect(await marked.live.fetch(flow: marked.flow) == .noData)
+        let marker = directory.appending(path: "PhoneErase")
+        try FileManager.default.createDirectory(at: marker, withIntermediateDirectories: true)
+        try Data([0]).write(to: marker.appending(path: "pending.json"))
+        try await PhoneErase.recordDirectory.withValue(marker) {
+          try await marked.wake()
+          #expect(marked.flow.liveMembership == nil)
+          try await marked.flow.restoreForPush()
+          await marked.live.start(flow: marked.flow, member: member)
+          #expect(!marked.live.isReady(for: marked.flow))
+          #expect(await marked.live.fetch(flow: marked.flow) == .noData)
+        }
         #expect(marked.flow.liveMembership == member && !server.checkingMembership)
         #expect(server.pages == pages && server.uploads.isEmpty)
 

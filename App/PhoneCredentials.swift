@@ -13,8 +13,12 @@ enum PhoneCredentials {
   }
 
   static func erase() throws {
-    for query in try queries() {
-      let status = SecItemDelete(query)
+    try erase(group: privateGroup(), delete: SecItemDelete)
+  }
+
+  static func erase(group: String, delete: (CFDictionary) -> OSStatus) throws {
+    for query in queries(group: group) {
+      let status = delete(query)
       guard status == errSecSuccess || status == errSecItemNotFound else {
         throw AccountRequestError.unavailable
       }
@@ -22,17 +26,20 @@ enum PhoneCredentials {
   }
 
   static func verifyAbsent() throws {
+    try verifyAbsent(group: privateGroup()) { SecItemCopyMatching($0, nil) }
+  }
+
+  static func verifyAbsent(group: String, copy: (CFDictionary) -> OSStatus) throws {
     // SDK currentSession also returns nil for undecodable or inaccessible Keychain items.
     // Check OSStatus directly, including sessions belonging to a previous project configuration.
-    for query in try queries() {
-      guard SecItemCopyMatching(query, nil) == errSecItemNotFound else {
+    for query in queries(group: group) {
+      guard copy(query) == errSecItemNotFound else {
         throw AccountRequestError.unavailable
       }
     }
   }
 
-  private static func queries() throws -> [CFDictionary] {
-    let group = try privateGroup()
+  private static func queries(group: String) -> [CFDictionary] {
     return [
       (authService, group), (deviceService, group),
       (WidgetCredentials.service, WidgetCredentials.group),

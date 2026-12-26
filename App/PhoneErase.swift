@@ -8,8 +8,22 @@ final class PhoneErase {
     var result: PhoneRemoval?
   }
 
-  nonisolated private static let directory = URL.applicationSupportDirectory.appending(
-    path: "PhoneErase")
+  nonisolated static let recordDirectory = TaskLocal(wrappedValue: defaultDirectory)
+  nonisolated private static var directory: URL { recordDirectory.get() }
+  nonisolated private static let defaultDirectory =
+    fixtureDirectory?.appending(path: "PhoneErase")
+    ?? URL.applicationSupportDirectory.appending(path: "PhoneErase")
+  nonisolated static var fixtureDirectory: URL? {
+    #if DEBUG && targetEnvironment(simulator)
+      guard ProcessInfo.processInfo.arguments.contains("--fake-account-erase-interrupted"),
+        let name = UserDefaults.standard.string(forKey: "qaJournal"), UUID(uuidString: name) != nil
+      else { return nil }
+      return FileManager.default.temporaryDirectory.appending(path: "QATour/\(name)")
+    #else
+      return nil
+    #endif
+  }
+
   nonisolated static var blocked: Bool {
     WidgetCredentials.eraseBlocked || (try? LocalErase.isAbsent(directory)) != true
   }
@@ -21,12 +35,13 @@ final class PhoneErase {
   private let fenceSession: () -> Void
   private let logout: @MainActor () async throws -> Void
   private let clear: () throws -> Void
+  private let remove: (URL) throws -> Void
 
   init(
     directory: URL = PhoneErase.directory, flag: URL? = WidgetCredentials.eraseFlag,
     devices: PushDevices, requests: EraseRequests = EraseRequests(),
     fenceSession: @escaping () -> Void, logout: @escaping @MainActor () async throws -> Void,
-    clear: @escaping () throws -> Void
+    clear: @escaping () throws -> Void, remove: @escaping (URL) throws -> Void = LocalErase.remove
   ) {
     file = PushDeviceFile(directory: directory, project: "pending")
     self.flag = flag
@@ -35,6 +50,7 @@ final class PhoneErase {
     self.fenceSession = fenceSession
     self.logout = logout
     self.clear = clear
+    self.remove = remove
   }
 
   func begin() throws {
@@ -59,6 +75,14 @@ final class PhoneErase {
   }
 
   func eraseCredentials() async throws -> PhoneRemoval {
+    let removal = try await resolveRegistration()
+    fenceSession()
+    _ = await requests.attempt(logout)
+    try clear()
+    return removal
+  }
+
+  func resolveRegistration() async throws -> PhoneRemoval {
     guard var record = try file.read() else { throw AccountRequestError.unavailable }
     let target = record.target
     if record.result != .removed {
@@ -70,16 +94,13 @@ final class PhoneErase {
       }
       try file.write(record)
     }
-    fenceSession()
-    _ = await requests.attempt(logout)
-    try clear()
     return record.result ?? .unconfirmed
   }
 
   func finish() throws {
     guard let flag else { throw AccountRequestError.unavailable }
-    try LocalErase.remove(flag)
-    try LocalErase.remove(file.directory)
+    try remove(flag)
+    try remove(file.directory)
   }
 
   func checkSignIn() throws {
