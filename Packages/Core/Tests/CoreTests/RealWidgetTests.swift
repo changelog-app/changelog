@@ -116,7 +116,7 @@
         for local in [local, nil] {
           let shown = WidgetSnapshot.showing(
             server: reply, known: left.known?.times, shared: left.known?.shared, local: local,
-            phone: left.phone, now: noon)
+            phone: left.phone)
           #expect(DrawnWidget(shown) == DrawnWidget(opened))
           #expect(shown.practice == false && shown.countsAreCurrent)
         }
@@ -141,7 +141,7 @@
         #expect(await store.summaries.count == 1)
         let shown = WidgetSnapshot.showing(
           server: try await store.widget(), known: left.known?.times, shared: left.known?.shared,
-          local: nil, phone: left.phone, now: noon)
+          local: nil, phone: left.phone)
         #expect(shown.lastFeed?.amount == 80 && shown.marks?.count == 2)
       }
     }

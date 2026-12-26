@@ -67,11 +67,17 @@ struct WidgetContentTests {
       {"bottle_ml":90,"day_ms":1767571200000,"diaper":{"at_ms":1767612600000,"kind":"mixed"},\
       "dirty":1,"feed":{"at_ms":1767610800000,"kind":"bottle","ml":90},"feeds":2,"marks":[\
       {"at_ms":1767608400000,"kind":"nursing","side":"left"},\
-      {"at_ms":1767610800000,"kind":"bottle"},{"at_ms":1767612600000,"kind":"diaper"}],\
+      {"at_ms":1767610800000,"kind":"bottle","ml":90},\
+      {"at_ms":1767612600000,"diaper":"mixed","kind":"diaper"}],\
       "since_ms":\(Int64(DayLineWindow(now: noon).start.timeIntervalSince1970 * 1000)),"wet":1}
       """
     #expect(try json(WidgetContent(events: shown, now: noon, calendar: utc)) == expected)
     #expect(try json(WidgetContent(events: shown + hidden, now: noon, calendar: utc)) == expected)
+    // Builds through 2836 still get their day's totals. Here that day is six hours old.
+    let early = event(-420, .bottle(amount: nil))
+    let content = WidgetContent(events: shown + [early], now: noon, calendar: zone(-6))
+    #expect(content?.feeds == 2 && content?.bottleMilliliters == 90)
+    #expect(content?.marks.map(\.milliliters) == [0, nil, 90, nil])
   }
 
   /// Its correction is stamped 30 hours ahead. The app applies it, so the session counts.
@@ -85,7 +91,7 @@ struct WidgetContentTests {
       hlc: .init(wall: ahead, counter: 0))
     let app = WidgetSnapshot(
       summary: Summary(events: [start, edit]), generatedAt: noon, preference: .off, calendar: utc)
-    #expect(app.runningFeedStart == nil && app.today?.feeds == 1)
+    #expect(app.runningFeedStart == nil && app.totals(now: noon)?.feeds == 1)
     #expect(WidgetContent(events: [start, edit], now: noon, calendar: utc)?.feeds == 1)
   }
 
@@ -144,16 +150,15 @@ struct WidgetContentTests {
       serverFeed: noon - 7200, serverDiaper: noon - 5400, changedAt: noon - 5400)
     let times = WidgetSnapshot.merging(
       remote: try reply(nil).snapshot, known: known, local: local, automaticEstimate: false)
-    #expect(times.today == nil && times.lastFeed == nil)
+    #expect(times.totals(now: noon) == nil && times.lastFeed == nil)
     typealias Phone = PhoneWidgetState
     func shown(_ server: PracticeWidgetTimes, _ shared: UUID?, _ phone: Phone?) -> WidgetSnapshot {
       .showing(
-        server: server, known: known, shared: shared, local: local, phone: phone, now: noon,
-        calendar: utc)
+        server: server, known: known, shared: shared, local: local, phone: phone)
     }
     let server = try reply(content)
     let unsent = own + [event(-10, .diaper(.dirty))]
-    #expect(shown(server, own.revision, phone(own)).today?.feeds == 2)
+    #expect(shown(server, own.revision, phone(own)).totals(now: noon)?.feeds == 2)
     #expect(shown(server, own.revision, phone(unsent)) == times)
     #expect(shown(server, nil, phone(own)) == times)
     #expect(shown(server, own.revision, nil) == times)
@@ -175,111 +180,79 @@ struct WidgetContentTests {
     func shown(_ local: WidgetSnapshot?) throws -> WidgetSnapshot {
       .showing(
         server: try reply(content), known: known, shared: own.revision, local: local,
-        phone: phone(own), now: noon, calendar: utc)
+        phone: phone(own))
     }
     #expect(try shown(local) == local)
     // Gone, and nothing new on the server: the content brings all of it back.
     let restored = try shown(nil)
     #expect(restored.lastFeed == local.lastFeed && restored.marks == local.marks)
-    #expect(restored.today?.bottleTotal == 90 && restored.volumeUnit == .fluidOunces)
+    #expect(restored.totals(now: noon)?.bottleTotal == 90 && restored.volumeUnit == .fluidOunces)
   }
 
-  // MARK: Days
+  // MARK: Totals
 
-  @Test func oldSnapshotAndContentCrossMidnight() throws {
-    // The reader's own file is 13 hours old, from the evening before.
-    let evening = [event(-900, .bottle(amount: milliliters)), event(-790, .diaper(.wet))]
-    let local = WidgetSnapshot(
-      summary: Summary(events: evening), generatedAt: noon - 13 * 3600, preference: .fixed(180),
-      calendar: utc)
-    let known = WidgetSnapshot(
-      serverFeed: noon - 900 * 60, serverDiaper: noon - 790 * 60, changedAt: noon - 13 * 3600)
-    func shown(_ content: WidgetContent?, at now: Date) throws -> WidgetSnapshot {
-      .showing(
-        server: try reply(try json(content)), known: known, shared: evening.revision,
-        local: local, phone: phone(evening, estimate: .fixed(180)), now: now, calendar: utc)
+  /// The app stays closed for hours. Each time the line and its totals are what the app would show.
+  @Test func totalsFollowTheLineWithTheAppClosed() throws {
+    let evening = [event(-900, .bottle(amount: milliliters)), event(-715, .diaper(.mixed))]
+    let events = evening + [event(-660, .bottle(amount: nil)), event(-60, .diaper(.wet))]
+    func shown(by publisher: Date) throws -> WidgetSnapshot {
+      let content = try json(WidgetContent(events: events, now: publisher, calendar: utc))
+      return .showing(
+        server: try reply(content), known: nil, shared: evening.revision, local: nil,
+        phone: phone(evening))
     }
-    let events = evening + [event(-60, .bottle(amount: milliliters))]
-    let content = WidgetContent(events: events, now: noon, calendar: utc)
-    let today = try shown(content, at: noon)
-    #expect(today.today(on: noon, calendar: utc)?.feeds == 1)
-    #expect(today.today(on: noon, calendar: utc)?.wet == 0)
-    #expect(today.nextFeedAround == noon + 7200)
-    let opened = WidgetSnapshot(
-      summary: Summary(events: events), generatedAt: noon, preference: .off, calendar: utc)
-    #expect(today.visibleMarks(now: noon) == opened.visibleMarks(now: noon))
-
-    // Published yesterday, drawn today: a new day starts at zero.
-    let tomorrow = noon + 13 * 3600
-    let next = try shown(content, at: tomorrow)
-    #expect(next.today(on: tomorrow, calendar: utc)?.feeds == 0)
-    // The publisher's clock is past midnight already. Nobody knows this phone's day then.
-    let ahead = WidgetContent(events: events, now: tomorrow, calendar: utc)
-    let early = try shown(ahead, at: noon)
-    #expect(early.today(on: noon, calendar: utc) == nil)
-    #expect(early.today(on: tomorrow, calendar: utc)?.feeds == 0)
-    #expect(early.lastFeed != nil)
+    let widget = try shown(by: noon)
+    let opened = WidgetSnapshot(summary: Summary(events: events), generatedAt: noon)
+    for (minutes, feeds, wet) in [(0.0, 1, 2), (4, 1, 2), (6, 1, 1), (61, 0, 1), (661, 0, 0)] {
+      let now = noon + minutes * 60
+      let totals = try #require(widget.totals(now: now))
+      #expect(totals.feeds == feeds && totals.wet == wet && totals.bottleTotal == 0)
+      #expect(totals == opened.totals(now: now))
+      #expect(widget.visibleMarks(now: now) == opened.visibleMarks(now: now))
+    }
+    // The publisher's clock is ten minutes ahead: what it left out may still be on this line.
+    let ahead = try shown(by: noon + 600)
+    #expect(ahead.totals(now: noon) == nil && ahead.totals(now: noon + 600)?.feeds == 1)
   }
 
-  @Test func anotherTimeZoneHidesOnlyTotals() throws {
-    let own = [event(-600, .diaper(.wet))]
-    let theirs = own + [event(-60, .bottle(amount: milliliters))]
-    let known = WidgetSnapshot(serverFeed: nil, serverDiaper: noon - 36000, changedAt: noon - 3600)
-    let content = try json(WidgetContent(events: theirs, now: noon, calendar: zone(-8)))
-    func shown(_ calendar: Calendar) throws -> WidgetSnapshot {
-      .showing(
-        server: try reply(content), known: known, shared: own.revision, local: nil,
-        phone: phone(own), now: noon, calendar: calendar)
-    }
-    let abroad = try shown(zone(1))
-    #expect(abroad.today == nil && !abroad.countsAreCurrent)
-    #expect(abroad.lastFeed?.amount == 90 && abroad.lastDiaperKind == .wet)
-    #expect(abroad.marks?.count == 2)
-    #expect(try shown(zone(-8)).today?.feeds == 1)
-  }
-
-  /// Half an hour after midnight in New York, clocks already on summer time. Panama is an hour
-  /// behind and still in yesterday, whose start was midnight for both.
-  @Test func daylightSavingDoesNotTurnAnotherDayIntoZero() throws {
-    func calendar(_ zone: String) throws -> Calendar {
-      var calendar = Calendar(identifier: .gregorian)
-      calendar.timeZone = try #require(TimeZone(identifier: zone))
-      return calendar
-    }
-    let now = try #require(ISO8601DateFormatter().date(from: "2027-03-15T04:30:00Z"))
-    let feed = CareEvent(date: now - 600, kind: .bottle(amount: milliliters))
+  /// Builds through 2836 don't say what a mark adds. Their marks are all there all the same.
+  @Test func olderPublisherLeavesOnlyTheTotalsOut() throws {
+    let bottle = event(-60, .bottle(amount: milliliters))
     let own: [CareEvent] = []
-    let content = try json(
-      WidgetContent(events: [feed], now: now, calendar: calendar("America/Panama")))
+    let content = try json(WidgetContent(events: [bottle], now: noon, calendar: utc))
+    let old = content.replacingOccurrences(
+      of: "\"kind\":\"bottle\",\"ml\":90}],", with: "\"kind\":\"bottle\"}],")
+    #expect(old != content)
     let shown = WidgetSnapshot.showing(
-      server: try reply(content), known: nil, shared: own.revision, local: nil, phone: phone(own),
-      now: now, calendar: try calendar("America/New_York"))
-    #expect(shown.today == nil && shown.lastFeed?.amount == 90)
+      server: try reply(old), known: nil, shared: own.revision, local: nil, phone: phone(own))
+    #expect(shown.totals(now: noon) == nil && shown.countsAreCurrent)
+    #expect(shown.lastFeed?.amount == 90 && shown.marks?.count == 1)
+    #expect(shown.totals(now: noon + 11.5 * 3600)?.feeds == 0)
   }
 
   @Test func timerRunningHereJoinsTheOthersEntries() throws {
     let own = [event(-700, .diaper(.wet)), event(-90, .nursingStart(side: .left))]
     let known = WidgetSnapshot(serverFeed: nil, serverDiaper: noon - 42000, changedAt: noon - 9000)
-    func shown(_ theirs: [CareEvent], now: Date) throws -> WidgetSnapshot {
+    func shown(_ theirs: [CareEvent]) throws -> WidgetSnapshot {
       let content = try json(
         WidgetContent(events: [own[0]] + theirs, now: noon, calendar: utc))
       return .showing(
         server: try reply(content), known: known, shared: own.revision, local: nil,
-        phone: phone(own, estimate: .fixed(180)), now: now, calendar: utc)
+        phone: phone(own, estimate: .fixed(180)))
     }
-    let later = try shown([event(-60, .bottle(amount: milliliters))], now: noon)
+    let later = try shown([event(-60, .bottle(amount: milliliters))])
     #expect(later.runningFeedStart == noon - 5400 && later.runningFeedSide == .left)
     #expect(later.lastFeed?.kind == .bottle && later.lastFeedStart == noon - 3600)
-    #expect(later.nextFeedAround == nil && later.today?.feeds == 2)
-    let earlier = try shown([event(-120, .bottle(amount: milliliters))], now: noon)
+    #expect(later.nextFeedAround == nil && later.totals(now: noon)?.feeds == 2)
+    let earlier = try shown([event(-120, .bottle(amount: milliliters))])
     #expect(earlier.lastFeed?.kind == .nursing && earlier.lastFeedStart == noon - 5400)
-    // It began yesterday, so today doesn't count it. Nor does it count a start from a fast clock.
-    #expect(try shown([], now: noon + 13 * 3600).today?.feeds == 0)
+    #expect(earlier.totals(now: noon)?.feeds == 2)
+    // It began before the line does. Nor does a start from a fast clock count.
+    #expect(try shown([]).totals(now: noon + 11 * 3600)?.feeds == 0)
     let ahead = [own[0], event(24 * 60, .nursingStart(side: .left))]
     let early = WidgetSnapshot.showing(
       server: try reply(try json(WidgetContent(events: [own[0]], now: noon, calendar: utc))),
-      known: known, shared: ahead.revision, local: nil, phone: phone(ahead), now: noon,
-      calendar: utc)
-    #expect(early.runningFeedStart == noon + 86400 && early.today?.feeds == 0)
+      known: known, shared: ahead.revision, local: nil, phone: phone(ahead))
+    #expect(early.runningFeedStart == noon + 86400 && early.totals(now: noon)?.feeds == 0)
   }
 }

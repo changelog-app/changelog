@@ -797,9 +797,10 @@ one set of merge rules (§3).
     sync of an empty log too.
   - Same revision in both files: the server has all this phone shows. Then `content` replaces the
     entries, and this phone adds its unit, its estimate setting and its running timers. Works with an
-    old or missing `snapshot.json`. A save during the request: local snapshot. A feed running here adds one to the totals of the day it began.
-  - Totals belong to the publisher's day. An earlier day's end at midnight. Hidden while that day
-    hasn't begun here or starts at another moment (time zone).
+    old or missing `snapshot.json`. A save during the request: local snapshot.
+  - Large counts the marks its line draws, plus a feed running here, at the time it draws. No day,
+    no time zone. Hidden if a visible mark doesn't say what it adds (publisher through 2836), if more
+    than 48 were logged, or if the publisher's clock is ahead, until those moments have passed.
   - Nothing newer on the server (whole milliseconds): local snapshot, unchanged, if there is one.
   - Newer, but no content or no matching revision: move only last feed
     and last diaper. Timers running here never change. The day line stays. Totals hide until the

@@ -8,9 +8,26 @@ extension WidgetScreenshotTests {
       let large = element("widget-large", in: app)
       XCTAssertTrue(large.waitForExistence(timeout: Self.busyTimeout))
       let totals = large.descendants(matching: .any)
-        .matching(NSPredicate(format: "label BEGINSWITH %@", "Today:")).firstMatch
+        .matching(NSPredicate(format: "label BEGINSWITH %@", "Last 12 hours:")).firstMatch
       XCTAssertTrue(totals.exists, "Large totals dropped at xxLarge (\(state))")
       XCTAssertTrue(large.frame.contains(totals.frame), "Large totals overflow (\(state))")
+    }
+  }
+
+  /// Half an hour into the day. The line is full, and so are its totals.
+  func captureLargeAfterMidnight(in app: XCUIApplication) {
+    for mode in ["light", "dark"] {
+      launchCareFace(app, state: "idle", mode: mode, sizeCategory: "L", now: "2026-01-06T00:30")
+      let large = element("widget-large", in: app)
+      XCTAssertTrue(large.waitForExistence(timeout: Self.busyTimeout))
+      let speech = "Last 12 hours: 5 feeds, 210 milliliters by bottle, 5 wet, 2 dirty."
+      let totals = large.descendants(matching: .any)
+        .matching(NSPredicate(format: "label == %@", speech))
+      XCTAssertEqual(totals.count, 1, "Totals must count what the line draws")
+      let attachment = XCTAttachment(screenshot: large.screenshot())
+      attachment.name = "widget-face-large-midnight-\(mode)"
+      attachment.lifetime = .keepAlways
+      add(attachment)
     }
   }
 
@@ -42,13 +59,15 @@ extension WidgetScreenshotTests {
   }
 
   private func launchCareFace(
-    _ app: XCUIApplication, state: String, mode: String, sizeCategory: String
+    _ app: XCUIApplication, state: String, mode: String, sizeCategory: String,
+    now: String? = nil
   ) {
     app.terminate()
     app.launchArguments =
       ["-qaJournal", UUID().uuidString, "-AppleLocale", "en_US", "-AppleLanguages", "(en)"]
       + widgetFaceArguments(state, mode: mode)
       + ["-UIPreferredContentSizeCategoryName", "UICTContentSizeCategory\(sizeCategory)"]
+      + (now.map { ["-qaNow", $0] } ?? [])
     app.launch()
   }
 }

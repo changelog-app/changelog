@@ -16,7 +16,7 @@
         return [start, CareEvent(date: ago(minutes - 15), kind: .nursingStop(startID: start.id))]
       }
 
-      // At 2:41 PM: six feeds today, five in the window. Mixed counts in both diaper totals.
+      // Five feeds and five diapers in 12 hours, one of each before. Mixed counts as wet and dirty.
       var events = [
         bottle(790, 90), bottle(390, 90), bottle(self == .heroLong ? 141 : 125, 120),
         CareEvent(date: ago(810), kind: .diaper(.dirty)),

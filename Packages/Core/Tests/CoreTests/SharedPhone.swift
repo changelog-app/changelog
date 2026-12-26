@@ -70,7 +70,7 @@
     let diaper: DiaperKind?
     let marks: [WidgetSnapshot.Mark]
     let estimate: Date?
-    let today: WidgetSnapshot.Today?
+    let totals: WidgetSnapshot.Totals?
     let unit: VolumeUnit?
 
     init(_ snapshot: WidgetSnapshot) {
@@ -81,7 +81,7 @@
       diaper = snapshot.lastDiaperKind
       marks = snapshot.visibleMarks(now: noon)
       estimate = snapshot.nextFeedAround
-      today = snapshot.today(on: noon)
+      totals = snapshot.totals(now: noon)
       unit = snapshot.volumeUnit
     }
   }

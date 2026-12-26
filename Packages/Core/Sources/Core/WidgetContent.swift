@@ -8,6 +8,8 @@ public struct WidgetContent: Codable, Equatable, Sendable {
     let at: Int64  // swiftlint:disable:this identifier_name
     let kind: WidgetSnapshot.RecentKind
     let side: Side?
+    let milliliters: Double?
+    let diaper: DiaperKind?
   }
 
   struct Feed: Equatable, Sendable {
@@ -29,6 +31,7 @@ public struct WidgetContent: Codable, Equatable, Sendable {
   }
 
   let since: Int64
+  /// Builds through 2836 drop content without these five. Newer ones count the marks.
   let day: Int64
   let feeds: Int
   let bottleMilliliters: Double
@@ -54,17 +57,23 @@ public struct WidgetContent: Codable, Equatable, Sendable {
     let summary = Summary(events: events.filter { !running.contains($0.id) })
     let shown = WidgetSnapshot(
       summary: summary, generatedAt: now, preference: .off, calendar: calendar)
-    guard let today = shown.today, let since = Self.milliseconds(DayLineWindow(now: now).start),
-      let day = Self.milliseconds(today.day)
+    let today = summary.entries.compactMap { WidgetSnapshot.Mark($0.value) }
+      .filter { calendar.isDate($0.date, inSameDayAs: now) }
+    guard let totals = WidgetSnapshot.Totals(today),
+      let since = Self.milliseconds(DayLineWindow(now: now).start),
+      let day = Self.milliseconds(calendar.startOfDay(for: now))
     else { return nil }
     self.since = since
     self.day = day
-    feeds = today.feeds
-    bottleMilliliters = today.bottleTotal
-    wet = today.wet
-    dirty = today.dirty
+    feeds = totals.feeds
+    bottleMilliliters = totals.bottleTotal
+    wet = totals.wet
+    dirty = totals.dirty
     marks = (shown.marks ?? []).compactMap { mark in
-      Self.milliseconds(mark.date).map { Mark(at: $0, kind: mark.kind, side: mark.side) }
+      Self.milliseconds(mark.date).map {
+        Mark(
+          at: $0, kind: mark.kind, side: mark.side, milliliters: mark.amount, diaper: mark.diaper)
+      }
     }
     feed = shown.lastFeed.flatMap { feed in
       Self.milliseconds(feed.date).map {
@@ -79,19 +88,14 @@ public struct WidgetContent: Codable, Equatable, Sendable {
     }
   }
 
-  /// `since` is where the day line began then.
-  var published: Date {
-    let start = Date(timeIntervalSince1970: Double(since) / 1000)
-    return start + start.timeIntervalSince(DayLineWindow(now: start).start)
-  }
-
   private static func milliseconds(_ date: Date) -> Int64? { CareEvent.milliseconds(date) }
 }
 
 extension WidgetContent.Mark: Codable {
   private enum CodingKeys: String, CodingKey {
     case at = "at_ms"  // swiftlint:disable:this identifier_name
-    case kind, side
+    case kind, side, diaper
+    case milliliters = "ml"
   }
 }
 

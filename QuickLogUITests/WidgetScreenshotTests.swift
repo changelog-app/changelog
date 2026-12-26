@@ -116,6 +116,7 @@ final class WidgetScreenshotTests: EvidenceTestCase {
     XCTAssertEqual(mismatches, [], "Each Lock Screen face must speak only its summary.")
     assertLargeTotalsAtCap(in: app)
     captureSmallHeroesAtCap(in: app)
+    captureLargeAfterMidnight(in: app)
   }
 
   @MainActor

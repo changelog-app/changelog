@@ -15,7 +15,7 @@ extension ShippedFlowsTests {
         let labels =
           [face.label]
           + face.descendants(matching: .any).allElementsBoundByIndex.map(\.label)
-        let privateSpeech = ["Last feed", "Nursing,", "Feed,", "Last diaper", "Today:"]
+        let privateSpeech = ["Last feed", "Nursing,", "Feed,", "Last diaper", "Last 12 hours:"]
         try tour.check(
           !labels.contains { label in privateSpeech.contains { label.contains($0) } },
           "\(size): feed, diaper and totals speech must be hidden")
@@ -121,8 +121,11 @@ extension ShippedFlowsTests {
         let large = tour.element("widget-large")
         try tour.require(large)
         let totals = large.descendants(matching: .any)
-          .matching(NSPredicate(format: "label BEGINSWITH %@", "Today:"))
+          .matching(NSPredicate(format: "label BEGINSWITH %@", "Last 12 hours:"))
         try tour.check(totals.count == 1, "Expected one totals VoiceOver stop")
+        let feeds = state == "idle" ? 5 : 6
+        try tour.check(
+          totals.firstMatch.label.contains(": \(feeds) feeds, "), "Totals must match the line")
         tour.note =
           "Check chart on the face and Large totals on a separate strip. "
           + "On device, check Tinted and Clear styles and times-only StandBy."

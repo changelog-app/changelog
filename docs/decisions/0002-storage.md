@@ -64,7 +64,7 @@ latest feed start, latest diaper and snapshot generation time. Allow these optio
 
 - Running nursing side; last feed date and kind with nursing side or bottle amount.
 - Next-feed estimate as a date, only when the interval yields an estimate.
-- Local day, feed count, bottle volume total, wet count and dirty count; preferred volume unit.
+- Preferred volume unit. No day totals since [#743](https://github.com/changelog-app/changelog/issues/743): the widget counts the marks.
 - Up to five recent nursing, bottle or diaper entries, each with kind and date only.
 - A Boolean identifying synthetic practice data. The in-memory demo shows “Practice”
   without care data. Never fall back to the real snapshot
@@ -97,7 +97,9 @@ generation never returns times from the previous mode.
 - Last diaper kind: wet, dirty or mixed.
 - Running pump start time only. No pump amounts.
 - Up to 48 day line marks: nursing, bottle or diaper entries that started in the
-  12 hours before generation, each with date, kind and nursing side only.
+  12 hours before generation, each with date, kind and nursing side; since
+  [#743 choice A](https://github.com/changelog-app/changelog/issues/743#issuecomment-8090149134) also a
+  bottle's amount or a diaper's kind. Plus the time since when the marks are complete.
 
 Never include notes, growth entries, names, milk type, or pump data beyond the
 running pump start. Read older files without these optional fields.

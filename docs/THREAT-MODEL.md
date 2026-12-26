@@ -22,7 +22,7 @@ proof of enforcement.
   exports for tests and screenshots.
 - Home Screen widgets reveal up to 48 feed and diaper marks from the last 12 hours.
   VoiceOver can read the last bottle amount, nursing side and diaper kind on all sizes.
-  The large widget also reveals today's totals.
+  The large widget also reveals their totals.
   Lock Screen widgets (Care times, Next feed estimate) and StandBy
   expose only times. Lock Screen times stay visible while the phone is locked, including
   Always On ([owner choice L5 B on #79](https://github.com/changelog-app/changelog/issues/79#issuecomment-7884069023)).

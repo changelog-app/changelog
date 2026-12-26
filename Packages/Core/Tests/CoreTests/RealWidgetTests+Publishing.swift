@@ -55,8 +55,8 @@
         for local in [try await reader.snapshot(.off), nil] {
           let shown = WidgetSnapshot.showing(
             server: try await store.widget(), known: left.known?.times,
-            shared: left.known?.shared, local: local, phone: left.phone, now: noon)
-          #expect(shown.lastFeed?.amount == 80 && shown.today?.feeds == 1)
+            shared: left.known?.shared, local: local, phone: left.phone)
+          #expect(shown.lastFeed?.amount == 80 && shown.totals(now: noon)?.feeds == 1)
         }
       }
     }
