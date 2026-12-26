@@ -64,5 +64,36 @@ class TargetSourcesTests(unittest.TestCase):
             self.assertEqual(missing(root), [])
 
 
+class DebugHookTests(unittest.TestCase):
+    HOOK = re.compile(r'\bnotify_(?:register|post)|\bQA[A-Z]\w*|"[^"]*\bqa[A-Z-]|--fake-')
+
+    def shipped(self, text):
+        """Lines with a QA hook that a release build compiles: outside every `#if DEBUG`."""
+        inside, found = [], []
+        for line in text.splitlines():
+            word, _, condition = line.strip().partition(" ")
+            if word == "#if":
+                inside.append(condition)
+            elif word in ("#elseif", "#else"):
+                inside[-1] = condition
+            elif word == "#endif":
+                inside.pop()
+            elif self.HOOK.search(line) and not any(re.fullmatch(r"DEBUG(?: && .+)?", c) and "||" not in c for c in inside):
+                found.append(line.strip())
+        return found
+
+    def test_no_qa_hook_ships(self):
+        for folder in ("App", "Shared", "Widgets", "Packages/Core/Sources"):
+            for path in sorted((ROOT / folder).rglob("*.swift")):
+                self.assertEqual(self.shipped(path.read_text(encoding="utf-8")), [], f"{path.relative_to(ROOT)}: put it in #if DEBUG")
+
+    def test_finds_a_hook_a_release_build_compiles(self):
+        hook = (ROOT / "App/QAAppearance.swift").read_text(encoding="utf-8")
+        self.assertEqual(self.shipped(hook), [])
+        for condition in ("os(iOS)", "!DEBUG", "DEBUG || os(iOS)"):
+            self.assertTrue(self.shipped(hook.replace("DEBUG && targetEnvironment(simulator)", condition, 1)), condition)
+        self.assertTrue(self.shipped("#if DEBUG\n#else\nnotify_register_dispatch()\n#endif"))
+
+
 if __name__ == "__main__":
     unittest.main()
