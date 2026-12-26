@@ -579,6 +579,10 @@ Keep the log and events until the owner deletes the log or their account
   after a successful catch-up in the current pass, even if no upload remains. If only that fails, the
   pass still counts: entries are through. Retry silently after 1 s, doubling to 60 s.
   A failed read leaves the summary pending.
+- `.unauthorized` pass (no matching enrollment, other account, `pending`): ask for the membership
+  first, at most 10 s. Ended, pending or another enrollment: stop. Still a member, no answer or a
+  failed check: retry like any failed pass, as `401` and `403` do without asking. Same for a pass of a
+  push, widget or Siri save while the app is open; off screen, the next opening asks.
 - [Status (Pebble)](design/sharing-addendum.md#what-this-iphone-shares): healthy sync stays silent.
   “Couldn’t sync” means one thing: the last pass failed, so entries don't go up or don't come in. The
   next good pass clears it. A kept conflict shows in Settings only. Until the first pass after opening
