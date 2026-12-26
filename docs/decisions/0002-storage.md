@@ -104,7 +104,9 @@ running pump start. Read older files without these optional fields.
 Lock Screen and StandBy widgets show only times.
 The remote `widget-summary` may return what the widget shows
 ([owner decision, 2026-12-25](https://github.com/changelog-app/changelog/issues/731)): marks of the last
-12 hours, one day's totals, kind, side and amount of the last feed, kind of the last diaper and the
+12 hours, each with a bottle's amount or a diaper's kind
+([#743 choice A](https://github.com/changelog-app/changelog/issues/743#issuecomment-8090149134)),
+one day's totals, kind, side and amount of the last feed, kind of the last diaper and the
 automatic next-feed time. Same exclusions as above, and no entry IDs. A phone publishes it, built by the
 Core code that writes `snapshot.json`; the server checks the fields and passes it on, and never
 folds entries itself ([decided on #731](https://github.com/changelog-app/changelog/issues/731#issuecomment-8078889037),
