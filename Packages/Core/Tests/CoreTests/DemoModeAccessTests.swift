@@ -126,7 +126,7 @@ struct DemoModeAccessTests {
         try await store.withJournal(demo) { journal in
           signal.yield()
           signal.finish()
-          guard release.wait(timeout: .now() + .seconds(30)) == .success else {
+          guard release.wait(timeout: .now() + .seconds(5)) == .success else {
             throw CancellationError()
           }
           return try journal.load()

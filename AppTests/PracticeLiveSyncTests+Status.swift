@@ -303,7 +303,8 @@
         })
     }
 
-    @Test func slowCheckHoldsUpNoRetry() async throws {
+    @Test(arguments: [true, false])
+    func slowCheckHoldsUpNoRetry(connected: Bool) async throws {
       var hangs = false
       let (gate, open) = AsyncStream<Void>.makeStream()
       let hub = InMemoryMembershipHub(checkRoster: { if hangs { for await _ in gate {} } })
@@ -312,10 +313,17 @@
         { screen, server in
           screen.live.confirmLimit = .milliseconds(20)
           hangs = true
-          try await refuse(.pass, screen, server)
-          let pages = server.pages
-          try await wait { server.pages > pages }
+          if connected {
+            try await refuse(.pass, screen, server)
+          } else {
+            // Nobody rings. The regular look finds out, and the next one still comes in time.
+            server.pageFailure = .unauthorized
+          }
+          try await wait { screen.flow.busy }
+          let (pages, asked) = (server.pages, screen.pauses.count)
+          try await wait { server.pages > pages + 1 }
           #expect(screen.flow.busy)
+          #expect(connected || screen.pauses.dropFirst(asked).allSatisfy { $0 <= 10 })
           open.finish()
           server.pageFailure = nil
           try await wait { screen.says.isEmpty && !screen.flow.busy }
