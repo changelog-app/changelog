@@ -23,8 +23,8 @@ struct WidgetLayoutMarkKey: PreferenceKey {
 #if DEBUG
   struct WidgetPlotReading: Sendable {
     let band: CGRect
-    let now: CGRect?
-    let hours: [CGRect]
+    let now: ClosedRange<Double>?
+    let hours: [ClosedRange<Double>]
   }
 
   extension EnvironmentValues {

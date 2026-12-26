@@ -210,19 +210,10 @@ struct CareDayLine: View {
       }
       #if DEBUG
         if let recordPlot {
-          // SF capitals and digits reach 0.74 of the ascent, and no label goes below its line.
-          func ink(_ text: GraphicsContext.ResolvedText, _ frame: ClosedRange<Double>) -> CGRect {
-            let ascent = text.firstBaseline(in: limit)
-            let bottom = baseline - text.measure(in: limit).height / 2 + ascent
-            return CGRect(
-              x: frame.lowerBound, y: bottom - ascent * 0.74,
-              width: frame.upperBound - frame.lowerBound, height: ascent * 0.74)
-          }
           recordPlot(
             .init(
               band: CGRect(x: 0, y: lanes, width: size.width, height: line.labelHeight),
-              now: labels.now.map { ink(current, $0) },
-              hours: labels.hours.map { ink(hourLabels[$0.key].0, $0.value) }))
+              now: labels.now, hours: Array(labels.hours.values)))
         }
       #endif
     }

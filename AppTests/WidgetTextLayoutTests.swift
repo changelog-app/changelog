@@ -1,0 +1,95 @@
+import SwiftUI
+import Testing
+
+@MainActor
+struct WidgetTextLayoutTests {
+  @Test func boldTextWidensInk() throws {
+    let size = CGSize(width: 300, height: 48)
+    let text = Text("Bold Text changes width").font(.body)
+    let regular = try WidgetTextLayout.read(
+      text.environment(\.legibilityWeight, .regular), size: size)
+    let bold = try WidgetTextLayout.read(text.environment(\.legibilityWeight, .bold), size: size)
+    let regularWidth = try #require(regular.lines.first).bounds.width
+    let boldWidth = try #require(bold.lines.first).bounds.width
+    #expect(boldWidth > regularWidth)
+  }
+
+  @Test func resolvesTextOriginsBeforeCheckingInk() throws {
+    let size = CGSize(width: 160, height: 48)
+    let text = Text("MMMM").font(.system(size: 14))
+    for (offset, overlaps) in [(0.0, true), (70, false)] {
+      let face = ZStack(alignment: .leading) {
+        text
+        text.padding(.leading, offset)
+      }
+      .frame(maxWidth: .infinity, alignment: .leading)
+      let reading = try WidgetTextLayout.read(face, size: size)
+      #expect(reading.lines.count == 2)
+      let violations = reading.violations(in: size, minimumTexts: 2)
+      #expect(violations.isEmpty == !overlaps, "\(violations)")
+    }
+  }
+
+  @Test func detectsTruncationAndMissingText() throws {
+    let size = CGSize(width: 50, height: 48)
+    let fit = try WidgetTextLayout.read(Text("Short"), size: size)
+    #expect(fit.violations(in: size, minimumTexts: 1).isEmpty)
+    #expect(!fit.violations(in: size, minimumTexts: 2).isEmpty)
+    let cut = try WidgetTextLayout.read(
+      Text("This text must be truncated").lineLimit(1), size: size)
+    #expect(!cut.truncated.isEmpty)
+  }
+
+  @Test func detectsTouchingAndOverflow() {
+    let size = CGSize(width: 50, height: 48)
+    let left = WidgetTextLayout.Line(text: 0, bounds: CGRect(x: 10, y: 10, width: 20, height: 10))
+    for (offset, fails) in [(29.0, true), (30, true), (31, true), (32, false), (43, true)] {
+      let right = WidgetTextLayout.Line(
+        text: 1, bounds: CGRect(x: offset, y: 10, width: 8, height: 10))
+      let reading = WidgetTextLayout.Reading(lines: [left, right], truncated: [])
+      #expect(reading.violations(in: size, minimumTexts: 2).isEmpty == !fails, "x = \(offset)")
+    }
+    let below = WidgetTextLayout.Line(text: 1, bounds: CGRect(x: 10, y: 20, width: 8, height: 10))
+    let reading = WidgetTextLayout.Reading(lines: [left, below], truncated: [])
+    #expect(!reading.violations(in: size, minimumTexts: 2).isEmpty)
+  }
+
+  @Test func detectsCrossingAMarkedContainer() throws {
+    #if DEBUG
+      let size = CGSize(width: 100, height: 48)
+      for leading in [0.0, 28.0] {
+        let face = Text("Full value").fixedSize().padding(.leading, leading)
+          .frame(width: 24, height: 25, alignment: .leading).clipped().widgetLayoutMark(.container)
+        let reading = try WidgetTextLayout.read(
+          face.frame(maxWidth: .infinity, alignment: .leading), size: size)
+        #expect(reading.marks.count == 1)
+        #expect(
+          reading.violations(in: size, minimumTexts: 1).contains { $0.contains("leaves container") }
+        )
+      }
+    #endif
+  }
+
+  @Test func detectsMissingTouchingAndOverflowingGlyphs() throws {
+    #if DEBUG
+      let size = CGSize(width: 48, height: 24)
+      let glyph = Circle().frame(width: 20, height: 20).widgetLayoutMark(.obstacle)
+      let present = try WidgetTextLayout.read(glyph, size: size, checksGlyphInk: true)
+      #expect(present.violations(in: size, minimumTexts: 0, expectsGlyph: true).isEmpty)
+      let blank = Color.clear.frame(width: 20, height: 20).widgetLayoutMark(.obstacle)
+      let missing = try WidgetTextLayout.read(blank, size: size, checksGlyphInk: true)
+      #expect(
+        missing.violations(in: size, minimumTexts: 0, expectsGlyph: true).contains(
+          "Missing glyph ink"))
+      let overlap = try WidgetTextLayout.read(
+        HStack(spacing: 0) {
+          glyph
+          glyph
+          glyph
+        }, size: size)
+      let violations = overlap.violations(in: size, minimumTexts: 0)
+      #expect(violations.contains { $0.contains("invalid in") })
+      #expect(violations.contains { $0.contains("touches") })
+    #endif
+  }
+}

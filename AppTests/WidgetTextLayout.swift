@@ -67,7 +67,8 @@ enum WidgetTextLayout {
         }
         for mark in marks {
           switch mark.kind {
-          case .obstacle where Self.touches(line.bounds, mark.bounds):
+          case .obstacle where Self.touches(line.bounds, mark.bounds),
+            .region where mark.element == "dot" && Self.touches(line.bounds, mark.bounds):
             failures.append("Text \(line.text) at \(line.bounds) touches glyph at \(mark.bounds)")
           case .container:
             let belongs = line.origin.map { mark.textOrigins.contains($0) } ?? false
@@ -104,7 +105,7 @@ enum WidgetTextLayout {
             }
             continue
           }
-          if Self.touches(mark.bounds, other.bounds, apart: 2) {
+          if Self.touches(mark.bounds, other.bounds) {
             failures.append(
               "\(mark.kind) at \(mark.bounds) touches \(other.kind) at \(other.bounds)")
           }
@@ -113,11 +114,11 @@ enum WidgetTextLayout {
       return failures
     }
 
-    /// Side by side at least 2 pt apart; text ink half a point less, because it is measured in half points.
-    private static func touches(_ first: CGRect, _ second: CGRect, apart: CGFloat = 1.5) -> Bool {
+    /// Side by side at least 2 pt apart.
+    private static func touches(_ first: CGRect, _ second: CGRect) -> Bool {
       let xGap = max(first.minX, second.minX) - min(first.maxX, second.maxX)
       let yGap = max(first.minY, second.minY) - min(first.maxY, second.maxY)
-      return (yGap < 0 && xGap < apart) || (xGap <= 0 && yGap == 0)
+      return (yGap < 0 && xGap < 2) || (xGap <= 0 && yGap == 0)
     }
   }
   struct Mark {
@@ -185,7 +186,7 @@ enum WidgetTextLayout {
     #if DEBUG
       let result = plot.withLock { $0 }
       if let result, let mark = probe.marks.first(where: { $0.kind == .plot }) {
-        addPlot(result, origin: mark.bounds.origin, to: &reading)
+        try addPlot(result, origin: mark.bounds.origin, image: image, to: &reading)
       }
     #endif
     return reading
@@ -193,25 +194,41 @@ enum WidgetTextLayout {
 
   #if DEBUG
     private static func addPlot(
-      _ result: WidgetPlotReading, origin: CGPoint, to reading: inout Reading
-    ) {
-      guard let now = result.now else {
-        reading.plotFailures.append("Missing now label")
+      _ result: WidgetPlotReading, origin: CGPoint, image: CGImage, to reading: inout Reading
+    ) throws {
+      guard let now = result.now, !result.hours.isEmpty else {
+        reading.plotFailures.append("Missing now or hour labels")
         return
       }
-      if result.hours.isEmpty {
-        reading.plotFailures.append("Missing hour labels")
-      }
-      let frames = ([now] + result.hours).sorted { $0.minX < $1.minX }
+      let pixels = try WidgetRaster.rgba(image)
+      let band = result.band.offsetBy(dx: origin.x, dy: origin.y)
+      let rows = Int(band.minY.rounded())..<Int(band.maxY.rounded())
+      let frames = ([now] + result.hours).sorted { $0.lowerBound < $1.lowerBound }
       for (index, frame) in frames.enumerated() {
-        if frame.isEmpty || !result.band.contains(frame) {
-          reading.plotFailures.append("Day-line label \(frame) leaves band \(result.band)")
+        let left = frame.lowerBound + origin.x
+        let right = frame.upperBound + origin.x
+        let inked = rows.filter { row in
+          (Int(left)..<Int(right.rounded(.up))).contains { column in
+            pixels[(row * image.width + column) * 4 + 3] > 32
+          }
         }
-        if index > 0 && frame.minX - frames[index - 1].maxX < 4 - 0.000_001 {
+        guard let top = inked.first, let bottom = inked.last else {
+          reading.plotFailures.append("Day-line label at \(frame) isn't drawn")
+          continue
+        }
+        // A free row above and below shows that nothing is cut off.
+        if top == rows.lowerBound || bottom == rows.upperBound - 1 {
+          reading.plotFailures.append(
+            "Day-line label at \(frame) fills rows \(top)-\(bottom) of \(rows)")
+        }
+        if index > 0 && frame.lowerBound - frames[index - 1].upperBound < 4 - 0.000_001 {
           reading.plotFailures.append("Day-line labels have less than 4 pt clearance")
         }
         reading.plot.append(
-          Line(text: -index - 1, bounds: frame.offsetBy(dx: origin.x, dy: origin.y)))
+          Line(
+            text: -index - 1,
+            bounds: CGRect(
+              x: left, y: CGFloat(top), width: right - left, height: CGFloat(bottom - top + 1))))
       }
     }
   #endif
@@ -284,98 +301,5 @@ extension WidgetTextLayout {
         .offsetBy(dx: cell.bounds.minX + origin.x, dy: cell.bounds.minY + origin.y)
       return Line(text: cell.placement.id, bounds: bounds, origin: origin)
     }
-  }
-}
-
-@MainActor
-struct WidgetTextLayoutTests {
-  @Test func boldTextWidensInk() throws {
-    let size = CGSize(width: 300, height: 48)
-    let text = Text("Bold Text changes width").font(.body)
-    let regular = try WidgetTextLayout.read(
-      text.environment(\.legibilityWeight, .regular), size: size)
-    let bold = try WidgetTextLayout.read(text.environment(\.legibilityWeight, .bold), size: size)
-    let regularWidth = try #require(regular.lines.first).bounds.width
-    let boldWidth = try #require(bold.lines.first).bounds.width
-    #expect(boldWidth > regularWidth)
-  }
-
-  @Test func resolvesTextOriginsBeforeCheckingInk() throws {
-    let size = CGSize(width: 160, height: 48)
-    let text = Text("MMMM").font(.system(size: 14))
-    for (offset, overlaps) in [(0.0, true), (70, false)] {
-      let face = ZStack(alignment: .leading) {
-        text
-        text.padding(.leading, offset)
-      }
-      .frame(maxWidth: .infinity, alignment: .leading)
-      let reading = try WidgetTextLayout.read(face, size: size)
-      #expect(reading.lines.count == 2)
-      let violations = reading.violations(in: size, minimumTexts: 2)
-      #expect(violations.isEmpty == !overlaps, "\(violations)")
-    }
-  }
-
-  @Test func detectsTruncationAndMissingText() throws {
-    let size = CGSize(width: 50, height: 48)
-    let fit = try WidgetTextLayout.read(Text("Short"), size: size)
-    #expect(fit.violations(in: size, minimumTexts: 1).isEmpty)
-    #expect(!fit.violations(in: size, minimumTexts: 2).isEmpty)
-    let cut = try WidgetTextLayout.read(
-      Text("This text must be truncated").lineLimit(1), size: size)
-    #expect(!cut.truncated.isEmpty)
-  }
-
-  @Test func detectsTouchingAndOverflow() {
-    let size = CGSize(width: 50, height: 48)
-    let left = WidgetTextLayout.Line(text: 0, bounds: CGRect(x: 10, y: 10, width: 20, height: 10))
-    for (offset, fails) in [(29.0, true), (30, true), (31, true), (32, false), (43, true)] {
-      let right = WidgetTextLayout.Line(
-        text: 1, bounds: CGRect(x: offset, y: 10, width: 8, height: 10))
-      let reading = WidgetTextLayout.Reading(lines: [left, right], truncated: [])
-      #expect(reading.violations(in: size, minimumTexts: 2).isEmpty == !fails, "x = \(offset)")
-    }
-    let below = WidgetTextLayout.Line(text: 1, bounds: CGRect(x: 10, y: 20, width: 8, height: 10))
-    let reading = WidgetTextLayout.Reading(lines: [left, below], truncated: [])
-    #expect(!reading.violations(in: size, minimumTexts: 2).isEmpty)
-  }
-
-  @Test func detectsCrossingAMarkedContainer() throws {
-    #if DEBUG
-      let size = CGSize(width: 100, height: 48)
-      for leading in [0.0, 28.0] {
-        let face = Text("Full value").fixedSize().padding(.leading, leading)
-          .frame(width: 24, height: 25, alignment: .leading).clipped().widgetLayoutMark(.container)
-        let reading = try WidgetTextLayout.read(
-          face.frame(maxWidth: .infinity, alignment: .leading), size: size)
-        #expect(reading.marks.count == 1)
-        #expect(
-          reading.violations(in: size, minimumTexts: 1).contains { $0.contains("leaves container") }
-        )
-      }
-    #endif
-  }
-
-  @Test func detectsMissingTouchingAndOverflowingGlyphs() throws {
-    #if DEBUG
-      let size = CGSize(width: 48, height: 24)
-      let glyph = Circle().frame(width: 20, height: 20).widgetLayoutMark(.obstacle)
-      let present = try WidgetTextLayout.read(glyph, size: size, checksGlyphInk: true)
-      #expect(present.violations(in: size, minimumTexts: 0, expectsGlyph: true).isEmpty)
-      let blank = Color.clear.frame(width: 20, height: 20).widgetLayoutMark(.obstacle)
-      let missing = try WidgetTextLayout.read(blank, size: size, checksGlyphInk: true)
-      #expect(
-        missing.violations(in: size, minimumTexts: 0, expectsGlyph: true).contains(
-          "Missing glyph ink"))
-      let overlap = try WidgetTextLayout.read(
-        HStack(spacing: 0) {
-          glyph
-          glyph
-          glyph
-        }, size: size)
-      let violations = overlap.violations(in: size, minimumTexts: 0)
-      #expect(violations.contains { $0.contains("invalid in") })
-      #expect(violations.contains { $0.contains("touches") })
-    #endif
   }
 }

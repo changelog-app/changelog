@@ -165,7 +165,8 @@ struct CareTimeValue: View {
     if let date, date <= now {
       let forms = DayLineWindow.heroForms(since: date, now: now, running: active)
       if forms[0] == "just now" {
-        status(Text("just now"))
+        // Rounded lowercase j draws left of its layout bounds.
+        status(Text("just now")).padding(.leading, 2)
       } else {
         duration(
           CareTimeFit(
