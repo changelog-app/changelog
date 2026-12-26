@@ -15,16 +15,43 @@ final class WidgetScreenshotTests: EvidenceTestCase {
   @MainActor
   func testQuickLogEditor() throws {
     let app = try launchOnFreshSimulator(.light)
-    seedJournal(app)
-    tapWhenEnabled(app.buttons["stopNursing"])
-    assertSaved("Feed saved", in: app)
+    let springboard = XCUIApplication(bundleIdentifier: "com.apple.springboard")
     tapWhenEnabled(app.tabBars.buttons["Timeline"])
-    let rows = app.buttons.matching(identifier: "timelineRow")
-    XCTAssertTrue(rows.firstMatch.waitForExistence(timeout: Self.busyTimeout))
-    let newest = rows.firstMatch.label
-    XCTAssertFalse(newest.hasPrefix("Bottle"), newest)
+    let empty = app.staticTexts["No entries yet."]
+    XCTAssertTrue(empty.waitForExistence(timeout: Self.busyTimeout))
+    tapWhenEnabled(app.tabBars.buttons["Today"])
     XCUIDevice.shared.press(.home)
-    try captureInstalledQuickLog(on: XCUIApplication(bundleIdentifier: "com.apple.springboard"))
+
+    let rows = app.buttons.matching(identifier: "timelineRow")
+    var newest = ""
+    try captureInstalledQuickLog(on: springboard) { small in
+      let page = try homeWidgetPage(on: springboard)
+      let bottle = small.buttons["Log bottle"]
+      tapWhenEnabled(bottle)
+      XCTAssertTrue(app.wait(for: .runningForeground, timeout: Self.busyTimeout))
+      let save = app.buttons["saveBottle"]
+      XCTAssertTrue(save.waitForExistence(timeout: Self.busyTimeout))
+      tapWhenEnabled(app.buttons["Cancel"])
+      XCTAssertTrue(save.waitForNonExistence(timeout: Self.busyTimeout))
+      tapWhenEnabled(app.tabBars.buttons["Timeline"])
+      XCTAssertTrue(empty.waitForExistence(timeout: Self.busyTimeout))
+      tapWhenEnabled(app.tabBars.buttons["Today"])
+      XCUIDevice.shared.press(.home)
+      try showHomeWidgetPage(page, on: springboard)
+      XCTAssertTrue(bottle.waitForExistence(timeout: Self.busyTimeout))
+      XCTAssertFalse((bottle.value as? String ?? "").contains("Logged"))
+
+      app.activate()
+      seedJournal(app)
+      tapWhenEnabled(app.buttons["stopNursing"])
+      assertSaved("Feed saved", in: app)
+      tapWhenEnabled(app.tabBars.buttons["Timeline"])
+      XCTAssertTrue(rows.firstMatch.waitForExistence(timeout: Self.busyTimeout))
+      newest = rows.firstMatch.label
+      XCTAssertFalse(newest.hasPrefix("Bottle"), newest)
+      XCUIDevice.shared.press(.home)
+      try showHomeWidgetPage(page, on: springboard)
+    }
     // The widget's one tap saved one bottle: not lost, not doubled.
     app.activate()
     let saved = XCTNSPredicateExpectation(

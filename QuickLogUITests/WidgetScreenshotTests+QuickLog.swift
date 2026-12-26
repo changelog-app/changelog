@@ -56,7 +56,9 @@ extension WidgetScreenshotTests {
     }
   }
 
-  func captureInstalledQuickLog(on springboard: XCUIApplication) throws {
+  func captureInstalledQuickLog(
+    on springboard: XCUIApplication, checkFallbackAndSeed: (XCUIElement) throws -> Void
+  ) throws {
     var editors: [String: [UIImage]] = [:]
     var faces: [String: [UIImage]] = [:]
     let outside = springboard.coordinate(withNormalizedOffset: CGVector(dx: 0.12, dy: 0.1))
@@ -94,7 +96,11 @@ extension WidgetScreenshotTests {
         outside.tap()
         settle()
       }
-      if size == .medium { logBottle(from: icon) }
+      if size == .small {
+        try checkFallbackAndSeed(icon)
+      } else {
+        logBottle(from: icon)
+      }
       icon.press(forDuration: 1.5)
       try tap("Remove Widget", on: springboard, family: "home")
       try tap("Remove", on: springboard, family: "home")
