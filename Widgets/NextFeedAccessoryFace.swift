@@ -130,10 +130,10 @@ struct NextFeedAccessoryFace: View {
   private func rowStack(digits: CGFloat, suffix: CGFloat, compact: Bool = false) -> some View {
     VStack(alignment: .leading, spacing: 4) {
       ForEach(Array(rows.enumerated()), id: \.offset) { _, row in
-        HStack(spacing: 8) {
+        HStack(spacing: compact ? 5 : 8) {
           glyph(row.glyph).frame(width: 20, height: 20)
             .accessibilityHidden(true)
-          valueView(row.value, digits: digits, suffix: suffix)
+          valueView(row.value, digits: digits, suffix: suffix, compact: compact)
             .fontWidth(compact ? .compressed : nil)
         }
         .fixedSize()
@@ -168,27 +168,34 @@ struct NextFeedAccessoryFace: View {
   }
 
   @ViewBuilder private func valueView(
-    _ value: Value, digits: CGFloat, suffix: CGFloat
+    _ value: Value, digits: CGFloat, suffix: CGFloat, compact: Bool
   ) -> some View {
-    HStack(alignment: .firstTextBaseline, spacing: 5) {
+    let design: Font.Design = compact ? .default : .rounded
+    HStack(alignment: .firstTextBaseline, spacing: compact ? 3 : 5) {
       switch value {
       case .duration(let hero, let tail):
-        HStack(alignment: .firstTextBaseline, spacing: digits * 0.13) {
+        HStack(alignment: .firstTextBaseline, spacing: compact ? 2 : digits * 0.13) {
           ForEach(Array(hero.split(separator: " ").enumerated()), id: \.offset) { index, part in
             HStack(alignment: .firstTextBaseline, spacing: 1) {
-              word(String(part.dropLast()), size: digits, weight: .bold, part: index * 2 + 1)
-              word(String(part.suffix(1)), size: digits / 2, weight: .bold, part: index * 2 + 2)
+              word(
+                String(part.dropLast()), size: digits, weight: .bold, design: design,
+                part: index * 2 + 1)
+              word(
+                String(part.suffix(1)), size: digits / 2, weight: .bold, design: design,
+                part: index * 2 + 2)
             }
           }
         }
         if let tail {
-          word(tail, size: suffix, weight: .semibold, part: hero.contains(" ") ? 5 : 3)
+          word(
+            tail, size: suffix, weight: .semibold, design: design,
+            part: hero.contains(" ") ? 5 : 3)
         }
       case .clock(let time, let period):
-        word(time, size: digits, weight: .bold)
-        if let period { word(period, size: suffix, weight: .semibold, part: 2) }
+        word(time, size: digits, weight: .bold, design: design)
+        if let period { word(period, size: suffix, weight: .semibold, design: design, part: 2) }
       case .words(let text):
-        word(text, size: suffix + 3, weight: .bold)
+        word(text, size: suffix + 3, weight: .bold, design: design)
           // Rounded lowercase j draws left of its layout bounds.
           .padding(.leading, text == "just now" ? 2 : 0)
       }
@@ -197,7 +204,7 @@ struct NextFeedAccessoryFace: View {
   }
 
   private func word(
-    _ text: String, size: CGFloat, weight: Font.Weight, part: Int = 1
+    _ text: String, size: CGFloat, weight: Font.Weight, design: Font.Design, part: Int = 1
   ) -> some View {
     let effectiveWeight: Font.Weight =
       legibilityWeight == .bold ? (weight == .bold ? .heavy : .bold) : weight
@@ -208,7 +215,7 @@ struct NextFeedAccessoryFace: View {
         blue: Double((part >> 2) & 1))
       : (weight == .bold ? previewInk ?? .primary : previewInk?.opacity(0.78) ?? .secondary)
     return Text(text)
-      .font(.system(size: size, weight: effectiveWeight, design: .rounded))
+      .font(.system(size: size, weight: effectiveWeight, design: design))
       .foregroundStyle(ink)
       .lineLimit(1)
       .fixedSize()

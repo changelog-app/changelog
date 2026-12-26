@@ -26,7 +26,6 @@ enum WidgetTextLayout {
       #expect(violations.isEmpty, "\(evidence): \(violations.joined(separator: "; "))")
     }
   }
-
   struct Line {
     let text: Int
     let bounds: CGRect
@@ -47,6 +46,8 @@ enum WidgetTextLayout {
       expectsPlotLabels: Bool = false
     ) -> [String] {
       let content = CGRect(origin: .zero, size: contentSize ?? size)
+      // Renderer anchors and Canvas origins can round to the nearest point.
+      let snapped = content.insetBy(dx: -0.5, dy: -0.5)
       let measured = Set(lines.map(\.text)).count
       var failures: [String] = measured >= minimumTexts ? [] : ["Only \(measured) text views"]
       if expectsGlyph && !inkedGlyph { failures.append("Missing glyph ink") }
@@ -55,7 +56,7 @@ enum WidgetTextLayout {
       failures += truncated.map { "Text \($0) truncated" }
       let allText = lines + plot
       for (index, line) in allText.enumerated() {
-        if !content.contains(line.bounds) {
+        if !(line.text < 0 ? snapped : content).contains(line.bounds) {
           failures.append("Text \(line.text) at \(line.bounds) leaves \(content)")
         }
         for other in allText.dropFirst(index + 1) where line.text != other.text {
@@ -80,7 +81,7 @@ enum WidgetTextLayout {
           }
         }
       }
-      failures += markViolations(in: content)
+      failures += markViolations(in: snapped)
       return failures
     }
 
@@ -118,7 +119,6 @@ enum WidgetTextLayout {
       return (yGap < 0 && (xGap < clearance || xGap == 0)) || (xGap <= 0 && yGap == 0)
     }
   }
-
   struct Mark {
     let kind: WidgetLayoutMark
     let bounds: CGRect

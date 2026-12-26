@@ -330,6 +330,7 @@ private struct TimeShortcutsSettings: View {
           customMinutes = String(current)
           showsCustomMinutes = true
         }
+        .accessibilityIdentifier("customTimeShortcut")
       } label: {
         HStack(spacing: 6) {
           Text("\(DurationText.compact(minutes: current)) ago")

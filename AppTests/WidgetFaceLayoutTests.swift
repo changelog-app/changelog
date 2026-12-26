@@ -99,6 +99,17 @@ struct WidgetFaceLayoutTests {
     }
   }
 
+  @Test func allowsRoundedAnchorsButRejectsRealOverflow() {
+    let size = CGSize(width: 113.95, height: 113.95)
+    for (edge, overflows) in [(114.0, false), (115.0, true)] {
+      let bounds = CGRect(x: 0, y: 96, width: edge, height: edge - 96)
+      let reading = WidgetTextLayout.Reading(
+        lines: [], truncated: [], marks: [.init(kind: .region, bounds: bounds)],
+        plot: [.init(text: -1, bounds: bounds)])
+      #expect(reading.violations(in: size, minimumTexts: 0).isEmpty == !overflows)
+    }
+  }
+
 }
 
 extension WidgetFaceLayoutTests {

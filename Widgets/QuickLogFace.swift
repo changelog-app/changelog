@@ -38,11 +38,13 @@ struct QuickLogFace: View {
         min(
           Style.mediumHeight,
           (geometry.size.height - Style.statusHeight) / CGFloat(max(1, rows.count)) - gap))
-      keys(rows, mediumHeight: mediumHeight)
+      keys(rows, width: geometry.size.width, mediumHeight: mediumHeight)
     }
   }
 
-  private func keys(_ rows: [[QuickLogWidgetLayout.Tile]], mediumHeight: CGFloat) -> some View {
+  private func keys(
+    _ rows: [[QuickLogWidgetLayout.Tile]], width: CGFloat, mediumHeight: CGFloat
+  ) -> some View {
     VStack(alignment: .leading, spacing: 0) {
       if small {
         if opensApp {
@@ -58,9 +60,12 @@ struct QuickLogFace: View {
         header.invalidatableContent()
       }
       ForEach(Array(rows.enumerated()), id: \.offset) { index, row in
+        let tileWidth = floor(max(0, width - gap * CGFloat(row.count - 1)) / CGFloat(row.count))
         if !small { Spacer(minLength: gap) }
         HStack(spacing: gap) {
-          ForEach(row, id: \.self, content: tile)
+          ForEach(row, id: \.self) { key in
+            tile(key).frame(width: small ? nil : tileWidth)
+          }
         }
         .frame(height: small ? nil : mediumHeight)
         .padding(.top, small && index > 0 ? gap : 0)
@@ -277,9 +282,19 @@ extension QuickLogFace {
         .font(.caption.weight(.semibold))
         .frame(idealHeight: Style.smallTile, maxHeight: .infinity)
       } else {
-        HStack(spacing: gap) {
+        HStack(spacing: stop ? Pebble.Widget.tight : gap) {
           image
-          Text(title).minimumScaleFactor(0.45).widgetLayoutMark(.text, "\(title) key label")
+          Group {
+            if stop {
+              ViewThatFits(in: .horizontal) {
+                Text(title).fixedSize(horizontal: true, vertical: false)
+                Text("Stop").minimumScaleFactor(0.45)
+              }
+            } else {
+              Text(title).minimumScaleFactor(0.45)
+            }
+          }
+          .widgetLayoutMark(.text, "\(title) key label")
         }
         .font(.subheadline.weight(.semibold))
         .frame(maxHeight: .infinity)

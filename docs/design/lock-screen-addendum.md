@@ -48,7 +48,7 @@ and the circular/inline exception in [Flat F](flat-addendum.md).
 
 - **Size:** Use the measured content sizes in `widget.sizes` ([Pebble tokens](pebble-tokens.json)).
   The approved 140, 147 and 172 pt comparison widths are design probes, not measurements.
-  If the 17 pt Next feed rows still don't fit, use compressed text and 20 pt rows.
+  If the 17 pt Next feed rows still don't fit, use compressed system text, tighter gaps, and 20 pt rows.
 - **Vibrant:** the Lock Screen renders `.vibrant`, so palette colours don't apply. Match widgets § hierarchy and glyphs, not colours.
   - `.primary`: row glyphs, times, feed marks, the running bar, the now dot.
   - `.secondary`: "ago", AM/PM, diaper marks, the day line estimate marker.

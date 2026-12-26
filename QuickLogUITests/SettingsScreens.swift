@@ -267,11 +267,19 @@ extension QuickLogScreenshotTests {
     tapWhenEnabled(shortcuts)
     let page = app.navigationBars["Time shortcuts"]
     XCTAssertTrue(page.waitForExistence(timeout: Self.busyTimeout))
-    XCTAssertTrue(app.switches["timeRingEnabled"].exists)
+    let ring = app.switches["timeRingEnabled"]
+    XCTAssertTrue(ring.exists)
     let detail = try capture(
       app, scroll: app.scrollViews.firstMatch, named: "settings-time-shortcuts-\(mode)",
       palette: palette)
-    choose(app.buttons["Custom…"], from: element("timeShortcut1", in: app))
+    let first = app.buttons["timeShortcut1"]
+    tapWhenEnabled(ring)
+    XCTAssertTrue(first.wait(for: \.isEnabled, toEqual: false, timeout: Self.busyTimeout))
+    tapWhenEnabled(ring)
+    let customItem = app.descendants(matching: .any).matching(
+      NSPredicate(format: "identifier == %@ OR label == %@", "customTimeShortcut", "Custom…")
+    ).firstMatch
+    choose(customItem, from: first)
     XCTAssertTrue(
       app.navigationBars["Custom time shortcut"].waitForExistence(timeout: Self.busyTimeout))
     let sheet = app.scrollViews.containing(.textField, identifier: "Minutes").firstMatch

@@ -83,7 +83,7 @@ struct CareDayLine: View {
   @Environment(\.calendar) private var calendar
   @Environment(\.redactionReasons) private var redaction
   @Environment(\.locale) private var locale
-  @ScaledMetric(relativeTo: .caption2) private var labelScale = 1.0
+  @ScaledMetric(relativeTo: .caption2) private var scaledLabelHeight: CGFloat = 14
   #if DEBUG
     @Environment(\.recordWidgetPlot) private var recordPlot
   #endif
@@ -95,7 +95,7 @@ struct CareDayLine: View {
   }
   private var lanes: CGFloat { line.height - line.labelHeight }
   private var labelHeight: CGFloat {
-    line.labelHeight == 0 ? 0 : ceil((line.labelHeight + 1) * labelScale)
+    line.labelHeight == 0 ? 0 : ceil(scaledLabelHeight) + 2
   }
   private var feed: CGFloat { line.feedChip }
   private var surface: Color { palette.surfaceRaised }
