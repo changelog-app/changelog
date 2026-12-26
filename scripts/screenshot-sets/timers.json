@@ -11,7 +11,8 @@
     "App/PumpStopSheet.swift",
     "App/QuickLogCards.swift",
     "App/RunningFeedAccessory.swift",
-    "QuickLogUITests/ConcurrentTimerScreens.swift"
+    "QuickLogUITests/ConcurrentTimerScreens.swift",
+    "QuickLogUITests/TodayLayoutEvidence.swift"
   ],
   "light": [
     "quick-log-light-idle",

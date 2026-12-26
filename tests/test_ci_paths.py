@@ -7,6 +7,7 @@ import unittest
 from unittest.mock import patch
 
 from scripts import ci_flow, ci_paths
+from scripts.factory import review
 from tests.factory_fixtures import FAILED_SESSION, RESTARTED, SUCCEEDED
 from tests.test_assignment_isolation import WORKFLOWS, load_workflow
 
@@ -157,7 +158,7 @@ class CiPathsTests(unittest.TestCase):
   func seed() {
     c()
   }
-  @MainActor func testDayLineLight() throws { try d() }
+  @MainActor internal func testDayLineLight() throws { try d("{") }
   func last() {}
 }
 """
@@ -177,7 +178,7 @@ class CiPathsTests(unittest.TestCase):
                     self.assertEqual(areas(**self.edit(text, *lines)), found)
             # Only removed lines: in a test, then a helper between two tests.
             self.assertEqual(areas(patch="@@ -9,2 +9,1 @@\n-    x()\n     b()", changes=1), {"MainOnly"})
-            self.assertEqual(areas(patch="@@ -15,2 +15,1 @@\n-  func x() {}\n   @MainActor func testDayLineLight() throws { try d() }",
+            self.assertEqual(areas(patch="@@ -15,2 +15,1 @@\n-  func x() {}\n " + text.splitlines()[14],
                                    changes=1), {"Today"})
             # No patch, one cut short, or main moved the lines: every test in the file.
             for more in ({}, self.edit(text, 9, changes=9), self.edit("\n" + text, 10)):
@@ -196,6 +197,7 @@ class CiPathsTests(unittest.TestCase):
         for name, code, area in (("SettingsScreens", "func testSheetsStayOpenAcrossDynamicTypeBoundary", "MainOnly"),
                                  ("SettingsScreens", "func captureAutomatic", "Estimates"),
                                  ("ConcurrentTimerScreens", "func captureFailedSave", "FailedSave"),
+                                 ("TodayLayoutEvidence", "func assertTodayBottom", "Timers"),
                                  ("GrowthAndNoteEvidence", "func captureDayLineNearHour", "DayLine"),
                                  ("PracticeSyncScreens", "func verifyExitRetry", "SharingSetup"),
                                  ("HomeWidgetEvidence", "func addHomeWidget", "WidgetEditor"),
@@ -222,6 +224,7 @@ class CiPathsTests(unittest.TestCase):
 
     def test_a_round_reads_its_paths_and_the_plan_it_builds(self):
         pr = {"EVENT": "pull_request", "PR_NUMBER": "7"}
+        self.assertEqual(ci_paths.CLOSES.pattern, review.LINKS.pattern)
         bot = {"id": ci_paths.BOT}  # Anyone can comment on an issue; only the factory's plan counts.
         files = {"pulls/7/files": [self.changed("App/SettingsView.swift")], "pulls/7": [{"body": "- Fixes #5\n"}],
                  "issues/5/comments": [[{"user": bot, "body": "timers"}, {"user": None, "body": "Factory plan (v1)"},
@@ -257,12 +260,13 @@ class CiPathsTests(unittest.TestCase):
             self.assertRegex(name, r"^[a-z0-9]+(-[a-z0-9]+)*$")
         written = []
         for path in sorted((ROOT / "QuickLogUITests").glob("*.swift")):
-            kind = None
+            kind, before = None, len(written)
             for line in path.read_text(encoding="utf-8").splitlines():
                 if match := ci_paths.TEST_TYPE.match(line):
                     kind = match[1]
                 elif match := ci_paths.TEST_FUNC.match(line):
                     written.append(f"{kind}/{match[2]}")
+            self.assertEqual(len(re.findall(r"\bfunc\s+`?test", path.read_text(encoding="utf-8"))), len(written) - before, path)
         # A test no set lists would never run.
         self.assertEqual(sorted(t for t in tests if not t.startswith("QATour/")), sorted(written))
 

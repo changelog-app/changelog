@@ -378,9 +378,11 @@ class ScreenshotExportTests(unittest.TestCase):
         code, log, _ = self.export([*names, "account-light-signin", "quick-log-dark-2"])
         self.assertEqual(code, 1)
         self.assertIn("account-light-signin came twice, quick-log-dark-2 came twice.", log)
-        code, log, _ = self.export(names, light=["timeline-dark-near-hour"])  # A light test took it.
-        self.assertEqual(code, 1)
-        self.assertIn("timeline-dark-near-hour came from the other pass.", log)
+        for more, problem in ((["quick-log-dark-3"], "timeline-dark-near-hour came from the other pass, quick-log-dark-3 came"),
+                              (["quick-log-light-4"], "quick-log-light-3 is missing")):
+            code, log, _ = self.export([*names, *more], light=["timeline-dark-near-hour", "quick-log-dark-3"])
+            self.assertEqual(code, 1)
+            self.assertIn(problem, log)
 
     def test_workflow_extracts_with_the_same_areas_it_ran(self):
         jobs = load_workflow(WORKFLOWS / "ci.yml")["jobs"]

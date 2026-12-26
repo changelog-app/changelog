@@ -87,8 +87,8 @@ def registry():
 
 
 HUNK = re.compile(r"@@ -\d+(?:,\d+)? \+(\d+)(?:,\d+)? @@")
-TEST_FUNC = re.compile(r"(\s*)(?:@MainActor\s+)?func (test\w+)\(\)")
-TEST_TYPE = re.compile(r"\s*(?:final\s+)?(?:class|extension)\s+(\w+)")
+TEST_FUNC = re.compile(r"(\s*)(?:@?\w+\s+)*func (test\w+)\(\)")
+TEST_TYPE = re.compile(r"\s*(?:@?\w+\s+)*(?:class|extension)\s+(?!func\b|var\b)(\w+)")
 
 
 def touched(file, lines):
@@ -127,8 +127,10 @@ def edited_tests(file, text):
             current, end = f"{kind}/{match[2]}", match[1] + "}"
         if current:
             tests[number] = current
-            if line.startswith(end) or match and line.count("{") == line.count("}") > 0:
-                current = None  # Its closing brace: what follows belongs to no test.
+            below = next((row for row in lines[number:] if row.strip()), "")
+            # Its closing brace, or a one-line test: what follows belongs to no test.
+            if line.startswith(end) or match and "}" in line and not below.startswith(match[1] + " "):
+                current = None
     edits = touched(file, lines)
     if edits is None:
         return set(tests.values()), True
@@ -138,7 +140,8 @@ def edited_tests(file, text):
 
 
 BOT = 41898282  # github-actions[bot] posts the plans.
-CLOSES = re.compile(r"(?i)\b(?:fix(?:es|ed)?|clos(?:e|es|ed)|resolv(?:e|es|ed)|part of) +#(\d+)")
+# scripts/factory/review.py LINKS: the review reads the same plans.
+CLOSES = re.compile(r"(?im)^\s*(?:- )?(?:fix(?:es|ed)?|clos(?:e|es|ed)|resolv(?:e|es|ed)|part of) +#([1-9]\d*)[. \t]*$")
 
 
 def plans(number):

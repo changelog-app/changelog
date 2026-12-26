@@ -866,7 +866,7 @@ with less; the widget editor runs after the widget boards, in the same job. `ci-
 `EveryRound`; merge groups compile only. Update `minutes` when a test grows.
 Both run `scripts/ci-ios.sh`: build, boot, unit tests (`ci-ios-test`), light pass, dark pass, widget editor. Same signing
 in both, for the App Group. `MainOnly` runs in the full suite, and on a PR that edits its tests or a claimed helper file.
-`ci-ios.sh extract` stops on a picture that is missing, repeated or came from the other mode's pass.
+`ci-ios.sh extract` stops on a picture that is missing, repeated or from the other mode's pass, and on a gap in pages.
 With the widget boards run the QA tour's two `widget-redacted-*` steps, light, red on failure (2026-12-25: nothing else
 checks what hidden widgets speak, #631 nearly shipped a leak); dark ones stay in the tour.
 Setup is mostly the first-boot data migration, ~7–11 min (runs 49780087643, 49794305943). UI tests 6–10 min after the

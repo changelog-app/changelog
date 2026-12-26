@@ -148,7 +148,8 @@ run_shard() {
 }
 
 # Copies every screenshot the sets of $areas name; each must be there exactly once, from its own light or dark pass (the
-# widget tests take both in one). A longer page N of a named page 1 comes along. tests/test_ci_paths.py checks the sets.
+# widget tests take both in one). Further pages of a named page 1 come along, without a gap. tests/test_ci_paths.py
+# checks the sets.
 extract() {
   local out="$RUNNER_TEMP/quick-log-attachments" shots="$RUNNER_TEMP/quick-log-shots" bundle manifests=() problems name file
   mkdir -p "$shots"
@@ -165,10 +166,13 @@ extract() {
   jq -n --arg on "$areas" --slurpfile sets <(cat "$sets_dir"/*.json) --slurpfile taken <(cat /dev/null ${manifests[@]+"${manifests[@]}"}) '
     ($on | split(",")) as $on
     | [$sets[] | select(.area | IN($on[])) | (.light, .dark) // [] | .[]] as $named
-    | [$taken[][] | select(.name | IN($named[]) or (test("-[2-8]$") and (sub("[2-8]$"; "1") | IN($named[]))))] as $found
+    | [$taken[][] | .of = (.name | if IN($named[]) then . else sub("-[2-8]$"; "-1") end)
+       | select(.of | IN($named[]))] as $found
+    | [$found[] | select(.name != .of) | .name | capture("^(?<screen>.*-)(?<n>[3-8])$")
+       | "\(.screen)\((.n | tonumber) - 1)"] as $before
     | [$sets[] | select(any(.tests[]; endswith("Dark"))) | .dark[]] as $late
-    | {found: $found, missing: ($named - [$found[].name]),
-       astray: [$found[] | select((.name | IN($named[])) and .dark != (.name | IN($late[]))) | .name],
+    | {found: $found, missing: ($named + $before - [$found[].name]),
+       astray: [$found[] | select(.dark != (.of | IN($late[]))) | .name],
        twice: [$found | group_by(.name)[] | select(length > 1) | .[0].name]}' > "$out.json"
   problems="$(jq -r '[(.missing[] | "\(.) is missing"), (.astray[] | "\(.) came from the other pass"), (.twice[] | "\(.) came twice")] | join(", ")' "$out.json")"
   if [[ -n "$problems" ]]; then
