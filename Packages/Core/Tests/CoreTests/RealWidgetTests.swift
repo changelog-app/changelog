@@ -199,6 +199,17 @@
         try await phone.log(-50, .nursingStop(startID: feed))
         try await phone.live.synchronize()
         #expect(try await isShared())
+        // Older builds sent timers while they ran. Another phone's waits, and nobody reopened ours.
+        try await store.add([CareEvent(date: noon - 3000, kind: .nursingStart(side: .left))])
+        try await phone.live.synchronize()
+        #expect(try await phone.live.diagnostics().heldCount == 1)
+        #expect(try await isShared())
+        let early = try await phone.log(-49.5, .nursingStart(side: .left))
+        try phone.rewriteState {
+          $0["confirmed"] = ($0["confirmed"] as? [String] ?? []) + [early.uuidString]
+        }
+        #expect(try await isShared())
+        try await phone.log(-49.2, .nursingStop(startID: early))
         // The others can make a pump a feed. This phone would keep its reopened one.
         let pump = try await phone.log(-49, .pumpStart)
         let end = try await phone.log(-45, .pumpStop(startID: pump))

@@ -70,8 +70,9 @@ extension Journal {
     // Compare what widgets show, not lists of what waits: an entry the log refused, a failed save
     // and a reopened session count too. A note doesn't, and neither does a timer running here.
     // The others still have a reopened session as finished, and can make a pump a feed.
+    let running = Set(summary.openSessions.map(\.id))
     let reopened = Timeline(events: events).openSessions.contains {
-      state.confirmed.contains($0.id)
+      state.confirmed.contains($0.id) && !running.contains($0.id)
     }
     // Content leaves out what doesn't fit or isn't due yet. Compare those too.
     let start = DayLineWindow(now: now).start
