@@ -76,6 +76,24 @@ extension QuickLogScreenshotTests {
   }
 
   @MainActor
+  func startAXPump(_ app: XCUIApplication) {
+    let logPump = app.buttons["logPump"]
+    let scroll = app.scrollViews.firstMatch
+    let stopPump = app.buttons["stopPumping"]
+
+    // At AX sizes the banner sits in the scroll flow; its dismissal moves logPump mid-tap.
+    waitForBannerToClear(app)
+    for _ in 0..<7 where !logPump.isHittable {
+      let above = logPump.frame.midY < scroll.frame.midY
+      drag(scroll, from: above ? 0.25 : 0.85, to: above ? 0.85 : 0.25)
+    }
+    tapWhenEnabled(logPump)
+    let start = app.buttons["Start pumping"]
+    tapWhenEnabled(start)
+    XCTAssertTrue(stopPump.waitForExistence(timeout: Self.busyTimeout))
+  }
+
+  @MainActor
   func snapshotNode(
     _ node: any XCUIElementSnapshot, matching matches: (any XCUIElementSnapshot) -> Bool
   ) -> (any XCUIElementSnapshot)? {

@@ -1,9 +1,11 @@
 {
   "area": "Timers",
-  "minutes": 13.1,
+  "minutes": 13.8,
   "tests": [
     "QuickLogScreenshotTests/testTimersLight",
-    "QuickLogScreenshotTests/testTimersDark"
+    "QuickLogScreenshotTests/testTimersDark",
+    "QuickLogScreenshotTests/testShortPumpStopLight",
+    "QuickLogScreenshotTests/testShortPumpStopDark"
   ],
   "paths": [
     "App/PumpStopSheet.swift",
@@ -20,7 +22,8 @@
     "quick-log-light-both-bottom",
     "quick-log-light-pump-after-stop",
     "quick-log-light-pumping",
-    "quick-log-light-pumping-bottom"
+    "quick-log-light-pumping-bottom",
+    "short-pump-stop-light"
   ],
   "dark": [
     "quick-log-dark-idle",
@@ -31,6 +34,7 @@
     "quick-log-dark-both-bottom",
     "quick-log-dark-pump-after-stop",
     "quick-log-dark-pumping",
-    "quick-log-dark-pumping-bottom"
+    "quick-log-dark-pumping-bottom",
+    "short-pump-stop-dark"
   ]
 }

@@ -1,3 +1,4 @@
+import UIKit
 import XCTest
 import notify
 
@@ -7,6 +8,7 @@ extension QuickLogScreenshotTests {
     try exerciseRadialNursing(.light)
     try captureRadialRings(.light)
     try captureBottleHistory(.light)
+    try captureRadialTimeLabels(.light)
   }
 
   @MainActor
@@ -14,6 +16,7 @@ extension QuickLogScreenshotTests {
     try exerciseRadialNursing(.dark)
     try captureRadialRings(.dark)
     try captureBottleHistory(.dark)
+    try captureRadialTimeLabels(.dark)
   }
 
   @MainActor
@@ -51,12 +54,15 @@ extension QuickLogScreenshotTests {
   private func exerciseRadialNursing(_ palette: Palette) throws {
     let app = try launchRadialFixture(palette, clock: true)
     let banner = app.staticTexts["radialSavedBanner"]
-    dragRadial(app.buttons["logNursing"], in: app, radius: 120, degrees: 16)
+    dragRadial(app.buttons["logNursing"], in: app, radius: 120)
     waitForLabel(banner, "Feed started", in: app)
+    let start = app.staticTexts.matching(
+      NSPredicate(format: "label BEGINSWITH %@", "Both sides, at 11:45"))
+    XCTAssertTrue(start.firstMatch.exists, "Expected a 15-minute backdated start")
     let stop = app.buttons["stopNursing"]
     dragRadial(stop, in: app, radius: 16)
     XCTAssertTrue(stop.exists, "Releasing inside the hub must not activate Stop")
-    dragRadial(stop, in: app, radius: 66)
+    dragRadial(stop, in: app, radius: 66, degrees: -40)
     let receipt = app.staticTexts.matching(identifier: "radialSavedBanner")
       .matching(NSPredicate(format: "label == %@", "Feed saved")).firstMatch
     XCTAssertTrue(
@@ -67,7 +73,7 @@ extension QuickLogScreenshotTests {
     XCTAssertTrue(rows.firstMatch.waitForExistence(timeout: Self.busyTimeout))
     let label = rows.firstMatch.label
     XCTAssertTrue(
-      label.hasPrefix("Nursing, both, 15 min"), "Expected a backdated stop, got \(label)")
+      label.hasPrefix("Nursing, both, 10 min"), "Expected a backdated stop, got \(label)")
     XCTAssertEqual(rows.count, 1)
   }
 
@@ -137,6 +143,65 @@ extension QuickLogScreenshotTests {
       .matching(NSPredicate(format: "label BEGINSWITH %@", "Bottle"))
     XCTAssertTrue(rows.firstMatch.waitForExistence(timeout: Self.busyTimeout))
     XCTAssertEqual(rows.count, 1)
+  }
+
+  @MainActor
+  private func captureRadialTimeLabels(_ palette: Palette) throws {
+    for ax5 in palette == .light ? [false, true] : [false] {
+      let timeArgs = [
+        "-qaJournal", UUID().uuidString, "-qaNow", "2026-12-15T10:00", "-qaRadialClock", "YES",
+        "-qaRadialPreview", "YES", "-qaRadialTimePreview", "YES",
+        "-quickLogShortcutMinutes", "15,90,119",
+        "-AppleLanguages", "(en)", "-AppleLocale", "en_US",
+      ]
+      let axArgs = [
+        "-UIPreferredContentSizeCategoryName",
+        UIContentSizeCategory.accessibilityExtraExtraExtraLarge.rawValue,
+      ]
+      let app = try launchOnFreshSimulator(palette, arguments: timeArgs + (ax5 ? axArgs : []))
+      let size = ax5 ? "-ax5" : ""
+      captureTimeLabels(
+        "radial-time\(size)-\(palette.rawValue)", button: app.buttons["logDiaper"], in: app)
+
+      let log = app.buttons["logNursing"]
+      for _ in 0..<3 where !log.isHittable { app.scrollViews.firstMatch.swipeUp() }
+      choose(app.buttons["Both"], from: log)
+      let stop = app.buttons["stopNursing"].firstMatch
+      XCTAssertTrue(stop.waitForExistence(timeout: Self.busyTimeout))
+      XCTAssertTrue(stop.wait(for: \.isEnabled, toEqual: true, timeout: Self.busyTimeout))
+      app.terminate()
+      app.launchArguments = app.launchArguments.map {
+        $0 == "2026-12-15T10:00" ? "2026-12-15T12:00" : $0
+      }
+      app.launch()
+      captureTimeLabels(
+        "radial-stop-time\(size)-\(palette.rawValue)", button: stop, in: app)
+    }
+  }
+
+  @MainActor
+  private func captureTimeLabels(_ name: String, button: XCUIElement, in app: XCUIApplication) {
+    dragRadial(button, in: app, radius: 16)
+    let labels = [(15, "15min"), (90, "1h 30min"), (119, "1h 59min")]
+    var bounds: [CGRect] = []
+    for (minutes, value) in labels {
+      let segment = element("radialSegment.time.\(minutes)", in: app)
+      waitForLabel(segment, value, in: app)
+      XCTAssertTrue(settled(segment))
+      let frame = segment.frame
+      XCTAssertTrue(app.frame.contains(frame), "\(value) is clipped")
+      XCTAssertFalse(bounds.contains { $0.intersects(frame) }, "\(value) overlaps another label")
+      bounds.append(frame)
+    }
+    XCTAssertGreaterThan(bounds[1].height, bounds[0].height * 1.5)
+    let readout = element("radialReadout", in: app)
+    XCTAssertTrue(readout.waitForExistence(timeout: Self.busyTimeout))
+    XCTAssertTrue(readout.label.contains("\(labels[1].1) ago"), readout.label)
+
+    let shot = XCTAttachment(screenshot: app.screenshot())
+    shot.name = name
+    shot.lifetime = .keepAlways
+    add(shot)
   }
 
   @MainActor

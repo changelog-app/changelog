@@ -27,6 +27,7 @@ extension QuickLogScreenshotTests {
     captureScreen("picker")
 
     captureStandardLogSheets(app, captureScreen: captureScreen)
+    captureLogMenus(app, captureScreen: captureScreen)
     return shots
   }
 
@@ -44,6 +45,8 @@ extension QuickLogScreenshotTests {
     for (kind, screen) in screens {
       if kind != "bottle" { tapWhenEnabled(app.buttons["logAnything"]) }
       tapWhenEnabled(app.buttons["logPicker.\(kind)"])
+      if kind == "diaper" { tapWhenEnabled(app.buttons["Mixed"]) }
+      if kind == "nursing" { tapWhenEnabled(app.buttons["Both"]) }
       revealLogSheetControl(when, in: sheet)
       captureScreen(screen)
       if kind == "bottle" {
@@ -64,7 +67,31 @@ extension QuickLogScreenshotTests {
   }
 
   @MainActor
-  private func revealLogSheetControl(_ control: XCUIElement, in scroll: XCUIElement) {
+  private func captureLogMenus(
+    _ app: XCUIApplication, captureScreen: @MainActor (String) -> Void
+  ) {
+    for (kind, titles) in [
+      ("Diaper", ["Wet", "Dirty", "Mixed"]), ("Nursing", ["Left", "Right", "Both", "No side"]),
+    ] {
+      let button = app.buttons["log\(kind)"]
+      let earlier = app.buttons["Earlier…"]
+      for _ in 0..<3 {
+        if earlier.exists { break }
+        tapWhenEnabled(button)
+        if earlier.waitForExistence(timeout: 5) { break }
+      }
+      XCTAssertTrue(settled(earlier))
+      for title in titles { XCTAssertTrue(app.buttons[title].isHittable, title) }
+      captureScreen("menu-\(kind.lowercased())")
+      tapWhenEnabled(earlier)
+      let cancel = app.buttons["Cancel"].firstMatch
+      tapWhenEnabled(cancel)
+      XCTAssertTrue(cancel.waitForNonExistence(timeout: Self.busyTimeout))
+    }
+  }
+
+  @MainActor
+  func revealLogSheetControl(_ control: XCUIElement, in scroll: XCUIElement) {
     XCTAssertTrue(control.waitForExistence(timeout: Self.busyTimeout))
     guard !control.isHittable else { return }
     XCTAssertTrue(scroll.waitForExistence(timeout: Self.busyTimeout))

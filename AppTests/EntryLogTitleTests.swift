@@ -49,11 +49,16 @@ struct EntryLogTitleTests {
     #expect(undo.saveAnnouncement(summary: nil, resumedNursing: false) == "Pumping resumed")
   }
 
-  @Test func shortNursingEntryUsesSubMinuteDuration() {
+  @Test(arguments: [(59.0, "under 1 min", "under 1 minute"), (60.0, "1min", "1 minute")])
+  func completedEntriesUseShortDuration(seconds: TimeInterval, visible: String, spoken: String) {
     let start = Date(timeIntervalSinceReferenceDate: 0)
-    let entry = Entry.nursing(start: start, end: start.addingTimeInterval(59), side: .left)
-    #expect(entry.logTitle(in: .milliliters) == "Nursing, left, under 1min")
-    #expect(entry.logTitle(in: .milliliters, spoken: true) == "Nursing, left, under 1 minute")
+    let end = start.addingTimeInterval(seconds)
+    let nursing = Entry.nursing(start: start, end: end, side: .left)
+    let pump = Entry.pump(end: end, amount: nil, duration: seconds)
+    #expect(nursing.logTitle(in: .milliliters) == "Nursing, left, \(visible)")
+    #expect(nursing.logTitle(in: .milliliters, spoken: true) == "Nursing, left, \(spoken)")
+    #expect(pump.logTitle(in: .milliliters) == "Pump, \(visible)")
+    #expect(pump.logTitle(in: .milliliters, spoken: true) == "Pump, \(spoken)")
   }
 
   @Test func completedEntriesUseCompactTitlesAndSpokenLabels() {

@@ -13,6 +13,7 @@
     "App/Pebble/PebbleTokens.swift",
     "App/QuickLogCards.swift",
     "App/QuickLogStore*.swift",
+    "App/QuickLogView.swift",
     "Packages/Core/Sources/Core/DurationText.swift",
     "QuickLogUITests/PinnedTrayEvidence.swift",
     "QuickLogUITests/TodayLayoutEvidence.swift",

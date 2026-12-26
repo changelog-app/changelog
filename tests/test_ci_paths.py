@@ -107,6 +107,8 @@ class CiPathsTests(unittest.TestCase):
                 (["App/JournalSyncFeedback.swift"], {"OfflineSync"}), (["App/EstimateBox.swift"], {"Estimates", "Today"}),
                 (["App/NewerEntriesNotice.swift", "App/TimelineScreen.swift"], {"Timeline"}),
                 (["App/RadialNew.swift"], {"Radial"}),
+                (["App/QuickLogView.swift"], {"FailedSave", "Today"}),
+                (["App/Assets.xcassets/glyph-mixed.imageset/glyph-mixed.svg"], {"LogSheets", "Today", "Widgets"}),
                 # Sync, services, Core and tests: no picture shows them.
                 (["App/SyncClient.swift", "App/Sync/SyncEventRecord.swift", "Packages/Core/Sources/Core/Journal.swift",
                   "AppTests/SettingsTests.swift", "QATour/PumpTour.swift", "project.yml", "docs/a.md",
@@ -117,7 +119,7 @@ class CiPathsTests(unittest.TestCase):
                 (["Widgets/QuickLogWidget.swift"], {"Widgets", "WidgetEditor"}),
                 (["Widgets/FeedTimerLiveActivity.swift"], {"LiveActivity", "Widgets"}),
                 # Nobody claims these: a new screen, a removed file, the runner itself.
-                (["App/QuickLogView.swift"], {"Today"}), (["App/Gone.swift"], {"Today"}), (["scripts/ci-ios.sh"], {"Today"}),
+                (["App/New.swift"], {"Today"}), (["App/Gone.swift"], {"Today"}), (["scripts/ci-ios.sh"], {"Today"}),
                 (["scripts/screenshot-sets/estimate.json"], {"Estimates"})):
             with self.subTest(paths=paths):
                 self.assertEqual(ci_paths.areas(self.changed(*paths)), areas)

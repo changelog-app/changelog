@@ -1,16 +1,18 @@
 {
   "area": "LogSheets",
-  "minutes": 2.8,
+  "minutes": 3.8,
   "tests": [
     "QuickLogScreenshotTests/testLogSheetsLight",
     "QuickLogScreenshotTests/testLogSheetsDark"
   ],
   "paths": [
     "App/AmountControl.swift",
+    "App/Assets.xcassets/glyph-mixed.imageset/",
     "App/DiaperAndNursingSheets.swift",
     "App/LogEntrySheets.swift",
     "App/LogPicker.swift",
     "App/LogTimeStepper.swift",
+    "App/QuickLogGlyph.swift",
     "App/SheetVolume.swift",
     "Packages/Core/Sources/Core/LogTimeOffset.swift",
     "QuickLogUITests/LogSheetEvidence.swift"
@@ -23,7 +25,9 @@
     "log-sheets-light-nursing-start",
     "log-sheets-light-pump-start",
     "log-sheets-light-wheel",
-    "log-sheets-light-pump-past"
+    "log-sheets-light-pump-past",
+    "log-sheets-light-menu-diaper",
+    "log-sheets-light-menu-nursing"
   ],
   "dark": [
     "log-sheets-dark-toolbar",
@@ -33,6 +37,8 @@
     "log-sheets-dark-nursing-start",
     "log-sheets-dark-pump-start",
     "log-sheets-dark-wheel",
-    "log-sheets-dark-pump-past"
+    "log-sheets-dark-pump-past",
+    "log-sheets-dark-menu-diaper",
+    "log-sheets-dark-menu-nursing"
   ]
 }

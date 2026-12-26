@@ -227,7 +227,7 @@ The content scrolls under the log buttons. There are no other bottom controls on
 - The running card becomes a **Last feed** card (recessed, same size):
   - Header: chip and "Last feed".
   - Time since the feed ended: "Ended 12min ago".
-  - Duration and side: "3min, nursing, right side". Below 60 seconds, show "under 1min" and speak "under 1 minute".
+  - Duration and side: "3min, nursing, right side". Below 60 seconds, show "under 1 min" and speak "under 1 minute".
   - Status line: "At 3:20 AM."
   - For a bottle, show "Logged 12min ago" before the amount and bottle type.
   - VoiceOver reads the time ago before the duration or amount.
@@ -396,6 +396,7 @@ confirmation. Use the active Pebble palette throughout.
 - Show the entry's time and details so two failed entries can be told apart.
 - Each failed entry has its own banner. Retry is primary; Discard drops the pending entry without confirmation or a write.
 - Both buttons have 44 pt targets and entry-specific VoiceOver labels. Stack them at accessibility text sizes.
+- At accessibility sizes, Today and Timeline put failures first, newest first. Reveal new failures at the top. Retry and Discard follow the title; entry details come next.
 - Keep other log controls enabled while the journal is readable, including Stop and Switch. No success haptic for a failed save.
 
 ### Nav buttons
@@ -471,7 +472,7 @@ Voice: plain, short and calm. No exclamation marks. Never cute about the baby, a
 - Side pill: "Set side" when no side is set; "Switch to right" / "Switch to left" otherwise.
 - Stop button: "Stop" / "nursing" on two lines. In the accessory: "Stop nursing".
 - Records: "Bottle, 120 mL" (unit follows the user setting: mL or fl oz); "Diaper, wet" / "Diaper, dirty" / "Diaper, mixed"; "2h 5min ago, by Partner"; "45min ago, by you".
-- Idle card: "Last feed"; "Ended 12min ago"; "3min, nursing, right side"; "At 3:20 AM." Show "under 1min" below 60 seconds.
+- Idle card: "Last feed"; "Ended 12min ago"; "3min, nursing, right side"; "At 3:20 AM." Show "under 1 min" below 60 seconds.
 - Log buttons: "Bottle", "Nursing", "Diaper".
 
 **Estimate**
@@ -504,6 +505,8 @@ Voice: plain, short and calm. No exclamation marks. Never cute about the baby, a
 - Today and Timeline timers: "8m 42s". [Live Activities](live-activity-addendum.md#c-time-and-island):
   "14min" or "2h 30min".
 - Duration text uses whole minutes: "14min", "2h 5min" (owner chat, 2026-12-21).
+- Completed Nursing and Pump sessions below 60 seconds show "under 1 min" in entry titles and radial stop banners. The pump after-Stop note says "Pump saved, under 1 min". At 60 seconds, show "1min".
+- Siri: "Nursing stopped. Under 1 minute." or "Pumping stopped. Under 1 minute. Add the amount in Changelog." At 60 seconds, say "1 minute".
 - "Ago" values: "45min ago", "2h 5min ago", "just now" under 1 minute. VoiceOver speaks full units.
 - Clock times use the user's locale (`Date.FormatStyle`), for example "2:32 PM".
 - Attribution: "by you" for this phone's caregiver, and the partner's display name for the other. The mockups use the placeholder "Partner". "By" means who logged the entry, not who fed or changed the baby.
@@ -550,6 +553,7 @@ All text uses text styles. At accessibility sizes (`dynamicTypeSize.isAccessibil
 
 ### VoiceOver
 - Last feed: one element. Read "Last feed", time since the feed ended, then duration and side (or bottle details).
+- Read "under 1 minute" for completed Nursing and Pump sessions below 60 seconds, and "1 minute" at 60 seconds.
 - Running card: one combined element with the label shown in section 11. Switch and Stop are separate buttons.
 - Don't announce every second. The elapsed value is read on focus.
 - Estimate box: combine both lines into one element. Hide the decorative clock from VoiceOver.
