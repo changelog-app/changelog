@@ -193,6 +193,36 @@ class RedMainTests(unittest.TestCase):
         steps = {step.get("name") for step in load_workflow(WORKFLOWS / "ci.yml")["jobs"]["build"]["steps"]}
         self.assertLessEqual(set(a.CODEQL_COMPILE) | {"Fail on Swift findings"}, steps)
 
+    def test_a_testflight_build_error_opens_a_fix_idea_and_signing_upload_or_a_lost_mac_does_not(self):
+        # Owner 2026-12-26: merge groups build nothing, so two PRs that don't fit together first fail here.
+        step = "Archive, cloud-sign and upload to TestFlight"
+        runs = [ci_run(2, SHA_B, "push"), ci_run(1, SHA_A, "push")]
+        green = [job("ci-core", "success"), job("testflight", "success", step=step)]
+        failed = {2: [job("ci-core", "success"), job("testflight", "failure", 7, step=step)], 1: green}
+        broken = "2026-12-26T01:00:00.1Z /Users/runner/work/changelog/changelog/App/A.swift:24:9: error: 'x' is inaccessible\n"
+        for log, opens in ((broken, True), ("2026-12-26T01:00:00.1Z ** ARCHIVE FAILED **\n", True),
+                           ("Stack dump:\n** ARCHIVE FAILED **\n", True),  # A compiler crash names no line (#735).
+                           ("error: exportArchive No profiles for 'x' were found\n** EXPORT FAILED **\n", False),
+                           ('/w/Changelog.xcodeproj: error: Signing for "Changelog" requires a development team.\n'
+                            "** ARCHIVE FAILED **\n", False),
+                           ('error: "ChangelogWidgets" requires a provisioning profile with the App Groups feature.\n'
+                            "** ARCHIVE FAILED **\n", False),
+                           (broken + 'error: Signing for "Changelog" requires a development team.\n** ARCHIVE FAILED **\n', True),
+                           ("xcodebuild: error: Could not resolve package dependencies\n", False), ("", False)):
+            with self.subTest(log=log), patch.object(a, "read", return_value=log) as read:
+                opened, posted = self.check(runs, failed)
+                self.assertEqual(opened, 31 if opens else None)
+                self.assertEqual(read.call_args.args, ("--allow-escape-sequences", f"repos/{REPO}/actions/jobs/7/logs"))
+                if opens:
+                    issue = posted[0] | {"user": APP, "labels": [{"name": c.UNBLOCKER}]}
+                    self.assertEqual(c.main_red(issue), (SHA_B, 2))
+                    self.assertIn("two merged changes that don't fit together", issue["body"])
+        with patch.object(a, "read", side_effect=AssertionError):
+            lost = {2: [job("ci-core", "success"), job("testflight", "cancelled", 7, step=None)], 1: green}
+            self.assertEqual(self.check(runs, lost), (None, []))
+        with patch.object(a, "read", return_value=broken):  # A newer upload: fixed.
+            self.assertEqual(self.check([ci_run(3, SHA_C, "push"), *runs], failed | {3: green}), (None, []))
+
     def test_timeout_counts_and_infra_or_known_idea_or_halt_opens_nothing(self):
         runs = [ci_run(3, SHA_C)]
         timeout = {"annotation_level": "failure", "message": "The job has exceeded the maximum execution time of 75m"}
@@ -256,10 +286,9 @@ class RedMainTests(unittest.TestCase):
         self.assertEqual(self.dispatch([ci_run(1, SHA_A, created_at="2026-12-15T23:59:00Z")], *changed), dispatched)
         nightly = ci_run(2, SHA_C, display_title="CI")
         self.assertEqual(self.dispatch([nightly, ci_run(1, SHA_A, created_at=old)], ["App/A.swift"]), dispatched)
-        # Coordinator 2026-12-21 (Mac queue): a due run yields while PR or merge-group shards wait for a Mac, ≤ 6 h.
+        # Coordinator 2026-12-21 (Mac queue): a due run yields while PR shards wait for a Mac, ≤ 6 h.
         app = ["App/QuickLogView.swift"]
-        for event in ("pull_request", "merge_group"):
-            self.assertEqual(self.dispatch([ci_run(1, SHA_A, created_at=old)], app, waiting=event), (None, []))
+        self.assertEqual(self.dispatch([ci_run(1, SHA_A, created_at=old)], app, waiting="pull_request"), (None, []))
         self.assertEqual(self.dispatch([ci_run(1, SHA_A, created_at=old)], app, waiting="push"), dispatched)
         late = "2026-12-16T03:59:00Z"  # 8 h before NOW: gap 2 h + FULL_YIELD 6 h.
         self.assertEqual(self.dispatch([ci_run(1, SHA_A, created_at=late)], app, waiting="pull_request"), dispatched)

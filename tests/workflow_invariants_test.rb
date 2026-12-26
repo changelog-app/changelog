@@ -333,7 +333,7 @@ class WorkflowInvariantsTest < Minitest::Test
     ci = YAML.safe_load(File.read(File.expand_path("../.github/workflows/ci.yml", __dir__)), aliases: false)
       .transform_keys { |key| key == true ? "on" : key }
     release, ios = ci["jobs"]["testflight"], ci["jobs"]["ci-ios"]
-    # Coordinator 2026-12-19: proven by the merge group, never waiting on the main full suite.
+    # Proven by the own round of every PR in the push (owner 2026-12-26), never waiting on the main full suite.
     assert_equal %w[proof], release["needs"]
     # Owner, #79 comment 7904776029: skip only on an explicit app=false (no shipped path changed); doubt uploads.
     assert release["if"].end_with?("&& needs.proof.outputs.tested == 'true' && needs.proof.outputs.app != 'false'")
