@@ -204,12 +204,14 @@ def core(sleep=time.sleep, clock=time.monotonic):
     return None
 
 
-def round_passed(head):
+def round_passed(head, get=None):
     """A pull_request CI run on `head` passed ci-ios-test and the ci-ios gate, which holds ci-ios-screens to success when
-    it ran (latest attempt)."""
-    for page in ci_paths.gh(f"actions/workflows/ci.yml/runs?event=pull_request&head_sha={head}&per_page=20"):
+    it ran (latest attempt). A run started by hand is no round: it doesn't cover the touched areas. One rule for the queue
+    (admission.round_done) and TestFlight (`proof`). `get(path)` returns the API pages."""
+    get = get or ci_paths.gh
+    for page in get(f"actions/workflows/ci.yml/runs?event=pull_request&head_sha={head}&per_page=20"):
         for run in page["workflow_runs"]:
-            jobs = {j["name"]: j["conclusion"] for p in ci_paths.gh(f"actions/runs/{int(run['id'])}/jobs?per_page=100")
+            jobs = {j["name"]: j["conclusion"] for p in get(f"actions/runs/{int(run['id'])}/jobs?per_page=100")
                     for j in p["jobs"]}
             if run["head_sha"] == head and all(jobs.get(n) == "success" for n in ("ci-ios-test", "ci-ios")):
                 return True

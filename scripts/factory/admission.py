@@ -106,11 +106,9 @@ def green(head, rules, checks):
 def round_done(n, head):
     """The PR's own iOS round is the only one before `main`: merge groups start no Mac job (owner 2026-12-26). It passed on
     this version, or the PR changes nothing iOS builds. A skipped `ci-ios` alone proves neither."""
-    passed = {c["name"] for c in check_runs(head) if c["app"]["id"] == 15368 and c["conclusion"] == "success"}
-    if {"ci-ios", "ci-ios-test"} <= passed:
-        return True
     files = api(f"pulls/{n}/files?per_page=100", pages=True)
-    return len(files) < ci_paths.PR_FILES_CAP and ci_paths.skip(ci_paths.names(files))
+    return len(files) < ci_paths.PR_FILES_CAP and ci_paths.skip(ci_paths.names(files)) or ci_flow.round_passed(
+        head, lambda path: [api(path, issue=True)])
 
 def labels(p):
     return {label["name"] for label in p["labels"]}

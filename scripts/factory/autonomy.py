@@ -119,9 +119,14 @@ CODEQL_COMPILE = ("Build unsigned iPhone app", "Package device IPA", "Verify uns
                   "Build unsigned simulator app")
 
 
-# A build error in the archive, never signing, export, upload or a lost Mac: those say nothing about the code. The three
-# failures up to 2026-12-26 were all Apple's side or signing.
-UNBUILT = re.compile(r"\*\* ARCHIVE FAILED \*\*|\.swift:\d+:\d+: error: ")
+# The app didn't build: a Swift error, or a failed archive without one (a compiler crash leaves only the banner, #735). The
+# archive is unsigned, so signing should never fail there; if it does, or export, upload or the Mac fails, the code isn't it.
+SWIFT_ERROR, SIGNING = re.compile(r"\.swift:\d+:\d+: error: "), re.compile(
+    r"error: .*(?:\bsign(?:ing|ed)?\b|provisioning|certificate|development team|entitlement)", re.I)
+
+
+def unbuilt(log):
+    return bool(SWIFT_ERROR.search(log)) or "** ARCHIVE FAILED **" in log and not SIGNING.search(log)
 
 
 def verdicts(root, run):
@@ -142,7 +147,7 @@ def verdicts(root, run):
         if job["name"] == "testflight":
             if job["conclusion"] == "success":
                 found["testflight"] = False
-            elif job["conclusion"] == "failure" and UNBUILT.search(
+            elif job["conclusion"] == "failure" and unbuilt(
                     read("--allow-escape-sequences", f"{root}/actions/jobs/{int(job['id'])}/logs")):
                 found["testflight"] = True
             continue

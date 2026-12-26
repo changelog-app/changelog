@@ -671,7 +671,8 @@ Copilot-managed or ready Dependabot. Native merge queue
 merge-group SHA against `main`, Linux checks only; PR branches need no update. Merge groups start no Mac job (owner 2026-12-26:
 115 iPhone compiles there since 12-20, 68 passed, 47 lost their Mac, none found a failure; app PRs queued 43 min on average, 10
 without it); `ci-ios` reports skipped there. The PR's own iOS round is the only one before `main`: every PR needs it passed on
-its head (`ci-ios-test` + gate) or no `TRIGGERS` path changed (`admission.round_done`); a skipped `ci-ios` alone is no proof. Holds cancel
+its head (`ci-ios-test` + gate of a `pull_request` run) or no `TRIGGERS` path changed (`admission.round_done`); a skipped `ci-ios`
+or a run by hand is no proof. Holds cancel
 auto-merge or dequeue: `factory:halt`, `factory:parked`, `needs:decision`,
 `factory:major-pending`, `factory:rejected`, `factory:blocked`, `blocked`,
 `factory:stalled`. GitHub's closing references must equal the PR body's
@@ -1002,7 +1003,7 @@ successful upload ends with step `TestFlight uploaded <sha>`; a later job whose 
 the pick. API error or empty pick → this run's SHA, upload. Build number = this run's number; uploads stay serialized
 in run order.
 Red `main` CI (owner test-time plan A, coordinator 2026-12-19): newest verdict per `ci-core` (push), `testflight` (push; red
-only when the app didn't build, by its log: the first build of two merged PRs together, owner 2026-12-26; signing, export,
+only when the app didn't build, by its log (`autonomy.unbuilt`): the first build of two merged PRs together, owner 2026-12-26; signing, export,
 upload or a lost Mac don't count),
 `ci-ios-test`/`ci-ios-screens` (full-suite dispatch) and nightly CodeQL `build` (coordinator 2026-12-21: red 2 nights
 unseen; red only on a compile step, since findings open their own ideas; idea titled "CodeQL build (Xcode 26.6)", Xcode

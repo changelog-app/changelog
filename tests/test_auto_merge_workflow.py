@@ -1313,16 +1313,24 @@ class AdmissionTests(unittest.TestCase):
                     ("skipped", None, moved, False), ("skipped", None, docs * 3000, False),
                     ("cancelled", "cancelled", app, False), ("failure", "failure", app, False), (None, None, app, False),
                     ("missing", None, app, False), ("success", None, app, False), ("success", "failure", app, False),
-                    ("core runs", "success", app, False)):
-                core, gate = (None, "success") if gate == "core runs" else ("success", gate)
+                    ("core runs", "success", app, False), ("by hand", "success", app, False)):
+                own = [] if gate == "by hand" else [{"id": 5, "head_sha": self.head}]  # The PR's own CI runs on this head.
+                core, gate = None if gate == "core runs" else "success", "success" if gate in ("core runs", "by hand") else gate
                 runs = [run("ci-core", core), *([] if gate == "missing" else [run("ci-ios", gate)]),
                         *([run("ci-ios-test", shard)] if shard else []), run("ci-ios-test", "success", app=99)]
+                def api(path, issue=False, **kwargs):
+                    if path.startswith("actions/"):
+                        self.assertTrue(issue)  # The App token can't read Actions.
+                        self.assertIn(f"event=pull_request&head_sha={self.head}" if "runs?" in path else "runs/5/jobs?", path)
+                        return {"workflow_runs": own} if "runs?" in path else {"jobs": [c for c in runs if c["app"]["id"] == 15368]}
+                    return self.api(path, **kwargs)
                 states = [{"name": c["name"], "state": (c["conclusion"] or "in_progress").upper()} for c in runs
                           if c["name"] in ("ci-core", "ci-ios")]
                 self.p, self.files = self.p | {"user": dict(id=1, type="User", login="maintainer")} | author, files
                 self.q["mergeQueueEntry"] = None
                 self.writes.clear()
-                with self.subTest(author=author, idea=idea, gate=gate, shard=shard, files=files[0]), \
+                with self.subTest(author=author, idea=idea, gate=gate, shard=shard, files=files[0], own=len(own)), \
+                        patch.object(a, "api", api), \
                         patch.object(a, "required", return_value=states), patch.object(a, "check_runs", return_value=runs), \
                         patch.object(a, "local_idea", return_value=idea):
                     reason = a.reconcile(7)

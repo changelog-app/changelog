@@ -201,7 +201,13 @@ class RedMainTests(unittest.TestCase):
         failed = {2: [job("ci-core", "success"), job("testflight", "failure", 7, step=step)], 1: green}
         broken = "2026-12-26T01:00:00.1Z /Users/runner/work/changelog/changelog/App/A.swift:24:9: error: 'x' is inaccessible\n"
         for log, opens in ((broken, True), ("2026-12-26T01:00:00.1Z ** ARCHIVE FAILED **\n", True),
+                           ("Stack dump:\n** ARCHIVE FAILED **\n", True),  # A compiler crash names no line (#735).
                            ("error: exportArchive No profiles for 'x' were found\n** EXPORT FAILED **\n", False),
+                           ('/w/Changelog.xcodeproj: error: Signing for "Changelog" requires a development team.\n'
+                            "** ARCHIVE FAILED **\n", False),
+                           ('error: "ChangelogWidgets" requires a provisioning profile with the App Groups feature.\n'
+                            "** ARCHIVE FAILED **\n", False),
+                           (broken + 'error: Signing for "Changelog" requires a development team.\n** ARCHIVE FAILED **\n', True),
                            ("xcodebuild: error: Could not resolve package dependencies\n", False), ("", False)):
             with self.subTest(log=log), patch.object(a, "read", return_value=log) as read:
                 opened, posted = self.check(runs, failed)
