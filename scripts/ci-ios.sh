@@ -147,17 +147,17 @@ run_shard() {
   return "$red"
 }
 
-# Copies every screenshot the sets of $areas name; each must be there exactly once. A longer page N of a named page 1
-# comes along. tests/test_ci_paths.py checks the set files.
+# Copies every screenshot the sets of $areas name; each must be there exactly once, from its own light or dark pass (the
+# widget tests take both in one). A longer page N of a named page 1 comes along. tests/test_ci_paths.py checks the sets.
 extract() {
   local out="$RUNNER_TEMP/quick-log-attachments" shots="$RUNNER_TEMP/quick-log-shots" bundle manifests=() problems name file
   mkdir -p "$shots"
   for bundle in ${bundles[@]+"${bundles[@]}"}; do
     xcrun xcresulttool export attachments --path "$RUNNER_TEMP/$bundle.xcresult" --output-path "$out-$bundle" >/dev/null
     # XCTest retry: keep each test's last repetition, the one that passed (#401 run 50265498398).
-    jq --arg folder "$out-$bundle" '[group_by(.testIdentifier)[] | [.[].attachments[]]
+    jq --arg bundle "$bundle" --arg folder "$out-$bundle" '[group_by(.testIdentifier)[] | [.[].attachments[]]
         | (map(.repetitionNumber // 1) | max) as $last | .[] | select((.repetitionNumber // 1) == $last)
-        | {file: "\($folder)/\(.exportedFileName)"}
+        | {dark: ($bundle == "QuickLogDark"), file: "\($folder)/\(.exportedFileName)"}
           + (.suggestedHumanReadableName | capture("^(?<name>[a-z0-9]+(-[a-z0-9]+)*)(_[^/]+)?(\\.png)?$"))]' \
       "$out-$bundle/manifest.json" > "$out-$bundle.json"
     manifests+=("$out-$bundle.json")
@@ -166,9 +166,11 @@ extract() {
     ($on | split(",")) as $on
     | [$sets[] | select(.area | IN($on[])) | (.light, .dark) // [] | .[]] as $named
     | [$taken[][] | select(.name | IN($named[]) or (test("-[2-8]$") and (sub("[2-8]$"; "1") | IN($named[]))))] as $found
+    | [$sets[] | select(any(.tests[]; endswith("Dark"))) | .dark[]] as $late
     | {found: $found, missing: ($named - [$found[].name]),
+       astray: [$found[] | select((.name | IN($named[])) and .dark != (.name | IN($late[]))) | .name],
        twice: [$found | group_by(.name)[] | select(length > 1) | .[0].name]}' > "$out.json"
-  problems="$(jq -r '[(.missing[] | "\(.) is missing"), (.twice[] | "\(.) came twice")] | join(", ")' "$out.json")"
+  problems="$(jq -r '[(.missing[] | "\(.) is missing"), (.astray[] | "\(.) came from the other pass"), (.twice[] | "\(.) came twice")] | join(", ")' "$out.json")"
   if [[ -n "$problems" ]]; then
     echo "::error::Screenshots (scripts/screenshot-sets): $problems."
     exit 1

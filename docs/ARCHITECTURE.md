@@ -262,7 +262,7 @@ at default and `.xxLarge` across states.
 SwiftUI still exposes leaf texts and images to XCUITest under a face's ignored children:
 hide each leaf, not just the container.
 `testWidgetBoards` captures the Home faces at a fixed 2:41 PM, idle and nursing, plus dense medium light and large
-dark. No test installs Care times (ADR 0025): `CareWidgetFileTests` covers the files an installed widget reads,
+dark. No CI round installs Care times (ADR 0025), only the QA tour: `CareWidgetFileTests` covers the files an installed widget reads,
 the Practice switch included. Check install, refresh and tap on a phone.
 Under privacy redaction, check `widget-face-lock-{idle,running,practice}-{light,dark}.png`
 for readable times on synthetic wallpapers. Check feeds above the axis, diapers below,
@@ -851,17 +851,22 @@ Recovery bar 25 h (ADR 0013).
 
 ### Builds
 
-`CI` runs `ci-core` and `ci-ios` on PRs, merge groups and `main` pushes;
+`CI` runs `ci-core` on PRs, merge groups and `main` pushes, `ci-ios` on the first two;
 completion wakes controller. Required `ci-ios` (ubuntu) passes only when each macOS job with selected areas did.
 UI test budget: [ADR 0025](decisions/0025-ui-test-budget.md). `scripts/screenshot-sets/*.json` is the registry: `area`,
 `minutes`, `tests`, `paths`, `light` and `dark` picture names. Every UI test has one entry (pinned by test).
 `ci_paths.areas`: a PR selects the areas that claim its paths, the areas of tests it edits, and those
-whose pictures its closing issues' plans (factory bot comments) name. Unclaimed: no picture for unit tests, Core, project
-files and app files that import no UI framework; Today for the rest, shared UI test helpers included. No file list from GitHub → every area.
+whose pictures its closing issues' plans (factory bot comments) name. A test ends at its closing brace. A patch
+that is missing, cut short or doesn't fit the checkout counts as an edit of every test in its file. Unclaimed: no
+picture for unit tests, Core, project files and app files that import no UI framework; Today for the rest, shared UI
+test helpers included. No file list from GitHub → every area. UI test file with a helper only another area uses →
+that area claims the file too.
 `ci_paths.shares`: setup 14 min + `minutes` ≤ 30 → all on `ci-ios-test`, else the longest areas go in turn to the job
-with less; the widget editor stays with the widget boards. `ci-ios-test` adds unit tests and `EveryRound`; merge groups compile only. Update `minutes` when a test grows.
-Both run `scripts/ci-ios.sh`: build, boot, unit tests, light pass, dark pass, widget editor. Same signing in both, for
-the App Group. `MainOnly` runs in the full suite, and on a PR that edits its tests.
+with less; the widget editor runs after the widget boards, in the same job. `ci-ios-test` adds unit tests and
+`EveryRound`; merge groups compile only. Update `minutes` when a test grows.
+Both run `scripts/ci-ios.sh`: build, boot, unit tests (`ci-ios-test`), light pass, dark pass, widget editor. Same signing
+in both, for the App Group. `MainOnly` runs in the full suite, and on a PR that edits its tests or a claimed helper file.
+`ci-ios.sh extract` stops on a picture that is missing, repeated or came from the other mode's pass.
 With the widget boards run the QA tour's two `widget-redacted-*` steps, light, red on failure (2026-12-25: nothing else
 checks what hidden widgets speak, #631 nearly shipped a leak); dark ones stay in the tour.
 Setup is mostly the first-boot data migration, ~7–11 min (runs 49780087643, 49794305943). UI tests 6–10 min after the

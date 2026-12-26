@@ -35,7 +35,7 @@ APP = ("App/", "Widgets/", "Shared/", "Packages/", "Config/", "project.yml", "Pa
        "scripts/install-xcodegen.sh", "scripts/testflight-upload.sh")
 PR_FILES_CAP, COMPARE_CAP = 3000, 300
 # No picture shows these, nor an app file that imports no UI framework; unit tests cover them. An area's `paths` win.
-NO_PICTURES = ("AppTests/", "QATour/", "Packages/", "Config/", "project.yml", "Package.resolved", "App/QAHooks.swift",
+NO_PICTURES = ("AppTests/", "QATour/", "Packages/", "Config/", "project.yml", "Package.resolved",
                "docs/design/pebble-tokens.json", "App/Info.plist", "App/PrivacyInfo.xcprivacy", "App/*.entitlements")
 DRAWS = re.compile(r"(?m)^\s*(?:@\w+\s+)?import\s.*\b(?:SwiftUI|UIKit|WidgetKit)\b")
 # #288 the path-gated ci-ios-timer job (25 min, not required): only what iOS itself runs. LiveActivity draws the faces.
@@ -91,20 +91,22 @@ TEST_FUNC = re.compile(r"(\s*)(?:@MainActor\s+)?func (test\w+)\(\)")
 TEST_TYPE = re.compile(r"\s*(?:final\s+)?(?:class|extension)\s+(\w+)")
 
 
-def touched(patch):
-    """New-file line number at each added or removed line of a unified diff."""
-    out, new = [], 0
-    for line in patch.splitlines():
+def touched(file, lines):
+    """The new-file lines before and after each edit of a changed file: an added line is both. None without a patch, or
+    with one that is cut short or doesn't fit `lines` (the checkout is the merge with main, the patch the PR's head)."""
+    patch, out, new = (file.get("patch") or "").splitlines(), [], 0
+    for line in patch:
         if match := HUNK.match(line):
             new = int(match[1])
-        elif line.startswith("+"):
-            out.append(new)
-            new += 1
         elif line.startswith("-"):
-            out.append(new)
+            out.append((new - 1, new))
         elif not line.startswith("\\"):
+            if lines[new - 1:new] != [line[1:]]:
+                return None
+            if line.startswith("+"):
+                out.append((new, new))
             new += 1
-    return out
+    return out if out and file.get("changes", len(out)) == len(out) else None
 
 
 def source(path):
@@ -114,19 +116,25 @@ def source(path):
         return ""
 
 
-def edited_tests(patch, text):
-    """`<Class>/<test>` ids of the UI tests a patch touches, and whether it touches anything outside a test."""
-    changed, tests, kind, current, end = set(touched(patch or "")), {}, None, None, ""
-    for number, line in enumerate(text.splitlines(), 1):
+def edited_tests(file, text):
+    """`<Class>/<test>` ids of the UI tests a changed file edits, and whether it edits anything outside a test. When its
+    patch can't say: every test in the file, and yes."""
+    tests, kind, current, end, lines = {}, None, None, "", text.splitlines()
+    for number, line in enumerate(lines, 1):
         if match := TEST_TYPE.match(line):
             kind, current = match[1], None
         elif match := TEST_FUNC.match(line):
             current, end = f"{kind}/{match[2]}", match[1] + "}"
         if current:
             tests[number] = current
-            if line == end or match and line.endswith("}"):  # Its closing brace: what follows belongs to no test.
-                current = None
-    return {tests[n] for n in changed if n in tests}, not changed or any(n not in tests for n in changed)
+            if line.startswith(end) or match and line.count("{") == line.count("}") > 0:
+                current = None  # Its closing brace: what follows belongs to no test.
+    edits = touched(file, lines)
+    if edits is None:
+        return set(tests.values()), True
+    # Between two tests, or a test and a helper, a removed line belonged to neither.
+    found = {tests.get(before) if tests.get(before) == tests.get(after) else None for before, after in edits}
+    return found - {None}, None in found
 
 
 BOT = 41898282  # github-actions[bot] posts the plans.
@@ -152,6 +160,7 @@ def areas(files, plan="", sets=None):
         return {own["area"] for name, own in sets.items() if claims(name, own)}
 
     words = set(re.findall(r"[a-z0-9-]+", plan))
+    words |= {re.sub("-[2-8]$", "-1", word) for word in words}  # A set names a long screen's page 1.
     found = owners(lambda _, own: words.intersection(own.get("light", []) + own.get("dark", [])))
     for file in files:
         for path in names([file]):
@@ -159,12 +168,12 @@ def areas(files, plan="", sets=None):
                 continue
             text = source(path)
             claimed = owners(lambda name, own: hit(path, own.get("paths", ())) or path == f"scripts/screenshot-sets/{name}")
-            tests, rest = edited_tests(file.get("patch"), text)
+            tests, rest = edited_tests(file, text)
             found |= claimed | owners(lambda _, own: tests.intersection(own["tests"]))
             draws = DRAWS.search(text) or not (text and path.startswith("App/"))
             if rest and draws and not claimed and not hit(path, NO_PICTURES):
                 found.add("Today")
-    return found
+    return found | ({"Widgets"} if "WidgetEditor" in found else set())  # They warm the simulator for it (#491: red 3/3).
 
 
 # Minutes: build, first launch and unit tests take 13, EveryRound 1.3. One Mac up to the owner's 30 (2026-12-25).
@@ -177,7 +186,7 @@ def shares(selected, sets=None):
     for own in (registry() if sets is None else sets).values():
         if own["area"] in selected and own["area"] != EVERY:
             minutes[own["area"]] = minutes.get(own["area"], 0) + own["minutes"]
-    groups = {}  # The editor follows the widget boards: a widget test on a cold simulator went red 3/3 (#491).
+    groups = {}  # The editor follows the widget boards.
     for area in minutes:
         groups.setdefault("Widgets" if area == "WidgetEditor" else area, []).append(area)
 

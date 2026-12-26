@@ -118,6 +118,7 @@ class CiPathsTests(unittest.TestCase):
                 (["Packages/Core/Sources/Core/NewWidgetLayout.swift"], {"Widgets"}),
                 (["Widgets/QuickLogWidget.swift"], {"Widgets", "WidgetEditor"}),
                 (["Widgets/FeedTimerLiveActivity.swift"], {"LiveActivity", "Widgets"}),
+                (["App/QAHooks.swift"], {"LiveActivity", "Widgets"}),  # It draws their boards.
                 # Nobody claims these: a new screen, a removed file, the runner itself.
                 (["App/New.swift"], {"Today"}), (["App/Gone.swift"], {"Today"}), (["scripts/ci-ios.sh"], {"Today"}),
                 (["scripts/screenshot-sets/estimate.json"], {"Estimates"})):
@@ -132,46 +133,78 @@ class CiPathsTests(unittest.TestCase):
         # A plan's mapped pictures are captured whatever the paths say.
         plan = '"design_shots": {"docs/design/mockups/flat/app.png": "quick-log-light-idle", "x.png": "not-a-capture"}'
         self.assertEqual(ci_paths.areas(self.changed("App/SettingsView.swift"), plan), {"Settings", "Timers"})
+        self.assertEqual(ci_paths.areas([], "`timeline-dark-2` `save-failed-today-light-ax5-2`"), {"FailedSave", "Timeline"})
+        self.assertEqual(ci_paths.areas([], "`widget-quick-log-edit-dark`"), {"WidgetEditor", "Widgets"})
+
+    @staticmethod
+    def edit(text, *lines, **more):
+        """A patch that rewrites these lines, as GitHub sends it for a file that now reads `text`."""
+        rows = text.splitlines()
+        return {"patch": "\n".join(f"@@ -{n},1 +{n},1 @@\n-old\n+{rows[n - 1]}" for n in lines), "changes": 2 * len(lines), **more}
 
     def test_new_screens_and_edited_tests_never_get_zero_pictures(self):
+        shared, text = "QuickLogUITests/Shared.swift", """extension QuickLogScreenshotTests {
+  func helper() {}
+  @MainActor
+  func testDayLineDark() throws {
+    a()
+  }
+  @MainActor
+  func testBottleSheetHidesWhileInactive() throws {
+    b()
+  }  // A note.
+
+  func seed() {
+    c()
+  }
+  @MainActor func testDayLineLight() throws { try d() }
+  func last() {}
+}
+"""
         with tempfile.TemporaryDirectory() as directory, patch.object(ci_paths, "ROOT", Path(directory)):
-            for name, text in (("App/New.swift", "import Core\nimport SwiftUI\n"), ("App/NewClient.swift", "import Core\n"),
-                               ("QuickLogUITests/Shared.swift", "extension QuickLogScreenshotTests {\n  func helper() {}\n"
-                                "  @MainActor\n  func testDayLineDark() throws {\n    a()\n  }\n  @MainActor\n"
-                                "  func testBottleSheetHidesWhileInactive() throws {\n    b()\n  }\n\n"
-                                "  func seed() {\n    c()\n  }\n  @MainActor\n  func testDayLineLight() throws { try d() }\n"
-                                "  func last() {}\n}\n")):
+            for name, content in (("App/New.swift", "import Core\nimport SwiftUI\n"), ("App/NewClient.swift", "import Core\n"),
+                                  (shared, text)):
                 (Path(directory) / name).parent.mkdir(exist_ok=True)
-                (Path(directory) / name).write_text(text)
+                (Path(directory) / name).write_text(content)
+            areas = lambda **more: ci_paths.areas(self.changed(shared, **more))  # noqa: E731
             self.assertEqual(ci_paths.areas(self.changed("App/New.swift")), {"Today"})
             self.assertEqual(ci_paths.areas(self.changed("App/NewClient.swift")), set())
             # A test ends at its closing brace. A helper before or after one belongs to no test (#738: after a main-only
             # test it chose zero pictures), and an edit of both runs both.
-            for lines, areas in (((2,), {"Today"}), ((5,), {"DayLine"}), ((6,), {"DayLine"}), ((9,), {"MainOnly"}),
-                                 ((13,), {"Today"}), ((16,), {"DayLine"}), ((17,), {"Today"}), ((9, 13), {"MainOnly", "Today"})):
+            for lines, found in (((2,), {"Today"}), ((5,), {"DayLine"}), ((9,), {"MainOnly"}), ((13,), {"Today"}),
+                                 ((16,), {"Today"}), ((9, 13), {"MainOnly", "Today"})):
                 with self.subTest(lines=lines):
-                    patch_at = "\n".join(f"@@ -{line},1 +{line},1 @@\n-x\n+y" for line in lines)
-                    self.assertEqual(ci_paths.areas(self.changed("QuickLogUITests/Shared.swift", patch=patch_at)), areas)
-            self.assertEqual(ci_paths.areas(self.changed("QuickLogUITests/Shared.swift")), {"Today"})  # GitHub sent no patch.
-        # A claimed file can hold another area's test: `SettingsScreens.swift` holds a main-only one.
-        path = "QuickLogUITests/SettingsScreens.swift"
-        line = next(n for n, text in enumerate((ROOT / path).read_text().splitlines(), 1)
-                    if "func testSheetsStayOpenAcrossDynamicTypeBoundary" in text)
-        self.assertEqual(ci_paths.areas(self.changed(path, patch=f"@@ -{line},1 +{line},1 @@\n-x\n+y")), {"MainOnly", "Settings"})
-        self.assertEqual(ci_paths.areas(self.changed(path)), {"Settings"})
+                    self.assertEqual(areas(**self.edit(text, *lines)), found)
+            # Only removed lines: in a test, then a helper between two tests.
+            self.assertEqual(areas(patch="@@ -9,2 +9,1 @@\n-    x()\n     b()", changes=1), {"MainOnly"})
+            self.assertEqual(areas(patch="@@ -15,2 +15,1 @@\n-  func x() {}\n   @MainActor func testDayLineLight() throws { try d() }",
+                                   changes=1), {"Today"})
+            # No patch, one cut short, or main moved the lines: every test in the file.
+            for more in ({}, self.edit(text, 9, changes=9), self.edit("\n" + text, 10)):
+                self.assertEqual(areas(**more), {"DayLine", "MainOnly", "Today"})
 
-    def test_an_edited_line_of_a_ui_test_file_nobody_claims_never_runs_zero_pictures(self):
-        pictures = {own["area"] for own in ci_paths.registry().values() if own.get("light")}
-        claims = [claim for own in ci_paths.registry().values() for claim in own.get("paths", ())]
+    def test_an_edited_line_of_a_ui_test_file_runs_an_area_that_uses_it(self):
+        sets = ci_paths.registry().values()
+        pictures = {own["area"] for own in sets if own.get("light")}
         for file in sorted((ROOT / "QuickLogUITests").glob("*.swift")):
-            path = f"QuickLogUITests/{file.name}"
-            if ci_paths.hit(path, claims):
-                continue
-            text = file.read_text(encoding="utf-8")
+            path, text = f"QuickLogUITests/{file.name}", file.read_text(encoding="utf-8")
             for line in range(1, len(text.splitlines()) + 1):
-                hunk = f"@@ -{line},1 +{line},1 @@\n-x\n+y"
-                if ci_paths.edited_tests(hunk, text)[1]:  # Outside every test.
-                    self.assertTrue(ci_paths.areas(self.changed(path, patch=hunk)) & pictures, (path, line))
+                edit = self.changed(path, **self.edit(text, line))
+                if ci_paths.edited_tests(edit[0], text)[1]:  # Outside every test.
+                    self.assertTrue(ci_paths.areas(edit) & pictures, (path, line))
+        # Claimed files that hold another area's test or helper.
+        for name, code, area in (("SettingsScreens", "func testSheetsStayOpenAcrossDynamicTypeBoundary", "MainOnly"),
+                                 ("SettingsScreens", "func captureAutomatic", "Estimates"),
+                                 ("ConcurrentTimerScreens", "func captureFailedSave", "FailedSave"),
+                                 ("GrowthAndNoteEvidence", "func captureDayLineNearHour", "DayLine"),
+                                 ("PracticeSyncScreens", "func verifyExitRetry", "SharingSetup"),
+                                 ("HomeWidgetEvidence", "func addHomeWidget", "WidgetEditor"),
+                                 ("HomeWidgetEvidence", "func renderedText", "Estimates"),
+                                 ("WidgetScreenshotTests", "func testQuickLogEditor", "WidgetEditor")):
+            path = f"QuickLogUITests/{name}.swift"
+            text = (ROOT / path).read_text(encoding="utf-8")
+            line = next(n for n, row in enumerate(text.splitlines(), 1) if code in row)
+            self.assertIn(area, ci_paths.areas(self.changed(path, **self.edit(text, line))), code)
 
     def test_one_mac_until_the_selected_minutes_pass_thirty(self):
         sets = {n: {"area": n, "minutes": m} for n, m in (("A", 9), ("B", 6), ("C", 5), ("D", 1), (ci_paths.EVERY, 1.3))}

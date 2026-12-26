@@ -12,6 +12,7 @@
     "App/OpenQuickLogIntents.swift",
     "App/Pebble/PebbleTokens.swift",
     "App/QA*Board.swift",
+    "App/QAHooks.swift",
     "App/QuickLogIntent.swift",
     "Packages/Core/Sources/Core/*Widget*.swift",
     "Packages/Core/Sources/Core/DayLine*.swift",

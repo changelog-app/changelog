@@ -16,7 +16,8 @@
     "App/CaregiversScreen+Invite.swift",
     "App/CaregiversScreen.swift",
     "App/SettingsSyncSetup.swift",
-    "QuickLogUITests/CaregiverScreens.swift"
+    "QuickLogUITests/CaregiverScreens.swift",
+    "QuickLogUITests/PracticeSyncScreens.swift"
   ],
   "light": [
     "caregiver-light-switch",

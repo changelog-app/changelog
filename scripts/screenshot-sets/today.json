@@ -15,6 +15,7 @@
     "App/QuickLogStore*.swift",
     "App/QuickLogView.swift",
     "Packages/Core/Sources/Core/DurationText.swift",
+    "QuickLogUITests/EstimateScreens.swift",
     "QuickLogUITests/PinnedTrayEvidence.swift",
     "QuickLogUITests/TodayLayoutEvidence.swift",
     "Shared/MinuteText.swift"

@@ -12,9 +12,9 @@ feature (#509, #531, #549, #557, #585, #631). Main's full suite: 14 runs, none.
 ## Decision
 - One Mac, ≤30 min with setup, unless the touched areas need more; then two.
 - PR rounds run touched areas only, light and dark, plus one test every round:
-  both timers survive a failed save and a retry. Unclaimed UI file → Today pictures, never none.
-- Deleted: dark AX5, contrast and repeated AX5 tours, repeated sharing status and
-  estimate states, the installed Care times walk (add, remove, units, deep links), three
+  both timers keep working after a failed save, and its retry saves. Unclaimed UI file → Today pictures, never none.
+- Deleted: dark AX5, contrast and repeated AX5 tours, the AX1-AX4 switch-side labels, repeated
+  sharing status and estimate states, stale 3 AM palette settings, the installed Care times walk (add, remove, units, deep links), three
   narrow tests. Main only: text size change over open sheets, note edit, inactive bottle sheet.
 - Prefer a unit test. New UI test or `QATour/` step → PR names the serious failure
   only it catches. New screen joins the test that opens its area.

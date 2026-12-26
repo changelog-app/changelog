@@ -5,6 +5,7 @@
     "WidgetScreenshotTests/testQuickLogEditor"
   ],
   "paths": [
+    "QuickLogUITests/HomeWidgetEvidence.swift",
     "QuickLogUITests/WidgetScreenshotTests+QuickLog.swift",
     "Widgets/QuickLogWidget.swift"
   ],

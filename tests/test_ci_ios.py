@@ -333,7 +333,7 @@ class ScreenshotExportTests(unittest.TestCase):
         return [n for p in (SCRIPT.parent / "screenshot-sets").glob("*.json") if (own := json.loads(p.read_text()))["area"]
                 in wanted.split(",") for n in own.get("light", []) + own.get("dark", [])]
 
-    def export(self, names, shard="screens", stale=(), **env):
+    def export(self, names, shard="screens", stale=(), light=(), **env):
         """Runs `extract` over result bundles that hold these attachments: (exit code, output, copied PNGs)."""
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
@@ -344,7 +344,8 @@ class ScreenshotExportTests(unittest.TestCase):
                 folder = root / f"quick-log-attachments-{bundle}"
                 folder.mkdir()
                 mine = [n for n in names if bundle == ("WidgetEditor" if n.startswith("widget-quick-log-") else
-                                                      "QuickLogDark" if n.endswith("-dark") or "-dark-" in n else "QuickLog")]
+                                                      "QuickLogDark" if (n.endswith("-dark") or "-dark-" in n)
+                                                      and n not in light else "QuickLog")]
                 shots = [{"exportedFileName": f"{i}.png", "suggestedHumanReadableName": f"{n}_0_{i}.png", "repetitionNumber": 2}
                          for i, n in enumerate(mine)]
                 shots += [{"exportedFileName": f"stale-{i}.png", "suggestedHumanReadableName": f"{n}_0_{i}.png"}
@@ -377,6 +378,9 @@ class ScreenshotExportTests(unittest.TestCase):
         code, log, _ = self.export([*names, "account-light-signin", "quick-log-dark-2"])
         self.assertEqual(code, 1)
         self.assertIn("account-light-signin came twice, quick-log-dark-2 came twice.", log)
+        code, log, _ = self.export(names, light=["timeline-dark-near-hour"])  # A light test took it.
+        self.assertEqual(code, 1)
+        self.assertIn("timeline-dark-near-hour came from the other pass.", log)
 
     def test_workflow_extracts_with_the_same_areas_it_ran(self):
         jobs = load_workflow(WORKFLOWS / "ci.yml")["jobs"]
