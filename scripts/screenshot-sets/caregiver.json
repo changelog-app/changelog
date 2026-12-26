@@ -12,12 +12,10 @@
     "App/CaregiverInviteCode.swift",
     "App/CaregiverQA.swift",
     "App/CaregiverScanner.swift",
-    "App/CaregiversScreen+Choice.swift",
-    "App/CaregiversScreen+Invite.swift",
-    "App/CaregiversScreen.swift",
+    "App/CaregiversScreen*.swift",
+    "App/SettingsRows.swift",
     "App/SettingsSyncSetup.swift",
-    "QuickLogUITests/CaregiverScreens.swift",
-    "QuickLogUITests/PracticeSyncScreens.swift"
+    "App/SettingsView*.swift"
   ],
   "light": [
     "caregiver-light-switch",

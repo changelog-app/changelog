@@ -10,7 +10,9 @@
     "App/AccountFeedback.swift",
     "App/AccountScreen.swift",
     "App/Pebble/PebbleAccount*.swift",
-    "QuickLogUITests/AccountScreens.swift"
+    "App/QuickLogView.swift",
+    "App/SettingsRows.swift",
+    "App/SettingsView*.swift"
   ],
   "light": [
     "account-light-delete",

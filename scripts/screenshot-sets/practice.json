@@ -7,7 +7,9 @@
   ],
   "paths": [
     "App/PracticeLaunch.swift",
-    "QuickLogUITests/PracticeSyncScreens.swift"
+    "App/QuickLogCards.swift",
+    "App/QuickLogView.swift",
+    "App/TimelineScreen.swift"
   ],
   "light": [
     "quick-log-light-practice",

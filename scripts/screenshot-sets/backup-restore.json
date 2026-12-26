@@ -7,8 +7,7 @@
   ],
   "paths": [
     "App/BackupMessages.swift",
-    "App/BackupView.swift",
-    "QuickLogUITests/BackupScreens.swift"
+    "App/BackupView.swift"
   ],
   "light": [
     "backup-light-restore",

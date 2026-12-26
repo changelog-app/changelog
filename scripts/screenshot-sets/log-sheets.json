@@ -13,9 +13,9 @@
     "App/LogPicker.swift",
     "App/LogTimeStepper.swift",
     "App/QuickLogGlyph.swift",
+    "App/QuickLogView.swift",
     "App/SheetVolume.swift",
-    "Packages/Core/Sources/Core/LogTimeOffset.swift",
-    "QuickLogUITests/LogSheetEvidence.swift"
+    "Packages/Core/Sources/Core/LogTimeOffset.swift"
   ],
   "light": [
     "log-sheets-light-toolbar",

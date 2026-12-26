@@ -103,19 +103,23 @@ class CiPathsTests(unittest.TestCase):
     def test_a_round_runs_only_the_areas_its_paths_touch(self):
         # Owner 2026-12-25: 46 of 47 app PRs ran every area, two hours each.
         for paths, areas in (
-                (["App/SettingsView.swift"], {"Settings"}), (["App/AccountScreen.swift"], {"Account"}),
-                (["App/BackupView.swift"], {"BackupExport", "BackupRestore"}),
+                (["App/ErasePhoneButton.swift"], {"Settings"}), (["App/AccountScreen.swift"], {"Account"}),
+                (["App/BackupMessages.swift"], {"BackupExport", "BackupRestore"}),
                 (["App/JournalSyncFeedback.swift"], {"OfflineSync"}), (["App/EstimateBox.swift"], {"Estimates", "Today"}),
-                (["App/NewerEntriesNotice.swift", "App/TimelineScreen.swift"], {"Timeline"}),
+                (["App/NewerEntriesNotice.swift", "App/EntryEditor.swift"], {"Timeline"}),
+                # A screen runs in every area that takes a picture of it (review of #748).
+                (["App/TimelineScreen.swift"], {"DayLine", "FailedSave", "OfflineSync", "Practice", "Timeline"}),
+                (["App/CaregiversScreen.swift"], {"OfflineSync", "SharingHealth", "SharingSetup", "Timeline"}),
+                (["App/SettingsView.swift"], {"Account", "Estimates", "OfflineSync", "Settings", "SharingHealth", "SharingSetup"}),
                 (["App/RadialNew.swift"], {"Radial"}),
-                (["App/QuickLogView.swift"], {"FailedSave", "Today"}),
+                (["App/QuickLogView.swift"], {"Account", "Estimates", "FailedSave", "LogSheets", "OfflineSync", "Practice",
+                                                 "Settings", "Timers", "Today"}),
                 (["App/Assets.xcassets/glyph-mixed.imageset/glyph-mixed.svg"], {"LogSheets", "Today", "Widgets"}),
                 # Sync, services, Core and tests: no picture shows them.
                 (["App/SyncClient.swift", "App/Sync/SyncEventRecord.swift", "Packages/Core/Sources/Core/Journal.swift",
                   "AppTests/SettingsTests.swift", "QATour/PumpTour.swift", "project.yml", "docs/a.md",
                   "docs/design/pebble-tokens.json"], set()),
                 (["Widgets/CareTotalsStrip.swift"], {"Widgets"}), (["App/QANewBoard.swift"], {"Widgets"}),
-                (["QuickLogUITests/WidgetScreenshotTests+New.swift"], {"Widgets"}),
                 (["Packages/Core/Sources/Core/NewWidgetLayout.swift"], {"Widgets"}),
                 (["Widgets/QuickLogWidget.swift"], {"Widgets", "WidgetEditor"}),
                 (["Widgets/FeedTimerLiveActivity.swift"], {"LiveActivity", "Widgets"}),
@@ -133,7 +137,7 @@ class CiPathsTests(unittest.TestCase):
             self.assertTrue(ci_paths.areas(self.changed(path)) & {"Widgets", "LiveActivity"}, path)
         # A plan's mapped pictures are captured whatever the paths say.
         plan = '"design_shots": {"docs/design/mockups/flat/app.png": "quick-log-light-idle", "x.png": "not-a-capture"}'
-        self.assertEqual(ci_paths.areas(self.changed("App/SettingsView.swift"), plan), {"Settings", "Timers"})
+        self.assertEqual(ci_paths.areas(self.changed("App/ErasePhoneButton.swift"), plan), {"Settings", "Timers"})
         self.assertEqual(ci_paths.areas([], "`timeline-dark-2` `save-failed-today-light-ax5-2`"), {"FailedSave", "Timeline"})
         self.assertEqual(ci_paths.areas([], "`widget-quick-log-edit-dark`"), {"WidgetEditor", "Widgets"})
 
@@ -143,25 +147,53 @@ class CiPathsTests(unittest.TestCase):
         rows = text.splitlines()
         return {"patch": "\n".join(f"@@ -{n},1 +{n},1 @@\n-old\n+{rows[n - 1]}" for n in lines), "changes": 2 * len(lines), **more}
 
-    def test_new_screens_and_edited_tests_never_get_zero_pictures(self):
-        shared, text = "QuickLogUITests/Shared.swift", """extension QuickLogScreenshotTests {
-  func helper() {}
+    def test_a_ui_test_edit_runs_the_areas_that_reach_it_and_never_zero_pictures(self):
+        shared, text = "QuickLogUITests/Shared.swift", """import XCTest
+
+extension QuickLogScreenshotTests {
+  static let wait = 10
+
   @MainActor
   func testDayLineDark() throws {
-    a()
+    seed(
+      "x")
   }
-  @available(iOS 27.2, *)  // Why.
+  @available(iOS, deprecated: 28.0, message: "Use the new one (soon)")  // Why.
   func testBottleSheetHidesWhileInactive() throws {
-    b()
+    only()
   }  // A note.
 
-  func seed() {
-    c()
+  func seed(
+    _ name: String
+  ) {
+    app(Self.wait, \"\"\"
+      a
+
+      b
+      \"\"\")
   }
-  @MainActor internal func testDayLineLight() throws { try d("{") }
-  func last() {}
+
+  #if os(iOS)
+    func guarded() {
+      #if DEBUG
+        a()
+      #endif
+    }
+  #endif
+
+  private final class Box {
+    let id = guarded()
+  }
+
+  @MainActor internal func testTimersLight() throws { try seed("{", Box()) }
+
+  func only() {}
+
+  override func setUp() {}
 }
 """
+        rows = text.splitlines()
+        at = lambda code: next(n for n, row in enumerate(rows, 1) if code in row)  # noqa: E731
         with tempfile.TemporaryDirectory() as directory, patch.object(ci_paths, "ROOT", Path(directory)):
             for name, content in (("App/New.swift", "import Core\nimport SwiftUI\n"), ("App/NewClient.swift", "import Core\n"),
                                   (shared, text)):
@@ -170,45 +202,51 @@ class CiPathsTests(unittest.TestCase):
             areas = lambda **more: ci_paths.areas(self.changed(shared, **more))  # noqa: E731
             self.assertEqual(ci_paths.areas(self.changed("App/New.swift")), {"Today"})
             self.assertEqual(ci_paths.areas(self.changed("App/NewClient.swift")), set())
-            # A test ends at its closing brace. A helper before or after one belongs to no test (#738: after a main-only
-            # test it chose zero pictures), and an edit of both runs both.
-            for lines, found in (((2,), {"Today"}), ((5,), {"DayLine"}), ((9,), {"MainOnly"}), ((13,), {"Today"}),
-                                 ((3,), {"DayLine", "Today"}), ((15,), {"DayLine", "Today"}),
-                                 ((16,), {"DayLine", "Today"}), ((9, 13), {"MainOnly", "Today"})):
-                with self.subTest(lines=lines):
-                    self.assertEqual(areas(**self.edit(text, *lines)), found)
-            # Only added or removed lines: an attribute, a line in a test, a helper or attribute above a test.
-            self.assertEqual(areas(patch="@@ -6,1 +6,2 @@\n   }\n+" + text.splitlines()[6], changes=1), {"MainOnly"})
-            self.assertEqual(areas(patch="@@ -9,2 +9,1 @@\n-    x()\n     b()", changes=1), {"MainOnly"})
-            self.assertEqual(areas(patch="@@ -15,2 +15,1 @@\n-  func x() {}\n " + text.splitlines()[14],
-                                   changes=1), {"DayLine", "Today"})
-            # No patch, one cut short, or main moved the lines: every test in the file.
-            for more in ({}, self.edit(text, 9, changes=9), self.edit("\n" + text, 10)):
-                self.assertEqual(areas(**more), {"DayLine", "MainOnly", "Today"})
+            # Its own test; a helper's tests, through another helper too; Today without a picture. A line of no function,
+            # property or type: every test in the file.
+            both, every = {"DayLine", "Timers"}, {"DayLine", "MainOnly", "Timers"}
+            for code, found in (('"x")', {"DayLine"}), ("only()", {"MainOnly", "Today"}), ("static let wait", both),
+                                ("_ name: String", both), ("app(Self.wait", both), ("      b", both), ("a()", {"Timers"}),
+                                ("let id", {"Timers"}), ("func only", {"MainOnly", "Today"}), ("import XCTest", every),
+                                ("extension", every), ("setUp", every)):
+                with self.subTest(code=code):
+                    self.assertEqual(areas(**self.edit(text, at(code))), found)
+            self.assertEqual(areas(**self.edit(text, at('"x")'), at("only()"))), {"DayLine", "MainOnly"})
+            # Only added or only removed lines: an attribute, a blank line in a string, a line between two functions.
+            def one(sign, line):
+                kept = [f" {rows[n - 1]}" for n in (line - 1, line) if n != line or sign == "-"]
+                lines = [kept[0], f"{sign}{rows[line - 1]}", *kept[1:]]
+                return {"patch": "\n".join([f"@@ -1,{len(lines) - (sign == '+')} +{line - 1},{len(lines) - (sign == '-')} @@", *lines]),
+                        "changes": 1}
+            self.assertEqual(areas(**one("+", at("@available"))), {"MainOnly", "Today"})
+            self.assertEqual(areas(**one("+", at("      b") - 1)), both)
+            self.assertEqual(areas(**one("-", at("@available"))), every)
+            gone = {"patch": "@@ -3,2 +3,1 @@\n-  override func tearDown() {}\n extension QuickLogScreenshotTests {", "changes": 1}
+            self.assertEqual(areas(**gone), ci_paths.areas(None))
+            # No patch, one cut short in its changes or its context, or main moved the lines: everything in the file.
+            fits = self.edit(text, at('"x")'))
+            for more in ({}, {**fits, "changes": 9}, {**fits, "patch": fits["patch"].replace("-9,1 +9,1", "-9,2 +9,2")},
+                         self.edit("\n" + text, at('"x")') + 1)):
+                self.assertEqual(areas(**more), every)
 
-    def test_an_edited_line_of_a_ui_test_file_runs_an_area_that_uses_it(self):
+    def test_every_line_of_the_ui_tests_runs_pictures(self):
         sets = ci_paths.registry().values()
-        pictures = {own["area"] for own in sets if own.get("light")}
-        for file in sorted((ROOT / "QuickLogUITests").glob("*.swift")):
-            path, text = f"QuickLogUITests/{file.name}", file.read_text(encoding="utf-8")
-            for line in range(1, len(text.splitlines()) + 1):
-                edit = self.changed(path, **self.edit(text, line))
-                if ci_paths.edited_tests(edit[0], text)[1]:  # Outside every test.
-                    self.assertTrue(ci_paths.areas(edit) & pictures, (path, line))
-        # Claimed files that hold another area's test or helper.
-        for name, code, area in (("SettingsScreens", "func testSheetsStayOpenAcrossDynamicTypeBoundary", "MainOnly"),
-                                 ("SettingsScreens", "func captureAutomatic", "Estimates"),
-                                 ("ConcurrentTimerScreens", "func captureFailedSave", "FailedSave"),
-                                 ("TodayLayoutEvidence", "func assertTodayBottom", "Timers"),
-                                 ("GrowthAndNoteEvidence", "func captureDayLineNearHour", "DayLine"),
-                                 ("PracticeSyncScreens", "func verifyExitRetry", "SharingSetup"),
-                                 ("HomeWidgetEvidence", "func addHomeWidget", "WidgetEditor"),
-                                 ("HomeWidgetEvidence", "func renderedText", "Estimates"),
-                                 ("WidgetScreenshotTests", "func testQuickLogEditor", "WidgetEditor")):
+        pictures, reach = {own["area"] for own in sets if own.get("light")}, ci_paths.users()
+        with patch.object(ci_paths, "users", lambda: reach):
+            for file in sorted((ROOT / "QuickLogUITests").glob("*.swift")):
+                path, text = f"QuickLogUITests/{file.name}", file.read_text(encoding="utf-8")
+                for line in range(1, len(text.splitlines()) + 1):
+                    self.assertTrue(ci_paths.areas(self.changed(path, **self.edit(text, line))) & pictures, (path, line))
+        # Shared helpers no single area owns (review of #748).
+        for name, code, areas in (("CaregiverScreens", "func openCaregivers", {"OfflineSync", "SharingHealth", "SharingSetup"}),
+                                  ("LogSheetEvidence", "func revealLogSheetControl", {"FailedSave", "LogSheets"}),
+                                  ("SettingsScreens", "func setTextSize", {"MainOnly"}),
+                                  ("EvidenceTestCase", "override func record", pictures),
+                                  ("SyntheticJournal", "func launchOnFreshSimulator", {"Account", "Settings", "Timeline", "Today"})):
             path = f"QuickLogUITests/{name}.swift"
             text = (ROOT / path).read_text(encoding="utf-8")
             line = next(n for n, row in enumerate(text.splitlines(), 1) if code in row)
-            self.assertIn(area, ci_paths.areas(self.changed(path, **self.edit(text, line))), code)
+            self.assertLessEqual(areas, ci_paths.areas(self.changed(path, **self.edit(text, line))), code)
 
     def test_one_mac_until_the_selected_minutes_pass_thirty(self):
         sets = {n: {"area": n, "minutes": m} for n, m in (("A", 9), ("B", 6), ("C", 5), ("D", 1), (ci_paths.EVERY, 1.3))}
@@ -220,7 +258,7 @@ class CiPathsTests(unittest.TestCase):
         sets = {n: {"area": n, "minutes": m} for n, m in (("Widgets", 9), ("WidgetEditor", 8), ("A", 6), ("B", 5))}
         self.assertEqual(ci_paths.shares({"Widgets", "WidgetEditor"}, sets), ("WidgetEditor,Widgets", "none"))
         self.assertEqual(ci_paths.shares(set(sets), sets), ("A,B", "WidgetEditor,Widgets"))
-        for paths in (["App/QuickLogView.swift"], ["App/SettingsView.swift"], ["Widgets/CareTotalsStrip.swift"],
+        for paths in (["App/QuickLogStore.swift"], ["App/ErasePhoneButton.swift"], ["Widgets/CareTotalsStrip.swift"],
                       ["Widgets/QuickLogWidget.swift"]):
             self.assertEqual(ci_paths.shares(ci_paths.areas(self.changed(*paths)))[1], "none", paths)
 
@@ -228,7 +266,7 @@ class CiPathsTests(unittest.TestCase):
         pr = {"EVENT": "pull_request", "PR_NUMBER": "7"}
         self.assertEqual(ci_paths.CLOSES.pattern, review.LINKS.pattern)
         bot = {"id": ci_paths.BOT}  # Anyone can comment on an issue; only the factory's plan counts.
-        files = {"pulls/7/files": [self.changed("App/SettingsView.swift")], "pulls/7": [{"body": "- Fixes #5\n- Fixes #6\n"}],
+        files = {"pulls/7/files": [self.changed("App/ErasePhoneButton.swift")], "pulls/7": [{"body": "- Fixes #5\n- Fixes #6\n"}],
                  "issues/5/comments": [[{"user": bot, "body": "timers"}, {"user": None, "body": "Factory plan (v1)"},
                                         {"user": {"id": 1}, "body": "Factory plan (v1)\n`radial-pump-large-light`"},
                                         {"user": bot, "body": "Factory plan (v1)\n`growth-dark-1` `timeline-dark-2`"}]]}
@@ -255,8 +293,9 @@ class CiPathsTests(unittest.TestCase):
                 keys.update(key for key, value in own.items() if value)
                 if own.get("light") or own.get("dark"):  # The export: which test must have taken each picture.
                     first, last = own["tests"][0], own["tests"][-1]
-                    self.assertIn(own["tests"], ([first], [first, last]))
-                    self.assertTrue(first == last or first.endswith("Light") and last == first.removesuffix("Light") + "Dark")
+                    pair = [first, last] == own["tests"] and first.endswith("Light") and last == first[:-5] + "Dark"
+                    self.assertTrue(own["tests"] == [first] or pair, f"{file}: a set with pictures names the one test that takes "
+                                    "them, or its Light and Dark pair. Give another test its own file with the same `area`.")
                 for claim in own.get("paths", ()):
                     self.assertTrue(any(ROOT.glob(claim.rstrip("/"))), claim)
             names += own.get("light", []) + own.get("dark", [])
@@ -269,13 +308,10 @@ class CiPathsTests(unittest.TestCase):
             self.assertRegex(name, r"^[a-z0-9]+(-[a-z0-9]+)*$")
         written = []
         for path in sorted((ROOT / "QuickLogUITests").glob("*.swift")):
-            kind, before = None, len(written)
-            for line in path.read_text(encoding="utf-8").splitlines():
-                if match := ci_paths.TEST_TYPE.match(line):
-                    kind = match[1]
-                elif match := ci_paths.TEST_FUNC.match(line):
-                    written.append(f"{kind}/{match[2]}")
-            self.assertEqual(len(re.findall(r"\bfunc\s+`?test", path.read_text(encoding="utf-8"))), len(written) - before, path)
+            text = path.read_text(encoding="utf-8")
+            here = {f"{kind}/{name}" for kind, name in ci_paths.members(text.splitlines()).values() if name.startswith("test")}
+            self.assertEqual(len(re.findall(r"\bfunc\s+`?test", text)), len(here), path)
+            written += here
         # A test no set lists would never run.
         self.assertEqual(sorted(t for t in tests if not t.startswith("QATour/")), sorted(written))
 

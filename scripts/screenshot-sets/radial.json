@@ -9,8 +9,7 @@
     "App/Radial*.swift",
     "App/SlotFace.swift",
     "Packages/Core/Sources/Core/BottleAmountRing.swift",
-    "Packages/Core/Sources/Core/RadialLayout.swift",
-    "QuickLogUITests/Radial*.swift"
+    "Packages/Core/Sources/Core/RadialLayout.swift"
   ],
   "light": [
     "radial-bottle-history-light",

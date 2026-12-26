@@ -8,8 +8,7 @@
   "paths": [
     "App/QuickLogFeedback.swift",
     "App/QuickLogView.swift",
-    "QuickLogUITests/ConcurrentTimerScreens.swift",
-    "QuickLogUITests/TodayLayoutEvidence.swift"
+    "App/TimelineScreen.swift"
   ],
   "light": [
     "quick-log-light-save-failed",

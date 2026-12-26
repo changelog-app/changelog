@@ -6,9 +6,10 @@
     "QuickLogScreenshotTests/testNewerEntriesDark"
   ],
   "paths": [
+    "App/BackupView.swift",
+    "App/CaregiversScreen.swift",
     "App/NewerEntriesNotice.swift",
-    "App/QANewerFixture.swift",
-    "QuickLogUITests/NewerEntriesScreens.swift"
+    "App/QANewerFixture.swift"
   ],
   "light": [
     "newer-band-light",

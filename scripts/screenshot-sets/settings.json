@@ -11,11 +11,11 @@
     "App/LiveActivitySetting.swift",
     "App/Pebble/PebbleSettingsTokens.swift",
     "App/QuickLogCustomize.swift",
+    "App/QuickLogView.swift",
     "App/SettingsPreferences.swift",
     "App/SettingsRows.swift",
-    "App/SettingsView.swift",
-    "Packages/Core/Sources/Core/PhoneEraseMessage.swift",
-    "QuickLogUITests/SettingsScreens.swift"
+    "App/SettingsView*.swift",
+    "Packages/Core/Sources/Core/PhoneEraseMessage.swift"
   ],
   "light": [
     "settings-gear",

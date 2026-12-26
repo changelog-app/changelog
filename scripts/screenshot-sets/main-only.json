@@ -5,9 +5,5 @@
     "QuickLogScreenshotTests/testSheetsStayOpenAcrossDynamicTypeBoundary",
     "QuickLogScreenshotTests/testTimelineNoteCanBeEditedAndRemoved",
     "QuickLogScreenshotTests/testBottleSheetHidesWhileInactive"
-  ],
-  "paths": [
-    "QuickLogUITests/GrowthAndNoteEvidence.swift",
-    "QuickLogUITests/SettingsScreens.swift"
   ]
 }

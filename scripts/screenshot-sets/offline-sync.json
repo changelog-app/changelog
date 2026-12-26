@@ -6,8 +6,15 @@
     "QuickLogScreenshotTests/testSyncSurfacesDark"
   ],
   "paths": [
+    "App/CaregiverSyncStatus.swift",
+    "App/CaregiversScreen.swift",
     "App/JournalSyncFeedback.swift",
-    "QuickLogUITests/SyncSurfaceScreens.swift"
+    "App/QuickLogCards.swift",
+    "App/QuickLogView.swift",
+    "App/SettingsRows.swift",
+    "App/SettingsView*.swift",
+    "App/SharingStatusRow.swift",
+    "App/TimelineScreen.swift"
   ],
   "light": [
     "sync-light-online-today",

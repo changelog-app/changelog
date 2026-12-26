@@ -12,12 +12,11 @@
     "App/FeedText.swift",
     "App/Pebble/PebbleTokens.swift",
     "App/QuickLogCards.swift",
+    "App/QuickLogFeedback.swift",
     "App/QuickLogStore*.swift",
     "App/QuickLogView.swift",
+    "App/RunningFeedAccessory.swift",
     "Packages/Core/Sources/Core/DurationText.swift",
-    "QuickLogUITests/EstimateScreens.swift",
-    "QuickLogUITests/PinnedTrayEvidence.swift",
-    "QuickLogUITests/TodayLayoutEvidence.swift",
     "Shared/MinuteText.swift"
   ],
   "light": [

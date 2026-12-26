@@ -7,10 +7,10 @@
   ],
   "paths": [
     "App/CaregiverSyncStatus.swift",
-    "App/CaregiversScreen+Exit.swift",
-    "App/SettingsView+Sharing.swift",
-    "App/SharingStatusRow.swift",
-    "QuickLogUITests/RealJournalSharingScreens.swift"
+    "App/CaregiversScreen*.swift",
+    "App/SettingsRows.swift",
+    "App/SettingsView*.swift",
+    "App/SharingStatusRow.swift"
   ],
   "light": [
     "caregiver-real-light-choice",

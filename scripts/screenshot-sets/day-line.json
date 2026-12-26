@@ -7,7 +7,7 @@
   ],
   "paths": [
     "App/DayLine.swift",
-    "QuickLogUITests/GrowthAndNoteEvidence.swift",
+    "App/TimelineScreen.swift",
     "Shared/CareDayLine.swift"
   ],
   "light": [

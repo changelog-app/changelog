@@ -8,8 +8,7 @@
   "paths": [
     "App/BackupMessages.swift",
     "App/BackupShareSheet.swift",
-    "App/BackupView.swift",
-    "QuickLogUITests/BackupScreens.swift"
+    "App/BackupView.swift"
   ],
   "light": [
     "backup-light-export",

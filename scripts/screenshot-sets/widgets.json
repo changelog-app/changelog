@@ -15,7 +15,6 @@
     "Packages/Core/Sources/Core/*Widget*.swift",
     "Packages/Core/Sources/Core/DayLine*.swift",
     "Packages/Core/Sources/Core/DurationText.swift",
-    "QuickLogUITests/*Widget*.swift",
     "Shared/",
     "Widgets/"
   ],

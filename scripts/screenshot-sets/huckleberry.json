@@ -6,8 +6,7 @@
     "QuickLogScreenshotTests/testBackupHuckleberryDark"
   ],
   "paths": [
-    "App/HuckleberryImport*.swift",
-    "QuickLogUITests/BackupScreens.swift"
+    "App/HuckleberryImport*.swift"
   ],
   "light": [
     "backup-light-huckleberry"

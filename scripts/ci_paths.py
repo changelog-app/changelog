@@ -3,7 +3,8 @@
 skip:  pull_request / merge_group → `skip=true` only when no changed path is in TRIGGERS.
 areas: a PR round runs only the UI tests of the areas its paths touch (scripts/screenshot-sets/*.json), light and dark,
        plus EveryRound's one test (owner 2026-12-25: a round took two hours). Pictures its approved plan maps count as
-       touched. A path nobody claims runs Today, so a new screen never gets zero pictures. `shares`: one Mac when setup
+       touched. A screen's file is claimed by every area that takes a picture of it; an edit in the UI tests runs the
+       areas whose tests reach it by name. What nobody claims runs Today, so a new screen never gets zero pictures. `shares`: one Mac when setup
        and tests fit LIMIT minutes, else two. Main full suite: every area.
 tested: merge_group → `skip=true` also when the group's PR head passed its iOS round (ci-ios-test + the ci-ios gate)
        and nothing in TRIGGERS changed from that head to the group commit (owner drain 2026-12-19; owner 2026-12-20:
@@ -86,28 +87,31 @@ def registry():
     return {path.name: json.loads(path.read_text(encoding="utf-8")) for path in sorted(SETS.glob("*.json"))}
 
 
-HUNK = re.compile(r"@@ -\d+(?:,\d+)? \+(\d+)(?:,\d+)? @@")
-TEST_FUNC = re.compile(r"(\s*)(?:@?\w+\s+)*func (test\w+)\(\)")
-ABOVE_TEST = re.compile(r"(?=.*\S)\s*(?:@\w+(?:\([^)]*\))?\s*)*(?://.*)?")  # Attributes and comments.
-TEST_TYPE = re.compile(r"\s*(?:@?\w+\s+)*(?:class|extension)\s+(?!func\b|var\b)(\w+)")
+HUNK = re.compile(r"@@ -\d+(?:,(\d+))? \+(\d+)(?:,(\d+))? @@")
+UI_TESTS = "QuickLogUITests/"
+TYPE = re.compile(r"\s*(?:@?\w+(?:\([^)]*\))?\s+)*(?:class|extension)\s+(?!func\b|var\b)(\w+)")
+MEMBER = re.compile(r"\s*(?:@?\w+(?:\([^)]*\))?\s+)*(?:func|var|let|struct|enum|class|typealias)\s+(\w+)")
 
 
 def touched(file, lines):
     """The new-file lines before and after each edit of a changed file: an added line is both. None without a patch, or
     with one that is cut short or doesn't fit `lines` (the checkout is the merge with main, the patch the PR's head)."""
-    patch, out, new = (file.get("patch") or "").splitlines(), [], 0
-    for line in patch:
+    out, new, short = [], 0, 0
+    for line in (file.get("patch") or "").splitlines():
         if match := HUNK.match(line):
-            new = int(match[1])
+            new = int(match[2])
+            short += int(match[1] or 1) + int(match[3] or 1)
         elif line.startswith("-"):
             out.append((new - 1, new))
+            short -= 1
         elif not line.startswith("\\"):
             if lines[new - 1:new] != [line[1:]]:
                 return None
             if line.startswith("+"):
                 out.append((new, new))
+            short -= 1 if line.startswith("+") else 2
             new += 1
-    return out if out and file.get("changes", len(out)) == len(out) else None
+    return out if out and not short and file.get("changes", len(out)) == len(out) else None
 
 
 def source(path):
@@ -117,30 +121,73 @@ def source(path):
         return ""
 
 
-def edited_tests(file, text):
-    """`<Class>/<test>` ids of the UI tests a changed file edits, and whether it edits anything outside a test. When its
-    patch can't say: every test in the file, and yes."""
-    tests, kind, current, end, lines = {}, None, None, "", text.splitlines()
+def members(lines):
+    """{line number: (type, name)} of a UI test file: the function, property or nested type each line belongs to, with the
+    lines right above it (attributes, comments). Read from the indentation, which `swift format lint --strict` holds."""
+    own, kind, outer, inside, current, level, edge, blank = {}, "", 0, 0, None, 0, 0, []
     for number, line in enumerate(lines, 1):
-        if match := TEST_TYPE.match(line):
-            kind, current = match[1], None
-        elif match := TEST_FUNC.match(line):
-            current, end, above = f"{kind}/{match[2]}", match[1] + "}", number - 1
-            while above and ABOVE_TEST.fullmatch(lines[above - 1]):
-                tests[above] = current
+        code = line.lstrip()
+        indent = len(line) - len(code)
+        if not code:
+            blank.append(number)
+            continue
+        if current and (indent > level or indent == level and code[0] in "{})]"):
+            own.update(dict.fromkeys([*blank, number], current))
+        elif code.startswith("#"):  # Around whole members: they stand one step further in.
+            inside += {"#if": 2, "#endif": -2}.get(code.split()[0], 0)
+            current, edge = None, number
+        elif kind and indent <= outer:  # The type ends.
+            kind, inside, current, edge = "", outer, None, number
+        elif not kind and (match := TYPE.match(line)):
+            kind, outer, inside, current, edge = match[1], indent, indent + 2, None, number
+        elif indent <= inside and (match := MEMBER.match(line)):
+            current, level = (kind, match[1]), indent
+            above = number
+            while above > edge and above not in own and lines[above - 1].strip():
+                own[above] = current
                 above -= 1
-        if current:
-            tests[number] = current
-            below = next((row for row in lines[number:] if row.strip()), "")
-            # Its closing brace, or a one-line test: what follows belongs to no test.
-            if line.startswith(end) or match and "}" in line and not below.startswith(match[1] + " "):
-                current = None
-    edits = touched(file, lines)
+        else:
+            current = None
+        blank = []
+    return own
+
+
+def edited(file, lines):
+    """Names of the members a changed UI test file edits: every member when its patch can't say, or an edit is in none."""
+    own, edits = members(lines), touched(file, lines)
+    every = {name for _, name in own.values()}
     if edits is None:
-        return set(tests.values()), True
-    # A line removed at a test's edge can have been its attribute or a helper: count both.
-    found = {tests.get(line) for edit in edits for line in edit}
-    return found - {None}, None in found or any(tests.get(before) != tests.get(after) for before, after in edits)
+        return every
+    added = {before for before, after in edits if before == after}
+    if any(after not in added and (before not in own or own[before] != own.get(after)) for before, after in edits):
+        return every  # A line removed outside the members or between two, with nothing in its place.
+    if any(line not in own and lines[line - 1].strip() for line in added):  # A blank line between members says nothing.
+        return every
+    return {own[line][1] for edit in edits for line in edit if line in own}
+
+
+def users():
+    """{member name: `<Class>/<test>` ids that reach it}: tests that name it, or name a member that reaches it. XCTest calls
+    an override itself, so every test reaches it. Words in strings and comments count too; a name too many only runs an
+    area too many."""
+    words, tests, found, hooks = {}, {}, {}, set()
+    for path in sorted((ROOT / UI_TESTS).glob("*.swift")):
+        lines = source(path).splitlines()
+        for number, (kind, name) in members(lines).items():
+            words.setdefault(name, set()).update(re.findall(r"\w+", lines[number - 1]))
+            if "override " in lines[number - 1]:
+                hooks.add(name)
+            if name.startswith("test"):
+                tests.setdefault(name, set()).add(f"{kind}/{name}")
+    for test, ids in tests.items():
+        queue, seen = [test, *hooks], set()
+        while queue:
+            name = queue.pop()
+            if name in words and name not in seen:
+                seen.add(name)
+                queue += words[name]
+                found.setdefault(name, set()).update(ids)
+    return found
 
 
 BOT = 41898282  # github-actions[bot] posts the plans.
@@ -184,16 +231,24 @@ def areas(files, plan="", sets=None):
     words = set(re.findall(r"[a-z0-9-]+", plan))
     words |= {PAGE.sub("-1", word) for word in words}  # A set names a long screen's page 1.
     found = owners(lambda _, own: words.intersection(own.get("light", []) + own.get("dark", [])))
+    pictured, reach = owners(lambda _, own: own.get("light")), None
     for file in files:
         for path in names([file]):
             if not touches([path]):
                 continue
             text = source(path)
             claimed = owners(lambda name, own: hit(path, own.get("paths", ())) or path == f"scripts/screenshot-sets/{name}")
-            tests, rest = edited_tests(file, text)
-            found |= claimed | owners(lambda _, own: tests.intersection(own["tests"]))
-            draws = DRAWS.search(text) or not (text and path.startswith("App/"))
-            if rest and draws and not claimed and not hit(path, NO_PICTURES):
+            if path.startswith(UI_TESTS):  # The areas whose tests reach what it edits; Today if none has a picture.
+                if re.search(r"(?m)^-.*\boverride ", file.get("patch") or ""):  # Gone: XCTest called it in every test.
+                    return areas(None, sets=sets)
+                reach = users() if reach is None else reach
+                tests = {test for name in edited(file, text.splitlines()) for test in reach.get(name, ())}
+                claimed |= owners(lambda _, own: tests.intersection(own["tests"]))
+                draws = not claimed & pictured
+            else:
+                draws = not claimed and (DRAWS.search(text) or not (text and path.startswith("App/")))
+            found |= claimed
+            if draws and not hit(path, NO_PICTURES):
                 found.add("Today")
     return found | ({"Widgets"} if "WidgetEditor" in found else set())  # They warm the simulator for it (#491: red 3/3).
 

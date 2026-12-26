@@ -8,9 +8,9 @@
   "paths": [
     "App/Estimate*.swift",
     "App/QAEstimateFixture.swift",
-    "QuickLogUITests/EstimateScreens.swift",
-    "QuickLogUITests/HomeWidgetEvidence.swift",
-    "QuickLogUITests/SettingsScreens.swift"
+    "App/QuickLogView.swift",
+    "App/SettingsRows.swift",
+    "App/SettingsView*.swift"
   ],
   "light": [
     "estimate-light-settings",

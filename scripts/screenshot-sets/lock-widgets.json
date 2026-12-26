@@ -5,8 +5,7 @@
     "WidgetScreenshotTests/testLockWidgetFaces"
   ],
   "paths": [
-    "App/QALockWidgetFaces.swift",
-    "QuickLogUITests/CareTimesEvidence.swift"
+    "App/QALockWidgetFaces.swift"
   ],
   "light": [
     "widget-face-lock-gallery-light",

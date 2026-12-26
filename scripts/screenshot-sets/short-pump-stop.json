@@ -6,8 +6,7 @@
     "QuickLogScreenshotTests/testShortPumpStopDark"
   ],
   "paths": [
-    "App/PumpStopSheet.swift",
-    "QuickLogUITests/ConcurrentTimerScreens.swift"
+    "App/PumpStopSheet.swift"
   ],
   "light": [
     "short-pump-stop-light"
