@@ -1,12 +1,11 @@
 """ci-ios path rule. Owner 2026-12-15: factory/docs-only PRs skip ci-ios. Every doubt runs ci-ios.
 
 skip:  pull_request / merge_group → `skip=true` only when no changed path is in TRIGGERS.
-areas, widgets: owner test-time plan A (coordinator 2026-12-19). PR rounds capture light + dark for UI areas
-       whose paths changed (scripts/screenshot-sets/*.json `area` + `paths`); a changed path no area claims → `all`;
-       NO_AREA paths select none. `shares` splits them: SCREENS_AREAS on ci-ios-screens, the rest on ci-ios-test (Settings
-       too when every area and widgets run).
-       ci-ios-screens runs for those areas or WIDGETS paths (widgets last; dark-AX, screens share dark, contrast warm
-       the simulator when no area ran). Main full suite: all light on test, dark split by `shares`.
+areas: a PR round runs only the UI tests of the areas its paths touch (scripts/screenshot-sets/*.json), light and dark,
+       plus EveryRound's one test (owner 2026-12-25: a round took two hours). Pictures its approved plan maps count as
+       touched. A screen's file is claimed by every area that takes a picture of it; an edit in the UI tests runs the
+       areas whose tests reach it by name. What nobody claims runs Today, so a new screen never gets zero pictures. `shares`: one Mac when setup
+       and tests fit LIMIT minutes, else two. Main full suite: every area.
 tested: merge_group → `skip=true` also when the group's PR head passed its iOS round (ci-ios-test + the ci-ios gate)
        and nothing in TRIGGERS changed from that head to the group commit (owner drain 2026-12-19; owner 2026-12-20:
        merge groups compile only, and that head's test shard compiled the same tree). main push `proof` accepts it.
@@ -14,7 +13,6 @@ Waits, holds, `proof` and the TestFlight pick: scripts/ci_flow.py.
 Never exits non-zero: a failed job would count as a red CI round.
 """
 
-import base64
 import fnmatch
 import json
 import os
@@ -37,39 +35,16 @@ TRIGGERS = (
 APP = ("App/", "Widgets/", "Shared/", "Packages/", "Config/", "project.yml", "Package.resolved",
        "scripts/install-xcodegen.sh", "scripts/testflight-upload.sh")
 PR_FILES_CAP, COMPARE_CAP = 3000, 300
-# Paths no light/dark screen area renders: unit tests run on every round; widget code has its own shard.
-NO_AREA = ("AppTests/", "Packages/Core/Tests/", "QATour/", "Widgets/", "docs/design/pebble-tokens.json",
-           "App/QALockWidgetFaces.swift", "App/QACareTimesBoard.swift", "QuickLogUITests/WidgetScreenshotTests.swift",
-           "QuickLogUITests/CareTimesEvidence.swift")
-# Widget capture inputs: every widget target source (tests/test_ci_paths.py pins project.yml), Core widget snapshot
-# and day-line models, widget test code, and the build and capture plumbing.
-WIDGETS = ("Widgets/", "Shared/", "App/SyntheticWidget.swift", "App/QAHooks.swift", "App/QALockWidgetFaces.swift",
-           "App/QACareTimesBoard.swift",
-           "App/Pebble/PebbleTokens.swift",
-           "App/Pebble/PebbleWidgetTokens.swift", "App/QuickLogIntent.swift", "App/OpenQuickLogIntents.swift",
-           "App/Assets.xcassets/", "Packages/Core/Sources/Core/WidgetSnapshot.swift",
-           "Packages/Core/Sources/Core/WidgetSnapshot+Shared.swift",
-           "App/FeedTimerIntents.swift",
-           "Packages/Core/Sources/Core/PracticeWidgetTimes.swift", "Packages/Core/Sources/Core/DayLineModel.swift",
-           "Packages/Core/Sources/Core/DayLineWindow.swift", "Packages/Core/Sources/Core/DurationText.swift",
-           "QuickLogUITests/CareTimesEvidence.swift", "Config/",
-           "project.yml", "Package.resolved", ".github/workflows/ci.yml", "scripts/ci_paths.py", "scripts/ci-ios.sh",
-           "scripts/require-xcode.sh", "scripts/install-xcodegen.sh", "scripts/build-unsigned-device.sh",
-           "scripts/app-group.sh")
-# #288 feed-timer capture inputs: the path-gated ci-ios-timer job.
-TIMER = ("App/FeedTimers.swift", "App/FeedTimerPlan.swift", "Shared/FeedTimerAttributes.swift",
-         "App/FeedTimerIntents.swift", "App/QuickLogStore+TimerActions.swift", "Shared/FeedTimerFaces.swift",
+# No picture shows these, nor an app file that imports no UI framework; unit tests cover them. An area's `paths` win.
+NO_PICTURES = ("AppTests/", "QATour/", "Packages/", "Config/", "project.yml", "Package.resolved",
+               "docs/design/pebble-tokens.json", "App/Info.plist", "App/PrivacyInfo.xcprivacy", "App/*.entitlements")
+DRAWS = re.compile(r"(?m)^\s*(?:@\w+\s+)?import\s.*\b(?:SwiftUI|UIKit|WidgetKit)\b")
+# #288 the path-gated ci-ios-timer job (25 min, not required): only what iOS itself runs. LiveActivity draws the faces.
+TIMER = ("App/FeedTimers.swift", "Shared/FeedTimerAttributes.swift", "App/FeedTimerIntents.swift",
          "Widgets/FeedTimerLiveActivity.swift", "QATour/FeedTimerTour.swift", "scripts/capture-feed-timer.sh",
          "scripts/ocr-lines.swift")
 SETS = Path(__file__).resolve().parent / "screenshot-sets"
 ROOT = Path(__file__).resolve().parents[1]
-
-
-# By name (2026-12-25: #598, #631 and #714 each edited the lists above and clashed there, a Mac round per clash), so a
-# new widget test, QA board or widget intent needs no line in them. A name nothing matches still captures every area.
-WIDGET_CODE = ("App/QA*Widget*.swift", "App/QA*Board.swift", "QuickLogUITests/*Widget*.swift")
-NO_AREA += WIDGET_CODE
-WIDGETS += (*WIDGET_CODE, "App/*Widget*.swift", "App/*Intents.swift", "Packages/Core/Sources/Core/*Widget*.swift")
 
 
 def hit(path, patterns):
@@ -108,152 +83,200 @@ def changed(base, head):
 
 
 def registry():
-    """{area: paths it claims} from scripts/screenshot-sets/*.json."""
-    claims = {}
-    for path in sorted(SETS.glob("*.json")):
-        data = json.loads(path.read_text(encoding="utf-8"))
-        claims.setdefault(data["area"], []).extend(data.get("paths", []))
-    return claims
+    """{file name: set} from scripts/screenshot-sets/: `area`, `minutes`, `tests`, `paths`, `light` and `dark` names."""
+    return {path.name: json.loads(path.read_text(encoding="utf-8")) for path in sorted(SETS.glob("*.json"))}
 
 
-def areas(paths, claims=None):
-    """`all`, `none` or comma-separated areas to capture on a PR round."""
-    claims = registry() if claims is None else claims
-    if paths is None:
-        return "all"
-    found = set()
-    for path in paths:
-        if not touches([path]):
-            continue
-        owners = {area for area, own in claims.items() if hit(path, own)}
-        if not owners:
-            if hit(path, NO_AREA):
-                continue
-            return "all"
-        found |= owners
-    return ",".join(sorted(found)) or "none"
+HUNK = re.compile(r"@@ -\d+(?:,(\d+))? \+(\d+)(?:,(\d+))? @@")
+UI_TESTS = "QuickLogUITests/"
+TYPE = re.compile(r"\s*(?:@?\w+(?:\([^)]*\))?\s+)*(?:class|extension)\s+(?!func\b|var\b)(\w+)")
+MEMBER = re.compile(r"\s*(?:@?\w+(?:\([^)]*\))?\s+)*(?:func|var|let|struct|enum|class|typealias)\s+(\w+)")
 
 
-# Owner 2026-12-23 (7 of 21 widget rounds 12-20..23: #531 #542 #553 listed app sources in project.yml, #494 changed
-# ci-core): these two count for widgets only through what reaches widget capture. A project.yml edit that only adds or
-# drops `.swift` list entries outside WIDGETS (tests pin every widget-target source into WIDGETS), or a ci.yml edit
-# inside jobs that never run widgets, is neutral. No patch, unreadable file or any other line → widgets run.
-WIDGET_JOBS = ("paths", "ci-ios-test", "ci-ios-screens", "ci-ios")
-LISTED = re.compile(r"[+-]\s+- (\S+\.swift)\s*")
-HUNK = re.compile(r"@@ -\d+(?:,\d+)? \+(\d+)(?:,\d+)? @@")
-
-
-def touched(patch):
-    """New-file line number at each added or removed line of a unified diff."""
-    out, new = [], 0
-    for line in patch.splitlines():
+def touched(file, lines):
+    """The new-file lines before and after each edit of a changed file: an added line is both. None without a patch, or
+    with one that is cut short or doesn't fit `lines` (the checkout is the merge with main, the patch the PR's head)."""
+    out, new, short = [], 0, 0
+    for line in (file.get("patch") or "").splitlines():
         if match := HUNK.match(line):
-            new = int(match[1])
-        elif line.startswith("+"):
-            out.append(new)
-            new += 1
+            new = int(match[2])
+            short += int(match[1] or 1) + int(match[3] or 1)
         elif line.startswith("-"):
-            out.append(new)
+            out.append((new - 1, new))
+            short -= 1
         elif not line.startswith("\\"):
+            if lines[new - 1:new] != [line[1:]]:
+                return None
+            if line.startswith("+"):
+                out.append((new, new))
+            short -= 1 if line.startswith("+") else 2
             new += 1
-    return out
+    return out if out and not short and file.get("changes", len(out)) == len(out) else None
 
 
-def jobs_by_line(text):
-    """{line number: job id} for ci.yml; workflow-wide lines (outside `jobs:`) map to None."""
-    job, in_jobs, out = None, False, {}
-    for number, line in enumerate(text.splitlines(), 1):
-        if line.startswith("jobs:"):
-            in_jobs, job = True, None
-        elif in_jobs and (match := re.fullmatch(r"  ([\w-]+):\s*", line)):
-            job = match[1]
-        elif line[:1] not in ("", " ", "#"):
-            in_jobs, job = False, None
-        out[number] = job
-    return out
+def source(path):
+    try:
+        return (ROOT / path).read_text(encoding="utf-8")
+    except (OSError, UnicodeDecodeError):  # Removed, or not text.
+        return ""
 
 
-def neutral(file, read):
-    patch, name = file.get("patch"), file.get("filename")
-    if not patch or file.get("previous_filename") or file.get("status") not in ("modified", "changed"):
-        return False
-    lines = [line for line in patch.splitlines() if line[:1] in "+-" and not line.startswith(("+++", "---"))]
-    if name == "project.yml":
-        return all((m := LISTED.fullmatch(line)) and not hit(m[1], WIDGETS) for line in lines)
-    if name == ".github/workflows/ci.yml":
-        jobs = jobs_by_line(read(name))
-        return all(jobs.get(n) not in (None, *WIDGET_JOBS) for n in touched(patch))
-    return False
-
-
-# Coordinator 2026-12-23 (a red UI round failed ~38 min into its shard): UI tests the PR adds or edits run right after
-# the unit tests, in their own call, before the rest of their pass. Widget tests keep their warm-simulator slot.
-FIRST_MAX = 15
-TEST_FUNC = re.compile(r"\s*(?:@MainActor\s+)?func (test\w+)\(\)")
-TEST_TYPE = re.compile(r"\s*(?:final\s+)?(?:class|extension)\s+(\w+)")
-
-
-def first(files, root=ROOT):
-    """`QuickLogUITests/<Class>/<test>` ids of the test functions whose bodies the patch touches (every test of an added
-    file), comma-separated, at most FIRST_MAX. Doubt → "" (normal order)."""
-    found = []
-    for file in files or ():
-        name = file.get("filename") or ""
-        if (file.get("status") == "removed" or not re.fullmatch(r"QuickLogUITests/[\w+-]+\.swift", name)
-                or hit(name, WIDGETS)):
+def members(lines):
+    """{line number: (type, name)} of a UI test file: the function, property or nested type each line belongs to, with the
+    lines right above it (attributes, comments). Read from the indentation, which `swift format lint --strict` holds."""
+    own, kind, outer, inside, current, level, edge, blank = {}, "", 0, 0, None, 0, 0, []
+    for number, line in enumerate(lines, 1):
+        code = line.lstrip()
+        indent = len(line) - len(code)
+        if not code:
+            blank.append(number)
             continue
-        lines = (root / name).read_text(encoding="utf-8").splitlines()
-        changed = None if file.get("status") == "added" else set(touched(file.get("patch") or ""))
-        kind, current, tests = None, None, []
-
-        def close(end):
-            if current and (changed is None or changed & set(range(current[1], end))):
-                tests.append(current[0])
-
-        for number, line in enumerate(lines, 1):
-            if match := TEST_TYPE.match(line):
-                close(number)
-                kind, current = match[1], None
-            elif kind and (match := TEST_FUNC.match(line)):
-                close(number)
-                current = (f"QuickLogUITests/{kind}/{match[1]}", number)
-        close(len(lines) + 1)
-        found += tests
-    return ",".join(list(dict.fromkeys(found))[:FIRST_MAX])
-
-
-def head_text(path):
-    blob = gh(f"contents/{path}?ref={os.environ['HEAD_SHA']}")[0]
-    return base64.b64decode(blob["content"]).decode("utf-8")
+        if current and (indent > level or indent == level and code[0] in "{})]"):
+            own.update(dict.fromkeys([*blank, number], current))
+        elif code.startswith("#"):  # Around whole members: they stand one step further in.
+            inside += {"#if": 2, "#endif": -2}.get(code.split()[0], 0)
+            current, edge = None, number
+        elif kind and indent <= outer:  # The type ends.
+            kind, inside, current, edge = "", outer, None, number
+        elif not kind and (match := TYPE.match(line)):
+            kind, outer, inside, current, edge = match[1], indent, indent + 2, None, number
+        elif indent <= inside and (match := MEMBER.match(line)):
+            current, level = (kind, match[1]), indent
+            above = number
+            while above > edge and above not in own and lines[above - 1].strip():
+                own[above] = current
+                above -= 1
+        else:
+            current = None
+        blank = []
+    return own
 
 
-def widgets(paths, files=(), read=head_text):
-    if paths is None:
-        return True
-    quiet, loud = set(), set()
-    for file in files:
+def edited(file, lines):
+    """Names of the members a changed UI test file edits: every member when its patch can't say, or an edit is in none."""
+    own, edits = members(lines), touched(file, lines)
+    every = {name for _, name in own.values()}
+    if edits is None:
+        return every
+    added = {before for before, after in edits if before == after}
+    if any(after not in added and (before not in own or own[before] != own.get(after)) for before, after in edits):
+        return every  # A line removed outside the members or between two, with nothing in its place.
+    if any(line not in own and lines[line - 1].strip() for line in added):  # A blank line between members says nothing.
+        return every
+    return {own[line][1] for edit in edits for line in edit if line in own}
+
+
+def users():
+    """{member name: `<Class>/<test>` ids that reach it}: tests that name it, or name a member that reaches it. XCTest calls
+    an override itself, so every test reaches it. Words in strings and comments count too; a name too many only runs an
+    area too many."""
+    words, tests, found, hooks = {}, {}, {}, set()
+    for path in sorted((ROOT / UI_TESTS).glob("*.swift")):
+        lines = source(path).splitlines()
+        for number, (kind, name) in members(lines).items():
+            words.setdefault(name, set()).update(re.findall(r"\w+", lines[number - 1]))
+            if "override " in lines[number - 1]:
+                hooks.add(name)
+            if name.startswith("test"):
+                tests.setdefault(name, set()).add(f"{kind}/{name}")
+    for test, ids in tests.items():
+        queue, seen = [test, *hooks], set()
+        while queue:
+            name = queue.pop()
+            if name in words and name not in seen:
+                seen.add(name)
+                queue += words[name]
+                found.setdefault(name, set()).update(ids)
+    return found
+
+
+BOT = 41898282  # github-actions[bot] posts the plans.
+# scripts/factory/review.py LINKS: the review reads the same plans.
+CLOSES = re.compile(r"(?im)^\s*(?:- )?(?:fix(?:es|ed)?|clos(?:e|es|ed)|resolv(?:e|es|ed)|part of) +#([1-9]\d*)[. \t]*$")
+
+
+def plans(number):
+    """The published plans a PR builds. The review compares the pictures they name, so the round captures those too."""
+    [pull, *_] = gh(f"pulls/{int(number)}")
+    links = list(dict.fromkeys(CLOSES.findall(pull["body"] or "")))[:3]
+    found = []
+    for link in links:
         try:
-            (quiet if neutral(file, read) else loud).add(file["filename"])
-        except (KeyError, OSError, TypeError, ValueError, IndexError, subprocess.SubprocessError):
-            loud.add(file.get("filename"))
-    return any(hit(path, WIDGETS) for path in paths if path not in quiet - loud)
+            comments = [c for page in gh(f"issues/{link}/comments?per_page=100") for c in page]
+        except (OSError, ValueError, subprocess.SubprocessError) as error:  # The other plans still count.
+            print(f"::warning::Plan check of #{link} failed ({type(error).__name__}); its pictures don't count.", file=sys.stderr)
+            continue
+        found += [c["body"] for c in comments
+                  if (c.get("user") or {}).get("id") == BOT and c["body"].startswith("Factory plan (v1)")]
+    return "\n".join(found)
 
 
-# Balance (coordinator 2026-12-19 step 3; #491 round 4 put 54 min of UI tests on ci-ios-test): on PR rounds these
-# areas run on ci-ios-screens, ahead of widgets (~28 min, which warms its simulator); other areas, new ones too, on
-# ci-ios-test with the unlisted tests. 19 of the last 21 iOS PRs selected every area. LogSheets (7 min) moved to
-# test: run 50656588382 took test 48 min (43 without retries), screens 60.
-SCREENS_AREAS = ("Backup", "DayLine", "Practice", "Settings", "Timeline")
+PAGE = re.compile("-[2-8]$")
 
 
-def shares(selected, claims=None, wide=False):
-    """(ci-ios-test areas, ci-ios-screens areas), each `none` or comma-separated. `wide`: a PR round that captures widgets;
-    with every area selected too, screens ends last, so Settings (4 tests) runs on ci-ios-test (2026-12-25: ten linked
-    pairs ended 67 min sooner in all)."""
-    claims = registry() if claims is None else claims
-    on = sorted(claims) if selected == "all" else [] if selected == "none" else selected.split(",")
-    screens = [a for a in on if a in SCREENS_AREAS and not (wide and a == "Settings" and set(on) == set(claims))]
-    return ",".join(a for a in on if a not in screens) or "none", ",".join(screens) or "none"
+def pages(plan):
+    """Later pages of a long screen that a plan names. The sets require page 1 only, so the export asks for these."""
+    return sorted(word for word in set(re.findall(r"[a-z0-9-]+", plan)) if PAGE.search(word))
+
+
+def areas(files, plan="", sets=None):
+    """Areas whose UI tests a PR round runs. No file list: every area."""
+    sets = registry() if sets is None else sets
+    if files is None:
+        return {own["area"] for own in sets.values()}
+
+    def owners(claims):
+        return {own["area"] for name, own in sets.items() if claims(name, own)}
+
+    words = set(re.findall(r"[a-z0-9-]+", plan))
+    words |= {PAGE.sub("-1", word) for word in words}  # A set names a long screen's page 1.
+    found = owners(lambda _, own: words.intersection(own.get("light", []) + own.get("dark", [])))
+    pictured, reach = owners(lambda _, own: own.get("light")), None
+    for file in files:
+        for path in names([file]):
+            if not touches([path]):
+                continue
+            text = source(path)
+            claimed = owners(lambda name, own: hit(path, own.get("paths", ())) or path == f"scripts/screenshot-sets/{name}")
+            if path.startswith(UI_TESTS):  # The areas whose tests reach what it edits; Today if none has a picture.
+                if re.search(r"(?m)^-.*\boverride ", file.get("patch") or ""):  # Gone: XCTest called it in every test.
+                    return areas(None, sets=sets)
+                reach = users() if reach is None else reach
+                tests = {test for name in edited(file, text.splitlines()) for test in reach.get(name, ())}
+                claimed |= owners(lambda _, own: tests.intersection(own["tests"]))
+                draws = not claimed & pictured
+            else:
+                draws = not claimed and (DRAWS.search(text) or not (text and path.startswith("App/")))
+            found |= claimed
+            if draws and not hit(path, NO_PICTURES):
+                found.add("Today")
+    return found | ({"Widgets"} if "WidgetEditor" in found else set())  # They warm the simulator for it (#491: red 3/3).
+
+
+# Minutes: build, first launch and unit tests take 13, EveryRound 1.3. One Mac up to the owner's 30 (2026-12-25).
+EVERY, SETUP, LIMIT = "EveryRound", 14.3, 30
+
+
+def shares(selected, sets=None):
+    """(ci-ios-test areas, ci-ios-screens areas), each `none` or comma-separated."""
+    minutes = {}
+    for own in (registry() if sets is None else sets).values():
+        if own["area"] in selected and own["area"] != EVERY:
+            minutes[own["area"]] = minutes.get(own["area"], 0) + own["minutes"]
+    groups = {}  # The editor follows the widget boards.
+    for area in minutes:
+        groups.setdefault("Widgets" if area == "WidgetEditor" else area, []).append(area)
+
+    def length(areas):
+        return sum(minutes[area] for area in areas)
+
+    test, screens = [], []
+    if SETUP + length(minutes) <= LIMIT or len(groups) == 1:  # A second Mac can't shorten one group.
+        test = list(minutes)
+    else:  # The longest first, each to the job with less so far.
+        for group in sorted(groups.values(), key=length, reverse=True):
+            min(screens, test, key=length).extend(group)
+    return ",".join(sorted(test)) or "none", ",".join(sorted(screens)) or "none"
 
 
 def files_changed():
@@ -309,19 +332,19 @@ def main(mode):
         print(f"::warning::ci-ios files check failed ({type(error).__name__}); running ci-ios.", file=sys.stderr)
         files = None
     paths = None if files is None else names(files)
-    wide = widgets(paths, files or ())
+    plan = ""
+    if os.environ.get("EVENT") == "pull_request" and not skip(paths):
+        try:
+            plan = plans(os.environ["PR_NUMBER"])
+        except (KeyError, OSError, TypeError, ValueError, subprocess.SubprocessError) as error:
+            print(f"::warning::Plan check failed ({type(error).__name__}); its pictures don't count.", file=sys.stderr)
     try:
-        test, screens = shares(areas(paths), wide=wide)
+        test, screens = shares(areas(files, plan))
     except (KeyError, OSError, TypeError, ValueError) as error:
         print(f"::warning::ci-ios area check failed ({type(error).__name__}); capturing all.", file=sys.stderr)
-        test = screens = "all"
-    try:
-        ahead = first(files)
-    except (KeyError, OSError, TypeError, ValueError, UnicodeDecodeError) as error:
-        print(f"::warning::ci-ios first-tests check failed ({type(error).__name__}); normal order.", file=sys.stderr)
-        ahead = ""
-    values = {"skip": skip(paths), "widgets": wide, "first": ahead, "test_areas": test, "screens_areas": screens,
-              "screens": wide or screens != "none", "timer": paths is None or any(p in TIMER for p in paths)}
+        test = screens = ""  # ci-ios.sh then runs half of every area in each job.
+    values = {"skip": skip(paths), "test_areas": test, "screens_areas": screens, "planned": ",".join(pages(plan)),
+              "timer": paths is None or any(p in TIMER for p in paths)}
     if os.environ.get("EVENT") == "merge_group" and not values["skip"]:
         try:
             if tested_head(os.environ["HEAD_SHA"]):
