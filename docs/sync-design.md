@@ -337,8 +337,8 @@ Keep the server log, account, membership, other iPhones and earlier backups inta
 
 On relaunch, a present or unreadable erase record blocks sync, push registration,
 widget publication and sign-in. Allow local logging, but only dismiss timers
-without a matching open local session. Do not start or update Live Activities.
-Show the failure in Data.
+without a matching open local session. Do not start Live Activities or update them
+from the journal; Switch side still confirms on its card. Show the failure in Data.
 Never resume automatically. Confirm again, retry device removal and repeat the
 warning if removal remains unconfirmed.
 

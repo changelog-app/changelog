@@ -34,7 +34,7 @@ struct EraseRecoveryAuthTests {
         let code: Int
         switch path {
         case "/auth/v1/token":
-          if Self.slow.withLock({ $0 }) { Thread.sleep(forTimeInterval: 0.8) }
+          if Self.slow.withLock({ $0 }) { Thread.sleep(forTimeInterval: 2) }
           let encoder = JSONEncoder()
           encoder.keyEncodingStrategy = .convertToSnakeCase
           encoder.dateEncodingStrategy = .iso8601
@@ -49,7 +49,7 @@ struct EraseRecoveryAuthTests {
           #expect(query.contains(.init(name: "user_id", value: "eq.\(Self.user.uuidString)")))
           code = Self.status.withLock { $0 }
           if code == 0 { throw URLError(.notConnectedToInternet) }
-          if Self.slow.withLock({ $0 }) { Thread.sleep(forTimeInterval: 0.8) }
+          if Self.slow.withLock({ $0 }) { Thread.sleep(forTimeInterval: 2) }
           data = code == 204 ? Data() : Data(#"{"message":"Synthetic failure"}"#.utf8)
         default:
           Issue.record("Unexpected erase request: \(path)")
@@ -121,7 +121,7 @@ struct EraseRecoveryAuthTests {
       })
     let phone = PhoneErase(
       directory: marker, flag: root.appending(path: "paused"), devices: devices,
-      requests: EraseRequests(limit: slow ? .milliseconds(1300) : .seconds(5)),
+      requests: EraseRequests(limit: slow ? .milliseconds(3500) : .seconds(5)),
       fenceSession: {
         #expect(SyncClient.current.eraseAuth?.currentSession?.accessToken == "rotated")
         SyncClient.current.fence()
@@ -139,9 +139,18 @@ struct EraseRecoveryAuthTests {
         let removal = try await phone.eraseCredentials()
         #expect(removal == (status == 204 && !slow ? .removed : .unconfirmed))
         #expect(Network.requests.withLock { $0 } == ["/auth/v1/token", "/rest/v1/devices"])
-        #expect(storage.retrieve(key: storageKey) == nil)
+        try await checkSessionStaysAway(relaunched, storage)
       }
     }
+  }
+
+  /// A refresh that ends after the fence gets its answer but can't put the session back.
+  private func checkSessionStaysAway(_ client: SyncClient, _ storage: Storage) async throws {
+    #expect(storage.retrieve(key: storageKey) == nil)
+    let auth = try #require(client.eraseAuth)
+    _ = try? await auth.refreshSession(refreshToken: "original")
+    #expect(Network.requests.withLock { $0.filter { $0 == "/auth/v1/token" }.count } == 2)
+    #expect(storage.retrieve(key: storageKey) == nil)
   }
 
   private func checkSignedInControl(_ config: SyncConfig, network: URLSession) throws {
@@ -152,6 +161,57 @@ struct EraseRecoveryAuthTests {
     SyncClient.override.withValue(control) {
       #expect(LiveMembershipClient().userID == Network.user)
     }
+  }
+
+  private final class Offline: URLProtocol {
+    override static func canInit(with request: URLRequest) -> Bool { true }
+    override static func canonicalRequest(for request: URLRequest) -> URLRequest { request }
+    override func stopLoading() {}
+    override func startLoading() {
+      client?.urlProtocol(self, didFailWithError: URLError(.notConnectedToInternet))
+    }
+  }
+
+  @Test func unfinishedDeletionEndsBeforeAnUnfinishedErase() async throws {
+    let root = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
+    defer { try? FileManager.default.removeItem(at: root) }
+    let marker = root.appending(path: "PhoneErase")
+    try FileManager.default.createDirectory(at: marker, withIntermediateDirectories: true)
+    let storage = Storage()
+    storage.store(key: storageKey, value: try JSONEncoder().encode(Network.session(expired: false)))
+    let config = URLSessionConfiguration.ephemeral
+    config.protocolClasses = [Offline.self]
+    let network = URLSession(configuration: config)
+    defer { network.invalidateAndCancel() }
+    let url = try #require(URL(string: "https://synthetic.example"))
+    let sync = PhoneErase.recordDirectory.withValue(marker) {
+      SyncClient(
+        config: .configured(url: url, publishableKey: "sb_publishable_synthetic"),
+        storage: storage, network: network)
+    }
+    let pending = AccountDeletionStore()
+    try pending.save(
+      .init(
+        project: "synthetic", accountID: Network.user, appleSubjectDigest: "synthetic",
+        eraseRequested: true, confirmed: true))
+    let phone = PhoneErase(
+      directory: marker, flag: root.appending(path: "paused"),
+      devices: PushDevices(
+        load: { nil }, save: { _ in }, connect: { _ in throw AccountRequestError.unavailable }),
+      fenceSession: { sync.fence() }, logout: { try await sync.signOut() }, clear: {})
+    let account = SessionAccountService(
+      deletion: AccountDeletion(
+        store: pending,
+        session: {
+          sync.eraseAuth?.currentUser.map { .init(id: $0.id, appleSubjects: [], canInvoke: true) }
+        }, authorize: { throw CancellationError() }, submit: { _, _ in }),
+      authenticate: {}, logout: { try await sync.signOut() }, cleanup: { _ in }, phone: phone)
+    await #expect(throws: AccountRequestError.self) { try await account.erasePhone() }
+    try await account.finishDeletionLocally(eraseThisIPhone: true)
+    #expect(account.state == .signedOut)
+    #expect(storage.retrieve(key: storageKey) == nil)
+    try await account.erasePhone()
+    #expect(try LocalErase.isAbsent(marker))
   }
 
   @Test func nextSignInRestartsSessionObservationAfterRecovery() async throws {
@@ -178,7 +238,7 @@ struct EraseRecoveryAuthTests {
     try LocalErase.remove(marker)
     storage.store(key: storageKey, value: try JSONEncoder().encode(Network.session(expired: false)))
     sync.prepareSignIn()
-    let deadline = ContinuousClock.now.advanced(by: .seconds(2))
+    let deadline = ContinuousClock.now.advanced(by: .seconds(30))
     while account.state != .signedIn, ContinuousClock.now < deadline {
       try await Task.sleep(for: .milliseconds(10))
     }

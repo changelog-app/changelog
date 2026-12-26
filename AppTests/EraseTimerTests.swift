@@ -35,13 +35,15 @@ struct EraseTimerTests {
     }
   }
 
-  @Test(arguments: [false, true])
-  func interruptedEraseStillReconcilesLocalTimers(corrupt: Bool) async throws {
+  @Test(arguments: [false, true], [0, 4 * 60 * 60] as [TimeInterval])
+  func interruptedEraseStillReconcilesLocalTimers(corrupt: Bool, age: TimeInterval) async throws {
     defer { try? FileManager.default.removeItem(at: directory) }
     let marker = directory.appending(path: "PhoneErase")
     let journal = Journal(url: url)
-    let feed = CareEvent(kind: .nursingStart(side: .left))
-    let stop = CareEvent(kind: .nursingStop(startID: feed.id))
+    let now = Date.now
+    let feed = CareEvent(date: now - 6 * 60 * 60, kind: .nursingStart(side: .left))
+    let stop = CareEvent(date: now - 5 * 60 * 60, kind: .nursingStop(startID: feed.id))
+    let next = CareEvent(date: now - age, kind: .nursingStart(side: .right))
     let pump = CareEvent(kind: .pumpStart)
     try await journal.append(feed)
     try await journal.append(pump)
@@ -62,22 +64,43 @@ struct EraseTimerTests {
       #expect(cards.sessions == [feed.id, pump.id])
       try await PhoneErase.recordDirectory.withValue(marker) {
         try await journal.append(stop)
-        let fresh = CareEvent(kind: .nursingStart(side: .right))
-        try await journal.append(fresh)
+        try await journal.append(next)
+        cards.outdate()
         let events = try await journal.load()
         publisher.publish(events)
-        publisher.publishTimers(events, localWrite: fresh)
+        publisher.publishTimers(events, localWrite: next)
         await publisher.finishPublication()
-        #expect(events.map(\.id) == [feed.id, pump.id, stop.id, fresh.id])
+        #expect(events.map(\.id) == [feed.id, pump.id, stop.id, next.id])
         #expect(cards.sessions == [pump.id])
-        #expect(cards.requests == 2)
+        #expect(cards.requests == 2 && cards.updates == 0)
       }
+      // The same journal without an erase: starts and updates both happen.
+      FeedTimers.reconcile(try await journal.load())
+      await FeedTimers.drain()
+      #expect(cards.sessions == [pump.id, next.id])
+      #expect(cards.requests == 3 && cards.updates == 1)
     }
   }
 
-  @Test func signedOutWakeDropsOnlyTimersWithoutAnOpenLocalSession() async throws {
+  enum Wake: CaseIterable { case push, scene }
+
+  private func wake(_ wake: Wake, _ state: AccountState, _ journal: Journal) async {
+    switch wake {
+    case .scene: await PushWake.restoreTimerObservers(state: state, journal: journal)
+    case .push:
+      let result = await PushWake.fetch(state: state, journal: journal) {
+        #expect(state == .signedIn, "Signed-out wake tried to sync")
+        return .newData
+      }
+      #expect(result == (state == .signedIn ? .newData : .noData))
+    }
+  }
+
+  @Test(arguments: Wake.allCases)
+  func signedOutWakeDropsOnlyTimersWithoutAnOpenLocalSession(_ entry: Wake) async throws {
     defer { try? FileManager.default.removeItem(at: directory) }
-    let journal = Journal(url: url)
+    let folder = directory.appending(path: "CareJournal")
+    let journal = Journal(url: folder.appending(path: "events.jsonl"))
     let feed = CareEvent(kind: .nursingStart(side: .left))
     let pump = CareEvent(kind: .pumpStart)
     try await journal.append(feed)
@@ -85,20 +108,14 @@ struct EraseTimerTests {
     try await FeedTimers.$system.withValue(cards.system(in: directory)) {
       FeedTimers.reconcile([feed, pump])
       await FeedTimers.drain()
+      await wake(entry, .signedIn, journal)
       #expect(cards.sessions == [feed.id, pump.id])
-      await PushWake.restoreTimerObservers(state: .signedIn, journal: journal)
-      #expect(await PushWake.fetch(state: .signedIn, journal: journal) { .newData } == .newData)
-      #expect(cards.sessions == [feed.id, pump.id])
-      let fetched = await PushWake.fetch(state: .signedOut, journal: journal) {
-        Issue.record("Signed-out wake tried to sync")
-        return .failed
-      }
-      #expect(fetched == .noData)
+      await wake(entry, .signedOut, journal)
       #expect(cards.sessions == [feed.id])
-      try LocalErase.remove(url)
-      await PushWake.restoreTimerObservers(state: .signedOut, journal: journal)
+      try LocalErase.remove(folder)
+      await wake(entry, .signedOut, journal)
       #expect(cards.sessions.isEmpty)
-      #expect(try LocalErase.isAbsent(url))
+      #expect(try LocalErase.isAbsent(folder))
     }
   }
 }

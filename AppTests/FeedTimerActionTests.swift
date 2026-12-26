@@ -8,6 +8,7 @@ final class TimerCards: Sendable {
   private struct State {
     var cards: [String: (FeedTimerAttributes, FeedTimerSystem.Content)] = [:]
     var requests = 0
+    var updates = 0
     var authorizationChecks = 0
     var enabled = true
     var authorized = true
@@ -18,9 +19,18 @@ final class TimerCards: Sendable {
     state.withLock { Set($0.cards.keys.compactMap(UUID.init(uuidString:))) }
   }
   var requests: Int { state.withLock { $0.requests } }
+  var updates: Int { state.withLock { $0.updates } }
   var authorizationChecks: Int { state.withLock { $0.authorizationChecks } }
 
   func setEnabled(_ enabled: Bool) { state.withLock { $0.enabled = enabled } }
+  /// Every card now differs from its session, so an ordinary pass updates it.
+  func outdate() {
+    state.withLock { state in
+      state.cards = state.cards.mapValues { attributes, content in
+        (attributes, FeedTimerSystem.Content(state: content.state, staleDate: .distantPast))
+      }
+    }
+  }
   func setAuthorized(_ authorized: Bool) { state.withLock { $0.authorized = authorized } }
 
   func system(in directory: URL, eraseBlocked: Bool? = nil) -> FeedTimerSystem {
@@ -41,7 +51,12 @@ final class TimerCards: Sendable {
           FeedTimerSystem.Card(
             id: id, attributes: card.0, content: card.1,
             dismiss: { self.state.withLock { $0.cards[id] = nil } },
-            update: { content in self.state.withLock { $0.cards[id]?.1 = content } })
+            update: { content in
+              self.state.withLock {
+                $0.updates += 1
+                $0.cards[id]?.1 = content
+              }
+            })
         }
       },
       request: { attributes, content in

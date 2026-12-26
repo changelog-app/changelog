@@ -28,9 +28,7 @@ enum AccountServices {
     #endif
     let phone = PhoneErase(
       devices: devices, fenceSession: { SyncClient.current.fence() },
-      logout: {
-        if let auth = SyncClient.current.eraseAuth { try await logout(auth) }
-      }, clear: PhoneCredentials.erase)
+      logout: { try await SyncClient.current.signOut() }, clear: PhoneCredentials.erase)
     guard case .configured(let url, let key) = SyncConfig.current
     else {
       return UnconfiguredAccountService(
@@ -49,11 +47,8 @@ enum AccountServices {
           credentials: .init(
             provider: .apple, idToken: credential.token, nonce: credential.rawNonce))
       },
-      logout: {
-        guard let client = SyncClient.shared else { throw AccountRequestError.unavailable }
-        try await logout(client.auth)
-      }, cleanup: cleanup, storeURLs: storeURLs, stopSync: stopSync, drainWrites: drainWrites,
-      phone: phone,
+      logout: { try await SyncClient.current.signOut() }, cleanup: cleanup, storeURLs: storeURLs,
+      stopSync: stopSync, drainWrites: drainWrites, phone: phone,
       verifyCredentials: PhoneCredentials.verifyAbsent)
     SyncClient.current.account = service
     if !PhoneErase.blocked, let client = SyncClient.shared {
@@ -67,16 +62,6 @@ enum AccountServices {
     guard (try? LocalErase.isAbsent(intent)) == true else {
       throw AccountRequestError.finishAccountRecovery
     }
-  }
-
-  private static func logout(_ auth: AuthClient) async throws {
-    do {
-      try await auth.signOut(scope: .local)
-    } catch {
-      // The SDK removes the Keychain session before contacting the logout endpoint.
-      guard auth.currentSession == nil else { throw error }
-    }
-    guard auth.currentSession == nil else { throw AccountRequestError.unavailable }
   }
 
   private static func deletion(url: URL, key: String) -> AccountDeletion {

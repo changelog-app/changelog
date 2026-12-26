@@ -69,6 +69,18 @@ final class SyncClient {
     fenced = true
   }
 
+  /// Works during an unfinished erase too: an older build could leave an unfinished account deletion with it.
+  func signOut() async throws {
+    guard let auth = eraseAuth else { throw AccountRequestError.unavailable }
+    do {
+      try await auth.signOut(scope: .local)
+    } catch {
+      // The SDK removes the Keychain session before contacting the logout endpoint.
+      guard auth.currentSession == nil else { throw error }
+    }
+    guard auth.currentSession == nil else { throw AccountRequestError.unavailable }
+  }
+
   // Give a new sign-in its own storage handle. SDK refreshes outlive their awaiting task.
   func prepareSignIn() {
     guard fenced || recoveringErase else { return }
