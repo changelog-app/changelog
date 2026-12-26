@@ -61,8 +61,12 @@ final class QuickLogStore {
   private(set) var savedCount = 0
   private(set) var eraseGeneration = UUID()
   private(set) var failedCount = 0
+  #if DEBUG
+    @ObservationIgnored var testRemovalCommitBoundary: ((Bool) async -> Void)?
+  #endif
   #if DEBUG && targetEnvironment(simulator)
     var qaFailNextStop = false
+    var qaFailRemovalUndo = false
     @ObservationIgnored var qaBeforeNursingStop: (@MainActor (UUID) async throws -> Void)?
   #endif
 
@@ -194,7 +198,10 @@ final class QuickLogStore {
       let (snapshot, result) = try await Self.recover(
         event, after: retryAnchors[id], expecting: expectedEntries[id], journal: journal,
         publisher: publisher, removalWrite: removalWrite(scope, undoID: id))
-      guard checkRemovalResult(scope, id: id) else { return false }
+      if !isCurrent(scope) {
+        if let result { return await finish(result, for: event, scope: scope) }
+        return await reconcileLandedRemoval(event)
+      }
       project(snapshot)
       if let result { return await finish(result, for: event, scope: scope) }
       confirm(event)
@@ -206,28 +213,6 @@ final class QuickLogStore {
       explainUndoFailure(event)
       return false
     }
-  }
-
-  func discard(_ id: UUID) async {
-    guard phase != .working, let event = failures.first(where: { $0.id == id }) else { return }
-    phase = .working
-    let pairedStop = pastFeedStops[id]
-    if pairedStop == nil { forget(id) }
-    guard await load(recovering: [event], publish: true) else {
-      summary = nil
-      return
-    }
-    if pairedStop != nil { forget(id) }
-    if events.contains(event) {
-      show(.alreadySaved, id: id)
-      if syncEnabled {
-        recordSyncSave(id, paired: pairedStop?.id)
-        queueSync()
-      }
-    } else if resultID == id || banner == .unreadable {
-      show(nil)
-    }
-    phase = .ready
   }
 
   func forget(_ id: UUID) {
@@ -245,6 +230,13 @@ final class QuickLogStore {
   func show(_ banner: Banner?, id: UUID? = nil) {
     self.banner = banner
     resultID = id
+  }
+
+  func clearSummary() { summary = nil }
+
+  func unavailable() {
+    phase = .unavailable
+    show(.unreadable)
   }
 
   func dismissSaved(_ eventID: UUID) {
@@ -275,6 +267,8 @@ extension QuickLogStore {
   func finish(
     _ result: CommitResult, for event: CareEvent, scope: RemovalScope? = nil
   ) async -> Bool {
+    if case .saved = result { return await finishSaved(event, scope: scope) }
+    guard checkRemovalResult(scope, id: event.id) else { return false }
     switch result {
     case .invalidEntry(let error):
       // Validation runs before any bytes are written. Retrying cannot recover this change.
@@ -289,7 +283,7 @@ extension QuickLogStore {
       failedCount += 1
       return false
     case .saved:
-      return await finishSaved(event, scope: scope)
+      return true
     case .alreadyRunning, .notRunning, .feedChanged, .alreadyStopped:
       let wasPending = failures.contains { $0.id == event.id }
       forget(event.id)
@@ -327,7 +321,7 @@ extension QuickLogStore {
   private func finishSaved(_ event: CareEvent, scope: RemovalScope?) async -> Bool {
     // Reload entries written by shortcuts since the last refresh.
     let loaded = await load(scope: scope)
-    guard checkRemovalResult(scope, id: event.id) else { return false }
+    guard isCurrent(scope) else { return await reconcileLandedRemoval(event) }
     if loaded {
       confirm(event)
       queueSync()
@@ -350,11 +344,11 @@ extension QuickLogStore {
     reconcileUndo()
   }
 
-  func confirm(_ event: CareEvent) {
+  func confirm(_ event: CareEvent, offerUndo: Bool = true) {
     if syncEnabled {
       recordSyncSave(event.id, paired: pastFeedStops[event.id]?.id)
     }
-    updateUndo(for: event)
+    if offerUndo { updateUndo(for: event) }
     confirmedRadial = pendingRadialMinutes[event.id].map { (event.id, $0) }
     forget(event.id)
     switch event.kind {

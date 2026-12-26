@@ -241,6 +241,7 @@
         accountFiles: AccountJournalFiles(directory: directory), clock: { QAHooks.date(.now) },
         undoClock: undoClock)
       store.qaFailNextStop = defaults.bool(forKey: "qaFailSaves")
+      store.qaFailRemovalUndo = defaults.bool(forKey: "qaFailRemovalUndo")
       return store
     }
 

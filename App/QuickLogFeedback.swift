@@ -173,14 +173,9 @@ private struct FailedSaveMessage: View {
 
 struct JournalNotices: View {
   let store: QuickLogStore
-  var showsBanner = false
 
   var body: some View {
-    Group {
-      if showsBanner { JournalFeedback(store: store).banner }
-      FailedEntryBanners(store: store)
-    }
-    .padding(.horizontal, Pebble.Spacing.screenMargin)
+    FailedEntryBanners(store: store).padding(.horizontal, Pebble.Spacing.screenMargin)
   }
 }
 
@@ -206,17 +201,25 @@ private struct RevealNewestFailure: ViewModifier {
 
 struct JournalFeedback: View {
   let store: QuickLogStore
-  var showsBanner = true
   @Environment(\.pebblePalette) private var palette
 
   var body: some View {
-    if (showsBanner && store.banner != nil) || store.activeUndo != nil {
+    if store.banner != nil || store.activeUndo != nil {
       VStack(spacing: 4) {
-        if showsBanner { banner }
         if let offer = store.activeUndo {
           let pending = store.failures.first { $0.id == offer.pendingID }
           let reason = store.validation(for: offer.entry.id, replacement: offer.entry.value)
           let canUndo = store.phase == .ready && reason == nil
+          if let pending, store.phase != .working {
+            QuickLogBanner(
+              banner: .rejected(pending.failedTitle), phase: store.phase,
+              retry: {}
+            )
+            .accessibilityElement(children: .combine)
+            .accessibilityIdentifier("entryUndoFailure")
+          } else {
+            banner
+          }
           Button("Undo removal") { Task { _ = await store.undo(offerID: offer.id) } }
             .padding(.horizontal, Pebble.Size.pillPaddingHorizontal)
             .frame(minHeight: Pebble.Size.minTapTarget)
@@ -225,10 +228,12 @@ struct JournalFeedback: View {
             .disabled(store.phase == .working || (pending == nil && !canUndo))
           if offer.pendingID != nil, store.phase == .working {
             ProgressView("Saving")
-          } else if let pending {
-            Text(offer.failureReason ?? pending.failedTitle).font(.footnote)
+          } else if pending != nil {
+            Text(offer.failureReason ?? "Your entry is kept on this screen.").font(.footnote)
           } else if let reason {
             Text(reason).font(.footnote)
+          } else {
+            banner
           }
         }
       }
@@ -239,7 +244,7 @@ struct JournalFeedback: View {
     }
   }
 
-  @ViewBuilder var banner: some View {
+  @ViewBuilder private var banner: some View {
     if let banner = store.banner {
       QuickLogBanner(banner: banner, phase: store.phase, undoStop: undoNursingStop) {
         Task { await store.refresh() }
@@ -250,14 +255,6 @@ struct JournalFeedback: View {
   private var undoNursingStop: (() -> Void)? {
     guard case .saved(let event) = store.banner, case .nursingStop = event.kind else { return nil }
     return { Task { _ = await store.save(.stopUndone(stopID: event.id)) } }
-  }
-}
-
-extension View {
-  func timelineFeedback(_ store: QuickLogStore, largeText: Bool) -> some View {
-    safeAreaInset(edge: .bottom, spacing: 0) {
-      JournalFeedback(store: store, showsBanner: !largeText)
-    }
   }
 }
 

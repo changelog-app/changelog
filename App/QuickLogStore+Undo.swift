@@ -97,6 +97,7 @@ extension QuickLogStore {
     let deadline: Duration
     let scope: RemovalScope
     let observations: Set<UUID>
+    let canHold: Bool
     var pendingID: UUID?
     var failureReason: String?
   }
@@ -127,7 +128,9 @@ extension QuickLogStore {
 
   var undoEntry: TimelineEntry? { activeUndo?.entry }
 
-  private var holdsRemovalUndo: Bool { undoTabVisible && undoAssistiveTechnology }
+  private var holdsRemovalUndo: Bool {
+    undoOffer?.canHold == true && undoTabVisible && undoAssistiveTechnology
+  }
 
   func isCurrent(_ scope: RemovalScope?) -> Bool {
     guard let scope else { return true }
@@ -159,11 +162,37 @@ extension QuickLogStore {
   func commitSave(_ event: CareEvent) async -> Bool {
     let scope = removalScopes[event.id]
     guard checkRemovalResult(scope, id: event.id) else { return false }
+    let write = removalWrite(scope, undoID: event.id)
+    let expected = expectedEntries[event.id]
+    #if DEBUG && targetEnvironment(simulator)
+      if qaFailRemovalUndo, write?.undoObservations != nil {
+        return await finish(.needsFirstUnlock, for: event, scope: scope)
+      }
+    #endif
+    #if DEBUG
+      if scope != nil { await testRemovalCommitBoundary?(false) }
+    #endif
     let result = await commit(
-      event, expecting: expectedEntries[event.id], journal: journal, publisher: publisher,
-      removalWrite: removalWrite(scope, undoID: event.id))
-    guard checkRemovalResult(scope, id: event.id) else { return false }
+      event, expecting: expected, journal: journal, publisher: publisher,
+      removalWrite: write)
+    #if DEBUG
+      if scope != nil { await testRemovalCommitBoundary?(true) }
+    #endif
     return await finish(result, for: event, scope: scope)
+  }
+
+  func reconcileLandedRemoval(_ event: CareEvent) async -> Bool {
+    forget(event.id)
+    let current = removalScope
+    let loaded = await load(scope: current)
+    if loaded, isCurrent(current), events.contains(event) {
+      // Reconcile the journal that is open now, without recreating the old Undo.
+      confirm(event, offerUndo: false)
+      queueSync()
+    } else if phase == .working {
+      phase = .ready
+    }
+    return true
   }
 
   func undo(offerID: UUID? = nil) async -> Bool {
@@ -265,7 +294,7 @@ extension QuickLogStore {
     clearUndo()
     let offer = UndoOffer(
       entry: entry, deadline: undoClock.now() + Pebble.undoAutoDismiss, scope: scope,
-      observations: observations)
+      observations: observations, canHold: undoTabVisible)
     undoOffer = offer
     undoExpiry = Task { [weak self, undoClock] in
       do { try await undoClock.sleep(offer.deadline) } catch { return }

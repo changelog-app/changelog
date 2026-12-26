@@ -75,7 +75,7 @@ struct TimelineScreen: View {
     ScrollViewReader { scroll in
       ScrollView {
         VStack(alignment: .leading, spacing: Pebble.Spacing.sectionGapTimeline) {
-          if typeSize.isAccessibilitySize { JournalNotices(store: store, showsBanner: true) }
+          if typeSize.isAccessibilitySize { JournalNotices(store: store) }
           JournalSyncNotice(
             store: store, flow: account.caregiverFlow, showCaregivers: $showCaregivers)
           let openIDs = Set(
@@ -112,7 +112,7 @@ struct TimelineScreen: View {
       }
       .revealNewestFailure(store, using: scroll)
     }
-    .timelineFeedback(store, largeText: typeSize.isAccessibilitySize)
+    .safeAreaInset(edge: .bottom, spacing: 0) { JournalFeedback(store: store) }
     .foregroundStyle(palette.textPrimary)
     .task(id: highlight?.stamp) {
       guard let stamp = highlight?.stamp else { return }
