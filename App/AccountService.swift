@@ -152,6 +152,7 @@ final class SessionAccountService: AccountService {
       cancelAuthorization: Bool = false, storeURLs: [URL] = [],
       stopSync: @escaping @MainActor () async -> Void = {},
       drainWrites: @escaping @MainActor () async -> Void = {},
+      phone: PhoneErase? = nil,
       simulatedRemoval: PhoneRemoval = .notRegistered
     ) {
       var signedIn = state == .signedIn
@@ -174,7 +175,7 @@ final class SessionAccountService: AccountService {
           try await logout()
           signedIn = false
         }, cleanup: cleanup, storeURLs: storeURLs, stopSync: stopSync, drainWrites: drainWrites,
-        simulatedRemoval: simulatedRemoval)
+        phone: phone, simulatedRemoval: simulatedRemoval)
     }
   #endif
 

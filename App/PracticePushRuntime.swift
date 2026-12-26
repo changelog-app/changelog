@@ -165,11 +165,12 @@ final class PracticePushRuntime {
   }
 
   func fetch() async -> PracticeLiveSync.FetchResult {
-    guard allowsPush, let flow else { return .noData }
+    guard store.sharingSourceJournal === CareJournal.shared else { return .noData }
     if account.state == .signedOut {
       await FeedTimers.endUnmatched(in: store.journal)
       return .noData
     }
+    guard allowsPush, let flow else { return .noData }
     guard let user = flow.currentUser, flow.disconnectingUser != user else {
       await reconcile(requestToken: false)
       return .noData
@@ -236,9 +237,7 @@ extension PushDevices {
           device: access.device,
           member: Member(user: access.user, log: access.log, join: access.join))
       }, save: file.write, stagedToken: WidgetCredentials.staged, clearKey: WidgetCredentials.clear,
-      quarantine: .init(read: pending.read, write: pending.write),
-      blocked: { PhoneErase.blocked },
-      connect: connect)
+      quarantine: .init(read: pending.read, write: pending.write), connect: connect)
   }
 
   private static func connect(user: UUID) async throws -> Connection {

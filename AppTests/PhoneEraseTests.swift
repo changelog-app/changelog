@@ -123,7 +123,11 @@ struct PhoneEraseTests {
     try LocalErase.verifyAbsent([fixture.journal, fixture.flag, fixture.marker])
   }
 
-  enum Interruption: CaseIterable { case beforeRequest, afterRemoval, retainedStore, corrupt }
+  enum Interruption: CaseIterable {
+    case beforeRequest, afterRemoval, retainedStore, storesCleared, flagCleared, corrupt
+
+    var journalRetained: Bool { self != .storesCleared && self != .flagCleared }
+  }
 
   @Test(arguments: Interruption.allCases)
   func relaunchRequiresConfirmationAndRetainsRemovalOutcome(_ point: Interruption) async throws {
@@ -144,11 +148,17 @@ struct PhoneEraseTests {
       fixture.retainJournal = true
       await #expect(throws: JournalError.self) { try await fixture.account().erasePhone() }
       fixture.retainJournal = false
+    case .storesCleared, .flagCleared:
+      let interrupted = fixture.phone()
+      try interrupted.begin()
+      #expect(try await interrupted.eraseCredentials() == .removed)
+      try LocalErase.remove(fixture.journal)
+      if point == .flagCleared { try LocalErase.remove(fixture.flag) }
     }
     fixture.registered = false
     fixture.steps.removeAll()
     let relaunched = fixture.account()
-    #expect(try !LocalErase.isAbsent(fixture.journal))
+    #expect(try LocalErase.isAbsent(fixture.journal) != point.journalRetained)
     #expect(throws: AccountRequestError.self) { try fixture.phone().checkSignIn() }
     #expect(fixture.steps.isEmpty)
     let result = try await relaunched.erasePhone()
@@ -156,6 +166,26 @@ struct PhoneEraseTests {
     #expect(
       fixture.steps.contains("remove") == (point == .beforeRequest || point == .retainedStore))
     try LocalErase.verifyAbsent([fixture.journal, fixture.flag, fixture.marker])
+  }
+
+  @Test(arguments: [false, true])
+  func relaunchBlocksDeviceWritesEvenWithoutSharedFlag(corrupt: Bool) async throws {
+    let fixture = try Fixture()
+    defer { try? FileManager.default.removeItem(at: fixture.root) }
+    try fixture.phone().begin()
+    try LocalErase.remove(fixture.flag)
+    if corrupt { try Data([0]).write(to: fixture.marker.appending(path: "pending.json")) }
+    try await PhoneErase.recordDirectory.withValue(fixture.marker) {
+      #expect(PhoneErase.blocked)
+      let devices = PushDevices(
+        load: {
+          Issue.record("Read device binding during interrupted erase")
+          return nil
+        }, save: { _ in Issue.record("Saved device binding during interrupted erase") },
+        connect: { _ in throw AccountRequestError.unavailable })
+      try await devices.update(
+        member: fixture.member, token: Data([1]), eligible: { fixture.member })
+    }
   }
 
   private final class Storage: AuthLocalStorage {

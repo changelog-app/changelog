@@ -45,10 +45,7 @@ struct ErasePhoneControl<Content: View>: View {
   }
 
   var body: some View {
-    content(request, busy, result)
-      .onAppear {
-        if !busy, result == nil, PhoneErase.blocked { result = interrupted }
-      }
+    content(request, busy, result ?? (!busy && PhoneErase.blocked ? interrupted : nil))
       .confirmationDialog(
         "Erase this iPhone?", isPresented: $confirming, titleVisibility: .visible
       ) {

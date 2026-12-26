@@ -57,7 +57,7 @@ enum AccountServices {
       phone: phone,
       verifyCredentials: PhoneCredentials.verifyAbsent)
     SyncClient.current.account = service
-    service.observeSession(changes: client.auth.authStateChanges)
+    if !PhoneErase.blocked { service.observeSession(changes: client.auth.authStateChanges) }
     return service
   }
 
@@ -198,9 +198,20 @@ enum AccountServices {
           }
           try await cleanup(erase)
         }, store: store, cancelAuthorization: cancels, storeURLs: storeURLs, stopSync: stopSync,
-        drainWrites: drainWrites,
+        drainWrites: drainWrites, phone: interruptedEraseFixture(),
         simulatedRemoval: arguments.contains("--fake-account-erase-unconfirmed")
           ? .unconfirmed : .notRegistered)
+    }
+
+    private static func interruptedEraseFixture() -> PhoneErase? {
+      guard let directory = PhoneErase.fixtureDirectory else { return nil }
+      return PhoneErase(
+        flag: directory.appending(path: "erase-flag"),
+        devices: PushDevices(
+          load: { nil }, save: { _ in },
+          connect: { _ in throw AccountRequestError.unavailable }
+        ),
+        fenceSession: {}, logout: {}, clear: {})
     }
 
     private static func unavailableRecovery(

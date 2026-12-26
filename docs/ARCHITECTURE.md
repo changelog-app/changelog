@@ -180,7 +180,9 @@ The app limits server device removal and logout to 5 seconds each, even if
 work ignores cancellation. Device writes stop before erase. Supabase auth
 storage rejects session writes after the removal attempt but still allows deletes.
 Sign-in waits for late work to finish or for relaunch. An unfinished erase
-requires fresh confirmation. No server account or membership changes.
+requires fresh confirmation. On relaunch, it blocks sync, push registration
+and widget publication. Local logging and on-device timer updates still work.
+No server account or membership changes.
 
 Caregivers uses the signed-in Apple account for log membership. Redeeming an
 invite grants immediate access. Each extra device needs a fresh invite and

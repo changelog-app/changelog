@@ -123,10 +123,7 @@ struct SnapshotPublisher: Sendable {
   }
 
   static let live = Self(
-    write: {
-      guard !PhoneErase.blocked else { return }
-      try CareWidgetFile.write($0)
-    },
+    write: { try CareWidgetFile.write($0) },
     reload: requestReload)
 
   static func reloadNow() {
@@ -185,7 +182,7 @@ struct SnapshotPublisher: Sendable {
     _ events: [CareEvent], localWrite: CareEvent? = nil, merged: Bool = false,
     realAuthor: UUID? = nil
   ) {
-    guard enabled, !PhoneErase.blocked else { return }
+    guard enabled else { return }
     #if DEBUG && targetEnvironment(simulator)
       // In-app screenshot tours exercise journal timers without SpringBoard consent UI.
       if ProcessInfo.processInfo.arguments.contains("-qaInAppTimersOnly") { return }
@@ -203,7 +200,7 @@ struct SnapshotPublisher: Sendable {
   }
 
   private func enqueue(_ write: @escaping @Sendable () -> Void) {
-    guard enabled else { return }
+    guard enabled, !PhoneErase.blocked else { return }
     gate.activeErases.withLock { count in
       if count == 0 { queue.async(execute: write) }
     }
@@ -221,7 +218,7 @@ struct SnapshotPublisher: Sendable {
         return summary
       }
     }
-    guard let projection else { return }
+    guard let projection, !PhoneErase.blocked else { return }
     let settings = preferences()
     let snapshot = WidgetSnapshot(
       summary: projection, generatedAt: generatedAt, preference: settings.estimate,

@@ -326,7 +326,8 @@ Keep the server log, account, membership, other iPhones and earlier backups inta
    does not allow remote timer starts. A signed-out background wake only ends unmatched timers.
 
 On relaunch, a present or unreadable erase record blocks sync, push registration,
-widget publication and sign-in. Allow local logging. Show the failure in Data.
+widget publication and sign-in. Allow local logging and on-device timer updates.
+Show the failure in Data.
 Never resume automatically. Confirm again, retry device removal and repeat the
 warning if removal remains unconfirmed.
 

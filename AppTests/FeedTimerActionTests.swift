@@ -138,6 +138,57 @@ struct FeedTimerActionTests {
       #expect(try await env.journal.openTimerIDs() == [pump.id])
     }
   }
+
+  @Test(arguments: [false, true])
+  func interruptedEraseStillReconcilesLocalTimers(corrupt: Bool) async throws {
+    defer { try? FileManager.default.removeItem(at: directory) }
+    let marker = directory.appending(path: "PhoneErase")
+    let journal = Journal(url: url)
+    let feed = CareEvent(kind: .nursingStart(side: .left))
+    let stop = CareEvent(kind: .nursingStop(startID: feed.id))
+    try await journal.append(feed)
+    let devices = PushDevices(
+      load: { nil }, save: { _ in }, connect: { _ in throw AccountRequestError.unavailable })
+    let erase = PhoneErase(
+      directory: marker, flag: directory.appending(path: "erase-flag"), devices: devices,
+      fenceSession: {}, logout: {}, clear: {})
+    try erase.begin()
+    if corrupt { try Data([0]).write(to: marker.appending(path: "pending.json")) }
+    let cards = TimerCards()
+    let publisher = SnapshotPublisher(
+      write: { _ in Issue.record("Published a widget during interrupted erase") },
+      reload: { Issue.record("Reloaded widgets during interrupted erase") })
+    try await PhoneErase.recordDirectory.withValue(marker) {
+      try await FeedTimers.$system.withValue(cards.system(in: directory)) {
+        FeedTimers.reconcile([feed])
+        await FeedTimers.drain()
+        #expect(cards.sessions == [feed.id])
+        try await journal.append(stop)
+        let events = try await journal.load()
+        publisher.publish(events)
+        publisher.publishTimers(events)
+        await publisher.finishPublication()
+        #expect(events.map(\.id) == [feed.id, stop.id])
+        #expect(cards.sessions.isEmpty)
+      }
+    }
+  }
+
+  @Test func signedOutWakeDropsOnlyTimersWithoutAnOpenLocalSession() async throws {
+    defer { try? FileManager.default.removeItem(at: directory) }
+    let journal = Journal(url: url)
+    let feed = CareEvent(kind: .nursingStart(side: .left))
+    let pump = CareEvent(kind: .pumpStart)
+    try await journal.append(feed)
+    let cards = TimerCards()
+    await FeedTimers.$system.withValue(cards.system(in: directory)) {
+      FeedTimers.reconcile([feed, pump])
+      await FeedTimers.drain()
+      #expect(cards.sessions == [feed.id, pump.id])
+      await FeedTimers.endUnmatched(in: journal)
+      #expect(cards.sessions == [feed.id])
+    }
+  }
 }
 
 extension FeedTimerActionTests {

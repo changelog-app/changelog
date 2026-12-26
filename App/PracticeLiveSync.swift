@@ -84,13 +84,13 @@ final class PracticeLiveSync {
   }
 
   private typealias Member = CaregiverFlow.LiveMembership
-
   private func connect(_ flow: CaregiverFlow, _ member: Member) async throws -> SyncSession? {
-    guard !Task.isCancelled, member == flow.liveMembership else { return nil }
+    guard !erasing(), !Task.isCancelled, member == flow.liveMembership else { return nil }
     if let session, self.flow === flow, membership == member { return session }
     if session != nil || drain != nil {
       await stop()
-      guard !Task.isCancelled, member == flow.liveMembership, drain == nil else { return nil }
+      guard !erasing(), !Task.isCancelled, member == flow.liveMembership, drain == nil
+      else { return nil }
       if let session { return self.flow === flow && membership == member ? session : nil }
     }
     let scope = member.scope
@@ -156,7 +156,9 @@ final class PracticeLiveSync {
     }.value
   }
 
-  private func current(_ candidate: SyncSession) -> Bool { ready && session === candidate }
+  private func current(_ candidate: SyncSession) -> Bool {
+    !erasing() && ready && session === candidate
+  }
 
 }
 
@@ -339,12 +341,10 @@ extension PracticeLiveSync {
     }
   }
 }
-
 extension PracticeLiveSync {
   func fetch(flow: CaregiverFlow) async -> FetchResult {
     do {
-      guard !erasing(), let member = flow.liveMembership,
-        let session = try await connect(flow, member)
+      guard let member = flow.liveMembership, let session = try await connect(flow, member)
       else { return .noData }
       if !member.practice { try await prepareJournal(session.journal) }
       let before = try await session.liveEvents()

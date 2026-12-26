@@ -8,8 +8,22 @@ final class PhoneErase {
     var result: PhoneRemoval?
   }
 
-  nonisolated private static let directory = URL.applicationSupportDirectory.appending(
-    path: "PhoneErase")
+  nonisolated static let recordDirectory = TaskLocal(wrappedValue: defaultDirectory)
+  nonisolated private static var directory: URL { recordDirectory.get() }
+  nonisolated private static let defaultDirectory =
+    fixtureDirectory?.appending(path: "PhoneErase")
+    ?? URL.applicationSupportDirectory.appending(path: "PhoneErase")
+  nonisolated static var fixtureDirectory: URL? {
+    #if DEBUG && targetEnvironment(simulator)
+      guard ProcessInfo.processInfo.arguments.contains("--fake-account-erase-interrupted"),
+        let name = UserDefaults.standard.string(forKey: "qaJournal"), UUID(uuidString: name) != nil
+      else { return nil }
+      return FileManager.default.temporaryDirectory.appending(path: "QATour/\(name)")
+    #else
+      return nil
+    #endif
+  }
+
   nonisolated static var blocked: Bool {
     WidgetCredentials.eraseBlocked || (try? LocalErase.isAbsent(directory)) != true
   }

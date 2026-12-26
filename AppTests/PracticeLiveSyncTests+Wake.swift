@@ -47,12 +47,18 @@
         try await hidden.wake()
         // Its mark alone is enough: not even a membership check, whatever the account says.
         let marked = try launch(member, in: directory, server: server)
-        marked.live.erasing = { true }
         server.checkingMembership = false
-        try await marked.wake()
-        #expect(marked.flow.liveMembership == nil)
-        try await marked.flow.restoreForPush()
-        #expect(await marked.live.fetch(flow: marked.flow) == .noData)
+        let marker = directory.appending(path: "PhoneErase")
+        try FileManager.default.createDirectory(at: marker, withIntermediateDirectories: true)
+        try Data([0]).write(to: marker.appending(path: "pending.json"))
+        try await PhoneErase.recordDirectory.withValue(marker) {
+          try await marked.wake()
+          #expect(marked.flow.liveMembership == nil)
+          try await marked.flow.restoreForPush()
+          await marked.live.start(flow: marked.flow, member: member)
+          #expect(!marked.live.isReady(for: marked.flow))
+          #expect(await marked.live.fetch(flow: marked.flow) == .noData)
+        }
         #expect(marked.flow.liveMembership == member && !server.checkingMembership)
         #expect(server.pages == pages && server.uploads.isEmpty)
 
