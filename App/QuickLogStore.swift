@@ -23,7 +23,9 @@ final class QuickLogStore {
   var recentSyncSaves: [UUID: Date] = [:]
   @ObservationIgnored var syncTask: Task<Void, Never>?
   private(set) var timeline = Timeline(events: [])
-  var pendingRemovals: [UUID: TimelineEntry] = [:]
+  var pendingRemovals: [UUID: PendingRemoval] = [:]
+  @ObservationIgnored var removalSequence: UInt = 0
+  @ObservationIgnored var lastOfferedRemoval: UInt = 0
   var expectedEntries: [UUID: Entry] = [:]
   private var retryAnchors: [UUID: UUID] = [:]
   private var pendingRadialMinutes: [UUID: Int] = [:]
@@ -36,6 +38,7 @@ final class QuickLogStore {
   let removalGeneration = RemovalGeneration()
   @ObservationIgnored var removalEpoch: UInt = 0
   var removalScopes: [UUID: RemovalScope] = [:]
+  var undoObservations: [UUID: Set<UUID>] = [:]
   var undoOffer: UndoOffer?
   var undoTabVisible = false
   var undoAssistiveTechnology = false
@@ -190,7 +193,7 @@ final class QuickLogStore {
     do {
       let (snapshot, result) = try await Self.recover(
         event, after: retryAnchors[id], expecting: expectedEntries[id], journal: journal,
-        publisher: publisher, removalWrite: removalWrite(scope))
+        publisher: publisher, removalWrite: removalWrite(scope, undoID: id))
       guard checkRemovalResult(scope, id: id) else { return false }
       project(snapshot)
       if let result { return await finish(result, for: event, scope: scope) }
@@ -230,6 +233,7 @@ final class QuickLogStore {
   func forget(_ id: UUID) {
     if undoOffer?.pendingID == id { clearUndo() }
     removalScopes.removeValue(forKey: id)
+    undoObservations.removeValue(forKey: id)
     failures.removeAll { $0.id == id }
     retryAnchors.removeValue(forKey: id)
     pastFeedStops.removeValue(forKey: id)
