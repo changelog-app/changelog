@@ -166,7 +166,7 @@ public struct WidgetSnapshot: Codable, Equatable, Sendable {
 
   private static func details(summary: Summary, date: Date) -> Details {
     var rows: [Recent] = []
-    let window = DayLineWindow(now: date).start...date
+    let start = DayLineWindow(now: date).start
     var marks: [Mark] = []
     var latest: LastFeed?
     for entry in summary.entries {
@@ -178,7 +178,8 @@ public struct WidgetSnapshot: Codable, Equatable, Sendable {
       }
 
       // Timeline pins open sessions first. Recent rows use start times instead.
-      if !entry.value.isRunning, marks.count < markLimit, window.contains(mark.date) {
+      // An entry from a phone whose clock is ahead waits in `marks` until its time has come.
+      if !entry.value.isRunning, marks.count < markLimit, mark.date >= start {
         marks.append(mark)
       }
       let index = rows.firstIndex { $0.date < mark.date } ?? rows.endIndex

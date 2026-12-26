@@ -61,6 +61,19 @@ struct WidgetTotalsTests {
     )
   }
 
+  /// The partner's clock is five minutes ahead. The bottle joins line and totals when it's due.
+  @Test func entryFromAFastClockCountsOnceItsTimeHasCome() throws {
+    let bottle = CareEvent.Kind.bottle(amount: Volume(value: 120, unit: .milliliters))
+    let events = [event(-600, .diaper(.wet)), event(300, bottle)]
+    let content = try #require(WidgetContent(events: events, now: now, calendar: .current))
+    #expect(content.marks.count == 2)
+    let shown = snapshot(events)
+    #expect(shown.totals(now: now)?.feeds == 0 && shown.visibleMarks(now: now).count == 1)
+    let due = try #require(shown.totals(now: now + 300))
+    #expect(due.feeds == 1 && due.bottleTotal == 120 && due.wet == 1)
+    #expect(shown.visibleMarks(now: now + 300).count == 2)
+  }
+
   @Test func clockSetBackHidesTotals() {
     let shown = snapshot([event(-60, .diaper(.wet))])
     #expect(shown.totals(now: now - 1) == nil && shown.totals(now: now)?.wet == 1)

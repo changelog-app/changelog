@@ -96,8 +96,8 @@ generation never returns times from the previous mode.
 
 - Last diaper kind: wet, dirty or mixed.
 - Running pump start time only. No pump amounts.
-- Up to 48 day line marks: nursing, bottle or diaper entries that started in the
-  12 hours before generation, each with date, kind and nursing side; since
+- Up to 48 day line marks: nursing, bottle or diaper entries that started no more
+  than 12 hours before generation, each with date, kind and nursing side; since
   [#743 choice A](https://github.com/changelog-app/changelog/issues/743#issuecomment-8090149134) also a
   bottle's amount or a diaper's kind. Plus the time since when the marks are complete.
 
