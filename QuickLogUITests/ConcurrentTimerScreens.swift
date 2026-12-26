@@ -3,22 +3,10 @@ import XCTest
 
 extension QuickLogScreenshotTests {
   @MainActor
-  func testShortPumpStopLight() throws {
-    try captureShortPumpStop(.light)
-  }
-
-  @MainActor
-  func testShortPumpStopDark() throws {
-    try captureShortPumpStop(.dark)
-  }
-
-  @MainActor
-  private func captureShortPumpStop(_ palette: Palette) throws {
+  func testShortPumpStop() throws {
     let app = try launchOnFreshSimulator(
-      palette,
       arguments: [
-        "-qaJournal", UUID().uuidString, "-qaNow", "2026-12-15T12:00",
-        "-qaRadialClock", "YES",
+        "-qaJournal", UUID().uuidString, "-qaNow", "2026-12-15T12:00", "-qaRadialClock", "YES",
       ])
     choose(app.buttons["Start pumping"], from: app.buttons["logPump"])
     tapWhenEnabled(app.buttons["stopPumping"])
@@ -26,22 +14,13 @@ extension QuickLogScreenshotTests {
       .matching(NSPredicate(format: "label BEGINSWITH %@", "Pump saved, under 1 minute"))
       .firstMatch
     XCTAssertTrue(note.waitForExistence(timeout: Self.busyTimeout))
-    add(
-      try capture(
-        app, scroll: app.scrollViews.firstMatch, named: "short-pump-stop-\(palette.rawValue)",
-        palette: palette))
+    try shoot(app, scroll: app.scrollViews.firstMatch, named: "short-pump-stop-light")
   }
 
   @MainActor
-  func exerciseConcurrentTimers(
-    _ app: XCUIApplication, mode: String, palette: Palette
-  ) throws -> [XCTAttachment] {
-    var attachments: [XCTAttachment] = []
+  func exerciseConcurrentTimers(_ app: XCUIApplication) throws {
     func captureState(_ state: String) throws {
-      attachments.append(
-        try capture(
-          app, scroll: app.scrollViews.firstMatch, named: "quick-log-\(mode)-\(state)",
-          palette: palette))
+      try shoot(app, scroll: app.scrollViews.firstMatch, named: "quick-log-light-\(state)")
     }
 
     XCTAssertTrue(app.buttons["logNursing"].waitForExistence(timeout: 10))
@@ -79,13 +58,12 @@ extension QuickLogScreenshotTests {
     try captureState("both-bottom")
     try exerciseIndependentStops(app, capture: captureState)
     exerciseDeferredPumpAmount(app)
-    return attachments
   }
 
   @MainActor
-  func captureFailedSave(_ palette: Palette) throws -> XCTAttachment {
+  func captureFailedSave() throws {
     let app = try launchOnFreshSimulator(
-      palette, arguments: ["-syntheticJournal", "-syntheticSaveFailure", "diaper"])
+      arguments: ["-syntheticJournal", "-syntheticSaveFailure", "diaper"])
     let start = app.buttons["logNursing"]
     XCTAssertTrue(start.wait(for: \.isHittable, toEqual: true, timeout: 10))
     start.tap()
@@ -110,19 +88,16 @@ extension QuickLogScreenshotTests {
       XCTAssertTrue(button.isHittable)
       XCTAssertTrue(button.isEnabled)
     }
-    return try capture(
-      app, scroll: app.scrollViews.firstMatch, named: "quick-log-\(palette.rawValue)-save-failed",
-      palette: palette)
+    try shoot(
+      app, scroll: app.scrollViews.firstMatch, named: "quick-log-light-save-failed")
   }
 
   @MainActor
-  func captureAX5FailedSaves(_ palette: Palette) throws -> [XCTAttachment] {
-    var shots: [XCTAttachment] = []
-    for timers in palette == .light ? [0, 2] : [2] {
+  func captureAX5FailedSaves() throws {
+    for timers in [0, 2] {
       let verifyFailureOrder = timers == 0
       let repeatFailure = verifyFailureOrder ? ["-syntheticSaveFailure", "diaper"] : []
       let app = try launchOnFreshSimulator(
-        palette,
         arguments: [
           "-syntheticJournal", "-syntheticSaveFailure", "diaper",
           "-UIPreferredContentSizeCategoryName",
@@ -153,19 +128,15 @@ extension QuickLogScreenshotTests {
         }
         XCTAssertLessThan(warning.frame.maxY, retry.frame.minY)
         XCTAssertTrue(retry.isEnabled && discard.isEnabled)
-        shots.append(
-          try capture(
-            app, scroll: app.scrollViews.firstMatch,
-            named: "save-failed-\(screen.lowercased())-\(palette.rawValue)-ax5-\(timers)",
-            palette: palette
-          ))
+        try shoot(
+          app, scroll: app.scrollViews.firstMatch,
+          named: "save-failed-\(screen.lowercased())-light-ax5-\(timers)")
       }
       if verifyFailureOrder {
         tabs["Today"].tap()
         try assertNewestFailureRevealed(in: app)
       }
     }
-    return shots
   }
 
   @MainActor

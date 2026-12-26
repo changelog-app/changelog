@@ -154,7 +154,7 @@ extension QuickLogScreenshotTests {
   static let wait = 10
 
   @MainActor
-  func testDayLineDark() throws {
+  func testDayLine() throws {
     seed(
       "x")
   }
@@ -185,7 +185,7 @@ extension QuickLogScreenshotTests {
     let id = guarded()
   }
 
-  @MainActor internal func testTimersLight() throws { try seed("{", Box()) }
+  @MainActor internal func testTimers() throws { try seed("{", Box()) }
 
   func only() {}
 
@@ -271,7 +271,7 @@ extension QuickLogScreenshotTests {
                                         {"user": {"id": 1}, "body": "Factory plan (v1)\n`radial-pump-large-light`"},
                                         {"user": bot, "body": "Factory plan (v1)\n`growth-dark-1` `timeline-dark-2`"}]]}
         self.assertEqual(self.run_mode("skip", files, **pr),
-                         ["skip=false", "test_areas=Settings", "screens_areas=Timeline", "planned=timeline-dark-2", "timer=false"])
+                         ["skip=false", "test_areas=Settings,Timeline", "screens_areas=none", "planned=timeline-dark-2", "timer=false"])
         with patch.object(ci_paths, "registry", side_effect=ValueError):  # Each job then runs its half of everything.
             self.assertEqual(self.run_mode("skip", files, **pr),
                              ["skip=false", "test_areas=", "screens_areas=", "planned=timeline-dark-2", "timer=false"])
@@ -292,10 +292,8 @@ extension QuickLogScreenshotTests {
                 keys = shown.setdefault(own["area"], set())
                 keys.update(key for key, value in own.items() if value)
                 if own.get("light") or own.get("dark"):  # The export: which test must have taken each picture.
-                    first, last = own["tests"][0], own["tests"][-1]
-                    pair = [first, last] == own["tests"] and first.endswith("Light") and last == first[:-5] + "Dark"
-                    self.assertTrue(own["tests"] == [first] or pair, f"{file}: a set with pictures names the one test that takes "
-                                    "them, or its Light and Dark pair. Give another test its own file with the same `area`.")
+                    self.assertEqual(len(own["tests"]), 1, f"{file}: a set with pictures names the one test that takes them, "
+                                     "light and dark. Give another test its own file with the same `area`.")
                 for claim in own.get("paths", ()):
                     self.assertTrue(any(ROOT.glob(claim.rstrip("/"))), claim)
             names += own.get("light", []) + own.get("dark", [])

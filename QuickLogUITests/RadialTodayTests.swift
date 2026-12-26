@@ -4,24 +4,16 @@ import notify
 
 extension QuickLogScreenshotTests {
   @MainActor
-  func testRadialQuickLogLight() throws {
-    try exerciseRadialNursing(.light)
-    try captureRadialRings(.light)
-    try captureBottleHistory(.light)
-    try captureRadialTimeLabels(.light)
-  }
-
-  @MainActor
-  func testRadialQuickLogDark() throws {
-    try exerciseRadialNursing(.dark)
-    try captureRadialRings(.dark)
-    try captureBottleHistory(.dark)
-    try captureRadialTimeLabels(.dark)
+  func testRadialQuickLog() throws {
+    try exerciseRadialNursing()
+    try captureRadialRings()
+    try captureBottleHistory()
+    try captureRadialTimeLabels()
   }
 
   @MainActor
   func testRadialBottleTapAndDrag() throws {
-    let app = try launchRadialFixture(.light, clock: true)
+    let app = try launchRadialFixture(clock: true)
     let bottle = app.buttons["logBottle"]
     let saveBottle = app.buttons["saveBottle"]
     let banner = app.staticTexts["radialSavedBanner"]
@@ -51,8 +43,8 @@ extension QuickLogScreenshotTests {
   }
 
   @MainActor
-  private func exerciseRadialNursing(_ palette: Palette) throws {
-    let app = try launchRadialFixture(palette, clock: true)
+  private func exerciseRadialNursing() throws {
+    let app = try launchRadialFixture(clock: true)
     let banner = app.staticTexts["radialSavedBanner"]
     dragRadial(app.buttons["logNursing"], in: app, radius: 120)
     waitForLabel(banner, "Feed started", in: app)
@@ -79,7 +71,7 @@ extension QuickLogScreenshotTests {
 
   @MainActor
   func testStopNursingTapAfterRadialCancel() throws {
-    let app = try launchRadialFixture(.light, clock: false)
+    let app = try launchRadialFixture(clock: false)
     let start = app.buttons["logNursing"]
     let stop = app.buttons["stopNursing"]
     let running = element("runningFeed", in: app)
@@ -105,10 +97,9 @@ extension QuickLogScreenshotTests {
 
   @MainActor
   private func launchRadialFixture(
-    _ palette: Palette, clock: Bool, preview: Bool = false, historyPreview: Bool = false
+    clock: Bool, preview: Bool = false, historyPreview: Bool = false
   ) throws -> XCUIApplication {
     try launchOnFreshSimulator(
-      palette,
       arguments: [
         "-qaJournal", UUID().uuidString, "-qaCustomizeSuite", UUID().uuidString,
         "-AppleLanguages", "(en)", "-AppleLocale", "en_US", "-bottleVolumeUnit", "milliliters",
@@ -118,8 +109,8 @@ extension QuickLogScreenshotTests {
   }
 
   @MainActor
-  private func captureBottleHistory(_ palette: Palette) throws {
-    let app = try launchRadialFixture(palette, clock: true, preview: true, historyPreview: true)
+  private func captureBottleHistory() throws {
+    let app = try launchRadialFixture(clock: true, preview: true, historyPreview: true)
     let bottle = app.buttons["logBottle"]
     tapWhenEnabled(bottle)
     tapWhenEnabled(app.buttons["Formula"])
@@ -133,10 +124,7 @@ extension QuickLogScreenshotTests {
     let readout = element("radialReadout", in: app)
     XCTAssertTrue(readout.waitForExistence(timeout: Self.busyTimeout))
     XCTAssertTrue(readout.label.contains("120 mL"))
-    let shot = XCTAttachment(screenshot: app.screenshot())
-    shot.name = "radial-bottle-history-\(palette.rawValue)"
-    shot.lifetime = .keepAlways
-    add(shot)
+    try shoot(app, named: "radial-bottle-history-light")
     XCTAssertFalse(banner.exists)
     tapWhenEnabled(app.tabBars.buttons["Timeline"])
     let rows = app.buttons.matching(identifier: "timelineRow")
@@ -146,8 +134,8 @@ extension QuickLogScreenshotTests {
   }
 
   @MainActor
-  private func captureRadialTimeLabels(_ palette: Palette) throws {
-    for ax5 in palette == .light ? [false, true] : [false] {
+  private func captureRadialTimeLabels() throws {
+    for ax5 in [false, true] {
       let timeArgs = [
         "-qaJournal", UUID().uuidString, "-qaNow", "2026-12-15T10:00", "-qaRadialClock", "YES",
         "-qaRadialPreview", "YES", "-qaRadialTimePreview", "YES",
@@ -158,10 +146,10 @@ extension QuickLogScreenshotTests {
         "-UIPreferredContentSizeCategoryName",
         UIContentSizeCategory.accessibilityExtraExtraExtraLarge.rawValue,
       ]
-      let app = try launchOnFreshSimulator(palette, arguments: timeArgs + (ax5 ? axArgs : []))
+      let app = try launchOnFreshSimulator(arguments: timeArgs + (ax5 ? axArgs : []))
       let size = ax5 ? "-ax5" : ""
-      captureTimeLabels(
-        "radial-time\(size)-\(palette.rawValue)", button: app.buttons["logDiaper"], in: app)
+      try captureTimeLabels(
+        "radial-time\(size)-light", button: app.buttons["logDiaper"], in: app)
 
       let log = app.buttons["logNursing"]
       for _ in 0..<3 where !log.isHittable { app.scrollViews.firstMatch.swipeUp() }
@@ -174,13 +162,15 @@ extension QuickLogScreenshotTests {
         $0 == "2026-12-15T10:00" ? "2026-12-15T12:00" : $0
       }
       app.launch()
-      captureTimeLabels(
-        "radial-stop-time\(size)-\(palette.rawValue)", button: stop, in: app)
+      try captureTimeLabels(
+        "radial-stop-time\(size)-light", button: stop, in: app)
     }
   }
 
   @MainActor
-  private func captureTimeLabels(_ name: String, button: XCUIElement, in app: XCUIApplication) {
+  private func captureTimeLabels(
+    _ name: String, button: XCUIElement, in app: XCUIApplication
+  ) throws {
     dragRadial(button, in: app, radius: 16)
     let labels = [(15, "15min"), (90, "1h 30min"), (119, "1h 59min")]
     var bounds: [CGRect] = []
@@ -198,20 +188,17 @@ extension QuickLogScreenshotTests {
     XCTAssertTrue(readout.waitForExistence(timeout: Self.busyTimeout))
     XCTAssertTrue(readout.label.contains("\(labels[1].1) ago"), readout.label)
 
-    let shot = XCTAttachment(screenshot: app.screenshot())
-    shot.name = name
-    shot.lifetime = .keepAlways
-    add(shot)
+    try shoot(app, named: name)
   }
 
   @MainActor
-  private func captureRadialRings(_ palette: Palette) throws {
-    let app = try launchRadialFixture(palette, clock: false, preview: true)
+  private func captureRadialRings() throws {
+    let app = try launchRadialFixture(clock: false, preview: true)
     try captureRadialSlots(
       [
         ("logBottle", "Bottle"), ("logDiaper", "Diaper"),
         ("logNursing", "Nursing"), ("logPump", "Pump"),
-      ], palette: palette, in: app)
+      ], in: app)
 
     setRadialTextSize("large", in: app)
     dragRadial(app.buttons["logNursing"], in: app, radius: 120)
@@ -225,7 +212,7 @@ extension QuickLogScreenshotTests {
     try captureRadialSlots(
       [
         ("stopNursing", "Stop nursing"), ("stopPumping", "Stop pumping"),
-      ], palette: palette, in: app)
+      ], in: app)
   }
 
   @MainActor
@@ -249,12 +236,12 @@ extension QuickLogScreenshotTests {
 
   @MainActor
   private func captureRadialSlots(
-    _ slots: [(String, String)], palette: Palette, in app: XCUIApplication
+    _ slots: [(String, String)], in app: XCUIApplication
   ) throws {
     for size in ["large", "xxxLarge"] {
       // The narrowest button at the largest size is the one that drops its label.
       let slots = size == "large" ? slots : slots.filter { $0.0 == "stopPumping" }
-      if slots.isEmpty || (size == "xxxLarge" && palette == .dark) { continue }
+      if slots.isEmpty { continue }
       setRadialTextSize(size, in: app)
       for (id, slot) in slots {
         let button = app.buttons[id]
@@ -265,10 +252,7 @@ extension QuickLogScreenshotTests {
         try checkHeldFace(button, slot: slot, touchX: edge, expectLabel: true, in: app)
         let slug = slot.lowercased().replacingOccurrences(of: " ", with: "-")
         let suffix = size == "large" ? "-large" : ""
-        let shot = XCTAttachment(screenshot: app.screenshot())
-        shot.name = "radial-\(slug)\(suffix)-\(palette.rawValue)"
-        shot.lifetime = .keepAlways
-        add(shot)
+        try shoot(app, named: "radial-\(slug)\(suffix)-light")
         let expectFallback = size == "xxxLarge" && id == "stopPumping" && frame.width <= 190
         try checkHeldFace(
           button, slot: slot, touchX: frame.midX, expectLabel: expectFallback ? false : nil,

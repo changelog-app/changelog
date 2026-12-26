@@ -1,9 +1,8 @@
 {
   "area": "Practice",
-  "minutes": 2.5,
+  "minutes": 0.5,
   "tests": [
-    "QuickLogScreenshotTests/testPracticeLight",
-    "QuickLogScreenshotTests/testPracticeDark"
+    "QuickLogScreenshotTests/testPractice"
   ],
   "paths": [
     "App/PracticeLaunch.swift",

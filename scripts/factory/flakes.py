@@ -2,7 +2,7 @@
 
 Retries hide repeats. In the 24 h before #406, 72 failed attempts cost 571 min of shard test time; the costliest
 site (TodayLayoutEvidence.swift:131, 40 min in 7 attempts) surfaced only by hand-reading logs. One bot-log line per
-UTC day names the costliest sites; the job summary lists every attempt (test, mode, minutes, SHA, run).
+UTC day names the costliest sites; the job summary lists every attempt (test, minutes, SHA, run).
 """
 
 from collections import defaultdict
@@ -16,7 +16,6 @@ from .watchdog import BOT_ID, LOG, GitHubOperationError, api, read, write_json
 SHARDS = ("ci-ios-test", "ci-ios-screens")
 CASE = re.compile(r"Test Case '-\[[\w.]+ (\w+)\]' (started|failed|passed)(?: \(([\d.]+) seconds\))?")
 SITE = re.compile(r"/([\w+]+\.swift):(\d+): error: -\[[\w.]+ (\w+)\]")
-MODES = (("DarkAX", "dark-ax"), ("IncreasedContrast", "contrast"), ("Dark", "dark"))
 
 
 def attempts(log):
@@ -31,10 +30,6 @@ def attempts(log):
             elif m[2] == "failed":
                 out.append((m[1], float(m[3]), first.pop(m[1], "unknown site")))
     return out
-
-
-def mode(test):
-    return next((name for suffix, name in MODES if test.endswith(suffix)), "light")
 
 
 def collect(repo, now):
@@ -53,7 +48,7 @@ def collect(repo, now):
                     raise
                 continue  # A job cancelled early can have no log (run 51004991336, 12-22 reopen).
             jobs += 1
-            rows += [{"test": test, "mode": mode(test), "seconds": seconds, "site": site, "sha": run["head_sha"][:7],
+            rows += [{"test": test, "seconds": seconds, "site": site, "sha": run["head_sha"][:7],
                       "run": run["id"], "event": run["event"]} for test, seconds, site in attempts(log)]
     return rows, jobs
 
@@ -79,8 +74,8 @@ def main():
     rows, jobs = collect(repo, now)
     if summary := os.environ.get("GITHUB_STEP_SUMMARY"):
         with open(summary, "a", encoding="utf-8") as out:
-            out.write("| test | mode | min | site | SHA | run |\n|---|---|---|---|---|---|\n")
-            out.writelines(f"| {r['test']} | {r['mode']} | {r['seconds'] / 60:.1f} | {r['site']} | {r['sha']} | {r['run']} |\n"
+            out.write("| test | min | site | SHA | run |\n|---|---|---|---|---|\n")
+            out.writelines(f"| {r['test']} | {r['seconds'] / 60:.1f} | {r['site']} | {r['sha']} | {r['run']} |\n"
                            for r in rows)
     write_json(f"repos/{repo}/issues/{LOG}/comments", "POST", {"body": line(rows, jobs, day)})
 

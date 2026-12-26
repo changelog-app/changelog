@@ -1,9 +1,8 @@
 {
   "area": "Timers",
-  "minutes": 12.2,
+  "minutes": 5,
   "tests": [
-    "QuickLogScreenshotTests/testTimersLight",
-    "QuickLogScreenshotTests/testTimersDark"
+    "QuickLogScreenshotTests/testTimers"
   ],
   "paths": [
     "App/AmountControl.swift",

@@ -1,14 +1,14 @@
 {
   "area": "LiveActivity",
-  "minutes": 1.2,
+  "minutes": 1.0,
   "tests": [
-    "QuickLogScreenshotTests/testLiveActivityLight",
-    "QuickLogScreenshotTests/testLiveActivityDark"
+    "QuickLogScreenshotTests/testLiveActivity"
   ],
   "paths": [
     "App/FeedTimerIntents.swift",
     "App/QAHooks.swift",
     "App/QALiveActivity.swift",
+    "Shared/FeedTimerAttributes.swift",
     "Shared/FeedTimerFaces.swift",
     "Widgets/FeedTimerLiveActivity.swift"
   ],

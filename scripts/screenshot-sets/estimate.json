@@ -1,9 +1,8 @@
 {
   "area": "Estimates",
-  "minutes": 5,
+  "minutes": 2.5,
   "tests": [
-    "QuickLogScreenshotTests/testEstimatesLight",
-    "QuickLogScreenshotTests/testEstimatesDark"
+    "QuickLogScreenshotTests/testEstimates"
   ],
   "paths": [
     "App/Estimate*.swift",
@@ -20,7 +19,8 @@
     "estimate-light-midnight",
     "estimate-light-details-midnight",
     "estimate-light-details-off",
-    "estimate-light-details-running"
+    "estimate-light-details-running",
+    "estimate-light-details-ax5"
   ],
   "dark": [
     "estimate-dark-settings",

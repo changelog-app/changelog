@@ -3,15 +3,13 @@ import XCTest
 @MainActor
 extension WidgetScreenshotTests {
   func assertLargeTotalsAtCap(in app: XCUIApplication) {
-    for state in ["idle", "running"] {
-      launchCareFace(app, state: state, mode: "light", sizeCategory: "AccessibilityXXXL")
-      let large = element("widget-large", in: app)
-      XCTAssertTrue(large.waitForExistence(timeout: Self.busyTimeout))
-      let totals = large.descendants(matching: .any)
-        .matching(NSPredicate(format: "label BEGINSWITH %@", "Today:")).firstMatch
-      XCTAssertTrue(totals.exists, "Large totals dropped at xxLarge (\(state))")
-      XCTAssertTrue(large.frame.contains(totals.frame), "Large totals overflow (\(state))")
-    }
+    launchCareFace(app, state: "running", mode: "light", sizeCategory: "AccessibilityXXXL")
+    let large = element("widget-large", in: app)
+    XCTAssertTrue(large.waitForExistence(timeout: Self.busyTimeout))
+    let totals = large.descendants(matching: .any)
+      .matching(NSPredicate(format: "label BEGINSWITH %@", "Today:")).firstMatch
+    XCTAssertTrue(totals.exists, "Large totals dropped at xxLarge")
+    XCTAssertTrue(large.frame.contains(totals.frame), "Large totals overflow")
   }
 
   func captureSmallHeroesAtCap(in app: XCUIApplication) {

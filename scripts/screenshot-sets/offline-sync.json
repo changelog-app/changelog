@@ -1,9 +1,8 @@
 {
   "area": "OfflineSync",
-  "minutes": 5.5,
+  "minutes": 2.5,
   "tests": [
-    "QuickLogScreenshotTests/testSyncSurfacesLight",
-    "QuickLogScreenshotTests/testSyncSurfacesDark"
+    "QuickLogScreenshotTests/testSyncSurfaces"
   ],
   "paths": [
     "App/CaregiverSyncStatus.swift",

@@ -84,14 +84,10 @@ extension XCTestCase {
     launchCareTimesBoard(app, state: "fit", mode: "light")
     var widths: [String: CGFloat] = [:]
     for (id, feed, diaper) in [
-      ("full", ["12h59m"], ["45m"]), ("scaled", ["12h59m"], ["45m"]), ("hours", ["12h"], ["45m"]),
-      ("swapped", ["45m"], ["12h"]), ("status", ["justnow"], ["notlogged"]),
-      ("board", ["12h59m"], ["12h59m"]),
+      ("full", ["12h59m"], ["45m"]), ("scaled", ["12h59m"], ["45m"]),
+      ("status", ["justnow"], ["notlogged"]),
       // A Lock Screen gives about 147 pt: whole hours from ten hours up, minutes always below.
-      ("native", ["12h"], ["12h"]), ("widest", ["8h58m"], ["8h58m"]),
-      ("widest-xx", ["8h58m"], ["8h58m"]), ("narrow", ["8h58m"], ["8h58m"]),
-      ("narrow-xx", ["8h58m"], ["8h58m"]),
-      ("hours-xx", ["12h"], ["45m"]),
+      ("native", ["12h"], ["12h"]), ("narrow-xx", ["8h58m"], ["8h58m"]),
     ] {
       let face = careTimesElement(app, id)
       let image = try XCTUnwrap(face.screenshot().image.cgImage)

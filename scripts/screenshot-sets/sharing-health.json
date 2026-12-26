@@ -1,9 +1,8 @@
 {
   "area": "SharingHealth",
-  "minutes": 7.9,
+  "minutes": 3.0,
   "tests": [
-    "QuickLogScreenshotTests/testRealJournalSharingLight",
-    "QuickLogScreenshotTests/testRealJournalSharingDark"
+    "QuickLogScreenshotTests/testRealJournalSharing"
   ],
   "paths": [
     "App/CaregiverSyncStatus.swift",

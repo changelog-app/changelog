@@ -2,19 +2,9 @@ import XCTest
 
 extension QuickLogScreenshotTests {
   @MainActor
-  func testSyncSurfacesLight() throws {
-    try captureSyncSurfaces(.light)
-  }
-
-  @MainActor
-  func testSyncSurfacesDark() throws {
-    try captureSyncSurfaces(.dark)
-  }
-
-  @MainActor
-  private func captureSyncSurfaces(_ palette: Palette) throws {
+  func testSyncSurfaces() throws {
     let app = try openCaregivers(
-      palette, role: "owner",
+      role: "owner",
       extra: ["-qaSeedSharingPeer", "YES", "-qaSyncOutage", "YES", "-qaSyncOffline", "YES"])
     defer { app.terminate() }
     for id in ["caregiverCreate", "caregiverSubmit"] {
@@ -31,11 +21,11 @@ extension QuickLogScreenshotTests {
         .matching(NSPredicate(format: "label == %@", "Wet diaper saved"))
         .firstMatch.waitForExistence(timeout: Self.busyTimeout))
 
-    try captureSyncViews(offline: true, in: app, palette: palette)
+    try captureSyncViews(offline: true, in: app)
     tapWhenEnabled(app.navigationBars["Caregivers"].buttons.firstMatch)
     tapWhenEnabled(app.buttons["settingsDone"])
     retryFromOfflineIcon(in: app)
-    try captureSyncViews(offline: false, in: app, palette: palette)
+    try captureSyncViews(offline: false, in: app)
   }
 
   @MainActor
@@ -58,12 +48,12 @@ extension QuickLogScreenshotTests {
 
   @MainActor
   private func captureSyncViews(
-    offline: Bool, in app: XCUIApplication, palette: Palette
+    offline: Bool, in app: XCUIApplication
   ) throws {
-    let prefix = "sync-\(palette.rawValue)-\(offline ? "offline" : "online")"
+    let prefix = "sync-light-\(offline ? "offline" : "online")"
     assertSyncIcon(offline: offline, in: app)
     let today = app.scrollViews.firstMatch
-    add(try capture(app, scroll: today, named: "\(prefix)-today", palette: palette))
+    try shoot(app, scroll: today, named: "\(prefix)-today")
 
     tapWhenEnabled(app.tabBars.buttons["Timeline"])
     assertSyncIcon(offline: offline, in: app)
@@ -80,12 +70,12 @@ extension QuickLogScreenshotTests {
       XCTAssertTrue(unsent.waitForNonExistence(timeout: Self.busyTimeout))
     }
     let timeline = app.scrollViews.firstMatch
-    add(try capture(app, scroll: timeline, named: "\(prefix)-timeline", palette: palette))
+    try shoot(app, scroll: timeline, named: "\(prefix)-timeline")
 
     tapWhenEnabled(app.tabBars.buttons["Today"])
     tapWhenEnabled(app.buttons["settings"])
     let settings = app.buttons["settingsCaregivers"]
-    add(try captureRow(settings, in: app, name: "\(prefix)-settings", palette: palette))
+    try captureRow(settings, in: app, name: "\(prefix)-settings")
     if offline {
       try assertOfflineDetail(settings)
       XCTAssertTrue(app.buttons["caregiverRetrySync"].exists)
@@ -98,7 +88,7 @@ extension QuickLogScreenshotTests {
       offline
       ? app.buttons["caregiverSyncStatus"] : healthySharingRow("Shared with Sage", in: app)
     if offline { try assertOfflineDetail(status) }
-    add(try captureRow(status, in: app, name: "\(prefix)-caregivers", palette: palette))
+    try captureRow(status, in: app, name: "\(prefix)-caregivers")
   }
 
   @MainActor

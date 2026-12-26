@@ -1,6 +1,6 @@
 {
   "area": "Widgets",
-  "minutes": 0.7,
+  "minutes": 0.5,
   "tests": [
     "QATour/ShippedFlowsTests/testRedactedWidgetsHidePrivateSpeech"
   ],

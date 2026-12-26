@@ -1,23 +1,15 @@
 import XCTest
 
 extension QuickLogScreenshotTests {
+  /// The board sets its own mode, so each picture needs a launch.
   @MainActor
-  func testLiveActivityLight() throws {
-    try captureLiveActivity(.light)
-  }
-
-  @MainActor
-  func testLiveActivityDark() throws {
-    try captureLiveActivity(.dark)
-  }
-
-  @MainActor
-  private func captureLiveActivity(_ palette: Palette) throws {
-    for board in ["lock", "island-ax"] {
+  func testLiveActivity() throws {
+    for (board, mode) in [
+      ("lock", "light"), ("lock", "dark"), ("island-ax", "light"), ("island-ax", "dark"),
+    ] {
       let app = try launchOnFreshSimulator(
-        palette,
         arguments: [
-          "-qaJournal", UUID().uuidString, "-qaWidgetAppearance", palette.rawValue,
+          "-qaJournal", UUID().uuidString, "-qaWidgetAppearance", mode,
           "-qaLiveActivity", board, "-AppleLanguages", "(en)", "-AppleLocale", "en_US",
         ])
       XCTAssertTrue(app.buttons["Stop pumping"].firstMatch.waitForExistence(timeout: 10))
@@ -37,7 +29,7 @@ extension QuickLogScreenshotTests {
         }
       }
       let shot = XCTAttachment(screenshot: app.screenshot())
-      shot.name = "live-activity-\(board)-\(palette.rawValue)"
+      shot.name = "live-activity-\(board)-\(mode)"
       shot.lifetime = .keepAlways
       add(shot)
       app.terminate()

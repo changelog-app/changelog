@@ -1,6 +1,6 @@
 {
   "area": "Widgets",
-  "minutes": 5,
+  "minutes": 4,
   "tests": [
     "WidgetScreenshotTests/testWidgetBoards"
   ],

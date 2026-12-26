@@ -642,9 +642,6 @@ class FirstAttemptTests(unittest.TestCase):
     def test_records_each_failed_attempt_with_its_first_error_site_even_when_the_retry_passed(self):
         self.assertEqual(flakes.attempts(self.LOG), [("testSyntheticQuickLogDark", 426.29, "TodayLayoutEvidence.swift:100"),
                                                      ("testSyntheticQuickLogDarkAX", 180.0, "unknown site")])
-        self.assertEqual([flakes.mode(t) for t in ("testTodayLight", "testSyntheticQuickLogDarkAX",
-                                                   "testBackupRestoreDark", "testSyntheticQuickLogIncreasedContrast")],
-                         ["light", "dark-ax", "dark", "contrast"])
         run = {"id": 9, "head_sha": "a" * 40, "event": "pull_request"}
         jobs = [{"id": 1, "name": "ci-ios-screens", "runner_name": "r", "conclusion": "success"},
                 {"id": 2, "name": "ci-ios-test", "runner_name": "", "conclusion": "cancelled"},  # Never got a runner.
@@ -666,7 +663,7 @@ class FirstAttemptTests(unittest.TestCase):
         with patch.object(flakes, "read", read), patch.object(flakes, "api", return_value={"jobs": jobs}), \
                 self.assertRaises(flakes.GitHubOperationError):
             flakes.collect("example/changelog", datetime(2026, 12, 19, tzinfo=timezone.utc))
-        self.assertEqual(rows[0] | {"seconds": 0}, {"test": "testSyntheticQuickLogDark", "mode": "dark", "seconds": 0,
+        self.assertEqual(rows[0] | {"seconds": 0}, {"test": "testSyntheticQuickLogDark", "seconds": 0,
                          "site": "TodayLayoutEvidence.swift:100", "sha": "aaaaaaa", "run": 9, "event": "pull_request"})
         self.assertEqual(flakes.line(rows + rows[:1], 3, "2026-12-19"), (
             "First-attempt XCTest failures, 24 h: 3 in 3 ci-ios shard jobs, 17 test-min. Costliest: "

@@ -1,9 +1,8 @@
 {
   "area": "BackupExport",
-  "minutes": 2.9,
+  "minutes": 1.0,
   "tests": [
-    "QuickLogScreenshotTests/testBackupExportLight",
-    "QuickLogScreenshotTests/testBackupExportDark"
+    "QuickLogScreenshotTests/testBackupExport"
   ],
   "paths": [
     "App/BackupMessages.swift",
