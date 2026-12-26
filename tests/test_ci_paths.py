@@ -137,8 +137,14 @@ class CiPathsTests(unittest.TestCase):
             self.assertEqual(ci_paths.areas(self.changed("App/New.swift")), {"Today"})
             self.assertEqual(ci_paths.areas(self.changed("App/NewClient.swift")), set())
             for line, areas in ((2, {"Today"}), (5, {"DayLine"}), (9, {"MainOnly"})):
-                patched = self.changed("QuickLogUITests/Shared.swift", patch=f"@@ -{line},1 +{line},1 @@\n-x\n+y")
-                self.assertEqual(ci_paths.areas(patched), areas)
+                patch_at = f"@@ -{line},1 +{line},1 @@\n-x\n+y"
+                self.assertEqual(ci_paths.areas(self.changed("QuickLogUITests/Shared.swift", patch=patch_at)), areas)
+        # A claimed file can hold another area's test: `SettingsScreens.swift` holds a main-only one.
+        path = "QuickLogUITests/SettingsScreens.swift"
+        line = next(n for n, text in enumerate((ROOT / path).read_text().splitlines(), 1)
+                    if "func testSheetsStayOpenAcrossDynamicTypeBoundary" in text)
+        self.assertEqual(ci_paths.areas(self.changed(path, patch=f"@@ -{line},1 +{line},1 @@\n-x\n+y")), {"MainOnly", "Settings"})
+        self.assertEqual(ci_paths.areas(self.changed(path)), {"Settings"})
 
     def test_one_mac_until_the_selected_minutes_pass_thirty(self):
         sets = {n: {"area": n, "minutes": m} for n, m in (("A", 9), ("B", 6), ("C", 5), ("D", 1), (ci_paths.EVERY, 1.3))}

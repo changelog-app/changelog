@@ -153,13 +153,12 @@ def areas(files, plan="", sets=None):
         for path in names([file]):
             if not touches([path]):
                 continue
-            area = owners(lambda name, own: hit(path, own.get("paths", ())) or path == f"scripts/screenshot-sets/{name}")
-            if not area and not hit(path, NO_PICTURES):
-                text = source(path)
-                if text and path.startswith("App/") and not DRAWS.search(text):
-                    continue
-                tests = edited_tests(file.get("patch"), text)
-                area = owners(lambda _, own: tests.intersection(own["tests"])) or {"Today"}
+            text = source(path)
+            tests = edited_tests(file.get("patch"), text)
+            area = owners(lambda name, own: hit(path, own.get("paths", ())) or tests.intersection(own["tests"])
+                          or path == f"scripts/screenshot-sets/{name}")
+            if not area and not hit(path, NO_PICTURES) and (DRAWS.search(text) or not (text and path.startswith("App/"))):
+                area = {"Today"}
             found |= area
     return found
 

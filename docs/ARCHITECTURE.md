@@ -852,7 +852,7 @@ Recovery bar 25 h (ADR 0013).
 completion wakes controller. Required `ci-ios` (ubuntu) passes only when each macOS job with selected areas did.
 UI test budget: [ADR 0025](decisions/0025-ui-test-budget.md). `scripts/screenshot-sets/*.json` is the registry: `area`,
 `minutes`, `tests`, `paths`, `light` and `dark` picture names. Every UI test has one entry (pinned by test).
-`ci_paths.areas`: a PR selects the areas that claim its paths, the areas of tests it edits in shared files, and those
+`ci_paths.areas`: a PR selects the areas that claim its paths, the areas of tests it edits, and those
 whose pictures its closing issues' plans name. Unclaimed: no picture for tests, Core, project files and app files that
 import no UI framework; Today for the rest. No file list from GitHub → every area.
 `ci_paths.shares`: setup 14 min + `minutes` ≤ 30 → all on `ci-ios-test`, else the longest areas go in turn to the job
