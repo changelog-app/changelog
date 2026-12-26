@@ -101,7 +101,8 @@ red → one line per head on the open `factory:ci-infra` issue (opened once).
 First red iOS round stops at its first failure, later ones list every failure (coordinator 2026-12-25). A PR
 stalled on a cut list restarts once: branch updated, limits from zero (#679), except merge requests: no cut list ever spent one.
 Head's CI run still open → repair asks only for a red ci-core, never parks (`stop` judges first; #684, #679). Flake still red → normal red round. Second red round → one `factory-diagnose` run
-per PR (read-only gh-aw agent, safe-output comment, threat detection);
+per PR (read-only gh-aw agent, safe-output comment, threat detection; owner choice in chat 2026-12-26, coordinator relay:
+same agent, but whole logs, UI trees, diff and files at the head instead of excerpts, after a shadow test on ten stuck items);
 repair links its verified diagnosis in one owner `@copilot` round. Failed
 diagnosis or none within 30 min → asked again, also for a PR it already
 stalled or repair parked. Fix worked but another test fails on the new head

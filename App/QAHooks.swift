@@ -22,13 +22,6 @@
     private let quickLog = UserDefaults.standard.bool(forKey: "qaQuickLogWidget")
     private let reference = QAWidgetReference()
 
-    private var quickLogSlots: [QuickLogWidgetLayout.Slot] {
-      let slots = UserDefaults.standard.string(forKey: "qaQuickLogSlots") ?? ""
-      return slots.split(separator: ",").compactMap {
-        QuickLogWidgetLayout.Slot(rawValue: String($0))
-      }
-    }
-
     var body: some View {
       let updated = QAHooks.date(.now)
       Group {
@@ -36,6 +29,8 @@
           QALiveActivity(board: board)
         } else if UserDefaults.standard.bool(forKey: "qaLockWidgets") {
           QALockWidgetFaces(now: updated, light: appearance == "light")
+        } else if let page = UserDefaults.standard.string(forKey: "qaQuickLogBoard") {
+          QAQuickLogBoard(now: updated, palette: palette, page: page)
         } else if let board = UserDefaults.standard.string(forKey: "qaCareTimesBoard") {
           QACareTimesBoard(now: updated, light: appearance == "light", state: board)
         } else if UserDefaults.standard.bool(forKey: "qaLockCareTimes") {

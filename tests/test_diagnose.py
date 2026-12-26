@@ -7,6 +7,7 @@ import unittest
 from unittest.mock import patch
 
 from scripts.factory import diagnose as d
+from tests.test_assignment_isolation import WORKFLOWS, load_workflow
 
 REPO, HEAD = "example/factory", "a" * 40
 BOT = {"id": 41898282, "login": "github-actions[bot]"}
@@ -101,107 +102,50 @@ class DiagnoseTests(unittest.TestCase):
             self.assertEqual(d.since_restart([ask, forged]), (None, "", [ask, forged]))
         self.assertEqual(d.state(d.since_restart([ask, comment(TEXT), note])[-1]), "none")
 
-    def test_collect_binds_head_and_sends_errors_annotations_and_named_files(self):
-        log = "\n".join([
-            "2026-12-16T06:01:00.0000000Z \x1b[36;1m  echo error: not a real one\x1b[0m",
-            "2026-12-16T06:01:01.0000000Z CompileSwift App/QuickLogStore.swift",
-            "2026-12-16T06:01:02.0000000Z /Users/runner/work/changelog/changelog/App/QuickLogStore.swift:197:24: "
-            "error: cannot find 'commit' in scope",
-            "2026-12-16T06:01:03.0000000Z ** BUILD FAILED **"])
+    def test_collect_binds_head_and_writes_full_logs_ui_trees_and_the_diff(self):
+        log = "\n".join(["\x1b[36;1mCompileSwift\x1b[0m " + "x" * 2_000] * 20 + ["App/QuickLogStore.swift:197:24: error: first", "tail"])
+        job = {"app": {"id": 15368}, "status": "completed", "conclusion": "failure"}
         runs = [{"check_runs": [
-            {"id": 11, "name": "ci-ios-test", "app": {"id": 15368}, "status": "completed", "conclusion": "failure"},
-            {"id": 14, "name": "ci-ios", "app": {"id": 15368}, "status": "completed", "conclusion": "failure"},  # Gate.
-            {"id": 12, "name": "ci-core", "app": {"id": 15368}, "status": "completed", "conclusion": "success"},
-            {"id": 13, "name": "ci-ios", "app": {"id": 99}, "status": "completed", "conclusion": "failure"}]}]
-        files = {"project.yml": "targets:\n  CoreAppTests:\n    sources:\n      - App/QuickLogStore.swift\n",
-                 "App/QuickLogStore.swift": "let result = await commit(\n"}
-        def read(*args):
-            path = args[-1]
-            if "check-runs?" in path:
-                return json.dumps(runs)
-            if path.endswith("/actions/jobs/11/logs"):
-                return log
-            name = path.split("/contents/")[1].split("?")[0]
-            if name not in files:
-                raise d.GitHubOperationError("HTTP 404")
-            return files[name]
+            job | {"id": 11, "name": "ci-ios-test", "details_url": f"https://github.com/{REPO}/actions/runs/51/job/11"},
+            job | {"id": 14, "name": "ci-ios"},  # Gate.
+            job | {"id": 12, "name": "ci-core", "conclusion": "success"},
+            job | {"id": 13, "name": "ci-ios", "app": {"id": 99}}]}]
         def api(path, **_):
             if "/annotations" in path:
-                return [{"annotation_level": "failure", "path": "App/QuickLogStore.swift", "start_line": 197,
-                         "message": "cannot find 'commit' in scope"}]
-            return [{"filename": "App/QuickLogStore+Commit.swift", "status": "added", "additions": 9, "deletions": 0,
-                     "patch": "@@ -0,0 +1 @@\n+extension QuickLogStore {}"}]
-        with tempfile.TemporaryDirectory() as tmp, patch.object(d, "read", read), patch.object(d, "api", api), \
+                return [{"annotation_level": "failure", "path": "App/QuickLogStore.swift", "start_line": 197, "message": "first"}]
+            return [{"filename": "App/New.swift", "status": "added", "patch": "@@ -0,0 +1 @@\n+extension New {}"},
+                    {"filename": "App/icon.png", "status": "modified"}]
+        here = os.getcwd()
+        with tempfile.TemporaryDirectory() as tmp, patch.object(d, "api", api), patch.object(d, "run") as run, \
+                patch.object(d, "read", lambda *args: json.dumps(runs) if "check-runs?" in args[-1] else log), \
                 patch.object(d, "pull", return_value={"title": "Synthetic"}) as pull, \
-                patch.dict(os.environ, GITHUB_REPOSITORY=REPO, PR_NUMBER="7", HEAD_SHA=HEAD,
-                           GITHUB_OUTPUT=f"{tmp}/out"):
+                patch.dict(os.environ, GITHUB_REPOSITORY=REPO, PR_NUMBER="7", HEAD_SHA=HEAD, GITHUB_OUTPUT=f"{tmp}/out"):
+            self.addCleanup(os.chdir, here)
+            os.chdir(tmp)
             d.collect()
-            out = Path(tmp, "out").read_text()
+            out, prompt = {p.name: p.read_text() for p in Path("evidence").iterdir()}, Path("out").read_text()
             pull.assert_called_once_with(REPO, 7, HEAD)
             runs[0]["check_runs"][0]["conclusion"] = "success"
             with self.assertRaises(ValueError):
                 d.collect()
-        self.assertIn(f"Head SHA: {HEAD}", out)
-        self.assertNotIn("Job ci-ios: ", out)  # The gate mirrors its shard; its log has no error.
-        self.assertIn("Job ci-ios-test: failure\nAnnotations:\n- App/QuickLogStore.swift:197: cannot find 'commit' in scope", out)
-        self.assertIn("App/QuickLogStore.swift:197:24: error: cannot find 'commit' in scope", out)
-        self.assertNotIn("not a real one", out)
-        self.assertNotIn("\x1b", out)
-        self.assertIn("--- project.yml (numbered)\n1: targets:", out)
-        self.assertIn("--- App/QuickLogStore.swift (numbered)\n1: let result = await commit(", out)
-        self.assertIn("+extension QuickLogStore {}", out)
+            os.chdir(here)
+        self.assertEqual(sorted(out), ["ci-ios-test.log", "pr.diff"])  # The gate mirrors its shard.
+        self.assertIn(f"Head SHA: {HEAD}", prompt)
+        self.assertIn("Job ci-ios-test: failure\n- App/QuickLogStore.swift:197: first", prompt)
+        self.assertTrue(out["ci-ios-test.log"].endswith("197:24: error: first\ntail"))  # Whole, however long.
+        self.assertNotIn("\x1b", out["ci-ios-test.log"])
+        self.assertIn("+extension New {}", out["pr.diff"])
+        self.assertIn("App/icon.png [modified]\nno patch", out["pr.diff"])
+        self.assertEqual(run.call_args.args, ("run", "download", "51", "--repo", REPO, "--name", "ci-ios-failure",
+                                              "--dir", "evidence/ci-ios-test-ui"))
 
-    def test_failing_file_named_by_absolute_path_comes_first_once_and_big_files_never_stop_the_rest(self):
-        # #313 run 49779148691: GrowthAndNoteEvidence.swift:124 never reached the prompt; the agent answered unknown.
-        evidence = ("Annotations:\n- QuickLogUITests/GrowthAndNoteEvidence.swift:124: Note\nLog excerpt:\n"
-                    "/Users/runner/work/changelog/changelog/QuickLogUITests/GrowthAndNoteEvidence.swift:124: error: x\n"
-                    "/home/runner/work/changelog/changelog/App/CareLog.swift:9: error: y\n"
-                    "bash scripts/install-xcodegen.sh\nbash scripts/install-xcodegen.sh")
-        self.assertEqual(d.evidence_paths(evidence, ["QuickLogUITests/SyntheticJournal.swift", "App/CareLog.swift",
-                                                     "docs/x.md"]),
-                         ["QuickLogUITests/GrowthAndNoteEvidence.swift", "App/CareLog.swift",
-                          "scripts/install-xcodegen.sh", "project.yml", "QuickLogUITests/SyntheticJournal.swift"])
-        files = {"Big.swift": "x\n" * d.FILE_CAP, "App/A.swift": "a\n"}
-        with patch.object(d, "read", lambda *args: files[args[-1].split("/contents/")[1].split("?")[0]]):
-            text = d.contents(REPO, HEAD, ["Big.swift", "App/A.swift"])
-        self.assertEqual(text, "--- App/A.swift (numbered)\n1: a")
-
-    def test_excerpt_keeps_a_long_assertion_line_whole(self):
-        # #296 run 49744149074: the colour list sat past character 300 of the XCTest failure line.
-        line = ("/Users/runner/work/changelog/changelog/QuickLogUITests/EstimateScreens.swift:74: error: -[QuickLogUITests."
-                "QuickLogScreenshotTests testSyntheticQuickLogIncreasedContrast] : XCTAssertGreaterThan failed: (\"0\") is "
-                "not greater than (\"8\") - quick-log-contrast-light-1 missing the textSecondary stroke 62513C; strip holds "
-                "FFF8EC×4579")
-        self.assertGreater(len(line), 300)
-        self.assertIn("strip holds FFF8EC×4579", d.excerpt("2026-12-16T08:09:00.0000000Z " + line))
-
-    def test_excerpt_keeps_the_error_line_past_compile_flag_noise(self):
-        noise = [f"2026-12-18T16:00:{i:02}.0000000Z     builtin-SwiftDriver -- swiftc -module-name M{i} "
-                 "-warnings-as-errors" + " -Xcc -I/x" * 95 for i in range(30)]
-        fail = ("2026-12-18T16:06:44.9349510Z /Users/runner/work/changelog/changelog/QuickLogUITests/"
-                "TodayLayoutEvidence.swift:187: error: -[QuickLogUITests.QuickLogScreenshotTests "
-                "testSyntheticQuickLogDarkAX] : XCTAssertEqual failed: (\"XCTWaiterResult(rawValue: 2)\") is not equal "
-                "to (\"XCTWaiterResult(rawValue: 1)\") - dark AX5")
-        text = d.excerpt("\n".join([*noise, "    t =   355.07s Tear Down", fail, "** TEST FAILED **"]))
-        self.assertIn("TodayLayoutEvidence.swift:187: error:", text)
-        self.assertIn("** TEST FAILED **", text)
-        self.assertTrue(text.endswith("\n[log excerpt truncated]"))
-        self.assertLessEqual(len(text), d.LOG_CAP + len("\n[log excerpt truncated]"))
-        self.assertLess(text.index("-module-name M0 "), text.index(":187: error:"))
-
-    def test_excerpt_keeps_the_swift_testing_issue_past_selector_and_passing_noise(self):
-        # #602 run 51221720242: CoreUI `fromBundle:error:]` lines and passing `failed…` tests filled the cap.
-        stamp = "2026-12-23T03:02:47.6203220Z "
-        noise = [stamp + "xctest[9080:32219] [framework] CoreUI: -[CUICatalog initWithName:fromBundle:error:] unable "
-                 f"to find a bundle {i}" + " x" * 300 for i in range(30)]
-        noise += [stamp + f"\u200b\u2714 Test failedUpgradeStageLeavesOldHistory{i}(stage:) passed after 0.07 seconds."
-                  for i in range(200)]
-        issue = (stamp + "\u2718 Test referenceRowsFitRectangle(locale:xxLarge:) recorded an issue with 2 arguments "
-                 "locale \u2192 \"en_US\", xxLarge \u2192 true at NextFeedAccessoryFaceTests.swift:111:5: Expectation "
-                 "failed: size.width > 80 && size.width <= rectangle.width")
-        text = d.excerpt("\n".join([*noise, issue, "** TEST EXECUTE FAILED **"]))
-        self.assertIn("NextFeedAccessoryFaceTests.swift:111:5: Expectation failed: size.width > 80", text)
-        self.assertNotIn("failedUpgradeStageLeavesOldHistory0(", text)
+    def test_the_pull_requests_files_are_only_packed_never_run(self):
+        # The upload action follows links, so one in the PR could publish a file of the runner.
+        steps = load_workflow(WORKFLOWS / "factory-diagnose.lock.yml")["jobs"]["collect"]["steps"]
+        [at] = [i for i, step in enumerate(steps) if (step.get("with") or {}).get("ref") == "${{ inputs.head_sha }}"]
+        self.assertEqual(steps[at]["with"]["path"], "evidence/repo")
+        self.assertEqual([step.get("run") or step["uses"].split("@")[0] for step in steps[at + 1:]],
+                         ["find evidence -type l -delete", "actions/upload-artifact"])
 
     def test_code_blocks_sub_bullets_and_unknown_are_answers(self):
         named = (f"Factory diagnosis (v1) {HEAD}\n\nRoot cause:\n- `WidgetScreenshotTests.swift:114` cannot find the "

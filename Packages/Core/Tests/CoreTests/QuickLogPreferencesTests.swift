@@ -101,6 +101,15 @@ struct QuickLogPreferencesTests {
         == [[.dirty, .bottle], [.pump]])
   }
 
+  @Test func mediumFillsFiveEmptySlotsAndKeepsOneStopAtCapacity() {
+    let empty = Array(repeating: QuickLogWidgetLayout.Slot.empty, count: 5)
+    #expect(widgetRows(empty, small: false) == [[.bottle, .wet, .dirty], [.nursing, .pump]])
+    let ordered = [QuickLogWidgetLayout.Tile.pump, .dirty, .nursing, .wet, .bottle]
+    #expect(
+      widgetRows(ordered.map(QuickLogWidgetLayout.Slot.action), small: false, pumping: true)
+        == [[.pump, .dirty, .nursing], [.wet, .bottle]])
+  }
+
   @Test func widgetMakesRoomForStopsWithoutMovingSelectedTimers() {
     let four: [QuickLogWidgetLayout.Slot] = [
       .action(.wet), .action(.dirty), .action(.bottle), .empty,
