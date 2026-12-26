@@ -8,6 +8,9 @@ struct TimerReading {
   let center: CGPoint
   /// Same-row tolerance: 1% of the region Vision read.
   var row: CGFloat = 0.01
+  /// Right edge on screen, and stroke width as a share of the text's height. Times only.
+  var right: CGFloat = 0
+  var stroke: CGFloat = 0
 
   static let islandRegion = CGRect(x: 0, y: 0.67, width: 1, height: 0.29)
 
@@ -34,8 +37,50 @@ struct TimerReading {
         if let range = text.range(of: island ? "Switch" : "Stop") {
           box = (try? candidate.boundingBox(for: range))?.boundingBox ?? box
         }
-        return Self(text: text, center: screen(box, in: region), row: 0.01 * region.height)
+        var reading = Self(text: text, center: screen(box, in: region), row: 0.01 * region.height)
+        reading.right = region.minX + line.boundingBox.maxX * region.width
+        if minutes(in: [reading]) != nil {
+          let area = line.boundingBox
+          let corner = screen(CGRect(x: area.minX, y: area.maxY, width: 0, height: 0), in: region)
+          let size = CGSize(width: area.width * region.width, height: area.height * region.height)
+          reading.stroke = stroke(in: CGRect(origin: corner, size: size), of: image)
+        }
+        return reading
       }
+  }
+
+  /// The median run of text pixels across the middle of the text. Light is about 0.10, bold 0.15 (#568: iOS dropped
+  /// the bold on the real surfaces, and the in-app boards couldn't show it).
+  private static func stroke(in box: CGRect, of image: CGImage) -> CGFloat {
+    let width = CGFloat(image.width), height = CGFloat(image.height)
+    let area = CGRect(
+      x: box.minX * width, y: box.minY * height, width: box.width * width, height: box.height * height)
+    guard let crop = image.cropping(to: area.integral) else { return 0 }
+    let columns = crop.width, rows = crop.height
+    var pixels = [UInt8](repeating: 0, count: columns * rows)
+    pixels.withUnsafeMutableBytes { bytes in
+      CGContext(
+        data: bytes.baseAddress, width: columns, height: rows, bitsPerComponent: 8, bytesPerRow: columns,
+        space: CGColorSpaceCreateDeviceGray(), bitmapInfo: 0)?
+        .draw(crop, in: CGRect(x: 0, y: 0, width: columns, height: rows))
+    }
+    guard let low = pixels.min(), let high = pixels.max(), high - low > 60 else { return 0 }
+    let middle = low + (high - low) / 2
+    let lightGround = pixels.sorted()[pixels.count / 2] > middle
+    var runs: [Int] = []
+    for row in rows * 3 / 10..<rows * 7 / 10 {
+      let line = pixels[row * columns..<(row + 1) * columns]
+      runs += line.split { ($0 > middle) == lightGround }.map(\.count)
+    }
+    return runs.isEmpty ? 0 : CGFloat(runs.sorted()[runs.count / 2]) / CGFloat(rows)
+  }
+
+  /// Bold on both cards. On Nursing it also ends at the card's edge, right of the word on the Stop button.
+  static func styled(_ card: ArraySlice<Self>, nursing: Bool) -> Bool {
+    guard let time = card.first(where: { minutes(in: [$0]) != nil }),
+      let stop = card.first(where: { $0.text.contains("Stop") })
+    else { return false }
+    return time.stroke > 0.13 && (!nursing || time.right > stop.right)
   }
 
   static func card(_ kind: String, in lines: [Self]) -> ArraySlice<Self> {
@@ -179,7 +224,8 @@ struct TimerReading {
           frames.append((shot, "press\(press)-read\(attempt)-\(elapsed)ms"))
           let lines = try TimerReading.read(XCTUnwrap(shot.image.cgImage), island: true)
           let card = TimerReading.card(kind, in: lines)
-          if TimerReading.valid(card, nursing: kind == "Nursing") {
+          let nursing = kind == "Nursing"
+          if TimerReading.valid(card, nursing: nursing), TimerReading.styled(card, nursing: nursing) {
             try shot.pngRepresentation.write(to: output.appending(path: "\(name).png"))
             return card
           }
@@ -192,7 +238,7 @@ struct TimerReading {
       for (shot, label) in frames {
         try shot.pngRepresentation.write(to: output.appending(path: "\(name)-\(label).png"))
       }
-      XCTFail("Expanded Island missing \(kind), minutes or actions: \(name)")
+      XCTFail("Expanded Island missing \(kind), actions, or a bold time in its place: \(name)")
       return []
     }
 
@@ -253,6 +299,13 @@ struct TimerReading {
       XCTAssertEqual(TimerReading.minutes(in: lines(["1h 3Om"])[...]), 90)
       XCTAssertNil(TimerReading.minutes(in: lines(["−1m"])[...]))
       XCTAssertNil(TimerReading.minutes(in: lines(["Nursing", "0:17"])[...]))
+      for (right, stroke, styled) in [(0.91, 0.16, true), (0.49, 0.16, false), (0.91, 0.1, false)] {
+        var card = lines(["Nursing", "5m", "Switch side", "Stop"])
+        card[1].right = right
+        card[1].stroke = stroke
+        card[3].right = 0.84
+        XCTAssertEqual(TimerReading.styled(card[...], nursing: true), styled)
+      }
       XCTAssertFalse(TimerReading.valid(nursing, nursing: false))
       XCTAssertFalse(TimerReading.valid(pump, nursing: true))
       XCTAssertTrue(TimerReading.card("Nursing", in: Array(pump)).isEmpty)
