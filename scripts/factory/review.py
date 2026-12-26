@@ -603,10 +603,9 @@ def collect():
         evidence = None
     body = (pr["body"] or "")[:8_000]  # Claimed evidence, checked against plan and diff (#206 screenshots).
     shots = ("CI still running" if evidence == "pending" else "none found" if not evidence else
-             "present; the factory links it under your verdict" + ("" if " " in evidence else
-             # One green-run artifact: only one shard captured selected areas or widgets.
-             ". Only one shard had captures. Expect light and dark for selected areas; do not require "
-             "dark-AX, contrast or widgets on every PR"))
+             # Owner 2026-12-25: a round captures what the diff touches (scripts/ci_paths.py `areas`).
+             "present; the factory links it under your verdict. A round captures light and dark only for the areas "
+             "this diff touches and the pictures its plan maps; do not require others")
     adds, dels = sum(f["additions"] for f in files), sum(f["deletions"] for f in files)
     # Coordinator 2026-12-21 (#541 built #528's sparse and long-gap states off the approved mockups).
     try:

@@ -26,9 +26,8 @@ Use synthetic entries only.
    on sign-out, account deletion and phone erase with the flag off and on.
    `SupabaseSyncTransportTests` checks real membership, upload and read-back with
    synthetic HTTP responses. Run `supabase test db` against local migrations.
-3. Run `QuickLogScreenshotTests/testRealJournalSharingLight`,
-   `QuickLogScreenshotTests/testRealJournalSharingDark` and
-   `QuickLogScreenshotTests/testRealJournalSharingAX5Light`, then the caregiver QATour.
+3. Run `QuickLogScreenshotTests/testRealJournalSharingLight` and
+   `QuickLogScreenshotTests/testRealJournalSharingDark`, then the caregiver QATour.
    Debug simulator only: `-qaJournal <fresh UUID> -qaCaregivers owner --fake-account-signed-in`
    or replace `owner` with `join`. The journal lives under `QATour` in temporary
    storage. Membership and transport stay in memory. Check Add and Archive,
@@ -113,7 +112,7 @@ Owner setup: none. blocked_by: 4.
   with made-up entries); test that the real journal never reaches the transport
   while false (§15).
 - Practice captures: `quick-log-<mode>-practice.png` and `timeline-<mode>-practice.png`.
-  PR artifact `quick-log-screenshots-screens` contains both `light` and `dark` for Practice.
+  `scripts/screenshot-sets/practice.json` lists both, light and dark.
 
 ## 6. Sign the app for push and Sign in with Apple
 

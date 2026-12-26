@@ -21,7 +21,7 @@ extension XCTestCase {
   @MainActor
   func launchOnFreshSimulator(
     _ palette: Palette, estimateEnabled: Bool = false, arguments: [String] = [],
-    gate: String = "FRESH_QUICK_LOG_SIMULATOR", useJournalHour: Bool = false
+    gate: String = "FRESH_QUICK_LOG_SIMULATOR"
   ) throws -> XCUIApplication {
     try XCTSkipUnless(
       ProcessInfo.processInfo.environment[gate] == "1",
@@ -29,7 +29,7 @@ extension XCTestCase {
     )
     continueAfterFailure = false
     let app = XCUIApplication()
-    app.launchArguments = (useJournalHour ? [] : ["-qaAppearanceHour", "12"]) + arguments
+    app.launchArguments = ["-qaAppearanceHour", "12"] + arguments
     if gate == "FRESH_QUICK_LOG_SIMULATOR", !arguments.contains("-bottleVolumeUnit") {
       app.launchArguments += ["-bottleVolumeUnit", "milliliters"]
     }

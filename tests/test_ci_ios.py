@@ -9,7 +9,7 @@ import subprocess
 import tempfile
 import unittest
 
-from scripts.ci_paths import shares
+from scripts.ci_paths import areas, shares
 from tests.test_assignment_isolation import WORKFLOWS, load_workflow
 
 
@@ -65,8 +65,7 @@ elif sys.argv[1:] == ["simctl", "list", "devices", "available", "-j"]:
     if inventory is None:
         sys.exit(1)
     print(json.dumps(inventory))
-elif sys.argv[1:4] == ["simctl", "ui", "00000000-0000-0000-0000-000000000001"] and sys.argv[4] in (
-        "appearance", "increase_contrast"):
+elif sys.argv[1:5] == ["simctl", "ui", "00000000-0000-0000-0000-000000000001", "appearance"]:
     with open("build-args", "a") as log:
         print(f"{sys.argv[4]} {sys.argv[5]}", file=log)
 elif sys.argv[1:3] == ["simctl", "boot"]:
@@ -95,15 +94,9 @@ else:
                 "xcodegen": '#!/bin/sh\n[ "$1" = generate ]\n',
                 "xcodebuild": """#!/bin/sh
 red() { echo "Test Case '-[QuickLogUITests.$1 testRed]' failed (1.0 seconds)."; }
-if [ "$TEST_RUNNER_QUICK_LOG_INCREASED_CONTRAST" = 1 ]; then
-    echo "capture increased contrast" >> build-args
-fi
-if [ "$TEST_RUNNER_FRESH_WIDGET_SIMULATOR" = 1 ]; then
-    echo "capture widgets" >> build-args
-fi
-if [ "$TEST_RUNNER_WIDGET_FACES" = 1 ]; then
-    echo "capture faces${TEST_RUNNER_QA_TOUR_DIR:+ and redaction in ${TEST_RUNNER_QA_TOUR_DIR#"$RUNNER_TEMP/"}}" >> build-args
-fi
+case " $* " in *testRedactedWidgetsHidePrivateSpeech*)
+    echo "redaction $TEST_RUNNER_WIDGET_FACES in ${TEST_RUNNER_QA_TOUR_DIR#"$RUNNER_TEMP/"}" >> build-args ;;
+esac
 case " $* " in *" test-without-building "*) [ -f booted ] || echo "tested before boot" >> build-args ;; esac
 printf '%s\\n' "$@" >> build-args
 case " $* " in *QuickLogUnit.xcresult*) case "$UNIT_FAILS" in "") ;; 1) red CoreAppTests; exit 65 ;; *) exit "$UNIT_FAILS" ;; esac ;; esac
@@ -138,7 +131,7 @@ case " $* " in *QuickLogDark.xcresult*) [ -z "$DARK_FAILS" ] || { red Dark; exit
     def assert_build(self, args, device):
         self.assertEqual(args[:9], [
             "-project", "Changelog.xcodeproj", "-scheme", "Changelog", "-onlyUsePackageVersionsFromResolvedFile",
-            "-destination", f"platform=iOS Simulator,id={device['udid']}", "CODE_SIGNING_ALLOWED=NO", "build-for-testing",
+            "-destination", f"platform=iOS Simulator,id={device['udid']}", "-derivedDataPath", "/runner-temp/derived",
         ])
 
     def test_merge_group_compiles_only(self):
@@ -165,15 +158,13 @@ case " $* " in *QuickLogDark.xcresult*) [ -z "$DARK_FAILS" ] || { red Dark; exit
         image = phone("iPhone 17", 1)  # The image's iPhone as is: the stub fails on `simctl create` or `delete`.
         result, _, _, args = self.run_build({"devices": {IOS + "27-10": [image]}}, capture=True, shard=shard, **env)
         self.assertEqual(result.returncode, 0, result.stderr)
+        # Ad-hoc signed so the widget extension gets its App Group (#313).
         build = ["-project", "Changelog.xcodeproj", "-scheme", "Changelog", "-onlyUsePackageVersionsFromResolvedFile",
-                 "-destination", f"platform=iOS Simulator,id={image['udid']}"]
-        if shard == "screens":  # Ad-hoc signed so the widget extension gets its App Group (#313).
-            build += ["-derivedDataPath", "/runner-temp/derived", "CODE_SIGNING_ALLOWED=YES", "CODE_SIGN_IDENTITY=-",
-                      "CODE_SIGN_STYLE=Manual", "DEVELOPMENT_TEAM="]
-            checks = ["verify Changelog.app", "entitlements Changelog",
-                      "verify ChangelogWidgets.appex", "entitlements ChangelogWidgets"]
-        else:
-            build, checks = build + ["CODE_SIGNING_ALLOWED=NO"], []
+                 "-destination", f"platform=iOS Simulator,id={image['udid']}",
+                 "-derivedDataPath", "/runner-temp/derived", "CODE_SIGNING_ALLOWED=YES", "CODE_SIGN_IDENTITY=-",
+                 "CODE_SIGN_STYLE=Manual", "DEVELOPMENT_TEAM="]
+        checks = ["verify Changelog.app", "entitlements Changelog",
+                  "verify ChangelogWidgets.appex", "entitlements ChangelogWidgets"]
         common = [*build, "-parallel-testing-enabled", "NO", "-retry-tests-on-failure", "-test-iterations", "2"]
         # Build, then boot (booting during the build slowed it 2.6 → 11.6 min, run 50590962621); retried tests start
         # once the boot returned (the stub logs "tested before boot" otherwise), before the data migration ends.
@@ -182,167 +173,67 @@ case " $* " in *QuickLogDark.xcresult*) [ -z "$DARK_FAILS" ] || { red Dark; exit
         return common, args[len(head):]
 
     @staticmethod
-    def area_tests(areas, dark):
-        sets = [json.loads(p.read_text()) for p in (SCRIPT.parent / "screenshot-sets").glob("*.json")]
-        return sorted({t for data in sets if areas == "all" or data["area"] in areas.split(",")
-                       for t in data.get("tests", []) if t.endswith("Dark") == dark})
+    def one(common, bundle, *tests):
+        return [*common, *(f"-only-testing:{t}" for t in tests),
+                "-resultBundlePath", f"/runner-temp/{bundle}.xcresult", "test-without-building"]
 
-    def dark_pass(self, common, areas):
-        return [*common, *(f"-only-testing:QuickLogUITests/{t}" for t in self.area_tests(areas, True)),
-                "-resultBundlePath", "/runner-temp/QuickLogDark.xcresult", "test-without-building"]
-
-    def test_test_shard_captures_light_then_dark_and_leaves_dark_ax_and_contrast_to_screens(self):
-        # #214: fresh-simulator app launch timed out, passed on rerun of the same SHA.
-        common, args = self.capture_args("test")
-        dark_ax = "QuickLogUITests/QuickLogScreenshotTests/testSyntheticQuickLogDarkAX"
-        contrast = "QuickLogUITests/QuickLogScreenshotTests/testSyntheticQuickLogIncreasedContrast"
-        units = ["CoreAppTests"]
-        # Unit tests alone first (review 2026-12-21 item 3): a Swift Testing failure ends the shard before UI tests.
-        unit = [*common, *(f"-only-testing:{t}" for t in units),
-                "-resultBundlePath", "/runner-temp/QuickLogUnit.xcresult", "test-without-building"]
-        light = [
-            "appearance light", *unit, *common, *(f"-skip-testing:{t}" for t in units), f"-skip-testing:{dark_ax}",
-            f"-skip-testing:{contrast}", *(f"-skip-testing:QuickLogUITests/{t}" for t in self.area_tests("all", True)),
-            "-skip-testing:QATour",
-            "-resultBundlePath", "/runner-temp/QuickLog.xcresult", "test-without-building",
-        ]
-        self.assertEqual(args, [*light, "appearance dark", *self.dark_pass(common, "all"), "appearance light"])
-        _, full = self.capture_args("test", AREAS="Settings", FULL="true")
-        self.assertEqual(full, [*light, "appearance dark", *self.dark_pass(common, shares("all")[0]), "appearance light"])
-        image = phone("iPhone 17", 1)
-        result, _, _, failed = self.run_build({"devices": {IOS + "27-10": [image]}}, capture=True, shard="test",
-                                              UNIT_FAILS="1", FAST_FAIL="true")
-        self.assertNotEqual(result.returncode, 0)
-        self.assertEqual(failed[-len(unit) - 2:], ["appearance light", *unit, "appearance light"])
-        self.assertIn("later tests did not run; this shard stopped.", result.stdout)  # Red without fast fail's own stop.
-        result, _, _, failed = self.run_build({"devices": {IOS + "27-10": [image]}}, capture=True, shard="test",
-                                              DARK_FAILS="1")
-        self.assertNotEqual(result.returncode, 0)
-        self.assertEqual(failed[failed.index("appearance dark"):],
-                         ["appearance dark", *self.dark_pass(common, "all"), "appearance light"])
-        # After a pull request's first red round: a red unit pass hides neither the UI tests nor the dark ones.
-        result, _, _, ran = self.run_build({"devices": {IOS + "27-10": [image]}}, capture=True, shard="test",
-                                           UNIT_FAILS="1", DARK_FAILS="1", FAST_FAIL="false")
-        self.assertEqual((result.returncode, ran), (65, failed))
-        self.assertIn("::error::Tests failed: CoreAppTests.testRed, Dark.testRed.\n", result.stdout)
-        self.assertNotIn("this shard stopped", result.stdout)
-        # Any other exit is a crash or xcfail's own limit: stop, and say that the list may be short.
-        result, _, _, ran = self.run_build({"devices": {IOS + "27-10": [image]}}, capture=True, shard="test",
-                                           UNIT_FAILS="70", FAST_FAIL="false")
-        self.assertEqual((result.returncode, ran[-len(unit) - 2:]), (70, ["appearance light", *unit, "appearance light"]))
-        self.assertIn("::error::A test run ended early (exit 70), so later tests did not run; this shard stopped.", result.stdout)
-
-    def test_pull_request_round_skips_the_tests_of_areas_its_paths_leave_out(self):
-        # Owner test-time plan A (coordinator 2026-12-19): unit and app tests always; only changed areas capture.
-        common, args = self.capture_args("test", AREAS="Backup,Settings")
-        others = sorted((set(self.area_tests("all", False)) - set(self.area_tests("Backup,Settings", False)))
-                        | set(self.area_tests("all", True)))
-        self.assertIn("QuickLogScreenshotTests/testTodayLight", others)
-        self.assertIn("TimerFailureTests/testTimerControlsPreserveFailedDiaperUntilRetry", others)
-        skips = [a.removeprefix("-skip-testing:QuickLogUITests/") for a in args if a.startswith("-skip-testing:")]
-        self.assertEqual(skips[-len(others) - 1:], [*others, "-skip-testing:QATour"])
-        self.assertNotIn("QuickLogScreenshotTests/testSettingsLight", skips)
-        self.assertIn("QuickLogScreenshotTests/testBackupExportDark", skips)
-        self.assertEqual(args[args.index("appearance dark"):],
-                         ["appearance dark", *self.dark_pass(common, "Backup,Settings"), "appearance light"])
-        self.assertEqual(self.capture_args("test", AREAS="all"), self.capture_args("test"))
-        self.assertNotIn("appearance dark", self.capture_args("test", AREAS="none")[1])
-
-    def test_screens_shard_captures_dark_ax_then_dark_then_increased_contrast_then_widgets(self):
-        # PR rounds when widget paths changed and no screens area ran: widgets first on a fresh simulator went red 3/3
-        # on #491. Main full suite: the same without contrast (owner, #79 comment 7904776029).
-        common, args = self.capture_args("screens", AREAS="none")
-        dark_ax = "QuickLogUITests/QuickLogScreenshotTests/testSyntheticQuickLogDarkAX"
-        contrast = "QuickLogUITests/QuickLogScreenshotTests/testSyntheticQuickLogIncreasedContrast"
-        # Lock Screen face labels first (review 2026-12-21 item 1; #509), retried for a fresh-simulator launch
-        # timeout (#214). Widgets last and once, never retried (a retry finds them placed); their SpringBoard
-        # appearance switch left later launches light.
-        self.assertEqual(args, [
-            "appearance light", *self.faces(common), "appearance dark", *common, f"-only-testing:{dark_ax}",
-            "-resultBundlePath", "/runner-temp/QuickLogDarkAX.xcresult", "test-without-building",
-            *self.dark_pass(common, shares("all")[1]),
-            "increase_contrast enabled", "capture increased contrast", *common, f"-only-testing:{contrast}",
-            "-resultBundlePath", "/runner-temp/QuickLogContrast.xcresult", "test-without-building",
-            "increase_contrast disabled", "appearance light",
-            "capture widgets", *common[:-3], "-only-testing:QuickLogUITests/WidgetScreenshotTests/testSyntheticWidgets",
-            "-resultBundlePath", "/runner-temp/Widget.xcresult", "test-without-building", "appearance light",
-        ])
-        start = args.index("increase_contrast enabled")
-        contrast_pass = args[start:args.index("increase_contrast disabled") + 1]
-        self.assertEqual(self.capture_args("screens", FULL="true"), (common, args[:start] + args[start + len(contrast_pass):]))
-
-    @staticmethod
-    def faces(common):
-        # The tour's redaction steps skip without a folder (#631: nothing on a PR checked what hidden widgets speak).
-        return ["capture faces and redaction in ci-ios-failure/widget-redaction", *common,
-                "-only-testing:QuickLogUITests/WidgetScreenshotTests/testLockWidgetFaces",
-                "-only-testing:QATour/ShippedFlowsTests/testRedactedWidgetsHidePrivateSpeech",
-                "-resultBundlePath", "/runner-temp/WidgetFaces.xcresult", "test-without-building"]
-
-    def test_pull_request_screens_shard_runs_its_area_share_then_widgets(self):
-        # Balance (#491 round 4: 54 min of UI tests on ci-ios-test): its areas first, which also warm the simulator.
-        common, args = self.capture_args("screens", AREAS="Backup,Settings")
-        mine = self.area_tests("Backup,Settings", False)
-        self.assertIn("QuickLogScreenshotTests/testSettingsLight", mine)
-        self.assertIn("QuickLogScreenshotTests/testSettingsDark", self.area_tests("Backup,Settings", True))
-        areas = [*common, *(f"-only-testing:QuickLogUITests/{t}" for t in mine),
-                 "-resultBundlePath", "/runner-temp/QuickLog.xcresult", "test-without-building",
-                 "appearance dark", *self.dark_pass(common, "Backup,Settings")]
-        self.assertEqual(args, ["appearance light", *self.faces(common), *areas, "appearance light", "capture widgets",
-                                *common[:-3], "-only-testing:QuickLogUITests/WidgetScreenshotTests/testSyntheticWidgets",
-                                "-resultBundlePath", "/runner-temp/Widget.xcresult", "test-without-building", "appearance light"])
-        self.assertEqual(self.capture_args("screens", AREAS="Backup,Settings", WIDGETS="false"),
-                         (common, ["appearance light", *areas, "appearance light"]))
-
-    def test_settings_run_on_the_test_shard_when_a_pull_request_runs_every_area_and_widgets(self):
-        # 2026-12-25: only the shard changes. Each listed test still runs once, light and dark; widgets stay last.
-        test, screens = shares("all", wide=True)
-        _, one = self.capture_args("test", AREAS=test)
-        _, two = self.capture_args("screens", AREAS=screens)
-        def only(args):
-            return [a.removeprefix("-only-testing:QuickLogUITests/") for a in args if a.startswith("-only-testing:QuickLogUITests/")]
-        settings = [t for dark in (False, True) for t in self.area_tests("Settings", dark)]
-        self.assertEqual(len(settings), 4)
-        skipped = {a.removeprefix("-skip-testing:QuickLogUITests/") for a in one if a.startswith("-skip-testing:")}
-        light = [t for t in self.area_tests("all", False) if t not in skipped]  # The test shard runs what it doesn't skip.
-        self.assertEqual(sorted([*light, *only(one), *(t for t in only(two) if "Widget" not in t)]),
-                         sorted([*self.area_tests("all", False), *self.area_tests("all", True)]))
-        self.assertLessEqual(set(settings), {*light, *only(one)})
-        self.assertEqual(only(two)[-1], "WidgetScreenshotTests/testSyntheticWidgets")
-
-    def test_touched_ui_tests_run_first_in_their_own_pass(self):
-        # Coordinator 2026-12-23: red UI rounds failed ~38 min into the shard. The test shard runs the touched tests it
-        # owns right after the unit tests; dark ones and other areas' keep their place or stay skipped.
-        ids = "QuickLogUITests/QuickLogScreenshotTests/"
+    def test_test_job_runs_units_then_its_areas_light_then_dark(self):
+        common, args = self.capture_args("test", AREAS="Today")
+        suite = "QuickLogUITests/QuickLogScreenshotTests/test"
         timer = "QuickLogUITests/TimerFailureTests/testTimerControlsPreserveFailedDiaperUntilRetry"
-        first = f"{ids}testSettingsLight,{ids}testSettingsDark,{timer},{ids}testTodayLight"
-        common, args = self.capture_args("test", AREAS="Backup,Settings", FIRST=first)
-        unit, early = args.index("/runner-temp/QuickLogUnit.xcresult"), args.index("/runner-temp/QuickLogFirst.xcresult")
-        # The timer test belongs to an area this round leaves out: skipped as before, never run first.
-        self.assertEqual([a for a in args[unit:early] if a.startswith("-only-testing:")],
-                         [f"-only-testing:{ids}testSettingsLight"])
-        rest = args[early:args.index("/runner-temp/QuickLog.xcresult")]
-        self.assertIn(f"-skip-testing:{ids}testSettingsLight", rest)
-        self.assertIn(f"-skip-testing:{timer}", rest)
-        self.assertEqual(self.capture_args("test", AREAS="Backup,Settings", FIRST=""),
-                         self.capture_args("test", AREAS="Backup,Settings"))
-        # Screens: touched light tests of its share first, the rest after; all touched → one call as before.
-        mine = self.area_tests("Backup,Settings", False)
-        common, args = self.capture_args("screens", AREAS="Backup,Settings", WIDGETS="false", FIRST=f"{ids}testSettingsLight")
-        self.assertEqual(args[1:args.index("appearance dark")], [
-            *common, f"-only-testing:{ids}testSettingsLight", "-resultBundlePath", "/runner-temp/QuickLogFirst.xcresult",
-            "test-without-building", *common,
-            *(f"-only-testing:QuickLogUITests/{t}" for t in mine if t != "QuickLogScreenshotTests/testSettingsLight"),
-            "-resultBundlePath", "/runner-temp/QuickLog.xcresult", "test-without-building"])
-        everything = ",".join(f"QuickLogUITests/{t}" for t in mine)
-        self.assertEqual(self.capture_args("screens", AREAS="Backup,Settings", WIDGETS="false", FIRST=everything),
-                         self.capture_args("screens", AREAS="Backup,Settings", WIDGETS="false"))
+        # Unit tests alone first (review 2026-12-21 item 3): a Swift Testing failure ends the job before UI tests.
+        unit = self.one(common, "QuickLogUnit", "CoreAppTests")
+        dark = ["appearance dark", *self.one(common, "QuickLogDark", f"{suite}TodayDark"), "appearance light"]
+        everything = [*unit, "appearance light", *self.one(common, "QuickLog", f"{suite}TodayLight", timer), *dark]
+        self.assertEqual(args, everything)
+        # No area: the unit tests and the one test every round runs.
+        self.assertEqual(self.capture_args("test", AREAS="none")[1],
+                         [*unit, "appearance light", *self.one(common, "QuickLog", timer), "appearance light"])
+        def failed(**env):
+            result, _, _, ran = self.run_build({"devices": {IOS + "27-10": [phone("iPhone 17", 1)]}}, capture=True,
+                                               AREAS="Today", **env)
+            return result.returncode, result.stdout, ran[-len(everything):]
+        code, log, ran = failed(UNIT_FAILS="1", FAST_FAIL="true")
+        self.assertNotEqual(code, 0)
+        self.assertEqual(ran[-len(unit) - 1:], [*unit, "appearance light"])
+        self.assertIn("later tests did not run; this shard stopped.", log)  # Red without fast fail's own stop.
+        # After a pull request's first red round: a red unit pass hides neither the UI tests nor the dark ones.
+        code, log, ran = failed(UNIT_FAILS="1", DARK_FAILS="1", FAST_FAIL="false")
+        self.assertEqual((code, ran), (65, everything))
+        self.assertIn("::error::Tests failed: CoreAppTests.testRed, Dark.testRed.\n", log)
+        self.assertNotIn("this shard stopped", log)
+        # Any other exit is a crash or xcfail's own limit: stop, and say that the list may be short.
+        code, log, ran = failed(UNIT_FAILS="70", FAST_FAIL="false")
+        self.assertEqual((code, ran[-len(unit) - 1:]), (70, [*unit, "appearance light"]))
+        self.assertIn("::error::A test run ended early (exit 70), so later tests did not run; this shard stopped.", log)
 
-    def test_missing_app_group_stops_screens_before_any_test(self):
-        for groups, bundle in (((GROUP, []), "ChangelogWidgets.appex"), (([], GROUP), "Changelog.app")):
+    def test_screens_job_runs_only_its_areas_and_the_widget_editor_last_and_once(self):
+        common, args = self.capture_args("screens", AREAS="DayLine,WidgetEditor,Widgets")
+        suite, widget = "QuickLogUITests/QuickLogScreenshotTests/test", "QuickLogUITests/WidgetScreenshotTests/test"
+        redaction = "QATour/ShippedFlowsTests/testRedactedWidgetsHidePrivateSpeech"
+        self.assertEqual(args, [
+            "appearance light", "redaction 1 in ci-ios-failure/widget-redaction",
+            *self.one(common, "QuickLog", redaction, f"{suite}DayLineLight", f"{widget}LockWidgetFaces", f"{widget}WidgetBoards"),
+            "appearance dark", *self.one(common, "QuickLogDark", f"{suite}DayLineDark"),
+            # Its SpringBoard appearance switch left later launches light, and a retry finds the widget placed.
+            "appearance light", *self.one(common[:-3], "WidgetEditor", f"{widget}QuickLogEditor"), "appearance light"])
+
+    def test_both_jobs_run_every_ui_test_once_when_no_area_is_named(self):
+        # Main, and a round whose paths GitHub couldn't tell.
+        def ran(shard, **env):
+            return sorted(a.removeprefix("-only-testing:") for a in self.capture_args(shard, **env)[1]
+                          if a.startswith("-only-testing:") and not a.endswith("CoreAppTests"))
+        listed = [t if t.startswith("QATour/") else f"QuickLogUITests/{t}"
+                  for p in (SCRIPT.parent / "screenshot-sets").glob("*.json") for t in json.loads(p.read_text())["tests"]]
+        self.assertEqual(sorted(ran("test") + ran("screens")), sorted(listed))
+        test, screens = shares(areas(None))
+        self.assertEqual((ran("test"), ran("screens")), (ran("test", AREAS=test), ran("screens", AREAS=screens)))
+
+    def test_missing_app_group_stops_both_jobs_before_any_test(self):
+        for groups, bundle, shard in (((GROUP, []), "ChangelogWidgets.appex", "screens"), (([], GROUP), "Changelog.app", "test")):
             with self.subTest(bundle=bundle):
                 result, _, _, args = self.run_build({"devices": {IOS + "27-10": [phone("iPhone 17", 1)]}},
-                                                    capture=True, shard="screens", groups=groups)
+                                                    capture=True, shard=shard, groups=groups)
                 self.assertNotEqual(result.returncode, 0)
                 self.assertIn(f"{bundle} lacks the widget App Group in its simulator entitlements", result.stdout)
                 self.assertNotIn("test-without-building", args)
@@ -392,25 +283,21 @@ case " $* " in *QuickLogDark.xcresult*) [ -z "$DARK_FAILS" ] || { red Dark; exit
             ("pull_request", "success", "failure", False, {}),
             ("pull_request", "failure", "success", False, {}),
             ("pull_request", "cancelled", "success", False, {}),  # Starved shard: not a pass.
-            ("pull_request", "success", "skipped", True, {"WANT_SCREENS": "false"}),  # No screens area or widget path.
-            ("pull_request", "success", "success", False, {"WANT_SCREENS": "false"}),
+            ("pull_request", "success", "skipped", True, {"SCREENS_AREAS": "none"}),  # Nothing selected: one Mac.
+            ("pull_request", "success", "skipped", False, {"SCREENS_AREAS": "Timers"}),
+            ("pull_request", "success", "success", False, {"SCREENS_AREAS": "none"}),
             ("pull_request", "skipped", "skipped", False, {"CORE": "failed"}),  # Red ci-core: no Mac, still red.
             ("merge_group", "success", "skipped", True, {}),
             ("merge_group", "failure", "skipped", False, {}),
         ):
             with self.subTest(event=event, test=test, screens=screens, extra=extra):
                 result = subprocess.run(["bash", "-e", "-c", step["run"]], capture_output=True, text=True,
-                                        env=os.environ | {"EVENT": event, "TEST": test, "SCREENS": screens} | extra)
+                                        env=os.environ | {"EVENT": event, "TEST": test, "SCREENS": screens, "SCREENS_AREAS": ""} | extra)
                 self.assertEqual(result.returncode == 0, ok, result.stdout)
 
     def test_failed_boot_stops_before_any_test(self):
         result, _, _, args = self.run_build({"devices": {IOS + "27-10": [phone("iPhone 17", 1)]}}, capture=True,
                                             boot_fails=True)
-        self.assertNotEqual(result.returncode, 0)
-        self.assertEqual(args[-1], "build-for-testing")
-        self.assertNotIn("test-without-building", args)
-        result, _, _, args = self.run_build({"devices": {IOS + "27-10": [phone("iPhone 17", 1)]}}, capture=True,
-                                            boot_fails=True, shard="screens")
         self.assertNotEqual(result.returncode, 0)
         self.assertEqual(args[-1], "entitlements ChangelogWidgets")
         self.assertNotIn("test-without-building", args)
@@ -439,298 +326,67 @@ case " $* " in *QuickLogDark.xcresult*) [ -z "$DARK_FAILS" ] || { red Dark; exit
         self.assertEqual((polls, args), (3, []))
 
 
-class QuickLogScreenshotExportTests(unittest.TestCase):
-    shots = [f"{screen}-{mode}-1" for screen in ("quick-log", "timeline", "growth")
-             for mode in ("light", "dark", "ax")]
-    shots += ["growth-light-2", "growth-dark-2"]
-    shots += [f"quick-log-{mode}-{state}" for mode in ("light", "dark") for state in
-              ("idle", "nursing", "pumping", "pumping-bottom", "both", "both-bottom",
-               "bottle-sheet", "pump-sheet", "pump-after-stop")]
-    shots += [f"quick-log-{mode}-save-failed" for mode in ("light", "dark")]
-    shots += ["quick-log-ax-nursing", "quick-log-ax-both-bottom"]
-    shots += ["quick-log-dark-ax-1", "timeline-dark-ax-1", "growth-dark-ax-1"]
-    shots += ["quick-log-dark-ax-both-bottom", "quick-log-dark-ax-idle-bottom"]
-    shots += [f"backup-{mode}-{screen}" for mode in ("light", "dark") for screen in ("export", "restore", "huckleberry")]
-    # Named sets (#366 run 50159071357 dropped every Settings capture): scripts/screenshot-sets/*.json, name → mode.
-    registry, areas = {}, {}
-    for path in sorted((SCRIPT.parent / "screenshot-sets").glob("*.json")):
-        data = json.loads(path.read_text())
-        for mode, names in data.items():
-            if mode not in ("area", "paths", "tests"):
-                registry |= dict.fromkeys(names, mode)
-                areas |= dict.fromkeys(names, data["area"])
-    shots += sorted(registry)
-    shots += ["quick-log-contrast-light-1", "quick-log-contrast-dark-1"]
-    shots += [f"widget-{source}-{size}-{state}-{mode}" for source in ("home", "face")
-              for size in ("small", "medium", "large")
-              for state in ("idle", "running") for mode in ("light", "dark")]
-    shots += [f"widget-home-small-volume-{mode}" for mode in ("light", "dark")]
-    shots += ["widget-face-medium-dense-light", "widget-face-large-dense-dark"]
-    shots += ["widget-face-small-redacted-light"]
-    shots += [f"widget-{face}-redacted-{mode}" for face in ("face-large", "quick-log-small", "quick-log-medium")
-              for mode in ("light", "dark")]
-    shots += [f"widget-face-lock-{state}-{mode}"
-              for state in ("idle", "running", "practice") for mode in ("light", "dark")]
-    lock_compositions = [
-        "widget-face-lock-gallery-light", "widget-face-lock-gallery-dark",
-        "widget-face-lock-rows-light", "widget-face-lock-rows-dark",
-        "widget-face-lock-placed-light", "widget-face-lock-placed-dark", "widget-face-lock-placed-ax5",
-    ]
-    small_hero_sizes = [f"widget-face-small-xxl-{length}-{mode}"
-                        for length in ("short", "long") for mode in ("light", "dark")]
-    care_times_boards = [f"widget-care-times-{state}-{mode}"
-                         for state in ("short", "long") for mode in ("light", "dark")]
-    shots += lock_compositions + small_hero_sizes + care_times_boards
-    shots += [f"widget-quick-log-{size}-{state}-{mode}" for size in ("small", "medium")
-              for state in ("idle", "running", "both", "two", "four") for mode in ("light", "dark")]
-    shots += [f"widget-quick-log-{kind}-{mode}" for kind in ("edit", "board")
-              for mode in ("light", "dark")]
-    shots += [f"{screen}-{mode}-practice" for screen in ("quick-log", "timeline")
-              for mode in ("light", "dark", "ax")]
+class ScreenshotExportTests(unittest.TestCase):
+    AREAS = "Account,DayLine,EveryRound,Today,WidgetEditor"
 
-    def area(self, name):
-        """The per-area test that captures a light, AX or dark shot."""
-        if name in self.areas:
-            return self.areas[name]
-        if name.endswith("-practice"):
-            return "Practice"
-        if name.endswith("-save-failed"):
-            return "FailedSave"
-        if name.startswith(("timeline-", "growth-")):
-            return "Timeline"
-        if name.startswith("backup-"):
-            return "Backup"
-        return "Today" if re.fullmatch(r"quick-log-(?:light|dark|ax)-\d+|quick-log-ax-.+", name) else "Timers"
+    def named(self, wanted):
+        return [n for p in (SCRIPT.parent / "screenshot-sets").glob("*.json") if (own := json.loads(p.read_text()))["area"]
+                in wanted.split(",") for n in own.get("light", []) + own.get("dark", [])]
 
-    def bundle(self, name):
-        if name in self.registry:
-            mode = self.registry[name]
-            return {"dark": "-QuickLogDark", "dark-ax": "-QuickLogDarkAX"}.get(
-                mode, "-QuickLogContrast" if mode.startswith("contrast-") else "-QuickLog")
-        if name in self.lock_compositions + self.small_hero_sizes + self.care_times_boards:
-            return "-WidgetFaces"
-        if name.startswith("widget-"):
-            return "-Widget"
-        if name.startswith(("quick-log-contrast-", "timeline-contrast-", "account-contrast-")):
-            return "-QuickLogContrast"
-        if "-dark-ax-" in name:
-            return "-QuickLogDarkAX"
-        if "-dark-" in name + "-":
-            return "-QuickLogDark"
-        return "-QuickLog"
+    def export(self, names, shard="screens", stale=(), **env):
+        """Runs `extract` over result bundles that hold these attachments: (exit code, output, copied PNGs)."""
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            (root / "xcrun").write_text('#!/bin/sh\n[ "$5" = "$RUNNER_TEMP/$(basename "$5")" ] && [ -d "$7" ]\n')
+            (root / "xcrun").chmod(0o755)
+            png = base64.b64decode("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVQIHWP4z8DwHwAFgAI/ScLbtAAAAABJRU5ErkJggg==")
+            for bundle in ("QuickLog", "QuickLogDark", "WidgetEditor"):
+                folder = root / f"quick-log-attachments-{bundle}"
+                folder.mkdir()
+                mine = [n for n in names if bundle == ("WidgetEditor" if n.startswith("widget-quick-log-") else
+                                                      "QuickLogDark" if n.endswith("-dark") or "-dark-" in n else "QuickLog")]
+                shots = [{"exportedFileName": f"{i}.png", "suggestedHumanReadableName": f"{n}_0_{i}.png", "repetitionNumber": 2}
+                         for i, n in enumerate(mine)]
+                shots += [{"exportedFileName": f"stale-{i}.png", "suggestedHumanReadableName": f"{n}_0_{i}.png"}
+                          for i, n in enumerate(stale)]
+                for shot in shots:
+                    (folder / shot["exportedFileName"]).write_bytes(png)
+                (folder / "manifest.json").write_text(json.dumps([{"testIdentifier": "Suite/test()", "attachments": shots}]))
+            result = subprocess.run(["bash", str(SCRIPT), "extract", shard], capture_output=True, text=True,
+                                    env=os.environ | {"PATH": f"{root}:{os.environ['PATH']}", "RUNNER_TEMP": directory,
+                                                      "AREAS": self.AREAS, **env})
+            return result.returncode, result.stdout + result.stderr, sorted(p.stem for p in (root / "quick-log-shots").glob("*.png"))
 
-    def export(self, names, script=SCRIPT, retry=False, screens=None, first=(), **env):
+    def test_ships_each_named_picture_of_the_selected_areas_once(self):
+        names = self.named(self.AREAS)
+        self.assertGreater(len(names), 25)
+        # Another area's picture and XCTest's own attachments stay behind; further pages of a named page 1 come along.
+        extra = ["quick-log-light-3", "settings-dark", "growth-dark-2", "Screenshot", "quick-log-light-12"]
+        self.assertEqual(self.export([*names, *extra]), (0, "", sorted([*names, "quick-log-light-3"])))
+        # XCTest retry: only the last repetition counts (#401 run 50265498398).
+        self.assertEqual(self.export(names, stale=names[:4]), (0, "", sorted(names)))
+        self.assertEqual(self.export([], AREAS="none"), (0, "", []))
+
+    def test_a_missing_or_repeated_picture_stops_the_job(self):
+        names = self.named(self.AREAS)
+        for lost in ("account-ax-delete", "quick-log-dark-1", "widget-quick-log-edit-light", "timeline-light-near-hour"):
+            with self.subTest(lost=lost):
+                code, log, copied = self.export([n for n in names if n != lost])
+                self.assertEqual((code, copied), (1, []))
+                self.assertIn(f"::error::Screenshots (scripts/screenshot-sets): {lost} is missing.", log)
+        code, log, _ = self.export([*names, "account-light-signin", "quick-log-dark-2"])
+        self.assertEqual(code, 1)
+        self.assertIn("account-light-signin came twice, quick-log-dark-2 came twice.", log)
+
+    def test_workflow_extracts_with_the_same_areas_it_ran(self):
         jobs = load_workflow(WORKFLOWS / "ci.yml")["jobs"]
         for shard in ("test", "screens"):
-            export = next(step for step in jobs[f"ci-ios-{shard}"]["steps"] if step.get("name") == "Extract synthetic screenshots")
-            self.assertEqual(export["run"], f"bash scripts/ci-ios.sh extract {shard}")
-        with tempfile.TemporaryDirectory() as directory:
-            root = Path(directory)
-            stub = root / "xcrun"
-            stub.write_text("""#!/bin/sh
-case "$5:$7" in
-    "$RUNNER_TEMP/QuickLog.xcresult:$RUNNER_TEMP/quick-log-attachments-QuickLog"|\
-"$RUNNER_TEMP/QuickLogDark.xcresult:$RUNNER_TEMP/quick-log-attachments-QuickLogDark"|\
-"$RUNNER_TEMP/QuickLogContrast.xcresult:$RUNNER_TEMP/quick-log-attachments-QuickLogContrast"|\
-"$RUNNER_TEMP/QuickLogDarkAX.xcresult:$RUNNER_TEMP/quick-log-attachments-QuickLogDarkAX"|\
-"$RUNNER_TEMP/Widget.xcresult:$RUNNER_TEMP/quick-log-attachments-Widget"|\
-"$RUNNER_TEMP/WidgetFaces.xcresult:$RUNNER_TEMP/quick-log-attachments-WidgetFaces"|\
-"$RUNNER_TEMP/QuickLogFirst.xcresult:$RUNNER_TEMP/quick-log-attachments-QuickLogFirst") exit 0 ;;
-    *) exit 1 ;;
-esac
-""")
-            stub.chmod(0o755)
-            png = base64.b64decode(
-                "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVQIHWP4z8DwHwAFgAI/"
-                "ScLbtAAAAABJRU5ErkJggg=="
-            )
-            def bundle(name):  # Touched tests ran first (coordinator 2026-12-23): their own result bundle.
-                return "-QuickLogFirst" if name in first and self.bundle(name) == "-QuickLog" else self.bundle(name)
-            if first:
-                (root / "QuickLogFirst.xcresult").mkdir()
-            for suffix in ("-QuickLog", "-QuickLogDarkAX", "-QuickLogDark", "-QuickLogContrast", "-Widget",
-                           "-WidgetFaces", "-QuickLogFirst"):
-                attachments = root / f"quick-log-attachments{suffix}"
-                attachments.mkdir()
-                by_test = {}
-                selected = [name for name in names if bundle(name) == suffix]
-                for index, name in enumerate(selected):
-                    filename = f"{index}.png"
-                    (attachments / filename).write_bytes(png)
-                    test = {
-                        "-QuickLogDark": f"test{self.area(name)}Dark",
-                        "-QuickLogContrast": "testSyntheticQuickLogIncreasedContrast",
-                        "-QuickLog": f"test{self.area(name)}Light",
-                        "-QuickLogFirst": f"test{self.area(name)}Light",
-                        "-QuickLogDarkAX": "testSyntheticQuickLogDarkAX",
-                        "-Widget": "testSyntheticWidgets",
-                        "-WidgetFaces": "testLockWidgetFaces",
-                    }[suffix]
-                    if name.startswith("backup-"):
-                        _, mode, screen, *_ = name.split("-")
-                        test = f"testBackup{screen.title()}{mode.title()}"
-                    if name.startswith("caregiver-real-ax-"):
-                        test = "testRealJournalSharingAX5Light"
-                    by_test.setdefault(test, []).append({
-                        "exportedFileName": filename, "suggestedHumanReadableName": f"{name}_0_{index}.png",
-                    })
-                if retry:  # Iteration 1 failed after capturing; iteration 2 passed (#401 run 50265498398).
-                    for entries in by_test.values():
-                        stale = [{**e, "exportedFileName": f"stale-{e['exportedFileName']}", "repetitionNumber": 1}
-                                 for e in entries]
-                        for e in stale:
-                            (attachments / e["exportedFileName"]).write_bytes(png)
-                        entries[:] = stale + [{**e, "repetitionNumber": 2} for e in entries]
-                (attachments / "manifest.json").write_text(json.dumps([
-                    {"testIdentifier": f"{'WidgetScreenshotTests' if 'Widget' in test else 'QuickLogScreenshotTests'}/{test}()",
-                     "attachments": entries}
-                    for test, entries in by_test.items()
-                ]))
-            results = [subprocess.run(
-                ["bash", str(script), "extract", shard],
-                capture_output=True, text=True, env=os.environ | {
-                    "PATH": f"{root}:{os.environ['PATH']}", "RUNNER_TEMP": directory, "FULL": "true", **env,
-                    **(screens or {} if shard == "screens" else {}),
-                },
-            ) for shard in ("test", "screens")]
-            result = next((r for r in results if r.returncode), results[0])
-            return result, sorted(path.name for path in (root / "quick-log-shots").glob("*.png"))
-
-    # Screens as a PR widget round with no area: dark-AX, screens share dark, contrast, widgets. With FULL on the test
-    # shard every set is expected, contrast included (the main full suite drops contrast: test_full_suite_skips_contrast).
-    WARM = {"FULL": "", "AREAS": "none", "WIDGETS": "true"}
-
-    def test_full_suite_skips_contrast(self):
-        # Owner, #79 comment 7904776029: no contrast captures in the main full suite; stray ones are ignored.
-        contrast = [n for n in self.shots if self.bundle(n) == "-QuickLogContrast"]
-        self.assertEqual(len(contrast), 4)
-        rest = [n for n in self.shots if n not in contrast]
-        for names in (rest, self.shots):
-            result, exported = self.export(names)
-            self.assertEqual((result.returncode, exported), (0, sorted(f"{n}.png" for n in rest)))
-
-    def test_pages_of_touched_tests_run_first_still_ship(self):
-        # Coordinator 2026-12-23: the QuickLogFirst pass merges into the QuickLog pages; the sets still demand each one.
-        names = [n for n in self.shots if self.bundle(n) != "-QuickLogContrast"]
-        first = [n for n in names if self.bundle(n) == "-QuickLog" and self.area(n) == "Today"]
-        self.assertGreater(len(first), 3)
-        result, exported = self.export(names, first=first)
-        self.assertEqual((result.returncode, exported), (0, sorted(f"{n}.png" for n in names)), result.stderr)
-        result, _ = self.export([n for n in names if n != first[0]], first=first[1:])
-        self.assertNotEqual(result.returncode, 0)  # A page lost in either pass blocks.
-
-    def test_exports_all_numbered_pages_and_excludes_automatic_attachments(self):
-        names = [*self.shots, "quick-log-dark-2", "timeline-ax-2", "growth-dark-3"]
-        result, exported = self.export([
-            *reversed(names), "Screenshot", "quick-log-dark-10", "timeline-dark-19", "growth-light-idle",
-        ], screens=self.WARM)
-        self.assertEqual(result.returncode, 0, result.stderr)
-        self.assertEqual(exported, sorted(f"{name}.png" for name in names))
-
-    def test_a_new_set_is_one_file_and_bad_sets_block(self):
-        # Owner 2026-12-18: 10 of 14 merge-main conflicts hit this file or ci-ios.sh; a set is now one file.
-        with tempfile.TemporaryDirectory() as directory:
-            root = Path(directory)
-            shutil.copy(SCRIPT, root / "ci-ios.sh")
-            shutil.copy(SCRIPT.with_name("app-group.sh"), root)
-            shutil.copy(SCRIPT.with_name("ci_paths.py"), root)
-            shutil.copytree(SCRIPT.parent / "screenshot-sets", root / "screenshot-sets")
-            new = root / "screenshot-sets" / "caregivers.json"
-            new.write_text(json.dumps({"area": "Settings", "light": ["caregiver-invite"], "dark": ["caregiver-invite-dark"]}))
-            self.registry = {**type(self).registry, "caregiver-invite": "light", "caregiver-invite-dark": "dark"}
-            self.areas = {**type(self).areas, "caregiver-invite": "Settings", "caregiver-invite-dark": "Settings"}
-            result, exported = self.export([*self.shots, "caregiver-invite", "caregiver-invite-dark"], script=root / "ci-ios.sh",
-                                           screens=self.WARM)
-            self.assertEqual(result.returncode, 0, result.stderr)
-            self.assertIn("caregiver-invite-dark.png", exported)
-            result, _ = self.export([*self.shots, "caregiver-invite"], script=root / "ci-ios.sh")  # Dark capture missing.
-            self.assertNotEqual(result.returncode, 0)
-            for bad in ({"area": "Settings", "sepia": ["caregiver-invite"]}, {"area": "Settings", "light": ["settings-gear"]},
-                        {"area": "Settings", "light": ["Caregiver Invite"]}, {"light": ["caregiver-invite"]},
-                        {"area": "Settings", "paths": "App/"},
-                        # A new area names its light and dark captures, else a selected area could ship none.
-                        {"area": "Caregivers", "tests": ["QuickLogScreenshotTests/testCaregiversLight"]},
-                        {"area": "Caregivers", "light": ["caregiver-invite"]}):
-                with self.subTest(bad=bad):
-                    new.write_text(json.dumps(bad))
-                    result, _ = self.export(self.shots, script=root / "ci-ios.sh")
-                    self.assertNotEqual(result.returncode, 0)
-                    self.assertIn("scripts/screenshot-sets", result.stdout)
-
-    def test_retried_test_ships_only_its_passing_iteration(self):
-        result, exported = self.export(self.shots, retry=True, screens=self.WARM)
-        self.assertEqual(result.returncode, 0, result.stderr)
-        self.assertEqual(exported, sorted(f"{name}.png" for name in self.shots))
-
-    def test_rejects_missing_or_duplicate_pages(self):
-        for missing in self.shots:
-            with self.subTest(missing=missing):
-                result, _ = self.export([name for name in self.shots if name != missing], screens=self.WARM)
-                self.assertNotEqual(result.returncode, 0)
-        for invalid in ("quick-log-dark-3", "timeline-dark-1", "growth-ax-3",
-                        "quick-log-light-both-bottom", "quick-log-dark-pumping-bottom",
-                        "quick-log-light-both", "quick-log-dark-pumping", "quick-log-dark-save-failed",
-                        "quick-log-contrast-light-1", "quick-log-contrast-dark-2", "backup-dark-export", "account-ax-delete",
-                        "settings-dark", "widget-home-medium-running-dark", "widget-face-large-dense-dark",
-                        "widget-home-small-practice-light", "widget-home-medium-practice-dark",
-                        "widget-face-medium-dense-dark", "widget-quick-log-medium-both-dark",
-                        "widget-quick-log-large-idle-light"):
-            with self.subTest(invalid=invalid):
-                result, _ = self.export([*self.shots, invalid], screens=self.WARM)
-                self.assertNotEqual(result.returncode, 0)
-
-    def test_bands_screen_sets_pair_light_and_dark_in_the_same_area(self):
-        for prefix in ("settings-customize-", "estimate-light-details-", "caregiver-", "log-sheets-"):
-            light = [name for name, mode in self.registry.items() if mode == "light" and name.startswith(prefix)]
-            self.assertTrue(light, prefix)
-            for name in light:
-                with self.subTest(name=name):
-                    dark = name.replace("-light", "-dark")
-                    self.assertEqual(self.registry.get(dark), "dark")
-                    self.assertEqual(self.areas[dark], self.areas[name])
-
-    def test_pull_request_round_expects_each_shards_area_share_and_widgets(self):
-        # PR rounds capture changed areas light + dark, each shard its share. Widgets follow areas or the warm-up.
-        def selected(*areas):
-            return [n for n in self.shots if self.bundle(n) in ("-QuickLog", "-QuickLogDark") and self.area(n) in areas]
-        mine, today = selected("Settings", "Backup"), selected("Today")
-        widgets = [n for n in self.shots if n.startswith("widget-")]
-        warm = [n for n in self.shots if self.bundle(n) in ("-QuickLogDarkAX", "-QuickLogContrast")
-                or (self.bundle(n) == "-QuickLogDark" and self.area(n) in shares("all")[1].split(","))]
-        self.assertTrue(any(n.startswith("account-ax-") for n in mine) and any("-dark" in n for n in mine))
-        self.assertTrue(today and warm and widgets)
-        pr = {"FULL": "", "AREAS": "Today", "screens": {"AREAS": "Backup,Settings", "WIDGETS": "true"}}
-        result, exported = self.export([*mine, *today, *widgets], **pr)
-        self.assertEqual(result.returncode, 0, result.stderr)
-        self.assertEqual(exported, sorted(f"{name}.png" for name in mine + today + widgets))
-        result, exported = self.export([*self.shots], **pr)  # Other areas' and warm-up captures are ignored.
-        self.assertEqual((result.returncode, exported), (0, sorted(f"{name}.png" for name in mine + today + widgets)))
-        for missing in ("settings-dark", "account-ax-signin", "backup-light-restore", today[0], widgets[0],
-                        "widget-quick-log-medium-redacted-dark", *self.lock_compositions,
-                        *self.small_hero_sizes, *self.care_times_boards):
-            with self.subTest(missing=missing):
-                result, _ = self.export([n for n in mine + today + widgets if n != missing], **pr)
-                self.assertNotEqual(result.returncode, 0)
-        # Every area plus widgets: Settings moves to the test shard, and every light, dark and AX capture still ships.
-        test, screens = shares("all", wide=True)
-        everything = [n for n in self.shots if self.bundle(n) in ("-QuickLog", "-QuickLogDark")] + widgets
-        moved = {"FULL": "", "AREAS": test, "screens": {"AREAS": screens, "WIDGETS": "true"}}
-        result, exported = self.export(self.shots, **moved)
-        self.assertEqual((result.returncode, exported), (0, sorted(f"{name}.png" for name in everything)))
-        result, _ = self.export([n for n in self.shots if n != "settings-dark"], **moved)
-        self.assertNotEqual(result.returncode, 0)
-        no_widgets = {**pr, "screens": {"AREAS": "Backup,Settings", "WIDGETS": "false"}}
-        result, exported = self.export([*mine, *today], **no_widgets)
-        self.assertEqual((result.returncode, exported), (0, sorted(f"{name}.png" for name in mine + today)))
-        widget_only = {"FULL": "", "AREAS": "none", "screens": {"AREAS": "none", "WIDGETS": "true"}}
-        result, exported = self.export([*warm, *widgets], **widget_only)
-        self.assertEqual((result.returncode, exported), (0, sorted(f"{name}.png" for name in warm + widgets)))
-        result, _ = self.export(widgets, **widget_only)
-        self.assertNotEqual(result.returncode, 0)
-
-    def test_rejects_duplicate_ax_both_running_screenshot(self):
-        result, _ = self.export([*self.shots, "quick-log-ax-both-bottom"])
-        self.assertNotEqual(result.returncode, 0)
+            steps = {step.get("name"): step for step in jobs[f"ci-ios-{shard}"]["steps"]}
+            areas_from = "${{ needs.paths.outputs.%s_areas }}" % shard
+            for name, command in (("Build and test simulator", shard), ("Extract synthetic screenshots", f"extract {shard}"),
+                                  ("Export failure screenshots", f"failures {shard}")):
+                self.assertEqual(steps[name]["run"], f"bash scripts/ci-ios.sh {command}")
+                self.assertEqual(steps[name]["env"]["AREAS"], areas_from)
 
 
 class QATourManifestTests(unittest.TestCase):
@@ -755,7 +411,6 @@ class QATourManifestTests(unittest.TestCase):
 
     def test_required_ios_leaves_tour_to_dedicated_job(self):
         jobs = load_workflow(WORKFLOWS / "ci.yml")["jobs"]
-        self.assertEqual(SCRIPT.read_text().count("-skip-testing:QATour"), 1)  # Merge groups compile only.
         for shard in ("test", "screens"):
             build = next(step for step in jobs[f"ci-ios-{shard}"]["steps"] if step.get("name") == "Build and test simulator")
             self.assertNotIn("CAPTURE_QA_TOUR", build["env"])

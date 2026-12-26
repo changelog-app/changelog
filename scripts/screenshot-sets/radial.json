@@ -1,0 +1,35 @@
+{
+  "area": "Radial",
+  "minutes": 9.5,
+  "tests": [
+    "QuickLogScreenshotTests/testRadialQuickLogLight",
+    "QuickLogScreenshotTests/testRadialQuickLogDark",
+    "QuickLogScreenshotTests/testRadialBottleTapAndDrag",
+    "QuickLogScreenshotTests/testStopNursingTapAfterRadialCancel"
+  ],
+  "paths": [
+    "App/Radial*.swift",
+    "App/SlotFace.swift",
+    "Packages/Core/Sources/Core/BottleAmountRing.swift",
+    "QuickLogUITests/Radial*.swift"
+  ],
+  "light": [
+    "radial-bottle-history-light",
+    "radial-bottle-large-light",
+    "radial-diaper-large-light",
+    "radial-nursing-large-light",
+    "radial-pump-large-light",
+    "radial-stop-nursing-large-light",
+    "radial-stop-pumping-large-light",
+    "radial-stop-pumping-light"
+  ],
+  "dark": [
+    "radial-bottle-history-dark",
+    "radial-bottle-large-dark",
+    "radial-diaper-large-dark",
+    "radial-nursing-large-dark",
+    "radial-pump-large-dark",
+    "radial-stop-nursing-large-dark",
+    "radial-stop-pumping-large-dark"
+  ]
+}

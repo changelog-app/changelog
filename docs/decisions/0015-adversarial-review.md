@@ -51,9 +51,8 @@ artifact presence (one look at collect, no wait: factory review 2026-12-18) and 
 generated/binary listed only; carried in env-sized pieces the prompt joins). Files left out →
 `factory:critic-partial`, never a must-fix (#223). Checks each
 acceptance criterion and evidence requirement (tests, screenshots); missing
-or code-contradicted evidence = must-fix (#206 gap, 2026-12-14). Owner 2026-12-18 Mac budget:
-PRs changing no path that draws skip `ci-ios-screens`. The critic must not require captures
-omitted by design, including dark, dark AX5, contrast and widgets
+or code-contradicted evidence = must-fix (#206 gap, 2026-12-14). Rounds capture touched areas and the pictures the
+plan maps ([ADR 0025](0025-ui-test-budget.md)). The critic must not require others
 ([owner answer #578, 2026-12-22](https://github.com/changelog-app/changelog/issues/578#issuecomment-7951241700)). Verdict
 comment lists must-fix and nits; route verifies or deletes it. Must-fix →
 one owner-PAT `@copilot` round linking the verdict (plus this head's failed

@@ -1,0 +1,35 @@
+{
+  "area": "SharingHealth",
+  "minutes": 7.9,
+  "tests": [
+    "QuickLogScreenshotTests/testRealJournalSharingLight",
+    "QuickLogScreenshotTests/testRealJournalSharingDark"
+  ],
+  "paths": [
+    "App/CaregiverSyncStatus.swift",
+    "App/CaregiversScreen+Exit.swift",
+    "App/SettingsView+Sharing.swift",
+    "App/SharingStatusRow.swift",
+    "QuickLogUITests/RealJournalSharingScreens.swift"
+  ],
+  "light": [
+    "caregiver-real-light-choice",
+    "caregiver-real-light-waiting",
+    "caregiver-real-light-offline",
+    "caregiver-real-light-failed",
+    "caregiver-real-light-create",
+    "caregiver-real-light-members",
+    "caregiver-real-light-settings",
+    "caregiver-real-light-end"
+  ],
+  "dark": [
+    "caregiver-real-dark-choice",
+    "caregiver-real-dark-waiting",
+    "caregiver-real-dark-offline",
+    "caregiver-real-dark-failed",
+    "caregiver-real-dark-create",
+    "caregiver-real-dark-members",
+    "caregiver-real-dark-settings",
+    "caregiver-real-dark-end"
+  ]
+}

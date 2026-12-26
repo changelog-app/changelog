@@ -1,5 +1,6 @@
 {
   "area": "LiveActivity",
+  "minutes": 1.2,
   "tests": [
     "QuickLogScreenshotTests/testLiveActivityLight",
     "QuickLogScreenshotTests/testLiveActivityDark"
@@ -10,6 +11,12 @@
     "Shared/FeedTimerFaces.swift",
     "Widgets/FeedTimerLiveActivity.swift"
   ],
-  "light": ["live-activity-lock-light", "live-activity-island-ax-light"],
-  "dark": ["live-activity-lock-dark", "live-activity-island-ax-dark"]
+  "light": [
+    "live-activity-lock-light",
+    "live-activity-island-ax-light"
+  ],
+  "dark": [
+    "live-activity-lock-dark",
+    "live-activity-island-ax-dark"
+  ]
 }

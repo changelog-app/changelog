@@ -99,7 +99,7 @@ class HandoffContractTests(unittest.TestCase):
         body = (shape.replace("<head SHA from above>", HEAD)
                 .replace("<the first real error, quoted, and why it happens>", "`TodayLayoutEvidence.swift:187: error:` the tap landed early.")
                 .replace("<file:line: the exact change>", "QuickLogUITests/TodayLayoutEvidence.swift:183: wait for isEnabled.")
-                .replace("<the failing test or command that proves the fix>", "ci-ios-screens testSyntheticQuickLogDarkAX"))
+                .replace("<the failing test or command that proves the fix>", "ci-ios-screens testTimersDark"))
         self.assertTrue(diagnose.valid(body, HEAD))
         self.assertEqual(diagnose.diagnosis([comment(body)], HEAD), f"https://github.com/{REPO}/pull/7#issuecomment-9")
         self.repair["detail"] = lambda *_: ""

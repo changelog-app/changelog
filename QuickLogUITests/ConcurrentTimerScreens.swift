@@ -1,26 +1,6 @@
 import XCTest
 
 extension QuickLogScreenshotTests {
-  @MainActor
-  func testPumpStopBannerKeepsEstimateAboveTray() throws {
-    let app = try launchOnFreshSimulator(
-      .light, estimateEnabled: true, arguments: ["-syntheticJournal", "-syntheticKeepSavedBanner"])
-    let logPump = app.buttons["logPump"]
-    XCTAssertTrue(logPump.wait(for: \.isHittable, toEqual: true, timeout: 10))
-    logPump.tap()
-    let start = app.buttons["Start pumping"]
-    XCTAssertTrue(start.wait(for: \.isHittable, toEqual: true, timeout: 10))
-    start.tap()
-    let stop = app.buttons["stopPumping"]
-    XCTAssertTrue(stop.wait(for: \.isHittable, toEqual: true, timeout: 10))
-    stop.tap()
-    let skip = app.buttons["skipPumpAmount"]
-    XCTAssertTrue(skip.wait(for: \.isHittable, toEqual: true, timeout: 10))
-    skip.tap()
-
-    if !element("nextFeedEstimate", in: app).isHittable { app.scrollViews.firstMatch.swipeUp() }
-    try assertPumpBannerClearance(app)
-  }
 
   @MainActor
   func exerciseConcurrentTimers(

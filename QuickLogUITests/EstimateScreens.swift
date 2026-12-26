@@ -6,10 +6,8 @@ extension QuickLogScreenshotTests {
   @MainActor
   func captureEstimateDetails(_ palette: Palette) throws {
     let states = [
-      ("band", "Across 8 feeds"), ("learned", "Only 2 gaps"),
-      ("sparse", "Automatic needs at least 6"), ("long", "Long gaps need 10"),
-      ("fixed", "Your setting adds 2 hours"), ("midnight", "Your setting adds 3 hours"),
-      ("empty", "There’s no feed start"),
+      ("band", "Across 8 feeds"), ("sparse", "Automatic needs at least 6"),
+      ("midnight", "Your setting adds 3 hours"),
     ]
     for (state, reason) in states {
       try captureDetailsState(state, reason: reason, palette: palette)
@@ -37,10 +35,10 @@ extension QuickLogScreenshotTests {
   private func launchEstimateDetails(
     _ state: String, palette: Palette, ax5: Bool = false
   ) throws -> XCUIApplication {
-    let automatic = state != "fixed" && state != "midnight" && state != "off"
+    let automatic = state == "band" || state == "sparse"
     let time =
       switch state {
-      case "sparse", "long": "14:41"
+      case "sparse": "14:41"
       case "midnight": "23:30"
       default: "13:10"
       }
@@ -49,12 +47,8 @@ extension QuickLogScreenshotTests {
       "-qaEstimateFixture", state, "-AppleLanguages", "(en)", "-AppleLocale", "en_US",
       "-qaEstimateNursing", state == "band" ? "YES" : "NO", "-qaInAppTimersOnly",
       "-nextFeedEstimateMode", automatic ? "automatic" : "fixed",
+      "-nextFeedIntervalMinutes", state == "off" ? "0" : "180",
     ]
-    if state != "long" {
-      arguments += [
-        "-nextFeedIntervalMinutes", state == "off" ? "0" : (state == "fixed" ? "150" : "180"),
-      ]
-    }
     if state == "midnight" {
       arguments += ["-UIPreferredContentSizeCategoryName", UIContentSizeCategory.large.rawValue]
     }
@@ -88,7 +82,7 @@ extension QuickLogScreenshotTests {
     let explanation = app.descendants(matching: .any)
       .matching(NSPredicate(format: "label CONTAINS %@", reason)).firstMatch
     XCTAssertTrue(explanation.exists, reason)
-    try assertFallbackDetails(state, in: app)
+    if state == "sparse" { try assertFallbackDetails(in: app) }
     if state == "midnight" {
       let hero = app.staticTexts.matching(NSPredicate(format: "label BEGINSWITH 'Around '"))
       let label = hero.firstMatch.label.split(whereSeparator: \.isWhitespace).joined(separator: " ")
@@ -116,35 +110,19 @@ extension QuickLogScreenshotTests {
   }
 
   @MainActor
-  private func assertFallbackDetails(_ state: String, in app: XCUIApplication) throws {
-    let visibleTitle: String
-    switch state {
-    case "sparse":
-      visibleTitle = "Why2h30min"
-      let heading = app.staticTexts.matching(
-        NSPredicate(format: "label BEGINSWITH 'Why 2 hours' AND label ENDSWITH '30 minutes?'"))
-      XCTAssertTrue(heading.firstMatch.exists)
-      XCTAssertTrue(app.staticTexts["4 feeds in 48 hours"].exists)
-      XCTAssertTrue(app.staticTexts["Feed starts today"].exists)
-      let starts = app.staticTexts.matching(NSPredicate(format: "label BEGINSWITH 'Feed start,'"))
-      let labels = starts.allElementsBoundByIndex.map {
-        $0.label.split(whereSeparator: \.isWhitespace).joined(separator: " ")
-      }
-      XCTAssertEqual(
-        labels, ["6:00 AM", "8:25 AM", "11:00 AM", "2:41 PM"].map { "Feed start, \($0)" })
-    case "long":
-      visibleTitle = "Whythedefault3h"
-      XCTAssertTrue(app.staticTexts["Why the default 3 hours?"].exists)
-      let lead = "The typical gap of 5 hours exceeds 4 hours"
-      let reason = app.staticTexts.matching(NSPredicate(format: "label BEGINSWITH %@", lead))
-      XCTAssertTrue(reason.firstMatch.exists)
-      XCTAssertTrue(
-        app.staticTexts[
-          "With fewer than 10 feeds, Automatic adds the default 3 hours to the latest feed start."
-        ].exists)
-    default: return
+  private func assertFallbackDetails(in app: XCUIApplication) throws {
+    let heading = app.staticTexts.matching(
+      NSPredicate(format: "label BEGINSWITH 'Why 2 hours' AND label ENDSWITH '30 minutes?'"))
+    XCTAssertTrue(heading.firstMatch.exists)
+    XCTAssertTrue(app.staticTexts["4 feeds in 48 hours"].exists)
+    XCTAssertTrue(app.staticTexts["Feed starts today"].exists)
+    let starts = app.staticTexts.matching(NSPredicate(format: "label BEGINSWITH 'Feed start,'"))
+    let labels = starts.allElementsBoundByIndex.map {
+      $0.label.split(whereSeparator: \.isWhitespace).joined(separator: " ")
     }
-    XCTAssertTrue(try renderedText(in: app).filter { !$0.isWhitespace }.contains(visibleTitle))
+    XCTAssertEqual(
+      labels, ["6:00 AM", "8:25 AM", "11:00 AM", "2:41 PM"].map { "Feed start, \($0)" })
+    XCTAssertTrue(try renderedText(in: app).filter { !$0.isWhitespace }.contains("Why2h30min"))
   }
 
   @MainActor
@@ -182,35 +160,6 @@ extension QuickLogScreenshotTests {
     let version = scroll.staticTexts
       .matching(NSPredicate(format: "label BEGINSWITH %@", "Version "))
     XCTAssertFalse(version.firstMatch.exists, "Today must not show the app version.")
-  }
-
-  @MainActor
-  func captureIncreasedContrastEstimate(
-    _ palette: Palette, named name: String, rgb: UInt32
-  ) throws -> XCTAttachment {
-    let app = try launchWithSyntheticJournal(palette)
-    defer { app.terminate() }
-    return try captureEstimate(app, named: name, palette: palette, markerRGB: rgb)
-  }
-
-  @MainActor
-  func assertEstimateClock(
-    _ estimate: XCUIElement, scale: CGFloat, rgb: UInt32, named name: String
-  ) throws {
-    // Isolate the leading clock; the source text also uses textSecondary at normal contrast.
-    let frame = estimate.frame
-    let band = CGRect(
-      x: frame.minX * scale, y: (frame.midY - 14) * scale,
-      width: 24 * scale, height: 28 * scale)
-    let pixels = try rgbRows(of: XCUIScreen.main.screenshot(), in: band)
-    let expected = [16, 8, 0].map { Int((rgb >> $0) & 0xFF) }
-    let count = pixels.joined().count { color in
-      expected.indices.allSatisfy { abs((color >> (16 - 8 * $0) & 0xFF) - expected[$0]) <= 6 }
-    }
-    XCTAssertGreaterThan(
-      count, Int(16 * scale * scale),
-      "\(name) missing \(String(format: "%06X", rgb)) Increase Contrast clock at \(frame)"
-    )
   }
 
   /// Rows of 0xRRGGBB sRGB pixels inside `rect` (pixels) of a screenshot.

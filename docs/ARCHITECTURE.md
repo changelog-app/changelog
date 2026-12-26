@@ -252,28 +252,20 @@ the other, check its feed time, day line and estimate. A timer running there mus
 change. Totals stay hidden until the app catches up. Disconnect the recipient and reload:
 its own snapshot stays. A pump must not trigger a widget push or appear as a feed.
 
-PR CI shard `ci-ios-screens` first runs `WidgetScreenshotTests/testLockWidgetFaces`:
-in-app Lock Screen faces on synthetic wallpapers, one VoiceOver label each, every mismatch
-in one failure. It exports `widget-face-lock-{gallery,placed,rows}-{light,dark}.png`
-and `widget-face-lock-placed-ax5.png`. The rows sheet compares 147 pt Next feed faces
+PRs that touch widgets run the Widgets area (`scripts/screenshot-sets/widgets.json`), in-app boards only.
+`WidgetScreenshotTests/testLockWidgetFaces`: Lock Screen faces on synthetic wallpapers, one VoiceOver label each,
+every mismatch in one failure. The rows sheet compares 147 pt Next feed faces
 at default and `.xxLarge` across states.
-Own QATour journal, no SpringBoard; retried like area tests (fresh-simulator first launch, #214).
 SwiftUI still exposes leaf texts and images to XCUITest under a face's ignored children:
-hide each leaf, not just the container. It then runs `WidgetScreenshotTests/testSyntheticWidgets`
-once and without retry, after the area tests or widget warm-up.
-Widgets are never placed before it. The shard signs
-the app and widget ad hoc and checks both App Group entitlements before any
-test. Capture all three Home sizes through SpringBoard with
-fresh synthetic data, idle and nursing, in system light and dark. The
-`quick-log-screenshots-screens` artifact must contain all 12
-`widget-home-{small,medium,large}-{idle,running}-{light,dark}.png` captures.
-The same test captures the 12 faces at a fixed 2:41 PM, plus dense medium
-light and large dark. These `widget-face-*` images supplement SpringBoard evidence.
+hide each leaf, not just the container.
+`testWidgetBoards` captures the Home faces at a fixed 2:41 PM, idle and nursing, plus dense medium light and large
+dark. No test installs Care times (ADR 0025): `CareWidgetFileTests` covers the files an installed widget reads,
+the Practice switch included. Check install, refresh and tap on a phone.
 Under privacy redaction, check `widget-face-lock-{idle,running,practice}-{light,dark}.png`
 for readable times on synthetic wallpapers. Check feeds above the axis, diapers below,
 and Practice instead of marks. On device, check vibrant contrast on both wallpapers
 and one VoiceOver stop. At xxLarge, ticks can drop; both glyphs stay below the chart.
-The same artifact includes `widget-care-times-{short,long}-{light,dark}.png`.
+The area includes `widget-care-times-{short,long}-{light,dark}.png`.
 Each synthetic board shows three sections with times-row crops. Fit probes read
 each half with Vision at 124–220 pt, including 147 pt. No ellipsis; `12h` keeps full speech.
 `just now` and `Not logged` wrap in Small's half at xxLarge.
@@ -289,8 +281,8 @@ the current Today settings and keeps running timers reachable, except while iOS 
 The snapshot format is unchanged.
 Quick log adds 20 fixed-clock captures:
 `widget-quick-log-{small,medium}-{idle,running,both,two,four}-{light,dark}.png`.
-SpringBoard evidence pairs both native editors in `widget-quick-log-edit-{light,dark}.png`
-and both configured widget sizes in `widget-quick-log-board-{light,dark}.png`.
+`testQuickLogEditor` (WidgetEditor area: configuration changes only) installs both sizes and orders their buttons in
+iOS's editor, once and last: `widget-quick-log-edit-{light,dark}.png`, `widget-quick-log-board-{light,dark}.png`.
 On device, check VoiceOver and that an installed widget survives upgrade.
 On device, start both timers. Stop each separately. Check both widgets refresh.
 Try Bottle from a cold launch and from Timeline. Cancel and check no entry appeared.
@@ -298,9 +290,7 @@ Verify locked StandBy logging after first unlock and redaction of elapsed time.
 In practice, verify buttons open Changelog without adding real entries.
 Check Tinted and Clear on device: the simulator test switches light and dark only.
 Leave Changelog on Timeline, go Home, then tap the installed widget.
-Verify the warm app opens Today. See
-`ci-ios-screens-failure` and the job log if placement fails. Preview renders do
-not count. Lock Screen capture is #358 (coordinator 2026-12-17): the iOS 26
+Verify the warm app opens Today. Lock Screen capture is #358 (coordinator 2026-12-17): the iOS 26
 posterboard editor failed at a different SpringBoard step in each of 3 CI runs;
 the Lock Screen widget stays a manual check until then.
 
@@ -595,8 +585,7 @@ freshness (retro 2026-12-17; #343 step 5 named `ci.yml` after #333 moved the
 extract to `ci-ios.sh`): selector compares main at plan time with main now;
 plan paths changed or removed → one advisory line in the Copilot task (paths
 only, verifier-checked shape, not evidence; read errors → no line). Same way,
-`design_shots` names that main's extraction fixtures (`tests/test_ci_ios.py`)
-don't know → one advisory line plus the check the builder runs on Linux,
+`design_shots` names no set file on main lists → one advisory line plus the check the builder runs on Linux,
 `python3 -m scripts.factory.shots NAME…` (#585: first green iPhone round
 without its four boards). Logged, never blocks: fixtures can be incomplete.
 Queue: FIFO; `factory:unblocker` jumps the line, no extra slot.
@@ -860,29 +849,21 @@ Recovery bar 25 h (ADR 0013).
 ### Builds
 
 `CI` runs `ci-core` and `ci-ios` on PRs, merge groups and `main` pushes;
-completion wakes controller. Required `ci-ios` (ubuntu) passes only when macOS
-shards did (coordinator 2026-12-16: PR wall time ≤ 30 min, full coverage; one
-job took 32–38 min, #313 hit 50). PRs split touched areas across both shards in light and dark.
-`ci-ios-test` builds and runs unit tests; merge groups compile only.
-`ci-ios-screens` adds Lock Screen faces and widgets for widget paths; never runs for merge groups. With the faces: the QA
-tour's two `widget-redacted-*` steps, light, red on failure (2026-12-25: nothing on a PR checked what hidden widgets
-speak, #631 nearly shipped a leak); dark ones stay in the tour.
-Full suite: test runs every light area including AX5. Both shards split dark areas by PR share.
-Screens also runs faces and dark AX5. Widgets go last; their appearance switch left later launches light.
-PR share (`ci_paths.shares`, `SCREENS_AREAS`): Timeline, Settings, DayLine, Practice, Backup on screens (~28 min),
-the rest on test with unlisted tests (~37 min); one shard held all of them in 54 min (#491 run 50627281217), and 19
-of the last 21 iOS PRs touched every area. With LogSheets on screens: test 48 min, screens 60 (run 50656588382). PR runs every area plus widgets → all four
-Settings tests move to test (2026-12-25: ten linked pairs would end 67 min sooner in all; no Mac time saved); smaller
-rounds and the full suite keep the split. Balance: with both night tests in
-screens, run 49835436960 took test 15.5 min, screens 27.9; widgets add ~1.5. iOS 27.2 is slower:
-test 48.8 min, screens 40.8 (run 50153075478); timeouts leave room for one retry of the longest capture
-(PR and full suite: `ci-ios-test` 120 min, `ci-ios-screens` 160: #606's all-area round passed its 21 area tests at
-79 and 87 min on slow runners and lost widgets to the old 95 cap twice, 2026-12-23).
-Both run `scripts/ci-ios.sh`. Each pays the ~7–11 min first-boot data
-migration floor (runs 49780087643, 49794305943), so splitting the ~20 min of
-UI capture is the lever; fewer relaunches would save < 2 min (7 launches =
-32 s of 492 s). UI tests 6–10 min after the build can freeze 90–400 s after a save (4 of 4 snapshot timeouts,
-e.g. run 50679067605; none later); retries absorb them, and the failure artifact keeps the app log to name the cause. Factory failure handling (nudges, diagnosis, timeouts,
+completion wakes controller. Required `ci-ios` (ubuntu) passes only when each macOS job with selected areas did.
+UI test budget: [ADR 0025](decisions/0025-ui-test-budget.md). `scripts/screenshot-sets/*.json` is the registry: `area`,
+`minutes`, `tests`, `paths`, `light` and `dark` picture names. Every UI test has one entry (pinned by test).
+`ci_paths.areas`: a PR selects the areas that claim its paths, the areas of tests it edits in shared files, and those
+whose pictures its closing issues' plans name. Unclaimed: no picture for tests, Core, project files and app files that
+import no UI framework; Today for the rest. No file list from GitHub → every area.
+`ci_paths.shares`: setup 14 min + `minutes` ≤ 30 → all on `ci-ios-test`, else the longest areas go in turn to the job
+with less. `ci-ios-test` adds unit tests and `EveryRound`; merge groups compile only. Update `minutes` when a test grows.
+Both run `scripts/ci-ios.sh`: build, boot, unit tests, light pass, dark pass, widget editor. Same signing in both, for
+the App Group. `MainOnly` runs in the full suite, and on a PR that edits its tests.
+With the widget boards run the QA tour's two `widget-redacted-*` steps, light, red on failure (2026-12-25: nothing else
+checks what hidden widgets speak, #631 nearly shipped a leak); dark ones stay in the tour.
+Setup is mostly the first-boot data migration, ~7–11 min (runs 49780087643, 49794305943). UI tests 6–10 min after the
+build can freeze 90–400 s after a save (run 50679067605); the retry absorbs it, and the failure artifact keeps the app
+log to name the cause. Factory failure handling (nudges, diagnosis, timeouts,
 starvation, re-queue) reads the shards; the gate only mirrors them.
 Invariant: a shard the gate needs has no `continue-on-error` or `strategy`.
 Red PR shard uploads XCTest failure screenshots, UI hierarchy text and the app's log as `ci-ios-failure` /
@@ -912,26 +893,10 @@ review was asked, or for Copilot's finished reply without a push (`ci_flow.criti
 Then merge first (coordinator 2026-12-21, Mac queue; 24 h to 17Z: merge-group shard wait p90 16 min, PR shards held
 4.4 of 5 Macs meanwhile): while a merge group's iOS shard is queued, PR shards wait ≤15 min more (`MERGE_FIRST_CAP`).
 `supabase/`-only PRs skip ci-ios (not in TRIGGERS); `Packages/` runs it.
-Owner test-time plan A (coordinator 2026-12-19, owner-authorized rigor change; UI tests 73 of ~94 Mac-min per round,
-run 50553359416; 24 h: PR screens 1,497 Mac-min, half not green): PR rounds always run unit and app tests; light +
-dark capture only for areas whose `paths` changed (`scripts/screenshot-sets/*.json` `area`, `paths`, `tests`;
-`ci_paths.areas`). Changed iOS path no area claims (shared app code, `ci.yml`, `ci-ios.sh`, the registry) → every
-area; `NO_AREA` (unit and Core tests, QATour, widget code) → none. Widget capture only for
-`ci_paths.WIDGETS` (widget target sources, Core widget snapshot and day-line models, widget test code, build and
-capture plumbing). New widget tests, QA boards and `*Intents.swift` in both lists by name pattern (`WIDGET_CODE`,
-2026-12-25: hand-listed files made #598, #631 and #714 clash), no list edit. Owner 2026-12-23 (7 of 21 widget rounds 12-20..23 were list or other-job edits): a `project.yml`
-patch that only adds or drops non-WIDGETS `.swift` list entries, or a `ci.yml` patch inside jobs other than `paths`,
-`ci-ios-test`, `ci-ios-screens`, `ci-ios` (read at the head SHA), is not a widget path; no patch, a read error or any
-other line keeps widgets on. `App/QAHooks.swift` stays: its `makeStore` feeds the live widget publisher.
-Dark AX5 and untouched areas run in the main full suite.
-Increase Contrast: PR widget warm-up only (owner,
-[#79 comment 7904776029](https://github.com/changelog-app/changelog/issues/79#issuecomment-7904776029): ~7 Mac-min a
-full run, no catch in 3 runs). Widgets need a warm simulator (first on a fresh one: 3/3 red on #491, stale
-medium timeline or missed banner; after ~30 min of other UI tests ~1/96): on PRs they follow screens' area share, or
-dark AX5, screens' dark areas and contrast when that share is empty. Owner 2026-12-20 (rigor change; 100 merge groups since 12-16: 7 red,
+Owner 2026-12-20 (rigor change; 100 merge groups since 12-16: 7 red,
 2 real `ci-ios-test` failures, 0 in 48 h): merge groups compile only (`ci-ios-test` = unsigned `build-for-testing` of
 app, widgets and every test target for a generic simulator, no boot, no tests; #470's tested-head skip skips it too).
-Main pushes run `ci-core` + `testflight` only. Full suite (every area, AX5, widgets) = ci.yml dispatch
+Main pushes run `ci-core` + `testflight` only. Full suite (every area, two Macs) = ci.yml dispatch
 `suite: full` (title "CI full suite") from the controller's autonomy wake (`autonomy.dispatch_full`, sweep or main CI
 wake; Actions cron is unreliable): ≥2 h after the last full run (≥12 h while `.github/factory/drain.json` exists: owner
 B, [#79 comment 7925401172](https://github.com/changelog-app/changelog/issues/79#issuecomment-7925401172), was 6 h), only when main changed TRIGGERS since it, never while
@@ -939,10 +904,9 @@ one runs; per-shard concurrency keeps one. A due run waits while a PR or merge-g
 6 h past its gap (`FULL_YIELD`; so ≤18 h in drain; it held 0.6–0.7 of 5 Macs while PR shards queued). Red full run → fix idea naming
 the commits since the last green run;
 `testflight` never waits for it.
-Light and dark captures run by area (`AreaScreenshotTests.swift`). Seeded areas share a synthetic journal.
-Set simulator appearance before dark launches and restore light on exit, including failure.
-`ci-ios.sh extract` gathers each pass from its own result bundle: `QuickLog`, `QuickLogDark`,
-`QuickLogDarkAX`, `QuickLogContrast`.
+Seeded areas share a synthetic journal. Set simulator appearance before dark launches and restore light on exit,
+including failure. `ci-ios.sh extract` copies every picture the selected sets name from the passes' result bundles; a
+missing or repeated one stops the job by name.
 Every shard test call runs through `scripts/xcfail.py`. Fast fail (coordinator 2026-12-19, owner test-time plan step 1)
 only until a PR's first red iOS round: stops (SIGINT; partial xcresult kept) at a test's last failed attempt (2 with PR
 retry, else 1) or once the sibling shard failed (`actions: read`), annotates `Fast fail: <test>`. Earlier red round = a
@@ -962,20 +926,13 @@ SpringBoard icons (#585: "Could not place small" named no cause; the widget's la
 `ci-ios-test` runs CoreAppTests alone first, same build,
 boot and retry: a red unit pass, Swift Testing included, ends a fast-fail shard in minutes (throughput review 2026-12-21 item 3;
 run 50705471833 printed one at 01:31, UI tests ran to 02:03). Drop the split if green overhead beats the catches.
-Touched first (coordinator 2026-12-23: red UI rounds failed ~38 min in): `paths` outputs `first`, the
-`QuickLogUITests/<Class>/<test>` ids whose bodies the PR patch touches (every test of an added file; widget tests
-excluded, warm-simulator rule; ≤15; doubt → none). Each shard runs the ones its light pass owns in one call
-(`QuickLogFirst.xcresult`, same retry and stop rule) right after the unit tests (test) or the faces (screens), then
-the rest; extract merges that pass's pages into the QuickLog pass and still demands every page. All touched → one
-call as before. Dark tests keep their place.
 Owner drain 2026-12-19: a merge group also skips ci-ios when its PR head (second parent) passed its iOS round
 (`ci-ios-test` + gate) and nothing in `TRIGGERS` changed from that head to the group commit (`ci_paths.tested_head`;
 that head's test shard compiled the same tree). Main-push `proof` accepts the same. 12-18/19: ~12 Mac-min per group,
 about half qualified.
 Owner 2026-12-18 (10 of 14 merge-main conflict
 pushes hit `tests/test_ci_ios.py` or `ci-ios.sh`, 2 `qa-tour-steps.json`; each a Mac round): a PR capture set is one
-file `scripts/screenshot-sets/<set>.json` (`area`, mode → exact names; extract merges, rejects unknown modes, bad names,
-names in two sets and a new area without light and dark names; fixtures read the same files); QA tour expected steps live in `QATour/steps/<first word of the
+file `scripts/screenshot-sets/<set>.json` (above); QA tour expected steps live in `QATour/steps/<first word of the
 step id>.json`. Adding a set or steps edits no shared list.
 TestFlight proof
 (coordinator 2026-12-15): job `proof` finds a merge-group CI run on the same SHA whose `ci-ios` passed (or skipped,

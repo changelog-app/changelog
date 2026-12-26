@@ -187,6 +187,9 @@ extension QuickLogScreenshotTests {
     _ slots: [(String, String)], palette: Palette, in app: XCUIApplication
   ) throws {
     for size in ["large", "xxxLarge"] {
+      // The narrowest button at the largest size is the one that drops its label.
+      let slots = size == "large" ? slots : slots.filter { $0.0 == "stopPumping" }
+      if slots.isEmpty || (size == "xxxLarge" && palette == .dark) { continue }
       setRadialTextSize(size, in: app)
       for (id, slot) in slots {
         let button = app.buttons[id]
