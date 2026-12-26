@@ -23,11 +23,12 @@ struct FeedTimerFormat {
 
   func text(spoken: Bool = false) -> Text {
     let style = Self.style(spoken: spoken)
+    // On the Lock Screen and Island iOS drops the weight inside `Font.system(style, weight:)`. It keeps the text's own.
     if let frozen {
-      return Text(frozen, format: style)
+      return Text(frozen, format: style).bold()
     }
     // SpringBoard decodes system format styles, not extension-defined formatters.
-    return Text(.durationOffset(to: start), format: style)
+    return Text(.durationOffset(to: start), format: style).bold()
   }
 }
 
@@ -147,10 +148,11 @@ private struct FeedTimerCard: View {
         } else {
           Text(kind.label).foregroundStyle(palette.textPrimary)
           Spacer(minLength: 0)
-          time
+          // A ticking text takes the rest of the row there, so align inside it.
+          time.multilineTextAlignment(.trailing)
         }
       } else {
-        time
+        time.multilineTextAlignment(.center)
       }
     }
     .frame(maxWidth: .infinity, alignment: face.kind == nil ? .center : .leading)
