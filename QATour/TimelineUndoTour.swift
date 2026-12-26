@@ -8,6 +8,9 @@ extension QATour {
       step("timeline-undo-clear", flow: "timeline") {
         if mode == "ax5" { try requireProbe("ax5=true") }
         try deleteForUndoCapture()
+        let removal = app.staticTexts.matching(identifier: "savedBanner")
+          .matching(NSPredicate(format: "label == %@", "Entry removed from Timeline"))
+        try check(removal.count == 1, "Expected exactly one removal banner")
         try press(undo)
         let banner = element("entryUndoFailure")
         let reason = app.staticTexts["Unlock your iPhone once, then try again."]
