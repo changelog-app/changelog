@@ -1,0 +1,170 @@
+name: Mac builder pilot
+run-name: ${{ inputs.issue && format('Mac builder pilot, idea {0}', inputs.issue) || 'Mac builder pilot, key check' }}
+# Owner 2026-12-26 (ADR 0026): one Copilot agent on a free Mac takes a planned idea to a change that works. By hand only.
+on:
+  workflow_dispatch:
+    inputs:
+      issue:
+        description: Issue number. Empty checks the key and starts no Mac.
+      base:
+        description: Commit to start from, full SHA on main
+      until:
+        description: Use only decisions before this time, like 2026-12-26T18:49:54Z (replays)
+      resume:
+        description: Run ID of a lost Mac to continue from
+
+permissions: {}
+concurrency: {group: mac-builder, cancel-in-progress: false}
+
+jobs:
+  key-check:
+    # Before any Mac: the key can use Copilot and nothing else.
+    if: github.ref == 'refs/heads/main' && github.actor_id == '49215128' && github.triggering_actor == 'kivarsha'
+    runs-on: ubuntu-24.04
+    environment: factory
+    timeout-minutes: 10
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.workflow_sha }}
+          persist-credentials: false
+      - name: Check what the key can do
+        env:
+          COPILOT_GITHUB_TOKEN: ${{ secrets.COPILOT_GITHUB_TOKEN }}
+          GH_REPO: ${{ github.repository }}
+        run: python3 -I scripts/copilot_key_check.py
+      - name: Ask the model once with github.com blocked
+        env:
+          COPILOT_GITHUB_TOKEN: ${{ secrets.COPILOT_GITHUB_TOKEN }}
+        run: python3 -I scripts/mac_builder.py smoke
+
+  build:
+    # The key and an agent with a shell on one Mac. The CLI strips the key from the agent's commands; no write token, no
+    # other secret. Run steps can't upload, so the work goes out after each 20-minute slice.
+    needs: key-check
+    if: inputs.issue != '' && github.ref == 'refs/heads/main' && github.actor_id == '49215128' && github.triggering_actor == 'kivarsha'
+    runs-on: xcode-27
+    env:
+      DEVELOPER_DIR: /Applications/Xcode_27.2.app/Contents/Developer
+    environment: factory
+    timeout-minutes: 180
+    permissions:
+      actions: read
+      contents: read
+    outputs:
+      done: ${{ steps.finish.outputs.done }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.workflow_sha }}
+          persist-credentials: false
+      - name: Require Xcode 27.2
+        run: bash scripts/require-xcode.sh 27.2
+      - name: Install pinned XcodeGen
+        run: bash scripts/install-xcodegen.sh
+      - name: Read the plan and the owner's decisions
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          ISSUE: ${{ inputs.issue }}
+          BASE: ${{ inputs.base }}
+          UNTIL: ${{ inputs.until }}
+          RESUME: ${{ inputs.resume }}
+        run: python3 -I scripts/mac_builder.py brief
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        if: inputs.resume != ''
+        with:
+          pattern: mac-builder-*
+          path: ${{ runner.temp }}/pilot/resume
+          run-id: ${{ inputs.resume }}
+          github-token: ${{ github.token }}
+      - name: Check out the base commit, build it, block github.com
+        env:
+          GH_REPO: ${{ github.repository }}
+          ISSUE: ${{ inputs.issue }}
+          BASE: ${{ inputs.base }}
+        run: python3 -I scripts/mac_builder.py prepare
+      - name: Agent, slice 1
+        env:
+          COPILOT_GITHUB_TOKEN: ${{ secrets.COPILOT_GITHUB_TOKEN }}
+        run: python3 -I "$RUNNER_TEMP/pilot/tools/mac_builder.py" slice
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with: {name: mac-builder-1, path: "${{ runner.temp }}/pilot/save", retention-days: 14}
+      - name: Agent, slice 2
+        env:
+          COPILOT_GITHUB_TOKEN: ${{ secrets.COPILOT_GITHUB_TOKEN }}
+        run: python3 -I "$RUNNER_TEMP/pilot/tools/mac_builder.py" slice
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with: {name: mac-builder-2, path: "${{ runner.temp }}/pilot/save", retention-days: 14}
+      - name: Agent, slice 3
+        env:
+          COPILOT_GITHUB_TOKEN: ${{ secrets.COPILOT_GITHUB_TOKEN }}
+        run: python3 -I "$RUNNER_TEMP/pilot/tools/mac_builder.py" slice
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with: {name: mac-builder-3, path: "${{ runner.temp }}/pilot/save", retention-days: 14}
+      - name: Agent, slice 4
+        env:
+          COPILOT_GITHUB_TOKEN: ${{ secrets.COPILOT_GITHUB_TOKEN }}
+        run: python3 -I "$RUNNER_TEMP/pilot/tools/mac_builder.py" slice
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with: {name: mac-builder-4, path: "${{ runner.temp }}/pilot/save", retention-days: 14}
+      - name: Agent, slice 5
+        env:
+          COPILOT_GITHUB_TOKEN: ${{ secrets.COPILOT_GITHUB_TOKEN }}
+        run: python3 -I "$RUNNER_TEMP/pilot/tools/mac_builder.py" slice
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with: {name: mac-builder-5, path: "${{ runner.temp }}/pilot/save", retention-days: 14}
+      - name: Agent, slice 6
+        env:
+          COPILOT_GITHUB_TOKEN: ${{ secrets.COPILOT_GITHUB_TOKEN }}
+        run: python3 -I "$RUNNER_TEMP/pilot/tools/mac_builder.py" slice
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with: {name: mac-builder-6, path: "${{ runner.temp }}/pilot/save", retention-days: 14}
+      - name: Agent, slice 7
+        env:
+          COPILOT_GITHUB_TOKEN: ${{ secrets.COPILOT_GITHUB_TOKEN }}
+        run: python3 -I "$RUNNER_TEMP/pilot/tools/mac_builder.py" slice
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with: {name: mac-builder-7, path: "${{ runner.temp }}/pilot/save", retention-days: 14}
+      - name: Agent, slice 8
+        env:
+          COPILOT_GITHUB_TOKEN: ${{ secrets.COPILOT_GITHUB_TOKEN }}
+        run: python3 -I "$RUNNER_TEMP/pilot/tools/mac_builder.py" slice
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with: {name: mac-builder-8, path: "${{ runner.temp }}/pilot/save", retention-days: 14}
+      - name: Report
+        id: finish
+        run: python3 -I "$RUNNER_TEMP/pilot/tools/mac_builder.py" finish
+
+  push:
+    needs: build
+    if: needs.build.outputs.done == 'true' && github.ref == 'refs/heads/main' && github.actor_id == '49215128' && github.triggering_actor == 'kivarsha'
+    runs-on: ubuntu-24.04
+    environment: factory
+    timeout-minutes: 15
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.workflow_sha }}
+          persist-credentials: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: mac-builder-8
+          path: ${{ runner.temp }}/result
+      - name: Install pinned tools
+        run: |
+          bash scripts/install-ci-tools.sh "$RUNNER_TEMP/ci-tools"
+          echo "$RUNNER_TEMP/ci-tools" >> "$GITHUB_PATH"
+      - name: Scan the change, then push a branch
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          FACTORY_PRIVACY_DENYLIST: ${{ secrets.FACTORY_PRIVACY_DENYLIST }}
+          ISSUE: ${{ inputs.issue }}
+          BASE: ${{ inputs.base }}
+          RESULT: ${{ runner.temp }}/result
+        run: python3 -I scripts/mac_builder.py push
