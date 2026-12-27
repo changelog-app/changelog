@@ -2,6 +2,7 @@
 
 Status: Superseded by [ADR 0023](0023-delivery-check.md) ([owner 2026-12-27, from chat](https://github.com/changelog-app/changelog/pull/786#issuecomment-8133288048)).
 Why: owner does no phone checks. What tests prove counts as working; a problem he notices becomes a follow-up idea.
+Ideas it listed (#285, #288, #652) closed before that; no card is open.
 
 ## Context
 Owner approved 2026-12-23 (zero-interventions plan, coordinator relay): some
