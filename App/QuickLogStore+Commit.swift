@@ -78,12 +78,6 @@ extension QuickLogStore {
     try await updateJournal { try await Self.confirmImport(preview, journal: $0, publisher: $1) }
   }
 
-  func validation(for id: UUID, replacement: Entry?) -> String? {
-    CorrectionValidator.validate(
-      entryID: id, replacement: replacement, events: events, now: Date()
-    ).map(Self.message)
-  }
-
   func radialRejection(for draft: CareEvent, now: Date) -> String? {
     guard
       let rejection = CorrectionValidator.shortcutError(for: draft, timeline: timeline, now: now)
@@ -123,6 +117,8 @@ extension QuickLogStore {
     case .invalidGrowth: "Enter at least one measurement. Each value must be greater than zero."
     case .invalidNote: "Enter a note of 1 to \(NoteText.maxLength) characters."
     case .entryChanged: "This entry changed. Reopen it to see the latest details."
+    case .nursingSplitStart: "Move Start earlier to keep at least 10 seconds on the first side."
+    case .nursingSplitEnd: "Move End later to keep at least 10 seconds on the last side."
     }
   }
 

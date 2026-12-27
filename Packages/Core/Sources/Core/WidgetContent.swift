@@ -57,7 +57,7 @@ public struct WidgetContent: Codable, Equatable, Sendable {
     let shown = WidgetSnapshot(
       summary: summary, generatedAt: now, preference: .off, calendar: calendar)
     let start = DayLineWindow(now: now).start
-    let today = summary.entries.compactMap { WidgetSnapshot.Mark($0.value) }
+    let today = summary.entries.compactMap { WidgetSnapshot.Mark($0) }
       .filter { calendar.isDate($0.date, inSameDayAs: now) }
     guard let totals = WidgetSnapshot.Totals(today),
       let since = Self.milliseconds(start),

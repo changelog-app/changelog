@@ -345,10 +345,14 @@ extension QuickLogStore {
   }
 
   func correct(
-    _ id: UUID, replacement: Entry?, expecting value: Entry? = nil, eventID: UUID = UUID()
+    _ id: UUID, replacement: Entry?, expecting value: Entry? = nil, eventID: UUID = UUID(),
+    replacingNursingSplit: Bool = false
   ) async -> Bool {
     guard phase == .ready, !failures.contains(where: { $0.id == eventID }),
-      value != nil || validation(for: id, replacement: replacement) == nil
+      value != nil
+        || validation(
+          for: id, replacement: replacement, replacingNursingSplit: replacingNursingSplit
+        ) == nil
     else {
       return false
     }
@@ -362,7 +366,8 @@ extension QuickLogStore {
       removalScopes[eventID] = removalScope
     }
     expectedEntries[eventID] = value
-    let observed = Timeline.observedIDs(for: id, in: events)
+    let observed = correctionObservations(
+      for: id, replacement: replacement, replacingNursingSplit: replacingNursingSplit)
     return await save(
       CareEvent(
         id: eventID, kind: .correction(entryID: id, replacement: replacement, observed: observed)))

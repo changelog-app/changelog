@@ -153,6 +153,7 @@ targets:
       - App/QuickLogIntent.swift
       - App/QuickLogStore.swift
       - App/QuickLogStore+Commit.swift
+      - App/QuickLogStore+CorrectionValidation.swift
       - App/QuickLogStore+Estimate.swift
       - App/QuickLogStore+Loading.swift
       - App/QuickLogStore+Newer.swift

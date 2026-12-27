@@ -267,11 +267,14 @@ struct LastFeedIntent: AppIntent {
       let priorDate = max(bottle?.date ?? .distantPast, end ?? .distantPast)
       if let start = summary.openNursing, start.date >= priorDate {
         let time = start.date.formatted(date: .omitted, time: .shortened)
-        return "\(summary.openSide.nursingTitle), started \(time), still running."
+        return "\(FeedText.nursingTitle(summary.openSide)), started \(time), still running."
       }
       if let end, end >= (bottle?.date ?? .distantPast) {
         let age = FeedText.ago(end, now: .now, spoken: true)
-        return "\(summary.lastNursingSide.nursingTitle), ended \(age)."
+        if let split = summary.lastNursingSplit {
+          return "\(FeedText.nursingSplitLines(split).spoken) Ended \(age)."
+        }
+        return "\(FeedText.nursingTitle(summary.lastNursingSide)), ended \(age)."
       }
       if let bottle, case .bottle(let volume, _) = bottle.kind {
         let unit = env.volumeUnit

@@ -29,7 +29,7 @@ struct FeedCard: View {
 
   @ViewBuilder private func running(_ open: CareEvent) -> some View {
     let side = summary.openSide
-    let title = pumping ? "Pumping" : side.nursingTitle
+    let title = pumping ? "Pumping" : FeedText.nursingTitle(side)
     let startTime = "Started \(open.date.formatted(date: .omitted, time: .shortened))"
     let started = RowSync(open.id, in: store)?.subtitle(after: startTime) ?? "\(startTime)."
     TimelineView(.periodic(from: open.date, by: 1)) { context in
@@ -88,18 +88,23 @@ struct FeedCard: View {
     let end = summary.lastNursingEnd
     let bottleDate = summary.lastBottle?.date ?? .distantPast
     if let nursing = summary.lastNursing, let end, end >= bottleDate {
+      let split = summary.lastNursingSplit
+      let splitLines = split.map(FeedText.nursingSplitLines)
       let spoken = FeedText.lastFeedLines(
         start: nursing.date, end: end, now: now, side: summary.lastNursingSide?.rawValue,
         spoken: true)
       let duration = FeedText.pastDuration(seconds: end.timeIntervalSince(nursing.date))
+      let spokenDetail =
+        splitLines.map { "\(spoken.ended). \($0.spoken)" }
+        ?? "\(spoken.ended), \(spoken.duration), \(spoken.side)."
       completedFeed(
         image: QuickLogGlyph.nursing(summary.lastNursingSide).image,
         date: end,
         detail: (
-          "\(summary.lastNursingSide.nursingTitle) · \(duration)",
-          "\(spoken.ended), \(spoken.duration), \(spoken.side)"
+          splitLines?.title ?? "\(FeedText.nursingTitle(summary.lastNursingSide)) · \(duration)",
+          spokenDetail
         ),
-        timeLabel: "Ended at", sync: RowSync(nursing.id, in: store, ended: true)
+        timeLabel: "Ended at", sync: RowSync(nursing.id, in: store, ended: true), split: split
       )
     } else if let bottle = summary.lastBottle, case .bottle(let amount, let milk) = bottle.kind {
       let entry = Entry.bottle(date: bottle.date, amount: amount, milk: milk)
@@ -108,7 +113,7 @@ struct FeedCard: View {
         detail: (
           entry.logTitle(in: unit),
           "Logged \(FeedText.ago(bottle.date, now: now, spoken: true)), "
-            + entry.logTitle(in: unit, spoken: true)
+            + entry.logTitle(in: unit, spoken: true) + "."
         ),
         timeLabel: "Logged at", sync: RowSync(bottle.id, in: store)
       )
@@ -125,7 +130,7 @@ struct FeedCard: View {
 
   private func completedFeed(
     image: Image, date: Date, detail: (visible: String, spoken: String),
-    timeLabel: String, sync: RowSync?
+    timeLabel: String, sync: RowSync?, split: NursingSplit? = nil
   ) -> some View {
     let time = date.formatted(date: .omitted, time: .shortened)
     let caption = "\(timeLabel) \(time)"
@@ -137,12 +142,17 @@ struct FeedCard: View {
         .font(Pebble.TypeStyle.timerValue(size: lastValueSize))
         .foregroundStyle(palette.timer)
       Text(detail.visible).font(Pebble.TypeStyle.timerElapsedLabel)
+      if let split {
+        NursingSplitDetail(split: split, alignment: .center)
+          .font(Pebble.TypeStyle.rowSubtitle)
+          .foregroundStyle(palette.textSecondary)
+      }
       Text(status)
         .font(Pebble.TypeStyle.rowSubtitle)
         .foregroundStyle(palette.textSecondary)
     }
     .accessibilityElement(children: .ignore)
-    .accessibilityLabel("Last feed, \(detail.spoken). \(spokenStatus)")
+    .accessibilityLabel("Last feed, \(detail.spoken) \(spokenStatus)")
     .accessibilityIdentifier("lastFeed")
   }
 
@@ -190,8 +200,13 @@ struct RecordTray: View {
     let id: String
     let entryID: UUID
     let entry: Entry
-    let glyph: String
+    let glyph: Image
     let date: Date
+    var split: NursingSplit?
+    var bothSides: Bool {
+      if case .nursing(_, _, .both) = entry { return true }
+      return false
+    }
   }
 
   private var rows: [Record] {
@@ -208,10 +223,12 @@ struct RecordTray: View {
 
   private var nursingRecord: Record? {
     guard let feed = summary.lastNursing, let end = summary.lastNursingEnd else { return nil }
-    let entry = Entry.nursing(start: feed.date, end: end, side: summary.lastNursingSide)
+    let side = summary.lastNursingSide
+    let entry = Entry.nursing(start: feed.date, end: end, side: side)
     return Record(
       id: "lastNursing", entryID: feed.id, entry: entry,
-      glyph: summary.lastNursingSide == .right ? "glyph-nurseR" : "glyph-nurse", date: end)
+      glyph: Image(side == .right ? "glyph-nurseR" : "glyph-nurse"),
+      date: end, split: summary.lastNursingSplit)
   }
 
   private var bottleRecord: Record? {
@@ -219,20 +236,21 @@ struct RecordTray: View {
     else { return nil }
     let entry = Entry.bottle(date: bottle.date, amount: amount, milk: milk)
     return Record(
-      id: "lastBottle", entryID: bottle.id, entry: entry, glyph: "glyph-bottle", date: bottle.date)
+      id: "lastBottle", entryID: bottle.id, entry: entry, glyph: Image("glyph-bottle"),
+      date: bottle.date)
   }
 
   private var pumpRecord: Record? {
     guard let pump = summary.lastPump, case .pump(let end, _, _) = pump.value else { return nil }
     return Record(
-      id: "lastPump", entryID: pump.id, entry: pump.value, glyph: "glyph-pump", date: end)
+      id: "lastPump", entryID: pump.id, entry: pump.value, glyph: Image("glyph-pump"), date: end)
   }
 
   private var diaperRecord: Record? {
     guard let diaper = summary.lastDiaper, case .diaper(let kind) = diaper.kind else { return nil }
     return Record(
       id: "lastDiaper", entryID: diaper.id, entry: .diaper(date: diaper.date, kind: kind),
-      glyph: "glyph-diaper", date: diaper.date)
+      glyph: Image("glyph-diaper"), date: diaper.date)
   }
 
   private func row(_ record: Record) -> some View {
@@ -240,14 +258,34 @@ struct RecordTray: View {
     let spokenAge = FeedText.ago(record.date, now: now, spoken: true)
     let sync = RowSync(record.entryID, in: store)
     let spokenSubtitle = sync?.subtitle(after: spokenAge, separator: ", ") ?? spokenAge
+    let splitText = record.split.map(FeedText.nursingSplitLines)
+    let title = splitText?.title ?? record.entry.logTitle(in: unit)
+    let spoken =
+      splitText.map { "\($0.spoken) \(spokenSubtitle)" }
+      ?? "\(record.entry.logTitle(in: unit, spoken: true)), \(spokenSubtitle)"
     let time = Text(age).font(Pebble.TypeStyle.rowSubtitle).foregroundStyle(palette.textSecondary)
-    return HStack(spacing: 12) {
+    let stackedSplit = typeSize.isAccessibilitySize && record.split != nil
+    let layout =
+      stackedSplit
+      ? AnyLayout(VStackLayout(alignment: .leading, spacing: 12))
+      : AnyLayout(HStackLayout(spacing: 12))
+    return layout {
       if !typeSize.isAccessibilitySize {
         time.frame(width: timeWidth, alignment: .leading)
       }
-      TodayGlyph(image: Image(record.glyph))
+      if record.bothSides {
+        NursingBothSidesDot()
+          .frame(width: stackedSplit ? nil : Pebble.Size.chipGlyphToday)
+      } else {
+        TodayGlyph(image: record.glyph)
+      }
       VStack(alignment: .leading, spacing: 4) {
-        Text(record.entry.logTitle(in: unit)).font(Pebble.TypeStyle.rowTitle)
+        Text(title).font(Pebble.TypeStyle.rowTitle)
+        if let split = record.split {
+          NursingSplitDetail(split: split)
+            .font(Pebble.TypeStyle.rowSubtitle)
+            .foregroundStyle(palette.textSecondary)
+        }
         if typeSize.isAccessibilitySize { time }
         if let sync {
           Text(sync.subtitle())
@@ -261,6 +299,6 @@ struct RecordTray: View {
     .frame(maxWidth: .infinity, minHeight: Pebble.Size.rowMinHeightToday, alignment: .leading)
     .contentShape(Rectangle())
     .accessibilityElement(children: .combine)
-    .accessibilityLabel("\(record.entry.logTitle(in: unit, spoken: true)), \(spokenSubtitle)")
+    .accessibilityLabel(spoken)
   }
 }

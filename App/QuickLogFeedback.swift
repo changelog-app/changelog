@@ -6,6 +6,7 @@ struct QuickLogBanner: View {
   let phase: QuickLogStore.Phase
   var undoStop: (() -> Void)?
   var discard: (() -> Void)?
+  var failedEntry: TimelineEntry?
   let retry: () -> Void
   @Environment(\.pebblePalette) private var palette
   @Environment(\.dynamicTypeSize) private var typeSize
@@ -43,7 +44,9 @@ struct QuickLogBanner: View {
           }
         }
       case .failed(let event):
-        FailedSaveMessage(event: event, canAct: phase != .working, discard: discard, retry: retry)
+        FailedSaveMessage(
+          event: event, entry: failedEntry, canAct: phase != .working, discard: discard,
+          retry: retry)
       case .alreadySaved:
         Text("Already saved. You can remove this entry in Timeline.").font(
           Pebble.TypeStyle.bannerTitle)
@@ -106,6 +109,7 @@ struct QuickLogBanner: View {
 
 private struct FailedSaveMessage: View {
   let event: CareEvent
+  let entry: TimelineEntry?
   let canAct: Bool
   let discard: (() -> Void)?
   let retry: () -> Void
@@ -113,7 +117,7 @@ private struct FailedSaveMessage: View {
   @Environment(\.pebblePalette) private var palette
   @Environment(\.dynamicTypeSize) private var typeSize
 
-  private var detail: String { event.failureDetail(in: unit) }
+  private var detail: String { event.failureDetail(in: unit, entry: entry) }
   private var explanation: String { "\(detail). Your entry is kept on this screen." }
   private var title: some View { Text(event.failedTitle).font(Pebble.TypeStyle.bannerTitle) }
   private var message: some View {
@@ -270,7 +274,7 @@ extension CareEvent {
     }
   }
 
-  func failureDetail(in unit: VolumeUnit) -> String {
+  func failureDetail(in unit: VolumeUnit, entry: TimelineEntry? = nil) -> String {
     let operation =
       switch kind {
       case .bottle(let amount, let milk):
@@ -286,10 +290,9 @@ extension CareEvent {
       case .pump(let amount, let duration):
         Entry.pump(end: date, amount: amount, duration: duration).logTitle(in: unit, spoken: true)
       case .stopUndone: "Resume session"
-      case .correction(_, .note, _): "Edit note"
-      case .correction(_, let replacement, _):
-        replacement.map { "Edit: \($0.logTitle(in: unit, spoken: true))" } ?? "Remove entry"
+      case .correction: failedCorrectionTitle(in: unit, projected: entry) ?? "Edit entry"
       }
-    return "\(operation), \(date.formatted(date: .abbreviated, time: .shortened))"
+    let separator = operation.hasSuffix(".") ? " " : ", "
+    return "\(operation)\(separator)\(date.formatted(date: .abbreviated, time: .shortened))"
   }
 }

@@ -119,6 +119,28 @@ class MacBuilderTests(unittest.TestCase):
                 mac_builder.stuck("no way")
                 self.assertEqual(result("new"), "done=false")
 
+    def test_lint_fails_without_a_clean_swiftlint(self):
+        def tool(folder, name, code):
+            (folder / name).write_text(f"#!/bin/sh\nexit {code}\n")
+            (folder / name).chmod(0o755)
+
+        for swiftlint in (None, 2, 0):
+            with self.subTest(swiftlint=swiftlint), tempfile.TemporaryDirectory() as folder:
+                root = Path(folder)
+                tool(root, "xcrun", 0)
+                tool(root, "python3", 0)
+                if swiftlint is not None:
+                    tool(root, "swiftlint", swiftlint)
+                with mock.patch.multiple(mac_builder, ROOT=root, APP=root, SAVE=root, STATE=root / "state.json"), \
+                        mock.patch.object(mac_builder, "tree", return_value="now"), mock.patch.dict(os.environ, {"PATH": folder}), \
+                        contextlib.redirect_stdout(io.StringIO()):
+                    if swiftlint == 0:
+                        mac_builder.lint()
+                    else:
+                        with self.assertRaises((FileNotFoundError, subprocess.CalledProcessError)):
+                            mac_builder.lint()
+                    self.assertEqual("lint" in mac_builder.load().get("passed", {}), swiftlint == 0)
+
     def test_push_needs_allowed_files_and_two_clean_scans(self):
         def pushed(*names, privacy="false", gitleaks=0):
             with tempfile.TemporaryDirectory() as folder:

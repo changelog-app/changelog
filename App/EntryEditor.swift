@@ -18,7 +18,7 @@ struct EntryEditor: View {
   init(store: QuickLogStore, entry: TimelineEntry) {
     self.store = store
     self.entry = entry
-    _draft = State(initialValue: EntryDraft(entry.value))
+    _draft = State(initialValue: EntryDraft(entry))
     _amountTarget = State(initialValue: store.pumpAmountTarget(for: entry.id))
   }
 
@@ -49,9 +49,7 @@ struct EntryEditor: View {
                 Button(pumpAmountChange == nil ? "Save" : "Add amount") {
                   submit(draft.replacement)
                 }
-                .disabled(
-                  validation != nil || store.phase != .ready || draft.replacement == entry?.value
-                )
+                .disabled(!draft.canSave(ready: store.phase == .ready, validation: validation))
                 .accessibilityIdentifier("entrySave")
               }
             }
@@ -92,7 +90,11 @@ struct EntryEditor: View {
         ? "Write a note before saving." : "Keep your note to \(NoteText.maxLength) characters."
     }
     if draft.showsAmount, let hint = draft.amountValidation.hint { return hint }
-    if let entry { return store.validation(for: entry.id, replacement: draft.replacement) }
+    if let entry {
+      return store.validation(
+        for: entry.id, replacement: draft.replacement,
+        replacingNursingSplit: draft.replacesNursingSplit)
+    }
     return draft.date > Date() ? "Choose a time that isn't in the future." : nil
   }
 
@@ -129,6 +131,16 @@ struct EntryEditor: View {
       .listRowSeparator(.hidden)
       .listSectionSeparator(.hidden)
       .disabled(store.phase != .ready)
+      if draft.kind == .nursing, draft.hasEnd, let split = entry?.nursingSplit {
+        if draft.replacesNursingSplit {
+          Text("Saving will replace the split with one side.")
+            .font(.subheadline)
+            .listRowBackground(Color.clear)
+            .listRowSeparator(.hidden)
+        } else {
+          NursingStretchSection(split: split.adjusting(start: draft.date, end: draft.end) ?? split)
+        }
+      }
       if let validation, !draft.showsAmount || draft.amountValidation.hint == nil {
         Label(validation, systemImage: "exclamationmark.circle")
           .font(.subheadline)
@@ -240,15 +252,24 @@ extension EntryEditor {
   }
 
   @ViewBuilder private var nursingFields: some View {
-    Picker("Side", selection: $draft.side) {
-      Text("No side").tag(nil as Side?)
+    Picker("Side", selection: $draft.nursingSelection) {
+      if draft.keepsRecordedSide, let shown = entry?.shownNursingSide {
+        Text(shown == .both ? "Both sides" : "Keep recorded side (\(shown.rawValue))")
+          .tag(EntryDraft.NursingSideChoice.recorded)
+      }
+      Text("No side").tag(EntryDraft.NursingSideChoice.side(nil))
       ForEach(Side.allCases, id: \.self) { side in
-        Text(side.rawValue.capitalized).tag(Optional(side))
+        Text(
+          side == .both && entry?.nursingSplit != nil
+            ? "Both (no split)" : side.rawValue.capitalized
+        )
+        .tag(EntryDraft.NursingSideChoice.side(side))
       }
     }
     Toggle("Feed has ended", isOn: $draft.hasEnd)
     if draft.hasEnd { DatePicker("End", selection: minuteSelection($draft.end)) }
   }
+
 }
 
 extension EntryEditor {
@@ -280,7 +301,8 @@ extension EntryEditor {
         saved = await store.save(CareEvent(id: eventID, kind: pumpAmountChange))
       } else if let entry {
         saved = await store.correct(
-          entry.id, replacement: replacement, expecting: entry.value, eventID: eventID)
+          entry.id, replacement: replacement, expecting: entry.value, eventID: eventID,
+          replacingNursingSplit: draft.replacesNursingSplit)
       } else {
         switch replacement {
         case .growth(let date, let measurement):

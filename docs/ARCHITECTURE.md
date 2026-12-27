@@ -80,6 +80,10 @@ Manual [backup and restore](backup-format.md) uses the same event codec. Core
 validates the file and merges IDs in the journal actor. The app handles the
 share sheet, Files picker, preview and local unit preferences.
 
+A finished nursing timer counts once. Core folds its saved side switches into
+stretches and shows time per side without changing the journal or feed estimate.
+Home widgets get the shown side only, not the stretch times.
+
 Huckleberry CSV import uses the existing pump, growth, note and milk type entries
 ([owner answer on #244](https://github.com/changelog-app/changelog/issues/244#issuecomment-7750073629)).
 A finished nursing session has a start and a matching stop. Core counts the pair

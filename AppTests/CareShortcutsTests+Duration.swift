@@ -19,4 +19,25 @@ extension CareShortcutsTests {
           == "Pumping stopped. \(duration). Add the amount in Changelog.")
     }
   }
+
+  @Test func lastFeedReplyReadsBothSidesAndKeepsEndAge() async throws {
+    try await Self.withEnvironment { env, _ in
+      let end = Date().addingTimeInterval(-210)
+      let start = CareEvent(date: end.addingTimeInterval(-1080), kind: .nursingStart(side: .left))
+      let events = [
+        start,
+        CareEvent(
+          date: end.addingTimeInterval(-480), kind: .nursingSwitch(startID: start.id, side: .right)),
+        CareEvent(date: end, kind: .nursingStop(startID: start.id)),
+      ]
+      for event in events { try await env.journal.append(event) }
+
+      let answer = await LastFeedIntent().reply(env: env)
+      #expect(
+        answer.hasPrefix(
+          "Nursing, both sides, 18 minutes total. Left 10 minutes. Right 8 minutes. Ended "))
+      #expect(answer.hasSuffix(" minutes ago."))
+      #expect(try await env.journal.load() == events)
+    }
+  }
 }
