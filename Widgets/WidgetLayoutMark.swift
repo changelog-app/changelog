@@ -1,7 +1,8 @@
 import SwiftUI
 
+/// Nothing outside may touch a `region`. A `mark` is drawn in one: marks may touch each other, other text may not.
 enum WidgetLayoutMark: Sendable {
-  case obstacle, container, plot, text, region
+  case obstacle, container, plot, text, region, mark
 }
 
 struct WidgetLayoutMarkKey: PreferenceKey {
@@ -10,6 +11,7 @@ struct WidgetLayoutMarkKey: PreferenceKey {
     let bounds: Anchor<CGRect>
     var textOrigins: [Anchor<CGPoint>] = []
     var container: Namespace.ID?
+    var parent: Namespace.ID?
     var element: String?
   }
 
@@ -43,22 +45,22 @@ struct WidgetLayoutMarkKey: PreferenceKey {
     func body(content: Content) -> some View {
       if !recordsLayout {
         content
-      } else if kind == .container || kind == .text {
+      } else if kind == .obstacle || kind == .plot {
+        content.transformAnchorPreference(key: WidgetLayoutMarkKey.self, value: .bounds) {
+          $0.append(.init(kind: kind, bounds: $1, parent: parentContainer, element: element))
+        }
+      } else {
         content.environment(
-          \.widgetLayoutContainer, kind == .container ? container : parentContainer
+          \.widgetLayoutContainer, kind == .text ? parentContainer : container
         )
         .overlayPreferenceValue(Text.LayoutKey.self) { texts in
           Color.clear.anchorPreference(key: WidgetLayoutMarkKey.self, value: .bounds) {
             [
               .init(
                 kind: kind, bounds: $0, textOrigins: texts.map(\.origin), container: container,
-                element: element)
+                parent: parentContainer, element: element)
             ]
           }
-        }
-      } else {
-        content.transformAnchorPreference(key: WidgetLayoutMarkKey.self, value: .bounds) {
-          $0.append(.init(kind: kind, bounds: $1, container: parentContainer, element: element))
         }
       }
     }

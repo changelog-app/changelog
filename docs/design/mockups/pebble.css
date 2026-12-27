@@ -30,6 +30,12 @@
   --spacing-banner-above-buttons: 16px;
   --spacing-accessory-inner-padding: 7px;
   --spacing-accessory-button-gap: 8px;
+  --widget-small-width: 164px;
+  --widget-small-height: 164px;
+  --widget-medium-width: 350px;
+  --widget-medium-height: 164px;
+  --widget-large-width: 350px;
+  --widget-large-height: 365px;
   --next-feed-narrow: 140px;
   --next-feed-reference: 147px;
   --next-feed-wide: 172px;

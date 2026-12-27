@@ -57,7 +57,6 @@ struct CareChip: View {
           .font(.system(size: size * LineStyle.clusterCountRatio, weight: .heavy, design: .rounded))
           .monospacedDigit().minimumScaleFactor(0.7)
           .widgetLayoutMark(.text, "cluster count")
-          .frame(width: size, height: size).widgetLayoutMark(.container)
       } else {
         CareGlyph(name: glyph, size: size * ratio)
       }
@@ -131,6 +130,7 @@ struct CareDayLine: View {
             let radius = max(LineStyle.nowDotMin, feed * LineStyle.nowDotRatio)
             Circle().fill(running == nil ? palette.textPrimary : palette.runBar)
               .frame(width: radius * 2, height: radius * 2)
+              .widgetLayoutMark(.mark, "now")
               .background(ring)
               .widgetAccentable(running != nil)
               .position(x: current, y: lanes / 2)
@@ -255,6 +255,7 @@ extension CareDayLine {
           .background(ring)
         }
       }
+      .widgetLayoutMark(.mark, "entry")
       .widgetAccentable(above)
       .position(x: pos, y: lanes / 2 + offset)
     }
@@ -266,6 +267,7 @@ extension CareDayLine {
     let thickness = max(LineStyle.runBarMin, feed * LineStyle.runBarRatio)
     Capsule().fill(palette.runBar)
       .frame(width: current - pos + thickness, height: thickness)
+      .widgetLayoutMark(.mark, "session")
       .position(x: (current + pos) / 2, y: lanes / 2)
     if start >= window.start {
       Rectangle().fill(palette.runBar).frame(width: LineStyle.stemWidth, height: offset)
@@ -280,6 +282,7 @@ extension CareDayLine {
           )
         }
       }
+      .widgetLayoutMark(.mark, "session start")
       .background(ring)
       .position(x: pos, y: lanes / 2 - offset)
     }
@@ -296,6 +299,7 @@ extension CareDayLine {
     Circle().fill(mode == .accented ? Color.clear : surface)
       .overlay(Circle().stroke(palette.dayLineEstimate, style: style))
       .frame(width: diameter, height: diameter)
+      .widgetLayoutMark(.mark, "estimate")
       .position(x: position, y: lanes / 2 - offset)
   }
 }

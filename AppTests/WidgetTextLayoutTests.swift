@@ -70,6 +70,43 @@ struct WidgetTextLayoutTests {
     #endif
   }
 
+  /// The Practice capsule beside the day line, and text over what the line draws.
+  @Test func detectsAnythingOnTheDayLine() throws {
+    #if DEBUG
+      let size = CGSize(width: 200, height: 40)
+      let line = Circle().frame(width: 16, height: 16).widgetLayoutMark(.mark)
+        .frame(width: 100, height: 40, alignment: .leading).widgetLayoutMark(.region)
+      let capsule = Text("Practice").padding(.horizontal, 6).widgetLayoutMark(.container)
+      for (spacing, clear) in [(8.0, true), (1, false), (-20, false)] {
+        let reading = try WidgetTextLayout.read(
+          HStack(spacing: spacing) {
+            capsule.fixedSize()
+            line
+          }, size: size)
+        let violations = reading.violations(in: size, minimumTexts: 1)
+        #expect(violations.isEmpty == clear, "\(spacing): \(violations)")
+      }
+      let over = try WidgetTextLayout.read(
+        ZStack(alignment: .leading) {
+          line
+          Text("12m")
+        }, size: size)
+      let violations = over.violations(in: size, minimumTexts: 1)
+      #expect(violations.contains { $0.contains("touches region") })
+      #expect(violations.contains { $0.contains("touches mark") })
+    #endif
+  }
+
+  @Test func detectsTextBelowNinePoints() throws {
+    let size = CGSize(width: 60, height: 30)
+    for (points, small) in [(9.0, false), (8.5, true)] {
+      let reading = try WidgetTextLayout.read(
+        Text("12m").font(.system(size: points, design: .rounded)), size: size)
+      let violations = reading.violations(in: size, minimumTexts: 1)
+      #expect(violations.isEmpty != small, "\(violations)")
+    }
+  }
+
   @Test func detectsMissingTouchingAndOverflowingGlyphs() throws {
     #if DEBUG
       let size = CGSize(width: 48, height: 24)

@@ -30,8 +30,7 @@ struct WidgetFaceLayoutTests {
     let margins: EdgeInsets
   }
 
-  /// Bold Text with a 12-hour clock is the widest text, so the other two pairs add nothing.
-  @Test(arguments: zip(["en_US", "en_GB"], [LegibilityWeight.bold, .regular]))
+  @Test(arguments: ["en_US", "en_GB"], [LegibilityWeight.regular, .bold])
   func careTimes(locale: String, weight: LegibilityWeight) throws {
     let options = WidgetTextLayout.Configuration(locale: locale, weight: weight)
     for family: WidgetFamily in [.systemSmall, .systemMedium, .systemLarge, .accessoryRectangular] {

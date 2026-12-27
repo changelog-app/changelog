@@ -31,7 +31,8 @@ struct CareLockDayLine: View {
             estimateMarker(at: width * window.fraction(for: estimate), axis: middle)
           }
         }
-        circle(radius: style.nowRadius, ink: .primary).position(x: current, y: middle)
+        circle(radius: style.nowRadius, ink: .primary).widgetLayoutMark(.mark, "now")
+          .position(x: current, y: middle)
       }
     }
     .padding(.horizontal, style.inset)
@@ -83,6 +84,7 @@ struct CareLockDayLine: View {
     let start = width * window.fraction(for: running)
     Capsule().fill(.primary)
       .frame(width: current - start + style.runningWidth, height: style.runningWidth)
+      .widgetLayoutMark(.mark, "session")
       .position(x: (start + current) / 2, y: axis)
     if running >= window.start {
       // The shortest line leaves less than the full lift above this larger dot.
@@ -99,7 +101,7 @@ struct CareLockDayLine: View {
   ) -> some View {
     ZStack {
       stem(at: position, from: axis, to: center).stroke(ink, lineWidth: style.stemWidth)
-      circle(radius: radius, ink: ink).widgetLayoutMark(.region, "dot")
+      circle(radius: radius, ink: ink).widgetLayoutMark(.mark, "entry")
         .position(x: position, y: center)
     }
   }
@@ -115,7 +117,8 @@ struct CareLockDayLine: View {
     return ZStack {
       stem(at: position, from: axis, to: center + radius).stroke(.secondary, style: dash)
       Circle().strokeBorder(.secondary, style: dash)
-        .frame(width: radius * 2, height: radius * 2).position(x: position, y: center)
+        .frame(width: radius * 2, height: radius * 2).widgetLayoutMark(.mark, "estimate")
+        .position(x: position, y: center)
     }
   }
 

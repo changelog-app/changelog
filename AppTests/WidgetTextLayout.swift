@@ -31,6 +31,7 @@ enum WidgetTextLayout {
     let text: Int
     let bounds: CGRect
     var origin: CGPoint?
+    var points: CGFloat = 99
   }
 
   struct Reading {
@@ -55,6 +56,11 @@ enum WidgetTextLayout {
       if expectsPlotLabels && plot.isEmpty { failures.append("Missing day-line labels") }
       failures += plotFailures
       failures += truncated.map { "Text \($0) truncated" }
+      // The floor for shrinking (decision on #671). A cluster's count has its own fixed size.
+      let counts = marks.filter { $0.element == "cluster count" }.flatMap(\.textOrigins)
+      failures += lines.filter { line in
+        line.points < 9 && !counts.contains { $0 == line.origin }
+      }.map { "Text \($0.text) is \($0.points) pt" }
       let allText = lines + plot
       for (index, line) in allText.enumerated() {
         if !(line.text < 0 ? snapped : content).contains(line.bounds) {
@@ -66,20 +72,15 @@ enum WidgetTextLayout {
               "Text \(line.text) at \(line.bounds) touches \(other.text) at \(other.bounds)")
           }
         }
-        for mark in marks {
-          switch mark.kind {
-          case .obstacle where Self.touches(line.bounds, mark.bounds),
-            .region where mark.element == "dot" && Self.touches(line.bounds, mark.bounds):
-            failures.append("Text \(line.text) at \(line.bounds) touches glyph at \(mark.bounds)")
-          case .container:
-            let belongs = line.origin.map { mark.textOrigins.contains($0) } ?? false
-            if belongs && !mark.bounds.contains(line.bounds) {
-              failures.append("Text \(line.text) at \(line.bounds) leaves container \(mark.bounds)")
-            } else if !belongs && Self.touches(line.bounds, mark.bounds) {
-              failures.append(
-                "Text \(line.text) at \(line.bounds) touches container \(mark.bounds)")
-            }
-          default: break
+        for mark in marks where mark.kind != .text && mark.kind != .plot {
+          // Hour labels are drawn text without an origin. They belong to the day line.
+          let belongs = line.origin.map(mark.textOrigins.contains) ?? (mark.kind == .region)
+          if belongs && !mark.bounds.contains(line.bounds) {
+            failures.append(
+              "Text \(line.text) at \(line.bounds) leaves \(mark.kind) \(mark.bounds)")
+          } else if !belongs && Self.touches(line.bounds, mark.bounds) {
+            failures.append(
+              "Text \(line.text) at \(line.bounds) touches \(mark.kind) \(mark.bounds)")
           }
         }
       }
@@ -89,24 +90,22 @@ enum WidgetTextLayout {
 
     private func markViolations(in content: CGRect) -> [String] {
       var failures: [String] = []
-      let shapes = marks.filter { $0.kind == .obstacle || $0.kind == .container }
+      let shapes = marks.filter { $0.kind != .text && $0.kind != .plot }
       for mark in marks where mark.kind != .text {
         if mark.bounds.isEmpty || !content.contains(mark.bounds) {
           failures.append("\(mark.kind) at \(mark.bounds) invalid in \(content)")
         }
       }
       for (index, mark) in shapes.enumerated() {
-        for other in shapes.dropFirst(index + 1) {
-          // A tile's own glyph is inside its background, not a collision.
-          if mark.kind != other.kind && mark.container != nil && mark.container == other.container {
-            let container = mark.kind == .container ? mark : other
-            let glyph = mark.kind == .obstacle ? mark : other
-            if !container.bounds.contains(glyph.bounds) {
-              failures.append("Glyph at \(glyph.bounds) leaves container \(container.bounds)")
+        for other in shapes.dropFirst(index + 1) where mark.kind != .mark || other.kind != .mark {
+          let pair =
+            mark.isInside(other) ? (mark, other) : other.isInside(mark) ? (other, mark) : nil
+          if let (inner, outer) = pair {
+            if !outer.bounds.insetBy(dx: -0.5, dy: -0.5).contains(inner.bounds) {
+              failures.append(
+                "\(inner.kind) at \(inner.bounds) leaves \(outer.kind) \(outer.bounds)")
             }
-            continue
-          }
-          if Self.touches(mark.bounds, other.bounds) {
+          } else if Self.touches(mark.bounds, other.bounds) {
             failures.append(
               "\(mark.kind) at \(mark.bounds) touches \(other.kind) at \(other.bounds)")
           }
@@ -127,7 +126,10 @@ enum WidgetTextLayout {
     let bounds: CGRect
     var textOrigins: [CGPoint] = []
     var container: Namespace.ID?
+    var parent: Namespace.ID?
     var element: String?
+
+    func isInside(_ other: Mark) -> Bool { parent != nil && parent == other.container }
   }
 
   private final class Probe {
@@ -267,7 +269,7 @@ extension WidgetTextLayout {
       Mark(
         kind: mark.kind, bounds: geometry[mark.bounds],
         textOrigins: mark.textOrigins.map { geometry[$0] }, container: mark.container,
-        element: mark.element)
+        parent: mark.parent, element: mark.element)
     }
     return Color.clear
   }
@@ -305,7 +307,11 @@ extension WidgetTextLayout {
       let origin = cell.placement.origin
       let bounds = ink.applying(CGAffineTransform(scaleX: 0.5, y: 0.5))
         .offsetBy(dx: cell.bounds.minX + origin.x, dy: cell.bounds.minY + origin.y)
-      return Line(text: cell.placement.id, bounds: bounds, origin: origin)
+      // SF's ascent and descent are 1.193 of its size, so a line tells the size it was drawn at.
+      let type = cell.placement.line.typographicBounds
+      return Line(
+        text: cell.placement.id, bounds: bounds, origin: origin,
+        points: ((type.ascent + type.descent) / 1.193 * 10).rounded() / 10)
     }
   }
 }

@@ -211,7 +211,8 @@ extension NextFeedAccessoryFaceTests {
         let right = try #require(bounds[row][part], "\(context), row \(row)")
         let gap = Self.gap(left, right)
         #expect(
-          gap >= (part == 1 ? 8 * scale : 1), "\(context), row \(row), part \(part), gap \(gap)")
+          gap >= (part == 1 ? Self.labelGap * scale : 1),
+          "\(context), row \(row), part \(part), gap \(gap)")
         if part == 1 {
           #expect(
             right.lowerBound >= 28 * scale, "Text starts before its column: \(context), row \(row)")
@@ -220,6 +221,9 @@ extension NextFeedAccessoryFaceTests {
     }
     return pixels
   }
+
+  /// Points between a glyph or label and its value, for the live face and the shipping fixture alike.
+  private static let labelGap = 8
 
   private static func gap(_ left: ClosedRange<Int>, _ right: ClosedRange<Int>) -> Int {
     right.lowerBound - left.upperBound - 1
@@ -291,7 +295,8 @@ extension NextFeedAccessoryFaceTests {
     let gaps = try bounds.rows.map { row in
       try Self.gap(#require(row[1]), #require(row[2]))
     }
-    #expect(gaps.contains { $0 < 2 * 2 }, "Shipping label-to-value raster gaps: \(gaps) px")
+    #expect(
+      gaps.contains { $0 < Self.labelGap * 2 }, "Shipping label-to-value raster gaps: \(gaps) px")
   }
 
   private func shippingRows(label: CGFloat, digits: CGFloat, suffix: CGFloat) -> some View {
