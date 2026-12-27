@@ -3,7 +3,6 @@
 from datetime import datetime, timezone
 import json
 import os
-from pathlib import Path
 import re
 import subprocess
 import tempfile
@@ -13,6 +12,7 @@ from urllib.parse import quote
 from scripts import ci_flow, ci_paths
 
 from . import design, diagnose, guardrail_report, health_cards, review, selffix
+from .device_test import device_issues
 from .owner_identity import is_owner
 from .watchdog import FIXES, LINKS, newest
 
@@ -166,15 +166,6 @@ def closing_mismatch(n, p):
     fixes = {f"{repo.lower()}#{int(m)}" for m in FIXES.findall(body)}
     parts = {f"{repo.lower()}#{m}" for m in suffix_parts(body)} if managed(p) else set()
     return sorted(ref.replace(f"{repo.lower()}#", "#") for ref in (fixes - refs) | (refs - fixes - parts))
-
-DEVICE_CHECKS = Path(".github/factory/device-checks.json")
-
-def device_issues():
-    """Ideas whose last proof is an owner device check (ADR 0022): a merge never closes them; a passed check does."""
-    try:
-        return {int(c["issue"]) for c in json.loads(DEVICE_CHECKS.read_text(encoding="utf-8"))["checks"]}
-    except FileNotFoundError:
-        return set()
 
 FINAL = "<!-- factory-delivery-final:v1:{} -->"
 EPOCH = datetime(1970, 1, 1, tzinfo=timezone.utc)

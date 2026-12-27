@@ -57,6 +57,16 @@ def checks(path=CONFIG):
     return rows
 
 
+def device_issues(path=CONFIG):
+    """Ideas whose last proof is a test after the merge: a merge never closes them and no follow-up is filed. `checks`
+    ask the owner; `simulators` get no card, label or reminder, because the steps delete data (#652)."""
+    try:
+        data = json.loads(path.read_text(encoding="utf-8"))
+    except FileNotFoundError:
+        return set()
+    return {int(c["issue"]) for c in data["checks"]} | {int(n) for n in data.get("simulators", [])}
+
+
 def uploads(repo, limit=20):
     """(build, sha, run created) of verified TestFlight uploads from main pushes, newest first. A testflight job that
     skipped as superseded (#606) is green without an upload: only its `TestFlight uploaded <sha>` step counts."""

@@ -516,7 +516,8 @@ own words ≤1000 chars); reply wakes controller. Card emoji still count on next
 `Recorded your choice: X` (or quoted `Recorded your answer`) receipt beside the card, collapses the card and flips
 `needs:decision` → `decision:made`. Hold, question, bad letter or too-long reply → one note on the idea.
 Device checks (owner-approved 2026-12-23, ADR 0022): `.github/factory/device-checks.json` on main lists criteria CI
-can't observe (two phones, real push, Lock Screen, Island); a PR nominates one by adding an entry. `autonomy daily`
+can't observe (two phones, real push, Lock Screen, Island); a PR nominates one by adding an entry. Checks that delete
+data run on simulators, never on the owner's phone: `simulators` lists their issues, no card. `autonomy daily`
 (every wake) runs `device_test`: after a verified upload (`testflight` green + `TestFlight uploaded <sha>` step, or
 the upload step before #606) containing the entry's `after` commit → one card on the source issue (build, steps,
 expected, reply grammar; no mention) + `needs:test`; never beside `needs:decision`, never during a halt. Owner's
