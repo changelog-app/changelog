@@ -1,6 +1,8 @@
 # Pebble addendum: nursing on both sides
 
-**Approved design: pending.** Round 1 draft for [#774](https://github.com/changelog-app/changelog/issues/774).
+**Approved design: One detail line, round 1, variant 1.**
+[Factory judge’s pick](https://github.com/changelog-app/changelog/pull/777#issuecomment-8120282992)
+for [#774](https://github.com/changelog-app/changelog/issues/774).
 Keep [flat bands](flat-addendum.md) and [Pebble §§6, 8–11, 14–15](pebble-spec.md).
 
 Each board reads across, then down: Timeline, Today’s last feed, Today’s
@@ -8,27 +10,22 @@ record tray after a newer bottle, Edit entry. Synthetic examples use independent
 clocks from [main run 52083493518](https://github.com/changelog-app/changelog/actions/runs/52083493518).
 AX5 panels show the relevant scroll positions.
 
-| Round 1 | Light | Dark |
+| Text size | Light | Dark |
 |---|---|---|
-| 1. One detail line | [Light](mockups/nursing-split/r1/line-light.png) | [Dark](mockups/nursing-split/r1/line-dark.png) |
-| 2. Aligned sides | [Light](mockups/nursing-split/r1/ledger-light.png) | [Dark](mockups/nursing-split/r1/ledger-dark.png) |
-| 3. Duration first | [Light](mockups/nursing-split/r1/total-light.png) | [Dark](mockups/nursing-split/r1/total-dark.png) |
-| All three at AX5 | [Light](mockups/nursing-split/r1/ax5-light.png) | [Dark](mockups/nursing-split/r1/ax5-dark.png) |
+| Default | <img src="mockups/nursing-split/line-light.png" width="320" alt="One detail line in light mode"> | <img src="mockups/nursing-split/line-dark.png" width="320" alt="One detail line in dark mode"> |
+| AX5 | <img src="mockups/nursing-split/ax5-light.png" width="320" alt="Stacked side times at AX5 in light mode"> | <img src="mockups/nursing-split/ax5-dark.png" width="320" alt="Stacked side times at AX5 in dark mode"> |
 
 ## A. What stays visible? (Pebble §§9–11)
 
-Recommend **1**. Keep “Nursing, both sides, 18min” together. Add “Left 10min,
+Keep “Nursing, both sides, 18min” together. Add “Left 10min,
 right 8min” 4 pt below, before attribution. Use the existing subtitle style.
 Keep the leading time, one filled circle and one tap target on Timeline.
 Today keeps time since the feed largest, the split above the end time,
 and the nursing row only where the tray already shows it.
 
-Variant 2 aligns values for comparison but costs another line per feed.
-Variant 3 emphasizes duration at the expense of how recently the baby ate.
-
 ## B. What counts? (Pebble §§10, 14)
 
-Recommend deriving stretches from the saved start, switches and end on both
+Derive stretches from the saved start, switches and end on both
 phones and after restore. Never rewrite old feeds. Count one feed and one
 day-line mark. Keep the estimate unchanged. While running, show the current
 side and keep Switch and Stop separate.
@@ -47,7 +44,7 @@ side and keep Switch and Stop separate.
 
 ## C. What changes in Edit entry? (Pebble §§8, 10–11)
 
-Recommend a read-only list below End and above Delete entry. Keep the native
+Show a read-only list below End and above Delete entry. Keep the native
 Cancel and Save actions. The sheet template shows placement only.
 Use a tonal heading for total and split. List stretches oldest first:
 
@@ -70,7 +67,7 @@ replace the split with one side.” Cancel keeps the original.
 
 ## D. How does the split read? (Pebble §§9, 14–15)
 
-Recommend one VoiceOver stop per summary: “Nursing, both sides, 18 minutes
+Use one VoiceOver stop per summary: “Nursing, both sides, 18 minutes
 total. Left 10 minutes. Right 8 minutes.” Keep the screen’s time and caregiver
 context. Read each stretch separately in order: “Left, 9:10 AM to 9:16 AM,
 6 minutes.” Say “under 1 minute”. Siri’s last-feed answer keeps its time
@@ -84,3 +81,8 @@ At accessibility sizes stack sides and move times below labels. Allow
 wrapping and vertical scrolling. Keep controls at least 44 pt. Verify AX5
 in both palettes and swipe through the summary and stretches with VoiceOver.
 Check that switching back adds time without adding another feed.
+
+## Rejected
+
+- Round 1, variant 2 (Aligned sides): columns cost an extra line per feed.
+- Round 1, variant 3 (Duration first): duration displaces the centered time since the last feed on Today.

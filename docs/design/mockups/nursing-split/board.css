@@ -5,12 +5,12 @@ main {
   transform: scale(.5); transform-origin: top left; background: var(--separator);
 }
 .phone { transform: scale(.985); border-radius: 24px }
-.light .timeline, .light .editor { --real: url(../../baseline/sync-light-online-timeline.png) }
-.dark .timeline, .dark .editor { --real: url(../../baseline/sync-dark-online-timeline.png) }
-.light .last { --real: url(../../baseline/quick-log-light-idle.png) }
-.dark .last { --real: url(../../baseline/quick-log-dark-idle.png) }
-.light .tray { --real: url(../../baseline/estimate-light-learning.png) }
-.dark .tray { --real: url(../../baseline/estimate-dark-learning.png) }
+.light .timeline, .light .editor { --real: url(../baseline/sync-light-online-timeline.png) }
+.dark .timeline, .dark .editor { --real: url(../baseline/sync-dark-online-timeline.png) }
+.light .last { --real: url(../baseline/quick-log-light-idle.png) }
+.dark .last { --real: url(../baseline/quick-log-dark-idle.png) }
+.light .tray { --real: url(../baseline/estimate-light-learning.png) }
+.dark .tray { --real: url(../baseline/estimate-dark-learning.png) }
 .real-full { background-image: var(--real) }
 .count, .record, .summary, .move, .mark { position: absolute }
 .count { top: 151px; left: 22px; width: 200px; background: var(--background); padding: 0 2px }
@@ -48,20 +48,6 @@ strong { display: block; color: var(--timer); font: 600 48px/56px var(--font-rou
 .heading { margin: 12px -16px; padding: 12px 16px; background: var(--surface-recessed) }
 .stretch { min-height: 44px; font-variant-numeric: tabular-nums }
 .delete { margin-top: 24px; color: var(--destructive-text) }
-
-/* Aligned side values, with the side as the leading column in the editor. */
-.ledger .split { display: grid; gap: 4px }
-.ledger .split span { display: flex; justify-content: space-between }
-.ledger .split span::before { content: none }
-.ledger .split b { color: var(--text-primary) }
-.ledger .summary .split { margin-inline: 94px }
-.ledger .summary { padding-top: 6px }
-.ledger .stretch { flex-direction: row-reverse }
-
-/* Lead with duration; put each interval below its stretch. */
-.total .record b, .total .heading b { color: var(--timer); font-size: 22px; line-height: 26px; margin-right: 8px }
-.total .stretch { flex-direction: column; align-items: flex-start; margin-top: 12px }
-.total .split span + span::before { content: " · " }
 
 /* Scrolled views at the largest accessibility size. */
 .ax .record, .ax .summary, .ax .heading, .ax .stretch { font-size: 53px; line-height: 1.1 }
