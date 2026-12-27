@@ -254,7 +254,8 @@ struct TimerReading {
       for (shot, label) in frames {
         try shot.pngRepresentation.write(to: output.appending(path: "\(name)-\(label).png"))
       }
-      XCTFail("Expanded Island missing \(kind), side \(side ?? "none"), actions, or a bold time in its place: \(name). Read: \(seen)")
+      let missing = "\(kind), side \(side ?? "none"), actions, or a bold time in its place"
+      XCTFail("Expanded Island missing \(missing): \(name). Read: \(seen)")
       return []
     }
 
