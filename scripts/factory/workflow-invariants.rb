@@ -23,6 +23,9 @@ module FactoryWorkflowInvariants
   PLANNER = ".github/workflows/factory-planner.lock.yml"
   REVIEW = ".github/workflows/factory-review.lock.yml"
   AGENT_QA = ".github/workflows/agent-qa.yml"
+  # Owner 2026-12-26 (ADR 0026), pilot by hand, owner's account only. The Mac never gets a write token.
+  BUILDER = ".github/workflows/mac-builder.yml"
+  BY_OWNER = ["github.actor_id == '49215128'", "github.triggering_actor == 'kivarsha'"].freeze
   JUDGE = ".github/workflows/factory-qa-judge.lock.yml"
   DIAGNOSE = ".github/workflows/factory-diagnose.lock.yml"
   PROJECT = ".github/workflows/factory-project.yml"
@@ -55,6 +58,9 @@ module FactoryWorkflowInvariants
     "supabase-sync-check.yml" => { "check" => %w[supabase SUPABASE_ACCESS_TOKEN] },
     "ci.yml" => { "testflight" => %w[testflight ASC_KEY_ID ASC_ISSUER_ID ASC_KEY_P8] },
     "agent-qa.yml" => { "qa" => %w[factory COPILOT_GITHUB_TOKEN] },
+    "mac-builder.yml" => {
+      "build" => %w[factory COPILOT_GITHUB_TOKEN], "push" => %w[factory FACTORY_PRIVACY_DENYLIST]
+    },
     # Owner 2026-12-17: always latest. Copilot token lists and probes models; the App opens the bump PR.
     "factory-models.yml" => {
       "resolve" => %w[factory COPILOT_GITHUB_TOKEN], "propose" => %w[factory-write FACTORY_APP_PRIVATE_KEY]
@@ -221,10 +227,18 @@ module FactoryWorkflowInvariants
     planner = GH_AW.include?(path)
     raise ArgumentError, "untrusted planner run" if planner && !(events.keys - %w[issues workflow_dispatch]).empty?
     raise ArgumentError, "untrusted review run" if [REVIEW, JUDGE, DIAGNOSE].include?(path) && events.keys != ["workflow_dispatch"]
+    if path == BUILDER
+      raise ArgumentError, "untrusted Mac builder" unless events.keys == ["workflow_dispatch"] &&
+        jobs.keys == %w[build push] && jobs.values.all? { |job| job.is_a?(Hash) && main_only?(job, *BY_OWNER) } &&
+        jobs.values.map { |job| job["runs-on"] } == %w[xcode-27 ubuntu-24.04] &&
+        jobs["push"]["needs"] == "build" &&
+        jobs["build"]["permissions"] == { "actions" => "read", "contents" => "read" } &&
+        jobs["push"]["permissions"] == { "contents" => "write" }
+    end
     jobs.each do |id, job|
       mapping(job)
-      raise ArgumentError, "dynamic runner" if [CI, AGENT_QA].include?(path) && job["runs-on"].to_s.include?("${{")
-      if [CI, AGENT_QA].include?(path) && (job["runs-on"].to_s.match?(/\A(?:macos|xcode)/) || XCODE.key?(job["runs-on"]))
+      raise ArgumentError, "dynamic runner" if [CI, AGENT_QA, BUILDER].include?(path) && job["runs-on"].to_s.include?("${{")
+      if [CI, AGENT_QA, BUILDER].include?(path) && (job["runs-on"].to_s.match?(/\A(?:macos|xcode)/) || XCODE.key?(job["runs-on"]))
         version = XCODE[job["runs-on"]]
         raise ArgumentError, "unpinned Xcode" unless version && (job["runs-on"] == "xcode-27" || (path == CI && id == "build")) &&
           job["env"].is_a?(Hash) && job["env"]["DEVELOPER_DIR"] == "/Applications/Xcode_#{version}.app/Contents/Developer" &&
@@ -244,7 +258,8 @@ module FactoryWorkflowInvariants
       raise ArgumentError, "invalid permissions" unless (perm.values - %w[none read write]).empty?
       writes = perm.select { |_, v| v == "write" }.keys
       raise ArgumentError, "workflow token exceeds write ceiling" unless
-        (writes - %w[actions issues pull-requests] - (planner ? ["id-token"] : [])).empty?
+        (writes - %w[actions issues pull-requests] - (planner ? ["id-token"] : []) -
+          (path == BUILDER && id == "push" ? ["contents"] : [])).empty?
       label = job.fetch("name", id)
       raise ArgumentError, "dynamic check identity" unless label.is_a?(String) && !label.include?("${{")
       if REQUIRED.include?(label.downcase) || (path == CI && REQUIRED.include?(id))
@@ -273,6 +288,7 @@ module FactoryWorkflowInvariants
       # Agent QA (owner request 2026-12-15): Copilot Requests token on the iOS runner; dispatch on main only, no writes.
       release ||= path == AGENT_QA && id == "qa" && env == "factory" && writes.empty? && main_only?(job) &&
         events.keys == ["workflow_dispatch"] && job["runs-on"] == "xcode-27"
+      release ||= path == BUILDER && id == "build" && env == "factory" && job["runs-on"] == "xcode-27"
       if privileged
         raise ArgumentError, "untrusted execution environment" unless
           (release || job["runs-on"].to_s.match?(/\Aubuntu-(?:slim|latest|[0-9]{2}\.04)\z/)) &&
@@ -310,6 +326,8 @@ module FactoryWorkflowInvariants
           trusted_actions = ["actions/checkout"]
           trusted_actions << APP_TOKEN if scope == "factory-write"
           trusted_actions << "actions/upload-artifact" if path == AGENT_QA
+          trusted_actions += %w[actions/upload-artifact actions/download-artifact] if path == BUILDER
+          trusted_actions += %w[actions/github-script] if path == BUILDER && id == "build"
           trusted_actions += %w[github/gh-aw/actions/setup actions/download-artifact actions/upload-artifact actions/setup-node actions/github-script] if planner
           raise ArgumentError, "action with credentials" unless scope != "factory-assign" && trusted_actions.include?(uses)
         end
@@ -325,8 +343,10 @@ module FactoryWorkflowInvariants
           raise ArgumentError, "untrusted checkout" unless refs.include?(options["ref"]) &&
             options["persist-credentials"] == false && (options.keys - keys).empty?
         elsif uses == "actions/download-artifact"
-          # Compiled gh-aw passes files between jobs of this protected planner run only.
-          raise ArgumentError, "untrusted artifact" unless planner && (options.keys - %w[name pattern path merge-multiple]).empty?
+          # Compiled gh-aw passes files between jobs of this protected planner run only. The Mac builder's `brief` checks
+          # that `resume` is one of its own runs; the push job takes this run's result only.
+          keys = %w[name pattern path merge-multiple] + (path == BUILDER && id == "build" ? %w[run-id github-token] : [])
+          raise ArgumentError, "untrusted artifact" unless (planner || path == BUILDER) && (options.keys - keys).empty?
         end
         raise ArgumentError, "cache with credentials" if uses&.match?(%r{(?:^|/)(?:cache|cache-[^/]+)(?:/|$)}) ||
           options.any? { |k, v| k.to_s.match?(/\A(?:cache|package-manager-cache)\z/) && v != false }
