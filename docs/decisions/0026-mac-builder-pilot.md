@@ -12,9 +12,13 @@ Agent with a shell would sit next to `COPILOT_GITHUB_TOKEN`, so key's reach come
 ## Decision
 - `mac-builder.yml`: `workflow_dispatch`, `main`, owner's account only. No label, state or
   assignment; controller, planner, review unchanged.
-- `key-check` (Linux): `copilot_key_check.py` probes other permissions with invalid requests that
-  create nothing. Anything but a refusal (401, 403) fails, unclear answers too. Prints permission
-  names and statuses, never key, names or responses.
+- `key-check` (Linux): `copilot_key_check.py` probes other permissions with requests that
+  create nothing. One probe per permission a personal key can hold. Only GitHub's explicit
+  "Resource not accessible by personal access token" passes; throttling, disabled feature, 404,
+  failed list all fail. Prints permission names and statuses, never key, names or responses.
+- Not testable, GitHub says "not found" with or without permission: environments, starting an
+  existing codespace, discussions, merge queues. Organization permissions: impossible, Copilot keys
+  belong to a personal account.
 - Mac job: separate PR, only after `key-check` passes. It amends this ADR.
 - Invariants pin the one job, its secret, permissions, owner check.
 

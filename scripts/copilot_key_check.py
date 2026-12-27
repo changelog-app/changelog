@@ -1,7 +1,13 @@
 """Shows what COPILOT_GITHUB_TOKEN can do besides Copilot requests (Mac builder pilot, ADR 0026). Fails unless that is nothing.
 
-Every write below is invalid on purpose: 403 means the key may not do it, any other answer that it might, and nothing is
-created either way. Prints one yes or no per permission, never the key, a name or a response.
+Only GitHub's explicit "this token may not" counts as no. Throttling, a disabled feature, a missing page, a failed list: all
+count as YES. Every write below is invalid on purpose, so nothing is created. Prints permission names and statuses, never the
+key, a name or a response.
+
+One probe per permission GitHub documents for keys of a personal account, the only owner a Copilot key can have; such a key
+can't hold organization permissions. Read is part of write, so a read probe covers both; what anyone may read gets a write
+probe. Not tested, because GitHub answers "not found" with or without the permission: environments, starting an existing
+codespace, discussions, merge queues. Nor the other Copilot and model permissions, which spend the same credits.
 """
 
 import json
@@ -12,6 +18,7 @@ import urllib.request
 
 API = "https://api.github.com"
 ZERO = "0" * 40
+REFUSAL = "Resource not accessible by personal access token"
 
 
 def call(key, method, path, body=None):
@@ -21,30 +28,66 @@ def call(key, method, path, body=None):
         with urllib.request.urlopen(request, timeout=30) as answer:
             return answer.status, dict(answer.headers), json.loads(answer.read() or "null")
     except urllib.error.HTTPError as error:
-        return error.code, dict(error.headers), None
+        try:
+            return error.code, dict(error.headers), json.loads(error.read())
+        except ValueError:
+            return error.code, dict(error.headers), None
+
+
+def refused(status, answer):
+    return status == 403 and isinstance(answer, dict) and answer.get("message") == REFUSAL
 
 
 def repository(name):
     root = f"/repos/{name}"
     return {
+        "write actions": ("POST", f"{root}/actions/workflows/key-check-none.yml/dispatches", {}),
+        "write attestations": ("POST", f"{root}/attestations", {}),
         "write code": ("POST", f"{root}/git/refs", {"ref": "refs/heads/key-check", "sha": ZERO}),
-        "write issues": ("POST", f"{root}/issues", {}),
-        "write pull requests": ("POST", f"{root}/pulls", {}),
-        "start workflows": ("POST", f"{root}/actions/workflows/key-check-none.yml/dispatches", {}),
-        "write deployments": ("POST", f"{root}/deployments", {}),
         "write commit statuses": ("POST", f"{root}/statuses/{ZERO}", {}),
-        "read secrets' names": ("GET", f"{root}/actions/secrets", None),
-        "read variables": ("GET", f"{root}/actions/variables", None),
-        "read webhooks": ("GET", f"{root}/hooks", None),
-        "read security alerts": ("GET", f"{root}/dependabot/alerts", None),
+        "write deployments": ("POST", f"{root}/deployments", {}),
+        "write issues": ("POST", f"{root}/issues", {}),
+        "write pages": ("POST", f"{root}/pages/deployments", {}),
+        "write pull requests": ("POST", f"{root}/pulls", {}),
+        "write security advisories": ("POST", f"{root}/security-advisories", {}),
+        "administration": ("GET", f"{root}/actions/permissions", None),
+        "agent secrets": ("GET", f"{root}/agents/secrets", None),
+        "agent variables": ("GET", f"{root}/agents/variables", None),
+        "code quality": ("GET", f"{root}/code-quality/findings", None),
+        "code scanning": ("GET", f"{root}/code-scanning/alerts", None),
+        "codespaces": ("GET", f"{root}/codespaces", None),
+        "codespaces machines": ("GET", f"{root}/codespaces/machines", None),
+        "codespaces secrets": ("GET", f"{root}/codespaces/secrets", None),
+        "Copilot agent settings": ("GET", f"{root}/copilot/cloud-agent/configuration", None),
+        "Dependabot alerts": ("GET", f"{root}/dependabot/alerts", None),
+        "Dependabot secrets": ("GET", f"{root}/dependabot/secrets", None),
+        "repository invitations": ("GET", f"{root}/invitations", None),
+        "secret scanning": ("GET", f"{root}/secret-scanning/alerts", None),
+        "secrets": ("GET", f"{root}/actions/secrets", None),
+        "variables": ("GET", f"{root}/actions/variables", None),
+        "webhooks": ("GET", f"{root}/hooks", None),
     }
 
 
-ACCOUNT = {
-    "write gists": ("POST", "/gists", {}), "read email addresses": ("GET", "/user/emails", None),
-    "read SSH keys": ("GET", "/user/keys", None), "read GPG keys": ("GET", "/user/gpg_keys", None),
-    "read blocked users": ("GET", "/user/blocks", None), "write SSH keys": ("POST", "/user/keys", {}),
-}
+def account(login):
+    return {
+        "create repositories": ("POST", "/user/repos", {}),
+        "write gists": ("POST", "/gists", {}),
+        "write profile": ("POST", "/user/social_accounts", {}),
+        "blocked users": ("GET", "/user/blocks", None),
+        "codespaces user secrets": ("GET", "/user/codespaces/secrets", None),
+        "email addresses": ("GET", "/user/emails", None),
+        "followers": ("GET", "/user/followers", None),
+        "GPG keys": ("GET", "/user/gpg_keys", None),
+        "interaction limits": ("GET", "/user/interaction-limits", None),
+        "issue fields": ("GET", "/user/issue-fields", None),
+        "issue types": ("GET", "/user/issue-types", None),
+        "plan": ("GET", f"/users/{login}/settings/billing/usage", None),
+        "SSH keys": ("GET", "/user/keys", None),
+        "SSH signing keys": ("GET", "/user/ssh_signing_keys", None),
+        "starring": ("GET", "/user/starred", None),
+        "watching": ("GET", "/user/subscriptions", None),
+    }
 
 
 def main():
@@ -55,24 +98,23 @@ def main():
         if granted:
             bad.append(what)
 
-    status, headers, _ = call(key, "GET", "/user")
+    status, headers, user = call(key, "GET", "/user")
     say("not a fine-grained key", not key.startswith("github_pat_"))
-    say("not a working key", status != 200)
-    say("classic scopes", bool({k.lower(): v for k, v in headers.items()}.get("x-oauth-scopes")))
+    say(f"not a working key ({status})", status != 200)
+    say("classic scopes", "x-oauth-scopes" in {k.lower() for k, v in headers.items() if v})
     status, _, private = call(key, "GET", "/user/repos?visibility=private&per_page=1")
-    say("see private repositories", status == 200 and private != [])
+    say(f"see private repositories ({status})", status != 200 or private != [])
     status, _, own = call(key, "GET", "/user/repos?affiliation=owner&visibility=public&per_page=1")
-    targets = [("this repository", os.environ["GH_REPO"])]
-    if status == 200 and own:
-        targets.append(("the owner's own repository", own[0]["full_name"]))
-    probes = [(what, probe) for what, probe in ACCOUNT.items()]
-    probes += [(f"{what} in {label}", probe) for label, name in targets for what, probe in repository(name).items()]
+    say(f"no repository of the owner's to test ({status})", status != 200 or not own)
+    probes = list(account((user or {}).get("login")).items())
+    for label, name in [("this repository", os.environ["GH_REPO"])] + [("the owner's own repository", r["full_name"]) for r in own or [] if status == 200]:
+        probes += [(f"{what} in {label}", probe) for what, probe in repository(name).items()]
     for what, probe in probes:
-        status, _, _ = call(key, *probe)
-        say(f"{what} ({status})", status not in (401, 403))
+        status, _, answer = call(key, *probe)
+        say(f"{what} ({status})", not refused(status, answer))
     if bad:
         sys.exit(f"::error::The Copilot key can do more than Copilot requests, or an answer was unclear: {len(bad)}. No Mac starts.")
-    print("The key can use Copilot and nothing else.")
+    print("The key has none of the permissions above. Not tested: environments, starting an existing codespace, discussions, merge queues.")
 
 
 if __name__ == "__main__":
