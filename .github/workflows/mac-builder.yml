@@ -53,6 +53,8 @@ jobs:
         run: bash scripts/require-xcode.sh 27.2
       - name: Install pinned XcodeGen
         run: bash scripts/install-xcodegen.sh
+      - name: Install pinned SwiftLint
+        run: bash scripts/install-swiftlint-mac.sh
       - name: Read the plan and the owner's decisions
         env:
           GH_TOKEN: ${{ github.token }}
