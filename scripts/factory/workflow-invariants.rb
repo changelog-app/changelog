@@ -23,6 +23,9 @@ module FactoryWorkflowInvariants
   PLANNER = ".github/workflows/factory-planner.lock.yml"
   REVIEW = ".github/workflows/factory-review.lock.yml"
   AGENT_QA = ".github/workflows/agent-qa.yml"
+  # Owner 2026-12-26 (ADR 0026), pilot by hand: only the key check so far. Owner's account only.
+  BUILDER = ".github/workflows/mac-builder.yml"
+  BY_OWNER = ["github.actor_id == '49215128'", "github.triggering_actor == 'kivarsha'"].freeze
   JUDGE = ".github/workflows/factory-qa-judge.lock.yml"
   DIAGNOSE = ".github/workflows/factory-diagnose.lock.yml"
   PROJECT = ".github/workflows/factory-project.yml"
@@ -55,6 +58,7 @@ module FactoryWorkflowInvariants
     "supabase-sync-check.yml" => { "check" => %w[supabase SUPABASE_ACCESS_TOKEN] },
     "ci.yml" => { "testflight" => %w[testflight ASC_KEY_ID ASC_ISSUER_ID ASC_KEY_P8] },
     "agent-qa.yml" => { "qa" => %w[factory COPILOT_GITHUB_TOKEN] },
+    "mac-builder.yml" => { "key-check" => %w[factory COPILOT_GITHUB_TOKEN] },
     # Owner 2026-12-17: always latest. Copilot token lists and probes models; the App opens the bump PR.
     "factory-models.yml" => {
       "resolve" => %w[factory COPILOT_GITHUB_TOKEN], "propose" => %w[factory-write FACTORY_APP_PRIVATE_KEY]
@@ -221,6 +225,9 @@ module FactoryWorkflowInvariants
     planner = GH_AW.include?(path)
     raise ArgumentError, "untrusted planner run" if planner && !(events.keys - %w[issues workflow_dispatch]).empty?
     raise ArgumentError, "untrusted review run" if [REVIEW, JUDGE, DIAGNOSE].include?(path) && events.keys != ["workflow_dispatch"]
+    raise ArgumentError, "untrusted Mac builder" if path == BUILDER && !(events.keys == ["workflow_dispatch"] &&
+      jobs.keys == ["key-check"] && jobs["key-check"].is_a?(Hash) && main_only?(jobs["key-check"], *BY_OWNER) &&
+      jobs["key-check"]["permissions"] == { "contents" => "read" })
     jobs.each do |id, job|
       mapping(job)
       raise ArgumentError, "dynamic runner" if [CI, AGENT_QA].include?(path) && job["runs-on"].to_s.include?("${{")

@@ -1,0 +1,22 @@
+# Mac builder pilot
+
+Status: Accepted, pilot
+
+## Context
+Copilot cloud agent builds on Linux, can't compile or run app. App changes: 2.3 failed
+iPhone rounds each, median 8.4 h opened to merged. Changes from sessions on a Mac: almost none failed.
+Owner approved 2026-12-26 (#771, from chat): pilot where a planned idea is built, tested and
+made mergeable by one agent on a free Mac. Planning, review and release stay.
+Agent with a shell would sit next to `COPILOT_GITHUB_TOKEN`, so key's reach comes first.
+
+## Decision
+- `mac-builder.yml`: `workflow_dispatch`, `main`, owner's account only. No label, state or
+  assignment; controller, planner, review unchanged.
+- `key-check` (Linux): `copilot_key_check.py` probes other permissions with invalid requests that
+  create nothing. Anything but a refusal (401, 403) fails, unclear answers too. Prints permission
+  names and statuses, never key, names or responses.
+- Mac job: separate PR, only after `key-check` passes. It amends this ADR.
+- Invariants pin the one job, its secret, permissions, owner check.
+
+## Consequences
+Check fails → no Mac job, owner decides about the key. No key created or widened.

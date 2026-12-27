@@ -316,6 +316,21 @@ class WorkflowInvariantsTest < Minitest::Test
     refute_empty check.call("steps" => job["steps"] + [{ "uses" => "actions/cache@#{SHA}" }])
   end
 
+  def test_mac_builder_key_check_starts_only_for_the_owner_and_cannot_write
+    path = File.expand_path("../.github/workflows/mac-builder.yml", __dir__)
+    flow = YAML.safe_load(File.read(path), aliases: false).transform_keys { |key| key == true ? "on" : key }
+    job = flow["jobs"]["key-check"]
+    check = ->(change) { policy(flow.merge("jobs" => { "key-check" => job.merge(change) }), I::BUILDER) }
+    assert_empty check.call({})
+    refute_empty check.call("if" => "github.ref == 'refs/heads/main'")
+    refute_empty check.call("permissions" => { "contents" => "write" })
+    refute_empty check.call("runs-on" => "xcode-27")
+    step = { "run" => "echo", "env" => { "T" => "${{ secrets.FACTORY_PRIVACY_DENYLIST }}" } }
+    refute_empty check.call("steps" => job["steps"] + [step])
+    refute_empty policy(flow.merge("jobs" => flow["jobs"].merge("build" => job)), I::BUILDER)
+    refute_empty policy(flow.merge("on" => { "push" => nil }), I::BUILDER)
+  end
+
   def test_codeql_swift_rides_nightly_build_without_write_token
     ci = YAML.safe_load(File.read(File.expand_path("../.github/workflows/ci.yml", __dir__)), aliases: false)
       .transform_keys { |key| key == true ? "on" : key }

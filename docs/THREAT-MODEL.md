@@ -101,6 +101,10 @@ proof of enforcement.
   dispatch on `main` only; no write token. Residual: Copilot request spend.
   Judge ideas (`factory:qa`, coordinator decision) are auto-planned after API
   verification of the judge and QA runs; their fields are model-written.
+- 2026-12-26: Mac builder pilot ([ADR 0026](decisions/0026-mac-builder-pilot.md)).
+  Job `key-check` in `mac-builder.yml` (Linux, `main`, owner account only, read-only token) holds
+  `COPILOT_GITHUB_TOKEN` and runs main's code only. Its probes are invalid requests; public log
+  shows which permissions the key has, never key, names or responses.
 - The deterministic QA tour uses DEBUG simulator hooks and a separate
   synthetic journal. It does not publish widget snapshots. The QA job checks
   that the Release executable contains no QA launch keys or probe.

@@ -1,0 +1,27 @@
+name: Mac builder pilot
+# Owner 2026-12-26 (ADR 0026): one Copilot agent on a free Mac takes a planned idea to a change that works. By hand only.
+# First step: prove the key can use Copilot and nothing else. The Mac job comes only after that.
+on:
+  workflow_dispatch:
+
+permissions: {}
+concurrency: {group: mac-builder, cancel-in-progress: false}
+
+jobs:
+  key-check:
+    if: github.ref == 'refs/heads/main' && github.actor_id == '49215128' && github.triggering_actor == 'kivarsha'
+    runs-on: ubuntu-24.04
+    environment: factory
+    timeout-minutes: 10
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.workflow_sha }}
+          persist-credentials: false
+      - name: Check what the key can do
+        env:
+          COPILOT_GITHUB_TOKEN: ${{ secrets.COPILOT_GITHUB_TOKEN }}
+          GH_REPO: ${{ github.repository }}
+        run: python3 -I scripts/copilot_key_check.py
