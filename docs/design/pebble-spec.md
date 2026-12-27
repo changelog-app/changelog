@@ -431,7 +431,8 @@ Care times uses the [12-hour day line](widgets-addendum.md#5-care-times-per-fami
 in all three sizes. Tap anywhere to open Today. StandBy shows times only.
 Use whole minutes, never seconds or an estimate countdown.
 Quick log has [small and medium layouts](widgets-addendum.md#6-quick-log-360).
-Bottle repeats the last bottle, or opens the Bottle sheet without one. All buttons work in locked StandBy.
+Bottle repeats the last bottle; without one it opens the Bottle sheet in the app. In locked StandBy every other button logs
+directly, and Bottle does when there is one to repeat.
 In full color with their background, both use [Clay](widget-background-addendum.md): one warm face, 1 pt edge on idle keys, no totals strip.
 
 ### Lock Screen widgets
