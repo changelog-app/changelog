@@ -1,4 +1,5 @@
 import Foundation
+import Synchronization
 import Testing
 
 @testable import Core
@@ -55,9 +56,15 @@ struct EraseTimerTests {
     try erase.begin()
     if corrupt { try Data([0]).write(to: marker.appending(path: "pending.json")) }
     let cards = TimerCards()
+    let reloads = Mutex(0)
+    // The publisher works on its own queue, where the record's override has to be set again.
     let publisher = SnapshotPublisher(
       write: { _ in Issue.record("Published a widget during interrupted erase") },
-      reload: { Issue.record("Reloaded widgets during interrupted erase") })
+      writePhone: { _ in Issue.record("Published phone state during interrupted erase") },
+      reload: { reloads.withLock { $0 += 1 } },
+      eraseBlocked: {
+        PhoneErase.recordDirectory.withValue(marker) { SnapshotPublisher.live.eraseBlocked() }
+      })
     try await FeedTimers.$system.withValue(cards.system(in: directory)) {
       FeedTimers.reconcile([feed, pump])
       await FeedTimers.drain()
@@ -73,6 +80,7 @@ struct EraseTimerTests {
         #expect(events.map(\.id) == [feed.id, pump.id, stop.id, next.id])
         #expect(cards.sessions == [pump.id])
         #expect(cards.requests == 2 && cards.updates == 0)
+        #expect(reloads.withLock { $0 } == 1)
       }
       // The same journal without an erase: starts and updates both happen.
       FeedTimers.reconcile(try await journal.load())

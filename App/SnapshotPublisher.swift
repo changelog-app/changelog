@@ -192,7 +192,7 @@ struct SnapshotPublisher: Sendable {
   }
 
   private func enqueue(_ write: @escaping @Sendable () -> Void) {
-    guard enabled, !PhoneErase.blocked else { return }
+    guard enabled else { return }
     gate.activeErases.withLock { count in
       if count == 0 { queue.async(execute: write) }
     }
@@ -220,7 +220,7 @@ struct SnapshotPublisher: Sendable {
         return projection
       }
     }
-    guard let projection, !PhoneErase.blocked else { return }
+    guard let projection else { return }
     let settings = preferences()
     let snapshot = WidgetSnapshot(
       summary: projection.summary, generatedAt: generatedAt, preference: settings.estimate,
