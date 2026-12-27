@@ -15,7 +15,8 @@ Diaper starts exactly halfway across, even when feed is short. Left-align both
 groups in English. Reserve trailing clearance **inside** each half. No centre spacer.
 Keep glyphs fixed, vertically centred beside their text. Align the two value baselines.
 The row places both glyphs, so they stay level when one time is smaller. On Small, a status
-such as `Not logged` centres both halves on the glyphs instead.
+such as `Not logged` centres both halves on the glyphs instead. On the Lock Screen it takes two lines, as `just now` does,
+where one line would be smaller than 9 pt ([decision on #671](https://github.com/changelog-app/changelog/issues/671#issuecomment-8109770123)).
 Keep details under their own value. Never borrow width from the other column.
 
 | Family | Glyph or chip slot | Gap to value | Trailing clearance | Default digits |

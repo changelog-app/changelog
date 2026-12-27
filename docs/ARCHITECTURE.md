@@ -295,7 +295,8 @@ Synthetic Home and Care times Lock Screen captures use the 402 pt phone's measur
 frame and content sizes from `widget.sizes` in [Pebble tokens](design/pebble-tokens.json).
 `CoreAppTests` uses the narrowest, widest and derived (Display Zoom) content sizes. Its layout check
 reads SwiftUI's text layouts, measures drawn ink in separate cells, and tests truncation,
-clearance, and containment against marked glyphs and surfaces. Canvas hours and “now”
+clearance, containment against marked glyphs and surfaces, and the 9 pt floor. Nothing outside may touch
+the day line, and other text may not touch what it draws. Canvas hours and “now”
 use the shared Core placement check. Next feed also keeps its color-tagged raster check
 and the shipping midpoint collision fixture. Island regions use Apple's published
 dimensions where available; the table marks derived sizes.

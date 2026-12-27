@@ -182,7 +182,7 @@ private struct CareHomeFace: View {
       if showDetails, feedDetail != nil || diaperDetail != nil {
         HStack(spacing: 0) {
           ForEach(Array([feedDetail, diaperDetail].enumerated()), id: \.offset) { index, detail in
-            Text(detail ?? " ").lineLimit(1).minimumScaleFactor(0.5)
+            Text(detail ?? " ").lineLimit(1).widgetShrink(to: 0.5, .footnote, points: 13)
               .widgetLayoutMark(.text, index == 0 ? "feed detail" : "diaper detail")
               .padding(.leading, slot.inset).padding(.trailing, slot.trailing)
               .frame(minWidth: 0, maxWidth: .infinity, alignment: .leading)

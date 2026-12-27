@@ -48,9 +48,10 @@ struct CareTotalsStrip: View {
         Text(number).font(.system(size: counterSize, weight: .bold, design: .rounded))
           .widgetLayoutMark(.text, "\(glyph) total number")
         Text(caption).font(.caption2.weight(.medium)).foregroundStyle(palette.textSecondary)
+          .widgetShrink(to: 0.45, .caption2, points: 11)
           .widgetLayoutMark(.text, "\(glyph) total unit")
       }
-      .lineLimit(1).minimumScaleFactor(0.45)
+      .lineLimit(1).widgetShrink(to: 0.45, .title3, points: Grid.counter.number)
     }.frame(maxWidth: .infinity, alignment: .leading)
   }
 }

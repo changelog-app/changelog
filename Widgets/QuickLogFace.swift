@@ -62,7 +62,7 @@ struct QuickLogFace: View {
         Text("Unavailable").font(.caption).widgetLayoutMark(.text, "unavailable")
       }
     }
-    .minimumScaleFactor(small ? 0.55 : Self.labelMinimumScale)
+    .widgetShrink(to: small ? 0.55 : Self.labelMinimumScale, .caption, points: 12)
     .frame(height: 18)
   }
 
@@ -211,21 +211,28 @@ extension QuickLogFace {
     let image = CareGlyph(name: glyph, size: small && !stop ? Style.smallGlyph : Style.mediumGlyph)
       .foregroundStyle(stop ? palette.stopLabel : palette.logButtonGlyph)
       .widgetLayoutMark(.obstacle, "\(key) key glyph")
+    let compact = idleGlyph(glyph, size: Self.compactIdleGlyph)
+      .widgetLayoutMark(.obstacle, "\(key) key glyph")
     return Group {
       if small {
-        VStack(spacing: stop ? 0 : Pebble.Widget.tight) {
-          image
+        Group {
           if let start {
-            Text("Stop").widgetLayoutMark(.text, "\(key) key label")
-            ViewThatFits(in: .horizontal) {
-              Text(MinuteText.elapsed(start, now: now))
-              Text(DayLineWindow.hero(since: start, now: now, running: true))
-                .minimumScaleFactor(0.6)
+            VStack(spacing: 0) {
+              image
+              Text("Stop").widgetLayoutMark(.text, "\(key) key label")
+              ViewThatFits(in: .horizontal) {
+                Text(MinuteText.elapsed(start, now: now))
+                Text(DayLineWindow.hero(since: start, now: now, running: true))
+                  .widgetShrink(to: 0.6, .caption, points: 12)
+              }
+              .widgetLayoutMark(.text, "\(key) key timer")
             }
-            .widgetLayoutMark(.text, "\(key) key timer")
           } else {
-            Text(title).minimumScaleFactor(0.55)
-              .widgetLayoutMark(.text, "\(key) key label")
+            ViewThatFits(in: .vertical) {
+              smallIdleLabel(title, glyph: image)
+              smallIdleLabel(title, glyph: compact)
+            }
+            .widgetLayoutMark(.text, "\(key) key label")
           }
         }
         .font(.caption.weight(.semibold))
@@ -236,11 +243,7 @@ extension QuickLogFace {
       } else {
         ViewThatFits(in: .vertical) {
           Self.mediumIdleLabel(title, glyph: image, compact: false)
-          Self.mediumIdleLabel(
-            title,
-            glyph: idleGlyph(glyph, size: Self.compactIdleGlyph)
-              .widgetLayoutMark(.obstacle, "\(key) key glyph"),
-            compact: true)
+          Self.mediumIdleLabel(title, glyph: compact, compact: true)
         }
         .widgetLayoutMark(.text, "\(key) key label")
         .frame(maxHeight: .infinity)
@@ -275,6 +278,13 @@ extension QuickLogFace {
       Text(elapsed).widgetLayoutMark(.text, "\(key) key timer")
     }
     .font(.caption.weight(.semibold))
+  }
+
+  private func smallIdleLabel(_ title: String, glyph: some View) -> some View {
+    VStack(spacing: Pebble.Widget.tight) {
+      glyph
+      Text(title).widgetShrink(to: 0.55, .caption, points: 12)
+    }
   }
 
   private func idleGlyph(_ name: String, size: CGFloat) -> some View {

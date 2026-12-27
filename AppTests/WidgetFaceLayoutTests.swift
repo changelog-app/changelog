@@ -58,7 +58,8 @@ struct WidgetFaceLayoutTests {
               }
               try options.check(
                 face, size: proposal.size, minimum: fixture.minimum, typeSize: typeSize,
-                context: context, expectsPlotLabels: hasPlot, elements: elements)
+                context: context, expectsPlotLabels: hasPlot, elements: elements,
+                known: knownIssue(fixture.name, family: family, on: proposal, standby, options))
             }
           }
         }
@@ -126,6 +127,22 @@ struct WidgetFaceLayoutTests {
         return try #require(reading.lines.map(\.bounds.height).max())
       }
       #expect(heights[0] < heights[1] && heights[1] < heights[2], "\(phone.screen): \(heights)")
+    }
+  }
+
+  /// Listed on #671: https://github.com/changelog-app/changelog/issues/671#issuecomment-8109770123
+  private func knownIssue(
+    _ state: String, family: WidgetFamily, on phone: Proposal, _ standby: Bool,
+    _ options: WidgetTextLayout.Configuration
+  ) -> String? {
+    switch (family, state) {
+    case (.systemLarge, "fluid ounces") where phone.screen == "320" && !standby:
+      "feed detail truncated"
+    case (.accessoryRectangular, "12:58 AM")
+    where options.locale == "en_US"
+      && (phone.screen == "320" || phone.screen == "375x667" && options.weight == .bold):
+      "feed time below 9 pt"
+    default: nil
     }
   }
 

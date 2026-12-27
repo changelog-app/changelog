@@ -85,6 +85,7 @@ extension Pebble {
   enum Widget {
     static let lockLine = LockLine()
     static let nextFeedComparison = NextFeedComparison()
+    static let smallestText: CGFloat = 9
     static let tight: CGFloat = 3
     static let chipGap: CGFloat = 10
     static let flexMinSmallMedium: CGFloat = 8, flexMinLarge: CGFloat = 12
@@ -94,5 +95,27 @@ extension Pebble {
     static let hero = Hero()
     static let counter = Counter()
     static let dynamicTypeCap: DynamicTypeSize = .xxLarge
+  }
+}
+
+/// Shrinks a text that would be cut off, never below `smallestText` (decision on #671).
+private struct WidgetShrink: ViewModifier {
+  @ScaledMetric private var points: CGFloat
+  private let scale: CGFloat
+
+  init(scale: CGFloat, points: CGFloat, style: Font.TextStyle) {
+    self.scale = scale
+    _points = ScaledMetric(wrappedValue: points, relativeTo: style)
+  }
+
+  func body(content: Content) -> some View {
+    content.minimumScaleFactor(min(1, max(scale, Pebble.Widget.smallestText / points)))
+  }
+}
+
+extension View {
+  /// `points` is the style's size at the default text size.
+  func widgetShrink(to scale: CGFloat, _ style: Font.TextStyle, points: CGFloat) -> some View {
+    modifier(WidgetShrink(scale: scale, points: points, style: style))
   }
 }

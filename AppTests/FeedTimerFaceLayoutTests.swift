@@ -34,7 +34,8 @@ struct FeedTimerFaceLayoutTests {
           context: "Island trailing, \(name)")
         try check(
           face.minimal, sizes: sizes.minimal, elements: kind == nil ? ["time"] : glyph,
-          options: options, context: "Island minimal, \(name)", expectsGlyph: kind != nil)
+          options: options, context: "Island minimal, \(name)", expectsGlyph: kind != nil,
+          known: kind == nil && duration > 600 ? "time truncated" : nil)
       }
     }
   }
@@ -65,7 +66,7 @@ struct FeedTimerFaceLayoutTests {
   private func check(
     _ view: some View, sizes: [[CGFloat]], elements: Set<String>,
     options: WidgetTextLayout.Configuration,
-    context: String, expectsGlyph: Bool = false
+    context: String, expectsGlyph: Bool = false, known: String? = nil
   ) throws {
     #expect(sizes.count == 2)
     let texts = elements.count { $0 == "time" || $0.hasSuffix("label") }
@@ -75,7 +76,8 @@ struct FeedTimerFaceLayoutTests {
       for typeSize in DynamicTypeSize.allCases where typeSize >= .large {
         try options.check(
           view, size: size, minimum: texts, typeSize: typeSize, context: context,
-          expectsGlyph: expectsGlyph, elements: elements)
+          expectsGlyph: expectsGlyph, elements: elements,
+          known: size.width < 40 ? known : nil)  // Listed on #671: only the smaller of the two slots.
       }
     }
   }

@@ -66,7 +66,7 @@ struct FeedTimerFace {
       .foregroundStyle(PebblePalette.dark.timer)
       .monospacedDigit()
       .lineLimit(1)
-      .minimumScaleFactor(0.15)
+      .widgetShrink(to: 0, .footnote, points: 13)
       .widgetLayoutMark(.text, "time")
       .frame(maxWidth: 58)
       .accessibilityLabel(Text(kind?.label ?? "Elapsed time"))

@@ -11,6 +11,7 @@ struct CareWidgetLockScreen: View {
   private let slot = CareTimesSlot(.accessoryRectangular)
   @Environment(\.dynamicTypeSize) private var dynamicTypeSize
   @Environment(\.locale) private var locale
+  @Environment(\.legibilityWeight) private var legibilityWeight
 
   private var running: Date? { content.snapshot?.runningFeedStart }
   private var feed: Date? { running ?? content.snapshot?.lastFeedStart }
@@ -48,11 +49,24 @@ struct CareWidgetLockScreen: View {
   }
 
   private var heads: some View {
-    CareTimesRow(slot: slot, minHeight: 22) { half in
+    // A status on two lines: centre both halves on the glyphs, as Small does.
+    let two = isWrapped(feed, active: running != nil) || isWrapped(diaper, active: false)
+    return CareTimesRow(
+      slot: slot, alignment: two ? .center : .firstTextBaseline, minHeight: 22
+    ) { half in
       if half == .feed { feedGlyph } else { CareGlyph(name: "glyph-diaper", size: 16) }
     } value: { half in
       half == .feed ? value(feed, active: running != nil) : value(diaper, active: false)
     }
+  }
+
+  private func isWrapped(_ date: Date?, active: Bool) -> Bool {
+    let bold = legibilityWeight == .bold
+    guard let date else {
+      return CareTimeFit.wraps("Not logged", room: slot.room(width), boldText: bold)
+    }
+    return !active && date <= now && now.timeIntervalSince(date) < 60
+      && CareTimeFit.wraps("just now", room: slot.room(width) - 2, boldText: bold)
   }
 
   private func value(_ date: Date?, active: Bool) -> CareTimeValue {

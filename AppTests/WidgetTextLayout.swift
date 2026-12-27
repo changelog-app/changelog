@@ -11,7 +11,8 @@ enum WidgetTextLayout {
 
     func check(
       _ view: some View, size: CGSize, minimum: Int, typeSize: DynamicTypeSize, context: String,
-      expectsGlyph: Bool = false, expectsPlotLabels: Bool = false, elements: Set<String> = []
+      expectsGlyph: Bool = false, expectsPlotLabels: Bool = false, elements: Set<String> = [],
+      known: String? = nil
     ) throws {
       let reading = try WidgetTextLayout.read(
         view.environment(\.locale, Locale(identifier: locale))
@@ -24,7 +25,12 @@ enum WidgetTextLayout {
           in: size, minimumTexts: minimum, expectsGlyph: expectsGlyph,
           expectsPlotLabels: expectsPlotLabels) + reading.missingElements(elements)
       let evidence = "\(context), \(size), \(locale), \(weight), \(typeSize)"
-      #expect(violations.isEmpty, "\(evidence): \(violations.joined(separator: "; "))")
+      // One listed violation of this case (#671). Anything else fails, and so does this one once it's fixed.
+      let rest = violations.filter { !($0 == known) }
+      #expect(rest.isEmpty, "\(evidence): \(rest.joined(separator: "; "))")
+      if let known {
+        withKnownIssue("#671") { #expect(!violations.contains(known), "\(evidence): \(known)") }
+      }
     }
   }
   struct Line {
@@ -55,12 +61,12 @@ enum WidgetTextLayout {
       if expectsGlyph && !inkedGlyph { failures.append("Missing glyph ink") }
       if expectsPlotLabels && plot.isEmpty { failures.append("Missing day-line labels") }
       failures += plotFailures
-      failures += truncated.map { "Text \($0) truncated" }
+      failures += truncated.map { "\(name($0)) truncated" }
       // The floor for shrinking (decision on #671). A cluster's count has its own fixed size.
       let counts = marks.filter { $0.element == "cluster count" }.flatMap(\.textOrigins)
       failures += lines.filter { line in
         line.points < 9 && !counts.contains { $0 == line.origin }
-      }.map { "Text \($0.text) is \($0.points) pt" }
+      }.map { "\(name($0.text)) below 9 pt" }
       let allText = lines + plot
       for (index, line) in allText.enumerated() {
         if !(line.text < 0 ? snapped : content).contains(line.bounds) {
@@ -88,6 +94,12 @@ enum WidgetTextLayout {
       return failures
     }
 
+    private func name(_ text: Int) -> String {
+      let origin = lines.first { $0.text == text }?.origin
+      let mark = marks.first { $0.kind == .text && origin.map($0.textOrigins.contains) == true }
+      return mark?.element ?? "Text \(text)"
+    }
+
     private func markViolations(in content: CGRect) -> [String] {
       var failures: [String] = []
       let shapes = marks.filter { $0.kind != .text && $0.kind != .plot }
@@ -101,7 +113,9 @@ enum WidgetTextLayout {
           let pair =
             mark.isInside(other) ? (mark, other) : other.isInside(mark) ? (other, mark) : nil
           if let (inner, outer) = pair {
-            if !outer.bounds.insetBy(dx: -0.5, dy: -0.5).contains(inner.bounds) {
+            // Chips stand a little above the line's frame by design.
+            let contained = outer.bounds.insetBy(dx: -0.5, dy: -0.5).contains(inner.bounds)
+            if inner.kind != .mark, !contained {
               failures.append(
                 "\(inner.kind) at \(inner.bounds) leaves \(outer.kind) \(outer.bounds)")
             }
