@@ -2,22 +2,21 @@ import XCTest
 
 extension QuickLogScreenshotTests {
   @MainActor
-  func captureOunceShortcuts(_ palette: Palette) throws {
+  func captureOunceShortcuts() throws {
     let app = try launchOnFreshSimulator(
-      palette,
       arguments: [
         "-qaJournal", UUID().uuidString, "-qaCustomizeSuite", UUID().uuidString,
         "-AppleLocale", "en_US", "-bottleVolumeUnit", "fluidOunces",
       ])
     tapWhenEnabled(app.buttons["settings"])
-    add(try captureBottleShortcuts(app, palette, unit: "fl oz", stem: "floz"))
+    try captureBottleShortcuts(app, unit: "fl oz", stem: "floz")
     app.terminate()
   }
 
   @MainActor
   func captureBottleShortcuts(
-    _ app: XCUIApplication, _ palette: Palette, unit: String, stem: String
-  ) throws -> XCTAttachment {
+    _ app: XCUIApplication, unit: String, stem: String
+  ) throws {
     let bottle = app.buttons["settingsBottleShortcuts"]
     let settings = app.scrollViews["settingsScroll"]
     for _ in 0..<5 where !bottle.isHittable { drag(settings, from: 0.65, to: 0.35) }
@@ -31,11 +30,8 @@ extension QuickLogScreenshotTests {
       XCTAssertEqual(field.label, "Shortcut \(index + 1), \(unit)")
       XCTAssertEqual(field.value as? String, value)
     }
-    let shot = try capture(
-      app, scroll: app.scrollViews.firstMatch,
-      named: "settings-bottle-shortcuts-\(stem)-\(palette.rawValue)",
-      palette: palette)
+    try shoot(
+      app, scroll: app.scrollViews.firstMatch, named: "settings-bottle-shortcuts-\(stem)-light")
     tapWhenEnabled(app.navigationBars["Bottle amount shortcuts"].buttons.firstMatch)
-    return shot
   }
 }

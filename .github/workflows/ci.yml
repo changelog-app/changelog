@@ -92,7 +92,15 @@ jobs:
         run: |
           scripts/install-supabase-cli.sh "$RUNNER_TEMP/supabase-cli"
           cli="$RUNNER_TEMP/supabase-cli/supabase"
-          "$cli" start --exclude storage-api,imgproxy,kong,mailpit,postgrest,postgres-meta,studio,edge-runtime,logflare,vector,supavisor > /dev/null
+          start() {
+            "$cli" start --exclude storage-api,imgproxy,kong,mailpit,postgrest,postgres-meta,studio,edge-runtime,logflare,vector,supavisor > /dev/null
+          }
+          # Another connection on the runner can hold port 54322 for a moment (#740). Once more, then red.
+          if ! start; then
+            "$cli" stop --no-backup || true
+            sleep 10
+            start
+          fi
           "$cli" db reset --no-seed --version 20261219030000
           "$cli" status -o json | python3 supabase/tests/instant_join.py "$cli" migration up
           "$cli" test db
@@ -141,7 +149,7 @@ jobs:
           python3 -m unittest discover -s tests -v
           ruby tests/workflow_invariants_test.rb
       - name: Format and lint
-        run: swift format lint --strict --recursive App Packages/Core/Sources Packages/Core/Tests
+        run: swift format lint --strict --recursive App Packages/Core/Sources Packages/Core/Tests QuickLogUITests
       - name: Check Core boundary and lint
         run: |
           mkdir -p "$RUNNER_TEMP/Packages/Core/Sources"
@@ -211,6 +219,7 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
           AREAS: ${{ needs.paths.outputs.test_areas }}  # Empty (main, or no answer): this job's half of every area.
+          LAYOUT: ${{ needs.paths.outputs.layout }}  # `false` skips the suites that draw every widget state.
         run: bash scripts/ci-ios.sh test
       - name: Extract synthetic screenshots
         if: needs.paths.outputs.test_areas != 'none'
@@ -406,6 +415,7 @@ jobs:
       test_areas: ${{ steps.paths.outputs.test_areas }}
       screens_areas: ${{ steps.paths.outputs.screens_areas }}
       planned: ${{ steps.paths.outputs.planned }}
+      layout: ${{ steps.paths.outputs.layout }}
       timer: ${{ steps.paths.outputs.timer }}
       core: ${{ steps.debounce.outputs.core }}
     steps:

@@ -1,9 +1,8 @@
 {
   "area": "Settings",
-  "minutes": 6,
+  "minutes": 5,
   "tests": [
-    "QuickLogScreenshotTests/testSettingsLight",
-    "QuickLogScreenshotTests/testSettingsDark"
+    "QuickLogScreenshotTests/testSettings"
   ],
   "paths": [
     "App/DiagnosticsReport.swift",
@@ -18,10 +17,9 @@
     "App/PushConnection.swift",
     "App/PushWake.swift",
     "App/QuickLogCustomize.swift",
-    "App/QuickLogView.swift",
     "App/SettingsPreferences.swift",
     "App/SettingsRows.swift",
-    "App/SettingsView*.swift",
+    "App/SettingsView.swift",
     "Packages/Core/Sources/Core/PhoneEraseMessage.swift"
   ],
   "light": [

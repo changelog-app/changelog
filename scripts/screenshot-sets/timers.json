@@ -1,17 +1,12 @@
 {
   "area": "Timers",
-  "minutes": 12.2,
+  "minutes": 4.1,
   "tests": [
-    "QuickLogScreenshotTests/testTimersLight",
-    "QuickLogScreenshotTests/testTimersDark"
+    "QuickLogScreenshotTests/testTimers"
   ],
   "paths": [
-    "App/AmountControl.swift",
-    "App/LogEntrySheets.swift",
     "App/PumpStopSheet.swift",
     "App/QuickLogCards.swift",
-    "App/QuickLogFeedback.swift",
-    "App/QuickLogView.swift",
     "App/RunningFeedAccessory.swift"
   ],
   "light": [

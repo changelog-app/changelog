@@ -1,16 +1,12 @@
 {
   "area": "Estimates",
-  "minutes": 5,
+  "minutes": 3.1,
   "tests": [
-    "QuickLogScreenshotTests/testEstimatesLight",
-    "QuickLogScreenshotTests/testEstimatesDark"
+    "QuickLogScreenshotTests/testEstimates"
   ],
   "paths": [
     "App/Estimate*.swift",
-    "App/QAEstimateFixture.swift",
-    "App/QuickLogView.swift",
-    "App/SettingsRows.swift",
-    "App/SettingsView*.swift"
+    "App/QAEstimateFixture.swift"
   ],
   "light": [
     "estimate-light-settings",
@@ -20,7 +16,8 @@
     "estimate-light-midnight",
     "estimate-light-details-midnight",
     "estimate-light-details-off",
-    "estimate-light-details-running"
+    "estimate-light-details-running",
+    "estimate-light-details-ax5"
   ],
   "dark": [
     "estimate-dark-settings",

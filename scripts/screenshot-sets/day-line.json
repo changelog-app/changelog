@@ -1,13 +1,11 @@
 {
   "area": "DayLine",
-  "minutes": 1.6,
+  "minutes": 0.6,
   "tests": [
-    "QuickLogScreenshotTests/testDayLineLight",
-    "QuickLogScreenshotTests/testDayLineDark"
+    "QuickLogScreenshotTests/testDayLine"
   ],
   "paths": [
     "App/DayLine.swift",
-    "App/TimelineScreen.swift",
     "Shared/CareDayLine.swift"
   ],
   "light": [

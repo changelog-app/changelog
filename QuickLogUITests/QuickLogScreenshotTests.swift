@@ -16,15 +16,16 @@ final class QuickLogScreenshotTests: EvidenceTestCase {
   func testTimelineNoteCanBeEditedAndRemoved() throws {
     // Kept banners: each save's banner stays until the next save replaces it, so slow simulators
     // cannot miss the 4 s window (flake sweep 2026-12-17).
-    let app = try launchOnFreshSimulator(
-      .light, arguments: ["-syntheticJournal", "-syntheticKeepSavedBanner"])
+    let app = try launchOnFreshSimulator(arguments: [
+      "-syntheticJournal", "-syntheticKeepSavedBanner",
+    ])
     exerciseTimelineNote(app)
   }
 
   @MainActor
   func testBottleSheetHidesWhileInactive() throws {
     // Its own journal: a bottle another test logged would fill in the amount.
-    let app = try launchOnFreshSimulator(.light, arguments: ["-qaJournal", UUID().uuidString])
+    let app = try launchOnFreshSimulator(arguments: ["-qaJournal", UUID().uuidString])
     let bottle = app.buttons["logBottle"]
     XCTAssertTrue(bottle.waitForExistence(timeout: 10))
     bottle.tap()
@@ -65,27 +66,16 @@ final class QuickLogScreenshotTests: EvidenceTestCase {
   }
 
   @MainActor
-  func launchWithSyntheticJournal(
-    _ palette: Palette, onConfirmation: ((XCTAttachment) -> Void)? = nil
-  ) throws -> XCUIApplication {
-    // Share the seed across appearance runs, but leave the default journal empty for SpringBoard.
+  func launchWithSyntheticJournal() throws -> XCUIApplication {
+    // Its own journal: a pump another test logged moves Today's rows under the banner, and the widget editor needs an
+    // empty default one.
     let app = try launchOnFreshSimulator(
-      palette, estimateEnabled: true,
-      arguments: ["-qaJournal", "00000000-0000-4000-8000-000000000714", "-qaInAppTimersOnly"])
-    // Appearance runs and retries can reuse the journal; only a fresh journal has no feeds.
+      estimateEnabled: true, arguments: ["-qaJournal", UUID().uuidString, "-qaInAppTimersOnly"])
     XCTAssertTrue(app.buttons["logBottle"].waitForExistence(timeout: 10))
-    if app.staticTexts["Nothing here yet. Your first entry starts the day."].exists {
-      XCTAssertEqual(
-        element("nextFeedEstimate", in: app).label, "Next feed estimate: after the first feed")
-    }
-    seedJournal(app) { name, title in
-      guard let onConfirmation else { return }
-      self.assertSaved(title, in: app)
-      let shot = XCTAttachment(screenshot: app.screenshot())
-      shot.name = "quick-log-\(palette.rawValue)-\(name)-saved"
-      shot.lifetime = .keepAlways
-      onConfirmation(shot)
-    }
+    XCTAssertTrue(app.staticTexts["Nothing here yet. Your first entry starts the day."].exists)
+    XCTAssertEqual(
+      element("nextFeedEstimate", in: app).label, "Next feed estimate: after the first feed")
+    seedJournal(app)
     seedEntries(app)
     // Relaunch before capturing: the running session, switched side and records must survive.
     app.terminate()
@@ -96,10 +86,9 @@ final class QuickLogScreenshotTests: EvidenceTestCase {
 }
 
 extension QuickLogScreenshotTests {
+  /// The number of pages.
   @MainActor
-  func captureJournal(
-    _ app: XCUIApplication, named name: String, palette: Palette
-  ) throws -> [XCTAttachment] {
+  func captureJournal(_ app: XCUIApplication) throws -> Int {
     XCTAssertTrue(app.buttons["stopNursing"].waitForExistence(timeout: 10))
     XCTAssertTrue(app.navigationBars["Today"].exists || app.navigationBars["Tonight"].exists)
     let feed = element("runningFeed", in: app)
@@ -116,10 +105,8 @@ extension QuickLogScreenshotTests {
       app.buttons[$0]
     }
     var remaining = [feed, bottle, diaper] + controls
-    var attachments: [XCTAttachment] = []
     for page in 1...7 {
-      attachments.append(
-        try capture(app, scroll: scroll, named: "\(name)-\(page)", palette: palette))
+      try shoot(app, scroll: scroll, named: "quick-log-light-\(page)")
       remaining.removeAll { element in
         guard element.exists else { return false }
         let frame = element.frame
@@ -134,15 +121,13 @@ extension QuickLogScreenshotTests {
         }
         return true
       }
-      if remaining.isEmpty {
-        return attachments
-      }
+      if remaining.isEmpty { return page }
       // Start inside the records, not on the pinned controls.
       let visible = min(1, (dockTop(app) - scroll.frame.minY) / scroll.frame.height)
       drag(scroll, from: 0.85 * visible, to: 0.20 * visible)
     }
-    XCTFail("\(name) did not show: \(remaining.map(\.debugDescription))")
-    return []
+    XCTFail("Today did not show: \(remaining.map(\.debugDescription))")
+    return 7
   }
 
   @MainActor
@@ -181,39 +166,5 @@ extension QuickLogScreenshotTests {
     XCTAssertTrue(rows.firstMatch.label.hasPrefix("Nursing"))
     tabs["Today"].tap()
     XCTAssertEqual(element("runningFeed", in: app).label, "Nursing, right side")
-  }
-
-  @MainActor
-  func capture(
-    _ app: XCUIApplication, scroll: XCUIElement, named name: String, palette: Palette,
-    pinnedTray: Bool = false
-  ) throws -> XCTAttachment {
-    if pinnedTray {
-      XCTAssertTrue(element("pinnedTray", in: app).waitForExistence(timeout: 10), name)
-    }
-    let screenshot = app.screenshot()
-    let image = try XCTUnwrap(screenshot.image.cgImage)
-    if pinnedTray {
-      try assertAXTray(app, image: image, palette: palette, named: name)
-    }
-    let window = app.frame
-    let viewport = scroll.frame.intersection(window)
-    let scaleX = CGFloat(image.width) / window.width
-    let scaleY = CGFloat(image.height) / window.height
-    // Sample the scroll view's gutter, including when a sheet is inset from the app window.
-    let strip = CGRect(
-      x: (viewport.minX - window.minX + 2) * scaleX, y: (viewport.midY - window.minY) * scaleY,
-      width: 8 * scaleX, height: 8 * scaleY)
-    let gutter = try XCTUnwrap(image.cropping(to: strip.integral))
-    let red = try evidenceRGB(in: gutter)[0]
-    switch palette {
-    case .light: XCTAssertGreaterThan(red, 180, "\(name) missing light background (red \(red))")
-    case .dark:
-      XCTAssertTrue((12...60).contains(red), "\(name) missing dark background (red \(red))")
-    }
-    let attachment = XCTAttachment(screenshot: screenshot)
-    attachment.name = name
-    attachment.lifetime = .keepAlways
-    return attachment
   }
 }

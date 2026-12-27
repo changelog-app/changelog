@@ -5,12 +5,10 @@ import notify
 extension QuickLogScreenshotTests {
   @MainActor
   func testSheetsStayOpenAcrossDynamicTypeBoundary() throws {
-    let app = try launchOnFreshSimulator(
-      .light,
-      arguments: [
-        "-qaJournal", UUID().uuidString, "-qaTestDynamicType", "YES",
-        "-AppleLanguages", "(en)", "-AppleLocale", "en_US", "-bottleVolumeUnit", "milliliters",
-      ])
+    let app = try launchOnFreshSimulator(arguments: [
+      "-qaJournal", UUID().uuidString, "-qaTestDynamicType", "YES",
+      "-AppleLanguages", "(en)", "-AppleLocale", "en_US", "-bottleVolumeUnit", "milliliters",
+    ])
     XCTAssertTrue(sizeProbe("large", in: app).waitForExistence(timeout: 10))
     try checkTodaySheetsAcrossDynamicType(in: app)
     try checkJournalSheetsAcrossDynamicType(in: app)
@@ -107,10 +105,9 @@ extension QuickLogScreenshotTests {
 
 extension QuickLogScreenshotTests {
   @MainActor
-  func captureSettings(_ palette: Palette) throws {
-    try captureOunceShortcuts(palette)
+  func captureSettings() throws {
+    try captureOunceShortcuts()
     let app = try launchOnFreshSimulator(
-      palette,
       arguments: [
         "-qaJournal", UUID().uuidString, "-nextFeedIntervalMinutes", "0", "-AppleLocale", "en_US",
         "-qaCustomizeSuite", UUID().uuidString, "-nightPalette", "on", "-qaCaptureCustomTime",
@@ -120,33 +117,27 @@ extension QuickLogScreenshotTests {
     XCTAssertEqual(gear.label, "Settings")
     XCTAssertFalse(element("versionFooter", in: app).exists)
 
-    if palette == .light {
-      add(
-        try capture(
-          app, scroll: app.scrollViews.firstMatch, named: "settings-gear", palette: .light))
-    }
+    try shoot(
+      app, scroll: app.scrollViews.firstMatch, named: "settings-gear")
 
     gear.tap()
-    try captureSettingsSheet(in: app, named: "settings-\(palette.rawValue)", palette: palette)
-    try customize(app, palette).forEach(add)
-    try captureAbout(in: app, named: "settings-about-\(palette.rawValue)", palette: palette)
-    if palette == .light {
-      app.buttons["settingsDone"].tap()
-      try captureEstimateSettings(in: app, named: "settings-estimate-off-tap")
-    }
+    try captureSettingsSheet(in: app, named: "settings-light")
+    try customize(app)
+    try captureAbout(in: app, named: "settings-about-light")
+    app.buttons["settingsDone"].tap()
+    try captureEstimateSettings(in: app, named: "settings-estimate-off-tap")
     app.terminate()
-    try captureEraseWarning(palette, interrupted: false)
-    try captureEraseWarning(palette, interrupted: true)
+    try captureEraseWarning(interrupted: false)
+    try captureEraseWarning(interrupted: true)
   }
   @MainActor
-  private func captureEraseWarning(_ palette: Palette, interrupted: Bool) throws {
+  private func captureEraseWarning(interrupted: Bool) throws {
     let failure = "--fake-account-cleanup-failure"
     let scenario =
       interrupted
       ? ["--fake-account-signed-out", "--fake-account-erase-interrupted", failure]
       : ["--fake-account-signed-in", "--fake-account-erase-unconfirmed"]
     let app = try launchOnFreshSimulator(
-      palette,
       arguments: [
         "-qaJournal", UUID().uuidString, "-AppleLanguages", "(en)", "-AppleLocale", "en_US",
       ] + scenario)
@@ -181,9 +172,7 @@ extension QuickLogScreenshotTests {
     }
     XCTAssertTrue(warning.isHittable)
     let state = interrupted ? "erase-interrupted" : "erase"
-    add(
-      try capture(
-        app, scroll: scroll, named: "settings-\(state)-\(palette.rawValue)", palette: palette))
+    try shoot(app, scroll: scroll, named: "settings-\(state)-light")
   }
 
   @MainActor
@@ -207,7 +196,7 @@ extension QuickLogScreenshotTests {
   }
 
   @MainActor
-  private func customize(_ app: XCUIApplication, _ palette: Palette) throws -> [XCTAttachment] {
+  private func customize(_ app: XCUIApplication) throws {
     let settings = app.scrollViews["settingsScroll"]
     let shortcuts = app.buttons["settingsTimeShortcuts"]
     let bottle = app.buttons["settingsBottleShortcuts"]
@@ -218,40 +207,32 @@ extension QuickLogScreenshotTests {
     XCTAssertEqual(bottle.value as? String, "Based on last bottle")
     XCTAssertTrue(app.buttons["settingsLogButtons"].isHittable)
     XCTAssertEqual(shortcuts.value as? String, "5 minutes, 15 minutes, 30 minutes ago. Ring on.")
-    let mode = palette.rawValue
-    let overview = try capture(
-      app, scroll: settings, named: "settings-customize-\(mode)", palette: palette)
-    let amounts = try captureBottleShortcuts(app, palette, unit: "mL", stem: "ml")
+    try shoot(
+      app, scroll: settings, named: "settings-customize-light")
+    try captureBottleShortcuts(app, unit: "mL", stem: "ml")
     tapWhenEnabled(shortcuts)
     let page = app.navigationBars["Time shortcuts"]
-    let custom = try captureCustomTime(app, palette)
+    try captureCustomTime(app)
     XCTAssertTrue(page.wait(for: \.isHittable, toEqual: true, timeout: Self.busyTimeout))
     XCTAssertTrue(app.switches["timeRingEnabled"].exists)
-    let detail = try capture(
-      app, scroll: app.scrollViews.firstMatch, named: "settings-time-shortcuts-\(mode)",
-      palette: palette)
+    try shoot(
+      app, scroll: app.scrollViews.firstMatch, named: "settings-time-shortcuts-light")
     tapWhenEnabled(page.buttons.firstMatch)
-    return [overview, amounts, detail, custom]
   }
 
   @MainActor
-  private func captureCustomTime(
-    _ app: XCUIApplication, _ palette: Palette
-  ) throws -> XCTAttachment {
+  private func captureCustomTime(_ app: XCUIApplication) throws {
     let navigation = app.navigationBars["Custom time shortcut"]
     XCTAssertTrue(navigation.waitForExistence(timeout: Self.busyTimeout))
     let sheet = app.scrollViews.containing(.textField, identifier: "Minutes").firstMatch
     XCTAssertEqual(sheet.textFields["Minutes"].value as? String, "5")
-    let custom = try capture(
-      app, scroll: sheet, named: "settings-custom-time-\(palette.rawValue)", palette: palette)
+    try shoot(app, scroll: sheet, named: "settings-custom-time-light")
     tapWhenEnabled(navigation.buttons["Cancel"])
-    return custom
   }
 
   @MainActor
-  func captureAutomatic(_ palette: Palette) throws {
+  func captureAutomatic() throws {
     let app = try launchOnFreshSimulator(
-      palette,
       arguments: [
         "-qaJournal", UUID().uuidString, "-qaNow", "2026-12-15T14:41",
         "-qaEstimateFixture", "learning", "-AppleLocale", "en_US",
@@ -269,8 +250,8 @@ extension QuickLogScreenshotTests {
       drag(today, from: 0.5, to: 0.25)
     }
     XCTAssertTrue(card.isHittable && card.frame.maxY <= dockTop(app))
-    let name = "estimate-\(palette.rawValue)"
-    add(try capture(app, scroll: today, named: "\(name)-learning", palette: palette))
+    let name = "estimate-light"
+    try shoot(app, scroll: today, named: "\(name)-learning")
     tapWhenEnabled(app.buttons["settings"])
     let settings = app.scrollViews["settingsScroll"]
     let interval = app.buttons["feedInterval"]
@@ -280,7 +261,7 @@ extension QuickLogScreenshotTests {
     XCTAssertEqual(
       interval.value as? String,
       "Automatic. Estimates the next feed from the last 48 hours of feed logs.")
-    add(try capture(app, scroll: settings, named: "\(name)-settings", palette: palette))
+    try shoot(app, scroll: settings, named: "\(name)-settings")
   }
 
   @MainActor
@@ -294,12 +275,12 @@ extension QuickLogScreenshotTests {
     XCTAssertTrue(estimate.isHittable)
     XCTAssertGreaterThanOrEqual(estimate.frame.height, 44)
     estimate.tap()
-    try captureSettingsSheet(in: app, named: name, palette: .light, focusEstimate: true)
+    try captureSettingsSheet(in: app, named: name, focusEstimate: true)
   }
 
   @MainActor
   private func captureSettingsSheet(
-    in app: XCUIApplication, named name: String, palette: Palette, focusEstimate: Bool = false
+    in app: XCUIApplication, named name: String, focusEstimate: Bool = false
   ) throws {
     XCTAssertTrue(app.navigationBars["Settings"].waitForExistence(timeout: 10))
     let scroll = app.scrollViews["settingsScroll"]
@@ -313,11 +294,11 @@ extension QuickLogScreenshotTests {
         .matching(NSPredicate(format: "value == %@", "This iPhone only"))
       XCTAssertTrue(caregivers.firstMatch.waitForExistence(timeout: 10))
     }
-    add(try capture(app, scroll: scroll, named: name, palette: palette))
+    try shoot(app, scroll: scroll, named: name)
   }
 
   @MainActor
-  private func captureAbout(in app: XCUIApplication, named name: String, palette: Palette) throws {
+  private func captureAbout(in app: XCUIApplication, named name: String) throws {
     let scroll = app.scrollViews["settingsScroll"]
     let copy = app.buttons["copyDiagnostics"]
     for _ in 0..<12 where !scroll.frame.contains(copy.frame) || !copy.isHittable {
@@ -326,6 +307,6 @@ extension QuickLogScreenshotTests {
     XCTAssertTrue(copy.isHittable)
     XCTAssertEqual(element("diagnosticsAccount", in: app).label, "Account")
     XCTAssertFalse(element("diagnosticsSync", in: app).exists)
-    add(try capture(app, scroll: scroll, named: name, palette: palette))
+    try shoot(app, scroll: scroll, named: name)
   }
 }

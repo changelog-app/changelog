@@ -19,7 +19,7 @@ final class WidgetScreenshotTests: EvidenceTestCase {
   /// retry finds the widget already placed.
   @MainActor
   func testQuickLogEditor() throws {
-    let app = try launchOnFreshSimulator(.light)
+    let app = try launchOnFreshSimulator()
     let springboard = XCUIApplication(bundleIdentifier: "com.apple.springboard")
     tapWhenEnabled(app.tabBars.buttons["Timeline"])
     let empty = app.staticTexts["No entries yet."]

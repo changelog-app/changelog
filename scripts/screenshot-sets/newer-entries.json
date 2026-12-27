@@ -1,13 +1,10 @@
 {
   "area": "Timeline",
-  "minutes": 6.7,
+  "minutes": 3.5,
   "tests": [
-    "QuickLogScreenshotTests/testNewerEntriesLight",
-    "QuickLogScreenshotTests/testNewerEntriesDark"
+    "QuickLogScreenshotTests/testNewerEntries"
   ],
   "paths": [
-    "App/BackupView.swift",
-    "App/CaregiversScreen.swift",
     "App/NewerEntriesNotice.swift",
     "App/QANewerFixture.swift"
   ],

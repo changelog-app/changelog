@@ -1,9 +1,8 @@
 {
   "area": "Today",
-  "minutes": 8,
+  "minutes": 4.1,
   "tests": [
-    "QuickLogScreenshotTests/testTodayLight",
-    "QuickLogScreenshotTests/testTodayDark"
+    "QuickLogScreenshotTests/testToday"
   ],
   "paths": [
     "App/Assets.xcassets/",
@@ -12,10 +11,8 @@
     "App/FeedText.swift",
     "App/Pebble/PebbleTokens.swift",
     "App/QuickLogCards.swift",
-    "App/QuickLogFeedback.swift",
     "App/QuickLogStore*.swift",
     "App/QuickLogView.swift",
-    "App/RunningFeedAccessory.swift",
     "Packages/Core/Sources/Core/DurationText.swift",
     "Shared/MinuteText.swift"
   ],

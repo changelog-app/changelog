@@ -1,9 +1,8 @@
 {
   "area": "SharingSetup",
-  "minutes": 10,
+  "minutes": 6.9,
   "tests": [
-    "QuickLogScreenshotTests/testCaregiversLight",
-    "QuickLogScreenshotTests/testCaregiversDark"
+    "QuickLogScreenshotTests/testCaregivers"
   ],
   "paths": [
     "App/CaregiverCamera.swift",
@@ -12,10 +11,10 @@
     "App/CaregiverInviteCode.swift",
     "App/CaregiverQA.swift",
     "App/CaregiverScanner.swift",
-    "App/CaregiversScreen*.swift",
-    "App/SettingsRows.swift",
-    "App/SettingsSyncSetup.swift",
-    "App/SettingsView*.swift"
+    "App/CaregiversScreen+Choice.swift",
+    "App/CaregiversScreen+Invite.swift",
+    "App/CaregiversScreen.swift",
+    "App/SettingsSyncSetup.swift"
   ],
   "light": [
     "caregiver-light-switch",

@@ -13,7 +13,10 @@ class EvidenceTestCase: XCTestCase {
     // A silent accessibility server stalls the tree query too (#502 run 50679164223): screenshot only.
     let stalled = Self.stalls.contains { issue.compactDescription.contains($0) }
     let (png, tree) = MainActor.assumeIsolated { () -> (Data, String?) in
-      (XCUIScreen.main.screenshot().pngRepresentation, stalled ? nil : Self.foreground().debugDescription)
+      (
+        XCUIScreen.main.screenshot().pngRepresentation,
+        stalled ? nil : Self.foreground().debugDescription
+      )
     }
     var issue = issue
     let screen = XCTAttachment(data: png, uniformTypeIdentifier: "public.png")
@@ -28,12 +31,15 @@ class EvidenceTestCase: XCTestCase {
     super.record(issue)
   }
 
-  static let stalls = ["Timed out while evaluating UI query", "Failed to get matching snapshot", "Lost connection"]
+  static let stalls = [
+    "Timed out while evaluating UI query", "Failed to get matching snapshot", "Lost connection",
+  ]
 
   @MainActor
   static func foreground() -> XCUIApplication {
     let app = XCUIApplication()
-    return app.state == .runningForeground ? app : XCUIApplication(bundleIdentifier: "com.apple.springboard")
+    return app.state == .runningForeground
+      ? app : XCUIApplication(bundleIdentifier: "com.apple.springboard")
   }
 
   /// " Visible: A · B · …": the first 25 distinct labels of the UI tree, 40 characters each.
@@ -45,6 +51,7 @@ class EvidenceTestCase: XCTestCase {
       if !label.isEmpty, !labels.contains(label) { labels.append(label) }
       if labels.count == 25 { break }
     }
-    return labels.isEmpty ? " Visible: no labeled element." : " Visible: " + labels.joined(separator: " · ")
+    return labels.isEmpty
+      ? " Visible: no labeled element." : " Visible: " + labels.joined(separator: " · ")
   }
 }

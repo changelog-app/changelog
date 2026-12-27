@@ -1,9 +1,8 @@
 {
   "area": "LogSheets",
-  "minutes": 3.8,
+  "minutes": 1.9,
   "tests": [
-    "QuickLogScreenshotTests/testLogSheetsLight",
-    "QuickLogScreenshotTests/testLogSheetsDark"
+    "QuickLogScreenshotTests/testLogSheets"
   ],
   "paths": [
     "App/AmountControl.swift",
@@ -13,7 +12,6 @@
     "App/LogPicker.swift",
     "App/LogTimeStepper.swift",
     "App/QuickLogGlyph.swift",
-    "App/QuickLogView.swift",
     "App/SheetVolume.swift",
     "Packages/Core/Sources/Core/LogTimeOffset.swift"
   ],

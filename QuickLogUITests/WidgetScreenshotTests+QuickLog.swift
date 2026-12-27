@@ -108,10 +108,19 @@ extension WidgetScreenshotTests {
       try tap("Remove", on: springboard, family: "home")
       XCTAssertTrue(icon.waitForNonExistence(timeout: 10))
     }
-    for mode in ["light", "dark"] {
-      addQuickLogBoard(try XCTUnwrap(editors[mode]), named: "widget-quick-log-edit-\(mode)")
-      addQuickLogBoard(try XCTUnwrap(faces[mode]), named: "widget-quick-log-installed-\(mode)")
+    try addPair(editors, named: "widget-quick-log-edit", gap: 40)  // It dims the Home Screen.
+    try addPair(faces, named: "widget-quick-log-installed", gap: 60)
+  }
+
+  /// Attaches both modes. The Home Screen has to follow the switch: dark is darker by at least `gap`.
+  private func addPair(_ pictures: [String: [UIImage]], named name: String, gap: Int) throws {
+    let red = try ["light", "dark"].map { mode in
+      let images = try XCTUnwrap(pictures[mode])
+      addQuickLogBoard(images, named: "\(name)-\(mode)")
+      return try images.map { try evidenceRGB(in: XCTUnwrap($0.cgImage))[0] }
     }
+    XCTAssertTrue(
+      zip(red[0], red[1]).allSatisfy { $0 > $1 + gap }, "\(name) never turned dark: \(red)")
   }
 
   /// One real tap: no unit test reaches the way from the installed button to the journal.

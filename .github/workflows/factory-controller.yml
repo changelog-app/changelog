@@ -206,7 +206,7 @@ jobs:
                               isinstance(x, str) and re.fullmatch(r"(?:(?:App|Packages|Shared|Widgets|Controls|AppTests|QuickLogUITests|ControlIntentTests|QATour|scripts|tests|supabase|\.github)/[\w+./-]+|project\.yml)", x) for x in v)
                           for v in fresh.values())):
                   raise ValueError("invalid freshness")
-          # Advisory too: plan screenshot names (planner.SHOT) the extraction fixtures don't know.
+          # Advisory too: plan screenshot names (planner.SHOT) no set file lists.
           if "shots" in grant:
               fields.add("shots")
               shots = grant["shots"]
@@ -338,10 +338,9 @@ jobs:
                   raise ValueError("invalid screenshot names")
               if shots:
                   note = ("Screenshot names: the plan maps approved mockups to " + ", ".join(f"`{x}`" for x in shots)
-                          + ", which the extraction fixtures on main don't know. Capture each under that exact name and "
-                          "register it in `scripts/screenshot-sets/` (widgets: `tests/test_ci_ios.py`). Before you finish, run "
-                          f"`python3 -m scripts.factory.shots {' '.join(shots)}`: "
-                          "it prints the names still missing. Advice only, the fixtures can be incomplete.")
+                          + ", which no set file on main lists. Capture each under that exact name in a UI test that "
+                          "already opens the screen, and list it in that test's `scripts/screenshot-sets/` file. Before you "
+                          f"finish, run `python3 -m scripts.factory.shots {' '.join(shots)}`: it prints the names still missing.")
                   agent["custom_instructions"] = "\n\n".join(t for t in (agent.get("custom_instructions"), note) if t)
               resource, body = "assignees", {"assignees": ["copilot-swe-agent[bot]"], "agent_assignment": agent}
           response = json.loads(subprocess.check_output(["gh", "api", "--method", "POST",

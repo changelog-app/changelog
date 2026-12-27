@@ -333,6 +333,9 @@ Keep the issue form unchanged and open. It must contain each of the
 Problem, Desired outcome, Acceptance criteria and Sensitive areas headings,
 and each of these checkboxes, exactly once: Data or privacy, Money or billing,
 Authentication or authorization.
+Tests: ask for unit tests. Ask for a new UI test or `QATour/` step only with
+the serious failure nothing else can catch, named in one sentence. A new
+screen joins the UI test that already opens its area.
 Include in the test checklist: stop after two red CI rounds; the weekly
 retro must flag the stalled change.
 Assign no one. Take no other actions.

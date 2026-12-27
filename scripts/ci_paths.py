@@ -4,7 +4,7 @@ skip:  pull_request → `skip=true` only when no changed path is in TRIGGERS.
 areas: a PR round runs only the UI tests of the areas its paths touch (scripts/screenshot-sets/*.json), light and dark,
        plus EveryRound's one test (owner 2026-12-25: a round took two hours). Pictures its approved plan maps count as
        touched. An edit in the UI tests runs the area whose tests use it; a helper of several areas gets one try, in the
-       shortest, and main's full suite runs the rest (owner 2026-12-26: rounds took 83 min). What nobody claims runs
+       shortest, and main's full suite runs the rest (owner 2026-12-25: changed files only). What nobody claims runs
        Today, so a new screen never gets zero pictures. `shares`: one Mac when setup and tests fit LIMIT minutes, else
        two. Main full suite: every area.
 Waits, holds, `proof` and the TestFlight pick: scripts/ci_flow.py.
@@ -18,6 +18,9 @@ from pathlib import Path
 import re
 import subprocess
 import sys
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))  # `python3 -I` leaves the checkout off sys.path.
+from scripts.factory.watchdog import BOT_ID, LINKS  # noqa: E402
 
 # Everything ci-ios builds, tests, runs or installs. tests/test_ci_paths.py pins it: may grow, never shrink.
 # #571 retired the Control Center extension and its test paths.
@@ -41,6 +44,19 @@ DRAWS = re.compile(r"(?m)^\s*(?:@\w+\s+)?import\s.*\b(?:SwiftUI|UIKit|WidgetKit)
 TIMER = ("App/FeedTimers.swift", "Shared/FeedTimerAttributes.swift", "App/FeedTimerIntents.swift",
          "Widgets/FeedTimerLiveActivity.swift", "QATour/FeedTimerTour.swift", "scripts/capture-feed-timer.sh",
          "scripts/ocr-lines.swift")
+# The two unit test suites that draw every widget and Live Activity state (5 min) run when one of these changes, else only
+# in main's full suite (owner 2026-12-25: changed files only). What draws nothing is exempt; a new file isn't.
+LAYOUT = ("Widgets/", "Shared/", "App/Pebble/PebbleTokens.swift", "App/Pebble/PebbleWidget*.swift",
+          "App/QuickLogGlyph.swift", "App/Assets.xcassets/", "docs/design/pebble-tokens.json",
+          "Packages/Core/Sources/Core/DayLineWindow.swift", "Packages/Core/Sources/Core/DurationText.swift",
+          "Packages/Core/Sources/Core/QuickLogWidgetLayout.swift", "Packages/Core/Sources/Core/WidgetSnapshot*.swift",
+          "Packages/Core/Sources/Core/WidgetTotals.swift", "Packages/Core/Sources/Core/Summary.swift",
+          "Packages/Core/Sources/Core/Timeline*.swift", "Packages/Core/Sources/Core/CareEvent.swift",
+          "Packages/Core/Sources/Core/FeedEstimate.swift", "AppTests/WidgetFaceLayout*",
+          "AppTests/WidgetTextLayout*", "AppTests/FeedTimerFaceLayout*", "AppTests/WidgetSizes.swift",
+          "AppTests/WidgetRaster.swift", ".github/workflows/ci.yml", "scripts/ci-ios.sh")
+NO_LAYOUT = ("Widgets/CarePushHandler.swift", "Widgets/CareWidgetProvider.swift", "Widgets/Info.plist",
+             "Widgets/*.entitlements", "Shared/LogButtonDefaults.swift", "Shared/WidgetCredentials.swift")
 SETS = Path(__file__).resolve().parent / "screenshot-sets"
 ROOT = Path(__file__).resolve().parents[1]
 
@@ -113,7 +129,7 @@ def source(path):
 
 def members(lines):
     """{line number: (type, name)} of a UI test file: the function, property or nested type each line belongs to, with the
-    lines right above it (attributes, comments). Read from the indentation, which `swift format lint --strict` holds."""
+    lines right above it (attributes, comments). Read from the indentation, which ci-core's `swift format lint` holds."""
     own, kind, outer, inside, current, level, edge, blank = {}, "", 0, 0, None, 0, 0, []
     for number, line in enumerate(lines, 1):
         code = line.lstrip()
@@ -160,12 +176,14 @@ def users():
     counts where it is called; `x.name` only for the members of other types than the tests' own (#714: `label` and `tap`
     matched every `button.label` and `.tap()`). XCTest calls an override itself, so every test reaches it."""
     uses, functions, others, tests, hooks, found = {}, set(), set(), {}, set(), {}
-    for path in sorted((ROOT / UI_TESTS).glob("*.swift")):
-        lines = source(path).splitlines()
+    files = [source(path).splitlines() for path in sorted((ROOT / UI_TESTS).glob("*.swift"))]
+    ours = {"", "self", "Self"}.union(*(own for lines in files for own in members(lines).values()))
+    for lines in files:
         for number, (kind, name) in members(lines).items():
             code = re.sub(r"(^|\s)//.*", "", lines[number - 1])
             for owner, dot, word, call in USE.findall(code):
-                uses.setdefault(name, set()).update({(word, bool(dot), bool(call)), (owner, False, False)})
+                if owner in ours:  # `XCTWaiter.wait(` isn't our `wait`.
+                    uses.setdefault(name, set()).update({(word, bool(dot), bool(call)), (owner, False, False)})
             if re.search(rf"\bfunc {name}\b", code):
                 functions.add(name)
             if "override " in code:
@@ -186,15 +204,10 @@ def users():
     return found
 
 
-BOT = 41898282  # github-actions[bot] posts the plans.
-# scripts/factory/review.py LINKS: the review reads the same plans.
-CLOSES = re.compile(r"(?im)^\s*(?:- )?(?:fix(?:es|ed)?|clos(?:e|es|ed)|resolv(?:e|es|ed)|part of) +#([1-9]\d*)[. \t]*$")
-
-
 def plans(number):
     """The published plans a PR builds. The review compares the pictures they name, so the round captures those too."""
     [pull, *_] = gh(f"pulls/{int(number)}")
-    links = list(dict.fromkeys(CLOSES.findall(pull["body"] or "")))[:3]
+    links = list(dict.fromkeys(LINKS.findall(pull["body"] or "")))[:3]
     found = []
     for link in links:
         try:
@@ -203,7 +216,7 @@ def plans(number):
             print(f"::warning::Plan check of #{link} failed ({type(error).__name__}); its pictures don't count.", file=sys.stderr)
             continue
         found += [c["body"] for c in comments
-                  if (c.get("user") or {}).get("id") == BOT and c["body"].startswith("Factory plan (v1)")]
+                  if (c.get("user") or {}).get("id") == BOT_ID and c["body"].startswith("Factory plan (v1)")]
     return "\n".join(found)
 
 
@@ -259,11 +272,17 @@ def areas(files, plan="", sets=None):
     return found | ({"Widgets"} if "WidgetEditor" in found else set())  # They warm the simulator for it (#491: red 3/3).
 
 
-# Minutes: build, first launch and unit tests take 13, EveryRound 1.3. One Mac up to the owner's 30 (2026-12-25).
-EVERY, SETUP, LIMIT = "EveryRound", 14.3, 30
+def draws(paths):
+    """Whether a round runs the LAYOUT suites. No file list: yes."""
+    return paths is None or any(hit(p, LAYOUT) and not hit(p, NO_LAYOUT) for p in paths)
 
 
-def shares(selected, sets=None):
+# Minutes: build, first launch and unit tests took 15.5 (median of 8 jobs, 2026-12-26), EveryRound 0.7, the LAYOUT suites
+# 5. One Mac up to the owner's 30 (2026-12-25).
+EVERY, SETUP, SUITES, LIMIT = "EveryRound", 16.2, 5, 30
+
+
+def shares(selected, sets=None, setup=SETUP):
     """(ci-ios-test areas, ci-ios-screens areas), each `none` or comma-separated."""
     minutes = {}
     for own in (registry() if sets is None else sets).values():
@@ -277,7 +296,7 @@ def shares(selected, sets=None):
         return sum(minutes[area] for area in areas)
 
     test, screens = [], []
-    if SETUP + length(minutes) <= LIMIT or len(groups) == 1:  # A second Mac can't shorten one group.
+    if setup + length(minutes) <= LIMIT or len(groups) == 1:  # A second Mac can't shorten one group.
         test = list(minutes)
     else:  # The longest first, each to the job with less so far.
         for group in sorted(groups.values(), key=length, reverse=True):
@@ -309,13 +328,14 @@ def main(mode):
             plan = plans(os.environ["PR_NUMBER"])
         except (KeyError, OSError, TypeError, ValueError, subprocess.SubprocessError) as error:
             print(f"::warning::Plan check failed ({type(error).__name__}); its pictures don't count.", file=sys.stderr)
+    layout = draws(paths)
     try:
-        test, screens = shares(areas(files, plan))
+        test, screens = shares(areas(files, plan), setup=SETUP + SUITES * layout)
     except (KeyError, OSError, TypeError, ValueError) as error:
         print(f"::warning::ci-ios area check failed ({type(error).__name__}); capturing all.", file=sys.stderr)
         test = screens = ""  # ci-ios.sh then runs half of every area in each job.
     values = {"skip": skip(paths), "test_areas": test, "screens_areas": screens, "planned": ",".join(pages(plan)),
-              "timer": paths is None or any(p in TIMER for p in paths)}
+              "layout": layout, "timer": paths is None or any(p in TIMER for p in paths)}
     for key, value in values.items():
         print(f"{key}={value if isinstance(value, str) else 'true' if value else 'false'}")
 

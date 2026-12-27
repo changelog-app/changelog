@@ -390,8 +390,8 @@ def freshness(repo, plan_id):
 
 
 def missing_shots(repo, plan_id):
-    """Approved screenshot names main's extraction fixtures don't know yet (#585: a first green iPhone round without its
-    four boards). Advice for the builder: the fixtures can be incomplete, so it never blocks."""
+    """Approved screenshot names no set file on main lists yet (#585: a first green iPhone round without its four
+    boards). Advice for the builder; it never blocks."""
     try:
         plan = parse_comment(api(f"repos/{repo}/issues/comments/{int(plan_id)}")["body"])
         return shots.unknown(stem for _, stem in plan.design_shots)
@@ -404,7 +404,7 @@ def annotate(repo, grant):
         if fresh := freshness(repo, grant["plan"]):
             grant["fresh"] = fresh
         if missing := missing_shots(repo, grant["plan"]):
-            print(f"#{grant['number']}: plan screenshots without an extraction fixture: {', '.join(missing)}.")
+            print(f"#{grant['number']}: plan screenshots in no set file: {', '.join(missing)}.")
             grant["shots"] = missing
     return grant
 

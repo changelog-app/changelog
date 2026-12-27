@@ -27,7 +27,6 @@ extension QuickLogScreenshotTests {
       (Self.convertedMeasurement, "Imperial", "21", "9.5"),
     ] {
       let measurement = row("growthRow", labeled: label, in: app)
-      if measurement.exists { continue }
       app.buttons["addMeasurement"].tap()
       let save = app.buttons["entrySave"]
       XCTAssertFalse(save.isEnabled)
@@ -44,19 +43,16 @@ extension QuickLogScreenshotTests {
     tapWhenEnabled(tabs["Timeline"])
     XCTAssertTrue(app.buttons["addEntry"].waitForExistence(timeout: 10))
     let note = row("timelineRow", labeled: "Note: \(Self.note)", in: app)
-    // Appearance runs and retries share this simulator. Reuse an existing fixture, even offscreen.
-    if !findRow(note, in: app) && !note.exists {
-      openNote(from: "addEntry", in: app)
-      let save = app.buttons["entrySave"]
-      XCTAssertFalse(save.isEnabled)
-      let text = app.descendants(matching: .any).matching(identifier: "noteText").firstMatch
-      typeFocused(Self.note, into: text)
-      XCTAssertTrue(save.wait(for: \.isEnabled, toEqual: true, timeout: 10))
-      save.tap()
-      XCTAssertTrue(save.waitForNonExistence(timeout: 10))
-      waitForBannerToClear(app)
-      XCTAssertTrue(findRow(note, in: app))
-    }
+    openNote(from: "addEntry", in: app)
+    let save = app.buttons["entrySave"]
+    XCTAssertFalse(save.isEnabled)
+    let text = app.descendants(matching: .any).matching(identifier: "noteText").firstMatch
+    typeFocused(Self.note, into: text)
+    XCTAssertTrue(save.wait(for: \.isEnabled, toEqual: true, timeout: 10))
+    save.tap()
+    XCTAssertTrue(save.waitForNonExistence(timeout: 10))
+    waitForBannerToClear(app)
+    XCTAssertTrue(findRow(note, in: app))
     tapWhenEnabled(tabs["Today"])
   }
 
@@ -118,12 +114,12 @@ extension QuickLogScreenshotTests {
   }
 
   @MainActor
-  func captureDayLineNearHour(_ palette: Palette) throws -> XCTAttachment {
+  func captureDayLineNearHour() throws {
     let arguments = [
       "-qaJournal", UUID().uuidString, "-qaDayLineFixture", "YES", "-qaDayLineNearHour", "YES",
       "-qaNow", "2025-12-15T06:05", "-AppleLanguages", "(en)", "-AppleLocale", "en_US",
     ]
-    let app = try launchOnFreshSimulator(palette, arguments: arguments)
+    let app = try launchOnFreshSimulator(arguments: arguments)
     let timeline = app.tabBars.buttons["Timeline"]
     XCTAssertTrue(timeline.waitForExistence(timeout: Self.busyTimeout))
     timeline.tap()
@@ -137,14 +133,11 @@ extension QuickLogScreenshotTests {
       layout = try TodayLayout.settled(in: app)
     }
     XCTAssertTrue(layout.viewport.contains(line.frame), "Day line must be fully visible")
-    return try capture(
-      app, scroll: scroll, named: "timeline-\(palette.rawValue)-near-hour", palette: palette)
+    try shoot(app, scroll: scroll, named: "timeline-light-near-hour")
   }
 
   @MainActor
-  func captureEntries(
-    _ app: XCUIApplication, mode: String, palette: Palette
-  ) throws -> [XCTAttachment] {
+  func captureEntries(_ app: XCUIApplication) throws {
     let tabs = app.tabBars.buttons
     tabs["Timeline"].tap()
     let running = app.buttons.matching(identifier: "timelineRow").firstMatch
@@ -161,27 +154,22 @@ extension QuickLogScreenshotTests {
       snapshotNode(tree) { $0.identifier == "stopNursing" && $0.elementType == .button })
     XCTAssertFalse(stop.frame.isEmpty)
     XCTAssertTrue(tree.frame.contains(stop.frame))
-    var shots = [
-      try capture(app, scroll: scroll, named: "timeline-\(mode)-1", palette: palette)
-    ]
+    try shoot(app, scroll: scroll, named: "timeline-light-1")
+    var page = 1
     for label in ["Note: \(Self.note)", Self.measurement] {
       let entry = row("timelineRow", labeled: label, in: app)
       if !visible(entry, in: scroll, app: app) {
         XCTAssertTrue(findRow(entry, in: app), label)
-        let name = "timeline-\(mode)-\(shots.count + 1)"
-        shots.append(try capture(app, scroll: scroll, named: name, palette: palette))
+        page += 1
+        try shoot(app, scroll: scroll, named: "timeline-light-\(page)")
       }
     }
 
-    shots += try captureGrowthEntries(app, mode: mode, palette: palette)
-    tabs["Today"].tap()
-    return shots
+    try captureGrowthEntries(app)
   }
 
   @MainActor
-  private func captureGrowthEntries(
-    _ app: XCUIApplication, mode: String, palette: Palette
-  ) throws -> [XCTAttachment] {
+  private func captureGrowthEntries(_ app: XCUIApplication) throws {
     app.tabBars.buttons["Growth"].tap()
     XCTAssertTrue(app.navigationBars["Growth"].exists)
     let measurement = row("growthRow", labeled: Self.convertedMeasurement, in: app)
@@ -189,20 +177,14 @@ extension QuickLogScreenshotTests {
     XCTAssertTrue(measurement.isHittable)
     let picker = app.segmentedControls["growthDisplayUnits"]
     XCTAssertTrue(picker.buttons["Metric"].isSelected)
-    var shots = [
-      try capture(
-        app, scroll: app.scrollViews.firstMatch, named: "growth-\(mode)-1", palette: palette)
-    ]
+    try shoot(app, scroll: app.scrollViews.firstMatch, named: "growth-light-1")
     XCTAssertTrue(row("growthRow", labeled: Self.measurement, in: app).isHittable)
     picker.buttons["Imperial"].tap()
     for label in ["Weight 9.26 lb", "Weight 21 lb, Length 9.5 in"] {
       let entry = row("growthRow", labeled: label, in: app)
       XCTAssertTrue(entry.waitForExistence(timeout: 10) && entry.isHittable, label)
     }
-    shots.append(
-      try capture(
-        app, scroll: app.scrollViews.firstMatch, named: "growth-\(mode)-2", palette: palette))
+    try shoot(app, scroll: app.scrollViews.firstMatch, named: "growth-light-2")
     picker.buttons["Metric"].tap()
-    return shots
   }
 }

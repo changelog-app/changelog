@@ -1,20 +1,11 @@
 {
   "area": "OfflineSync",
-  "minutes": 5.5,
+  "minutes": 1.9,
   "tests": [
-    "QuickLogScreenshotTests/testSyncSurfacesLight",
-    "QuickLogScreenshotTests/testSyncSurfacesDark"
+    "QuickLogScreenshotTests/testSyncSurfaces"
   ],
   "paths": [
-    "App/CaregiverSyncStatus.swift",
-    "App/CaregiversScreen.swift",
-    "App/JournalSyncFeedback.swift",
-    "App/QuickLogCards.swift",
-    "App/QuickLogView.swift",
-    "App/SettingsRows.swift",
-    "App/SettingsView*.swift",
-    "App/SharingStatusRow.swift",
-    "App/TimelineScreen.swift"
+    "App/JournalSyncFeedback.swift"
   ],
   "light": [
     "sync-light-online-today",

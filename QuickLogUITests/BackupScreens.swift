@@ -2,27 +2,14 @@ import XCTest
 
 extension QuickLogScreenshotTests {
   @MainActor
-  func testBackupExportLight() throws { try captureBackup(.export, palette: .light) }
+  func testBackupExport() throws { try captureBackup(.export) }
 
   @MainActor
-  func testBackupRestoreLight() throws { try captureBackup(.restore, palette: .light) }
+  func testBackupRestore() throws { try captureBackup(.restore) }
 
   @MainActor
-  func testBackupExportDark() throws { try captureBackup(.export, palette: .dark) }
-
-  @MainActor
-  func testBackupRestoreDark() throws { try captureBackup(.restore, palette: .dark) }
-
-  @MainActor
-  func testBackupHuckleberryLight() throws { try captureHuckleberry(.light) }
-
-  @MainActor
-  func testBackupHuckleberryDark() throws { try captureHuckleberry(.dark) }
-
-  @MainActor
-  private func captureHuckleberry(_ palette: Palette) throws {
+  func testBackupHuckleberry() throws {
     let app = try launchOnFreshSimulator(
-      palette,
       arguments: [
         "-qaJournal", UUID().uuidString, "-qaImportFixture", "YES", "-AppleLocale", "en_US",
       ])
@@ -39,17 +26,15 @@ extension QuickLogScreenshotTests {
     }
     XCTAssertEqual(element("huckleberryCount", in: app).label, "2 entries to import")
     XCTAssertTrue(app.buttons["huckleberryCancel"].isHittable)
-    add(
-      try capture(
-        app, scroll: scroll, named: "backup-\(palette.rawValue)-huckleberry", palette: palette))
+    try shoot(
+      app, scroll: scroll, named: "backup-light-huckleberry")
   }
 
   private enum Screen: String { case export, restore }
 
   @MainActor
-  private func captureBackup(_ screen: Screen, palette: Palette) throws {
+  private func captureBackup(_ screen: Screen) throws {
     let app = try launchOnFreshSimulator(
-      palette,
       arguments: [
         "-qaJournal", UUID().uuidString, "-qaBackupFixture", "YES", "-AppleLocale", "en_US",
         "-qaCompleteBackupShare", "YES",
@@ -89,19 +74,13 @@ extension QuickLogScreenshotTests {
     let range = element("backupRange", in: app).label
     XCTAssertFalse(range.isEmpty)
     if screen == .restore { XCTAssertTrue(range.contains(" to "), "Missing date range") }
-    let shot = try capture(
-      app, scroll: scroll,
-      named: "backup-\(palette.rawValue)-\(screen.rawValue)",
-      palette: palette)
-    if assertCancelDismissesBackup(in: app) {
-      add(shot)
-      try captureBackupResult(screen, palette: palette, in: app)
-    }
+    try shoot(app, scroll: scroll, named: "backup-light-\(screen.rawValue)")
+    if assertCancelDismissesBackup(in: app) { try captureBackupResult(screen, in: app) }
   }
 
   @MainActor
   private func captureBackupResult(
-    _ screen: Screen, palette: Palette, in app: XCUIApplication
+    _ screen: Screen, in app: XCUIApplication
   ) throws {
     let exporting = screen == .export
     let target = app.buttons[exporting ? "settingsExport" : "settingsRestore"]
@@ -118,10 +97,8 @@ extension QuickLogScreenshotTests {
     XCTAssertEqual(exits.count, 1)
     XCTAssertEqual(exits.first?.identifier == "backupDone", exporting)
     XCTAssertFalse(app.buttons["backupCancel"].isHittable)
-    add(
-      try capture(
-        app, scroll: scroll, named: "backup-\(palette.rawValue)-\(screen.rawValue)-result",
-        palette: palette))
+    try shoot(
+      app, scroll: scroll, named: "backup-light-\(screen.rawValue)-result")
   }
 
   @MainActor

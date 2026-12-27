@@ -1,15 +1,11 @@
 {
   "area": "Practice",
-  "minutes": 2.5,
+  "minutes": 0.5,
   "tests": [
-    "QuickLogScreenshotTests/testPracticeLight",
-    "QuickLogScreenshotTests/testPracticeDark"
+    "QuickLogScreenshotTests/testPractice"
   ],
   "paths": [
-    "App/PracticeLaunch.swift",
-    "App/QuickLogCards.swift",
-    "App/QuickLogView.swift",
-    "App/TimelineScreen.swift"
+    "App/PracticeLaunch.swift"
   ],
   "light": [
     "quick-log-light-practice",
