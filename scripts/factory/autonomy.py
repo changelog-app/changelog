@@ -15,7 +15,7 @@ from urllib.parse import quote
 from .canary import (APP_LOGIN, CODEQL, FILE, FINDING_LABEL, FOLLOWUP_LABEL, JOBS, NOTE, PART_LINE, RULE, UNBLOCKER,
                      finding, finding_body, followup, followup_body, followup_title,
                      finding_title, main_red, red_body, red_title, self_fix)
-from . import device_test, guardrail_report, review, selffix
+from . import guardrail_report, review, selffix
 from .. import ci_flow, ci_paths
 from . import qa_judge
 from .owner_identity import is_owner
@@ -249,7 +249,6 @@ def followups(repo):
                 return number
             number = links[number][0]
         return number
-    devices = device_test.device_issues()  # Their last proof is a test (ADR 0022), not a follow-up.
     opened = []
     for pr in api(f"{root}/pulls?state=closed&base=main&sort=updated&direction=desc&per_page=30"):
         parts = sorted({int(m) for m in PART_LINE.findall(pr.get("body") or "")})
@@ -258,7 +257,7 @@ def followups(repo):
         for number in sorted({origin(n) for n in parts}):
             spent = {n for n in parts if n != number and origin(n) == number}
             if (any(origin(k[0]) == number and k[1] == pr["number"] for k in known)
-                    or (spent | {number}) & devices or any(origin(links[n][0]) == number for n in live - spent)
+                    or any(origin(links[n][0]) == number for n in live - spent)
                     or sum(origin(k[0]) == number for k in known) >= FOLLOWUP_MAX):
                 continue
             idea = api(f"{root}/issues/{number}")
@@ -312,7 +311,7 @@ def followups(repo):
     for number, last in newest.items():
         done = rows.get(last, {})
         # Only an untouched spent follow-up (continued by a newer one, never reopened) may stay open.
-        if ((done.get("state"), done.get("state_reason")) != ("closed", "completed") or number in devices
+        if ((done.get("state"), done.get("state_reason")) != ("closed", "completed")
                 or number in unresolved or any(origin(n) == number and (
                     n not in {k[0] for k in links.values()} or reopened(n)) for n in live)
                 or not (pr := completed_by(root, last, done.get("closed_at")))):
@@ -329,7 +328,7 @@ def followups(repo):
     return opened
 
 
-ORIGIN_HOLDS = {"factory:halt", "factory:parked", "factory:blocked", "blocked", "needs:decision", "needs:test",
+ORIGIN_HOLDS = {"factory:halt", "factory:parked", "factory:blocked", "blocked", "needs:decision",
                 "factory:stalled", "shelved"}
 
 
@@ -570,11 +569,6 @@ def main(argv):
         print(f"Follow-up ideas opened: {followups(repo)}")
     except ERRORS:
         print("::warning::Follow-up ideas skipped.")
-    try:
-        # Every wake: an owner result arrives as an issue comment, a new upload as a main CI run.
-        print(f"Device checks: {device_test.main(repo, now, app_write)}")
-    except ERRORS:
-        print("::warning::Device checks skipped.")
     try:
         with open(os.environ["GITHUB_EVENT_PATH"], encoding="utf-8") as source:
             payload = json.load(source)

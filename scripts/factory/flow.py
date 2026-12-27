@@ -43,7 +43,6 @@ IDEA_HOLDS = ("factory:halt", "factory:parked", "factory:rejected", "factory:blo
 # The factory gave up on its own.
 STUCK = ("factory:stalled", "factory:plan-failed")
 OWNER_LABELS = {"factory:halt", "factory:blocked", "shelved", "design:approved", "decision:made"}
-TEST = "needs:test"
 # Starting a deploy by hand is planned work, unless the deploy before it failed.
 DEPLOY, DEPLOY_CAP = "supabase-deploy.yml", timedelta(minutes=15)  # The job's own time limit.
 RECOVERED = {"failure", "cancelled", "timed_out", "startup_failure"}
@@ -648,7 +647,6 @@ class Incidents:
     def __init__(self, snap, f, rows, now):
         self.snap, self.f, self.now = snap, f, now
         self.run_pr = {r["id"]: n for n, runs in f.ci_runs.items() for r in runs}
-        self.tested = {n for n, events in snap["events"].items() if any(e.get("label") == TEST for e in events)}
         self.rows = [r | {"cls": self.classify(r)} for r in rows]
         self.list = self.group([r for r in self.rows if r["cls"] == "recovery"])
 
@@ -677,7 +675,7 @@ class Incidents:
         code, n = r["code"], r["n"]
         if code == "x":
             return "automation"
-        if code == "g" or n in self.tested and code == "a":
+        if code == "g":
             return "relay" if r.get("relay") else "owner"
         if r.get("relay"):
             return "relay"

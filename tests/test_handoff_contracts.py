@@ -73,7 +73,7 @@ class HandoffContractTests(unittest.TestCase):
         must = (shape.replace("<head SHA from above>", HEAD).replace("<must-fix or clean>", "must-fix")
                 .replace("<one concrete defect per line, or \"none\">", "`App/QuickLogView.swift:12`: the timer resets.")
                 .replace("<at most three, or \"none\">", "none")
-                .replace("#<issue>: <complete, partial, inconclusive or device>", "#7: complete"))
+                .replace("#<issue>: <complete, partial or inconclusive>", "#7: complete"))
         clean = must.replace("Verdict: must-fix", "Verdict: clean").replace(
             "- `App/QuickLogView.swift:12`: the timer resets.", "- none")
         for body, verdict in ((must, "must-fix"), (clean, "clean")):

@@ -520,19 +520,6 @@ recommendation. Owner replies on the idea after the card (letter, `ok`/👍 reco
 own words ≤1000 chars); reply wakes controller. Card emoji still count on next wake. Controller records one final
 `Recorded your choice: X` (or quoted `Recorded your answer`) receipt beside the card, collapses the card and flips
 `needs:decision` → `decision:made`. Hold, question, bad letter or too-long reply → one note on the idea.
-Device checks (owner-approved 2026-12-23, ADR 0022): `.github/factory/device-checks.json` on main lists criteria CI
-can't observe (two phones, real push, Lock Screen, Island); a PR nominates one by adding an entry. Checks that delete
-data run on simulators, never on the owner's phone: `simulators` lists their issues, no card. `autonomy daily`
-(every wake) runs `device_test`: after a verified upload (`testflight` green + `TestFlight uploaded <sha>` step, or
-the upload step before #606) containing the entry's `after` commit → one card on the source issue (build, steps,
-expected, reply grammar; no mention) + `needs:test`; never beside `needs:decision`, never during a halt. Owner's
-fresh unedited first line `PASS N`/`FAIL N: notes` for the card's build counts; edited, stale build or missing
-screenshots → one note; emoji never. Pass → receipt, label off, App closes the source as completed when `complete`
-(parked dependents resume); each `covers` idea gets one linked result and closes too (never its own card). Fail
-→ receipt, label off, one App fix idea (`factory:device-test`, exact shape, notes cut
-to safe characters + reply link; `canary.device_fail`); next card only once that idea closed completed and a newer
-upload contains its closing commit. One `@owner` reminder per card after 24 h without an owner comment. Results stay
-out of decision replies and design feedback.
 `assignment-plan` runs after `decisions`: receipt and assignment share a run. Owner cards elsewhere sit on their
 item too: a privacy revert pings on its revert PR, a Firebase major on its Dependabot PR; a design round only for a new visual
 direction or a reversal (ADR 0020). Stall notes go on the stalled item, other factory health to the #84
@@ -650,15 +637,15 @@ of a linked host has its own `Fixes`/`Part of` line, until old bundles finish. D
 idea's plan, owner decision and source acceptance criteria (issue text still hashing
 to its `factory-input:v2` marker; else UNVERIFIED). Its verdict ends with `Delivery:` (text after a state is fine, #699; only a bare `complete` counts, else `inconclusive`)
 (`complete` = every source and plan criterion has evidence in this head's diff;
-`partial`, `inconclusive`, `device`); no section → invalid. Cut plan, unverified or
-cut criteria, or files not shown → head-bound `factory-review-partial` marker. A merge
-may close an idea only on `complete` in a full review of the live head with no device
-check (ADR 0022) pending; else hold `partial_delivery`. New head → one re-review; a
+`partial`, `inconclusive`; what only a real iPhone, real push or a deploy can show
+never holds it back); no section → invalid. Cut plan, unverified or cut criteria, or files not shown → head-bound `factory-review-partial` marker. A merge
+may close an idea only on `complete` in a full review of the live head; else hold
+`partial_delivery`. New head → one re-review; a
 pre-`Delivery:` verdict → one re-check; both wait ≤30 min (`review_waiting`), then
 the closer is unconfirmed. A verdict that holds an idea waits for green required
 checks, and if it came before they went green (captures not yet there, #631) →
 one re-review of that head (`factory-delivery-final`), same wait; then it acts. Copilot PR: the App rewrites only the generated
-`- Fixes #N` suffix line to `- Part of #N` for partial, device or unconfirmed
+`- Fixes #N` suffix line to `- Part of #N` for partial or unconfirmed
 (re-reads body, head, commits; another closer in body or commits, or any move → no
 edit), then removes Copilot's Development link to N (`removeCloseIssueReferences`,
 Actions token; that link closes on merge whatever the body says, #613/#612/#605).
@@ -675,8 +662,7 @@ the session that followed it → one visible note (#587: Copilot can't edit its
 suffix); never released. After a Copilot PR (bot author, or owner shown as author with Copilot assigned and a
 Copilot session on its timeline, #612) merges with `Part of #N` on an idea Copilot was assigned, `autonomy` files one App
 follow-up idea (`factory:followup`, exact shape; one open at a time, ≤2 per idea,
-none for device-check ideas, merges from 2026-12-23 09:00Z) and notes it on #N, so
-the rest ships without reassigning #N (ADR 0013). Its planner input (`canary.planner_output`) adds #N's context as
+merges from 2026-12-23 09:00Z) and notes it on #N, so the rest ships without reassigning #N (ADR 0013). Its planner input (`canary.planner_output`) adds #N's context as
 data, from unedited github-actions comments only: criteria as planned (`factory-input:v2` hash, else UNVERIFIED),
 newest plan, decision receipts, and the factory review of the PR's merged head; missing, cut or unreadable parts are
 named (#643, #644). `Part of` a follow-up continues its original idea: new follow-up and note there, same ≤2 cap per
@@ -859,17 +845,15 @@ annotation text), `flow.py` derives; both consumers share them.
     rest to the full run. No Project scan, CI history or costs.
   - Full: `daily` = cron 13:07 UTC, else `project` once no full run succeeded since 13:00 UTC (retry ≤ hourly); a
     `daily` run stops if a full run already succeeded since 13:00 UTC, so cron + fallback never both scan a day.
-    `full` = manual dispatch, always runs. Items: ideas, every PR, open `needs:decision` / `needs:test` items. Order: asks + device
-    checks → open or incomplete rows → terminal rows changed ≤26 h, pending uploads → history newest first
+    `full` = manual dispatch, always runs. Items: ideas, every PR, open `needs:decision` items. Order: asks → open or incomplete rows → terminal rows changed ≤26 h, pending uploads → history newest first
     (`HISTORY_SHARE` of cap). Per 10-item chunk: read, add, write; Stage written last; unreadable runs keep last-known metrics. Zero progress
   with backlog = red. Step summary: counts only. Errors log codes only. Views reconciled by name
   (`updateProjectV2View`); roadmap dates + charts have no API.
 - Recovery incidents. Each human-identity action (`flow.interventions`) gets a class (`flow.CLASSES`) from evidence:
   recovery (steering or commits on a held/red PR, unlabel of a bot hold, re-run of a failed attempt, manual dispatch
   (a server deploy only when the deploy attempt before it had failed, else delivery),
-  off-factory PR fixing a held item), owner input (decision answers incl. emoji receipts, owner holds, device-check
-  replies), relay (flagged agent post), off-factory delivery, automation side effects (merge closures, PR-creation and
-  controller assignments), unknown. `flow.Incidents` groups recovery by item lineage (off-factory fix joins the held
+  off-factory PR fixing a held item), owner input (decision answers incl. emoji receipts, owner holds), relay
+  (flagged agent post), off-factory delivery, automation side effects (merge closures, PR-creation and controller assignments), unknown. `flow.Incidents` groups recovery by item lineage (off-factory fix joins the held
   item; re-run joins its PR) and closes on a green round, merge or close; a later failure opens a new one. Owner-token
   factory comments end with a recognized `AUTOMATION` marker. Counted from 12-14 (old workflows dispatched as owner).
 - Local dashboard (`flow_dashboard.py` + `flow_front.py` + `flow_page.py`, Plotly pinned): renders locally, never

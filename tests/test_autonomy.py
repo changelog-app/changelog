@@ -350,8 +350,6 @@ class FollowupTests(unittest.TestCase):
             self.assertEqual(a.followups(REPO), [])  # At most two per idea.
             first = ideas[0]
             ideas.clear()
-            with patch.object(a.device_test, "device_issues", return_value={596}):
-                self.assertEqual(a.followups(REPO), [])  # Its last proof is a test (ADR 0022).
             fields = ("script", "scripts/factory/retro.py", "report", "KeyError")
             source.update(user=APP, labels=[{"name": c.FIX_LABEL}], title=c.fix_title(*fields),
                           body=c.fix_body(*fields, 9, "a" * 40, ["report"]))
@@ -463,7 +461,7 @@ class FollowupOriginTests(unittest.TestCase):
                          [("PATCH", f"repos/{REPO}/issues/596", {"state": "closed", "state_reason": "completed"})])
         for case in ({"ideas": [idea(644, 524, 612, "closed", "completed"), idea(649, 644, 645)]},  # Not the newest.
                      {"ideas": [chain[0], idea(649, 644, 645, "closed", "not_planned")]},  # Shelved.
-                     {"ideas": chain, "reopened": "2026-12-24T11:00:00Z"}, {"ideas": chain, "labels": ["needs:test"]},
+                     {"ideas": chain, "reopened": "2026-12-24T11:00:00Z"}, {"ideas": chain, "labels": ["needs:decision"]},
                      {"ideas": chain, "verdict": "partial"}, {"ideas": chain, "state": "closed"},  # Second run: done.
                      # Astra on #667: only admission's reading of the merged head's newest verdict counts.
                      {"ideas": chain, "reviews": [review("partial", "Nits:\n- #649: complete\n\n")]},

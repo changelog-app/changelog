@@ -287,7 +287,7 @@ proof of enforcement.
   A signed-out background wake or interrupted erase only ends unmatched timers.
   [Current delivery](sync-design.md#92-planning-per-event)
   sends no remote starts, even for retained tokens. The migration ended legacy sessions, so queued
-  starts fail validation. Check on two phones with the erased app terminated.
+  starts fail validation.
   The simulator cannot prove APNs delivery.
 
 ## Credentials and admission

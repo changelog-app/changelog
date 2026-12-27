@@ -159,19 +159,6 @@ options with their tradeoffs and a recommendation.
 [Everything waiting on you](https://github.com/changelog-app/changelog/issues?q=is%3Aopen+label%3Aneeds%3Adecision)
 is one filter away.
 
-Device checks are separate. When an idea has a step CI can't see, like two
-phones syncing, a real push or the Lock Screen timer, the factory waits until a
-TestFlight build with the change has uploaded. Then it posts the steps on the
-idea with the build number and adds the yellow `needs:test` label, again
-without mentioning you (one reminder after a day). Reply with `PASS 2100` or
-`FAIL 2100: step 2, no timer on B` on the first line, using the build number
-on the card, and attach any screenshots the card asks for. A pass closes the
-idea when it was the last check, and work waiting on it resumes. A fail opens
-one fix idea, and a fresh card follows once a build with the fix is up. Use
-synthetic data only, and hide notifications, invite codes and account details.
-[Device checks waiting on you](https://github.com/changelog-app/changelog/issues?q=is%3Aopen+label%3Aneeds%3Atest)
-have their own filter.
-
 Reply on the idea with the letter you want, or 👍 (or `ok`) for the
 recommendation. If no option fits, write your own answer in up to 1,000
 characters, and Copilot will follow it instead of the options. Until your
@@ -457,7 +444,7 @@ tracking. Adding the signing capabilities alone doesn't send journal entries.
 4. Open Email on the same page and turn it off, so nobody can sign up with an
    email address.
 
-### Check sharing on two devices
+### Share one log on two devices
 
 You need a TestFlight build from after December 24, 2026 on both devices. They can
 use the same Apple Account or different ones. This uploads your real entries, so
@@ -474,28 +461,14 @@ only join devices you want in the log.
    Either way, that device shows the shared log from then on. If you leave or sign
    out and come back to the same log, you're asked again only when the device has
    something the log doesn't.
-4. Lock one device and log a diaper on the other. The locked one's widgets should
-   update within about a minute. iOS sometimes holds an update back, mostly in Low
-   Power Mode, and catches up when you open the app.
-5. Start nursing on one device. The other won't show it until you stop the timer.
-   Delete an entry and undo it, and check that the other device follows.
+
+The other device's widgets usually update within about a minute. iOS sometimes holds
+an update back, mostly in Low Power Mode, and catches up when you open the app. A
+running timer shows only on the device that started it.
 
 A device that was in the practice log now opens as **This iPhone only**, with its own
 entries. The practice log is still on the server. To remove it, open Caregivers with
 the account that created it and tap **Delete practice log**.
-
-### Demo mode trial
-
-Wait for a TestFlight build that shows **Start demo** in Settings > Caregivers.
-The demo stays on one device and never shares anything.
-
-1. Note what the phone shows in its journal, settings and widgets, then tap
-   **Start demo**. Check that Today opens with fresh samples and that **Temporary
-   sample log** and **End demo** stay visible as you move through tabs, detail
-   pages and log sheets.
-2. Go offline and relaunch the phone. It should reopen in the demo. Tap **End
-   demo** while it's still offline. Check that the samples and the demo timer are
-   gone, and that the journal, settings and widgets match what you noted.
 
 ### If sync stops after a quiet week
 

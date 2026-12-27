@@ -67,7 +67,6 @@ DONE_TODAY = sync_run("2026-12-23T13:10:00Z", title=pw.FULL)
 class ChangesTests(unittest.TestCase):
     def test_stage_inputs_only(self):
         cases = [(event("labeled", "x", 1, label={"name": "plan:posted"}), True),
-                 (event("labeled", "x", 1, label={"name": "needs:test"}), True),
                  (event("labeled", "x", 1, label={"name": "factory:critic-pass"}), False),
                  (event("assigned", "x", 1, assignee={"login": "Copilot"}), True),
                  (event("assigned", "x", 1, assignee={"login": "someone"}), False),

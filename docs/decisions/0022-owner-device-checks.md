@@ -1,6 +1,7 @@
 # Owner device checks
 
-Status: Accepted
+Status: Superseded by [ADR 0023](0023-delivery-check.md) (owner 2026-12-27, from chat).
+Why: owner does no phone checks. What tests prove counts as working; a problem he notices becomes a follow-up idea.
 
 ## Context
 Owner approved 2026-12-23 (zero-interventions plan, coordinator relay): some

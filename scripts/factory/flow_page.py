@@ -204,7 +204,7 @@ def tiles(m):
         tile(len(unknown), "Actions to check", '<span class="delta">no evidence either way, 7 days</span>'),
         tile(len(owner), "Owner input, 7 days", f'<span class="delta">{sum(1 for r in owner if r["cls"] == "relay")} '
              f'relayed</span><span class="goal"><a href="{REPO_URL}/issues?q=is%3Aopen+label%3Aneeds%3Adecision">open '
-             f'asks</a> · <a href="{REPO_URL}/issues?q=is%3Aopen+label%3Aneeds%3Atest">device checks</a></span>'),
+             f'asks</a></span>'),
         tile(f"{len(ships) / 7:.1f}", "Ideas shipped per day", delta(len(ships), len(ships_prior), lower_is_better=False),
              sparkline([sdaily.get(d, 0) for d in complete])),
         tile(fmt_h(med), "Median filed → merged", (delta(med, med_prior) if med else "") +
@@ -257,7 +257,7 @@ def interventions(p):
         f'<a href="{esc(r["url"])}">{esc("#" + str(r["n"]) if r["n"] else "run")}</a></li>'
         for r in reversed([r for r in m["actions"] if r["cls"] != "automation"][-16:]))
     return (band("Recovery incidents", "One incident per item and failure, from the first manual action until a green "
-                 "round, merge or close. Owner answers and device checks are input, not incidents.")
+                 "round, merge or close. Owner answers are input, not incidents.")
             + grid(block("Incidents per day by cause", p.chart(fig, 320), wide=True),
                    block("Latest incidents", f'<ul class="recent">{rows}</ul>', wide=True),
                    block("Every action as the owner's login, by class", p.chart(classes, 260), wide=True),

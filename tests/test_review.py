@@ -531,7 +531,7 @@ class ReviewTests(unittest.TestCase):
     def test_text_after_a_delivery_state_keeps_the_review_and_never_makes_it_complete(self):
         # #699 at 393e21b7: the last review was deleted as malformed for the text after `partial`.
         told = "- #694: partial — the two test gaps remain, and the real two-phone check is deferred under #694."
-        for lines, state in ((told, {694: "partial"}), ("- #7: device (needs a phone)", {7: "device"}),
+        for lines, state in ((told, {694: "partial"}), ("- #7: device", None),
                              ("- #7: complete", {7: "complete"}), ("- #7: complete  ", {7: "complete"}),
                              ("- #7: complete\n- #8: partial, no test", {7: "complete", 8: "partial"}),
                              ("- #7: complete, but X is untested", {7: "inconclusive"}),

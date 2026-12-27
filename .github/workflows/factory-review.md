@@ -207,7 +207,7 @@ Nits:
 - <at most three, or "none">
 
 Delivery:
-- #<issue>: <complete, partial, inconclusive or device>
+- #<issue>: <complete, partial or inconclusive>
 ```
 
 Delivery has one line for every issue whose plan appears above, or `- none`
@@ -217,10 +217,11 @@ its plan has evidence in this diff (code plus the test, screenshot or
 captured state asked for). A criterion the plan drops still counts unless an
 owner decision above removed it. Work put off for later must name an open issue, or it stays an unmet criterion. `partial` when any criterion is missing;
 `inconclusive` when you cannot tell (files NOT SHOWN, source criteria
-UNVERIFIED or truncated, evidence unavailable); `device` when the code is
-complete but a criterion needs a physical phone, real push or a deploy to
-verify. The factory closes an issue on merge only when it is `complete`, and
-`complete` stands alone: with any text after it, it counts as `inconclusive`.
+UNVERIFIED or truncated, evidence unavailable). A criterion that only a real
+iPhone, real push or a deploy can show is met, and never a must-fix, when the
+code does it and everything testable without one is tested. The factory closes
+an issue on merge only when it is `complete`, and `complete` stands alone: with
+any text after it, it counts as `inconclusive`.
 
 Files marked NOT SHOWN changed but their diff is not included: never raise a
 must-fix only because you cannot see a file; the factory flags the review as

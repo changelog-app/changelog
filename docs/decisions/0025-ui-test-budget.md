@@ -41,4 +41,4 @@ those six among them (#631) → rejected. A cap that fills the 30 min with other
 Found late or by hand: an installed widget that doesn't refresh or keeps another
 journal's data (saved files are unit-tested on the Practice switch), AX5 layout outside
 the kept pictures, Increase Contrast, sheets that close on a text size change.
-Check those on a phone when a change touches them.
+No phone check for them (owner 2026-12-27, from chat).

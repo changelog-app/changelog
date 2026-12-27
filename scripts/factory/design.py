@@ -27,7 +27,6 @@ from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
 from scripts.ci_flow import working
-from scripts.factory.device_test import reply as test_result
 from scripts.factory.owner_identity import answer_text, is_owner, owner_login
 from scripts.factory.planner import admitted_issue
 from scripts.factory.watchdog import BOT_ID, COPILOT_ID, FIXES, api, run, write_json
@@ -378,8 +377,7 @@ def converse(repo, idea, task, pr, entries, actions):
     sources = {source for *_, source in receipts(entries, n)}
     feedback = []
     for c in sorted(entries, key=lambda c: c["id"]):
-        if (not is_owner(c.get("user") or {}) or c["id"] <= floor or c["created_at"] < task["created_at"]
-                or test_result(c["body"])):  # A device check result is never design feedback.
+        if (not is_owner(c.get("user") or {}) or c["id"] <= floor or c["created_at"] < task["created_at"]):
             continue
         ok, variant = approve_text(c["body"])
         if not ok:
