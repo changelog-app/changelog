@@ -17,7 +17,8 @@ enum WidgetTextLayout {
         view.environment(\.locale, Locale(identifier: locale))
           .environment(\.timeZone, .gmt)
           .environment(\.legibilityWeight, weight)
-          .dynamicTypeSize(typeSize), size: size, checksGlyphInk: expectsGlyph)
+          .dynamicTypeSize(typeSize), size: size, checksGlyphInk: expectsGlyph,
+        scale: expectsPlotLabels && typeSize >= .xxLarge ? 3 : 1)  // There a label ends inside the band's last point.
       let violations =
         reading.violations(
           in: size, minimumTexts: minimum, expectsGlyph: expectsGlyph,
@@ -150,7 +151,7 @@ enum WidgetTextLayout {
   }
 
   static func read(
-    _ face: some View, size: CGSize, checksGlyphInk: Bool = false
+    _ face: some View, size: CGSize, checksGlyphInk: Bool = false, scale: CGFloat = 1
   ) throws -> Reading {
     let probe = Probe()
     #if DEBUG
@@ -171,6 +172,7 @@ enum WidgetTextLayout {
             record(probe, marks: marks, geometry: geometry)
           }
         })
+    renderer.scale = scale
     let image = try #require(renderer.cgImage)
     let layouts = try #require(probe.layouts)
     var reading = Reading(
@@ -200,24 +202,27 @@ enum WidgetTextLayout {
         reading.plotFailures.append("Missing now or hour labels")
         return
       }
-      let pixels = try WidgetRaster.rgba(image)
       let band = result.band.offsetBy(dx: origin.x, dy: origin.y)
-      let rows = Int(band.minY.rounded())..<Int(band.maxY.rounded())
+      // The first point can hold the edge of a chip above. The last pixel stays free unless a label is cut off.
+      let scale = CGFloat(image.width) / (reading.contentSize?.width ?? 1)
+      let rows =
+        Int((band.minY + 1) * scale)..<min(image.height, Int((band.maxY * scale).rounded(.up)))
+      let area = CGRect(x: 0, y: rows.lowerBound, width: image.width, height: rows.count)
+      let pixels = try WidgetRaster.rgba(#require(image.cropping(to: area)))
       let frames = ([now] + result.hours).sorted { $0.lowerBound < $1.lowerBound }
       for (index, frame) in frames.enumerated() {
         let left = frame.lowerBound + origin.x
         let right = frame.upperBound + origin.x
+        let columns = Int(left * scale)..<min(image.width, Int((right * scale).rounded(.up)))
         let inked = rows.filter { row in
-          (Int(left)..<Int(right.rounded(.up))).contains { column in
-            pixels[(row * image.width + column) * 4 + 3] > 32
-          }
+          let start = (row - rows.lowerBound) * image.width
+          return columns.contains { pixels[(start + $0) * 4 + 3] > 32 }
         }
         guard let top = inked.first, let bottom = inked.last else {
           reading.plotFailures.append("Day-line label at \(frame) isn't drawn")
           continue
         }
-        // A free row above and below shows that nothing is cut off.
-        if top == rows.lowerBound || bottom == rows.upperBound - 1 {
+        if bottom == rows.upperBound - 1 {
           reading.plotFailures.append(
             "Day-line label at \(frame) fills rows \(top)-\(bottom) of \(rows)")
         }
@@ -228,7 +233,8 @@ enum WidgetTextLayout {
           Line(
             text: -index - 1,
             bounds: CGRect(
-              x: left, y: CGFloat(top), width: right - left, height: CGFloat(bottom - top + 1))))
+              x: left, y: CGFloat(top) / scale, width: right - left,
+              height: CGFloat(bottom - top + 1) / scale)))
       }
     }
   #endif

@@ -30,7 +30,8 @@ struct WidgetFaceLayoutTests {
     let margins: EdgeInsets
   }
 
-  @Test(arguments: ["en_US", "en_GB"], [LegibilityWeight.regular, .bold])
+  /// Bold Text with a 12-hour clock is the widest text, so the other two pairs add nothing.
+  @Test(arguments: zip(["en_US", "en_GB"], [LegibilityWeight.bold, .regular]))
   func careTimes(locale: String, weight: LegibilityWeight) throws {
     let options = WidgetTextLayout.Configuration(locale: locale, weight: weight)
     for family: WidgetFamily in [.systemSmall, .systemMedium, .systemLarge, .accessoryRectangular] {
@@ -88,7 +89,10 @@ struct WidgetFaceLayoutTests {
     for family: WidgetFamily in [.systemSmall, .systemMedium] {
       for proposal in try sizes(family) {
         for (fixture, confirmation) in fixtures {
-          for count in 1...(family == .systemSmall ? 4 : 5) {
+          // One to five keys with and without timers. The other states change only labels, so the full face is enough.
+          let most = family == .systemSmall ? 4 : 5
+          let counts = ["idle", "both timers"].contains(fixture.name) ? Array(1...most) : [most]
+          for count in counts {
             let selected = Array(tiles.prefix(count))
             let slots =
               selected.map(QuickLogWidgetLayout.Slot.action)

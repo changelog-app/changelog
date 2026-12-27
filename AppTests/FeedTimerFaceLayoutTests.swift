@@ -24,6 +24,7 @@ struct FeedTimerFaceLayoutTests {
           try checkCards(switched, sizes: sizes, options: options, state: "switched")
         }
         let name = "\(state), \(String(describing: kind))"
+        if stopped { continue }  // The Island draws it like the long timer above.
         let glyph: Set<String> = kind == nil ? [] : ["kind glyph"]
         try check(
           face.compactLeading, sizes: sizes.compact, elements: glyph, options: options,
