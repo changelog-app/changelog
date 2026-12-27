@@ -80,6 +80,7 @@ jobs:
       diff_4: ${{ steps.collect.outputs.diff_4 }}
       diff_5: ${{ steps.collect.outputs.diff_5 }}
       last: ${{ steps.collect.outputs.last }}
+      builder: ${{ steps.collect.outputs.builder }}
       partial: ${{ steps.collect.outputs.partial }}
       design: ${{ steps.collect.outputs.design }}
     permissions:
@@ -257,6 +258,26 @@ Nits never block. Where a unit test can catch a failure, never ask for a UI
 test; never ask for screenshots of areas the diff leaves alone. Write
 `Verdict: must-fix` exactly when a must-fix bullet is not `none`; otherwise
 `Verdict: clean`. No HTML comments. Take no other action.
+{{/if}}
+{{#if needs.collect.outputs.builder}}
+
+This pull request comes from the Mac builder. Its must-fix list is shorter and
+replaces every must-fix rule above. Must-fix only for:
+
+- a real defect: name when it happens and what goes wrong;
+- a missing part of the idea: a plan or acceptance criterion the code does not
+  meet, or a screen that differs from its approved mockup as described above.
+  The `Part of #N` rule stays;
+- a risk to data or privacy;
+- a security problem, including a weaker check or a wider permission.
+
+Look for these four as hard as on any other pull request. Everything else is a
+nit, even when the plan or a repository rule asks for it: a missing test,
+`QATour/` step or screenshot, evidence the code cannot produce, a new UI test
+without a stated reason, scope beyond the plan. A missing test is a must-fix
+only when it leaves a real defect or a data, privacy or security risk
+uncovered: name that defect or risk. In Delivery, judge what the code does: a
+missing test or screenshot alone leaves a criterion `complete`.
 {{/if}}
 {{#if needs.collect.outputs.last}}
 

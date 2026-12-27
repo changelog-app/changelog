@@ -1066,7 +1066,7 @@ CodeQL) uses `macos-26` + Xcode 26.6. Simulator picks require an iOS 27 runtime.
 
 Mac builder pilot ([ADR 0026](decisions/0026-mac-builder-pilot.md)): `mac-builder.yml`, by hand, owner only. One agent
 builds a planned idea on a free Mac: work saved every 10 min, load and memory every minute. Linux job scans it, pushes
-`mac-builder/<issue>-<run>`. Controller, planner and review don't know it.
+`mac-builder/<issue>-<run>`. Controller and planner don't know it. Review: narrower must-fix on those branches.
 
 Agent QA ([ADR 0018](decisions/0018-agent-qa.md)): `agent-qa.yml` (dispatch,
 `main`, `xcode-27` + Xcode 27.2, env `factory`, read-only) runs one Copilot CLI session
