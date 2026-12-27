@@ -316,6 +316,24 @@ class WorkflowInvariantsTest < Minitest::Test
     refute_empty check.call("steps" => job["steps"] + [{ "uses" => "actions/cache@#{SHA}" }])
   end
 
+  def test_mac_builder_keeps_the_write_token_off_the_mac_and_starts_only_for_the_owner
+    path = File.expand_path("../.github/workflows/mac-builder.yml", __dir__)
+    flow = YAML.safe_load(File.read(path), aliases: false).transform_keys { |key| key == true ? "on" : key }
+    check = lambda do |id, change|
+      policy(flow.merge("jobs" => flow["jobs"].merge(id => flow["jobs"][id].merge(change))), I::BUILDER)
+    end
+    assert_empty check.call("build", {})
+    flow["jobs"].each_key { |id| refute_empty check.call(id, "if" => "github.ref == 'refs/heads/main'") }
+    refute_empty check.call("build", "permissions" => { "contents" => "write" })
+    %w[FACTORY_PRIVACY_DENYLIST ASC_KEY_P8].each do |name|
+      step = { "run" => "echo", "env" => { "T" => "${{ secrets.#{name} }}" } }
+      refute_empty check.call("build", "steps" => flow["jobs"]["build"]["steps"] + [step])
+    end
+    result = flow["jobs"]["push"]["steps"].find { |step| step["uses"]&.include?("download-artifact") }
+    other = result.merge("with" => result["with"].merge("run-id" => "1"))
+    refute_empty check.call("push", "steps" => [other])
+  end
+
   def test_codeql_swift_rides_nightly_build_without_write_token
     ci = YAML.safe_load(File.read(File.expand_path("../.github/workflows/ci.yml", __dir__)), aliases: false)
       .transform_keys { |key| key == true ? "on" : key }

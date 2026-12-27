@@ -38,7 +38,8 @@ parent. gh-aw agents need Linux + Docker (AWF); iOS simulators need macOS.
   reaches a third of the list. Judge summary on the #84 bot log carries `Last covered`
   per area (table built by `collect`, display only).
 - Invariants pin the shape: only this job may hold a secret on a macOS
-  runner besides `testflight`; only `COPILOT_GITHUB_TOKEN`; only checkout +
+  runner besides `testflight` and the hand-started Mac builder pilot
+  ([ADR 0026](0026-mac-builder-pilot.md)); only `COPILOT_GITHUB_TOKEN`; only checkout +
   upload-artifact.
 - Judge: gh-aw `factory-qa-judge` (Linux, env `factory`, model `qa_judge`,
   threat detection). Each Agent QA run dispatches it once: Actions-token runs
