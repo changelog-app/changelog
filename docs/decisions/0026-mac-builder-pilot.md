@@ -20,7 +20,8 @@ made mergeable by one agent on a free Mac. Planning, review and release stay.
   remote, github.com blocked. Reads issue, bot plan, owner comments; nobody else's.
   Only `builder` builds and tests: one command at a time, simulator off during builds.
   Simulator starts only through the normal iPhone job's `ci-ios.sh`.
-  `builder done` needs a green iPhone round and lint on the same code.
+  `builder done` needs a green iPhone round and lint on the same code. Stops mistakes, not a
+  hostile agent: it could write the marks itself. So results get the normal round again, no merge.
 - Before any credits: unit tests and one short UI test. Another Mac went silent there at load 500
   (run 52067742840).
 - Lost Mac: one small artifact a minute with load, memory, busiest processes, and patch and

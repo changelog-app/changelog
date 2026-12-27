@@ -2,6 +2,7 @@ import base64
 import contextlib
 import io
 import json
+import os
 from pathlib import Path
 import subprocess
 import tempfile
@@ -102,12 +103,106 @@ class MacBuilderTests(unittest.TestCase):
                 mac_builder.stuck("no way")
                 self.assertEqual(result("new"), "done=false")
 
-    def test_push_refuses_empty_git_and_factory_changes(self):
-        mac_builder.check_paths(["App/CaregiverScanner.swift", "docs/design/sharing-addendum.md"])
-        for paths in ([], [".github/workflows/ci.yml"], ["App/A.swift", "App/.gitattributes"], [".gitleaks.toml"],
-                      ["scripts/factory/privacy_scan.py"]):
+    def test_push_needs_allowed_files_and_two_clean_scans(self):
+        def pushed(*names, privacy="false", gitleaks=0):
+            with tempfile.TemporaryDirectory() as folder:
+                root = Path(folder)
+                remote, work = root / "hub/owner/repo", root / "work"
+                (root / "bin").mkdir()
+                for name, line in (("python3", f'echo "hit={privacy}" >> "$GITHUB_OUTPUT"'), ("gitleaks", f"exit {gitleaks}")):
+                    (root / "bin" / name).write_text(f"#!/bin/bash\n{line}\n")
+                    (root / "bin" / name).chmod(0o755)
+
+                def git(*args):
+                    return subprocess.run(["git", "-c", "user.name=t", "-c", "user.email=t@example.com", *map(str, args)],
+                                          check=True, capture_output=True, text=True).stdout.strip()
+                git("init", "-q", "--bare", remote)
+                git("init", "-q", work)
+                git("-C", work, "commit", "-q", "--allow-empty", "-m", "base")
+                git("-C", work, "push", "-q", remote, "HEAD:refs/heads/main")
+                for name in names:
+                    (work / name).parent.mkdir(parents=True, exist_ok=True)
+                    (work / name).write_text("new\n")
+                git("-C", work, "add", "-Af")
+                (root / "change.patch").write_text(git("-C", work, "diff", "--cached", "--binary") + "\n")
+                env = {"BASE": git("-C", work, "rev-parse", "HEAD"), "ISSUE": "722", "RESULT": folder, "GH_REPO": "owner/repo",
+                       "GITHUB_RUN_ID": "9", "PATH": f"{root / 'bin'}:{os.environ['PATH']}", "GIT_CONFIG_COUNT": "1",
+                       "GIT_CONFIG_KEY_0": f"url.{root}/hub/.insteadOf", "GIT_CONFIG_VALUE_0": "https://github.com/"}
+                with mock.patch.dict("os.environ", env), contextlib.redirect_stdout(io.StringIO()):
+                    try:
+                        mac_builder.push()
+                    except (SystemExit, subprocess.CalledProcessError):
+                        pass
+                return "mac-builder/722-9" in git(f"--git-dir={remote}", "branch", "--list")
+        self.assertTrue(pushed("App/Größe.swift", "docs/a b.md"))
+        for name in (".github/workflows/ci.yml", ".github/workflows/ä.yml", "App/.gitattributes", ".gitleaks.toml",
+                     "scripts/factory/x.py", "scripts/factory/ä.py"):
+            self.assertFalse(pushed("App/A.swift", name), name)
+        self.assertFalse(pushed())
+        self.assertFalse(pushed("App/A.swift", privacy="true"))
+        self.assertFalse(pushed("App/A.swift", gitleaks=1))
+
+    def test_brief_refuses_other_commits_runs_and_authors(self):
+        def brief(compare="behind", path=".github/workflows/mac-builder.yml", branch="main", author=mac_builder.OWNER):
+            answers = {
+                "compare": {"status": compare}, "actions": {"path": path, "head_branch": branch},
+                "issues/722": {"user": {"id": author}, "title": "Idea", "body": None},
+                "comments": [[comment(mac_builder.BOT, "Factory plan (v1)\nplan", "2026-12-01T00:00:00Z")]]}
+
+            def read(*args):
+                return json.dumps(next(answers[key] for key in ("comments", "compare", "actions", "issues/722") if key in args[-1]))
+            env = {"GH_REPO": "o/r", "ISSUE": "722", "BASE": "a" * 40, "UNTIL": "", "RESUME": "5"}
+            with tempfile.TemporaryDirectory() as folder, mock.patch.object(mac_builder, "ROOT", Path(folder)), \
+                    mock.patch.object(mac_builder, "read", read), mock.patch.dict("os.environ", env), \
+                    contextlib.redirect_stdout(io.StringIO()):
+                mac_builder.brief()
+                return (Path(folder) / "brief.md").read_text()
+        self.assertIn("plan", brief())
+        for wrong in ({"compare": "diverged"}, {"compare": "ahead"}, {"path": ".github/workflows/ci.yml"},
+                      {"branch": "fix/other"}, {"author": 7}):
             with self.assertRaises(SystemExit):
-                mac_builder.check_paths(paths)
+                brief(**wrong)
+
+    def test_a_second_run_continues_the_newest_save_of_the_same_idea(self):
+        with tempfile.TemporaryDirectory() as folder, mock.patch.object(mac_builder, "ROOT", Path(folder)), \
+                mock.patch.object(mac_builder, "STATE", Path(folder) / "state.json"):
+            old = Path(folder) / "resume"
+            with self.assertRaises(SystemExit):
+                mac_builder.newest_save(old)
+            for name, saved in (("minute-040", 10), ("mac-builder-2", 30), ("minute-050", 20)):
+                (old / name).mkdir(parents=True)
+                (old / name / "state.json").write_text(json.dumps({"issue": "722", "base": "a", "saved": saved}))
+            mac_builder.update(issue="722", base="a")
+            self.assertEqual(mac_builder.newest_save(old).name, "mac-builder-2")
+            for other in ({"issue": "691", "base": "a"}, {"issue": "722", "base": "b"}):
+                mac_builder.update(**other)
+                with self.assertRaises(SystemExit):
+                    mac_builder.newest_save(old)
+
+    def test_agent_stops_at_a_found_key_and_at_the_credit_limit(self):
+        def run(script):
+            with tempfile.TemporaryDirectory() as folder:
+                root = Path(folder)
+                for name in ("app", "save", "bin"):
+                    (root / name).mkdir()
+                (root / "prompt.md").write_text("go")
+                (root / "bin/copilot").write_text(f'#!/bin/bash\necho $$ >> "{root}/pids"\n{script.replace("ROOT", folder)}\n')
+                (root / "bin/copilot").chmod(0o755)
+                env = {"PATH": f"{root / 'bin'}:{os.environ['PATH']}", "COPILOT_GITHUB_TOKEN": "the-key"}
+                with mock.patch.multiple(mac_builder, ROOT=root, APP=root / "app", SAVE=root / "save", OUT=root / "out",
+                                         STATE=root / "state.json", JOB=root / "job.json", SAVE_EVERY=0.5), \
+                        mock.patch.object(mac_builder, "patch", return_value=b""), mock.patch.dict("os.environ", env), \
+                        contextlib.redirect_stdout(io.StringIO()):
+                    mac_builder.update(started=mac_builder.time.time(), session="s")
+                    with contextlib.suppress(SystemExit):
+                        mac_builder.slice_()
+                    return mac_builder.load()["finished"], (root / "pids").read_text().split(), (root / "out").exists()
+        finished, (pid,), sent = run('echo the-key > "ROOT/save/a.log"; exec sleep 60')
+        self.assertEqual((finished, sent), ("key", False))
+        with self.assertRaises(ProcessLookupError):
+            os.kill(int(pid), 0)
+        finished, pids, sent = run('echo \'{"totalNanoAiu": 3000000000000}\' > "ROOT/usage.json"')
+        self.assertEqual((finished, len(pids), sent), ("credits", 1, True))
 
     def test_readings_leave_as_one_whole_artifact(self):
         claims = base64.urlsafe_b64encode(json.dumps({"scp": "Actions.Results:run-1:job-2"}).encode()).decode().rstrip("=")

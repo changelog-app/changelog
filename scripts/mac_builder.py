@@ -34,7 +34,7 @@ import zipfile
 
 OWNER, BOT = 49215128, 41898282
 MODEL, CLI, CREDITS = "claude-opus-5.6", "1.0.129", 3000
-SLICE, RUN = 30 * 60, 172 * 60
+SLICE, RUN, SAVE_EVERY = 30 * 60, 165 * 60, 10 * 60
 BLOCKED = ("github.com", "www.github.com", "raw.githubusercontent.com", "codeload.github.com", "gist.github.com")
 DENIED = ("sudo", "curl", "wget", "gh", "ps", "xcodebuild", "npm", "npx", "pip", "pip3", "brew", "git fetch", "git pull",
           "git clone", "git push", "git remote", "git commit", "git ls-remote")
@@ -204,6 +204,16 @@ def copilot(prompt, session, usage, *extra):
          "--max-ai-credits", str(CREDITS), "--usage-output-file", str(usage), *extra], cwd=APP, env=env)
 
 
+def newest_save(folder):
+    """The last saved work of the run to continue, wherever that run's artifacts have it."""
+    saved = max(folder.rglob("state.json"), key=lambda path: load(path)["saved"], default=None)
+    if not saved:
+        raise SystemExit("That run saved nothing. Start without `resume`.")
+    if any(load(saved)[name] != load()[name] for name in ("issue", "base")):
+        raise SystemExit("`resume` is a run of another issue or base commit.")
+    return saved.parent
+
+
 def prepare():
     update(started=time.time(), base=os.environ["BASE"], issue=os.environ["ISSUE"], builds=0, passed={},
            session=str(uuid.uuid4()))
@@ -222,16 +232,12 @@ def prepare():
     sh("git", "-C", APP, "checkout", "-q", "FETCH_HEAD")
     (APP / ".git/FETCH_HEAD").unlink()
     notes = SAVE / "notes.md"
-    saved = max((ROOT / "resume").rglob("state.json"), key=lambda path: load(path)["saved"], default=None)
-    if saved:
-        if any(load(saved)[name] != load()[name] for name in ("issue", "base")):
-            raise SystemExit("`resume` is a run of another issue or base commit.")
-        if (saved.parent / "change.patch").stat().st_size:
-            sh("git", "-C", APP, "apply", "--exclude=.github/*", saved.parent / "change.patch")
-        shutil.copy(saved.parent / "notes.md", notes)
-        print(f"Continues from {saved.parent.name}.")
-    elif os.environ.get("RESUME"):
-        raise SystemExit("That run saved nothing. Start without `resume`.")
+    if os.environ.get("RESUME"):
+        saved = newest_save(ROOT / "resume")
+        if (saved / "change.patch").stat().st_size:
+            sh("git", "-C", APP, "apply", "--exclude=.github/*", saved / "change.patch")
+        shutil.copy(saved / "notes.md", notes)
+        print(f"Continues from {saved.name}.")
     else:
         notes.write_text("# Notes\n")
     sh("npm", "install", "--global", "--silent", f"@github/copilot@{CLI}")
@@ -302,20 +308,22 @@ def slice_():
             "You are finished only after `builder done` or `builder stuck`.")
         agent = copilot(prompt, state["session"], usage)
         turns += 1
-        while agent.poll() is None and (left := end - time.time()) > 0:
-            try:
-                agent.wait(timeout=min(left, 600))
-            except subprocess.TimeoutExpired:
+        try:
+            while agent.poll() is None and (left := end - time.time()) > 0:
                 try:
-                    save(key)
-                except (OSError, ValueError, subprocess.SubprocessError) as error:
-                    print(f"Not saved this time: {type(error).__name__}", flush=True)
-        if agent.poll() is None:
-            agent.send_signal(signal.SIGINT)
-            try:
-                agent.wait(timeout=60)
-            except subprocess.TimeoutExpired:
-                agent.kill()
+                    agent.wait(timeout=min(left, SAVE_EVERY))
+                except subprocess.TimeoutExpired:
+                    try:
+                        save(key)
+                    except (OSError, ValueError, subprocess.SubprocessError) as error:
+                        print(f"Not saved this time: {type(error).__name__}", flush=True)
+        finally:  # Also when the key was found in the saved files.
+            if agent.poll() is None:
+                agent.send_signal(signal.SIGINT)
+                try:
+                    agent.wait(timeout=60)
+                except subprocess.TimeoutExpired:
+                    agent.kill()
         if usage.exists():
             credits = round(json.loads(usage.read_text())["totalNanoAiu"] / 1e9, 1)
             update(credits=credits)
@@ -433,7 +441,7 @@ def touched():
     rule = runpy.run_path(str(APP / "scripts/ci_paths.py"))
     sh("git", "add", "-AN", cwd=APP)
     files = []
-    for name in read("git", "diff", "--name-only", "--no-renames", "HEAD", cwd=APP).splitlines():
+    for name in read("git", "diff", "--name-only", "-z", "--no-renames", "HEAD", cwd=APP).split("\0")[:-1]:
         lines = read("git", "diff", "--no-renames", "HEAD", "--", name, cwd=APP).splitlines(keepends=True)
         start = next((i for i, line in enumerate(lines) if line.startswith("@@")), len(lines))
         files.append({"filename": name, "patch": "".join(lines[start:])})
@@ -544,9 +552,11 @@ def job(log, name, *args):
 
 # Linux, with the write token. Only main's code runs here; the patch is data.
 
-def check_paths(paths):
+def check_paths(*git):
+    paths = read(*git, "diff", "--cached", "--name-only", "-z", "--no-renames").split("\0")[:-1]  # Without -z git quotes names.
     if not paths or any(p.startswith("scripts/factory/") or "/.git" in f"/{p}" for p in paths):
         raise SystemExit("The change is empty or touches workflows, git settings or the factory.")
+    return paths
 
 
 def push():
@@ -560,8 +570,7 @@ def push():
     sh(*git, "fetch", "-q", "--depth", "1", remote, base)
     sh(*git, "checkout", "-q", "FETCH_HEAD")
     sh(*git, "apply", "--index", result / "change.patch")
-    paths = read(*git, "diff", "--cached", "--name-only", "--no-renames").splitlines()
-    check_paths(paths)
+    paths = check_paths(*git)
     sh(*git, "commit", "-q", "-m", f"feat: Mac builder pilot result\n\nReplay, not for merge.\n\nRefs #{issue}")
     head = read(*git, "rev-parse", "HEAD").strip()
     output = work.parent / f"{work.name}.scan"
