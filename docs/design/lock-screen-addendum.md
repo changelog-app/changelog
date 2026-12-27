@@ -145,7 +145,7 @@ Add Care times for the last feed and diaper, or Next feed estimate for the next 
     every content size in `widget.sizes`, width and height. A short value grows with each text size on every measured phone.
     At 140 pt with Bold Text and `.xxLarge`, use 21 pt digits for “14h 20m ago” and “12:58 AM”.
     Step down to 17 pt for longer values if needed. Keep gaps, units and clock format. Never truncate.
-  - Care times: follow [top-row fit](care-times-addendum.md). Hour ticks can drop. Head glyphs stay. Status text shrinks on one line; below 9 pt it takes two.
+  - Care times: follow [top-row fit](care-times-addendum.md). Hour ticks can drop. Head glyphs stay. Status text shrinks on one line; below 9 pt it takes two, above them the day line is 22 pt high.
 - **Contrast:** the system sets vibrant contrast. Check `.secondary` dots and dashes on a light and a dark wallpaper on device.
 
 ## 10. Data

@@ -378,7 +378,7 @@ Targets as §15: 7:1 for primary text and timers, 4.5:1 for other text, 3:1 for 
   - Within the cap, `ViewThatFits` drops in the priority order of section 5. Medium: (1) full; (2) no detail lines; (3) no foot line (VoiceOver still reads it). Large counters put units under the numbers.
   - Before a text would be cut off it shrinks, never below 9 pt: detail lines to 50 %, counters to 45 %, “No entries yet.” to 65 %,
     Quick log Small titles and its mode label to 55 % ([decision on #671](https://github.com/changelog-app/changelog/issues/671#issuecomment-8109059322)).
-    A duration counts by its digits: in Care times, `h` and `m` stay half their size.
+    A duration counts by its digits: in Care times, `h` and `m` stay half their size ([units, listed exceptions](https://github.com/changelog-app/changelog/issues/671#issuecomment-8110685566)).
   - Check xSmall, Large and xxLarge.
 - **Timeline:** see section 7 (AM and PM rows at accessibility sizes). Check AX5 on the smallest iPhone with nursing and pumping running.
 

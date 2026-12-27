@@ -107,8 +107,9 @@ struct WidgetFaceLayoutTests {
                 face, size: proposal.size, minimum: count, typeSize: typeSize, context: context,
                 elements: quickLogElements(
                   fixture.content, selected: selected, logged: confirmation != nil),
+                // Listed on #671: https://github.com/changelog-app/changelog/issues/671#issuecomment-8110685566
                 known: confirmation != nil && family == .systemSmall && count == 4
-                  && (proposal.screen == "320" || proposal.screen == "375x667" && weight == .bold)
+                  && ["320", "375x667"].contains(proposal.screen)
                   ? "Logged 12 glyph-wet key label truncated" : nil)
             }
           }
