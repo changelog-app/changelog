@@ -873,6 +873,15 @@ annotation text), `flow.py` derives; both consumers share them.
   aging stalls or no shipments. Cache private (0700); `flow-local.sh` refreshes with installed code, moves code only on
   `update`; `install` keeps `serve` running: same page on 127.0.0.1 with Refresh button, refreshes on opening when data
   is over an hour old.
+- Credits section (`flow_credits.py`), owner 2026-12-26. Local logs `~/.copilot/session-state/*/events.jsonl`: only
+  `session.usage_record` lines, never prompts or answers → exact credits per request, shares, days, trend. Account
+  (`copilot_internal/user`) → used, left, reset; counts lower than logs (reason unknown), never added to them. Its share of
+  the month's logs scales the pace of the last 3 days to the forecast; first 5 days of a UTC month use the last known
+  share. Account unreadable or still showing the past month → no forecast. >1% log entries unreadable → no forecast, no
+  trend, said on the page.
+  Factory agents: comment footers `~N AIC · ⌖ ~N AIC` (agent + detection, rounded up). Copilot's own builds: no figure,
+  page says so. Coordinating conversation = gave tasks to a session of this repo (app's `data.db`, read-only). "Loading
+  again" = stored tokens the last request already had. Other projects: "Everything else", never named.
 - Change markers (`flow.markers`): merge of a PR titled `feat|fix|perf|refactor(factory|ci):` or `ci:` / `ci(…):`
   (`flow.FACTORY_PR`), from #717 on. `.github/factory/changes.json` (`at`, `pr`: null, `label`): events without a PR, plus
   PRs listed by hand up to #717. No PR edits the file for itself: two open ones would always conflict.

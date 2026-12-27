@@ -1,5 +1,5 @@
 #!/bin/sh
-# Local flow dashboard (ADR 0021). Reads GitHub only; writes nothing there. Needs `gh` signed in and `uv`.
+# Local flow dashboard (ADR 0021). Reads GitHub and this Mac's usage logs; writes nothing there. Needs `gh` signed in and `uv`.
 # install|serve|refresh|update|uninstall [--purge]. Uses its own shallow clone; code moves only on `update`.
 # `install` keeps `serve` running: the page with a Refresh button on http://127.0.0.1:8421/. It replaces the daily
 # job of an older install: run `update`, then `install`.

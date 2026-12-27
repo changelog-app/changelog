@@ -56,13 +56,15 @@ def view(m, now, points, now_window, against):
             "against": against, "missing": m["missing"]}
 
 
+def midnight(day, tz=None):
+    """That day's own midnight: the clock may have changed since. No `tz`: this computer's zone."""
+    start = datetime.combine(day, time.min)
+    return start.replace(tzinfo=tz) if tz else start.astimezone()
+
+
 def answers(m, tz=None):
     now = m["now"] + timedelta(microseconds=1)
     here = now.astimezone(tz)
-    def midnight(day):
-        """That day's own midnight: the clock may have changed since. No `tz`: this computer's zone."""
-        start = datetime.combine(day, time.min)
-        return start.replace(tzinfo=tz) if tz else start.astimezone()
     days = [here.date() - timedelta(days=i) for i in range(BARS - 1, -1, -1)]
     # One offset for every label, or the hour repeated in autumn would draw over itself. Hours before a clock change
     # read one off for the two days they are shown.
@@ -75,8 +77,8 @@ def answers(m, tz=None):
     doubts = [why for why, bad in (("something is stuck", m["stalls"] or m["stuck"]), ("nothing shipped", not last)) if bad]
     return {"last": last, "usual": usual, "rescues": rescues, "steps": steps, "doubts": doubts, "missing": m["missing"],
             "line": sum(s == "line" for _, s in m["steps"]), "hold": sum(s == "hold" for _, s in m["steps"]),
-            "days": view(m, now, [(d.isoformat(), midnight(d), min(midnight(d + DAY), now)) for d in days], WEEK,
-                         "the week before"),
+            "days": view(m, now, [(d.isoformat(), midnight(d, tz), min(midnight(d + DAY, tz), now)) for d in days],
+                         WEEK, "the week before"),
             "hours": view(m, now, [(h.astimezone(clock).strftime("%Y-%m-%dT%H:%M"), h - DAY, h) for h in hours], DAY,
                           "the day before")}
 
@@ -98,11 +100,11 @@ def headline(a):
     return out
 
 
-def trend(now, before, lower_is_better, tail=""):
+def trend(now, before, lower_is_better, tail="", show=number):
     """Arrow and the earlier value; within a tenth is flat."""
     flat = abs(now - before) <= before / 10
     arrow, tone = ("→", "") if flat else ("↑" if now > before else "↓", "good" if (now < before) == lower_is_better else "bad")
-    return f'<span class="delta {tone}">{arrow} from {number(before)}{esc(tail)}</span>'
+    return f'<span class="delta {tone}">{arrow} from {show(before)}{esc(tail)}</span>'
 
 
 def neutral(change):
