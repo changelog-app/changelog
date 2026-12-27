@@ -1,0 +1,40 @@
+# Mac builder pilot
+
+Status: Accepted, pilot
+
+## Context
+Copilot cloud agent builds on Linux, can't compile or run app. App changes: 2.3 failed
+iPhone rounds each, median 8.4 h opened to merged. Changes from sessions on a Mac: almost none failed.
+Owner approved 2026-12-26 (from chat): pilot where a planned idea is built, tested and
+made mergeable by one agent on a free Mac. Planning, review and release stay.
+
+## Decision
+- `mac-builder.yml`: `workflow_dispatch`, `main`, owner's account only. No label, state or
+  assignment; controller, planner, review unchanged.
+- Key: existing `COPILOT_GITHUB_TOKEN`. Owner checked its page on GitHub: only permission is
+  Copilot Requests (read), no repositories. It can't change this repository: such a key must
+  [belong to a personal account](https://docs.github.com/en/copilot/how-tos/copilot-cli/set-up-copilot-cli/authenticate-copilot-cli),
+  a fine-grained key [reaches one owner's repositories only](https://docs.github.com/en/authentication/keeping-your-account-and-data-secure/managing-your-personal-access-tokens),
+  and an organization owns this one.
+- `build` (`xcode-27`, 180 min, 3,000 credits): Copilot CLI on the base commit, no history, no
+  remote, github.com blocked. Reads issue, bot plan, owner comments; nobody else's.
+  Only `builder` builds and tests: one command at a time, simulator off during builds.
+  Simulator starts only through the normal iPhone job's `ci-ios.sh`.
+  `builder done` needs a green iPhone round and lint on the same code. Stops mistakes, not a
+  hostile agent: it could write the marks itself. So results get the normal round again, no merge.
+- Before any credits: unit tests and one short UI test. Another Mac went silent there at load 500
+  (run 52067742840).
+- Lost Mac: one small artifact a minute with load, memory, busiest processes, and patch and
+  notes saved every 10 minutes: a lost Mac loses its log, commit statuses would need a write token.
+  Logs and pictures follow after each 30-minute slice. `resume: <run ID>` continues from the
+  newest save, same issue and base commit only.
+- Everything sent is public before the privacy scan. Mac holds public code, public issue text and
+  synthetic data only; saved files are searched for the key first.
+- `push` (Linux): only main's code runs, patch is data. Privacy scan, gitleaks, then branch
+  `mac-builder/<issue>-<run>`. No PR. Workflow and factory files refused.
+- Invariants pin jobs, secrets, permissions, owner check.
+- First use: replays of #722 and #691 from their old base. Never merged.
+
+## Consequences
+No key created or widened. Worst case Copilot spend ([threat model](../THREAT-MODEL.md)). Pilot
+ends with a report; keep, change or delete this workflow then.
