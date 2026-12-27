@@ -350,9 +350,8 @@ class FollowupTests(unittest.TestCase):
             self.assertEqual(a.followups(REPO), [])  # At most two per idea.
             first = ideas[0]
             ideas.clear()
-            device = type("P", (), {"read_text": lambda self: '{"checks": [{"issue": 596}]}'})()
-            with patch.object(a, "Path", lambda _: device):
-                self.assertEqual(a.followups(REPO), [])  # Its device check closes it (ADR 0022).
+            with patch.object(a.device_test, "device_issues", return_value={596}):
+                self.assertEqual(a.followups(REPO), [])  # Its last proof is a test (ADR 0022).
             fields = ("script", "scripts/factory/retro.py", "report", "KeyError")
             source.update(user=APP, labels=[{"name": c.FIX_LABEL}], title=c.fix_title(*fields),
                           body=c.fix_body(*fields, 9, "a" * 40, ["report"]))

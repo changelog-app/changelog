@@ -177,6 +177,19 @@ class DeviceTestTests(unittest.TestCase):
             self.enterContext(patch.object(d, "api", self.api))
             self.assertEqual(self.sweep(), {})
 
+    def test_a_card_moved_to_simulators_gets_no_label_and_no_reminder(self):
+        """#652: its card asked for an erase on a phone with real data, so its entry left `checks`."""
+        self.upload(2101, SHA)
+        self.sweep()
+        self.issue["labels"] = []
+        path = Path(self.enterContext(tempfile.TemporaryDirectory()), "checks.json")
+        path.write_text(json.dumps({"checks": [CHECK | {"issue": 5}], "simulators": [288]}))
+        self.assertEqual(d.device_issues(path), {5, 288})  # Still no close by merge and no follow-up idea.
+        path.write_text(json.dumps({"checks": [], "simulators": [288]}))
+        self.posts.clear()
+        self.assertEqual(d.main(REPO, NOW + timedelta(hours=30), self.app_write, path), {})
+        self.assertEqual((self.posts, self.app, self.issue["labels"]), ([], [], []))
+
     def test_results_stay_out_of_decision_replies_and_parse_strictly(self):
         self.assertEqual(d.reply("pass 12"), ("PASS", 12, ""))
         self.assertEqual(d.reply("FAIL 12: step 1\nmore"), ("FAIL", 12, "step 1"))
@@ -190,7 +203,8 @@ class DeviceTestTests(unittest.TestCase):
             self.assertEqual(len(decisions.replies([owner | {"body": "B"}], card)[0]), 1)
 
     def test_repository_config_is_valid_and_bad_entries_fail(self):
-        self.assertEqual([c["issue"] for c in d.checks()], [288, 652])
+        self.assertEqual([c["issue"] for c in d.checks()], [288])
+        self.assertEqual(d.device_issues(), {288, 652})
         for bad in ({"after": "abc"}, {"steps": []}, {"title": "@owner"}, {"complete": "yes"}, {"covers": [288]},
                     {"evidence": {"images": 20, "note": "x"}}):
             with self.subTest(bad=bad), tempfile.TemporaryDirectory() as tmp:

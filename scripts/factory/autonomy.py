@@ -249,10 +249,7 @@ def followups(repo):
                 return number
             number = links[number][0]
         return number
-    try:  # A device check closes those ideas (ADR 0022), not a follow-up.
-        devices = {int(c["issue"]) for c in json.loads(Path(".github/factory/device-checks.json").read_text())["checks"]}
-    except FileNotFoundError:
-        devices = set()
+    devices = device_test.device_issues()  # Their last proof is a test (ADR 0022), not a follow-up.
     opened = []
     for pr in api(f"{root}/pulls?state=closed&base=main&sort=updated&direction=desc&per_page=30"):
         parts = sorted({int(m) for m in PART_LINE.findall(pr.get("body") or "")})
