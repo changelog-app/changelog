@@ -26,29 +26,13 @@ struct ErasePhoneControl<Content: View>: View {
   @State private var result: String?
   private let interrupted = "Couldn't finish erasing this iPhone. Try again."
 
-  private var cachedOwner: Bool? {
-    guard let flow, !flow.accountChanged, !flow.sharingEnded else { return nil }
-    if let member = flow.sharingRoster?.first(where: \.isSelf) { return member.isOwner }
-    switch flow.page {
-    case .owner: return true
-    case .joined: return false
-    default:
-      // A second phone signed in as the owner didn't create the log.
-      let cached = try? flow.scope().file.read()
-      return cached?.wasOwner == true ? true : nil
-    }
-  }
-
   private var request: (() -> Void)? {
     guard erase != nil else { return nil }
     return { requestConfirmation() }
   }
 
   var body: some View {
-    content(request, busy, result)
-      .onAppear {
-        if !busy, result == nil, PhoneErase.blocked { result = interrupted }
-      }
+    content(request, busy, result ?? (!busy && PhoneErase.blocked ? interrupted : nil))
       .confirmationDialog(
         "Erase this iPhone?", isPresented: $confirming, titleVisibility: .visible
       ) {
@@ -71,7 +55,7 @@ struct ErasePhoneControl<Content: View>: View {
 
   private func eraseConfirmed() {
     guard let erase else { return }
-    let owner = cachedOwner
+    let owner = flow?.ownerBeforeErase
     result = nil
     busy = true
     Task {
@@ -85,9 +69,25 @@ struct ErasePhoneControl<Content: View>: View {
       } catch {
         message = interrupted
       }
+
       result = message
       busy = false
       AccessibilityNotification.Announcement(message).post()
+    }
+  }
+}
+
+extension CaregiverFlow {
+  var ownerBeforeErase: Bool? {
+    guard !accountChanged, !sharingEnded else { return nil }
+    if let member = sharingRoster?.first(where: \.isSelf) { return member.isOwner }
+    switch page {
+    case .owner: return true
+    case .joined: return false
+    default:
+      // A second phone signed in as the owner didn't create the log.
+      let cached = try? scope().file.read()
+      return cached?.wasOwner == true ? true : nil
     }
   }
 }
