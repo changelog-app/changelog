@@ -89,6 +89,19 @@ class MacBuilderTests(unittest.TestCase):
                 mac_builder.iphone("test", "Timeline")
         self.assertEqual(ran, [("test", "true"), ("extract", "true"), ("failures", "true")])
 
+    def test_the_round_covers_the_ideas_own_areas_only(self):
+        def areas(plan, *changed):
+            with tempfile.TemporaryDirectory() as folder, mock.patch.multiple(
+                    mac_builder, ROOT=Path(folder), APP=Path(__file__).resolve().parents[1], sh=mock.Mock(),
+                    read=lambda *_, **__: "".join(f"{path}\0" for path in changed)):
+                (Path(folder) / "plan.md").write_text(plan)
+                return mac_builder.touched()[0]
+        helper, screen = "QuickLogUITests/SyntheticJournal.swift", "App/HuckleberryImportSheet.swift"
+        self.assertEqual(areas("Add to `scripts/screenshot-sets/timeline.json`.", screen, helper), "Timeline")
+        self.assertEqual(areas("Picture: timeline-light-1", screen, helper), "Timeline")
+        self.assertEqual(areas("No area named.", screen, helper), "Huckleberry")
+        self.assertEqual(areas("No area named.", "AppTests/A.swift", helper), "none")
+
     def test_only_the_code_that_passed_round_and_lint_counts_as_done(self):
         with tempfile.TemporaryDirectory() as folder:
             root = Path(folder)
