@@ -63,6 +63,8 @@ DIFF_CAP, PIECE, MAX_LISTED = 195_000, 99_000, 300
 # The last review must see every sensitive file: more of the same pieces (#681: 309 KB in 74 sensitive files).
 LAST_VIEW = {"cap": 480_000, "parts": 5}
 PARTIAL = "factory:critic-partial"
+# Owner 2026-12-27 (ADR 0026): narrower must-fix on these branches of this repository; `pull` refuses forks.
+BUILDER = "mac-builder/"
 PARTIAL_MARK = "<!-- factory-review-partial:v1:{} -->"
 # Generated or binary: listed with line counts, never inlined.
 SUMMARIZED = re.compile(r"\.lock\.yml$|\.(?:png|jpe?g|gif|webp|pdf|zip|ipa)$|(?:^|/)pebble-tokens\.json$"
@@ -545,7 +547,7 @@ def collect():
         # Factory judge (owner 2026-12-22): pick one variant of the posted round; variant PNGs ride the fidelity folder.
         text = design.judge_context(repo, n, head, out, FIDELITY_DIR, Path(__file__).resolve().parents[2])
         (out / "index.txt").write_text("design judge\n", encoding="utf-8")
-        return outputs(context=text, **parts([]), design="true", last="", partial="false", screenshots_url="")
+        return outputs(context=text, **parts([]), design="true", last="", builder="", partial="false", screenshots_url="")
     links = [int(m) for m in LINKS.findall(pr["body"] or "")]
     links += partners(repo, list(dict.fromkeys(links)))[:max(0, 3 - len(set(links)))]
     found, decisions, criteria, whole = [], [], [], len(set(links)) <= 3
@@ -626,6 +628,7 @@ def collect():
             f"Pull request diff (whole files, app code first):")
     # Partial = the verdict can't confirm delivery: files not shown, a plan cut, or source criteria unverified.
     outputs(context=text, **parts(diffs), design="", last="true" if last else "",
+            builder="true" if (pr["head"].get("ref") or "").startswith(BUILDER) else "",
             partial="true" if unreviewed or not whole else "false",
             screenshots_url=evidence if evidence and evidence != "pending" else "")
     if evidence == "pending":

@@ -249,6 +249,25 @@ class ReviewTests(unittest.TestCase):
         self.assertFalse(review.complete_files([moved | {"previous_filename": None}], 1))
         self.assertFalse(review.complete_files([moved, moved], 2))
 
+    def test_only_builder_branches_of_this_repository_get_the_narrower_must_fix(self):
+        files = [{"filename": "App/Quick.swift", "status": "modified", "additions": 1, "deletions": 0, "patch": "+ let x = 1"}]
+        def flag(ref, repo="o/r"):
+            pr = {"number": 5, "state": "open", "head": {"sha": HEAD, "ref": ref, "repo": {"full_name": repo}},
+                  "base": {"ref": "main"}, "changed_files": 1, "body": "From branch mac-builder/770-1.", "user": {"id": 7}}
+            with tempfile.TemporaryDirectory() as directory, \
+                    patch.dict(os.environ, GITHUB_REPOSITORY="o/r", PR_NUMBER="5", HEAD_SHA=HEAD, RUNNER_TEMP=directory,
+                               GITHUB_OUTPUT=str(Path(directory, "out"))), \
+                    patch.object(review, "api", side_effect=lambda path, **_: pr if path.endswith("/pulls/5") else
+                                 files if "/files" in path else []), \
+                    patch.object(review, "screenshot_status", return_value=None):
+                review.collect()
+                return "\nbuilder=true\n" in Path(directory, "out").read_text()
+        self.assertTrue(flag("mac-builder/770-1"))
+        for other in ("fix/mac-builder/770-1", "mac-builder-770", "copilot/mac-builder"):
+            self.assertFalse(flag(other), other)
+        with self.assertRaises(ValueError):
+            flag("mac-builder/770-1", "someone/r")
+
     def test_collect_judges_a_pr_without_an_idea_by_mains_rules_and_shows_its_decisions(self):
         # Rules come from this checkout of main: the PR's own AGENTS.md and critic edits arrive only as diff data.
         pr = {"number": 5, "state": "open", "head": {"sha": HEAD, "repo": {"full_name": "o/r"}}, "base": {"ref": "main"}, "changed_files": 1,
