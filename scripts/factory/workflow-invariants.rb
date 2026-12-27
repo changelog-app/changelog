@@ -227,7 +227,7 @@ module FactoryWorkflowInvariants
     raise ArgumentError, "untrusted review run" if [REVIEW, JUDGE, DIAGNOSE].include?(path) && events.keys != ["workflow_dispatch"]
     raise ArgumentError, "untrusted Mac builder" if path == BUILDER && !(events.keys == ["workflow_dispatch"] &&
       jobs.keys == ["key-check"] && jobs["key-check"].is_a?(Hash) && main_only?(jobs["key-check"], *BY_OWNER) &&
-      jobs["key-check"]["permissions"] == { "contents" => "read" })
+      jobs["key-check"]["runs-on"] == "ubuntu-24.04" && jobs["key-check"]["permissions"] == { "contents" => "read" })
     jobs.each do |id, job|
       mapping(job)
       raise ArgumentError, "dynamic runner" if [CI, AGENT_QA].include?(path) && job["runs-on"].to_s.include?("${{")

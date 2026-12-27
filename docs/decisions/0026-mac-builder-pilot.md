@@ -17,8 +17,10 @@ Agent with a shell would sit next to `COPILOT_GITHUB_TOKEN`, so key's reach come
   "Resource not accessible by personal access token" passes; throttling, disabled feature, 404,
   failed list all fail. Prints permission names and statuses, never key, names or responses.
 - Not testable, GitHub says "not found" with or without permission: environments, starting an
-  existing codespace, discussions, merge queues. Organization permissions: impossible, Copilot keys
-  belong to a personal account.
+  existing codespace, discussions, merge queues. A key with Copilot Requests must
+  [belong to a personal account](https://docs.github.com/en/copilot/how-tos/copilot-cli/set-up-copilot-cli/authenticate-copilot-cli)
+  and a fine-grained key [reaches one owner's repositories only](https://docs.github.com/en/authentication/keeping-your-account-and-data-secure/managing-your-personal-access-tokens),
+  so it can't change this organization's repository: gaps reach only that account's own repositories.
 - Mac job: separate PR, only after `key-check` passes. It amends this ADR.
 - Invariants pin the one job, its secret, permissions, owner check.
 
