@@ -168,7 +168,8 @@ extension ShippedFlowsTests {
     let split = keys.count == 5 ? 3 : 2
     let rows = [keys.prefix(split), keys.dropFirst(split)].filter { !$0.isEmpty }
     let bounds = keys.reduce(CGRect.null) { $0.union($1) }
-    try tour.check(abs(bounds.width - 318) <= 1 && abs(bounds.height - 132) <= 1, "\(bounds)")
+    // Medium's measured content size on a 402 pt iPhone: 313.59 × 128.26.
+    try tour.check(abs(bounds.width - 314) <= 1 && abs(bounds.height - 128) <= 1, "\(bounds)")
     for row in rows {
       for (left, right) in zip(row, row.dropFirst()) {
         try tour.check(abs(right.minX - left.maxX - 8) <= 1, "Expected 8 pt between keys")
@@ -218,9 +219,9 @@ extension ShippedFlowsTests {
   @MainActor
   private func checkGlyph(_ kind: String, in face: XCUIElement, tour: QATour) throws {
     let image = try XCTUnwrap(face.screenshot().image.cgImage)
-    let scale = CGFloat(image.width) / 164
-    // At default text size, Small's 18 pt chip centres a 10 pt glyph inside the 16 pt margin.
-    let rect = CGRect(x: 20 * scale, y: 20 * scale, width: 10 * scale, height: 10 * scale)
+    let scale = CGFloat(image.width) / face.frame.width
+    // At default text size, Small's 18 pt chip centres a 10 pt glyph inside the margin.
+    let rect = CGRect(x: 22 * scale, y: 22 * scale, width: 10 * scale, height: 10 * scale)
     let glyph = try XCTUnwrap(image.cropping(to: rect))
     let context = try XCTUnwrap(
       CGContext(

@@ -31,11 +31,12 @@ struct CareLockDayLine: View {
             estimateMarker(at: width * window.fraction(for: estimate), axis: middle)
           }
         }
-        circle(radius: style.nowRadius, ink: .primary).position(x: current, y: middle)
+        circle(radius: style.nowRadius, ink: .primary).widgetLayoutMark(.mark, "now")
+          .position(x: current, y: middle)
       }
     }
     .padding(.horizontal, style.inset)
-    .frame(height: style.height)
+    .frame(minHeight: 22, idealHeight: style.height, maxHeight: style.height)
   }
 
   private var hours: [Date] {
@@ -62,6 +63,7 @@ struct CareLockDayLine: View {
         style: StrokeStyle(lineWidth: style.futureWidth, dash: style.futureDash))
     }
     .foregroundStyle(.tertiary)
+    .background { Color.clear.frame(height: style.tickHeight).widgetLayoutMark(.mark, "axis") }
   }
 
   private func lane(
@@ -72,8 +74,8 @@ struct CareLockDayLine: View {
     let clusters = window.clusters(marks, width: width, chip: style.feedRadius * 2)
     return ForEach(clusters.indices, id: \.self) { index in
       dot(
-        at: width * clusters[index].fraction, axis: axis, center: center, radius: radius,
-        ink: above ? .primary : .secondary)
+        above ? .feed : .diaper, at: width * clusters[index].fraction, axis: axis, center: center,
+        radius: radius)
     }
   }
 
@@ -83,21 +85,31 @@ struct CareLockDayLine: View {
     let start = width * window.fraction(for: running)
     Capsule().fill(.primary)
       .frame(width: current - start + style.runningWidth, height: style.runningWidth)
+      .widgetLayoutMark(.mark, "session")
       .position(x: (start + current) / 2, y: axis)
     if running >= window.start {
+      // The shortest line leaves less than the full lift above this larger dot.
+      let lift = min(style.lift, axis - style.runningRadius * 2)
       dot(
-        at: start, axis: axis, center: axis - style.lift - style.runningRadius,
-        radius: style.runningRadius, ink: .primary)
+        .session, at: start, axis: axis, center: axis - lift - style.runningRadius,
+        radius: style.runningRadius)
     }
   }
 
+  private enum Dot: String {
+    case feed, diaper, session
+
+    var ink: HierarchicalShapeStyle { self == .diaper ? .secondary : .primary }
+  }
+
   private func dot(
-    at position: CGFloat, axis: CGFloat, center: CGFloat, radius: CGFloat,
-    ink: HierarchicalShapeStyle
+    _ dot: Dot, at position: CGFloat, axis: CGFloat, center: CGFloat, radius: CGFloat
   ) -> some View {
     ZStack {
-      stem(at: position, from: axis, to: center).stroke(ink, lineWidth: style.stemWidth)
-      circle(radius: radius, ink: ink).position(x: position, y: center)
+      stem(at: position, from: axis, to: center).stroke(dot.ink, lineWidth: style.stemWidth)
+        .widgetLayoutMark(.detail, "\(dot.rawValue) stem")
+      circle(radius: radius, ink: dot.ink).widgetLayoutMark(.mark, "\(dot.rawValue) entry")
+        .position(x: position, y: center)
     }
   }
 
@@ -111,8 +123,10 @@ struct CareLockDayLine: View {
     let dash = StrokeStyle(lineWidth: style.estimateWidth, dash: style.estimateDash)
     return ZStack {
       stem(at: position, from: axis, to: center + radius).stroke(.secondary, style: dash)
+        .widgetLayoutMark(.detail, "estimate stem")
       Circle().strokeBorder(.secondary, style: dash)
-        .frame(width: radius * 2, height: radius * 2).position(x: position, y: center)
+        .frame(width: radius * 2, height: radius * 2).widgetLayoutMark(.mark, "estimate")
+        .position(x: position, y: center)
     }
   }
 

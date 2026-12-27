@@ -144,3 +144,20 @@ struct LogDrawerSettings: DynamicProperty {
     return kinds
   }
 }
+
+struct CustomizePage<Content: View>: View {
+  let title: LocalizedStringKey
+  @ViewBuilder let content: () -> Content
+
+  var body: some View {
+    ScrollView {
+      VStack(alignment: .leading, spacing: Pebble.Size.SettingsGroup.sectionGap, content: content)
+        .padding(Pebble.Spacing.screenMargin)
+    }
+    .background { PebbleBackground() }
+    .scrollDismissesKeyboard(.interactively)
+    .navigationTitle(title)
+    .navigationBarTitleDisplayMode(.inline)
+    .pebbleInlineTitleColor()
+  }
+}

@@ -58,13 +58,19 @@ struct QuickLogFace: View {
   var modeLabel: some View {
     HStack(spacing: gap) {
       if content.practice { practice }
-      if content.unavailable { Text("Unavailable").font(.caption) }
+      if content.unavailable {
+        Text("Unavailable").font(.caption).widgetLayoutMark(.text, "unavailable")
+      }
     }
+    .widgetShrink(to: small ? 0.55 : Self.labelMinimumScale, .caption1)
+    .frame(height: 18)
   }
 
   private var practice: some View {
     Text(content.modeLabel).font(.caption.weight(.semibold))
+      .widgetLayoutMark(.text, "mode")
       .padding(.horizontal, 6).frame(height: 18)
+      .widgetLayoutMark(.container)
       .background(mode == .accented ? Color.primary.opacity(0.16) : palette.chipFill, in: Capsule())
   }
 
@@ -201,36 +207,52 @@ extension QuickLogFace {
   private func buttonLabel(_ title: String, glyph: String, start running: Date?) -> some View {
     let start = hidden ? nil : running
     let stop = start != nil
+    let key = "\(title) \(glyph)"
     let image = CareGlyph(name: glyph, size: small && !stop ? Style.smallGlyph : Style.mediumGlyph)
       .foregroundStyle(stop ? palette.stopLabel : palette.logButtonGlyph)
+      .widgetLayoutMark(.obstacle, "\(key) key glyph")
+    let compact = idleGlyph(glyph, size: Self.compactIdleGlyph)
+      .widgetLayoutMark(.obstacle, "\(key) key glyph")
     return Group {
       if small {
-        VStack(spacing: stop ? 0 : Pebble.Widget.tight) {
-          image
+        Group {
           if let start {
-            Text("Stop")
-            Text(MinuteText.elapsed(start, now: now))
+            VStack(spacing: 0) {
+              image
+              Text("Stop").widgetLayoutMark(.text, "\(key) key label")
+              ViewThatFits(in: .horizontal) {
+                Text(MinuteText.elapsed(start, now: now))
+                Text(DayLineWindow.hero(since: start, now: now, running: true))
+                  .widgetShrink(to: 0.6, .caption1)
+              }
+              .widgetLayoutMark(.text, "\(key) key timer")
+            }
           } else {
-            Text(title)
+            ViewThatFits(in: .vertical) {
+              smallIdleLabel(title, glyph: image)
+              smallIdleLabel(title, glyph: compact)
+            }
+            .widgetLayoutMark(.text, "\(key) key label")
           }
         }
         .font(.caption.weight(.semibold))
         .frame(idealHeight: Style.smallTile, maxHeight: .infinity)
       } else if let start {
-        Self.mediumStopLabel(MinuteText.elapsed(start, now: now), glyph: image)
+        Self.mediumStopLabel(MinuteText.elapsed(start, now: now), glyph: image, key: key)
           .frame(maxHeight: .infinity)
       } else {
         ViewThatFits(in: .vertical) {
           Self.mediumIdleLabel(title, glyph: image, compact: false)
-          Self.mediumIdleLabel(
-            title, glyph: idleGlyph(glyph, size: Self.compactIdleGlyph), compact: true)
+          Self.mediumIdleLabel(title, glyph: compact, compact: true)
         }
+        .widgetLayoutMark(.text, "\(key) key label")
         .frame(maxHeight: .infinity)
       }
     }
     .padding(.horizontal, Pebble.Widget.tight)
     .frame(maxWidth: .infinity)
     .foregroundStyle(stop ? palette.stopLabel : palette.logButtonLabel)
+    .widgetLayoutMark(.container)
     .background { surface(stop: stop) }
     .contentShape(Rectangle())
   }
@@ -245,15 +267,24 @@ extension QuickLogFace {
     .font((compact ? Font.caption : .subheadline).weight(.semibold))
   }
 
-  static func mediumStopLabel(_ elapsed: String, glyph: some View) -> some View {
+  static func mediumStopLabel(
+    _ elapsed: String, glyph: some View, key: String = "Stop"
+  ) -> some View {
     VStack(spacing: 0) {
       HStack(spacing: Pebble.Widget.tight) {
         glyph
-        Text("Stop")
+        Text("Stop").widgetLayoutMark(.text, "\(key) key label")
       }
-      Text(elapsed)
+      Text(elapsed).widgetLayoutMark(.text, "\(key) key timer")
     }
     .font(.caption.weight(.semibold))
+  }
+
+  private func smallIdleLabel(_ title: String, glyph: some View) -> some View {
+    VStack(spacing: Pebble.Widget.tight) {
+      glyph
+      Text(title).widgetShrink(to: 0.55, .caption1)
+    }
   }
 
   private func idleGlyph(_ name: String, size: CGFloat) -> some View {

@@ -22,6 +22,13 @@ extension ShippedFlowsTests {
               && !forbidden.contains { normalized.contains($0) }, "\(id) OCR: \(ink)")
         }
       }
+      tour.launch(mode, extra: lockWidgetArguments(mode: mode, composition: "rows"))
+      for (state, label) in lockLabels("rows") {
+        let face = tour.element(LockEstimateFixture.faceID(state))
+        try tour.require(face)
+        let labels = LockEstimateFixture.spokenLabels(in: face)
+        try tour.check(labels == [label], "\(state): \(labels)")
+      }
       tour.note =
         "On device, check the estimate alone and beside Care times, before Face ID. "
         + "Use light and dark wallpaper, Bold Text, and both clock formats at default and XXL. "
