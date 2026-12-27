@@ -10,8 +10,6 @@ body { width: 402px; height: 874px; }
 }
 .row .real-full { top: -473px; left: calc(-1 * var(--reveal)); }
 .word { --reveal: 102px; }
-.inline { --reveal: 114px; }
-.stack { --reveal: 104px; }
 .delete {
   position: absolute;
   inset: 4px 16px 4px auto;
@@ -24,16 +22,6 @@ body { width: 402px; height: 874px; }
   background: var(--stop-fill);
   color: var(--stop-label);
   font: 600 16px/20px var(--font-rounded);
-}
-.stack .delete { flex-direction: column; gap: 1px; font-size: 13px; line-height: 16px; }
-.inline .delete::before, .stack .delete::before {
-  content: "";
-  width: 18px;
-  height: 20px;
-  background: currentColor;
-  clip-path: polygon(32% 10%, 37% 2%, 63% 2%, 68% 10%, 95% 10%, 95% 20%, 5% 20%, 5% 10%,
-    32% 10%, 32% 26%, 14% 26%, 21% 94%, 28% 99%, 72% 99%, 79% 94%, 86% 26%,
-    64% 26%, 60% 84%, 53% 84%, 56% 26%, 44% 26%, 47% 84%, 40% 84%, 36% 26%, 32% 26%);
 }
 
 /* Close the gap without moving the running timer or its bottom accessory. */
@@ -110,11 +98,7 @@ body { width: 402px; height: 874px; }
 .ax5 .note { padding-left: 24px; padding-right: var(--reveal); overflow-wrap: anywhere; }
 .ax5 article.note::before { display: none; }
 .ax5 .word { --reveal: 162px; }
-.ax5 .inline { --reveal: 192px; }
-.ax5 .stack { --reveal: 152px; }
 .ax5 .delete { margin: auto; height: 78px; font-size: 36px; line-height: 42px; }
-.ax5 .delete::before { width: 26px; height: 29px; }
-.ax5 .stack .delete { height: 102px; font-size: 33px; gap: 4px; }
 .ax5 .feedback { bottom: 96px; }
 .ax5 .saved { font-size: 42px; line-height: 50px; }
 .ax5 .undo { font-size: 48px; line-height: 60px; padding: 10px 20px; text-align: center; }
