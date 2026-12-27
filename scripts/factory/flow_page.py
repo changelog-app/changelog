@@ -9,7 +9,7 @@ import json
 import math
 import statistics
 
-from . import flow, flow_front
+from . import flow, flow_credits, flow_front
 
 # Pebble/Bands tokens (docs/design/pebble-tokens.json `color`): page, band, raised, text, separator, accent.
 THEME = {
@@ -552,7 +552,7 @@ def with_refresh(page, token, version):
 def render(m, markers):
     p = Page(m, markers)
     # First on the page, so it carries the Plotly script.
-    front = flow_front.html(p)
+    front = flow_front.html(p) + flow_credits.html(p)
     sections = [interventions(p), throughput(p), lead_time(p), time_goes(p), sankey(p), ci_health(p), owner_load(p)]
     light, dark = THEME["light"], THEME["dark"]
     css = CSS % ({**light, "font": FONT} | {"d" + k: v for k, v in dark.items()})
@@ -560,7 +560,7 @@ def render(m, markers):
                       + (f" (#{int(mk['pr'])})" if mk.get("pr") else "") + "</li>" for mk in p.markers)
     return (
         "<!doctype html><html><head><meta charset='utf-8'><meta name='viewport' content='width=device-width'>"
-        f"<title>Factory health</title><style>{css}{flow_front.CSS}</style></head><body>"
+        f"<title>Factory health</title><style>{css}{flow_front.CSS}{flow_credits.CSS}</style></head><body>"
         f"<header><h1>Factory health</h1><p class='updated'>Data read <time datetime='{m['now']:%Y-%m-%dT%H:%M:%SZ}'>"
         f"{m['now']:%b %-d, %H:%M} UTC</time></p></header><main>"
         + front + "<details class='all'><summary>All charts</summary><p class='note'>Last 7 complete UTC days · ▾ marks "

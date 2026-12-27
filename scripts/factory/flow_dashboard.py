@@ -20,7 +20,7 @@ import threading
 import time
 import traceback
 
-from . import flow, flow_fetch
+from . import flow, flow_credits, flow_fetch
 
 REPO = "changelog-app/changelog"
 START = datetime(2026, 12, 11, tzinfo=timezone.utc)
@@ -117,8 +117,7 @@ def ask_spans(snap, now):
 
 def refresh(out, cache, fetch=True):
     """Read GitHub (or only the cache) and replace the page. One at a time per cache, across processes."""
-    source = flow_fetch.Source(REPO, cache=cache) if fetch else None
-    Path(cache).mkdir(parents=True, exist_ok=True)
+    source = flow_fetch.Source(REPO, cache=cache)
     with open(Path(cache) / "lock", "a") as lock:
         fcntl.flock(lock, fcntl.LOCK_EX)
         now = datetime.now(timezone.utc).replace(microsecond=0)
@@ -131,7 +130,7 @@ def refresh(out, cache, fetch=True):
         out.parent.mkdir(parents=True, exist_ok=True)
         tmp = out.with_suffix(".tmp")
         from .flow_page import render
-        tmp.write_text(render(model(snap, now), markers))
+        tmp.write_text(render(model(snap, now) | {"credits": flow_credits.read(source, now, fetch)}, markers))
         os.replace(tmp, out)
 
 
