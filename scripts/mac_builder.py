@@ -460,10 +460,7 @@ def round_():
 def lint():
     mark = tree()
     sh("xcrun", "swift", "format", "lint", "--strict", "--recursive", "App", "Packages/Core/Sources", "Packages/Core/Tests", cwd=APP)
-    if shutil.which("swiftlint"):
-        sh("swiftlint", "lint", "--strict", "--quiet", cwd=APP)
-    else:
-        print("swiftlint is not on this Mac: keep files at 380 lines and type bodies at 235 at most.")
+    sh("swiftlint", "lint", "--strict", "--quiet", cwd=APP)
     # Not QATourManifestTests: it needs a newer bash than macOS has. The pull request's Linux job runs it.
     sh("python3", "-m", "unittest", "tests.test_ci_paths", "tests.test_ci_ios.CIIOSSimulatorTests",
        "tests.test_ci_ios.ScreenshotExportTests", "tests.test_pebble_tokens", "tests.test_target_sources", cwd=APP)
