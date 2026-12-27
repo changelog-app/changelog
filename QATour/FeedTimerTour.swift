@@ -44,7 +44,7 @@ struct TimerReading {
         if let range = text.range(of: island ? "Switch" : "Stop") {
           box = (try? candidate.boundingBox(for: range))?.boundingBox ?? box
         }
-        var reading = Self(text: text, center: screen(box, in: region), row: 0.01 * region.height)
+        var reading = Self(text: text, center: screen(box, in: region), row: 0.015 * region.height)
         reading.right = region.minX + line.boundingBox.maxX * region.width
         if minutes(in: [reading]) != nil {
           let area = line.boundingBox
