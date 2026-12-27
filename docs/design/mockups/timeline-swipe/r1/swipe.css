@@ -1,0 +1,120 @@
+body { width: 402px; height: 874px; }
+
+/* The note occupies 473–531 pt in the light Timeline capture. */
+.row {
+  position: absolute;
+  inset: 473px 0 auto;
+  height: 58px;
+  overflow: hidden;
+  background: var(--background);
+}
+.row .real-full { top: -473px; left: calc(-1 * var(--reveal)); }
+.word { --reveal: 102px; }
+.inline { --reveal: 114px; }
+.stack { --reveal: 104px; }
+.delete {
+  position: absolute;
+  inset: 4px 16px 4px auto;
+  width: calc(var(--reveal) - 24px);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 5px;
+  border-radius: var(--radius-pill);
+  background: var(--stop-fill);
+  color: var(--stop-label);
+  font: 600 16px/20px var(--font-rounded);
+}
+.stack .delete { flex-direction: column; gap: 1px; font-size: 13px; line-height: 16px; }
+.inline .delete::before, .stack .delete::before {
+  content: "";
+  width: 18px;
+  height: 20px;
+  background: currentColor;
+  clip-path: polygon(32% 10%, 37% 2%, 63% 2%, 68% 10%, 95% 10%, 95% 20%, 5% 20%, 5% 10%,
+    32% 10%, 32% 26%, 14% 26%, 21% 94%, 28% 99%, 72% 99%, 79% 94%, 86% 26%,
+    64% 26%, 60% 84%, 53% 84%, 56% 26%, 44% 26%, 47% 84%, 40% 84%, 36% 26%, 32% 26%);
+}
+
+/* Close the gap without moving the running timer or its bottom accessory. */
+.remaining { position: absolute; inset: 473px 0 146px; overflow: hidden; }
+.remaining .real-full { top: -531px; }
+.feedback {
+  position: absolute;
+  inset: auto 0 146px;
+  background: var(--background);
+  padding: 4px var(--spacing-screen-margin);
+}
+.saved {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 56px;
+  padding: 8px 10px 8px 16px;
+  box-sizing: border-box;
+  background: var(--surface-raised);
+  border-radius: var(--radius-banner);
+  font: 600 15px/20px var(--font-rounded);
+}
+.saved::before {
+  content: "✓";
+  flex: none;
+  width: 1em;
+  line-height: 1;
+  text-align: center;
+  border: .09em solid;
+  border-radius: 50%;
+}
+.undo {
+  width: fit-content;
+  margin: 4px auto 0;
+  padding: 0 28px;
+  background: var(--tab-selected-fill);
+  border-radius: var(--radius-pill);
+  font: 500 17px/44px var(--font-rounded);
+}
+
+/* AX5, scrolled to Morning. Keep the real navigation and tab bars. */
+.ax5 .content { background: var(--background); }
+.ax5 header {
+  background: var(--surface-recessed);
+  color: var(--text-secondary);
+  padding: 10px var(--spacing-reading-inset);
+  font: 600 33px/40px var(--font-rounded);
+  letter-spacing: 1px;
+}
+.ax5 article {
+  position: relative;
+  padding: 8px 24px 8px 54px;
+  font: 600 47px/55px var(--font-rounded);
+}
+.ax5 article::before {
+  content: "";
+  position: absolute;
+  top: 50%;
+  left: 24px;
+  width: 18px;
+  height: 12px;
+  border: 2px solid var(--timer);
+  border-radius: 2px;
+  background: repeating-linear-gradient(90deg, var(--timer) 0 1px, transparent 1px 4px) top / 100% 4px no-repeat;
+}
+.ax5 time {
+  display: block;
+  margin-top: 4px;
+  color: var(--text-secondary);
+  font: 600 42px/50px var(--font-rounded);
+}
+.ax5 .row { position: relative; inset: auto; height: auto; }
+.light .feedback { top: 589px; padding-block: 14px; }
+.ax5 .note { padding-left: 24px; padding-right: var(--reveal); overflow-wrap: anywhere; }
+.ax5 article.note::before { display: none; }
+.ax5 .word { --reveal: 162px; }
+.ax5 .inline { --reveal: 192px; }
+.ax5 .stack { --reveal: 152px; }
+.ax5 .delete { margin: auto; height: 78px; font-size: 36px; line-height: 42px; }
+.ax5 .delete::before { width: 26px; height: 29px; }
+.ax5 .stack .delete { height: 102px; font-size: 33px; gap: 4px; }
+.ax5 .feedback { bottom: 96px; }
+.ax5 .saved { font-size: 42px; line-height: 50px; }
+.ax5 .undo { font-size: 48px; line-height: 60px; padding: 10px 20px; text-align: center; }
