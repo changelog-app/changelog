@@ -20,9 +20,11 @@ the closing line it generates. Assignment never reassigns an idea (ADR 0013), so
   truncated or missing evidence never confirms. A verdict that holds an idea acts on final evidence only: it waits
   for green required checks; given before they went green (no captures yet,
   #631/#626) → one re-review of that head, ≤30 min wait.
-- Criterion only a real iPhone, real push or a deploy can show (owner 2026-12-27, from chat):
+- Criterion only a real iPhone, real push included, can show ([owner 2026-12-27, from chat](https://github.com/changelog-app/changelog/pull/786#issuecomment-8133288048)):
   `complete` once the code does it and everything testable without one is tested. Nobody
   is ever asked for a step that deletes data on a phone; that check runs on simulators.
+  Decided by factory ([#786](https://github.com/changelog-app/changelog/pull/786#issuecomment-8133288360)):
+  same for a criterion only a deploy can show, because the deploy runs and proves itself after merge.
 - Copilot PR, not complete: App demotes only the generated `- Fixes #N` line to
   `- Part of #N` when body, head and commits are unchanged and no other closer
   exists, then removes Copilot's Development link to N with GitHub's

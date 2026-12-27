@@ -1,6 +1,6 @@
 # Owner device checks
 
-Status: Superseded by [ADR 0023](0023-delivery-check.md) (owner 2026-12-27, from chat).
+Status: Superseded by [ADR 0023](0023-delivery-check.md) ([owner 2026-12-27, from chat](https://github.com/changelog-app/changelog/pull/786#issuecomment-8133288048)).
 Why: owner does no phone checks. What tests prove counts as working; a problem he notices becomes a follow-up idea.
 
 ## Context
