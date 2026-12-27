@@ -44,7 +44,7 @@ struct TimerReading {
         if let range = text.range(of: island ? "Switch" : "Stop") {
           box = (try? candidate.boundingBox(for: range))?.boundingBox ?? box
         }
-        var reading = Self(text: text, center: screen(box, in: region), row: 0.01 * region.height)
+        var reading = Self(text: text, center: screen(box, in: region), row: 0.015 * region.height)
         reading.right = region.minX + line.boundingBox.maxX * region.width
         if minutes(in: [reading]) != nil {
           let area = line.boundingBox
@@ -123,9 +123,15 @@ struct TimerReading {
     return nil
   }
 
-  static func valid(_ card: ArraySlice<Self>, nursing: Bool) -> Bool {
+  /// The side in the title: on its line, wrapped under "Nursing," or read as one line with the time.
+  static func side(in card: ArraySlice<Self>) -> String? {
     let text = card.map(\.text).joined(separator: " ")
-    return minutes(in: card) != nil && text.contains("Stop")
+    return text.firstMatch(of: /\b(left|right|both)\s+sides?\b/).map { String($0.1) }
+  }
+
+  static func valid(_ card: ArraySlice<Self>, nursing: Bool, side: String? = nil) -> Bool {
+    let text = card.map(\.text).joined(separator: " ")
+    return minutes(in: card) != nil && Self.side(in: card) == side && text.contains("Stop")
       && text.contains("Switch side") == nursing && !text.contains("Switched")
   }
 }
@@ -165,16 +171,16 @@ struct TimerReading {
         XCTFail("Expected suspension after Home. App: \(app.state), SpringBoard: \(board.state)")
         return
       }
-      let first = try await capture("Nursing", on: board, to: output, name: "before-rollover")
+      let first = try await capture("Nursing", on: board, to: output, side: "left", name: "before-rollover")
       try await Task.sleep(for: .seconds(61))
       XCTAssertEqual(app.state, .runningBackgroundSuspended)
-      let light = try await capture("Nursing", on: board, to: output, name: "light-live-island")
+      let light = try await capture("Nursing", on: board, to: output, side: "left", name: "light-live-island")
       XCTAssertGreaterThan(
         try XCTUnwrap(TimerReading.minutes(in: light)),
         try XCTUnwrap(TimerReading.minutes(in: first)))
       try await checkSwitch(light, on: board, to: output)
       XCUIDevice.shared.appearance = .dark
-      _ = try await capture("Nursing", on: board, to: output, name: "dark-live-island")
+      _ = try await capture("Nursing", on: board, to: output, side: "right", name: "dark-live-island")
       // Keep both activities running. The host locks and wakes this same simulator.
     }
 
@@ -220,7 +226,7 @@ struct TimerReading {
 
     @MainActor
     private func capture(
-      _ kind: String, on board: XCUIApplication, to output: URL, name: String
+      _ kind: String, on board: XCUIApplication, to output: URL, side: String? = nil, name: String
     ) async throws -> ArraySlice<TimerReading> {
       let began = ContinuousClock.now
       var frames: [(shot: XCUIScreenshot, label: String)] = []
@@ -234,7 +240,8 @@ struct TimerReading {
           let card = TimerReading.card(kind, in: lines)
           let nursing = kind == "Nursing"
           seen = lines.map(\.measured).joined(separator: " | ")
-          if TimerReading.valid(card, nursing: nursing), TimerReading.styled(card, nursing: nursing) {
+          if TimerReading.valid(card, nursing: nursing, side: side),
+            TimerReading.styled(card, nursing: nursing) {
             try shot.pngRepresentation.write(to: output.appending(path: "\(name).png"))
             return card
           }
@@ -247,7 +254,8 @@ struct TimerReading {
       for (shot, label) in frames {
         try shot.pngRepresentation.write(to: output.appending(path: "\(name)-\(label).png"))
       }
-      XCTFail("Expanded Island missing \(kind), actions, or a bold time in its place: \(name). Read: \(seen)")
+      let missing = "\(kind), side \(side ?? "none"), actions, or a bold time in its place"
+      XCTFail("Expanded Island missing \(missing): \(name). Read: \(seen)")
       return []
     }
 
@@ -272,8 +280,9 @@ struct TimerReading {
         if nursing.contains(where: { $0.text.contains("Switched") }) {
           print("Switch side showed Switched \(elapsed) ms after the tap.")
           try shot.pngRepresentation.write(to: output.appending(path: "switched.png"))
+          XCTAssertEqual(TimerReading.side(in: nursing), "right")
           XCTAssertEqual(board.state, .runningForeground)
-          _ = try await capture("Nursing", on: board, to: output, name: "switch-restored")
+          _ = try await capture("Nursing", on: board, to: output, side: "right", name: "switch-restored")
           return
         }
       }
@@ -318,6 +327,16 @@ struct TimerReading {
       XCTAssertFalse(TimerReading.valid(nursing, nursing: false))
       XCTAssertFalse(TimerReading.valid(pump, nursing: true))
       XCTAssertTrue(TimerReading.card("Nursing", in: Array(pump)).isEmpty)
+      for text in [
+        ["Nursing, left side", "5m"], ["Nursing,", "5m", "left side"], ["Nursing, left side 5m"],
+        ["Nursing left side", "5m"],
+      ] {
+        let card = TimerReading.card(
+          "Nursing", in: lines(text + ["Switch side Stop", "Pumping", "right side", "7m", "Stop"]))
+        XCTAssertTrue(TimerReading.valid(card, nursing: true, side: "left"), "\(text)")
+        XCTAssertFalse(TimerReading.valid(card, nursing: true, side: "right"), "\(text)")
+        XCTAssertFalse(TimerReading.valid(card, nursing: true), "\(text)")
+      }
       let row = ["0m", "Nursing"].map { TimerReading(text: $0, center: .zero) }
       XCTAssertEqual(TimerReading.minutes(in: TimerReading.card("Nursing", in: row)), 0)
     }

@@ -1,5 +1,6 @@
 import ActivityKit
 import AppIntents
+import Core
 import Foundation
 import SwiftUI
 
@@ -70,7 +71,9 @@ struct SwitchFeedSideIntent: LiveActivityIntent {
       let outcome = await ShortcutEnvironment.live.timerAction(
         self, attributes: timer.attributes, local: store,
         enabled: { UserDefaults.standard.liveActivityEnabled },
-        switched: { await Self.confirmSwitch(activityID: timer.id) })
+        switched: {
+          await Self.confirmSwitch(timer.attributes.sessionID, in: store.journal)
+        })
       switch outcome {
       case .openToday: return .result(opensIntent: OpenTodayForTimerIntent())
       case .saved: await FeedTimers.drain()
@@ -89,33 +92,10 @@ struct SwitchFeedSideIntent: LiveActivityIntent {
     }
 
     @MainActor
-    private static func confirmSwitch(activityID: String) async {
+    private static func confirmSwitch(_ session: String, in journal: Journal) async {
+      guard let id = UUID(uuidString: session) else { return }
       AccessibilityNotification.Announcement("Switched").post()
-      await FeedTimers.drain()
-      guard let normal = FeedTimers.Timer.activities.first(where: { $0.id == activityID })?.content,
-        normal.state.endedAtMs == nil, let staleDate = normal.staleDate, staleDate > .now,
-        !Task.isCancelled
-      else { return }
-      await FeedTimers.enqueue {
-        guard UserDefaults.standard.liveActivityEnabled,
-          let timer = FeedTimers.Timer.activities.first(where: { $0.id == activityID }),
-          timer.activityState == .active,
-          timer.content.state == normal.state
-        else { return }
-        let confirmation = ActivityContent<FeedTimerAttributes.ContentState>(
-          state: normal.state, staleDate: .distantPast, relevanceScore: normal.relevanceScore)
-        await timer.update(confirmation)
-      }.value
-      // Never hold the reconciliation queue while the label is visible. Stop
-      // must still be able to end this activity before the delay expires.
-      try? await Task.sleep(for: confirmation)
-      await FeedTimers.enqueue {
-        guard let timer = FeedTimers.Timer.activities.first(where: { $0.id == activityID }),
-          timer.activityState == .active || timer.activityState == .stale,
-          timer.content.state == normal.state
-        else { return }
-        await timer.update(normal)
-      }.value
+      await FeedTimers.confirmSwitch(id, in: journal) { try? await Task.sleep(for: confirmation) }
     }
   }
 #endif

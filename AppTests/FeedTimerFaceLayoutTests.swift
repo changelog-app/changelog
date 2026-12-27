@@ -1,3 +1,4 @@
+import Core
 import SwiftUI
 import Testing
 
@@ -12,9 +13,13 @@ struct FeedTimerFaceLayoutTests {
     for (state, duration, stopped) in [
       ("running", 14, false), ("long running", 860, false), ("stopped", 860, true),
     ] {
-      let timerState = FeedTimerAttributes.ContentState(
-        startedAtMs: end - duration * 60_000, endedAtMs: stopped ? end : nil)
-      for kind: FeedTimerKind? in [.nursing, .pumping, nil] {
+      let faces: [(FeedTimerKind?, Side?)] = [
+        (.nursing, .left), (.nursing, .right), (.nursing, .both), (.nursing, nil), (.pumping, nil),
+        (nil, nil),
+      ]
+      for (kind, side) in faces {
+        let timerState = FeedTimerAttributes.ContentState(
+          startedAtMs: end - duration * 60_000, endedAtMs: stopped ? end : nil, side: side)
         let face = FeedTimerFace(
           sessionID: "00000000-0000-4000-8000-000000000001", kind: kind, state: timerState)
         try checkCards(face, sizes: sizes, options: options, state: state)
@@ -23,7 +28,7 @@ struct FeedTimerFaceLayoutTests {
           switched.switched = true
           try checkCards(switched, sizes: sizes, options: options, state: "switched")
         }
-        let name = "\(state), \(String(describing: kind))"
+        let name = "\(state), \(String(describing: kind)), \(String(describing: side))"
         let glyph: Set<String> = kind == nil ? [] : ["kind glyph"]
         try check(
           face.compactLeading, sizes: sizes.compact, elements: glyph, options: options,
@@ -53,7 +58,8 @@ struct FeedTimerFaceLayoutTests {
         if face.switched { elements.insert("checkmark") }
       }
     }
-    let name = "\(state), \(String(describing: face.kind))"
+    let name =
+      "\(state), \(String(describing: face.kind)), \(String(describing: face.state.side))"
     try check(
       face.card(expanded: false), sizes: sizes.card, elements: elements, options: options,
       context: "Lock Screen card, \(name)")

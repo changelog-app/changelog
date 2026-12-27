@@ -23,7 +23,9 @@ enum LockProof {
     let pump = TimerReading.card("Pumping", in: lines)
     // A miss names what Vision read; the capture script shows it with the miss frame.
     let miss = Data(("Read: " + lines.map(\.measured).joined(separator: " | ") + "\n").utf8)
-    guard TimerReading.valid(nursing, nursing: true), TimerReading.styled(nursing, nursing: true) else {
+    // The tour starts on the left and switches before the phone locks.
+    guard TimerReading.valid(nursing, nursing: true, side: "right"),
+      TimerReading.styled(nursing, nursing: true) else {
       FileHandle.standardError.write(miss)
       exit(1)
     }

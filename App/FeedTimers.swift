@@ -236,7 +236,8 @@ enum FeedTimers {
       return nil
     }
     return ActivityContent(
-      state: .init(startedAtMs: millis, endedAtMs: nil),
+      state: .init(
+        startedAtMs: millis, endedAtMs: nil, side: session.kind == .nursing ? session.side : nil),
       staleDate: session.start.addingTimeInterval(3 * 60 * 60),
       relevanceScore: session.kind == .nursing ? 100 : 50)
   }
@@ -251,6 +252,44 @@ enum FeedTimers {
       try FeedTimerKindCache.store(kind, for: id, in: system.kindDirectory)
       return true
     } catch { return false }
+  }
+}
+
+extension FeedTimers {
+  /// Shows "Switched", then the usual label. Both writes take the side from the saved session: a card read late can
+  /// still hold the old one. A newer switch or Stop wins.
+  static func confirmSwitch(
+    _ id: UUID, in journal: Journal, hold: @MainActor () async -> Void
+  ) async {
+    guard let saved = await openSession(id, in: journal), let normal = content(for: saved),
+      let staleDate = normal.staleDate, staleDate > .now, !Task.isCancelled
+    else { return }
+    let confirmation = FeedTimerSystem.Content(
+      state: normal.state, staleDate: .distantPast, relevanceScore: normal.relevanceScore)
+    await write(confirmation, for: id, in: journal)
+    // Never hold the reconciliation queue while the label is visible. Stop
+    // must still be able to end this activity before the delay expires.
+    await hold()
+    await write(normal, for: id, in: journal)
+  }
+
+  private static func write(
+    _ content: FeedTimerSystem.Content, for id: UUID, in journal: Journal
+  ) async {
+    await enqueue {
+      guard system.enabled(), let session = await openSession(id, in: journal),
+        Self.content(for: session)?.state == content.state,
+        let timer = oldestObservedFirst().first(where: {
+          // `system.active` already leaves out ended and dismissed cards.
+          UUID(uuidString: $0.attributes.sessionID) == id && $0.content.state.endedAtMs == nil
+        })
+      else { return }
+      await timer.update(content)
+    }.value
+  }
+
+  private static func openSession(_ id: UUID, in journal: Journal) async -> Timeline.Session? {
+    try? await journal.openTimers().first { $0.id == id }
   }
 }
 
