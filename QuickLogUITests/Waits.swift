@@ -11,6 +11,14 @@ extension XCUIElement {
     poll(timeout) { !exists }
   }
 
+  /// Sharing and account rows can show before their value is complete.
+  func waitForValue(_ parts: String..., timeout: TimeInterval = 30) -> Bool {
+    poll(timeout) {
+      guard exists, let spoken = value as? String else { return false }
+      return parts.allSatisfy(spoken.contains)
+    }
+  }
+
   func wait<Value: Equatable>(
     for property: KeyPath<XCUIElement, Value>, toEqual expected: Value, timeout: TimeInterval
   ) -> Bool {

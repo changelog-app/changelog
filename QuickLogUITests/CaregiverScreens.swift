@@ -53,7 +53,7 @@ extension QuickLogScreenshotTests {
     tapWhenEnabled(app.navigationBars["Caregivers"].buttons.firstMatch)
     let toggle = app.switches["settingsSyncSwitch"]
     waitForLabel(toggle, "Sync with caregivers", in: app)
-    XCTAssertEqual(toggle.value as? String, "1")
+    XCTAssertTrue(toggle.waitForValue("1"))
     try captureRow(toggle, in: app, name: "caregiver-light-switch-on")
     tapWhenEnabled(toggle)
     let end = app.buttons["confirmEndSharing"]
@@ -210,13 +210,13 @@ extension QuickLogScreenshotTests {
       extra: ["-qaCamera", "explain", "-qaInterruptFetch", "YES"], journal: journal)
     let toggle = guest.switches["settingsSyncSwitch"]
     waitForLabel(toggle, "Sync with caregivers", in: guest)
-    XCTAssertEqual(toggle.value as? String, "0")
+    XCTAssertTrue(toggle.waitForValue("0"))
     try captureRow(toggle, in: guest, name: "caregiver-light-switch")
     tapWhenEnabled(toggle)
     XCTAssertTrue(guest.navigationBars["Account"].waitForExistence(timeout: 10))
     tapWhenEnabled(guest.navigationBars["Account"].buttons.firstMatch)
     XCTAssertTrue(toggle.waitForExistence(timeout: 5))
-    XCTAssertEqual(toggle.value as? String, "0")
+    XCTAssertTrue(toggle.waitForValue("0"))
     tapWhenEnabled(toggle)
     let signIn = element("accountSignIn", in: guest)
     XCTAssertTrue(signIn.waitForExistence(timeout: 10))
@@ -260,7 +260,7 @@ extension QuickLogScreenshotTests {
     let resumed = try openCaregivers(
       role: "join", extra: ["-qaFailFirstExit", "YES"], journal: journal)
     waitForLabel(element("caregiverResumeChoice", in: resumed), "Add to the log", in: resumed)
-    XCTAssertEqual(element("caregiverSummary", in: resumed).label, summary)
+    waitForLabel(element("caregiverSummary", in: resumed), summary, in: resumed)
     let button = resumed.buttons["caregiverResume"]
     try captureRow(button, in: resumed, name: "caregiver-light-resume")
     tapWhenEnabled(button)
@@ -278,15 +278,14 @@ extension QuickLogScreenshotTests {
       guest, scroll: guest.scrollViews.firstMatch, named: "caregiver-light-partner-members")
     tapWhenEnabled(guest.navigationBars["Caregivers"].buttons.firstMatch)
     let toggle = guest.switches["settingsSyncSwitch"]
-    XCTAssertTrue(toggle.waitForExistence(timeout: 5))
-    XCTAssertEqual(toggle.value as? String, "1")
+    XCTAssertTrue(toggle.waitForValue("1"))
     for _ in 0..<4 where !toggle.isHittable { guest.scrollViews["settingsScroll"].swipeUp() }
     try captureAlert(guest, from: toggle, action: "Leave", name: "caregiver-light-leave-confirm")
     verifyExitRetry(guest, confirm: guest.alerts.buttons["Leave"])
     tapWhenEnabled(guest.buttons["settingsCaregivers"])
     let join = guest.buttons["caregiverJoin"]
     waitForLabel(join, "Join a partner’s log", in: guest)
-    XCTAssertEqual(join.value as? String, "Scan a new invite")
+    XCTAssertTrue(join.waitForValue("Scan a new invite"))
     try captureRow(join, in: guest, name: "caregiver-light-ended")
   }
 

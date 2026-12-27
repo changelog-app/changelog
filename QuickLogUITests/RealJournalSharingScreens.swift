@@ -51,9 +51,8 @@ extension QuickLogScreenshotTests {
         .matching(NSPredicate(format: "value BEGINSWITH %@", expected)).firstMatch
       XCTAssertTrue(status.waitForExistence(timeout: Self.busyTimeout), expected)
       XCTAssertEqual(status.label, "Sync status")
+      XCTAssertTrue(status.waitForValue("Last synced: Jan 4, 2026", "2 entries waiting"))
       let value = try XCTUnwrap(status.value as? String)
-      XCTAssertTrue(value.contains("Last synced: Jan 4, 2026"))
-      XCTAssertTrue(value.contains("2 entries waiting"))
 
       tapWhenEnabled(status)
       let summary = element("caregiverSyncState", in: guest)
@@ -69,7 +68,7 @@ extension QuickLogScreenshotTests {
     tapWhenEnabled(app.navigationBars["Caregivers"].buttons.firstMatch)
     let toggle = app.switches["settingsSyncSwitch"]
     waitForLabel(toggle, "Sync with caregivers", in: app)
-    XCTAssertEqual(toggle.value as? String, "1")
+    XCTAssertTrue(toggle.waitForValue("1"))
     XCTAssertTrue(toggle.isEnabled)
     try captureRow(toggle, in: app, name: "caregiver-real-light-settings")
     tapWhenEnabled(toggle)

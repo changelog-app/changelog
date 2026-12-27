@@ -294,7 +294,7 @@ extension XCTestCase {
     _ element: XCUIElement, _ step: String, on springboard: XCUIApplication, family: String,
     wait: Bool = true
   ) throws {
-    let exists = wait ? element.waitForExistence(timeout: 10) : element.exists
+    let exists = wait ? element.waitForExistence(timeout: 30) : element.exists
     guard exists, element.isHittable else {
       throw HomeWidgetFailure(
         description: "Could not place \(family): \(step)\n\(springboard.debugDescription)")

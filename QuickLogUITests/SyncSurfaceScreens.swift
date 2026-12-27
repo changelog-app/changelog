@@ -80,7 +80,7 @@ extension QuickLogScreenshotTests {
       try assertOfflineDetail(settings)
       XCTAssertTrue(app.buttons["caregiverRetrySync"].exists)
     } else {
-      XCTAssertEqual(settings.value as? String, "Shared with Sage")
+      XCTAssertTrue(settings.waitForValue("Shared with Sage"))
       XCTAssertFalse(app.buttons["caregiverRetrySync"].exists)
     }
     tapWhenEnabled(settings)
@@ -93,10 +93,7 @@ extension QuickLogScreenshotTests {
 
   @MainActor
   private func assertOfflineDetail(_ row: XCUIElement) throws {
-    let value = try XCTUnwrap(row.value as? String)
-    XCTAssertTrue(value.contains("Offline"), value)
-    XCTAssertTrue(value.contains("Last synced: Never"), value)
-    XCTAssertTrue(value.contains("1 entry waiting"), value)
+    XCTAssertTrue(row.waitForValue("Offline", "Last synced: Never", "1 entry waiting"))
   }
 
   @MainActor

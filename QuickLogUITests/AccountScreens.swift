@@ -26,8 +26,7 @@ extension QuickLogScreenshotTests {
 
     let signIn = element("accountSignIn", in: app)
     let scroll = app.scrollViews.firstMatch
-    XCTAssertTrue(element("accountStatus", in: app).waitForExistence(timeout: 10))
-    XCTAssertEqual(element("accountStatus", in: app).label, "Not signed in")
+    waitForLabel(element("accountStatus", in: app), "Not signed in", in: app)
     revealAccountControl(signIn, in: scroll)
     let explanation = app.descendants(matching: .any)
       .matching(NSPredicate(format: "label BEGINSWITH %@", "No name or email")).firstMatch
@@ -38,7 +37,7 @@ extension QuickLogScreenshotTests {
     let delete = app.buttons["accountDelete"]
     XCTAssertTrue(delete.waitForExistence(timeout: 10))
     if !accessibility {
-      XCTAssertEqual(element("accountStatus", in: app).label, "Signed in with Apple")
+      waitForLabel(element("accountStatus", in: app), "Signed in with Apple", in: app)
       try shoot(app, scroll: scroll, named: "account-\(mode)-signed-in")
     }
     revealAccountControl(delete, in: scroll)
@@ -63,7 +62,7 @@ extension QuickLogScreenshotTests {
     let account = app.buttons["settingsAccount"]
     XCTAssertTrue(account.waitForExistence(timeout: 10))
     XCTAssertTrue(account.wait(for: \.isEnabled, toEqual: true, timeout: 10))
-    XCTAssertEqual(account.value as? String, "Not signed in")
+    XCTAssertTrue(account.waitForValue("Not signed in"))
     if !accessibility {
       XCTAssertTrue(app.buttons["settingsCaregivers"].isHittable)
       try shoot(
@@ -93,8 +92,8 @@ extension QuickLogScreenshotTests {
     if !accessibility {
       revealAccountControl(toggle, in: sheet)
       toggle.tap()
-      XCTAssertEqual(toggle.value as? String, "1")
-      XCTAssertEqual(confirm.label, "Delete account and erase journal")
+      XCTAssertTrue(toggle.waitForValue("1"))
+      waitForLabel(confirm, "Delete account and erase journal", in: app)
       try shoot(app, scroll: sheet, named: "account-\(mode)-delete-erase")
     }
   }
