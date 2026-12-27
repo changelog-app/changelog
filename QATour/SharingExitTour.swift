@@ -62,6 +62,7 @@ extension QATourTests {
     }
     erasePhone(at: mode)
     unconfirmedErase(at: mode)
+    interruptedErase(at: mode)
   }
 
   @MainActor
@@ -175,6 +176,42 @@ extension QATourTests {
 }
 
 extension QATourTests {
+  @MainActor
+  private func interruptedErase(at mode: Mode) {
+    let journal = UUID()
+    let fixture = ["--fake-account-erase-interrupted"]
+    step("settings-erase-interrupted", flow: "settings") {
+      launchCaregivers(
+        mode, role: "owner", journal: journal, signedOut: true,
+        extra: fixture + ["--fake-account-cleanup-failure"])
+      press(app.buttons["logDiaper"])
+      press(app.buttons["Wet"])
+      assertSaved("Wet diaper saved")
+      press(app.buttons["settings"])
+      revealSettingsErase()
+      press(app.buttons["erase-phone"])
+      press(confirmButton(.erase))
+      let result = element("erase-phone-result")
+      XCTAssertTrue(result.waitForExistence(timeout: 10))
+      XCTAssertEqual(result.label, "Couldn't finish erasing this iPhone. Try again.")
+
+      launchCaregivers(mode, role: "owner", journal: journal, signedOut: true, extra: fixture)
+      press(app.tabBars.buttons["Timeline"])
+      XCTAssertTrue(element("timelineRow").waitForExistence(timeout: 10))
+      press(app.tabBars.buttons["Today"])
+      press(app.buttons["logDiaper"])
+      press(app.buttons["Dirty"])
+      assertSaved("Dirty diaper saved")
+      press(app.buttons["settings"])
+      revealSettingsErase()
+      XCTAssertTrue(result.waitForExistence(timeout: 10))
+      XCTAssertEqual(result.label, "Couldn't finish erasing this iPhone. Try again.")
+      let scroll = app.scrollViews["settingsScroll"]
+      for _ in 0..<4 where !result.isHittable { scroll.swipeUp() }
+      XCTAssertTrue(result.isHittable)
+    }
+  }
+
   @MainActor
   private func unconfirmedErase(at mode: Mode) {
     let journal = UUID()

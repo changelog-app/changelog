@@ -103,6 +103,30 @@ import Testing
       }
     }
 
+    @Test func onlyAnEraseThatBeginsDuringTheWriteStopsARemoval() async throws {
+      try await CareShortcutsTests.withEnvironment { env, url in
+        let marker = url.deletingLastPathComponent().appending(path: "PhoneErase")
+        let store = QuickLogStore(source: .local(env.journal), widgetPublisher: .discarding)
+        await store.refresh()
+        let entry = try await logDiaper(store)
+        try await PhoneErase.recordDirectory.withValue(marker) {
+          store.testRemovalCommitBoundary = { afterWrite in
+            guard !afterWrite else { return }
+            try? FileManager.default.createDirectory(at: marker, withIntermediateDirectories: true)
+          }
+          let stopped = await !store.correct(entry.id, replacement: nil, expecting: entry.value)
+          #expect(stopped && PhoneErase.blocked)
+          #expect(store.entries.contains(entry) && store.phase == .ready)
+
+          #expect(await store.correct(entry.id, replacement: nil, expecting: entry.value))
+          #expect(!store.entries.contains(entry))
+          #expect(await store.undo())
+          #expect(store.entries.contains(entry))
+          _ = try await logDiaper(store)
+        }
+      }
+    }
+
     private func makeFlow(
       _ store: QuickLogStore, directory: URL
     ) -> (CaregiverFlow, CaregiverFlow.LiveMembership) {

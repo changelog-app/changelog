@@ -714,6 +714,10 @@ class ServeTests(unittest.TestCase):
         self.addCleanup(os.umask, os.umask(0o077))
         self.cache, self.out = Path(folder.name) / "cache", Path(folder.name) / "dashboard.html"
         self.out.write_text("<html><body><header><h1>Earlier numbers</h1></header></body></html>")
+        # The real one reads this computer's logs and account.
+        patcher = patch.object(flow_dashboard.flow_credits, "read", return_value="credits")
+        self.addCleanup(patcher.stop)
+        patcher.start()
 
     def serve(self, work):
         self.refresher = flow_dashboard.Refresher(work)
@@ -785,7 +789,8 @@ class ServeTests(unittest.TestCase):
         self.cache.mkdir()
         with open(self.cache / "lock", "a") as other, \
                 patch.object(flow_fetch, "snapshot", side_effect=lambda *_: read.set() or snap([])), \
-                patch.object(flow_dashboard, "model"), patch("scripts.factory.flow_page.render", return_value="new page"):
+                patch.object(flow_dashboard, "model", return_value={}), \
+                patch("scripts.factory.flow_page.render", return_value="new page"):
             fcntl.flock(other, fcntl.LOCK_EX)
             self.serve(lambda: flow_dashboard.refresh(self.out, self.cache))
             self.click()
@@ -799,10 +804,12 @@ class ServeTests(unittest.TestCase):
     def test_refresh_draws_markers_from_merged_prs_and_the_file(self):
         later = flow_fetch.stamp(flow_dashboard.MARKED_FROM + timedelta(hours=1))
         items = snap([item(9999, pr=True, title="fix(ci): newer rule", merged=later)])
-        with patch.object(flow_fetch, "snapshot", return_value=items), patch.object(flow_dashboard, "model"), \
+        with patch.object(flow_fetch, "snapshot", return_value=items), \
+                patch.object(flow_dashboard, "model", return_value={"now": 1}), \
                 patch("scripts.factory.flow_page.render", return_value="page") as render:
             flow_dashboard.refresh(self.out, self.cache)
-        markers = render.call_args.args[1]
+        numbers, markers = render.call_args.args
+        self.assertEqual(numbers, {"now": 1, "credits": "credits"})
         self.assertIn({"at": later, "pr": 9999, "label": "newer rule"}, markers)
         self.assertIn("Build limit back to 4", [mk["label"] for mk in markers])
 

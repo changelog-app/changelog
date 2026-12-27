@@ -4,10 +4,11 @@ import Testing
 
 @testable import Core
 
-private final class TimerCards: Sendable {
+final class TimerCards: Sendable {
   private struct State {
     var cards: [String: (FeedTimerAttributes, FeedTimerSystem.Content)] = [:]
     var requests = 0
+    var updates = 0
     var authorizationChecks = 0
     var enabled = true
     var authorized = true
@@ -18,12 +19,21 @@ private final class TimerCards: Sendable {
     state.withLock { Set($0.cards.keys.compactMap(UUID.init(uuidString:))) }
   }
   var requests: Int { state.withLock { $0.requests } }
+  var updates: Int { state.withLock { $0.updates } }
   var authorizationChecks: Int { state.withLock { $0.authorizationChecks } }
 
   func setEnabled(_ enabled: Bool) { state.withLock { $0.enabled = enabled } }
+  /// Every card now differs from its session, so an ordinary pass updates it.
+  func outdate() {
+    state.withLock { state in
+      state.cards = state.cards.mapValues { attributes, content in
+        (attributes, FeedTimerSystem.Content(state: content.state, staleDate: .distantPast))
+      }
+    }
+  }
   func setAuthorized(_ authorized: Bool) { state.withLock { $0.authorized = authorized } }
 
-  func system(in directory: URL, eraseBlocked: Bool = false) -> FeedTimerSystem {
+  func system(in directory: URL, eraseBlocked: Bool? = nil) -> FeedTimerSystem {
     FeedTimerSystem(
       visibility: TimerVisibilityFile(journal: directory),
       kindDirectoryOverride: directory.appending(path: "TimerKinds"),
@@ -34,14 +44,19 @@ private final class TimerCards: Sendable {
           return $0.authorized
         }
       },
-      eraseBlocked: { eraseBlocked },
+      eraseBlocked: { eraseBlocked ?? PhoneErase.blocked },
       active: {
         let cards = self.state.withLock { $0.cards }
         return cards.map { id, card in
           FeedTimerSystem.Card(
             id: id, attributes: card.0, content: card.1,
             dismiss: { self.state.withLock { $0.cards[id] = nil } },
-            update: { content in self.state.withLock { $0.cards[id]?.1 = content } })
+            update: { content in
+              self.state.withLock {
+                $0.updates += 1
+                $0.cards[id]?.1 = content
+              }
+            })
         }
       },
       request: { attributes, content in
@@ -149,29 +164,6 @@ struct FeedTimerActionTests {
       FeedTimers.reconcile([feed])
       await FeedTimers.drain()
       #expect(cards.sessions == [feed.id])
-    }
-  }
-
-  @Test(arguments: [true, false])
-  func stopWithPublishingPausedCleansUpOnlyDuringErase(blocked: Bool) async throws {
-    try await CareShortcutsTests.withEnvironment(publisher: .disabled) { env, url in
-      let cards = TimerCards()
-      let system = cards.system(in: url.deletingLastPathComponent(), eraseBlocked: blocked)
-      let feed = CareEvent(kind: .nursingStart(side: .left))
-      let pump = CareEvent(kind: .pumpStart)
-      try await env.journal.append(feed)
-      try await env.journal.append(pump)
-      let store = QuickLogStore(journal: env.journal, publisher: .disabled)
-      await FeedTimers.$system.withValue(system) {
-        FeedTimers.reconcile([feed, pump])
-        await FeedTimers.drain()
-        #expect(cards.sessions == [feed.id, pump.id])
-        let result = await env.timerAction(
-          .stop, attributes: attributes(feed), local: store, enabled: { true }, switched: {})
-        #expect(result == .saved)
-        #expect(cards.sessions == (blocked ? [pump.id] : [feed.id, pump.id]))
-      }
-      #expect(try await env.journal.openTimerIDs() == [pump.id])
     }
   }
 }

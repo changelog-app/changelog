@@ -172,11 +172,11 @@ extension QuickLogStore {
     let usesRealJournal = journal === CareJournal.shared
     let auth = usesRealJournal ? SyncClient.shared?.auth : nil
     let user = auth?.currentUser?.id
+    // An unfinished erase still allows local changes. One that begins before the write stops it.
+    let erasing = PhoneErase.blocked
     return .init(
       generation: removalGeneration, expected: scope.generation,
-      accountIsCurrent: {
-        (!usesRealJournal || !PhoneErase.blocked) && auth?.currentUser?.id == user
-      },
+      accountIsCurrent: { PhoneErase.blocked == erasing && auth?.currentUser?.id == user },
       undoObservations: undoID.flatMap { undoObservations[$0] })
   }
 

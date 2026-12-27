@@ -190,7 +190,7 @@ class DeviceTestTests(unittest.TestCase):
             self.assertEqual(len(decisions.replies([owner | {"body": "B"}], card)[0]), 1)
 
     def test_repository_config_is_valid_and_bad_entries_fail(self):
-        self.assertEqual([c["issue"] for c in d.checks()], [288])
+        self.assertEqual([c["issue"] for c in d.checks()], [288, 652])
         for bad in ({"after": "abc"}, {"steps": []}, {"title": "@owner"}, {"complete": "yes"}, {"covers": [288]},
                     {"evidence": {"images": 20, "note": "x"}}):
             with self.subTest(bad=bad), tempfile.TemporaryDirectory() as tmp:

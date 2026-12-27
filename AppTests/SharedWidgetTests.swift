@@ -78,6 +78,18 @@
       return (home, start)
     }
 
+    private func saveFromWidget(
+      _ action: QuickLogAction, on phone: Launch, in directory: URL
+    ) async throws {
+      let (completed, finish) = AsyncStream<Void>.makeStream()
+      phone.time.onReturn = { finish.finish() }
+      defer { phone.time.onReturn = nil }
+      _ = try await phone.save(action, in: directory)
+      try #require(phone.time.asked == 1, "Widget save did not request upload time")
+      for await _ in completed {}
+      try #require(phone.time.givenBack == 1, "Widget save did not return upload time")
+    }
+
     /// iOS ends the partner's app right after the server has the request.
     private func partnerSaves(_ log: UUID, in directory: URL, server: RealStore) async throws {
       let (partner, start) = try await home(log, in: directory, server: server)
@@ -86,15 +98,14 @@
         throw SyncFailure.unavailable
       }
       let phone = try start()
-      _ = try await phone.save(.wet, in: partner.directory)
-      try await wait { phone.time.givenBack == 1 }
+      try await saveFromWidget(.wet, on: phone, in: partner.directory)
       await phone.live.stop()
       await server.failSummary(false)
     }
 
     enum Loss: CaseIterable { case nothing, snapshot, unsent }
 
-    @Test(arguments: Loss.allCases)
+    @Test(.timeLimit(.minutes(2)), arguments: Loss.allCases)
     func closedAppsWidgetShowsThePartnersWidgetSave(_ loss: Loss) async throws {
       try await SyncPolicy.$realDataOverride.withValue(true) {
         let directory = URL.cachesDirectory.appending(path: UUID().uuidString)
@@ -104,8 +115,10 @@
         let phone = try start()
         try await phone.open()
         let bottle = Volume(value: 90, unit: .milliliters)
-        #expect(await phone.store.save(.bottle(amount: bottle)))
-        try await wait { mine.isShared }
+        let savedBottle = await phone.store.save(.bottle(amount: bottle))
+        try #require(savedBottle)
+        _ = await phone.live.fetch(flow: phone.flow)
+        try #require(mine.isShared, "Bottle snapshot not acknowledged after sync")
         await server.disconnect(loss == .unsent)
         if loss == .unsent {
           #expect(await phone.store.save(.diaper(.dirty)))
@@ -118,8 +131,7 @@
         if loss == .nothing {
           // Its own widget starts a timer. That is on no other phone, and nothing waits for it.
           let closed = try start()
-          _ = try await closed.save(.startNursing, in: mine.directory)
-          try await wait { closed.time.givenBack == 1 }
+          try await saveFromWidget(.startNursing, on: closed, in: mine.directory)
           await closed.live.stop()
           #expect(mine.isShared)
         }

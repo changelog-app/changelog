@@ -152,6 +152,7 @@ final class SessionAccountService: AccountService {
       cancelAuthorization: Bool = false, storeURLs: [URL] = [],
       stopSync: @escaping @MainActor () async -> Void = {},
       drainWrites: @escaping @MainActor () async -> Void = {},
+      phone: PhoneErase? = nil,
       simulatedRemoval: PhoneRemoval = .notRegistered
     ) {
       var signedIn = state == .signedIn
@@ -174,7 +175,7 @@ final class SessionAccountService: AccountService {
           try await logout()
           signedIn = false
         }, cleanup: cleanup, storeURLs: storeURLs, stopSync: stopSync, drainWrites: drainWrites,
-        simulatedRemoval: simulatedRemoval)
+        phone: phone, simulatedRemoval: simulatedRemoval)
     }
   #endif
 
@@ -219,6 +220,7 @@ final class SessionAccountService: AccountService {
 
   func signOut() async throws {
     try await run {
+      try phone?.checkSignIn()
       guard state == .signedIn, let id = deletion.session()?.id else {
         throw AccountRequestError.unavailable
       }
@@ -265,6 +267,7 @@ final class SessionAccountService: AccountService {
 
   func deleteAccount(eraseThisIPhone: Bool) async throws {
     try await run {
+      if state == .signedIn { try phone?.checkSignIn() }
       let intent = try await deletion.request(erase: eraseThisIPhone)
       try await finish(intent)
     }
