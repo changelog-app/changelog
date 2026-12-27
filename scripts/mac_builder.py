@@ -405,7 +405,8 @@ def iphone(shard, areas, planned=""):
     if load().get("built") != mark:
         update(builds=load()["builds"] + 1)
     script = APP / "scripts/ci-ios.sh"
-    env = os.environ | {"AREAS": areas, "PLANNED": planned, "FAST_FAIL": "false"}
+    # Older starting commits only compile without CAPTURE_QUICK_LOG.
+    env = os.environ | {"AREAS": areas, "PLANNED": planned, "FAST_FAIL": "false", "CAPTURE_QUICK_LOG": "true"}
     try:
         sh("bash", script, shard, cwd=APP, env=env)
         update(built=mark)
@@ -463,8 +464,9 @@ def lint():
         sh("swiftlint", "lint", "--strict", "--quiet", cwd=APP)
     else:
         print("swiftlint is not on this Mac: keep files at 380 lines and type bodies at 235 at most.")
-    sh("python3", "-m", "unittest", "tests.test_ci_paths", "tests.test_ci_ios", "tests.test_pebble_tokens",
-       "tests.test_target_sources", cwd=APP)
+    # Not QATourManifestTests: it needs a newer bash than macOS has. The pull request's Linux job runs it.
+    sh("python3", "-m", "unittest", "tests.test_ci_paths", "tests.test_ci_ios.CIIOSSimulatorTests",
+       "tests.test_ci_ios.ScreenshotExportTests", "tests.test_pebble_tokens", "tests.test_target_sources", cwd=APP)
     passed("lint", mark)
 
 
