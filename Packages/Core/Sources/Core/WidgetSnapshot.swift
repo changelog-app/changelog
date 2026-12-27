@@ -174,7 +174,7 @@ public struct WidgetSnapshot: Codable, Equatable, Sendable {
     var marks: [Mark] = []
     var latest: LastFeed?
     for entry in summary.entries {
-      guard let mark = Mark(entry.value) else { continue }
+      guard let mark = Mark(entry) else { continue }
       if latest == nil, mark.kind != .diaper, mark.date == summary.lastFeedStart {
         latest = LastFeed(
           date: mark.date, kind: mark.kind == .bottle ? .bottle : .nursing, side: mark.side,

@@ -31,6 +31,7 @@ extension Timeline {
     var hidden = false
     var startSide: Side?
     var switches: [CareEvent] = []
+    var nursingStretches: [NursingStretch] = []
     /// Stop that set the end; pump amounts and Undo stop target it.
     var stopID: UUID?
     /// Open value an Undo stop restores.
@@ -157,13 +158,8 @@ extension Timeline {
     var record = raw(
       history.keeping(Set(history.raw.map(\.id)).subtracting(seen)), unobserved: value)
     lazy var previous = before(winner)
-    if case .nursing(_, _, let side) = value {
-      if case .nursing(_, _, side) = previous.value {
-        record.startSide = previous.startSide
-        record.switches = previous.switches + record.switches
-      } else {
-        record.startSide = side
-      }
+    if case .nursing = value {
+      applyNursingCorrection(value, to: &record, previous: previous)
     }
     if case .pump(let end, _, let duration) = value {
       if history.root.kind == .pumpStart, record.stopID == nil { record.stopID = previous.stopID }
@@ -180,6 +176,30 @@ extension Timeline {
     }
     if record.endedBy == nil, value.isClosedSession { record.endedBy = winner.by }
     return record
+  }
+
+  private static func applyNursingCorrection(
+    _ replacement: Entry, to record: inout Record, previous: Record
+  ) {
+    guard case .nursing(_, let replacementEnd, let side) = replacement,
+      case .nursing(let start, let end, _) = record.value
+    else { return }
+    let inherited: [NursingStretch]
+    if case .nursing(_, _, side) = previous.value {
+      record.startSide = previous.startSide
+      record.switches = orderedSwitches(previous.switches + record.switches)
+      inherited = previous.nursingStretches
+    } else {
+      record.startSide = side
+      inherited = []
+    }
+    guard let end else { return }
+    if replacementEnd != nil, !inherited.isEmpty {
+      record.nursingStretches = NursingSplit.adjust(inherited, start: start, end: end)
+    } else {
+      record.nursingStretches = NursingSplit.replay(
+        start: start, end: end, side: record.startSide, switches: record.switches)
+    }
   }
 
   /// #279 choice A: a delete stays unless an Undo that saw it restores exactly what it removed.
@@ -219,22 +239,9 @@ extension Timeline {
     }
     switch (root.kind, base ?? Self.rootValue(root)) {
     case (.nursingStart(let rootSide), .nursing(let start, nil, let side)):
-      var record = Record(root: root, value: .nursing(start: start, end: nil, side: side))
-      record.startSide = base == nil ? rootSide : side
-      let stop = firstStop(stops)
-      let end = stop.map { max(start, $0.date) }
-      record.switches = history.switches.filter { event in
-        event.date >= start && end.map { event.date <= $0 } ?? true
-      }.sorted { $0.date != $1.date ? $0.date < $1.date : precedes($0, $1) }
-      var current = side
-      if case .nursingSwitch(_, let latest) = record.switches.last?.kind { current = latest }
-      record.value = .nursing(start: start, end: end, side: current)
-      if let stop, let end {
-        record.beforeStop = .nursing(start: start, end: nil, side: current)
-        (record.stopID, record.endedBy, record.clamped) = (stop.id, stop.by, stop.date < start)
-        record.value = .nursing(start: start, end: end, side: current)
-      }
-      return record
+      return rawNursing(
+        history, start: start, side: base == nil ? rootSide : side,
+        stop: firstStop(stops))
     case (.pumpStart, .pumping(let start)):
       var record = Record(root: root, value: .pumping(start: start))
       guard let stop = firstStop(stops) else { return record }
@@ -251,6 +258,32 @@ extension Timeline {
     case (_, let value):
       return Record(root: root, value: value)
     }
+  }
+
+  private static func rawNursing(
+    _ history: History, start: Date, side: Side?, stop: CareEvent?
+  ) -> Record {
+    let end = stop.map { max(start, $0.date) }
+    let switches = orderedSwitches(
+      history.switches.filter { event in
+        event.date >= start && end.map { event.date <= $0 } ?? true
+      })
+    var current = side
+    if case .nursingSwitch(_, let latest) = switches.last?.kind { current = latest }
+    var record = Record(
+      root: history.root, value: .nursing(start: start, end: end, side: current),
+      startSide: side, switches: switches)
+    if let stop, let end {
+      record.beforeStop = .nursing(start: start, end: nil, side: current)
+      (record.stopID, record.endedBy, record.clamped) = (stop.id, stop.by, stop.date < start)
+      record.nursingStretches = NursingSplit.replay(
+        start: start, end: end, side: side, switches: switches)
+    }
+    return record
+  }
+
+  private static func orderedSwitches(_ switches: [CareEvent]) -> [CareEvent] {
+    switches.sorted { $0.date != $1.date ? $0.date < $1.date : precedes($0, $1) }
   }
 
   static func rootValue(_ root: CareEvent) -> Entry {

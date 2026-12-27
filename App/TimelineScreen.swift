@@ -218,7 +218,8 @@ struct TimelineScreen: View {
       sheet = .edit(entry)
     } label: {
       TimelineRow(
-        entry: entry.value, running: running, sync: RowSync(entry.id, in: store),
+        item: entry, running: running,
+        sync: RowSync(entry.id, in: store),
         unsent: store.unsentEntry(entry.id)
       )
       .background(highlighted ? palette.chipFill : Color.clear)
@@ -240,7 +241,7 @@ struct TimelineScreen: View {
 }
 
 struct TimelineRow: View {
-  let entry: Entry
+  let item: TimelineEntry
   let running: Bool
   var showsDate = false
   var sync: RowSync?
@@ -252,6 +253,7 @@ struct TimelineRow: View {
   @Environment(\.pebblePalette) private var palette
   @Environment(\.accessibilityReduceMotion) private var reduceMotion
   @ScaledMetric(relativeTo: .subheadline) private var timeWidth: CGFloat = 84
+  private var entry: Entry { item.shownValue }
 
   var body: some View {
     let time = entry.date.formatted(date: showsDate ? .abbreviated : .omitted, time: .shortened)
@@ -297,15 +299,29 @@ struct TimelineRow: View {
         && (graceCompleted == unsent.savedAt
           || UnsentEntryIndicator.isVisible(savedAt: unsent.savedAt, now: .now))
       let stacked = typeSize.isAccessibilitySize || showsDate
+      let stackedSplit = typeSize.isAccessibilitySize && item.nursingSplit != nil
+      let layout =
+        stackedSplit
+        ? AnyLayout(VStackLayout(alignment: .leading, spacing: Pebble.Spacing.rowChipToText))
+        : AnyLayout(HStackLayout(spacing: Pebble.Spacing.rowChipToText))
       let stamp = Text(time).font(Pebble.TypeStyle.rowTrailingTime)
         .foregroundStyle(palette.textSecondary)
-      HStack(spacing: Pebble.Spacing.rowChipToText) {
+      layout {
         if !stacked {
           stamp.frame(width: timeWidth, alignment: .leading)
         }
-        chip
+        if stackedSplit {
+          NursingBothSidesDot()
+        } else {
+          chip
+        }
         VStack(alignment: .leading, spacing: 4) {
           Text(title()).font(Pebble.TypeStyle.rowTitleTimeline)
+          if let nursingSplit = item.nursingSplit {
+            NursingSplitDetail(split: nursingSplit)
+              .font(Pebble.TypeStyle.rowSubtitleTimeline)
+              .foregroundStyle(palette.textSecondary)
+          }
           if let sync {
             Text(sync.subtitle())
               .font(Pebble.TypeStyle.rowSubtitleTimeline)
@@ -348,7 +364,7 @@ struct TimelineRow: View {
   }
 
   private func title(spoken: Bool = false) -> String {
-    entry.logTitle(in: unit, growthUnits: growthUnits, spoken: spoken)
+    item.shownLogTitle(in: unit, growthUnits: growthUnits, spoken: spoken)
   }
 
   private var chip: some View {
@@ -356,21 +372,5 @@ struct TimelineRow: View {
       .frame(width: Pebble.Size.chipGlyphTimeline, height: Pebble.Size.chipGlyphTimeline)
       .foregroundStyle(palette.logButtonGlyph)
       .accessibilityHidden(true)
-  }
-}
-
-extension Entry {
-  var timelineGlyph: Image {
-    switch self {
-    case .bottle: Image("glyph-bottle")
-    case .diaper: Image("glyph-diaper")
-    case .note: Image(systemName: "note.text")
-    case .growth: Image(systemName: "ruler")
-    case .pump, .pumping: Image("glyph-pump")
-    case .nursing(_, _, .right): Image("glyph-nurseR")
-    case .nursing(_, _, .left): Image("glyph-nurse")
-    case .nursing(_, _, .both): Image(systemName: "circle.fill")
-    case .nursing(_, _, nil): Image(systemName: "circle")
-    }
   }
 }

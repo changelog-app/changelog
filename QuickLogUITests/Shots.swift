@@ -13,6 +13,24 @@ extension QuickLogScreenshotTests {
     check: (CGImage, Palette) throws -> Void = { _, _ in },
     enter: (Palette) throws -> Void = { _ in }
   ) throws {
+    let modes: [Palette] = name.contains("light") ? [.light, .dark] : [.light]
+    try capturePalettes(
+      app, scroll: scroll, named: name, modes: modes, enter: enter
+    ) { shot, mode in
+      try check(XCTUnwrap(shot.image.cgImage), mode)
+      let attachment = XCTAttachment(screenshot: shot)
+      attachment.name = mode == .light ? name : name.replacingOccurrences(of: "light", with: "dark")
+      attachment.lifetime = .keepAlways
+      add(attachment)
+    }
+  }
+
+  @MainActor
+  func capturePalettes(
+    _ app: XCUIApplication, scroll: XCUIElement? = nil, named name: String,
+    modes: [Palette] = [.light, .dark], enter: (Palette) throws -> Void = { _ in },
+    collect: (XCUIScreenshot, Palette) throws -> Void
+  ) throws {
     let window = app.frame
     var edge: CGRect?
     func look() throws -> (shot: XCUIScreenshot, red: Int) {
@@ -27,7 +45,7 @@ extension QuickLogScreenshotTests {
       return (shot, try evidenceRGB(in: part ?? image)[0])
     }
 
-    let modes: [Palette] = name.contains("light") ? [.light, .dark] : [.light]
+    defer { show(.light) }
     for mode in modes {
       try enter(mode)
       show(mode)
@@ -47,13 +65,8 @@ extension QuickLogScreenshotTests {
       pause(0.5)  // Rows, sheets and new colors are still moving.
       now = try look()
       XCTAssertTrue(shows(now.red), "\(name) never turned \(mode) (red \(now.red))")
-      try check(XCTUnwrap(now.shot.image.cgImage), mode)
-      let attachment = XCTAttachment(screenshot: now.shot)
-      attachment.name = mode == .light ? name : name.replacingOccurrences(of: "light", with: "dark")
-      attachment.lifetime = .keepAlways
-      add(attachment)
+      try collect(now.shot, mode)
     }
-    show(.light)
   }
 
   /// Changes the running app only (`QAHooks.followAppearance`); each launch starts in light.

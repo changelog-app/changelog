@@ -11,6 +11,7 @@ extension Journal {
 public enum CorrectionError: Error, Equatable, Sendable {
   case endBeforeStart, inFuture, overlapsNursing, overlapsPump, unknownEntry, entryChanged
   case kindMismatch, invalidGrowth, invalidNote
+  case nursingSplitStart, nursingSplitEnd
 }
 
 public struct SessionTimeValidation: Equatable, Sendable {
@@ -101,14 +102,17 @@ public enum CorrectionValidator {
   }
 
   public static func validate(
-    entryID: UUID, replacement: Entry?, events: [CareEvent], now: Date
+    entryID: UUID, replacement: Entry?, events: [CareEvent], now: Date,
+    replacingNursingSplit: Bool = false
   ) -> CorrectionError? {
     validate(
-      entryID: entryID, replacement: replacement, timeline: Timeline(events: events), now: now)
+      entryID: entryID, replacement: replacement, timeline: Timeline(events: events), now: now,
+      replacingNursingSplit: replacingNursingSplit)
   }
 
   static func validate(
-    entryID: UUID, replacement: Entry?, timeline: Timeline, now: Date
+    entryID: UUID, replacement: Entry?, timeline: Timeline, now: Date,
+    replacingNursingSplit: Bool = false
   ) -> CorrectionError? {
     guard let target = timeline.correctionTarget(entryID) else { return .unknownEntry }
     let restores =
@@ -124,6 +128,15 @@ public enum CorrectionValidator {
     if let error = replacementIssue(replacement, replacing: target.value) { return error }
     if let error = validateTimes(replacement, excluding: entryID, timeline: timeline, now: now) {
       return error
+    }
+    if let split = timeline.nursingSplit(for: entryID), !replacingNursingSplit {
+      switch (target.value, replacement) {
+      case (.nursing(_, _, let previous), .nursing(let start, let end?, let side))
+      where previous == side:
+        if !split.acceptsStart(start) { return .nursingSplitStart }
+        if !split.acceptsEnd(end) { return .nursingSplitEnd }
+      default: break
+      }
     }
     return target.hidden && !restores ? .unknownEntry : nil
   }

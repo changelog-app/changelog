@@ -15,12 +15,15 @@ extension Journal {
     case .note(let text):
       guard NoteText.normalized(text) == text else { throw JournalError.invalidNote }
       guard event.date <= currentTime else { throw JournalError.invalidCorrection(.inFuture) }
-    case .correction(let id, let replacement, _):
+    case .correction(let id, let replacement, let observed):
       if let value, timeline.entries.first(where: { $0.id == id })?.value != value {
         throw JournalError.invalidCorrection(.entryChanged)
       }
+      let seen = Set(observed)
+      let switches = timeline.nursingSwitches(for: id)
       let error = CorrectionValidator.validate(
-        entryID: id, replacement: replacement, timeline: timeline, now: currentTime)
+        entryID: id, replacement: replacement, timeline: timeline, now: currentTime,
+        replacingNursingSplit: !seen.isEmpty && switches.allSatisfy { !seen.contains($0.id) })
       if let error { throw JournalError.invalidCorrection(error) }
     case .nursingStart, .pumpStart:
       _ = try timeline.transition(event.kind)

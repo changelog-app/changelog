@@ -45,9 +45,10 @@ extension WidgetSnapshot {
 extension WidgetSnapshot.Mark {
   public typealias Kind = WidgetSnapshot.RecentKind
 
-  init?(_ entry: Entry) {
-    switch entry {
-    case .nursing(let start, _, let side): self.init(date: start, kind: .nursing, side: side)
+  init?(_ entry: TimelineEntry) {
+    switch entry.value {
+    case .nursing(let start, _, _):
+      self.init(date: start, kind: .nursing, side: entry.shownNursingSide)
     case .bottle(let date, let amount, _):
       self.init(
         date: date, kind: .bottle, side: nil, amount: amount?.value(in: .milliliters) ?? 0)

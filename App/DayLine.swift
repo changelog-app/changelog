@@ -188,7 +188,7 @@ private struct DayLinePlot: View {
         Text(mark.count.formatted())
           .font(.system(size: diameter * 0.56, weight: .heavy))
       } else {
-        mark.entry.value.timelineGlyph.resizable().scaledToFit()
+        mark.entry.shownValue.timelineGlyph.resizable().scaledToFit()
           .frame(width: diameter * 0.62, height: diameter * 0.62)
       }
     }
