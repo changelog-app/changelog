@@ -9,6 +9,8 @@ struct FeedTimerAttributes: ActivityAttributes {
   struct ContentState: Codable, Hashable {
     let startedAtMs: Int
     let endedAtMs: Int?
+    /// Nursing only. Local content: never in the kind cache or a push.
+    var side: Side?
   }
 }
 

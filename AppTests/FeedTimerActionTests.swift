@@ -18,6 +18,8 @@ final class TimerCards: Sendable {
   var sessions: Set<UUID> {
     state.withLock { Set($0.cards.keys.compactMap(UUID.init(uuidString:))) }
   }
+  var sides: [Side?] { state.withLock { $0.cards.values.map(\.1.state.side) } }
+  var staleDates: [Date?] { state.withLock { $0.cards.values.map(\.1.staleDate) } }
   var requests: Int { state.withLock { $0.requests } }
   var updates: Int { state.withLock { $0.updates } }
   var authorizationChecks: Int { state.withLock { $0.authorizationChecks } }

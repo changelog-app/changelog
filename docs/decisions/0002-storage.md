@@ -124,12 +124,19 @@ allows only the session ID and kind (nursing or pumping). The Lock Screen
 and Dynamic Island may show that kind with elapsed time. Never store side,
 name, amount or notes in the timer cache. Never infer kind from a cache miss.
 
+[Recorded choice A on #775](https://github.com/changelog-app/changelog/issues/775) (2026-12-27)
+replaces "kind only" from #288 and #568 for nursing: Lock Screen and Dynamic Island also
+name the current side, in text, glyph and speech. Side lives only in the activity's local content on the
+phone that runs the timer: not in the timer cache, widget snapshot or a push. iOS may mirror the
+activity to StandBy or a paired Apple Watch or Mac. Still no amount, milk type, name or
+note. Lock Screen widgets and Quick log keep their no-side rules.
+
 [Live Activity #568](https://github.com/changelog-app/changelog/issues/568#issuecomment-7965931680):
 default on per device. Use system minute ticks ([recorded choice A](https://github.com/changelog-app/changelog/issues/568#issuecomment-7968431728)
 allows `2h 30m`). Stop and Switch side may act while locked after first unlock.
 Resolve the tapped session in the app. Verify the save before confirming.
-A timer this journal didn't start opens Today without writing. No side in speech,
-glyphs or confirmation. No new App Group or push fields. To skip existing sessions
+A timer this journal didn't start opens Today without writing. The confirmation says
+"Switched" without a side; the title already names the new one. No new App Group or push fields. To skip existing sessions
 after re-enabling, keep only skipped session IDs in `TimerVisibility/skipped.json`
 in the real journal's folder. Protect until first unlock, exclude from backup, remove
 closed IDs, erase with the journal and never recreate an erased folder: a write

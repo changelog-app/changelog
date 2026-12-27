@@ -448,7 +448,8 @@ Next feed drops visible row labels. VoiceOver keeps “Last feed” and “Estim
   Stop and nursing-only Switch side on the Lock Screen and expanded Island.
 - Show nursing or pumping only when the local session cache confirms the kind.
   A push can beat the journal merge. Show elapsed time without a kind in that case.
-- Mark care values `.privacySensitive()`. Never show the caregiver, side, amount or notes.
+- Nursing names the current side in title, glyph and speech ([addendum B](live-activity-addendum.md#b-lock-screen)).
+- Mark care values `.privacySensitive()`. Never show the caregiver, amount or notes.
 
 ## 12. Motion
 

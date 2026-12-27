@@ -1,4 +1,5 @@
 import AppIntents
+import Core
 import SwiftUI
 import WidgetKit
 
@@ -32,9 +33,18 @@ struct FeedTimerFormat {
   }
 }
 
+extension Side? {
+  var nursingTitle: String {
+    switch self {
+    case .left: "Nursing, left side"
+    case .right: "Nursing, right side"
+    case .both: "Nursing, both sides"
+    case nil: "Nursing"
+    }
+  }
+}
+
 extension FeedTimerKind {
-  fileprivate var label: LocalizedStringKey { self == .nursing ? "Nursing" : "Pumping" }
-  fileprivate var glyph: String { self == .nursing ? "glyph-nurse" : "glyph-pump" }
   fileprivate var stopLabel: LocalizedStringKey {
     self == .nursing ? "Stop nursing" : "Stop pumping"
   }
@@ -48,6 +58,16 @@ struct FeedTimerFace {
   var switched = false
 
   var elapsed: FeedTimerFormat { FeedTimerFormat(state: state) }
+
+  private var side: Side? { kind == .nursing ? state.side : nil }
+
+  var title: String {
+    switch kind {
+    case .nursing: side.nursingTitle
+    case .pumping: "Pumping"
+    case nil: "Elapsed time"
+    }
+  }
 
   func card(expanded: Bool) -> some View {
     FeedTimerCard(face: self, expanded: expanded)
@@ -69,7 +89,7 @@ struct FeedTimerFace {
       .widgetShrink(to: 0, .footnote)
       .widgetLayoutMark(.text, "time")
       .frame(maxWidth: 58)
-      .accessibilityLabel(Text(kind?.label ?? "Elapsed time"))
+      .accessibilityLabel(Text(title))
       .accessibilityValue(elapsed.text(spoken: true))
       .privacySensitive()
   }
@@ -77,7 +97,7 @@ struct FeedTimerFace {
   @ViewBuilder var minimal: some View {
     if let kind {
       glyph(kind, palette: .dark, size: 21)
-        .accessibilityLabel(Text(kind.label))
+        .accessibilityLabel(Text(title))
         .accessibilityValue(elapsed.text(spoken: true))
     } else {
       compactTrailing
@@ -87,10 +107,16 @@ struct FeedTimerFace {
   fileprivate func glyph(
     _ kind: FeedTimerKind, palette: PebblePalette, size: CGFloat
   ) -> some View {
-    Image(kind.glyph, bundle: CareGlyph.assetBundle)
+    let name =
+      kind == .pumping ? "glyph-pump" : side == nil ? "circle" : CareGlyph.nursing(side)
+    let symbol = name.hasPrefix("circle")
+    // The half circles have 19 pt of ink on a 24 pt canvas. Symbols fill theirs.
+    let ink = symbol ? size * 19 / 24 : size
+    return (symbol ? Image(systemName: name) : Image(name, bundle: CareGlyph.assetBundle))
       .renderingMode(.template)
       .resizable()
       .scaledToFit()
+      .frame(width: ink, height: ink)
       .frame(width: size, height: size)
       .widgetLayoutMark(.obstacle, "kind glyph")
       .foregroundStyle(palette.chipGlyph)
@@ -106,6 +132,8 @@ private struct FeedTimerCard: View {
 
   private var palette: PebblePalette { expanded || colorScheme == .dark ? .dark : .light }
   private var large: Bool { typeSize.isAccessibilitySize }
+  /// Kept free beside the title. Text stops growing at the first accessibility size.
+  private var timeWidth: CGFloat { large ? 124 : 104 }
 
   var body: some View {
     Group {
@@ -145,16 +173,21 @@ private struct FeedTimerCard: View {
           .accessibilityHidden(true)
         if kind == .pumping {
           VStack(alignment: .leading, spacing: 0) {
-            Text(kind.label).foregroundStyle(palette.textPrimary)
+            Text(face.title).foregroundStyle(palette.textPrimary)
               .widgetLayoutMark(.text, "kind label")
             time
           }
         } else {
-          Text(kind.label).foregroundStyle(palette.textPrimary)
+          // One line, or "Nursing," above "left side".
+          Text(face.title.replacing(" side", with: "\u{A0}side"))
+            .foregroundStyle(palette.textPrimary)
+            .lineLimit(2)
             .widgetLayoutMark(.text, "kind label")
+            .layoutPriority(1)
           Spacer(minLength: 0)
           // A ticking text takes the rest of the row there, so align inside it.
           time.multilineTextAlignment(.trailing)
+            .frame(minWidth: timeWidth, alignment: .trailing)
         }
       } else {
         time.multilineTextAlignment(.center)
@@ -162,7 +195,7 @@ private struct FeedTimerCard: View {
     }
     .frame(maxWidth: .infinity, alignment: face.kind == nil ? .center : .leading)
     .accessibilityElement(children: .ignore)
-    .accessibilityLabel(Text(face.kind?.label ?? "Elapsed time"))
+    .accessibilityLabel(Text(face.title))
     .accessibilityValue(face.elapsed.text(spoken: true))
     .accessibilityIdentifier(expanded ? "feedTimerExpanded" : "feedTimerLockScreen")
     .privacySensitive()

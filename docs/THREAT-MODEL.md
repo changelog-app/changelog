@@ -222,12 +222,14 @@ proof of enforcement.
 - No timer is pushed to other devices since 2026-12-24: Apple gets no session,
   caregiver or channel identifiers from new entries. Someone looking at the Lock
   Screen or Dynamic Island of the device that runs the timer may see elapsed time
-  and the kind from the local timer cache. Later builds upload no Live Activity tokens;
+  and the kind from the local timer cache, and since 2026-12-27 the current nursing side
+  ([#775 choice A](https://github.com/changelog-app/changelog/issues/775)). The side stays in the activity on that
+  phone; iOS may mirror the activity to StandBy or a paired Apple Watch or Mac. Later builds upload no Live Activity tokens;
   builds through 2489 still do, and nothing is sent to them.
 - Anyone holding the locked phone after first unlock can stop a displayed private
   timer or switch nursing sides, in a shared log too. The app checks the open session
   ID before saving. A timer this phone's journal didn't start requires opening the
-  app. No side or receipt details appear on the locked surface. Turning off Live
+  app. The locked surface shows the side, never receipt details. Turning off Live
   Activity dismisses this phone's timers. It sends nothing to the server.
 - `widget-summary` accepts a device secret instead of a user JWT. A copied
   key can read the last feed, last diaper, nursing start and last change

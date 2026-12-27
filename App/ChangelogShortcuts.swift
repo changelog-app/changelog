@@ -267,11 +267,11 @@ struct LastFeedIntent: AppIntent {
       let priorDate = max(bottle?.date ?? .distantPast, end ?? .distantPast)
       if let start = summary.openNursing, start.date >= priorDate {
         let time = start.date.formatted(date: .omitted, time: .shortened)
-        return "\(nursingTitle(summary.openSide)), started \(time), still running."
+        return "\(summary.openSide.nursingTitle), started \(time), still running."
       }
       if let end, end >= (bottle?.date ?? .distantPast) {
         let age = FeedText.ago(end, now: .now, spoken: true)
-        return "\(nursingTitle(summary.lastNursingSide)), ended \(age)."
+        return "\(summary.lastNursingSide.nursingTitle), ended \(age)."
       }
       if let bottle, case .bottle(let volume, _) = bottle.kind {
         let unit = env.volumeUnit
@@ -286,15 +286,6 @@ struct LastFeedIntent: AppIntent {
       if let error = error as? CareIntentError { return error.message }
       return CareLog.needsFirstUnlock(error, protectedDataAvailable: env.protectedDataAvailable())
         ? ShortcutEnvironment.unlockReply : "Couldn't read the last feed. Open Changelog to check."
-    }
-  }
-
-  private func nursingTitle(_ side: Side?) -> String {
-    switch side {
-    case .left: "Nursing, left side"
-    case .right: "Nursing, right side"
-    case .both: "Nursing, both sides"
-    case nil: "Nursing"
     }
   }
 

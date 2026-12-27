@@ -774,11 +774,15 @@ one set of merge rules (§3).
 ## 10. Live Activities and widgets (app side)
 
 - `FeedTimerAttributes: ActivityAttributes { sessionID: String; byID: String }`,
-  `ContentState { startedAtMs: Int; endedAtMs: Int? }`. Lives in the widget
+  `ContentState { startedAtMs: Int; endedAtMs: Int?; side: Side? }`. Lives in the widget
   extension from #230 and the app. Show elapsed time. The app may cache only
   the kind against the session ID and show that kind on the Lock Screen or
   Dynamic Island. If the cache is missing, show elapsed time without guessing
   the kind or caregiver ([recorded choice B](https://github.com/changelog-app/changelog/issues/288#issuecomment-7751060774)).
+- `side`: nursing only, set by the app from the open session, shown only with a cached nursing kind
+  ([ADR 0002](decisions/0002-storage.md#widget-snapshot)). Local content: never cached, uploaded or pushed.
+  Missing in cards from older builds; the next reconcile adds it. The Switch confirmation re-reads the
+  journal before each write, so a late one never restores the old side.
 - Info.plist: `NSSupportsLiveActivities = YES`.
 - `liveActivityEnabled` defaults to true per phone. System authorization still
   applies. Off ends all timer activities and drops pending starts, never stops

@@ -60,7 +60,7 @@ Never fall back to real values. Replace the snapshot and request refresh on both
 Show the label beside elapsed time on Lock Screen and expanded Island. Show kind only when confirmed.
 Use the label instead of the glyph in compact view. If the mode cannot be identified or the label cannot fit,
 suppress the demo activity rather than show an ambiguous timer. Verify minimal Island feasibility before build.
-No new timer cache fields. Never show names, side, amounts or notes.
+No new timer cache fields. Never show names, amounts or notes. Side follows the [timer addendum](live-activity-addendum.md#b-lock-screen).
 
 ## E. What gets erased?
 

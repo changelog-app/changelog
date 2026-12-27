@@ -25,7 +25,9 @@ Owner decisions, 2026-12-15 (Project chat):
 - Original decision, superseded by [finished entries only](#amendment-finished-entries-only-2026-12-23):
   a partner's nursing session started a Live Activity on the other phone.
   [Recorded choice B on #288](https://github.com/changelog-app/changelog/issues/288#issuecomment-7751060774)
-  limits the timer label to kind from the local cache. No side or caregiver name.
+  limits the timer label to kind from the local cache. No caregiver name.
+  [Recorded choice A on #775](https://github.com/changelog-app/changelog/issues/775)
+  adds the current nursing side, on the phone that runs the timer only. Nothing new reaches the server or a push.
 - Server deploys run automatically after merge to `main`, with no reviewer gate.
   The post-merge privacy scan stays.
 - At join, show the joining partner the count and date range of entries

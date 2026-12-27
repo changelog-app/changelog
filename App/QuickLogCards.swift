@@ -29,7 +29,7 @@ struct FeedCard: View {
 
   @ViewBuilder private func running(_ open: CareEvent) -> some View {
     let side = summary.openSide
-    let title = pumping ? "Pumping" : nursingTitle(side)
+    let title = pumping ? "Pumping" : side.nursingTitle
     let startTime = "Started \(open.date.formatted(date: .omitted, time: .shortened))"
     let started = RowSync(open.id, in: store)?.subtitle(after: startTime) ?? "\(startTime)."
     TimelineView(.periodic(from: open.date, by: 1)) { context in
@@ -96,7 +96,7 @@ struct FeedCard: View {
         image: QuickLogGlyph.nursing(summary.lastNursingSide).image,
         date: end,
         detail: (
-          "\(nursingTitle(summary.lastNursingSide)) · \(duration)",
+          "\(summary.lastNursingSide.nursingTitle) · \(duration)",
           "\(spoken.ended), \(spoken.duration), \(spoken.side)"
         ),
         timeLabel: "Ended at", sync: RowSync(nursing.id, in: store, ended: true)
@@ -150,15 +150,6 @@ struct FeedCard: View {
     HStack(spacing: Pebble.Spacing.cardHeaderGap) {
       TodayGlyph(image: image)
       Text(title).font(Pebble.TypeStyle.cardTitle)
-    }
-  }
-
-  private func nursingTitle(_ side: Side?) -> String {
-    switch side {
-    case .left: "Nursing, left side"
-    case .right: "Nursing, right side"
-    case .both: "Nursing, both sides"
-    case nil: "Nursing"
     }
   }
 }

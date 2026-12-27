@@ -3,9 +3,13 @@ import Foundation
 extension Journal {
   /// A background timer wake must not recreate an erased journal.
   public func openTimerIDs() throws -> Set<UUID> {
+    Set(try openTimers().map(\.id))
+  }
+
+  public func openTimers() throws -> [Timeline.Session] {
     do {
       let events = try Self.replay(Data(contentsOf: url)).events
-      return Set(Timeline(events: events, now: now()).openSessions.map(\.id))
+      return Timeline(events: events, now: now()).openSessions
     } catch CocoaError.fileReadNoSuchFile {
       return []
     }

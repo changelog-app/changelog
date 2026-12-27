@@ -1,5 +1,6 @@
 #if DEBUG && targetEnvironment(simulator)
   import ActivityKit
+  import Core
   import SwiftUI
 
   struct QALiveActivity: View {
@@ -19,6 +20,8 @@
           lock(nursing)
           lock(pump)
           lock(sample(nil, minutes: 2))
+        } else if board.hasPrefix("sides") {
+          sides
         } else {
           island(nursing)
           island(pump)
@@ -26,7 +29,7 @@
             compact(nursing)
             compact(pump)
           }
-          island(sample(.nursing, minutes: 150, switched: true))
+          island(sample(.nursing, minutes: 150, side: .right, switched: true))
           Group {
             lock(nursing)
             lock(pump)
@@ -40,15 +43,46 @@
       .environment(\.pebblePalette, palette)
     }
 
+    @ViewBuilder private var sides: some View {
+      let left = sample(.nursing, minutes: 14, side: .left)
+      let right = sample(.nursing, minutes: 150, side: .right)
+      let both = sample(.nursing, minutes: 860, side: .both)
+      let none = sample(.nursing, minutes: 14)
+      if board == "sides-lock" {
+        lock(left)
+        lock(right)
+        lock(both)
+        lock(none)
+      } else if board == "sides-ax" {
+        Group {
+          lock(left).frame(maxHeight: 160)
+          lock(right).frame(maxHeight: 160)
+          lock(none).frame(maxHeight: 160)
+          island(right).frame(maxHeight: 151)
+        }
+        .dynamicTypeSize(.accessibility5)
+      } else {
+        island(left)
+        island(right)
+        island(none)
+        HStack {
+          compact(left)
+          compact(right)
+        }
+        compact(none)
+      }
+    }
+
     private func sample(
-      _ kind: FeedTimerKind?, minutes: Int, switched: Bool = false
+      _ kind: FeedTimerKind?, minutes: Int, side: Side? = nil, switched: Bool = false
     ) -> FeedTimerFace {
       let start = Date.now.addingTimeInterval(-Double(minutes * 60 + 5))
       return FeedTimerFace(
         sessionID: kind == .nursing
           ? "00000000-0000-4000-8000-000000000001" : "00000000-0000-4000-8000-000000000002",
         kind: kind,
-        state: .init(startedAtMs: Int(start.timeIntervalSince1970 * 1_000), endedAtMs: nil),
+        state: .init(
+          startedAtMs: Int(start.timeIntervalSince1970 * 1_000), endedAtMs: nil, side: side),
         switched: switched)
     }
 

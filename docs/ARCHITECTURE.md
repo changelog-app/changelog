@@ -343,7 +343,7 @@ Neither test proves SpringBoard presentation or delivery to another phone.
 Activity off dismisses both kinds without changing the journal. Live Activity
 intents run in the app, restore the shared-log membership, check the open session,
 then use the same save and retry path as Today and upload like other background saves.
-The extension reads only the kind cache and activity state. The DEBUG simulator
+The extension reads only the kind cache and activity state, which carries the nursing side. The DEBUG simulator
 gallery renders the same faces for the `LiveActivity` screenshot set.
 
 On timer PRs, the path-gated `ci-ios-timer` job runs `bash scripts/capture-feed-timer.sh`.
@@ -366,8 +366,8 @@ On the first activity the Lock Screen asks to allow Live Activities; the script 
 
 Before merging [#568](https://github.com/changelog-app/changelog/issues/568), inspect both
 kinds in light and dark in the reviewed build's `feed-timer-surfaces` artifact.
-Verify the expanded Island and the lit Lock Screen show the timer, without caregiver names,
-notes, amounts or nursing side. Reject previews, Notification Center, blank or redacted images.
+Verify the expanded Island and the lit Lock Screen show the timer and the current nursing side
+(left before the tour's switch, right after it), without caregiver names, notes or amounts. Reject previews, Notification Center, blank or redacted images.
 Keep the run link, commit, simulator model and runtime. Missing images stay pending on #288;
 partial artifacts and passing in-app tests do not meet the screenshot requirement.
 PR #428’s [reviewed run](https://github.com/changelog-app/changelog/actions/runs/50434718066)
