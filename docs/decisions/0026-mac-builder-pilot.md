@@ -11,8 +11,9 @@ made mergeable by one agent on a free Mac. Planning, review and release stay.
 ## Decision
 - `mac-builder.yml`: `workflow_dispatch`, `main`, owner's account only. No label, state or
   assignment; controller, planner unchanged.
-- Review (owner 2026-12-27, from chat): PR from `mac-builder/*` in this repository, never a fork → must-fix only for a real
-  defect, a missing part of the idea, a data or privacy risk, a security problem. Rest = nit
+- Review ([owner 2026-12-27, from chat](https://github.com/changelog-app/changelog/pull/785#issuecomment-8132258441)): PR from `mac-builder/*` in this repository, never a fork → must-fix only for a real
+  defect, a missing part of the idea, a data or privacy risk, a security problem; a changed
+  screen needs its light and dark picture. Rest = nit
   ([ADR 0015](0015-adversarial-review.md)). Still one independent review per PR, same tests, same merge rules.
 - Key: existing `COPILOT_GITHUB_TOKEN`. Owner checked its page on GitHub: only permission is
   Copilot Requests (read), no repositories. It can't change this repository: such a key must

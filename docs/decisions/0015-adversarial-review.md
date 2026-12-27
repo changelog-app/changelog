@@ -87,11 +87,12 @@ Decided by factory (2026-12-26): no review, first to last, of a version that con
 new version, so the review is spent, and after the last one it means a hold (#741).
 The critic also sees `Decided by factory: …` comments on the idea after its plan, and those and his chat answers (` (from chat)`) on the PR itself. Decisions
 settle what to build, never excuse a defect.
-Mac builder PRs (owner 2026-12-27, from chat; [ADR 0026](0026-mac-builder-pilot.md)): head branch `mac-builder/*` in this
+Mac builder PRs ([owner 2026-12-27, from chat](https://github.com/changelog-app/changelog/pull/785#issuecomment-8132258441); [ADR 0026](0026-mac-builder-pilot.md)): head branch `mac-builder/*` in this
 repository → must-fix only for a real defect, a missing part of the idea (approved mockup included), a data or privacy risk,
-a security problem. Missing test: only when it leaves such a defect or risk uncovered. Other missing evidence, scope beyond
-the plan = nit; `Delivery` judges code, so a missing test or picture doesn't hold the merge either. Flag from `collect`
-(`review.BUILDER`, main's code), not PR text. Must-fix keeps its effect; every other PR keeps the full list.
+a security problem. Decided by factory
+([#785](https://github.com/changelog-app/changelog/pull/785#issuecomment-8132258833)): missing test = nit unless it leaves such a
+defect or risk uncovered, and alone it doesn't count against `complete`; changed screen without a light and a dark picture =
+must-fix, counts against `complete`. Scope beyond the plan = nit. Flag from `collect` (`review.BUILDER`, main's code), not PR text. Must-fix keeps its effect; every other PR keeps the full list.
 PR with several linked ideas (old bundles, or by people; new bundles ended
 2026-12-23): the critic gets every linked plan (`Plan for #N`); delivery and
 the partial-delivery rule apply per issue.

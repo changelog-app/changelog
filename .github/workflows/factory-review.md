@@ -268,16 +268,19 @@ replaces every must-fix rule above. Must-fix only for:
 - a missing part of the idea: a plan or acceptance criterion the code does not
   meet, or a screen that differs from its approved mockup as described above.
   The `Part of #N` rule stays;
+- a screen the diff visibly changes without a valid light and a valid dark
+  picture;
 - a risk to data or privacy;
 - a security problem, including a weaker check or a wider permission.
 
-Look for these four as hard as on any other pull request. Everything else is a
-nit, even when the plan or a repository rule asks for it: a missing test,
-`QATour/` step or screenshot, evidence the code cannot produce, a new UI test
+Look for these as hard as on any other pull request. Everything else is a nit,
+even when the plan or a repository rule asks for it: a missing test or
+`QATour/` step, a picture beyond that light and dark pair, a new UI test
 without a stated reason, scope beyond the plan. A missing test is a must-fix
 only when it leaves a real defect or a data, privacy or security risk
-uncovered: name that defect or risk. In Delivery, judge what the code does: a
-missing test or screenshot alone leaves a criterion `complete`.
+uncovered: name that defect or risk. In Delivery, a missing test alone leaves
+a criterion `complete`; a changed screen without its light and dark picture
+does not.
 {{/if}}
 {{#if needs.collect.outputs.last}}
 
