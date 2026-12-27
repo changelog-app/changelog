@@ -105,7 +105,7 @@ proof of enforcement.
   Job `key-check` in `mac-builder.yml` (Linux, `main`, owner account only, read-only token) holds
   `COPILOT_GITHUB_TOKEN` and runs main's code only. Its probes create nothing; public log
   shows which permissions the key has, never key, names or responses. Untested (ADR 0026):
-  environments, starting an existing codespace, discussions, merge queues.
+  environments, starting or stopping an existing codespace, discussions, merge queues.
 - The deterministic QA tour uses DEBUG simulator hooks and a separate
   synthetic journal. It does not publish widget snapshots. The QA job checks
   that the Release executable contains no QA launch keys or probe.

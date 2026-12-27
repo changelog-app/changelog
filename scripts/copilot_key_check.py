@@ -6,8 +6,11 @@ key, a name or a response.
 
 One probe per permission GitHub documents for keys of a personal account, the only owner a Copilot key can have; such a key
 can't hold organization permissions. Read is part of write, so a read probe covers both; what anyone may read gets a write
-probe. Not tested, because GitHub answers "not found" with or without the permission: environments, starting an existing
-codespace, discussions, merge queues. Nor the other Copilot and model permissions, which spend the same credits.
+probe. Not tested, because GitHub answers "not found" with or without the permission: environments, starting or stopping an
+existing codespace, discussions, merge queues. Nor the other Copilot and model permissions, which spend the same credits.
+
+A key can be limited to chosen repositories, so every public one its owner has is probed. The list is the public one: it
+doesn't depend on what the key may see.
 """
 
 import json
@@ -90,6 +93,19 @@ def account(login):
     }
 
 
+def public_repositories(key, login):
+    """(status, names) from every page. One failed page fails the list."""
+    names, page = [], 1
+    while True:
+        status, _, found = call(key, "GET", f"/users/{login}/repos?type=owner&per_page=100&page={page}")
+        if status != 200 or not isinstance(found, list):
+            return status, None
+        names += [repo["full_name"] for repo in found]
+        if len(found) < 100:
+            return status, names
+        page += 1
+
+
 def main():
     key, bad = os.environ["COPILOT_GITHUB_TOKEN"], []
 
@@ -104,17 +120,20 @@ def main():
     say("classic scopes", "x-oauth-scopes" in {k.lower() for k, v in headers.items() if v})
     status, _, private = call(key, "GET", "/user/repos?visibility=private&per_page=1")
     say(f"see private repositories ({status})", status != 200 or private != [])
-    status, _, own = call(key, "GET", "/user/repos?affiliation=owner&visibility=public&per_page=1")
-    say(f"no repository of the owner's to test ({status})", status != 200 or not own)
-    probes = list(account((user or {}).get("login")).items())
-    for label, name in [("this repository", os.environ["GH_REPO"])] + [("the owner's own repository", r["full_name"]) for r in own or [] if status == 200]:
+    login = (user or {}).get("login")
+    status, own = public_repositories(key, login)
+    say(f"no list of the owner's public repositories ({status})", not own)
+    probes = list(account(login).items())
+    for label, name in [("this repository", os.environ["GH_REPO"])] + [
+            (f"the owner's public repository {n} of {len(own)}", name) for n, name in enumerate(own or [], 1)]:
         probes += [(f"{what} in {label}", probe) for what, probe in repository(name).items()]
     for what, probe in probes:
         status, _, answer = call(key, *probe)
         say(f"{what} ({status})", not refused(status, answer))
     if bad:
         sys.exit(f"::error::The Copilot key can do more than Copilot requests, or an answer was unclear: {len(bad)}. No Mac starts.")
-    print("The key has none of the permissions above. Not tested: environments, starting an existing codespace, discussions, merge queues.")
+    print("The key has none of the permissions above. Not tested: environments, starting or stopping an existing codespace, "
+          "discussions, merge queues.")
 
 
 if __name__ == "__main__":

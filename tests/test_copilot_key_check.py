@@ -5,12 +5,12 @@ from scripts import copilot_key_check
 
 NO = {"message": copilot_key_check.REFUSAL}
 PRIVATE = "/user/repos?visibility=private&per_page=1"
-OWN = "/user/repos?affiliation=owner&visibility=public&per_page=1"
+OWN = "/users/o/repos?type=owner&per_page=100&page={}"
 
 
 class KeyCheckTests(unittest.TestCase):
     def run_check(self, changed=()):
-        answers = {"/user": (200, {"login": "o"}), PRIVATE: (200, []), OWN: (200, [{"full_name": "o/r"}])} | dict(changed)
+        answers = {"/user": (200, {"login": "o"}), PRIVATE: (200, []), OWN.format(1): (200, [{"full_name": "o/r"}, {"full_name": "o/r2"}])} | dict(changed)
 
         def call(key, method, path, body=None):
             status, answer = answers.get(path, (403, NO))
@@ -36,10 +36,22 @@ class KeyCheckTests(unittest.TestCase):
             ("/repos/o/r/dependabot/alerts", 403, {"message": "Dependabot alerts are disabled for this repository."}),
             ("/repos/o/r/pulls", 403, None),
             (PRIVATE, 429, None), (PRIVATE, 500, None), (PRIVATE, 403, NO),
-            (OWN, 500, None), (OWN, 403, NO), (OWN, 200, []),
+            (OWN.format(1), 500, None), (OWN.format(1), 403, NO), (OWN.format(1), 200, []),
         ):
             with self.subTest(path=path, status=status), self.assertRaises(SystemExit):
                 self.run_check({path: (status, answer)})
+
+    def test_every_public_repository_of_the_owner_is_probed(self):
+        full = {OWN.format(1): (200, [{"full_name": f"o/r{n}"} for n in range(100)])}
+        last = full | {OWN.format(2): (200, [{"full_name": "o/last"}])}
+        self.run_check(last)
+        for case, changed in (
+            ("only the second grants", {"/repos/o/r2/issues": (422, {"message": "Validation Failed"})}),
+            ("only one on the second page grants", last | {"/repos/o/last/git/refs": (422, {"message": "Validation Failed"})}),
+            ("the second page fails", full | {OWN.format(2): (500, None)}),
+        ):
+            with self.subTest(case), self.assertRaises(SystemExit):
+                self.run_check(changed)
 
 
 if __name__ == "__main__":
