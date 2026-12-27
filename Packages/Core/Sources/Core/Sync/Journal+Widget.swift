@@ -77,7 +77,7 @@ extension Journal {
     // Content leaves out what doesn't fit or isn't due yet. Compare those too.
     let start = DayLineWindow(now: now).start
     func marks(_ events: [CareEvent]) -> [WidgetSnapshot.Mark] {
-      WidgetContent.finished(events).entries.compactMap { .init($0.value) }
+      WidgetContent.finished(events).entries.compactMap { .init($0) }
         .filter { $0.date >= start }
     }
     let shared =

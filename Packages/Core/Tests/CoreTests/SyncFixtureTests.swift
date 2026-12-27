@@ -168,7 +168,8 @@ struct SyncFixtureTests {
     for fixture in fixtures {
       let file = Comment(rawValue: fixture.file)
       let expected = Projection(fixture.events)
-      #expect(expected.entries == fixture.timeline, file)
+      #expect(expected.entries.map(\.id) == fixture.timeline.map(\.id), file)
+      #expect(expected.entries.map(\.value) == fixture.timeline.map(\.value), file)
       #expect(expected.open.map(\.id) == fixture.openSessions, file)
       #expect(expected.held == fixture.held, file)
       #expect(Set(expected.sessions.filter(\.clamped).map(\.id)) == fixture.clamped, file)

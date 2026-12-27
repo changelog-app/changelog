@@ -9,6 +9,7 @@
     "App/CareLog.swift",
     "App/EstimateBox.swift",
     "App/FeedText.swift",
+    "App/NursingSplitDetail.swift",
     "App/Pebble/PebbleTokens.swift",
     "App/QuickLogCards.swift",
     "App/QuickLogStore*.swift",

@@ -3,6 +3,10 @@ import SwiftUI
 
 struct EntryEditor: View {
   enum Creation { case measurement, note }
+  private enum NursingSideChoice: Hashable {
+    case recorded
+    case side(Side?)
+  }
 
   let store: QuickLogStore
   let entry: TimelineEntry?
@@ -14,6 +18,7 @@ struct EntryEditor: View {
   @State private var amountTarget: UUID?
   @State private var confirmingRemoval = false
   @State private var choosingDiaperKind = false
+  @State private var nursingSideChoice: NursingSideChoice = .recorded
 
   init(store: QuickLogStore, entry: TimelineEntry) {
     self.store = store
@@ -50,7 +55,8 @@ struct EntryEditor: View {
                   submit(draft.replacement)
                 }
                 .disabled(
-                  validation != nil || store.phase != .ready || draft.replacement == entry?.value
+                  validation != nil || store.phase != .ready
+                    || (!replacesNursingSplit && draft.replacement == entry?.value)
                 )
                 .accessibilityIdentifier("entrySave")
               }
@@ -92,7 +98,11 @@ struct EntryEditor: View {
         ? "Write a note before saving." : "Keep your note to \(NoteText.maxLength) characters."
     }
     if draft.showsAmount, let hint = draft.amountValidation.hint { return hint }
-    if let entry { return store.validation(for: entry.id, replacement: draft.replacement) }
+    if let entry {
+      return store.validation(
+        for: entry.id, replacement: draft.replacement,
+        replacingNursingSplit: replacesNursingSplit)
+    }
     return draft.date > Date() ? "Choose a time that isn't in the future." : nil
   }
 
@@ -129,6 +139,16 @@ struct EntryEditor: View {
       .listRowSeparator(.hidden)
       .listSectionSeparator(.hidden)
       .disabled(store.phase != .ready)
+      if draft.kind == .nursing, draft.hasEnd, let split = entry?.nursingSplit {
+        if replacesNursingSplit {
+          Text("Saving will replace the split with one side.")
+            .font(.subheadline)
+            .listRowBackground(Color.clear)
+            .listRowSeparator(.hidden)
+        } else {
+          NursingStretchSection(split: split.adjusting(start: draft.date, end: draft.end) ?? split)
+        }
+      }
       if let validation, !draft.showsAmount || draft.amountValidation.hint == nil {
         Label(validation, systemImage: "exclamationmark.circle")
           .font(.subheadline)
@@ -240,14 +260,47 @@ extension EntryEditor {
   }
 
   @ViewBuilder private var nursingFields: some View {
-    Picker("Side", selection: $draft.side) {
-      Text("No side").tag(nil as Side?)
+    Picker("Side", selection: nursingSelection) {
+      if keepsRecordedSide, let shown = entry?.shownNursingSide {
+        Text(shown == .both ? "Both sides" : shown.rawValue.capitalized)
+          .tag(NursingSideChoice.recorded)
+      }
+      Text("No side").tag(NursingSideChoice.side(nil))
       ForEach(Side.allCases, id: \.self) { side in
-        Text(side.rawValue.capitalized).tag(Optional(side))
+        Text(
+          side == .both && entry?.nursingSplit != nil
+            ? "Both (no split)" : side.rawValue.capitalized
+        )
+        .tag(NursingSideChoice.side(side))
       }
     }
     Toggle("Feed has ended", isOn: $draft.hasEnd)
     if draft.hasEnd { DatePicker("End", selection: minuteSelection($draft.end)) }
+  }
+
+  private var keepsRecordedSide: Bool {
+    guard case .nursing(_, _, let stored) = entry?.value else { return false }
+    return entry?.nursingSplit != nil || entry?.shownNursingSide != stored
+  }
+
+  private var replacesNursingSplit: Bool {
+    guard draft.kind == .nursing, keepsRecordedSide else { return false }
+    if case .side = nursingSideChoice { return true }
+    return false
+  }
+
+  private var nursingSelection: Binding<NursingSideChoice> {
+    Binding {
+      keepsRecordedSide ? nursingSideChoice : .side(draft.side)
+    } set: { choice in
+      nursingSideChoice = choice
+      switch choice {
+      case .recorded:
+        if case .nursing(_, _, let side) = entry?.value { draft.side = side }
+      case .side(let side):
+        draft.side = side
+      }
+    }
   }
 }
 
@@ -280,7 +333,8 @@ extension EntryEditor {
         saved = await store.save(CareEvent(id: eventID, kind: pumpAmountChange))
       } else if let entry {
         saved = await store.correct(
-          entry.id, replacement: replacement, expecting: entry.value, eventID: eventID)
+          entry.id, replacement: replacement, expecting: entry.value, eventID: eventID,
+          replacingNursingSplit: replacesNursingSplit)
       } else {
         switch replacement {
         case .growth(let date, let measurement):

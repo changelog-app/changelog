@@ -41,10 +41,24 @@ public enum Entry: Codable, Equatable, Sendable {
 public struct TimelineEntry: Equatable, Identifiable, Sendable {
   public let id: UUID
   public let value: Entry
+  public let nursingSplit: NursingSplit?
+  public let shownNursingSide: Side?
 
   public init(id: UUID, value: Entry) {
+    self.init(id: id, value: value, nursingStretches: [])
+  }
+
+  init(id: UUID, value: Entry, nursingStretches: [NursingStretch]) {
     self.id = id
     self.value = value
+    nursingSplit = NursingSplit(nursingStretches)
+    if case .nursing(_, _, let side) = value {
+      shownNursingSide =
+        nursingSplit != nil || nursingStretches.contains(where: { $0.side == .both })
+        ? .both : nursingStretches.first?.side ?? side
+    } else {
+      shownNursingSide = nil
+    }
   }
 }
 
@@ -97,7 +111,10 @@ public struct Timeline: Sendable {
       }
       if lhs.value.date != rhs.value.date { return lhs.value.date > rhs.value.date }
       return Self.precedes(rhs.root, lhs.root)
-    }.map { TimelineEntry(id: $0.key, value: $0.value.value) }
+    }.map {
+      TimelineEntry(
+        id: $0.key, value: $0.value.value, nursingStretches: $0.value.nursingStretches)
+    }
   }
 
   public func session(_ id: UUID) -> Session? {
@@ -130,7 +147,9 @@ public struct Timeline: Sendable {
   }
 
   /// Raw events and corrections on this phone, including activity no longer visible after an edit.
-  public static func observedIDs(for entryID: UUID, in events: [CareEvent]) -> [UUID] {
+  public static func observedIDs(
+    for entryID: UUID, in events: [CareEvent], replacingNursingSplit: Bool = false
+  ) -> [UUID] {
     let stops = Set(
       events.compactMap { event -> UUID? in
         switch event.kind {
@@ -141,7 +160,8 @@ public struct Timeline: Sendable {
     return events.compactMap { event in
       let related =
         switch event.kind {
-        case .nursingSwitch(let id, _), .nursingStop(let id), .pumpStop(let id),
+        case .nursingSwitch(let id, _): id == entryID && !replacingNursingSplit
+        case .nursingStop(let id), .pumpStop(let id),
           .correction(let id, _, _):
           id == entryID
         case .pumpAmount(let target, _): target == entryID || stops.contains(target)
@@ -163,6 +183,11 @@ public struct Timeline: Sendable {
   public func nursingSwitches(for id: UUID) -> [CareEvent] {
     guard let record = records[id], !record.hidden else { return [] }
     return record.switches
+  }
+
+  func nursingSplit(for id: UUID) -> NursingSplit? {
+    guard let record = records[id], !record.hidden else { return nil }
+    return NursingSplit(record.nursingStretches)
   }
 
   func startSide(for id: UUID) -> Side? { records[id]?.startSide }

@@ -218,7 +218,8 @@ struct TimelineScreen: View {
       sheet = .edit(entry)
     } label: {
       TimelineRow(
-        entry: entry.value, running: running, sync: RowSync(entry.id, in: store),
+        entry: entry.shownValue, running: running, nursingSplit: entry.nursingSplit,
+        sync: RowSync(entry.id, in: store),
         unsent: store.unsentEntry(entry.id)
       )
       .background(highlighted ? palette.chipFill : Color.clear)
@@ -243,6 +244,7 @@ struct TimelineRow: View {
   let entry: Entry
   let running: Bool
   var showsDate = false
+  var nursingSplit: NursingSplit?
   var sync: RowSync?
   var unsent: (pending: Bool, savedAt: Date?) = (false, nil)
   @State private var graceCompleted: Date?
@@ -306,6 +308,11 @@ struct TimelineRow: View {
         chip
         VStack(alignment: .leading, spacing: 4) {
           Text(title()).font(Pebble.TypeStyle.rowTitleTimeline)
+          if let nursingSplit {
+            NursingSplitDetail(split: nursingSplit)
+              .font(Pebble.TypeStyle.rowSubtitleTimeline)
+              .foregroundStyle(palette.textSecondary)
+          }
           if let sync {
             Text(sync.subtitle())
               .font(Pebble.TypeStyle.rowSubtitleTimeline)
@@ -348,7 +355,11 @@ struct TimelineRow: View {
   }
 
   private func title(spoken: Bool = false) -> String {
-    entry.logTitle(in: unit, growthUnits: growthUnits, spoken: spoken)
+    if let nursingSplit, !running {
+      let lines = FeedText.nursingSplitLines(nursingSplit)
+      return spoken ? lines.spoken : lines.title
+    }
+    return entry.logTitle(in: unit, growthUnits: growthUnits, spoken: spoken)
   }
 
   private var chip: some View {
@@ -356,21 +367,5 @@ struct TimelineRow: View {
       .frame(width: Pebble.Size.chipGlyphTimeline, height: Pebble.Size.chipGlyphTimeline)
       .foregroundStyle(palette.logButtonGlyph)
       .accessibilityHidden(true)
-  }
-}
-
-extension Entry {
-  var timelineGlyph: Image {
-    switch self {
-    case .bottle: Image("glyph-bottle")
-    case .diaper: Image("glyph-diaper")
-    case .note: Image(systemName: "note.text")
-    case .growth: Image(systemName: "ruler")
-    case .pump, .pumping: Image("glyph-pump")
-    case .nursing(_, _, .right): Image("glyph-nurseR")
-    case .nursing(_, _, .left): Image("glyph-nurse")
-    case .nursing(_, _, .both): Image(systemName: "circle.fill")
-    case .nursing(_, _, nil): Image(systemName: "circle")
-    }
   }
 }

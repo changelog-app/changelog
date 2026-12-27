@@ -197,7 +197,10 @@
     static func makeStore() -> QuickLogStore {
       guard let journal, let directory else { return QuickLogStore(journal: CareJournal.shared) }
       if let fixedDate {
-        if let state = defaults.string(forKey: "qaNewerFixture") {
+        let splitState = defaults.string(forKey: "qaNursingSplitFixture")
+        if let fixture = splitState.flatMap(QANursingSplitFixture.init(rawValue:)) {
+          try? seedFixture(in: directory, events: fixture.events(now: fixedDate))
+        } else if let state = defaults.string(forKey: "qaNewerFixture") {
           let fixture = newerFixture(state, now: fixedDate)
           try? seedFixture(in: directory, events: fixture.events, extra: fixture.lines)
         } else if let state = defaults.string(forKey: "qaEstimateFixture") {

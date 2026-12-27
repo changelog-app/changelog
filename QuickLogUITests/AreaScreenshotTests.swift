@@ -70,6 +70,8 @@ extension QuickLogScreenshotTests {
     let app = try launchWithSyntheticJournal()
     exerciseCorrections(app)
     try captureEntries(app)
+    app.terminate()
+    try captureNursingSplits()
   }
 
   /// Starts idle: the seeded nursing stops first.

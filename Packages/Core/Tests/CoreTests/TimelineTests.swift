@@ -105,7 +105,7 @@ private func correct(
   #expect(edited.lastNursing?.kind == .nursingStart(side: .left))
   #expect(edited.lastNursing?.date == time(10))
   #expect(edited.lastNursingEnd == time(120))
-  #expect(edited.lastNursingSide == .right)
+  #expect(edited.lastNursingSide == .both)
   events.append(correct(start, nil, after: events))
   #expect(Timeline(events: events).entries.isEmpty)
   events.append(correct(start, finished, after: events))

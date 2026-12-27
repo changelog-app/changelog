@@ -15,6 +15,7 @@ public struct Summary: Equatable, Sendable {
   public private(set) var openSide: Side?
   public private(set) var lastNursing: CareEvent?
   public private(set) var lastNursingSide: Side?
+  public private(set) var lastNursingSplit: NursingSplit?
   public private(set) var lastNursingEnd: Date?
   private(set) var lastFeedStart: Date?
   public private(set) var openPump: CareEvent?
@@ -69,7 +70,8 @@ public struct Summary: Equatable, Sendable {
         if let end {
           if let previous = lastNursingEnd, previous >= end { continue }
           lastNursing = event
-          lastNursingSide = side
+          lastNursingSide = entry.shownNursingSide
+          lastNursingSplit = entry.nursingSplit
           lastNursingEnd = end
         } else if openNursing == nil {
           openNursing = event

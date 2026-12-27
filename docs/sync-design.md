@@ -184,8 +184,10 @@ Cases: `fixtures/sync/*.json` (`events` = v2 lines; `expect` = timeline,
 - Corrections are snapshots plus what the editor had seen:
   - `observed` = IDs of that entry's raw events and corrections present on the
     editor's phone. About 90 fit one line. An entry with more events can't be edited or deleted:
-    the save fails, nothing changes. Never write an empty or shortened list instead: a partner's
-    event with an earlier stamp can still arrive, and would count as seen.
+    the save fails, nothing changes. Never shorten the list to fit or write an empty list.
+    One exception: when an editor explicitly picks the stored side of a finished split feed,
+    omit that feed's switch IDs. The closed replacement ignores these switches, so both old and
+    new builds show one side. Keep all correction IDs so supersession and undo work as before.
   - Correction X supersedes Y if Y ∈ X.observed. Concurrent corrections: higher
     HLC wins, tie by ID. Quarantined HLC can't win (`Timeline(events:now:)`).
   - Legacy corrections (no `observed`) saw every earlier event of the entry by
@@ -194,6 +196,9 @@ Cases: `fixtures/sync/*.json` (`events` = v2 lines; `expect` = timeline,
   - Raw stops and switches not in the winning correction's `observed` apply only
     if its replacement is still open. A deleted entry stays deleted; a set end is
     never reverted.
+  - Finished nursing time edits keep the folded stretches when the replacement keeps
+    the stored side. Only the outer times move. The stored side is still the last
+    recorded side, not the side shown for a folded split.
   - Undo of a delete, and "Undo stop" (pump addendum section 4), are corrections
     that observe what they reverse. Undo stop = replacement with `end: null`,
     same start ID.

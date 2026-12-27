@@ -298,7 +298,9 @@ extension CareHomeFace {
     if running { return snapshot?.runningFeedSide.map(sideName) }
     guard let latest = snapshot?.lastFeed else { return nil }
     switch latest.kind {
-    case .nursing: return latest.side.map { "Nursing, \($0.rawValue)" } ?? "Nursing"
+    case .nursing:
+      if latest.side == .both { return String(localized: "Nursing, both sides") }
+      return latest.side.map { "Nursing, \($0.rawValue)" } ?? "Nursing"
     case .bottle:
       return latest.amount.map { "Bottle, \(volume($0)) \(unit.displayName)" } ?? "Bottle"
     }

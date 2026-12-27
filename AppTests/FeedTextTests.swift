@@ -1,3 +1,4 @@
+import Core
 import Foundation
 import Testing
 
@@ -27,6 +28,25 @@ struct FeedTextTests {
       [lines.ended, lines.duration, lines.side] == [
         "Ended 12min ago", "3min", "nursing, right side",
       ])
+  }
+
+  @Test func splitSummaryFormatsTotalSeparatelyFromSideTimes() throws {
+    let start = Date(timeIntervalSinceReferenceDate: 900)
+    let feed = CareEvent(date: start, kind: .nursingStart(side: .left))
+    let split = try #require(
+      Summary(events: [
+        feed,
+        CareEvent(
+          date: start.addingTimeInterval(40), kind: .nursingSwitch(startID: feed.id, side: .right)),
+        CareEvent(
+          date: start.addingTimeInterval(110), kind: .nursingSwitch(startID: feed.id, side: .left)),
+        CareEvent(date: start.addingTimeInterval(120), kind: .nursingStop(startID: feed.id)),
+      ]).lastNursingSplit)
+    let lines = FeedText.nursingSplitLines(split)
+    #expect(lines.title == "Nursing, both sides, 2min")
+    #expect(lines.inline == "Left under 1 min, right 1min")
+    #expect(
+      lines.spoken == "Nursing, both sides, 2 minutes total. Left under 1 minute. Right 1 minute.")
   }
 
   @Test func nilSideOffersSelection() {
