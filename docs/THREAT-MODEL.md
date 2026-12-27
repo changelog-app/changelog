@@ -107,8 +107,9 @@ proof of enforcement.
   strips the key from the agent's commands, `ps` and `sudo` are denied, artifacts are searched
   for the key before upload. No write token, no other secret on the Mac. Residual: a same-user
   process could still reach the key (worst case Copilot spend) or the runner's own upload token
-  every job has (that run's artifacts; caches later runs on `main` and PRs read). Artifacts are
-  public before the privacy scan: Mac holds public and synthetic data only.
+  every job has (that run's artifacts; caches of `main`, restored only by nightly CodeQL `build`
+  in `ci.yml`, never by TestFlight). Artifacts are public before the privacy scan: Mac holds
+  public and synthetic data only.
 - The deterministic QA tour uses DEBUG simulator hooks and a separate
   synthetic journal. It does not publish widget snapshots. The QA job checks
   that the Release executable contains no QA launch keys or probe.

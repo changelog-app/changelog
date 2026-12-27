@@ -74,42 +74,43 @@ jobs:
           GH_REPO: ${{ github.repository }}
           ISSUE: ${{ inputs.issue }}
           BASE: ${{ inputs.base }}
+          RESUME: ${{ inputs.resume }}
         run: python3 -I scripts/mac_builder.py prepare
       - name: Unit tests and one short UI test before the agent starts
-        run: python3 -I "$RUNNER_TEMP/pilot/tools/mac_builder.py" warmup
+        run: python3 -I /opt/mac-builder/mac_builder.py warmup
       - name: Agent, slice 1
         env:
           COPILOT_GITHUB_TOKEN: ${{ secrets.COPILOT_GITHUB_TOKEN }}
-        run: python3 -I "$RUNNER_TEMP/pilot/tools/mac_builder.py" slice
+        run: python3 -I /opt/mac-builder/mac_builder.py slice
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with: {name: mac-builder-1, path: "${{ runner.temp }}/pilot/out", retention-days: 14}
       - name: Agent, slice 2
         env:
           COPILOT_GITHUB_TOKEN: ${{ secrets.COPILOT_GITHUB_TOKEN }}
-        run: python3 -I "$RUNNER_TEMP/pilot/tools/mac_builder.py" slice
+        run: python3 -I /opt/mac-builder/mac_builder.py slice
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with: {name: mac-builder-2, path: "${{ runner.temp }}/pilot/out", retention-days: 14}
       - name: Agent, slice 3
         env:
           COPILOT_GITHUB_TOKEN: ${{ secrets.COPILOT_GITHUB_TOKEN }}
-        run: python3 -I "$RUNNER_TEMP/pilot/tools/mac_builder.py" slice
+        run: python3 -I /opt/mac-builder/mac_builder.py slice
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with: {name: mac-builder-3, path: "${{ runner.temp }}/pilot/out", retention-days: 14}
       - name: Agent, slice 4
         env:
           COPILOT_GITHUB_TOKEN: ${{ secrets.COPILOT_GITHUB_TOKEN }}
-        run: python3 -I "$RUNNER_TEMP/pilot/tools/mac_builder.py" slice
+        run: python3 -I /opt/mac-builder/mac_builder.py slice
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with: {name: mac-builder-4, path: "${{ runner.temp }}/pilot/out", retention-days: 14}
       - name: Agent, slice 5
         env:
           COPILOT_GITHUB_TOKEN: ${{ secrets.COPILOT_GITHUB_TOKEN }}
-        run: python3 -I "$RUNNER_TEMP/pilot/tools/mac_builder.py" slice
+        run: python3 -I /opt/mac-builder/mac_builder.py slice
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with: {name: mac-builder-5, path: "${{ runner.temp }}/pilot/out", retention-days: 14}
       - name: Report
         id: finish
-        run: python3 -I "$RUNNER_TEMP/pilot/tools/mac_builder.py" finish
+        run: python3 -I /opt/mac-builder/mac_builder.py finish
 
   push:
     needs: build

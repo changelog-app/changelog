@@ -1,4 +1,5 @@
 import base64
+import contextlib
 import io
 import json
 from pathlib import Path
@@ -20,6 +21,7 @@ class MacBuilderTests(unittest.TestCase):
         bot, owner = mac_builder.BOT, mac_builder.OWNER
         comments = [
             comment(bot, "Factory plan (v1)\nold", "2026-12-01T00:00:00Z"),
+            comment(owner, "went into the new plan", "2026-12-01T12:00:00Z"),
             comment(bot, "Factory plan (v1)\nnew", "2026-12-02T00:00:00Z"),
             comment(7, "Factory plan (v1)\nfake", "2026-12-03T00:00:00Z"),
             comment(7, "do this instead", "2026-12-03T00:00:00Z"),
@@ -69,6 +71,43 @@ class MacBuilderTests(unittest.TestCase):
                     mac_builder.save("the-key")
                 self.assertFalse((out / "logs/late.log").exists() or (root / "new").exists())
             self.assertEqual(git("--no-optional-locks", "status", "--short"), "?? New.swift\n")
+
+    def test_only_the_code_that_passed_round_and_lint_counts_as_done(self):
+        with tempfile.TemporaryDirectory() as folder:
+            root = Path(folder)
+            (root / "vitals.tsv").write_text("01:00:00\t111\t900\t0\ta\tb\tsent\n")
+            env = {"GITHUB_OUTPUT": str(root / "output"), "GITHUB_STEP_SUMMARY": str(root / "summary")}
+
+            def result(now):
+                (root / "output").write_text("")
+                with mock.patch.object(mac_builder, "tree", return_value=now):
+                    mac_builder.finish()
+                return (root / "output").read_text().strip()
+            with mock.patch.multiple(mac_builder, ROOT=root, SAVE=root, STATE=root / "state.json"), \
+                    mock.patch.object(mac_builder, "tree", return_value="new"), mock.patch.dict("os.environ", env), \
+                    mock.patch.object(mac_builder, "patch", return_value=b"diff") as patch, contextlib.redirect_stdout(io.StringIO()):
+                for passed in ({}, {"round": "new"}, {"lint": "new"}, {"round": "old", "lint": "new"}, {"round": "new", "lint": "old"}):
+                    mac_builder.update(started=0, builds=1, passed=passed)
+                    with self.assertRaises(SystemExit):
+                        mac_builder.done()
+                self.assertEqual(result("new"), "done=false")
+                mac_builder.update(passed={"round": "new", "lint": "new"})
+                patch.return_value = b""
+                with self.assertRaises(SystemExit):
+                    mac_builder.done()
+                patch.return_value = b"diff"
+                mac_builder.done()
+                self.assertEqual(result("new"), "done=true")
+                self.assertEqual(result("edited after done"), "done=false")
+                mac_builder.stuck("no way")
+                self.assertEqual(result("new"), "done=false")
+
+    def test_push_refuses_empty_git_and_factory_changes(self):
+        mac_builder.check_paths(["App/CaregiverScanner.swift", "docs/design/sharing-addendum.md"])
+        for paths in ([], [".github/workflows/ci.yml"], ["App/A.swift", "App/.gitattributes"], [".gitleaks.toml"],
+                      ["scripts/factory/privacy_scan.py"]):
+            with self.assertRaises(SystemExit):
+                mac_builder.check_paths(paths)
 
     def test_readings_leave_as_one_whole_artifact(self):
         claims = base64.urlsafe_b64encode(json.dumps({"scp": "Actions.Results:run-1:job-2"}).encode()).decode().rstrip("=")

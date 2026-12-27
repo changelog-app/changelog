@@ -43,6 +43,7 @@ SHA = re.compile(r"[0-9a-f]{40}")
 ROOT = Path(os.environ.get("RUNNER_TEMP", "/nonexistent")) / "pilot"
 APP, SAVE, OUT, STATE, JOB = ROOT / "app", ROOT / "save", ROOT / "out", ROOT / "state.json", ROOT / "job.json"
 DERIVED = ROOT.parent / "derived"
+TOOLS_AT = Path("/opt/mac-builder")
 LIMITS = {"build": 30, "unit": 30, "ui": 40, "round": 80, "lint": 10}
 
 
@@ -55,7 +56,8 @@ def read(*args, **options):
     return subprocess.run([str(a) for a in args], check=True, capture_output=True, text=True, **options).stdout
 
 
-def load(path=STATE):
+def load(path=None):
+    path = path or STATE
     return json.loads(path.read_text()) if path.exists() else {}
 
 
@@ -70,12 +72,14 @@ def update(**values):
 # What the agent may read.
 
 def plan_and_decisions(comments, until):
-    """The newest published plan and the owner's own comments before `until`. An edit after it counts as unknown."""
+    """The newest published plan and the owner's own comments after it, all before `until`. An edit after `until` counts
+    as unknown. Older comments went into that plan."""
     seen = [c for c in comments if max(c["created_at"], c["updated_at"]) < until]
-    plan = [c["body"] for c in seen if c["user"]["id"] == BOT and c["body"].startswith("Factory plan (v1)")]
+    plan = [c for c in seen if c["user"]["id"] == BOT and c["body"].startswith("Factory plan (v1)")]
     if not plan:
         raise SystemExit("No published plan before that time.")
-    return plan[-1], [c["body"] for c in seen if c["user"]["id"] == OWNER and not c["body"].startswith("/")]
+    return plan[-1]["body"], [c["body"] for c in seen if c["user"]["id"] == OWNER and not c["body"].startswith("/")
+                              and c["created_at"] > plan[-1]["created_at"]]
 
 
 def brief():
@@ -192,7 +196,7 @@ def copilot(prompt, session, usage, *extra):
     # The agent has a shell, so the CLI strips the key from every command it starts, and masks it.
     # GITHUB_ENV and the like would reach later steps of this job.
     env = {k: v for k, v in os.environ.items() if k not in ("GITHUB_ENV", "GITHUB_PATH", "GITHUB_OUTPUT", "GITHUB_STEP_SUMMARY")}
-    env |= {"COPILOT_HOME": str(ROOT / "home"), "PATH": f"{ROOT / 'tools'}:{env['PATH']}"}
+    env |= {"COPILOT_HOME": str(ROOT / "home"), "PATH": f"{TOOLS_AT}:{env['PATH']}"}
     return subprocess.Popen(
         ["copilot", "-p", prompt, "--model", MODEL, "--session-id", session, "--available-tools", TOOLS, "--allow-all-tools",
          "--allow-all-paths", *denied, *urls, "--secret-env-vars=COPILOT_GITHUB_TOKEN,GH_TOKEN,GITHUB_TOKEN",
@@ -204,12 +208,11 @@ def prepare():
     update(started=time.time(), base=os.environ["BASE"], issue=os.environ["ISSUE"], builds=0, passed={},
            session=str(uuid.uuid4()))
     main = Path(os.environ["GITHUB_WORKSPACE"])
-    tools = ROOT / "tools"
-    tools.mkdir()
-    shutil.copy(main / "scripts/mac_builder.py", tools)
     shutil.copy(main / ".github/mac-builder/prompt.md", ROOT)
-    (tools / "builder").write_text(f'#!/bin/bash\nexec python3 -I "{tools}/mac_builder.py" "$@"\n')
-    (tools / "builder").chmod(0o755)
+    (ROOT / "builder").write_text(f'#!/bin/bash\nexec python3 -I "{TOOLS_AT}/mac_builder.py" "$@"\n')
+    # Root's: later steps run this script with the key, so the agent must not edit it.
+    sh("sudo", "mkdir", "-p", TOOLS_AT)
+    sh("sudo", "install", "-m", "755", main / "scripts/mac_builder.py", ROOT / "builder", TOOLS_AT)
     # Main may hold the shipped answer of a replay.
     for path in main.iterdir():
         shutil.rmtree(path) if path.is_dir() and not path.is_symlink() else path.unlink()
@@ -227,6 +230,8 @@ def prepare():
             sh("git", "-C", APP, "apply", "--exclude=.github/*", saved.parent / "change.patch")
         shutil.copy(saved.parent / "notes.md", notes)
         print(f"Continues from {saved.parent.name}.")
+    elif os.environ.get("RESUME"):
+        raise SystemExit("That run saved nothing. Start without `resume`.")
     else:
         notes.write_text("# Notes\n")
     sh("npm", "install", "--global", "--silent", f"@github/copilot@{CLI}")
@@ -539,6 +544,11 @@ def job(log, name, *args):
 
 # Linux, with the write token. Only main's code runs here; the patch is data.
 
+def check_paths(paths):
+    if not paths or any(p.startswith("scripts/factory/") or "/.git" in f"/{p}" for p in paths):
+        raise SystemExit("The change is empty or touches workflows, git settings or the factory.")
+
+
 def push():
     base, issue = os.environ["BASE"], int(os.environ["ISSUE"])
     result = Path(os.environ["RESULT"])
@@ -551,8 +561,7 @@ def push():
     sh(*git, "checkout", "-q", "FETCH_HEAD")
     sh(*git, "apply", "--index", result / "change.patch")
     paths = read(*git, "diff", "--cached", "--name-only", "--no-renames").splitlines()
-    if not paths or any(p.startswith("scripts/factory/") or "/.git" in f"/{p}" for p in paths):
-        raise SystemExit("The change is empty or touches workflows, git settings or the factory.")
+    check_paths(paths)
     sh(*git, "commit", "-q", "-m", f"feat: Mac builder pilot result\n\nReplay, not for merge.\n\nRefs #{issue}")
     head = read(*git, "rev-parse", "HEAD").strip()
     output = work.parent / f"{work.name}.scan"
