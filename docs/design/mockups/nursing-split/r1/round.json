@@ -1,0 +1,28 @@
+{
+  "round": 1,
+  "changes": "Read across, then down: Timeline, Today last feed, Today after a newer bottle, Edit entry. Compare a single detail line, aligned side totals and duration first. All three stack at AX5. The editor shows two visits to the left. The tray shows a 30-second right side.",
+  "variants": [
+    {
+      "title": "One detail line",
+      "images": ["line-light.png", "ax5-light.png", "line-dark.png", "ax5-dark.png"]
+    },
+    {
+      "title": "Aligned sides",
+      "images": ["ledger-light.png", "ax5-light.png", "ledger-dark.png", "ax5-dark.png"]
+    },
+    {
+      "title": "Duration first",
+      "images": ["total-light.png", "ax5-light.png", "total-dark.png", "ax5-dark.png"]
+    }
+  ],
+  "baseline": {
+    "run": 52083493518,
+    "sha": "7913a152dd3a28629573ef59f01f4dcbce09dc7c",
+    "created_at": "2026-12-27T08:46:47Z",
+    "images": 314
+  },
+  "recommend": {
+    "variant": 1,
+    "why": "One extra line keeps the total beside Nursing and leaves time since the last feed largest on Today. Only the editor needs room for every switch."
+  }
+}

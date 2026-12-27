@@ -1,0 +1,84 @@
+* { box-sizing: border-box }
+body { width: 402px; height: 874px; overflow: hidden; font: 500 17px/22px var(--font-rounded) }
+main {
+  display: grid; grid-template-columns: repeat(2, 402px); width: 804px;
+  transform: scale(.5); transform-origin: top left; background: var(--separator);
+}
+.phone { transform: scale(.985); border-radius: 24px }
+.light .timeline, .light .editor { --real: url(../../baseline/sync-light-online-timeline.png) }
+.dark .timeline, .dark .editor { --real: url(../../baseline/sync-dark-online-timeline.png) }
+.light .last { --real: url(../../baseline/quick-log-light-idle.png) }
+.dark .last { --real: url(../../baseline/quick-log-dark-idle.png) }
+.light .tray { --real: url(../../baseline/estimate-light-learning.png) }
+.dark .tray { --real: url(../../baseline/estimate-dark-learning.png) }
+.real-full { background-image: var(--real) }
+.count, .record, .summary, .move, .mark { position: absolute }
+.count { top: 151px; left: 22px; width: 200px; background: var(--background); padding: 0 2px }
+.count, time, small, .split { color: var(--text-secondary); font: 500 15px/20px var(--font-rounded) }
+.mark { top: 192px; left: 159px; width: 12px; height: 12px; background: var(--log-button-glyph); border-radius: 50% }
+.editor .real-full { clip-path: inset(0 0 85.5% 0) }
+.record {
+  left: 24px; right: 20px; top: 370px; display: grid;
+  grid-template-columns: 90px 32px 1fr; align-items: start;
+}
+.record::before, .tray .record::before { content: "9:10 AM"; grid-column: 1; color: var(--text-secondary); font-size: 15px }
+.record::after, .summary > b::before {
+  content: ""; grid-area: 1/2; width: 14px; height: 14px; margin: 4px;
+  border-radius: 50%; background: var(--log-button-glyph); display: inline-block;
+}
+.record section { grid-column: 3 }
+.timeline section { font-size: 16px }
+b { font-weight: 600 }
+small, .split { display: block; margin-top: 4px }
+.split span + span::before { content: ", " }
+.summary > b::before { vertical-align: middle; margin: 0 16px 3px 0; width: 21px; height: 21px }
+.summary { top: 126px; width: 100%; height: 183px; background: var(--surface-recessed); text-align: center; padding: 15px 0 }
+strong { display: block; color: var(--timer); font: 600 48px/56px var(--font-rounded) }
+.summary .split { color: var(--text-primary); font-size: 17px }
+.tray .record { top: 333px }
+.tray .record::before { content: "1h ago" }
+.move {
+  top: 412px; width: 402px; height: 100px; background: var(--real) 0 -314px / 402px 874px;
+}
+.tray .real-full { clip-path: polygon(0 0,100% 0,100% 36%,0 36%,0 60%,100% 60%,100% 100%,0 100%) }
+.sheet { --sheet-top: 155px }
+.field, .stretch { display: flex; align-items: center; justify-content: space-between; min-height: 48px }
+.field span { color: var(--timer) }
+.field time { padding: 6px 10px; background: var(--surface-recessed); border-radius: 9px; color: var(--text-primary) }
+.heading { margin: 12px -16px; padding: 12px 16px; background: var(--surface-recessed) }
+.stretch { min-height: 44px; font-variant-numeric: tabular-nums }
+.delete { margin-top: 24px; color: var(--destructive-text) }
+
+/* Aligned side values, with the side as the leading column in the editor. */
+.ledger .split { display: grid; gap: 4px }
+.ledger .split span { display: flex; justify-content: space-between }
+.ledger .split span::before { content: none }
+.ledger .split b { color: var(--text-primary) }
+.ledger .summary .split { margin-inline: 94px }
+.ledger .summary { padding-top: 6px }
+.ledger .stretch { flex-direction: row-reverse }
+
+/* Lead with duration; put each interval below its stretch. */
+.total .record b, .total .heading b { color: var(--timer); font-size: 22px; line-height: 26px; margin-right: 8px }
+.total .stretch { flex-direction: column; align-items: flex-start; margin-top: 12px }
+.total .split span + span::before { content: " · " }
+
+/* Scrolled views at the largest accessibility size. */
+.ax .record, .ax .summary, .ax .heading, .ax .stretch { font-size: 53px; line-height: 1.1 }
+.ax .record { display: flex; flex-direction: column; top: 170px; background: var(--background); inset-inline: 0; padding: 16px 24px; bottom: 103px }
+.ax .record::before, .ax .field, .ax .delete, .ax .count, .ax .mark, .ax .move { display: none }
+.ax .record::before { display: block; order: 1; font-size: 42px; margin-top: 22px }
+.ax .record::after { order: -1; width: 30px; height: 30px; margin: 0 0 12px }
+.ax .record section { font-size: inherit }
+.ax small, .ax time, .ax .split { font-size: 42px; line-height: 1.14; margin-top: 12px }
+.ax .split span { display: block }
+.ax .split span + span::before { content: none }
+.ax .summary { height: 645px; padding: 28px 20px }
+.ax strong { font-size: 64px; line-height: 1.2; margin: 16px 0 }
+.ax .sheet { --sheet-top: 70px }
+.ax .stretch { flex-direction: column-reverse; align-items: start; margin-top: 20px }
+.ax .stretch time { font-size: 35px }
+.ax .split span + span::first-letter { text-transform: uppercase }
+.ax .heading { margin-top: 0 }
+.ax .tray .split span { text-wrap: balance }
+.ax .timeline .real-full, .ax .tray .real-full, .ax .last .real-full { clip-path: polygon(0 0,100% 0,100% 14.3%,0 14.3%,0 89%,100% 89%,100% 100%,0 100%) }
