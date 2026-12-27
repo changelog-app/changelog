@@ -1,0 +1,86 @@
+# Pebble addendum: nursing on both sides
+
+**Approved design: pending.** Round 1 draft for [#774](https://github.com/changelog-app/changelog/issues/774).
+Keep [flat bands](flat-addendum.md) and [Pebble §§6, 8–11, 14–15](pebble-spec.md).
+
+Each board reads across, then down: Timeline, Today’s last feed, Today’s
+record tray after a newer bottle, Edit entry. Synthetic examples use independent
+clocks from [main run 52083493518](https://github.com/changelog-app/changelog/actions/runs/52083493518).
+AX5 panels show the relevant scroll positions.
+
+| Round 1 | Light | Dark |
+|---|---|---|
+| 1. One detail line | [Light](mockups/nursing-split/r1/line-light.png) | [Dark](mockups/nursing-split/r1/line-dark.png) |
+| 2. Aligned sides | [Light](mockups/nursing-split/r1/ledger-light.png) | [Dark](mockups/nursing-split/r1/ledger-dark.png) |
+| 3. Duration first | [Light](mockups/nursing-split/r1/total-light.png) | [Dark](mockups/nursing-split/r1/total-dark.png) |
+| All three at AX5 | [Light](mockups/nursing-split/r1/ax5-light.png) | [Dark](mockups/nursing-split/r1/ax5-dark.png) |
+
+## A. What stays visible? (Pebble §§9–11)
+
+Recommend **1**. Keep “Nursing, both sides, 18min” together. Add “Left 10min,
+right 8min” 4 pt below, before attribution. Use the existing subtitle style.
+Keep the leading time, one filled circle and one tap target on Timeline.
+Today keeps time since the feed largest, the split above the end time,
+and the nursing row only where the tray already shows it.
+
+Variant 2 aligns values for comparison but costs another line per feed.
+Variant 3 emphasizes duration at the expense of how recently the baby ate.
+
+## B. What counts? (Pebble §§10, 14)
+
+Recommend deriving stretches from the saved start, switches and end on both
+phones and after restore. Never rewrite old feeds. Count one feed and one
+day-line mark. Keep the estimate unchanged. While running, show the current
+side and keep Switch and Stop separate.
+
+- Backfill an initially missing side from the first side chosen. A repeated
+  choice of the same side starts no new stretch.
+- Fold stretches shorter than 10 seconds into the preceding side, or the
+  following side at the start. Join adjacent stretches on the same side.
+  Keep the full elapsed time. A lone short feed stays one feed.
+- Sum seconds per side before formatting. At 10 through 59 seconds show
+  “under 1 min”; at 60 show “1min”. Format the total independently.
+  The tray example lasts 6min 30s: 6min left, 30s right.
+- Show the split only for known left and right times. Keep single-side and
+  unspecified entries as they are. “Both” without switches gives no basis
+  for dividing the time. Keep that label and total alone.
+
+## C. What changes in Edit entry? (Pebble §§8, 10–11)
+
+Recommend a read-only list below End and above Delete entry. Keep the native
+Cancel and Save actions. The sheet template shows placement only.
+Use a tonal heading for total and split. List stretches oldest first:
+
+| Start | End | Side | Duration |
+|---|---|---|---|
+| 9:10 AM | 9:16 AM | Left | 6min |
+| 9:16 AM | 9:24 AM | Right | 8min |
+| 9:24 AM | 9:28 AM | Left | 4min |
+
+Use local times. Include seconds for sub-minute stretches and dates across
+midnight. The two left stretches add to 10min. A single switch after 10min
+gives the same summary but only two rows.
+
+Keep interior switch times fixed. Moving Start to 9:09 AM adds one minute
+to the first left stretch only. Changing End affects only the last stretch.
+Preview totals before saving. If a boundary would erase a qualifying stretch,
+keep the split and explain which time needs adjusting before Save.
+Choosing Left or Right replaces the split on Save. Preview “Saving will
+replace the split with one side.” Cancel keeps the original.
+
+## D. How does the split read? (Pebble §§9, 14–15)
+
+Recommend one VoiceOver stop per summary: “Nursing, both sides, 18 minutes
+total. Left 10 minutes. Right 8 minutes.” Keep the screen’s time and caregiver
+context. Read each stretch separately in order: “Left, 9:10 AM to 9:16 AM,
+6 minutes.” Say “under 1 minute”. Siri’s last-feed answer keeps its time
+and uses the same spoken summary.
+
+Use `circle.fill` for both sides wherever Home widgets show the last nursing
+side. Keep [ADR 0002](../decisions/0002-storage.md#widget-snapshot): no new
+snapshot fields. Lock Screen and StandBy widgets show times only.
+
+At accessibility sizes stack sides and move times below labels. Allow
+wrapping and vertical scrolling. Keep controls at least 44 pt. Verify AX5
+in both palettes and swipe through the summary and stretches with VoiceOver.
+Check that switching back adds time without adding another feed.
