@@ -79,6 +79,7 @@ targets:
       - Shared/WidgetCredentials.swift
       - App/Pebble/PebbleTokens.swift
       - App/Pebble/PebbleWidgetTokens.swift
+      - App/Pebble/PebbleWidgetPalette.swift
       - App/SyntheticWidget.swift
       - App/QuickLogIntent.swift
       - App/OpenQuickLogIntents.swift

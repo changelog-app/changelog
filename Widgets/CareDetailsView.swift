@@ -45,6 +45,7 @@ private struct CareHomeFace: View {
 
   @Environment(\.widgetRenderingMode) private var mode
   @Environment(\.redactionReasons) private var redaction
+  @Environment(\.colorSchemeContrast) private var contrast
   @Environment(\.locale) private var locale
   @ScaledMetric(relativeTo: .title2) private var heroScale: CGFloat = 1
   @ScaledMetric(relativeTo: .title2) private var smallSize = Grid.hero.small
@@ -251,10 +252,9 @@ private struct CareHomeFace: View {
           .widgetLayoutMark(.text, "start time")
       } else if let estimate {
         Circle().strokeBorder(
-          palette.dayLineEstimate,
+          palette.estimateDash(for: contrast),
           style: StrokeStyle(lineWidth: 1.5, dash: Pebble.WidgetDayLine.estimateDash)
-        ).frame(width: 14, height: 14)
-          .widgetLayoutMark(.obstacle, "estimate glyph")
+        ).frame(width: 14, height: 14).widgetLayoutMark(.obstacle, "estimate glyph")
         let time = Text("around \(estimate, format: clockFormat)")
           .fontWeight(.semibold).foregroundStyle(palette.textPrimary)
         Text("Next feed estimate: \(time)")

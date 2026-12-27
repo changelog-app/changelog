@@ -297,7 +297,7 @@ extension QuickLogFace {
     let fill = stop ? palette.stopFill : idleFill
     return shape.fill(mode == .accented ? Color.primary.opacity(0.16) : fill)
       .overlay {
-        if contrast == .increased {
+        if contrast == .increased || (palette.clay && !stop) {
           shape.strokeBorder(palette.estimateOutline(for: contrast), lineWidth: 1)
         }
       }

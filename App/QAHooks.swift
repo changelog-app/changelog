@@ -19,6 +19,7 @@
     let appearance: String
     @Environment(\.legibilityWeight) private var legibilityWeight
     private var palette: PebblePalette { appearance == "light" ? .light : .dark }
+    private var home: PebblePalette { appearance == "light" ? .clayLight : .clayDark }
     private let quickLog = UserDefaults.standard.bool(forKey: "qaQuickLogWidget")
     private let reference = QAWidgetReference()
 
@@ -30,7 +31,7 @@
         } else if UserDefaults.standard.bool(forKey: "qaLockWidgets") {
           QALockWidgetFaces(now: updated, light: appearance == "light")
         } else if let page = UserDefaults.standard.string(forKey: "qaQuickLogBoard") {
-          QAQuickLogBoard(now: updated, palette: palette, page: page)
+          QAQuickLogBoard(now: updated, light: appearance == "light", page: page)
         } else if let board = UserDefaults.standard.string(forKey: "qaCareTimesBoard") {
           QACareTimesBoard(now: updated, light: appearance == "light", state: board)
         } else if UserDefaults.standard.bool(forKey: "qaLockCareTimes") {
@@ -54,7 +55,7 @@
           .redacted(
             reason: UserDefaults.standard.bool(forKey: "qaWidgetHomePrivacy") ? .privacy : [])
         } else {
-          reference.practice(updated, palette: palette)
+          reference.practice(updated, palette: palette, home: home)
         }
       }
       .environment(
@@ -104,20 +105,18 @@
       return Group {
         if quickLog {
           QuickLogFace(
-            content: content, now: now, family: family, palette: palette, slots: quickLogSlots)
+            content: content, now: now, family: family, palette: home, slots: quickLogSlots)
         } else {
           CareWidgetFace(
-            content: content, now: now, family: family, palette: palette,
-            margins: margins)
+            content: content, now: now, family: family, palette: home, margins: margins)
         }
       }
       .padding(margins)
       .frame(width: frame.width, height: frame.height)
-      .background(palette.surfaceRaised)
+      .background(home.surfaceRaised)
       .accessibilityElement(children: .contain)
       .accessibilityIdentifier("widget-\(size)")
     }
-
   }
 
   @MainActor

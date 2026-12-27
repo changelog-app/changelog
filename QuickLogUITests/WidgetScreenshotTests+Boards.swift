@@ -35,4 +35,36 @@ extension WidgetScreenshotTests {
       add(attachment)
     }
   }
+
+  /// The approved Clay boards' order: Care times large, medium, small, then Quick log small, medium (#686). In-app
+  /// faces: the Home Screen adds its wallpaper and edge line.
+  func addClayBoards() {
+    for state in ["idle", "running"] {
+      for mode in ["light", "dark"] {
+        let faces = clayFaces["\(state)-\(mode)"] ?? []
+        guard faces.count == 5 else {
+          XCTFail("\(state)-\(mode): \(faces.count) of 5 faces")
+          continue
+        }
+        let column = [faces[2], faces[1], faces[0], faces[3], faces[4]]
+        let gap: CGFloat = 16
+        let size = CGSize(
+          width: faces[2].size.width + 2 * gap,
+          height: column.map(\.size.height).reduce(gap) { $0 + $1 + gap })
+        let board = UIGraphicsImageRenderer(size: size).image { context in
+          UIColor(white: 0.5, alpha: 1).setFill()
+          context.fill(CGRect(origin: .zero, size: size))
+          var top = gap
+          for face in column {
+            face.draw(at: CGPoint(x: gap, y: top))
+            top += face.size.height + gap
+          }
+        }
+        let attachment = XCTAttachment(image: board)
+        attachment.name = "widget-home-clay-\(state)-\(mode)"
+        attachment.lifetime = .keepAlways
+        add(attachment)
+      }
+    }
+  }
 }

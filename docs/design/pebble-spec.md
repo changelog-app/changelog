@@ -18,7 +18,7 @@ Target: iPhone only, iOS 27 or later, SwiftUI, Liquid Glass system bars. All siz
 ## 1. Principles
 
 1. **Group controls in bands.** Put records directly on the page. Lead with the time and glyph.
-2. **Flat in every mode.** Use tonal fills and spacing. Keep outlines for contrast and selection.
+2. **Flat in every mode.** Use tonal fills and spacing. Keep outlines for contrast and selection. Exception: Quick log widget keys (§11).
 3. **What is happening now comes first.** A running feed is the first thing on Today and on Timeline. The next-feed estimate comes after it, never before.
 4. **One Stop per screen, low in reach.** On Today it is the middle log button. On every other tab it is in the bottom accessory, above the tab bar.
 5. **No color-only signals.** Write out attribution and estimates. Use labeled icons for sync exceptions.
@@ -69,6 +69,7 @@ Other colors:
 ## 4. Depth
 
 `surfaceRaised` and `surfaceRecessed` name flat fills. No shadows or edge highlights, including pressed states.
+Home Screen widgets have their own face color and a 1 pt key edge: [Clay](widget-background-addendum.md).
 Use `surfaceRecessed` for the timer band, section headings and action strips. Keep system glass native.
 
 ## 5. Background
@@ -430,7 +431,8 @@ Care times uses the [12-hour day line](widgets-addendum.md#5-care-times-per-fami
 in all three sizes. Tap anywhere to open Today. StandBy shows times only.
 Use whole minutes, never seconds or an estimate countdown.
 Quick log has [small and medium layouts](widgets-addendum.md#6-quick-log-360).
-Bottle opens Today for amount entry. Other buttons log directly, including in locked StandBy.
+Bottle repeats the last bottle, or opens the Bottle sheet without one. All buttons work in locked StandBy.
+In full color with their background, both use [Clay](widget-background-addendum.md): one warm face, 1 pt edge on idle keys, no totals strip.
 
 ### Lock Screen widgets
 [Two rectangles only](lock-screen-addendum.md). Care times keeps both heads and the day line.

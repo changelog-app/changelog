@@ -14,7 +14,7 @@ extension EnvironmentValues {
 }
 
 extension Color {
-  fileprivate init(rgb: UInt32, opacity: Double = 1) {
+  init(rgb: UInt32, opacity: Double = 1) {
     self.init(
       .sRGB,
       red: Double((rgb >> 16) & 0xFF) / 255,
@@ -50,11 +50,17 @@ struct PebblePalette {
   let tabSelected: Color
   let tabSelectedFill: Color
   let mockGlassBar: Color
+  /// The Home Screen widgets' own colors: `PebbleWidgetPalette.swift`.
+  var clay = false
 
   var stopColors: (fill: Color, label: Color) { (stopFill, stopLabel) }
 
   func estimateOutline(for contrast: ColorSchemeContrast) -> Color {
     contrast == .increased ? textSecondary : estimateOutline
+  }
+
+  func estimateDash(for contrast: ColorSchemeContrast) -> Color {
+    clay && contrast == .increased ? textSecondary : dayLineEstimate
   }
 
   static let light = Self(

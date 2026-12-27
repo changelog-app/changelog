@@ -1,3 +1,4 @@
+import UIKit
 import XCTest
 
 final class WidgetScreenshotTests: EvidenceTestCase {
@@ -8,7 +9,11 @@ final class WidgetScreenshotTests: EvidenceTestCase {
     captureFixedFaces(in: app)
     capturePrivacyFaces(in: app)
     try captureQuickLogFaces(in: app)
+    addClayBoards()
   }
+
+  /// Faces from this run by state and mode, Care times small to large, then Quick log.
+  @MainActor var clayFaces: [String: [UIImage]] = [:]
 
   /// The installed widget: iOS's own editor sets the button order, so no board can show it. Runs last and once: a
   /// retry finds the widget already placed.
@@ -197,10 +202,12 @@ extension WidgetScreenshotTests {
           if state == "dense" {
             XCTAssertTrue((line.value as? String)?.contains("8 feeds and 6 diapers") == true)
           }
-          let attachment = XCTAttachment(screenshot: face.screenshot())
+          let shot = face.screenshot()
+          let attachment = XCTAttachment(screenshot: shot)
           attachment.name = "widget-face-\(size.rawValue)-\(state)-\(mode)"
           attachment.lifetime = .keepAlways
           add(attachment)
+          clayFaces["\(state)-\(mode)", default: []].append(shot.image)
         }
       }
     }

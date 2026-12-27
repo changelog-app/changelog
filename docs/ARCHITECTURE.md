@@ -281,16 +281,13 @@ across states. Its last section shows 140 and 172 pt at `.xxLarge` with Bold Tex
 The separate spoken-copy probe keeps all states at default and `.xxLarge`.
 Own QATour journal, no SpringBoard; retried like area tests (fresh-simulator first launch, #214).
 SwiftUI still exposes leaf texts and images to XCUITest under a face's ignored children:
-hide each leaf, not just the container. It then runs `WidgetScreenshotTests/testSyntheticWidgets`
-once and without retry, after the area tests or widget warm-up.
-Widgets are never placed before it. The shard signs
-the app and widget ad hoc and checks both App Group entitlements before any
-test. Capture all three Home sizes through SpringBoard with
-fresh synthetic data, idle and nursing, in system light and dark. The
-`quick-log-screenshots-screens` artifact must contain all 12
-`widget-home-{small,medium,large}-{idle,running}-{light,dark}.png` captures.
-The same test captures the 12 faces at a fixed 2:41 PM, plus dense medium
-light and large dark. These `widget-face-*` images supplement SpringBoard evidence.
+hide each leaf, not just the container. `WidgetScreenshotTests/testWidgetBoards` then draws the Home faces in the app at a fixed 2:41 PM: `widget-face-*`, dense
+medium light and large dark included, `widget-quick-log-*`, and the four Clay boards `widget-home-clay-*` made from them.
+Changes to the Quick log widget or its Bottle action also run `testQuickLogEditor` last, once and without retry: it places
+the installed widget through SpringBoard. The shard signs the app and widget ad hoc and checks both App Group entitlements
+before any test.
+Home faces use Clay (`PebblePalette.widget`, [design](design/widget-background-addendum.md)); Lock Screen, Tinted, Clear and
+StandBy keep the app's palette.
 Synthetic Home and Care times Lock Screen captures use the 402 pt phone's measured
 frame and content sizes from `widget.sizes` in [Pebble tokens](design/pebble-tokens.json).
 `CoreAppTests` uses the narrowest, widest and derived (Display Zoom) content sizes. Its layout check

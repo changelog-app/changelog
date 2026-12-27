@@ -2,8 +2,8 @@ import Core
 import SwiftUI
 import WidgetKit
 
-/// The Large day line's totals, bled to the widget edges. A privacy placeholder keeps its shape but
-/// not its speech (#626).
+/// The Large day line's totals: on Clay's face, else on a strip bled to the widget edges. A privacy
+/// placeholder keeps its shape but not its speech (#626).
 struct CareTotalsStrip: View {
   private typealias Grid = Pebble.Widget
   let totals: WidgetSnapshot.Totals
@@ -28,11 +28,13 @@ struct CareTotalsStrip: View {
     .padding(.vertical, Grid.counter.stripPadding)
     .widgetLayoutMark(.container)
     .background {
-      Rectangle()
-        .fill(mode == .accented ? Color.primary.opacity(0.16) : palette.surfaceRecessed)
-        .border(contrast == .increased ? palette.estimateOutline(for: contrast) : .clear)
-        .padding(.leading, -margins.leading)
-        .padding(.trailing, -margins.trailing)
+      if !palette.clay {
+        Rectangle()
+          .fill(mode == .accented ? Color.primary.opacity(0.16) : palette.surfaceRecessed)
+          .border(contrast == .increased ? palette.estimateOutline(for: contrast) : .clear)
+          .padding(.leading, -margins.leading)
+          .padding(.trailing, -margins.trailing)
+      }
     }
     .accessibilityElement(children: .ignore)
     .accessibilityLabel(hidden ? "" : speech)

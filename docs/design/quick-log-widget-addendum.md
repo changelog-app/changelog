@@ -77,7 +77,8 @@ omitted timer stops in the app ([owner decision](https://github.com/changelog-ap
 Practice and unavailable states keep their existing open-app behavior.
 
 Keep [Pebble §15](pebble-spec.md#15-accessibility) and the widget's `xxLarge` cap, single line and 0.65 minimum scale.
-Use flat `surfaceRecessed` keys with gaps on a `surfaceRaised` face.
+Use flat `surfaceRecessed` keys with gaps on a `surfaceRaised` face, on the Home Screen in [Clay](widget-background-addendum.md)
+colors with a 1 pt edge on idle keys.
 StandBy has no face; keep its raised key fill. Stop keeps `stopFill`. No shadows.
 Increase Contrast uses `estimateOutline(for:)` for the 1 pt outline. Tinted mode keeps the 16% primary fill and accented Stop.
 Use text and glyphs without relying on color.

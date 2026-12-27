@@ -27,18 +27,20 @@
       )
     }
 
-    func practice(_ updated: Date, palette: PebblePalette) -> some View {
+    func practice(
+      _ updated: Date, palette: PebblePalette, home face: PebblePalette
+    ) -> some View {
       let snapshot = WidgetSnapshot(
         practiceRunningFeedStart: nil, lastFeedStart: updated - 240, lastDiaper: updated - 900,
         generatedAt: updated)
       let (frame, margins) = home(.systemSmall)
       return VStack(spacing: 24) {
         CareWidgetFace(
-          content: .ready(snapshot), now: updated + 60, family: .systemSmall, palette: palette
+          content: .ready(snapshot), now: updated + 60, family: .systemSmall, palette: face
         )
         .padding(margins)
         .frame(width: frame.width, height: frame.height)
-        .background(palette.surfaceRaised)
+        .background(face.surfaceRaised)
         .accessibilityElement(children: .combine)
         .accessibilityIdentifier("smallWidgetFace")
         CareWidgetFace(
