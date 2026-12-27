@@ -34,12 +34,13 @@ struct FeedTimerFormat {
 }
 
 extension Side? {
+  /// The only source of this title: timer card, Today, Timeline and Shortcuts.
   var nursingTitle: String {
     switch self {
-    case .left: "Nursing, left side"
-    case .right: "Nursing, right side"
-    case .both: "Nursing, both sides"
-    case nil: "Nursing"
+    case .left: String(localized: "Nursing, left side")
+    case .right: String(localized: "Nursing, right side")
+    case .both: String(localized: "Nursing, both sides")
+    case nil: String(localized: "Nursing")
     }
   }
 }
@@ -104,11 +105,14 @@ struct FeedTimerFace {
     }
   }
 
+  func glyphName(_ kind: FeedTimerKind) -> String {
+    kind == .pumping ? "glyph-pump" : side == nil ? "circle" : CareGlyph.nursing(side)
+  }
+
   fileprivate func glyph(
     _ kind: FeedTimerKind, palette: PebblePalette, size: CGFloat
   ) -> some View {
-    let name =
-      kind == .pumping ? "glyph-pump" : side == nil ? "circle" : CareGlyph.nursing(side)
+    let name = glyphName(kind)
     let symbol = name.hasPrefix("circle")
     // The half circles have 19 pt of ink on a 24 pt canvas. Symbols fill theirs.
     let ink = symbol ? size * 19 / 24 : size

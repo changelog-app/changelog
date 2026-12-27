@@ -40,14 +40,7 @@ enum FeedText {
     )
   }
 
-  static func nursingTitle(_ side: Side?) -> String {
-    switch side {
-    case .left: String(localized: "Nursing, left side")
-    case .right: String(localized: "Nursing, right side")
-    case .both: String(localized: "Nursing, both sides")
-    case nil: String(localized: "Nursing")
-    }
-  }
+  static func nursingTitle(_ side: Side?) -> String { side.nursingTitle }
 
   static func sideAction(current: String?) -> SideAction {
     guard let current else { return .set }

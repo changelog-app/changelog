@@ -280,7 +280,8 @@ extension FeedTimers {
       guard system.enabled(), let session = await openSession(id, in: journal),
         Self.content(for: session)?.state == content.state,
         let timer = oldestObservedFirst().first(where: {
-          UUID(uuidString: $0.attributes.sessionID) == id
+          // `system.active` already leaves out ended and dismissed cards.
+          UUID(uuidString: $0.attributes.sessionID) == id && $0.content.state.endedAtMs == nil
         })
       else { return }
       await timer.update(content)

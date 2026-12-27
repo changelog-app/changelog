@@ -37,6 +37,14 @@ struct FeedTimerSideTests {
     #expect(titles == ["Nursing, right side", "Pumping", "Elapsed time"])
   }
 
+  @Test func eachSideHasItsOwnGlyph() {
+    let names = [Side.left, .right, .both, nil].map {
+      let state = FeedTimerAttributes.ContentState(startedAtMs: 0, endedAtMs: nil, side: $0)
+      return FeedTimerFace(sessionID: "", kind: .nursing, state: state).glyphName(.nursing)
+    }
+    #expect(names == ["glyph-nurse", "glyph-nurseR", "circle.fill", "circle"])
+  }
+
   @Test func switchesInTheAppUpdateTheSameCardAndLeaveOnlyTheKindOnDisk() async throws {
     defer { try? FileManager.default.removeItem(at: directory) }
     let cards = TimerCards()
