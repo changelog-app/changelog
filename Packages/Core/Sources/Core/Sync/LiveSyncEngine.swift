@@ -163,12 +163,8 @@ actor LiveSyncEngine {
       errorCode = failure
     }
     if !catchUpFailed {
-      do {
-        try await putSummaryIfDirty()
-      } catch {
-        try checkActive()
-        errorCode = SyncFailure.classify(error, fallback: .invalidResponse)
-      }
+      // Every entry is through by now. A summary that isn't stays pending for the next pass.
+      do { try await putSummaryIfDirty() } catch { try checkActive() }
     }
     try checkActive()
     lastError = errorCode

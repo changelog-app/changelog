@@ -109,11 +109,12 @@ struct ShortcutEnvironment {
   }
 
   func commitVerified(
-    _ kind: CareEvent.Kind, at date: Date = .now, access: DemoModeStore.Access
+    _ kind: CareEvent.Kind, at date: Date = .now, access: DemoModeStore.Access,
+    confirming action: QuickLogConfirmation.Action? = nil
   ) async throws -> CommitResult {
     let store = try await enrolledStore(access)
     let author = store?.localAuthor
-    let publisher = publisher
+    let publisher = action.map(publisher.confirming) ?? publisher
     let result: CommitResult
     do {
       result = try await withJournal(access) { journal in
@@ -196,9 +197,8 @@ extension QuickLogStore {
     verifiedForSync.subtract(merged.map(\.id))
     pruneSyncSaves(state)
     let previous = events
-    guard previous != merged,
-      await Self.publishMerge(
-        merged, over: previous, journal: journal, publisher: publisher),
+    guard previous != merged || !publisher.shows(history),
+      await Self.publishMerge(merged, over: previous, journal: journal, publisher: publisher),
       events == previous
     else { return }
     project(history)
@@ -209,8 +209,9 @@ extension QuickLogStore {
     publisher: SnapshotPublisher
   ) -> Bool {
     // An intervening shortcut already published a newer snapshot on this actor.
-    guard (try? journal.load()) == merged else { return false }
-    publisher.publish(merged)
+    guard let read = try? journal.loadWithNewerEntries(), read.events == merged
+    else { return false }
+    publisher.publish(merged, newerEntries: read.newerEntries)
     if journal === CareJournal.shared {
       // A partner deleted the feed that runs here: it goes on as a new entry, so it needs a new
       // activity. Every other start that arrives is already stopped.
@@ -224,27 +225,6 @@ extension QuickLogStore {
       publisher.publishTimers(merged, localWrite: moved, merged: true)
     }
     return true
-  }
-
-  func correct(
-    _ id: UUID, replacement: Entry?, expecting value: Entry? = nil, eventID: UUID = UUID()
-  ) async -> Bool {
-    guard phase == .ready, !failures.contains(where: { $0.id == eventID }),
-      value != nil || validation(for: id, replacement: replacement) == nil
-    else {
-      return false
-    }
-    if replacement == nil {
-      guard let original = value ?? entries.first(where: { $0.id == id })?.value else {
-        return false
-      }
-      pendingRemovals[eventID] = TimelineEntry(id: id, value: original)
-    }
-    expectedEntries[eventID] = value
-    let observed = Timeline.observedIDs(for: id, in: events)
-    return await save(
-      CareEvent(
-        id: eventID, kind: .correction(entryID: id, replacement: replacement, observed: observed)))
   }
 }
 
@@ -314,6 +294,28 @@ extension QuickLogStore {
 }
 
 extension QuickLogStore {
+  func discard(_ id: UUID) async {
+    guard phase != .working, let event = failures.first(where: { $0.id == id }) else { return }
+    phase = .working
+    let pairedStop = pastFeedStops[id]
+    if pairedStop == nil { forget(id) }
+    guard await load(recovering: [event], publish: true) else {
+      clearSummary()
+      return
+    }
+    if pairedStop != nil { forget(id) }
+    if events.contains(event) {
+      show(.alreadySaved, id: id)
+      if syncEnabled {
+        recordSyncSave(id, paired: pairedStop?.id)
+        queueSync()
+      }
+    } else if resultID == id || banner == .unreadable {
+      show(nil)
+    }
+    phase = .ready
+  }
+
   func refresh() async {
     guard phase != .working else {
       if summary != nil { await retrySync() }
@@ -351,29 +353,27 @@ extension QuickLogStore {
       verifiedForSync.subtract(pending.compactMap { pastFeedStops[$0.id]?.id })
     }
     if banner == .unreadable { show(nil) }
-    for event in pending where events.contains(event) {
+    for event in pending where failures.contains(event) && events.contains(event) {
       confirm(event)
     }
     phase = .ready
     await retrySync()
   }
 
-  func load(recovering pending: [CareEvent] = [], publish: Bool = false) async -> Bool {
+  func load(
+    recovering pending: [CareEvent] = [], publish: Bool = false, scope: RemovalScope? = nil
+  ) async -> Bool {
     do {
-      project(
-        try await Self.snapshot(
-          journal: journal, pending: pending, publisher: publish ? publisher : nil,
-          pairedStops: pastFeedStops))
+      let history = try await Self.scopedSnapshot(
+        journal: journal, pending: pending, publisher: publish ? publisher : nil,
+        pairedStops: pastFeedStops, removalWrite: removalWrite(scope))
+      guard isCurrent(scope) else { return false }
+      project(history)
       return true
     } catch {
       // Keep the last known summary (including the timer) behind disabled controls.
-      unavailable()
+      if isCurrent(scope) { unavailable() }
       return false
     }
-  }
-
-  func unavailable() {
-    phase = .unavailable
-    show(.unreadable)
   }
 }

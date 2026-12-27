@@ -1,6 +1,6 @@
 {
   "area": "BackupExport",
-  "minutes": 1.0,
+  "minutes": 3.4,
   "tests": [
     "QuickLogScreenshotTests/testBackupExport"
   ],

@@ -4,7 +4,7 @@
   "app": "Changelog",
   "notes": "Modes: light and dark. Sizes are points. Fonts are SF Pro Rounded via .fontDesign(.rounded). See pebble-spec.md for usage.",
   "dayLine": {
-    "window": { "widgetPastMinutes": 720, "widgetFutureMinutes": 120, "quickLogPastMinutes": 180, "quickLogFutureMinutes": 30,
+    "window": { "widgetPastMinutes": 720, "widgetFutureMinutes": 120,
                 "timeline": "calendarDay", "timelineNight": ["20:00", "08:00"] },
     "axis": { "pastWidth": 2, "futureWidth": 1.2, "futureDash": [2, 3], "tickHeight": 5, "tickWidth": 1.1, "tickOpacityPast": 0.4, "tickOpacityFuture": 0.2 },
     "stemWidth": 1.4, "chipRing": 1.5, "chipGlyphRatio": 0.62, "clusterThresholdRatio": 0.9, "clusterCountRatio": 0.56,
@@ -14,12 +14,42 @@
       "small": { "width": 132, "height": 40, "feedChip": 14, "diaperChip": 13, "lift": 3, "marks": "silhouette" },
       "medium": { "width": 318, "height": 54, "feedChip": 18, "diaperChip": 16, "lift": 4, "labelHeight": 13 },
       "large": { "width": 294, "height": 104, "feedChip": 22, "diaperChip": 20, "lift": 6, "labelHeight": 13 },
-      "quickLog": { "width": 150, "height": 26, "feedChip": 11, "diaperChip": 10, "lift": 2, "marks": "silhouette" },
       "timeline": { "height": 78, "feedChip": 20, "diaperChip": 18, "lift": 6, "hitSlop": 22 },
       "timelineAX": { "rowHeight": 92, "feedChip": 28, "diaperChip": 26, "rowLabelWidth": 44, "labelMax": 20 }
     }
   },
   "widget": {
+    "clay": {
+      "notes": "#686. Home Screen in full color with the background shown; everything else keeps color.light and color.dark. light: design table, and for chipGlyph, estimate, primary, glyph and stopLabel the boards' color map for Care times. dark: sampled from the approved boards after iOS's shading, middle of the face; chip and stopLabel are 1-2 % darker to reach 7:1.",
+      "light": {
+        "face": "#FFF3E1",
+        "key": "#F2DAB0",
+        "edge": "#996027",
+        "chip": "#EDC992",
+        "chipGlyph": "#5D2D18",
+        "dayLine": "#926239",
+        "estimate": "#6E6446",
+        "primary": "#2E2418",
+        "secondary": "#58432E",
+        "glyph": "#714418",
+        "accent": "#78320C",
+        "stopLabel": "#FFF3E1"
+      },
+      "dark": {
+        "face": "#32251F",
+        "key": "#5F402E",
+        "edge": "#DEA573",
+        "chip": "#724C1F",
+        "chipGlyph": "#FFC676",
+        "dayLine": "#CEA076",
+        "estimate": "#B49A70",
+        "primary": "#FFF5E8",
+        "secondary": "#E5D7C6",
+        "glyph": "#FFC676",
+        "accent": "#FFC676",
+        "stopLabel": "#5F301E"
+      }
+    },
     "sizes": {
       "notes": "Points. frame: the widget. content: inside the system margins. Measured from installed widgets on iOS 27.3 simulators, one per screen size.",
       "phones": [
@@ -59,13 +89,25 @@
         { "screen": "466x678", "phones": "iPhone Duo, outer screen; the open one scales it up", "source": "measured",
           "small": { "frame": [158, 158], "content": [123.32, 123.32] }, "medium": { "frame": [334, 158], "content": [299.32, 123.32] },
           "large": { "frame": [334, 354], "content": [299.32, 319.32] }, "rectangular": { "frame": [157, 73.5], "content": [143, 59.5] } }
-      ]
+      ],
+      "nextFeedComparison": {
+        "source": "#663 approved mockup sweep; comparison sizes, not system frame measurements",
+        "narrow": 140, "reference": 147, "wide": 172, "height": 72
+      },
+      "liveActivity": {
+        "source": "https://developer.apple.com/design/human-interface-guidelines/live-activities",
+        "notes": "Content proposals in points. Compact slots and minimal bounds are Apple figures. Card width at the phone extremes and expanded bottom region are derived, not measured. Expanded subtracts 14 pt on each side and 37 pt for the camera region. Test the card and expanded Island at their 160 pt maximum frame height.",
+        "card": [[353, 160], [418, 160]],
+        "expanded": [[343, 123], [380, 123]],
+        "compact": [[52.33, 36.67], [62.33, 36.67]],
+        "minimal": [[36.67, 36.67], [45, 36.67]]
+      }
     },
     "gap": { "tight": 3, "chipGap": 10, "flexMinSmallMedium": 8, "flexMinLarge": 12, "titleGap": 8, "buttonGap": 8 },
     "headChip": { "small": 18, "medium": 32, "large": 40 },
     "hero": { "small": 17, "medium": 24, "large": 26, "unitScale": 0.5 },
     "counter": { "chip": 26, "gap": 7, "columnGap": 4, "number": 19, "stripPadding": 8 },
-    "quickLog": { "smallTile": 62, "smallRadius": 18, "smallGlyph": 24, "mediumHeight": 40, "mediumRadius": 20, "mediumGlyph": 20, "statusHeight": 26 },
+    "quickLog": { "smallTile": 62, "smallRadius": 18, "smallGlyph": 24, "mediumRadius": 20, "mediumGlyph": 20 },
     "lockLine": {
       "height": 36, "inset": 5,
       "pastWidth": 1.6, "futureWidth": 1.1, "futureDash": [2, 3], "tickHeight": 5,

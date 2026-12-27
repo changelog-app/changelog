@@ -70,7 +70,13 @@ struct QuickLogIntent: AppIntent {
         kind =
           action == .stopNursing ? .nursingStop(startID: start.id) : .pumpStop(startID: start.id)
       }
-      switch try await env.commitVerified(kind, access: access) {
+      let confirmation: QuickLogConfirmation.Action? =
+        switch action {
+        case .wet: .wet
+        case .dirty: .dirty
+        default: nil
+        }
+      switch try await env.commitVerified(kind, access: access, confirming: confirmation) {
       case .saved: return
       case .needsFirstUnlock: throw CareIntentError(message: ShortcutEnvironment.unlockReply)
       default: throw failure

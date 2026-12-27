@@ -13,7 +13,7 @@ h1 { margin: 0; padding: 26px 0 4px; text-align: center; font-size: 26px; }
 h2 { margin: 20px 24px 12px; font: 600 15px/20px var(--font-text); }
 section {
   display: grid;
-  grid-template-columns: 147px 147px;
+  grid-template-columns: repeat(2, var(--next-feed-reference));
   justify-content: space-between;
   margin: 0 34px;
   row-gap: 24px;
@@ -27,14 +27,14 @@ section {
   background-size: contain;
 }
 .stress {
-  grid-template-columns: 140px 172px;
+  grid-template-columns: var(--next-feed-narrow) var(--next-feed-wide);
   --digits: 24px;
   --suffix: 15px;
   --weight: 800;
 }
 .stress article:nth-child(odd) { --digits: 21px; }
 article {
-  height: 72px;
+  height: var(--next-feed-height);
   display: grid;
   align-content: center;
   row-gap: 4px;

@@ -1,15 +1,12 @@
 {
   "area": "Estimates",
-  "minutes": 2.5,
+  "minutes": 3.1,
   "tests": [
     "QuickLogScreenshotTests/testEstimates"
   ],
   "paths": [
     "App/Estimate*.swift",
-    "App/QAEstimateFixture.swift",
-    "App/QuickLogView.swift",
-    "App/SettingsRows.swift",
-    "App/SettingsView*.swift"
+    "App/QAEstimateFixture.swift"
   ],
   "light": [
     "estimate-light-settings",

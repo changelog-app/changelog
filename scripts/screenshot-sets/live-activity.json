@@ -1,6 +1,6 @@
 {
   "area": "LiveActivity",
-  "minutes": 1.0,
+  "minutes": 0.6,
   "tests": [
     "QuickLogScreenshotTests/testLiveActivity"
   ],

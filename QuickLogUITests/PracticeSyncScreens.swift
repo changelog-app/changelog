@@ -38,7 +38,6 @@ extension QuickLogScreenshotTests {
       "-bottleVolumeUnit", "milliliters",
       "-AppleLanguages", "(en)", "-AppleLocale", "en_US",
     ]
-    show(.light)
     app.launch()
     XCTAssertTrue(app.navigationBars["Today"].waitForExistence(timeout: 10))
 

@@ -10,6 +10,8 @@ struct CareWidgetLockScreen: View {
   @ScaledMetric(relativeTo: .caption) private var statusSize = 12.0
   private let slot = CareTimesSlot(.accessoryRectangular)
   @Environment(\.dynamicTypeSize) private var dynamicTypeSize
+  @Environment(\.locale) private var locale
+  @Environment(\.legibilityWeight) private var legibilityWeight
 
   private var running: Date? { content.snapshot?.runningFeedStart }
   private var feed: Date? { running ?? content.snapshot?.lastFeedStart }
@@ -22,15 +24,20 @@ struct CareWidgetLockScreen: View {
     Group {
       if content.isDemoSession {
         Text(content.modeLabel).font(.caption.weight(.bold))
+          .widgetLayoutMark(.text, "mode")
       } else if content.unavailable {
         VStack(alignment: .leading, spacing: 4) {
-          if content.practice { Text("Practice").font(.caption2) }
+          if content.practice {
+            Text("Practice").font(.caption2).widgetLayoutMark(.text, "mode")
+          }
           Text("Unavailable").font(.caption.weight(.bold))
+            .widgetLayoutMark(.text, "unavailable")
         }
       } else {
-        VStack(spacing: 2) {
-          dayLine
-          Spacer(minLength: 0)
+        // A status on two lines needs the height, so the day line goes down to its smallest.
+        VStack(spacing: wraps ? 0 : 2) {
+          dayLine.frame(maxHeight: wraps ? 22 : nil)
+          Spacer(minLength: 0).layoutPriority(wraps ? -1 : 0)
           heads
         }
       }
@@ -43,11 +50,27 @@ struct CareWidgetLockScreen: View {
   }
 
   private var heads: some View {
-    CareTimesRow(slot: slot, minHeight: 22) { half in
+    // A status on two lines: centre both halves on the glyphs, as Small does.
+    CareTimesRow(
+      slot: slot, alignment: wraps ? .center : .firstTextBaseline, minHeight: 22
+    ) { half in
       if half == .feed { feedGlyph } else { CareGlyph(name: "glyph-diaper", size: 16) }
     } value: { half in
       half == .feed ? value(feed, active: running != nil) : value(diaper, active: false)
     }
+  }
+
+  private var wraps: Bool {
+    isWrapped(feed, active: running != nil) || isWrapped(diaper, active: false)
+  }
+
+  private func isWrapped(_ date: Date?, active: Bool) -> Bool {
+    let bold = legibilityWeight == .bold
+    guard let date else {
+      return CareTimeFit.wraps("Not logged", room: slot.room(width), boldText: bold)
+    }
+    return !active && date <= now && now.timeIntervalSince(date) < 60
+      && CareTimeFit.wraps("just now", room: slot.room(width) - 2, boldText: bold)
   }
 
   private func value(_ date: Date?, active: Bool) -> CareTimeValue {
@@ -65,14 +88,19 @@ struct CareWidgetLockScreen: View {
     HStack(spacing: 6) {
       if content.practice {
         Text("Practice").font(.caption2.weight(.semibold))
+          .widgetLayoutMark(.text, "mode")
           .lineLimit(1)
+          .fixedSize()
           .padding(.horizontal, 6).padding(.vertical, 1)
+          .widgetLayoutMark(.container)
           .background { Capsule().fill(.primary).opacity(0.16) }
       }
       CareLockDayLine(
         now: now, marks: marks, running: content.practice ? nil : running,
         estimate: content.practice ? nil : content.snapshot?.nextFeedAround,
-        axisOnly: content.practice, ticks: dynamicTypeSize < .xLarge)
+        axisOnly: content.practice, ticks: dynamicTypeSize < .xLarge
+      )
+      .widgetLayoutMark(.region, "day line")
     }
   }
 
@@ -90,7 +118,7 @@ struct CareWidgetLockScreen: View {
 
   private func elapsed(_ date: Date?, active: Bool = false) -> String {
     guard let date else { return "not logged" }
-    if date > now { return date.formatted(.dateTime.hour().minute()) }
+    if date > now { return date.formatted(.dateTime.locale(locale).hour().minute()) }
     let minutes = Int(now.timeIntervalSince(date) / 60)
     if minutes == 0 && !active { return "just now" }
     let hours = minutes / 60

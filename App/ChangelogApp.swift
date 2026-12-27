@@ -1,11 +1,13 @@
 import Core
 import SwiftUI
+import UIKit
 
 @main
 struct ChangelogApp: App {
   @UIApplicationDelegateAdaptor(PracticePushDelegate.self) private var pushDelegate
 
   init() {
+    SnapshotPublisher.live.queue.async { CareWidgetFile.confirmation() }
     try? AccountJournalFiles.removeLegacyNursingFlag(in: AccountJournalFiles.appGroupDefaults)
     ShortcutEnvironment.resolveSharing = {
       let runtime = PracticePushRuntime.shared
@@ -53,6 +55,7 @@ private struct LocalJournalRoot: View {
     PebbleRoot(runtime: .shared)
       .task(id: scenePhase) {
         guard scenePhase == .active else { return }
+        SnapshotPublisher.live.clearConfirmation()
         await PracticePushRuntime.shared.selectForegroundWidget()
       }
   }
@@ -96,6 +99,7 @@ struct PebbleRoot: View {
         }
       }
       .environment(qaPresentation)
+      .task { QAHooks.followAppearance() }
       .task {
         for await inactive in QAHooks.estimatePrivacyRequests() {
           qaPresentation.estimateInactive = inactive
@@ -198,6 +202,9 @@ struct PebbleRoot: View {
         }
       }
     }
+    .task(id: scenePhase) {
+      if scenePhase == .active { await runtime.restoreTimerObservers() }
+    }
     .task(id: scenePhase == .active ? runtime.member : nil) {
       guard let caregiverFlow, let member = runtime.member else {
         await live.stop()
@@ -207,9 +214,7 @@ struct PebbleRoot: View {
         live.leaveScreen()
         return
       }
-      if !member.practice {
-        await store.restoreRealTimers(author: member.join)
-      }
+      if !member.practice { await store.restoreRealTimers(author: member.join) }
       await live.start(flow: caregiverFlow, member: member)
     }
     .onChange(of: caregiverFlow?.liveMembership) { old, new in
@@ -231,6 +236,16 @@ struct PebbleRoot: View {
     }
     .onReceive(openToday) { _ in
       page = .today
+    }
+    .onChange(of: page, initial: true) { old, new in
+      if old != new { store.updateUndoPresentation(visible: false, assistiveTechnology: false) }
+      updateUndoAccessibility()
+    }
+    .onReceive(NotificationCenter.default.publisher(for: Self.voiceOverStatusChanged)) { _ in
+      updateUndoAccessibility()
+    }
+    .onReceive(NotificationCenter.default.publisher(for: Self.switchControlStatusChanged)) { _ in
+      updateUndoAccessibility()
     }
     .onOpenURL { url in
       if url == CareWidgetFile.todayURL {
@@ -255,6 +270,17 @@ struct PebbleRoot: View {
 }
 
 extension PebbleRoot {
+  private static let voiceOverStatusChanged = UIAccessibility.voiceOverStatusDidChangeNotification
+  private static let switchControlStatusChanged =
+    UIAccessibility.switchControlStatusDidChangeNotification
+
+  private func updateUndoAccessibility() {
+    store.updateUndoPresentation(
+      visible: page != .today,
+      assistiveTechnology: UIAccessibility.isVoiceOverRunning
+        || UIAccessibility.isSwitchControlRunning)
+  }
+
   private func announceSyncFailure(_ status: SyncStatus?) {
     guard scenePhase == .active, status == .failed else { return }
     AccessibilityNotification.Announcement("Couldn't sync. Tap to retry.").post()
@@ -281,7 +307,9 @@ extension PebbleRoot {
     #endif
     do {
       let delay: Duration =
-        if case .nursingStop = event.kind { .seconds(8) } else { .seconds(minutes == nil ? 4 : 8) }
+        if case .nursingStop = event.kind { Pebble.undoAutoDismiss } else {
+          minutes == nil ? .seconds(4) : Pebble.undoAutoDismiss
+        }
       try await Task.sleep(for: delay)
       store.dismissSaved(event.id)
     } catch {}

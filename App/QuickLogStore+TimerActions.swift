@@ -66,9 +66,15 @@ extension QuickLogStore {
 
     // Retry replays and validates on the journal actor. Refreshing first could
     // confirm a failed read-back and then switch a second time.
-    if let pending = failures.first(where: { action.matches($0, sessionID: id) }) {
-      guard await retry(pending.id) else { return .ignored }
-    } else {
+    var pending = failures.first { action.matches($0, sessionID: id) }
+    if let event = pending {
+      guard await retry(event.id) else { return .ignored }
+      // That switch was saved after all, then the app switched again. This tap asks for a new one.
+      if action == .switchSide, timeline.nursingSwitches(for: id).last?.id != event.id {
+        pending = nil
+      }
+    }
+    if pending == nil {
       await refresh()
       guard phase == .ready, enabled(), !Task.isCancelled,
         let timer = timeline.session(id), timer.end == nil

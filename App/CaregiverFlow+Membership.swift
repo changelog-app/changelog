@@ -79,6 +79,7 @@ extension CaregiverFlow {
         self.isOwner = status == .owner
         try self.saveChoice(choice, record: &record, scope: scope)
         let lines = try await self.joinLines(scope, record, journal)
+        self.invalidateUndo()
         conflicts = try await journal.finishJoin(
           logID: record.logID, joinID: record.joinID, choice: choice, summary: record.summary,
           lines: lines, scope: self.binding(scope, record).scope)
@@ -170,8 +171,8 @@ extension CaregiverFlow {
   func endSharing(_ scope: Scope, _ old: CaregiverMembershipRecord) async throws {
     roster = nil
     invite = nil
-    endedMembership = binding(scope, old)
     eligibleMembership = nil
+    endedMembership = binding(scope, old)
     // A cold push must not restore this enrollment while teardown is suspended.
     let marked = Result { try scope.file.markEnded() }
     await stopSync()

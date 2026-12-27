@@ -18,7 +18,7 @@ Target: iPhone only, iOS 27 or later, SwiftUI, Liquid Glass system bars. All siz
 ## 1. Principles
 
 1. **Group controls in bands.** Put records directly on the page. Lead with the time and glyph.
-2. **Flat in every mode.** Use tonal fills and spacing. Keep outlines for contrast and selection.
+2. **Flat in every mode.** Use tonal fills and spacing. Keep outlines for contrast and selection. Exception: Quick log widget keys (§11).
 3. **What is happening now comes first.** A running feed is the first thing on Today and on Timeline. The next-feed estimate comes after it, never before.
 4. **One Stop per screen, low in reach.** On Today it is the middle log button. On every other tab it is in the bottom accessory, above the tab bar.
 5. **No color-only signals.** Write out attribution and estimates. Use labeled icons for sync exceptions.
@@ -69,6 +69,7 @@ Other colors:
 ## 4. Depth
 
 `surfaceRaised` and `surfaceRecessed` name flat fills. No shadows or edge highlights, including pressed states.
+Home Screen widgets have their own face color and a 1 pt key edge: [Clay](widget-background-addendum.md).
 Use `surfaceRecessed` for the timer band, section headings and action strips. Keep system glass native.
 
 ## 5. Background
@@ -245,7 +246,17 @@ The content scrolls under the log buttons. There are no other bottom controls on
 Show no day-level sync summary. Mark unsent entries in their rows only.
 Tap any entry, including the running feed, to edit it.
 Confirm removal before hiding an entry; explain that the journal and backups
-keep it. Offer Undo after the write succeeds.
+keep it. Offer Undo for 8 seconds after the write succeeds. A new removal
+replaces the offer and starts a new window. Clear Undo when the phone changes
+logs or accounts, or erases its data.
+
+While VoiceOver or Switch Control runs, keep Undo until the person logs
+an entry, leaves the tab, or removes another entry. Keep running and failed
+Undo visible with its status or reason; disable the button while it runs.
+Retry the same correction after a failed write. A failed removal that saves on
+retry counts as a new removal. Another save never hides a failed Undo's reason.
+Leave enough scroll space
+for the last row above Undo, including at the largest text size.
 
 Inside a `ScrollView`, 16 pt margins, 10 pt gaps:
 
@@ -310,8 +321,9 @@ whether a backup was shared (yes/no), and the [account state word](account-adden
 ([owner choice A](https://github.com/changelog-app/changelog/issues/383#issuecomment-7824527330)).
 No journal content, timestamps, counts, preferences, names, notes, device name or IDs. Keep the pasteboard
 local to the device and expire the copy after 10 minutes.
-Problem reports and exported diagnostics keep the full sync state. Hiding it
-on screen does not change the report fields.
+The sync state follows the entries, not the live connection
+([rules](../sync-design.md#8-realtime-and-transport)). Hiding a kept conflict on Today and Timeline
+does not change it.
 
 ### Huckleberry import
 
@@ -419,7 +431,9 @@ Care times uses the [12-hour day line](widgets-addendum.md#5-care-times-per-fami
 in all three sizes. Tap anywhere to open Today. StandBy shows times only.
 Use whole minutes, never seconds or an estimate countdown.
 Quick log has [small and medium layouts](widgets-addendum.md#6-quick-log-360).
-Bottle opens Today for amount entry. Other buttons log directly, including in locked StandBy.
+Bottle repeats the last bottle; without one it opens the Bottle sheet in the app. In locked StandBy every other button logs
+directly, and Bottle does when there is one to repeat.
+In full color with their background, both use [Clay](widget-background-addendum.md): one warm face, 1 pt edge on idle keys, no totals strip.
 
 ### Lock Screen widgets
 [Two rectangles only](lock-screen-addendum.md). Care times keeps both heads and the day line.
@@ -486,7 +500,9 @@ Voice: plain, short and calm. No exclamation marks. Never cute about the baby, a
 
 **Timeline**
 - "Timeline"
-- Saved edit: "Changes saved". Saved deletion: "Entry removed from Timeline", with "Undo removal".
+- Saved edit: "Changes saved". Saved deletion: "Entry removed from Timeline", with "Undo removal" for 8 seconds.
+- While Undo runs, show "Saving" and disable the button. On failure, keep the button and show why it failed. Retry the same correction.
+- Clear the previous Undo when a new deletion saves, the phone changes logs or accounts, or the phone erases its data.
 - Show the validation message beside the fields before saving: future time, end before start, or overlapping feeds.
 - "Sunday, 14 December. 3 feeds, 3 diapers, 1 in progress."
 - "Since 8 PM: 3 feeds, 3 diapers, 1 in progress."
@@ -549,6 +565,7 @@ All text uses text styles. At accessibility sizes (`dynamicTypeSize.isAccessibil
 - **Bottom accessory:** pin Switch and the active Stop controls above the tab bar. Stack them when they do not fit side by side. Wrap the full Switch label onto two lines when needed; never truncate it. Keep controls tappable without scrolling, including when nursing and pumping run together.
 - **AX tray:** Today, Timeline and Growth use `surfaceRecessed`, radius 34, inset by `screenMargin`. Leave gaps and corners clear. No bar backing.
 - **Tab bar:** native, with Large Content Viewer.
+- **Timeline Undo:** Keep the banner, Undo button and reason in the footer. The last row must scroll fully above them at AX5.
 - Check the glyph caps and pinned controls at AX5 on the smallest supported iPhone, with both timers running.
 
 ### VoiceOver
@@ -562,6 +579,8 @@ All text uses text styles. At accessibility sizes (`dynamicTypeSize.isAccessibil
 - Offline button label: "Offline, newer entries may be missing". Hint: "Opens Caregivers".
 - Add "Not synced yet" to the unsent Timeline row's spoken text. Do not make the row icon a separate focus stop.
 - Announce save results once with `AccessibilityNotification.Announcement`. Say nothing about healthy sync.
+- VoiceOver and Switch Control hold Undo if Timeline or Growth was visible when the offer appeared. A Today offer still expires after 8 seconds.
+- Release the hold when the person logs an entry, leaves the tab, or removes another entry. Running and failed Undo keep their status and reason.
 
 ### Other settings
 - **Reduce Transparency** (`accessibilityReduceTransparency`): the system handles glass bars.

@@ -20,6 +20,13 @@ struct SnapshotPublisher: Sendable {
     let summary: Core.Summary
     /// Nil keeps the widget from trusting another phone's content.
     let revision: UUID?
+    /// False if the journal has an entry only a newer build can read.
+    let readsAll: Bool
+
+    init(summary: Core.Summary, revision: UUID?, newerEntries: NewerEntries?) {
+      (self.summary, self.revision) = (summary, revision)
+      readsAll = newerEntries == NewerEntries.none
+    }
   }
 
   private final class PublicationGate: Sendable {
@@ -39,6 +46,21 @@ struct SnapshotPublisher: Sendable {
   }
   private(set) var enabled = true
   var queue = DispatchQueue(label: "Changelog.widget-publication", qos: .utility)
+  var confirmationContainer: URL?
+  var eraseBlocked: @Sendable () -> Bool = { false }
+  private(set) var tap: QuickLogConfirmation.Action?
+
+  func confirming(_ action: QuickLogConfirmation.Action) -> Self {
+    var publisher = self
+    publisher.tap = action
+    return publisher
+  }
+
+  func clearConfirmation() {
+    enqueue {
+      if CareWidgetFile.confirmation(.clear, in: confirmationContainer) != nil { reload() }
+    }
+  }
 
   static func preferences(in defaults: UserDefaults) -> Preferences {
     let unit = defaults.string(forKey: "bottleVolumeUnit").flatMap(VolumeUnit.init(rawValue:))
@@ -63,15 +85,9 @@ struct SnapshotPublisher: Sendable {
   }
 
   static let live = Self(
-    write: {
-      guard !PhoneErase.blocked else { return }
-      try CareWidgetFile.write($0)
-    },
-    writePhone: {
-      guard !PhoneErase.blocked else { return }
-      try CareWidgetFile.write($0)
-    },
-    reload: requestReload)
+    write: { try CareWidgetFile.write($0) }, writePhone: { try CareWidgetFile.write($0) },
+    reload: requestReload, confirmationContainer: CareWidgetFile.container,
+    eraseBlocked: { PhoneErase.blocked })
 
   static func reloadNow() {
     reloadWidgets { WidgetCenter.shared.reloadTimelines(ofKind: $0) }
@@ -113,22 +129,44 @@ struct SnapshotPublisher: Sendable {
     }
   }
 
-  func publish(_ events: [CareEvent]) {
+  /// The store can be ahead of it: a save that ends right after a merge loads the merged entries.
+  /// False too while a publication waits in the queue.
+  func shows(_ history: JournalRead) -> Bool {
+    guard enabled else { return true }
+    return gate.last.withLock {
+      $0?.revision == history.events.revision
+        && $0?.readsAll == (history.newerEntries == .none)
+    }
+  }
+
+  /// Left out, `newerEntries` is unknown and totals hide.
+  func publish(_ events: [CareEvent], newerEntries: NewerEntries? = nil) {
     enqueue {
-      let summary = Core.Summary(events: events)
-      writeSnapshot(.init(summary: summary, revision: events.revision), generatedAt: .now)
+      writeSnapshot(
+        .init(
+          summary: Core.Summary(events: events), revision: events.revision,
+          newerEntries: newerEntries),
+        generatedAt: .now)
     }
   }
 
   func publish(_ snapshot: RestoredSnapshot) {
     enqueue {
-      let revision = snapshot.history.events.revision
-      writeSnapshot(.init(summary: snapshot.summary, revision: revision), generatedAt: .now)
+      let history = snapshot.history
+      writeSnapshot(
+        .init(
+          summary: snapshot.summary, revision: history.events.revision,
+          newerEntries: history.newerEntries),
+        generatedAt: .now)
     }
   }
 
-  func republishPreferences(_ summary: Core.Summary?, generatedAt: Date) {
-    let projection = summary.map { Projection(summary: $0, revision: nil) }
+  func republishPreferences(
+    _ summary: Core.Summary?, newerEntries: NewerEntries?, generatedAt: Date
+  ) {
+    let projection = summary.map {
+      Projection(summary: $0, revision: nil, newerEntries: newerEntries)
+    }
     enqueue { writeSnapshot(projection, generatedAt: generatedAt, preferencesOnly: true) }
   }
 
@@ -136,7 +174,7 @@ struct SnapshotPublisher: Sendable {
     _ events: [CareEvent], localWrite: CareEvent? = nil, merged: Bool = false,
     realAuthor: UUID? = nil
   ) {
-    guard enabled, !PhoneErase.blocked else { return }
+    guard enabled else { return }
     #if DEBUG && targetEnvironment(simulator)
       // In-app screenshot tours exercise journal timers without SpringBoard consent UI.
       if ProcessInfo.processInfo.arguments.contains("-qaInAppTimersOnly") { return }
@@ -160,6 +198,16 @@ struct SnapshotPublisher: Sendable {
     }
   }
 
+  /// False once an erase is under way. It can start between two writes, so each one asks again.
+  private func writeFiles(_ phone: PhoneWidgetState, _ snapshot: WidgetSnapshot) throws -> Bool {
+    guard !eraseBlocked() else { return false }
+    // First: a snapshot with an entry nobody else has must never look shared.
+    try writePhone(phone)
+    guard !eraseBlocked() else { return false }
+    try write(snapshot)
+    return !eraseBlocked()
+  }
+
   private func writeSnapshot(
     _ projection: Projection?, generatedAt: Date, preferencesOnly: Bool = false
   ) {
@@ -176,17 +224,18 @@ struct SnapshotPublisher: Sendable {
     let settings = preferences()
     let snapshot = WidgetSnapshot(
       summary: projection.summary, generatedAt: generatedAt, preference: settings.estimate,
-      calendar: .current, volumeUnit: settings.volumeUnit)
+      calendar: .current, volumeUnit: settings.volumeUnit, readsAll: projection.readsAll)
     do {
-      // First: a snapshot with an entry nobody else has must never look shared.
-      try writePhone(
-        PhoneWidgetState(
-          summary: projection.summary, revision: projection.revision,
-          estimate: settings.estimate, volumeUnit: settings.volumeUnit))
-      try write(snapshot)
+      let phone = PhoneWidgetState(
+        summary: projection.summary, revision: projection.revision,
+        estimate: settings.estimate, volumeUnit: settings.volumeUnit)
+      let confirmed = try writeFiles(phone, snapshot) ? tap : nil
+      CareWidgetFile.confirmation(
+        confirmed.map(CareWidgetFile.ConfirmationUpdate.tap) ?? .clear, in: confirmationContainer)
       reload()
     } catch {
       // The widget is derived data. A failed write must not change the journal result.
+      if CareWidgetFile.confirmation(.clear, in: confirmationContainer) != nil { reload() }
     }
   }
 }

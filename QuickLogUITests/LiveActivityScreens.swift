@@ -10,12 +10,13 @@ extension QuickLogScreenshotTests {
           "-qaJournal", UUID().uuidString, "-qaLiveActivity", board, "-AppleLanguages", "(en)",
           "-AppleLocale", "en_US", "-qaWidgetAppearance", "light",
         ])
+      let flag = try XCTUnwrap(app.launchArguments.firstIndex(of: "-qaWidgetAppearance"))
       try shoot(
         app, named: "live-activity-\(board)-light",
         enter: { mode in
-          if app.launchArguments.last != "\(mode)" {
+          if app.launchArguments[flag + 1] != "\(mode)" {
             app.terminate()
-            app.launchArguments[app.launchArguments.endIndex - 1] = "\(mode)"
+            app.launchArguments[flag + 1] = "\(mode)"
             app.launch()
           }
           checkLiveActivity(board, in: app)

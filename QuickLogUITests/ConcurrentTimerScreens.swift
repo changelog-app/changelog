@@ -7,6 +7,7 @@ extension QuickLogScreenshotTests {
     let app = try launchOnFreshSimulator(
       arguments: [
         "-qaJournal", UUID().uuidString, "-qaNow", "2026-12-15T12:00", "-qaRadialClock", "YES",
+        "-syntheticJournal", "-syntheticKeepSavedBanner",
       ])
     choose(app.buttons["Start pumping"], from: app.buttons["logPump"])
     tapWhenEnabled(app.buttons["stopPumping"])
@@ -14,7 +15,9 @@ extension QuickLogScreenshotTests {
       .matching(NSPredicate(format: "label BEGINSWITH %@", "Pump saved, under 1 minute"))
       .firstMatch
     XCTAssertTrue(note.waitForExistence(timeout: Self.busyTimeout))
-    try shoot(app, scroll: app.scrollViews.firstMatch, named: "short-pump-stop-light")
+    try shoot(
+      app, scroll: app.scrollViews.firstMatch, named: "short-pump-stop-light",
+      check: { _, mode in XCTAssertTrue(note.exists, "\(mode) lost the note") })
   }
 
   @MainActor

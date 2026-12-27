@@ -1,25 +1,68 @@
+import UIKit
 import XCTest
 
 final class WidgetScreenshotTests: EvidenceTestCase {
   @MainActor
-  func testWidgetBoards() {
+  func testWidgetBoards() throws {
     continueAfterFailure = false
     let app = XCUIApplication()
     captureFixedFaces(in: app)
     capturePrivacyFaces(in: app)
-    captureQuickLogFaces(in: app)
+    try captureQuickLogFaces(in: app)
+    addClayBoards()
   }
+
+  /// Faces from this run by state and mode, Care times small to large, then Quick log.
+  @MainActor var clayFaces: [String: [UIImage]] = [:]
 
   /// The installed widget: iOS's own editor sets the button order, so no board can show it. Runs last and once: a
   /// retry finds the widget already placed.
   @MainActor
   func testQuickLogEditor() throws {
     let app = try launchOnFreshSimulator()
-    seedJournal(app)
-    tapWhenEnabled(app.buttons["stopNursing"])
-    assertSaved("Feed saved", in: app)
+    let springboard = XCUIApplication(bundleIdentifier: "com.apple.springboard")
+    tapWhenEnabled(app.tabBars.buttons["Timeline"])
+    let empty = app.staticTexts["No entries yet."]
+    XCTAssertTrue(empty.waitForExistence(timeout: Self.busyTimeout))
+    tapWhenEnabled(app.tabBars.buttons["Today"])
     XCUIDevice.shared.press(.home)
-    try captureInstalledQuickLog(on: XCUIApplication(bundleIdentifier: "com.apple.springboard"))
+
+    let rows = app.buttons.matching(identifier: "timelineRow")
+    var newest = ""
+    try captureInstalledQuickLog(on: springboard) { small in
+      let page = try homeWidgetPage(on: springboard)
+      let bottle = small.buttons["Log bottle"]
+      tapWhenEnabled(bottle)
+      XCTAssertTrue(app.wait(for: .runningForeground, timeout: Self.busyTimeout))
+      let save = app.buttons["saveBottle"]
+      XCTAssertTrue(save.waitForExistence(timeout: Self.busyTimeout))
+      tapWhenEnabled(app.buttons["Cancel"])
+      XCTAssertTrue(save.waitForNonExistence(timeout: Self.busyTimeout))
+      tapWhenEnabled(app.tabBars.buttons["Timeline"])
+      XCTAssertTrue(empty.waitForExistence(timeout: Self.busyTimeout))
+      tapWhenEnabled(app.tabBars.buttons["Today"])
+      XCUIDevice.shared.press(.home)
+      try showHomeWidgetPage(page, on: springboard)
+      XCTAssertTrue(bottle.waitForExistence(timeout: Self.busyTimeout))
+      XCTAssertFalse((bottle.value as? String ?? "").contains("Logged"))
+
+      app.activate()
+      seedJournal(app)
+      tapWhenEnabled(app.buttons["stopNursing"])
+      assertSaved("Feed saved", in: app)
+      tapWhenEnabled(app.tabBars.buttons["Timeline"])
+      XCTAssertTrue(rows.firstMatch.waitForExistence(timeout: Self.busyTimeout))
+      newest = rows.firstMatch.label
+      XCTAssertFalse(newest.hasPrefix("Bottle"), newest)
+      XCUIDevice.shared.press(.home)
+      try showHomeWidgetPage(page, on: springboard)
+    }
+    // The widget's one tap saved one bottle: not lost, not doubled.
+    app.activate()
+    let saved = XCTNSPredicateExpectation(
+      predicate: NSPredicate(format: "label BEGINSWITH %@", "Bottle, 120"), object: rows.firstMatch)
+    XCTAssertEqual(XCTWaiter.wait(for: [saved], timeout: Self.busyTimeout), .completed)
+    XCTAssertEqual(rows.element(boundBy: 1).label, newest)
   }
 
   /// In-app Lock Screen faces. Reports every mismatch at once (#509 met one per red round).
@@ -31,6 +74,7 @@ final class WidgetScreenshotTests: EvidenceTestCase {
     var mismatches: [String] = []
     for (composition, mode) in [
       ("gallery", "light"), ("gallery", "dark"),
+      ("probe", "light"), ("probe", "dark"),
       ("rows", "light"), ("rows", "dark"),
       ("placed", "light"), ("placed", "dark"), ("placed", "ax5"),
     ] {
@@ -53,6 +97,7 @@ final class WidgetScreenshotTests: EvidenceTestCase {
           mismatches.append("\(composition)-\(mode)-\(state): \(spoken)")
         }
       }
+      if composition == "probe" { continue }
       let attachment = XCTAttachment(screenshot: frame.screenshot())
       attachment.name = "widget-face-lock-\(composition)-\(mode)"
       attachment.lifetime = .keepAlways
@@ -61,27 +106,9 @@ final class WidgetScreenshotTests: EvidenceTestCase {
     XCTAssertEqual(mismatches, [], "Each Lock Screen face must speak only its summary.")
     assertLargeTotalsAtCap(in: app)
     captureSmallHeroesAtCap(in: app)
+    captureLargeAfterMidnight(in: app)
   }
 
-  @MainActor
-  private func lockLabels(_ composition: String) -> [(String, String)] {
-    let idle = LockEstimateFixture.ahead.spokenLabel
-    if composition == "placed" { return [("placed-estimate", idle)] }
-    if composition == "rows" { return LockEstimateFixture.rowsLabels }
-    let prefix = "Next feed estimate. "
-    return [
-      ("gallery-estimate", idle),
-      ("gallery-detail", idle),
-      ("ahead", prefix + "Last feed 1 hour 48 minutes ago. Estimated feed at 12:58 PM."),
-      ("past", prefix + "Last feed 3 hours 15 minutes ago. Estimated feed at 5:10 PM."),
-      ("running", LockEstimateFixture.running.spokenLabel),
-      ("none", LockEstimateFixture.none.spokenLabel),
-      ("first-use", LockEstimateFixture.firstUse.spokenLabel),
-      ("old", LockEstimateFixture.old.spokenLabel),
-      ("practice", LockEstimateFixture.practice.spokenLabel),
-      ("unavailable", LockEstimateFixture.unavailable.spokenLabel),
-    ]
-  }
 }
 
 extension WidgetScreenshotTests {
@@ -175,10 +202,12 @@ extension WidgetScreenshotTests {
           if state == "dense" {
             XCTAssertTrue((line.value as? String)?.contains("8 feeds and 6 diapers") == true)
           }
-          let attachment = XCTAttachment(screenshot: face.screenshot())
+          let shot = face.screenshot()
+          let attachment = XCTAttachment(screenshot: shot)
           attachment.name = "widget-face-\(size.rawValue)-\(state)-\(mode)"
           attachment.lifetime = .keepAlways
           add(attachment)
+          clayFaces["\(state)-\(mode)", default: []].append(shot.image)
         }
       }
     }

@@ -87,8 +87,8 @@ costs no runner minutes and says nothing about the code; 3× left #341 silent,
 got a runner and died is not this case. None on a conflicting PR or a hand-parked one: green can't
 merge or unpark it (coordinator 2026-12-24, #651, #598). Optional `ci-ios-timer` alone unacquired: no re-run, not red
 (coordinator 2026-12-22, xcode-27 shortage). A real timer red (ran, failed) is a red round like a shard's: repair,
-diagnosis, admission hold (coordinator 2026-12-23, #598). Same for the newest `main` push CI run
-and starved merge groups (re-queue); never a stall (coordinator relay
+diagnosis, admission hold (coordinator 2026-12-23, #598). Same for the newest `main` push CI run;
+a merge group (Linux only since 2026-12-26) re-queues once per head; never a stall (coordinator relay
 2026-12-15, #249, #253). Held red (coordinator retro 2026-12-19; #428 spent 3
 Copilot rounds on CI plumbing): every failed shard stopped in a setup or
 upload step, or its failure annotations name a lost runner or simulator host,
@@ -101,7 +101,8 @@ red → one line per head on the open `factory:ci-infra` issue (opened once).
 First red iOS round stops at its first failure, later ones list every failure (coordinator 2026-12-25). A PR
 stalled on a cut list restarts once: branch updated, limits from zero (#679), except merge requests: no cut list ever spent one.
 Head's CI run still open → repair asks only for a red ci-core, never parks (`stop` judges first; #684, #679). Flake still red → normal red round. Second red round → one `factory-diagnose` run
-per PR (read-only gh-aw agent, safe-output comment, threat detection);
+per PR (read-only gh-aw agent, safe-output comment, threat detection; owner choice in chat 2026-12-26, coordinator relay:
+same agent, but whole logs, UI trees, diff and files at the head instead of excerpts, after a shadow test on ten stuck items);
 repair links its verified diagnosis in one owner `@copilot` round. Failed
 diagnosis or none within 30 min → asked again, also for a PR it already
 stalled or repair parked. Fix worked but another test fails on the new head
@@ -148,7 +149,7 @@ serializes runs. Verified plan, incomplete publish → controller finishes it
 Recovery limits, not a promise a retry runs. Controller automates only
 missing-plan retries, runner-starved CI re-runs (no limit) and one held
 (infra or flake) re-run per head; a merge group that failed only outside
-its tests re-queues once per head; a head failing only `main`'s tracked
+its tests or never got a runner re-queues once per head; a head failing only `main`'s tracked
 failure waits, then gets one branch update when that fix merges
 (owner-approved plan 2026-12-23, coordinator relay); other reruns,
 stuck-session restarts and date-based

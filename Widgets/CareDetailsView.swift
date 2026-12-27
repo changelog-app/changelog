@@ -45,6 +45,8 @@ private struct CareHomeFace: View {
 
   @Environment(\.widgetRenderingMode) private var mode
   @Environment(\.redactionReasons) private var redaction
+  @Environment(\.colorSchemeContrast) private var contrast
+  @Environment(\.locale) private var locale
   @ScaledMetric(relativeTo: .title2) private var heroScale: CGFloat = 1
   @ScaledMetric(relativeTo: .title2) private var smallSize = Grid.hero.small
 
@@ -65,7 +67,10 @@ private struct CareHomeFace: View {
     if content.isDemoSession {
       practice
     } else if isEmpty {
-      empty
+      ViewThatFits(in: .vertical) {
+        empty(inlinePractice: false)
+        if inlinesPractice { empty(inlinePractice: true) }
+      }
     } else if small {
       smallFace
     } else {
@@ -73,18 +78,24 @@ private struct CareHomeFace: View {
         details(showDetails: true, showFoot: true, showCounters: large)
         if large { details(showDetails: true, showFoot: true, showCounters: false) }
         details(showDetails: false, showFoot: true, showCounters: false)
-        details(showDetails: false, showFoot: false, showCounters: false)
+        details(
+          showDetails: false, showFoot: false, showCounters: false, inlinePractice: inlinesPractice)
       }
     }
   }
 
   private var practice: some View {
     Text(content.modeLabel).font(.caption.weight(.semibold))
+      .widgetLayoutMark(.text, "mode")
       .padding(.horizontal, 6).frame(height: 18)
+      .widgetLayoutMark(.container)
       .background(mode == .accented ? Color.primary.opacity(0.16) : palette.chipFill, in: Capsule())
   }
 
-  private var empty: some View {
+  /// A short Medium face has no room for the capsule's own line.
+  private var inlinesPractice: Bool { family == .systemMedium && content.practice }
+
+  private func empty(inlinePractice: Bool) -> some View {
     VStack(alignment: .leading, spacing: 0) {
       if small && content.practice {
         practice
@@ -92,11 +103,13 @@ private struct CareHomeFace: View {
       }
       Text(content.unavailable ? "Unavailable" : "No entries yet.")
         .font(.headline).privacySensitive()
+        .lineLimit(1).minimumScaleFactor(0.65)
+        .widgetLayoutMark(.text, content.unavailable ? "unavailable" : "empty")
       if !content.unavailable {
         Spacer(minLength: gap)
-        chart
+        chartRow(inlinePractice)
       }
-      if !small && content.practice {
+      if !small && content.practice && !inlinePractice {
         Spacer(minLength: gap)
         practice
       }
@@ -115,25 +128,34 @@ private struct CareHomeFace: View {
     }
   }
 
-  private func details(showDetails: Bool, showFoot: Bool, showCounters: Bool) -> some View {
+  private func details(
+    showDetails: Bool, showFoot: Bool, showCounters: Bool, inlinePractice: Bool = false
+  ) -> some View {
     VStack(alignment: .leading, spacing: 0) {
       heads(showDetails: showDetails)
       Spacer(minLength: gap)
-      chart
-      if showCounters, !timesOnly, let totals = snapshot?.today(on: now) {
+      chartRow(inlinePractice)
+      if showCounters, !timesOnly, let totals = snapshot?.totals(now: now) {
         Spacer(minLength: gap)
         CareTotalsStrip(
           totals: totals, unit: unit, palette: palette, margins: margins,
           speech: totalsSpeech(totals), hidden: hidden
         ).privacySensitive()
       }
-      if content.practice || (showFoot && (live || estimate != nil)) {
+      if (content.practice && !inlinePractice) || (showFoot && (live || estimate != nil)) {
         Spacer(minLength: gap)
         foot.privacySensitive()
       } else if let estimate {
         Color.clear.frame(height: 1).accessibilityElement()
           .accessibilityLabel(estimateSpeech(estimate)).privacySensitive()
       }
+    }
+  }
+
+  private func chartRow(_ inlinePractice: Bool) -> some View {
+    HStack(spacing: gap) {
+      if inlinePractice { practice.fixedSize() }
+      chart
     }
   }
 
@@ -160,8 +182,9 @@ private struct CareHomeFace: View {
       }
       if showDetails, feedDetail != nil || diaperDetail != nil {
         HStack(spacing: 0) {
-          ForEach([feedDetail, diaperDetail], id: \.self) { detail in
-            Text(detail ?? " ").lineLimit(1).minimumScaleFactor(0.7)
+          ForEach(Array([feedDetail, diaperDetail].enumerated()), id: \.offset) { index, detail in
+            Text(detail ?? " ").lineLimit(1).widgetShrink(to: 0.5, .footnote)
+              .widgetLayoutMark(.text, index == 0 ? "feed detail" : "diaper detail")
               .padding(.leading, slot.inset).padding(.trailing, slot.trailing)
               .frame(minWidth: 0, maxWidth: .infinity, alignment: .leading)
           }
@@ -201,10 +224,13 @@ private struct CareHomeFace: View {
       now: now, family: family, palette: palette, marks: marks, running: start,
       side: timesOnly ? nil : snapshot?.runningFeedSide,
       estimate: timesOnly ? nil : snapshot?.visibleEstimate(now: now),
-      timesOnly: timesOnly, axisOnly: isEmpty, summary: lineSpeech(marks))
+      timesOnly: timesOnly, axisOnly: isEmpty, summary: lineSpeech(marks)
+    )
+    .widgetLayoutMark(.region, "day line")
     if large && !isEmpty {
       VStack(alignment: .leading, spacing: Grid.titleGap) {
         Text("Last 12 hours").font(.caption.weight(.semibold))
+          .widgetLayoutMark(.text, "day-line title")
           .foregroundStyle(palette.textSecondary)
           .accessibilityRepresentation { EmptyView() }
           .accessibilityHidden(true)
@@ -221,15 +247,18 @@ private struct CareHomeFace: View {
       if let start, !hidden {
         Image(systemName: "clock").widgetAccentedRenderingMode(.accentedDesaturated)
           .font(.system(size: 14)).accessibilityHidden(true)
-        Text("Started \(start, format: .dateTime.hour().minute())")
+          .widgetLayoutMark(.obstacle, "start glyph")
+        Text("Started \(start, format: clockFormat)")
+          .widgetLayoutMark(.text, "start time")
       } else if let estimate {
         Circle().strokeBorder(
-          palette.dayLineEstimate,
+          palette.estimateDash(for: contrast),
           style: StrokeStyle(lineWidth: 1.5, dash: Pebble.WidgetDayLine.estimateDash)
-        ).frame(width: 14, height: 14)
-        let time = Text("around \(estimate, format: .dateTime.hour().minute())")
+        ).frame(width: 14, height: 14).widgetLayoutMark(.obstacle, "estimate glyph")
+        let time = Text("around \(estimate, format: clockFormat)")
           .fontWeight(.semibold).foregroundStyle(palette.textPrimary)
         Text("Next feed estimate: \(time)")
+          .widgetLayoutMark(.text, "estimate time")
           .accessibilityLabel(estimateSpeech(estimate))
       }
     }
@@ -279,7 +308,9 @@ extension CareHomeFace {
     timesOnly ? nil : snapshot?.lastDiaperKind?.rawValue.capitalized
   }
 
-  private func clock(_ date: Date) -> String { date.formatted(.dateTime.hour().minute()) }
+  private var clockFormat: Date.FormatStyle { .dateTime.locale(locale).hour().minute() }
+
+  private func clock(_ date: Date) -> String { date.formatted(clockFormat) }
 
   private func quantity(_ count: Int, _ noun: String) -> String {
     "\(count) \(noun)\(count == 1 ? "" : "s")"
@@ -324,9 +355,9 @@ extension CareHomeFace {
     "Next feed estimate: around \(clock(date))."
   }
 
-  private func totalsSpeech(_ today: WidgetSnapshot.Today) -> String {
-    "Today: \(quantity(today.feeds, "feed")), \(spokenVolume(today.bottleTotal)) by bottle, "
-      + "\(today.wet) wet, \(today.dirty) dirty."
+  private func totalsSpeech(_ totals: WidgetSnapshot.Totals) -> String {
+    "Last 12 hours: \(quantity(totals.feeds, "feed")), \(spokenVolume(totals.bottleTotal)) by bottle, "
+      + "\(totals.wet) wet, \(totals.dirty) dirty."
   }
 
   private func lineSpeech(_ marks: [WidgetSnapshot.Mark]) -> String {

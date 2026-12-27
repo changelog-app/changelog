@@ -56,7 +56,8 @@ extension QuickLogScreenshotTests {
       XCTAssertEqual(
         app.tabBars.buttons.allElementsBoundByIndex.map(\.label), ["Today", "Timeline", "Growth"])
       try shoot(
-        app, scroll: app.scrollViews.firstMatch, named: "account-light-tabs")
+        app, scroll: app.scrollViews.firstMatch, named: "account-light-tabs",
+        check: { _, mode in if mode == .dark { try assertDarkTab("Timeline", in: app) } })
     }
     gear.tap()
     let account = app.buttons["settingsAccount"]

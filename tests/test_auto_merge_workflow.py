@@ -103,8 +103,12 @@ class AdmissionTests(unittest.TestCase):
             ("Today fix.\n\nFixes #4", [(4, None), (292, None)], hold),
             ("Fixes #4", [(4, "elsewhere")], hold),               # Same number, other repository.
             ("Today fix, fixes #4.", [(4, None)], hold),         # Prose, not a Fixes line.
+            ("Fixes #4. The plan's one-word fix.", [(4, None)], None),  # #749 waited 50 minutes on this line.
+            ("Fixes #4. This also closes #5.", [(4, None), (5, None)], hold),
+            ("First candidates once their blockers close: #292 + #299", [(292, None)], hold),
         ):
-            with self.subTest(body=body, closes=closes), patch.object(a, "local_idea", return_value=False):
+            with self.subTest(body=body, closes=closes), patch.object(a, "local_idea", return_value=False), \
+                    patch.object(a, "held_note"):
                 self.p["body"], self.closes = body, closes
                 self.writes.clear()
                 self.q["mergeQueueEntry"] = None
@@ -112,6 +116,31 @@ class AdmissionTests(unittest.TestCase):
                 self.assertEqual(self.writes, [] if reason else ["enqueue"])
                 if reason:
                     self.assertEqual(a.public_reason(self.p, reason), reason)
+
+    def test_a_held_local_pr_gets_one_note_per_version_and_reason(self):
+        # #749: 50 minutes on its closing line, then 100 on an `inconclusive` delivery, and nothing on the pull request.
+        posted = []
+        def write(path, method, data):
+            posted.append(data["body"])
+            self.comments.append({"user": {"id": 41898282}, "body": data["body"]})
+        self.p["body"], self.closes = "Now closes #4.", [(4, None)]
+        with patch.object(a, "issue_write", write), patch.object(a, "local_idea", return_value=True), \
+                patch.object(a, "green", return_value=True), patch.object(a, "finished", return_value=True), \
+                patch.object(a, "delivery_gate", return_value=([4], [], False)):
+            for change in ({"draft": True}, {"user": {"id": 198982749, "type": "Bot", "login": "Copilot"}}):
+                with patch.dict(self.p, change):
+                    self.assertEqual(a.reconcile(7), f"closing_mismatch:{self.head}:{self.base}")
+            self.assertEqual(posted, [])  # A draft isn't waiting yet; Copilot can't act on a note.
+            for _ in range(2):
+                self.assertEqual(a.reconcile(7), f"closing_mismatch:{self.head}:{self.base}")
+            self.p["body"] = "Fixes #4"
+            for _ in range(2):
+                self.assertEqual(a.reconcile(7), f"partial_delivery:{self.head}:{self.base}")
+        self.assertEqual([body.splitlines()[-1] for body in posted],
+                         [a.HELD.format(self.head, code) for code in ("closing_mismatch", "partial_delivery")])
+        self.assertIn("differ on #4. Give every issue", posted[0])
+        self.assertIn("merging would close #4, but", posted[1])
+        self.assertIn("Change `Fixes` to `Part of`", posted[1])
 
     def test_design_pr_holds_until_the_owner_approves_and_asks_to_finalize(self):
         # Owner 2026-12-21 (ADR 0020): a designer docs PR never merges on green alone.
@@ -160,11 +189,13 @@ class AdmissionTests(unittest.TestCase):
             ("Fixes #4", [(4, None)], None),                             # Not a batch.
             ("Factory change.", [], None),
         ):
-            with self.subTest(body=body), patch.object(a, "local_idea", return_value=False):
+            with self.subTest(body=body), patch.object(a, "local_idea", return_value=False), \
+                    patch.object(a, "held_note") as note:
                 self.p["body"], self.closes = body, closes
                 self.writes.clear()
                 self.q["mergeQueueEntry"] = None
                 self.assertEqual(a.reconcile(7), reason)
+                self.assertEqual([c.args[2:] for c in note.call_args_list], [("batch_incomplete", ["#346"])] if reason else [])
                 if reason:
                     self.assertEqual(a.public_reason(self.p, reason), reason)
         self.enterContext(patch.object(a, "local_idea", return_value=False))
@@ -236,7 +267,7 @@ class AdmissionTests(unittest.TestCase):
                 patch.object(a, "delivery_gate", DELIVERY_GATE), \
                 patch.object(a, "gh", fake_gh), patch.object(a, "api", fake_api), patch.object(a.review, "request", request), \
                 patch.object(a, "device_issues", return_value=set(devices)), patch.object(a, "green", return_value=ci != "pending"), \
-                patch.object(a, "check_runs", lambda _: [{"name": "ci-core", "completed_at": ci}] if ci and ci != "pending" else []), \
+                patch.object(a, "check_runs", lambda _: [{"name": "ci-core", "app": {"id": 15368}, "conclusion": "success", "completed_at": ci}] if ci and ci != "pending" else []), \
                 patch.object(a, "link_screenshots"), patch.object(a, "local_idea", return_value=not managed):
             for _ in range(sweeps):
                 self.q["mergeQueueEntry"] = None
@@ -479,13 +510,18 @@ class AdmissionTests(unittest.TestCase):
         setup = {"id": 2, "name": "ci-ios-test", "conclusion": "failure", "runner_name": "r",
                  "steps": [{"name": "Require Xcode 27.2", "conclusion": "failure"}]}
         tests = setup | {"steps": [{"name": "Build and test simulator", "conclusion": "failure"}]}
+        lost = {"id": 2, "name": "ci-core", "conclusion": "cancelled", "runner_name": "", "steps": []}
         posted = []
         def write(path, method, body):
             posted.append(body["body"])
             self.comments.append({"user": {"id": 41898282}, "body": body["body"], "created_at": "2026-01-01T10:01:00Z"})
         held = f"queue_failed:{self.head}"
-        with patch.object(a, "issue_write", write), \
-                patch.object(a, "requeue_starved", return_value=False):
+        with patch.object(a, "issue_write", write):
+            self.group_jobs = {"jobs": [lost | {"runner_name": "r", "steps": [{}]}], "notes": []}
+            self.assertEqual(a.reconcile(7), held)  # It ran and was cancelled.
+            self.group_jobs = {"jobs": [lost], "notes": []}  # Never got a runner: says nothing about the code either.
+            self.assertIsNone(a.reconcile(7))
+            self.comments.clear(), posted.clear(), self.writes.clear(), self.q.update(mergeQueueEntry=None)
             self.group_jobs = {"jobs": [tests], "notes": []}
             self.assertEqual(a.reconcile(7), held)  # A test failure holds (Copilot's to fix).
             self.group_jobs = {"jobs": [setup], "notes": []}
@@ -528,78 +564,6 @@ class AdmissionTests(unittest.TestCase):
         self.assertEqual(a.public_reason({"head": {"sha": self.head}, "base": {"sha": self.base}}, f"queue_timed_out:{self.head}"),
                          f"queue_timed_out:{self.head}")
 
-    def test_starved_merge_group_requeues_every_5_min_without_a_limit(self):
-        # #209, #249, #252: merge-group ci-ios "not acquired by Runner" → cancelled → failed_checks removal.
-        group = "c" * 40
-        clock = [a.datetime(2026, 1, 1, 10, 1, tzinfo=a.timezone.utc)]
-        def removed(at):
-            self.q["timelineItems"]["nodes"] = [{
-                "__typename": "RemovedFromMergeQueueEvent", "reason": "FAILED_CHECKS", "createdAt": at,
-                "actor": {"login": "github-merge-queue"},
-                "beforeCommit": {"oid": group, "parents": {"totalCount": 2, "nodes": [{"oid": self.base}, {"oid": self.head}]}}}]
-        def run(name, conclusion):
-            return {"id": len(name) + len(conclusion), "name": name, "status": "completed", "conclusion": conclusion,
-                    "app": {"id": 15368}}
-        jobs = {}
-        def api(path, issue=False, **kwargs):
-            if path.startswith("actions/jobs/"):
-                self.assertTrue(issue)
-                return jobs[int(path.rsplit("/", 1)[1])]
-            return self.api(path, **kwargs)
-        rules = [{"context": "ci-core"}, {"context": "ci-ios"}]
-        posted, logged = [], []
-        self.enterContext(patch.object(a, "api", api))
-        self.enterContext(patch.object(a, "utcnow", lambda: clock[0]))
-        self.enterContext(patch.object(a, "queue_rules", lambda: rules))
-        self.enterContext(patch.object(a, "required", lambda _: [{"state": "SUCCESS", "name": c["context"]} for c in rules]))
-        def write(path, method, body):
-            # #251: a bare `issues/N/comments` path hit api.github.com/issues → 404 → merge_error every wake.
-            if path == f"repos/{a.repo}/issues/147/comments":
-                return logged.append(body["body"])
-            self.assertEqual(path, f"repos/{a.repo}/issues/7/comments")
-            posted.append(body["body"])
-            self.comments.append({"user": {"id": 41898282}, "body": body["body"],
-                                  "created_at": clock[0].strftime("%Y-%m-%dT%H:%M:%SZ")})
-        self.enterContext(patch.object(a, "issue_write", write))
-        # Coordinator 2026-12-16: the required ci-ios gate fails when a shard starves; the shard is the evidence.
-        starved, gate = run("ci-ios-test", "cancelled"), run("ci-ios", "failure")
-        jobs[starved["id"]] = {"id": starved["id"], "conclusion": "cancelled", "runner_name": "", "steps": []}
-        for runs in ([run("ci-core", "success"), gate], [run("ci-core", "success"), run("ci-ios", "timed_out")],
-                     [run("ci-core", "success")], [run("ci-core", "success"), run("ci-ios", "success")],
-                     [run("ci-core", "success"), gate, run("ci-ios-test", "failure")],
-                     [run("ci-core", "success"), gate, run("ci-ios-screens", "timed_out"), starved],
-                     [run("ci-core", "success"), gate, starved | {"app": {"id": 99}}]):
-            with self.subTest(runs=runs), patch.object(a, "check_runs", return_value=runs):
-                removed("2026-01-01T10:00:00Z")
-                self.assertEqual(a.reconcile(7), f"queue_failed:{self.head}")
-        with patch.object(a, "check_runs", return_value=[run("ci-core", "success"), gate, starved]) as reads:
-            jobs[starved["id"]] |= {"runner_name": "GitHub Actions 1", "steps": [{}]}  # Ran, then cancelled.
-            self.assertEqual(a.reconcile(7), f"queue_failed:{self.head}")
-            jobs[starved["id"]] |= {"runner_name": "", "steps": []}
-            self.assertIsNone(a.reconcile(7))
-            self.assertEqual(reads.call_args.args, (group,))
-            self.assertEqual(self.writes, ["enqueue"])
-            self.q["mergeQueueEntry"] = None  # Same removal seen again (lost enqueue): same retry, no new note.
-            self.assertIsNone(a.reconcile(7))
-            self.assertEqual(len(posted), 1)
-            self.assertIn(f"<!-- factory-requeue:v1:{self.head}:2026-01-01T10:00:00Z -->", posted[0])
-            self.assertIn("(re-queue 1)", posted[0])
-            self.assertEqual(logged, [])  # PR notes only (#147 retired 2026-12-22).
-            # Every 5 min, no limit on tries or time (coordinator 2026-12-25; was 6 h after the first re-queue, 10:01).
-            for at, now, expected in (("2026-01-01T10:02:00Z", (10, 4), f"queue_starved:{self.head}"),
-                                      ("2026-01-01T10:02:00Z", (10, 7), None),
-                                      ("2026-01-01T10:20:00Z", (10, 21), None),
-                                      ("2026-01-01T12:00:00Z", (12, 30), None),
-                                      ("2026-01-01T16:00:00Z", (16, 2), None),
-                                      ("2026-01-01T23:00:00Z", (23, 2), None)):
-                self.q["mergeQueueEntry"] = None
-                clock[0] = clock[0].replace(hour=now[0], minute=now[1])
-                removed(at)
-                self.assertEqual(a.reconcile(7), expected, at)
-            self.assertEqual([f"(re-queue {i})" in body for i, body in enumerate(posted, 1)], [True] * 6)
-            self.assertEqual(logged, [])
-            self.assertEqual(a.public_reason(dict(self.p), f"queue_starved:{self.head}"), f"queue_starved:{self.head}")
-
     def test_build_critic_requests_once_holds_must_fix_and_fails_open(self):
         # Reviews from before receipts, paired by head and time: `write` leaves the receipt boundary out.
         bot = {"id": 41898282}
@@ -609,6 +573,8 @@ class AdmissionTests(unittest.TestCase):
         def api(path, **_):
             if path == "pulls/7/files?per_page=100":
                 return [{"filename": "App/TodayView.swift"}, {"filename": "App/BandView.swift"}]
+            if path == "pulls/7":
+                return self.p
             self.assertEqual(path, "issues/7/comments?per_page=100")
             return [{"id": i} | c for i, c in enumerate(comments, 50)]
         def write(*args, issue=False):
@@ -800,7 +766,7 @@ class AdmissionTests(unittest.TestCase):
             return json.dumps({"id": len(rows)})
         def api(path, **_):
             return (rows if "/comments?" in path else [{"filename": f, "patch": "+x"} for f in files] if "/files?" in path
-                    else gate.pushes if path.startswith("activity?") else changed)
+                    else gate.pushes if path.startswith("activity?") else p | gate.live if path == "pulls/7" else changed)
         for target, name, value in ((a, "api", api), (a, "issue_write", write), (a.review, "design_shots", lambda *_: [])):
             self.enterContext(patch.object(target, name, value))
         fake = type("Clock", (a.datetime,), {"now": classmethod(lambda cls, tz=None: clock[0])})
@@ -810,7 +776,7 @@ class AdmissionTests(unittest.TestCase):
         p = self.p | {"body": body, "changed_files": len(files)}
         def gate(head=self.head, settled=lambda: a.EPOCH, core=lambda: False, **change):
             return REVIEW_GATE(7, head, p | {"head": p["head"] | {"sha": head}} | change, settled, core)
-        gate.add, gate.answer, gate.clock, gate.lost, gate.pushes = add, answer, clock, False, []
+        gate.add, gate.answer, gate.clock, gate.lost, gate.pushes, gate.live = add, answer, clock, False, [], {}
         return gate, rows, posted
 
     @staticmethod
@@ -845,6 +811,38 @@ class AdmissionTests(unittest.TestCase):
         with patch.object(a, "changed_since", return_value=True):
             self.assertEqual(gate("e" * 40), "review_waiting")  # Changed after the clean verdict.
         self.assertEqual(len(posted), 4)
+
+    def test_no_review_is_requested_while_the_version_conflicts_with_main(self):
+        # #741: parked after its third fix push, unparked four minutes after #748 merged, last review asked on a conflict.
+        copilot = {"user": {"id": 198982749, "type": "Bot", "login": "Copilot"}}
+        for verdicts, mode in ((0, None), (1, None), (3, "last")):
+            for author in ({}, copilot):
+                with self.subTest(verdicts=verdicts, author=author), patch.object(a, "changed_since", return_value=True):
+                    gate, rows, posted = self.sensitive_pr("App/Sync/SyncClient.swift")
+                    for i in range(verdicts):
+                        gate(str(i) * 40, **author), gate.answer(self.verdict_text(str(i) * 40, "must-fix"))
+                    gate.clock[0] += a.health_cards.STALL
+                    head, gate.live = "d" * 40, author | {"mergeable_state": "dirty", "head": self.p["head"] | {"sha": "d" * 40}}
+                    before = [p for p in posted if p[0] == "dispatches"]
+                    self.assertEqual([gate(head, **author) for _ in range(2)], ["review_waiting"] * 2)
+                    self.assertEqual([p for p in posted if p[0] == "dispatches"], before)
+                    notes = [c["body"] for c in rows if a.HELD.format(head, "conflict") in c["body"]]
+                    self.assertEqual(len(notes), 0 if author else 1)  # Repair asks Copilot for the merge.
+                    states = iter(("unknown", "clean"))  # GitHub is still working it out right after a merge.
+                    gate.live = author
+                    with patch.object(a, "api", (lambda live: lambda path, **k: live(path, **k) | {"mergeable_state": next(states)}
+                                                 if path == "pulls/7" else live(path, **k))(a.api)), patch.object(a.time, "sleep") as slept:
+                        self.assertEqual(gate(head, **author), "review_waiting")
+                    slept.assert_called_once()
+                    self.assertEqual((posted[-1][0], posted[-1][1]["inputs"].get("mode")), ("dispatches", mode))
+
+    def test_the_delivery_check_asks_for_no_review_of_a_conflicting_version(self):
+        with patch.dict(self.p, mergeable_state="dirty"), patch.dict(os.environ, FACTORY_OWNER_LOGIN="kivarsha"):
+            waiting = f"review_waiting:{self.head}:{self.base}"
+            for comments in ([], [self.verdict()]):  # Never reviewed; a review from before `Delivery:`.
+                self.assertEqual(self.delivery(comments), ([waiting], [], [], []))
+            early = self.verdict("#596: inconclusive")  # Judged before its captures existed.
+            self.assertEqual(self.delivery([early], ci="2999-01-01T00:00:00Z"), ([waiting], [], [], []))
 
     def test_second_review_after_a_must_fix_runs_before_the_iphone_tests_and_no_other_does(self):
         # Owner request 2026-12-25: verdict two waited for green iPhone jobs, then its fix push repeated them.
@@ -1212,13 +1210,12 @@ class AdmissionTests(unittest.TestCase):
             self.assertEqual(a.public_reason(self.p, reason), "stale_revision")
 
     def test_admits_on_required_checks_without_any_factory_check_run(self):
-        for runs in ([], [{"name": "factory/privacy", "conclusion": "failure"}]):
-            with self.subTest(runs=runs), patch.object(a, "check_runs", return_value=runs) as reads:
+        for runs in ([], [{"name": "factory/privacy", "app": {"id": 15368}, "conclusion": "failure"}]):
+            with self.subTest(runs=runs), patch.object(a, "check_runs", return_value=runs):
                 self.q["mergeQueueEntry"] = None
                 self.writes.clear()
                 self.assertIsNone(a.reconcile(7))
                 self.assertEqual(self.writes, ["enqueue"])
-                reads.assert_not_called()
 
     def test_managed_head_without_push_record_waits_without_error(self):
         self.p.update(draft=True, assignees=[{"id": 198982749}])
@@ -1294,6 +1291,51 @@ class AdmissionTests(unittest.TestCase):
                 self.writes.clear()
                 self.assertEqual(a.reconcile(7), expected)
                 self.assertEqual(self.writes, ["enqueue"] if expected is None else [])
+
+    def test_no_pr_enters_the_queue_without_its_own_ios_round(self):
+        # Owner 2026-12-26: merge groups start no Mac job, so what this lets through reaches `main` as it is.
+        rules = [{"context": "ci-core", "integration_id": 15368}, {"context": "ci-ios", "integration_id": 15368}]
+        def run(name, conclusion, app=15368):
+            return {"id": len(name), "name": name, "status": "completed" if conclusion else "in_progress",
+                    "conclusion": conclusion, "app": {"id": app}}
+        app, docs = [{"filename": "App/TodayView.swift"}], [{"filename": "docs/a.md"}]
+        moved = [{"filename": "docs/a.md", "previous_filename": "App/TodayView.swift"}]
+        copilot = {"user": dict(id=198982749, type="Bot", login="Copilot")}
+        dependabot = {"user": dict(id=49699333, type="Bot", login="dependabot[bot]")}
+        self.enterContext(patch.object(a, "queue_rules", lambda: rules))
+        self.enterContext(patch.object(a, "finished", return_value=True))
+        self.enterContext(patch.object(a, "authorized", return_value=True))
+        self.enterContext(patch.object(a, "link_screenshots"))
+        for author, idea in ((copilot, False), ({}, True), ({}, False), (dependabot, False)):  # {}: a local session.
+            for gate, shard, files, enters in (
+                    ("success", "success", app, True), ("skipped", None, docs, True),
+                    ("skipped", None, app, False), ("skipped", "cancelled", app, False),  # Skipped is no proof by itself.
+                    ("skipped", None, moved, False), ("skipped", None, docs * 3000, False),
+                    ("cancelled", "cancelled", app, False), ("failure", "failure", app, False), (None, None, app, False),
+                    ("missing", None, app, False), ("success", None, app, False), ("success", "failure", app, False),
+                    ("core runs", "success", app, False), ("by hand", "success", app, False)):
+                own = [] if gate == "by hand" else [{"id": 5, "head_sha": self.head}]  # The PR's own CI runs on this head.
+                core, gate = None if gate == "core runs" else "success", "success" if gate in ("core runs", "by hand") else gate
+                runs = [run("ci-core", core), *([] if gate == "missing" else [run("ci-ios", gate)]),
+                        *([run("ci-ios-test", shard)] if shard else []), run("ci-ios-test", "success", app=99)]
+                def api(path, issue=False, **kwargs):
+                    if path.startswith("actions/"):
+                        self.assertTrue(issue)  # The App token can't read Actions.
+                        self.assertIn(f"event=pull_request&head_sha={self.head}" if "runs?" in path else "runs/5/jobs?", path)
+                        return {"workflow_runs": own} if "runs?" in path else {"jobs": [c for c in runs if c["app"]["id"] == 15368]}
+                    return self.api(path, **kwargs)
+                states = [{"name": c["name"], "state": (c["conclusion"] or "in_progress").upper()} for c in runs
+                          if c["name"] in ("ci-core", "ci-ios")]
+                self.p, self.files = self.p | {"user": dict(id=1, type="User", login="maintainer")} | author, files
+                self.q["mergeQueueEntry"] = None
+                self.writes.clear()
+                with self.subTest(author=author, idea=idea, gate=gate, shard=shard, files=files[0], own=len(own)), \
+                        patch.object(a, "api", api), \
+                        patch.object(a, "required", return_value=states), patch.object(a, "check_runs", return_value=runs), \
+                        patch.object(a, "local_idea", return_value=idea):
+                    reason = a.reconcile(7)
+                    self.assertEqual(self.writes, ["enqueue"] if enters else [])
+                    self.assertEqual(reason is None, enters)
 
     def test_green_reads_the_newest_run_per_check_across_reopened_suites(self):
         # #553 1e94dfb 2026-12-22: a close/reopen left 3 suites; filter=latest kept the old failed and cancelled ci-ios.
@@ -1462,10 +1504,10 @@ class ChangedSinceTests(unittest.TestCase):
                 a.changed_since(self.reviewed, head)
 
 class ReadySignalTests(unittest.TestCase):
-    def test_marking_ready_wakes_the_controller_on_main_without_giving_the_pull_request_anything(self):
-        # #681 was marked ready 19:04Z and queued 19:39Z. A pull_request run uses the PR's own file, so it only signals.
+    def test_marking_ready_or_editing_wakes_the_controller_on_main_without_giving_the_pull_request_anything(self):
+        # #681 was marked ready 19:04Z and queued 19:39Z; an edit of #749's text woke nothing. A pull_request run uses the PR's own file, so it only signals.
         ready = load_workflow(WORKFLOWS / "factory-ready.yml")  # Ruby reads the `on` key as true.
-        self.assertEqual(ready["true"], {"pull_request": {"types": ["ready_for_review"]}})
+        self.assertEqual(ready["true"], {"pull_request": {"types": ["ready_for_review", "edited"]}})
         self.assertEqual([ready["permissions"], *(j["permissions"] for j in ready["jobs"].values())], [{}, {}])
         self.assertNotRegex((WORKFLOWS / "factory-ready.yml").read_text(), r"secrets\.|environment:|uses:")
         controller = load_workflow(WORKFLOWS / "factory-controller.yml")

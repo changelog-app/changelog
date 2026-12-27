@@ -8,6 +8,7 @@
     func widgetContent(now: Date) -> CareWidgetContent? {
       guard let state = UserDefaults.standard.string(forKey: "syntheticWidget") else { return nil }
       if state == "practice" { return .emptyDemo }
+      if state == "demo" { return .demoMode }
       if state == "unavailable" { return .unavailable }
       return SyntheticWidget(rawValue: state).map { .ready($0.snapshot(now: now)) }
     }
@@ -16,15 +17,11 @@
   /// Freeze the clock for face comparisons. The installed widget tests use the live timeline.
   struct QAWidgetFaces: View {
     let appearance: String
+    @Environment(\.legibilityWeight) private var legibilityWeight
     private var palette: PebblePalette { appearance == "light" ? .light : .dark }
+    private var home: PebblePalette { appearance == "light" ? .clayLight : .clayDark }
     private let quickLog = UserDefaults.standard.bool(forKey: "qaQuickLogWidget")
-
-    private var quickLogSlots: [QuickLogWidgetLayout.Slot] {
-      let slots = UserDefaults.standard.string(forKey: "qaQuickLogSlots") ?? ""
-      return slots.split(separator: ",").compactMap {
-        QuickLogWidgetLayout.Slot(rawValue: String($0))
-      }
-    }
+    private let reference = QAWidgetReference()
 
     var body: some View {
       let updated = QAHooks.date(.now)
@@ -33,6 +30,8 @@
           QALiveActivity(board: board)
         } else if UserDefaults.standard.bool(forKey: "qaLockWidgets") {
           QALockWidgetFaces(now: updated, light: appearance == "light")
+        } else if let page = UserDefaults.standard.string(forKey: "qaQuickLogBoard") {
+          QAQuickLogBoard(now: updated, light: appearance == "light", page: page)
         } else if let board = UserDefaults.standard.string(forKey: "qaCareTimesBoard") {
           QACareTimesBoard(now: updated, light: appearance == "light", state: board)
         } else if UserDefaults.standard.bool(forKey: "qaLockCareTimes") {
@@ -56,9 +55,13 @@
           .redacted(
             reason: UserDefaults.standard.bool(forKey: "qaWidgetHomePrivacy") ? .privacy : [])
         } else {
-          practice(updated)
+          reference.practice(updated, palette: palette, home: home)
         }
       }
+      .environment(
+        \.legibilityWeight,
+        UserDefaults.standard.bool(forKey: "qaWidgetBoldText") ? .bold : legibilityWeight
+      )
       .preferredColorScheme(appearance == "light" ? .light : .dark)
     }
 
@@ -87,7 +90,7 @@
         content: .ready(snapshot), now: now, family: .accessoryRectangular, palette: palette
       )
       .foregroundStyle(dark ? Color.white : Color.black)
-      .frame(width: 160, height: 68)
+      .frame(width: reference.rectangularContent[0], height: reference.rectangularContent[1])
       .padding()
       .background(
         LinearGradient(colors: wallpaper, startPoint: .topLeading, endPoint: .bottomTrailing)
@@ -98,45 +101,21 @@
     private func face(
       _ content: CareWidgetContent, _ now: Date, _ family: WidgetFamily, _ size: String
     ) -> some View {
-      Group {
+      let (frame, margins) = reference.home(family)
+      return Group {
         if quickLog {
           QuickLogFace(
-            content: content, now: now, family: family, palette: palette, slots: quickLogSlots)
+            content: content, now: now, family: family, palette: home, slots: quickLogSlots)
         } else {
           CareWidgetFace(
-            content: content, now: now, family: family, palette: palette,
-            margins: EdgeInsets(top: 0, leading: 16, bottom: 0, trailing: 16))
+            content: content, now: now, family: family, palette: home, margins: margins)
         }
       }
-      .padding(16)
-      .frame(
-        width: family == .systemSmall ? 164 : 350, height: family == .systemLarge ? 364 : 164
-      )
-      .background(palette.surfaceRaised)
+      .padding(margins)
+      .frame(width: frame.width, height: frame.height)
+      .background(home.surfaceRaised)
       .accessibilityElement(children: .contain)
       .accessibilityIdentifier("widget-\(size)")
-    }
-
-    private func practice(_ updated: Date) -> some View {
-      let snapshot = WidgetSnapshot(
-        practiceRunningFeedStart: nil, lastFeedStart: updated - 240, lastDiaper: updated - 900,
-        generatedAt: updated)
-      return VStack(spacing: 24) {
-        CareWidgetFace(
-          content: .ready(snapshot), now: updated + 60, family: .systemSmall, palette: palette
-        )
-        .padding(12)
-        .frame(width: 158, height: 158)
-        .background(palette.surfaceRaised)
-        .accessibilityElement(children: .combine)
-        .accessibilityIdentifier("smallWidgetFace")
-        CareWidgetFace(
-          content: .ready(snapshot), now: updated + 60, family: .accessoryRectangular,
-          palette: palette
-        )
-        .frame(width: 160, height: 68)
-        .accessibilityIdentifier("lockWidgetFace")
-      }
     }
   }
 
@@ -231,11 +210,17 @@
           try? seedFixture(in: directory, events: dayLineEvents(now: fixedDate))
         }
       }
+      let undoClock: RemovalUndoClock =
+        defaults.bool(forKey: "qaHoldRemovalUndo")
+        ? .init(now: { .zero }, sleep: { _ in try await Task.sleep(for: .seconds(3600)) })
+        : .continuous
       let store = QuickLogStore(
         source: .local(journal),
         widgetPublisher: defaults.bool(forKey: "qaWidget") ? .live : .disabled,
-        accountFiles: AccountJournalFiles(directory: directory), clock: { QAHooks.date(.now) })
+        accountFiles: AccountJournalFiles(directory: directory), clock: { QAHooks.date(.now) },
+        undoClock: undoClock)
       store.qaFailNextStop = defaults.bool(forKey: "qaFailSaves")
+      store.qaFailRemovalUndo = defaults.bool(forKey: "qaFailRemovalUndo")
       return store
     }
 

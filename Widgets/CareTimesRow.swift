@@ -15,14 +15,18 @@ struct CareTimesRow<Glyph: View, Value: View>: View {
 
   var body: some View {
     HStack(alignment: alignment, spacing: 0) {
-      half(value(.feed).padding(.leading, slot.inset).padding(.trailing, slot.trailing))
-      half(value(.diaper).padding(.leading, slot.inset).padding(.trailing, slot.trailing))
+      half(
+        value(.feed).widgetLayoutMark(.text, "feed time")
+          .padding(.leading, slot.inset).padding(.trailing, slot.trailing))
+      half(
+        value(.diaper).widgetLayoutMark(.text, "diaper time")
+          .padding(.leading, slot.inset).padding(.trailing, slot.trailing))
     }
     .frame(minHeight: minHeight)
     .overlay {
       HStack(spacing: 0) {
-        half(glyph(.feed).frame(width: slot.glyph))
-        half(glyph(.diaper).frame(width: slot.glyph))
+        half(glyph(.feed).frame(width: slot.glyph).widgetLayoutMark(.obstacle, "feed glyph"))
+        half(glyph(.diaper).frame(width: slot.glyph).widgetLayoutMark(.obstacle, "diaper glyph"))
       }
       .accessibilityHidden(true)
     }
@@ -76,7 +80,7 @@ struct CareTimeFit: Equatable {
 
   /// Digit sizes to try, largest first. `scaled` is the full size at the current text size.
   static func sizes(_ family: WidgetFamily, scaled: CGFloat, keepsMinutes: Bool) -> [CGFloat] {
-    let smallest: CGFloat = 9
+    let smallest = Pebble.Widget.smallestText
     let base = Pebble.Widget.hero.small
     let steps =
       switch family {
@@ -105,6 +109,11 @@ struct CareTimeFit: Equatable {
       }
     }
     (value, points) = (forms[forms.count - 1], sizes[sizes.count - 1])
+  }
+
+  /// Whether a status needs two lines: on one it would be smaller than any widget text may be.
+  static func wraps(_ status: String, room: CGFloat, boldText: Bool) -> Bool {
+    width(status, Pebble.Widget.smallestText, boldText ? .black : .bold) > room
   }
 
   /// Bold digits, half-size units and a half-size space, as `CareTimeValue` draws them. SwiftUI draws bold as black
@@ -155,12 +164,14 @@ struct CareTimeValue: View {
   var suffixColor = Color.secondary
   @Environment(\.dynamicTypeSize) private var typeSize
   @Environment(\.legibilityWeight) private var legibilityWeight
+  @Environment(\.locale) private var locale
 
   var body: some View {
     if let date, date <= now {
       let forms = DayLineWindow.heroForms(since: date, now: now, running: active)
       if forms[0] == "just now" {
-        status(Text("just now"))
+        // Rounded lowercase j draws left of its layout bounds.
+        status(Text("just now"), wraps: wraps("just now", room - 2)).padding(.leading, 2)
       } else {
         duration(
           CareTimeFit(
@@ -168,9 +179,9 @@ struct CareTimeValue: View {
             boldText: legibilityWeight == .bold))
       }
     } else if let date {
-      status(Text(date, format: .dateTime.hour().minute()))
+      status(Text(date, format: .dateTime.locale(locale).hour().minute()), wraps: false)
     } else {
-      status(Text("Not logged"))
+      status(Text("Not logged"), wraps: wraps("Not logged", room))
     }
   }
 
@@ -182,9 +193,13 @@ struct CareTimeValue: View {
     }
   }
 
-  private func status(_ text: Text) -> some View {
+  private func wraps(_ status: String, _ room: CGFloat) -> Bool {
+    CareTimeFit.wraps(status, room: room, boldText: legibilityWeight == .bold)
+  }
+
+  private func status(_ text: Text, wraps: Bool) -> some View {
     text.font(statusFont)
-      .lineLimit(wrapsStatus ? 2 : 1)
+      .lineLimit(wrapsStatus || wraps ? 2 : 1)
       .minimumScaleFactor(0.1)
   }
 
@@ -196,6 +211,7 @@ struct CareTimeValue: View {
         text
         Text(suffix).font(.footnote.weight(.medium)).foregroundStyle(suffixColor).lineLimit(1)
           .minimumScaleFactor(0.5)
+          .widgetLayoutMark(.text, "suffix")
       }
     } else {
       text

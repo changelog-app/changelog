@@ -62,7 +62,7 @@ swift build --package-path Packages/Core
 swift test --package-path Packages/Core --enable-code-coverage
 python3 -m unittest discover -s tests -v
 ruby tests/workflow_invariants_test.rb
-swift format lint --strict --recursive App Packages/Core/Sources Packages/Core/Tests
+swift format lint --strict --recursive App Packages/Core/Sources Packages/Core/Tests QuickLogUITests
 boundary="$(mktemp -d)"
 trap 'rm -rf "$boundary"' EXIT
 mkdir -p "$boundary/Packages/Core/Sources"

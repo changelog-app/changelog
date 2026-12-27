@@ -43,10 +43,10 @@ PR names the serious failure only it catches (owner 2026-12-25, UI tests cut;
 [ADR 0025](docs/decisions/0025-ui-test-budget.md)). New screen → `shoot` it
 in the UI test that already opens its area; no new launch.
 UI test → its area's `scripts/screenshot-sets/<area>.json` (`tests`, `minutes`,
-picture names; one picture-taking test per set). Screen file → `paths` of every
-area that pictures it. PR rounds run touched areas,
+picture names; one picture-taking test per set). Screen file → `paths` of its
+own area, not of all that picture it (shared Today files: two). PR rounds run touched areas,
 light + dark, one Mac up to 30 min, else two (`ci_paths.shares`); merge queue
-compiles only. Main full suite runs every area every 2 h, 12 h in drain mode
+runs no iPhone job. Main full suite runs every area every 2 h, 12 h in drain mode
 (#79 comment 7925401172).
 Volume preset changes: set units in Settings. Check the visible unit and
 spoken chip labels; see [pump spec §9](docs/design/pump-addendum.md#9-amount-control-bottle-and-pump).

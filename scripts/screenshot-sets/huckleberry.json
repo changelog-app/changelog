@@ -1,6 +1,6 @@
 {
   "area": "Huckleberry",
-  "minutes": 0.5,
+  "minutes": 0.7,
   "tests": [
     "QuickLogScreenshotTests/testBackupHuckleberry"
   ],

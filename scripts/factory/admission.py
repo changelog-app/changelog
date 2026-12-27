@@ -1,9 +1,8 @@
 """Reconcile native queue entries against live, independently issued evidence."""
 
-from datetime import datetime, timedelta, timezone
+from datetime import datetime, timezone
 import json
 import os
-from pathlib import Path
 import re
 import subprocess
 import tempfile
@@ -13,8 +12,9 @@ from urllib.parse import quote
 from scripts import ci_flow, ci_paths
 
 from . import design, diagnose, guardrail_report, health_cards, review, selffix
+from .device_test import device_issues
 from .owner_identity import is_owner
-from .watchdog import newest
+from .watchdog import FIXES, LINKS, newest
 
 
 holds = {"factory:halt", "factory:parked", "needs:decision", "factory:major-pending", "factory:rejected",
@@ -83,7 +83,7 @@ def core_passed(head, checks):
         runs[name]["conclusion"] in {"failure", "timed_out", "action_required"}
         for name in (*SHARDS["ci-ios"], "ci-ios-timer") if name in runs)
 
-# Owner 2026-12-15: ci-ios skips on PRs and merge groups touching no app, test or build path (scripts/ci_paths.py).
+# Owner 2026-12-15: ci-ios skips on PRs touching no app, test or build path (scripts/ci_paths.py; see round_done).
 SKIPPABLE = {"ci-ios"}
 # Coordinator 2026-12-16: required ci-ios gates two macOS shards and fails when either does, starved or not.
 SHARDS = {"ci-ios": ("ci-ios-test", "ci-ios-screens")}
@@ -103,6 +103,13 @@ def green(head, rules, checks):
             return False
     return True
 
+def round_done(n, head):
+    """The PR's own iOS round is the only one before `main`: merge groups start no Mac job (owner 2026-12-26). It passed on
+    this version, or the PR changes nothing iOS builds. A skipped `ci-ios` alone proves neither."""
+    files = api(f"pulls/{n}/files?per_page=100", pages=True)
+    return len(files) < ci_paths.PR_FILES_CAP and ci_paths.skip(ci_paths.names(files)) or ci_flow.round_passed(
+        head, lambda path: [api(path, issue=True)])
+
 def labels(p):
     return {label["name"] for label in p["labels"]}
 
@@ -111,9 +118,6 @@ def managed(p):
     return (u["type"] == "Bot" and u["id"] == 198982749 or
             u["type"] == "User" and u["login"] in allowed and
             any(a["id"] == 198982749 for a in p["assignees"]))
-
-# Same closing-line rule the build critic uses to find the plan (review.collect).
-FIXES = re.compile(r"(?im)^\s*(?:- )?(?:fix(?:es|ed)?|clos(?:e|es|ed)|resolv(?:e|es|ed)) +#([1-9]\d*)[. \t]*$")
 
 SHARED = re.compile(r"<!-- factory-ci-shared:v1:([1-9]\d*):([a-f0-9]{40}):([1-9]\d*) -->\Z")
 
@@ -157,20 +161,11 @@ def closing_mismatch(n, p):
     """#323's prose "once their blockers close: #292" closed #292 on merge (coordinator 2026-12-16). GitHub's
     closing references must be exactly the explicit `Fixes #N` lines; a factory-only PR closes nothing. #613
     (2026-12-23): a demoted suffix line may still carry Copilot's Development link until `demote` removes it; the
-    delivery gate holds that PR meanwhile."""
+    delivery gate holds that PR meanwhile. Returns the references that differ."""
     refs, body = closing_refs(n), p.get("body") or ""
     fixes = {f"{repo.lower()}#{int(m)}" for m in FIXES.findall(body)}
     parts = {f"{repo.lower()}#{m}" for m in suffix_parts(body)} if managed(p) else set()
-    return not fixes <= refs <= fixes | parts
-
-DEVICE_CHECKS = Path(".github/factory/device-checks.json")
-
-def device_issues():
-    """Ideas whose last proof is an owner device check (ADR 0022): a merge never closes them; a passed check does."""
-    try:
-        return {int(c["issue"]) for c in json.loads(DEVICE_CHECKS.read_text(encoding="utf-8"))["checks"]}
-    except FileNotFoundError:
-        return set()
+    return sorted(ref.replace(f"{repo.lower()}#", "#") for ref in (fixes - refs) | (refs - fixes - parts))
 
 FINAL = "<!-- factory-delivery-final:v1:{} -->"
 EPOCH = datetime(1970, 1, 1, tzinfo=timezone.utc)
@@ -213,8 +208,9 @@ def delivery_gate(n, head, p, settled=lambda: EPOCH):
         judged = review.timestamp(mine[-1]["created_at"])
         final = [review.timestamp(c["created_at"]) for c in comments if review.bot(c) and c["body"] == FINAL.format(head)]
         if held and not final and judged < done and can_ask:
-            issue_write(f"repos/{repo}/issues/{n}/comments", "POST", {"body": FINAL.format(head)})
-            review.request(repo, n, head, issue_write)
+            if not conflicting(n):
+                issue_write(f"repos/{repo}/issues/{n}/comments", "POST", {"body": FINAL.format(head)})
+                review.request(repo, n, head, issue_write)
             return closes, [], True
         if held and final and judged < final[-1] and pending:
             return closes, [], True
@@ -222,9 +218,10 @@ def delivery_gate(n, head, p, settled=lambda: EPOCH):
     recheck = f"<!-- factory-delivery-recheck:v1:{head} -->"
     rechecked = any(review.bot(c) and c["body"] == recheck for c in comments)
     if not partial and can_ask and (not found or mine and not rechecked):
-        if mine:
-            issue_write(f"repos/{repo}/issues/{n}/comments", "POST", {"body": recheck})
-        review.request(repo, n, head, issue_write)
+        if not conflicting(n):
+            if mine:
+                issue_write(f"repos/{repo}/issues/{n}/comments", "POST", {"body": recheck})
+            review.request(repo, n, head, issue_write)
         return closes, [], True
     if not partial and pending:
         return closes, [], True
@@ -332,15 +329,35 @@ STUCK = {
                         "remains. The factory re-checks on its next pass.",
 }
 
+def say_once(n, marker, text):
+    if not any((c.get("user") or {}).get("id") == 41898282 and marker in (c["body"] or "")
+               for c in api(f"issues/{n}/comments?per_page=100", pages=True)):
+        issue_write(f"repos/{repo}/issues/{n}/comments", "POST", {"body": f"{text}\n\n{marker}"})
+
 def scope_note(n, head):
     """One note per head on a self-fix PR held for files outside its idea's list (ADR 0024); nothing releases it but
     a head inside the list."""
-    marker = selffix.SCOPE.format(head)
-    if not any((c.get("user") or {}).get("id") == 41898282 and marker in (c["body"] or "")
-               for c in api(f"issues/{n}/comments?per_page=100", pages=True)):
-        issue_write(f"repos/{repo}/issues/{n}/comments", "POST", {"body": (
-            f"Held at `{head[:7]}`: this self-fix changes files outside its idea's list. Keep the change inside "
-            f"that list, or a person takes it over.\n\n{marker}")})
+    say_once(n, selffix.SCOPE.format(head), f"Held at `{head[:7]}`: this self-fix changes files outside its idea's list. "
+                                            "Keep the change inside that list, or a person takes it over.")
+
+HELD = "<!-- factory-held:v1:{}:{} -->"
+WAY_OUT = {
+    "closing_mismatch": "GitHub's closing links and the `Fixes` lines in the description differ on {refs}. Give every issue "
+                        "this pull request finishes its own line that starts with `Fixes #N`. Reword any other text that "
+                        "closes one, such as `close: #N`, and unlink it under Development.",
+    "batch_incomplete": "the description doesn't name {refs}, which this work also covers. Add a line that starts with "
+                        "`Fixes #N` if it is finished, or `Part of #N` if something remains.",
+    "partial_delivery": "merging would close {refs}, but the factory review didn't confirm all of its plan, or a device "
+                        "check comes later. Change `Fixes` to `Part of` in the description to merge what is here, or push "
+                        "what is missing.",
+    "conflict": "this version conflicts with `main`. Merge `main` into the branch and push; the factory review waits for that.",
+}
+
+def held_note(n, p, code, refs=()):
+    """A person's pull request that waits for its author: the reason and the way out, once per version and reason (#749
+    waited 150 minutes without a word). Copilot's get a round from repair instead."""
+    if not managed(p) and p["user"]["type"] == "User" and not p["draft"]:
+        say_once(n, HELD.format(p["head"]["sha"], code), "Held: " + WAY_OUT[code].format(refs=", ".join(refs)))
 
 def blocker(n, head, code, numbers):
     """Admission's last builder-fixable blocker, once per head and code: repair turns it into one body-only
@@ -365,14 +382,12 @@ def blocker(n, head, code, numbers):
         refs = ", ".join(f"#{int(x)}" for x in numbers)
         issue_write(f"repos/{repo}/issues/{n}/comments", "POST", {"body": f"{STUCK[code].format(refs=refs)}\n\n{stuck}"})
 
-PART = re.compile(r"(?im)^\s*(?:- )?part of +#([1-9]\d*)[. \t]*$")
-
 def batch_gap(n, p):
     """#352 closed host #299 with `Fixes #299` only; partner #346 stayed open and, its host closed, would have
     re-entered FIFO as a duplicate build (coordinator 2026-12-16). Every open idea batched into a linked host
     needs its own `Fixes #P` or `Part of #P` line. Partners mention the host, so its timeline lists them."""
     body = p.get("body") or ""
-    named, missing = {int(m) for m in FIXES.findall(body) + PART.findall(body)}, set()
+    named, missing = {int(m) for m in LINKS.findall(body)}, set()
     for host in sorted(named):
         marker = f"Batched into #{host}'s Copilot task (factory).\n\n<!-- factory-batch:v1:{host} -->"
         for event in api(f"issues/{host}/timeline?per_page=100", pages=True):
@@ -534,53 +549,6 @@ def withdrawn(n, q):
         if q["autoMergeRequest"] is not None or q["mergeQueueEntry"] is not None:
             raise RuntimeError("Auto-merge withdrawal not verified")
 
-# "Not acquired" costs no runner minutes and says nothing about the code: re-queue every REQUEUE_GAP, no limit
-# (coordinator 2026-12-25, as for PR runs; was 6 h per head). The group's only Mac job is the one that starved.
-REQUEUE_GAP = timedelta(minutes=5)
-
-def utcnow():
-    return datetime.now(timezone.utc)
-
-def requeue_starved(p, group, removed_at, rules):
-    """Merge group removed only because required jobs never got a runner (cancelled, no runner, no steps):
-    re-enqueue REQUEUE_GAP apart. Returns True (re-enqueue), "wait" (gap not over) or False (normal hold: any
-    failure, timeout, missing check or job that ran)."""
-    if not re.fullmatch(r"\d{4}-\d\d-\d\dT\d\d:\d\d:\d\dZ", removed_at or ""):
-        return False
-    runs = check_runs(group)
-    contexts = {r["context"] for r in rules}
-    for rule in rules:
-        issuer = rule.get("integration_id")
-        names, ok = (rule["context"],), ("success", "cancelled")
-        if rule["context"] in SHARDS and any(c["name"] == rule["context"] and c["conclusion"] == "failure" for c in runs):
-            # A failed gate is judged by its shards: starved shards re-queue, a failed or timed-out one holds.
-            names, ok = SHARDS[rule["context"]], ("success", "cancelled", "skipped")
-            contexts |= set(names)
-        matches = [c for c in runs if c["name"] in names and (issuer in (None, -1) or c["app"]["id"] == issuer)]
-        if not matches or any(c["status"] != "completed" or c["conclusion"] not in ok for c in matches):
-            return False
-    cancelled = [c for c in runs if c["name"] in contexts and c["conclusion"] == "cancelled"]
-    if not cancelled:
-        return False
-    for c in cancelled:
-        # An Actions check run id is its job id. A job that got a runner or ran a step was cancelled, not starved.
-        job = c["app"]["id"] == 15368 and api(f"actions/jobs/{c['id']}", issue=True)
-        if not job or job["id"] != c["id"] or job["conclusion"] != "cancelled" or job["runner_name"] or job["steps"]:
-            return False
-    head = p["head"]["sha"]
-    prefix = f"<!-- factory-requeue:v1:{head}:"
-    marker = f"{prefix}{removed_at} -->"
-    seen = [c for c in api(f"issues/{p['number']}/comments?per_page=100", pages=True)
-            if c["user"]["id"] == 41898282 and prefix in (c["body"] or "")]
-    if any(marker in c["body"] for c in seen):
-        return True
-    if seen and utcnow() - max(datetime.fromisoformat(c["created_at"]) for c in seen) < REQUEUE_GAP:
-        return "wait"
-    count = f"re-queue {len(seen) + 1}"
-    issue_write(f"repos/{repo}/issues/{p['number']}/comments", "POST", {"body": (
-        f"A required merge queue job never got a runner. Re-queued ({count}).\n\n{marker}")})
-    return True
-
 def removal_gate(p, q, rules):
     nodes = q["timelineItems"]["nodes"]
     if not nodes:
@@ -606,10 +574,7 @@ def removal_gate(p, q, rules):
     if p["head"]["sha"] == nodes[1]["oid"] and reason == "checks_timed_out":
         return None if requeue_timed_out(p, event["createdAt"]) else f"queue_timed_out:{p['head']['sha']}"
     if p["head"]["sha"] == nodes[1]["oid"] and reason == "failed_checks":
-        retry = requeue_starved(p, group["oid"], event["createdAt"], rules)
-        if retry is False and requeue_infra(p, group["oid"], event["createdAt"]):
-            return None
-        return None if retry is True else f"queue_{'starved' if retry == 'wait' else 'failed'}:{p['head']['sha']}"
+        return None if requeue_infra(p, group["oid"], event["createdAt"]) else f"queue_failed:{p['head']['sha']}"
     last = None if p["head"]["sha"] in {c["oid"] for c in nodes} else pushed(p)
     if last is None or last <= datetime.fromisoformat(event["createdAt"]):
         return "queue_unverified"
@@ -617,7 +582,7 @@ def removal_gate(p, q, rules):
 
 def requeue_infra(p, group, removed_at):
     """#472 (2026-12-20: parked after its merge group failed, merged 11 min after a hand re-queue): the group's CI run
-    failed only outside its tests (setup or upload step, lost runner, simulator host; guardrail_report.infra). Re-queue
+    failed only outside its tests (setup or upload step, lost or missing runner; guardrail_report.infra, starved). Re-queue
     once per head, one PR note; repair waits on the same marker. A test failure, or a second infra failure, holds."""
     if not re.fullmatch(r"\d{4}-\d\d-\d\dT\d\d:\d\d:\d\dZ", removed_at or ""):
         return False
@@ -627,7 +592,8 @@ def requeue_infra(p, group, removed_at):
         if method != "GET":
             raise ValueError("Read only")
         return api(path)
-    if len(runs) != 1 or runs[0].get("conclusion") != "failure" or not guardrail_report.infra(request, runs[0]):
+    if len(runs) != 1 or runs[0].get("conclusion") != "failure" or not (
+            guardrail_report.infra(request, runs[0]) or guardrail_report.starved(request, runs[0])):
         return False
     head = p["head"]["sha"]
     prefix = f"<!-- factory-requeue-infra:v1:{head}:"
@@ -778,7 +744,22 @@ def third_round(n, head, p, comments, reviewed, answer):
             f"{health_cards.STALL.seconds // 3600} hours.\n\n{note}")})
     return True
 
+def conflicting(n):
+    """No review of a version that conflicts with `main`: solving that makes a new one. #741 got its last review on such a
+    version, which any later change turns into a hold. Right after `main` moved GitHub needs a moment to know."""
+    for _ in range(3):
+        p = api(f"pulls/{n}")
+        if p.get("mergeable_state") != "unknown":
+            break
+        time.sleep(2)
+    if p.get("mergeable_state") != "dirty":
+        return False
+    held_note(n, p, "conflict")
+    return True
+
 def ask_review(n, head, last=False):
+    if conflicting(n):
+        return "review_waiting"
     try:
         review.request(repo, n, head, issue_write, last)
     except (*errors, KeyError):  # Marker written: it times out as a failed review. Not written: asked on the next pass.
@@ -994,12 +975,14 @@ def reconcile(n):
         if not verify(eligible, p) or p["draft"] != draft or q["headRefOid"] != head:
             reason = "stale_revision"
         elif not reason:
-            if verify(closing_mismatch, n, p):
+            if differ := verify(closing_mismatch, n, p):
                 reason = f"closing_mismatch:{head}:{base}"
+                verify(held_note, n, p, "closing_mismatch", differ)
             elif missing := verify(batch_gap, n, p):
                 reason = f"batch_incomplete:{head}:{base}"
                 if managed(p):
                     verify(blocker, n, head, "batch_incomplete", missing)
+                verify(held_note, n, p, "batch_incomplete", [f"#{m}" for m in missing])
             elif held := verify(design.gate, api, p):
                 # Owner 2026-12-21 (ADR 0020): a designer docs PR waits for the owner's approval and the finalize push.
                 reason = f"{held}:{head}:{base}"
@@ -1026,7 +1009,7 @@ def reconcile(n):
                         verify(blocker, n, head, "partial_delivery", rest)
                 if red(checks) or critic and verify(timer_red, head):
                     reason = f"checks_failed:{head}:{base}"
-                elif critic and not verify(green, head, rules, checks):
+                elif not verify(green, head, rules, checks) or not verify(round_done, n, head):
                     reason = f"checks_waiting:{head}:{base}"
                 elif gate:
                     reason = f"{gate}:{head}:{base}"
@@ -1034,6 +1017,7 @@ def reconcile(n):
                     reason = f"review_waiting:{head}:{base}"
                 elif partial:
                     reason = f"partial_delivery:{head}:{base}"
+                    verify(held_note, n, p, "partial_delivery", [f"#{m}" for m in partial])
                 elif q["mergeQueueEntry"] is None:
                     if critic:
                         link_screenshots(n, head)
@@ -1093,7 +1077,7 @@ def public_reason(row, reason):
     head, base = row["head"]["sha"], row["base"]["sha"]
     if not all(re.fullmatch(r"[a-f0-9]{40}", sha) for sha in (head, base)):
         return "merge_error"
-    if reason in (f"queue_failed:{head}", f"queue_starved:{head}", f"queue_timed_out:{head}"):
+    if reason in (f"queue_failed:{head}", f"queue_timed_out:{head}"):
         return reason
     codes = [f"{code}:{head}:{base}" for code in ("checks_failed", "checks_waiting", "session_waiting",
                                                   "review_waiting", "review_fix", "closing_mismatch",

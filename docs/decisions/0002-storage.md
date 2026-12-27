@@ -64,7 +64,7 @@ latest feed start, latest diaper and snapshot generation time. Allow these optio
 
 - Running nursing side; last feed date and kind with nursing side or bottle amount.
 - Next-feed estimate as a date, only when the interval yields an estimate.
-- Local day, feed count, bottle volume total, wet count and dirty count; preferred volume unit.
+- Preferred volume unit. No day totals since [#743](https://github.com/changelog-app/changelog/issues/743): the widget counts the marks.
 - Up to five recent nursing, bottle or diaper entries, each with kind and date only.
 - A Boolean identifying synthetic practice data. The in-memory demo shows “Practice”
   without care data. Never fall back to the real snapshot
@@ -96,15 +96,19 @@ generation never returns times from the previous mode.
 
 - Last diaper kind: wet, dirty or mixed.
 - Running pump start time only. No pump amounts.
-- Up to 48 day line marks: nursing, bottle or diaper entries that started in the
-  12 hours before generation, each with date, kind and nursing side only.
+- Up to 48 day line marks: nursing, bottle or diaper entries that started no more
+  than 12 hours before generation, each with date, kind and nursing side; since
+  [#743 choice A](https://github.com/changelog-app/changelog/issues/743#issuecomment-8090149134) also a
+  bottle's amount or a diaper's kind. Plus the time since when the marks are complete, if they are.
 
 Never include notes, growth entries, names, milk type, or pump data beyond the
 running pump start. Read older files without these optional fields.
 Lock Screen and StandBy widgets show only times.
 The remote `widget-summary` may return what the widget shows
 ([owner decision, 2026-12-25](https://github.com/changelog-app/changelog/issues/731)): marks of the last
-12 hours, one day's totals, kind, side and amount of the last feed, kind of the last diaper and the
+12 hours, each with a bottle's amount or a diaper's kind
+([#743 choice A](https://github.com/changelog-app/changelog/issues/743#issuecomment-8090149134)),
+one day's totals, kind, side and amount of the last feed, kind of the last diaper and the
 automatic next-feed time. Same exclusions as above, and no entry IDs. A phone publishes it, built by the
 Core code that writes `snapshot.json`; the server checks the fields and passes it on, and never
 folds entries itself ([decided on #731](https://github.com/changelog-app/changelog/issues/731#issuecomment-8078889037),
@@ -134,8 +138,21 @@ without the journal folder fails.
 [Recorded choice A on #435](https://github.com/changelog-app/changelog/issues/435#issuecomment-7875951609)
 allows Quick log actions in locked StandBy after first unlock. Show elapsed time
 only for a running session, never its side. The app resolves the current start
-ID and verifies each save. No journal access in the extension. Bottle opens the
-app for entry. Practice buttons open the app without writing the real journal.
+ID and verifies each save. No journal access in the extension.
+Practice buttons open the app without writing the real journal.
+
+[Recorded choice A on #664](https://github.com/changelog-app/changelog/issues/664#issuecomment-8018608849)
+replaces mandatory Bottle entry. In real mode, one tap repeats the newest visible
+bottle with a positive amount, even in locked StandBy after first unlock.
+The app copies that bottle's exact amount and milk type, including a missing type.
+Without a match, open the Bottle sheet. Save only on submission.
+
+After a verified widget save, allow `confirmation.json` beside `snapshot.json`
+with the same protection and backup exclusion. Store only Bottle, Wet and Dirty
+tap counts and one expiry. No milk type in either file. Never show or speak
+confirmations under privacy redaction, on the Lock Screen or in StandBy.
+Clear on any other publication, app foreground, erase or expiry.
+At process start, remove only expired confirmations so consecutive taps can accumulate.
 
 ## Timeline corrections
 Append corrections against the original entry ID (start ID for timed sessions).
@@ -184,6 +201,9 @@ Verify all new records together before installing the updated journal.
 Restore keeps the local clock for matching Huckleberry records. If an added
 legacy correction has no explicit observations, keep the earlier clock on
 matching imported records for that entry so the correction can see the feed's stop.
+The shared log matches the same way ([sync design §3.1](../sync-design.md#31-merge)): one file
+imported on both phones is one set of entries. Changes stuck by the old rule go up without asking
+([owner answer A on #745](https://github.com/changelog-app/changelog/issues/745#issuecomment-8090265459)).
 
 ## Siri and Shortcuts
 [Recorded choice A](https://github.com/changelog-app/changelog/issues/235#issuecomment-7732019657):

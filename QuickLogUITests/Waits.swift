@@ -14,9 +14,22 @@ extension XCUIElement {
   func wait<Value: Equatable>(
     for property: KeyPath<XCUIElement, Value>, toEqual expected: Value, timeout: TimeInterval
   ) -> Bool {
-    // Any other property of a missing element fails the test.
+    // Any other property of a missing element fails the test, and so does hittability while it still moves.
     let canRead = property as AnyKeyPath == \XCUIElement.exists
-    return poll(timeout) { (canRead || exists) && self[keyPath: property] == expected }
+    let needsRest = property as AnyKeyPath == \XCUIElement.isHittable
+    var last: CGRect?
+    return poll(timeout) {
+      guard canRead || exists else {
+        last = nil
+        return false
+      }
+      if needsRest {
+        let now = frame
+        defer { last = now }
+        guard !now.isEmpty, now == last else { return false }
+      }
+      return self[keyPath: property] == expected
+    }
   }
 
   private func poll(_ timeout: TimeInterval, until done: () -> Bool) -> Bool {

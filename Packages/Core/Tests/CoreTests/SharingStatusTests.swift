@@ -148,16 +148,33 @@ struct SharingStatusTests {
       diagnostics: SyncDiagnostics(
         lastSync: now, heldCount: 2, integrityConflictCount: 1, clockSkewWarning: true,
         status: .synced))
-    #expect(status.showsProblem && status.retry == .pass)
-    #expect(status.reportState != .synced)
+    #expect(status.showsProblem && status.reportState == .failed && status.retry == nil)
     #expect(status.details.contains("1 conflict · This iPhone kept its copy."))
     #expect(status.details.contains("2 entries on hold"))
     #expect(status.details.contains { $0.contains("clock") })
     let held = SharingStatus(
       phase: .active, roster: shared,
       diagnostics: SyncDiagnostics(lastSync: now, heldCount: 1, status: .synced))
-    #expect(held.reportState == .waiting)
+    #expect(held.reportState == .waiting && held.retry == .pass)
     #expect(held.details == ["0 entries waiting", "1 entry on hold"])
+  }
+
+  /// Everything else syncs, and no pass can settle it. Today and Timeline need a failure to speak.
+  @Test func conflictStaysInSettingsWithoutARetry() {
+    func status(_ error: SyncFailure?) -> SharingStatus {
+      SharingStatus(
+        phase: .active, roster: shared,
+        diagnostics: SyncDiagnostics(
+          lastSync: now, integrityConflictCount: 1, lastErrorCode: error?.rawValue,
+          status: error == nil ? .synced : .failed))
+    }
+    let kept = status(nil)
+    #expect(kept.reportState == .failed && kept.retry == nil && kept.showsProblem)
+    #expect(kept.value == "Shared with Sage · Sync conflict")
+    #expect(kept.details.contains("1 conflict · This iPhone kept its copy."))
+    let failed = status(.invalidResponse)
+    #expect(failed.reportState == .failed && failed.retry == .pass)
+    #expect(failed.value == "Shared with Sage · Couldn’t sync")
   }
 
   @Test func failedCheckPreservesOnlyMatchingEnrollmentHistory() {

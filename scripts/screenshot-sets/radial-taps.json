@@ -1,6 +1,6 @@
 {
   "area": "Radial",
-  "minutes": 1.3,
+  "minutes": 1.4,
   "tests": [
     "QuickLogScreenshotTests/testRadialBottleTapAndDrag",
     "QuickLogScreenshotTests/testStopNursingTapAfterRadialCancel"

@@ -34,7 +34,8 @@ Account reports sign-in only. Never copy caregiver names into diagnostics export
 | First pass pending | Shared with Robin · Waiting to sync | Switch on after setup. Empty queue alone cannot prove success. |
 | Pending writes | Shared with Robin · Waiting to sync | “Saved” means saved on this device. Count only finished entries that still need sending. |
 | Offline, roster loaded this launch | Last shared with Robin · Offline | Retry on reconnect. |
-| Other sync failure | Shared with Robin · Couldn't sync | Keep switch on. Without a loaded roster, use “Shared log”. Keep Diagnostics available. |
+| Other sync failure | Shared with Robin · Couldn't sync | Only if the last pass failed; a lost live connection alone says nothing. Keep switch on. Without a loaded roster, use “Shared log”. Keep Diagnostics available. |
+| Kept conflict, passes succeed | Shared with Robin · Sync conflict | Settings only, no Retry: another pass can't settle it. Nothing on Today and Timeline. |
 | Known enrollment, unknown roster | Shared log · Checking caregivers… | Retry roster lookup. Never guess a name or show “Just you”. |
 | Confirmed exit | Sharing ended | Clear roster and invite. Keep saved entries. Offer “Join a partner’s log” first to scan a new invite. |
 
@@ -51,7 +52,7 @@ Without known enrollment, use “Checking sharing…” with Retry.
 
 Keep clock warnings, held-entry details and conflicts visible. Show conflict count and
 “This iPhone kept its copy.” Hide routine detail on the Sync status and Diagnostics screens when healthy.
-Problem reports and exported diagnostics keep all existing sync fields.
+Exported diagnostics keep the state word ([rules](../sync-design.md#8-realtime-and-transport)).
 
 Both phones show active caregivers after redemption and history choice. Mark the current account “You”.
 Show Owner or Partner once per account. Clear names on account, log or enrollment change.
@@ -66,7 +67,10 @@ Show Owner or Partner once per account. Clear names on account, log or enrollmen
 3. **Invite.** Owner only. Before revealing the QR, explain: “Anyone who scans and signs in with Apple can read this log immediately.”
    One use, ten minutes. QR holds only the code. Keep a white quiet zone in both modes.
    Show expiry above the QR. Replace expired QR with Show a new code. Dismissing the QR doesn’t revoke it.
-4. **Scan.** Continue opens the camera prompt: “Scan your partner’s invite code to join their log.” If denied, show Open Settings. Both buttons are at least 60 pt tall. Sign in with Apple if needed.
+4. **Scan.** Continue opens the camera prompt: “Scan your partner’s invite code to join their log.”
+   If denied, show Open Settings.
+   Both buttons fill the sheet width with 16 pt side margins. Minimum height
+   60 pt. Labels have padding and wrap as needed. Sign in with Apple if needed.
    Checking a code doesn’t consume it. New caregiver enters a name. Existing caregiver confirms “Join as Sage” without retyping.
    Use a fresh code per device. Unusable code: ask for a new one and offer Scan again.
 5. **Join.** Redemption grants immediate access. No approval. If the reply is lost, check membership before retrying.

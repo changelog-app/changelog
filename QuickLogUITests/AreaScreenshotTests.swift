@@ -9,6 +9,7 @@ extension QuickLogScreenshotTests {
     let standard = try baselineMeasurements(app)
     let pages = try captureJournal(app)
     show(.dark)
+    pause(1)
     try assertDarkTab("Timeline", in: app)
     app.tabBars.buttons["Timeline"].tap()
     try assertDarkTab("Today", in: app)

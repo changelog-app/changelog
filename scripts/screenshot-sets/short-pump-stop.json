@@ -1,6 +1,6 @@
 {
   "area": "Timers",
-  "minutes": 0.5,
+  "minutes": 0.3,
   "tests": [
     "QuickLogScreenshotTests/testShortPumpStop"
   ],

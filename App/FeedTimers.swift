@@ -74,7 +74,10 @@ enum FeedTimers {
     if !allowed { pending.withLock { $0.removeAll() } }
     for timer in oldestObservedFirst() {
       let id = timer.attributes.sessionID
-      guard system.visibility.update({ $0.dismiss(id, enabled: allowed) }) else { continue }
+      // The list belongs to the real journal. A practice card has nothing to remember there.
+      let real = id.lowercased() == timer.attributes.byID.lowercased()
+      let dismiss = real ? system.visibility.update { $0.dismiss(id, enabled: allowed) } : !allowed
+      guard dismiss else { continue }
       await timer.dismiss()
       try? FeedTimerKindCache.remove(for: id, in: system.kindDirectory)
     }
@@ -87,12 +90,18 @@ enum FeedTimers {
     let enabled = system.enabled()
     enqueue {
       let projection = FeedTimerPlan.Projection(events, realAuthor: realAuthor)
+      guard !system.eraseBlocked() else {
+        return await endUnmatched(open: Set(projection.open.map(\.id)))
+      }
       let allowed = enabled && system.enabled()
       if !allowed { await dismissHidden(enabled: false) }
-      let skipped = system.visibility.update {
-        $0.reconcile(projection, enabled: allowed, moved: merged ? localStart : nil)
-        return $0.skipped
-      }
+      let skipped: Set<UUID> =
+        practiceAuthor != nil
+        ? []
+        : system.visibility.update {
+          $0.reconcile(projection, enabled: allowed, moved: merged ? localStart : nil)
+          return $0.skipped
+        }
       try? FeedTimerKindCache.removeClosed(projection.closed, in: system.kindDirectory)
       guard allowed else { return }
       let timers = oldestObservedFirst()
@@ -100,9 +109,11 @@ enum FeedTimers {
         projection, timers, practiceAuthor, localStart, filter: (skipped, merged))
       let byID = Dictionary(uniqueKeysWithValues: timers.map { ($0.id, $0) })
       await end(Set(plan.end), of: timers)
+      guard !system.eraseBlocked() else { return }
       let changed = Set(
         projection.open.compactMap { !skipped.contains($0.id) && cache($0) ? $0.id : nil })
       for (id, session) in plan.keep {
+        guard !system.eraseBlocked() else { return }
         if let practiceAuthor { pending.withLock { _ = $0[practiceAuthor]?.remove(session.id) } }
         guard let timer = byID[id], let content = content(for: session) else { continue }
         let updated =
@@ -113,7 +124,7 @@ enum FeedTimers {
       }
       guard system.authorized() else { return }
       for session in plan.start {
-        guard system.enabled(), let content = content(for: session)
+        guard !system.eraseBlocked(), system.enabled(), let content = content(for: session)
         else { continue }
         let id = session.id.uuidString.lowercased()
         let attributes = FeedTimerAttributes(
@@ -181,13 +192,19 @@ enum FeedTimers {
     await enqueue {
       let existing = oldestObservedFirst()
       guard !existing.isEmpty, let open = try? await journal.openTimerIDs() else { return }
-      for timer in existing {
-        let identifier = timer.attributes.sessionID
-        if let id = UUID(uuidString: identifier), open.contains(id) { continue }
-        await timer.dismiss()
-        try? FeedTimerKindCache.remove(for: identifier, in: system.kindDirectory)
-      }
+      await endUnmatched(open: open, among: existing)
     }.value
+  }
+
+  private static func endUnmatched(
+    open: Set<UUID>, among existing: [FeedTimerSystem.Card]? = nil
+  ) async {
+    for timer in existing ?? oldestObservedFirst() {
+      let identifier = timer.attributes.sessionID
+      if let id = UUID(uuidString: identifier), open.contains(id) { continue }
+      await timer.dismiss()
+      try? FeedTimerKindCache.remove(for: identifier, in: system.kindDirectory)
+    }
   }
 
   static func clear(practice: Bool) async {

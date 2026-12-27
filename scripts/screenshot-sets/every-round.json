@@ -1,6 +1,6 @@
 {
   "area": "EveryRound",
-  "minutes": 1.0,
+  "minutes": 0.7,
   "tests": [
     "TimerFailureTests/testTimerControlsPreserveFailedDiaperUntilRetry"
   ]

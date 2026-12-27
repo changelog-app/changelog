@@ -5,10 +5,7 @@
     "QuickLogScreenshotTests/testPractice"
   ],
   "paths": [
-    "App/PracticeLaunch.swift",
-    "App/QuickLogCards.swift",
-    "App/QuickLogView.swift",
-    "App/TimelineScreen.swift"
+    "App/PracticeLaunch.swift"
   ],
   "light": [
     "quick-log-light-practice",

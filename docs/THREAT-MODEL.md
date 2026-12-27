@@ -22,7 +22,7 @@ proof of enforcement.
   exports for tests and screenshots.
 - Home Screen widgets reveal up to 48 feed and diaper marks from the last 12 hours.
   VoiceOver can read the last bottle amount, nursing side and diaper kind on all sizes.
-  The large widget also reveals today's totals.
+  The large widget also reveals their totals.
   Lock Screen widgets (Care times, Next feed estimate) and StandBy
   expose only times. Lock Screen times stay visible while the phone is locked, including
   Always On ([owner choice L5 B on #79](https://github.com/changelog-app/changelog/issues/79#issuecomment-7884069023)).
@@ -40,8 +40,15 @@ proof of enforcement.
   [field list](sync-design.md#94-widget-content).
 - Quick log shows running timers and accepts taps in locked StandBy after first unlock
   ([choice A](https://github.com/changelog-app/changelog/issues/435#issuecomment-7875951609)).
-  Anyone holding the phone can log diapers or change a visible timer.
-  Bottle requires app entry. The app rejects stale log actions outside real mode.
+  Anyone holding the phone can log diapers, change a visible timer or repeat a bottle
+  without authentication ([#664 choice A](https://github.com/changelog-app/changelog/issues/664#issuecomment-8018608849)).
+  A mistaken tap can add a real entry. Correct it in Timeline.
+  Only the app reads the last usable bottle's amount and milk type from the journal.
+  Without one, Bottle opens the sheet. The app rejects stale log actions outside real mode.
+  `confirmation.json` reveals only recent Bottle, Wet and Dirty tap counts and expiry.
+  It shares the snapshot's protection and backup exclusion. Neither file includes milk type.
+  Delete confirmations on expiry, foreground, erase or any other publication.
+  Never show or speak them under redaction, on the Lock Screen or in StandBy.
 - Timeline deletion hides an entry from app reads. Original values remain
   recoverable from the local journal and device backups. The confirmation
   dialog discloses retention. Purging deleted values is a follow-up
@@ -195,10 +202,10 @@ proof of enforcement.
 - Background and widget push bodies contain only an APS refresh flag. Apple
   sees the destination token and timing, not journal entries or caregiver IDs.
 - Every active device in a log gets pushes, the author's other devices included
-  (#662). Sign-out and erase delete the device row; Leave, Remove and End drop its
-  active membership. Sweep and send both recheck. Sign-out and erase finish only
-  after the server deletes the device. Local recovery from an unconfirmed account
-  deletion is the exception (above): that device can get contentless wakes until its retry.
+  (#662). Leave, Remove and End drop active membership. Sweep and send both recheck.
+  Sign-out waits for device removal. Offline erase and local recovery from an
+  unconfirmed account deletion can leave the device row behind. That device may
+  still get contentless wakes; local credentials and journal data cannot be restored.
 - `x-device-id` = random install ID. It only skips a push to the caller's own device; naming
   another member's device does nothing. The private `marks` table holds a SHA-256 of account and
   device until the next sweep, normally seconds, then clears it. The row goes with its job after
@@ -217,11 +224,14 @@ proof of enforcement.
   key can read the last feed, last diaper, nursing start and last change
   times for one active membership, and since 2026-12-25 what a widget shows
   ([owner decision, #731](https://github.com/changelog-app/changelog/issues/731)): feed and diaper
-  marks of the last 12 hours, one day's totals, kind, side and amount of the last feed, kind of the
-  last diaper, the automatic next-feed time. It cannot read or write journal entries. Never in
+  marks of the last 12 hours, since 2026-12-26 with each bottle's amount and each diaper's kind
+  ([choice A, #743](https://github.com/changelog-app/changelog/issues/743#issuecomment-8090149134)),
+  one day's totals, kind, side and amount of the last feed, kind of the last diaper, the automatic next-feed time. It cannot read or write journal entries. Never in
   the answer: notes, names, milk type, growth, pumps, entry IDs, authors. Database and function
-  each rebuild it from the field list, whatever a phone sends. Leave, Remove, End, sign-out, erase
-  and account deletion end access as before. `Cache-Control: no-store`; no logs of content.
+  each rebuild it from the field list, whatever a phone sends. Stale content reveals no amount or
+  diaper kind from more than 12 hours ago, except the last feed and diaper
+  and one day's totals for builds through 2836.
+  Leave, Remove, End, sign-out, erase and account deletion end access as before. `Cache-Control: no-store`; no logs of content.
 - A member's phone sends that content. A modified client could publish wrong totals
   to the other phones' widgets, as it could already log wrong entries. Opening the app shows the
   entries themselves.
@@ -263,7 +273,8 @@ proof of enforcement.
 - [#652 choice A](https://github.com/changelog-app/changelog/issues/652#issuecomment-8012375052):
   erase even if device removal is unconfirmed. Warn and explain how to stop sharing.
   Erase ends local and legacy practice Live Activities. Relaunch leaves the erased journal absent.
-  A signed-out background wake only ends unmatched timers. [Current delivery](sync-design.md#92-planning-per-event)
+  A signed-out background wake or interrupted erase only ends unmatched timers.
+  [Current delivery](sync-design.md#92-planning-per-event)
   sends no remote starts, even for retained tokens. The migration ended legacy sessions, so queued
   starts fail validation. Check on two phones with the erased app terminated.
   The simulator cannot prove APNs delivery.
@@ -318,8 +329,8 @@ model family, or held (owner 2026-12-24). Rules and path
 lists come from main; the PR's own copy is diff data.
 
 [Owner's queue decision](https://github.com/changelog-app/changelog/issues/143):
-`ci-core` and `ci-ios` required, no bypass; GitHub tests merge groups
-against `main`. Verify effective ruleset and bypass settings separately.
+`ci-core` and `ci-ios` required, no bypass; merge groups run the Linux checks
+against `main`, the iOS round is the PR's own (owner 2026-12-26). Verify effective ruleset and bypass settings separately.
 Controller checks live PR state and required CI before requesting admission.
 Copilot PRs also need a finished session on the live head and no hold label.
 Runner stop between `gh pr merge --auto` and queue check can leave a

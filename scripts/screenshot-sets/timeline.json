@@ -1,6 +1,6 @@
 {
   "area": "Timeline",
-  "minutes": 3.0,
+  "minutes": 2.5,
   "tests": [
     "QuickLogScreenshotTests/testTimeline"
   ],
@@ -9,6 +9,7 @@
     "App/EntryEditor.swift",
     "App/EntryLogTitle.swift",
     "App/Growth*.swift",
+    "App/QuickLogStore+Undo.swift",
     "App/TimelineScreen.swift"
   ],
   "light": [

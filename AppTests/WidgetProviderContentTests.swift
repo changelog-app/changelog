@@ -54,6 +54,7 @@
           .refreshedEntry(isPreview: false)
         #expect((entry.content.snapshot == local) == saves)
         #expect((entry.content.snapshot?.lastFeed == nil) == saves)
+        #expect(entry.content.snapshot?.totals(now: now)?.feeds == (saves ? 0 : 1))
       }
     }
   }

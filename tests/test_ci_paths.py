@@ -77,7 +77,7 @@ class CiPathsTests(unittest.TestCase):
     def test_skip_only_when_no_trigger_path_changed_and_fails_closed(self):
         docs = [[{"filename": "docs/a.md"}, {"filename": "scripts/factory/x.py"}]]
         renamed = [[{"filename": "docs/a.md", "previous_filename": "App/a.swift"}]]
-        pr = {"EVENT": "pull_request", "PR_NUMBER": "7"}
+        pr = {"PR_NUMBER": "7"}
         skip = lambda responses, **env: self.run_mode("skip", responses, **env)[0]  # noqa: E731
         self.assertEqual(skip({"pulls/7/files": docs}, **pr), "skip=true")
         self.assertEqual(skip({"pulls/7/files": renamed}, **pr), "skip=false")
@@ -86,14 +86,9 @@ class CiPathsTests(unittest.TestCase):
         self.assertEqual(skip({"pulls/7/files": [[{"filename": "supabase/migrations/1.sql"}, {"filename": "docs/a.md"}]]}, **pr),
                          "skip=true")
         self.assertEqual(skip({"pulls/7/files": [[{"filename": "Packages/Core/Sources/Core/Feed.swift"}]]}, **pr), "skip=false")
-        group = {"EVENT": "merge_group", "BASE_SHA": "b" * 40, "HEAD_SHA": "c" * 40}
-        compare = f"compare/{'b' * 40}...{'c' * 40}"
-        self.assertEqual(skip({compare: [{"status": "ahead", "files": docs[0]}]}, **group), "skip=true")
-        self.assertEqual(skip({compare: [{"status": "ahead", "files": docs[0] * 150}]}, **group), "skip=false")
-        self.assertEqual(skip({compare: [{"status": "diverged", "files": docs[0]}]}, **group), "skip=false")
         test, screens = ci_paths.shares(ci_paths.areas(None))
         self.assertEqual(self.run_mode("skip", {}, **pr),  # API error: every area, as on main.
-                         ["skip=false", f"test_areas={test}", f"screens_areas={screens}", "planned=", "timer=true"])
+                         ["skip=false", f"test_areas={test}", f"screens_areas={screens}", "planned=", "layout=true", "timer=true"])
         self.assertEqual({*test.split(","), *screens.split(",")}, ci_paths.areas(None) - {ci_paths.EVERY})
 
     @staticmethod
@@ -107,13 +102,11 @@ class CiPathsTests(unittest.TestCase):
                 (["App/BackupMessages.swift"], {"BackupExport", "BackupRestore"}),
                 (["App/JournalSyncFeedback.swift"], {"OfflineSync"}), (["App/EstimateBox.swift"], {"Estimates", "Today"}),
                 (["App/NewerEntriesNotice.swift", "App/EntryEditor.swift"], {"Timeline"}),
-                # A screen runs in every area that takes a picture of it (review of #748).
-                (["App/TimelineScreen.swift"], {"DayLine", "FailedSave", "OfflineSync", "Practice", "Timeline"}),
-                (["App/CaregiversScreen.swift"], {"OfflineSync", "SharingHealth", "SharingSetup", "Timeline"}),
-                (["App/SettingsView.swift"], {"Account", "Estimates", "OfflineSync", "Settings", "SharingHealth", "SharingSetup"}),
+                # A screen's file runs its own area, not every area that takes a picture of it (ADR 0025).
+                (["App/TimelineScreen.swift"], {"Timeline"}), (["App/CaregiversScreen.swift"], {"SharingSetup"}),
+                (["App/SettingsView.swift"], {"Settings"}),
                 (["App/RadialNew.swift"], {"Radial"}),
-                (["App/QuickLogView.swift"], {"Account", "Estimates", "FailedSave", "LogSheets", "OfflineSync", "Practice",
-                                                 "Settings", "Timers", "Today"}),
+                (["App/QuickLogView.swift"], {"FailedSave", "Today"}),
                 (["App/Assets.xcassets/glyph-mixed.imageset/glyph-mixed.svg"], {"LogSheets", "Today", "Widgets"}),
                 # Sync, services, Core and tests: no picture shows them.
                 (["App/SyncClient.swift", "App/Sync/SyncEventRecord.swift", "Packages/Core/Sources/Core/Journal.swift",
@@ -140,6 +133,12 @@ class CiPathsTests(unittest.TestCase):
         self.assertEqual(ci_paths.areas(self.changed("App/ErasePhoneButton.swift"), plan), {"Settings", "Timers"})
         self.assertEqual(ci_paths.areas([], "`timeline-dark-2` `save-failed-today-light-ax5-2`"), {"FailedSave", "Timeline"})
         self.assertEqual(ci_paths.areas([], "`widget-quick-log-edit-dark`"), {"WidgetEditor", "Widgets"})
+
+    def test_interrupted_erase_routes_to_settings_pair(self):
+        self.assertEqual(ci_paths.areas(self.changed("App/PhoneErase.swift")), {"Settings"})
+        for palette in ("light", "dark"):
+            with self.subTest(palette=palette):
+                self.assertEqual(ci_paths.areas([], f"`settings-erase-interrupted-{palette}`"), {"Settings"})
 
     @staticmethod
     def edit(text, *lines, **more):
@@ -182,7 +181,7 @@ extension QuickLogScreenshotTests {
   #endif
 
   private final class Box {
-    let id = guarded()
+    let id = guarded("https://a.b", app.home())
   }
 
   @MainActor internal func testTimers() throws { try seed("{", Box()) }
@@ -190,6 +189,10 @@ extension QuickLogScreenshotTests {
   func only() {}
 
   override func setUp() {}
+}
+
+extension XCUIApplication {
+  func home() {}
 }
 """
         rows = text.splitlines()
@@ -202,16 +205,18 @@ extension QuickLogScreenshotTests {
             areas = lambda **more: ci_paths.areas(self.changed(shared, **more))  # noqa: E731
             self.assertEqual(ci_paths.areas(self.changed("App/New.swift")), {"Today"})
             self.assertEqual(ci_paths.areas(self.changed("App/NewClient.swift")), set())
-            # Its own test; a helper's tests, through another helper too; Today without a picture. A line of no function,
-            # property or type: every test in the file.
-            both, every = {"DayLine", "Timers"}, {"DayLine", "MainOnly", "Timers"}
+            # Its own test; a helper's area, through another helper too, the shortest of several; Today without a picture. A
+            # line of no function, property or type says nothing.
+            both, every, today = {"DayLine"}, {"DayLine", "MainOnly", "Timers"}, {"Today"}
             for code, found in (('"x")', {"DayLine"}), ("only()", {"MainOnly", "Today"}), ("static let wait", both),
                                 ("_ name: String", both), ("app(Self.wait", both), ("      b", both), ("a()", {"Timers"}),
-                                ("let id", {"Timers"}), ("func only", {"MainOnly", "Today"}), ("import XCTest", every),
-                                ("extension", every), ("setUp", every)):
+                                ("let id", {"Timers"}), ("func only", {"MainOnly", "Today"}), ("import XCTest", today),
+                                ("extension", today), ("setUp", both), ("func home", {"Timers"})):
                 with self.subTest(code=code):
                     self.assertEqual(areas(**self.edit(text, at(code))), found)
             self.assertEqual(areas(**self.edit(text, at('"x")'), at("only()"))), {"DayLine", "MainOnly"})
+            # A chosen area that uses the shared helper is its try.
+            self.assertEqual(areas(**self.edit(text, at("a()"), at("_ name: String"))), {"Timers"})
             # Only added or only removed lines: an attribute, a blank line in a string, a line between two functions.
             def one(sign, line):
                 kept = [f" {rows[n - 1]}" for n in (line - 1, line) if n != line or sign == "-"]
@@ -220,9 +225,9 @@ extension QuickLogScreenshotTests {
                         "changes": 1}
             self.assertEqual(areas(**one("+", at("@available"))), {"MainOnly", "Today"})
             self.assertEqual(areas(**one("+", at("      b") - 1)), both)
-            self.assertEqual(areas(**one("-", at("@available"))), every)
+            self.assertEqual(areas(**one("-", at("@available"))), {"DayLine", "MainOnly"})
             gone = {"patch": "@@ -3,2 +3,1 @@\n-  override func tearDown() {}\n extension QuickLogScreenshotTests {", "changes": 1}
-            self.assertEqual(areas(**gone), ci_paths.areas(None))
+            self.assertEqual(len(areas(**gone)), 1)
             # No patch, one cut short in its changes or its context, or main moved the lines: everything in the file.
             fits = self.edit(text, at('"x")'))
             for more in ({}, {**fits, "changes": 9}, {**fits, "patch": fits["patch"].replace("-9,1 +9,1", "-9,2 +9,2")},
@@ -237,21 +242,28 @@ extension QuickLogScreenshotTests {
                 path, text = f"QuickLogUITests/{file.name}", file.read_text(encoding="utf-8")
                 for line in range(1, len(text.splitlines()) + 1):
                     self.assertTrue(ci_paths.areas(self.changed(path, **self.edit(text, line))) & pictures, (path, line))
-        # Shared helpers no single area owns (review of #748).
+        # Owner 2026-12-25, changed files only: a helper of several areas runs one of them, a helper of one area only that one.
         for name, code, areas in (("CaregiverScreens", "func openCaregivers", {"OfflineSync", "SharingHealth", "SharingSetup"}),
                                   ("LogSheetEvidence", "func revealLogSheetControl", {"FailedSave", "LogSheets"}),
-                                  ("SettingsScreens", "func setTextSize", {"MainOnly"}),
+                                  ("SyntheticJournal", "func launchOnFreshSimulator", pictures),
                                   ("EvidenceTestCase", "override func record", pictures),
-                                  ("SyntheticJournal", "func launchOnFreshSimulator", {"Account", "Settings", "Timeline", "Today"})):
+                                  ("ConcurrentTimerScreens", "func captureFailedSave", {"FailedSave"}),
+                                  # #714: every `button.label` and `.tap()` counted as a use, so all 22 areas ran.
+                                  # `XCTWaiter.wait(` counted too, so an edit of our `wait` tried an area that never calls it.
+                                  ("Waits", "func wait<Value", pictures - {"Practice"}),
+                                  ("HomeWidgetEvidence", "func label", {"WidgetEditor", "Widgets"}),
+                                  ("HomeWidgetEvidence", "func tap(", {"WidgetEditor", "Widgets"})):
             path = f"QuickLogUITests/{name}.swift"
             text = (ROOT / path).read_text(encoding="utf-8")
             line = next(n for n, row in enumerate(text.splitlines(), 1) if code in row)
-            self.assertLessEqual(areas, ci_paths.areas(self.changed(path, **self.edit(text, line))), code)
+            found = ci_paths.areas(self.changed(path, **self.edit(text, line)))
+            self.assertLessEqual(found, areas, code)
+            self.assertEqual(len(found - {"WidgetEditor"}), 1, code)  # The editor brings the boards.
 
     def test_one_mac_until_the_selected_minutes_pass_thirty(self):
-        sets = {n: {"area": n, "minutes": m} for n, m in (("A", 9), ("B", 6), ("C", 5), ("D", 1), (ci_paths.EVERY, 1.3))}
-        self.assertEqual(ci_paths.shares({"A", "B"}, sets), ("A,B", "none"))  # 29.3
-        self.assertEqual(ci_paths.shares({"A", "B", "D"}, sets), ("B,D", "A"))  # 30.3
+        sets = {n: {"area": n, "minutes": m} for n, m in (("A", 7), ("B", 6), ("C", 5), ("D", 1), (ci_paths.EVERY, 1.3))}
+        self.assertEqual(ci_paths.shares({"A", "B"}, sets), ("A,B", "none"))  # 29.2
+        self.assertEqual(ci_paths.shares({"A", "B", "D"}, sets), ("B,D", "A"))  # 30.2
         self.assertEqual(ci_paths.shares({"A", "B", "C", "D", ci_paths.EVERY}, sets), ("B,C", "A,D"))
         self.assertEqual(ci_paths.shares(set(), sets), ("none", "none"))
         # The editor stays with the widget boards, which warm its simulator, and takes no second Mac without other areas.
@@ -263,24 +275,43 @@ extension QuickLogScreenshotTests {
             self.assertEqual(ci_paths.shares(ci_paths.areas(self.changed(*paths)))[1], "none", paths)
 
     def test_a_round_reads_its_paths_and_the_plan_it_builds(self):
-        pr = {"EVENT": "pull_request", "PR_NUMBER": "7"}
-        self.assertEqual(ci_paths.CLOSES.pattern, review.LINKS.pattern)
-        bot = {"id": ci_paths.BOT}  # Anyone can comment on an issue; only the factory's plan counts.
-        files = {"pulls/7/files": [self.changed("App/ErasePhoneButton.swift")], "pulls/7": [{"body": "- Fixes #5\n- Fixes #6\n"}],
+        pr = {"PR_NUMBER": "7"}
+        bot = {"id": ci_paths.BOT_ID}  # Anyone can comment on an issue; only the factory's plan counts.
+        files = {"pulls/7/files": [self.changed("App/ErasePhoneButton.swift")], "pulls/7": [{"body": "- Fixes #5. The plan's two pictures.\n- Fixes #6\n"}],
                  "issues/5/comments": [[{"user": bot, "body": "timers"}, {"user": None, "body": "Factory plan (v1)"},
                                         {"user": {"id": 1}, "body": "Factory plan (v1)\n`radial-pump-large-light`"},
                                         {"user": bot, "body": "Factory plan (v1)\n`growth-dark-1` `timeline-dark-2`"}]]}
         self.assertEqual(self.run_mode("skip", files, **pr),
-                         ["skip=false", "test_areas=Settings,Timeline", "screens_areas=none", "planned=timeline-dark-2", "timer=false"])
+                         ["skip=false", "test_areas=Settings,Timeline", "screens_areas=none", "planned=timeline-dark-2", "layout=false", "timer=false"])
         with patch.object(ci_paths, "registry", side_effect=ValueError):  # Each job then runs its half of everything.
             self.assertEqual(self.run_mode("skip", files, **pr),
-                             ["skip=false", "test_areas=", "screens_areas=", "planned=timeline-dark-2", "timer=false"])
+                             ["skip=false", "test_areas=", "screens_areas=", "planned=timeline-dark-2", "layout=false", "timer=false"])
         del files["issues/5/comments"]  # No answer (nor from #6 above): the paths alone.
         self.assertEqual(self.run_mode("skip", files, **pr),
-                         ["skip=false", "test_areas=Settings", "screens_areas=none", "planned=", "timer=false"])
+                         ["skip=false", "test_areas=Settings", "screens_areas=none", "planned=", "layout=false", "timer=false"])
         files = {"pulls/7/files": [self.changed("QATour/FeedTimerTour.swift")]}
         self.assertEqual(self.run_mode("skip", files, **pr),
-                         ["skip=false", "test_areas=none", "screens_areas=none", "planned=", "timer=true"])
+                         ["skip=false", "test_areas=none", "screens_areas=none", "planned=", "layout=false", "timer=true"])
+
+    def test_layout_suites_run_when_something_they_draw_changed(self):
+        for path in ("Widgets/QuickLogFace.swift", "Widgets/NewFace.swift", "Shared/CareDayLine.swift", "Shared/MinuteText.swift",
+                     "App/Pebble/PebbleWidgetTokens.swift", "Packages/Core/Sources/Core/DayLineWindow.swift",
+                     "Shared/CareWidgetFile.swift", "Packages/Core/Sources/Core/WidgetSnapshot+Shared.swift",
+                     "docs/design/pebble-tokens.json", "AppTests/WidgetTextLayoutTests.swift", ".github/workflows/ci.yml"):
+            self.assertTrue(ci_paths.draws(["App/QuickLogStore.swift", path]), path)
+        self.assertTrue(ci_paths.draws(None))
+        # Their 5 minutes count: with them this round needs a second Mac.
+        sets = {"a.json": {"area": "A", "minutes": 6}, "b.json": {"area": "B", "minutes": 5}}
+        self.assertEqual(ci_paths.shares({"A", "B"}, sets), ("A,B", "none"))
+        self.assertEqual(ci_paths.shares({"A", "B"}, sets, ci_paths.SETUP + ci_paths.SUITES), ("B", "A"))
+
+    def test_layout_suites_stay_out_of_every_other_round(self):
+        self.assertFalse(ci_paths.draws(["App/QuickLogStore.swift", "App/QAHooks.swift", "project.yml", "AppTests/WidgetProviderTests.swift",
+                                         "Packages/Core/Sources/Core/Journal.swift", *ci_paths.NO_LAYOUT[:3],
+                                         "Widgets/ChangelogWidgets.entitlements", *ci_paths.NO_LAYOUT[4:]]))
+        for path in ci_paths.NO_LAYOUT:  # Really there, and nothing to draw.
+            for file in ci_paths.ROOT.glob(path):
+                self.assertNotIn("import SwiftUI", file.read_text(encoding="utf-8"), path)
 
     def test_every_ui_test_has_one_area_and_every_area_shows_light_and_dark(self):
         sets, names, tests, shown = ci_paths.registry(), [], [], {}
@@ -313,54 +344,45 @@ extension QuickLogScreenshotTests {
         # A test no set lists would never run.
         self.assertEqual(sorted(t for t in tests if not t.startswith("QATour/")), sorted(written))
 
-    def test_main_push_proof_accepts_a_skipped_group_only_without_trigger_changes_since_last_tested_main(self):
-        sha, tested = "c" * 40, "a" * 40
-        def jobs(conclusion):
-            return [{"jobs": [{"name": "ci-ios", "conclusion": conclusion}]}]
-        def runs(path):
-            if "event=merge_group&head_sha" in path:
-                return [{"workflow_runs": [{"id": 1, "head_sha": sha}]}]
-            return [{"workflow_runs": [{"id": 2, "head_sha": "d" * 40}, {"id": 3, "head_sha": tested}]}]
-        def responses(group, files):
-            return {"actions/workflows/ci.yml/runs": runs, "actions/runs/1/": jobs(group), "actions/runs/2/": jobs("failure"),
-                    "actions/runs/3/": jobs("success"), f"compare/{tested}...{sha}": [{"status": "ahead", "files": files}]}
-        env = {"HEAD_SHA": sha}
-        tested = lambda group, files: self.run_mode("proof", responses(group, files), **env)[0]  # noqa: E731
-        self.assertEqual(tested("success", []), "tested=true")
-        self.assertEqual(tested("skipped", [{"filename": "docs/a.md"}]), "tested=true")
-        self.assertEqual(tested("skipped", [{"filename": "App/a.swift"}]), "tested=false")
-        self.assertEqual(tested("failure", []), "tested=false")
+    GREEN = {"ci-ios-test": "success", "ci-ios-screens": "success", "ci-ios": "success"}
 
-    def test_merge_group_skips_mac_when_its_pr_head_passed_both_shards_and_no_trigger_changed_since(self):
-        # Owner drain 2026-12-19: 19 groups 12-18/19 cost ~12 Mac-min each; about half only repeated a passed suite.
-        base, head, group = "b" * 40, "a" * 40, "c" * 40
-        def responses(delta, shards, parents=(base, head)):
-            def runs(path):
-                if "event=pull_request&head_sha" in path:
-                    return [{"workflow_runs": [{"id": 4, "head_sha": head}]}]
-                if "event=merge_group&head_sha" in path:
-                    return [{"workflow_runs": [{"id": 1, "head_sha": group}]}]
-                return [{"workflow_runs": []}]
-            return {f"compare/{base}...{group}": [{"status": "ahead", "files": [{"filename": "App/a.swift"}]}],
-                    f"commits/{group}": [{"parents": [{"sha": p} for p in parents]}],
-                    f"compare/{head}...{group}": [{"status": "ahead", "files": [{"filename": f} for f in delta]}],
-                    "actions/workflows/ci.yml/runs": runs,
-                    "actions/runs/1/": [{"jobs": [{"name": "ci-ios", "conclusion": "skipped"}]}],
-                    "actions/runs/4/": [{"jobs": [{"name": n, "conclusion": c} for n, c in shards.items()]}]}
-        green = {"ci-ios-test": "success", "ci-ios-screens": "success", "ci-ios": "success"}
-        env = {"EVENT": "merge_group", "BASE_SHA": base, "HEAD_SHA": group}
-        skip = lambda *a, **k: self.run_mode("skip", responses(*a, **k), **env)[0]  # noqa: E731
-        self.assertEqual(skip(["docs/a.md", "scripts/factory/x.py"], green), "skip=true")
-        self.assertEqual(skip([], green), "skip=true")  # Tree equals the tested head.
-        self.assertEqual(skip(["App/b.swift"], green), "skip=false")  # main moved app code since.
-        # Owner 2026-12-20: merge groups compile only; the head's test shard compiled the tree (screens skip by design).
-        self.assertEqual(skip([], green | {"ci-ios-screens": "skipped"}), "skip=true")
-        self.assertEqual(skip([], green | {"ci-ios": "failure"}), "skip=false")
-        self.assertEqual(skip([], green | {"ci-ios-test": "failure"}), "skip=false")
-        self.assertEqual(skip([], green, parents=(base,)), "skip=false")
-        # Main push of that group: proof accepts it, so the skip does not move the Mac run to main.
-        self.assertEqual(self.run_mode("proof", responses([], green), HEAD_SHA=group)[0], "tested=true")
-        self.assertEqual(self.run_mode("proof", responses(["App/b.swift"], green), HEAD_SHA=group)[0], "tested=false")
+    def merged(self, *merges, base="b" * 40):
+        """Responses for a push of queue merges, oldest first: (sha, changed paths, the PR head's CI jobs or None)."""
+        found = {}
+        for n, (sha, paths, jobs) in enumerate(merges, 40):
+            head = sha[:20] + "9" * 20
+            found |= {f"commits/{sha}": [{"parents": [{"sha": base}, {"sha": head}]}],
+                      f"compare/{base}...{sha}": [{"status": "ahead", "files": [{"filename": f} for f in paths]}],
+                      f"actions/workflows/ci.yml/runs?event=pull_request&head_sha={head}": [
+                          {"workflow_runs": [] if jobs is None else [{"id": n, "head_sha": head}]}],
+                      f"actions/runs/{n}/jobs": [{"jobs": [{"name": k, "conclusion": v} for k, v in (jobs or {}).items()]}]}
+            base = sha
+        return found
+
+    def test_testflight_proof_needs_the_own_round_of_every_pr_the_push_merged(self):
+        # Owner 2026-12-26: merge groups start no Mac job, so the PR's round is the only one before TestFlight.
+        before, low, top, app, docs = "b" * 40, "c" * 40, "d" * 40, ["App/a.swift"], ["docs/a.md"]
+        def tested(*merges, **env):
+            responses = {k: v for k, v in self.merged(*merges).items() if k not in env.pop("drop", ())}
+            return self.run_mode("proof", responses, HEAD_SHA=merges[-1][0], **({"BEFORE_SHA": before} | env))[0]
+        for merges, passed in (([(low, app, self.GREEN)], True), ([(low, docs, None)], True),
+                               ([(low, app, self.GREEN | {"ci-ios-screens": "skipped"})], True),  # One Mac was enough.
+                               ([(low, app, None)], False),
+                               ([(low, app, self.GREEN | {"ci-ios-test": "cancelled", "ci-ios": "skipped"})], False),
+                               ([(low, app, self.GREEN | {"ci-ios-test": "failure", "ci-ios": "failure"})], False),
+                               ([(low, app, self.GREEN | {"ci-ios": "failure"})], False),  # The second Mac was red.
+                               ([(low, app, self.GREEN), (top, docs, None)], True),
+                               ([(low, app, None), (top, docs, None)], False),  # Hidden under a docs merge.
+                               ([(low, app, None), (top, app, self.GREEN)], False),
+                               ([(low, docs * ci_paths.COMPARE_CAP, self.GREEN)], True),  # Too many files to list: its round.
+                               ([(low, docs * ci_paths.COMPARE_CAP, None)], False)):
+            with self.subTest(merges=[(m[0][0], m[1][0], m[2]) for m in merges]):
+                self.assertEqual(tested(*merges), f"tested={'true' if passed else 'false'}")
+        for before_sha in ("0" * 40, "", "e" * 40):  # Unknown start: the rest of the push is unproven.
+            self.assertEqual(tested((low, app, self.GREEN), BEFORE_SHA=before_sha), "tested=false")
+        direct = self.merged((low, app, self.GREEN)) | {f"commits/{low}": [{"parents": [{"sha": before}]}]}
+        self.assertEqual(self.run_mode("proof", direct, HEAD_SHA=low, BEFORE_SHA=before)[0], "tested=false")  # No queue merge.
+        self.assertEqual(self.run_mode("proof", {}, HEAD_SHA=low, BEFORE_SHA=before)[0], "tested=false")  # API error.
 
     def test_main_push_uploads_only_when_it_changed_the_shipped_app_and_on_any_doubt(self):
         # Owner #79 comment 7904776029: docs and factory merges ship the same binary; never guess, upload when unsure.
@@ -396,18 +418,14 @@ extension QuickLogScreenshotTests {
             return [{"jobs": [{"name": "testflight", "steps": [
                 {"name": "Archive, cloud-sign and upload to TestFlight", "conclusion": conclusion},
                 {"name": ci_flow.UPLOADED + sha, "conclusion": conclusion}]}]}]
-        def responses(group="success", records=None):
+        def responses(round=self.GREEN, records=None):
             records = records or {}
             found = {f"compare/{own}...main": [{"status": "ahead", "commits": [{"sha": s} for s in (app, side, docs, untested)]}],
                      "actions/workflows/ci.yml/runs?event=push&branch=main": [{"workflow_runs": [
                          push(13, untested), push(12, docs), push(11, app), push(10, own), push(9, old)]}]}
-            for sha, run, conclusion in ((untested, 23, "failure"), (docs, 22, "success"), (app, 21, group)):
-                found[f"actions/workflows/ci.yml/runs?event=merge_group&head_sha={sha}"] = [{"workflow_runs": [
-                    {"id": run, "head_sha": sha}]}]
-                found[f"actions/runs/{run}/jobs"] = [{"jobs": [{"name": "ci-ios", "conclusion": conclusion}]}]
             # Each push's base is the next older main push run's head: own → app, then app → docs (separate push).
-            found[f"compare/{own}...{app}"] = [{"status": "ahead", "files": [{"filename": "App/a.swift"}]}]
-            found[f"compare/{app}...{docs}"] = [{"status": "ahead", "files": [{"filename": "docs/a.md"}]}]
+            found |= self.merged((app, ["App/a.swift"], round), (docs, ["docs/a.md"], None), (untested, ["App/b.swift"], None),
+                                 base=own)
             for n in (13, 12, 11, 10, 9):
                 found[f"actions/runs/{n}/jobs"] = records.get(n, [{"jobs": [{"name": "proof", "steps": []}]}])
             return found
@@ -416,8 +434,8 @@ extension QuickLogScreenshotTests {
         self.assertEqual(latest(records={9: uploaded(app)}), [f"sha={app}", "built=9"])  # Superseded: skip green.
         self.assertEqual(latest(records={9: uploaded(app, "failure")}), [f"sha={app}", "built="])
         self.assertEqual(latest(records={9: uploaded(own)}), [f"sha={app}", "built="])  # Older upload: newer app wins.
-        self.assertEqual(latest(group="failure"), [f"sha={own}", "built="])  # Nothing newer passed the gate.
-        self.assertEqual(latest(group="failure", records={12: uploaded(own)}), [f"sha={own}", "built=12"])
+        self.assertEqual(latest(round=None), [f"sha={own}", "built="])  # Nothing newer passed its round.
+        self.assertEqual(latest(round=None, records={12: uploaded(own)}), [f"sha={own}", "built=12"])
         self.assertEqual(self.run_mode("latest", {}, HEAD_SHA=own), [f"sha={own}", "built="])  # Doubt: upload own.
 
         # Coordinator 2026-12-23, push 94ff826d..93d1b414: an app merge (`mid`) under a docs merge in one push. Its
@@ -429,11 +447,7 @@ extension QuickLogScreenshotTests {
                      f"compare/{bundled}...main": [{"status": "identical", "commits": []}],
                      "actions/workflows/ci.yml/runs?event=push&branch=main": [{"workflow_runs": [
                          push(15, bundled), *([push(10, own)] if previous else [])]}],
-                     f"actions/workflows/ci.yml/runs?event=merge_group&head_sha={bundled}": [{"workflow_runs": [
-                         {"id": 25, "head_sha": bundled}]}],
-                     "actions/runs/25/jobs": [{"jobs": [{"name": "ci-ios", "conclusion": "success"}]}],
-                     f"commits/{bundled}": [{"parents": [{"sha": mid}]}],
-                     f"compare/{mid}...{bundled}": [{"status": "ahead", "files": [{"filename": "docs/a.md"}]}],
+                     **self.merged((mid, ["scripts/testflight-upload.sh"], None), (bundled, ["docs/a.md"], None), base=own),
                      f"compare/{own}...{bundled}": [{"status": "ahead", "files": [
                          {"filename": "scripts/testflight-upload.sh"}, {"filename": "docs/a.md"}]}]}
             for n in (15, 10):
@@ -443,7 +457,7 @@ extension QuickLogScreenshotTests {
         self.assertEqual(self.run_mode("latest", bundle({10: uploaded(bundled)}), HEAD_SHA=bundled),
                          [f"sha={bundled}", "built=10"])  # The bundled push's own job: superseded, no duplicate.
         self.assertEqual(self.run_mode("latest", bundle(previous=False), HEAD_SHA=own),
-                         [f"sha={bundled}", "built="])  # No older run to bound the push: doubt counts as APP.
+                         [f"sha={own}", "built="])  # No older run to bound the push: nothing proves all of it.
 
 
 class DebounceTests(unittest.TestCase):
@@ -486,46 +500,20 @@ class DebounceTests(unittest.TestCase):
         job = load_workflow(WORKFLOWS / "ci.yml")["jobs"]["paths"]
         step = job["steps"][-1]
         self.assertEqual(step["run"], "python3 -I scripts/ci_flow.py debounce")
-        self.assertEqual(step["if"], "github.event_name == 'pull_request' && steps.paths.outputs.skip != 'true'")
+        self.assertEqual((job["if"], step["if"]), ("github.event_name == 'pull_request'", "steps.paths.outputs.skip != 'true'"))
         self.assertEqual(step["id"], "debounce")
         self.assertGreater(job["timeout-minutes"] * 60, ci_flow.QUIET + ci_flow.SESSION_CAP + ci_flow.CORE_CAP
-                           + ci_flow.HOLD_CAP + ci_flow.MERGE_FIRST_CAP + 60)
+                           + ci_flow.HOLD_CAP + 60)
 
-    def test_pr_shards_let_a_queued_merge_group_take_the_next_mac(self):
-        # Coordinator 2026-12-21 (Mac queue): merge groups waited p90 16 min while PR shards held 4.4 of 5 Macs.
-        def get(jobs):
-            def page(path):
-                if "runs?status=in_progress" in path:
-                    return {"workflow_runs": [{"id": 8, "event": "pull_request"}, {"id": 9, "event": "merge_group"}]}
-                if "runs?status=queued" in path:
-                    return {"workflow_runs": []}
-                return {"jobs": jobs[path.split("/")[2]]}
-            return page
-        queued = {"8": [{"name": "ci-ios-test", "status": "queued"}],
-                  "9": [{"name": "ci-ios-test", "status": "queued"}, {"name": "paths", "status": "completed"}]}
-        self.assertTrue(ci_flow.mac_waiting(get(queued), ("merge_group",)))
-        started = queued | {"9": [{"name": "ci-ios-test", "status": "in_progress"}]}
-        self.assertFalse(ci_flow.mac_waiting(get(started), ("merge_group",)))  # A PR shard queued doesn't count.
-        self.assertTrue(ci_flow.mac_waiting(get(started), ("pull_request", "merge_group")))
-        other = {"8": [{"name": "testflight", "status": "queued"}], "9": []}
-        self.assertFalse(ci_flow.mac_waiting(get(other), ("pull_request", "merge_group")))
-        def run(states):
-            clock, sleeps, states, state = [0.0], [], iter(states), ["started"]
-            def sleep(seconds):
-                sleeps.append(seconds)
-                clock[0] += seconds
-            def gh(path):
-                if "runs?status=queued" in path:  # Each poll starts here.
-                    state[0] = next(states, "started")
-                if isinstance(state[0], Exception):
-                    raise state[0]
-                return [get(queued if state[0] == "queued" else started)(path)]
-            with patch.object(ci_paths, "gh", gh):
-                ci_flow.merge_first(sleep, lambda: clock[0])
-            return sleeps
-        self.assertEqual(run(["queued", "queued", "started"]), [ci_flow.POLL, ci_flow.POLL])
-        self.assertEqual(sum(run(["queued"] * 10_000)), ci_flow.MERGE_FIRST_CAP)  # Never past the cap.
-        self.assertEqual(run([ValueError("api")]), [])  # Doubt: start the shards.
+    def test_only_a_queued_pr_shard_holds_the_full_suite(self):
+        def waiting(jobs, event="pull_request"):
+            return ci_flow.mac_waiting(lambda path: {"workflow_runs": [{"id": 8, "event": event}] if "=in_progress" in path else []}
+                                       if "runs?" in path else {"jobs": jobs})
+        shard = {"name": "ci-ios-test", "status": "queued"}
+        self.assertTrue(waiting([shard]))
+        self.assertFalse(waiting([shard], "workflow_dispatch"))
+        self.assertFalse(waiting([shard | {"status": "in_progress"}]))
+        self.assertFalse(waiting([shard | {"name": "testflight"}]))
 
     def test_must_fix_head_holds_the_shards_for_its_fix_push(self):
         # Owner 2026-12-18: on most PRs the critic's must-fix push cost a full Mac round; now it is the first one.

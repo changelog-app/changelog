@@ -25,14 +25,16 @@ struct CareWidgetRedactionTests {
   }
 
   @Test func quickLogPlaceholderHidesRunningTimers() throws {
-    for family: WidgetFamily in [.systemSmall, .systemMedium] {
+    for (family, standby) in [
+      (WidgetFamily.systemSmall, false), (.systemSmall, true), (.systemMedium, false),
+    ] {
       let faces = [(false, false), (true, false), (false, true)].map { running, pump in
         QuickLogFace(
           content: Self.content(running: running, pump: pump), now: Self.now, family: family,
-          palette: .light)
+          palette: standby ? .light : .clayLight, standby: standby)
       }
       for face in faces.dropFirst() {
-        #expect(try render(faces[0], family) == render(face, family), "\(family)")
+        #expect(try render(faces[0], family) == render(face, family), "\(family) \(standby)")
         // Control: unredacted, each running fixture does show its Stop keys.
         #expect(
           try render(faces[0], family, redacted: false) != render(face, family, redacted: false))
@@ -104,7 +106,7 @@ struct CareWidgetRedactionTests {
         let faces = [false, true].map { running in
           CareWidgetFace(
             content: Self.content(running: running), now: Self.now, family: family,
-            palette: .light, standby: standby,
+            palette: standby ? .light : .clayLight, standby: standby,
             margins: EdgeInsets(top: 0, leading: 16, bottom: 0, trailing: 16))
         }
         #expect(try render(faces[0], family) == render(faces[1], family), "\(family) \(standby)")

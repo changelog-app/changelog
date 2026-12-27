@@ -6,8 +6,7 @@
   ],
   "paths": [
     "App/QuickLogFeedback.swift",
-    "App/QuickLogView.swift",
-    "App/TimelineScreen.swift"
+    "App/QuickLogView.swift"
   ],
   "light": [
     "quick-log-light-save-failed",

@@ -17,17 +17,57 @@ extension XCTestCase {
       .joined(separator: " ")
   }
 
-  func widgetFaceArguments(_ state: String, mode: String) -> [String] {
+  func widgetFaceArguments(
+    _ state: String, mode: String, now: String = "2026-01-05T14:41"
+  ) -> [String] {
     [
       "-syntheticJournal", "-syntheticWidget", state,
-      "-qaWidgetAppearance", mode, "-qaNow", "2026-01-05T14:41",
+      "-qaWidgetAppearance", mode, "-qaNow", now,
     ]
   }
 
-  func lockWidgetArguments(mode: String, composition: String = "rows") -> [String] {
+  func lockWidgetArguments(mode: String, composition: String = "probe") -> [String] {
     [
       "-syntheticJournal", "-syntheticWidget", "idle", "-qaWidgetAppearance", mode,
       "-qaNow", "2025-12-14T16:15", "-qaLockWidgets", "YES", "-qaLockComposition", composition,
+    ]
+  }
+
+  func lockLabels(_ composition: String) -> [(String, String)] {
+    let idle = LockEstimateFixture.ahead.spokenLabel
+    if composition == "placed" { return [("placed-estimate", idle)] }
+    if composition == "probe" { return LockEstimateFixture.rowsLabels }
+    let prefix = "Next feed estimate. "
+    if composition == "rows" {
+      let states: [LockEstimateFixture] = [
+        .ahead, .old, .running, .firstUse, .practice, .unavailable,
+      ]
+      return [
+        ("rows-paired", idle),
+        ("short", prefix + "Last feed 12 minutes ago. No estimate."),
+        ("practice-only", prefix + "Practice."),
+      ] + states.map { ($0.rawValue, $0.spokenLabel) }
+        + [140, 172].flatMap { width in
+          [
+            ("stress-12-\(width)", LockEstimateFixture.old.spokenLabel),
+            (
+              "stress-24-\(width)",
+              prefix + "Last feed 2 hours 5 minutes ago. Estimated feed at 17:10."
+            ),
+          ]
+        }
+    }
+    return [
+      ("gallery-estimate", idle),
+      ("gallery-detail", idle),
+      ("ahead", prefix + "Last feed 1 hour 48 minutes ago. Estimated feed at 12:58 PM."),
+      ("past", prefix + "Last feed 3 hours 15 minutes ago. Estimated feed at 5:10 PM."),
+      ("running", LockEstimateFixture.running.spokenLabel),
+      ("none", LockEstimateFixture.none.spokenLabel),
+      ("first-use", LockEstimateFixture.firstUse.spokenLabel),
+      ("old", LockEstimateFixture.old.spokenLabel),
+      ("practice", LockEstimateFixture.practice.spokenLabel),
+      ("unavailable", LockEstimateFixture.unavailable.spokenLabel),
     ]
   }
 
@@ -81,12 +121,12 @@ extension XCTestCase {
   }
 
   enum QuickLogFixture: String, CaseIterable {
-    case idle, running, both, practice, unavailable
-    case two, four
+    case idle, running, both, practice, demo, unavailable
+    case two, added, four
 
     var slots: String? {
       switch self {
-      case .two: "wet,off,bottle,off,off"
+      case .two, .added: "wet,off,bottle,off,off"
       case .four: "pump,dirty,nursing,bottle,off"
       default: nil
       }
@@ -98,11 +138,14 @@ extension XCTestCase {
     }
 
     func buttons(for size: HomeSize) -> [String] {
-      if self == .two { return ["Log wet diaper", "Log bottle"] }
+      if self == .two || self == .added {
+        let chosen = ["Log wet diaper", "Log bottle"]
+        return self == .added ? chosen + ["Stop nursing, 12 minutes"] : chosen
+      }
       if self == .four {
         return ["Start pumping", "Log dirty diaper", "Start nursing", "Log bottle"]
       }
-      if self == .practice || self == .unavailable {
+      if self == .practice || self == .demo || self == .unavailable {
         var titles = ["Nursing", "Bottle", "Wet", "Dirty"]
         if size == .medium { titles.append("Pump") }
         return titles.map { "Open Changelog, \($0)" }.sorted()
@@ -122,7 +165,7 @@ extension XCTestCase {
   }
 
   func quickLogFaceArguments(_ fixture: QuickLogFixture, mode: String) -> [String] {
-    let state = fixture.slots == nil ? fixture.rawValue : QuickLogFixture.idle.rawValue
+    let state = fixture == .added ? "running" : fixture.slots == nil ? fixture.rawValue : "idle"
     return widgetFaceArguments(state, mode: mode) + ["-qaQuickLogWidget", "YES"]
       + (fixture.slots.map { ["-qaQuickLogSlots", $0] } ?? [])
   }

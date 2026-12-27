@@ -2,11 +2,11 @@ import Core
 import SwiftUI
 import WidgetKit
 
-/// Today's totals strip under the Large day line, bled to the widget edges. A privacy placeholder
-/// keeps its shape but not its speech (#626).
+/// The Large day line's totals: on Clay's face, else on a strip bled to the widget edges. A privacy
+/// placeholder keeps its shape but not its speech (#626).
 struct CareTotalsStrip: View {
   private typealias Grid = Pebble.Widget
-  let totals: WidgetSnapshot.Today
+  let totals: WidgetSnapshot.Totals
   let unit: VolumeUnit
   let palette: PebblePalette
   let margins: EdgeInsets
@@ -26,12 +26,15 @@ struct CareTotalsStrip: View {
       counter("glyph-dirty", "\(totals.dirty)", "dirty")
     }
     .padding(.vertical, Grid.counter.stripPadding)
+    .widgetLayoutMark(.container)
     .background {
-      Rectangle()
-        .fill(mode == .accented ? Color.primary.opacity(0.16) : palette.surfaceRecessed)
-        .border(contrast == .increased ? palette.estimateOutline(for: contrast) : .clear)
-        .padding(.leading, -margins.leading)
-        .padding(.trailing, -margins.trailing)
+      if !palette.clay {
+        Rectangle()
+          .fill(mode == .accented ? Color.primary.opacity(0.16) : palette.surfaceRecessed)
+          .border(contrast == .increased ? palette.estimateOutline(for: contrast) : .clear)
+          .padding(.leading, -margins.leading)
+          .padding(.trailing, -margins.trailing)
+      }
     }
     .accessibilityElement(children: .ignore)
     .accessibilityLabel(hidden ? "" : speech)
@@ -42,11 +45,15 @@ struct CareTotalsStrip: View {
   private func counter(_ glyph: String, _ number: String, _ caption: String) -> some View {
     HStack(spacing: Grid.counter.gap) {
       CareChip(glyph: glyph, size: Grid.counter.chip, palette: palette)
+        .widgetLayoutMark(.obstacle, "\(glyph) total glyph")
       VStack(alignment: .leading, spacing: 0) {
         Text(number).font(.system(size: counterSize, weight: .bold, design: .rounded))
+          .widgetLayoutMark(.text, "\(glyph) total number")
         Text(caption).font(.caption2.weight(.medium)).foregroundStyle(palette.textSecondary)
+          .widgetShrink(to: 0.45, .caption2)
+          .widgetLayoutMark(.text, "\(glyph) total unit")
       }
-      .lineLimit(1).minimumScaleFactor(0.6)
+      .lineLimit(1).minimumScaleFactor(Grid.shrink(to: 0.45, from: counterSize))
     }.frame(maxWidth: .infinity, alignment: .leading)
   }
 }

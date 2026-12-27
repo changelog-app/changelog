@@ -91,26 +91,13 @@
         probe(mixed, width: 220, id: "full")
         HStack(spacing: 8) {
           probe(mixed, width: 170, id: "scaled")
-          probe(mixed, width: 124, id: "hours")
-        }
-        HStack(spacing: 8) {
-          probe(times(feed: short, diaper: long), width: 124, id: "swapped")
           probe(longs, width: 147, id: "native")
         }
         HStack(spacing: 8) {
-          probe(widest, width: 147, id: "widest")
-          probe(widest, width: 147, id: "widest-xx").environment(\.dynamicTypeSize, .xxLarge)
-        }
-        HStack(spacing: 8) {
-          probe(widest, width: 140, id: "narrow")
           probe(widest, width: 140, id: "narrow-xx").environment(\.dynamicTypeSize, .xxLarge)
-        }
-        HStack(spacing: 8) {
-          probe(longs, width: 160, id: "board")
           probe(times(feed: now, diaper: nil), width: 160, id: "status")
             .environment(\.dynamicTypeSize, .xxLarge)
         }
-        probe(mixed, width: 160, id: "hours-xx").environment(\.dynamicTypeSize, .xxLarge)
         home(events(feed: 0, diaper: nil), .systemSmall, id: "status-small", crop: false)
           .environment(\.dynamicTypeSize, .xxLarge)
       }
@@ -149,13 +136,15 @@
       standby: Bool = false
     ) -> some View {
       let small = family == .systemSmall
-      let height: CGFloat = family == .systemLarge ? 364 : 164
-      let shown: CGFloat = crop ? (small ? 70 : family == .systemLarge ? 80 : 76) : height
+      let (frame, margins) = QAWidgetReference().home(family)
+      let shown = crop ? (small ? 70 : family == .systemLarge ? 80 : 76) : frame.height
+      let palette = PebblePalette.widget(
+        light ? .light : .dark, family: family, mode: .fullColor, showsBackground: !standby)
       return CareWidgetFace(
         content: .ready(snapshot), now: now, family: family, palette: palette, standby: standby
       )
-      .padding(16)
-      .frame(width: small ? 164 : 350, height: height, alignment: .topLeading)
+      .padding(margins)
+      .frame(width: frame.width, height: frame.height, alignment: .topLeading)
       .frame(height: shown, alignment: .top)
       .clipped()
       .background(palette.surfaceRaised)

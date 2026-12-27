@@ -64,11 +64,39 @@ class PebbleTokenTests(unittest.TestCase):
     def test_swift_palettes_match_design_tokens(self):
         self.assertEqual(swift_palettes(), TOKENS["color"])
 
+    def test_swift_undo_window_matches_design_token(self):
+        source = (ROOT / "App/Pebble/PebbleTokens.swift").read_text()
+        seconds = re.search(r"undoAutoDismiss: Duration = \.seconds\((\d+)\)", source)[1]
+        self.assertEqual(int(seconds), TOKENS["motion"]["banner"]["undoAutoDismissSeconds"])
+
+    def test_swift_clay_matches_design_tokens(self):
+        source = (ROOT / "App/Pebble/PebbleWidgetPalette.swift").read_text()
+        clay = {mode.lower(): {key: f"#{value}" for key, value in re.findall(r"(\w+): Color\(rgb: 0x(\w{6})\)", body)}
+                for mode, body in re.findall(r"static let clay(\w+) = Self\((.*?)\)\n\n", source, re.S)}
+        self.assertEqual(clay, {mode: TOKENS["widget"]["clay"][mode] for mode in ("light", "dark")})
+
     def test_swift_lock_line_matches_design_tokens(self):
         source = (ROOT / "App/Pebble/PebbleWidgetTokens.swift").read_text()
         body = re.search(r"struct LockLine \{(.*?)\n  \}", source, re.S)[1]
         fields = re.findall(r"let (\w+): (?:CGFloat|Double|\[CGFloat\]) = ([^\n]+)", body)
         self.assertEqual({key: json.loads(value) for key, value in fields}, TOKENS["widget"]["lockLine"])
+
+    def test_swift_next_feed_comparison_matches_design_tokens(self):
+        source = (ROOT / "App/Pebble/PebbleWidgetTokens.swift").read_text()
+        body = re.search(r"struct NextFeedComparison \{(.*?)\n  \}", source, re.S)[1]
+        fields = dict(re.findall(r"let (\w+): CGFloat = (\d+)", body))
+        self.assertEqual({key: int(value) for key, value in fields.items()},
+                         {key: value for key, value in TOKENS["widget"]["sizes"]["nextFeedComparison"].items()
+                          if key != "source"})
+
+    def test_qa_widgets_match_the_measured_reference_phone(self):
+        source = (ROOT / "App/QAWidgetReference.swift").read_text()
+        fields = dict(re.findall(r"let (\w+): \[CGFloat\] = (\[[^\n]+\])", source))
+        phone = next(phone for phone in TOKENS["widget"]["sizes"]["phones"] if phone["screen"] == "402x874")
+        for family in ("small", "medium", "large"):
+            for kind in ("frame", "content"):
+                self.assertEqual(json.loads(fields[family + kind.capitalize()]), phone[family][kind])
+        self.assertEqual(json.loads(fields["rectangularContent"]), phone["rectangular"]["content"])
 
     def test_swift_settings_sizes_match_design_tokens(self):
         source = "\n".join((ROOT / "App/Pebble" / path).read_text()

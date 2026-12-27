@@ -33,6 +33,7 @@ targets:
       - Widgets/NextFeedAccessoryFace.swift
       - Widgets/CareLockDayLine.swift
       - Widgets/CareWidgetPrivacy.swift
+      - Widgets/WidgetLayoutMark.swift
       - Shared/CareDayLine.swift
       - Shared/LogButtonDefaults.swift
     dependencies:
@@ -78,6 +79,7 @@ targets:
       - Shared/WidgetCredentials.swift
       - App/Pebble/PebbleTokens.swift
       - App/Pebble/PebbleWidgetTokens.swift
+      - App/Pebble/PebbleWidgetPalette.swift
       - App/SyntheticWidget.swift
       - App/QuickLogIntent.swift
       - App/OpenQuickLogIntents.swift
@@ -139,8 +141,13 @@ targets:
       - App/InMemoryMembershipHub.swift
       - App/LiveMembershipClient.swift
       - App/PracticeLiveSync.swift
+      - App/PracticeWidgetPublication.swift
       - App/PhoneErase.swift
+      - App/PhoneCredentials.swift
+      - App/ErasePhoneButton.swift
+      - App/PushConnection.swift
       - App/PushDevices.swift
+      - App/PushWake.swift
       - App/PumpShortcuts.swift
       - App/QuickLogGlyph.swift
       - App/QuickLogIntent.swift
@@ -150,6 +157,7 @@ targets:
       - App/QuickLogStore+Loading.swift
       - App/QuickLogStore+Newer.swift
       - App/QuickLogStore+TimerActions.swift
+      - App/QuickLogStore+Undo.swift
       - App/RadialSlot.swift
       - App/SettingsPreferences.swift
       - App/SettingsSyncSetup.swift
@@ -167,6 +175,8 @@ targets:
       - Shared/MinuteText.swift
       - Shared/VolumeText.swift
       - Widgets/CareWidgetProvider.swift
+      - Widgets/QuickLogFace.swift
+      - Widgets/QuickLogWidget.swift
       - Shared/LogButtonDefaults.swift
       - Widgets/OpenQuickLogAppIntent.swift
       - Widgets/CareDetailsView.swift
@@ -179,6 +189,7 @@ targets:
       - Widgets/CarePushHandler.swift
       - Widgets/CareLockDayLine.swift
       - Widgets/CareWidgetPrivacy.swift
+      - Widgets/WidgetLayoutMark.swift
       - Shared/CareDayLine.swift
       - App/Assets.xcassets
       - AppTests
@@ -213,6 +224,7 @@ targets:
     sources:
       - QATour
       - QuickLogUITests/HomeWidgetEvidence.swift
+      - QuickLogUITests/QuickLogBoardEvidence.swift
       - QuickLogUITests/RadialDrag.swift
       - QuickLogUITests/SwitchLabelEvidence.swift
     dependencies:

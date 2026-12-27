@@ -1,19 +1,25 @@
 {
   "area": "Settings",
-  "minutes": 2.0,
+  "minutes": 5,
   "tests": [
     "QuickLogScreenshotTests/testSettings"
   ],
   "paths": [
     "App/DiagnosticsReport.swift",
     "App/ErasePhoneButton.swift",
+    "App/LiveAccountService.swift",
     "App/LiveActivitySetting.swift",
     "App/Pebble/PebbleSettingsTokens.swift",
+    "App/PhoneCredentials.swift",
+    "App/PhoneErase.swift",
+    "App/PracticePushRuntime.swift",
+    "App/PracticeWidgetPublication.swift",
+    "App/PushConnection.swift",
+    "App/PushWake.swift",
     "App/QuickLogCustomize.swift",
-    "App/QuickLogView.swift",
     "App/SettingsPreferences.swift",
     "App/SettingsRows.swift",
-    "App/SettingsView*.swift",
+    "App/SettingsView.swift",
     "Packages/Core/Sources/Core/PhoneEraseMessage.swift"
   ],
   "light": [
@@ -21,15 +27,23 @@
     "settings-light",
     "settings-customize-light",
     "settings-time-shortcuts-light",
+    "settings-custom-time-light",
+    "settings-bottle-shortcuts-ml-light",
+    "settings-bottle-shortcuts-floz-light",
     "settings-about-light",
     "settings-erase-light",
+    "settings-erase-interrupted-light",
     "settings-estimate-off-tap"
   ],
   "dark": [
     "settings-dark",
     "settings-customize-dark",
     "settings-time-shortcuts-dark",
+    "settings-custom-time-dark",
+    "settings-bottle-shortcuts-ml-dark",
+    "settings-bottle-shortcuts-floz-dark",
     "settings-about-dark",
-    "settings-erase-dark"
+    "settings-erase-dark",
+    "settings-erase-interrupted-dark"
   ]
 }

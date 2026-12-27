@@ -92,7 +92,15 @@ jobs:
         run: |
           scripts/install-supabase-cli.sh "$RUNNER_TEMP/supabase-cli"
           cli="$RUNNER_TEMP/supabase-cli/supabase"
-          "$cli" start --exclude storage-api,imgproxy,kong,mailpit,postgrest,postgres-meta,studio,edge-runtime,logflare,vector,supavisor > /dev/null
+          start() {
+            "$cli" start --exclude storage-api,imgproxy,kong,mailpit,postgrest,postgres-meta,studio,edge-runtime,logflare,vector,supavisor > /dev/null
+          }
+          # Another connection on the runner can hold port 54322 for a moment (#740). Once more, then red.
+          if ! start; then
+            "$cli" stop --no-backup || true
+            sleep 10
+            start
+          fi
           "$cli" db reset --no-seed --version 20261219030000
           "$cli" status -o json | python3 supabase/tests/instant_join.py "$cli" migration up
           "$cli" test db
@@ -177,11 +185,11 @@ jobs:
   # `shares`); then ci-ios-screens takes half. Required `ci-ios` passes only when every job with selected areas did.
   ci-ios-test:
     name: ci-ios-test
-    # PR rounds: unit tests and the touched areas. Main full suite: half of every area. Merge groups compile only
-    # (owner 2026-12-20).
-    # Owner 2026-12-15: no TRIGGERS path → skip (PR, merge group).
+    # PR rounds: unit tests and the touched areas. Main full suite: half of every area. Never on merge groups (owner
+    # 2026-12-26: 115 compiles there since 12-20, 47 lost their Mac, none found a failure): the PR's round is the proof.
+    # Owner 2026-12-15: no TRIGGERS path → skip.
     needs: [paths]
-    if: ${{ !cancelled() && needs.paths.outputs.skip != 'true' && needs.paths.outputs.core != 'failed' && (github.ref != 'refs/heads/main' || (github.event_name == 'workflow_dispatch' && inputs.suite == 'full')) }}
+    if: ${{ !cancelled() && github.event_name != 'merge_group' && needs.paths.outputs.skip != 'true' && needs.paths.outputs.core != 'failed' && (github.ref != 'refs/heads/main' || (github.event_name == 'workflow_dispatch' && inputs.suite == 'full')) }}
     concurrency:
       group: ${{ github.event_name == 'workflow_dispatch' && 'main-ci-ios-test' || format('ci-ios-test-{0}', github.run_id) }}
       cancel-in-progress: false
@@ -210,17 +218,17 @@ jobs:
       - name: Build and test simulator
         env:
           GH_TOKEN: ${{ github.token }}
-          CAPTURE_QUICK_LOG: ${{ github.event_name != 'merge_group' }}
           AREAS: ${{ needs.paths.outputs.test_areas }}  # Empty (main, or no answer): this job's half of every area.
+          LAYOUT: ${{ needs.paths.outputs.layout }}  # `false` skips the suites that draw every widget state.
         run: bash scripts/ci-ios.sh test
       - name: Extract synthetic screenshots
-        if: github.event_name != 'merge_group' && needs.paths.outputs.test_areas != 'none'
+        if: needs.paths.outputs.test_areas != 'none'
         env:
           AREAS: ${{ needs.paths.outputs.test_areas }}
           PLANNED: ${{ needs.paths.outputs.planned }}
         run: bash scripts/ci-ios.sh extract test
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        if: github.event_name != 'merge_group' && needs.paths.outputs.test_areas != 'none'
+        if: needs.paths.outputs.test_areas != 'none'
         with:
           name: quick-log-screenshots
           path: ${{ runner.temp }}/quick-log-shots/*.png
@@ -229,12 +237,12 @@ jobs:
       # Red PR UI test: keep the failure screenshot and UI tree EvidenceTestCase attaches (#253 sat red 3 rounds
       # without one; XCTest's automatic screenshots never reached this export: empty manifests through 12-22).
       - name: Export failure screenshots
-        if: failure() && github.event_name != 'merge_group'
+        if: failure()
         env:
           AREAS: ${{ needs.paths.outputs.test_areas }}
         run: bash scripts/ci-ios.sh failures test
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        if: failure() && github.event_name != 'merge_group'
+        if: failure()
         with:
           name: ci-ios-failure
           path: |
@@ -273,7 +281,6 @@ jobs:
       - name: Build and test simulator
         env:
           GH_TOKEN: ${{ github.token }}
-          CAPTURE_QUICK_LOG: "true"
           AREAS: ${{ needs.paths.outputs.screens_areas }}
         run: bash scripts/ci-ios.sh screens
       - name: Extract synthetic screenshots
@@ -341,9 +348,10 @@ jobs:
 
   ci-ios:
     name: ci-ios
-    # Required on PRs and merge groups. Main full suite: red shards open a fix idea (scripts/factory/autonomy.py).
+    # Required on PRs. On merge groups it reports as skipped, which counts as passed: admission checked the PR's own round.
+    # Main full suite: red shards open a fix idea (scripts/factory/autonomy.py).
     needs: [paths, ci-ios-test, ci-ios-screens]
-    if: ${{ !cancelled() && needs.paths.outputs.skip != 'true' && github.ref != 'refs/heads/main' }}
+    if: ${{ !cancelled() && github.event_name != 'merge_group' && needs.paths.outputs.skip != 'true' && github.ref != 'refs/heads/main' }}
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     permissions: {}
@@ -368,7 +376,7 @@ jobs:
           fi
 
   proof:
-    # The queue fast-forwards main to the merge-group commit it tested: same SHA, same tree.
+    # Every PR this push merged passed its own iOS round, or touched nothing iOS builds.
     if: github.ref == 'refs/heads/main' && github.event_name == 'push'
     runs-on: ubuntu-24.04
     timeout-minutes: 5
@@ -382,7 +390,7 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - name: Find a merge-group ci-ios pass for this SHA
+      - name: Find the iOS round of every PR in this push
         id: proof
         env:
           GH_TOKEN: ${{ github.token }}
@@ -395,11 +403,10 @@ jobs:
     # Owner 2026-12-15: factory/docs-only PRs skip ci-ios. Any doubt or failure → ci-ios runs.
     # Retro 2026-12-17: PR shards wait here (4 min, then while Copilot still works, ≤60 min) so a newer push
     # cancels the run before it takes a Mac.
-    if: github.event_name == 'pull_request' || github.event_name == 'merge_group'
+    if: github.event_name == 'pull_request'
     runs-on: ubuntu-24.04
-    # ≤ quiet 4 + session 60 + ci-core 20 + critic/fix hold 75 + merge first 15 min (scripts/ci_flow.py), then fail
-    # open.
-    timeout-minutes: 185
+    # ≤ quiet 4 + session 60 + ci-core 20 + critic/fix hold 75 min (scripts/ci_flow.py), then fail open.
+    timeout-minutes: 170
     permissions:
       contents: read
       pull-requests: read
@@ -408,6 +415,7 @@ jobs:
       test_areas: ${{ steps.paths.outputs.test_areas }}
       screens_areas: ${{ steps.paths.outputs.screens_areas }}
       planned: ${{ steps.paths.outputs.planned }}
+      layout: ${{ steps.paths.outputs.layout }}
       timer: ${{ steps.paths.outputs.timer }}
       core: ${{ steps.debounce.outputs.core }}
     steps:
@@ -419,15 +427,12 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
-          EVENT: ${{ github.event_name }}
           PR_NUMBER: ${{ github.event.pull_request.number }}
-          BASE_SHA: ${{ github.event.merge_group.base_sha }}
-          HEAD_SHA: ${{ github.event.merge_group.head_sha }}
         run: python3 -I scripts/ci_paths.py skip | tee -a "$GITHUB_OUTPUT"
       # Owner 2026-12-18 Mac budget: then this run's ci-core; red → `core=failed`, the shards skip.
       - name: Wait for the last push, Copilot's session and ci-core
         id: debounce
-        if: github.event_name == 'pull_request' && steps.paths.outputs.skip != 'true'
+        if: steps.paths.outputs.skip != 'true'
         env:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
@@ -501,7 +506,7 @@ jobs:
 
   build:
     # Owner 2026-12-18 Mac budget: nightly on main tip (release-gate), one at a time. The tip holds every merged SHA,
-    # each ci-ios-tested in its merge group. Swift CodeQL findings fail the job as before.
+    # each ci-ios-tested in its PR. Swift CodeQL findings fail the job as before.
     needs: release-gate
     if: ${{ !cancelled() && needs.release-gate.outputs.build == 'true' }}
     concurrency:
@@ -862,8 +867,9 @@ jobs:
 
   testflight:
     # Owner decision 2026-12-14: TestFlight install path. Missing settings fail the job; never a silent skip (#338 outage).
-    # Upload only a tested tree: merge-group ci-ios (compile) passed on this SHA. Owner 2026-12-19/20: never waits for
-    # the main full suite (a glitch may reach a build; a red full run opens a fix idea). No proof → no upload (1 of 60).
+    # Upload only tested changes: every PR in this push passed its own iOS round (job `proof`; no proof → no upload).
+    # Owner 2026-12-19/20: never waits for the main full suite (a glitch may reach a build; a red full run opens a fix
+    # idea). First build of two PRs together: a build error here opens a fix idea too (owner 2026-12-26).
     # Owner, #79 comment 7904776029: skip a push that changed nothing in ci_paths.APP (same binary as the last build;
     # 34 of the last 60 pushes). Doubt or a missing output → upload.
     needs: [proof]

@@ -1,14 +1,12 @@
 """ci-ios path rule. Owner 2026-12-15: factory/docs-only PRs skip ci-ios. Every doubt runs ci-ios.
 
-skip:  pull_request / merge_group → `skip=true` only when no changed path is in TRIGGERS.
+skip:  pull_request → `skip=true` only when no changed path is in TRIGGERS.
 areas: a PR round runs only the UI tests of the areas its paths touch (scripts/screenshot-sets/*.json), light and dark,
        plus EveryRound's one test (owner 2026-12-25: a round took two hours). Pictures its approved plan maps count as
-       touched. A screen's file is claimed by every area that takes a picture of it; an edit in the UI tests runs the
-       areas whose tests reach it by name. What nobody claims runs Today, so a new screen never gets zero pictures. `shares`: one Mac when setup
-       and tests fit LIMIT minutes, else two. Main full suite: every area.
-tested: merge_group → `skip=true` also when the group's PR head passed its iOS round (ci-ios-test + the ci-ios gate)
-       and nothing in TRIGGERS changed from that head to the group commit (owner drain 2026-12-19; owner 2026-12-20:
-       merge groups compile only, and that head's test shard compiled the same tree). main push `proof` accepts it.
+       touched. An edit in the UI tests runs the area whose tests use it; a helper of several areas gets one try, in the
+       shortest, and main's full suite runs the rest (owner 2026-12-25: changed files only). What nobody claims runs
+       Today, so a new screen never gets zero pictures. `shares`: one Mac when setup and tests fit LIMIT minutes, else
+       two. Main full suite: every area.
 Waits, holds, `proof` and the TestFlight pick: scripts/ci_flow.py.
 Never exits non-zero: a failed job would count as a red CI round.
 """
@@ -20,6 +18,9 @@ from pathlib import Path
 import re
 import subprocess
 import sys
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))  # `python3 -I` leaves the checkout off sys.path.
+from scripts.factory.watchdog import BOT_ID, LINKS  # noqa: E402
 
 # Everything ci-ios builds, tests, runs or installs. tests/test_ci_paths.py pins it: may grow, never shrink.
 # #571 retired the Control Center extension and its test paths.
@@ -43,6 +44,19 @@ DRAWS = re.compile(r"(?m)^\s*(?:@\w+\s+)?import\s.*\b(?:SwiftUI|UIKit|WidgetKit)
 TIMER = ("App/FeedTimers.swift", "Shared/FeedTimerAttributes.swift", "App/FeedTimerIntents.swift",
          "Widgets/FeedTimerLiveActivity.swift", "QATour/FeedTimerTour.swift", "scripts/capture-feed-timer.sh",
          "scripts/ocr-lines.swift")
+# The two unit test suites that draw every widget and Live Activity state (5 min) run when one of these changes, else only
+# in main's full suite (owner 2026-12-25: changed files only). What draws nothing is exempt; a new file isn't.
+LAYOUT = ("Widgets/", "Shared/", "App/Pebble/PebbleTokens.swift", "App/Pebble/PebbleWidget*.swift",
+          "App/QuickLogGlyph.swift", "App/Assets.xcassets/", "docs/design/pebble-tokens.json",
+          "Packages/Core/Sources/Core/DayLineWindow.swift", "Packages/Core/Sources/Core/DurationText.swift",
+          "Packages/Core/Sources/Core/QuickLogWidgetLayout.swift", "Packages/Core/Sources/Core/WidgetSnapshot*.swift",
+          "Packages/Core/Sources/Core/WidgetTotals.swift", "Packages/Core/Sources/Core/Summary.swift",
+          "Packages/Core/Sources/Core/Timeline*.swift", "Packages/Core/Sources/Core/CareEvent.swift",
+          "Packages/Core/Sources/Core/FeedEstimate.swift", "AppTests/WidgetFaceLayout*",
+          "AppTests/WidgetTextLayout*", "AppTests/FeedTimerFaceLayout*", "AppTests/WidgetSizes.swift",
+          "AppTests/WidgetRaster.swift", ".github/workflows/ci.yml", "scripts/ci-ios.sh")
+NO_LAYOUT = ("Widgets/CarePushHandler.swift", "Widgets/CareWidgetProvider.swift", "Widgets/Info.plist",
+             "Widgets/*.entitlements", "Shared/LogButtonDefaults.swift", "Shared/WidgetCredentials.swift")
 SETS = Path(__file__).resolve().parent / "screenshot-sets"
 ROOT = Path(__file__).resolve().parents[1]
 
@@ -67,19 +81,11 @@ def names(files):
     return [n for f in files for n in (f["filename"], f.get("previous_filename")) if n]
 
 
-def changed_files(base, head):
-    """Files changed base...head (with patches), or None when GitHub can't say for sure."""
-    [page, *_] = gh(f"compare/{base}...{head}")
-    files = page.get("files") or []
-    if page.get("status") not in ("ahead", "identical") or len(files) >= COMPARE_CAP:
-        return None
-    return files
-
-
 def changed(base, head):
     """Paths changed base...head, or None when GitHub can't say for sure."""
-    files = changed_files(base, head)
-    return None if files is None else names(files)
+    [page, *_] = gh(f"compare/{base}...{head}")
+    files = page.get("files") or []
+    return None if page.get("status") not in ("ahead", "identical") or len(files) >= COMPARE_CAP else names(files)
 
 
 def registry():
@@ -153,52 +159,55 @@ def members(lines):
 
 
 def edited(file, lines):
-    """Names of the members a changed UI test file edits: every member when its patch can't say, or an edit is in none."""
+    """Names of the members a changed UI test file edits, all of them when its patch can't say. A line in none of them (an
+    import, a type's header, a comment) says nothing."""
     own, edits = members(lines), touched(file, lines)
-    every = {name for _, name in own.values()}
     if edits is None:
-        return every
-    added = {before for before, after in edits if before == after}
-    if any(after not in added and (before not in own or own[before] != own.get(after)) for before, after in edits):
-        return every  # A line removed outside the members or between two, with nothing in its place.
-    if any(line not in own and lines[line - 1].strip() for line in added):  # A blank line between members says nothing.
-        return every
+        return {name for _, name in own.values()}
     return {own[line][1] for edit in edits for line in edit if line in own}
 
 
+# A name on its own, or after `self.` or a type, or after anything else (`button.label`). Then whether it is called.
+USE = re.compile(r"(?:\b(self|[A-Z]\w*)\.|(\.)|(?<![\w.]))(\w+)(\s*[({])?")
+
+
 def users():
-    """{member name: `<Class>/<test>` ids that reach it}: tests that name it, or name a member that reaches it. XCTest calls
-    an override itself, so every test reaches it. Words in strings and comments count too; a name too many only runs an
-    area too many."""
-    words, tests, found, hooks = {}, {}, {}, set()
-    for path in sorted((ROOT / UI_TESTS).glob("*.swift")):
-        lines = source(path).splitlines()
+    """{member name: `<Class>/<test>` ids that reach it}: tests that use it, or use a member that reaches it. A function
+    counts where it is called; `x.name` only for the members of other types than the tests' own (#714: `label` and `tap`
+    matched every `button.label` and `.tap()`). XCTest calls an override itself, so every test reaches it."""
+    uses, functions, others, tests, hooks, found = {}, set(), set(), {}, set(), {}
+    files = [source(path).splitlines() for path in sorted((ROOT / UI_TESTS).glob("*.swift"))]
+    ours = {"", "self", "Self"}.union(*(own for lines in files for own in members(lines).values()))
+    for lines in files:
         for number, (kind, name) in members(lines).items():
-            words.setdefault(name, set()).update(re.findall(r"\w+", lines[number - 1]))
-            if "override " in lines[number - 1]:
+            code = re.sub(r"(^|\s)//.*", "", lines[number - 1])
+            for owner, dot, word, call in USE.findall(code):
+                if owner in ours:  # `XCTWaiter.wait(` isn't our `wait`.
+                    uses.setdefault(name, set()).update({(word, bool(dot), bool(call)), (owner, False, False)})
+            if re.search(rf"\bfunc {name}\b", code):
+                functions.add(name)
+            if "override " in code:
                 hooks.add(name)
+            if not kind.endswith(("Tests", "TestCase")):
+                others.add(name)
             if name.startswith("test"):
                 tests.setdefault(name, set()).add(f"{kind}/{name}")
     for test, ids in tests.items():
         queue, seen = [test, *hooks], set()
         while queue:
             name = queue.pop()
-            if name in words and name not in seen:
+            if name in uses and name not in seen:
                 seen.add(name)
-                queue += words[name]
+                queue += [word for word, dot, call in uses[name]
+                          if (call or word not in functions) and (not dot or word in others)]
                 found.setdefault(name, set()).update(ids)
     return found
-
-
-BOT = 41898282  # github-actions[bot] posts the plans.
-# scripts/factory/review.py LINKS: the review reads the same plans.
-CLOSES = re.compile(r"(?im)^\s*(?:- )?(?:fix(?:es|ed)?|clos(?:e|es|ed)|resolv(?:e|es|ed)|part of) +#([1-9]\d*)[. \t]*$")
 
 
 def plans(number):
     """The published plans a PR builds. The review compares the pictures they name, so the round captures those too."""
     [pull, *_] = gh(f"pulls/{int(number)}")
-    links = list(dict.fromkeys(CLOSES.findall(pull["body"] or "")))[:3]
+    links = list(dict.fromkeys(LINKS.findall(pull["body"] or "")))[:3]
     found = []
     for link in links:
         try:
@@ -207,7 +216,7 @@ def plans(number):
             print(f"::warning::Plan check of #{link} failed ({type(error).__name__}); its pictures don't count.", file=sys.stderr)
             continue
         found += [c["body"] for c in comments
-                  if (c.get("user") or {}).get("id") == BOT and c["body"].startswith("Factory plan (v1)")]
+                  if (c.get("user") or {}).get("id") == BOT_ID and c["body"].startswith("Factory plan (v1)")]
     return "\n".join(found)
 
 
@@ -231,33 +240,49 @@ def areas(files, plan="", sets=None):
     words = set(re.findall(r"[a-z0-9-]+", plan))
     words |= {PAGE.sub("-1", word) for word in words}  # A set names a long screen's page 1.
     found = owners(lambda _, own: words.intersection(own.get("light", []) + own.get("dark", [])))
-    pictured, reach = owners(lambda _, own: own.get("light")), None
+    pictured, reach, shared = owners(lambda _, own: own.get("light")), None, []
     for file in files:
         for path in names([file]):
             if not touches([path]):
                 continue
             text = source(path)
             claimed = owners(lambda name, own: hit(path, own.get("paths", ())) or path == f"scripts/screenshot-sets/{name}")
-            if path.startswith(UI_TESTS):  # The areas whose tests reach what it edits; Today if none has a picture.
+            if path.startswith(UI_TESTS):  # The area whose tests reach what it edits; Today if none has a picture.
+                reach, using = users() if reach is None else reach, set(claimed)
+                for name in sorted(edited(file, text.splitlines())):
+                    mine = owners(lambda _, own: reach.get(name, set()).intersection(own["tests"]))
+                    using |= mine
+                    if len(mine) == 1:
+                        claimed |= mine
+                    elif mine:
+                        shared.append(mine & pictured or mine)
                 if re.search(r"(?m)^-.*\boverride ", file.get("patch") or ""):  # Gone: XCTest called it in every test.
-                    return areas(None, sets=sets)
-                reach = users() if reach is None else reach
-                tests = {test for name in edited(file, text.splitlines()) for test in reach.get(name, ())}
-                claimed |= owners(lambda _, own: tests.intersection(own["tests"]))
-                draws = not claimed & pictured
+                    shared.append(pictured)
+                    using |= pictured
+                draws = not using & pictured
             else:
                 draws = not claimed and (DRAWS.search(text) or not (text and path.startswith("App/")))
             found |= claimed
             if draws and not hit(path, NO_PICTURES):
                 found.add("Today")
+    minutes = {area: sum(own["minutes"] for own in sets.values() if own["area"] == area) for area in set().union(*shared)}
+    for using in shared:  # A helper of several areas: one try, in the shortest. Main's full suite runs the others.
+        if not using & found:
+            found.add(min(using, key=lambda area: (minutes[area], area)))
     return found | ({"Widgets"} if "WidgetEditor" in found else set())  # They warm the simulator for it (#491: red 3/3).
 
 
-# Minutes: build, first launch and unit tests take 13, EveryRound 1.3. One Mac up to the owner's 30 (2026-12-25).
-EVERY, SETUP, LIMIT = "EveryRound", 14.3, 30
+def draws(paths):
+    """Whether a round runs the LAYOUT suites. No file list: yes."""
+    return paths is None or any(hit(p, LAYOUT) and not hit(p, NO_LAYOUT) for p in paths)
 
 
-def shares(selected, sets=None):
+# Minutes: build, first launch and unit tests took 15.5 (median of 8 jobs, 2026-12-26), EveryRound 0.7, the LAYOUT suites
+# 5. One Mac up to the owner's 30 (2026-12-25).
+EVERY, SETUP, SUITES, LIMIT = "EveryRound", 16.2, 5, 30
+
+
+def shares(selected, sets=None, setup=SETUP):
     """(ci-ios-test areas, ci-ios-screens areas), each `none` or comma-separated."""
     minutes = {}
     for own in (registry() if sets is None else sets).values():
@@ -271,7 +296,7 @@ def shares(selected, sets=None):
         return sum(minutes[area] for area in areas)
 
     test, screens = [], []
-    if SETUP + length(minutes) <= LIMIT or len(groups) == 1:  # A second Mac can't shorten one group.
+    if setup + length(minutes) <= LIMIT or len(groups) == 1:  # A second Mac can't shorten one group.
         test = list(minutes)
     else:  # The longest first, each to the job with less so far.
         for group in sorted(groups.values(), key=length, reverse=True):
@@ -280,47 +305,12 @@ def shares(selected, sets=None):
 
 
 def files_changed():
-    if os.environ["EVENT"] == "pull_request":
-        files = [f for page in gh(f"pulls/{int(os.environ['PR_NUMBER'])}/files?per_page=100") for f in page]
-        return None if len(files) >= PR_FILES_CAP else files
-    return changed_files(os.environ["BASE_SHA"], os.environ["HEAD_SHA"])
-
-
-def changed_paths():
-    files = files_changed()
-    return None if files is None else names(files)
+    files = [f for page in gh(f"pulls/{int(os.environ['PR_NUMBER'])}/files?per_page=100") for f in page]
+    return None if len(files) >= PR_FILES_CAP else files
 
 
 def skip(paths):
     return paths is not None and not touches(paths)
-
-
-def ios(run_id):
-    jobs = [j for page in gh(f"actions/runs/{int(run_id)}/jobs?per_page=100") for j in page["jobs"]]
-    return [j["conclusion"] for j in jobs if j["name"] == "ci-ios"]
-
-
-def shards_passed(head):
-    """A pull_request CI run on `head` passed ci-ios-test and the ci-ios gate (latest attempt). The gate holds
-    ci-ios-screens to success when it ran; owner 2026-12-20: merge groups only compile."""
-    for page in gh(f"actions/workflows/ci.yml/runs?event=pull_request&head_sha={head}&per_page=20"):
-        for run in page["workflow_runs"]:
-            jobs = {j["name"]: j["conclusion"] for p in gh(f"actions/runs/{int(run['id'])}/jobs?per_page=100")
-                    for j in p["jobs"]}
-            if run["head_sha"] == head and all(jobs.get(n) == "success" for n in ("ci-ios-test", "ci-ios")):
-                return True
-    return False
-
-
-def tested_head(sha):
-    """Merge group commit (parents: base, PR head) whose iOS inputs equal its PR head's, and that head passed its iOS
-    round: the group's compile would repeat a passed build. Measured 12-18/19: ~12 Mac-min per group, about half qualify."""
-    [commit, *_] = gh(f"commits/{sha}")
-    parents = [p["sha"] for p in commit["parents"]]
-    if len(parents) != 2:
-        return False
-    paths = changed(parents[1], sha)
-    return paths is not None and not touches(paths) and shards_passed(parents[1])
 
 
 def main(mode):
@@ -333,25 +323,19 @@ def main(mode):
         files = None
     paths = None if files is None else names(files)
     plan = ""
-    if os.environ.get("EVENT") == "pull_request" and not skip(paths):
+    if not skip(paths):
         try:
             plan = plans(os.environ["PR_NUMBER"])
         except (KeyError, OSError, TypeError, ValueError, subprocess.SubprocessError) as error:
             print(f"::warning::Plan check failed ({type(error).__name__}); its pictures don't count.", file=sys.stderr)
+    layout = draws(paths)
     try:
-        test, screens = shares(areas(files, plan))
+        test, screens = shares(areas(files, plan), setup=SETUP + SUITES * layout)
     except (KeyError, OSError, TypeError, ValueError) as error:
         print(f"::warning::ci-ios area check failed ({type(error).__name__}); capturing all.", file=sys.stderr)
         test = screens = ""  # ci-ios.sh then runs half of every area in each job.
     values = {"skip": skip(paths), "test_areas": test, "screens_areas": screens, "planned": ",".join(pages(plan)),
-              "timer": paths is None or any(p in TIMER for p in paths)}
-    if os.environ.get("EVENT") == "merge_group" and not values["skip"]:
-        try:
-            if tested_head(os.environ["HEAD_SHA"]):
-                print("PR head passed its iOS round; nothing in TRIGGERS changed since. ci-ios skips.", file=sys.stderr)
-                values["skip"] = True
-        except (KeyError, OSError, TypeError, ValueError, subprocess.SubprocessError) as error:
-            print(f"::warning::ci-ios tested-head check failed ({type(error).__name__}); compiling.", file=sys.stderr)
+              "layout": layout, "timer": paths is None or any(p in TIMER for p in paths)}
     for key, value in values.items():
         print(f"{key}={value if isinstance(value, str) else 'true' if value else 'false'}")
 

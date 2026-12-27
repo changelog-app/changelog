@@ -22,6 +22,9 @@ notes, never in the factory.
   card once a newer upload contains the closed fix.
 - `covers` lists ideas whose owner trial rides on the same run (#285 reopened for
   #288's run): one linked result each, closed on pass; never a second card.
+- Never ask the owner for a step that deletes data on a phone: that check runs
+  on simulators. List its issue under `simulators`: no card, label or reminder;
+  no follow-up idea, and a merge never closes it (#652, coordinator 2026-12-26).
 - Pilot: #288 (sync both ways, offline entry after reconnect, Lock Screen timers).
 
 ## Consequences

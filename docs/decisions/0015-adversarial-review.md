@@ -83,6 +83,8 @@ sensitive PRs since #705, 3 went straight to it: #684 cleared, #699 and #718 hel
 4 h without either (the stall limit), sends the same version. Still three verdicts, one last review. Clean admits; anything else holds, as does a later push beyond main or plain docs: PR note +
 `factory:parked`. Nobody lifts a hold; way out = new,
 smaller PR.
+Decided by factory (2026-12-26): no review, first to last, of a version that conflicts with `main`. Solving the conflict makes a
+new version, so the review is spent, and after the last one it means a hold (#741).
 The critic also sees `Decided by factory: …` comments on the idea after its plan, and those and his chat answers (` (from chat)`) on the PR itself. Decisions
 settle what to build, never excuse a defect.
 PR with several linked ideas (old bundles, or by people; new bundles ended

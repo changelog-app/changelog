@@ -16,8 +16,9 @@ extension QuickLogScreenshotTests {
     tapWhenEnabled(try revealEstimate(in: largest))
     XCTAssertTrue(
       largest.navigationBars["Next feed estimate"].waitForExistence(timeout: Self.busyTimeout))
-    XCTAssertFalse(element("estimateGapStrip", in: largest).exists)
-    try shoot(largest, named: "estimate-light-details-ax5")
+    try shoot(
+      largest, named: "estimate-light-details-ax5",
+      check: { _, _ in XCTAssertFalse(element("estimateGapStrip", in: largest).exists) })
     largest.terminate()
 
     let off = try launchEstimateDetails("off")

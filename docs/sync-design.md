@@ -128,7 +128,10 @@ twice = once. Old file kept beside journal as protected copy
 
 - New IDs: append verbatim in one batch, one `synchronize`, read-back verify.
   No transition validation (remote events record what happened elsewhere).
-- Known ID, semantically equal: skip.
+- Known ID, semantically equal: skip. `hlc` counts, except for the same Huckleberry file imported on
+  two phones: import ID (UUIDv8), no `by`, same time and payload, weights compared in grams. Each
+  phone keeps its own line and clock ([#745](https://github.com/changelog-app/changelog/issues/745)).
+  Imported in another time zone: other times, so a conflict.
 - Known ID, different: keep local, count an integrity conflict, never overwrite.
   Same ID twice in one batch: first wins, later one is the conflict.
 - Shared log: one read, one atomic verified write (§8). Never part of an entry.
@@ -186,7 +189,8 @@ Cases: `fixtures/sync/*.json` (`events` = v2 lines; `expect` = timeline,
   - Correction X supersedes Y if Y ∈ X.observed. Concurrent corrections: higher
     HLC wins, tie by ID. Quarantined HLC can't win (`Timeline(events:now:)`).
   - Legacy corrections (no `observed`) saw every earlier event of the entry by
-    HLC order, so single-phone history keeps its old result.
+    HLC order, so single-phone history keeps its old result. They always saw an imported feed's
+    stop, whose HLC differs per phone (§3.1).
   - Raw stops and switches not in the winning correction's `observed` apply only
     if its replacement is still open. A deleted entry stays deleted; a set end is
     never reverted.
@@ -281,7 +285,13 @@ never guess. Never rewrite a stored line to change its author. "By" means who lo
   entry to add. "May": several accounts can use one phone, and old entries can lack an author.
   Never upload: archived entries, practice samples, entries removed before sharing or before
   they were ever sent.
-  Both phones may bring the same old entries: same IDs, stored once, no conflict.
+  Both phones may bring the same old entries, imported ones too: same IDs, stored once, no conflict.
+- Builds before #745 took such imports for conflicts. After the update the phone checks once (§8):
+  edits and deletions that got stuck go up without asking, notes included
+  ([choice A](https://github.com/changelog-app/changelog/issues/745#issuecomment-8090265459)), and the
+  joined page shows only the conflicts left. Coming back to a log could also list a removal made while
+  sharing as one made before. It goes up if this enrollment made every removal of that entry. Otherwise
+  nobody can tell the two apart: it stays private, and the partner still sees the entry.
 - Delete one shared entry: correction with `replacement: null`. Payload remains in
   journals, device backups and the server (`events` is append-only).
 - Leave (non-owner) or remove a caregiver (owner): delete the non-owner’s
@@ -326,7 +336,9 @@ Keep the server log, account, membership, other iPhones and earlier backups inta
    does not allow remote timer starts. A signed-out background wake only ends unmatched timers.
 
 On relaunch, a present or unreadable erase record blocks sync, push registration,
-widget publication and sign-in. Allow local logging. Show the failure in Data.
+widget publication and sign-in. Allow local logging, but only dismiss timers
+without a matching open local session. Do not start Live Activities or update them
+from the journal; Switch side still confirms on its card. Show the failure in Data.
 Never resume automatically. Confirm again, retry device removal and repeat the
 warning if removal remains unconfirmed.
 
@@ -531,6 +543,10 @@ Keep the log and events until the owner deletes the log or their account
 - Subscribe `postgres_changes` INSERT on `public.events`, filter
   `log_id=eq.<log>`; RLS applies (doc). An insert is only a doorbell: it starts a catch-up
   and its payload is ignored. Realtime has no replay; catch up on subscribe, foreground and reconnect too.
+- No live connection while the app is open: start a catch-up every 10 s, also after a failed one, so
+  entries still come in. Reconnect after 1 s, doubling to 60 s, from 1 s again once it was connected. A
+  drop starts one catch-up at once, a failed attempt none. A lost live connection alone is no sync
+  failure ([#744](https://github.com/changelog-app/changelog/issues/744)).
 - One reader for join, catch-up and background push. Take the log's newest `(created_at, id)`
   once. Read up to it in pages of 500 in that order, starting after the durable cursor.
   Then one verified atomic merge, then move the cursor. Interrupted: nothing saved, start over.
@@ -557,14 +573,27 @@ Keep the log and events until the owner deletes the log or their account
 - `23514` (two people used this phone, one is in the log now, their unsent entry is still here): send
   entries one by one in that pass. The refused one stays local and counts as a conflict until the
   log has the same line; the rest go up.
+- Conflicts from a build before #745: the log's lines are behind the cursor. Read the whole log once
+  more, in one go. Interrupted: next pass starts over. Lines that match now clear their conflict; refused
+  entries and real conflicts stay. Until then no upload, and the widget trusts only the server.
 - Scope confirmations, conflicts, cursor and pending summary work by account
   and log. Drop late results when that scope changes. Retry `put_summary`
-  after a successful catch-up in the current pass, even if no upload remains.
+  after a successful catch-up in the current pass, even if no upload remains. If only that fails, the
+  pass still counts: entries are through. Retry silently after 1 s, doubling to 60 s.
   A failed read leaves the summary pending.
+- `.unauthorized` pass (no matching enrollment, other account, `pending`): ask for the membership
+  first, at most 10 s. Ended, pending or another enrollment: stop. Still a member, no answer or a
+  failed check: retry like any failed pass, as `401` and `403` do without asking. Same for a pass of a
+  push, widget or Siri save while the app is open; off screen, the next opening asks.
 - [Status (Pebble)](design/sharing-addendum.md#what-this-iphone-shares): healthy sync stays silent.
+  “Couldn’t sync” means one thing: the last pass failed, so entries don't go up or don't come in. The
+  next good pass clears it. A kept conflict shows in Settings only. Until the first pass after opening
+  ends, Settings shows the state of the last sync.
   Show pending work and problems in Settings and Caregivers. Today and Timeline use
   the [offline button](design/pebble-spec.md#offline-button); only unsent finished entries get row icons.
-  Never claim the partner has seen something. Problem reports and exported diagnostics keep the full sync state.
+  Never claim the partner has seen something. Exported diagnostics carry one state word: `failed` for a
+  failed pass or a kept conflict, `synced` if only the live connection or the summary fails
+  ([decided on #744](https://github.com/changelog-app/changelog/issues/744)).
 - Check membership before each live sync pass, on foreground, and every five
   minutes while active. Only an authenticated `membership_status` reply of
   `removed` sets Core's `sharingEnded` state. Clear the scoped checkpoint and
@@ -619,7 +648,9 @@ stays for the next; a busy device makes its whole log wait for the next sweep.
 - `summary` insert or update → `widget_dirty`, only if the last feed, last diaper or nursing
   time changed, or the content (§9.4) would make a widget look different: an edited amount or
   diaper kind, an earlier entry, a deletion or an Undo. Pumps, notes, growth, republished times,
-  marks that only got too old and a new day mark nothing.
+  marks that only got too old and a new day mark nothing. Content that isn't `complete` can look the
+  same after such a change, so any new feed, diaper, stop, undone stop or correction marks then.
+  One exception: `complete` coming or going marks too, even if only a note or a pump was logged.
 - Flagged: every device with a token of every active member, any account. Skipped: the caller's
   own device named by `x-device-id`. No header (builds through 2489) → nobody skipped, so the
   writer gets a harmless extra wake. Naming another member's device does nothing.
@@ -703,15 +734,24 @@ one set of merge rules (§3).
 | Field | Meaning |
 |---|---|
 | `since_ms` | Start of the 12 hours `marks` covers |
-| `marks` | Up to 48: `at_ms`, `kind` (nursing, bottle, diaper), nursing `side` |
+| `marks` | Up to 48: `at_ms`, `kind` (nursing, bottle, diaper), nursing `side`; `ml` of a bottle, `diaper` (wet, dirty, mixed) of a diaper |
 | `day_ms`, `feeds`, `bottle_ml`, `wet`, `dirty` | Start of the publisher's day and its totals |
 | `feed` | Last feed: `at_ms`, `kind`, `side`, `ml` |
 | `diaper` | Last diaper: `at_ms`, `kind` |
+| `complete` | `true` if `marks` has every feed and diaper of those 12 hours with its details. Missing: unknown |
 | `estimate` | Automatic next feed: `at_ms`, and `from_min`, the smallest fallback setting it holds for |
 
 - Allowlist twice: `push_private.widget_content` rebuilds it before storing, `widget-summary`
   before replying. Never a note, name, milk type, growth, pump, entry ID or author. Unusable
   content counts as none and never costs the times. Nothing in `fields` can cost an entry.
+- `ml` and `diaper` on a mark let a widget count the same 12 hours its timeline draws
+  ([#743 choice A](https://github.com/changelog-app/changelog/issues/743#issuecomment-8090149134)).
+  `ml` is 0 for a bottle logged without an amount. Missing means unknown, never zero: builds through
+  2836 send neither. `widget-summary` leaves both out of a mark older than 12 hours when it answers,
+  however old the content. A widget totals the marks only if the content is `complete`; gaining or
+  losing that wakes the others. A phone that left something out doesn't claim it: more than 48 marks,
+  or an entry dated after its own clock. `day_ms` to `dirty` stay for those builds, which drop
+  content without them.
 - Current or nothing: stored with the `created_at` of the newest entry it covers. Arrival order is
   strict (§6), so that is an exact version. A newer entry in the log: `content` stays out of the
   reply until a phone with the whole log publishes again.
@@ -776,13 +816,18 @@ one set of merge rules (§3).
     `shared.json`, the server times it has seen and `shared`, a revision.
   - Revision: XOR of all entry IDs in the journal. Entries never change, so it names their set.
     `shared` is set only if confirmed entries alone would draw the same widget. An unsent entry, a
-    refused one and an undone stop count; a note and a timer running here don't. Set after the first
-    sync of an empty log too.
+    refused one and an undone stop count; a note and a timer running here don't. It goes by
+    all feeds and diapers since the line began, also those that don't fit. Not set while a session
+    the server has as finished runs again here, or the journal has an entry this build can't read.
+    Set after the first sync of an empty log too. Stored as `sharedInFull`, so a record from builds
+    through 2836, which compared less, doesn't count.
   - Same revision in both files: the server has all this phone shows. Then `content` replaces the
     entries, and this phone adds its unit, its estimate setting and its running timers. Works with an
-    old or missing `snapshot.json`. A save during the request: local snapshot. A feed running here adds one to the totals of the day it began.
-  - Totals belong to the publisher's day. An earlier day's end at midnight. Hidden while that day
-    hasn't begun here or starts at another moment (time zone).
+    old or missing `snapshot.json`. A save during the request: local snapshot.
+  - Large counts the marks its line draws, plus a feed running here, at the time it draws. No day,
+    no time zone. Right or hidden: `complete` is missing, the journal has an entry this build can't
+    read, a mark doesn't say what it adds, or the publisher's clock is ahead. The same rules hold for
+    `snapshot.json`. Its marks stay on the line.
   - Nothing newer on the server (whole milliseconds): local snapshot, unchanged, if there is one.
   - Newer, but no content or no matching revision: move only last feed
     and last diaper. Timers running here never change. The day line stays. Totals hide until the

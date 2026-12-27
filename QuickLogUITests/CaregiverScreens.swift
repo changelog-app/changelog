@@ -25,7 +25,7 @@ extension QuickLogScreenshotTests {
     _ app: XCUIApplication, from trigger: XCUIElement, action: String, name: String
   ) throws {
     try shoot(
-      app, named: name,
+      app, scroll: app.alerts.firstMatch, named: name,
       enter: { mode in
         if app.alerts.firstMatch.exists {
           tapWhenEnabled(app.alerts.buttons["Cancel"])
@@ -34,6 +34,7 @@ extension QuickLogScreenshotTests {
         show(mode)
         tapWhenEnabled(trigger)
         XCTAssertTrue(settled(app.alerts.buttons[action]))
+        XCTAssertTrue(app.alerts.buttons[action].isHittable)
       })
   }
 
@@ -156,6 +157,15 @@ extension QuickLogScreenshotTests {
     owner.terminate()
   }
 
+  /// Same width as other sheets' primary button. Its letters once touched the edges (#722).
+  @MainActor
+  private func assertFillsSheet(_ button: XCUIElement, in app: XCUIApplication) {
+    let sheet = app.navigationBars["Scan invite"].frame
+    XCTAssertEqual(button.frame.minX - sheet.minX, 16, accuracy: 1, "left margin")
+    XCTAssertEqual(sheet.maxX - button.frame.maxX, 16, accuracy: 1, "right margin")
+    XCTAssertGreaterThanOrEqual(button.frame.height, 60)
+  }
+
   @MainActor
   private func cameraDenied() throws {
     let app = try openCaregivers(role: "join", extra: ["-qaCamera", "denied"])
@@ -164,7 +174,7 @@ extension QuickLogScreenshotTests {
     waitForLabel(settings, "Open Settings", in: app)
     XCTAssertTrue(settled(settings))
     XCTAssertTrue(settings.isHittable)
-    XCTAssertGreaterThanOrEqual(settings.frame.height, 44)
+    assertFillsSheet(settings, in: app)
     try shoot(
       app, scroll: app, named: "caregiver-light-denied")
     app.terminate()
@@ -217,7 +227,7 @@ extension QuickLogScreenshotTests {
     let request = guest.buttons["caregiverCameraContinue"]
     XCTAssertTrue(request.waitForExistence(timeout: 10))
     XCTAssertTrue(settled(request))
-    XCTAssertGreaterThanOrEqual(request.frame.height, 44)
+    assertFillsSheet(request, in: guest)
     try shoot(guest, scroll: guest, named: "caregiver-light-camera")
     tapWhenEnabled(request)
     let scan = guest.buttons["caregiverFakeScan"]

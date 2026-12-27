@@ -25,12 +25,16 @@ final class PracticeLiveSync {
   @ObservationIgnored private var wake: AsyncStream<Void>.Continuation?
   @ObservationIgnored var uploadTime: UploadTime.Request = { _ in {} }
   @ObservationIgnored var erasing: @MainActor () -> Bool = { PhoneErase.blocked }
+  /// Up to a second more, so phones that lost the server together don't return together.
+  @ObservationIgnored var pause: @MainActor (Double) async throws -> Void = {
+    try await Task.sleep(for: .seconds($0 + Double.random(in: 0...1)))
+  }
+  @ObservationIgnored var confirmLimit = Duration.seconds(10)
   @ObservationIgnored var prepareJournal: @MainActor (Journal) async throws -> Void = {
     try await CareJournal.prepareForEdits($0)
   }
   private let makeTransport: (SyncScope, UUID) -> (any PracticeListeningTransport)?
   @ObservationIgnored private var transport: (any PracticeListeningTransport)?
-  private var connectionError: SyncFailure?
   private var subscribed = false
   typealias Publisher = ([CareEvent], CaregiverFlow.LiveMembership, Bool) throws -> Bool
   private let publish: Publisher
@@ -86,13 +90,13 @@ final class PracticeLiveSync {
   }
 
   private typealias Member = CaregiverFlow.LiveMembership
-
   private func connect(_ flow: CaregiverFlow, _ member: Member) async throws -> SyncSession? {
-    guard !Task.isCancelled, member == flow.liveMembership else { return nil }
+    guard !erasing(), !Task.isCancelled, member == flow.liveMembership else { return nil }
     if let session, self.flow === flow, membership == member { return session }
     if session != nil || drain != nil {
       await stop()
-      guard !Task.isCancelled, member == flow.liveMembership, drain == nil else { return nil }
+      guard !erasing(), !Task.isCancelled, member == flow.liveMembership, drain == nil
+      else { return nil }
       if let session { return self.flow === flow && membership == member ? session : nil }
     }
     let scope = member.scope
@@ -124,7 +128,6 @@ final class PracticeLiveSync {
     listener = nil
     delayed = nil
     subscribed = false
-    connectionError = nil
   }
 
   func stop() async {
@@ -158,8 +161,9 @@ final class PracticeLiveSync {
     }.value
   }
 
-  private func current(_ candidate: SyncSession) -> Bool { ready && session === candidate }
-
+  func current(_ candidate: SyncSession) -> Bool {
+    !erasing() && ready && session === candidate
+  }
 }
 
 extension PracticeLiveSync {
@@ -186,7 +190,7 @@ extension PracticeLiveSync {
   func retry() async {
     guard let session, current(session) else { return }
     delayed?.cancel()
-    if connectionError != nil, let transport {
+    if !subscribed, let transport {
       listener?.cancel()
       listener = Task { await self.listen(transport, session: session) }
     }
@@ -198,6 +202,8 @@ extension PracticeLiveSync {
     for await _ in stream {
       guard current(session), !Task.isCancelled else { return }
       delayed?.cancel()
+      let began = ContinuousClock.now
+      var summaryPending = false
       do {
         let verified = membership?.practice == false ? store?.verifiedLiveIDs : nil
         let result = try await session.synchronize(only: verified)
@@ -205,6 +211,7 @@ extension PracticeLiveSync {
           await finishEndedMembership(session)
           continue
         }
+        summaryPending = result.summaryPending
         await reload(session, passCompleted: true)
         if current(session), !Task.isCancelled, !result.catchUpFailed {
           _ = try? await publishWidget(session)
@@ -218,20 +225,20 @@ extension PracticeLiveSync {
       }
       guard current(session), !Task.isCancelled else { return }
       if diagnostics?.lastErrorCode == SyncFailure.unauthorized.rawValue {
-        // Confirm on a separate task: ending sharing cancels this pass before local cleanup finishes.
-        await Task { if current(session) { await flow?.refresh() } }.value
-        continue
+        await confirmMembership(session)
+        guard current(session), !Task.isCancelled else { return }
       }
-      if diagnostics?.lastErrorCode != nil && connectionError == nil {
-        let seconds = delay + Double.random(in: 0...1)
+      let failed = diagnostics?.lastErrorCode != nil || summaryPending
+      if failed || !subscribed {
+        // Nobody rings without a live connection. Look for the others' entries anyway.
+        let look = max(0, 10 - (ContinuousClock.now - began) / .seconds(1))
+        let seconds = subscribed ? delay : failed ? min(delay, look) : look
         delayed = Task {
-          do { try await Task.sleep(for: .seconds(seconds)) } catch { return }
-          if current(session) { wake?.yield(()) }
+          do { try await pause(seconds) } catch { return }
+          if current(session), !Task.isCancelled { wake?.yield(()) }
         }
-        delay = min(delay * 2, 60)
-      } else {
-        delay = 1
       }
+      delay = failed ? min(delay * 2, 60) : 1
     }
   }
 
@@ -244,15 +251,14 @@ extension PracticeLiveSync {
           onInsert: { scope in try await self.ring(session, scope: scope) })
       } catch {
         guard current(session), !Task.isCancelled else { return }
+        // A drop can mean a real outage: find out at once. A failed attempt says nothing new.
+        if subscribed {
+          delay = 1
+          wake?.yield(())
+        }
         subscribed = false
-        connectionError = SyncFailure.classify(error)
-        wake?.yield(())
-        await reload(session)
-        await Task { if current(session) { await flow?.checkMembership() } }.value
       }
-      do {
-        try await Task.sleep(for: .seconds(delay + Double.random(in: 0...1)))
-      } catch { return }
+      do { try await pause(delay) } catch { return }
       delay = min(delay * 2, 60)
     }
   }
@@ -279,7 +285,6 @@ extension PracticeLiveSync {
   private func connected(_ session: SyncSession, scope: SyncScope) throws {
     try checkCallback(session, scope: scope)
     subscribed = true
-    connectionError = nil
     wake?.yield(())
   }
 
@@ -320,33 +325,19 @@ extension PracticeLiveSync {
         }
         reconcileTimers(scoped, membership, start)
       }
-      let awaitingListener = !subscribed && report.status == .synced
-      if report.lastErrorCode == nil && (connectionError != nil || awaitingListener) {
-        sharingHistory.diagnostics = SyncDiagnostics(
-          lastSync: report.lastSync, pendingCount: report.pendingCount,
-          heldCount: report.heldCount,
-          integrityConflictCount: report.integrityConflictCount,
-          lastErrorCode: connectionError?.rawValue,
-          serverMaybePaused: connectionError == .unavailable,
-          clockSkewWarning: report.clockSkewWarning,
-          status: connectionError == nil ? .waiting : .failed)
-      } else {
-        sharingHistory.diagnostics = report
-      }
+      sharingHistory.diagnostics = report
       sharingHistory.known = true
       return events
     } catch {
-      if current(session) { sharingHistory.recordLocalFailure(lastRead) }
+      if current(session), !Task.isCancelled { sharingHistory.recordLocalFailure(lastRead) }
       return nil
     }
   }
 }
-
 extension PracticeLiveSync {
   func fetch(flow: CaregiverFlow) async -> FetchResult {
     do {
-      guard !erasing(), let member = flow.liveMembership,
-        let session = try await connect(flow, member)
+      guard let member = flow.liveMembership, let session = try await connect(flow, member)
       else { return .noData }
       if !member.practice { try await prepareJournal(session.journal) }
       let before = try await session.liveEvents()
@@ -366,7 +357,14 @@ extension PracticeLiveSync {
         let error = try await session.diagnostics().lastErrorCode
         guard current(session), !Task.isCancelled else { return .noData }
         sharingHistory.passFailure = error.flatMap(SyncFailure.init(rawValue:))
-        if error == SyncFailure.unauthorized.rawValue { flow.eligibleMembership = nil }
+        guard error == SyncFailure.unauthorized.rawValue else { return .failed }
+        if wake == nil {
+          flow.eligibleMembership = nil
+        } else {
+          // The app is open. Without its membership the loop would stop, too.
+          await confirmMembership(session)
+          if current(session) { wake?.yield(()) }
+        }
         return .failed
       }
       guard let after = await reload(session, passCompleted: true), current(session),

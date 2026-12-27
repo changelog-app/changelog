@@ -39,7 +39,7 @@ def phone(name, number, available=True):
 
 
 class CIIOSSimulatorTests(unittest.TestCase):
-    def run_build(self, *inventories, capture=False, boot_fails=False, shard="test", groups=(GROUP, GROUP), **env):
+    def run_build(self, *inventories, boot_fails=False, shard="test", groups=(GROUP, GROUP), **env):
         jobs = load_workflow(WORKFLOWS / "ci.yml")["jobs"]
         tour = shard == "tour"
         if not tour:
@@ -115,7 +115,7 @@ case " $* " in *QuickLog.xcresult*) [ -z "$UI_FAILS" ] || { red Today; exit 65; 
                 env=os.environ | {
                     "PATH": f"{root}:{os.environ['PATH']}",
                     "INVENTORIES": json.dumps(inventories),
-                    "CAPTURE_QUICK_LOG": str(capture).lower(), "RUNNER_TEMP": directory,
+                    "RUNNER_TEMP": directory,
                     "GITHUB_OUTPUT": str(root / "output"),
                     "QA_TOUR_DIR": str(root / "tour") if tour else "",
                     "QA_TOUR_TAB_TITLES_ONLY": "0",
@@ -134,21 +134,13 @@ case " $* " in *QuickLog.xcresult*) [ -z "$UI_FAILS" ] || { red Today; exit 65; 
             "-destination", f"platform=iOS Simulator,id={device['udid']}", "-derivedDataPath", "/runner-temp/derived",
         ])
 
-    def test_merge_group_compiles_only(self):
-        # Owner 2026-12-20: unsigned build of app, widgets and every test target; no simulator, no tests.
-        result, polls, _, args = self.run_build({"devices": {IOS + "27-10": [phone("iPhone 17", 1)]}}, AREAS="Settings")
-        self.assertEqual(result.returncode, 0, result.stderr)
-        self.assertEqual((polls, args), (0, [
-            "-project", "Changelog.xcodeproj", "-scheme", "Changelog", "-onlyUsePackageVersionsFromResolvedFile",
-            "-destination", "generic/platform=iOS Simulator", "CODE_SIGNING_ALLOWED=NO", "build-for-testing"]))
-
     def test_prefers_iphone_17_on_newest_matching_ios_runtime(self):
         preferred = phone("iPhone 17", 1)
         result, polls, delays, args = self.run_build({"devices": {
             IOS + "27-9": [phone("iPhone 17", 2)],
             IOS + "27-10": [phone("iPad Pro", 3), preferred],
             IOS + "28-0": [phone("iPhone 17", 4, available=False), phone("iPhone 18", 5)],
-        }}, capture=True)
+        }})
         self.assertEqual(result.returncode, 0, result.stderr)
         self.assertEqual((polls, delays), (1, []))
         self.assert_build(args, preferred)
@@ -156,7 +148,7 @@ case " $* " in *QuickLog.xcresult*) [ -z "$UI_FAILS" ] || { red Today; exit 65; 
 
     def capture_args(self, shard, **env):
         image = phone("iPhone 17", 1)  # The image's iPhone as is: the stub fails on `simctl create` or `delete`.
-        result, _, _, args = self.run_build({"devices": {IOS + "27-10": [image]}}, capture=True, shard=shard, **env)
+        result, _, _, args = self.run_build({"devices": {IOS + "27-10": [image]}}, shard=shard, **env)
         self.assertEqual(result.returncode, 0, result.stderr)
         # Ad-hoc signed so the widget extension gets its App Group (#313).
         build = ["-project", "Changelog.xcodeproj", "-scheme", "Changelog", "-onlyUsePackageVersionsFromResolvedFile",
@@ -188,8 +180,16 @@ case " $* " in *QuickLog.xcresult*) [ -z "$UI_FAILS" ] || { red Today; exit 65; 
         # No area: the unit tests and the one test every round runs.
         self.assertEqual(self.capture_args("test", AREAS="none")[1],
                          [*unit, "appearance light", *self.one(common, "QuickLog", timer), "appearance light"])
+        # Skipped only on a clear `false`: main and a failed check pass nothing.
+        skips = [f"-skip-testing:CoreAppTests/{suite}" for suite in ("WidgetFaceLayoutTests", "FeedTimerFaceLayoutTests")]
+        for layout, more in (("false", skips), ("true", []), ("", [])):
+            _, ran = self.capture_args("test", AREAS="none", LAYOUT=layout)
+            self.assertEqual(ran[:len(unit) + len(more)], self.one([*common[:-5], *more, *common[-5:]], "QuickLogUnit", "CoreAppTests"))
+        for suite in skips:
+            name = suite.rsplit("/", 1)[1]
+            self.assertIn(f"struct {name} ", (SCRIPT.parents[1] / f"AppTests/{name}.swift").read_text())
         def failed(**env):
-            result, _, _, ran = self.run_build({"devices": {IOS + "27-10": [phone("iPhone 17", 1)]}}, capture=True,
+            result, _, _, ran = self.run_build({"devices": {IOS + "27-10": [phone("iPhone 17", 1)]}},
                                                AREAS="Today", **env)
             return result.returncode, result.stdout, ran[-len(everything):]
         code, log, ran = failed(UNIT_FAILS="1", FAST_FAIL="true")
@@ -214,7 +214,9 @@ case " $* " in *QuickLog.xcresult*) [ -z "$UI_FAILS" ] || { red Today; exit 65; 
             "appearance light", "redaction 1 in ci-ios-failure/widget-redaction",
             *self.one(common, "QuickLog", redaction, f"{suite}DayLine", f"{widget}LockWidgetFaces", f"{widget}WidgetBoards"),
             # Its SpringBoard appearance switch left later launches light, and a retry finds the widget placed.
-            "appearance light", *self.one(common[:-3], "WidgetEditor", f"{widget}QuickLogEditor"), "appearance light"])
+            # The Home Screen follows that switch only once the simulator has been dark.
+            "appearance dark", "appearance light",
+            *self.one(common[:-3], "WidgetEditor", f"{widget}QuickLogEditor"), "appearance light"])
 
     def test_both_jobs_run_every_ui_test_once_when_no_area_is_named(self):
         # Main, and a round whose paths GitHub couldn't tell.
@@ -231,7 +233,7 @@ case " $* " in *QuickLog.xcresult*) [ -z "$UI_FAILS" ] || { red Today; exit 65; 
         for groups, bundle, shard in (((GROUP, []), "ChangelogWidgets.appex", "screens"), (([], GROUP), "Changelog.app", "test")):
             with self.subTest(bundle=bundle):
                 result, _, _, args = self.run_build({"devices": {IOS + "27-10": [phone("iPhone 17", 1)]}},
-                                                    capture=True, shard=shard, groups=groups)
+                                                    shard=shard, groups=groups)
                 self.assertNotEqual(result.returncode, 0)
                 self.assertIn(f"{bundle} lacks the widget App Group in its simulator entitlements", result.stdout)
                 self.assertNotIn("test-without-building", args)
@@ -261,18 +263,13 @@ case " $* " in *QuickLog.xcresult*) [ -z "$UI_FAILS" ] || { red Today; exit 65; 
                     "DEVELOPMENT_TEAM=", "-quiet", "build-for-testing", *expected_checks,
                 ])
 
-    def test_screens_shard_never_runs_without_capture(self):
-        result, _, _, args = self.run_build({"devices": {IOS + "27-10": [phone("iPhone 17", 1)]}}, shard="screens")
-        self.assertNotEqual(result.returncode, 0)
-        self.assertEqual(args, [])
-
     def test_required_ci_ios_passes_only_when_both_shards_did(self):
         jobs = load_workflow(WORKFLOWS / "ci.yml")["jobs"]
         gate = jobs["ci-ios"]
         self.assertEqual(gate["needs"], ["paths", "ci-ios-test", "ci-ios-screens"])
         # Owner 2026-12-18 Mac budget: a red ci-core skips the shard but the gate still runs and fails.
-        self.assertEqual(gate["if"], "${{ !cancelled() && needs.paths.outputs.skip != 'true' && "
-                                     "github.ref != 'refs/heads/main' }}")
+        self.assertEqual(gate["if"], "${{ !cancelled() && github.event_name != 'merge_group' && "
+                                     "needs.paths.outputs.skip != 'true' && github.ref != 'refs/heads/main' }}")
         self.assertIn("github.event_name == 'pull_request'", jobs["ci-ios-screens"]["if"])
         [step] = gate["steps"]
         for event, test, screens, ok, extra in (
@@ -285,8 +282,8 @@ case " $* " in *QuickLog.xcresult*) [ -z "$UI_FAILS" ] || { red Today; exit 65; 
             ("pull_request", "success", "skipped", False, {"SCREENS_AREAS": "Timers"}),
             ("pull_request", "success", "success", False, {"SCREENS_AREAS": "none"}),
             ("pull_request", "skipped", "skipped", False, {"CORE": "failed"}),  # Red ci-core: no Mac, still red.
-            ("merge_group", "success", "skipped", True, {}),
-            ("merge_group", "failure", "skipped", False, {}),
+            ("workflow_dispatch", "success", "skipped", True, {}),  # By hand on a branch: a real round, never a free pass.
+            ("workflow_dispatch", "failure", "skipped", False, {}),
         ):
             with self.subTest(event=event, test=test, screens=screens, extra=extra):
                 result = subprocess.run(["bash", "-e", "-c", step["run"]], capture_output=True, text=True,
@@ -294,7 +291,7 @@ case " $* " in *QuickLog.xcresult*) [ -z "$UI_FAILS" ] || { red Today; exit 65; 
                 self.assertEqual(result.returncode == 0, ok, result.stdout)
 
     def test_failed_boot_stops_before_any_test(self):
-        result, _, _, args = self.run_build({"devices": {IOS + "27-10": [phone("iPhone 17", 1)]}}, capture=True,
+        result, _, _, args = self.run_build({"devices": {IOS + "27-10": [phone("iPhone 17", 1)]}},
                                             boot_fails=True)
         self.assertNotEqual(result.returncode, 0)
         self.assertEqual(args[-1], "entitlements ChangelogWidgets")
@@ -305,7 +302,7 @@ case " $* " in *QuickLog.xcresult*) [ -z "$UI_FAILS" ] || { red Today; exit 65; 
         result, polls, delays, args = self.run_build(None, {"devices": {}}, {"devices": {
             "com.apple.CoreSimulator.SimRuntime.tvOS-27-0": [phone("iPhone 17", 2)],
             IOS + "27-5": [phone("iPad Pro", 3), fallback, phone("iPhone 17 Pro", 4)],
-        }}, capture=True)
+        }})
         self.assertEqual(result.returncode, 0, result.stderr)
         self.assertEqual((polls, delays), (3, ["5", "10"]))
         self.assert_build(args, fallback)
@@ -313,13 +310,13 @@ case " $* " in *QuickLog.xcresult*) [ -z "$UI_FAILS" ] || { red Today; exit 65; 
     def test_fails_with_runtime_inventory_without_starting_build(self):
         result, polls, delays, args = self.run_build({}, {"devices": {}}, {
             "devices": {IOS + "27-10": [phone("iPad Pro", 1)]},
-        }, capture=True)
+        })
         self.assertNotEqual(result.returncode, 0)
         self.assertEqual((polls, delays, args), (3, ["5", "10"], []))
         self.assertIn("No available iOS 27 iPhone simulator found after 3 attempts", result.stderr)
         self.assertIn("iOS 27.10 (fixture runtime)", result.stderr)
         # Owner decision 2026-12-17: iOS 27 only; an iOS 26 iPhone never stands in.
-        result, polls, _, args = self.run_build(*[{"devices": {IOS + "26-10": [phone("iPhone 17", 1)]}}] * 3, capture=True)
+        result, polls, _, args = self.run_build(*[{"devices": {IOS + "26-10": [phone("iPhone 17", 1)]}}] * 3)
         self.assertNotEqual(result.returncode, 0)
         self.assertEqual((polls, args), (3, []))
 

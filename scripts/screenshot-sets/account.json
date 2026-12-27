@@ -1,6 +1,6 @@
 {
   "area": "Account",
-  "minutes": 3.0,
+  "minutes": 2,
   "tests": [
     "QuickLogScreenshotTests/testAccount"
   ],
@@ -8,10 +8,7 @@
     "App/AccountConfirmationSheet.swift",
     "App/AccountFeedback.swift",
     "App/AccountScreen.swift",
-    "App/Pebble/PebbleAccount*.swift",
-    "App/QuickLogView.swift",
-    "App/SettingsRows.swift",
-    "App/SettingsView*.swift"
+    "App/Pebble/PebbleAccount*.swift"
   ],
   "light": [
     "account-light-delete",
