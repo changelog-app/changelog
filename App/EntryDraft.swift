@@ -2,6 +2,11 @@ import Core
 import Foundation
 
 struct EntryDraft {
+  enum NursingSideChoice: Hashable {
+    case recorded
+    case side(Side?)
+  }
+
   enum Kind: String {
     case bottle = "Bottle"
     case nursing = "Nursing"
@@ -28,6 +33,8 @@ struct EntryDraft {
   var milk: MilkType?
   var diaper: DiaperKind = .wet
   var side: Side?
+  private var nursingChoice: NursingSideChoice = .recorded
+  private var original: TimelineEntry?
   var hasEnd = true
   var hasDuration = false
   private var originalDuration: TimeInterval?
@@ -71,6 +78,37 @@ struct EntryDraft {
       originalDuration = duration
       setAmount(amount)
     }
+  }
+
+  init(_ entry: TimelineEntry) {
+    self.init(entry.value)
+    original = entry
+  }
+
+  var keepsRecordedSide: Bool {
+    guard case .nursing(_, _, let stored) = original?.value else { return false }
+    return original?.nursingSplit != nil || original?.shownNursingSide != stored
+  }
+
+  var replacesNursingSplit: Bool {
+    kind == .nursing && keepsRecordedSide && nursingChoice != .recorded
+  }
+
+  var nursingSelection: NursingSideChoice {
+    get { keepsRecordedSide ? nursingChoice : .side(side) }
+    set {
+      nursingChoice = newValue
+      switch newValue {
+      case .recorded:
+        if case .nursing(_, _, let stored) = original?.value { side = stored }
+      case .side(let selected):
+        side = selected
+      }
+    }
+  }
+
+  func canSave(ready: Bool, validation: String?) -> Bool {
+    ready && validation == nil && (replacesNursingSplit || replacement != original?.value)
   }
 
   private mutating func setAmount(_ volume: Volume?) {

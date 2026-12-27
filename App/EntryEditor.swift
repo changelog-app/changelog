@@ -3,10 +3,6 @@ import SwiftUI
 
 struct EntryEditor: View {
   enum Creation { case measurement, note }
-  private enum NursingSideChoice: Hashable {
-    case recorded
-    case side(Side?)
-  }
 
   let store: QuickLogStore
   let entry: TimelineEntry?
@@ -18,12 +14,11 @@ struct EntryEditor: View {
   @State private var amountTarget: UUID?
   @State private var confirmingRemoval = false
   @State private var choosingDiaperKind = false
-  @State private var nursingSideChoice: NursingSideChoice = .recorded
 
   init(store: QuickLogStore, entry: TimelineEntry) {
     self.store = store
     self.entry = entry
-    _draft = State(initialValue: EntryDraft(entry.value))
+    _draft = State(initialValue: EntryDraft(entry))
     _amountTarget = State(initialValue: store.pumpAmountTarget(for: entry.id))
   }
 
@@ -54,10 +49,7 @@ struct EntryEditor: View {
                 Button(pumpAmountChange == nil ? "Save" : "Add amount") {
                   submit(draft.replacement)
                 }
-                .disabled(
-                  validation != nil || store.phase != .ready
-                    || (!replacesNursingSplit && draft.replacement == entry?.value)
-                )
+                .disabled(!draft.canSave(ready: store.phase == .ready, validation: validation))
                 .accessibilityIdentifier("entrySave")
               }
             }
@@ -101,7 +93,7 @@ struct EntryEditor: View {
     if let entry {
       return store.validation(
         for: entry.id, replacement: draft.replacement,
-        replacingNursingSplit: replacesNursingSplit)
+        replacingNursingSplit: draft.replacesNursingSplit)
     }
     return draft.date > Date() ? "Choose a time that isn't in the future." : nil
   }
@@ -140,7 +132,7 @@ struct EntryEditor: View {
       .listSectionSeparator(.hidden)
       .disabled(store.phase != .ready)
       if draft.kind == .nursing, draft.hasEnd, let split = entry?.nursingSplit {
-        if replacesNursingSplit {
+        if draft.replacesNursingSplit {
           Text("Saving will replace the split with one side.")
             .font(.subheadline)
             .listRowBackground(Color.clear)
@@ -260,48 +252,24 @@ extension EntryEditor {
   }
 
   @ViewBuilder private var nursingFields: some View {
-    Picker("Side", selection: nursingSelection) {
-      if keepsRecordedSide, let shown = entry?.shownNursingSide {
-        Text(shown == .both ? "Both sides" : shown.rawValue.capitalized)
-          .tag(NursingSideChoice.recorded)
+    Picker("Side", selection: $draft.nursingSelection) {
+      if draft.keepsRecordedSide, let shown = entry?.shownNursingSide {
+        Text(shown == .both ? "Both sides" : "Keep recorded side (\(shown.rawValue))")
+          .tag(EntryDraft.NursingSideChoice.recorded)
       }
-      Text("No side").tag(NursingSideChoice.side(nil))
+      Text("No side").tag(EntryDraft.NursingSideChoice.side(nil))
       ForEach(Side.allCases, id: \.self) { side in
         Text(
           side == .both && entry?.nursingSplit != nil
             ? "Both (no split)" : side.rawValue.capitalized
         )
-        .tag(NursingSideChoice.side(side))
+        .tag(EntryDraft.NursingSideChoice.side(side))
       }
     }
     Toggle("Feed has ended", isOn: $draft.hasEnd)
     if draft.hasEnd { DatePicker("End", selection: minuteSelection($draft.end)) }
   }
 
-  private var keepsRecordedSide: Bool {
-    guard case .nursing(_, _, let stored) = entry?.value else { return false }
-    return entry?.nursingSplit != nil || entry?.shownNursingSide != stored
-  }
-
-  private var replacesNursingSplit: Bool {
-    guard draft.kind == .nursing, keepsRecordedSide else { return false }
-    if case .side = nursingSideChoice { return true }
-    return false
-  }
-
-  private var nursingSelection: Binding<NursingSideChoice> {
-    Binding {
-      keepsRecordedSide ? nursingSideChoice : .side(draft.side)
-    } set: { choice in
-      nursingSideChoice = choice
-      switch choice {
-      case .recorded:
-        if case .nursing(_, _, let side) = entry?.value { draft.side = side }
-      case .side(let side):
-        draft.side = side
-      }
-    }
-  }
 }
 
 extension EntryEditor {
@@ -334,7 +302,7 @@ extension EntryEditor {
       } else if let entry {
         saved = await store.correct(
           entry.id, replacement: replacement, expecting: entry.value, eventID: eventID,
-          replacingNursingSplit: replacesNursingSplit)
+          replacingNursingSplit: draft.replacesNursingSplit)
       } else {
         switch replacement {
         case .growth(let date, let measurement):

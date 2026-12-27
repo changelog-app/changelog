@@ -218,7 +218,7 @@ struct TimelineScreen: View {
       sheet = .edit(entry)
     } label: {
       TimelineRow(
-        entry: entry.shownValue, running: running, nursingSplit: entry.nursingSplit,
+        item: entry, running: running,
         sync: RowSync(entry.id, in: store),
         unsent: store.unsentEntry(entry.id)
       )
@@ -241,10 +241,9 @@ struct TimelineScreen: View {
 }
 
 struct TimelineRow: View {
-  let entry: Entry
+  let item: TimelineEntry
   let running: Bool
   var showsDate = false
-  var nursingSplit: NursingSplit?
   var sync: RowSync?
   var unsent: (pending: Bool, savedAt: Date?) = (false, nil)
   @State private var graceCompleted: Date?
@@ -254,6 +253,7 @@ struct TimelineRow: View {
   @Environment(\.pebblePalette) private var palette
   @Environment(\.accessibilityReduceMotion) private var reduceMotion
   @ScaledMetric(relativeTo: .subheadline) private var timeWidth: CGFloat = 84
+  private var entry: Entry { item.shownValue }
 
   var body: some View {
     let time = entry.date.formatted(date: showsDate ? .abbreviated : .omitted, time: .shortened)
@@ -308,7 +308,7 @@ struct TimelineRow: View {
         chip
         VStack(alignment: .leading, spacing: 4) {
           Text(title()).font(Pebble.TypeStyle.rowTitleTimeline)
-          if let nursingSplit {
+          if let nursingSplit = item.nursingSplit {
             NursingSplitDetail(split: nursingSplit)
               .font(Pebble.TypeStyle.rowSubtitleTimeline)
               .foregroundStyle(palette.textSecondary)
@@ -355,11 +355,7 @@ struct TimelineRow: View {
   }
 
   private func title(spoken: Bool = false) -> String {
-    if let nursingSplit, !running {
-      let lines = FeedText.nursingSplitLines(nursingSplit)
-      return spoken ? lines.spoken : lines.title
-    }
-    return entry.logTitle(in: unit, growthUnits: growthUnits, spoken: spoken)
+    item.shownLogTitle(in: unit, growthUnits: growthUnits, spoken: spoken)
   }
 
   private var chip: some View {

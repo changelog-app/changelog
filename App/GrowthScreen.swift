@@ -63,7 +63,7 @@ struct GrowthScreen: View {
               Button {
                 selection = entry
               } label: {
-                TimelineRow(entry: entry.value, running: false, showsDate: true)
+                TimelineRow(item: entry, running: false, showsDate: true)
               }
               .buttonStyle(.plain)
               .accessibilityHint("Opens the entry")

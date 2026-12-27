@@ -1,13 +1,6 @@
 import Core
 import SwiftUI
 
-extension TimelineEntry {
-  var shownValue: Entry {
-    guard case .nursing(let start, let end, _) = value else { return value }
-    return .nursing(start: start, end: end, side: shownNursingSide)
-  }
-}
-
 extension Entry {
   var timelineGlyph: Image {
     switch self {

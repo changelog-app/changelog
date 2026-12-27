@@ -135,6 +135,7 @@ struct FailedEntryBanners: View {
       QuickLogBanner(
         banner: .failed(event), phase: store.phase,
         discard: { Task { await store.discard(event.id) } },
+        failedEntry: store.failedNursingCorrection(event),
         retry: { Task { _ = await store.retry(event.id) } }
       )
       .id(event.id)

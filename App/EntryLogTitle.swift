@@ -122,6 +122,34 @@ extension Entry {
   }
 }
 
+extension TimelineEntry {
+  var shownValue: Entry {
+    guard case .nursing(let start, let end, _) = value else { return value }
+    return .nursing(start: start, end: end, side: shownNursingSide)
+  }
+
+  func shownLogTitle(
+    in unit: VolumeUnit, growthUnits: GrowthUnits = .metric, spoken: Bool = false
+  ) -> String {
+    if let nursingSplit {
+      let lines = FeedText.nursingSplitLines(nursingSplit)
+      return spoken ? lines.spoken : lines.title
+    }
+    return shownValue.logTitle(in: unit, growthUnits: growthUnits, spoken: spoken)
+  }
+}
+
+extension CareEvent {
+  func failedCorrectionTitle(in unit: VolumeUnit, projected: TimelineEntry?) -> String? {
+    guard case .correction(_, let replacement, _) = kind else { return nil }
+    if case .note = replacement { return "Edit note" }
+    let title =
+      projected?.shownLogTitle(in: unit, spoken: true)
+      ?? replacement?.logTitle(in: unit, spoken: true)
+    return title.map { "Edit: \($0)" } ?? "Remove entry"
+  }
+}
+
 extension Volume {
   fileprivate func description(in unit: VolumeUnit, spoken: Bool) -> String {
     let number = formattedValue(in: unit)

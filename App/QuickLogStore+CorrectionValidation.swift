@@ -24,4 +24,11 @@ extension QuickLogStore {
     }
     return Timeline.observedIDs(for: id, in: events, replacingNursingSplit: omitSwitches)
   }
+
+  func failedNursingCorrection(_ event: CareEvent) -> TimelineEntry? {
+    guard case .correction(let id, .nursing, let observed) = event.kind else { return nil }
+    let seen = Set(observed)
+    let history = events.filter { $0.id == id || seen.contains($0.id) }
+    return Timeline(events: history + [event]).entries.first { $0.id == id }
+  }
 }
