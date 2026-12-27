@@ -278,9 +278,10 @@ even when the plan or a repository rule asks for it: a missing test or
 `QATour/` step, a picture beyond that light and dark pair, a new UI test
 without a stated reason, scope beyond the plan. A missing test is a must-fix
 only when it leaves a real defect or a data, privacy or security risk
-uncovered: name that defect or risk. In Delivery, a missing test alone leaves
-a criterion `complete`; a changed screen without its light and dark picture
-does not.
+uncovered: name that defect or risk. Delivery follows the same split: a
+criterion whose only gap is a nit by this list counts as met, even when the
+criterion itself asks for that test, picture or step; a gap that is a must-fix
+by this list does not. What you cannot tell stays `inconclusive`.
 {{/if}}
 {{#if needs.collect.outputs.last}}
 

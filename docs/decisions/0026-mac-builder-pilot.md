@@ -15,6 +15,7 @@ made mergeable by one agent on a free Mac. Planning, review and release stay.
   defect, a missing part of the idea, a data or privacy risk, a security problem; a changed
   screen needs its light and dark picture. Rest = nit
   ([ADR 0015](0015-adversarial-review.md)). Still one independent review per PR, same tests, same merge rules.
+  Branch name decides: a hand-pushed commit on such a branch gets the same list. Pushing there needs write access.
 - Key: existing `COPILOT_GITHUB_TOKEN`. Owner checked its page on GitHub: only permission is
   Copilot Requests (read), no repositories. It can't change this repository: such a key must
   [belong to a personal account](https://docs.github.com/en/copilot/how-tos/copilot-cli/set-up-copilot-cli/authenticate-copilot-cli),
