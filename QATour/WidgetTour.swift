@@ -128,7 +128,8 @@ extension ShippedFlowsTests {
           return
         }
         tour.note =
-          "Check flat keys and gaps in light and dark. On device, check Tinted and Clear. "
+          "Check key edges and gaps in light and dark. On device, check that the Home Screen face is one flat "
+          + "color, and check Tinted and Clear. "
           + "With an empty log, tap Bottle on the installed widget. "
           + "Cancel the sheet. Check Timeline stays empty and VoiceOver announces no confirmation. "
           + "Run both timers, stop each separately and check both widgets refresh."
@@ -208,8 +209,8 @@ extension ShippedFlowsTests {
         try tour.check(
           totals.firstMatch.label.contains(": \(feeds) feeds, "), "Totals must match the line")
         tour.note =
-          "Check chart on the face and Large totals on a separate strip. "
-          + "On device, check Tinted and Clear styles and times-only StandBy."
+          "Check chart and Large totals directly on the face, with no strip. "
+          + "On device, check that the face is one flat color, Tinted and Clear styles and times-only StandBy."
       }
     }
   }

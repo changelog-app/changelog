@@ -38,6 +38,7 @@ Extends [`pebble-spec.md`](pebble-spec.md). Section numbers (§) refer to that f
 | `QuickLogWidget.kind` | Quick log | "Log a bottle or diaper in one tap, or start and stop timers." plus the [slot guidance](quick-log-widget-addendum.md#a-which-buttons) | `systemSmall`, `systemMedium` | Bottle repeats the last usable bottle or opens the sheet; other buttons log diapers or control timers |
 
 - **Backgrounds:** Care times and Quick log use `surfaceRaised`. Quick log keys use `surfaceRecessed` on Home and the raised fill in StandBy.
+  On the Home Screen in full color these tokens come from [Clay](widget-background-addendum.md) (#686), not from the app.
 - **Remove** the in-tile "Changelog" / "Changelog · Practice" caption. iOS prints the name under the widget. Practice gets its own marker (section 8).
 
 ## 3. Layout grid
@@ -180,7 +181,7 @@ Draw on the face with no tray, lane tint or shaded hours.
 
 1. **Head row:** as medium, with chips 40 and hero 26.
 2. **Day line:** on the widget face, 8 pt below “Last 12 hours”.
-3. **Counters:** a separate edge-to-edge `surfaceRecessed` strip. Keep native horizontal content margins and 8 pt vertical padding. Increase Contrast adds a 1 pt outline. Four equal columns, 4 pt apart. Each is a chip (26), 7 gap, then the number (`widgetCounter`) over the unit (`widgetMicro`):
+3. **Counters:** directly on the face in [Clay](widget-background-addendum.md); elsewhere a separate edge-to-edge `surfaceRecessed` strip. Keep native horizontal content margins and 8 pt vertical padding. Increase Contrast adds a 1 pt outline. Four equal columns, 4 pt apart. Each is a chip (26), 7 gap, then the number (`widgetCounter`) over the unit (`widgetMicro`):
    - Feeds: nursing chip, "6" "feeds".
    - Bottle: bottle chip, "300" "mL".
    - Wet: wet chip, "5" "wet".
@@ -201,6 +202,7 @@ Draw on the face with no tray, lane tint or shaded hours.
 
 Edit Widget sets slot order and visibility per widget. Empty slots follow Today settings;
 Off removes a slot. See [Quick log widget §A](quick-log-widget-addendum.md#a-which-buttons).
+On the Home Screen in full color, idle keys get a 1 pt edge. Stop gets none.
 
 - **Stop:** a running session's button becomes `stopFill` with the session glyph and label in `stopLabel`. Never `stop.fill` (pump addendum §12).
   - Small: the glyph (20) above "Stop" and "12min". A longer time that doesn't fit drops “in”: "14h 20m".
@@ -317,6 +319,8 @@ SF Pro Rounded; `.monospacedDigit()` on numbers.
 
 ### Colour per appearance
 
+Tinted, Clear and StandBy. On the Home Screen in full color see [Clay](widget-background-addendum.md#a-one-face-across-families).
+
 | Element | Token | Light | Dark |
 |---|---|---|---|
 | Care times and Quick log background | `surfaceRaised` | `#FFF8EC` | `#272018` |
@@ -370,6 +374,7 @@ Targets as §15: 7:1 for primary text and timers, 4.5:1 for other text, 3:1 for 
   - The axis becomes `textSecondary` at 60 %.
   - Chips get a 1 pt `estimateOutline` stroke.
   - Recessed shapes get a 1 pt `separator` stroke (§15).
+  - In [Clay](widget-background-addendum.md) the axis, chip and key edges and estimate dashes use full `textSecondary`.
 
 ### Dynamic Type
 

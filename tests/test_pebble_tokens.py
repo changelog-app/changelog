@@ -69,6 +69,12 @@ class PebbleTokenTests(unittest.TestCase):
         seconds = re.search(r"undoAutoDismiss: Duration = \.seconds\((\d+)\)", source)[1]
         self.assertEqual(int(seconds), TOKENS["motion"]["banner"]["undoAutoDismissSeconds"])
 
+    def test_swift_clay_matches_design_tokens(self):
+        source = (ROOT / "App/Pebble/PebbleWidgetPalette.swift").read_text()
+        clay = {mode.lower(): {key: f"#{value}" for key, value in re.findall(r"(\w+): Color\(rgb: 0x(\w{6})\)", body)}
+                for mode, body in re.findall(r"static let clay(\w+) = Self\((.*?)\)\n\n", source, re.S)}
+        self.assertEqual(clay, {mode: TOKENS["widget"]["clay"][mode] for mode in ("light", "dark")})
+
     def test_swift_lock_line_matches_design_tokens(self):
         source = (ROOT / "App/Pebble/PebbleWidgetTokens.swift").read_text()
         body = re.search(r"struct LockLine \{(.*?)\n  \}", source, re.S)[1]

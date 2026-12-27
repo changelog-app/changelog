@@ -19,6 +19,37 @@
     }
   },
   "widget": {
+    "clay": {
+      "notes": "#686. Home Screen in full color with the background shown; everything else keeps color.light and color.dark. light: design table, and for chipGlyph, estimate, primary, glyph and stopLabel the boards' color map for Care times. dark: sampled from the approved boards after iOS's shading, middle of the face; chip and stopLabel are 1-2 % darker to reach 7:1.",
+      "light": {
+        "face": "#FFF3E1",
+        "key": "#F2DAB0",
+        "edge": "#996027",
+        "chip": "#EDC992",
+        "chipGlyph": "#5D2D18",
+        "dayLine": "#926239",
+        "estimate": "#6E6446",
+        "primary": "#2E2418",
+        "secondary": "#58432E",
+        "glyph": "#714418",
+        "accent": "#78320C",
+        "stopLabel": "#FFF3E1"
+      },
+      "dark": {
+        "face": "#32251F",
+        "key": "#5F402E",
+        "edge": "#DEA573",
+        "chip": "#724C1F",
+        "chipGlyph": "#FFC676",
+        "dayLine": "#CEA076",
+        "estimate": "#B49A70",
+        "primary": "#FFF5E8",
+        "secondary": "#E5D7C6",
+        "glyph": "#FFC676",
+        "accent": "#FFC676",
+        "stopLabel": "#5F301E"
+      }
+    },
     "sizes": {
       "notes": "Points. frame: the widget. content: inside the system margins. Measured from installed widgets on iOS 27.3 simulators, one per screen size.",
       "phones": [

@@ -16,13 +16,15 @@
   struct QAQuickLogBoard: View {
     typealias Slot = QuickLogWidgetLayout.Slot
     let now: Date
-    let palette: PebblePalette
+    let light: Bool
     let page: String
 
     private let pair: [Slot] = [.action(.bottle), .action(.wet), .off, .off]
     private let four: [Slot] = [
       .action(.bottle), .action(.wet), .action(.dirty), .action(.nursing), .off,
     ]
+
+    private var palette: PebblePalette { light ? .light : .dark }
 
     var body: some View {
       let idle = SyntheticWidget.idle.snapshot(now: now)
@@ -75,19 +77,21 @@
       _ slots: [Slot], confirmation: QuickLogConfirmation? = nil, standby: Bool = false
     ) -> some View {
       let (frame, margins) = QAWidgetReference().home(family)
+      let face = PebblePalette.widget(
+        light ? .light : .dark, family: family, mode: .fullColor, showsBackground: !standby)
       return VStack(alignment: .leading, spacing: 6) {
         Text(title)
           .font(.caption.weight(.semibold))
           .fontDesign(.rounded)
           .foregroundStyle(palette.textPrimary)
         QuickLogFace(
-          content: .ready(snapshot), now: now, family: family, palette: palette,
+          content: .ready(snapshot), now: now, family: family, palette: face,
           slots: slots, standby: standby, confirmation: confirmation
         )
         .padding(margins)
         .frame(width: frame.width, height: frame.height)
         .background(
-          standby ? Color.clear : palette.surfaceRaised, in: RoundedRectangle(cornerRadius: 26)
+          standby ? Color.clear : face.surfaceRaised, in: RoundedRectangle(cornerRadius: 26)
         )
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("quick-log-panel-\(id)")

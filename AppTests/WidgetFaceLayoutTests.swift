@@ -42,8 +42,9 @@ struct WidgetFaceLayoutTests {
             + (standby ? ["no estimate", "fluid ounces", "nursing right", "nursing both"] : [])
           for fixture in states() where !same.contains(fixture.name) {
             let face = CareWidgetFace(
-              content: fixture.content, now: now, family: family, palette: .light, standby: standby,
-              margins: proposal.margins)
+              content: fixture.content, now: now, family: family,
+              palette: standby || family == .accessoryRectangular ? .light : .clayLight,
+              standby: standby, margins: proposal.margins)
             let context =
               "Care times \(family) \(proposal.screen) \(fixture.name), StandBy \(standby)"
             let hasPlot =
@@ -99,7 +100,7 @@ struct WidgetFaceLayoutTests {
               selected.map(QuickLogWidgetLayout.Slot.action)
               + Array(repeating: .off, count: 5 - count)
             let face = QuickLogFace(
-              content: fixture.content, now: now, family: family, palette: .light,
+              content: fixture.content, now: now, family: family, palette: .clayLight,
               preferences: LogButtonPreferences(), slots: slots, confirmation: confirmation)
             let context = "Quick log \(family) \(proposal.screen) \(fixture.name), \(count) keys"
             for typeSize in textSizes {

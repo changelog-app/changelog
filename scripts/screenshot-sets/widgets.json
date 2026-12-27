@@ -41,6 +41,8 @@
     "widget-quick-log-medium-both-light",
     "widget-quick-log-medium-both-xxl-bold-light",
     "widget-quick-log-board-light",
+    "widget-home-clay-idle-light",
+    "widget-home-clay-running-light",
     "widget-quick-log-medium-two-light",
     "widget-quick-log-medium-four-light",
     "widget-face-medium-dense-light",
@@ -69,6 +71,8 @@
     "widget-quick-log-medium-both-dark",
     "widget-quick-log-medium-both-xxl-bold-dark",
     "widget-quick-log-board-dark",
+    "widget-home-clay-idle-dark",
+    "widget-home-clay-running-dark",
     "widget-quick-log-medium-two-dark",
     "widget-quick-log-medium-four-dark",
     "widget-face-large-dense-dark"

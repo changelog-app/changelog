@@ -1,6 +1,7 @@
 import SwiftUI
 import Testing
 import UIKit
+import WidgetKit
 
 struct PebbleContrastTests {
   @Test(arguments: [PebbleMode.light, .dark], [UIAccessibilityContrast.normal, .high])
@@ -22,6 +23,64 @@ struct PebbleContrastTests {
     ] {
       #expect(try ratio(foreground, background, mode: mode, contrast: contrast) >= 3)
     }
+  }
+
+  /// Plan limits of #686. The content fill keeps a Home Screen face flat, so these pairs are what people see.
+  @Test(arguments: [PebbleMode.light, .dark], [UIAccessibilityContrast.normal, .high])
+  func clayWidgetContrast(_ mode: PebbleMode, contrast: UIAccessibilityContrast) throws {
+    let clay: PebblePalette = mode == .light ? .clayLight : .clayDark
+    let setting: ColorSchemeContrast = contrast == .high ? .increased : .standard
+    let face = clay.surfaceRaised
+    let key = clay.surfaceRecessed
+    let edge = clay.estimateOutline(for: setting)
+    let limits: [(CGFloat, [(Color, Color)])] = [
+      (
+        // Stop's label is a timer too. Practice sits on a chip.
+        7,
+        [
+          (clay.textPrimary, face), (clay.logButtonLabel, key), (clay.timer, face),
+          (clay.stopLabel, clay.stopFill), (clay.textPrimary, clay.chipFill),
+        ]
+      ),
+      (4.5, [(clay.textSecondary, face), (clay.textSecondary, clay.chipFill)]),
+      (
+        3,
+        [
+          (edge, face), (edge, key), (clay.logButtonGlyph, key), (clay.stopFill, face),
+          (clay.chipGlyph, clay.chipFill), (clay.separator, face), (clay.logButtonGlyph, face),
+          (clay.runBar, face), (clay.estimateDash(for: setting), face),
+        ]
+      ),
+    ]
+    for (limit, pairs) in limits {
+      for (index, (foreground, background)) in pairs.enumerated() {
+        let measured = try ratio(foreground, background, mode: mode, contrast: contrast)
+        #expect(measured >= limit, "pair \(index) of \(limit):1")
+      }
+    }
+    #expect(setting == .standard || edge == clay.textSecondary)
+  }
+
+  @Test(arguments: [ColorScheme.light, .dark])
+  func clayStaysOnTheHomeScreenInFullColor(_ scheme: ColorScheme) {
+    func palette(
+      _ family: WidgetFamily, _ mode: WidgetRenderingMode = .fullColor, background: Bool = true
+    ) -> PebblePalette {
+      .widget(scheme, family: family, mode: mode, showsBackground: background)
+    }
+    let app = Pebble.palette(for: scheme == .dark ? .dark : .light)
+    let clay: PebblePalette = scheme == .dark ? .clayDark : .clayLight
+    for family: WidgetFamily in [.systemSmall, .systemMedium, .systemLarge] {
+      #expect(palette(family).clay && palette(family).surfaceRaised == clay.surfaceRaised)
+      // Tinted and Clear, the Lock Screen's mode, StandBy.
+      for other in [
+        palette(family, .accented), palette(family, .vibrant), palette(family, background: false),
+      ] {
+        #expect(!other.clay && other.surfaceRaised == app.surfaceRaised)
+      }
+    }
+    let lock = palette(.accessoryRectangular)
+    #expect(!lock.clay && lock.surfaceRaised == app.surfaceRaised)
   }
 
   private func ratio(

@@ -50,7 +50,9 @@ struct CareChip: View {
       }
       Circle().fill(fill)
       if contrast == .increased {
-        Circle().strokeBorder(palette.estimateOutline, lineWidth: 1)
+        Circle().strokeBorder(
+          palette.clay ? palette.estimateOutline(for: contrast) : palette.estimateOutline,
+          lineWidth: 1)
       }
       if count > 1 {
         Text("\(count)")
@@ -152,7 +154,7 @@ struct CareDayLine: View {
     Canvas { context, size in
       let middle = size.height / 2
       let high = contrast == .increased
-      let ink = palette.textSecondary.opacity(0.6)
+      let ink = palette.clay ? palette.textSecondary : palette.textSecondary.opacity(0.6)
       var past = Path()
       past.move(to: CGPoint(x: 0, y: middle))
       past.addLine(to: CGPoint(x: current, y: middle))
@@ -300,9 +302,10 @@ extension CareDayLine {
     Path { path in
       path.move(to: CGPoint(x: position, y: lanes / 2))
       path.addLine(to: CGPoint(x: position, y: lanes / 2 - offset))
-    }.stroke(palette.dayLineEstimate, style: style).widgetLayoutMark(.detail, "estimate stem")
+    }.stroke(palette.estimateDash(for: contrast), style: style)
+      .widgetLayoutMark(.detail, "estimate stem")
     Circle().fill(mode == .accented ? Color.clear : surface)
-      .overlay(Circle().stroke(palette.dayLineEstimate, style: style))
+      .overlay(Circle().stroke(palette.estimateDash(for: contrast), style: style))
       .frame(width: diameter, height: diameter)
       .widgetLayoutMark(.mark, "estimate")
       .position(x: position, y: lanes / 2 - offset)

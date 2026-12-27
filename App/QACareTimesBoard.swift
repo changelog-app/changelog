@@ -151,6 +151,8 @@
       let small = family == .systemSmall
       let (frame, margins) = QAWidgetReference().home(family)
       let shown = crop ? (small ? 70 : family == .systemLarge ? 80 : 76) : frame.height
+      let palette = PebblePalette.widget(
+        light ? .light : .dark, family: family, mode: .fullColor, showsBackground: !standby)
       return CareWidgetFace(
         content: .ready(snapshot), now: now, family: family, palette: palette, standby: standby
       )

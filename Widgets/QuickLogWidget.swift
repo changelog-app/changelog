@@ -131,14 +131,19 @@ struct QuickLogWidget: Widget {
 private struct QuickLogWidgetView: View {
   @Environment(\.widgetFamily) private var family
   @Environment(\.colorScheme) private var colorScheme
+  @Environment(\.showsWidgetContainerBackground) private var showsBackground
+  @Environment(\.widgetContentMargins) private var margins
+  @Environment(\.widgetRenderingMode) private var mode
   let entry: QuickLogWidgetEntry
 
   var body: some View {
-    let palette: PebblePalette = colorScheme == .dark ? .dark : .light
+    let palette = PebblePalette.widget(
+      colorScheme, family: family, mode: mode, showsBackground: showsBackground)
     QuickLogFace(
       content: entry.care.content, now: entry.date, family: family, palette: palette,
       slots: entry.slots, confirmation: entry.confirmation
     )
+    .widgetFace(palette, margins: margins)
     .containerBackground(palette.surfaceRaised, for: .widget)
   }
 }
