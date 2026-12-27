@@ -7,7 +7,7 @@ struct NursingEditTests {
   @Test func saveStateUsesExplicitSideChoiceAndBoundaryValidation() async throws {
     try await withFeed { store, _, original, change in
       var draft = EntryDraft(original)
-      func validation(_ draft: EntryDraft) -> String? {
+      @MainActor func validation(_ draft: EntryDraft) -> String? {
         store.validation(
           for: original.id, replacement: draft.replacement,
           replacingNursingSplit: draft.replacesNursingSplit)
@@ -103,7 +103,7 @@ struct NursingEditTests {
   }
 
   private func withFeed(
-    _ test: (QuickLogStore, Journal, TimelineEntry, CareEvent) async throws -> Void
+    _ test: @MainActor (QuickLogStore, Journal, TimelineEntry, CareEvent) async throws -> Void
   ) async throws {
     let directory = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
     defer { try? FileManager.default.removeItem(at: directory) }
