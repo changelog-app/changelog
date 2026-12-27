@@ -61,13 +61,7 @@ struct FeedTimerFace {
   }
 
   var compactTrailing: some View {
-    elapsed.text()
-      .font(.system(.footnote, design: .rounded, weight: .bold))
-      .foregroundStyle(PebblePalette.dark.timer)
-      .monospacedDigit()
-      .lineLimit(1)
-      .minimumScaleFactor(0.15)
-      .widgetLayoutMark(.text, "time")
+    CompactIslandTime(elapsed: elapsed)
       .frame(maxWidth: 58)
       .accessibilityLabel(Text(kind?.label ?? "Elapsed time"))
       .accessibilityValue(elapsed.text(spoken: true))
@@ -95,6 +89,22 @@ struct FeedTimerFace {
       .widgetLayoutMark(.obstacle, "kind glyph")
       .foregroundStyle(palette.chipGlyph)
       .privacySensitive()
+  }
+}
+
+private struct CompactIslandTime: View {
+  let elapsed: FeedTimerFormat
+  @ScaledMetric(relativeTo: .footnote) private var points: CGFloat = 13
+
+  var body: some View {
+    let size = max(Pebble.Widget.minimumTextPoints, points)
+    elapsed.text()
+      .font(.system(size: size, weight: .bold, design: .rounded))
+      .foregroundStyle(PebblePalette.dark.timer)
+      .monospacedDigit()
+      .lineLimit(1)
+      .minimumScaleFactor(Pebble.Widget.minimumTextScale(0, points: size))
+      .widgetLayoutMark(.text, "time")
   }
 }
 

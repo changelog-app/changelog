@@ -183,7 +183,8 @@ struct NextFeedAccessoryFace: View {
                 String(part.dropLast()), size: digits, weight: .bold, design: design,
                 part: index * 2 + 1)
               word(
-                String(part.suffix(1)), size: digits / 2, weight: .bold, design: design,
+                String(part.suffix(1)), size: max(Pebble.Widget.minimumTextPoints, digits / 2),
+                weight: .bold, design: design,
                 part: index * 2 + 2)
             }
           }

@@ -46,7 +46,8 @@ Use the system time source, without waking the app to tick. Freeze at the record
 Verify minute rollover with the app suspended. Today and Timeline keep their own timer format.
 
 Expanded Island uses the same actions and hierarchy below the sensor area. Use dark Pebble ink on system black in either appearance.
-Compact: glyph leading, elapsed trailing, shrunk to its slot and never cut off. Minimal: glyph with spoken elapsed. Unknown: elapsed only in every presentation.
+Compact: glyph leading, elapsed trailing. Shrink elapsed only to fit its slot, never below 9 pt ([#671 sizing decision](https://github.com/changelog-app/changelog/issues/671#issuecomment-8109059322)).
+Minimal: glyph with spoken elapsed. Unknown: elapsed only in every presentation.
 Both running: the Island shows Nursing (relevance 100 over Pumping's 50); the Lock Screen shows both cards.
 Never combine sessions or transfer an action to the other timer.
 Tap the background for Today. Expand for buttons.

@@ -83,6 +83,12 @@ extension Pebble {
   }
 
   enum Widget {
+    static let minimumTextPoints: CGFloat = 9
+
+    static func minimumTextScale(_ preferred: CGFloat, points: CGFloat) -> CGFloat {
+      min(1, max(preferred, minimumTextPoints / points))
+    }
+
     static let lockLine = LockLine()
     static let nextFeedComparison = NextFeedComparison()
     static let tight: CGFloat = 3

@@ -57,7 +57,7 @@ struct CareChip: View {
           .font(.system(size: size * LineStyle.clusterCountRatio, weight: .heavy, design: .rounded))
           .monospacedDigit().minimumScaleFactor(0.7)
           .widgetLayoutMark(.text, "cluster count")
-          .frame(width: size, height: size).widgetLayoutMark(.container)
+          .frame(width: size, height: size).widgetLayoutMark(.plotObstacle, "cluster")
       } else {
         CareGlyph(name: glyph, size: size * ratio)
       }
@@ -132,6 +132,7 @@ struct CareDayLine: View {
             Circle().fill(running == nil ? palette.textPrimary : palette.runBar)
               .frame(width: radius * 2, height: radius * 2)
               .background(ring)
+              .widgetLayoutMark(.plotObstacle, "now dot")
               .widgetAccentable(running != nil)
               .position(x: current, y: lanes / 2)
           }
@@ -173,7 +174,22 @@ struct CareDayLine: View {
         let opacity = date > now ? LineStyle.tickOpacityFuture : LineStyle.tickOpacityPast
         context.fill(Path(tick), with: .color(palette.textSecondary.opacity(opacity)))
       }
-    }.frame(height: lanes)
+    }
+    .widgetPlotOverlay {
+      GeometryReader { proxy in
+        Color.clear
+          .frame(width: proxy.size.width, height: max(LineStyle.pastWidth, LineStyle.futureWidth))
+          .widgetLayoutMark(.plotObstacle, "axis")
+          .position(x: proxy.size.width / 2, y: proxy.size.height / 2)
+        ForEach(hours, id: \.self) { date in
+          Color.clear.frame(width: LineStyle.tickWidth, height: LineStyle.tickHeight)
+            .widgetLayoutMark(.plotObstacle, "hour tick")
+            .position(
+              x: proxy.size.width * window.fraction(for: date), y: proxy.size.height / 2)
+        }
+      }
+    }
+    .frame(height: lanes)
   }
 
   private var labels: some View {
@@ -239,6 +255,7 @@ extension CareDayLine {
       let nursing = CareGlyph.nursing(cluster.mark.side)
       let glyph = above ? (cluster.mark.kind == .bottle ? "glyph-bottle" : nursing) : "glyph-diaper"
       Rectangle().fill(palette.separator).frame(width: LineStyle.stemWidth, height: abs(offset))
+        .widgetLayoutMark(.plotObstacle, "chip stem")
         .position(x: pos, y: lanes / 2 + offset / 2)
       Group {
         if !showsDetails {
@@ -255,6 +272,7 @@ extension CareDayLine {
           .background(ring)
         }
       }
+      .widgetLayoutMark(.plotObstacle, "chip")
       .widgetAccentable(above)
       .position(x: pos, y: lanes / 2 + offset)
     }
@@ -266,9 +284,11 @@ extension CareDayLine {
     let thickness = max(LineStyle.runBarMin, feed * LineStyle.runBarRatio)
     Capsule().fill(palette.runBar)
       .frame(width: current - pos + thickness, height: thickness)
+      .widgetLayoutMark(.plotObstacle, "running bar")
       .position(x: (current + pos) / 2, y: lanes / 2)
     if start >= window.start {
       Rectangle().fill(palette.runBar).frame(width: LineStyle.stemWidth, height: offset)
+        .widgetLayoutMark(.plotObstacle, "running stem")
         .position(x: pos, y: lanes / 2 - offset / 2)
       Group {
         if !showsDetails {
@@ -281,6 +301,7 @@ extension CareDayLine {
         }
       }
       .background(ring)
+      .widgetLayoutMark(.plotObstacle, "running chip")
       .position(x: pos, y: lanes / 2 - offset)
     }
   }
@@ -293,9 +314,15 @@ extension CareDayLine {
       path.move(to: CGPoint(x: position, y: lanes / 2))
       path.addLine(to: CGPoint(x: position, y: lanes / 2 - offset))
     }.stroke(palette.dayLineEstimate, style: style)
+      .widgetPlotOverlay {
+        Color.clear.frame(width: LineStyle.chipRing, height: offset)
+          .widgetLayoutMark(.plotObstacle, "estimate stem")
+          .position(x: position, y: lanes / 2 - offset / 2)
+      }
     Circle().fill(mode == .accented ? Color.clear : surface)
       .overlay(Circle().stroke(palette.dayLineEstimate, style: style))
       .frame(width: diameter, height: diameter)
+      .widgetLayoutMark(.plotObstacle, "estimate marker")
       .position(x: position, y: lanes / 2 - offset)
   }
 }

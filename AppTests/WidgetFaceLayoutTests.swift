@@ -30,8 +30,7 @@ struct WidgetFaceLayoutTests {
     let margins: EdgeInsets
   }
 
-  /// Bold Text with a 12-hour clock is the widest text, so the other two pairs add nothing.
-  @Test(arguments: zip(["en_US", "en_GB"], [LegibilityWeight.bold, .regular]))
+  @Test(arguments: ["en_US", "en_GB"], [LegibilityWeight.regular, .bold])
   func careTimes(locale: String, weight: LegibilityWeight) throws {
     let options = WidgetTextLayout.Configuration(locale: locale, weight: weight)
     for family: WidgetFamily in [.systemSmall, .systemMedium, .systemLarge, .accessoryRectangular] {
@@ -153,6 +152,44 @@ struct WidgetFaceLayoutTests {
         lines: [], truncated: [], marks: [.init(kind: .region, bounds: bounds)],
         plot: [.init(text: -1, bounds: bounds)])
       #expect(reading.violations(in: size, minimumTexts: 0).isEmpty == !overflows)
+    }
+  }
+
+  @Test func rejectsDayLineCollisionsWithTextAndCapsules() {
+    let size = CGSize(width: 100, height: 50)
+    let chip = WidgetTextLayout.Mark(
+      kind: .plotObstacle, bounds: CGRect(x: 20, y: 10, width: 12, height: 12),
+      element: "chip")
+    let axis = WidgetTextLayout.Mark(
+      kind: .plotObstacle, bounds: CGRect(x: 10, y: 20, width: 52, height: 2),
+      element: "axis")
+    for (left, collides) in [(62.0, true), (64.0, false)] {
+      let origin = CGPoint(x: left, y: 17)
+      let reading = WidgetTextLayout.Reading(
+        lines: [
+          .init(text: 0, bounds: CGRect(x: left, y: 20, width: 10, height: 8), origin: origin)
+        ],
+        truncated: [],
+        marks: [
+          chip, axis,
+          .init(
+            kind: .container, bounds: CGRect(x: left, y: 19, width: 20, height: 12),
+            textOrigins: [origin],
+            element: "Practice"),
+        ])
+      let violations = reading.violations(in: size, minimumTexts: 1)
+      #expect(violations.count == (collides ? 2 : 0))
+      #expect(violations.contains { $0.contains("touches day-line axis") } == collides)
+      #expect(violations.contains { $0.contains("axis") && $0.contains("Practice") } == collides)
+    }
+  }
+
+  @Test func scalesToAtLeastNinePoints() {
+    for (points, preferred, expected) in [
+      (12.0, 0.55, 9.0), (19.0, 0.45, 9.0), (23.0, 0.5, 11.5), (36.0, 0.0, 9.0),
+    ] {
+      let scale = Pebble.Widget.minimumTextScale(preferred, points: points)
+      #expect(abs(scale * points - expected) < 0.001)
     }
   }
 

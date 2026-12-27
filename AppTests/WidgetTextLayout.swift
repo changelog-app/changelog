@@ -13,12 +13,14 @@ enum WidgetTextLayout {
       _ view: some View, size: CGSize, minimum: Int, typeSize: DynamicTypeSize, context: String,
       expectsGlyph: Bool = false, expectsPlotLabels: Bool = false, elements: Set<String> = []
     ) throws {
+      // At xxLarge a label can end inside the band's last point.
+      let scale: CGFloat = expectsPlotLabels && typeSize >= .xxLarge ? 3 : 1
       let reading = try WidgetTextLayout.read(
         view.environment(\.locale, Locale(identifier: locale))
           .environment(\.timeZone, .gmt)
           .environment(\.legibilityWeight, weight)
           .dynamicTypeSize(typeSize), size: size, checksGlyphInk: expectsGlyph,
-        scale: expectsPlotLabels && typeSize >= .xxLarge ? 3 : 1)  // There a label ends inside the band's last point.
+        scale: scale)
       let violations =
         reading.violations(
           in: size, minimumTexts: minimum, expectsGlyph: expectsGlyph,
@@ -53,6 +55,10 @@ enum WidgetTextLayout {
       var failures: [String] = measured >= minimumTexts ? [] : ["Only \(measured) text views"]
       if expectsGlyph && !inkedGlyph { failures.append("Missing glyph ink") }
       if expectsPlotLabels && plot.isEmpty { failures.append("Missing day-line labels") }
+      let hasAxis = marks.contains { $0.kind == .plotObstacle && $0.element == "axis" }
+      if expectsPlotLabels && !hasAxis {
+        failures.append("Missing day-line axis bounds")
+      }
       failures += plotFailures
       failures += truncated.map { "Text \($0) truncated" }
       let allText = lines + plot
@@ -66,30 +72,47 @@ enum WidgetTextLayout {
               "Text \(line.text) at \(line.bounds) touches \(other.text) at \(other.bounds)")
           }
         }
-        for mark in marks {
-          switch mark.kind {
-          case .obstacle where Self.touches(line.bounds, mark.bounds),
-            .region where mark.element == "dot" && Self.touches(line.bounds, mark.bounds):
-            failures.append("Text \(line.text) at \(line.bounds) touches glyph at \(mark.bounds)")
-          case .container:
-            let belongs = line.origin.map { mark.textOrigins.contains($0) } ?? false
-            if belongs && !mark.bounds.contains(line.bounds) {
-              failures.append("Text \(line.text) at \(line.bounds) leaves container \(mark.bounds)")
-            } else if !belongs && Self.touches(line.bounds, mark.bounds) {
-              failures.append(
-                "Text \(line.text) at \(line.bounds) touches container \(mark.bounds)")
-            }
-          default: break
-          }
-        }
+        failures += textMarkViolations(line)
       }
       failures += markViolations(in: snapped)
       return failures
     }
 
+    private func textMarkViolations(_ line: Line) -> [String] {
+      func owns(_ mark: Mark) -> Bool {
+        line.origin.map { mark.textOrigins.contains($0) } ?? false
+      }
+      let inPlotChip = marks.contains { $0.kind == .plotObstacle && owns($0) }
+      return marks.compactMap { mark in
+        let bounds = mark.bounds
+        let text = "Text \(line.text) at \(line.bounds)"
+        let touches = Self.touches(line.bounds, bounds)
+        switch mark.kind {
+        case .obstacle where touches:
+          return "\(text) touches glyph at \(bounds)"
+        case .plotObstacle:
+          if owns(mark) && !bounds.contains(line.bounds) {
+            return "\(text) leaves day-line \(bounds)"
+          }
+          if !inPlotChip && touches {
+            return "\(text) touches day-line \(mark.element ?? "element") at \(bounds)"
+          }
+        case .container:
+          if owns(mark) {
+            return bounds.contains(line.bounds) ? nil : "\(text) leaves container \(bounds)"
+          }
+          if touches { return "\(text) touches container \(bounds)" }
+        default: break
+        }
+        return nil
+      }
+    }
+
     private func markViolations(in content: CGRect) -> [String] {
       var failures: [String] = []
-      let shapes = marks.filter { $0.kind == .obstacle || $0.kind == .container }
+      let shapes = marks.filter {
+        $0.kind == .obstacle || $0.kind == .container || $0.kind == .plotObstacle
+      }
       for mark in marks where mark.kind != .text {
         if mark.bounds.isEmpty || !content.contains(mark.bounds) {
           failures.append("\(mark.kind) at \(mark.bounds) invalid in \(content)")
@@ -97,6 +120,8 @@ enum WidgetTextLayout {
       }
       for (index, mark) in shapes.enumerated() {
         for other in shapes.dropFirst(index + 1) {
+          // Axis, ticks, stems and data marks intentionally layer within the plot.
+          if mark.kind == .plotObstacle && other.kind == .plotObstacle { continue }
           // A tile's own glyph is inside its background, not a collision.
           if mark.kind != other.kind && mark.container != nil && mark.container == other.container {
             let container = mark.kind == .container ? mark : other
@@ -107,8 +132,9 @@ enum WidgetTextLayout {
             continue
           }
           if Self.touches(mark.bounds, other.bounds) {
-            failures.append(
-              "\(mark.kind) at \(mark.bounds) touches \(other.kind) at \(other.bounds)")
+            let first = mark.element ?? "\(mark.kind)"
+            let second = other.element ?? "\(other.kind)"
+            failures.append("\(first) at \(mark.bounds) touches \(second) at \(other.bounds)")
           }
         }
       }

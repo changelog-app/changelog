@@ -1,7 +1,7 @@
 import SwiftUI
 
 enum WidgetLayoutMark: Sendable {
-  case obstacle, container, plot, text, region
+  case obstacle, container, plot, plotObstacle, text, region
 }
 
 struct WidgetLayoutMarkKey: PreferenceKey {
@@ -43,7 +43,7 @@ struct WidgetLayoutMarkKey: PreferenceKey {
     func body(content: Content) -> some View {
       if !recordsLayout {
         content
-      } else if kind == .container || kind == .text {
+      } else if kind == .container || kind == .plotObstacle || kind == .text {
         content.environment(
           \.widgetLayoutContainer, kind == .container ? container : parentContainer
         )
@@ -67,6 +67,14 @@ struct WidgetLayoutMarkKey: PreferenceKey {
 #endif
 
 extension View {
+  func widgetPlotOverlay(@ViewBuilder _ marks: () -> some View) -> some View {
+    #if DEBUG
+      overlay(alignment: .topLeading) { marks().allowsHitTesting(false) }
+    #else
+      self
+    #endif
+  }
+
   func widgetLayoutMark(_ kind: WidgetLayoutMark, _ element: String? = nil) -> some View {
     #if DEBUG
       modifier(WidgetLayoutMarker(kind: kind, element: element))

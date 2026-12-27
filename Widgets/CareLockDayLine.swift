@@ -31,7 +31,9 @@ struct CareLockDayLine: View {
             estimateMarker(at: width * window.fraction(for: estimate), axis: middle)
           }
         }
-        circle(radius: style.nowRadius, ink: .primary).position(x: current, y: middle)
+        circle(radius: style.nowRadius, ink: .primary)
+          .widgetLayoutMark(.plotObstacle, "now dot")
+          .position(x: current, y: middle)
       }
     }
     .padding(.horizontal, style.inset)
@@ -62,6 +64,18 @@ struct CareLockDayLine: View {
         style: StrokeStyle(lineWidth: style.futureWidth, dash: style.futureDash))
     }
     .foregroundStyle(.tertiary)
+    .widgetPlotOverlay {
+      Color.clear.frame(width: width, height: max(style.pastWidth, style.futureWidth))
+        .widgetLayoutMark(.plotObstacle, "axis")
+        .position(x: width / 2, y: middle)
+      if !axisOnly && ticks {
+        ForEach(hours, id: \.self) { date in
+          Color.clear.frame(width: style.stemWidth, height: style.tickHeight)
+            .widgetLayoutMark(.plotObstacle, "hour tick")
+            .position(x: width * window.fraction(for: date), y: middle)
+        }
+      }
+    }
   }
 
   private func lane(
@@ -83,6 +97,7 @@ struct CareLockDayLine: View {
     let start = width * window.fraction(for: running)
     Capsule().fill(.primary)
       .frame(width: current - start + style.runningWidth, height: style.runningWidth)
+      .widgetLayoutMark(.plotObstacle, "running bar")
       .position(x: (start + current) / 2, y: axis)
     if running >= window.start {
       // The shortest line leaves less than the full lift above this larger dot.
@@ -99,7 +114,12 @@ struct CareLockDayLine: View {
   ) -> some View {
     ZStack {
       stem(at: position, from: axis, to: center).stroke(ink, lineWidth: style.stemWidth)
-      circle(radius: radius, ink: ink).widgetLayoutMark(.region, "dot")
+        .widgetPlotOverlay {
+          Color.clear.frame(width: style.stemWidth, height: abs(axis - center))
+            .widgetLayoutMark(.plotObstacle, "chip stem")
+            .position(x: position, y: (axis + center) / 2)
+        }
+      circle(radius: radius, ink: ink).widgetLayoutMark(.plotObstacle, "dot")
         .position(x: position, y: center)
     }
   }
@@ -114,8 +134,15 @@ struct CareLockDayLine: View {
     let dash = StrokeStyle(lineWidth: style.estimateWidth, dash: style.estimateDash)
     return ZStack {
       stem(at: position, from: axis, to: center + radius).stroke(.secondary, style: dash)
+        .widgetPlotOverlay {
+          Color.clear.frame(width: style.estimateWidth, height: axis - center - radius)
+            .widgetLayoutMark(.plotObstacle, "estimate stem")
+            .position(x: position, y: (axis + center + radius) / 2)
+        }
       Circle().strokeBorder(.secondary, style: dash)
-        .frame(width: radius * 2, height: radius * 2).position(x: position, y: center)
+        .frame(width: radius * 2, height: radius * 2)
+        .widgetLayoutMark(.plotObstacle, "estimate marker")
+        .position(x: position, y: center)
     }
   }
 

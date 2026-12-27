@@ -48,6 +48,8 @@ private struct CareHomeFace: View {
   @Environment(\.locale) private var locale
   @ScaledMetric(relativeTo: .title2) private var heroScale: CGFloat = 1
   @ScaledMetric(relativeTo: .title2) private var smallSize = Grid.hero.small
+  @ScaledMetric(relativeTo: .headline) private var headlinePoints: CGFloat = 17
+  @ScaledMetric(relativeTo: .footnote) private var detailPoints: CGFloat = 13
 
   private var snapshot: WidgetSnapshot? { content.snapshot }
   private var small: Bool { family == .systemSmall }
@@ -102,7 +104,8 @@ private struct CareHomeFace: View {
       }
       Text(content.unavailable ? "Unavailable" : "No entries yet.")
         .font(.headline).privacySensitive()
-        .lineLimit(1).minimumScaleFactor(0.65)
+        .lineLimit(1)
+        .minimumScaleFactor(Pebble.Widget.minimumTextScale(0.65, points: headlinePoints))
         .widgetLayoutMark(.text, content.unavailable ? "unavailable" : "empty")
       if !content.unavailable {
         Spacer(minLength: gap)
@@ -182,7 +185,8 @@ private struct CareHomeFace: View {
       if showDetails, feedDetail != nil || diaperDetail != nil {
         HStack(spacing: 0) {
           ForEach(Array([feedDetail, diaperDetail].enumerated()), id: \.offset) { index, detail in
-            Text(detail ?? " ").lineLimit(1).minimumScaleFactor(0.5)
+            Text(detail ?? " ").lineLimit(1)
+              .minimumScaleFactor(Pebble.Widget.minimumTextScale(0.5, points: detailPoints))
               .widgetLayoutMark(.text, index == 0 ? "feed detail" : "diaper detail")
               .padding(.leading, slot.inset).padding(.trailing, slot.trailing)
               .frame(minWidth: 0, maxWidth: .infinity, alignment: .leading)

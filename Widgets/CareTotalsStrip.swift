@@ -16,6 +16,7 @@ struct CareTotalsStrip: View {
   @Environment(\.widgetRenderingMode) private var mode
   @Environment(\.colorSchemeContrast) private var contrast
   @ScaledMetric(relativeTo: .title3) private var counterSize = Grid.counter.number
+  @ScaledMetric(relativeTo: .caption2) private var unitPoints: CGFloat = 11
 
   var body: some View {
     let bottle = Volume(value: totals.bottleTotal, unit: .milliliters).formattedValue(in: unit)
@@ -46,11 +47,13 @@ struct CareTotalsStrip: View {
         .widgetLayoutMark(.obstacle, "\(glyph) total glyph")
       VStack(alignment: .leading, spacing: 0) {
         Text(number).font(.system(size: counterSize, weight: .bold, design: .rounded))
+          .minimumScaleFactor(Pebble.Widget.minimumTextScale(0.45, points: counterSize))
           .widgetLayoutMark(.text, "\(glyph) total number")
         Text(caption).font(.caption2.weight(.medium)).foregroundStyle(palette.textSecondary)
+          .minimumScaleFactor(Pebble.Widget.minimumTextScale(0.45, points: unitPoints))
           .widgetLayoutMark(.text, "\(glyph) total unit")
       }
-      .lineLimit(1).minimumScaleFactor(0.45)
+      .lineLimit(1)
     }.frame(maxWidth: .infinity, alignment: .leading)
   }
 }

@@ -21,6 +21,7 @@ struct QuickLogFace: View {
   @Environment(\.showsWidgetContainerBackground) private var showsBackground
   @Environment(\.colorSchemeContrast) private var contrast
   @Environment(\.redactionReasons) private var redaction
+  @ScaledMetric(relativeTo: .caption) private var captionPoints: CGFloat = 12
 
   private var small: Bool { family == .systemSmall }
   private var opensApp: Bool { content.quickLogOverride != nil }
@@ -62,7 +63,9 @@ struct QuickLogFace: View {
         Text("Unavailable").font(.caption).widgetLayoutMark(.text, "unavailable")
       }
     }
-    .minimumScaleFactor(small ? 0.55 : Self.labelMinimumScale)
+    .minimumScaleFactor(
+      small ? Pebble.Widget.minimumTextScale(0.55, points: captionPoints) : Self.labelMinimumScale
+    )
     .frame(height: 18)
   }
 
@@ -220,11 +223,12 @@ extension QuickLogFace {
             ViewThatFits(in: .horizontal) {
               Text(MinuteText.elapsed(start, now: now))
               Text(DayLineWindow.hero(since: start, now: now, running: true))
-                .minimumScaleFactor(0.6)
+                .minimumScaleFactor(Pebble.Widget.minimumTextScale(0.6, points: captionPoints))
             }
             .widgetLayoutMark(.text, "\(key) key timer")
           } else {
-            Text(title).minimumScaleFactor(0.55)
+            Text(title)
+              .minimumScaleFactor(Pebble.Widget.minimumTextScale(0.55, points: captionPoints))
               .widgetLayoutMark(.text, "\(key) key label")
           }
         }
