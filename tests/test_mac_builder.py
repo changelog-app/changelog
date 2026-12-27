@@ -73,6 +73,22 @@ class MacBuilderTests(unittest.TestCase):
                 self.assertFalse((out / "logs/late.log").exists() or (root / "new").exists())
             self.assertEqual(git("--no-optional-locks", "status", "--short"), "?? New.swift\n")
 
+    def test_the_iphone_job_really_tests_on_older_starting_commits(self):
+        ran = []
+
+        def sh(*command, env=None, **_):
+            if command[0] == "bash":
+                ran.append((command[2], env["CAPTURE_QUICK_LOG"]))
+        with tempfile.TemporaryDirectory() as folder:
+            root = Path(folder) / "pilot"
+            root.mkdir()
+            with (mock.patch.multiple(mac_builder, ROOT=root, SAVE=root / "save", STATE=root / "state.json", sh=sh,
+                                      phone=lambda: "phone", tree=lambda: "code"),
+                  mock.patch.dict(os.environ, {"CAPTURE_QUICK_LOG": "false"})):
+                mac_builder.update(builds=0)
+                mac_builder.iphone("test", "Timeline")
+        self.assertEqual(ran, [("test", "true"), ("extract", "true"), ("failures", "true")])
+
     def test_only_the_code_that_passed_round_and_lint_counts_as_done(self):
         with tempfile.TemporaryDirectory() as folder:
             root = Path(folder)
