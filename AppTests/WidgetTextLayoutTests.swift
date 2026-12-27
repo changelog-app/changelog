@@ -94,8 +94,52 @@ struct WidgetTextLayoutTests {
       let violations = over.violations(in: size, minimumTexts: 1)
       #expect(violations.contains { $0.contains("touches region") })
       #expect(violations.contains { $0.contains("touches mark") })
+      // Inside the line too: a chip's count may not touch the axis.
+      for (offset, clear) in [(0.0, false), (12, true)] {
+        let count = try WidgetTextLayout.read(
+          ZStack {
+            Color.clear.frame(width: 100, height: 5).widgetLayoutMark(.mark, "axis")
+            Text("12").font(.system(size: 9)).offset(y: offset)
+          }
+          .frame(width: 100, height: 40).widgetLayoutMark(.region), size: size)
+        let violations = count.violations(in: size, minimumTexts: 1)
+        #expect(!violations.contains { $0.contains("touches mark") } == clear, "\(violations)")
+      }
     #endif
   }
+
+  #if DEBUG
+    private struct HourLabels: View {
+      let shift: CGFloat
+      var second: CGFloat = 0
+      @Environment(\.recordWidgetPlot) private var record
+
+      var body: some View {
+        Canvas { context, _ in
+          for (text, center, lift) in [("6 AM", 30.0, 0), ("now", 90, second)] {
+            context.draw(
+              Text(text).font(.system(size: 11)), at: CGPoint(x: center, y: 33.5 + shift - lift))
+          }
+          record?(
+            .init(
+              band: CGRect(x: 0, y: 27, width: 120, height: 13), now: 75...105, hours: [10...50]))
+        }
+        .widgetLayoutMark(.plot)
+      }
+    }
+
+    @Test func detectsHourLabelsOutsideTheirBand() throws {
+      for (shift, clear) in [(0.0, true), (-4, false), (4, false)] {
+        let reading = try WidgetTextLayout.read(
+          HourLabels(shift: shift), size: CGSize(width: 120, height: 40), scale: 3)
+        #expect(reading.plot.count == 2)
+        #expect(reading.plotFailures.isEmpty == clear, "\(shift): \(reading.plotFailures)")
+      }
+      let uneven = try WidgetTextLayout.read(
+        HourLabels(shift: 1, second: 2), size: CGSize(width: 120, height: 40), scale: 3)
+      #expect(uneven.plotFailures.contains { $0.contains("different lines") })
+    }
+  #endif
 
   @Test func detectsTextBelowNinePoints() throws {
     let size = CGSize(width: 60, height: 30)

@@ -26,7 +26,8 @@ enum WidgetTextLayout {
           expectsPlotLabels: expectsPlotLabels) + reading.missingElements(elements)
       let evidence = "\(context), \(size), \(locale), \(weight), \(typeSize)"
       // One listed violation of this case (#671). Anything else fails, and so does this one once it's fixed.
-      let rest = violations.filter { !($0 == known) }
+      var rest = violations
+      if let index = rest.firstIndex(where: { $0 == known }) { rest.remove(at: index) }
       #expect(rest.isEmpty, "\(evidence): \(rest.joined(separator: "; "))")
       if let known {
         withKnownIssue("#671") { #expect(!violations.contains(known), "\(evidence): \(known)") }
@@ -219,10 +220,10 @@ enum WidgetTextLayout {
         return
       }
       let band = result.band.offsetBy(dx: origin.x, dy: origin.y)
-      // The first point can hold the edge of a chip above. The last pixel stays free unless a label is cut off.
+      // The last pixel stays free unless a label is cut off.
       let scale = CGFloat(image.width) / (reading.contentSize?.width ?? 1)
       let rows =
-        Int((band.minY + 1) * scale)..<min(image.height, Int((band.maxY * scale).rounded(.up)))
+        Int((band.minY - 2) * scale)..<min(image.height, Int((band.maxY * scale).rounded(.up)))
       let area = CGRect(x: 0, y: rows.lowerBound, width: image.width, height: rows.count)
       let pixels = try WidgetRaster.rgba(#require(image.cropping(to: area)))
       let frames = ([now] + result.hours).sorted { $0.lowerBound < $1.lowerBound }
@@ -230,7 +231,14 @@ enum WidgetTextLayout {
         let left = frame.lowerBound + origin.x
         let right = frame.upperBound + origin.x
         let columns = Int(left * scale)..<min(image.width, Int((right * scale).rounded(.up)))
+        // The band's first point can hold the edge of a chip just above this label. Without one, ink above the band
+        // is a label drawn too high.
+        let chip = reading.marks.contains {
+          $0.kind == .mark && $0.bounds.maxY > band.minY - 5
+            && $0.bounds.minX < right + 3 && $0.bounds.maxX > left - 3
+        }
         let inked = rows.filter { row in
+          guard !chip || row >= Int((band.minY + 1) * scale) else { return false }
           let start = (row - rows.lowerBound) * image.width
           return columns.contains { pixels[(start + $0) * 4 + 3] > 32 }
         }
@@ -238,7 +246,7 @@ enum WidgetTextLayout {
           reading.plotFailures.append("Day-line label at \(frame) isn't drawn")
           continue
         }
-        if bottom == rows.upperBound - 1 {
+        if bottom == rows.upperBound - 1 || top < Int(band.minY * scale) {
           reading.plotFailures.append(
             "Day-line label at \(frame) fills rows \(top)-\(bottom) of \(rows)")
         }
@@ -251,6 +259,11 @@ enum WidgetTextLayout {
             bounds: CGRect(
               x: left, y: CGFloat(top) / scale, width: right - left,
               height: CGFloat(bottom - top + 1) / scale)))
+      }
+      // They stand on one line, so a chip can't hide a single label drawn too high.
+      let feet = reading.plot.map(\.bounds.maxY)
+      if let low = feet.min(), let high = feet.max(), high - low > 1 {
+        reading.plotFailures.append("Day-line labels stand on different lines: \(feet)")
       }
     }
   #endif

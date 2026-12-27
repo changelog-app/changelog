@@ -174,6 +174,9 @@ struct CareDayLine: View {
         context.fill(Path(tick), with: .color(palette.textSecondary.opacity(opacity)))
       }
     }.frame(height: lanes)
+      .background {
+        Color.clear.frame(height: LineStyle.tickHeight).widgetLayoutMark(.mark, "axis")
+      }
   }
 
   private var labels: some View {

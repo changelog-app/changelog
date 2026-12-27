@@ -53,6 +53,7 @@ struct WidgetFaceLayoutTests {
               var elements = careElements(
                 fixture.content, family: family, standby: standby,
                 room: Room(height: proposal.size.height, typeSize: typeSize, bold: weight == .bold))
+              if hasPlot { elements.insert("axis") }
               if fixture.name == "dense", !standby, family != .accessoryRectangular {
                 elements.insert("cluster count")
               }
@@ -77,7 +78,7 @@ struct WidgetFaceLayoutTests {
     ]
     let plain = states().filter { names.contains($0.name) }
     #expect(plain.count == names.count)
-    let taps = QuickLogConfirmation(bottle: 1, wet: 2, dirty: 2, expiry: now + 60)
+    let taps = QuickLogConfirmation(bottle: 2, wet: 12, dirty: 1, expiry: now + 60)
     let fixtures =
       plain.map { ($0, nil) }
       + plain.filter { ["idle", "both timers"].contains($0.name) }.map {
@@ -105,7 +106,10 @@ struct WidgetFaceLayoutTests {
               try options.check(
                 face, size: proposal.size, minimum: count, typeSize: typeSize, context: context,
                 elements: quickLogElements(
-                  fixture.content, selected: selected, logged: confirmation != nil))
+                  fixture.content, selected: selected, logged: confirmation != nil),
+                known: confirmation != nil && family == .systemSmall && count == 4
+                  && (proposal.screen == "320" || proposal.screen == "375x667" && weight == .bold)
+                  ? "Logged 12 glyph-wet key label truncated" : nil)
             }
           }
         }
@@ -127,6 +131,18 @@ struct WidgetFaceLayoutTests {
         return try #require(reading.lines.map(\.bounds.height).max())
       }
       #expect(heights[0] < heights[1] && heights[1] < heights[2], "\(phone.screen): \(heights)")
+    }
+  }
+
+  @Test(arguments: [LegibilityWeight.regular, .bold])
+  func nextFeedStaysAtNinePoints(weight: LegibilityWeight) throws {
+    let feed = CareEvent(date: now - (104 * 60 + 20) * 60, kind: .bottle(amount: nil))
+    let face = NextFeedAccessoryFace(content: content([feed], interval: 105 * 60), now: now)
+    for phone in try sizes(.accessoryRectangular) {
+      let reading = try WidgetTextLayout.read(
+        face.environment(\.legibilityWeight, weight), size: phone.size)
+      #expect(reading.lines.count >= 5)
+      #expect(reading.lines.allSatisfy { $0.points >= 9 }, "\(phone.screen), \(weight)")
     }
   }
 
@@ -240,8 +256,9 @@ extension WidgetFaceLayoutTests {
         switch key {
         case .nursing where nursing: "Stop nursing"
         case .pump where pumping: "Stop pumping"
-        case .bottle where logged: "Logged"
-        case .wet where logged, .dirty where logged: "Logged 2"
+        case .bottle where logged: "Logged 2"
+        case .wet where logged: "Logged 12"
+        case .dirty where logged: "Logged"
         default: key.rawValue.capitalized
         }
       let glyph =
