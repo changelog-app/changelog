@@ -44,7 +44,10 @@ Extends [`pebble-spec.md`](pebble-spec.md). Section numbers (§) refer to that f
 
 These rules fix the floating content and uneven gaps in the shipped widgets.
 
-- **Frames:** every iPhone's measured sizes and margins are in `widget.sizes`, [`pebble-tokens.json`](pebble-tokens.json). Never hard-code them; lay out inside the container with the system content margins (16 to 19 on iPhone).
+- **Frames:** use the `widget.sizes` table in [`pebble-tokens.json`](pebble-tokens.json).
+  `frame` includes system margins; `content` excludes them. Each row lists its source.
+  Tests use the measured extremes and the derived Display Zoom row (#671).
+  Lay out inside system margins; don't hard-code the frame.
 - **Anchor, don't centre:**
   - The root is `VStack(alignment: .leading, spacing: 0)` with `.frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)`.
   - The first block sits on the top margin and the last block on the bottom margin.
@@ -111,7 +114,7 @@ Draw on the face with no tray, lane tint or shaded hours.
 
 - **When:** within one lane, two marks or clusters whose centres are closer than 0.9 × chip join, closest first. Measure from a cluster's mean x, never from its last mark: a day of evenly spaced feeds must not end up as one chip.
 - **Drawn as:** one chip at the cluster's mean x, showing the count (Heavy, 0.56 × chip, `chipGlyph`). A second `chipFill` edge offset 0.18 × chip suggests a stack.
-- **Running mark:** never clusters.
+- **Running mark:** never clusters. It is drawn on top, so on a narrow line it can cover part of the feed logged before it.
 - **Tap (Timeline):** a cluster scrolls to its newest entry.
 
 ### Sizes
@@ -200,7 +203,7 @@ Edit Widget sets slot order and visibility per widget. Empty slots follow Today 
 Off removes a slot. See [Quick log widget §A](quick-log-widget-addendum.md#a-which-buttons).
 
 - **Stop:** a running session's button becomes `stopFill` with the session glyph and label in `stopLabel`. Never `stop.fill` (pump addendum §12).
-  - Small: the glyph (20) above "Stop" and "12min".
+  - Small: the glyph (20) above "Stop" and "12min". A longer time that doesn't fit drops “in”: "14h 20m".
   - Medium: the glyph (20) beside “Stop”, with “12min” below in the same caption style.
 - **Mode label only:** Demo, Practice and Unavailable appear above the keys. No day line or last-feed row.
 - **Wet and Dirty glyphs:** the diaper glyph with a badge at 0.5 × the glyph, filled with the surface behind it. Wet uses `drop.fill`; Dirty uses `circle.fill`.
@@ -270,7 +273,7 @@ Off removes a slot. See [Quick log widget §A](quick-log-widget-addendum.md#a-wh
 | No feed or no diaper ever | Head: "Not logged" (`widgetValue`) in place of that hero | n/a |
 | Empty journal | Axis only; "No entries yet." (`widgetValue`) in place of the head row | §14 empty state |
 | Snapshot unreadable | "Unavailable", retry after 15 min (existing) | n/a |
-| Practice journal | A "Practice" capsule (`widgetCaption`, `chipFill`, 18 tall) leads the foot line; on small it takes its own line below both times | §10 practice rules |
+| Practice journal | A "Practice" capsule (`widgetCaption`, `chipFill`, 18 tall) leads the foot line. On small it takes its own line below both times. On short medium faces it sits beside the day line. | §10 practice rules |
 | Over 12 h since the last feed | The feed mark is off the line; the head keeps the time, in whole hours if needed | n/a |
 | Redacted (privacy) | Home Screen and StandBy: `.privacySensitive()` on all care content: the hero, details, marks and bar hide; the axis stays. A running feed draws like an idle one: neutral chip, no timer color, "Started" line or estimate foot; totals speech hidden (#626). Lock Screen families show times while locked ([Lock Screen addendum](lock-screen-addendum.md) §8) | n/a |
 | StandBy | Times only: fixed feed glyph, plain-dot marks (section 5) | n/a |
@@ -373,6 +376,9 @@ Targets as §15: 7:1 for primary text and timers, 4.5:1 for other text, 3:1 for 
 - **Widgets:**
   - Cap at `.dynamicTypeSize(...DynamicTypeSize.xxLarge)`. Only text scales; the line and chips keep their size.
   - Within the cap, `ViewThatFits` drops in the priority order of section 5. Medium: (1) full; (2) no detail lines; (3) no foot line (VoiceOver still reads it). Large counters put units under the numbers.
+  - Before a text would be cut off it shrinks, never below 9 pt: detail lines to 50 %, counters to 45 %, “No entries yet.” to 65 %,
+    Quick log Small titles and its mode label to 55 % ([decision on #671](https://github.com/changelog-app/changelog/issues/671#issuecomment-8109059322)).
+    A duration counts by its digits: in Care times, `h` and `m` stay half their size ([units, listed exceptions](https://github.com/changelog-app/changelog/issues/671#issuecomment-8110685566)).
   - Check xSmall, Large and xxLarge.
 - **Timeline:** see section 7 (AM and PM rows at accessibility sizes). Check AX5 on the smallest iPhone with nursing and pumping running.
 

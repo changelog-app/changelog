@@ -5,6 +5,8 @@ import WidgetKit
 private typealias LineStyle = Pebble.WidgetDayLine
 
 struct CareGlyph: View {
+  private final class Assets {}
+  static let assetBundle = Bundle(for: Assets.self)
   let name: String
   let size: CGFloat
   @Environment(\.widgetRenderingMode) private var mode
@@ -18,7 +20,9 @@ struct CareGlyph: View {
   }
 
   var body: some View {
-    let image = name == "circle.fill" ? Image(systemName: name) : Image(decorative: name)
+    let image =
+      name == "circle.fill"
+      ? Image(systemName: name) : Image(decorative: name, bundle: Self.assetBundle)
     image.renderingMode(.template).resizable()
       .widgetAccentedRenderingMode(mode == .accented ? .accentedDesaturated : nil)
       .scaledToFit().frame(width: size, height: size)
@@ -52,6 +56,7 @@ struct CareChip: View {
         Text("\(count)")
           .font(.system(size: size * LineStyle.clusterCountRatio, weight: .heavy, design: .rounded))
           .monospacedDigit().minimumScaleFactor(0.7)
+          .widgetLayoutMark(.text, "cluster count")
       } else {
         CareGlyph(name: glyph, size: size * ratio)
       }
@@ -77,6 +82,10 @@ struct CareDayLine: View {
   @Environment(\.colorSchemeContrast) private var contrast
   @Environment(\.calendar) private var calendar
   @Environment(\.redactionReasons) private var redaction
+  @Environment(\.locale) private var locale
+  #if DEBUG
+    @Environment(\.recordWidgetPlot) private var recordPlot
+  #endif
 
   private var large: Bool { family == .systemLarge }
   private var line: LineStyle {
@@ -121,6 +130,7 @@ struct CareDayLine: View {
             let radius = max(LineStyle.nowDotMin, feed * LineStyle.nowDotRatio)
             Circle().fill(running == nil ? palette.textPrimary : palette.runBar)
               .frame(width: radius * 2, height: radius * 2)
+              .widgetLayoutMark(.mark, "now")
               .background(ring)
               .widgetAccentable(running != nil)
               .position(x: current, y: lanes / 2)
@@ -164,6 +174,9 @@ struct CareDayLine: View {
         context.fill(Path(tick), with: .color(palette.textSecondary.opacity(opacity)))
       }
     }.frame(height: lanes)
+      .background {
+        Color.clear.frame(height: LineStyle.tickHeight).widgetLayoutMark(.mark, "axis")
+      }
   }
 
   private var labels: some View {
@@ -172,30 +185,43 @@ struct CareDayLine: View {
       let limit = CGSize(width: CGFloat.infinity, height: CGFloat.infinity)
       var current = context.resolve(Text("now").font(.caption2.bold()))
       current.shading = .color(palette.textPrimary)
-      let center = size.width * window.fraction(for: now)
-      context.draw(current, at: CGPoint(x: center, y: baseline))
-      let halfWidth = current.measure(in: limit).width / 2
-      let nowFrame = Double(center - halfWidth)...Double(center + halfWidth)
-      var previousEdge: CGFloat = -.infinity
-      for date in hours {
+      let hourLabels = hours.compactMap { date -> (GraphicsContext.ResolvedText, Date)? in
         guard calendar.component(.hour, from: date).isMultiple(of: LineStyle.labelEveryHours),
           abs(date.timeIntervalSince(now)) >= LineStyle.labelNowClearance
-        else { continue }
+        else { return nil }
         var hour = context.resolve(
-          Text(date, format: .dateTime.hour()).font(.caption2.weight(.medium)))
+          Text(date, format: .dateTime.locale(locale).hour()).font(.caption2.weight(.medium)))
         hour.shading = .color(palette.textSecondary)
-        let width = hour.measure(in: limit).width
-        let position = size.width * window.fraction(for: date)
-        guard
-          let left = DayLineWindow.hourLabelLeft(
-            center: position, width: width, plotWidth: size.width, nowFrame: nowFrame,
-            previousEdge: previousEdge)
-        else { continue }
-        context.draw(hour, at: CGPoint(x: left + width / 2, y: baseline))
-        previousEdge = left + width
+        return (hour, date)
       }
+      let hourWidths = hourLabels.map { $0.0.measure(in: limit).width }
+      let labels = DayLineWindow.plotLabels(
+        nowCenter: size.width * window.fraction(for: now),
+        nowWidth: current.measure(in: limit).width,
+        hours: hourLabels.enumerated().map { index, label in
+          (size.width * window.fraction(for: label.1), hourWidths[index])
+        },
+        plotWidth: size.width)
+      if let frame = labels.now {
+        context.draw(
+          current, at: CGPoint(x: (frame.lowerBound + frame.upperBound) / 2, y: baseline))
+      }
+      for (index, label) in hourLabels.enumerated() {
+        guard let frame = labels.hours[index] else { continue }
+        context.draw(
+          label.0, at: CGPoint(x: (frame.lowerBound + frame.upperBound) / 2, y: baseline))
+      }
+      #if DEBUG
+        if let recordPlot {
+          recordPlot(
+            .init(
+              band: CGRect(x: 0, y: lanes, width: size.width, height: line.labelHeight),
+              now: labels.now, hours: Array(labels.hours.values)))
+        }
+      #endif
     }
     .frame(height: line.height)
+    .widgetLayoutMark(.plot)
   }
 }
 
@@ -216,6 +242,7 @@ extension CareDayLine {
       let nursing = CareGlyph.nursing(cluster.mark.side)
       let glyph = above ? (cluster.mark.kind == .bottle ? "glyph-bottle" : nursing) : "glyph-diaper"
       Rectangle().fill(palette.separator).frame(width: LineStyle.stemWidth, height: abs(offset))
+        .widgetLayoutMark(.detail, above ? "feed stem" : "diaper stem")
         .position(x: pos, y: lanes / 2 + offset / 2)
       Group {
         if !showsDetails {
@@ -232,6 +259,7 @@ extension CareDayLine {
           .background(ring)
         }
       }
+      .widgetLayoutMark(.mark, above ? "feed entry" : "diaper entry")
       .widgetAccentable(above)
       .position(x: pos, y: lanes / 2 + offset)
     }
@@ -243,9 +271,11 @@ extension CareDayLine {
     let thickness = max(LineStyle.runBarMin, feed * LineStyle.runBarRatio)
     Capsule().fill(palette.runBar)
       .frame(width: current - pos + thickness, height: thickness)
+      .widgetLayoutMark(.mark, "session")
       .position(x: (current + pos) / 2, y: lanes / 2)
     if start >= window.start {
       Rectangle().fill(palette.runBar).frame(width: LineStyle.stemWidth, height: offset)
+        .widgetLayoutMark(.detail, "session stem")
         .position(x: pos, y: lanes / 2 - offset / 2)
       Group {
         if !showsDetails {
@@ -257,6 +287,7 @@ extension CareDayLine {
           )
         }
       }
+      .widgetLayoutMark(.mark, "session entry")
       .background(ring)
       .position(x: pos, y: lanes / 2 - offset)
     }
@@ -269,10 +300,11 @@ extension CareDayLine {
     Path { path in
       path.move(to: CGPoint(x: position, y: lanes / 2))
       path.addLine(to: CGPoint(x: position, y: lanes / 2 - offset))
-    }.stroke(palette.dayLineEstimate, style: style)
+    }.stroke(palette.dayLineEstimate, style: style).widgetLayoutMark(.detail, "estimate stem")
     Circle().fill(mode == .accented ? Color.clear : surface)
       .overlay(Circle().stroke(palette.dayLineEstimate, style: style))
       .frame(width: diameter, height: diameter)
+      .widgetLayoutMark(.mark, "estimate")
       .position(x: position, y: lanes / 2 - offset)
   }
 }

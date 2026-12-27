@@ -41,6 +41,32 @@ public struct DayLineWindow: Sendable {
     return left
   }
 
+  public struct PlotLabels: Sendable {
+    public let now: ClosedRange<Double>?
+    public let hours: [Int: ClosedRange<Double>]
+  }
+
+  /// Lay out the Canvas labels using their measured widths. Keep the “now” label before hour ticks.
+  public static func plotLabels(
+    nowCenter: Double, nowWidth: Double, hours: [(center: Double, width: Double)], plotWidth: Double
+  ) -> PlotLabels {
+    guard nowWidth <= plotWidth else { return PlotLabels(now: nil, hours: [:]) }
+    let left = min(max(0, nowCenter - nowWidth / 2), plotWidth - nowWidth)
+    let now = left...(left + nowWidth)
+    var placed: [Int: ClosedRange<Double>] = [:]
+    var previousEdge = -Double.infinity
+    for (index, label) in hours.enumerated() {
+      guard
+        let left = hourLabelLeft(
+          center: label.center, width: label.width, plotWidth: plotWidth, nowFrame: now,
+          previousEdge: previousEdge)
+      else { continue }
+      previousEdge = left + label.width
+      placed[index] = left...previousEdge
+    }
+    return PlotLabels(now: now, hours: placed)
+  }
+
   public struct Cluster: Equatable, Sendable {
     public let mark: WidgetSnapshot.Mark
     public let count: Int

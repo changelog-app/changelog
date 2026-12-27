@@ -9,18 +9,34 @@ struct WidgetSizes: Decodable {
   }
 
   let phones: [WidgetPhone]
+  let liveActivity: ActivitySizes
 
-  static let phones: [WidgetPhone] = {
+  struct ActivitySizes: Decodable, Sendable {
+    let card, expanded, compact, minimal: [[CGFloat]]
+  }
+
+  static let phones: [WidgetPhone] = table?.phones ?? []
+  static let activity = table?.liveActivity
+
+  static func proposals(for face: (WidgetPhone) -> Face) throws -> [WidgetPhone] {
+    let measured = phones.filter { $0.source == "measured" }
+      .sorted { face($0).content[0] < face($1).content[0] }
+    let derived = phones.filter { $0.source != "measured" }
+    try #require(!derived.isEmpty)
+    return [try #require(measured.first), try #require(measured.last)] + derived
+  }
+
+  private static let table: WidgetSizes? = {
     let url = Bundle(for: Token.self).url(forResource: "pebble-tokens", withExtension: "json")
     guard let url, let data = try? Data(contentsOf: url),
       let tokens = try? JSONDecoder().decode(Tokens.self, from: data)
-    else { return [] }
-    return tokens.widget.sizes.phones
+    else { return nil }
+    return tokens.widget.sizes
   }()
 }
 
 struct WidgetPhone: Decodable, Sendable, CustomTestStringConvertible {
-  let screen: String
+  let screen, source: String
   let small, medium, large, rectangular: WidgetSizes.Face
   var testDescription: String { screen }
 }

@@ -38,6 +38,14 @@ def css(tokens):
                 lines.append(f"  --{group}-{kebab(name)}: {value:g}px;")
             elif value in KEYWORDS:
                 lines.append(f"  --{group}-{kebab(name)}: {KEYWORDS[value]};")
+    sizes = tokens["widget"]["sizes"]
+    phone = next(p for p in sizes["phones"] if p["screen"] == "402x874")  # Mockups draw whole points.
+    for family in ("small", "medium", "large"):
+        for side, value in zip(("width", "height"), phone[family]["frame"]):
+            lines.append(f"  --widget-{family}-{side}: {round(value)}px;")
+    comparison = sizes["nextFeedComparison"]
+    for name in ("narrow", "reference", "wide", "height"):
+        lines.append(f"  --next-feed-{name}: {comparison[name]:g}px;")
     lines.append("}")
     for mode, palette in tokens["color"].items():
         selector = ":root, .light" if mode == "light" else f".{mode}"

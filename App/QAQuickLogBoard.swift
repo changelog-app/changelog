@@ -74,7 +74,8 @@
       _ title: String, _ id: String, _ family: WidgetFamily, _ snapshot: WidgetSnapshot,
       _ slots: [Slot], confirmation: QuickLogConfirmation? = nil, standby: Bool = false
     ) -> some View {
-      VStack(alignment: .leading, spacing: 6) {
+      let (frame, margins) = QAWidgetReference().home(family)
+      return VStack(alignment: .leading, spacing: 6) {
         Text(title)
           .font(.caption.weight(.semibold))
           .fontDesign(.rounded)
@@ -83,8 +84,8 @@
           content: .ready(snapshot), now: now, family: family, palette: palette,
           slots: slots, standby: standby, confirmation: confirmation
         )
-        .padding(16)
-        .frame(width: family == .systemSmall ? 164 : 350, height: 164)
+        .padding(margins)
+        .frame(width: frame.width, height: frame.height)
         .background(
           standby ? Color.clear : palette.surfaceRaised, in: RoundedRectangle(cornerRadius: 26)
         )

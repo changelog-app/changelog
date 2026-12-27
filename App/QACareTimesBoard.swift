@@ -149,13 +149,13 @@
       standby: Bool = false
     ) -> some View {
       let small = family == .systemSmall
-      let height: CGFloat = family == .systemLarge ? 364 : 164
-      let shown: CGFloat = crop ? (small ? 70 : family == .systemLarge ? 80 : 76) : height
+      let (frame, margins) = QAWidgetReference().home(family)
+      let shown = crop ? (small ? 70 : family == .systemLarge ? 80 : 76) : frame.height
       return CareWidgetFace(
         content: .ready(snapshot), now: now, family: family, palette: palette, standby: standby
       )
-      .padding(16)
-      .frame(width: small ? 164 : 350, height: height, alignment: .topLeading)
+      .padding(margins)
+      .frame(width: frame.width, height: frame.height, alignment: .topLeading)
       .frame(height: shown, alignment: .top)
       .clipped()
       .background(palette.surfaceRaised)

@@ -1,6 +1,6 @@
 {
   "area": "Settings",
-  "minutes": 5,
+  "minutes": 6,
   "tests": [
     "QuickLogScreenshotTests/testSettingsLight",
     "QuickLogScreenshotTests/testSettingsDark"
@@ -29,6 +29,9 @@
     "settings-light",
     "settings-customize-light",
     "settings-time-shortcuts-light",
+    "settings-custom-time-light",
+    "settings-bottle-shortcuts-ml-light",
+    "settings-bottle-shortcuts-floz-light",
     "settings-about-light",
     "settings-erase-light",
     "settings-erase-interrupted-light",
@@ -38,6 +41,9 @@
     "settings-dark",
     "settings-customize-dark",
     "settings-time-shortcuts-dark",
+    "settings-custom-time-dark",
+    "settings-bottle-shortcuts-ml-dark",
+    "settings-bottle-shortcuts-floz-dark",
     "settings-about-dark",
     "settings-erase-dark",
     "settings-erase-interrupted-dark"
