@@ -34,9 +34,10 @@ struct CareWidgetLockScreen: View {
             .widgetLayoutMark(.text, "unavailable")
         }
       } else {
-        VStack(spacing: 2) {
-          dayLine
-          Spacer(minLength: 0)
+        // A status on two lines needs the height, so the day line goes down to its smallest.
+        VStack(spacing: wraps ? 0 : 2) {
+          dayLine.frame(maxHeight: wraps ? 22 : nil)
+          Spacer(minLength: 0).layoutPriority(wraps ? -1 : 0)
           heads
         }
       }
@@ -50,14 +51,17 @@ struct CareWidgetLockScreen: View {
 
   private var heads: some View {
     // A status on two lines: centre both halves on the glyphs, as Small does.
-    let two = isWrapped(feed, active: running != nil) || isWrapped(diaper, active: false)
-    return CareTimesRow(
-      slot: slot, alignment: two ? .center : .firstTextBaseline, minHeight: 22
+    CareTimesRow(
+      slot: slot, alignment: wraps ? .center : .firstTextBaseline, minHeight: 22
     ) { half in
       if half == .feed { feedGlyph } else { CareGlyph(name: "glyph-diaper", size: 16) }
     } value: { half in
       half == .feed ? value(feed, active: running != nil) : value(diaper, active: false)
     }
+  }
+
+  private var wraps: Bool {
+    isWrapped(feed, active: running != nil) || isWrapped(diaper, active: false)
   }
 
   private func isWrapped(_ date: Date?, active: Bool) -> Bool {

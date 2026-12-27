@@ -62,7 +62,7 @@ struct QuickLogFace: View {
         Text("Unavailable").font(.caption).widgetLayoutMark(.text, "unavailable")
       }
     }
-    .widgetShrink(to: small ? 0.55 : Self.labelMinimumScale, .caption, points: 12)
+    .widgetShrink(to: small ? 0.55 : Self.labelMinimumScale, .caption1)
     .frame(height: 18)
   }
 
@@ -223,7 +223,7 @@ extension QuickLogFace {
               ViewThatFits(in: .horizontal) {
                 Text(MinuteText.elapsed(start, now: now))
                 Text(DayLineWindow.hero(since: start, now: now, running: true))
-                  .widgetShrink(to: 0.6, .caption, points: 12)
+                  .widgetShrink(to: 0.6, .caption1)
               }
               .widgetLayoutMark(.text, "\(key) key timer")
             }
@@ -283,7 +283,7 @@ extension QuickLogFace {
   private func smallIdleLabel(_ title: String, glyph: some View) -> some View {
     VStack(spacing: Pebble.Widget.tight) {
       glyph
-      Text(title).widgetShrink(to: 0.55, .caption, points: 12)
+      Text(title).widgetShrink(to: 0.55, .caption1)
     }
   }
 

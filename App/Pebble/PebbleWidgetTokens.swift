@@ -1,4 +1,5 @@
 import SwiftUI
+import UIKit
 
 extension Pebble {
   struct WidgetDayLine {
@@ -98,24 +99,28 @@ extension Pebble {
   }
 }
 
-/// Shrinks a text that would be cut off, never below `smallestText` (decision on #671).
-private struct WidgetShrink: ViewModifier {
-  @ScaledMetric private var points: CGFloat
-  private let scale: CGFloat
-
-  init(scale: CGFloat, points: CGFloat, style: Font.TextStyle) {
-    self.scale = scale
-    _points = ScaledMetric(wrappedValue: points, relativeTo: style)
+extension Pebble.Widget {
+  /// The scale a text of this size may shrink to, never below `smallestText` (decision on #671).
+  static func shrink(to scale: CGFloat, from points: CGFloat) -> CGFloat {
+    min(1, max(scale, smallestText / points))
   }
+}
+
+private struct WidgetShrink: ViewModifier {
+  @Environment(\.dynamicTypeSize) private var typeSize
+  let scale: CGFloat
+  let style: UIFont.TextStyle
 
   func body(content: Content) -> some View {
-    content.minimumScaleFactor(min(1, max(scale, Pebble.Widget.smallestText / points)))
+    let traits = UITraitCollection(preferredContentSizeCategory: .init(typeSize))
+    let points = UIFont.preferredFont(forTextStyle: style, compatibleWith: traits).pointSize
+    content.minimumScaleFactor(Pebble.Widget.shrink(to: scale, from: points))
   }
 }
 
 extension View {
-  /// `points` is the style's size at the default text size.
-  func widgetShrink(to scale: CGFloat, _ style: Font.TextStyle, points: CGFloat) -> some View {
-    modifier(WidgetShrink(scale: scale, points: points, style: style))
+  /// `style` is the text's own font style.
+  func widgetShrink(to scale: CGFloat, _ style: UIFont.TextStyle) -> some View {
+    modifier(WidgetShrink(scale: scale, style: style))
   }
 }
