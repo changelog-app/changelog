@@ -11,7 +11,7 @@ struct NursingStretchSection: View {
     let lines = FeedText.nursingSplitLines(split)
     Section {
       VStack(alignment: .leading, spacing: 4) {
-        Text(lines.title).font(.headline)
+        Text("Both sides · \(lines.duration)").font(.headline)
         NursingSplitDetail(split: split)
           .font(.subheadline)
           .foregroundStyle(palette.textSecondary)
@@ -43,15 +43,22 @@ struct NursingStretchSection: View {
       ? String(localized: "\(Int(stretch.seconds)) sec")
       : FeedText.pastDuration(seconds: stretch.seconds)
     let spoken = FeedText.pastDuration(seconds: stretch.seconds, spoken: true)
-    let layout =
-      typeSize.isAccessibilitySize
-      ? AnyLayout(VStackLayout(alignment: .leading, spacing: 4))
-      : AnyLayout(HStackLayout(alignment: .firstTextBaseline, spacing: 8))
-    return layout {
-      Text("\(side), \(duration)").font(.subheadline.weight(.semibold))
-      Text("\(start) to \(end)")
-        .font(.subheadline)
-        .foregroundStyle(palette.textSecondary)
+    let detail = Text("\(side) · \(duration)").font(.subheadline.weight(.semibold))
+    let times = Text("\(start) – \(end)").font(.subheadline)
+      .foregroundStyle(palette.textSecondary)
+    return Group {
+      if typeSize.isAccessibilitySize {
+        VStack(alignment: .leading, spacing: 4) {
+          detail
+          times
+        }
+      } else {
+        HStack(alignment: .firstTextBaseline, spacing: 8) {
+          times
+          Spacer(minLength: 0)
+          detail
+        }
+      }
     }
     .accessibilityElement(children: .ignore)
     .accessibilityLabel(Text("\(side), \(start) to \(end), \(spoken)."))

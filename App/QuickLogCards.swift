@@ -203,6 +203,10 @@ struct RecordTray: View {
     let glyph: Image
     let date: Date
     var split: NursingSplit?
+    var bothSides: Bool {
+      if case .nursing(_, _, .both) = entry { return true }
+      return false
+    }
   }
 
   private var rows: [Record] {
@@ -223,9 +227,7 @@ struct RecordTray: View {
     let entry = Entry.nursing(start: feed.date, end: end, side: side)
     return Record(
       id: "lastNursing", entryID: feed.id, entry: entry,
-      glyph: side == .both
-        ? Image(systemName: "circle.fill")
-        : Image(side == .right ? "glyph-nurseR" : "glyph-nurse"),
+      glyph: Image(side == .right ? "glyph-nurseR" : "glyph-nurse"),
       date: end, split: summary.lastNursingSplit)
   }
 
@@ -262,11 +264,21 @@ struct RecordTray: View {
       splitText.map { "\($0.spoken) \(spokenSubtitle)" }
       ?? "\(record.entry.logTitle(in: unit, spoken: true)), \(spokenSubtitle)"
     let time = Text(age).font(Pebble.TypeStyle.rowSubtitle).foregroundStyle(palette.textSecondary)
-    return HStack(spacing: 12) {
+    let stackedSplit = typeSize.isAccessibilitySize && record.split != nil
+    let layout =
+      stackedSplit
+      ? AnyLayout(VStackLayout(alignment: .leading, spacing: 12))
+      : AnyLayout(HStackLayout(spacing: 12))
+    return layout {
       if !typeSize.isAccessibilitySize {
         time.frame(width: timeWidth, alignment: .leading)
       }
-      TodayGlyph(image: record.glyph)
+      if record.bothSides {
+        NursingBothSidesDot()
+          .frame(width: stackedSplit ? nil : Pebble.Size.chipGlyphToday)
+      } else {
+        TodayGlyph(image: record.glyph)
+      }
       VStack(alignment: .leading, spacing: 4) {
         Text(title).font(Pebble.TypeStyle.rowTitle)
         if let split = record.split {

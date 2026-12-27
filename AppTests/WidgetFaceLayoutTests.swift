@@ -8,6 +8,13 @@ struct WidgetFaceLayoutTests {
   let now = Date(timeIntervalSince1970: 1_765_729_800)
   private let textSizes: [DynamicTypeSize] = [.large, .xLarge, .xxLarge]
 
+  @Test func finishedNursingDetailNamesBothSides() {
+    #expect(CareWidgetFace.finishedNursingDetail(.both) == "Nursing, both sides")
+    #expect(CareWidgetFace.finishedNursingDetail(.left) == "Nursing, left")
+    #expect(CareWidgetFace.finishedNursingDetail(.right) == "Nursing, right")
+    #expect(CareWidgetFace.finishedNursingDetail(nil) == "Nursing")
+  }
+
   private struct Fixture {
     let name: String
     let content: CareWidgetContent

@@ -299,13 +299,22 @@ struct TimelineRow: View {
         && (graceCompleted == unsent.savedAt
           || UnsentEntryIndicator.isVisible(savedAt: unsent.savedAt, now: .now))
       let stacked = typeSize.isAccessibilitySize || showsDate
+      let stackedSplit = typeSize.isAccessibilitySize && item.nursingSplit != nil
+      let layout =
+        stackedSplit
+        ? AnyLayout(VStackLayout(alignment: .leading, spacing: Pebble.Spacing.rowChipToText))
+        : AnyLayout(HStackLayout(spacing: Pebble.Spacing.rowChipToText))
       let stamp = Text(time).font(Pebble.TypeStyle.rowTrailingTime)
         .foregroundStyle(palette.textSecondary)
-      HStack(spacing: Pebble.Spacing.rowChipToText) {
+      layout {
         if !stacked {
           stamp.frame(width: timeWidth, alignment: .leading)
         }
-        chip
+        if stackedSplit {
+          NursingBothSidesDot()
+        } else {
+          chip
+        }
         VStack(alignment: .leading, spacing: 4) {
           Text(title()).font(Pebble.TypeStyle.rowTitleTimeline)
           if let nursingSplit = item.nursingSplit {

@@ -29,7 +29,9 @@ extension QuickLogScreenshotTests {
       assertNursingSplit(row, total: 18, left: 10, right: "8 minutes")
       try capture("timeline", in: app)
       tapWhenEnabled(row)
-      try revealNursingEditor(in: app, allowScrolledSummary: suffix == "ax5")
+      try revealNursingEditor(in: app, allowScrolledSummary: suffix == "ax5") {
+        try capture("editor summary", in: app)
+      }
       try capture("editor", in: app)
 
       app.terminate()
@@ -40,8 +42,11 @@ extension QuickLogScreenshotTests {
       try capture("tray", in: trayApp)
       trayApp.terminate()
 
+      let names =
+        ["timeline", "last feed", "tray", "editor"]
+        + (suffix == "ax5" ? ["editor summary"] : [])
       for mode in [Palette.light, .dark] {
-        let images = try ["timeline", "last feed", "tray", "editor"].map { name in
+        let images = try names.map { name in
           try XCTUnwrap(panels[name]?[mode], "Missing \(mode) nursing split \(name) panel")
         }
         addNursingSplitBoard(images, named: "nursing-split-\(suffix)-\(mode)", mode: mode)
@@ -102,7 +107,9 @@ extension QuickLogScreenshotTests {
   }
 
   @MainActor
-  private func revealNursingEditor(in app: XCUIApplication, allowScrolledSummary: Bool) throws {
+  private func revealNursingEditor(
+    in app: XCUIApplication, allowScrolledSummary: Bool, captureSummary: () throws -> Void
+  ) throws {
     let window = app.frame
     let viewport = nursingEditorViewport(app, window: window)
     let identifiers = [
@@ -112,15 +119,14 @@ extension QuickLogScreenshotTests {
     var heights: [String: CGFloat] = [:]
     var scrollSummary = false
     for _ in 0..<8 {
-      let tree = try app.snapshot()
-      let nodes = identifiers.map { identifier in
-        snapshotNode(tree) {
-          $0.identifier == identifier && !$0.label.isEmpty && !$0.frame.isEmpty
-        }
-      }
+      let nodes = try nursingEditorNodes(identifiers, in: app)
       let rows = nodes.compactMap { $0 }
       for row in rows { heights[row.identifier] = row.frame.height }
+      let hadSummary = read.contains(identifiers[0])
       assertNursingEditorLabels(nodes, in: viewport, read: &read)
+      if allowScrolledSummary, !hadSummary, read.contains(identifiers[0]) {
+        try captureSummary()
+      }
       let combined = rows.reduce(CGRect.null) { $0.union($1.frame) }
       let viewTooShort =
         heights.values.reduce(0, +) > viewport.height
@@ -154,6 +160,18 @@ extension QuickLogScreenshotTests {
       drag(app, from: startY, to: endY)
     }
     XCTFail("The editor did not show all three nursing stretches in the capture")
+  }
+
+  @MainActor
+  private func nursingEditorNodes(
+    _ identifiers: [String], in app: XCUIApplication
+  ) throws -> [(any XCUIElementSnapshot)?] {
+    let tree = try app.snapshot()
+    return identifiers.map { identifier in
+      snapshotNode(tree) {
+        $0.identifier == identifier && !$0.label.isEmpty && !$0.frame.isEmpty
+      }
+    }
   }
 
   @MainActor
@@ -191,7 +209,8 @@ extension QuickLogScreenshotTests {
     let width: CGFloat = 600
     let panel = CGSize(width: width, height: (source.height * width / source.width).rounded())
     let gap: CGFloat = 6
-    let size = CGSize(width: panel.width * 2 + gap, height: panel.height * 2 + gap)
+    let rows = CGFloat((panels.count + 1) / 2)
+    let size = CGSize(width: panel.width * 2 + gap, height: (panel.height + gap) * rows - gap)
     let format = UIGraphicsImageRendererFormat()
     format.scale = 1  // Render board pixels once, not at the simulator's device scale.
     let board = UIGraphicsImageRenderer(size: size, format: format).image { context in

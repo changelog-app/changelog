@@ -14,6 +14,11 @@ struct CareWidgetFace: View {
     GeometryReader { proxy in face(width: proxy.size.width) }
   }
 
+  static func finishedNursingDetail(_ side: Side?) -> String {
+    if side == .both { return String(localized: "Nursing, both sides") }
+    return side.map { "Nursing, \($0.rawValue)" } ?? "Nursing"
+  }
+
   @ViewBuilder private func face(width: CGFloat) -> some View {
     if family == .accessoryRectangular {
       CareWidgetLockScreen(content: content, now: now, width: width)
@@ -299,8 +304,7 @@ extension CareHomeFace {
     guard let latest = snapshot?.lastFeed else { return nil }
     switch latest.kind {
     case .nursing:
-      if latest.side == .both { return String(localized: "Nursing, both sides") }
-      return latest.side.map { "Nursing, \($0.rawValue)" } ?? "Nursing"
+      return CareWidgetFace.finishedNursingDetail(latest.side)
     case .bottle:
       return latest.amount.map { "Bottle, \(volume($0)) \(unit.displayName)" } ?? "Bottle"
     }
