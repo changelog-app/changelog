@@ -6,6 +6,8 @@ import sqlite3
 import subprocess
 import tempfile
 import unittest
+from contextlib import closing
+from html import unescape
 from datetime import datetime, timedelta, timezone
 from unittest.mock import patch
 
@@ -21,12 +23,15 @@ def ago(**kw):
     return NOW - timedelta(**kw)
 
 
-def usage(at, key, length=0, read=0, written=0, answers=0, agent=None):
-    """One usage record. Prices per token: read .001, stored .01, new input .008, answer .05 credits."""
+def usage(at, key, length=0, read=0, written=0, answers=0, agent=None, model=None, times=1, **other):
+    """One usage record. Prices per token: read .001, stored .01, new input .008, answer .05 credits, all `times` as much.
+    `other`: more kinds of tokens as (count, price)."""
     fresh = length - read - written
     parts = {"cache_read": (read, 1), "cache_write": (written, 10), "input": (fresh, 8), "output": (answers, 50)}
+    parts = {k: (n, price * times) for k, (n, price) in parts.items()} | other
     event = {"type": "session.usage_record", "id": f"e-{key}", "timestamp": at.strftime("%Y-%m-%dT%H:%M:%S.000Z"), "data": {
-        "usage": {"accounting": {"usageId": key}, "inputTokens": length, "cacheReadTokens": read, "cacheWriteTokens": written,
+        "usage": {"accounting": {"usageId": key}, "modelDisplayName": model,
+                  "inputTokens": length, "cacheReadTokens": read, "cacheWriteTokens": written,
                   "copilotUsage": {"totalNanoAiu": sum(n * price for n, price in parts.values()) * 1_000_000,
                                    "tokenDetails": [{"tokenType": k, "tokenCount": n, "costPerBatch": price * 1_000_000,
                                                      "batchSize": 1} for k, (n, price) in parts.items()]}}}}
@@ -50,7 +55,7 @@ def assignments(home, *pairs):
 
 def got(requests=(), who=None, agents=(), account=LIMITS, scale=.5, **changed):
     rows = [{"at": at, "session": s, "credits": c, "length": 1000, "again": c / 2, "reread": c / 4, "new": c / 8,
-             "answers": c / 8} for at, s, c in requests]
+             "answers": c / 8, "model": "Opus", "tokens": {"input": 1000}, "prices": {"input": c}} for at, s, c in requests]
     return {"requests": rows, "who": who or {}, "agents": list(agents), "account": account, "scale": scale, "known": True,
             "unread": 0, "partial": False} | changed
 
@@ -96,6 +101,14 @@ class LogTests(Case):
         rows, unread = fc.requests(self.home, ago(days=1))
         self.assertEqual((len(rows), unread), (1, 3))
 
+    def test_a_record_counts_wherever_its_type_stands_but_not_when_quoted(self):
+        event = json.loads(usage(ago(hours=1), "1", 1000))
+        moved = json.dumps({"id": event.pop("id"), "note": "x" * 5000, "data": event.pop("data")} | event)
+        quoted = json.dumps({"type": "user.message", "data": {"content": usage(ago(hours=1), "2", 1000)}})
+        session(self.home, "a", [moved, quoted])
+        rows, unread = fc.requests(self.home, ago(days=1))
+        self.assertEqual((len(rows), unread), (1, 0))
+
     def test_a_fork_continues_from_the_history_it_repeats(self):
         first = usage(ago(hours=3), "1", 1000, written=1000)
         session(self.home, "a", [first])
@@ -112,7 +125,10 @@ class LogTests(Case):
         self.assertEqual(fc.sessions(self.home, REPO), ({"code": (fc.CODING, "Fix: the thing")}, False))
         assignments(self.home, ("lead", "code"), ("lead", "task"), ("lead", "other"), ("elsewhere", "other"))
         self.assertEqual(fc.sessions(self.home, REPO), ({
-            "lead": (fc.LEAD, fc.LEAD), "code": (fc.CODING, "Fix: the thing"), "task": (fc.CODING, "It's a check")}, True))
+            "lead": (fc.LEAD, fc.LEAD), "code": (fc.CODING, "Fix: the thing")}, True))  # "task" could be the other project's.
+        with closing(sqlite3.connect(self.home / "data.db")) as db, db:
+            db.execute("delete from persistent_project_assignments where child_session_id = 'other'")
+        self.assertEqual(fc.sessions(self.home, REPO)[0]["task"], (fc.CODING, "It's a check"))
 
 
 class SourceTests(Case):
@@ -174,7 +190,7 @@ class SourceTests(Case):
         with patch.object(fc, "account", side_effect=AssertionError), patch.object(self.source, "pages", side_effect=AssertionError):
             self.assertEqual(fc.read(self.source, january, fetch=False, home=self.home)["scale"], .6)
             # A page drawn from the cache knows nothing newer than the cache.
-            self.assertEqual(len(fc.read(self.source, ago(days=1, hours=1), fetch=False, home=self.home)["requests"]), 1)
+            self.assertEqual(len(fc.read(self.source, ago(days=1, hours=1), fetch=False, home=self.home)["requests"]), 2)
 
 
     def test_more_than_one_unreadable_entry_in_a_hundred_counts_as_partial(self):
@@ -183,6 +199,83 @@ class SourceTests(Case):
             session(self.home, f"broken{broken}", ['{"type":"session.usage_record"}'])
             out = fc.read(self.source, NOW, fetch=False, home=self.home)
             self.assertEqual((len(out["requests"]), out["unread"], out["partial"]), (99, broken, partial))
+        # Older logs are read for their prices only: they neither hide nor cause gaps.
+        old = ago(days=40)
+        session(self.home, "old", [usage(old - timedelta(minutes=n), f"old{n}", 1000) for n in range(300)]
+                + ['{"type":"session.usage_record"}'] * 50)
+        os.utime(self.home / "session-state/old/events.jsonl", (old.timestamp(), old.timestamp()))
+        out = fc.read(self.source, NOW, fetch=False, home=self.home)
+        self.assertEqual((len(out["requests"]), out["unread"], out["partial"]), (399, 2, True))
+
+
+class ModelTests(Case):
+    def models(self, *lines):
+        session(self.home, "a", lines)
+        got = fc.read(self.source, NOW, fetch=False, home=self.home)
+        self.assertEqual(got["unread"], 0)
+        a = fc.summary(got, [], NOW, timezone.utc)
+        html = re.sub(r"</(?:span|b)><(?:span|b)[^>]*>", " | ", fc.pricing(a))
+        return a["models"], [unescape(row) for row in re.findall(r"<li[^>]*><span[^>]*>([^<]*)</span></li>", html)[1:]]
+
+    def test_long_requests_have_their_own_price_and_the_normal_one_stays_first(self):
+        found, rows = self.models(
+            usage(ago(days=6), "1", 100_000, written=100_000, model="Claude Opus 9"),
+            usage(ago(hours=9), "2", 1000, written=1000, model="Nova", times=2),
+            usage(ago(hours=8), "3", 199_000, written=199_000, model="Nova", times=2),
+            usage(ago(hours=7), "4", 201_000, written=201_000, model="Nova", times=4))
+        self.assertEqual([t["prices"]["input"] for t in found[0]["tiers"]], [16_000, 32_000])
+        self.assertEqual(rows, [
+            "Nova | 92% | 4013 | 20,000 | 2,000 | 100,000 | double",
+            "Requests above about 200,000 tokens | 62% | 8040 | 40,000 | 4,000 | 200,000 | 4 times",
+            "Claude Opus 9 | 8% | 1000 | 10,000 | 1,000 | 50,000 | the same"])
+
+    def test_a_wide_gap_between_two_prices_is_not_called_a_limit(self):
+        _, rows = self.models(usage(ago(hours=9), "1", 100_000, model="Nova"),
+                              usage(ago(hours=8), "2", 300_000, model="Nova", times=2))
+        self.assertTrue(rows[1].startswith("Requests from somewhere between 100,000 and 300,000 tokens | "), rows)
+        self.assertTrue(rows[0].endswith("| –"), rows)  # No Opus to compare with.
+
+    def test_a_changed_price_replaces_the_older_one(self):
+        found, _ = self.models(usage(ago(days=5), "1", 5000, model="Nova"), usage(ago(days=5), "2", 90_000, model="Nova"),
+                               usage(ago(days=1), "3", 20_000, model="Nova", times=2))
+        self.assertEqual([t["prices"]["input"] for t in found[0]["tiers"]], [16_000])
+
+    def test_long_requests_may_cost_more_for_answers_only(self):
+        _, rows = self.models(usage(ago(hours=9), "1", 199_000, model="Claude Opus 9", output=(1000, 50)),
+                              usage(ago(hours=8), "2", 201_000, model="Claude Opus 9", output=(1000, 100)))
+        self.assertEqual([r.split(" | ")[5:] for r in rows], [["50,000", "the same"], ["100,000", "103%"]])
+
+    def test_a_request_that_fits_both_prices_moves_neither(self):
+        _, rows = self.models(usage(ago(hours=9), "1", 199_000, model="Claude Opus 9", output=(1000, 50)),
+                              usage(ago(hours=8), "2", 201_000, model="Claude Opus 9", output=(1000, 100)),
+                              usage(ago(hours=7), "3", 1000, model="Claude Opus 9", output=(0, 0)),
+                              usage(ago(hours=6), "4", 400_000, model="Claude Opus 9", output=(0, 0)))
+        self.assertEqual([r.split(" | ")[2:6:3] + r.split(" | ")[6:] for r in rows],
+                         [["1640", "50,000", "the same"], ["2454", "100,000", "102%"]])
+
+    def test_incomplete_prices_leave_a_gap_not_a_wrong_number(self):
+        line = json.loads(usage(ago(hours=8), "2", 3000, read=1000, model="Nova"))
+        bill = line["data"]["usage"]["copilotUsage"]
+        bill["tokenDetails"] = [t for t in bill["tokenDetails"] if t["tokenType"] == "cache_read"]
+        odd = json.loads(usage(ago(hours=7), "3", 1000)) | {"id": "odd"}
+        odd["data"]["usage"] |= {"model": {"id": "x"}, "accounting": None}
+        _, rows = self.models(usage(ago(hours=9), "1", 1000, model="Claude Opus 9"), json.dumps(line), json.dumps(odd))
+        self.assertEqual([r.split(" | ")[:2] + r.split(" | ")[3:] for r in rows], [
+            ["Nova", "52%", "–", "1,000", "–", "–"], ["{'id': 'x'}", "24%", "10,000", "1,000", "50,000", "the same"],
+            ["Claude Opus 9", "24%", "10,000", "1,000", "50,000", "the same"]])
+
+    def test_missing_and_hourly_loading_prices(self):
+        free = {"cache_write": (0, 0)}
+        found, rows = self.models(
+            usage(ago(hours=9), "1", 1000, model="Claude Opus 9", cache_write_1h=(1000, 16)),
+            usage(ago(hours=8), "2", 1000, model="Plain", times=.5, **free),
+            usage(ago(days=20), "3", 1000, model="Tiny", times=.0125))
+        self.assertEqual([r.split(" | ")[3:] for r in rows], [["10,000 / 16,000", "1,000", "50,000", "the same"],
+                                                              ["4,000", "500", "25,000", "46%"],
+                                                              ["125", "12.5", "625", "1%"]])
+        # An hour's price known for one model only must not make the others look cheaper: 2,000 new and 1,000 loaded tokens.
+        self.assertAlmostEqual(found[1]["tiers"][0]["times"], (2000 * 4 + 1000 * 4) / (2000 * 8 + 1000 * 10))
+        self.assertTrue(rows[2].startswith("Tiny, last used Nov 30 | – | – | "), rows)
 
 
 class SectionTests(unittest.TestCase):
@@ -233,6 +326,7 @@ class SectionTests(unittest.TestCase):
                          + [("4 smaller coding sessions", 4)])
         self.assertEqual((a["bars"][fc.CODING][-4:], a["bars"][fc.CODING][-10]), ([9, 0, 30, 0], 7))
         self.assertEqual(a["ideas"], [(90, 1), (7, 1)])  # Other projects cost no Changelog idea.
+        self.assertIn('Opus</span><b>100%</b>', fc.pricing(a))  # Of the local credits: the factory agents name no price.
 
     def test_page_shows_the_split_without_naming_other_projects(self):
         data = got([(ago(hours=1), "lead", 60), (ago(hours=2), "a", 30), (ago(hours=3), "private-session", 10)], self.WHO,
@@ -245,7 +339,7 @@ class SectionTests(unittest.TestCase):
                          [(fc.LEAD, "60%"), (fc.CODING, "30%"), (fc.AGENTS, "0%"), (fc.REST, "10%")])
         self.assertIn("Loading the conversation again after a pause</span><b>50%", html)
         for note in ("shows about 50% of their total", "3 log entries could not be read", "could not be told apart",
-                     "Copilot&#x27;s own builds on GitHub report no credits"):
+                     "Copilot&#x27;s own builds on GitHub report no credits", "the table by model leaves them out"):
             self.assertIn(note, html)
         self.assertEqual([t["y"][-1] for t in page.drawn[0]], [60, 30, 0, 10])
 

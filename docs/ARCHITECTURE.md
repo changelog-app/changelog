@@ -885,7 +885,13 @@ annotation text), `flow.py` derives; both consumers share them.
   trend, said on the page.
   Factory agents: comment footers `~N AIC · ⌖ ~N AIC` (agent + detection, rounded up). Copilot's own builds: no figure,
   page says so. Coordinating conversation = gave tasks to a session of this repo (app's `data.db`, read-only). "Loading
-  again" = stored tokens the last request already had. Other projects: "Everything else", never named.
+  again" = stored tokens the last request already had. Other projects: "Everything else", never named; task without a
+  checkout whose coordinator also leads another project: same.
+- By model (`flow_credits.models`), owner 2026-12-26. Prices from the logs (`costPerBatch / batchSize` per token type, last
+  90 days), no fixed list. Two prices at separate request lengths → normal row + row for long requests, limit = middle of
+  the gap seen; overlapping lengths → price changed, later one counts. Last column: tokens of the last 7 days at each price
+  ÷ same at the most used Opus; hourly storage counted at the 5-minute price for all (few models log an hourly one). No
+  loading price logged → input price. Factory agents left out: credits, no price.
 - Change markers (`flow.markers`): merge of a PR titled `feat|fix|perf|refactor(factory|ci):` or `ci:` / `ci(…):`
   (`flow.FACTORY_PR`), from #717 on. `.github/factory/changes.json` (`at`, `pr`: null, `label`): events without a PR, plus
   PRs listed by hand up to #717. No PR edits the file for itself: two open ones would always conflict.
