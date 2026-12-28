@@ -11,10 +11,11 @@ made mergeable by one agent on a free Mac. Planning, review and release stay.
 ## Decision
 - `mac-builder.yml`: `workflow_dispatch`, `main`, owner's account only. No label, state or
   assignment.
-- No overlap (owner 2026-12-27, from chat; rule in [ADR 0013](0013-factory-watchdog.md)): before building it runs
+- No overlap ([owner 2026-12-27, from chat](https://github.com/changelog-app/changelog/pull/790#issuecomment-8135160214); rule in [ADR 0013](0013-factory-watchdog.md)): before building it runs
   assignment's own check and stops, naming the PR or idea that changes the same app files. While it runs, its open idea
   counts as current work for assignment. Closed idea = replay, never merged: no check, doesn't count.
-  Job gains `issues: read`, `pull-requests: read` for that.
+  Decided by factory ([#790](https://github.com/changelog-app/changelog/pull/790#issuecomment-8135160621)): job gains
+  `issues: read`, `pull-requests: read` for that; still no write.
 - Review ([owner 2026-12-27, from chat](https://github.com/changelog-app/changelog/pull/785#issuecomment-8132258441)): PR from `mac-builder/*` in this repository, never a fork → must-fix only for a real
   defect, a missing part of the idea, a data or privacy risk, a security problem; a changed
   screen needs its light and dark picture. Rest = nit
