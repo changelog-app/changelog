@@ -1,6 +1,6 @@
 """Reconcile native queue entries against live, independently issued evidence."""
 
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 import json
 import os
 import re
@@ -12,6 +12,7 @@ from urllib.parse import quote
 from scripts import ci_flow, ci_paths
 
 from . import design, diagnose, guardrail_report, health_cards, review, selffix
+from .canary import PART_LINE
 from .owner_identity import is_owner
 from .watchdog import FIXES, LINKS, newest
 
@@ -281,6 +282,12 @@ def demote(n, head, numbers):
         gh("api", "--method", "PATCH", f"repos/{repo}/pulls/{n}", "-f", f"body={new}")
         if (api(f"pulls/{n}").get("body") or "") != new:
             return False
+    return drop_links(n, head, numbers, "the generated closing line reads `Part of` and Copilot's Development link is "
+                      "removed. The factory review didn't confirm every acceptance criterion on this head.")
+
+def drop_links(n, head, numbers, why):
+    """Remove Copilot's Development links to `numbers`. True, with a receipt, once GitHub's closing refs drop them; False
+    when something else still closes one; GitHub refused → one note per head, None."""
     refs = ", ".join(f"#{m}" for m in numbers)
     unlinked = unlink(n, numbers)
     if {f"{repo.lower()}#{m}" for m in numbers} & closing_refs(n):
@@ -295,11 +302,20 @@ def demote(n, head, numbers):
                 f"Development; the factory re-checks on its next pass.\n\n{marker}")})
         return None
     issue_write(f"repos/{repo}/issues/{n}/comments", "POST", {"body": (
-        f"{refs} no longer {'closes' if len(numbers) == 1 else 'close'} on merge: the generated closing line reads "
-        "`Part of` and Copilot's Development link is removed. The factory review didn't confirm every acceptance "
-        "criterion on this head. The idea stays open; anything left becomes one follow-up idea after merge."
+        f"{refs} no longer {'closes' if len(numbers) == 1 else 'close'} on merge: {why} The idea stays open; anything left "
+        "becomes one follow-up idea after merge."
         f"\n\n<!-- factory-closing-demoted:v1:{head}:{','.join(str(m) for m in numbers)} -->")})
     return True
+
+def part_of(n, p, differ):
+    """#714 (held 22 minutes without a word): a hand-written `Part of #N` line on Copilot's PR says N stays open, so its
+    Development link goes as in `demote`. Returns what still differs."""
+    parts = {f"#{int(m)}" for m in PART_LINE.findall(p.get("body") or "")}
+    numbers = [int(ref[1:]) for ref in differ if ref in parts]
+    if managed(p) and numbers and drop_links(n, p["head"]["sha"], numbers, "the description says `Part of`, so Copilot's "
+                                             "Development link is removed."):
+        return closing_mismatch(n, p)
+    return differ
 
 def task_only(n, p):
     """ADR 0020: a bot-bound design PR closes exactly its task, live (Astra on #675: an idea closer added at the final
@@ -578,8 +594,9 @@ def removal_gate(p, q, rules):
 
 def requeue_infra(p, group, removed_at):
     """#472 (2026-12-20: parked after its merge group failed, merged 11 min after a hand re-queue): the group's CI run
-    failed only outside its tests (setup or upload step, lost or missing runner; guardrail_report.infra, starved). Re-queue
-    once per head, one PR note; repair waits on the same marker. A test failure, or a second infra failure, holds."""
+    failed only outside its tests (setup or upload step, lost runner; guardrail_report.infra) → re-queue once per head, one
+    PR note; repair waits on the same marker. A test failure, or a second infra failure, holds. Jobs that never got a runner
+    (starved) say nothing about the code: re-queued every time, like a PR's own round."""
     if not re.fullmatch(r"\d{4}-\d\d-\d\dT\d\d:\d\d:\d\dZ", removed_at or ""):
         return False
     runs = [r for r in api(f"actions/runs?head_sha={group}&event=merge_group&per_page=10")["workflow_runs"]
@@ -588,8 +605,10 @@ def requeue_infra(p, group, removed_at):
         if method != "GET":
             raise ValueError("Read only")
         return api(path)
-    if len(runs) != 1 or runs[0].get("conclusion") != "failure" or not (
-            guardrail_report.infra(request, runs[0]) or guardrail_report.starved(request, runs[0])):
+    if len(runs) != 1 or runs[0].get("conclusion") != "failure":
+        return False
+    starved = guardrail_report.starved(request, runs[0])
+    if not starved and not guardrail_report.infra(request, runs[0]):
         return False
     head = p["head"]["sha"]
     prefix = f"<!-- factory-requeue-infra:v1:{head}:"
@@ -598,7 +617,7 @@ def requeue_infra(p, group, removed_at):
             if c["user"]["id"] == 41898282 and prefix in (c["body"] or "")]
     if any(marker in c["body"] for c in seen):
         return True
-    if seen:
+    if seen and not starved:
         return False
     note = f"Re-queued #{p['number']} at {head[:7]}: its merge group failed outside its tests (CI infra)."
     issue_write(f"repos/{repo}/issues/{p['number']}/comments", "POST", {"body": f"{note}\n\n{marker}"})
@@ -719,13 +738,27 @@ def last_review(n, head, files, comments, settled):
 
 THIRD = "<!-- factory-review-third:v1:{} -->"
 
+def parked_for(n, since):
+    """How long this PR carried `factory:parked` after `since`, up to its last unpark."""
+    total, start = timedelta(), None
+    for e in api(f"issues/{n}/events?per_page=100", pages=True):
+        if (e.get("label") or {}).get("name") != "factory:parked":
+            continue
+        at = max(review.timestamp(e["created_at"]), since)
+        if e["event"] == "labeled":
+            start = at
+        elif start is not None:
+            total, start = total + (at - start), None
+    return total
+
 def third_round(n, head, p, comments, reviewed, answer):
     """Decided by factory 2026-12-25: a must-fix in the third verdict gets its fix round like the first two, because the
     last review could only confirm it on the same version (#699, #718 held). Open until a push after it changed more than
-    merging `main` (one from while it ran can't answer it), the author replied instead, or STALL passed: then the last
-    review judges what is there."""
+    merging `main` (one from while it ran can't answer it), the author replied instead, or STALL passed, parked time not
+    counted (#742): then the last review judges what is there."""
     given = review.timestamp(answer["created_at"])
-    if (datetime.now(timezone.utc) - given >= health_cards.STALL
+    age = datetime.now(timezone.utc) - given
+    if (age >= health_cards.STALL and age - parked_for(n, given) >= health_cards.STALL
             or review.answered(comments, answer, None if managed(p) else p["user"]["id"])):
         return False
     seen = reviewed if reviewed == head else version_at(p, given, reviewed)
@@ -971,7 +1004,7 @@ def reconcile(n):
         if not verify(eligible, p) or p["draft"] != draft or q["headRefOid"] != head:
             reason = "stale_revision"
         elif not reason:
-            if differ := verify(closing_mismatch, n, p):
+            if (differ := verify(closing_mismatch, n, p)) and (differ := verify(part_of, n, p, differ)):
                 reason = f"closing_mismatch:{head}:{base}"
                 verify(held_note, n, p, "closing_mismatch", differ)
             elif missing := verify(batch_gap, n, p):

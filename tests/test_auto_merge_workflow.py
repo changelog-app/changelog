@@ -103,6 +103,7 @@ class AdmissionTests(unittest.TestCase):
             ("Today fix.\n\nFixes #4", [(4, None), (292, None)], hold),
             ("Fixes #4", [(4, "elsewhere")], hold),               # Same number, other repository.
             ("Today fix, fixes #4.", [(4, None)], hold),         # Prose, not a Fixes line.
+            ("Such a line: `Fixes #4`.", [(4, None)], hold),     # GitHub reads code marks too (#755 held itself).
             ("Fixes #4. The plan's one-word fix.", [(4, None)], None),  # #749 waited 50 minutes on this line.
             ("Fixes #4. This also closes #5.", [(4, None), (5, None)], hold),
             ("First candidates once their blockers close: #292 + #299", [(292, None)], hold),
@@ -447,9 +448,25 @@ class AdmissionTests(unittest.TestCase):
             reasons, posts, _, _ = self.delivery([partial], body=demoted, linked=(596,), refuse=True, sweeps=2)
             self.assertEqual((reasons, self.closes, len(posts)), ([held, held], [(596, None)], 1))
             self.assertTrue(posts[0].endswith(f"<!-- factory-closing-link:v1:{self.head}:596 -->"))
-            # A `Part of` line outside the generated suffix still can't hide a closer.
-            self.assertEqual(self.delivery([partial], body="Part of #596", linked=(596,))[0],
-                             [f"closing_mismatch:{self.head}:{self.base}"])
+
+    def test_a_hand_written_part_of_line_drops_copilots_link_too(self):
+        # #714 2026-12-26: `Fixes` became `Part of` by hand, the link stayed, and it waited 22 minutes without a word.
+        hold, body = f"closing_mismatch:{self.head}:{self.base}", "Repeat the last bottle.\n\nPart of #596"
+        with patch.dict(os.environ, FACTORY_OWNER_LOGIN="kivarsha"):
+            reasons, posts, patches, _ = self.delivery([], body=body, linked=(596,), sweeps=2)
+            self.assertEqual((reasons, patches, self.unlinked, self.closes), ([None, None], [], [596], []))
+            [receipt] = posts
+            self.assertTrue(receipt.startswith("#596 no longer closes on merge: the description says `Part of`"))
+            # Another idea's link stays and still holds; so does a keyword that closes #596, whatever the line says.
+            self.assertEqual(self.delivery([], body=body, closes=((596, None), (569, None)), linked=(596, 569))[0], [hold])
+            self.assertEqual((self.unlinked, self.closes), ([596], [(569, None)]))
+            self.assertEqual(self.delivery([], body=body + "\n\nThis closes #596.")[:2], ([hold], []))
+            # GitHub refuses: one note, still held. A person's own pull request keeps its links.
+            reasons, posts, _, _ = self.delivery([], body=body, linked=(596,), refuse=True, sweeps=2)
+            self.assertEqual((reasons, len(posts), "refused to remove" in posts[0]), ([hold, hold], 1, True))
+        with patch.dict(os.environ, FACTORY_OWNER_LOGIN="kivarsha"), patch.dict(
+                self.p, user={"id": 1, "type": "User", "login": "maintainer"}):
+            self.assertEqual((self.delivery([], body=body, linked=(596,), managed=False)[0], self.unlinked), ([hold], []))
 
     def test_main_failure_hold_updates_the_branch_once_after_its_fix_merges(self):
         # #552/#553 (coordinator 2026-12-23): a re-run reuses the old merge commit; a fresh merge picks up the fix.
@@ -532,6 +549,9 @@ class AdmissionTests(unittest.TestCase):
             self.q["timelineItems"]["nodes"][0]["createdAt"] = "2026-01-01T11:00:00Z"  # Infra again: hold.
             self.q["mergeQueueEntry"] = None
             self.assertEqual(a.reconcile(7), held)
+            self.group_jobs = {"jobs": [lost], "notes": []}  # No runner again: still nothing about the code, so no hold.
+            self.assertIsNone(a.reconcile(7))
+            self.assertEqual((len(posted), "T11:00:00Z -->" in posted[1]), (2, True))
 
     def test_timed_out_merge_group_requeues_once_per_head_with_one_pr_note(self):
         # #385 2026-12-18: removed for checks_timed_out at 04:13Z (Mac wait > queue check timeout), group green later.
@@ -764,7 +784,7 @@ class AdmissionTests(unittest.TestCase):
             return json.dumps({"id": len(rows)})
         def api(path, **_):
             return (rows if "/comments?" in path else [{"filename": f, "patch": "+x"} for f in files] if "/files?" in path
-                    else gate.pushes if path.startswith("activity?") else p | gate.live if path == "pulls/7" else changed)
+                    else gate.events if "/events?" in path else gate.pushes if path.startswith("activity?") else p | gate.live if path == "pulls/7" else changed)
         for target, name, value in ((a, "api", api), (a, "issue_write", write), (a.review, "design_shots", lambda *_: [])):
             self.enterContext(patch.object(target, name, value))
         fake = type("Clock", (a.datetime,), {"now": classmethod(lambda cls, tz=None: clock[0])})
@@ -775,6 +795,7 @@ class AdmissionTests(unittest.TestCase):
         def gate(head=self.head, settled=lambda: a.EPOCH, core=lambda: False, **change):
             return REVIEW_GATE(7, head, p | {"head": p["head"] | {"sha": head}} | change, settled, core)
         gate.add, gate.answer, gate.clock, gate.lost, gate.pushes, gate.live = add, answer, clock, False, [], {}
+        gate.events = []
         return gate, rows, posted
 
     @staticmethod
@@ -964,6 +985,17 @@ class AdmissionTests(unittest.TestCase):
         self.assertEqual((gate(three), last(posted)), ("review_waiting", ["3"]))
         gate, posted, verdict = after_three()
         gate.clock[0] += a.health_cards.STALL - timedelta(seconds=1)
+        self.assertEqual((gate(three), last(posted)), ("review_fix", []))
+        gate.clock[0] += timedelta(seconds=1)
+        self.assertEqual((gate(three), last(posted)), ("review_waiting", ["3"]))
+        # #742: parked a minute after the third must-fix, unparked 5.5 hours later, last review at once on the same version.
+        gate, posted, verdict = after_three()
+        def label(event, hours, name="factory:parked"):
+            return {"event": event, "label": {"name": name}, "created_at": (start + timedelta(hours=hours)).isoformat()}
+        start = gate.clock[0]
+        gate.events = [{"event": "mentioned"}, label("labeled", -1), label("unlabeled", 1), label("labeled", 2, "needs:decision"),
+                       label("labeled", 2), label("unlabeled", 6.5)]
+        gate.clock[0] = start + timedelta(hours=9.5) - timedelta(seconds=1)  # 5.5 of them parked: 4 h start at the verdict.
         self.assertEqual((gate(three), last(posted)), ("review_fix", []))
         gate.clock[0] += timedelta(seconds=1)
         self.assertEqual((gate(three), last(posted)), ("review_waiting", ["3"]))

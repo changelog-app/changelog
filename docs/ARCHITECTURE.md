@@ -493,7 +493,7 @@ description it can't edit, #684) → next review of the same version, replies in
 fix round too (`admission.third_round`, #699 and #718): last review judges the next version (pushed after the verdict, more
 than main merged; a push from while it ran doesn't count, Copilot is asked on that version), or the
 same one once the author replied (local: comment linking that verdict; one PR note says so) or after 4 h
-(`health_cards.STALL`). Three
+(`health_cards.STALL`; parked time not counted, #742). Three
 without a clean one, two failed reviews in a row, or a clean one that missed a sensitive file (195 KB) → one last review on
 that head: `factory-review` mode `last`, role `final_critic` (Astra), up to 480 KB, every earlier must-fix (numbered `M1`…) and
 author replies included. It rules `real` / `not real` once per number, else the answer counts as failed (coordinator
@@ -650,7 +650,7 @@ one re-review of that head (`factory-delivery-final`), same wait; then it acts. 
 edit), then removes Copilot's Development link to N (`removeCloseIssueReferences`,
 Actions token; that link closes on merge whatever the body says, #613/#612/#605).
 Receipt only once GitHub's closing refs drop N; a refused unlink → one note per
-head, hold stays. `closing_mismatch` lets a demoted suffix line's leftover link
+head, hold stays. A hand-written `Part of #N` line on a Copilot PR drops the link the same way (`admission.part_of`, #714). `closing_mismatch` lets a demoted suffix line's leftover link
 through to this gate. `inconclusive`, unlisted or vague (#605: literal `Part of #N`) → hold only;
 a local PR's closer is held until its author edits it (code fail-open stays theirs). Ready local PR held for `closing_mismatch`,
 `batch_incomplete` or `partial_delivery` → one note per head and reason with the way out (`admission.held_note`; #749 waited
@@ -694,8 +694,8 @@ Failed queue check → PR note; head stays out. Merge group removed for
 `checks_timed_out` (owner 2026-12-18, #385: a Mac wait outran the queue's 60-min check timeout; group went green
 after, PR sat 4 h, went DIRTY) → re-enqueue once per head (PR marker); again → hold
 `queue_timed_out`. Removed for `failed_checks` whose merge-group CI run failed only outside its tests
-(`guardrail_report.infra`: setup or upload step, lost runner; or no runner at all; #472) → re-enqueue once per head (PR
-marker `factory-requeue-infra`); a test failure or infra again → `queue_failed`. Repair's queue check waits 10 min after
+(`guardrail_report.infra`: setup or upload step, lost runner; #472) → re-enqueue once per head (PR
+marker `factory-requeue-infra`); no runner at all → every time; a test failure or infra again → `queue_failed`. Repair's queue check waits 10 min after
 a removal (and on that marker) so admission judges it first. Dequeue without a
 merge group (e.g. merge conflict) → readmit only after a newer push. `Blocked:` handling:
 `AGENTS.md`.

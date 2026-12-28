@@ -29,7 +29,7 @@ the closing line it generates. Assignment never reassigns an idea (ADR 0013), so
   `- Part of #N` when body, head and commits are unchanged and no other closer
   exists, then removes Copilot's Development link to N with GitHub's
   `removeCloseIssueReferences` (#613, coordinator 2026-12-23: the link closed
-  #596 after the body said `Part of`). Done only when closing refs drop N; a
+  #596 after the body said `Part of`). A hand-written `Part of #N` line drops the link too (#714). Done only when closing refs drop N; a
   refused unlink keeps a visible hold with one note. Otherwise visible hold, one
   description round, one note.
 - Unconfirmed: never auto-complete; Copilot code may still merge with `Part of`.

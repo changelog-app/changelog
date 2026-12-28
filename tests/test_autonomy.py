@@ -207,6 +207,8 @@ class RedMainTests(unittest.TestCase):
                             "** ARCHIVE FAILED **\n", False),
                            ('error: "ChangelogWidgets" requires a provisioning profile with the App Groups feature.\n'
                             "** ARCHIVE FAILED **\n", False),
+                           ("error: No Accounts: Add a new account in Accounts settings.\n** ARCHIVE FAILED **\n", False),
+                           ("error: Build input file cannot be found: '/w/App/AccountScreen.swift'\n** ARCHIVE FAILED **\n", True),
                            (broken + 'error: Signing for "Changelog" requires a development team.\n** ARCHIVE FAILED **\n', True),
                            ("xcodebuild: error: Could not resolve package dependencies\n", False), ("", False)):
             with self.subTest(log=log), patch.object(a, "read", return_value=log) as read:
