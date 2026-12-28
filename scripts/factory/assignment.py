@@ -37,6 +37,7 @@ PATHS = re.compile(r"`((?:App|Packages|Shared|Widgets|Controls|AppTests|QuickLog
 # first ready plain idea clear of all current work starts, else none. A PR nobody touched for IDLE holds nobody back.
 IDLE = timedelta(days=1)
 BUILDER_RUNS = "actions/workflows/mac-builder.yml/runs?per_page=100"  # One page is enough.
+BUILDER_PAST = "actions/workflows/mac-builder.yml/runs?branch=main&created=%3E%3D{}&per_page=100"  # Every page.
 BUILDER_RUN = re.compile(r"Mac builder pilot, idea\W*0*([1-9]\d*)\b.*")  # Its `run-name`, however he typed the number.
 # Owner 2026-12-28 (ADR 0026): only a Mac build may start next to current work that changes the same files, up to SHARED of these.
 SOURCE, SHARED = ("App/", "Packages/*/Sources/*", "Packages/*[/]", "Shared/", "Widgets/"), 2  # `[/]`: a package's folder itself.
@@ -68,6 +69,10 @@ class Reads:
             value = value["data"]["repository"]["issue"]
         else:
             value = api(*(["--paginate", "--slurp"] if paged else []), f"repos/{self.repo}/{path}")
+            if paged and "/runs?" in path:
+                total, value = value[0]["total_count"], [page["workflow_runs"] for page in value]
+                if total > sum(map(len, value)):  # GitHub lists the newest 1,000.
+                    raise ValueError("incomplete inventory")
         raw = json.dumps(value, sort_keys=True, separators=(",", ":")).encode()
         self.checks[path] = hashlib.sha256(raw).hexdigest()
         if paged:
@@ -316,6 +321,16 @@ def ideas(runs):
     return {int(m[1]) for r in runs if (m := BUILDER_RUN.fullmatch(r["display_title"]))}
 
 
+def had_build(read, issue):
+    """A Mac builder run names this idea, however it ended: failed, stuck (a `success` without a pull request), cancelled, no Mac.
+    `select` never starts the next one (owner 2026-12-28, ADR 0026). A run that job `start` refused on Linux built nothing: it counts
+    for an hour only, so a refusal nobody foresaw can't start one run right after the other."""
+    return any(run["conclusion"] != "failure" or run["run_attempt"] != 1
+               or datetime.now(timezone.utc) - d.timestamp(run["created_at"]) < timedelta(hours=1)
+               or any(j["name"] == "build" and j["conclusion"] != "skipped" for j in read(f"actions/runs/{run['id']}/jobs")["jobs"])
+               for run in read(BUILDER_PAST.format(issue["created_at"])) if issue["number"] in ideas([run]))
+
+
 def in_flight(read, issues, pulls, seats, allowed):
     """{open PR or idea in progress: its app files}: a PR's changed files plus the plans of the open ideas it names, an
     idea's plan before its PR. Empty = not known yet, nothing pushed and a `vague` plan. None = in progress, holds nobody
@@ -386,16 +401,19 @@ def select(repo, allowed, limit):
     issues, pulls, majors, seats = survey(read)
     shared = read.checks.copy()
     busy = cache(lambda: unrecorded(read, in_flight, read, issues, pulls, seats, allowed))
+    starts = os.environ.get("BUILDER_STARTS") == "on" and not any("factory:halt" in labels(i) for i in issues)
     # FIFO; an unblocker jumps the line but never gets an extra seat.
     for issue in sorted(issues, key=lambda i: (UNBLOCKER not in labels(i), i["created_at"], i["number"])):
         n = issue["number"]
         sha = majors.get(n)
-        if sha == "expired" or waiting(issue) or batched(read, issue, issues):
+        # Owner 2026-12-28 (ADR 0026): his own ideas go to the Mac builder, never to Copilot, whatever `starts` says. No seat.
+        builder = "pull_request" not in issue and is_owner(issue["user"])
+        if sha == "expired" or builder and not starts or waiting(issue) or batched(read, issue, issues):
             continue
         if n in seats:
             if not sha or sha == "occupied":
                 continue
-        elif len(seats) >= limit:
+        elif len(seats) >= limit and not builder:
             continue
         read.checks = shared.copy()
         try:
@@ -405,7 +423,10 @@ def select(repo, allowed, limit):
         if grant:
             if not (type(n) is int and n > 0):
                 raise ValueError("invalid issue number")
-            if "head" not in grant and (why := held(read, issue, grant.get("plan"), busy())):
+            why = "head" not in grant and held(read, issue, grant.get("plan"), busy(), builder)
+            if not why and builder and unrecorded(read, had_build, read, issue) is not False:
+                why = "it had a Mac build, or nobody can tell. The next one starts by hand"
+            if why:
                 print(f"#{n} waits: {why}.")
                 continue
             live = read(f"issues/{n}")
@@ -421,7 +442,8 @@ def select(repo, allowed, limit):
                 role = "implementer_sensitive" if sensitive_areas(issue["body"]) else grant["role"]
                 grant["model"] = subprocess.check_output(["ruby", "scripts/factory/models.rb",
                     ".github/factory/models.yml", role], text=True).strip()
-            return grant | {"number": n, "checks": dict(read.checks), "role": grant.get("role", "major")}
+            return grant | {"number": n, "checks": dict(read.checks), "role": grant.get("role", "major")} | (
+                {"builder": True} if builder else {})
 
 
 def freshness(repo, plan_id):

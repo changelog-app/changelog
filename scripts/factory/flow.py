@@ -191,8 +191,8 @@ class Flow:
         return out
 
     def holds(self, n):
-        """Labels that stop the factory on this item. The builder's ideas carry `factory:parked` only so that nothing else
-        starts them."""
+        """Labels that stop the factory on this item. Until 2026-12-28 the builder's ideas carried `factory:parked` only so that
+        nothing else started them; since then it stops the first start, not a build or its pull request (ADR 0026)."""
         return set(IDEA_HOLDS) - ({"factory:parked"} if self.builds.get(n) else set())
 
     def in_hand(self, n):
@@ -445,7 +445,7 @@ class Flow:
         planning, build = self.planning(n), rec["build_started"] or rec["pr_opened"]
         for p in [n] + prs:
             out["Owner wait"] += spans(self.events.get(p, []), "labeled", {"unlabeled"}, self.now, label=ASK)
-        # The builder's ideas stay parked: once planned they wait for their turn, not on hold.
+        # The builder's ideas stayed parked until 2026-12-28: once planned they waited for their turn, not on hold.
         planned = rec["planned"] if self.builds.get(n) else None
         holds = [(a, min(b, planned if planned and name == "factory:parked" else b, build or b))
                  for a, b, name in label_spans(events, IDEA_HOLDS, self.now)]

@@ -45,7 +45,8 @@ rotate tokens.
    comments, which use the same token. The queue has three slots; set
    `FACTORY_MAX_IN_FLIGHT` to another positive integer to change that. An
    issue labeled `factory:unblocker` goes to the front of the queue without
-   an extra slot. An idea that changes the same app files as current work
+   an extra slot. Your own ideas take none: the [Mac builder](#start-the-mac-builder)
+   builds those. An idea that changes the same app files as current work
    isn't assigned, so a slot can stay empty while the next idea waits. To hold an
    issue back, mark it as blocked by another issue with GitHub's native
    dependencies.
@@ -220,9 +221,22 @@ with any other idea or pull request in progress. If it shares more, the run stop
 or two and names the files. It doesn't wait in line, so start it again later. GitHub runs at most
 five Mac jobs at a time, the iPhone tests included. The rest wait for a free Mac.
 
-Fix rounds can also start by themselves, at most two per pull request, while the Actions variable
-`MAC_BUILDER_FIXES` is `on`. You find it under **Settings > Secrets and variables > Actions >
-Variables**. Any other value turns this off.
+Your own ideas can start by themselves while the Actions variable `MAC_BUILDER_STARTS` is `on`. You
+find it under **Settings > Secrets and variables > Actions > Variables**. Any other value turns this
+off. An idea starts once it has a plan, no open question, no design round and no blocker, and shares
+at most two app files with current work. The oldest goes first. Each build can take up to
+5 hours of a Mac and 3,000 credits before anyone looks at it.
+
+- To hold an idea back, mark it as blocked by another issue or add `factory:parked`.
+- To stop a build, cancel its run. The factory won't start that idea again.
+- After a build that failed, got stuck or was cancelled, the next one is yours to start.
+- `factory:halt` on any open issue or pull request stops all automatic starts.
+
+Copilot no longer builds the ideas you file, even while the variable is off. It still builds what the
+factory files for itself.
+
+Fix rounds can also start by themselves, at most two per pull request, while the variable
+`MAC_BUILDER_FIXES` is `on`. Any other value turns this off.
 
 If GitHub has no Mac for a build, the factory starts it again, up to five times within a day.
 That includes a fix round that started by itself, even if you have turned `MAC_BUILDER_FIXES`

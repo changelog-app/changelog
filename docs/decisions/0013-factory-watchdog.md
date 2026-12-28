@@ -37,7 +37,7 @@ Stall alert: after complete inventory, oldest eligible item with four hours
 of no observed progress (ties by number) gets one Decisions card per item
 and progress timestamp: number, UTC timestamp, what was checked. Exclude
 work awaiting owner decision, halted, parked, blocked (label or open native
-`blocked_by`), rejected, or planned and unassigned while the Copilot seat cap is
+`blocked_by`), rejected, in a Mac build ([ADR 0026](0026-mac-builder-pilot.md)), or planned and unassigned while the Copilot seat cap is
 full (coordinator relay 2026-12-15, #261/#264). Keep
 repair attempts, safety alerts and weekly digest separate. Decisions holds
 only owner decisions and incident cards (stall; autonomy-gate failure, retired
@@ -122,8 +122,8 @@ measured: about 8 hand nudges on 12-15).
 No overlapping work ([owner 2026-12-27, from chat](https://github.com/changelog-app/changelog/pull/790#issuecomment-8135160214)):
 two ideas never change the same app files at once. 60 of 79 app PRs merged since 12-20 were open together
 with another on the same app source file, 29 got a conflict notice. Every plan names its files.
-Assignment starts the first ready idea clear of all current work, else none;
-the Mac builder ([ADR 0026](0026-mac-builder-pilot.md)) asks the same code, but may share two app source
+Assignment starts the first ready idea clear of all current work, else none. The owner's
+ideas go to the Mac builder ([ADR 0026](0026-mac-builder-pilot.md)): same code, but may share two app source
 files with each piece of current work (owner 2026-12-28, from chat). Before: order only, all
 overlap → oldest started anyway. Plan without an app source file, or
 unreadable work = overlap while other app work runs.

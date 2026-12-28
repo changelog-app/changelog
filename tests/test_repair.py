@@ -415,7 +415,7 @@ class RepairTests(unittest.TestCase):
     def test_a_build_without_a_mac_starts_again_and_a_cancelled_one_never(self):
         # Owner 2026-12-28 (ADR 0026). Run shapes: 52284928193 (dropped after 15 minutes) and 52220434637 (he cancelled it).
         jobs, ids = load_workflow(WORKFLOWS / "factory-controller.yml")["jobs"], iter(range(999, 1, -1))  # Newest first.
-        self.assertEqual(jobs["builder-restart"]["needs"], ["wake", "repair"])  # Never two starts at once.
+        self.assertEqual(jobs["builder-restart"]["needs"], ["wake", "repair", "assign"])  # Never two starts at once.
         worker = {"__name__": "fixture"}
         exec(jobs["builder-restart"]["steps"][0]["run"].replace('os.environ["GITHUB_REPOSITORY"]', repr(REPO)), worker)
         gh = Mock(return_value=Mock(stdout="[]"))  # His token only where it is asked for: the start below.
@@ -434,8 +434,9 @@ class RepairTests(unittest.TestCase):
                         {"id": next(ids), "name": name, "conclusion": end, "runner_name": machine, "steps": list(done), "notes": notes}
                         for name, end, machine, done in (("start", start, "Linux", [1]), ("build", job, runner, steps), ("push", push, "", []))]} | more
         said = []  # Comments on the idea. They stay from one wake to the next.
-        def started(*runs, state="open", labels=("factory:parked",), halted=(), then=None, more=0, appears=2, before=()):
-            """Ideas started again, for these runs, newest first, or `told`. `then`: what GitHub lists at the second look."""
+        def started(*runs, state="open", labels=("factory:parked",), halted=(), then=None, more=0, appears=2, before=(), build="", blockers=0):
+            """Ideas started, for these runs, newest first, or `told`. `then`: what GitHub lists at the second look. `build`: the planned
+            idea `assign` checked."""
             made, looks = [], []
             said[:] = before
             def api(path, *options, body=None, token="GH_TOKEN"):
@@ -456,17 +457,18 @@ class RepairTests(unittest.TestCase):
                 if path == "issues?labels=factory%3Ahalt&state=open&per_page=1":
                     return list(halted)
                 if path.startswith("issues/"):
-                    return {"state": state, "labels": [{"name": name} for name in labels]}
+                    return {"state": state, "labels": [{"name": name} for name in labels], "updated_at": "2026-12-28T21:00:00Z",
+                            "issue_dependencies_summary": {"blocked_by": blockers}}
                 key = int(path.split("/")[1 if "annotations" in path else 2].split("?")[0])
                 if "annotations" in path:
                     return [{"message": note} for r in runs for j in r["jobs"] if j["id"] == key for note in j["notes"]]
                 return {"jobs": next(r["jobs"] for r in runs if r["id"] == key)}
             worker.update(api=api, time=Mock())
             log = io.StringIO()
-            with contextlib.redirect_stdout(log):
+            with contextlib.redirect_stdout(log), patch.dict(os.environ, BUILD=build):
                 worker["main"]()
             told = len(said) - len(before)
-            self.assertEqual((log.getvalue().count("No Mac for #"), log.getvalue().count("::warning::")), (len(made) + told, told))
+            self.assertEqual((len(re.findall("No Mac for #|Planned idea #", log.getvalue())), log.getvalue().count("::warning::")), (len(made) + told, told))
             return made + ["told"] * told
         self.assertEqual(started(run()), [70])
         plain = "Mac builder pilot, idea {}"
@@ -534,6 +536,26 @@ class RepairTests(unittest.TestCase):
         for wrong in ({"more": 1}, {"appears": 99}):  # The second: started, but GitHub doesn't list it yet, so the next wake must not trust the list.
             with self.assertRaises(SystemExit):
                 started(run(), **wrong)
+        # Owner 2026-12-28: a planned idea of his starts here too, after `assign` checked it, if nothing starts again in this pass.
+        planned, refusal = "71 2026-12-28T21:00:00Z", {"start": "failure", "job": "skipped"}
+        for why, runs, options, made in (
+                ("no build in two days", [], {}, [71]), ("next to another", [run(70, hours=0.5, **busy)], {}, [71]),
+                ("refused on Linux hours ago", [run(71, hours=2, **refusal)], {}, [71]),
+                ("a lost build goes first", [run(70)], {}, [70]), ("halted", [], {"halted": [{"number": 9}]}, []),
+                ("edited, labeled, closed or commented on since", [], {"build": "71 2026-12-28T20:59:59Z"}, []),
+                ("blocked since: that moves no `updated_at`", [], {"blockers": 1}, []),
+                ("he started and cancelled it since", [run(71, hours=0.5, conclusion="cancelled", notes=[his])], {}, []),
+                ("he started a refused one again and cancelled it", [run(71, hours=2, run_attempt=2, conclusion="cancelled",
+                                                                         run_started_at=run()["updated_at"])], {}, []),
+                ("he starts one just now", [], {"then": [run(72, **busy)]}, []), ("nothing chosen", [], {"build": ""}, [])):
+            with self.subTest(why):
+                self.assertEqual(started(*runs, **{"build": planned} | options), made)
+        with self.assertRaises(SystemExit):
+            started(build=planned, appears=99)
+        self.assertEqual(jobs["builder-restart"]["steps"][0]["env"]["BUILD"], "${{ needs.assign.outputs.build }}")
+        self.assertIn("|| needs.assign.outputs.build != '')", jobs["builder-restart"]["if"])  # On any event that assigns.
+        self.assertEqual(jobs["assign"]["outputs"], {"build": "${{ steps.verify.outputs.build }}"})
+        self.assertEqual(jobs["assignment-plan"]["steps"][-1]["env"]["BUILDER_STARTS"], "${{ vars.MAC_BUILDER_STARTS }}")
         controller = (WORKFLOWS / "factory-controller.yml").read_text()  # The end of a build wakes it.
         self.assertRegex(controller, r"workflows: \[[^\]]*\bMac builder pilot\]")
         self.assertIn("workflow_run.path == '.github/workflows/mac-builder.yml' && github.event.workflow_run.head_branch == 'main'", controller)

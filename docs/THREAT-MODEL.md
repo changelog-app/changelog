@@ -143,6 +143,12 @@ proof of enforcement.
   starts hours later and uses one Mac for up to 5 h and 3,000 credits; cancelling the run ends it for good. When it gives up it
   comments on the idea: `issues: write` on GitHub's own token, this job only; his token still makes only the start call. Text is fixed,
   plus idea number, count, time and run ID. Worst case: a bug comments again and again or changes issues. Deleting the comment brings it back.
+  Same day, from chat: planned ideas he filed may start by themselves. `builder-restart` makes the same start call with the same token, after `assign`
+  checked the same evidence as for Copilot. No new secret or permission; off unless variable `MAC_BUILDER_STARTS` is `on`. Limits: ideas filed by his
+  account only, plan and idea unedited, one per controller pass, one build by itself per idea, none under any open `factory:halt`. No limit on
+  how many ideas a day. Worst case: someone who can file issues as him, or an idea he no longer wants, gets a build: up to 5 h of a Mac and 3,000 credits
+  each, before anyone looks. Its PR still passes the same scans, review and checks. A deleted run counts as never built: the idea could start once more.
+  To stop one: cancel its run, or close the idea before it starts. To stop all: `factory:halt`, or another value in the variable.
 - The deterministic QA tour uses DEBUG simulator hooks and a separate
   synthetic journal. It does not publish widget snapshots. The QA job checks
   that the Release executable contains no QA launch keys or probe.
@@ -429,7 +435,7 @@ Controller opens or reuses a PR restoring the pre-push tree. It applies
 `factory:halt` and `factory:privacy` to the revert PR, not the whole
 factory. Any open halt pauses fix and follow-up ideas, automatic Mac builder
 starts, conflict fixes on the builder's PRs and most Project updates; merges
-and planned ideas go on. The
+and planned ideas for Copilot go on. The
 [card helper](../scripts/factory/health_cards.py) posts one generic
 `privacy check failed` card per push on the revert PR and labels it
 `needs:decision`; unanswered for a day → one mention. Owner reviews the revert.

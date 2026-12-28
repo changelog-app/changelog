@@ -102,7 +102,7 @@ def pages(path, query=""):
 
 
 def held(idea, pull=None):
-    """Why an idea, or its open pull request, has to be left alone now. `factory:parked` on the idea only keeps Copilot away."""
+    """Why an idea, or its open pull request, has to be left alone now. `factory:parked` on the idea only stops a first start by itself."""
     for item, stops in ((idea, set()), (pull, {"factory:parked"})):
         if item and item["state"] != "open":
             return f"#{item['number']} is closed"

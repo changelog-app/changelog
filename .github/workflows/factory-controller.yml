@@ -142,6 +142,8 @@ jobs:
           FACTORY_OWNER_LOGIN: ${{ vars.FACTORY_OWNER_LOGIN || 'kivarsha' }}
           ALLOWED_AUTHORS: ${{ vars.FACTORY_ALLOWED_AUTHORS || format('[{0}]', toJSON(vars.FACTORY_OWNER_LOGIN || 'kivarsha')) }}
           ASSIGN_LIMIT: ${{ vars.FACTORY_MAX_IN_FLIGHT || '3' }}
+          # Owner 2026-12-28 (from chat): only `on` lets his planned ideas start on the Mac builder by themselves.
+          BUILDER_STARTS: ${{ vars.MAC_BUILDER_STARTS }}
         run: python3 -m scripts.factory.assignment
 
   assign:
@@ -152,6 +154,9 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     environment: factory-assign
+    outputs:
+      # His idea, checked like Copilot's: `builder-restart` starts it.
+      build: ${{ steps.verify.outputs.build }}
     permissions:
       # actions: read = re-read a QA judge idea's judge and QA runs (same reads as assignment-plan).
       actions: read
@@ -177,6 +182,7 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
           GRANT: ${{ needs.assignment-plan.outputs.grant }}
+          OWNER: ${{ vars.FACTORY_OWNER_LOGIN || 'kivarsha' }}
         run: |
           import hashlib, json, os, re, subprocess
           grant = json.loads(os.environ["GRANT"])
@@ -209,6 +215,9 @@ jobs:
           # Owner decision 2026-12-23: one idea per build. Any `batch` field, even empty, is refused.
           if "batch" in grant:
               raise ValueError("bundling ended")
+          builder = "builder" in grant
+          if builder:
+              fields.add("builder")
           # Retro 2026-12-17: advisory plan freshness for the Copilot task; paths only, never evidence.
           if "fresh" in grant:
               fields.add("fresh")
@@ -273,6 +282,9 @@ jobs:
               if path == prefix:
                   if data["number"] != n or data["state"] != "open" or ("pull_request" in data) != (role == "major"):
                       raise ValueError("misbound candidate")
+                  if builder != (data["user"]["login"].lower() == os.environ["OWNER"].lower()):
+                      raise ValueError("his ideas go to the Mac builder, all others to Copilot")
+                  updated = data["updated_at"]
               if path == f"pulls/{n}" and (data["number"] != n or data["head"]["sha"] != grant["head"]):
                   raise ValueError("misbound major head")
               if path == comments:
@@ -301,7 +313,7 @@ jobs:
               if not required <= checks.keys():
                   raise ValueError("incomplete capacity evidence")
               with open(os.environ["GITHUB_OUTPUT"], "a") as out:
-                  print("current=true", file=out)
+                  print(f"build={n} {updated}" if builder else "current=true", file=out)
       - name: Assign one issue or request one major review
         if: steps.verify.outputs.current == 'true'
         shell: python3 -I {0}
@@ -997,7 +1009,7 @@ jobs:
 
           def built(pr, repo, allowed):
               """The idea of a Mac builder pull request (ADR 0026) that nothing stops, else None. Its own labels count, not the
-              idea's: ideas for the builder carry `factory:parked` so that Copilot leaves them alone."""
+              idea's: `factory:parked` there only keeps a first build from starting by itself."""
               match = re.fullmatch(r"mac-builder/([1-9]\d*)-\d+", pr["head"].get("ref") or "")
               ours = owners(pr, allowed) and not any(a["id"] == COPILOT_ID for a in pr["assignees"])
               return int(match[1]) if (
@@ -1253,13 +1265,13 @@ jobs:
               main()
   builder-restart:
     # Owner 2026-12-28 (from chat, ADR 0026): a build he started and GitHub never gave a Mac starts again, with his token,
-    # because only his account may start one. Checkout-free, like assign. Not a fix round.
-    # After repair: one start per pass, because GitHub lists a new run a little late.
-    needs: [wake, repair]
+    # because only his account may start one. Same day: with nothing to start again, the planned idea of his that `assign` checked.
+    # Checkout-free, like assign. Not a fix round. After repair: one start per pass, because GitHub lists a new run a little late.
+    needs: [wake, repair, assign]
     if: >-
       !cancelled() && needs.wake.result == 'success' && needs.wake.outputs.proceed == 'true' && github.ref == 'refs/heads/main' && github.run_attempt == 1 &&
       github.event_name != 'pull_request' && vars.FACTORY_ASSIGN_ENABLED == 'true' && needs.repair.outputs.started != 'true' &&
-      (needs.wake.outputs.sweep == 'true' || github.event_name == 'workflow_run')
+      (needs.wake.outputs.sweep == 'true' || github.event_name == 'workflow_run' || needs.assign.outputs.build != '')
     environment: factory-assign
     concurrency: {group: factory-builder-restart, cancel-in-progress: false}
     runs-on: ubuntu-24.04
@@ -1271,6 +1283,7 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
           START_TOKEN: ${{ secrets.GH_AW_AGENT_TOKEN }}
+          BUILD: ${{ needs.assign.outputs.build }}
         run: |
           from datetime import datetime, timedelta, timezone
           from itertools import takewhile
@@ -1335,6 +1348,26 @@ jobs:
               return [(run["id"], run["run_attempt"], run["status"]) for run in runs]
 
 
+          def start(idea, runs, note):
+              if seen(listed()) != seen(runs):
+                  return  # He started or stopped one just now.
+              api(f"{BUILDS}/dispatches", body={"ref": "main", "inputs": {"issue": str(idea)}}, token="START_TOKEN")
+              print(note)
+              for _ in range(24):  # The next wake has to see this start.
+                  time.sleep(5)
+                  if {run["id"] for run in listed()} - {run["id"] for run in runs}:
+                      return
+              raise SystemExit("::error::GitHub doesn't list the new start yet.")
+
+
+          def unchanged(idea, updated, runs):
+              """Nobody edited, labeled, closed or commented on it since `assign` checked it. A new blocker moves no `updated_at`. Nor
+              started it: `assignment.had_build` chooses no idea whose last start is less than an hour old."""
+              issue, since = api(f"issues/{idea}"), f"{datetime.now(timezone.utc) - timedelta(hours=1):%Y-%m-%dT%H:%M:%SZ}"
+              return (issue["updated_at"] == updated and not (issue.get("issue_dependencies_summary") or {}).get("blocked_by")
+                      and not any(run["run_started_at"] > since and (one := TITLE.fullmatch(run["display_title"])) and one[1] == idea for run in runs))
+
+
           def main():
               runs, ideas = listed(), {}
               if api("issues?labels=factory%3Ahalt&state=open&per_page=1"):
@@ -1359,16 +1392,12 @@ jobs:
                   if len(streak) > AGAIN or datetime.now(timezone.utc) - first > SPAN:
                       give_up(idea, streak, first)
                       continue
-                  if seen(listed()) != seen(runs):
-                      return  # He started or stopped one just now.
                   # A new start, not a re-run: that would keep the old commit, and another idea may have merged since.
-                  api(f"{BUILDS}/dispatches", body={"ref": "main", "inputs": {"issue": str(idea)}}, token="START_TOKEN")
-                  print(f"No Mac for #{idea}: started again, {len(streak)} of {AGAIN}.")
-                  for _ in range(24):  # The next wake has to see this start.
-                      time.sleep(5)
-                      if listed()[0]["id"] != runs[0]["id"]:
-                          return
-                  raise SystemExit("::error::GitHub doesn't list the new start yet.")
+                  return start(idea, runs, f"No Mac for #{idea}: started again, {len(streak)} of {AGAIN}.")
+              if build := os.environ["BUILD"].split():
+                  if not unchanged(*build, runs):
+                      return print(f"#{build[0]} changed or was started since it was checked. Waiting for next wake.")
+                  start(build[0], runs, f"Planned idea #{build[0]}: started.")
 
 
           if __name__ == "__main__":
