@@ -9,7 +9,7 @@ import json
 import math
 import statistics
 
-from . import flow, flow_credits, flow_front
+from . import flow, flow_credits, flow_front, flow_idea
 
 # Pebble/Bands tokens (docs/design/pebble-tokens.json `color`): page, band, raised, text, separator, accent.
 THEME = {
@@ -22,7 +22,7 @@ THEME = {
 }
 # Warm mid-tones that read on both backgrounds.
 SEGMENT_COLORS = {"Merge queue": "#6E5A8A", "Owner wait": "#A0526D", "Design": "#E0A04A", "Fix rounds": "#9A4C1C",
-                  "Copilot coding": "#5B7C8D", "CI running": "#3F6E5A", "Mac wait": "#7A4A1E", "Gate wait": "#9DB4A0",
+                  "Copilot coding": "#5B7C8D", "CI running": "#3F6E5A", "Review": "#87A1AE", "Mac wait": "#7A4A1E", "Gate wait": "#9DB4A0",
                   "Seat wait": "#D9B26A", "Blocked": "#8F8574", "On hold": "#A08FA8", "Planning": "#B8A58A", "TestFlight": "#7A8B5A",
                   "Other": "#D8CBB6"}
 CLASS_COLORS = {"recovery": "#9A4C1C", "unknown": "#B8A58A", "owner": "#5B7C8D", "relay": "#6E5A8A",
@@ -36,7 +36,8 @@ MARK = "rgba(136,115,88,0.6)"
 MARK_LINE = "rgba(136,115,88,0.28)"
 # Fixed per name so a category keeps its color across days and charts.
 MAC_COLORS = {"PR shards": "#9A4C1C", "Merge queue": "#5B7C8D", "Full suite": "#E0A04A", "TestFlight": "#7A8B5A",
-              "QA tour": "#A0526D", "CodeQL build": "#6E5A8A", "Agent QA": "#3F6E5A", "Other": "#887358"}
+              "QA tour": "#A0526D", "CodeQL build": "#6E5A8A", "Agent QA": "#3F6E5A", "Mac builder": "#C98A3D",
+              "Other": "#887358"}
 CAUSE_COLORS = {"Test failed": "#A0526D", "Build or test failed": "#9A4C1C", "ci-core": "#887358",
                 "No runner or shard cancelled": "#5B7C8D", "Other shard failed": "#E0A04A",
                 "Shard failed, no detail": "#B8A58A", "Timed out": "#6E5A8A", "Other": "#D8CBB6",
@@ -421,7 +422,7 @@ def owner_load(p):
 
 CSS = """
 @font-face{font-family:PebbleRounded;src:local('SF Pro Rounded'),local('.SF NS Rounded'),
-url('file:///System/Library/Fonts/SFNSRounded.ttf')}
+url('file:///System/Library/Fonts/SFNSRounded.ttf'),url('/rounded.ttf')}
 :root{--bg:%(bg)s;--band:%(band)s;--raised:%(raised)s;--text:%(text)s;--muted:%(muted)s;--line:%(line)s;
 --accent:%(accent)s;--good:%(good)s;--bad:%(bad)s;color-scheme:light dark}
 @media (prefers-color-scheme:dark){:root{--bg:%(dbg)s;--band:%(dband)s;--raised:%(draised)s;--text:%(dtext)s;
@@ -539,20 +540,24 @@ background:var(--accent);color:var(--bg);cursor:pointer}
 })();
 </script>
 """
+IDEA = "<!-- one idea -->"
 EMPTY = (f"<!doctype html><html><head><meta charset='utf-8'><title>Factory health</title><style>"
          f"{CSS % ({**THEME['light'], 'font': FONT} | {'d' + k: v for k, v in THEME['dark'].items()})}</style></head><body>"
          "<header><h1>Factory health</h1><p class='updated'>No data read yet.</p></header></body></html>")
 
 
-def with_refresh(page, token, version):
+def with_refresh(page, token, version, ideas=False):
     """The page as the local server shows it; `version` tells the script when a newer page is ready."""
+    if ideas:
+        section = f"<style>{flow_idea.CSS}</style>" + flow_idea.SECTION.replace("%s", json.dumps(token), 1)
+        page = page.replace(IDEA, section, 1)
     return page.replace("<header>", "<header>" + REFRESH % (json.dumps(token), json.dumps(version)), 1)
 
 
 def render(m, markers):
     p = Page(m, markers)
     # First on the page, so it carries the Plotly script.
-    front = flow_front.html(p) + flow_credits.html(p)
+    front = flow_front.html(p) + IDEA + flow_credits.html(p)
     sections = [interventions(p), throughput(p), lead_time(p), time_goes(p), sankey(p), ci_health(p), owner_load(p)]
     light, dark = THEME["light"], THEME["dark"]
     css = CSS % ({**light, "font": FONT} | {"d" + k: v for k, v in dark.items()})

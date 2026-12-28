@@ -34,12 +34,24 @@ comment or annotation text. Two consumers:
   Opening it with data older than an hour refreshes too (no daily job).
   One refresh at a time: second click joins, file lock across processes.
   Failure keeps last page, shows one reason. Logs no token.
+  One idea (owner 2026-12-27, `flow_idea.py`): picked on the served page, its time from filing to merge in five
+  chapters next to a typical idea from before #792 (middle half of that week's merges, builder ideas out) or another
+  idea. `GET /idea` answers only with the page's token, same Host rule. Nothing preloaded; file on disk has none of it.
+  Reads artifact `mac-builder*` of that idea's and the older Mac builds once, keeps command names and times only.
   Credits section (owner 2026-12-26) also reads usage records of the app's local
   logs. Session names and amounts never leave that machine.
   Accepted: other accounts on the same Mac can open the address.
 
-Shipped = idea closed completed + merged PR that closes it or says `Part of`
-it (owner 2026-12-25: demoted closing lines hid shipped ideas).
+Shipped = idea closed completed + merged PR that closes it, says `Part of`
+it (owner 2026-12-25: demoted closing lines hid shipped ideas) or comes from
+its Mac build: branch `mac-builder/<idea>-<run>` (2026-12-27: #775 read as
+"Done, no PR"). Runs and PRs after the idea closed = replays, not counted.
+
+Mac builds ([ADR 0026](0026-mac-builder-pilot.md)) count as building, their
+queue as Mac wait. Builder idea's `factory:parked` = hold only until its plan
+is there. Starting a build by hand = no rescue, unless the one before failed.
+Mac wait includes jobs no Mac ever took. Planning and review times come from
+the run each plan and review comment names.
 
 Manual recovery is counted as incidents from evidence, not raw actions under
 a shared login (`flow.Incidents`).

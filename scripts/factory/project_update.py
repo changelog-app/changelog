@@ -21,12 +21,12 @@ ROWS_QUERY = ("query($ids:[ID!]!){nodes(ids:$ids){... on Issue{number projectIte
 
 # PRs that mention an issue, newest 100; `%s` takes the cursor of the page after it.
 MENTIONS = ("timelineItems(last:100,%sitemTypes:[CROSS_REFERENCED_EVENT]){pageInfo{hasPreviousPage startCursor} "
-            "nodes{... on CrossReferencedEvent{source{... on PullRequest{number body repository{nameWithOwner}}}}}}")
+            "nodes{... on CrossReferencedEvent{source{... on PullRequest{number body headRefName repository{nameWithOwner}}}}}}")
 
 
 def closed_by(source, numbers):
-    """{issue: [PR numbers in this repository that close it or name it in a `Part of` line]}, merged and closed PRs
-    included, 40 issues a query."""
+    """{issue: [PR numbers in this repository that close it, name it in a `Part of` line or come from its Mac build]}, merged
+    and closed PRs included, 40 issues a query."""
     owner, name = source.repo.split("/")
     out, numbers = {}, sorted(numbers)
     for i in range(0, len(numbers), 40):
@@ -39,7 +39,8 @@ def closed_by(source, numbers):
             page = issue.get("timelineItems") or {}
             while True:
                 mentions = [(e or {}).get("source") or {} for e in page.get("nodes") or []]
-                nodes += [pr for pr in mentions if str(n) in flow_fetch.PART_LINE.findall(pr.get("body") or "")]
+                nodes += [pr for pr in mentions if str(n) in flow_fetch.PART_LINE.findall(pr.get("body") or "")
+                          or flow.built_idea(pr.get("headRefName")) == n]
                 info = page.get("pageInfo") or {}
                 if not info.get("hasPreviousPage"):
                     break
@@ -91,7 +92,8 @@ def linked(source, seeds):
             known[p].update(flow_fetch.pull_facts(source.get(f"repos/{source.repo}/pulls/{p}")), fixes=links[p],
                             links=True)
         done_prs |= new
-        issues = {t for p in new for t in links[p]} | named({t for p in new for t in known[p]["part"]})
+        parts = {t for p in new for t in [*known[p]["part"], flow.built_idea(known[p]["head"])]} - {None}
+        issues = {t for p in new for t in links[p]} | named(parts)
         issues -= done_issues
         facts(issues)
         prs = set()
@@ -151,8 +153,8 @@ def update(repo, now, budget):
     base = flow.Flow({"items": known, "events": {}, "runs": {}, "jobs": {}}, now)
     # An idea's stage reads its open PRs' timelines and runs, even when the PR row itself waits.
     need = set(rows) | {p for n in rows for p in base.prs_of[n]}
-    snap = {"items": known, "events": flow_fetch.timelines(source, [known[n] for n in sorted(need)]), "runs": {},
-            "jobs": {}, "attempts": {}}
+    snap = {"items": known, "events": flow_fetch.timelines(source, [known[n] for n in sorted(need)]),
+            "runs": flow_fetch.builds(source), "jobs": {}, "attempts": {}}
     for n in sorted(need):
         if known[n]["pr"] and known[n]["state"] == "open" and known[n].get("head"):
             snap["runs"].update(ci_runs(source, known[n]))

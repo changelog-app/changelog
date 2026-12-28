@@ -833,7 +833,10 @@ annotation text), `flow.py` derives; both consumers share them.
   run number. Canaries (`flow.CANARY`) out everywhere. Where time goes (filing → merge): first active of
   `flow.SEGMENTS`; upload to TestFlight reported apart. Before the build starts, Blocked (`blocked by` link to an issue
   open at that moment, same repo) and On hold (`flow.IDEA_HOLDS`) rank above Seat wait and Planning: no free seat would
-  start the idea.
+  start the idea. Planner and review time = run named in their comment (`flow_fetch.AGENT`) to that comment. Design = a
+  design label on, idea not held. Mac wait counts jobs no Mac took.
+- Mac builds (`flow.builds`, runs of `mac-builder.yml` by title): building; idea's `factory:parked` holds only until the
+  plan. Branch `mac-builder/<idea>-<run>` links its PR. After the idea closed = replay, left out.
 - Private org Project, pinned (`project_sync.NUMBER`; title or visibility wrong → stop): `factory-project.yml`, one
   concurrency group, never on push. Every run reads changes since the last successful run started, never its trigger:
   a replaced pending run loses nothing.
@@ -852,7 +855,7 @@ annotation text), `flow.py` derives; both consumers share them.
   (`updateProjectV2View`); roadmap dates + charts have no API.
 - Recovery incidents. Each human-identity action (`flow.interventions`) gets a class (`flow.CLASSES`) from evidence:
   recovery (steering or commits on a held/red PR, unlabel of a bot hold, re-run of a failed attempt, manual dispatch
-  (a server deploy only when the deploy attempt before it had failed, else delivery),
+  (a server deploy or Mac build only when the attempt before it had failed, else delivery),
   off-factory PR fixing a held item), owner input (decision answers incl. emoji receipts, owner holds), relay
   (flagged agent post), off-factory delivery, automation side effects (merge closures, PR-creation and controller assignments), unknown. `flow.Incidents` groups recovery by item lineage (off-factory fix joins the held
   item; re-run joins its PR) and closes on a green round, merge or close; a later failure opens a new one. Owner-token
@@ -866,6 +869,12 @@ annotation text), `flow.py` derives; both consumers share them.
   aging stalls or no shipments. Cache private (0700); `flow-local.sh` refreshes with installed code, moves code only on
   `update`; `install` keeps `serve` running: same page on 127.0.0.1 with Refresh button, refreshes on opening when data
   is over an hour old.
+- One idea on the served page (`flow_idea.py`), owner 2026-12-27. `GET /ideas` = numbers and titles, `GET /idea?n=&with=`
+  = one fragment; both need the page's token. Spans = `Flow.segments(parts=True)`, chapters sum to filing → merge. Mac
+  build split by job steps (`jobs/` cache) and `flow_fetch.build_steps`: zip file times = ends; starts = log name, before
+  #792 the agent's command list. Cached in `builds/`; files gone after 14 days → tests count as writing, page says so.
+  "Before" = middle half by lead time of ideas merged in the 7 days before `flow_idea.CHANGE` merged, builder ideas out;
+  Mac builds before = own average.
 - Credits section (`flow_credits.py`), owner 2026-12-26. Local logs `~/.copilot/session-state/*/events.jsonl`: only
   `session.usage_record` lines, never prompts or answers → exact credits per request, shares, days, trend. Account
   (`copilot_internal/user`) → used, left, reset; counts lower than logs (reason unknown), never added to them. Its share of

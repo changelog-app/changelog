@@ -36,7 +36,8 @@ def ci_run(rid, branch, conclusion="failure", status="completed"):
 
 
 class Source:
-    """Fake reads: issues, pulls, CI runs by branch, the last successful sync run; counts calls."""
+    """Fake reads: issues, pulls, CI runs by branch, Mac builds, the last successful sync run; counts calls."""
+    builds = ()
 
     def __init__(self, issues, pulls, runs, widen=()):
         self.repo, self.issues, self.pulls, self.runs, self.widen, self.calls, self.paths = REPO, issues, pulls, runs, \
@@ -48,6 +49,8 @@ class Source:
         if "factory-project.yml/runs" in path:
             return {"workflow_runs": [{"created_at": "2026-12-23T14:00:00Z", "run_started_at": "2026-12-23T14:00:00Z",
                                        "status": "completed", "conclusion": "success"}]}
+        if "mac-builder.yml/runs" in path:
+            return {"workflow_runs": self.builds}
         if "workflows/ci.yml/runs?branch=" in path:
             branch = re.search(r"branch=([^&]+)", path)[1].replace("%2F", "/")
             return {"workflow_runs": [r for r in self.runs if r["head_branch"] == branch]}
@@ -99,10 +102,12 @@ class PartOfTests(unittest.TestCase):
                 "timelineItems": {"nodes": [{"source": {"number": 21, "body": "Done.\n\n- Part of #10"} | here},
                                             {"source": {"number": 22, "body": "See #10, part of #10 maybe"} | here},
                                             {"source": {"number": 23, "body": "- Part of #100"} | here},
+                                            {"source": {"number": 24, "body": "Refs #10",
+                                                        "headRefName": "mac-builder/10-900"} | here},
                                             {"source": {}}, {}]}}}}
         source = flow_fetch.Source(REPO)
         with patch.object(source, "graphql", side_effect=answer):
-            self.assertEqual(pu.closed_by(source, [10]), {10: [20, 21]})
+            self.assertEqual(pu.closed_by(source, [10]), {10: [20, 21, 24]})
         self.assertEqual(seen[0].count("{"), seen[0].count("}"))
 
 
@@ -152,6 +157,17 @@ class UpdateTests(unittest.TestCase):
                 patch.object(ps, "report", side_effect=lines.extend):
             pu.update(REPO, NOW, 800)
         return written(writes), added, dict(lines)
+
+    def test_a_mac_builder_pr_ships_its_idea_without_a_link(self):
+        source = Source({10: issue(10, state="closed", reason="completed", closed="2026-12-23T14:20:00Z"),
+                         20: issue(20, pr=True, state="closed", closed="2026-12-23T14:10:00Z")},
+                        {20: pull(20, merged="2026-12-23T14:10:00Z") | {"head": {"ref": "mac-builder/10-900"}}}, [])
+        source.builds = [ci_run(900, "main") | {"path": flow.BUILDER, "event": "workflow_dispatch",
+                                                "display_title": "Mac builder pilot, idea 10",
+                                                "created_at": "2026-12-22T13:00:00Z"}]
+        out, _, _ = self.run_update(source, {20: "2026-12-23T14:10:00Z"}, {}, {10: [20]})
+        self.assertIn(("Stage", "O_Shipped"), out["NEW10"])
+        self.assertIn(("Build started", "2026-12-22"), out["NEW10"])
 
     def test_ci_change_updates_the_pr_its_batch_ideas_and_their_other_prs(self):
         # Batch PR 20 (open, red) closes ideas 10 and 11; idea 11 also has merged PR 21 (partial delivery).

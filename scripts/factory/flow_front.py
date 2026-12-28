@@ -10,7 +10,7 @@ import html as text
 # Plain groups over `flow.SEGMENTS`, in stacking order.
 GROUPS = {"Planning and design": ("Planning", "Design"),
           "Waiting in line": ("Blocked", "On hold", "Seat wait", "Gate wait", "Merge queue"),
-          "Building and fixing": ("Copilot coding", "Fix rounds", "Other"),
+          "Building and fixing": ("Copilot coding", "Review", "Fix rounds", "Other"),
           "Waiting for a Mac": ("Mac wait",),
           "Tests running": ("CI running",),
           "Waiting for you": ("Owner wait",)}
@@ -204,7 +204,7 @@ def right_now(a, now):
     more = [f"{len(a['steps']) - LIMIT} more being worked on"] if len(a["steps"]) > LIMIT else []
     more += [f"{a[k]} {words}" for k, words in (("line", "waiting in line"), ("hold", "on hold")) if a[k]]
     return (f'<h2>Right now <span>{esc(", ".join(more))}</span></h2>'
-            f'<ul class="now">{rows or "<li>Nothing is being worked on.</li>"}</ul>')
+            f'<ul class="now">{rows or '<li class="none">Nothing is being worked on.</li>'}</ul>')
 
 
 def html(p):
@@ -236,6 +236,7 @@ padding:5px 0}.key ul li:not(:has(details)){padding:1px 0}
 main h2{font-size:15px;margin:12px 0 2px}main h2 span{color:var(--muted);font-weight:400;font-size:13px;margin-left:8px}
 .now{list-style:none;margin:0;padding:0;font-size:14px}
 .now li{display:grid;grid-template-columns:48px minmax(0,1fr) 260px 64px;gap:12px;padding:3px 0;border-top:1px solid var(--line)}
+.now li.none{display:block}
 .now a{color:var(--accent);font-weight:600;text-decoration:none}.now b{text-align:right}
 .now .title{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .all{margin-top:12px}.all>summary{font-size:15px;margin:0}

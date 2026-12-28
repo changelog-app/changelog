@@ -5,6 +5,7 @@ and refreshed incrementally; without one (the Action) reads stay in memory under
 
 from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime, timedelta, timezone
+import io
 import json
 import os
 from pathlib import Path
@@ -13,10 +14,11 @@ import subprocess
 import threading
 import time
 from urllib.parse import urlencode
+import zipfile
 
 from .canary import PART_LINE
 from .decisions import CUSTOM, RECEIPT
-from .flow import cause
+from .flow import BUILDER, cause
 from .retro import CLOSES
 from .watchdog import GitHubOperationError
 
@@ -36,8 +38,10 @@ ASK = re.compile(r"<!-- factory-(?:decision:v3|design-round:v1|design-ask:v1|dep
 RELAY = re.compile(r"(?i)\b(?:relay(?:ed|ing)?|on the owner's behalf|on behalf of the owner|owner (?:says|asked|decided))\b")
 ANSWER_KIND = re.compile(r"<!-- factory-answer:v1:[^>]*:(reaction|source|inbox):[1-9]\d*:")
 # Cache layout versions: older timeline, attempt and annotation files are read again.
-VERSION, TIMELINE = 2, 3
+VERSION, TIMELINE = 2, 4
 MENTION = re.compile(r"@copilot\b", re.I)
+# The factory's agents name their workflow and run in the comment they leave.
+AGENT = re.compile(r'<!-- gh-aw-execution: \{[^>]*"aw_workflow_id":"([a-z-]+)","run_id":"([1-9]\d*)"')
 WEB_FLOW = "noreply@github.com"
 FMT = "%Y-%m-%dT%H:%M:%SZ"
 # Runs list answers at most 1000 rows per filtered query.
@@ -66,14 +70,14 @@ class Source:
         if self.cache:
             # Titles, logins and times stay readable by this user only.
             os.umask(0o077)
-            for sub in ("", "timeline", "jobs", "annotations", "attempts"):
+            for sub in ("", "timeline", "jobs", "annotations", "attempts", "builds"):
                 (self.cache / sub).mkdir(parents=True, exist_ok=True)
                 os.chmod(self.cache / sub, 0o700)
 
     def run(self, argv, what):
         """One gh call; every attempt counts toward the budget. Errors carry the HTTP status only (logs are public)."""
         env = {k: v for k, v in os.environ.items() if k != "GH_DEBUG"}
-        why = "no response"
+        why, raw = "no response", argv[-1].endswith("/zip")
         for delay in (0,) + RETRY:
             with self._lock:
                 if self.budget is not None and self.calls >= self.budget:
@@ -81,12 +85,14 @@ class Source:
                 self.calls += 1
             time.sleep(delay)
             try:
-                result = subprocess.run(argv, env=env, capture_output=True, text=True, timeout=90)
+                result = subprocess.run(argv, env=env, capture_output=True, text=not raw, timeout=90)
             except subprocess.TimeoutExpired:
                 why = "timed out"
                 continue
             if result.returncode == 0:
-                return json.loads(result.stdout)
+                return result.stdout if raw else json.loads(result.stdout)
+            if raw:
+                result.stdout, result.stderr = "", result.stderr.decode(errors="replace")
             try:
                 partial = json.loads(result.stdout) if result.stdout.strip().startswith("{") else None
             except ValueError:
@@ -228,6 +234,9 @@ def event_facts(row):
         if answer and not out["human"]:
             kind = ANSWER_KIND.search(body)
             out.update(answer=kind[1] if kind else "custom", answered=answer[2] if answer.re is RECEIPT else answer[1])
+        agent = None if out["human"] else AGENT.search(body)
+        if agent:
+            out["agent"] = [agent[1], int(agent[2])]
     elif event == "reviewed":
         out.update(url=row.get("html_url"), state=row.get("state"))
     elif event == "committed":
@@ -309,12 +318,26 @@ def runs(source, start, end, workflow=None):
     return known
 
 
-def job_facts(row):
+def builds(source):
+    """The Mac builder's newest hundred runs, without reading every workflow. None once that pilot is gone."""
+    try:
+        rows = source.get(f"repos/{source.repo}/actions/workflows/{Path(BUILDER).name}/runs?per_page=100")["workflow_runs"]
+    except GitHubOperationError as error:
+        if not str(error).endswith("HTTP 404"):
+            raise
+        rows = []
+    return {row["id"]: run_facts(row) for row in rows}
+
+
+def job_facts(row, timed=False):
     out = {"id": row["id"], "name": row["name"], "attempt": row.get("run_attempt", 1), "labels": row["labels"],
            "created": row.get("created_at"), "started": row.get("started_at"), "completed": row.get("completed_at"),
            "conclusion": row.get("conclusion"), "runner": bool(row.get("runner_name"))}
     if row["name"] == "testflight":
         out["steps"] = [[s["name"], s.get("conclusion")] for s in row.get("steps") or []]
+    elif timed:
+        out["steps"] = [[s["name"], s.get("started_at"), s.get("completed_at")] for s in row.get("steps") or []
+                        if s.get("conclusion") != "skipped"]
     return out
 
 
@@ -326,7 +349,7 @@ def jobs(source, selected):
         if cached and cached["attempt"] == run["attempt"]:
             return run["id"], cached["jobs"]
         try:
-            rows = [job_facts(j) for j in source.pages(
+            rows = [job_facts(j, run["path"] == BUILDER) for j in source.pages(
                 f"repos/{source.repo}/actions/runs/{run['id']}/jobs?filter=all", "jobs")]
         except GitHubOperationError as error:
             # One unreadable run costs its Mac minutes and per-attempt rounds (run conclusion stands in), not the sync.
@@ -336,6 +359,53 @@ def jobs(source, selected):
             source.save(name, {"attempt": run["attempt"], "jobs": rows})
         return run["id"], rows
     return {rid: rows for rid, rows in source.each(one, selected) if rows is not None}
+
+
+COMMAND = re.compile(r"(?:^|[;&({]|\b(?:do|time)\b)\s*(?:\w+=\S+ +)*(?:/[\w./-]*/)?builder (build|look|unit|ui|round|lint)\b")
+SAID = re.compile(r"(\d{4}-\d\d-\d\dT[\d:]{8})\.\d+Z \w+: ")
+
+
+def build_steps(data):
+    """[[command, start, end]] of the agent's builds and tests, oldest first, from the files a Mac build saved. File times
+    are the ends. Starts: the log's name (`20261228T101500.123456-look.log`); before #792 logs were only numbered, so the
+    agent's own command list has them, and a command starts at the end of the one before at the earliest."""
+    with zipfile.ZipFile(io.BytesIO(data)) as files:
+        ends = {i.filename: datetime(*i.date_time, tzinfo=timezone.utc) for i in files.infolist()}
+        asked, when = [], None
+        for line in files.read("commands.txt").decode(errors="replace").splitlines() if "commands.txt" in ends else []:
+            said = SAID.match(line)
+            when = datetime.fromisoformat(said[1] + "+00:00") if said else when
+            # A search for "builder build" in quotes runs nothing.
+            for name in COMMAND.findall(re.sub(r"'[^']*'|\"[^\"]*\"", "", line[said.end():] if said else line)):
+                asked.append((name, when))
+    out, free = [], None
+    for log in sorted(name for name in ends if re.fullmatch(r"logs/[\dT.]+-\w+\.log", name)):
+        stem, name = Path(log).stem.split("-")
+        end = ends.get(log[:-3] + "exit", ends[log])
+        if "T" in stem:
+            start = datetime.strptime(stem[:15], "%Y%m%dT%H%M%S").replace(tzinfo=timezone.utc)
+        else:
+            i = next((i for i, (known, _) in enumerate(asked) if known == name), None)
+            start = asked[i][1] if i is not None else end
+            asked = asked[i + 1:] if i is not None else asked
+        start = min(max(start, free or start), end)
+        out.append([name, stamp(start), stamp(end)])
+        free = end
+    return out
+
+
+def build_log(source, run):
+    """`build_steps` of one finished Mac build, read once. Empty when it saved no files or they are gone (kept 14 days)."""
+    name = f"builds/{run['id']}-{run['attempt']}.json"
+    cached = source.load(name, None)
+    if cached is not None:
+        return cached
+    saved = [a for a in source.pages(f"repos/{source.repo}/actions/runs/{run['id']}/artifacts", "artifacts")
+             if a["name"].startswith("mac-builder") and not a["expired"]]
+    newest = max(saved, key=lambda a: a["created_at"], default=None)
+    steps = build_steps(source.get(f"repos/{source.repo}/actions/artifacts/{newest['id']}/zip")) if newest else []
+    source.save(name, steps)
+    return steps
 
 
 def annotations(source, job_ids):
@@ -383,6 +453,7 @@ def snapshot(source, start, now, deep=True):
     qa = runs(source, start, now, "agent-qa.yml")
     every = runs(source, start, now) if deep else {}
     selected = [r for r in list(ci.values()) + list(qa.values()) if r["status"] == "completed"]
+    selected += [r for r in every.values() if r["path"] == BUILDER]
     job_rows = jobs(source, selected)
     failed = [j["id"] for rid, rows in job_rows.items() for j in rows
               if j["conclusion"] == "failure" and ci.get(rid, {}).get("event") == "pull_request"] if deep else []

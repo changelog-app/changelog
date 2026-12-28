@@ -11,6 +11,7 @@ import tempfile
 import threading
 import time
 import unittest
+import zipfile
 from collections import Counter
 from datetime import datetime, timedelta, timezone
 from unittest.mock import patch
@@ -21,6 +22,7 @@ from scripts.factory import flow
 from scripts.factory import flow_dashboard
 from scripts.factory import flow_fetch
 from scripts.factory import flow_front
+from scripts.factory import flow_idea
 from scripts.factory.flow_fetch import event_facts
 
 NOW = datetime(2026, 12, 20, 12, tzinfo=timezone.utc)
@@ -287,6 +289,126 @@ class StepTests(unittest.TestCase):
             self.assertEqual(self.step(1, idea, first, events={1: [ev("assigned", assigned, to="Copilot")]}), want)
 
 
+def built_on_a_mac(**idea):
+    """Idea 1, planned at 2:30 and parked all along, built from 5:00 on (no Mac at first), tested, merged at 9:00 through a
+    PR that names no idea. A replay of the finished idea runs at 11:00."""
+    mac, steps = ("xcode-27",), [["Set up job", t(5, 25), t(5, 30)],
+                                 ["Unit tests and one short UI test before the agent starts", t(5, 30), t(5, 40)],
+                                 ["Agent, slice 1", t(5, 40), t(6, 25)], ["Report", t(6, 25), t(6, 30)]]
+    build = run(900, "main", "workflow_dispatch", flow.BUILDER, t(5), title="Mac builder pilot, idea 1", human=True,
+                attempt=2, started=t(5, 15), updated=t(6, 32))
+    pr = item(2, pr=True, head="mac-builder/1-900", created=t(6, 40), merged=t(9), state="closed", closed=t(9), human=True)
+    test = run(10, pr["head"], created=t(6, 40), updated=t(8, 30))
+    jobs = {900: [job(1, "build", "cancelled", 1, t(5), t(5), t(5, 15), mac, runner=False),
+                  job(2, "build", "success", 2, t(5, 15), t(5, 25), t(6, 30), mac) | {"steps": steps},
+                  job(3, "push", "success", 2, t(6, 30), t(6, 30), t(6, 32))],
+            901: [job(4, "build", "success", 1, t(11), t(11), t(11, 50), mac) | {"steps": steps}],
+            10: [job(5, "ci-core", created=t(6, 40), started=t(6, 40), completed=t(7)),
+                 job(6, "ci-ios-test", created=t(7), started=t(7, 30), completed=t(8, 30), labels=mac)]}
+    events = {1: [ev("labeled", t(1), label="factory:parked"),
+                  ev("commented", t(2, 30), human=False, agent=["factory-planner", 800]),
+                  ev("labeled", t(2, 30), human=False, label="plan:posted")],
+              2: [ev("commented", t(8, 50), human=False, agent=["factory-review", 801])]}
+    runs = [build, build | {"id": 901, "attempt": 1, "created": t(11), "started": t(11)}, test,
+            run(800, "main", "issues", ".github/workflows/factory-planner.lock.yml", t(2)),
+            run(801, "main", "workflow_dispatch", ".github/workflows/factory-review.lock.yml", t(8, 40))]
+    idea = item(1, title="Show <b>sides</b>", labels=["factory:parked", "plan:posted"]) | (
+        idea or dict(state="closed", reason="completed", closed=t(9, 5)))
+    return snap([idea, pr], events, runs, jobs)
+
+
+LOG = [["ui", t(5, 50), t(6)], ["round", t(6), t(6, 20)]]
+
+
+class BuilderTests(unittest.TestCase):
+    def test_an_idea_built_on_a_mac_ships_and_was_not_on_hold(self):
+        f = flow.Flow(built_on_a_mac(), NOW)
+        rec = f.record(1)
+        self.assertEqual((rec["stage"], rec["prs"], rec["lead_h"], f.kind(2)), ("Shipped", [2], 8.0, "App PR"))
+        self.assertEqual(rec["mac"], 65 + 60)  # Its build and its test round, not the replay.
+        spent = Counter()
+        for a, b, seg in f.segments(1):
+            spent[seg] += (b - a).total_seconds() / 60
+        self.assertEqual(spent, {"On hold": 60, "Planning": 30, "Seat wait": 150, "Mac wait": 55, "Copilot coding": 67,
+                                 "CI running": 80, "Review": 10, "Other": 28})
+
+    def test_a_running_build_and_its_open_pr_are_work_although_parked(self):
+        s = built_on_a_mac(state="open")
+        del s["runs"][901], s["items"][2]
+        f = flow.Flow(s, NOW)
+        self.assertEqual((f.stage(1), f.step(1)), ("Planned", "hold"))
+        for status, says in (("queued", "Waiting for a Mac"), ("in_progress", "Being built on a Mac")):
+            s["runs"][900] |= {"status": status, "conclusion": None}
+            self.assertEqual((f.stage(1), f.step(1)), ("Building", (says, flow.ts(t(5, 15)))))
+        s = built_on_a_mac(state="open")
+        s["items"][2] |= {"state": "open", "merged": None, "closed": None}
+        self.assertEqual(flow.Flow(s, NOW).step(1), ("Tests passed, waiting to merge", flow.ts(t(8, 30))))
+
+    def test_starting_a_build_by_hand_is_no_rescue(self):
+        s = built_on_a_mac()
+        s["runs"][900]["attempt"] = 1
+        self.assertEqual(flow.Incidents(s, flow.Flow(s, NOW), flow.interventions(s), NOW).list, [])
+
+    def test_nobody_draws_while_an_idea_is_parked(self):
+        events = [ev("labeled", t(2), human=False, label="design:needed"), ev("labeled", t(2), label="factory:parked"),
+                  ev("unlabeled", t(5), label="factory:parked"), ev("labeled", t(6), human=False, label="design:approved")]
+        f = flow.Flow(snap([item(1)], {1: events}), flow.ts(t(6)))
+        self.assertEqual([(a.hour, seg) for a, _, seg in f.segments(1)], [(1, "Planning"), (2, "On hold"), (5, "Design")])
+
+
+class IdeaTests(unittest.TestCase):
+    def test_a_build_is_split_by_its_steps_and_saved_files(self):
+        f = flow.Flow(built_on_a_mac(), NOW)
+        mine = flow_idea.story(f, 1, {900: LOG})
+        minutes = {step: round(sum(h for (_, s), h in mine["sums"].items() if s == step) * 60) for _, step in mine["sums"]}
+        self.assertEqual(sum(minutes.values()), 8 * 60)
+        self.assertEqual({k: minutes[k] for k in ("Setup", "Trial", "Copilot coding", "Try", "Round", "Handover")},
+                         {"Setup": 5, "Trial": 10, "Copilot coding": 15, "Try": 10, "Round": 20, "Handover": 7})
+        self.assertEqual((round(mine["sums"][2, "Mac wait"] * 60), round(mine["sums"][3, "Mac wait"] * 60)), (25, 30))
+        self.assertFalse(mine["unread"])
+        lost = flow_idea.story(f, 1, {})
+        self.assertTrue(lost["unread"])
+        self.assertEqual(round(lost["sums"][2, "Copilot coding"] * 60), 45)
+
+    def test_rounds_say_how_they_ended(self):
+        s = built_on_a_mac()
+        s["runs"][10] |= {"attempt": 2, "started": t(7, 20)}
+        s["attempts"] = {10: [[1, "bot", False, t(6, 40), "failure"]]}
+        s["jobs"][10] = [job(7, "ci-ios-test", "cancelled", 1, t(7), t(7), t(7, 15), ("xcode-27",), runner=False),
+                         s["jobs"][10][1] | {"attempt": 2}]
+        self.assertEqual([end for _, end in flow_idea.rounds(flow.Flow(s, NOW), [2])], ["no Mac", "passed"])
+
+    def test_typical_is_the_middle_half_of_the_week_before(self):
+        items = []
+        for n, (day, lead) in enumerate(((10, 1), (18, 1), (18, 4), (19, 6), (19, 20)), start=1):  # The first is too old.
+            merged = datetime(2026, 12, day, 22, tzinfo=timezone.utc)
+            filed = (merged - timedelta(hours=lead)).strftime(flow_fetch.FMT)
+            items += [item(n, created=filed, state="closed", reason="completed", closed=t(22, day=day)),
+                      item(100 + n, pr=True, fixes=[n], created=filed, merged=t(22, day=day), state="closed",
+                           closed=t(22, day=day))]
+        base = flow_idea.typical(flow.Flow(snap(items), NOW), {})
+        self.assertEqual((base["count"], round(sum(base["sums"].values()), 3)), (4, 5))
+        # Once the change is merged, "before" ends there.
+        items.append(item(flow_idea.CHANGE, pr=True, merged=t(0, day=19), state="closed", closed=t(0, day=19)))
+        self.assertEqual(flow_idea.typical(flow.Flow(snap(items), NOW), {})["count"], 2)
+        self.assertIsNone(flow_idea.typical(flow.Flow(snap([]), NOW), {}))
+
+    def test_the_view_uses_plain_words_and_escapes_titles(self):
+        f = flow.Flow(built_on_a_mac(), NOW)
+        mine = flow_idea.story(f, 1, {900: LOG})
+        base = {"sums": {(3, "iPhone tests"): 4.0, (1, "Blocked"): 12.0}, "count": 4, "from": NOW, "to": NOW,
+                "rounds": (3.0, {"Mac wait": .5, "iPhone tests": 1.0}), "builds": {"Copilot coding": 1.0, "Round": 1.0},
+                "mac_count": 6}
+        page = flow_idea.html(mine, base)
+        self.assertIn("Show &lt;b&gt;sides&lt;/b&gt;", page)
+        self.assertIn("8h <span>from idea to merged</span>", page)
+        self.assertIn("1 build, 1h 7min. Before, a build took 2h on average.", page)
+        self.assertIn("1 round, 1h 30min: ✓ 1 passed. Before: about 3 rounds, 1h 30min each.", page)
+        for word in ("ci-", "factory:", "CI running", "Seat wait", "Gate wait", "slice", "None"):
+            self.assertNotIn(word, page)
+        self.assertIn("#1: 8h", flow_idea.html(mine, base, mine))
+
+
 class DeployTests(unittest.TestCase):
     def test_a_planned_deploy_is_no_rescue_but_its_rerun_is(self):
         by_hand = dict(event="workflow_dispatch", trigger="owner", human=True)
@@ -523,6 +645,10 @@ class InterventionTests(unittest.TestCase):
         facts = event_facts(row)
         self.assertEqual((facts["copilot"], facts["marker"], facts["human"]), (True, True, True))
         self.assertNotIn("try again", repr(facts))
+        plan = {"event": "commented", "created_at": t(1), "actor": {"login": "bot", "type": "Bot"}, "body": "Factory plan (v1)\n"
+                '<!-- gh-aw-execution: {"version":1,"aw_workflow_id":"factory-planner","run_id":"800","run_attempt":"1"} -->'}
+        self.assertEqual(event_facts(plan)["agent"], ["factory-planner", 800])
+        self.assertNotIn("agent", event_facts(plan | {"actor": {"login": "owner", "type": "User"}}))  # A quote is no run.
         commit = {"event": "committed", "author": {"name": "owner"},
                   "committer": {"name": "GitHub", "email": "noreply@github.com", "date": t(2)}}
         self.assertEqual((event_facts(commit)["web"], event_facts(commit)["human"]), (True, False))
@@ -687,6 +813,42 @@ class ReadTests(unittest.TestCase):
                 self.assertEqual(pages.call_count, 3)
 
 
+class BuildLogTests(unittest.TestCase):
+    def saved(self, files):
+        data = io.BytesIO()
+        with zipfile.ZipFile(data, "w") as archive:
+            for name, (minute, content) in files.items():
+                archive.writestr(zipfile.ZipInfo(name, (2026, 12, 20, 5, minute, 0)), content)
+        return data.getvalue()
+
+    def test_numbered_logs_start_with_the_agents_command(self):
+        asked = "\n".join(["2026-12-20T05:01:00.100Z bash: grep -n 'builder unit' notes.md",
+                           "2026-12-20T05:02:00.100Z bash: cat > look.py <<'E'", "print(1)",
+                           "FAST=true /opt/mac-builder/builder unit > /tmp/u.log 2>&1; builder ui Timeline | tail -3"])
+        data = self.saved({"commands.txt": (30, asked), "logs/01-unit.log": (10, ""), "logs/01-unit.exit": (10, "0"),
+                           "logs/02-ui.log": (19, ""), "logs/02-ui.exit": (20, "1"), "pictures/a.png": (30, "")})
+        self.assertEqual(flow_fetch.build_steps(data), [["unit", t(5, 2), t(5, 10)], ["ui", t(5, 10), t(5, 20)]])
+
+    def test_newer_logs_name_their_start(self):
+        data = self.saved({"logs/20261220T050300.123456-look.log": (7, ""), "logs/20261220T050300.123456-look.exit": (8, "0")})
+        self.assertEqual(flow_fetch.build_steps(data), [["look", t(5, 3), t(5, 8)]])
+
+    def test_a_build_is_read_once_also_without_files(self):
+        found = [{"id": 5, "name": "mac-builder", "expired": False, "created_at": t(6)},
+                 {"id": 4, "name": "mac-builder-1", "expired": False, "created_at": t(5)},
+                 {"id": 9, "name": "minute-001", "expired": False, "created_at": t(7)}]
+        with tempfile.TemporaryDirectory() as folder:
+            self.addCleanup(os.umask, os.umask(0o077))
+            source = flow_fetch.Source("o/r", cache=folder)
+            for rid, rows in ((1, found), (2, [found[0] | {"expired": True}])):
+                with patch.object(source, "pages", return_value=rows) as pages, \
+                        patch.object(source, "get", return_value=self.saved({})) as get:
+                    for _ in range(2):
+                        self.assertEqual(flow_fetch.build_log(source, {"id": rid, "attempt": 1}), [])
+                self.assertEqual((pages.call_count, [c.args[0] for c in get.call_args_list]),
+                                 (1, ["repos/o/r/actions/artifacts/5/zip"] if rid == 1 else []))
+
+
 class RunsTests(unittest.TestCase):
     def test_split_windows_and_pages_keep_every_run_newest_first(self):
         start = datetime(2026, 12, 20, tzinfo=timezone.utc)
@@ -719,9 +881,9 @@ class ServeTests(unittest.TestCase):
         self.addCleanup(patcher.stop)
         patcher.start()
 
-    def serve(self, work):
+    def serve(self, work, ideas=None):
         self.refresher = flow_dashboard.Refresher(work)
-        server = flow_dashboard.server(self.out, self.refresher, port=0)
+        server = flow_dashboard.server(self.out, self.refresher, port=0, ideas=ideas)
         self.addCleanup(server.server_close)
         self.addCleanup(server.shutdown)
         threading.Thread(target=server.serve_forever, daemon=True).start()
@@ -758,6 +920,33 @@ class ServeTests(unittest.TestCase):
         self.assertEqual(self.click(), 202)
         self.finished()
         self.assertEqual(calls, [1])
+
+    def test_one_idea_is_read_when_picked_by_our_own_page_only(self):
+        from scripts.factory import flow_page
+        s = built_on_a_mac()
+        self.out.write_text(f"<html><body><header></header><main>{flow_page.IDEA}</main></body></html>")
+        self.cache.mkdir()
+        (self.cache / "items.json").write_text(json.dumps(s["items"] | {3: item(3, state="closed", reason="not_planned")}))
+        read = []
+        with patch.object(flow_dashboard, "load_cache", side_effect=lambda _: read.append("cache") or s), \
+                patch.object(flow_dashboard, "through", return_value=NOW), \
+                patch.object(flow_fetch, "build_log", side_effect=lambda _, r: read.append(r["id"]) or LOG):
+            self.serve(lambda: None, flow_dashboard.Ideas(self.out, self.cache))
+            mine = {"X_Refresh_Token": self.token}
+            self.assertIn("One idea, from start to merged", self.ask("GET", "/")[1])
+            self.assertEqual(json.loads(self.ask("GET", "/ideas", **mine)[1]),
+                             {"ideas": [{"n": 1, "title": "Show <b>sides</b>", "open": False}]})
+            for headers in ({}, {"X_Refresh_Token": "guess"}, mine | {"Host": f"example.test:{self.port}"}):
+                self.assertEqual(self.ask("GET", "/idea?n=1", **headers)[0], 403)
+            self.assertEqual(read, [])
+            code, body = self.ask("GET", "/idea?n=1", **mine)
+            self.assertEqual((code, sorted(map(str, read))), (200, ["900", "901", "cache"]))
+            self.assertIn("nothing to compare with yet", json.loads(body)["html"])
+            self.assertIn("Test and fix", json.loads(self.ask("GET", "/idea?n=1&with=1", **mine)[1])["html"])
+            for wrong in ("n=2", "n=77", "n=x", "n=1&with=77", ""):
+                self.assertEqual(self.ask("GET", "/idea?" + wrong, **mine)[0], 404, wrong)
+            self.assertEqual(read.count("cache"), 1)
+        self.assertNotIn("One idea", self.out.read_text())
 
     def test_only_old_data_refreshes_on_opening(self):
         # The page starts a refresh when `stale`; fresh data must not, or every reload starts the next one.
