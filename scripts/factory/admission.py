@@ -76,10 +76,12 @@ def timer_red(head):
     return any(c["name"] == "ci-ios-timer" and c["app"]["id"] == 15368 and c["status"] == "completed"
                and c["conclusion"] in {"failure", "timed_out", "action_required"} for c in check_runs(head))
 
-def core_passed(head, checks):
-    """ci-core passed on `head` and nothing there is red: a red check brings another push, which needs its own review."""
+def core_passed(head, checks, built=False):
+    """ci-core passed on `head` and nothing there is red: a red check brings another push, which needs its own review.
+    `built`, a Mac builder's pull request: ci-core may still run. The Mac compiled, linted and tested it, and nothing wakes
+    the controller when ci-core ends (#823: the iPhone round started without the review)."""
     runs = {c["name"]: c for c in check_runs(head) if c["app"]["id"] == 15368 and c["status"] == "completed"}
-    return not red(checks) and "ci-core" in runs and runs["ci-core"]["conclusion"] == "success" and not any(
+    return not red(checks) and (runs["ci-core"]["conclusion"] == "success" if "ci-core" in runs else built) and not any(
         runs[name]["conclusion"] in {"failure", "timed_out", "action_required"}
         for name in (*SHARDS["ci-ios"], "ci-ios-timer") if name in runs)
 
@@ -699,7 +701,7 @@ def design_deferred(n, head, p):
 
 def before_tests(n, head, p, comments, core):
     """A sensitive PR's second review runs before the iPhone tests, not after them (owner request 2026-12-25), when the
-    first was a must-fix, this version changed more than merging `main`, ci-core passed and no approved mockups wait for
+    first was a must-fix, this version changed more than merging `main`, `core_passed` and no approved mockups wait for
     this version's screenshots. Doubt → after green CI, like every later review."""
     reviewed = review.second(comments, head)
     try:
@@ -1028,7 +1030,7 @@ def reconcile(n):
                 critic = managed(p) or verify(local_idea, p)  # Closes a planned idea: delivery and full green too.
                 people = managed(p) or author(p)["type"] == "User"  # Dependabot and model pins bring their own proof.
                 gate = verify(review_gate, n, head, p, lambda: verify(settled_at, head, rules, checks),
-                              lambda: core_passed(head, checks)) if people else None
+                              lambda: core_passed(head, checks, author(p) != p["user"])) if people else None
                 partial, demotable, waiting = verify(delivery_gate, n, head, p, lambda: verify(
                     settled_at, head, rules, checks)) if critic and not gate else ([], [], 0)
                 if partial and managed(p) and not waiting:

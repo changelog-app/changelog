@@ -140,8 +140,8 @@ def ended(number):
 
 def waited(number, head):
     """Seconds of GRACE already gone, or None: no review request comes before these tests. A sensitive PR's second review
-    is asked only once ci-core is green, so its GRACE starts here, for a ready head without a Copilot session too. Never
-    for a head whose approved mockups need these tests."""
+    may be asked only once ci-core is green, so its GRACE starts here, for a ready head without a Copilot session too.
+    Never for a head whose approved mockups need these tests."""
     from scripts.factory import review
     since = ended(number)
     if not review.second(thread(number), head):

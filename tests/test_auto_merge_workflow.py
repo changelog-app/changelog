@@ -923,6 +923,26 @@ class AdmissionTests(unittest.TestCase):
             with self.subTest(runs=runs), patch.object(a, "check_runs", return_value=runs):
                 self.assertIs(a.core_passed(self.head, checks), passed)
 
+    def test_second_review_of_the_mac_builders_fix_does_not_wait_for_linux(self):
+        # #823: reopened 17:01, controller 17:01 and 17:03, ci-core green 17:06 woke nobody, iPhone round 17:17 without a verdict.
+        app, asked = dict(id=368122559, type="Bot", login="changelog-factory[bot]"), []
+        def run(name, conclusion=None):
+            return {"name": name, "status": "completed" if conclusion else "in_progress", "conclusion": conclusion, "app": {"id": 15368}}
+        a.allowed, self.p["base"]["repo"], self.p["head"]["ref"] = ["maintainer", "kivarsha"], {"full_name": self.repo}, "mac-builder/7-900"
+        running, pending = [run("ci-core")], [{"name": "ci-core", "state": "IN_PROGRESS"}]
+        for user, runs, checks, early in (
+                (app, [], [], True), (app, running, pending, True), (app, [run("ci-core", "success")], pending, True),
+                (app, [run("ci-core", "failure")], [{"name": "ci-core", "state": "FAILURE"}], False),
+                (app, [run("ci-core", "cancelled")], pending, False), (app, [*running, run("ci-ios-test", "failure")], pending, False),
+                (self.p["user"], running, pending, False)):  # Not opened by the App: no Mac has built it.
+            self.p["user"] = user
+            with self.subTest(user=user["login"], runs=runs), patch.object(a, "check_runs", return_value=runs), \
+                    patch.object(a, "required", return_value=checks), \
+                    patch.object(a, "review_gate", lambda n, head, p, settled, core: asked.append(core())):
+                a.reconcile(7)
+                self.assertEqual((asked, self.writes), ([early], []))
+            asked.clear()
+
     def test_copilot_answer_without_a_push_goes_to_the_next_review(self):
         # #684: both must-fix items were about the description, which Copilot can't edit. It posted the evidence as a
         # reply and pushed nothing, so the PR waited for a new version that never came.
