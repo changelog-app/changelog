@@ -39,7 +39,8 @@ made mergeable by one agent on a free Mac. Planning, review and release stay.
      Fail fast: standard means can't do what the plan promises, or third attempt failed → `builder stuck`, report in the
      job summary. No workaround.
   3. `builder done` needs unit tests, lint and, for a changed app file, the idea's own screen test on the same code. Then
-     the Mac is free. Stops mistakes, not a hostile agent: it could write the marks itself.
+     the Mac is free. Which screen test is the agent's choice; the PR round runs every touched area. Stops mistakes, not a
+     hostile agent: it could write the marks itself.
 - PR round is the proof: agent can't touch it, tests the merge with `main`, last iPhone tests before `main`. Its pictures are
   the only ones review compares. Builder has no test round of its own.
 - One simulator, on for the whole run, app deleted before each test. No automatic second try.

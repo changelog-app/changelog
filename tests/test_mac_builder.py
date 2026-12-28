@@ -74,12 +74,19 @@ class MacBuilderTests(unittest.TestCase):
             self.assertEqual(git("--no-optional-locks", "status", "--short"), "?? New.swift\n")
 
     def test_a_test_counts_only_when_it_ran_and_a_look_leaves_no_trace(self):
-        ran = []
+        ran, given = [], {}
 
-        def sh(*command, **_):
+        def sh(*command, env=None, **_):
             ran.extend(command)
+            given.update(env or {})
             if command[0] == "xcodebuild":
                 ran.extend(path.name for path in (app / "QuickLogUITests").iterdir())
+            if "export" in command:
+                (root / "shots").mkdir()
+                (root / "shots/manifest.json").write_text(json.dumps([{"attachments": [
+                    {"exportedFileName": "1.png", "suggestedHumanReadableName": "timeline-light-1_0_ABC-1.png"},
+                    {"exportedFileName": "2.txt", "suggestedHumanReadableName": "failure-ui-tree_0_ABC-2.txt"}]}, {"attachments": [
+                        {"exportedFileName": "3.png", "suggestedHumanReadableName": "failure-screen.png"}]}]))
         with tempfile.TemporaryDirectory() as folder:
             root, app = Path(folder), Path(folder) / "app"
             for path in ("QuickLogUITests", "scripts"):
@@ -90,7 +97,7 @@ class MacBuilderTests(unittest.TestCase):
             def proven(command, *names, count=1, changed="App/A.swift"):
                 ran.clear()
                 mac_builder.update(passed={}, phone="phone")
-                with contextlib.suppress(SystemExit), mock.patch.multiple(
+                with contextlib.suppress(SystemExit), contextlib.redirect_stdout(io.StringIO()), mock.patch.multiple(
                         mac_builder, ROOT=root, APP=app, SAVE=root, sh=sh, tree=lambda: "now", changed=lambda: [changed],
                         read=lambda *_: json.dumps({"passedTests": count})):
                     command(*names)
@@ -100,10 +107,18 @@ class MacBuilderTests(unittest.TestCase):
                     self.assertEqual((proven(mac_builder.ui, *names), ran), ([], []))
                 self.assertEqual(proven(mac_builder.ui, "A/testB", count=0), [])
                 self.assertEqual(proven(mac_builder.ui, "A/testB"), ["ui"])
+                self.assertLess(ran.index("build-for-testing"), ran.index("test-without-building"))
                 self.assertIn("-only-testing:QuickLogUITests/A/testB", ran)
+                self.assertEqual((given["TEST_RUNNER_FRESH_QUICK_LOG_SIMULATOR"], given["TEST_RUNNER_WIDGET_FACES"]), ("1", "1"))
+                self.assertEqual([path for path in ran if str(path).endswith(".png")], [
+                    root / "shots/1.png", root / "pictures/timeline-light-1.png",
+                    root / "shots/3.png", root / "pictures/failure-screen.png"])
                 self.assertEqual(proven(mac_builder.unit), ["unit"])
                 self.assertIn("-skip-testing:CoreAppTests/WidgetFaceLayoutTests", ran)
                 proven(mac_builder.unit, changed="Widgets/A.swift")
+                self.assertNotIn("-skip-testing:CoreAppTests/WidgetFaceLayoutTests", ran)
+                (app / "scripts/ci_paths.py").write_text("")  # An older starting commit.
+                self.assertEqual(proven(mac_builder.unit), ["unit"])
                 self.assertNotIn("-skip-testing:CoreAppTests/WidgetFaceLayoutTests", ran)
                 self.assertEqual(proven(mac_builder.look), [])
                 self.assertIn("Look.swift", ran)
@@ -144,13 +159,36 @@ class MacBuilderTests(unittest.TestCase):
                 self.assertEqual(result("new"), "done=false")
             self.assertIn("what I tried", (root / "summary").read_text())
 
+    def test_the_agent_sees_pictures_and_errors_or_else_how_a_failed_command_ended(self):
+        noise = "error: the following command failed with exit code 0 but produced no further output"
+        with tempfile.TemporaryDirectory() as folder, mock.patch.object(mac_builder, "load", lambda: {"started": 0}):
+
+            def said(code, *lines):
+                log = Path(folder) / "1-ui.log"
+                log.write_text("\n".join(lines) + "\n")
+                log.with_suffix(".exit").unlink(missing_ok=True)
+                if code is not None:
+                    log.with_suffix(".exit").write_text(str(code))
+                with contextlib.redirect_stdout(io.StringIO()) as out, self.assertRaises(SystemExit) as end:
+                    mac_builder.wait(log)
+                *shown, status = out.getvalue().splitlines()
+                self.assertIn("passed" if code == 0 else f"FAILED ({end.exception.code})", status)
+                return end.exception.code, [line for line in shown if line]
+            steps = [f"step {number}" for number in range(40)]
+            self.assertEqual(said(0, noise, *steps, "picture: a.png"), (0, ["picture: a.png"]))
+            self.assertEqual(said(65, noise, "A.swift:3: error: -[A testB] : wrong", *steps, "✘ Test c() failed", "picture: a.png"),
+                             (65, ["picture: a.png", "A.swift:3: error: -[A testB] : wrong", "✘ Test c() failed"]))
+            self.assertEqual(said(1, noise, *steps), (1, steps[-30:]))
+            self.assertEqual(said(None, *steps), (137, steps[-30:]))  # Killed: no result.
+
     def test_commands_run_one_after_the_other_and_report_their_own_result(self):
         with tempfile.TemporaryDirectory() as folder:
             root, script = Path(folder) / "pilot", mac_builder.__file__
-            for path in (root / "app", Path(folder) / "bin"):
+            for path in (root / "app/QuickLogUITests", Path(folder) / "bin"):
                 path.mkdir(parents=True)
+            (root / "app" / mac_builder.SCRATCH).touch()  # Left by a look that ran out of time.
             (root / "state.json").write_text(json.dumps({"started": mac_builder.time.time(), "phone": "phone"}))
-            for name, line in (("xcodegen", f'echo in >> "{root}/order"; sleep 1; echo out >> "{root}/order"'),
+            for name, line in (("xcodegen", f'ls QuickLogUITests >> "{root}/order"; echo in >> "{root}/order"; sleep 1; echo out >> "{root}/order"'),
                                ("xcrun", ""), ("xcodebuild", f'if mkdir "{root}/once" 2>/dev/null; then exit 65; fi')):
                 (Path(folder) / "bin" / name).write_text(f"#!/bin/bash\n{line}\n")
                 (Path(folder) / "bin" / name).chmod(0o755)
@@ -162,6 +200,17 @@ class MacBuilderTests(unittest.TestCase):
             self.assertEqual(sorted(process.returncode for process in both), [0, 65])
             for name, text in zip(("build", "first"), said):
                 self.assertIn(f"`builder {name}`", text)
+
+            def sh(*command, **options):  # Nobody holds the log before its process runs, so nobody may find it.
+                self.assertEqual(len(list((root / "save/logs").glob("*.log"))), 2)
+                return subprocess.run([str(part) for part in command], check=True, env=env, **options)
+            with mock.patch.multiple(mac_builder, SAVE=root / "save", sh=sh):
+                log = mac_builder.start("build")
+                self.assertEqual((mac_builder.newest(), mac_builder.running()), (log, True))
+                with mock.patch.object(mac_builder, "load", lambda: {"started": 0}), self.assertRaises(SystemExit) as end, \
+                        contextlib.redirect_stdout(io.StringIO()):
+                    mac_builder.wait()
+            self.assertEqual(end.exception.code, 0)
 
     def test_lint_fails_without_a_clean_swiftlint(self):
         def tool(folder, name, code):

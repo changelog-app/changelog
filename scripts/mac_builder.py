@@ -311,7 +311,8 @@ def agent():
         if turns and running():  # The last turn left a command running: no credits for waiting.
             time.sleep(10)
             continue
-        prompt = (ROOT / "prompt.md").read_text().replace("$ROOT", str(ROOT)) if not turns else (
+        new = not (ROOT / "home/session-state").exists()  # Also after a first turn that died before it knew the task.
+        prompt = (ROOT / "prompt.md").read_text().replace("$ROOT", str(ROOT)) if new else (
             "Continue the same task from where you stopped. You are finished only after `builder done` or `builder stuck`.")
         cli = copilot(prompt, load()["session"], usage)
         turns += 1
@@ -341,13 +342,14 @@ def finish():
     rows = [r for r in rows if r[2]]
     # Edits after `builder done` were never tested.
     done = state.get("finished") == "done" and tree() == state["proven"]
+    notes = OUT / "notes.md"
     text = "\n".join([
         f"### Mac builder: {state.get('finished', 'ran out of time')}", "",
         f"- Start to end: {round((state.get('ended', time.time()) - state['started']) / 60)} min",
         f"- Credits: {state.get('credits', 'unknown')}",
         f"- Lowest available memory: {min((int(r[2]) for r in rows), default=0)} MB, highest swap: {max((int(r[3]) for r in rows), default=0)} MB, "
         f"highest load: {max((int(r[1]) for r in rows), default=0)}",
-        f"- {state.get('reason', '')}", "", (OUT / "notes.md").read_text()])
+        f"- {state.get('reason', '')}", "", notes.read_text() if notes.exists() else "No notes."])
     print(text)
     for name, line in (("GITHUB_STEP_SUMMARY", text), ("GITHUB_OUTPUT", f"done={str(done).lower()}")):
         with open(os.environ[name], "a") as out:
