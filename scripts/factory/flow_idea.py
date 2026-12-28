@@ -52,20 +52,27 @@ def hours(a, b):
     return (b - a).total_seconds() / 3600
 
 
+def at_work(jobs, now):
+    """[(job, its steps, start, end, (start, end) of the agent or None)] of the jobs of a Mac build that got a machine."""
+    out = []
+    for job in jobs:
+        if job["runner"] and job["started"]:
+            end = ts(job["completed"]) or now
+            # A step still running, or on a Mac that was lost, has no end of its own.
+            steps = [(name, ts(a), ts(b) or end) for name, a, b in job.get("steps", []) if a]
+            agent = [s for s in steps if s[0].startswith("Agent")]
+            out.append((job, steps, ts(job["started"]), end, (agent[0][1], agent[-1][2]) if agent else None))
+    return out
+
+
 def build_parts(jobs, log, now):
     """[(start, end, step)] of one Mac build. Without `log` (`flow_fetch.build_log`) its tests count as writing."""
     out = []
-    for job in jobs:
-        if not job["runner"] or not job["started"]:
-            continue
-        begin, end = ts(job["started"]), ts(job["completed"]) or now
-        # A step still running, or on a Mac that was lost, has no end of its own.
-        steps = [(name, ts(a), ts(b) or end) for name, a, b in job.get("steps", []) if a]
-        agent = [s for s in steps if s[0].startswith("Agent")]
+    for job, steps, begin, end, agent in at_work(jobs, now):
         if not agent:
             out.append((begin, end, "Handover" if job["name"] == "push" else "Setup"))
             continue
-        first, last = agent[0][1], agent[-1][2]
+        first, last = agent
         windows = {"Setup": [(begin, first)], "Handover": [(last, end)],
                    "Trial": [(a, b) for name, a, b in steps if "before the agent starts" in name]}
         for name, a, b in log or []:
@@ -82,8 +89,10 @@ def builds(f, runs, logs):
 
 
 def unread(f, made, logs):
-    """A finished build of `builds` without its saved steps: its tests count as writing."""
-    return any(not logs.get(rid) and f.runs[rid]["status"] == "completed" for rid in made)
+    """A finished build of `builds`, or an earlier try of it, without saved steps: its tests count as writing."""
+    return any(agent and not any(ts(a) < agent[1] and ts(b) > agent[0] for _, a, b in logs.get(rid) or [])
+               for rid in made if f.runs[rid]["status"] == "completed"
+               for *_, agent in at_work(flow.physical(f.jobs.get(rid, [])), f.now))
 
 
 def rounds(f, prs):
@@ -133,7 +142,8 @@ def story(f, n, logs):
             chapter = 2
         sums[chapter, step] = sums.get((chapter, step), 0) + hours(a, b)
         told.append((a, b, step, chapter))
-    return {"n": n, "title": rec["title"], "url": rec["url"], "open": rec["open"], "start": road[0][0], "end": road[-1][1],
+    told = told or [(rec["filed"], rec["filed"], "Plan wait", 0)]  # Filed after the data was read.
+    return {"n": n, "title": rec["title"], "url": rec["url"], "open": rec["open"], "start": told[0][0], "end": told[-1][1],
             "road": told, "sums": sums, "builds": list(made.values()), "rounds": rounds(f, rec["prs"]),
             "building": any(f.runs[rid]["status"] != "completed" for rid in made),
             "unread": unread(f, made, logs),
@@ -211,7 +221,7 @@ def ordered(sums):
 
 def change(now, was, other, over):
     """Arrow and the earlier or the other idea's value; within a tenth is flat, like on the first screen. No arrow for an
-    idea that isn't `over`: every young one would look fast."""
+    idea, or next to one, that isn't `over`: every young one would look fast."""
     if not over:
         return f'<span class="delta">{"#" + str(other["n"]) if other else "before"}: {lasted(was)}</span>'
     out = flow_front.trend(now, was, True, show=lasted)
@@ -228,7 +238,7 @@ def clock(when):
 
 def road(mine, other, other_name):
     """Both ideas on one time scale, this one in the order things happened."""
-    top = max(total(mine["sums"]), total(other["sums"]))
+    top = max(total(mine["sums"]), total(other["sums"])) or 1
     step = next(s for s in (1, 2, 5, 10, 20, 50, 100, 1000) if top / s <= 8)
     ticks = "".join(f'<span style="left:{100 * h / top:.2f}%">{h}h</span>' for h in range(0, int(top) + 1, step))
     def line(s):
@@ -303,7 +313,7 @@ def round_close_up(mine, other):
 
 def chapters(mine, other):
     pick = lambda i: lambda key: key[0] == i
-    top = max(total(s["sums"], pick(i)) for s in (mine, other) for i in range(len(CHAPTERS))) * 1.14
+    top = max(total(s["sums"], pick(i)) for s in (mine, other) for i in range(len(CHAPTERS))) * 1.14 or 1
     out = ""
     for i, (name, what) in enumerate(CHAPTERS):
         now, was = ({step: h for (c, step), h in s["sums"].items() if c == i} for s in (mine, other))
@@ -327,10 +337,11 @@ def html(mine, base, other=None):
         return "<p>No idea was merged in the week before, so there is nothing to compare with yet.</p>"
     name = f'#{other["n"]} {esc(other["title"])}' if other else "Typical before"
     now, was = total(mine["sums"]), total(against["sums"])
+    over = not mine["open"] and not (other and other["open"])
     kind = lambda sums, k: total(sums, lambda key: STEPS[key[1]][2] == k)
     numbers = "".join(
         f'<div><i class="swatch {tone}"></i><b>{lasted(kind(mine["sums"], k))}</b><span>{words}</span>'
-        f'{change(kind(mine["sums"], k), kind(against["sums"], k), other, not mine["open"])}</div>'
+        f'{change(kind(mine["sums"], k), kind(against["sums"], k), other, over)}</div>'
         for (k, words), tone in zip(KINDS, ("g2", "g4", "wait g1")))
     notes = []
     if not other:
@@ -345,7 +356,7 @@ def html(mine, base, other=None):
         notes.append("Some details of these Mac builds couldn't be read, so part of their tests counts as writing.")
     return (f'<h3><a href="{esc(mine["url"])}">#{mine["n"]}</a> {esc(mine["title"])}</h3>'
             f'<p class="big">{lasted(now)} <span>from idea to {"now, not merged yet" if mine["open"] else "merged"}</span> '
-            f'{change(now, was, other, not mine["open"])}</p><div class="kinds">{numbers}</div>{road(mine, against, name)}'
+            f'{change(now, was, other, over)}</p><div class="kinds">{numbers}</div>{road(mine, against, name)}'
             f'<div class="heads" aria-hidden="true"><b>This idea</b><span>{"#" + str(other["n"]) if other else "Before"}</span></div>'
             f'{chapters(mine, against)}<p class="small">{" ".join(notes)}</p>')
 

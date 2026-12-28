@@ -392,8 +392,15 @@ class BuilderTests(unittest.TestCase):
         self.assertEqual(rescues(), 1)
         # Run again at 7:00: its first try may still have been going at 5:00, for up to three hours.
         s["runs"][902] |= {"attempt": 2, "started": t(7), "updated": t(8), "conclusion": "success"}
-        s["attempts"] = {902: [[1, "bot", False, t(3), "failure"]]}
-        self.assertEqual(rescues(), 0)
+        for began, want in ((t(3), 0), (t(1, 30), 1)):
+            s["attempts"] = {902: [[1, "bot", False, began, "failure"]]}
+            self.assertEqual(rescues(), want)
+
+    def test_planning_again_during_the_build_is_no_time_before_the_plan(self):
+        s = built_on_a_mac()
+        s["events"][1].append(ev("commented", t(6, 41), human=False, agent=["factory-planner", 802]))
+        s["runs"][802] = run(802, "main", "issues", ".github/workflows/factory-planner.lock.yml", t(6, 30))
+        self.assertEqual(flow.Flow(s, NOW).segments(1), flow.Flow(built_on_a_mac(), NOW).segments(1))
 
     def test_planning_needs_a_planner_at_work(self):
         filed = [ev("labeled", t(1), label="factory:parked"), ev("labeled", t(5), human=False, label="design:needed")]
@@ -443,6 +450,14 @@ class IdeaTests(unittest.TestCase):
         self.assertEqual({step: round(h * 60) for step, h in parts.items()}, {
             "Setup": 5, "Trial": 10, "Compile": 5, "Unit": 6, "Try": 4, "Copilot coding": 25, "Round": 5, "Handover": 7})
         self.assertFalse(mine["unread"])
+        slices = [["Agent, slice 1", t(5, 40), t(6)], ["Agent, slice 2", t(6), t(6, 25)]]
+        s = built_on_a_mac()
+        s["jobs"][900][1]["steps"] = s["jobs"][900][1]["steps"][:2] + slices + s["jobs"][900][1]["steps"][3:]
+        self.assertEqual(flow_idea.story(flow.Flow(s, NOW), 1, {900: LOG})["sums"], mine["sums"])
+        # Run again: only the second try's files are left.
+        s = built_on_a_mac()
+        s["jobs"][900][0] |= {"runner": True, "started": t(5, 2), "steps": [["Agent, slice 1", t(5, 4), t(5, 15)]]}
+        self.assertTrue(flow_idea.story(flow.Flow(s, NOW), 1, {900: LOG})["unread"])
         gone = flow_idea.story(f, 1, {})
         self.assertTrue(gone["unread"])
         self.assertEqual(round(gone["sums"][2, "Copilot coding"] * 60), 45)
@@ -602,6 +617,13 @@ class IdeaTests(unittest.TestCase):
         self.assertIn("from idea to now, not merged yet", by_hand)
         self.assertIn("before: 16h</span>", by_hand)  # No green arrow for an idea that isn't done.
         self.assertNotIn("delta good", by_hand)
+        young = flow_idea.story(flow.Flow(snap([item(1, created=t(12))]), NOW), 1, {})  # Filed as the data was read.
+        for page in (flow_idea.html(mine, base, young), flow_idea.html(young, base, young), flow_idea.html(young, base)):
+            self.assertNotRegex(page, "delta (good|bad)")
+        long = mine | {"sums": {(3, "Other"): 61.0}, "road": [(NOW - timedelta(hours=61), NOW, "Other", 3)]}
+        self.assertEqual(re.findall(r">(\d+h)</span>", flow_idea.html(long, base).split('class="ticks"')[1].split("</div>")[0]),
+                         ["0h", "10h", "20h", "30h", "40h", "50h", "60h"])
+        self.assertIn("<b>61h</b><span>–</span></li>", flow_idea.html(long, base))
         lost, says = flow_idea.story(f, 1, {}), "couldn't be read"
         for args, want in (((mine, base), False), ((mine, base | {"unread": True}), True), ((mine, base, lost), True),
                            ((lost, base), True), ((mine, base | {"unread": True}, mine), False)):
@@ -1100,6 +1122,13 @@ class BuildLogTests(unittest.TestCase):
                            "logs/20261220T050900.123456-ui.log": (12, "")})  # The Mac was lost in the last one.
         self.assertEqual(flow_fetch.build_steps(data), [["look", t(5, 3), t(5, 8)], ["ui", t(5, 9), t(5, 12)]])
 
+    def test_the_first_build_counts_once_the_agent_waits_for_it(self):
+        for asked, want in (("0504", [["build", t(5, 4), t(5, 6)], ["look", t(5, 6), t(5, 8)]]), ("0507", [["look", t(5, 7), t(5, 8)]])):
+            name = f"logs/20261220T{asked}00.123456-look"
+            data = self.saved({"logs/20261220T050000.123456-first.log": (6, ""), "logs/20261220T050000.123456-first.exit": (6, "0"),
+                               name + ".log": (8, ""), name + ".exit": (8, "0")})
+            self.assertEqual(flow_fetch.build_steps(data), want)
+
     def test_a_build_is_read_once_also_without_files(self):
         found = [{"id": 5, "name": "mac-builder", "expired": False, "created_at": t(6)},
                  {"id": 4, "name": "mac-builder-1", "expired": False, "created_at": t(5)},
@@ -1287,7 +1316,15 @@ class ServeTests(unittest.TestCase):
                 patch.object(flow_dashboard, "through", return_value=NOW), \
                 patch.object(flow_fetch, "build_log", side_effect=refreshed):
             ideas.html(1)
-        self.assertIsNone(ideas.base)
+            self.assertIsNone(ideas.base)
+            ideas.html(1)
+            self.assertIsNotNone(ideas.base)
+            os.utime(self.out, (2, 2))  # The next refresh: everything is worked out again.
+            with patch.object(flow_idea, "typical", return_value=None) as typical, \
+                    patch.object(flow_fetch, "build_log", return_value=LOG):
+                ideas.html(1)
+                ideas.html(1)
+            self.assertEqual(typical.call_count, 1)
 
     def test_only_old_data_refreshes_on_opening(self):
         # The page starts a refresh when `stale`; fresh data must not, or every reload starts the next one.

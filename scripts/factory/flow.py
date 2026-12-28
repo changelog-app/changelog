@@ -457,9 +457,9 @@ class Flow:
                           for span in without(a, min(b, drawn), holds)]
         if rec["planned"]:
             out["Seat wait"].append((rec["planned"], build or self.now))
-        out["Planning"] += planning
         asked = (rec["filed"], rec["planned"] or build or self.now)
         out["Plan wait"].append(asked)
+        out["Planning"] += [(a, min(b, asked[1])) for a, b in planning]  # Planning again later is no time before the plan.
         if not planning:  # An older plan names no run. After a failed one nobody writes.
             out["Planning"].append((asked[0], min(asked[1], first(events, "labeled", label="factory:plan-failed") or self.now)))
         for run in self.builds.get(n, []):

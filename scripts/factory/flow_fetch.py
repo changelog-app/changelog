@@ -371,11 +371,17 @@ def build_steps(data):
             for name in COMMAND.findall(re.sub(r"'[^']*'|\"[^\"]*\"", "", line[said.end():] if said else line)):
                 asked.append((name, when))
     out, free = [], None
-    for log in sorted(name for name in ends if re.fullmatch(r"logs/[\dT.]+-\w+\.log", name)):
+    logs = sorted(name for name in ends if re.fullmatch(r"logs/[\dT.]+-\w+\.log", name))
+    named = lambda log: datetime.strptime(Path(log).stem[:15], "%Y%m%dT%H%M%S").replace(tzinfo=timezone.utc)
+    for log, later in zip(logs, logs[1:] + [None]):
         stem, name = Path(log).stem.split("-")
         end = ends.get(log[:-3] + "exit", ends[log])
-        if "T" in stem:
-            start = datetime.strptime(stem[:15], "%Y%m%dT%H%M%S").replace(tzinfo=timezone.utc)
+        if name == "first":  # Runs while the agent writes; from its next command on, the agent waits for it.
+            if not later or named(later) >= end:
+                continue
+            name, start = "build", named(later)
+        elif "T" in stem:
+            start = named(log)
         else:
             i = next((i for i, (known, _) in enumerate(asked) if known == name), None)
             start = asked[i][1] if i is not None else end
