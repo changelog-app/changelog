@@ -7,17 +7,23 @@ areas: a PR round runs only the UI tests of the areas its paths touch (scripts/s
        shortest, and main's full suite runs the rest (owner 2026-12-25: changed files only). What nobody claims runs
        Today, so a new screen never gets zero pictures. `shares`: one Mac when setup and tests fit LIMIT minutes, else
        two. Main full suite: every area.
+since: once a round of the pull request passed, the next ones test what changed since the last passed one, always with
+       build, unit tests and EveryRound (owner 2026-12-27, ADR 0025). The passed round's other pictures come along for the
+       review. Every doubt tests everything the pull request touches.
 Waits, holds, `proof` and the TestFlight pick: scripts/ci_flow.py.
 Never exits non-zero: a failed job would count as a red CI round.
 """
 
 import fnmatch
+import io
 import json
 import os
 from pathlib import Path
 import re
 import subprocess
 import sys
+from urllib.parse import quote
+import zipfile
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))  # `python3 -I` leaves the checkout off sys.path.
 from scripts.factory.watchdog import BOT_ID, LINKS  # noqa: E402
@@ -220,6 +226,68 @@ def plans(number):
     return "\n".join(found)
 
 
+# Also in scripts/factory/review.py `screenshot_status`. The last one holds what `remaining` kept.
+SHOTS = ("quick-log-screenshots", "quick-log-screenshots-screens", "quick-log-screenshots-earlier")
+
+
+def since(pull):
+    """(files the pull request touches that changed since its last passed round, that run's ID), or None: no round passed, or
+    its version isn't in this one's history. Their patches show that change alone. `main` merged in counts only for files
+    both sides changed, also when a conflict was resolved by keeping the pull request's; in a UI test file, for the tests
+    that differ."""
+    from scripts import ci_flow  # Here: it imports this file.
+
+    def compared(base, head):
+        [page, *_] = gh(f"compare/{base}...{head}")
+        if len(page["files"]) >= COMPARE_CAP:
+            raise ValueError("file list cut")
+        return page
+    head = pull["head"]["sha"]
+    for page in gh(f"actions/workflows/ci.yml/runs?event=pull_request&branch={quote(pull['head']['ref'], safe='')}&per_page=100"):
+        for run in page["workflow_runs"]:
+            # This round, started again. Or an earlier pull request's: GitHub lists the one open on the branch now (#793, #795).
+            if str(run["id"]) == os.environ.get("GITHUB_RUN_ID") or run["created_at"] < pull["created_at"]:
+                continue
+            if any(own["number"] == pull["number"] for own in run["pull_requests"]) and ci_flow.passed(run):
+                later = compared(run["head_sha"], head)
+                if later["status"] not in ("ahead", "identical"):
+                    return None
+                then, now = (compared("main", side) for side in (run["head_sha"], head))
+                own, files = {*names(then["files"]), *names(now["files"])}, later["files"]
+                merged = compared(run["head_sha"], now["merge_base_commit"]["sha"])["files"]  # Of `main`, since then.
+                files = files + [file for file in merged if file["filename"] not in names(files)]
+                return [file for file in files if own.intersection(names([file]))], int(run["id"])
+    return None
+
+
+def shots(run):
+    """{picture name: PNG} of a round, with those it kept from the rounds before it. Its own win, then the newest: a round
+    started again leaves what its first try uploaded."""
+    found = {}
+    artifacts = [a for page in gh(f"actions/runs/{run}/artifacts?per_page=100") for a in page["artifacts"]
+                 if a["name"] in SHOTS and not a["expired"]]
+    for artifact in sorted(artifacts, key=lambda a: (SHOTS.index(a["name"]), -a["id"])):
+        path = f"repos/{os.environ['GH_REPO']}/actions/artifacts/{int(artifact['id'])}/zip"
+        blob = subprocess.run(["gh", "api", path], check=True, capture_output=True, timeout=300).stdout
+        with zipfile.ZipFile(io.BytesIO(blob)) as archive:
+            found = {match[1]: archive.read(name) for name in archive.namelist()
+                     if (match := re.fullmatch(r"(?:.*/)?([a-z0-9-]+)\.png", name))} | found
+    return found
+
+
+def remaining(touched_areas, changed_areas, plan, have):
+    """The areas a round after a passed one still runs, and the pictures it keeps: {name: PNG}. An area runs again when it
+    changed, or when `have` lacks a picture it owes: expired, new in its set, or named by a plan that came later."""
+    owed = {}
+    for own in registry().values():
+        for name in own.get("light", []) + own.get("dark", []):
+            owed[name] = own["area"]
+    owed |= {page: owed[first] for page in pages(plan) if (first := PAGE.sub("-1", page)) in owed}
+    run = changed_areas | {area for name, area in owed.items() if area in touched_areas and name not in have}
+    run |= {"Widgets"} if "WidgetEditor" in run else set()
+    return run, {name: png for name, png in have.items() if owed.get(name, owed.get(PAGE.sub("-1", name), "")) not in run | {""}}
+
+
 PAGE = re.compile("-[2-8]$")
 
 
@@ -328,14 +396,37 @@ def main(mode):
             plan = plans(os.environ["PR_NUMBER"])
         except (KeyError, OSError, TypeError, ValueError, subprocess.SubprocessError) as error:
             print(f"::warning::Plan check failed ({type(error).__name__}); its pictures don't count.", file=sys.stderr)
-    layout = draws(paths)
+    passed, changed_paths, kept = None, paths, {}
+    if files is not None and not skip(paths):
+        try:
+            [pull, *_] = gh(f"pulls/{int(os.environ['PR_NUMBER'])}")
+            if pull["head"]["sha"] != os.environ["PR_HEAD"]:  # An old version's run started again: `files` isn't its list.
+                files = paths = changed_paths = None
+            elif passed := since(pull):
+                changed_paths, have = names(passed[0]), shots(passed[1])
+        except (KeyError, OSError, TypeError, ValueError, subprocess.SubprocessError, zipfile.BadZipFile) as error:
+            print(f"::warning::Last passed round unknown ({type(error).__name__}); testing all this touches.", file=sys.stderr)
+            passed, changed_paths = None, paths
+    layout = draws(changed_paths)
     try:
-        test, screens = shares(areas(files, plan), setup=SETUP + SUITES * layout)
+        run = areas(files, plan)
+        if passed:
+            run, kept = remaining(run, areas(passed[0]), plan, have)
+            print(f"Run {passed[1]} passed. Changed since: {', '.join(map(ascii, changed_paths)) or 'nothing'}. Tests: "
+                  f"{', '.join(sorted(run)) or 'units'}. Pictures kept: {len(kept)}.", file=sys.stderr)
+        test, screens = shares(run, setup=SETUP + SUITES * layout)
     except (KeyError, OSError, TypeError, ValueError) as error:
         print(f"::warning::ci-ios area check failed ({type(error).__name__}); capturing all.", file=sys.stderr)
-        test = screens = ""  # ci-ios.sh then runs half of every area in each job.
+        test, screens, kept = "", "", {}  # ci-ios.sh then runs half of every area in each job.
     values = {"skip": skip(paths), "test_areas": test, "screens_areas": screens, "planned": ",".join(pages(plan)),
-              "layout": layout, "timer": paths is None or any(p in TIMER for p in paths)}
+              "layout": layout,
+              "timer": paths is None or any(p in TIMER for p in paths)}  # Its pictures aren't carried on: every round.
+    if kept:
+        folder = Path(os.environ["RUNNER_TEMP"], "earlier-shots")
+        folder.mkdir(exist_ok=True)
+        for name, png in kept.items():
+            (folder / f"{name}.png").write_bytes(png)
+        values["earlier"] = True
     for key, value in values.items():
         print(f"{key}={value if isinstance(value, str) else 'true' if value else 'false'}")
 

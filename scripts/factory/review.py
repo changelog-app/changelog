@@ -268,9 +268,11 @@ def pull(repo, n, head):
 
 
 def screenshot_status(repo, n, head, success=True):
-    """Artifact URLs from both ci-ios shards (space-joined: a GITHUB_OUTPUT line), "pending" or None. `success=False`
-    (design fidelity) also reads a completed run whose optional job failed: its screenshots still exist."""
-    names = ("quick-log-screenshots", "quick-log-screenshots-screens")
+    """Artifact URLs from both ci-ios shards, and of what the pull request's last passed round took and this one didn't
+    retake (space-joined: a GITHUB_OUTPUT line), "pending" or None. `success=False` (design fidelity) also reads a
+    completed run whose optional job failed: its screenshots still exist. Not one that only has the earlier round's: most
+    likely it stopped before it took its own."""
+    names = ("quick-log-screenshots", "quick-log-screenshots-screens", "quick-log-screenshots-earlier")
     runs = api(f"repos/{repo}/actions/workflows/ci.yml/runs?event=pull_request&head_sha={head}")
     pending = False
     for row in runs["workflow_runs"]:
@@ -283,7 +285,7 @@ def screenshot_status(repo, n, head, success=True):
             continue
         if success and row["conclusion"] != "success":
             continue
-        urls = []
+        urls, fresh = [], False
         for name in names:
             artifacts = api(f"repos/{repo}/actions/runs/{run_id}/artifacts?name={name}")
             for artifact in artifacts["artifacts"]:
@@ -291,8 +293,9 @@ def screenshot_status(repo, n, head, success=True):
                 if (artifact["name"] == name and artifact["expired"] is False
                         and type(artifact_id) is int and artifact_id > 0):
                     urls.append(f"https://github.com/{repo}/actions/runs/{run_id}/artifacts/{artifact_id}")
+                    fresh = fresh or name != names[-1]
                     break
-        if urls:
+        if urls and (fresh or row["conclusion"] == "success"):
             return " ".join(urls)
     return "pending" if pending else None
 
@@ -393,7 +396,7 @@ def compose(approved, shot, target):
 
 
 def artifact_pngs(urls, wanted):
-    """{stem: PNG bytes} for the wanted stems in this head's screenshot artifacts."""
+    """{stem: PNG bytes} for the wanted stems in this head's screenshot artifacts, its own before the earlier round's."""
     found = {}
     for url in urls.split():
         run_id, artifact_id = re.fullmatch(r"https://github\.com/[^/]+/[^/]+/actions/runs/([1-9]\d*)/artifacts/([1-9]\d*)",
@@ -413,7 +416,8 @@ def fidelity(pairs, evidence, out, root, shots=artifact_pngs, pair=compose):
     """Critic context for design-bound PRs: one line per approved mockup, pairs composed into `out`."""
     if not pairs:
         return ""
-    lines = ["Design fidelity (approved mockup left, this head's screenshot right; the plan maps each):"]
+    lines = ["Design fidelity (approved mockup left, this head's screenshot right, or the last passed "
+             "round's where nothing changed since; the plan maps each):"]
     if not evidence or evidence == "pending":
         why = "CI still running" if evidence == "pending" else "none found"
         return "\n".join(lines + [f"Screenshots unavailable ({why}). Check from the code that each mapped screenshot "
@@ -722,7 +726,7 @@ def verify():
         url = os.environ.get("SCREENSHOTS_URL", "")
         if url:
             one = rf"https://github\.com/{re.escape(repo)}/actions/runs/[1-9]\d*/artifacts/[1-9]\d*"
-            if not re.fullmatch(rf"{one}(?: {one})?", url):
+            if not re.fullmatch(rf"{one}(?: {one}){{0,2}}", url):
                 raise ValueError("Invalid Quick Log screenshot artifact URL")
             pull(repo, n, head)
             run("api", "--method", "POST", f"repos/{repo}/issues/{n}/comments", "--input", "-",

@@ -502,8 +502,8 @@ author replies included. It rules `real` / `not real` once per number, else the 
 sensitive file even that can't show → `review_hold`: PR note + `factory:parked` (frees the seat). No push or person lifts
 it; way out = new, smaller PR. No critic review after the last one: what it didn't confirm as delivered stays unconfirmed.
 After verdict verification, the route job posts a separate comment with the
-bound PR head's `quick-log-screenshots` and `quick-log-screenshots-screens`
-artifact URLs when available.
+bound PR head's `quick-log-screenshots`, `quick-log-screenshots-screens` and
+`quick-log-screenshots-earlier` artifact URLs when available.
 Models per role: `.github/factory/models.yml` (role → family → pinned version, ADR 0015).
 `factory-models.yml` (autonomy dispatch once per UTC day on a sweep wake; also after a failed
 planner, review, diagnose or QA judge run): `resolve` (env `factory`) lists and probes models,
@@ -917,10 +917,13 @@ function where it is called), the shortest of several, plus Today when none has 
 nothing; a patch that is missing, cut short or doesn't fit the checkout edits everything in its file. Unclaimed: no
 picture for unit tests, Core, project files and app files that import no UI framework; Today for the rest. No file list
 from GitHub → every area.
+`ci_paths.since`: after a passed round of the PR, only areas whose files changed since the last passed one ([ADR 0025](decisions/0025-ui-test-budget.md)).
+GitHub's difference of the two versions, only files the PR touches, plus those of them `main` changed in between. `paths` hands the other pictures of that
+round to the review as artifact `quick-log-screenshots-earlier`; an owed picture it lacks → its area runs. Doubt → all touched areas.
 `ci_paths.shares`: setup 16.2 min (+5 with the layout suites) + `minutes` ≤ 30 → all on `ci-ios-test`, else the longest areas go in turn to the job
 with less; the widget editor runs after the widget boards, in the same job (31 min on one Mac if nothing else runs, 36 with the layout suites).
 `ci-ios-test` adds unit tests and `EveryRound`. Two of the suites draw every widget and Live Activity state (5 min):
-they run when a PR changes what they draw (`ci_paths.LAYOUT`) or GitHub gives no file list, else only in main's full
+they run when a PR changes what they draw (`ci_paths.LAYOUT`; after a passed round, since then) or GitHub gives no file list, else only in main's full
 suite. Update `minutes` when a test grows.
 Both run `scripts/ci-ios.sh`: build, boot, unit tests (`ci-ios-test`), UI tests, widget editor. Same signing
 in both, for the App Group. `MainOnly` runs in the full suite, and on a PR that edits its tests or a helper only they use.
