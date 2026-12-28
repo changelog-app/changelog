@@ -35,7 +35,7 @@ DENIED = ("sudo", "curl", "wget", "gh", "ps", "xcodebuild", "npm", "npx", "pip",
           "git clone", "git push", "git remote", "git commit", "git ls-remote")
 TOOLS = "bash,read_bash,stop_bash,list_bash,view,create,edit,grep,glob,skill"
 SHA = re.compile(r"[0-9a-f]{40}")
-TITLE = re.compile(r"(?!.*:[\w+-]+:)(?:feat|fix|perf|refactor|design|docs|test|chore)(?:\([a-z0-9-]{1,30}\))?: [^\s#@<`\[\\&][^#@<`\[\\&\n]{0,79}")
+TITLE = re.compile(r"(?!.*:(?!\d\d:)[\w+-]+:)(?:feat|fix|perf|refactor|design|docs|test|chore)(?:\([a-z0-9-]{1,30}\))?: [^\s#@<`\[\\&][^#@<`\[\\&\n]{0,79}")
 # Every way GitHub writes an issue or pull request.
 LINK = re.compile(r"(?i)#\d|GH-\d|github\.com|/(?:issues|pull|discussions)/")
 # Letters, digits, common signs. Not one that can't be seen: it could split a word for the scans.
@@ -97,8 +97,11 @@ def brief():
         return json.loads(read("gh", "api", f"repos/{repo}/{path}"))
 
     # One build per branch and pull request: a second one could not be pushed over the first, or would pass for it.
-    if api(f"git/matching-refs/heads/{branch(issue)}") or api(f"pulls?state=all&head={repo.split('/')[0]}:{branch(issue)}"):
-        raise SystemExit("::error::Not started: this run has already delivered a build. Start a new run, not this one again.")
+    if made := api(f"pulls?state=all&head={repo.split('/')[0]}:{branch(issue)}"):
+        raise SystemExit(f"::error::Not started: this run already made pull request #{made[0]['number']}. For another build start a new run.")
+    if api(f"git/matching-refs/heads/{branch(issue)}"):
+        raise SystemExit(f"::error::Not started: this run's build is on the branch {branch(issue)}, without a pull request. Open one from "
+                         "it by hand, or start a new run for another build.")
     if api(f"compare/main...{base}")["status"] not in ("behind", "identical"):
         raise SystemExit("The base commit is not on main.")
     if resume:
@@ -506,7 +509,8 @@ def described(file, issue):
         (len(block) > TEXT, f"it is too long: {len(block)} of {TEXT} characters")) if bad]
     if wrong:
         raise SystemExit(f"Not done. Correct {file}: {'; '.join(wrong)}.")
-    part = re.search(r"(?im)^[^a-z\n]*missing(?![a-z])", text)  # Also as a heading or list item: a wrong `Fixes` closes the idea.
+    # Also as a heading or list item: a wrong `Fixes` closes the idea. Not a sentence that goes on in a new line with "missing".
+    part = re.search(r"(?m)^[^A-Za-z\n]*(?:M(?i:issing)(?![A-Za-z])|missing[^\w\n]*:)", text)
     return title, f"{'Part of' if part else 'Fixes'} #{int(issue)}\n\n{block}"
 
 
@@ -660,7 +664,7 @@ def open_pull():
         made = json.loads(sh("gh", "api", "--method", "POST", path, "--input", "-", input=json.dumps(pull).encode(),
                              stdout=subprocess.PIPE, env=os.environ | {"GH_TOKEN": os.environ["APP_TOKEN"]}).stdout)
     said = f"### [Pull request #{made['number']}]({made['html_url']})" if made else (
-        f"No pull request: {'the owner stopped this idea' if stopped else 'this was a replay'}. The branch is `{pull['head']}`.")
+        f"No pull request: {'the owner stopped this idea' if stopped else 'this idea is closed or this was a replay'}. The branch is `{pull['head']}`.")
     print(said)
     with open(os.environ["GITHUB_STEP_SUMMARY"], "a") as out:
         print(said, file=out)

@@ -284,6 +284,9 @@ class MacBuilderTests(unittest.TestCase):
             self.assertEqual(described(part), (TITLE, f"Part of #722\n\n```\n{part}\n```"))
             for part in ("- Missing: the lock screen", "1. missing: the lock screen", "## Missing\n\nThe lock screen", "_Missing_: the lock screen"):
                 self.assertTrue(described(f"One button.\n{part}")[1].startswith("Part of #722\n"), part)
+            for whole in ("Nothing is missing.", "What was missing: a button.", "No jump when a photo is\nmissing or still loading."):
+                self.assertTrue(described(whole)[1].startswith("Fixes #722\n"), whole)
+            self.assertEqual(described(TEXT, "fix(timer): show 1:05:00, not 65:00")[0], "fix(timer): show 1:05:00, not 65:00")
             # A code block doesn't wrap, and nothing in the text can end it.
             wide = "- " + "word " * 30 + "x" * 90
             self.assertEqual(described(f"{wide}\n````\n```\nend")[1], "\n".join((
@@ -307,7 +310,7 @@ class MacBuilderTests(unittest.TestCase):
                     described(TEXT, title)
 
     def test_push_needs_allowed_files_and_two_clean_scans(self):
-        def pushed(*names, privacy="no such text", gitleaks="no such text", text=TEXT, content="new", runs=1):
+        def pushed(*names, privacy="no such text", gitleaks="no such text", text=TEXT, content="new", runs=1, fixed=False):
             with tempfile.TemporaryDirectory() as folder:
                 root = Path(folder)
                 remote, work = root / "hub/owner/repo", root / "work"
@@ -341,7 +344,10 @@ class MacBuilderTests(unittest.TestCase):
                        "GIT_CONFIG_KEY_0": f"url.{root}/hub/.insteadOf", "GIT_CONFIG_VALUE_0": "https://github.com/"}
                 with mock.patch.dict("os.environ", env), contextlib.redirect_stdout(io.StringIO()):
                     try:
-                        for _ in range(runs):
+                        for again in range(runs):
+                            if again and fixed:
+                                git(f"--git-dir={remote}", "update-ref", "refs/heads/mac-builder/722-9", git(
+                                    f"--git-dir={remote}", "commit-tree", "-m", "a fix", "-p", "mac-builder/722-9", "mac-builder/722-9^{tree}"))
                             (root / "output").unlink(missing_ok=True)  # Stopped after the push, before this.
                             mac_builder.time.sleep(1.1 * (runs > 1))  # Another second, another commit.
                             mac_builder.push()
@@ -350,7 +356,7 @@ class MacBuilderTests(unittest.TestCase):
                 seen.update({path.name: path.read_text() for path in root.iterdir() if path.is_file()})
                 branch = git(f"--git-dir={remote}", "for-each-ref", "--format=%(contents)", "refs/heads/mac-builder/722-9")
                 seen["files"] = branch and git(f"--git-dir={remote}", "ls-tree", "-rz", "--name-only", "mac-builder/722-9").split("\0")[:-1]
-                self.assertEqual("output" in seen, bool(branch))
+                self.assertEqual("output" in seen, bool(branch) and not fixed)
                 return branch
         seen = {}
         self.assertEqual(pushed("App/Größe.swift", "docs/a b.md"), f"{TITLE}\n\nRefs #722")
@@ -371,6 +377,7 @@ class MacBuilderTests(unittest.TestCase):
             self.assertFalse(pushed("App/A.swift", name), name)
         self.assertFalse(pushed())
         self.assertTrue(pushed("App/A.swift", runs=2))
+        self.assertEqual(pushed("App/A.swift", runs=2, fixed=True), "a fix")  # Never over newer commits.
         # Each scan can stop each part, wherever the word stands: as a diff, a line with `++` in front passed for a file's name.
         for scan in ("privacy", "gitleaks"):
             self.assertFalse(pushed("App/A.swift", content="secret", **{scan: "secret"}), scan)
@@ -437,8 +444,11 @@ class MacBuilderTests(unittest.TestCase):
             with self.assertRaises(SystemExit):
                 brief(**wrong)
         # The whole run started again: a second build would meet the first one's branch, or pass for its merged pull request.
-        for made in ({"refs": [{"ref": "refs/heads/mac-builder/722-9"}]}, {"pulls": [{"number": 8, "state": "closed"}]}):
-            with self.assertRaisesRegex(SystemExit, "already delivered a build. Start a new run"):
+        refs = [{"ref": "refs/heads/mac-builder/722-9"}]
+        for made, why in (({"refs": refs}, "is on the branch mac-builder/722-9, without a pull request"),
+                          ({"pulls": [{"number": 8, "state": "closed"}]}, "already made pull request #8"),
+                          ({"pulls": [{"number": 8, "state": "open"}], "refs": refs}, "already made pull request #8")):
+            with self.assertRaisesRegex(SystemExit, why):
                 brief(**made)
         with self.assertRaisesRegex(SystemExit, "Not started, #722 waits: #7 changes App/A.swift too"):
             brief(held="#7 changes App/A.swift too")
