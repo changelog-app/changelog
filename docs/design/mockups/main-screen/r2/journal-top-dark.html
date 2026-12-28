@@ -1,0 +1,32 @@
+<!doctype html>
+<html class="dark" lang="en">
+<meta charset="utf-8">
+<title>Journal · one summary band, two action rows</title>
+<link rel="stylesheet" href="../../pebble.css">
+<link rel="stylesheet" href="../../chrome.css">
+<style>
+body { margin: 0; width: 402px; height: 874px }
+section { position: absolute; top: 192px; width: 100%; padding: 12px 0 24px; text-align: center;
+  background: var(--surface-recessed); font: 600 17px/22px var(--font-rounded); color: var(--text-primary) }
+section span { display: block; margin-top: 4px; font: 500 15px/20px var(--font-rounded); color: var(--text-secondary) }
+.row { left: 16px; width: 370px; height: 76px; border-radius: var(--radius-strip); background-position-x: -16px }
+.real-tabs { clip-path: inset(0 237px 0 0); left: 43px }
+.real-tabs:last-child { clip-path: inset(0 0 0 251px); left: -43px }
+.real-tabs span { position: absolute; top: 52px; left: 94px; width: 42px; text-align: center;
+  background: rgb(34 27 18); color: var(--tab-selected); font: 600 10px/14px var(--font-text) }
+</style>
+<body>
+<div class="phone" style="--real: url(baseline/quick-log-dark-practice.png)">
+  <div class="real-top"></div><div class="nav-title">Journal</div>
+  <div class="content">
+    <div class="real-full" style="top:-116px; height:308px"></div>
+    <section>Diaper, wet · 8h 50min ago<span>Logged at 3:10 AM by Partner.</span></section>
+    <div class="real-full" style="top:274px; height:108px; background-position:0 -400px"></div>
+    <div class="real-full row" style="top:390px; background-position-y:-627px"></div>
+    <div class="real-full row" style="top:478px; background-position-y:-691px"></div>
+    <div class="real-full" style="--real:url(baseline/timeline-dark-practice.png); top:566px; background-position:0 -116px; height:64px"></div>
+  </div>
+  <div class="real-tabs"><span>Journal</span></div><div class="real-tabs"></div>
+</div>
+</body>
+</html>

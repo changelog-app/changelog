@@ -1,17 +1,17 @@
 # Pebble addendum: one main screen
 
-**Approved design: pending.** Round 1, [owner pick on #798](https://github.com/changelog-app/changelog/issues/798).
+**Approved design: pending.** Round 2, [owner pick on #798](https://github.com/changelog-app/changelog/issues/798).
 Draft only. The [Mac builder](https://github.com/changelog-app/changelog/issues/798#issuecomment-8146810646) implements the chosen direction after design merges.
 
 [Main run 52263626398](https://github.com/changelog-app/changelog/actions/runs/52263626398) supplies the real controls and Timeline.
 The two-tab preview joins the selected clock and Growth crops. Keep native glass in the app.
 Top and halfway use the same synthetic log. The nursing example uses a separate overnight log.
 
-| [Round 1](mockups/main-screen/r1/round.json) | Top | Halfway | Previous evening while nursing | Dark |
+| [Round 2](mockups/main-screen/r2/round.json) | Top | Halfway | Previous evening while nursing | Dark |
 |---|---|---|---|---|
-| 1. Today | [Quiet row](mockups/main-screen/r1/today-top-light.png) | [Whole strip](mockups/main-screen/r1/today-half-light.png) | [Clear list](mockups/main-screen/r1/today-far-nursing-light.png) | [Top](mockups/main-screen/r1/today-top-dark.png) |
-| 2. Log | [Paired banners](mockups/main-screen/r1/log-top-light.png) | [Compact feed](mockups/main-screen/r1/log-half-light.png) | [Pinned session](mockups/main-screen/r1/log-far-nursing-light.png) | [Top](mockups/main-screen/r1/log-top-dark.png) |
-| 3. Journal | [Shared band](mockups/main-screen/r1/journal-top-light.png) | [One row](mockups/main-screen/r1/journal-half-light.png) | [Date title](mockups/main-screen/r1/journal-far-nursing-light.png) | [Top](mockups/main-screen/r1/journal-top-dark.png) |
+| 1. Today | [Quiet row](mockups/main-screen/r2/today-top-light.png) | [Whole strip](mockups/main-screen/r2/today-half-light.png) | [Clear list](mockups/main-screen/r2/today-far-nursing-light.png) | [Top](mockups/main-screen/r2/today-top-dark.png) |
+| 2. Log | [Paired banners](mockups/main-screen/r2/log-top-light.png) | [Compact feed](mockups/main-screen/r2/log-half-light.png) | [Pinned session](mockups/main-screen/r2/log-far-nursing-light.png) | [Top](mockups/main-screen/r2/log-top-dark.png) |
+| 3. Journal | [Shared band](mockups/main-screen/r2/journal-top-light.png) | [One row](mockups/main-screen/r2/journal-half-light.png) | [Date title](mockups/main-screen/r2/journal-far-nursing-light.png) | [Top](mockups/main-screen/r2/journal-top-dark.png) |
 
 ## A. What moves
 
@@ -50,19 +50,23 @@ Use the existing picker, including Note and past entries. Growth stays the secon
 - Use the current lazy Timeline list. Give the summary a stable identity. Keep grouping independent of per-second timer ticks.
   Preserve the visible row across sync, midnight and footer changes. On removal anchor its next neighbor.
 
-## C. Timers
+## C. Nursing timer and Pump
 
-**Recommend the existing [session slots](pump-addendum.md) and one Stop per running session** ([Pebble §11](pebble-spec.md#11-components)).
-Replace Last feed with nursing, pumping or both bands, nursing first. Keep Switch with nursing.
-Hide the estimate during nursing. Pumping alone keeps it and never counts as a feed.
-Keep the diaper below the timer bands. In Log, pin the compact running row instead of the idle summary.
-With two timers, let both bands scroll away to leave room for entries.
+[Owner direction](https://github.com/changelog-app/changelog/issues/798#issuecomment-8147142952):
+[#807](https://github.com/changelog-app/changelog/issues/807) lands first. Only nursing runs a timer.
+Pump in the grid, the widget and the + picker opens the same Pump sheet directly.
+Keep the amount and time rings. Pump entries stay editable in history and never count as feeds.
+Logging a pump leaves nursing and the estimate rules unchanged.
 
-At the top, Stop replaces its own slot even if normally hidden. Before any Stop loses full clearance,
-move session controls together to the existing bottom accessory. Keep it there whenever the grid is offscreen,
-including on direct entry into history. Restore slots only when fully visible. Never expose two active copies.
-Stop ends only its session at tap time. Keep pump amount follow-up, radial actions and stop Undo.
-Keep the other Stop reachable after a save or failure. Growth keeps its accessory.
+**Recommend one full-width Stop nursing in the bottom accessory** ([Pebble §11](pebble-spec.md#11-components)).
+During nursing, replace Last feed with the nursing band and Switch. Keep the diaper below it and hide the estimate.
+In Log, pin the compact nursing row instead of the idle summary.
+
+At the top, Stop nursing replaces Nursing even if normally hidden. Before the slot loses full clearance,
+move Stop nursing to the accessory. Show it immediately on direct entry into history.
+Restore the grid control only when fully visible. Never expose two active copies.
+Stop at tap time. Keep radial actions and Undo. A failed stop leaves Stop nursing reachable.
+Growth keeps its nursing accessory.
 
 ## D. Empty, offline and feedback
 
@@ -87,8 +91,8 @@ Keep the other Stop reachable after a save or failure. Growth keeps its accessor
   On short screens use the quiet row instead of a second tall banner, one joined strip and existing compact elapsed style.
   Never shrink type or targets. Let history start below the fold. Running bands may scroll.
 - At accessibility sizes, put failures first, then full-width log actions in slot order **above** the bands.
-  Pin active Stops and Switch above tabs from the start. Stack when needed. Disable folding and sticky summaries.
-  Wrap all details, move times under titles and keep the AM/PM day lines. At AX5 with both timers,
+  While nursing, pin Stop nursing and Switch above tabs from the start. Stack when needed. Disable folding and sticky summaries.
+  Wrap all details, move times under titles and keep the AM/PM day lines. At AX5 while nursing,
   let long feedback details scroll with the list; keep Undo reachable above the tray. Inset by measured footer height.
 - VoiceOver follows visual order: Settings, Offline if present, title, Add entry, summary, diaper, estimate, actions,
   day heading, line, part headings and entries. At accessibility sizes read actions before summary.
@@ -101,6 +105,7 @@ Keep the other Stop reachable after a save or failure. Growth keeps its accessor
 ## F. Build evidence
 
 **Recommend moving existing Today and Timeline cases, not adding launches.** Match the picked frames.
-Capture top, halfway and far in light and dark, idle and running. Check pumping, both timers, AX5 and Undo on the smallest phone.
+Capture top, halfway and far in light and dark, idle and nursing. Check Pump opens its sheet while nursing.
+Check AX5 and Undo above Stop nursing on the smallest phone.
 Compare open time and scrolling against main's Timeline on the same phone with months of synthetic entries.
 Update two-tab references in product, design and usage docs with the build.
