@@ -1386,6 +1386,11 @@ class AdmissionTests(unittest.TestCase):
             self.assertFalse(a.authorized(other))
         self.p = pull()
         self.assertTrue(a.local_idea(self.p))
+        self.p["assignees"] = [{"id": 198982749}]  # The owner gave it to Copilot: not before that session ends.
+        self.assertTrue(a.managed(self.p))
+        with patch.object(a, "finished", return_value=False):
+            self.assertEqual(a.reconcile(7), f"session_waiting:{self.head}:{self.base}")
+        self.p["assignees"] = []
         with patch.object(a, "review_gate", return_value="review_fix") as gate:
             self.assertEqual(a.reconcile(7), f"review_fix:{self.head}:{self.base}")
             gate.assert_called_once()

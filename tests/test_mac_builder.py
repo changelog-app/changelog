@@ -278,7 +278,7 @@ class MacBuilderTests(unittest.TestCase):
                 return mac_builder.described(file, "722")
             for text in (TEXT, "Part of #722: no lock screen yet.", "Fixes #722. Tap\n\n```swift\nvar a = 1 // a < b && c\n```", "Fixes #722\n\nLike #770."):
                 self.assertEqual(described(f"{TITLE}\n\n{text}\n"), (TITLE, text))
-            for title in ("One diaper button", "feat: ", "feat: ask @copilot", "fix: #722", "fix: https://github.com/o/r/issues/7", f"feat: {'a' * 81}", ""):
+            for title in ("One diaper button", "feat: ", "feat: ask @copilot", "feat: ask &commat;copilot", "fix: #722", "fix: https://github.com/o/r/issues/7", f"feat: {'a' * 81}", ""):
                 with self.assertRaisesRegex(SystemExit, "first line"):
                     described(f"{title}\n\n{TEXT}")
             for wrong, why in (
@@ -286,7 +286,8 @@ class MacBuilderTests(unittest.TestCase):
                     ("Fixes #722\n\nThis also resolves changelog-app/changelog#7", "one line"), ("Fixes #722\nPart of #7", "one line"),
                     ("Fixes #722, closes GH-7", "one line"),
                     ("Fixes #722\n\nfixed https://github.com/changelog-app/changelog/issues/7", "one line"),
-                    ("Fixes #722, resolves &#35;7", "one line"),
+                    ("Fixes #722, resolves &#35;7", "one line"), ("Fixes #722\n\n**Fixes** #7", "one line"), ("Fixes #722, closes [#7](x)", "one line"),
+                    ("```text\nFixes #722\n```", "one line"), ("~~~\nFixes #722", "one line"),
                     # Review of #810: what only looks like code to a pattern still calls someone.
                     ("Fixes #722\n\nAsk @someone", "no @"), ("Fixes #722\n\nsee ``` here\n\n@someone\n\nend ``` x", "no @"),
                     ("Fixes #722\n\n\\`@someone\\`", "no @"), ("Fixes #722\n\n&#64;copilot fix it", "no @"),
@@ -296,15 +297,17 @@ class MacBuilderTests(unittest.TestCase):
                     described(f"{TITLE}\n\n{wrong}")
 
     def test_push_needs_allowed_files_and_two_clean_scans(self):
-        def pushed(*names, privacy="false", gitleaks=0, text=TEXT):
+        def pushed(*names, privacy="no such text", gitleaks="no such text", text=TEXT, content="new", runs=1):
             with tempfile.TemporaryDirectory() as folder:
                 root = Path(folder)
                 remote, work = root / "hub/owner/repo", root / "work"
                 (root / "bin").mkdir()
                 seen.clear()
-                for name, line in (("python3", f'echo "$BEFORE..$AFTER" > "{root}/privacy"; git diff "$BEFORE" "$AFTER" > "{root}/scanned"; '
-                                               f'echo "hit={privacy}" >> "$GITHUB_OUTPUT"'),
-                                   ("gitleaks", f'echo "$*" > "{root}/gitleaks"; exit {gitleaks}')):
+                # `privacy`, `gitleaks`: the text a scan stops at.
+                for name, line in (("python3", f'git diff "$BEFORE" "$AFTER" >> "{root}/scanned"; echo "$BEFORE..$AFTER" >> "{root}/privacy"; '
+                                               f'if git diff "$BEFORE" "$AFTER" | grep -q "^+.*{privacy}"; then echo hit=true; else echo hit=false; fi >> "$GITHUB_OUTPUT"'),
+                                   ("gitleaks", f'range="${{@: -2:1}}"; echo "${{range#--log-opts=}}" >> "{root}/gitleaks"; '
+                                                f'! git -C "${{@: -1}}" log -p "${{range#--log-opts=}}" | grep -q "^+.*{gitleaks}"')):
                     (root / "bin" / name).write_text(f"#!/bin/bash\n{line}\n")
                     (root / "bin" / name).chmod(0o755)
 
@@ -317,16 +320,20 @@ class MacBuilderTests(unittest.TestCase):
                 git("-C", work, "push", "-q", remote, "HEAD:refs/heads/main")
                 for name in names:
                     (work / name).parent.mkdir(parents=True, exist_ok=True)
-                    (work / name).write_text("new\n")
+                    (work / name).write_text(f"{content}\n")
                 git("-C", work, "add", "-Af")
                 (root / "change.patch").write_text(git("-C", work, "diff", "--cached", "--binary") + "\n")
                 (root / "pull-request.md").write_text(f"{TITLE}\n\n{text}\n")
+                (root / "state.json").write_text('{"ended": 1798455723.4}')
                 env = {"BASE": git("-C", work, "rev-parse", "HEAD"), "ISSUE": "722", "RESULT": folder, "GH_REPO": "owner/repo",
                        "GITHUB_RUN_ID": "9", "GITHUB_OUTPUT": str(root / "output"), "PATH": f"{root / 'bin'}:{os.environ['PATH']}", "GIT_CONFIG_COUNT": "1",
                        "GIT_CONFIG_KEY_0": f"url.{root}/hub/.insteadOf", "GIT_CONFIG_VALUE_0": "https://github.com/"}
                 with mock.patch.dict("os.environ", env), contextlib.redirect_stdout(io.StringIO()):
                     try:
-                        mac_builder.push()
+                        for _ in range(runs):
+                            (root / "output").unlink(missing_ok=True)  # Stopped after the push, before this.
+                            mac_builder.time.sleep(1.1 * (runs > 1))  # Another second, another commit.
+                            mac_builder.push()
                     except (SystemExit, subprocess.CalledProcessError):
                         pass
                 seen.update({path.name: path.read_text() for path in root.iterdir() if path.is_file()})
@@ -338,7 +345,7 @@ class MacBuilderTests(unittest.TestCase):
         self.assertEqual(pushed("App/Größe.swift", "docs/a b.md"), f"{TITLE}\n\nRefs #722")
         # Both scans read the text too, and it never lands in the repository.
         self.assertIn("+One button (Mixed) & no menu, `AppStorage` keeps it.", seen["scanned"])
-        self.assertIn(f"--log-opts={seen['privacy'].strip()} ", seen["gitleaks"])
+        self.assertEqual((seen["gitleaks"], len(seen["gitleaks"].split())), (seen["privacy"], 2))
         self.assertEqual(seen["files"], ["App/Größe.swift", "docs/a b.md"])
         pull = json.loads(base64.b64decode(seen["output"].removeprefix("pull=")))
         body = pull.pop("body")
@@ -346,12 +353,17 @@ class MacBuilderTests(unittest.TestCase):
         self.assertTrue(body.startswith(f"{TEXT}\n\nBuilt by the Mac builder"))
         self.assertIn("(https://github.com/owner/repo/actions/runs/9)", body)
         self.assertFalse(pushed("App/A.swift", text="Fixes #7"))
+        self.assertTrue(pushed("App/A.swift", "pull-request.md", content=f"{TITLE}\n\n{TEXT}"))  # The agent wrote it twice.
         for name in (".github/workflows/ci.yml", ".github/workflows/ä.yml", "App/.gitattributes", ".gitleaks.toml",
                      "scripts/factory/x.py", "scripts/factory/ä.py"):
             self.assertFalse(pushed("App/A.swift", name), name)
         self.assertFalse(pushed())
-        self.assertFalse(pushed("App/A.swift", privacy="true"))
-        self.assertFalse(pushed("App/A.swift", gitleaks=1))
+        self.assertTrue(pushed("App/A.swift", runs=2))
+        # Each scan can stop each part. Review of #810: the text's file must not hide one of its name in the change.
+        for scan in ("privacy", "gitleaks"):
+            for name in ("App/A.swift", "pull-request.md"):
+                self.assertFalse(pushed(name, content="secret", **{scan: "secret"}), (scan, name))
+            self.assertFalse(pushed("App/A.swift", **{scan: "One button"}), scan)
 
     def test_one_pull_request_per_run_and_none_for_a_replay_or_a_halted_idea(self):
         pull = {"title": TITLE, "body": TEXT, "head": "mac-builder/722-9", "base": "main"}

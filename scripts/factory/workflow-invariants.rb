@@ -374,6 +374,8 @@ module FactoryWorkflowInvariants
             options["client-id"] == "${{ vars.FACTORY_APP_CLIENT_ID }}" &&
             (options.keys - %w[client-id private-key owner repositories] - ceiling.map { |k| "permission-#{k}" }).empty? &&
             options.keys.any? { |k| k.start_with?("permission-") } &&
+            # The action drops an empty scope. With none left, the token gets everything the App may do.
+            (path != BUILDER || options["permission-pull-requests"] == "write") &&
             options["owner"] == "${{ github.repository_owner }}" && options["repositories"] == "${{ github.event.repository.name || '!' }}" &&
             %w[checks statuses].all? { |k| [nil, "read"].include?(options["permission-#{k}"]) }
         end

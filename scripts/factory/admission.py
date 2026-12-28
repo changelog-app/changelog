@@ -113,7 +113,7 @@ def labels(p):
     return {label["name"] for label in p["labels"]}
 
 def managed(p):
-    u = p["user"]
+    u = author(p)
     return (u["type"] == "Bot" and u["id"] == 198982749 or
             u["type"] == "User" and u["login"] in allowed and
             any(a["id"] == 198982749 for a in p["assignees"]))

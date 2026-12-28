@@ -335,7 +335,8 @@ class WorkflowInvariantsTest < Minitest::Test
     # The App's token opens pull requests and does nothing else.
     steps = flow["jobs"]["open"]["steps"]
     token = steps.find { |step| step["uses"]&.start_with?(I::APP_TOKEN) }
-    { "permission-contents" => "write", "permission-issues" => "write", "permission-workflows" => "write" }.each do |scope, value|
+    [["permission-contents", "write"], ["permission-issues", "write"], ["permission-workflows", "write"], ["permission-pull-requests", ""],
+     ["permission-pull-requests", nil], ["permission-pull-requests", "read"]].each do |scope, value|
       refute_empty check.call("open", "steps" => [token.merge("with" => token["with"].merge(scope => value))])
     end
     refute_empty check.call("open", "permissions" => { "contents" => "write" })

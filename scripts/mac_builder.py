@@ -37,7 +37,7 @@ TOOLS = "bash,read_bash,stop_bash,list_bash,view,create,edit,grep,glob,skill"
 SHA = re.compile(r"[0-9a-f]{40}")
 TITLE = re.compile(r"(?:feat|fix|perf|refactor|design|docs|test|chore)(?:\([a-z0-9-]+\))?: [^\s#@<`][^#@<`\n]{0,79}")
 # What GitHub or the factory reads as a link to an issue, wherever it stands.
-NAMING = re.compile(r"(?i)\b(?:part of|close[sd]?|fix(?:e[sd])?|resolve[sd]?)\b[\s:]*(?:https?://(?:www\.)?github\.com/)?"
+NAMING = re.compile(r"(?i)\b(?:part of|close[sd]?|fix(?:e[sd])?|resolve[sd]?)\b[\s:*_~\[(]*(?:https?://(?:www\.)?github\.com/)?"
                     r"(?:[\w.-]+/[\w.-]+)?(?:#|/issues/|/pull/|GH-)\d+")
 TEXT = 7000  # The review reads 8,000 characters of a description (scripts/factory/review.py), `push` adds a few.
 ROOT = Path(os.environ.get("RUNNER_TEMP", "/nonexistent")) / "pilot"
@@ -478,10 +478,11 @@ def described(file, issue):
     title, _, text = (file.read_text() if file.exists() else "").strip().partition("\n")
     text = text.strip()
     shown = html.unescape(text)  # `&#64;` shows as an @ as well.
+    linked = re.sub(r"(?ms)^ *(```|~~~).*?(?:^ *\1|\Z)", "", text)  # GitHub links nothing in a code block.
     wrong = [why for bad, why in (
-        (not TITLE.fullmatch(title) or NAMING.search(title), "the first line is the title, like `feat(timeline): swipe left to delete an entry`, "
+        (not TITLE.fullmatch(html.unescape(title)) or NAMING.search(title), "the first line is the title, like `feat(timeline): swipe left to delete an entry`, "
                                      "at most 80 characters after the colon, without # @ < backticks or an issue"),
-        (len(NAMING.findall(shown)) != 1 or not re.search(rf"(?m)^(?:Fixes|Part of) #{int(issue)}\b", text),
+        (len(NAMING.findall(shown)) != 1 or not re.search(rf"(?m)^(?:Fixes|Part of) #{int(issue)}\b", linked),
          f"one line starts with `Fixes #{int(issue)}`, or with `Part of #{int(issue)}` if something is missing, and no other "
          "words close an issue or call this a part of one"),
         ("@" in shown, "no @ anywhere, not in code either: write an attribute like `State` without it"),
@@ -589,6 +590,8 @@ def push():
     base, issue = os.environ["BASE"], int(os.environ["ISSUE"])
     result = Path(os.environ["RESULT"])
     title, text = described(result / "pull-request.md", issue)
+    # The same commit when this job runs again: it may have been stopped between the push and its output for `open`.
+    dated = os.environ | dict.fromkeys(("GIT_AUTHOR_DATE", "GIT_COMMITTER_DATE"), f"@{int(load(result / 'state.json')['ended'])} +0000")
     work = Path(tempfile.mkdtemp())
     remote = f"https://github.com/{os.environ['GH_REPO']}"
     git = ["git", "-c", "user.name=github-actions[bot]", "-c", f"user.email={BOT}+github-actions[bot]@users.noreply.github.com",
@@ -598,21 +601,23 @@ def push():
     sh(*git, "checkout", "-q", "FETCH_HEAD")
     sh(*git, "apply", "--index", result / "change.patch")
     paths = check_paths(*git)
-    sh(*git, "commit", "-q", "-m", f"{title}\n\nRefs #{issue}")
+    sh(*git, "commit", "-q", "-m", f"{title}\n\nRefs #{issue}", env=dated)
     head = read(*git, "rev-parse", "HEAD").strip()
-    # Both scans also read the pull request: as a file in one more commit, which stays here.
+    # Both scans read the change, then the pull request: as a file in one more commit, which stays here. One after the other, or
+    # that file could hide one of the same name in the change.
     blob = read(*git, "hash-object", "-w", "--no-filters", result / "pull-request.md").strip()
     sh(*git, "update-index", "--add", "--cacheinfo", f"100644,{blob},pull-request.md")
-    sh(*git, "commit", "-q", "-m", "text")
+    sh(*git, "commit", "-q", "--allow-empty", "-m", "text")  # Empty: the change has the same file, and its scan reads it.
     scanned = read(*git, "rev-parse", "HEAD").strip()
-    output = work.parent / f"{work.name}.scan"
-    # Main's scanner on the other repository: `git` reads GIT_DIR.
-    sh("python3", "-m", "scripts.factory.privacy_scan", "scan",
-       env=os.environ | {"BEFORE": base, "AFTER": scanned, "GIT_DIR": str(work / ".git"), "GITHUB_OUTPUT": str(output)})
-    if output.read_text().strip() != "hit=false":
-        raise SystemExit("privacy check failed")
-    sh("gitleaks", "git", "--no-banner", "--redact=100", "--log-level", "error", "--ignore-gitleaks-allow",
-       f"--log-opts={base}..{scanned}", work)
+    for number, (before, after) in enumerate(((base, head), (head, scanned))):
+        output = work.parent / f"{work.name}.scan{number}"
+        # Main's scanner on the other repository: `git` reads GIT_DIR.
+        sh("python3", "-m", "scripts.factory.privacy_scan", "scan",
+           env=os.environ | {"BEFORE": before, "AFTER": after, "GIT_DIR": str(work / ".git"), "GITHUB_OUTPUT": str(output)})
+        if output.read_text().strip() != "hit=false":
+            raise SystemExit("privacy check failed")
+        sh("gitleaks", "git", "--no-banner", "--redact=100", "--log-level", "error", "--ignore-gitleaks-allow",
+           f"--log-opts={before}..{after}", work)
     branch = f"mac-builder/{issue}-{os.environ['GITHUB_RUN_ID']}"
     sh(*git, "-c", "credential.helper=", "-c", "credential.helper=!gh auth git-credential",
        "push", "-q", remote, f"{head}:refs/heads/{branch}")

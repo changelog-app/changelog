@@ -270,6 +270,13 @@ class RepairTests(unittest.TestCase):
             notes[6] = short
             self.assertTrue(self.worker["detail"](REPO, HEAD, None).endswith("CI stopped early, so later tests may fail too."))
 
+    def test_a_builder_pr_the_app_opened_gets_copilots_rounds_once_copilot_has_it(self):
+        pr = PR | {"user": {"id": 368122559, "type": "Bot", "login": "app"}, "assignees": [{"id": 198982749}],
+                   "head": PR["head"] | {"ref": "mac-builder/70-900"}}
+        for change, right in (({}, True), ({"assignees": []}, False), ({"head": pr["head"] | {"ref": "fix/privacy-revert-1"}}, False),
+                              ({"head": pr["head"] | {"repo": {"full_name": "someone/repo"}}}, False)):
+            self.assertEqual(bool(self.worker["eligible"](pr | change, REPO, ["lead"])), right, change)
+
     def test_repair_requests_count_from_a_restart(self):
         def ask(sha):
             return {"user": OWNER, "created_at": "t", "updated_at": "t", "body": self.worker["message"](7, sha * 40, self.worker["CHECKS"])}

@@ -108,5 +108,6 @@ No thinking time in it. It ran the version from [#792](https://github.com/change
   of a real idea with the agent. The owner's next small one shows it.
 
 ## Consequences
-No key created. App key: one more job, see `open`. Worst case Copilot spend ([threat model](../THREAT-MODEL.md)). Pilot
+No key created. App key: one more job, see `open`. Worst cases: Copilot spend, wrong writes to pull requests, what a stolen App key can
+do ([threat model](../THREAT-MODEL.md)). Pilot
 ends with a report; keep, change or delete this workflow then.
