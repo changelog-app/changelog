@@ -11,7 +11,8 @@ Read `$ROOT/brief.md` first: the idea, its approved plan, and later decisions. D
    own screen test from `scripts/screenshot-sets/`, like `builder ui QuickLogScreenshotTests/testTimeline`. Each state you changed
    needs its light and dark picture in that test and its list, as `AGENTS.md` says. All other tests, and the pictures the review
    compares, come from the pull request's own round. So does `testQuickLogEditor`, which leaves a simulator that stays light: run
-   `WidgetScreenshotTests/testWidgetBoards` instead.
+   `WidgetScreenshotTests/testWidgetBoards` instead. It never opens the widget's edit screen: for a change there also take that
+   screen with `builder look`, opened as in `WidgetScreenshotTests+QuickLog.swift`, in light only.
 4. Read your own diff (`git diff`) as a strict reviewer: missing parts of the plan, broken states, data loss, privacy.
 5. `builder done`. It refuses until step 3 passed on the current code.
 

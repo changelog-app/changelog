@@ -1,6 +1,6 @@
 """Mac builder pilot (owner 2026-12-26, ADR 0026): one Copilot agent builds a planned idea on a free GitHub Mac.
 
-.github/workflows/mac-builder.yml runs brief, watch, prepare, slice, finish and, on Linux, push, from main's copy.
+.github/workflows/mac-builder.yml runs brief, watch, prepare, agent, finish and, on Linux, push, from main's copy.
 The agent runs `builder build|look|unit|ui|lint|wait|done|stuck`: one at a time, the next one waits. One simulator stays on for
 the whole run: a restart before each command cost about 4 minutes.
 """
@@ -28,7 +28,7 @@ import zipfile
 
 OWNER, BOT = 49215128, 41898282
 MODEL, CLI, CREDITS = "claude-opus-5.6", "1.0.129", 3000
-SLICE, RUN, SAVE_EVERY, LIMIT = 30 * 60, 165 * 60, 10 * 60, 30 * 60
+RUN, SAVE_EVERY, LIMIT = 280 * 60, 10 * 60, 30 * 60  # Seconds: the agent, between saves, one command.
 BLOCKED = ("github.com", "www.github.com", "raw.githubusercontent.com", "codeload.github.com", "gist.github.com")
 DENIED = ("sudo", "curl", "wget", "gh", "ps", "xcodebuild", "npm", "npx", "pip", "pip3", "brew", "git fetch", "git pull",
           "git clone", "git push", "git remote", "git commit", "git ls-remote")
@@ -168,7 +168,7 @@ def watch():
     environment, a file or a log."""
     access, sent, lines = json.load(sys.stdin), "-", ""
     SAVE.mkdir(parents=True, exist_ok=True)
-    for minute in range(185):
+    for minute in range(300):
         due = time.monotonic() + 60
         try:
             row = vitals()
@@ -293,39 +293,39 @@ def commands():
                 yield f"{event.get('timestamp', '')} {data['toolName']}: {args.get('command') or args.get('path') or args.get('pattern') or args}"
 
 
-def slice_():
-    state = load()
-    if state.get("finished"):
-        return print(f"Already finished: {state['finished']}.")
-    end = min(time.time() + SLICE, state["started"] + RUN)
-    usage, turns, key = ROOT / "usage.json", 0, os.environ["COPILOT_GITHUB_TOKEN"]
-    while (left := end - time.time()) > 90 and turns < 8 and not load().get("finished"):
-        # The last slice or turn left a command running: no credits for waiting.
-        if (ROOT / "home/session-state").exists() and running():
+def agent():
+    """Until the change is proven or stuck, or time or credits run out."""
+    end, usage, turns, saved, key = load()["started"] + RUN, ROOT / "usage.json", 0, 0, os.environ["COPILOT_GITHUB_TOKEN"]
+
+    def checkpoint():  # Also at the start, so a resumed run can be resumed. A failed save is tried again within seconds.
+        nonlocal saved
+        if time.time() - saved > SAVE_EVERY:
+            try:
+                save(key)
+                saved = time.time()
+            except (OSError, ValueError, subprocess.SubprocessError) as error:
+                print(f"Not saved this time: {type(error).__name__}", flush=True)
+    while end - time.time() > 90 and turns < 40 and not load().get("finished"):
+        checkpoint()
+        if turns and running():  # The last turn left a command running: no credits for waiting.
             time.sleep(10)
             continue
-        first = not (ROOT / "home/session-state").exists()
-        prompt = (ROOT / "prompt.md").read_text().replace("$ROOT", str(ROOT)) if first else (
-            "Continue the same task from where you stopped. A `builder` command may still run: `builder wait`. "
-            "You are finished only after `builder done` or `builder stuck`.")
-        agent = copilot(prompt, state["session"], usage)
+        told = any('"user.message"' in log.read_text(errors="replace") for log in (ROOT / "home/session-state").glob("*/events.jsonl"))
+        prompt = (ROOT / "prompt.md").read_text().replace("$ROOT", str(ROOT)) if not told else (  # A CLI can die before that.
+            "Continue the same task from where you stopped. You are finished only after `builder done` or `builder stuck`.")
+        cli = copilot(prompt, load()["session"], usage)
         turns += 1
         try:
-            while agent.poll() is None and (left := end - time.time()) > 0:
-                try:
-                    agent.wait(timeout=min(left, SAVE_EVERY))
-                except subprocess.TimeoutExpired:
-                    try:
-                        save(key)
-                    except (OSError, ValueError, subprocess.SubprocessError) as error:
-                        print(f"Not saved this time: {type(error).__name__}", flush=True)
+            while cli.poll() is None and (left := end - time.time()) > 0:
+                with contextlib.suppress(subprocess.TimeoutExpired):
+                    cli.wait(timeout=min(left, 10, SAVE_EVERY))
+                checkpoint()
+                end = min(end, time.time() + 60) if load().get("finished") else end  # A CLI that stays would hold the Mac.
         finally:  # Also when the key was found in the saved files.
-            if agent.poll() is None:
-                agent.send_signal(signal.SIGINT)
-                try:
-                    agent.wait(timeout=60)
-                except subprocess.TimeoutExpired:
-                    agent.kill()
+            cli.send_signal(signal.SIGINT)  # Neither signal does anything once it has ended.
+            with contextlib.suppress(subprocess.TimeoutExpired):
+                cli.wait(timeout=60)
+            cli.kill()
         if usage.exists():
             credits = round(json.loads(usage.read_text())["totalNanoAiu"] / 1e9, 1)
             update(credits=credits)
@@ -382,7 +382,7 @@ def passed(name, mark):
 def xcodebuild(*args):
     signing = ("CODE_SIGNING_ALLOWED=YES", "CODE_SIGN_IDENTITY=-", "CODE_SIGN_STYLE=Manual", "DEVELOPMENT_TEAM=")
     tests = {"NSUnbufferedIO": "YES", "TEST_RUNNER_FRESH_QUICK_LOG_SIMULATOR": "1", "TEST_RUNNER_WIDGET_FACES": "1",
-             "TEST_RUNNER_QA_TOUR_DIR": str(SAVE / "pictures")}
+             "TEST_RUNNER_QA_TOUR_DIR": str(ROOT / "tour")}
     sh("xcodebuild", "-project", "Changelog.xcodeproj", "-scheme", "Changelog", "-onlyUsePackageVersionsFromResolvedFile",
        "-destination", f"platform=iOS Simulator,id={load()['phone']}", "-derivedDataPath", DERIVED, *signing, *args, cwd=APP,
        env=os.environ | tests)
@@ -404,7 +404,7 @@ def test(*names, skip=()):
     real failure: 22 minutes in six runs."""
     only, result, shots = [f"-only-testing:{name}" for name in names], ROOT / "tests.xcresult", ROOT / "shots"
     build(*only)
-    for path in (result, shots):
+    for path in (result, shots, ROOT / "tour"):
         shutil.rmtree(path, ignore_errors=True)
     sh("xcrun", "simctl", "bootstatus", load()["phone"], "-b", quiet=True)
     sh("xcrun", "simctl", "uninstall", load()["phone"], "com.kivarsha.changelog")
@@ -421,12 +421,12 @@ def test(*names, skip=()):
 def pictures(result, shots):
     sh("xcrun", "xcresulttool", "export", "attachments", "--path", result, "--output-path", shots, check=False, quiet=True)
     (SAVE / "pictures").mkdir(parents=True, exist_ok=True)
-    for own in load(shots / "manifest.json"):
-        for shot in own["attachments"]:
-            if shot["exportedFileName"].endswith(".png"):
-                out = SAVE / "pictures" / (re.match("[A-Za-z0-9-]+", shot["suggestedHumanReadableName"])[0] + ".png")
-                sh("sips", "-Z", "1100", shots / shot["exportedFileName"], "--out", out, quiet=True)
-                print(f"picture: {out}")
+    found = [(shots / s["exportedFileName"], s["suggestedHumanReadableName"]) for own in load(shots / "manifest.json") for s in own["attachments"]]
+    for file, name in found + [(file, file.name) for file in (ROOT / "tour").glob("*")]:  # QATour writes its own files.
+        if file.suffix == ".png":
+            out = SAVE / "pictures" / (re.match("[A-Za-z0-9-]+", name)[0] + ".png")
+            sh("sips", "-Z", "1100", file, "--out", out, quiet=True)
+            print(f"picture: {out}")
 
 
 def look():
@@ -570,7 +570,7 @@ def push():
     sh(*git, "checkout", "-q", "FETCH_HEAD")
     sh(*git, "apply", "--index", result / "change.patch")
     paths = check_paths(*git)
-    sh(*git, "commit", "-q", "-m", f"feat: Mac builder pilot result\n\nReplay, not for merge.\n\nRefs #{issue}")
+    sh(*git, "commit", "-q", "-m", f"feat: build idea on Mac\n\nRefs #{issue}")
     head = read(*git, "rev-parse", "HEAD").strip()
     output = work.parent / f"{work.name}.scan"
     # Main's scanner on the other repository: `git` reads GIT_DIR.
@@ -587,7 +587,7 @@ def push():
 
 
 WORK = {"first": first, "build": build, "look": look, "unit": unit, "ui": ui, "lint": lint}
-NOW = {"brief": brief, "watch": watch, "prepare": prepare, "slice": slice_, "finish": finish, "push": push, "job": job,
+NOW = {"brief": brief, "watch": watch, "prepare": prepare, "agent": agent, "finish": finish, "push": push, "job": job,
        "wait": wait, "done": done, "stuck": stuck}
 
 if __name__ == "__main__":
