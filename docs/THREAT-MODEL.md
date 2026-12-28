@@ -116,8 +116,8 @@ proof of enforcement.
   `mac-builder.yml`: `main`, owner account only, Linux, env `factory-write`, main's code only. Token: pull requests write, nothing
   else; invariants pin that. It can't push or merge. Worst case: a bug opens, closes, rewords or approves pull
   requests (none needs an approval). A stolen key can do more (hardening requirements below); same protected place as before.
-  Text comes from the agent, scanned like the change. Main's code refuses a mention outside code, `@copilot` anywhere, HTML comments
-  (factory markers) and a closing word for another issue. Whether the text is true: review judges it against the diff.
+  Text comes from the agent, scanned like the change. Main's code refuses any `@`, also in code or as an HTML entity,
+  HTML comments (factory markers) and a closing word for another issue. Whether the text is true: review judges it against the diff.
   Factory rules count such a PR as the owner's: App account and `mac-builder/*` in this repository, both needed.
   Same chat: fix rounds may start by themselves with the owner's token, at most two per PR, never under `factory:halt` or
   `factory:parked`. Not built yet.

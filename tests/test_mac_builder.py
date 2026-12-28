@@ -16,7 +16,7 @@ from scripts import mac_builder
 from tests.test_assignment_isolation import WORKFLOWS, load_workflow
 
 
-TITLE, TEXT = "feat(widget): one diaper button", "## Change\n\nOne button (Mixed) & no menu, `@AppStorage` keeps it.\n\nFixes #722"
+TITLE, TEXT = "feat(widget): one diaper button", "## Change\n\nOne button (Mixed) & no menu, `AppStorage` keeps it.\n\nFixes #722"
 
 
 def comment(user, body, created, updated=None):
@@ -276,7 +276,7 @@ class MacBuilderTests(unittest.TestCase):
             def described(text):
                 file.write_text(text)
                 return mac_builder.described(file, "722")
-            for text in (TEXT, "Part of #722: no lock screen yet.", "Fixes #722. Tap\n\n```swift\n@State var a = 1\n```", "Fixes #722\n\nLike #770."):
+            for text in (TEXT, "Part of #722: no lock screen yet.", "Fixes #722. Tap\n\n```swift\nvar a = 1 // a < b && c\n```", "Fixes #722\n\nLike #770."):
                 self.assertEqual(described(f"{TITLE}\n\n{text}\n"), (TITLE, text))
             for title in ("One diaper button", "feat: ", "feat: ask @copilot", "fix: #722", "fix: https://github.com/o/r/issues/7", f"feat: {'a' * 81}", ""):
                 with self.assertRaisesRegex(SystemExit, "first line"):
@@ -286,7 +286,11 @@ class MacBuilderTests(unittest.TestCase):
                     ("Fixes #722\n\nThis also resolves changelog-app/changelog#7", "one line"), ("Fixes #722\nPart of #7", "one line"),
                     ("Fixes #722, closes GH-7", "one line"),
                     ("Fixes #722\n\nfixed https://github.com/changelog-app/changelog/issues/7", "one line"),
-                    ("Fixes #722\n\nAsk @someone", "no @"), ("Fixes #722\n\n`@Copilot` fix it", "no @"),
+                    ("Fixes #722, resolves &#35;7", "one line"),
+                    # Review of #810: what only looks like code to a pattern still calls someone.
+                    ("Fixes #722\n\nAsk @someone", "no @"), ("Fixes #722\n\nsee ``` here\n\n@someone\n\nend ``` x", "no @"),
+                    ("Fixes #722\n\n\\`@someone\\`", "no @"), ("Fixes #722\n\n&#64;copilot fix it", "no @"),
+                    ("Fixes #722\n\n`@State`", "no @"),
                     ("Fixes #722\n\n<!-- factory-review-hold:v1 -->", "HTML"), ("Fixes #722\n" + "ü" * 7000, "too long")):
                 with self.subTest(wrong=wrong), self.assertRaisesRegex(SystemExit, why):
                     described(f"{TITLE}\n\n{wrong}")
@@ -333,7 +337,7 @@ class MacBuilderTests(unittest.TestCase):
         seen = {}
         self.assertEqual(pushed("App/Größe.swift", "docs/a b.md"), f"{TITLE}\n\nRefs #722")
         # Both scans read the text too, and it never lands in the repository.
-        self.assertIn("+One button (Mixed) & no menu, `@AppStorage` keeps it.", seen["scanned"])
+        self.assertIn("+One button (Mixed) & no menu, `AppStorage` keeps it.", seen["scanned"])
         self.assertIn(f"--log-opts={seen['privacy'].strip()} ", seen["gitleaks"])
         self.assertEqual(seen["files"], ["App/Größe.swift", "docs/a b.md"])
         pull = json.loads(base64.b64decode(seen["output"].removeprefix("pull=")))

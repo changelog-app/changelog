@@ -52,7 +52,7 @@ The pull request goes in `$ROOT/save/pull-request.md`, for a reviewer who has th
   instead, then what is missing.
 - Verification: each proof that passed on the final code, each changed screen with the names of its light and dark picture, and what
   nobody has checked yet, like something only a real iPhone shows. Only what you did and saw.
-- No `@` outside code, no HTML comments, no other issue as fixed.
+- No `@` anywhere, not in code either, no HTML comments, no other issue as fixed.
 
 Rules:
 - `builder` is the only way to build, test and use the simulator. One command runs at a time, the next one waits for it. Give it the

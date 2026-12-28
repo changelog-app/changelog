@@ -10,6 +10,7 @@ import contextlib
 from datetime import datetime, timezone
 import fcntl
 import hashlib
+import html
 import io
 import json
 import os
@@ -476,15 +477,15 @@ def described(file, issue):
     Copilot, close another idea or look like a factory marker."""
     title, _, text = (file.read_text() if file.exists() else "").strip().partition("\n")
     text = text.strip()
-    code = re.compile(r"```.*?```|`[^`\n]*`", re.S)
+    shown = html.unescape(text)  # `&#64;` shows as an @ as well.
     wrong = [why for bad, why in (
         (not TITLE.fullmatch(title) or NAMING.search(title), "the first line is the title, like `feat(timeline): swipe left to delete an entry`, "
                                      "at most 80 characters after the colon, without # @ < backticks or an issue"),
-        (len(NAMING.findall(text)) != 1 or not re.search(rf"(?m)^(?:Fixes|Part of) #{int(issue)}\b", text),
+        (len(NAMING.findall(shown)) != 1 or not re.search(rf"(?m)^(?:Fixes|Part of) #{int(issue)}\b", text),
          f"one line starts with `Fixes #{int(issue)}`, or with `Part of #{int(issue)}` if something is missing, and no other "
          "words close an issue or call this a part of one"),
-        ("@" in code.sub("", text) or "@copilot" in text.lower(), "no @ outside code, and no call to Copilot anywhere"),
-        ("<!--" in text, "no HTML comments"),
+        ("@" in shown, "no @ anywhere, not in code either: write an attribute like `State` without it"),
+        ("<!--" in shown, "no HTML comments"),
         (len(text) > TEXT, f"it is too long: {len(text)} of {TEXT} characters")) if bad]
     if wrong:
         raise SystemExit(f"Not done. Correct {file}: {'; '.join(wrong)}.")
