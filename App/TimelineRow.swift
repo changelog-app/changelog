@@ -4,7 +4,6 @@ import SwiftUI
 struct TimelineRow: View {
   let item: TimelineEntry
   let running: Bool
-  var showsDate = false
   /// The store's clock. A running timer never shows an older time after the app returns.
   var clock = Date.distantPast
   var sync: RowSync?
@@ -19,7 +18,7 @@ struct TimelineRow: View {
   private var entry: Entry { item.shownValue }
 
   var body: some View {
-    let time = entry.date.formatted(date: showsDate ? .abbreviated : .omitted, time: .shortened)
+    let time = entry.date.formatted(date: .omitted, time: .shortened)
     if running {
       let started = sync?.subtitle(after: "Started \(time)") ?? "Started \(time)"
       let spokenStart = sync == nil ? "\(started)." : started
@@ -61,7 +60,7 @@ struct TimelineRow: View {
         unsent.pending
         && (graceCompleted == unsent.savedAt
           || UnsentEntryIndicator.isVisible(savedAt: unsent.savedAt, now: .now))
-      let stacked = typeSize.isAccessibilitySize || showsDate
+      let stacked = typeSize.isAccessibilitySize
       let stackedSplit = typeSize.isAccessibilitySize && item.nursingSplit != nil
       let layout =
         stackedSplit

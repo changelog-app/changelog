@@ -24,7 +24,7 @@ Never stop it for them.
 
 Save the return location, settings and widget state. Open Today with a fresh synthetic journal.
 Today shows sample feeds, diapers and estimates. Timeline shows the same events, edits and attribution.
-Growth starts with sample measurements. Use separate preferences, drafts, undo history, timers and queues.
+Trends starts with sample entries and measurements. Use separate preferences, drafts, undo history, timers and queues.
 Hide real account details, files, imports, exports and destructive real-data actions.
 Never copy or upload real entries. Reject writes from a previous mode, including late sync and widget actions.
 

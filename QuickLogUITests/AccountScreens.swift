@@ -53,7 +53,7 @@ extension QuickLogScreenshotTests {
     XCTAssertTrue(gear.waitForExistence(timeout: 10))
     if !accessibility {
       XCTAssertEqual(
-        app.tabBars.buttons.allElementsBoundByIndex.map(\.label), ["Today", "Timeline", "Growth"])
+        app.tabBars.buttons.allElementsBoundByIndex.map(\.label), ["Today", "Timeline", "Trends"])
       try shoot(
         app, scroll: app.scrollViews.firstMatch, named: "account-light-tabs",
         check: { _, mode in if mode == .dark { try assertDarkTab("Timeline", in: app) } })

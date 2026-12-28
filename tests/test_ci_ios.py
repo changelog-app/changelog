@@ -363,7 +363,7 @@ class ScreenshotExportTests(unittest.TestCase):
         names = self.named(self.AREAS)
         self.assertGreater(len(names), 25)
         # Another area's picture and XCTest's own attachments stay behind; further pages of a named page 1 come along.
-        extra = ["quick-log-light-3", "settings-dark", "growth-dark-2", "Screenshot", "quick-log-light-12"]
+        extra = ["quick-log-light-3", "settings-dark", "trends-dark-2", "Screenshot", "quick-log-light-12"]
         self.assertEqual(self.export([*names, *extra]), (0, "", sorted([*names, "quick-log-light-3"])))
         # XCTest retry: only the last repetition counts (#401 run 50265498398).
         self.assertEqual(self.export(names, stale=names[:4]), (0, "", sorted(names)))

@@ -57,14 +57,14 @@ extension QuickLogScreenshotTests {
     try acrossSizeBoundary(in: app, retaining: app.navigationBars["Edit entry"])
     tapWhenEnabled(app.buttons["Cancel"])
 
-    tapWhenEnabled(app.tabBars.buttons["Growth"])
+    tapWhenEnabled(app.tabBars.buttons["Trends"])
     tapWhenEnabled(app.buttons["addMeasurement"])
     try acrossSizeBoundary(in: app, retaining: app.navigationBars["Add measurement"])
     tapWhenEnabled(app.buttons["Cancel"])
 
     let tray = element("pinnedTray", in: app)
     let stop = app.buttons.matching(identifier: "stopNursing")
-    try acrossSizeBoundary(in: app, retaining: app.navigationBars["Growth"]) {
+    try acrossSizeBoundary(in: app, retaining: app.navigationBars["Trends"]) {
       XCTAssertEqual(stop.count, 1, "Expected one running-feed control")
       if sizeProbe("accessibility1", in: app).exists {
         XCTAssertTrue(tray.exists)

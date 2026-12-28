@@ -17,7 +17,7 @@
 
       switch self {
       case .standard:
-        return [
+        return QATrendsFixture.events + [
           CareEvent(date: now - 24 * minute, kind: .diaper(.wet)),
           start, change(to: .right, at: end - 12 * minute),
           change(to: .left, at: end - 4 * minute), stop,
@@ -26,7 +26,7 @@
         let bottle = CareEvent(
           date: now - 15 * minute,
           kind: .bottle(amount: Volume(value: 120, unit: .milliliters), milk: .formula))
-        return [
+        return QATrendsFixture.events + [
           start, CareEvent(date: now - 25 * minute, kind: .diaper(.wet)),
           change(to: .right, at: end - 30), stop, bottle,
         ]
