@@ -625,6 +625,9 @@ only, verifier-checked shape, not evidence; read errors → no line). Same way,
 `python3 -m scripts.factory.shots NAME…` (#585: first green iPhone round
 without its four boards). Logged, never blocks: fixtures can be incomplete.
 Queue: FIFO; `factory:unblocker` jumps the line, no extra slot.
+Ideas the owner filed go to the Mac builder, never to Copilot (owner 2026-12-28, [ADR 0026](decisions/0026-mac-builder-pilot.md)): same queue and evidence, no
+Copilot slot, only with variable `MAC_BUILDER_STARTS` = `on`, no open `factory:halt` and no earlier build (`assignment.had_build`). `assign` hands the number and
+`updated_at` to `builder-restart`, which starts it. The verifier refuses his idea for Copilot and anyone else's for the builder.
 No overlap (owner 2026-12-27, [ADR 0013](decisions/0013-factory-watchdog.md); `assignment.held`): plan names every file it
 changes, full path in backticks. First ready plain idea whose app paths (ci_paths `TRIGGERS`) miss all current work starts;
 none clear → nothing starts, log names each blocker (code can't see a file the plan forgot). Current work = open PR (its files plus its ideas' plans; local
@@ -1076,13 +1079,14 @@ pinned Xcode or its SDK major is missing, never the image default. Only `build` 
 CodeQL) uses `macos-26` + Xcode 26.6. Simulator picks require an iOS 27 runtime.
 `workflow-invariants.rb` rejects an unpinned macOS job or a dynamic runner.
 
-Mac builder pilot ([ADR 0026](decisions/0026-mac-builder-pilot.md)): `mac-builder.yml`, by hand, owner only. One agent
+Mac builder pilot ([ADR 0026](decisions/0026-mac-builder-pilot.md)): `mac-builder.yml`, owner's account only, by hand or by the controller with his token. One agent
 builds a planned idea on a free Mac: first build while it writes, quick looks at the spot in question, then lint, the
 unit test classes it names and the idea's own screen test once at the end, Mac free. Can't be built as planned: stops with a report. Work saved every
 10 min, load and memory every minute. Linux jobs: `push` scans change and PR text, pushes `mac-builder/<issue>-<run>`; `open`
 opens the PR as the factory App. Started again with an open PR of its own: `start` (Linux) collects must-fix, failed checks, owner's
 comments; the Mac fixes only those, a conflict with `main` in app files too; same branch, `open` closes and reopens for the checks. With variable `MAC_BUILDER_FIXES` = `on`, controller job `repair` starts such a run itself, twice
-per PR at most. Job `builder-restart` starts a build again that GitHub never gave a Mac; giving up, it comments on the idea. The PR round is the proof.
+per PR at most. Job `builder-restart` starts a build again that GitHub never gave a Mac; giving up, it comments on the idea. With
+`MAC_BUILDER_STARTS` = `on` it also starts his planned ideas, once each. At most one start per controller pass. The PR round is the proof.
 Any number at once, one per idea (`assignment.ahead`: of two in each other's way the later one stops). Overlap check before it starts: at most
 two app source files shared with each piece of current work; until it ends, its idea counts as current work for assignment. Review: narrower
 must-fix on those branches.

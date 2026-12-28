@@ -86,7 +86,25 @@ made mergeable by one agent on a free Mac. Planning, review and release stay.
   it, in a conflict fix the merge of both. GitHub refuses it otherwise: without `workflows` permission a push may bring a workflow file only as
   some branch has it now. Conflict, or git itself changes a refused path → no push, the run names the files, result stays in the artifact.
   No new permission. PR round tests the merged files. A fix without a merge changes no workflow on its branch → pushed as is.
-- Goal (owner 2026-12-27, from chat): "everything can be done on the cloud, without this laptop". Starting the first build stays by hand.
+- Goal (owner 2026-12-27, from chat): "everything can be done on the cloud, without this laptop". Starting the first build: by hand, or by itself, next point.
+- Planned ideas that start by themselves (owner 2026-12-28, from chat): an open idea he filed starts on the Mac builder with his token once it
+  is planned, has no open question and nothing stops it; oldest first. What the factory files for itself stays with Copilot. Price he
+  accepted: up to 5 h of a Mac and 3,000 credits per build before anyone looks. Off until the variable `MAC_BUILDER_STARTS` is `on`.
+  - His ideas never go to Copilot, switch on or off, build failed or not. So `factory:parked` means "waits on a concrete condition" again; before,
+    his ideas carried it to keep Copilot away. It stops the first start by itself, not a build that began or its PR: there the PR's own labels count.
+  - Same choice (`assignment.select`), same evidence, read again in `assign`, as for Copilot: unedited idea and plan, one receipt for a decision, no
+    `factory:parked`, `factory:rejected`, `needs:decision` or open design round, no open native `blocked_by`, never assigned to Copilot before. Also no
+    `factory:halt` on any open issue or PR. Overlap by the builder's rule above. Takes no Copilot seat. A plan without an app source file waits
+    only while other app work runs, as before.
+  - One build by itself per idea. Known from GitHub's run list, every page since the idea was filed: any run on `main` that names it ends that,
+    however it ended. Failed = `failure`; `builder stuck`, out of time or credits = `success` without a PR; cancelled by him = `cancelled`; PR closed
+    = has a run too. Next start by hand. List unreadable or over GitHub's 1,000 → no start.
+    Exception, decided by factory: a run its Linux job `start` refused (`failure`, job `build` skipped, first attempt) built nothing. It counts for an
+    hour only: other work got in between, and without the hour a refusal nobody foresaw would start run after run.
+  - `builder-restart` starts it: the one job that starts ideas. Lost builds go first, nothing starts after a fix round in the same pass.
+    Right before: no halt, idea unchanged since `assign` read it (`updated_at`, and `blocked_by`, which doesn't move that), no start of it in the
+    last hour, run list unchanged. From then on it is like a build he started: lost Mac → started again; a halt, a closed or edited idea
+    doesn't end it, cancelling the run does.
 - Text: agent writes title and description (`pull-request.md`); code puts `Fixes #N` on top, `Part of #N` if a line starts with
   `Missing`. Text goes into one code block: GitHub resolves nothing there, so what checks and scans read is what people see. Fence is
   longer than any in the text; more than 9 backticks in a row are refused, because past 255 GitHub closes a fence from inside.
@@ -130,8 +148,8 @@ made mergeable by one agent on a free Mac. Planning, review and release stay.
   only repository variable `MAC_BUILDER_FIXES` = `on` turns it on. Controller job `repair` starts it on the wakes Copilot's PRs use, once per
   version, next to other builder runs but never one of its own idea, not during a review or `ci-core`, not for a failure held as infra, flake or main's own. Bot note on the PR first, then the start: a failed
   start costs a round and the PR says so, also one GitHub didn't confirm in time. An edited note still counts. Someone pushes between note and start → that run fixes the newer version,
-  which may get the second round too; never more than two. `start` checks everything again. `factory:parked` on the idea only keeps Copilot away
-  from it and doesn't count; on the PR it does, like every other stop label. `factory:halt` counts wherever it sits, on any open issue or PR,
+  which may get the second round too; never more than two. `start` checks everything again. `factory:parked` on the idea only stops a first
+  start by itself and doesn't count here; on the PR it does, like every other stop label. `factory:halt` counts wherever it sits, on any open issue or PR,
   as for all work the factory starts itself. A build he starts by hand only looks at its own idea and PR.
   Decided by factory (2026-12-28): conflict alone → existing `@copilot` merge request instead, counted as a round. No Mac for it, the PR's
   iPhone round tests the merge. After two rounds the PR waits for a person, the 4 h stall note points at it.
@@ -149,7 +167,7 @@ made mergeable by one agent on a free Mac. Planning, review and release stay.
   never on its PR (owner 2026-12-28, from chat): how many tries since when, how to start by hand. Job gets `issues: write` for that, with
   GitHub's own token; his token only starts builds. Hidden marker in the comment names the newest lost run and ends the count: what he
   starts later is a new start, with five more and a comment of its own. Not the first lost run: that one drops out of the two-day
-  list, then the comment would come again. One start per controller pass, fix rounds and this together: GitHub lists a new run a little late.
+  list, then the comment would come again. One start per controller pass, fix rounds, this and planned ideas together: GitHub lists a new run a little late.
 - Invariants pin jobs, secrets, permissions, owner check.
 - First use: replays of #722 and #691 from their old base. Never merged.
 

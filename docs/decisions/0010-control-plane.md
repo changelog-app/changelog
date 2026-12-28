@@ -67,7 +67,10 @@ arm a PR outside the App-controlled handoff.
 Bounded repair may use `GH_AW_AGENT_TOKEN` in `factory-assign` to post a
 fixed, head-bound repair request as the owner; bot mentions do not wake
 Copilot. That write runs from `main`: no checkout, artifact download or PR
-code. Reporting uses the Actions token.
+code. Reporting uses the Actions token. Same token, same environment starts
+`mac-builder.yml` ([ADR 0026](0026-mac-builder-pilot.md)): fix rounds in `repair`,
+lost builds and the owner's planned ideas in `builder-restart` (owner
+2026-12-28, from chat).
 
 ## Consequences
 Owner accepts residual risk: agent could weaken in-repo guards for future
