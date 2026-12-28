@@ -47,8 +47,11 @@ Convert once to the selected unit. Never round to a step multiple. Keep the unit
 | 15.8 fl oz | 15.3 fl oz | 16 fl oz | Reverse to 15.8 fl oz |
 
 Replace the signed change with “Minimum” at the last positive step or “Maximum” at the sheet cap. Never clear the amount.
-Tick only when the value changes. Ignore extra travel beyond a limit. If conversion already exceeds the cap,
-keep the original on hold and allow only a decrease to a valid amount. Never save a conversion alone.
+Tick only when the value changes. Keep measuring from the original hold, even beyond a limit.
+On reversal, leave the limit only after crossing back inside the threshold that reached it.
+For example, from 495 mL, sliding right 72 pt shows 500 mL. Returning to 24 pt still shows 500 mL; 23 pt restores 495 mL.
+If conversion already exceeds the cap, keep the original on hold and allow only a decrease to a valid amount.
+Never save a conversion alone.
 
 ## D. Release and recovery
 
