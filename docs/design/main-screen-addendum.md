@@ -101,7 +101,7 @@ Move existing Today and Timeline cases to the unified screen without adding laun
 Capture top, halfway and far in light and dark, idle and nursing. Check Pump opens its sheet while nursing.
 Check AX5 and Undo above Stop nursing on the smallest phone.
 Compare open time and scrolling against main's Timeline on the same phone with months of synthetic entries.
-Update two-tab references in product, design and usage docs with the build.
+Update references to separate Today and Timeline tabs in product, design and usage docs when implementing [#798](https://github.com/changelog-app/changelog/issues/798).
 
 ## Rejected
 
