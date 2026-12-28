@@ -29,8 +29,11 @@ jobs:
     environment: factory
     timeout-minutes: 180
     permissions:
+      # issues, pull-requests: read = the check for work on the same app files, before anything is built.
       actions: read
       contents: read
+      issues: read
+      pull-requests: read
     outputs:
       done: ${{ steps.finish.outputs.done }}
     steps:
@@ -55,7 +58,7 @@ jobs:
         run: bash scripts/install-xcodegen.sh
       - name: Install pinned SwiftLint
         run: bash scripts/install-swiftlint-mac.sh
-      - name: Read the plan and the owner's decisions
+      - name: Check for work on the same files, read the plan and the owner's decisions
         env:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
@@ -63,6 +66,8 @@ jobs:
           BASE: ${{ inputs.base }}
           UNTIL: ${{ inputs.until }}
           RESUME: ${{ inputs.resume }}
+          FACTORY_OWNER_LOGIN: ${{ vars.FACTORY_OWNER_LOGIN || 'kivarsha' }}
+          ALLOWED_AUTHORS: ${{ vars.FACTORY_ALLOWED_AUTHORS || format('[{0}]', toJSON(vars.FACTORY_OWNER_LOGIN || 'kivarsha')) }}
         run: python3 -I scripts/mac_builder.py brief
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         if: inputs.resume != ''

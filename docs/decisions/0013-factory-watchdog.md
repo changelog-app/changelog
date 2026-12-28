@@ -119,6 +119,22 @@ round; a stall notice without a request drops the label and requests
 ask on its source item (owner 2026-12-22, was #79 cards; coordinator 2026-12-15; diagnose: coordinator decision 2026-12-16,
 measured: about 8 hand nudges on 12-15).
 
+No overlapping work (owner 2026-12-27, from chat): two ideas never change the
+same app files at once. 60 of 79 app PRs merged since 12-20 were open together
+with another on the same app source file, 29 got a conflict notice. Every plan names its files.
+Assignment starts the first ready idea clear of all current work, else none;
+the Mac builder ([ADR 0026](0026-mac-builder-pilot.md)) asks the same code. Before: order only, all
+overlap → oldest started anyway. Plan without an app source file (tests alone
+don't count, #775), or unreadable work = overlap while other app work runs.
+`factory:unblocker` keeps its priority. Weak spot: the plan's list. Plans of 71
+idea PRs since 12-20 named 119 of 1,015 changed source files, before the
+planner had to list them.
+No deadlock: a PR with a `STOP` label (parked, blocked, halted) holds nobody
+back, nor one untouched for 24 h (decided by factory: an abandoned local
+draft gets no label). Nobody rebases onto an unmerged PR: it can still change
+in review. Not solved: an overlap that shows up only after both started;
+conflict repair handles it.
+
 Parked issues: verify one unedited bot notice bound to current parking
 event (format in `AGENTS.md`). Remove only the parked label, once
 dependency completed or named decision answered. Skip halted issues; only

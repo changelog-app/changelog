@@ -45,8 +45,10 @@ rotate tokens.
    comments, which use the same token. The queue has three slots; set
    `FACTORY_MAX_IN_FLIGHT` to another positive integer to change that. An
    issue labeled `factory:unblocker` goes to the front of the queue without
-   an extra slot. To hold an issue back, mark it as blocked by another issue
-   with GitHub's native dependencies.
+   an extra slot. Two ideas that change the same app files never run at the
+   same time, so a slot can stay empty while the next idea waits. To hold an
+   issue back, mark it as blocked by another issue with GitHub's native
+   dependencies.
 9. Check that **Enable automations** is available for Agent Merge and that
    it can fix failed CI on a same-repository PR. Agent Merge doesn't merge
    PRs. Before you rely on agent commits, check authors and trailers on a

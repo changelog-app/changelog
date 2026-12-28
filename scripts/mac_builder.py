@@ -1,7 +1,8 @@
 """Mac builder pilot (owner 2026-12-26, ADR 0026): one Copilot agent builds a planned idea on a free GitHub Mac.
 
 Workflow steps (.github/workflows/mac-builder.yml), run from main's copy:
-  brief    issue, published plan and owner decisions, nobody else's text (read-only GitHub token)
+  brief    stops when current work changes the same app files; then issue, published plan and owner decisions, nobody else's
+           text (read-only GitHub token)
   watch    all job long: load, memory and the busiest processes, one artifact a minute, since a lost Mac loses its log
   prepare  the base commit without history or remote, a first build, then github.com blocked
   warmup   unit tests and one short UI test: does this Mac survive its simulator? Before any credits
@@ -100,6 +101,10 @@ def brief():
     idea = api(f"issues/{issue}")
     if idea["user"]["id"] not in (OWNER, BOT):
         raise SystemExit("The issue's author is not trusted.")
+    sys.path.insert(0, str(Path(__file__).resolve().parents[1]))  # `-I` leaves the checkout off sys.path.
+    from scripts.factory import assignment  # Here: later steps run this file alone, outside the checkout.
+    if why := assignment.builder_held(repo, issue, frozenset(json.loads(os.environ["ALLOWED_AUTHORS"]))):
+        raise SystemExit(f"::error::Not started, #{issue} waits: {why}. Start it again when that work is merged or closed.")
     pages = json.loads(read("gh", "api", "--paginate", "--slurp", f"repos/{repo}/issues/{issue}/comments?per_page=100"))
     plan, decisions = plan_and_decisions([c for page in pages for c in page], until)
     ROOT.mkdir(parents=True, exist_ok=True)

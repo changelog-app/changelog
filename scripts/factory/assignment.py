@@ -7,15 +7,16 @@ job accepts a grant from an event, dispatch input, PR branch or artifact.
 
 import hashlib
 from datetime import datetime, timedelta, timezone
+from functools import cache
 import json
 import os
 import re
 import subprocess
 
-from scripts.ci_paths import touches
+from scripts.ci_paths import APP, hit, names, touches
 from scripts.factory import decisions as d, shots
 from scripts.factory.owner_identity import is_owner
-from scripts.factory.watchdog import FIXES
+from scripts.factory.watchdog import FIXES, LINKS
 from scripts.factory.planner import (admitted_issue, form_requires_decision, parse_comment, revision,
                                      sensitive_areas)
 
@@ -32,9 +33,11 @@ DESIGN_HOLD = {"design:needed", "design:iterating"}
 DESIGN_TASK = "factory:design"
 PATHS = re.compile(r"`((?:App|Packages|Shared|Widgets|Controls|AppTests|QuickLogUITests|ControlIntentTests|QATour"
                    r"|scripts|tests|supabase|\.github)/[\w+./-]+|project\.yml)`")
-# Retro 2026-12-17: 0.7 conflict merges per idea PR. Prefer the first ready plain idea whose plan touches no app
-# path an in-flight idea touches; all overlap -> FIFO head. Bounded look-ahead keeps the queue fair.
-LOOKAHEAD = 5
+# Owner 2026-12-27 (ADR 0013): two ideas never change the same app file at once. 60 of 79 app PRs since 12-20 did. The
+# first ready plain idea clear of all current work starts, else none. A PR nobody touched for IDLE holds nobody back.
+IDLE = timedelta(days=1)
+BUILDER_RUNS = "actions/workflows/mac-builder.yml/runs"
+BUILDER_RUN = re.compile(r"Mac builder pilot, idea ([1-9]\d*)")  # Its `run-name`.
 FRESH_MAX = 10
 QUERY = """query($org:String!,$repo:String!,$n:Int!){repository(owner:$org,name:$repo){issue(number:$n){
 lastEditedAt timelineItems(last:100,itemTypes:[ASSIGNED_EVENT]){
@@ -267,7 +270,7 @@ def batched(read, issue, issues):
 
 
 def unrecorded(read, fn, *args):
-    """Ordering reads only: kept out of the evidence the verifier replays; any failure → None (plain FIFO)."""
+    """Overlap reads only: kept out of the evidence the verifier replays; any failure → None."""
     saved, read.checks = read.checks, {}
     try:
         return fn(*args)
@@ -278,10 +281,10 @@ def unrecorded(read, fn, *args):
 
 
 def plan_paths(read, number, plan=None):
-    """App paths (ci_paths TRIGGERS) named in the idea's plan comment, or its latest bot plan."""
+    """Files named in the idea's plan comment, or its latest bot plan."""
     plans = [c for c in read.comments(number)
              if (c["id"] == plan if plan else d.bot(c) and c["body"].startswith("Factory plan (v1)"))]
-    return {p for c in plans[-1:] for p in PATHS.findall(c["body"]) if touches([p])}
+    return {p for c in plans[-1:] for p in PATHS.findall(c["body"])}
 
 
 def local(repo, pull, allowed):
@@ -290,30 +293,83 @@ def local(repo, pull, allowed):
             and not pull["head"]["ref"].startswith("copilot/") and not labels(pull) & STOP)
 
 
-def in_flight(read, seats, pulls):
-    """App paths of current work: an open PR's changed files, else a reserved idea's plan."""
-    numbers = {p["number"] for p in pulls}
-    found = set()
-    for n in seats:
-        if n in numbers:
-            found |= {f["filename"] for f in read(f"pulls/{n}/files?per_page=100") if touches([f["filename"]])}
-        else:
-            found |= plan_paths(read, n)
+def app(paths):
+    return {p for p in paths if touches([p])}
+
+
+def vague(plan):
+    """No app source file named. Tests alone don't count: #775's plan named one test, its PR #780 clashed with #779."""
+    return not any(hit(p, APP) for p in plan)
+
+
+def building(read, ideas):
+    """Open ideas a Mac builder run (ADR 0026) other than this one works on. A closed idea there is a replay, never merged."""
+    return ideas & {int(m[1]) for r in read(BUILDER_RUNS)["workflow_runs"]
+                    if r["status"] == "in_progress" and r["head_branch"] == "main"
+                    and str(r["id"]) != os.environ.get("GITHUB_RUN_ID") and (m := BUILDER_RUN.fullmatch(r["display_title"]))}
+
+
+def in_flight(read, issues, pulls, seats, allowed):
+    """{open PR or idea in progress: its app files}: a PR's changed files plus the plans of the open ideas it names, an
+    idea's plan before its PR. Empty = not known yet, nothing pushed and a `vague` plan; work known to change no app file
+    is left out."""
+    ideas, opened, found = {i["number"] for i in issues}, {p["number"]: p for p in pulls}, {}
+    for n in {*seats, *(p["number"] for p in pulls if local(read.repo, p, allowed)), *building(read, ideas)}:
+        changed, plans = set(), {n}
+        if pull := opened.get(n):
+            if datetime.now(timezone.utc) - d.timestamp(pull["updated_at"]) > IDLE:
+                continue
+            changed = set(names(read(f"pulls/{n}/files?per_page=100")))
+            plans = ideas & {int(m) for m in LINKS.findall(pull["body"] or "")}
+        files = changed.union(*(plan_paths(read, i) for i in plans))
+        if app(files) or not files:
+            found[n] = app(files) if changed or not vague(files) else set()
     return found
+
+
+def held(read, issue, plan, busy):
+    """Why this idea waits for current work (`in_flight`), else None. A `vague` plan and work with unknown files overlap
+    all. An unblocker keeps its priority."""
+    if issue["number"] in (busy or ()):
+        return "it is in progress already"
+    if UNBLOCKER in labels(issue) or busy == {}:
+        return None
+    if busy is None:
+        return "the files of current work can't be read"
+    mine = app(unrecorded(read, plan_paths, read, issue["number"], plan) or ())
+    if vague(mine):
+        return "its plan names no app source file and other app work is in progress: " + ", ".join(f"#{n}" for n in sorted(busy))
+    same = {n: sorted({p for p in mine if hit(p, files)} | {p for p in files if hit(p, mine)})
+            for n, files in sorted(busy.items())}
+    return "; ".join(f"#{n} changes {', '.join(same[n])} too" if same[n] else f"#{n} names no file yet"
+                     for n in same if same[n] or not busy[n]) or None
+
+
+def survey(read):
+    """Open issues, open PRs, Dependabot majors and taken seats."""
+    issues = read("issues?state=open&per_page=100")
+    pulls = read("pulls?state=open&per_page=100")
+    majors = {p["number"]: major(read, p) for p in pulls if "factory:major-pending" in labels(p)}
+    seats = occupied(issues, [p for p in pulls if majors.get(p["number"]) != "expired"],
+                     {n for n, state in majors.items() if state == "occupied"}, read)
+    return issues, pulls, majors, seats
+
+
+def builder_held(repo, number, allowed):
+    """`held` for the Mac builder, before it starts on this idea. A closed idea is a replay: nothing to hold."""
+    read = Reads(repo)
+    issues, pulls, _, seats = survey(read)
+    issue = next((i for i in issues if i["number"] == number), None)
+    return issue and held(read, issue, None, unrecorded(read, in_flight, read, issues, pulls, seats, allowed))
 
 
 def select(repo, allowed, limit):
     if not 1 <= limit <= 999999999:
         raise ValueError("invalid assignment limit")
     read = Reads(repo)
-    issues = read("issues?state=open&per_page=100")
-    pulls = read("pulls?state=open&per_page=100")
-    majors = {p["number"]: major(read, p) for p in pulls if "factory:major-pending" in labels(p)}
-    seats = occupied(issues, [p for p in pulls if majors.get(p["number"]) != "expired"],
-                     {n for n, state in majors.items() if state == "occupied"}, read)
-    working = {**seats, **{p["number"]: True for p in pulls if local(repo, p, allowed)}}  # Order only, never the limit.
+    issues, pulls, majors, seats = survey(read)
     shared = read.checks.copy()
-    head, busy, looked = None, None, 0
+    busy = cache(lambda: unrecorded(read, in_flight, read, issues, pulls, seats, allowed))
     # FIFO; an unblocker jumps the line but never gets an extra seat.
     for issue in sorted(issues, key=lambda i: (UNBLOCKER not in labels(i), i["created_at"], i["number"])):
         n = issue["number"]
@@ -333,6 +389,9 @@ def select(repo, allowed, limit):
         if grant:
             if not (type(n) is int and n > 0):
                 raise ValueError("invalid issue number")
+            if "head" not in grant and (why := held(read, issue, grant.get("plan"), busy())):
+                print(f"#{n} waits: {why}.")
+                continue
             live = read(f"issues/{n}")
             if any(live[k] != issue[k] for k in ("number", "state", "title", "body", "labels", "assignees", "user", "updated_at")):
                 continue
@@ -346,24 +405,7 @@ def select(repo, allowed, limit):
                 role = "implementer_sensitive" if sensitive_areas(issue["body"]) else grant["role"]
                 grant["model"] = subprocess.check_output(["ruby", "scripts/factory/models.rb",
                     ".github/factory/models.yml", role], text=True).strip()
-            result = grant | {"number": n, "checks": dict(read.checks), "role": grant.get("role", "major")}
-            # Unblocker and major launches keep their FIFO place; only plain ideas yield to avoid overlap.
-            plain = "head" not in grant and UNBLOCKER not in labels(issue)
-            if head is None and (not plain or not working):
-                return result
-            if not plain:
-                continue
-            head = head or result
-            busy = unrecorded(read, in_flight, read, working, pulls) if busy is None else busy
-            if busy is None:
-                return head
-            mine = unrecorded(read, plan_paths, read, n, grant.get("plan"))
-            if mine is not None and not mine & busy:
-                return result
-            looked += 1
-            if looked >= LOOKAHEAD:
-                break
-    return head
+            return grant | {"number": n, "checks": dict(read.checks), "role": grant.get("role", "major")}
 
 
 def freshness(repo, plan_id):
