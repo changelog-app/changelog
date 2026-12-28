@@ -186,9 +186,9 @@ class Ideas:
         if any(m is not None and not f.items.get(m, {}).get("idea") for m in (n, other)):
             return None
         source = flow_fetch.Source(REPO, cache=self.cache)
-        wanted = {r["id"]: r for m in (n, other) if m for r in f.builds.get(m, []) if r["status"] == "completed"}
-        if wanted:  # The average build from before is shown next to a build only.
-            wanted |= {r["id"]: r for r in flow_idea.old_builds(f)}
+        own = [r for m in (n, other) if m for r in f.builds.get(m, [])]
+        # The average build from before is shown next to a build only, a running one too.
+        wanted = {r["id"]: r for r in own + (flow_idea.old_builds(f) if own else []) if r["status"] == "completed"}
 
         def log(run):
             try:

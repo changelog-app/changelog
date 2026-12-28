@@ -81,6 +81,11 @@ def builds(f, runs, logs):
     return {rid: parts for rid, parts in out.items() if any(step == "Copilot coding" for _, _, step in parts)}
 
 
+def unread(f, made, logs):
+    """A finished build of `builds` without its saved steps: its tests count as writing."""
+    return any(not logs.get(rid) and f.runs[rid]["status"] == "completed" for rid in made)
+
+
 def rounds(f, prs):
     """[([(start, end, step)], how it ended)] per test round that asked for a Mac, oldest first."""
     out = []
@@ -123,7 +128,7 @@ def story(f, n, logs):
     return {"n": n, "title": rec["title"], "url": rec["url"], "open": rec["open"], "start": road[0][0], "end": road[-1][1],
             "road": told, "sums": sums, "builds": list(made.values()), "rounds": rounds(f, rec["prs"]),
             "building": any(f.runs[rid]["status"] != "completed" for rid in made),
-            "unread": any(not logs.get(rid) and f.runs[rid]["status"] == "completed" for rid in made),
+            "unread": unread(f, made, logs),
             "by_hand": any(f.kind(p) == "Off-factory PR" for p in rec["prs"])}
 
 
@@ -161,10 +166,11 @@ def typical(f, logs):
     if not middle:
         return None
     all_rounds = [lengths(parts) for s in middle for parts, _ in s["rounds"]]
-    macs = [lengths(parts) for parts in builds(f, old_builds(f), logs).values()]
+    old = builds(f, old_builds(f), logs)
+    macs = [lengths(parts) for parts in old.values()]
     return {"sums": mean([s["sums"] for s in middle]), "count": len(rows), "from": end - WEEK, "to": end,
             "rounds": (len(all_rounds) / len(middle), mean(all_rounds)) if all_rounds else None,
-            "builds": mean(macs) if macs else None, "mac_count": len(macs)}
+            "builds": mean(macs) if macs else None, "mac_count": len(macs), "unread": unread(f, old, logs)}
 
 
 # Drawing.
@@ -322,10 +328,10 @@ def html(mine, base, other=None):
                      + (f' The Mac build before is the average of {count(base["mac_count"], "build")}.' if mine["builds"] and base["builds"] else ""))
     if mine["by_hand"]:
         notes.append("Part of this idea was built by hand. That work isn't recorded, so it shows as waiting.")
-    if mine["building"]:
+    if mine["building"] or other and other["building"]:
         notes.append("A Mac build is running. Until it ends, its tests count as writing.")
-    if mine["unread"]:
-        notes.append("The details of a Mac build couldn't be read, so its tests count as writing.")
+    if mine["unread"] or (other["unread"] if other else mine["builds"] and base["unread"]):
+        notes.append("Some details of these Mac builds couldn't be read, so part of their tests counts as writing.")
     return (f'<h3><a href="{esc(mine["url"])}">#{mine["n"]}</a> {esc(mine["title"])}</h3>'
             f'<p class="big">{lasted(now)} <span>from idea to {"now, not merged yet" if mine["open"] else "merged"}</span> '
             f'{change(now, was, other)}</p><div class="kinds">{numbers}</div>{road(mine, against, name)}'

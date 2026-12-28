@@ -344,6 +344,12 @@ class BuilderTests(unittest.TestCase):
         s["items"][2] |= {"state": "open", "merged": None, "closed": None}
         self.assertEqual(flow.Flow(s, NOW).step(1), ("Tests passed, waiting to merge", flow.ts(t(8, 30))))
 
+    def test_a_builder_idea_is_no_stall_although_parked_for_hours(self):
+        s = built_on_a_mac(state="open")
+        self.assertEqual(flow_dashboard.model(s, NOW)["stalls"], 0)
+        s["runs"] = {}  # Parked for another reason.
+        self.assertEqual(flow_dashboard.model(s, NOW)["stalls"], 1)
+
     def test_starting_a_build_by_hand_is_no_rescue(self):
         s = built_on_a_mac()
         s["runs"][900]["attempt"] = 1
@@ -418,7 +424,7 @@ class IdeaTests(unittest.TestCase):
         mine = flow_idea.story(f, 1, {900: LOG})
         base = {"sums": {(3, "iPhone tests"): 4.0, (1, "Blocked"): 12.0}, "count": 4, "from": NOW, "to": NOW,
                 "rounds": (3.0, {"Mac wait": .5, "iPhone tests": 1.0}), "builds": {"Copilot coding": 1.0, "Round": 1.0},
-                "mac_count": 6}
+                "mac_count": 6, "unread": False}
         page = flow_idea.html(mine, base)
         self.assertIn("Show &lt;b&gt;sides&lt;/b&gt;", page)
         self.assertIn("8h <span>from idea to merged</span>", page)
@@ -427,6 +433,10 @@ class IdeaTests(unittest.TestCase):
         for word in ("ci-", "factory:", "CI running", "Seat wait", "Gate wait", "slice", "None"):
             self.assertNotIn(word, page)
         self.assertIn("#1: 8h", flow_idea.html(mine, base, mine))
+        lost, says = flow_idea.story(f, 1, {}), "couldn't be read"
+        for args, want in (((mine, base), False), ((mine, base | {"unread": True}), True), ((mine, base, lost), True),
+                           ((lost, base), True), ((mine, base | {"unread": True}, mine), False)):
+            self.assertEqual(says in flow_idea.html(*args), want)
 
 
 class DeployTests(unittest.TestCase):
@@ -983,6 +993,17 @@ class ServeTests(unittest.TestCase):
                 self.assertEqual(self.ask("GET", "/idea?" + wrong, **mine)[0], 404, wrong)
             self.assertEqual(read.count("cache"), 1)
         self.assertNotIn("One idea", self.out.read_text())
+
+    def test_a_running_build_is_shown_next_to_older_ones_with_their_steps(self):
+        s, read = built_on_a_mac(state="open"), []
+        s["runs"][901] |= {"title": "Mac builder pilot, idea 9", "created": t(3)}  # Finished, of another idea.
+        s["runs"][900] |= {"status": "in_progress", "conclusion": None}
+        ideas = flow_dashboard.Ideas(self.out, self.cache)
+        with patch.object(flow_dashboard, "load_cache", return_value=s), \
+                patch.object(flow_dashboard, "through", return_value=NOW), \
+                patch.object(flow_fetch, "build_log", side_effect=lambda _, r: read.append(r["id"]) or LOG):
+            ideas.html(1)
+        self.assertEqual(read, [901])
 
     def test_only_old_data_refreshes_on_opening(self):
         # The page starts a refresh when `stale`; fresh data must not, or every reload starts the next one.
