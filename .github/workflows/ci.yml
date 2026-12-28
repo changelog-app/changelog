@@ -181,8 +181,8 @@ jobs:
             echo "::warning::Complexity report was unavailable"
           fi
 
-  # Owner 2026-12-25: a PR round is one Mac and at most 30 min unless it touches more than fits (scripts/ci_paths.py
-  # `shares`); then ci-ios-screens takes half. Required `ci-ios` passes only when every job with selected areas did.
+  # A PR round is one Mac (ADR 0025) unless one could run into its time limit (scripts/ci_paths.py `shares`); then
+  # ci-ios-screens takes half. Required `ci-ios` passes only when every job with selected areas did.
   ci-ios-test:
     name: ci-ios-test
     # PR rounds: unit tests and the touched areas. Main full suite: half of every area. Never on merge groups (owner
@@ -312,40 +312,6 @@ jobs:
           if-no-files-found: ignore
           retention-days: 7
 
-  ci-ios-timer:
-    # #288 evidence: feed timer on the Lock Screen and in the Dynamic Island, light and dark. Own job, path-gated
-    # (ci_paths.TIMER): inside ci-ios-screens it ran out of the 70 min after the full pass (run 50480788287: brew idb +
-    # a fresh simulator's 7-11 min migration). Not part of the required gate; the critic reads its evidence.
-    needs: paths
-    if: >-
-      ${{ !cancelled() && github.event_name == 'pull_request' && needs.paths.outputs.timer == 'true' &&
-      needs.paths.outputs.core != 'failed' }}
-    runs-on: xcode-27
-    env:
-      DEVELOPER_DIR: /Applications/Xcode_27.2.app/Contents/Developer
-    timeout-minutes: 40
-    permissions:
-      contents: read
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-      - name: Require Xcode 27.2
-        run: bash scripts/require-xcode.sh 27.2
-      - name: Install pinned XcodeGen
-        run: bash scripts/install-xcodegen.sh
-      - name: Generate project
-        run: xcodegen generate
-      - name: Capture feed timer on SpringBoard
-        run: bash scripts/capture-feed-timer.sh
-      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        if: always()
-        with:
-          name: feed-timer-surfaces
-          path: ${{ runner.temp }}/feed-timer-shots/*.png
-          if-no-files-found: warn
-          retention-days: 7
-
   ci-ios:
     name: ci-ios
     # Required on PRs. On merge groups it reports as skipped, which counts as passed: admission checked the PR's own round.
@@ -418,7 +384,6 @@ jobs:
       screens_areas: ${{ steps.paths.outputs.screens_areas }}
       planned: ${{ steps.paths.outputs.planned }}
       layout: ${{ steps.paths.outputs.layout }}
-      timer: ${{ steps.paths.outputs.timer }}
       core: ${{ steps.debounce.outputs.core }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1

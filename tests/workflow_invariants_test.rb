@@ -235,6 +235,9 @@ class WorkflowInvariantsTest < Minitest::Test
       refute_empty check.call(id, job.merge("steps" => job["steps"].reject { |s| s["run"].to_s.start_with?("bash scripts/require-xcode.sh") }))
       refute_empty check.call(id, job.merge("runs-on" => "macos-latest"))
     end
+    timer = I.parse(File.read(File.expand_path("../#{I::TIMER}", __dir__)))
+    job = timer["jobs"]["ci-ios-timer"]
+    refute_empty policy(timer.merge("jobs" => { "ci-ios-timer" => job.merge("env" => {}) }), I::TIMER)
     test = ci["jobs"]["ci-ios-test"]
     old = test.merge("runs-on" => "macos-26", "env" => { "DEVELOPER_DIR" => "/Applications/Xcode_26.6.app/Contents/Developer" },
                      "steps" => test["steps"].map { |s| s["run"] == "bash scripts/require-xcode.sh 27.2" ? s.merge("run" => "bash scripts/require-xcode.sh 26.6") : s })

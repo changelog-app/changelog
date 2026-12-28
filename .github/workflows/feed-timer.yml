@@ -1,0 +1,36 @@
+name: Feed timer
+# By hand only (ADR 0025): `gh workflow run feed-timer.yml --ref <branch>`. Nothing else shows the Lock Screen and the Dynamic
+# Island as iOS draws them. Not required; a red one on a PR's newest version still counts (scripts/factory/admission.py `timer_red`).
+on:
+  workflow_dispatch:
+
+permissions: {}
+
+jobs:
+  ci-ios-timer:
+    # #288 evidence: feed timer on the Lock Screen and in the Dynamic Island, light and dark.
+    runs-on: xcode-27
+    env:
+      DEVELOPER_DIR: /Applications/Xcode_27.2.app/Contents/Developer
+    timeout-minutes: 40
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Require Xcode 27.2
+        run: bash scripts/require-xcode.sh 27.2
+      - name: Install pinned XcodeGen
+        run: bash scripts/install-xcodegen.sh
+      - name: Generate project
+        run: xcodegen generate
+      - name: Capture feed timer on SpringBoard
+        run: bash scripts/capture-feed-timer.sh
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: always()
+        with:
+          name: feed-timer-surfaces
+          path: ${{ runner.temp }}/feed-timer-shots/*.png
+          if-no-files-found: warn
+          retention-days: 7

@@ -28,7 +28,7 @@ RESTART = "<!-- factory-full-list:v1:{} -->"
 RESTARTED = re.compile(r"<!-- factory-full-list:v1:([a-f0-9]{40}) -->\Z")
 CI_APP, REQUIRED = 15368, ("ci-core", "ci-ios")
 # The required ci-ios gate mirrors two macOS shards; failures and logs live in the shards (coordinator 2026-12-16).
-# #598: a real optional ci-ios-timer red is a red round (guardrail_report), so its second round is diagnosed too.
+# #598: ci-ios-timer too, in runs of ci.yml until ADR 0025 moved it to feed-timer.yml.
 FAILING = ("ci-core", "ci-ios-test", "ci-ios-screens", "ci-ios-timer")
 TIMEOUT = "has exceeded the maximum execution time"
 ANSI = re.compile(r"\x1b\[[0-9;]*[A-Za-z]")

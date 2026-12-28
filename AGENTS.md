@@ -46,8 +46,8 @@ UI test → its area's `scripts/screenshot-sets/<area>.json` (`tests`, `minutes`
 picture names; one picture-taking test per set). Screen file → `paths` of its
 own area, not of all that picture it (shared Today files: two). PR rounds run touched areas,
 after a passed round only those changed since (`ci_paths.since`), light + dark,
-one Mac up to 30 min, else two (`ci_paths.shares`); merge queue
-runs no iPhone job. Main full suite runs every area every 2 h, 12 h in drain mode
+one Mac (`ci_paths.shares`); Mac builder PRs only areas they're really about
+(`ci_paths.about`); merge queue runs no iPhone job. Main full suite runs every area every 2 h, 12 h in drain mode
 (#79 comment 7925401172).
 Volume preset changes: set units in Settings. Check the visible unit and
 spoken chip labels; see [pump spec §9](docs/design/pump-addendum.md#9-amount-control-bottle-and-pump).

@@ -12,7 +12,8 @@ Read `$ROOT/brief.md` first: the idea, its approved plan, and later decisions. D
    named: put yours in one. For a change people see also `builder ui TEST` with the idea's own screen test from
    `scripts/screenshot-sets/`, like `builder ui QuickLogScreenshotTests/testTimeline`. Both run `builder lint` first and stop if
    it fails. Any later edit outside the docs voids all of them. Each state you changed needs its light and dark picture in that
-   test and its list, as `AGENTS.md` says. All other tests, and the pictures the review compares, come from the pull request's own
+   test and its list, as `AGENTS.md` says. A screen you change only a little isn't tested again before the merge: all other unit
+   tests, the tests of the screens the change is mainly about, and the pictures the review compares, come from the pull request's own
    round. So does `testQuickLogEditor`, which leaves a simulator that stays light: run `WidgetScreenshotTests/testWidgetBoards`
    instead. It never opens the widget's edit screen: for a change there also take that screen with `builder look`, opened as in
    `WidgetScreenshotTests+QuickLog.swift`, in light only.
