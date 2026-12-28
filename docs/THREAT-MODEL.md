@@ -132,7 +132,8 @@ proof of enforcement.
   Fix runs bring new text to the Mac: review verdict (model-written; bot account, exact version, receipt), error lines of the PR's
   checks (written by PR code), the owner's comments. All public. The prompt calls them findings to check, not orders. The agent has no write
   token either way; the change passes the same scans, refused paths, review and checks. Branch, number and commit come from the
-  Linux job `start`, never from the Mac.
+  Linux job `start`, never from the Mac. In a merge with `main` the agent's part is what differs from git's own merge: only that is
+  scanned and checked for refused paths, so a Mac can't pass a workflow or factory change off as main's.
   Same chat: fix rounds may start by themselves with the owner's token, at most two per PR, never under `factory:halt` or
   `factory:parked`. Not built yet.
 - The deterministic QA tour uses DEBUG simulator hooks and a separate

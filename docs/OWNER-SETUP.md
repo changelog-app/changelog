@@ -212,7 +212,8 @@ type the number of a planned idea and leave the other fields empty.
 
 - If the idea has no pull request yet, the builder builds it on a free Mac and opens one.
 - If the builder's pull request is open, it fixes that one: the review's must-fix list,
-  failed checks and your comments on it. Write a comment first if you want something changed.
+  failed checks, your comments on it and conflicts with `main`. Write a comment first if you
+  want something changed.
 
 When there is nothing to do, or something has to finish first, the run stops within
 a minute or two and its page says why.
