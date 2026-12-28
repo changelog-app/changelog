@@ -20,11 +20,16 @@ CANARY = re.compile(r"\bcanary\b", re.I)
 CI = ".github/workflows/ci.yml"
 AGENT_QA = ".github/workflows/agent-qa.yml"
 CONTROLLER = ".github/workflows/factory-controller.yml"
+# The Mac builder (ADR 0026): run title and pushed branch both name the idea, a closed idea's run is a replay.
+BUILDER = ".github/workflows/mac-builder.yml"
+BUILDER_RUN = re.compile(r"\bidea #?([1-9]\d*)\b", re.I)
+BUILDER_BRANCH = re.compile(r"\Amac-builder/([1-9]\d*)-\d+\Z")
+PLANNER, REVIEW = "factory-planner", "factory-review"
 DESIGNING = {"design:needed", "design:iterating"}
 ASK = "needs:decision"
 # Filing to merge, highest priority first: a moment counts once, for the first segment active then. Actual work
 # (Copilot, Mac queue, CI) shows before the waits around it; upload to TestFlight is reported apart.
-SEGMENTS = ("Merge queue", "Owner wait", "Design", "Copilot coding", "Mac wait", "CI running", "Gate wait",
+SEGMENTS = ("Merge queue", "Owner wait", "Design", "Copilot coding", "Mac wait", "CI running", "Review", "Gate wait",
             "Fix rounds", "Blocked", "On hold", "Seat wait", "Planning", "Other")
 # Code: (label, group). Recovery = hands on the machine; decisions = answers to factory asks; other = not proof of
 # a manual fix (comments, unclear assignments, factory work built off-factory).
@@ -43,8 +48,8 @@ IDEA_HOLDS = ("factory:halt", "factory:parked", "factory:rejected", "factory:blo
 # The factory gave up on its own.
 STUCK = ("factory:stalled", "factory:plan-failed")
 OWNER_LABELS = {"factory:halt", "factory:blocked", "shelved", "design:approved", "decision:made"}
-# Starting a deploy by hand is planned work, unless the deploy before it failed.
-DEPLOY, DEPLOY_CAP = "supabase-deploy.yml", timedelta(minutes=15)  # The job's own time limit.
+# Starting a deploy or a Mac build by hand is planned work, unless the one before it failed. With each job's time limit.
+BY_HAND = {"supabase-deploy.yml": timedelta(minutes=15), "mac-builder.yml": timedelta(minutes=300)}
 RECOVERED = {"failure", "cancelled", "timed_out", "startup_failure"}
 OPS = {"labeled", "unlabeled", "closed", "reopened", "added_to_merge_queue", "removed_from_merge_queue", "merged",
        "ready_for_review", "convert_to_draft", "head_ref_force_pushed"}
@@ -112,6 +117,12 @@ def markers(items, listed, since):
     return sorted(out, key=lambda mk: ts(mk["at"]))
 
 
+def built_idea(head):
+    """The idea a Mac builder branch names, whatever its PR says."""
+    match = BUILDER_BRANCH.match(head or "")
+    return int(match[1]) if match else None
+
+
 def attempts_of(snap, run):
     """[(attempt, started, conclusion)] for every attempt of a run; earlier ones from the attempts read."""
     out = [(row[0], ts(row[3]), row[4] if len(row) > 4 else None) for row in snap.get("attempts", {}).get(run["id"], [])]
@@ -124,7 +135,8 @@ def kind(item):
         return "Idea" if item["idea"] else "Ask"
     if item["head"].startswith("dependabot/"):
         return "Dependabot"
-    return "App PR" if item["head"].startswith("copilot/") else "Off-factory PR"
+    built = item["head"].startswith("copilot/") or built_idea(item["head"]) and not item.get("fork")
+    return "App PR" if built else "Off-factory PR"
 
 
 class Flow:
@@ -140,13 +152,48 @@ class Flow:
             if not item["pr"]:
                 continue
             # A PR that delivers an idea in parts says `Part of #N`; the idea closes later, after a check.
-            for target in dict.fromkeys(item.get("fixes", []) + item.get("part", [])):
+            for target in dict.fromkeys(self._targets(item)):
                 if target in tasks:
                     self.design_prs[tasks[target]].add(n)
                 elif self.items.get(target, {}).get("idea"):
                     self.ideas_of[n].add(target)
                     self.prs_of[target].add(n)
-        self.ci_runs = self._ci_runs()
+        self.ci_runs, self.builds = self._ci_runs(), self._builds()
+
+    def _targets(self, item):
+        """Issues a PR closes, says `Part of` or was built for on a Mac. A replay's own idea stays out, whatever the text
+        says: it was closed before. Anyone can name a fork's branch."""
+        named = item.get("fixes", []) + item.get("part", [])
+        idea = None if item.get("fork") else self.items.get(built_idea(item.get("head")))
+        if not idea:
+            return named
+        replay = item["created"] > (idea["closed"] or "9999")
+        return [n for n in named if n != idea["n"]] + ([] if replay else [idea["n"]])
+
+    def _builds(self):
+        """Mac builder runs per idea, oldest first, without replays."""
+        out = defaultdict(list)
+        for run in sorted(self.runs.values(), key=lambda r: r["created"]):
+            match = BUILDER_RUN.search(run["title"] or "") if run["path"] == BUILDER else None
+            idea = self.items.get(int(match[1])) if match else None
+            if idea and run["created"] <= (idea["closed"] or "9999"):
+                out[idea["n"]].append(run)
+        return out
+
+    def holds(self, n):
+        """Labels that stop the factory on this item. The builder's ideas carry `factory:parked` only so that nothing else
+        starts them."""
+        return set(IDEA_HOLDS) - ({"factory:parked"} if self.builds.get(n) else set())
+
+    def in_hand(self, n):
+        """A Mac build of this idea runs or its PR is open: `factory:parked` is no stall then."""
+        return bool(self.builds.get(n)) and (any(r["status"] != "completed" for r in self.builds[n])
+                                             or any(self.items[p]["state"] == "open" for p in self.prs_of[n]))
+
+    def agent(self, n, name):
+        """[(start, end)] of the factory's own agent runs that ended in a comment here, by workflow (`event_facts`)."""
+        return [(ts(self.runs[e["agent"][1]]["created"]), ts(e["t"])) for e in self.events.get(n, [])
+                if e.get("agent") and e["agent"][0] == name and e["agent"][1] in self.runs]
 
     def kind(self, n):
         item = self.items[n]
@@ -193,9 +240,9 @@ class Flow:
         return any(r["event"] == "pull_request" and r["status"] != "completed" for r in self.ci_runs[n])
 
     def mac_minutes(self, n):
-        """Occupied Mac minutes (a runner was assigned) on the PR's own and merge-group runs."""
-        return round(sum(job_minutes(j) for run in self.ci_runs[n] for j in physical(self.jobs.get(run["id"], []))
-                         if is_mac(j)))
+        """Occupied Mac minutes (a runner was assigned) on the PR's own and merge-group runs, or an idea's builds."""
+        runs = self.ci_runs.get(n, []) + self.builds.get(n, [])
+        return round(sum(job_minutes(j) for run in runs for j in physical(self.jobs.get(run["id"], [])) if is_mac(j)))
 
     def pushes(self):
         if not hasattr(self, "_pushes"):
@@ -265,7 +312,7 @@ class Flow:
             return self.pr_stage(open_prs[-1])
         if DESIGNING & set(item["labels"]):
             return "Design"
-        if COPILOT in item["assignees"]:
+        if COPILOT in item["assignees"] or any(r["status"] != "completed" for r in self.builds.get(n, [])):
             return "Building"
         return "Planned" if "plan:posted" in item["labels"] else "Idea"
 
@@ -277,7 +324,9 @@ class Flow:
         stage = self.stage(n)
         merged_at = max((ts(self.items[p]["merged"]) for p in prs if self.items[p].get("merged")), default=None) \
             if stage == "Shipped" else None
-        started = [t for t in (first(events, "assigned", to=COPILOT), first(pr_events, "copilot_work_started")) if t]
+        builds = self.builds.get(n, [])
+        started = [t for t in (first(events, "assigned", to=COPILOT), first(pr_events, "copilot_work_started"),
+                               ts(builds[0]["created"]) if builds else None) if t]
         upload = max((u for u in (self.testflight(p) for p in prs) if u), default=None) if merged_at else None
         rounds = [r for p in prs for r in self.rounds(p)]
         filed = ts(item["created"])
@@ -290,7 +339,7 @@ class Flow:
             "pr_opened": min((ts(self.items[p]["created"]) for p in prs), default=None), "merged": merged_at,
             "testflight": upload[0] if upload else None, "build": upload[1] if upload else None,
             "rounds": len(rounds), "red": sum(r[2] == "red" for r in rounds),
-            "mac": sum(self.mac_minutes(p) for p in prs), "lead_h": hours(filed, merged_at), "prs": prs,
+            "mac": sum(self.mac_minutes(p) for p in {n, *prs}), "lead_h": hours(filed, merged_at), "prs": prs,
             "closed": ts(item["closed"]),
         }
 
@@ -324,12 +373,16 @@ class Flow:
                 self.events.get(m, []), "labeled", {"unlabeled"}, self.now, label=name) if b == self.now), default=None)
         if ASK in item["labels"]:
             return "Waiting for you", labeled([ASK], [n])
+        build = (self.builds.get(n) or [None])[-1]
+        if build and build["status"] != "completed":
+            return ("Being built on a Mac" if build["status"] == "in_progress" else "Waiting for a Mac"), ts(build["started"])
+        holds = self.holds(n) if pr else set(IDEA_HOLDS)
         if pr and self.items[pr].get("fixes") and n not in self.items[pr]["fixes"]:
             # The PR closes a follow-up; that row shows the work.
-            return "hold" if set(item["labels"]) & set(IDEA_HOLDS) else "line"
+            return "hold" if set(item["labels"]) & holds else "line"
         if ASK in labels:
             return "Waiting for you", labeled([ASK])
-        if labels & set(IDEA_HOLDS):
+        if labels & holds:
             return "hold"
         if labels & set(STUCK):
             return "Stuck, needs a manual look", labeled(STUCK)
@@ -366,46 +419,72 @@ class Flow:
             return "Being planned", max(ts(item["created"]), latest("reopened") or ts(item["created"]))
         return "line"
 
-    def segments(self, n):
-        """[(start, end, segment)] for an idea from filing to merge (or close, or now), merged where adjacent."""
-        rec = self.record(n)
-        events = self.events.get(n, [])
-        prs = rec["prs"]
-        end = rec["merged"] or (rec["closed"] if not rec["open"] else None) or self.now
-        windows = defaultdict(list)
+    def planning(self, n):
+        """[(start, end)] the planner worked on an idea: runs that ended in a plan, and the one that starts with every new
+        idea when it asked for a design first (that answer names no run)."""
+        filed = ts(self.items[n]["created"])
+        asked = min((ts(e["t"]) for e in self.events.get(n, []) if e["e"] == "labeled" and e["label"] == "design:needed"
+                     and not e["human"]), default=None)
+        opened = any(r["path"].endswith("/" + PLANNER + ".lock.yml") and abs(ts(r["created"]) - filed) <= CREATION
+                     and ts(r["updated"]) >= asked for r in self.runs.values()) if asked else False
+        return self.agent(n, PLANNER) + ([(filed, asked)] if opened else [])
+
+    def windows(self, n, rec):
+        """{segment: spans} of everything that went on, overlaps included."""
+        events, prs, out = self.events.get(n, []), rec["prs"], defaultdict(list)
+        planning, build = self.planning(n), rec["build_started"] or rec["pr_opened"]
         for p in [n] + prs:
-            windows["Owner wait"] += spans(self.events.get(p, []), "labeled", {"unlabeled"}, self.now, label=ASK)
-        designing = [ts(e["t"]) for e in events if e["e"] == "labeled" and e["label"] in DESIGNING]
-        if designing:
-            windows["Design"].append((min(designing), rec["design_approved"] or rec["planned"] or self.now))
-        build = rec["build_started"] or rec["pr_opened"]
+            out["Owner wait"] += spans(self.events.get(p, []), "labeled", {"unlabeled"}, self.now, label=ASK)
+        # The builder's ideas stay parked: once planned they wait for their turn, not on hold.
+        planned = rec["planned"] if self.builds.get(n) else None
+        holds = [(a, min(b, planned if planned and name == "factory:parked" else b, build or b))
+                 for a, b, name in label_spans(events, IDEA_HOLDS, self.now)]
+        blocked = [(a, min(b, build or b)) for a, b in self.blocked(n)]
+        out["Blocked"] += blocked
+        out["On hold"] += [span for a, b in holds for span in without(a, b, planning)]
+        # Nobody draws while the idea is parked, and a design label can come off and on again.
+        drawn = rec["design_approved"] or rec["planned"] or self.now
+        out["Design"] += [span for a, b, _ in label_spans(events, sorted(DESIGNING), self.now)
+                          for span in without(a, min(b, drawn), holds)]
         if rec["planned"]:
-            windows["Seat wait"].append((rec["planned"], build or self.now))
-        windows["Blocked"] += [(a, min(b, build or b)) for a, b in self.blocked(n)]
-        windows["On hold"] += [(a, min(b, build or b)) for a, b, _ in label_spans(events, IDEA_HOLDS, self.now)]
-        windows["Planning"].append((rec["filed"], rec["planned"] or build or self.now))
+            out["Seat wait"].append((rec["planned"], build or self.now))
+        out["Planning"].append((rec["filed"], rec["planned"] or build or self.now))
+        for run in self.builds.get(n, []):
+            for job in physical(self.jobs.get(run["id"], [])):
+                self.job_windows(out, job, "Copilot coding")
         for p in prs:
             pe = self.events.get(p, [])
-            windows["Merge queue"] += spans(pe, "added_to_merge_queue", {"removed_from_merge_queue", "merged"}, self.now)
-            windows["Copilot coding"] += spans(pe, "copilot_work_started",
-                                               {"copilot_work_finished", "copilot_work_finished_failure"}, self.now)
+            out["Merge queue"] += spans(pe, "added_to_merge_queue", {"removed_from_merge_queue", "merged"}, self.now)
+            out["Copilot coding"] += spans(pe, "copilot_work_started",
+                                           {"copilot_work_finished", "copilot_work_finished_failure"}, self.now)
+            out["Review"] += self.agent(p, REVIEW)
             rounds = self.rounds(p)
             for i, (_, red_end, verdict) in enumerate(rounds):
                 if verdict == "red":
                     nxt = rounds[i + 1][0] if i + 1 < len(rounds) else ts(self.items[p].get("merged") or
                                                                            self.items[p]["closed"]) or self.now
-                    windows["Fix rounds"].append((red_end, nxt))
+                    out["Fix rounds"].append((red_end, nxt))
             for run in self.ci_runs[p]:
                 for job in self.jobs.get(run["id"], []):
-                    if job["conclusion"] == "skipped" or not job["started"] or not job["runner"]:
-                        continue
-                    a, b = ts(job["started"]), ts(job["completed"]) or self.now
-                    windows["Gate wait" if job["name"] == "paths" else "CI running"].append((a, b))
-                    if is_mac(job) and job["created"]:
-                        windows["Mac wait"].append((ts(job["created"]), a))
+                    self.job_windows(out, job, "Gate wait" if job["name"] == "paths" else "CI running")
         if build:
-            windows["Other"].append((build, rec["merged"] or self.now))
-        return sweep(windows, rec["filed"], end)
+            out["Other"].append((build, rec["merged"] or self.now))
+        return out
+
+    def job_windows(self, out, job, segment):
+        """One job's time at work, and its wait for a Mac: also when none came."""
+        if job["conclusion"] == "skipped" or not job["started"]:
+            return
+        if job["runner"]:
+            out[segment].append((ts(job["started"]), ts(job["completed"]) or self.now))
+        if is_mac(job) and job["created"]:
+            out["Mac wait"].append((ts(job["created"]), ts(job["started"] if job["runner"] else job["completed"]) or self.now))
+
+    def segments(self, n):
+        """[(start, end, segment)] for an idea from filing to merge (or close, or now), merged where adjacent."""
+        rec = self.record(n)
+        end = rec["merged"] or (rec["closed"] if not rec["open"] else None) or self.now
+        return sweep(self.windows(n, rec), rec["filed"], end)
 
 
 def merged_spans(spans_):
@@ -466,6 +545,8 @@ def job_minutes(job):
 def mac_category(run, job):
     if run["path"] == AGENT_QA:
         return "Agent QA"
+    if run["path"] == BUILDER:
+        return "Mac builder"
     if run["event"] == "pull_request":
         return "PR shards"
     if run["event"] == "merge_group":
@@ -609,7 +690,7 @@ def interventions(snap):
             elif event in OPS:
                 what = event.replace("_", " ").capitalize() + (f" {e['label']}" if e.get("label") else "")
                 add("d", when, n, what, item["url"], event=event, label=e.get("label"))
-        if item["pr"] and item["human"] and not item.get("head", "").startswith(("copilot/", "dependabot/")):
+        if item["pr"] and item["human"] and kind(item) == "Off-factory PR":
             add("e", item["created"], n, "PR built off-factory", item["url"])
     for run in snap["runs"].values():
         name = run["path"].rsplit("/", 1)[-1]
@@ -684,7 +765,7 @@ class Incidents:
         if code == "c":
             if "prev" in r:
                 return "recovery" if r["prev"] in RECOVERED else "unknown"
-            return "delivery" if r.get("workflow") == DEPLOY and not self.failed_deploy(r) else "recovery"
+            return "delivery" if r.get("workflow") in BY_HAND and not self.failed_before(r) else "recovery"
         if code == "e":
             return "recovery" if self.outage_fix(n) else "delivery"
         if code == "d":
@@ -702,14 +783,16 @@ class Incidents:
                 return "recovery" if self.held(n, r["at"]) else "unknown"
         return "unknown"
 
-    def failed_deploy(self, r):
-        """The newest deploy attempt that had ended when this manual start happened failed."""
-        ended = []
+    def failed_before(self, r):
+        """The newest attempt of the same workflow, for a Mac build of the same idea, that had ended when this manual start
+        happened failed."""
+        ended, own = [], self.snap["runs"][r["run"]]
         for run in self.snap["runs"].values():
-            if run["path"].endswith("/" + DEPLOY) and run["id"] != r["run"]:
+            if run["path"].endswith("/" + r["workflow"]) and run["id"] != r["run"] and (
+                    own["path"] != BUILDER or run["title"] == own["title"]):
                 tries = attempts_of(self.snap, run)
                 # An attempt that was run again has no end time of its own.
-                ends = [min(a + DEPLOY_CAP, b) for (_, a, _), (_, b, _) in zip(tries, tries[1:])] + [ts(run["updated"])]
+                ends = [min(a + BY_HAND[r["workflow"]], b) for (_, a, _), (_, b, _) in zip(tries, tries[1:])] + [ts(run["updated"])]
                 ended += [(start, conclusion) for (_, start, conclusion), end in zip(tries, ends)
                           if conclusion and end <= r["at"]]
         return bool(ended) and max(ended)[1] in RECOVERED

@@ -99,10 +99,15 @@ class PartOfTests(unittest.TestCase):
                 "timelineItems": {"nodes": [{"source": {"number": 21, "body": "Done.\n\n- Part of #10"} | here},
                                             {"source": {"number": 22, "body": "See #10, part of #10 maybe"} | here},
                                             {"source": {"number": 23, "body": "- Part of #100"} | here},
+                                            {"source": {"number": 24, "body": "Refs #10",
+                                                        "headRefName": "mac-builder/10-900"} | here},
+                                            {"source": {"number": 25, "body": "Refs #10", "isCrossRepository": True,
+                                                        "headRefName": "mac-builder/10-901"} | here},
                                             {"source": {}}, {}]}}}}
         source = flow_fetch.Source(REPO)
         with patch.object(source, "graphql", side_effect=answer):
-            self.assertEqual(pu.closed_by(source, [10]), {10: [20, 21]})
+            self.assertEqual(pu.closed_by(source, [10]), {10: [20, 21, 24]})
+        self.assertIn("number body headRefName isCrossRepository", seen[0])
         self.assertEqual(seen[0].count("{"), seen[0].count("}"))
 
 
@@ -152,6 +157,16 @@ class UpdateTests(unittest.TestCase):
                 patch.object(ps, "report", side_effect=lines.extend):
             pu.update(REPO, NOW, 800)
         return written(writes), added, dict(lines)
+
+    def test_a_mac_builder_pr_ships_its_idea_without_a_link(self):
+        source = Source({10: issue(10, state="closed", reason="completed", closed="2026-12-23T14:20:00Z"),
+                         20: issue(20, pr=True, state="closed", closed="2026-12-23T14:10:00Z")},
+                        {20: pull(20, merged="2026-12-23T14:10:00Z") | {"head": {"ref": "mac-builder/10-900"}}}, [])
+        out, _, _ = self.run_update(source, {20: "2026-12-23T14:10:00Z"}, {}, {10: [20]})
+        self.assertIn(("Stage", "O_Shipped"), out["NEW10"])
+        source.pulls[20] |= {"head": {"ref": "mac-builder/10-900", "repo": {"id": 2}}, "base": {"repo": {"id": 1}}}  # A fork's.
+        out, _, _ = self.run_update(source, {20: "2026-12-23T14:10:00Z"}, {}, {10: [20]})
+        self.assertNotIn("NEW10", out)
 
     def test_ci_change_updates_the_pr_its_batch_ideas_and_their_other_prs(self):
         # Batch PR 20 (open, red) closes ideas 10 and 11; idea 11 also has merged PR 21 (partial delivery).

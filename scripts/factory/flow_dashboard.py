@@ -49,9 +49,11 @@ def load_cache(cache):
             runs.update({int(k): v for k, v in read(name).items()})
     def folder(sub, pick=lambda v: v):
         return {int(p.stem): pick(json.loads(p.read_text())) for p in (cache / sub).glob("*.json")}
+    # Jobs kept while their run was going have no end; once it is over they are only right after the next read.
+    jobs = {rid: v["jobs"] for rid, v in folder("jobs").items()
+            if not v.get("open") or runs.get(rid, {}).get("status") != "completed"}
     # Older cache files: attempts as bare rows, annotations as message lists (classified on read).
-    return {"items": items, "events": folder("timeline", lambda v: v["events"]), "runs": runs,
-            "jobs": folder("jobs", lambda v: v["jobs"]),
+    return {"items": items, "events": folder("timeline", lambda v: v["events"]), "runs": runs, "jobs": jobs,
             "annotations": folder("annotations", lambda v: v["cause"] if isinstance(v, dict) else flow.cause(v)),
             "attempts": folder("attempts", lambda v: v["rows"] if isinstance(v, dict) else v)}
 
@@ -87,9 +89,10 @@ def model(snap, now):
     # Completed CI runs whose jobs the cache never read, and bot holds older than four hours on open items.
     missing = sum(1 for r in snap["runs"].values() if r["path"] == flow.CI and r["status"] == "completed"
                   and r["id"] not in snap["jobs"] and flow.ts(r["created"]) >= COUNTED_FROM)
+    held = lambda n: flow.BOT_HOLDS - ({"factory:parked"} if f.in_hand(n) else set())
     stalls = sum(1 for n, item in snap["items"].items() if item["state"] == "open" and any(
         b == now and now - a > timedelta(hours=4)
-        for a, b, _ in flow.label_spans(snap["events"].get(n, []), flow.BOT_HOLDS, now)))
+        for a, b, _ in flow.label_spans(snap["events"].get(n, []), held(n), now)))
     return {"now": now, "days": days(now), "ideas": ideas, "shipped": shipped, "segments": segs,
             "factory_prs": factory_prs, "counted_from": COUNTED_FROM,
             "actions": [r for r in incidents.rows if r["at"] >= COUNTED_FROM],

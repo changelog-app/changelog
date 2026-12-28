@@ -22,7 +22,7 @@ THEME = {
 }
 # Warm mid-tones that read on both backgrounds.
 SEGMENT_COLORS = {"Merge queue": "#6E5A8A", "Owner wait": "#A0526D", "Design": "#E0A04A", "Fix rounds": "#9A4C1C",
-                  "Copilot coding": "#5B7C8D", "CI running": "#3F6E5A", "Mac wait": "#7A4A1E", "Gate wait": "#9DB4A0",
+                  "Copilot coding": "#5B7C8D", "CI running": "#3F6E5A", "Review": "#87A1AE", "Mac wait": "#7A4A1E", "Gate wait": "#9DB4A0",
                   "Seat wait": "#D9B26A", "Blocked": "#8F8574", "On hold": "#A08FA8", "Planning": "#B8A58A", "TestFlight": "#7A8B5A",
                   "Other": "#D8CBB6"}
 CLASS_COLORS = {"recovery": "#9A4C1C", "unknown": "#B8A58A", "owner": "#5B7C8D", "relay": "#6E5A8A",
@@ -36,7 +36,8 @@ MARK = "rgba(136,115,88,0.6)"
 MARK_LINE = "rgba(136,115,88,0.28)"
 # Fixed per name so a category keeps its color across days and charts.
 MAC_COLORS = {"PR shards": "#9A4C1C", "Merge queue": "#5B7C8D", "Full suite": "#E0A04A", "TestFlight": "#7A8B5A",
-              "QA tour": "#A0526D", "CodeQL build": "#6E5A8A", "Agent QA": "#3F6E5A", "Other": "#887358"}
+              "QA tour": "#A0526D", "CodeQL build": "#6E5A8A", "Agent QA": "#3F6E5A", "Mac builder": "#C98A3D",
+              "Other": "#887358"}
 CAUSE_COLORS = {"Test failed": "#A0526D", "Build or test failed": "#9A4C1C", "ci-core": "#887358",
                 "No runner or shard cancelled": "#5B7C8D", "Other shard failed": "#E0A04A",
                 "Shard failed, no detail": "#B8A58A", "Timed out": "#6E5A8A", "Other": "#D8CBB6",
@@ -322,7 +323,7 @@ def time_goes(p):
     for r in rows:
         label = f"#{r['n']} {r['title'][:34]}"
         for a, b, seg in m["segments"][r["n"]]:
-            if b < since:
+            if b < since or b - a < timedelta(minutes=1):  # A pixel is about 20 minutes here.
                 continue
             a = max(a, since)
             gantt.add_bar(y=[label], x=[(b - a).total_seconds() * 1000], base=[a.isoformat()], orientation="h",

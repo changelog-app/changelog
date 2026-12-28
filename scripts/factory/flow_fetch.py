@@ -16,7 +16,7 @@ from urllib.parse import urlencode
 
 from .canary import PART_LINE
 from .decisions import CUSTOM, RECEIPT
-from .flow import cause
+from .flow import BUILDER, cause
 from .retro import CLOSES
 from .watchdog import GitHubOperationError
 
@@ -36,8 +36,10 @@ ASK = re.compile(r"<!-- factory-(?:decision:v3|design-round:v1|design-ask:v1|dep
 RELAY = re.compile(r"(?i)\b(?:relay(?:ed|ing)?|on the owner's behalf|on behalf of the owner|owner (?:says|asked|decided))\b")
 ANSWER_KIND = re.compile(r"<!-- factory-answer:v1:[^>]*:(reaction|source|inbox):[1-9]\d*:")
 # Cache layout versions: older timeline, attempt and annotation files are read again.
-VERSION, TIMELINE = 2, 3
+VERSION, TIMELINE = 2, 4
 MENTION = re.compile(r"@copilot\b", re.I)
+# The factory's agents name their workflow and run in the comment they leave.
+AGENT = re.compile(r'<!-- gh-aw-execution: \{[^>]*"aw_workflow_id":"([a-z-]+)","run_id":"([1-9]\d*)"')
 WEB_FLOW = "noreply@github.com"
 FMT = "%Y-%m-%dT%H:%M:%SZ"
 # Runs list answers at most 1000 rows per filtered query.
@@ -158,7 +160,9 @@ def issue_facts(row):
 
 def pull_facts(row):
     # `fixes` from the body is a fallback; `closing_links` replaces it with GitHub's own same-repository links.
-    return {"head": row["head"]["ref"], "merged": row.get("merged_at"), "draft": row.get("draft", False),
+    base = (row.get("base") or {}).get("repo") or {}
+    fork = (row["head"].get("repo", base) or {}).get("id") != base.get("id")
+    return {"head": row["head"]["ref"], "fork": fork, "merged": row.get("merged_at"), "draft": row.get("draft", False),
             "merge_sha": row.get("merge_commit_sha"),
             "fixes": sorted({int(n) for n in CLOSES.findall(row.get("body") or "")}),
             "part": sorted({int(n) for n in PART_LINE.findall(row.get("body") or "")})}
@@ -192,7 +196,7 @@ def items(source, since=None):
     begun = stamp(datetime.now(timezone.utc) - timedelta(minutes=5))
     for row in source.pages("repos/" + source.repo + "/issues?" + urlencode(query)):
         known[row["number"]] = issue_facts(row) | {k: v for k, v in known.get(row["number"], {}).items()
-                                                   if k in ("head", "merged", "draft", "merge_sha", "fixes", "part")}
+                                                   if k in ("head", "fork", "merged", "draft", "merge_sha", "fixes", "part")}
     page, touched = 1, set()
     while True:
         batch = source.get(f"repos/{source.repo}/pulls?state=all&sort=updated&direction=desc&per_page=100&page={page}")
@@ -228,6 +232,9 @@ def event_facts(row):
         if answer and not out["human"]:
             kind = ANSWER_KIND.search(body)
             out.update(answer=kind[1] if kind else "custom", answered=answer[2] if answer.re is RECEIPT else answer[1])
+        agent = None if out["human"] else AGENT.search(body)
+        if agent:
+            out["agent"] = [agent[1], int(agent[2])]
     elif event == "reviewed":
         out.update(url=row.get("html_url"), state=row.get("state"))
     elif event == "committed":
@@ -319,11 +326,11 @@ def job_facts(row):
 
 
 def jobs(source, selected):
-    """Jobs of every attempt for completed runs; a run with a newer attempt is read again."""
+    """Jobs of every attempt; a run still going at the last read or with a newer attempt is read again."""
     def one(run):
         name = f"jobs/{run['id']}.json"
         cached = source.load(name, None)
-        if cached and cached["attempt"] == run["attempt"]:
+        if cached and cached["attempt"] == run["attempt"] and not cached.get("open"):
             return run["id"], cached["jobs"]
         try:
             rows = [job_facts(j) for j in source.pages(
@@ -332,8 +339,8 @@ def jobs(source, selected):
             # One unreadable run costs its Mac minutes and per-attempt rounds (run conclusion stands in), not the sync.
             print(f"::warning::Jobs unread for run {run['id']}: {error}")
             return run["id"], None
-        if run["status"] == "completed":
-            source.save(name, {"attempt": run["attempt"], "jobs": rows})
+        # A run still going is read again.
+        source.save(name, {"attempt": run["attempt"], "jobs": rows, "open": run["status"] != "completed"})
         return run["id"], rows
     return {rid: rows for rid, rows in source.each(one, selected) if rows is not None}
 
@@ -382,11 +389,14 @@ def snapshot(source, start, now, deep=True):
     ci = runs(source, start, now, "ci.yml")
     qa = runs(source, start, now, "agent-qa.yml")
     every = runs(source, start, now) if deep else {}
-    selected = [r for r in list(ci.values()) + list(qa.values()) if r["status"] == "completed"]
+    # Tests of an open PR and a Mac build count while they run.
+    selected = [r for r in list(ci.values()) + list(qa.values()) if r["status"] == "completed"
+                or r["event"] == "pull_request" and r["path"] == CI]
+    selected += [r for r in every.values() if r["path"] == BUILDER]
     job_rows = jobs(source, selected)
     failed = [j["id"] for rid, rows in job_rows.items() for j in rows
               if j["conclusion"] == "failure" and ci.get(rid, {}).get("event") == "pull_request"] if deep else []
     notes = annotations(source, failed) if deep else {}
-    reruns = attempts(source, [r for r in ({**every, **ci}).values() if r["attempt"] > 1 and r["status"] == "completed"])
+    reruns = attempts(source, [r for r in ({**every, **ci}).values() if r["attempt"] > 1])
     return {"items": known, "events": events, "runs": {**every, **ci, **qa}, "jobs": job_rows,
             "annotations": notes, "attempts": reruns}
