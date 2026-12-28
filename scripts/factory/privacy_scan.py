@@ -13,19 +13,32 @@ SHA = re.compile(r"[0-9a-f]{40}")
 NOREPLY = re.compile(r"[^@\s]+@users\.noreply\.github\.com|noreply@github\.com")
 # needs:decision: the owner's open asks are one label filter (owner 2026-12-22); closing the revert answers it.
 LABELS = ["factory:halt", "factory:privacy", "needs:decision"]
+READABLE = re.compile(r"[^\x00-\x1f\x7f\ufffd]{8,}")
 
 
 def git(*args):
-    return subprocess.run(["git", *args], check=True, capture_output=True, text=True, errors="replace").stdout
+    """Git's output with its line endings as they are."""
+    return subprocess.run(["git", *args], check=True, capture_output=True).stdout.decode("utf-8", "replace")
+
+
+def content(line):
+    """An added line. Of image data the parts the scan always read and all readable text: chance letters in the rest
+    match short terms."""
+    if "\ufffd" not in line:
+        return line
+    parts = [part[1:] for part in f"+{line}".splitlines() if part.startswith("+")]
+    return "\n".join([*parts, *READABLE.findall(line)])
 
 
 def pushed_text(before, after):
     """Added lines, touched paths and commit messages of one pushed range."""
     if not (SHA.fullmatch(before) and SHA.fullmatch(after)) or set(before) == {"0"}:
         raise ValueError("Unsupported push range")
-    diff = git("diff", "--no-ext-diff", "--no-textconv", "--no-renames", "--text", "--unified=0", before, after, "--")
-    added = [line[1:] for line in diff.splitlines() if line.startswith("+") and not line.startswith("+++")]
-    paths = git("diff", "--name-only", "--no-renames", before, after, "--").splitlines()
+    # `>` marks added lines only: no file header or removed line starts with it.
+    diff = git("diff", "--no-ext-diff", "--no-textconv", "--no-renames", "--text", "--unified=0",
+               "--output-indicator-new=>", before, after, "--")
+    added = [content(line[1:]) for line in diff.split("\n") if line.startswith(">")]
+    paths = git("diff", "--name-only", "--no-renames", "-z", before, after, "--").split("\0")
     return "\n".join([*paths, git("log", "--format=%B", f"{before}..{after}"), *added])
 
 

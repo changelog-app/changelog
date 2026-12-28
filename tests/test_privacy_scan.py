@@ -40,6 +40,45 @@ class PushedRangeTests(unittest.TestCase):
                 for bad in (("0" * 40, after), ("main", after)):
                     self.assertRaises(ValueError, scan.pushed_text, *bad)
 
+    def found(self, term, content, path="new.txt"):
+        """Whether the scan, with its own git, finds `term` in a push that adds one file."""
+        with tempfile.TemporaryDirectory() as directory, patch.dict(os.environ, {"GIT_DIR": f"{directory}/.git"}):
+            def git(*args):
+                return subprocess.check_output(["git", "--work-tree", directory, "-c", "user.name=T", "-c",
+                                                "user.email=t@example.invalid", "-c", "commit.gpgsign=false", "-c",
+                                                "core.hooksPath=/dev/null", *args], text=True).strip()
+
+            git("init", "-q")
+            git("commit", "-q", "--allow-empty", "-m", "base")
+            before = git("rev-parse", "HEAD")
+            Path(directory, path).write_bytes(content)
+            git("add", "-A")
+            git("commit", "-qm", "change")
+            return privacy.denylisted(scan.pushed_text(before, git("rev-parse", "HEAD")), term)
+
+    def test_scans_added_lines_that_start_with_plus_signs(self):
+        for start in ("+", "++", "++ ", "+++ b/"):
+            with self.subTest(start=start):
+                self.assertTrue(self.found("canary-one", f"{start}canary-one\n".encode()))
+
+    def test_scans_an_added_line_to_its_end(self):
+        for mark in "\f\v\r\x1c\x85\u2028":
+            with self.subTest(mark=mark):
+                self.assertTrue(self.found("quux", f"ok{mark}quux\n".encode()))
+
+    def test_scans_paths_as_they_are(self):
+        for term, path in (("canär three", "canär-three.txt"), ("canary-three", "a\tcanary-three.txt")):
+            with self.subTest(path=path):
+                self.assertTrue(self.found(term, b"ok\n", path))
+
+    def test_image_data_hits_on_readable_text_not_on_chance_letters(self):
+        image = b"\x89PNG\r\n\x1a\n\0\0\0\rIHDR\xff\0Author\0canary four\0\xff\x05quux\xfe"
+        self.assertTrue(self.found("canary-four", image))
+        self.assertFalse(self.found("quux", image))
+        for start in (b"", b"\r+"):
+            with self.subTest(start=start):
+                self.assertTrue(self.found("quux", start + b"quux \xff\n"))
+
     def test_pushed_commits_need_noreply_author_and_committer(self):
         with tempfile.TemporaryDirectory() as directory:
             def git(*args, **env):
