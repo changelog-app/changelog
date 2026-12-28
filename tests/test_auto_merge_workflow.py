@@ -962,6 +962,10 @@ class AdmissionTests(unittest.TestCase):
         self.assertEqual((gate(three), last(posted)), ("review_fix", []))
         gate.add(f"Reply to [verdict 3]({verdict['html_url']}): line 9 keeps the row.", author)
         self.assertEqual((gate(three), last(posted)), ("review_waiting", ["3"]))
+        gate, posted, verdict = after_three()  # The App opened it for the Mac builder: the owner answers (ADR 0026).
+        gate.add(f"See {verdict['html_url']}.", {"login": "kivarsha", "id": 49215128})
+        self.p["head"]["ref"], self.p["base"]["repo"] = "mac-builder/7-900", {"full_name": self.repo}
+        self.assertEqual((gate(three, user={"id": 368122559, "type": "Bot"}), last(posted)), ("review_waiting", ["3"]))
         gate, posted, verdict = after_three()
         gate.clock[0] += a.health_cards.STALL - timedelta(seconds=1)
         self.assertEqual((gate(three), last(posted)), ("review_fix", []))
@@ -1369,6 +1373,38 @@ class AdmissionTests(unittest.TestCase):
         with patch.object(a, "gh", pending):
             self.assertEqual(a.reconcile(7), f"checks_waiting:{self.head}:{self.base}")
         self.assertEqual(self.writes, ["enqueue", "disarm"])
+
+    def test_a_builder_pr_the_app_opened_follows_the_rules_of_the_owners_own(self):
+        # Owner 2026-12-28 (ADR 0026): only a run he started opens one. Reviewed, held and merged like his.
+        a.allowed, self.closes = ["kivarsha"], [(70, None)]
+        self.issues[70] = {"number": 70, "state": "open", "labels": [{"name": "plan:posted"}], "user": {"id": 1}, "body": ""}
+        def pull(ref="mac-builder/70-900", repo=self.repo, user=368122559):
+            return self.p | {"user": dict(type="Bot", id=user, login="changelog-factory[bot]"), "body": "Fixes #70",
+                             "head": dict(sha=self.head, ref=ref, repo={"full_name": repo}),
+                             "base": self.p["base"] | {"repo": {"full_name": self.repo}}}
+        for other in (pull("fix/privacy-revert-4d6e884cc379"), pull("factory/models-1"), pull(user=41898282), pull(repo="someone/factory")):
+            self.assertFalse(a.authorized(other))
+        self.p = pull()
+        self.assertTrue(a.local_idea(self.p))
+        self.p["assignees"] = [{"id": 198982749}]  # The owner gave it to Copilot: not before that session ends.
+        self.assertTrue(a.managed(self.p))
+        with patch.object(a, "finished", return_value=False):
+            self.assertEqual(a.reconcile(7), f"session_waiting:{self.head}:{self.base}")
+        self.p["assignees"] = []
+        self.closes = [(70, None), (71, None)]  # Whatever got past the builder's own check: no merge while GitHub would close more.
+        with patch.object(a, "say_once"):
+            self.assertEqual(a.reconcile(7), f"closing_mismatch:{self.head}:{self.base}")
+        self.closes = [(70, None)]
+        with patch.object(a, "review_gate", return_value="review_fix") as gate:
+            self.assertEqual(a.reconcile(7), f"review_fix:{self.head}:{self.base}")
+            gate.assert_called_once()
+        with patch.object(a, "delivery_gate", return_value=([70], [], False)), patch.object(a, "say_once") as said:
+            self.assertEqual(a.reconcile(7), f"partial_delivery:{self.head}:{self.base}")
+            said.assert_called_once()
+        self.assertEqual(self.writes, [])
+        with patch.object(a, "link_screenshots"):
+            self.assertIsNone(a.reconcile(7))
+        self.assertEqual(self.writes, ["enqueue"])
 
     def test_model_bump_pr_admits_only_pin_lines_with_a_head_receipt(self):
         # Owner 2026-12-17: always latest; the factory App opens the bump, the resolver run leaves the receipt.

@@ -12,7 +12,7 @@ from urllib.parse import quote
 from scripts import ci_flow, ci_paths
 
 from . import design, diagnose, guardrail_report, health_cards, review, selffix
-from .owner_identity import is_owner
+from .owner_identity import APP_ID, author, is_owner
 from .watchdog import FIXES, LINKS, newest
 
 
@@ -113,7 +113,7 @@ def labels(p):
     return {label["name"] for label in p["labels"]}
 
 def managed(p):
-    u = p["user"]
+    u = author(p)
     return (u["type"] == "Bot" and u["id"] == 198982749 or
             u["type"] == "User" and u["login"] in allowed and
             any(a["id"] == 198982749 for a in p["assignees"]))
@@ -352,7 +352,7 @@ WAY_OUT = {
 def held_note(n, p, code, refs=()):
     """A person's pull request that waits for its author: the reason and the way out, once per version and reason (#749
     waited 150 minutes without a word). Copilot's get a round from repair instead."""
-    if not managed(p) and p["user"]["type"] == "User" and not p["draft"]:
+    if not managed(p) and author(p)["type"] == "User" and not p["draft"]:
         say_once(n, HELD.format(p["head"]["sha"], code), "Held: " + WAY_OUT[code].format(refs=", ".join(refs)))
 
 def blocker(n, head, code, numbers):
@@ -402,7 +402,7 @@ def batch_gap(n, p):
 def local_idea(p):
     """Coordinator 2026-12-16: local idea PRs get the build critic. An allowlisted human's PR without Copilot whose
     body closes exactly one open idea with a posted plan (#278, #279 built on the owner's laptop)."""
-    u = p["user"]
+    u = author(p)
     if managed(p) or u["type"] != "User" or u["login"] not in allowed:
         return False
     links = FIXES.findall(p.get("body") or "")
@@ -421,7 +421,7 @@ REVIEW_PINS = re.compile(r"(?m)^-(  model: \$\{\{ inputs\.mode == 'last' && 'gpt
                          r"\+\1[\d.]+\2[\d.]+\3$")
 
 def model_bump(p):
-    if not (p["user"]["type"] == "Bot" and p["user"]["id"] == 368122559 and p["head"]["ref"].startswith("factory/models-")):
+    if not (p["user"]["type"] == "Bot" and p["user"]["id"] == APP_ID and p["head"]["ref"].startswith("factory/models-")):
         return False
     files = api(f"pulls/{p['number']}/files?per_page=100", pages=True)
     if not files or any(f["filename"] not in MODEL_FILES or f["status"] != "modified" for f in files):
@@ -440,8 +440,8 @@ def model_bump(p):
                for c in api(f"issues/{p['number']}/comments?per_page=100", pages=True))
 
 def authorized(p):
-    u, tags = p["user"], labels(p)
-    if u["type"] == "Bot" and u["id"] == 368122559:
+    u, tags = author(p), labels(p)
+    if u["type"] == "Bot" and u["id"] == APP_ID:
         return model_bump(p)
     if u["type"] == "Bot" and u["id"] == 49699333:
         receipt = f"<!-- factory-dependabot-ready:v2:{p['head']['sha']} -->"
@@ -726,7 +726,7 @@ def third_round(n, head, p, comments, reviewed, answer):
     review judges what is there."""
     given = review.timestamp(answer["created_at"])
     if (datetime.now(timezone.utc) - given >= health_cards.STALL
-            or review.answered(comments, answer, None if managed(p) else p["user"]["id"])):
+            or review.answered(comments, answer, None if managed(p) else author(p)["id"])):
         return False
     seen = reviewed if reviewed == head else version_at(p, given, reviewed)
     if seen != head and changed_since(seen, head, lambda path: True):
@@ -992,7 +992,7 @@ def reconcile(n):
                 # Retro 2026-12-17: the build critic starts at the first finished head, beside CI, so its must-fix
                 # and any red CI share one Copilot round (repair). Reasons keep their order.
                 critic = managed(p) or verify(local_idea, p)  # Closes a planned idea: delivery and full green too.
-                people = managed(p) or p["user"]["type"] == "User"  # Dependabot and model pins bring their own proof.
+                people = managed(p) or author(p)["type"] == "User"  # Dependabot and model pins bring their own proof.
                 gate = verify(review_gate, n, head, p, lambda: verify(settled_at, head, rules, checks),
                               lambda: core_passed(head, checks)) if people else None
                 partial, demotable, waiting = verify(delivery_gate, n, head, p, lambda: verify(

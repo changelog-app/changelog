@@ -13,6 +13,7 @@ from urllib.parse import urlencode
 
 from . import guardrail_report, health_cards
 
+from .owner_identity import author
 from .watchdog import BOT_ID, LOG, GitHubOperationError, api, timestamp, write_json
 
 
@@ -59,7 +60,7 @@ def report(repo, now):
             stamp = item["updated_at"]
             datetime.strptime(stamp, "%Y-%m-%dT%H:%M:%SZ")
             holds = {label["name"] for label in item["labels"]} & HOLDS
-            managed = item["user"]["login"] in allowed or item["user"]["id"] in {198982749, 49699333}
+            managed = (author(item) if pull else item["user"])["login"] in allowed or item["user"]["id"] in {198982749, 49699333}
             # Design rounds wait on the owner between rounds; the round post on the idea is their signal (ADR 0020).
             design = any(l["name"] == "factory:design" for l in item["labels"])
             if managed and not holds and not design and (pull or item["assignees"] or any(l["name"] == "plan:posted" for l in item["labels"])):

@@ -582,9 +582,12 @@ jobs:
 
           def eligible(pr, repo, allowed):
               author = pr["user"]
+              # owner_identity.author: what the App opened for the Mac builder counts as the owner's (ADR 0026).
+              owners = (author["type"] == "User" and author["login"] in allowed
+                        or author["id"] == 368122559 and DEFAULT_LOGIN in allowed
+                        and (pr["head"].get("ref") or "").startswith("mac-builder/"))
               managed = (author["type"] == "Bot" and author["id"] == COPILOT_ID or
-                         author["type"] == "User" and author["login"] in allowed
-                         and any(a["id"] == COPILOT_ID for a in pr["assignees"]))
+                         owners and any(a["id"] == COPILOT_ID for a in pr["assignees"]))
               return (managed and pr["state"] == "open" and pr["base"]["ref"] == "main" and
                       (pr["head"]["repo"] or {}).get("full_name") == pr["base"]["repo"]["full_name"] == repo
                       and SHA.fullmatch(pr["head"]["sha"]) and SHA.fullmatch(pr["base"]["sha"])

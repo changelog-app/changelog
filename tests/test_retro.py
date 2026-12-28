@@ -90,6 +90,17 @@ class ReportTests(unittest.TestCase):
         self.assertTrue(made[0]["body"].startswith("The token the factory uses to assign Copilot expires on 2027-01-11."))
         self.assertTrue(made[0]["body"].endswith("<!-- factory-token-expiry:v1:2027-01-11 -->"))
 
+    def test_a_builder_pr_the_app_opened_gets_red_rounds_and_stall_notes_like_the_owners(self):
+        pull = {"number": 4, "state": "open", "labels": [], "updated_at": "2026-12-27T04:05:06Z", "user": {"id": 368122559, "login": "app"},
+                "head": {"ref": "mac-builder/3-900", "repo": {"full_name": REPO}}, "base": {"ref": "main", "repo": {"full_name": REPO}}}
+        revert = pull | {"number": 5, "head": pull["head"] | {"ref": "fix/privacy-revert-1"}}
+        self.assertEqual([retro.guardrail_report.eligible(p, REPO, ["kivarsha"]) for p in (pull, revert)], [True, False])
+        with patch.dict(os.environ, FACTORY_ALLOWED_AUTHORS='["kivarsha"]'), patch.object(retro, "expiry_ask"), \
+                patch.object(retro, "digest"), patch.object(retro.health_cards, "publish") as stalled, \
+                patch.object(retro, "api", side_effect=lambda path, **_: [pull, revert] if "/pulls?state=open" in path else []):
+            retro.report(REPO, datetime(2026, 12, 28, tzinfo=timezone.utc))
+        self.assertEqual([c[1] for c in stalled.call_args[0][1]], [4])
+
     def test_failed_stall_note_neither_holds_the_token_ask_nor_hides_its_place(self):
         # 2026-12-24 11:52Z-19:49Z: the note on stalled PR #631 got 403 (pull-requests: read) on every run. The token ask
         # came after it, and the log said only "Factory report unavailable".
