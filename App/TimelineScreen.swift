@@ -25,9 +25,12 @@ struct TimelineScreen: View {
   @Environment(\.pebblePalette) private var palette
   @Environment(\.accessibilityReduceMotion) private var reduceMotion
   @Environment(\.colorSchemeContrast) private var contrast
+  @Environment(\.accessibilityVoiceOverEnabled) private var voiceOver
+  @Environment(\.accessibilitySwitchControlEnabled) private var switchControl
   var preferences = SettingsPreferences()
   @AccessibilityFocusState private var focusedEntry: UUID?
   @State private var focusRequest: UUID?
+  @State private var undoFocusRequest: UUID?
   @State private var highlight: (entryID: UUID, stamp: UUID)?
   @State private var sheet: Sheet?
   @State private var showCaregivers = false
@@ -72,26 +75,31 @@ struct TimelineScreen: View {
   }
 
   private var journalContent: some View {
-    ScrollViewReader { scroll in
-      ScrollView {
-        VStack(alignment: .leading, spacing: Pebble.Spacing.sectionGapTimeline) {
-          if typeSize.isAccessibilitySize { JournalNotices(store: store) }
+    let gap = Pebble.Spacing.sectionGapTimeline
+    return ScrollViewReader { scroll in
+      List {
+        Group {
+          if typeSize.isAccessibilitySize {
+            JournalNotices(store: store).padding(.bottom, gap).id("journalNotices")
+          }
           JournalSyncNotice(
-            store: store, flow: account.caregiverFlow, showCaregivers: $showCaregivers)
-          let openIDs = Set(
-            [store.summary?.openNursing?.id, store.summary?.openPump?.id].compactMap { $0 })
+            store: store, flow: account.caregiverFlow, showCaregivers: $showCaregivers
+          )
+          .padding(.bottom, gap)
+          let openIDs = runningIDs
           ForEach(store.entries.filter { openIDs.contains($0.id) }) { entry in
             VStack(spacing: 0) {
-              entryButton(entry, running: true).id(entry.id)
+              entryButton(entry, running: true)
               if entry.id == store.summary?.openNursing?.id {
                 switchButton(id: entry.id, current: store.summary?.openSide)
               }
             }
             .background(palette.surfaceRecessed)
+            .padding(.bottom, gap)
           }
-          if !typeSize.isAccessibilitySize { JournalNotices(store: store) }
+          if !typeSize.isAccessibilitySize { JournalNotices(store: store).padding(.bottom, gap) }
           if let summary = store.summary {
-            NewerEntriesNotice(store: store, timeline: true)
+            NewerEntriesNotice(store: store, timeline: true).padding(.bottom, gap)
             if store.entries.isEmpty, store.newerEntriesMessage == nil {
               Text("No entries yet.").font(Pebble.TypeStyle.meta)
                 .padding(.horizontal, Pebble.Spacing.readingInset)
@@ -99,8 +107,13 @@ struct TimelineScreen: View {
               let prediction = summary.nextFeedEstimate(
                 preference: preferences.estimatePreference, now: store.estimateNow,
                 calendar: calendar)
-              ForEach(TimelineDays.group(store.entries, now: now, calendar: calendar)) { day in
-                dayRows(day, runningIDs: openIDs, estimate: prediction.estimate, scroll: scroll)
+              let days = TimelineDays.group(store.entries, now: now, calendar: calendar)
+              ForEach(days) { day in
+                dayHeader(
+                  day, runningIDs: openIDs, estimate: prediction.estimate, scroll: scroll
+                )
+                .padding(.top, day.id == days.first?.id ? 0 : gap)
+                dayRows(day, runningIDs: openIDs, scroll: scroll)
               }
             }
           } else if store.phase != .unavailable {
@@ -108,11 +121,21 @@ struct TimelineScreen: View {
           }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
-        .padding(.bottom, Pebble.Spacing.sectionGapTimeline)
+        .listRowInsets(EdgeInsets())
+        .listRowBackground(Color.clear)
+        .listRowSeparator(.hidden)
       }
-      .revealNewestFailure(store, using: scroll)
+      .listStyle(.plain)
+      .listRowSpacing(0)
+      .environment(\.defaultMinListRowHeight, 0)
+      .scrollContentBackground(.hidden)
+      .contentMargins(.bottom, gap, for: .scrollContent)
+      .accessibilityIdentifier("timelineList")
+      .revealNewestFailure(store, using: scroll, row: "journalNotices")
     }
-    .safeAreaInset(edge: .bottom, spacing: 0) { JournalFeedback(store: store) }
+    .safeAreaInset(edge: .bottom, spacing: 0) {
+      JournalFeedback(store: store, focusedOffer: undoFocusRequest)
+    }
     .foregroundStyle(palette.textPrimary)
     .task(id: highlight?.stamp) {
       guard let stamp = highlight?.stamp else { return }
@@ -126,6 +149,10 @@ struct TimelineScreen: View {
     }
   }
 
+  private var runningIDs: Set<UUID> {
+    Set([store.summary?.openNursing?.id, store.summary?.openPump?.id].compactMap { $0 })
+  }
+
   private func switchButton(id: UUID, current: Side?) -> some View {
     NursingSwitchButton(current: current) { side in
       Task { _ = await store.save(.nursingSwitch(startID: id, side: side)) }
@@ -134,27 +161,50 @@ struct TimelineScreen: View {
     .padding(.bottom, 8)
     .disabled(store.phase != .ready)
   }
+}
 
+extension TimelineScreen {
   private func dayRows(
-    _ day: TimelineDay, runningIDs: Set<UUID>, estimate: NextFeedEstimate, scroll: ScrollViewProxy
+    _ day: TimelineDay, runningIDs: Set<UUID>, scroll: ScrollViewProxy
   ) -> some View {
     let entries = day.rows.filter { !runningIDs.contains($0.id) }
-    return LazyVStack(alignment: .leading, spacing: 0) {
-      dayHeader(day, runningIDs: runningIDs, estimate: estimate, scroll: scroll)
-      ForEach(TimelineSections.group(entries, now: now, calendar: calendar)) { section in
-        Text(section.title)
-          .textCase(.uppercase)
-          .font(Pebble.TypeStyle.sectionHeader)
-          .tracking(Pebble.TypeStyle.sectionHeaderTracking)
-          .foregroundStyle(contrast == .increased ? palette.textPrimary : palette.textSecondary)
-          .padding(.horizontal, Pebble.Spacing.readingInset)
-          .padding(.vertical, 10)
-          .frame(maxWidth: .infinity, alignment: .leading)
-          .background(palette.surfaceRecessed)
-          .accessibilityAddTraits(.isHeader)
-        ForEach(section.entries) { entry in
-          entryButton(entry, running: false).id(entry.id)
-        }
+    return ForEach(TimelineSections.group(entries, now: now, calendar: calendar)) { section in
+      Text(section.title)
+        .textCase(.uppercase)
+        .font(Pebble.TypeStyle.sectionHeader)
+        .tracking(Pebble.TypeStyle.sectionHeaderTracking)
+        .foregroundStyle(contrast == .increased ? palette.textPrimary : palette.textSecondary)
+        .padding(.horizontal, Pebble.Spacing.readingInset)
+        .padding(.vertical, 10)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(palette.surfaceRecessed)
+        .accessibilityAddTraits(.isHeader)
+      ForEach(section.entries) { entry in
+        entryButton(entry, running: false)
+          .swipeToDelete(store.canDeleteFromTimeline(entry.id)) {
+            remove(entry, scroll: scroll)
+          }
+      }
+    }
+  }
+
+  private func remove(_ entry: TimelineEntry, scroll: ScrollViewProxy) {
+    let running = runningIDs
+    let shown =
+      store.entries.filter { running.contains($0.id) }.map(\.id)
+      + TimelineDays.group(store.entries, now: now, calendar: calendar)
+      .flatMap(\.rows).map(\.id).filter { !running.contains($0) }
+    Task {
+      guard
+        await store.correct(
+          entry.id, replacement: nil, expecting: entry.value, eventID: UUID()),
+        voiceOver || switchControl
+      else { return }
+      switch RemovalFocus.after(removing: entry.id, from: shown) {
+      case .entry(let id):
+        scroll.scrollTo(id)
+        focusRequest = id
+      case .undo: undoFocusRequest = store.activeUndo?.id
       }
     }
   }
@@ -237,140 +287,5 @@ struct TimelineScreen: View {
       focusRequest = nil
     }
     .disabled(store.phase != .ready)
-  }
-}
-
-struct TimelineRow: View {
-  let item: TimelineEntry
-  let running: Bool
-  var showsDate = false
-  var sync: RowSync?
-  var unsent: (pending: Bool, savedAt: Date?) = (false, nil)
-  @State private var graceCompleted: Date?
-  @AppStorage("growthUnits") private var growthUnits: GrowthUnits = .metric
-  @AppStorage("bottleVolumeUnit") private var unit = VolumeUnit.milliliters
-  @Environment(\.dynamicTypeSize) private var typeSize
-  @Environment(\.pebblePalette) private var palette
-  @Environment(\.accessibilityReduceMotion) private var reduceMotion
-  @ScaledMetric(relativeTo: .subheadline) private var timeWidth: CGFloat = 84
-  private var entry: Entry { item.shownValue }
-
-  var body: some View {
-    let time = entry.date.formatted(date: showsDate ? .abbreviated : .omitted, time: .shortened)
-    if running {
-      let started = sync?.subtitle(after: "Started \(time)") ?? "Started \(time)"
-      let spokenStart = sync == nil ? "\(started)." : started
-      TimelineView(.periodic(from: entry.date, by: 1)) { context in
-        #if DEBUG && targetEnvironment(simulator)
-          let clock = QAHooks.dayLineFixture ? QAHooks.date(context.date) : context.date
-        #else
-          let clock = context.date
-        #endif
-        let seconds = max(0, Int(clock.timeIntervalSince(entry.date)))
-        VStack(spacing: 4) {
-          HStack(spacing: 12) {
-            chip
-            Text(title()).font(Pebble.TypeStyle.cardTitle)
-          }
-          Text(elapsed(seconds)).font(Pebble.TypeStyle.timelineElapsed)
-            .foregroundStyle(palette.timer)
-            .contentTransition(reduceMotion ? .identity : .numericText(countsDown: false))
-            .animation(reduceMotion ? nil : .default, value: seconds)
-          Text(started).font(Pebble.TypeStyle.rowSubtitleTimeline)
-            .foregroundStyle(palette.textSecondary)
-        }
-        .multilineTextAlignment(.center)
-        .padding(.horizontal, Pebble.Spacing.readingInset)
-        .padding(.vertical, 12)
-        .frame(
-          maxWidth: .infinity, minHeight: Pebble.Size.runningRowMinHeightTimeline
-        )
-        .contentShape(Rectangle())
-        .accessibilityElement(children: .combine)
-        .accessibilityLabel(title(spoken: true))
-        .accessibilityValue(
-          "\(Duration.seconds(seconds).formatted(.units(width: .wide))) elapsed. \(spokenStart)"
-        )
-        .accessibilityAddTraits(.updatesFrequently)
-      }
-    } else {
-      let showUnsent =
-        unsent.pending
-        && (graceCompleted == unsent.savedAt
-          || UnsentEntryIndicator.isVisible(savedAt: unsent.savedAt, now: .now))
-      let stacked = typeSize.isAccessibilitySize || showsDate
-      let stackedSplit = typeSize.isAccessibilitySize && item.nursingSplit != nil
-      let layout =
-        stackedSplit
-        ? AnyLayout(VStackLayout(alignment: .leading, spacing: Pebble.Spacing.rowChipToText))
-        : AnyLayout(HStackLayout(spacing: Pebble.Spacing.rowChipToText))
-      let stamp = Text(time).font(Pebble.TypeStyle.rowTrailingTime)
-        .foregroundStyle(palette.textSecondary)
-      layout {
-        if !stacked {
-          stamp.frame(width: timeWidth, alignment: .leading)
-        }
-        if stackedSplit {
-          NursingBothSidesDot()
-        } else {
-          chip
-        }
-        VStack(alignment: .leading, spacing: 4) {
-          Text(title()).font(Pebble.TypeStyle.rowTitleTimeline)
-          if let nursingSplit = item.nursingSplit {
-            NursingSplitDetail(split: nursingSplit)
-              .font(Pebble.TypeStyle.rowSubtitleTimeline)
-              .foregroundStyle(palette.textSecondary)
-          }
-          if let sync {
-            Text(sync.subtitle())
-              .font(Pebble.TypeStyle.rowSubtitleTimeline)
-              .foregroundStyle(palette.textSecondary)
-          }
-          if stacked { stamp }
-        }
-        .frame(maxWidth: .infinity, alignment: .leading)
-        if showUnsent {
-          Image(systemName: "icloud.slash")
-            .font(Pebble.TypeStyle.meta)
-            .foregroundStyle(palette.textSecondary)
-            .accessibilityHidden(true)
-        }
-      }
-      .padding(.horizontal, Pebble.Spacing.readingInset)
-      .padding(.vertical, 4)
-      .frame(maxWidth: .infinity, minHeight: Pebble.Size.rowMinHeightTimeline)
-      .contentShape(Rectangle())
-      .accessibilityElement(children: .combine)
-      .accessibilityLabel(title(spoken: true))
-      .accessibilityValue(
-        (sync.map { "\(time). \($0.subtitle())" } ?? time)
-          + (showUnsent ? (sync == nil ? ". Not synced yet" : " Not synced yet") : "")
-      )
-      .task(id: unsent.savedAt) {
-        guard let savedAt = unsent.savedAt else { return }
-        let delay = UnsentEntryIndicator.visibleAt(after: savedAt).timeIntervalSinceNow
-        if delay > 0 {
-          do { try await Task.sleep(for: .seconds(delay)) } catch { return }
-        }
-        graceCompleted = savedAt
-      }
-    }
-  }
-
-  private func elapsed(_ seconds: Int) -> String {
-    if seconds < 3600 { return "\(seconds / 60)m \(seconds % 60)s" }
-    return "\(seconds / 3600)h \(String(format: "%02d", seconds / 60 % 60))m"
-  }
-
-  private func title(spoken: Bool = false) -> String {
-    item.shownLogTitle(in: unit, growthUnits: growthUnits, spoken: spoken)
-  }
-
-  private var chip: some View {
-    entry.timelineGlyph.resizable().scaledToFit()
-      .frame(width: Pebble.Size.chipGlyphTimeline, height: Pebble.Size.chipGlyphTimeline)
-      .foregroundStyle(palette.logButtonGlyph)
-      .accessibilityHidden(true)
   }
 }

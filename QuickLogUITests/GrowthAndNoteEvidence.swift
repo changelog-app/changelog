@@ -2,12 +2,12 @@ import UIKit
 import XCTest
 
 extension QuickLogScreenshotTests {
-  private static let note = "Quiet afternoon."
+  static let note = "Quiet afternoon."
   private static let measurement = "Weight 4.2 kg"
   private static let convertedMeasurement = "Weight 9.53 kg, Length 24.13 cm"
 
   @MainActor
-  private func row(_ id: String, labeled label: String, in app: XCUIApplication) -> XCUIElement {
+  func row(_ id: String, labeled label: String, in app: XCUIApplication) -> XCUIElement {
     app.buttons.matching(identifier: id).matching(NSPredicate(format: "label == %@", label))
       .firstMatch
   }
@@ -87,7 +87,7 @@ extension QuickLogScreenshotTests {
   }
 
   @MainActor
-  private func openNote(from identifier: String, in app: XCUIApplication) {
+  func openNote(from identifier: String, in app: XCUIApplication) {
     tapWhenEnabled(app.buttons[identifier])
     let note = app.buttons["logPicker.note"]
     XCTAssertTrue(note.wait(for: \.isHittable, toEqual: true, timeout: 10))
@@ -101,7 +101,7 @@ extension QuickLogScreenshotTests {
 
   @MainActor
   private func findRow(_ row: XCUIElement, in app: XCUIApplication) -> Bool {
-    let scroll = app.scrollViews.firstMatch
+    let scroll = app.timelineList
     let rows = app.buttons.matching(identifier: "timelineRow")
     for _ in 0..<24 {
       if visible(row, in: scroll, app: app) { return true }
@@ -126,7 +126,7 @@ extension QuickLogScreenshotTests {
     let line = element("timelineDayLine", in: app)
     XCTAssertTrue(line.waitForExistence(timeout: Self.busyTimeout))
     XCTAssertTrue(line.label.hasPrefix("Day line,"), "Capture must show the full-day axis")
-    let scroll = app.scrollViews.firstMatch
+    let scroll = app.timelineList
     var layout = try TodayLayout.settled(in: app)
     for _ in 0..<8 where !layout.viewport.contains(line.frame) {
       drag(scroll, from: 0.65, to: 0.48)
@@ -144,7 +144,7 @@ extension QuickLogScreenshotTests {
     XCTAssertTrue(running.waitForExistence(timeout: 10))
     XCTAssertTrue(app.navigationBars["Timeline"].exists)
     XCTAssertTrue(running.label.hasPrefix("Nursing"))
-    let scroll = app.scrollViews.firstMatch
+    let scroll = app.timelineList
     let switchSide = app.buttons["switchSide"]
     for _ in 0..<4 where !switchSide.isHittable { drag(scroll, from: 0.7, to: 0.4) }
     XCTAssertTrue(switchSide.wait(for: \.isHittable, toEqual: true, timeout: 10))

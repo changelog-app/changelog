@@ -55,7 +55,7 @@ Names match `pebble-tokens.json > color`. Use one `PebblePalette` instance per m
 | `logButtonFill` | `#FFF8EC` | `#272018` | Bottle, Nursing, Diaper buttons |
 | `logButtonLabel` | `#2E2418` | `#F5EADB` | Their labels |
 | `logButtonGlyph` | `#8E5212` | `#F2B565` | Their glyphs |
-| `stopFill` | `#9A4C1C` | `#F2B565` | Stop button and accessory Stop |
+| `stopFill` | `#9A4C1C` | `#F2B565` | Stop button and accessory Stop. Timeline swipe Delete uses the light value in both modes |
 | `stopLabel` | `#FFFFFF` | `#2A1A06` | Stop label and glyph |
 | `estimateOutline` | `#957F62` | `#756650` | Dashed estimate outline (Increase Contrast: `textSecondary`); accessory Start outline |
 | `tabInactive` | `#62513C` | `#C2B29C` | Tab labels (mockup) |
@@ -245,8 +245,10 @@ The content scrolls under the log buttons. There are no other bottom controls on
 "Add entry" offers a note or measurement. Log feeds and diapers from Today.
 Show no day-level sync summary. Mark unsent entries in their rows only.
 Tap any entry, including the running feed, to edit it.
-Confirm removal before hiding an entry; explain that the journal and backups
-keep it. Offer Undo for 8 seconds after the write succeeds. A new removal
+Swipe a finished entry left to delete it, without confirmation
+([owner choice A on #770](https://github.com/changelog-app/changelog/issues/770); [addendum](timeline-swipe-addendum.md)).
+A running timer has no swipe. "Delete entry" in the editor confirms first and
+explains that the journal and backups keep the entry. Offer Undo for 8 seconds after the write succeeds. A new removal
 replaces the offer and starts a new window. Clear Undo when the phone changes
 logs or accounts, or erases its data.
 
@@ -258,7 +260,7 @@ retry counts as a new removal. Another save never hides a failed Undo's reason.
 Leave enough scroll space
 for the last row above Undo, including at the largest text size.
 
-Inside a `ScrollView`, 16 pt margins, 10 pt gaps:
+Inside a plain `List`, one row per entry, 16 pt margins, 10 pt gaps:
 
 1. **Nav bar.** Inline "Timeline". Add entry (`plus`) trails.
    Show one [offline button](#offline-button) when the shared log is unreachable.
@@ -274,7 +276,7 @@ Inside a `ScrollView`, 16 pt margins, 10 pt gaps:
    At night: "Since 8 PM: 3 feeds, 3 diapers, 1 in progress."
 5. **One record tray** (recessed, radius 34) holding:
    - Section headers ("AFTERNOON", "MORNING", or at night "AFTER MIDNIGHT", "SUNDAY EVENING").
-   - Rows, newest first: a 34 pt chip, title (`rowTitleTimeline`, for example "Diaper, wet" or "Nursing, right, 14min"), "by Partner" or "by you" (`rowSubtitleTimeline`), and a trailing time "1:56 PM" (`rowTrailingTime`, `textSecondary`). Rows open the editor on tap.
+   - Rows, newest first: a 34 pt chip, title (`rowTitleTimeline`, for example "Diaper, wet" or "Nursing, right, 14min"), "by Partner" or "by you" (`rowSubtitleTimeline`), and a trailing time "1:56 PM" (`rowTrailingTime`, `textSecondary`). Rows open the editor on tap. Finished rows show Delete on a left swipe.
 6. **Bottom accessory** (see section 11).
 
 Section rules:

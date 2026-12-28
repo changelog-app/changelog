@@ -282,7 +282,7 @@ extension XCUIApplication {
                                         {"user": {"id": 1}, "body": "Factory plan (v1)\n`radial-pump-large-light`"},
                                         {"user": bot, "body": "Factory plan (v1)\n`growth-dark-1` `timeline-dark-2`"}]]}
         self.assertEqual(self.run_mode("skip", files, **pr),
-                         ["skip=false", "test_areas=Settings,Timeline", "screens_areas=none", "planned=timeline-dark-2", "layout=false", "timer=false"])
+                         ["skip=false", "test_areas=Settings", "screens_areas=Timeline", "planned=timeline-dark-2", "layout=false", "timer=false"])
         with patch.object(ci_paths, "registry", side_effect=ValueError):  # Each job then runs its half of everything.
             self.assertEqual(self.run_mode("skip", files, **pr),
                              ["skip=false", "test_areas=", "screens_areas=", "planned=timeline-dark-2", "layout=false", "timer=false"])

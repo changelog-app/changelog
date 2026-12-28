@@ -43,7 +43,7 @@ extension QATourTests {
 
   @MainActor
   private func showFoldedDayLine(_ line: XCUIElement) {
-    let scroll = app.scrollViews.firstMatch
+    let scroll = app.timelineList
     for _ in 0..<8 where !dayLineViewport.contains(line.frame) {
       drag(scroll, from: 0.65, to: 0.48)
     }

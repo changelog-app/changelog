@@ -167,6 +167,7 @@ targets:
       - App/SyntheticWidget.swift
       - App/SyncConfig.swift
       - App/SyncClient.swift
+      - App/TimelineRemoval.swift
       - App/UploadTime.swift
       - App/Sync
       - Shared/CareWidgetFile.swift
@@ -225,6 +226,7 @@ targets:
     sources:
       - QATour
       - QuickLogUITests/HomeWidgetEvidence.swift
+      - QuickLogUITests/JournalScroll.swift
       - QuickLogUITests/QuickLogBoardEvidence.swift
       - QuickLogUITests/RadialDrag.swift
       - QuickLogUITests/SwitchLabelEvidence.swift

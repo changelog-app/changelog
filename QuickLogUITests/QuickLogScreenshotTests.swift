@@ -66,11 +66,12 @@ final class QuickLogScreenshotTests: EvidenceTestCase {
   }
 
   @MainActor
-  func launchWithSyntheticJournal() throws -> XCUIApplication {
+  func launchWithSyntheticJournal(extra: [String] = []) throws -> XCUIApplication {
     // Its own journal: a pump another test logged moves Today's rows under the banner, and the widget editor needs an
     // empty default one.
     let app = try launchOnFreshSimulator(
-      estimateEnabled: true, arguments: ["-qaJournal", UUID().uuidString, "-qaInAppTimersOnly"])
+      estimateEnabled: true,
+      arguments: ["-qaJournal", UUID().uuidString, "-qaInAppTimersOnly"] + extra)
     XCTAssertTrue(app.buttons["logBottle"].waitForExistence(timeout: 10))
     XCTAssertTrue(app.staticTexts["Nothing here yet. Your first entry starts the day."].exists)
     XCTAssertEqual(

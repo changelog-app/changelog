@@ -25,7 +25,7 @@ AI agents, mostly GitHub Copilot, write the code through an automated "factory" 
 
 - Today shows a running timer or the last feed, the latest entries and an estimate of the next feed from an interval you set. The estimate is labeled as one and never raises an alarm.
 - Log bottles (breast milk or formula, in mL or fl oz), wet, dirty or mixed diapers, nursing with a side and mid-feed switching, and pumping by timer or after the fact. The + button opens one picker for all six kinds of entry, growth and notes included. The bottle, diaper, nursing and pump sheets start at Now and step back five minutes at a time when you're logging late.
-- Timeline lists each day's entries under a day line. You can edit any entry, and a delete asks first and can be undone.
+- Timeline lists each day's entries under a day line. You can edit any entry. Swipe one left to delete it, or delete it from the editor, which asks first. Both can be undone.
 - Growth records weight and length in metric or imperial units.
 - Two Home Screen widgets. Care times shows feed and diaper times in three sizes, with an opt-in Lock Screen version. Quick log logs a wet or dirty diaper, starts and stops nursing or pumping, and opens the bottle sheet.
 - A running nursing or pumping timer appears on the Lock Screen and in the Dynamic Island. So far that's been checked in the simulator only.

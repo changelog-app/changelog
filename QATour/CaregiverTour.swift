@@ -108,7 +108,7 @@ extension QATourTests {
       press(app.tabBars.buttons["Timeline"])
       requireOfflineSyncIcon()
       let unsent = unsentTimelineRows.firstMatch
-      let scroll = app.scrollViews.firstMatch
+      let scroll = app.timelineList
       for _ in 0..<4 where !element("timelineRow").isHittable { scroll.swipeUp() }
       XCTAssertTrue(unsent.waitForExistence(timeout: 15))
       XCTAssertTrue(unsent.isHittable)

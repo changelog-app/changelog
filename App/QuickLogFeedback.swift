@@ -184,20 +184,28 @@ struct JournalNotices: View {
 }
 
 extension View {
-  func revealNewestFailure(_ store: QuickLogStore, using scroll: ScrollViewProxy) -> some View {
-    modifier(RevealNewestFailure(store: store, scroll: scroll))
+  /// `row`: the List row that starts with the newest failure. A List can't find an ID inside a row that is off screen.
+  func revealNewestFailure(
+    _ store: QuickLogStore, using scroll: ScrollViewProxy, row: String? = nil
+  ) -> some View {
+    modifier(RevealNewestFailure(store: store, scroll: scroll, row: row))
   }
 }
 
 private struct RevealNewestFailure: ViewModifier {
   let store: QuickLogStore
   let scroll: ScrollViewProxy
+  let row: String?
   @Environment(\.dynamicTypeSize) private var typeSize
 
   func body(content: Content) -> some View {
     content.onChange(of: store.failedCount) {
       if typeSize.isAccessibilitySize, let newest = store.failures.last {
-        scroll.scrollTo(newest.id, anchor: .top)
+        if let row {
+          scroll.scrollTo(row, anchor: .top)
+        } else {
+          scroll.scrollTo(newest.id, anchor: .top)
+        }
       }
     }
   }
@@ -205,6 +213,9 @@ private struct RevealNewestFailure: ViewModifier {
 
 struct JournalFeedback: View {
   let store: QuickLogStore
+  /// The Undo offer to move VoiceOver to.
+  var focusedOffer: UUID?
+  @AccessibilityFocusState private var undoFocused: Bool
   @Environment(\.pebblePalette) private var palette
 
   var body: some View {
@@ -224,6 +235,12 @@ struct JournalFeedback: View {
             .frame(minHeight: Pebble.Size.minTapTarget)
             .buttonStyle(.bordered)
             .accessibilityIdentifier("entryUndo")
+            .accessibilityFocused($undoFocused)
+            .task(id: focusedOffer == offer.id) {
+              guard focusedOffer == offer.id else { return }
+              await Task.yield()
+              undoFocused = true
+            }
             .disabled(!store.canUndo)
           switch status {
           case .running: ProgressView("Saving")
