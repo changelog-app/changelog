@@ -231,11 +231,12 @@ module FactoryWorkflowInvariants
     raise ArgumentError, "untrusted review run" if [REVIEW, JUDGE, DIAGNOSE].include?(path) && events.keys != ["workflow_dispatch"]
     if path == BUILDER
       raise ArgumentError, "untrusted Mac builder" unless events.keys == ["workflow_dispatch"] &&
-        jobs.keys == %w[build push open] && jobs.values.all? { |job| job.is_a?(Hash) && main_only?(job, *BY_OWNER) } &&
-        jobs.values.map { |job| job["runs-on"] } == %w[xcode-27 ubuntu-24.04 ubuntu-24.04] &&
-        jobs["push"]["needs"] == "build" && jobs["open"]["needs"] == "push" &&
-        jobs["build"]["permissions"] == %w[actions contents issues pull-requests].to_h { |scope| [scope, "read"] } &&
-        jobs["push"]["permissions"] == { "contents" => "write" } &&
+        jobs.keys == %w[start build push open] && jobs.values.all? { |job| job.is_a?(Hash) && main_only?(job, *BY_OWNER) } &&
+        jobs.values.map { |job| job["runs-on"] } == %w[ubuntu-24.04 xcode-27 ubuntu-24.04 ubuntu-24.04] &&
+        jobs.transform_values { |job| job["needs"] } == { "start" => nil, "build" => "start", "push" => %w[start build],
+                                                          "open" => %w[start push] } &&
+        %w[start build].all? { |id| jobs[id]["permissions"] == %w[actions contents issues pull-requests].to_h { |scope| [scope, "read"] } } &&
+        jobs["push"]["permissions"] == { "contents" => "write", "issues" => "read", "pull-requests" => "read" } &&
         jobs["open"]["permissions"] == %w[contents issues pull-requests].to_h { |scope| [scope, "read"] }
     end
     jobs.each do |id, job|

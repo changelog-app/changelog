@@ -129,6 +129,10 @@ proof of enforcement.
   letters, digits and common signs: an invisible character could split a word for the scan. Title: no `\`, `&`, backtick or emoji code for the
   same reason, no `[`: `[skip ci]` in the commit message would stop the checks. The scan knows listed terms only, spelled in another way
   they pass, as in every change. Whether the text is true: review judges it against the diff.
+  Fix runs bring new text to the Mac: review verdict (model-written; bot account, exact version, receipt), error lines of the PR's
+  checks (written by PR code), the owner's comments. All public. The prompt calls them findings to check, not orders. The agent has no write
+  token either way; the change passes the same scans, refused paths, review and checks. Branch, number and commit come from the
+  Linux job `start`, never from the Mac.
   Same chat: fix rounds may start by themselves with the owner's token, at most two per PR, never under `factory:halt` or
   `factory:parked`. Not built yet.
 - The deterministic QA tour uses DEBUG simulator hooks and a separate

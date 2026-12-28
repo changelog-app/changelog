@@ -5,11 +5,10 @@ on:
   workflow_dispatch:
     inputs:
       issue:
-        description: Issue number
+        description: Issue number. If the builder has an open pull request for it, this run fixes that one
         required: true
       base:
-        description: Commit to start from, full SHA on main
-        required: true
+        description: Leave empty. Or the commit to start from, full SHA on main (replays, `resume`)
       until:
         description: Use only decisions before this time, like 2026-12-26T18:49:54Z (replays)
       resume:
@@ -19,7 +18,39 @@ permissions: {}
 concurrency: {group: mac-builder, cancel-in-progress: false}
 
 jobs:
+  start:
+    # A wrong start ends here, before it waits for a Mac. Finds the idea's own open pull request; the later jobs take its
+    # number, branch and commit from here, never from the Mac.
+    if: github.ref == 'refs/heads/main' && github.actor_id == '49215128' && github.triggering_actor == 'kivarsha'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions: {actions: read, contents: read, issues: read, pull-requests: read}
+    outputs:
+      base: ${{ steps.brief.outputs.base }}
+      number: ${{ steps.brief.outputs.number }}
+      branch: ${{ steps.brief.outputs.branch }}
+      wording: ${{ steps.brief.outputs.wording }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.workflow_sha }}
+          persist-credentials: false
+      - name: Check for work on the same files, or what is left to fix
+        id: brief
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          ISSUE: ${{ inputs.issue }}
+          BASE: ${{ inputs.base }}
+          MAIN: ${{ github.workflow_sha }}
+          UNTIL: ${{ inputs.until }}
+          RESUME: ${{ inputs.resume }}
+          FACTORY_OWNER_LOGIN: ${{ vars.FACTORY_OWNER_LOGIN || 'kivarsha' }}
+          ALLOWED_AUTHORS: ${{ vars.FACTORY_ALLOWED_AUTHORS || format('[{0}]', toJSON(vars.FACTORY_OWNER_LOGIN || 'kivarsha')) }}
+        run: python3 -I scripts/mac_builder.py brief
+
   build:
+    needs: start
     # The key and an agent with a shell on one Mac. The CLI strips the key from the agent's commands; no write token, no
     # other secret. Patch and notes go out every 10 minutes with the readings, logs and pictures at the end.
     if: github.ref == 'refs/heads/main' && github.actor_id == '49215128' && github.triggering_actor == 'kivarsha'
@@ -36,6 +67,7 @@ jobs:
       pull-requests: read
     outputs:
       done: ${{ steps.finish.outputs.done }}
+      read: ${{ steps.brief.outputs.read }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -58,12 +90,14 @@ jobs:
         run: bash scripts/install-xcodegen.sh
       - name: Install pinned SwiftLint
         run: bash scripts/install-swiftlint-mac.sh
-      - name: Check for work on the same files, read the plan and the owner's decisions
+      - name: Check again, read the plan, the owner's decisions and what is left to fix
+        id: brief
         env:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
           ISSUE: ${{ inputs.issue }}
-          BASE: ${{ inputs.base }}
+          BASE: ${{ needs.start.outputs.base }}
+          NUMBER: ${{ needs.start.outputs.number }}
           UNTIL: ${{ inputs.until }}
           RESUME: ${{ inputs.resume }}
           FACTORY_OWNER_LOGIN: ${{ vars.FACTORY_OWNER_LOGIN || 'kivarsha' }}
@@ -80,7 +114,8 @@ jobs:
         env:
           GH_REPO: ${{ github.repository }}
           ISSUE: ${{ inputs.issue }}
-          BASE: ${{ inputs.base }}
+          BASE: ${{ needs.start.outputs.base }}
+          NUMBER: ${{ needs.start.outputs.number }}
           RESUME: ${{ inputs.resume }}
         run: python3 -I scripts/mac_builder.py prepare
       - name: Agent
@@ -95,13 +130,16 @@ jobs:
         run: python3 -I /opt/mac-builder/mac_builder.py finish
 
   push:
-    needs: build
+    needs: [start, build]
     if: needs.build.outputs.done == 'true' && github.ref == 'refs/heads/main' && github.actor_id == '49215128' && github.triggering_actor == 'kivarsha'
     runs-on: ubuntu-24.04
     environment: factory
     timeout-minutes: 15
     permissions:
+      # read = a last look at the labels and state of the pull request it fixes.
       contents: write
+      issues: read
+      pull-requests: read
     outputs:
       pull: ${{ steps.push.outputs.pull }}
     steps:
@@ -124,14 +162,17 @@ jobs:
           GH_REPO: ${{ github.repository }}
           FACTORY_PRIVACY_DENYLIST: ${{ secrets.FACTORY_PRIVACY_DENYLIST }}
           ISSUE: ${{ inputs.issue }}
-          BASE: ${{ inputs.base }}
+          BASE: ${{ needs.start.outputs.base }}
+          NUMBER: ${{ needs.start.outputs.number }}
+          BRANCH: ${{ needs.start.outputs.branch }}
+          READ: ${{ needs.build.outputs.read }}
           RESULT: ${{ runner.temp }}/result
         run: python3 -I scripts/mac_builder.py push
 
   open:
+    needs: [start, push]
     # Owner 2026-12-28 (from chat): the builder opens its own pull requests with the factory App's key, here only and for
     # pull requests only. This token can't push code or merge; no job on a Mac and no agent gets it.
-    needs: push
     if: github.ref == 'refs/heads/main' && github.actor_id == '49215128' && github.triggering_actor == 'kivarsha'
     runs-on: ubuntu-24.04
     environment: factory-write
@@ -157,5 +198,7 @@ jobs:
           GH_REPO: ${{ github.repository }}
           ISSUE: ${{ inputs.issue }}
           UNTIL: ${{ inputs.until }}
+          NUMBER: ${{ needs.start.outputs.number }}
+          WORDING: ${{ needs.start.outputs.wording }}
           PULL: ${{ needs.push.outputs.pull }}
         run: python3 -I scripts/mac_builder.py open

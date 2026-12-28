@@ -14,7 +14,8 @@ made mergeable by one agent on a free Mac. Planning, review and release stay.
 - No overlap ([owner 2026-12-27, from chat](https://github.com/changelog-app/changelog/pull/790#issuecomment-8135160214); rule in [ADR 0013](0013-factory-watchdog.md)): before building it runs
   assignment's own check and stops, naming the PR or idea that changes the same app files. While it runs, its open idea
   counts as current work for assignment, with or without app files; a queued run doesn't, it checks when it starts. After the
-  run its PR counts, once open. The idea's own open PR stops it too, parked or idle as well: merge or close that first.
+  run its PR counts, once open. The idea's own open PR stops it too, parked or idle as well: merge or close that first. Exception: the
+  builder's own open PR, see `start`.
   Two starts within the same minute can still miss each other. Closed idea = replay, never merged: no check, doesn't count.
   Decided by factory ([#790](https://github.com/changelog-app/changelog/pull/790#issuecomment-8135160621)): job gains
   `issues: read`, `pull-requests: read` for that; still no write.
@@ -79,7 +80,20 @@ made mergeable by one agent on a free Mac. Planning, review and release stay.
   ([GitHub](https://docs.github.com/en/actions/how-tos/write-workflows/choose-when-workflows-run/trigger-a-workflow)). Key never
   reaches a Mac or an agent. No PR for a replay (closed idea or `until`) or an idea with `factory:halt` or
   `factory:rejected`. One build per run: `push` or `open` started again end in the same commit and PR, and `push` stops if the branch
-  has newer commits. The whole run started again after its branch or PR exists stops before it builds and names them.
+  has newer commits. The whole run started again after its branch or PR exists stops before it builds and names them;
+  its PR still open → fix run, like a new start.
+- `start` (Linux, read-only, about a minute): all checks before a Mac is asked for, again on the Mac. Only an issue number is needed.
+  No `base` → newest `main`. Idea has an open PR from `mac-builder/<issue>-*` → this run fixes that one. Decided by factory
+  (2026-12-28): no overlap check then, the PR counted as current work all along, and two open PRs could block each other's fix.
+- Fix run: base = PR's exact version. Agent gets plan and decisions as before, plus must-fix list, failed checks with error lines, owner's
+  comments on the PR, the PR's diff, title and text. Review counts only from the bot's account, for exactly this version, with the
+  route job's receipt; comments only from the owner. Same `builder done`, scans, refused paths. New commit on the same branch, refused
+  if the branch moved or is gone. `open` updates title and text if the fix changed them and nobody edited them since the run read them, then closes and
+  reopens the PR as the App (`Part of` stays `Part of`): a push from the run's own token starts no checks without a tap. Stopped in between: run that job again, it reopens.
+  Labels and state are read again right before the push and before closing: stopped meanwhile → no push, no reopening. The builder's
+  commit is dated to when its Mac began to read: comments after its newest one count as new, whoever pushed since.
+  Refused on Linux: review still running, Copilot at work, `factory:halt` or `factory:rejected`, `factory:parked` on the PR, idea closed, conflict with
+  `main`, nothing to fix. Not solved: PR without open findings may merge while a run answers a comment on it; push is then refused.
 - Fix rounds that start by themselves (owner 2026-12-28, from chat): allowed after a must-fix, a failed check or a conflict, at most two
   per PR, never under `factory:halt` or `factory:parked`, started with his token. Stays off until one round started by hand has
   worked. Not built yet. `factory:parked` on the idea only keeps Copilot away from it and doesn't count; on the PR it does.

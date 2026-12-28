@@ -1,6 +1,8 @@
-"""Mac builder pilot (owner 2026-12-26, ADR 0026): one Copilot agent builds a planned idea on a free GitHub Mac.
+"""Mac builder pilot (owner 2026-12-26, ADR 0026): one Copilot agent builds a planned idea on a free GitHub Mac, or fixes the
+open pull request of that idea.
 
-.github/workflows/mac-builder.yml runs brief, watch, prepare, agent, finish and, on Linux, push and open, from main's copy.
+.github/workflows/mac-builder.yml runs brief on Linux, then brief, watch, prepare, agent, finish on the Mac, then push and open
+on Linux, all from main's copy.
 The agent runs `builder build|look|unit|ui|lint|wait|done|stuck`: one at a time, the next one waits. One simulator stays on for
 the whole run: a restart before each command cost about 4 minutes.
 """
@@ -10,6 +12,7 @@ import contextlib
 from datetime import datetime, timezone
 import fcntl
 import hashlib
+import importlib
 import io
 import json
 import os
@@ -27,7 +30,7 @@ import urllib.request
 import uuid
 import zipfile
 
-OWNER, BOT = 49215128, 41898282
+OWNER, BOT, FACTORY_APP = 49215128, 41898282, 368122559
 MODEL, CLI, CREDITS = "claude-opus-5.6", "1.0.129", 3000
 RUN, SAVE_EVERY, LIMIT = 280 * 60, 10 * 60, 30 * 60  # Seconds: the agent, between saves, one command.
 BLOCKED = ("github.com", "www.github.com", "raw.githubusercontent.com", "codeload.github.com", "gist.github.com")
@@ -87,22 +90,120 @@ def branch(issue):
     return f"mac-builder/{int(issue)}-{os.environ['GITHUB_RUN_ID']}"
 
 
+def api(path):
+    return json.loads(read("gh", "api", f"repos/{os.environ['GH_REPO']}/{path}"))
+
+
+def pages(path, query=""):
+    found = json.loads(read("gh", "api", "--paginate", "--slurp", f"repos/{os.environ['GH_REPO']}/{path}?{query}per_page=100"))
+    return [row for page in found for row in page if row.get("user", True)]  # None: a deleted account.
+
+
+def held(idea, pull=None):
+    """Why an idea, or its open pull request, has to be left alone now. `factory:parked` on the idea only keeps Copilot away."""
+    for item, stops in ((idea, set()), (pull, {"factory:parked"})):
+        if item and item["state"] != "open":
+            return f"#{item['number']} is closed"
+        if item and (found := {"factory:halt", "factory:rejected", *stops} & {label["name"] for label in item["labels"]}):
+            return f"#{item['number']} has the label {min(found)}"
+    return ""
+
+
+def factory(name):
+    """The factory's own rules, from the checkout of main. Later steps run this file alone, so not at the top."""
+    sys.path.insert(0, str(Path(__file__).resolve().parents[1]))  # `-I` leaves the checkout off sys.path.
+    return importlib.import_module(f"scripts.{name}")
+
+
+def stop(why):
+    raise SystemExit(f"::error::Not started: {why}")
+
+
+def own_pull(repo, issue):
+    """The idea's open pull request from a branch of this builder, if there is one."""
+    found = [p for p in pages("pulls", "state=open&base=main&") if (p["head"]["repo"] or {}).get("full_name") == repo
+             and re.fullmatch(rf"mac-builder/{issue}-\d+", p["head"]["ref"])]
+    if len(found) > 1:
+        stop(f"#{issue} has {len(found)} open pull requests of the builder. Close all but one.")
+    return found[0] if found else None
+
+
+def history(repo, head):
+    """git on a bare copy of both sides of a pull request. Outside the checkout, gone before the agent starts."""
+    store = ROOT / "history"
+
+    def git(*args, **options):
+        return subprocess.run(["git", "--git-dir", store, *args], capture_output=True, **{"check": True} | options)
+    git("init", "-q", "--bare")
+    for key, value in (("url", f"https://github.com/{repo}"), ("promisor", "true"), ("partialclonefilter", "blob:none")):
+        git("config", f"remote.origin.{key}", value)
+    git("fetch", "-q", "--no-tags", "--filter=blob:none", "origin", head, "refs/heads/main:refs/heads/main")
+    return git
+
+
+def left_to_fix(repo, pull):
+    """What this version of the pull request still needs. Review text counts only from the factory's bot and for exactly this
+    version, comments only from the owner."""
+    review, number, head = factory("factory.review"), pull["number"], pull["head"]["sha"]
+    if factory("ci_flow").working(pages(f"issues/{number}/timeline")):
+        stop(f"Copilot is working on #{number}. Start again when it is done.")
+    comments = pages(f"issues/{number}/comments")
+    rounds = [r for r in [*review.rounds(comments), *(review.strict_rounds(comments, last=True) or [])] if r[0] == head]
+    if any(outcome == "pending" for _, outcome, _ in rounds):
+        stop(f"the review of #{number} is still running. Start again when it has answered.")
+    failed, given = [], review.verdicts(rounds)
+    must = review.must_fix(given[-1][2]["body"]) if given else []
+    for run, notes in factory("factory.diagnose").failures(repo, head):
+        lines = [f"- {run['name']}, {n.get('path')}:{n.get('start_line')}: {n.get('title') or ''} "
+                 f"{' '.join(str(n.get('message')).split())}"[:4000] for n in notes if not str(n.get("message")).startswith("Process completed with exit code")]
+        failed += lines or [f"- {run['name']}: no error line."]
+    # `push` dates the builder's commits back to when their run read the comments. Anyone else's, like a merge of main, read none.
+    known = max((c["commit"]["author"]["date"] for c in pages(f"pulls/{number}/commits") if (c["author"] or {}).get("id") == BOT),
+                default=pull["created_at"])
+    said = [(c.get("submitted_at") or c["updated_at"], f"{c['path']}: " if c.get("path") else "", c["body"])
+            for kind in ("issues/{}/comments", "pulls/{}/comments", "pulls/{}/reviews") for c in pages(kind.format(number))
+            if c["user"]["id"] == OWNER and c["body"] and "<!-- factory-" not in c["body"]
+            and not c["body"].lstrip().startswith(("/", "@copilot"))]
+    new = [when for when, _, _ in said if when >= known]
+    if not (must or failed or new):
+        stop(f"nothing to fix on #{number}. The review of this version asks for nothing, none of its checks has failed so far, "
+             "and the owner wrote nothing since the builder's last run.")
+    print(f"Continues #{number}: {len(must)} must-fix, {len(failed)} error lines, {len(new)} new comments.")
+    return "\n\n".join([
+        f"# Pull request #{number} has this idea already. Fix only what follows", "## Must-fix from the review",
+        "\n".join(must) or "None.", "## Failed checks", "\n".join(failed) or "None.",
+        f"## The owner's comments. The builder's last run knew those before {known}: check whether they are done",
+        *([f"### {when}\n\n{where}{text}" for when, where, text in sorted(said)] or ["None."])])
+
+
+def wording(pull):
+    """Tells whether someone changed a pull request's title or description since."""
+    return hashlib.sha256(f"{pull['title']}\n\n{pull['body'] or ''}".encode()).hexdigest()
+
+
 def brief():
+    """Twice: on Linux, where a wrong start costs no Mac and an empty `base` gets its answer, and on the Mac with that answer."""
     repo, issue, base = os.environ["GH_REPO"], int(os.environ["ISSUE"]), os.environ["BASE"]
-    until, resume = os.environ.get("UNTIL") or "9999", os.environ.get("RESUME", "")
+    until, resume, pull = os.environ.get("UNTIL") or "9999", os.environ.get("RESUME", ""), None
+    began = datetime.now(timezone.utc)  # Before it reads any comment: what comes later is new to the next run.
+    if number := os.environ.get("NUMBER"):
+        pull = api(f"pulls/{int(number)}")
+        if (pull["state"], pull["head"]["sha"]) != ("open", base):
+            stop(f"#{number} was closed or changed while this run waited for a Mac. Start again.")
+    elif not base:
+        pull = own_pull(repo, issue) if until == "9999" else None
+        if resume and not pull:
+            stop("`resume` also needs the base commit of that run.")
+        base = pull["head"]["sha"] if pull else os.environ["MAIN"]
     if not SHA.fullmatch(base) or not re.fullmatch(r"9999|\d{4}-\d\d-\d\dT\d\d:\d\d:\d\dZ", until):
         raise SystemExit("Need a full base SHA, and `until` like 2026-12-26T18:49:54Z.")
-
-    def api(path):
-        return json.loads(read("gh", "api", f"repos/{repo}/{path}"))
-
-    # One build per branch and pull request: a second one could not be pushed over the first, or would pass for it.
-    if made := api(f"pulls?state=all&head={repo.split('/')[0]}:{branch(issue)}"):
-        raise SystemExit(f"::error::Not started: this run already made pull request #{made[0]['number']}. For another build start a new run.")
-    if api(f"git/matching-refs/heads/{branch(issue)}"):
-        raise SystemExit(f"::error::Not started: this run's build is on the branch {branch(issue)}, without a pull request. Open one from "
-                         "it by hand, or start a new run for another build.")
-    if api(f"compare/main...{base}")["status"] not in ("behind", "identical"):
+    if not pull:  # One build per branch and pull request: a second one could not be pushed over the first, or would pass for it.
+        if made := api(f"pulls?state=all&head={repo.split('/')[0]}:{branch(issue)}"):
+            stop(f"this run already made pull request #{made[0]['number']}. For another build start a new run.")
+        if api(f"git/matching-refs/heads/{branch(issue)}"):
+            stop(f"this run's build is on the branch {branch(issue)}, without a pull request. Open one from it by hand, or start a new run "
+                 "for another build.")
+    if not pull and api(f"compare/main...{base}")["status"] not in ("behind", "identical"):
         raise SystemExit("The base commit is not on main.")
     if resume:
         run = api(f"actions/runs/{int(resume)}")
@@ -111,18 +212,35 @@ def brief():
     idea = api(f"issues/{issue}")
     if idea["user"]["id"] not in (OWNER, BOT):
         raise SystemExit("The issue's author is not trusted.")
-    sys.path.insert(0, str(Path(__file__).resolve().parents[1]))  # `-I` leaves the checkout off sys.path.
-    from scripts.factory import assignment  # Here: later steps run this file alone, outside the checkout.
-    if why := assignment.builder_held(repo, issue, frozenset(json.loads(os.environ["ALLOWED_AUTHORS"]))):
-        raise SystemExit(f"::error::Not started, #{issue} waits: {why}. Start it again when that work is merged or closed.")
-    pages = json.loads(read("gh", "api", "--paginate", "--slurp", f"repos/{repo}/issues/{issue}/comments?per_page=100"))
-    plan, decisions = plan_and_decisions([c for page in pages for c in page], until)
+    if pull and (why := held(idea, pull)):
+        stop(f"{why}.")
+    # An open pull request already counts as current work, so nothing it fixes is new work on the same files.
+    if not pull and (why := factory("factory.assignment").builder_held(repo, issue, frozenset(json.loads(os.environ["ALLOWED_AUTHORS"])))):
+        stop(f"#{issue} waits: {why}. Start it again when that work is merged or closed.")
+    plan, decisions = plan_and_decisions(pages(f"issues/{issue}/comments"), until)
+    fixes = [left_to_fix(repo, pull)] if pull else []
     ROOT.mkdir(parents=True, exist_ok=True)
+    if pull:
+        git = history(repo, base)
+        merge = git("merge-tree", "--write-tree", "main", base, check=False)
+        if merge.returncode == 1:
+            stop(f"#{pull['number']} conflicts with main. Solve that first, for example with this comment on it: "
+                 "`@copilot merge main into this branch and resolve the conflicts`.")
+        merge.check_returncode()
+        (ROOT / "pull.diff").write_bytes(git("diff", f"main...{base}").stdout)
+        text = pull["body"] or ""  # As `push` left it: the agent's own part. With anything else in it: all of it.
+        own = re.fullmatch(r"(?s)(?:Fixes|Part of) #\d+\n\n(`{3,})\n(.*)\n\1\n\nBuilt by the Mac builder [^\n]*", text)
+        (ROOT / "pull-request.md").write_text(f"{pull['title']}\n\n{own[2] if own else text}\n")
+        shutil.rmtree(ROOT / "history")
     (ROOT / "plan.md").write_text(plan)
     (ROOT / "brief.md").write_text("\n\n".join([
         f"# Idea #{issue}: {idea['title']}", idea["body"] or "", "# Approved plan", plan,
-        "# Decisions after the plan (they win over it)", *(decisions or ["None."])]) + "\n")
-    print(f"Brief: issue #{issue}, its plan, {len(decisions)} decisions.")
+        "# Decisions after the plan (they win over it)", *(decisions or ["None."]), *fixes]) + "\n")
+    print(f"Brief: issue #{issue}, its plan, {len(decisions)} decisions, from {base}.")
+    with open(os.environ["GITHUB_OUTPUT"], "a") as out:
+        print(f"base={base}\nnumber={pull['number'] if pull else ''}\nbranch={pull['head']['ref'] if pull else ''}\n"
+              f"wording={wording(pull) if pull else ''}\n"
+              f"read={began:%Y-%m-%dT%H:%M:%SZ}", file=out)
 
 
 # The machine.
@@ -230,11 +348,15 @@ def newest_save(folder):
     return saved.parent
 
 
+def task(folder, pull):
+    return "\n".join((folder / name).read_text() for name in ["continue.md"] * bool(pull) + ["prompt.md"])
+
+
 def prepare():
-    update(started=time.time(), base=os.environ["BASE"], issue=os.environ["ISSUE"], passed={}, phone=phone(),
-           session=str(uuid.uuid4()))
+    update(started=time.time(), base=os.environ["BASE"], issue=os.environ["ISSUE"], pull=os.environ.get("NUMBER", ""), passed={},
+           phone=phone(), session=str(uuid.uuid4()))
     main = Path(os.environ["GITHUB_WORKSPACE"])
-    shutil.copy(main / ".github/mac-builder/prompt.md", ROOT)
+    (ROOT / "prompt.md").write_text(task(main / ".github/mac-builder", load()["pull"]))
     (ROOT / "builder").write_text(f'#!/bin/bash\nexec python3 -I "{TOOLS_AT}/mac_builder.py" "$@"\n')
     # Root's: later steps run this script with the key, so the agent must not edit it.
     sh("sudo", "mkdir", "-p", TOOLS_AT)
@@ -514,13 +636,25 @@ def described(file, issue):
     return title, f"{'Part of' if part else 'Fixes'} #{int(issue)}\n\n{block}"
 
 
+def written(folder, issue, pull):
+    """What the agent wrote, checked: the commit's title and the pull request's (title, text). A fix has its own title and may
+    leave the pull request as it is: None."""
+    file, fix = folder / "pull-request.md", folder / "fix.md"
+    if not pull:
+        return described(file, issue)[0], described(file, issue)
+    title = fix.read_text().strip() if fix.exists() else ""
+    if not TITLE.fullmatch(title) or LINK.search(title) or SEEN.sub("", title):
+        raise SystemExit(f"Not done. Correct {fix}: one line, what this fix changes, like `fix(timeline): keep the row when saving fails`.")
+    return title, described(file, issue) if file.exists() else None
+
+
 def done():
     mark, marks, paths = tree(), load()["passed"], changed()
     needed = ["unit", "lint"] + ["ui"] * any(path.startswith(("App/", "Shared/", "Widgets/")) for path in paths)
     missing = [name for name in needed if marks.get(name) != mark] + ["a change"] * (not paths)
     if missing:
         raise SystemExit(f"Not done. Missing for the current code: {', '.join(missing)}.")
-    described(SAVE / "pull-request.md", load()["issue"])
+    written(SAVE, load()["issue"], load()["pull"])
     update(finished="done", proven=mark, ended=time.time())
     print("Done. End your turn.")
 
@@ -608,11 +742,11 @@ def check_paths(*git):
 
 
 def push():
-    base, issue = os.environ["BASE"], int(os.environ["ISSUE"])
+    base, issue, number, run = os.environ["BASE"], int(os.environ["ISSUE"]), os.environ["NUMBER"], os.environ["GITHUB_RUN_ID"]
     result = Path(os.environ["RESULT"])
-    title, text = described(result / "pull-request.md", issue)
+    title, text = written(result, issue, number)
     # The same commit when this job runs again: it may have been stopped between the push and its output for `open`.
-    dated = os.environ | dict.fromkeys(("GIT_AUTHOR_DATE", "GIT_COMMITTER_DATE"), f"@{int(load(result / 'state.json')['ended'])} +0000")
+    dated = os.environ | {"GIT_AUTHOR_DATE": os.environ["READ"], "GIT_COMMITTER_DATE": f"@{int(load(result / 'state.json')['ended'])} +0000"}
     work = Path(tempfile.mkdtemp())
     remote = f"https://github.com/{os.environ['GH_REPO']}"
     git = ["git", "-c", "user.name=github-actions[bot]", "-c", f"user.email={BOT}+github-actions[bot]@users.noreply.github.com",
@@ -628,43 +762,74 @@ def push():
     # Main's scanner on the other repository: `git` reads GIT_DIR.
     sh("python3", "-m", "scripts.factory.privacy_scan", "scan",
        env=os.environ | {"BEFORE": base, "AFTER": head, "GIT_DIR": str(work / ".git"), "GITHUB_OUTPUT": str(output)})
-    # The pull request's words directly: as the agent wrote them, and as they are sent.
-    words = f"{(result / 'pull-request.md').read_text()}\n{title}\n\n{text}"
+    # Its words directly: as the agent wrote them, and as they are sent.
+    files = [result / name for name in ("fix.md", "pull-request.md")]
+    words = "\n".join([file.read_text() for file in files if file.exists()] + [*(text or ())])
     denylisted = runpy.run_path(str(Path(__file__).with_name("factory") / "privacy.py"))["denylisted"]
     if output.read_text().strip() != "hit=false" or denylisted(words, os.environ["FACTORY_PRIVACY_DENYLIST"]):
         raise SystemExit("privacy check failed")
     leaks = ("--no-banner", "--redact=100", "--log-level", "error", "--ignore-gitleaks-allow")
     sh("gitleaks", "git", *leaks, f"--log-opts={base}..{head}", work)
     sh("gitleaks", "stdin", *leaks, input=words.encode())
+    if number and (why := held(api(f"issues/{issue}"), api(f"pulls/{int(number)}"))):
+        raise SystemExit(f"::error::Not pushed: {why}.")
+    # Of a pull request to fix: named by `brief` on Linux, never by the Mac. Refused when it moved or was merged and deleted.
+    name = os.environ["BRANCH"] or branch(issue)
     sh(*git, "-c", "credential.helper=", "-c", "credential.helper=!gh auth git-credential",
-       "push", "-q", remote, f"{head}:refs/heads/{branch(issue)}")
-    print(f"Pushed {branch(issue)}: {len(paths)} files.")
-    text += (f"\n\nBuilt by the Mac builder ([ADR 0026]({remote}/blob/main/docs/decisions/0026-mac-builder-pilot.md)), run "
-             f"[{os.environ['GITHUB_RUN_ID']}]({remote}/actions/runs/{os.environ['GITHUB_RUN_ID']}). "
-             "Privacy scan and gitleaks passed on this change and this text before the push.")
-    pull = json.dumps({"title": title, "body": text, "head": branch(issue), "base": "main"}, ensure_ascii=False)
+       "push", "-q", *[f"--force-with-lease=refs/heads/{name}:{base}"] * bool(number), remote, f"{head}:refs/heads/{name}")
+    print(f"Pushed {name}: {len(paths)} files.")
+    pull = {"head": name, "base": "main", "sha": head}
+    if text:
+        runs = " and ".join(f"[{n}]({remote}/actions/runs/{n})" for n in dict.fromkeys([name.split("-")[-1], run]))
+        pull |= {"title": text[0], "body": text[1] + (
+            f"\n\nBuilt by the Mac builder ([ADR 0026]({remote}/blob/main/docs/decisions/0026-mac-builder-pilot.md)), run {runs}. "
+            "Privacy scan and gitleaks passed on this change and this text before the push.")}
     with open(os.environ["GITHUB_OUTPUT"], "a") as out:
         # Hex in pairs: the runner drops an output that holds a masked value, and it masks every line of the denylist, also the
         # base64 of its last letters. For a short name that is three letters, which base64 of any text can hold.
-        print("pull=" + pull.encode().hex(" "), file=out)
+        print("pull=" + json.dumps(pull, ensure_ascii=False).encode().hex(" "), file=out)
+
+
+def as_app(method, path, body):
+    return json.loads(sh("gh", "api", "--method", method, f"repos/{os.environ['GH_REPO']}/pulls{path}", "--input", "-",
+                         input=json.dumps(body).encode(), stdout=subprocess.PIPE,
+                         env=os.environ | {"GH_TOKEN": os.environ["APP_TOKEN"]}).stdout)
 
 
 def open_pull():
-    """The factory App opens it: a pull request from the run's own token starts no checks without a tap. Its token here can
-    write pull requests and nothing else; reading is the run's own token. Started again, it finds the one it made,
-    also closed or merged: `brief` lets no run deliver twice."""
+    """The factory App opens it, or closes and reopens the one this run fixed: a pull request or push from the run's own token
+    starts no checks without a tap. The App's token here can write pull requests and nothing else; reading is the run's own
+    token. Started again, it goes on where it stopped."""
     issue, repo, pull = int(os.environ["ISSUE"]), os.environ["GH_REPO"], json.loads(bytes.fromhex(os.environ["PULL"]))
-    path = f"repos/{repo}/pulls"
-    idea = json.loads(read("gh", "api", f"repos/{repo}/issues/{issue}"))
-    found = json.loads(read("gh", "api", f"{path}?state=all&head={repo.split('/')[0]}:{pull['head']}"))
-    made = next(iter(found), None)
-    stopped = {label["name"] for label in idea["labels"]} & {"factory:halt", "factory:rejected"}
-    replay = os.environ["UNTIL"] or idea["state"] != "open"  # Never merged.
-    if not made and not stopped and not replay:
-        made = json.loads(sh("gh", "api", "--method", "POST", path, "--input", "-", input=json.dumps(pull).encode(),
-                             stdout=subprocess.PIPE, env=os.environ | {"GH_TOKEN": os.environ["APP_TOKEN"]}).stdout)
-    said = f"### [Pull request #{made['number']}]({made['html_url']})" if made else (
-        f"No pull request: {'the owner stopped this idea' if stopped else 'this idea is closed or this was a replay'}. The branch is `{pull['head']}`.")
+    idea, made, pushed = api(f"issues/{issue}"), None, pull.pop("sha")
+    if number := os.environ["NUMBER"]:
+        made, live = api(f"issues/{int(number)}"), api(f"pulls/{int(number)}")
+    # An earlier try of this job closed it and stopped there: open again, whatever has happened since.
+    left = made and made["state"] != "open" and not made["pull_request"]["merged_at"] and (made["closed_by"] or {}).get("id") == FACTORY_APP
+    why = "" if left else "this was a replay" if os.environ["UNTIL"] else held(idea, made)
+    if not number:  # Its own from an earlier try counts, also closed or merged: `brief` lets no run deliver twice.
+        made = next(iter(api(f"pulls?state=all&head={repo.split('/')[0]}:{pull['head']}")), None) or (None if why else as_app("POST", "", pull))
+        said = f"### [Pull request #{made['number']}]({made['html_url']})" if made else f"No pull request: {why}. The branch is `{pull['head']}`."
+    elif why:
+        said = f"No checks: {why}. The branch is `{pull['head']}`."
+    elif not left and api(f"git/ref/heads/{pull['head']}")["object"]["sha"] != pushed:  # Right after a push the pull request may lag.
+        said = f"#{made['number']} has a newer version than the one this run pushed. Nothing to do."
+    else:
+        # Only over the words this run read. Who edited them meanwhile, or in an earlier try of this job, keeps theirs.
+        text = {key: pull[key] for key in ("title", "body") if key in pull and wording(live) == os.environ["WORDING"]}
+        if "body" in text and re.search(rf"(?m)^Part of #{issue}\b", live["body"] or ""):  # Only a person makes that `Fixes` again.
+            text["body"] = re.sub(r"\AFixes ", "Part of ", text["body"])
+        if not left:
+            as_app("PATCH", f"/{made['number']}", text | {"state": "closed"})
+        for rest in (10, 60, None):  # Never leave it closed for one failed call.
+            try:
+                as_app("PATCH", f"/{made['number']}", {"state": "open"})
+                break
+            except subprocess.CalledProcessError:
+                if not rest:
+                    raise
+                time.sleep(rest)
+        said = f"### [Pull request #{made['number']}]({made['html_url']})\n\nThe fix is pushed and the checks have started."
     print(said)
     with open(os.environ["GITHUB_STEP_SUMMARY"], "a") as out:
         print(said, file=out)
