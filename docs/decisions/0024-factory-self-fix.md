@@ -10,7 +10,8 @@ touched; diagnosis gave up and a person fixed it (#630). Controller crashes were
 also found and fixed by hand.
 
 ## Decision
-- Paused 2026-12-27 to 2027-01-10 00:00 UTC (owner 2026-12-27, from chat: no factory development for two weeks):
+- Paused 2026-12-27 to 2027-01-10 00:00 UTC ([owner 2026-12-27, from chat](https://github.com/changelog-app/changelog/pull/789#issuecomment-8134149702):
+  no factory development for two weeks, only what blocks an idea gets fixed):
   `selffix.PAUSE` stops the whole sweep, so nothing is filed or reopened. Ends by itself. Admission's
   `self_fix_scope` check stays on.
 - `selffix.sweep` runs each sweep wake. It files one App idea

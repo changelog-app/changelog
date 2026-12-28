@@ -33,8 +33,11 @@ stay in git: runs reproducible, every switch in history.
 
 Plan: planner run drafts, calls inline `plan-critic` sub-agent once, folds
 must-fix into the one published plan; comment line `Critic (plan-critic): …`.
-Small idea (owner 2026-12-27, from chat): short plan, ≤400 words, no plan critic. Small = one or two screens, nothing that
-touches data, sync, privacy, the server, sign-in or another sensitive area; planner decides, in doubt not small. Line says
+Small idea ([owner 2026-12-27, from chat](https://github.com/changelog-app/changelog/pull/789#issuecomment-8134149702)):
+short plan, no plan critic. Decided by factory
+([#789](https://github.com/changelog-app/changelog/pull/789#issuecomment-8134150006)): small = one or two screens, nothing that
+touches data, sync, privacy, the server, sign-in or another sensitive area; planner decides, in doubt not small. ≤400 words is
+an instruction, not a check: a longer plan still publishes. Line says
 `not run, small idea: <why>`. Code accepts it only with every Sensitive areas box unchecked, `risk` `low` and no owner
 decision; else `factory:critic-skipped`. Build critic unchanged for every PR.
 Design fidelity (coordinator 2026-12-21, [ADR 0020](0020-factory-designer.md)): a PR whose plan has
