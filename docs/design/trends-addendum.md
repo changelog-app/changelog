@@ -1,6 +1,6 @@
 # Pebble addendum: Trends
 
-**Approved design: pending.** Round 4 draft for [#801](https://github.com/changelog-app/changelog/issues/801). The owner [kept round 3 and requested day headings](https://github.com/changelog-app/changelog/issues/801#issuecomment-8147988610). Metric and imperial units stay in Settings only.
+**Approved design: Lanes, round 4, variant 1.** [Owner approval on #801, 2026-12-28](https://github.com/changelog-app/changelog/issues/801#issuecomment-8148159794). Metric and imperial units stay in Settings only.
 
 [Main run 52263626398](https://github.com/changelog-app/changelog/actions/runs/52263626398) supplies Growth’s chrome and running timer. The captured tab still says Growth. Keep the system bar from #798 when building.
 
@@ -8,14 +8,14 @@ Read across, then down: Feeding and Diapers for a week, Pumping and Growth for a
 
 | Direction | Light | Dark |
 |---|---|---|
-| Lanes | [Four charts](mockups/trends/r4/lanes-light.png) | [Four charts](mockups/trends/r4/lanes-dark.png) |
-| Details | [Sparse log, empty day, empty week, AX5](mockups/trends/r4/states-light.png) | [Same states](mockups/trends/r4/states-dark.png) |
+| Lanes | <img src="mockups/trends/lanes-light.png" width="320" alt="Feeding, Diapers, Pumping and Growth in light mode"> | <img src="mockups/trends/lanes-dark.png" width="320" alt="Feeding, Diapers, Pumping and Growth in dark mode"> |
+| Details | <img src="mockups/trends/states-light.png" width="320" alt="Sparse log, empty day, empty week and AX5 in light mode"> | <img src="mockups/trends/states-dark.png" width="320" alt="Sparse log, empty day, empty week and AX5 in dark mode"> |
 
 ## Decisions
 
-Follow [Pebble](pebble-spec.md) and [Flat](flat-addendum.md). Keep [Lanes and the single Feeding chart](https://github.com/changelog-app/changelog/issues/801#issuecomment-8147548259).
+Follow [Pebble](pebble-spec.md) and [Flat](flat-addendum.md). These rules supersede the Growth tab, chart and unit switch rules in Pebble §§9–10.
 
-| Decision | Recommendation |
+| Decision | Approved rule |
 |---|---|
 | A. Tab (§§9–10) | Trends, `chart.bar`. Replace Growth in place. Keep the inline title. |
 | B. Category (§§7–8) | Keep Feeding, Diapers, Pumping and Growth in one row. Underline the active category. |
@@ -28,7 +28,7 @@ Follow [Pebble](pebble-spec.md) and [Flat](flat-addendum.md). Keep [Lanes and th
 
 ## Reading the chart
 
-Proposed exception to §10’s no-charts rule: plot recorded values here only. No percentiles, comparisons with other children, targets, judgments or advice. Calculate on iPhone from the local log. No new server data. Aggregate once per change, reuse daily values when selecting and load rows lazily.
+Plot recorded values in Trends only. No percentiles, comparisons with other children, targets, judgments or advice. Calculate on iPhone from the local log. No new server data. Aggregate once per change, reuse daily values when selecting and load rows lazily.
 
 - Open Feeding for the current calendar week. Respect local first weekday, time zone and calendar month boundaries. Assign finished sessions to their start day, even across midnight or a clock change. Keep the running accessory separate. Exclude active timers from totals and rows.
 - Keep the period when changing category. Switching week/month anchors on the chosen day, otherwise today for the current period or the first visible date for past periods. Disable forward at the current period. Clear day selection on period or category change.
@@ -43,3 +43,11 @@ Proposed exception to §10’s no-charts rule: plot recorded values here only. N
 Keep 44 pt targets. A month is one adjustable plot, not 31 tiny buttons. Tap for the nearest day. Offer a date picker from the range and previous/next day actions for precise selection. Announce date, values by kind, missing counts and selection. Example: “Thursday, November 5. Selected. Bottle 240 milliliters. Breast milk 180 milliliters. Formula 60 milliliters. One nursing session.” Distinguish “Before first entry” from “No entries”.
 
 At accessibility sizes stack switches, totals, legend and time below each entry label. Let content scroll above the timer. Thin axis labels before they collide. Keep full dates and values in the day readout. Check AX5, Increase Contrast, VoiceOver and Switch Control on device, including an empty day and clearing selection.
+
+## Rejected
+
+- Round 1, Lanes: the owner [chose session counts and a visible period switch](https://github.com/changelog-app/changelog/issues/801#issuecomment-8147548259) over the nursing chart and period menu.
+- Round 1, Focus: the category menu hid the other three choices.
+- Round 1, Grid: two rows replaced the single category row and daily minutes crowded the chart.
+- Round 2: [inconsistent layouts](https://github.com/changelog-app/changelog/issues/801#issuecomment-8147775584) moved the chart between categories.
+- Round 3: full-period lists lacked [day headings and daily values](https://github.com/changelog-app/changelog/issues/801#issuecomment-8147988610).
