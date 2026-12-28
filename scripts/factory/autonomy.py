@@ -120,9 +120,11 @@ CODEQL_COMPILE = ("Build unsigned iPhone app", "Package device IPA", "Verify uns
 
 
 # The app didn't build: a Swift error, or a failed archive without one (a compiler crash leaves only the banner, #735). The
-# archive is unsigned, so signing should never fail there; if it does, or export, upload or the Mac fails, the code isn't it.
+# archive is unsigned, so signing or an Apple account should never fail there; if one does, or export, upload or the Mac
+# fails, the code isn't it.
 SWIFT_ERROR, SIGNING = re.compile(r"\.swift:\d+:\d+: error: "), re.compile(
-    r"error: .*(?:\bsign(?:ing|ed)?\b|provisioning|certificate|development team|entitlement)", re.I)
+    r"error: .*(?:\bsign(?:ing|ed)?\b|provisioning|certificate|development team|entitlement"
+    r"|\bno accounts?\b|with account\b|session has expired|authentication failed)", re.I)
 
 
 def unbuilt(log):
