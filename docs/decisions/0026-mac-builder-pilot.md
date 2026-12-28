@@ -13,8 +13,9 @@ made mergeable by one agent on a free Mac. Planning, review and release stay.
   assignment.
 - No overlap ([owner 2026-12-27, from chat](https://github.com/changelog-app/changelog/pull/790#issuecomment-8135160214); rule in [ADR 0013](0013-factory-watchdog.md)): before building it runs
   assignment's own check and stops, naming the PR or idea that changes the same app files. While it runs, its open idea
-  counts as current work for assignment, with or without app files. The idea's own open PR stops it too: merge or close
-  that first. Closed idea = replay, never merged: no check, doesn't count.
+  counts as current work for assignment, with or without app files; a queued run doesn't, it checks when it starts. After the
+  run its PR counts, once open. The idea's own open PR stops it too, parked or idle as well: merge or close that first.
+  Two starts within the same minute can still miss each other. Closed idea = replay, never merged: no check, doesn't count.
   Decided by factory ([#790](https://github.com/changelog-app/changelog/pull/790#issuecomment-8135160621)): job gains
   `issues: read`, `pull-requests: read` for that; still no write.
 - Review ([owner 2026-12-27, from chat](https://github.com/changelog-app/changelog/pull/785#issuecomment-8132258441)): PR from `mac-builder/*` in this repository, never a fork → must-fix only for a real

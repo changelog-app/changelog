@@ -311,18 +311,20 @@ def building(read, ideas):
 
 def in_flight(read, issues, pulls, seats, allowed):
     """{open PR or idea in progress: its app files}: a PR's changed files plus the plans of the open ideas it names, an
-    idea's plan before its PR. Empty = not known yet, nothing pushed and a `vague` plan. None = in progress, holds no app
-    file (or its PR's entry has them)."""
-    ideas, opened, found = {i["number"] for i in issues}, {p["number"]: p for p in pulls}, {}
+    idea's plan before its PR. Empty = not known yet, nothing pushed and a `vague` plan. None = in progress, holds nobody
+    else back: no app file, or its PR's entry has them. A parked or idle PR lets others pass, never its own idea."""
+    ideas, opened = {i["number"] for i in issues}, {p["number"]: p for p in pulls}
+    own = {p["number"]: ideas & {int(m) for m in LINKS.findall(p["body"] or "")} for p in pulls}
+    found = {i: None for p in pulls if (p["user"]["id"] == COPILOT or p["user"].get("login") in allowed)
+             and (p["head"]["repo"] or {}).get("full_name") == read.repo for i in own[p["number"]]}
     for n in {*seats, *(p["number"] for p in pulls if local(read.repo, p, allowed)), *building(read, ideas)}:
         changed, plans = set(), {n}
         if pull := opened.get(n):
             if datetime.now(timezone.utc) - d.timestamp(pull["updated_at"]) > IDLE:
                 continue
             changed = set(names(read(f"pulls/{n}/files?per_page=100")))
-            plans = ideas & {int(m) for m in LINKS.findall(pull["body"] or "")}
+            plans = own[n]
         files = changed.union(*(plan_paths(read, i) for i in plans))
-        found = dict.fromkeys(plans) | found
         found[n] = None if files and not app(files) else app(files) if changed or not vague(files) else set()
     return found
 

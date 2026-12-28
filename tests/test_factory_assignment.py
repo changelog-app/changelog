@@ -288,6 +288,17 @@ class AssignmentTests(unittest.TestCase):
                                   files={20: [self.view], 21: ["docs/a.md"], 22: ["docs/b.md"]})
                 self.assertEqual(self.number(read), number)  # Three open local PRs: no seat of the limit of 3.
         self.assertEqual(self.number(self.queue([self.view], pulls=[self.flight | {"updated_at": idle}])), 1)
+        # Others pass a stopped or idle PR; its own idea is never built twice. A stranger's PR claims no idea.
+        owned, busy = mine | {"body": "Fixes #1"}, "it is in progress already"
+        for change, why in (({"labels": [{"name": "factory:parked"}]}, busy), ({"updated_at": idle}, busy),
+                            ({"user": {"id": a.COPILOT}, "updated_at": idle}, busy),
+                            ({"user": {"login": "outsider", "id": 9}}, None), (fork, None)):
+            with self.subTest(own=change):
+                read = self.queue([self.view], [self.view], pulls=[owned | change], files={20: [self.view]})
+                self.assertEqual(self.number(read), 2 if why else 1)
+                read.checks = {}
+                with patch.object(a, "Reads", return_value=read):
+                    self.assertEqual([a.builder_held(REPO, n, frozenset([OWNER["login"]])) for n in (1, 2)], [why, None])
 
     def test_a_fresh_pr_and_a_mac_build_count_with_the_files_their_plan_names(self):
         view, other = self.view, self.other

@@ -131,8 +131,9 @@ idea PRs since 12-20 named 119 of 1,015 changed source files, before the
 planner had to list them.
 No deadlock: a PR with a `STOP` label (parked, blocked, halted) holds nobody
 back. Decided by factory ([#790](https://github.com/changelog-app/changelog/pull/790#issuecomment-8135160621)):
-nor does one untouched for 24 h (an abandoned local draft gets no label); a plan
-naming only tests names no app source file (#775). Nobody rebases onto an unmerged PR: it can still change
+nor does one untouched for 24 h (an abandoned local draft gets no label). Either
+PR still keeps its own idea from a second build until it is merged or closed.
+Same decision: a plan naming only tests names no app source file (#775). Nobody rebases onto an unmerged PR: it can still change
 in review. Not solved: an overlap that shows up only after both started;
 conflict repair handles it.
 
