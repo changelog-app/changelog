@@ -205,6 +205,18 @@ set `FACTORY_ASSIGNMENT_TOKEN_EXPIRES_ON` to the next expiry
 variable, the reminder and the digest.
 Never enter the token in an issue, variable or workflow input.
 
+## Start the Mac builder
+
+This works from a phone browser. Open **Actions > Mac builder pilot > Run workflow**,
+type the number of a planned idea and leave the other fields empty.
+
+- If the idea has no pull request yet, the builder builds it on a free Mac and opens one.
+- If the builder's pull request is open, it fixes that one: the review's must-fix list,
+  failed checks and your comments on it. Write a comment first if you want something changed.
+
+When there is nothing to do, or something has to finish first, the run stops within
+a minute or two and its page says why.
+
 ## Factory write credentials
 
 The private Changelog Factory App (`changelog-factory`, bot
