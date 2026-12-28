@@ -138,6 +138,9 @@ proof of enforcement.
   `repair` then uses `GH_AW_AGENT_TOKEN` for one more thing: it starts `mac-builder.yml` on `main` with the idea's number as
   only input, so the run counts as the owner's. Same token, same job, no new permission. Off unless variable `MAC_BUILDER_FIXES` is `on`.
   Worst case: two unneeded runs per PR, each up to 5 h and 3,000 credits. Deleting the bot's notes on a PR resets its count.
+  Same day, from chat: a build he started that never got a Mac may start again, at most five times, within 24 h. Job
+  `builder-restart` (checkout-free, `factory-assign`) uses the same token for the same call. Worst case: a build he no longer wants
+  starts hours later and uses one Mac for up to 5 h and 3,000 credits; cancelling the run ends it for good.
 - The deterministic QA tour uses DEBUG simulator hooks and a separate
   synthetic journal. It does not publish widget snapshots. The QA job checks
   that the Release executable contains no QA launch keys or probe.
@@ -320,7 +323,7 @@ proof of enforcement.
 
 ## Credentials and admission
 
-Controller separates credentials by job. `assign`, `repair` and
+Controller separates credentials by job. `assign`, `repair`, `builder-restart` and
 `design-relay` run on `main` and resolve `GH_AW_AGENT_TOKEN` in
 `factory-assign`; none checks out code. `design-relay` re-reads each input
 (bot design task, Copilot PR, owner comment, approval receipt, factory

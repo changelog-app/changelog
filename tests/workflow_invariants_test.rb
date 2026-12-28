@@ -316,6 +316,20 @@ class WorkflowInvariantsTest < Minitest::Test
     refute_empty check.call("steps" => job["steps"] + [{ "uses" => "actions/cache@#{SHA}" }])
   end
 
+  def test_builder_restart_holds_only_the_start_token_and_only_on_main
+    path = File.expand_path("../#{I::CONTROLLER}", __dir__)
+    flow = YAML.safe_load(File.read(path), aliases: false).transform_keys { |key| key == true ? "on" : key }
+    job = flow["jobs"]["builder-restart"]
+    check = ->(change) { policy(flow.merge("jobs" => flow["jobs"].merge("builder-restart" => job.merge(change)))) }
+    assert_empty check.call({})
+    [["environment", "factory-write"], ["environment", nil], ["if", job["if"].sub("github.ref == 'refs/heads/main'", "true")],
+     ["runs-on", "self-hosted"], ["permissions", { "contents" => "write" }],
+     ["steps", job["steps"] + [{ "run" => "echo", "env" => { "T" => "${{ secrets.FACTORY_APP_PRIVATE_KEY }}" } }]],
+     ["steps", job["steps"] + [{ "uses" => "actions/checkout@#{SHA}", "with" => { "ref" => "${{ github.head_ref }}" } }]]].each do |key, value|
+      refute_empty check.call(key => value), "#{key}: #{value}"
+    end
+  end
+
   def test_mac_builder_keeps_the_write_token_off_the_mac_and_starts_only_for_the_owner
     path = File.expand_path("../.github/workflows/mac-builder.yml", __dir__)
     flow = YAML.safe_load(File.read(path), aliases: false).transform_keys { |key| key == true ? "on" : key }

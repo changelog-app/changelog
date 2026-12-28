@@ -4,6 +4,8 @@ import io
 import json
 import os
 from pathlib import Path
+import re
+import subprocess
 import tempfile
 import unittest
 from unittest.mock import Mock, patch
@@ -294,32 +296,45 @@ class RepairTests(unittest.TestCase):
                       "head": PR["head"] | {"ref": "mac-builder/70-900"}}
         done = {"name": "ci-core", "app": {"id": 15368}, "head_sha": HEAD, "id": 5, "status": "completed", "conclusion": "success"}
         red, runs = done | {"conclusion": "failure"}, []
-        def rounds(comments=(), pr=clean, check=done, held=(), idea=(), builds=(), timeline=(), live=None, switch="on", fails=0, more=(), halted=()):
+        def rounds(comments=(), pr=clean, check=done, held=(), idea=(), builds=(), timeline=(), live=None, switch="on", fails=None, more=(), halted=(), checked=(7,)):
             """(note, who was asked): `builder` with the idea's number, `copilot`, or nobody."""
             said, asked = [], []
             def api(path, **_):
+                number = int(re.search(r"/(?:pulls|issues)/([78])\b|$", path)[1] or 0)
+                path = re.sub(r"/(pulls|issues)/8\b", r"/\1/7", path)
                 for end, answer in ((f"pulls/{7}", (live or pr) if said_pulls else pr), ("comments?per_page=100", list(comments)), ("commits/main", {"sha": "e" * 40}),
                                     ("issues/70", {"state": "open", "labels": [{"name": "factory:parked"}]} | dict(idea)),
                                     ("issues?labels=factory%3Ahalt&state=open&per_page=1", list(halted)), ("runs?per_page=100", {"workflow_runs": list(builds)}), ("timeline?per_page=100", list(timeline))):
                     if path.endswith(end):
                         if end.startswith("pulls"):
                             said_pulls.append(path)
+                            return answer | {"number": number}
                         return answer
                 self.fail(path)
-            def gh(args, input, env, **_):
-                self.assertEqual((args[-3], env["GH_TOKEN"]), (f"repos/{REPO}/actions/workflows/mac-builder.yml/dispatches", "his"))
+            def gh(args, input, env, check, **_):
+                self.assertEqual((args[-3], env["GH_TOKEN"], check), (f"repos/{REPO}/actions/workflows/mac-builder.yml/dispatches", "his", True))
                 asked.append(("builder", json.loads(input)["inputs"]["issue"]))
-                return Mock(returncode=fails)
+                if fails:
+                    raise fails
+            def credential(path, token, body=None):
+                if body is None:
+                    return {"id": 17, "login": "lead", "type": "User"}
+                asked.append(("copilot", body))
+                if fails:
+                    raise fails
             said_pulls = []
             self.worker.update(api=api, api_pages=lambda _: [{"check_runs": [*more, check]}], run=lambda *args: said.append(args[-1]) or "{}",
-                               subprocess=Mock(run=gh, SubprocessError=OSError), idle=lambda t: not t,
-                               credential=lambda path, token, body=None: {"id": 17, "login": "lead", "type": "User"} if body is None else asked.append(("copilot", body)),
+                               subprocess=Mock(run=gh, SubprocessError=subprocess.SubprocessError), idle=lambda t: not t,
+                               credential=credential,
                                repair=lambda *_: asked.append(("repair", "")), owner_id=lambda _: 17)
             env = {"COMMENT_TOKEN": "his", "GITHUB_REPOSITORY": REPO, "FACTORY_ALLOWED_AUTHORS": '["lead", "kivarsha"]', "BUILDER_FIXES": switch,
-                   "CHECKED": json.dumps([[7, HEAD, *held]])}
-            with patch.dict(os.environ, env), contextlib.redirect_stdout(io.StringIO()):
+                   "CHECKED": json.dumps([[n, HEAD, *held] for n in checked])}
+            with tempfile.TemporaryDirectory() as folder, contextlib.redirect_stdout(io.StringIO()), \
+                    patch.dict(os.environ, env | {"GITHUB_OUTPUT": f"{folder}/out"}):
                 self.worker["main"]()
-            self.assertEqual(len(said) - fails, len([who for who, _ in asked if who != "repair"]))  # A note for each start, before it.
+                out = Path(folder, "out")  # A start, confirmed or not: builder-restart waits for the next pass.
+                self.assertEqual(out.read_text() if out.exists() else "", "started=true\n" * [who for who, _ in asked].count("builder"))
+            self.assertEqual(len(said) - bool(fails), len([who for who, _ in asked if who != "repair"]))  # A note for each start, before it.
             return "".join(said), asked
         build = [("builder", "70")]
         said, asked = rounds(reviewed(HEAD))
@@ -336,8 +351,13 @@ class RepairTests(unittest.TestCase):
         self.assertEqual(rounds([lost], check=red)[1], build)
         self.assertEqual(rounds(check=red, held=["compile"])[1], build)
         self.assertEqual(rounds(reviewed(HEAD), check=red, held=["infra"])[1], build)  # The must-fix is reason enough.
-        said, asked = rounds(reviewed(HEAD), fails=1)  # Noted before it failed: never a second start, and the pull request says so.
-        self.assertEqual((asked, "didn't start" in said and "by hand for #70" in said), (build, True))
+        # Noted before it failed or timed out: never a second start, and the pull request says so.
+        late = subprocess.TimeoutExpired("gh", 30)
+        for options, end in (({"comments": reviewed(HEAD)}, late), ({"comments": reviewed(HEAD)}, subprocess.CalledProcessError(1, "gh")),
+                             ({"pr": clean | {"mergeable_state": "dirty"}}, late), ({"pr": clean | {"mergeable_state": "dirty"}}, RuntimeError())):
+            said, asked = rounds(**options, fails=end)
+            self.assertEqual((len(asked), said.count("Fix round 1 of 2"), "didn't confirm" in said and "by hand for #70" in said), (1, 1, True), end)
+        self.assertEqual(rounds(reviewed(HEAD), checked=(7, 8))[1], build)  # Two of them, and GitHub lists no run yet: one start.
         self.assertEqual(rounds([bot("Factory review (v1) x"), *reviewed(HEAD, "clean"), *reviewed(HEAD, name="last review")])[1], build)
         mine = clean | {"user": {"id": 17, "type": "User", "login": "lead"}}  # Opened by hand.
         self.assertEqual(rounds(reviewed(HEAD), pr=mine)[1], build)
@@ -385,6 +405,90 @@ class RepairTests(unittest.TestCase):
                              ("Copilot has the App's", {"pr": clean | {"assignees": [{"id": 198982749}]}})):
             with self.subTest(why):
                 self.assertEqual(rounds(reviewed(HEAD), **options), ("", [other]))
+
+    def test_a_build_without_a_mac_starts_again_and_a_cancelled_one_never(self):
+        # Owner 2026-12-28 (ADR 0026). Run shapes: 52284928193 (dropped after 15 minutes) and 52220434637 (he cancelled it).
+        jobs, ids = load_workflow(WORKFLOWS / "factory-controller.yml")["jobs"], iter(range(999, 1, -1))  # Newest first.
+        self.assertEqual(jobs["builder-restart"]["needs"], ["wake", "repair"])  # Never two starts at once.
+        worker = {"__name__": "fixture"}
+        exec(jobs["builder-restart"]["steps"][0]["run"].replace('os.environ["GITHUB_REPOSITORY"]', repr(REPO)), worker)
+        dropped = "The job was not acquired by Runner of type hosted even after multiple attempts"
+        his = "The run was canceled by @someone."
+        def run(idea=70, hours=1.0, conclusion="failure", notes=(dropped,), runner="", steps=(), job="cancelled", start="success",
+                push="skipped", title="Mac builder pilot, idea {}, newest version", **more):
+            at = (datetime.now(timezone.utc) - timedelta(hours=hours)).strftime("%Y-%m-%dT%H:%M:%SZ")
+            return {"id": next(ids), "run_attempt": 1, "status": "completed", "conclusion": conclusion, "actor": {"id": 49215128},
+                    "display_title": title.format(idea), "created_at": at, "run_started_at": at, "jobs": [
+                        {"id": next(ids), "name": name, "conclusion": end, "runner_name": machine, "steps": list(done), "notes": notes}
+                        for name, end, machine, done in (("start", start, "Linux", [1]), ("build", job, runner, steps), ("push", push, "", []))]} | more
+        def started(*runs, state="open", labels=("factory:parked",), halted=(), then=None, more=0, appears=2):
+            """Ideas started again, for these runs, newest first. `then`: what GitHub lists at the second look."""
+            made, looks = [], []
+            def api(path, body=None):
+                if body:
+                    self.assertEqual((path, body["ref"], set(body["inputs"])), ("actions/workflows/mac-builder.yml/dispatches", "main", {"issue"}))
+                    return made.append(int(body["inputs"]["issue"]))
+                if "/runs?" in path:
+                    self.assertRegex(path, r"mac-builder\.yml/runs\?created=%3E%3D20\d\d-\d\d-\d\dT[\d:]+Z&per_page=100$")
+                    looks.append(1)
+                    now = list(then if then is not None and len(looks) == 2 else runs)
+                    return {"total_count": len(now) + more, "workflow_runs": [{"id": 1000}] * (len(made) and len(looks) > appears) + now}
+                if path == "issues?labels=factory%3Ahalt&state=open&per_page=1":
+                    return list(halted)
+                if path.startswith("issues/"):
+                    return {"state": state, "labels": [{"name": name} for name in labels]}
+                key = int(path.split("/")[1 if "annotations" in path else 2].split("?")[0])
+                if "annotations" in path:
+                    return [{"message": note} for r in runs for j in r["jobs"] if j["id"] == key for note in j["notes"]]
+                return {"jobs": next(r["jobs"] for r in runs if r["id"] == key)}
+            worker.update(api=api, time=Mock())
+            said = io.StringIO()
+            with contextlib.redirect_stdout(said):
+                worker["main"]()
+            self.assertEqual("No Mac for #" in said.getvalue(), bool(made) or "warning" in said.getvalue())
+            return made + ["told"] * ("::warning::" in said.getvalue())
+        self.assertEqual(started(run()), [70])
+        plain = "Mac builder pilot, idea {}"
+        for why, one in (("he cancelled it while it waited", run(conclusion="cancelled", notes=[his])),
+                         ("cancelled just as it was dropped", run(conclusion="cancelled")),
+                         ("cancelled, whatever GitHub calls the run", run(notes=[his])), ("both", run(notes=[dropped, his])),
+                         ("no word from GitHub", run(notes=[])),
+                         ("it had a Mac", run(runner="GitHub Actions 1")), ("a step ran", run(steps=[1])),
+                         ("the Mac died", run(job="failure", runner="GitHub Actions 1", steps=[1])),
+                         ("built, then no Linux machine", run(job="success", runner="GitHub Actions 1", steps=[1], push="cancelled")),
+                         ("he started it again himself", run(run_attempt=2)),
+                         ("refused on Linux", run(start="failure", job="skipped")), ("it worked", run(conclusion="success", job="success")),
+                         ("still waiting", run(status="queued", conclusion=None)), ("someone else's", run(actor={"id": 7})),
+                         ("he typed more than the number, or it is from before the mark", run(title=plain))):
+            with self.subTest(why):
+                self.assertEqual(started(one), [])
+        self.assertEqual(started(run(), state="closed"), [])
+        self.assertEqual(started(run(), labels=["factory:rejected"]), [])
+        self.assertEqual(started(run(), halted=[{"number": 9}]), [])  # Wherever the label sits.
+        # What came after a dropped run decides: he cancelled the new start, however he typed the number, or gave inputs of his own.
+        for title in ("Mac builder pilot, idea {}, newest version", "Mac builder pilot, idea 0{}, newest version"):
+            self.assertEqual(started(run(conclusion="cancelled", notes=[his], title=title), run(hours=2)), [])
+        self.assertEqual(started(run(conclusion="success", job="success", title=plain), run(hours=2)), [])
+        # Five more starts, counted from his: a run that had a Mac, or one he cancelled, begins a new count. The end is said.
+        self.assertEqual(started(*[run(hours=n) for n in range(1, 6)]), [70])
+        self.assertEqual(started(*[run(hours=n) for n in range(1, 7)]), ["told"])
+        self.assertEqual(started(run(), run(hours=2, conclusion="cancelled", notes=[his]), *[run(hours=n) for n in range(3, 9)]), [70])
+        self.assertEqual(started(run(), run(hours=24.1)), ["told"])
+        self.assertEqual(started(run(hours=24.1, run_started_at=run()["run_started_at"])), ["told"])
+        # One at a time, whoever waits longest first, and never next to a running build, whoever started it.
+        self.assertEqual(started(run(71), run(70, hours=2)), [70])
+        for busy in ({}, {"actor": {"id": 7}}, {"title": "Mac builder pilot, idea x"}):
+            self.assertEqual(started(run(71, status="in_progress", conclusion=None, **busy), run(70, hours=2)), [])
+        # He started, or started and cancelled, one while this looked. More runs than one page: nobody can count them.
+        lost = run(hours=2)
+        self.assertEqual(started(lost, then=[run(conclusion="cancelled", notes=[his]), lost]), [])
+        for wrong in ({"more": 1}, {"appears": 99}):  # The second: started, but GitHub doesn't list it yet, so the next wake must not trust the list.
+            with self.assertRaises(SystemExit):
+                started(run(), **wrong)
+        controller = (WORKFLOWS / "factory-controller.yml").read_text()  # The end of a build wakes it.
+        self.assertRegex(controller, r"workflows: \[[^\]]*\bMac builder pilot\]")
+        self.assertIn("workflow_run.path == '.github/workflows/mac-builder.yml' && github.event.workflow_run.head_branch == 'main'", controller)
+        self.assertEqual(load_workflow(WORKFLOWS / "mac-builder.yml")["name"], "Mac builder pilot")
 
     def test_repair_requests_count_from_a_restart(self):
         def ask(sha):
@@ -806,12 +910,13 @@ class StopTests(unittest.TestCase):
     log = ""
     red_checks = ()
 
-    def run_stop(self, post, runs=None, jobs=None, main=(), head=HEAD, labels=(), state="blocked", full=()):
+    def run_stop(self, post, runs=None, jobs=None, main=(), head=HEAD, labels=(), state="blocked", full=(), allowed=("lead",), **change):
         from scripts.factory import diagnose, repair
         pr = PR | {"labels": [{"name": label} for label in labels], "created_at": "2026-01-01T00:00:00Z", "user": {"id": 198982749, "login": "Copilot"},
                    "mergeable_state": state,
                    "head": {"sha": head, "ref": "copilot/x", "repo": REPOSITORY},
-                   "base": {"sha": BASE, "ref": "main", "repo": REPOSITORY | {"id": 1}}}
+                   "base": {"sha": BASE, "ref": "main", "repo": REPOSITORY | {"id": 1}}} | change
+        pr["head"] = pr.pop("branch", pr["head"])
         runs = runs or [self.RED]
         jobs = jobs or self.FAILED
         def api(path, paginate=False):
@@ -851,7 +956,7 @@ class StopTests(unittest.TestCase):
             raise AssertionError(path)
         with tempfile.TemporaryDirectory() as directory, \
                 patch.dict(os.environ, GITHUB_REF="refs/heads/main", GITHUB_RUN_ATTEMPT="1", GITHUB_REPOSITORY=REPO,
-                           GITHUB_EVENT_NAME="issue_comment", FACTORY_ALLOWED_AUTHORS='["lead"]', FACTORY_OWNER_LOGIN="lead",
+                           GITHUB_EVENT_NAME="issue_comment", FACTORY_ALLOWED_AUTHORS=json.dumps(allowed), FACTORY_OWNER_LOGIN="lead",
                            CHECK_REPAIR_HEALTH="true", GITHUB_OUTPUT=str(Path(directory, "out"))), \
                 patch.object(repair, "api", api), patch.object(repair, "write_json", post), \
                 patch.object(repair, "read", lambda *args: self.log), \
@@ -873,6 +978,20 @@ class StopTests(unittest.TestCase):
         stop = load_workflow(WORKFLOWS / "factory-controller.yml")["jobs"]["stop"]
         self.assertEqual(stop["permissions"]["pull-requests"], "write")
         self.assertEqual(stop["permissions"]["actions"], "write")
+
+    def test_stop_hands_the_mac_builders_pull_requests_to_repair(self):
+        app, head = {"id": 368122559, "type": "Bot", "login": "app"}, {"sha": HEAD, "ref": "mac-builder/70-900", "repo": REPOSITORY}
+        for change, passed in (({}, True), ({"ref": "fix/privacy-revert-1"}, False), ({"repo": {"full_name": "someone/repo"}}, False)):
+            with self.subTest(change=change):
+                # `run_stop` takes `head` as a SHA: the rest of it comes from `branch`.
+                out, _ = self.run_stop(lambda *_: None, allowed=("kivarsha",), user=app, branch=head | change)
+                self.assertEqual(out, f'checked=[[7,"{HEAD}"]]\n' if passed else "")
+        jobs = load_workflow(WORKFLOWS / "factory-controller.yml")["jobs"]
+        self.assertEqual(jobs["repair"]["steps"][0]["env"]["CHECKED"], "${{ needs.stop.outputs.checked }}")
+        self.assertEqual(jobs["stop"]["outputs"]["checked"], "${{ steps.stop.outputs.checked }}")
+        # One start per pass: what `repair` started, `builder-restart` doesn't add to.
+        self.assertEqual(jobs["repair"]["outputs"]["started"], "${{ steps.repair.outputs.started }}")
+        self.assertIn("needs.repair.outputs.started != 'true'", jobs["builder-restart"]["if"])
 
     def test_infra_red_reruns_once_then_one_issue_line_and_never_a_round_or_copilot(self):
         # Retro 2026-12-19: #428 spent 3 Copilot rounds on CI plumbing (simctl launch race, "Incompatible device",

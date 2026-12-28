@@ -219,6 +219,10 @@ Fix rounds can also start by themselves, at most two per pull request. This is o
 fix round you started by hand has worked, set the Actions variable `MAC_BUILDER_FIXES` to `on`
 under **Settings > Secrets and variables > Actions > Variables**. Any other value turns it off again.
 
+If GitHub has no Mac for a build, the factory starts it again, up to five times within a day.
+Cancel the run if you no longer want it. A run you gave a commit, a time or a run ID isn't
+repeated: open it and choose **Re-run failed jobs**.
+
 When there is nothing to do, or something has to finish first, the run stops within
 a minute or two and its page says why.
 

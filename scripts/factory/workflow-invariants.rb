@@ -71,6 +71,8 @@ module FactoryWorkflowInvariants
     "factory-project.yml" => { "sync" => %w[factory-write FACTORY_APP_PRIVATE_KEY] },
     "factory-controller.yml" => {
       "assign" => %w[factory-assign GH_AW_AGENT_TOKEN], "repair" => %w[factory-assign GH_AW_AGENT_TOKEN],
+      # Owner 2026-12-28 (from chat, ADR 0026): starts a build of his again that GitHub never gave a Mac.
+      "builder-restart" => %w[factory-assign GH_AW_AGENT_TOKEN],
       # Owner 2026-12-21 (ADR 0020): checkout-free relay assigns the designer and posts its `@copilot` rounds.
       "design-relay" => %w[factory-assign GH_AW_AGENT_TOKEN],
       "enable" => %w[factory-write FACTORY_APP_PRIVATE_KEY], "autonomy" => %w[factory-write FACTORY_APP_PRIVATE_KEY],

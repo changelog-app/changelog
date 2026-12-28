@@ -1,6 +1,7 @@
 from datetime import datetime, timedelta, timezone
 import json
 import os
+import re
 import unittest
 from unittest.mock import patch
 
@@ -311,10 +312,18 @@ class AssignmentTests(unittest.TestCase):
         read = self.queue([view], [view], [other], pulls=[fresh], files={10: []})
         self.assertEqual(self.number(read), 3)  # Nothing pushed yet; #999 isn't an open idea and isn't read.
         flow = load_workflow(WORKFLOWS / "mac-builder.yml")
-        title = flow["run-name"].replace("${{ inputs.issue }}", "1")
+        named, mark = re.fullmatch(r"(.*)\$\{\{ inputs\.issue \}\}\$\{\{ (.*) \}\}", flow["run-name"]).groups()
+        mark = mark.replace("!", "not ").replace("||", "or").replace("&&", "and").replace("inputs.", "")
+        typed = dict.fromkeys(flow["true"]["workflow_dispatch"]["inputs"], "")  # What the factory can't read back: every input but the number.
+        del typed["issue"]
+        whole = f"{named}1{eval(mark, typed | {'__builtins__': {}})}"
+        self.assertEqual(whole, f"{named}1, newest version")
+        for name in typed:
+            self.assertEqual(eval(mark, typed | {"__builtins__": {}, name: "x"}), "", name)
+        title = f"{named}1"
         run = {"id": 5, "status": "in_progress", "head_branch": "main", "display_title": title}
         allowed = frozenset([OWNER["login"]])
-        for change, number in (({}, 3), ({"status": "completed"}, 1), ({"head_branch": "fix/x"}, 1),
+        for change, number in (({}, 3), ({"display_title": whole}, 3), ({"status": "completed"}, 1), ({"head_branch": "fix/x"}, 1),
                                ({"display_title": title[:-1] + "999"}, 1)):  # A closed idea: replay, never merged.
             with self.subTest(change=change):
                 self.assertEqual(self.number(self.queue([view], [view], [other], runs=[run | change])), number)

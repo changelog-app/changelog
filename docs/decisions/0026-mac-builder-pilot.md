@@ -105,12 +105,23 @@ made mergeable by one agent on a free Mac. Planning, review and release stay.
   per PR, never under `factory:halt` or `factory:parked`, started with his token. Off until one round started by hand has worked:
   only repository variable `MAC_BUILDER_FIXES` = `on` turns it on. Controller job `repair` starts it on the wakes Copilot's PRs use, once per
   version, never next to another builder run, a running review or `ci-core`, not for a failure held as infra, flake or main's own. Bot note on the PR first, then the start: a failed
-  start costs a round and the PR says so. An edited note still counts. Someone pushes between note and start → that run fixes the newer version,
+  start costs a round and the PR says so, also one GitHub didn't confirm in time. An edited note still counts. Someone pushes between note and start → that run fixes the newer version,
   which may get the second round too; never more than two. `start` checks everything again. `factory:parked` on the idea only keeps Copilot away
   from it and doesn't count; on the PR it does, like every other stop label. `factory:halt` counts wherever it sits, on any open issue or PR,
   as for all work the factory starts itself. A build he starts by hand only looks at its own idea and PR.
   Decided by factory (2026-12-28): conflict alone → existing `@copilot` merge request instead, counted as a round. No Mac for it, the PR's
   iPhone round tests the merge. After two rounds the PR waits for a person, the 4 h stall note points at it.
+- No Mac at all: GitHub sometimes drops the job after 15 min before any step ("not acquired by Runner"; 2 of 4 starts in the night to
+  2026-12-28). Owner 2026-12-28, from chat: the factory may start a build of his again then, with his token, at most five times per run,
+  within 24 h of his start, never under `factory:halt`, not a fix round. Controller job `builder-restart`, on the end of a builder run and later wakes.
+  Told apart by GitHub's own words: first attempt, run `failure`, only job `build` missing, no runner, no step, "not acquired" as its only
+  note. One he cancelled says so: never started again, nor what it had replaced. New start, not a re-run: a re-run keeps its old
+  commit, a new one takes the newest `main` or the PR's version and checks overlap again. Only runs titled `newest version` (the number
+  was all he typed): nobody can read `base`, `until` or `resume` back, such a run he re-runs himself. A lost fix round counts as his start
+  too: same token, nobody can tell them apart. Never next to another builder run, whoever started it, nor while any open issue or PR has
+  `factory:halt`. Counted from GitHub's run list, no
+  notes: read again right before a start, and the job ends only once the new run is in it. Five used up or a day over: a warning in the
+  controller's log, no comment. One start per controller pass, fix rounds and this together: GitHub lists a new run a little late.
 - Invariants pin jobs, secrets, permissions, owner check.
 - First use: replays of #722 and #691 from their old base. Never merged.
 

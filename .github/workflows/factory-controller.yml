@@ -9,7 +9,7 @@ on:
   pull_request:
     types: [closed]
   workflow_run: # zizmor: ignore[dangerous-triggers] - never load triggering code or artifacts.
-    workflows: [CI, Factory Planner, Factory Review, Factory Ready]
+    workflows: [CI, Factory Planner, Factory Review, Factory Ready, Mac builder pilot]
     types: [completed]
   workflow_dispatch:
   schedule:
@@ -79,6 +79,7 @@ jobs:
            github.event.workflow_run.path == '.github/workflows/factory-review.lock.yml') &&
           github.event.workflow_run.head_branch == 'main') ||
          github.event.workflow_run.path == '.github/workflows/factory-ready.yml' ||
+         (github.event.workflow_run.path == '.github/workflows/mac-builder.yml' && github.event.workflow_run.head_branch == 'main') ||
          (github.event.workflow_run.path == '.github/workflows/ci.yml' &&
           (github.event.workflow_run.event == 'pull_request' || github.event.workflow_run.event == 'merge_group' ||
            (github.event.workflow_run.event == 'push' && github.event.workflow_run.head_branch == 'main'))))))
@@ -475,13 +476,17 @@ jobs:
     concurrency: {group: factory-repair, cancel-in-progress: false}
     runs-on: ubuntu-24.04
     timeout-minutes: 10
+    outputs:
+      # A Mac build was started, or may have been: builder-restart leaves this pass alone.
+      started: ${{ steps.repair.outputs.started }}
     permissions:
       checks: read
       issues: write
       # Park labels a PR: issues API on a PR needs pull-requests: write (#252 park got 403, skipped silently).
       pull-requests: write
     steps:
-      - shell: python3 -I {0}
+      - id: repair
+        shell: python3 -I {0}
         env:
           GH_TOKEN: ${{ github.token }}
           COMMENT_TOKEN: ${{ secrets.GH_AW_AGENT_TOKEN }}
@@ -1006,7 +1011,7 @@ jobs:
                          and now - stamp(c["created_at"]) < CRITIC_WAIT for c in ours)
 
 
-          def builder_round(pr, repo, allowed, owner, token, held=None):
+          def builder_round(pr, repo, allowed, owner, token, starts, held=None):
               """One fix round on the builder's own pull request (owner 2026-12-28, from chat): after a must-fix, a failed check or a
               conflict, once per version, two per pull request. The builder starts with his token, because only his account may
               start it; it checks everything again itself. A conflict alone costs no Mac: Copilot merges `main`, and the pull
@@ -1036,8 +1041,8 @@ jobs:
               if (source["state"] != "open" or any(l["name"] == "factory:rejected" for l in source["labels"])
                       or api(f"{root}/issues?labels=factory%3Ahalt&state=open&per_page=1")):
                   return
-              # One build at a time: a second waiting one would push out the first.
-              if not main and any(r["status"] != "completed" for r in api(f"{root}/{BUILDS}/runs?per_page=100")["workflow_runs"]):
+              # One build at a time: a second waiting one would push out the first. One start per pass: GitHub lists it late.
+              if not main and (starts or any(r["status"] != "completed" for r in api(f"{root}/{BUILDS}/runs?per_page=100")["workflow_runs"])):
                   return
               live = api(f"{root}/pulls/{n}")
               if (not idle(api(issue + "/timeline?per_page=100", paginate=True)) or built(live, repo, allowed) != idea
@@ -1047,16 +1052,20 @@ jobs:
               how = "asking Copilot to merge `main`" if main else "starting the Mac builder"
               run("api", "--method", "POST", issue + "/comments", "-f",
                   f"body=Fix round {len(spent) + 1} of 2 for {reason}: {how}.\n\n<!-- factory-builder-fix:v1:{head} -->")
-              if main:
-                  credential(issue + "/comments", token, conflict_text(n, head, main))
-              else:
-                  start = subprocess.run(["gh", "api", "--method", "POST", f"{root}/{BUILDS}/dispatches", "--input", "-"],
-                                         input=json.dumps({"ref": "main", "inputs": {"issue": str(idea)}}), capture_output=True,
-                                         text=True, timeout=30, env={**os.environ, "GH_TOKEN": token})
-                  if start.returncode:
-                      run("api", "--method", "POST", issue + "/comments", "-f",
-                          f"body=The Mac builder didn't start. The round counts anyway: start it by hand for #{idea}.")
-                      raise RuntimeError("Mac builder start failed")
+              try:
+                  if main:
+                      credential(issue + "/comments", token, conflict_text(n, head, main))
+                  else:
+                      starts.append(n)
+                      with open(os.environ["GITHUB_OUTPUT"], "a") as out:
+                          print("started=true", file=out)
+                      subprocess.run(["gh", "api", "--method", "POST", f"{root}/{BUILDS}/dispatches", "--input", "-"], check=True,
+                                     input=json.dumps({"ref": "main", "inputs": {"issue": str(idea)}}), capture_output=True,
+                                     text=True, timeout=30, env={**os.environ, "GH_TOKEN": token})
+              except (ValueError, RuntimeError, OSError, subprocess.SubprocessError):
+                  run("api", "--method", "POST", issue + "/comments", "-f", "body=GitHub didn't confirm that. The round counts anyway. "
+                      f"If nothing happens here or under Actions, start the Mac builder by hand for #{idea}.")
+                  raise
               print(f"Builder fix round requested on #{n}.")
 
 
@@ -1207,6 +1216,7 @@ jobs:
               principal = credential("user", token)
               if not is_owner(principal) or principal["type"] != "User" or principal["id"] != owner:
                   raise ValueError("Invalid factory owner credential")
+              starts = []
               for number, head, *held in json.loads(os.environ["CHECKED"]):
                   n = positive(number)
                   try:
@@ -1215,11 +1225,108 @@ jobs:
                       pr = api(f"repos/{repo}/pulls/{n}")
                       if pr["number"] == n and pr["head"]["sha"] == head:
                           if os.environ.get("BUILDER_FIXES") == "on" and built(pr, repo, allowed):
-                              builder_round(pr, repo, allowed, owner, token, *held)
+                              builder_round(pr, repo, allowed, owner, token, starts, *held)
                           else:
                               repair(pr, repo, allowed, owner, token, *held)
                   except (ValueError, KeyError, TypeError, RuntimeError, OSError, subprocess.SubprocessError):
                       print(f"::warning::Repair skipped on #{n}.")
+
+
+          if __name__ == "__main__":
+              main()
+  builder-restart:
+    # Owner 2026-12-28 (from chat, ADR 0026): a build he started and GitHub never gave a Mac starts again, with his token,
+    # because only his account may start one. Checkout-free, like assign. Not a fix round.
+    # After repair: two starts at once push each other out, and what was pushed out looks cancelled.
+    needs: [wake, repair]
+    if: >-
+      !cancelled() && needs.wake.result == 'success' && needs.wake.outputs.proceed == 'true' && github.ref == 'refs/heads/main' && github.run_attempt == 1 &&
+      github.event_name != 'pull_request' && vars.FACTORY_ASSIGN_ENABLED == 'true' && needs.repair.outputs.started != 'true' &&
+      (needs.wake.outputs.sweep == 'true' || github.event_name == 'workflow_run')
+    environment: factory-assign
+    concurrency: {group: factory-builder-restart, cancel-in-progress: false}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions: {actions: read, checks: read, issues: read}
+    steps:
+      - shell: python3 -I {0}
+        env:
+          GH_TOKEN: ${{ github.token }}
+          START_TOKEN: ${{ secrets.GH_AW_AGENT_TOKEN }}
+        run: |
+          from datetime import datetime, timedelta, timezone
+          from itertools import takewhile
+          import json, os, re, subprocess, time
+
+          REPO, BUILDS = os.environ["GITHUB_REPOSITORY"], "actions/workflows/mac-builder.yml"
+          TITLE = re.compile(r"Mac builder pilot, idea\W*0*([1-9]\d*)\b(.*)")
+          BARE = ", newest version"  # The number was all he typed. Nobody can read what else he typed, so only these start again.
+          OWNER, AGAIN, SPAN = 49215128, 5, timedelta(hours=24)
+
+
+          def api(path, body=None):
+              env = {**os.environ, "GH_TOKEN": os.environ["START_TOKEN"]} if body else os.environ
+              out = subprocess.run(["gh", "api", f"repos/{REPO}/{path}", *(["--method", "POST", "--input", "-"] if body else [])],
+                                   input=json.dumps(body) if body else None, check=True, capture_output=True, text=True, timeout=60,
+                                   env=env).stdout
+              return json.loads(out) if out.strip() else None
+
+
+          def listed():
+              """Every builder run of the last two days, newest first. A row of new starts ends after one."""
+              since = f"{datetime.now(timezone.utc) - 2 * SPAN:%Y-%m-%dT%H:%M:%SZ}"
+              page = api(f"{BUILDS}/runs?created=%3E%3D{since}&per_page=100")
+              if page["total_count"] > len(page["workflow_runs"]):
+                  raise SystemExit("::error::Too many builder runs to count. Nothing was started.")
+              return page["workflow_runs"]
+
+
+          def lost(run):
+              """GitHub never gave this run a Mac, and that is the only thing it says. A run someone cancelled says so, with or
+              without a Mac. A run he started again himself isn't this either."""
+              if run["conclusion"] != "failure" or run["run_attempt"] != 1 or TITLE.fullmatch(run["display_title"])[2] != BARE:
+                  return False
+              bad = [j for j in api(f"actions/runs/{int(run['id'])}/jobs?per_page=100")["jobs"] if j["conclusion"] not in ("success", "skipped")]
+              if [j["name"] for j in bad] != ["build"] or bad[0]["conclusion"] != "cancelled" or bad[0]["runner_name"] or bad[0]["steps"]:
+                  return False
+              notes = [str(note.get("message")) for note in api(f"check-runs/{int(bad[0]['id'])}/annotations?per_page=50")]
+              return bool(notes) and all(note.startswith("The job was not acquired by Runner") for note in notes)
+
+
+          def seen(runs):
+              return [(run["id"], run["run_attempt"], run["status"]) for run in runs]
+
+
+          def main():
+              runs, ideas = listed(), {}
+              if any(run["status"] != "completed" for run in runs):
+                  return  # One build at a time: a second waiting one would push out the first. Its end wakes this again.
+              if api("issues?labels=factory%3Ahalt&state=open&per_page=1"):
+                  return  # Any open halt, as for everything else that starts work on its own (autonomy.py).
+              for run in runs:
+                  if run["actor"]["id"] == OWNER and (idea := TITLE.fullmatch(run["display_title"])):
+                      ideas.setdefault(int(idea[1]), []).append(run)
+              for idea, own in reversed(ideas.items()):  # Whoever waits longest.
+                  streak = list(takewhile(lost, own))
+                  if not streak:
+                      continue
+                  issue = api(f"issues/{idea}")
+                  if issue["state"] != "open" or any(label["name"] == "factory:rejected" for label in issue["labels"]):
+                      continue
+                  first = datetime.fromisoformat(streak[-1]["created_at"].replace("Z", "+00:00"))
+                  if len(streak) > AGAIN or datetime.now(timezone.utc) - first > SPAN:
+                      print(f"::warning::No Mac for #{idea} in {len(streak)} starts. Start it by hand.")
+                      continue
+                  if seen(listed()) != seen(runs):
+                      return  # He started or stopped one just now.
+                  # A new start, not a re-run: that would keep the old commit, and another idea may have merged since.
+                  api(f"{BUILDS}/dispatches", {"ref": "main", "inputs": {"issue": str(idea)}})
+                  print(f"No Mac for #{idea}: started again, {len(streak)} of {AGAIN}.")
+                  for _ in range(24):  # The next wake has to see this start.
+                      time.sleep(5)
+                      if listed()[0]["id"] != runs[0]["id"]:
+                          return
+                  raise SystemExit("::error::GitHub doesn't list the new start yet.")
 
 
           if __name__ == "__main__":
