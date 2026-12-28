@@ -43,7 +43,7 @@ made mergeable by one agent on a free Mac. Planning, review and release stay.
      hostile agent: it could write the marks itself.
 - PR round is the proof: agent can't touch it, tests the merge with `main`, last iPhone tests before `main`. Its pictures are
   the only ones review compares. Builder has no test round of its own.
-- One simulator, on for the whole run, app deleted before each test. No automatic second try.
+- One simulator, on for the whole run, app deleted before each test command. No automatic second try.
   Unit tests skip the two widget drawing suites by the PR round's own rule (`ci_paths.LAYOUT`).
 - Lost Mac: one small artifact a minute with load, memory, busiest processes, and patch and
   notes saved every 10 minutes: a lost Mac loses its log, commit statuses would need a write token.
@@ -63,14 +63,15 @@ made mergeable by one agent on a free Mac. Planning, review and release stay.
 |---|---|---|
 | Own test round (`round`) | 209 min with builds | 3 finished, 4 cut short; no test failed in any. PR round runs the same tests |
 | Tests before the agent starts (`warmup`) | 82 min | No builder Mac lost. The silent one at load 500 (run 52067742840) was another experiment; builder runs peaked at 466 to 739 and finished |
-| Simulator wiped and restarted per command | 5.6 min before each of 26 test runs, incremental build included | App deleted before each test: same empty start |
+| Simulator wiped and restarted per command | 5.6 min before each of 26 test runs, incremental build included | App deleted before each test command: same empty start |
 | Second try of a failed test | 22 min | Failed again every time |
 | Widget drawing suites | 60% of unit test time | PR round skips them by the same rule |
 
 180 min cut off two runs shortly before the end. Owner approved 300: own PR, with one agent step instead of slices.
 
-## Proof on a GitHub Mac (2026-12-28)
-Run [52251252507](https://github.com/changelog-app/changelog/actions/runs/52251252507): real steps and commands, scripted edits instead of the agent, no key. Reached `builder done`.
+## Scripted run on a GitHub Mac (2026-12-28)
+Run [52251252507](https://github.com/changelog-app/changelog/actions/runs/52251252507): real `prepare` and `builder` commands, a script played the agent, no key. Reached `builder done`.
+No thinking time in it. It ran the larger version from [#792](https://github.com/changelog-app/changelog/pull/792), with one long agent step; this version keeps slices, commands timed below are the same.
 
 | Step | Minutes | Before |
 |---|---|---|
@@ -82,11 +83,11 @@ Run [52251252507](https://github.com/changelog-app/changelog/actions/runs/522512
 | Unit tests | 6.1 | 10 to 16 |
 | Screen test `testTimeline`, a long one | 13.7 | 8 to 14 |
 | Lint | 1.5 | 0.6 to 2.2 |
-| Everything | 45 | |
+| Whole job | 45.8 | |
 
 - Rebuilding next to the running simulator works on 7 GB: at least 1.6 GB free, no swap, load up to 573.
 - Tests themselves run no faster: load stays at 150 to 390. Saved: restarts, repeats, tests nobody needed.
-- Not proven: a real idea with the agent. The owner's next small one shows it.
+- Not proven: time and result of a real idea with the agent. The owner's next small one shows it.
 
 ## Consequences
 No key created or widened. Worst case Copilot spend ([threat model](../THREAT-MODEL.md)). Pilot

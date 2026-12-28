@@ -432,7 +432,7 @@ def pictures(result, shots):
 def look():
     """The agent's throwaway test. In the checkout only while it runs: no part of the change, and lint never sees it."""
     if (APP / SCRATCH).exists():
-        raise SystemExit(f"error: {SCRATCH} is there already, and not from here. Move it first")
+        raise SystemExit(f"error: {SCRATCH} is there already. This command needs that name: move the file first")
     shutil.copy(ROOT / "look.swift", APP / SCRATCH)
     try:
         test("QuickLogUITests/QuickLogScreenshotTests/testLook")

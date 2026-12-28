@@ -205,17 +205,22 @@ class MacBuilderTests(unittest.TestCase):
             for name, text in zip(("build", "first"), said):
                 self.assertIn(f"`builder {name}`", text)
 
-            # Out of time: stopped, and its throwaway test leaves the checkout.
+            # Out of time: stopped. A look's throwaway test leaves the checkout, a file of that name from elsewhere stays.
             (root / "look.swift").touch()
+            scratch = root / "app" / mac_builder.SCRATCH
             text = script.read_text()
-            script.write_text(text.replace("signal.alarm(LIMIT)", "signal.alarm(1)"))
-            late = subprocess.run([mac_builder.sys.executable, "-I", script, "look"], env=env | {"SLOW": "30"}, capture_output=True, timeout=20)
-            self.assertEqual((late.returncode, (root / "order").read_text().split()[-2:]), (124, ["BuilderLook.swift", "in"]))
-            self.assertEqual(list((root / "app/QuickLogUITests").iterdir()), [])
+            script.write_text(text.replace("signal.alarm(LIMIT)", "signal.alarm(2)"))
+            for name, stays in (("look", False), ("build", True)):
+                if stays:
+                    scratch.write_text("the app's own")
+                late = subprocess.run([mac_builder.sys.executable, "-I", script, name], env=env | {"SLOW": "30"}, capture_output=True, timeout=20)
+                self.assertEqual((late.returncode, (root / "order").read_text().split()[-2:]), (124, ["BuilderLook.swift", "in"]))
+                self.assertEqual(scratch.exists(), stays)
+            self.assertEqual(scratch.read_text(), "the app's own")
             script.write_text(text)
 
             def sh(*command, **options):  # Nobody holds the log before its process runs, so nobody may find it.
-                self.assertEqual(len(list((root / "save/logs").glob("*.log"))), 3)
+                self.assertEqual(len(list((root / "save/logs").glob("*.log"))), 4)
                 return subprocess.run([str(part) for part in command], check=True, env=env, **options)
             with mock.patch.multiple(mac_builder, SAVE=root / "save", TOOLS_AT=script.parent, __file__="emptied.py", sh=sh):
                 log = mac_builder.start("build")
