@@ -14,7 +14,7 @@ beyond selected backend dependencies.
 - [x] Quick log: bottle, nursing timer with optional side and mid-feed switching, wet/dirty/mixed diaper. Finished feeds show time per side in one entry.
 - [x] Siri App Shortcuts: log a bottle, diaper or pump; start or stop nursing or pumping; ask when the last feed was. Locked-phone execution and the unlock-once reply are not yet verified on a device.
 - [x] Care times widgets: feed and diaper times on small Home and opt-in Lock Screen widgets; feed details on medium, plus daily totals and recent entries on large.
-- [x] Editable timeline with confirmed delete and undo.
+- [x] Editable timeline with delete and undo: swipe an entry, or confirm in the editor ([owner choice A on #770](https://github.com/changelog-app/changelog/issues/770)).
 - [x] Next-feed estimate using a parent-set interval.
 - [x] Raw growth measurements in metric or imperial units. Free-text notes in Timeline.
 - [ ] Two-caregiver sync.

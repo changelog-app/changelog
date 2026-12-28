@@ -1,6 +1,6 @@
 {
   "area": "Timeline",
-  "minutes": 5,
+  "minutes": 10,
   "tests": [
     "QuickLogScreenshotTests/testTimeline"
   ],
@@ -14,6 +14,8 @@
     "App/QANursingSplitFixture.swift",
     "App/QuickLogStore+Undo.swift",
     "App/TimelineGlyph.swift",
+    "App/TimelineRemoval.swift",
+    "App/TimelineRow.swift",
     "App/TimelineScreen.swift",
     "Packages/Core/Sources/Core/NursingSplit.swift"
   ],
@@ -22,13 +24,21 @@
     "growth-light-1",
     "growth-light-2",
     "nursing-split-line-light",
-    "nursing-split-ax5-light"
+    "nursing-split-ax5-light",
+    "timeline-swipe-light",
+    "timeline-swipe-ax5-light",
+    "timeline-swipe-undo-light",
+    "timeline-swipe-undo-ax5-light"
   ],
   "dark": [
     "timeline-dark-1",
     "growth-dark-1",
     "growth-dark-2",
     "nursing-split-line-dark",
-    "nursing-split-ax5-dark"
+    "nursing-split-ax5-dark",
+    "timeline-swipe-dark",
+    "timeline-swipe-ax5-dark",
+    "timeline-swipe-undo-dark",
+    "timeline-swipe-undo-ax5-dark"
   ]
 }

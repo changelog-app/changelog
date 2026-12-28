@@ -50,8 +50,10 @@ proof of enforcement.
   Delete confirmations on expiry, foreground, erase or any other publication.
   Never show or speak them under redaction, on the Lock Screen or in StandBy.
 - Timeline deletion hides an entry from app reads. Original values remain
-  recoverable from the local journal and device backups. The confirmation
-  dialog discloses retention. Purging deleted values is a follow-up
+  recoverable from the local journal and device backups. The editor's confirmation
+  dialog discloses retention. Quick deletes on a Timeline row (swipe, long swipe,
+  VoiceOver Delete) skip it: someone who only swipes is never told
+  ([owner choice A on #770](https://github.com/changelog-app/changelog/issues/770)). Purging deleted values is a follow-up
   ([recorded choice B](https://github.com/changelog-app/changelog/issues/231#issuecomment-7732024307)).
 - The [sync opt-in upgrade](https://github.com/changelog-app/changelog/issues/278#issuecomment-7751071769)
   and [growth unit migration](https://github.com/changelog-app/changelog/issues/377#issuecomment-7805919887)

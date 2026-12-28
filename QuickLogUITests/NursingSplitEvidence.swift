@@ -33,6 +33,7 @@ extension QuickLogScreenshotTests {
         try capture("editor summary", in: app)
       }
       try capture("editor", in: app)
+      if suffix == "ax5" { try captureAX5Swipe(app) }
 
       app.terminate()
       let trayApp = try launchNursingSplitFixture("tray", size: size)
@@ -63,7 +64,7 @@ extension QuickLogScreenshotTests {
       arguments: [
         "-qaJournal", UUID().uuidString, "-qaNursingSplitFixture", fixture,
         "-qaNow", clock, "-AppleLanguages", "(en)", "-AppleLocale", "en_US",
-        "-UIPreferredContentSizeCategoryName", size.rawValue,
+        "-UIPreferredContentSizeCategoryName", size.rawValue, "-qaHoldRemovalUndo", "YES",
       ])
     let probe = element("qaProbe", in: app)
     XCTAssertTrue(probe.waitForExistence(timeout: Self.busyTimeout))
@@ -74,7 +75,7 @@ extension QuickLogScreenshotTests {
 
   @MainActor
   private func revealNursingPanel(_ item: XCUIElement, in app: XCUIApplication) throws {
-    let scroll = app.scrollViews.firstMatch
+    let scroll = app.journalScroll
     for _ in 0..<8 {
       let layout = try TodayLayout.settled(in: app)
       let bounds = layout.viewport

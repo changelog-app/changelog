@@ -7,7 +7,7 @@ extension QuickLogScreenshotTests {
   func captureRow(
     _ row: XCUIElement, in app: XCUIApplication, name: String
   ) throws {
-    let scroll = app.scrollViews.firstMatch
+    let scroll = app.journalScroll
     XCTAssertTrue(settled(row))
     let top = app.navigationBars.firstMatch.frame.maxY
     let bottom = min(app.frame.maxY, scroll.frame.maxY)

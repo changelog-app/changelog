@@ -5,8 +5,11 @@ Extends [Pebble](pebble-spec.md) and [Flat bands](flat-addendum.md). Timeline on
 
 ## A. Trailing action (§§3, 6, 8, 11)
 
-Use the standard iOS action with “Delete” and no icon. Use `stopLabel` on `stopFill` in both modes.
-No change to closed rows. Keep the 58 pt row minimum and a 44 × 44 pt minimum target.
+Use iOS's own swipe button: plain text “Delete”, no icon, no custom drawing. iOS sets its size and shape at every text size.
+Fill `#9A4C1C`, the light `stopFill`, in light and dark. iOS always writes white: 6.1:1 on this fill, 1.8:1 on the dark `stopFill`.
+No change to closed rows. Keep the 58 pt row minimum; rows grow with text. Keep a 44 × 44 pt minimum target.
+The pictures below predate this: the button's shape, its word and its dark color now come from iOS and the fill above
+([decided by factory on #770](https://github.com/changelog-app/changelog/issues/770)).
 
 | State | Light | Dark, AX5 |
 |---|---|---|
@@ -23,8 +26,8 @@ Mostly vertical movement only scrolls. Tap a closed row to edit.
 Match editor eligibility exactly. Never expose Delete on a running timer.
 Keep the editor’s “Delete entry” and its confirmation.
 
-**Implementation blocker:** [ADR 0002](../decisions/0002-storage.md#timeline-corrections) requires telling caregivers before deletion that the journal and backups retain entries.
-This visual pick cannot waive that requirement. Resolve it on [#770](https://github.com/changelog-app/changelog/issues/770) before shipping.
+**No retention notice:** quick deletes (swipe, long swipe, VoiceOver Delete) may skip telling caregivers that the journal and backups retain entries
+([owner choice A on #770](https://github.com/changelog-app/changelog/issues/770), amends [ADR 0002](../decisions/0002-storage.md#timeline-corrections)). The editor still tells them.
 
 ## C. Recovery (§§10, 14–15)
 
@@ -36,10 +39,10 @@ Both changes update day totals, widgets, the next feed estimate and the other ph
 
 ## D. Access (§15)
 
-Offer one VoiceOver Delete action per eligible row. Keep edit as default.
+Offer one VoiceOver Delete action per eligible row; iOS adds it for its swipe button. Keep edit as default.
 After removal, announce the result. Focus the next row, then the previous if last, or Undo if empty.
 With VoiceOver or Switch Control, keep Undo until another removal, a new log entry or leaving the tab.
-At AX5, wrap details and stack time below the title. Keep Delete and Undo readable without shrinking.
+At AX5, wrap details and stack time below the title. Keep Undo readable without shrinking; iOS sizes Delete.
 
 ## Rejected
 

@@ -18,7 +18,7 @@ extension QATour {
         try require(reason)
         let last = app.buttons.matching(identifier: "timelineRow")
           .matching(NSPredicate(format: "label BEGINSWITH %@", "Nursing, left")).firstMatch
-        let scroll = app.scrollViews.firstMatch
+        let scroll = app.timelineList
         for _ in 0..<12 where !last.isHittable || last.frame.maxY > banner.frame.minY {
           scroll.swipeUp()
         }
@@ -55,7 +55,7 @@ extension QATour {
     try press(tab("Timeline"))
     let row = app.buttons.matching(identifier: "timelineRow")
       .matching(NSPredicate(format: "label BEGINSWITH %@", "Diaper, wet")).firstMatch
-    let scroll = app.scrollViews.firstMatch
+    let scroll = app.timelineList
     for _ in 0..<8 where !row.isHittable { scroll.swipeUp() }
     try press(row)
     try press(app.buttons["entryDelete"])

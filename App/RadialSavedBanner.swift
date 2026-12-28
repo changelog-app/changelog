@@ -2,10 +2,18 @@ import Core
 import SwiftUI
 
 extension QuickLogStore {
-  func savedAnnouncement(for event: CareEvent, minutes: Int?) -> String {
-    if let minutes { return RadialReceipt(event: event, minutes: minutes).announcement }
-    return event.saveAnnouncement(
-      summary: summary, resumedNursing: resumedNursing, endedAt: timeline.session(event.id)?.end)
+  func savedAnnouncement(for event: CareEvent, minutes: Int?) -> AttributedString {
+    if let minutes {
+      return AttributedString(RadialReceipt(event: event, minutes: minutes).announcement)
+    }
+    var text = AttributedString(
+      event.saveAnnouncement(
+        summary: summary, resumedNursing: resumedNursing, endedAt: timeline.session(event.id)?.end))
+    // Timeline moves VoiceOver to another row at the same time, which would cut this off.
+    if case .correction(_, nil, _) = event.kind {
+      text.accessibilitySpeechAnnouncementPriority = .high
+    }
+    return text
   }
 }
 
