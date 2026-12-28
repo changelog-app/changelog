@@ -408,6 +408,8 @@ jobs:
     # ≤ quiet 4 + session 60 + ci-core 20 + critic/fix hold 75 min (scripts/ci_flow.py), then fail open.
     timeout-minutes: 170
     permissions:
+      # The last passed round and its pictures.
+      actions: read
       contents: read
       pull-requests: read
     outputs:
@@ -428,6 +430,7 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
           PR_NUMBER: ${{ github.event.pull_request.number }}
+          PR_HEAD: ${{ github.event.pull_request.head.sha }}
         run: python3 -I scripts/ci_paths.py skip | tee -a "$GITHUB_OUTPUT"
       # Owner 2026-12-18 Mac budget: then this run's ci-core; red → `core=failed`, the shards skip.
       - name: Wait for the last push, Copilot's session and ci-core
@@ -439,6 +442,15 @@ jobs:
           PR_NUMBER: ${{ github.event.pull_request.number }}
           PR_HEAD: ${{ github.event.pull_request.head.sha }}
         run: python3 -I scripts/ci_flow.py debounce
+      # Owner 2026-12-27: this round tests only what changed since the last passed one. Its other pictures, for the review.
+      # After the wait: a failed upload must not cut it short.
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: steps.paths.outputs.earlier == 'true'
+        with:
+          name: quick-log-screenshots-earlier
+          path: ${{ runner.temp }}/earlier-shots/*.png
+          retention-days: 7
+          overwrite: true  # A round started again uploads it a second time.
 
   release-gate:
     # Coordinator 2026-12-16 (5 macOS slots; testflight starved 12 of 18 behind build and qa-tour): both start after

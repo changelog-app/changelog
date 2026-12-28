@@ -357,7 +357,7 @@ class WorkflowInvariantsTest < Minitest::Test
     assert release["if"].end_with?("&& needs.proof.outputs.tested == 'true' && needs.proof.outputs.app != 'false'")
     assert_equal({ "actions" => "read", "contents" => "read" }, ci["jobs"]["proof"]["permissions"])
     assert_includes ios["if"], "needs.paths.outputs.skip != 'true'"
-    assert_equal({ "contents" => "read", "pull-requests" => "read" }, ci["jobs"]["paths"]["permissions"])
+    assert_equal({ "actions" => "read", "contents" => "read", "pull-requests" => "read" }, ci["jobs"]["paths"]["permissions"])
   end
 
   def test_sparse_checkout_only_for_generated_gh_aw_runs

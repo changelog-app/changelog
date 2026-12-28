@@ -1,10 +1,12 @@
 from datetime import datetime, timedelta, timezone
+import io
 import os
 from pathlib import Path
 import re
 import tempfile
 import unittest
 from unittest.mock import patch
+import zipfile
 
 from scripts import ci_flow, ci_paths
 from scripts.factory import review
@@ -293,6 +295,150 @@ extension XCUIApplication {
         self.assertEqual(self.run_mode("skip", files, **pr),
                          ["skip=false", "test_areas=none", "screens_areas=none", "planned=", "layout=false", "timer=true"])
 
+    def later_round(self, then, now, since, plan="", had=None, passed=("success", "success"), expired=False, status="ahead",
+                    live="b" * 40, merged=(), opened="2026-12-27T10:00:00Z", **more):
+        """A pull request changes `then` at the version an earlier round tested and `now` at this one; `since` lies between.
+        `main` changed `merged` since that version left it. That round took the pictures `had`, by default all. Returns this
+        round's areas, outputs and the pictures it keeps."""
+        sets = ci_paths.registry().values()
+        had = [n for own in sets for n in own.get("light", []) + own.get("dark", [])] if had is None else had
+        blob = io.BytesIO()
+        with zipfile.ZipFile(blob, "w") as archive:
+            for name in had:
+                archive.writestr(f"{name}.png", name)
+        old, new = "a" * 40, "b" * 40
+        run = {"id": 3, "head_sha": old, "pull_requests": [{"number": 7}], "created_at": "2026-12-27T10:00:03Z"}
+        gate = lambda *jobs: [{"jobs": [{"name": n, "conclusion": c} for n, c in zip(("ci-ios-test", "ci-ios"), jobs)]}]  # noqa: E731
+        responses = {"pulls/7/files": [now], "pulls/7": [{"number": 7, "body": "Fixes #5", "created_at": opened,
+                                                                 "head": {"sha": live, "ref": "fix/a b"}}],
+                     "issues/5/comments": [[{"user": {"id": ci_paths.BOT_ID}, "body": "Factory plan (v1)\n" + plan}]],
+                     # The newest belongs to another pull request, the next one failed.
+                     "actions/workflows/ci.yml/runs?event=pull_request&branch=fix%2Fa%20b&": [{"workflow_runs": [
+                         {**run, "id": 5, "pull_requests": [{"number": 6}]}, {**run, "id": 4}, run]}],
+                     "actions/runs/5/jobs": gate("success", "success"), "actions/runs/4/jobs": gate("success", "failure"),
+                     "actions/runs/3/jobs": gate(*passed),
+                     "actions/runs/3/artifacts": [{"artifacts": [{"id": 9, "name": "quick-log-screenshots", "expired": expired},
+                                                                 {"id": 8, "name": "ci-ios-failure", "expired": False}]}],
+                     f"compare/{old}...{new}": [{"files": since, "status": status}],
+                     f"compare/{old}...main": [{"files": list(merged), "status": "diverged"}],
+                     **{f"compare/main...{side}": [{"files": files, "status": "diverged"}]
+                        for side, files in ((old, then), (new, now))}}
+        responses = more | {path: answer for path, answer in responses.items() if path not in more}
+        with tempfile.TemporaryDirectory() as folder, patch.object(ci_paths.subprocess, "run") as gh:
+            gh.return_value.stdout = blob.getvalue()
+            lines = self.run_mode("skip", responses, PR_NUMBER="7", PR_HEAD=new, RUNNER_TEMP=folder)
+            kept = {path.stem for path in Path(folder).glob("earlier-shots/*.png")}
+        self.assertEqual("earlier=true" in lines, bool(kept))
+        out = dict(line.split("=", 1) for line in lines)
+        return {x for key in ("test_areas", "screens_areas") for x in out[key].split(",")} - {"none"}, out, kept
+
+    def test_a_round_after_a_passed_one_tests_what_changed_since_and_keeps_the_other_pictures(self):
+        # Owner 2026-12-27: 104 of 419 rounds came after a passed one and repeated all of it.
+        timeline, erase, other = (self.changed(f"App/{name}.swift") for name in ("TimelineScreen", "ErasePhoneButton", "BackupMessages"))
+        areas, _, kept = self.later_round(timeline + erase, timeline + erase, erase)
+        self.assertEqual(areas, {"Settings"})
+        self.assertIn("timeline-light-1", kept)
+        self.assertFalse({name for name in kept if name.startswith("settings-")})  # Retaken: never the old one.
+        # `main` merged in, other files only: nothing to test again. The Mac still builds and runs the unit tests.
+        areas, out, kept = self.later_round(timeline + erase, timeline + erase, other)
+        self.assertEqual((areas, out["skip"], out["test_areas"], out["layout"]), (set(), "false", "none", "false"))
+        self.assertIn("settings-light", kept)
+        # A file `main` changed too; one the pull request no longer changes, or only now; a new name.
+        self.assertEqual(self.later_round(timeline + erase, timeline + erase, timeline + other)[0], {"Timeline"})
+        self.assertEqual(self.later_round(timeline + erase, erase, timeline)[0], {"Timeline"})
+        self.assertEqual(self.later_round(erase, timeline + erase, timeline)[0], {"Timeline"})
+        moved = self.changed("docs/a.md", previous_filename="App/TimelineScreen.swift")
+        self.assertEqual(self.later_round(timeline, moved, moved)[0], {"Timeline"})
+        # Both changed it and the conflict kept the pull request's: the same file as before, among others of `main`. Or the
+        # branch hasn't merged `main` yet, but CI's merge has.
+        for between in (other, []):
+            self.assertEqual(self.later_round(timeline + erase, timeline + erase, between, merged=timeline + other)[0], {"Timeline"})
+        # The suites that draw every widget state follow the same rule.
+        face = self.changed("Widgets/QuickLogFace.swift")
+        self.assertEqual([self.later_round(face, face, since)[1]["layout"] for since in ([], face)], ["false", "true"])
+
+    def test_a_round_after_a_passed_one_reads_a_ui_test_edit_from_what_changed_since(self):
+        path = "QuickLogUITests/AreaScreenshotTests.swift"
+        lines = (ROOT / path).read_text(encoding="utf-8").splitlines()
+
+        def edit(test):
+            at = next(n for n, line in enumerate(lines, 1) if f"func {test}()" in line) + 1
+            return self.changed(path, changes=1, patch=f"@@ -{at},0 +{at},1 @@\n+{lines[at - 1]}")
+        # The passed version had changed both tests. Taking one change back edits that test again.
+        self.assertEqual(self.later_round(edit("testTimeline"), edit("testTimeline"), edit("testTimers"))[0], {"Timers"})
+        # `main` changed the other one: the file the pull request changed again doesn't hide that.
+        self.assertEqual(self.later_round(edit("testTimeline"), edit("testTimeline"), edit("testTimers"),
+                                          merged=edit("testTimeline"))[0], {"Timeline", "Timers"})
+
+    def test_a_round_after_a_passed_one_takes_every_picture_the_review_would_miss(self):
+        timeline = self.changed("App/TimelineScreen.swift")
+        self.assertEqual(self.later_round(timeline, timeline, [], expired=True)[0], {"Timeline"})
+        self.assertEqual(self.later_round(timeline, timeline, [], had=["timeline-light-1"])[0], {"Timeline"})
+        widget = self.changed("Widgets/QuickLogWidget.swift")
+        had = [n for own in ci_paths.registry().values() if own["area"] != "WidgetEditor" for n in own.get("light", []) + own.get("dark", [])]
+        self.assertEqual(self.later_round(widget, widget, [], had=had)[0], {"WidgetEditor", "Widgets"})  # They warm its simulator.
+        # A plan that came after that round.
+        had = [n for own in ci_paths.registry().values() if own["area"] != "Radial" for n in own.get("light", []) + own.get("dark", [])]
+        self.assertEqual(self.later_round(timeline, timeline, [], plan="`radial-pump-large-light`", had=had)[0], {"Radial"})
+        self.assertEqual(self.later_round(timeline, timeline, [], plan="`timeline-dark-2`")[0], {"Timeline"})
+        # Core draws the screens the plan names, and no area claims it: retaken when app code changed, kept when it didn't.
+        core, doc = self.changed("Packages/Core/Sources/Core/Feed.swift"), self.changed("docs/a.md")
+        for since, taken in ((core, {"Timeline"}), (doc, set())):
+            with self.subTest(since=since):
+                areas, _, kept = self.later_round(core, core + doc, since, plan="`timeline-light-1`")
+                self.assertEqual((areas, "timeline-light-1" in kept), (taken, not taken))
+
+    def test_a_round_started_again_is_never_its_own_passed_round_and_leaves_no_old_picture(self):
+        timeline = self.changed("App/TimelineScreen.swift")
+        with patch.dict(os.environ, GITHUB_RUN_ID="3"):
+            self.assertEqual(self.later_round(timeline, timeline, [])[0], {"Timeline"})
+        # Its first try carried a picture on, the second one retook it, twice.
+        pictures = {"9": ("quick-log-screenshots-earlier", b"old"), "7": ("quick-log-screenshots", b"first"),
+                    "8": ("quick-log-screenshots", b"second")}
+
+        def download(command, **_):
+            blob = io.BytesIO()
+            with zipfile.ZipFile(blob, "w") as archive:
+                archive.writestr("timeline-light-1.png", pictures[command[2].split("/")[-2]][1])
+            return unittest.mock.Mock(stdout=blob.getvalue())
+        listed = [{"artifacts": [{"id": int(n), "name": name, "expired": False} for n, (name, _) in pictures.items()]}]
+        for artifacts in (listed, [{"artifacts": listed[0]["artifacts"][::-1]}]):
+            with patch.object(ci_paths, "gh", return_value=artifacts), patch.dict(os.environ, GH_REPO="o/r"), \
+                    patch.object(ci_paths.subprocess, "run", side_effect=download):
+                self.assertEqual(ci_paths.shots(3), {"timeline-light-1": b"second"})
+
+    def test_the_pictures_of_the_passed_round_reach_the_review(self):
+        job = load_workflow(WORKFLOWS / "ci.yml")["jobs"]["paths"]
+        find, wait, upload = job["steps"][1:]  # The wait first: a failed upload must not cut it short.
+        self.assertEqual((find["id"], wait["id"]), ("paths", "debounce"))
+        self.assertEqual(find["env"]["PR_HEAD"], "${{ github.event.pull_request.head.sha }}")
+        self.assertEqual(upload["if"], "steps.paths.outputs.earlier == 'true'")
+        self.assertEqual({key: upload["with"][key] for key in ("name", "path", "overwrite")},
+                         {"name": ci_paths.SHOTS[-1], "path": "${{ runner.temp }}/earlier-shots/*.png", "overwrite": True})
+        with patch.object(review, "api") as api:
+            api.side_effect = lambda path: {"artifacts": []} if "/artifacts?" in path else {"workflow_runs": [
+                {"id": 3, "head_sha": "b" * 40, "pull_requests": [{"number": 7}], "status": "completed", "conclusion": "success"}]}
+            review.screenshot_status("o/r", 7, "b" * 40)
+            self.assertEqual([c.args[0].split("name=")[1] for c in api.call_args_list if "name=" in c.args[0]], list(ci_paths.SHOTS))
+
+    def test_without_a_known_passed_round_everything_the_pull_request_touches_runs(self):
+        timeline, tour = self.changed("App/TimelineScreen.swift"), self.changed("QATour/FeedTimerTour.swift")
+        for case in ({"passed": ("success", "failure")}, {"passed": ("cancelled", "success")}, {"status": "diverged"},
+                     {"since": timeline * 300}, {"then": timeline * 300}, {"merged": timeline * 300},
+                     {"actions/runs/3/artifacts": None}, {"actions/workflows/ci.yml/runs": None},
+                     # That round belongs to an earlier pull request of the branch: GitHub lists it under the open one.
+                     {"opened": "2026-12-27T11:00:00Z"}):
+            with self.subTest(case=str(case)[:60]):
+                areas, _, kept = self.later_round(**({"then": timeline, "now": timeline, "since": []} | case))
+                self.assertEqual((areas, kept), ({"Timeline"}, set()))
+        with patch.object(ci_paths, "shots", side_effect=zipfile.BadZipFile):
+            self.assertEqual(self.later_round(timeline, timeline, [])[0], {"Timeline"})
+        # An old version's run started again: GitHub's file list belongs to the newest one.
+        areas, out, _ = self.later_round(timeline, timeline, [], live="c" * 40)
+        self.assertEqual((areas, out["layout"], out["timer"]), (ci_paths.areas(None) - {ci_paths.EVERY}, "true", "true"))
+        # The timer job's pictures aren't carried on, so it runs in every round.
+        self.assertEqual(self.later_round(tour, tour, [])[1]["timer"], "true")
+
     def test_layout_suites_run_when_something_they_draw_changed(self):
         for path in ("Widgets/QuickLogFace.swift", "Widgets/NewFace.swift", "Shared/CareDayLine.swift", "Shared/MinuteText.swift",
                      "App/Pebble/PebbleWidgetTokens.swift", "Packages/Core/Sources/Core/DayLineWindow.swift",
@@ -498,7 +644,7 @@ class DebounceTests(unittest.TestCase):
         self.assertEqual(sum(self.run_debounce([[started]] * 500)), ci_flow.SESSION_CAP)  # Never past the cap.
         self.assertEqual(self.run_debounce([ValueError("api")]), [240])  # Doubt: start ci-ios.
         job = load_workflow(WORKFLOWS / "ci.yml")["jobs"]["paths"]
-        step = job["steps"][-1]
+        step = job["steps"][-2]
         self.assertEqual(step["run"], "python3 -I scripts/ci_flow.py debounce")
         self.assertEqual((job["if"], step["if"]), ("github.event_name == 'pull_request'", "steps.paths.outputs.skip != 'true'"))
         self.assertEqual(step["id"], "debounce")

@@ -204,18 +204,22 @@ def core(sleep=time.sleep, clock=time.monotonic):
     return None
 
 
+def passed(run, get=None):
+    """A pull_request CI run passed ci-ios-test and the ci-ios gate, which holds ci-ios-screens to success when it ran
+    (latest attempt). One rule for the queue, TestFlight and the next round (ci_paths.since)."""
+    jobs = {j["name"]: j["conclusion"] for page in (get or ci_paths.gh)(f"actions/runs/{int(run['id'])}/jobs?per_page=100")
+            for j in page["jobs"]}
+    return all(jobs.get(name) == "success" for name in ("ci-ios-test", "ci-ios"))
+
+
 def round_passed(head, get=None):
-    """A pull_request CI run on `head` passed ci-ios-test and the ci-ios gate, which holds ci-ios-screens to success when
-    it ran (latest attempt). A run started by hand is no round: it doesn't cover the touched areas. One rule for the queue
-    (admission.round_done) and TestFlight (`proof`). `get(path)` returns the API pages."""
+    """A pull_request CI run on `head` passed. A run started by hand is no round: it doesn't cover the touched areas. For the
+    queue (admission.round_done) and TestFlight (`proof`). `get(path)` returns the API pages. A round after a passed one
+    tested only what changed since then (owner 2026-12-27, ADR 0025): together they cover the version."""
     get = get or ci_paths.gh
-    for page in get(f"actions/workflows/ci.yml/runs?event=pull_request&head_sha={head}&per_page=20"):
-        for run in page["workflow_runs"]:
-            jobs = {j["name"]: j["conclusion"] for p in get(f"actions/runs/{int(run['id'])}/jobs?per_page=100")
-                    for j in p["jobs"]}
-            if run["head_sha"] == head and all(jobs.get(n) == "success" for n in ("ci-ios-test", "ci-ios")):
-                return True
-    return False
+    return any(run["head_sha"] == head and passed(run, get)
+               for page in get(f"actions/workflows/ci.yml/runs?event=pull_request&head_sha={head}&per_page=20")
+               for run in page["workflow_runs"])
 
 
 def proof(before, sha):
