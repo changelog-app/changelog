@@ -348,6 +348,9 @@ lists come from main; the PR's own copy is diff data.
 against `main`, the iOS round is the PR's own (owner 2026-12-26). Verify effective ruleset and bypass settings separately.
 Controller checks live PR state and required CI before requesting admission.
 Copilot PRs also need a finished session on the live head and no hold label.
+A PR by the factory App from `mac-builder/*` in this repository follows the rules for the owner's own
+([ADR 0026](decisions/0026-mac-builder-pilot.md)): App account, branch name and repository are all
+needed. Pushing that branch needs write access, opening it as the App needs its key.
 Runner stop between `gh pr merge --auto` and queue check can leave a
 pending request that a writer's push keeps: after interrupted admission,
 inspect pending auto-merge requests before pushing another head. Hold

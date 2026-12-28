@@ -4,7 +4,9 @@ Owner 2026-12-23: the docs and iOS canaries are retired; real ideas are the proo
 import re
 import subprocess
 
-APP_ID, APP_LOGIN = 368122559, "changelog-factory[bot]"
+from .owner_identity import APP_ID
+
+APP_LOGIN = "changelog-factory[bot]"
 SENSITIVE = ("Data or privacy", "Money or billing", "Authentication or authorization")
 FINDING_LABEL = "factory:codeql"
 RULE, FILE = r"swift/[a-z0-9-]{1,60}", r"(?:App|Packages)/[A-Za-z0-9/_.-]{1,150}\.swift"

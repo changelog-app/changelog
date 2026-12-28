@@ -654,14 +654,15 @@ Actions token; that link closes on merge whatever the body says, #613/#612/#605)
 Receipt only once GitHub's closing refs drop N; a refused unlink → one note per
 head, hold stays. `closing_mismatch` lets a demoted suffix line's leftover link
 through to this gate. `inconclusive`, unlisted or vague (#605: literal `Part of #N`) → hold only;
-a local PR's closer is held until its author edits it (code fail-open stays theirs). Ready local PR held for `closing_mismatch`,
+a local PR's closer is held until its author edits it (code fail-open stays theirs). A Mac builder PR the App opened is the owner's
+local PR in every such rule (`owner_identity.author`). Ready local PR held for `closing_mismatch`,
 `batch_incomplete` or `partial_delivery` → one note per head and reason with the way out (`admission.held_note`; #749 waited
 150 min in silence); the edit wakes the controller. Copilot PR still held leaves one bot marker per head
 (`factory-admission-blocker`); repair posts one owner `@copilot` round per head:
 match delivered scope to each accepted plan, `Fixes` only if complete, else `Part
 of` with what remains, description only (no commit, no Mac round). Still held after
 the session that followed it → one visible note (#587: Copilot can't edit its
-suffix); never released. After a Copilot PR (bot author, or owner shown as author with Copilot assigned and a
+suffix); never released. After a Copilot PR (bot author, or owner's PR with Copilot assigned and a
 Copilot session on its timeline, #612) merges with `Part of #N` on an idea Copilot was assigned, `autonomy` files one App
 follow-up idea (`factory:followup`, exact shape; one open at a time, ≤2 per idea,
 merges from 2026-12-23 09:00Z) and notes it on #N, so the rest ships without reassigning #N (ADR 0013). Its planner input (`canary.planner_output`) adds #N's context as

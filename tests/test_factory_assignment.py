@@ -281,8 +281,12 @@ class AssignmentTests(unittest.TestCase):
         mine = issue(20) | {"body": "", "updated_at": self.now}
         idle = (datetime.now(timezone.utc) - timedelta(hours=25)).isoformat()
         fork = {"head": {"ref": "fix/today", "repo": {"full_name": "outsider/changelog"}}}
+        built = {"user": {"login": "changelog-factory[bot]", "id": 368122559}, "base": {"repo": {"full_name": REPO}},
+                 "head": {"ref": "mac-builder/1-900", "repo": {"full_name": REPO}}}  # The App opens the Mac builder's (ADR 0026).
+        revert = built | {"head": {"ref": "fix/privacy-revert-1", "repo": {"full_name": REPO}}}
+        self.enterContext(patch("scripts.factory.owner_identity.DEFAULT_LOGIN", OWNER["login"]))
         for change, number in (({}, 2), ({"labels": [{"name": "factory:parked"}]}, 1), ({"updated_at": idle}, 1),
-                               ({"user": {"login": "outsider", "id": 9}}, 1), (fork, 1)):
+                               ({"user": {"login": "outsider", "id": 9}}, 1), (fork, 1), (built, 2), (revert, 1)):
             with self.subTest(change=change):
                 read = self.queue([self.view], [self.other], pulls=[mine | change, *(mine | {"number": n} for n in (21, 22))],
                                   files={20: [self.view], 21: ["docs/a.md"], 22: ["docs/b.md"]})
@@ -292,7 +296,8 @@ class AssignmentTests(unittest.TestCase):
         owned, busy = mine | {"body": "Fixes #1"}, "it is in progress already"
         for change, why in (({"labels": [{"name": "factory:parked"}]}, busy), ({"updated_at": idle}, busy),
                             ({"user": {"id": a.COPILOT}, "updated_at": idle}, busy),
-                            ({"user": {"login": "outsider", "id": 9}}, None), (fork, None)):
+                            ({"user": {"login": "outsider", "id": 9}}, None), (fork, None), (built | {"updated_at": idle}, busy),
+                            (revert, None)):
             with self.subTest(own=change):
                 read = self.queue([self.view], [self.view], pulls=[owned | change], files={20: [self.view]})
                 self.assertEqual(self.number(read), 2 if why else 1)
