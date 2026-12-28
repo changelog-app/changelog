@@ -30,7 +30,12 @@ hold. Owner heartbeat comment on #147 (owner decision 2026-12-13, option A)
 = wake only: sweep jobs recheck live state; grants no admission, assignment
 or merge authority. Replacement: controller scans each push to `main` for denylist terms
 and non-noreply commit addresses; hit → halted revert PR (`factory:halt` +
-`factory:privacy`) + one owner card on that PR (was #79; owner 2026-12-22). Workflow invariants still run in CI.
+`factory:privacy`) + one owner card on that PR (was #79; owner 2026-12-22). Scan reads the push as a whole and each of its
+commits, text `main` already had left out. Term only in an earlier commit → no revert, one issue: same labels, same halt,
+same 24 h reminder; closing it lifts the halt (owner 2026-12-28, chat). Issue names no term, file, line or commit. Job
+`privacy` posts it (`issues: write`, Actions token, fixed words): a job or key of its own would point at one push. For the
+same reason the issue holds no push ID: one opened since a push covers it, also on a re-run. Owner looks it up with
+`privacy_scan find FILE` on his own machine. Workflow invariants still run in CI.
 Report merged guardrail changes in the weekly digest (#84 bot log since 2026-12-22)
 ([#144 decision receipt](https://github.com/changelog-app/changelog/issues/144#issuecomment-7669699095)).
 `factory:halt` kill switch remains. Rulesets, repository settings and
@@ -67,7 +72,7 @@ code. Reporting uses the Actions token.
 ## Consequences
 Owner accepts residual risk: agent could weaken in-repo guards for future
 PRs; no PR-time privacy or scope gate; private text public until revert
-merges. Iteration 1 relied on strict CI: accepted, time-boxed gap. Trigger
+merges, in history also after it. Iteration 1 relied on strict CI: accepted, time-boxed gap. Trigger
 migration avoids public-repository `pull_request_target` startup failure;
 artifact and API data stay untrusted; privileged jobs execute neither.
 [#47](https://github.com/changelog-app/changelog/pull/47) added trusted checks;

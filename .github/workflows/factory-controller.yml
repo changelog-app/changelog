@@ -27,7 +27,8 @@ jobs:
     environment: factory
     runs-on: ubuntu-24.04
     timeout-minutes: 5
-    permissions: {contents: read}
+    # issues: write = the alert, fixed words only (ADR 0010).
+    permissions: {contents: read, issues: write}
     outputs:
       hit: ${{ steps.scan.outputs.hit }}
     steps:
@@ -39,10 +40,21 @@ jobs:
           BEFORE: ${{ github.event.before }}
           AFTER: ${{ github.event.after }}
         run: python3 -m scripts.factory.privacy_scan scan
+      - env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          FACTORY_PRIVACY_DENYLIST: ${{ secrets.FACTORY_PRIVACY_DENYLIST }}
+          BEFORE: ${{ github.event.before }}
+          AFTER: ${{ github.event.after }}
+          PUSHED: ${{ github.event.repository.pushed_at }}
+        run: python3 -m scripts.factory.privacy_scan commits
 
   privacy-revert:
     needs: privacy
-    if: github.ref == 'refs/heads/main' && github.event_name == 'push' && needs.privacy.outputs.hit == 'true'
+    # Also when the step after the scan failed.
+    if: >-
+      !cancelled() && github.ref == 'refs/heads/main' && github.event_name == 'push' &&
+      needs.privacy.outputs.hit == 'true'
     environment: factory-write
     runs-on: ubuntu-24.04
     timeout-minutes: 10

@@ -524,7 +524,7 @@ own words ≤1000 chars); reply wakes controller. Card emoji still count on next
 `Recorded your choice: X` (or quoted `Recorded your answer`) receipt beside the card, collapses the card and flips
 `needs:decision` → `decision:made`. Hold, question, bad letter or too-long reply → one note on the idea.
 `assignment-plan` runs after `decisions`: receipt and assignment share a run. Owner cards elsewhere sit on their
-item too: a privacy revert pings on its revert PR, a Firebase major on its Dependabot PR; a design round only for a new visual
+item too: a privacy hit pings on its revert PR or issue, a Firebase major on its Dependabot PR; a design round only for a new visual
 direction or a reversal (ADR 0020). Stall notes go on the stalled item, other factory health to the #84
 bot log, no @mention (owner 2026-12-22). Labels show status, never authorization
 ([receipt checks](THREAT-MODEL.md#credentials-and-admission)); kickoff names choice + receipt link. Checked
@@ -781,7 +781,9 @@ Controller `privacy` job (env `factory`) scans every push to `main`: added
 lines, touched paths and commit messages of `before..after` against
 `FACTORY_PRIVACY_DENYLIST`; each pushed author and committer email must be
 `*@users.noreply.github.com` or `noreply@github.com`. Output = boolean;
-matches and addresses never logged. Hit → `privacy-revert` (env
+matches and addresses never logged. Second step reads each commit of the push the same way: a merge only for what it adds
+itself, text `main` already had left out. Term only there → one halted issue, no revert, nothing named
+([threat model](THREAT-MODEL.md#privacy-hit-response)). Hit in the first step → `privacy-revert` (env
 `factory-write`, App token) opens `fix/privacy-revert-<sha>` restoring the
 pre-push tree, labels it `factory:halt` + `factory:privacy`, posts one
 card "privacy check failed" (no mention, `needs:decision`) on that PR. Owner reviews and merges the revert. Residual:

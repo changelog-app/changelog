@@ -68,13 +68,15 @@ Record consequential decisions in existing minimal ADR format.
 ## Factory controls
 
 Only the owner clears `factory:halt`. Only the owner and the controller
-can set it; the controller sets it only on privacy reverts.
+can set it; the controller sets it only on privacy hits.
 On a privacy hit after a push to `main`, the controller opens a PR to
 restore the previous tree and labels it `factory:halt` and `factory:privacy`.
+Hit only in an earlier commit of the push → issue with the same labels, no revert.
 Generic card on that PR + `needs:decision`; no @mention (one reminder after 24 h). #147 Factory
 status is retired (owner 2026-12-22); bot lines go to closed #84.
-Report only `privacy check failed`; never quote the match. Leave existing
-halts for owner review.
+Report only `privacy check failed`; never quote the match or name its commit or
+file (`privacy_scan find` is for the owner's machine). Leave existing halts for
+owner review.
 
 Ship useful partial work in a scoped PR; list blockers and follow-ups.
 `Blocked:` PR title only when no useful change is possible: keep draft,

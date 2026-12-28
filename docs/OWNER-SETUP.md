@@ -121,7 +121,7 @@ document is finished, the docs PR merges and planning starts.
 There's no status issue to watch any more (Factory status, #147, closed on
 2026-12-22). The factory asks on the issue or pull request that needs you and
 adds the red `needs:decision` label, without mentioning you: questions on ideas,
-privacy alerts on the revert pull request, Firebase upgrades on their pull
+privacy alerts on the revert pull request or an issue of their own, Firebase upgrades on their pull
 request, design rounds that set a new direction or undo an approved design, on the idea, and a reminder issue two weeks before the
 assignment token expires. An ask still unanswered after a day gets one mention
 from the factory on that item, never more. If work stops moving for four hours, the factory
@@ -267,7 +267,23 @@ commit must use a GitHub noreply address for author and committer. If
 either check fails, the controller opens a revert PR labeled `factory:halt`
 and `factory:privacy`, labels it `needs:decision` and comments "privacy check
 failed" there, without showing what matched; a day without an answer brings one mention. Review the revert, merge it yourself, then clear the
-halt. Keep `FACTORY_PRIVACY_DENYLIST` in the `factory` environment secrets,
+halt.
+
+If a term is only in an earlier commit of the push, a revert wouldn't help,
+because the text stays in the public history. The controller then opens an issue with
+the same labels that explains your options; closing it clears the halt. To see
+what matched, put your list in a file outside the repository, one term per
+line, and run this in a checkout of `main`:
+
+```sh
+git pull
+python3 -m scripts.factory.privacy_scan find ~/my-list.txt
+```
+
+It takes a minute or two and prints the commit and file of every match. Keep
+that output to yourself.
+
+Keep `FACTORY_PRIVACY_DENYLIST` in the `factory` environment secrets,
 and never show, print, commit or send its value. The old
 `factory:trusted-state-…` label on
 [PR #154](https://github.com/changelog-app/changelog/pull/154) is no longer

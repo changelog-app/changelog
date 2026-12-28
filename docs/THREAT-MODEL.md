@@ -420,16 +420,30 @@ larger blast radius; must be revocable.
 | Prompt injection | [Planner](../.github/workflows/factory-planner.md) gates issue triggers by actor and author, with verified controller CodeQL finding, red-main and Agent QA judge ideas and a bounded retry path. Planner disables GitHub and bash tools. Controller verifies decision receipts before assignment. | Allowlisted inputs and model output remain untrusted. A compromised account can still submit hostile input. |
 | Spoofed checks and agent-edited workflows | [Controller](../.github/workflows/factory-controller.yml) runs privileged jobs on `main` without executing PR code or consuming upstream artifacts. [CI](../.github/workflows/ci.yml) runs workflow syntax and invariant checks and rejects `pull_request_target`. The weekly digest lists merged guardrail changes. | PR code can weaken its own CI checks or emit a same-name Actions check. Actions App identity does not identify the workflow. Restricting environments to `main` would not protect secrets from a malicious workflow already merged there. |
 | Secrets and untrusted PRs | `ci-core` runs redacted Gitleaks over the tested commit's history (each PR branch in its own run; #338: an all-branch scan let one branch fail every run). PR CI jobs use read-only permissions and do not reference secrets. Controller separates credentials as described above. | These are properties of the checked-in workflows, not guarantees about GitHub settings or future PR changes. Gitleaks does not replace a privacy or scope gate. |
-| PII leaks | On pushes to `main`, the [controller](../.github/workflows/factory-controller.yml) runs the [privacy scan](../scripts/factory/privacy_scan.py). It checks added lines, touched paths and pushed commit messages against the denylist and checks author and committer emails for GitHub noreply addresses. It returns a hit flag without printing matches. | The privacy scan does not cover agent branches, PR diffs, issues or comments. No general PII detection. Content is public before the scan; a scan error does not trigger a revert. A revert restores the tree, not history, and cannot retract copies. |
+| PII leaks | On pushes to `main`, the [controller](../.github/workflows/factory-controller.yml) runs the [privacy scan](../scripts/factory/privacy_scan.py). It checks added lines, touched paths and commit messages against the denylist, for the push as a whole and for each of its commits, and checks author and committer emails for GitHub noreply addresses. It returns a hit flag without printing matches. | The privacy scan does not cover agent branches, PR diffs, issues or comments. No general PII detection. Content is public before the scan; a scan error does not trigger a revert. A revert restores the tree, not history, and cannot retract copies. |
 | Runaway cost | Workflows restrict triggers, set concurrency and timeouts, and bound planner retries and repair requests. | These limits do not prove a spending cap. Confirm billing separately: alerts do not stop spending, and an Actions budget does not cap AI usage. |
 
 ### Privacy hit response
 
 Controller opens or reuses a PR restoring the pre-push tree. It applies
 `factory:halt` and `factory:privacy` to the revert PR, not the whole
-factory. The [card helper](../scripts/factory/health_cards.py) posts one
-generic `privacy check failed` card per push on the revert PR, mentioning
-the owner, and labels it `needs:decision`. Owner reviews the revert.
+factory. Any open halt pauses fix and follow-up ideas, automatic Mac builder
+starts, conflict fixes on the builder's PRs and most Project updates; merges
+and planned ideas go on. The
+[card helper](../scripts/factory/health_cards.py) posts one generic
+`privacy check failed` card per push on the revert PR and labels it
+`needs:decision`; unanswered for a day → one mention. Owner reviews the revert.
+
+Term only in an earlier commit of the push (owner 2026-12-28, from chat): no
+revert, because it can't change history. Job `privacy` opens one issue with
+fixed words and the same three labels, so the same halt and reminder. Only
+closing it lifts the halt. Issue and log name no term, file, line or commit. Owner
+finds them on his own machine: `python3 -m scripts.factory.privacy_scan find
+FILE` (his list, one term per line) prints commit and file of every match on
+`main`; it refuses to run in Actions. Removal: rewrite history, then GitHub
+Support. `privacy` therefore holds denylist and `issues: write` in one job; it
+runs `main`'s code only.
+
 Only the owner clears `factory:halt`. No private notification channel is
 configured. Never include matched content in reports.
 
