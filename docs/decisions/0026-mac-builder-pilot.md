@@ -23,10 +23,12 @@ made mergeable by one agent on a free Mac. Planning, review and release stay.
   screen needs its light and dark picture. Rest = nit
   ([ADR 0015](0015-adversarial-review.md)). Still one independent review per PR, same tests, same merge rules.
   Branch name decides: a hand-pushed commit on such a branch gets the same list. Pushing there needs write access.
-- PR the factory App opened from `mac-builder/*` in this repository = the owner's own (owner 2026-12-28, from chat: the builder may open its
-  own PRs with the App's existing key, limited to pull requests). Decided by factory: same author, same rules (`owner_identity.author`) for
-  authorization, review, holds, delivery, merge queue, overlap, red rounds, stall notes, Copilot assigned by hand. Only a run he starts may
-  open one. App PRs from other branches (model pins, privacy revert) keep their rules.
+- PR the factory App opened from `mac-builder/*` in this repository = the owner's own
+  ([owner 2026-12-28, from chat](https://github.com/changelog-app/changelog/pull/810#issuecomment-8147795490): the builder may open its
+  own PRs with the App's existing key, limited to pull requests).
+  [Decided by factory](https://github.com/changelog-app/changelog/pull/810#issuecomment-8147795945): same author, same rules (`owner_identity.author`) for
+  authorization, review, holds, delivery, merge queue, overlap, red rounds, stall notes, Copilot assigned by hand and its
+  follow-up idea. Only a run he starts may open one. App PRs from other branches (model pins, privacy revert) keep their rules.
 - Key: existing `COPILOT_GITHUB_TOKEN`. Owner checked its page on GitHub: only permission is
   Copilot Requests (read), no repositories. It can't change this repository: such a key must
   [belong to a personal account](https://docs.github.com/en/copilot/how-tos/copilot-cli/set-up-copilot-cli/authenticate-copilot-cli),

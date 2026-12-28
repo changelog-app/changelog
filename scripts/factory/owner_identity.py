@@ -25,9 +25,8 @@ def is_owner(user):
 def author(pull):
     """Whose pull request this is. One the factory App opened from a Mac builder branch is his who started that run: the
     workflow starts for this account only (ADR 0026). Same rules as for one he opened himself."""
-    head = pull["head"]
-    if (pull["user"].get("id") == APP_ID and (head["ref"] or "").startswith("mac-builder/")
-            and (head["repo"] or {}).get("full_name") == pull["base"]["repo"]["full_name"]):
+    if (pull["user"].get("id") == APP_ID and (pull["head"]["ref"] or "").startswith("mac-builder/")
+            and (pull["head"]["repo"] or {}).get("full_name") == pull["base"]["repo"]["full_name"]):
         return {"type": "User", "login": DEFAULT_LOGIN, "id": DEFAULT_ID}
     return pull["user"]
 

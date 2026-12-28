@@ -18,7 +18,7 @@ from .canary import (APP_LOGIN, CODEQL, FILE, FINDING_LABEL, FOLLOWUP_LABEL, JOB
 from . import guardrail_report, review, selffix
 from .. import ci_flow, ci_paths
 from . import qa_judge
-from .owner_identity import is_owner
+from .owner_identity import author, is_owner
 from .watchdog import BOT_ID, COPILOT_ID, LOG, api, read, timestamp, write_json
 
 # Owner 2026-12-22: #147 Factory status retired; lines go to the bot log (LOG, #84). The owner's daily heartbeat
@@ -217,11 +217,12 @@ COPILOT_APP = 1143301  # Copilot coding agent: its session events on a PR timeli
 
 
 def copilot_built(root, pr):
-    """Copilot coding agent's PR: the bot author, or (#612, #613, #605: the owner shows as author) Copilot assigned and
+    """Copilot coding agent's PR: the bot author, or (#612, #613, #605: the owner's PR) Copilot assigned and
     a Copilot session on the PR timeline. Another user's PR, or no session, never counts."""
     user = pr.get("user") or {}
     if user.get("id") == COPILOT_ID:
         return True
+    user = user and author(pr)
     if (user.get("type") != "User" or not is_owner(user)
             or not any((a or {}).get("id") == COPILOT_ID for a in pr.get("assignees") or [])):
         return False

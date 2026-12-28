@@ -274,7 +274,8 @@ class RepairTests(unittest.TestCase):
         pr = PR | {"user": {"id": 368122559, "type": "Bot", "login": "app"}, "assignees": [{"id": 198982749}],
                    "head": PR["head"] | {"ref": "mac-builder/70-900"}}
         for change, right in (({}, True), ({"assignees": []}, False), ({"head": pr["head"] | {"ref": "fix/privacy-revert-1"}}, False),
-                              ({"head": pr["head"] | {"repo": {"full_name": "someone/repo"}}}, False)):
+                              ({"head": pr["head"] | {"repo": {"full_name": "someone/repo"}}}, False),
+                              ({"head": pr["head"] | {"repo": None}}, False), ({"user": pr["user"] | {"id": 41898282}}, False)):
             self.assertEqual(bool(self.worker["eligible"](pr | change, REPO, ["kivarsha"])), right, change)
         self.assertFalse(self.worker["eligible"](pr, REPO, ["lead"]))  # The owner's rules, his place on the list included.
 

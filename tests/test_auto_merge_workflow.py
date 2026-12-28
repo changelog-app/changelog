@@ -1382,7 +1382,8 @@ class AdmissionTests(unittest.TestCase):
             return self.p | {"user": dict(type="Bot", id=user, login="changelog-factory[bot]"), "body": "Fixes #70",
                              "head": dict(sha=self.head, ref=ref, repo={"full_name": repo}),
                              "base": self.p["base"] | {"repo": {"full_name": self.repo}}}
-        for other in (pull("fix/privacy-revert-4d6e884cc379"), pull("factory/models-1"), pull(user=41898282), pull(repo="someone/factory")):
+        gone = pull() | {"head": pull()["head"] | {"repo": None}}
+        for other in (pull("fix/privacy-revert-4d6e884cc379"), pull("factory/models-1"), pull(user=41898282), pull(repo="someone/factory"), gone):
             self.assertFalse(a.authorized(other))
         self.p = pull()
         self.assertTrue(a.local_idea(self.p))

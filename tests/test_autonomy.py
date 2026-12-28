@@ -524,6 +524,15 @@ class FollowupAuthorTests(unittest.TestCase):
         self.assertEqual(run(base, [session]), [700])
         self.assertEqual(c.followup(ideas[0]), (524, 612))
         self.assertEqual(run(base, [session]), [])  # Exactly one per (idea, PR).
+        # The App opened it for the Mac builder: the owner's PR here too (ADR 0026).
+        built = base | {"user": APP, "head": {"ref": "mac-builder/524-900", "repo": {"full_name": REPO}},
+                        "base": {"repo": {"full_name": REPO}}}
+        for change, opened in (({"head": {"ref": "fix/privacy-revert-1", "repo": {"full_name": REPO}}}, []),
+                               ({"head": built["head"] | {"repo": {"full_name": "someone/repo"}}}, []),
+                               ({"head": built["head"] | {"repo": None}}, []), ({"assignees": [owner]}, []), ({}, [700])):
+            with self.subTest(built=change):
+                ideas.clear()
+                self.assertEqual(run(built | change, [session]), opened)
 
 
 class FollowupContextTests(unittest.TestCase):
