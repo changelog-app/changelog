@@ -1,0 +1,34 @@
+<!doctype html>
+<html class="light" lang="en">
+<meta charset="utf-8">
+<title>Today · one continuous list</title>
+<link rel="stylesheet" href="../pebble.css">
+<link rel="stylesheet" href="../chrome.css">
+<style>
+body { margin: 0; width: 402px; height: 874px }
+section { position: absolute; top: 204px; width: 100%; padding: 8px 0; text-align: center;
+  background: var(--surface-recessed); color: var(--text-secondary); font: 500 15px/20px var(--font-rounded) }
+header { display: flex; align-items: center; justify-content: center; gap: 12px; color: var(--text-primary); font-weight: 600 }
+header::before { content: ""; width: 22px; height: 20px; background: url(../baseline/quick-log-light-practice.png) -123px -354px / 402px 874px;
+  filter: brightness(120%); mix-blend-mode: multiply }
+strong { display: block; margin: 4px 0; white-space: nowrap; color: var(--timer); font: 700 22px/28px var(--font-rounded) }
+.real-tabs { clip-path: inset(0 237px 0 0); left: 43px }
+.real-tabs:last-child { clip-path: inset(0 0 0 251px); left: -43px }
+</style>
+<body>
+<div class="phone" style="--real: url(baseline/quick-log-light-practice.png)">
+  <div class="real-top"></div>
+  <div class="content">
+    <div class="real-full" style="top:-116px; height:608px"></div>
+    <section>
+      <header>Last diaper</header>
+      <strong>8h 50min ago</strong>
+      Wet · by Partner
+    </section>
+    <div class="real-full" style="top:386px; height:140px; background-position:0 -627px"></div>
+    <div class="real-full" style="--real:url(baseline/timeline-light-practice.png); top:538px; background-position:0 -116px"></div>
+  </div>
+  <div class="real-tabs"></div><div class="real-tabs"></div>
+</div>
+</body>
+</html>
