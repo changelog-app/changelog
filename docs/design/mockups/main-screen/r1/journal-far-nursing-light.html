@@ -1,0 +1,43 @@
+<!doctype html>
+<html class="light" lang="en">
+<meta charset="utf-8">
+<title>Journal · date follows the first visible entry</title>
+<link rel="stylesheet" href="../../pebble.css">
+<link rel="stylesheet" href="../../chrome.css">
+<style>
+body { margin: 0; width: 402px; height: 874px; font: 600 16px/20px var(--font-rounded); color: var(--text-primary) }
+.content { --real: url(baseline/timeline-light-near-hour.png) }
+main { position: absolute; top: 266px }
+aside { display: flex; justify-content: space-between; padding: 0 104px; font: 500 11px/36px var(--font-rounded); color: var(--text-secondary) }
+header { width: 354px; background: var(--surface-recessed); color: var(--text-secondary);
+  font: 600 12px/34px var(--font-rounded); letter-spacing: .6px; padding: 0 24px }
+article { display: flex; align-items: center; height: 58px; padding-left: 24px }
+time { width: 96px; color: var(--text-secondary); font-size: 15px; font-variant-numeric: tabular-nums }
+i { width: 18px; height: 20px; margin-right: 12px; background: url(../../baseline/timeline-light-near-hour.png) -120px -492px / 402px 874px }
+.nurse { background: url(../../baseline/quick-log-light-idle.png) -150px -152px / 402px 874px; border-radius: 50%; height: 18px }
+.left { transform: scaleX(-1) }
+.accessory { top: 734px; height: 50px; background-position: 0 -734px; clip-path: inset(0 20px round 25px) }
+.real-tabs { clip-path: inset(6px 237px 0 0); left: 43px }
+.real-tabs:last-child { clip-path: inset(6px 0 0 251px); left: -43px }
+.real-tabs span { position: absolute; top: 52px; left: 94px; width: 42px; text-align: center;
+  background: rgb(237 225 204); color: var(--tab-selected); font: 600 10px/14px var(--font-text) }
+</style>
+<body>
+<div class="phone" style="--real: url(baseline/quick-log-light-practice.png)">
+  <div class="real-top"></div><div class="nav-title">Monday, December 15</div>
+  <div class="content">
+    <div class="real-full" style="top:9px; height:257px; background-position:0 -473px"></div>
+    <main>
+      <aside><span>6 AM</span><span>12 PM</span><span>6 PM</span></aside>
+      <header>SUNDAY EVENING</header>
+      <article><time>10:50 PM</time><i></i>Diaper, dirty</article>
+      <article><time>10:30 PM</time><i class="nurse"></i>Nursing, right side, 12min</article>
+      <article><time>9:05 PM</time><i></i>Diaper, wet</article>
+      <article><time>8:40 PM</time><i class="nurse left"></i>Nursing, left side, 14min</article>
+    </main>
+  </div>
+  <div class="real-full accessory" style="--real:url(baseline/timeline-light-near-hour.png)"></div>
+  <div class="real-tabs"><span>Journal</span></div><div class="real-tabs"></div>
+</div>
+</body>
+</html>

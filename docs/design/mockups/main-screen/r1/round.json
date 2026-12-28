@@ -1,0 +1,28 @@
+{
+  "round": 1,
+  "changes": "Three ways to reach history from the log buttons. Compare the top, halfway down, the previous evening while nursing, then the top in dark mode. Growth stays beside the main tab. The owner picks this round.",
+  "variants": [
+    {
+      "title": "Today: the quiet diaper row and buttons scroll with the list",
+      "images": ["today-top-light.png", "today-half-light.png", "today-far-nursing-light.png", "today-top-dark.png"]
+    },
+    {
+      "title": "Log: paired banners, a pinned feed summary and buttons that leave together",
+      "images": ["log-top-light.png", "log-half-light.png", "log-far-nursing-light.png", "log-top-dark.png"]
+    },
+    {
+      "title": "Journal: one summary band, buttons that leave by row and the date in the title",
+      "images": ["journal-top-light.png", "journal-half-light.png", "journal-far-nursing-light.png", "journal-top-dark.png"]
+    }
+  ],
+  "baseline": {
+    "run": 52263626398,
+    "sha": "951add9704b0bfeff79ebcf04bd45e10ffa074c8",
+    "created_at": "2026-12-28T09:12:27Z",
+    "images": 341
+  },
+  "recommend": {
+    "variant": 1,
+    "why": "The first day line peeks out below the buttons. You can see where to scroll, and nothing folds away under your finger. Only Stop needs to follow you into older days."
+  }
+}
