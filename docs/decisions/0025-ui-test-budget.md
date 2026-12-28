@@ -36,7 +36,7 @@ feature (#509, #531, #549, #557, #585, #631). Main's full suite: 14 runs, none.
 - Deleted: dark AX5, contrast and repeated AX5 tours, the AX1-AX4 switch-side labels, repeated
   sharing status and estimate states, stale 3 AM palette settings, the installed Care times walk (add, remove, units, deep links), three
   narrow tests, 7 of 12 Care times text-fit probes, the idle state of the Large totals check. Main only: text size change over open sheets, note edit, leave and return.
-- Amendment 2026-12-28 (#802, owner choice A): `testBottleSheetHidesWhileInactive` → `testReturningKeepsContentAndScroll`.
+- Amendment 2026-12-28 ([recorded choice A on #802](https://github.com/changelog-app/changelog/issues/802#issuecomment-8148527874)): `testBottleSheetHidesWhileInactive` → `testReturningKeepsContentAndScroll`.
   Only it catches: log, scroll position or typed amount gone after iOS changes app state.
 - Prefer a unit test. New UI test or `QATour/` step → PR names the serious failure
   only it catches. New screen joins the test that opens its area.

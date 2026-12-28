@@ -21,8 +21,8 @@ parent. gh-aw agents need Linux + Docker (AWF); iOS simulators need macOS.
   Dark mode and text size stay in iOS Settings.
 - Amendment 2026-12-22 ([owner answer #578](https://github.com/changelog-app/changelog/issues/578#issuecomment-7951241700)):
   retire the Night palette QA area. App appearance switches automatically per [ADR 0016](0016-design-language.md).
-- Amendment 2026-12-28 (#802, owner choice A): app may show its content in the app
-  switcher. App switcher tour steps retired, no replacement; Agent QA doesn't check it either.
+- Amendment 2026-12-28 ([recorded choice A on #802](https://github.com/changelog-app/changelog/issues/802#issuecomment-8148527874)):
+  app may show its content in the app switcher. App switcher tour steps retired, no replacement; Agent QA doesn't check it either.
 - Output: artifact `agent-qa` (14 days): `report.json` (verdict per flow:
   works, needs improvement, needs redesign, broken, not covered),
   `report.md`, PNGs. `check` validates the schema; never blocks merges.
