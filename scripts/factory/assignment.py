@@ -37,7 +37,7 @@ PATHS = re.compile(r"`((?:App|Packages|Shared|Widgets|Controls|AppTests|QuickLog
 # first ready plain idea clear of all current work starts, else none. A PR nobody touched for IDLE holds nobody back.
 IDLE = timedelta(days=1)
 BUILDER_RUNS = "actions/workflows/mac-builder.yml/runs"
-BUILDER_RUN = re.compile(r"Mac builder pilot, idea ([1-9]\d*)")  # Its `run-name`.
+BUILDER_RUN = re.compile(r"Mac builder pilot, idea ([1-9]\d*)(?:, newest version)?")  # Its `run-name`.
 FRESH_MAX = 10
 QUERY = """query($org:String!,$repo:String!,$n:Int!){repository(owner:$org,name:$repo){issue(number:$n){
 lastEditedAt timelineItems(last:100,itemTypes:[ASSIGNED_EVENT]){

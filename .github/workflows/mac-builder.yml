@@ -1,5 +1,6 @@
 name: Mac builder pilot
-run-name: Mac builder pilot, idea ${{ inputs.issue }}
+# `newest version` = only the number was typed: the factory may start that again (controller job `builder-restart`). It can't read the other inputs.
+run-name: Mac builder pilot, idea ${{ inputs.issue }}${{ !(inputs.base || inputs.until || inputs.resume) && ', newest version' || '' }}
 # Owner 2026-12-26 (ADR 0026): one Copilot agent on a free Mac takes a planned idea to a change that works. By hand only.
 on:
   workflow_dispatch:
