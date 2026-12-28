@@ -489,7 +489,7 @@ Sensitive PR (`review.SENSITIVE`: sync, server, restore, consent, workflows, fac
 note): only a clean verdict on its final version admits. A merge of main equal to Git's own result (`merge-tree` in a
 temporary store; main's commits never count) or a docs-only push keeps it. Max three verdicts, counted from the note; reviews after the first verdict and the last review wait for green CI. One exception (owner
 request 2026-12-25, `admission.before_tests`): second review, first verdict must-fix, finished or ready version changed
-beyond merging main, ci-core green, nothing red, no `design_shots` → asked before the iPhone tests, its one retry too;
+beyond merging main, ci-core green (Mac builder's PR: may still run, #823, `admission.core_passed`), nothing red, no `design_shots` → asked before the iPhone tests, its one retry too;
 doubt → after green. Copilot gets a round per must-fix verdict; it replies without a push (say, evidence for a
 description it can't edit, #684) → next review of the same version, replies included. Third verdict must-fix → its
 fix round too (`admission.third_round`, #699 and #718): last review judges the next version (pushed after the verdict, more

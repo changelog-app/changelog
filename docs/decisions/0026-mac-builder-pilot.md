@@ -104,6 +104,9 @@ made mergeable by one agent on a free Mac. Planning, review and release stay.
   Refused on Linux: review still running, Copilot at work, `factory:halt` or `factory:rejected`, `factory:parked` on the PR, idea closed, nothing to fix,
   a conflict in files the builder may not change, a conflict in docs or scripts only: no Mac for that, comment `@copilot merge main into
   this branch and resolve the conflicts`. Not solved: PR without open findings may merge while a run answers a comment on it; push is then refused.
+- Fix of a sensitive PR's first must-fix: second review asked right after the reopening, `ci-core` may still run, nothing may be red.
+  Decided by factory (2026-12-28) because the Mac already compiled, linted and tested it, and the end of `ci-core` wakes no controller: #823's iPhone
+  round waited 10 min for a request, then queued for two Macs without a verdict. Same three verdicts, clean one on the final version, green CI before the merge.
 - Conflict with `main` in a fix run: `start` names main's commit. Mac and `push` each let git merge it (`merge-tree`, same input, same
   files); agent gets the result with markers and git's list, solves it, patch applies to it. `builder done` and `push` refuse leftover
   markers. Scans and refused paths see only what the run adds; main's part was scanned on main. `start` refuses a merge in which git
