@@ -1,16 +1,19 @@
 import base64
 import contextlib
 import io
+import itertools
 import json
 import os
 from pathlib import Path
 import subprocess
 import tempfile
+from types import SimpleNamespace
 import unittest
 from unittest import mock
 import zipfile
 
 from scripts import mac_builder
+from tests.test_assignment_isolation import WORKFLOWS, load_workflow
 
 
 def comment(user, body, created, updated=None):
@@ -81,6 +84,11 @@ class MacBuilderTests(unittest.TestCase):
             given.update(env or {})
             if command[0] == "xcodebuild":
                 ran.extend(path.name for path in (app / "QuickLogUITests").iterdir())
+            if "test-without-building" in command:  # QATour saves its pictures itself.
+                tour = Path(env["TEST_RUNNER_QA_TOUR_DIR"])
+                tour.mkdir()
+                for name in ("light-redacted.png", "manifest.json"):
+                    (tour / name).touch()
             if "export" in command:
                 (root / "shots").mkdir()
                 (root / "shots/manifest.json").write_text(json.dumps([{"attachments": [
@@ -112,7 +120,8 @@ class MacBuilderTests(unittest.TestCase):
                 self.assertEqual((given["TEST_RUNNER_FRESH_QUICK_LOG_SIMULATOR"], given["TEST_RUNNER_WIDGET_FACES"]), ("1", "1"))
                 self.assertEqual([path for path in ran if str(path).endswith(".png")], [
                     root / "shots/1.png", root / "pictures/timeline-light-1.png",
-                    root / "shots/3.png", root / "pictures/failure-screen.png"])
+                    root / "shots/3.png", root / "pictures/failure-screen.png",
+                    root / "tour/light-redacted.png", root / "pictures/light-redacted.png"])
                 self.assertEqual(proven(mac_builder.unit), ["unit"])
                 self.assertIn("-skip-testing:CoreAppTests/WidgetFaceLayoutTests", ran)
                 proven(mac_builder.unit, changed="Widgets/A.swift")
@@ -282,8 +291,8 @@ class MacBuilderTests(unittest.TestCase):
                         mac_builder.push()
                     except (SystemExit, subprocess.CalledProcessError):
                         pass
-                return "mac-builder/722-9" in git(f"--git-dir={remote}", "branch", "--list")
-        self.assertTrue(pushed("App/Größe.swift", "docs/a b.md"))
+                return git(f"--git-dir={remote}", "for-each-ref", "--format=%(contents)", "refs/heads/mac-builder/722-9")
+        self.assertEqual(pushed("App/Größe.swift", "docs/a b.md"), "feat: build idea on Mac\n\nRefs #722")
         for name in (".github/workflows/ci.yml", ".github/workflows/ä.yml", "App/.gitattributes", ".gitleaks.toml",
                      "scripts/factory/x.py", "scripts/factory/ä.py"):
             self.assertFalse(pushed("App/A.swift", name), name)
@@ -322,40 +331,87 @@ class MacBuilderTests(unittest.TestCase):
             old = Path(folder) / "resume"
             with self.assertRaises(SystemExit):
                 mac_builder.newest_save(old)
-            for name, saved in (("minute-040", 10), ("mac-builder-2", 30), ("minute-050", 20)):
+            for name, saved in (("minute-040", 10), ("mac-builder", 30), ("minute-050", 20)):
                 (old / name).mkdir(parents=True)
                 (old / name / "state.json").write_text(json.dumps({"issue": "722", "base": "a", "saved": saved}))
             mac_builder.update(issue="722", base="a")
-            self.assertEqual(mac_builder.newest_save(old).name, "mac-builder-2")
+            self.assertEqual(mac_builder.newest_save(old).name, "mac-builder")
             for other in ({"issue": "691", "base": "a"}, {"issue": "722", "base": "b"}):
                 mac_builder.update(**other)
                 with self.assertRaises(SystemExit):
                     mac_builder.newest_save(old)
 
-    def test_agent_stops_at_a_found_key_and_at_the_credit_limit(self):
-        def run(script):
-            with tempfile.TemporaryDirectory() as folder:
-                root = Path(folder)
-                for name in ("app", "save", "bin"):
-                    (root / name).mkdir()
-                (root / "prompt.md").write_text("go")
-                (root / "bin/copilot").write_text(f'#!/bin/bash\necho $$ >> "{root}/pids"\n{script.replace("ROOT", folder)}\n')
-                (root / "bin/copilot").chmod(0o755)
-                env = {"PATH": f"{root / 'bin'}:{os.environ['PATH']}", "COPILOT_GITHUB_TOKEN": "the-key"}
-                with mock.patch.multiple(mac_builder, ROOT=root, APP=root / "app", SAVE=root / "save", OUT=root / "out",
-                                         STATE=root / "state.json", SAVE_EVERY=0.5), \
-                        mock.patch.object(mac_builder, "patch", return_value=b""), mock.patch.dict("os.environ", env), \
-                        contextlib.redirect_stdout(io.StringIO()):
-                    mac_builder.update(started=mac_builder.time.time(), session="s")
-                    with contextlib.suppress(SystemExit):
-                        mac_builder.slice_()
-                    return mac_builder.load()["finished"], (root / "pids").read_text().split(), (root / "out").exists()
-        finished, (pid,), sent = run('echo the-key > "ROOT/save/a.log"; exec sleep 60')
-        self.assertEqual((finished, sent), ("key", False))
-        with self.assertRaises(ProcessLookupError):
-            os.kill(int(pid), 0)
-        finished, pids, sent = run('echo \'{"totalNanoAiu": 3000000000000}\' > "ROOT/usage.json"')
-        self.assertEqual((finished, len(pids), sent), ("credits", 1, True))
+    def agent(self, script, every=60, patches=None, late=0):
+        """`agent` with a script as the CLI. Once that has started, each look at the clock takes `late` seconds."""
+        waits, looks, clock = [], itertools.count(), mac_builder.time
+
+        def running():  # A command the last turn left: yes, once.
+            waits.append((patch.call_count, len((root / "pids").read_text().split())))
+            return len(waits) == 1
+        with tempfile.TemporaryDirectory() as folder:
+            root = Path(folder)
+            for name in ("app", "save", "bin"):
+                (root / name).mkdir()
+            (root / "prompt.md").write_text("the task")
+            (root / "bin/copilot").write_text(f'#!/bin/bash\necho $$ >> "{root}/pids"\necho "$2" >> "{root}/prompts"\n{script.replace("ROOT", folder)}\n')
+            (root / "bin/copilot").chmod(0o755)
+            env = {"PATH": f"{root / 'bin'}:{os.environ['PATH']}", "COPILOT_GITHUB_TOKEN": "the-key"}
+            time = mock.Mock(wraps=clock, sleep=lambda _: None, time=lambda: clock.time() + late * next(looks) * (root / "pids").exists())
+            with mock.patch.multiple(mac_builder, ROOT=root, APP=root / "app", SAVE=root / "save", OUT=root / "out",
+                                     STATE=root / "state.json", SAVE_EVERY=every, running=running, time=time), \
+                    mock.patch.object(mac_builder, "patch", return_value=b"", side_effect=patches) as patch, \
+                    mock.patch.dict("os.environ", env), contextlib.redirect_stdout(io.StringIO()):
+                mac_builder.update(started=clock.time(), session="s")
+                began = clock.monotonic()
+                with contextlib.suppress(SystemExit):
+                    mac_builder.agent()
+                self.assertLess(clock.monotonic() - began, 30)  # Whatever sleeps for 60 seconds was stopped.
+                for pid in (root / "pids").read_text().split():
+                    with self.assertRaises(ProcessLookupError):
+                        os.kill(int(pid), 0)
+                return SimpleNamespace(finished=mac_builder.load().get("finished"), prompts=(root / "prompts").read_text().splitlines(),
+                                       saves=patch.call_count, waits=waits, sent={path.name for path in (root / "out").iterdir()})
+
+    def test_the_agents_work_leaves_all_along(self):
+        # What left at the start stays, the save with the key never leaves.
+        run = self.agent('echo the-key > "ROOT/save/a.log"; exec sleep 60', every=0.5)
+        self.assertEqual((run.finished, run.saves, run.sent), ("key", 2, {"change.patch", "commands.txt", "state.json"}))
+        turns = 'sleep 0.4; [ $(wc -l < "ROOT/pids") -lt 4 ] || echo \'{"totalNanoAiu": 3000000000000}\' > "ROOT/usage.json"'
+        run = self.agent(turns, every=0.5)  # Turns shorter than the time between two saves.
+        self.assertEqual((run.finished, len(run.prompts)), ("credits", 4))
+        self.assertGreater(run.saves, 2)  # More than at the start and at the end.
+        # A failed save is tried again soon: at the start, after a turn and while a command runs on, which starts no new turn.
+        run = self.agent(turns, patches=[OSError] * 3 + [b""] * 2)
+        self.assertEqual((run.saves, run.waits[:2]), (5, [(3, 1), (4, 1)]))
+
+    def test_the_agent_stops_in_time_and_knows_its_task(self):
+        run = self.agent("exec sleep 60", every=0.5, late=mac_builder.RUN)
+        self.assertEqual((run.finished, len(run.prompts), "change.patch" in run.sent), (None, 1, True))
+        run = self.agent('echo \'{"started": 0, "finished": "done"}\' > "ROOT/state.json"; exec sleep 60', every=0.5, late=61)
+        self.assertEqual((run.finished, len(run.prompts)), ("done", 1))
+        # Without network CLI 1.0.129 leaves an empty session, then one without the task (tried 2026-12-28). A CLI that always
+        # ends at once doesn't go on for hours.
+        run = self.agent('mkdir -p "ROOT/home/session-state/s"; case $(wc -l < "ROOT/pids") in *1) ;; *2) echo \'{"type":"session.start"}\' ;; '
+                         '*) echo \'{"type":"user.message"}\' ;; esac >> "ROOT/home/session-state/s/events.jsonl"')
+        self.assertEqual((run.prompts[:3], len(run.prompts)), (["the task"] * 3, 40))
+        self.assertTrue(all(prompt.startswith("Continue the same task") for prompt in run.prompts[3:]))
+
+    def test_the_workflow_fits_the_script(self):
+        build, push = load_workflow(WORKFLOWS / "mac-builder.yml")["jobs"].values()
+        steps = build["steps"] + push["steps"]
+        commands = [step["run"].split()[-1] for step in steps if "mac_builder.py" in step.get("run", "")]
+        self.assertEqual(commands, ["brief", "prepare", "agent", "finish", "push"])
+        self.assertLessEqual({*commands, "watch"}, set(mac_builder.NOW))
+        (sent,), (taken,) = ([step for step in job["steps"] if step.get("uses", "").startswith(f"actions/{kind}-artifact@")]
+                             for job, kind in ((build, "upload"), (push, "download")))
+        self.assertEqual((sent["if"], sent["with"]["name"]), ("always()", taken["with"]["name"]))
+        minutes, readings = build["timeout-minutes"], []
+        self.assertGreaterEqual(minutes * 60 - mac_builder.RUN, 15 * 60)
+        with tempfile.TemporaryDirectory() as folder, mock.patch("sys.stdin", io.StringIO('{"token": "t", "url": "u"}')), \
+                mock.patch.multiple(mac_builder, SAVE=Path(folder), OUT=Path(folder) / "out", vitals=lambda: [1],
+                                    ship=lambda name, *_: readings.append(name), time=mock.Mock(wraps=mac_builder.time, sleep=lambda _: None)):
+            mac_builder.watch()
+        self.assertGreaterEqual(len(set(readings)), minutes)
 
     def test_readings_leave_as_one_whole_artifact(self):
         claims = base64.urlsafe_b64encode(json.dumps({"scp": "Actions.Results:run-1:job-2"}).encode()).decode().rstrip("=")

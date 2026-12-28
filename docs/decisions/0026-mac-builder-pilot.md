@@ -28,14 +28,15 @@ made mergeable by one agent on a free Mac. Planning, review and release stay.
   [belong to a personal account](https://docs.github.com/en/copilot/how-tos/copilot-cli/set-up-copilot-cli/authenticate-copilot-cli),
   a fine-grained key [reaches one owner's repositories only](https://docs.github.com/en/authentication/keeping-your-account-and-data-secure/managing-your-personal-access-tokens),
   and an organization owns this one.
-- `build` (`xcode-27`, 180 min, 3,000 credits): Copilot CLI on the base commit, no history, no
+- `build` (`xcode-27`, 300 min, 3,000 credits): Copilot CLI on the base commit, no history, no
   remote, github.com blocked. Reads issue, bot plan, owner comments; nobody else's.
   Only `builder` builds and tests: one command at a time, the next one waits.
 - Three steps ([owner 2026-12-27, from chat](https://github.com/changelog-app/changelog/pull/792#issuecomment-8142006865); plan
   [approved by owner](https://github.com/changelog-app/changelog/pull/792#issuecomment-8142182389), details
   [decided by factory](https://github.com/changelog-app/changelog/pull/792#issuecomment-8142007154)):
   1. First build starts at once; agent reads and writes meanwhile. Simulator boots after it.
-  2. Iterate: `builder look` = one throwaway UI test for the spot in question, pictures in light and dark.
+  2. Iterate: `builder look` = one throwaway UI test for the spot in question, pictures in light and dark (widget's edit
+     screen: light only, a switch there leaves the simulator light).
      Fail fast: standard means can't do what the plan promises, or third attempt failed → `builder stuck`, report in the
      job summary. No workaround.
   3. `builder done` needs unit tests, lint and, for a changed app file, the idea's own screen test on the same code. Then
@@ -45,10 +46,14 @@ made mergeable by one agent on a free Mac. Planning, review and release stay.
   the only ones review compares. Builder has no test round of its own.
 - One simulator, on for the whole run, app deleted before each test command. No automatic second try.
   Unit tests skip the two widget drawing suites by the PR round's own rule (`ci_paths.LAYOUT`).
+- One agent step for the whole run, 300 min instead of 180 ([owner 2026-12-27, from chat](https://github.com/changelog-app/changelog/pull/792#issuecomment-8142182389)).
+  Before: five slices of 30 min. Agent stops 280 min after setup starts, the rest is for the last upload. A CLI
+  that stays after `builder done` or `builder stuck` is stopped after 60 s. Each slice started a new CLI; now one that hangs
+  in the middle of its work stays until the limit: cancel the run, `resume`.
 - Lost Mac: one small artifact a minute with load, memory, busiest processes, and patch and
-  notes saved every 10 minutes: a lost Mac loses its log, commit statuses would need a write token.
-  Logs and pictures follow after each 30-minute slice. `resume: <run ID>` continues from the
-  newest save, same issue and base commit only. Cost: 10 min of work, a few min setup, the wait for a Mac.
+  notes saved when the agent starts, then every 10 minutes: a lost Mac loses its log, commit statuses would need a write token.
+  Logs and pictures follow at the end only, also of a cancelled run; a lost Mac loses them. `resume: <run ID>` continues
+  from the newest save, same issue and base commit only. Cost: about 10 min of work, a few min setup, the wait for a Mac.
 - Everything sent is public before the privacy scan. Mac holds public code, public issue text and
   synthetic data only; saved files are searched for the key first.
 - `push` (Linux): only main's code runs, patch is data. Privacy scan, gitleaks, then branch
@@ -63,15 +68,15 @@ made mergeable by one agent on a free Mac. Planning, review and release stay.
 |---|---|---|
 | Own test round (`round`) | 209 min with builds | 3 finished, 4 cut short; no test failed in any. PR round runs the same tests |
 | Tests before the agent starts (`warmup`) | 82 min | No builder Mac lost. The silent one at load 500 (run 52067742840) was another experiment; builder runs peaked at 466 to 739 and finished |
-| Simulator wiped and restarted per command | 5.6 min before each of 26 test runs, incremental build included | App deleted before each test command: same empty start |
+| Simulator wiped and restarted per command | 5.6 min before each of 26 test runs, incremental build included | App deleted before each test command, its data with it. Simulator settings such as light or dark stay |
 | Second try of a failed test | 22 min | Failed again every time |
 | Widget drawing suites | 60% of unit test time | PR round skips them by the same rule |
 
-180 min cut off two runs shortly before the end. Owner approved 300: own PR, with one agent step instead of slices.
+180 min cut off two runs shortly before the end: now 300. Not a target.
 
 ## Scripted run on a GitHub Mac (2026-12-28)
 Run [52251252507](https://github.com/changelog-app/changelog/actions/runs/52251252507): real `prepare` and `builder` commands, a script played the agent, no key. Reached `builder done`.
-No thinking time in it. It ran the larger version from [#792](https://github.com/changelog-app/changelog/pull/792), with one long agent step; this version keeps slices, commands timed below are the same.
+No thinking time in it. It ran the version from [#792](https://github.com/changelog-app/changelog/pull/792); commands timed below are the same.
 
 | Step | Minutes | Before |
 |---|---|---|
@@ -87,7 +92,8 @@ No thinking time in it. It ran the larger version from [#792](https://github.com
 
 - Rebuilding next to the running simulator works on 7 GB: at least 1.6 GB free, no swap, load up to 573.
 - Tests themselves run no faster: load stays at 150 to 390. Saved: restarts, repeats, tests nobody needed.
-- Not proven: time and result of a real idea with the agent. The owner's next small one shows it.
+- Not proven: the long agent step itself (the script took its place; the longest one so far was a 30-minute slice), time and result
+  of a real idea with the agent. The owner's next small one shows it.
 
 ## Consequences
 No key created or widened. Worst case Copilot spend ([threat model](../THREAT-MODEL.md)). Pilot
