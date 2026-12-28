@@ -5,6 +5,7 @@ and refreshed incrementally; without one (the Action) reads stay in memory under
 
 from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime, timedelta, timezone
+import io
 import json
 import os
 from pathlib import Path
@@ -13,6 +14,7 @@ import subprocess
 import threading
 import time
 from urllib.parse import urlencode
+import zipfile
 
 from .canary import PART_LINE
 from .decisions import CUSTOM, RECEIPT
@@ -68,14 +70,14 @@ class Source:
         if self.cache:
             # Titles, logins and times stay readable by this user only.
             os.umask(0o077)
-            for sub in ("", "timeline", "jobs", "annotations", "attempts"):
+            for sub in ("", "timeline", "jobs", "annotations", "attempts", "builds"):
                 (self.cache / sub).mkdir(parents=True, exist_ok=True)
                 os.chmod(self.cache / sub, 0o700)
 
     def run(self, argv, what):
         """One gh call; every attempt counts toward the budget. Errors carry the HTTP status only (logs are public)."""
         env = {k: v for k, v in os.environ.items() if k != "GH_DEBUG"}
-        why = "no response"
+        why, raw = "no response", argv[-1].endswith("/zip")
         for delay in (0,) + RETRY:
             with self._lock:
                 if self.budget is not None and self.calls >= self.budget:
@@ -83,12 +85,14 @@ class Source:
                 self.calls += 1
             time.sleep(delay)
             try:
-                result = subprocess.run(argv, env=env, capture_output=True, text=True, timeout=90)
+                result = subprocess.run(argv, env=env, capture_output=True, text=not raw, timeout=90)
             except subprocess.TimeoutExpired:
                 why = "timed out"
                 continue
             if result.returncode == 0:
-                return json.loads(result.stdout)
+                return result.stdout if raw else json.loads(result.stdout)
+            if raw:
+                result.stdout, result.stderr = "", result.stderr.decode(errors="replace")
             try:
                 partial = json.loads(result.stdout) if result.stdout.strip().startswith("{") else None
             except ValueError:
@@ -316,12 +320,15 @@ def runs(source, start, end, workflow=None):
     return known
 
 
-def job_facts(row):
+def job_facts(row, timed=False):
     out = {"id": row["id"], "name": row["name"], "attempt": row.get("run_attempt", 1), "labels": row["labels"],
            "created": row.get("created_at"), "started": row.get("started_at"), "completed": row.get("completed_at"),
            "conclusion": row.get("conclusion"), "runner": bool(row.get("runner_name"))}
     if row["name"] == "testflight":
         out["steps"] = [[s["name"], s.get("conclusion")] for s in row.get("steps") or []]
+    elif timed:
+        out["steps"] = [[s["name"], s.get("started_at"), s.get("completed_at")] for s in row.get("steps") or []
+                        if s.get("conclusion") != "skipped"]
     return out
 
 
@@ -330,19 +337,70 @@ def jobs(source, selected):
     def one(run):
         name = f"jobs/{run['id']}.json"
         cached = source.load(name, None)
-        if cached and cached["attempt"] == run["attempt"] and not cached.get("open"):
+        whole = cached and (run["path"] != BUILDER or all("steps" in j for j in cached["jobs"]))  # Older files have none.
+        if whole and cached["attempt"] == run["attempt"] and not cached.get("open"):
             return run["id"], cached["jobs"]
         try:
-            rows = [job_facts(j) for j in source.pages(
+            rows = [job_facts(j, run["path"] == BUILDER) for j in source.pages(
                 f"repos/{source.repo}/actions/runs/{run['id']}/jobs?filter=all", "jobs")]
         except GitHubOperationError as error:
             # One unreadable run costs its Mac minutes and per-attempt rounds (run conclusion stands in), not the sync.
             print(f"::warning::Jobs unread for run {run['id']}: {error}")
             return run["id"], None
-        # A run still going is read again.
+        # A run still going is kept for the picked idea, and read again.
         source.save(name, {"attempt": run["attempt"], "jobs": rows, "open": run["status"] != "completed"})
         return run["id"], rows
     return {rid: rows for rid, rows in source.each(one, selected) if rows is not None}
+
+
+COMMAND = re.compile(r"(?:^|[;&({]|\b(?:do|time)\b)\s*(?:\w+=\S+ +)*(?:/[\w./-]*/)?builder (build|look|unit|ui|round|lint)\b")
+SAID = re.compile(r"(\d{4}-\d\d-\d\dT[\d:]{8})\.\d+Z \w+: ")
+
+
+def build_steps(data):
+    """[[command, start, end]] of the agent's builds and tests, oldest first, from the files a Mac build saved. File times
+    are the ends. Starts: the log's name (`20261228T101500.123456-look.log`); before #794 logs were only numbered, so the
+    agent's own command list has them, and a command starts at the end of the one before at the earliest."""
+    with zipfile.ZipFile(io.BytesIO(data)) as files:
+        ends = {i.filename: datetime(*i.date_time, tzinfo=timezone.utc) for i in files.infolist()}
+        asked, when = [], None
+        for line in files.read("commands.txt").decode(errors="replace").splitlines() if "commands.txt" in ends else []:
+            said = SAID.match(line)
+            when = datetime.fromisoformat(said[1] + "+00:00") if said else when
+            # A search for "builder build" in quotes runs nothing.
+            for name in COMMAND.findall(re.sub(r"'[^']*'|\"[^\"]*\"", "", line[said.end():] if said else line)):
+                asked.append((name, when))
+    out, free = [], None
+    for log in sorted(name for name in ends if re.fullmatch(r"logs/[\dT.]+-\w+\.log", name)):
+        stem, name = Path(log).stem.split("-")
+        end = ends.get(log[:-3] + "exit", ends[log])
+        if "T" in stem:
+            start = datetime.strptime(stem[:15], "%Y%m%dT%H%M%S").replace(tzinfo=timezone.utc)
+        else:
+            i = next((i for i, (known, _) in enumerate(asked) if known == name), None)
+            start = asked[i][1] if i is not None else end
+            asked = asked[i + 1:] if i is not None else asked
+        start = min(max(start, free or start), end)
+        out.append([name, stamp(start), stamp(end)])
+        free = end
+    return out
+
+
+def build_log(source, run):
+    """`build_steps` of one finished Mac build, read once. Empty when its files are gone (kept 14 days) or damaged."""
+    name = f"builds/{run['id']}-{run['attempt']}.json"
+    cached = source.load(name, None)
+    if cached is not None:
+        return cached
+    saved = [a for a in source.pages(f"repos/{source.repo}/actions/runs/{run['id']}/artifacts", "artifacts")
+             if a["name"].startswith("mac-builder") and not a["expired"]]
+    newest = max(saved, key=lambda a: a["created_at"], default=None)
+    try:
+        steps = build_steps(source.get(f"repos/{source.repo}/actions/artifacts/{newest['id']}/zip")) if newest else []
+    except zipfile.BadZipFile:
+        steps = []
+    source.save(name, steps)
+    return steps
 
 
 def annotations(source, job_ids):

@@ -11,6 +11,7 @@ import tempfile
 import threading
 import time
 import unittest
+import zipfile
 from collections import Counter
 from datetime import datetime, timedelta, timezone
 from unittest.mock import patch
@@ -21,6 +22,7 @@ from scripts.factory import flow
 from scripts.factory import flow_dashboard
 from scripts.factory import flow_fetch
 from scripts.factory import flow_front
+from scripts.factory import flow_idea
 from scripts.factory.flow_fetch import event_facts
 
 NOW = datetime(2026, 12, 20, 12, tzinfo=timezone.utc)
@@ -290,15 +292,17 @@ class StepTests(unittest.TestCase):
 def built_on_a_mac(**idea):
     """Idea 1, planned at 2:30 and parked all along, built from 5:00 on (no Mac at first), tested, merged at 9:00 through a
     PR that names no idea. A replay of the finished idea runs at 11:00."""
-    mac = ("xcode-27",)
+    mac, steps = ("xcode-27",), [["Set up job", t(5, 25), t(5, 30)],
+                                 ["Unit tests and one short UI test before the agent starts", t(5, 30), t(5, 40)],
+                                 ["Agent, slice 1", t(5, 40), t(6, 25)], ["Report", t(6, 25), t(6, 30)]]
     build = run(900, "main", "workflow_dispatch", flow.BUILDER, t(5), title="Mac builder pilot, idea 1", human=True,
                 attempt=2, started=t(5, 15), updated=t(6, 32))
     pr = item(2, pr=True, head="mac-builder/1-900", created=t(6, 40), merged=t(9), state="closed", closed=t(9), human=True)
     test = run(10, pr["head"], created=t(6, 40), updated=t(8, 30))
     jobs = {900: [job(1, "build", "cancelled", 1, t(5), t(5), t(5, 15), mac, runner=False),
-                  job(2, "build", "success", 2, t(5, 15), t(5, 25), t(6, 30), mac),
+                  job(2, "build", "success", 2, t(5, 15), t(5, 25), t(6, 30), mac) | {"steps": steps},
                   job(3, "push", "success", 2, t(6, 30), t(6, 30), t(6, 32))],
-            901: [job(4, "build", "success", 1, t(11), t(11), t(11, 51), mac)],
+            901: [job(4, "build", "success", 1, t(11), t(11), t(11, 51), mac) | {"steps": [["Agent", t(11, 5), t(11, 45)]]}],
             10: [job(5, "ci-core", created=t(6, 40), started=t(6, 41), completed=t(7)),
                  job(6, "ci-ios-test", created=t(7), started=t(7, 30), completed=t(8, 30), labels=mac)]}
     events = {1: [ev("labeled", t(1), label="factory:parked"),
@@ -312,6 +316,9 @@ def built_on_a_mac(**idea):
     idea = item(1, title="Show <b>sides</b>", labels=["factory:parked", "plan:posted"]) | (
         idea or dict(state="closed", reason="completed", closed=t(9, 5)))
     return snap([idea, pr], events, runs, jobs)
+
+
+LOG = [["ui", t(5, 50), t(6)], ["round", t(6), t(6, 20)]]
 
 
 class BuilderTests(unittest.TestCase):
@@ -383,7 +390,7 @@ class BuilderTests(unittest.TestCase):
         self.assertEqual(rescues(), 0)  # Another idea's build failed before.
         s["runs"][902]["title"] = s["runs"][900]["title"]
         self.assertEqual(rescues(), 1)
-        # Run again at 7:00: its first try may still have been going at 5:00, for up to five hours.
+        # Run again at 7:00: its first try may still have been going at 5:00, for up to three hours.
         s["runs"][902] |= {"attempt": 2, "started": t(7), "updated": t(8), "conclusion": "success"}
         s["attempts"] = {902: [[1, "bot", False, t(3), "failure"]]}
         self.assertEqual(rescues(), 0)
@@ -394,6 +401,12 @@ class BuilderTests(unittest.TestCase):
             planner = run(800, "main", "issues", ".github/workflows/factory-planner.lock.yml", t(1), updated=ended)
             f = flow.Flow(snap([item(1)], {1: filed}, [planner]), flow.ts(t(6)))
             self.assertEqual(f.segments(1)[0][2], want)
+
+    def test_after_a_failed_plan_the_idea_waits_for_one(self):
+        failed = [ev("labeled", t(2), human=False, label="factory:plan-failed")]
+        f = flow.Flow(snap([item(1)], {1: failed}), flow.ts(t(6)))
+        self.assertEqual([seg for *_, seg in f.segments(1, parts=True)], ["Planning", "Plan wait"])
+        self.assertEqual(len(flow.Flow(snap([item(1)]), flow.ts(t(6))).segments(1, parts=True)), 1)
 
     def test_nobody_draws_while_an_idea_is_parked(self):
         events = [ev("labeled", t(2), human=False, label="design:needed"), ev("labeled", t(2), label="factory:parked"),
@@ -414,6 +427,185 @@ class BuilderTests(unittest.TestCase):
         s["runs"][901] |= {"status": "queued", "conclusion": None}
         f = flow.Flow(s, NOW)
         self.assertEqual((f.record(1)["build_started"], f.step(1)), (flow.ts(t(5)), ("Waiting for a Mac", flow.ts(t(11)))))
+
+
+class IdeaTests(unittest.TestCase):
+    def test_a_build_is_split_by_its_steps_and_saved_files(self):
+        f = flow.Flow(built_on_a_mac(), NOW)
+        mine = flow_idea.story(f, 1, {900: LOG})
+        self.assertEqual({key: round(h * 60) for key, h in mine["sums"].items()}, {
+            (0, "Planning"): 30, (1, "On hold"): 60, (1, "Seat wait"): 150, (2, "Mac wait"): 25, (2, "Setup"): 5,
+            (2, "Trial"): 10, (2, "Copilot coding"): 15, (2, "Try"): 10, (2, "Round"): 20, (2, "Handover"): 7, (2, "Other"): 9,
+            (3, "Quick checks"): 19, (3, "Mac wait"): 30, (3, "iPhone tests"): 60, (3, "Review"): 20, (3, "Other"): 10})
+        every = [["build", t(5, 40), t(5, 45)], ["unit", t(5, 45), t(5, 50)], ["lint", t(5, 50), t(5, 51)],
+                 ["look", t(5, 51), t(5, 55)], ["first", t(5, 55), t(6)], ["round", t(6, 20), t(6, 40)]]  # Cut off at 6:25.
+        parts = flow_idea.lengths(flow_idea.story(f, 1, {900: every})["builds"][0])
+        self.assertEqual({step: round(h * 60) for step, h in parts.items()}, {
+            "Setup": 5, "Trial": 10, "Compile": 5, "Unit": 6, "Try": 4, "Copilot coding": 25, "Round": 5, "Handover": 7})
+        self.assertFalse(mine["unread"])
+        gone = flow_idea.story(f, 1, {})
+        self.assertTrue(gone["unread"])
+        self.assertEqual(round(gone["sums"][2, "Copilot coding"] * 60), 45)
+
+    def test_a_lost_or_running_build_is_no_setup_and_no_waiting(self):
+        s = built_on_a_mac()
+        s["jobs"][900][1]["steps"] = s["jobs"][900][1]["steps"][:2] + [["Agent, slice 1", t(5, 40), None]]  # The Mac died.
+        lost = flow_idea.story(flow.Flow(s, NOW), 1, {900: LOG})
+        self.assertEqual((round(lost["sums"][2, "Setup"] * 60), len(lost["builds"])), (5, 1))
+        s["jobs"][900][1]["steps"] = s["jobs"][900][1]["steps"][:1]  # It died before the agent.
+        early = flow_idea.story(flow.Flow(s, NOW), 1, {})
+        self.assertEqual((round(early["sums"][2, "Setup"] * 60), early["builds"], early["unread"]), (65, [], False))
+        s = built_on_a_mac(state="open")
+        del s["items"][2], s["runs"][901]
+        s["runs"][900] |= {"status": "in_progress", "conclusion": None}
+        s["jobs"][900] = [s["jobs"][900][0], s["jobs"][900][1] | {"completed": None, "steps": [["Agent", t(5, 40), None]]}]
+        mine = flow_idea.story(flow.Flow(s, flow.ts(t(8))), 1, {})
+        self.assertEqual((mine["building"], mine["unread"], (2, "Other") in mine["sums"]), (True, False, False))
+        self.assertEqual(round(mine["sums"][2, "Copilot coding"], 2), 2.33)
+        base = {"sums": {(3, "Review"): 1.0}, "count": 4, "from": NOW, "to": NOW, "rounds": None, "builds": None,
+                "mac_count": 0, "unread": False}
+        self.assertIn("A Mac build is running.", flow_idea.html(mine, base))
+
+    def test_two_builds_at_a_time_count_each_moment_once(self):
+        s = built_on_a_mac()
+        s["runs"][901] |= {"created": t(5, 20)}
+        s["jobs"][901] = [s["jobs"][900][1] | {"id": 8, "attempt": 1, "started": t(5, 45), "completed": t(6, 50)}]
+        mine = flow_idea.story(flow.Flow(s, NOW), 1, {900: LOG})
+        self.assertAlmostEqual(sum(mine["sums"].values()), 8)
+        self.assertTrue(all(b == c for (_, b, *_), (c, *_) in zip(mine["road"], mine["road"][1:])))
+
+    def test_a_repair_after_a_mac_build_belongs_to_testing(self):
+        s = built_on_a_mac()
+        s["events"][2] += [ev("copilot_work_started", t(8, 35), human=False), ev("copilot_work_finished", t(8, 40), human=False)]
+        mine = flow_idea.story(flow.Flow(s, NOW), 1, {900: LOG})
+        self.assertEqual(round(mine["sums"][3, "iPhone tests"] * 60), 60)
+        self.assertEqual(round(mine["sums"][3, "Copilot coding"] * 60), 5)
+
+    def test_durations_read_like_people_say_them(self):
+        self.assertEqual([flow_idea.lasted(h) for h in (.004, .5, 2.5, 3, 22.4)], ["0 min", "30 min", "2h 30min", "3h", "22h"])
+
+    def test_a_long_story_puts_every_step_in_its_chapter(self):
+        mac, bot = ("xcode-27",), dict(human=False)
+        events = {1: [ev("labeled", t(2), label="design:needed"), ev("unlabeled", t(3), label="design:needed"),
+                      ev("labeled", t(3), label="design:approved", **bot),
+                      ev("commented", t(4), agent=["factory-planner", 800], **bot), ev("labeled", t(4), label="plan:posted", **bot),
+                      ev("labeled", t(4), label=flow.ASK, **bot), ev("unlabeled", t(5), label=flow.ASK, **bot),
+                      ev("blocked_by_added", t(4), blocker=9), ev("assigned", t(6, 40), to="Copilot")],
+                  9: [ev("closed", t(6))],
+                  2: [ev("copilot_work_started", t(6, 40), **bot), ev("copilot_work_finished", t(7), **bot),
+                      ev("copilot_work_started", t(9, 30), **bot), ev("copilot_work_finished", t(9, 45), **bot),
+                      ev("added_to_merge_queue", t(10, 30), **bot), ev("merged", t(10, 50), **bot)]}
+        pr = item(2, pr=True, fixes=[1], created=t(6, 40), merged=t(10, 50), state="closed", closed=t(10, 50))
+        runs = [run(800, "main", "issues", ".github/workflows/factory-planner.lock.yml", t(3, 45)),
+                run(10, pr["head"], created=t(7), updated=t(9), conclusion="failure"),
+                run(11, pr["head"], created=t(9, 45), updated=t(10, 20))]
+        jobs = {10: [job(1, "ci-core", created=t(7), started=t(7), completed=t(7, 20)),
+                     job(2, "paths", created=t(7, 20), started=t(7, 20), completed=t(7, 30)),
+                     job(3, "ci-ios-test", "failure", created=t(7, 30), started=t(8), completed=t(9), labels=mac)],
+                11: [job(4, "ci-core", created=t(9, 45), started=t(9, 45), completed=t(10, 20))]}
+        items = [item(1, state="closed", reason="completed", closed=t(10, 50)), pr, item(9, state="closed", closed=t(6))]
+        mine = flow_idea.story(flow.Flow(snap(items, events, runs, jobs), NOW), 1, {})
+        self.assertEqual({key: round(h * 60) for key, h in mine["sums"].items()}, {
+            (0, "Plan wait"): 105, (0, "Design"): 60, (0, "Planning"): 15, (0, "Owner wait"): 60, (1, "Blocked"): 60,
+            (1, "Seat wait"): 40, (2, "Copilot coding"): 20, (3, "Quick checks"): 55, (3, "Gate wait"): 10, (3, "Mac wait"): 30,
+            (3, "iPhone tests"): 60, (3, "Fix rounds"): 30, (3, "Copilot coding"): 15, (3, "Other"): 10, (4, "Merge queue"): 20})
+        kinds = Counter()
+        for (_, step), h in mine["sums"].items():
+            kinds[flow_idea.STEPS[step][2]] += round(h * 60)
+        self.assertEqual(kinds, {"work": 60 + 15 + 20 + 15, "test": 55 + 60, "wait": 105 + 60 + 60 + 40 + 10 + 30 + 30 + 10 + 20})
+        page = flow_idea.html(mine, None, mine)
+        for chapter in ("4h", "1h 40min", "20 min", "3h 30min"):  # Plan, wait, build and merge, test and fix.
+            self.assertIn(f"</i><b>{chapter}</b></div>", page)
+
+    def test_copilots_first_session_ends_the_build(self):
+        pr = item(2, pr=True, fixes=[1], created=t(3), merged=t(8), state="closed", closed=t(8))
+        work = [ev(f"copilot_work_{what}", when, human=False) for what, when in (
+            ("started", t(3)), ("finished", t(4)), ("started", t(6)), ("finished", t(7)))]
+        s = snap([item(1, state="closed", reason="completed", closed=t(8)), pr], {2: work})
+        self.assertEqual({key: round(h) for key, h in flow_idea.story(flow.Flow(s, NOW), 1, {})["sums"].items()},
+                         {(0, "Planning"): 2, (2, "Copilot coding"): 1, (3, "Other"): 3, (3, "Copilot coding"): 1})
+
+    def test_rounds_say_how_they_ended(self):
+        s = built_on_a_mac()
+        s["runs"][10] |= {"attempt": 2, "started": t(7, 20)}
+        s["attempts"] = {10: [[1, "bot", False, t(6, 40), "failure"]]}
+        s["jobs"][10] = [job(7, "ci-ios-test", "cancelled", 1, t(7), t(7), t(7, 15), ("xcode-27",), runner=False),
+                         s["jobs"][10][1] | {"attempt": 2}]
+        self.assertEqual([end for _, end in flow_idea.rounds(flow.Flow(s, NOW), [2])], ["no Mac", "passed"])
+        ended = lambda i: flow_idea.rounds(flow.Flow(s, NOW), [2])[i][1]
+        for conclusion, says in (("cancelled", "stopped"), ("failure", "failed")):
+            s["runs"][10]["conclusion"] = conclusion
+            self.assertEqual(ended(1), says)
+        # One Mac never came, the other one's tests failed by themselves or were stopped with it.
+        s["jobs"][10].append(job(8, "ci-ios-screens", "failure", 1, t(7), t(7), t(7, 10), ("xcode-27",)))
+        for cause, says in (("Other shard failed", "no Mac"), ("Test failed", "failed")):
+            s["annotations"] = {8: cause}
+            self.assertEqual(ended(0), says)
+        s["jobs"][10].pop()
+        s["runs"][10] |= {"status": "in_progress", "conclusion": None}
+        s["jobs"][10][1] |= {"completed": None, "conclusion": None}
+        self.assertEqual(flow_idea.rounds(flow.Flow(s, flow.ts(t(8))), [2])[1],
+                         ([(flow.ts(t(7)), flow.ts(t(7, 30)), "Mac wait"), (flow.ts(t(7, 30)), flow.ts(t(8)), "iPhone tests")],
+                          "running"))
+
+    def test_typical_is_the_middle_half_of_the_week_before(self):
+        items = []
+        for n, (day, lead) in enumerate(((10, 1), (18, 1), (18, 4), (19, 6), (19, 20)), start=11):  # The first is too old.
+            merged = datetime(2026, 12, day, 22, tzinfo=timezone.utc)
+            filed = (merged - timedelta(hours=lead)).strftime(flow_fetch.FMT)
+            items += [item(n, created=filed, state="closed", reason="completed", closed=t(22, day=day)),
+                      item(100 + n, pr=True, fixes=[n], created=filed, merged=t(22, day=day), state="closed",
+                           closed=t(22, day=day))]
+        items += [item(50, title="Factory canary", state="closed", reason="completed", closed=t(23, day=18)),
+                  item(150, pr=True, fixes=[50], merged=t(23, day=18), state="closed", closed=t(23, day=18))]
+        s = built_on_a_mac()  # An idea built on a Mac is no typical one, its build and the replay are averaged apart.
+        both = snap(items + list(s["items"].values()), s["events"], s["runs"].values(), s["jobs"])
+        both["runs"][20] = run(20, items[5]["head"], created=t(21, day=18), updated=t(21, 50, day=18))  # One round.
+        both["jobs"][20] = [job(20, "ci-ios-test", created=t(21, day=18), started=t(21, 10, day=18), completed=t(21, 50, day=18),
+                                labels=["xcode-27"])]
+        base = flow_idea.typical(flow.Flow(both, NOW), {900: LOG, 901: []})
+        self.assertEqual((base["count"], round(sum(base["sums"].values()), 3)), (4, 5))
+        self.assertEqual((base["mac_count"], round(sum(base["builds"].values()) * 60), base["unread"]), (2, 59, True))
+        self.assertEqual((base["rounds"][0], round(base["rounds"][1]["iPhone tests"] * 60)), (.5, 40))
+        # Once the change is merged, "before" ends there.
+        items.append(item(flow_idea.CHANGE, pr=True, merged=t(0, day=19), state="closed", closed=t(0, day=19)))
+        base = flow_idea.typical(flow.Flow(snap(items + list(s["items"].values()), s["events"], s["runs"].values(), s["jobs"]),
+                                           NOW), {900: LOG})
+        self.assertEqual((base["count"], base["builds"]), (2, None))  # Both builds came after it.
+        self.assertIsNone(flow_idea.typical(flow.Flow(snap([]), NOW), {}))
+
+    def test_the_view_uses_plain_words_and_escapes_titles(self):
+        f = flow.Flow(built_on_a_mac(), NOW)
+        mine = flow_idea.story(f, 1, {900: LOG})
+        base = {"sums": {(3, "iPhone tests"): 4.0, (1, "Blocked"): 12.0}, "count": 4, "from": NOW, "to": NOW,
+                "rounds": (3.0, {"Mac wait": .5, "iPhone tests": 1.0}), "builds": {"Copilot coding": 1.0, "Round": 1.0},
+                "mac_count": 6, "unread": False}
+        page = flow_idea.html(mine, base)
+        self.assertIn("Show &lt;b&gt;sides&lt;/b&gt;", page)
+        self.assertIn("8h <span>from idea to merged</span>", page)
+        self.assertEqual(re.findall(r"<b>([^<]+)</b><span>(working|testing|waiting)</span>", page),
+                         [("1h 17min", "working"), ("1h 59min", "testing"), ("4h 44min", "waiting")])
+        self.assertIn("middle half of the 4 ideas merged", page)
+        self.assertIn("1 build, 1h 7min. Before, a build took 2h on average.", page)
+        self.assertIn("1 round, 1h 30min: ✓ 1 passed. Before: about 3 rounds, 1h 30min each.", page)
+        for word in ("ci-", "factory:", "CI running", "Seat wait", "Gate wait", "slice", "None"):
+            self.assertNotIn(word, page)
+        beside = flow_idea.html(mine, base, mine)
+        for words in ("#1: 8h", "The other idea: 1 build, 1h 7min.", "The other idea: 1 round, 1h 30min."):
+            self.assertIn(words, beside)
+        self.assertNotIn("<b>sides", beside)
+        self.assertNotIn("built by hand", page)
+        s = built_on_a_mac(state="open")
+        s["items"][2]["head"], s["items"][2]["part"] = "fix/by-hand", [1]
+        by_hand = flow_idea.html(flow_idea.story(flow.Flow(s, NOW), 1, {900: LOG}), base)
+        self.assertIn("built by hand", by_hand)
+        self.assertIn("from idea to now, not merged yet", by_hand)
+        self.assertIn("before: 16h</span>", by_hand)  # No green arrow for an idea that isn't done.
+        self.assertNotIn("delta good", by_hand)
+        lost, says = flow_idea.story(f, 1, {}), "couldn't be read"
+        for args, want in (((mine, base), False), ((mine, base | {"unread": True}), True), ((mine, base, lost), True),
+                           ((lost, base), True), ((mine, base | {"unread": True}, mine), False)):
+            self.assertEqual(says in flow_idea.html(*args), want)
 
 
 class DeployTests(unittest.TestCase):
@@ -610,6 +802,7 @@ class FrontTests(unittest.TestCase):
                              set(flow_page.MAC_COLORS))  # A missing one stops the whole page.
         self.assertEqual(set(flow_page.SEGMENT_COLORS) - {"TestFlight"}, set(flow.SEGMENTS))
         self.assertEqual({seg for segs in flow_front.GROUPS.values() for seg in segs}, set(flow.SEGMENTS))
+        self.assertLessEqual(set(flow.SEGMENT_OF) - {"Mac build"}, set(flow_idea.STEPS))
 
     def test_older_charts_stay_under_one_closed_section(self):
         from scripts.factory import flow_page
@@ -619,6 +812,7 @@ class FrontTests(unittest.TestCase):
         with patch.multiple(flow_page, Page=lambda m, markers: page, **{n: lambda _, n=n: f"[{n}]" for n in names}):
             html = flow_page.render(page.m, [])
         front, rest = html.split("<details class='all'><summary>All charts</summary>")
+        self.assertIn(flow_page.IDEA, front)
         self.assertIn('class="answer"', front)
         for name in names:
             self.assertNotIn(f"[{name}]", front)
@@ -839,6 +1033,14 @@ class ReadTests(unittest.TestCase):
 
 
 class JobsTests(unittest.TestCase):
+    def test_a_download_stays_bytes_and_its_error_keeps_the_status(self):
+        answers = [subprocess.CompletedProcess([], 1, b"", b"gh: Gone (HTTP 410)"), subprocess.CompletedProcess([], 0, b"PK\xff", b"")]
+        source = flow_fetch.Source("o/r")
+        with patch.object(flow_fetch.subprocess, "run", side_effect=answers):
+            with self.assertRaisesRegex(flow_fetch.GitHubOperationError, "HTTP 410"):
+                source.get("repos/o/r/actions/artifacts/5/zip")
+            self.assertEqual(source.get("repos/o/r/actions/artifacts/5/zip"), b"PK\xff")
+
     def test_tests_and_builds_still_going_are_read_with_the_rest(self):
         runs = [run(1, "x"), run(2, "x", status="in_progress", attempt=2), run(3, "main", "push", status="in_progress"),
                 run(4, "main", "workflow_dispatch", flow.BUILDER, status="in_progress")]
@@ -860,17 +1062,58 @@ class JobsTests(unittest.TestCase):
             self.assertEqual(sorted(flow_dashboard.load_cache(folder)["jobs"]), [2, 3])
 
     def test_a_running_mac_build_is_kept_and_read_again(self):
-        row = {"id": 1, "name": "build", "labels": ["xcode-27"], "started_at": t(5), "runner_name": "Mac"}
+        row = {"id": 1, "name": "build", "labels": ["xcode-27"], "started_at": t(5), "runner_name": "Mac",
+               "steps": [{"name": "Agent", "started_at": t(5, 5), "completed_at": None, "conclusion": None},
+                         {"name": "Continue", "started_at": t(5, 4), "completed_at": t(5, 4), "conclusion": "skipped"}]}
         live = run(900, "main", "workflow_dispatch", flow.BUILDER, status="in_progress")
         with tempfile.TemporaryDirectory() as folder:
             self.addCleanup(os.umask, os.umask(0o077))
             source = flow_fetch.Source("o/r", cache=folder)
             with patch.object(source, "pages", return_value=[row]) as pages:
                 flow_fetch.jobs(source, [live])
-                self.assertEqual(source.load("jobs/900.json", None)["jobs"][0]["started"], t(5))
+                self.assertEqual(source.load("jobs/900.json", None)["jobs"][0]["steps"], [["Agent", t(5, 5), None]])
                 for _ in range(2):
                     flow_fetch.jobs(source, [live | {"status": "completed"}])
                 self.assertEqual(pages.call_count, 2)
+                source.save("jobs/900.json", {"attempt": 1, "jobs": [{"id": 1}], "open": False})  # From before steps were kept.
+                self.assertIn("steps", flow_fetch.jobs(source, [live | {"status": "completed"}])[900][0])
+
+
+class BuildLogTests(unittest.TestCase):
+    def saved(self, files):
+        data = io.BytesIO()
+        with zipfile.ZipFile(data, "w") as archive:
+            for name, (minute, content) in files.items():
+                archive.writestr(zipfile.ZipInfo(name, (2026, 12, 20, 5, minute, 0)), content)
+        return data.getvalue()
+
+    def test_numbered_logs_start_with_the_agents_command(self):
+        asked = "\n".join(["2026-12-20T05:01:00.100Z bash: grep -n 'lint; builder unit' notes.md",
+                           "2026-12-20T05:02:00.100Z bash: cat > look.py <<'E'", "print(1)",
+                           "FAST=true /opt/mac-builder/builder unit > /tmp/u.log 2>&1; builder ui Timeline | tail -3"])
+        data = self.saved({"commands.txt": (30, asked), "logs/01-unit.log": (10, ""), "logs/01-unit.exit": (10, "0"),
+                           "logs/02-ui.log": (19, ""), "logs/02-ui.exit": (20, "1"), "pictures/a.png": (30, "")})
+        self.assertEqual(flow_fetch.build_steps(data), [["unit", t(5, 2), t(5, 10)], ["ui", t(5, 10), t(5, 20)]])
+
+    def test_newer_logs_name_their_start(self):
+        data = self.saved({"logs/20261220T050300.123456-look.log": (7, ""), "logs/20261220T050300.123456-look.exit": (8, "0"),
+                           "logs/20261220T050900.123456-ui.log": (12, "")})  # The Mac was lost in the last one.
+        self.assertEqual(flow_fetch.build_steps(data), [["look", t(5, 3), t(5, 8)], ["ui", t(5, 9), t(5, 12)]])
+
+    def test_a_build_is_read_once_also_without_files(self):
+        found = [{"id": 5, "name": "mac-builder", "expired": False, "created_at": t(6)},
+                 {"id": 4, "name": "mac-builder-1", "expired": False, "created_at": t(5)},
+                 {"id": 9, "name": "minute-001", "expired": False, "created_at": t(7)}]
+        with tempfile.TemporaryDirectory() as folder:
+            self.addCleanup(os.umask, os.umask(0o077))
+            source = flow_fetch.Source("o/r", cache=folder)
+            for rid, rows, data in ((1, found, self.saved({})), (2, [found[0] | {"expired": True}], None), (3, found, b"cut off")):
+                with patch.object(source, "pages", return_value=rows) as pages, \
+                        patch.object(source, "get", return_value=data) as get:
+                    for _ in range(2):
+                        self.assertEqual(flow_fetch.build_log(source, {"id": rid, "attempt": 1}), [])
+                self.assertEqual((pages.call_count, [c.args[0] for c in get.call_args_list]),
+                                 (1, [] if rid == 2 else ["repos/o/r/actions/artifacts/5/zip"]))
 
 
 class RunsTests(unittest.TestCase):
@@ -905,9 +1148,9 @@ class ServeTests(unittest.TestCase):
         self.addCleanup(patcher.stop)
         patcher.start()
 
-    def serve(self, work):
+    def serve(self, work, ideas=None):
         self.refresher = flow_dashboard.Refresher(work)
-        server = flow_dashboard.server(self.out, self.refresher, port=0)
+        server = flow_dashboard.server(self.out, self.refresher, port=0, ideas=ideas)
         self.addCleanup(server.server_close)
         self.addCleanup(server.shutdown)
         threading.Thread(target=server.serve_forever, daemon=True).start()
@@ -944,6 +1187,107 @@ class ServeTests(unittest.TestCase):
         self.assertEqual(self.click(), 202)
         self.finished()
         self.assertEqual(calls, [1])
+
+    def test_the_command_serves_ideas(self):
+        with patch.object(flow_dashboard, "server") as server, contextlib.redirect_stdout(io.StringIO()):
+            flow_dashboard.main(["--serve", "0", "--out", str(self.out), "--cache", str(self.cache)])
+        self.assertIsInstance(server.call_args.args[3], flow_dashboard.Ideas)
+
+    def test_the_rounded_font_comes_from_this_mac(self):
+        font = self.out.with_suffix(".ttf")
+        with patch.object(flow_dashboard, "FONT", font):
+            self.serve(lambda: None)
+            self.assertEqual(self.ask("GET", "/rounded.ttf")[0], 404)  # Not every computer has it.
+            font.write_bytes(b"\x00\x01font")
+            self.assertEqual(self.ask("GET", "/rounded.ttf"), (200, "\x00\x01font"))
+            self.assertEqual(self.ask("GET", "/rounded.ttf", Host=f"example.test:{self.port}")[0], 403)
+            connection = http.client.HTTPConnection("127.0.0.1", self.port, timeout=10)
+            self.addCleanup(connection.close)
+            connection.request("GET", "/rounded.ttf")
+            self.assertEqual(connection.getresponse().getheader("Content-Type"), "font/ttf")
+
+    def test_one_idea_is_read_when_picked_by_our_own_page_only(self):
+        from scripts.factory import flow_page
+        s = built_on_a_mac()
+        self.out.write_text(f"<html><body><header></header><main>{flow_page.IDEA}</main></body></html>")
+        self.cache.mkdir()
+        rest = [item(3, state="closed", reason="not_planned"), item(4, state="closed", reason="completed"), item(5),
+                item(6, title="Factory canary")]
+        (self.cache / "items.json").write_text(json.dumps(s["items"] | {i["n"]: i for i in rest}))
+        read = []
+        with patch.object(flow_dashboard, "load_cache", side_effect=lambda _: read.append("cache") or s), \
+                patch.object(flow_dashboard, "through", return_value=NOW), \
+                patch.object(flow_fetch, "build_log", side_effect=lambda _, r: read.append(r["id"]) or LOG):
+            self.serve(lambda: None, flow_dashboard.Ideas(self.out, self.cache))
+            mine = {"X_Refresh_Token": self.token}
+            page = self.ask("GET", "/")[1]
+            self.assertIn("One idea, from start to merged", page)
+            self.assertEqual((page.count(json.dumps(self.token)), "%s" in page), (2, False))  # Refresh and the section.
+            self.assertIn("fetch(path, {headers: {'X-Refresh-Token': token}})", page)
+            self.assertEqual(json.loads(self.ask("GET", "/ideas", **mine)[1]),
+                             {"ideas": [{"n": 5, "title": "Item 5", "open": True}, {"n": 1, "title": "Show <b>sides</b>", "open": False}]})
+            for headers in ({}, {"X_Refresh_Token": "guess"}, mine | {"Host": f"example.test:{self.port}"}):
+                self.assertEqual(self.ask("GET", "/idea?n=1", **headers)[0], 403)
+            self.assertEqual(read, [])
+            code, body = self.ask("GET", "/idea?n=1", **mine)
+            self.assertEqual((code, sorted(map(str, read))), (200, ["900", "901", "cache"]))
+            self.assertIn("nothing to compare with yet", json.loads(body)["html"])
+            self.assertIn("Test and fix", json.loads(self.ask("GET", "/idea?n=1&with=1", **mine)[1])["html"])
+            for wrong in ("n=2", "n=77", "n=x", "n=1&with=77", ""):
+                self.assertEqual(self.ask("GET", "/idea?" + wrong, **mine)[0], 404, wrong)
+            self.assertEqual(read.count("cache"), 1)
+            broken = flow_fetch.GitHubOperationError("repos/o/r/actions/artifacts/5/zip: HTTP 502")
+            with patch.object(flow_fetch, "build_log", side_effect=broken), contextlib.redirect_stdout(io.StringIO()):
+                self.assertIn("couldn't be read", json.loads(self.ask("GET", "/idea?n=1&with=1", **mine)[1])["html"])
+            with patch.object(flow_idea, "story", side_effect=ValueError("details")), contextlib.redirect_stderr(io.StringIO()):
+                code, body = self.ask("GET", "/idea?n=1", **mine)
+            self.assertEqual((code, json.loads(body)["error"]), (500, flow_dashboard.reason(ValueError())))
+        self.assertNotIn("One idea", self.out.read_text())
+
+    def test_a_running_build_is_shown_next_to_older_ones_with_their_steps(self):
+        s, read = built_on_a_mac(state="open"), []
+        s["runs"][901] |= {"title": "Mac builder pilot, idea 9", "created": t(3)}  # Finished, of another idea.
+        s["runs"][900] |= {"status": "in_progress", "conclusion": None}
+        ideas = flow_dashboard.Ideas(self.out, self.cache)
+        with patch.object(flow_dashboard, "load_cache", return_value=s), \
+                patch.object(flow_dashboard, "through", return_value=NOW), \
+                patch.object(flow_fetch, "build_log", side_effect=lambda _, r: read.append(r["id"]) or LOG):
+            ideas.html(1)
+            self.assertEqual(read, [901])
+            s["runs"][900] |= {"status": "completed", "conclusion": "success"}
+            s["items"][5] = item(5)
+            ideas.html(5, 1)  # Next to an idea built on a Mac.
+        self.assertEqual(sorted(read), [900, 901, 901])
+
+    def test_nothing_read_yet_is_an_empty_list(self):
+        self.out.unlink()
+        ideas = flow_dashboard.Ideas(self.out, self.cache)
+        self.assertEqual(ideas.list(), [])
+        with patch.object(flow_dashboard, "load_cache", return_value=snap([])), patch.object(flow_dashboard, "through", return_value=None):
+            self.assertIsNone(ideas.html(1))
+
+    def test_an_unreadable_build_is_tried_again(self):
+        s, ideas = built_on_a_mac(), flow_dashboard.Ideas(self.out, self.cache)
+        with patch.object(flow_dashboard, "load_cache", return_value=s), patch.object(flow_dashboard, "through", return_value=NOW), \
+                contextlib.redirect_stdout(io.StringIO()):
+            for answer, kept in ((flow_fetch.GitHubOperationError("x: HTTP 502"), False), ([LOG, LOG], True)):
+                with patch.object(flow_fetch, "build_log", side_effect=answer):
+                    ideas.html(1)
+                self.assertEqual(ideas.base[0], kept)
+
+    def test_a_typical_idea_from_before_a_refresh_is_not_kept(self):
+        s, ideas = built_on_a_mac(), flow_dashboard.Ideas(self.out, self.cache)
+
+        def refreshed(*_):
+            if ideas.version == self.out.stat().st_mtime_ns:
+                os.utime(self.out, (1, 1))
+                ideas.load()
+            return LOG
+        with patch.object(flow_dashboard, "load_cache", return_value=s), \
+                patch.object(flow_dashboard, "through", return_value=NOW), \
+                patch.object(flow_fetch, "build_log", side_effect=refreshed):
+            ideas.html(1)
+        self.assertIsNone(ideas.base)
 
     def test_only_old_data_refreshes_on_opening(self):
         # The page starts a refresh when `stale`; fresh data must not, or every reload starts the next one.

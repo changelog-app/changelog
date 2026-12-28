@@ -31,6 +31,10 @@ ASK = "needs:decision"
 # (Copilot, Mac queue, CI) shows before the waits around it; upload to TestFlight is reported apart.
 SEGMENTS = ("Merge queue", "Owner wait", "Design", "Copilot coding", "Mac wait", "CI running", "Review", "Gate wait",
             "Fix rounds", "Blocked", "On hold", "Seat wait", "Planning", "Other")
+# Finer names for one idea's own view, same order: parts of a segment add up to it.
+PARTS = {"Copilot coding": ("Mac build", "Copilot coding"), "CI running": ("iPhone tests", "Quick checks"),
+         "Planning": ("Planning", "Plan wait")}
+SEGMENT_OF = {part: seg for seg in SEGMENTS for part in PARTS.get(seg, (seg,))}
 # Code: (label, group). Recovery = hands on the machine; decisions = answers to factory asks; other = not proof of
 # a manual fix (comments, unclear assignments, factory work built off-factory).
 INTERVENTIONS = {"c": ("Reruns and dispatches", "recovery"), "b": ("Steering Copilot", "recovery"),
@@ -49,7 +53,7 @@ IDEA_HOLDS = ("factory:halt", "factory:parked", "factory:rejected", "factory:blo
 STUCK = ("factory:stalled", "factory:plan-failed")
 OWNER_LABELS = {"factory:halt", "factory:blocked", "shelved", "design:approved", "decision:made"}
 # Starting a deploy or a Mac build by hand is planned work, unless the one before it failed. With each job's time limit.
-BY_HAND = {"supabase-deploy.yml": timedelta(minutes=15), "mac-builder.yml": timedelta(minutes=300)}
+BY_HAND = {"supabase-deploy.yml": timedelta(minutes=15), "mac-builder.yml": timedelta(minutes=180)}
 RECOVERED = {"failure", "cancelled", "timed_out", "startup_failure"}
 OPS = {"labeled", "unlabeled", "closed", "reopened", "added_to_merge_queue", "removed_from_merge_queue", "merged",
        "ready_for_review", "convert_to_draft", "head_ref_force_pushed"}
@@ -123,6 +127,12 @@ def built_idea(head):
     return int(match[1]) if match else None
 
 
+def build_for(run):
+    """The idea a Mac builder run names in its title."""
+    match = BUILDER_RUN.search(run["title"] or "") if run["path"] == BUILDER else None
+    return int(match[1]) if match else None
+
+
 def attempts_of(snap, run):
     """[(attempt, started, conclusion)] for every attempt of a run; earlier ones from the attempts read."""
     out = [(row[0], ts(row[3]), row[4] if len(row) > 4 else None) for row in snap.get("attempts", {}).get(run["id"], [])]
@@ -174,8 +184,7 @@ class Flow:
         """Mac builder runs per idea, oldest first, without replays."""
         out = defaultdict(list)
         for run in sorted(self.runs.values(), key=lambda r: r["created"]):
-            match = BUILDER_RUN.search(run["title"] or "") if run["path"] == BUILDER else None
-            idea = self.items.get(int(match[1])) if match else None
+            idea = self.items.get(build_for(run))
             if idea and run["created"] <= (idea["closed"] or "9999"):
                 out[idea["n"]].append(run)
         return out
@@ -430,7 +439,7 @@ class Flow:
         return self.agent(n, PLANNER) + ([(filed, asked)] if opened else [])
 
     def windows(self, n, rec):
-        """{segment: spans} of everything that went on, overlaps included."""
+        """{part: spans} of everything that went on, overlaps included."""
         events, prs, out = self.events.get(n, []), rec["prs"], defaultdict(list)
         planning, build = self.planning(n), rec["build_started"] or rec["pr_opened"]
         for p in [n] + prs:
@@ -448,10 +457,14 @@ class Flow:
                           for span in without(a, min(b, drawn), holds)]
         if rec["planned"]:
             out["Seat wait"].append((rec["planned"], build or self.now))
-        out["Planning"].append((rec["filed"], rec["planned"] or build or self.now))
+        out["Planning"] += planning
+        asked = (rec["filed"], rec["planned"] or build or self.now)
+        out["Plan wait"].append(asked)
+        if not planning:  # An older plan names no run. After a failed one nobody writes.
+            out["Planning"].append((asked[0], min(asked[1], first(events, "labeled", label="factory:plan-failed") or self.now)))
         for run in self.builds.get(n, []):
             for job in physical(self.jobs.get(run["id"], [])):
-                self.job_windows(out, job, "Copilot coding")
+                self.job_windows(out, job, "Mac build")
         for p in prs:
             pe = self.events.get(p, [])
             out["Merge queue"] += spans(pe, "added_to_merge_queue", {"removed_from_merge_queue", "merged"}, self.now)
@@ -466,25 +479,28 @@ class Flow:
                     out["Fix rounds"].append((red_end, nxt))
             for run in self.ci_runs[p]:
                 for job in self.jobs.get(run["id"], []):
-                    self.job_windows(out, job, "Gate wait" if job["name"] == "paths" else "CI running")
+                    self.job_windows(out, job, "Gate wait" if job["name"] == "paths" else
+                                     "iPhone tests" if is_mac(job) else "Quick checks")
         if build:
             out["Other"].append((build, rec["merged"] or self.now))
         return out
 
-    def job_windows(self, out, job, segment):
+    def job_windows(self, out, job, part):
         """One job's time at work, and its wait for a Mac: also when none came."""
         if job["conclusion"] == "skipped" or not job["started"]:
             return
         if job["runner"]:
-            out[segment].append((ts(job["started"]), ts(job["completed"]) or self.now))
+            out[part].append((ts(job["started"]), ts(job["completed"]) or self.now))
         if is_mac(job) and job["created"]:
             out["Mac wait"].append((ts(job["created"]), ts(job["started"] if job["runner"] else job["completed"]) or self.now))
 
-    def segments(self, n):
-        """[(start, end, segment)] for an idea from filing to merge (or close, or now), merged where adjacent."""
+    def segments(self, n, parts=False):
+        """[(start, end, segment)] for an idea from filing to merge (or close, or now), merged where adjacent. `parts` keeps
+        the finer names (PARTS)."""
         rec = self.record(n)
         end = rec["merged"] or (rec["closed"] if not rec["open"] else None) or self.now
-        return sweep(self.windows(n, rec), rec["filed"], end)
+        rows = sweep(self.windows(n, rec), rec["filed"], end)
+        return rows if parts else joined((a, b, SEGMENT_OF[part]) for a, b, part in rows)
 
 
 def merged_spans(spans_):
@@ -497,25 +513,33 @@ def merged_spans(spans_):
     return out
 
 
-def sweep(windows, start, end):
-    """Label each moment in [start, end) with the first active segment in SEGMENTS order."""
-    merged = {name: merged_spans(windows.get(name, [])) for name in SEGMENTS}
-    starts = {name: [a for a, _ in spans_] for name, spans_ in merged.items()}
-    cuts = sorted({start, end} | {t for spans_ in merged.values() for s in spans_ for t in s if start < t < end})
+def joined(rows):
+    """Neighbours of one name as one row."""
     out = []
-    for a, b in zip(cuts, cuts[1:]):
-        mid = a + (b - a) / 2
-        name = "Other"
-        for seg in SEGMENTS:
-            i = bisect_right(starts[seg], mid) - 1
-            if i >= 0 and mid < merged[seg][i][1]:
-                name = seg
-                break
+    for a, b, name in rows:
         if out and out[-1][2] == name and out[-1][1] == a:
             out[-1] = (out[-1][0], b, name)
         else:
             out.append((a, b, name))
     return out
+
+
+def sweep(windows, start, end, order=tuple(SEGMENT_OF)):
+    """Label each moment in [start, end) with the first active name in `order`, else the last one."""
+    merged = {name: merged_spans(windows.get(name, [])) for name in order}
+    starts = {name: [a for a, _ in spans_] for name, spans_ in merged.items()}
+    cuts = sorted({start, end} | {t for spans_ in merged.values() for s in spans_ for t in s if start < t < end})
+    out = []
+    for a, b in zip(cuts, cuts[1:]):
+        mid = a + (b - a) / 2
+        name = order[-1]
+        for part in order:
+            i = bisect_right(starts[part], mid) - 1
+            if i >= 0 and mid < merged[part][i][1]:
+                name = part
+                break
+        out.append((a, b, name))
+    return joined(out)
 
 
 def is_mac(job):
@@ -788,8 +812,7 @@ class Incidents:
         happened failed."""
         ended, own = [], self.snap["runs"][r["run"]]
         for run in self.snap["runs"].values():
-            if run["path"].endswith("/" + r["workflow"]) and run["id"] != r["run"] and (
-                    own["path"] != BUILDER or run["title"] == own["title"]):
+            if run["path"].endswith("/" + r["workflow"]) and run["id"] != r["run"] and build_for(run) == build_for(own):
                 tries = attempts_of(self.snap, run)
                 # An attempt that was run again has no end time of its own.
                 ends = [min(a + BY_HAND[r["workflow"]], b) for (_, a, _), (_, b, _) in zip(tries, tries[1:])] + [ts(run["updated"])]
