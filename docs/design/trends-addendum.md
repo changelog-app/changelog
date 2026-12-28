@@ -1,6 +1,6 @@
 # Pebble addendum: Trends
 
-**Approved design: pending.** Round 3 draft for [#801](https://github.com/changelog-app/changelog/issues/801). The owner [asked for one layout](https://github.com/changelog-app/changelog/issues/801#issuecomment-8147775584). The [shared layout and Settings-only unit controls](https://github.com/changelog-app/changelog/issues/801#issuecomment-8147776054) await owner review.
+**Approved design: pending.** Round 4 draft for [#801](https://github.com/changelog-app/changelog/issues/801). The owner [kept round 3 and requested day headings](https://github.com/changelog-app/changelog/issues/801#issuecomment-8147988610). Metric and imperial units stay in Settings only.
 
 [Main run 52263626398](https://github.com/changelog-app/changelog/actions/runs/52263626398) supplies Growth’s chrome and running timer. The captured tab still says Growth. Keep the system bar from #798 when building.
 
@@ -8,8 +8,8 @@ Read across, then down: Feeding and Diapers for a week, Pumping and Growth for a
 
 | Direction | Light | Dark |
 |---|---|---|
-| Lanes | [Four charts](mockups/trends/r3/lanes-light.png) | [Four charts](mockups/trends/r3/lanes-dark.png) |
-| Details | [Sparse log, empty day, empty week, AX5](mockups/trends/r3/states-light.png) | [Same states](mockups/trends/r3/states-dark.png) |
+| Lanes | [Four charts](mockups/trends/r4/lanes-light.png) | [Four charts](mockups/trends/r4/lanes-dark.png) |
+| Details | [Sparse log, empty day, empty week, AX5](mockups/trends/r4/states-light.png) | [Same states](mockups/trends/r4/states-dark.png) |
 
 ## Decisions
 
@@ -24,6 +24,7 @@ Follow [Pebble](pebble-spec.md) and [Flat](flat-addendum.md). Keep [Lanes and th
 | E. Banner (§14) | Center one large value above one detail line. Pair diaper count with counts by kind, pumped volume with session count, and latest measurement with its kind and date. |
 | F. Chart (§§6, 8) | Reserve one row for the Feeding or Diapers legend, or the Growth measurement picker. Leave it blank for Pumping. Keep the same plot height, grid, right axis and date labels. Reserve a line below the dates for missing amounts or log start. |
 | G. List (§11) | Put the day or period above its value on the left. Show All days on the right only for a selected day. Use the same leading date or time column, entry type and disclosure in every 58 pt minimum row. Show durations as `8min`. |
+| H. Day headings (§§10–11, 15) | For a full week or month, group Feeding, Diapers and Pumping entries by day, newest day first. Keep the period header. Start each group with a small Timeline-style date above the same value shown when selecting that day. Expose both as one VoiceOver heading. Skip days without entries. A selected day needs no extra heading. Growth keeps dates in its rows. |
 
 ## Reading the chart
 
