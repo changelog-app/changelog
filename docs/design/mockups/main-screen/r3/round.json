@@ -1,0 +1,20 @@
+{
+  "round": 3,
+  "changes": "Today keeps the large Last feed banner. A smaller Last diaper banner sits directly below it with 8h 50min ago on one line. The estimate, buttons and history stay in place. Round 2 was already posted, so this is round 3.",
+  "variants": [
+    {
+      "title": "Today: small Last diaper banner beneath Last feed",
+      "images": ["today-top-light.png", "today-half-light.png", "today-far-nursing-light.png", "today-top-dark.png"]
+    }
+  ],
+  "baseline": {
+    "run": 52263626398,
+    "sha": "951add9704b0bfeff79ebcf04bd45e10ffa074c8",
+    "created_at": "2026-12-28T09:12:27Z",
+    "images": 341
+  },
+  "recommend": {
+    "variant": 1,
+    "why": "The two elapsed times line up for a quick comparison. Last feed stays prominent, and the first day line still shows below the buttons."
+  }
+}

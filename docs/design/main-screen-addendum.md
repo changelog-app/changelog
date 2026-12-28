@@ -1,36 +1,29 @@
 # Pebble addendum: one main screen
 
-**Approved design: pending.** Round 2, [owner pick on #798](https://github.com/changelog-app/changelog/issues/798).
+**Approved design: pending.** Round 3, [owner direction: Today with a smaller Last diaper banner](https://github.com/changelog-app/changelog/issues/798#issuecomment-8147426170).
 Draft only. The [Mac builder](https://github.com/changelog-app/changelog/issues/798#issuecomment-8146810646) implements the chosen direction after design merges.
 
 [Main run 52263626398](https://github.com/changelog-app/changelog/actions/runs/52263626398) supplies the real controls and Timeline.
 The two-tab preview joins the selected clock and Growth crops. Keep native glass in the app.
 Top and halfway use the same synthetic log. The nursing example uses a separate overnight log.
 
-| [Round 2](mockups/main-screen/r2/round.json) | Top | Halfway | Previous evening while nursing | Dark |
+| [Round 3](mockups/main-screen/r3/round.json) | Top | Halfway | Previous evening while nursing | Dark |
 |---|---|---|---|---|
-| 1. Today | [Quiet row](mockups/main-screen/r2/today-top-light.png) | [Whole strip](mockups/main-screen/r2/today-half-light.png) | [Clear list](mockups/main-screen/r2/today-far-nursing-light.png) | [Top](mockups/main-screen/r2/today-top-dark.png) |
-| 2. Log | [Paired banners](mockups/main-screen/r2/log-top-light.png) | [Compact feed](mockups/main-screen/r2/log-half-light.png) | [Pinned session](mockups/main-screen/r2/log-far-nursing-light.png) | [Top](mockups/main-screen/r2/log-top-dark.png) |
-| 3. Journal | [Shared band](mockups/main-screen/r2/journal-top-light.png) | [One row](mockups/main-screen/r2/journal-half-light.png) | [Date title](mockups/main-screen/r2/journal-far-nursing-light.png) | [Top](mockups/main-screen/r2/journal-top-dark.png) |
+| Today | [Mini banner](mockups/main-screen/r3/today-top-light.png) | [Whole strip](mockups/main-screen/r3/today-half-light.png) | [Clear list](mockups/main-screen/r3/today-far-nursing-light.png) | [Top](mockups/main-screen/r3/today-top-dark.png) |
 
 ## A. What moves
 
-**Recommend 1.** The first day line shows where to scroll. The list never changes height during a drag.
+**Recommend Today.** The first day line shows where to scroll. The list never changes height during a drag.
 Keep [Bands](flat-addendum.md) over [Pebble §§2–11](pebble-spec.md): same palettes, type, glyphs, insets and row heights.
 
-1. **Today.** Keep Today/Tonight in the inline title. Put the existing diaper row below Last feed.
-   The estimate and two-column strip follow. Everything scrolls in one list. Reverse the scroll to bring each control back.
-   Only the toolbar stays above history.
-2. **Log.** Give Last diaper the same full-width band and elapsed type as Last feed.
-   Dock the strip above the tabs. Once the feed band clears the toolbar, replace it with the compact feed summary.
-   Release the entire dock and its inset together. Restore both when the full banner returns.
-   Keep the first visible entry still during this change. More room for elapsed times, less for history.
-3. **Journal.** End the feed band with a centered diaper detail. Split the strip into two rows below the estimate.
-   As the summary passes under the toolbar, fold the first row away. Fold the second when the estimate passes.
-   Reverse at the same boundaries. Keep each row's slot order. Once history reaches the toolbar, show the first visible
-   entry's day there. Restore Journal above history. Fall back to the short localized date if needed.
+Keep Today/Tonight in the inline title. Leave the large Last feed banner unchanged.
+Place a smaller full-width `surfaceRecessed` band 12 pt below it. Center the diaper glyph and “Last diaper”,
+then elapsed time in `timelineElapsed` (22/28 pt bold at default size), then kind and caregiver when shared.
+Give elapsed time the full line so “8h 50min ago” stays together. Keep the Timeline time column for history only.
 
-All three remove the separate last bottle, nursing and pump rows. Keep the estimate source, disclosure and detail sheet.
+The estimate and two-column strip follow. Everything scrolls in one list. Reverse the scroll to bring each control back.
+Only the toolbar stays above history. Remove the separate last bottle, nursing and pump rows.
+Keep the estimate source, disclosure and detail sheet.
 Never collapse controls under an active press, radial gesture or assistive focus. A scroll cancels a tap.
 Clip hit testing to the visible list. Reveal a partly covered target fully before activation; never log from a sliver.
 Keep a 44 pt minimum target and scroll clearance above footers.
@@ -60,7 +53,6 @@ Logging a pump leaves nursing and the estimate rules unchanged.
 
 **Recommend one full-width Stop nursing in the bottom accessory** ([Pebble §11](pebble-spec.md#11-components)).
 During nursing, replace Last feed with the nursing band and Switch. Keep the diaper below it and hide the estimate.
-In Log, pin the compact nursing row instead of the idle summary.
 
 At the top, Stop nursing replaces Nursing even if normally hidden. Before the slot loses full clearance,
 move Stop nursing to the accessory. Show it immediately on direct entry into history.
@@ -88,10 +80,10 @@ Growth keeps its nursing accessory.
 
 - Check the smallest supported iPhone in portrait at default text, including a 375 × 667 pt layout.
   Fit the idle banner, diaper, estimate and four actions between the bars. Spend spare space before the first day.
-  On short screens use the quiet row instead of a second tall banner, one joined strip and existing compact elapsed style.
+  On short screens keep the mini banner and joined strip. Use compact localized units if needed to fit elapsed time on one line.
   Never shrink type or targets. Let history start below the fold. Running bands may scroll.
 - At accessibility sizes, put failures first, then full-width log actions in slot order **above** the bands.
-  While nursing, pin Stop nursing and Switch above tabs from the start. Stack when needed. Disable folding and sticky summaries.
+  While nursing, pin Stop nursing and Switch above tabs from the start. Stack when needed.
   Wrap all details, move times under titles and keep the AM/PM day lines. At AX5 while nursing,
   let long feedback details scroll with the list; keep Undo reachable above the tray. Inset by measured footer height.
 - VoiceOver follows visual order: Settings, Offline if present, title, Add entry, summary, diaper, estimate, actions,
