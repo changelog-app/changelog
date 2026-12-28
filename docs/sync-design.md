@@ -989,7 +989,7 @@ No further practice round.
   receipt for this account, log and enrollment. Receipt = one stretch of sharing (§5).
 - Practice enrollment, receipts and samples never carry over (§5).
 - Practice code underneath stays until its cleanup PR. Tests cover it with `realDataOverride` off.
-- Owner check on two devices: [owner setup](OWNER-SETUP.md#check-sharing-on-two-devices).
+- Setup on two devices: [owner setup](OWNER-SETUP.md#share-one-log-on-two-devices).
   Silent push is best-effort. Low Power Mode can throttle it; after force quit, expect
   catch-up on next open.
 - To stop sharing for everyone without a new build: owner Off, or pause the Supabase project.

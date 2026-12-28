@@ -220,7 +220,7 @@ class AdmissionTests(unittest.TestCase):
         self.assertEqual(posted, [f"<!-- factory-admission-blocker:v1:{self.head}:batch_incomplete:346 -->"])
 
     def delivery(self, comments, body="Core gate.\n\n<!-- START COPILOT CODING AGENT SUFFIX -->\n\n- Fixes #596\n",
-                 closes=((596, None),), commits=("Add Core gate",), managed=True, sweeps=1, devices=(), linked=(),
+                 closes=((596, None),), commits=("Add Core gate",), managed=True, sweeps=1, linked=(),
                  refuse=False, ci=None):
         """One PR through the delivery gate (coordinator 2026-12-23). `linked`: Development links (Copilot's own),
         which survive body edits, as on GitHub (#613). `ci`: "pending", or when required checks went green (default:
@@ -266,7 +266,7 @@ class AdmissionTests(unittest.TestCase):
         with patch.object(a, "finished", return_value=True), patch.object(a, "issue_write", write), \
                 patch.object(a, "delivery_gate", DELIVERY_GATE), \
                 patch.object(a, "gh", fake_gh), patch.object(a, "api", fake_api), patch.object(a.review, "request", request), \
-                patch.object(a, "device_issues", return_value=set(devices)), patch.object(a, "green", return_value=ci != "pending"), \
+                patch.object(a, "green", return_value=ci != "pending"), \
                 patch.object(a, "check_runs", lambda _: [{"name": "ci-core", "app": {"id": 15368}, "conclusion": "success", "completed_at": ci}] if ci and ci != "pending" else []), \
                 patch.object(a, "link_screenshots"), patch.object(a, "local_idea", return_value=not managed):
             for _ in range(sweeps):
@@ -332,8 +332,6 @@ class AdmissionTests(unittest.TestCase):
             # Inconclusive or unlisted → hold only.
             for state in ("#596: inconclusive", "#9: complete"):
                 self.assertEqual(self.delivery([self.verdict(state)])[2], [])
-            # Device proof (ADR 0022): complete code, but the device check closes it, never the merge.
-            self.assertEqual(self.delivery([self.verdict("#596: complete")], devices=(596,))[2], [demoted])
             # Missing verdict: critic failed for this head → never auto-complete; Copilot's code may still merge.
             failed = note(f"Build critic gave no usable verdict.\n\n<!-- factory-review-failed:v1:{self.head} -->")
             asked = note(a.review.REQUEST.format(self.head))
@@ -1047,7 +1045,7 @@ class AdmissionTests(unittest.TestCase):
         gate, rows, posted = self.sensitive_pr("App/BackupView.swift", body="Fixes #9")
         gate(), gate.answer(text)
         reviewed = []
-        with patch.object(a, "changed_since", return_value=False), patch.object(a, "device_issues", return_value=set()), \
+        with patch.object(a, "changed_since", return_value=False), \
                 patch.object(a, "closing_refs", return_value=[f"{self.repo}#9"]), patch.object(a.design, "bound_task", return_value=None):
             for head in (self.head, "b" * 40, "c" * 40):
                 reviewed.append(gate(head) or DELIVERY_GATE(7, head, self.p))
@@ -1067,8 +1065,7 @@ class AdmissionTests(unittest.TestCase):
             self.assertEqual((gate("b" * 40), posted[-1][1]["inputs"]["mode"]), ("review_waiting", "last"))
             gate.answer(self.last_text("b" * 40, "clean").replace("Delivery:\n- none", "Delivery:\n- #9: complete"))
             self.assertIsNone(gate("b" * 40))
-            with patch.object(a, "device_issues", return_value=set()), patch.object(
-                    a, "closing_refs", return_value=[f"{self.repo}#9"]), patch.object(a.design, "bound_task", return_value=None):
+            with patch.object(a, "closing_refs", return_value=[f"{self.repo}#9"]), patch.object(a.design, "bound_task", return_value=None):
                 self.assertEqual(DELIVERY_GATE(7, "b" * 40, self.p), ([], [], False))  # Its Delivery counts too.
                 # Review of #705: a docs push after the last verdict bought one more critic review through delivery.
                 sent = len(posted)

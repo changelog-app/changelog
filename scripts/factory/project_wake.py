@@ -34,7 +34,7 @@ PAGES = 5
 # sync's own writes never wake it again.
 EVENTS = {"closed", "reopened", "merged", "added_to_merge_queue", "removed_from_merge_queue", "ready_for_review",
           "convert_to_draft", "copilot_work_started", "copilot_work_finished", "copilot_work_finished_failure"}
-LABELS = flow.DESIGNING | {"design:approved", "plan:posted", "factory:stalled", flow.ASK, flow.TEST}
+LABELS = flow.DESIGNING | {"design:approved", "plan:posted", "factory:stalled", flow.ASK}
 WAITING = {"queued", "pending", "waiting", "requested"}
 
 

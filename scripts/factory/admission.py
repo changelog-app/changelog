@@ -12,7 +12,6 @@ from urllib.parse import quote
 from scripts import ci_flow, ci_paths
 
 from . import design, diagnose, guardrail_report, health_cards, review, selffix
-from .device_test import device_issues
 from .owner_identity import is_owner
 from .watchdog import FIXES, LINKS, newest
 
@@ -199,9 +198,8 @@ def delivery_gate(n, head, p, settled=lambda: EPOCH):
     # The last review ends the critic's work on this PR: what it left unconfirmed stays unconfirmed.
     can_ask = not review.spent(comments) and not review.strict_rounds(comments, last=True)
     report = review.delivery(mine[-1]["body"]) if mine else None
-    devices = device_issues()
     if report is not None and not partial:
-        held = [m for m in closes if report.get(m) != "complete" or m in devices]
+        held = [m for m in closes if report.get(m) != "complete"]
         done = settled() if held else EPOCH
         if done is None:
             return closes, [], True  # CI first: its result and captures are the evidence.
@@ -214,7 +212,7 @@ def delivery_gate(n, head, p, settled=lambda: EPOCH):
             return closes, [], True
         if held and final and judged < final[-1] and pending:
             return closes, [], True
-        return held, [m for m in held if report.get(m) in ("partial", "device", "complete")], False
+        return held, [m for m in held if report.get(m) == "partial"], False
     recheck = f"<!-- factory-delivery-recheck:v1:{head} -->"
     rechecked = any(review.bot(c) and c["body"] == recheck for c in comments)
     if not partial and can_ask and (not found or mine and not rechecked):
@@ -299,8 +297,7 @@ def demote(n, head, numbers):
     issue_write(f"repos/{repo}/issues/{n}/comments", "POST", {"body": (
         f"{refs} no longer {'closes' if len(numbers) == 1 else 'close'} on merge: the generated closing line reads "
         "`Part of` and Copilot's Development link is removed. The factory review didn't confirm every acceptance "
-        "criterion on this head, or a device check verifies it after a TestFlight build. The idea stays open; "
-        "anything left becomes one follow-up idea after merge."
+        "criterion on this head. The idea stays open; anything left becomes one follow-up idea after merge."
         f"\n\n<!-- factory-closing-demoted:v1:{head}:{','.join(str(m) for m in numbers)} -->")})
     return True
 
@@ -347,9 +344,8 @@ WAY_OUT = {
                         "closes one, such as `close: #N`, and unlink it under Development.",
     "batch_incomplete": "the description doesn't name {refs}, which this work also covers. Add a line that starts with "
                         "`Fixes #N` if it is finished, or `Part of #N` if something remains.",
-    "partial_delivery": "merging would close {refs}, but the factory review didn't confirm all of its plan, or a device "
-                        "check comes later. Change `Fixes` to `Part of` in the description to merge what is here, or push "
-                        "what is missing.",
+    "partial_delivery": "merging would close {refs}, but the factory review didn't confirm all of its plan. Change "
+                        "`Fixes` to `Part of` in the description to merge what is here, or push what is missing.",
     "conflict": "this version conflicts with `main`. Merge `main` into the branch and push; the factory review waits for that.",
 }
 

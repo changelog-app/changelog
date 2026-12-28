@@ -13,7 +13,6 @@ import secrets
 import sys
 
 from scripts.factory import parking
-from scripts.factory.device_test import reply as test_result
 from scripts.factory.owner_identity import answer_text, is_owner, owner_login
 from scripts.factory.planner import PLAN_HEADER, admitted_issue, parse_comment, recommendation_letter
 from scripts.factory.watchdog import BOT_ID, api, run, write_json
@@ -140,9 +139,7 @@ def replies(entries, card):
     """Owner replies on the idea after the card as ([(when, kind, comment id)], [(comment id, note kind, text)])."""
     since, answers, notes = timestamp(card["created_at"]), [], []
     for c in entries:
-        # Device check results (`PASS N`, `FAIL N: notes`) belong to their card, never to a decision.
-        kind = (owner(c) and timestamp(c["created_at"]) >= since and not test_result(c.get("body"))
-                and parse_answer(c.get("body")))
+        kind = owner(c) and timestamp(c["created_at"]) >= since and parse_answer(c.get("body"))
         if not kind:
             continue
         if kind == "custom" and custom_text(c.get("body")) is None:

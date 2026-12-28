@@ -138,9 +138,6 @@ def views(fields):
          "visible_fields": pick("Title", "Labels", "Build started", "Red rounds")},
         {"name": "Needs my decision", "layout": "table", "filter": 'is:open label:"needs:decision"',
          "visible_fields": pick("Title", "Kind", "Stage", "Labels", "Filed"), "sort_by": [[fid["Filed"], "asc"]]},
-        # Device checks the factory asks of the owner (label owned by the maintenance session's test cards).
-        {"name": "Needs my test", "layout": "table", "filter": f'is:open label:"{flow.TEST}"',
-         "visible_fields": pick("Title", "Kind", "TestFlight build", "Filed"), "sort_by": [[fid["Filed"], "asc"]]},
         {"name": "In flight", "layout": "table",
          "filter": 'kind:Idea is:open stage:Building,"In CI",Fixing,"Merge queue"',
          "group_by": pick("Stage"), "visible_fields": pick("Title", "Build started", "PR opened", "CI rounds",
@@ -217,12 +214,12 @@ def project_items(pid, repo):
 def in_scope(item):
     if flow.canary(item):
         return False
-    return item["pr"] or item["idea"] or item["state"] == "open" and bool({flow.ASK, flow.TEST} & set(item["labels"]))
+    return item["pr"] or item["idea"] or item["state"] == "open" and flow.ASK in item["labels"]
 
 
 def select(known, current, now, cap):
-    """Items to recompute, in order: open asks and device checks (`needs:test`); open items and incomplete rows (no Stage or Kind, e.g. a run that
-    stopped mid-write); terminal rows changed lately or still waiting for a TestFlight build; then history not yet on
+    """Items to recompute, in order: open asks; open items and incomplete rows (no Stage or Kind, e.g. a run that stopped
+    mid-write); terminal rows changed lately or still waiting for a TestFlight build; then history not yet on
     the board, newest first, which keeps HISTORY_SHARE of the cap once other work is queued."""
     work, history = [], []
     # A row written before `Part of` PRs counted: its stage is wrong however old it is.
@@ -237,7 +234,7 @@ def select(known, current, now, cap):
         merged = values.get("Merged")
         waiting = (values.get("Stage") == "Shipped" and not values.get("On TestFlight") and merged
                    and now - datetime.fromisoformat(merged).replace(tzinfo=timezone.utc) <= UPLOAD_WAIT)
-        if item["state"] == "open" and {flow.ASK, flow.TEST} & set(item["labels"]):
+        if item["state"] == "open" and flow.ASK in item["labels"]:
             work.append((0, -n))
         elif row is None and item["state"] == "closed":
             history.append(-n)

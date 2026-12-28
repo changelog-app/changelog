@@ -81,12 +81,12 @@ def bot(c):
 
 
 # One entry per issue; its text runs on over directly following lines, up to a blank one.
-DELIVERY = re.compile(r"\nDelivery:\n+((?:- #[1-9]\d*: (?:complete|partial|inconclusive|device)\b[^\n]*(?:\n(?!- #)[^\n]*\S[^\n]*)*(?:\n\s*|$))+"
+DELIVERY = re.compile(r"\nDelivery:\n+((?:- #[1-9]\d*: (?:complete|partial|inconclusive)\b[^\n]*(?:\n(?!- #)[^\n]*\S[^\n]*)*(?:\n\s*|$))+"
                       r"|- none[ \t]*(?:\n|$))")
 
 
 def delivery(body):
-    """{issue: complete|partial|inconclusive|device} from a verdict's Delivery section (coordinator 2026-12-23: closure
+    """{issue: complete|partial|inconclusive} from a verdict's Delivery section (coordinator 2026-12-23: closure
     needs evidence per criterion), {} for `- none` (no plan linked), else None: no section, or one issue given two
     different states. A state may carry text (#699: `partial — the two test gaps remain` was deleted as malformed), but
     only a bare `complete` counts: `complete, but X is untested` is `inconclusive`."""

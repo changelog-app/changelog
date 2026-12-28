@@ -76,18 +76,17 @@ class GitHubTests(unittest.TestCase):
 class SelectTests(unittest.TestCase):
     def test_asks_then_open_or_incomplete_then_recent_and_uploads_then_history_with_a_share(self):
         known = {1: item(1), 2: item(2), 3: item(3, state="closed"), 4: item(4, state="closed"),
-                 5: item(5, idea=False), 6: item(6, labels=["needs:decision"]), 7: item(7, state="closed"),
+                 5: item(5, idea=False), 6: item(6, idea=False, labels=["needs:decision"]), 7: item(7, state="closed"),
                  8: item(8, state="closed", updated="2026-12-20T11:00:00Z"),
-                 9: item(9, state="closed", title="Factory canary 2026-12-20"),
-                 10: item(10, idea=False, labels=["needs:test"])}
+                 9: item(9, state="closed", title="Factory canary 2026-12-20")}
         current = {1: {"id": "I1", "values": {"Stage": "Building", "Kind": "Idea"}},
                    3: {"id": "I3", "values": {"Stage": "Shipped", "Kind": "Idea", "Merged": "2026-12-19"}},
                    4: {"id": "I4", "values": {"Stage": "Shipped", "Kind": "Idea", "Merged": "2026-12-10"}},
                    8: {"id": "I8", "values": {"Stage": "Shelved"}},
                    9: {"id": "I9", "values": {"Stage": "Shipped", "Kind": "Idea"}}}
-        # 10 device check, 6 ask; 1, 2 open (2 not on the board yet); 8 incomplete (no Kind); 3 waits for its upload; 7 history.
-        self.assertEqual(ps.select(known, current, NOW, 10), [10, 6, 8, 2, 1, 3, 7])
-        self.assertEqual(ps.select(known, current, NOW, 3), [10, 6, 7])
+        # 6 ask; 1, 2 open (2 not on the board yet); 8 incomplete (no Kind); 3 waits for its upload; 7 history.
+        self.assertEqual(ps.select(known, current, NOW, 10), [6, 8, 2, 1, 3, 7])
+        self.assertEqual(ps.select(known, current, NOW, 3), [6, 8, 7])
         self.assertEqual(ps.stale(current, known), {9: "I9"})
 
     def test_an_old_row_whose_part_of_pr_merged_is_written_again(self):
