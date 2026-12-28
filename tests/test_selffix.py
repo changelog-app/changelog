@@ -136,6 +136,17 @@ class SweepTests(unittest.TestCase):
                 self.assertIsNone(self.sweep())
                 self.assertEqual(self.writes, [])
 
+    def test_pause_files_nothing_and_ends_by_itself(self):
+        at = lambda *day: datetime(*day, tzinfo=timezone.utc)
+        hits = [("2026-12-23T07:00:00Z", run, SHA_A, "report") for run in (1, 2, 3)]
+        for now, filed in ((at(2026, 12, 26, 23, 59), 41), (at(2026, 12, 27), None), (at(2027, 1, 9, 23, 59), None),
+                           (at(2027, 1, 10), 41)):
+            with self.subTest(now=now), patch.object(s, "crashes", return_value={
+                    ("script", "scripts/factory/retro.py", "report", "KeyError"): hits}):
+                self.setUp()
+                self.assertEqual(s.sweep(REPO, now, self.api, self.text, self.write), filed)
+                self.assertEqual(bool(self.writes), bool(filed))
+
     def test_recurrence_after_a_completed_fix_parks_that_idea_once_and_never_refiles(self):
         done = idea(state="closed", reason="completed", closed="2026-12-23T07:15:00Z")
         self.ideas = [done]

@@ -6,9 +6,9 @@ required checks and the merge queue then run as for any idea. Two signatures:
 - test: one UI test assertion red at the current heads of 2+ pull requests that never changed its file, factory
   diagnosis exhausted on one of them.
 One open at a time. A signature that recurs after its idea closed completed reopens and parks that idea; never refiled.
-Admission holds a pull request linked to a self-fix idea that changes files outside the idea's list."""
+Off during PAUSE. Admission holds a pull request linked to a self-fix idea that changes files outside the idea's list."""
 
-from datetime import timedelta
+from datetime import datetime, timedelta, timezone
 import re
 from urllib.parse import quote
 
@@ -26,6 +26,8 @@ BUGS = frozenset({"AttributeError", "IndexError", "KeyError", "NameError", "Type
 TEST_DIRS = ("QuickLogUITests/", "AppTests/")
 SHARDS = ("ci-ios-test", "ci-ios-screens", "ci-ios-timer")
 WINDOW, RUNS, PRS = timedelta(hours=6), 3, 2
+# Factory development pause (owner 2026-12-27, ADR 0024). Ends by itself; admission's `scope` check stays on.
+PAUSE = datetime(2026, 12, 27, tzinfo=timezone.utc), datetime(2027, 1, 10, tzinfo=timezone.utc)
 STEP = re.compile(r"Run python3 -m scripts\.factory\.[a-z_]+(?: [a-z_ -]+)?")
 STAMP = re.compile(r"^\d{4}-\d\d-\d\dT[\d:.]+Z ")
 FRAME = re.compile(r'\s*File "[^"]*/(scripts/factory/[a-z_]+\.py)", line \d+, in ([A-Za-z_][A-Za-z0-9_]*)')
@@ -141,7 +143,7 @@ def enough(sig, hits):
 def sweep(repo, now, api, text, write):
     """Recheck closed self-fix ideas, then file at most one. `write(method, path, payload)` = App-token writes."""
     root = f"repos/{repo}"
-    if api(f"{root}/issues?labels=factory%3Ahalt&state=open&per_page=1"):
+    if PAUSE[0] <= now < PAUSE[1] or api(f"{root}/issues?labels=factory%3Ahalt&state=open&per_page=1"):
         return None
     ideas = [(i, found) for i in api(f"{root}/issues?creator={quote(canary.APP_LOGIN)}&labels="
                                      f"{quote(canary.FIX_LABEL)}&state=all&per_page=100")

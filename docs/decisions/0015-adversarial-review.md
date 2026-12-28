@@ -33,6 +33,10 @@ stay in git: runs reproducible, every switch in history.
 
 Plan: planner run drafts, calls inline `plan-critic` sub-agent once, folds
 must-fix into the one published plan; comment line `Critic (plan-critic): …`.
+Small idea (owner 2026-12-27, from chat): short plan, ≤400 words, no plan critic. Small = one or two screens, nothing that
+touches data, sync, privacy, the server, sign-in or another sensitive area; planner decides, in doubt not small. Line says
+`not run, small idea: <why>`. Code accepts it only with every Sensitive areas box unchecked, `risk` `low` and no owner
+decision; else `factory:critic-skipped`. Build critic unchanged for every PR.
 Design fidelity (coordinator 2026-12-21, [ADR 0020](0020-factory-designer.md)): a PR whose plan has
 `design_shots` gets its critic once this head's CI run completes, with approved mockup | screenshot pairs it opens
 as images; missing or diverged state = must-fix.
