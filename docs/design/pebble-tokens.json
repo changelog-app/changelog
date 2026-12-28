@@ -230,7 +230,6 @@
     "chipGlyphTimeline": 18,
     "logButtonGrid": { "height": 60, "columnGap": 4, "rowGap": 4, "glyph": 26, "glyphGap": 12, "stopGlyph": 24, "aboveTabBar": 24 },
     "amountStepper": { "height": 84, "padding": 14, "stepButton": 56, "value": 44, "unit": 20, "empty": 26 },
-    "amountChip": { "height": 44, "gap": 10, "suggestionWidthFactor": 1.8 },
     "milkToggle": { "height": 56, "gap": 4 },
     "unitToggle": { "visualHeight": 36, "hitHeight": 44, "padding": 3, "minOptionWidth": 54, "selectedStroke": 1.5 },
     "sheetRow": { "minHeight": 68, "stepButton": 44 },

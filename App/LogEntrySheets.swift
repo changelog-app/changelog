@@ -19,7 +19,7 @@ struct BottleEntrySheet: View {
       if initialized {
         MilkTypeControl(milk: $milk)
         AmountControl(
-          amount: $amount, unit: $unit, kind: .bottle, validation: validation, caption: caption,
+          amount: $amount, unit: $unit, validation: validation, caption: caption,
           fieldID: "bottleAmount", editing: $editingAmount,
           clearBottleDefaults: {
             amount = ""
@@ -57,8 +57,8 @@ struct BottleEntrySheet: View {
   private func loadDraftIfReady() {
     guard !initialized, store.phase == .ready else { return }
     if case .bottle(let last, _) = store.summary?.lastBottle?.kind {
-      previousAmount = SheetVolume.suggested(last, in: unit)
-      if let previousAmount { amount = SheetVolume.text(previousAmount, in: unit, locale: locale) }
+      amount = SheetVolume.startingText(last, in: unit, locale: locale)
+      previousAmount = amount.isEmpty ? nil : last
     }
     previousMilk = store.lastMilkType
     milk = previousMilk
@@ -95,6 +95,7 @@ struct PumpEntrySheet: View {
   @Environment(\.locale) private var locale
   @Environment(\.pebblePalette) private var palette
   @Environment(\.dismiss) private var dismiss
+  @State private var initialized = false
   @State private var amount = ""
   @State private var minutes: Int?
   @State private var startTime = LogTimeSelection.now
@@ -116,8 +117,7 @@ struct PumpEntrySheet: View {
       }
       if !isStart {
         AmountControl(
-          amount: $amount, unit: $unit, kind: .pump, validation: validation,
-          suggestion: store.summary?.lastPumpAmount,
+          amount: $amount, unit: $unit, validation: validation,
           caption: isPast ? "Total from both sides." : nil, fieldID: "pumpAmount",
           editing: $editingAmount)
       }
@@ -149,6 +149,12 @@ struct PumpEntrySheet: View {
         .accessibilityIdentifier("skipPumpAmount")
         .disabled(store.phase == .working)
       }
+    }
+    .onChange(of: store.phase, initial: true) {
+      guard !initialized, store.phase == .ready else { return }
+      amount = SheetVolume.startingText(
+        store.summary?.lastPumpAmount, in: unit, locale: locale, typed: amount)
+      initialized = true
     }
   }
 

@@ -59,7 +59,7 @@ extension QuickLogScreenshotTests {
     assertSaved("Wet diaper saved", in: app)
     try shoot(app, named: "quick-log-light-wet-diaper-saved")
     tapWhenEnabled(app.buttons["logBottle"])
-    tapWhenEnabled(app.buttons["amountChip120"])
+    enterAmount("120", in: app)
     tapWhenEnabled(app.buttons["saveBottle"])
     assertSaved("Bottle saved", in: app)
     try shoot(app, named: "quick-log-light-bottle-saved")

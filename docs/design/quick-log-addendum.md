@@ -75,13 +75,14 @@ stop the timer. A recognized hold cancels the tap. Button identifiers stay uncha
 | Diaper | Wet, Dirty, Mixed | 5min, 15min, 30min | Diaper now | Diaper at now − Δ |
 | Bottle | Last amount with a smaller and larger choice, or three [custom shortcuts](bottle-step-addendum.md) | 5min, 15min, 30min | Bottle, chosen amount, last milk type, now | Same at now − Δ |
 | Nursing | Left, Both, Right | 5min, 15min, 30min | Timer starts now | Timer starts at now − Δ |
-| Pump | 60, 90, 120 mL (2, 3, 4 fl oz) | 5min, 15min, 30min | Finished pump, preset, ended now | Same, ended now − Δ |
+| Pump | 60, 90, 120 mL (2, 3, 4 fl oz) | 5min, 15min, 30min | Finished pump, chosen amount, ended now | Same, ended now − Δ |
 | Stop nursing / Stop pumping | 5min, 15min, 30min | none | Stop with end at now − Δ | n/a |
 
 - **Left sits left, Right sits right** on the nursing ring.
 - **Last-used marker:** the choice equal to the last bottle (or pump) amount gets a 5 pt dot. No exact match, no dot.
 - **Ring 2 values** come from Settings › Time shortcuts: three values, default 5, 15, 30, sorted shortest first (settings §8).
 - **Time ring off:** ring 2 never shows; release on ring 1 logs now. Long-press on Stop acts as a tap.
+- **Pump amounts** belong to the ring (`RadialSlot`). Pump sheet has no amount row.
 - **Pump start** stays on tap (menu "Start pumping"). The pump ring logs a finished pump.
 - **Bottle milk type (D4):** `store.lastMilkType`, nil if none. The readout names it before release ("120 mL formula · 15 min ago"); the banner names it after ("Bottle saved, formula"). Wrong type: Edit, then Milk, then Save.
 
@@ -204,7 +205,7 @@ Run `CorrectionValidator` rules before showing a ring:
 
 ### 4.1 WHEN stepper (D8)
 
-Same shell as the amount stepper (pump §9). Sheet mockups predate D21; simulator screenshots show the current order.
+Same shell as the amount stepper (pump §9). Sheet mockups predate D21 and still show the removed amount row; simulator screenshots show the current sheets.
 
 | Part | Spec |
 |---|---|
@@ -224,17 +225,17 @@ Same shell as the amount stepper (pump §9). Sheet mockups predate D21; simulato
 | Sheet | Content, top to bottom |
 |---|---|
 | Diaper (new) | KIND tiles (Wet, Dirty, Mixed; raised, 96 tall, radius 26, glyph 30), WHEN |
-| Bottle (pump §8) | MILK, AMOUNT stepper, "Same as the last bottle" + "Clear" on one line, chips, WHEN |
+| Bottle (pump §8) | MILK, AMOUNT stepper, "Same as the last bottle" + "Clear" on one line, WHEN |
 | Nursing (new) | Segmented "Start timer" / "Past feed". Start: SIDE tiles (Left, Right, Both; none = no side), STARTED. Past: SIDE, DURATION row (pump §7), ENDED |
 | Pump (new, from "+") | Segmented "Start timer" / "Past pump". Start: STARTED. Past: the past-pump sheet |
-| Log a past pump (pump §7) | AMOUNT, chips, DURATION row, ENDED (replaces the "Ended" row) |
+| Log a past pump (pump §7) | AMOUNT, DURATION row, ENDED (replaces the "Ended" row) |
 | Growth, Note | Unchanged date picker (D1) |
 
 ### 4.3 Sized to content (D13)
 
 - Detent: the measured content height. `.presentationDetents([.height(contentHeight)])`, measured with `onGeometryChange(for: CGFloat.self)` on the sheet's stack.
 - Layout: 76 header (close, title), sections, then the primary **20 below the last section**, then 16 above the bottom safe area. Replaces "pinned 40 above the safe area" (pump §7) for these sheets.
-- Sheet heights on iPhone 17 (default size, from the mockups): Pump start 384; Diaper 478; Nursing start 518 (546 with a limit line); Bottle 650; Log a past pump 662. The wheel adds 194.
+- Sheet heights on iPhone 17 (default size, from the mockups): Pump start 384; Diaper 478; Nursing start 518 (546 with a limit line). The wheel adds 194. From simulator pictures, sheet top to screen bottom: Bottle about 621, Log a past pump about 658 with an amount (52 less at "Not set").
 - **Grows:** the wheel opens (+194) or the content is taller than the screen allows (AX sizes): animate to the new height; at the cap use `.large`, scroll the content and pin the primary.
 - After-Stop pump mode keeps "Not now" under the primary (+52).
 - Motion: detent change `.spring(response: 0.35, dampingFraction: 0.9)`; Reduce Motion jump.
@@ -322,7 +323,7 @@ All saves go through `QuickLogStore.save(_:at:)` / `save(_ event:)`. No new `Car
 | Bottle sheet | `.bottle(amount:, milk:)` (existing) | Log − Δ, or the chosen time |
 | Nursing ring or start sheet | `.nursingStart(side:)` | release − Δ |
 | Nursing past-feed sheet | `.nursingStart(side:)` at end − duration, then `.nursingStop(startID:)` at end | D18 |
-| Pump ring | `.pump(amount: preset, duration: nil)` | end = release − Δ |
+| Pump ring | `.pump(amount: chosenAmount, duration: nil)` | end = release − Δ |
 | Past pump sheet | `.pump(amount:, duration:)` (existing) | end = Log − Δ, or the chosen time |
 | Pump start sheet | `.pumpStart` | Log − Δ |
 | Stop ring | `.nursingStop(startID:)` / `.pumpStop(startID:)` | release − Δ |
@@ -330,7 +331,7 @@ All saves go through `QuickLogStore.save(_:at:)` / `save(_ event:)`. No new `Car
 | Banner Undo (stop) | `.stopUndone(stopID:)` (existing) | now |
 | Banner Edit | `.correction(entryID:, replacement:)` from `EntryEditor` | now |
 
-- Presets are `Volume(value, unit)` in the selected `bottleVolumeUnit`.
+- Pump ring amounts are `Volume(value, unit)` in the selected `bottleVolumeUnit`.
 - Δ is whole minutes. `CareEvent` keeps its own date rounding.
 - `by` stays the caller's caregiver ID (existing).
 - Hidden buttons, Bottle amount shortcuts, time shortcuts and the ring switch stay on this device. They never sync or enter backups.
@@ -344,7 +345,7 @@ All saves go through `QuickLogStore.save(_:at:)` / `save(_ event:)`. No new `Car
     - Diaper: "Log wet diaper", "Log dirty diaper", "Log mixed diaper".
     - Bottle: "Log 120 milliliters, formula" per enabled amount (milk = last used).
     - Nursing: "Start left side", "Start right side", "Start both sides".
-    - Pump: "Log pump, 90 milliliters" per preset.
+    - Pump: "Log pump, 90 milliliters" per amount.
     - Stop nursing / Stop pumping: "Stop, ended 5 minutes ago" per valid shortcut.
   - Radial phase: named actions include the same 5, 15 and 30 minute options.
     The "Earlier…" menus and WHEN stepper belong to the sheets phase (§4).
@@ -392,7 +393,7 @@ Specified in settings §7 and §8. Keys are the implementation's call.
 |---|---|---|
 | Log button order and hidden set (`logButtonBottle` … `logButtonPump`; at least one shown) | Bottle, Diaper, Nursing, Pump; none hidden | Today's log buttons (5.1), Quick log widget (App Group key, D15) |
 | Time shortcuts (`timeShortcut1` … `timeShortcut3`) | 5, 15, 30 min | Radial ring 2 and the Stop ring only (D14) |
-| Bottle amount shortcuts (`settingsBottleShortcuts`) | Based on last bottle | Three exact amounts per unit when set. Sheet presets unchanged. |
+| Bottle amount shortcuts (`settingsBottleShortcuts`) | Based on last bottle | Three exact amounts per unit when set. Bottle sheet unchanged. |
 | Time ring (`timeRingEnabled`) | On | Radial ring 2 and the Stop ring |
 
 ## 10. Tokens (add to `pebble-tokens.json`)
@@ -472,8 +473,8 @@ All in `mockups/quick-log/`.
 | `radial-more-{light,night}.png` | Left and right edges, Stop ring, cancel, time ring off, AX5 |
 | `radial-diaper-ring2-{light,night}.png`, `radial-bottle-ring2-{light,night}.png` | Ring 2 active, full size |
 | `radial-compare.png` | T1, T2, T3 side by side (D20) |
-| `sheets-{light,night}.png`, `sheets-stepper-states.png` | Sheets with the WHEN stepper; stepper states |
-| `sheet-diaper-{light,night}.png`, `sheet-bottle-{light,night}.png` | Sheets, full size |
+| `sheets-{light,night}.png`, `sheets-stepper-states.png` | Sheets with the WHEN stepper; stepper states. Bottle and Pump predate the amount row's removal |
+| `sheet-diaper-{light,night}.png` | Diaper sheet, full size |
 | `menu-diaper-{light,night}.png`, `menu-nursing-{light,night}.png` | Menus with "Earlier…" |
 | `drawer-{light,night}.png`, `drawer-widget-{light,night}.png` | Hidden buttons; Quick log widget |
 | `plus-toolbar-{light,night}.png`, `plus-picker-{light,night}.png` | "+" in the toolbar; the picker |

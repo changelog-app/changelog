@@ -186,15 +186,33 @@ extension QuickLogScreenshotTests {
     app.buttons["logBottle"].tap()
     XCTAssertTrue(app.buttons["Formula"].isSelected)
     XCTAssertFalse(app.buttons["Mixed"].exists)
+    let amount = element("amountValue", in: app)
+    XCTAssertEqual(amount.value as? String, "120 milliliters")
     try capture("bottle-sheet")
     app.buttons["Cancel"].tap()
 
     app.buttons["logPump"].tap()
     app.buttons["Log a past pump"].tap()
-    app.buttons["amountChip90"].tap()
+    XCTAssertTrue(amount.waitForExistence(timeout: Self.busyTimeout))
+    XCTAssertEqual(amount.value as? String, "Not set")
+    enterAmount("90", in: app, field: "pumpAmount")
     try capture("pump-sheet")
     app.buttons["savePump"].tap()
     assertSaved("Pump saved", in: app)
+
+    tapWhenEnabled(app.buttons["logAnything"])
+    tapWhenEnabled(app.buttons["logPicker.pump"])
+    tapWhenEnabled(app.buttons["Past pump"])
+    XCTAssertTrue(amount.waitForExistence(timeout: Self.busyTimeout))
+    XCTAssertEqual(amount.value as? String, "90 milliliters")
+    tapWhenEnabled(app.buttons["Clear amount"])
+    XCTAssertEqual(amount.value as? String, "Not set")
+    tapWhenEnabled(app.buttons["Start timer"])
+    XCTAssertTrue(amount.waitForNonExistence(timeout: Self.busyTimeout))
+    tapWhenEnabled(app.buttons["Past pump"])
+    XCTAssertTrue(amount.waitForExistence(timeout: Self.busyTimeout))
+    XCTAssertEqual(amount.value as? String, "Not set")
+    tapWhenEnabled(app.buttons["Cancel"])
   }
 
   @MainActor
@@ -217,7 +235,8 @@ extension QuickLogScreenshotTests {
     stopPump.tap()
     let skip = app.buttons["skipPumpAmount"]
     XCTAssertTrue(skip.waitForExistence(timeout: 10))
-    XCTAssertFalse(app.buttons["addPumpAmount"].isEnabled)
+    XCTAssertEqual(element("amountValue", in: app).value as? String, "90 milliliters")
+    XCTAssertTrue(app.buttons["addPumpAmount"].isEnabled)
     try capture("pump-after-stop")
     app.buttons["undoStop"].tap()
     XCTAssertTrue(pump.waitForExistence(timeout: 10))
@@ -252,7 +271,7 @@ extension QuickLogScreenshotTests {
     for _ in 0..<4 where !row.isHittable { scroll.swipeUp() }
     XCTAssertTrue(row.isHittable)
     row.tap()
-    app.buttons["amountChip60"].tap()
+    enterAmount("60", in: app, field: "pumpAmount")
     app.buttons["addPumpAmount"].tap()
     assertSaved("Pump amount saved", in: app)
     XCTAssertTrue(element("lastPump", in: app).label.contains("60 milliliters"))

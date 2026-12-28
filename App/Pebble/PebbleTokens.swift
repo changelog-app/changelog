@@ -181,12 +181,6 @@ extension Pebble.Size {
     static let empty: CGFloat = 26
   }
 
-  enum AmountChip {
-    static let height: CGFloat = 44
-    static let gap: CGFloat = 10
-    static let suggestionWidthFactor: CGFloat = 1.8
-  }
-
   enum MilkToggle {
     static let height: CGFloat = 56
     static let gap: CGFloat = 4

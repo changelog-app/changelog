@@ -2,8 +2,6 @@ import Core
 import Foundation
 
 enum SheetVolume {
-  enum Kind { case bottle, pump }
-
   enum Validation: Equatable {
     case empty, invalid
     case valid(Volume)
@@ -26,11 +24,6 @@ enum SheetVolume {
 
   static func maximum(for unit: VolumeUnit) -> Int { unit == .milliliters ? 500 : 16 }
 
-  static func presets(in unit: VolumeUnit, kind: Kind) -> [Int] {
-    if unit == .milliliters { return kind == .bottle ? [60, 90, 120, 150] : [60, 90, 120] }
-    return kind == .bottle ? [2, 3, 4, 5] : [2, 3, 4]
-  }
-
   static func parse(_ text: String, unit: VolumeUnit, locale: Locale) -> Validation {
     guard !text.isEmpty else { return .empty }
     let parts = text.components(separatedBy: locale.decimalSeparator ?? ".")
@@ -43,11 +36,15 @@ enum SheetVolume {
     return value <= Double(maximum(for: unit)) ? .valid(volume) : .tooLarge(volume)
   }
 
-  static func suggested(_ volume: Volume?, in unit: VolumeUnit) -> Volume? {
-    guard let volume, volume.value > 0, volume.value <= Double(maximum(for: volume.unit)),
-      volume.value(in: unit) <= Double(maximum(for: unit))
-    else { return nil }
-    return volume
+  /// Keeps what is already typed. Empty without a last amount, or when it is over the limit.
+  static func startingText(
+    _ last: Volume?, in unit: VolumeUnit, locale: Locale, typed: String = ""
+  ) -> String {
+    guard typed.isEmpty else { return typed }
+    guard let last, last.value > 0, last.value <= Double(maximum(for: last.unit)),
+      last.value(in: unit) <= Double(maximum(for: unit))
+    else { return "" }
+    return text(last, in: unit, locale: locale)
   }
 
   static func text(_ volume: Volume, in unit: VolumeUnit, locale: Locale) -> String {

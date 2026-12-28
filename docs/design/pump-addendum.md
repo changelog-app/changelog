@@ -2,7 +2,7 @@
 
 Extends [`pebble-spec.md`](pebble-spec.md). Section numbers (§) refer to that file. Values not listed here are unchanged. Mockups are in `mockups/pump/`. All data shown is synthetic.
 
-<img src="mockups/pump/quicklog-light-both.png" width="170"> <img src="mockups/pump/quicklog-night-both.png" width="170"> <img src="mockups/pump/timeline-night-both.png" width="170"> <img src="mockups/pump/pump-sheet-light.png" width="170">
+<img src="mockups/pump/quicklog-light-both.png" width="170"> <img src="mockups/pump/quicklog-night-both.png" width="170"> <img src="mockups/pump/timeline-night-both.png" width="170">
 
 ## 1. Decisions (owner)
 
@@ -128,9 +128,8 @@ Shared: [quick-log §4.3](quick-log-addendum.md#43-sized-to-content-d13) governs
 
 **Log mode** ("Log a past pump"), title "Log a past pump":
 - **Close:** a leading 44 pt glass circle with `xmark` (label "Cancel").
-- **Amount control:** see section 9. It starts **empty** ("Not set").
-  - Suggestion chip "Last: 110": the last pump's amount. Tapping fills the value; nothing is prefilled.
-  - Presets follow the selected unit (section 9).
+- **Amount control:** see section 9. Starts at last pumped amount, shown in the selected unit. None yet, or over the unit's limit: "Not set".
+  - Fill once, when the journal is ready. Refresh, sync, unit switch or Start/Past toggle never refills a changed or cleared amount.
   - Caption: "Total from both sides."
 - **DURATION:** Recessed row, radius 30, min height 68. Starts at "Not set". The first + sets 10 min. Step 1 min, range 1 to 90, with repeating 44 pt buttons.
 - **ENDED:** Use the [time stepper and inline wheel](quick-log-addendum.md#41-when-stepper-d8). Start time is end time minus duration.
@@ -141,8 +140,8 @@ Shared: [quick-log §4.3](quick-log-addendum.md#43-sized-to-content-d13) governs
 **After-Stop mode**, title "Pump":
 - **No close button.** The entry is already saved. Swipe down equals "Not now".
 - **Note** (recessed, radius 26): a check chip, "Pump saved, 14 min", "2:58 to 3:12 AM. Add the amount now or later.", and a trailing raised "Undo" capsule (section 4).
-- **Amount control:** empty, with the suggestion chip "Last: 100".
-- **Primary:** "Add amount". It's disabled (opacity 0.42) until a value is set.
+- **Amount control:** starts at last pumped amount, same rule as log mode. Same when adding an amount to a saved pump later.
+- **Primary:** "Add amount". Disabled (opacity 0.42) while the amount is "Not set".
 - **Secondary:** a text button "Not now", 48 tall, `textSecondary`. It leaves the amount unknown (nil), never 0.
 - **"Add amount"** attaches the amount to the same pump by ID. After the commit: `.success` and "Pump amount saved".
 
@@ -156,9 +155,8 @@ Extends the existing `BottleEntrySheet`. Title "Bottle", same sheet shell as sec
   - Build it custom. Wrap it in `.accessibilityRepresentation { Picker("Milk", selection: $milk) { ... }.pickerStyle(.segmented) }`.
   - Selection is optional: none on first use. Read the last bottle's milk type from the protected journal ([owner choice B](https://github.com/changelog-app/changelog/issues/243#issuecomment-7734191079)). Do not copy it to `UserDefaults`.
 - **Amount control** (section 9):
-  - Prefill with the last bottle amount only if valid in the selected unit. Otherwise leave the amount blank and omit its suggestion chip.
+  - Prefill with the last bottle amount only if valid in the selected unit. Otherwise leave the amount blank.
   - Caption "Same as the last bottle" when either value came from memory.
-  - Chips 60, 90, 120, 150, with the matching chip selected.
 - Disable "Log bottle" for malformed, nonpositive or over-limit input. Show the matching inline hint from section 10. Blank is valid.
 - **Saved banner:** "Bottle saved".
 
@@ -170,9 +168,8 @@ Extends the existing `BottleEntrySheet`. Title "Bottle", same sheet shell as sec
 | Stepper | Recessed, radius 34, height 84, padding 14. Raised 56 pt circles with `minus` / `plus` (`.buttonRepeatBehavior(.enabled)`). Step 10 mL or 0.5 fl oz. Range 0 to 500 mL / 0 to 16 fl oz. Minus is disabled (opacity 0.38) when empty |
 | Value | `amountValue`: `.system(size: amountSize, weight: .bold)` with `.monospacedDigit()`, `@ScaledMetric(relativeTo: .largeTitle) var amountSize = 44`. Unit at 20 pt Semibold in `textSecondary`. Empty: "Not set" at 26 pt Semibold in `textSecondary`. Tapping the value opens a decimal-pad `TextField` (repo parsing) |
 | Caption | `rowSubtitle` in `textSecondary`, 8 below the stepper |
-| Chips | Raised capsules, 44 tall, gap 10, `pillLabel` at 16. The suggestion chip is 1.8× wider. Selected: fill `chipFill`, text `chipGlyph`, 1.5 pt `chipGlyph` stroke. Show the pump unit once next to the preset row. mL: bottle 60, 90, 120, 150; pump 60, 90, 120. fl oz: bottle 2, 3, 4, 5; pump 2, 3, 4 |
 | Clear | "Clear amount", 44 pt tall, `textSecondary`. Hidden when empty. Bottle defaults use [the inline Clear button](quick-log-addendum.md#42-where-it-goes) |
-| VoiceOver | Stepper and value form one adjustable element: label "Amount", value "120 milliliters" or "Not set", with `.accessibilityAdjustableAction` stepping by one step. Chips read "120 milliliters", and the suggestion "Last pump, 110 milliliters" |
+| VoiceOver | Stepper and value form one adjustable element: label "Amount", value "120 milliliters" or "Not set", with `.accessibilityAdjustableAction` stepping by one step |
 
 Typed amounts must be positive and at most 500 mL or 16 fl oz, depending on the selected unit. Apply this limit in bottle and pump sheets and the entry editor. If a unit change puts the amount over the limit, show the hint and disable saving; do not clamp.
 
@@ -192,7 +189,7 @@ The editor accepts an unchanged legacy amount, even above the limit, so other fi
 | Bottle sheet | "Bottle", "MILK", "Breast milk", "Formula", "AMOUNT", "Same as the last bottle", "Clear", "WHEN", "Log bottle" |
 | Malformed or nonpositive amount | "Enter an amount greater than zero, or leave it blank." |
 | Over-limit amount, selected unit | "Enter up to 500 mL, or leave it blank." / "Enter up to 16 fl oz, or leave it blank." |
-| Pump sheet, log | "Log a past pump", "Total from both sides.", "Last: 110", "DURATION", "Duration", "Not set", "ENDED", "Now", "Log pump" |
+| Pump sheet, log | "Log a past pump", "Total from both sides.", "Clear amount", "DURATION", "Duration", "Not set", "ENDED", "Now", "Log pump" |
 | Pump sheet, after Stop | "Pump", "Pump saved, 14 min", "2:58 to 3:12 AM. Add the amount now or later.", "Add amount", "Not now" |
 | Banners | "Pump saved", "Pump amount saved", "Already stopped by Partner at 3:10 AM", "Undo", "Couldn't save the pump" / "Your entry is kept on this screen." / "Retry" / "Discard" |
 | Announcements | "Pumping stopped. Nursing continues." / "Nursing stopped. Pumping continues." / "Nursing resumed" / "Pumping resumed" |
@@ -211,7 +208,6 @@ The editor accepts an unchanged legacy amount, even above the limit, so other fi
     "runningCardGap": 12,
     "timelineSwitchInRow": { "height": 44, "leadingInset": 46 },
     "amountStepper": { "height": 84, "radius": 34, "padding": 14, "stepButton": 56, "value": 44, "unit": 20, "empty": 26 },
-    "amountChip": { "height": 44, "gap": 10, "suggestionWidthFactor": 1.8, "selectedStroke": 1.5 },
     "milkToggle": { "height": 56, "padding": 4, "gap": 4, "check": 18 },
     "unitToggle": { "visualHeight": 36, "hitHeight": 44, "padding": 3, "minOptionWidth": 54 },
     "sheetRow": { "minHeight": 68, "radius": 30, "stepButton": 44 },
@@ -265,5 +261,5 @@ case pump(amount: Volume?, duration: TimeInterval?)   // "Log a past pump"; even
 
 - `mockups/pump/quicklog-{light,night}-{idle,nursing,pumping,both}.png`
 - `mockups/pump/timeline-{light,night}.png`, `mockups/pump/timeline-night-both.png`
-- `mockups/pump/{bottle-sheet,pump-sheet,pump-menu}-{light,night}.png`
+- `mockups/pump/pump-menu-{light,night}.png`
 - `assets/glyph-pump.svg`

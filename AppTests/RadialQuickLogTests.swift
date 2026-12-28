@@ -61,6 +61,28 @@ struct RadialQuickLogTests {
     #expect(choices().allSatisfy { !$0.lastUsed })
   }
 
+  @Test(arguments: [
+    (VolumeUnit.milliliters, ["60", "90", "120"], 90.0),
+    (VolumeUnit.fluidOunces, ["2", "3", "4"], 3.0),
+  ])
+  func pumpChoicesOwnTheirAmounts(unit: VolumeUnit, labels: [String], last: Double) async throws {
+    let directory = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
+    defer { try? FileManager.default.removeItem(at: directory) }
+    let store = QuickLogStore(
+      journal: Journal(url: directory.appending(path: "events.jsonl")), publisher: .discarding)
+    await store.refresh()
+    func choices() -> [RadialSlot.Choice] {
+      RadialSlot.pump.choices(store: store, unit: unit, times: [15])
+    }
+
+    #expect(choices().map(\.label) == labels)
+    #expect(choices().allSatisfy { !$0.lastUsed })
+    let amount = Volume(value: last, unit: unit)
+    try #require(
+      await store.save(CareEvent(date: .now - 60, kind: .pump(amount: amount, duration: nil))))
+    #expect(choices().map(\.lastUsed) == [false, true, false])
+  }
+
   @Test func undoBackdatedNursingStartThenStartAndStopWithTap() async throws {
     let directory = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
     defer { try? FileManager.default.removeItem(at: directory) }

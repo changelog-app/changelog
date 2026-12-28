@@ -224,6 +224,19 @@ extension XCUIApplication {
       field.typeText(text)
     }
   }
+
+  /// Bottle and Pump sheets: replaces what the sheet filled in.
+  @MainActor
+  func enterAmount(_ text: String, field id: String = "bottleAmount") {
+    let amount = descendants(matching: .any).matching(identifier: "amountValue").firstMatch
+    _ = amount.waitForExistence(timeout: 10)
+    _ = amount.wait(for: \.isEnabled, toEqual: true, timeout: 10)
+    amount.tap()
+    let field = textFields[id]
+    XCTAssertTrue(field.waitForExistence(timeout: 5), "Amount field did not open")
+    replaceText(in: field, with: text)
+    buttons["Done"].tap()
+  }
 }
 
 extension TourCase {
