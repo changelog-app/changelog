@@ -7,7 +7,7 @@ from urllib.parse import urlencode
 
 from . import diagnose, flakes
 from .canary import main_red
-from .owner_identity import LOGIN_PATTERN
+from .owner_identity import LOGIN_PATTERN, author
 from .parking import REPAIR_PARK
 from .watchdog import LOG
 
@@ -101,7 +101,7 @@ def eligible(pr, repo, allowed):
     return (pr["state"] == "open" and pr["base"]["ref"] == "main" and
             (pr["head"]["repo"] or {}).get("full_name") == pr["base"]["repo"]["full_name"] == repo and
             not any(label["name"] in {"factory:halt", "factory:parked"} for label in pr["labels"]) and
-            (pr["user"]["id"] in {198982749, 49699333} or pr["user"]["login"] in allowed))
+            (pr["user"]["id"] in {198982749, 49699333} or author(pr)["login"] in allowed))
 
 
 def unacquired(request, run):

@@ -57,7 +57,19 @@ made mergeable by one agent on a free Mac. Planning, review and release stay.
 - Everything sent is public before the privacy scan. Mac holds public code, public issue text and
   synthetic data only; saved files are searched for the key first.
 - `push` (Linux): only main's code runs, patch is data. Privacy scan, gitleaks, then branch
-  `mac-builder/<issue>-<run>`. No PR. Workflow and factory files refused.
+  `mac-builder/<issue>-<run>`. Workflow and factory files refused.
+- Goal (owner 2026-12-27, from chat): "everything can be done on the cloud, without this laptop". Starting the first build stays by hand.
+- Text: agent writes title and description (`pull-request.md`); `builder done` and `push` run the same check on it, both scans read it
+  with the change. Title = commit message too. No pictures in it: PR round takes them.
+- `open` (Linux; owner 2026-12-28, from chat): the builder opens its own PRs with the factory App's existing key, in this job only,
+  token limited to pull requests: can't push or merge. A PR from the run's own token would wait for a tap before its checks start
+  ([GitHub](https://docs.github.com/en/actions/how-tos/write-workflows/choose-when-workflows-run/trigger-a-workflow)). Key never
+  reaches a Mac or an agent. No PR for a replay (closed idea or `until`) or an idea with `factory:halt`.
+  Factory treats such a PR as the owner's own (`owner_identity.author`): review, holds, merge queue, overlap, stall notes. Only a run
+  he started opens one. App PRs from other branches keep their rules.
+- Fix rounds that start by themselves (owner 2026-12-28, from chat): allowed after a must-fix, a failed check or a conflict, at most two
+  per PR, never under `factory:halt` or `factory:parked`, started with his token. Stays off until one round started by hand has
+  worked. Not built yet. `factory:parked` on the idea only keeps Copilot away from it and doesn't count; on the PR it does.
 - Invariants pin jobs, secrets, permissions, owner check.
 - First use: replays of #722 and #691 from their old base. Never merged.
 
@@ -96,5 +108,5 @@ No thinking time in it. It ran the version from [#792](https://github.com/change
   of a real idea with the agent. The owner's next small one shows it.
 
 ## Consequences
-No key created or widened. Worst case Copilot spend ([threat model](../THREAT-MODEL.md)). Pilot
+No key created. App key: one more job, see `open`. Worst case Copilot spend ([threat model](../THREAT-MODEL.md)). Pilot
 ends with a report; keep, change or delete this workflow then.

@@ -17,7 +17,7 @@ import sys
 import zipfile
 
 from . import design
-from .owner_identity import is_owner, owner_login
+from .owner_identity import author, is_owner, owner_login
 from .watchdog import BOT_ID, COPILOT_ID, LINKS, GitHubOperationError, api, run, timestamp
 
 WORKFLOW = "actions/workflows/factory-review.lock.yml"
@@ -511,9 +511,9 @@ def history(thread, pr, last):
         if not verdicts(found):
             return ""
         since = since[since.index(verdicts(found)[-1][2]) + 1:]
-    author, earlier = pr["user"]["id"], [f"> {key} {text}" for key, text in claims(found).items()]
+    mine, earlier = author(pr)["id"], [f"> {key} {text}" for key, text in claims(found).items()]
     # Copilot's replies quote the request they answer, marker included; the author's account also posts such requests.
-    replies = [c["body"] for c in since if (user := (c.get("user") or {}).get("id")) == COPILOT_ID or user == author
+    replies = [c["body"] for c in since if (user := (c.get("user") or {}).get("id")) == COPILOT_ID or user == mine
                and "<!-- factory-" not in c["body"] and not c["body"].lstrip().startswith("@copilot")]
     return (("Must-fix items from the earlier factory reviews, oldest first:\n\n" + ("\n".join(earlier) or "none") + "\n\n"
              if last else "") + "The author's replies (claims to check, not decisions):\n\n"

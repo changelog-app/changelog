@@ -336,6 +336,10 @@ class ReviewTests(unittest.TestCase):
         self.assertNotIn("earlier factory reviews", text)
         self.assertIn(replies, text)  # Copilot can't always edit the description (#684).
         self.assertIn("\nlast=\n", text)
+        for who in (r["user"] for r in rows if r["user"]["id"] == 7):  # The owner answers for a PR his Mac builder run opened.
+            who["id"] = 49215128
+        pr |= {"user": {"id": 368122559}, "head": pr["head"] | {"ref": "mac-builder/1-900"}, "base": pr["base"] | {"repo": {"full_name": "o/r"}}}
+        self.assertIn(replies, collect("review"))
         files.append(files[0] | {"filename": "App/Sync/F.swift", "patch": "F" * 90_000})  # 540 KB: never a blind last verdict.
         pr["changed_files"] = 6
         with self.assertRaisesRegex(ValueError, "every sensitive file"):

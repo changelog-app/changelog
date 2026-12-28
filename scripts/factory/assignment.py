@@ -15,7 +15,7 @@ import subprocess
 
 from scripts.ci_paths import APP, hit, names, touches
 from scripts.factory import decisions as d, shots
-from scripts.factory.owner_identity import is_owner
+from scripts.factory.owner_identity import author, is_owner
 from scripts.factory.watchdog import FIXES, LINKS
 from scripts.factory.planner import (admitted_issue, form_requires_decision, parse_comment, revision,
                                      sensitive_areas)
@@ -289,7 +289,7 @@ def plan_paths(read, number, plan=None):
 
 def local(repo, pull, allowed):
     """A laptop session's open PR: takes no seat, but its files conflict all the same (owner 2026-12-25)."""
-    return (pull["user"].get("login") in allowed and (pull["head"]["repo"] or {}).get("full_name") == repo
+    return (author(pull).get("login") in allowed and (pull["head"]["repo"] or {}).get("full_name") == repo
             and not pull["head"]["ref"].startswith("copilot/") and not labels(pull) & STOP)
 
 
@@ -315,7 +315,7 @@ def in_flight(read, issues, pulls, seats, allowed):
     else back: no app file, or its PR's entry has them. A parked or idle PR lets others pass, never its own idea."""
     ideas, opened = {i["number"] for i in issues}, {p["number"]: p for p in pulls}
     own = {p["number"]: ideas & {int(m) for m in LINKS.findall(p["body"] or "")} for p in pulls}
-    found = {i: None for p in pulls if (p["user"]["id"] == COPILOT or p["user"].get("login") in allowed)
+    found = {i: None for p in pulls if (p["user"]["id"] == COPILOT or author(p).get("login") in allowed)
              and (p["head"]["repo"] or {}).get("full_name") == read.repo for i in own[p["number"]]}
     for n in {*seats, *(p["number"] for p in pulls if local(read.repo, p, allowed)), *building(read, ideas)}:
         changed, plans = set(), {n}

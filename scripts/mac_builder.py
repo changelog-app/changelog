@@ -1,6 +1,6 @@
 """Mac builder pilot (owner 2026-12-26, ADR 0026): one Copilot agent builds a planned idea on a free GitHub Mac.
 
-.github/workflows/mac-builder.yml runs brief, watch, prepare, agent, finish and, on Linux, push, from main's copy.
+.github/workflows/mac-builder.yml runs brief, watch, prepare, agent, finish and, on Linux, push and open, from main's copy.
 The agent runs `builder build|look|unit|ui|lint|wait|done|stuck`: one at a time, the next one waits. One simulator stays on for
 the whole run: a restart before each command cost about 4 minutes.
 """
@@ -34,6 +34,11 @@ DENIED = ("sudo", "curl", "wget", "gh", "ps", "xcodebuild", "npm", "npx", "pip",
           "git clone", "git push", "git remote", "git commit", "git ls-remote")
 TOOLS = "bash,read_bash,stop_bash,list_bash,view,create,edit,grep,glob,skill"
 SHA = re.compile(r"[0-9a-f]{40}")
+TITLE = re.compile(r"(?:feat|fix|perf|refactor|design|docs|test|chore)(?:\([a-z0-9-]+\))?: [^\s#@<`][^#@<`\n]{0,79}")
+# What GitHub or the factory reads as a link to an issue, wherever it stands.
+NAMING = re.compile(r"(?i)\b(?:part of|close[sd]?|fix(?:e[sd])?|resolve[sd]?)\b[\s:]*(?:https?://(?:www\.)?github\.com/)?"
+                    r"(?:[\w.-]+/[\w.-]+)?(?:#|/issues/|/pull/|GH-)\d+")
+TEXT = 7000  # The review reads 8,000 characters of a description (scripts/factory/review.py), `push` adds a few.
 ROOT = Path(os.environ.get("RUNNER_TEMP", "/nonexistent")) / "pilot"
 APP, SAVE, OUT, STATE = ROOT / "app", ROOT / "save", ROOT / "out", ROOT / "state.json"
 DERIVED = ROOT.parent / "derived"
@@ -466,12 +471,33 @@ def lint():
     passed("lint", mark)
 
 
+def described(file, issue):
+    """The pull request the agent wrote: title and text. `open` posts it as it is, so nothing in it may call a person or
+    Copilot, close another idea or look like a factory marker."""
+    title, _, text = (file.read_text() if file.exists() else "").strip().partition("\n")
+    text = text.strip()
+    code = re.compile(r"```.*?```|`[^`\n]*`", re.S)
+    wrong = [why for bad, why in (
+        (not TITLE.fullmatch(title) or NAMING.search(title), "the first line is the title, like `feat(timeline): swipe left to delete an entry`, "
+                                     "at most 80 characters after the colon, without # @ < backticks or an issue"),
+        (len(NAMING.findall(text)) != 1 or not re.search(rf"(?m)^(?:Fixes|Part of) #{int(issue)}\b", text),
+         f"one line starts with `Fixes #{int(issue)}`, or with `Part of #{int(issue)}` if something is missing, and no other "
+         "words close an issue or call this a part of one"),
+        ("@" in code.sub("", text) or "@copilot" in text.lower(), "no @ outside code, and no call to Copilot anywhere"),
+        ("<!--" in text, "no HTML comments"),
+        (len(text) > TEXT, f"it is too long: {len(text)} of {TEXT} characters")) if bad]
+    if wrong:
+        raise SystemExit(f"Not done. Correct {file}: {'; '.join(wrong)}.")
+    return title, text
+
+
 def done():
     mark, marks, paths = tree(), load()["passed"], changed()
     needed = ["unit", "lint"] + ["ui"] * any(path.startswith(("App/", "Shared/", "Widgets/")) for path in paths)
     missing = [name for name in needed if marks.get(name) != mark] + ["a change"] * (not paths)
     if missing:
         raise SystemExit(f"Not done. Missing for the current code: {', '.join(missing)}.")
+    described(SAVE / "pull-request.md", load()["issue"])
     update(finished="done", proven=mark, ended=time.time())
     print("Done. End your turn.")
 
@@ -561,6 +587,7 @@ def check_paths(*git):
 def push():
     base, issue = os.environ["BASE"], int(os.environ["ISSUE"])
     result = Path(os.environ["RESULT"])
+    title, text = described(result / "pull-request.md", issue)
     work = Path(tempfile.mkdtemp())
     remote = f"https://github.com/{os.environ['GH_REPO']}"
     git = ["git", "-c", "user.name=github-actions[bot]", "-c", f"user.email={BOT}+github-actions[bot]@users.noreply.github.com",
@@ -570,25 +597,55 @@ def push():
     sh(*git, "checkout", "-q", "FETCH_HEAD")
     sh(*git, "apply", "--index", result / "change.patch")
     paths = check_paths(*git)
-    sh(*git, "commit", "-q", "-m", f"feat: build idea on Mac\n\nRefs #{issue}")
+    sh(*git, "commit", "-q", "-m", f"{title}\n\nRefs #{issue}")
     head = read(*git, "rev-parse", "HEAD").strip()
+    # Both scans also read the pull request: as a file in one more commit, which stays here.
+    blob = read(*git, "hash-object", "-w", "--no-filters", result / "pull-request.md").strip()
+    sh(*git, "update-index", "--add", "--cacheinfo", f"100644,{blob},pull-request.md")
+    sh(*git, "commit", "-q", "-m", "text")
+    scanned = read(*git, "rev-parse", "HEAD").strip()
     output = work.parent / f"{work.name}.scan"
     # Main's scanner on the other repository: `git` reads GIT_DIR.
     sh("python3", "-m", "scripts.factory.privacy_scan", "scan",
-       env=os.environ | {"BEFORE": base, "AFTER": head, "GIT_DIR": str(work / ".git"), "GITHUB_OUTPUT": str(output)})
+       env=os.environ | {"BEFORE": base, "AFTER": scanned, "GIT_DIR": str(work / ".git"), "GITHUB_OUTPUT": str(output)})
     if output.read_text().strip() != "hit=false":
         raise SystemExit("privacy check failed")
     sh("gitleaks", "git", "--no-banner", "--redact=100", "--log-level", "error", "--ignore-gitleaks-allow",
-       f"--log-opts={base}..{head}", work)
+       f"--log-opts={base}..{scanned}", work)
     branch = f"mac-builder/{issue}-{os.environ['GITHUB_RUN_ID']}"
     sh(*git, "-c", "credential.helper=", "-c", "credential.helper=!gh auth git-credential",
-       "push", "-q", remote, f"HEAD:refs/heads/{branch}")
+       "push", "-q", remote, f"{head}:refs/heads/{branch}")
     print(f"Pushed {branch}: {len(paths)} files.")
+    text += (f"\n\nBuilt by the Mac builder ([ADR 0026]({remote}/blob/main/docs/decisions/0026-mac-builder-pilot.md)), run "
+             f"[{os.environ['GITHUB_RUN_ID']}]({remote}/actions/runs/{os.environ['GITHUB_RUN_ID']}). "
+             "Privacy scan and gitleaks passed on this change and this text before the push.")
+    pull = json.dumps({"title": title, "body": text, "head": branch, "base": "main"})
+    with open(os.environ["GITHUB_OUTPUT"], "a") as out:
+        print("pull=" + base64.b64encode(pull.encode()).decode(), file=out)
+
+
+def open_pull():
+    """The factory App opens it: a pull request from the run's own token starts no checks without a tap. Its token here can
+    write pull requests and nothing else; reading is the run's own token. Started again, it finds the one it made."""
+    issue, repo, pull = int(os.environ["ISSUE"]), os.environ["GH_REPO"], json.loads(base64.b64decode(os.environ["PULL"]))
+    idea = json.loads(read("gh", "api", f"repos/{repo}/issues/{issue}"))
+    halted = any(label["name"] == "factory:halt" for label in idea["labels"])
+    if os.environ["UNTIL"] or idea["state"] != "open" or halted:  # The first two are replays, never merged.
+        said = f"No pull request: {'this idea is halted' if halted else 'this was a replay'}. The branch is `{pull['head']}`."
+    else:
+        path = f"repos/{repo}/pulls"
+        found = json.loads(read("gh", "api", f"{path}?state=all&head={repo.split('/')[0]}:{pull['head']}"))
+        [made, *_] = found or [json.loads(sh("gh", "api", "--method", "POST", path, "--input", "-", input=json.dumps(pull).encode(),
+                                             stdout=subprocess.PIPE, env=os.environ | {"GH_TOKEN": os.environ["APP_TOKEN"]}).stdout)]
+        said = f"### [Pull request #{made['number']}]({made['html_url']})\n\n{pull['title']}"
+    print(said)
+    with open(os.environ["GITHUB_STEP_SUMMARY"], "a") as out:
+        print(said, file=out)
 
 
 WORK = {"first": first, "build": build, "look": look, "unit": unit, "ui": ui, "lint": lint}
-NOW = {"brief": brief, "watch": watch, "prepare": prepare, "agent": agent, "finish": finish, "push": push, "job": job,
-       "wait": wait, "done": done, "stuck": stuck}
+NOW = {"brief": brief, "watch": watch, "prepare": prepare, "agent": agent, "finish": finish, "push": push,
+       "open": open_pull, "job": job, "wait": wait, "done": done, "stuck": stuck}
 
 if __name__ == "__main__":
     command, *rest = sys.argv[1:] or [""]
