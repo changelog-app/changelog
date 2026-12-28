@@ -220,6 +220,8 @@ fix round you started by hand has worked, set the Actions variable `MAC_BUILDER_
 under **Settings > Secrets and variables > Actions > Variables**. Any other value turns it off again.
 
 If GitHub has no Mac for a build, the factory starts it again, up to five times within a day.
+That includes a fix round that started by itself, even if you have turned `MAC_BUILDER_FIXES`
+off since. When the factory gives up, it says so in a comment on the idea.
 Cancel the run if you no longer want it. A run you gave a commit, a time or a run ID isn't
 repeated: open it and choose **Re-run failed jobs**.
 

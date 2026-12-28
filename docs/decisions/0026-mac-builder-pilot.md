@@ -131,9 +131,12 @@ made mergeable by one agent on a free Mac. Planning, review and release stay.
   commit, a new one takes the newest `main` or the PR's version and checks overlap again. Only runs titled `newest version` (the number
   was all he typed): nobody can read `base`, `until` or `resume` back, such a run he re-runs himself. A lost fix round counts as his start
   too: same token, nobody can tell them apart. Never next to another builder run, whoever started it, nor while any open issue or PR has
-  `factory:halt`. Counted from GitHub's run list, no
-  notes: read again right before a start, and the job ends only once the new run is in it. Five used up or a day over: a warning in the
-  controller's log, no comment. One start per controller pass, fix rounds and this together: GitHub lists a new run a little late.
+  `factory:halt`. Counted from GitHub's run list:
+  read again right before a start, and the job ends only once the new run is in it. Five used up or a day over: one comment on the idea,
+  never on its PR (owner 2026-12-28, from chat): how many tries since when, how to start by hand. Job gets `issues: write` for that, with
+  GitHub's own token; his token only starts builds. Hidden marker in the comment names the newest lost run and ends the count: what he
+  starts later is a new start, with five more and a comment of its own. Not the first lost run: that one drops out of the two-day
+  list, then the comment would come again. One start per controller pass, fix rounds and this together: GitHub lists a new run a little late.
 - Invariants pin jobs, secrets, permissions, owner check.
 - First use: replays of #722 and #691 from their old base. Never merged.
 
