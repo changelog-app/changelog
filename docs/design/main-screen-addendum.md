@@ -1,19 +1,20 @@
 # Pebble addendum: one main screen
 
-**Approved design: pending.** Round 3, [owner direction: Today with a smaller Last diaper banner](https://github.com/changelog-app/changelog/issues/798#issuecomment-8147426170).
-Draft only. The [Mac builder](https://github.com/changelog-app/changelog/issues/798#issuecomment-8146810646) implements the chosen direction after design merges.
+**Approved design: Today, round 3, variant 1.** [Owner approval on #798, 2026-12-28](https://github.com/changelog-app/changelog/issues/798#issuecomment-8147627392).
+Today replaces the separate Today and Timeline tabs. Growth stays the second tab.
+The [Mac builder](https://github.com/changelog-app/changelog/issues/798#issuecomment-8146810646) implements this design after merge.
 
 [Main run 52263626398](https://github.com/changelog-app/changelog/actions/runs/52263626398) supplies the real controls and Timeline.
 The two-tab preview joins the selected clock and Growth crops. Keep native glass in the app.
 Top and halfway use the same synthetic log. The nursing example uses a separate overnight log.
 
-| [Round 3](mockups/main-screen/r3/round.json) | Top | Halfway | Previous evening while nursing | Dark |
-|---|---|---|---|---|
-| Today | [Mini banner](mockups/main-screen/r3/today-top-light.png) | [Whole strip](mockups/main-screen/r3/today-half-light.png) | [Clear list](mockups/main-screen/r3/today-far-nursing-light.png) | [Top](mockups/main-screen/r3/today-top-dark.png) |
+| Top | Halfway | Previous evening while nursing | Dark |
+|---|---|---|---|
+| <img src="mockups/main-screen/today-top-light.png" width="190" alt="Last feed above the smaller Last diaper banner"> | <img src="mockups/main-screen/today-half-light.png" width="190" alt="Log buttons above the first day line"> | <img src="mockups/main-screen/today-far-nursing-light.png" width="190" alt="Stop nursing pinned below older entries"> | <img src="mockups/main-screen/today-top-dark.png" width="190" alt="Today in dark mode"> |
 
 ## A. What moves
 
-**Recommend Today.** The first day line shows where to scroll. The list never changes height during a drag.
+The first day line shows where to scroll. The list never changes height during a drag.
 Keep [Bands](flat-addendum.md) over [Pebble §§2–11](pebble-spec.md): same palettes, type, glyphs, insets and row heights.
 
 Keep Today/Tonight in the inline title. Leave the large Last feed banner unchanged.
@@ -30,9 +31,9 @@ Keep a 44 pt minimum target and scroll clearance above footers.
 
 ## B. Navigation and history
 
-**Recommend one list with two scroll destinations** ([Pebble §10](pebble-spec.md#10-screens)).
+Use one list with two scroll destinations ([Pebble §10](pebble-spec.md#10-screens)).
 Launch at the top. Keep Settings at top left and Add entry at top right at every depth.
-Use the existing picker, including Note and past entries. Growth stays the second tab with its own navigation.
+Use the existing picker, including Note and past entries. Growth keeps its own navigation.
 
 - Today links, the widget Today URL, timer intents and Live Activity opens select the top, even from deep history.
   Keep requested sheets and quick actions. Timeline opens go to the first day line. Entry links reveal the matching row by ID.
@@ -51,7 +52,7 @@ Pump in the grid, the widget and the + picker opens the same Pump sheet directly
 Keep the amount and time rings. Pump entries stay editable in history and never count as feeds.
 Logging a pump leaves nursing and the estimate rules unchanged.
 
-**Recommend one full-width Stop nursing in the bottom accessory** ([Pebble §11](pebble-spec.md#11-components)).
+Use one full-width Stop nursing control in the bottom accessory ([Pebble §11](pebble-spec.md#11-components)).
 During nursing, replace Last feed with the nursing band and Switch. Keep the diaper below it and hide the estimate.
 
 At the top, Stop nursing replaces Nursing even if normally hidden. Before the slot loses full clearance,
@@ -62,7 +63,7 @@ Growth keeps its nursing accessory.
 
 ## D. Empty, offline and feedback
 
-**Recommend one feedback area above the accessory or tabs** ([Pebble §§11, 14–16](pebble-spec.md#14-copy)).
+Use one feedback area above the accessory or tabs ([Pebble §§11, 14–16](pebble-spec.md#14-copy)).
 
 - Empty: “Nothing here yet. Your first entry starts the day.” Omit missing diaper, empty charts and duplicate empty text.
   Keep the estimate's first-feed or off state and all configured actions. With entries but no feed, show “No feeds yet.”
@@ -76,7 +77,7 @@ Growth keeps its nursing accessory.
 
 ## E. Fit and access
 
-**Recommend native scrolling at all accessibility sizes** ([Pebble §15](pebble-spec.md#15-accessibility), [#422 choice A](https://github.com/changelog-app/changelog/issues/422)).
+Use native scrolling at all accessibility sizes ([Pebble §15](pebble-spec.md#15-accessibility), [#422 choice A](https://github.com/changelog-app/changelog/issues/422)).
 
 - Check the smallest supported iPhone in portrait at default text, including a 375 × 667 pt layout.
   Fit the idle banner, diaper, estimate and four actions between the bars. Spend spare space before the first day.
@@ -96,8 +97,15 @@ Growth keeps its nursing accessory.
 
 ## F. Build evidence
 
-**Recommend moving existing Today and Timeline cases, not adding launches.** Match the picked frames.
+Move existing Today and Timeline cases to the unified screen without adding launches. Match the four approved frames.
 Capture top, halfway and far in light and dark, idle and nursing. Check Pump opens its sheet while nursing.
 Check AX5 and Undo above Stop nursing on the smallest phone.
 Compare open time and scrolling against main's Timeline on the same phone with months of synthetic entries.
 Update two-tab references in product, design and usage docs with the build.
+
+## Rejected
+
+- Round 1: the accessory still paired Pump with Stop nursing. [Only nursing runs a timer after #807](https://github.com/changelog-app/changelog/issues/798#issuecomment-8147142952).
+- Round 2, Today: the narrow diaper time column wrapped “8h 50min ago”. The [owner chose a mini banner](https://github.com/changelog-app/changelog/issues/798#issuecomment-8147426170).
+- Round 2, Log: equal banners gave the diaper as much weight as the last feed.
+- Round 2, Journal: folding one action row at a time broke the continuous scroll the owner kept in Today.
