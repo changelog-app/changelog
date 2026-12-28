@@ -198,7 +198,8 @@ class Ideas:
         logs = dict(zip(wanted, source.each(log, list(wanted.values()))))
         with self.lock:
             base = self.base[1] if self.base and (self.base[0] or not wanted) else flow_idea.typical(f, logs)
-            self.base = bool(wanted) and None not in logs.values(), base
+            if self.flow is f:  # Not when a refresh came in between.
+                self.base = bool(wanted) and None not in logs.values(), base
         return flow_idea.html(flow_idea.story(f, n, logs), base, flow_idea.story(f, other, logs) if other else None)
 
 

@@ -52,9 +52,8 @@ IDEA_HOLDS = ("factory:halt", "factory:parked", "factory:rejected", "factory:blo
 # The factory gave up on its own.
 STUCK = ("factory:stalled", "factory:plan-failed")
 OWNER_LABELS = {"factory:halt", "factory:blocked", "shelved", "design:approved", "decision:made"}
-# Starting a deploy or a Mac build by hand is planned work, unless the one before it failed.
-BY_HAND = ("supabase-deploy.yml", "mac-builder.yml")
-DEPLOY_CAP = timedelta(minutes=15)  # The deploy job's own time limit.
+# Starting a deploy or a Mac build by hand is planned work, unless the one before it failed. With each job's time limit.
+BY_HAND = {"supabase-deploy.yml": timedelta(minutes=15), "mac-builder.yml": timedelta(minutes=300)}
 RECOVERED = {"failure", "cancelled", "timed_out", "startup_failure"}
 OPS = {"labeled", "unlabeled", "closed", "reopened", "added_to_merge_queue", "removed_from_merge_queue", "merged",
        "ready_for_review", "convert_to_draft", "head_ref_force_pushed"}
@@ -420,7 +419,7 @@ class Flow:
         asked = min((ts(e["t"]) for e in self.events.get(n, []) if e["e"] == "labeled" and e["label"] == "design:needed"
                      and not e["human"]), default=None)
         opened = any(r["path"].endswith("/" + PLANNER + ".lock.yml") and abs(ts(r["created"]) - filed) <= CREATION
-                     for r in self.runs.values()) if asked else False
+                     and ts(r["updated"]) >= asked for r in self.runs.values()) if asked else False
         return self.agent(n, PLANNER) + ([(filed, asked)] if opened else [])
 
     def windows(self, n, rec):
@@ -796,7 +795,7 @@ class Incidents:
             if run["path"].endswith("/" + r["workflow"]) and run["id"] != r["run"]:
                 tries = attempts_of(self.snap, run)
                 # An attempt that was run again has no end time of its own.
-                ends = [min(a + DEPLOY_CAP, b) for (_, a, _), (_, b, _) in zip(tries, tries[1:])] + [ts(run["updated"])]
+                ends = [min(a + BY_HAND[r["workflow"]], b) for (_, a, _), (_, b, _) in zip(tries, tries[1:])] + [ts(run["updated"])]
                 ended += [(start, conclusion) for (_, start, conclusion), end in zip(tries, ends)
                           if conclusion and end <= r["at"]]
         return bool(ended) and max(ended)[1] in RECOVERED

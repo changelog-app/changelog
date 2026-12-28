@@ -52,14 +52,15 @@ def hours(a, b):
     return (b - a).total_seconds() / 3600
 
 
-def build_parts(jobs, log):
+def build_parts(jobs, log, now):
     """[(start, end, step)] of one Mac build. Without `log` (`flow_fetch.build_log`) its tests count as writing."""
     out = []
     for job in jobs:
-        if not job["runner"] or not job["started"] or not job["completed"]:
+        if not job["runner"] or not job["started"]:
             continue
-        begin, end = ts(job["started"]), ts(job["completed"])
-        steps = [(name, ts(a), ts(b)) for name, a, b in job.get("steps", []) if a and b]
+        begin, end = ts(job["started"]), ts(job["completed"]) or now
+        # A step still running, or on a Mac that was lost, has no end of its own.
+        steps = [(name, ts(a), ts(b) or end) for name, a, b in job.get("steps", []) if a]
         agent = [s for s in steps if s[0].startswith("Agent")]
         if not agent:
             out.append((begin, end, "Handover" if job["name"] == "push" else "Setup"))
@@ -76,7 +77,7 @@ def build_parts(jobs, log):
 
 def builds(f, runs, logs):
     """{run id: [(start, end, step)]} of the Mac builds that got as far as the agent."""
-    out = {r["id"]: build_parts(flow.physical(f.jobs.get(r["id"], [])), logs.get(r["id"])) for r in runs}
+    out = {r["id"]: build_parts(flow.physical(f.jobs.get(r["id"], [])), logs.get(r["id"]), f.now) for r in runs}
     return {rid: parts for rid, parts in out.items() if any(step == "Copilot coding" for _, _, step in parts)}
 
 
@@ -102,14 +103,14 @@ def rounds(f, prs):
 def story(f, n, logs):
     """One idea: `road` = [(start, end, step, chapter)] in the order it happened, `sums` = hours by (chapter, step)."""
     rec, inside = f.record(n), [p for run in f.builds.get(n, []) for p in build_parts(
-        flow.physical(f.jobs.get(run["id"], [])), logs.get(run["id"]))]
+        flow.physical(f.jobs.get(run["id"], [])), logs.get(run["id"]), f.now)]
     road = []
     for a, b, part in f.segments(n, parts=True):
         cut = [(max(a, c), min(b, d), step) for c, d, step in inside if c < b and d > a] if part == "Mac build" else []
         road += cut or [(a, b, "Copilot coding" if part == "Mac build" else part)]
-    # Building ends with Copilot's first finished session, or when the change arrives as a pull request.
-    built = min((flow.first(f.events.get(p, []), "copilot_work_finished") or ts(f.items[p]["created"])
-                 for p in rec["prs"]), default=None)
+    # Building ends with Copilot's first finished session, or when the change arrives ready as a pull request.
+    built = min(((not flow.built_idea(f.items[p]["head"]) and flow.first(f.events.get(p, []), "copilot_work_finished"))
+                 or ts(f.items[p]["created"]) for p in rec["prs"]), default=None)
     sums, told, made = {}, [], builds(f, f.builds.get(n, []), logs)
     for a, b, step in flow.joined(road):
         chapter = STEPS[step][3]
@@ -121,7 +122,8 @@ def story(f, n, logs):
         told.append((a, b, step, chapter))
     return {"n": n, "title": rec["title"], "url": rec["url"], "open": rec["open"], "start": road[0][0], "end": road[-1][1],
             "road": told, "sums": sums, "builds": list(made.values()), "rounds": rounds(f, rec["prs"]),
-            "unread": any(not logs.get(rid) for rid in made),
+            "building": any(f.runs[rid]["status"] != "completed" for rid in made),
+            "unread": any(not logs.get(rid) and f.runs[rid]["status"] == "completed" for rid in made),
             "by_hand": any(f.kind(p) == "Off-factory PR" for p in rec["prs"])}
 
 
@@ -320,6 +322,8 @@ def html(mine, base, other=None):
                      + (f' The Mac build before is the average of {count(base["mac_count"], "build")}.' if mine["builds"] and base["builds"] else ""))
     if mine["by_hand"]:
         notes.append("Part of this idea was built by hand. That work isn't recorded, so it shows as waiting.")
+    if mine["building"]:
+        notes.append("A Mac build is running. Until it ends, its tests count as writing.")
     if mine["unread"]:
         notes.append("The details of a Mac build couldn't be read, so its tests count as writing.")
     return (f'<h3><a href="{esc(mine["url"])}">#{mine["n"]}</a> {esc(mine["title"])}</h3>'

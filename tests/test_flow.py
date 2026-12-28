@@ -349,6 +349,13 @@ class BuilderTests(unittest.TestCase):
         s["runs"][900]["attempt"] = 1
         self.assertEqual(flow.Incidents(s, flow.Flow(s, NOW), flow.interventions(s), NOW).list, [])
 
+    def test_planning_needs_a_planner_at_work(self):
+        filed = [ev("labeled", t(1), label="factory:parked"), ev("labeled", t(5), human=False, label="design:needed")]
+        for ended, want in ((t(5, 1), "Planning"), (t(1, 2), "On hold")):  # Until the design was asked for, or skipped.
+            planner = run(800, "main", "issues", ".github/workflows/factory-planner.lock.yml", t(1), updated=ended)
+            f = flow.Flow(snap([item(1)], {1: filed}, [planner]), flow.ts(t(6)))
+            self.assertEqual(f.segments(1)[0][2], want)
+
     def test_nobody_draws_while_an_idea_is_parked(self):
         events = [ev("labeled", t(2), human=False, label="design:needed"), ev("labeled", t(2), label="factory:parked"),
                   ev("unlabeled", t(5), label="factory:parked"), ev("labeled", t(6), human=False, label="design:approved")]
@@ -366,9 +373,22 @@ class IdeaTests(unittest.TestCase):
                          {"Setup": 5, "Trial": 10, "Copilot coding": 15, "Try": 10, "Round": 20, "Handover": 7})
         self.assertEqual((round(mine["sums"][2, "Mac wait"] * 60), round(mine["sums"][3, "Mac wait"] * 60)), (25, 30))
         self.assertFalse(mine["unread"])
-        lost = flow_idea.story(f, 1, {})
-        self.assertTrue(lost["unread"])
-        self.assertEqual(round(lost["sums"][2, "Copilot coding"] * 60), 45)
+        gone = flow_idea.story(f, 1, {})
+        self.assertTrue(gone["unread"])
+        self.assertEqual(round(gone["sums"][2, "Copilot coding"] * 60), 45)
+
+    def test_a_lost_or_running_build_is_no_setup_and_no_waiting(self):
+        s = built_on_a_mac()
+        s["jobs"][900][1]["steps"] = s["jobs"][900][1]["steps"][:2] + [["Agent, slice 1", t(5, 40), None]]  # The Mac died.
+        lost = flow_idea.story(flow.Flow(s, NOW), 1, {900: LOG})
+        self.assertEqual((round(lost["sums"][2, "Setup"] * 60), len(lost["builds"])), (5, 1))
+        s = built_on_a_mac(state="open")
+        del s["items"][2], s["runs"][901]
+        s["runs"][900] |= {"status": "in_progress", "conclusion": None}
+        s["jobs"][900] = [s["jobs"][900][0], s["jobs"][900][1] | {"completed": None, "steps": [["Agent", t(5, 40), None]]}]
+        mine = flow_idea.story(flow.Flow(s, flow.ts(t(8))), 1, {})
+        self.assertEqual((mine["building"], mine["unread"], (2, "Other") in mine["sums"]), (True, False, False))
+        self.assertEqual(round(mine["sums"][2, "Copilot coding"], 2), 2.33)
 
     def test_rounds_say_how_they_ended(self):
         s = built_on_a_mac()
@@ -811,6 +831,22 @@ class ReadTests(unittest.TestCase):
                 pages.side_effect = [[]]
                 flow_fetch.timelines(source, [item(1), item(2)])
                 self.assertEqual(pages.call_count, 3)
+
+
+class JobsTests(unittest.TestCase):
+    def test_a_running_mac_build_is_kept_and_read_again(self):
+        row = {"id": 1, "name": "build", "labels": ["xcode-27"], "started_at": t(5), "runner_name": "Mac",
+               "steps": [{"name": "Agent", "started_at": t(5, 5), "completed_at": None, "conclusion": None}]}
+        live = run(900, "main", "workflow_dispatch", flow.BUILDER, status="in_progress")
+        with tempfile.TemporaryDirectory() as folder:
+            self.addCleanup(os.umask, os.umask(0o077))
+            source = flow_fetch.Source("o/r", cache=folder)
+            with patch.object(source, "pages", return_value=[row]) as pages:
+                flow_fetch.jobs(source, [live])
+                self.assertEqual(source.load("jobs/900.json", None)["jobs"][0]["steps"], [["Agent", t(5, 5), None]])
+                for _ in range(2):
+                    flow_fetch.jobs(source, [live | {"status": "completed"}])
+                self.assertEqual(pages.call_count, 2)
 
 
 class BuildLogTests(unittest.TestCase):

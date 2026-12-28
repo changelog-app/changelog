@@ -323,7 +323,7 @@ def time_goes(p):
     for r in rows:
         label = f"#{r['n']} {r['title'][:34]}"
         for a, b, seg in m["segments"][r["n"]]:
-            if b < since:
+            if b < since or b - a < timedelta(minutes=1):  # A pixel is about 20 minutes here.
                 continue
             a = max(a, since)
             gantt.add_bar(y=[label], x=[(b - a).total_seconds() * 1000], base=[a.isoformat()], orientation="h",

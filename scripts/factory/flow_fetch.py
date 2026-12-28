@@ -346,7 +346,7 @@ def jobs(source, selected):
     def one(run):
         name = f"jobs/{run['id']}.json"
         cached = source.load(name, None)
-        if cached and cached["attempt"] == run["attempt"]:
+        if cached and cached["attempt"] == run["attempt"] and not cached.get("open"):
             return run["id"], cached["jobs"]
         try:
             rows = [job_facts(j, run["path"] == BUILDER) for j in source.pages(
@@ -355,8 +355,9 @@ def jobs(source, selected):
             # One unreadable run costs its Mac minutes and per-attempt rounds (run conclusion stands in), not the sync.
             print(f"::warning::Jobs unread for run {run['id']}: {error}")
             return run["id"], None
-        if run["status"] == "completed":
-            source.save(name, {"attempt": run["attempt"], "jobs": rows})
+        # A running Mac build is kept for the picked idea, and read again.
+        if run["status"] == "completed" or run["path"] == BUILDER:
+            source.save(name, {"attempt": run["attempt"], "jobs": rows, "open": run["status"] != "completed"})
         return run["id"], rows
     return {rid: rows for rid, rows in source.each(one, selected) if rows is not None}
 
