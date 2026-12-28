@@ -31,6 +31,8 @@ import uuid
 import zipfile
 
 OWNER, BOT, FACTORY_APP = 49215128, 41898282, 368122559
+IDENTITY = ("-c", "user.name=github-actions[bot]", "-c", f"user.email={BOT}+github-actions[bot]@users.noreply.github.com",
+            "-c", "core.hooksPath=/dev/null")
 MODEL, CLI, CREDITS = "claude-opus-5.6", "1.0.129", 3000
 RUN, SAVE_EVERY, LIMIT = 280 * 60, 10 * 60, 30 * 60  # Seconds: the agent, between saves, one command.
 BLOCKED = ("github.com", "www.github.com", "raw.githubusercontent.com", "codeload.github.com", "gist.github.com")
@@ -128,20 +130,55 @@ def own_pull(repo, issue):
     return found[0] if found else None
 
 
-def history(repo, head):
-    """git on a bare copy of both sides of a pull request. Outside the checkout, gone before the agent starts."""
-    store = ROOT / "history"
+def history(repo, folder, *commits):
+    """git in a new repository with these commits and all before them. File contents come when something reads them."""
+    folder.mkdir(parents=True, exist_ok=True)
 
     def git(*args, **options):
-        return subprocess.run(["git", "--git-dir", store, *args], capture_output=True, **{"check": True} | options)
-    git("init", "-q", "--bare")
+        return subprocess.run(["git", *IDENTITY, "-C", folder, *args], capture_output=True, text=True, errors="replace",
+                              **{"check": True} | options)
+    git("init", "-q")
     for key, value in (("url", f"https://github.com/{repo}"), ("promisor", "true"), ("partialclonefilter", "blob:none")):
         git("config", f"remote.origin.{key}", value)
-    git("fetch", "-q", "--no-tags", "--filter=blob:none", "origin", head, "refs/heads/main:refs/heads/main")
+    git("fetch", "-q", "--no-tags", "--filter=blob:none", "origin", *commits)
     return git
 
 
-def left_to_fix(repo, pull):
+def merge(git, base, main):
+    """`main` merged into `base` without anyone's help: (tree with conflict markers, files in conflict, what git says about them).
+    Same answer wherever it runs: the agent works on it, its patch applies to it."""
+    done = git("-c", "merge.conflictStyle=zdiff3", "-c", "core.abbrev=40", "-c", "core.quotePath=false",
+               "merge-tree", "--write-tree", "--name-only", base, main, check=False)
+    if done.returncode not in (0, 1):
+        done.check_returncode()
+    first, _, said = done.stdout.partition("\n\n")
+    tree, *files = first.splitlines()
+    return tree, files, [line for line in said.splitlines() if line.startswith("CONFLICT")]
+
+
+def merged(repo, folder, base, main):
+    """`merge` as a checkout: one commit without a past, which `main` and `base` replace in `push`."""
+    git = history(repo, folder, base, main)
+    tree, files, _ = merge(git, base, main)
+    git("checkout", "-q", git("commit-tree", tree, "-m", "merged").stdout.strip())
+    return tree, files
+
+
+def unsolved(folder, files, *where):
+    """Which of the files in conflict still have a marker, whatever its label says. A row of `=` can be a heading in Markdown."""
+    left = set()
+    for pattern, own in ((r"^(<{7}|\|{7}|>{7})( |$)", files), ("^={7}$", [name for name in files if not name.endswith(".md")])):
+        if own:
+            left |= set(subprocess.run(["git", "-c", "core.quotePath=false", "-C", folder, "grep", *where, "-lE", pattern, "--",
+                                        *(f":(literal){name}" for name in own)], capture_output=True, text=True).stdout.splitlines())
+    return sorted(left)
+
+
+def refused(path):
+    return path.startswith("scripts/factory/") or "/.git" in f"/{path}"
+
+
+def left_to_fix(repo, pull, conflicts):
     """What this version of the pull request still needs. Review text counts only from the factory's bot and for exactly this
     version, comments only from the owner."""
     review, number, head = factory("factory.review"), pull["number"], pull["head"]["sha"]
@@ -165,10 +202,14 @@ def left_to_fix(repo, pull):
             if c["user"]["id"] == OWNER and c["body"] and "<!-- factory-" not in c["body"]
             and not c["body"].lstrip().startswith(("/", "@copilot"))]
     new = [when for when, _, _ in said if when >= known]
-    if not (must or failed or new):
+    if not (must or failed or new or conflicts):
         stop(f"nothing to fix on #{number}. The review of this version asks for nothing, none of its checks has failed so far, "
              "and the owner wrote nothing since the builder's last run.")
-    print(f"Continues #{number}: {len(must)} must-fix, {len(failed)} error lines, {len(new)} new comments.")
+    print(f"Continues #{number}: {len(must)} must-fix, {len(failed)} error lines, {len(new)} new comments, "
+          f"{len(conflicts)} conflicts.")
+    if not (must or failed or new or factory("ci_paths").touches(conflicts)):
+        stop(f"#{number} only conflicts with main, in files no Mac is needed for: {', '.join(conflicts)}. Comment on it: "
+             "`@copilot merge main into this branch and resolve the conflicts`.")
     return "\n\n".join([
         f"# Pull request #{number} has this idea already. Fix only what follows", "## Must-fix from the review",
         "\n".join(must) or "None.", "## Failed checks", "\n".join(failed) or "None.",
@@ -218,16 +259,26 @@ def brief():
     if not pull and (why := factory("factory.assignment").builder_held(repo, issue, frozenset(json.loads(os.environ["ALLOWED_AUTHORS"])))):
         stop(f"#{issue} waits: {why}. Start it again when that work is merged or closed.")
     plan, decisions = plan_and_decisions(pages(f"issues/{issue}/comments"), until)
-    fixes = [left_to_fix(repo, pull)] if pull else []
+    fixes, conflict = [], ""  # The commit of `main` this run merges, only if git can't do it alone.
     ROOT.mkdir(parents=True, exist_ok=True)
     if pull:
-        git = history(repo, base)
-        merge = git("merge-tree", "--write-tree", "main", base, check=False)
-        if merge.returncode == 1:
-            stop(f"#{pull['number']} conflicts with main. Solve that first, for example with this comment on it: "
+        main = os.environ.get("MERGE") or api("commits/main")["sha"]
+        git = history(repo, ROOT / "history", base, main)
+        tree, files, said = merge(git, base, main)
+        if said and number and not os.environ["MERGE"]:  # Linux and Mac must merge the same commit.
+            stop(f"#{number} conflicts with main since this run started. Start again.")
+        # The whole result, not only the conflicts: git takes an edit along when `main` has moved the file. `push` repeats this merge.
+        ours = git("diff", "--name-only", "-z", "--no-renames", main, tree).stdout.split("\0")[:-1] if said else []
+        if wrong := [path for path in ours if refused(path)]:
+            stop(f"#{pull['number']} conflicts with main, and the merge changes {', '.join(wrong)}, which the builder never does. Comment on it: "
                  "`@copilot merge main into this branch and resolve the conflicts`.")
-        merge.check_returncode()
-        (ROOT / "pull.diff").write_bytes(git("diff", f"main...{base}").stdout)
+        fixes = [left_to_fix(repo, pull, files)]
+        if said:
+            conflict = main
+            fixes += ["## Conflicts with `main`", f"`main` is merged into your checkout. Solve these first. `<<<<<<< {base}` is the pull "
+                      f"request's side, `>>>>>>> {main}` is main's, the part between them starts from what both had.",
+                      "\n".join(f"- {line}" for line in said)]
+        (ROOT / "pull.diff").write_text(git("diff", f"{main}...{base}").stdout)
         text = pull["body"] or ""  # As `push` left it: the agent's own part. With anything else in it: all of it.
         own = re.fullmatch(r"(?s)(?:Fixes|Part of) #\d+\n\n(`{3,})\n(.*)\n\1\n\nBuilt by the Mac builder [^\n]*", text)
         (ROOT / "pull-request.md").write_text(f"{pull['title']}\n\n{own[2] if own else text}\n")
@@ -239,7 +290,7 @@ def brief():
     print(f"Brief: issue #{issue}, its plan, {len(decisions)} decisions, from {base}.")
     with open(os.environ["GITHUB_OUTPUT"], "a") as out:
         print(f"base={base}\nnumber={pull['number'] if pull else ''}\nbranch={pull['head']['ref'] if pull else ''}\n"
-              f"wording={wording(pull) if pull else ''}\n"
+              f"merge={conflict}\nwording={wording(pull) if pull else ''}\n"
               f"read={began:%Y-%m-%dT%H:%M:%SZ}", file=out)
 
 
@@ -343,8 +394,8 @@ def newest_save(folder):
     saved = max(folder.rglob("state.json"), key=lambda path: load(path)["saved"], default=None)
     if not saved:
         raise SystemExit("That run saved nothing. Start without `resume`.")
-    if any(load(saved)[name] != load()[name] for name in ("issue", "base")):
-        raise SystemExit("`resume` is a run of another issue or base commit.")
+    if any(load(saved).get(name, "") != load()[name] for name in ("issue", "base", "merge")):  # Older runs saved no `merge`.
+        raise SystemExit("`resume` is a run of another issue or commit, or `main` has moved since. Start without `resume`.")
     return saved.parent
 
 
@@ -352,8 +403,28 @@ def task(folder, pull):
     return "\n".join((folder / name).read_text() for name in ["continue.md"] * bool(pull) + ["prompt.md"])
 
 
+def checkout():
+    """The files to start from, without any history."""
+    APP.mkdir()
+    if main := os.environ["MERGE"]:
+        tree, files = merged(os.environ["GH_REPO"], APP, os.environ["BASE"], main)
+        update(conflicts=files)
+        shutil.rmtree(APP / ".git")
+        sh("git", "init", "-q", APP)
+        sh("git", "-C", APP, "add", "-Af")
+        sh("git", *IDENTITY, "-C", APP, "commit", "-q", "-m", "merged")
+        if read("git", "-C", APP, "rev-parse", "HEAD^{tree}").strip() != tree:  # The patch would not fit in `push`.
+            raise SystemExit("The merged files changed on their way to this Mac.")
+        return
+    sh("git", "init", "-q", APP)
+    sh("git", "-C", APP, "fetch", "-q", "--depth", "1", f"https://github.com/{os.environ['GH_REPO']}", os.environ["BASE"])
+    sh("git", "-C", APP, "checkout", "-q", "FETCH_HEAD")
+    (APP / ".git/FETCH_HEAD").unlink()
+
+
 def prepare():
-    update(started=time.time(), base=os.environ["BASE"], issue=os.environ["ISSUE"], pull=os.environ.get("NUMBER", ""), passed={},
+    update(started=time.time(), base=os.environ["BASE"], issue=os.environ["ISSUE"], pull=os.environ.get("NUMBER", ""), merge=os.environ["MERGE"],
+           passed={},
            phone=phone(), session=str(uuid.uuid4()))
     main = Path(os.environ["GITHUB_WORKSPACE"])
     (ROOT / "prompt.md").write_text(task(main / ".github/mac-builder", load()["pull"]))
@@ -364,11 +435,7 @@ def prepare():
     # Main may hold the shipped answer of a replay.
     for path in main.iterdir():
         shutil.rmtree(path) if path.is_dir() and not path.is_symlink() else path.unlink()
-    APP.mkdir()
-    sh("git", "init", "-q", APP)
-    sh("git", "-C", APP, "fetch", "-q", "--depth", "1", f"https://github.com/{os.environ['GH_REPO']}", os.environ["BASE"])
-    sh("git", "-C", APP, "checkout", "-q", "FETCH_HEAD")
-    (APP / ".git/FETCH_HEAD").unlink()
+    checkout()
     (APP / ".git/info/exclude").write_text(SCRATCH + "\n")
     notes = SAVE / "notes.md"
     if os.environ.get("RESUME"):
@@ -651,10 +718,13 @@ def written(folder, issue, pull):
 def done():
     mark, marks, paths = tree(), load()["passed"], changed()
     needed = ["unit", "lint"] + ["ui"] * any(path.startswith(("App/", "Shared/", "Widgets/")) for path in paths)
-    missing = [name for name in needed if marks.get(name) != mark] + ["a change"] * (not paths)
+    missing = [name for name in needed if marks.get(name) != mark] + ["a change"] * (not paths and not load()["merge"])
     if missing:
         raise SystemExit(f"Not done. Missing for the current code: {', '.join(missing)}.")
-    written(SAVE, load()["issue"], load()["pull"])
+    state = load()
+    if state["merge"] and (left := unsolved(APP, state["conflicts"])):
+        raise SystemExit(f"Not done. Conflict markers are left in {', '.join(left)}.")
+    written(SAVE, state["issue"], state["pull"])
     update(finished="done", proven=mark, ended=time.time())
     print("Done. End your turn.")
 
@@ -734,43 +804,51 @@ def job(log, name, *args):
 
 # Linux, with the write token. Only main's code runs here; the patch is data.
 
-def check_paths(*git):
+def check_paths(*git, main=""):
     paths = read(*git, "diff", "--cached", "--name-only", "-z", "--no-renames").split("\0")[:-1]  # Without -z git quotes names.
-    if not paths or any(p.startswith("scripts/factory/") or "/.git" in f"/{p}" for p in paths):
+    if not (paths or main) or any(map(refused, paths)):  # A merge may be right as git left it: a file one side deleted.
         raise SystemExit("The change is empty or touches workflows, git settings or the factory.")
     return paths
 
 
 def push():
     base, issue, number, run = os.environ["BASE"], int(os.environ["ISSUE"]), os.environ["NUMBER"], os.environ["GITHUB_RUN_ID"]
+    main = os.environ["MERGE"]
     result = Path(os.environ["RESULT"])
     title, text = written(result, issue, number)
     # The same commit when this job runs again: it may have been stopped between the push and its output for `open`.
     dated = os.environ | {"GIT_AUTHOR_DATE": os.environ["READ"], "GIT_COMMITTER_DATE": f"@{int(load(result / 'state.json')['ended'])} +0000"}
     work = Path(tempfile.mkdtemp())
     remote = f"https://github.com/{os.environ['GH_REPO']}"
-    git = ["git", "-c", "user.name=github-actions[bot]", "-c", f"user.email={BOT}+github-actions[bot]@users.noreply.github.com",
-           "-c", "core.hooksPath=/dev/null", "-C", str(work)]
-    sh("git", "init", "-q", work)
-    sh(*git, "fetch", "-q", "--depth", "1", remote, base)
-    sh(*git, "checkout", "-q", "FETCH_HEAD")
-    sh(*git, "apply", "--index", result / "change.patch")
-    paths = check_paths(*git)
-    sh(*git, "commit", "-q", "-m", f"{title}\n\nRefs #{issue}", env=dated)
+    git, message = ["git", *IDENTITY, "-C", str(work)], f"{title}\n\nRefs #{issue}"
+    if main:
+        _, files = merged(os.environ["GH_REPO"], work, base, main)
+    else:
+        sh("git", "init", "-q", work)
+        sh(*git, "fetch", "-q", "--depth", "1", remote, base)
+        sh(*git, "checkout", "-q", "FETCH_HEAD")
+    begin = read(*git, "rev-parse", "HEAD").strip()
+    sh(*git, "apply", "--index", *["--allow-empty"] * bool(main), result / "change.patch")
+    paths = check_paths(*git, main=main)
+    if main and (left := unsolved(work, files, "--cached")):
+        raise SystemExit(f"Conflict markers are left in {', '.join(left)}.")
+    sh(*git, "commit", "-q", *["--allow-empty"] * bool(main), "-m", message, env=dated)
     head = read(*git, "rev-parse", "HEAD").strip()
     output = work.parent / f"{work.name}.scan"
     # Main's scanner on the other repository: `git` reads GIT_DIR.
     sh("python3", "-m", "scripts.factory.privacy_scan", "scan",
-       env=os.environ | {"BEFORE": base, "AFTER": head, "GIT_DIR": str(work / ".git"), "GITHUB_OUTPUT": str(output)})
+       env=os.environ | {"BEFORE": begin, "AFTER": head, "GIT_DIR": str(work / ".git"), "GITHUB_OUTPUT": str(output)})
     # Its words directly: as the agent wrote them, and as they are sent.
-    files = [result / name for name in ("fix.md", "pull-request.md")]
-    words = "\n".join([file.read_text() for file in files if file.exists()] + [*(text or ())])
+    said = [result / name for name in ("fix.md", "pull-request.md")]
+    words = "\n".join([file.read_text() for file in said if file.exists()] + [*(text or ())])
     denylisted = runpy.run_path(str(Path(__file__).with_name("factory") / "privacy.py"))["denylisted"]
     if output.read_text().strip() != "hit=false" or denylisted(words, os.environ["FACTORY_PRIVACY_DENYLIST"]):
         raise SystemExit("privacy check failed")
     leaks = ("--no-banner", "--redact=100", "--log-level", "error", "--ignore-gitleaks-allow")
-    sh("gitleaks", "git", *leaks, f"--log-opts={base}..{head}", work)
+    sh("gitleaks", "git", *leaks, f"--log-opts={begin}..{head}", work)
     sh("gitleaks", "stdin", *leaks, input=words.encode())
+    if main:  # The scanned files, now as the merge of both. What `main` brings was scanned when it got there.
+        head = read(*git, "commit-tree", f"{head}^{{tree}}", "-p", base, "-p", main, "-m", message, env=dated).strip()
     if number and (why := held(api(f"issues/{issue}"), api(f"pulls/{int(number)}"))):
         raise SystemExit(f"::error::Not pushed: {why}.")
     # Of a pull request to fix: named by `brief` on Linux, never by the Mac. Refused when it moved or was merged and deleted.

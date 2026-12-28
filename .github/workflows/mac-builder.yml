@@ -30,6 +30,7 @@ jobs:
       number: ${{ steps.brief.outputs.number }}
       branch: ${{ steps.brief.outputs.branch }}
       wording: ${{ steps.brief.outputs.wording }}
+      merge: ${{ steps.brief.outputs.merge }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -98,6 +99,7 @@ jobs:
           ISSUE: ${{ inputs.issue }}
           BASE: ${{ needs.start.outputs.base }}
           NUMBER: ${{ needs.start.outputs.number }}
+          MERGE: ${{ needs.start.outputs.merge }}
           UNTIL: ${{ inputs.until }}
           RESUME: ${{ inputs.resume }}
           FACTORY_OWNER_LOGIN: ${{ vars.FACTORY_OWNER_LOGIN || 'kivarsha' }}
@@ -116,6 +118,7 @@ jobs:
           ISSUE: ${{ inputs.issue }}
           BASE: ${{ needs.start.outputs.base }}
           NUMBER: ${{ needs.start.outputs.number }}
+          MERGE: ${{ needs.start.outputs.merge }}
           RESUME: ${{ inputs.resume }}
         run: python3 -I scripts/mac_builder.py prepare
       - name: Agent
@@ -165,6 +168,7 @@ jobs:
           BASE: ${{ needs.start.outputs.base }}
           NUMBER: ${{ needs.start.outputs.number }}
           BRANCH: ${{ needs.start.outputs.branch }}
+          MERGE: ${{ needs.start.outputs.merge }}
           READ: ${{ needs.build.outputs.read }}
           RESULT: ${{ runner.temp }}/result
         run: python3 -I scripts/mac_builder.py push

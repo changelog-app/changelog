@@ -92,8 +92,15 @@ made mergeable by one agent on a free Mac. Planning, review and release stay.
   reopens the PR as the App (`Part of` stays `Part of`): a push from the run's own token starts no checks without a tap. Stopped in between: run that job again, it reopens.
   Labels and state are read again right before the push and before closing: stopped meanwhile → no push, no reopening. The builder's
   commit is dated to when its Mac began to read: comments after its newest one count as new, whoever pushed since.
-  Refused on Linux: review still running, Copilot at work, `factory:halt` or `factory:rejected`, `factory:parked` on the PR, idea closed, conflict with
-  `main`, nothing to fix. Not solved: PR without open findings may merge while a run answers a comment on it; push is then refused.
+  Refused on Linux: review still running, Copilot at work, `factory:halt` or `factory:rejected`, `factory:parked` on the PR, idea closed, nothing to fix,
+  a conflict in files the builder may not change, a conflict in docs or scripts only: no Mac for that, comment `@copilot merge main into
+  this branch and resolve the conflicts`. Not solved: PR without open findings may merge while a run answers a comment on it; push is then refused.
+- Conflict with `main` in a fix run: `start` names main's commit. Mac and `push` each let git merge it (`merge-tree`, same input, same
+  files); agent gets the result with markers and git's list, solves it, patch applies to it. `builder done` and `push` refuse leftover
+  markers. Scans and refused paths see only what the run adds; main's part was scanned on main. `start` refuses a merge in which git
+  itself changes a workflow or factory file (`main` moved a file the PR had edited). `push` commits the scanned files as a
+  merge of both. Hand-solved merge = changed version: reviewed and tested again by the usual rules. No conflict → `main` isn't merged, the PR
+  round tests the merge anyway. Tried on #780's real conflict (2026-12-28, no Mac): same two files, 16 s.
 - Fix rounds that start by themselves (owner 2026-12-28, from chat): allowed after a must-fix, a failed check or a conflict, at most two
   per PR, never under `factory:halt` or `factory:parked`, started with his token. Stays off until one round started by hand has
   worked. Not built yet. `factory:parked` on the idea only keeps Copilot away from it and doesn't count; on the PR it does.
