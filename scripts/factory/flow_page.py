@@ -9,7 +9,7 @@ import json
 import math
 import statistics
 
-from . import flow, flow_credits, flow_front
+from . import flow, flow_credits, flow_front, flow_idea
 
 # Pebble/Bands tokens (docs/design/pebble-tokens.json `color`): page, band, raised, text, separator, accent.
 THEME = {
@@ -422,7 +422,7 @@ def owner_load(p):
 
 CSS = """
 @font-face{font-family:PebbleRounded;src:local('SF Pro Rounded'),local('.SF NS Rounded'),
-url('file:///System/Library/Fonts/SFNSRounded.ttf')}
+url('file:///System/Library/Fonts/SFNSRounded.ttf'),url('/rounded.ttf')}
 :root{--bg:%(bg)s;--band:%(band)s;--raised:%(raised)s;--text:%(text)s;--muted:%(muted)s;--line:%(line)s;
 --accent:%(accent)s;--good:%(good)s;--bad:%(bad)s;color-scheme:light dark}
 @media (prefers-color-scheme:dark){:root{--bg:%(dbg)s;--band:%(dband)s;--raised:%(draised)s;--text:%(dtext)s;
@@ -540,20 +540,24 @@ background:var(--accent);color:var(--bg);cursor:pointer}
 })();
 </script>
 """
+IDEA = "<!-- one idea -->"
 EMPTY = (f"<!doctype html><html><head><meta charset='utf-8'><title>Factory health</title><style>"
          f"{CSS % ({**THEME['light'], 'font': FONT} | {'d' + k: v for k, v in THEME['dark'].items()})}</style></head><body>"
          "<header><h1>Factory health</h1><p class='updated'>No data read yet.</p></header></body></html>")
 
 
-def with_refresh(page, token, version):
+def with_refresh(page, token, version, ideas=False):
     """The page as the local server shows it; `version` tells the script when a newer page is ready."""
+    if ideas:
+        section = f"<style>{flow_idea.CSS}</style>" + flow_idea.SECTION.replace("%s", json.dumps(token), 1)
+        page = page.replace(IDEA, section, 1)
     return page.replace("<header>", "<header>" + REFRESH % (json.dumps(token), json.dumps(version)), 1)
 
 
 def render(m, markers):
     p = Page(m, markers)
     # First on the page, so it carries the Plotly script.
-    front = flow_front.html(p) + flow_credits.html(p)
+    front = flow_front.html(p) + IDEA + flow_credits.html(p)
     sections = [interventions(p), throughput(p), lead_time(p), time_goes(p), sankey(p), ci_health(p), owner_load(p)]
     light, dark = THEME["light"], THEME["dark"]
     css = CSS % ({**light, "font": FONT} | {"d" + k: v for k, v in dark.items()})

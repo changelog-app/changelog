@@ -873,6 +873,13 @@ annotation text), `flow.py` derives; both consumers share them.
   aging stalls or no shipments. Cache private (0700); `flow-local.sh` refreshes with installed code, moves code only on
   `update`; `install` keeps `serve` running: same page on 127.0.0.1 with Refresh button, refreshes on opening when data
   is over an hour old.
+- One idea on the served page (`flow_idea.py`), owner 2026-12-27. `GET /ideas` = numbers and titles, `GET /idea?n=&with=`
+  = one fragment; both need the page's token. Spans = `Flow.segments(parts=True)`, chapters sum to filing → merge. Mac
+  build split by job steps (`jobs/` cache) and `flow_fetch.build_steps`: zip file times = ends; starts = log name, before
+  #794 the agent's command list. Cached in `builds/`; files gone after 14 days → tests count as writing, page says so.
+  Jobs of running PR tests and builds are kept too, read again each refresh.
+  "Before" = middle half by lead time of ideas merged in the 7 days before `flow_idea.CHANGE` merged, builder ideas out;
+  Mac builds before = own average.
 - Credits section (`flow_credits.py`), owner 2026-12-26. Local logs `~/.copilot/session-state/*/events.jsonl`: only
   `session.usage_record` lines, never prompts or answers → exact credits per request, shares, days, trend. Account
   (`copilot_internal/user`) → used, left, reset; counts lower than logs (reason unknown), never added to them. Its share of

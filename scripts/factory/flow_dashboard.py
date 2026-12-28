@@ -4,7 +4,7 @@
         [--serve [PORT]]
 
 Reads with the local `gh` login into an incremental cache, then renders. Definitions live in `flow.py`. `--serve` shows
-the page on 127.0.0.1 with a Refresh button; the file on disk has none."""
+the page on 127.0.0.1 with a Refresh button and one idea at a time (`flow_idea`); the file on disk has neither."""
 
 import argparse
 import contextlib
@@ -19,8 +19,9 @@ import secrets
 import threading
 import time
 import traceback
+from urllib.parse import parse_qs, urlsplit
 
-from . import flow, flow_credits, flow_fetch
+from . import flow, flow_credits, flow_fetch, flow_idea
 
 REPO = "changelog-app/changelog"
 START = datetime(2026, 12, 11, tzinfo=timezone.utc)
@@ -33,6 +34,8 @@ MARKED_FROM = datetime(2026, 12, 25, 14, 11, tzinfo=timezone.utc)
 CACHE = Path(os.environ.get("XDG_CACHE_HOME") or Path.home() / ".cache") / "changelog-flow"
 OUT = Path.home() / "Library/Application Support/changelog-flow/dashboard.html"
 PORT = 8421
+# A page from a server can't load the Mac's rounded font as a file.
+FONT = Path("/System/Library/Fonts/SFNSRounded.ttf")
 # Opening the page with data older than STALE refreshes it, but not within RETRY of the last try: a failure stays readable.
 STALE, RETRY = 3600, 600
 
@@ -153,6 +156,54 @@ def reason(error):
     return "Something in the dashboard code failed; the server log has the details."
 
 
+class Ideas:
+    """One idea at a time, from what the page's last refresh read. Only the files of its Mac builds come from GitHub, once
+    each."""
+
+    def __init__(self, out, cache):
+        self.out, self.cache, self.lock = out, cache, threading.Lock()
+        self.version = self.flow = self.base = None
+
+    def load(self):
+        """The cache as of the shown page; read when the first idea is picked and again after a refresh."""
+        with self.lock:
+            version = self.out.stat().st_mtime_ns if self.out.exists() else 0
+            if self.flow is None or version != self.version:
+                self.flow = flow.Flow(load_cache(self.cache), through(self.cache) or datetime.now(timezone.utc))
+                self.version, self.base = version, None
+            return self.flow
+
+    def list(self):
+        """Every idea merged or on its way, newest first: number and title only."""
+        path = Path(self.cache) / "items.json"
+        items = {int(k): v for k, v in json.loads(path.read_text()).items()} if path.exists() else {}
+        f = flow.Flow({"items": items, "events": {}, "runs": {}, "jobs": {}}, datetime.now(timezone.utc))
+        return [{"n": n, "title": i["title"], "open": i["state"] == "open"} for n, i in sorted(items.items(), reverse=True)
+                if i["idea"] and not flow.canary(i) and f.stage(n) not in ("Shelved", "Done, no PR")]
+
+    def html(self, n, other=None):
+        """None when there is no such idea."""
+        f = self.load()
+        if any(m is not None and not f.items.get(m, {}).get("idea") for m in (n, other)):
+            return None
+        source = flow_fetch.Source(REPO, cache=self.cache)
+        own = [r for m in (n, other) if m for r in f.builds.get(m, [])]
+        # The average build from before is shown next to a build only, a running one too.
+        wanted = {r["id"]: r for r in own + (flow_idea.old_builds(f) if own else []) if r["status"] == "completed"}
+
+        def log(run):
+            try:
+                return flow_fetch.build_log(source, run)
+            except flow_fetch.GitHubOperationError as error:
+                print(f"Mac build {run['id']} unread: {error}", flush=True)
+        logs = dict(zip(wanted, source.each(log, list(wanted.values()))))
+        with self.lock:
+            base = self.base[1] if self.base and (self.base[0] or not wanted) else flow_idea.typical(f, logs)
+            if self.flow is f:  # Not when a refresh came in between.
+                self.base = bool(wanted) and None not in logs.values(), base
+        return flow_idea.html(flow_idea.story(f, n, logs), base, flow_idea.story(f, other, logs) if other else None)
+
+
 class Refresher:
     """Runs one refresh at a time in the background and remembers how the last one ended."""
 
@@ -186,7 +237,7 @@ class Refresher:
                     "seconds": round(time.monotonic() - self.since) if self.since is not None else None}
 
 
-def server(out, refresher, port=PORT):
+def server(out, refresher, port=PORT, ideas=None):
     """The page plus Refresh, for this machine only. Foreign Host (DNS rebinding) or Origin (other sites) is refused."""
     from .flow_page import EMPTY, with_refresh
     token = secrets.token_urlsafe(32)
@@ -196,9 +247,9 @@ def server(out, refresher, port=PORT):
             return [f"{name}:{self.server.server_port}" for name in ("127.0.0.1", "localhost")]
 
         def answer(self, code, body, kind="application/json"):
-            body = (body if isinstance(body, str) else json.dumps(body)).encode()
+            body = body if isinstance(body, bytes) else (body if isinstance(body, str) else json.dumps(body)).encode()
             self.send_response(code)
-            for key, value in (("Content-Type", f"{kind}; charset=utf-8"), ("Content-Length", len(body)),
+            for key, value in (("Content-Type", kind if kind == "font/ttf" else f"{kind}; charset=utf-8"), ("Content-Length", len(body)),
                                ("Cache-Control", "no-store"), ("X-Frame-Options", "DENY"),
                                ("X-Content-Type-Options", "nosniff")):
                 self.send_header(key, str(value))
@@ -210,16 +261,35 @@ def server(out, refresher, port=PORT):
             return refresher.status() | {"page": str(written), "stale": now - written / 1e9 > STALE
                                          and now - refresher.ended > RETRY}
 
+        def idea(self, query):
+            """The picked idea. Our page sends the token, so no other site can make this Mac read GitHub."""
+            if not hmac.compare_digest(self.headers.get("X-Refresh-Token", "").encode(), token.encode()):
+                return self.answer(403, {"error": "The dashboard server restarted; reload this page."})
+            try:
+                if query is None:
+                    return self.answer(200, {"ideas": ideas.list()})
+                n, other = (query.get(name, [""])[0] for name in ("n", "with"))
+                body = ideas.html(int(n), int(other) if other else None) if (n + other).isdecimal() and n else None
+            except Exception as caught:
+                traceback.print_exc()
+                return self.answer(500, {"error": reason(caught)})
+            self.answer(200, {"html": body}) if body else self.answer(404, {"error": "There is no such idea."})
+
         def do_GET(self):
             if self.headers.get("Host") not in self.names():
                 return self.answer(403, {})
+            url = urlsplit(self.path)
+            if ideas and url.path in ("/ideas", "/idea"):
+                return self.idea(parse_qs(url.query) if url.path == "/idea" else None)
             if self.path == "/status":
                 return self.answer(200, self.state())
+            if self.path == "/rounded.ttf" and FONT.exists():
+                return self.answer(200, FONT.read_bytes(), "font/ttf")
             if self.path != "/":
                 return self.answer(404, {})
             state = self.state()
             page = out.read_text() if out.exists() else EMPTY
-            self.answer(200, with_refresh(page, token, state["page"]), "text/html")
+            self.answer(200, with_refresh(page, token, state["page"], bool(ideas)), "text/html")
 
         def do_POST(self):
             trusted = (self.headers.get("Host") in self.names()
@@ -251,7 +321,7 @@ def main(argv=None):
         print(args.out)
         return
     work = Refresher(lambda: refresh(args.out, args.cache, fetch=not args.no_fetch))
-    with server(args.out, work, args.serve) as local:
+    with server(args.out, work, args.serve, Ideas(args.out, args.cache)) as local:
         print(f"http://127.0.0.1:{local.server_port}/", flush=True)
         with contextlib.suppress(KeyboardInterrupt):
             local.serve_forever()

@@ -34,6 +34,10 @@ comment or annotation text. Two consumers:
   Opening it with data older than an hour refreshes too (no daily job).
   One refresh at a time: second click joins, file lock across processes.
   Failure keeps last page, shows one reason. Logs no token.
+  One idea (owner 2026-12-27, `flow_idea.py`): picked on the served page, its time from filing to merge in five
+  chapters next to a typical idea from before #794 (middle half of that week's merges, builder ideas out) or another
+  idea. `GET /idea` answers only with the page's token, same Host rule. Nothing preloaded; file on disk has none of it.
+  Reads artifact `mac-builder*` of that idea's and the older Mac builds once, keeps command names and times only.
   Credits section (owner 2026-12-26) also reads usage records of the app's local
   logs. Session names and amounts never leave that machine.
   Accepted: other accounts on the same Mac can open the address.
