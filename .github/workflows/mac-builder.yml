@@ -16,7 +16,8 @@ on:
         description: Run ID of a lost Mac to continue from
 
 permissions: {}
-concurrency: {group: mac-builder, cancel-in-progress: false}
+# No concurrency group: a newer waiting run would push out an older one without a word. Any number may run (owner 2026-12-28);
+# `brief` stops a second run for one idea, and an idea that shares too many files with current work.
 
 jobs:
   start:
@@ -37,7 +38,7 @@ jobs:
         with:
           ref: ${{ github.workflow_sha }}
           persist-credentials: false
-      - name: Check for work on the same files, or what is left to fix
+      - name: Check for other builds, work on the same files, or what is left to fix
         id: brief
         env:
           GH_TOKEN: ${{ github.token }}

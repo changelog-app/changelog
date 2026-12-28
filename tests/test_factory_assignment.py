@@ -321,9 +321,10 @@ class AssignmentTests(unittest.TestCase):
         for name in typed:
             self.assertEqual(eval(mark, typed | {"__builtins__": {}, name: "x"}), "", name)
         title = f"{named}1"
-        run = {"id": 5, "status": "in_progress", "head_branch": "main", "display_title": title}
+        run = {"id": 5, "status": "in_progress", "head_branch": "main", "display_title": title, "run_started_at": "2026-12-28T02:00:00Z"}
         allowed = frozenset([OWNER["login"]])
-        for change, number in (({}, 3), ({"display_title": whole}, 3), ({"status": "completed"}, 1), ({"head_branch": "fix/x"}, 1),
+        for change, number in (({}, 3), ({"display_title": whole}, 3), ({"display_title": f"{named} 01"}, 3), ({"status": "queued"}, 3),
+                               ({"status": "completed"}, 1), ({"head_branch": "fix/x"}, 1),
                                ({"display_title": title[:-1] + "999"}, 1)):  # A closed idea: replay, never merged.
             with self.subTest(change=change):
                 self.assertEqual(self.number(self.queue([view], [view], [other], runs=[run | change])), number)
@@ -343,11 +344,45 @@ class AssignmentTests(unittest.TestCase):
             self.assertEqual(a.builder_held(REPO, 1, allowed), "it is in progress already")
         read.checks = {}
         with patch.object(a, "Reads", return_value=read):
-            self.assertIn(f"#1 changes {view} too", a.builder_held(REPO, 2, allowed))
             self.assertIsNone(a.builder_held(REPO, 3, allowed))
             self.assertIsNone(a.builder_held(REPO, 999, allowed))
-            with patch.dict(os.environ, GITHUB_RUN_ID="5"):
-                self.assertIsNone(a.builder_held(REPO, 2, allowed))  # Its own run is no other work.
+
+    def test_the_mac_builder_may_share_two_app_source_files_with_each_piece_of_current_work(self):
+        # Owner 2026-12-28 (ADR 0026): two ideas at once. Copilot's ideas keep the strict rule.
+        allowed, core, late = frozenset([OWNER["login"]]), "Packages/Core/Sources/Core/Trends.swift", "2026-12-28T03:00:00Z"
+        rest = ["AppTests/A.swift", "Packages/Core/Tests/CoreTests/T.swift", "QuickLogUITests/B.swift", "QATour/C.swift", "project.yml",
+                "scripts/screenshot-sets/today.json"]
+        two, three = [self.view, core], [self.view, core, "Shared/Side.swift"]
+
+        def why(read, number=1, run=""):
+            read.checks = {}
+            with patch.object(a, "Reads", return_value=read), patch.dict(os.environ, GITHUB_RUN_ID=run):
+                return a.builder_held(REPO, number, allowed)
+        for plan, files, waits in (
+                (two + rest, two + rest, None), (three, three, f"#10 changes {', '.join(sorted(three))} too"),
+                ([self.view, "Widgets/A.swift", "Widgets/B.swift"], ["Widgets/A.swift", self.view, "Widgets/B.swift"], "#10 changes"),
+                (["App/Pebble/"], ["App/Pebble/A.swift", "App/Pebble/B.swift"], None),
+                (["Packages/Core/"], ["Packages/Core/"], "#10 changes Packages/Core/ too"),
+                (["App/Pebble/"], [f"App/Pebble/{n}.swift" for n in "ABC"], "#10 changes"),
+                (two, [], "#10 names no file yet"), (rest[:1], two, "its plan names no app source file")):
+            with self.subTest(plan=plan, files=files):
+                read = self.queue(plan, pulls=[self.flight], files={10: files})
+                self.assertIsNone(self.number(read))
+                (self.assertIn if waits else self.assertIs)(waits, why(read))
+        both = [self.flight, self.flight | {"number": 11}]
+        self.assertIsNone(why(self.queue([*two, "App/A.swift", "App/B.swift"], pulls=both, files={10: two, 11: ["App/A.swift", "App/B.swift"]})))
+        with patch.object(a, "api", return_value={"workflow_runs": []}) as asked:  # Not the 30 GitHub gives: a running one may be older.
+            self.assertEqual(a.Reads(REPO)(a.BUILDER_RUNS), {"workflow_runs": []})
+        asked.assert_called_once_with(f"repos/{REPO}/actions/workflows/mac-builder.yml/runs?per_page=100")
+        # Two runs in each other's way: only the one that started later stops, also when it is an old run started again.
+        runs = [{"id": n, "status": "queued", "head_branch": "main", "display_title": f"Mac builder pilot, idea {n}", "run_started_at": at}
+                for n, at in ((1, "2026-12-28T01:00:00Z"), (2, "2026-12-28T02:00:00Z"))]
+        read = self.queue(three, three, ["App/Pebble/"], ["App/Pebble/"], runs=runs)
+        self.assertEqual((why(read, 1, "1"), why(read, 2, "2")[:10]), (None, "#1 changes"))
+        read[a.BUILDER_RUNS]["workflow_runs"][0]["run_started_at"] = late
+        self.assertEqual((why(read, 1, "1")[:10], why(read, 2, "2")), ("#2 changes", None))
+        runs[0]["display_title"] = "Mac builder pilot, idea 3"  # A folder both plans name: nobody knows how many files.
+        self.assertEqual(why(self.queue(three, three, ["App/Pebble/"], ["App/Pebble/"], runs=runs[:1]), 4), "#3 changes App/Pebble/ too")
 
     def test_one_idea_per_build_and_an_old_bundle_still_holds_its_idea(self):
         # Owner decision 2026-12-23: bundling ends (#346 closed by hand, #602 rewritten for #569). Ideas sharing a file

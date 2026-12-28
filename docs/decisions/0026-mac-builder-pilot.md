@@ -11,12 +11,21 @@ made mergeable by one agent on a free Mac. Planning, review and release stay.
 ## Decision
 - `mac-builder.yml`: `workflow_dispatch`, `main`, owner's account only. No label, state or
   assignment.
-- No overlap ([owner 2026-12-27, from chat](https://github.com/changelog-app/changelog/pull/790#issuecomment-8135160214); rule in [ADR 0013](0013-factory-watchdog.md)): before building it runs
-  assignment's own check and stops, naming the PR or idea that changes the same app files. While it runs, its open idea
-  counts as current work for assignment, with or without app files; a queued run doesn't, it checks when it starts. After the
+- Several ideas at once (owner 2026-12-28, from chat): no fixed number of runs, never two for one idea. A new one may start next to
+  current work if it shares at most two app source files (`App/`, `Packages/*/Sources/`, `Shared/`, `Widgets/`) with each piece of it. Before: one run,
+  no shared file, tests included ([owner 2026-12-27, from chat](https://github.com/changelog-app/changelog/pull/790#issuecomment-8135160214)). Tests, docs, picture lists, tour files
+  don't count. A folder both plans name, a plan without an app source file, work that names no file yet → wait. On a conflict builder or Copilot
+  solves it; he accepts an extra fix round now and then. Copilot's ideas keep the strict rule ([ADR 0013](0013-factory-watchdog.md)), next to a build too.
+- No concurrency group: there a newer waiting run pushes out an older one without a word. `start` and the Mac read GitHub's run list instead:
+  of two in each other's way the one that started later stops and says why. A run waiting for a Mac counts (GitHub lists it as `queued`).
+- Natural limit: 5 Mac jobs at once on GitHub's Free plan ([limits](https://docs.github.com/en/actions/reference/limits)). Jobs over it wait: 2026-12-19 to 12-21, 101 of 478 waited
+  15 to 81 min with mostly 5 running, then ran. Builds and iPhone rounds share the five, first come first served: several long builds can hold up
+  rounds, TestFlight and `main`'s full suite. No own limit for that yet.
+- Before building it runs that check and stops, naming the PR or idea and the files. Until its run ends, its open idea
+  counts as current work for assignment, with or without app files. After the
   run its PR counts, once open. The idea's own open PR stops it too, parked or idle as well: merge or close that first. Exception: the
   builder's own open PR, see `start`.
-  Two starts within the same minute can still miss each other. Closed idea = replay, never merged: no check, doesn't count.
+  Closed idea = replay, never merged: no check for shared files, doesn't count as current work; never two runs for it either.
   Decided by factory ([#790](https://github.com/changelog-app/changelog/pull/790#issuecomment-8135160621)): job gains
   `issues: read`, `pull-requests: read` for that; still no write.
 - Review ([owner 2026-12-27, from chat](https://github.com/changelog-app/changelog/pull/785#issuecomment-8132258441)): PR from `mac-builder/*` in this repository, never a fork → must-fix only for a real
@@ -55,6 +64,9 @@ made mergeable by one agent on a free Mac. Planning, review and release stay.
   files) can't be named: `ci-core` runs them, no Mac. `unit` and `ui` lint first and stop if it fails. Why: run
   [52320446090](https://github.com/changelog-app/changelog/actions/runs/52320446090) (69 min) ran all unit tests three times, 28 min
   without builds; its two changed classes take about a second. One lint error voided 18 min of passed tests.
+- Two PRs, each with a passed iPhone round, can break `main` together without a text conflict: merge queue has no Mac job. Its `ci-core` tests
+  Core on the merged result; the TestFlight job compiles the app after each app merge; the rest (app unit tests, screens) shows in `main`'s full
+  suite, every 12 h in drain mode, up to 18 h with Macs busy. Red opens a fix idea; a build may reach TestFlight before. No Mac time added.
 - PR round is the proof: agent can't touch it, tests the merge with `main`, last iPhone tests before `main`. Its pictures are
   the only ones review compares. Builder has no test round of its own.
 - One simulator, on for the whole run, app deleted before each test command. No automatic second try.
@@ -87,13 +99,13 @@ made mergeable by one agent on a free Mac. Planning, review and release stay.
 - `open` (Linux; owner 2026-12-28, from chat): the builder opens its own PRs with the factory App's existing key, in this job only,
   token limited to pull requests: can't push code or merge. A PR from the run's own token would wait for a tap before its checks start
   ([GitHub](https://docs.github.com/en/actions/how-tos/write-workflows/choose-when-workflows-run/trigger-a-workflow)). Key never
-  reaches a Mac or an agent. No PR for a replay (closed idea or `until`) or an idea with `factory:halt` or
-  `factory:rejected`. One build per run: `push` or `open` started again end in the same commit and PR, and `push` stops if the branch
+  reaches a Mac or an agent. No PR for a replay (closed idea or `until`), an idea with `factory:halt` or
+  `factory:rejected`, or one with an open PR from another run. One build per run: `push` or `open` started again end in the same commit and PR, and `push` stops if the branch
   has newer commits, or if it would now merge a newer `main`. The whole run started again after its branch or PR exists stops before it builds and names them;
   its PR still open → fix run, like a new start.
 - `start` (Linux, read-only, about a minute): all checks before a Mac is asked for, again on the Mac. Only an issue number is needed.
   No `base` → newest `main`. Idea has an open PR from `mac-builder/<issue>-*` → this run fixes that one. Decided by factory
-  (2026-12-28): no overlap check then, the PR counted as current work all along, and two open PRs could block each other's fix.
+  (2026-12-28): no overlap check then, the PR counted as current work all along, whatever started next to it was checked against it (unless untouched for 24 h), and two open PRs could block each other's fix.
 - Fix run: base = PR's exact version. Agent gets plan and decisions as before, plus must-fix list, failed checks with error lines, owner's
   comments on the PR, the PR's diff, title and text. Review counts only from the bot's account, for exactly this version, with the
   route job's receipt; comments only from the owner. Same `builder done`, scans, refused paths. New commit on the same branch, refused
@@ -116,7 +128,7 @@ made mergeable by one agent on a free Mac. Planning, review and release stay.
 - Fix rounds that start by themselves (owner 2026-12-28, from chat): allowed after a must-fix, a failed check or a conflict, at most two
   per PR, never under `factory:halt` or `factory:parked`, started with his token. Off until one round started by hand has worked:
   only repository variable `MAC_BUILDER_FIXES` = `on` turns it on. Controller job `repair` starts it on the wakes Copilot's PRs use, once per
-  version, never next to another builder run, a running review or `ci-core`, not for a failure held as infra, flake or main's own. Bot note on the PR first, then the start: a failed
+  version, next to other builder runs but never one of its own idea, not during a review or `ci-core`, not for a failure held as infra, flake or main's own. Bot note on the PR first, then the start: a failed
   start costs a round and the PR says so, also one GitHub didn't confirm in time. An edited note still counts. Someone pushes between note and start → that run fixes the newer version,
   which may get the second round too; never more than two. `start` checks everything again. `factory:parked` on the idea only keeps Copilot away
   from it and doesn't count; on the PR it does, like every other stop label. `factory:halt` counts wherever it sits, on any open issue or PR,
@@ -130,8 +142,9 @@ made mergeable by one agent on a free Mac. Planning, review and release stay.
   note. One he cancelled says so: never started again, nor what it had replaced. New start, not a re-run: a re-run keeps its old
   commit, a new one takes the newest `main` or the PR's version and checks overlap again. Only runs titled `newest version` (the number
   was all he typed): nobody can read `base`, `until` or `resume` back, such a run he re-runs himself. A lost fix round counts as his start
-  too: same token, nobody can tell them apart. Never next to another builder run, whoever started it, nor while any open issue or PR has
-  `factory:halt`. Counted from GitHub's run list:
+  too: same token, nobody can tell them apart. Next to other builder runs, never one of the same idea, nor while any open issue or PR has
+  `factory:halt`. `start` checks overlap again; refused there → not started again. A start he added while the first still waited for its Mac only
+  stopped (one run per idea) and doesn't end the count. Counted from GitHub's run list:
   read again right before a start, and the job ends only once the new run is in it. Five used up or a day over: one comment on the idea,
   never on its PR (owner 2026-12-28, from chat): how many tries since when, how to start by hand. Job gets `issues: write` for that, with
   GitHub's own token; his token only starts builds. Hidden marker in the comment names the newest lost run and ends the count: what he

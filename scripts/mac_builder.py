@@ -250,13 +250,16 @@ def brief():
         run = api(f"actions/runs/{int(resume)}")
         if (run["path"], run["head_branch"]) != (".github/workflows/mac-builder.yml", "main"):
             raise SystemExit("`resume` is not a run of this workflow on main.")
+    rules = factory("factory.assignment")
+    if issue in rules.ideas(rules.ahead(api(rules.BUILDER_RUNS)["workflow_runs"])):
+        stop(f"another run works on #{issue} already. Wait until it is done.")
     idea = api(f"issues/{issue}")
     if idea["user"]["id"] not in (OWNER, BOT):
         raise SystemExit("The issue's author is not trusted.")
     if pull and (why := held(idea, pull)):
         stop(f"{why}.")
     # An open pull request already counts as current work, so nothing it fixes is new work on the same files.
-    if not pull and (why := factory("factory.assignment").builder_held(repo, issue, frozenset(json.loads(os.environ["ALLOWED_AUTHORS"])))):
+    if not pull and (why := rules.builder_held(repo, issue, frozenset(json.loads(os.environ["ALLOWED_AUTHORS"])))):
         stop(f"#{issue} waits: {why}. Start it again when that work is merged or closed.")
     plan, decisions = plan_and_decisions(pages(f"issues/{issue}/comments"), until)
     fixes, conflict = [], ""  # The commit of `main` this run merges, only if git can't do it alone.
@@ -901,7 +904,10 @@ def open_pull():
     left = made and made["state"] != "open" and not made["pull_request"]["merged_at"] and (made["closed_by"] or {}).get("id") == FACTORY_APP
     why = "" if left else "this was a replay" if os.environ["UNTIL"] else held(idea, made)
     if not number:  # Its own from an earlier try counts, also closed or merged: `brief` lets no run deliver twice.
-        made = next(iter(api(f"pulls?state=all&head={repo.split('/')[0]}:{pull['head']}")), None) or (None if why else as_app("POST", "", pull))
+        made = next(iter(api(f"pulls?state=all&head={repo.split('/')[0]}:{pull['head']}")), None)
+        if not (made or why) and (other := own_pull(repo, issue)):  # This run's last jobs were started again next to a newer run.
+            why = f"#{issue} has #{other['number']} already"
+        made = made or (None if why else as_app("POST", "", pull))
         said = f"### [Pull request #{made['number']}]({made['html_url']})" if made else f"No pull request: {why}. The branch is `{pull['head']}`."
     elif why:
         said = f"No checks: {why}. The branch is `{pull['head']}`."
