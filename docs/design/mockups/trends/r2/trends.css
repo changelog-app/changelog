@@ -1,0 +1,102 @@
+* { box-sizing: border-box }
+body { width: 402px; height: 874px; overflow: hidden }
+main {
+  display: grid; grid-template-columns: repeat(2, 402px); width: 804px;
+  transform: scale(.5); transform-origin: top left; background: var(--separator);
+}
+.phone { transform: scale(.98); border-radius: 28px; font-weight: 550; font-variant-numeric: tabular-nums }
+.light .phone { --real: url(baseline/growth-light-1.png); --picker: url(../../baseline/growth-light-1.png) }
+.dark .phone { --real: url(baseline/growth-dark-1.png); --picker: url(../../baseline/growth-dark-1.png) }
+.real-tabs { top: 726px; height: 148px; background-position-y: -726px }
+.content { height: 610px; padding: 0 24px }
+.units { height: 55px; margin: 0 -24px; background: var(--picker) 0 -116px / 402px 874px }
+nav, header, footer, p, aside, .scale, .days, .key, .readout {
+  display: flex; align-items: center; justify-content: space-between; margin: 0;
+}
+nav, footer, .band { margin: 0 -24px; padding: 0 24px; background: var(--surface-recessed) }
+nav, header, aside { min-height: 48px; font-size: 16px }
+nav span { line-height: 44px; color: var(--text-secondary) }
+.feed nav span:first-child, .diaper nav span:nth-child(2), .pump nav span:nth-child(3), .growth nav span:last-child {
+  box-shadow: inset 0 -3px var(--run-bar); color: var(--text-primary); font-weight: 750;
+}
+header { font-size: 18px; gap: 12px }
+header::before, header::after, p::after { color: var(--log-button-glyph); font: 500 30px var(--font-text) }
+header::before { content: "‹" }
+header::after, p::after { content: "›" }
+header > b { flex: 1; text-align: center }
+header span { order: -1; display: flex; align-items: center; justify-content: space-around; width: 158px; background: var(--surface-recessed); border-radius: var(--radius-pill); padding: 3px; font-size: 16px }
+header span b { padding: 5px 12px; background: var(--surface-raised); border-radius: var(--radius-pill) }
+em { font-style: normal; color: var(--log-button-glyph); font-weight: 650 }
+small, time, .days, .scale, .key { font-size: 15px; color: var(--text-secondary) }
+small { display: block; line-height: 22px }
+strong { font-size: 29px; font-weight: 700; line-height: 40px }
+.readout { margin: 12px 0 }
+.key { justify-content: flex-start; gap: 20px; min-height: 32px }
+.key span::before { content: ""; display: inline-block; width: 14px; height: 14px; margin-right: 6px; vertical-align: -2px }
+.key span:first-child::before, i::before, .month i { background: var(--run-bar) }
+.key span:nth-child(2)::before, i::after {
+  background: repeating-linear-gradient(135deg, var(--text-secondary) 0 3px, transparent 3px 6px);
+  box-shadow: inset 0 0 0 1.5px var(--text-secondary);
+}
+.key span:nth-child(3)::before, i u { border: 2px solid var(--text-primary) }
+.plot {
+  position: relative; display: flex; align-items: end; height: 120px; margin-top: 16px;
+  background: linear-gradient(var(--separator) 1px, transparent 1px) 0 0 / 100% 50%;
+  border-bottom: 1px solid var(--text-secondary);
+}
+.plot { margin-right: 39px }
+.scale { position: absolute; right: -38px; top: -9px; bottom: -9px; flex-direction: column; align-items: end; font-size: 13px }
+i { flex: 1; display: flex; flex-direction: column-reverse; align-items: center; height: 100% }
+i::before, i::after, i u { width: 24px; border-radius: 3px }
+i::before { content: ""; height: var(--a) }
+i::after { content: ""; height: var(--b) }
+.feed i:nth-of-type(1) { --a: 30%; --b: 20% }
+.feed i:nth-of-type(2) { --a: 40%; --b: 30% }
+.feed i:nth-of-type(3) { --a: 20%; --b: 20% }
+.feed i:nth-of-type(4) { --a: 60%; --b: 20% }
+.feed i:nth-of-type(5) { --a: 40%; --b: 20% }
+.feed i:nth-of-type(6) { --a: 50%; --b: 40% }
+.feed i:nth-of-type(7) { --a: 30%; --b: 30% }
+.diaper i { --a: 50%; --b: 12.5% }
+.diaper i:nth-of-type(even) { --a: 37.5%; --b: 25% }
+.diaper i:nth-of-type(3) { --a: 62.5%; --b: 25% }
+.diaper i:nth-of-type(5) { --a: 25% }
+.diaper i:nth-of-type(6) { --a: 50% }
+i u { height: 12.5% }
+.days { width: 315px; text-align: center; line-height: 30px }
+.days span { flex: 1 }
+.month i::before, .month i::after { display: none }
+.month { gap: 3px }
+.month i { border-radius: 3px 3px 0 0; height: 50% }
+.month i:nth-of-type(3n) { height: 75% }
+.month i:nth-of-type(4n) { height: 25% }
+.month i:nth-of-type(7n) { height: 90% }
+.month i:nth-of-type(11n) { height: 0 }
+.line svg { width: 315px; overflow: visible; stroke: var(--run-bar); stroke-width: 3; fill: var(--background) }
+.line polyline { fill: none; stroke-linejoin: round }
+footer { margin-top: 16px; min-height: 42px; font-size: 16px; font-weight: 650 }
+p { min-height: 58px; gap: 12px; font-size: 17px }
+p::after { margin-left: auto; font-size: 21px }
+time { min-width: 74px }
+.selected { background: var(--chip-fill); outline: 2px solid var(--chip-glyph); border-radius: 6px }
+.band { text-align: center; padding-block: 8px }
+.band strong { display: block; font-size: 36px; line-height: 42px }
+.feed .key { justify-content: center }
+.feed footer { padding-block: 6px; margin-top: 8px }
+.band small { font-size: 16px }
+.line svg { height: 100% }
+.month + .days, .line + .days { margin-bottom: 8px }
+.diaper p, .growth p { min-height: 64px }
+.growth p { font-size: 16px }
+.states h2 { margin: 20px 0 8px; font-size: 22px }
+.states .empty { margin: 64px 0; text-align: center }
+.states .days { margin-bottom: 12px }
+.states .ax, .states .ax * { font-size: 36px; line-height: 1.16 }
+.states .ax footer { padding-block: 12px }
+.states .ax p { display: block; margin-top: 16px; position: relative }
+.states .ax p::after { position: absolute; top: 0; right: 0; font-size: 36px }
+.states .ax time { display: block; margin-top: 6px }
+.states .ax .days { width: 100% }
+.states .ax .days span { line-height: 64px; font-size: 28px }
+.states .ax .days span:nth-child(6) { text-decoration: underline; font-weight: 750 }
+.states .ax .plot { width: 100%; margin: 0 }
