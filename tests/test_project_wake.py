@@ -30,11 +30,20 @@ def ci(updated, event="pull_request", prs=(), branch="copilot/x", created=None, 
             "status": status, "run_started_at": started or created or updated, "pull_requests": [{"number": p} for p in prs]}
 
 
-class Repo:
-    """Fake GitHub: issue events newest first, issues newest first, CI runs, sync runs; records dispatches."""
+def build(updated, idea, status="completed", conclusion=None, created=None, started=None, event="workflow_dispatch"):
+    return {"id": idea, "path": pw.flow.BUILDER, "event": event, "run_attempt": 1, "run_number": 1, "head_sha": "a",
+            "html_url": "https://example.test/run", "display_title": f"Mac builder pilot, idea {idea}", "status": status,
+            "conclusion": conclusion, "created_at": created or updated, "run_started_at": started or created or updated,
+            "updated_at": updated}
 
-    def __init__(self, events=(), issues=(), ci_runs=(), runs=(), halted=False):
+
+class Repo:
+    """Fake GitHub: issue events newest first, issues newest first, CI runs, Mac builds, open planned ideas, sync runs;
+    records dispatches."""
+
+    def __init__(self, events=(), issues=(), ci_runs=(), runs=(), halted=False, builds=(), planned=()):
         self.events, self.issues, self.ci_runs, self.runs = list(events), list(issues), list(ci_runs), list(runs)
+        self.builds, self.planned = list(builds), planned
         self.halted, self.posts = halted, []
 
     def get(self, path):
@@ -43,8 +52,12 @@ class Repo:
         if path.startswith(f"repos/{REPO}/issues/events"):
             page = int(path.rsplit("page=", 1)[1])
             return self.events[100 * (page - 1):100 * page]
+        if "labels=plan%3Aposted&state=open" in path:
+            return [{"number": n} for n in self.planned]
         if path.startswith(f"repos/{REPO}/issues?"):
             return self.issues[:100]
+        if "workflows/mac-builder.yml/runs" in path:
+            return {"workflow_runs": self.builds}
         if "workflows/ci.yml/runs" in path:
             return {"workflow_runs": self.ci_runs[:100]}
         if f"workflows/{pw.WORKFLOW}/runs" in path:
@@ -98,6 +111,18 @@ class ChangesTests(unittest.TestCase):
         self.assertEqual(sorted(changed), [5, 9, 12, 13, 14, 16])
         self.assertEqual(changed[12], "2026-12-23T14:40:00Z")
         self.assertTrue(complete)
+
+    def test_mac_builds_queued_started_or_over_change_their_open_idea(self):
+        before, at = "2026-12-23T12:00:00Z", "2026-12-23T14:30:00Z"
+        repo = Repo(planned=range(30, 40), builds=[
+            build(at, 30, "queued"), build(at, 31, "in_progress", created=before, started=at),  # A re-run.
+            build(at, 32, conclusion="failure", created=before), build(at, 33, conclusion="cancelled", created=before),
+            build(at, 34, "in_progress", created=before),  # Only its steps moved.
+            build(before, 35, conclusion="success"),
+            build(at, 36, event="pull_request"),  # A PR's own copy of the workflow.
+            build(at, 722, "in_progress"), build(at, 99999)])  # A closed idea's replay, a mistyped number.
+        changed, _ = pw.changes(repo.get, REPO, datetime(2026, 12, 23, 14, tzinfo=timezone.utc))
+        self.assertEqual(changed, dict.fromkeys([30, 31, 32, 33], at))
 
     def test_a_list_past_its_page_limit_is_incomplete(self):
         busy = [event("merged", "2026-12-23T14:59:00Z", n) for n in range(100 * pw.PAGES)]
@@ -183,14 +208,19 @@ class WiringTests(unittest.TestCase):
     def test_board_writer_runs_daily_or_on_dispatch_in_one_group(self):
         wf = load_workflow(pw.WORKFLOW)
         on = wf.get("on", wf.get("true"))
-        # No hourly cron, issue or per-commit trigger: updates come from the controller only.
-        self.assertEqual(sorted(on), ["schedule", "workflow_dispatch"])
+        # No hourly cron, issue or per-commit trigger: updates come from the controller and from Mac builds only.
+        self.assertEqual(sorted(on), ["schedule", "workflow_dispatch", "workflow_run"])
+        self.assertEqual(on["workflow_run"], {"workflows": [load_workflow("mac-builder.yml")["name"]],
+                                              "types": ["requested", "in_progress", "completed"]})
+        self.assertIn("(github.event_name != 'workflow_run' || github.event.workflow_run.event == 'workflow_dispatch')",
+                      wf["jobs"]["sync"]["if"])
         self.assertEqual([s["cron"] for s in on["schedule"]], ["7 13 * * *"])
         self.assertEqual(on["workflow_dispatch"]["inputs"]["mode"]["default"], "full")  # manual recovery
         self.assertEqual(on["workflow_dispatch"]["inputs"]["mode"]["options"], ["full", "update", "daily"])
-        self.assertEqual(wf["jobs"]["sync"]["steps"][-1]["env"]["FLOW_MODE"], "${{ inputs.mode || 'daily' }}")  # cron
+        self.assertEqual(wf["jobs"]["sync"]["steps"][-1]["env"]["FLOW_MODE"],
+                         "${{ inputs.mode || github.event_name == 'workflow_run' && 'update' || 'daily' }}")  # daily = cron
         self.assertEqual(wf["concurrency"], {"group": "factory-project", "cancel-in-progress": False})
-        self.assertIn(f"'{pw.UPDATE}'", wf["run-name"])
+        self.assertIn(f"github.event_name == 'workflow_run') && '{pw.UPDATE}'", wf["run-name"])
         self.assertIn(f"'{pw.FULL}'", wf["run-name"])
 
     def test_controller_asks_last_without_the_project_credential(self):

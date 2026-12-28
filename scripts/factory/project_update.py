@@ -1,10 +1,10 @@
-"""Event update of the org Project (ADR 0021; `FLOW_MODE=update`, dispatched by the controller's `project` job).
+"""Event update of the org Project (ADR 0021; `FLOW_MODE=update`, started by the controller's `project` job or a Mac build).
 
 Rows: issues and PRs whose stage inputs changed since the last successful sync run started (`project_wake.changes`),
 plus their linked ideas, PRs and batch partners (same-repository closing references and `Part of` lines, both ways).
-Current state only: no Project scan, no CI history, job or cost reads; CI runs only for open PRs. Writes Stage, Kind
-and dates; the daily full run keeps CI rounds, Mac minutes and TestFlight. Rows over LIMIT wait for the daily full
-run."""
+Current state only: no Project scan, no CI history, job or cost reads; Mac builds, and CI runs only for open PRs. Writes
+Stage, Kind and dates; the daily full run keeps CI rounds, Mac minutes and TestFlight. Rows over LIMIT wait for the
+daily full run."""
 
 from datetime import timedelta
 import json
@@ -154,8 +154,8 @@ def update(repo, now, budget):
     base = flow.Flow({"items": known, "events": {}, "runs": {}, "jobs": {}}, now)
     # An idea's stage reads its open PRs' timelines and runs, even when the PR row itself waits.
     need = set(rows) | {p for n in rows for p in base.prs_of[n]}
-    snap = {"items": known, "events": flow_fetch.timelines(source, [known[n] for n in sorted(need)]), "runs": {},
-            "jobs": {}, "attempts": {}}
+    snap = {"items": known, "events": flow_fetch.timelines(source, [known[n] for n in sorted(need)]),
+            "runs": flow_fetch.builds(source.get, repo), "jobs": {}, "attempts": {}}
     for n in sorted(need):
         if known[n]["pr"] and known[n]["state"] == "open" and known[n].get("head"):
             snap["runs"].update(ci_runs(source, known[n]))

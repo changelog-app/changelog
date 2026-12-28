@@ -1,14 +1,19 @@
 name: Factory project
 # ADR 0021: private org Project sync. `update` = rows whose stage inputs changed since the last successful run,
-# dispatched by the controller's `project` job after a wake; `daily` = cron, or that job when cron is late: a full run
-# unless one already succeeded today (so never two); `full` = manual recovery, always runs. Never on push. Reads
-# issues, PRs and Actions with the factory App; writes only Project items, fields and views. Off unless
-# FACTORY_PROJECT_SYNC is `on`. One group: runs never overlap, and every run reads changes since the last success (not
-# its trigger), so a replaced pending run loses nothing.
-run-name: ${{ inputs.mode == 'update' && 'Project update' || 'Project full sync' }}
+# dispatched by the controller's `project` job after a wake, or started by a Mac build; `daily` = cron, or that job when
+# cron is late: a full run unless one already succeeded today (so never two); `full` = manual recovery, always runs.
+# Never on push. Reads issues, PRs and Actions with the factory App; writes only Project items, fields and views. Off
+# unless FACTORY_PROJECT_SYNC is `on`. One group: runs never overlap, and every run reads changes since the last success
+# (not its trigger), so a replaced pending run loses nothing.
+run-name: ${{ (inputs.mode == 'update' || github.event_name == 'workflow_run') && 'Project update' || 'Project full sync' }}
 on:
   schedule:
     - cron: '7 13 * * *'
+  # Nothing else wakes when a Mac build is queued, starts or ends. Not through the controller: its skipped runs for every
+  # other workflow's start could replace a waiting one. A re-run sends no `requested`.
+  workflow_run: # zizmor: ignore[dangerous-triggers] - signal only; checks out workflow_sha, never triggering code or artifacts.
+    workflows: [Mac builder pilot]
+    types: [requested, in_progress, completed]
   workflow_dispatch:
     inputs:
       mode:
@@ -26,7 +31,9 @@ concurrency:
   cancel-in-progress: false
 jobs:
   sync:
-    if: github.ref == 'refs/heads/main' && vars.FACTORY_PROJECT_SYNC == 'on'
+    if: >-
+      github.ref == 'refs/heads/main' && vars.FACTORY_PROJECT_SYNC == 'on' &&
+      (github.event_name != 'workflow_run' || github.event.workflow_run.event == 'workflow_dispatch')
     environment: factory-write
     runs-on: ubuntu-24.04
     timeout-minutes: 30
@@ -48,6 +55,6 @@ jobs:
       - env:
           GH_TOKEN: ${{ steps.token.outputs.token }}
           GH_REPO: ${{ github.repository }}
-          FLOW_MODE: ${{ inputs.mode || 'daily' }}
+          FLOW_MODE: ${{ inputs.mode || github.event_name == 'workflow_run' && 'update' || 'daily' }}
           FLOW_CAP: ${{ inputs.cap }}
         run: python3 -m scripts.factory.project_sync

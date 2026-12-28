@@ -320,6 +320,12 @@ def runs(source, start, end, workflow=None):
     return known
 
 
+def builds(get, repo):
+    """The Mac builder's newest hundred runs, without reading every workflow."""
+    rows = get(f"repos/{repo}/actions/workflows/{Path(BUILDER).name}/runs?per_page=100")["workflow_runs"]
+    return {row["id"]: run_facts(row) for row in rows}
+
+
 def job_facts(row, timed=False):
     out = {"id": row["id"], "name": row["name"], "attempt": row.get("run_attempt", 1), "labels": row["labels"],
            "created": row.get("created_at"), "started": row.get("started_at"), "completed": row.get("completed_at"),

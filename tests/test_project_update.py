@@ -36,11 +36,12 @@ def ci_run(rid, branch, conclusion="failure", status="completed"):
 
 
 class Source:
-    """Fake reads: issues, pulls, CI runs by branch, the last successful sync run; counts calls."""
+    """Fake reads: issues, pulls, CI runs by branch, Mac builds, the last successful sync run; counts calls."""
 
-    def __init__(self, issues, pulls, runs, widen=()):
+    def __init__(self, issues, pulls, runs, widen=(), builds=()):
         self.repo, self.issues, self.pulls, self.runs, self.widen, self.calls, self.paths = REPO, issues, pulls, runs, \
             widen, 0, []
+        self.builds = builds
 
     def get(self, path):
         self.calls += 1
@@ -51,6 +52,8 @@ class Source:
         if "workflows/ci.yml/runs?branch=" in path:
             branch = re.search(r"branch=([^&]+)", path)[1].replace("%2F", "/")
             return {"workflow_runs": [r for r in self.runs if r["head_branch"] == branch]}
+        if "workflows/mac-builder.yml/runs" in path:
+            return {"workflow_runs": self.builds}
         if match := re.fullmatch(rf"repos/{REPO}/issues/(\d+)", path):
             return self.issues[int(match[1])]
         if match := re.fullmatch(rf"repos/{REPO}/pulls/(\d+)", path):
@@ -167,6 +170,23 @@ class UpdateTests(unittest.TestCase):
         source.pulls[20] |= {"head": {"ref": "mac-builder/10-900", "repo": {"id": 2}}, "base": {"repo": {"id": 1}}}  # A fork's.
         out, _, _ = self.run_update(source, {20: "2026-12-23T14:10:00Z"}, {}, {10: [20]})
         self.assertNotIn("NEW10", out)
+
+    def test_an_idea_moves_with_its_mac_build_and_on_with_its_pr(self):
+        def stage(status, conclusion=None, prs=(), **idea):
+            build = ci_run(900, "main", conclusion, status) | {
+                "path": flow.BUILDER, "event": "workflow_dispatch", "display_title": "Mac builder pilot, idea 10"}
+            source = Source({10: issue(10, labels=["plan:posted", "factory:parked"], **idea), 20: issue(20, pr=True)},
+                            {20: pull(20) | {"head": {"ref": "mac-builder/10-900"}}},
+                            [ci_run(1, "mac-builder/10-900", None, "in_progress")], builds=[build])
+            out, _, _ = self.run_update(source, {10: "2026-12-23T14:30:00Z"}, {}, {10: prs})
+            return dict(out["NEW10"])["Stage"]
+        for status in ("queued", "in_progress"):
+            self.assertEqual(stage(status), "O_Building")
+        for conclusion in ("success", "failure", "cancelled"):
+            self.assertEqual(stage("completed", conclusion), "O_Planned")
+        self.assertEqual(stage("completed", "success", [20]), "O_In CI")
+        # Closed before the build began: a replay.
+        self.assertEqual(stage("in_progress", state="closed", reason="completed", closed="2026-12-23T12:00:00Z"), "O_Done, no PR")
 
     def test_ci_change_updates_the_pr_its_batch_ideas_and_their_other_prs(self):
         # Batch PR 20 (open, red) closes ideas 10 and 11; idea 11 also has merged PR 21 (partial delivery).
