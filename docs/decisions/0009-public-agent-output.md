@@ -22,8 +22,10 @@ need private inputs.
 Post-publication scanning cannot prevent prior exposure or guarantee
 absence of personal information. Owner decision 2026-12-13 removed PR-time
 trusted checks: queue admission needs only required CI; each push to `main`
-is scanned for denylist terms and non-noreply commit addresses; hit →
-halted revert PR. Protect the control plane. Before enabling public pushes,
+is scanned, as a whole and commit by commit, for denylist terms and
+non-noreply commit addresses; hit → halted revert PR. Term only in an earlier
+commit → halted issue, no revert: history stays public either way (owner
+2026-12-28, chat). Protect the control plane. Before enabling public pushes,
 verify agent runtime, setup steps, connectors, hosts and checkout
 credentials cannot reach private inputs or privileged credentials. Verify
 push capability narrowly scoped to factory-owned branches without bypassing

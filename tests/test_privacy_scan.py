@@ -167,6 +167,176 @@ class PushedRangeTests(unittest.TestCase):
             self.assertNotIn("secretterm", printed.getvalue())
 
 
+class EveryCommitTests(unittest.TestCase):
+    TERM = "canary-one"
+    IMAGE = b"\x89PNG\r\n\x1a\n\0\0\0\rIHDR\xff\0Author\0canary one\0\xff"
+
+    def setUp(self):
+        directory = tempfile.TemporaryDirectory()
+        self.addCleanup(directory.cleanup)
+        self.root = Path(directory.name)
+        places = patch.dict(os.environ, {"GIT_DIR": str(self.root / ".git"), "GIT_WORK_TREE": directory.name})
+        places.start()
+        self.addCleanup(places.stop)
+        self.git("init", "-q", "-b", "main")
+        self.before = self.commit({"kept.txt": b"kept\n"})
+
+    def git(self, *args):
+        return subprocess.check_output(["git", "-c", "user.name=T", "-c", "user.email=1+t@users.noreply.github.com", "-c",
+                                        "commit.gpgsign=false", "-c", "core.hooksPath=/dev/null", *args], text=True,
+                                       cwd=self.root).strip()
+
+    def commit(self, files, message="change"):
+        """One commit with these files; None deletes."""
+        for path, data in files.items():
+            if data is None:
+                (self.root / path).unlink()
+            else:
+                (self.root / path).write_bytes(data)
+        self.git("add", "-A")
+        self.git("commit", "-qm", message)
+        return self.git("rev-parse", "HEAD")
+
+    def hits(self, terms=TERM):
+        """What the scan says of the push: (its end result, only an earlier commit)."""
+        after = self.git("rev-parse", "HEAD")
+        return (privacy.denylisted(scan.pushed_text(self.before, after), terms),
+                scan.in_a_commit(self.before, after, terms))
+
+    def test_reads_each_commit_of_a_push(self):
+        for name, path, data in (("line", "new.txt", b"ok\ncanary-one\n"), ("path", "canary-one.txt", b"ok\n"),
+                                 ("image", "new.png", self.IMAGE)):
+            with self.subTest(name):
+                self.commit({path: data})
+                self.assertEqual(self.hits(), (True, False))
+                self.commit({path: None})
+                self.assertEqual(self.hits(), (False, True))
+                self.git("reset", "-q", "--hard", self.before)
+
+    def test_a_term_in_the_end_result_hides_no_other(self):
+        self.commit({"new.txt": b"canary-one\n"})
+        self.commit({"new.txt": b"canary-two\n"})
+        self.assertEqual(self.hits("canary-one\ncanary-two\n"), (True, True))
+        self.assertEqual(self.hits("canary-two\n"), (True, False))
+
+    def test_a_term_over_two_lines_counts_when_main_had_half_of_it(self):
+        self.before = self.commit({"list.txt": b"- one\n"})
+        self.commit({"new.txt": b"- canary\n- one\n"})
+        self.commit({"new.txt": None})
+        self.assertEqual(self.hits(), (False, True))
+
+    def test_reads_what_a_merge_adds_itself(self):
+        self.git("checkout", "-qb", "side")
+        self.commit({"side.txt": b"side\n"})
+        self.git("checkout", "-q", "main")
+        self.commit({"main.txt": b"main\n"})
+        self.git("merge", "-q", "--no-ff", "-m", "merge", "side")
+        (self.root / "side.txt").write_bytes(b"side\ncanary-one\n")
+        self.git("commit", "-qa", "--amend", "--no-edit")
+        self.assertEqual(len(self.git("log", "-1", "--format=%P").split()), 2)
+        self.commit({"side.txt": b"side\n"})
+        self.assertEqual(self.hits(), (False, True))
+
+    def test_text_main_already_had_is_no_hit(self):
+        with self.subTest("long gone, but once merged into the branch that comes now"):
+            both = [b"%d\n" % line for line in range(9)]  # Both sides change this file.
+            self.commit({"both.txt": b"".join(both)})
+            self.git("checkout", "-qb", "side")
+            self.commit({"both.txt": b"".join([b"side\n", *both])})
+            self.git("checkout", "-q", "main")
+            self.commit({"both.txt": b"".join([*both, b"canary-one\n"])})
+            self.git("checkout", "-q", "side")
+            self.git("merge", "-q", "--no-ff", "-m", "main into side", "main")
+            self.git("checkout", "-q", "main")
+            self.before = self.commit({"both.txt": b"".join(both)})
+            self.git("merge", "-q", "--no-ff", "-m", "side into main", "side")
+            self.assertEqual(self.hits(), (False, False))
+        self.before = self.commit({"known.txt": b"canary-one\n", "canary-one.txt": b"ok\n"})
+        with self.subTest("moved and moved back"):
+            self.commit({"known.txt": None, "moved.txt": b"canary-one\n", "canary-one.txt": None})
+            self.commit({"known.txt": b"canary-one\n", "moved.txt": None, "canary-one.txt": b"ok\n"})
+            self.assertEqual(self.hits(), (False, False))
+        with self.subTest("new text beside it"):
+            self.commit({"known.txt": b"canary-one\nagain canary-one\n"})
+            self.commit({"known.txt": b"canary-one\n"})
+            self.assertEqual(self.hits(), (False, True))
+
+    def push(self, pushed, issues, answers=()):
+        """The job's second step on this push; returns its log. `issues` = the repository's, newest last; `answers` = how
+        GitHub takes each write: "lost" arrives without an answer, "down" doesn't arrive."""
+        answers = iter(answers)
+
+        def write(path, method, body):
+            self.assertEqual((path, method), (f"repos/{REPO}/issues", "POST"))
+            answer = next(answers, "")
+            if answer != "down":
+                issues.append({**body, "user": {"id": scan.BOT_ID}, "created_at": "2026-12-28T12:01:00Z"})
+            if answer:
+                raise scan.GitHubOperationError("HTTP 502")
+
+        def read(path, paginate):
+            self.assertEqual((path.split("?")[0], paginate), (f"repos/{REPO}/issues", True))
+            self.assertIn("state=all", path)
+            return list(issues)
+
+        env = {"BEFORE": self.before, "AFTER": self.git("rev-parse", "HEAD"), "FACTORY_PRIVACY_DENYLIST": self.TERM,
+               "GH_REPO": REPO, "PUSHED": str(int(scan.timestamp(pushed).timestamp()))}
+        with patch.dict(os.environ, env), patch.object(scan, "api", read), patch.object(scan, "write_json", write), \
+                patch.object(scan.time, "sleep"), contextlib.redirect_stdout(io.StringIO()) as printed:
+            scan.main(["commits"])
+        return printed.getvalue()
+
+    def test_a_hit_opens_one_halted_issue_that_names_nothing(self):
+        issues = []
+        self.commit({"ok.txt": b"ok\n"})
+        clean = self.push("2026-12-28T12:00:00Z", issues)
+        self.assertEqual(issues, [])
+        added = self.commit({"secretfile.txt": b"canary-one\n"})
+        removed = self.commit({"secretfile.txt": None})
+        # A revert's pull request, somebody else's issue and an alert from before this push are about something else.
+        issues += [{"user": {"id": scan.BOT_ID}, "created_at": "2026-12-28T12:00:30Z", "pull_request": {}},
+                   {"user": {"id": 1}, "created_at": "2026-12-28T12:00:30Z"},
+                   {"user": {"id": scan.BOT_ID}, "created_at": "2026-12-28T11:59:59Z"}]
+        self.assertEqual(self.push("2026-12-28T12:00:00Z", issues), clean)
+        self.assertEqual(len(issues), 4)
+        self.assertEqual(issues[-1]["labels"], ["factory:halt", "factory:privacy", "needs:decision"])
+        public = clean + issues[-1]["title"] + issues[-1]["body"]
+        for word in ("canary", "secretfile", added[:7], removed[:7]):
+            self.assertNotIn(word, public)
+        self.push("2026-12-28T12:00:00Z", issues)
+        self.assertEqual(len(issues), 4)
+        self.push("2026-12-28T12:02:00Z", issues)
+        self.assertEqual(len(issues), 5)
+
+    def test_a_failed_write_is_tried_again_and_says_nothing(self):
+        self.commit({"new.txt": b"canary-one\n"})
+        self.commit({"new.txt": None})
+        for answers in (["down"], ["lost"]):
+            with self.subTest(answers):
+                issues = []
+                self.push("2026-12-28T12:00:00Z", issues, answers)
+                self.assertEqual(len(issues), 1)
+        with self.assertRaises(SystemExit) as stopped:
+            self.push("2026-12-28T12:00:00Z", [], ["down"] * 3)
+        self.assertEqual((stopped.exception.code, stopped.exception.__suppress_context__), ("Commit check failed. Run it again.", True))
+
+    def test_find_names_commit_and_file_on_his_machine_only(self):
+        added = self.commit({"new.txt": b"canary-one\n", "other.txt": b"ok\n"})
+        self.commit({"new.txt": None})
+        said = self.commit({"other.txt": b"fine\n"}, "Canary one")
+        self.git("update-ref", "refs/remotes/origin/main", "HEAD")
+        terms = self.root / "terms.txt"
+        terms.write_text(f"{self.TERM}\n")
+        printed = io.StringIO()
+        with patch.dict(os.environ), contextlib.redirect_stdout(printed):
+            os.environ.pop("GITHUB_ACTIONS", None)
+            scan.main(["find", str(terms)])
+        rows = [line.split(" ", 2)[1:] for line in printed.getvalue().splitlines()[:-1]]
+        self.assertEqual(rows, [[said, "commit message"], [added, "new.txt"]])
+        with patch.dict(os.environ, {"GITHUB_ACTIONS": "true", "BEFORE": BEFORE, "AFTER": AFTER}):
+            self.assertRaises(SystemExit, scan.main, ["find", str(terms)])
+
+
 class RevertTests(unittest.TestCase):
     def test_revert_restores_previous_tree_once_and_halts_it(self):
         calls, prs = [], []
@@ -208,5 +378,11 @@ class WiringTests(unittest.TestCase):
         jobs = workflow["jobs"]
         self.assertIn("github.event_name != 'push'", jobs["wake"]["if"])
         self.assertEqual(jobs["privacy"]["environment"], "factory")
+        self.assertEqual(jobs["privacy"]["permissions"], {"contents": "read", "issues": "write"})
+        commits = jobs["privacy"]["steps"][-1]
+        self.assertEqual(commits["run"], "python3 -m scripts.factory.privacy_scan commits")
+        self.assertNotIn("if", commits)
+        self.assertTrue(jobs["privacy-revert"]["if"].startswith("!cancelled() && "))
+        self.assertEqual(commits["env"]["PUSHED"], "${{ github.event.repository.pushed_at }}")
         self.assertEqual(jobs["privacy-revert"]["environment"], "factory-write")
         self.assertIn("needs.privacy.outputs.hit == 'true'", jobs["privacy-revert"]["if"])
