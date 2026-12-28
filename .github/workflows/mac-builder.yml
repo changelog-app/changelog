@@ -76,15 +76,13 @@ jobs:
           path: ${{ runner.temp }}/pilot/resume
           run-id: ${{ inputs.resume }}
           github-token: ${{ github.token }}
-      - name: Check out the base commit, build it, block github.com
+      - name: Check out the base commit, block github.com, start the first build
         env:
           GH_REPO: ${{ github.repository }}
           ISSUE: ${{ inputs.issue }}
           BASE: ${{ inputs.base }}
           RESUME: ${{ inputs.resume }}
         run: python3 -I scripts/mac_builder.py prepare
-      - name: Unit tests and one short UI test before the agent starts
-        run: python3 -I /opt/mac-builder/mac_builder.py warmup
       - name: Agent, slice 1
         env:
           COPILOT_GITHUB_TOKEN: ${{ secrets.COPILOT_GITHUB_TOKEN }}

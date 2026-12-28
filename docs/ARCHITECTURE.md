@@ -1050,9 +1050,11 @@ CodeQL) uses `macos-26` + Xcode 26.6. Simulator picks require an iOS 27 runtime.
 `workflow-invariants.rb` rejects an unpinned macOS job or a dynamic runner.
 
 Mac builder pilot ([ADR 0026](decisions/0026-mac-builder-pilot.md)): `mac-builder.yml`, by hand, owner only. One agent
-builds a planned idea on a free Mac: work saved every 10 min, load and memory every minute. Linux job scans it, pushes
-`mac-builder/<issue>-<run>`. Same overlap check as assignment before it starts; while it runs, its idea counts as current
-work there. Review: narrower must-fix on those branches.
+builds a planned idea on a free Mac: first build while it writes, quick looks at the spot in question, unit tests, lint and
+the idea's own screen test once at the end, Mac free. Can't be built as planned: stops with a report. Work saved every
+10 min, load and memory every minute. Linux job scans it, pushes `mac-builder/<issue>-<run>`; the PR round is the proof.
+Same overlap check as assignment before it starts; while it runs, its idea counts as current work there. Review: narrower
+must-fix on those branches.
 
 Agent QA ([ADR 0018](decisions/0018-agent-qa.md)): `agent-qa.yml` (dispatch,
 `main`, `xcode-27` + Xcode 27.2, env `factory`, read-only) runs one Copilot CLI session

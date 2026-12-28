@@ -30,24 +30,64 @@ made mergeable by one agent on a free Mac. Planning, review and release stay.
   and an organization owns this one.
 - `build` (`xcode-27`, 180 min, 3,000 credits): Copilot CLI on the base commit, no history, no
   remote, github.com blocked. Reads issue, bot plan, owner comments; nobody else's.
-  Only `builder` builds and tests: one command at a time, simulator off during builds.
-  Simulator starts only through the normal iPhone job's `ci-ios.sh`.
-  `builder done` needs a green iPhone round and lint on the same code. Stops mistakes, not a
-  hostile agent: it could write the marks itself. So results get the normal round again, no merge.
-  That round here: unit tests plus the idea's own areas only (plan's, else changed files'), 2026-12-27.
-  #691's 20 areas took 80 min, never finished. PR round covers the rest; a break elsewhere shows one round later.
-- Before any credits: unit tests and one short UI test. Another Mac went silent there at load 500
-  (run 52067742840).
+  Only `builder` builds and tests: one command at a time, the next one waits.
+- Three steps ([owner 2026-12-27, from chat](https://github.com/changelog-app/changelog/pull/792#issuecomment-8142006865); plan
+  [approved by owner](https://github.com/changelog-app/changelog/pull/792#issuecomment-8142182389), details
+  [decided by factory](https://github.com/changelog-app/changelog/pull/792#issuecomment-8142007154)):
+  1. First build starts at once; agent reads and writes meanwhile. Simulator boots after it.
+  2. Iterate: `builder look` = one throwaway UI test for the spot in question, pictures in light and dark.
+     Fail fast: standard means can't do what the plan promises, or third attempt failed → `builder stuck`, report in the
+     job summary. No workaround.
+  3. `builder done` needs unit tests, lint and, for a changed app file, the idea's own screen test on the same code. Then
+     the Mac is free. Which screen test is the agent's choice; the PR round runs every touched area. Stops mistakes, not a
+     hostile agent: it could write the marks itself.
+- PR round is the proof: agent can't touch it, tests the merge with `main`, last iPhone tests before `main`. Its pictures are
+  the only ones review compares. Builder has no test round of its own.
+- One simulator, on for the whole run, app deleted before each test command. No automatic second try.
+  Unit tests skip the two widget drawing suites by the PR round's own rule (`ci_paths.LAYOUT`).
 - Lost Mac: one small artifact a minute with load, memory, busiest processes, and patch and
   notes saved every 10 minutes: a lost Mac loses its log, commit statuses would need a write token.
   Logs and pictures follow after each 30-minute slice. `resume: <run ID>` continues from the
-  newest save, same issue and base commit only.
+  newest save, same issue and base commit only. Cost: 10 min of work, a few min setup, the wait for a Mac.
 - Everything sent is public before the privacy scan. Mac holds public code, public issue text and
   synthetic data only; saved files are searched for the key first.
 - `push` (Linux): only main's code runs, patch is data. Privacy scan, gitleaks, then branch
   `mac-builder/<issue>-<run>`. No PR. Workflow and factory files refused.
 - Invariants pin jobs, secrets, permissions, owner check.
 - First use: replays of #722 and #691 from their old base. Never merged.
+
+## Evidence, first six runs (2026-12-27)
+609 agent minutes on Macs. Agent alone: 58. #775: 89 min. #770: 405 min in three runs.
+
+| Dropped | Cost | Why safe |
+|---|---|---|
+| Own test round (`round`) | 209 min with builds | 3 finished, 4 cut short; no test failed in any. PR round runs the same tests |
+| Tests before the agent starts (`warmup`) | 82 min | No builder Mac lost. The silent one at load 500 (run 52067742840) was another experiment; builder runs peaked at 466 to 739 and finished |
+| Simulator wiped and restarted per command | 5.6 min before each of 26 test runs, incremental build included | App deleted before each test command: same empty start |
+| Second try of a failed test | 22 min | Failed again every time |
+| Widget drawing suites | 60% of unit test time | PR round skips them by the same rule |
+
+180 min cut off two runs shortly before the end. Owner approved 300: own PR, with one agent step instead of slices.
+
+## Scripted run on a GitHub Mac (2026-12-28)
+Run [52251252507](https://github.com/changelog-app/changelog/actions/runs/52251252507): real `prepare` and `builder` commands, a script played the agent, no key. Reached `builder done`.
+No thinking time in it. It ran the larger version from [#792](https://github.com/changelog-app/changelog/pull/792), with one long agent step; this version keeps slices, commands timed below are the same.
+
+| Step | Minutes | Before |
+|---|---|---|
+| Until the agent can start | 1.2 | 11 to 28 |
+| First look, with the first build and the simulator's first start | 10.7 | - |
+| Second look: Mac hardly answered for 5 min | 5.8 | - |
+| Later looks after an app edit | 2.4, 2.5 | 14 to 26 for the area |
+| Look without an edit | 1.6 | - |
+| Unit tests | 6.1 | 10 to 16 |
+| Screen test `testTimeline`, a long one | 13.7 | 8 to 14 |
+| Lint | 1.5 | 0.6 to 2.2 |
+| Whole job | 45.8 | |
+
+- Rebuilding next to the running simulator works on 7 GB: at least 1.6 GB free, no swap, load up to 573.
+- Tests themselves run no faster: load stays at 150 to 390. Saved: restarts, repeats, tests nobody needed.
+- Not proven: time and result of a real idea with the agent. The owner's next small one shows it.
 
 ## Consequences
 No key created or widened. Worst case Copilot spend ([threat model](../THREAT-MODEL.md)). Pilot

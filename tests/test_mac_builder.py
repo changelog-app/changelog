@@ -73,39 +73,65 @@ class MacBuilderTests(unittest.TestCase):
                 self.assertFalse((out / "logs/late.log").exists() or (root / "new").exists())
             self.assertEqual(git("--no-optional-locks", "status", "--short"), "?? New.swift\n")
 
-    def test_the_iphone_job_really_tests_on_older_starting_commits(self):
-        ran = []
+    def test_a_test_counts_only_when_it_ran_and_a_look_leaves_no_trace(self):
+        ran, given = [], {}
 
         def sh(*command, env=None, **_):
-            if command[0] == "bash":
-                ran.append((command[2], env["CAPTURE_QUICK_LOG"]))
+            ran.extend(command)
+            given.update(env or {})
+            if command[0] == "xcodebuild":
+                ran.extend(path.name for path in (app / "QuickLogUITests").iterdir())
+            if "export" in command:
+                (root / "shots").mkdir()
+                (root / "shots/manifest.json").write_text(json.dumps([{"attachments": [
+                    {"exportedFileName": "1.png", "suggestedHumanReadableName": "timeline-light-1_0_ABC-1.png"},
+                    {"exportedFileName": "2.txt", "suggestedHumanReadableName": "failure-ui-tree_0_ABC-2.txt"}]}, {"attachments": [
+                        {"exportedFileName": "3.png", "suggestedHumanReadableName": "failure-screen.png"}]}]))
         with tempfile.TemporaryDirectory() as folder:
-            root = Path(folder) / "pilot"
-            root.mkdir()
-            with (mock.patch.multiple(mac_builder, ROOT=root, SAVE=root / "save", STATE=root / "state.json", sh=sh,
-                                      phone=lambda: "phone", tree=lambda: "code"),
-                  mock.patch.dict(os.environ, {"CAPTURE_QUICK_LOG": "false"})):
-                mac_builder.update(builds=0)
-                mac_builder.iphone("test", "Timeline")
-        self.assertEqual(ran, [("test", "true"), ("extract", "true"), ("failures", "true")])
+            root, app = Path(folder), Path(folder) / "app"
+            for path in ("QuickLogUITests", "scripts"):
+                (app / path).mkdir(parents=True)
+            (app / "scripts/ci_paths.py").write_text("def draws(paths):\n    return paths == ['Widgets/A.swift']\n")
+            (root / "look.swift").touch()
 
-    def test_the_round_covers_the_ideas_own_areas_only(self):
-        def areas(plan, *changed):
-            with tempfile.TemporaryDirectory() as folder, mock.patch.multiple(
-                    mac_builder, ROOT=Path(folder), APP=Path(__file__).resolve().parents[1], sh=mock.Mock(),
-                    read=lambda *_, **__: "".join(f"{path}\0" for path in changed)):
-                (Path(folder) / "plan.md").write_text(plan)
-                return mac_builder.touched()[0]
-        helper, screen = "QuickLogUITests/SyntheticJournal.swift", "App/HuckleberryImportSheet.swift"
-        self.assertEqual(areas("Add to `scripts/screenshot-sets/timeline.json`.", screen, helper), "Timeline")
-        self.assertEqual(areas("Picture: timeline-light-1", screen, helper), "Timeline")
-        self.assertEqual(areas("No area named.", screen, helper), "Huckleberry")
-        self.assertEqual(areas("No area named.", "AppTests/A.swift", helper), "none")
+            def proven(command, *names, count=1, changed="App/A.swift"):
+                ran.clear()
+                mac_builder.update(passed={}, phone="phone")
+                with contextlib.suppress(SystemExit), contextlib.redirect_stdout(io.StringIO()), mock.patch.multiple(
+                        mac_builder, ROOT=root, APP=app, SAVE=root, sh=sh, tree=lambda: "now", changed=lambda: [changed],
+                        read=lambda *_: json.dumps({"passedTests": count})):
+                    command(*names)
+                return list(mac_builder.load()["passed"])
+            with mock.patch.multiple(mac_builder, ROOT=root, STATE=root / "state.json"):
+                for names in ([], ["Timeline"], ["A", "A/testB"]):
+                    self.assertEqual((proven(mac_builder.ui, *names), ran), ([], []))
+                self.assertEqual(proven(mac_builder.ui, "A/testB", count=0), [])
+                self.assertEqual(proven(mac_builder.ui, "A/testB"), ["ui"])
+                self.assertLess(ran.index("build-for-testing"), ran.index("test-without-building"))
+                self.assertIn("-only-testing:QuickLogUITests/A/testB", ran)
+                self.assertEqual((given["TEST_RUNNER_FRESH_QUICK_LOG_SIMULATOR"], given["TEST_RUNNER_WIDGET_FACES"]), ("1", "1"))
+                self.assertEqual([path for path in ran if str(path).endswith(".png")], [
+                    root / "shots/1.png", root / "pictures/timeline-light-1.png",
+                    root / "shots/3.png", root / "pictures/failure-screen.png"])
+                self.assertEqual(proven(mac_builder.unit), ["unit"])
+                self.assertIn("-skip-testing:CoreAppTests/WidgetFaceLayoutTests", ran)
+                proven(mac_builder.unit, changed="Widgets/A.swift")
+                self.assertNotIn("-skip-testing:CoreAppTests/WidgetFaceLayoutTests", ran)
+                (app / "scripts/ci_paths.py").write_text("")  # An older starting commit.
+                self.assertEqual(proven(mac_builder.unit), ["unit"])
+                self.assertNotIn("-skip-testing:CoreAppTests/WidgetFaceLayoutTests", ran)
+                self.assertEqual(proven(mac_builder.look), [])
+                self.assertIn("BuilderLook.swift", ran)
+                self.assertEqual(list((app / "QuickLogUITests").iterdir()), [])
+                (app / mac_builder.SCRATCH).write_text("the app's own")
+                proven(mac_builder.look)
+                self.assertEqual((ran, (app / mac_builder.SCRATCH).read_text()), ([], "the app's own"))
 
-    def test_only_the_code_that_passed_round_and_lint_counts_as_done(self):
+    def test_only_the_code_that_passed_its_proof_counts_as_done(self):
         with tempfile.TemporaryDirectory() as folder:
             root = Path(folder)
             (root / "vitals.tsv").write_text("01:00:00\t111\t900\t0\ta\tb\tsent\n")
+            (root / "notes.md").write_text("what I tried")
             env = {"GITHUB_OUTPUT": str(root / "output"), "GITHUB_STEP_SUMMARY": str(root / "summary")}
 
             def result(now):
@@ -113,24 +139,96 @@ class MacBuilderTests(unittest.TestCase):
                 with mock.patch.object(mac_builder, "tree", return_value=now):
                     mac_builder.finish()
                 return (root / "output").read_text().strip()
-            with mock.patch.multiple(mac_builder, ROOT=root, SAVE=root, STATE=root / "state.json"), \
+            with mock.patch.multiple(mac_builder, ROOT=root, SAVE=root, OUT=root, STATE=root / "state.json"), \
                     mock.patch.object(mac_builder, "tree", return_value="new"), mock.patch.dict("os.environ", env), \
-                    mock.patch.object(mac_builder, "patch", return_value=b"diff") as patch, contextlib.redirect_stdout(io.StringIO()):
-                for passed in ({}, {"round": "new"}, {"lint": "new"}, {"round": "old", "lint": "new"}, {"round": "new", "lint": "old"}):
-                    mac_builder.update(started=0, builds=1, passed=passed)
+                    mock.patch.object(mac_builder, "changed") as changed, contextlib.redirect_stdout(io.StringIO()):
+                proof = {"unit": "new", "ui": "new", "lint": "new"}
+                for passed, paths in (({}, ["App/A.swift"]), (proof | {"unit": "old"}, ["App/A.swift"]),
+                                      (proof | {"lint": "old"}, ["docs/a.md"]), (proof | {"ui": "old"}, ["App/A.swift"]),
+                                      (proof | {"ui": "old"}, ["Widgets/A.swift"]), (proof, [])):
+                    mac_builder.update(started=0, passed=passed)
+                    changed.return_value = paths
                     with self.assertRaises(SystemExit):
                         mac_builder.done()
                 self.assertEqual(result("new"), "done=false")
-                mac_builder.update(passed={"round": "new", "lint": "new"})
-                patch.return_value = b""
-                with self.assertRaises(SystemExit):
-                    mac_builder.done()
-                patch.return_value = b"diff"
+                changed.return_value = ["App/A.swift"]
                 mac_builder.done()
                 self.assertEqual(result("new"), "done=true")
                 self.assertEqual(result("edited after done"), "done=false")
+                mac_builder.update(passed=proof | {"ui": "old"})
+                changed.return_value = ["Packages/Core/Sources/Core/A.swift"]
+                mac_builder.done()
                 mac_builder.stuck("no way")
                 self.assertEqual(result("new"), "done=false")
+            self.assertIn("what I tried", (root / "summary").read_text())
+
+    def test_the_agent_sees_pictures_and_errors_or_else_how_a_failed_command_ended(self):
+        noise = "error: the following command failed with exit code 0 but produced no further output"
+        with tempfile.TemporaryDirectory() as folder, mock.patch.object(mac_builder, "load", lambda: {"started": 0}):
+
+            def said(code, *lines):
+                log = Path(folder) / "1-ui.log"
+                log.write_text("\n".join(lines) + "\n")
+                log.with_suffix(".exit").unlink(missing_ok=True)
+                if code is not None:
+                    log.with_suffix(".exit").write_text(str(code))
+                with contextlib.redirect_stdout(io.StringIO()) as out, self.assertRaises(SystemExit) as end:
+                    mac_builder.wait(log)
+                *shown, status = out.getvalue().splitlines()
+                self.assertIn("passed" if code == 0 else f"FAILED ({end.exception.code})", status)
+                return end.exception.code, [line for line in shown if line]
+            steps = [f"step {number}" for number in range(40)]
+            self.assertEqual(said(0, noise, *steps, "picture: a.png"), (0, ["picture: a.png"]))
+            self.assertEqual(said(65, noise, "A.swift:3: error: -[A testB] : wrong", *steps, "✘ Test c() failed", "picture: a.png"),
+                             (65, ["picture: a.png", "A.swift:3: error: -[A testB] : wrong", "✘ Test c() failed"]))
+            self.assertEqual(said(1, noise, *steps), (1, steps[-30:]))
+            self.assertEqual(said(None, *steps), (137, steps[-30:]))  # Killed: no result.
+
+    def test_commands_run_one_after_the_other_and_report_their_own_result(self):
+        with tempfile.TemporaryDirectory() as folder:
+            root, script = Path(folder) / "pilot", Path(folder) / "tools/mac_builder.py"
+            script.parent.mkdir()  # The installed copy: `prepare` empties the checkout it runs from.
+            script.write_text(Path(mac_builder.__file__).read_text().replace('Path("/opt/mac-builder")', f'Path("{script.parent}")'))
+            for path in (root / "app/QuickLogUITests", Path(folder) / "bin"):
+                path.mkdir(parents=True)
+            (root / "state.json").write_text(json.dumps({"started": mac_builder.time.time(), "phone": "phone"}))
+            for name, line in (("xcodegen", f'ls QuickLogUITests >> "{root}/order"; echo in >> "{root}/order"; sleep "${{SLOW:-1}}"; echo out >> "{root}/order"'),
+                               ("xcrun", ""), ("xcodebuild", f'if mkdir "{root}/once" 2>/dev/null; then exit 65; fi')):
+                (Path(folder) / "bin" / name).write_text(f"#!/bin/bash\n{line}\n")
+                (Path(folder) / "bin" / name).chmod(0o755)
+            env = os.environ | {"RUNNER_TEMP": folder, "PATH": f"{folder}/bin:{os.environ['PATH']}"}
+            both = [subprocess.Popen([mac_builder.sys.executable, "-I", script, name], env=env, stdout=subprocess.PIPE)
+                    for name in ("build", "first")]
+            said = [process.communicate(timeout=60)[0].decode() for process in both]
+            self.assertEqual((root / "order").read_text().split(), ["in", "out"] * 2)
+            self.assertEqual(sorted(process.returncode for process in both), [0, 65])
+            for name, text in zip(("build", "first"), said):
+                self.assertIn(f"`builder {name}`", text)
+
+            # Out of time: stopped. A look's throwaway test leaves the checkout, a file of that name from elsewhere stays.
+            (root / "look.swift").touch()
+            scratch = root / "app" / mac_builder.SCRATCH
+            text = script.read_text()
+            script.write_text(text.replace("signal.alarm(LIMIT)", "signal.alarm(2)"))
+            for name, stays in (("look", False), ("build", True)):
+                if stays:
+                    scratch.write_text("the app's own")
+                late = subprocess.run([mac_builder.sys.executable, "-I", script, name], env=env | {"SLOW": "30"}, capture_output=True, timeout=20)
+                self.assertEqual((late.returncode, (root / "order").read_text().split()[-2:]), (124, ["BuilderLook.swift", "in"]))
+                self.assertEqual(scratch.exists(), stays)
+            self.assertEqual(scratch.read_text(), "the app's own")
+            script.write_text(text)
+
+            def sh(*command, **options):  # Nobody holds the log before its process runs, so nobody may find it.
+                self.assertEqual(len(list((root / "save/logs").glob("*.log"))), 4)
+                return subprocess.run([str(part) for part in command], check=True, env=env, **options)
+            with mock.patch.multiple(mac_builder, SAVE=root / "save", TOOLS_AT=script.parent, __file__="emptied.py", sh=sh):
+                log = mac_builder.start("build")
+                self.assertEqual((mac_builder.newest(), mac_builder.running()), (log, True))
+                with mock.patch.object(mac_builder, "load", lambda: {"started": 0}), self.assertRaises(SystemExit) as end, \
+                        contextlib.redirect_stdout(io.StringIO()):
+                    mac_builder.wait()
+            self.assertEqual(end.exception.code, 0)
 
     def test_lint_fails_without_a_clean_swiftlint(self):
         def tool(folder, name, code):
@@ -245,7 +343,7 @@ class MacBuilderTests(unittest.TestCase):
                 (root / "bin/copilot").chmod(0o755)
                 env = {"PATH": f"{root / 'bin'}:{os.environ['PATH']}", "COPILOT_GITHUB_TOKEN": "the-key"}
                 with mock.patch.multiple(mac_builder, ROOT=root, APP=root / "app", SAVE=root / "save", OUT=root / "out",
-                                         STATE=root / "state.json", JOB=root / "job.json", SAVE_EVERY=0.5), \
+                                         STATE=root / "state.json", SAVE_EVERY=0.5), \
                         mock.patch.object(mac_builder, "patch", return_value=b""), mock.patch.dict("os.environ", env), \
                         contextlib.redirect_stdout(io.StringIO()):
                     mac_builder.update(started=mac_builder.time.time(), session="s")
