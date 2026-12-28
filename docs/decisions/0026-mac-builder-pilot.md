@@ -46,13 +46,18 @@ made mergeable by one agent on a free Mac. Planning, review and release stay.
      screen: light only, a switch there leaves the simulator light).
      Fail fast: standard means can't do what the plan promises, or third attempt failed → `builder stuck`, report in the
      job summary. No workaround.
-  3. `builder done` needs unit tests, lint and, for a changed app file, the idea's own screen test on the same code. Then
-     the Mac is free. Which screen test is the agent's choice; the PR round runs every touched area. Stops mistakes, not a
-     hostile agent: it could write the marks itself.
+  3. `builder done` needs lint, unit test classes the agent names and, for a changed app file, the idea's own screen test on the
+     same code. Then the Mac is free. Which screen test is the agent's choice; the PR round runs every touched area. Stops mistakes,
+     not a hostile agent: it could write the marks itself.
+- Only necessary tests, each once (owner 2026-12-28, from chat). `builder unit CLASS...`: classes for this change, every changed or
+  new one among them, or `builder done` refuses. Rest: `ci-ios-test` runs all of `CoreAppTests` in each PR round that touches the
+  app, before merge; the two widget drawing suites when what they draw changed (`ci_paths.LAYOUT`). Tests outside a class (three Core
+  files) can't be named: `ci-core` runs them, no Mac. `unit` and `ui` lint first and stop if it fails. Why: run
+  [52320446090](https://github.com/changelog-app/changelog/actions/runs/52320446090) (69 min) ran all unit tests three times, 28 min
+  without builds; its two changed classes take about a second. One lint error voided 18 min of passed tests.
 - PR round is the proof: agent can't touch it, tests the merge with `main`, last iPhone tests before `main`. Its pictures are
   the only ones review compares. Builder has no test round of its own.
 - One simulator, on for the whole run, app deleted before each test command. No automatic second try.
-  Unit tests skip the two widget drawing suites by the PR round's own rule (`ci_paths.LAYOUT`).
 - One agent step for the whole run, 300 min instead of 180 ([owner 2026-12-27, from chat](https://github.com/changelog-app/changelog/pull/792#issuecomment-8142182389)).
   Before: five slices of 30 min. Agent stops 280 min after setup starts, the rest is for the last upload. A CLI
   that stays after `builder done` or `builder stuck` is stopped after 60 s. Each slice started a new CLI; now one that hangs
@@ -65,6 +70,10 @@ made mergeable by one agent on a free Mac. Planning, review and release stay.
   synthetic data only; saved files are searched for the key first.
 - `push` (Linux): only main's code runs, patch is data. Privacy scan, gitleaks, then branch
   `mac-builder/<issue>-<run>`. Workflow and factory files refused.
+- `.github/workflows` changed on `main` during a build → `push` first lets git merge the result with the newest `main`: one commit on top of
+  it, in a conflict fix the merge of both. GitHub refuses it otherwise: without `workflows` permission a push may bring a workflow file only as
+  some branch has it now. Conflict, or git itself changes a refused path → no push, the run names the files, result stays in the artifact.
+  No new permission. PR round tests the merged files. A fix without a merge changes no workflow on its branch → pushed as is.
 - Goal (owner 2026-12-27, from chat): "everything can be done on the cloud, without this laptop". Starting the first build stays by hand.
 - Text: agent writes title and description (`pull-request.md`); code puts `Fixes #N` on top, `Part of #N` if a line starts with
   `Missing`. Text goes into one code block: GitHub resolves nothing there, so what checks and scans read is what people see. Fence is
@@ -80,7 +89,7 @@ made mergeable by one agent on a free Mac. Planning, review and release stay.
   ([GitHub](https://docs.github.com/en/actions/how-tos/write-workflows/choose-when-workflows-run/trigger-a-workflow)). Key never
   reaches a Mac or an agent. No PR for a replay (closed idea or `until`) or an idea with `factory:halt` or
   `factory:rejected`. One build per run: `push` or `open` started again end in the same commit and PR, and `push` stops if the branch
-  has newer commits. The whole run started again after its branch or PR exists stops before it builds and names them;
+  has newer commits, or if it would now merge a newer `main`. The whole run started again after its branch or PR exists stops before it builds and names them;
   its PR still open → fix run, like a new start.
 - `start` (Linux, read-only, about a minute): all checks before a Mac is asked for, again on the Mac. Only an issue number is needed.
   No `base` → newest `main`. Idea has an open PR from `mac-builder/<issue>-*` → this run fixes that one. Decided by factory
@@ -123,7 +132,7 @@ made mergeable by one agent on a free Mac. Planning, review and release stay.
 | Tests before the agent starts (`warmup`) | 82 min | No builder Mac lost. The silent one at load 500 (run 52067742840) was another experiment; builder runs peaked at 466 to 739 and finished |
 | Simulator wiped and restarted per command | 5.6 min before each of 26 test runs, incremental build included | App deleted before each test command, its data with it. Simulator settings such as light or dark stay |
 | Second try of a failed test | 22 min | Failed again every time |
-| Widget drawing suites | 60% of unit test time | PR round skips them by the same rule |
+| Widget drawing suites | 60% of unit test time | PR round runs them when what they draw changed |
 
 180 min cut off two runs shortly before the end: now 300. Not a target.
 

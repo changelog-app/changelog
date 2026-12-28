@@ -110,24 +110,31 @@ class MacBuilderTests(unittest.TestCase):
                         {"exportedFileName": "3.png", "suggestedHumanReadableName": "failure-screen.png"}]}]))
         with tempfile.TemporaryDirectory() as folder:
             root, app = Path(folder), Path(folder) / "app"
-            for path in ("QuickLogUITests", "scripts"):
+            for path in ("QuickLogUITests", "AppTests"):
                 (app / path).mkdir(parents=True)
-            (app / "scripts/ci_paths.py").write_text("def draws(paths):\n    return paths == ['Widgets/A.swift']\n")
+            (app / "AppTests/Volumes.swift").write_text("@Suite(.serialized)\nstruct VolumeTests {\n}\n#if DEBUG\n  extension RingTests {\n// struct OldTests\n")
             (root / "look.swift").touch()
 
-            def proven(command, *names, count=1, changed="App/A.swift"):
+            def proven(command, *names, linted="old", failing="", **counts):
                 ran.clear()
-                mac_builder.update(passed={}, phone="phone")
+                mac_builder.update(passed={"lint": linted}, phone="phone")
+
+                def run(*command, **options):
+                    sh(*command, **options)
+                    if command[0] == failing:
+                        raise SystemExit(1)
                 with contextlib.suppress(SystemExit), contextlib.redirect_stdout(io.StringIO()), mock.patch.multiple(
-                        mac_builder, ROOT=root, APP=app, SAVE=root, sh=sh, tree=lambda: "now", changed=lambda: [changed],
-                        read=lambda *_: json.dumps({"passedTests": count})):
+                        mac_builder, ROOT=root, APP=app, SAVE=root, sh=run, tree=lambda: "now",
+                        read=lambda *command, **_: "AppTests/Volumes.swift\nAppTests/Gone.swift" if command[0] == "git" else json.dumps({"passedTests": 1} | counts)):
                     command(*names)
-                return list(mac_builder.load()["passed"])
+                return [name for name, mark in mac_builder.load()["passed"].items() if mark == "now"]
             with mock.patch.multiple(mac_builder, ROOT=root, STATE=root / "state.json"):
                 for names in ([], ["Timeline"], ["A", "A/testB"]):
                     self.assertEqual((proven(mac_builder.ui, *names), ran), ([], []))
-                self.assertEqual(proven(mac_builder.ui, "A/testB", count=0), [])
-                self.assertEqual(proven(mac_builder.ui, "A/testB"), ["ui"])
+                self.assertEqual(proven(mac_builder.ui, "A/testB", passedTests=0), ["lint"])
+                self.assertEqual(proven(mac_builder.ui, "A/testB"), ["lint", "ui"])
+                self.assertLess(ran.index("QuickLogUITests"), ran.index("swiftlint"))  # As in ci-core.
+                self.assertLess(ran.index("swiftlint"), ran.index("build-for-testing"))
                 self.assertLess(ran.index("build-for-testing"), ran.index("test-without-building"))
                 self.assertIn("-only-testing:QuickLogUITests/A/testB", ran)
                 self.assertEqual((given["TEST_RUNNER_FRESH_QUICK_LOG_SIMULATOR"], given["TEST_RUNNER_WIDGET_FACES"]), ("1", "1"))
@@ -135,13 +142,14 @@ class MacBuilderTests(unittest.TestCase):
                     root / "shots/1.png", root / "pictures/timeline-light-1.png",
                     root / "shots/3.png", root / "pictures/failure-screen.png",
                     root / "tour/light-redacted.png", root / "pictures/light-redacted.png"])
-                self.assertEqual(proven(mac_builder.unit), ["unit"])
-                self.assertIn("-skip-testing:CoreAppTests/WidgetFaceLayoutTests", ran)
-                proven(mac_builder.unit, changed="Widgets/A.swift")
-                self.assertNotIn("-skip-testing:CoreAppTests/WidgetFaceLayoutTests", ran)
-                (app / "scripts/ci_paths.py").write_text("")  # An older starting commit.
-                self.assertEqual(proven(mac_builder.unit), ["unit"])
-                self.assertNotIn("-skip-testing:CoreAppTests/WidgetFaceLayoutTests", ran)
+                for names in ([], ["VolumeTest"], ["VolumeTests", "Volumes"], ["OldTests"]):  # All of them, or a name that would run nothing.
+                    self.assertEqual((proven(mac_builder.unit, *names), ran), ([], []))
+                self.assertEqual(proven(mac_builder.unit, "VolumeTests", "RingTests", passedTests=1, expectedFailures=1), ["lint", "unit", "VolumeTests", "RingTests"])
+                self.assertEqual([part for part in ran if str(part).startswith("-only-")], ["-only-testing:CoreAppTests/VolumeTests", "-only-testing:CoreAppTests/RingTests"] * 2)
+                for command, name in ((mac_builder.unit, "VolumeTests"), (mac_builder.ui, "A/testB")):
+                    self.assertEqual((proven(command, name, failing="swiftlint"), "xcodebuild" in ran), ([], False))  # Before anything is built.
+                    self.assertIn("lint", proven(command, name, linted="now"))
+                    self.assertEqual(("swiftlint" in ran, "xcodebuild" in ran), (False, True))  # Once per state of the code.
                 self.assertEqual(proven(mac_builder.look), [])
                 self.assertIn("BuilderLook.swift", ran)
                 self.assertEqual(list((app / "QuickLogUITests").iterdir()), [])
@@ -161,13 +169,16 @@ class MacBuilderTests(unittest.TestCase):
                 with mock.patch.object(mac_builder, "tree", return_value=now):
                     mac_builder.finish()
                 return (root / "output").read_text().strip()
-            with mock.patch.multiple(mac_builder, ROOT=root, SAVE=root, OUT=root, STATE=root / "state.json"), \
+            (root / "AppTests").mkdir()
+            (root / "AppTests/A.swift").write_text("struct ATests {}\n\nextension BTests {}\n\nenum Fixture {}\n")
+            with mock.patch.multiple(mac_builder, ROOT=root, APP=root, SAVE=root, OUT=root, STATE=root / "state.json"), \
                     mock.patch.object(mac_builder, "tree", return_value="new"), mock.patch.dict("os.environ", env), \
                     mock.patch.object(mac_builder, "changed") as changed, contextlib.redirect_stdout(io.StringIO()):
                 proof = {"unit": "new", "ui": "new", "lint": "new"}
                 for passed, paths in (({}, ["App/A.swift"]), (proof | {"unit": "old"}, ["App/A.swift"]),
                                       (proof | {"lint": "old"}, ["docs/a.md"]), (proof | {"ui": "old"}, ["App/A.swift"]),
-                                      (proof | {"ui": "old"}, ["Widgets/A.swift"]), (proof, [])):
+                                      (proof | {"ui": "old"}, ["Widgets/A.swift"]), (proof, []),
+                                      (proof | {"ATests": "new"}, ["AppTests/A.swift"]), (proof | {"ATests": "new", "BTests": "old"}, ["AppTests/A.swift"])):
                     mac_builder.update(started=0, merge="", passed=passed)
                     changed.return_value = paths
                     with self.assertRaises(SystemExit):
@@ -182,8 +193,8 @@ class MacBuilderTests(unittest.TestCase):
                 mac_builder.done()
                 self.assertEqual(result("new"), "done=true")
                 self.assertEqual(result("edited after done"), "done=false")
-                mac_builder.update(passed=proof | {"ui": "old"})
-                changed.return_value = ["Packages/Core/Sources/Core/A.swift"]
+                mac_builder.update(passed=proof | {"ui": "old", "ATests": "new", "BTests": "new"})
+                changed.return_value = ["Packages/Core/Sources/Core/A.swift", "AppTests/A.swift", "AppTests/Deleted.swift"]
                 mac_builder.done()
                 mac_builder.update(pull="8")  # A fix names itself. The pull request's text may stay as it is.
                 for text, right in (("", False), ("fixed it", False), ("fix: see #7", False), ("fix: a [skip ci]", False), ("fix: a\0b", False), ("fix(widget): keep the button\n", True)):
@@ -328,7 +339,7 @@ class MacBuilderTests(unittest.TestCase):
                     described(TEXT, title)
 
     def test_push_needs_allowed_files_and_two_clean_scans(self):
-        def pushed(*names, privacy="no such text", gitleaks="no such text", text=TEXT, content="new", runs=1, fixed=False, fix=None, there="base", live=None):
+        def pushed(*names, privacy="no such text", gitleaks="no such text", text=TEXT, content="new", runs=1, fixed=False, fix=None, there="base", live=None, later=None):
             with tempfile.TemporaryDirectory() as folder:
                 root = Path(folder)
                 remote, work = root / "hub/owner/repo", root / "work"
@@ -355,6 +366,14 @@ class MacBuilderTests(unittest.TestCase):
                     (work / name).write_text(f"{content}\n")
                 git("-C", work, "add", "-Af")
                 (root / "change.patch").write_text(git("-C", work, "diff", "--cached", "--binary") + "\n")
+                if later:  # What `main` got while the Mac was building.
+                    git("clone", "-q", "-b", "main", remote, root / "other")
+                    for file, words in later.items():
+                        (root / "other" / file).parent.mkdir(parents=True, exist_ok=True)
+                        (root / "other" / file).write_text(words)
+                    git("-C", root / "other", "add", "-Af")
+                    git("-C", root / "other", "commit", "-q", "-m", "later")
+                    git("-C", root / "other", "push", "-q", "origin", "main")
                 if text:
                     (root / "pull-request.md").write_text(f"{TITLE}\n\n{text}\n")
                 (root / "state.json").write_text('{"ended": 1798455723.4}')
@@ -388,7 +407,7 @@ class MacBuilderTests(unittest.TestCase):
                     return None
                 seen["files"] = git(f"--git-dir={remote}", "ls-tree", "-rz", "--name-only", name).split("\0")[:-1]
                 *seen["log"], message = git(f"--git-dir={remote}", "log", "-1", "--format=%P%n%aI%n%B", name).split("\n", 2)
-                seen["base"], seen["head"] = env["BASE"], now
+                seen["base"], seen["head"], seen["main"] = env["BASE"], now, git(f"--git-dir={remote}", "rev-parse", "main")
                 return message
         seen = {}
         self.assertEqual(pushed("App/Größe.swift", "docs/a b.md"), f"{TITLE}\n\nRefs #722")
@@ -410,6 +429,15 @@ class MacBuilderTests(unittest.TestCase):
         self.assertFalse(pushed())
         self.assertTrue(pushed("App/A.swift", runs=2))
         self.assertEqual(pushed("App/A.swift", runs=2, fixed=True), "a fix")  # Never over newer commits.
+        # GitHub refuses the workflow files of an older `main`. Then, and only then, the result goes on top of the newest one.
+        flow = {".github/workflows/ci.yml": "new checks", "App/B.swift": "newer"}
+        self.assertEqual(pushed("App/A.swift", later=flow, runs=2), f"{TITLE}\n\nRefs #722")
+        self.assertEqual((seen["log"], seen["files"]), ([seen["main"], "2026-12-28T01:02:03Z"], [".github/workflows/ci.yml", "App/A.swift", "App/B.swift"]))
+        self.assertEqual(json.loads(bytes.fromhex(seen["output"].removeprefix("pull=")))["sha"], seen["head"])
+        for more in ({"later": {"App/A.swift": "other"}}, {"later": flow, "fix": "fix(widget): keep it"}):  # That branch has its own.
+            self.assertTrue(pushed("App/A.swift", **more))
+            self.assertEqual((seen["log"][0], seen["files"]), (seen["base"], ["App/A.swift"]))
+        self.assertIsNone(pushed("App/A.swift", later=flow | {"App/A.swift": "other"}))
         # Each scan can stop each part, wherever the word stands: as a diff, a line with `++` in front passed for a file's name.
         for scan in ("privacy", "gitleaks"):
             self.assertFalse(pushed("App/A.swift", content="secret", **{scan: "secret"}), scan)
@@ -452,9 +480,9 @@ class MacBuilderTests(unittest.TestCase):
             def commit(branch, **files):
                 git("checkout", "-q", "-B", branch)
                 for name, text in files.items():
-                    path = work / {"flow": ".github/workflows/ci.yml", "ignored": "build/keep.txt"}.get(name, f"App/{name}.swift")
+                    path = work / {"flow": ".github/workflows/ci.yml", "ignored": "build/keep.txt", "moved": "scripts/factory/c.py"}.get(name, f"App/{name}.swift")
                     path.parent.mkdir(parents=True, exist_ok=True)
-                    path.write_text(text)
+                    path.write_text(text) if text else path.unlink()
                 git("add", "-Af")
                 git("commit", "-q", "-m", branch)
                 return git("rev-parse", "HEAD")
@@ -481,6 +509,8 @@ class MacBuilderTests(unittest.TestCase):
             with mock.patch.multiple(mac_builder, api=untouched, ROOT=root, APP=app, SAVE=root, STATE=root / "state.json"), \
                     mock.patch.dict("os.environ", env), contextlib.redirect_stdout(io.StringIO()):
                 mac_builder.checkout()
+                with mock.patch.dict("os.environ", GIT_DIR="/nonexistent"):  # Not "none left" because git can't search.
+                    self.assertEqual(mac_builder.unsolved(app / "App", ["A.swift", "B.swift", "gone.swift"]), ["A.swift"])
                 self.assertEqual(git("log", "--format=%s", at=app), "merged")  # No history to look things up in.
                 self.assertEqual({path.name for path in app.rglob("*.*") if ".git/" not in str(path)} - {".git"},
                                  {".github", ".gitignore", "A.swift", "B.swift", "C.swift", "ci.yml", "keep.txt"})
@@ -505,11 +535,31 @@ class MacBuilderTests(unittest.TestCase):
                 mac_builder.time.sleep(1.1)
                 pushed()  # Again, after it was stopped before its output: the same merge.
                 self.assertEqual(git("rev-parse", env["BRANCH"], at=remote), head)
+                scanned = (root / "scanned").read_text()
+
+                def later(**files):
+                    """`main` moves on during the build. The branch is as before the push."""
+                    git("checkout", "-q", "-B", "main", main)
+                    git("push", "-qf", remote, commit("main", **files) + ":refs/heads/main", f"{base}:refs/heads/{env['BRANCH']}")
+                    return git("rev-parse", "main")
+                for files, why in (({"A": "1\nother\n3\n"}, "Not pushed: .*CONFLICT .*App/A.swift"), ({"C": None, "moved": "newer"}, r"with it: scripts/factory/c\.py\.")):
+                    (app / "App/C.swift").write_text("newer" if "A" in files else "newer still")
+                    later(flow="newest checks", **files)
+                    with self.assertRaisesRegex(SystemExit, why):
+                        pushed()
+                    self.assertEqual(git("rev-parse", env["BRANCH"], at=remote), base)
+                (app / "App/C.swift").write_text("newer")
+                for flow in ({}, {"flow": "newest checks"}):  # Only for a workflow.
+                    newest = later(D="newest", **flow)
+                    pushed()
+                    self.assertEqual(git("log", "-1", "--format=%P", env["BRANCH"], at=remote), f"{base} {newest if flow else main}")
+                self.assertEqual(git("diff", "--name-only", newest, env["BRANCH"], at=remote), "App/A.swift\nApp/B.swift")
+                git("update-ref", f"refs/heads/{env['BRANCH']}", head, at=remote)
             self.assertEqual(git("log", "-1", "--format=%P %aI %B", env["BRANCH"], at=remote), f"{base} {main} 2026-12-28T01:02:03Z {fix}\n\nRefs #722")
             self.assertEqual(git("show", f"{env['BRANCH']}:App/A.swift", at=remote), "1\nidea\nmain\n3")
             self.assertEqual(git("diff", "--name-only", main, env["BRANCH"], at=remote), "App/A.swift\nApp/B.swift")
-            self.assertIn("->>>>>>> ", (root / "scanned").read_text())
-            self.assertNotIn("newer", (root / "scanned").read_text())  # Only what this run adds; `main` was scanned on its own.
+            self.assertIn("->>>>>>> ", scanned)
+            self.assertNotIn("newer", scanned)  # Only what this run adds; `main` was scanned on its own.
 
     def test_a_conflict_that_needs_no_edit_still_becomes_a_merge(self):
         with tempfile.TemporaryDirectory() as folder:

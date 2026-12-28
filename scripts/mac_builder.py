@@ -135,7 +135,7 @@ def history(repo, folder, *commits):
     folder.mkdir(parents=True, exist_ok=True)
 
     def git(*args, **options):
-        return subprocess.run(["git", *IDENTITY, "-C", folder, *args], capture_output=True, text=True, errors="replace",
+        return subprocess.run(["git", *IDENTITY, "-C", folder, *args], stdout=subprocess.PIPE, text=True, errors="replace",
                               **{"check": True} | options)
     git("init", "-q")
     for key, value in (("url", f"https://github.com/{repo}"), ("promisor", "true"), ("partialclonefilter", "blob:none")):
@@ -145,33 +145,33 @@ def history(repo, folder, *commits):
 
 
 def merge(git, base, main):
-    """`main` merged into `base` without anyone's help: (tree with conflict markers, files in conflict, what git says about them).
-    Same answer wherever it runs: the agent works on it, its patch applies to it."""
+    """`main` merged into `base` without anyone's help: (tree with conflict markers, files in conflict, what git says about them,
+    what it changes that the builder never does). Same answer wherever it runs: the agent works on it, its patch applies to it."""
     done = git("-c", "merge.conflictStyle=zdiff3", "-c", "core.abbrev=40", "-c", "core.quotePath=false",
                "merge-tree", "--write-tree", "--name-only", base, main, check=False)
     if done.returncode not in (0, 1):
         done.check_returncode()
     first, _, said = done.stdout.partition("\n\n")
     tree, *files = first.splitlines()
-    return tree, files, [line for line in said.splitlines() if line.startswith("CONFLICT")]
+    # The whole result, not only the conflicts: git takes an edit along when `main` has moved the file.
+    ours = git("diff", "--name-only", "-z", "--no-renames", main, tree).stdout.split("\0")[:-1]
+    return tree, files, [line for line in said.splitlines() if line.startswith("CONFLICT")], [path for path in ours if refused(path)]
 
 
 def merged(repo, folder, base, main):
-    """`merge` as a checkout: one commit without a past, which `main` and `base` replace in `push`."""
-    git = history(repo, folder, base, main)
-    tree, files, _ = merge(git, base, main)
-    git("checkout", "-q", git("commit-tree", tree, "-m", "merged").stdout.strip())
-    return tree, files
+    """`base` checked out. With `main` the `merge` of both: one commit without a past, which they replace in `push`."""
+    git, tree, files = history(repo, folder, *filter(None, (base, main))), "", []
+    if main:
+        tree, files, *_ = merge(git, base, main)
+        base = git("commit-tree", tree, "-m", "merged").stdout.strip()
+    git("checkout", "-q", base)
+    return git, tree, files
 
 
-def unsolved(folder, files, *where):
+def unsolved(folder, files):
     """Which of the files in conflict still have a marker, whatever its label says. A row of `=` can be a heading in Markdown."""
-    left = set()
-    for pattern, own in ((r"^(<{7}|\|{7}|>{7})( |$)", files), ("^={7}$", [name for name in files if not name.endswith(".md")])):
-        if own:
-            left |= set(subprocess.run(["git", "-c", "core.quotePath=false", "-C", folder, "grep", *where, "-lE", pattern, "--",
-                                        *(f":(literal){name}" for name in own)], capture_output=True, text=True).stdout.splitlines())
-    return sorted(left)
+    return sorted(name for name in files if (folder / name).is_file() and re.search(
+        r"(?m)^(<{7}|\|{7}|>{7})( |$)" + "|^={7}$" * (not name.endswith(".md")), (folder / name).read_text(errors="replace")))
 
 
 def refused(path):
@@ -264,12 +264,10 @@ def brief():
     if pull:
         main = os.environ.get("MERGE") or api("commits/main")["sha"]
         git = history(repo, ROOT / "history", base, main)
-        tree, files, said = merge(git, base, main)
+        _, files, said, wrong = merge(git, base, main)  # `push` repeats it.
         if said and number and not os.environ["MERGE"]:  # Linux and Mac must merge the same commit.
             stop(f"#{number} conflicts with main since this run started. Start again.")
-        # The whole result, not only the conflicts: git takes an edit along when `main` has moved the file. `push` repeats this merge.
-        ours = git("diff", "--name-only", "-z", "--no-renames", main, tree).stdout.split("\0")[:-1] if said else []
-        if wrong := [path for path in ours if refused(path)]:
+        if said and wrong:
             stop(f"#{pull['number']} conflicts with main, and the merge changes {', '.join(wrong)}, which the builder never does. Comment on it: "
                  "`@copilot merge main into this branch and resolve the conflicts`.")
         fixes = [left_to_fix(repo, pull, files)]
@@ -407,7 +405,7 @@ def checkout():
     """The files to start from, without any history."""
     APP.mkdir()
     if main := os.environ["MERGE"]:
-        tree, files = merged(os.environ["GH_REPO"], APP, os.environ["BASE"], main)
+        _, tree, files = merged(os.environ["GH_REPO"], APP, os.environ["BASE"], main)
         update(conflicts=files)
         shutil.rmtree(APP / ".git")
         sh("git", "init", "-q", APP)
@@ -581,8 +579,8 @@ def tree():
                                ":(exclude)Changelog.xcodeproj", cwd=APP).encode()).hexdigest()
 
 
-def passed(name, mark):
-    update(passed=load().get("passed", {}) | {name: mark})
+def passed(mark, *names):
+    update(passed=load().get("passed", {}) | dict.fromkeys(names, mark))
 
 
 def xcodebuild(*args):
@@ -605,7 +603,7 @@ def first():
     sh("xcrun", "simctl", "boot", load()["phone"])
 
 
-def test(*names, skip=()):
+def test(*names):
     """Builds, then runs these tests once, on the running simulator without the app's old data. A retry only repeats a
     real failure: 22 minutes in six runs."""
     only, result, shots = [f"-only-testing:{name}" for name in names], ROOT / "tests.xcresult", ROOT / "shots"
@@ -615,12 +613,12 @@ def test(*names, skip=()):
     sh("xcrun", "simctl", "bootstatus", load()["phone"], "-b", quiet=True)
     sh("xcrun", "simctl", "uninstall", load()["phone"], "com.kivarsha.changelog")
     try:
-        xcodebuild(*only, *(f"-skip-testing:{name}" for name in skip), "-parallel-testing-enabled", "NO",
-                   "-resultBundlePath", result, "test-without-building")
+        xcodebuild(*only, "-parallel-testing-enabled", "NO", "-resultBundlePath", result, "test-without-building")
     finally:
         pictures(result, shots)
-    # A wrong name runs nothing and passes.
-    if json.loads(read("xcrun", "xcresulttool", "get", "test-results", "summary", "--path", result))["passedTests"] < len(names):
+    # A wrong name runs nothing and passes. A known issue is an expected failure.
+    ran = json.loads(read("xcrun", "xcresulttool", "get", "test-results", "summary", "--path", result))
+    if ran["passedTests"] + ran.get("expectedFailures", 0) < len(names):
         raise SystemExit("error: not every named test ran")
 
 
@@ -646,30 +644,44 @@ def look():
         (APP / SCRATCH).unlink()
 
 
-def unit():
-    """The two suites that draw every widget take 60% of the time: only when ci_paths.LAYOUT says so, as in a PR round."""
+def prove(tests, *names):
+    """Lint first, once per state of the code: an error it finds later would void these tests."""
     mark = tree()
-    draws = runpy.run_path(str(APP / "scripts/ci_paths.py")).get("draws", bool)  # Older starting commits have no rule.
-    test("CoreAppTests", skip=() if draws(changed()) else ("CoreAppTests/WidgetFaceLayoutTests", "CoreAppTests/FeedTimerFaceLayoutTests"))
-    passed("unit", mark)
+    if load()["passed"].get("lint") != mark:
+        lint()
+    test(*tests)
+    passed(mark, *names)
+
+
+def suites(paths):
+    """The unit test classes in these files. All end in `Tests`."""
+    return {name for path in paths if path.startswith(("AppTests/", "Packages/Core/Tests/")) and (APP / path).is_file()
+            for name in re.findall(r"(?m)^[^/\n]*\b(?:struct|class|extension) (\w+Tests)\b", (APP / path).read_text(errors="replace"))}
+
+
+def unit(*names):
+    """Never all of them, 9 minutes: the pull request's own round runs those (ci-ios-test)."""
+    unknown = set(names) - suites(read("git", "ls-files", "-co", "--exclude-standard", cwd=APP).splitlines())
+    if unknown or not names:
+        raise SystemExit(f"error: name test classes, like `builder unit SheetVolumeTests`. No such class: {', '.join(sorted(unknown)) or '(no name)'}")
+    prove([f"CoreAppTests/{name}" for name in names], "unit", *names)
 
 
 def ui(*names):
     if not names or not all("/test" in name for name in names):  # No name runs every test, a class hides a wrong one.
         raise SystemExit("error: name tests from scripts/screenshot-sets/, like QuickLogScreenshotTests/testTimeline")
-    mark = tree()
-    test(*(name if name.startswith("QATour/") else f"QuickLogUITests/{name}" for name in names))
-    passed("ui", mark)
+    prove([name if name.startswith("QATour/") else f"QuickLogUITests/{name}" for name in names], "ui")
 
 
 def lint():
     mark = tree()
-    sh("xcrun", "swift", "format", "lint", "--strict", "--recursive", "App", "Packages/Core/Sources", "Packages/Core/Tests", cwd=APP)
+    sh("xcrun", "swift", "format", "lint", "--strict", "--recursive", "App", "Packages/Core/Sources", "Packages/Core/Tests",
+       "QuickLogUITests", cwd=APP)
     sh("swiftlint", "lint", "--strict", "--quiet", cwd=APP)
     # Not QATourManifestTests: it needs a newer bash than macOS has. The pull request's Linux job runs it.
     sh("python3", "-m", "unittest", "tests.test_ci_paths", "tests.test_ci_ios.CIIOSSimulatorTests",
        "tests.test_ci_ios.ScreenshotExportTests", "tests.test_pebble_tokens", "tests.test_target_sources", cwd=APP)
-    passed("lint", mark)
+    passed(mark, "lint")
 
 
 def described(file, issue):
@@ -716,12 +728,11 @@ def written(folder, issue, pull):
 
 
 def done():
-    mark, marks, paths = tree(), load()["passed"], changed()
-    needed = ["unit", "lint"] + ["ui"] * any(path.startswith(("App/", "Shared/", "Widgets/")) for path in paths)
-    missing = [name for name in needed if marks.get(name) != mark] + ["a change"] * (not paths and not load()["merge"])
+    mark, state, paths = tree(), load(), changed()
+    needed = ["lint", "unit", *sorted(suites(paths))] + ["ui"] * any(path.startswith(("App/", "Shared/", "Widgets/")) for path in paths)
+    missing = [name for name in needed if state["passed"].get(name) != mark] + ["a change"] * (not paths and not state["merge"])
     if missing:
         raise SystemExit(f"Not done. Missing for the current code: {', '.join(missing)}.")
-    state = load()
     if state["merge"] and (left := unsolved(APP, state["conflicts"])):
         raise SystemExit(f"Not done. Conflict markers are left in {', '.join(left)}.")
     written(SAVE, state["issue"], state["pull"])
@@ -821,16 +832,11 @@ def push():
     work = Path(tempfile.mkdtemp())
     remote = f"https://github.com/{os.environ['GH_REPO']}"
     git, message = ["git", *IDENTITY, "-C", str(work)], f"{title}\n\nRefs #{issue}"
-    if main:
-        _, files = merged(os.environ["GH_REPO"], work, base, main)
-    else:
-        sh("git", "init", "-q", work)
-        sh(*git, "fetch", "-q", "--depth", "1", remote, base)
-        sh(*git, "checkout", "-q", "FETCH_HEAD")
+    past, _, files = merged(os.environ["GH_REPO"], work, base, main)
     begin = read(*git, "rev-parse", "HEAD").strip()
     sh(*git, "apply", "--index", *["--allow-empty"] * bool(main), result / "change.patch")
     paths = check_paths(*git, main=main)
-    if main and (left := unsolved(work, files, "--cached")):
+    if main and (left := unsolved(work, files)):
         raise SystemExit(f"Conflict markers are left in {', '.join(left)}.")
     sh(*git, "commit", "-q", *["--allow-empty"] * bool(main), "-m", message, env=dated)
     head = read(*git, "rev-parse", "HEAD").strip()
@@ -849,6 +855,15 @@ def push():
     sh("gitleaks", "stdin", *leaks, input=words.encode())
     if main:  # The scanned files, now as the merge of both. What `main` brings was scanned when it got there.
         head = read(*git, "commit-tree", f"{head}^{{tree}}", "-p", base, "-p", main, "-m", message, env=dated).strip()
+    if main or not number:  # GitHub takes a workflow file from this token only as a branch has it, and `main` may have a newer one by now.
+        past("fetch", "-q", "--no-tags", "origin", "main")
+        now = past("rev-parse", "FETCH_HEAD").stdout.strip()
+        if past("diff", "--name-only", main or base, now, "--", ".github/workflows").stdout:
+            tree, files, said, wrong = merge(past, head, now)
+            if files or said or wrong:
+                raise SystemExit("::error::Not pushed: workflows on `main` have changed since this run started, and the result doesn't merge "
+                                 f"with it: {'; '.join(said + wrong)}. It stays in this run's artifact `mac-builder`.")
+            head = read(*git, "commit-tree", tree, *["-p", base] * bool(main), "-p", now, "-m", message, env=dated).strip()
     if number and (why := held(api(f"issues/{issue}"), api(f"pulls/{int(number)}"))):
         raise SystemExit(f"::error::Not pushed: {why}.")
     # Of a pull request to fix: named by `brief` on Linux, never by the Mac. Refused when it moved or was merged and deleted.

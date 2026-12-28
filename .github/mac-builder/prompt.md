@@ -6,13 +6,16 @@ Read `$ROOT/brief.md` first: the idea, its approved plan, and later decisions. D
 
 1. Write the code, its tests and the docs the plan names. The first build runs meanwhile; its simulator then stays on.
 2. Iterate until the app does what the plan says, each time with the cheapest check that can prove you wrong: `builder build`
-   compiles, `builder unit` runs the unit tests, `builder look` takes pictures of one spot in 2 to 3 minutes.
-3. Prove it once, on the final code: `builder unit`, `builder lint`, and for a change people see `builder ui TEST` with the idea's
-   own screen test from `scripts/screenshot-sets/`, like `builder ui QuickLogScreenshotTests/testTimeline`. Each state you changed
-   needs its light and dark picture in that test and its list, as `AGENTS.md` says. All other tests, and the pictures the review
-   compares, come from the pull request's own round. So does `testQuickLogEditor`, which leaves a simulator that stays light: run
-   `WidgetScreenshotTests/testWidgetBoards` instead. It never opens the widget's edit screen: for a change there also take that
-   screen with `builder look`, opened as in `WidgetScreenshotTests+QuickLog.swift`, in light only.
+   compiles, `builder unit CLASS...` runs the unit test classes you name, `builder look` takes pictures of one spot in 2 to 3 minutes.
+3. Prove it once, on the final code: `builder unit CLASS...` with every test class you changed or added and those that cover what
+   you changed, like `builder unit SheetVolumeTests RadialQuickLogTests`, not the whole suite. A test outside a class can't be
+   named: put yours in one. For a change people see also `builder ui TEST` with the idea's own screen test from
+   `scripts/screenshot-sets/`, like `builder ui QuickLogScreenshotTests/testTimeline`. Both run `builder lint` first and stop if
+   it fails. Any later edit outside the docs voids all of them. Each state you changed needs its light and dark picture in that
+   test and its list, as `AGENTS.md` says. All other tests, and the pictures the review compares, come from the pull request's own
+   round. So does `testQuickLogEditor`, which leaves a simulator that stays light: run `WidgetScreenshotTests/testWidgetBoards`
+   instead. It never opens the widget's edit screen: for a change there also take that screen with `builder look`, opened as in
+   `WidgetScreenshotTests+QuickLog.swift`, in light only.
 4. Read your own diff (`git diff`) as a strict reviewer: missing parts of the plan, broken states, data loss, privacy.
 5. Write the pull request, see below.
 6. `builder done`. It refuses until step 3 passed on the current code and the pull request has what it needs.
