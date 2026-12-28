@@ -37,8 +37,8 @@ Keep Off linked directly to Settings and hide the card during nursing (§11).
 For other states, replace §11’s noninteractive box with the sheet above.
 “Estimate settings” dismisses it and opens Settings at Next feed estimate.
 Close or swipe down returns to the card. Keep Today’s Settings gear.
-Keep the sheet open when text size changes or the app goes inactive. Cover
-the sheet and hide its content from assistive technology while inactive.
+Keep the sheet open and its content shown when text size changes or the app
+goes inactive.
 Close it when nursing starts, the estimate turns off, or the journal is erased.
 
 For fallback estimates, show what counted, why Automatic
@@ -125,8 +125,8 @@ values; replace the strip with a list. Keep text independent of color.
 Before shipping, check each state in light and dark with synthetic data,
 including VoiceOver order, AX5, Increase Contrast and a nursing start during review.
 With details open, switch from standard to accessibility text size, then
-leave and return to the app. Check that details disappear while inactive,
-return without reopening, and read as two paragraphs in Automatic.
+leave and return to the app. Check that details stay open and read as two
+paragraphs in Automatic.
 
 ## Rejected
 

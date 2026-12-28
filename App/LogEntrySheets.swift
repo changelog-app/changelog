@@ -25,7 +25,7 @@ struct BottleEntrySheet: View {
             amount = ""
             milk = nil
           })
-        LogTimeStepper(field: .when, selection: $selection)
+        LogTimeStepper(store: store, field: .when, selection: $selection)
       } else if store.phase != .unavailable {
         ProgressView("Opening journal")
       }
@@ -123,13 +123,14 @@ struct PumpEntrySheet: View {
       }
       if isPast {
         LogTimeStepper.LogDurationControl(minutes: $minutes)
-        LogTimeStepper(field: .ended, selection: $endTime, duration: minutes, issue: timeIssue)
+        LogTimeStepper(
+          store: store, field: .ended, selection: $endTime, duration: minutes, issue: timeIssue)
       } else if isStart {
-        LogTimeStepper(field: .started, selection: $startTime, issue: timeIssue)
+        LogTimeStepper(store: store, field: .started, selection: $startTime, issue: timeIssue)
       }
     } actions: {
       TimelineView(.everyMinute) { _ in
-        let now = LogSheetClock.now
+        let now = LogSheetClock.shown(store)
         SheetPrimaryButton(
           title: isStart ? "Start pumping" : isPast ? "Log pump" : "Add amount",
           id: isStart ? "startPump" : isPast ? "savePump" : "addPumpAmount",
@@ -257,7 +258,6 @@ struct LogSheet<Content: View, Actions: View>: View {
   var cancelLabel: LocalizedStringKey = "Cancel"
   @ViewBuilder let content: () -> Content
   @ViewBuilder let actions: () -> Actions
-  @Environment(\.scenePhase) private var scenePhase
   @Environment(\.pebblePalette) private var palette
   @Environment(\.pebbleMode) private var mode
   @Environment(\.accessibilityReduceMotion) private var reduceMotion
@@ -278,55 +278,50 @@ struct LogSheet<Content: View, Actions: View>: View {
   }
 
   var body: some View {
-    Group {
-      if scenePhase == .active {
-        NavigationStack {
-          VStack(spacing: 0) {
-            ScrollView {
-              VStack(alignment: .leading, spacing: 24) { content() }
-                .frame(maxWidth: .infinity, alignment: .leading)
-                .padding(.horizontal, Pebble.Spacing.readingInset)
-                .padding(.top, 12)
-                .disabled(store.phase != .ready)
-                .onGeometryChange(
-                  for: CGFloat.self, of: { $0.size.height }, action: { contentHeight = $0 })
+    NavigationStack {
+      VStack(spacing: 0) {
+        ScrollView {
+          VStack(alignment: .leading, spacing: 24) { content() }
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .padding(.horizontal, Pebble.Spacing.readingInset)
+            .padding(.top, 12)
+            .disabled(store.phase != .ready)
+            .onGeometryChange(
+              for: CGFloat.self, of: { $0.size.height }, action: { contentHeight = $0 })
+        }
+        .frame(maxHeight: fits ? contentHeight : .infinity)
+        .scrollDismissesKeyboard(.interactively)
+        if Actions.self != EmptyView.self {
+          footer
+            .fixedSize(horizontal: false, vertical: true)
+            .onGeometryChange(
+              for: CGFloat.self, of: { $0.size.height }, action: { footerHeight = $0 })
+        }
+      }
+      .padding(.bottom, Size.bottomAboveSafeArea)
+      .frame(maxHeight: .infinity, alignment: .top)
+      .background(palette.sheetBackground)
+      .foregroundStyle(palette.textPrimary)
+      .navigationTitle(title)
+      .navigationBarTitleDisplayMode(.inline)
+      .toolbar {
+        if canCancel {
+          ToolbarItem(placement: .cancellationAction) {
+            Button(action: dismiss.callAsFunction) {
+              Image(systemName: "xmark").frame(minWidth: 44, minHeight: 44)
             }
-            .frame(maxHeight: fits ? contentHeight : .infinity)
-            .scrollDismissesKeyboard(.interactively)
-            if Actions.self != EmptyView.self {
-              footer
-                .fixedSize(horizontal: false, vertical: true)
-                .onGeometryChange(
-                  for: CGFloat.self, of: { $0.size.height }, action: { footerHeight = $0 })
-            }
-          }
-          .padding(.bottom, Size.bottomAboveSafeArea)
-          .frame(maxHeight: .infinity, alignment: .top)
-          .background(palette.sheetBackground)
-          .foregroundStyle(palette.textPrimary)
-          .navigationTitle(title)
-          .navigationBarTitleDisplayMode(.inline)
-          .toolbar {
-            if canCancel {
-              ToolbarItem(placement: .cancellationAction) {
-                Button(action: dismiss.callAsFunction) {
-                  Image(systemName: "xmark").frame(minWidth: 44, minHeight: 44)
-                }
-                .accessibilityLabel(cancelLabel)
-                .disabled(store.phase == .working)
-              }
-            }
+            .accessibilityLabel(cancelLabel)
+            .disabled(store.phase == .working)
           }
         }
-        .onGeometryChange(
-          for: CGSize.self, of: { $0.size },
-          action: { size in
-            if size.width != capacity.width || size.height > capacity.height { capacity = size }
-          })
-      } else {
-        palette.background.ignoresSafeArea().accessibilityHidden(true)
       }
     }
+    .onGeometryChange(
+      for: CGSize.self, of: { $0.size },
+      action: { size in
+        if size.width != capacity.width || size.height > capacity.height { capacity = size }
+      }
+    )
     .presentationDetents(fits ? [.height(requestedHeight)] : [.large])
     .presentationDragIndicator(.visible)
     .presentationBackground(palette.sheetBackground)

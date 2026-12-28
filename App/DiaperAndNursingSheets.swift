@@ -52,7 +52,7 @@ struct DiaperEntrySheet: View {
           ) { kind = option }
         }
       }
-      LogTimeStepper(field: .when, selection: $selection)
+      LogTimeStepper(store: store, field: .when, selection: $selection)
     } actions: {
       SheetPrimaryButton(
         title: "Log diaper", id: "saveDiaper", enabled: store.phase == .ready
@@ -91,13 +91,14 @@ struct NursingEntrySheet: View {
       }
       if past {
         LogTimeStepper.LogDurationControl(minutes: $minutes)
-        LogTimeStepper(field: .ended, selection: $endTime, duration: minutes, issue: timeIssue)
+        LogTimeStepper(
+          store: store, field: .ended, selection: $endTime, duration: minutes, issue: timeIssue)
       } else {
-        LogTimeStepper(field: .started, selection: $startTime, issue: timeIssue)
+        LogTimeStepper(store: store, field: .started, selection: $startTime, issue: timeIssue)
       }
     } actions: {
       TimelineView(.everyMinute) { _ in
-        let now = LogSheetClock.now
+        let now = LogSheetClock.shown(store)
         SheetPrimaryButton(
           title: past ? "Log feed" : "Start nursing", id: past ? "saveFeed" : "startNursing",
           enabled: store.phase == .ready && timeIssue(date(at: now), now, nil) == nil

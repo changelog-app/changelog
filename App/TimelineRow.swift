@@ -5,6 +5,8 @@ struct TimelineRow: View {
   let item: TimelineEntry
   let running: Bool
   var showsDate = false
+  /// The store's clock. A running timer never shows an older time after the app returns.
+  var clock = Date.distantPast
   var sync: RowSync?
   var unsent: (pending: Bool, savedAt: Date?) = (false, nil)
   @State private var graceCompleted: Date?
@@ -23,11 +25,11 @@ struct TimelineRow: View {
       let spokenStart = sync == nil ? "\(started)." : started
       TimelineView(.periodic(from: entry.date, by: 1)) { context in
         #if DEBUG && targetEnvironment(simulator)
-          let clock = QAHooks.dayLineFixture ? QAHooks.date(context.date) : context.date
+          let tick = QAHooks.dayLineFixture ? QAHooks.date(context.date) : context.date
         #else
-          let clock = context.date
+          let tick = context.date
         #endif
-        let seconds = max(0, Int(clock.timeIntervalSince(entry.date)))
+        let seconds = max(0, Int(max(tick, clock).timeIntervalSince(entry.date)))
         VStack(spacing: 4) {
           HStack(spacing: 12) {
             chip

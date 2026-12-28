@@ -8,7 +8,6 @@ struct EntryEditor: View {
   let entry: TimelineEntry?
   @Environment(\.dismiss) private var dismiss
   @Environment(\.calendar) private var calendar
-  @Environment(\.scenePhase) private var scenePhase
   @Environment(\.pebblePalette) private var palette
   @State private var draft: EntryDraft
   @State private var amountTarget: UUID?
@@ -34,34 +33,25 @@ struct EntryEditor: View {
   }
 
   var body: some View {
-    Group {
-      if scenePhase == .active {
-        NavigationStack {
-          form
-            .navigationTitle(title)
-            .navigationBarTitleDisplayMode(.inline)
-            .toolbar {
-              ToolbarItem(placement: .cancellationAction) {
-                Button("Cancel") { close() }
-                  .disabled(store.phase == .working)
-              }
-              ToolbarItem(placement: .confirmationAction) {
-                Button(pumpAmountChange == nil ? "Save" : "Add amount") {
-                  submit(draft.replacement)
-                }
-                .disabled(!draft.canSave(ready: store.phase == .ready, validation: validation))
-                .accessibilityIdentifier("entrySave")
-              }
+    NavigationStack {
+      form
+        .navigationTitle(title)
+        .navigationBarTitleDisplayMode(.inline)
+        .toolbar {
+          ToolbarItem(placement: .cancellationAction) {
+            Button("Cancel") { close() }
+              .disabled(store.phase == .working)
+          }
+          ToolbarItem(placement: .confirmationAction) {
+            Button(pumpAmountChange == nil ? "Save" : "Add amount") {
+              submit(draft.replacement)
             }
+            .disabled(!draft.canSave(ready: store.phase == .ready, validation: validation))
+            .accessibilityIdentifier("entrySave")
+          }
         }
-      } else {
-        palette.background.ignoresSafeArea().accessibilityHidden(true)
-      }
     }
     .interactiveDismissDisabled(store.phase == .working)
-    .onChange(of: scenePhase) {
-      if scenePhase != .active { confirmingRemoval = false }
-    }
   }
 
   private var title: String {

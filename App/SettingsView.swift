@@ -27,7 +27,6 @@ struct SettingsView: View {
   @Environment(\.dismiss) private var dismiss
   @Environment(PracticeLiveSync.self) var live
   @Environment(\.pebblePalette) private var palette
-  @Environment(\.scenePhase) private var scenePhase
   @AccessibilityFocusState private var estimateFocused: Bool
   private var preferences = SettingsPreferences()
   @State private var lastBackupSharedAt: Date?
@@ -80,10 +79,6 @@ struct SettingsView: View {
     }
     .disabled(account.service?.isErasing == true)
     .interactiveDismissDisabled(accountBusy || backupBusy || account.service?.isErasing == true)
-    .accessibilityHidden(scenePhase != .active)
-    .overlay {
-      if scenePhase != .active { palette.background.ignoresSafeArea() }
-    }
   }
 
   private func readLastBackup() {

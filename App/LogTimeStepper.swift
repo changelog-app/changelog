@@ -67,6 +67,7 @@ struct LogTimeStepper: View {
     }
   }
 
+  let store: QuickLogStore
   let field: Field
   @Binding var selection: LogTimeSelection
   var duration: Int?
@@ -83,7 +84,7 @@ struct LogTimeStepper: View {
 
   var body: some View {
     TimelineView(.everyMinute) { _ in
-      let now = LogSheetClock.now
+      let now = LogSheetClock.shown(store)
       let current = selection.date(at: now)
       let limit = earlierLimit(at: now)
       let reason = issue(current, now, nil) ?? wheelLimit ?? limit
@@ -235,6 +236,9 @@ enum LogSheetClock {
     #endif
     return Date()
   }
+
+  /// The time an open sheet shows. Reading the store's clock redraws the sheet when the app returns.
+  static func shown(_ store: QuickLogStore) -> Date { max(now, store.estimateNow) }
 
   static func didPickTime() {
     #if DEBUG && targetEnvironment(simulator)

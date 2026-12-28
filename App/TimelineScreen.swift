@@ -20,7 +20,6 @@ struct TimelineScreen: View {
   let now: Date
   let account: AccountHolder
   @Environment(\.calendar) private var calendar
-  @Environment(\.scenePhase) private var scenePhase
   @Environment(\.dynamicTypeSize) private var typeSize
   @Environment(\.pebblePalette) private var palette
   @Environment(\.accessibilityReduceMotion) private var reduceMotion
@@ -36,42 +35,35 @@ struct TimelineScreen: View {
   @State private var showCaregivers = false
 
   var body: some View {
-    Group {
-      if scenePhase == .active {
-        journalContent
-          .navigationTitle("Timeline")
-          .navigationBarTitleDisplayMode(.inline)
-          .toolbar {
-            ToolbarItem(placement: .topBarTrailing) {
-              Button("Add entry", systemImage: "plus") {
-                sheet = .picker
-              }
-              .labelStyle(.iconOnly)
-              .accessibilityIdentifier("addEntry")
-              .accessibilityHint("Choose what to log")
-              .accessibilityShowsLargeContentViewer { Label("Add entry", systemImage: "plus") }
-              .disabled(store.phase != .ready)
-            }
+    journalContent
+      .navigationTitle("Timeline")
+      .navigationBarTitleDisplayMode(.inline)
+      .toolbar {
+        ToolbarItem(placement: .topBarTrailing) {
+          Button("Add entry", systemImage: "plus") {
+            sheet = .picker
           }
-      } else {
-        palette.background.ignoresSafeArea().accessibilityHidden(true)
-          .toolbar(.hidden, for: .navigationBar)
+          .labelStyle(.iconOnly)
+          .accessibilityIdentifier("addEntry")
+          .accessibilityHint("Choose what to log")
+          .accessibilityShowsLargeContentViewer { Label("Add entry", systemImage: "plus") }
+          .disabled(store.phase != .ready)
+        }
       }
-    }
-    .navigationDestination(isPresented: $showCaregivers) {
-      if let flow = account.caregiverFlow { CaregiversScreen(flow: flow, store: store) }
-    }
-    .onChange(of: showCaregivers) { _, showing in if showing { store.leaveUndoTab() } }
-    .routedLogSheet(item: $sheet) { sheet in
-      switch sheet {
-      case .picker: LogPicker(store: store) { self.sheet = .creation($0) }
-      case .creation(let kind): LogDestination(store: store, kind: kind)
-      case .edit(let entry):
-        EntryEditor(store: store, entry: entry)
-          .presentationDetents([.large])
-          .presentationBackground(palette.background)
+      .navigationDestination(isPresented: $showCaregivers) {
+        if let flow = account.caregiverFlow { CaregiversScreen(flow: flow, store: store) }
       }
-    }
+      .onChange(of: showCaregivers) { _, showing in if showing { store.leaveUndoTab() } }
+      .routedLogSheet(item: $sheet) { sheet in
+        switch sheet {
+        case .picker: LogPicker(store: store) { self.sheet = .creation($0) }
+        case .creation(let kind): LogDestination(store: store, kind: kind)
+        case .edit(let entry):
+          EntryEditor(store: store, entry: entry)
+            .presentationDetents([.large])
+            .presentationBackground(palette.background)
+        }
+      }
   }
 
   private var journalContent: some View {
@@ -269,6 +261,7 @@ extension TimelineScreen {
     } label: {
       TimelineRow(
         item: entry, running: running,
+        clock: running ? store.estimateNow : .distantPast,
         sync: RowSync(entry.id, in: store),
         unsent: store.unsentEntry(entry.id)
       )

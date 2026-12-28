@@ -56,7 +56,7 @@ extension QuickLogScreenshotTests {
       arguments += ["-nextFeedPickedFixedInterval", "YES"]
     }
     if state == "band", !ax5 {
-      arguments += ["-qaEstimatePrivacy", "YES", "-qaTestDynamicType", "YES"]
+      arguments += ["-qaTestDynamicType", "YES"]
     }
     if ax5 {
       arguments += [
@@ -136,13 +136,7 @@ extension QuickLogScreenshotTests {
     notify_post("com.kivarsha.changelog.qa-text-size.accessibility1")
     XCTAssertTrue(large.waitForExistence(timeout: Self.busyTimeout))
     XCTAssertFalse(standard.exists)
-    notify_post("com.kivarsha.changelog.qa-estimate-scene.inactive")
-    XCTAssertTrue(nav.waitForNonExistence(timeout: Self.busyTimeout))
-    XCTAssertFalse(large.exists)
-    XCTAssertFalse(app.buttons["estimateSettings"].exists)
-    notify_post("com.kivarsha.changelog.qa-estimate-scene.active")
-    XCTAssertTrue(nav.waitForExistence(timeout: Self.busyTimeout))
-    XCTAssertTrue(large.exists)
+    XCTAssertTrue(nav.exists)
     notify_post("com.kivarsha.changelog.qa-text-size.large")
     XCTAssertTrue(standard.waitForExistence(timeout: Self.busyTimeout))
   }

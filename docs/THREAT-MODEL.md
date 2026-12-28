@@ -10,6 +10,10 @@ proof of enforcement.
   shows them in Timeline and the editor; keep them out of save feedback,
   Siri replies, widgets and Lock Screen content
   ([recorded choice A](https://github.com/changelog-app/changelog/issues/233#issuecomment-7732022835)).
+- The app never covers its content when inactive. The app switcher may show the log,
+  notes and the partner invite code. Anyone who scans an unused code within ten minutes
+  can sign in with Apple and read the shared log. iOS keeps the switcher behind device
+  unlock (#802, owner choice A). Widget and Lock Screen rules below stay.
 - Manual backups contain plaintext care history, including edited and hidden
   entries. The caregiver chooses a destination in the system share sheet. A
   recipient can read or copy the file; Changelog cannot retract it. The app

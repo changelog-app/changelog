@@ -4,7 +4,6 @@ import SwiftUI
 struct RadialOverlay: View {
   let radial: RadialInteraction
   @Environment(\.pebblePalette) private var palette
-  @Environment(\.scenePhase) private var scenePhase
   @Environment(\.colorSchemeContrast) private var contrast
   @Environment(\.accessibilityReduceMotion) private var reduceMotion
   private var presentation: RadialInteraction.Presentation? {
@@ -56,7 +55,7 @@ struct RadialOverlay: View {
   private func surface(in frame: CGRect) -> some View {
     let offset = CGPoint(x: -frame.minX, y: -frame.minY)
     return ZStack(alignment: .topLeading) {
-      if scenePhase == .active, let state = presentation {
+      if let state = presentation {
         palette.radialScrim.ignoresSafeArea()
         if contrast == .increased {
           palette.background.opacity(0.408).ignoresSafeArea()

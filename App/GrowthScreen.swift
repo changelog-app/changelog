@@ -6,36 +6,28 @@ struct GrowthScreen: View {
   @State private var adding = false
   @State private var selection: TimelineEntry?
   var preferences = SettingsPreferences()
-  @Environment(\.scenePhase) private var scenePhase
   @Environment(\.pebblePalette) private var palette
 
   var body: some View {
-    Group {
-      if scenePhase == .active {
-        content
-          .navigationTitle("Growth")
-          .navigationBarTitleDisplayMode(.inline)
-          .toolbar {
-            ToolbarItem(placement: .topBarTrailing) {
-              Button("Add measurement", systemImage: "plus") { adding = true }
-                .disabled(store.phase != .ready)
-                .accessibilityIdentifier("addMeasurement")
-            }
-          }
-          .safeAreaInset(edge: .bottom, spacing: 0) { JournalFeedback(store: store) }
-      } else {
-        palette.background.ignoresSafeArea().accessibilityHidden(true)
-          .toolbar(.hidden, for: .navigationBar)
+    content
+      .navigationTitle("Growth")
+      .navigationBarTitleDisplayMode(.inline)
+      .toolbar {
+        ToolbarItem(placement: .topBarTrailing) {
+          Button("Add measurement", systemImage: "plus") { adding = true }
+            .disabled(store.phase != .ready)
+            .accessibilityIdentifier("addMeasurement")
+        }
       }
-    }
-    .sheet(isPresented: $adding) {
-      EntryEditor(store: store, creating: .measurement)
-        .presentationBackground(palette.background)
-    }
-    .sheet(item: $selection) { entry in
-      EntryEditor(store: store, entry: entry)
-        .presentationBackground(palette.background)
-    }
+      .safeAreaInset(edge: .bottom, spacing: 0) { JournalFeedback(store: store) }
+      .sheet(isPresented: $adding) {
+        EntryEditor(store: store, creating: .measurement)
+          .presentationBackground(palette.background)
+      }
+      .sheet(item: $selection) { entry in
+        EntryEditor(store: store, entry: entry)
+          .presentationBackground(palette.background)
+      }
   }
 
   private var content: some View {

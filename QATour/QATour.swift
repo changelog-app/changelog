@@ -4,7 +4,7 @@ import XCTest
 @MainActor
 final class QATour {
   enum Status: String, Encodable {
-    case passed, failed, notShipped, notCovered
+    case passed, failed, notShipped
   }
 
   struct Gap: Error {
@@ -114,7 +114,7 @@ final class QATour {
   }
 
   func step(
-    _ id: String, mode: String? = nil, capture: Bool = true, audit: Bool = false,
+    _ id: String, mode: String? = nil, audit: Bool = false,
     flow: String? = nil,
     _ body: () throws -> Void
   ) {
@@ -135,14 +135,13 @@ final class QATour {
       status = .failed
       reason = String(describing: error)
     }
-    if let image = stepScreenshot ?? (capture ? XCUIScreen.main.screenshot() : nil) {
-      let filename = "\(mode)-\(id).png"
-      do {
-        try image.pngRepresentation.write(to: directory.appending(path: filename))
-        screenshot = filename
-      } catch {
-        XCTFail("Could not write \(filename): \(error)")
-      }
+    let image = stepScreenshot ?? XCUIScreen.main.screenshot()
+    let filename = "\(mode)-\(id).png"
+    do {
+      try image.pngRepresentation.write(to: directory.appending(path: filename))
+      screenshot = filename
+    } catch {
+      XCTFail("Could not write \(filename): \(error)")
     }
     manifest.steps.append(
       Step(
@@ -297,66 +296,6 @@ extension QATour {
     try check((12...60).contains(red), "Expected dark gutter; red channel was \(red)")
   }
 
-}
-
-extension QATour {
-  func checkInactiveCover() throws {
-    let screen = app.frame
-    let springboard = XCUIApplication(bundleIdentifier: "com.apple.springboard")
-    let bottom = app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.998))
-    let middle = app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.55))
-    bottom.press(forDuration: 0.05, thenDragTo: middle, withVelocity: .slow, thenHoldForDuration: 1)
-    guard app.wait(for: .runningBackground, timeout: 5) || app.state == .runningBackgroundSuspended
-    else {
-      throw Gap(status: .notCovered, reason: "The app switcher did not background Changelog.")
-    }
-    let name = NSPredicate(format: "label == %@ OR label BEGINSWITH %@", "Changelog", "Changelog,")
-    let cards = springboard.descendants(matching: .any).matching(name).allElementsBoundByIndex
-    let card = cards.map(\.frame).first {
-      screen.contains($0) && $0.width > screen.width * 0.5 && $0.height > screen.height * 0.5
-        && $0.width < screen.width && $0.height < screen.height
-    }
-    guard let card else {
-      throw Gap(
-        status: .notCovered, reason: "SpringBoard did not expose the Changelog card bounds.")
-    }
-    let shot = XCUIScreen.main.screenshot()
-    stepScreenshot = shot
-    guard let image = shot.image.cgImage else {
-      throw Gap(status: .failed, reason: "The app-switcher screenshot has no pixel data.")
-    }
-    // Skip rounded corners and system chrome; keep the journal and sheet content area.
-    let content = card.insetBy(dx: card.width * 0.12, dy: card.height * 0.20)
-    let xScale = CGFloat(image.width) / screen.width
-    let yScale = CGFloat(image.height) / screen.height
-    let crop = CGRect(
-      x: (content.minX - screen.minX) * xScale, y: (content.minY - screen.minY) * yScale,
-      width: content.width * xScale, height: content.height * yScale)
-    guard let region = image.cropping(to: crop.integral) else {
-      throw Gap(status: .failed, reason: "Could not crop the Changelog app-switcher card.")
-    }
-    try check(
-      try Self.isLightCover(region), "App-switcher card is not uniformly Pebble light background.")
-  }
-
-  static func isLightCover(_ image: CGImage) throws -> Bool {
-    let space = try XCTUnwrap(CGColorSpace(name: CGColorSpace.sRGB))
-    let pixels = try XCTUnwrap(
-      CGContext(
-        data: nil, width: image.width, height: image.height, bitsPerComponent: 8,
-        bytesPerRow: image.width * 4, space: space,
-        bitmapInfo: CGBitmapInfo.byteOrder32Big.rawValue | CGImageAlphaInfo.noneSkipLast.rawValue))
-    pixels.draw(image, in: CGRect(x: 0, y: 0, width: image.width, height: image.height))
-    let bytes = try XCTUnwrap(pixels.data).assumingMemoryBound(to: UInt8.self)
-    // App/Pebble/PebbleTokens.swift: light background #F6EBD9. Allow compositor rounding.
-    for offset in stride(from: 0, to: image.width * image.height * 4, by: 4) {
-      let red = abs(Int(bytes[offset]) - 0xF6)
-      let green = abs(Int(bytes[offset + 1]) - 0xEB)
-      let blue = abs(Int(bytes[offset + 2]) - 0xD9)
-      if max(red, green, blue) > 6 { return false }
-    }
-    return true
-  }
 }
 
 extension QATour {

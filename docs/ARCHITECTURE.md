@@ -1045,7 +1045,7 @@ needs only `build`; the bot-log QA line starts "QA paused (owner drain since …
 left but parked ones, or on the coordinator's word.
 autonomy wake dispatches ci.yml once per UTC day (Actions cron is unreliable) and posts one bot-log line
 per day when `build` and `qa-tour` have not both passed in 26 h (a 60-min cancel or failure counts as missed); a sweep wake also posts
-one bot-log line a day: last passing QA tour, last run where shipped-tour steps `light:privacy-today` and `light:privacy-bottle` both passed (app-switcher privacy, artifact `qa-tour-shipped-manifest`; coordinator 2026-12-19), and Agent QA coverage age, oldest areas first (factory review 2026-12-18); controller job `flakes` (sweep wake) posts one bot-log line per day of first-attempt
+one bot-log line a day: last passing QA tour, last run where shipped-tour steps `light:privacy-today` and `light:privacy-bottle` both passed (app-switcher privacy, artifact `qa-tour-shipped-manifest`; coordinator 2026-12-19; steps retired by #802, so reported as not passed until the factory line goes), and Agent QA coverage age, oldest areas first (factory review 2026-12-18); controller job `flakes` (sweep wake) posts one bot-log line per day of first-attempt
 XCTest failures in ci-ios shards, retried or not, costliest sites first (factory review 2026-12-18); ubuntu `release-gate` skips one that already passed on a re-run.
 They were 881 + 542 Mac-min/day per push. Artifact
 proves compile only. Owner decision 2026-12-14: `testflight` job (CI, after
@@ -1079,7 +1079,7 @@ Agent QA ([ADR 0018](decisions/0018-agent-qa.md)): `agent-qa.yml` (dispatch,
 with `ios-simulator-mcp` against a fresh simulator: tired parent at 3 a.m. +
 partner. Sign the simulator build ad hoc. Verify App Group entitlements in
 the app and widget before install. Areas in `.github/agent-qa/areas.json` (every shipped PRODUCT
-item, test-pinned) least recently covered first. App switcher privacy is tour-only: ios-simulator tools cannot open the switcher (coordinator 2026-12-19). Artifacts `agent-qa` (14
+item, test-pinned) least recently covered first. App switcher is not tested: it may show the log (#802, choice A). Artifacts `agent-qa` (14
 days): `report.json` verdict and `area` per flow, `report.md`, PNGs;
 `agent-qa-report` = `report.json` alone, the coverage history. Shell tool denied.
 Run dispatches gh-aw `factory-qa-judge`: at most 5 `factory:qa` ideas
@@ -1104,9 +1104,6 @@ and bottle, left and right glyphs in synthetic faces, then installs the
 small Care times widget before saving a synthetic bottle.
 Open `manifest.json` beside its PNGs in artifact `qa-tour` (14 days).
 `failed` includes missing selectors; `notShipped` means a planned feature;
-`notCovered` explains a capture limit. CI checks the step list and evidence.
+CI checks the step list and evidence.
 Shortcut replies come from the shipped handlers; no Siri voice activation.
-Privacy steps capture the inactive app switcher. They pass only when the
-card’s content area matches the light cover color. If SpringBoard does not
-expose the card, the manifest records why the step could not be covered.
 `baseline/` keeps the wider palette captures, accessibility audits and timing.

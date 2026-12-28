@@ -7,7 +7,7 @@ struct QuickLogView: View {
   let now: Date
   let radial: RadialInteraction
   @Environment(\.pebblePalette) private var palette
-  @Environment(\.scenePhase) private var systemScenePhase
+  @Environment(\.scenePhase) private var scenePhase
   @Environment(\.dynamicTypeSize) private var typeSize
   @Environment(\.accessibilityReduceMotion) private var reduceMotion
   @ScaledMetric(relativeTo: .subheadline) private var bannerSlotHeight = Pebble.Size.bannerMinHeight
@@ -18,52 +18,43 @@ struct QuickLogView: View {
   var estimatePresentation = EstimatePresentation()
   var drawerSettings = LogDrawerSettings()
 
-  #if DEBUG && targetEnvironment(simulator)
-    @Environment(QAPresentationState.self) private var qaPresentation
-  #endif
-
   var body: some View {
     let request = BottleSheetRequest.shared
     let candidate = request.candidate(
       whenReady: scenePhase == .active && store.canOpenBottleSheet(account, sheet))
-    ZStack {
-      if scenePhase == .active {
-        journalContent
-          .navigationTitle(
-            (6..<20).contains(Calendar.current.component(.hour, from: now)) ? "Today" : "Tonight"
-          )
-          .navigationBarTitleDisplayMode(.inline)
-      } else {
-        palette.background.ignoresSafeArea().accessibilityHidden(true)
-          .toolbar(.hidden, for: .navigationBar)
+    journalContent
+      .navigationTitle(
+        (6..<20).contains(Calendar.current.component(.hour, from: now)) ? "Today" : "Tonight"
+      )
+      .navigationBarTitleDisplayMode(.inline)
+      .id(store.eraseGeneration)
+      .navigationDestination(isPresented: $showCaregivers) {
+        if let flow = account.caregiverFlow { CaregiversScreen(flow: flow, store: store) }
       }
-    }
-    .id(store.eraseGeneration)
-    .navigationDestination(isPresented: $showCaregivers) {
-      if let flow = account.caregiverFlow { CaregiversScreen(flow: flow, store: store) }
-    }
-    .onChange(of: LogDrawerSettings.running(in: store.summary), initial: true) { _, running in
-      drawerSettings.track(running)
-    }
-    .onChange(of: store.eraseGeneration) {
-      radial.cancel()
-      BottleSheetRequest.shared.pending = nil
-      restoreEstimateFocus = false
-      if case .settings = sheet { return }
-      sheet = nil
-    }
-    .onChange(of: canShowEstimateDetails) {
-      if !canShowEstimateDetails, case .estimateDetails = sheet { sheet = nil }
-    }
-    .onChange(of: sheet?.id) {
-      if let sheet, case .estimateDetails = sheet { return }
-      if sheet != nil { restoreEstimateFocus = false }
-    }
-    .task(id: candidate) {
-      if await request.take(candidate) { sheet = .bottle }
-    }
-    .toolbar {
-      if scenePhase == .active {
+      .onChange(of: LogDrawerSettings.running(in: store.summary), initial: true) { _, running in
+        drawerSettings.track(running)
+      }
+      .onChange(of: scenePhase) {
+        if scenePhase == .background { radial.cancel() }
+      }
+      .onChange(of: store.eraseGeneration) {
+        radial.cancel()
+        BottleSheetRequest.shared.pending = nil
+        restoreEstimateFocus = false
+        if case .settings = sheet { return }
+        sheet = nil
+      }
+      .onChange(of: canShowEstimateDetails) {
+        if !canShowEstimateDetails, case .estimateDetails = sheet { sheet = nil }
+      }
+      .onChange(of: sheet?.id) {
+        if let sheet, case .estimateDetails = sheet { return }
+        if sheet != nil { restoreEstimateFocus = false }
+      }
+      .task(id: candidate) {
+        if await request.take(candidate) { sheet = .bottle }
+      }
+      .toolbar {
         ToolbarItem(placement: .topBarLeading) {
           Button {
             sheet = .settings(focusEstimate: false)
@@ -89,8 +80,7 @@ struct QuickLogView: View {
           .disabled(store.phase != .ready)
         }
       }
-    }
-    .routedLogSheet(item: $sheet, onDismiss: sheetDismissed, content: sheetContent)
+      .routedLogSheet(item: $sheet, onDismiss: sheetDismissed, content: sheetContent)
   }
 
   private var journalContent: some View {
@@ -248,13 +238,6 @@ struct QuickLogView: View {
 }
 
 extension QuickLogView {
-  fileprivate var scenePhase: ScenePhase {
-    #if DEBUG && targetEnvironment(simulator)
-      if qaPresentation.estimateInactive { return .inactive }
-    #endif
-    return systemScenePhase
-  }
-
   fileprivate var canShowEstimateDetails: Bool {
     store.summary != nil && store.summary?.openNursing == nil && estimatePresentation.isEnabled
   }

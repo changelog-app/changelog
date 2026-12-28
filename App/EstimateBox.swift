@@ -9,7 +9,11 @@ struct EstimateRefresh: ViewModifier {
   func body(content: Content) -> some View {
     let clockChange = NotificationCenter.default.publisher(
       for: UIApplication.significantTimeChangeNotification)
+    let returning = NotificationCenter.default.publisher(
+      for: UIApplication.willEnterForegroundNotification)
     content
+      // Before the first frame back: `.active` comes too late, and a journal read would be too slow.
+      .onReceive(returning) { _ in store.updateEstimateClock() }
       .onReceive(clockChange) { _ in
         Task { await store.refreshEstimate() }
       }

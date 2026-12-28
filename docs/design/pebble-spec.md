@@ -307,7 +307,7 @@ the text in a banner, save announcement or Lock Screen surface.
 See the [Settings addendum](settings-addendum.md) for tray order, rows, controls and staged features.
 
 The top-left gear opens a Pebble sheet, not a tab. Label it "Settings"
-(`settings`). Done (`settingsDone`) closes it. Cover the sheet when inactive.
+(`settings`). Done (`settingsDone`) closes it. Never cover content when the app goes inactive (#802).
 Use the active palette and stack controls at accessibility sizes through AX5.
 Changelog preferences live here; iOS Settings keeps permissions such as
 notifications and Siri.

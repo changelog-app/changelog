@@ -463,11 +463,8 @@ class QATourManifestTests(unittest.TestCase):
             for key in (key for group in expected for key in group):
                 mode, name = key.split(":")
                 row = {"mode": mode, "id": name, "status": "passed"}
-                if name.startswith("privacy-"):
-                    row.update(status="notCovered", reason="SpringBoard did not expose the card.")
-                if not name.startswith("privacy-") or name == "privacy-today":
-                    row["screenshot"] = f"{mode}-{name}.png"
-                    (out / row["screenshot"]).write_bytes(png)
+                row["screenshot"] = f"{mode}-{name}.png"
+                (out / row["screenshot"]).write_bytes(png)
                 if name.startswith("shortcut-"):
                     row["spokenReply"] = "Bottle saved."
                 rows.append(row)
@@ -511,23 +508,12 @@ class QATourManifestTests(unittest.TestCase):
         result, _ = self.validate(lambda steps, _: steps.remove(next(s for s in steps if s["mode"] == "ax5")), split=True)
         self.assertNotEqual(result.returncode, 0)
 
-    def test_accepts_failed_selector_with_screenshot_and_documented_privacy_gap(self):
+    def test_accepts_failed_selector_with_screenshot(self):
         result, summary = self.validate(
             lambda steps, _: steps[0].update(status="failed", reason="Selector not found")
         )
         self.assertEqual(result.returncode, 0, result.stderr)
         self.assertIn("- failed: 1", summary)
-        self.assertIn("- notCovered: 2", summary)
-
-    def test_review_keeps_app_switcher_screenshots_for_pass_and_fail(self):
-        for status, reason in (("passed", None), ("failed", "Card pixels do not match the cover.")):
-            with self.subTest(status=status):
-                result, _ = self.validate(
-                    lambda steps, _: next(row for row in steps if row["id"] == "privacy-today").update(
-                        status=status, reason=reason,
-                    )
-                )
-                self.assertEqual(result.returncode, 0, result.stderr)
 
     def test_rejects_missing_steps_evidence_and_unshipped_misclassification(self):
         for change in (
@@ -536,10 +522,6 @@ class QATourManifestTests(unittest.TestCase):
             lambda steps, out: (out / steps[0]["screenshot"]).unlink(),
             lambda steps, _: steps[0].update(status="notShipped", reason="Selector not found"),
             lambda steps, _: next(row for row in steps if row["id"].startswith("shortcut-")).pop("spokenReply"),
-            lambda steps, _: next(row for row in steps if row["id"].startswith("privacy-")).pop("reason"),
-            lambda steps, _: next(row for row in steps if row["id"] == "privacy-bottle").update(
-                status="passed", reason=None,
-            ),
         ):
             with self.subTest(change=change):
                 result, _ = self.validate(change)

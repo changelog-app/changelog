@@ -22,47 +22,61 @@ final class QuickLogScreenshotTests: EvidenceTestCase {
     exerciseTimelineNote(app)
   }
 
+  /// Only a real change of app state shows it: the log, its scroll position or a typed amount is gone after an unlock.
   @MainActor
-  func testBottleSheetHidesWhileInactive() throws {
-    // Its own journal: a bottle another test logged would fill in the amount.
-    let app = try launchOnFreshSimulator(arguments: ["-qaJournal", UUID().uuidString])
-    let bottle = app.buttons["logBottle"]
-    XCTAssertTrue(bottle.waitForExistence(timeout: 10))
-    bottle.tap()
-    let clear = app.buttons["Clear amount"]
-    if clear.exists { clear.tap() }
+  func testReturningKeepsContentAndScroll() throws {
+    let app = try launchOnFreshSimulator(arguments: [
+      "-qaJournal", UUID().uuidString, "-qaNow", "2026-12-15T15:00", "-qaDayLineFixture", "YES",
+      "-qaInAppTimersOnly",
+    ])
+    tapWhenEnabled(app.tabBars.buttons["Timeline"])
+    let row = app.buttons.matching(identifier: "timelineRow")
+      .matching(NSPredicate(format: "label BEGINSWITH %@", "Bottle, 75 milliliters")).firstMatch
+    XCTAssertTrue(app.timelineList.waitForExistence(timeout: 10))
+    XCTAssertFalse(row.exists && row.isHittable, "The row must need scrolling")
+    for _ in 0..<6 where !(row.exists && row.isHittable) {
+      drag(app.timelineList, from: 0.7, to: 0.3)
+    }
+    XCTAssertTrue(settled(row))
+    let place = row.frame
+
+    // Control Center keeps the app inactive in the foreground; Notification Center can background it (50148218472).
+    let springboard = XCUIApplication(bundleIdentifier: "com.apple.springboard")
+    let top = app.coordinate(withNormalizedOffset: CGVector(dx: 0.92, dy: 0))
+    top.press(
+      forDuration: 0.1,
+      thenDragTo: app.coordinate(withNormalizedOffset: CGVector(dx: 0.92, dy: 0.6)))
+    XCTAssertEqual(app.state, .runningForeground)
+    XCTAssertTrue(row.exists)
+    XCTAssertEqual(row.frame, place)
+    let bottom = springboard.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.99))
+    bottom.press(
+      forDuration: 0.1,
+      thenDragTo: springboard.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.2)))
+
+    leaveAndReturn(to: app)
+    XCTAssertTrue(row.wait(for: \.frame, toEqual: place, timeout: 10), "Timeline lost its place")
+
+    tapWhenEnabled(app.tabBars.buttons["Today"])
+    tapWhenEnabled(app.buttons["logBottle"])
+    // The day's last bottle fills in 120.
+    tapWhenEnabled(app.buttons["Clear bottle defaults"])
     element("amountValue", in: app).tap()
     let amount = app.textFields["bottleAmount"]
     typeFocused("75", into: amount)
-    let save = app.buttons["saveBottle"]
-    let title = app.navigationBars["Bottle"]
-    XCTAssertEqual(amount.value as? String, "75")
-    XCTAssertTrue(save.exists)
-    XCTAssertTrue(title.exists)
-
-    // Pull down Control Center from the right edge of the status bar. iOS 27.2 backgrounds the app under
-    // Notification Center after the shard's earlier tests (state 3 in runs 50057802771, 50148218472);
-    // Control Center keeps it inactive in the foreground there (50148218472).
-    let top = app.coordinate(withNormalizedOffset: CGVector(dx: 0.92, dy: 0))
-    let down = app.coordinate(withNormalizedOffset: CGVector(dx: 0.92, dy: 0.6))
-    top.press(forDuration: 0.1, thenDragTo: down)
-    XCTAssertTrue(amount.waitForNonExistence(timeout: 10))
-    XCTAssertEqual(app.state, .runningForeground)
-    XCTAssertTrue(app.windows.firstMatch.exists)
-    XCTAssertFalse(save.exists)
-    XCTAssertFalse(title.exists)
-
-    let springboard = XCUIApplication(bundleIdentifier: "com.apple.springboard")
-    let bottom = springboard.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.99))
-    let swipeEnd = springboard.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.2))
-    bottom.press(forDuration: 0.1, thenDragTo: swipeEnd)
+    leaveAndReturn(to: app)
     XCTAssertTrue(amount.waitForExistence(timeout: 10))
     XCTAssertEqual(amount.value as? String, "75")
+    XCTAssertTrue(app.navigationBars["Bottle"].exists)
+  }
 
+  @MainActor
+  private func leaveAndReturn(to app: XCUIApplication) {
     XCUIDevice.shared.press(.home)
+    XCTAssertTrue(
+      app.wait(for: .runningBackground, timeout: 10) || app.state == .runningBackgroundSuspended)
     app.activate()
-    XCTAssertTrue(amount.waitForExistence(timeout: 10))
-    XCTAssertEqual(amount.value as? String, "75")
+    XCTAssertTrue(app.wait(for: .runningForeground, timeout: 10))
   }
 
   @MainActor

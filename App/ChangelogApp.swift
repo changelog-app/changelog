@@ -100,11 +100,6 @@ struct PebbleRoot: View {
       }
       .environment(qaPresentation)
       .task { QAHooks.followAppearance() }
-      .task {
-        for await inactive in QAHooks.estimatePrivacyRequests() {
-          qaPresentation.estimateInactive = inactive
-        }
-      }
     #else
       journal
     #endif
@@ -337,7 +332,7 @@ extension PebbleRoot {
   }
 
   private var showsAccessory: Bool {
-    page != .today && scenePhase == .active
+    page != .today
       && (store.summary?.openNursing != nil || store.summary?.openPump != nil)
   }
 
