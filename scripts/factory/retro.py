@@ -13,6 +13,7 @@ from urllib.parse import urlencode
 
 from . import guardrail_report, health_cards
 
+from .assignment import BUILDER_RUNS, ahead, ideas
 from .owner_identity import author
 from .watchdog import BOT_ID, LOG, GitHubOperationError, api, timestamp, write_json
 
@@ -72,7 +73,9 @@ def report(repo, now):
                     queued.add(item["number"])
             if pull:
                 worked.update(int(n) for n in CLOSES.findall(item.get("body") or ""))
-    # An idea with an open PR is measured by the PR's activity, not the issue's (#233 card, PR #252 busy to 20:41Z).
+    # An idea with an open PR is measured by the PR's activity, not the issue's (#233 card, PR #252 busy to 20:41Z). Nor is one a
+    # Mac builds, or that waits for its Mac: nothing moves the issue meanwhile.
+    worked |= ideas(ahead(api(f"repos/{repo}/{BUILDER_RUNS}")["workflow_runs"]))
     candidates = [c for c in candidates if c[2] != "issue" or c[1] not in worked]
     # A planned idea waiting for a seat is queued, not stalled (#261, #264): skip it while the cap is full.
     # Assignment moves updated_at, so an assigned idea is measured from assignment.

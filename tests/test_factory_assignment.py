@@ -13,6 +13,8 @@ from tests.test_assignment_isolation import WORKFLOWS, load_workflow
 REPO = "example/changelog"
 BOT = {"id": 41898282}
 OWNER = {"login": "fixture-owner", "id": 123}
+MEMBER = {"login": "fixture-member", "id": 124}  # Copilot builds this one's ideas, the Mac builder the owner's.
+ALLOWED = frozenset([OWNER["login"], MEMBER["login"]])
 SHA = "a" * 40
 FORM = "\n".join(f"### {h}" for h in ("Problem", "Desired outcome", "Acceptance criteria", "Sensitive areas"))
 RECEIPT = "Recorded your choice: A (2026-01-05T00:00:00Z).\n\n<!-- factory-answer:v1:11:13:reaction:15:A -->"
@@ -22,7 +24,7 @@ FORM += "\n- [ ] Data or privacy\n- [ ] Money or billing\n- [ ] Authentication o
 
 
 def issue(n, *labels):
-    return {"number": n, "state": "open", "user": OWNER, "assignees": [], "title": "Synthetic issue",
+    return {"number": n, "state": "open", "user": MEMBER, "assignees": [], "title": "Synthetic issue",
             "body": FORM, "created_at": "2026-01-01", "updated_at": "2026-01-01",
             "labels": [{"name": l} for l in labels]}
 
@@ -41,7 +43,7 @@ class Reads(dict):
         # Batch markers are read for every candidate; an issue without listed comments has none.
         if path == a.BUILDER_RUNS:
             return self.get(path, {"workflow_runs": []})
-        return self.get(path, []) if path.endswith("/comments?per_page=100") else self[path]
+        return self.get(path, []) if path.endswith("/comments?per_page=100") or "/runs?" in path else self[path]
 
 
 def fixture(decision=False):
@@ -77,7 +79,7 @@ class AssignmentTests(unittest.TestCase):
                     entries[1]["body"] = "<!-- factory-input:v2:%s:%s -->" % revision(item)
                 elif change:
                     item["labels"].append({"name": change})
-                self.assertEqual(a.eligible(read, item, frozenset([OWNER["login"]])),
+                self.assertEqual(a.eligible(read, item, ALLOWED),
                                  None if change else {"role": "implementer", "plan": 11})
 
     def test_factory_decided_authentication_idea_gets_the_sensitive_builder(self):
@@ -88,13 +90,13 @@ class AssignmentTests(unittest.TestCase):
                 if box:
                     item["body"] = FORM.replace(f"[ ] {box}", f"[x] {box}")
                     entries[1]["body"] = "<!-- factory-input:v2:%s:%s -->" % revision(item)
-                self.assertEqual(a.eligible(read, item, frozenset([OWNER["login"]])), {"role": "implementer", "plan": 11})
+                self.assertEqual(a.eligible(read, item, ALLOWED), {"role": "implementer", "plan": 11})
                 read.update({"issues/1": item, "issues?state=open&per_page=100": [item],
                              "pulls?state=open&per_page=100": []})
                 read.checks = {}
                 with patch.object(a, "Reads", return_value=read), \
                         patch.object(a.subprocess, "check_output", return_value="model") as models:
-                    self.assertEqual(a.select(REPO, frozenset([OWNER["login"]]), 1)["role"], "implementer")
+                    self.assertEqual(a.select(REPO, ALLOWED, 1)["role"], "implementer")
                 self.assertEqual(models.call_args.args[0][-1], role)
 
     def test_decision_needs_one_controller_receipt(self):
@@ -103,7 +105,7 @@ class AssignmentTests(unittest.TestCase):
             entries.extend(extra)
             item["labels"] += [{"name": label} for label in labels]
             try:
-                return a.eligible(read, item, frozenset([OWNER["login"]]))
+                return a.eligible(read, item, ALLOWED)
             except ValueError:
                 return None
 
@@ -168,7 +170,7 @@ class AssignmentTests(unittest.TestCase):
         grant = lambda read, issue, allowed: {"role": "implementer"} if issue["number"] == 643 else None  # noqa: E731
         with patch.object(a, "Reads", return_value=read), patch.object(a.subprocess, "check_output", return_value="m"), \
                 patch.object(a, "eligible", side_effect=grant), patch.object(a, "held", return_value=None):
-            self.assertEqual(a.select(REPO, frozenset([OWNER["login"]]), 4)["number"], 643)
+            self.assertEqual(a.select(REPO, ALLOWED, 4)["number"], 643)
         # The controller re-reads every input under its lock; the timeline is a path it replays.
         self.assertIn(r"issues/[1-9]\d*/(?:comments|timeline)\?per_page=100",
                       (WORKFLOWS / "factory-controller.yml").read_text(encoding="utf-8"))
@@ -201,7 +203,7 @@ class AssignmentTests(unittest.TestCase):
                              "pulls?state=open&per_page=100": [pull | {"assignees": [{"id": a.COPILOT}]}]})
         read.checks = {}
         with patch.object(a, "Reads", return_value=read), patch.object(a.subprocess, "check_output", return_value="model"):
-            self.assertEqual(a.select(REPO, frozenset([OWNER["login"]]), 1)["number"], 1)
+            self.assertEqual(a.select(REPO, ALLOWED, 1)["number"], 1)
         read["issues/8/timeline?per_page=100"].append({"event": "copilot_work_started", "created_at": rows[-1]["created_at"],
                                                        "performed_via_github_app": {"id": 1143301}})
         self.assertEqual(a.major(read, pull, now), "occupied")
@@ -214,14 +216,14 @@ class AssignmentTests(unittest.TestCase):
         read.checks = {}
         with patch.object(a, "Reads", return_value=read), patch.object(a.subprocess, "check_output", return_value="model"), \
                 patch.object(a, "eligible", return_value={"role": "implementer"}):
-            self.assertEqual(a.select(REPO, frozenset([OWNER["login"]]), 1)["number"], 2)
+            self.assertEqual(a.select(REPO, ALLOWED, 1)["number"], 2)
             item["labels"].append({"name": a.UNBLOCKER})
-            self.assertEqual(a.select(REPO, frozenset([OWNER["login"]]), 1)["number"], 1)
+            self.assertEqual(a.select(REPO, ALLOWED, 1)["number"], 1)
             item["issue_dependencies_summary"] = {"blocked_by": 1}
-            self.assertEqual(a.select(REPO, frozenset([OWNER["login"]]), 1)["number"], 2)
+            self.assertEqual(a.select(REPO, ALLOWED, 1)["number"], 2)
             del item["issue_dependencies_summary"]
             read["pulls?state=open&per_page=100"] = [issue(10) | {"user": {"id": a.COPILOT}}]
-            self.assertIsNone(a.select(REPO, frozenset([OWNER["login"]]), 1))
+            self.assertIsNone(a.select(REPO, ALLOWED, 1))
 
     view, other = "App/QuickLogView.swift", "App/GrowthScreen.swift"
 
@@ -243,7 +245,7 @@ class AssignmentTests(unittest.TestCase):
         read.checks = {}
         with patch.object(a, "Reads", return_value=read), patch.object(a.subprocess, "check_output", return_value="model"), \
                 patch.object(a, "eligible", side_effect=lambda r, i, al: {"role": "implementer", "plan": 100 + i["number"]}):
-            return a.select(REPO, frozenset([OWNER["login"]]), limit)
+            return a.select(REPO, ALLOWED, limit)
 
     def number(self, read, **options):
         return (self.pick(read, **options) or {}).get("number")
@@ -304,7 +306,7 @@ class AssignmentTests(unittest.TestCase):
                 self.assertEqual(self.number(read), 2 if why else 1)
                 read.checks = {}
                 with patch.object(a, "Reads", return_value=read):
-                    self.assertEqual([a.builder_held(REPO, n, frozenset([OWNER["login"]])) for n in (1, 2)], [why, None])
+                    self.assertEqual([a.builder_held(REPO, n, ALLOWED) for n in (1, 2)], [why, None])
 
     def test_a_fresh_pr_and_a_mac_build_count_with_the_files_their_plan_names(self):
         view, other = self.view, self.other
@@ -322,7 +324,7 @@ class AssignmentTests(unittest.TestCase):
             self.assertEqual(eval(mark, typed | {"__builtins__": {}, name: "x"}), "", name)
         title = f"{named}1"
         run = {"id": 5, "status": "in_progress", "head_branch": "main", "display_title": title, "run_started_at": "2026-12-28T02:00:00Z"}
-        allowed = frozenset([OWNER["login"]])
+        allowed = ALLOWED
         for change, number in (({}, 3), ({"display_title": whole}, 3), ({"display_title": f"{named} 01"}, 3), ({"status": "queued"}, 3),
                                ({"status": "completed"}, 1), ({"head_branch": "fix/x"}, 1),
                                ({"display_title": title[:-1] + "999"}, 1)):  # A closed idea: replay, never merged.
@@ -349,7 +351,7 @@ class AssignmentTests(unittest.TestCase):
 
     def test_the_mac_builder_may_share_two_app_source_files_with_each_piece_of_current_work(self):
         # Owner 2026-12-28 (ADR 0026): two ideas at once. Copilot's ideas keep the strict rule.
-        allowed, core, late = frozenset([OWNER["login"]]), "Packages/Core/Sources/Core/Trends.swift", "2026-12-28T03:00:00Z"
+        allowed, core, late = ALLOWED, "Packages/Core/Sources/Core/Trends.swift", "2026-12-28T03:00:00Z"
         rest = ["AppTests/A.swift", "Packages/Core/Tests/CoreTests/T.swift", "QuickLogUITests/B.swift", "QATour/C.swift", "project.yml",
                 "scripts/screenshot-sets/today.json"]
         two, three = [self.view, core], [self.view, core, "Shared/Side.swift"]
@@ -384,6 +386,61 @@ class AssignmentTests(unittest.TestCase):
         runs[0]["display_title"] = "Mac builder pilot, idea 3"  # A folder both plans name: nobody knows how many files.
         self.assertEqual(why(self.queue(three, three, ["App/Pebble/"], ["App/Pebble/"], runs=runs[:1]), 4), "#3 changes App/Pebble/ too")
 
+    def test_his_planned_ideas_start_on_the_mac_builder_once_and_never_go_to_copilot(self):
+        # Owner 2026-12-28 (ADR 0026): his ideas start by themselves on the Mac builder, what the factory files stays with Copilot.
+        view, other, app = self.view, self.other, {10: [self.view]}
+        hour = (datetime.now(timezone.utc) - timedelta(minutes=61)).strftime("%Y-%m-%dT%H:%M:%SZ")
+        now = datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+
+        def chosen(*plans, his=(1, 2), switch="on", limit=1, change=lambda issues: None, past=None, jobs=(), **flight):
+            """(idea, who gets it) for these plans; `his`: the ones he filed. `past`: idea 1's builder runs, None = can't be read."""
+            read = self.queue(*plans, **flight)
+            issues = read["issues?state=open&per_page=100"]
+            for item in issues:
+                item["user"] = OWNER if item["number"] in his else MEMBER
+            change(issues)
+            read[a.BUILDER_PAST.format(issues[0]["created_at"])] = past
+            read["actions/runs/5/jobs"] = {"jobs": [{"name": name, "conclusion": end} for name, end in jobs]}
+            with patch.dict(os.environ, BUILDER_STARTS=switch):
+                got = self.pick(read, limit)
+            return got and (got["number"], "Mac" if got.get("builder") else "Copilot")
+        self.assertEqual(chosen([view], [view], past=[]), (1, "Mac"))  # Oldest first.
+        for switch in ("", "off", "true"):
+            self.assertEqual(chosen([view], [view], [view], switch=switch, past=[]), (3, "Copilot"))  # Off: he starts them, Copilot still doesn't.
+            self.assertIsNone(chosen([view], switch=switch, past=[]))
+        full = {"pulls": [self.flight], "files": {10: ["docs/PRODUCT.md"]}}
+        self.assertEqual(chosen([view], [other], his=[2], past=[], **full), (2, "Mac"))  # Takes none of Copilot's seats.
+        halt = lambda issues: issues.append(issue(30, "factory:halt") | {"issue_dependencies_summary": {"blocked_by": 1}})  # Wherever the label sits.
+        self.assertEqual(chosen([view], [view], his=[1], change=halt, past=[]), (2, "Copilot"))
+        blocked = lambda issues: issues[0].update(issue_dependencies_summary={"blocked_by": 1})
+        self.assertEqual(chosen([view], [view], change=blocked, past=[]), (2, "Mac"))
+        core = "Packages/Core/Sources/Core/Trends.swift"  # The builder's rule for shared files, not Copilot's.
+        self.assertEqual(chosen([view, core], [view], limit=3, past=[], pulls=[self.flight], files={10: [view, core]}), (1, "Mac"))
+        self.assertEqual(chosen([view, core, other], [view], limit=3, past=[], pulls=[self.flight], files={10: [view, core, other]}), (2, "Mac"))
+        self.assertIsNone(chosen([], past=[], pulls=[self.flight], files=app))  # Too vague next to other app work.
+        # One build by itself. `builder stuck` ends as a success without a pull request.
+        run = {"id": 5, "status": "completed", "conclusion": "failure", "run_attempt": 1, "created_at": hour, "head_branch": "main",
+               "display_title": "Mac builder pilot, idea 1, newest version"}
+        refused = [("start", "failure"), ("build", "skipped"), ("push", "skipped")]
+        for why, change, jobs, number in (
+                ("the Mac failed", {}, [("start", "success"), ("build", "failure")], 2), ("no Mac", {}, [("start", "success"), ("build", "cancelled")], 2),
+                ("stuck, or its pull request was closed", {"conclusion": "success"}, (), 2), ("he cancelled it", {"conclusion": "cancelled"}, refused, 2),
+                ("still going", {"conclusion": None, "status": "queued"}, (), 2), ("refused on Linux just now", {"created_at": now}, refused, 2),
+                ("refused when he started a failed one again", {"run_attempt": 2}, refused, 2),
+                ("typed by hand", {"display_title": "Mac builder pilot, idea 01", "conclusion": "success"}, (), 2),
+                ("refused on Linux an hour ago: nothing was built", {}, refused, 1),
+                ("another idea's", {"display_title": "Mac builder pilot, idea 11", "conclusion": "success"}, (), 1)):
+            with self.subTest(why):
+                self.assertEqual(chosen([view], [view], past=[run | change], jobs=jobs), (number, "Mac"))
+        self.assertEqual(chosen([view], [view]), (2, "Mac"))  # Its runs can't be read.
+        pages = [{"total_count": 2, "workflow_runs": [run]}] * 2
+        with patch.object(a, "api", return_value=pages) as asked:  # Every page since it was filed.
+            self.assertEqual(a.Reads(REPO)(a.BUILDER_PAST.format("2026-01-01T00:00:00Z")), [run, run])
+        with patch.object(a, "api", return_value=[page | {"total_count": 1001} for page in pages]), self.assertRaises(ValueError):
+            a.Reads(REPO)(a.BUILDER_PAST.format("2026-01-01T00:00:00Z"))  # GitHub lists 1,000 at most: an older one may be missing.
+        asked.assert_called_once_with("--paginate", "--slurp", f"repos/{REPO}/actions/workflows/mac-builder.yml/runs?branch=main&created="
+                                      "%3E%3D2026-01-01T00:00:00Z&per_page=100")
+
     def test_one_idea_per_build_and_an_old_bundle_still_holds_its_idea(self):
         # Owner decision 2026-12-23: bundling ends (#346 closed by hand, #602 rewritten for #569). Ideas sharing a file
         # each get their own build, one after the other; #569, marked into live host #572, is not built twice.
@@ -402,7 +459,7 @@ class AssignmentTests(unittest.TestCase):
         read.checks = {}
         with patch.object(a, "Reads", return_value=read), patch.object(a.subprocess, "check_output", return_value="m"), \
                 patch.object(a, "eligible", side_effect=lambda r, i, al: {"role": "implementer", "plan": 100 + i["number"]}):
-            got = a.select(REPO, frozenset([OWNER["login"]]), 3)
+            got = a.select(REPO, ALLOWED, 3)
         self.assertEqual((got["number"], "batch" in got), (2, False))
         self.assertTrue(a.batched(read, issues[0], read["issues?state=open&per_page=100"]))
         self.assertFalse(a.batched(read, issues[0], issues))  # Host done: the idea re-enters FIFO.
@@ -433,13 +490,13 @@ class AssignmentTests(unittest.TestCase):
             return json.dumps(data).encode()
 
         def verify(g):
-            with patch.dict(os.environ, GRANT=json.dumps(g), GITHUB_REPOSITORY=REPO, GITHUB_OUTPUT="out"), \
+            with patch.dict(os.environ, GRANT=json.dumps(g), GITHUB_REPOSITORY=REPO, GITHUB_OUTPUT="out", OWNER=OWNER["login"]), \
                     patch("builtins.open", unittest.mock.mock_open()) as opened:
                 exec(code, {})
                 return opened.called
 
         with patch("subprocess.check_output", side_effect=gh):
-            grant = a.select(REPO, frozenset([OWNER["login"]]), 1)
+            grant = a.select(REPO, ALLOWED, 1)
             self.assertEqual((grant["number"], grant["role"]), (1, "implementer"))
             self.assertIn(f"actions/runs/{qa.JUDGE_RUN}", grant["checks"])
             self.assertTrue(verify(grant))
@@ -466,15 +523,30 @@ class AssignmentTests(unittest.TestCase):
             return json.dumps(data).encode()
 
         with patch("subprocess.check_output", side_effect=gh):
-            grant = a.select(REPO, frozenset([OWNER["login"]]), 1)
+            grant = a.select(REPO, ALLOWED, 1)
 
             def verify(g):
-                with patch.dict(os.environ, GRANT=json.dumps(g), GITHUB_REPOSITORY=REPO, GITHUB_OUTPUT="out"), \
+                with patch.dict(os.environ, GRANT=json.dumps(g), GITHUB_REPOSITORY=REPO, GITHUB_OUTPUT="out", OWNER="Fixture-Owner"), \
                         patch("builtins.open", unittest.mock.mock_open()) as opened:
                     exec(code, {})
-                    return opened.called
+                    return "".join(call.args[0] for call in opened().write.call_args_list)
 
-            self.assertTrue(verify(grant))
+            self.assertEqual(verify(grant), "current=true\n")
+            # Owner 2026-12-28 (ADR 0026): the same evidence for his idea, but no `current`: the assign step can't give it to Copilot.
+            with self.assertRaises(ValueError):
+                verify(grant | {"builder": True})
+            item["user"], read[a.BUILDER_PAST.format("2026-01-01")] = OWNER, {"total_count": 0, "workflow_runs": []}
+            with patch.dict(os.environ, BUILDER_STARTS="on"):
+                his = a.select(REPO, ALLOWED, 1)
+            self.assertEqual(verify(his), "build=1 2026-01-01\n")
+            with self.assertRaises(ValueError):
+                verify({k: v for k, v in his.items() if k != "builder"})
+            with patch.dict(os.environ, BUILDER_STARTS="on"):
+                for stop in ("factory:parked", "factory:rejected", "needs:decision", "design:needed"):
+                    item["labels"].append({"name": stop})
+                    self.assertIsNone(a.select(REPO, ALLOWED, 1), stop)
+                    item["labels"].pop()
+            item["user"] = MEMBER
             self.assertTrue(verify(grant | {"fresh": {"changed": ["App/QuickLogView.swift"]}}))
             for bad in ({}, {"changed": []}, {"changed": ["docs/x.md"]}, {"gone": ["App/x.swift"]}, {"changed": ["App/x.swift"] * 11}):
                 with self.subTest(fresh=bad), self.assertRaises(ValueError):
@@ -494,21 +566,21 @@ class AssignmentTests(unittest.TestCase):
             entries.append(comment(16, 6, RECEIPT))
             read.update({"issues/1": item, "issues?state=open&per_page=100": [item], "pulls?state=open&per_page=100": [],
                          a.BUILDER_RUNS: {"workflow_runs": []}})
-            sensitive = a.select(REPO, frozenset([OWNER["login"]]), 1)
+            sensitive = a.select(REPO, ALLOWED, 1)
             self.assertTrue(verify(sensitive))
             for bad in ({"card": 12}, {"choice": "B"}, {"receipt": 12}, {"choice": "custom"}):
                 with self.subTest(bad=bad), self.assertRaises(ValueError):
                     verify(sensitive | bad)
             # #228: a written answer binds the same way; its receipt is never valid as a letter.
             entries[-1] = comment(16, 6, CUSTOM)
-            written = a.select(REPO, frozenset([OWNER["login"]]), 1)
+            written = a.select(REPO, ALLOWED, 1)
             self.assertEqual(written["choice"], "custom")
             self.assertTrue(verify(written))
             with self.assertRaises(ValueError):
                 verify(written | {"choice": "A"})
             # #284: the planner may title the header line; selection took it and every assign run then failed.
             entries[0]["body"] = entries[0]["body"].replace("Factory plan (v1)\n", "Factory plan (v1): QR invite\n", 1)
-            titled = a.select(REPO, frozenset([OWNER["login"]]), 1)
+            titled = a.select(REPO, ALLOWED, 1)
             self.assertEqual(titled["plan"], 11)
             self.assertTrue(verify(titled))
             pull = issue(8, "factory:major-pending") | {"user": {"id": 49699333, "login": "dependabot[bot]"},
@@ -517,7 +589,7 @@ class AssignmentTests(unittest.TestCase):
             read = Reads({"issues/8": item, "pulls/8": pull, "issues?state=open&per_page=100": [item],
                     "pulls?state=open&per_page=100": [pull], "issues/8/timeline?per_page=100": [],
                     "issues/8/comments?per_page=100": [comment(10, 1, f"<!-- factory-dependabot-major:v1:{SHA} -->", source=8)]})
-            major = a.select(REPO, frozenset([OWNER["login"]]), 1)
+            major = a.select(REPO, ALLOWED, 1)
             self.assertTrue(verify(major))
             with self.assertRaises(ValueError):
                 verify(major | {"head": "b" * 40})

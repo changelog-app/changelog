@@ -7,6 +7,8 @@ from scripts.factory import guardrail_report, retro, selffix, watchdog
 from tests.factory_fixtures import REPO
 from tests.test_assignment_isolation import WORKFLOWS, load_workflow
 
+NO_BUILDS = {"workflow_runs": []}
+
 
 class ReportTests(unittest.TestCase):
     def test_only_source_bound_stalls_in_completed_week_and_no_duplicate_digest(self):
@@ -53,7 +55,7 @@ class ReportTests(unittest.TestCase):
         issues = [item(2, "plan:posted"), item(30, "factory:plan-failed"), item(3, "needs:decision", "factory:parked")]
         pulls = [item(4, **pull), item(5, "factory:halt", "factory:privacy", **pull)]
         def read(path, **kwargs):
-            return issues if "/issues?" in path else [] if "/pulls?state=closed" in path else pulls
+            return NO_BUILDS if "/runs?" in path else issues if "/issues?" in path else [] if "/pulls?state=closed" in path else pulls
         def run(target=""):
             with patch.dict(os.environ, FACTORY_ALLOWED_AUTHORS='["fixture"]', FACTORY_CONTROLS_ISSUE=target), \
                     patch.object(retro, "api", side_effect=read), patch.object(retro, "write_json") as post, \
@@ -97,7 +99,8 @@ class ReportTests(unittest.TestCase):
         self.assertEqual([retro.guardrail_report.eligible(p, REPO, ["kivarsha"]) for p in (pull, revert)], [True, False])
         with patch.dict(os.environ, FACTORY_ALLOWED_AUTHORS='["kivarsha"]'), patch.object(retro, "expiry_ask"), \
                 patch.object(retro, "digest"), patch.object(retro.health_cards, "publish") as stalled, \
-                patch.object(retro, "api", side_effect=lambda path, **_: [pull, revert] if "/pulls?state=open" in path else []):
+                patch.object(retro, "api", side_effect=lambda path, **_: NO_BUILDS if "/runs?" in path else
+                             [pull, revert] if "/pulls?state=open" in path else []):
             retro.report(REPO, datetime(2026, 12, 28, tzinfo=timezone.utc))
         self.assertEqual([c[1] for c in stalled.call_args[0][1]], [4])
 
@@ -111,7 +114,7 @@ class ReportTests(unittest.TestCase):
         def read(path, **kwargs):
             if "creator=" in path:
                 return [{"user": {"id": retro.BOT_ID}, "body": m["body"]} for m in made]
-            return pull if path.endswith("/issues/4") else [pull] if "/pulls?state=open" in path else []
+            return NO_BUILDS if "/runs?" in path else pull if path.endswith("/issues/4") else [pull] if "/pulls?state=open" in path else []
         def write(path, method, data):
             if path != f"repos/{REPO}/issues":
                 raise watchdog.failure(f"gh: {secret} (HTTP 403)")
@@ -148,8 +151,10 @@ class ReportTests(unittest.TestCase):
             return {"number": n, "labels": [{"name": "plan:posted"}], "assignees": list(assignees), "updated_at": stamp,
                     "user": {"id": 29, "login": "fixture"}, "title": "Synthetic idea"}
         copilot = {"id": retro.COPILOT, "login": "Copilot"}
-        def run(issues, limit="3", closed=()):
+        def run(issues, limit="3", closed=(), builds=()):
             def read(path, **kwargs):
+                if "/runs?" in path:
+                    return {"workflow_runs": list(builds)}
                 if "/pulls?state=closed" in path:
                     return list(closed)
                 return issues if "/issues?" in path else []
@@ -171,6 +176,10 @@ class ReportTests(unittest.TestCase):
         self.assertEqual(run([item(2), *busy[:2]], closed=[merged(1, user=29, ref="infra/x")]), [2, 10, 11])
         self.assertEqual(run([item(2), *busy[:2]], closed=[merged(241)]), [2, 10, 11])  # Free 4 h: a real stall.
         self.assertEqual(run([item(2), *busy], limit="4"), [2, 10, 11, 12])
+        # A Mac builds idea 2, up to 5 h, and nothing moves the issue. Once it ended without a pull request the note is right.
+        build = {"id": 5, "status": "queued", "head_branch": "main", "display_title": "Mac builder pilot, idea 2, newest version"}
+        self.assertEqual(run([item(2), item(3)], builds=[build]), [3])
+        self.assertEqual(run([item(2), item(3)], builds=[build | {"status": "completed"}]), [2, 3])
 
     def test_stall_card_skips_ideas_waiting_on_an_open_blocked_by(self):
         # #234 is blocked_by open #233 on purpose; the card hit #79 as "No progress on #234".
