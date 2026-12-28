@@ -232,7 +232,7 @@ module FactoryWorkflowInvariants
         jobs.keys == %w[build push] && jobs.values.all? { |job| job.is_a?(Hash) && main_only?(job, *BY_OWNER) } &&
         jobs.values.map { |job| job["runs-on"] } == %w[xcode-27 ubuntu-24.04] &&
         jobs["push"]["needs"] == "build" &&
-        jobs["build"]["permissions"] == { "actions" => "read", "contents" => "read" } &&
+        jobs["build"]["permissions"] == %w[actions contents issues pull-requests].to_h { |scope| [scope, "read"] } &&
         jobs["push"]["permissions"] == { "contents" => "write" }
     end
     jobs.each do |id, job|

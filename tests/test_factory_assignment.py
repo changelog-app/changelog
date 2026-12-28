@@ -38,6 +38,8 @@ class Reads(dict):
 
     def __call__(self, path):
         # Batch markers are read for every candidate; an issue without listed comments has none.
+        if path == a.BUILDER_RUNS:
+            return self.get(path, {"workflow_runs": []})
         return self.get(path, []) if path.endswith("/comments?per_page=100") else self[path]
 
 
@@ -164,7 +166,7 @@ class AssignmentTests(unittest.TestCase):
         read.checks = {}
         grant = lambda read, issue, allowed: {"role": "implementer"} if issue["number"] == 643 else None  # noqa: E731
         with patch.object(a, "Reads", return_value=read), patch.object(a.subprocess, "check_output", return_value="m"), \
-                patch.object(a, "eligible", side_effect=grant):
+                patch.object(a, "eligible", side_effect=grant), patch.object(a, "held", return_value=None):
             self.assertEqual(a.select(REPO, frozenset([OWNER["login"]]), 4)["number"], 643)
         # The controller re-reads every input under its lock; the timeline is a path it replays.
         self.assertIn(r"issues/[1-9]\d*/(?:comments|timeline)\?per_page=100",
@@ -220,65 +222,132 @@ class AssignmentTests(unittest.TestCase):
             read["pulls?state=open&per_page=100"] = [issue(10) | {"user": {"id": a.COPILOT}}]
             self.assertIsNone(a.select(REPO, frozenset([OWNER["login"]]), 1))
 
-    def test_fifo_skips_to_a_ready_idea_that_does_not_overlap_in_flight_app_paths(self):
-        # Retro 2026-12-17: 0.7 conflict merges per idea PR; Today ideas all edited App/QuickLogView.swift.
-        view, other = "App/QuickLogView.swift", "App/GrowthScreen.swift"
-        def plan(n, files):
-            body = ("Factory plan (v1)\n" + " ".join(f"`{f}`" for f in files) + "\n```json\n"
-                    + json.dumps({"risk": "high", "decision_needed": False}) + "\n```")
-            return [comment(100 + n, 1, body, source=n)]
-        ideas = [issue(n, "plan:posted") | {"created_at": f"2026-01-0{n}"} for n in (1, 2, 3)]
-        flight = issue(10) | {"user": {"id": a.COPILOT}, "body": ""}
-        read = Reads({"pulls?state=open&per_page=100": [flight], "issues?state=open&per_page=100": ideas,
-                      "pulls/10/files?per_page=100": [{"filename": view}, {"filename": "docs/ARCHITECTURE.md"}]})
-        for item, files in zip(ideas, ([view], [view, "tests/test_x.py"], [other, "scripts/ci_paths.py"])):
-            read[f"issues/{item['number']}"] = item
-            read[f"issues/{item['number']}/comments?per_page=100"] = plan(item["number"], files)
-        def pick():
-            read.checks = {}
-            with patch.object(a, "Reads", return_value=read), patch.object(a.subprocess, "check_output", return_value="model"), \
-                    patch.object(a, "eligible", side_effect=lambda r, i, al: {"role": "implementer", "plan": 100 + i["number"]}):
-                return a.select(REPO, frozenset([OWNER["login"]]), 3)
-        got = pick()
+    view, other = "App/QuickLogView.swift", "App/GrowthScreen.swift"
+
+    def queue(self, *plans, pulls=(), runs=(), files=None):
+        """Ready ideas 1, 2, … whose plans name these files, next to this current work."""
+        read = Reads({"pulls?state=open&per_page=100": [
+            {"body": "", "updated_at": self.now, "head": {"ref": "fix/today", "repo": {"full_name": REPO}}} | p for p in pulls],
+            a.BUILDER_RUNS: {"workflow_runs": list(runs)}})
+        ideas = [issue(n, "plan:posted") | {"created_at": f"2026-01-{n:02d}"} for n in range(1, len(plans) + 1)]
+        for item, named in zip(ideas, plans):
+            n = item["number"]
+            body = "Factory plan (v1)\n" + " ".join(f"`{f}`" for f in named)
+            read[f"issues/{n}"], read[f"issues/{n}/comments?per_page=100"] = item, [comment(100 + n, 1, body, source=n)]
+        read["issues?state=open&per_page=100"] = ideas
+        read.update({f"pulls/{n}/files?per_page=100": [{"filename": f} for f in names] for n, names in (files or {}).items()})
+        return read
+
+    def pick(self, read, limit=3):
+        read.checks = {}
+        with patch.object(a, "Reads", return_value=read), patch.object(a.subprocess, "check_output", return_value="model"), \
+                patch.object(a, "eligible", side_effect=lambda r, i, al: {"role": "implementer", "plan": 100 + i["number"]}):
+            return a.select(REPO, frozenset([OWNER["login"]]), limit)
+
+    def number(self, read, **options):
+        return (self.pick(read, **options) or {}).get("number")
+
+    def setUp(self):
+        self.now = datetime.now(timezone.utc).isoformat()
+        self.flight = issue(10) | {"user": {"id": a.COPILOT}, "body": "", "updated_at": self.now}
+
+    def test_an_idea_waits_while_current_work_changes_one_of_its_app_files(self):
+        # Owner 2026-12-27: #780 and #779 both changed App/QuickLogCards.swift.
+        view, other, files = self.view, self.other, {10: [self.view, "App/Pebble/Dot.swift", "docs/ARCHITECTURE.md"]}
+        got = self.pick(self.queue([view], [view, "tests/test_x.py"], [other, "scripts/ci_paths.py"], pulls=[self.flight], files=files))
         self.assertEqual(got["number"], 3)
-        self.assertFalse([k for k in got["checks"] if "/files" in k or k.startswith("issues/1")])
-        read["issues/3/comments?per_page=100"] = plan(3, [view])
-        self.assertEqual(pick()["number"], 1)  # All overlap: FIFO head.
-        read["pulls?state=open&per_page=100"] = []
-        self.assertEqual(pick()["number"], 1)  # Nothing in flight: plain FIFO.
-        # Owner 2026-12-25: a laptop session's PR takes no seat, but its files count for the order.
-        read["issues/3/comments?per_page=100"] = plan(3, [other])
-        read["pulls/20/files?per_page=100"] = [{"filename": view}]
-        head = {"ref": "fix/today", "repo": {"full_name": REPO}}
-        for change, number in (({}, 3), ({"labels": [{"name": "factory:parked"}]}, 1), ({"user": {"login": "outsider", "id": 9}}, 1),
-                               ({"head": head | {"repo": {"full_name": "outsider/changelog"}}}, 1)):
+        self.assertFalse([k for k in got["checks"] if "/files" in k or k.startswith(("issues/1", a.BUILDER_RUNS))])
+        flight = {"pulls": [self.flight], "files": files}
+        self.assertEqual(self.number(self.queue(*[[view]] * 7, [other], **flight)), 8)  # However many wait before it.
+        self.assertIsNone(self.number(self.queue([view], ["App/Pebble/"], **flight)))  # None is clear: nothing starts.
+        self.assertEqual(self.number(self.queue([view], [view])), 1)  # Nothing in progress: plain FIFO.
+
+    def test_unknown_files_count_as_overlap_only_next_to_other_app_work(self):
+        view, script, test = self.view, ["scripts/factory/flow.py"], ["AppTests/FeedTimerSideTests.swift"]
+        app, docs = {10: [view]}, {10: ["docs/PRODUCT.md"]}
+        self.assertIsNone(self.number(self.queue(script, [], test, pulls=[self.flight], files=app)))  # #775 named one test.
+        self.assertEqual(self.number(self.queue([], pulls=[self.flight], files=docs)), 1)
+        self.assertEqual(self.number(self.queue([])), 1)
+        self.assertIsNone(self.number(self.queue([self.other], pulls=[self.flight])))  # Its files can't be read.
+        self.assertIsNone(self.number(self.queue([self.other], pulls=[self.flight], files={10: []})))  # None pushed yet, no plan.
+        named = self.flight | {"body": "Fixes #1", "assignees": [{"id": a.COPILOT}]}
+        self.assertIsNone(self.number(self.queue(test, [self.other], pulls=[named], files={10: []})))
+        self.assertEqual(self.number(self.queue(test, [self.other], pulls=[named], files=app)), 2)
+        read = self.queue([self.other], [view], pulls=[self.flight])
+        read["issues?state=open&per_page=100"][1]["labels"].append({"name": a.UNBLOCKER})
+        self.assertEqual(self.number(read), 2)  # An unblocker keeps its priority.
+
+    def test_stopped_idle_and_foreign_prs_hold_nobody_back(self):
+        mine = issue(20) | {"body": "", "updated_at": self.now}
+        idle = (datetime.now(timezone.utc) - timedelta(hours=25)).isoformat()
+        fork = {"head": {"ref": "fix/today", "repo": {"full_name": "outsider/changelog"}}}
+        for change, number in (({}, 2), ({"labels": [{"name": "factory:parked"}]}, 1), ({"updated_at": idle}, 1),
+                               ({"user": {"login": "outsider", "id": 9}}, 1), (fork, 1)):
             with self.subTest(change=change):
-                read["pulls?state=open&per_page=100"] = [issue(n) | {"body": "", "head": head} | change for n in (20, 21, 22)]
-                read.update(dict.fromkeys(("pulls/21/files?per_page=100", "pulls/22/files?per_page=100"), []))
-                self.assertEqual(pick()["number"], number)  # Three open: still no seat of the limit of 3.
-        read["issues/3/comments?per_page=100"] = plan(3, [view])
-        read["pulls?state=open&per_page=100"] = [issue(20) | {"body": "", "head": head}]
-        self.assertEqual(pick()["number"], 1)  # All overlap: still assigned.
-        read["pulls?state=open&per_page=100"] = [flight]
-        read["issues/3/comments?per_page=100"] = plan(3, [other])
-        del read["pulls/10/files?per_page=100"]
-        self.assertEqual(pick()["number"], 1)  # Unreadable in-flight files: plain FIFO.
-        read["pulls/10/files?per_page=100"] = [{"filename": view}]
-        ideas[1]["labels"].append({"name": a.UNBLOCKER})
-        self.assertEqual(pick()["number"], 2)  # An unblocker keeps its place even when it overlaps.
+                read = self.queue([self.view], [self.other], pulls=[mine | change, *(mine | {"number": n} for n in (21, 22))],
+                                  files={20: [self.view], 21: ["docs/a.md"], 22: ["docs/b.md"]})
+                self.assertEqual(self.number(read), number)  # Three open local PRs: no seat of the limit of 3.
+        self.assertEqual(self.number(self.queue([self.view], pulls=[self.flight | {"updated_at": idle}])), 1)
+        # Others pass a stopped or idle PR; its own idea is never built twice. A stranger's PR claims no idea.
+        owned, busy = mine | {"body": "Fixes #1"}, "it is in progress already"
+        for change, why in (({"labels": [{"name": "factory:parked"}]}, busy), ({"updated_at": idle}, busy),
+                            ({"user": {"id": a.COPILOT}, "updated_at": idle}, busy),
+                            ({"user": {"login": "outsider", "id": 9}}, None), (fork, None)):
+            with self.subTest(own=change):
+                read = self.queue([self.view], [self.view], pulls=[owned | change], files={20: [self.view]})
+                self.assertEqual(self.number(read), 2 if why else 1)
+                read.checks = {}
+                with patch.object(a, "Reads", return_value=read):
+                    self.assertEqual([a.builder_held(REPO, n, frozenset([OWNER["login"]])) for n in (1, 2)], [why, None])
+
+    def test_a_fresh_pr_and_a_mac_build_count_with_the_files_their_plan_names(self):
+        view, other = self.view, self.other
+        fresh = self.flight | {"body": "Fixes #1\nFixes #999", "assignees": [{"id": a.COPILOT}]}
+        read = self.queue([view], [view], [other], pulls=[fresh], files={10: []})
+        self.assertEqual(self.number(read), 3)  # Nothing pushed yet; #999 isn't an open idea and isn't read.
+        flow = load_workflow(WORKFLOWS / "mac-builder.yml")
+        title = flow["run-name"].replace("${{ inputs.issue }}", "1")
+        run = {"id": 5, "status": "in_progress", "head_branch": "main", "display_title": title}
+        allowed = frozenset([OWNER["login"]])
+        for change, number in (({}, 3), ({"status": "completed"}, 1), ({"head_branch": "fix/x"}, 1),
+                               ({"display_title": title[:-1] + "999"}, 1)):  # A closed idea: replay, never merged.
+            with self.subTest(change=change):
+                self.assertEqual(self.number(self.queue([view], [view], [other], runs=[run | change])), number)
+        read = self.queue([view], [view], [other], runs=[run])
+        read["issues?state=open&per_page=100"][0]["labels"].append({"name": a.UNBLOCKER})
+        self.assertEqual(self.number(read), 3)  # Never built twice, whatever its priority.
+        script = ["scripts/factory/flow.py"]
+        self.assertEqual(self.number(self.queue(script, [view], runs=[run])), 2)  # Nor without app files, which holds no other.
+        self.assertIsNone(self.number(self.queue(script, runs=[run])))
+        named = self.flight | {"body": "Fixes #1"}
+        self.assertEqual(self.number(self.queue(script, [view], pulls=[named], files={10: script})), 2)
+        reserved = self.queue(script)
+        reserved["issues?state=open&per_page=100"][0]["assignees"] = [{"id": a.COPILOT}]
+        reserved["graph:1"] = {"timelineItems": {"nodes": []}, "closedByPullRequestsReferences": {"totalCount": 0, "nodes": []}}
+        reserved.checks = {}
+        with patch.object(a, "Reads", return_value=reserved):
+            self.assertEqual(a.builder_held(REPO, 1, allowed), "it is in progress already")
+        read.checks = {}
+        with patch.object(a, "Reads", return_value=read):
+            self.assertIn(f"#1 changes {view} too", a.builder_held(REPO, 2, allowed))
+            self.assertIsNone(a.builder_held(REPO, 3, allowed))
+            self.assertIsNone(a.builder_held(REPO, 999, allowed))
+            with patch.dict(os.environ, GITHUB_RUN_ID="5"):
+                self.assertIsNone(a.builder_held(REPO, 2, allowed))  # Its own run is no other work.
 
     def test_one_idea_per_build_and_an_old_bundle_still_holds_its_idea(self):
         # Owner decision 2026-12-23: bundling ends (#346 closed by hand, #602 rewritten for #569). Ideas sharing a file
-        # each get their own build in FIFO order; #569, marked into live host #572, is not built twice.
+        # each get their own build, one after the other; #569, marked into live host #572, is not built twice.
         read, issues = Reads({"pulls?state=open&per_page=100": []}), []
         for n in (1, 2, 3):
             item = issue(n, "plan:posted") | {"created_at": f"2026-01-0{n}"}
-            body = "Factory plan (v1)\n`QATour/QATourTests.swift`\n```json\n" + json.dumps({"risk": "low"}) + "\n```"
+            body = "Factory plan (v1)\n`App/QuickLogView.swift`\n```json\n" + json.dumps({"risk": "low"}) + "\n```"
             read[f"issues/{n}"], read[f"issues/{n}/comments?per_page=100"] = item, [comment(100 + n, 1, body, source=n)]
             issues.append(item)
         host = issue(9, "plan:posted") | {"assignees": [{"id": a.COPILOT}], "created_at": "2025-12-31"}
         marker = "Batched into #9's Copilot task (factory).\n\n<!-- factory-batch:v1:9 -->"
         read["issues/1/comments?per_page=100"].append(comment(200, 2, marker, user=OWNER, source=1))
+        read["issues/9/comments?per_page=100"] = [comment(109, 1, "Factory plan (v1)\n`App/Other.swift`", source=9)]
         read.update({"issues?state=open&per_page=100": issues + [host], "graph:9": {
             "timelineItems": {"nodes": []}, "closedByPullRequestsReferences": {"totalCount": 0, "nodes": []}}})
         read.checks = {}
@@ -301,7 +370,7 @@ class AssignmentTests(unittest.TestCase):
                  "labels": item["labels"] + [{"name": "factory:qa"}]}
         entries[1] = comment(12, 2, "<!-- factory-input:v2:%s:%s -->" % revision(item))
         read.update({"issues/1": item, "issues?state=open&per_page=100": [item], "pulls?state=open&per_page=100": [],
-                     **{f"actions/runs/{n}": run for n, run in qa.RUNS.items()}})
+                     a.BUILDER_RUNS: {"workflow_runs": []}, **{f"actions/runs/{n}": run for n, run in qa.RUNS.items()}})
 
         def gh(args, **kw):
             if args[0] == "ruby":
@@ -332,7 +401,8 @@ class AssignmentTests(unittest.TestCase):
         code = next(s["run"] for s in load_workflow(WORKFLOWS / "factory-controller.yml")["jobs"]["assign"]["steps"]
                     if s.get("id") == "verify")
         read, item, _ = fixture()
-        read.update({"issues/1": item, "issues?state=open&per_page=100": [item], "pulls?state=open&per_page=100": []})
+        read.update({"issues/1": item, "issues?state=open&per_page=100": [item], "pulls?state=open&per_page=100": [],
+                     a.BUILDER_RUNS: {"workflow_runs": []}})
 
         def gh(args, **kw):
             if args[0] == "ruby":
@@ -373,7 +443,8 @@ class AssignmentTests(unittest.TestCase):
             self.assertFalse(verify(grant))
             read, item, entries = fixture(True)
             entries.append(comment(16, 6, RECEIPT))
-            read.update({"issues/1": item, "issues?state=open&per_page=100": [item], "pulls?state=open&per_page=100": []})
+            read.update({"issues/1": item, "issues?state=open&per_page=100": [item], "pulls?state=open&per_page=100": [],
+                         a.BUILDER_RUNS: {"workflow_runs": []}})
             sensitive = a.select(REPO, frozenset([OWNER["login"]]), 1)
             self.assertTrue(verify(sensitive))
             for bad in ({"card": 12}, {"choice": "B"}, {"receipt": 12}, {"choice": "custom"}):

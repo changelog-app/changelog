@@ -623,12 +623,12 @@ only, verifier-checked shape, not evidence; read errors → no line). Same way,
 `python3 -m scripts.factory.shots NAME…` (#585: first green iPhone round
 without its four boards). Logged, never blocks: fixtures can be incomplete.
 Queue: FIFO; `factory:unblocker` jumps the line, no extra slot.
-Overlap-aware (retro 2026-12-17: 0.7 conflict merges per idea PR): with work in
-flight, the first of up to 5 ready plain ideas whose plan app paths (ci_paths
-`TRIGGERS`) miss every in-flight app path wins (open PR files, else reserved
-plan; also files of open, unheld PRs from local sessions, which take no slot,
-owner 2026-12-25); all overlap or unreadable → FIFO head. Unblocker, major keep
-their place. Ordering reads stay out of the hashed grant evidence.
+No overlap (owner 2026-12-27, [ADR 0013](decisions/0013-factory-watchdog.md); `assignment.held`): plan names every file it
+changes, full path in backticks. First ready plain idea whose app paths (ci_paths `TRIGGERS`) miss all current work starts;
+none clear → nothing starts, log names each blocker (code can't see a file the plan forgot). Current work = open PR (its files plus its ideas' plans; local
+sessions' PRs too, they take no slot), assigned idea without a PR, idea in a running Mac build. Plan without an app source
+file (`ci_paths.APP`; tests alone don't count), or unreadable work → overlap while other app work runs. Not counted: `STOP` label, PR untouched for 24 h, forks, work known
+to change no app file. These let other ideas pass; an idea with an own open PR (not a fork's) never starts twice. Unblocker, major keep their place. Mac builder asks the same code first. These reads stay out of the hashed grant evidence.
 One idea per build (owner decision 2026-12-23; bundling from 2026-12-16 ran
 twice and needed a person both times, #346, #602/#569): the verifier and the
 assign step refuse any `batch` field. An old owner marker (`factory-batch`)
@@ -1051,7 +1051,8 @@ CodeQL) uses `macos-26` + Xcode 26.6. Simulator picks require an iOS 27 runtime.
 
 Mac builder pilot ([ADR 0026](decisions/0026-mac-builder-pilot.md)): `mac-builder.yml`, by hand, owner only. One agent
 builds a planned idea on a free Mac: work saved every 10 min, load and memory every minute. Linux job scans it, pushes
-`mac-builder/<issue>-<run>`. Controller and planner don't know it. Review: narrower must-fix on those branches.
+`mac-builder/<issue>-<run>`. Same overlap check as assignment before it starts; while it runs, its idea counts as current
+work there. Review: narrower must-fix on those branches.
 
 Agent QA ([ADR 0018](decisions/0018-agent-qa.md)): `agent-qa.yml` (dispatch,
 `main`, `xcode-27` + Xcode 27.2, env `factory`, read-only) runs one Copilot CLI session

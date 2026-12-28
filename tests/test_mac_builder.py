@@ -194,7 +194,7 @@ class MacBuilderTests(unittest.TestCase):
         self.assertFalse(pushed("App/A.swift", gitleaks=1))
 
     def test_brief_refuses_other_commits_runs_and_authors(self):
-        def brief(compare="behind", path=".github/workflows/mac-builder.yml", branch="main", author=mac_builder.OWNER):
+        def brief(compare="behind", path=".github/workflows/mac-builder.yml", branch="main", author=mac_builder.OWNER, held=None):
             answers = {
                 "compare": {"status": compare}, "actions": {"path": path, "head_branch": branch},
                 "issues/722": {"user": {"id": author}, "title": "Idea", "body": None},
@@ -202,17 +202,21 @@ class MacBuilderTests(unittest.TestCase):
 
             def read(*args):
                 return json.dumps(next(answers[key] for key in ("comments", "compare", "actions", "issues/722") if key in args[-1]))
-            env = {"GH_REPO": "o/r", "ISSUE": "722", "BASE": "a" * 40, "UNTIL": "", "RESUME": "5"}
+            env = {"GH_REPO": "o/r", "ISSUE": "722", "BASE": "a" * 40, "UNTIL": "", "RESUME": "5", "ALLOWED_AUTHORS": '["me"]'}
             with tempfile.TemporaryDirectory() as folder, mock.patch.object(mac_builder, "ROOT", Path(folder)), \
                     mock.patch.object(mac_builder, "read", read), mock.patch.dict("os.environ", env), \
+                    mock.patch("scripts.factory.assignment.builder_held", return_value=held) as check, \
                     contextlib.redirect_stdout(io.StringIO()):
                 mac_builder.brief()
+                check.assert_called_once_with("o/r", 722, frozenset(["me"]))
                 return (Path(folder) / "brief.md").read_text()
         self.assertIn("plan", brief())
         for wrong in ({"compare": "diverged"}, {"compare": "ahead"}, {"path": ".github/workflows/ci.yml"},
                       {"branch": "fix/other"}, {"author": 7}):
             with self.assertRaises(SystemExit):
                 brief(**wrong)
+        with self.assertRaisesRegex(SystemExit, "Not started, #722 waits: #7 changes App/A.swift too"):
+            brief(held="#7 changes App/A.swift too")
 
     def test_a_second_run_continues_the_newest_save_of_the_same_idea(self):
         with tempfile.TemporaryDirectory() as folder, mock.patch.object(mac_builder, "ROOT", Path(folder)), \
