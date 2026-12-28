@@ -38,8 +38,20 @@ comment or annotation text. Two consumers:
   logs. Session names and amounts never leave that machine.
   Accepted: other accounts on the same Mac can open the address.
 
-Shipped = idea closed completed + merged PR that closes it or says `Part of`
-it (owner 2026-12-25: demoted closing lines hid shipped ideas).
+Shipped = idea closed completed + merged PR that closes it, says `Part of`
+it (owner 2026-12-25: demoted closing lines hid shipped ideas) or comes from
+its Mac build: branch `mac-builder/<idea>-<run>` in this repository, never a
+fork (2026-12-27: #775 read as "Done, no PR"). Builds and their PRs after the
+idea closed = replays: not its time, stage or cost, still in Mac usage.
+
+Mac builds ([ADR 0026](0026-mac-builder-pilot.md)) count as building, their
+queue as Mac wait. Once an idea had a build, its `factory:parked` counts as
+hold only up to the plan; no build or open PR in hand = still "on hold" now.
+Starting a build by hand = no rescue, unless that idea's build before failed.
+Mac wait includes jobs no Mac ever took. Planning and review times come from
+the run each plan and review comment names; a design request names none, there
+the planner run that started with the idea counts. Project doesn't read
+builds: idea Planned until its PR, Mac minutes = PR and merge-queue runs.
 
 Manual recovery is counted as incidents from evidence, not raw actions under
 a shared login (`flow.Incidents`).

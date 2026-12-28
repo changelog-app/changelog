@@ -833,7 +833,13 @@ annotation text), `flow.py` derives; both consumers share them.
   run number. Canaries (`flow.CANARY`) out everywhere. Where time goes (filing → merge): first active of
   `flow.SEGMENTS`; upload to TestFlight reported apart. Before the build starts, Blocked (`blocked by` link to an issue
   open at that moment, same repo) and On hold (`flow.IDEA_HOLDS`) rank above Seat wait and Planning: no free seat would
-  start the idea.
+  start the idea. Planner and review time = run named in their comment (`flow_fetch.AGENT`) to that comment; design
+  request names none: filing to that label, if a planner run started with the idea and still ran. Design = a design label
+  on, idea not held. Mac wait counts jobs no Mac took.
+- Mac builds (`Flow.builds`, runs of `mac-builder.yml` by title): building. Once an idea had one, `factory:parked` holds
+  only up to the plan; no stall while a build runs or its PR is open (`Flow.in_hand`). Branch `mac-builder/<idea>-<run>`
+  (not a fork's) links its PR, Project too. After the idea closed = replay: not that idea's, whatever its PR says; still
+  in Mac usage. Dashboard's Mac minutes include builds; Project reads no builds.
 - Private org Project, pinned (`project_sync.NUMBER`; title or visibility wrong → stop): `factory-project.yml`, one
   concurrency group, never on push. Every run reads changes since the last successful run started, never its trigger:
   a replaced pending run loses nothing.
@@ -852,7 +858,8 @@ annotation text), `flow.py` derives; both consumers share them.
   (`updateProjectV2View`); roadmap dates + charts have no API.
 - Recovery incidents. Each human-identity action (`flow.interventions`) gets a class (`flow.CLASSES`) from evidence:
   recovery (steering or commits on a held/red PR, unlabel of a bot hold, re-run of a failed attempt, manual dispatch
-  (a server deploy only when the deploy attempt before it had failed, else delivery),
+  (a server deploy only when the attempt before it had failed, a Mac build only when that idea's one before had, else
+  delivery),
   off-factory PR fixing a held item), owner input (decision answers incl. emoji receipts, owner holds), relay
   (flagged agent post), off-factory delivery, automation side effects (merge closures, PR-creation and controller assignments), unknown. `flow.Incidents` groups recovery by item lineage (off-factory fix joins the held
   item; re-run joins its PR) and closes on a green round, merge or close; a later failure opens a new one. Owner-token
