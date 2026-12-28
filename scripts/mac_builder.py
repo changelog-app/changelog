@@ -438,16 +438,16 @@ def ui(area):
 
 
 def touched():
-    """The areas and later pages the real round would pick, from the same rule."""
+    """What `builder round` tests: the areas the plan names, by a picture or their list, else those of the changed files.
+    UI test files don't count then: a helper there reaches every area (#691: 20). The pull request's round runs the rest."""
     rule = runpy.run_path(str(APP / "scripts/ci_paths.py"))
     sh("git", "add", "-AN", cwd=APP)
-    files = []
-    for name in read("git", "diff", "--name-only", "-z", "--no-renames", "HEAD", cwd=APP).split("\0")[:-1]:
-        lines = read("git", "diff", "--no-renames", "HEAD", "--", name, cwd=APP).splitlines(keepends=True)
-        start = next((i for i, line in enumerate(lines) if line.startswith("@@")), len(lines))
-        files.append({"filename": name, "patch": "".join(lines[start:])})
     plan = (ROOT / "plan.md").read_text()
-    halves = [half for half in rule["shares"](rule["areas"](files, plan)) if half != "none"]
+    named = [f"scripts/screenshot-sets/{name}" for name in rule["registry"]() if f"screenshot-sets/{name}" in plan]
+    changed = read("git", "diff", "--name-only", "-z", "--no-renames", "HEAD", cwd=APP).split("\0")[:-1]
+    own = [path for path in changed if not path.startswith(rule["UI_TESTS"])]
+    areas = rule["areas"]([{"filename": path} for path in named], plan) or rule["areas"]([{"filename": path} for path in own])
+    halves = [half for half in rule["shares"](areas) if half != "none"]
     return ",".join(halves) or "none", ",".join(rule["pages"](plan))
 
 

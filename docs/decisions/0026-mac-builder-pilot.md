@@ -27,6 +27,8 @@ made mergeable by one agent on a free Mac. Planning, review and release stay.
   Simulator starts only through the normal iPhone job's `ci-ios.sh`.
   `builder done` needs a green iPhone round and lint on the same code. Stops mistakes, not a
   hostile agent: it could write the marks itself. So results get the normal round again, no merge.
+  That round here: unit tests plus the idea's own areas only (plan's, else changed files'), 2026-12-27.
+  #691's 20 areas took 80 min, never finished. PR round covers the rest; a break elsewhere shows one round later.
 - Before any credits: unit tests and one short UI test. Another Mac went silent there at load 500
   (run 52067742840).
 - Lost Mac: one small artifact a minute with load, memory, busiest processes, and patch and

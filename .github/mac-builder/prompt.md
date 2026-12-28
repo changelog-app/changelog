@@ -12,8 +12,8 @@ Your loop:
 4. Every state you change needs a light and a dark picture. If no test takes one, extend the area's test and its list in
    `scripts/screenshot-sets/`, as `AGENTS.md` says.
 5. Look at every picture with `view`: clipped or touching text, contrast, spacing, and whether it is what the plan asks.
-6. `builder round` runs what the real iPhone check runs: unit tests and every UI test of the touched areas, with all pictures.
-   It takes 20 to 60 minutes. Run it once the rest is green.
+6. `builder round` runs the unit tests and every UI test of the idea's own areas, with all pictures: the areas the plan names,
+   else those of the files you changed. The pull request's check runs the rest later. Run it once the rest is green.
 7. `builder lint`, then read your own diff (`git diff`) as a strict reviewer: missing parts of the plan, broken states, data
    loss, privacy. Fix what you find.
 8. `builder done`. It refuses until `round` and `lint` passed on the current code. If the idea can't be built, use
