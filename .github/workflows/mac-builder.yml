@@ -102,6 +102,8 @@ jobs:
     timeout-minutes: 15
     permissions:
       contents: write
+    outputs:
+      pull: ${{ steps.push.outputs.pull }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -115,7 +117,8 @@ jobs:
         run: |
           bash scripts/install-ci-tools.sh "$RUNNER_TEMP/ci-tools"
           echo "$RUNNER_TEMP/ci-tools" >> "$GITHUB_PATH"
-      - name: Scan the change, then push a branch
+      - name: Scan the change and the pull request's text, then push a branch
+        id: push
         env:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
@@ -124,3 +127,35 @@ jobs:
           BASE: ${{ inputs.base }}
           RESULT: ${{ runner.temp }}/result
         run: python3 -I scripts/mac_builder.py push
+
+  open:
+    # Owner 2026-12-28 (from chat): the builder opens its own pull requests with the factory App's key, here only and for
+    # pull requests only. This token can't push code or merge; no job on a Mac and no agent gets it.
+    needs: push
+    if: github.ref == 'refs/heads/main' && github.actor_id == '49215128' && github.triggering_actor == 'kivarsha'
+    runs-on: ubuntu-24.04
+    environment: factory-write
+    timeout-minutes: 5
+    permissions: {contents: read, issues: read, pull-requests: read}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.workflow_sha }}
+          persist-credentials: false
+      - id: token
+        uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc # v3.4.0
+        with:
+          client-id: ${{ vars.FACTORY_APP_CLIENT_ID }}
+          private-key: ${{ secrets.FACTORY_APP_PRIVATE_KEY }}
+          owner: ${{ github.repository_owner }}
+          repositories: ${{ github.event.repository.name || '!' }}
+          permission-pull-requests: write
+      - name: Open the pull request
+        env:
+          GH_TOKEN: ${{ github.token }}
+          APP_TOKEN: ${{ steps.token.outputs.token }}
+          GH_REPO: ${{ github.repository }}
+          ISSUE: ${{ inputs.issue }}
+          UNTIL: ${{ inputs.until }}
+          PULL: ${{ needs.push.outputs.pull }}
+        run: python3 -I scripts/mac_builder.py open

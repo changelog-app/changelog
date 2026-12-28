@@ -439,7 +439,7 @@ cron all stop, no in-repository job can detect the wedge or send a card.
 Event = wake, never authority. Privileged jobs run trusted `main` code,
 never PR code or upstream artifacts, and recheck live state before writing.
 `assign` and `repair` use the owner PAT; `enable`, `autonomy` and
-`privacy-revert` mint a Changelog Factory App token
+`privacy-revert` mint a Changelog Factory App token, so does `open` in `mac-builder.yml`
 ([credentials](THREAT-MODEL.md#credentials-and-admission)). Status and
 digest grant no assign, repair or merge authority.
 
@@ -1074,7 +1074,8 @@ CodeQL) uses `macos-26` + Xcode 26.6. Simulator picks require an iOS 27 runtime.
 Mac builder pilot ([ADR 0026](decisions/0026-mac-builder-pilot.md)): `mac-builder.yml`, by hand, owner only. One agent
 builds a planned idea on a free Mac: first build while it writes, quick looks at the spot in question, unit tests, lint and
 the idea's own screen test once at the end, Mac free. Can't be built as planned: stops with a report. Work saved every
-10 min, load and memory every minute. Linux job scans it, pushes `mac-builder/<issue>-<run>`; the PR round is the proof.
+10 min, load and memory every minute. Linux jobs: `push` scans change and PR text, pushes `mac-builder/<issue>-<run>`; `open`
+opens the PR as the factory App. The PR round is the proof.
 Same overlap check as assignment before it starts; while it runs, its idea counts as current work there. Review: narrower
 must-fix on those branches.
 

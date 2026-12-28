@@ -63,7 +63,26 @@ made mergeable by one agent on a free Mac. Planning, review and release stay.
 - Everything sent is public before the privacy scan. Mac holds public code, public issue text and
   synthetic data only; saved files are searched for the key first.
 - `push` (Linux): only main's code runs, patch is data. Privacy scan, gitleaks, then branch
-  `mac-builder/<issue>-<run>`. No PR. Workflow and factory files refused.
+  `mac-builder/<issue>-<run>`. Workflow and factory files refused.
+- Goal (owner 2026-12-27, from chat): "everything can be done on the cloud, without this laptop". Starting the first build stays by hand.
+- Text: agent writes title and description (`pull-request.md`); code puts `Fixes #N` on top, `Part of #N` if a line starts with
+  `Missing`. Text goes into one code block: GitHub resolves nothing there, so what checks and scans read is what people see. Fence is
+  longer than any in the text; more than 9 backticks in a row are refused, because past 255 GitHub closes a fence from inside.
+  Before, each review found a new way past, because Markdown shows other text than it holds
+  ([#810](https://github.com/changelog-app/changelog/pull/810)). Plainer to read, on purpose. Refused all the same, for the factory's
+  own code: issue, `@`, HTML comment; also characters nobody sees. `builder done` and `push` run the same check. Privacy scan and
+  gitleaks read the words directly, not as a diff. Title = commit message too. No pictures in it: PR round takes them.
+- `push` hands title and text to `open` as a job output in hex pairs. Not base64: the runner masks every denylist line, also base64
+  of its last letters, and drops an output that holds one.
+- `open` (Linux; owner 2026-12-28, from chat): the builder opens its own PRs with the factory App's existing key, in this job only,
+  token limited to pull requests: can't push code or merge. A PR from the run's own token would wait for a tap before its checks start
+  ([GitHub](https://docs.github.com/en/actions/how-tos/write-workflows/choose-when-workflows-run/trigger-a-workflow)). Key never
+  reaches a Mac or an agent. No PR for a replay (closed idea or `until`) or an idea with `factory:halt` or
+  `factory:rejected`. One build per run: `push` or `open` started again end in the same commit and PR, and `push` stops if the branch
+  has newer commits. The whole run started again after its branch or PR exists stops before it builds and names them.
+- Fix rounds that start by themselves (owner 2026-12-28, from chat): allowed after a must-fix, a failed check or a conflict, at most two
+  per PR, never under `factory:halt` or `factory:parked`, started with his token. Stays off until one round started by hand has
+  worked. Not built yet. `factory:parked` on the idea only keeps Copilot away from it and doesn't count; on the PR it does.
 - Invariants pin jobs, secrets, permissions, owner check.
 - First use: replays of #722 and #691 from their old base. Never merged.
 
@@ -102,5 +121,6 @@ No thinking time in it. It ran the version from [#792](https://github.com/change
   of a real idea with the agent. The owner's next small one shows it.
 
 ## Consequences
-No key created or widened. Worst case Copilot spend ([threat model](../THREAT-MODEL.md)). Pilot
+No key created. App key: one more job, see `open`. Worst cases: Copilot spend, wrong writes to pull requests, what a stolen App key can
+do ([threat model](../THREAT-MODEL.md)). Pilot
 ends with a report; keep, change or delete this workflow then.

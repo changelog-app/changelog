@@ -14,7 +14,8 @@ Read `$ROOT/brief.md` first: the idea, its approved plan, and later decisions. D
    `WidgetScreenshotTests/testWidgetBoards` instead. It never opens the widget's edit screen: for a change there also take that
    screen with `builder look`, opened as in `WidgetScreenshotTests+QuickLog.swift`, in light only.
 4. Read your own diff (`git diff`) as a strict reviewer: missing parts of the plan, broken states, data loss, privacy.
-5. `builder done`. It refuses until step 3 passed on the current code.
+5. Write the pull request, see below.
+6. `builder done`. It refuses until step 3 passed on the current code and the pull request has what it needs.
 
 Fail fast. Write in `$ROOT/save/notes.md` what you tried, what happened instead and which change to the plan would solve it, then
 `builder stuck WHY`, as soon as
@@ -41,6 +42,18 @@ extension QuickLogScreenshotTests {
   }
 }
 ```
+
+The pull request goes in `$ROOT/save/pull-request.md`, for a reviewer who has the plan and the diff but nothing from this Mac:
+- First line: its title, what changes for the person using the app, like `feat(timeline): swipe left to delete an entry`. Then an empty
+  line and the text, under the headings of `.github/pull_request_template.md`, as `AGENTS.md` and the skill `pr` say. Short, never more
+  than 7,000 characters. GitHub shows it as plain text, exactly as you write it: no tables, links, bold or emoji.
+- Change: what the diff doesn't show by itself, like decisions you made and where you left the plan, with the reason.
+- If a part of the plan is missing: one line that starts with `Missing:` and says what. The idea then stays open after the merge.
+  Nothing missing: no line that starts with that word.
+- Verification: each proof that passed on the final code, each changed screen with the names of its light and dark picture, and what
+  nobody has checked yet, like something only a real iPhone shows. Only what you did and saw.
+- The line that links the idea is added for you. Name no other issue or pull request, no github.com address, no `#` before a digit (a
+  color without it), no `@`, no HTML comment.
 
 Rules:
 - `builder` is the only way to build, test and use the simulator. One command runs at a time, the next one waits for it. Give it the
