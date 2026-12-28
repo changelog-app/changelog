@@ -78,7 +78,8 @@ made mergeable by one agent on a free Mac. Planning, review and release stay.
   token limited to pull requests: can't push code or merge. A PR from the run's own token would wait for a tap before its checks start
   ([GitHub](https://docs.github.com/en/actions/how-tos/write-workflows/choose-when-workflows-run/trigger-a-workflow)). Key never
   reaches a Mac or an agent. No PR for a replay (closed idea or `until`) or an idea with `factory:halt` or
-  `factory:rejected`. Run again: the PR it made before counts, unless that one is closed or merged and this build is a new one.
+  `factory:rejected`. One build per run: `push` or `open` started again end in the same commit
+  and PR; the whole run started again after it delivered stops before it builds.
 - Fix rounds that start by themselves (owner 2026-12-28, from chat): allowed after a must-fix, a failed check or a conflict, at most two
   per PR, never under `factory:halt` or `factory:parked`, started with his token. Stays off until one round started by hand has
   worked. Not built yet. `factory:parked` on the idea only keeps Copilot away from it and doesn't count; on the PR it does.

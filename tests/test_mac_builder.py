@@ -362,7 +362,7 @@ class MacBuilderTests(unittest.TestCase):
         self.assertRegex(seen["output"], r"\Apull=[0-9a-f]{2}(?: [0-9a-f]{2})+\n\Z")
         pull = json.loads(bytes.fromhex(seen["output"].removeprefix("pull=")))
         body = pull.pop("body")
-        self.assertEqual(pull, {"title": TITLE, "head": "mac-builder/722-9", "base": "main", "sha": seen["gitleaks"].strip().split("..")[1]})
+        self.assertEqual(pull, {"title": TITLE, "head": "mac-builder/722-9", "base": "main"})
         self.assertTrue(body.startswith(f"Fixes #722\n\n```\n{TEXT}\n```\n\nBuilt by the Mac builder"))
         self.assertIn("(https://github.com/owner/repo/actions/runs/9)", body)
         self.assertFalse(pushed("App/A.swift", text="Like #7"))
@@ -385,9 +385,6 @@ class MacBuilderTests(unittest.TestCase):
         pull = {"title": TITLE, "body": TEXT, "head": "mac-builder/722-9", "base": "main"}
         made = {"number": 8, "html_url": "https://github.com/o/r/pull/8"}
 
-        def own(number, state, sha):
-            return {"number": number, "html_url": f"https://github.com/o/r/pull/{number}", "state": state, "head": {"sha": sha}}
-
         def opened(state="open", labels=(), until="", found=()):
             posts = []
 
@@ -400,7 +397,7 @@ class MacBuilderTests(unittest.TestCase):
                 return SimpleNamespace(stdout=json.dumps(made).encode())
             with tempfile.TemporaryDirectory() as folder:
                 env = {"ISSUE": "722", "UNTIL": until, "GH_REPO": "o/r", "GH_TOKEN": "reads", "APP_TOKEN": "writes",
-                       "GITHUB_STEP_SUMMARY": f"{folder}/summary", "PULL": json.dumps(pull | {"sha": "new"}).encode().hex(" ")}
+                       "GITHUB_STEP_SUMMARY": f"{folder}/summary", "PULL": json.dumps(pull).encode().hex(" ")}
                 with mock.patch.multiple(mac_builder, read=read, sh=sh), mock.patch.dict("os.environ", env), \
                         contextlib.redirect_stdout(io.StringIO()):
                     mac_builder.open_pull()
@@ -408,27 +405,25 @@ class MacBuilderTests(unittest.TestCase):
         posts, said = opened(labels=["factory:parked"])  # Ideas for the builder carry it, so nothing else takes them.
         self.assertEqual(posts, [(("--method", "POST", "repos/o/r/pulls"), pull, "writes")])
         self.assertIn("[Pull request #8](https://github.com/o/r/pull/8)", said)
-        # Started again: the one it made, also closed, merged or with a fix on top. After a whole new build a closed one is old work.
-        for known in ({"found": [own(7, "open", "fixed")]}, {"found": [own(6, "closed", "old"), own(7, "closed", "new")]},
-                      {"found": [own(7, "closed", "new")], "state": "closed"}):
-            posts, said = opened(**known)
-            self.assertEqual((posts, "#7" in said), ([], True))
-        posts, said = opened(found=[own(7, "closed", "old")])
-        self.assertEqual((len(posts), "#8" in said), (1, True))
+        for state in ("open", "closed"):  # Started again, also after its merge.
+            posts, said = opened(found=[made], state=state)
+            self.assertEqual((posts, "[Pull request #8]" in said), ([], True))
         for change in ({"state": "closed"}, {"until": "2026-12-26T18:49:54Z"}, {"labels": ["factory:halt"]}, {"labels": ["factory:rejected"]}):
             posts, said = opened(**change)
             self.assertEqual((posts, "No pull request" in said, "mac-builder/722-9" in said), ([], True, True))
 
     def test_brief_refuses_other_commits_runs_and_authors(self):
-        def brief(compare="behind", path=".github/workflows/mac-builder.yml", branch="main", author=mac_builder.OWNER, held=None):
+        def brief(compare="behind", path=".github/workflows/mac-builder.yml", branch="main", author=mac_builder.OWNER, held=None,
+                  refs=(), pulls=()):
             answers = {
+                "git/matching-refs/heads/mac-builder/722-9": refs, "pulls?state=all&head=o:mac-builder/722-9": pulls,
                 "compare": {"status": compare}, "actions": {"path": path, "head_branch": branch},
                 "issues/722": {"user": {"id": author}, "title": "Idea", "body": None},
                 "comments": [[comment(mac_builder.BOT, "Factory plan (v1)\nplan", "2026-12-01T00:00:00Z")]]}
 
             def read(*args):
-                return json.dumps(next(answers[key] for key in ("comments", "compare", "actions", "issues/722") if key in args[-1]))
-            env = {"GH_REPO": "o/r", "ISSUE": "722", "BASE": "a" * 40, "UNTIL": "", "RESUME": "5", "ALLOWED_AUTHORS": '["me"]'}
+                return json.dumps(next(answers[key] for key in ("comments", "compare", "actions", "issues/722", *answers) if key in args[-1]))
+            env = {"GH_REPO": "o/r", "ISSUE": "722", "BASE": "a" * 40, "UNTIL": "", "RESUME": "5", "GITHUB_RUN_ID": "9", "ALLOWED_AUTHORS": '["me"]'}
             with tempfile.TemporaryDirectory() as folder, mock.patch.object(mac_builder, "ROOT", Path(folder)), \
                     mock.patch.object(mac_builder, "read", read), mock.patch.dict("os.environ", env), \
                     mock.patch("scripts.factory.assignment.builder_held", return_value=held) as check, \
@@ -441,6 +436,10 @@ class MacBuilderTests(unittest.TestCase):
                       {"branch": "fix/other"}, {"author": 7}):
             with self.assertRaises(SystemExit):
                 brief(**wrong)
+        # The whole run started again: a second build would meet the first one's branch, or pass for its merged pull request.
+        for made in ({"refs": [{"ref": "refs/heads/mac-builder/722-9"}]}, {"pulls": [{"number": 8, "state": "closed"}]}):
+            with self.assertRaisesRegex(SystemExit, "already delivered a build. Start a new run"):
+                brief(**made)
         with self.assertRaisesRegex(SystemExit, "Not started, #722 waits: #7 changes App/A.swift too"):
             brief(held="#7 changes App/A.swift too")
 

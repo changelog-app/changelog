@@ -83,6 +83,10 @@ def plan_and_decisions(comments, until):
                               and c["created_at"] > plan[-1]["created_at"]]
 
 
+def branch(issue):
+    return f"mac-builder/{int(issue)}-{os.environ['GITHUB_RUN_ID']}"
+
+
 def brief():
     repo, issue, base = os.environ["GH_REPO"], int(os.environ["ISSUE"]), os.environ["BASE"]
     until, resume = os.environ.get("UNTIL") or "9999", os.environ.get("RESUME", "")
@@ -92,6 +96,9 @@ def brief():
     def api(path):
         return json.loads(read("gh", "api", f"repos/{repo}/{path}"))
 
+    # One build per branch and pull request: a second one could not be pushed over the first, or would pass for it.
+    if api(f"git/matching-refs/heads/{branch(issue)}") or api(f"pulls?state=all&head={repo.split('/')[0]}:{branch(issue)}"):
+        raise SystemExit("::error::Not started: this run has already delivered a build. Start a new run, not this one again.")
     if api(f"compare/main...{base}")["status"] not in ("behind", "identical"):
         raise SystemExit("The base commit is not on main.")
     if resume:
@@ -625,14 +632,13 @@ def push():
     leaks = ("--no-banner", "--redact=100", "--log-level", "error", "--ignore-gitleaks-allow")
     sh("gitleaks", "git", *leaks, f"--log-opts={base}..{head}", work)
     sh("gitleaks", "stdin", *leaks, input=words.encode())
-    branch = f"mac-builder/{issue}-{os.environ['GITHUB_RUN_ID']}"
     sh(*git, "-c", "credential.helper=", "-c", "credential.helper=!gh auth git-credential",
-       "push", "-q", remote, f"{head}:refs/heads/{branch}")
-    print(f"Pushed {branch}: {len(paths)} files.")
+       "push", "-q", remote, f"{head}:refs/heads/{branch(issue)}")
+    print(f"Pushed {branch(issue)}: {len(paths)} files.")
     text += (f"\n\nBuilt by the Mac builder ([ADR 0026]({remote}/blob/main/docs/decisions/0026-mac-builder-pilot.md)), run "
              f"[{os.environ['GITHUB_RUN_ID']}]({remote}/actions/runs/{os.environ['GITHUB_RUN_ID']}). "
              "Privacy scan and gitleaks passed on this change and this text before the push.")
-    pull = json.dumps({"title": title, "body": text, "head": branch, "base": "main", "sha": head}, ensure_ascii=False)
+    pull = json.dumps({"title": title, "body": text, "head": branch(issue), "base": "main"}, ensure_ascii=False)
     with open(os.environ["GITHUB_OUTPUT"], "a") as out:
         # Hex in pairs: the runner drops an output that holds a masked value, and it masks every line of the denylist, also the
         # base64 of its last letters. For a short name that is three letters, which base64 of any text can hold.
@@ -641,13 +647,13 @@ def push():
 
 def open_pull():
     """The factory App opens it: a pull request from the run's own token starts no checks without a tap. Its token here can
-    write pull requests and nothing else; reading is the run's own token. Started again, it finds the one it made. A whole run
-    started again built something new: a pull request that was closed or merged with other work doesn't count."""
+    write pull requests and nothing else; reading is the run's own token. Started again, it finds the one it made,
+    also closed or merged: `brief` lets no run deliver twice."""
     issue, repo, pull = int(os.environ["ISSUE"]), os.environ["GH_REPO"], json.loads(bytes.fromhex(os.environ["PULL"]))
-    path, sha = f"repos/{repo}/pulls", pull.pop("sha")
+    path = f"repos/{repo}/pulls"
     idea = json.loads(read("gh", "api", f"repos/{repo}/issues/{issue}"))
     found = json.loads(read("gh", "api", f"{path}?state=all&head={repo.split('/')[0]}:{pull['head']}"))
-    made = next((own for own in found if own["state"] == "open" or own["head"]["sha"] == sha), None)
+    made = next(iter(found), None)
     stopped = {label["name"] for label in idea["labels"]} & {"factory:halt", "factory:rejected"}
     replay = os.environ["UNTIL"] or idea["state"] != "open"  # Never merged.
     if not made and not stopped and not replay:
