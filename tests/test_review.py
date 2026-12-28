@@ -4,10 +4,12 @@ import io
 import json
 import os
 import re
+import subprocess
 import tempfile
 import unittest
 from pathlib import Path
-from unittest.mock import call, patch
+from unittest.mock import Mock, call, patch
+import zipfile
 
 from scripts.factory import review
 from scripts.factory.planner_followup import critic_ran
@@ -265,26 +267,58 @@ class ReviewTests(unittest.TestCase):
         self.assertFalse(review.complete_files([moved | {"previous_filename": None}], 1))
         self.assertFalse(review.complete_files([moved, moved], 2))
 
-    def test_only_builder_branches_of_this_repository_get_the_narrower_must_fix(self):
+    def test_only_the_builders_pull_requests_get_the_narrower_must_fix_and_its_own_pictures(self):
         files = [{"filename": "App/Quick.swift", "status": "modified", "additions": 1, "deletions": 0, "patch": "+ let x = 1"}]
-        def flag(ref, repo="o/r"):
+        runs = [{"id": n, "display_title": f"Mac builder pilot, idea {title}"} for n, title in (
+            (9, "770, newest version"), (8, "770"), (7, "77"), (6, "0770"), (5, "770, newest version"), (4, "770"))]
+        zips, pr = {}, None
+        for own, names in ((90, ("today-light", "look-1")), (60, ("today-light", "today-dark")), (50, ())):
+            with zipfile.ZipFile(blob := io.BytesIO(), "w") as archive:
+                for name in ("notes.md", *(f"pictures/{name}.png" for name in names)):
+                    archive.writestr(name, f"{own} {name}")
+            zips[own] = blob.getvalue()
+        def api(path, **_):
+            if "/mac-builder.yml/runs?" in path:
+                return {"workflow_runs": runs}
+            if "/actions/runs/" in path:
+                run = int(path.split("/actions/runs/")[1].split("/")[0])
+                self.assertIn(run, (9, 8, 6, 5))  # Neither another idea's nor one from before this branch.
+                # 8: the agent gave up. The run is green, but nobody pushed what it pictured.
+                return {"jobs": [{"name": "build", "conclusion": "success"}, {"name": "push", "conclusion": "skipped" if run == 8 else "success"}],
+                        "artifacts": [{"id": run * 10, "expired": False}]}
+            return pr if path.endswith("/pulls/5") else files if "/files" in path else []
+        def review_of(ref, repo="o/r", user=49215128, download=lambda args, **_: Mock(stdout=zips[int(args[2].split("/")[-2])])):
+            nonlocal pr
             pr = {"number": 5, "state": "open", "head": {"sha": HEAD, "ref": ref, "repo": {"full_name": repo}},
-                  "base": {"ref": "main"}, "changed_files": 1, "body": "From branch mac-builder/770-1.", "user": {"id": 7}}
+                  "base": {"ref": "main", "repo": {"full_name": "o/r"}}, "changed_files": 1, "body": "From branch mac-builder/770-5.",
+                  "user": {"id": user}}
             with tempfile.TemporaryDirectory() as directory, \
                     patch.dict(os.environ, GITHUB_REPOSITORY="o/r", PR_NUMBER="5", HEAD_SHA=HEAD, RUNNER_TEMP=directory,
                                GITHUB_OUTPUT=str(Path(directory, "out"))), \
-                    patch.object(review, "api", side_effect=lambda path, **_: pr if path.endswith("/pulls/5") else
-                                 files if "/files" in path else []), \
-                    patch.object(review, "screenshot_status", return_value=None):
+                    patch.object(review, "api", side_effect=api), patch.object(review.subprocess, "run", side_effect=download), \
+                    patch.object(review, "screenshot_status", return_value=None), \
+                    patch.object(review, "design_shots", return_value=[("a.png", "b")]), \
+                    patch.object(review, "fidelity", side_effect=lambda pairs, evidence, *_: f"Mockups beside {evidence}."):
                 review.collect()
-                out = Path(directory, "out").read_text()
-                self.assertEqual("captures only the areas the diff is mainly about" in out, "\nbuilder=true\n" in out)
-                return "\nbuilder=true\n" in out
-        self.assertTrue(flag("mac-builder/770-1"))
-        for other in ("fix/mac-builder/770-1", "mac-builder-770", "copilot/mac-builder"):
-            self.assertFalse(flag(other), other)
+                return Path(directory, "out").read_text()
+        out = review_of("mac-builder/770-5")
+        self.assertIn("\nbuilder=true\n", out)
+        self.assertIn("(found by the factory): taken by its Mac builder: look-1, today-light; before a later fix: today-dark, today-light; "
+                      "before a later fix: none\n", out)
+        urls = " ".join(f"https://github.com/o/r/actions/runs/{own // 10}/artifacts/{own}" for own in (90, 60, 50))
+        self.assertTrue(out.endswith(f"\nscreenshots_url={urls}\n"))
+        self.assertIn(f"Mockups beside {urls}.", out)
+        with patch.object(review.subprocess, "run", side_effect=lambda args, **_: Mock(stdout=zips[int(args[2].split("/")[-2])])):
+            self.assertEqual(review.artifact_pngs(urls, {"today-light"}), {"today-light": b"90 pictures/today-light.png"})  # The newest.
+        broken = review_of("mac-builder/770-5", download=Mock(side_effect=subprocess.CalledProcessError(1, "gh")))
+        self.assertIn("taken by its Mac builder: unreadable now, go by the names in its description\n", broken)
+        for other in ({"ref": "fix/mac-builder/770-1"}, {"ref": "mac-builder-770"}, {"ref": "copilot/mac-builder"},
+                      {"ref": "mac-builder/770-5", "user": 7}):
+            out = review_of(**other)
+            self.assertIn("\nbuilder=\n", out, other)
+            self.assertIn("(found by the factory in this PR's CI): none found\n", out, other)
         with self.assertRaises(ValueError):
-            flag("mac-builder/770-1", "someone/r")
+            review_of("mac-builder/770-1", "someone/r")
 
     def test_collect_judges_a_pr_without_an_idea_by_mains_rules_and_shows_its_decisions(self):
         # Rules come from this checkout of main: the PR's own AGENTS.md and critic edits arrive only as diff data.
@@ -334,6 +368,7 @@ class ReviewTests(unittest.TestCase):
                                GITHUB_OUTPUT=str(Path(directory, "out"))), \
                     patch.object(review, "api", side_effect=lambda path, **_: pr if path.endswith("/pulls/5") else
                                  files if "/files" in path else rows), \
+                    patch.object(review, "builder_pictures", return_value=None), \
                     patch.object(review, "screenshot_status", return_value=None):
                 review.collect()
                 return Path(directory, "out").read_text()
@@ -471,9 +506,10 @@ class ReviewTests(unittest.TestCase):
         from scripts.factory import admission
         admission.repo = "example/factory"
         shots = [("docs/design/mockups/feed-estimate/long-light.png", "estimate-light-details-long")]
-        pull = {"body": "Fixes #9"}
-        for mapped, running, deferred in ((shots, True, True), (shots, False, False), ([], True, False)):
-            with self.subTest(mapped=bool(mapped), running=running), \
+        pull = {"body": "Fixes #9", "head": {"ref": "copilot/x"}}
+        for mapped, running, deferred, made in ((shots, True, True, False), (shots, False, False, False), ([], True, False, False),
+                                                (shots, True, False, True)):  # A Mac builder's pictures come before its round.
+            with patch.object(admission.ci_paths, "built", return_value=made), self.subTest(mapped=bool(mapped), running=running), \
                  patch.object(review, "design_shots", return_value=mapped), \
                  patch.object(review, "ci_running", return_value=running):
                 self.assertIs(admission.design_deferred(7, HEAD, pull), deferred)

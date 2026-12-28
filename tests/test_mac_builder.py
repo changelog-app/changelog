@@ -203,6 +203,11 @@ class MacBuilderTests(unittest.TestCase):
                         mac_builder.done()
                 (root / "pull-request.md").unlink()
                 mac_builder.done()
+                changed.return_value = []  # The review missed a picture: only its test ran.
+                with self.assertRaisesRegex(SystemExit, "a change"):
+                    mac_builder.done()
+                mac_builder.update(passed=proof)
+                mac_builder.done()
                 (root / "pull-request.md").write_text(f"{TITLE}\n\nLike #7")
                 with self.assertRaisesRegex(SystemExit, "pull-request.md"):
                     mac_builder.done()
@@ -449,7 +454,8 @@ class MacBuilderTests(unittest.TestCase):
             self.assertFalse(pushed("App/A.swift", text=f"{'word ' * 15}two words", **{scan: "two words"}), scan)
         # A fix goes on top of the same version of the same branch, dated back to when its run read the comments.
         fix = "fix(widget): keep the button"
-        self.assertEqual(pushed("App/A.swift", fix=fix), f"{fix}\n\nRefs #722")
+        for files in (["App/A.swift"], []):  # No file: only a picture was missing.
+            self.assertEqual(pushed(*files, fix=fix), f"{fix}\n\nRefs #722")
         self.assertEqual(seen["log"], [seen["base"], "2026-12-28T01:02:03Z"])
         pull = json.loads(bytes.fromhex(seen["output"].removeprefix("pull=")))
         self.assertEqual((pull["head"], pull["title"], pull["body"].count("Built by")), ("mac-builder/722-1", TITLE, 1))

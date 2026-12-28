@@ -1027,7 +1027,7 @@ jobs:
               """One fix round on the builder's own pull request (owner 2026-12-28, from chat): after a must-fix, a failed check or a
               conflict, once per version, two per pull request. The builder starts with his token, because only his account may
               start it; it checks everything again itself. A conflict alone costs no Mac: Copilot merges `main`, and the pull
-              request's own iPhone round tests the result."""
+              request's own round runs the unit tests on the result."""
               idea, n, head = built(pr, repo, allowed), positive(pr["number"]), pr["head"]["sha"]
               root = f"repos/{repo}"
               issue = f"{root}/issues/{n}"
