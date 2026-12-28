@@ -22,7 +22,7 @@ STEPS = {
     "Planning": ("Writing the plan", PLAN, "work", 0, "An AI reads the idea and the app and writes down what to change."),
     "Design": ("Drawing the screens", PLAN, "work", 0, "An AI draws the new screen in a few versions, and one gets picked."),
     "Owner wait": ("Waiting for you", YOU, "wait", 0, "There is a question only you can answer."),
-    "Blocked": ("Waiting for another idea", LINE, "wait", 1, "It builds on an idea that isn't finished yet."),
+    "Blocked": ("Waiting for another idea", LINE, "wait", 1, "Another idea, or this one's own drawings, must be finished first."),
     "On hold": ("On hold", LINE, "wait", 1, "It was set aside on purpose."),
     "Seat wait": ("Waiting for a slot", LINE, "wait", 1, "The plan is ready, and other ideas are being built first."),
     "Mac wait": ("Waiting for a Mac", MAC, "wait", 2, "Few Macs are free. After 15 minutes without one, the wait starts over."),
@@ -107,14 +107,19 @@ def rounds(f, prs):
 
 def story(f, n, logs):
     """One idea: `road` = [(start, end, step, chapter)] in the order it happened, `sums` = hours by (chapter, step)."""
-    rec, inside = f.record(n), [p for run in f.builds.get(n, []) for p in build_parts(
-        flow.physical(f.jobs.get(run["id"], [])), logs.get(run["id"]), f.now)]
+    rec, inside = f.record(n), sorted(p for run in f.builds.get(n, []) for p in build_parts(
+        flow.physical(f.jobs.get(run["id"], [])), logs.get(run["id"]), f.now))
     road = []
     for a, b, part in f.segments(n, parts=True):
-        cut = [(max(a, c), min(b, d), step) for c, d, step in inside if c < b and d > a] if part == "Mac build" else []
-        road += cut or [(a, b, "Copilot coding" if part == "Mac build" else part)]
+        for c, d, step in inside if part == "Mac build" else []:
+            c, d = max(a, c), min(b, d)  # Each moment once, also when two builds ran at a time.
+            if c < d:
+                road += [(a, c, "Copilot coding")] * (a < c) + [(c, d, step)]
+                a = d
+        if a < b:
+            road.append((a, b, "Copilot coding" if part == "Mac build" else part))
     # Building ends with Copilot's first finished session, or when the change arrives ready as a pull request.
-    built = min(((not flow.built_idea(f.items[p]["head"]) and flow.first(f.events.get(p, []), "copilot_work_finished"))
+    built = min(((not flow.built_idea(f.items[p].get("head")) and flow.first(f.events.get(p, []), "copilot_work_finished"))
                  or ts(f.items[p]["created"]) for p in rec["prs"]), default=None)
     sums, told, made = {}, [], builds(f, f.builds.get(n, []), logs)
     for a, b, step in flow.joined(road):
@@ -323,7 +328,7 @@ def html(mine, base, other=None):
         for (k, words), tone in zip(KINDS, ("g2", "g4", "wait g1")))
     notes = []
     if not other:
-        notes.append(f'"Typical before" is the average of the middle half of the {base["count"]} ideas merged from '
+        notes.append(f'"Typical before" is the average of the middle half of the {count(base["count"], "idea")} merged from '
                      f'{base["from"].astimezone():%b %-d} to {base["to"].astimezone():%b %-d}.'
                      + (f' The Mac build before is the average of {count(base["mac_count"], "build")}.' if mine["builds"] and base["builds"] else ""))
     if mine["by_hand"]:

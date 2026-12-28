@@ -44,8 +44,8 @@ comment or annotation text. Two consumers:
 
 Shipped = idea closed completed + merged PR that closes it, says `Part of`
 it (owner 2026-12-25: demoted closing lines hid shipped ideas) or comes from
-its Mac build: branch `mac-builder/<idea>-<run>` (2026-12-27: #775 read as
-"Done, no PR"). Runs and PRs after the idea closed = replays: not the idea's
+its Mac build: branch `mac-builder/<idea>-<run>` in this repository, never a
+fork (2026-12-27: #775 read as "Done, no PR"). Runs and PRs after the idea closed = replays: not the idea's
 time, stage or cost; still in Mac usage and the average build.
 
 Mac builds ([ADR 0026](0026-mac-builder-pilot.md)) count as building, their

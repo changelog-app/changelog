@@ -21,7 +21,7 @@ ROWS_QUERY = ("query($ids:[ID!]!){nodes(ids:$ids){... on Issue{number projectIte
 
 # PRs that mention an issue, newest 100; `%s` takes the cursor of the page after it.
 MENTIONS = ("timelineItems(last:100,%sitemTypes:[CROSS_REFERENCED_EVENT]){pageInfo{hasPreviousPage startCursor} "
-            "nodes{... on CrossReferencedEvent{source{... on PullRequest{number body headRefName repository{nameWithOwner}}}}}}")
+            "nodes{... on CrossReferencedEvent{source{... on PullRequest{number body headRefName isCrossRepository repository{nameWithOwner}}}}}}")
 
 
 def closed_by(source, numbers):
@@ -40,7 +40,7 @@ def closed_by(source, numbers):
             while True:
                 mentions = [(e or {}).get("source") or {} for e in page.get("nodes") or []]
                 nodes += [pr for pr in mentions if str(n) in flow_fetch.PART_LINE.findall(pr.get("body") or "")
-                          or flow.built_idea(pr.get("headRefName")) == n]
+                          or not pr.get("isCrossRepository") and flow.built_idea(pr.get("headRefName")) == n]
                 info = page.get("pageInfo") or {}
                 if not info.get("hasPreviousPage"):
                     break
@@ -92,7 +92,8 @@ def linked(source, seeds):
             known[p].update(flow_fetch.pull_facts(source.get(f"repos/{source.repo}/pulls/{p}")), fixes=links[p],
                             links=True)
         done_prs |= new
-        parts = {t for p in new for t in [*known[p]["part"], flow.built_idea(known[p]["head"])]} - {None}
+        parts = {t for p in new for t in known[p]["part"]}
+        parts |= {flow.built_idea(known[p]["head"]) for p in new if not known[p]["fork"]} - {None}
         issues = {t for p in new for t in links[p]} | named(parts)
         issues -= done_issues
         facts(issues)

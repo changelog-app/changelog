@@ -838,7 +838,7 @@ annotation text), `flow.py` derives; both consumers share them.
   on, idea not held. Mac wait counts jobs no Mac took.
 - Mac builds (`Flow.builds`, runs of `mac-builder.yml` by title): building. Once an idea had one, `factory:parked` holds
   only up to the plan; no stall while a build runs or its PR is open (`Flow.in_hand`). Branch `mac-builder/<idea>-<run>`
-  links its PR, Project too. After the idea closed = replay: not that idea's, still in Mac usage and the average build.
+  (not a fork's) links its PR, Project too. After the idea closed = replay: not that idea's, still in Mac usage and the average build.
   Dashboard's Mac minutes include builds; Project reads no builds.
 - Private org Project, pinned (`project_sync.NUMBER`; title or visibility wrong → stop): `factory-project.yml`, one
   concurrency group, never on push. Every run reads changes since the last successful run started, never its trigger:

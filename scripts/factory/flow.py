@@ -139,7 +139,8 @@ def kind(item):
         return "Idea" if item["idea"] else "Ask"
     if item["head"].startswith("dependabot/"):
         return "Dependabot"
-    return "App PR" if item["head"].startswith(("copilot/", "mac-builder/")) else "Off-factory PR"
+    built = item["head"].startswith("copilot/") or built_idea(item["head"]) and not item.get("fork")
+    return "App PR" if built else "Off-factory PR"
 
 
 class Flow:
@@ -164,8 +165,8 @@ class Flow:
         self.ci_runs, self.builds = self._ci_runs(), self._builds()
 
     def _built(self, item):
-        """[idea] of a Mac builder PR. Not of a replay: that idea was closed before."""
-        idea = self.items.get(built_idea(item.get("head")))
+        """[idea] of a Mac builder PR. Not of a replay: that idea was closed before. Anyone can name a fork's branch."""
+        idea = None if item.get("fork") else self.items.get(built_idea(item.get("head")))
         return [idea["n"]] if idea and item["created"] <= (idea["closed"] or "9999") else []
 
     def _builds(self):
@@ -447,7 +448,10 @@ class Flow:
         if rec["planned"]:
             out["Seat wait"].append((rec["planned"], build or self.now))
         out["Planning"] += planning
-        out["Plan wait" if planning else "Planning"].append((rec["filed"], rec["planned"] or build or self.now))
+        asked = (rec["filed"], rec["planned"] or build or self.now)
+        out["Plan wait"].append(asked)
+        if not planning:  # An older plan names no run. After a failed one nobody writes.
+            out["Planning"].append((asked[0], min(asked[1], first(events, "labeled", label="factory:plan-failed") or self.now)))
         for run in self.builds.get(n, []):
             for job in physical(self.jobs.get(run["id"], [])):
                 self.job_windows(out, job, "Mac build")
