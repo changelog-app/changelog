@@ -1,27 +1,29 @@
 # Pebble addendum: Trends
 
-**Approved design: pending.** Round 2 draft for [#801](https://github.com/changelog-app/changelog/issues/801). The owner [chose Lanes with two changes](https://github.com/changelog-app/changelog/issues/801#issuecomment-8147548259) and [clarified where minutes belong](https://github.com/changelog-app/changelog/issues/801#issuecomment-8147548639).
+**Approved design: pending.** Round 3 draft for [#801](https://github.com/changelog-app/changelog/issues/801). The owner [asked for one layout](https://github.com/changelog-app/changelog/issues/801#issuecomment-8147775584). The [shared layout and Settings-only unit controls](https://github.com/changelog-app/changelog/issues/801#issuecomment-8147776054) await owner review.
 
-[Main run 52263626398](https://github.com/changelog-app/changelog/actions/runs/52263626398) supplies Growth’s chrome, unit switch and running timer. The captured tab still says Growth. Keep the system bar from #798 when building.
+[Main run 52263626398](https://github.com/changelog-app/changelog/actions/runs/52263626398) supplies Growth’s chrome and running timer. The captured tab still says Growth. Keep the system bar from #798 when building.
 
 Read across, then down: Feeding and Diapers for a week, Pumping and Growth for a month. Synthetic records.
 
 | Direction | Light | Dark |
 |---|---|---|
-| Lanes | [Four charts](mockups/trends/r2/lanes-light.png) | [Four charts](mockups/trends/r2/lanes-dark.png) |
-| Details, scrolled past category controls | [Sparse log, empty day, empty week, AX5](mockups/trends/r2/states-light.png) | [Same states](mockups/trends/r2/states-dark.png) |
+| Lanes | [Four charts](mockups/trends/r3/lanes-light.png) | [Four charts](mockups/trends/r3/lanes-dark.png) |
+| Details | [Sparse log, empty day, empty week, AX5](mockups/trends/r3/states-light.png) | [Same states](mockups/trends/r3/states-dark.png) |
 
 ## Decisions
 
-Follow [Pebble](pebble-spec.md) and [Flat](flat-addendum.md). Recommend **Lanes** with Focus’s period switch and single Feeding chart.
+Follow [Pebble](pebble-spec.md) and [Flat](flat-addendum.md). Keep [Lanes and the single Feeding chart](https://github.com/changelog-app/changelog/issues/801#issuecomment-8147548259).
 
 | Decision | Recommendation |
 |---|---|
 | A. Tab (§§9–10) | Trends, `chart.bar`. Replace Growth in place. Keep the inline title. |
 | B. Category (§§7–8) | Keep Feeding, Diapers, Pumping and Growth in one row. Underline the active category. |
-| C. Dates (§10) | Show Week and Month together in a segmented switch below the categories. Previous and next arrows flank the date range. |
+| C. Dates (§10) | Put the date range between arrows on the left. Keep Week and Month visible in a segmented switch on the right. |
 | D. Feeding (§§6, 14) | Plot bottle volume only. Show bottle volume and completed nursing session count above the chart. Repeat both for the selected day below. Never sum nursing minutes. |
-| E. Other summaries (§14) | Show diaper counts by kind, pumped volume and latest recorded measurement. Skip averages when the log may be incomplete. |
+| E. Banner (§14) | Center one large value above one detail line. Pair diaper count with counts by kind, pumped volume with session count, and latest measurement with its kind and date. |
+| F. Chart (§§6, 8) | Reserve one row for the Feeding or Diapers legend, or the Growth measurement picker. Leave it blank for Pumping. Keep the same plot height, grid, right axis and date labels. Reserve a line below the dates for missing amounts or log start. |
+| G. List (§11) | Put the day or period above its value on the left. Show All days on the right only for a selected day. Use the same leading date or time column, entry type and disclosure in every 58 pt minimum row. Show durations as `8min`. |
 
 ## Reading the chart
 
@@ -31,8 +33,8 @@ Proposed exception to §10’s no-charts rule: plot recorded values here only. N
 - Keep the period when changing category. Switching week/month anchors on the chosen day, otherwise today for the current period or the first visible date for past periods. Disable forward at the current period. Clear day selection on period or category change.
 - Show one position per day. Start columns at zero. Use solid, striped and outlined marks with matching words (§§3, 15). Count mixed once, never as both wet and dirty. Bottle stacks use breast milk, formula and unknown milk type. Pumping uses one solid column. Follow Settings for mL or fl oz throughout, rounding only for display.
 - Keep missing amounts in the list. Count them beside the chart, even alongside known amounts. If all amounts are absent, show “No amounts recorded” instead of zero. Nursing never counts as a missing amount. Show minutes and side only in each nursing entry. Use “Side not recorded” when needed.
-- Leave days before the first record blank. Name the log start when it falls inside the period. Keep empty days selectable. An empty period replaces the plot and rows with a dated message. Keep navigation and Growth units available.
-- Growth: choose Weight, Length or Head circumference. Join recorded points in time order. One reading gets one dot. No invented readings between points. Keep all measurements in the period editable, including those missing the plotted field. Keep Metric/Imperial linked to Settings and Timeline, even when empty. Plus still opens Add measurement.
+- Leave days before the first record blank. Name the log start when it falls inside the period. Keep empty days selectable. An empty period replaces the plot and rows with a dated message. Keep navigation and measurement choice available.
+- Growth: choose Weight, Length or Head size. Join recorded points in time order. One reading gets one dot. No invented readings between points. Keep all measurements in the period editable, including those missing the plotted field. Use the Metric/Imperial preference from Settings, shared with Timeline. Omit the duplicate switch on Trends. Plus still opens Add measurement.
 - Tap a date or mark to outline the day and filter the list. Keep period totals above. Show the date and day values below. Tap again or choose All days to restore matching entries newest first. Feeding includes both bottles and nursing. Tap a row to open its existing editor. Refresh totals and rows after edits.
 
 ## Access (§§6, 8, 15)

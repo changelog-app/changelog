@@ -1,0 +1,20 @@
+{
+  "round": 3,
+  "changes": "Dates and arrows sit on the left, Week and Month on the right. All four charts share a banner, plot, hint space and list layout. The diaper subtitle breaks down the total by kind. Pumping leaves the legend row blank. Growth follows Settings. Read across, then down.",
+  "variants": [
+    {
+      "title": "Lanes: one layout for all four charts",
+      "images": ["lanes-light.png", "states-light.png", "lanes-dark.png", "states-dark.png"]
+    }
+  ],
+  "baseline": {
+    "run": 52263626398,
+    "sha": "951add9704b0bfeff79ebcf04bd45e10ffa074c8",
+    "created_at": "2026-12-28T09:12:27Z",
+    "images": 341
+  },
+  "recommend": {
+    "variant": 1,
+    "why": "The dates, plot and first entry stay in place when you switch categories. The banner always shows the period, even when the list shows one day."
+  }
+}
