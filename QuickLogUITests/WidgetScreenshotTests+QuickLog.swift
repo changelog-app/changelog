@@ -14,7 +14,7 @@ extension WidgetScreenshotTests {
         for size in [HomeSize.small, .medium] {
           let face = element("widget-\(size.rawValue)", in: app)
           XCTAssertTrue(face.waitForExistence(timeout: Self.busyTimeout))
-          XCTAssertEqual(fixture.observedButtons(in: face), fixture.buttons(for: size))
+          XCTAssertEqual(fixture.observedButtons(in: face), fixture.buttons)
           let shot = face.screenshot()
           let attachment = XCTAttachment(screenshot: shot)
           attachment.name = "widget-quick-log-\(size.rawValue)-\(fixture.rawValue)-\(mode)"
@@ -40,7 +40,7 @@ extension WidgetScreenshotTests {
       let face = element("widget-medium", in: app)
       XCTAssertTrue(face.waitForExistence(timeout: Self.busyTimeout))
       XCTAssertEqual(
-        QuickLogFixture.both.observedButtons(in: face), QuickLogFixture.both.buttons(for: .medium))
+        QuickLogFixture.both.observedButtons(in: face), QuickLogFixture.both.buttons)
       let stops = [
         ("Stop nursing, 12 minutes", "12min"),
         ("Stop pumping, 6 minutes", "6min"),

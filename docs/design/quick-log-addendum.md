@@ -291,8 +291,8 @@ The stacked rows (§15) drop hidden kinds; order unchanged. Pinned Stops follow 
   Without one, open the Bottle sheet. See [widget actions and confirmations](quick-log-widget-addendum.md#c-what-does-a-tap-save).
 - Edit Widget sets four slots on small and five on medium. Empty follows Today's visible
   buttons in Settings order. Off omits a slot. Explicit picks take priority; skip duplicates.
-- Default small order: Bottle, Wet, Dirty, Nursing. Default medium adds Pump.
-  Hiding Diaper in Settings removes both Wet and Dirty from the fallback, not explicit picks.
+- Default order on both sizes: Bottle, Mixed, Nursing, Pump.
+  Hiding Diaper in Settings removes Mixed from the fallback, not explicit picks.
 - Running timers keep their Stop. If needed, a Stop replaces the last non-running action.
   Displaced buttons return after the timer ends.
 - WidgetKit stores explicit slots per widget. Settings still supplies defaults through

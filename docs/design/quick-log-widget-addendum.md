@@ -20,7 +20,8 @@ Each widget has its own ordered slots. Long-press Quick log and choose Edit Widg
 iOS owns the sheet and pickers. The edit board stacks two separate App Intent configurations.
 Small uses Top left, Top right, Bottom left and Bottom right. Unset positions keep earlier saved choices, including Off.
 Medium uses Button 1 through Button 5.
-Choose Bottle, Wet, Dirty, Nursing or Pump. Today's Diaper supplies Wet and Dirty separately, so neither needs a second tap.
+Choose Bottle, Wet, Dirty, Mixed, Nursing or Pump. Today's Diaper supplies one Mixed button ([#799](https://github.com/changelog-app/changelog/issues/799)).
+Default on both sizes: Bottle, Mixed, Nursing, Pump. Wet and Dirty show only when picked here.
 
 - Start with every slot Empty. Follow Today's visible buttons and order in Settings, up to capacity.
 - Reserve explicit choices first. Fill Empty slots in order with unused Settings actions. Skip duplicates after the first.
@@ -55,10 +56,10 @@ Synthetic Small captures check the same idle, running, and selected-slot fixture
 Bottle repeats the newest visible bottle with a positive amount in the current log at tap time.
 Reuse its amount and milk type together, like the radial middle slot. Never guess from a feed total or unit preset.
 Without a usable bottle, open Changelog's Bottle sheet. Save only on submission.
-Wet and Dirty log their own kind immediately. Nursing and Pump start or stop their respective timer.
+Wet, Dirty and Mixed log their own kind immediately. Nursing and Pump start or stop their respective timer.
 
 Confirm on the tapped tile ([Pebble §§14–16](pebble-spec.md#14-copy)).
-Only after a verified save, keep the glyph and replace Bottle, Wet or Dirty with “Logged”.
+Only after a verified save, keep the glyph and replace Bottle, Wet, Dirty or Mixed with “Logged”.
 A second verified tap on that action reads “Logged 2”. Count separately per action, not daily totals.
 The board combines independent examples. Keep buttons tappable. Restore labels on any other publication,
 app foreground, erase or the first minute entry at least 60 seconds after the last tap.
@@ -84,7 +85,7 @@ Increase Contrast uses `estimateOutline(for:)` for the 1 pt outline. Tinted mode
 Use text and glyphs without relying on color.
 
 Check VoiceOver in slot order. “Log bottle” hints “Repeats the last amount and milk type. If there’s no previous bottle, opens Changelog.”
-Keep the action name and add the value “Logged” or “Logged twice”. Check “Log wet diaper” and “Log dirty diaper” the same way.
+Keep the action name and add the value “Logged” or “Logged twice”. Check “Log wet diaper”, “Log dirty diaper” and “Log mixed diaper” the same way.
 Confirm Stop names the session and elapsed time. Quick log never reads the last feed.
 Verify redaction clears spoken timer state too.
 

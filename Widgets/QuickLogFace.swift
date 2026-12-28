@@ -89,6 +89,8 @@ struct QuickLogFace: View {
     case .wet: button("Wet", glyph: "glyph-wet", speech: "Log wet diaper", action: action(.wet))
     case .dirty:
       button("Dirty", glyph: "glyph-dirty", speech: "Log dirty diaper", action: action(.dirty))
+    case .mixed:
+      button("Mixed", glyph: "glyph-mixed", speech: "Log mixed diaper", action: action(.mixed))
     case .nursing: nursingButton
     case .pump:
       button(
@@ -138,6 +140,7 @@ struct QuickLogFace: View {
     case nil: key = .bottle
     case .wet: key = .wet
     case .dirty: key = .dirty
+    case .mixed: key = .mixed
     default: return 0
     }
     return confirmation.count(
@@ -175,6 +178,7 @@ extension QuickLogFace {
     case .bottle: nil
     case .wet: .wet
     case .dirty: .dirty
+    case .mixed: .mixed
     case .nursing: nursing ? .stopNursing : .startNursing
     case .pump: pumping ? .stopPumping : .startPumping
     }

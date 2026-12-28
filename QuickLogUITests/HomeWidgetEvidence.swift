@@ -137,7 +137,7 @@ extension XCTestCase {
       return slots == nil ? labels.sorted() : labels
     }
 
-    func buttons(for size: HomeSize) -> [String] {
+    var buttons: [String] {
       if self == .two || self == .added {
         let chosen = ["Log wet diaper", "Log bottle"]
         return self == .added ? chosen + ["Stop nursing, 12 minutes"] : chosen
@@ -146,21 +146,13 @@ extension XCTestCase {
         return ["Start pumping", "Log dirty diaper", "Start nursing", "Log bottle"]
       }
       if self == .practice || self == .demo || self == .unavailable {
-        var titles = ["Nursing", "Bottle", "Wet", "Dirty"]
-        if size == .medium { titles.append("Pump") }
-        return titles.map { "Open Changelog, \($0)" }.sorted()
+        return ["Nursing", "Bottle", "Mixed", "Pump"].map { "Open Changelog, \($0)" }.sorted()
       }
-      var labels = [
+      return [
         self == .idle ? "Start nursing" : "Stop nursing, 12 minutes",
-        "Log bottle", "Log wet diaper", "Log dirty diaper",
-      ]
-      if size == .medium {
-        labels.append(self == .both ? "Stop pumping, 6 minutes" : "Start pumping")
-      } else if self == .both {
-        labels.removeAll { $0 == "Log dirty diaper" }
-        labels.append("Stop pumping, 6 minutes")
-      }
-      return labels.sorted()
+        self == .both ? "Stop pumping, 6 minutes" : "Start pumping",
+        "Log bottle", "Log mixed diaper",
+      ].sorted()
     }
   }
 

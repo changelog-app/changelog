@@ -61,8 +61,8 @@ struct QuickLogConfirmationTests {
 
   @Test func hidesCountsForRedactionStandByAndExpiredEntries() {
     let now = Date.now
-    let taps = QuickLogConfirmation(bottle: 2, wet: 1, dirty: 1, expiry: now + 60)
-    for action: QuickLogConfirmation.Action in [.bottle, .wet, .dirty] {
+    let taps = QuickLogConfirmation(bottle: 2, wet: 1, dirty: 1, mixed: 1, expiry: now + 60)
+    for action: QuickLogConfirmation.Action in [.bottle, .wet, .dirty, .mixed] {
       #expect(taps.count(for: action, at: now, redacted: false, showsBackground: true) > 0)
       #expect(taps.count(for: action, at: now, redacted: true, showsBackground: true) == 0)
       #expect(taps.count(for: action, at: now, redacted: false, showsBackground: false) == 0)
@@ -80,20 +80,20 @@ struct QuickLogConfirmationTests {
       write: { try CareWidgetFile.write($0, in: group) },
       reload: {
         guard let taps = CareWidgetFile.confirmation(in: group) else { return }
-        counts.withLock { $0.append(taps.bottle + taps.wet + taps.dirty) }
+        counts.withLock { $0.append(taps.bottle + taps.wet + taps.dirty + (taps.mixed ?? 0)) }
       }, confirmationContainer: group)
     await withTaskGroup(of: Void.self) { tasks in
-      for action: QuickLogConfirmation.Action in [.bottle, .wet, .dirty, .bottle] {
+      for action: QuickLogConfirmation.Action in [.bottle, .wet, .dirty, .mixed, .bottle] {
         tasks.addTask { publisher.confirming(action).publish(events) }
       }
     }
     await publisher.finishPublication()
-    #expect(counts.withLock { $0 } == [1, 2, 3, 4])
+    #expect(counts.withLock { $0 } == [1, 2, 3, 4, 5])
     let data = try Data(contentsOf: file)
     let taps = try JSONDecoder().decode(QuickLogConfirmation.self, from: data)
-    #expect(taps.bottle == 2 && taps.wet == 1 && taps.dirty == 1)
+    #expect(taps.bottle == 2 && taps.wet == 1 && taps.dirty == 1 && taps.mixed == 1)
     let fields = try #require(JSONSerialization.jsonObject(with: data) as? [String: Any])
-    #expect(Set(fields.keys) == ["bottle", "wet", "dirty", "expiry"])
+    #expect(Set(fields.keys) == ["bottle", "wet", "dirty", "mixed", "expiry"])
     let snapshot = try Data(contentsOf: directory.appending(path: "snapshot.json"))
     _ = try JSONDecoder().decode(WidgetSnapshot.self, from: snapshot)
     let text = try #require(String(data: snapshot, encoding: .utf8))
@@ -226,5 +226,75 @@ struct QuickLogConfirmationTests {
     publisher.confirming(.wet).publish([CareEvent(kind: .diaper(.wet))])
     await publisher.finishPublication()
     #expect(!FileManager.default.fileExists(atPath: file.path))
+  }
+}
+
+extension QuickLogConfirmationTests {
+  private func rows(
+    _ intent: QuickLogConfiguration, _ family: WidgetFamily
+  ) -> [[QuickLogWidgetLayout.Tile]] {
+    QuickLogWidgetLayout(
+      preferences: .init(), slots: intent.slots(for: family), small: family == .systemSmall,
+      nursing: false, pumping: false
+    ).rows
+  }
+
+  private func numbered(_ slots: [QuickLogSlot]) -> QuickLogConfiguration {
+    var intent = QuickLogConfiguration()
+    intent.first = slots[0]
+    intent.second = slots[1]
+    intent.third = slots[2]
+    intent.fourth = slots[3]
+    intent.fifth = slots[4]
+    return intent
+  }
+
+  @Test func mixedFitsEveryPosition() {
+    for position in 0..<5 {
+      var slots = Array(repeating: QuickLogSlot.off, count: 5)
+      slots[position] = .mixed
+      #expect(rows(numbered(slots), .systemMedium) == [[.mixed]])
+      guard position < 4 else { continue }
+      var small = QuickLogConfiguration()
+      small.topLeft = slots[0]
+      small.topRight = slots[1]
+      small.bottomLeft = slots[2]
+      small.bottomRight = slots[3]
+      #expect(rows(small, .systemSmall) == [[.mixed]])
+    }
+  }
+
+  @Test func choicesSavedBeforeMixedKeepTheirPlaces() throws {
+    let saved = try ["wet", "empty", "dirty", "empty", "empty"].map {
+      try #require(QuickLogSlot(rawValue: $0))
+    }
+    var intent = numbered(saved)
+    #expect(rows(intent, .systemMedium) == [[.wet, .bottle, .dirty], [.mixed, .nursing]])
+    #expect(rows(intent, .systemSmall) == [[.wet, .bottle], [.dirty, .mixed]])
+    intent.topLeft = saved[1]
+    intent.topRight = saved[2]
+    intent.bottomRight = saved[0]
+    #expect(rows(intent, .systemSmall) == [[.bottle, .dirty], [.wet]])
+    intent.bottomLeft = saved[1]
+    #expect(rows(intent, .systemSmall) == [[.bottle, .dirty], [.mixed, .wet]])
+  }
+
+  @Test func confirmationSavedBeforeMixedStillCountsAndExpires() throws {
+    defer { try? FileManager.default.removeItem(at: group) }
+    let date = Date(timeIntervalSinceReferenceDate: 60)
+    let old = Data(#"{"bottle":1,"wet":2,"dirty":0,"expiry":120}"#.utf8)
+    try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+    try old.write(to: file)
+    let read = try #require(CareWidgetFile.confirmation(at: date, in: group))
+    #expect(read.wet == 2 && read.mixed == nil)
+    let tapped = try #require(CareWidgetFile.confirmation(.tap(.mixed), at: date, in: group))
+    #expect(tapped == QuickLogConfirmation(bottle: 1, wet: 2, mixed: 1, expiry: date + 60))
+
+    try old.write(to: file)
+    #expect(CareWidgetFile.confirmation(at: date + 60, in: group) == nil)
+    #expect(!FileManager.default.fileExists(atPath: file.path))
+
+    try Data(#"{"bottle":1,"wet":2,"dirty":0,"mixed":-1,"expiry":120}"#.utf8).write(to: file)
+    #expect(CareWidgetFile.confirmation(at: date, in: group) == nil)
   }
 }

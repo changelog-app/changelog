@@ -45,7 +45,8 @@ proof of enforcement.
   A mistaken tap can add a real entry. Correct it in Timeline.
   Only the app reads the last usable bottle's amount and milk type from the journal.
   Without one, Bottle opens the sheet. The app rejects stale log actions outside real mode.
-  `confirmation.json` reveals only recent Bottle, Wet and Dirty tap counts and expiry.
+  `confirmation.json` reveals only recent Bottle, Wet, Dirty and Mixed
+  ([#799 choice A](https://github.com/changelog-app/changelog/issues/799#issuecomment-8147086733)) tap counts and expiry.
   It shares the snapshot's protection and backup exclusion. Neither file includes milk type.
   Delete confirmations on expiry, foreground, erase or any other publication.
   Never show or speak them under redaction, on the Lock Screen or in StandBy.
