@@ -6,19 +6,16 @@
 
   @Observable final class QAPresentationState {
     var typeSize = DynamicTypeSize.large
-    var estimateInactive = false
   }
 
   struct QAEstimateEnvironment: ViewModifier {
     @Environment(QAPresentationState.self) private var state
     @Environment(\.dynamicTypeSize) private var typeSize
-    @Environment(\.scenePhase) private var scenePhase
 
     func body(content: Content) -> some View {
       // A presented sheet can retain its inherited override after Today updates.
       content
         .dynamicTypeSize(QAHooks.testDynamicType ? state.typeSize : typeSize)
-        .environment(\.scenePhase, state.estimateInactive ? .inactive : scenePhase)
     }
   }
 
@@ -33,27 +30,6 @@
       case "midnight": [60]
       case "empty": []
       default: [0]
-      }
-    }
-
-    static func estimatePrivacyRequests() -> AsyncStream<Bool> {
-      AsyncStream { continuation in
-        guard enabled, UserDefaults.standard.bool(forKey: "qaEstimatePrivacy") else {
-          continuation.finish()
-          return
-        }
-        let tokens = [("inactive", true), ("active", false)].map { state, inactive in
-          var token: Int32 = 0
-          notify_register_dispatch(
-            "com.kivarsha.changelog.qa-estimate-scene.\(state)", &token, .main
-          ) { _ in
-            continuation.yield(inactive)
-          }
-          return token
-        }
-        continuation.onTermination = { _ in
-          for token in tokens { notify_cancel(token) }
-        }
       }
     }
 

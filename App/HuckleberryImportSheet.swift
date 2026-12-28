@@ -66,9 +66,6 @@ struct HuckleberryImportSheet: View {
       }
     }
     .interactiveDismissDisabled(isWriting)
-    .overlay {
-      if scenePhase != .active { palette.background.ignoresSafeArea() }
-    }
     .presentationBackground(palette.background)
     .task { await load() }
   }

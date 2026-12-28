@@ -21,16 +21,15 @@ parent. gh-aw agents need Linux + Docker (AWF); iOS simulators need macOS.
   Dark mode and text size stay in iOS Settings.
 - Amendment 2026-12-22 ([owner answer #578](https://github.com/changelog-app/changelog/issues/578#issuecomment-7951241700)):
   retire the Night palette QA area. App appearance switches automatically per [ADR 0016](0016-design-language.md).
+- Amendment 2026-12-28 ([recorded choice A on #802](https://github.com/changelog-app/changelog/issues/802#issuecomment-8148527874)):
+  app may show its content in the app switcher. App switcher tour steps retired, no replacement; Agent QA doesn't check it either.
 - Output: artifact `agent-qa` (14 days): `report.json` (verdict per flow:
   works, needs improvement, needs redesign, broken, not covered),
   `report.md`, PNGs. `check` validates the schema; never blocks merges.
 - Paused while `.github/factory/drain.json` exists (owner drain 2026-12-19: drain open ideas first).
 - Coverage (coordinator 2026-12-16): `.github/agent-qa/areas.json` lists
   areas; each shipped `docs/PRODUCT.md` item maps to one (test-pinned), plus
-  cross-cutting checks. Every flow names its `area`. App switcher privacy
-  moved to the nightly QA tour (coordinator 2026-12-19): `ui_swipe` has no
-  hold, so the switcher never opened in 14 days; the bot log counts it only when
-  both light privacy steps passed. Step `Order coverage`
+  cross-cutting checks. Every flow names its `area`. Step `Order coverage`
   reads `agent-qa-report` artifacts (`report.json` only, 14 days) of verified
   earlier runs and lists areas never or least recently covered first; agent
   works down the list in its 25 min budget, unreached = `not covered` (time

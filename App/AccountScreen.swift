@@ -7,7 +7,6 @@ struct SettingsPage<Content: View>: View {
   var spacing = Pebble.Spacing.cardPaddingHorizontal
   @ViewBuilder let content: () -> Content
   @Environment(\.pebblePalette) private var palette
-  @Environment(\.scenePhase) private var scenePhase
 
   var body: some View {
     ScrollView {
@@ -20,10 +19,6 @@ struct SettingsPage<Content: View>: View {
     .navigationTitle(title)
     .navigationBarTitleDisplayMode(.inline)
     .pebbleInlineTitleColor()
-    .accessibilityHidden(scenePhase != .active)
-    .overlay {
-      if scenePhase != .active { palette.background.ignoresSafeArea() }
-    }
   }
 }
 

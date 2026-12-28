@@ -1,14 +1,20 @@
 import CoreImage.CIFilterBuiltins
 import SwiftUI
+import UIKit
 
 struct CaregiverInviteCode: View {
   let invite: MembershipInvite
   let renew: () -> Void
+  /// After a long lock the first frame may still carry the tick from before.
+  @State private var returned = Date.distantPast
 
   var body: some View {
     let image = Self.image(code: invite.code)
+    let returning = NotificationCenter.default.publisher(
+      for: UIApplication.willEnterForegroundNotification)
     TimelineView(.periodic(from: .now, by: 1)) { context in
-      let seconds = max(0, Int(ceil(invite.expiresAt.timeIntervalSince(context.date))))
+      let now = max(context.date, returned)
+      let seconds = max(0, Int(ceil(invite.expiresAt.timeIntervalSince(now))))
       SettingsTray(title: "Invite partner") {
         if seconds == 0 {
           SettingsRow(title: "Code expired", symbol: "clock") {}
@@ -39,10 +45,11 @@ struct CaregiverInviteCode: View {
         settingsButton("Show a new code", symbol: "arrow.clockwise", action: renew)
           .accessibilityIdentifier("caregiverNewCode")
       }
-      .onChange(of: seconds == 0) {
-        if seconds == 0 { AccessibilityNotification.Announcement("Code expired").post() }
+      .onChange(of: context.date >= invite.expiresAt) { _, expired in
+        if expired { AccessibilityNotification.Announcement("Code expired").post() }
       }
     }
+    .onReceive(returning) { _ in returned = .now }
   }
 
   private static func image(code: String) -> CGImage? {

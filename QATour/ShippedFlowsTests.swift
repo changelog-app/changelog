@@ -47,7 +47,6 @@ final class ShippedFlowsTests: XCTestCase {
     }
     accessibilitySettings(tour)
     shortcuts(tour)
-    privacy(tour)
     huckleberry(tour)
     // Restore changes the shared display units; both later tours set their own baseline.
     backup(tour)

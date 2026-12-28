@@ -208,30 +208,6 @@ class TourCase: XCTestCase {
     XCTAssertTrue(banner.waitForExistence(timeout: 10), "Missing banner: \(title)")
   }
 
-  /// Makes the app inactive: app switcher (swipe up and hold), else Notification Center. `target` must vanish.
-  @MainActor
-  func coverApp(hiding target: XCUIElement) {
-    let springboard = XCUIApplication(bundleIdentifier: "com.apple.springboard")
-    let bottom = springboard.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.998))
-    let middle = springboard.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.6))
-    bottom.press(forDuration: 0.05, thenDragTo: middle, withVelocity: .slow, thenHoldForDuration: 1)
-    if target.waitForNonExistence(timeout: 5) { return }
-    returnToApp()
-    let top = springboard.coordinate(withNormalizedOffset: CGVector(dx: 0.25, dy: 0))
-    top.press(
-      forDuration: 0.1,
-      thenDragTo: springboard.coordinate(withNormalizedOffset: CGVector(dx: 0.25, dy: 0.9)))
-    XCTAssertTrue(target.waitForNonExistence(timeout: 10), "Content visible while inactive")
-  }
-
-  @MainActor
-  func returnToApp() {
-    XCUIDevice.shared.press(.home)
-    app.activate()
-    XCTAssertTrue(
-      app.wait(for: .runningForeground, timeout: 10), "App did not return to foreground")
-  }
-
 }
 
 extension XCUIApplication {

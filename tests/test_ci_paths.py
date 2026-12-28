@@ -160,7 +160,7 @@ extension QuickLogScreenshotTests {
       "x")
   }
   @available(iOS, deprecated: 28.0, message: "Use the new one (soon)")  // Why.
-  func testBottleSheetHidesWhileInactive() throws {
+  func testReturningKeepsContentAndScroll() throws {
     only()
   }  // A note.
 

@@ -31,7 +31,6 @@ struct AccountConfirmationSheet: View {
   @Environment(\.dynamicTypeSize) private var typeSize
   @Environment(\.pebblePalette) private var palette
   @Environment(\.accessibilityReduceMotion) private var reduceMotion
-  @Environment(\.scenePhase) private var scenePhase
 
   var body: some View {
     NavigationStack {
@@ -72,10 +71,6 @@ struct AccountConfirmationSheet: View {
     }
     .presentationDetents([.large])
     .presentationBackground(palette.background)
-    .accessibilityHidden(scenePhase != .active)
-    .overlay {
-      if scenePhase != .active { palette.background.ignoresSafeArea() }
-    }
   }
 
   @ViewBuilder private func deleteSummary(allowErase: Bool, retrying: Bool) -> some View {

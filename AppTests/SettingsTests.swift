@@ -124,6 +124,36 @@ struct SettingsTests {
     #expect(summary.nextFeedStart(after: store.estimateNow) == nil)
   }
 
+  /// After hours in the background the first frame may still carry the tick from before.
+  @Test func returningCorrectsTimesWithoutReadingJournal() async throws {
+    let folder = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
+    defer { try? FileManager.default.removeItem(at: folder) }
+    let journal = Journal(url: folder.appending(path: "events.jsonl"))
+    let start = Date(timeIntervalSince1970: 1_700_000_000)
+    let expected = start + 7200
+    try await journal.append(CareEvent(date: start, kind: .pumpStart))
+    try await journal.append(CareEvent(date: start, kind: .bottle(amount: nil)))
+    try await journal.append(CareEvent(date: expected, kind: .bottle(amount: nil)))
+    var now = start + 60
+    let store = QuickLogStore(
+      source: .local(journal), widgetPublisher: .disabled, clock: { now })
+    await store.refresh()
+    let summary = try #require(store.summary)
+    let staleTick = now
+    #expect(FeedText.ago(start, now: store.journalNow(tick: staleTick)) == "1min ago")
+    #expect(summary.nextFeedStart(after: store.estimateNow) == expected)
+
+    try await journal.append(CareEvent(date: start + 120, kind: .diaper(.wet)))
+    now = start + 3 * 3600
+    store.updateEstimateClock()
+    let shown = store.journalNow(tick: staleTick)
+    #expect(FeedText.ago(start, now: shown) == "3h ago")
+    #expect(shown.timeIntervalSince(start) == 3 * 3600)
+    #expect(summary.nextFeedStart(after: store.estimateNow) == nil)
+    #expect(store.summary == summary)
+    #expect(store.journalNow(tick: now + 1) == now + 1)
+  }
+
   @Test func settingsReadAndKeepExistingStoredKeys() async throws {
     let suite = UUID().uuidString
     let defaults = try #require(UserDefaults(suiteName: suite))

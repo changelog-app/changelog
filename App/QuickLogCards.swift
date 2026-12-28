@@ -33,7 +33,8 @@ struct FeedCard: View {
     let startTime = "Started \(open.date.formatted(date: .omitted, time: .shortened))"
     let started = RowSync(open.id, in: store)?.subtitle(after: startTime) ?? "\(startTime)."
     TimelineView(.periodic(from: open.date, by: 1)) { context in
-      let seconds = max(0, Int(context.date.timeIntervalSince(open.date)))
+      let seconds = max(
+        0, Int(store.journalNow(tick: context.date).timeIntervalSince(open.date)))
       let duration = Duration.seconds(seconds).formatted(
         .units(allowed: [.hours, .minutes, .seconds], width: .wide))
       VStack(spacing: 4) {

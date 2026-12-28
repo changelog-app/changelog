@@ -4,6 +4,6 @@
   "tests": [
     "QuickLogScreenshotTests/testSheetsStayOpenAcrossDynamicTypeBoundary",
     "QuickLogScreenshotTests/testTimelineNoteCanBeEditedAndRemoved",
-    "QuickLogScreenshotTests/testBottleSheetHidesWhileInactive"
+    "QuickLogScreenshotTests/testReturningKeepsContentAndScroll"
   ]
 }

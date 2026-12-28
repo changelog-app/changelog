@@ -28,7 +28,6 @@ final class QATourTests: TourCase {
     bottle()
     nursing()
     diapers()
-    privacy()
     timeline()
     pumping()
     growthAndNotes()
@@ -96,12 +95,6 @@ final class QATourTests: TourCase {
       XCTAssertTrue(hint.waitForExistence(timeout: 5), "Over-limit amount hint missing")
       XCTAssertFalse(saveButton.isEnabled, "Save enabled for 99999 mL")
     }
-    step("bottle-cover", flow: "privacy", audit: false, restore: { self.returnToSheet() }, {
-      openBottle()
-      typeAmount("75")
-      coverApp(hiding: amount)
-      XCTAssertFalse(app.navigationBars["Bottle"].exists, "Bottle title visible while inactive")
-    })
   }
 
   @MainActor
@@ -152,15 +145,6 @@ final class QATourTests: TourCase {
         XCTAssertTrue(last.hasPrefix("Diaper, \(kind.lowercased())"), last)
       }
     }
-  }
-
-  @MainActor
-  private func privacy() {
-    step("privacy-cover", flow: "privacy", audit: false, restore: { self.returnToApp() }, {
-      XCTAssertTrue(app.buttons["logBottle"].waitForExistence(timeout: 10))
-      coverApp(hiding: app.buttons["logBottle"])
-      XCTAssertFalse(element("lastFeed").exists, "Last feed visible while inactive")
-    })
   }
 
   @MainActor
@@ -281,14 +265,6 @@ extension QATourTests {
   private func cancelSheet() {
     if app.buttons["Cancel"].exists { app.buttons["Cancel"].firstMatch.tap() }
     XCTAssertTrue(saveButton.waitForNonExistence(timeout: 10), "Sheet stayed open")
-  }
-
-  @MainActor
-  private func returnToSheet() {
-    returnToApp()
-    XCTAssertTrue(amount.waitForExistence(timeout: 10), "Bottle sheet lost after returning")
-    XCTAssertEqual(amount.value as? String, "75", "Typed amount lost after returning")
-    cancelSheet()
   }
 
   @MainActor

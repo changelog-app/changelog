@@ -85,7 +85,7 @@ extension ShippedFlowsTests {
       tour.appearance, interval: nil,
       extra: automaticEstimateArguments + [
         "-qaEstimateFixture", "merged", "-qaNow", "2026-12-15T13:10",
-        "-qaEstimatePrivacy", "YES", "-qaTestDynamicType", "YES",
+        "-qaTestDynamicType", "YES",
       ])
     tour.step("estimate-details-merged", flow: "estimate") {
       try openEstimateDetails(tour)
@@ -100,16 +100,10 @@ extension ShippedFlowsTests {
       try tour.require(second)
     }
     tour.step("estimate-details-stable", flow: "estimate") {
-      let nav = app.navigationBars["Next feed estimate"]
       let list = app.staticTexts["Oldest to newest · 48 hours"]
       notify_post("com.kivarsha.changelog.qa-text-size.accessibility1")
       try tour.require(list)
-      notify_post("com.kivarsha.changelog.qa-estimate-scene.inactive")
-      try tour.check(nav.waitForNonExistence(timeout: 10), "Estimate visible while inactive")
-      try tour.check(!list.exists, "Estimate gaps visible while inactive")
-      notify_post("com.kivarsha.changelog.qa-estimate-scene.active")
-      try tour.require(nav)
-      try tour.require(list)
+      try tour.require(app.navigationBars["Next feed estimate"])
     }
   }
 }
