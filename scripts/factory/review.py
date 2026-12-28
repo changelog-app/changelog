@@ -619,8 +619,11 @@ def collect():
         # One look, no 10-min poll (factory review 2026-12-18: 10 of 14 reviews spent >=10 min in collect). Design-
         # bound PRs are requested only after green CI, so their screenshots are here (fidelity below).
         evidence = builder_pictures(repo, pr["head"]["ref"]) if builder else screenshot_status(repo, n, head)
-        names = [", ".join(sorted(artifact_pngs(url))) or "none" for url in evidence.split()] if builder and evidence else []
-    except (GitHubOperationError, subprocess.SubprocessError, zipfile.BadZipFile):
+        names = [", ".join(sorted(filter(re.compile("[A-Za-z0-9-]+").fullmatch, artifact_pngs(url)))) or "none"
+                 for url in (evidence or "").split()] if builder else []
+    except GitHubOperationError:
+        if builder:  # The review fails and is asked again: "none" has to mean that there is none.
+            raise
         print("::warning::Quick Log screenshot artifact lookup failed.")
         evidence = None
     body = (pr["body"] or "")[:8_000]  # Claimed evidence, checked against plan and diff (#206 screenshots).
@@ -629,7 +632,7 @@ def collect():
              "present; the factory links it under your verdict. A round captures light and dark only for the areas "
              "this diff touches and the pictures its plan maps; do not require others")
     if builder:  # Its round runs no screen test (ADR 0025).
-        shots = "taken by its Mac builder: " + ("; before a later fix: ".join(names) or "unreadable now, go by the names in its description")
+        shots = "taken by its Mac builder: " + ("; before a later fix: ".join(names) or "none")
     adds, dels = sum(f["additions"] for f in files), sum(f["deletions"] for f in files)
     # Coordinator 2026-12-21 (#541 built #528's sparse and long-gap states off the approved mockups).
     try:

@@ -272,7 +272,7 @@ class ReviewTests(unittest.TestCase):
         runs = [{"id": n, "display_title": f"Mac builder pilot, idea {title}"} for n, title in (
             (9, "770, newest version"), (8, "770"), (7, "77"), (6, "0770"), (5, "770, newest version"), (4, "770"))]
         zips, pr = {}, None
-        for own, names in ((90, ("today-light", "look-1")), (60, ("today-light", "today-dark")), (50, ())):
+        for own, names in ((90, ("today-light", "look-1", "read `this`")), (60, ("today-light", "today-dark")), (50, ())):
             with zipfile.ZipFile(blob := io.BytesIO(), "w") as archive:
                 for name in ("notes.md", *(f"pictures/{name}.png" for name in names)):
                     archive.writestr(name, f"{own} {name}")
@@ -298,7 +298,8 @@ class ReviewTests(unittest.TestCase):
                     patch.object(review, "api", side_effect=api), patch.object(review.subprocess, "run", side_effect=download), \
                     patch.object(review, "screenshot_status", return_value=None), \
                     patch.object(review, "design_shots", return_value=[("a.png", "b")]), \
-                    patch.object(review, "fidelity", side_effect=lambda pairs, evidence, *_: f"Mockups beside {evidence}."):
+                    patch.object(review, "fidelity", side_effect=lambda pairs, evidence, *_: str(
+                        evidence and review.artifact_pngs(evidence, {"today-light"}))):
                 review.collect()
                 return Path(directory, "out").read_text()
         out = review_of("mac-builder/770-5")
@@ -307,11 +308,12 @@ class ReviewTests(unittest.TestCase):
                       "before a later fix: none\n", out)
         urls = " ".join(f"https://github.com/o/r/actions/runs/{own // 10}/artifacts/{own}" for own in (90, 60, 50))
         self.assertTrue(out.endswith(f"\nscreenshots_url={urls}\n"))
-        self.assertIn(f"Mockups beside {urls}.", out)
-        with patch.object(review.subprocess, "run", side_effect=lambda args, **_: Mock(stdout=zips[int(args[2].split("/")[-2])])):
-            self.assertEqual(review.artifact_pngs(urls, {"today-light"}), {"today-light": b"90 pictures/today-light.png"})  # The newest.
-        broken = review_of("mac-builder/770-5", download=Mock(side_effect=subprocess.CalledProcessError(1, "gh")))
-        self.assertIn("taken by its Mac builder: unreadable now, go by the names in its description\n", broken)
+        self.assertIn(str({"today-light": b"90 pictures/today-light.png"}), out)  # Beside the mockup: the newest.
+        # No answer from GitHub fails the review. "none": no run pushed to this branch, or its artifacts are gone.
+        for error in (subprocess.CalledProcessError(1, "gh"), review.GitHubOperationError("gh")):
+            with self.assertRaises(type(error)):
+                review_of("mac-builder/770-5", download=Mock(side_effect=error))
+        self.assertIn("taken by its Mac builder: none\n", review_of("mac-builder/770-10"))
         for other in ({"ref": "fix/mac-builder/770-1"}, {"ref": "mac-builder-770"}, {"ref": "copilot/mac-builder"},
                       {"ref": "mac-builder/770-5", "user": 7}):
             out = review_of(**other)

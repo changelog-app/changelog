@@ -318,25 +318,23 @@ extension XCUIApplication {
         def round_of(ref="mac-builder/5-1", user=app, repo="o/r", **more):
             pull = {"number": 7, "body": "", "created_at": "2026-12-28T10:00:00Z", "user": user, "base": {"repo": {"full_name": "o/r"}},
                     "head": {"sha": "b" * 40, "ref": ref, "repo": repo and {"full_name": repo}}}
-            _, test, screens, _, layout, *kept = self.run_mode("skip", {"pulls/7/files": [files], "pulls/7": [pull], **more},
-                                                               PR_NUMBER="7", PR_HEAD="b" * 40)
-            return test, screens, layout, *kept
+            return self.run_mode("skip", {"pulls/7/files": [files], "pulls/7": [pull], **more}, PR_NUMBER="7", PR_HEAD="b" * 40)
         first = {"actions/workflows/ci.yml/runs": [{"workflow_runs": []}]}
-        units = ("test_areas=units", "screens_areas=none")
+        units = ["skip=false", "test_areas=units", "screens_areas=none", "planned="]
         # A doubt about earlier rounds adds none. The widget drawing suites keep their rule.
         for case in ({"user": app}, {"user": owner}, {"actions/workflows/ci.yml/runs": None}):
-            self.assertEqual(round_of(**first | case), (*units, "layout=true"), case)
+            self.assertEqual(round_of(**first | case), [*units, "layout=true"], case)
         for case in ({"ref": "copilot/fix"}, {"ref": "fix/mac-builder/5-1"}, {"ref": "mac-builder/5"}, {"user": {"id": 5, "type": "User"}},
                      {"repo": "x/r"}, {"repo": None}):
-            self.assertEqual(round_of(**first | case)[0], "test_areas=LockWidgets,Timeline,Today,Widgets", case)
-        # After a passed round nothing it drew changed: no drawing suites either, and no picture to hand on or to miss.
+            self.assertEqual(round_of(**first | case)[1], "test_areas=LockWidgets,Timeline,Today,Widgets", case)
+        # Nothing they draw changed since a passed round: not those either. No picture to hand on or to miss.
         with patch.object(ci_paths, "shots", return_value={}):
             self.assertEqual(round_of(**{
                 "actions/workflows/ci.yml/runs": [{"workflow_runs": [{"id": 3, "head_sha": old, "pull_requests": [{"number": 7}],
                                                                       "created_at": "2026-12-28T10:00:03Z"}]}],
                 "actions/runs/3/jobs": [{"jobs": [{"name": n, "conclusion": "success"} for n in ("ci-ios-test", "ci-ios")]}],
                 f"compare/{old}...{'b' * 40}": [{"files": files[:1], "status": "ahead"}], f"compare/{old}...main": [{"files": [], "status": "diverged"}],
-                f"compare/main...{old}": both, f"compare/main...{'b' * 40}": both}), (*units, "layout=false"))
+                f"compare/main...{old}": both, f"compare/main...{'b' * 40}": both}), [*units, "layout=false"])
 
     def later_round(self, then, now, since, plan="", had=None, passed=("success", "success"), expired=False, status="ahead",
                     live="b" * 40, merged=(), opened="2026-12-27T10:00:00Z", **more):
