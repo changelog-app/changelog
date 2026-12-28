@@ -5,8 +5,8 @@ areas: a PR round runs only the UI tests of the areas its paths touch (scripts/s
        plus EveryRound's one test (owner 2026-12-25: a round took two hours). Pictures its approved plan maps count as
        touched. An edit in the UI tests runs the area whose tests use it; a helper of several areas gets one try, in the
        shortest, and main's full suite runs the rest (owner 2026-12-25: changed files only). What nobody claims runs
-       Today, so a new screen never gets zero pictures. `shares`: one Mac when setup and tests fit LIMIT minutes, else
-       two. Main full suite: every area.
+       Today, so a new screen never gets zero pictures. `about`: a Mac builder's pull request runs only the areas it is
+       really about. `shares`: one Mac, two when one could run into the job's limit. Main full suite: every area.
 since: once a round of the pull request passed, the next ones test what changed since the last passed one, always with
        build, unit tests and EveryRound (owner 2026-12-27, ADR 0025). The screens its plan names count as changed when app
        code did. The passed round's other pictures come along for the review. Every doubt tests everything the pull request
@@ -27,6 +27,7 @@ from urllib.parse import quote
 import zipfile
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))  # `python3 -I` leaves the checkout off sys.path.
+from scripts.factory.owner_identity import DEFAULT_ID, author  # noqa: E402
 from scripts.factory.watchdog import BOT_ID, LINKS  # noqa: E402
 
 # Everything ci-ios builds, tests, runs or installs. tests/test_ci_paths.py pins it: may grow, never shrink.
@@ -35,23 +36,20 @@ TRIGGERS = (
     "App/", "Packages/", "Shared/", "Widgets/", "QATour/", "AppTests/", "QuickLogUITests/",
     "Config/", "project.yml", "Package.resolved", ".github/workflows/ci.yml", "scripts/ci_paths.py",
     "scripts/install-xcodegen.sh", "scripts/build-unsigned-device.sh", "scripts/ci-ios.sh", "scripts/require-xcode.sh",
-    "scripts/app-group.sh", "scripts/screenshot-sets/", "scripts/capture-feed-timer.sh", "scripts/ocr-lines.swift",
+    "scripts/app-group.sh", "scripts/screenshot-sets/",
     "docs/design/pebble-tokens.json",  # CoreAppTests reads the widget sizes.
 )
 # What the shipped build compiles, bundles or signs: target sources, Info.plist, entitlements, privacy manifests, assets,
 # xcconfig, Core, pinned packages, project generation and the archive script. May grow, never shrink.
 APP = ("App/", "Widgets/", "Shared/", "Packages/", "Config/", "project.yml", "Package.resolved",
        "scripts/install-xcodegen.sh", "scripts/testflight-upload.sh")
+CODE = ("App/", "Widgets/", "Shared/", "Packages/Core/Sources/")  # What screens are drawn from.
 PR_FILES_CAP, COMPARE_CAP = 3000, 300
 # No picture shows these, nor an app file that imports no UI framework; unit tests cover them. An area's `paths` win: ci.yml
 # exports and uploads pictures, so it runs a short area that takes some.
 NO_PICTURES = ("AppTests/", "QATour/", "Packages/", "Config/", "project.yml", "Package.resolved", "scripts/ci_paths.py",
                "docs/design/pebble-tokens.json", "App/Info.plist", "App/PrivacyInfo.xcprivacy", "App/*.entitlements")
 DRAWS = re.compile(r"(?m)^\s*(?:@\w+\s+)?import\s.*\b(?:SwiftUI|UIKit|WidgetKit)\b")
-# #288 the path-gated ci-ios-timer job (25 min, not required): only what iOS itself runs. LiveActivity draws the faces.
-TIMER = ("App/FeedTimers.swift", "Shared/FeedTimerAttributes.swift", "App/FeedTimerIntents.swift",
-         "Widgets/FeedTimerLiveActivity.swift", "QATour/FeedTimerTour.swift", "scripts/capture-feed-timer.sh",
-         "scripts/ocr-lines.swift")
 # The two unit test suites that draw every widget and Live Activity state (5 min) run when one of these changes, else only
 # in main's full suite (owner 2026-12-25: changed files only). What draws nothing is exempt; a new file isn't.
 LAYOUT = ("Widgets/", "Shared/", "App/Pebble/PebbleTokens.swift", "App/Pebble/PebbleWidget*.swift",
@@ -233,8 +231,8 @@ SHOTS = ("quick-log-screenshots", "quick-log-screenshots-screens", "quick-log-sc
 
 
 def since(pull):
-    """(files the pull request touches that changed since its last passed round, that run's ID), or None: no round passed, or
-    its version isn't in this one's history. Their patches show that change alone. A file `main` changed too, since that
+    """(files the pull request touches that changed since its last passed round, that run's ID), or None: no round passed.
+    ValueError: its version isn't in this one's history. Their patches show that change alone. A file `main` changed too, since that
     version left it, counts: merged in, also when a conflict was resolved by keeping the pull request's, or not yet (CI tests
     the merge with `main`)."""
     from scripts import ci_flow  # Here: it imports this file.
@@ -253,7 +251,7 @@ def since(pull):
             if any(own["number"] == pull["number"] for own in run["pull_requests"]) and ci_flow.passed(run):
                 later = compared(run["head_sha"], head)
                 if later["status"] not in ("ahead", "identical"):
-                    return None
+                    raise ValueError("history rewritten")
                 then, now = (compared("main", side) for side in (run["head_sha"], head))
                 own = {*names(then["files"]), *names(now["files"])}
                 files = later["files"] + compared(run["head_sha"], "main")["files"]
@@ -341,14 +339,40 @@ def areas(files, plan="", sets=None):
     return found | ({"Widgets"} if "WidgetEditor" in found else set())  # They warm the simulator for it (#491: red 3/3).
 
 
+def built(pull):
+    """The Mac builder made it: its branch in this repository, opened by the factory App or the owner (ADR 0026)."""
+    return (pull["head"]["ref"].startswith("mac-builder/") and author(pull)["id"] == DEFAULT_ID
+            and (pull["head"]["repo"] or {}).get("full_name") == pull["base"]["repo"]["full_name"])
+
+
+def about(files, plan=""):
+    """`areas`, only those the change is really about (ADR 0025): a tenth of the changed lines that show on a screen, its own
+    test (no helper), set or an icon it shows changed, or the plan names its picture. None: all of them."""
+    touched = areas(files, plan)
+    if files is None:
+        return touched
+    shown = [(file["changes"], found) for file in files
+             if any(hit(path, CODE) for path in names([file])) and (found := areas([file]))]
+    total = sum(lines for lines, _ in shown)
+    tests = {name for file in files if file["filename"].startswith(UI_TESTS)
+             for name in edited(file, source(file["filename"]).splitlines())}
+    whole = ("scripts/screenshot-sets/", "QATour/", "App/Assets.xcassets/")  # A redrawn icon is one or two lines.
+    run = areas([file for file in files if file["filename"].startswith(whole)], plan)
+    run |= {own["area"] for own in registry().values() if tests.intersection(test.split("/")[-1] for test in own["tests"])}
+    run |= {area for area in touched if total and 10 * sum(lines for lines, found in shown if area in found) >= total}
+    if "WidgetEditor" in run:  # As in `areas`.
+        run.add("Widgets")
+    return run or touched
+
+
 def draws(paths):
     """Whether a round runs the LAYOUT suites. No file list: yes."""
     return paths is None or any(hit(p, LAYOUT) and not hit(p, NO_LAYOUT) for p in paths)
 
 
 # Minutes: build, first launch and unit tests took 15.5 (median of 8 jobs, 2026-12-26), EveryRound 0.7, the LAYOUT suites
-# 5. One Mac up to the owner's 30 (2026-12-25).
-EVERY, SETUP, SUITES, LIMIT = "EveryRound", 16.2, 5, 30
+# 5. One Mac up to LIMIT: slow ones took 1.5 times the plan, and ci.yml stops the job at 120. Every area is more (main: two).
+EVERY, SETUP, SUITES, LIMIT = "EveryRound", 16.2, 5, 75
 
 
 def shares(selected, sets=None, setup=SETUP):
@@ -397,24 +421,26 @@ def main(mode):
             plan = plans(os.environ["PR_NUMBER"])
         except (KeyError, OSError, TypeError, ValueError, subprocess.SubprocessError) as error:
             print(f"::warning::Plan check failed ({type(error).__name__}); its pictures don't count.", file=sys.stderr)
-    passed, changed_paths, kept = None, paths, {}
+    passed, changed_paths, kept, pick = None, paths, {}, areas
     if files is not None and not skip(paths):
         try:
             [pull, *_] = gh(f"pulls/{int(os.environ['PR_NUMBER'])}")
+            pick = about if built(pull) else areas
             if pull["head"]["sha"] != os.environ["PR_HEAD"]:  # An old version's run started again: `files` isn't its list.
                 files = paths = changed_paths = None
             elif passed := since(pull):
                 changed_paths, have = names(passed[0]), shots(passed[1])
         except (KeyError, OSError, TypeError, ValueError, subprocess.SubprocessError, zipfile.BadZipFile) as error:
             print(f"::warning::Last passed round unknown ({type(error).__name__}); testing all this touches.", file=sys.stderr)
-            passed, changed_paths = None, paths
+            passed, changed_paths, pick = None, paths, areas
     layout = draws(changed_paths)
     try:
-        run = areas(files, plan)
+        run = pick(files, plan)
         if passed:
             changed_paths = list(dict.fromkeys(changed_paths))
             app = any(hit(path, APP) for path in changed_paths)  # Core draws the plan's screens too, and no area claims it.
-            run, kept = remaining(run, areas(passed[0], plan if app else ""), plan, have)
+            late = passed[0], plan if app else ""  # Of what changed since: the areas this change or all of it is about.
+            run, kept = remaining(run, areas(*late) & (run | pick(*late)), plan, have)
             print(f"Run {passed[1]} passed. Changed since: {', '.join(map(ascii, changed_paths)) or 'nothing'}. Tests: "
                   f"{', '.join(sorted(run)) or 'units'}. Pictures kept: {len(kept)}.", file=sys.stderr)
         test, screens = shares(run, setup=SETUP + SUITES * layout)
@@ -422,8 +448,7 @@ def main(mode):
         print(f"::warning::ci-ios area check failed ({type(error).__name__}); capturing all.", file=sys.stderr)
         test, screens, kept = "", "", {}  # ci-ios.sh then runs half of every area in each job.
     values = {"skip": skip(paths), "test_areas": test, "screens_areas": screens, "planned": ",".join(pages(plan)),
-              "layout": layout,
-              "timer": paths is None or any(p in TIMER for p in paths)}  # Its pictures aren't carried on: every round.
+              "layout": layout}
     if kept:
         folder = Path(os.environ["RUNNER_TEMP"], "earlier-shots")
         folder.mkdir(exist_ok=True)

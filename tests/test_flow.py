@@ -639,6 +639,7 @@ class DeployTests(unittest.TestCase):
             s = snap([], runs=runs, attempts=attempts)
             return [i["cause"] for i in flow.Incidents(s, flow.Flow(s, NOW), flow.interventions(s), NOW).list]
         self.assertEqual(rescues([first_try]), [])
+        self.assertEqual(rescues([first_try | {"path": ".github/workflows/feed-timer.yml"}]), [])  # Started by hand only.
         self.assertEqual(rescues([first_try, wake]), ["Manual wake"])
         fresh = first_try | {"id": 12, "created": t(5), "conclusion": "success", "title": "Any title"}
         self.assertEqual(rescues([first_try, fresh]), ["Manual wake"])  # A new start after a failed deploy.

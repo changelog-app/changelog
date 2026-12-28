@@ -86,8 +86,8 @@ costs no runner minutes and says nothing about the code; 3× left #341 silent,
 6 h left #719 for a hand re-run. GitHub allows 50 re-runs per run. A job that
 got a runner and died is not this case. None on a conflicting PR or a hand-parked one: green can't
 merge or unpark it (coordinator 2026-12-24, #651, #598). Optional `ci-ios-timer` alone unacquired: no re-run, not red
-(coordinator 2026-12-22, xcode-27 shortage). A real timer red (ran, failed) is a red round like a shard's: repair,
-diagnosis, admission hold (coordinator 2026-12-23, #598). Same for the newest `main` push CI run;
+(coordinator 2026-12-22, xcode-27 shortage). A real timer red (ran, failed) gets repair and
+admission hold (coordinator 2026-12-23, #598); by hand in `feed-timer.yml` since [ADR 0025](0025-ui-test-budget.md), so no red round, no diagnosis. Same for the newest `main` push CI run;
 a merge group (Linux only since 2026-12-26) re-queues every time; never a stall (coordinator relay
 2026-12-15, #249, #253). Held red (coordinator retro 2026-12-19; #428 spent 3
 Copilot rounds on CI plumbing): every failed shard stopped in a setup or

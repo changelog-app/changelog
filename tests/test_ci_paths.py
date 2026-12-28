@@ -90,7 +90,7 @@ class CiPathsTests(unittest.TestCase):
         self.assertEqual(skip({"pulls/7/files": [[{"filename": "Packages/Core/Sources/Core/Feed.swift"}]]}, **pr), "skip=false")
         test, screens = ci_paths.shares(ci_paths.areas(None))
         self.assertEqual(self.run_mode("skip", {}, **pr),  # API error: every area, as on main.
-                         ["skip=false", f"test_areas={test}", f"screens_areas={screens}", "planned=", "layout=true", "timer=true"])
+                         ["skip=false", f"test_areas={test}", f"screens_areas={screens}", "planned=", "layout=true"])
         self.assertEqual({*test.split(","), *screens.split(",")}, ci_paths.areas(None) - {ci_paths.EVERY})
 
     @staticmethod
@@ -277,16 +277,20 @@ extension XCUIApplication {
             self.assertLessEqual(found, areas, code)
             self.assertEqual(len(found - {"WidgetEditor"}), 1, code)  # The editor brings the boards.
 
-    def test_one_mac_until_the_selected_minutes_pass_thirty(self):
-        sets = {n: {"area": n, "minutes": m} for n, m in (("A", 7), ("B", 6), ("C", 5), ("D", 1), (ci_paths.EVERY, 1.3))}
-        self.assertEqual(ci_paths.shares({"A", "B"}, sets), ("A,B", "none"))  # 29.2
-        self.assertEqual(ci_paths.shares({"A", "B", "D"}, sets), ("B,D", "A"))  # 30.2
+    def test_one_mac_unless_it_could_run_into_the_jobs_limit(self):
+        for job in ("ci-ios-test", "ci-ios-screens"):  # Slow Macs took 1.5 times the planned minutes.
+            self.assertLessEqual(1.5 * ci_paths.LIMIT, load_workflow(WORKFLOWS / "ci.yml")["jobs"][job]["timeout-minutes"])
+        self.assertNotIn("none", ci_paths.shares(ci_paths.areas(None)))  # Main's full suite needs both.
+        sets = {n: {"area": n, "minutes": m} for n, m in (("A", 32), ("B", 26), ("C", 25), ("D", 1), (ci_paths.EVERY, 1.3))}
+        self.assertEqual(ci_paths.shares({"A", "B"}, sets), ("A,B", "none"))  # 74.2
+        self.assertEqual(ci_paths.shares({"A", "B", "D"}, sets), ("B,D", "A"))  # 75.2
         self.assertEqual(ci_paths.shares({"A", "B", "C", "D", ci_paths.EVERY}, sets), ("B,C", "A,D"))
         self.assertEqual(ci_paths.shares(set(), sets), ("none", "none"))
-        # The editor stays with the widget boards, which warm its simulator, and takes no second Mac without other areas.
-        sets = {n: {"area": n, "minutes": m} for n, m in (("Widgets", 9), ("WidgetEditor", 8), ("A", 6), ("B", 5))}
-        self.assertEqual(ci_paths.shares({"Widgets", "WidgetEditor"}, sets), ("WidgetEditor,Widgets", "none"))
-        self.assertEqual(ci_paths.shares(set(sets), sets), ("A,B", "WidgetEditor,Widgets"))
+        # The editor stays with the widget boards, which warm its simulator, and the Lock Screen's do too: widgets alone take
+        # no second Mac.
+        sets = {n: {"area": n, "minutes": m} for n, m in (("Widgets", 30), ("LockWidgets", 9), ("WidgetEditor", 28), ("A", 6), ("B", 5))}
+        self.assertEqual(ci_paths.shares({"Widgets", "LockWidgets", "WidgetEditor"}, sets), ("LockWidgets,WidgetEditor,Widgets", "none"))
+        self.assertEqual(ci_paths.shares(set(sets), sets), ("A,B", "LockWidgets,WidgetEditor,Widgets"))
         for paths in (["App/QuickLogStore.swift"], ["App/ErasePhoneButton.swift"], ["Widgets/CareTotalsStrip.swift"],
                       ["Widgets/QuickLogWidget.swift"]):
             self.assertEqual(ci_paths.shares(ci_paths.areas(self.changed(*paths)))[1], "none", paths)
@@ -299,16 +303,87 @@ extension XCUIApplication {
                                         {"user": {"id": 1}, "body": "Factory plan (v1)\n`radial-pump-large-light`"},
                                         {"user": bot, "body": "Factory plan (v1)\n`growth-dark-1` `timeline-dark-2`"}]]}
         self.assertEqual(self.run_mode("skip", files, **pr),
-                         ["skip=false", "test_areas=Settings", "screens_areas=Timeline", "planned=timeline-dark-2", "layout=false", "timer=false"])
+                         ["skip=false", "test_areas=Settings,Timeline", "screens_areas=none", "planned=timeline-dark-2", "layout=false"])
         with patch.object(ci_paths, "registry", side_effect=ValueError):  # Each job then runs its half of everything.
             self.assertEqual(self.run_mode("skip", files, **pr),
-                             ["skip=false", "test_areas=", "screens_areas=", "planned=timeline-dark-2", "layout=false", "timer=false"])
+                             ["skip=false", "test_areas=", "screens_areas=", "planned=timeline-dark-2", "layout=false"])
         del files["issues/5/comments"]  # No answer (nor from #6 above): the paths alone.
         self.assertEqual(self.run_mode("skip", files, **pr),
-                         ["skip=false", "test_areas=Settings", "screens_areas=none", "planned=", "layout=false", "timer=false"])
-        files = {"pulls/7/files": [self.changed("QATour/FeedTimerTour.swift")]}
-        self.assertEqual(self.run_mode("skip", files, **pr),
-                         ["skip=false", "test_areas=none", "screens_areas=none", "planned=", "layout=false", "timer=true"])
+                         ["skip=false", "test_areas=Settings", "screens_areas=none", "planned=", "layout=false"])
+
+    def test_a_mac_builders_pull_request_runs_the_areas_it_is_really_about(self):
+        # ADR 0025: #815 ran twelve areas, seven of them for 3 to 28 of its 418 lines.
+        def about(*sizes, plan="", more=()):
+            return ci_paths.about([f for n, *paths in sizes for f in self.changed(*paths, changes=n)] + list(more), plan)
+        timeline, settings, account = "App/TimelineScreen.swift", "App/SettingsView.swift", "App/AccountScreen.swift"
+        self.assertEqual(about((91, timeline), (9, settings)), {"Timeline"})
+        self.assertEqual(about((90, timeline), (10, settings)), {"Settings", "Timeline"})
+        self.assertEqual(about((91, "Packages/Core/Sources/Core/NursingSplit.swift"), (9, settings)), {"Timeline"})
+        # Only lines that show somewhere count: no service, Core model, test or doc hides a small change on a screen.
+        self.assertEqual(about((9, settings), (500, "App/SyncClient.swift", "Packages/Core/Sources/Core/Journal.swift", "docs/a.md",
+                                               "AppTests/SettingsTests.swift", "Packages/Core/Tests/CoreTests/A.swift")), {"Settings"})
+        self.assertEqual(about((9, "App/New.swift"), (5, timeline)), {"Timeline", "Today"})  # A new screen counts as Today's.
+        # Small, but its picture is in the plan, its list changed, or its test: the test itself, not a helper of it.
+        big = (99, timeline)
+        self.assertEqual(about(big, (1, settings), plan="`settings-dark`"), {"Settings", "Timeline"})
+        self.assertEqual(about(big, (1, settings, "scripts/screenshot-sets/account.json")), {"Account", "Timeline"})
+        self.assertEqual(about(big, (1, "QATour/WidgetRedactionTests.swift", "QATour/PumpTour.swift")), {"Timeline", "Widgets"})
+        for file, code, found in (("AreaScreenshotTests", "func testSettings()", {"Settings", "Timeline"}),
+                                  ("EstimateScreens", "func launchEstimateDetails", {"Timeline"})):
+            path = f"QuickLogUITests/{file}.swift"
+            text = (ROOT / path).read_text(encoding="utf-8")
+            line = next(n for n, row in enumerate(text.splitlines(), 1) if code in row)
+            helper = self.changed(path, **self.edit(text, line))
+            self.assertEqual(about(big, more=helper), found, code)
+        # An icon is a line or two, a picture none. The editor's test needs the widget boards before it.
+        self.assertEqual(about(big, (2, "App/Assets.xcassets/glyph-mixed.imageset/glyph-mixed.svg")),
+                         {"LockWidgets", "LogSheets", "Timeline", "Today", "Widgets"})
+        path = "QuickLogUITests/WidgetScreenshotTests.swift"
+        text = (ROOT / path).read_text(encoding="utf-8")
+        line = next(n for n, row in enumerate(text.splitlines(), 1) if "func testQuickLogEditor()" in row)
+        self.assertEqual(about(big, more=self.changed(path, **self.edit(text, line))), {"Timeline", "WidgetEditor", "Widgets"})
+        # Never none: only a helper changed, or no area has a tenth.
+        self.assertEqual(ci_paths.about(helper), {"Estimates"})
+        many = [f"App/{name}.swift" for name in (
+            "AccountScreen", "BackupShareSheet", "CaregiverCamera", "CaregiverSyncStatus", "DayLine", "EstimateDetailsSheet",
+            "HuckleberryImportSheet", "JournalSyncFeedback", "LogPicker", "PracticeLaunch", "QALiveActivity", "SettingsView")]
+        self.assertEqual(len(about((5, *many))), len(many))
+        self.assertEqual((ci_paths.about([]), ci_paths.about(None)), (set(), ci_paths.areas(None)))
+
+    def test_only_a_mac_builders_pull_request_leaves_touched_areas_out(self):
+        files = [*self.changed("App/TimelineScreen.swift", changes=99), *self.changed("App/SettingsView.swift", changes=1)]
+        app, owner = {"id": 368122559, "type": "Bot"}, {"id": 49215128, "type": "User"}
+        def picked(ref="mac-builder/5-1", user=app, repo="o/r", **more):
+            pull = {"number": 7, "body": "", "created_at": "2026-12-28T10:00:00Z", "user": user, "base": {"repo": {"full_name": "o/r"}},
+                    "head": {"sha": "b" * 40, "ref": ref, "repo": repo and {"full_name": repo}}}
+            return self.run_mode("skip", {"pulls/7/files": [files], "pulls/7": [pull], **more}, PR_NUMBER="7", PR_HEAD="b" * 40)[1]
+        runs = {"actions/workflows/ci.yml/runs": [{"workflow_runs": []}]}
+        for user in (app, owner):
+            self.assertEqual(picked(user=user, **runs), "test_areas=Timeline")
+        for more in ({"ref": "copilot/fix"}, {"ref": "fix/mac-builder/5-1"}, {"user": {"id": 5, "type": "User"}}, {"repo": "x/r"},
+                     {"repo": None}):
+            self.assertEqual(picked(**more, **runs), "test_areas=Settings,Timeline", more)
+        # After a passed round: an area changed since runs if that change alone, or all of the pull request, is about it. So a
+        # small fix is tested, and `main`'s own lines in a shared file don't hide the pull request's.
+        old, both = "a" * 40, [{"files": files, "status": "diverged"}]
+        shots = {n: b"" for own in ci_paths.registry().values() for n in own.get("light", []) + own.get("dark", [])}
+        def later(since, main=(), status="ahead", **more):
+            with patch.object(ci_paths, "shots", return_value=shots), tempfile.TemporaryDirectory() as folder, \
+                    patch.dict(os.environ, RUNNER_TEMP=folder):
+                return picked(**{
+                    "actions/workflows/ci.yml/runs": [{"workflow_runs": [{"id": 3, "head_sha": old, "pull_requests": [{"number": 7}],
+                                                                           "created_at": "2026-12-28T10:00:03Z"}]}],
+                    "actions/runs/3/jobs": [{"jobs": [{"name": n, "conclusion": "success"} for n in ("ci-ios-test", "ci-ios")]}],
+                    f"compare/{old}...{'b' * 40}": [{"files": since, "status": status}],
+                    f"compare/{old}...main": [{"files": list(main), "status": "diverged"}],
+                    f"compare/main...{old}": both, f"compare/main...{'b' * 40}": both, **more})
+        self.assertEqual(later([files[1]]), "test_areas=Settings")
+        self.assertEqual(later([files[0] | {"changes": 2}], self.changed("App/SettingsView.swift", changes=300)),
+                         "test_areas=Settings,Timeline")
+        self.assertEqual(later([files[0] | {"changes": 50}, files[1]]), "test_areas=Timeline")
+        # Any doubt about that round: everything it touches.
+        for doubt in ({"status": "diverged"}, {f"compare/main...{old}": None}, {"actions/workflows/ci.yml/runs": None}):
+            self.assertEqual(later([files[1]], **doubt), "test_areas=Settings,Timeline", doubt)
 
     def later_round(self, then, now, since, plan="", had=None, passed=("success", "success"), expired=False, status="ahead",
                     live="b" * 40, merged=(), opened="2026-12-27T10:00:00Z", **more):
@@ -437,7 +512,7 @@ extension XCUIApplication {
             self.assertEqual([c.args[0].split("name=")[1] for c in api.call_args_list if "name=" in c.args[0]], list(ci_paths.SHOTS))
 
     def test_without_a_known_passed_round_everything_the_pull_request_touches_runs(self):
-        timeline, tour = self.changed("App/TimelineScreen.swift"), self.changed("QATour/FeedTimerTour.swift")
+        timeline = self.changed("App/TimelineScreen.swift")
         for case in ({"passed": ("success", "failure")}, {"passed": ("cancelled", "success")}, {"status": "diverged"},
                      {"since": timeline * 300}, {"then": timeline * 300}, {"merged": timeline * 300},
                      {"actions/runs/3/artifacts": None}, {"actions/workflows/ci.yml/runs": None},
@@ -450,9 +525,7 @@ extension XCUIApplication {
             self.assertEqual(self.later_round(timeline, timeline, [])[0], {"Timeline"})
         # An old version's run started again: GitHub's file list belongs to the newest one.
         areas, out, _ = self.later_round(timeline, timeline, [], live="c" * 40)
-        self.assertEqual((areas, out["layout"], out["timer"]), (ci_paths.areas(None) - {ci_paths.EVERY}, "true", "true"))
-        # The timer job's pictures aren't carried on, so it runs in every round.
-        self.assertEqual(self.later_round(tour, tour, [])[1]["timer"], "true")
+        self.assertEqual((areas, out["layout"]), (ci_paths.areas(None) - {ci_paths.EVERY}, "true"))
 
     def test_layout_suites_run_when_something_they_draw_changed(self):
         for path in ("Widgets/QuickLogFace.swift", "Widgets/NewFace.swift", "Shared/CareDayLine.swift", "Shared/MinuteText.swift",
@@ -462,7 +535,7 @@ extension XCUIApplication {
             self.assertTrue(ci_paths.draws(["App/QuickLogStore.swift", path]), path)
         self.assertTrue(ci_paths.draws(None))
         # Their 5 minutes count: with them this round needs a second Mac.
-        sets = {"a.json": {"area": "A", "minutes": 6}, "b.json": {"area": "B", "minutes": 5}}
+        sets = {"a.json": {"area": "A", "minutes": 28}, "b.json": {"area": "B", "minutes": 27}}
         self.assertEqual(ci_paths.shares({"A", "B"}, sets), ("A,B", "none"))
         self.assertEqual(ci_paths.shares({"A", "B"}, sets, ci_paths.SETUP + ci_paths.SUITES), ("B", "A"))
 
