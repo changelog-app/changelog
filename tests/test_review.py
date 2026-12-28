@@ -277,7 +277,9 @@ class ReviewTests(unittest.TestCase):
                                  files if "/files" in path else []), \
                     patch.object(review, "screenshot_status", return_value=None):
                 review.collect()
-                return "\nbuilder=true\n" in Path(directory, "out").read_text()
+                out = Path(directory, "out").read_text()
+                self.assertEqual("captures only the areas the diff is mainly about" in out, "\nbuilder=true\n" in out)
+                return "\nbuilder=true\n" in out
         self.assertTrue(flag("mac-builder/770-1"))
         for other in ("fix/mac-builder/770-1", "mac-builder-770", "copilot/mac-builder"):
             self.assertFalse(flag(other), other)

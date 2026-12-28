@@ -25,6 +25,8 @@ module FactoryWorkflowInvariants
   AGENT_QA = ".github/workflows/agent-qa.yml"
   # Owner 2026-12-26 (ADR 0026), pilot by hand, owner's account only. The Mac never gets a write token.
   BUILDER = ".github/workflows/mac-builder.yml"
+  TIMER = ".github/workflows/feed-timer.yml"
+  MACS = [CI, AGENT_QA, BUILDER, TIMER].freeze
   BY_OWNER = ["github.actor_id == '49215128'", "github.triggering_actor == 'kivarsha'"].freeze
   JUDGE = ".github/workflows/factory-qa-judge.lock.yml"
   DIAGNOSE = ".github/workflows/factory-diagnose.lock.yml"
@@ -243,8 +245,8 @@ module FactoryWorkflowInvariants
     end
     jobs.each do |id, job|
       mapping(job)
-      raise ArgumentError, "dynamic runner" if [CI, AGENT_QA, BUILDER].include?(path) && job["runs-on"].to_s.include?("${{")
-      if [CI, AGENT_QA, BUILDER].include?(path) && (job["runs-on"].to_s.match?(/\A(?:macos|xcode)/) || XCODE.key?(job["runs-on"]))
+      raise ArgumentError, "dynamic runner" if MACS.include?(path) && job["runs-on"].to_s.include?("${{")
+      if MACS.include?(path) && (job["runs-on"].to_s.match?(/\A(?:macos|xcode)/) || XCODE.key?(job["runs-on"]))
         version = XCODE[job["runs-on"]]
         raise ArgumentError, "unpinned Xcode" unless version && (job["runs-on"] == "xcode-27" || (path == CI && id == "build")) &&
           job["env"].is_a?(Hash) && job["env"]["DEVELOPER_DIR"] == "/Applications/Xcode_#{version}.app/Contents/Developer" &&

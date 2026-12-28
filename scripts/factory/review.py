@@ -611,6 +611,11 @@ def collect():
              # Owner 2026-12-25: a round captures what the diff touches (scripts/ci_paths.py `areas`).
              "present; the factory links it under your verdict. A round captures light and dark only for the areas "
              "this diff touches and the pictures its plan maps; do not require others")
+    builder = (pr["head"].get("ref") or "").startswith(BUILDER)
+    if builder:  # ADR 0025, `ci_paths.about`: demanding the others would cost a fix round that can't take them either.
+        shots += (". This pull request's round captures only the areas the diff is mainly about and the pictures its plan maps. "
+                  "Another screen it visibly changes has its valid pictures when a screen test captures it in light and "
+                  "dark: main's full suite takes them")
     adds, dels = sum(f["additions"] for f in files), sum(f["deletions"] for f in files)
     # Coordinator 2026-12-21 (#541 built #528's sparse and long-gap states off the approved mockups).
     try:
@@ -632,7 +637,7 @@ def collect():
             f"Pull request diff (whole files, app code first):")
     # Partial = the verdict can't confirm delivery: files not shown, a plan cut, or source criteria unverified.
     outputs(context=text, **parts(diffs), design="", last="true" if last else "",
-            builder="true" if (pr["head"].get("ref") or "").startswith(BUILDER) else "",
+            builder="true" if builder else "",
             partial="true" if unreviewed or not whole else "false",
             screenshots_url=evidence if evidence and evidence != "pending" else "")
     if evidence == "pending":

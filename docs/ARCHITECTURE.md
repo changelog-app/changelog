@@ -352,9 +352,9 @@ then use the same save and retry path as Today and upload like other background 
 The extension reads only the kind cache and activity state, which carries the nursing side. The DEBUG simulator
 gallery renders the same faces for the `LiveActivity` screenshot set.
 
-On timer PRs, the path-gated `ci-ios-timer` job runs `bash scripts/capture-feed-timer.sh`.
-It is not a required check. A real red (it ran, test failed; #598) still gets the repair round, a diagnosis on its
-second round, and holds critic PRs from the queue; unacquired never does (#588). Its test call goes through
+Job `ci-ios-timer` in `feed-timer.yml` runs `bash scripts/capture-feed-timer.sh`, by hand only (ADR 0025):
+`gh workflow run feed-timer.yml --ref <branch>`. It is not a required check. A real red (it ran, test failed; #598) still gets a repair request
+and holds critic PRs from the queue, but is no red round and gets no diagnosis (`red_history` reads `ci.yml` only); unacquired never does (#588). Its test call goes through
 `xcfail.py` (1 try) for the assertion annotation. It builds its own ad-hoc-signed app and verifies the App Group
 entitlements. In CI it uses the image’s existing iPhone 17 simulator (iOS 27 or newer) to skip
 a fresh simulator’s migration; locally it creates a signed-out one and deletes it on exit.
@@ -933,9 +933,10 @@ from GitHub → every area.
 GitHub's difference of the two versions, only files the PR touches, plus those of them `main` changed too, merged in or not. App code among them →
 the plan's areas too. `paths` hands the other pictures of that round to the review as artifact `quick-log-screenshots-earlier`; an owed picture it
 lacks → its area runs. Doubt → all touched areas.
-`ci_paths.shares`: setup 16.2 min (+5 with the layout suites) + `minutes` ≤ 30 → all on `ci-ios-test`, else the longest areas go in turn to the job
-with less; the widget editor runs after the widget boards, in the same job, Lock Screen faces too (36 min on one Mac if nothing else runs, all three
-and the layout suites).
+`ci_paths.about`: a PR the Mac builder made runs, of the areas it touches, only those it is really about: ≥10% of the changed lines that show on a screen,
+own test or set changed, picture named by the plan (ADR 0025).
+`ci_paths.shares`: setup 16.2 min (+5 with the layout suites) + `minutes` ≤ 75 → all on `ci-ios-test`, else (main's full suite always) the longest
+areas go in turn to the job with less; the widget editor runs after the widget boards, in the same job, Lock Screen faces too.
 `ci-ios-test` adds unit tests and `EveryRound`. Two of the suites draw every widget and Live Activity state (5 min):
 they run when a PR changes what they draw (`ci_paths.LAYOUT`; after a passed round, since then) or GitHub gives no file list, else only in main's full
 suite. Update `minutes` when a test grows.

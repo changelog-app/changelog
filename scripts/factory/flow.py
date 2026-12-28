@@ -52,8 +52,9 @@ IDEA_HOLDS = ("factory:halt", "factory:parked", "factory:rejected", "factory:blo
 # The factory gave up on its own.
 STUCK = ("factory:stalled", "factory:plan-failed")
 OWNER_LABELS = {"factory:halt", "factory:blocked", "shelved", "design:approved", "decision:made"}
-# Starting a deploy or a Mac build by hand is planned work, unless the one before it failed. With each job's time limit.
-BY_HAND = {"supabase-deploy.yml": timedelta(minutes=15), "mac-builder.yml": timedelta(minutes=180)}
+# Starting a deploy, a Mac build or the feed timer by hand is planned work, unless the one before it failed. With each job's time limit.
+BY_HAND = {"supabase-deploy.yml": timedelta(minutes=15), "mac-builder.yml": timedelta(minutes=180),
+           "feed-timer.yml": timedelta(minutes=40)}
 RECOVERED = {"failure", "cancelled", "timed_out", "startup_failure"}
 OPS = {"labeled", "unlabeled", "closed", "reopened", "added_to_merge_queue", "removed_from_merge_queue", "merged",
        "ready_for_review", "convert_to_draft", "head_ref_force_pushed"}

@@ -405,20 +405,19 @@ class ScreenshotExportTests(unittest.TestCase):
 
 
 class QATourManifestTests(unittest.TestCase):
-    def test_timer_capture_runs_in_own_path_gated_job(self):
-        # Run 50480788287: capture inside ci-ios-screens hit the 70-min timeout after the full screens pass.
-        jobs = load_workflow(WORKFLOWS / "ci.yml")["jobs"]
+    def test_timer_capture_starts_by_hand_only(self):
+        # ADR 0025: 46 finished runs, 23 of them red, never for a fault of the app. The job keeps the name the factory reads.
         scripts = WORKFLOWS.parent.parent / "scripts"
         tour = (scripts / "qa-tour.sh").read_text()
         self.assertNotIn("capture-feed-timer.sh", tour)
         self.assertNotIn("FRESH_TIMER_SIMULATOR", tour)
-        capture = [name for name, job in jobs.items() for step in job.get("steps", [])
-                   if "bash scripts/capture-feed-timer.sh" in step.get("run", "")]
-        self.assertEqual(capture, ["ci-ios-timer"])
-        job = jobs["ci-ios-timer"]
-        self.assertIn("needs.paths.outputs.timer == 'true'", job["if"])
-        self.assertIn("github.event_name == 'pull_request'", job["if"])
-        self.assertEqual(job["permissions"], {"contents": "read"})
+        capture = {(path.name, name) for path in WORKFLOWS.glob("*.yml") if "capture-feed-timer.sh" in path.read_text()
+                   for name, job in load_workflow(path)["jobs"].items() for step in job.get("steps", [])
+                   if "bash scripts/capture-feed-timer.sh" in step.get("run", "")}
+        self.assertEqual(capture, {("feed-timer.yml", "ci-ios-timer")})
+        workflow = load_workflow(WORKFLOWS / "feed-timer.yml")
+        self.assertEqual(workflow["true"], {"workflow_dispatch": None})
+        self.assertEqual(workflow["jobs"]["ci-ios-timer"]["permissions"], {"contents": "read"})
         script = (scripts / "capture-feed-timer.sh").read_text()
         self.assertIn('"${simulator_signing_args[@]}" build-for-testing', script)
         self.assertIn("check_app_group", script)

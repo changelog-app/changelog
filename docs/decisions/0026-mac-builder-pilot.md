@@ -21,7 +21,7 @@ made mergeable by one agent on a free Mac. Planning, review and release stay.
   `issues: read`, `pull-requests: read` for that; still no write.
 - Review ([owner 2026-12-27, from chat](https://github.com/changelog-app/changelog/pull/785#issuecomment-8132258441)): PR from `mac-builder/*` in this repository, never a fork → must-fix only for a real
   defect, a missing part of the idea, a data or privacy risk, a security problem; a changed
-  screen needs its light and dark picture. Rest = nit
+  screen needs its light and dark picture (outside the areas its round runs, [ADR 0025](0025-ui-test-budget.md): a screen test that takes both). Rest = nit
   ([ADR 0015](0015-adversarial-review.md)). Still one independent review per PR, same tests, same merge rules.
   Branch name decides: a hand-pushed commit on such a branch gets the same list. Pushing there needs write access.
 - PR the factory App opened from `mac-builder/*` in this repository = the owner's own
@@ -47,7 +47,7 @@ made mergeable by one agent on a free Mac. Planning, review and release stay.
      Fail fast: standard means can't do what the plan promises, or third attempt failed → `builder stuck`, report in the
      job summary. No workaround.
   3. `builder done` needs lint, unit test classes the agent names and, for a changed app file, the idea's own screen test on the
-     same code. Then the Mac is free. Which screen test is the agent's choice; the PR round runs every touched area. Stops mistakes,
+     same code. Then the Mac is free. Which screen test is the agent's choice; the PR round runs the areas the change is really about ([ADR 0025](0025-ui-test-budget.md)). Stops mistakes,
      not a hostile agent: it could write the marks itself.
 - Only necessary tests, each once (owner 2026-12-28, from chat). `builder unit CLASS...`: classes for this change, every changed or
   new one among them, or `builder done` refuses. Rest: `ci-ios-test` runs all of `CoreAppTests` in each PR round that touches the
