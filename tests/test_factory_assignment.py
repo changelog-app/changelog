@@ -305,6 +305,17 @@ class AssignmentTests(unittest.TestCase):
         read = self.queue([view], [view], [other], runs=[run])
         read["issues?state=open&per_page=100"][0]["labels"].append({"name": a.UNBLOCKER})
         self.assertEqual(self.number(read), 3)  # Never built twice, whatever its priority.
+        script = ["scripts/factory/flow.py"]
+        self.assertEqual(self.number(self.queue(script, [view], runs=[run])), 2)  # Nor without app files, which holds no other.
+        self.assertIsNone(self.number(self.queue(script, runs=[run])))
+        named = self.flight | {"body": "Fixes #1"}
+        self.assertEqual(self.number(self.queue(script, [view], pulls=[named], files={10: script})), 2)
+        reserved = self.queue(script)
+        reserved["issues?state=open&per_page=100"][0]["assignees"] = [{"id": a.COPILOT}]
+        reserved["graph:1"] = {"timelineItems": {"nodes": []}, "closedByPullRequestsReferences": {"totalCount": 0, "nodes": []}}
+        reserved.checks = {}
+        with patch.object(a, "Reads", return_value=reserved):
+            self.assertEqual(a.builder_held(REPO, 1, allowed), "it is in progress already")
         read.checks = {}
         with patch.object(a, "Reads", return_value=read):
             self.assertIn(f"#1 changes {view} too", a.builder_held(REPO, 2, allowed))

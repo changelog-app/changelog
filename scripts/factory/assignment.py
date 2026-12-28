@@ -311,8 +311,8 @@ def building(read, ideas):
 
 def in_flight(read, issues, pulls, seats, allowed):
     """{open PR or idea in progress: its app files}: a PR's changed files plus the plans of the open ideas it names, an
-    idea's plan before its PR. Empty = not known yet, nothing pushed and a `vague` plan; work known to change no app file
-    is left out."""
+    idea's plan before its PR. Empty = not known yet, nothing pushed and a `vague` plan. None = in progress, holds no app
+    file (or its PR's entry has them)."""
     ideas, opened, found = {i["number"] for i in issues}, {p["number"]: p for p in pulls}, {}
     for n in {*seats, *(p["number"] for p in pulls if local(read.repo, p, allowed)), *building(read, ideas)}:
         changed, plans = set(), {n}
@@ -322,8 +322,8 @@ def in_flight(read, issues, pulls, seats, allowed):
             changed = set(names(read(f"pulls/{n}/files?per_page=100")))
             plans = ideas & {int(m) for m in LINKS.findall(pull["body"] or "")}
         files = changed.union(*(plan_paths(read, i) for i in plans))
-        if app(files) or not files:
-            found[n] = app(files) if changed or not vague(files) else set()
+        found = dict.fromkeys(plans) | found
+        found[n] = None if files and not app(files) else app(files) if changed or not vague(files) else set()
     return found
 
 
@@ -332,10 +332,13 @@ def held(read, issue, plan, busy):
     all. An unblocker keeps its priority."""
     if issue["number"] in (busy or ()):
         return "it is in progress already"
-    if UNBLOCKER in labels(issue) or busy == {}:
+    if UNBLOCKER in labels(issue):
         return None
     if busy is None:
         return "the files of current work can't be read"
+    busy = {n: files for n, files in busy.items() if files is not None}
+    if not busy:
+        return None
     mine = app(unrecorded(read, plan_paths, read, issue["number"], plan) or ())
     if vague(mine):
         return "its plan names no app source file and other app work is in progress: " + ", ".join(f"#{n}" for n in sorted(busy))
