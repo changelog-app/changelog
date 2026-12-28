@@ -4,12 +4,12 @@ import SwiftUI
 import WidgetKit
 
 enum QuickLogSlot: String, AppEnum {
-  case empty, off, bottle, wet, dirty, nursing, pump
+  case empty, off, bottle, wet, dirty, mixed, nursing, pump
 
   static let typeDisplayRepresentation: TypeDisplayRepresentation = "Quick log button"
   static let caseDisplayRepresentations: [Self: DisplayRepresentation] = [
     .empty: "Empty", .off: "Off", .bottle: "Bottle", .wet: "Wet",
-    .dirty: "Dirty", .nursing: "Nursing", .pump: "Pump",
+    .dirty: "Dirty", .mixed: "Mixed", .nursing: "Nursing", .pump: "Pump",
   ]
 }
 

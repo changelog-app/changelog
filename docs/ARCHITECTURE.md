@@ -10,7 +10,7 @@ calls `CareLog.commitVerified` with its exact amount and milk type, preserving n
 Keep author attribution and `finishSave` for shared logs. Without a match,
 return `OpenBottleSheetIntent` to open the Today sheet.
 
-After a verified Bottle, Wet or Dirty widget save, one publication queue block writes
+After a verified Bottle, Wet, Dirty or Mixed widget save, one publication queue block writes
 the snapshot, updates `confirmation.json` and reloads once. Any other publication
 clears the counts, even for identical content. An unchanged sync merge skips publication.
 Clear on foreground and erase. At process start, clear only expired counts.
@@ -313,6 +313,7 @@ It also checks the redacted Quick log keeps the chosen idle keys in order whatev
 timer's intent (an omitted timer stops in the app; owner decision on #626) and timer keys speak only their kind.
 `testLockWidgetFaces` also checks Large keeps its totals strip at the xxLarge cap.
 Quick log uses one `AppIntentConfiguration`, with four optional positions on small and five numbered slots on medium.
+Default on both sizes: Bottle, Mixed, Nursing, Pump. Core maps Today's Diaper to Mixed; Wet and Dirty are explicit picks.
 Unset positions fall back to the saved `first` through `fourth` choices, including Off.
 Keep the existing widget kind. WidgetKit stores slots per widget. Core resolves them against
 the current Today settings and keeps running timers reachable, except while iOS hides details (above).

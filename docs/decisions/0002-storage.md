@@ -155,9 +155,10 @@ The app copies that bottle's exact amount and milk type, including a missing typ
 Without a match, open the Bottle sheet. Save only on submission.
 
 After a verified widget save, allow `confirmation.json` beside `snapshot.json`
-with the same protection and backup exclusion. Store only Bottle, Wet and Dirty
-tap counts and one expiry. No milk type in either file. Never show or speak
-confirmations under privacy redaction, on the Lock Screen or in StandBy.
+with the same protection and backup exclusion. Store only Bottle, Wet, Dirty and Mixed
+tap counts and one expiry. Mixed: [recorded choice A on #799](https://github.com/changelog-app/changelog/issues/799).
+Its count is optional, so a file from an older build still decodes and is deleted at expiry.
+No milk type in either file. Never show or speak confirmations under privacy redaction, on the Lock Screen or in StandBy.
 Clear on any other publication, app foreground, erase or expiry.
 At process start, remove only expired confirmations so consecutive taps can accumulate.
 

@@ -76,6 +76,8 @@ struct WidgetFaceLayoutTests {
     }
   }
 
+  private static let standard: [QuickLogWidgetLayout.Tile] = [.bottle, .mixed, .nursing, .pump]
+
   /// Quick log shows no clock time and no side, so one locale and one of each kind of state cover it.
   @Test(arguments: [LegibilityWeight.regular, .bold])
   func quickLog(weight: LegibilityWeight) throws {
@@ -86,7 +88,7 @@ struct WidgetFaceLayoutTests {
     ]
     let plain = states().filter { names.contains($0.name) }
     #expect(plain.count == names.count)
-    let taps = QuickLogConfirmation(bottle: 2, wet: 12, dirty: 1, expiry: now + 60)
+    let taps = QuickLogConfirmation(bottle: 2, wet: 12, dirty: 1, mixed: 2, expiry: now + 60)
     let fixtures =
       plain.map { ($0, nil) }
       + plain.filter { ["idle", "both timers"].contains($0.name) }.map {
@@ -101,8 +103,8 @@ struct WidgetFaceLayoutTests {
           // One to five keys with and without timers. The other states change only labels, so the full face is enough.
           let most = family == .systemSmall ? 4 : 5
           let counts = ["idle", "both timers"].contains(fixture.name) ? Array(1...most) : [most]
-          for count in counts {
-            let selected = Array(tiles.prefix(count))
+          for selected in counts.map({ Array(tiles.prefix($0)) }) + [Self.standard] {
+            let count = selected.count
             let slots =
               selected.map(QuickLogWidgetLayout.Slot.action)
               + Array(repeating: .off, count: 5 - count)
@@ -117,6 +119,7 @@ struct WidgetFaceLayoutTests {
                   fixture.content, selected: selected, logged: confirmation != nil),
                 // Listed on #671: https://github.com/changelog-app/changelog/issues/671#issuecomment-8110685566
                 known: confirmation != nil && family == .systemSmall && count == 4
+                  && selected.contains(.wet)
                   && ["320", "375x667"].contains(proposal.screen)
                   ? "Logged 12 glyph-wet key label truncated" : nil)
             }

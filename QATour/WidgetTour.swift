@@ -49,8 +49,8 @@ extension ShippedFlowsTests {
   @MainActor
   private func checkHiddenQuickLog(_ tour: QATour, mode: String, privacy: [String]) throws {
     let idle = try hiddenKeys(tour)
-    let small = ["Log bottle", "Log wet diaper", "Log dirty diaper", "Nursing"]
-    try tour.check(idle.map { $0.map(\.label) } == [small, small + ["Pump"]], "\(idle)")
+    let keys = ["Log bottle", "Log mixed diaper", "Nursing", "Pump"]
+    try tour.check(idle.map { $0.map(\.label) } == [keys, keys], "\(idle)")
     for fixture: QuickLogFixture in [.running, .both] {
       tour.launch(mode, extra: quickLogFaceArguments(fixture, mode: mode) + privacy)
       let running = try hiddenKeys(tour)
@@ -58,7 +58,7 @@ extension ShippedFlowsTests {
     }
     tour.launch(mode, extra: quickLogFaceArguments(.two, mode: mode) + privacy)
     let chosen = try hiddenKeys(tour)
-    let expected = QuickLogFixture.two.buttons(for: .small)
+    let expected = QuickLogFixture.two.buttons
     try tour.check(chosen.map { $0.map(\.label) } == [expected, expected], "\(chosen)")
     tour.launch(mode, extra: quickLogFaceArguments(.added, mode: mode) + privacy)
     let omitted = try hiddenKeys(tour)
@@ -106,7 +106,7 @@ extension ShippedFlowsTests {
           let face = tour.element("widget-\(size.rawValue)")
           try tour.require(face)
           let labels = fixture.observedButtons(in: face)
-          try tour.check(labels == fixture.buttons(for: size), "\(size) buttons: \(labels)")
+          try tour.check(labels == fixture.buttons, "\(size) buttons: \(labels)")
           if fixture == .practice { try tour.require(face.staticTexts["Practice"]) }
           if fixture == .demo { try tour.require(face.staticTexts["Demo"]) }
           if fixture == .unavailable { try tour.require(face.staticTexts["Unavailable"]) }

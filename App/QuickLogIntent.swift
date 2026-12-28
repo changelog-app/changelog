@@ -3,13 +3,14 @@ import Core
 import Foundation
 
 enum QuickLogAction: String, AppEnum {
-  case startNursing, stopNursing, startPumping, stopPumping, wet, dirty
+  case startNursing, stopNursing, startPumping, stopPumping, wet, dirty, mixed
 
   static let typeDisplayRepresentation: TypeDisplayRepresentation = "Quick log action"
   static let caseDisplayRepresentations: [Self: DisplayRepresentation] = [
     .startNursing: "Start nursing", .stopNursing: "Stop nursing",
     .startPumping: "Start pumping", .stopPumping: "Stop pumping",
     .wet: "Log wet diaper", .dirty: "Log dirty diaper",
+    .mixed: "Log mixed diaper",
   ]
 }
 
@@ -55,6 +56,7 @@ struct QuickLogIntent: AppIntent {
       switch action {
       case .wet: kind = .diaper(.wet)
       case .dirty: kind = .diaper(.dirty)
+      case .mixed: kind = .diaper(.mixed)
       case .startNursing: kind = .nursingStart(side: nil)
       case .startPumping: kind = .pumpStart
       case .stopNursing, .stopPumping:
@@ -74,6 +76,7 @@ struct QuickLogIntent: AppIntent {
         switch action {
         case .wet: .wet
         case .dirty: .dirty
+        case .mixed: .mixed
         default: nil
         }
       switch try await env.commitVerified(kind, access: access, confirming: confirmation) {

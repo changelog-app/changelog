@@ -78,10 +78,13 @@ struct QuickLogFaceFitTests {
 
   private func layouts() -> [[[Key]]] {
     let choices: [QuickLogWidgetLayout.Tile] = [.wet, .bottle, .nursing, .pump, .dirty]
-    return (2...5).flatMap { count -> [[[Key]]] in
+    let picks =
+      (2...5).map { Array(choices.prefix($0)) }
+      + [[.bottle, .mixed, .nursing, .pump], [.wet, .dirty, .mixed, .nursing, .pump]]
+    return picks.flatMap { pick -> [[[Key]]] in
       let slots =
-        choices.prefix(count).map { QuickLogWidgetLayout.Slot.action($0) }
-        + Array(repeating: .off, count: 5 - count)
+        pick.map { QuickLogWidgetLayout.Slot.action($0) }
+        + Array(repeating: .off, count: 5 - pick.count)
       return [(false, false), (true, false), (false, true), (true, true)].map { nursing, pumping in
         QuickLogFace.layout(
           LogButtonPreferences(), slots: slots, small: false, nursing: nursing, pumping: pumping,
@@ -101,6 +104,7 @@ struct QuickLogFaceFitTests {
   ) -> [QuickLogWidgetLayout.Tile: KeySize] {
     let keys: [QuickLogWidgetLayout.Tile: (title: String, glyph: String)] = [
       .wet: ("Wet", "glyph-wet"), .dirty: ("Dirty", "glyph-dirty"),
+      .mixed: ("Mixed", "glyph-mixed"),
       .bottle: ("Bottle", "glyph-bottle"), .nursing: ("Nursing", "glyph-nurse"),
       .pump: ("Pump", "glyph-pump"),
     ]

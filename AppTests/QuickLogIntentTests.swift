@@ -10,7 +10,10 @@ struct QuickLogIntentTests {
     let url: URL
     let env: ShortcutEnvironment
 
-    init(readBack: (@Sendable (URL, UInt64) throws -> Data)? = nil) throws {
+    init(
+      readBack: (@Sendable (URL, UInt64) throws -> Data)? = nil,
+      publisher: SnapshotPublisher = SnapshotPublisher(write: { _ in }, reload: {})
+    ) throws {
       let suite = UUID().uuidString
       self.suite = suite
       url = FileManager.default.temporaryDirectory.appending(path: "\(suite)/events.jsonl")
@@ -23,7 +26,7 @@ struct QuickLogIntentTests {
 
       env = ShortcutEnvironment(
         journal: journal, defaults: try #require(UserDefaults(suiteName: suite)),
-        publisher: SnapshotPublisher(write: { _ in }, reload: {}),
+        publisher: publisher,
         modeStore: DemoModeStore(
           applicationSupport: url.deletingLastPathComponent(), realJournal: journal),
         protectedDataAvailable: { false })
@@ -70,6 +73,33 @@ struct QuickLogIntentTests {
     await #expect(throws: CareIntentError.self) {
       try await intent.save(env: fixture.env) { .real }
     }
+  }
+
+  @Test(arguments: [true, false])
+  func mixedTapWhileLockedConfirmsOnlyAVerifiedSave(verified: Bool) async throws {
+    let group = URL.temporaryDirectory.appending(path: UUID().uuidString)
+    let publisher = SnapshotPublisher(
+      write: { _ in }, reload: {}, confirmationContainer: group)
+    let unverified: @Sendable (URL, UInt64) throws -> Data = { _, _ in Data() }
+    let fixture = try Fixture(readBack: verified ? nil : unverified, publisher: publisher)
+    defer {
+      fixture.cleanUp()
+      try? FileManager.default.removeItem(at: group)
+    }
+    let intent = QuickLogIntent(action: .mixed)
+    if verified {
+      try await intent.save(env: fixture.env) { .real }
+      let events = try await fixture.env.journal.load()
+      #expect(events.map(\.kind) == [CareEvent.Kind.diaper(.mixed)])
+    } else {
+      await #expect(throws: CareIntentError.self) {
+        try await intent.save(env: fixture.env) { .real }
+      }
+    }
+    await publisher.finishPublication()
+    let taps = CareWidgetFile.confirmation(in: group)
+    #expect(taps?.mixed == (verified ? 1 : nil))
+    #expect((taps == nil) == !verified)
   }
 
   @Test func publicationReloadsAllJournalWidgets() {

@@ -80,13 +80,31 @@ struct QuickLogPreferencesTests {
 
   @Test func widgetDefaultsFollowSettingsOrder() {
     let custom = LogButtonPreferences(order: [.pump, .diaper, .bottle, .nursing])
-    #expect(widgetRows(preferences: custom) == [[.pump, .wet], [.dirty, .bottle]])
-    #expect(
-      widgetRows(small: false, preferences: custom) == [
-        [.pump, .wet, .dirty], [.bottle, .nursing],
-      ])
+    #expect(widgetRows(preferences: custom) == [[.pump, .mixed], [.bottle, .nursing]])
+    #expect(widgetRows(small: false, preferences: custom) == widgetRows(preferences: custom))
     #expect(
       widgetRows([.off, .off, .off, .off], preferences: custom) == widgetRows(preferences: custom))
+  }
+
+  @Test(arguments: [true, false])
+  func widgetDefaultHasOneMixedDiaperButton(small: Bool) {
+    #expect(widgetRows(small: small) == [[.bottle, .mixed], [.nursing, .pump]])
+    let noDiaper = LogButtonPreferences(hidden: [.diaper])
+    #expect(widgetRows(small: small, preferences: noDiaper) == [[.bottle, .nursing], [.pump]])
+    #expect(
+      widgetRows([.action(.wet)], small: small, preferences: noDiaper)
+        == [[.wet, .bottle], [.nursing, .pump]])
+  }
+
+  @Test func emptySlotsBesidePickedWetAndDirtyFollowTheDefault() {
+    let picked: [QuickLogWidgetLayout.Slot] = [.action(.wet), .action(.dirty)]
+    #expect(widgetRows(picked) == [[.wet, .dirty], [.bottle, .mixed]])
+    #expect(
+      widgetRows(picked, nursing: true, pumping: true) == [[.wet, .dirty], [.nursing, .pump]])
+    #expect(widgetRows(picked, small: false) == [[.wet, .dirty, .bottle], [.mixed, .nursing]])
+    #expect(
+      widgetRows(picked, small: false, pumping: true)
+        == [[.wet, .dirty, .bottle], [.mixed, .pump]])
   }
 
   @Test func widgetReservesExplicitChoicesBeforeFillingGaps() {
@@ -94,16 +112,16 @@ struct QuickLogPreferencesTests {
     #expect(
       widgetRows(
         [.empty, .action(.bottle), .action(.pump), .action(.bottle)], preferences: settings)
-        == [[.wet, .bottle], [.pump]])
+        == [[.mixed, .bottle], [.pump]])
     #expect(widgetRows([.action(.dirty), .off, .action(.bottle), .off]) == [[.dirty, .bottle]])
     #expect(
       widgetRows([.action(.dirty), .off, .empty, .off, .action(.pump)], small: false)
         == [[.dirty, .bottle], [.pump]])
   }
 
-  @Test func mediumFillsFiveEmptySlotsAndKeepsOneStopAtCapacity() {
+  @Test func mediumFillsEmptySlotsAndKeepsOneStopAtCapacity() {
     let empty = Array(repeating: QuickLogWidgetLayout.Slot.empty, count: 5)
-    #expect(widgetRows(empty, small: false) == [[.bottle, .wet, .dirty], [.nursing, .pump]])
+    #expect(widgetRows(empty, small: false) == [[.bottle, .mixed], [.nursing, .pump]])
     let ordered = [QuickLogWidgetLayout.Tile.pump, .dirty, .nursing, .wet, .bottle]
     #expect(
       widgetRows(ordered.map(QuickLogWidgetLayout.Slot.action), small: false, pumping: true)
@@ -112,7 +130,7 @@ struct QuickLogPreferencesTests {
 
   @Test func widgetMakesRoomForStopsWithoutMovingSelectedTimers() {
     let four: [QuickLogWidgetLayout.Slot] = [
-      .action(.wet), .action(.dirty), .action(.bottle), .empty,
+      .action(.wet), .action(.dirty), .action(.bottle), .action(.nursing),
     ]
     #expect(widgetRows(four) == [[.wet, .dirty], [.bottle, .nursing]])
     #expect(

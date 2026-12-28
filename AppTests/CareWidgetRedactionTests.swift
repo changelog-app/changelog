@@ -11,7 +11,7 @@ struct CareWidgetRedactionTests {
     from: DateComponents(year: 2026, month: 1, day: 5, hour: 14, minute: 41))!
 
   /// Same diaper and the same nursing start; only the running state differs (feed totals match:
-  /// an open session counts as a feed too). `pump`: only a pump runs, the Small slot Dirty holds.
+  /// an open session counts as a feed too). `pump`: only a pump runs.
   private static func content(running: Bool, pump: Bool = false) -> CareWidgetContent {
     let start = CareEvent(date: now - 125 * 60, kind: .nursingStart(side: .left))
     var events = [CareEvent(date: now - 45 * 60, kind: .diaper(.wet)), start]
@@ -76,10 +76,16 @@ struct CareWidgetRedactionTests {
         #expect(!(pumping && actions.contains(.startPumping)))
       }
     }
-    // Default Small (no Pump key) with a pump running: no key added or displaced; Pump stops in the app.
+    for (nursing, pumping) in Self.states {
+      let rows = QuickLogFace.layout(
+        LogButtonPreferences(), small: small, nursing: nursing, pumping: pumping, hidden: true)
+      #expect(rows == [[.bottle, .mixed], [.nursing, .pump]])
+    }
+    // Pump hidden in Today with a pump running: no key added or displaced; Pump stops in the app.
     let pumpRunning = QuickLogFace.layout(
-      LogButtonPreferences(), small: true, nursing: false, pumping: true, hidden: true)
-    #expect(!pumpRunning.joined().contains(.pump))
+      LogButtonPreferences(hidden: [.pump]), small: small, nursing: false, pumping: true,
+      hidden: true)
+    #expect(pumpRunning == [[.bottle, .mixed], [.nursing]])
     // A custom Small pick without Nursing: a running feed adds no key while hidden.
     let picked = QuickLogFace.layout(
       LogButtonPreferences(), slots: Self.choices[4].1, small: true, nursing: true, pumping: false,

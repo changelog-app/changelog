@@ -1,6 +1,6 @@
 public struct QuickLogWidgetLayout: Sendable {
   public enum Tile: String, Hashable, Sendable {
-    case bottle, wet, dirty, nursing, pump
+    case bottle, wet, dirty, mixed, nursing, pump
   }
 
   public enum Slot: Sendable {
@@ -24,12 +24,12 @@ public struct QuickLogWidgetLayout: Sendable {
     preferences: LogButtonPreferences, slots: [Slot] = [], small: Bool, nursing: Bool, pumping: Bool
   ) {
     let capacity = small ? 4 : 5
-    let settings = preferences.shown.flatMap { kind -> [Tile] in
+    let settings = preferences.shown.map { kind -> Tile in
       switch kind {
-      case .bottle: [.bottle]
-      case .diaper: [.wet, .dirty]
-      case .nursing: [.nursing]
-      case .pump: [.pump]
+      case .bottle: .bottle
+      case .diaper: .mixed
+      case .nursing: .nursing
+      case .pump: .pump
       }
     }
     let configured = (slots + Array(repeating: .empty, count: capacity)).prefix(capacity)

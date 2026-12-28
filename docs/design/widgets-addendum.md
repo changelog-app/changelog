@@ -209,6 +209,7 @@ On the Home Screen in full color, idle keys get a 1 pt edge. Stop gets none.
   - Medium: the glyph (20) beside “Stop”, with “12min” below in the same caption style.
 - **Mode label only:** Demo, Practice and Unavailable appear above the keys. No day line or last-feed row.
 - **Wet and Dirty glyphs:** the diaper glyph with a badge at 0.5 × the glyph, filled with the surface behind it. Wet uses `drop.fill`; Dirty uses `circle.fill`.
+- **Mixed glyph:** the app's `glyph-mixed`, a left dot and a right drop.
 
 **Actions:** `Button(intent:)`.
 
@@ -216,14 +217,15 @@ On the Home Screen in full color, idle keys get a 1 pt edge. Stop gets none.
 |---|---|---|
 | Nursing / Stop | `QuickLogIntent` | The default side matches Today's Start. The app resolves the open session (Q3) |
 | Bottle | `LogLastBottleIntent` | Repeat the newest visible bottle with a positive amount and its own milk type. Without one, `OpenBottleSheetIntent` opens the sheet. Save only on submission in that case. |
-| Wet / Dirty | `QuickLogIntent` | Mixed stays in the app |
+| Mixed | `QuickLogIntent` | The default diaper button ([#799](https://github.com/changelog-app/changelog/issues/799)). VoiceOver: "Log mixed diaper" |
+| Wet / Dirty | `QuickLogIntent` | Only when picked in Edit Widget |
 | Pump / Stop | `QuickLogIntent` | Stop shows from `runningPumpStart` (Q2) |
 
 - **After a tap:** the app verifies the save through the same path Siri uses, then reloads widgets.
 - **Bottle units:** a Settings unit change republishes the current snapshot and reloads widgets without a journal read or save.
 - **While saving:** mark session buttons `.invalidatableContent()`.
 - **[#664 choice A](https://github.com/changelog-app/changelog/issues/664#issuecomment-8018608849):** allow repeats in locked StandBy after first unlock.
-  After a verified Bottle, Wet or Dirty save, replace the tapped label with “Logged”, then “Logged 2” for a second save.
+  After a verified Bottle, Wet, Dirty or Mixed save, replace the tapped label with “Logged”, then “Logged 2” for a second save.
   Count each action separately. Never show or speak confirmations under redaction, on the Lock Screen or in StandBy.
   No banner. Correct mistakes in Timeline.
 
@@ -284,7 +286,7 @@ On the Home Screen in full color, idle keys get a 1 pt edge. Stop gets none.
 
 - **Reuse the app's custom glyphs** (§9): `glyph-bottle`, `glyph-diaper`, `glyph-nurse` / `glyph-nurseR` (both sides: `circle.fill`), `glyph-pump`.
 - **New silhouettes** (section 4): `glyph-nurse-fill`, `glyph-nurseR-fill`, `glyph-bottle-fill`, `glyph-diaper-fill`, `glyph-pump-fill`. Use them only below 15 pt.
-- **New Wet and Dirty composites** for counters and Quick log (section 6).
+- **New Wet and Dirty composites** for counters and Quick log (section 6). Quick log also uses `glyph-mixed`.
 - **Helpers:** `clock` (Started), `drop.fill`, `circle.fill`.
 
 | Where | Size | Colour |

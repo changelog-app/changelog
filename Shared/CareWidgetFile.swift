@@ -289,11 +289,13 @@ enum CareWidgetFile {
 }
 
 struct QuickLogConfirmation: Codable, Equatable, Sendable {
-  enum Action: Sendable { case bottle, wet, dirty }
+  enum Action: Sendable { case bottle, wet, dirty, mixed }
 
   var bottle = 0
   var wet = 0
   var dirty = 0
+  /// Optional: a file from a build without Mixed must still decode, or it is never deleted at expiry.
+  var mixed: Int?
   var expiry: Date
 
   mutating func record(_ action: Action, at date: Date) {
@@ -303,6 +305,7 @@ struct QuickLogConfirmation: Codable, Equatable, Sendable {
     case .bottle: bottle += 1
     case .wet: wet += 1
     case .dirty: dirty += 1
+    case .mixed: mixed = (mixed ?? 0) + 1
     }
   }
 
@@ -314,6 +317,7 @@ struct QuickLogConfirmation: Codable, Equatable, Sendable {
     case .bottle: return bottle
     case .wet: return wet
     case .dirty: return dirty
+    case .mixed: return mixed ?? 0
     }
   }
 }
@@ -342,7 +346,7 @@ extension CareWidgetFile {
       let saved = try? JSONDecoder().decode(QuickLogConfirmation.self, from: Data(contentsOf: file))
       let active = saved.flatMap { value in
         value.expiry > date
-          && [value.bottle, value.wet, value.dirty].allSatisfy {
+          && [value.bottle, value.wet, value.dirty, value.mixed ?? 0].allSatisfy {
             $0 >= 0 && $0 < Int.max
           } ? value : nil
       }

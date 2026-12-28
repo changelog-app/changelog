@@ -89,7 +89,7 @@ extension WidgetFaceLayoutTests {
         switch key {
         case .nursing where nursing: "Stop nursing"
         case .pump where pumping: "Stop pumping"
-        case .bottle where logged: "Logged 2"
+        case .bottle where logged, .mixed where logged: "Logged 2"
         case .wet where logged: "Logged 12"
         case .dirty where logged: "Logged"
         default: key.rawValue.capitalized
@@ -97,7 +97,7 @@ extension WidgetFaceLayoutTests {
       let glyph =
         switch key {
         case .nursing: "glyph-nurse"
-        case .bottle, .wet, .dirty, .pump: "glyph-\(key.rawValue)"
+        case .bottle, .wet, .dirty, .mixed, .pump: "glyph-\(key.rawValue)"
         }
       expected.formUnion(["\(title) \(glyph) key glyph", "\(title) \(glyph) key label"])
       if (key == .nursing && nursing) || (key == .pump && pumping) {
