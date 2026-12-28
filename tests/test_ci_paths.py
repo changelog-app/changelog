@@ -109,16 +109,24 @@ class CiPathsTests(unittest.TestCase):
                 (["App/SettingsView.swift"], {"Settings"}),
                 (["App/RadialNew.swift"], {"Radial"}),
                 (["App/QuickLogView.swift"], {"FailedSave", "Today"}),
-                (["App/Assets.xcassets/glyph-mixed.imageset/glyph-mixed.svg"], {"LogSheets", "Today", "Widgets"}),
+                (["App/Assets.xcassets/glyph-mixed.imageset/glyph-mixed.svg"],
+                 {"LockWidgets", "LogSheets", "Today", "Widgets"}),
                 # Sync, services, Core and tests: no picture shows them.
                 (["App/SyncClient.swift", "App/Sync/SyncEventRecord.swift", "Packages/Core/Sources/Core/Journal.swift",
                   "AppTests/SettingsTests.swift", "QATour/PumpTour.swift", "project.yml", "docs/a.md",
                   "docs/design/pebble-tokens.json"], set()),
-                (["Widgets/CareTotalsStrip.swift"], {"Widgets"}), (["App/QANewBoard.swift"], {"Widgets"}),
+                (["Widgets/CareTotalsStrip.swift"], {"LockWidgets", "Widgets"}), (["App/QANewBoard.swift"], {"Widgets"}),
                 (["Packages/Core/Sources/Core/NewWidgetLayout.swift"], {"Widgets"}),
                 (["Widgets/QuickLogWidget.swift"], {"Widgets", "WidgetEditor"}),
                 (["Widgets/FeedTimerLiveActivity.swift"], {"LiveActivity", "Widgets"}),
-                (["App/QAHooks.swift"], {"LiveActivity", "Widgets"}),  # It draws their boards.
+                (["App/QAHooks.swift"], {"LockWidgets", "Widgets"}),  # It draws their faces and only opens the Live Activity's board.
+                # Only the Live Activity draws these (#780), and the Lock Screen test draws nothing of Quick log's (#813).
+                (["Shared/FeedTimerAttributes.swift", "Shared/FeedTimerFaces.swift"], {"LiveActivity"}),
+                (["Shared/CareWidgetFile.swift", "Widgets/QuickLogFace.swift", "App/QuickLogIntent.swift",
+                  "Packages/Core/Sources/Core/QuickLogWidgetLayout.swift"], {"Widgets"}),
+                # The selector runs on Linux. ci.yml exports and uploads pictures: a short area with light and dark.
+                (["scripts/ci_paths.py", "tests/test_ci_paths.py"], set()),
+                ([".github/workflows/ci.yml", "scripts/ci_paths.py"], {"DayLine"}),
                 # Nobody claims these: a new screen, a removed file, the runner itself.
                 (["App/New.swift"], {"Today"}), (["App/Gone.swift"], {"Today"}), (["scripts/ci-ios.sh"], {"Today"}),
                 (["scripts/screenshot-sets/estimate.json"], {"Estimates"})):
@@ -130,6 +138,13 @@ class CiPathsTests(unittest.TestCase):
             path = own["path"] if isinstance(own, dict) else own
             path += "" if path.endswith(".swift") else "/x"
             self.assertTrue(ci_paths.areas(self.changed(path)) & {"Widgets", "LiveActivity"}, path)
+        # What the Lock Screen test doesn't draw. A new file has to be in its `paths` or here.
+        lock = ci_paths.registry()["lock-widgets.json"]["paths"]
+        self.assertEqual({p.name for folder in ("Shared", "Widgets") for p in (ROOT / folder).glob("*.swift")
+                          if not ci_paths.hit(f"{folder}/{p.name}", lock)},
+                         {"CareWidgetFile.swift", "ChangelogWidget.swift", "FeedTimerAttributes.swift", "FeedTimerFaces.swift",
+                          "FeedTimerLiveActivity.swift", "LogButtonDefaults.swift", "OpenQuickLogAppIntent.swift",
+                          "QuickLogFace.swift", "QuickLogWidget.swift", "WidgetCredentials.swift"})
         # A plan's mapped pictures are captured whatever the paths say.
         plan = '"design_shots": {"docs/design/mockups/flat/app.png": "quick-log-light-idle", "x.png": "not-a-capture"}'
         self.assertEqual(ci_paths.areas(self.changed("App/ErasePhoneButton.swift"), plan), {"Settings", "Timers"})

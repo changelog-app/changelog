@@ -5,6 +5,7 @@
     "QuickLogScreenshotTests/testDayLine"
   ],
   "paths": [
+    ".github/workflows/ci.yml",
     "App/DayLine.swift",
     "Shared/CareDayLine.swift"
   ],

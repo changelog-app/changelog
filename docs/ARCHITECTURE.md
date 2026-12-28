@@ -277,7 +277,8 @@ instead, until the app catches up. Disconnect the recipient and reload:
 its own snapshot stays. A pump must not appear as a feed or, with this build on both, trigger a
 widget push.
 
-PRs that touch widgets run the Widgets area (`scripts/screenshot-sets/widgets.json`), in-app boards only.
+PRs that touch widgets run the Widgets area (`scripts/screenshot-sets/widgets.json`), in-app boards only; those that touch
+Care times or Lock Screen faces, or what both draw, also LockWidgets (`lock-widgets.json`).
 `WidgetScreenshotTests/testLockWidgetFaces`: Lock Screen faces on synthetic wallpapers, one VoiceOver label each,
 every mismatch in one failure. The rows sheet compares 147 pt Next feed faces
 across states, then 140 and 172 pt at `.xxLarge` with Bold Text and both clocks.
@@ -302,7 +303,7 @@ Under privacy redaction, check `widget-face-lock-{idle,running,practice}-{light,
 for readable times on synthetic wallpapers. Check feeds above the axis, diapers below,
 and Practice instead of marks. On device, check vibrant contrast on both wallpapers
 and one VoiceOver stop. At xxLarge, ticks can drop; both glyphs stay below the chart.
-The area includes `widget-care-times-{short,long}-{light,dark}.png`.
+LockWidgets includes `widget-care-times-{short,long}-{light,dark}.png`.
 Each synthetic board shows three sections with times-row crops. Fit probes read
 each half with Vision at 140–220 pt, including 147 pt. No ellipsis; `12h` keeps full speech.
 `just now` and `Not logged` wrap in Small's half at xxLarge.
@@ -933,7 +934,8 @@ GitHub's difference of the two versions, only files the PR touches, plus those o
 the plan's areas too. `paths` hands the other pictures of that round to the review as artifact `quick-log-screenshots-earlier`; an owed picture it
 lacks → its area runs. Doubt → all touched areas.
 `ci_paths.shares`: setup 16.2 min (+5 with the layout suites) + `minutes` ≤ 30 → all on `ci-ios-test`, else the longest areas go in turn to the job
-with less; the widget editor runs after the widget boards, in the same job (31 min on one Mac if nothing else runs, 36 with the layout suites).
+with less; the widget editor runs after the widget boards, in the same job, Lock Screen faces too (36 min on one Mac if nothing else runs, all three
+and the layout suites).
 `ci-ios-test` adds unit tests and `EveryRound`. Two of the suites draw every widget and Live Activity state (5 min):
 they run when a PR changes what they draw (`ci_paths.LAYOUT`; after a passed round, since then) or GitHub gives no file list, else only in main's full
 suite. Update `minutes` when a test grows.

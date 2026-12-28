@@ -15,7 +15,11 @@
     "Packages/Core/Sources/Core/*Widget*.swift",
     "Packages/Core/Sources/Core/DayLine*.swift",
     "Packages/Core/Sources/Core/DurationText.swift",
-    "Shared/",
+    "Shared/Care*.swift",
+    "Shared/LogButtonDefaults.swift",
+    "Shared/MinuteText.swift",
+    "Shared/VolumeText.swift",
+    "Shared/WidgetCredentials.swift",
     "Widgets/"
   ],
   "light": [
