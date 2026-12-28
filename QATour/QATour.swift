@@ -234,7 +234,7 @@ extension QATour {
   }
 
   func reveal(_ targets: [XCUIElement], clearingLogTray: Bool = false) throws {
-    let scroll = app.scrollViews.firstMatch
+    let scroll = app.journalScroll
     try require(scroll)
     for attempt in 0...8 {
       let screen = app.frame

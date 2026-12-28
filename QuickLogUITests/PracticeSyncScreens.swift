@@ -62,14 +62,14 @@ extension QuickLogScreenshotTests {
     let spokenValue = (timeline.value as? String ?? "").lowercased()
     XCTAssertFalse(spokenValue.contains("synced"))
     XCTAssertFalse(app.buttons["offlineSync"].exists)
-    try shoot(app, scroll: scroll, named: "timeline-light-practice")
+    try shoot(app, scroll: app.timelineList, named: "timeline-light-practice")
   }
 
   @MainActor
   private func revealPracticeRow(
     _ row: XCUIElement, in app: XCUIApplication, dock: XCUIElement? = nil
   ) {
-    let scroll = app.scrollViews.firstMatch
+    let scroll = app.journalScroll
     for _ in 0..<12 {
       let top = max(scroll.frame.minY, app.navigationBars.firstMatch.frame.maxY)
       let bottom = min(scroll.frame.maxY, dock?.frame.minY ?? app.tabBars.firstMatch.frame.minY)

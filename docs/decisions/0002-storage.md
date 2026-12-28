@@ -170,8 +170,11 @@ Delete wins over concurrent or later edits; only that Undo restores it
 Earlier builds cannot read journals containing corrections.
 
 [Recorded choice B](https://github.com/changelog-app/changelog/issues/231#issuecomment-7732024307):
-retain deleted payloads in the journal and device backups for now. Tell
-caregivers this before deletion. Follow-up: design a purge for deleted
+retain deleted payloads in the journal and device backups for now. The editor's
+"Delete entry" tells caregivers this before deletion. Quick deletes on a Timeline
+row (swipe, long swipe, VoiceOver Delete) may skip it
+([owner choice A on #770](https://github.com/changelog-app/changelog/issues/770), amends choice B).
+Follow-up: design a purge for deleted
 data, including what happens to existing backups.
 
 ## Growth and notes

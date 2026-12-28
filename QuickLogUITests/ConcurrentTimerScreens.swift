@@ -132,7 +132,7 @@ extension QuickLogScreenshotTests {
         XCTAssertLessThan(warning.frame.maxY, retry.frame.minY)
         XCTAssertTrue(retry.isEnabled && discard.isEnabled)
         try shoot(
-          app, scroll: app.scrollViews.firstMatch,
+          app, scroll: app.journalScroll,
           named: "save-failed-\(screen.lowercased())-light-ax5-\(timers)")
       }
       if verifyFailureOrder {

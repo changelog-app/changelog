@@ -30,6 +30,7 @@ struct TodayLayout {
       }
       switch node.elementType {
       case .scrollView where scrollFrame == nil: scrollFrame = node.frame
+      case .collectionView where node.identifier == "timelineList": scrollFrame = node.frame
       case .navigationBar where navigationFrame == nil: navigationFrame = node.frame
       case .tabBar where tabFrame == nil: tabFrame = node.frame
       default: break

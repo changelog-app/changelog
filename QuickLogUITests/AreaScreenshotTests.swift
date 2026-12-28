@@ -67,9 +67,10 @@ extension QuickLogScreenshotTests {
 
   @MainActor
   func testTimeline() throws {
-    let app = try launchWithSyntheticJournal()
+    let app = try launchWithSyntheticJournal(extra: ["-qaHoldRemovalUndo", "YES"])
     exerciseCorrections(app)
     try captureEntries(app)
+    try exerciseTimelineSwipe(app)
     app.terminate()
     try captureNursingSplits()
   }

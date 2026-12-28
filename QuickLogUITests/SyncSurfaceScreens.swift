@@ -69,7 +69,7 @@ extension QuickLogScreenshotTests {
     } else {
       XCTAssertTrue(unsent.waitForNonExistence(timeout: Self.busyTimeout))
     }
-    let timeline = app.scrollViews.firstMatch
+    let timeline = app.timelineList
     try shoot(app, scroll: timeline, named: "\(prefix)-timeline")
 
     tapWhenEnabled(app.tabBars.buttons["Today"])
@@ -113,7 +113,7 @@ extension QuickLogScreenshotTests {
 
   @MainActor
   private func revealSyncControl(_ control: XCUIElement, in app: XCUIApplication) {
-    let scroll = app.scrollViews.firstMatch
+    let scroll = app.journalScroll
     for _ in 0..<6 where !control.isHittable { drag(scroll, from: 0.72, to: 0.45) }
   }
 

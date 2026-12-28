@@ -245,7 +245,7 @@ extension QATourTests {
   @MainActor
   private func tap(_ control: XCUIElement) throws {
     if !control.isHittable {
-      try require(app.scrollViews.firstMatch.exists, "Control not visible: \(control)")
+      try require(app.journalScroll.exists, "Control not visible: \(control)")
       press(control)
     } else {
       try require(control.isEnabled, "Control disabled: \(control)")

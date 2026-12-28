@@ -57,7 +57,7 @@ extension QATourTests {
   @MainActor
   private func frameBanner(_ title: XCUIElement, through last: XCUIElement) {
     guard title.exists && last.exists else { return XCTFail("Banner content missing") }
-    let scroll = app.scrollViews.firstMatch
+    let scroll = app.journalScroll
     for _ in 0..<12 {
       let top = max(scroll.frame.minY, app.navigationBars.firstMatch.frame.maxY)
       let bottom =
