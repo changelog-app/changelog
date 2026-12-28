@@ -155,6 +155,7 @@ extension QuickLogScreenshotTests {
     XCTAssertFalse(stop.frame.isEmpty)
     XCTAssertTrue(tree.frame.contains(stop.frame))
     try shoot(app, scroll: scroll, named: "timeline-light-1")
+    try captureBottleEditor(app)
     var page = 1
     for label in ["Note: \(Self.note)", Self.measurement] {
       let entry = row("timelineRow", labeled: label, in: app)
@@ -166,6 +167,20 @@ extension QuickLogScreenshotTests {
     }
 
     try captureGrowthEntries(app)
+  }
+
+  @MainActor
+  private func captureBottleEditor(_ app: XCUIApplication) throws {
+    let bottle = app.buttons.matching(identifier: "timelineRow")
+      .matching(NSPredicate(format: "label BEGINSWITH %@", "Bottle, 120 milliliters")).firstMatch
+    XCTAssertTrue(findRow(bottle, in: app), "Bottle row not reachable")
+    bottle.tap()
+    let editor = app.navigationBars["Edit entry"]
+    XCTAssertTrue(editor.waitForExistence(timeout: 10))
+    XCTAssertEqual(element("amountValue", in: app).value as? String, "120 milliliters")
+    try shoot(app, named: "timeline-edit-bottle-light")
+    app.buttons["Cancel"].tap()
+    XCTAssertTrue(editor.waitForNonExistence(timeout: 10))
   }
 
   @MainActor

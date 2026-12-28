@@ -36,6 +36,13 @@ struct SheetVolumeTests {
     #expect(SheetVolume.startingText(last, in: unit, locale: locale) == expected)
   }
 
+  @Test(arguments: ["75", "1.2.3"])
+  func startingTextKeepsTypedAmount(typed: String) {
+    let last = Volume(value: 110, unit: .milliliters)
+    #expect(
+      SheetVolume.startingText(last, in: .milliliters, locale: locale, typed: typed) == typed)
+  }
+
   @Test func startingTextConvertsToSelectedUnit() throws {
     let last = Volume(value: 120, unit: .milliliters)
     let text = SheetVolume.startingText(last, in: .fluidOunces, locale: locale)

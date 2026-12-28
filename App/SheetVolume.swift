@@ -36,8 +36,11 @@ enum SheetVolume {
     return value <= Double(maximum(for: unit)) ? .valid(volume) : .tooLarge(volume)
   }
 
-  /// Empty without a last amount, or when it is over the limit.
-  static func startingText(_ last: Volume?, in unit: VolumeUnit, locale: Locale) -> String {
+  /// Keeps what is already typed. Empty without a last amount, or when it is over the limit.
+  static func startingText(
+    _ last: Volume?, in unit: VolumeUnit, locale: Locale, typed: String = ""
+  ) -> String {
+    guard typed.isEmpty else { return typed }
     guard let last, last.value > 0, last.value <= Double(maximum(for: last.unit)),
       last.value(in: unit) <= Double(maximum(for: unit))
     else { return "" }

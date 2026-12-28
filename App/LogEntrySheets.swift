@@ -152,7 +152,8 @@ struct PumpEntrySheet: View {
     }
     .onChange(of: store.phase, initial: true) {
       guard !initialized, store.phase == .ready else { return }
-      amount = SheetVolume.startingText(store.summary?.lastPumpAmount, in: unit, locale: locale)
+      amount = SheetVolume.startingText(
+        store.summary?.lastPumpAmount, in: unit, locale: locale, typed: amount)
       initialized = true
     }
   }
