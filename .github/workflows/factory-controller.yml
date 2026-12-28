@@ -1063,8 +1063,12 @@ jobs:
                                      input=json.dumps({"ref": "main", "inputs": {"issue": str(idea)}}), capture_output=True,
                                      text=True, timeout=30, env={**os.environ, "GH_TOKEN": token})
               except (ValueError, RuntimeError, OSError, subprocess.SubprocessError):
+                  # The Mac builder only takes conflicts in app files; Copilot takes any. No literal mention: admission would
+                  # read it as a request and wait for a session.
+                  by_hand = ("mention Copilot in a comment here and ask it to merge `main` and resolve the conflicts" if main else
+                             f"start the Mac builder by hand for #{idea}")
                   run("api", "--method", "POST", issue + "/comments", "-f", "body=GitHub didn't confirm that. The round counts anyway. "
-                      f"If nothing happens here or under Actions, start the Mac builder by hand for #{idea}.")
+                      f"If nothing happens here or under Actions, {by_hand}.")
                   raise
               print(f"Builder fix round requested on #{n}.")
 
@@ -1247,7 +1251,8 @@ jobs:
     concurrency: {group: factory-builder-restart, cancel-in-progress: false}
     runs-on: ubuntu-24.04
     timeout-minutes: 5
-    permissions: {actions: read, checks: read, issues: read}
+    # issues: write = the one comment on the idea when it gives up (owner 2026-12-28, from chat). His token only starts builds.
+    permissions: {actions: read, checks: read, issues: write}
     steps:
       - shell: python3 -I {0}
         env:
@@ -1261,14 +1266,13 @@ jobs:
           REPO, BUILDS = os.environ["GITHUB_REPOSITORY"], "actions/workflows/mac-builder.yml"
           TITLE = re.compile(r"Mac builder pilot, idea\W*0*([1-9]\d*)\b(.*)")
           BARE = ", newest version"  # The number was all he typed. Nobody can read what else he typed, so only these start again.
-          OWNER, AGAIN, SPAN = 49215128, 5, timedelta(hours=24)
+          OWNER, BOT, AGAIN, SPAN = 49215128, 41898282, 5, timedelta(hours=24)
 
 
-          def api(path, body=None):
-              env = {**os.environ, "GH_TOKEN": os.environ["START_TOKEN"]} if body else os.environ
-              out = subprocess.run(["gh", "api", f"repos/{REPO}/{path}", *(["--method", "POST", "--input", "-"] if body else [])],
+          def api(path, *options, body=None, token="GH_TOKEN"):
+              out = subprocess.run(["gh", "api", f"repos/{REPO}/{path}", *options, *(["--method", "POST", "--input", "-"] if body else [])],
                                    input=json.dumps(body) if body else None, check=True, capture_output=True, text=True, timeout=60,
-                                   env=env).stdout
+                                   env={**os.environ, "GH_TOKEN": os.environ[token]}).stdout
               return json.loads(out) if out.strip() else None
 
 
@@ -1293,6 +1297,27 @@ jobs:
               return bool(notes) and all(note.startswith("The job was not acquired by Runner") for note in notes)
 
 
+          def mark(run):
+              return f"<!-- factory-no-mac:v1:{int(run['id'])} -->"
+
+
+          def since_told(idea, streak):
+              """The comment that gave up ends a row: whatever started after it is a new start of his. It names the row's newest run,
+              because the first one drops out of the two-day list, and the comment would come again."""
+              pages = api(f"issues/{idea}/comments?per_page=100", "--paginate", "--slurp")
+              told = "".join(c["body"] for page in pages for c in page if (c["user"] or {}).get("id") == BOT)
+              return list(takewhile(lambda run: mark(run) not in told, streak))
+
+
+          def give_up(idea, streak, first):
+              tries = "1 try" if len(streak) == 1 else f"{len(streak)} tries"
+              api(f"issues/{idea}/comments", body={"body":
+                  f"GitHub had no free Mac for this idea in {tries} since {first:%B %-d, %H:%M} UTC. The factory has stopped trying.\n\n"
+                  f"To start the build by hand, open [Actions > Mac builder pilot](https://github.com/{REPO}/actions/workflows/mac-builder.yml), "
+                  f"choose **Run workflow** and type only the idea's number, {idea}.\n\n{mark(streak[0])}"})
+              print(f"::warning::No Mac for #{idea} in {tries}. Said so on the idea.")
+
+
           def seen(runs):
               return [(run["id"], run["run_attempt"], run["status"]) for run in runs]
 
@@ -1313,14 +1338,17 @@ jobs:
                   issue = api(f"issues/{idea}")
                   if issue["state"] != "open" or any(label["name"] == "factory:rejected" for label in issue["labels"]):
                       continue
+                  streak = since_told(idea, streak)
+                  if not streak:
+                      continue
                   first = datetime.fromisoformat(streak[-1]["created_at"].replace("Z", "+00:00"))
                   if len(streak) > AGAIN or datetime.now(timezone.utc) - first > SPAN:
-                      print(f"::warning::No Mac for #{idea} in {len(streak)} starts. Start it by hand.")
+                      give_up(idea, streak, first)
                       continue
                   if seen(listed()) != seen(runs):
                       return  # He started or stopped one just now.
                   # A new start, not a re-run: that would keep the old commit, and another idea may have merged since.
-                  api(f"{BUILDS}/dispatches", {"ref": "main", "inputs": {"issue": str(idea)}})
+                  api(f"{BUILDS}/dispatches", body={"ref": "main", "inputs": {"issue": str(idea)}}, token="START_TOKEN")
                   print(f"No Mac for #{idea}: started again, {len(streak)} of {AGAIN}.")
                   for _ in range(24):  # The next wake has to see this start.
                       time.sleep(5)

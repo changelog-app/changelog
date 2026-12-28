@@ -356,7 +356,10 @@ class RepairTests(unittest.TestCase):
         for options, end in (({"comments": reviewed(HEAD)}, late), ({"comments": reviewed(HEAD)}, subprocess.CalledProcessError(1, "gh")),
                              ({"pr": clean | {"mergeable_state": "dirty"}}, late), ({"pr": clean | {"mergeable_state": "dirty"}}, RuntimeError())):
             said, asked = rounds(**options, fails=end)
-            self.assertEqual((len(asked), said.count("Fix round 1 of 2"), "didn't confirm" in said and "by hand for #70" in said), (1, 1, True), end)
+            self.assertEqual((len(asked), said.count("Fix round 1 of 2"), "didn't confirm" in said), (1, 1, True), end)
+            # The Mac builder doesn't take a conflict outside app files, Copilot takes any. `@copilot` itself would hold the merge.
+            self.assertEqual(("start the Mac builder by hand for #70" in said, "ask it to merge `main`" in said, "@copilot" in said),
+                             ("pr" not in options, "pr" in options, False))
         self.assertEqual(rounds(reviewed(HEAD), checked=(7, 8))[1], build)  # Two of them, and GitHub lists no run yet: one start.
         self.assertEqual(rounds([bot("Factory review (v1) x"), *reviewed(HEAD, "clean"), *reviewed(HEAD, name="last review")])[1], build)
         mine = clean | {"user": {"id": 17, "type": "User", "login": "lead"}}  # Opened by hand.
@@ -412,6 +415,12 @@ class RepairTests(unittest.TestCase):
         self.assertEqual(jobs["builder-restart"]["needs"], ["wake", "repair"])  # Never two starts at once.
         worker = {"__name__": "fixture"}
         exec(jobs["builder-restart"]["steps"][0]["run"].replace('os.environ["GITHUB_REPOSITORY"]', repr(REPO)), worker)
+        gh = Mock(return_value=Mock(stdout="[]"))  # His token only where it is asked for: the start below.
+        with patch.dict(os.environ, GH_TOKEN="own", START_TOKEN="his"), patch.object(subprocess, "run", gh):
+            worker["api"]("issues/70/comments", body={"body": "x"})
+            worker["api"]("x", body={"ref": "main"}, token="START_TOKEN")
+        self.assertEqual([call.kwargs["env"]["GH_TOKEN"] for call in gh.call_args_list], ["own", "his"])
+        self.assertEqual(jobs["builder-restart"]["permissions"], {"actions": "read", "checks": "read", "issues": "write"})
         dropped = "The job was not acquired by Runner of type hosted even after multiple attempts"
         his = "The run was canceled by @someone."
         def run(idea=70, hours=1.0, conclusion="failure", notes=(dropped,), runner="", steps=(), job="cancelled", start="success",
@@ -421,10 +430,18 @@ class RepairTests(unittest.TestCase):
                     "display_title": title.format(idea), "created_at": at, "run_started_at": at, "jobs": [
                         {"id": next(ids), "name": name, "conclusion": end, "runner_name": machine, "steps": list(done), "notes": notes}
                         for name, end, machine, done in (("start", start, "Linux", [1]), ("build", job, runner, steps), ("push", push, "", []))]} | more
-        def started(*runs, state="open", labels=("factory:parked",), halted=(), then=None, more=0, appears=2):
-            """Ideas started again, for these runs, newest first. `then`: what GitHub lists at the second look."""
+        said = []  # Comments on the idea. They stay from one wake to the next.
+        def started(*runs, state="open", labels=("factory:parked",), halted=(), then=None, more=0, appears=2, before=()):
+            """Ideas started again, for these runs, newest first, or `told`. `then`: what GitHub lists at the second look."""
             made, looks = [], []
-            def api(path, body=None):
+            said[:] = before
+            def api(path, *options, body=None, token="GH_TOKEN"):
+                self.assertEqual(token, "START_TOKEN" if path.endswith("/dispatches") else "GH_TOKEN")
+                if re.fullmatch(r"issues/7\d/comments", path):  # The idea, never its pull request.
+                    return said.append({"user": {"id": 41898282}, "body": body["body"]})
+                if path.endswith("/comments?per_page=100"):
+                    self.assertEqual(options, ("--paginate", "--slurp"))
+                    return [[{"user": None, "body": None}], list(said)]
                 if body:
                     self.assertEqual((path, body["ref"], set(body["inputs"])), ("actions/workflows/mac-builder.yml/dispatches", "main", {"issue"}))
                     return made.append(int(body["inputs"]["issue"]))
@@ -442,11 +459,12 @@ class RepairTests(unittest.TestCase):
                     return [{"message": note} for r in runs for j in r["jobs"] if j["id"] == key for note in j["notes"]]
                 return {"jobs": next(r["jobs"] for r in runs if r["id"] == key)}
             worker.update(api=api, time=Mock())
-            said = io.StringIO()
-            with contextlib.redirect_stdout(said):
+            log = io.StringIO()
+            with contextlib.redirect_stdout(log):
                 worker["main"]()
-            self.assertEqual("No Mac for #" in said.getvalue(), bool(made) or "warning" in said.getvalue())
-            return made + ["told"] * ("::warning::" in said.getvalue())
+            told = len(said) - len(before)
+            self.assertEqual((log.getvalue().count("No Mac for #"), log.getvalue().count("::warning::")), (len(made) + told, told))
+            return made + ["told"] * told
         self.assertEqual(started(run()), [70])
         plain = "Mac builder pilot, idea {}"
         for why, one in (("he cancelled it while it waited", run(conclusion="cancelled", notes=[his])),
@@ -475,6 +493,25 @@ class RepairTests(unittest.TestCase):
         self.assertEqual(started(run(), run(hours=2, conclusion="cancelled", notes=[his]), *[run(hours=n) for n in range(3, 9)]), [70])
         self.assertEqual(started(run(), run(hours=24.1)), ["told"])
         self.assertEqual(started(run(hours=24.1, run_started_at=run()["run_started_at"])), ["told"])
+        self.assertIn(" in 1 try since ", said[0]["body"])
+        # Owner 2026-12-28: said once on the idea. Not again on the next wake, nor when the first run is older than the list goes.
+        row = [run(hours=n) for n in range(30, 36)]
+        self.assertEqual(started(*row), ["told"])
+        first = datetime.fromisoformat(row[-1]["created_at"])
+        self.assertEqual(said[0]["body"], f"GitHub had no free Mac for this idea in 6 tries since {first:%B %-d, %H:%M} UTC. The factory has "
+                         "stopped trying.\n\nTo start the build by hand, open [Actions > Mac builder pilot]"
+                         f"(https://github.com/{REPO}/actions/workflows/mac-builder.yml), choose **Run workflow** and type only the idea's number, 70."
+                         f"\n\n<!-- factory-no-mac:v1:{row[0]['id']} -->")
+        told = list(said)
+        self.assertEqual((started(*row, before=told), started(*row[:-1], before=told)), ([], []))
+        self.assertEqual(started(*row, before=[told[0] | {"user": {"id": 7}}]), ["told"])  # Someone else's words don't count.
+        # A start by hand after it is a new row, with five starts and a comment of its own.
+        again = [run(hours=n) for n in range(1, 7)]
+        self.assertEqual(started(again[-1], *row, before=told), [70])
+        self.assertEqual(started(*again, *row, before=told), ["told"])
+        self.assertIn(" in 6 tries since ", said[1]["body"])
+        self.assertEqual(started(*again, *row, before=list(said)), [])
+        self.assertEqual(started(run(conclusion="cancelled", notes=[his]), *row), [])  # He cancelled the last one: no word at all.
         # One at a time, whoever waits longest first, and never next to a running build, whoever started it.
         self.assertEqual(started(run(71), run(70, hours=2)), [70])
         for busy in ({}, {"actor": {"id": 7}}, {"title": "Mac builder pilot, idea x"}):

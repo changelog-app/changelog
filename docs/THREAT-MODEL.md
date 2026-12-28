@@ -140,7 +140,9 @@ proof of enforcement.
   Worst case: two unneeded runs per PR, each up to 5 h and 3,000 credits. Deleting the bot's notes on a PR resets its count.
   Same day, from chat: a build he started that never got a Mac may start again, at most five times, within 24 h. Job
   `builder-restart` (checkout-free, `factory-assign`) uses the same token for the same call. Worst case: a build he no longer wants
-  starts hours later and uses one Mac for up to 5 h and 3,000 credits; cancelling the run ends it for good.
+  starts hours later and uses one Mac for up to 5 h and 3,000 credits; cancelling the run ends it for good. When it gives up it
+  comments on the idea: `issues: write` on GitHub's own token, this job only; his token still makes only the start call. Text is fixed,
+  plus idea number, count, time and run ID. Worst case: a bug comments again and again or changes issues. Deleting the comment brings it back.
 - The deterministic QA tour uses DEBUG simulator hooks and a separate
   synthetic journal. It does not publish widget snapshots. The QA job checks
   that the Release executable contains no QA launch keys or probe.
