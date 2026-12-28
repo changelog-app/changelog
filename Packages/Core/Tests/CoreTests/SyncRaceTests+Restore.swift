@@ -105,5 +105,37 @@
         try await expectSame([phone, other])
       }
     }
+
+    /// A partner's older version still times this pump. It isn't ours to finish.
+    @Test func partnersHeldPumpStaysUnconvertedAfterARelaunch() async throws {
+      try await withJournalFile { url in
+        let live = try await share(Journal(url: url), as: mine)
+        let pump = event(5, .pumpStart, by: partner)
+        let diaper = event(6, .diaper(.wet), by: partner)
+        try await store.add([pump, diaper])
+        try await live.synchronize()
+        #expect(try await live.diagnostics().heldCount == 1)
+        let bytes = try Data(contentsOf: url)
+
+        let journal = Journal(url: url)
+        let relaunched = try SyncSession.live(
+          journal: journal, transport: store, scope: scope(mine), caregiverID: mine)
+        try await journal.finishOpenPumps()
+        try await relaunched.synchronize()
+        #expect(try Data(contentsOf: url) == bytes)
+        #expect(try await journal.load().map(\.id) == [diaper.id])
+        #expect(try await relaunched.diagnostics().heldCount == 1)
+        #expect(await store.uploads.isEmpty)
+
+        let stop = event(25, .pumpStop(startID: pump.id), by: partner)
+        try await store.add([stop])
+        try await relaunched.synchronize()
+        #expect(try await relaunched.diagnostics().heldCount == 0)
+        let entries = try await Timeline(events: journal.load()).entries
+        #expect(
+          entries.first { $0.id == pump.id }?.value
+            == .pump(end: stop.date, amount: nil, duration: 1200))
+      }
+    }
   }
 #endif

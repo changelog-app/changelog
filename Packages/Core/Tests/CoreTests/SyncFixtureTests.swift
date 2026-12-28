@@ -139,20 +139,39 @@ struct SyncFixtureTests {
             #expect(try await second.restore(decoded) == (populated ? 2 : left.count))
             let actual = try await second.load()
             let actualByID = Dictionary(uniqueKeysWithValues: actual.map { ($0.id, $0) })
-            #expect(actual.count == expected.count)
+            let added = self.finishedPumps(in: actual, beyond: expected)
+            #expect(actual.count == expected.count + added.count)
             #expect(
               expected.allSatisfy { event in
                 actualByID[event.id].map { CareEvent.sameRecord(event, $0) } == true
               })
-            #expect(Projection(actual) == Projection(expected))
+            #expect(Projection(actual) == Projection(expected + added))
             #expect(
               Timeline(events: actual, now: now).entries
-                == Timeline(events: expected, now: now).entries)
+                == Timeline(events: expected + added, now: now).entries)
             #expect(try await second.restore(decoded) == 0)
           }
         }
       }
     }
+  }
+
+  /// The only thing a restore adds: a pump that still ran ends at its start.
+  private func finishedPumps(
+    in actual: [CareEvent], beyond expected: [CareEvent]
+  ) -> [CareEvent] {
+    let known = Set(expected.map(\.id))
+    let merged = actual.filter { known.contains($0.id) }
+    let added = actual.filter { !known.contains($0.id) }
+    let pumps = Timeline(events: expected).openSessions.filter { $0.kind == .pumping }
+    let corrections = pumps.map { pump in
+      CareEvent.Kind.correction(
+        entryID: pump.id, replacement: .pump(end: pump.start, amount: nil, duration: nil),
+        observed: Timeline.observedIDs(for: pump.id, in: merged))
+    }
+    #expect(added.map(\.kind) == corrections)
+    #expect(added.map(\.by) == pumps.map(\.by))
+    return added
   }
 
   private func merge(_ events: [CareEvent], into journal: Journal) async throws {
