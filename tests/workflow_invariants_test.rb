@@ -325,6 +325,8 @@ class WorkflowInvariantsTest < Minitest::Test
     assert_empty check.call("build", {})
     flow["jobs"].each_key { |id| refute_empty check.call(id, "if" => "github.ref == 'refs/heads/main'") }
     refute_empty check.call("build", "permissions" => { "contents" => "write" })
+    [["start", "permissions", { "contents" => "write" }], ["start", "runs-on", "xcode-27"], ["build", "needs", nil], ["push", "needs", "build"],
+     ["open", "needs", "push"], ["push", "permissions", { "contents" => "write", "issues" => "write", "pull-requests" => "read" }]].each { |id, key, value| refute_empty check.call(id, key => value) }
     %w[FACTORY_PRIVACY_DENYLIST ASC_KEY_P8].each do |name|
       step = { "run" => "echo", "env" => { "T" => "${{ secrets.#{name} }}" } }
       refute_empty check.call("build", "steps" => flow["jobs"]["build"]["steps"] + [step])

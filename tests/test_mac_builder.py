@@ -585,10 +585,14 @@ class MacBuilderTests(unittest.TestCase):
             ids = itertools.count(1)
             start, owner, known = row(review.STRICT, minutes=-300), mac_builder.OWNER, f"{now - timedelta(minutes=90):%Y-%m-%dT%H:%M:%SZ}"
             must, other = reviewed(head, "`B.swift:3`: loses a row."), reviewed("c" * 40, "an older version", minutes=-200)
-            pull = {"number": 8, "state": "open", "title": TITLE, "body": f"Fixes #722\n\n````\n{TEXT}\n```\nx\n````\n\nBuilt by the Mac builder (x)", "labels": [], "user": {"id": 7},
+            pull = {"number": 8, "state": "open", "title": TITLE, "body": f"Fixes #722\n\n````\n{TEXT}\n```\nx\n````\n\nBuilt by the Mac builder (x)", "labels": [], "user": {"id": 7}, "created_at": known,
                     "head": {"sha": head, "ref": "mac-builder/722-1", "repo": {"full_name": "o/r"}}}
 
-            def brief(comments, inline=(), reviews=(), failed=(), timeline=(), pulls=(pull,), idea=(), mac=False, **change):
+            def by(user, date):
+                return {"author": user and {"id": user}, "commit": {"author": {"date": date}}}
+            built = by(mac_builder.BOT, known)
+
+            def brief(comments, inline=(), reviews=(), failed=(), timeline=(), pulls=(pull,), idea=(), mac=False, commits=(built,), **change):
                 shutil.rmtree(root / "pilot", ignore_errors=True)
                 (root / "out").unlink(missing_ok=True)
                 live = pull | change
@@ -596,7 +600,7 @@ class MacBuilderTests(unittest.TestCase):
                     "issues/722": {"number": 722, "user": {"id": owner}, "title": "Idea", "body": None, "state": "open", "labels": []} | dict(idea),
                     "issues/722/comments": [[row("Factory plan (v1)\nplan", minutes=-400)]], "issues/8/comments": [comments],
                     "issues/8/timeline": [timeline], "pulls/8/comments": [inline], "pulls/8/reviews": [reviews], "pulls/8": live,
-                    f"commits/{head}": {"commit": {"author": {"date": known}}}, "pulls": [[p | change for p in pulls]]}
+                    "pulls/8/commits": [commits], "pulls": [[p | change for p in pulls]]}
                 env = {"GH_REPO": "o/r", "ISSUE": "722", "BASE": head if mac else "", "NUMBER": "8" if mac else "", "MAIN": "b" * 40,
                        "UNTIL": "", "RESUME": "", "GITHUB_OUTPUT": str(root / "out"), "GIT_CONFIG_COUNT": "1",
                        "GIT_CONFIG_KEY_0": f"url.{root}/hub/.insteadOf", "GIT_CONFIG_VALUE_0": "https://github.com/"}
@@ -640,6 +644,10 @@ class MacBuilderTests(unittest.TestCase):
             brief([start, *must], pulls=(fork, pull))
             brief([start, row("Bigger button.", owner, -30)])  # Any one of the three is enough.
             brief([start, row("Bigger button.", owner) | dict.fromkeys(("created_at", "updated_at"), known)])  # That run may have missed it.
+            # Commits on top by someone else, like a merge of main, have read no comment.
+            later = [by(user, f"{now:%Y-%m-%dT%H:%M:%SZ}") for user in (owner, 198982749, None)]
+            for commits in ([built, *later], later):
+                self.assertIn(f"those before {known}", brief([start, row("Bigger button.", owner, -30)], commits=commits))
             gone = row("Whose?") | {"user": None}  # A deleted account.
             self.assertNotIn("Whose?", brief([gone, start, *must], inline=[gone], reviews=[gone], pulls=(pull | {"number": 9, "user": None}, pull)))
             brief([start], failed=[({"name": "ci-core"}, notes[1:])])
@@ -648,6 +656,7 @@ class MacBuilderTests(unittest.TestCase):
             started = {"event": "copilot_work_started", "performed_via_github_app": {"id": 1143301}}
             for why, comments, more in (
                     ("nothing to fix", [start, *clean], {}), ("nothing to fix", [start, *other, row("Old.", owner, -100)], {}),
+                    ("nothing to fix", [start, row("Old.", owner, -100)], {"commits": [by(mac_builder.BOT, "2026-12-01T00:00:00Z"), built, *later]}),
                     ("nothing to fix", [start, *reviewed(head, "a person's review", user=7)], {}),
                     ("still running", [start, *must, *asked], {}),
                     ("still running", [start, *must, row(review.LAST_REQUEST.format(head), minutes=-5)], {}), ("Copilot is working", [start, *must], {"timeline": [started]}),

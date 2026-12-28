@@ -90,8 +90,8 @@ made mergeable by one agent on a free Mac. Planning, review and release stay.
   route job's receipt; comments only from the owner. Same `builder done`, scans, refused paths. New commit on the same branch, refused
   if the branch moved or is gone. `open` updates title and text if the fix changed them and nobody edited them since the run read them, then closes and
   reopens the PR as the App (`Part of` stays `Part of`): a push from the run's own token starts no checks without a tap. Stopped in between: run that job again, it reopens.
-  Labels and state are read again right before the push and before closing: stopped meanwhile → no push, no reopening. A commit is dated
-  to when the Mac began to read, so a later comment counts as new.
+  Labels and state are read again right before the push and before closing: stopped meanwhile → no push, no reopening. The builder's
+  commit is dated to when its Mac began to read: comments after its newest one count as new, whoever pushed since.
   Refused on Linux: review still running, Copilot at work, `factory:halt` or `factory:rejected`, `factory:parked` on the PR, idea closed, conflict with
   `main`, nothing to fix. Not solved: PR without open findings may merge while a run answers a comment on it; push is then refused.
 - Fix rounds that start by themselves (owner 2026-12-28, from chat): allowed after a must-fix, a failed check or a conflict, at most two

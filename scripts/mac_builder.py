@@ -157,7 +157,9 @@ def left_to_fix(repo, pull):
         lines = [f"- {run['name']}, {n.get('path')}:{n.get('start_line')}: {n.get('title') or ''} "
                  f"{' '.join(str(n.get('message')).split())}"[:4000] for n in notes if not str(n.get("message")).startswith("Process completed with exit code")]
         failed += lines or [f"- {run['name']}: no error line."]
-    known = api(f"commits/{head}")["commit"]["author"]["date"]  # `push` dates a commit back to when its run read the comments.
+    # `push` dates the builder's commits back to when their run read the comments. Anyone else's, like a merge of main, read none.
+    known = max((c["commit"]["author"]["date"] for c in pages(f"pulls/{number}/commits") if (c["author"] or {}).get("id") == BOT),
+                default=pull["created_at"])
     said = [(c.get("submitted_at") or c["updated_at"], f"{c['path']}: " if c.get("path") else "", c["body"])
             for kind in ("issues/{}/comments", "pulls/{}/comments", "pulls/{}/reviews") for c in pages(kind.format(number))
             if c["user"]["id"] == OWNER and c["body"] and "<!-- factory-" not in c["body"]
@@ -165,12 +167,12 @@ def left_to_fix(repo, pull):
     new = [when for when, _, _ in said if when >= known]
     if not (must or failed or new):
         stop(f"nothing to fix on #{number}. The review of this version asks for nothing, none of its checks has failed so far, "
-             "and the owner wrote nothing since.")
+             "and the owner wrote nothing since the builder's last run.")
     print(f"Continues #{number}: {len(must)} must-fix, {len(failed)} error lines, {len(new)} new comments.")
     return "\n\n".join([
         f"# Pull request #{number} has this idea already. Fix only what follows", "## Must-fix from the review",
         "\n".join(must) or "None.", "## Failed checks", "\n".join(failed) or "None.",
-        f"## The owner's comments. This version knows those before {known}: check whether they are done",
+        f"## The owner's comments. The builder's last run knew those before {known}: check whether they are done",
         *([f"### {when}\n\n{where}{text}" for when, where, text in sorted(said)] or ["None."])])
 
 
