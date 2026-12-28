@@ -417,7 +417,7 @@ def fidelity(pairs, evidence, out, root, shots=artifact_pngs, pair=compose):
     if not pairs:
         return ""
     lines = ["Design fidelity (approved mockup left, this head's screenshot right, or the last passed "
-             "round's where nothing changed since; the plan maps each):"]
+             "round's if this pull request changed no app code since; the plan maps each):"]
     if not evidence or evidence == "pending":
         why = "CI still running" if evidence == "pending" else "none found"
         return "\n".join(lines + [f"Screenshots unavailable ({why}). Check from the code that each mapped screenshot "

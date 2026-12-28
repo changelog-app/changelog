@@ -918,8 +918,9 @@ nothing; a patch that is missing, cut short or doesn't fit the checkout edits ev
 picture for unit tests, Core, project files and app files that import no UI framework; Today for the rest. No file list
 from GitHub → every area.
 `ci_paths.since`: after a passed round of the PR, only areas whose files changed since the last passed one ([ADR 0025](decisions/0025-ui-test-budget.md)).
-GitHub's difference of the two versions, only files the PR touches, plus those of them `main` changed in between. `paths` hands the other pictures of that
-round to the review as artifact `quick-log-screenshots-earlier`; an owed picture it lacks → its area runs. Doubt → all touched areas.
+GitHub's difference of the two versions, only files the PR touches, plus those of them `main` changed too, merged in or not. App code among them →
+the plan's areas too. `paths` hands the other pictures of that round to the review as artifact `quick-log-screenshots-earlier`; an owed picture it
+lacks → its area runs. Doubt → all touched areas.
 `ci_paths.shares`: setup 16.2 min (+5 with the layout suites) + `minutes` ≤ 30 → all on `ci-ios-test`, else the longest areas go in turn to the job
 with less; the widget editor runs after the widget boards, in the same job (31 min on one Mac if nothing else runs, 36 with the layout suites).
 `ci-ios-test` adds unit tests and `EveryRound`. Two of the suites draw every widget and Live Activity state (5 min):

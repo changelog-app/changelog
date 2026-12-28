@@ -21,12 +21,13 @@ feature (#509, #531, #549, #557, #585, #631). Main's full suite: 14 runs, none.
   changed (`ci_paths.LAYOUT`). Of the last 26 app PRs, 12 would skip them.
 - After a passed round, the next ones test only what changed since the last passed one ([owner 2026-12-27, from chat](https://github.com/changelog-app/changelog/pull/792#issuecomment-8145240142); details [decided by factory](https://github.com/changelog-app/changelog/pull/792#issuecomment-8145240403)):
   every change tested once, nothing twice. Always with build, unit tests and the every-round test.
-  - Changed = GitHub's difference between the passed version and this one, only files the PR touches then or now. `main` merged
-    in counts for files both sides changed, so a conflict resolved by hand does too, also by keeping the PR's side (in a
-    UI test file: the tests that differ from the passed version). Rounds that failed or were cancelled in between don't count
-    as passed, so their changes stay in. Nor do rounds of an earlier PR of the same branch.
+  - Changed = GitHub's difference between the passed version and this one, only files the PR touches then or now. Plus
+    each of them `main` changed too since the passed version left it: merged in or not (CI tests the merge), conflict
+    resolved by hand, also by keeping the PR's side. Rounds that failed or were cancelled in between don't count as passed,
+    so their changes stay in. Nor do rounds of an earlier PR of the same branch.
   - Pictures the new round doesn't retake come along as `quick-log-screenshots-earlier`: review sees every changed screen.
-    A picture missing there (expired, new in its set, named by a later plan) → its area runs.
+    A picture missing there (expired, new in its set, named by a later plan) → its area runs. App code changed, Core
+    included → the areas of the plan's pictures run.
   - First round, or any doubt (no passed round, history rewritten, GitHub error, 300 files): everything the PR touches, as
     before. An old version's run started again: every area, its file list would be the newest version's. A round
     started again never counts itself as the passed one.
@@ -51,9 +52,10 @@ real (#684). The six PRs with known real bugs still fail on the PR. Always one M
 those six among them (#631) → rejected. A cap that fills the 30 min with other areas: same 13, more code → rejected.
 
 ## Numbers for "changed since the last passed round"
-419 PR rounds, 12-17 to 12-27: 40,463 Mac min. 104 of them came after a passed one of the same PR: 11,661 min, about 4,200 under this rule
+419 PR rounds, 12-17 to 12-27: 40,463 Mac min. 104 of them came after a passed one of the same PR: 11,661 min, about 4,300 under this rule
 (minutes from `scripts/screenshot-sets`, build and unit tests included). Saves 18%; since 12-26, with own areas only, 12%
-(1,149 → 530 of 5,006 min).
+(1,149 → about 560 of 5,006 min). Files `main` changed too and the plan's pictures: 8 of 92 rounds replayed run more areas for
+them, 2% of the rule's minutes.
 Of 10 screen test failures in them, 1 would have shown on main first: `testPracticeLight` (#631, "Timed out while evaluating UI
 query"), an unreliable test that failed on five branches that day and passed on a second try in two of them.
 

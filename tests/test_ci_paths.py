@@ -297,16 +297,16 @@ extension XCUIApplication {
 
     def later_round(self, then, now, since, plan="", had=None, passed=("success", "success"), expired=False, status="ahead",
                     live="b" * 40, merged=(), opened="2026-12-27T10:00:00Z", **more):
-        """A pull request changes `then` at the version an earlier round tested and `now` at this one; `since` lies between,
-        `merged` came from `main`. That round took the pictures `had`, by default all. Returns this round's areas, outputs and
-        the pictures it keeps."""
+        """A pull request changes `then` at the version an earlier round tested and `now` at this one; `since` lies between.
+        `main` changed `merged` since that version left it. That round took the pictures `had`, by default all. Returns this
+        round's areas, outputs and the pictures it keeps."""
         sets = ci_paths.registry().values()
         had = [n for own in sets for n in own.get("light", []) + own.get("dark", [])] if had is None else had
         blob = io.BytesIO()
         with zipfile.ZipFile(blob, "w") as archive:
             for name in had:
                 archive.writestr(f"{name}.png", name)
-        old, new, base = "a" * 40, "b" * 40, "c" * 40
+        old, new = "a" * 40, "b" * 40
         run = {"id": 3, "head_sha": old, "pull_requests": [{"number": 7}], "created_at": "2026-12-27T10:00:03Z"}
         gate = lambda *jobs: [{"jobs": [{"name": n, "conclusion": c} for n, c in zip(("ci-ios-test", "ci-ios"), jobs)]}]  # noqa: E731
         responses = {"pulls/7/files": [now], "pulls/7": [{"number": 7, "body": "Fixes #5", "created_at": opened,
@@ -320,9 +320,9 @@ extension XCUIApplication {
                      "actions/runs/3/artifacts": [{"artifacts": [{"id": 9, "name": "quick-log-screenshots", "expired": expired},
                                                                  {"id": 8, "name": "ci-ios-failure", "expired": False}]}],
                      f"compare/{old}...{new}": [{"files": since, "status": status}],
-                     f"compare/{old}...{base}": [{"files": list(merged), "status": "diverged"}],
-                     **{f"compare/main...{side}": [{"files": files, "status": "diverged", "merge_base_commit": {"sha": came}}]
-                        for side, files, came in ((old, then, "d" * 40), (new, now, base))}}
+                     f"compare/{old}...main": [{"files": list(merged), "status": "diverged"}],
+                     **{f"compare/main...{side}": [{"files": files, "status": "diverged"}]
+                        for side, files in ((old, then), (new, now))}}
         responses = more | {path: answer for path, answer in responses.items() if path not in more}
         with tempfile.TemporaryDirectory() as folder, patch.object(ci_paths.subprocess, "run") as gh:
             gh.return_value.stdout = blob.getvalue()
@@ -349,8 +349,10 @@ extension XCUIApplication {
         self.assertEqual(self.later_round(erase, timeline + erase, timeline)[0], {"Timeline"})
         moved = self.changed("docs/a.md", previous_filename="App/TimelineScreen.swift")
         self.assertEqual(self.later_round(timeline, moved, moved)[0], {"Timeline"})
-        # Both changed it and the conflict kept the pull request's: the same file as before, among others of `main`.
-        self.assertEqual(self.later_round(timeline + erase, timeline + erase, other, merged=timeline + other)[0], {"Timeline"})
+        # Both changed it and the conflict kept the pull request's: the same file as before, among others of `main`. Or the
+        # branch hasn't merged `main` yet, but CI's merge has.
+        for between in (other, []):
+            self.assertEqual(self.later_round(timeline + erase, timeline + erase, between, merged=timeline + other)[0], {"Timeline"})
         # The suites that draw every widget state follow the same rule.
         face = self.changed("Widgets/QuickLogFace.swift")
         self.assertEqual([self.later_round(face, face, since)[1]["layout"] for since in ([], face)], ["false", "true"])
@@ -364,6 +366,9 @@ extension XCUIApplication {
             return self.changed(path, changes=1, patch=f"@@ -{at},0 +{at},1 @@\n+{lines[at - 1]}")
         # The passed version had changed both tests. Taking one change back edits that test again.
         self.assertEqual(self.later_round(edit("testTimeline"), edit("testTimeline"), edit("testTimers"))[0], {"Timers"})
+        # `main` changed the other one: the file the pull request changed again doesn't hide that.
+        self.assertEqual(self.later_round(edit("testTimeline"), edit("testTimeline"), edit("testTimers"),
+                                          merged=edit("testTimeline"))[0], {"Timeline", "Timers"})
 
     def test_a_round_after_a_passed_one_takes_every_picture_the_review_would_miss(self):
         timeline = self.changed("App/TimelineScreen.swift")
@@ -376,6 +381,12 @@ extension XCUIApplication {
         had = [n for own in ci_paths.registry().values() if own["area"] != "Radial" for n in own.get("light", []) + own.get("dark", [])]
         self.assertEqual(self.later_round(timeline, timeline, [], plan="`radial-pump-large-light`", had=had)[0], {"Radial"})
         self.assertEqual(self.later_round(timeline, timeline, [], plan="`timeline-dark-2`")[0], {"Timeline"})
+        # Core draws the screens the plan names, and no area claims it: retaken when app code changed, kept when it didn't.
+        core, doc = self.changed("Packages/Core/Sources/Core/Feed.swift"), self.changed("docs/a.md")
+        for since, taken in ((core, {"Timeline"}), (doc, set())):
+            with self.subTest(since=since):
+                areas, _, kept = self.later_round(core, core + doc, since, plan="`timeline-light-1`")
+                self.assertEqual((areas, "timeline-light-1" in kept), (taken, not taken))
 
     def test_a_round_started_again_is_never_its_own_passed_round_and_leaves_no_old_picture(self):
         timeline = self.changed("App/TimelineScreen.swift")
@@ -413,8 +424,8 @@ extension XCUIApplication {
     def test_without_a_known_passed_round_everything_the_pull_request_touches_runs(self):
         timeline, tour = self.changed("App/TimelineScreen.swift"), self.changed("QATour/FeedTimerTour.swift")
         for case in ({"passed": ("success", "failure")}, {"passed": ("cancelled", "success")}, {"status": "diverged"},
-                     {"since": timeline * 300}, {"then": timeline * 300}, {"actions/runs/3/artifacts": None},
-                     {"actions/workflows/ci.yml/runs": None},
+                     {"since": timeline * 300}, {"then": timeline * 300}, {"merged": timeline * 300},
+                     {"actions/runs/3/artifacts": None}, {"actions/workflows/ci.yml/runs": None},
                      # That round belongs to an earlier pull request of the branch: GitHub lists it under the open one.
                      {"opened": "2026-12-27T11:00:00Z"}):
             with self.subTest(case=str(case)[:60]):

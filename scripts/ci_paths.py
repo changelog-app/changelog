@@ -8,8 +8,9 @@ areas: a PR round runs only the UI tests of the areas its paths touch (scripts/s
        Today, so a new screen never gets zero pictures. `shares`: one Mac when setup and tests fit LIMIT minutes, else
        two. Main full suite: every area.
 since: once a round of the pull request passed, the next ones test what changed since the last passed one, always with
-       build, unit tests and EveryRound (owner 2026-12-27, ADR 0025). The passed round's other pictures come along for the
-       review. Every doubt tests everything the pull request touches.
+       build, unit tests and EveryRound (owner 2026-12-27, ADR 0025). The screens its plan names count as changed when app
+       code did. The passed round's other pictures come along for the review. Every doubt tests everything the pull request
+       touches.
 Waits, holds, `proof` and the TestFlight pick: scripts/ci_flow.py.
 Never exits non-zero: a failed job would count as a red CI round.
 """
@@ -232,9 +233,9 @@ SHOTS = ("quick-log-screenshots", "quick-log-screenshots-screens", "quick-log-sc
 
 def since(pull):
     """(files the pull request touches that changed since its last passed round, that run's ID), or None: no round passed, or
-    its version isn't in this one's history. Their patches show that change alone. `main` merged in counts only for files
-    both sides changed, also when a conflict was resolved by keeping the pull request's; in a UI test file, for the tests
-    that differ."""
+    its version isn't in this one's history. Their patches show that change alone. A file `main` changed too, since that
+    version left it, counts: merged in, also when a conflict was resolved by keeping the pull request's, or not yet (CI tests
+    the merge with `main`)."""
     from scripts import ci_flow  # Here: it imports this file.
 
     def compared(base, head):
@@ -253,9 +254,8 @@ def since(pull):
                 if later["status"] not in ("ahead", "identical"):
                     return None
                 then, now = (compared("main", side) for side in (run["head_sha"], head))
-                own, files = {*names(then["files"]), *names(now["files"])}, later["files"]
-                merged = compared(run["head_sha"], now["merge_base_commit"]["sha"])["files"]  # Of `main`, since then.
-                files = files + [file for file in merged if file["filename"] not in names(files)]
+                own = {*names(then["files"]), *names(now["files"])}
+                files = later["files"] + compared(run["head_sha"], "main")["files"]
                 return [file for file in files if own.intersection(names([file]))], int(run["id"])
     return None
 
@@ -411,7 +411,9 @@ def main(mode):
     try:
         run = areas(files, plan)
         if passed:
-            run, kept = remaining(run, areas(passed[0]), plan, have)
+            changed_paths = list(dict.fromkeys(changed_paths))
+            app = any(hit(path, APP) for path in changed_paths)  # Core draws the plan's screens too, and no area claims it.
+            run, kept = remaining(run, areas(passed[0], plan if app else ""), plan, have)
             print(f"Run {passed[1]} passed. Changed since: {', '.join(map(ascii, changed_paths)) or 'nothing'}. Tests: "
                   f"{', '.join(sorted(run)) or 'units'}. Pictures kept: {len(kept)}.", file=sys.stderr)
         test, screens = shares(run, setup=SETUP + SUITES * layout)
