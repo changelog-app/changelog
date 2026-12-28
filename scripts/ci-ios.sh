@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # iOS CI jobs. Which UI tests run where: scripts/ci_paths.py from scripts/screenshot-sets/*.json (owner 2026-12-25).
-#   ci-ios.sh test      units, EveryRound and $AREAS (empty, as on main: this job's half of every area)
+#   ci-ios.sh test      units, EveryRound and $AREAS (empty, as on main: this job's half of every area; `units`: only those)
 #   ci-ios.sh screens   $AREAS, the second job of a round too long for one Mac
 #   ci-ios.sh extract test|screens    copy the screenshots $AREAS names to $RUNNER_TEMP/quick-log-shots
 #   ci-ios.sh failures test|screens   export XCTest failure attachments to $RUNNER_TEMP/ci-ios-failure
@@ -19,7 +19,7 @@ plan() {
 paths = runpy.run_path(sys.argv[1])
 print(paths["shares"](paths["areas"](None))[sys.argv[2] == "screens"])' "${BASH_SOURCE[0]%/*}/ci_paths.py" "$1")"
   fi
-  if [[ "$1" == test ]]; then areas="EveryRound,$areas"; fi
+  if [[ "$1" == test && "$areas" != units ]]; then areas="EveryRound,$areas"; fi
   bundles=()
   local pass
   for pass in QuickLog WidgetEditor; do

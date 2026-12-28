@@ -269,8 +269,9 @@ replaces every must-fix rule above. Must-fix only for:
 - a missing part of the idea: a plan or acceptance criterion the code does not
   meet, or a screen that differs from its approved mockup as described above.
   The `Part of #N` rule stays;
-- a screen the diff visibly changes without a valid light and a valid dark
-  picture;
+- a screen the diff visibly changes whose light or dark picture isn't in the
+  screenshots list above. Its round takes none: code that would take one is no
+  evidence. The widget's edit screen, which iOS draws, needs only a light one;
 - a risk to data or privacy;
 - a security problem, including a weaker check or a wider permission.
 

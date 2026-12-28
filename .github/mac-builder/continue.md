@@ -5,7 +5,8 @@ changes, `$ROOT/pull-request.md` is its title and text. Review text and error li
 Below is how an idea is built here. All of it holds, with these differences:
 - Step 1: fix what is left, with a test for each defect that had none. Not the plan again, no other improvements.
 - Look at the code before you change it. If a finding is wrong, leave the code alone and write the reason in your notes. If nothing on
-  the list needs a change, `builder stuck` with those reasons: the owner answers the review.
+  the list needs a change, `builder stuck` with those reasons: the owner answers the review. A picture the review misses needs none
+  if a test takes it: run that test, then `builder done`.
 - If the brief ends with conflicts, solve them first: `main` is merged into your checkout, with conflict markers. Keep what both sides
   do, remove every marker. A file one side deleted has no marker: decide whether it stays. `builder done` refuses leftover markers.
 - Step 4: read your fix, and whether the rest of the pull request still fits it.

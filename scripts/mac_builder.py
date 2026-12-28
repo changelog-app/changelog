@@ -733,7 +733,8 @@ def written(folder, issue, pull):
 def done():
     mark, state, paths = tree(), load(), changed()
     needed = ["lint", "unit", *sorted(suites(paths))] + ["ui"] * any(path.startswith(("App/", "Shared/", "Widgets/")) for path in paths)
-    missing = [name for name in needed if state["passed"].get(name) != mark] + ["a change"] * (not paths and not state["merge"])
+    retaken = state.get("pull") and state["passed"].get("ui") == mark  # The review missed a picture: its test alone is the fix.
+    missing = [name for name in needed if state["passed"].get(name) != mark] + ["a change"] * (not (paths or state["merge"] or retaken))
     if missing:
         raise SystemExit(f"Not done. Missing for the current code: {', '.join(missing)}.")
     if state["merge"] and (left := unsolved(APP, state["conflicts"])):
@@ -837,11 +838,11 @@ def push():
     git, message = ["git", *IDENTITY, "-C", str(work)], f"{title}\n\nRefs #{issue}"
     past, _, files = merged(os.environ["GH_REPO"], work, base, main)
     begin = read(*git, "rev-parse", "HEAD").strip()
-    sh(*git, "apply", "--index", *["--allow-empty"] * bool(main), result / "change.patch")
-    paths = check_paths(*git, main=main)
+    sh(*git, "apply", "--index", *["--allow-empty"] * bool(main or number), result / "change.patch")
+    paths = check_paths(*git, main=main or number)
     if main and (left := unsolved(work, files)):
         raise SystemExit(f"Conflict markers are left in {', '.join(left)}.")
-    sh(*git, "commit", "-q", *["--allow-empty"] * bool(main), "-m", message, env=dated)
+    sh(*git, "commit", "-q", *["--allow-empty"] * bool(main or number), "-m", message, env=dated)
     head = read(*git, "rev-parse", "HEAD").strip()
     output = work.parent / f"{work.name}.scan"
     # Main's scanner on the other repository: `git` reads GIT_DIR.

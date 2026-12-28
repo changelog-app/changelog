@@ -180,6 +180,8 @@ case " $* " in *QuickLog.xcresult*) [ -z "$UI_FAILS" ] || { red Today; exit 65; 
         # No area: the unit tests and the one test every round runs.
         self.assertEqual(self.capture_args("test", AREAS="none")[1],
                          [*unit, "appearance light", *self.one(common, "QuickLog", timer), "appearance light"])
+        # A Mac builder's pull request: no screen test at all, and nothing to extract.
+        self.assertEqual(self.capture_args("test", AREAS="units")[1], [*unit, "appearance light"])
         # Skipped only on a clear `false`: main and a failed check pass nothing.
         skips = [f"-skip-testing:CoreAppTests/{suite}" for suite in ("WidgetFaceLayoutTests", "FeedTimerFaceLayoutTests")]
         for layout, more in (("false", skips), ("true", []), ("", [])):
@@ -402,6 +404,8 @@ class ScreenshotExportTests(unittest.TestCase):
                                   ("Export failure screenshots", f"failures {shard}")):
                 self.assertEqual(steps[name]["run"], f"bash scripts/ci-ios.sh {command}")
                 self.assertEqual(steps[name]["env"]["AREAS"], areas_from)
+        self.assertEqual([step["if"] for step in jobs["ci-ios-test"]["steps"] if "test_areas !=" in step.get("if", "")],
+                         ["needs.paths.outputs.test_areas != 'none' && needs.paths.outputs.test_areas != 'units'"] * 2)
 
 
 class QATourManifestTests(unittest.TestCase):

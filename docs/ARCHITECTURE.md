@@ -505,7 +505,7 @@ sensitive file even that can't show → `review_hold`: PR note + `factory:parked
 it; way out = new, smaller PR. No critic review after the last one: what it didn't confirm as delivered stays unconfirmed.
 After verdict verification, the route job posts a separate comment with the
 bound PR head's `quick-log-screenshots`, `quick-log-screenshots-screens` and
-`quick-log-screenshots-earlier` artifact URLs when available.
+`quick-log-screenshots-earlier` artifact URLs when available; Mac builder's PR: `mac-builder` artifacts.
 Models per role: `.github/factory/models.yml` (role → family → pinned version, ADR 0015).
 `factory-models.yml` (autonomy dispatch once per UTC day on a sweep wake; also after a failed
 planner, review, diagnose or QA judge run): `resolve` (env `factory`) lists and probes models,
@@ -596,8 +596,8 @@ Guide: [`docs/design/designer.md`](design/designer.md).
   screenshot stem; `planner.check_design`, reason `design_shots`).
   Admission: PR closing such a plan → critic requested once this head's PR
   CI run completes, any conclusion; no run or lookup error → now
-  (`review.ci_running`). Collect downloads that head's
-  screenshot artifacts, composes mockup | screenshot pairs with Chrome,
+  (`review.ci_running`); Mac builder's PR → now. Collect downloads that head's
+  screenshot artifacts (Mac builder's: from its runs), composes mockup | screenshot pairs with Chrome,
   uploads `design-fidelity`; the critic's agent job downloads it to
   `/tmp/gh-aw/fidelity` and views each. Missing or diverged state →
   must-fix → one repair round. iOS shards wait ≤10 min grace for a
@@ -938,11 +938,10 @@ from GitHub → every area.
 GitHub's difference of the two versions, only files the PR touches, plus those of them `main` changed too, merged in or not. App code among them →
 the plan's areas too. `paths` hands the other pictures of that round to the review as artifact `quick-log-screenshots-earlier`; an owed picture it
 lacks → its area runs. Doubt → all touched areas.
-`ci_paths.about`: a PR the Mac builder made runs, of the areas it touches, only those it is really about: ≥10% of the changed lines that show on a screen,
-own test or set changed, picture named by the plan (ADR 0025).
+`ci_paths.built`: a PR the Mac builder made runs unit tests only; review gets the pictures of its builder's run (`review.builder_pictures`, ADR 0025).
 `ci_paths.shares`: setup 16.2 min (+5 with the layout suites) + `minutes` ≤ 75 → all on `ci-ios-test`, else (main's full suite always) the longest
 areas go in turn to the job with less; the widget editor runs after the widget boards, in the same job, Lock Screen faces too.
-`ci-ios-test` adds unit tests and `EveryRound`. Two of the suites draw every widget and Live Activity state (5 min):
+`ci-ios-test` adds unit tests and, but for a Mac builder's PR, `EveryRound`. Two of the suites draw every widget and Live Activity state (5 min):
 they run when a PR changes what they draw (`ci_paths.LAYOUT`; after a passed round, since then) or GitHub gives no file list, else only in main's full
 suite. Update `minutes` when a test grows.
 Both run `scripts/ci-ios.sh`: build, boot, unit tests (`ci-ios-test`), UI tests, widget editor. Same signing
@@ -1086,7 +1085,8 @@ unit test classes it names and the idea's own screen test once at the end, Mac f
 opens the PR as the factory App. Started again with an open PR of its own: `start` (Linux) collects must-fix, failed checks, owner's
 comments; the Mac fixes only those, a conflict with `main` in app files too; same branch, `open` closes and reopens for the checks. With variable `MAC_BUILDER_FIXES` = `on`, controller job `repair` starts such a run itself, twice
 per PR at most. Job `builder-restart` starts a build again that GitHub never gave a Mac; giving up, it comments on the idea. With
-`MAC_BUILDER_STARTS` = `on` it also starts his planned ideas, once each. At most one start per controller pass. The PR round is the proof.
+`MAC_BUILDER_STARTS` = `on` it also starts his planned ideas, once each. At most one start per controller pass. The PR round proves unit tests,
+the builder's own run its screens.
 Any number at once, one per idea (`assignment.ahead`: of two in each other's way the later one stops). Overlap check before it starts: at most
 two app source files shared with each piece of current work; until it ends, its idea counts as current work for assignment. Review: narrower
 must-fix on those branches.
