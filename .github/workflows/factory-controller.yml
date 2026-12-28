@@ -486,6 +486,8 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           COMMENT_TOKEN: ${{ secrets.GH_AW_AGENT_TOKEN }}
           CHECKED: ${{ needs.stop.outputs.checked }}
+          # Owner 2026-12-28 (from chat): off until one fix round started by hand has worked. Only `on` turns it on.
+          BUILDER_FIXES: ${{ vars.MAC_BUILDER_FIXES }}
           FACTORY_OWNER_LOGIN: ${{ vars.FACTORY_OWNER_LOGIN || 'kivarsha' }}
           FACTORY_ALLOWED_AUTHORS: ${{ vars.FACTORY_ALLOWED_AUTHORS || format('[{0}]', toJSON(vars.FACTORY_OWNER_LOGIN || 'kivarsha')) }}
         run: |
@@ -580,14 +582,18 @@ jobs:
               return n
 
 
+          def owners(pr, allowed):
+              """owner_identity.author: what the App opened for the Mac builder counts as the owner's (ADR 0026)."""
+              author = pr["user"]
+              return (author["type"] == "User" and author["login"] in allowed
+                      or author["id"] == 368122559 and DEFAULT_LOGIN in allowed
+                      and (pr["head"].get("ref") or "").startswith("mac-builder/"))
+
+
           def eligible(pr, repo, allowed):
               author = pr["user"]
-              # owner_identity.author: what the App opened for the Mac builder counts as the owner's (ADR 0026).
-              owners = (author["type"] == "User" and author["login"] in allowed
-                        or author["id"] == 368122559 and DEFAULT_LOGIN in allowed
-                        and (pr["head"].get("ref") or "").startswith("mac-builder/"))
               managed = (author["type"] == "Bot" and author["id"] == COPILOT_ID or
-                         owners and any(a["id"] == COPILOT_ID for a in pr["assignees"]))
+                         owners(pr, allowed) and any(a["id"] == COPILOT_ID for a in pr["assignees"]))
               return (managed and pr["state"] == "open" and pr["base"]["ref"] == "main" and
                       (pr["head"]["repo"] or {}).get("full_name") == pr["base"]["repo"]["full_name"] == repo
                       and SHA.fullmatch(pr["head"]["sha"]) and SHA.fullmatch(pr["base"]["sha"])
@@ -968,6 +974,92 @@ jobs:
               return f"{asks[-1]['body']}\n\n{marker}"
 
 
+          BUILDS = "actions/workflows/mac-builder.yml"
+          BUILDER_ROUND = re.compile(r"<!-- factory-builder-fix:v1:([a-f0-9]{40}) -->")
+
+
+          def built(pr, repo, allowed):
+              """The idea of a Mac builder pull request (ADR 0026) that nothing stops, else None. Its own labels count, not the
+              idea's: ideas for the builder carry `factory:parked` so that Copilot leaves them alone."""
+              match = re.fullmatch(r"mac-builder/([1-9]\d*)-\d+", pr["head"].get("ref") or "")
+              ours = owners(pr, allowed) and not any(a["id"] == COPILOT_ID for a in pr["assignees"])
+              return int(match[1]) if (
+                  match and ours and pr["state"] == "open" and pr["base"]["ref"] == "main"
+                  and (pr["head"]["repo"] or {}).get("full_name") == pr["base"]["repo"]["full_name"] == repo
+                  and SHA.fullmatch(pr["head"]["sha"]) and not STOPS.intersection(l["name"] for l in pr["labels"])) else None
+
+
+          def must_fix(comments, head):
+              """The newest checked review of exactly this version, the last one included, if it says must-fix. Its receipt names it."""
+              ours = [c for c in comments if c["user"]["id"] == 41898282 and c["created_at"] == c["updated_at"]]
+              checked = {int(m[1]) for c in ours if (m := re.fullmatch(r"<!-- factory-review-result:v1:[1-9]\d*:(\d+) -->", c["body"]))}
+              given = [c for c in ours if c["id"] in checked and re.match(rf"Factory (?:last )?review \(v1\) {head}\n", c["body"])]
+              return given[-1] if given and re.findall(r"(?m)^Verdict: (clean|must-fix)$", given[-1]["body"]) == ["must-fix"] else None
+
+
+          def reviewing(comments, now):
+              """A review was asked, the last one included, and its request has no receipt yet. An older answer for the same version
+              says nothing about it; the builder would refuse to start and the round would be gone."""
+              ours = [c for c in comments if c["user"]["id"] == 41898282 and c["created_at"] == c["updated_at"]]
+              answered = {int(m[1]) for c in ours if (m := re.fullmatch(r"<!-- factory-review-result:v1:([1-9]\d*):\d+ -->", c["body"]))}
+              return any(re.search(r"<!-- factory-(?:last-)?review-requested:v1:[a-f0-9]{40} -->\Z", c["body"]) and c["id"] not in answered
+                         and now - stamp(c["created_at"]) < CRITIC_WAIT for c in ours)
+
+
+          def builder_round(pr, repo, allowed, owner, token, held=None):
+              """One fix round on the builder's own pull request (owner 2026-12-28, from chat): after a must-fix, a failed check or a
+              conflict, once per version, two per pull request. The builder starts with his token, because only his account may
+              start it; it checks everything again itself. A conflict alone costs no Mac: Copilot merges `main`, and the pull
+              request's own iPhone round tests the result."""
+              idea, n, head = built(pr, repo, allowed), positive(pr["number"]), pr["head"]["sha"]
+              root = f"repos/{repo}"
+              issue = f"{root}/issues/{n}"
+              if not idea:
+                  return
+              comments, now = api(issue + "/comments?per_page=100", paginate=True), datetime.now(timezone.utc)
+              # An edited note counts as well: it can't give a round back.
+              spent = [m[1] for c in comments if c["user"]["id"] == 41898282 and (m := BUILDER_ROUND.search(c["body"]))]
+              if head in spent or len(spent) >= 2 or reviewing(comments, now):
+                  return
+              verdict, main = must_fix(comments, head), None
+              red = held in (None, "compile") and problem(pr | {"mergeable_state": ""}, timeouts(repo, head_runs(repo, head)), "clear") == CHECKS
+              if verdict or red:  # One round for both, and for a conflict.
+                  if ci_state(repo, head, ("ci-core",)) == "running":
+                      return
+                  reason = "the must-fix list of the factory review" if verdict else CHECKS
+              elif pr["mergeable_state"] == "dirty":
+                  reason, main = CONFLICT, api(f"{root}/commits/main")["sha"]
+              else:
+                  return
+              source = api(f"{root}/issues/{idea}")
+              # Any open halt, as for everything else that starts work on its own (autonomy.py), not only this idea's.
+              if (source["state"] != "open" or any(l["name"] == "factory:rejected" for l in source["labels"])
+                      or api(f"{root}/issues?labels=factory%3Ahalt&state=open&per_page=1")):
+                  return
+              # One build at a time: a second waiting one would push out the first.
+              if not main and any(r["status"] != "completed" for r in api(f"{root}/{BUILDS}/runs?per_page=100")["workflow_runs"]):
+                  return
+              live = api(f"{root}/pulls/{n}")
+              if (not idle(api(issue + "/timeline?per_page=100", paginate=True)) or built(live, repo, allowed) != idea
+                      or live["head"]["sha"] != head or live["mergeable_state"] != pr["mergeable_state"]):
+                  return
+              # The note first: a start that fails afterwards still counts, so nothing starts twice.
+              how = "asking Copilot to merge `main`" if main else "starting the Mac builder"
+              run("api", "--method", "POST", issue + "/comments", "-f",
+                  f"body=Fix round {len(spent) + 1} of 2 for {reason}: {how}.\n\n<!-- factory-builder-fix:v1:{head} -->")
+              if main:
+                  credential(issue + "/comments", token, conflict_text(n, head, main))
+              else:
+                  start = subprocess.run(["gh", "api", "--method", "POST", f"{root}/{BUILDS}/dispatches", "--input", "-"],
+                                         input=json.dumps({"ref": "main", "inputs": {"issue": str(idea)}}), capture_output=True,
+                                         text=True, timeout=30, env={**os.environ, "GH_TOKEN": token})
+                  if start.returncode:
+                      run("api", "--method", "POST", issue + "/comments", "-f",
+                          f"body=The Mac builder didn't start. The round counts anyway: start it by hand for #{idea}.")
+                      raise RuntimeError("Mac builder start failed")
+              print(f"Builder fix round requested on #{n}.")
+
+
           def repair(pr, repo, allowed, owner, token, held=None):
               """held: `stop` classed this head's red CI as infra, a known flake (re-run) or `main`'s own failure
               (shared: waits for that fix); never Copilot's. Or `compile`: Copilot's, but no repair round. Or `running`: a
@@ -1122,7 +1214,10 @@ jobs:
                           raise ValueError("Invalid hold")
                       pr = api(f"repos/{repo}/pulls/{n}")
                       if pr["number"] == n and pr["head"]["sha"] == head:
-                          repair(pr, repo, allowed, owner, token, *held)
+                          if os.environ.get("BUILDER_FIXES") == "on" and built(pr, repo, allowed):
+                              builder_round(pr, repo, allowed, owner, token, *held)
+                          else:
+                              repair(pr, repo, allowed, owner, token, *held)
                   except (ValueError, KeyError, TypeError, RuntimeError, OSError, subprocess.SubprocessError):
                       print(f"::warning::Repair skipped on #{n}.")
 

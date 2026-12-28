@@ -1076,7 +1076,8 @@ builds a planned idea on a free Mac: first build while it writes, quick looks at
 the idea's own screen test once at the end, Mac free. Can't be built as planned: stops with a report. Work saved every
 10 min, load and memory every minute. Linux jobs: `push` scans change and PR text, pushes `mac-builder/<issue>-<run>`; `open`
 opens the PR as the factory App. Started again with an open PR of its own: `start` (Linux) collects must-fix, failed checks, owner's
-comments; the Mac fixes only those, a conflict with `main` in app files too; same branch, `open` closes and reopens for the checks. The PR round is the proof.
+comments; the Mac fixes only those, a conflict with `main` in app files too; same branch, `open` closes and reopens for the checks. With variable `MAC_BUILDER_FIXES` = `on`, controller job `repair` starts such a run itself, twice
+per PR at most. The PR round is the proof.
 Same overlap check as assignment before it starts; while it runs, its idea counts as current work there. Review: narrower
 must-fix on those branches.
 

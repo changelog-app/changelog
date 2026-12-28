@@ -134,8 +134,10 @@ proof of enforcement.
   token either way; the change passes the same scans, refused paths, review and checks. Branch, number and commit come from the
   Linux job `start`, never from the Mac. In a merge with `main` the agent's part is what differs from git's own merge: only that is
   scanned and checked for refused paths, so a Mac can't pass a workflow or factory change off as main's.
-  Same chat: fix rounds may start by themselves with the owner's token, at most two per PR, never under `factory:halt` or
-  `factory:parked`. Not built yet.
+  Same chat: fix rounds may start by themselves, at most two per PR, never under `factory:halt` or `factory:parked`. Controller job
+  `repair` then uses `GH_AW_AGENT_TOKEN` for one more thing: it starts `mac-builder.yml` on `main` with the idea's number as
+  only input, so the run counts as the owner's. Same token, same job, no new permission. Off unless variable `MAC_BUILDER_FIXES` is `on`.
+  Worst case: two unneeded runs per PR, each up to 5 h and 3,000 credits. Deleting the bot's notes on a PR resets its count.
 - The deterministic QA tour uses DEBUG simulator hooks and a separate
   synthetic journal. It does not publish widget snapshots. The QA job checks
   that the Release executable contains no QA launch keys or probe.
