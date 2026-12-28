@@ -282,6 +282,8 @@ class MacBuilderTests(unittest.TestCase):
                 self.assertEqual(described(text), (TITLE, f"Fixes #722\n\n```\n{text}\n```"))
             part = "One button.\n\nMissing: the lock screen, it needs a system control."
             self.assertEqual(described(part), (TITLE, f"Part of #722\n\n```\n{part}\n```"))
+            for part in ("- Missing: the lock screen", "1. missing: the lock screen", "## Missing\n\nThe lock screen", "_Missing_: the lock screen"):
+                self.assertTrue(described(f"One button.\n{part}")[1].startswith("Part of #722\n"), part)
             # A code block doesn't wrap, and nothing in the text can end it.
             wide = "- " + "word " * 30 + "x" * 90
             self.assertEqual(described(f"{wide}\n````\n```\nend")[1], "\n".join((
@@ -299,8 +301,8 @@ class MacBuilderTests(unittest.TestCase):
                 with self.subTest(wrong=wrong), self.assertRaisesRegex(SystemExit, why):
                     described(wrong)
             for title in ("One diaper button", "feat: ", "feat: ask @copilot", "feat: ask &commat;copilot", "fix: #722", "fix: see GH-7",
-                          "fix: https://github.com/o/r/issues/7", "fix: it [skip ci]", "fix: a\0b", "fix: GH\\-7", "fix: &lt;", "fix: se`c`ret",
-                          "fix: se\u200bcret", f"feat: {'a' * 81}", ""):
+                          "fix: https://github.com/o/r/issues/7", "fix: it [skip ci]", "fix: a\0b", "fix: GH\\-7", "fix: &lt;", "fix: timer :shipit: now", "fix: se`c`ret",
+                          "fix: se\u200bcret", f"feat: {'a' * 81}", f"feat({'a' * 250}): a", ""):
                 with self.subTest(title=title), self.assertRaises(SystemExit):
                     described(TEXT, title)
 
@@ -356,9 +358,11 @@ class MacBuilderTests(unittest.TestCase):
         self.assertIn("One button (Mixed) & no menu, `AppStorage` keeps it.", seen["words"])
         self.assertEqual((seen["gitleaks"], len(seen["gitleaks"].split())), (seen["privacy"], 1))
         self.assertEqual(seen["files"], ["App/Größe.swift", "docs/a b.md"])
-        pull = json.loads(base64.b64decode(seen["output"].removeprefix("pull=")))
+        # The runner drops an output with a masked value in it, like base64 of the last three letters of a name on the denylist.
+        self.assertRegex(seen["output"], r"\Apull=[0-9a-f]{2}(?: [0-9a-f]{2})+\n\Z")
+        pull = json.loads(bytes.fromhex(seen["output"].removeprefix("pull=")))
         body = pull.pop("body")
-        self.assertEqual(pull, {"title": TITLE, "head": "mac-builder/722-9", "base": "main"})
+        self.assertEqual(pull, {"title": TITLE, "head": "mac-builder/722-9", "base": "main", "sha": seen["gitleaks"].strip().split("..")[1]})
         self.assertTrue(body.startswith(f"Fixes #722\n\n```\n{TEXT}\n```\n\nBuilt by the Mac builder"))
         self.assertIn("(https://github.com/owner/repo/actions/runs/9)", body)
         self.assertFalse(pushed("App/A.swift", text="Like #7"))
@@ -373,17 +377,22 @@ class MacBuilderTests(unittest.TestCase):
             for text in ("One secret", "++secret", "--- secret", "`secret`"):
                 self.assertFalse(pushed("App/A.swift", text=text, **{scan: "secret"}), (scan, text))
             self.assertFalse(pushed("App/A.swift", **{scan: "diaper button"}), scan)  # The title.
-        self.assertFalse(pushed("App/A.swift", text=f"{'word ' * 15}two\nwords {'word ' * 15}two words", privacy="two words"))
+        # Also what the sent text breaks in two.
+        for scan in ("privacy", "gitleaks"):
+            self.assertFalse(pushed("App/A.swift", text=f"{'word ' * 15}two words", **{scan: "two words"}), scan)
 
-    def test_one_pull_request_per_run_and_none_for_a_replay_or_a_halted_idea(self):
+    def test_one_pull_request_per_build_and_none_for_a_replay_or_a_stopped_idea(self):
         pull = {"title": TITLE, "body": TEXT, "head": "mac-builder/722-9", "base": "main"}
         made = {"number": 8, "html_url": "https://github.com/o/r/pull/8"}
+
+        def own(number, state, sha):
+            return {"number": number, "html_url": f"https://github.com/o/r/pull/{number}", "state": state, "head": {"sha": sha}}
 
         def opened(state="open", labels=(), until="", found=()):
             posts = []
 
             def read(*args):
-                self.assertIn("head=o:mac-builder/722-9" if "pulls" in args[-1] else "issues/722", args[-1])
+                self.assertIn("state=all&head=o:mac-builder/722-9" if "pulls" in args[-1] else "issues/722", args[-1])
                 return json.dumps(list(found) if "pulls" in args[-1] else {"state": state, "labels": [{"name": name} for name in labels]})
 
             def sh(*args, input, env, **_):
@@ -391,7 +400,7 @@ class MacBuilderTests(unittest.TestCase):
                 return SimpleNamespace(stdout=json.dumps(made).encode())
             with tempfile.TemporaryDirectory() as folder:
                 env = {"ISSUE": "722", "UNTIL": until, "GH_REPO": "o/r", "GH_TOKEN": "reads", "APP_TOKEN": "writes",
-                       "GITHUB_STEP_SUMMARY": f"{folder}/summary", "PULL": base64.b64encode(json.dumps(pull).encode()).decode()}
+                       "GITHUB_STEP_SUMMARY": f"{folder}/summary", "PULL": json.dumps(pull | {"sha": "new"}).encode().hex(" ")}
                 with mock.patch.multiple(mac_builder, read=read, sh=sh), mock.patch.dict("os.environ", env), \
                         contextlib.redirect_stdout(io.StringIO()):
                     mac_builder.open_pull()
@@ -399,9 +408,14 @@ class MacBuilderTests(unittest.TestCase):
         posts, said = opened(labels=["factory:parked"])  # Ideas for the builder carry it, so nothing else takes them.
         self.assertEqual(posts, [(("--method", "POST", "repos/o/r/pulls"), pull, "writes")])
         self.assertIn("[Pull request #8](https://github.com/o/r/pull/8)", said)
-        posts, said = opened(found=[made])
-        self.assertEqual((posts, "#8" in said), ([], True))
-        for change in ({"state": "closed"}, {"until": "2026-12-26T18:49:54Z"}, {"labels": ["factory:halt"]}):
+        # Started again: the one it made, also closed, merged or with a fix on top. After a whole new build a closed one is old work.
+        for known in ({"found": [own(7, "open", "fixed")]}, {"found": [own(6, "closed", "old"), own(7, "closed", "new")]},
+                      {"found": [own(7, "closed", "new")], "state": "closed"}):
+            posts, said = opened(**known)
+            self.assertEqual((posts, "#7" in said), ([], True))
+        posts, said = opened(found=[own(7, "closed", "old")])
+        self.assertEqual((len(posts), "#8" in said), (1, True))
+        for change in ({"state": "closed"}, {"until": "2026-12-26T18:49:54Z"}, {"labels": ["factory:halt"]}, {"labels": ["factory:rejected"]}):
             posts, said = opened(**change)
             self.assertEqual((posts, "No pull request" in said, "mac-builder/722-9" in said), ([], True, True))
 

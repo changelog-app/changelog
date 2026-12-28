@@ -130,7 +130,7 @@ jobs:
 
   open:
     # Owner 2026-12-28 (from chat): the builder opens its own pull requests with the factory App's key, here only and for
-    # pull requests only. This token can't push or merge; no job on a Mac and no agent gets it.
+    # pull requests only. This token can't push code or merge; no job on a Mac and no agent gets it.
     needs: push
     if: github.ref == 'refs/heads/main' && github.actor_id == '49215128' && github.triggering_actor == 'kivarsha'
     runs-on: ubuntu-24.04

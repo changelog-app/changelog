@@ -115,13 +115,14 @@ proof of enforcement.
   public and synthetic data only.
 - 2026-12-28 (owner, from chat): the builder opens its own pull requests with the factory App's existing key. Job `open` in
   `mac-builder.yml`: `main`, owner account only, Linux, env `factory-write`, main's code only. Token: pull requests write, nothing
-  else; invariants pin that. It can't push or merge. Worst case: a bug opens, closes, rewords or approves pull
-  requests (none needs an approval). A stolen key can do more (hardening requirements below); same protected place as before.
+  else; invariants pin that. It can't push code or merge; it could bring `main` into a PR's branch. Worst case: a bug opens, closes,
+  rewords, labels, comments on or approves pull requests as the factory App (none needs an approval). A stolen key can do more
+  (hardening requirements below); same protected place as before.
   Title and text come from the agent, both scanned. The line that links the idea comes from main's code. The agent's text sits in one
   code block: GitHub makes no link, mention, escape or entity of it, so the scanned text is the shown text. It may hold no issue, pull
   request or github.com address, no `@`, no HTML comment (factory markers): the factory's own code reads the text as written. Only
-  letters, digits and common signs: an invisible character could split a word for the scan. Title: no `\`, `&` or backtick for the same
-  reason, no `[`: `[skip ci]` in the commit message would stop the checks. The scan knows listed terms only, spelled in another way
+  letters, digits and common signs: an invisible character could split a word for the scan. Title: no `\`, `&`, backtick or emoji code for the
+  same reason, no `[`: `[skip ci]` in the commit message would stop the checks. The scan knows listed terms only, spelled in another way
   they pass, as in every change. Whether the text is true: review judges it against the diff.
   Same chat: fix rounds may start by themselves with the owner's token, at most two per PR, never under `factory:halt` or
   `factory:parked`. Not built yet.

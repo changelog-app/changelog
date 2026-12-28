@@ -340,6 +340,7 @@ class WorkflowInvariantsTest < Minitest::Test
       refute_empty check.call("open", "steps" => [token.merge("with" => token["with"].merge(scope => value))])
     end
     refute_empty check.call("open", "permissions" => { "contents" => "write" })
+    refute_empty check.call("open", "steps" => steps + [result])
     refute_empty check.call("push", "environment" => "factory-write", "steps" => flow["jobs"]["push"]["steps"] + [token])
     refute_empty check.call("build", "steps" => flow["jobs"]["build"]["steps"] + [token])
   end

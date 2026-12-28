@@ -329,7 +329,7 @@ module FactoryWorkflowInvariants
           trusted_actions = ["actions/checkout"]
           trusted_actions << APP_TOKEN if scope == "factory-write"
           trusted_actions << "actions/upload-artifact" if path == AGENT_QA
-          trusted_actions += %w[actions/upload-artifact actions/download-artifact] if path == BUILDER
+          trusted_actions += %w[actions/upload-artifact actions/download-artifact] if path == BUILDER && id != "open" # No file of the agent near the App key.
           trusted_actions += %w[actions/github-script] if path == BUILDER && id == "build"
           trusted_actions += %w[github/gh-aw/actions/setup actions/download-artifact actions/upload-artifact actions/setup-node actions/github-script] if planner
           raise ArgumentError, "action with credentials" unless scope != "factory-assign" && trusted_actions.include?(uses)

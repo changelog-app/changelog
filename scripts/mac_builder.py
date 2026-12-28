@@ -35,7 +35,7 @@ DENIED = ("sudo", "curl", "wget", "gh", "ps", "xcodebuild", "npm", "npx", "pip",
           "git clone", "git push", "git remote", "git commit", "git ls-remote")
 TOOLS = "bash,read_bash,stop_bash,list_bash,view,create,edit,grep,glob,skill"
 SHA = re.compile(r"[0-9a-f]{40}")
-TITLE = re.compile(r"(?:feat|fix|perf|refactor|design|docs|test|chore)(?:\([a-z0-9-]+\))?: [^\s#@<`\[\\&][^#@<`\[\\&\n]{0,79}")
+TITLE = re.compile(r"(?!.*:[\w+-]+:)(?:feat|fix|perf|refactor|design|docs|test|chore)(?:\([a-z0-9-]{1,30}\))?: [^\s#@<`\[\\&][^#@<`\[\\&\n]{0,79}")
 # Every way GitHub writes an issue or pull request.
 LINK = re.compile(r"(?i)#\d|GH-\d|github\.com|/(?:issues|pull|discussions)/")
 # Letters, digits, common signs. Not one that can't be seen: it could split a word for the scans.
@@ -488,7 +488,7 @@ def described(file, issue):
     odd = sorted({f"U+{ord(c):04X}" for c in SEEN.sub("", words)})
     wrong = [why for bad, why in (
         (not TITLE.fullmatch(title), "the first line is the title, like `feat(timeline): swipe left to delete an entry`, "
-                                     "at most 80 characters after the colon, without # @ < [ \\ & or backticks"),
+                                     "at most 80 characters after the colon, without # @ < [ \\ &, backticks or an :emoji:"),
         (not text.strip(), "there is no text below the title"),
         (LINK.search(words), "no issue, pull request or github.com address, and no # before a digit. The line that links this idea "
                              "is added for you"),
@@ -499,7 +499,8 @@ def described(file, issue):
         (len(block) > TEXT, f"it is too long: {len(block)} of {TEXT} characters")) if bad]
     if wrong:
         raise SystemExit(f"Not done. Correct {file}: {'; '.join(wrong)}.")
-    return title, f"{'Part of' if re.search(r'(?m)^Missing: ', text) else 'Fixes'} #{int(issue)}\n\n{block}"
+    part = re.search(r"(?im)^[^a-z\n]*missing(?![a-z])", text)  # Also as a heading or list item: a wrong `Fixes` closes the idea.
+    return title, f"{'Part of' if part else 'Fixes'} #{int(issue)}\n\n{block}"
 
 
 def done():
@@ -631,25 +632,29 @@ def push():
     text += (f"\n\nBuilt by the Mac builder ([ADR 0026]({remote}/blob/main/docs/decisions/0026-mac-builder-pilot.md)), run "
              f"[{os.environ['GITHUB_RUN_ID']}]({remote}/actions/runs/{os.environ['GITHUB_RUN_ID']}). "
              "Privacy scan and gitleaks passed on this change and this text before the push.")
-    pull = json.dumps({"title": title, "body": text, "head": branch, "base": "main"})
+    pull = json.dumps({"title": title, "body": text, "head": branch, "base": "main", "sha": head}, ensure_ascii=False)
     with open(os.environ["GITHUB_OUTPUT"], "a") as out:
-        print("pull=" + base64.b64encode(pull.encode()).decode(), file=out)
+        # Hex in pairs: the runner drops an output that holds a masked value, and it masks every line of the denylist, also the
+        # base64 of its last letters. For a short name that is three letters, which base64 of any text can hold.
+        print("pull=" + pull.encode().hex(" "), file=out)
 
 
 def open_pull():
     """The factory App opens it: a pull request from the run's own token starts no checks without a tap. Its token here can
-    write pull requests and nothing else; reading is the run's own token. Started again, it finds the one it made."""
-    issue, repo, pull = int(os.environ["ISSUE"]), os.environ["GH_REPO"], json.loads(base64.b64decode(os.environ["PULL"]))
+    write pull requests and nothing else; reading is the run's own token. Started again, it finds the one it made. A whole run
+    started again built something new: a pull request that was closed or merged with other work doesn't count."""
+    issue, repo, pull = int(os.environ["ISSUE"]), os.environ["GH_REPO"], json.loads(bytes.fromhex(os.environ["PULL"]))
+    path, sha = f"repos/{repo}/pulls", pull.pop("sha")
     idea = json.loads(read("gh", "api", f"repos/{repo}/issues/{issue}"))
-    halted = any(label["name"] == "factory:halt" for label in idea["labels"])
-    if os.environ["UNTIL"] or idea["state"] != "open" or halted:  # The first two are replays, never merged.
-        said = f"No pull request: {'this idea is halted' if halted else 'this was a replay'}. The branch is `{pull['head']}`."
-    else:
-        path = f"repos/{repo}/pulls"
-        found = json.loads(read("gh", "api", f"{path}?state=all&head={repo.split('/')[0]}:{pull['head']}"))
-        [made, *_] = found or [json.loads(sh("gh", "api", "--method", "POST", path, "--input", "-", input=json.dumps(pull).encode(),
-                                             stdout=subprocess.PIPE, env=os.environ | {"GH_TOKEN": os.environ["APP_TOKEN"]}).stdout)]
-        said = f"### [Pull request #{made['number']}]({made['html_url']})\n\n{pull['title']}"
+    found = json.loads(read("gh", "api", f"{path}?state=all&head={repo.split('/')[0]}:{pull['head']}"))
+    made = next((own for own in found if own["state"] == "open" or own["head"]["sha"] == sha), None)
+    stopped = {label["name"] for label in idea["labels"]} & {"factory:halt", "factory:rejected"}
+    replay = os.environ["UNTIL"] or idea["state"] != "open"  # Never merged.
+    if not made and not stopped and not replay:
+        made = json.loads(sh("gh", "api", "--method", "POST", path, "--input", "-", input=json.dumps(pull).encode(),
+                             stdout=subprocess.PIPE, env=os.environ | {"GH_TOKEN": os.environ["APP_TOKEN"]}).stdout)
+    said = f"### [Pull request #{made['number']}]({made['html_url']})" if made else (
+        f"No pull request: {'the owner stopped this idea' if stopped else 'this was a replay'}. The branch is `{pull['head']}`.")
     print(said)
     with open(os.environ["GITHUB_STEP_SUMMARY"], "a") as out:
         print(said, file=out)

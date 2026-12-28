@@ -49,6 +49,7 @@ The pull request goes in `$ROOT/save/pull-request.md`, for a reviewer who has th
   than 7,000 characters. GitHub shows it as plain text, exactly as you write it: no tables, links, bold or emoji.
 - Change: what the diff doesn't show by itself, like decisions you made and where you left the plan, with the reason.
 - If a part of the plan is missing: one line that starts with `Missing:` and says what. The idea then stays open after the merge.
+  Nothing missing: no line that starts with that word.
 - Verification: each proof that passed on the final code, each changed screen with the names of its light and dark picture, and what
   nobody has checked yet, like something only a real iPhone shows. Only what you did and saw.
 - The line that links the idea is added for you. Name no other issue or pull request, no github.com address, no `#` before a digit (a

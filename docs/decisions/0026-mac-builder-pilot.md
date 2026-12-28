@@ -66,15 +66,19 @@ made mergeable by one agent on a free Mac. Planning, review and release stay.
   `mac-builder/<issue>-<run>`. Workflow and factory files refused.
 - Goal (owner 2026-12-27, from chat): "everything can be done on the cloud, without this laptop". Starting the first build stays by hand.
 - Text: agent writes title and description (`pull-request.md`); code puts `Fixes #N` on top, `Part of #N` if a line starts with
-  `Missing:`. Text goes into one code block: GitHub resolves nothing there, so what checks and scans read is what people see. Fence is
-  longer than any in the text; more than 9 backticks in a row are refused, because past 255 GitHub closes a fence from inside. Before, each review found a new way past, because Markdown shows other text than it holds
-  ([#810](https://github.com/changelog-app/changelog/pull/810)). Plainer to read, on purpose. Refused all the same, for the factory's own code: issue, `@`,
-  HTML comment; also characters nobody sees. `builder done` and `push` run the same check. Privacy scan and gitleaks read the words directly,
-  not as a diff. Title = commit message too. No pictures in it: PR round takes them.
+  `Missing`. Text goes into one code block: GitHub resolves nothing there, so what checks and scans read is what people see. Fence is
+  longer than any in the text; more than 9 backticks in a row are refused, because past 255 GitHub closes a fence from inside.
+  Before, each review found a new way past, because Markdown shows other text than it holds
+  ([#810](https://github.com/changelog-app/changelog/pull/810)). Plainer to read, on purpose. Refused all the same, for the factory's
+  own code: issue, `@`, HTML comment; also characters nobody sees. `builder done` and `push` run the same check. Privacy scan and
+  gitleaks read the words directly, not as a diff. Title = commit message too. No pictures in it: PR round takes them.
+- `push` hands title and text to `open` as a job output in hex pairs. Not base64: the runner masks every denylist line, also base64
+  of its last letters, and drops an output that holds one.
 - `open` (Linux; owner 2026-12-28, from chat): the builder opens its own PRs with the factory App's existing key, in this job only,
-  token limited to pull requests: can't push or merge. A PR from the run's own token would wait for a tap before its checks start
+  token limited to pull requests: can't push code or merge. A PR from the run's own token would wait for a tap before its checks start
   ([GitHub](https://docs.github.com/en/actions/how-tos/write-workflows/choose-when-workflows-run/trigger-a-workflow)). Key never
-  reaches a Mac or an agent. No PR for a replay (closed idea or `until`) or an idea with `factory:halt`.
+  reaches a Mac or an agent. No PR for a replay (closed idea or `until`) or an idea with `factory:halt` or
+  `factory:rejected`. Run again: the PR it made before counts, unless that one is closed or merged and this build is a new one.
 - Fix rounds that start by themselves (owner 2026-12-28, from chat): allowed after a must-fix, a failed check or a conflict, at most two
   per PR, never under `factory:halt` or `factory:parked`, started with his token. Stays off until one round started by hand has
   worked. Not built yet. `factory:parked` on the idea only keeps Copilot away from it and doesn't count; on the PR it does.
