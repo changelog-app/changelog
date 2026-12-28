@@ -48,10 +48,13 @@ its Mac build: branch `mac-builder/<idea>-<run>` (2026-12-27: #775 read as
 "Done, no PR"). Runs and PRs after the idea closed = replays, not counted.
 
 Mac builds ([ADR 0026](0026-mac-builder-pilot.md)) count as building, their
-queue as Mac wait. Builder idea's `factory:parked` = hold only until its plan
-is there. Starting a build by hand = no rescue, unless the one before failed.
+queue as Mac wait. Once an idea had a build, its `factory:parked` counts as
+hold only up to the plan; no build or open PR in hand = still "on hold" now.
+Starting a build by hand = no rescue, unless that idea's build before failed.
 Mac wait includes jobs no Mac ever took. Planning and review times come from
-the run each plan and review comment names.
+the run each plan and review comment names; a design request names none, there
+the planner run that started with the idea counts. Project doesn't read
+builds: idea Planned until its PR, Mac minutes = PR rounds.
 
 Manual recovery is counted as incidents from evidence, not raw actions under
 a shared login (`flow.Incidents`).

@@ -183,6 +183,11 @@ class Flow:
         starts them."""
         return set(IDEA_HOLDS) - ({"factory:parked"} if self.builds.get(n) else set())
 
+    def in_hand(self, n):
+        """A Mac build of this idea runs or its PR is open: `factory:parked` is no stall then."""
+        return bool(self.builds.get(n)) and (any(r["status"] != "completed" for r in self.builds[n])
+                                             or any(self.items[p]["state"] == "open" for p in self.prs_of[n]))
+
     def agent(self, n, name):
         """[(start, end)] of the factory's own agent runs that ended in a comment here, by workflow (`event_facts`)."""
         return [(ts(self.runs[e["agent"][1]]["created"]), ts(e["t"])) for e in self.events.get(n, [])
@@ -789,10 +794,12 @@ class Incidents:
         return "unknown"
 
     def failed_before(self, r):
-        """The newest attempt of the same workflow that had ended when this manual start happened failed."""
-        ended = []
+        """The newest attempt of the same workflow, for a Mac build of the same idea, that had ended when this manual start
+        happened failed."""
+        ended, own = [], self.snap["runs"][r["run"]]
         for run in self.snap["runs"].values():
-            if run["path"].endswith("/" + r["workflow"]) and run["id"] != r["run"]:
+            if run["path"].endswith("/" + r["workflow"]) and run["id"] != r["run"] and (
+                    own["path"] != BUILDER or run["title"] == own["title"]):
                 tries = attempts_of(self.snap, run)
                 # An attempt that was run again has no end time of its own.
                 ends = [min(a + BY_HAND[r["workflow"]], b) for (_, a, _), (_, b, _) in zip(tries, tries[1:])] + [ts(run["updated"])]

@@ -318,17 +318,6 @@ def runs(source, start, end, workflow=None):
     return known
 
 
-def builds(source):
-    """The Mac builder's newest hundred runs, without reading every workflow. None once that pilot is gone."""
-    try:
-        rows = source.get(f"repos/{source.repo}/actions/workflows/{Path(BUILDER).name}/runs?per_page=100")["workflow_runs"]
-    except GitHubOperationError as error:
-        if not str(error).endswith("HTTP 404"):
-            raise
-        rows = []
-    return {row["id"]: run_facts(row) for row in rows}
-
-
 def job_facts(row, timed=False):
     out = {"id": row["id"], "name": row["name"], "attempt": row.get("run_attempt", 1), "labels": row["labels"],
            "created": row.get("created_at"), "started": row.get("started_at"), "completed": row.get("completed_at"),
@@ -342,7 +331,7 @@ def job_facts(row, timed=False):
 
 
 def jobs(source, selected):
-    """Jobs of every attempt for completed runs; a run with a newer attempt is read again."""
+    """Jobs of every attempt; a run still going at the last read or with a newer attempt is read again."""
     def one(run):
         name = f"jobs/{run['id']}.json"
         cached = source.load(name, None)
@@ -355,9 +344,8 @@ def jobs(source, selected):
             # One unreadable run costs its Mac minutes and per-attempt rounds (run conclusion stands in), not the sync.
             print(f"::warning::Jobs unread for run {run['id']}: {error}")
             return run["id"], None
-        # A running Mac build is kept for the picked idea, and read again.
-        if run["status"] == "completed" or run["path"] == BUILDER:
-            source.save(name, {"attempt": run["attempt"], "jobs": rows, "open": run["status"] != "completed"})
+        # A run still going is kept for the picked idea, and read again.
+        source.save(name, {"attempt": run["attempt"], "jobs": rows, "open": run["status"] != "completed"})
         return run["id"], rows
     return {rid: rows for rid, rows in source.each(one, selected) if rows is not None}
 
@@ -453,7 +441,9 @@ def snapshot(source, start, now, deep=True):
     ci = runs(source, start, now, "ci.yml")
     qa = runs(source, start, now, "agent-qa.yml")
     every = runs(source, start, now) if deep else {}
-    selected = [r for r in list(ci.values()) + list(qa.values()) if r["status"] == "completed"]
+    # Tests of an open PR and a Mac build count while they run.
+    selected = [r for r in list(ci.values()) + list(qa.values()) if r["status"] == "completed"
+                or r["event"] == "pull_request" and r["path"] == CI]
     selected += [r for r in every.values() if r["path"] == BUILDER]
     job_rows = jobs(source, selected)
     failed = [j["id"] for rid, rows in job_rows.items() for j in rows

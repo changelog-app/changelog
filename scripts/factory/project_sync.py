@@ -345,11 +345,11 @@ def add_items(pid, nodes):
 
 
 def needed_runs(f, numbers):
-    """Runs whose jobs the records need: an idea's Mac builds, each PR's own and merge-group runs, and for a merged PR its
-    main push run plus the next three (a newer pending upload cancels an older one)."""
+    """CI runs whose jobs the records need: each PR's own and merge-group runs, and for a merged PR its main push
+    run plus the next three (a newer pending upload cancels an older one)."""
     out = {}
     for p in numbers:
-        for r in f.ci_runs[p] + f.builds.get(p, []):
+        for r in f.ci_runs[p]:
             out[r["id"]] = r
         own = f.own_push(p)
         if own is not None:
@@ -392,14 +392,14 @@ def sync(repo, now, cap, budget):
     since = max(min((flow.ts(known[n]["created"]) for n in prs), default=now) - timedelta(hours=1),
                 now - timedelta(days=60))
     if prs:
-        snap["runs"] = flow_fetch.runs(source, since, now, "ci.yml") | flow_fetch.builds(source)
+        snap["runs"] = flow_fetch.runs(source, since, now, "ci.yml")
     runs_index = flow.Flow(snap, now)
     done, added, writes, unread = [], 0, 0, set()
     # Chunk by chunk, reads then writes: a time limit or the read budget only stops the chunks not yet written.
     for i in range(0, len(todo), 10):
         chunk = todo[i:i + 10]
         need = sorted(set().union(*(linked[n] for n in chunk)) - set(snap["events"]))
-        wanted = needed_runs(runs_index, [p for n in chunk for p in linked[n]])
+        wanted = needed_runs(runs_index, [p for n in chunk for p in linked[n] if known[p]["pr"]])
         missing = [r for r in wanted if r["id"] not in snap["jobs"]]
         reruns = [r for r in wanted if r["attempt"] > 1 and r["id"] not in snap["attempts"]]
         # A jobs list over 100 rows takes a second page; a re-run reads one row per earlier attempt.
@@ -415,7 +415,7 @@ def sync(repo, now, cap, budget):
         ops = []
         for n in chunk:
             want = values(f.record(n), fields, now)
-            mine = {r["id"] for r in needed_runs(runs_index, linked[n])}
+            mine = {r["id"] for r in needed_runs(runs_index, [p for p in linked[n] if known[p]["pr"]])}
             if mine & unread:
                 # Keep the last known costs, rounds and upload rather than write numbers from partial reads.
                 for name in METRICS:

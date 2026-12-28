@@ -153,8 +153,8 @@ def update(repo, now, budget):
     base = flow.Flow({"items": known, "events": {}, "runs": {}, "jobs": {}}, now)
     # An idea's stage reads its open PRs' timelines and runs, even when the PR row itself waits.
     need = set(rows) | {p for n in rows for p in base.prs_of[n]}
-    snap = {"items": known, "events": flow_fetch.timelines(source, [known[n] for n in sorted(need)]),
-            "runs": flow_fetch.builds(source), "jobs": {}, "attempts": {}}
+    snap = {"items": known, "events": flow_fetch.timelines(source, [known[n] for n in sorted(need)]), "runs": {},
+            "jobs": {}, "attempts": {}}
     for n in sorted(need):
         if known[n]["pr"] and known[n]["state"] == "open" and known[n].get("head"):
             snap["runs"].update(ci_runs(source, known[n]))
