@@ -283,13 +283,13 @@ class MacBuilderTests(unittest.TestCase):
                     mac_builder.update(started=mac_builder.time.time(), session="s")
                     with contextlib.suppress(SystemExit):
                         mac_builder.agent()
-                    return mac_builder.load()["finished"], (root / "pids").read_text().split(), patch.call_count
-        finished, (pid,), saves = run('echo the-key > "ROOT/save/a.log"; exec sleep 60')
-        self.assertEqual((finished, saves), ("key", 1))
+                    return mac_builder.load()["finished"], (root / "pids").read_text().split(), patch.call_count, (root / "out").exists()
+        finished, (pid,), saves, sent = run('echo the-key > "ROOT/save/a.log"; exec sleep 60')
+        self.assertEqual((finished, saves, sent), ("key", 1, False))
         with self.assertRaises(ProcessLookupError):
             os.kill(int(pid), 0)
-        finished, pids, saves = run('sleep 0.4; [ $(wc -l < "ROOT/pids") -lt 4 ] || echo \'{"totalNanoAiu": 3000000000000}\' > "ROOT/usage.json"')
-        self.assertEqual((finished, len(pids)), ("credits", 4))
+        finished, pids, saves, sent = run('sleep 0.4; [ $(wc -l < "ROOT/pids") -lt 4 ] || echo \'{"totalNanoAiu": 3000000000000}\' > "ROOT/usage.json"')
+        self.assertEqual((finished, len(pids), sent), ("credits", 4, True))
         self.assertGreater(saves, 1)
 
     def test_readings_leave_as_one_whole_artifact(self):

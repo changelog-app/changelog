@@ -497,8 +497,8 @@ def wait(log=None):
         lines = file.read().splitlines()
     code = int(log.with_suffix(".exit").read_text()) if log.with_suffix(".exit").exists() else 137
     # `-quiet` builds that pass print the excluded line up to a hundred times.
-    marked = [line for line in lines if re.search(r"error:(?! the following command failed with exit code 0)|✘|^picture:", line)]
-    print("\n".join(marked[-60:] or lines[-30:] * bool(code)))
+    wrong = [line for line in lines if re.search(r"error:(?! the following command failed with exit code 0)|✘", line)]
+    print("\n".join([line for line in lines if line.startswith("picture:")] + (wrong[-60:] or lines[-30:] * bool(code))))
     left = round((load()["started"] + RUN - time.time()) / 60)
     print(f"`builder {log.stem.split('-')[1]}`: {'passed' if code == 0 else f'FAILED ({code})'}. {left} min left. Full log: {log}")
     raise SystemExit(code)
@@ -507,20 +507,22 @@ def wait(log=None):
 def start(name, *args):
     log = SAVE / "logs" / f"{datetime.now(timezone.utc):%Y%m%dT%H%M%S.%f}-{name}.log"
     log.parent.mkdir(parents=True, exist_ok=True)
-    with open(log, "w") as out:
+    with open(log.with_suffix(".new"), "w") as out:
         sh(sys.executable, "-I", __file__, "job", log, name, *args, stdout=out, stderr=out, stdin=subprocess.DEVNULL)
     return log
 
 
 def job(log, name, *args):
     """Runs one agent command to its end or its time limit, whatever happens to the agent: its own process tree."""
-    held, turn = open(log), open(ROOT / "lock", "w")
+    held, turn = open(Path(log).with_suffix(".new")), open(ROOT / "lock", "w")
     fcntl.flock(held, fcntl.LOCK_EX)
+    Path(held.name).rename(log)  # `newest` never finds a log that nobody holds yet.
     if os.fork():
         os._exit(0)
     os.setsid()
     sys.stdout.reconfigure(line_buffering=True)
     fcntl.flock(turn, fcntl.LOCK_EX)  # One at a time.
+    (APP / SCRATCH).unlink(missing_ok=True)  # Left by a look that ran out of time.
     result, code = Path(log).with_suffix(".exit"), 1
 
     def late(*_):

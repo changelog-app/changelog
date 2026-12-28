@@ -31,7 +31,8 @@ made mergeable by one agent on a free Mac. Planning, review and release stay.
 - `build` (`xcode-27`, 300 min, 3,000 credits): Copilot CLI on the base commit, no history, no
   remote, github.com blocked. Reads issue, bot plan, owner comments; nobody else's.
   Only `builder` builds and tests: one command at a time, the next one waits.
-- Three steps ([owner 2026-12-27, from chat](https://github.com/changelog-app/changelog/pull/792#issuecomment-8142006865); details
+- Three steps ([owner 2026-12-27, from chat](https://github.com/changelog-app/changelog/pull/792#issuecomment-8142006865); plan
+  [approved by owner](https://github.com/changelog-app/changelog/pull/792#issuecomment-8142182389), details
   [decided by factory](https://github.com/changelog-app/changelog/pull/792#issuecomment-8142007154)):
   1. First build starts at once; agent reads and writes meanwhile. Simulator boots after it.
   2. Iterate: `builder look` = one throwaway UI test for the spot in question, pictures in light and dark.
