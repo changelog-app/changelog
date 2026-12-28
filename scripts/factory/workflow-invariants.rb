@@ -59,7 +59,9 @@ module FactoryWorkflowInvariants
     "ci.yml" => { "testflight" => %w[testflight ASC_KEY_ID ASC_ISSUER_ID ASC_KEY_P8] },
     "agent-qa.yml" => { "qa" => %w[factory COPILOT_GITHUB_TOKEN] },
     "mac-builder.yml" => {
-      "build" => %w[factory COPILOT_GITHUB_TOKEN], "push" => %w[factory FACTORY_PRIVACY_DENYLIST]
+      "build" => %w[factory COPILOT_GITHUB_TOKEN], "push" => %w[factory FACTORY_PRIVACY_DENYLIST],
+      # Owner 2026-12-28 (from chat): the App opens the builder's pull requests, with a token for pull requests only.
+      "open" => %w[factory-write FACTORY_APP_PRIVATE_KEY]
     },
     # Owner 2026-12-17: always latest. Copilot token lists and probes models; the App opens the bump PR.
     "factory-models.yml" => {
@@ -229,11 +231,12 @@ module FactoryWorkflowInvariants
     raise ArgumentError, "untrusted review run" if [REVIEW, JUDGE, DIAGNOSE].include?(path) && events.keys != ["workflow_dispatch"]
     if path == BUILDER
       raise ArgumentError, "untrusted Mac builder" unless events.keys == ["workflow_dispatch"] &&
-        jobs.keys == %w[build push] && jobs.values.all? { |job| job.is_a?(Hash) && main_only?(job, *BY_OWNER) } &&
-        jobs.values.map { |job| job["runs-on"] } == %w[xcode-27 ubuntu-24.04] &&
-        jobs["push"]["needs"] == "build" &&
+        jobs.keys == %w[build push open] && jobs.values.all? { |job| job.is_a?(Hash) && main_only?(job, *BY_OWNER) } &&
+        jobs.values.map { |job| job["runs-on"] } == %w[xcode-27 ubuntu-24.04 ubuntu-24.04] &&
+        jobs["push"]["needs"] == "build" && jobs["open"]["needs"] == "push" &&
         jobs["build"]["permissions"] == %w[actions contents issues pull-requests].to_h { |scope| [scope, "read"] } &&
-        jobs["push"]["permissions"] == { "contents" => "write" }
+        jobs["push"]["permissions"] == { "contents" => "write" } &&
+        jobs["open"]["permissions"] == %w[contents issues pull-requests].to_h { |scope| [scope, "read"] }
     end
     jobs.each do |id, job|
       mapping(job)
@@ -358,7 +361,7 @@ module FactoryWorkflowInvariants
           raise ArgumentError, "App key exposed" unless uses == APP_TOKEN &&
             options["private-key"] == "${{ secrets.#{keys.fetch(0)} }}" &&
             (secrets(step.merge("with" => options.except("private-key"))) & keys).empty?
-          ceiling = %w[contents pull-requests workflows checks statuses]
+          ceiling = path == BUILDER ? %w[pull-requests] : %w[contents pull-requests workflows checks statuses]
           # Canary ideas and privacy reverts must come from the App so workflows wake (#153).
           ceiling += %w[issues] if path == CONTROLLER && %w[autonomy privacy-revert].include?(id)
           # Owner 2026-12-22 (ADR 0021): Project sync = repository reads plus org Projects write, nothing else.
@@ -371,6 +374,8 @@ module FactoryWorkflowInvariants
             options["client-id"] == "${{ vars.FACTORY_APP_CLIENT_ID }}" &&
             (options.keys - %w[client-id private-key owner repositories] - ceiling.map { |k| "permission-#{k}" }).empty? &&
             options.keys.any? { |k| k.start_with?("permission-") } &&
+            # The action drops an empty scope. With none left, the token gets everything the App may do.
+            (path != BUILDER || options["permission-pull-requests"] == "write") &&
             options["owner"] == "${{ github.repository_owner }}" && options["repositories"] == "${{ github.event.repository.name || '!' }}" &&
             %w[checks statuses].all? { |k| [nil, "read"].include?(options["permission-#{k}"]) }
         end

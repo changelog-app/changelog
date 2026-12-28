@@ -1,6 +1,6 @@
 """Mac builder pilot (owner 2026-12-26, ADR 0026): one Copilot agent builds a planned idea on a free GitHub Mac.
 
-.github/workflows/mac-builder.yml runs brief, watch, prepare, agent, finish and, on Linux, push, from main's copy.
+.github/workflows/mac-builder.yml runs brief, watch, prepare, agent, finish and, on Linux, push and open, from main's copy.
 The agent runs `builder build|look|unit|ui|lint|wait|done|stuck`: one at a time, the next one waits. One simulator stays on for
 the whole run: a restart before each command cost about 4 minutes.
 """
@@ -21,6 +21,7 @@ import signal
 import subprocess
 import sys
 import tempfile
+import textwrap
 import time
 import urllib.request
 import uuid
@@ -34,6 +35,12 @@ DENIED = ("sudo", "curl", "wget", "gh", "ps", "xcodebuild", "npm", "npx", "pip",
           "git clone", "git push", "git remote", "git commit", "git ls-remote")
 TOOLS = "bash,read_bash,stop_bash,list_bash,view,create,edit,grep,glob,skill"
 SHA = re.compile(r"[0-9a-f]{40}")
+TITLE = re.compile(r"(?:feat|fix|perf|refactor|design|docs|test|chore)(?:\([a-z0-9-]+\))?: [^\s#@<`\[\\&][^#@<`\[\\&\n]{0,79}")
+# Every way GitHub writes an issue or pull request.
+LINK = re.compile(r"(?i)#\d|GH-\d|github\.com|/(?:issues|pull|discussions)/")
+# Letters, digits, common signs. Not one that can't be seen: it could split a word for the scans.
+SEEN = re.compile(r"[\n -~¡-¬®-ÿ–—‘’“”…•←↑→↓≠≤≥≈]")
+TEXT, WIDE = 7000, 80  # The review reads 8,000 characters of a description (scripts/factory/review.py), `push` adds a few.
 ROOT = Path(os.environ.get("RUNNER_TEMP", "/nonexistent")) / "pilot"
 APP, SAVE, OUT, STATE = ROOT / "app", ROOT / "save", ROOT / "out", ROOT / "state.json"
 DERIVED = ROOT.parent / "derived"
@@ -466,12 +473,42 @@ def lint():
     passed("lint", mark)
 
 
+def described(file, issue):
+    """The pull request: the agent's title, the line that links the idea, the agent's text in one code block. GitHub shows a code
+    block as written, without links, mentions, escapes or entities: what the checks and scans read is what people see. The
+    factory's own code reads the text as written too, so it holds no issue, no @ and no HTML comment either way."""
+    title, _, text = (file.read_text() if file.exists() else "").strip().partition("\n")
+    text = text.strip("\n")
+    words, lines = f"{title}\n{text}", []
+    for line in text.split("\n"):  # A code block doesn't wrap.
+        inset = " " * len(re.match(r" *(?:[-*] |\d+\. )?", line)[0])
+        lines += textwrap.wrap(line, WIDE, subsequent_indent=inset, break_long_words=False, break_on_hyphens=False) or [""]
+    fence = "`" * max([3, *(len(run) + 1 for run in re.findall("`+", text))])
+    block = "\n".join([fence, *lines, fence])
+    odd = sorted({f"U+{ord(c):04X}" for c in SEEN.sub("", words)})
+    wrong = [why for bad, why in (
+        (not TITLE.fullmatch(title), "the first line is the title, like `feat(timeline): swipe left to delete an entry`, "
+                                     "at most 80 characters after the colon, without # @ < [ \\ & or backticks"),
+        (not text.strip(), "there is no text below the title"),
+        (LINK.search(words), "no issue, pull request or github.com address, and no # before a digit. The line that links this idea "
+                             "is added for you"),
+        ("@" in words, "no @: write an attribute like State without it"),
+        ("<!--" in words, "no HTML comments"),
+        ("`" * 10 in text, "at most 9 backticks in a row"),  # GitHub counts a fence to 255: a longer one can be closed from inside.
+        (odd, f"only letters, digits and common signs, not {', '.join(odd[:9])}"),
+        (len(block) > TEXT, f"it is too long: {len(block)} of {TEXT} characters")) if bad]
+    if wrong:
+        raise SystemExit(f"Not done. Correct {file}: {'; '.join(wrong)}.")
+    return title, f"{'Part of' if re.search(r'(?m)^Missing: ', text) else 'Fixes'} #{int(issue)}\n\n{block}"
+
+
 def done():
     mark, marks, paths = tree(), load()["passed"], changed()
     needed = ["unit", "lint"] + ["ui"] * any(path.startswith(("App/", "Shared/", "Widgets/")) for path in paths)
     missing = [name for name in needed if marks.get(name) != mark] + ["a change"] * (not paths)
     if missing:
         raise SystemExit(f"Not done. Missing for the current code: {', '.join(missing)}.")
+    described(SAVE / "pull-request.md", load()["issue"])
     update(finished="done", proven=mark, ended=time.time())
     print("Done. End your turn.")
 
@@ -561,6 +598,9 @@ def check_paths(*git):
 def push():
     base, issue = os.environ["BASE"], int(os.environ["ISSUE"])
     result = Path(os.environ["RESULT"])
+    title, text = described(result / "pull-request.md", issue)
+    # The same commit when this job runs again: it may have been stopped between the push and its output for `open`.
+    dated = os.environ | dict.fromkeys(("GIT_AUTHOR_DATE", "GIT_COMMITTER_DATE"), f"@{int(load(result / 'state.json')['ended'])} +0000")
     work = Path(tempfile.mkdtemp())
     remote = f"https://github.com/{os.environ['GH_REPO']}"
     git = ["git", "-c", "user.name=github-actions[bot]", "-c", f"user.email={BOT}+github-actions[bot]@users.noreply.github.com",
@@ -570,25 +610,54 @@ def push():
     sh(*git, "checkout", "-q", "FETCH_HEAD")
     sh(*git, "apply", "--index", result / "change.patch")
     paths = check_paths(*git)
-    sh(*git, "commit", "-q", "-m", f"feat: build idea on Mac\n\nRefs #{issue}")
+    sh(*git, "commit", "-q", "-m", f"{title}\n\nRefs #{issue}", env=dated)
     head = read(*git, "rev-parse", "HEAD").strip()
     output = work.parent / f"{work.name}.scan"
     # Main's scanner on the other repository: `git` reads GIT_DIR.
     sh("python3", "-m", "scripts.factory.privacy_scan", "scan",
        env=os.environ | {"BEFORE": base, "AFTER": head, "GIT_DIR": str(work / ".git"), "GITHUB_OUTPUT": str(output)})
-    if output.read_text().strip() != "hit=false":
+    # The pull request's words directly: as the agent wrote them, and as they are sent.
+    words = f"{(result / 'pull-request.md').read_text()}\n{title}\n\n{text}"
+    denylisted = runpy.run_path(str(Path(__file__).with_name("factory") / "privacy.py"))["denylisted"]
+    if output.read_text().strip() != "hit=false" or denylisted(words, os.environ["FACTORY_PRIVACY_DENYLIST"]):
         raise SystemExit("privacy check failed")
-    sh("gitleaks", "git", "--no-banner", "--redact=100", "--log-level", "error", "--ignore-gitleaks-allow",
-       f"--log-opts={base}..{head}", work)
+    leaks = ("--no-banner", "--redact=100", "--log-level", "error", "--ignore-gitleaks-allow")
+    sh("gitleaks", "git", *leaks, f"--log-opts={base}..{head}", work)
+    sh("gitleaks", "stdin", *leaks, input=words.encode())
     branch = f"mac-builder/{issue}-{os.environ['GITHUB_RUN_ID']}"
     sh(*git, "-c", "credential.helper=", "-c", "credential.helper=!gh auth git-credential",
-       "push", "-q", remote, f"HEAD:refs/heads/{branch}")
+       "push", "-q", remote, f"{head}:refs/heads/{branch}")
     print(f"Pushed {branch}: {len(paths)} files.")
+    text += (f"\n\nBuilt by the Mac builder ([ADR 0026]({remote}/blob/main/docs/decisions/0026-mac-builder-pilot.md)), run "
+             f"[{os.environ['GITHUB_RUN_ID']}]({remote}/actions/runs/{os.environ['GITHUB_RUN_ID']}). "
+             "Privacy scan and gitleaks passed on this change and this text before the push.")
+    pull = json.dumps({"title": title, "body": text, "head": branch, "base": "main"})
+    with open(os.environ["GITHUB_OUTPUT"], "a") as out:
+        print("pull=" + base64.b64encode(pull.encode()).decode(), file=out)
+
+
+def open_pull():
+    """The factory App opens it: a pull request from the run's own token starts no checks without a tap. Its token here can
+    write pull requests and nothing else; reading is the run's own token. Started again, it finds the one it made."""
+    issue, repo, pull = int(os.environ["ISSUE"]), os.environ["GH_REPO"], json.loads(base64.b64decode(os.environ["PULL"]))
+    idea = json.loads(read("gh", "api", f"repos/{repo}/issues/{issue}"))
+    halted = any(label["name"] == "factory:halt" for label in idea["labels"])
+    if os.environ["UNTIL"] or idea["state"] != "open" or halted:  # The first two are replays, never merged.
+        said = f"No pull request: {'this idea is halted' if halted else 'this was a replay'}. The branch is `{pull['head']}`."
+    else:
+        path = f"repos/{repo}/pulls"
+        found = json.loads(read("gh", "api", f"{path}?state=all&head={repo.split('/')[0]}:{pull['head']}"))
+        [made, *_] = found or [json.loads(sh("gh", "api", "--method", "POST", path, "--input", "-", input=json.dumps(pull).encode(),
+                                             stdout=subprocess.PIPE, env=os.environ | {"GH_TOKEN": os.environ["APP_TOKEN"]}).stdout)]
+        said = f"### [Pull request #{made['number']}]({made['html_url']})\n\n{pull['title']}"
+    print(said)
+    with open(os.environ["GITHUB_STEP_SUMMARY"], "a") as out:
+        print(said, file=out)
 
 
 WORK = {"first": first, "build": build, "look": look, "unit": unit, "ui": ui, "lint": lint}
-NOW = {"brief": brief, "watch": watch, "prepare": prepare, "agent": agent, "finish": finish, "push": push, "job": job,
-       "wait": wait, "done": done, "stuck": stuck}
+NOW = {"brief": brief, "watch": watch, "prepare": prepare, "agent": agent, "finish": finish, "push": push,
+       "open": open_pull, "job": job, "wait": wait, "done": done, "stuck": stuck}
 
 if __name__ == "__main__":
     command, *rest = sys.argv[1:] or [""]

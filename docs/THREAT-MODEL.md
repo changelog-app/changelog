@@ -113,6 +113,18 @@ proof of enforcement.
   every job has (that run's artifacts; caches of `main`, restored only by nightly CodeQL `build`
   in `ci.yml`, never by TestFlight). Artifacts are public before the privacy scan: Mac holds
   public and synthetic data only.
+- 2026-12-28 (owner, from chat): the builder opens its own pull requests with the factory App's existing key. Job `open` in
+  `mac-builder.yml`: `main`, owner account only, Linux, env `factory-write`, main's code only. Token: pull requests write, nothing
+  else; invariants pin that. It can't push or merge. Worst case: a bug opens, closes, rewords or approves pull
+  requests (none needs an approval). A stolen key can do more (hardening requirements below); same protected place as before.
+  Title and text come from the agent, both scanned. The line that links the idea comes from main's code. The agent's text sits in one
+  code block: GitHub makes no link, mention, escape or entity of it, so the scanned text is the shown text. It may hold no issue, pull
+  request or github.com address, no `@`, no HTML comment (factory markers): the factory's own code reads the text as written. Only
+  letters, digits and common signs: an invisible character could split a word for the scan. Title: no `\`, `&` or backtick for the same
+  reason, no `[`: `[skip ci]` in the commit message would stop the checks. The scan knows listed terms only, spelled in another way
+  they pass, as in every change. Whether the text is true: review judges it against the diff.
+  Same chat: fix rounds may start by themselves with the owner's token, at most two per PR, never under `factory:halt` or
+  `factory:parked`. Not built yet.
 - The deterministic QA tour uses DEBUG simulator hooks and a separate
   synthetic journal. It does not publish widget snapshots. The QA job checks
   that the Release executable contains no QA launch keys or probe.
@@ -306,6 +318,7 @@ steer the pick, never skip the build critic, CI or admission. `design`
 (no secret) only to dispatch `factory-project.yml`. Only `enable`,
 `autonomy` and `privacy-revert` mint App tokens using
 `FACTORY_APP_PRIVATE_KEY` in `factory-write`. None executes PR-head code.
+`open` in `mac-builder.yml` mints one for pull requests only.
 Merger gets no assignment token and skips PR writes if minting fails.
 `factory-project.yml` `sync` mints one too (ADR 0021): Actions, Issues and
 Pull requests read, Organization projects write. Runs `main` code on

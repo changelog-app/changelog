@@ -214,7 +214,8 @@ secret `FACTORY_APP_PRIVATE_KEY` in `factory-write`. Don't give the App a
 ruleset bypass or use a personal access token for these writes. The merger
 asks for Contents, Pull requests and Workflows write plus Checks and Commit
 statuses read. CodeQL and red-main fix ideas ask for Issues write. The privacy revert
-asks for Contents, Pull requests and Issues write.
+asks for Contents, Pull requests and Issues write. The Mac builder asks for Pull requests
+write, only to open the pull requests of its own builds.
 
 Nothing uses the `factory-checks` environment, the `changelog-checks` App
 or the `FACTORY_APP_MERGE_VERIFIED` variable anymore, so you can delete

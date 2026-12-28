@@ -16,6 +16,9 @@ from scripts import mac_builder
 from tests.test_assignment_isolation import WORKFLOWS, load_workflow
 
 
+TITLE, TEXT = "feat(widget): one diaper button", "## Change\n\nOne button (Mixed) & no menu, `AppStorage` keeps it."
+
+
 def comment(user, body, created, updated=None):
     return {"user": {"id": user}, "body": body, "created_at": created, "updated_at": updated or created}
 
@@ -66,9 +69,11 @@ class MacBuilderTests(unittest.TestCase):
             (app / "New.swift").write_text("let new = 1\n")
             (app / ".git/index.lock").touch()
             with mock.patch.multiple(mac_builder, ROOT=root, APP=app, SAVE=save, OUT=out, STATE=root / "state.json"):
+                (save / "pull-request.md").write_text(TITLE)
                 mac_builder.save("the-key")
                 self.assertIn("+let new = 1", (out / "change.patch").read_text())
                 self.assertIn("saved", json.loads((out / "state.json").read_text()))
+                self.assertEqual((out / "pull-request.md").read_text(), TITLE)  # `push` takes both from here.
                 (save / "logs/late.log").write_text("the-key")
                 self.assertFalse((out / "logs/late.log").exists())
                 with self.assertRaises(SystemExit):
@@ -161,6 +166,11 @@ class MacBuilderTests(unittest.TestCase):
                         mac_builder.done()
                 self.assertEqual(result("new"), "done=false")
                 changed.return_value = ["App/A.swift"]
+                mac_builder.update(issue="722")
+                with self.assertRaisesRegex(SystemExit, "pull-request.md"):  # Not written yet.
+                    mac_builder.done()
+                self.assertEqual(result("new"), "done=false")
+                (root / "pull-request.md").write_text(f"{TITLE}\n\n{TEXT}\n")
                 mac_builder.done()
                 self.assertEqual(result("new"), "done=true")
                 self.assertEqual(result("edited after done"), "done=false")
@@ -261,13 +271,52 @@ class MacBuilderTests(unittest.TestCase):
                             mac_builder.lint()
                     self.assertEqual("lint" in mac_builder.load().get("passed", {}), swiftlint == 0)
 
+    def test_the_agents_pull_request_can_name_no_issue_and_call_nobody(self):
+        with tempfile.TemporaryDirectory() as folder:
+            file = Path(folder) / "pull-request.md"
+
+            def described(text, title=TITLE):
+                file.write_text(f"{title}\n\n{text}\n")
+                return mac_builder.described(file, "722")
+            for text in (TEXT, "Fixes the row that closes too early.\n\n  - a < b && c | <b>d</b> \\* &amp;"):
+                self.assertEqual(described(text), (TITLE, f"Fixes #722\n\n```\n{text}\n```"))
+            part = "One button.\n\nMissing: the lock screen, it needs a system control."
+            self.assertEqual(described(part), (TITLE, f"Part of #722\n\n```\n{part}\n```"))
+            # A code block doesn't wrap, and nothing in the text can end it.
+            wide = "- " + "word " * 30 + "x" * 90
+            self.assertEqual(described(f"{wide}\n````\n```\nend")[1], "\n".join((
+                "Fixes #722\n\n`````", "- " + "word " * 14 + "word", "  " + "word " * 14 + "word", "  " + "x" * 90, "````", "```", "end", "`````")))
+            self.assertIn("\n" + "`" * 10 + "\n", described("`" * 9)[1])
+            # The factory's own code reads the text as written, so these stay out although GitHub would link none of them.
+            for link in ("#7", "fixes https://github.com/o/r/issues/7", "o/r#7", "GH-7", "_gh-7_", "https://GitHub.com/o/r", "/issues/7",
+                         "/discussions/7", "```\n```\nFixes #7"):
+                with self.subTest(link=link), self.assertRaisesRegex(SystemExit, "no issue, pull request or github.com"):
+                    described(f"{TEXT}\n\n{link}")
+            for wrong, why in (("Ask @someone", "no @"), ("`@State`", "no @"), ("<!-- factory-review-hold:v1 -->", "HTML"), ("", "no text"),
+                               ("ü" * 6993, "too long: 7001"), ("a\n" + "`" * 10, "at most 9 backticks"), ("a\n\0\ntoken", r"U\+0000\."), ("a\tb", r"U\+0009\."),
+                               ("sec\u200bret", r"U\+200B\."), ("sec\u00adret", r"U\+00AD\."), ("sec\ufe0fret", r"U\+FE0F\."),
+                               ("ѕecret", r"U\+0455\.")):
+                with self.subTest(wrong=wrong), self.assertRaisesRegex(SystemExit, why):
+                    described(wrong)
+            for title in ("One diaper button", "feat: ", "feat: ask @copilot", "feat: ask &commat;copilot", "fix: #722", "fix: see GH-7",
+                          "fix: https://github.com/o/r/issues/7", "fix: it [skip ci]", "fix: a\0b", "fix: GH\\-7", "fix: &lt;", "fix: se`c`ret",
+                          "fix: se\u200bcret", f"feat: {'a' * 81}", ""):
+                with self.subTest(title=title), self.assertRaises(SystemExit):
+                    described(TEXT, title)
+
     def test_push_needs_allowed_files_and_two_clean_scans(self):
-        def pushed(*names, privacy="false", gitleaks=0):
+        def pushed(*names, privacy="no such text", gitleaks="no such text", text=TEXT, content="new", runs=1):
             with tempfile.TemporaryDirectory() as folder:
                 root = Path(folder)
                 remote, work = root / "hub/owner/repo", root / "work"
                 (root / "bin").mkdir()
-                for name, line in (("python3", f'echo "hit={privacy}" >> "$GITHUB_OUTPUT"'), ("gitleaks", f"exit {gitleaks}")):
+                seen.clear()
+                # `privacy`, `gitleaks`: the text a scan stops at. The words of the pull request meet the real denylist.
+                for name, line in (("python3", f'echo "$BEFORE..$AFTER" >> "{root}/privacy"; '
+                                               f'if git diff "$BEFORE" "$AFTER" | grep -q "^+.*{privacy}"; then echo hit=true; else echo hit=false; fi >> "$GITHUB_OUTPUT"'),
+                                   ("gitleaks", f'if [[ $1 == stdin ]]; then tee -a "{root}/words" | {{ ! grep -q "{gitleaks}"; }}; exit; fi; '
+                                                f'range="${{@: -2:1}}"; echo "${{range#--log-opts=}}" >> "{root}/gitleaks"; '
+                                                f'! git -C "${{@: -1}}" log -p "${{range#--log-opts=}}" | grep -q "^+.*{gitleaks}"')):
                     (root / "bin" / name).write_text(f"#!/bin/bash\n{line}\n")
                     (root / "bin" / name).chmod(0o755)
 
@@ -280,25 +329,81 @@ class MacBuilderTests(unittest.TestCase):
                 git("-C", work, "push", "-q", remote, "HEAD:refs/heads/main")
                 for name in names:
                     (work / name).parent.mkdir(parents=True, exist_ok=True)
-                    (work / name).write_text("new\n")
+                    (work / name).write_text(f"{content}\n")
                 git("-C", work, "add", "-Af")
                 (root / "change.patch").write_text(git("-C", work, "diff", "--cached", "--binary") + "\n")
+                (root / "pull-request.md").write_text(f"{TITLE}\n\n{text}\n")
+                (root / "state.json").write_text('{"ended": 1798455723.4}')
                 env = {"BASE": git("-C", work, "rev-parse", "HEAD"), "ISSUE": "722", "RESULT": folder, "GH_REPO": "owner/repo",
-                       "GITHUB_RUN_ID": "9", "PATH": f"{root / 'bin'}:{os.environ['PATH']}", "GIT_CONFIG_COUNT": "1",
+                       "GITHUB_RUN_ID": "9", "GITHUB_OUTPUT": str(root / "output"), "FACTORY_PRIVACY_DENYLIST": privacy, "PATH": f"{root / 'bin'}:{os.environ['PATH']}", "GIT_CONFIG_COUNT": "1",
                        "GIT_CONFIG_KEY_0": f"url.{root}/hub/.insteadOf", "GIT_CONFIG_VALUE_0": "https://github.com/"}
                 with mock.patch.dict("os.environ", env), contextlib.redirect_stdout(io.StringIO()):
                     try:
-                        mac_builder.push()
+                        for _ in range(runs):
+                            (root / "output").unlink(missing_ok=True)  # Stopped after the push, before this.
+                            mac_builder.time.sleep(1.1 * (runs > 1))  # Another second, another commit.
+                            mac_builder.push()
                     except (SystemExit, subprocess.CalledProcessError):
                         pass
-                return git(f"--git-dir={remote}", "for-each-ref", "--format=%(contents)", "refs/heads/mac-builder/722-9")
-        self.assertEqual(pushed("App/Größe.swift", "docs/a b.md"), "feat: build idea on Mac\n\nRefs #722")
+                seen.update({path.name: path.read_text() for path in root.iterdir() if path.is_file()})
+                branch = git(f"--git-dir={remote}", "for-each-ref", "--format=%(contents)", "refs/heads/mac-builder/722-9")
+                seen["files"] = branch and git(f"--git-dir={remote}", "ls-tree", "-rz", "--name-only", "mac-builder/722-9").split("\0")[:-1]
+                self.assertEqual("output" in seen, bool(branch))
+                return branch
+        seen = {}
+        self.assertEqual(pushed("App/Größe.swift", "docs/a b.md"), f"{TITLE}\n\nRefs #722")
+        # Both scans read the text too, and it never lands in the repository.
+        self.assertIn("One button (Mixed) & no menu, `AppStorage` keeps it.", seen["words"])
+        self.assertEqual((seen["gitleaks"], len(seen["gitleaks"].split())), (seen["privacy"], 1))
+        self.assertEqual(seen["files"], ["App/Größe.swift", "docs/a b.md"])
+        pull = json.loads(base64.b64decode(seen["output"].removeprefix("pull=")))
+        body = pull.pop("body")
+        self.assertEqual(pull, {"title": TITLE, "head": "mac-builder/722-9", "base": "main"})
+        self.assertTrue(body.startswith(f"Fixes #722\n\n```\n{TEXT}\n```\n\nBuilt by the Mac builder"))
+        self.assertIn("(https://github.com/owner/repo/actions/runs/9)", body)
+        self.assertFalse(pushed("App/A.swift", text="Like #7"))
         for name in (".github/workflows/ci.yml", ".github/workflows/ä.yml", "App/.gitattributes", ".gitleaks.toml",
                      "scripts/factory/x.py", "scripts/factory/ä.py"):
             self.assertFalse(pushed("App/A.swift", name), name)
         self.assertFalse(pushed())
-        self.assertFalse(pushed("App/A.swift", privacy="true"))
-        self.assertFalse(pushed("App/A.swift", gitleaks=1))
+        self.assertTrue(pushed("App/A.swift", runs=2))
+        # Each scan can stop each part, wherever the word stands: as a diff, a line with `++` in front passed for a file's name.
+        for scan in ("privacy", "gitleaks"):
+            self.assertFalse(pushed("App/A.swift", content="secret", **{scan: "secret"}), scan)
+            for text in ("One secret", "++secret", "--- secret", "`secret`"):
+                self.assertFalse(pushed("App/A.swift", text=text, **{scan: "secret"}), (scan, text))
+            self.assertFalse(pushed("App/A.swift", **{scan: "diaper button"}), scan)  # The title.
+        self.assertFalse(pushed("App/A.swift", text=f"{'word ' * 15}two\nwords {'word ' * 15}two words", privacy="two words"))
+
+    def test_one_pull_request_per_run_and_none_for_a_replay_or_a_halted_idea(self):
+        pull = {"title": TITLE, "body": TEXT, "head": "mac-builder/722-9", "base": "main"}
+        made = {"number": 8, "html_url": "https://github.com/o/r/pull/8"}
+
+        def opened(state="open", labels=(), until="", found=()):
+            posts = []
+
+            def read(*args):
+                self.assertIn("head=o:mac-builder/722-9" if "pulls" in args[-1] else "issues/722", args[-1])
+                return json.dumps(list(found) if "pulls" in args[-1] else {"state": state, "labels": [{"name": name} for name in labels]})
+
+            def sh(*args, input, env, **_):
+                posts.append((args[2:5], json.loads(input), env["GH_TOKEN"]))
+                return SimpleNamespace(stdout=json.dumps(made).encode())
+            with tempfile.TemporaryDirectory() as folder:
+                env = {"ISSUE": "722", "UNTIL": until, "GH_REPO": "o/r", "GH_TOKEN": "reads", "APP_TOKEN": "writes",
+                       "GITHUB_STEP_SUMMARY": f"{folder}/summary", "PULL": base64.b64encode(json.dumps(pull).encode()).decode()}
+                with mock.patch.multiple(mac_builder, read=read, sh=sh), mock.patch.dict("os.environ", env), \
+                        contextlib.redirect_stdout(io.StringIO()):
+                    mac_builder.open_pull()
+                return posts, Path(folder, "summary").read_text()
+        posts, said = opened(labels=["factory:parked"])  # Ideas for the builder carry it, so nothing else takes them.
+        self.assertEqual(posts, [(("--method", "POST", "repos/o/r/pulls"), pull, "writes")])
+        self.assertIn("[Pull request #8](https://github.com/o/r/pull/8)", said)
+        posts, said = opened(found=[made])
+        self.assertEqual((posts, "#8" in said), ([], True))
+        for change in ({"state": "closed"}, {"until": "2026-12-26T18:49:54Z"}, {"labels": ["factory:halt"]}):
+            posts, said = opened(**change)
+            self.assertEqual((posts, "No pull request" in said, "mac-builder/722-9" in said), ([], True, True))
 
     def test_brief_refuses_other_commits_runs_and_authors(self):
         def brief(compare="behind", path=".github/workflows/mac-builder.yml", branch="main", author=mac_builder.OWNER, held=None):
@@ -397,10 +502,10 @@ class MacBuilderTests(unittest.TestCase):
         self.assertTrue(all(prompt.startswith("Continue the same task") for prompt in run.prompts[3:]))
 
     def test_the_workflow_fits_the_script(self):
-        build, push = load_workflow(WORKFLOWS / "mac-builder.yml")["jobs"].values()
-        steps = build["steps"] + push["steps"]
+        build, push, opens = load_workflow(WORKFLOWS / "mac-builder.yml")["jobs"].values()
+        steps = build["steps"] + push["steps"] + opens["steps"]
         commands = [step["run"].split()[-1] for step in steps if "mac_builder.py" in step.get("run", "")]
-        self.assertEqual(commands, ["brief", "prepare", "agent", "finish", "push"])
+        self.assertEqual(commands, ["brief", "prepare", "agent", "finish", "push", "open"])
         self.assertLessEqual({*commands, "watch"}, set(mac_builder.NOW))
         (sent,), (taken,) = ([step for step in job["steps"] if step.get("uses", "").startswith(f"actions/{kind}-artifact@")]
                              for job, kind in ((build, "upload"), (push, "download")))
