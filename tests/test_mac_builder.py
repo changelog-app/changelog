@@ -69,9 +69,11 @@ class MacBuilderTests(unittest.TestCase):
             (app / "New.swift").write_text("let new = 1\n")
             (app / ".git/index.lock").touch()
             with mock.patch.multiple(mac_builder, ROOT=root, APP=app, SAVE=save, OUT=out, STATE=root / "state.json"):
+                (save / "pull-request.md").write_text(TITLE)
                 mac_builder.save("the-key")
                 self.assertIn("+let new = 1", (out / "change.patch").read_text())
                 self.assertIn("saved", json.loads((out / "state.json").read_text()))
+                self.assertEqual((out / "pull-request.md").read_text(), TITLE)  # `push` takes both from here.
                 (save / "logs/late.log").write_text("the-key")
                 self.assertFalse((out / "logs/late.log").exists())
                 with self.assertRaises(SystemExit):
@@ -276,10 +278,11 @@ class MacBuilderTests(unittest.TestCase):
             def described(text):
                 file.write_text(text)
                 return mac_builder.described(file, "722")
-            for text in (TEXT, "Part of #722: no lock screen yet.", "Fixes #722. Tap\n\n```swift\nvar a = 1 // a < b && c\n```", "Fixes #722\n\nLike #770."):
+            for text in (TEXT, "Part of #722: no lock screen yet.", "Fixes #722. Tap\n\n```swift\nvar a = 1 // a < b && c\n```", "Fixes #722\n\nLike #770.",
+                         "Fixes #722. [Plan](https://github.com/o/r/issues/722#issuecomment-1)\n\nFixed row, see #770.\n\n```\n<List>\n  <Row> # fixed 44 pt\n```"):
                 self.assertEqual(described(f"{TITLE}\n\n{text}\n"), (TITLE, text))
-            for title in ("One diaper button", "feat: ", "feat: ask @copilot", "feat: ask &commat;copilot", "fix: #722", "fix: https://github.com/o/r/issues/7", f"feat: {'a' * 81}", ""):
-                with self.assertRaisesRegex(SystemExit, "first line"):
+            for title in ("One diaper button", "feat: ", "feat: ask @copilot", "feat: ask &commat;copilot", "fix: #722", "fix: https://github.com/o/r/issues/7", "fix: it [skip ci]", "fix: a\0b", f"feat: {'a' * 81}", ""):
+                with self.subTest(title=title), self.assertRaisesRegex(SystemExit, "first line|control"):
                     described(f"{title}\n\n{TEXT}")
             for wrong, why in (
                     ("Closes the gap", "one line"), ("See: Fixes #722", "one line"), ("Fixes #7", "one line"), ("Fixes #7220", "one line"),
@@ -287,12 +290,19 @@ class MacBuilderTests(unittest.TestCase):
                     ("Fixes #722, closes GH-7", "one line"),
                     ("Fixes #722\n\nfixed https://github.com/changelog-app/changelog/issues/7", "one line"),
                     ("Fixes #722, resolves &#35;7", "one line"), ("Fixes #722\n\n**Fixes** #7", "one line"), ("Fixes #722, closes [#7](x)", "one line"),
-                    ("```text\nFixes #722\n```", "one line"), ("~~~\nFixes #722", "one line"),
+                    # Third review of #810, and what else a reader sees as a closing word before an issue.
+                    *((f"Fixes #722\n\n{text}", "one line") for text in (
+                        "fixes <https://github.com/o/r/issues/7>", "<b>Fixes</b> #7", "Fixes <b title='x'>#7</b>", "Fix<b></b>es #7", "Fixes<br>#7",
+                        "F*ix*es #7", "fixes: r#7", "Fixes \\#7", "Fixes &nbsp;&lt;#7", "resolves\n\n#7", "closes ~~GH-7~~", "part of <i>o/r#7</i>",
+                        "fixed http://www.github.com/o/r/pull/7", "Fixes ![a b](x) #7", "Fixes [](x)#7", "now<br>fixes #7", "fixes [](https://github.com/o/r/issues/7)")),
+                    ("![\nFixes #722\n](x)\n\nfixes #7", "one line"), ("```text\nFixes #722\n```", "one line"), ("~~~\nFixes #722", "one line"),
                     # Review of #810: what only looks like code to a pattern still calls someone.
                     ("Fixes #722\n\nAsk @someone", "no @"), ("Fixes #722\n\nsee ``` here\n\n@someone\n\nend ``` x", "no @"),
                     ("Fixes #722\n\n\\`@someone\\`", "no @"), ("Fixes #722\n\n&#64;copilot fix it", "no @"),
                     ("Fixes #722\n\n`@State`", "no @"),
-                    ("Fixes #722\n\n<!-- factory-review-hold:v1 -->", "HTML"), ("Fixes #722\n" + "ü" * 7000, "too long")):
+                    ("Fixes #722\n\n<!-- factory-review-hold:v1 -->", "HTML"), ("Fixes #722\n" + "ü" * 7000, "too long"),
+                    *((f"Fixes #722\n\nAs is [{text}].", "skip checks") for text in ("skip ci", "CI skip", "no ci", "skip actions", "actions skip")),
+                    ("Fixes #722\n\n\0\ntoken", "control")):
                 with self.subTest(wrong=wrong), self.assertRaisesRegex(SystemExit, why):
                     described(f"{TITLE}\n\n{wrong}")
 
@@ -364,6 +374,7 @@ class MacBuilderTests(unittest.TestCase):
             for name in ("App/A.swift", "pull-request.md"):
                 self.assertFalse(pushed(name, content="secret", **{scan: "secret"}), (scan, name))
             self.assertFalse(pushed("App/A.swift", **{scan: "One button"}), scan)
+            self.assertFalse(pushed("App/A.swift", text=f"{TEXT}\n\ns&#101;cret", **{scan: "secret"}), scan)
 
     def test_one_pull_request_per_run_and_none_for_a_replay_or_a_halted_idea(self):
         pull = {"title": TITLE, "body": TEXT, "head": "mac-builder/722-9", "base": "main"}

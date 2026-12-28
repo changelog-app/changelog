@@ -584,7 +584,8 @@ jobs:
               author = pr["user"]
               # owner_identity.author: what the App opened for the Mac builder counts as the owner's (ADR 0026).
               owners = (author["type"] == "User" and author["login"] in allowed
-                        or author["id"] == 368122559 and (pr["head"].get("ref") or "").startswith("mac-builder/"))
+                        or author["id"] == 368122559 and DEFAULT_LOGIN in allowed
+                        and (pr["head"].get("ref") or "").startswith("mac-builder/"))
               managed = (author["type"] == "Bot" and author["id"] == COPILOT_ID or
                          owners and any(a["id"] == COPILOT_ID for a in pr["assignees"]))
               return (managed and pr["state"] == "open" and pr["base"]["ref"] == "main" and

@@ -1391,6 +1391,10 @@ class AdmissionTests(unittest.TestCase):
         with patch.object(a, "finished", return_value=False):
             self.assertEqual(a.reconcile(7), f"session_waiting:{self.head}:{self.base}")
         self.p["assignees"] = []
+        self.closes = [(70, None), (71, None)]  # Whatever got past the builder's own check: no merge while GitHub would close more.
+        with patch.object(a, "say_once"):
+            self.assertEqual(a.reconcile(7), f"closing_mismatch:{self.head}:{self.base}")
+        self.closes = [(70, None)]
         with patch.object(a, "review_gate", return_value="review_fix") as gate:
             self.assertEqual(a.reconcile(7), f"review_fix:{self.head}:{self.base}")
             gate.assert_called_once()

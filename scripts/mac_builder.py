@@ -35,10 +35,10 @@ DENIED = ("sudo", "curl", "wget", "gh", "ps", "xcodebuild", "npm", "npx", "pip",
           "git clone", "git push", "git remote", "git commit", "git ls-remote")
 TOOLS = "bash,read_bash,stop_bash,list_bash,view,create,edit,grep,glob,skill"
 SHA = re.compile(r"[0-9a-f]{40}")
-TITLE = re.compile(r"(?:feat|fix|perf|refactor|design|docs|test|chore)(?:\([a-z0-9-]+\))?: [^\s#@<`][^#@<`\n]{0,79}")
-# What GitHub or the factory reads as a link to an issue, wherever it stands.
-NAMING = re.compile(r"(?i)\b(?:part of|close[sd]?|fix(?:e[sd])?|resolve[sd]?)\b[\s:*_~\[(]*(?:https?://(?:www\.)?github\.com/)?"
-                    r"(?:[\w.-]+/[\w.-]+)?(?:#|/issues/|/pull/|GH-)\d+")
+TITLE = re.compile(r"(?:feat|fix|perf|refactor|design|docs|test|chore)(?:\([a-z0-9-]+\))?: [^\s#@<`\[][^#@<`\[\n]{0,79}")
+SKIPS = re.compile(r"(?i)\[(?:skip ci|ci skip|no ci|skip actions|actions skip)\]")  # GitHub then starts no checks.
+# A word that closes an issue or names a pull request's idea, and right after it an issue in any spelling. Wider than GitHub's rule.
+NAMING = re.compile(r"(?i)\b(?:part of|close[sd]?|fix(?:e[sd])?|resolve[sd]?)\b[\W_]*\S*?(?:#|/issues/|/pull/|GH-)(\d+)")
 TEXT = 7000  # The review reads 8,000 characters of a description (scripts/factory/review.py), `push` adds a few.
 ROOT = Path(os.environ.get("RUNNER_TEMP", "/nonexistent")) / "pilot"
 APP, SAVE, OUT, STATE = ROOT / "app", ROOT / "save", ROOT / "out", ROOT / "state.json"
@@ -472,21 +472,32 @@ def lint():
     passed("lint", mark)
 
 
+def named(text):
+    """The issues a text names that way, as a reader sees it: entities read, pictures, tags and markup gone. One list per way to
+    read it, because a word can hide in any: with and without a gap where those were, with and without the targets of links."""
+    text = re.sub(r"!\[[^\]]*\](?:\([^()]*\))?", "", html.unescape(text))
+    text = re.sub(r"<(https?://[^<>\s]*)>", r" \1 ", text)
+    return [NAMING.findall(re.sub(r"</?[a-zA-Z][^<>]*>|[*_~`\\<>]", gap, seen))
+            for seen in (text, re.sub(r"\]\([^()]*\)", "]", text)) for gap in ("", " ")]
+
+
 def described(file, issue):
     """The pull request the agent wrote: title and text. `open` posts it as it is, so nothing in it may call a person or
     Copilot, close another idea or look like a factory marker."""
     title, _, text = (file.read_text() if file.exists() else "").strip().partition("\n")
     text = text.strip()
-    shown = html.unescape(text)  # `&#64;` shows as an @ as well.
+    shown = html.unescape(text)  # GitHub's renderer makes a mention of `&#64;someone` (asked 2026-12-28).
     linked = re.sub(r"(?ms)^ *(```|~~~).*?(?:^ *\1|\Z)", "", text)  # GitHub links nothing in a code block.
     wrong = [why for bad, why in (
-        (not TITLE.fullmatch(html.unescape(title)) or NAMING.search(title), "the first line is the title, like `feat(timeline): swipe left to delete an entry`, "
-                                     "at most 80 characters after the colon, without # @ < backticks or an issue"),
-        (len(NAMING.findall(shown)) != 1 or not re.search(rf"(?m)^(?:Fixes|Part of) #{int(issue)}\b", linked),
+        (not TITLE.fullmatch(html.unescape(title)) or any(named(title)), "the first line is the title, like `feat(timeline): swipe left to delete an entry`, "
+                                     "at most 80 characters after the colon, without # @ < [ backticks or an issue"),
+        (any(found != [str(int(issue))] for found in named(text)) or not re.search(rf"(?m)^(?:Fixes|Part of) #{int(issue)}\b", linked),
          f"one line starts with `Fixes #{int(issue)}`, or with `Part of #{int(issue)}` if something is missing, and no other "
          "words close an issue or call this a part of one"),
         ("@" in shown, "no @ anywhere, not in code either: write an attribute like `State` without it"),
         ("<!--" in shown, "no HTML comments"),
+        (SKIPS.search(shown), "nothing that tells GitHub to skip checks"),
+        (re.search(r"[\x00-\x08\x0b-\x1f\x7f]", title + text), "no control characters"),  # gitleaks skips a file that has them.
         (len(text) > TEXT, f"it is too long: {len(text)} of {TEXT} characters")) if bad]
     if wrong:
         raise SystemExit(f"Not done. Correct {file}: {'; '.join(wrong)}.")
@@ -604,8 +615,9 @@ def push():
     sh(*git, "commit", "-q", "-m", f"{title}\n\nRefs #{issue}", env=dated)
     head = read(*git, "rev-parse", "HEAD").strip()
     # Both scans read the change, then the pull request: as a file in one more commit, which stays here. One after the other, or
-    # that file could hide one of the same name in the change.
-    blob = read(*git, "hash-object", "-w", "--no-filters", result / "pull-request.md").strip()
+    # that file could hide one of the same name in the change. As written and as GitHub shows it.
+    words = (result / "pull-request.md").read_text()
+    blob = read(*git, "hash-object", "-w", "--stdin", input=f"{words}\n{html.unescape(words)}").strip()
     sh(*git, "update-index", "--add", "--cacheinfo", f"100644,{blob},pull-request.md")
     sh(*git, "commit", "-q", "--allow-empty", "-m", "text")  # Empty: the change has the same file, and its scan reads it.
     scanned = read(*git, "rev-parse", "HEAD").strip()

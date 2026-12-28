@@ -275,7 +275,8 @@ class RepairTests(unittest.TestCase):
                    "head": PR["head"] | {"ref": "mac-builder/70-900"}}
         for change, right in (({}, True), ({"assignees": []}, False), ({"head": pr["head"] | {"ref": "fix/privacy-revert-1"}}, False),
                               ({"head": pr["head"] | {"repo": {"full_name": "someone/repo"}}}, False)):
-            self.assertEqual(bool(self.worker["eligible"](pr | change, REPO, ["lead"])), right, change)
+            self.assertEqual(bool(self.worker["eligible"](pr | change, REPO, ["kivarsha"])), right, change)
+        self.assertFalse(self.worker["eligible"](pr, REPO, ["lead"]))  # The owner's rules, his place on the list included.
 
     def test_repair_requests_count_from_a_restart(self):
         def ask(sha):
