@@ -28,7 +28,7 @@ made mergeable by one agent on a free Mac. Planning, review and release stay.
   [belong to a personal account](https://docs.github.com/en/copilot/how-tos/copilot-cli/set-up-copilot-cli/authenticate-copilot-cli),
   a fine-grained key [reaches one owner's repositories only](https://docs.github.com/en/authentication/keeping-your-account-and-data-secure/managing-your-personal-access-tokens),
   and an organization owns this one.
-- `build` (`xcode-27`, 300 min, 3,000 credits): Copilot CLI on the base commit, no history, no
+- `build` (`xcode-27`, 180 min, 3,000 credits): Copilot CLI on the base commit, no history, no
   remote, github.com blocked. Reads issue, bot plan, owner comments; nobody else's.
   Only `builder` builds and tests: one command at a time, the next one waits.
 - Three steps ([owner 2026-12-27, from chat](https://github.com/changelog-app/changelog/pull/792#issuecomment-8142006865); plan
@@ -47,7 +47,7 @@ made mergeable by one agent on a free Mac. Planning, review and release stay.
   Unit tests skip the two widget drawing suites by the PR round's own rule (`ci_paths.LAYOUT`).
 - Lost Mac: one small artifact a minute with load, memory, busiest processes, and patch and
   notes saved every 10 minutes: a lost Mac loses its log, commit statuses would need a write token.
-  Logs and pictures follow at the end only. `resume: <run ID>` continues from the
+  Logs and pictures follow after each 30-minute slice. `resume: <run ID>` continues from the
   newest save, same issue and base commit only. Cost: 10 min of work, a few min setup, the wait for a Mac.
 - Everything sent is public before the privacy scan. Mac holds public code, public issue text and
   synthetic data only; saved files are searched for the key first.
@@ -67,7 +67,7 @@ made mergeable by one agent on a free Mac. Planning, review and release stay.
 | Second try of a failed test | 22 min | Failed again every time |
 | Widget drawing suites | 60% of unit test time | PR round skips them by the same rule |
 
-180 min cut off two runs shortly before the end: now 300. Not a target.
+180 min cut off two runs shortly before the end. Owner approved 300: own PR, with one agent step instead of slices.
 
 ## Proof on a GitHub Mac (2026-12-28)
 Run [52251252507](https://github.com/changelog-app/changelog/actions/runs/52251252507): real steps and commands, scripted edits instead of the agent, no key. Reached `builder done`.

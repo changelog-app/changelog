@@ -121,8 +121,11 @@ class MacBuilderTests(unittest.TestCase):
                 self.assertEqual(proven(mac_builder.unit), ["unit"])
                 self.assertNotIn("-skip-testing:CoreAppTests/WidgetFaceLayoutTests", ran)
                 self.assertEqual(proven(mac_builder.look), [])
-                self.assertIn("Look.swift", ran)
+                self.assertIn("BuilderLook.swift", ran)
                 self.assertEqual(list((app / "QuickLogUITests").iterdir()), [])
+                (app / mac_builder.SCRATCH).write_text("the app's own")
+                proven(mac_builder.look)
+                self.assertEqual((ran, (app / mac_builder.SCRATCH).read_text()), ([], "the app's own"))
 
     def test_only_the_code_that_passed_its_proof_counts_as_done(self):
         with tempfile.TemporaryDirectory() as folder:
@@ -188,9 +191,8 @@ class MacBuilderTests(unittest.TestCase):
             script.write_text(Path(mac_builder.__file__).read_text().replace('Path("/opt/mac-builder")', f'Path("{script.parent}")'))
             for path in (root / "app/QuickLogUITests", Path(folder) / "bin"):
                 path.mkdir(parents=True)
-            (root / "app" / mac_builder.SCRATCH).touch()  # Left by a look that ran out of time.
             (root / "state.json").write_text(json.dumps({"started": mac_builder.time.time(), "phone": "phone"}))
-            for name, line in (("xcodegen", f'ls QuickLogUITests >> "{root}/order"; echo in >> "{root}/order"; sleep 1; echo out >> "{root}/order"'),
+            for name, line in (("xcodegen", f'ls QuickLogUITests >> "{root}/order"; echo in >> "{root}/order"; sleep "${{SLOW:-1}}"; echo out >> "{root}/order"'),
                                ("xcrun", ""), ("xcodebuild", f'if mkdir "{root}/once" 2>/dev/null; then exit 65; fi')):
                 (Path(folder) / "bin" / name).write_text(f"#!/bin/bash\n{line}\n")
                 (Path(folder) / "bin" / name).chmod(0o755)
@@ -203,8 +205,17 @@ class MacBuilderTests(unittest.TestCase):
             for name, text in zip(("build", "first"), said):
                 self.assertIn(f"`builder {name}`", text)
 
+            # Out of time: stopped, and its throwaway test leaves the checkout.
+            (root / "look.swift").touch()
+            text = script.read_text()
+            script.write_text(text.replace("signal.alarm(LIMIT)", "signal.alarm(1)"))
+            late = subprocess.run([mac_builder.sys.executable, "-I", script, "look"], env=env | {"SLOW": "30"}, capture_output=True, timeout=20)
+            self.assertEqual((late.returncode, (root / "order").read_text().split()[-2:]), (124, ["BuilderLook.swift", "in"]))
+            self.assertEqual(list((root / "app/QuickLogUITests").iterdir()), [])
+            script.write_text(text)
+
             def sh(*command, **options):  # Nobody holds the log before its process runs, so nobody may find it.
-                self.assertEqual(len(list((root / "save/logs").glob("*.log"))), 2)
+                self.assertEqual(len(list((root / "save/logs").glob("*.log"))), 3)
                 return subprocess.run([str(part) for part in command], check=True, env=env, **options)
             with mock.patch.multiple(mac_builder, SAVE=root / "save", TOOLS_AT=script.parent, __file__="emptied.py", sh=sh):
                 log = mac_builder.start("build")
@@ -306,42 +317,40 @@ class MacBuilderTests(unittest.TestCase):
             old = Path(folder) / "resume"
             with self.assertRaises(SystemExit):
                 mac_builder.newest_save(old)
-            for name, saved in (("minute-040", 10), ("mac-builder", 30), ("minute-050", 20)):
+            for name, saved in (("minute-040", 10), ("mac-builder-2", 30), ("minute-050", 20)):
                 (old / name).mkdir(parents=True)
                 (old / name / "state.json").write_text(json.dumps({"issue": "722", "base": "a", "saved": saved}))
             mac_builder.update(issue="722", base="a")
-            self.assertEqual(mac_builder.newest_save(old).name, "mac-builder")
+            self.assertEqual(mac_builder.newest_save(old).name, "mac-builder-2")
             for other in ({"issue": "691", "base": "a"}, {"issue": "722", "base": "b"}):
                 mac_builder.update(**other)
                 with self.assertRaises(SystemExit):
                     mac_builder.newest_save(old)
 
-    def test_agent_saves_between_short_turns_and_stops_at_a_found_key_and_at_the_credit_limit(self):
+    def test_agent_stops_at_a_found_key_and_at_the_credit_limit(self):
         def run(script):
             with tempfile.TemporaryDirectory() as folder:
                 root = Path(folder)
-                for name in ("app", "save/logs", "bin"):
-                    (root / name).mkdir(parents=True)
-                (root / "save/logs/1-first.log").touch()
+                for name in ("app", "save", "bin"):
+                    (root / name).mkdir()
                 (root / "prompt.md").write_text("go")
                 (root / "bin/copilot").write_text(f'#!/bin/bash\necho $$ >> "{root}/pids"\n{script.replace("ROOT", folder)}\n')
                 (root / "bin/copilot").chmod(0o755)
                 env = {"PATH": f"{root / 'bin'}:{os.environ['PATH']}", "COPILOT_GITHUB_TOKEN": "the-key"}
                 with mock.patch.multiple(mac_builder, ROOT=root, APP=root / "app", SAVE=root / "save", OUT=root / "out",
                                          STATE=root / "state.json", SAVE_EVERY=0.5), \
-                        mock.patch.object(mac_builder, "patch", return_value=b"") as patch, mock.patch.dict("os.environ", env), \
+                        mock.patch.object(mac_builder, "patch", return_value=b""), mock.patch.dict("os.environ", env), \
                         contextlib.redirect_stdout(io.StringIO()):
                     mac_builder.update(started=mac_builder.time.time(), session="s")
                     with contextlib.suppress(SystemExit):
-                        mac_builder.agent()
-                    return mac_builder.load()["finished"], (root / "pids").read_text().split(), patch.call_count, (root / "out").exists()
-        finished, (pid,), saves, sent = run('echo the-key > "ROOT/save/a.log"; exec sleep 60')
-        self.assertEqual((finished, saves, sent), ("key", 1, False))
+                        mac_builder.slice_()
+                    return mac_builder.load()["finished"], (root / "pids").read_text().split(), (root / "out").exists()
+        finished, (pid,), sent = run('echo the-key > "ROOT/save/a.log"; exec sleep 60')
+        self.assertEqual((finished, sent), ("key", False))
         with self.assertRaises(ProcessLookupError):
             os.kill(int(pid), 0)
-        finished, pids, saves, sent = run('sleep 0.4; [ $(wc -l < "ROOT/pids") -lt 4 ] || echo \'{"totalNanoAiu": 3000000000000}\' > "ROOT/usage.json"')
-        self.assertEqual((finished, len(pids), sent), ("credits", 4, True))
-        self.assertGreater(saves, 1)
+        finished, pids, sent = run('echo \'{"totalNanoAiu": 3000000000000}\' > "ROOT/usage.json"')
+        self.assertEqual((finished, len(pids), sent), ("credits", 1, True))
 
     def test_readings_leave_as_one_whole_artifact(self):
         claims = base64.urlsafe_b64encode(json.dumps({"scp": "Actions.Results:run-1:job-2"}).encode()).decode().rstrip("=")

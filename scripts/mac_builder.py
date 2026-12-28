@@ -1,6 +1,6 @@
 """Mac builder pilot (owner 2026-12-26, ADR 0026): one Copilot agent builds a planned idea on a free GitHub Mac.
 
-.github/workflows/mac-builder.yml runs brief, watch, prepare, agent, finish and, on Linux, push, from main's copy.
+.github/workflows/mac-builder.yml runs brief, watch, prepare, slice, finish and, on Linux, push, from main's copy.
 The agent runs `builder build|look|unit|ui|lint|wait|done|stuck`: one at a time, the next one waits. One simulator stays on for
 the whole run: a restart before each command cost about 4 minutes.
 """
@@ -28,7 +28,7 @@ import zipfile
 
 OWNER, BOT = 49215128, 41898282
 MODEL, CLI, CREDITS = "claude-opus-5.6", "1.0.129", 3000
-RUN, SAVE_EVERY, LIMIT = 280 * 60, 10 * 60, 30 * 60  # Seconds: agent, between saves, one command.
+SLICE, RUN, SAVE_EVERY, LIMIT = 30 * 60, 165 * 60, 10 * 60, 30 * 60
 BLOCKED = ("github.com", "www.github.com", "raw.githubusercontent.com", "codeload.github.com", "gist.github.com")
 DENIED = ("sudo", "curl", "wget", "gh", "ps", "xcodebuild", "npm", "npx", "pip", "pip3", "brew", "git fetch", "git pull",
           "git clone", "git push", "git remote", "git commit", "git ls-remote")
@@ -38,7 +38,7 @@ ROOT = Path(os.environ.get("RUNNER_TEMP", "/nonexistent")) / "pilot"
 APP, SAVE, OUT, STATE = ROOT / "app", ROOT / "save", ROOT / "out", ROOT / "state.json"
 DERIVED = ROOT.parent / "derived"
 TOOLS_AT = Path("/opt/mac-builder")
-SCRATCH = "QuickLogUITests/Look.swift"
+SCRATCH = "QuickLogUITests/BuilderLook.swift"
 
 
 def sh(*args, check=True, quiet=False, **options):
@@ -168,7 +168,7 @@ def watch():
     environment, a file or a log."""
     access, sent, lines = json.load(sys.stdin), "-", ""
     SAVE.mkdir(parents=True, exist_ok=True)
-    for minute in range(300):
+    for minute in range(185):
         due = time.monotonic() + 60
         try:
             row = vitals()
@@ -293,41 +293,39 @@ def commands():
                 yield f"{event.get('timestamp', '')} {data['toolName']}: {args.get('command') or args.get('path') or args.get('pattern') or args}"
 
 
-def agent():
-    """Until the change is proven or stuck, or time or credits run out."""
-    end, usage, turns, key = load()["started"] + RUN, ROOT / "usage.json", 0, os.environ["COPILOT_GITHUB_TOKEN"]
-    saved = time.time()
-
-    def checkpoint():  # Between turns too: ten short ones are as much work as a long one.
-        nonlocal saved
-        if time.time() - saved > SAVE_EVERY:
-            saved = time.time()
-            try:
-                save(key)
-            except (OSError, ValueError, subprocess.SubprocessError) as error:
-                print(f"Not saved this time: {type(error).__name__}", flush=True)
-    while end - time.time() > 90 and turns < 40 and not load().get("finished"):
-        checkpoint()
-        if turns and running():  # The last turn left a command running: no credits for waiting.
+def slice_():
+    state = load()
+    if state.get("finished"):
+        return print(f"Already finished: {state['finished']}.")
+    end = min(time.time() + SLICE, state["started"] + RUN)
+    usage, turns, key = ROOT / "usage.json", 0, os.environ["COPILOT_GITHUB_TOKEN"]
+    while (left := end - time.time()) > 90 and turns < 8 and not load().get("finished"):
+        # The last slice or turn left a command running: no credits for waiting.
+        if (ROOT / "home/session-state").exists() and running():
             time.sleep(10)
             continue
-        new = not (ROOT / "home/session-state").exists()  # Also after a first turn that died before it knew the task.
-        prompt = (ROOT / "prompt.md").read_text().replace("$ROOT", str(ROOT)) if new else (
-            "Continue the same task from where you stopped. You are finished only after `builder done` or `builder stuck`.")
-        cli = copilot(prompt, load()["session"], usage)
+        first = not (ROOT / "home/session-state").exists()
+        prompt = (ROOT / "prompt.md").read_text().replace("$ROOT", str(ROOT)) if first else (
+            "Continue the same task from where you stopped. A `builder` command may still run: `builder wait`. "
+            "You are finished only after `builder done` or `builder stuck`.")
+        agent = copilot(prompt, state["session"], usage)
         turns += 1
         try:
-            while cli.poll() is None and (left := end - time.time()) > 0:
-                with contextlib.suppress(subprocess.TimeoutExpired):
-                    cli.wait(timeout=min(left, 10, SAVE_EVERY))
-                checkpoint()
-        finally:  # Also when the key was found in the saved files.
-            if cli.poll() is None:
-                cli.send_signal(signal.SIGINT)
+            while agent.poll() is None and (left := end - time.time()) > 0:
                 try:
-                    cli.wait(timeout=60)
+                    agent.wait(timeout=min(left, SAVE_EVERY))
                 except subprocess.TimeoutExpired:
-                    cli.kill()
+                    try:
+                        save(key)
+                    except (OSError, ValueError, subprocess.SubprocessError) as error:
+                        print(f"Not saved this time: {type(error).__name__}", flush=True)
+        finally:  # Also when the key was found in the saved files.
+            if agent.poll() is None:
+                agent.send_signal(signal.SIGINT)
+                try:
+                    agent.wait(timeout=60)
+                except subprocess.TimeoutExpired:
+                    agent.kill()
         if usage.exists():
             credits = round(json.loads(usage.read_text())["totalNanoAiu"] / 1e9, 1)
             update(credits=credits)
@@ -433,6 +431,8 @@ def pictures(result, shots):
 
 def look():
     """The agent's throwaway test. In the checkout only while it runs: no part of the change, and lint never sees it."""
+    if (APP / SCRATCH).exists():
+        raise SystemExit(f"error: {SCRATCH} is there already, and not from here. Move it first")
     shutil.copy(ROOT / "look.swift", APP / SCRATCH)
     try:
         test("QuickLogUITests/QuickLogScreenshotTests/testLook")
@@ -525,13 +525,14 @@ def job(log, name, *args):
     os.setsid()
     sys.stdout.reconfigure(line_buffering=True)
     fcntl.flock(turn, fcntl.LOCK_EX)  # One at a time.
-    (APP / SCRATCH).unlink(missing_ok=True)  # Left by a look that ran out of time.
     result, code = Path(log).with_suffix(".exit"), 1
 
     def late(*_):
         print(f"error: stopped after {LIMIT // 60} minutes")
         sys.stdout.flush()
         result.write_text("124")
+        if name == "look":  # Only its own copy: with another file of that name it never got here.
+            (APP / SCRATCH).unlink(missing_ok=True)
         os.killpg(0, signal.SIGKILL)
     signal.signal(signal.SIGALRM, late)
     signal.alarm(LIMIT)
@@ -586,7 +587,7 @@ def push():
 
 
 WORK = {"first": first, "build": build, "look": look, "unit": unit, "ui": ui, "lint": lint}
-NOW = {"brief": brief, "watch": watch, "prepare": prepare, "agent": agent, "finish": finish, "push": push, "job": job,
+NOW = {"brief": brief, "watch": watch, "prepare": prepare, "slice": slice_, "finish": finish, "push": push, "job": job,
        "wait": wait, "done": done, "stuck": stuck}
 
 if __name__ == "__main__":
