@@ -20,28 +20,16 @@ extension ShippedFlowsTests {
       let ounces = app.buttons["Fluid ounces"]
       try tour.require(ounces)
       try tour.check(ounces.isSelected, "Pump sheet did not inherit fluid ounces")
-      try checkPumpPresets(tour, unit: "fl oz", spokenUnit: "fluid ounces", values: [2, 3, 4])
+      app.enterAmount("2", field: "pumpAmount")
+      let amount = tour.element("amountValue")
+      try tour.require(amount)
       try tour.check(
-        !app.buttons["amountChip60"].exists, "Milliliter preset shown in fluid ounces")
-      try tour.press(app.buttons["amountChip2"])
+        amount.value as? String == "2 fluid ounces", "Unexpected pump amount: \(amount)")
       tour.preserveEvidence()
       try tour.press(app.buttons["addPumpAmount"])
       try tour.require(tour.banner("Pump amount saved"))
       try tour.press(tour.tab("Timeline"))
       try tour.require(tour.row("Pump, 2 fluid ounces, under 1 minute"))
-    }
-  }
-
-  @MainActor
-  func checkPumpPresets(_ tour: QATour, unit: String, spokenUnit: String, values: [Int]) throws {
-    let unitLabel = tour.app.staticTexts["pumpPresetUnit"]
-    try tour.require(unitLabel)
-    try tour.check(unitLabel.isHittable && unitLabel.label == unit, "Missing visible \(unit) label")
-    for value in values {
-      let chip = tour.app.buttons["amountChip\(value)"]
-      try tour.require(chip)
-      try tour.check(
-        chip.label == "\(value) \(spokenUnit)", "Unexpected pump preset: \(chip.label)")
     }
   }
 

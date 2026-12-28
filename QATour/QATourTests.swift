@@ -4,7 +4,7 @@ import XCTest
 /// one-handed parent would use it. `scripts/qa-tour.sh` runs it once per mode: light and dark
 /// cover full flows; AX5 runs the main screens. Planned flows probe for their element and
 /// record `skipped` until it ships, then `uncovered` until the feature PR adds steps here (AGENTS.md).
-/// Bottle and pumping follow the #253 sheets (amount stepper, chips, milk type, pump amount).
+/// Bottle and pumping follow the #253 sheets (amount stepper, milk type, pump amount).
 /// Growth covers both unit systems in every mode; notes cover add, edit and delete.
 final class QATourTests: TourCase {
   @MainActor
@@ -295,7 +295,7 @@ extension QATourTests {
       app.buttons["Milliliters"].tap()
       app.buttons["Breast milk"].tap()
       XCTAssertTrue(app.buttons["Breast milk"].isSelected, "Breast milk not selected")
-      app.buttons["amountChip90"].tap()
+      typeAmount("90")
       saveBottle()
       assertSaved("Bottle saved")
       let label = element("lastFeed").label
@@ -314,7 +314,7 @@ extension QATourTests {
       press(app.buttons["logPump"])
       app.buttons["Log a past pump"].tap()
       XCTAssertTrue(app.buttons["savePump"].waitForExistence(timeout: 10), "Past pump sheet did not open")
-      app.buttons["amountChip90"].tap()
+      app.enterAmount("90", field: "pumpAmount")
       app.buttons["savePump"].tap()
       assertSaved("Pump saved")
     })

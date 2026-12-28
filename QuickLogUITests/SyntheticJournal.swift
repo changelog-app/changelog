@@ -118,6 +118,19 @@ extension XCTestCase {
       "Expected \"\(expected)\", saw \"\(element.label)\" \(context)", file: file, line: line)
   }
 
+  /// Replaces what the sheet filled in.
+  @MainActor
+  func enterAmount(
+    _ text: String, in app: XCUIApplication, field id: String = "bottleAmount"
+  ) {
+    tapWhenEnabled(element("amountValue", in: app))
+    let field = app.textFields[id]
+    XCTAssertTrue(field.waitForExistence(timeout: 10), "Amount field did not open")
+    let old = (field.value as? String ?? "").count
+    typeFocused(String(repeating: XCUIKeyboardKey.delete.rawValue, count: old) + text, into: field)
+    tapWhenEnabled(app.buttons["Done"])
+  }
+
   @MainActor
   func waitForBannerToClear(
     _ app: XCUIApplication, file: StaticString = #filePath, line: UInt = #line
@@ -152,7 +165,7 @@ extension XCTestCase {
     let formula = app.buttons["Formula"]
     XCTAssertTrue(formula.waitForExistence(timeout: 10), "Bottle sheet did not finish loading")
     if !formula.isSelected { formula.tap() }
-    app.buttons["amountChip120"].tap()
+    enterAmount("120", in: app)
     let saveBottle = app.buttons["saveBottle"]
     XCTAssertTrue(saveBottle.wait(for: \.isEnabled, toEqual: true, timeout: 10))
     saveBottle.tap()

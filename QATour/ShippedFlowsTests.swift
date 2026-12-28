@@ -147,7 +147,7 @@ extension ShippedFlowsTests {
     tour.step("bottle-sheet") {
       try tour.press(app.buttons["logBottle"])
       try tour.press(app.buttons["Formula"])
-      try tour.press(app.buttons["amountChip120"])
+      app.enterAmount("120")
       try tour.require(app.buttons["saveBottle"])
     }
     tour.step("bottle-saved") {
@@ -180,15 +180,14 @@ extension ShippedFlowsTests {
     }
     tour.step("pump-stop-amount") {
       try tour.press(app.buttons["stopPumping"])
-      try checkPumpPresets(tour, unit: "mL", spokenUnit: "milliliters", values: [60, 90, 120])
-      try tour.press(app.buttons["amountChip60"])
+      app.enterAmount("60", field: "pumpAmount")
       try tour.press(app.buttons["addPumpAmount"])
       try tour.require(tour.banner("Pump amount saved"))
     }
     tour.step("past-pump") {
       try tour.press(app.buttons["logPump"])
       try tour.press(app.buttons["Log a past pump"])
-      try tour.press(app.buttons["amountChip90"])
+      app.enterAmount("90", field: "pumpAmount")
       try tour.press(app.buttons["savePump"])
       try tour.require(tour.banner("Pump saved"))
     }

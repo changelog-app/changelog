@@ -62,7 +62,7 @@ extension ShippedFlowsTests {
       try tour.press(app.buttons["logBottle"])
       let formula = app.buttons["Formula"]
       if !formula.isSelected { try tour.press(formula) }
-      try tour.press(app.buttons["amountChip120"])
+      app.enterAmount("120")
       let savedAfter = Date()
       try tour.press(app.buttons["saveBottle"])
       try tour.require(tour.banner("Bottle saved"))
@@ -160,7 +160,7 @@ extension ShippedFlowsTests {
     try tour.check(done.waitForNonExistence(timeout: 10), "Widget URL left Settings open")
     try tour.press(app.buttons["logBottle"])
     try tour.press(app.buttons["Milliliters"])
-    try tour.press(app.buttons["amountChip120"])
+    app.enterAmount("120")
     XCUIDevice.shared.press(.home)
     app.open(url)
     let amount = tour.element("amountValue")
@@ -222,7 +222,7 @@ extension ShippedFlowsTests {
       try tour.require(tour.labeled("Next feed estimate: after the first feed"))
       try tour.press(app.buttons["logBottle"])
       try tour.press(app.buttons["Formula"])
-      try tour.press(app.buttons["amountChip120"])
+      app.enterAmount("120")
       try tour.press(app.buttons["saveBottle"])
       try tour.require(tour.banner("Bottle saved"))
       tour.relaunch()

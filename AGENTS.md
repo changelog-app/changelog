@@ -49,8 +49,8 @@ after a passed round only those changed since (`ci_paths.since`), light + dark,
 one Mac up to 30 min, else two (`ci_paths.shares`); merge queue
 runs no iPhone job. Main full suite runs every area every 2 h, 12 h in drain mode
 (#79 comment 7925401172).
-Volume preset changes: set units in Settings. Check the visible unit and
-spoken chip labels; see [pump spec §9](docs/design/pump-addendum.md#9-amount-control-bottle-and-pump).
+Amount control changes: set units in Settings. Check the visible unit and
+spoken amount; see [pump spec §9](docs/design/pump-addendum.md#9-amount-control-bottle-and-pump).
 Update product, architecture and decision docs
 when affected. Docs touched → caveman full + update stale statements.
 Code defines current behavior: flag discrepancies, fix docs.

@@ -114,7 +114,7 @@ extension QuickLogScreenshotTests {
     let bottle = app.buttons["logBottle"]
     tapWhenEnabled(bottle)
     tapWhenEnabled(app.buttons["Formula"])
-    tapWhenEnabled(app.buttons["amountChip120"])
+    enterAmount("120", in: app)
     tapWhenEnabled(app.buttons["saveBottle"])
     XCTAssertTrue(app.buttons["saveBottle"].waitForNonExistence(timeout: Self.busyTimeout))
     let banner = app.staticTexts["radialSavedBanner"]

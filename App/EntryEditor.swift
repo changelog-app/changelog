@@ -220,8 +220,7 @@ extension EntryEditor {
 
   private var amountFields: some View {
     AmountControl(
-      amount: $draft.amount, unit: $draft.unit, kind: draft.kind == .bottle ? .bottle : .pump,
-      validation: draft.amountValidation,
+      amount: $draft.amount, unit: $draft.unit, validation: draft.amountValidation,
       caption: draft.kind == .pump ? "Total from both sides." : nil, fieldID: "entryAmount"
     )
     .buttonStyle(.borderless)

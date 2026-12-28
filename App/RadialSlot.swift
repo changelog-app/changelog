@@ -67,7 +67,7 @@ enum RadialSlot {
     case .bottle:
       bottleChoices(unit, stored: bottleAmounts, store: store)
     case .pump:
-      SheetVolume.presets(in: unit, kind: .pump).map { value in
+      (unit == .milliliters ? [60, 90, 120] : [2, 3, 4]).map { (value: Int) -> Choice in
         let volume = Volume(value: Double(value), unit: unit)
         let spoken = "\(value) \(unit == .milliliters ? "milliliters" : "fluid ounces")"
         return Choice(

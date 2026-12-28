@@ -25,13 +25,28 @@ struct SheetVolumeTests {
     }
   }
 
-  @Test func prefillAndConversionRespectSelectedUnit() {
-    let limit = Volume(value: 500, unit: .milliliters)
-    #expect(SheetVolume.suggested(limit, in: .milliliters) == limit)
-    #expect(SheetVolume.suggested(limit, in: .fluidOunces) == nil)
-    #expect(
-      SheetVolume.suggested(Volume(value: 99999, unit: .milliliters), in: .milliliters) == nil)
-    let converted = SheetVolume.text(limit, in: .fluidOunces, locale: locale)
+  @Test(arguments: [
+    (Volume?.none, VolumeUnit.milliliters, ""),
+    (Volume(value: 110, unit: .milliliters), .milliliters, "110"),
+    (Volume(value: 500, unit: .milliliters), .milliliters, "500"),
+    (Volume(value: 500, unit: .milliliters), .fluidOunces, ""),
+    (Volume(value: 99999, unit: .milliliters), .milliliters, ""),
+  ])
+  func startingText(last: Volume?, unit: VolumeUnit, expected: String) {
+    #expect(SheetVolume.startingText(last, in: unit, locale: locale) == expected)
+  }
+
+  @Test func startingTextConvertsToSelectedUnit() throws {
+    let last = Volume(value: 120, unit: .milliliters)
+    let text = SheetVolume.startingText(last, in: .fluidOunces, locale: locale)
+    let volume = try #require(SheetVolume.parse(text, unit: .fluidOunces, locale: locale).volume)
+    #expect(abs(volume.value - 4.0576) < 0.0001)
+    #expect(volume.unit == .fluidOunces)
+  }
+
+  @Test func convertedAmountOverLimitShowsHint() {
+    let converted = SheetVolume.text(
+      Volume(value: 500, unit: .milliliters), in: .fluidOunces, locale: locale)
     #expect(
       SheetVolume.parse(converted, unit: .fluidOunces, locale: locale).hint
         == "Enter up to 16 fl oz, or leave it blank.")

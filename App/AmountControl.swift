@@ -53,9 +53,7 @@ struct MilkTypeControl: View {
 struct AmountControl: View {
   @Binding var amount: String
   @Binding var unit: VolumeUnit
-  let kind: SheetVolume.Kind
   let validation: SheetVolume.Validation
-  var suggestion: Volume?
   var caption: String?
   let fieldID: String
   var editing: Binding<Bool>?
@@ -77,9 +75,6 @@ struct AmountControl: View {
   }
   private var maximum: Double { Double(SheetVolume.maximum(for: unit)) }
   private var step: Double { unit == .milliliters ? 10 : 0.5 }
-  private var presets: [Int] {
-    SheetVolume.presets(in: unit, kind: kind)
-  }
 
   var body: some View {
     VStack(alignment: .leading, spacing: 8) {
@@ -126,17 +121,6 @@ struct AmountControl: View {
         Label(hint, systemImage: "exclamationmark.circle")
           .font(Pebble.TypeStyle.rowSubtitle)
           .fixedSize(horizontal: false, vertical: true)
-      }
-      if kind == .pump {
-        VStack(alignment: .leading, spacing: 4) {
-          Text(unit.displayName)
-            .font(Pebble.TypeStyle.pillLabel)
-            .foregroundStyle(palette.textSecondary)
-            .accessibilityIdentifier("pumpPresetUnit")
-          chips
-        }
-      } else {
-        chips
       }
       if !amount.isEmpty && (caption == nil || clearBottleDefaults == nil) {
         clearButton("Clear amount") { amount = "" }
@@ -252,46 +236,6 @@ struct AmountControl: View {
 }
 
 extension AmountControl {
-  private var chips: some View {
-    let suggestion = SheetVolume.suggested(self.suggestion, in: unit)
-    let layout =
-      typeSize.isAccessibilitySize
-      ? AnyLayout(VStackLayout(spacing: Pebble.Size.AmountChip.gap))
-      : AnyLayout(AmountChipRow(hasSuggestion: suggestion != nil))
-    return layout {
-      if let suggestion {
-        let text = SheetVolume.text(suggestion, in: unit, locale: locale)
-        let value = suggestion.value(in: unit)
-        chip(
-          text: text, title: "Last: \(number(value))", label: "Last pump, \(spoken(value))",
-          id: "lastPumpAmount")
-      }
-      ForEach(presets, id: \.self) { value in
-        let text = number(Double(value))
-        chip(text: text, title: text, label: spoken(Double(value)), id: "amountChip\(value)")
-      }
-    }
-    .pebbleRecessed(radius: Pebble.Radius.strip)
-  }
-
-  private func chip(text: String, title: String, label: String, id: String) -> some View {
-    let selected =
-      volume != nil && volume == SheetVolume.parse(text, unit: unit, locale: locale).volume
-    return Button {
-      amount = text
-      finishEditing()
-    } label: {
-      SheetChoiceLabel(title: title, selected: selected)
-        .frame(maxWidth: .infinity, minHeight: Pebble.Size.AmountChip.height)
-        .background { SheetSelection(selected: selected) }
-        .contentShape(Rectangle())
-    }
-    .buttonStyle(.plain)
-    .accessibilityLabel(label)
-    .accessibilityIdentifier(id)
-    .accessibilityAddTraits(selected ? .isSelected : [])
-  }
-
   private func beginEditing() {
     isEditing.wrappedValue = true
     focused = true
@@ -312,42 +256,6 @@ extension AmountControl {
       ? (value == 1 ? "milliliter" : "milliliters")
       : (value == 1 ? "fluid ounce" : "fluid ounces")
     return "\(number(value)) \(name)"
-  }
-}
-
-private struct AmountChipRow: Layout {
-  let hasSuggestion: Bool
-
-  private func widths(_ width: CGFloat, count: Int) -> [CGFloat] {
-    guard count > 0 else { return [] }
-    let factor = hasSuggestion ? Pebble.Size.AmountChip.suggestionWidthFactor : 1
-    let available = width - CGFloat(count - 1) * Pebble.Size.AmountChip.gap
-    let regular = max(0, available) / (CGFloat(count - 1) + factor)
-    return [regular * factor] + Array(repeating: regular, count: count - 1)
-  }
-
-  func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
-    let ideal =
-      subviews.reduce(CGFloat.zero) { $0 + $1.sizeThatFits(.unspecified).width }
-      + CGFloat(max(0, subviews.count - 1)) * Pebble.Size.AmountChip.gap
-    let proposed = proposal.width ?? ideal
-    let width = proposed.isFinite ? proposed : ideal
-    let heights = zip(subviews, widths(width, count: subviews.count)).map {
-      $0.0.sizeThatFits(ProposedViewSize(width: $0.1, height: nil)).height
-    }
-    return CGSize(width: width, height: heights.max() ?? 0)
-  }
-
-  func placeSubviews(
-    in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()
-  ) {
-    var leading = bounds.minX
-    for (view, width) in zip(subviews, widths(bounds.width, count: subviews.count)) {
-      view.place(
-        at: CGPoint(x: leading, y: bounds.midY), anchor: .leading,
-        proposal: ProposedViewSize(width: width, height: bounds.height))
-      leading += width + Pebble.Size.AmountChip.gap
-    }
   }
 }
 

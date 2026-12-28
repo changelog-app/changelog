@@ -127,7 +127,7 @@ A custom `ToggleStyle`, because the system switch's off track is below 3:1 on Pe
 
 The `unitToggle` geometry from the pump addendum §9: recessed capsule, visual height 36, padding 3, min option width 54, each option `.frame(minHeight: 44)` with `.contentShape(Rectangle())`.
 
-- **Selected option:** the amount-chip selected style: fill `chipFill`, label `chipGlyph`, 1.5 pt `chipGlyph` stroke. A raised thumb alone is about 1.2:1 against the track, so the stroke carries the state.
+- **Selected option:** the sheet-choice selected style: fill `chipFill`, label `chipGlyph`, 1.5 pt `chipGlyph` stroke. A raised thumb alone is about 1.2:1 against the track, so the stroke carries the state.
 - **Unselected option:** `pillLabel`, `textSecondary`, no fill.
 - **Labels:** "mL" / "fl oz"; "kg, cm" / "lb, in".
 - The bottle sheet's AMOUNT toggle uses a raised thumb today. Aligning it is out of scope here.
