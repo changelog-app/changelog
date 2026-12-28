@@ -449,6 +449,6 @@ def snapshot(source, start, now, deep=True):
     failed = [j["id"] for rid, rows in job_rows.items() for j in rows
               if j["conclusion"] == "failure" and ci.get(rid, {}).get("event") == "pull_request"] if deep else []
     notes = annotations(source, failed) if deep else {}
-    reruns = attempts(source, [r for r in ({**every, **ci}).values() if r["attempt"] > 1 and r["status"] == "completed"])
+    reruns = attempts(source, [r for r in ({**every, **ci}).values() if r["attempt"] > 1])
     return {"items": known, "events": events, "runs": {**every, **ci, **qa}, "jobs": job_rows,
             "annotations": notes, "attempts": reruns}
