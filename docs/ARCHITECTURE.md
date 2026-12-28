@@ -628,9 +628,9 @@ Queue: FIFO; `factory:unblocker` jumps the line, no extra slot.
 No overlap (owner 2026-12-27, [ADR 0013](decisions/0013-factory-watchdog.md); `assignment.held`): plan names every file it
 changes, full path in backticks. First ready plain idea whose app paths (ci_paths `TRIGGERS`) miss all current work starts;
 none clear → nothing starts, log names each blocker (code can't see a file the plan forgot). Current work = open PR (its files plus its ideas' plans; local
-sessions' PRs too, they take no slot), assigned idea without a PR, idea in a running Mac build. Plan without an app source
+sessions' PRs too, they take no slot), assigned idea without a PR, idea in a Mac build, waiting for its Mac or running. Plan without an app source
 file (`ci_paths.APP`; tests alone don't count), or unreadable work → overlap while other app work runs. Not counted: `STOP` label, PR untouched for 24 h, forks, work known
-to change no app file. These let other ideas pass; an idea with an own open PR (not a fork's) never starts twice. Unblocker, major keep their place. Mac builder asks the same code first. These reads stay out of the hashed grant evidence.
+to change no app file. These let other ideas pass; an idea with an own open PR (not a fork's) never starts twice. Unblocker, major keep their place. Mac builder asks the same code first, may share two app source files (`assignment.SOURCE`). These reads stay out of the hashed grant evidence.
 One idea per build (owner decision 2026-12-23; bundling from 2026-12-16 ran
 twice and needed a person both times, #346, #602/#569): the verifier and the
 assign step refuse any `batch` field. An old owner marker (`factory-batch`)
@@ -1080,7 +1080,8 @@ unit test classes it names and the idea's own screen test once at the end, Mac f
 opens the PR as the factory App. Started again with an open PR of its own: `start` (Linux) collects must-fix, failed checks, owner's
 comments; the Mac fixes only those, a conflict with `main` in app files too; same branch, `open` closes and reopens for the checks. With variable `MAC_BUILDER_FIXES` = `on`, controller job `repair` starts such a run itself, twice
 per PR at most. Job `builder-restart` starts a build again that GitHub never gave a Mac; giving up, it comments on the idea. The PR round is the proof.
-Same overlap check as assignment before it starts; while it runs, its idea counts as current work there. Review: narrower
+Any number at once, one per idea (`assignment.ahead`: of two in each other's way the later one stops). Overlap check before it starts: at most
+two app source files shared with each piece of current work; until it ends, its idea counts as current work for assignment. Review: narrower
 must-fix on those branches.
 
 Agent QA ([ADR 0018](decisions/0018-agent-qa.md)): `agent-qa.yml` (dispatch,

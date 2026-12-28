@@ -45,8 +45,8 @@ rotate tokens.
    comments, which use the same token. The queue has three slots; set
    `FACTORY_MAX_IN_FLIGHT` to another positive integer to change that. An
    issue labeled `factory:unblocker` goes to the front of the queue without
-   an extra slot. Two ideas that change the same app files never run at the
-   same time, so a slot can stay empty while the next idea waits. To hold an
+   an extra slot. An idea that changes the same app files as current work
+   isn't assigned, so a slot can stay empty while the next idea waits. To hold an
    issue back, mark it as blocked by another issue with GitHub's native
    dependencies.
 9. Check that **Enable automations** is available for Agent Merge and that
@@ -215,9 +215,14 @@ type the number of a planned idea and leave the other fields empty.
   failed checks, your comments on it and conflicts with `main`. Write a comment first if you
   want something changed.
 
-Fix rounds can also start by themselves, at most two per pull request. This is off. After one
-fix round you started by hand has worked, set the Actions variable `MAC_BUILDER_FIXES` to `on`
-under **Settings > Secrets and variables > Actions > Variables**. Any other value turns it off again.
+You can start several ideas at once. Each needs its own run and may share at most two app files
+with any other idea or pull request in progress. If it shares more, the run stops within a minute
+or two and names the files. It doesn't wait in line, so start it again later. GitHub runs at most
+five Mac jobs at a time, the iPhone tests included. The rest wait for a free Mac.
+
+Fix rounds can also start by themselves, at most two per pull request, while the Actions variable
+`MAC_BUILDER_FIXES` is `on`. You find it under **Settings > Secrets and variables > Actions >
+Variables**. Any other value turns this off.
 
 If GitHub has no Mac for a build, the factory starts it again, up to five times within a day.
 That includes a fix round that started by itself, even if you have turned `MAC_BUILDER_FIXES`

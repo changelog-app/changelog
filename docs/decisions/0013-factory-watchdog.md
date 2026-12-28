@@ -123,7 +123,8 @@ No overlapping work ([owner 2026-12-27, from chat](https://github.com/changelog-
 two ideas never change the same app files at once. 60 of 79 app PRs merged since 12-20 were open together
 with another on the same app source file, 29 got a conflict notice. Every plan names its files.
 Assignment starts the first ready idea clear of all current work, else none;
-the Mac builder ([ADR 0026](0026-mac-builder-pilot.md)) asks the same code. Before: order only, all
+the Mac builder ([ADR 0026](0026-mac-builder-pilot.md)) asks the same code, but may share two app source
+files with each piece of current work (owner 2026-12-28, from chat). Before: order only, all
 overlap → oldest started anyway. Plan without an app source file, or
 unreadable work = overlap while other app work runs.
 `factory:unblocker` keeps its priority. Weak spot: the plan's list. Plans of 71

@@ -36,8 +36,10 @@ PATHS = re.compile(r"`((?:App|Packages|Shared|Widgets|Controls|AppTests|QuickLog
 # Owner 2026-12-27 (ADR 0013): two ideas never change the same app file at once. 60 of 79 app PRs since 12-20 did. The
 # first ready plain idea clear of all current work starts, else none. A PR nobody touched for IDLE holds nobody back.
 IDLE = timedelta(days=1)
-BUILDER_RUNS = "actions/workflows/mac-builder.yml/runs"
-BUILDER_RUN = re.compile(r"Mac builder pilot, idea ([1-9]\d*)(?:, newest version)?")  # Its `run-name`.
+BUILDER_RUNS = "actions/workflows/mac-builder.yml/runs?per_page=100"  # One page is enough.
+BUILDER_RUN = re.compile(r"Mac builder pilot, idea\W*0*([1-9]\d*)\b.*")  # Its `run-name`, however he typed the number.
+# Owner 2026-12-28 (ADR 0026): only a Mac build may start next to current work that changes the same files, up to SHARED of these.
+SOURCE, SHARED = ("App/", "Packages/*/Sources/*", "Packages/*[/]", "Shared/", "Widgets/"), 2  # `[/]`: a package's folder itself.
 FRESH_MAX = 10
 QUERY = """query($org:String!,$repo:String!,$n:Int!){repository(owner:$org,name:$repo){issue(number:$n){
 lastEditedAt timelineItems(last:100,itemTypes:[ASSIGNED_EVENT]){
@@ -56,7 +58,7 @@ class Reads:
         self.checks = {}
 
     def __call__(self, path):
-        paged = "per_page=" in path
+        paged = "per_page=" in path and path != BUILDER_RUNS
         if path.startswith("graph:"):
             org, repo = self.repo.split("/")
             value = api("graphql", "-f", "query=" + QUERY, "-f", "org=" + org,
@@ -302,22 +304,28 @@ def vague(plan):
     return not any(hit(p, APP) for p in plan)
 
 
-def building(read, ideas):
-    """Open ideas a Mac builder run (ADR 0026) other than this one works on. A closed idea there is a replay, never merged."""
-    return ideas & {int(m[1]) for r in read(BUILDER_RUNS)["workflow_runs"]
-                    if r["status"] == "in_progress" and r["head_branch"] == "main"
-                    and str(r["id"]) != os.environ.get("GITHUB_RUN_ID") and (m := BUILDER_RUN.fullmatch(r["display_title"]))}
+def ahead(runs):
+    """Mac builder runs (ADR 0026) that aren't done, whatever they wait for. For one of them: only those that started before it, so
+    of two in each other's way just the later one stops. A run started again keeps its ID; its new start counts."""
+    runs = [r for r in runs if r["status"] != "completed" and r["head_branch"] == "main"]
+    own = next((r for r in runs if str(r["id"]) == os.environ.get("GITHUB_RUN_ID")), None)
+    return [r for r in runs if not own or (r["run_started_at"], r["id"]) < (own["run_started_at"], own["id"])]
+
+
+def ideas(runs):
+    return {int(m[1]) for r in runs if (m := BUILDER_RUN.fullmatch(r["display_title"]))}
 
 
 def in_flight(read, issues, pulls, seats, allowed):
     """{open PR or idea in progress: its app files}: a PR's changed files plus the plans of the open ideas it names, an
     idea's plan before its PR. Empty = not known yet, nothing pushed and a `vague` plan. None = in progress, holds nobody
     else back: no app file, or its PR's entry has them. A parked or idle PR lets others pass, never its own idea."""
-    ideas, opened = {i["number"] for i in issues}, {p["number"]: p for p in pulls}
-    own = {p["number"]: ideas & {int(m) for m in LINKS.findall(p["body"] or "")} for p in pulls}
+    known, opened = {i["number"] for i in issues}, {p["number"]: p for p in pulls}
+    own = {p["number"]: known & {int(m) for m in LINKS.findall(p["body"] or "")} for p in pulls}
     found = {i: None for p in pulls if (p["user"]["id"] == COPILOT or author(p).get("login") in allowed)
              and (p["head"]["repo"] or {}).get("full_name") == read.repo for i in own[p["number"]]}
-    for n in {*seats, *(p["number"] for p in pulls if local(read.repo, p, allowed)), *building(read, ideas)}:
+    building = known & ideas(ahead(read(BUILDER_RUNS)["workflow_runs"]))  # A closed idea there is a replay, never merged.
+    for n in {*seats, *(p["number"] for p in pulls if local(read.repo, p, allowed)), *building}:
         changed, plans = set(), {n}
         if pull := opened.get(n):
             if datetime.now(timezone.utc) - d.timestamp(pull["updated_at"]) > IDLE:
@@ -329,9 +337,9 @@ def in_flight(read, issues, pulls, seats, allowed):
     return found
 
 
-def held(read, issue, plan, busy):
+def held(read, issue, plan, busy, builder=False):
     """Why this idea waits for current work (`in_flight`), else None. A `vague` plan and work with unknown files overlap
-    all. An unblocker keeps its priority."""
+    all. An unblocker keeps its priority. For the Mac `builder` only SOURCE files count, and SHARED of them are fine."""
     if issue["number"] in (busy or ()):
         return "it is in progress already"
     if UNBLOCKER in labels(issue):
@@ -346,6 +354,9 @@ def held(read, issue, plan, busy):
         return "its plan names no app source file and other app work is in progress: " + ", ".join(f"#{n}" for n in sorted(busy))
     same = {n: sorted({p for p in mine if hit(p, files)} | {p for p in files if hit(p, mine)})
             for n, files in sorted(busy.items())}
+    if builder:  # A folder both name can hold any number of files.
+        same = {n: [p for p in files if hit(p, SOURCE)] for n, files in same.items()}
+        same = {n: files if len(files) > SHARED or any(p.endswith("/") for p in files) else [] for n, files in same.items()}
     return "; ".join(f"#{n} changes {', '.join(same[n])} too" if same[n] else f"#{n} names no file yet"
                      for n in same if same[n] or not busy[n]) or None
 
@@ -365,7 +376,7 @@ def builder_held(repo, number, allowed):
     read = Reads(repo)
     issues, pulls, _, seats = survey(read)
     issue = next((i for i in issues if i["number"] == number), None)
-    return issue and held(read, issue, None, unrecorded(read, in_flight, read, issues, pulls, seats, allowed))
+    return issue and held(read, issue, None, unrecorded(read, in_flight, read, issues, pulls, seats, allowed), True)
 
 
 def select(repo, allowed, limit):

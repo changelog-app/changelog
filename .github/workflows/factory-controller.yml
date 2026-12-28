@@ -1041,8 +1041,9 @@ jobs:
               if (source["state"] != "open" or any(l["name"] == "factory:rejected" for l in source["labels"])
                       or api(f"{root}/issues?labels=factory%3Ahalt&state=open&per_page=1")):
                   return
-              # One build at a time: a second waiting one would push out the first. One start per pass: GitHub lists it late.
-              if not main and (starts or any(r["status"] != "completed" for r in api(f"{root}/{BUILDS}/runs?per_page=100")["workflow_runs"])):
+              # Next to other builds, never two for one idea. One start per pass: GitHub lists it late.
+              if not main and (starts or any(r["status"] != "completed" and re.search(rf"\bidea\W*0*{idea}\b", r["display_title"])
+                                             for r in api(f"{root}/{BUILDS}/runs?per_page=100")["workflow_runs"])):
                   return
               live = api(f"{root}/pulls/{n}")
               if (not idle(api(issue + "/timeline?per_page=100", paginate=True)) or built(live, repo, allowed) != idea
@@ -1241,7 +1242,7 @@ jobs:
   builder-restart:
     # Owner 2026-12-28 (from chat, ADR 0026): a build he started and GitHub never gave a Mac starts again, with his token,
     # because only his account may start one. Checkout-free, like assign. Not a fix round.
-    # After repair: two starts at once push each other out, and what was pushed out looks cancelled.
+    # After repair: one start per pass, because GitHub lists a new run a little late.
     needs: [wake, repair]
     if: >-
       !cancelled() && needs.wake.result == 'success' && needs.wake.outputs.proceed == 'true' && github.ref == 'refs/heads/main' && github.run_attempt == 1 &&
@@ -1324,16 +1325,17 @@ jobs:
 
           def main():
               runs, ideas = listed(), {}
-              if any(run["status"] != "completed" for run in runs):
-                  return  # One build at a time: a second waiting one would push out the first. Its end wakes this again.
               if api("issues?labels=factory%3Ahalt&state=open&per_page=1"):
                   return  # Any open halt, as for everything else that starts work on its own (autonomy.py).
               for run in runs:
                   if run["actor"]["id"] == OWNER and (idea := TITLE.fullmatch(run["display_title"])):
                       ideas.setdefault(int(idea[1]), []).append(run)
               for idea, own in reversed(ideas.items()):  # Whoever waits longest.
+                  # A start next to an unfinished run of the same idea only stopped. It says nothing about that run.
+                  own = [run for run in own if run["conclusion"] != "failure" or not any(
+                      one["created_at"] < run["created_at"] < one["updated_at"] for one in own) or lost(run)]
                   streak = list(takewhile(lost, own))
-                  if not streak:
+                  if not streak or any(run["status"] != "completed" for run in own):
                       continue
                   issue = api(f"issues/{idea}")
                   if issue["state"] != "open" or any(label["name"] == "factory:rejected" for label in issue["labels"]):

@@ -368,8 +368,11 @@ class RepairTests(unittest.TestCase):
         self.assertEqual(rounds(reviewed(HEAD), pr=dirty)[1], build)  # That run merges `main` as well.
         self.assertEqual(rounds(pr=dirty, check=red)[1], build)
         self.assertEqual(rounds(pr=dirty)[1], [("copilot", self.worker["conflict_text"](7, HEAD, "e" * 40))])
-        self.assertEqual(rounds(pr=dirty, builds=[{"status": "in_progress"}])[1][0][0], "copilot")
-
+        # Owner 2026-12-28: next to other builds, never twice for one idea. Copilot's merge needs no Mac.
+        other, twin = ({"status": "in_progress", "display_title": f"Mac builder pilot, idea {n}"} for n in (170, "070, newest version"))
+        self.assertEqual(rounds(pr=dirty, builds=[other, twin])[1][0][0], "copilot")
+        self.assertEqual(rounds(reviewed(HEAD), builds=[other, other | {"status": "queued"}, twin | {"status": "completed"}])[1], build)
+        self.assertEqual(rounds(reviewed(HEAD), builds=[other], checked=(7, 8))[1], build)
         halt, running = [{"name": "factory:halt"}], done | {"status": "in_progress", "conclusion": None}
         asked_now = bot(f"<!-- factory-review-requested:v1:{HEAD} -->", 5)
         for why, options in (
@@ -388,7 +391,7 @@ class RepairTests(unittest.TestCase):
                 ("ci-core still running, another one failed", {"check": running, "more": [red | {"name": "ci-ios-test"}]}),
                 ("infra", {"check": red, "held": ["infra"]}), ("flake", {"check": red, "held": ["flake"]}),
                 ("shared", {"check": red, "held": ["shared"]}), ("not judged yet", {"check": red, "held": ["running"]}),
-                ("another build", {"comments": reviewed(HEAD), "builds": [{"status": "completed"}, {"status": "queued"}]}),
+                ("its own idea's build", {"comments": reviewed(HEAD), "builds": [other, twin | {"status": "queued"}]}),
                 ("Copilot at work", {"comments": reviewed(HEAD), "timeline": [1]}),
                 ("halted, wherever the label sits", {"comments": reviewed(HEAD), "halted": [{"number": 9}]}),
                 ("a conflict while halted", {"pr": dirty, "halted": [{"number": 9}]}),
@@ -425,8 +428,8 @@ class RepairTests(unittest.TestCase):
         his = "The run was canceled by @someone."
         def run(idea=70, hours=1.0, conclusion="failure", notes=(dropped,), runner="", steps=(), job="cancelled", start="success",
                 push="skipped", title="Mac builder pilot, idea {}, newest version", **more):
-            at = (datetime.now(timezone.utc) - timedelta(hours=hours)).strftime("%Y-%m-%dT%H:%M:%SZ")
-            return {"id": next(ids), "run_attempt": 1, "status": "completed", "conclusion": conclusion, "actor": {"id": 49215128},
+            at, end = ((datetime.now(timezone.utc) - timedelta(hours=n)).strftime("%Y-%m-%dT%H:%M:%SZ") for n in (hours, hours - 0.25))
+            return {"id": next(ids), "updated_at": end, "run_attempt": 1, "status": "completed", "conclusion": conclusion, "actor": {"id": 49215128},
                     "display_title": title.format(idea), "created_at": at, "run_started_at": at, "jobs": [
                         {"id": next(ids), "name": name, "conclusion": end, "runner_name": machine, "steps": list(done), "notes": notes}
                         for name, end, machine, done in (("start", start, "Linux", [1]), ("build", job, runner, steps), ("push", push, "", []))]} | more
@@ -512,10 +515,19 @@ class RepairTests(unittest.TestCase):
         self.assertIn(" in 6 tries since ", said[1]["body"])
         self.assertEqual(started(*again, *row, before=list(said)), [])
         self.assertEqual(started(run(conclusion="cancelled", notes=[his]), *row), [])  # He cancelled the last one: no word at all.
-        # One at a time, whoever waits longest first, and never next to a running build, whoever started it.
+        # One start per wake, whoever waits longest first, next to any number of builds, but never twice for one idea.
         self.assertEqual(started(run(71), run(70, hours=2)), [70])
-        for busy in ({}, {"actor": {"id": 7}}, {"title": "Mac builder pilot, idea x"}):
-            self.assertEqual(started(run(71, status="in_progress", conclusion=None, **busy), run(70, hours=2)), [])
+        busy = {"status": "in_progress", "conclusion": None}
+        self.assertEqual(started(run(71, **busy), run(72, **busy | {"status": "queued"}), run(70, hours=2)), [70])
+        self.assertEqual(started(run(70, **busy), run(70, hours=2)), [])
+        again = run(70, hours=3, run_attempt=2, **busy)  # An older one, started again by hand.
+        self.assertEqual((started(run(70), again), started(run(71), run(70, hours=2), again)), ([], [71]))
+        # He started it once more while it waited for its Mac: that one only stopped, the first is still lost. Cancelled: he wants none.
+        refused = {"start": "failure", "job": "skipped"}
+        self.assertEqual(started(run(hours=0.9, **refused), run()), [70])
+        self.assertEqual(started(run(hours=0.9, conclusion="cancelled", notes=[his]), run()), [])
+        self.assertEqual(started(run(hours=0.5, **refused), run()), [])  # Refused later, for shared files.
+        self.assertEqual(started(run(hours=0.9), *[run(hours=n) for n in range(1, 6)]), ["told"])  # A lost one always counts.
         # He started, or started and cancelled, one while this looked. More runs than one page: nobody can count them.
         lost = run(hours=2)
         self.assertEqual(started(lost, then=[run(conclusion="cancelled", notes=[his]), lost]), [])

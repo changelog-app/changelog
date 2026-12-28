@@ -605,7 +605,7 @@ class MacBuilderTests(unittest.TestCase):
         old = {"title": "feat: old", "body": None}
         made = {"number": 8, "html_url": "https://github.com/o/r/pull/8"}
 
-        def opened(state="open", labels=(), until="", found=(), number="", pull=pull, failing=0, now="open", live=old, sha="a" * 40, held=(), **more):
+        def opened(state="open", labels=(), until="", found=(), others=(), number="", pull=pull, failing=0, now="open", live=old, sha="a" * 40, held=(), **more):
             posts = []
 
             def read(*args):
@@ -615,6 +615,8 @@ class MacBuilderTests(unittest.TestCase):
                     return json.dumps(live)
                 if args[-1].endswith("git/ref/heads/mac-builder/722-9"):
                     return json.dumps({"object": {"sha": sha}})
+                if "pulls?state=open&base=main&" in args[-1]:
+                    return json.dumps([list(others)])
                 self.assertIn("state=all&head=o:mac-builder/722-9" if "pulls" in args[-1] else "issues/722", args[-1])
                 return json.dumps(list(found) if "pulls" in args[-1] else {"number": 722, "state": state, "labels": [{"name": name} for name in labels]})
 
@@ -637,7 +639,9 @@ class MacBuilderTests(unittest.TestCase):
         for state in ("open", "closed"):  # Started again, also after its merge.
             posts, said = opened(found=[made], state=state)
             self.assertEqual((posts, "[Pull request #8]" in said), ([], True))
-        for change in ({"state": "closed"}, {"until": "2026-12-26T18:49:54Z"}, {"labels": ["factory:halt"]}, {"labels": ["factory:rejected"]}):
+        theirs = {"number": 7, "head": {"ref": "mac-builder/722-1", "repo": {"full_name": "o/r"}}}  # From another run.
+        for change in ({"state": "closed"}, {"until": "2026-12-26T18:49:54Z"}, {"labels": ["factory:halt"]}, {"labels": ["factory:rejected"]},
+                       {"others": [theirs]}):
             posts, said = opened(**change)
             self.assertEqual((posts, "No pull request" in said, "mac-builder/722-9" in said), ([], True, True))
         # A fixed one is closed and reopened, which starts its checks. Whoever else closed it meant it.
@@ -671,8 +675,9 @@ class MacBuilderTests(unittest.TestCase):
         self.assertEqual(opened(number="8", pull=same, now="open", labels=["factory:halt"])[0], [])
 
     def test_brief_refuses_other_commits_runs_and_authors(self):
-        def brief(compare="behind", path=".github/workflows/mac-builder.yml", branch="main", author=mac_builder.OWNER, held=None, pulls=(), refs=(), made=(), **env):
+        def brief(compare="behind", path=".github/workflows/mac-builder.yml", branch="main", author=mac_builder.OWNER, held=None, pulls=(), refs=(), made=(), runs=(), **env):
             answers = {
+                "mac-builder.yml/runs": {"workflow_runs": runs},
                 "git/matching-refs/heads/mac-builder/722-9": refs, "pulls?state=all&head=o:mac-builder/722-9": made,
                 "pulls?state=open&base=main&": [pulls],
                 "compare": {"status": compare}, "actions": {"path": path, "head_branch": branch},
@@ -680,7 +685,7 @@ class MacBuilderTests(unittest.TestCase):
                 "comments": [[comment(mac_builder.BOT, "Factory plan (v1)\nplan", "2026-12-01T00:00:00Z")]]}
 
             def read(*args):
-                return json.dumps(next(answers[key] for key in ("comments", "compare", "actions", "issues/722", *answers) if key in args[-1]))
+                return json.dumps(next(answers[key] for key in ("comments", "compare", "mac-builder.yml/runs", "actions", "issues/722", *answers) if key in args[-1]))
             env = {"GH_REPO": "o/r", "ISSUE": "722", "BASE": "a" * 40, "MAIN": "b" * 40, "UNTIL": "", "RESUME": "5",
                    "GITHUB_RUN_ID": "9", "ALLOWED_AUTHORS": '["me"]'} | env
             with tempfile.TemporaryDirectory() as folder, mock.patch.object(mac_builder, "ROOT", Path(folder)), \
@@ -712,6 +717,17 @@ class MacBuilderTests(unittest.TestCase):
                 brief(**before)
         with self.assertRaisesRegex(SystemExit, "Not started: #722 waits: #7 changes App/A.swift too"):
             brief(held="#7 changes App/A.swift too")
+        # Owner 2026-12-28: any number at once, never two for one idea. This one is 9; what started after it stops itself.
+        def run(number, idea, hour=1, **more):
+            return {"id": number, "status": "in_progress", "head_branch": "main", "display_title": f"Mac builder pilot, idea {idea}, newest version",
+                    "run_started_at": f"2026-12-28T0{hour}:00:00Z"} | more
+        mine = run(9, 722, 2)
+        for others in ([], [run(8, 7), run(7, 6), run(6, 5)], [run(10, 722, 3)], [run(5, 722, 3)], [run(8, 722, status="completed")]):
+            brief(runs=[mine, *others])  # 5: an old run started again.
+        for others in ([run(8, 722)], [run(8, 722, 2)], [run(8, 722, status="queued"), run(7, 6)]):
+            with self.assertRaisesRegex(SystemExit, "another run works on #722"):
+                brief(runs=[mine, *others])
+        self.assertNotIn("concurrency", load_workflow(WORKFLOWS / "mac-builder.yml"))  # A group lets a newer waiting run push out an older one.
 
     def test_an_open_pull_request_is_fixed_from_the_factorys_review_and_the_owners_words_only(self):
         from scripts.factory import review
@@ -762,7 +778,7 @@ class MacBuilderTests(unittest.TestCase):
                 return {"author": user and {"id": user}, "commit": {"author": {"date": date}}}
             built = by(mac_builder.BOT, known)
 
-            def brief(comments, inline=(), reviews=(), failed=(), timeline=(), pulls=(pull,), idea=(), mac=False, merge="", commits=(built,), **change):
+            def brief(comments, inline=(), reviews=(), failed=(), timeline=(), pulls=(pull,), idea=(), mac=False, merge="", commits=(built,), runs=(), **change):
                 shutil.rmtree(root / "pilot", ignore_errors=True)
                 (root / "out").unlink(missing_ok=True)
                 live = pull | change
@@ -770,6 +786,7 @@ class MacBuilderTests(unittest.TestCase):
                     "issues/722": {"number": 722, "user": {"id": owner}, "title": "Idea", "body": None, "state": "open", "labels": []} | dict(idea),
                     "issues/722/comments": [[row("Factory plan (v1)\nplan", minutes=-400)]], "issues/8/comments": [comments],
                     "issues/8/timeline": [timeline], "pulls/8/comments": [inline], "pulls/8/reviews": [reviews], "pulls/8": live,
+                    "actions/workflows/mac-builder.yml/runs": {"workflow_runs": runs},
                     "pulls/8/commits": [commits], "commits/main": {"sha": git("rev-parse", "main")}, "pulls": [[p | change for p in pulls]]}
                 env = {"GH_REPO": "o/r", "ISSUE": "722", "BASE": head if mac else "", "NUMBER": "8" if mac else "", "MAIN": "b" * 40, "MERGE": merge,
                        "UNTIL": "", "RESUME": "", "GITHUB_OUTPUT": str(root / "out"), "GIT_CONFIG_COUNT": "1",
@@ -840,6 +857,10 @@ class MacBuilderTests(unittest.TestCase):
                     ("closed or changed", [start, *must], {"mac": True, "head": pull["head"] | {"sha": "d" * 40}})):
                 with self.subTest(why=why, more=more), self.assertRaisesRegex(SystemExit, why):
                     brief(comments, **more)
+            build = {"id": 1, "status": "in_progress", "head_branch": "main", "display_title": "Mac builder pilot, idea 722"}
+            with self.assertRaisesRegex(SystemExit, "another run works on #722"):  # A fix as well.
+                brief([start, *must], runs=[build])
+            brief([start, *must], runs=[build | {"display_title": "Mac builder pilot, idea 7"}])
             brief([start, *must], idea={"labels": [{"name": "factory:parked"}]})  # That one only keeps Copilot away from the idea.
             # `main` changes the same line. The Mac merges the commit that Linux saw.
             main = commit("b.swift", "another\n")
