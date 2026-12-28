@@ -1,21 +1,14 @@
 """Mac builder pilot (owner 2026-12-26, ADR 0026): one Copilot agent builds a planned idea on a free GitHub Mac.
 
-Workflow steps (.github/workflows/mac-builder.yml), run from main's copy:
-  brief    stops when current work changes the same app files; then issue, published plan and owner decisions, nobody else's
-           text (read-only GitHub token)
-  watch    all job long: load, memory and the busiest processes, one artifact a minute, since a lost Mac loses its log
-  prepare  the base commit without history or remote, a first build, then github.com blocked
-  warmup   unit tests and one short UI test: does this Mac survive its simulator? Before any credits
-  slice    30 minutes of the agent. Every 10 minutes and at the end its work goes to out/, searched for the key: `watch`
-           sends the patch and notes from there, the upload step everything
-  finish   job summary; `done=true` only when the agent proved its change
-  push     Linux: privacy and secret scans, then a branch
-Agent commands (`builder ...`): build, unit, ui, round, lint, wait, done, stuck.
-One of them runs at a time and outlives a slice. A build never shares the Mac with a running simulator. Only the normal
-iPhone job's scripts/ci-ios.sh starts one: a Mac with its own way of testing went silent at load 500 (run 52067742840).
+.github/workflows/mac-builder.yml runs brief, watch, prepare, agent, finish and, on Linux, push, from main's copy.
+The agent runs `builder build|look|unit|ui|lint|wait|done|stuck`: one at a time, the next one waits. One simulator stays on for
+the whole run: each restart cost 5 minutes and slowed the tests after it up to three times.
 """
 
 import base64
+import contextlib
+from datetime import datetime, timezone
+import fcntl
 import hashlib
 import io
 import json
@@ -35,17 +28,17 @@ import zipfile
 
 OWNER, BOT = 49215128, 41898282
 MODEL, CLI, CREDITS = "claude-opus-5.6", "1.0.129", 3000
-SLICE, RUN, SAVE_EVERY = 30 * 60, 165 * 60, 10 * 60
+RUN, SAVE_EVERY, LIMIT = 280 * 60, 10 * 60, 30 * 60  # Seconds: agent, between saves, one command.
 BLOCKED = ("github.com", "www.github.com", "raw.githubusercontent.com", "codeload.github.com", "gist.github.com")
 DENIED = ("sudo", "curl", "wget", "gh", "ps", "xcodebuild", "npm", "npx", "pip", "pip3", "brew", "git fetch", "git pull",
           "git clone", "git push", "git remote", "git commit", "git ls-remote")
 TOOLS = "bash,read_bash,stop_bash,list_bash,view,create,edit,grep,glob,skill"
 SHA = re.compile(r"[0-9a-f]{40}")
 ROOT = Path(os.environ.get("RUNNER_TEMP", "/nonexistent")) / "pilot"
-APP, SAVE, OUT, STATE, JOB = ROOT / "app", ROOT / "save", ROOT / "out", ROOT / "state.json", ROOT / "job.json"
+APP, SAVE, OUT, STATE = ROOT / "app", ROOT / "save", ROOT / "out", ROOT / "state.json"
 DERIVED = ROOT.parent / "derived"
 TOOLS_AT = Path("/opt/mac-builder")
-LIMITS = {"build": 30, "unit": 30, "ui": 40, "round": 80, "lint": 10}
+SCRATCH = "QuickLogUITests/Look.swift"
 
 
 def sh(*args, check=True, quiet=False, **options):
@@ -171,10 +164,11 @@ def ship(name, files, token, url):
 
 
 def watch():
-    """The upload token comes through a pipe: never in an environment, a file or a log."""
+    """One artifact a minute, since a lost Mac loses its log. The upload token comes through a pipe: never in an
+    environment, a file or a log."""
     access, sent, lines = json.load(sys.stdin), "-", ""
     SAVE.mkdir(parents=True, exist_ok=True)
-    for minute in range(185):
+    for minute in range(300):
         due = time.monotonic() + 60
         try:
             row = vitals()
@@ -220,7 +214,7 @@ def newest_save(folder):
 
 
 def prepare():
-    update(started=time.time(), base=os.environ["BASE"], issue=os.environ["ISSUE"], builds=0, passed={},
+    update(started=time.time(), base=os.environ["BASE"], issue=os.environ["ISSUE"], passed={}, phone=phone(),
            session=str(uuid.uuid4()))
     main = Path(os.environ["GITHUB_WORKSPACE"])
     shutil.copy(main / ".github/mac-builder/prompt.md", ROOT)
@@ -236,6 +230,7 @@ def prepare():
     sh("git", "-C", APP, "fetch", "-q", "--depth", "1", f"https://github.com/{os.environ['GH_REPO']}", os.environ["BASE"])
     sh("git", "-C", APP, "checkout", "-q", "FETCH_HEAD")
     (APP / ".git/FETCH_HEAD").unlink()
+    (APP / ".git/info/exclude").write_text(SCRATCH + "\n")
     notes = SAVE / "notes.md"
     if os.environ.get("RESUME"):
         saved = newest_save(ROOT / "resume")
@@ -246,8 +241,10 @@ def prepare():
     else:
         notes.write_text("# Notes\n")
     sh("npm", "install", "--global", "--silent", f"@github/copilot@{CLI}")
-    build(first=True)
+    sh("xcodegen", "generate", "--quiet", cwd=APP)
+    xcodebuild("-quiet", "-resolvePackageDependencies")
     block_github()
+    start("first")
 
 
 def scrub(folder, key):
@@ -296,39 +293,40 @@ def commands():
                 yield f"{event.get('timestamp', '')} {data['toolName']}: {args.get('command') or args.get('path') or args.get('pattern') or args}"
 
 
-def slice_():
-    state = load()
-    if state.get("finished"):
-        return print(f"Already finished: {state['finished']}.")
-    end = min(time.time() + SLICE, state["started"] + RUN)
-    usage, turns, key = ROOT / "usage.json", 0, os.environ["COPILOT_GITHUB_TOKEN"]
-    while (left := end - time.time()) > 90 and turns < 8 and not load().get("finished"):
-        # The last slice or turn left a command running: no credits for waiting.
-        if alive(load(JOB)):
+def agent():
+    """Until the change is proven or stuck, or time or credits run out."""
+    end, usage, turns, key = load()["started"] + RUN, ROOT / "usage.json", 0, os.environ["COPILOT_GITHUB_TOKEN"]
+    saved = time.time()
+
+    def checkpoint():  # Between turns too: ten short ones are as much work as a long one.
+        nonlocal saved
+        if time.time() - saved > SAVE_EVERY:
+            saved = time.time()
+            try:
+                save(key)
+            except (OSError, ValueError, subprocess.SubprocessError) as error:
+                print(f"Not saved this time: {type(error).__name__}", flush=True)
+    while end - time.time() > 90 and turns < 40 and not load().get("finished"):
+        checkpoint()
+        if turns and running():  # The last turn left a command running: no credits for waiting.
             time.sleep(10)
             continue
-        first = not (ROOT / "home/session-state").exists()
-        prompt = (ROOT / "prompt.md").read_text().replace("$ROOT", str(ROOT)) if first else (
-            "Continue the same task from where you stopped. A `builder` command may still run: `builder wait`. "
-            "You are finished only after `builder done` or `builder stuck`.")
-        agent = copilot(prompt, state["session"], usage)
+        prompt = (ROOT / "prompt.md").read_text().replace("$ROOT", str(ROOT)) if not turns else (
+            "Continue the same task from where you stopped. You are finished only after `builder done` or `builder stuck`.")
+        cli = copilot(prompt, load()["session"], usage)
         turns += 1
         try:
-            while agent.poll() is None and (left := end - time.time()) > 0:
-                try:
-                    agent.wait(timeout=min(left, SAVE_EVERY))
-                except subprocess.TimeoutExpired:
-                    try:
-                        save(key)
-                    except (OSError, ValueError, subprocess.SubprocessError) as error:
-                        print(f"Not saved this time: {type(error).__name__}", flush=True)
+            while cli.poll() is None and (left := end - time.time()) > 0:
+                with contextlib.suppress(subprocess.TimeoutExpired):
+                    cli.wait(timeout=min(left, 10, SAVE_EVERY))
+                checkpoint()
         finally:  # Also when the key was found in the saved files.
-            if agent.poll() is None:
-                agent.send_signal(signal.SIGINT)
+            if cli.poll() is None:
+                cli.send_signal(signal.SIGINT)
                 try:
-                    agent.wait(timeout=60)
+                    cli.wait(timeout=60)
                 except subprocess.TimeoutExpired:
-                    agent.kill()
+                    cli.kill()
         if usage.exists():
             credits = round(json.loads(usage.read_text())["totalNanoAiu"] / 1e9, 1)
             update(credits=credits)
@@ -342,14 +340,14 @@ def finish():
     state, rows = load(), [r.split("\t") for r in (SAVE / "vitals.tsv").read_text().splitlines()]
     rows = [r for r in rows if r[2]]
     # Edits after `builder done` were never tested.
-    done = state.get("finished") == "done" and tree() == state["passed"]["round"]
+    done = state.get("finished") == "done" and tree() == state["proven"]
     text = "\n".join([
         f"### Mac builder: {state.get('finished', 'ran out of time')}", "",
         f"- Start to end: {round((state.get('ended', time.time()) - state['started']) / 60)} min",
-        f"- Builds: {state['builds']}", f"- Credits: {state.get('credits', 'unknown')}",
+        f"- Credits: {state.get('credits', 'unknown')}",
         f"- Lowest available memory: {min((int(r[2]) for r in rows), default=0)} MB, highest swap: {max((int(r[3]) for r in rows), default=0)} MB, "
         f"highest load: {max((int(r[1]) for r in rows), default=0)}",
-        f"- {state.get('reason', '')}"])
+        f"- {state.get('reason', '')}", "", (OUT / "notes.md").read_text()])
     print(text)
     for name, line in (("GITHUB_STEP_SUMMARY", text), ("GITHUB_OUTPUT", f"done={str(done).lower()}")):
         with open(os.environ[name], "a") as out:
@@ -359,14 +357,15 @@ def finish():
 # What the agent runs.
 
 def phone():
-    """The same phone as scripts/ci-ios.sh, so both use one build."""
-    found = []
-    for runtime, phones in json.loads(read("xcrun", "simctl", "list", "devices", "available", "-j"))["devices"].items():
-        match = re.search(r"SimRuntime\.iOS-([\d-]+)$", runtime)
-        version = [int(n) for n in match[1].split("-")] if match else [0]
-        found += [(p["name"] == "iPhone 17", version, p["udid"]) for p in phones
-                  if version[0] >= 27 and p["name"].startswith("iPhone ")]
-    return max(found)[2]
+    """The newest iPhone 17, as in scripts/ci-ios.sh."""
+    systems = json.loads(read("xcrun", "simctl", "list", "devices", "available", "-j"))["devices"]
+    return max(([int(n) for n in re.findall(r"\d+", system)], own["udid"])
+               for system, phones in systems.items() for own in phones if own["name"] == "iPhone 17")[1]
+
+
+def changed():
+    sh("git", "add", "-AN", cwd=APP)
+    return read("git", "diff", "--name-only", "-z", "--no-renames", "HEAD", cwd=APP).split("\0")[:-1]
 
 
 def tree():
@@ -382,84 +381,77 @@ def passed(name, mark):
 
 def xcodebuild(*args):
     signing = ("CODE_SIGNING_ALLOWED=YES", "CODE_SIGN_IDENTITY=-", "CODE_SIGN_STYLE=Manual", "DEVELOPMENT_TEAM=")
+    tests = {"NSUnbufferedIO": "YES", "TEST_RUNNER_FRESH_QUICK_LOG_SIMULATOR": "1", "TEST_RUNNER_WIDGET_FACES": "1",
+             "TEST_RUNNER_QA_TOUR_DIR": str(SAVE / "pictures")}
     sh("xcodebuild", "-project", "Changelog.xcodeproj", "-scheme", "Changelog", "-onlyUsePackageVersionsFromResolvedFile",
-       "-destination", f"platform=iOS Simulator,id={phone()}", "-derivedDataPath", DERIVED, *signing, *args, cwd=APP)
+       "-destination", f"platform=iOS Simulator,id={load()['phone']}", "-derivedDataPath", DERIVED, *signing, *args, cwd=APP,
+       env=os.environ | tests)
 
 
-def build(first=False):
-    mark = tree()
-    if load().get("built") == mark:
-        return
-    sh("xcrun", "simctl", "shutdown", "all")
+def build(*only):
     sh("xcodegen", "generate", "--quiet", cwd=APP)
-    if not first:
-        update(builds=load()["builds"] + 1)
-    xcodebuild("-quiet", "build-for-testing")
-    update(built=mark)
+    xcodebuild("-quiet", *only, "build-for-testing")
 
 
-def iphone(shard, areas, planned=""):
-    """One run of the normal iPhone job's script. It builds, then starts the simulator, then tests."""
-    temp = ROOT.parent
-    for path in [*temp.glob("*.xcresult"), *temp.glob("quick-log-*"), temp / "ci-ios-failure", temp / "failed-tests.jsonl"]:
-        shutil.rmtree(path, ignore_errors=True) if path.is_dir() else path.unlink(missing_ok=True)
-    sh("xcrun", "simctl", "shutdown", "all")
-    sh("xcrun", "simctl", "erase", phone())
-    sh("xcodegen", "generate", "--quiet", cwd=APP)
-    mark = tree()
-    if load().get("built") != mark:
-        update(builds=load()["builds"] + 1)
-    script = APP / "scripts/ci-ios.sh"
-    # Older starting commits only compile without CAPTURE_QUICK_LOG.
-    env = os.environ | {"AREAS": areas, "PLANNED": planned, "FAST_FAIL": "false", "CAPTURE_QUICK_LOG": "true"}
+def first():
+    """While the agent reads and writes. A booting simulator slows a full build four times, so it starts after it."""
+    build()
+    sh("xcrun", "simctl", "boot", load()["phone"])
+
+
+def test(*names, skip=()):
+    """Builds, then runs these tests once, on the running simulator without the app's old data. A retry only repeats a
+    real failure: 22 minutes in six runs."""
+    only, result, shots = [f"-only-testing:{name}" for name in names], ROOT / "tests.xcresult", ROOT / "shots"
+    build(*only)
+    for path in (result, shots):
+        shutil.rmtree(path, ignore_errors=True)
+    sh("xcrun", "simctl", "bootstatus", load()["phone"], "-b", quiet=True)
+    sh("xcrun", "simctl", "uninstall", load()["phone"], "com.kivarsha.changelog")
     try:
-        sh("bash", script, shard, cwd=APP, env=env)
-        update(built=mark)
-        if areas != "none":
-            sh("bash", script, "extract", shard, cwd=APP, env=env)
+        xcodebuild(*only, *(f"-skip-testing:{name}" for name in skip), "-parallel-testing-enabled", "NO",
+                   "-resultBundlePath", result, "test-without-building")
     finally:
-        sh("bash", script, "failures", shard, cwd=APP, env=env, check=False)
-        (SAVE / "pictures").mkdir(parents=True, exist_ok=True)
-        for shot in [*temp.glob("quick-log-shots/*.png"), *temp.glob("ci-ios-failure/*/*.png")]:
-            out = SAVE / "pictures" / (("" if shot.parent.name == "quick-log-shots" else "failure-") + shot.name)
-            sh("sips", "-Z", "1100", shot, "--out", out, quiet=True)
-            print(f"picture: {out}")
-        sh("xcrun", "simctl", "shutdown", "all", check=False)
-    return mark
+        pictures(result, shots)
+    # A wrong name runs nothing and passes.
+    if json.loads(read("xcrun", "xcresulttool", "get", "test-results", "summary", "--path", result))["passedTests"] < len(names):
+        raise SystemExit("error: not every named test ran")
 
 
-def warmup():
-    began = time.time()
-    unit()
-    print(f"This Mac survived its simulator: {round((time.time() - began) / 60)} min.")
+def pictures(result, shots):
+    sh("xcrun", "xcresulttool", "export", "attachments", "--path", result, "--output-path", shots, check=False, quiet=True)
+    (SAVE / "pictures").mkdir(parents=True, exist_ok=True)
+    for own in load(shots / "manifest.json"):
+        for shot in own["attachments"]:
+            if shot["exportedFileName"].endswith(".png"):
+                out = SAVE / "pictures" / (re.match("[A-Za-z0-9-]+", shot["suggestedHumanReadableName"])[0] + ".png")
+                sh("sips", "-Z", "1100", shots / shot["exportedFileName"], "--out", out, quiet=True)
+                print(f"picture: {out}")
+
+
+def look():
+    """The agent's throwaway test. In the checkout only while it runs: no part of the change, and lint never sees it."""
+    shutil.copy(ROOT / "look.swift", APP / SCRATCH)
+    try:
+        test("QuickLogUITests/QuickLogScreenshotTests/testLook")
+    finally:
+        (APP / SCRATCH).unlink()
 
 
 def unit():
-    iphone("test", "none")
+    """The two suites that draw every widget take 60% of the time: only when ci_paths.LAYOUT says so, as in a PR round."""
+    mark = tree()
+    draws = runpy.run_path(str(APP / "scripts/ci_paths.py")).get("draws", bool)  # Older starting commits have no rule.
+    test("CoreAppTests", skip=() if draws(changed()) else ("CoreAppTests/WidgetFaceLayoutTests", "CoreAppTests/FeedTimerFaceLayoutTests"))
+    passed("unit", mark)
 
 
-def ui(area):
-    iphone("screens", area)
-
-
-def touched():
-    """What `builder round` tests: the areas the plan names, by a picture or their list, else those of the changed files.
-    UI test files don't count then: a helper there reaches every area (#691: 20). The pull request's round runs the rest."""
-    rule = runpy.run_path(str(APP / "scripts/ci_paths.py"))
-    sh("git", "add", "-AN", cwd=APP)
-    plan = (ROOT / "plan.md").read_text()
-    named = [f"scripts/screenshot-sets/{name}" for name in rule["registry"]() if f"screenshot-sets/{name}" in plan]
-    changed = read("git", "diff", "--name-only", "-z", "--no-renames", "HEAD", cwd=APP).split("\0")[:-1]
-    own = [path for path in changed if not path.startswith(rule["UI_TESTS"])]
-    areas = rule["areas"]([{"filename": path} for path in named], plan) or rule["areas"]([{"filename": path} for path in own])
-    halves = [half for half in rule["shares"](areas) if half != "none"]
-    return ",".join(halves) or "none", ",".join(rule["pages"](plan))
-
-
-def round_():
-    areas, planned = touched()
-    print(f"areas: {areas}")
-    passed("round", iphone("test", areas, planned))
+def ui(*names):
+    if not names or not all("/test" in name for name in names):  # No name runs every test, a class hides a wrong one.
+        raise SystemExit("error: name tests from scripts/screenshot-sets/, like QuickLogScreenshotTests/testTimeline")
+    mark = tree()
+    test(*(name if name.startswith("QATour/") else f"QuickLogUITests/{name}" for name in names))
+    passed("ui", mark)
 
 
 def lint():
@@ -473,74 +465,71 @@ def lint():
 
 
 def done():
-    mark, marks = tree(), load().get("passed", {})
-    missing = [name for name in ("round", "lint") if marks.get(name) != mark]
-    if not patch():
-        missing.append("a change")
+    mark, marks, paths = tree(), load()["passed"], changed()
+    needed = ["unit", "lint"] + ["ui"] * any(path.startswith(("App/", "Shared/", "Widgets/")) for path in paths)
+    missing = [name for name in needed if marks.get(name) != mark] + ["a change"] * (not paths)
     if missing:
         raise SystemExit(f"Not done. Missing for the current code: {', '.join(missing)}.")
-    update(finished="done", ended=time.time())
+    update(finished="done", proven=mark, ended=time.time())
     print("Done. End your turn.")
 
 
 def stuck(*reason):
-    update(finished="stuck", ended=time.time(), reason=" ".join(reason)[:500])
+    update(finished="stuck", ended=time.time(), reason=" ".join(reason)[:2000])
     print("Noted. End your turn.")
 
 
-def alive(job):
-    try:
-        os.kill(job["pid"], 0)
-        return True
-    except (OSError, KeyError):
-        return False
+def newest():
+    return max((SAVE / "logs").glob("*.log"))
 
 
-def wait():
-    job = load(JOB)
-    if not job:
-        return print("Nothing runs.")
-    result = Path(job["log"]).with_suffix(".exit")
-    while not result.exists() and alive(job):
-        time.sleep(2)
-    time.sleep(1)
-    lines = Path(job["log"]).read_text(errors="replace").splitlines()
-    code = int(result.read_text()) if result.exists() else 137
-    marked = [line for line in lines[:-40] if re.search(r"error:|\bfailed\b|Failing tests|^picture:|^areas:", line)]
-    print("\n".join([*marked[-60:], *lines[-40:]]))
+def running():
+    """The newest command still holds its log."""
+    with open(newest()) as log, contextlib.suppress(BlockingIOError):
+        return fcntl.flock(log, fcntl.LOCK_SH | fcntl.LOCK_NB)
+    return True
+
+
+def wait(log=None):
+    log = log or newest()
+    with open(log, errors="replace") as file:
+        fcntl.flock(file, fcntl.LOCK_SH)  # Its command holds the log until it ends, whatever ends it.
+        lines = file.read().splitlines()
+    code = int(log.with_suffix(".exit").read_text()) if log.with_suffix(".exit").exists() else 137
+    # `-quiet` builds that pass print the excluded line up to a hundred times.
+    marked = [line for line in lines if re.search(r"error:(?! the following command failed with exit code 0)|✘|^picture:", line)]
+    print("\n".join(marked[-60:] or lines[-30:] * bool(code)))
     left = round((load()["started"] + RUN - time.time()) / 60)
-    print(f"`builder {job['name']}`: {'passed' if code == 0 else f'FAILED ({code})'}. {left} min left. Full log: {job['log']}")
-    JOB.unlink(missing_ok=True)
+    print(f"`builder {log.stem.split('-')[1]}`: {'passed' if code == 0 else f'FAILED ({code})'}. {left} min left. Full log: {log}")
     raise SystemExit(code)
 
 
-def start(name, args):
-    if load(JOB):
-        raise SystemExit("A builder command still runs or was not read yet: `builder wait`.")
-    logs = SAVE / "logs"
-    logs.mkdir(parents=True, exist_ok=True)
-    log = logs / f"{len(list(logs.glob('*.log'))) + 1:02d}-{name}.log"
+def start(name, *args):
+    log = SAVE / "logs" / f"{datetime.now(timezone.utc):%Y%m%dT%H%M%S.%f}-{name}.log"
+    log.parent.mkdir(parents=True, exist_ok=True)
     with open(log, "w") as out:
         sh(sys.executable, "-I", __file__, "job", log, name, *args, stdout=out, stderr=out, stdin=subprocess.DEVNULL)
-    wait()
+    return log
 
 
 def job(log, name, *args):
     """Runs one agent command to its end or its time limit, whatever happens to the agent: its own process tree."""
-    if pid := os.fork():
-        JOB.write_text(json.dumps({"name": name, "pid": pid, "log": log}))
+    held, turn = open(log), open(ROOT / "lock", "w")
+    fcntl.flock(held, fcntl.LOCK_EX)
+    if os.fork():
         os._exit(0)
     os.setsid()
     sys.stdout.reconfigure(line_buffering=True)
+    fcntl.flock(turn, fcntl.LOCK_EX)  # One at a time.
+    result, code = Path(log).with_suffix(".exit"), 1
 
     def late(*_):
-        print(f"error: stopped after {LIMITS[name]} minutes")
+        print(f"error: stopped after {LIMIT // 60} minutes")
         sys.stdout.flush()
-        Path(log).with_suffix(".exit").write_text("124")
+        result.write_text("124")
         os.killpg(0, signal.SIGKILL)
     signal.signal(signal.SIGALRM, late)
-    signal.alarm(LIMITS[name] * 60)
-    code = 1
+    signal.alarm(LIMIT)
     try:
         WORK[name](*args)
         code = 0
@@ -551,7 +540,7 @@ def job(log, name, *args):
         print(error)
     finally:
         sys.stdout.flush()
-        Path(log).with_suffix(".exit").write_text(str(code))
+        result.write_text(str(code))
 
 
 # Linux, with the write token. Only main's code runs here; the patch is data.
@@ -591,14 +580,14 @@ def push():
     print(f"Pushed {branch}: {len(paths)} files.")
 
 
-WORK = {"build": build, "unit": unit, "ui": ui, "round": round_, "lint": lint}
-NOW = {"brief": brief, "watch": watch, "prepare": prepare, "warmup": warmup, "slice": slice_, "finish": finish, "push": push,
-       "job": job, "wait": wait, "done": done, "stuck": stuck}
+WORK = {"first": first, "build": build, "look": look, "unit": unit, "ui": ui, "lint": lint}
+NOW = {"brief": brief, "watch": watch, "prepare": prepare, "agent": agent, "finish": finish, "push": push, "job": job,
+       "wait": wait, "done": done, "stuck": stuck}
 
 if __name__ == "__main__":
     command, *rest = sys.argv[1:] or [""]
     if command in WORK:
-        start(command, rest)
+        wait(start(command, *rest))
     elif command in NOW:
         NOW[command](*rest)
     else:
