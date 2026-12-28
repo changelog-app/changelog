@@ -73,6 +73,23 @@ class GitHubTests(unittest.TestCase):
             self.assertEqual(ps.ensure_project("example")["number"], 1)
 
 
+class FullTests(unittest.TestCase):
+    def test_a_mac_build_counts_before_the_idea_has_a_pr(self):
+        run = {"id": 9, "path": ".github/workflows/mac-builder.yml", "event": "workflow_dispatch", "run_attempt": 1,
+               "run_number": 1, "head_sha": "a", "html_url": "https://example.test/run", "status": "in_progress",
+               "display_title": "Mac builder pilot, idea 1", "created_at": "2026-12-20T11:00:00Z",
+               "updated_at": "2026-12-20T11:30:00Z"}
+        idea = item(1, node="N1", url="https://example.test/1", closed=None, assignees=[], labels=["plan:posted"])
+        with patch.multiple(ps, ensure_project=lambda org: {"id": "P", "number": 1}, ensure_fields=lambda pid: FIELDS,
+                            ensure_views=lambda *_: None, project_items=lambda *_: {}, report=lambda lines: None,
+                            add_items=lambda pid, nodes: {1: "I1"}), \
+                patch.multiple(ps.flow_fetch, items=lambda source: {1: idea}, timelines=lambda source, rows: {1: []}), \
+                patch.object(ps.flow_fetch.Source, "get", return_value={"workflow_runs": [run]}), \
+                patch.object(ps, "write") as write:
+            ps.sync("example/project", NOW, 10, 100)
+        self.assertIn('"O_Building"', write.call_args[0][1][-1])
+
+
 class SelectTests(unittest.TestCase):
     def test_asks_then_open_or_incomplete_then_recent_and_uploads_then_history_with_a_share(self):
         known = {1: item(1), 2: item(2), 3: item(3, state="closed"), 4: item(4, state="closed"),

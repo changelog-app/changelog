@@ -402,7 +402,7 @@ flowchart LR
 | `factory-planner.md` | Plan an idea. gh-aw lock generated; `aw.json` = configuration. |
 | `factory-controller.yml` | Privacy scan, assignment, queue admission, decisions, design rounds, Dependabot triage, plan retry, repair, stall notes, digest, CodeQL, red-main and self-fix ideas, drill, Project sync dispatch. |
 | `factory-ready.yml` | PR marked ready, or its title or text edited → wake the controller. Signal only, no permissions. |
-| `factory-project.yml` | Org Project sync: event updates from the controller, daily full run; stage, dates, CI rounds, Mac minutes ([flow metrics](#flow-metrics)). |
+| `factory-project.yml` | Org Project sync: event updates from the controller and Mac builds, daily full run; stage, dates, CI rounds, Mac minutes ([flow metrics](#flow-metrics)). |
 
 Owner decides consequential options, not routine PRs
 ([ADR 0004](decisions/0004-factory.md)). Actions has planned $50 monthly
@@ -840,7 +840,7 @@ annotation text), `flow.py` derives; both consumers share them.
 - Mac builds (`Flow.builds`, runs of `mac-builder.yml` by title): building. Once an idea had one, `factory:parked` holds
   only up to the plan; no stall while a build runs or its PR is open (`Flow.in_hand`). Branch `mac-builder/<idea>-<run>`
   (not a fork's) links its PR, Project too. After the idea closed = replay: not that idea's, whatever its PR says; still
-  in Mac usage. Dashboard's Mac minutes include builds; Project reads no builds.
+  in Mac usage. Dashboard's Mac minutes include builds; Project reads build runs for the stage, not their jobs.
 - Private org Project, pinned (`project_sync.NUMBER`; title or visibility wrong → stop): `factory-project.yml`, one
   concurrency group, never on push. Every run reads changes since the last successful run started, never its trigger:
   a replaced pending run loses nothing.
@@ -848,7 +848,9 @@ annotation text), `flow.py` derives; both consumers share them.
     the wake's jobs) starts it when a stage input moved at or after the newest sync start (no slack: a handled change
     never replays) and no sync waits; failed run → 10 min backoff; enabled, no halt. Stage inputs
     (`project_wake.changes`): stage issue events (labels in `project_wake.LABELS`, Copilot assignment, close, reopen,
-    merge, queue, draft, Copilot work), new issues and PRs, PR and merge-group CI runs started, re-run or finished. Rows: changed items + same-repo closing and `Part of` links both ways,
+    merge, queue, draft, Copilot work), new issues and PRs, PR and merge-group CI runs and Mac builds of open planned
+    ideas started, re-run or finished. Mac build queued, started or over → `factory-project.yml` starts the update itself
+    (`workflow_run`), no controller wake. Rows: changed items + same-repo closing and `Part of` links both ways,
     two rounds (batch partners); current state; CI runs of open PRs only; writes Stage, Kind, dates; ≤`LIMIT` rows,
     rest to the full run. No Project scan, CI history or costs.
   - Full: `daily` = cron 13:07 UTC, else `project` once no full run succeeded since 13:00 UTC (retry ≤ hourly); a

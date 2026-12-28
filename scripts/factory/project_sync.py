@@ -1,7 +1,7 @@
 """Org Project sync (`factory-project.yml`): flow facts from `flow.py` into the Project "Development".
 
 Modes (`FLOW_MODE`). `update` (`project_update.py`): rows whose stage inputs changed since the last successful run
-started, dispatched by the controller after a wake. `full` (here, manual): open and recently changed rows plus
+started, after a controller wake or a Mac build. `full` (here, manual): open and recently changed rows plus
 history, CI rounds, Mac minutes and TestFlight. `daily` (cron or the controller fallback): `full` unless a full run
 already succeeded since the daily anchor (`project_wake.daily_done`). Reads issues, PRs and Actions with the factory App
 token and writes only Project items, field values, fields and views. History backfills newest first, `FLOW_CAP` items
@@ -388,11 +388,12 @@ def sync(repo, now, cap, budget):
     linked = {n: {n} | base.prs_of[n] | base.ideas_of[n] | {p for i in base.ideas_of[n] for p in base.prs_of[i]}
               for n in todo}
     prs = [n for n in set().union(*linked.values()) if known[n]["pr"]]
-    snap = {"items": known, "events": {}, "runs": {}, "jobs": {}, "attempts": {}}
+    # Not only with PRs: an idea has none while a Mac builds it.
+    snap = {"items": known, "events": {}, "runs": flow_fetch.builds(source.get, repo), "jobs": {}, "attempts": {}}
     since = max(min((flow.ts(known[n]["created"]) for n in prs), default=now) - timedelta(hours=1),
                 now - timedelta(days=60))
     if prs:
-        snap["runs"] = flow_fetch.runs(source, since, now, "ci.yml")
+        snap["runs"] |= flow_fetch.runs(source, since, now, "ci.yml")
     runs_index = flow.Flow(snap, now)
     done, added, writes, unread = [], 0, 0, set()
     # Chunk by chunk, reads then writes: a time limit or the read budget only stops the chunks not yet written.

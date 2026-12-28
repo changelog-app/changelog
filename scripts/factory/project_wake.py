@@ -8,6 +8,7 @@ that wake's jobs are done. It only dispatches `factory-project.yml`, the one job
 - Otherwise an event update, only when a stage input changed at or after the newest sync run's start (`changes`; no
   slack here, that run reads after it starts), no sync run is waiting to start (it reads current state after this
   wake, so it covers it) and the newest finished run did not fail within BACKOFF.
+- A Mac build queued, started or over wakes no controller: `factory-project.yml` starts that update itself.
 
 Every sync run shares one concurrency group and reads changes since the last successful run started, never its
 trigger payload, so a pending run replaced by a newer one loses nothing. `changes` is shared with the update run."""
@@ -16,7 +17,7 @@ from datetime import datetime, timedelta, timezone
 import os
 from urllib.parse import urlencode
 
-from . import flow
+from . import flow, flow_fetch
 from .watchdog import api, timestamp, write_json
 
 WORKFLOW = "factory-project.yml"
@@ -53,9 +54,9 @@ def relevant(event):
 
 def changes(get, repo, since):
     """({number: latest change}, complete) for issues and PRs whose stage inputs moved at or after `since`: stage
-    events (repository issue events, newest first), new issues and PRs, CI runs of PRs and merge groups that started,
-    re-ran or finished (job progress inside a run is no stage change). complete=False when a list ran past its page
-    limit (the caller widens its read)."""
+    events (repository issue events, newest first), new issues and PRs, CI runs of PRs and merge groups and Mac builds
+    of open planned ideas that started, re-ran or finished (job progress inside a run is no stage change).
+    complete=False when a list ran past its page limit (the caller widens its read)."""
     s, out, complete = stamp(since), {}, True
 
     def add(n, when):
@@ -89,6 +90,16 @@ def changes(get, repo, since):
             if match:
                 add(int(match[1]), moved)
     complete &= len(runs) < 100 or runs[-1]["created_at"] < s
+    built = [(flow.build_for(r), max(r["created"], r["started"], r["updated"] if r["status"] == "completed" else ""))
+             for r in flow_fetch.builds(get, repo).values()]
+    built = [(n, moved) for n, moved in built if n and moved >= s]
+    if built:
+        # A closed idea's run is a replay, and the run's number is typed by hand: it may name nothing at all.
+        rows = get(f"repos/{repo}/issues?" + urlencode({"labels": "plan:posted", "state": "open", "per_page": 100}))
+        planned = {r["number"] for r in rows}
+        for n, moved in built:
+            if n in planned:
+                add(n, moved)
     return out, complete
 
 

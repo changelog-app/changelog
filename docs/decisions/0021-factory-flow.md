@@ -16,7 +16,11 @@ comment or annotation text. Two consumers:
   `sync` in `factory-write`, one concurrency group, never on push. Event
   update: controller's last job `project` (dispatch only, no secret) starts it
   after a wake when a stage input moved; changed rows + linked ideas, PRs,
-  batch partners; current state. Daily full run (cron, else that job once due;
+  batch partners; current state. A Mac build queued, started or over starts the
+  same update directly (`workflow_run`; signal only, state read again; under
+  `factory:halt` too, like cron). Decided by factory 2026-12-28: no controller
+  wake there, because GitHub keeps one waiting controller run and a skipped one
+  for every other workflow's start could replace it. Daily full run (cron, else that job once due;
   at most one a day) + manual dispatch: history, CI rounds, Mac minutes,
   TestFlight. Each run
   reads changes since the last successful run, never its trigger. Amended
@@ -54,8 +58,10 @@ hold only up to the plan; no build or open PR in hand = still "on hold" now.
 Starting a build by hand = no rescue, unless that idea's build before failed.
 Mac wait includes jobs no Mac ever took. Planning and review times come from
 the run each plan and review comment names; a design request names none, there
-the planner run that started with the idea counts. Project doesn't read
-builds: idea Planned until its PR, Mac minutes = PR and merge-queue runs.
+the planner run that started with the idea counts. Project reads build runs,
+not their jobs (owner 2026-12-28, from chat: card stayed in Planned): idea
+Building from dispatch until the run is over, however it ends, then back until
+its PR is open. Mac minutes = PR and merge-queue runs.
 
 Manual recovery is counted as incidents from evidence, not raw actions under
 a shared login (`flow.Incidents`).
