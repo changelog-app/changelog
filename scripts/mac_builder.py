@@ -2,7 +2,7 @@
 
 .github/workflows/mac-builder.yml runs brief, watch, prepare, agent, finish and, on Linux, push, from main's copy.
 The agent runs `builder build|look|unit|ui|lint|wait|done|stuck`: one at a time, the next one waits. One simulator stays on for
-the whole run: each restart cost 5 minutes and slowed the tests after it up to three times.
+the whole run: a restart before each command cost about 4 minutes.
 """
 
 import base64
@@ -509,8 +509,9 @@ def wait(log=None):
 def start(name, *args):
     log = SAVE / "logs" / f"{datetime.now(timezone.utc):%Y%m%dT%H%M%S.%f}-{name}.log"
     log.parent.mkdir(parents=True, exist_ok=True)
+    script = TOOLS_AT / "mac_builder.py"  # `prepare` itself runs from the checkout it has just emptied.
     with open(log.with_suffix(".new"), "w") as out:
-        sh(sys.executable, "-I", __file__, "job", log, name, *args, stdout=out, stderr=out, stdin=subprocess.DEVNULL)
+        sh(sys.executable, "-I", script, "job", log, name, *args, stdout=out, stderr=out, stdin=subprocess.DEVNULL)
     return log
 
 

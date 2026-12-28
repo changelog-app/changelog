@@ -63,12 +63,30 @@ made mergeable by one agent on a free Mac. Planning, review and release stay.
 |---|---|---|
 | Own test round (`round`) | 209 min with builds | 3 finished, 4 cut short; no test failed in any. PR round runs the same tests |
 | Tests before the agent starts (`warmup`) | 82 min | No builder Mac lost. The silent one at load 500 (run 52067742840) was another experiment; builder runs peaked at 466 to 739 and finished |
-| Simulator wiped and restarted per command | 5.6 min before each of 26 test runs, incremental build included | Same walk right after a restart 586 s, later 211 s |
+| Simulator wiped and restarted per command | 5.6 min before each of 26 test runs, incremental build included | App deleted before each test: same empty start |
 | Second try of a failed test | 22 min | Failed again every time |
 | Widget drawing suites | 60% of unit test time | PR round skips them by the same rule |
 
 180 min cut off two runs shortly before the end: now 300. Not a target.
-Not proven: rebuilding next to a running simulator on 7 GB. Readings each minute show it.
+
+## Proof on a GitHub Mac (2026-12-28)
+Run [52251252507](https://github.com/changelog-app/changelog/actions/runs/52251252507): real steps and commands, scripted edits instead of the agent, no key. Reached `builder done`.
+
+| Step | Minutes | Before |
+|---|---|---|
+| Until the agent can start | 1.2 | 11 to 28 |
+| First look, with the first build and the simulator's first start | 10.7 | - |
+| Second look: Mac hardly answered for 5 min | 5.8 | - |
+| Later looks after an app edit | 2.4, 2.5 | 14 to 26 for the area |
+| Look without an edit | 1.6 | - |
+| Unit tests | 6.1 | 10 to 16 |
+| Screen test `testTimeline`, a long one | 13.7 | 8 to 14 |
+| Lint | 1.5 | 0.6 to 2.2 |
+| Everything | 45 | |
+
+- Rebuilding next to the running simulator works on 7 GB: at least 1.6 GB free, no swap, load up to 573.
+- Tests themselves run no faster: load stays at 150 to 390. Saved: restarts, repeats, tests nobody needed.
+- Not proven: a real idea with the agent. The owner's next small one shows it.
 
 ## Consequences
 No key created or widened. Worst case Copilot spend ([threat model](../THREAT-MODEL.md)). Pilot

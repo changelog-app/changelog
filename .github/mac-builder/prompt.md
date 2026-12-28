@@ -6,11 +6,12 @@ Read `$ROOT/brief.md` first: the idea, its approved plan, and later decisions. D
 
 1. Write the code, its tests and the docs the plan names. The first build runs meanwhile; its simulator then stays on.
 2. Iterate until the app does what the plan says, each time with the cheapest check that can prove you wrong: `builder build`
-   compiles, `builder unit` runs the unit tests, `builder look` takes pictures of one spot in about 2 minutes.
+   compiles, `builder unit` runs the unit tests, `builder look` takes pictures of one spot in 2 to 3 minutes.
 3. Prove it once, on the final code: `builder unit`, `builder lint`, and for a change people see `builder ui TEST` with the idea's
    own screen test from `scripts/screenshot-sets/`, like `builder ui QuickLogScreenshotTests/testTimeline`. Each state you changed
    needs its light and dark picture in that test and its list, as `AGENTS.md` says. All other tests, and the pictures the review
-   compares, come from the pull request's own round. So does `testQuickLogEditor`: it leaves a simulator that stays light.
+   compares, come from the pull request's own round. So does `testQuickLogEditor`, which leaves a simulator that stays light: run
+   `WidgetScreenshotTests/testWidgetBoards` instead.
 4. Read your own diff (`git diff`) as a strict reviewer: missing parts of the plan, broken states, data loss, privacy.
 5. `builder done`. It refuses until step 3 passed on the current code.
 

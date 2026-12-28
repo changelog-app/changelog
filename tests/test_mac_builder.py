@@ -183,7 +183,9 @@ class MacBuilderTests(unittest.TestCase):
 
     def test_commands_run_one_after_the_other_and_report_their_own_result(self):
         with tempfile.TemporaryDirectory() as folder:
-            root, script = Path(folder) / "pilot", mac_builder.__file__
+            root, script = Path(folder) / "pilot", Path(folder) / "tools/mac_builder.py"
+            script.parent.mkdir()  # The installed copy: `prepare` empties the checkout it runs from.
+            script.write_text(Path(mac_builder.__file__).read_text().replace('Path("/opt/mac-builder")', f'Path("{script.parent}")'))
             for path in (root / "app/QuickLogUITests", Path(folder) / "bin"):
                 path.mkdir(parents=True)
             (root / "app" / mac_builder.SCRATCH).touch()  # Left by a look that ran out of time.
@@ -204,7 +206,7 @@ class MacBuilderTests(unittest.TestCase):
             def sh(*command, **options):  # Nobody holds the log before its process runs, so nobody may find it.
                 self.assertEqual(len(list((root / "save/logs").glob("*.log"))), 2)
                 return subprocess.run([str(part) for part in command], check=True, env=env, **options)
-            with mock.patch.multiple(mac_builder, SAVE=root / "save", sh=sh):
+            with mock.patch.multiple(mac_builder, SAVE=root / "save", TOOLS_AT=script.parent, __file__="emptied.py", sh=sh):
                 log = mac_builder.start("build")
                 self.assertEqual((mac_builder.newest(), mac_builder.running()), (log, True))
                 with mock.patch.object(mac_builder, "load", lambda: {"started": 0}), self.assertRaises(SystemExit) as end, \
