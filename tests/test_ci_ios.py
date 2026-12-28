@@ -207,7 +207,7 @@ case " $* " in *QuickLog.xcresult*) [ -z "$UI_FAILS" ] || { red Today; exit 65; 
         self.assertIn("::error::A test run ended early (exit 70), so later tests did not run; this shard stopped.", log)
 
     def test_screens_job_runs_only_its_areas_and_the_widget_editor_last_and_once(self):
-        common, args = self.capture_args("screens", AREAS="DayLine,WidgetEditor,Widgets")
+        common, args = self.capture_args("screens", AREAS="DayLine,LockWidgets,WidgetEditor,Widgets")
         suite, widget = "QuickLogUITests/QuickLogScreenshotTests/test", "QuickLogUITests/WidgetScreenshotTests/test"
         redaction = "QATour/ShippedFlowsTests/testRedactedWidgetsHidePrivateSpeech"
         self.assertEqual(args, [

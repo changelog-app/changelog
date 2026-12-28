@@ -6,7 +6,6 @@
   ],
   "paths": [
     "App/FeedTimerIntents.swift",
-    "App/QAHooks.swift",
     "App/QALiveActivity.swift",
     "Shared/FeedTimerAttributes.swift",
     "Shared/FeedTimerFaces.swift",

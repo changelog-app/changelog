@@ -43,8 +43,9 @@ TRIGGERS = (
 APP = ("App/", "Widgets/", "Shared/", "Packages/", "Config/", "project.yml", "Package.resolved",
        "scripts/install-xcodegen.sh", "scripts/testflight-upload.sh")
 PR_FILES_CAP, COMPARE_CAP = 3000, 300
-# No picture shows these, nor an app file that imports no UI framework; unit tests cover them. An area's `paths` win.
-NO_PICTURES = ("AppTests/", "QATour/", "Packages/", "Config/", "project.yml", "Package.resolved",
+# No picture shows these, nor an app file that imports no UI framework; unit tests cover them. An area's `paths` win: ci.yml
+# exports and uploads pictures, so it runs a short area that takes some.
+NO_PICTURES = ("AppTests/", "QATour/", "Packages/", "Config/", "project.yml", "Package.resolved", "scripts/ci_paths.py",
                "docs/design/pebble-tokens.json", "App/Info.plist", "App/PrivacyInfo.xcprivacy", "App/*.entitlements")
 DRAWS = re.compile(r"(?m)^\s*(?:@\w+\s+)?import\s.*\b(?:SwiftUI|UIKit|WidgetKit)\b")
 # #288 the path-gated ci-ios-timer job (25 min, not required): only what iOS itself runs. LiveActivity draws the faces.
@@ -356,9 +357,9 @@ def shares(selected, sets=None, setup=SETUP):
     for own in (registry() if sets is None else sets).values():
         if own["area"] in selected and own["area"] != EVERY:
             minutes[own["area"]] = minutes.get(own["area"], 0) + own["minutes"]
-    groups = {}  # The editor follows the widget boards.
+    groups = {}  # The editor follows the widget boards. The Lock Screen's stay with them: widgets alone take one Mac.
     for area in minutes:
-        groups.setdefault("Widgets" if area == "WidgetEditor" else area, []).append(area)
+        groups.setdefault("Widgets" if "Widget" in area else area, []).append(area)
 
     def length(areas):
         return sum(minutes[area] for area in areas)

@@ -17,6 +17,9 @@ feature (#509, #531, #549, #557, #585, #631). Main's full suite: 14 runs, none.
 - A PR runs only its own areas (owner 2026-12-25, changed files only): a screen's file runs the area it belongs to, not
   every area that pictures it; a UI test edit runs that test; a helper several areas call gets one
   try, in the shortest. Main's full suite runs the rest, up to 12 h later (18 h while PRs wait for Macs).
+- File lists corrected 2026-12-28, areas ran without need (#780, #813, #797, #779): the Live Activity's shared files no longer
+  run the widget tests; Lock Screen faces are an area of their own, `LockWidgets`, which files of Quick log's widget don't run (Care times
+  files run both); `ci.yml` runs a short area that takes pictures, `ci_paths.py` none; `App/QAHooks.swift` no longer runs the Live Activity.
 - Same rule for the two unit test suites that draw every widget state (5 min, #768): only when what they draw
   changed (`ci_paths.LAYOUT`). Of the last 26 app PRs, 12 would skip them.
 - After a passed round, the next ones test only what changed since the last passed one ([owner 2026-12-27, from chat](https://github.com/changelog-app/changelog/pull/792#issuecomment-8145240142); details [decided by factory](https://github.com/changelog-app/changelog/pull/792#issuecomment-8145240403)):
