@@ -102,8 +102,15 @@ made mergeable by one agent on a free Mac. Planning, review and release stay.
   merge of both. Hand-solved merge = changed version: reviewed and tested again by the usual rules. No conflict → `main` isn't merged, the PR
   round tests the merge anyway. Tried on #780's real conflict (2026-12-28, no Mac): same two files, 16 s.
 - Fix rounds that start by themselves (owner 2026-12-28, from chat): allowed after a must-fix, a failed check or a conflict, at most two
-  per PR, never under `factory:halt` or `factory:parked`, started with his token. Stays off until one round started by hand has
-  worked. Not built yet. `factory:parked` on the idea only keeps Copilot away from it and doesn't count; on the PR it does.
+  per PR, never under `factory:halt` or `factory:parked`, started with his token. Off until one round started by hand has worked:
+  only repository variable `MAC_BUILDER_FIXES` = `on` turns it on. Controller job `repair` starts it on the wakes Copilot's PRs use, once per
+  version, never next to another builder run, a running review or `ci-core`, not for a failure held as infra, flake or main's own. Bot note on the PR first, then the start: a failed
+  start costs a round and the PR says so. An edited note still counts. Someone pushes between note and start → that run fixes the newer version,
+  which may get the second round too; never more than two. `start` checks everything again. `factory:parked` on the idea only keeps Copilot away
+  from it and doesn't count; on the PR it does, like every other stop label. `factory:halt` counts wherever it sits, on any open issue or PR,
+  as for all work the factory starts itself. A build he starts by hand only looks at its own idea and PR.
+  Decided by factory (2026-12-28): conflict alone → existing `@copilot` merge request instead, counted as a round. No Mac for it, the PR's
+  iPhone round tests the merge. After two rounds the PR waits for a person, the 4 h stall note points at it.
 - Invariants pin jobs, secrets, permissions, owner check.
 - First use: replays of #722 and #691 from their old base. Never merged.
 

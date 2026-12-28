@@ -279,6 +279,113 @@ class RepairTests(unittest.TestCase):
             self.assertEqual(bool(self.worker["eligible"](pr | change, REPO, ["kivarsha"])), right, change)
         self.assertFalse(self.worker["eligible"](pr, REPO, ["lead"]))  # The owner's rules, his place on the list included.
 
+    def test_a_builder_pr_gets_two_fix_rounds_that_start_by_themselves_once_switched_on(self):
+        # Owner 2026-12-28 (ADR 0026).
+        old, ids = "c" * 40, iter(range(100, 999))
+        def bot(body, minutes=60, **more):
+            at = (datetime.now(timezone.utc) - timedelta(minutes=minutes)).strftime("%Y-%m-%dT%H:%M:%SZ")
+            return {"id": next(ids), "user": {"id": 41898282}, "body": body, "created_at": at, "updated_at": at} | more
+        def reviewed(head, verdict="must-fix", minutes=60, name="review", **more):
+            answer = bot(f"Factory {name} (v1) {head}\n\nVerdict: {verdict}\n\nMust-fix:\n- x\n", minutes, **more)
+            return [answer, bot(f"<!-- factory-review-result:v1:5:{answer['id']} -->")]
+        def spent(head):
+            return bot(f"Fix round 1 of 2.\n\n<!-- factory-builder-fix:v1:{head} -->")
+        clean = PR | {"mergeable_state": "clean", "user": {"id": 368122559, "type": "Bot", "login": "app"},
+                      "head": PR["head"] | {"ref": "mac-builder/70-900"}}
+        done = {"name": "ci-core", "app": {"id": 15368}, "head_sha": HEAD, "id": 5, "status": "completed", "conclusion": "success"}
+        red, runs = done | {"conclusion": "failure"}, []
+        def rounds(comments=(), pr=clean, check=done, held=(), idea=(), builds=(), timeline=(), live=None, switch="on", fails=0, more=(), halted=()):
+            """(note, who was asked): `builder` with the idea's number, `copilot`, or nobody."""
+            said, asked = [], []
+            def api(path, **_):
+                for end, answer in ((f"pulls/{7}", (live or pr) if said_pulls else pr), ("comments?per_page=100", list(comments)), ("commits/main", {"sha": "e" * 40}),
+                                    ("issues/70", {"state": "open", "labels": [{"name": "factory:parked"}]} | dict(idea)),
+                                    ("issues?labels=factory%3Ahalt&state=open&per_page=1", list(halted)), ("runs?per_page=100", {"workflow_runs": list(builds)}), ("timeline?per_page=100", list(timeline))):
+                    if path.endswith(end):
+                        if end.startswith("pulls"):
+                            said_pulls.append(path)
+                        return answer
+                self.fail(path)
+            def gh(args, input, env, **_):
+                self.assertEqual((args[-3], env["GH_TOKEN"]), (f"repos/{REPO}/actions/workflows/mac-builder.yml/dispatches", "his"))
+                asked.append(("builder", json.loads(input)["inputs"]["issue"]))
+                return Mock(returncode=fails)
+            said_pulls = []
+            self.worker.update(api=api, api_pages=lambda _: [{"check_runs": [*more, check]}], run=lambda *args: said.append(args[-1]) or "{}",
+                               subprocess=Mock(run=gh, SubprocessError=OSError), idle=lambda t: not t,
+                               credential=lambda path, token, body=None: {"id": 17, "login": "lead", "type": "User"} if body is None else asked.append(("copilot", body)),
+                               repair=lambda *_: asked.append(("repair", "")), owner_id=lambda _: 17)
+            env = {"COMMENT_TOKEN": "his", "GITHUB_REPOSITORY": REPO, "FACTORY_ALLOWED_AUTHORS": '["lead", "kivarsha"]', "BUILDER_FIXES": switch,
+                   "CHECKED": json.dumps([[7, HEAD, *held]])}
+            with patch.dict(os.environ, env), contextlib.redirect_stdout(io.StringIO()):
+                self.worker["main"]()
+            self.assertEqual(len(said) - fails, len([who for who, _ in asked if who != "repair"]))  # A note for each start, before it.
+            return "".join(said), asked
+        build = [("builder", "70")]
+        said, asked = rounds(reviewed(HEAD))
+        self.assertEqual(asked, build)
+        self.assertTrue(said.endswith(f"<!-- factory-builder-fix:v1:{HEAD} -->"))
+        self.assertIn("Fix round 1 of 2 for the must-fix list", said)
+        self.assertIn("Fix round 2 of 2", rounds([spent(old), *reviewed(HEAD)])[0])
+        self.assertEqual(rounds(check=red)[1], build)
+        fresh = bot(f"<!-- factory-review-requested:v1:{HEAD} -->", 10)
+        answer = reviewed(HEAD, minutes=5)[0]
+        receipt = bot(f"<!-- factory-review-result:v1:{fresh['id']}:{answer['id']} -->", 4)
+        self.assertEqual(rounds([fresh, answer, receipt])[1], build)
+        lost = bot(f"<!-- factory-review-requested:v1:{HEAD} -->", 45)  # Asked 45 minutes ago: counts as failed.
+        self.assertEqual(rounds([lost], check=red)[1], build)
+        self.assertEqual(rounds(check=red, held=["compile"])[1], build)
+        self.assertEqual(rounds(reviewed(HEAD), check=red, held=["infra"])[1], build)  # The must-fix is reason enough.
+        said, asked = rounds(reviewed(HEAD), fails=1)  # Noted before it failed: never a second start, and the pull request says so.
+        self.assertEqual((asked, "didn't start" in said and "by hand for #70" in said), (build, True))
+        self.assertEqual(rounds([bot("Factory review (v1) x"), *reviewed(HEAD, "clean"), *reviewed(HEAD, name="last review")])[1], build)
+        mine = clean | {"user": {"id": 17, "type": "User", "login": "lead"}}  # Opened by hand.
+        self.assertEqual(rounds(reviewed(HEAD), pr=mine)[1], build)
+        dirty = clean | {"mergeable_state": "dirty"}
+        self.assertEqual(rounds(reviewed(HEAD), pr=dirty)[1], build)  # That run merges `main` as well.
+        self.assertEqual(rounds(pr=dirty, check=red)[1], build)
+        self.assertEqual(rounds(pr=dirty)[1], [("copilot", self.worker["conflict_text"](7, HEAD, "e" * 40))])
+        self.assertEqual(rounds(pr=dirty, builds=[{"status": "in_progress"}])[1][0][0], "copilot")
+
+        halt, running = [{"name": "factory:halt"}], done | {"status": "in_progress", "conclusion": None}
+        asked_now = bot(f"<!-- factory-review-requested:v1:{HEAD} -->", 5)
+        for why, options in (
+                ("nothing to fix", {}), ("a clean review", {"comments": reviewed(HEAD, "clean")}),
+                ("a review of an older version", {"comments": reviewed(old)}),
+                ("a person's review", {"comments": reviewed(HEAD, user={"id": 9})}), ("not checked yet", {"comments": reviewed(HEAD)[:1]}),
+                ("edited", {"comments": reviewed(HEAD, updated_at="x")}),
+                ("this version had its round", {"comments": [spent(HEAD), *reviewed(HEAD)]}),
+                ("two rounds", {"comments": [spent(old), spent("d" * 40), *reviewed(HEAD)]}),
+                ("an edited note", {"comments": [spent(old) | {"updated_at": "x"}, spent("d" * 40) | {"body": spent("d" * 40)["body"] + " Hm."}, *reviewed(HEAD)]}),
+                ("cleared by the last review", {"comments": [*reviewed(HEAD), *reviewed(HEAD, "clean", name="last review")]}),
+                ("review still running", {"comments": [asked_now], "check": red}),
+                ("second review of the same version", {"comments": [*reviewed(HEAD), asked_now]}),
+                ("last review", {"comments": [*reviewed(HEAD), bot(f"Text.\n\n<!-- factory-last-review-requested:v1:{HEAD} -->", 5)]}),
+                ("ci-core still running", {"comments": reviewed(HEAD), "check": running}),
+                ("ci-core still running, another one failed", {"check": running, "more": [red | {"name": "ci-ios-test"}]}),
+                ("infra", {"check": red, "held": ["infra"]}), ("flake", {"check": red, "held": ["flake"]}),
+                ("shared", {"check": red, "held": ["shared"]}), ("not judged yet", {"check": red, "held": ["running"]}),
+                ("another build", {"comments": reviewed(HEAD), "builds": [{"status": "completed"}, {"status": "queued"}]}),
+                ("Copilot at work", {"comments": reviewed(HEAD), "timeline": [1]}),
+                ("halted, wherever the label sits", {"comments": reviewed(HEAD), "halted": [{"number": 9}]}),
+                ("a conflict while halted", {"pr": dirty, "halted": [{"number": 9}]}),
+                ("idea rejected", {"comments": reviewed(HEAD), "idea": {"labels": [{"name": "factory:rejected"}]}}),
+                ("idea closed", {"comments": reviewed(HEAD), "idea": {"state": "closed"}}),
+                ("halted meanwhile", {"comments": reviewed(HEAD), "live": clean | {"labels": halt}}),
+                ("pushed meanwhile", {"comments": reviewed(HEAD), "live": clean | {"head": clean["head"] | {"sha": old}}})):
+            with self.subTest(why):
+                self.assertEqual(rounds(**options), ("", []))
+        other = ("repair", "")  # Whatever this isn't for goes the usual way.
+        for why, options in (("switched off", {"switch": ""}), ("halt", {"pr": clean | {"labels": halt}}),
+                             ("parked", {"pr": clean | {"labels": [{"name": "factory:parked"}]}}),
+                             ("another branch", {"pr": clean | {"head": clean["head"] | {"ref": "fix/privacy-revert-1"}}}),
+                             ("a fork", {"pr": clean | {"head": clean["head"] | {"repo": {"full_name": "someone/repo"}}}}),
+                             ("a stranger", {"pr": clean | {"user": {"id": 9, "type": "User", "login": "x"}}}),
+                             ("Copilot has it", {"pr": mine | {"assignees": [{"id": 198982749}]}}),
+                             ("Copilot has the App's", {"pr": clean | {"assignees": [{"id": 198982749}]}})):
+            with self.subTest(why):
+                self.assertEqual(rounds(reviewed(HEAD), **options), ("", [other]))
+
     def test_repair_requests_count_from_a_restart(self):
         def ask(sha):
             return {"user": OWNER, "created_at": "t", "updated_at": "t", "body": self.worker["message"](7, sha * 40, self.worker["CHECKS"])}

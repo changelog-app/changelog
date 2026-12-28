@@ -215,6 +215,10 @@ type the number of a planned idea and leave the other fields empty.
   failed checks, your comments on it and conflicts with `main`. Write a comment first if you
   want something changed.
 
+Fix rounds can also start by themselves, at most two per pull request. This is off. After one
+fix round you started by hand has worked, set the Actions variable `MAC_BUILDER_FIXES` to `on`
+under **Settings > Secrets and variables > Actions > Variables**. Any other value turns it off again.
+
 When there is nothing to do, or something has to finish first, the run stops within
 a minute or two and its page says why.
 
