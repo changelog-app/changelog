@@ -337,7 +337,7 @@ extension QuickLogStore {
     }) {
       if case .correction = event.kind { return (history, .invalidEntry(.entryChanged)) }
       switch event.kind {
-      case .nursingStop(let id), .pumpStop(let id):
+      case .nursingStop(let id):
         if let session = Timeline(events: events).session(id), let end = session.end {
           return (history, .alreadyStopped(by: session.endedBy, at: end))
         }
@@ -358,17 +358,15 @@ extension QuickLogStore {
   ) -> Bool {
     switch (pending, newer) {
     case (.pumpAmount, .correction(let id, _, _)): id == amountOwner
-    case (.nursingStart, .nursingStart), (.pumpStart, .pumpStart): true
+    case (.nursingStart, .nursingStart): true
     case (.nursingSwitch(let id, _), .nursingSwitch(let other, _)),
       (.nursingSwitch(let id, _), .nursingStop(let other)),
       (.nursingStop(let id), .nursingSwitch(let other, _)),
       (.nursingStop(let id), .nursingStop(let other)),
-      (.pumpStop(let id), .pumpStop(let other)),
       (.pumpAmount(let id, _), .pumpAmount(let other, _)),
       (.correction(let id, _, _), .correction(let other, _, _)),
       (.nursingSwitch(let id, _), .correction(let other, _, _)),
-      (.nursingStop(let id), .correction(let other, _, _)),
-      (.pumpStop(let id), .correction(let other, _, _)):
+      (.nursingStop(let id), .correction(let other, _, _)):
       id == other
     default: false
     }

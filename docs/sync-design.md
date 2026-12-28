@@ -20,7 +20,7 @@ checked against official docs on 2026-12-15; sources at the end.
 | Local entries at join | Show count and date range on each joining device. Add merges by ID; Archive keeps them on that device for export. |
 | Start | Real entries on, no further practice round (owner 2026-12-23, [#525](https://github.com/changelog-app/changelog/issues/525)). Off on each device until someone turns it on there |
 | Demo and practice | Demo mode has no sharing. Practice sharing is gone from the app (owner 2026-12-23, [#525](https://github.com/changelog-app/changelog/issues/525)) |
-| Pumping | Nursing and pumping may run at the same time; at most one of each per log in normal use (`docs/design/pump-addendum.md`) |
+| Pumping | No timer since [#807](https://github.com/changelog-app/changelog/issues/807): a pump is one finished entry. `pumpStart`, `pumpStop` come from older versions only (`docs/design/pump-addendum.md`) |
 
 ## 1. Architecture
 
@@ -63,8 +63,8 @@ compares it too.
 | `nursingStop` | `start` |
 | `pumpStart` | none |
 | `pumpStop` | `start` |
-| `pump` | past pump: `at` = end, `durationSec?`, `amountValue?`, `amountUnit?` |
-| `pumpAmount` | `stop` (stop ID or past pump ID), `amountValue`, `amountUnit` |
+| `pump` | finished pump: `at` = end, `durationSec?`, `amountValue?`, `amountUnit?` |
+| `pumpAmount` | `stop` (stop ID or pump ID), `amountValue`, `amountUnit` |
 | `stopUndone` | `stop` (nursing or pump stop ID) |
 | `diaper` | `diaper` (`wet`, `dirty`, `mixed`) |
 | `growth` | `measurement` with `weight?` (`value`, `unit: "grams"`), `length?` and `headCircumference?` (`value`, `unit: "centimeters"`) |
@@ -168,7 +168,7 @@ Cases: `fixtures/sync/*.json` (`events` = v2 lines; `expect` = timeline,
 7 events, seeded shuffles above.
 
 - Display order and recency use `at`; HLC never drives display.
-- Sessions are grouped by start ID. Kinds: `nursing`, `pumping`.
+- Sessions are grouped by start ID. Kinds: `nursing`, `pumping` (older versions only).
   - End = `max(start.at, earliest stop.at)`. If clamped, Timeline shows "Check
     this feed's times". Equal stops: attribute to lower HLC, then lower ID.
   - Nursing side: switches with `start.at <= switch.at <= end`; latest by `at`,
@@ -176,10 +176,9 @@ Cases: `fixtures/sync/*.json` (`events` = v2 lines; `expect` = timeline,
   - Stop, switch, correction, pump amount or stop undo whose target hasn't
     arrived: held, invisible, counted (`Timeline.heldCount`).
   - Stop before the start: kept, end clamped to the start (`Session.clamped`).
-  - Concurrency: one nursing and one pumping session can be open together by
-    design. After an offline race, two sessions of the same kind can be open;
-    Summary exposes `openSessions` (all kinds, newest first). Today shows the
-    newest of each kind in its slot and "Another nursing timer is running,
+  - Concurrency: after an offline race, two nursing sessions can be open;
+    Summary exposes `openSessions` (newest first). Today shows the
+    newest in its slot and "Another nursing timer is running,
     started 3:04 AM by Partner" with its own Stop. Never auto-stop or merge.
 - Corrections are snapshots plus what the editor had seen:
   - `observed` = IDs of that entry's raw events and corrections present on the
@@ -211,7 +210,8 @@ Cases: `fixtures/sync/*.json` (`events` = v2 lines; `expect` = timeline,
 - Pumps are not feeds: excluded from "last feed", the estimate and widgets.
 - Shared log holds finished entries only, so another phone's timer never shows as running.
   An arriving entry that would (its stop conflicts, or an old start has none) waits in the
-  checkpoint and in "Held events". Retried with every later read.
+  checkpoint and in "Held events". Retried with every later read. Unfinished pumps wait too, never converted here:
+  only the phone that started one finishes it, at its start, when it updates (#807). That entry then uploads.
 - A timer running here wins over what arrives. Partner edited or stopped its earlier version:
   the same atomic write reopens it with this phone's values. Too many events for that correction
   to fit: only that entry's arriving lines wait in the checkpoint until the timer stops here. Partner deleted it: deletion
@@ -798,9 +798,10 @@ one set of merge rules (§3).
   Nursing without a side to switch opens Today instead. Stop during an unfinished erase also
   ends its card: publishing is paused then. Show no
   actions until the cache confirms kind. Never send switch feedback to APNs.
-- Local start (this phone taps Start, nursing or pumping): app starts the
+- Local start (this phone taps Start; nursing only): app starts the
   activity in the foreground with no push token (`pushType: nil`). A verified local
-  undo that reopens the session starts a new activity. Relevance: nursing 100, pumping 50.
+  undo that reopens the session starts a new activity.
+  An old pump card ends when the app next runs.
 - Remote start: none (§9.2). The app uploads no push-to-start or activity token since
   2026-12-24. Builds through 2489 still do; the server sends nothing to them.
 - On every launch and merge: end activities whose session is closed, and

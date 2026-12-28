@@ -20,8 +20,7 @@ extension QATourTests {
     checkWhenSheet("diaper", kind: "diaper", section: "When")
     checkWhenSheet("nursing-start", kind: "nursing", section: "Started")
     checkWhenSheet("nursing-past", kind: "nursing", section: "Ended", segment: "Past feed")
-    checkWhenSheet("pump-start", kind: "pump", section: "Started")
-    checkWhenSheet("pump-past", kind: "pump", section: "Ended", segment: "Past pump")
+    checkWhenSheet("pump", kind: "pump", section: "Ended")
     if mode != .ax5 { captureWhenStates() }
     if mode == .ax5 { return }
     for kind in ["Diaper", "Nursing"] {
@@ -67,7 +66,6 @@ extension QATourTests {
         launch(mode, arguments: arguments)
         try openLogPicker()
         try tapLogControl(app.buttons["logPicker.\(kind.lowercased())"])
-        if kind == "Pump" { try tapLogControl(app.buttons["Past pump"]) }
         try chooseFifteenMinutesAgo()
         try tapLogControl(app.buttons["save\(kind)"])
         if kind == "Diaper" {

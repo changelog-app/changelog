@@ -7,9 +7,19 @@ import Foundation
 
   @MainActor
   @Observable
-  final class BottleSheetRequest {
-    static let shared = BottleSheetRequest()
+  final class LogSheetRequest {
+    enum Sheet { case bottle, pump }
+
+    static let shared = LogSheetRequest()
     var pending: DemoModeStore.Access?
+    private(set) var sheet = Sheet.bottle
+
+    func open(_ sheet: Sheet, access: DemoModeStore.Access) {
+      self.sheet = sheet
+      pending = access
+      // Cold launch can precede the Today tab's notification subscription.
+      NotificationCenter.default.post(name: OpenTodayForTimerIntent.notification, object: nil)
+    }
 
     func candidate(whenReady ready: Bool) -> DemoModeStore.Access? {
       ready ? pending : nil
@@ -117,9 +127,27 @@ struct OpenBottleSheetIntent: AppIntent {
   func perform() async throws -> some IntentResult {
     #if !WIDGET_EXTENSION
       if let access = try? await AppDemoMode.realAccess() {
-        // Cold launch can precede the Today tab's notification subscription.
-        BottleSheetRequest.shared.pending = access
-        NotificationCenter.default.post(name: OpenTodayForTimerIntent.notification, object: nil)
+        LogSheetRequest.shared.open(.bottle, access: access)
+      }
+    #endif
+    return .result()
+  }
+}
+
+struct OpenPumpSheetIntent: AppIntent {
+  static let title: LocalizedStringResource = "Open pump sheet"
+  static let supportedModes: IntentModes = .foreground(.immediate)
+  static let isDiscoverable = false
+
+  #if compiler(>=6.4)
+    static var allowedExecutionTargets: IntentExecutionTargets { .main }
+  #endif
+
+  @MainActor
+  func perform() async throws -> some IntentResult {
+    #if !WIDGET_EXTENSION
+      if let access = try? await AppDemoMode.realAccess() {
+        LogSheetRequest.shared.open(.pump, access: access)
       }
     #endif
     return .result()

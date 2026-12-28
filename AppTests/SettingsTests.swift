@@ -131,7 +131,7 @@ struct SettingsTests {
     let journal = Journal(url: folder.appending(path: "events.jsonl"))
     let start = Date(timeIntervalSince1970: 1_700_000_000)
     let expected = start + 7200
-    try await journal.append(CareEvent(date: start, kind: .pumpStart))
+    try await journal.append(CareEvent(date: start, kind: .note("Synthetic")))
     try await journal.append(CareEvent(date: start, kind: .bottle(amount: nil)))
     try await journal.append(CareEvent(date: expected, kind: .bottle(amount: nil)))
     var now = start + 60

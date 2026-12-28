@@ -10,7 +10,6 @@
 
     var body: some View {
       let nursing = sample(.nursing, minutes: 150)
-      let pump = sample(.pumping, minutes: 14)
       VStack(spacing: 12) {
         if board == "lock" {
           SettingsTray(title: "Customize") {
@@ -18,23 +17,15 @@
             LiveActivitySetting(isOn: .constant(false))
           }
           lock(nursing)
-          lock(pump)
           lock(sample(nil, minutes: 2))
         } else if board.hasPrefix("sides") {
           sides
         } else {
           island(nursing)
-          island(pump)
-          HStack {
-            compact(nursing)
-            compact(pump)
-          }
+          compact(nursing)
           island(sample(.nursing, minutes: 150, side: .right, switched: true))
-          Group {
-            lock(nursing)
-            lock(pump)
-          }
-          .dynamicTypeSize(.accessibility5)
+          lock(nursing)
+            .dynamicTypeSize(.accessibility5)
         }
       }
       .padding(.horizontal, 12)

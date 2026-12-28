@@ -105,7 +105,6 @@
         try writer.rewriteState { $0["clashes"] = nil }
         // Timers here stay here, in the entries and on the widget.
         if estimate == .off { try await reader.log(-20, .nursingStart(side: .right)) }
-        try await reader.log(-15, .pumpStart)
         try await reader.live.synchronize()
         let local = try await reader.snapshot(estimate)
         let left = try await reader.saved(estimate)
@@ -211,13 +210,13 @@
         #expect(try await isShared())
         try await phone.log(-49.2, .nursingStop(startID: early))
         // The others can make a pump a feed. This phone would keep its reopened one.
-        let pump = try await phone.log(-49, .pumpStart)
-        let end = try await phone.log(-45, .pumpStop(startID: pump))
+        let pump = try await phone.logOld(-49, .pumpStart)
+        let end = try await phone.logOld(-45, .pumpStop(startID: pump))
         try await phone.live.synchronize()
         #expect(try await isShared())
-        try await phone.log(-44, .stopUndone(stopID: end))
+        _ = try await phone.logOld(-44, .stopUndone(stopID: end))
         #expect(try await !isShared())
-        try await phone.log(-43, .pumpStop(startID: pump))
+        _ = try await phone.logOld(-43, .pumpStop(startID: pump))
         try await phone.live.synchronize()
         #expect(try await isShared())
         // The log refuses this edit. It stays here, so this widget must not show the others' total.

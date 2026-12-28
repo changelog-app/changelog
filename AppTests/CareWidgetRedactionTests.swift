@@ -11,13 +11,10 @@ struct CareWidgetRedactionTests {
     from: DateComponents(year: 2026, month: 1, day: 5, hour: 14, minute: 41))!
 
   /// Same diaper and the same nursing start; only the running state differs (feed totals match:
-  /// an open session counts as a feed too). `pump`: only a pump runs.
-  private static func content(running: Bool, pump: Bool = false) -> CareWidgetContent {
+  /// an open session counts as a feed too).
+  private static func content(running: Bool) -> CareWidgetContent {
     let start = CareEvent(date: now - 125 * 60, kind: .nursingStart(side: .left))
     var events = [CareEvent(date: now - 45 * 60, kind: .diaper(.wet)), start]
-    if running || pump {
-      events.append(CareEvent(date: now - 6 * 60, kind: .pumpStart))
-    }
     if !running {
       events.append(CareEvent(date: now - 110 * 60, kind: .nursingStop(startID: start.id)))
     }
@@ -28,17 +25,15 @@ struct CareWidgetRedactionTests {
     for (family, standby) in [
       (WidgetFamily.systemSmall, false), (.systemSmall, true), (.systemMedium, false),
     ] {
-      let faces = [(false, false), (true, false), (false, true)].map { running, pump in
+      let faces = [false, true].map { running in
         QuickLogFace(
-          content: Self.content(running: running, pump: pump), now: Self.now, family: family,
+          content: Self.content(running: running), now: Self.now, family: family,
           palette: standby ? .light : .clayLight, standby: standby)
       }
-      for face in faces.dropFirst() {
-        #expect(try render(faces[0], family) == render(face, family), "\(family) \(standby)")
-        // Control: unredacted, each running fixture does show its Stop keys.
-        #expect(
-          try render(faces[0], family, redacted: false) != render(face, family, redacted: false))
-      }
+      #expect(try render(faces[0], family) == render(faces[1], family), "\(family) \(standby)")
+      // Control: unredacted, the running fixture does show its Stop key.
+      #expect(
+        try render(faces[0], family, redacted: false) != render(faces[1], family, redacted: false))
     }
   }
 
@@ -53,7 +48,6 @@ struct CareWidgetRedactionTests {
     ),
     (LogButtonPreferences(), [.action(.dirty), .action(.bottle), .off, .action(.wet)]),
   ]
-  private static let states = [(false, false), (true, false), (false, true), (true, true)]
 
   /// Owner decision on #626 (comment 8007997333): while details are hidden, the chosen idle keys
   /// in order whatever runs. A chosen timer key controls its own timer: Stop only while it runs,
@@ -63,45 +57,32 @@ struct CareWidgetRedactionTests {
   func quickLogPlaceholderKeepsChosenKeysAndTheirOwnIntents(small: Bool) {
     for (preferences, slots) in Self.choices {
       let idle = QuickLogFace.layout(
-        preferences, slots: slots, small: small, nursing: false, pumping: false, hidden: false)
-      for (nursing, pumping) in Self.states {
+        preferences, slots: slots, small: small, nursing: false, hidden: false)
+      for nursing in [false, true] {
         let rows = QuickLogFace.layout(
-          preferences, slots: slots, small: small, nursing: nursing, pumping: pumping, hidden: true)
-        #expect(rows == idle, "\(preferences) \(nursing) \(pumping)")
+          preferences, slots: slots, small: small, nursing: nursing, hidden: true)
+        #expect(rows == idle, "\(preferences) \(nursing)")
         let tiles = rows.joined()
-        let actions = tiles.map { QuickLogFace.action($0, nursing: nursing, pumping: pumping) }
+        let actions = tiles.map { QuickLogFace.action($0, nursing: nursing) }
         #expect(actions.contains(.stopNursing) == (nursing && tiles.contains(.nursing)))
-        #expect(actions.contains(.stopPumping) == (pumping && tiles.contains(.pump)))
         #expect(!(nursing && actions.contains(.startNursing)))
-        #expect(!(pumping && actions.contains(.startPumping)))
       }
     }
-    for (nursing, pumping) in Self.states {
+    for nursing in [false, true] {
       let rows = QuickLogFace.layout(
-        LogButtonPreferences(), small: small, nursing: nursing, pumping: pumping, hidden: true)
+        LogButtonPreferences(), small: small, nursing: nursing, hidden: true)
       #expect(rows == [[.bottle, .mixed], [.nursing, .pump]])
     }
-    // Pump hidden in Today with a pump running: no key added or displaced; Pump stops in the app.
-    let pumpRunning = QuickLogFace.layout(
-      LogButtonPreferences(hidden: [.pump]), small: small, nursing: false, pumping: true,
-      hidden: true)
-    #expect(pumpRunning == [[.bottle, .mixed], [.nursing]])
     // A custom Small pick without Nursing: a running feed adds no key while hidden.
     let picked = QuickLogFace.layout(
-      LogButtonPreferences(), slots: Self.choices[4].1, small: true, nursing: true, pumping: false,
-      hidden: true)
+      LogButtonPreferences(), slots: Self.choices[4].1, small: true, nursing: true, hidden: true)
     #expect(picked == [[.pump, .bottle], [.wet]])
   }
 
   /// VoiceOver while hidden: a timer key says only its kind, the same idle or running.
   @Test func quickLogPlaceholderSpeechHidesTimerState() {
-    let pairs: [(QuickLogAction, QuickLogAction)] = [
-      (.startNursing, .stopNursing), (.startPumping, .stopPumping),
-    ]
-    for (start, stop) in pairs {
-      let name = QuickLogFace.hiddenName(start)
-      #expect(name != nil && name == QuickLogFace.hiddenName(stop))
-      #expect(!(name ?? "").contains("Start") && !(name ?? "").contains("Stop"))
+    for action in [QuickLogAction.startNursing, .stopNursing] {
+      #expect(QuickLogFace.hiddenName(action) == "Nursing")
     }
     #expect(QuickLogFace.hiddenName(.wet) == nil && QuickLogFace.hiddenName(nil) == nil)
   }

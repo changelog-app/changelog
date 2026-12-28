@@ -191,23 +191,6 @@ extension ShippedFlowsTests {
       try tour.require(tour.row("Pump, 90 milliliters"))
       try tour.press(tour.tab("Today"))
     }
-    tour.step("radial-pump-stop", flow: "radial") {
-      try tour.press(app.buttons["logPump"])
-      try tour.press(app.buttons["Start pumping"])
-      try tour.require(app.buttons["stopPumping"])
-      // Advance the QA clock. Both the start and backdated end stay in the past.
-      tour.launch("light", journal: journal, hour: "13", extra: options)
-      try dragRadial("stopPumping", in: tour)
-      let skip = app.buttons["skipPumpAmount"]
-      try tour.require(skip)
-      try tour.require(tour.labeled("Pump saved, 45 minutes"))
-      tour.preserveEvidence(audit: false)
-      try tour.press(skip)
-      try tour.require(app.buttons["logPump"])
-      try tour.press(tour.tab("Timeline"))
-      try tour.require(tour.row("Pump, 45 minutes"))
-      try tour.check(tour.rows("Pump").count == 2, "Expected a finished preset and a stopped pump")
-    }
   }
 
   @MainActor

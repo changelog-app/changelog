@@ -104,14 +104,14 @@ struct QuickLogRecoveryTests {
 
   @Test func staleStopRetryLeavesReplacementRunning() async throws {
     try await CareShortcutsTests.withEnvironment { env, url in
-      let start = CareEvent(kind: .pumpStart)
+      let start = CareEvent(kind: .nursingStart(side: .left))
       try await env.journal.append(start)
       let store = QuickLogStore(journal: journal(at: url, dropping: 1), publisher: .discarding)
       await store.refresh()
-      let stop = CareEvent(kind: .pumpStop(startID: start.id))
+      let stop = CareEvent(kind: .nursingStop(startID: start.id))
       #expect(await !store.save(stop))
-      let landed = CareEvent(kind: .pumpStop(startID: start.id))
-      let replacement = CareEvent(kind: .pumpStart)
+      let landed = CareEvent(kind: .nursingStop(startID: start.id))
+      let replacement = CareEvent(kind: .nursingStart(side: .left))
       try await env.journal.append(landed)
       try await env.journal.append(replacement)
       #expect(await !store.retry(stop.id))
@@ -121,7 +121,7 @@ struct QuickLogRecoveryTests {
       }
       #expect(store.resultID == stop.id)
       #expect(store.failures.isEmpty)
-      #expect(store.summary?.openPump == replacement)
+      #expect(store.summary?.openNursing == replacement)
       #expect(try await env.journal.load() == [start, landed, replacement])
     }
   }
@@ -318,8 +318,8 @@ extension QuickLogRecoveryTests {
       let start = CareEvent(date: end.addingTimeInterval(-60), kind: .pumpStart)
       let pump = CareEvent(
         date: end, kind: timed ? .pumpStop(startID: start.id) : .pump(amount: nil, duration: 60))
-      if timed { try await env.journal.append(start) }
-      try await env.journal.append(pump)
+      if timed { try await env.journal.appendUnchecked(start) }
+      try await env.journal.appendUnchecked(pump)
       let store = QuickLogStore(journal: journal(at: url, dropping: 1), publisher: .discarding)
       await store.refresh()
       let original = try #require(store.entries.first)
@@ -337,33 +337,24 @@ extension QuickLogRecoveryTests {
     }
   }
 
-  @Test(arguments: [true, false])
-  func backdatedStartRetryRejectsNewOverlap(pump: Bool) async throws {
+  @Test func backdatedStartRetryRejectsNewOverlap() async throws {
     try await CareShortcutsTests.withEnvironment { env, url in
       let date = Date.now.addingTimeInterval(-120)
       let nursing = CareEvent(date: date.addingTimeInterval(-120), kind: .nursingStart(side: nil))
-      if !pump {
-        try await env.journal.append(nursing)
-        try await env.journal.append(
-          CareEvent(date: date.addingTimeInterval(-60), kind: .nursingStop(startID: nursing.id)))
-      }
+      try await env.journal.append(nursing)
+      try await env.journal.append(
+        CareEvent(date: date.addingTimeInterval(-60), kind: .nursingStop(startID: nursing.id)))
       let store = QuickLogStore(journal: journal(at: url, dropping: 1), publisher: .discarding)
       await store.refresh()
-      let pending = CareEvent(date: date, kind: pump ? .pumpStart : .nursingStart(side: nil))
+      let pending = CareEvent(date: date, kind: .nursingStart(side: nil))
       #expect(await !store.save(pending))
-      let end = date.addingTimeInterval(60)
-      if pump {
-        try await env.journal.append(CareEvent(date: end, kind: .pump(amount: nil, duration: 90)))
-      } else {
-        let edited = Entry.nursing(start: nursing.date, end: end, side: nil)
-        try await env.journal.append(
-          CareEvent(kind: .correction(entryID: nursing.id, replacement: edited)))
-      }
+      let edited = Entry.nursing(start: nursing.date, end: date.addingTimeInterval(60), side: nil)
+      try await env.journal.append(
+        CareEvent(kind: .correction(entryID: nursing.id, replacement: edited)))
       let bytes = try Data(contentsOf: url)
       #expect(await !store.retry(pending.id))
       #expect(store.failures.isEmpty)
       #expect(store.summary?.openNursing == nil)
-      #expect(store.summary?.openPump == nil)
       #expect(try Data(contentsOf: url) == bytes)
     }
   }

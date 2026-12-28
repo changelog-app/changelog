@@ -10,7 +10,7 @@ final class ShippedFlowsTests: XCTestCase {
       redactedWidgetFaces(tour)
       customize(tour)
       sharedFlows(tour)
-      pumpStopOunces(tour)
+      pumpOunces(tour)
       return try tour.finish()
     }
     tour.launch("light", interval: nil, extra: automaticEstimateArguments)
@@ -51,7 +51,7 @@ final class ShippedFlowsTests: XCTestCase {
     // Restore changes the shared display units; both later tours set their own baseline.
     backup(tour)
     widgetLatestFeed(tour)
-    pumpStopOunces(tour)
+    pumpOunces(tour)
     try tour.finish()
   }
 }
@@ -170,23 +170,8 @@ extension ShippedFlowsTests {
       try tour.press(app.buttons["switchSide"])
       try tour.require(tour.labeled("Nursing, left side"))
     }
-    tour.step("concurrent-timers") {
+    tour.step("pump-saved") {
       try tour.press(app.buttons["logPump"])
-      try tour.press(app.buttons["Start pumping"])
-      try tour.require(tour.element("runningPump"))
-      try tour.require(feed)
-      try tour.require(app.buttons["stopPumping"])
-      try tour.require(app.buttons["stopNursing"])
-    }
-    tour.step("pump-stop-amount") {
-      try tour.press(app.buttons["stopPumping"])
-      app.enterAmount("60", field: "pumpAmount")
-      try tour.press(app.buttons["addPumpAmount"])
-      try tour.require(tour.banner("Pump amount saved"))
-    }
-    tour.step("past-pump") {
-      try tour.press(app.buttons["logPump"])
-      try tour.press(app.buttons["Log a past pump"])
       app.enterAmount("90", field: "pumpAmount")
       try tour.press(app.buttons["savePump"])
       try tour.require(tour.banner("Pump saved"))

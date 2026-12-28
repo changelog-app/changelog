@@ -55,8 +55,8 @@ struct FeedTimerLiveActivity: Widget {
     TimerSample.running
   }
 
-  #Preview("Pumping", as: .dynamicIsland(.expanded), using: TimerSample.attributes) {
-    FeedTimerLiveActivity(kindForSession: { _ in .pumping })
+  #Preview("Expanded", as: .dynamicIsland(.expanded), using: TimerSample.attributes) {
+    FeedTimerLiveActivity(kindForSession: { _ in .nursing })
   } contentStates: {
     TimerSample.running
   }

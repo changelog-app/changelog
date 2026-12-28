@@ -14,8 +14,7 @@ struct FeedTimerFaceLayoutTests {
       ("running", 14, false), ("long running", 860, false), ("stopped", 860, true),
     ] {
       let faces: [(FeedTimerKind?, Side?)] = [
-        (.nursing, .left), (.nursing, .right), (.nursing, .both), (.nursing, nil), (.pumping, nil),
-        (nil, nil),
+        (.nursing, .left), (.nursing, .right), (.nursing, .both), (.nursing, nil), (nil, nil),
       ]
       for (kind, side) in faces {
         let timerState = FeedTimerAttributes.ContentState(
@@ -50,11 +49,10 @@ struct FeedTimerFaceLayoutTests {
     state: String
   ) throws {
     var elements: Set<String> = ["time"]
-    if let kind = face.kind {
+    if face.kind != nil {
       elements.formUnion(["kind glyph", "kind label"])
       if face.state.endedAtMs == nil {
-        elements.formUnion(["stop glyph", "stop label"])
-        if kind == .nursing { elements.insert("switch label") }
+        elements.formUnion(["stop glyph", "stop label", "switch label"])
         if face.switched { elements.insert("checkmark") }
       }
     }

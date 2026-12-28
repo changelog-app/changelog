@@ -67,9 +67,8 @@ struct EntryDraft {
     case .pumping(let start):
       kind = .pump
       date = start
-      end = Date()
-      hasEnd = false
-      hasDuration = true
+      end = start
+      hasDuration = false
     case .pump(let end, let amount, let duration):
       kind = .pump
       self.end = end
@@ -120,7 +119,7 @@ struct EntryDraft {
     }
   }
 
-  var showsAmount: Bool { kind == .bottle || (kind == .pump && hasEnd) }
+  var showsAmount: Bool { kind == .bottle || kind == .pump }
 
   private var duration: TimeInterval? {
     guard hasDuration else { return nil }
@@ -148,12 +147,7 @@ struct EntryDraft {
     case .nursing: .nursing(start: date, end: hasEnd ? end : nil, side: side)
     case .measurement: .growth(date: date, measurement: growth.measurement)
     case .note: .note(date: date, text: NoteText.normalized(note) ?? "")
-    case .pump:
-      if hasEnd {
-        .pump(end: end, amount: amountValidation.volume, duration: duration)
-      } else {
-        .pumping(start: date)
-      }
+    case .pump: .pump(end: end, amount: amountValidation.volume, duration: duration)
     }
   }
 }

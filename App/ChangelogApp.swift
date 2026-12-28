@@ -155,9 +155,8 @@ struct PebbleRoot: View {
           .environment(\.ownsStopFocus, nativeAccessoryEnabled)
       }
       .overlay { RadialOverlay(radial: radial) }
-      .pumpStopSheet(store: store)
-      .sheet(isPresented: $store.timelinePastPumpPresented) {
-        PumpEntrySheet(mode: .past, store: store)
+      .sheet(isPresented: $store.timelinePumpPresented) {
+        PumpEntrySheet(store: store)
       }
       .fontDesign(.rounded)
       .tint(palette.tabSelected)
@@ -332,8 +331,7 @@ extension PebbleRoot {
   }
 
   private var showsAccessory: Bool {
-    page != .today
-      && (store.summary?.openNursing != nil || store.summary?.openPump != nil)
+    page != .today && store.summary?.openNursing != nil
   }
 
   private func journalNavigation<Content: View>(

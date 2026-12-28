@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# #568 evidence on SpringBoard: both timers, suspended rollover, Switch side and Stop.
+# #568 evidence on SpringBoard: the nursing timer, suspended rollover, Switch side and Stop.
 # CI job ci-ios-timer: builds the signed app itself; never locks a simulator outside CI.
 set -euo pipefail
 # shellcheck source=scripts/app-group.sh
@@ -109,8 +109,7 @@ sleep 2
 idb ui button LOCK --udid "$udid"
 for mode in light dark; do
   xcrun simctl ui "$udid" appearance "$mode"
-  pump_stop=""
-  spread=""
+  nursing_stop=""
   for _ in {1..20}; do
     sleep 1
     tree="$(idb ui describe-all --udid "$udid" --json)" || continue
@@ -131,25 +130,18 @@ for mode in light dark; do
       idb ui tap --udid "$udid" "${BASH_REMATCH[1]}" "${BASH_REMATCH[2]}"
       continue
     fi
-    # Two cards from one app can stack until tapped: tap the stack once, keep the frame from before.
-    if [[ -z "$spread" && "$result" =~ below\ ([0-9]+)\ ([0-9]+)$ ]]; then
-      spread=1
-      cp "$shot" "$out/$mode-lock-stacked.png"
-      idb ui tap --udid "$udid" "${BASH_REMATCH[1]}" "${BASH_REMATCH[2]}"
-      continue
-    fi
     [[ "$result" =~ ^[0-9]+\ [0-9]+$ ]] || continue
-    pump_stop="$result"
+    nursing_stop="$result"
     mv "$shot" "$out/$mode-live-lock-screen.png"
     break
   done
-  if [[ -z "$pump_stop" ]]; then
+  if [[ -z "$nursing_stop" ]]; then
     xcrun simctl io "$udid" screenshot "$out/$mode-lock-screen-miss.png" || true
     read_text "$out/$mode-lock-screen-miss.png" || true
-    echo "::error::Expected Nursing and Pumping with minutes and actions on $mode Lock Screen."
+    echo "::error::Expected Nursing with minutes and actions on $mode Lock Screen."
     exit 1
   fi
-  for surface in live-lock-screen live-island pump-island; do
+  for surface in live-lock-screen live-island; do
     if [[ "$(file -b --mime-type "$out/$mode-$surface.png")" != image/png ]]; then
       echo "::error::Missing $mode $surface timer evidence (#568)."
       exit 1
@@ -157,20 +149,20 @@ for mode in light dark; do
   done
 done
 
-# Stop only after both appearances. Nursing must remain on the locked phone.
-read -r x y <<< "$pump_stop"
+# Stop only after both appearances. The card must leave the locked phone.
+read -r x y <<< "$nursing_stop"
 idb ui tap --udid "$udid" "$x" "$y"
 for _ in {1..15}; do
   sleep 1
   shot="$RUNNER_TEMP/lock-after-stop.png"
   xcrun simctl io "$udid" screenshot "$shot" >/dev/null 2>&1 || continue
   result="$(read_text "$shot" 2>/dev/null)" || continue
-  if [[ "$result" == nursing-only* ]]; then
-    mv "$shot" "$out/lock-pump-stopped.png"
+  if [[ "$result" == stopped ]]; then
+    mv "$shot" "$out/lock-stopped.png"
     exit 0
   fi
 done
 xcrun simctl io "$udid" screenshot "$out/lock-stop-miss.png" || true
 read_text "$out/lock-stop-miss.png" || true
-echo "::error::Lock Screen Stop did not leave only Nursing."
+echo "::error::Lock Screen Stop left the timer card."
 exit 1

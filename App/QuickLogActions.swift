@@ -3,7 +3,7 @@ import SwiftUI
 import UIKit
 
 enum QuickLogSheet: Identifiable {
-  case picker, bottle, pastPump, estimateDetails
+  case picker, bottle, estimateDetails
   case entry(LogPicker.Kind)
   case addAmount(UUID, TimelineEntry)
   case edit(TimelineEntry)
@@ -13,7 +13,6 @@ enum QuickLogSheet: Identifiable {
     switch self {
     case .picker: "picker"
     case .bottle: "bottle"
-    case .pastPump: "pastPump"
     case .estimateDetails: "estimateDetails"
     case .entry(let kind): kind.rawValue
     case .addAmount(let target, _): target.uuidString
@@ -24,12 +23,16 @@ enum QuickLogSheet: Identifiable {
 }
 
 extension QuickLogStore {
-  func canOpenBottleSheet(_ account: AccountHolder, _ sheet: QuickLogSheet?) -> Bool {
+  func canOpen(
+    _ requested: LogSheetRequest.Sheet, _ account: AccountHolder, over sheet: QuickLogSheet?
+  ) -> Bool {
     guard phase == .ready, account.service?.isErasing != true,
-      !timelinePastPumpPresented, confirmedPumpStop == nil, journal === CareJournal.shared
+      !timelinePumpPresented, journal === CareJournal.shared
     else { return false }
     switch sheet {
-    case nil, .bottle, .estimateDetails: return true
+    case nil, .estimateDetails: return true
+    case .bottle: return requested == .bottle
+    case .entry(.pump): return requested == .pump
     default: return false
     }
   }
@@ -39,7 +42,6 @@ struct QuickLogActions: View {
   let store: QuickLogStore
   let preferences: LogButtonPreferences
   let showEntry: (LogPicker.Kind) -> Void
-  let showPastPump: () -> Void
 
   @Environment(\.dynamicTypeSize) private var typeSize
   private typealias GridSize = Pebble.Size.LogButtonGrid
@@ -98,13 +100,11 @@ struct QuickLogActions: View {
   }
 
   private var nursing: some View {
-    SessionSlot(
-      kind: .nursing, store: store, showEarlier: { showEntry(.nursing) }, showPastPump: showPastPump
-    )
+    NursingSlot(store: store, showEarlier: { showEntry(.nursing) })
   }
 
   private var pump: some View {
-    SessionSlot(kind: .pump, store: store, showPastPump: showPastPump)
+    PumpSlot(store: store) { showEntry(.pump) }
   }
 }
 
@@ -157,77 +157,61 @@ struct NursingSwitchButton: View {
   }
 }
 
-struct SessionSlot: View {
-  enum Kind { case nursing, pump }
-  let kind: Kind
+struct PumpSlot: View {
+  let store: QuickLogStore
+  var accessory = false
+  let open: () -> Void
+
+  var body: some View {
+    RadialSlotControl(
+      slot: .pump, store: store,
+      face: SlotFace(title: "Pump", glyph: "glyph-pump", accessory: accessory),
+      label: "Log pump", id: "logPump", primary: .action(open))
+  }
+}
+
+struct NursingSlot: View {
   let store: QuickLogStore
   var accessory = false
   var showEarlier: (() -> Void)?
-  let showPastPump: () -> Void
 
   @Environment(\.accessibilityReduceMotion) private var reduceMotion
   @Environment(\.accessibilityVoiceOverEnabled) private var voiceOver
   @Environment(\.accessibilitySwitchControlEnabled) private var switchControl
   @Environment(\.ownsStopFocus) private var ownsStopFocus
 
-  private var open: CareEvent? {
-    kind == .nursing ? store.summary?.openNursing : store.summary?.openPump
-  }
-  private var glyph: String { kind == .nursing ? "glyph-nurse" : "glyph-pump" }
-  private var title: String { kind == .nursing ? "Nursing" : "Pump" }
-  private var stopTitle: String { kind == .nursing ? "Stop nursing" : "Stop pumping" }
-
   var body: some View {
     let still = reduceMotion || voiceOver || switchControl
+    let running = store.summary?.openNursing
     Group {
-      if let open {
-        let face = SlotFace(title: stopTitle, glyph: glyph, stop: true, accessory: accessory)
+      if let running {
+        let face = SlotFace(
+          title: "Stop nursing", glyph: "glyph-nurse", stop: true, accessory: accessory)
         RadialSlotControl(
-          slot: kind == .nursing ? .stopNursing(open.id) : .stopPump(open.id), store: store,
-          face: face, label: stopTitle, id: kind == .nursing ? "stopNursing" : "stopPumping",
-          primary: .action {
-            save(kind == .nursing ? .nursingStop(startID: open.id) : .pumpStop(startID: open.id))
-          }, hint: stopHint, focusStop: focusStop(for: open.id) ? open.id : nil
+          slot: .stopNursing(running.id), store: store, face: face, label: "Stop nursing",
+          id: "stopNursing", primary: .action { save(.nursingStop(startID: running.id)) },
+          hint: "Ends and saves the feed",
+          focusStop: focusStop(for: running.id) ? running.id : nil
         )
         .transition(.opacity)
       } else {
-        let face = SlotFace(title: title, glyph: glyph, accessory: accessory)
+        let menu = QuickLogMenu.nursing(earlier: showEarlier) { side in
+          save(.nursingStart(side: side))
+        }
         RadialSlotControl(
-          slot: kind == .nursing ? .nursing : .pump, store: store, face: face,
-          label: kind == .nursing ? "Start nursing" : "Pump",
-          id: kind == .nursing ? "logNursing" : "logPump", primary: .menu(nativeMenu),
-          hint: kind == .pump ? "Start pumping or log a past pump" : nil
+          slot: .nursing, store: store,
+          face: SlotFace(title: "Nursing", glyph: "glyph-nurse", accessory: accessory),
+          label: "Start nursing", id: "logNursing", primary: .menu(menu)
         )
         .transition(.opacity)
       }
     }
-    .animation(still ? nil : .spring(response: 0.35, dampingFraction: 0.9), value: open?.id)
+    .animation(still ? nil : .spring(response: 0.35, dampingFraction: 0.9), value: running?.id)
   }
 
   private func focusStop(for id: UUID) -> Bool {
     guard ownsStopFocus, case .saved(let confirmed) = store.banner else { return false }
     return confirmed.id == id && store.radialMinutes(for: id) == nil
-  }
-
-  private var nativeMenu: UIMenu {
-    if kind == .nursing {
-      return QuickLogMenu.nursing(earlier: showEarlier) { side in
-        save(.nursingStart(side: side))
-      }
-    }
-    return UIMenu(children: [
-      UIAction(title: "Start pumping", image: UIImage(systemName: "play.fill")) { _ in
-        save(.pumpStart)
-      },
-      UIAction(title: "Log a past pump", image: UIImage(systemName: "plus")) { _ in showPastPump()
-      },
-    ])
-  }
-
-  private var stopHint: String {
-    if kind == .nursing { return "Ends and saves the feed" }
-    return store.summary?.openNursing == nil
-      ? "Ends and saves the pump" : "Ends and saves the pump. Nursing keeps running."
   }
 
   private func save(_ kind: CareEvent.Kind) {

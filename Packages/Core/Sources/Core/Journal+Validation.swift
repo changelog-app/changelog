@@ -25,12 +25,15 @@ extension Journal {
         entryID: id, replacement: replacement, timeline: timeline, now: currentTime,
         replacingNursingSplit: !seen.isEmpty && switches.allSatisfy { !seen.contains($0.id) })
       if let error { throw JournalError.invalidCorrection(error) }
-    case .nursingStart, .pumpStart:
+    case .nursingStart:
       _ = try timeline.transition(event.kind)
       try validateNewStart(event, timeline: timeline, now: currentTime)
-    case .nursingStop, .pumpStop:
+    case .nursingStop:
       if let outcome = try timeline.transition(event.kind) { return outcome }
       try Self.validateSessionTime(event, timeline: timeline, now: instant)
+    case .pumpStart, .pumpStop:
+      // Older versions timed pumps. Their events are only read now.
+      throw JournalError.invalidPumpTransition
     case .nursingSwitch:
       return try timeline.transition(event.kind)
     case .pumpAmount(let target, let amount):
@@ -44,7 +47,7 @@ extension Journal {
         excluding: event.id, timeline: timeline, now: currentTime)
       if let error { throw JournalError.invalidCorrection(error) }
     case .stopUndone(let id):
-      guard let open = timeline.undoReplacement(stopID: id),
+      guard let open = timeline.undoReplacement(stopID: id), case .nursing = open.value,
         CorrectionValidator.validate(
           entryID: open.id, replacement: open.value, timeline: timeline, now: currentTime) == nil
       else { throw JournalError.invalidStopUndo }

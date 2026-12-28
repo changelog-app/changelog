@@ -218,24 +218,22 @@ public struct Timeline: Sendable {
 }
 
 extension Timeline {
-  /// §3.4: nursing and pump transitions check the projection by session ID, not file order.
+  /// §3.4: nursing transitions check the projection by session ID, not file order.
   /// A closed session writes nothing. Journal checks local write times separately.
   func transition(_ kind: CareEvent.Kind) throws -> AppendOutcome? {
     switch kind {
     case .nursingStart where openSessions.contains(where: { $0.kind == .nursing }):
       throw JournalError.invalidNursingTransition
-    case .pumpStart where openSessions.contains(where: { $0.kind == .pumping }):
-      throw JournalError.invalidPumpTransition
     case .nursingStop(let id), .nursingSwitch(let id, _):
-      return try ended(id, .nursing, JournalError.invalidNursingTransition)
-    case .pumpStop(let id):
-      return try ended(id, .pumping, JournalError.invalidPumpTransition)
+      return try ended(id)
     default: return nil
     }
   }
 
-  func ended(_ id: UUID, _ kind: SessionKind, _ error: JournalError) throws -> AppendOutcome? {
-    guard let session = session(id), session.kind == kind else { throw error }
+  private func ended(_ id: UUID) throws -> AppendOutcome? {
+    guard let session = session(id), session.kind == .nursing else {
+      throw JournalError.invalidNursingTransition
+    }
     return session.end.map { .alreadyStopped(by: session.endedBy, at: $0) }
   }
 }

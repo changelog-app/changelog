@@ -121,7 +121,7 @@ extension XCTestCase {
   }
 
   enum QuickLogFixture: String, CaseIterable {
-    case idle, running, both, practice, demo, unavailable
+    case idle, running, practice, demo, unavailable
     case two, added, four
 
     var slots: String? {
@@ -143,15 +143,14 @@ extension XCTestCase {
         return self == .added ? chosen + ["Stop nursing, 12 minutes"] : chosen
       }
       if self == .four {
-        return ["Start pumping", "Log dirty diaper", "Start nursing", "Log bottle"]
+        return ["Log pump", "Log dirty diaper", "Start nursing", "Log bottle"]
       }
       if self == .practice || self == .demo || self == .unavailable {
         return ["Nursing", "Bottle", "Mixed", "Pump"].map { "Open Changelog, \($0)" }.sorted()
       }
       return [
         self == .idle ? "Start nursing" : "Stop nursing, 12 minutes",
-        self == .both ? "Stop pumping, 6 minutes" : "Start pumping",
-        "Log bottle", "Log mixed diaper",
+        "Log pump", "Log bottle", "Log mixed diaper",
       ].sorted()
     }
   }

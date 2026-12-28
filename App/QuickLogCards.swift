@@ -5,7 +5,6 @@ struct FeedCard: View {
   let store: QuickLogStore
   let summary: Summary
   let now: Date
-  var pumping = false
   let switchSide: (UUID, Side) -> Void
 
   @Environment(\.pebblePalette) private var palette
@@ -17,7 +16,7 @@ struct FeedCard: View {
 
   var body: some View {
     VStack(spacing: 4) {
-      if let open = pumping ? summary.openPump : summary.openNursing {
+      if let open = summary.openNursing {
         running(open)
       } else {
         lastFeed
@@ -29,7 +28,7 @@ struct FeedCard: View {
 
   @ViewBuilder private func running(_ open: CareEvent) -> some View {
     let side = summary.openSide
-    let title = pumping ? "Pumping" : FeedText.nursingTitle(side)
+    let title = FeedText.nursingTitle(side)
     let startTime = "Started \(open.date.formatted(date: .omitted, time: .shortened))"
     let started = RowSync(open.id, in: store)?.subtitle(after: startTime) ?? "\(startTime)."
     TimelineView(.periodic(from: open.date, by: 1)) { context in
@@ -38,7 +37,7 @@ struct FeedCard: View {
       let duration = Duration.seconds(seconds).formatted(
         .units(allowed: [.hours, .minutes, .seconds], width: .wide))
       VStack(spacing: 4) {
-        header(title, image: pumping ? Image("glyph-pump") : QuickLogGlyph.nursing(side).image)
+        header(title, image: QuickLogGlyph.nursing(side).image)
         timerDigits(seconds)
           .contentTransition(reduceMotion ? .identity : .numericText(countsDown: false))
           .animation(reduceMotion ? nil : .default, value: seconds)
@@ -47,13 +46,13 @@ struct FeedCard: View {
       .accessibilityLabel(title)
       .accessibilityValue("\(duration) elapsed. \(started)")
       .accessibilityAddTraits(.updatesFrequently)
-      .accessibilityIdentifier(pumping ? "runningPump" : "runningFeed")
+      .accessibilityIdentifier("runningFeed")
     }
     let start = Text(started)
       .font(Pebble.TypeStyle.rowSubtitle)
       .foregroundStyle(palette.textSecondary)
       .accessibilityHidden(true)
-    if pumping || typeSize.isAccessibilitySize {
+    if typeSize.isAccessibilitySize {
       start
     } else {
       let control = NursingSwitchButton(current: summary.openSide) { side in
@@ -211,13 +210,13 @@ struct RecordTray: View {
   }
 
   private var rows: [Record] {
-    let idle = summary.openNursing == nil && summary.openPump == nil
+    let idle = summary.openNursing == nil
     let nursingWasLast =
       (summary.lastNursingEnd ?? .distantPast) >= (summary.lastBottle?.date ?? .distantPast)
     return [
-      summary.openNursing == nil && !(idle && nursingWasLast) ? nursingRecord : nil,
+      idle && !nursingWasLast ? nursingRecord : nil,
       idle && !nursingWasLast ? nil : bottleRecord,
-      summary.openPump == nil ? pumpRecord : nil,
+      pumpRecord,
       diaperRecord,
     ].compactMap { $0 }
   }

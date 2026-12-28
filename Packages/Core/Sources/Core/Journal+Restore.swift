@@ -78,9 +78,21 @@ extension Journal {
         staged.append(0x0A)
       }
     }
+    let finished = try finishPumps(in: &staged)
     staged.append(bytes[history.offset...])
-    try installVerified(staged, events: merged)
+    try installVerified(staged, events: merged + finished.events)
+    checkpoint(finished)
     return inserted
+  }
+
+  /// A pump that still ran when this backup was made.
+  private func finishPumps(in staged: inout Data) throws -> Stamped {
+    let finished = finishedPumps(in: try Self.replay(staged))
+    for event in finished.events {
+      staged.append(try Self.line(for: event))
+      staged.append(0x0A)
+    }
+    return finished
   }
 
   private static func validateBackupHistory(

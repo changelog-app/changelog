@@ -21,7 +21,7 @@ public struct QuickLogWidgetLayout: Sendable {
   public let rows: [[Tile]]
 
   public init(
-    preferences: LogButtonPreferences, slots: [Slot] = [], small: Bool, nursing: Bool, pumping: Bool
+    preferences: LogButtonPreferences, slots: [Slot] = [], small: Bool, nursing: Bool
   ) {
     let capacity = small ? 4 : 5
     let settings = preferences.shown.map { kind -> Tile in
@@ -48,14 +48,10 @@ public struct QuickLogWidgetLayout: Sendable {
     }
     if tiles.isEmpty { tiles = Array(settings.prefix(capacity)) }
 
-    let stops: [Tile] = (nursing ? [.nursing] : []) + (pumping ? [.pump] : [])
-    let missing = stops.filter { !tiles.contains($0) }
-    let overflow = max(0, tiles.count + missing.count - capacity)
-    let replace = tiles.indices.reversed().filter { !stops.contains(tiles[$0]) }.prefix(overflow)
-    for (index, stop) in zip(replace.reversed(), missing) {
-      tiles[index] = stop
+    if nursing, !tiles.contains(.nursing) {
+      if tiles.count == capacity { tiles.removeLast() }
+      tiles.append(.nursing)
     }
-    tiles.append(contentsOf: missing.dropFirst(overflow))
     let firstRow = tiles.count == 5 ? 3 : 2
     rows = [Array(tiles.prefix(firstRow)), Array(tiles.dropFirst(firstRow))].filter { !$0.isEmpty }
   }

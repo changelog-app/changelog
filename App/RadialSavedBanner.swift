@@ -7,8 +7,7 @@ extension QuickLogStore {
       return AttributedString(RadialReceipt(event: event, minutes: minutes).announcement)
     }
     var text = AttributedString(
-      event.saveAnnouncement(
-        summary: summary, resumedNursing: resumedNursing, endedAt: timeline.session(event.id)?.end))
+      event.saveAnnouncement(endedAt: timeline.session(event.id)?.end))
     // Timeline moves VoiceOver to another row at the same time, which would cut this off.
     if case .correction(_, nil, _) = event.kind {
       text.accessibilitySpeechAnnouncementPriority = .high
@@ -29,7 +28,6 @@ struct RadialReceipt {
     case .nursingStart: "Feed started"
     case .nursingStop: "Feed saved"
     case .pump(let amount, _): amount.map { "Pump saved, \(volume($0))" } ?? "Pump saved"
-    case .pumpStop: "Pump saved"
     default: event.savedTitle
     }
   }
@@ -45,7 +43,7 @@ struct RadialReceipt {
       if side == .both { return "Both sides, at \(time)" }
       return side.map { "\($0.rawValue.capitalized) side, at \(time)" } ?? "At \(time)"
     case .pump: return "Ended \(time)"
-    case .nursingStop, .pumpStop:
+    case .nursingStop:
       if let entry {
         let seconds = event.date.timeIntervalSince(entry.value.date)
         let duration = FeedText.pastDuration(seconds: seconds, spoken: spoken)
@@ -62,7 +60,7 @@ struct RadialReceipt {
 
   var entryID: UUID {
     switch event.kind {
-    case .nursingStop(let startID), .pumpStop(let startID): startID
+    case .nursingStop(let startID): startID
     default: event.id
     }
   }
@@ -114,7 +112,7 @@ struct RadialSavedBanner: View {
 
   private func undo(_ entry: TimelineEntry) async {
     switch receipt.event.kind {
-    case .nursingStop, .pumpStop:
+    case .nursingStop:
       _ = await store.save(.stopUndone(stopID: receipt.event.id))
     default:
       _ = await store.correct(entry.id, replacement: nil, expecting: entry.value)

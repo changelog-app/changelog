@@ -203,16 +203,9 @@ extension QuickLogScreenshotTests {
     setRadialTextSize("large", in: app)
     dragRadial(app.buttons["logNursing"], in: app, radius: 120)
     try assertBackdatedTimer("runningFeed", in: app)
-    // The Pump ring logs a finished pump. Use the start sheet for an open timer.
-    tapWhenEnabled(app.buttons["logAnything"])
-    tapWhenEnabled(app.buttons["logPicker.pump"])
-    for _ in 0..<3 { tapWhenEnabled(app.buttons["whenEarlier"]) }
-    tapWhenEnabled(app.buttons["startPump"])
-    try assertBackdatedTimer("runningPump", in: app)
-    try captureRadialSlots(
-      [
-        ("stopNursing", "Stop nursing"), ("stopPumping", "Stop pumping"),
-      ], in: app)
+    let banner = app.staticTexts["radialSavedBanner"]
+    XCTAssertTrue(banner.waitForNonExistence(timeout: Self.busyTimeout))
+    try captureRadialSlots([("stopNursing", "Stop nursing")], in: app)
   }
 
   @MainActor
@@ -240,7 +233,7 @@ extension QuickLogScreenshotTests {
   ) throws {
     for size in ["large", "xxxLarge"] {
       // The narrowest button at the largest size is the one that drops its label.
-      let slots = size == "large" ? slots : slots.filter { $0.0 == "stopPumping" }
+      let slots = size == "large" ? slots : slots.filter { $0.0 == "stopNursing" }
       if slots.isEmpty { continue }
       setRadialTextSize(size, in: app)
       for (id, slot) in slots {
@@ -253,7 +246,7 @@ extension QuickLogScreenshotTests {
         let slug = slot.lowercased().replacingOccurrences(of: " ", with: "-")
         let suffix = size == "large" ? "-large" : ""
         try shoot(app, named: "radial-\(slug)\(suffix)-light")
-        let expectFallback = size == "xxxLarge" && id == "stopPumping" && frame.width <= 190
+        let expectFallback = size == "xxxLarge" && id == "stopNursing" && frame.width <= 190
         try checkHeldFace(
           button, slot: slot, touchX: frame.midX, expectLabel: expectFallback ? false : nil,
           in: app)

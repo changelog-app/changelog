@@ -283,12 +283,12 @@ extension SyncJournalTests {
       let earlier = Date(timeIntervalSince1970: now.timeIntervalSince1970 - 60)
       let relaunched = Journal(url: url, now: { earlier })
       try await relaunched.append(CareEvent(date: earlier, kind: .diaper(.dirty)))
-      let pump = CareEvent(date: now, kind: .pumpStart)
-      try await Journal(url: url, now: { now }).append(pump)
-      let stop = try await relaunched.stopObserved(nursingID: nil, pumpID: pump.id, at: now)
+      let feed = CareEvent(date: now, kind: .nursingStart(side: nil))
+      try await Journal(url: url, now: { now }).append(feed)
+      let stop = try await relaunched.stopObserved(nursingID: feed.id, at: now)
       let stamps = try await relaunched.load().map(\.hlc)
       #expect(stamps == (0...3).map { HLC(wall: nowMs, counter: $0) })
-      #expect(stop.map(\.hlc) == [stamps[3]])
+      #expect(stop?.hlc == stamps[3])
     }
   }
 

@@ -33,7 +33,8 @@ struct LogRestartTests {
     let removal = CareEvent(
       kind: .correction(entryID: removed.id, replacement: nil, observed: [removed.id]), by: mine)
     let running = CareEvent(date: began + 1_000, kind: .pumpStart, by: mine)
-    for event in [stop, note, edit, removed, removal, running] { try await journal.append(event) }
+    for event in [stop, note, edit, removed, removal] { try await journal.append(event) }
+    try await journal.appendUnchecked(running)
     return History(
       arrives: [feed.id, stop.id, bottle.id, edit.id, note.id], feed: [feed.id, stop.id])
   }

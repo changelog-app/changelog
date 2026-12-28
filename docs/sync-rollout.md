@@ -87,7 +87,7 @@ Owner setup: none. blocked_by: 2.
 Owner setup: none. blocked_by: 3, #240.
 
 - Projection per §3.3: sessions by start ID, clamped earliest stop, held
-  events, `openSessions` across nursing and pumping.
+  events, `openSessions` across nursing and pumping (pump timer gone since #807; old lines only).
 - Causal corrections with `observed`; undo stop reopens the same start ID; a
   deleted entry stays deleted.
 - `append` validates by session ID; a stop on a closed session writes nothing
@@ -233,11 +233,11 @@ Superseded 2026-12-23 ([#662](https://github.com/changelog-app/changelog/issues/
 Owner setup: none (uses O1, O2). blocked_by: 12, #230.
 
 - `FeedTimerAttributes` in the widget extension (§10); local start with
-  `.token` for nursing and pumping; uploads activity and push-to-start tokens.
+  `.token` for nursing (pumping too until #807); uploads activity and push-to-start tokens.
 - `push` creates a channel per nursing session and sends `la_start`,
   `la_update`, `la_end` (§9.2, §9.3); undo stop restarts; sweep deletes
   channels after 12 hours.
-- App ends closed and duplicate activities; relevance nursing 100, pumping 50.
+- App ends closed and duplicate activities.
 - Test: Live Activity payloads contain only the allowed keys (§9.3).
 - Synthetic Lock Screen and Dynamic Island screenshots.
 

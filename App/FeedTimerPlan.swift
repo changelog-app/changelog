@@ -16,7 +16,8 @@ struct FeedTimerPlan {
 
     init(_ events: [CareEvent], realAuthor: UUID? = nil) {
       self.realAuthor = realAuthor
-      open = Timeline(events: events, now: .now).openSessions
+      open = Timeline(events: events, now: .now).openSessions.filter { $0.kind == .nursing }
+      // Older versions also timed pumps. Their cards end here.
       let roots = events.compactMap { event -> UUID? in
         switch event.kind {
         case .nursingStart, .pumpStart: event.id
@@ -27,7 +28,7 @@ struct FeedTimerPlan {
       var stops: [UUID: UUID] = [:]
       for event in events {
         switch event.kind {
-        case .nursingStop(let id), .pumpStop(let id): stops[event.id] = id
+        case .nursingStop(let id): stops[event.id] = id
         default: break
         }
       }
@@ -41,10 +42,10 @@ struct FeedTimerPlan {
 
     static func localStart(after event: CareEvent, in events: [CareEvent]) -> UUID? {
       switch event.kind {
-      case .nursingStart, .pumpStart: return event.id
+      case .nursingStart: return event.id
       case .stopUndone(let stop):
         switch events.first(where: { $0.id == stop })?.kind {
-        case .nursingStop(let id), .pumpStop(let id): return id
+        case .nursingStop(let id): return id
         default: return nil
         }
       case .correction(let id, .some, _): return id

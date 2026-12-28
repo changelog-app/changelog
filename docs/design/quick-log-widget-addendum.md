@@ -29,14 +29,14 @@ Default on both sizes: Bottle, Mixed, Nursing, Pump. Wet and Dirty show only whe
   To show only Bottle and Nursing, choose those first and set the rest to Off.
 - iOS 27.3 never shows the parameter summary in Edit Widget, only the widget's description (editor captures on
   [#714](https://github.com/changelog-app/changelog/pull/714)). So the description carries the guidance, on both sizes:
-  “Empty slots follow Settings. Choose Off to show fewer buttons. On the small widget, a running timer can replace the
+  “Empty slots follow Settings. Choose Off to show fewer buttons. On the small widget, a running nursing timer can replace the
   last button so you can stop it.”
 
 ## B. Where does Stop go?
 
-Keep each selected timer in place. Start with Today's defaults. While running, show the session glyph and Stop.
-For an unselected session, append Stop if space permits. Otherwise replace the last non-running action.
-Keep both stops reachable, nursing first when both need space. Restore displaced buttons when sessions end. Never rewrite preferences.
+Nursing only ([#807](https://github.com/changelog-app/changelog/issues/807)). Keep a selected Nursing in place. Start with Today's defaults. While running, show the session glyph and Stop.
+For unselected Nursing, append Stop if space permits. Otherwise replace the last non-running action.
+Pump never counts and never takes a place. Restore the displaced button when nursing ends. Never rewrite preferences.
 
 Small uses two columns, 8 pt gaps, radius 18, glyph above caption; a 14 pt glyph
 when height is tight ([decision on #671](https://github.com/changelog-app/changelog/issues/671#issuecomment-8109860263)). Two buttons fill the height.
@@ -56,7 +56,9 @@ Synthetic Small captures check the same idle, running, and selected-slot fixture
 Bottle repeats the newest visible bottle with a positive amount in the current log at tap time.
 Reuse its amount and milk type together, like the radial middle slot. Never guess from a feed total or unit preset.
 Without a usable bottle, open Changelog's Bottle sheet. Save only on submission.
-Wet, Dirty and Mixed log their own kind immediately. Nursing and Pump start or stop their respective timer.
+Wet, Dirty and Mixed log their own kind immediately. Nursing starts or stops its timer.
+Pump saves nothing: it opens the Pump sheet in Changelog, on both sizes. VoiceOver: “Log pump”, hint “Opens Changelog.”
+A Pump key left from an older version logs nothing.
 
 Confirm on the tapped tile ([Pebble §§14–16](pebble-spec.md#14-copy)).
 Only after a verified save, keep the glyph and replace Bottle, Wet, Dirty or Mixed with “Logged”.

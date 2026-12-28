@@ -66,10 +66,7 @@ struct WidgetProviderTests {
         var key = try widgetAccess(member)
         key.real = realKey
         let local = WidgetSnapshot(
-          summary: Core.Summary(events: [
-            CareEvent(date: now, kind: .diaper(.wet)),
-            CareEvent(date: now, kind: .pumpStart),
-          ]),
+          summary: Core.Summary(events: [CareEvent(date: now, kind: .diaper(.wet))]),
           generatedAt: now)
         let generation = UUID()
         let sources = CareWidgetProvider.Sources(
@@ -90,7 +87,6 @@ struct WidgetProviderTests {
         #expect(snapshot.practice == false)
         #expect(snapshot.lastDiaper == (realKey ? now + 60 : now))
         #expect(snapshot.lastDiaperKind == (realKey ? nil : .wet))
-        #expect(snapshot.runningPumpStart == now)
 
         // Caught up since: this phone's own snapshot stands, totals included.
         var caughtUp = sources
@@ -264,14 +260,6 @@ extension WidgetProviderTests {
       return
     }
     #expect(entry.retryDate == now.addingTimeInterval(15 * 60))
-  }
-
-  @Test func pumpAloneKeepsStopAndMinuteUpdates() {
-    let snapshot = WidgetSnapshot(
-      summary: Summary(events: [CareEvent(date: now, kind: .pumpStart)]), generatedAt: now)
-    let entry = CareWidgetProvider { snapshot }.entry(isPreview: false, now: now)
-    #expect(entry.content.snapshot?.runningPumpStart == now)
-    #expect(entry.timeline.entries[1...60].allSatisfy { $0.content.snapshot == snapshot })
   }
 
   @Test func timelineKeepsEveryMinuteUntilItsRefreshThenTenMinuteSteps() {

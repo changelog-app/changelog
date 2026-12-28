@@ -138,10 +138,7 @@ struct LogDrawerSettings: DynamicProperty {
   }
 
   static func running(in summary: Summary?) -> Set<LogButtonKind> {
-    var kinds: Set<LogButtonKind> = []
-    if summary?.openNursing != nil { kinds.insert(.nursing) }
-    if summary?.openPump != nil { kinds.insert(.pump) }
-    return kinds
+    summary?.openNursing == nil ? [] : [.nursing]
   }
 }
 

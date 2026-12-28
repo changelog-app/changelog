@@ -253,7 +253,7 @@ extension JournalRestoreTests {
     try await withJournalFile { destination in
       let local = Journal(url: destination)
       try await local.append(nursing)
-      try await local.append(pump)
+      try await local.appendUnchecked(pump)
       var original = try Data(contentsOf: destination)
       original.append(Data(combined.utf8))
       try original.write(to: destination)

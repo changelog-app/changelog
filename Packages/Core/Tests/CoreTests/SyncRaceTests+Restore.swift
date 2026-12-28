@@ -10,7 +10,7 @@
     @Test func bothPhonesRestoreALogTheyMadeTogether() async throws {
       try await finishedFeed { phone, live, other, peer, feed, stop in
         let pump = event(20, .pumpStart, by: mine)
-        try await phone.append(pump)
+        try await phone.appendUnchecked(pump)
         try await phone.append(event(11, .stopUndone(stopID: stop), by: mine))
         try await other.append(event(35, .pump(amount: nil, duration: 600), by: partner))
         let theirs = event(12, .nursingStart(side: .left), by: partner)
@@ -21,7 +21,7 @@
         try await peer.synchronize()
         try await live.synchronize()
         try await phone.append(event(30, .nursingStop(startID: feed), by: mine))
-        try await phone.append(event(40, .pumpStop(startID: pump.id), by: mine))
+        try await phone.appendUnchecked(event(40, .pumpStop(startID: pump.id), by: mine))
         for session in [live, peer] { try await session.synchronize() }
         try await expectSame([phone, other])
         #expect(try await phone.load().map(\.id) != other.load().map(\.id))

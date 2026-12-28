@@ -18,11 +18,10 @@ public struct Summary: Equatable, Sendable {
   public private(set) var lastNursingSplit: NursingSplit?
   public private(set) var lastNursingEnd: Date?
   private(set) var lastFeedStart: Date?
-  public private(set) var openPump: CareEvent?
   public private(set) var lastPump: TimelineEntry?
 
   public private(set) var lastPumpAmount: Volume?
-  /// Every open session, all kinds, newest first. `openNursing`/`openPump` = newest of each kind.
+  /// Every open session, all kinds, newest first. `openNursing` = newest feed.
   public private(set) var openSessions: [Timeline.Session] = []
 
   public var lastMilkType: MilkType? {
@@ -51,8 +50,6 @@ public struct Summary: Equatable, Sendable {
         lastBottle = CareEvent(
           legacyID: entry.id, date: date, kind: .bottle(amount: amount, milk: milk))
         lastFeedStart = max(lastFeedStart ?? date, date)
-      case .pumping(let start) where openPump == nil:
-        openPump = CareEvent(legacyID: entry.id, date: start, kind: .pumpStart)
       case .pump(let end, let amount, _):
         if let amount, lastAmountEnd.map({ $0 < end }) ?? true {
           lastPumpAmount = amount

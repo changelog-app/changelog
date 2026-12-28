@@ -11,7 +11,7 @@ struct FeedTimerKindCacheTests {
     let closedIDs: Set<UUID> = [closed, UUID(), subdirectory]
 
     try FeedTimerKindCache.removeClosed(closedIDs, in: directory)
-    try FeedTimerKindCache.store(.pumping, for: closed.uuidString, in: directory)
+    try FeedTimerKindCache.store(.nursing, for: closed.uuidString, in: directory)
     try FeedTimerKindCache.store(.nursing, for: otherJournal.uuidString, in: directory)
     let folder = directory.appending(path: subdirectory.uuidString.lowercased())
     try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: false)
@@ -35,12 +35,15 @@ struct FeedTimerKindCacheTests {
     }
 
     #expect(resolve() == nil)
-    try FeedTimerKindCache.store(.pumping, for: identifier.lowercased(), in: directory)
-    #expect(resolve() == .pumping)
+    try FeedTimerKindCache.store(.nursing, for: identifier.lowercased(), in: directory)
+    #expect(resolve() == .nursing)
     let file = directory.appending(path: identifier.lowercased())
-    #expect(try Data(contentsOf: file) == Data("pumping".utf8))
-    try Data("unknown".utf8).write(to: file)
-    #expect(resolve() == nil)
+    #expect(try Data(contentsOf: file) == Data("nursing".utf8))
+    // Older versions also stored "pumping".
+    for kind in ["unknown", "pumping"] {
+      try Data(kind.utf8).write(to: file)
+      #expect(resolve() == nil)
+    }
     #expect(throws: CocoaError.self) {
       try FeedTimerKindCache.store(.nursing, for: "../other", in: directory)
     }

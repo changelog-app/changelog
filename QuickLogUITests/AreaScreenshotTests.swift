@@ -85,7 +85,7 @@ extension QuickLogScreenshotTests {
     XCTAssertTrue(stop.waitForNonExistence(timeout: Self.busyTimeout))
     app.terminate()
     app.launch()
-    try exerciseConcurrentTimers(app)
+    try exerciseTimers(app)
   }
 
   @MainActor

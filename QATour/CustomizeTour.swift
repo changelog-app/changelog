@@ -86,7 +86,7 @@ extension ShippedFlowsTests {
       try tour.require(app.buttons["logPicker.pump"])
       tour.launch("light", extra: suite + ["-qaShortcut", "pump"])
       try tour.requireProbe("reply=Pump saved.")
-      try tour.require(app.buttons["stopPumping"])
+      try tour.require(tour.element("lastPump"))
     }
   }
 
@@ -176,14 +176,9 @@ extension ShippedFlowsTests {
 
   @MainActor
   private func checkWidgetPumpHidden(in tour: QATour, mode: String, suite: [String]) throws {
-    tour.launch(mode, extra: quickLogFaceArguments(.both, mode: mode) + suite)
-    for size in ["small", "medium"] {
-      let face = tour.element("widget-\(size)")
-      try tour.require(face.buttons["Stop pumping, 6 minutes"])
-    }
     tour.launch(mode, extra: quickLogFaceArguments(.idle, mode: mode) + suite)
     let medium = tour.element("widget-medium")
     try tour.require(medium.buttons["Start nursing"])
-    try tour.check(!medium.buttons["Start pumping"].exists, "Pump still shows in the widget")
+    try tour.check(!medium.buttons["Log pump"].exists, "Pump still shows in the widget")
   }
 }

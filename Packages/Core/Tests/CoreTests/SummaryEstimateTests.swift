@@ -230,7 +230,7 @@ struct SummaryEstimateTests {
         kind: .pumpAmount(stopID: stop.id, amount: Volume(value: 75, unit: .milliliters)))
       let expected = NextFeedEstimate.around(bottle.date.addingTimeInterval(150 * 60))
       for event in [bottle, pump, stop, amount, CareEvent(kind: .stopUndone(stopID: stop.id))] {
-        try await journal.append(event)
+        try await journal.appendUnchecked(event)
         let summary = try await Summary(events: Journal(url: url).load())
         #expect(summary.nextFeedEstimate(intervalMinutes: 150) == expected)
         #expect(summary.lastBottle == bottle && summary.lastNursing == nil)

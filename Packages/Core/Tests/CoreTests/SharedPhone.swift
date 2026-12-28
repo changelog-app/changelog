@@ -50,6 +50,13 @@
       return event.id
     }
 
+    /// As versions with a pumping timer wrote it.
+    func logOld(_ minutes: Double, _ kind: CareEvent.Kind) async throws -> UUID {
+      let event = CareEvent(date: noon + minutes * 60, kind: kind, by: join)
+      try await journal.appendUnchecked(event)
+      return event.id
+    }
+
     /// The sync record as an older build left it.
     func rewriteState(_ change: (inout [String: Any]) -> Void) throws {
       try rewrite("live-real-", change)
@@ -91,7 +98,7 @@
 
   /// All a widget draws. `recent` only stands in for missing marks.
   struct DrawnWidget: Equatable {
-    let running: [Date?]
+    let running: Date?
     let side: Side?
     let lastFeed: WidgetSnapshot.LastFeed?
     let times: [Date?]
@@ -103,7 +110,7 @@
     let unit: VolumeUnit?
 
     init(_ snapshot: WidgetSnapshot) {
-      running = [snapshot.runningFeedStart, snapshot.runningPumpStart]
+      running = snapshot.runningFeedStart
       side = snapshot.runningFeedSide
       lastFeed = snapshot.lastFeed
       times = [snapshot.lastFeedStart, snapshot.lastDiaper]

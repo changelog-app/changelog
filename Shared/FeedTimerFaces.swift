@@ -45,12 +45,6 @@ extension Side? {
   }
 }
 
-extension FeedTimerKind {
-  fileprivate var stopLabel: LocalizedStringKey {
-    self == .nursing ? "Stop nursing" : "Stop pumping"
-  }
-}
-
 @MainActor
 struct FeedTimerFace {
   let sessionID: String
@@ -65,7 +59,6 @@ struct FeedTimerFace {
   var title: String {
     switch kind {
     case .nursing: side.nursingTitle
-    case .pumping: "Pumping"
     case nil: "Elapsed time"
     }
   }
@@ -75,8 +68,8 @@ struct FeedTimerFace {
   }
 
   @ViewBuilder var compactLeading: some View {
-    if let kind {
-      glyph(kind, palette: .dark, size: 21)
+    if kind != nil {
+      glyph(palette: .dark, size: 21)
         .accessibilityHidden(true)
     }
   }
@@ -96,8 +89,8 @@ struct FeedTimerFace {
   }
 
   @ViewBuilder var minimal: some View {
-    if let kind {
-      glyph(kind, palette: .dark, size: 21)
+    if kind != nil {
+      glyph(palette: .dark, size: 21)
         .accessibilityLabel(Text(title))
         .accessibilityValue(elapsed.text(spoken: true))
     } else {
@@ -105,14 +98,10 @@ struct FeedTimerFace {
     }
   }
 
-  func glyphName(_ kind: FeedTimerKind) -> String {
-    kind == .pumping ? "glyph-pump" : side == nil ? "circle" : CareGlyph.nursing(side)
-  }
+  var glyphName: String { side == nil ? "circle" : CareGlyph.nursing(side) }
 
-  fileprivate func glyph(
-    _ kind: FeedTimerKind, palette: PebblePalette, size: CGFloat
-  ) -> some View {
-    let name = glyphName(kind)
+  fileprivate func glyph(palette: PebblePalette, size: CGFloat) -> some View {
+    let name = glyphName
     let symbol = name.hasPrefix("circle")
     // The half circles have 19 pt of ink on a 24 pt canvas. Symbols fill theirs.
     let ink = symbol ? size * 19 / 24 : size
@@ -146,13 +135,8 @@ private struct FeedTimerCard: View {
           summary
           HStack(spacing: 10) {
             switchSide
-            stop(.nursing)
+            stop
           }
-        }
-      } else if face.kind == .pumping && face.state.endedAtMs == nil {
-        HStack(spacing: 10) {
-          summary
-          stop(.pumping)
         }
       } else {
         summary
@@ -169,30 +153,22 @@ private struct FeedTimerCard: View {
 
   private var summary: some View {
     HStack(spacing: 10) {
-      if let kind = face.kind {
-        face.glyph(kind, palette: palette, size: 24)
+      if face.kind != nil {
+        face.glyph(palette: palette, size: 24)
           .frame(width: 36, height: 36)
           .widgetLayoutMark(.container)
           .background(expanded ? Color.clear : palette.chipFill, in: Circle())
           .accessibilityHidden(true)
-        if kind == .pumping {
-          VStack(alignment: .leading, spacing: 0) {
-            Text(face.title).foregroundStyle(palette.textPrimary)
-              .widgetLayoutMark(.text, "kind label")
-            time
-          }
-        } else {
-          // One line, or "Nursing," above "left side".
-          Text(face.title.replacing(" side", with: "\u{A0}side"))
-            .foregroundStyle(palette.textPrimary)
-            .lineLimit(2)
-            .widgetLayoutMark(.text, "kind label")
-            .layoutPriority(1)
-          Spacer(minLength: 0)
-          // A ticking text takes the rest of the row there, so align inside it.
-          time.multilineTextAlignment(.trailing)
-            .frame(minWidth: timeWidth, alignment: .trailing)
-        }
+        // One line, or "Nursing," above "left side".
+        Text(face.title.replacing(" side", with: "\u{A0}side"))
+          .foregroundStyle(palette.textPrimary)
+          .lineLimit(2)
+          .widgetLayoutMark(.text, "kind label")
+          .layoutPriority(1)
+        Spacer(minLength: 0)
+        // A ticking text takes the rest of the row there, so align inside it.
+        time.multilineTextAlignment(.trailing)
+          .frame(minWidth: timeWidth, alignment: .trailing)
       } else {
         time.multilineTextAlignment(.center)
       }
@@ -243,7 +219,7 @@ private struct FeedTimerCard: View {
     .privacySensitive()
   }
 
-  private func stop(_ kind: FeedTimerKind) -> some View {
+  private var stop: some View {
     Button(intent: StopFeedTimerIntent(sessionID: face.sessionID)) {
       HStack(spacing: large ? 6 : 10) {
         RoundedRectangle(cornerRadius: 3).frame(width: 12, height: 12)
@@ -258,7 +234,7 @@ private struct FeedTimerCard: View {
       .background(palette.stopFill, in: Capsule())
     }
     .buttonStyle(.plain)
-    .accessibilityLabel(Text(kind.stopLabel))
+    .accessibilityLabel(Text("Stop nursing"))
     .privacySensitive()
   }
 }

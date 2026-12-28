@@ -32,12 +32,10 @@ struct RunningFeedAccessory: View {
 
   @ViewBuilder private func slots(_ summary: Summary) -> some View {
     if !typeSize.isAccessibilitySize || summary.openNursing != nil {
-      SessionSlot(kind: .nursing, store: store, accessory: true, showPastPump: {})
+      NursingSlot(store: store, accessory: true)
     }
-    if !typeSize.isAccessibilitySize || summary.openPump != nil {
-      SessionSlot(kind: .pump, store: store, accessory: true) {
-        store.timelinePastPumpPresented = true
-      }
+    if !typeSize.isAccessibilitySize {
+      PumpSlot(store: store, accessory: true) { store.timelinePumpPresented = true }
     }
     if includesSwitch, let open = summary.openNursing {
       NursingSwitchButton(current: summary.openSide) { side in

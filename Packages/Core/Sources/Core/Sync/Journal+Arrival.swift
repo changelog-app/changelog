@@ -43,11 +43,6 @@ extension Journal {
     return Arrival(
       ready: lines.filter { Self.remoteID($0).map(waiting.contains) != true }, kept: kept)
   }
-
-  private static func fitsOneLine(_ event: CareEvent) -> Bool {
-    // Its clock is set on writing and can take a few more digits.
-    ((try? line(for: event))?.count).map { $0 <= maximumLineBytes - 16 } ?? false
-  }
 }
 
 extension Timeline {
@@ -59,7 +54,7 @@ extension Timeline {
     guard !openSessions.isEmpty else { return [:] }
     let merged = Timeline(events: events, now: now)
     return openSessions.reduce(into: [:]) { kept, session in
-      guard let value = correctionTarget(session.id)?.value,
+      guard session.kind == .nursing, let value = correctionTarget(session.id)?.value,
         let target = merged.correctionTarget(session.id), target.hidden || !target.value.isRunning
       else { return }
       if target.hidden {
@@ -75,9 +70,6 @@ extension Timeline {
 
   /// The deletion stays (#279). What still runs becomes an entry of its own.
   private func continuing(_ session: Session, author: UUID) -> [CareEvent] {
-    guard session.kind == .nursing else {
-      return [CareEvent(date: session.start, kind: .pumpStart, by: author)]
-    }
     let start = CareEvent(
       date: session.start, kind: .nursingStart(side: startSide(for: session.id)), by: author)
     return [start]

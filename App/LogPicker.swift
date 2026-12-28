@@ -128,7 +128,7 @@ struct LogDestination: View {
     case .bottle: BottleEntrySheet(store: store)
     case .diaper: DiaperEntrySheet(store: store)
     case .nursing: NursingEntrySheet(store: store)
-    case .pump: PumpEntrySheet(mode: .choice, store: store)
+    case .pump: PumpEntrySheet(store: store)
     case .growth, .note:
       EntryEditor(store: store, creating: kind == .growth ? .measurement : .note)
         .presentationDetents([.large])

@@ -12,15 +12,12 @@ import XCTest
       app.launch()
 
       let stopNursing = app.buttons["stopNursing"]
-      let stopPumping = app.buttons["stopPumping"]
       let start = app.buttons["logNursing"]
       XCTAssertTrue(start.waitForExistence(timeout: 10))
       start.tap()
       // Menus and sheets appear late while a fresh simulator still migrates data (merge group 49806153859:
       // `Failed to tap "Left" Button: No matches found`, 150 s; the PR run passed in 55 s).
       tap(app.buttons["Left"], until: stopNursing)
-      app.buttons["logPump"].tap()
-      tap(app.buttons["Start pumping"], until: stopPumping)
       app.buttons["logDiaper"].tap()
       tapWhenShown(app.buttons["Wet"])
 
@@ -32,7 +29,6 @@ import XCTest
       let switchSide = app.buttons["switchSide"]
       reveal(switchSide, in: scroll, towardTop: true)
       assertActionable(stopNursing)
-      assertActionable(stopPumping)
       switchSide.tap()
       XCTAssertTrue(switchSide.wait(for: \.label, toEqual: "Switch to left", timeout: 10))
       stopNursing.tap()
@@ -41,15 +37,6 @@ import XCTest
       XCTAssertTrue(
         app.staticTexts["savedBanner"].wait(
           for: \.label, toEqual: "Feed saved", timeout: 10))
-      reveal(retry, in: scroll, towardTop: false)
-      assertActionable(discard)
-      assertActionable(stopPumping)
-
-      stopPumping.tap()
-      let skip = app.buttons["skipPumpAmount"]
-      XCTAssertTrue(skip.waitForExistence(timeout: 10))
-      skip.tap()
-      XCTAssertTrue(stopPumping.waitForNonExistence(timeout: 10))
       reveal(retry, in: scroll, towardTop: false)
       assertActionable(discard)
       retry.tap()

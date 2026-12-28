@@ -12,35 +12,26 @@ enum LockProof {
       let image = CGImageSourceCreateImageAtIndex(source, 0, nil)
     else { exit(2) }
     let lines = try TimerReading.read(image, island: false)
-    // iOS asks once, "Allow Live Activities from Changelog?", and stacks the cards until then. Run 51533126638:
+    // iOS asks once, "Allow Live Activities from Changelog?". Run 51533126638:
     // the accessibility tree had no Allow button, so tap it by its text.
     let prompt = lines.contains { $0.text.contains("Allow Live Activities") }
     if prompt, let allow = lines.first(where: { $0.text == "Allow" })?.center {
       print("allow", Int(allow.x * CGFloat(image.width) / 3), Int(allow.y * CGFloat(image.height) / 3))
       return
     }
-    let nursing = TimerReading.card("Nursing", in: lines)
-    let pump = TimerReading.card("Pumping", in: lines)
-    // A miss names what Vision read; the capture script shows it with the miss frame.
-    let miss = Data(("Read: " + lines.map(\.measured).joined(separator: " | ") + "\n").utf8)
-    // The tour starts on the left and switches before the phone locks.
-    guard TimerReading.valid(nursing, nursing: true, side: "right"),
-      TimerReading.styled(nursing, nursing: true) else {
-      FileHandle.standardError.write(miss)
-      exit(1)
-    }
-    if pump.isEmpty, lines.filter({ $0.text.contains("Stop") }).count == 1 {
-      print("nursing-only")
-      // iOS may stack one app's cards: the edge of the one behind shows just below Nursing's buttons.
-      if let stop = nursing.first(where: { $0.text.contains("Stop") })?.center {
-        print("below", Int(image.width) / 6, Int(stop.y * CGFloat(image.height) / 3) + 42)
-      }
+    // Nothing to stop: the card left. A dark screen reads no lines at all.
+    if !lines.isEmpty, !lines.contains(where: { $0.text.contains("Stop") }) {
+      print("stopped")
       return
     }
-    guard TimerReading.valid(pump, nursing: false), TimerReading.styled(pump, nursing: false),
-      let stop = pump.first(where: { $0.text.contains("Stop") })?.center
+    let nursing = TimerReading.card(in: lines)
+    // The tour starts on the left and switches before the phone locks.
+    guard TimerReading.valid(nursing, side: "right"), TimerReading.styled(nursing),
+      let stop = nursing.first(where: { $0.text.contains("Stop") })?.center
     else {
-      FileHandle.standardError.write(miss)
+      // A miss names what Vision read; the capture script shows it with the miss frame.
+      let read = lines.map(\.measured).joined(separator: " | ")
+      FileHandle.standardError.write(Data("Read: \(read)\n".utf8))
       exit(1)
     }
     // Pinned iPhone 17 screenshots are @3x; idb taps use points.

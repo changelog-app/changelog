@@ -4,7 +4,7 @@ import XCTest
 @MainActor
 extension WidgetScreenshotTests {
   func captureQuickLogFaces(in app: XCUIApplication) throws {
-    for fixture: QuickLogFixture in [.idle, .running, .both, .two, .four] {
+    for fixture: QuickLogFixture in [.idle, .running, .two, .four] {
       for mode in ["light", "dark"] {
         app.terminate()
         app.launchArguments =
@@ -33,26 +33,20 @@ extension WidgetScreenshotTests {
       app.terminate()
       app.launchArguments =
         ["-qaJournal", UUID().uuidString, "-AppleLocale", "en_US", "-AppleLanguages", "(en)"]
-        + quickLogFaceArguments(.both, mode: mode)
+        + quickLogFaceArguments(.running, mode: mode)
         + ["-UIPreferredContentSizeCategoryName", "UICTContentSizeCategoryXXL"]
         + ["-qaWidgetBoldText", "YES"]
       app.launch()
       let face = element("widget-medium", in: app)
       XCTAssertTrue(face.waitForExistence(timeout: Self.busyTimeout))
       XCTAssertEqual(
-        QuickLogFixture.both.observedButtons(in: face), QuickLogFixture.both.buttons)
-      let stops = [
-        ("Stop nursing, 12 minutes", "12min"),
-        ("Stop pumping, 6 minutes", "6min"),
-      ]
-      for (spoken, visible) in stops {
-        let key = face.buttons[spoken]
-        XCTAssertTrue(face.frame.contains(key.frame))
-        let text = try renderedText(in: key).lowercased().filter { !$0.isWhitespace }
-        XCTAssertTrue(text.contains("stop") && text.contains(visible), text)
-      }
+        QuickLogFixture.running.observedButtons(in: face), QuickLogFixture.running.buttons)
+      let key = face.buttons["Stop nursing, 12 minutes"]
+      XCTAssertTrue(face.frame.contains(key.frame))
+      let text = try renderedText(in: key).lowercased().filter { !$0.isWhitespace }
+      XCTAssertTrue(text.contains("stop") && text.contains("12min"), text)
       let attachment = XCTAttachment(screenshot: face.screenshot())
-      attachment.name = "widget-quick-log-medium-both-xxl-bold-\(mode)"
+      attachment.name = "widget-quick-log-medium-running-xxl-bold-\(mode)"
       attachment.lifetime = .keepAlways
       add(attachment)
     }

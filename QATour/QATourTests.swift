@@ -266,15 +266,6 @@ extension QATourTests {
     if app.buttons["Cancel"].exists { app.buttons["Cancel"].firstMatch.tap() }
     XCTAssertTrue(saveButton.waitForNonExistence(timeout: 10), "Sheet stayed open")
   }
-
-  @MainActor
-  func stopPumping() {
-    cancelSheet()
-    let stop = app.buttons["stopPumping"]
-    if stop.exists { press(stop) }
-    let skip = app.buttons["skipPumpAmount"]
-    if skip.waitForExistence(timeout: 5) { skip.tap() }
-  }
 }
 
 extension QATourTests {
@@ -306,34 +297,14 @@ extension QATourTests {
     })
   }
 
-  /// Pumping: past entry, timer across relaunch, stop and skip the amount.
   @MainActor
   private func pumping() {
-    let running = element("runningPump")
-    step("pump-past", flow: "pumping", restore: { self.cancelSheet() }, {
+    step("pump", flow: "pumping", restore: { self.cancelSheet() }, {
       press(app.buttons["logPump"])
-      app.buttons["Log a past pump"].tap()
-      XCTAssertTrue(app.buttons["savePump"].waitForExistence(timeout: 10), "Past pump sheet did not open")
+      XCTAssertTrue(app.buttons["savePump"].waitForExistence(timeout: 10), "Pump sheet did not open")
       app.enterAmount("90", field: "pumpAmount")
       app.buttons["savePump"].tap()
       assertSaved("Pump saved")
-    })
-    step("pump-start", flow: "pumping", restore: { self.stopPumping() }, {
-      press(app.buttons["logPump"])
-      app.buttons["Start pumping"].tap()
-      XCTAssertTrue(running.waitForExistence(timeout: 10), "Pump timer missing after start")
-    })
-    step("pump-relaunch", flow: "pumping", restore: { self.stopPumping() }, {
-      launch(mode)
-      XCTAssertTrue(running.waitForExistence(timeout: 15), "Pump timer lost after relaunch")
-    })
-    step("pump-stop", flow: "pumping", restore: { self.stopPumping() }, {
-      press(app.buttons["stopPumping"])
-      let skip = app.buttons["skipPumpAmount"]
-      XCTAssertTrue(skip.waitForExistence(timeout: 10), "Pump amount sheet missing after stop")
-      skip.tap()
-      XCTAssertTrue(app.buttons["logPump"].waitForExistence(timeout: 10), "Pump did not stop")
-      XCTAssertFalse(running.exists, "Pump timer still shown")
     })
   }
 }

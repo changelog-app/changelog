@@ -38,8 +38,8 @@ proof of enforcement.
   Gallery previews use synthetic data.
   The extension cannot read the private journal. Its local App Group file holds only
   the [approved fields](decisions/0002-storage.md#widget-snapshot). It excludes notes,
-  growth, names, milk type and all pump data except the running pump start.
-  Care times never displays pumps. Beside it, `phone.json` holds the running timers' start, two
+  growth, names, milk type and all pump data.
+  Care times never displays pumps. Beside it, `phone.json` holds the running nursing start, two
   settings and one ID computed from all entry IDs. The files stay unreadable until first unlock
   after restart and are excluded from backups. The remote widget answer has its own
   [field list](sync-design.md#94-widget-content).

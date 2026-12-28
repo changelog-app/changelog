@@ -57,19 +57,14 @@ public enum CorrectionValidator {
     case .nursingStart(let side):
       return backdateOverlap(
         .nursing(start: event.date, end: nil, side: side), for: event, timeline: timeline)
-    case .pumpStart:
-      return backdateOverlap(.pumping(start: event.date), for: event, timeline: timeline)
     case .pump(let amount, let duration):
       return backdateOverlap(
         .pump(end: event.date, amount: amount, duration: duration), for: event,
         timeline: timeline, point: duration == nil)
-    case .nursingStop(let id), .pumpStop(let id):
+    case .nursingStop(let id):
       // Stale or wrong-kind stops keep the journal's existing transition outcome.
-      guard let session = timeline.session(id), session.end == nil else { return nil }
-      switch (event.kind, session.kind) {
-      case (.nursingStop, .nursing), (.pumpStop, .pumping): break
-      default: return nil
-      }
+      guard let session = timeline.session(id), session.end == nil, session.kind == .nursing
+      else { return nil }
       // A concurrent correction can move the start after an ordinary stop's timestamp.
       // Keep the existing clamp for that race. Radial choices use the visible start.
       let start =

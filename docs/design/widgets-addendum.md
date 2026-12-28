@@ -27,7 +27,7 @@ Extends [`pebble-spec.md`](pebble-spec.md). Section numbers (§) refer to that f
 - **Today stays uncluttered.** The in-app line lives on Timeline (section 7).
 - **Whole minutes only.** One timeline entry per minute (existing). No seconds, no ticking text, no countdowns.
 - **System appearance only** in widgets. Widgets must read in tinted and clear Home Screen styles.
-- **Pumps.** Nursing and pumping can run together. Pumps are not feeds and stay off Care times (pump addendum §1). Quick log and Timeline show them.
+- **Pumps** have no timer ([#807](https://github.com/changelog-app/changelog/issues/807)), are not feeds and stay off Care times (pump addendum §1). Timeline shows them; Quick log opens their sheet.
 - **Units** follow `volumeUnit`.
 
 ## 2. Widget kinds
@@ -219,7 +219,7 @@ On the Home Screen in full color, idle keys get a 1 pt edge. Stop gets none.
 | Bottle | `LogLastBottleIntent` | Repeat the newest visible bottle with a positive amount and its own milk type. Without one, `OpenBottleSheetIntent` opens the sheet. Save only on submission in that case. |
 | Mixed | `QuickLogIntent` | The default diaper button ([#799](https://github.com/changelog-app/changelog/issues/799)). VoiceOver: "Log mixed diaper" |
 | Wet / Dirty | `QuickLogIntent` | Only when picked in Edit Widget |
-| Pump / Stop | `QuickLogIntent` | Stop shows from `runningPumpStart` (Q2) |
+| Pump | `OpenPumpSheetIntent` | Opens the Pump sheet in the app. Never saves, stops or counts |
 
 - **After a tap:** the app verifies the save through the same path Siri uses, then reloads widgets.
 - **Bottle units:** a Settings unit change republishes the current snapshot and reloads widgets without a journal read or save.
@@ -268,8 +268,6 @@ On the Home Screen in full color, idle keys get a 1 pt edge. Stop gets none.
 |---|---|---|
 | Idle | Section 5 | Section 7 |
 | Nursing running | Running bar to now; head shows elapsed; estimate hidden; "Started 2:29 PM" | Running bar and chip; tap opens the editor |
-| Pumping running (only) | Care times ignores pumps (pump addendum §1); Quick log shows it | Pump chip at its start; no bar (the line draws one bar, for nursing) |
-| Nursing and pumping | Nursing bar only | Nursing bar; pump chip at its start |
 | Estimate off | Foot line empty; no marker | No marker |
 | Estimate beyond now + 2 h | No marker; the foot line still states it (Q12) | n/a |
 | Dense day | Clusters (section 4) | Clusters; tap scrolls to the newest |
@@ -401,7 +399,7 @@ Targets as §15: 7:1 for primary text and timers, 4.5:1 for other text, 3:1 for 
   - Estimate: "Next feed estimate: around 3:36 PM."
   - Large: "Last 12 hours: 6 feeds, 300 milliliters by bottle, 5 wet, 3 dirty."
 - **Never read the hero string.** Spell durations. Don't announce every minute.
-- **Quick log:** read each button in slot order, not the last feed. "Start nursing"; "Stop nursing, 12 minutes"; "Log bottle", hint "Repeats the last amount and milk type. If there’s no previous bottle, opens Changelog."; "Log wet diaper"; "Log dirty diaper"; "Start pumping"; "Stop pumping, 6 minutes". Hidden details use idle timer names with no time.
+- **Quick log:** read each button in slot order, not the last feed. "Start nursing"; "Stop nursing, 12 minutes"; "Log bottle", hint "Repeats the last amount and milk type. If there’s no previous bottle, opens Changelog."; "Log wet diaper"; "Log dirty diaper"; "Log pump", hint "Opens Changelog.". Hidden details use idle timer names with no time.
 
 ### Other
 
@@ -483,14 +481,14 @@ public let marks: [Mark]?
 
 **Other additions,** both optional and decoded with `decodeIfPresent`:
 - `lastDiaperKind` (Q1): wet, dirty or mixed.
-- `runningPumpStart` (Q2): the running pump's start time only, for Quick log's Stop pumping and its minutes. No amounts.
+- `runningPumpStart` (Q2): removed by #807. Older files still open; the field is ignored.
 
 ### Decisions (owner, 2026-12-19)
 
 | # | Question | Decision |
 |---|---|---|
 | Q1 | Add `lastDiaperKind`? | Yes. "Wet" under the diaper hero; VoiceOver reads it |
-| Q2 | Add `runningPumpStart`? | Yes. Quick log shows Stop pumping and its minutes |
+| Q2 | Add `runningPumpStart`? | Yes; removed again by #807, Pump has no timer |
 | Q3 | Add open session IDs? | Implementer's call. The intent may resolve the open session itself |
 | Q4 | Add the bottle's milk type? | No. Milk type stays out of the widget file; the detail stays "Bottle, 120 mL" |
 | Q5 | Measure the last feed from its start or its end? | Start, as the existing estimate rule (§16) |
@@ -502,7 +500,7 @@ public let marks: [Mark]?
 
 Q6 and Q8 applied only to the rejected dial and are retired.
 
-**ADR 0002.** The [owner's choice on #432](https://github.com/changelog-app/changelog/pull/432#issuecomment-7861397168) amends [ADR 0002 "Widget snapshot"](../decisions/0002-storage.md#widget-snapshot) to allow `marks` (12 h; date, kind, nursing side; at most 48), `runningPumpStart` (start time only) and `lastDiaperKind`. [#743 choice A](https://github.com/changelog-app/changelog/issues/743#issuecomment-8090149134) adds a bottle's amount and a diaper's kind to its mark. Milk type, notes, growth, names and pump amounts stay out. Lock Screen and StandBy stay times-only. The remote `widget-summary` carries what a widget shows ([sync design §9.4](../sync-design.md#94-widget-content)).
+**ADR 0002.** The [owner's choice on #432](https://github.com/changelog-app/changelog/pull/432#issuecomment-7861397168) amends [ADR 0002 "Widget snapshot"](../decisions/0002-storage.md#widget-snapshot) to allow `marks` (12 h; date, kind, nursing side; at most 48), `runningPumpStart` (start time only; removed by #807) and `lastDiaperKind`. [#743 choice A](https://github.com/changelog-app/changelog/issues/743#issuecomment-8090149134) adds a bottle's amount and a diaper's kind to its mark. Milk type, notes, growth, names and pump amounts stay out. Lock Screen and StandBy stay times-only. The remote `widget-summary` carries what a widget shows ([sync design §9.4](../sync-design.md#94-widget-content)).
 
 ### Timeline
 
@@ -561,13 +559,13 @@ struct DayLine: View {
 - **Device check:**
   - Home Screen light, dark, tinted and clear (whatever CI didn't capture); StandBy shows times only.
   - Home Screen and StandBy redact care data. Lock Screen times stay visible while locked.
-  - Quick log with nursing and pumping together; check both widgets update within seconds.
+  - Quick log with nursing running; check both widgets update within seconds.
   - Cross midnight: neither the totals nor the line change.
 - **Timeline:**
   - At 06:05, keep "now" and the 6 AM tick. Hide the colliding hour label. Capture the full-day axis in light, dark and AX5.
   - Tap marks and clusters; check the row highlight.
   - Dark mode at low brightness.
-  - AX5 with both timers on the smallest iPhone.
+  - AX5 with nursing running on the smallest iPhone.
   - VoiceOver: the summary element, then the rows; "Go to latest entry".
 
 ## 16. Frames

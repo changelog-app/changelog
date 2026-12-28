@@ -19,17 +19,16 @@ Round 1 shows the former Display tray. [Bands](flat-addendum.md#decisions) super
 Put one “Live Activity” switch per device after Time shortcuts in Customize, before Units.
 Use the flat `SettingsRow`, `platter.filled.top.iphone` and `PebbleSwitchStyle` (Settings §§4–5).
 Keep the switch on for new and existing installs. Respect the system Live Activities setting.
-Off dismisses every running timer activity and prevents new ones. Timers stay on the phone that started them.
-It never stops a feed or pump. On allows the next start. Follow iPhone appearance.
+Off dismisses the running timer activity and prevents new ones. Timers stay on the phone that started them.
+It never stops a feed. On allows the next start. Follow iPhone appearance.
 
 ## B. Lock Screen
 
-Show one card per session. The same card works alone or alongside the other kind.
+Nursing only. Pump has no timer since [#807](https://github.com/changelog-app/changelog/issues/807); boards above still show its card.
 Use system light or dark, `surfaceRaised`, a 36 pt `chipFill` circle and a 24 pt `chipGlyph` template.
-Pair the rounded headline with bold tabular `timer` digits. Keep Stop trailing on both cards.
+Pair the rounded headline with bold tabular `timer` digits. Keep Stop trailing.
 
 - Nursing: side glyph, title with the side, elapsed. Below, “Switch side” on `chipFill` and “Stop” on `stopFill` with `stopLabel`.
-- Pumping: `glyph-pump`, “Pumping” above elapsed, Stop alongside. No empty Switch slot.
 - Unknown kind: elapsed alone until the local cache confirms kind. No guessed glyph or actions.
 
 | Side | Title | Glyph |
@@ -44,7 +43,7 @@ It replaces the no-side rule from #288 and #568; the boards above predate it.
 Keep the title on one line when it fits beside the time, else “Nursing,” above “left side”.
 Show a side only when the cached kind is nursing.
 
-[ADR 0002, choice B](../decisions/0002-storage.md#widget-snapshot) permits only session ID and nursing or pumping in the timer cache.
+[ADR 0002, choice B](../decisions/0002-storage.md#widget-snapshot) permits only session ID and kind in the timer cache.
 Bottle logs have no running timer. Reserve `glyph-bottle` for bottle logs; never substitute it on a cache miss.
 No caregiver, amount, milk type or notes, including spoken content.
 Keep care values `.privacySensitive()`. The side is local activity content: no cache, snapshot or push field.
@@ -59,8 +58,7 @@ Verify minute rollover with the app suspended. Today and Timeline keep their own
 
 Expanded Island uses the same actions and hierarchy below the sensor area. Use dark Pebble ink on system black in either appearance.
 Compact: side glyph leading, elapsed trailing, shrunk to its slot, never cut off or below 9 pt ([decision on #671](https://github.com/changelog-app/changelog/issues/671#issuecomment-8109059322)). Minimal: side glyph with spoken title and elapsed. Unknown: elapsed only in every presentation.
-Both running: the Island shows Nursing (relevance 100 over Pumping's 50); the Lock Screen shows both cards.
-Never combine sessions or transfer an action to the other timer.
+Never combine sessions or transfer an action to another timer.
 Tap the background for Today. Expand for buttons.
 
 ## D. Actions
@@ -78,11 +76,11 @@ Ignore repeat taps while saving. A stale action must never affect a newer sessio
 ## E. Large text and speech
 
 Give the timer and each action separate focus targets ([Pebble §15](pebble-spec.md#15-accessibility)).
-Read “Nursing, left side, 2 hours 30 minutes”, then “Switch side”, then “Stop nursing”. Use “Stop pumping” for the other card.
+Read “Nursing, left side, 2 hours 30 minutes”, then “Switch side”, then “Stop nursing”.
 Announce “Switched” once without moving focus. Hide decorative glyphs from speech.
 Scale SwiftUI text styles, trim padding first and keep targets at least 44 × 44 pt.
 If space runs out, drop the decorative chip before shortening action labels.
-Check both cards together at AX5 with VoiceOver. Verify each Stop targets its own session and the spoken side matches the title.
+Check the card at AX5 with VoiceOver. Verify Stop targets its own session and the spoken side matches the title.
 
 ## Rejected
 

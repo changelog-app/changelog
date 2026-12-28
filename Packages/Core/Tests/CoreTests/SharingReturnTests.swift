@@ -160,7 +160,8 @@ struct SharingReturnTests {
     try await withJournalFile { url in
       let journal = Journal(url: url)
       let shared = try await sharedThenSignedOut(journal)
-      let start = CareEvent(date: .now.addingTimeInterval(-60), kind: .pumpStart, by: mine)
+      let start = CareEvent(
+        date: .now.addingTimeInterval(-60), kind: .nursingStart(side: .left), by: mine)
       try await journal.append(start)
       let lines = await store.rows.map(\.line)
       #expect(
@@ -170,7 +171,7 @@ struct SharingReturnTests {
       try await journal.append(old)
       #expect(try await comeBack(journal).count == 1)
       let live = try await share(journal, choice)
-      let stop = CareEvent(kind: .pumpStop(startID: start.id), by: mine)
+      let stop = CareEvent(kind: .nursingStop(startID: start.id), by: mine)
       try await journal.append(stop)
       try await live.synchronize()
       let sent = Set([shared.id, start.id, stop.id] + (choice == .add ? [old.id] : []))

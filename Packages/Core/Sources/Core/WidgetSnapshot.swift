@@ -31,7 +31,6 @@ public struct WidgetSnapshot: Codable, Equatable, Sendable {
   public let lastFeedStart: Date?
   public let lastDiaper: Date?
   public let lastDiaperKind: DiaperKind?
-  public let runningPumpStart: Date?
   public let generatedAt: Date
   public let runningFeedSide: Side?
   public let lastFeed: LastFeed?
@@ -68,7 +67,6 @@ public struct WidgetSnapshot: Codable, Equatable, Sendable {
     self.lastDiaper = lastDiaper
     self.generatedAt = generatedAt
     lastDiaperKind = try fields.decodeIfPresent(DiaperKind.self, forKey: .lastDiaperKind)
-    runningPumpStart = try fields.decodeIfPresent(Date.self, forKey: .runningPumpStart)
     marks = try fields.decodeIfPresent([Mark].self, forKey: .marks).map {
       Array($0.suffix(Self.markLimit))
     }
@@ -103,7 +101,6 @@ public struct WidgetSnapshot: Codable, Equatable, Sendable {
     self.generatedAt = generatedAt
     self.practice = practice
     marks = nil
-    runningPumpStart = nil
     lastDiaperKind = nil
     runningFeedSide = nil
     lastFeed = nil
@@ -132,7 +129,6 @@ public struct WidgetSnapshot: Codable, Equatable, Sendable {
       return
     }
     runningFeedStart = summary.openNursing?.date
-    runningPumpStart = summary.openPump?.date
     runningFeedSide = summary.openSide
     lastFeedStart = summary.lastFeedStart
     lastDiaper = summary.lastDiaper?.date

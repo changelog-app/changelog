@@ -19,7 +19,7 @@ feature (#509, #531, #549, #557, #585, #631). Main's full suite: 14 runs, none.
   fits, or any doubt → all it touches. A test helper's edit adds no area beside others. All unit tests as before. Its agent compiled and tested it on a Mac; Copilot on Linux
   can't, so its PRs keep every area they touch. Later round: an area changed since the passed one runs if that change alone, or the whole PR, is really about it.
 - PR rounds run touched areas only, light and dark, plus one test every round:
-  both timers keep working after a failed save, and its retry saves. Unclaimed UI file → Today pictures, never none.
+  the nursing timer keeps working after a failed save, and its retry saves. Unclaimed UI file → Today pictures, never none.
 - A PR runs only its own areas (owner 2026-12-25, changed files only): a screen's file runs the area it belongs to, not
   every area that pictures it; a UI test edit runs that test; a helper several areas call gets one
   try, in the shortest. Main's full suite runs the rest, up to 12 h later (18 h while PRs wait for Macs).

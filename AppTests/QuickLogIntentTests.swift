@@ -42,16 +42,12 @@ struct QuickLogIntentTests {
     let fixture = try Fixture()
     defer { fixture.cleanUp() }
     let env = fixture.env
-    for action: QuickLogAction in [.startNursing, .startPumping, .wet, .dirty, .stopPumping] {
+    for action: QuickLogAction in [.startNursing, .wet, .dirty] {
       try await QuickLogIntent(action: action).save(env: env) { .real }
     }
     let events = try await env.journal.load()
-    try #require(events.count == 5)
-    #expect(
-      events.map(\.kind) == [
-        .nursingStart(side: nil), .pumpStart, .diaper(.wet), .diaper(.dirty),
-        .pumpStop(startID: events[1].id),
-      ])
+    try #require(events.count == 3)
+    #expect(events.map(\.kind) == [.nursingStart(side: nil), .diaper(.wet), .diaper(.dirty)])
     let stop = QuickLogIntent(action: .stopNursing)
     try await stop.save(env: env) { .real }
     let finished = try await env.journal.load()
@@ -108,12 +104,32 @@ struct QuickLogIntentTests {
     #expect(kinds == ["ChangelogCareTimes", "ChangelogNextFeed", "ChangelogQuickLog"])
   }
 
+  /// A widget drawn by an older version can still offer these. Nothing may be written for them.
+  @Test func pumpNeverSavesFromAWidget() {
+    #expect(QuickLogAction(rawValue: "startPumping") == nil)
+    #expect(QuickLogAction(rawValue: "stopPumping") == nil)
+    #expect(QuickLogFace.action(.pump, nursing: true) == nil)
+  }
+
+  @Test func theLastRequestedSheetOpens() async throws {
+    let fixture = try Fixture()
+    defer { fixture.cleanUp() }
+    let mode = fixture.env.modeStore
+    let request = LogSheetRequest()
+    for sheet in [LogSheetRequest.Sheet.bottle, .pump] {
+      request.open(sheet, access: try await mode.access())
+    }
+    #expect(request.sheet == .pump)
+    #expect(await request.take(request.candidate(whenReady: true), modeStore: mode))
+    #expect(request.pending == nil)
+  }
+
   @Test(arguments: [true, false])
   func bottleSheetOpensOnceWhenTodayBecomesReady(initiallyActive: Bool) async throws {
     let fixture = try Fixture()
     defer { fixture.cleanUp() }
     let mode = fixture.env.modeStore
-    let request = BottleSheetRequest()
+    let request = LogSheetRequest()
     request.pending = try await mode.access()
     if !initiallyActive {
       let inactive = request.candidate(whenReady: false)
@@ -131,7 +147,7 @@ struct QuickLogIntentTests {
     let fixture = try Fixture()
     defer { fixture.cleanUp() }
     let mode = fixture.env.modeStore
-    let request = BottleSheetRequest()
+    let request = LogSheetRequest()
     request.pending = try await mode.access()
     let session = try await mode.beginEntry(wasSignedIn: false)
     try await mode.seed(session.id)
@@ -279,21 +295,19 @@ extension CareShortcutsTests {
     }
   }
 
-  @Test func timerChoiceCannotSaveAfterDemoRoundTrip() async throws {
+  @Test func stopCannotSaveAfterDemoRoundTrip() async throws {
     try await Self.withEnvironment { env, url in
       try await env.journal.append(CareEvent(kind: .nursingStart(side: nil)))
-      try await env.journal.append(CareEvent(kind: .pumpStart))
       let before = try Data(contentsOf: url)
 
-      let reply = try await StopTimerIntent().reply(env: env) {
-        let session = try await env.modeStore.beginEntry(wasSignedIn: false)
-        try await env.modeStore.seed(session.id)
-        try await env.modeStore.activate(session.id)
-        try await env.modeStore.beginExit(session.id)
-        try await env.modeStore.eraseWorkspace(session.id)
-        try await env.modeStore.finishCleanup(session.id)
-        return .both
-      }
+      let timer = try await NursingTimer(env: env)
+      let session = try await env.modeStore.beginEntry(wasSignedIn: false)
+      try await env.modeStore.seed(session.id)
+      try await env.modeStore.activate(session.id)
+      try await env.modeStore.beginExit(session.id)
+      try await env.modeStore.eraseWorkspace(session.id)
+      try await env.modeStore.finishCleanup(session.id)
+      let reply = await timer.stop(env: env, idle: "")
       #expect(reply == ShortcutEnvironment.demoReply)
       #expect(try Data(contentsOf: url) == before)
     }
@@ -305,7 +319,7 @@ extension CareShortcutsTests {
       try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
       try Data("invalid".utf8).write(to: directory.appending(path: "state.json"))
       #expect(await LastFeedIntent().reply(env: env) == ShortcutEnvironment.demoReply)
-      #expect(await StartPumpingIntent().reply(env: env) == ShortcutEnvironment.demoReply)
+      #expect(await StartNursingIntent().reply(env: env) == ShortcutEnvironment.demoReply)
       #expect(!FileManager.default.fileExists(atPath: url.path))
     }
   }

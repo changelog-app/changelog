@@ -30,7 +30,7 @@ struct BackupTests {
         event(.growth(GrowthMeasurement(weight: Weight(value: 4, unit: .kilograms)))),
         event(.correction(entryID: note.id, replacement: nil)),
       ]
-      for entry in events { try await journal.append(entry) }
+      for entry in events { try await journal.appendUnchecked(entry) }
       let file = try Backup(
         events: await journal.eventsForBackup(), volumeUnit: .fluidOunces, growthUnits: .imperial
       ).encoded()

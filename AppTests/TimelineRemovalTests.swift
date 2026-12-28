@@ -33,8 +33,7 @@ struct TimelineRemovalTests {
       // Two phones can each start a feed: the older one is still open, but not `openNursing`.
       let older = CareEvent(date: Self.end - 600, kind: .nursingStart(side: .left))
       let newer = CareEvent(date: Self.end - 300, kind: .nursingStart(side: .right))
-      let pump = CareEvent(date: Self.end - 200, kind: .pumpStart)
-      for event in finished + [older, pump] { try await env.journal.append(event) }
+      for event in finished + [older] { try await env.journal.append(event) }
       let partner = url.deletingLastPathComponent().appending(path: "partner.jsonl")
       try await Journal(url: partner).append(newer)
       try (Data(contentsOf: url) + Data(contentsOf: partner)).write(to: url)
@@ -45,7 +44,7 @@ struct TimelineRemovalTests {
       #expect(store.summary?.openNursing?.id == newer.id)
       let deletable = store.entries.map(\.id).filter(store.canDeleteFromTimeline)
       #expect(Set(deletable) == Set([0, 3, 4, 5, 6, 7].map { finished[$0].id }))
-      #expect(store.entries.count == deletable.count + 3)
+      #expect(store.entries.count == deletable.count + 2)
 
       try Data("invalid\n".utf8).write(to: url)
       await store.refresh()

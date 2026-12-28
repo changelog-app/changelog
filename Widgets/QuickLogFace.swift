@@ -27,13 +27,11 @@ struct QuickLogFace: View {
   private var timesOnly: Bool { standby || !showsBackground || content.practice }
   private var snapshot: WidgetSnapshot? { content.snapshot }
   private var nursing: Date? { snapshot?.runningFeedStart }
-  private var pumping: Date? { snapshot?.runningPumpStart }
   private var hidden: Bool { redaction.contains(.privacy) }
 
   var body: some View {
     let rows = Self.layout(
-      preferences, slots: slots, small: small, nursing: nursing != nil, pumping: pumping != nil,
-      hidden: hidden)
+      preferences, slots: slots, small: small, nursing: nursing != nil, hidden: hidden)
     VStack(alignment: .leading, spacing: small ? 0 : gap) {
       if opensApp {
         modeLabel.padding(.bottom, small ? Pebble.Widget.tight : 0)
@@ -77,35 +75,28 @@ struct QuickLogFace: View {
   private var nursingButton: some View {
     button(
       nursing == nil || hidden ? "Nursing" : "Stop nursing", glyph: "glyph-nurse",
-      speech: nursing == nil ? "Start nursing" : "Stop nursing", action: action(.nursing),
-      start: nursing
+      speech: nursing == nil ? "Start nursing" : "Stop nursing", tile: .nursing, start: nursing
     )
     .quickLogTimerKey(hidden: hidden)
   }
 
   @ViewBuilder private func tile(_ tile: QuickLogWidgetLayout.Tile) -> some View {
     switch tile {
-    case .bottle: button("Bottle", glyph: "glyph-bottle", speech: "Log bottle", action: nil)
-    case .wet: button("Wet", glyph: "glyph-wet", speech: "Log wet diaper", action: action(.wet))
-    case .dirty:
-      button("Dirty", glyph: "glyph-dirty", speech: "Log dirty diaper", action: action(.dirty))
-    case .mixed:
-      button("Mixed", glyph: "glyph-mixed", speech: "Log mixed diaper", action: action(.mixed))
+    case .bottle: button("Bottle", glyph: "glyph-bottle", speech: "Log bottle", tile: tile)
+    case .wet: button("Wet", glyph: "glyph-wet", speech: "Log wet diaper", tile: tile)
+    case .dirty: button("Dirty", glyph: "glyph-dirty", speech: "Log dirty diaper", tile: tile)
+    case .mixed: button("Mixed", glyph: "glyph-mixed", speech: "Log mixed diaper", tile: tile)
     case .nursing: nursingButton
-    case .pump:
-      button(
-        pumping == nil || hidden ? "Pump" : "Stop pumping", glyph: "glyph-pump",
-        speech: pumping == nil ? "Start pumping" : "Stop pumping", action: action(.pump),
-        start: pumping
-      )
-      .quickLogTimerKey(hidden: hidden)
+    case .pump: button("Pump", glyph: "glyph-pump", speech: "Log pump", tile: tile)
     }
   }
 
   @ViewBuilder private func button(
-    _ title: String, glyph: String, speech: String, action: QuickLogAction?, start: Date? = nil
+    _ title: String, glyph: String, speech: String, tile: QuickLogWidgetLayout.Tile,
+    start: Date? = nil
   ) -> some View {
-    let count = loggedCount(action)
+    let action = Self.action(tile, nursing: nursing != nil)
+    let count = loggedCount(tile)
     let logged = count == 1 ? "Logged" : "Logged \(count)"
     let label = buttonLabel(count > 0 ? logged : title, glyph: glyph, start: start)
     let name = buttonName(title, action: action, speech: speech, start: start)
@@ -115,6 +106,8 @@ struct QuickLogFace: View {
           Button(intent: intent) { label }
         } else if let action {
           Button(intent: QuickLogIntent(action: action)) { label }
+        } else if tile == .pump {
+          Button(intent: OpenPumpSheetIntent()) { label }
         } else {
           Button(intent: LogLastBottleIntent()) { label }
         }
@@ -125,23 +118,20 @@ struct QuickLogFace: View {
     }
     .accessibilityLabel(name)
     .accessibilityValue(count > 0 ? (count == 2 ? "Logged twice" : logged) : "")
-    .accessibilityHint(
-      action == nil && !opensApp
-        ? "Repeats the last amount and milk type. If there’s no previous bottle, opens Changelog."
-        : "")
+    .accessibilityHint(opensApp ? "" : Self.hint(tile))
   }
 
-  private func loggedCount(_ action: QuickLogAction?) -> Int {
+  private func loggedCount(_ tile: QuickLogWidgetLayout.Tile) -> Int {
     guard let confirmation, !opensApp, family == .systemSmall || family == .systemMedium else {
       return 0
     }
     let key: QuickLogConfirmation.Action
-    switch action {
-    case nil: key = .bottle
+    switch tile {
+    case .bottle: key = .bottle
     case .wet: key = .wet
     case .dirty: key = .dirty
     case .mixed: key = .mixed
-    default: return 0
+    case .nursing, .pump: return 0
     }
     return confirmation.count(
       for: key, at: now, redacted: !redaction.isEmpty, showsBackground: !timesOnly)
@@ -162,25 +152,31 @@ extension QuickLogFace {
   /// key; an omitted timer stops in the app.
   static func layout(
     _ preferences: LogButtonPreferences, slots: [QuickLogWidgetLayout.Slot] = [], small: Bool,
-    nursing: Bool, pumping: Bool, hidden: Bool
+    nursing: Bool, hidden: Bool
   ) -> [[QuickLogWidgetLayout.Tile]] {
     QuickLogWidgetLayout(
-      preferences: preferences, slots: slots, small: small, nursing: nursing && !hidden,
-      pumping: pumping && !hidden
+      preferences: preferences, slots: slots, small: small, nursing: nursing && !hidden
     ).rows
   }
 
-  /// The intent a key runs. It follows the real timers, also when the placeholder draws them idle.
-  static func action(
-    _ tile: QuickLogWidgetLayout.Tile, nursing: Bool, pumping: Bool
-  ) -> QuickLogAction? {
+  /// What a key saves. It follows the real timer, also when the placeholder draws it idle.
+  /// Bottle and Pump have intents of their own.
+  static func action(_ tile: QuickLogWidgetLayout.Tile, nursing: Bool) -> QuickLogAction? {
     switch tile {
-    case .bottle: nil
+    case .bottle, .pump: nil
     case .wet: .wet
     case .dirty: .dirty
     case .mixed: .mixed
     case .nursing: nursing ? .stopNursing : .startNursing
-    case .pump: pumping ? .stopPumping : .startPumping
+    }
+  }
+
+  static func hint(_ tile: QuickLogWidgetLayout.Tile) -> String {
+    switch tile {
+    case .bottle:
+      "Repeats the last amount and milk type. If there’s no previous bottle, opens Changelog."
+    case .pump: "Opens Changelog."
+    default: ""
     }
   }
 
@@ -188,13 +184,8 @@ extension QuickLogFace {
   static func hiddenName(_ action: QuickLogAction?) -> String? {
     switch action {
     case .startNursing, .stopNursing: "Nursing"
-    case .startPumping, .stopPumping: "Pump"
     default: nil
     }
-  }
-
-  private func action(_ tile: QuickLogWidgetLayout.Tile) -> QuickLogAction? {
-    Self.action(tile, nursing: nursing != nil, pumping: pumping != nil)
   }
 
   private func buttonName(

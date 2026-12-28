@@ -53,7 +53,7 @@ final class RadialInteraction {
       let time = minutes == 0 ? "now" : "\(DurationText.compact(minutes: minutes)) ago"
       return switch slot {
       case .nursing: "started \(time)"
-      case .pump, .stopNursing, .stopPump: "ended \(time)"
+      case .pump, .stopNursing: "ended \(time)"
       default: time
       }
     }
@@ -83,8 +83,9 @@ final class RadialInteraction {
       #if DEBUG && targetEnvironment(simulator)
         // XCTest returns after release. Preview keeps a render copy, not a live gesture.
         if previews {
+          let previewsAmounts = UserDefaults.standard.bool(forKey: "qaBottleHistoryPreview")
           qaPreview = presentation
-          if anchor.slot.isBottle, UserDefaults.standard.bool(forKey: "qaBottleHistoryPreview") {
+          if previewsAmounts, anchor.slot.offersAmounts {
             qaPreview?.hit = RadialLayout.Hit()
             qaPreview?.hit.primary = 1
           }
@@ -114,7 +115,7 @@ final class RadialInteraction {
       let layout = RadialLayout(
         origin: origin, safeFrame: frame.insetBy(dx: 8, dy: 0), count: choices.count,
         accessibility: anchor.accessibility, stop: slot.isStop,
-        timeRingEnabled: !anchor.times.isEmpty, centerMiddle: slot.isBottle)
+        timeRingEnabled: !anchor.times.isEmpty, centerMiddle: slot.offersAmounts)
     else { return }
     let now = RadialSlot.now
     presentation = Presentation(
