@@ -377,6 +377,22 @@ class FollowupTests(unittest.TestCase):
         self.assertIn("decision_needed=false\n", output)
         self.assertIn("input_hash=", output)
 
+    def test_small_idea_leaves_the_critic_out_without_a_flag(self):
+        def critic(line, plan=None, issue=None):
+            body = comment_body(json.dumps(example() | (plan or {}))).replace("\n", f"\nCritic (plan-critic): {line}\n", 1)
+            issue = self.issue | (issue or {})
+            result, output, _, _ = self.invoke({"issue": issue, "sender": {"login": "allowed"}}, body, issue=issue)
+            self.assertEqual(result, 0)
+            return output.split("critic=")[1]
+
+        short = "not run, small idea: one label on Today"
+        sign_in = {"body": self.issue["body"].replace("[ ] Authentication", "[x] Authentication")}
+        self.assertEqual(critic(short), "ok\n")
+        self.assertEqual(critic("unavailable"), "skipped\n")
+        self.assertEqual(critic(short, plan={"risk": "medium"}), "skipped\n")
+        self.assertEqual(critic(short, issue=sign_in), "skipped\n")
+        self.assertEqual(critic("no must-fix", issue=sign_in), "ok\n")
+
     def test_ui_change_without_design_defers_to_the_designer(self):
         # Owner 2026-12-21 (ADR 0020): design rounds first; no input marker or plan:posted, so it plans again later.
         body = comment_body(json.dumps(example() | {"needs_design": True}))

@@ -79,7 +79,8 @@ version stops working, the factory switches back to the last one that works
 and says so on that pull request. To refuse a switch, close its pull request.
 
 The plan comment ends its header with a `Critic (plan-critic):` line saying
-what the review changed. Every pull request gets a build review, posted as a
+what the review changed. Small ideas, one or two screens and nothing sensitive,
+get a short plan without that review, and the line says so. Every pull request gets a build review, posted as a
 "Factory review" comment. If it finds something that must change, Copilot or
 the author fixes it; small suggestions never hold the merge. A review that
 fails or takes longer than 30 minutes is tried once more, then the work goes

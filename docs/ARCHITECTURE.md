@@ -468,7 +468,8 @@ pass. Archive: `is:issue is:closed label:shelved`; weekly digest counts it.
 Adversarial review ([ADR 0015](decisions/0015-adversarial-review.md)): Opus
 planner calls inline Astra `plan-critic` once, folds must-fix, publishes one
 plan with a `Critic (plan-critic):` line (missing → `factory:critic-skipped`,
-plan still publishes). Build: admission dispatches `factory-review` (Sonnet) for every PR people or Copilot open (owner
+plan still publishes). Small idea → plan ≤400 words, no critic, line `not run, small idea: <why>`, no label
+(`planner_followup.critic_ran`). Build: admission dispatches `factory-review` (Sonnet) for every PR people or Copilot open (owner
 2026-12-24; not Dependabot or model pins, own proof): Copilot PR when finished, local PR when ready, beside CI, not after
 green (retro 2026-12-17). No linked plan → judged against its description and `AGENTS.md`, `Delivery: - none`. Workflow,
 prompt, scripts, path lists and `AGENTS.md` come from main, never the PR. Changed-file list must match the PR's count
@@ -1012,7 +1013,7 @@ unseen; red only on a compile step, since findings open their own ideas; idea ti
 26.6 compat only); superseded never-started jobs and CI infra (`guardrail_report.infra`) don't count. Controller `autonomy` (main CI wake or sweep) opens one App `factory:unblocker` fix idea naming the commits
 since the newest run where those jobs passed (owner 2026-12-20; exact shape verified; one open at a
 time, never twice per SHA) + one bot-log line; assignment takes it first.
-Self-fix pilot (owner 2026-12-23, ADR 0024): each sweep, `selffix.sweep` files one App `factory:self-fix` idea per
+Self-fix pilot (owner 2026-12-23, ADR 0024; paused until 2027-01-10, `selffix.PAUSE`): each sweep, `selffix.sweep` files one App `factory:self-fix` idea per
 signature: a code-bug traceback in a report-only script on 3+ failed `main` controller runs in 6 h, or one xcfail
 `path:line` red at the heads of 2+ PRs that never touched its file, diagnosis exhausted on one. One open at a time, no
 priority; planning and assignment re-read the cited run (still red at that head). Admission holds `self_fix_scope`
