@@ -230,6 +230,8 @@ at most two app files with current work. The oldest goes first. Each build can t
 - To hold an idea back, mark it as blocked by another issue or add `factory:parked`.
 - To stop a build, cancel its run. The factory won't start that idea again.
 - After a build that failed, got stuck or was cancelled, the next one is yours to start.
+- If a build stopped because its plan counted on something that turned out differently, the idea needs
+  a new plan first. Close it as not planned, add the label `shelved` and reopen it.
 - `factory:halt` on any open issue or pull request stops all automatic starts.
 
 Copilot no longer builds the ideas you file, even while the variable is off. It still builds what the

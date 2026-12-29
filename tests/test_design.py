@@ -205,6 +205,13 @@ class DesignTests(unittest.TestCase):
         # The daily bump moves the astra pin; the designer must follow it.
         self.assertEqual(models("designer").strip(), json.loads(models("--families"))["astra"])
 
+    def test_designer_hears_what_lands_before_the_idea(self):
+        self.hub.issue(8, "plan:posted")
+        self.hub.issue(9)
+        task = self.started()
+        self.assertIn("Lands before #10, in this order: #8. ", task["body"])
+        self.assertEqual(d.task_idea(task), 10)
+
     def test_only_admitted_unheld_ideas_start_and_at_most_two_at_once(self):
         self.hub.issue(10, d.NEEDED, user=OTHER)
         self.hub.issue(11, d.NEEDED, "factory:parked")

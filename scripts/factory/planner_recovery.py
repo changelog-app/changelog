@@ -156,8 +156,8 @@ def reconcile(repo, issue, now, allowed, api, write_json):
         return
     if plans:
         return resume(repo, issue, comments, plans[0], write_json)
-    # Just-in-time planning: no plan while a native blocked_by is open (sync rollout: 14 ideas planned at once, 13
-    # cards, plans against code the others would change). The first wake after the last blocker closes plans it.
-    if (api(f"repos/{repo}/issues/{number}").get("issue_dependencies_summary") or {}).get("blocked_by"):
+    # The picked design isn't merged yet: its task still blocks the idea. No other open blocker holds a plan (owner 2026-12-28).
+    if any(b["state"] == "open" and "factory:design" in {label["name"] for label in b["labels"]}
+           for b in api(f"repos/{repo}/issues/{number}/dependencies/blocked_by?per_page=100", paginate=True)):
         return
     retry(repo, issue, comments, "missing_plan", write_json)

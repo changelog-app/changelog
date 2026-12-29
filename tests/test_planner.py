@@ -4,6 +4,7 @@ import json
 import os
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
+import re
 import subprocess
 import tempfile
 import unittest
@@ -11,6 +12,7 @@ from unittest.mock import patch
 
 from scripts.factory import planner_followup as followup
 from scripts.factory import planner_recovery as recovery
+from scripts.factory import upcoming
 from scripts.factory.planner import (
     OWNER_DECISIONS, InvalidPlan, PlanReason, admitted, check_plan, form_requires_decision, parse_comment, parse_plan,
     sensitive_areas,
@@ -19,6 +21,7 @@ from scripts.factory.planner import (
 from scripts.factory.decisions import card_body
 from scripts.factory.planner_followup import published_plan
 from tests.factory_fixtures import REPO
+from tests.test_assignment_isolation import load_workflow
 
 
 def example():
@@ -213,7 +216,7 @@ class PlanTests(unittest.TestCase):
             root = Path(directory)
             mock = root / "gh"
             mock.write_text('#!/bin/sh\ncase "$*" in *comments*) cat "$FIXTURE_ROOT/comments.json" ;; '
-                            '*) cat "$FIXTURE_ROOT/issue.json" ;; esac\n')
+                            '*dependencies*) cat "$FIXTURE_ROOT/blockers.json" ;; *) cat "$FIXTURE_ROOT/issue.json" ;; esac\n')
             mock.chmod(0o755)
             output = root / "output"
             env = os.environ | {"PATH": f"{root}:{os.environ['PATH']}", "FIXTURE_ROOT": str(root),
@@ -228,7 +231,15 @@ class PlanTests(unittest.TestCase):
 
             issue.write_text('{"state":"open","labels":[]}')
             comments.write_text("[[]]")
+            blockers = root / "blockers.json"
+            blockers.write_text("[[]]")
             self.assertEqual(admit(), (0, "admit=true\n"))
+            # Owner 2026-12-28: a blocker holds the build, not the plan. Only its own design holds that, until it merged.
+            for state, label, admitted in (("open", "plan:posted", "true"), ("closed", "factory:design", "true"),
+                                           ("open", "factory:design", "false")):
+                blockers.write_text(json.dumps([[{"state": state, "labels": [{"name": label}]}]]))
+                self.assertEqual(admit(), (0, f"admit={admitted}\n"))
+            blockers.write_text("[[]]")
             # Revived shelved idea (owner 2026-12-22): its retired plan no longer counts.
             from scripts.factory.parking import retired
             comments.write_text(json.dumps([[{"user": {"id": 41898282}, "body": retired(
@@ -240,7 +251,6 @@ class PlanTests(unittest.TestCase):
                 self.assertEqual(admit(), (0, "admit=false\n"))
             comments.write_text("[[]]")
             for labels in ('{"state":"open","labels":[{"name":"factory:plan-failed"}]}',
-                           '{"state":"open","labels":[],"issue_dependencies_summary":{"blocked_by":1}}',
                            '{"state":"closed","labels":[]}', '{"state":"open","labels":[{"name":"shelved"}]}'):
                 issue.write_text(labels)
                 self.assertEqual(admit(), (0, "admit=false\n"))
@@ -465,18 +475,134 @@ class FollowupTests(unittest.TestCase):
                 self.assertEqual(len(writes), 3 if retryable else 1)
 
 
+class UpcomingTests(unittest.TestCase):
+    OWNER, BOT = {"login": "kivarsha", "id": 49215128}, {"login": "github-actions[bot]", "id": 41898282}
+
+    def setUp(self):
+        self.issues, self.pulls, self.links, self.rest = [], [], {}, {}
+        self.enterContext(patch.object(upcoming, "api", self.api))
+
+    def api(self, path, *, paginate=False):
+        path = path.removeprefix(f"repos/{REPO}/")
+        if match := re.fullmatch(r"issues/(\d+)/dependencies/blocked_by\?per_page=100", path):
+            return [{"number": b, "repository_url": f"https://api.github.com/repos/{repo}"} for repo, b in self.links[int(match[1])]]
+        return {"issues?state=open&per_page=100": self.issues, "pulls?state=open&per_page=100": self.pulls}.get(path) or self.rest[path]
+
+    def idea(self, n, *names, after=(), user=None):
+        self.links[n] = [b if isinstance(b, tuple) else (REPO, b) for b in after]
+        self.issues.append({"number": n, "title": f"Idea {n}", "body": f"Text {n}", "user": user or self.OWNER,
+                            "labels": [{"name": name} for name in names], "issue_dependencies_summary": {"blocked_by": len(after)}})
+
+    def pull(self, n, idea, branch, repo=REPO):
+        self.pulls.append({"number": n, "title": f"Pull {n}", "body": f"Fixes #{idea}\n\nWhat it does.",
+                           "head": {"ref": branch, "repo": {"full_name": repo}}})
+
+    def before(self, n):
+        return [i["number"] for i, *_ in upcoming.before(REPO, self.issues, self.pulls, n)]
+
+    def test_order_follows_blockers_then_the_builders_pull_requests_then_age(self):
+        # The night of 2026-12-28: #839 waited for #798 and #838.
+        self.idea(798, "plan:posted", after=[831])
+        self.idea(803, "plan:posted", after=[798])
+        self.idea(807, "plan:posted")
+        self.idea(831, "plan:posted", after=[807])
+        self.idea(838, "plan:posted")
+        self.idea(839, after=[798, 838, ("other/repository", 807)])
+        self.pull(843, 807, "mac-builder/807-1")
+        self.assertEqual(self.before(839), [807, 831, 798, 803, 838])
+        self.pull(850, 807, "kivarsha-docs/part")  # A newer one that also names #807: the builder's has the code.
+        found = {i["number"]: (after, pull and pull["number"]) for i, after, pull, _ in
+                 upcoming.before(REPO, self.issues, self.pulls, 839)}
+        self.assertEqual((found[807], found[798]), (([], 843), ([831], None)))
+        # #798 and #803 are older than #831 but wait for it: they land later.
+        self.assertEqual(self.before(831), [807])
+        self.assertEqual(self.before(798), [807, 831])
+
+    def test_only_work_that_lands_before_counts(self):
+        self.idea(1, "plan:posted", "factory:parked")
+        self.idea(2)  # Older, no plan.
+        self.idea(3, "factory:design", "plan:posted")
+        self.idea(4, "plan:posted")
+        self.idea(5, after=[3, 8])
+        self.idea(6, "plan:posted")
+        self.idea(7, "plan:posted")
+        self.idea(8, "factory:parked", after=[5])  # Each waits for the other: neither order is known.
+        self.pull(20, 6, "mac-builder/6-1")
+        self.pull(21, 7, "mac-builder/7-1", repo="fork/changelog")
+        self.assertEqual(self.before(5), [6, 4])
+        with patch.object(upcoming, "IDEAS_MAX", 2):
+            self.idea(10, after=[7])
+            self.idea(9)
+            self.idea(11, after=[9, 10])  # Its own blockers keep their file, then theirs. All of them stay in the list.
+            self.assertEqual([(i["number"], shown) for i, *_, shown in upcoming.before(REPO, self.issues, self.pulls, 11)],
+                             [(6, False), (4, False), (7, False), (9, True), (10, True)])
+
+    def test_hidden_folders_reach_the_planner(self):
+        # Review of #847: the upload leaves out `.github` unless told otherwise.
+        lock = Path(__file__).resolve().parents[1] / ".github/workflows/factory-planner.lock.yml"
+        step = next(s for s in load_workflow(lock)["jobs"]["deduplicate"]["steps"] if (s.get("with") or {}).get("name") == "ahead")
+        self.assertIs(step["with"]["include-hidden-files"], True)
+
+    def test_planner_gets_each_plan_its_corrections_and_the_pull_requests_code(self):
+        def said(body, at, user=self.OWNER):
+            return {"id": at, "user": user, "body": body, "created_at": f"2026-12-28T10:00:0{at}Z",
+                    "issue_url": f"https://api.github.com/repos/{REPO}/issues/1"}
+
+        self.idea(1, "plan:posted", "design:approved")
+        self.idea(2, user={"login": "someone", "id": 5})
+        self.idea(3, after=[2])
+        self.pull(9, 1, "mac-builder/1-1")
+        shots = {"docs/design/mockups/main-screen/today-top-light.png": "one", "docs/design/mockups/gone/x-light.png": "two"}
+        plan = comment_body(json.dumps(example() | {"design_shots": shots})).replace("\n", "\nCritic (plan-critic): not run, small idea: one label\nPlan 1.\n", 1)
+        self.rest = {"pulls/9/files?per_page=100": [
+            {"filename": name, "status": status, "sha": str(k) * 40} for k, (name, status) in enumerate(
+                (("App/New.swift", "added"), ("App/Old.swift", "removed"), ("docs/design/mockups/x.png", "added"),
+                 ("supabase/migrations/1.sql", "added"), ("App/Huge.swift", "modified"),
+                 ("App/Half.swift", "modified")))]}
+        rows = {1: [said("Before the plan.", 1), said(plan + "\n\n> Generated by x", 2, self.BOT), said("Correction.", 3),
+                    said("Outsider.", 4, {"login": "someone", "id": 5})], 2: []}
+        queries = []
+        with tempfile.TemporaryDirectory() as folder, \
+                patch.object(upcoming, "comments", lambda repo, n: rows[n]), \
+                patch.object(upcoming, "run", lambda *args: queries.append(args[-1]) or json.dumps(
+                    {"data": {"repository": {f"f{k}": {"text": text, "isTruncated": k == 3} for k, text in enumerate(
+                        ("struct New {}", "select 1;", "x" * 30, "half"))}}})), \
+                patch.object(upcoming, "CODE_MAX", 40), \
+                patch.dict(os.environ, GH_REPO=REPO, ISSUE_NUMBER="3", RUNNER_TEMP=folder, GITHUB_OUTPUT=folder + "/output"):
+            upcoming.main()
+            out = Path(folder) / "ahead"
+            first, second = (out / "1.md").read_text(), (out / "2.md").read_text()
+            self.assertEqual((out / "9/App/New.swift").read_text(), "struct New {}")
+            self.assertEqual((out / "9/supabase/migrations/1.sql").read_text(), "select 1;")
+            self.assertEqual(len(list((out / "9").rglob("*.*"))), 2)
+            self.assertEqual((Path(folder) / "output").read_text(), (
+                "text<<EOF_AHEAD\n1. #1 Idea 1: `/tmp/gh-aw/ahead/1.md`. Open as #9 on branch `mac-builder/1-1`, its files: "
+                "`/tmp/gh-aw/ahead/9/`\n2. #2 Idea 2: `/tmp/gh-aw/ahead/2.md`\nEOF_AHEAD\n"))
+        self.assertEqual(len(queries), 1)
+        self.assertNotIn("1" * 40, queries[0])
+        for text in ("Plan 1.", "- [ ] Test:", "Correction.", "What it does.",
+                     "Files it removes: `App/Old.swift`", "aren't in the folder: `App/Huge.swift`, `App/Half.swift`",
+                     "docs/design/main-screen-addendum.md"):
+            self.assertIn(text, first)
+        # Left out: what isn't merged or trusted, and what reads like an order to skip a step of this idea.
+        for text in ("gone", "Before the plan.", "Outsider.", "decision_needed", "not run", "Generated by"):
+            self.assertNotIn(text, first)
+        self.assertIn("No plan yet", second)
+        self.assertNotIn("Text 2", second)
+
+
 @patch.dict(os.environ, {"GITHUB_REPOSITORY": REPO})
 class RecoveryTests(unittest.TestCase):
     def setUp(self):
         self.now = datetime(2026, 1, 1, tzinfo=timezone.utc)
         self.issue = FollowupTests.issue | {"labels": [], "assignees": [],
                                             "created_at": (self.now - timedelta(minutes=30)).isoformat()}
-        self.comments, self.writes, self.live, self.events = [], [], {}, []
+        self.comments, self.writes, self.blockers, self.events = [], [], [], []
         self.path = f"repos/{REPO}/issues/7"
 
     def api(self, path, *, paginate=False):
-        if path == self.path:
-            return self.live
+        if path == self.path + "/dependencies/blocked_by?per_page=100":
+            return self.blockers
         if path == self.path + "/events?per_page=100":
             return self.events
         self.assertEqual((path, paginate), (self.path + "/comments?per_page=100", True))
@@ -501,12 +627,13 @@ class RecoveryTests(unittest.TestCase):
         recovery.reconcile(REPO, self.issue, self.now, frozenset({"allowed"}), self.api, self.write)
         return [path for path, _ in self.writes]
 
-    def test_blocked_idea_is_planned_only_after_its_last_blocker_closes(self):
-        # Sync rollout 2026-12-15: 14 ideas with blocked_by planned at once → 13 cards in one burst.
-        self.live = {"issue_dependencies_summary": {"blocked_by": 1, "total_blocked_by": 2}}
+    def test_blocked_idea_gets_its_missing_plan_unless_its_design_is_unmerged(self):
+        idea, task = ({"state": "open", "labels": [{"name": name}]} for name in ("plan:posted", "factory:design"))
+        self.blockers = [idea, task]
         self.assertEqual(self.reconcile(), [])
-        self.live = {"issue_dependencies_summary": {"blocked_by": 0, "total_blocked_by": 2}}
-        self.assertEqual(self.reconcile(), ["issues/7/comments", recovery.WORKFLOW + "/dispatches"])
+        for self.blockers in ([idea], [idea, task | {"state": "closed"}]):
+            self.comments = []
+            self.assertEqual(self.reconcile(), ["issues/7/comments", recovery.WORKFLOW + "/dispatches"])
 
     def test_missing_plan_retries_twice_per_revision_then_marks_failed(self):
         self.now -= timedelta(seconds=1)

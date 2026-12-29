@@ -425,7 +425,7 @@ class Flow:
             # One label hands over to the other: the design began with the first one, as in `segments`.
             return "Being designed", labeled(DESIGNING) and min(
                 ts(e["t"]) for e in self.events[n] if e["e"] == "labeled" and e["label"] in DESIGNING)
-        if stage == "Idea" and not any(b == self.now for _, b in self.blocked(n)):
+        if stage == "Idea" and not any(i.get("design_for") == n and i["state"] == "open" for i in self.items.values()):
             return "Being planned", max(ts(item["created"]), latest("reopened") or ts(item["created"]))
         return "line"
 

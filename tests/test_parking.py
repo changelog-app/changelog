@@ -291,8 +291,8 @@ class ShelvingTests(unittest.TestCase):
             return self.events
         if path == "repos/org/repo/issues/9/comments?per_page=100":
             return [dict(c) for c in self.comments]
-        if path == "repos/org/repo/issues/9":
-            return self.issue | {"issue_dependencies_summary": {"blocked_by": 0}}
+        if path == "repos/org/repo/issues/9/dependencies/blocked_by?per_page=100":
+            return []
         raise AssertionError(path)
 
     def write(self, path, method, body):

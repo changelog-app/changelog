@@ -103,8 +103,10 @@ def task_idea(task):
     return int(match[1])
 
 
-def task_body(n):
-    return (f"Designer task for #{n}. The conversation happens on #{n}; this issue only carries the Copilot session.\n\n"
+def task_body(n, first=()):
+    ahead = (f"Lands before #{n}, in this order: {', '.join(f'#{i}' for i in first)}. Draw the app as it will be then: read "
+             "their factory plans and merged designs.\n\n") if first else ""
+    return (f"Designer task for #{n}. The conversation happens on #{n}; this issue only carries the Copilot session.\n\n{ahead}"
             "Follow `docs/design/designer.md`. Docs only: HTML sources, rendered PNGs and `round.json` per round "
             f"under `docs/design/mockups/<topic>/r<N>/`, plus a draft addendum. The PR body closes this issue only.\n\n"
             f"<!-- factory-design:v1:{n} -->")
@@ -641,12 +643,15 @@ def ensure_labels(repo):
             allowed=(0, 1))  # 422 = exists.
 
 
-def start(repo, idea, model):
+def start(repo, idea, model, issues, pulls):
     """Open the bot task for a `design:needed` idea, block the idea on it, hand the assignment to the relay."""
+    from scripts.factory.upcoming import before
+
     n = idea["number"]
+    first = [i["number"] for i, *_ in before(repo, issues, pulls, n)]
     ensure_labels(repo)
     task = json.loads(write_json(f"repos/{repo}/issues", "POST", {
-        "title": f"Design: {idea['title']}"[:200], "body": task_body(n), "labels": [TASK]}))
+        "title": f"Design: {idea['title']}"[:200], "body": task_body(n, first), "labels": [TASK]}))
     if task_idea(task) != n:
         raise ValueError("unverified design task")
     block(repo, n, task)
@@ -769,7 +774,7 @@ def reconcile(repo, allowed, model):
         try:
             if not admitted_issue(idea["user"]["login"], idea, allowed, runs):
                 continue
-            actions.append(start(repo, idea, model))
+            actions.append(start(repo, idea, model, issues, pulls))
             room -= 1
         except (KeyError, TypeError, ValueError, OSError, RuntimeError):
             print(f"::warning::Design task skipped for #{idea['number']}.")

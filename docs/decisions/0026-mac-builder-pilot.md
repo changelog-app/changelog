@@ -176,6 +176,10 @@ made mergeable by one agent on a free Mac. Planning, review and release stay.
   GitHub's own token; his token only starts builds. Hidden marker in the comment names the newest lost run and ends the count: what he
   starts later is a new start, with five more and a comment of its own. Not the first lost run: that one drops out of the two-day
   list, then the comment would come again. One start per controller pass, fix rounds, this and planned ideas together: GitHub lists a new run a little late.
+- Plan made before its blockers landed (owner 2026-12-28, from chat: plan every idea right away): lists under `Assumes` what it counts on. Agent
+  checks that first, adapts to small differences. Wrong in a way that changes what people see or the approach → `builder stuck` at once.
+  New plan then: close as not planned + `shelved`, reopen ([ADR 0013](0013-factory-watchdog.md)); merged design stays in `docs/design/`, next build by
+  hand. Not by itself: reason sits in the run's summary only, no job here may write to issues.
 - Invariants pin jobs, secrets, permissions, owner check.
 - First use: replays of #722 and #691 from their old base. Never merged.
 
