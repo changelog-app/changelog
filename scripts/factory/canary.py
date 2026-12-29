@@ -118,6 +118,14 @@ def main_red(issue):
     return match[1], int(match[2])
 
 
+def red_idea(issue):
+    """The App filed this for a red `main`, whatever was edited since. The Mac builder's or nobody's, never Copilot's (ADR 0026);
+    `assignment.failing` decides if a Mac may start."""
+    return ("pull_request" not in issue and (issue.get("user") or {}).get("id") == APP_ID
+            and ("<!-- factory-main-red:" in (issue.get("body") or "")
+                 or UNBLOCKER in {label["name"] for label in issue["labels"]} and not verified(issue)))
+
+
 def qa_finding(issue, runs):
     """Flow of a judge-filed QA idea whose judge and QA runs verify on main, else None. `runs(id)` reads a run."""
     user = issue.get("user") or {} if isinstance(issue, dict) else {}

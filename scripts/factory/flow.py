@@ -499,6 +499,8 @@ class Flow:
             return "Merged, the factory checks if anything is left", merged
         if over := self.after_build(n):
             return over
+        if (told := said("repair")[0]) and not self.builds.get(n):
+            return "Stopped, needs a look by hand", told
         waits, begun = self.blockers(n), latest("reopened") or ts(item["created"])
         if stage == "Idea" and not any(self.items.get(m, {}).get("design_for") == n for m in waits):
             return "Being planned", begun

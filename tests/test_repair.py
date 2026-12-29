@@ -439,7 +439,7 @@ class RepairTests(unittest.TestCase):
                         {"id": next(ids), "name": name, "conclusion": end, "runner_name": machine, "steps": list(done), "notes": notes}
                         for name, end, machine, done in (("start", start, "Linux", [1]), ("build", job, runner, steps), ("push", push, "", []))]} | more
         said = []  # Comments on the idea. They stay from one wake to the next.
-        def started(*runs, state="open", labels=("factory:parked",), halted=(), then=None, more=0, appears=2, before=(), build="", blockers=0, dropped=""):
+        def started(*runs, state="open", labels=("factory:parked",), halted=(), then=None, more=0, appears=2, before=(), build="", blockers=0, dropped="", waits=""):
             """Ideas started, for these runs, newest first, or `told`. `then`: what GitHub lists at the second look. `build`: the planned
             idea `assign` checked."""
             made, looks = [], []
@@ -470,10 +470,10 @@ class RepairTests(unittest.TestCase):
                 return {"jobs": next(r["jobs"] for r in runs if r["id"] == key)}
             worker.update(api=api, time=Mock())
             log = io.StringIO()
-            with contextlib.redirect_stdout(log), patch.dict(os.environ, BUILD=build, DROPPED=dropped):
+            with contextlib.redirect_stdout(log), patch.dict(os.environ, BUILD=build, DROPPED=dropped, WAITS=waits):
                 worker["main"]()
             told = len(said) - len(before)
-            self.assertEqual((len(re.findall("No Mac for #|Planned idea #|Build of #", log.getvalue())), log.getvalue().count("::warning::")), (len(made) + told, told * (not dropped)))
+            self.assertEqual((len(re.findall("No Mac for #|Planned idea #|Build of #|waits for a person", log.getvalue())), log.getvalue().count("::warning::")), (len(made) + told, told * (not dropped and not waits)))
             return made + ["told"] * told
         self.assertEqual(started(run()), [70])
         plain = "Mac builder pilot, idea {}"
@@ -566,6 +566,13 @@ class RepairTests(unittest.TestCase):
         self.assertEqual(started(dropped="[[72, 950, 10]]", before=list(said)), [])
         self.assertEqual(started(dropped="[[72, 950, 10]]", halted=[{"number": 9}]), [])
         self.assertEqual(started(dropped="[]", build=planned), [71])
+        gone, files = ('[[72, "%s", "its job passed"]]' % key for key in ("gone", "files"))  # A repair of `main` no Mac may start on: once per reason.
+        self.assertEqual(started(waits=gone, build=planned), [71, "told"])
+        self.assertIn("No Mac starts on this by itself: its job passed.", said[-1]["body"])
+        self.assertEqual(started(waits=gone, before=list(said)), [])
+        self.assertEqual(started(waits=files, before=list(said)), ["told"])
+        self.assertEqual(jobs["builder-restart"]["steps"][0]["env"]["WAITS"], "${{ needs.assignment-plan.outputs.waits }}")
+        self.assertEqual(jobs["assignment-plan"]["outputs"]["waits"], "${{ steps.select.outputs.waits }}")
         self.assertEqual((jobs["builder-restart"]["steps"][0]["env"]["DROPPED"], jobs["assignment-plan"]["outputs"]["dropped"]),
                          ("${{ needs.assignment-plan.outputs.dropped }}", "${{ steps.select.outputs.dropped }}"))
         self.assertEqual(jobs["builder-restart"]["steps"][0]["env"]["BUILD"], "${{ needs.assign.outputs.build }}")

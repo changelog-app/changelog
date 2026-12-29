@@ -27,6 +27,8 @@ another name. If one is wrong in a way that changes what people see or the chose
    - For a widget run `WidgetScreenshotTests/testWidgetBoards`, not `testQuickLogEditor`: that one leaves a simulator that stays light, so
      it runs only on `main`, after the merge. The boards never open the widget's edit screen: for a change there also take that screen
      with `builder look`, opened as in `WidgetScreenshotTests+QuickLog.swift`, in light only.
+   - Exception: the brief has a heading `What fails on main`. Then the UI test named there is the proof, whichever it is, `testQuickLogEditor`
+     too. Run exactly that one, as your last screen test.
    - Those boards take the longest. If other screens need proof too, run them in a `builder ui` of their own. A command that hits its
      limit of 30 minutes keeps no picture, not even of its tests that passed: run only that command's tests again, split over two
      commands, and nothing that passed in another one. `builder done` can't tell that one of several `builder ui` is missing: call it

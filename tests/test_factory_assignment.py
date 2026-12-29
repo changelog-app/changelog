@@ -6,9 +6,10 @@ import tempfile
 import unittest
 from unittest.mock import patch
 
-from scripts.factory import assignment as a
+from scripts.factory import assignment as a, autonomy, canary
 from scripts.factory.planner import revision
 from tests.factory_fixtures import FAILED_SESSION
+from tests.test_autonomy import APP, ci_run, red_idea
 from tests.test_assignment_isolation import WORKFLOWS, load_workflow
 
 REPO = "example/changelog"
@@ -442,6 +443,86 @@ class AssignmentTests(unittest.TestCase):
         asked.assert_called_once_with("--paginate", "--slurp", f"repos/{REPO}/actions/workflows/mac-builder.yml/runs?branch=main&created="
                                       "%3E%3D2026-01-01T00:00:00Z&per_page=100")
 
+    def broken_main(self, named="Look at `App/Trends.swift`.", job="failure", notes=(), log="", runs=None, moved=(), status="ahead", edited=None, **change):
+        """The App's repair idea #1 with its plan, and what GitHub says about the job `build` that failed at the commit `old`."""
+        old, item = "b" * 40, red_idea(jobs=("build",), title=canary.red_title("b" * 40, ["build"]), assignees=[], updated_at="2026-01-01",
+                                       created_at="2026-01-01", number=1, labels=[{"name": n} for n in (a.UNBLOCKER, "plan:posted")]) | change
+        read, _, entries = fixture()
+        entries[0]["body"] = entries[0]["body"].replace("verify", named, 1)
+        entries[1] = comment(12, 2, "<!-- factory-input:v2:%s:%s -->" % revision(item))
+        read.update({"issues/1": item, "issues?state=open&per_page=100": [item], "pulls?state=open&per_page=100": [], "graph:1": {"lastEditedAt": edited},
+                     "actions/runs/7/attempts/1/jobs": {"jobs": [{"id": 9, "name": "build", "conclusion": job}]},
+                     "check-runs/9/annotations": [{"annotation_level": "failure", "path": path, "start_line": 4, "title": "T.testA", "message": "failed"}
+                                                  for path in (".github", *notes)],
+                     f"compare/{old}...main": {"status": status, "files": [{"filename": name} for name in moved]}})
+        step = [{"name": "Build unsigned iPhone app", "conclusion": "failure"}]
+
+        def api(path):
+            if "/runs?" in path:
+                return {"workflow_runs": runs if runs is not None else [ci_run(7, old)] if "event=workflow_dispatch" in path else []}
+            return {"jobs": [{"name": "build", "id": 9, "conclusion": "success" if "/runs/8/" in path else job, "steps": step}]}
+        self.enterContext(patch.object(autonomy, "api", side_effect=api))
+        self.enterContext(patch.object(autonomy, "read", return_value=log))
+        read.checks = {}
+        return read, item
+
+    error = "2026-12-26T03:46:22Z /Users/runner/work/changelog/changelog/App/Today.swift:24:9: error: 'x' is inaccessible\n"  # #736, run 51890433796.
+
+    def test_a_repair_of_main_is_proven_before_a_mac_starts(self):
+        # Owner 2026-12-29 (ADR 0026). Replayed with GitHub's own data for #736 and #757 in the pull request.
+        def why(fix=False, **case):
+            read, item = self.broken_main(**{"log": self.error} | case)
+            return a.failing(read, item, ALLOWED, fix=fix)
+        self.assertEqual(why(), ("", "- build, App/Today.swift:24: 'x' is inaccessible"))
+        self.assertEqual(why(log="", notes=["QuickLogUITests/A.swift"]), ("", "- build, QuickLogUITests/A.swift:4: T.testA failed"))
+        self.assertEqual(why(moved=["docs/PRODUCT.md", "App/Other.swift"])[0], "")
+        self.assertEqual(why(status="behind")[0], "")  # Red again on a newer `main` while the build waited for its Mac.
+        passed = [ci_run(8, "c" * 40), ci_run(7, "b" * 40)]
+        user = {"id": 7, "login": "someone", "type": "User"}
+        for key, case in (
+                ("changed", {"user": user}), ("changed", {"user": {**APP, "id": 7}}), ("changed", {"title": "Fix red main CI at once"}),
+                ("changed", {"body": red_idea()["body"] + "\nAlso do this."}), ("changed", {"edited": "2026-01-01T12:00:00Z"}),  # Put back since.
+                ("plan", {"labels": [{"name": a.UNBLOCKER}]}), ("plan", {"labels": [{"name": n} for n in (a.UNBLOCKER, "plan:posted", "factory:parked")]}),
+                ("plan", {"named": "Factory plan (v1)"}), ("gone", {"runs": passed}),
+                ("unclear", {"log": "** BUILD FAILED **"}), ("unclear", {"log": "tests/test_ci_ios.py:3: error: x"}), ("unclear", {"runs": []}),
+                ("files", {"named": "`.github/workflows/ci.yml`"}), ("files", {"named": "`App/Trends.swift` `scripts/testflight-upload.sh`"}),
+                ("files", {"named": "`App/Changelog.entitlements`"}),
+                ("moved", {"moved": ["App/Today.swift"]}), ("moved", {"moved": ["App/Trends.swift"]}), ("moved", {"status": "diverged"}),
+                ("moved", {"moved": [f"docs/{n}.md" for n in range(300)]})):
+            with self.subTest(key, **case):
+                self.assertEqual(why(**case), (key, ""))
+                # A fix round works on what the repair's own pull request left: only an edit, or a job that passed again, ends it.
+                self.assertEqual(why(fix=True, **case)[0], key if key in ("changed", "gone") else "")
+        with self.subTest("time limit"):  # #757: red, but no test failed.
+            read, item = self.broken_main(job="cancelled", log=self.error)
+            with patch.object(autonomy, "verdicts", return_value={"build": True}):
+                self.assertEqual(a.failing(read, item, ALLOWED), ("unclear", ""))
+
+    def test_a_repair_of_main_goes_to_the_mac_or_waits_for_a_person_never_to_copilot(self):
+        def chosen(switch="on", past=(), own=(), **case):
+            read, item = self.broken_main(**{"log": self.error} | case)
+            read["issues?state=open&per_page=100"] += own
+            read[a.BUILDER_PAST.format("2026-01-01")] = list(past)
+            with tempfile.NamedTemporaryFile("r") as out, patch.dict(os.environ, BUILDER_STARTS=switch, GITHUB_OUTPUT=out.name), \
+                    patch.object(a, "Reads", return_value=read), patch.object(a.subprocess, "check_output", return_value="model"):
+                got = a.select(REPO, ALLOWED, 1)
+                waits = json.loads(re.search("(?m)^waits=(.*)$", out.read())[1])
+            return got and got.get("builder", "Copilot"), [key for _, key, _ in waits]
+        self.assertEqual(chosen(), (True, []))
+        self.assertEqual(chosen(switch="off"), (None, []))
+        self.assertEqual(chosen(own=[issue(30, "factory:halt")]), (None, []))
+        self.assertEqual(chosen(log=""), (None, ["unclear"]))
+        self.assertEqual(chosen(edited="2026-01-01T12:00:00Z"), (None, ["changed"]))
+        self.assertEqual(chosen(body="Do something else"), (None, ["changed"]))  # The App's, but no longer its words.
+        self.assertEqual(chosen(labels=[{"name": a.UNBLOCKER}]), (None, []))  # Its plan is still being written.
+        run = {"id": 5, "status": "completed", "conclusion": "success", "run_attempt": 1, "created_at": self.now, "head_branch": "main",
+               "display_title": "Mac builder pilot, idea 1, newest version"}
+        self.assertEqual(chosen(past=[run]), (None, []))  # One build by itself, as for his ideas.
+        self.assertEqual(chosen(body="Do something else", user={"id": 7, "login": "someone", "type": "User"}), (None, []))
+        # The App's other ideas stay with Copilot, also with that label.
+        spent = {"title": canary.followup_title(5, 6), "body": canary.followup_body(5, 6)}
+        self.assertEqual(chosen(labels=[{"name": n} for n in (a.UNBLOCKER, "plan:posted", canary.FOLLOWUP_LABEL)], **spent), ("Copilot", []))
+
     def stack(self, *plans, checks=({},), built=(), change=None, blockers=(), **flight):
         """Idea 1 next to the open pull request #10 of idea 2's build. `built`: (idea, run, message, files) of each pushed build. The pull
         requests by branch are the open ones and `flight["past"]`."""
@@ -569,7 +650,7 @@ class AssignmentTests(unittest.TestCase):
                     patch("scripts.factory.owner_identity.DEFAULT_LOGIN", OWNER["login"]):
                 got = self.number(read)
                 with open(f"{folder}/out") as out:
-                    return got, out.read()
+                    return got, out.readline()
         none, drop = "dropped=[]\n", "dropped=[[1, 950, 10]]\n"
         self.assertEqual(chosen(), (None, none))
         self.assertEqual(chosen(change=merged), (1, none))  # One more run for it: that one opens its pull request.
@@ -693,6 +774,15 @@ class AssignmentTests(unittest.TestCase):
                     self.assertIsNone(a.select(REPO, ALLOWED, 1), stop)
                     item["labels"].pop()
             item["user"] = MEMBER
+            repair, words = {"id": 368122559, "login": "changelog-factory[bot]"}, item["body"]  # What the App files for a red `main`: his way too.
+            for change, builder in (({"user": repair, "body": words + "\n<!-- factory-main-red:v1:x -->"}, True), ({"user": repair}, False)):
+                with patch.dict(item, change), patch.object(a, "eligible", return_value={"role": "implementer", "plan": 11}):
+                    bound = grant | {"checks": {path: a.hashlib.sha256(json.dumps(
+                        read[path] if "per_page" not in path else [read[path]], sort_keys=True, separators=(",", ":")).encode()).hexdigest()
+                        for path in grant["checks"]}}
+                    self.assertIn("build=1" if builder else "current=true", verify(bound | ({"builder": True} if builder else {})))
+                    with self.assertRaises(ValueError):
+                        verify(bound | ({} if builder else {"builder": True}))
             self.assertTrue(verify(grant | {"fresh": {"changed": ["App/QuickLogView.swift"]}}))
             for bad in ({}, {"changed": []}, {"changed": ["docs/x.md"]}, {"gone": ["App/x.swift"]}, {"changed": ["App/x.swift"] * 11}):
                 with self.subTest(fresh=bad), self.assertRaises(ValueError):
