@@ -92,10 +92,10 @@ def main(mode):
         else:
             hold = guardrail_report.reconcile_red(request, pr, repo, allowed, log)
         if SHA.fullmatch(head):
-            conflicts.extend(filter(None, [for_mac(request, pr, repo)]))
             # Held (CI infra or a known flake): repair starts no round for it. `compile` still gets one, `running`
             # only for a red ci-core.
             checked.append([n, head, hold] if hold else [n, head])
+            conflicts.extend(filter(None, [for_mac(request, pr, repo)]))  # Last: a failure here holds up nothing else.
     inspect(api(root + "/pulls?state=open&base=main&per_page=100", paginate=True), stop)
     try:
         guardrail_report.rerun_main(request)

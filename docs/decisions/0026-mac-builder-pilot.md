@@ -66,8 +66,8 @@ made mergeable by one agent on a free Mac. Planning, review and release stay.
   Clean merge = one commit on `main` instead of a merge commit: PR shows only B's change, long commit message never reaches `main`. Opened as B was built, it does.
   Why with `main` (decided by factory 2026-12-29, his wish of 12-28: decide on "what the state will be, not what it is right now"): #798 started on #855's
   commit, older than #851, which had merged 18 s before. Both change the log buttons: nine files in conflict after three hours of work. Same merge
-  as in a fix run, `main` = the start's own commit: Mac, `push` and `resume` repeat it without asking. `resume` finds A by the base commit, also once A
-  has merged. Replayed with #798's real commits (no Mac): both changes in the checkout, 6 s; a real conflict of #740: refused; nothing moved: #855's exact files.
+  as in a fix run, `main` = the start's own commit: Mac and `push` repeat it without asking. `resume` reads that commit from the saved work (must be on
+  `main`: a Mac wrote it), also after a `resume` before, and finds A by the base commit, also once A has merged. Replayed with #798's real commits (no Mac): both changes in the checkout, 6 s; a real conflict of #740: refused; nothing moved: #855's exact files.
   Scans and refused paths read B's change only; A was scanned when it was pushed. No waiting job, no new secret, no new permission.
 - No concurrency group: there a newer waiting run pushes out an older one without a word. `start` and the Mac read GitHub's run list instead:
   of two in each other's way the one that started later stops and says why. A run waiting for a Mac counts (GitHub lists it as `queued`).

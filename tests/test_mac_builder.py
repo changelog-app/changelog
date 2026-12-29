@@ -730,7 +730,9 @@ class MacBuilderTests(unittest.TestCase):
                 elif path.endswith("/pulls"):
                     found = pulls
                 elif rest == "runs/5":
-                    found = {"path": ".github/workflows/mac-builder.yml", "head_branch": "main", "head_sha": lost}
+                    found = {"path": ".github/workflows/mac-builder.yml", "head_branch": "main"}
+                elif rest == "runs/5/artifacts?per_page=100":
+                    found = {"artifacts": [{"name": name, "expired": False} for name in ("minute-000", "minute-020", "minute-021")]}
                 elif kind == "commits":
                     sha, message = git("log", "-1", "--format=%H%n%B", rest, at=hub).split("\n", 1)
                     found = {"sha": sha, "commit": {"message": message}, "files": [{"filename": name} for name in git(
@@ -750,7 +752,13 @@ class MacBuilderTests(unittest.TestCase):
                        "GITHUB_OUTPUT": str(root / "out"), "RESULT": str(root / "save"), "FACTORY_PRIVACY_DENYLIST": "no such text", "PATH": f"{root / 'bin'}:{os.environ['PATH']}",
                        "GIT_CONFIG_COUNT": "1", "GIT_CONFIG_KEY_0": f"url.{root}/hub/.insteadOf", "GIT_CONFIG_VALUE_0": "https://github.com/"} | dict.fromkeys(
                            ("BASE", "NUMBER", "MERGE", "UNDER", "READY", "BRANCH", "UNTIL", "RESUME", "READ"), "") | env
-                with mock.patch.multiple(mac_builder, ROOT=root / "pilot", APP=root / "app", SAVE=root / "save", STATE=root / "save/state.json",
+                def sh(*args, **options):
+                    if args[:3] != ("gh", "run", "download"):
+                        return SH(*args, **options)
+                    args[-1].mkdir()
+                    if args[-1].name == "minute-020":  # The newest was cut off.
+                        (args[-1] / "state.json").write_text(json.dumps(saved))
+                with mock.patch.multiple(mac_builder, ROOT=root / "pilot", APP=root / "app", SAVE=root / "save", STATE=root / "save/state.json", sh=sh,
                                          read=lambda *args, **options: json.dumps(answer(*args)) if args[0] == "gh" else REAL(*args, **options)), \
                         mock.patch("scripts.factory.assignment.api", answer), mock.patch.dict(os.environ, env), contextlib.redirect_stdout(io.StringIO()):
                     stopped = None
@@ -764,7 +772,7 @@ class MacBuilderTests(unittest.TestCase):
                         stopped = str(why)
                 out = dict(line.split("=", 1) for line in (root / "out").read_text().splitlines())
                 return {key.upper(): value for key, value in out.items()}, stopped
-            REAL, lines = mac_builder.read, [f"{n}\n" for n in range(9)]
+            REAL, SH, lines = mac_builder.read, mac_builder.sh, [f"{n}\n" for n in range(9)]
             swift = lambda **at: "".join(at.get(f"l{n}", line) for n, line in enumerate(lines))
             built, words = {"A": swift(l1="the idea underneath\n", l7="the idea on top\n"), "D": "new\n"}, f"{TITLE}\n\n{TEXT}\n\n\n    a\n"
 
@@ -874,8 +882,11 @@ class MacBuilderTests(unittest.TestCase):
             under = opened(before=lambda: commit("main", "main", E="merged since\n"))
             lost = git("rev-parse", "main", at=hub)
             merged(A=swift(l7="changed later\n"))
-            start, stopped = run("brief", 9, BASE=under, RESUME="5")
+            saved = {"pull": "", "merge": lost}
+            start, stopped = run("brief", 9, BASE=under, RESUME="5")  # Run 5 was a `resume` itself: only its saved work knows that commit.
             self.assertEqual((stopped, start["BASE"], start["MERGE"], start["UNDER"]), (None, under, lost, "mac-builder/721-1"))
+            saved["merge"] = commit("elsewhere", "main", D="not on main\n")
+            self.assertIn("a commit that isn't on main", run("brief", 9, BASE=under, RESUME="5")[1])
 
             # #798 started before 2026-12-29: its one commit stands on #8 itself. It opens the same way, also in conflict.
             for later, on in ({"C": "newer\n"}, "main"), ({"A": swift(l1="the idea underneath\n", l7="changed later\n")}, "main^"):
@@ -1017,7 +1028,7 @@ class MacBuilderTests(unittest.TestCase):
                 "mac-builder.yml/runs": {"workflow_runs": runs},
                 "git/matching-refs/heads/mac-builder/722-9": refs, "pulls?state=all&head=o:mac-builder/722-9": made,
                 "pulls?state=open&base=main&": [pulls],
-                "compare": {"status": compare}, "actions": {"path": path, "head_branch": branch, "head_sha": "b" * 40}, "/pulls": [],
+                "compare": {"status": compare}, "actions": {"path": path, "head_branch": branch},
                 "issues/722": {"number": 722, "user": {"id": author}, "title": "Idea", "body": None, "state": state, "labels": [{"name": name} for name in labels]},
                 "comments": [[comment(mac_builder.BOT, "Factory plan (v1)\nplan", "2026-12-01T00:00:00Z")]]}
 
@@ -1029,6 +1040,7 @@ class MacBuilderTests(unittest.TestCase):
                     mock.patch.object(mac_builder, "read", read), \
                     mock.patch.dict("os.environ", env | {"GITHUB_OUTPUT": f"{folder}/out"}), \
                     mock.patch("scripts.factory.assignment.builder_base", return_value=(held, None)) as check, \
+                    mock.patch.object(mac_builder, "carried", return_value=""), \
                     contextlib.redirect_stdout(io.StringIO()):
                 mac_builder.brief()
                 check.assert_called_once_with("o/r", 722, frozenset(["me"]), "")
@@ -1140,7 +1152,7 @@ class MacBuilderTests(unittest.TestCase):
                     "issues/722/comments": [[row("Factory plan (v1)\nplan", minutes=-400)]], "issues/8/comments": [comments],
                     "issues/8/timeline": [timeline], "pulls/8/comments": [inline], "pulls/8/reviews": [reviews], "pulls/8": live,
                     "actions/workflows/mac-builder.yml/runs": {"workflow_runs": runs},
-                    "actions/runs/5": {"path": ".github/workflows/mac-builder.yml", "head_branch": "main", "head_sha": "b" * 40},
+                    "actions/runs/5": {"path": ".github/workflows/mac-builder.yml", "head_branch": "main"},
                     "pulls/8/commits": [commits], "commits/main": {"sha": git("rev-parse", "main")}, "pulls": [[p | change for p in pulls]]}
                 env = {"GH_REPO": "o/r", "ISSUE": "722", "BASE": head if mac else "", "NUMBER": "8" if mac else "", "MAIN": "b" * 40, "MERGE": merge, "ALLOWED_AUTHORS": '["me"]',
                        "UNTIL": "", "RESUME": resume, "GITHUB_OUTPUT": str(root / "out"), "GIT_CONFIG_COUNT": "1",

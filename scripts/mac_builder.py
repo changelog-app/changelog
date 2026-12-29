@@ -236,11 +236,26 @@ def wording(pull):
     return hashlib.sha256(f"{pull['title']}\n\n{pull['body'] or ''}".encode()).hexdigest()
 
 
+def carried(repo, run):
+    """The commit of `main` that a lost build on top was merged with, "" for any other. From what its Mac saved: that run may have been
+    a `resume` itself. A Mac's word, so it has to be on `main`."""
+    found = api(f"actions/runs/{int(run)}/artifacts?per_page=100")["artifacts"]
+    with tempfile.TemporaryDirectory() as folder:
+        for name in sorted((a["name"] for a in found if not a["expired"]), reverse=True)[:5]:  # The first minutes have saved nothing yet.
+            sh("gh", "run", "download", run, "--repo", repo, "--name", name, "--dir", Path(folder, name), check=False)
+            if state := load(Path(folder, name, "state.json")):
+                main = "" if state.get("pull") else state.get("merge", "")
+                if main and not (SHA.fullmatch(main) and api(f"compare/main...{main}")["status"] in ("behind", "identical")):
+                    stop("the saved work of that run names a commit that isn't on main.")
+                return main
+    stop("that run saved nothing. Start without `resume`.")
+
+
 def brief():
     """Twice: on Linux, where a wrong start costs no Mac and an empty `base` gets its answer, and on the Mac with that answer."""
     repo, issue, base = os.environ["GH_REPO"], int(os.environ["ISSUE"]), os.environ["BASE"]
     until, resume, on = os.environ.get("UNTIL") or "9999", os.environ.get("RESUME", ""), os.environ.get("UNDER", "")
-    pull = late = None
+    pull, late, kept = None, None, ""
     began = datetime.now(timezone.utc)  # Before it reads any comment: what comes later is new to the next run.
     if number := os.environ.get("NUMBER"):
         pull = api(f"pulls/{int(number)}")
@@ -257,7 +272,7 @@ def brief():
         run = api(f"actions/runs/{int(resume)}")
         if (run["path"], run["head_branch"]) != (".github/workflows/mac-builder.yml", "main"):
             raise SystemExit("`resume` is not a run of this workflow on main.")
-        if base and not (pull or on) and api(f"compare/{run['head_sha']}...{base}")["status"] not in ("behind", "identical"):
+        if base and not (pull or on) and (kept := carried(repo, resume)):
             # That run stood on a pull request, which may have moved or merged since. This one stands on the same.
             refs = sorted((p["number"], p["head"]["ref"]) for p in api(f"commits/{base}/pulls") if p["head"]["ref"].startswith("mac-builder/"))
             on = refs[0][1] if refs else ""
@@ -302,8 +317,8 @@ def brief():
     fixes, conflict = [], ""  # The commit of `main` this run merges: into a pull request only if git can't do it alone.
     ROOT.mkdir(parents=True, exist_ok=True)
     if pull or late or on:
-        # On top of a pull request: `main` as this run found it, so the Mac and `resume` merge the same.
-        main = os.environ.get("MERGE") or on and (run["head_sha"] if resume else os.environ["MAIN"]) or api("commits/main")["sha"]
+        # On top of a pull request: `main` as this run found it, and as its saved work has it with `resume`. The Mac merges the same.
+        main = os.environ.get("MERGE") or on and (kept or os.environ["MAIN"]) or api("commits/main")["sha"]
         git = history(repo, ROOT / "history", base, main)
         _, files, said, wrong = merge(git, base, main)  # `push` repeats it.
         (ROOT / ("under.diff" if on else "pull.diff")).write_text(git("diff", f"{main}...{base}").stdout)

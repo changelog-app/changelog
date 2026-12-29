@@ -402,7 +402,8 @@ class RepairTests(unittest.TestCase):
                 told = {"comments": [*options.get("comments", ()), bot(said.removeprefix("body="))]}
                 self.assertEqual(rounds(**options | told), ("", []))
         design = ("repair", "")
-        self.assertEqual(rounds(pr=by_hand | {"mergeable_state": "dirty"}), ("", [design]))  # Only the merge: see `repair`.
+        for mac in ((), [[7, HEAD, "e" * 40, False]]):  # Only the merge: see `repair`. `stop` looks at the builder's alone.
+            self.assertEqual(rounds(pr=by_hand | {"mergeable_state": "dirty"}, mac=mac), ("", [design]))
         self.assertEqual(rounds(reviewed(HEAD), pr=by_hand | {"labels": DESIGN}), ("", [design]))
         self.assertEqual(rounds(reviewed(HEAD), pr=mine | copilots | {"labels": DESIGN})[1], build)  # The label alone makes no design.
 
