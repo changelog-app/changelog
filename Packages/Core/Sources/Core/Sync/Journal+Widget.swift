@@ -23,7 +23,7 @@ extension Journal {
   private func summary(
     _ scope: SyncScope, state: ScopedSyncState, stamp: CareEvent.HLC
   ) throws -> SyncSummary {
-    let history = try Self.replay(verifiedJournalBytes())
+    let history = try replayed(verifiedJournalBytes())
     let events = history.events.filter { state.confirmed.contains($0.id) }
     let timeline = Timeline(events: events, now: now())
     let summary = Summary(timeline: timeline)
@@ -57,7 +57,7 @@ extension Journal {
       guard state.lastSync != nil else { return nil }
       caughtUp = .distantPast
     }
-    let history = try Self.replay(verifiedJournalBytes())
+    let history = try replayed(verifiedJournalBytes())
     let events = history.events
     let confirmed = events.filter { state.confirmed.contains($0.id) }
     let now = now()

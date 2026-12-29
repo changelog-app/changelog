@@ -174,7 +174,7 @@ extension Journal {
   ) throws -> MergedRecords {
     try prepareFile()
     let bytes = try scoped ? verifiedJournalBytes() : Data(contentsOf: url)
-    let history = try Self.replay(bytes)
+    let history = try replayed(bytes)
     let state = try readState()
     var merged = sort(lines, into: history, clock: clock(for: history, state: state))
     for event in local {

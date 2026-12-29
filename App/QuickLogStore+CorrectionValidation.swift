@@ -6,7 +6,7 @@ extension QuickLogStore {
     for id: UUID, replacement: Entry?, replacingNursingSplit: Bool = false
   ) -> String? {
     CorrectionValidator.validate(
-      entryID: id, replacement: replacement, events: events, now: Date(),
+      entryID: id, replacement: replacement, timeline: timeline, now: Date(),
       replacingNursingSplit: replacingNursingSplit
     ).map(Self.message)
   }

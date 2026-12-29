@@ -105,7 +105,7 @@ public enum CorrectionValidator {
       replacingNursingSplit: replacingNursingSplit)
   }
 
-  static func validate(
+  public static func validate(
     entryID: UUID, replacement: Entry?, timeline: Timeline, now: Date,
     replacingNursingSplit: Bool = false
   ) -> CorrectionError? {

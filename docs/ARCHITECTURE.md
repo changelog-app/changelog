@@ -106,10 +106,16 @@ that never occurred when the clock moved forward.
 Journal stamps each local event with its HLC. Core supports sync:
 merge remote lines, one-time v1 → v2 upgrade (staged swap, old copy kept 7 days),
 confirmed IDs. State files sit beside the journal.
+Journal keeps decoded lines and last fold in memory. Each read still reads the file, compares
+known bytes, then decodes only added lines; any difference → full decode. Added events refold
+only their entries (`Timeline.adding`); held events or a changed past → full fold. Disk sync and
+read-back stay. Erase drops both.
 Timeline folds the event set in any arrival order: sessions by start ID,
 earliest stop, held follow-ups, causal corrections
 ([§3.3](sync-design.md#33-projection)). `append` checks sessions by ID; a stop
 on a closed session writes nothing and returns `alreadyStopped`.
+Journal actor builds log, summary and entry-to-event ID index (`RestoredSnapshot`); main thread
+only assigns them.
 Timeline groups projected rows into day trays. Each header plots entry times
 from the same projection. From 8 PM to 6 AM the top tray is
 Tonight; its line spans 8 PM to 8 AM. Marks link to existing entry IDs. The line
@@ -186,6 +192,9 @@ provider JWT through `apns_token_cache` (`supabase/migrations/`).
 Today and Trends are the only tabs ([main screen](design/main-screen-addendum.md)). Today's gear opens Settings, its + the six-kind picker.
 Today is one lazy `List` (`TimelineScreen`): banner, diaper band, estimate and log strip are its
 first rows with fixed IDs, then day lines and entries.
+List gets only loaded days (`TimelineWindow`): today and 13 days before, then 14 more ending at
+the newest unloaded entry each time the oldest loaded day appears. Loaded days stay until relaunch
+or erase; nothing stored. Totals, estimate, Trends, widgets, sync and export read the whole log.
 `StopPlacement` picks the grid or the bottom accessory for Stop nursing. Scrolling publishes only
 that choice and whether the list is at the top, so no scroll frame or timer tick regroups entries.
 `MainScreenRouting` is the one route in: widget links, timer and Siri intents and Live Activity taps select

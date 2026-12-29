@@ -29,6 +29,61 @@ public struct TimelineDay: Identifiable, Sendable {
   }
 }
 
+/// The days a list has loaded: from the start of one day on. Only ever grows into the past.
+public struct TimelineWindow: Equatable, Sendable {
+  private static let days = 14
+  public private(set) var start: Date
+
+  public init(now: Date, calendar: Calendar) {
+    start = Self.start(endingAt: now, calendar: calendar)
+  }
+
+  /// What a list shows and sorts.
+  public struct Loaded: Sendable {
+    public let entries: [TimelineEntry]
+    /// The newest entry of the days not loaded yet.
+    public let older: TimelineEntry?
+    let readCount: Int
+  }
+
+  /// `entries` in the order of `Timeline`: running ones, then newest first. Reads no further than
+  /// the first finished entry before the window.
+  public func loaded(from entries: [TimelineEntry]) -> Loaded {
+    guard
+      let end = entries.firstIndex(where: { !$0.value.isRunning && $0.value.date < start })
+    else { return Loaded(entries: entries, older: nil, readCount: entries.count) }
+    return Loaded(
+      entries: entries[..<end].filter { $0.value.date >= start }, older: entries[end],
+      readCount: end + 1)
+  }
+
+  /// Adds the 14 days that end with `older`, so gaps in the log are skipped.
+  public mutating func add(_ older: TimelineEntry, calendar: Calendar) {
+    start = min(start, Self.start(endingAt: older.value.date, calendar: calendar))
+  }
+
+  /// Adds days up to the one of `entry`.
+  public mutating func reach(_ entry: TimelineEntry, calendar: Calendar) {
+    start = min(start, calendar.startOfDay(for: entry.value.date))
+  }
+
+  /// After a quiet fortnight the last finished entries are loaded at once.
+  public func filled(from entries: [TimelineEntry], calendar: Calendar) -> Self {
+    let loaded = loaded(from: entries)
+    guard let older = loaded.older, loaded.entries.allSatisfy(\.value.isRunning) else {
+      return self
+    }
+    var window = self
+    window.add(older, calendar: calendar)
+    return window
+  }
+
+  private static func start(endingAt date: Date, calendar: Calendar) -> Date {
+    let day = calendar.startOfDay(for: date)
+    return calendar.date(byAdding: .day, value: 1 - days, to: day) ?? day
+  }
+}
+
 public enum TimelineDays {
   public static func group(
     _ entries: [TimelineEntry], now: Date, calendar: Calendar

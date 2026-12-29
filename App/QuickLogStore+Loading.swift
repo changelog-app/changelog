@@ -143,9 +143,9 @@ struct ShortcutEnvironment {
     guard let time, let store, let flow = store.sharing, let live = store.live,
       let member = flow.liveMembership, !member.practice
     else { return }
-    let history = try await withJournal(access) { try? $0.loadWithNewerEntries() }
-    if let history, flow.liveMembership == member {
-      store.showSaved(history, author: member.join)
+    let saved = try await withJournal(access) { try? RestoredSnapshot(reading: $0) }
+    if let saved, flow.liveMembership == member {
+      store.showSaved(saved, author: member.join)
     }
     uploading = true
     time.run {
@@ -196,20 +196,23 @@ extension QuickLogStore {
     pruneSyncSaves(state)
     let previous = events
     guard previous != merged || !publisher.shows(history),
-      await Self.publishMerge(merged, over: previous, journal: journal, publisher: publisher),
+      var snapshot = await Self.publishMerge(
+        merged, over: previous, journal: journal, publisher: publisher),
       events == previous
     else { return }
-    project(history)
+    snapshot.history = history
+    project(snapshot)
   }
 
   private static func publishMerge(
     _ merged: [CareEvent], over previous: [CareEvent], journal: isolated Journal,
     publisher: SnapshotPublisher
-  ) -> Bool {
+  ) -> RestoredSnapshot? {
     // An intervening shortcut already published a newer snapshot on this actor.
     guard let read = try? journal.loadWithNewerEntries(), read.events == merged
-    else { return false }
-    publisher.publish(merged, newerEntries: read.newerEntries)
+    else { return nil }
+    let snapshot = RestoredSnapshot(read, journal: journal)
+    publisher.publish(snapshot)
     if journal === CareJournal.shared {
       // A partner deleted the feed that runs here: it goes on as a new entry, so it needs a new
       // activity. Every other start that arrives is already stopped.
@@ -222,7 +225,7 @@ extension QuickLogStore {
       }
       publisher.publishTimers(merged, localWrite: moved, merged: true)
     }
-    return true
+    return snapshot
   }
 }
 
@@ -246,7 +249,7 @@ extension QuickLogStore {
   }
 
   func attribution(for entryID: UUID) -> String? {
-    name(for: events.first { $0.id == entryID }?.by)
+    name(for: timeline.author(of: entryID))
   }
 
   func endedAttribution(for entryID: UUID) -> String? {
@@ -283,7 +286,7 @@ extension QuickLogStore {
         verifiedForSync = verifiedForSync.filter { state.status(for: $0) != .synced }
         pruneSyncSaves(state)
         catchUpFailed = state.catchUpFailed
-        project(try await session.journal.loadWithNewerEntries())
+        project(try await Self.snapshot(journal: journal, pending: [], publisher: nil))
       } catch {
         catchUpFailed = true
       }
@@ -325,7 +328,7 @@ extension QuickLogStore {
       if let accountFiles, pending.isEmpty, try accountFiles.realJournalAbsent {
         // A foreground/relaunch after erase is not an edit. Leave the journal and widget absent.
         if journal === CareJournal.shared { await FeedTimers.clear(practice: false) }
-        project(([], .none))
+        project(RestoredSnapshot(([], .none)))
         show(nil)
         phase = .ready
         return
@@ -362,11 +365,11 @@ extension QuickLogStore {
     recovering pending: [CareEvent] = [], publish: Bool = false, scope: RemovalScope? = nil
   ) async -> Bool {
     do {
-      let history = try await Self.scopedSnapshot(
+      let snapshot = try await Self.scopedSnapshot(
         journal: journal, pending: pending, publisher: publish ? publisher : nil,
         pairedStops: pastFeedStops, removalWrite: removalWrite(scope))
       guard isCurrent(scope) else { return false }
-      project(history)
+      project(snapshot)
       return true
     } catch {
       // Keep the last known summary (including the timer) behind disabled controls.

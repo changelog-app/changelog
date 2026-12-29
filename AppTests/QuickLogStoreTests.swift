@@ -1,4 +1,5 @@
 import Foundation
+import Synchronization
 import Testing
 
 @testable import Core
@@ -337,5 +338,35 @@ extension QuickLogStoreTests {
     await store.refresh()
     #expect(store.savedCount == 1)
     #expect(try await journal.load() == [original])
+  }
+
+  /// Totals, estimate, Trends, widget and export read the store, not the days the list has loaded.
+  @Test func daysNotLoadedStillCountEverywhereElse() async throws {
+    try await CareShortcutsTests.withEnvironment { env, _ in
+      let now = Date(timeIntervalSince1970: 1_797_000_000)
+      let events = (0..<40).map { day in
+        CareEvent(date: now - Double(40 - day) * 86_400, kind: .bottle(amount: nil))
+      }
+      for event in events { try await env.journal.append(event) }
+      let written = Mutex<WidgetSnapshot?>(nil)
+      let publisher = SnapshotPublisher(
+        write: { snapshot in written.withLock { $0 = snapshot } }, reload: {})
+      let store = QuickLogStore(source: .local(env.journal), widgetPublisher: publisher)
+      await store.refresh()
+      await publisher.finishPublication()
+      let calendar = Calendar.current
+      let list = TimelineWindow(now: now, calendar: calendar).loaded(from: store.entries)
+      #expect(list.entries.count < 15)
+      #expect(store.entries == Timeline(events: events).entries)
+      let whole = Summary(events: events)
+      #expect(store.summary?.lastBottle == whole.lastBottle)
+      let automatic = EstimatePreference.decode(interval: nil, mode: nil, lastFixed: nil)
+      #expect(
+        store.summary?.nextFeedEstimate(preference: automatic, now: now, calendar: calendar)
+          .estimate
+          == whole.nextFeedEstimate(preference: automatic, now: now, calendar: calendar).estimate)
+      #expect(written.withLock { $0 }?.lastFeed?.date == events.last?.date)
+      #expect(try await env.journal.eventsForBackup() == events)
+    }
   }
 }

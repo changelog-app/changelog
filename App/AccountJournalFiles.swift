@@ -70,12 +70,14 @@ struct AccountJournalFiles: Sendable {
     }
     try cleanFolder("CareJournal", erase: erase)
     if erase {
+      journal.dropCaches()
       try LocalErase.verifyAbsent(storeURLs)
     }
   }
 
   private func cleanPractice(erase: Bool, journal: isolated Journal) throws {
     try cleanFolder("MembershipPracticeJournal", erase: erase)
+    if erase { journal.dropCaches() }
   }
 
   private func cleanFolder(_ folder: String, erase: Bool) throws {
