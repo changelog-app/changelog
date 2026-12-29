@@ -48,6 +48,9 @@ feature (#509, #531, #549, #557, #585, #631). Main's full suite: 14 runs, none.
     before. An old version's run started again: every area, its file list would be the newest version's. A round
     started again never counts itself as the passed one.
   - Accepted risk: a late change breaks a screen `paths` don't connect to it. Main's full suite shows it hours later.
+- One repair for all that fails on `main` (decided by factory, 2026-12-29; since old screen tests run only there, several can). A Mac of the
+  full suite stops only after 20 failed tests (was 5: the rest never ran and showed 12 h later, as the next repair), or with a failure
+  95 min after its first test call: past the job's 120 min no list would be left. The repair reads every name, not only the seven with a line of their own.
 - Deleted: dark AX5, contrast and repeated AX5 tours, the AX1-AX4 switch-side labels, repeated
   sharing status and estimate states, stale 3 AM palette settings, the installed Care times walk (add, remove, units, deep links), three
   narrow tests, 7 of 12 Care times text-fit probes, the idle state of the Large totals check. Main only: leave and return.
