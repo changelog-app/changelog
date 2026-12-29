@@ -634,6 +634,14 @@ class SwiftFindingTests(unittest.TestCase):
         self.night(step=(a.FINDINGS_STEP, "failure"))
         self.assertEqual(self.wake(), [])
 
+    def test_a_scan_nobody_can_read_is_no_proof_that_a_finding_is_gone(self):
+        self.night(error(self.path_rule))
+        self.wake()
+        blank = self.night(step=(a.FINDINGS_STEP, "failure"))
+        self.assertEqual(self.wake(), [blank])
+        self.night(error(self.path_rule))
+        self.assertEqual(self.wake(), [])
+
     def test_more_findings_than_github_annotates_get_their_line_too(self):
         first = self.night(*(error(self.path_rule, f"App/{n}.swift") for n in range(10)), error(self.log_rule), error(self.log_rule))
         log, self.text = self.text, None

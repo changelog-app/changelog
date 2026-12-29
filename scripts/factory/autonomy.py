@@ -62,8 +62,8 @@ NOTICE = re.compile(r"<!-- factory-swift-finding:v1:([a-f0-9]{16}):([1-9]\d{0,15
 
 
 def flagged(root, job):
-    """What a red scan names: file and message of each finding. GitHub annotates ten errors of a step; the job's log has the rest,
-    without the file."""
+    """(file and message of each finding a red scan names, whether that is all of them). GitHub annotates ten errors of a step; the
+    job's log has the rest, without the file: one that moves past the tenth may get a second line."""
     said = [(note.get("path"), note.get("message")) for note in api(f"{root}/check-runs/{job['id']}/annotations?per_page=100")
             if note.get("annotation_level") == "failure" and note.get("path") != ".github"]  # There: the exit code.
     if len(said) >= 10:
@@ -72,14 +72,14 @@ def flagged(root, job):
                 "--allow-escape-sequences", f"{root}/actions/jobs/{int(job['id'])}/logs")))
             said += [("", text) for text in sorted((log - Counter(text for _, text in said)).elements())]
         except ERRORS:
-            pass  # Next pass; the ten still count.
-    return said
+            return said, False
+    return said or [("", "")], bool(said)
 
 
 def scans(root):
-    """[(nightly CI run, {finding})] of the last SCANS Swift scans that gave a result, oldest first: a night that didn't get that far
-    says nothing, a re-run doesn't hide the attempt before it. A finding = hash of its file and message, and which of several
-    alike it is; a red scan nobody can read is one too."""
+    """[(nightly CI run, {finding}, all read)] of the last SCANS Swift scans that gave a result, oldest first: a night that
+    didn't get that far says nothing, a re-run doesn't hide the attempt before it. A finding = hash of its file and message, and
+    which of several alike it is; a red scan nobody can read is one too, and no proof that another is gone."""
     found = []
     for run in api(f"{root}/actions/workflows/ci.yml/runs?branch=main&event=workflow_dispatch&status=completed"
                    "&per_page=100")["workflow_runs"]:
@@ -90,15 +90,15 @@ def scans(root):
         if run.get("display_title") == FULL_TITLE:  # Green or red, it scans nothing.
             continue
         if run.get("conclusion") == "success":  # No job read: every pass comes through here.
-            found.append((run["id"], set()))
+            found.append((run["id"], set(), True))
             continue
         jobs = api(f"{root}/actions/runs/{run['id']}/jobs?filter=all&per_page=100")["jobs"]
         for job in sorted((job for job in jobs if job["name"] == CODEQL), key=lambda job: job["id"], reverse=True):
             result = {step["name"]: step["conclusion"] for step in job["steps"]}.get(FINDINGS_STEP)
             if result in ("success", "failure"):
-                said = flagged(root, job) or [("", "")] if result == "failure" else []
+                said, whole = flagged(root, job) if result == "failure" else ([], True)
                 found.append((run["id"], {hashlib.sha256(f"{said[:i].count(one)}\n{one}".encode()).hexdigest()[:16]
-                                          for i, one in enumerate(said)}))
+                                          for i, one in enumerate(said)}, whole))
                 break
     return found[::-1]
 
@@ -108,12 +108,12 @@ def scan_notices(repo):
     the finding's text; again only when a scan without it came between. Reads the last SCANS results, so a lost wake, a failed post
     or a newer run on top only delays the line to the next wake."""
     nights, posted = scans(f"repos/{repo}"), []
-    if not any(keys for _, keys in nights):
+    if not any(keys for _, keys, _ in nights):
         return posted
     told = [(m[1], int(m[2])) for c in bot_comments(repo, LOG) if (m := NOTICE.search(c["body"]))]
-    for i, (run, keys) in enumerate(nights):
+    for i, (run, keys, _) in enumerate(nights):
         for key in sorted(keys):
-            gone = max((before for before, had in nights[:i] if key not in had), default=0)
+            gone = max((before for before, had, whole in nights[:i] if whole and key not in had), default=0)
             if not any(known == key and at > gone for known, at in told):
                 post(repo, LOG, f"The nightly Swift scan of `main` found a problem. No idea opens for it: rule, file and line are in "
                                 f"[run {run}](https://github.com/{repo}/actions/runs/{run}).\n\n"
