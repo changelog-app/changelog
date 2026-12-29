@@ -53,8 +53,10 @@ for this head's pending verdict (no request yet: up to 10 min after Copilot's se
 and hold on must-fix until the fix push cancels them; the must-fix round waits for
 ci-core only, so the fix push is the first Mac round. Fail open on critic failure or timeout. A red-CI nudge
 waits ≤30 min for a pending verdict. Admission still needs green + verdict. Critic gets plan, PR description, changed-file list, screenshot
-artifact presence (one look at collect, no wait: factory review 2026-12-18) and up to 195 KB of whole-file diffs (app code first;
-generated/binary listed only; carried in env-sized pieces the prompt joins). Files left out →
+artifact presence (one look at collect, no wait: factory review 2026-12-18) and up to 480 KB of whole-file diffs (sensitive files, then what ships in the app, then tests;
+generated/binary listed only; carried in env-sized pieces the prompt joins). Was 195 KB, 480 only for the last review, until
+the owner's go of 2026-12-29 (from chat): #835 and #843 (354 and 360 KB) lost 59 and 56 paths, seven of them shipped code, so
+#807 couldn't close by itself. Now one limit, and admission reads the same selection. Files left out →
 `factory:critic-partial`, never a must-fix (#223). Checks each
 acceptance criterion and evidence requirement (tests, screenshots); missing
 or code-contradicted evidence = must-fix (#206 gap, 2026-12-14). Rounds capture touched areas and the pictures the
@@ -80,13 +82,13 @@ review judges it (#684: it can't always edit the description). Reviews two and t
 first must-fix, the second runs before the iPhone tests on a changed, finished or ready version with green ci-core (Mac builder's PR: may still run,
 [ADR 0026](0026-mac-builder-pilot.md)) and no `design_shots`; PR shards wait for it within the limits above (its request: up to 10 min after ci-core). A clean verdict still needs green CI and the delivery
 check. Failed review (declined, malformed, none, >30 min) → same request once more, never
-reworded. Second failure in a row, third verdict not clean, or a clean one that missed a sensitive file → one last review
+reworded. Second failure in a row, or third verdict not clean → one last review
 of the same head by `final_critic`: another family and vendor, so one model's refusal or repeated wrong must-fix (#631:
 three times) doesn't end a good PR. It gets every earlier must-fix, the author's replies and every sensitive file, and must
 rule on each one. Decided by factory (2026-12-25): a must-fix in the third verdict gets its fix round like the first two, and
 the last review judges the author's next version, because on the same one it could only confirm a real finding. Of 15
 sensitive PRs since #705, 3 went straight to it: #684 cleared, #699 and #718 held. The author's reply instead of a push, or
-4 h without either (the stall limit; parked time not counted, coordinator 2026-12-27, #742), sends the same version. Still three verdicts, one last review. Clean admits; anything else holds, as does a later push beyond main or plain docs: PR note +
+4 h without either (the stall limit; parked time not counted, coordinator 2026-12-27, #742), sends the same version. Still three verdicts, one last review. Clean admits; anything else holds, as does a sensitive file no review can show and a later push beyond main or plain docs: PR note +
 `factory:parked`. Nobody lifts a hold; way out = new,
 smaller PR.
 Decided by factory (2026-12-26): no review, first to last, of a version that conflicts with `main`. Solving the conflict makes a

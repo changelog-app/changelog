@@ -493,8 +493,9 @@ and no linked idea → no verdict. Repair holds a must-fix ≤45 min
 for this head's ci-core (owner 2026-12-18: not the iOS shards) and folds a red ci-core into that round; a red
 nudge waits ≤30 min for a pending verdict. Green head → admission links its screenshots;
 must-fix → one `@copilot` round via repair, or the local author's next head. No usable verdict (declined, malformed, none
-in 30 min) → same request once more, then admit + `factory:critic-skipped`. Diff over 195 KB
-→ verdict still counts, PR flagged `factory:critic-partial`.
+in 30 min) → same request once more, then admit + `factory:critic-skipped`. Every review,
+the last one too, shows up to 480 KB of diff (less when plan and comments are long: one job's outputs hold 1 MB): sensitive
+files, what ships, tests, other files, docs. More → verdict still counts, PR flagged `factory:critic-partial`.
 No request while the version conflicts with `main` (`admission.conflicting`; #741 got its last review on one): repair asks
 Copilot for the merge first, a local PR gets one note. One request open per PR; request id in the dispatch → a run ending >30 min after it deletes its own answer. Only the
 route job's receipt (`factory-review-result:v1:<request>:<answer>`) closes a request, so a raw, malformed or late answer
@@ -510,11 +511,11 @@ fix round too (`admission.third_round`, #699 and #718): last review judges the n
 than main merged; a push from while it ran doesn't count, Copilot is asked on that version), or the
 same one once the author replied (local: comment linking that verdict; one PR note says so) or after 4 h
 (`health_cards.STALL`; parked time not counted, #742). Three
-without a clean one, two failed reviews in a row, or a clean one that missed a sensitive file (195 KB) → one last review on
-that head: `factory-review` mode `last`, role `final_critic` (Astra), up to 480 KB, every earlier must-fix (numbered `M1`…) and
+without a clean one, or two failed reviews in a row → one last review on
+that head: `factory-review` mode `last`, role `final_critic` (Astra), same room for the diff, every earlier must-fix (numbered `M1`…) and
 author replies included. It rules `real` / `not real` once per number, else the answer counts as failed (coordinator
 2026-12-24). Clean → admit. Else, or a later push beyond main or plain docs (same result seen during or after the review), or a
-sensitive file even that can't show → `review_hold`: PR note + `factory:parked` (frees the seat). No push or person lifts
+sensitive file no review can show → `review_hold`: PR note + `factory:parked` (frees the seat). No push or person lifts
 it; way out = new, smaller PR. No critic review after the last one: what it didn't confirm as delivered stays unconfirmed.
 After verdict verification, the route job posts a separate comment with the
 bound PR head's `quick-log-screenshots`, `quick-log-screenshots-screens` and
