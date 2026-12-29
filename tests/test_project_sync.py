@@ -49,6 +49,7 @@ class ValuesTests(unittest.TestCase):
             ps.changes("I_1", {"TestFlight build": "12 }){x}"}, {}, FIELDS)
         says = lambda text: ps.changes("I_1", {"Right now": text}, {}, FIELDS)
         self.assertIn('text:"Fix round 1 of 2, waits for a free Mac"', says("Fix round 1 of 2, waits for a free Mac")[0])
+        self.assertIn("the next Mac goes to #868's tests", says("Waits: the next Mac goes to #868's tests")[0])
         self.assertIn('text:"Waits for #7, #8 and #9"', says("Waits for #7, #8 and #9")[0])
         for text in ("See https://example.test", "Waits for @someone", "Waits for <b>#8</b>", "waits", "Waits\nfor #8", 'Waits" for #8'):
             with self.subTest(text=text), self.assertRaises(ValueError):
@@ -131,7 +132,7 @@ class FullTests(unittest.TestCase):
         with patch.multiple(ps, ensure_project=lambda org: {"id": "P", "number": 1}, ensure_fields=lambda pid: FIELDS,
                             ensure_views=lambda *_: None, project_items=lambda *_: {}, report=lambda lines: None,
                             add_items=lambda pid, nodes: {1: "I1"}), \
-                patch.multiple(ps.flow_fetch, items=lambda source: {1: idea}, timelines=lambda source, rows: {1: []}), \
+                patch.multiple(ps.flow_fetch, items=lambda source: {1: idea}, timelines=lambda source, rows: {1: []}, first=lambda source: ("", [])), \
                 patch.object(ps.flow_fetch.Source, "get", get), \
                 patch.object(ps, "write") as write:
             ps.sync("example/project", NOW, 10, 100)

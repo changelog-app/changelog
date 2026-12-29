@@ -137,6 +137,7 @@ jobs:
       grant: ${{ steps.select.outputs.grant }}
       dropped: ${{ steps.select.outputs.dropped }}
       waits: ${{ steps.select.outputs.waits }}
+      first: ${{ steps.select.outputs.first }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with: {ref: main, persist-credentials: false, sparse-checkout: "/*\n!/docs/design/mockups/", sparse-checkout-cone-mode: false}
@@ -1217,6 +1218,7 @@ jobs:
           BUILD: ${{ needs.assign.outputs.build }}
           DROPPED: ${{ needs.assignment-plan.outputs.dropped }}
           WAITS: ${{ needs.assignment-plan.outputs.waits }}
+          FIRST: ${{ needs.assignment-plan.outputs.first }}
         run: |
           from datetime import datetime, timedelta, timezone
           from itertools import takewhile
@@ -1331,6 +1333,7 @@ jobs:
                   drop(*build)
               for idea in json.loads(os.environ["WAITS"] or "[]"):
                   tell(*idea)
+              ahead, free = json.loads(os.environ["FIRST"] or '["", []]')  # `assignment.finishing`: finished work gets the next Mac.
               for run in runs:
                   if run["actor"]["id"] == OWNER and (idea := TITLE.fullmatch(run["display_title"])):
                       ideas.setdefault(int(idea[1]), []).append(run)
@@ -1348,8 +1351,12 @@ jobs:
                   if not streak:
                       continue
                   first = datetime.fromisoformat(streak[-1]["created_at"].replace("Z", "+00:00"))
-                  if len(streak) > AGAIN or datetime.now(timezone.utc) - first > SPAN:
+                  held = ahead and idea not in free  # Its age says nothing then: the factory itself makes it wait.
+                  if len(streak) > AGAIN or not held and datetime.now(timezone.utc) - first > SPAN:
                       give_up(idea, streak, first)
+                      continue
+                  if held:
+                      print(f"#{idea} waits: the next Mac goes to {ahead}.")
                       continue
                   # A new start, not a re-run: that would keep the old commit, and another idea may have merged since.
                   return start(idea, runs, f"No Mac for #{idea}: started again, {len(streak)} of {AGAIN}.")
