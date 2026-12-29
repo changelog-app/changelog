@@ -5,8 +5,10 @@ stops the run (SIGINT, so xcodebuild still writes the partial result bundle) whe
 retry included), or when the sibling iOS shard of this run already failed. Exit 1 then, with one annotation naming the
 cause; else xcodebuild's exit code. FAST_FAIL=false (coordinator 2026-12-25: Copilot can't run the app, and #679 got one
 failure per 2-3 h round) runs to the end and records every failed test in $FAILED_TESTS; only MAX_FAILED of them stop it,
-say an app that crashes at launch. `xcfail.py report` prints the shard's record once, over all its calls: every name in
-one annotation, then the first EVIDENCE_MAX with their assertion. `xcfail.py first-round` prints which mode applies.
+say an app that crashes at launch. On `main` MAX_MAIN of them, or one after MAIN_LIMIT: old screen tests run only there (owner
+2026-12-29), one repair gets all that fail, and the job's own time limit would leave no list. `xcfail.py report` prints the
+shard's record once, over all its calls: every name in one annotation, then the first EVIDENCE_MAX with their assertion.
+`xcfail.py first-round` prints which mode applies.
 Each failing test also gets one annotation with its last assertion, file and line (coordinator 2026-12-23: the repair
 note quotes annotations; Copilot cannot run iOS). A multi-line thrown error keeps its first line and the labels in its
 element subtree; UI tests append the labels on screen (EvidenceTestCase).
@@ -20,6 +22,7 @@ import signal
 import subprocess
 import sys
 import threading
+import time
 
 STARTED = re.compile(r"Test Case '-\[([\w.]+) (\w+)\]' started")
 FAILED = re.compile(r"Test Case '-\[([\w.]+) (\w+)\]' failed")
@@ -36,6 +39,7 @@ NEXT = re.compile(r"^\s*(?:t = |Test Case '|Test Suite '|\*\* |\u200b?[\u2718\u2
 LABEL = re.compile(r"^\s*\u2192?(\w+), 0x[0-9a-f]+, .*?label: '(.*?)'(?:,|$)")
 LINES_MAX, LABELS_MAX = 400, 20
 MAX_FAILED, MESSAGE_MAX = 5, 900  # Most in one round before fast fail: 4.
+MAX_MAIN, MAIN_LIMIT = 20, 80 * 60  # Seconds of one call. Before it: up to 25 min of build and unit tests, the job ends at 120.
 EVIDENCE_MAX = 7  # GitHub keeps ten error annotations per step: these, the names, an early stop and the exit code.
 SIBLING = {"test": "ci-ios-screens", "screens": "ci-ios-test"}
 POLL, GRACE = 30, 120
@@ -81,7 +85,8 @@ def sibling_failed(env=os.environ):
 
 def run(tries, command, stdout=sys.stdout, poll=POLL, check=sibling_failed, record=None):
     """`record`: file for the shard's failed tests; without one, fast fail."""
-    fast = record is None
+    fast, main = record is None, os.environ.get("GITHUB_REF") == "refs/heads/main"
+    most, end = MAX_MAIN if main else MAX_FAILED, time.monotonic() + MAIN_LIMIT
     proc = subprocess.Popen(command, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, errors="replace", bufsize=1,
                             env=os.environ | {"NSUnbufferedIO": "YES"})
     reason, done = [], threading.Event()
@@ -93,13 +98,16 @@ def run(tries, command, stdout=sys.stdout, poll=POLL, check=sibling_failed, reco
 
     def watch():
         while not done.wait(poll):
-            if check():
+            if fast and check():
                 stop(f"Fast fail: {SIBLING.get(os.environ.get('SHARD', ''), 'the sibling shard')} failed first")
                 return
+            if not fast and time.monotonic() > end and any(count >= tries for count in list(counts.values())):
+                stop("Tests failed and the time is nearly up")
+                return
 
-    if fast:
-        threading.Thread(target=watch, daemon=True).start()
     counts, issues, ended, last, running, said = {}, {}, {}, None, set(), []
+    if fast or main:
+        threading.Thread(target=watch, daemon=True).start()
     for line in proc.stdout:
         stdout.write(line)
         said.append(line)
@@ -125,7 +133,7 @@ def run(tries, command, stdout=sys.stdout, poll=POLL, check=sibling_failed, reco
             spent = sum(count >= tries for count in counts.values())
             if fast and counts[name] >= tries:
                 stop(f"Fast fail: {name} failed" + (f" all {tries} attempts" if tries > 1 else ""))
-            elif spent >= MAX_FAILED:
+            elif spent >= most:
                 stop(f"{spent} tests failed")
     done.set()
     proc.stdout.close()
@@ -142,7 +150,7 @@ def run(tries, command, stdout=sys.stdout, poll=POLL, check=sibling_failed, reco
         if fast:
             stdout.writelines(list(notes.values())[:EVIDENCE_MAX])
         else:
-            bare = [name for name in [*(n for n, end in ended.items() if end == "failed"), *sorted(running)] if name not in notes]
+            bare = [name for name in [*(n for n, end in ended.items() if end == "failed"), *sorted(running if not reason else ())] if name not in notes]
             with open(record, "a", encoding="utf-8") as out:
                 out.writelines(json.dumps([name, notes.get(name, "")]) + "\n" for name in [*notes, *bare])
             if code == 65 and (running or not (notes or bare)):  # Cut off in a test, or red for no named one: no full list.

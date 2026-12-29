@@ -46,6 +46,18 @@ class FastFailTests(unittest.TestCase):
         # An app that crashes at launch fails every test, 3 min each: five are enough.
         code, log = self.run_fake(2, *(line for i in range(5) for line in failed(f"test{i}")), "hang", record=record)
         self.assertEqual((code, log.splitlines()[-1]), (1, "5 tests failed; this shard stopped."))
+        with unittest.mock.patch.dict("os.environ", GITHUB_REF="refs/heads/main"):
+            # Old screen tests run only there (owner 2026-12-29): one repair gets all that fail.
+            many = [line for i in range(12) for line in failed(f"test{i}")]
+            self.assertEqual(self.run_fake(2, *many, record=record + "3")[0], 65)
+            # Before the job's time limit, which would leave no list. The one it cut off didn't fail.
+            cut = CASE.format("testCut", "started").replace(" (12.3 seconds)", "")
+            with unittest.mock.patch.object(xcfail, "MAIN_LIMIT", 0):
+                code, log = self.run_fake(2, *failed("testA"), cut, "hang", record=record + "4")
+                self.assertEqual((code, log.splitlines()[-1]), (1, "Tests failed and the time is nearly up; this shard stopped."))
+        for name, count in (("3", 12), ("4", 1)):
+            xcfail.report(record + name, listed := io.StringIO())
+            self.assertEqual(listed.getvalue().splitlines()[0].count("QuickLogScreenshotTests."), count)
         self.run_fake(2, *failed("testLast"), record=record)
         # Review of #712: exit 65 is no full list when the runner left in the middle of a test, or no failure has a name.
         self.assertEqual(self.run_fake(2, *failed("testLast"), CASE.format("testGone", "started").replace(" (12.3 seconds)", ""),

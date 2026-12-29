@@ -419,7 +419,7 @@ class AssignmentTests(unittest.TestCase):
         asked.assert_called_once_with("--paginate", "--slurp", f"repos/{REPO}/actions/workflows/mac-builder.yml/runs?branch=main&created="
                                       "%3E%3D2026-01-01T00:00:00Z&per_page=100")
 
-    def broken_main(self, named="Look at `App/Trends.swift`.", job="failure", notes=(), log="", runs=None, moved=(), status="ahead", edited=None, **change):
+    def broken_main(self, named="Look at `App/Trends.swift`.", job="failure", notes=(), log="", runs=None, moved=(), status="ahead", edited=None, listed="", **change):
         """The App's repair idea #1 with its plan, and what GitHub says about the job `build` that failed at the commit `old`."""
         old, item = "b" * 40, red_idea(jobs=("build",), title=canary.red_title("b" * 40, ["build"]), assignees=[], updated_at="2026-01-01",
                                        created_at="2026-01-01", number=1, labels=[{"name": n} for n in (a.UNBLOCKER, "plan:posted")]) | change
@@ -428,7 +428,8 @@ class AssignmentTests(unittest.TestCase):
         entries[1] = comment(12, 2, "<!-- factory-input:v2:%s:%s -->" % revision(item))
         read.update({"issues/1": item, "issues?state=open&per_page=100": [item], "pulls?state=open&per_page=100": [], "graph:1": {"lastEditedAt": edited},
                      f"compare/{old}...main": {"status": status, "files": [{"filename": name} for name in moved]}})
-        said = [{"annotation_level": "failure", "path": path, "start_line": 4, "title": "T.testA", "message": "failed"} for path in (".github", *notes)]
+        said = [{"annotation_level": "failure", "path": path, "start_line": 4, "title": "T.testA", "message": "failed"} for path in (".github", *notes)] + [
+            {"annotation_level": "failure", "path": ".github", "start_line": 1, "title": "", "message": f"Tests failed: {names}."} for names in [listed] * bool(listed)]
 
         def api(path):
             if "/runs?" in path:
@@ -452,6 +453,9 @@ class AssignmentTests(unittest.TestCase):
             return a.failing(read, item, ALLOWED, fix=fix)
         self.assertEqual(why(), ("", "- build, App/Today.swift:24: 'x' is inaccessible"))
         self.assertEqual(why(log="", notes=["QuickLogUITests/A.swift"]), ("", "- build, QuickLogUITests/A.swift:4: T.testA failed"))
+        # Every name, also of those past the seven with a line of their own.
+        self.assertEqual(why(log="", notes=["QuickLogUITests/A.swift"], listed="T.testA, T.testH"),
+                         ("", "- build: Tests failed: T.testA, T.testH.\n- build, QuickLogUITests/A.swift:4: T.testA failed"))
         self.assertEqual(why(moved=["docs/PRODUCT.md", "App/Other.swift"])[0], "")
         self.assertEqual(why(runs=[ci_run(6, "c" * 40), ci_run(7, "b" * 40)])[0], "")  # Didn't run in the newest one.
         self.assertEqual(why(status="behind")[0], "")  # Red again on a newer `main` while the build waited for its Mac.
