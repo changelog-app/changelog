@@ -14,7 +14,7 @@ struct TimelineRow: View {
   private var entry: Entry { item.shownValue }
 
   var body: some View {
-    let time = entry.date.formatted(date: .omitted, time: .shortened)
+    let time = entry.timelineTime
     let showUnsent =
       unsent.pending
       && (graceCompleted == unsent.savedAt
@@ -88,6 +88,10 @@ struct TimelineRow: View {
       .foregroundStyle(palette.logButtonGlyph)
       .accessibilityHidden(true)
   }
+}
+
+extension Entry {
+  var timelineTime: String { date.formatted(date: .omitted, time: .shortened) }
 }
 
 extension View {

@@ -22,6 +22,7 @@ struct TimelineScreen<Header: View>: View {
   @State private var undoFocusRequest: UUID?
   @State private var height: CGFloat?
   @State private var highlight: (entryID: UUID, stamp: UUID)?
+  @State private var amountSlide = TimelineAmountSlide()
 
   var body: some View {
     let gap = Pebble.Spacing.sectionGapTimeline
@@ -65,6 +66,7 @@ struct TimelineScreen<Header: View>: View {
       } action: {
         clearance.show($0)
       }
+      .modifier(AmountSlideFeedback(slide: amountSlide))
       .revealNewestFailure(store, using: scroll, row: Self.top)
       .onChange(of: routing.topRequests) {
         withAnimation(routing.animatesTop && !reduceMotion ? .default : nil) {
@@ -121,10 +123,13 @@ extension TimelineScreen {
         .background(palette.surfaceRecessed)
         .accessibilityAddTraits(.isHeader)
       ForEach(section.entries) { entry in
-        entryButton(entry)
-          .swipeToDelete(store.canDeleteFromTimeline(entry.id)) {
-            remove(entry, scroll: scroll)
-          }
+        TimelineAmountRow(
+          entry: entry, store: store, slide: amountSlide, open: { sheet = .edit(entry) },
+          row: { entryButton(entry) }
+        )
+        .swipeToDelete(store.canDeleteFromTimeline(entry.id)) {
+          remove(entry, scroll: scroll)
+        }
       }
     }
   }
@@ -205,6 +210,7 @@ extension TimelineScreen {
     let highlighted = highlight?.entryID == entry.id
     let requestsFocus = focusRequest == entry.id
     return Button {
+      guard !amountSlide.ownsTouch else { return }
       sheet = .edit(entry)
     } label: {
       TimelineRow(
