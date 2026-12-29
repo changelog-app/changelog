@@ -67,20 +67,17 @@ class DecisionTests(unittest.TestCase):
 
     def test_verified_factory_idea_gets_a_card_and_an_unverified_one_does_not(self):
         # #303: plan:posted + needs:decision since 11:14Z, no card: reconcile admitted allowlisted authors only.
-        from tests import test_selffix as fix
-        idea, cited = fix.idea(number=2), f"repos/{REPO}/actions/runs/9"
+        from tests.test_autonomy import red_idea
+        idea = red_idea(number=2)
         self.issue = idea | {"labels": idea["labels"] + [{"name": "plan:posted"}, {"name": "needs:decision"}]}
-        runs = {cited: {"path": fix.s.CONTROLLER, "head_sha": fix.SHA_A, "conclusion": "failure"}}
-        base = self.api
-        self.api = lambda path, paginate=False: runs[path] if path in runs else base(path, paginate)
         self.poll()
         self.assertEqual([(method, path) for method, path, _ in self.writes], [("POST", "issues/2/comments")])
-        runs[cited] |= {"conclusion": "success"}
+        self.issue["title"] = "Something else"
         self.poll()
         self.assertEqual(self.writes, [])
-        del runs[cited]
+        self.issue["user"] = {}
         with patch("builtins.print") as printed:
-            self.poll()  # Unreadable run: skipped with a warning, never a card.
+            self.poll()  # Unreadable: skipped with a warning, never a card.
         self.assertEqual(self.writes, [])
         printed.assert_called_once()
 

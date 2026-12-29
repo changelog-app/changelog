@@ -11,7 +11,7 @@ from urllib.parse import quote
 
 from scripts import ci_flow, ci_paths
 
-from . import design, diagnose, guardrail_report, health_cards, review, selffix
+from . import design, diagnose, guardrail_report, health_cards, review
 from .canary import PART_LINE
 from .owner_identity import APP_ID, author, is_owner
 from .watchdog import FIXES, LINKS, newest
@@ -348,12 +348,6 @@ def say_once(n, marker, text):
     if not any((c.get("user") or {}).get("id") == 41898282 and marker in (c["body"] or "")
                for c in api(f"issues/{n}/comments?per_page=100", pages=True)):
         issue_write(f"repos/{repo}/issues/{n}/comments", "POST", {"body": f"{text}\n\n{marker}"})
-
-def scope_note(n, head):
-    """One note per head on a self-fix PR held for files outside its idea's list (ADR 0024); nothing releases it but
-    a head inside the list."""
-    say_once(n, selffix.SCOPE.format(head), f"Held at `{head[:7]}`: this self-fix changes files outside its idea's list. "
-                                            "Keep the change inside that list, or a person takes it over.")
 
 HELD = "<!-- factory-held:v1:{}:{} -->"
 WAY_OUT = {
@@ -1019,10 +1013,6 @@ def reconcile(n):
             elif held := verify(design.gate, api, p):
                 # Owner 2026-12-21 (ADR 0020): a designer docs PR waits for the owner's approval and the finalize push.
                 reason = f"{held}:{head}:{base}"
-            elif held := verify(selffix.scope, api, p):
-                # Owner-approved plan 2026-12-23 (ADR 0024): a self-fix PR stays inside its idea's files.
-                reason = f"{held}:{head}:{base}"
-                verify(scope_note, n, head)
             elif draft and not managed(p) or managed(p) and not verify(finished, n, p):
                 reason = f"session_waiting:{head}:{base}"
             else:
@@ -1115,7 +1105,7 @@ def public_reason(row, reason):
     codes = [f"{code}:{head}:{base}" for code in ("checks_failed", "checks_waiting", "session_waiting",
                                                   "review_waiting", "review_fix", "closing_mismatch",
                                                   "batch_incomplete", "partial_delivery", "design_open",
-                                                  "design_scope", "self_fix_scope", "review_hold")]
+                                                  "design_scope", "review_hold")]
     return reason if reason in codes else "stale_revision"
 
 

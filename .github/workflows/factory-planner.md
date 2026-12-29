@@ -17,7 +17,7 @@ on:
         type: string
         required: false
   roles: [admin, maintain, write]
-  bots: ['changelog-factory[bot]']
+  bots: ['changelog-factory[bot]']  # A retry runs in the idea author's name (`planner.retry_context`): red main, follow-up.
   status-comment: false
 if: >-
   vars.FACTORY_PLANNER_ENABLED == 'true' &&
@@ -25,8 +25,6 @@ if: >-
   ((github.event_name == 'issues' &&
     contains(fromJSON(vars.FACTORY_ALLOWED_AUTHORS || format('[{0}]', toJSON(vars.FACTORY_OWNER_LOGIN || 'kivarsha'))), github.actor) &&
     contains(fromJSON(vars.FACTORY_ALLOWED_AUTHORS || format('[{0}]', toJSON(vars.FACTORY_OWNER_LOGIN || 'kivarsha'))), github.event.issue.user.login)) ||
-   (github.event_name == 'issues' && github.event.action == 'opened' && github.event.sender.id == 368122559 &&
-    github.event.issue.user.id == 368122559 && contains(github.event.issue.labels.*.name, 'factory:codeql')) ||
    (github.event_name == 'workflow_dispatch' && inputs.issue_number != '' &&
     inputs.reason != '' && inputs.title_hash != '' && inputs.input_hash != '' &&
     github.event.sender.id == 41898282 && github.run_attempt == 1))
@@ -84,8 +82,6 @@ jobs:
       mockups: ${{ steps.mockups.outputs.text }}
       ahead: ${{ steps.ahead.outputs.text }}
     permissions:
-      # actions: read = re-read the failed run behind a self-fix idea.
-      actions: read
       contents: read
       issues: read
     steps:
@@ -159,11 +155,9 @@ jobs:
           include-hidden-files: true  # A pull request's changes under `.github`.
           if-no-files-found: error
           retention-days: 1
-      - name: Verify and supply the exact controller idea (CodeQL, red main, follow-up or self-fix)
+      - name: Verify and supply the exact controller idea (red main or follow-up)
         id: canary
-        if: >-
-          steps.dedupe.outputs.admit == 'true' &&
-          (github.event_name == 'workflow_dispatch' || github.event.issue.user.id == 368122559)
+        if: steps.dedupe.outputs.admit == 'true' && github.event_name == 'workflow_dispatch'
         env:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}

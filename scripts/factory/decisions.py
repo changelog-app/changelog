@@ -311,9 +311,6 @@ def main():
     if not isinstance(allowed, list) or not allowed or not all(isinstance(item, str) and item for item in allowed):
         raise ValueError("invalid allowlist")
     allowed = {login.casefold() for login in allowed}
-    def runs(run_id):
-        return api(f"repos/{repo}/actions/runs/{int(run_id)}")
-
     try:
         if pinged := remind(repo, datetime.now(timezone.utc)):
             print(f"Decision reminders: {pinged}")
@@ -329,7 +326,7 @@ def main():
         # Same admission as assignment: allowlisted authors and verified factory ideas (#303 sat with needs:decision
         # and no card).
         try:
-            if admitted_issue(issue["user"]["login"], issue, frozenset(allowed), runs):
+            if admitted_issue(issue["user"]["login"], issue, frozenset(allowed)):
                 reconcile(repo, issue)
         except (AttributeError, KeyError, OSError, TypeError, ValueError, RuntimeError):
             skipped.append(issue["number"])

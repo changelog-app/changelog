@@ -1,6 +1,21 @@
 # Factory self-fix pilot
 
-Status: Accepted
+Status: Retired 2026-12-29. Accepted 2026-12-23.
+
+## Retired
+Owner, 2026-12-29, from chat: the Mac builder makes all app changes, and the factory files its own tickets only when
+`main` breaks. He knows the price: someone has to notice recurring failures.
+
+- Why: factory cleanup. Never filed an idea: label `factory:self-fix` was never created (filing creates it), no issue of the
+  factory App carries its marker. So no idea to reopen, and nothing for admission's `self_fix_scope` to protect.
+- Gone: `selffix.py` (search, filing, reopening, pause until 2027-01-10, scope check), `canary.self_fix`, the hold and its note
+  in admission, the re-read of a cited run in planning, decisions, design and assignment, `actions: read` in planner job
+  `deduplicate` and controller job `assign`.
+- Stays: red-main ideas, first-attempt test failures (`flakes`, #84, daily), `retro`'s traceback in the job log. A controller
+  job that keeps crashing shows as a red run only.
+- Way back: revert the removal PR.
+
+Below: as it was until then.
 
 ## Context
 Owner approved 2026-12-23 (zero-interventions plan, coordinator relay): the

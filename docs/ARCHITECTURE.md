@@ -31,10 +31,12 @@ if any of Changelog, ChangelogWidgets, Core compiled no Swift file (invariant
 pinned). Traced build 1742 s cold → 1100–1367 s warm, same 16,850 baseline LoC; 17.9 min on 12-19 (50419238343).
 ~10k LoC later the runner stopped answering mid traced build twice (50740704693, 50755060764: cancel unacknowledged
 5 min, log lost): since 2026-12-21 2 compiles at a time (`-jobs 2`), a watchdog logs disk/swap each minute and stops
-the build under 3 GB free; step 55 min < job 75. Findings → controller
-(`autonomy` job, App token) opens one `factory:codeql` idea per rule + file
-(rule, file:line, short message; exact text verified) →
-planner → Copilot. Old Swift shadow never uploaded
+the build under 3 GB free; step 55 min < job 75. A finding opens no idea (owner 2026-12-29, [ADR 0010](decisions/0010-control-plane.md)):
+controller `autonomy.scan_notices` posts one bot-log line (#84) per finding, link to the red run, never rule, file or message. Marker = hash of
+file, message and position among equals, so a moved line is no news. Every pass reads the last seven nights: a lost wake, a failed
+post or a newer run on top only delays the line. Fixed and back → new line. Annotations unreadable → one line for the scan. GitHub
+annotates at most ten findings per step; the job log lists all. Red scan = `build` not passed, so the nightly alarm adds its line each day until it
+is green. Old Swift shadow never uploaded
 ([#32](https://github.com/changelog-app/changelog/issues/32)).
 
 ## App containers
@@ -412,7 +414,7 @@ flowchart LR
 | `ci.yml` | Required `ci-core` + `ci-ios` (gate over macOS shards `ci-ios-test`, `ci-ios-screens`); Dependabot metadata hint; unsigned simulator and device artifacts from `main`. |
 | `copilot-setup-steps.yml` | Coding agent build environment; Chrome + SF fonts for HTML mockups (outside the checkout). |
 | `factory-planner.md` | Plan an idea. gh-aw lock generated; `aw.json` = configuration. |
-| `factory-controller.yml` | Privacy scan, assignment, queue admission, decisions, design rounds, Dependabot triage, plan retry, repair, stall notes, digest, CodeQL, red-main and self-fix ideas, drill, Project sync dispatch. |
+| `factory-controller.yml` | Privacy scan, assignment, queue admission, decisions, design rounds, Dependabot triage, plan retry, repair, stall notes, digest, red-main ideas, Swift scan notices, drill, Project sync dispatch. |
 | `factory-ready.yml` | PR marked ready, or its title or text edited → wake the controller. Signal only, no permissions. |
 | `factory-project.yml` | Org Project sync: event updates from the controller and Mac builds, daily full run; stage, dates, CI rounds, Mac minutes ([flow metrics](#flow-metrics)). |
 
@@ -459,8 +461,8 @@ digest grant no assign, repair or merge authority.
 
 ### Plan and decide
 
-Planner runs for allowlisted authors, an exact controller CodeQL idea or a
-controller retry. Every idea right away (owner 2026-12-28, from chat): open native `blocked_by` holds the build only, except the idea's own
+Planner runs for allowlisted authors or a controller retry (a verified red-main or follow-up idea
+starts as one). Every idea right away (owner 2026-12-28, from chat): open native `blocked_by` holds the build only, except the idea's own
 design task, open until the picked design merges. Plan = for the app as it will be: `deduplicate` (Linux, read-only) runs `scripts/factory/upcoming.py`: open
 blockers and theirs, ideas with an open Mac builder PR, older ideas with an unbuilt plan (no `STOP` label); never what waits for this idea. A
 file each in artifact `ahead`, at most 12, direct blockers first: plan without its JSON, owner comments after it, merged design; open PR: text, branch, its
@@ -534,7 +536,7 @@ every lock. A closed bump PR is not reopened for the same change set.
 
 Owner asks live on the source issue (owner 2026-12-22: no Decisions hub; #79 closed, its comments stay as
 receipts). No ask @mentions the owner (owner 2026-12-23); `decisions.remind` posts one `@owner` reminder on an item
-whose `needs:decision` label event is ≥24 h old with no owner comment since (marker names the event, never repeated). For ideas assignment admits (allowlisted author, verified CodeQL/red-main/follow-up/self-fix idea;
+whose `needs:decision` label event is ≥24 h old with no owner comment since (marker names the event, never repeated). For ideas assignment admits (allowlisted author, verified red-main/follow-up idea;
 2026-12-17: #303 had none), `decisions` posts one card on the idea: the ask (no @mention), 1-4 lines of context (what is
 being built, why it needs him, what each option changes for people), options with a one-line tradeoff each, and a
 recommendation. Owner replies on the idea after the card (letter, `ok`/👍 recommendation, `no`/👎 hold, `?` pause, or
@@ -1066,16 +1068,10 @@ Red `main` CI (owner test-time plan A, coordinator 2026-12-19): newest verdict p
 only when the app didn't build, by its log (`autonomy.unbuilt`): the first build of two merged PRs together, owner 2026-12-26; signing, an Apple account, export,
 upload or a lost Mac don't count),
 `ci-ios-test`/`ci-ios-screens` (full-suite dispatch) and nightly CodeQL `build` (coordinator 2026-12-21: red 2 nights
-unseen; red only on a compile step, since findings open their own ideas; idea titled "CodeQL build (Xcode 26.6)", Xcode
+unseen; red only on a compile step, a finding opens no idea; idea titled "CodeQL build (Xcode 26.6)", Xcode
 26.6 compat only); superseded never-started jobs and CI infra (`guardrail_report.infra`) don't count. Controller `autonomy` (main CI wake or sweep) opens one App `factory:unblocker` fix idea naming the commits
 since the newest run where those jobs passed (owner 2026-12-20; exact shape verified; one open at a
 time, never twice per SHA) + one bot-log line; assignment takes it first.
-Self-fix pilot (owner 2026-12-23, ADR 0024; paused until 2027-01-10, `selffix.PAUSE`): each sweep, `selffix.sweep` files one App `factory:self-fix` idea per
-signature: a code-bug traceback in a report-only script on 3+ failed `main` controller runs in 6 h, or one xcfail
-`path:line` red at the heads of 2+ PRs that never touched its file, diagnosis exhausted on one. One open at a time, no
-priority; planning and assignment re-read the cited run (still red at that head). Admission holds `self_fix_scope`
-(one PR note per head) when the linked PR changes, renames or deletes a file outside the idea's list. Recurrence after a
-completed fix reopens and parks that idea once; never refiled.
 Owner 2026-12-18 Mac budget:
 `build` (Swift CodeQL + unsigned artifacts) and `qa-tour` run nightly on main tip: the controller's
 autonomy wake dispatches ci.yml once per UTC day (Actions cron is unreliable) and posts one bot-log line

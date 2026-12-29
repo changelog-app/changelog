@@ -19,81 +19,6 @@ def note(body, when="2026-12-16T10:00:00Z", user=a.BOT_ID):
     return {"user": {"id": user}, "body": body, "created_at": when, "updated_at": when, "html_url": "synthetic"}
 
 
-RULE, FILE = "swift/path-injection", "App/QuickLogStore.swift"
-
-
-def finding_idea(**change):
-    body = c.finding_body(RULE, FILE, 42, "Synthetic flow reaches a file path")
-    return {"number": 12, "user": APP, "labels": [{"name": c.FINDING_LABEL}], "title": c.finding_title(RULE, FILE),
-            "body": body} | change
-
-
-class CodeQLFindingTests(unittest.TestCase):
-    """Red Swift CodeQL on main was seen by nobody: each finding becomes one verified idea for the factory."""
-
-    def test_only_exact_app_finding_idea_qualifies_and_reaches_planner(self):
-        import io
-        from scripts.factory.planner import admitted_issue, form_requires_decision
-
-        self.assertEqual(c.finding(finding_idea()), (RULE, FILE))
-        self.assertFalse(form_requires_decision(finding_idea()["body"]))
-        self.assertTrue(admitted_issue(c.APP_LOGIN, finding_idea(), frozenset({"owner"})))
-        body = finding_idea()["body"]
-        for spoof in ({"user": {"id": 1, "login": "x", "type": "User"}}, {"labels": []}, {"title": "CodeQL other"},
-                      {"body": body + "\nextra"}, {"body": body.replace("file path", "file `path`")},
-                      {"body": body.replace(f"v1:{RULE}:{FILE}", f"v1:{RULE}:App/Other.swift")}, {"pull_request": {}}):
-            with self.subTest(spoof=spoof):
-                self.assertIsNone(c.finding(finding_idea(**spoof)))
-                self.assertFalse(admitted_issue(c.APP_LOGIN, finding_idea(**spoof), frozenset({"owner"})))
-        out = io.StringIO()
-        self.assertEqual(c.planner_output(finding_idea(), out), 0)
-        self.assertIn(c.finding_title(RULE, FILE), out.getvalue())
-
-    def scan(self, conclusion="failure", issues=()):
-        notes = [{"annotation_level": "failure", "path": FILE, "start_line": 42,
-                  "message": f"{RULE}: Synthetic flow reaches a `file` path <b>\nnext"},
-                 {"annotation_level": "failure", "path": FILE, "start_line": 50, "message": f"{RULE}: Same rule, same file"},
-                 {"annotation_level": "failure", "path": "App/QuickLogView.swift", "start_line": 7,
-                  "message": "swift/cleartext-logging: Synthetic value logged"},
-                 {"annotation_level": "failure", "path": ".github", "start_line": 1, "message": "Process completed with exit code 1."}]
-        def api(path, **_):
-            if "/workflows/ci.yml/runs?" in path:
-                self.assertIn("event=workflow_dispatch", path)  # Owner 2026-12-18: nightly build only.
-                return {"workflow_runs": [{"id": 3, "run_attempt": 1, "path": ".github/workflows/ci.yml",
-                                           "head_branch": "main", "event": "workflow_dispatch"}]}
-            if "/jobs?" in path:
-                return {"jobs": [{"name": "ci-core", "id": 4, "conclusion": "success"},
-                                 {"name": "build", "id": 5, "conclusion": conclusion}]}
-            if "/check-runs/5/annotations" in path:
-                return notes
-            if "factory%3Ahalt" in path or "/labels?" in path:
-                return []
-            if "factory%3Acodeql" in path:
-                return list(issues)
-            raise AssertionError(path)
-        posted = []
-        def create(args, **kw):
-            payload = json.loads(kw["input"])
-            posted.append((args[4].rsplit("/", 1)[1], payload))
-            issue = payload | {"number": 20 + len(posted), "user": APP,
-                               "labels": [{"name": label} for label in payload.get("labels", [])]}
-            return type("R", (), {"returncode": 0, "stdout": json.dumps(issue)})
-        with patch.object(a, "api", api), patch.object(a.subprocess, "run", create), \
-                patch.dict(os.environ, CANARY_TOKEN="synthetic"):
-            return a.open_findings(REPO), posted
-
-    def test_red_scan_opens_one_idea_per_rule_and_file_and_skips_known(self):
-        opened, posted = self.scan()
-        issues = [payload for kind, payload in posted if kind == "issues"]
-        self.assertEqual(len(opened), 2)
-        self.assertEqual([i["title"] for i in issues],
-                         ["CodeQL swift/cleartext-logging in App/QuickLogView.swift", c.finding_title(RULE, FILE)])
-        self.assertIn("line 42: Synthetic flow reaches a file path b next", issues[1]["body"])
-        self.assertEqual(posted[0][0], "labels")
-        self.assertEqual(self.scan(issues=[finding_idea()])[0], [22])
-        self.assertEqual(self.scan(conclusion="success"), ([], []))
-
-
 SHA_A, SHA_B, SHA_C = "a" * 40, "b" * 40, "c" * 40
 
 
@@ -133,6 +58,28 @@ class RedMainTests(unittest.TestCase):
             with self.subTest(spoof=spoof):
                 self.assertIsNone(c.main_red(red_idea(**spoof)))
                 self.assertFalse(admitted_issue(c.APP_LOGIN, red_idea(**spoof), frozenset({"owner"})))
+
+    def test_its_plan_is_requested_in_the_apps_name_and_the_planner_lets_that_in(self):
+        import io
+        from scripts.factory import planner_followup as followup, planner_recovery as recovery
+
+        idea, writes, out = red_idea(assignees=[]), [], io.StringIO()
+        with patch.dict(os.environ, GITHUB_REPOSITORY=REPO, ISSUE_NUMBER="30", FACTORY_ALLOWED_AUTHORS='["owner"]'), \
+                patch.object(followup, "api", return_value=idea), patch.object(followup, "output") as told:
+            self.assertTrue(recovery.eligible(idea, frozenset({"owner"})))
+            recovery.retry(REPO, idea, [], "missing_plan", lambda path, method, body: writes.append(body))
+            event = {"inputs": writes[-1]["inputs"], "sender": {"id": a.BOT_ID}}
+            with patch.object(followup, "event_payload", return_value=event):
+                followup.check_retry()
+        self.assertTrue(told.called)
+        self.assertEqual(json.loads(event["inputs"]["aw_context"])["actor"], c.APP_LOGIN)
+        planner = load_workflow(WORKFLOWS / "factory-planner.lock.yml")["jobs"]
+        allowed = next(step["env"]["GH_AW_ALLOWED_BOTS"] for step in planner["pre_activation"]["steps"] if step.get("id") == "check_membership")
+        self.assertEqual(allowed, c.APP_LOGIN)  # gh-aw refuses the plan without it.
+        supply = next(step for step in planner["deduplicate"]["steps"] if step.get("id") == "canary")
+        self.assertIn("github.event_name == 'workflow_dispatch'", supply["if"])
+        self.assertEqual(c.planner_output(idea, out), 0)
+        self.assertIn(idea["title"], out.getvalue())
 
     def check(self, runs, jobs, notes=(), issues=(), halt=False):
         def api(path, **_):
@@ -188,10 +135,10 @@ class RedMainTests(unittest.TestCase):
         self.assertEqual(issue["title"], "Fix red CodeQL build (Xcode 26.6) at bbbbbbb")
         self.assertIn("fix Xcode 26.6 compatibility only", issue["body"])
         self.assertEqual(c.red_title(SHA_B, ["ci-core"]), "Fix red main CI at bbbbbbb")
-        jobs[2] = [job("build", "failure", 7, step="Fail on Swift findings")]  # Findings have their own ideas.
+        jobs[2] = [job("build", "failure", 7, step=a.FINDINGS_STEP)]  # A finding gets a line (`scan_notices`).
         self.assertEqual(self.check(runs, jobs), (None, []))
         steps = {step.get("name") for step in load_workflow(WORKFLOWS / "ci.yml")["jobs"]["build"]["steps"]}
-        self.assertLessEqual(set(a.CODEQL_COMPILE) | {"Fail on Swift findings"}, steps)
+        self.assertLessEqual(set(a.CODEQL_COMPILE) | {a.FINDINGS_STEP}, steps)
 
     def test_a_testflight_build_error_opens_a_fix_idea_and_signing_upload_or_a_lost_mac_does_not(self):
         # Owner 2026-12-26: merge groups build nothing, so two PRs that don't fit together first fail here.
@@ -353,15 +300,9 @@ class FollowupTests(unittest.TestCase):
             self.assertEqual(a.followups(REPO), [701])
             ideas[1]["state"] = "closed"
             self.assertEqual(a.followups(REPO), [])  # At most two per idea.
-            first = ideas[0]
-            ideas.clear()
-            fields = ("script", "scripts/factory/retro.py", "report", "KeyError")
-            source.update(user=APP, labels=[{"name": c.FIX_LABEL}], title=c.fix_title(*fields),
-                          body=c.fix_body(*fields, 9, "a" * 40, ["report"]))
-            self.assertEqual(a.followups(REPO), [])  # A self-fix stays inside its pilot (ADR 0024).
         for spoof in ({"user": {"id": 1, "login": "x", "type": "User"}}, {"labels": []},
-                      {"body": first["body"] + "\nextra"}, {"title": "Finish #596"}):
-            self.assertIsNone(c.followup(first | spoof), spoof)
+                      {"body": ideas[0]["body"] + "\nextra"}, {"title": "Finish #596"}):
+            self.assertIsNone(c.followup(ideas[0] | spoof), spoof)
 
 
 class FollowupChainTests(unittest.TestCase):
@@ -574,7 +515,7 @@ class FollowupContextTests(unittest.TestCase):
                     raise fail
                 return store[path]
             out = io.StringIO()
-            self.assertEqual(c.planner_output(issue, out, None, get, lambda path: lists[path]), 0)
+            self.assertEqual(c.planner_output(issue, out, get, lambda path: lists[path]), 0)
             return out.getvalue()
         text = run()
         self.assertTrue(text.startswith(f"text<<EOF_CANARY\n{idea['title']}\n\n{idea['body']}\n\nParent context"))
@@ -602,6 +543,103 @@ class FollowupContextTests(unittest.TestCase):
         self.assertIn("#524 acceptance criteria (as planned):\n- Archive stays local.", text)
         red = red_idea()
         self.assertEqual(run(issue=red), f"text<<EOF_CANARY\n{red['title']}\n\n{red['body']}\nEOF_CANARY\n")
+
+
+def flagged(message, path="App/QuickLogStore.swift", line=42):
+    return {"annotation_level": "failure", "path": path, "start_line": line, "message": message}
+
+
+class SwiftFindingTests(unittest.TestCase):
+    """Owner 2026-12-29 (ADR 0010): a Swift finding on `main` opens no idea, but nobody misses it."""
+    path_rule, log_rule = "swift/path-injection: Synthetic `flow` reaches a file", "swift/cleartext-logging: Synthetic value logged"
+
+    def setUp(self):
+        self.nights, self.log, self.down = [], [], False
+
+    def night(self, *said, step=None, title="CI", **change):
+        """The next CI run on `main`, newest first as GitHub lists them. `said` = annotations of a red scan."""
+        n = len(self.nights) + 1
+        step = step or (a.FINDINGS_STEP, "failure" if said else "success")
+        exit_code = {"annotation_level": "failure", "path": ".github", "start_line": 1, "message": "Process completed with exit code 1."}
+        self.nights.insert(0, (ci_run(n, SHA_A, display_title=title) | change, [
+            {"name": "ci-core", "id": 1, "conclusion": "success", "steps": []},
+            {"name": "build", "id": n, "conclusion": step[1], "steps": [{"name": step[0], "conclusion": step[1]}]}], [*said, exit_code]))
+        return n
+
+    def wake(self):
+        """Runs new lines were posted for. Only the App token could open an idea, and none is there."""
+        def api(path, **_):
+            if "/workflows/ci.yml/runs?" in path:
+                self.assertIn("branch=main&event=workflow_dispatch&status=completed&per_page=100", path)
+                return {"workflow_runs": [run for run, *_ in self.nights]}
+            if "/attempts/" in path:
+                return {"jobs": next(jobs for run, jobs, _ in self.nights if f"/runs/{run['id']}/" in path)}
+            if "/annotations" in path:
+                return next(said for run, _, said in self.nights if f"/check-runs/{run['id']}/" in path)
+            if "/issues/84/comments" in path:
+                return list(self.log)
+            raise AssertionError(path)
+
+        def write(path, method, body):
+            self.assertEqual((path, method), (f"repos/{REPO}/issues/84/comments", "POST"))
+            if self.down:
+                raise RuntimeError("HTTP 502")
+            self.log.append(note(body["body"]))
+        with patch.object(a, "api", api), patch.object(a, "write_json", write), patch.dict(os.environ), \
+                patch.object(a.subprocess, "run", side_effect=AssertionError("no write but the line")):
+            os.environ.pop("CANARY_TOKEN", None)
+            return a.scan_notices(REPO)
+
+    def test_one_line_per_finding_with_the_run_and_without_its_text(self):
+        first = self.night(flagged(self.path_rule), flagged(self.log_rule, "Widgets/CareWidget.swift"))
+        self.assertEqual(self.wake(), [first, first])
+        for line in self.log:
+            self.assertIn(f"https://github.com/{REPO}/actions/runs/{first})", line["body"])
+            for told in ("swift/", ".swift", "Synthetic", "42"):
+                self.assertNotIn(told, line["body"])
+        self.assertEqual(self.wake(), [])
+        self.night(flagged(self.path_rule, line=57), flagged(self.log_rule, "Widgets/CareWidget.swift"))
+        self.assertEqual(self.wake(), [])  # Another night, another line of the file: the same two.
+        twice = self.night(flagged(self.path_rule, line=57), flagged(self.path_rule, line=90),
+                           flagged(self.log_rule, "Widgets/CareWidget.swift"))
+        self.assertEqual(self.wake(), [twice])  # The same mistake a second time in that file.
+
+    def test_a_lost_wake_or_a_failed_post_only_delays_the_line(self):
+        self.night()
+        red = self.night(flagged(self.path_rule))
+        # Nobody woke that night. Since then: the full suite, a night that didn't compile, one that lost its Mac.
+        self.night(title=a.FULL_TITLE, step=("Fail on Swift findings", "skipped"))
+        self.night(step=("Build unsigned iPhone app", "failure"))
+        self.night(step=("Set up job", "cancelled"))
+        self.down = True
+        self.assertRaises(RuntimeError, self.wake)
+        self.assertEqual(self.log, [])
+        self.down = False
+        self.assertEqual(self.wake(), [red])
+        self.assertEqual(self.wake(), [])
+        self.night()
+        self.assertEqual(self.wake(), [])  # Fixed.
+        back = self.night(flagged(self.path_rule))
+        self.assertEqual(self.wake(), [back])
+
+    def test_a_finding_fixed_before_anyone_woke_is_told_too_and_an_unreadable_red_scan_counts_as_one(self):
+        red = self.night(flagged(self.path_rule))
+        self.night()
+        self.assertEqual(self.wake(), [red])
+        blank = self.night(step=(a.FINDINGS_STEP, "failure"))  # GitHub lost the annotations.
+        self.assertEqual(self.wake(), [blank])
+        self.night(step=(a.FINDINGS_STEP, "failure"))
+        self.assertEqual(self.wake(), [])
+
+    def test_every_pass_looks_and_a_failed_look_does_not_stop_the_rest(self):
+        def step(name, **how):
+            return patch.object(a, name, **how)
+        with patch.dict(os.environ, GH_REPO=REPO, SWEEP="false", EVENT="schedule", GITHUB_EVENT_PATH=os.devnull), \
+                step("scan_notices", side_effect=RuntimeError) as look, step("followups", return_value=[]), \
+                step("nightly", return_value="ok") as alarm, patch("builtins.print"):
+            a.main(["daily"])
+        look.assert_called_once_with(REPO)
+        alarm.assert_called_once()  # Its daily "has not passed since" line is the second notice.
 
 
 class NightlyTests(unittest.TestCase):

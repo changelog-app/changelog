@@ -610,46 +610,6 @@ class AssignmentTests(unittest.TestCase):
         self.assertTrue(a.batched(read, issues[0], read["issues?state=open&per_page=100"]))
         self.assertFalse(a.batched(read, issues[0], issues))  # Host done: the idea re-enters FIFO.
 
-    def test_checkout_free_reader_binds_the_run_a_factory_idea_cites(self):
-        # #303 (23:14Z): such an idea verifies through an actions/runs read; the reader rejected it as
-        # "invalid read path" and every assign failed with #303 at the FIFO head.
-        from tests import test_selffix as fix
-        cited = "actions/runs/9"
-        code = next(s["run"] for s in load_workflow(WORKFLOWS / "factory-controller.yml")["jobs"]["assign"]["steps"]
-                    if s.get("id") == "verify")
-        read, item, entries = fixture()
-        idea = fix.idea()
-        item |= {key: idea[key] for key in ("user", "title", "body")} | {"labels": item["labels"] + idea["labels"]}
-        entries[1] = comment(12, 2, "<!-- factory-input:v2:%s:%s -->" % revision(item))
-        read.update({"issues/1": item, "issues?state=open&per_page=100": [item], "pulls?state=open&per_page=100": [],
-                     a.BUILDER_RUNS: {"workflow_runs": []}, a.BUILDS: [],
-                     cited: {"path": fix.s.CONTROLLER, "head_sha": fix.SHA_A, "conclusion": "failure"}})
-
-        def gh(args, **kw):
-            if args[0] == "ruby":
-                return "model"
-            if args[2] == "graphql":
-                data = {"data": {"repository": {"issue": read["graph:1"]}}}
-            else:
-                data = read[args[-1].removeprefix(f"repos/{REPO}/")]
-                if "--paginate" in args:
-                    data = [data]
-            return json.dumps(data).encode()
-
-        def verify(g):
-            with patch.dict(os.environ, GRANT=json.dumps(g), GITHUB_REPOSITORY=REPO, GITHUB_OUTPUT="out", OWNER=OWNER["login"]), \
-                    patch("builtins.open", unittest.mock.mock_open()) as opened:
-                exec(code, {})
-                return opened.called
-
-        with patch("subprocess.check_output", side_effect=gh):
-            grant = a.select(REPO, ALLOWED, 1)
-            self.assertEqual((grant["number"], grant["role"]), (1, "implementer"))
-            self.assertIn(cited, grant["checks"])
-            self.assertTrue(verify(grant))
-            read[cited] = read[cited] | {"conclusion": "success"}
-            self.assertFalse(verify(grant))  # Run changed since selection: wait for the next wake.
-
     def test_checkout_free_reader_requires_current_complete_bound_evidence(self):
         code = next(s["run"] for s in load_workflow(WORKFLOWS / "factory-controller.yml")["jobs"]["assign"]["steps"]
                     if s.get("id") == "verify")

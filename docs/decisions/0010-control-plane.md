@@ -13,8 +13,10 @@ trusted checks (`factory/invariants|privacy|plan-scope|review`, App
 and Pages dashboard (pinned #147 Factory status replaced it; #147 itself retired 2026-12-22). 2026-12-15
 (#97 gap): Swift CodeQL returns inside CI job `build` (nightly on main tip since owner
 2026-12-18 Mac budget); any finding fails it. No upload (default setup, kept for actions, python, ruby,
-blocks advanced uploads). Controller opens one verified `factory:codeql`
-idea per rule + file (coordinator relay 2026-12-15). Owner 2026-12-15: factory/docs-only
+blocks advanced uploads). Owner, 2026-12-29, from chat: the Mac builder makes all app changes, and the factory files its own
+tickets only when `main` breaks; someone has to notice recurring failures. So a finding opens no idea (until then one
+`factory:codeql` idea per rule + file, coordinator relay 2026-12-15; none was ever filed). It still turns the scan red, and the
+controller posts one lasting bot-log line (#84) per finding with the run, without the finding's text (`autonomy.scan_notices`). Owner 2026-12-15: factory/docs-only
 PRs skip ci-ios (job `paths`, `scripts/ci_paths.py` `TRIGGERS`). Owner 2026-12-26 (chat, coordinator relay; changes his
 2026-12-20 call that merge groups compile): merge groups start no Mac job. 115 compiles since then found no failure and 47
 lost their Mac; app PRs queued 43 min on average, 10 without it. Accepted risk: two PRs that don't build together reach
