@@ -45,7 +45,7 @@ class Reads(dict):
         # Batch markers are read for every candidate; an issue without listed comments has none.
         if path == a.BUILDER_RUNS:
             return self.get(path, {"workflow_runs": []})
-        return self.get(path, []) if path == a.BUILDS or path.endswith("/comments?per_page=100") or "/runs?" in path else self[path]
+        return self.get(path, []) if path == a.BUILDS or path.endswith(("/comments?per_page=100", "/timeline?per_page=100")) or "/runs?" in path else self[path]
 
 
 def fixture(decision=False):
@@ -366,7 +366,7 @@ class AssignmentTests(unittest.TestCase):
         hour = (datetime.now(timezone.utc) - timedelta(minutes=61)).strftime("%Y-%m-%dT%H:%M:%SZ")
         now = datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
 
-        def chosen(*plans, his=(1, 2), switch="on", change=lambda issues: None, past=None, jobs=(), **flight):
+        def chosen(*plans, his=(1, 2), switch="on", change=lambda issues: None, past=None, jobs=(), timeline=(), **flight):
             """The idea that starts for these plans; `his`: the ones he filed. `past`: idea 1's builder runs, None = can't be read."""
             read = self.queue(*plans, **flight)
             issues = read["issues?state=open&per_page=100"]
@@ -374,6 +374,7 @@ class AssignmentTests(unittest.TestCase):
                 item["user"] = OWNER if item["number"] in his else MEMBER
             change(issues)
             read[a.BUILDER_PAST.format(issues[0]["created_at"])] = past
+            read["issues/1/timeline?per_page=100"] = list(timeline)
             read["actions/runs/5/jobs"] = {"jobs": [{"name": name, "conclusion": end} for name, end in jobs]}
             with patch.dict(os.environ, BUILDER_STARTS=switch):
                 return self.number(read)
@@ -405,6 +406,11 @@ class AssignmentTests(unittest.TestCase):
             with self.subTest(why):
                 self.assertEqual(chosen([view], [view], past=[run | change], jobs=jobs), number)
         self.assertEqual(chosen([view], [view]), 2)  # Its runs can't be read.
+        # Owner 2026-12-29 (ADR 0023): a part of it is merged, whoever built that. A person starts the rest.
+        part = {"source": {"issue": {"number": 9, "user": OWNER, "body": "Part of #1", "repository": {"full_name": REPO}, "pull_request": {"merged_at": self.now}}}}
+        for event, number in ((part, 2), ({"source": {"issue": part["source"]["issue"] | {"pull_request": {"merged_at": None}}}}, 1),
+                              ({"source": {"issue": part["source"]["issue"] | {"body": "Fixes #1"}}}, 1)):  # He opened it again.
+            self.assertEqual(chosen([view], [view], past=[], timeline=[event]), number)
         pages = [{"total_count": 2, "workflow_runs": [run]}] * 2
         with patch.object(a, "api", return_value=pages) as asked:  # Every page since it was filed.
             self.assertEqual(a.Reads(REPO)(a.BUILDER_PAST.format("2026-01-01T00:00:00Z")), [run, run])
@@ -494,10 +500,9 @@ class AssignmentTests(unittest.TestCase):
         self.assertEqual(chosen(body="Do something else", user={"id": 7, "login": "someone", "type": "User"}), (None, []))
 
     def test_what_no_builder_takes_says_so_and_waits_for_a_person(self):
-        # Owner 2026-12-29 (ADR 0026). Before, Copilot built the App's follow-up ideas and those of others on the list.
+        # Owner 2026-12-29 (ADR 0026). Before, Copilot built the ideas of others on the list.
         def waits(switch="on", pulls=(), **change):
-            item = red_idea(number=1, title=canary.followup_title(5, 6), body=canary.followup_body(5, 6), assignees=[], created_at="2026-01-01",
-                            updated_at="2026-01-01", labels=[{"name": n} for n in ("plan:posted", canary.FOLLOWUP_LABEL)]) | change
+            item = issue(1, "plan:posted") | {"user": MEMBER} | change
             read = Reads({"issues?state=open&per_page=100": [item], "pulls?state=open&per_page=100": list(pulls), "issues/1": item})
             read.checks = {}
             with tempfile.NamedTemporaryFile("r") as out, patch.dict(os.environ, BUILDER_STARTS=switch, GITHUB_OUTPUT=out.name), \
@@ -505,10 +510,8 @@ class AssignmentTests(unittest.TestCase):
                 self.assertIsNone(a.select(REPO, ALLOWED))
                 return json.loads(re.search("(?m)^waits=(.*)$", out.read())[1])
         for switch in ("on", ""):
-            self.assertEqual(waits(switch), [[1, "rest", a.REST.format(5)]])
-        self.assertIn("starts the Mac builder by hand with the number 5", a.REST.format(5))
-        self.assertEqual(waits(body=canary.followup_body(5, 6) + " ", labels=[{"name": "plan:posted"}])[0][1], "author")  # The App's, but no longer its words.
-        self.assertEqual(waits(user=MEMBER), [[1, "author", a.AUTHOR]])
+            self.assertEqual(waits(switch), [[1, "author", a.AUTHOR]])
+        self.assertEqual(waits(user=APP)[0][1], "author")  # An old follow-up idea somebody opened again: never built as a new one.
         pull = {"number": 9, "user": MEMBER, "body": "Fixes #1", "labels": [], "assignees": [], "head": {"ref": "fix/x", "repo": {"full_name": REPO}}}
         for why, options in (("its plan is still being written", {"labels": []}), ("the owner is asked", {"labels": [{"name": n} for n in ("plan:posted", "needs:decision")]}),
                              ("parked", {"labels": [{"name": n} for n in ("plan:posted", "factory:parked")]}), ("somebody works on it", {"pulls": [pull]}),
@@ -516,7 +519,7 @@ class AssignmentTests(unittest.TestCase):
             with self.subTest(why):
                 self.assertEqual(waits(**options), [])
         fork = pull | {"head": {"ref": "fix/x", "repo": {"full_name": "outsider/changelog"}}}
-        self.assertEqual(waits(pulls=[fork])[0][1], "rest")
+        self.assertEqual(waits(pulls=[fork])[0][1], "author")
 
     def stack(self, *plans, checks=({},), built=(), change=None, blockers=(), mergeable=True, **flight):
         """Idea 1 next to the open pull request #10 of idea 2's build. `built`: (idea, run, message, files) of each pushed build. The pull
@@ -656,8 +659,9 @@ class AssignmentTests(unittest.TestCase):
             why, on = self.base(self.stack(files, [], files, built=[built], pulls=[own | more], files={13: files, 10: ["docs/a.md"]}, change=change), 3)
             self.assertEqual((bool(why), on), (starts is False, "mac-builder/1-950" if starts else None))
 
-        def chosen(*plans, runs=(), jobs=(), switch="on", first={}, **options):
+        def chosen(*plans, runs=(), jobs=(), switch="on", first={}, timeline=(), **options):
             read = self.stack(*plans, built=[built], **options)
+            read["issues/1/timeline?per_page=100"] = list(timeline)
             read[a.BUILDER_PAST.format("2026-01-01")] = [
                 {"id": n, "status": "completed", "conclusion": end, "run_attempt": 1, "created_at": long_ago, "head_branch": "main",
                  "display_title": "Mac builder pilot, idea 1, newest version"} for n, end in ((950, "success"), *runs)]
@@ -674,6 +678,9 @@ class AssignmentTests(unittest.TestCase):
         self.assertEqual(chosen(change=merged, first={"status": "in_progress", "conclusion": None, "run_attempt": 2})[0], None)  # He started it again.
         self.assertEqual(chosen(change=gone), (1, drop))  # Dropped: planned again.
         self.assertEqual(chosen(change=gone, switch=""), (None, drop))
+        part = [{"source": {"issue": {"number": 9, "user": OWNER, "body": "Part of #1", "repository": {"full_name": REPO}, "pull_request": {"merged_at": self.now}}}}]
+        self.assertEqual(chosen(change=merged, timeline=part), (1, none))  # Built already: its pull request opens.
+        self.assertEqual(chosen(change=gone, timeline=part)[0], 2)  # Dropped: a person starts the rest of #1 (ADR 0023).
         self.assertEqual(chosen(change=merged, past=shut_own["past"])[0], 2)  # It had its pull request: the next one by hand.
         skipped = {"name": "build", "conclusion": "skipped"}
         for tries, number in ((4, 1), (5, None)):  # Job `push` failed each time, an hour ago or more.

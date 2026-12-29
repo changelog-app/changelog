@@ -91,19 +91,25 @@ DELIVERY = re.compile(r"\nDelivery:\n+((?:- #[1-9]\d*: (?:complete|partial|incon
                       r"|- none[ \t]*(?:\n|$))")
 
 
+def entries(body):
+    """[(issue, state, text)] from a verdict's Delivery section, [] for `- none`, None without one."""
+    section = DELIVERY.search(body or "")
+    return section and [(int(n), state, text.strip()) for n, state, text in
+                        re.findall(r"(?m)^- #([1-9]\d*): (\w+)((?:.|\n(?!- #|[ \t]*(?:\n|$)))*)", section[1])]
+
+
 def delivery(body):
     """{issue: complete|partial|inconclusive} from a verdict's Delivery section (coordinator 2026-12-23: closure
     needs evidence per criterion), {} for `- none` (no plan linked), else None: no section, or one issue given two
     different states. A state may carry text (#699: `partial — the two test gaps remain` was deleted as malformed), but
     only a bare `complete` counts: `complete, but X is untested` is `inconclusive`."""
-    section = DELIVERY.search(body or "")
-    if not section:
+    rows, found = entries(body), {}
+    if rows is None:
         return None
-    found = {}
-    for number, status, text in re.findall(r"(?m)^- #([1-9]\d*): (\w+)((?:.|\n(?!- #|[ \t]*(?:\n|$)))*)", section[1]):
-        if status == "complete" and text.strip():
+    for number, status, text in rows:
+        if status == "complete" and text:
             status = "inconclusive"
-        if found.setdefault(int(number), status) != status:
+        if found.setdefault(number, status) != status:
             return None
     return found
 

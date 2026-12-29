@@ -18,6 +18,8 @@ DEPENDABOT_ID = 49699333
 # (#749 waited on `Fixes #736. The plan's one-word fix.`).
 NAMES = r"(?im)^\s*(?:- )?(?:fix(?:es|ed)?|clos(?:e|es|ed)|resolv(?:e|es|ed)%s) +#([1-9]\d*)\b"
 FIXES, LINKS = re.compile(NAMES % ""), re.compile(NAMES % "|part of")
+PART = re.compile(r"(?im)^\s*(?:- )?part of +#([1-9]\d*)\b")
+PART_LINE = re.compile(r"(?im)^\s*(?:- )?part of +#([1-9]\d*)[. \t]*$")  # Nothing else on it.
 
 
 def timestamp(value):

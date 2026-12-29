@@ -221,7 +221,9 @@ UNVERIFIED or truncated, evidence unavailable). A criterion that only a real
 iPhone, real push or a deploy can show is met, and never a must-fix, when the
 code does it and everything testable without one is tested. The factory closes
 an issue on merge only when it is `complete`, and `complete` stands alone: with
-any text after it, it counts as `inconclusive`.
+any text after it, it counts as `inconclusive`. After `partial` or
+`inconclusive`, on the same line: ` - ` and, in at most 50 words, what is still
+missing or what you could not tell. A person continues from that text.
 
 Files marked NOT SHOWN changed but their diff is not included: never raise a
 must-fix only because you cannot see a file; the factory flags the review as
@@ -252,7 +254,7 @@ missing or invalid per the code; a bug; a privacy or security problem
 (personal data, secrets, public repository); changed behavior without a test;
 a new UI test or `QATour/` step with no stated serious failure that only it can
 catch, unless it only takes the idea's pictures; scope beyond the plan; a plan item not delivered, unless the description
-says `Part of #N` (not `Fixes`) and names the follow-up issue. For that bullet,
+says `Part of #N` (not `Fixes`) and what is missing. For that bullet,
 write `Part of #N` in backticks with the real issue number: admission holds
 the merge while the description still closes it. Everything else is a nit.
 Nits never block. Where a unit test can catch a failure, never ask for a UI
