@@ -347,17 +347,26 @@ class MacBuilderTests(unittest.TestCase):
                 reset()
                 for change in ({"Widgets__A": "2"}, {"Shared__CareFace": "2"}):
                     write(**change)
-                    self.assertEqual((missing(), refused(boards, editor), missing()), (["ui"], [editor], []))
+                    self.assertEqual((missing(), refused(boards, editor), missing()), ([boards], [editor], []))
+                    write(QuickLogUITests__Own=swift("testOwn"))  # Next to the idea's own, not instead.
+                    self.assertEqual(missing(), ["Shots/testOwn", boards, "build"])
+                    mac_builder.ui("Shots/testOwn")
+                    self.assertEqual(missing(), [boards])
+                    (app / "QuickLogUITests/Own.swift").unlink()
                     reset()
+                    (app / "Shared/CareFace.swift").unlink(missing_ok=True)
                 # A fix: the pull request's own test and its boards may run, one is enough. An edit of that test runs it again.
                 reset()
                 write(QuickLogUITests__Own=swift("testOwn"))
                 subprocess.run([*git, "add", "-A"], check=True)
                 (root / "pull.diff").write_text(subprocess.run([*git, "diff", "--cached"], capture_output=True, text=True, check=True).stdout
                                                 + "diff --git a/Shared/CareFace.swift b/Shared/CareFace.swift\n")
+                write(QuickLogUITests__Main=swift("testFromMain"))  # `main` merged in for a conflict: committed too, by `checkout`.
+                subprocess.run([*git, "add", "-A"], check=True)
                 subprocess.run([*git, "commit", "-q", "-m", "pull"], check=True)
                 (root / "fix.md").write_text("fix(today): keep the row\n")
-                mac_builder.update(pull="8")
+                mac_builder.update(pull="8", merge="a" * 40, conflicts=[])
+                old += ["Shots/testFromMain"]
                 for change in ({"App__A": "3"}, {"QuickLogUITests__Own": swift("testOwn").replace("open", "start")}):
                     write(**change)
                     self.assertEqual((missing()[0], refused(boards, "Shots/testOwn", *old), missing()), ("ui", old, []))

@@ -17,6 +17,7 @@ ci-core's `swift test` and `python3 -m unittest` run through it for these annota
 
 import json
 import os
+import pathlib
 import re
 import signal
 import subprocess
@@ -39,7 +40,7 @@ NEXT = re.compile(r"^\s*(?:t = |Test Case '|Test Suite '|\*\* |\u200b?[\u2718\u2
 LABEL = re.compile(r"^\s*\u2192?(\w+), 0x[0-9a-f]+, .*?label: '(.*?)'(?:,|$)")
 LINES_MAX, LABELS_MAX = 400, 20
 MAX_FAILED, MESSAGE_MAX = 5, 900  # Most in one round before fast fail: 4.
-MAX_MAIN, MAIN_LIMIT = 20, 80 * 60  # Seconds of one call. Before it: up to 25 min of build and unit tests, the job ends at 120.
+MAX_MAIN, MAIN_LIMIT = 20, 95 * 60  # Seconds since the shard's first call. The build before it: up to 15 min. The job ends at 120.
 EVIDENCE_MAX = 7  # GitHub keeps ten error annotations per step: these, the names, an early stop and the exit code.
 SIBLING = {"test": "ci-ios-screens", "screens": "ci-ios-test"}
 POLL, GRACE = 30, 120
@@ -86,7 +87,11 @@ def sibling_failed(env=os.environ):
 def run(tries, command, stdout=sys.stdout, poll=POLL, check=sibling_failed, record=None):
     """`record`: file for the shard's failed tests; without one, fast fail."""
     fast, main = record is None, os.environ.get("GITHUB_REF") == "refs/heads/main"
-    most, end = MAX_MAIN if main else MAX_FAILED, time.monotonic() + MAIN_LIMIT
+    most = MAX_MAIN if main else MAX_FAILED
+    if not fast and main:
+        first = pathlib.Path(f"{record}.start")
+        first.touch() if not first.exists() else None
+        end = first.stat().st_mtime + MAIN_LIMIT
     proc = subprocess.Popen(command, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, errors="replace", bufsize=1,
                             env=os.environ | {"NSUnbufferedIO": "YES"})
     reason, done = [], threading.Event()
@@ -101,7 +106,7 @@ def run(tries, command, stdout=sys.stdout, poll=POLL, check=sibling_failed, reco
             if fast and check():
                 stop(f"Fast fail: {SIBLING.get(os.environ.get('SHARD', ''), 'the sibling shard')} failed first")
                 return
-            if not fast and time.monotonic() > end and any(count >= tries for count in list(counts.values())):
+            if not fast and time.time() > end and (os.path.exists(record) or any(count >= tries for count in list(counts.values()))):
                 stop("Tests failed and the time is nearly up")
                 return
 

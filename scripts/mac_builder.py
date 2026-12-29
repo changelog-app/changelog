@@ -816,7 +816,8 @@ def screen_tests():
 
 
 def added():
-    """The screen tests this idea adds: (those from its open pull request, those of this run). One moved or renamed is an old one."""
+    """The screen tests this idea adds: (those from its open pull request, those of this run). One moved or renamed is an old one. So
+    is one that `main` or a pull request underneath brings: `checkout` commits that merge, HEAD has it."""
     old, mine = set(), [set(), set()]
     sh("git", "add", "-AN", cwd=APP)
     pull = ROOT / "pull.diff"
@@ -833,7 +834,8 @@ def added():
 def draws_widgets(paths):
     """The widget boards show one of these files."""
     lists = load(APP / "scripts/screenshot-sets/widgets.json").get("paths", ())
-    return any(fnmatch.fnmatchcase(path, own + "*" * own.endswith("/")) for path in paths if path != "App/QAHooks.swift" for own in lists)  # Any screen's sample data.
+    every = ("App/QAHooks.swift", "App/Pebble/PebbleTokens.swift")  # Every screen's sample data and colors.
+    return any(fnmatch.fnmatchcase(path, own + "*" * own.endswith("/")) for path in paths if path not in every for own in lists)
 
 
 def may_run(names):
@@ -929,9 +931,10 @@ def done():
     has, folders = state["passed"], (*TESTS, "scripts/screenshot-sets/")  # A picture alone needs no unit test.
     (before, new), app = added(), any(path.startswith(("App/", "Shared/", "Widgets/")) for path in paths)
     code = app or any(path.startswith((*TESTS, "Packages/Core/Sources/")) for path in paths)
-    # What failed on `main`, for its repair, and each new test. Else one the pull request has already, or the widget's. None of these: a look.
-    screens = {*new, *(set(state.get("failed", ())) & screen_tests().keys() if code else ())}
-    if not screens and (before and (app or any(path.startswith(TESTS[0]) for path in paths)) or app and draws_widgets(paths)):
+    # Each new test, and the widget's pictures or, for a repair of `main`, what failed there. Else one the pull request has already, or a look.
+    due = state.get("failed") or [BOARDS] * draws_widgets(paths)
+    screens = {*new, *(set(due) & screen_tests().keys() if code else ())}
+    if not screens and before and (app or any(path.startswith(TESTS[0]) for path in paths)):
         screens = {"ui"}
     elif not screens and app and has.get("ui") != marks["ui"]:
         screens = {"look"}

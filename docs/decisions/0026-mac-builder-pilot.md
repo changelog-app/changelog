@@ -128,7 +128,7 @@ made mergeable by one agent on a free Mac. Planning, review and release stay.
      screen: light only, a switch there leaves the simulator light).
      Fail fast: standard means can't do what the plan promises, or third attempt failed → `builder stuck`, report in the
      job summary. No workaround.
-  3. `builder done` needs lint, unit test classes the agent names and each screen test the idea adds, on the same code. App file changed, no such
+  3. `builder done` needs lint, unit test classes the agent names and each screen test the idea adds, the widget boards too if a widget file changed, on the same code. App file changed, no such
      test (nobody sees the change) → one `look`. Then the Mac is free. Agent is told to take every screen it visibly changes: the PR round
      takes none ([ADR 0025](0025-ui-test-budget.md)). Stops mistakes, not a hostile agent: it could write the marks itself.
 - Builder runs no old screen test (Owner, 2026-12-29, from chat: "798 also spent a lot of time clicking around [...] any way to reduce this?"). Rule,

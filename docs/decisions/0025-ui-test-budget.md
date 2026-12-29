@@ -25,7 +25,7 @@ feature (#509, #531, #549, #557, #585, #631). Main's full suite: 14 runs, none.
     `builder look` refuse any other. New = function the change adds; moved or renamed = old.
   - Old test the change makes wrong: adapted, compiled, named in the PR as not run.
   - Repair of a red `main`: exactly the tests that failed there, all in one repair, `testQuickLogEditor` too. So a Mac of the full suite stops only after 20
-    failed tests (was 5), or with a failure after 80 min of UI tests: past the job's 120 min no list would be left. Repair reads every name, not only
+    failed tests (was 5), or with a failure 95 min after its first test call: past the job's 120 min no list would be left. Repair reads every name, not only
     the seven with a line of their own.
   - Review can't ask for an old test to run. Changed screen without a picture → the idea's own test takes it.
   - Unchanged: unit tests, lint, review, required checks, privacy scan, full suite's rhythm. Other PRs keep their areas.

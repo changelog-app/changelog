@@ -58,6 +58,7 @@ class FastFailTests(unittest.TestCase):
             with unittest.mock.patch.object(xcfail, "MAIN_LIMIT", 0):
                 code, log = self.run_fake(2, *failed("testA"), cut, "hang", record=record + "4")
                 self.assertEqual((code, log.splitlines()[-1]), (1, "Tests failed and the time is nearly up; this shard stopped."))
+                self.assertIn("nearly up", self.run_fake(2, "hang", record=record + "4")[1])  # A later call: the clock and the list are the shard's.
         for name, count in (("3", 12), ("4", 1)):
             xcfail.report(record + name, listed := io.StringIO())
             self.assertEqual(listed.getvalue().splitlines()[0].count("QuickLogScreenshotTests."), count)
