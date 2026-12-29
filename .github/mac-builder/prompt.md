@@ -23,7 +23,7 @@ another name. If one is wrong in a way that changes what people see or the chose
      fix run.
    - Get that test right with `builder look`, which can call the same capture functions. `builder ui` then runs it once, as the proof. If
      it fails, fix it and run only that test again. An older screen test runs only if you had to edit it. Those in `QATour/` are too long:
-     after an edit there `builder build` is enough. Only `QATour/ShippedFlowsTests/testRedactedWidgetsHidePrivateSpeech` is short.
+     edit them before the proof, then `builder build` once is enough. Only `QATour/ShippedFlowsTests/testRedactedWidgetsHidePrivateSpeech` is short.
    - For a widget run `WidgetScreenshotTests/testWidgetBoards`, not `testQuickLogEditor`: that one leaves a simulator that stays light, so
      it runs only on `main`, after the merge. The boards never open the widget's edit screen: for a change there also take that screen
      with `builder look`, opened as in `WidgetScreenshotTests+QuickLog.swift`, in light only.

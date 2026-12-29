@@ -89,7 +89,7 @@ made mergeable by one agent on a free Mac. Planning, review and release stay.
   app, before merge; the two widget drawing suites when what they draw changed (`ci_paths.LAYOUT`). Tests outside a class (three Core
   files) can't be named: `ci-core` runs them, no Mac. `unit` and `ui` lint first and stop if it fails. `ui` refuses all of `QATour/` but the widget
   redaction test (1.2 min): 30 min until the limit in runs 52399815783 (`testTour`) and 52475191646 (`testShippedFlows`), proves nothing for the PR.
-  Widget boards get their own `ui` when other
+  Edited tour → `builder done` wants one full `builder build`, no `ui`: it has to compile. Widget boards get their own `ui` when other
   screens need proof too (2026-12-29): run [52456589792](https://github.com/changelog-app/changelog/actions/runs/52456589792) hit the limit in them, a stopped command keeps
   no pictures, so three passed tests ran again. After a limit only that command's tests repeat. Why: run
   [52320446090](https://github.com/changelog-app/changelog/actions/runs/52320446090) (69 min) ran all unit tests three times, 28 min

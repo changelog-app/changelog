@@ -596,8 +596,9 @@ def tree(proof):
     """What this proof tested: an edit of files it doesn't read leaves it valid. XcodeGen rewrites the project."""
     unread = () if proof == "lint" else ("*.md", "docs/readme", "docs/design/mockups", "scripts/screenshot-sets", *(
         ("QuickLogUITests", "QATour") if proof == "unit" else ("AppTests", "Packages/Core/Tests")))
+    whole = ("QATour", "QuickLogUITests", "project.yml") if proof == "build" else (".",)  # `build` proves the tours, made of these.
     sh("git", "add", "-AN", cwd=APP)
-    return hashlib.sha256(read("git", "diff", "--binary", "HEAD", "--", ".", *(f":(exclude){path}" for path in unread),
+    return hashlib.sha256(read("git", "diff", "--binary", "HEAD", "--", *whole, *(f":(exclude){path}" for path in unread),
                                ":(exclude)Changelog.xcodeproj", cwd=APP).encode()).hexdigest()
 
 
@@ -615,8 +616,11 @@ def xcodebuild(*args):
 
 
 def build(*only):
+    mark = tree("build")
     sh("xcodegen", "generate", "--quiet", cwd=APP)
     xcodebuild("-quiet", *only, "build-for-testing")
+    if not only:
+        passed(mark, "build")
 
 
 def first():
@@ -768,11 +772,12 @@ def written(folder, issue, pull):
 
 
 def done():
-    state, paths, marks = load(), changed(), {proof: tree(proof) for proof in ("lint", "unit", "ui")}
+    state, paths, marks = load(), changed(), {proof: tree(proof) for proof in ("lint", "unit", "ui", "build")}
     allowed(paths)
     screens = ("QuickLogUITests/", "QATour/", "scripts/screenshot-sets/")  # A picture alone needs no unit test.
     needed = ["lint", *["unit"] * bool(state["merge"] or any(not path.startswith(screens) for path in paths)), *sorted(suites(paths)),
-              *["ui"] * any(path.startswith(("App/", "Shared/", "Widgets/", *screens[:2])) for path in paths)]
+              *["ui"] * any(path.startswith(("App/", "Shared/", "Widgets/", screens[0])) for path in paths),
+              *["build"] * any(path.startswith("QATour/") for path in paths)]  # Too long to run: it has to compile.
     retaken = state.get("pull") and state["passed"].get("ui") == marks["ui"]  # The review missed a picture: its test alone is the fix.
     missing = [name for name in needed if state["passed"].get(name) != marks.get(name, marks["unit"])] + ["a change"] * (not (paths or state["merge"] or retaken))
     if missing:
