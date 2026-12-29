@@ -280,7 +280,7 @@ class RepairTests(unittest.TestCase):
                     raise fails
             said_pulls = []
             self.worker.update(api=api, api_pages=lambda _: [{"check_runs": [*more, check]}], run=lambda *args: said.append(args[-1]) or "{}",
-                               subprocess=Mock(run=gh, SubprocessError=subprocess.SubprocessError), idle=lambda t: not t,
+                               subprocess=Mock(run=gh, SubprocessError=subprocess.SubprocessError),
                                credential=credential, queue=lambda *_: queue,
                                repair=lambda *_: asked.append(("repair", "")), owner_id=lambda _: 17)
             env = {"COMMENT_TOKEN": "his", "GITHUB_REPOSITORY": REPO, "FACTORY_ALLOWED_AUTHORS": '["lead", "kivarsha"]', "BUILDER_FIXES": switch,
@@ -349,7 +349,9 @@ class RepairTests(unittest.TestCase):
                 ("infra", {"check": red, "held": ["infra"]}), ("flake", {"check": red, "held": ["flake"]}),
                 ("shared", {"check": red, "held": ["shared"]}), ("not judged yet", {"check": red, "held": ["running"]}),
                 ("its own idea's build", {"comments": reviewed(HEAD), "builds": [other, twin | {"status": "queued"}]}),
-                ("Copilot at work", {"comments": reviewed(HEAD), "timeline": [1]}),
+                ("Copilot at work", {"comments": reviewed(HEAD), "timeline": [RESTARTED]}),
+                ("Copilot was done", {"pr": clean | {"assignees": [{"id": 198982749}]}, "timeline": [RESTARTED, SUCCEEDED]}),
+                ("its round started just now, then he switched fixes off", {"comments": [spent(HEAD, 1), *reviewed(HEAD)], "switch": ""}),
                 ("halted, wherever the label sits", {"comments": reviewed(HEAD), "halted": [{"number": 9}]}),
                 ("a conflict while halted", {"pr": dirty, "halted": [{"number": 9}]}),
                 ("switched off while halted", {"comments": reviewed(HEAD), "switch": "", "halted": [{"number": 9}]}),
@@ -378,6 +380,8 @@ class RepairTests(unittest.TestCase):
                 ("fix_failed", "ended without a new one. Start", {"comments": [spent(HEAD), *reviewed(HEAD)]}),
                 ("fix_failed", "ended without a new one. Mention", {"comments": [spent(HEAD)], "pr": dirty}),
                 ("idea_stopped", "its idea #70 is closed or rejected", {"comments": reviewed(HEAD), "idea": {"labels": [{"name": "factory:rejected"}]}}),
+                ("session_failed", "Copilot's last session here failed", {"pr": mine | copilots, "timeline": FAILED_SESSION}),
+                ("session_failed", "Take Copilot off the assignees", {"pr": by_hand, "timeline": FAILED_SESSION}),
                 ("idea_stopped", "its idea #70 is closed or rejected", {"check": red, "idea": {"state": "closed"}}),
                 ("queue", "failed in the merge queue, together with", {"queue": "failed"}),
                 ("by_hand", "the factory review asks for a fix, and this isn't the Mac builder's pull request", {"comments": reviewed(HEAD), "pr": by_hand}),
@@ -415,6 +419,9 @@ class RepairTests(unittest.TestCase):
         comments[:] = [{"user": OWNER, "body": "@copilot Fix the failing test.", "created_at": "2026-12-18T20:05:00Z", "updated_at": "x"}]
         pr["mergeable_state"] = "clean"
         self.assertEqual(len(wake()), 1)  # Any other request isn't repeated, and a red check gets none.
+        joint = self.worker["conflict_text"](7, HEAD, "e" * 40, f"{self.worker['FIX']}x\n\n<!-- factory-review-fix:v1:{HEAD} -->")
+        comments[0]["body"] = joint  # An old one that asks for both.
+        self.assertEqual(wake(), [joint])
 
     def test_a_build_without_a_mac_starts_again_and_a_cancelled_one_never(self):
         # Owner 2026-12-28 (ADR 0026). Run shapes: 52284928193 (dropped after 15 minutes) and 52220434637 (he cancelled it).

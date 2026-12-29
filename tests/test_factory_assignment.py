@@ -112,7 +112,7 @@ class AssignmentTests(unittest.TestCase):
     def test_what_copilot_has_counts_as_current_work_but_not_its_designs(self):
         # The factory gives it no idea any more (owner 2026-12-29, ADR 0026). A person still can.
         copilot, here = [{"id": a.COPILOT}], {"ref": "copilot/x", "repo": {"full_name": REPO}}
-        task = issue(1) | {"assignees": copilot}
+        task = issue(1) | {"assignees": copilot, "updated_at": self.now}
         pull = issue(2) | {"assignees": copilot, "body": "Fixes #1", "head": here}
         def has(issues, pulls=(), majors={}):
             return a.copilots(issues, pulls, majors, REPO)
@@ -120,6 +120,10 @@ class AssignmentTests(unittest.TestCase):
         self.assertEqual(has([task], [pull]), {2})  # Its pull request stands for it, also with only a part of it.
         self.assertEqual(has([task], [pull | {"body": "- Part of #1"}]), {2})
         self.assertEqual(has([task], [pull | {"assignees": [], "head": here | {"repo": None}}]), {1})  # A stranger's claims nothing.
+        # Nor does a person's: Copilot's work goes on. One untouched for a day holds nobody back.
+        self.assertEqual(has([task], [pull | {"assignees": [], "body": "Part of #1", "head": here | {"ref": "fix/x"}}]), {1})
+        self.assertEqual(has([task], [pull | {"labels": [{"name": "factory:parked"}]}]), set())
+        self.assertEqual(has([task | {"updated_at": "2026-01-01T00:00:00Z"}]), set())
         self.assertEqual(has([task | {"assignees": []}], [pull | {"head": here | {"ref": "fix/x"}}]), {2})
         self.assertEqual(has([task | {"assignees": []}], [pull | {"assignees": [], "head": here | {"ref": "fix/x"}}]), set())
         self.assertEqual(has([task | {"issue_dependencies_summary": {"blocked_by": 1}}]), set())
@@ -165,7 +169,7 @@ class AssignmentTests(unittest.TestCase):
                                                        "performed_via_github_app": {"id": 1143301}})
         self.assertEqual(a.major(read, pull, now), "occupied")
         # One review at a time; it needs no Mac, so the switch for builds doesn't matter.
-        first, second = (pull | {"number": n, "pull_request": {}} for n in (8, 9))
+        first, second = (pull | {"number": n, "pull_request": {}, "assignees": [{"id": a.COPILOT}] if n == 9 else []} for n in (8, 9))  # #139 had it assigned.
         read.update({"issues/9": second, "pulls/9": second, "issues/9/timeline?per_page=100": [], "issues/9/comments?per_page=100": [
             comment(20, 1, f"<!-- factory-dependabot-major:v1:{SHA} -->", source=9)],
             "issues?state=open&per_page=100": [first, second], "pulls?state=open&per_page=100": [first, second]})
@@ -173,6 +177,8 @@ class AssignmentTests(unittest.TestCase):
             self.assertIsNone(a.select(REPO, ALLOWED))
             read["pulls?state=open&per_page=100"][0] = first | {"labels": []}  # Reviewed.
             got = a.select(REPO, ALLOWED)
+            read["pulls?state=open&per_page=100"][0] = self.flight | {"head": {"ref": "copilot/x", "repo": {"full_name": REPO}}}  # Something a person gave Copilot.
+            self.assertIsNone(a.select(REPO, ALLOWED))
         self.assertEqual((got["number"], got["head"], set(got)), (9, SHA, {"number", "head", "checks"}))
 
     def test_select_is_fifo_with_unblocker_first_and_skips_blocked(self):
@@ -306,7 +312,7 @@ class AssignmentTests(unittest.TestCase):
         named = self.flight | {"body": "Fixes #1"}
         self.assertEqual(self.number(self.queue(script, view, pulls=[named], files={10: script})), 2)
         reserved = self.queue(script)
-        reserved["issues?state=open&per_page=100"][0]["assignees"] = [{"id": a.COPILOT}]
+        reserved["issues?state=open&per_page=100"][0] |= {"assignees": [{"id": a.COPILOT}], "updated_at": self.now}
         reserved.checks = {}
         with patch.object(a, "Reads", return_value=reserved):
             self.assertEqual(a.builder_base(REPO, 1, allowed)[0], "it is in progress already")
@@ -504,7 +510,7 @@ class AssignmentTests(unittest.TestCase):
         pull = {"number": 9, "user": MEMBER, "body": "Fixes #1", "labels": [], "assignees": [], "head": {"ref": "fix/x", "repo": {"full_name": REPO}}}
         for why, options in (("its plan is still being written", {"labels": []}), ("the owner is asked", {"labels": [{"name": n} for n in ("plan:posted", "needs:decision")]}),
                              ("parked", {"labels": [{"name": n} for n in ("plan:posted", "factory:parked")]}), ("somebody works on it", {"pulls": [pull]}),
-                             ("a stranger's", {"user": {"id": 9, "login": "outsider"}}), ("given to Copilot by hand", {"assignees": [{"id": a.COPILOT}]})):
+                             ("a stranger's", {"user": {"id": 9, "login": "outsider"}}), ("given to Copilot by hand", {"assignees": [{"id": a.COPILOT}], "updated_at": self.now})):
             with self.subTest(why):
                 self.assertEqual(waits(**options), [])
         fork = pull | {"head": {"ref": "fix/x", "repo": {"full_name": "outsider/changelog"}}}

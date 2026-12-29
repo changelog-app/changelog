@@ -210,18 +210,20 @@ def named(pulls, repo):
 
 def copilots(issues, pulls, majors, repo):
     """What Copilot has besides its designs, so that no build starts on the same files: major dependency updates it reviews, and
-    what a person gave it by hand. The factory gives it no idea (owner 2026-12-29, ADR 0026), so one that has it counts until it
-    is closed or taken back; its open pull request, if any, counts in its place."""
+    what a person gave it by hand. The factory gives it no idea (owner 2026-12-29, ADR 0026). Such an idea counts until it is closed,
+    taken back or untouched for IDLE; its open pull request, if any, counts in its place."""
     found, design = set(), {i["number"] for i in issues if DESIGN_TASK in labels(i) and i["user"]["id"] == BOT}
+    mine, now = [], datetime.now(timezone.utc)
     for p in pulls:
         his = p["user"]["id"] == COPILOT or (p["head"]["repo"] or {}).get("full_name") == repo and p["head"]["ref"].startswith("copilot/")
         closes, state = {int(m) for m in FIXES.findall(p["body"] or "")}, majors.get(p["number"])
-        if (state != "expired" and not labels(p) & STOP and not (his and closes and closes <= design)
-                and (his or state == "occupied" or any(a["id"] == COPILOT for a in p["assignees"]))):
-            found.add(p["number"])
-    taken = design | named(pulls, repo)
+        if his or state == "occupied" or any(a["id"] == COPILOT for a in p["assignees"]):
+            mine.append(p)
+            if state != "expired" and not labels(p) & STOP and not (his and closes and closes <= design):
+                found.add(p["number"])
+    taken = design | named(mine, repo)
     return found | {i["number"] for i in issues if "pull_request" not in i and i["number"] not in taken and not labels(i) & STOP
-                    and not waiting(i) and any(a["id"] == COPILOT for a in i["assignees"])}
+                    and not waiting(i) and any(a["id"] == COPILOT for a in i["assignees"]) and now - d.timestamp(i["updated_at"]) <= IDLE}
 
 
 def unrecorded(read, fn, *args):
@@ -459,7 +461,7 @@ def left(issues, pulls, allowed, repo):
 
 
 def select(repo, allowed):
-    """The next thing to start: a Mac build of an idea, or Copilot's review of a major dependency update, one of those at a time."""
+    """The next thing to start: a Mac build of an idea, or Copilot's review of a major dependency update, if it has nothing but designs."""
     read = Reads(repo)
     issues, pulls, majors, taken = survey(read)
     shared = read.checks.copy()
@@ -478,7 +480,7 @@ def select(repo, allowed):
         n, sha = issue["number"], majors.get(issue["number"])
         update = "pull_request" in issue
         # Owner 2026-12-29 (ADR 0026): the Mac builder makes all app changes. It takes the owner's ideas and repairs of a red `main`.
-        if (sha in (None, "expired", "occupied") or "occupied" in majors.values()) if update else (
+        if (sha in (None, "expired", "occupied") or taken - {n}) if update else (
                 not starts or not (is_owner(issue["user"]) or red_idea(issue))):
             continue
         read.checks = shared.copy()

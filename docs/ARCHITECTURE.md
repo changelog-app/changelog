@@ -638,7 +638,7 @@ Guide: [`docs/design/designer.md`](design/designer.md).
 
 Read-only preflight picks one candidate per run; checkout-free `assign` job
 re-reads every hashed input, then hands an idea to `builder-restart` or asks Copilot for one major review.
-Queue: FIFO; `factory:unblocker` jumps the line. One major review at a time.
+Queue: FIFO; `factory:unblocker` jumps the line. A major review only while Copilot has nothing but designs.
 Mac builder makes all app changes (owner 2026-12-29, [ADR 0026](decisions/0026-mac-builder-pilot.md)): ideas the owner filed and the App's repairs of a red `main`, only with variable `MAC_BUILDER_STARTS` = `on`, no open `factory:halt` and no earlier build (`assignment.had_build`). `assign` hands the number and
 `updated_at` to `builder-restart`, which starts it, or opens the PR of a build whose PR underneath has merged. `assignment.start_on` picks its base: newest `main`,
 or the one open builder PR in its way (`ready`: `ci-core` green, nothing stops it, one level). `standing` finds builds without a PR by their commit
@@ -736,7 +736,7 @@ ci-core and never parks (#684, #679 2026-12-25: parked before `stop` could diagn
 Repair (job `repair`): a design (`drawn`: branch `copilot/*` + label `factory:design`) gets every round from Copilot, as below.
 Everything else, `app_round`: Mac builder's PR → fix round on a Mac, two per PR; conflict its only problem → `@copilot` merges `main`,
 counts as a round. No round left, switched off (`MAC_BUILDER_FIXES`), ended without a new version for an hour, idea closed or
-rejected, or failed in the merge queue → bot note `Held: …` once per version, with reason and way on
+rejected, failed in the merge queue, or last Copilot session died → bot note `Held: …` once per version, with reason and way on
 (`factory-held:v1:<head>:<code>`; board: "Stopped, needs a look by hand" or "a fix by hand"). PR someone gave Copilot by hand: merge of `main` only, else held.
 A person's own PR: admission's notes.
 

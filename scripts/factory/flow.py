@@ -543,10 +543,10 @@ class Flow:
         if stage == "Building":
             return ("Copilot stopped, the factory checks what's next", stopped) if stopped else ("Being built", opened)
         since = max(t for t in (opened, stopped, latest("reopened", [pr]), rounds and rounds[-1][1]) if t)
-        if not rounds:
-            return "Waits for its tests to start", since
         if stuck:
             return "Stopped, needs a look by hand", held
+        if not rounds:
+            return "Waits for its tests to start", since
         return "Tests passed, the factory checks if it can merge", since
 
     def planning(self, n):

@@ -517,6 +517,7 @@ jobs:
           CONFLICT = "merge conflict"
           STALE = "changed since this wake read it"
           QUEUE = "failed merge-group checks"
+          DIED = "failed Copilot session"
           FIX = "@copilot Fix the must-fix items in the factory review: "
           SAME_PUSH = "\n\nDo this in the same push: "
           NOISE = re.compile(r"Process completed with exit code|Fast fail: ci-ios-")
@@ -960,6 +961,8 @@ jobs:
                   reason = CONFLICT
               elif held is None and queue(repo, n, head) == "failed":
                   reason = QUEUE
+              elif not judging and any(a["id"] == COPILOT_ID for a in pr["assignees"]):
+                  reason = DIED  # Only if so, see below. Admission waits for a session that ends well, and nobody asks for another.
               else:
                   return
               what = {CONFLICT: "it conflicts with `main`", CHECKS: "a required check failed", QUEUE: "its checks failed in the merge queue"}.get(
@@ -967,11 +970,16 @@ jobs:
               # Any open halt, as for everything else that starts work on its own (autonomy.py), not only this idea's.
               if api(f"{root}/issues?labels=factory%3Ahalt&state=open&per_page=1"):
                   return
-              live = api(f"{root}/pulls/{n}")
-              if (not idle(api(issue + "/timeline?per_page=100", paginate=True)) or built(live, repo, allowed) != idea
+              live, timeline = api(f"{root}/pulls/{n}"), api(issue + "/timeline?per_page=100", paginate=True)
+              if (not idle(timeline) or built(live, repo, allowed) != idea
                       or not idea and not eligible(live, repo, allowed)
                       or live["head"]["sha"] != head or live["mergeable_state"] != pr["mergeable_state"]):
                   return
+              if reason == DIED:
+                  work = max((e for e in timeline if e["event"].startswith("copilot_work_")), key=lambda e: e["created_at"], default={})
+                  return hold(issue, comments, head, "session_failed", "Copilot's last session here failed, and the factory waits for one "
+                              "that ends well. Take Copilot off the assignees, then this goes on without it.") \
+                      if work.get("event") == "copilot_work_finished_failure" else None
               if not idea:
                   if reason == CONFLICT:
                       return repair(pr, repo, allowed, owner, token, held)
@@ -979,6 +987,8 @@ jobs:
                               "round starts. Someone has to push the fix. Copilot only draws designs and merges `main` into a pull request.")
               source = api(f"{root}/issues/{idea}")
               own = [r for r in api(f"{root}/{BUILDS}/runs?per_page=100")["workflow_runs"] if re.search(rf"\bidea\W*0*{idea}\b", r["display_title"])]
+              # Under way: a start GitHub doesn't list yet, or a build that got no Mac and starts again within minutes (builder-restart).
+              fresh = head in dict(spent) and now - max(t for t in (dict(spent)[head], *(stamp(r["updated_at"]) for r in own)) if t) < timedelta(hours=1)
               working = any(r["status"] != "completed" for r in own)
               # The builder doesn't take a conflict outside app files; Copilot takes any. No literal mention: admission would read it
               # as a request and wait for a session.
@@ -993,14 +1003,11 @@ jobs:
               elif os.environ.get("BUILDER_FIXES") != "on":
                   code, text = "fixes_off", f"{what}, and automatic fix rounds are switched off. {by_hand}"
               elif head in dict(spent):
-                  # A build that got no Mac starts again within minutes (builder-restart), and GitHub lists a start late.
-                  if now - max(t for t in (dict(spent)[head], *(stamp(r["updated_at"]) for r in own)) if t) < timedelta(hours=1):
-                      return
                   code, text = "fix_failed", f"{what}, and the fix round for this version ended without a new one. {by_hand}"
               elif len(spent) >= 2:
                   code, text = "fixes_used", f"{what}, and both automatic fix rounds are used. {by_hand}"
               if code:
-                  return None if working else hold(issue, comments, head, code, text)
+                  return None if working or fresh else hold(issue, comments, head, code, text)
               if reason == CONFLICT:
                   main = api(f"{root}/commits/main")["sha"]
               # Next to other builds, never two for one idea. One start per pass: GitHub lists it late.
@@ -1034,7 +1041,7 @@ jobs:
               whole runs and hasn't seen this one end. #684 and #679 were parked in that gap, one before its diagnosis, one for a
               simulator failure."""
               running, design = held == "running", drawn(pr)
-              held = None if running else held
+              held = None if held in ("running", "compile") else held
               if not eligible(pr, repo, allowed):
                   return
               n, head, base = positive(pr["number"]), pr["head"]["sha"], pr["base"]["sha"]
@@ -1042,7 +1049,8 @@ jobs:
               issue = f"{root}/issues/{n}"
               comments = api(issue + "/comments?per_page=100", paginate=True)
               retry = retry_text(api(issue + "/timeline?per_page=100", paginate=True), comments, owner, head)
-              if retry and (design or "<!-- factory-watchdog:conflict:v1:" in retry):
+              ours = re.search(r"<!-- factory-watchdog:conflict:v1:([a-f0-9]{40}):([a-f0-9]{40}) -->\n\n<!-- factory-copilot-retry:", retry or "")
+              if retry and (design or ours and retry.startswith(conflict_text(n, ours[1], ours[2]) + "\n\n")):
                   posted = credential(issue + "/comments", token, retry)
                   if posted["user"]["id"] != owner or posted["body"] != retry:
                       raise ValueError("Retry receipt not verified")

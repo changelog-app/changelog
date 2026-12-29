@@ -19,16 +19,18 @@ made mergeable by one agent on a free Mac. Planning, review and release stay.
   |---|---|
   | Draws a design: rounds, finalizing, must-fix, red check, conflict | `design`, `design-relay`; `repair` for PRs with branch `copilot/*` and label `factory:design` |
   | Merges `main` into a PR if a conflict is its only problem | `repair`: Mac builder's PR (counts as one of its two rounds), or one a person gave Copilot |
-  | Reviews a major dependency update, one at a time, and fixes what it breaks | `assign`, `dependabot_policy` |
+  | Reviews a major dependency update and fixes what it breaks, one at a time, only while it has nothing but designs | `assign`, `dependabot_policy` |
 
   - App PR that needs a fix and gets no round → bot note `Held:` once per version, reason and way on: rounds switched off, both used, the
-    last one ended an hour ago without a new version, idea closed or rejected, failed only in the merge queue, not the builder's PR.
+    last one ended an hour ago without a new version, idea closed or rejected, failed only in the merge queue, not the builder's PR, last
+    Copilot session there died (admission waits for one that ends well).
     Before, the PR stayed silent until the 4 h stall note, or went to Copilot once it was assigned there.
     Copilot assigned to a builder's PR (by hand, maybe by GitHub after a merge) changes nothing: the Mac builder makes the fixes.
   - Follow-up idea after a partial merge, or an idea of another allowlisted author: planned as before, then one comment that nothing builds it, board
     "Stopped, needs a look by hand". A person starts the builder on the original idea or closes it. No new route: a later step shows the rest
     on the original idea and ends these tickets.
-  - Someone can still give Copilot an issue by hand. It counts as current work until closed or taken back. The factory doesn't repair its PR.
+  - Someone can still give Copilot an issue by hand. It counts as current work until closed, taken back or untouched for 24 h, its PR like any other. The factory doesn't repair that PR.
+  - Reader of old bundles in `assignment` deleted too: two issues ever had the marker (#346, #569), both done, no writer since 2026-12-23.
 - `mac-builder.yml`: `workflow_dispatch`, `main`, owner's account only. No label, state or
   assignment.
 - Several ideas at once (owner 2026-12-28, from chat): no fixed number of runs, never two for one idea. A new one may start next to
