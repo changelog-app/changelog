@@ -213,15 +213,14 @@ def copilots(issues, pulls, majors, repo):
     what a person gave it by hand. The factory gives it no idea (owner 2026-12-29, ADR 0026). Such an idea counts until it is closed,
     taken back or untouched for IDLE; its open pull request, if any, counts in its place."""
     found, design = set(), {i["number"] for i in issues if DESIGN_TASK in labels(i) and i["user"]["id"] == BOT}
-    mine, now = [], datetime.now(timezone.utc)
+    now = datetime.now(timezone.utc)
     for p in pulls:
         his = p["user"]["id"] == COPILOT or (p["head"]["repo"] or {}).get("full_name") == repo and p["head"]["ref"].startswith("copilot/")
         closes, state = {int(m) for m in FIXES.findall(p["body"] or "")}, majors.get(p["number"])
-        if his or state == "occupied" or any(a["id"] == COPILOT for a in p["assignees"]):
-            mine.append(p)
-            if state != "expired" and not labels(p) & STOP and not (his and closes and closes <= design):
-                found.add(p["number"])
-    taken = design | named(mine, repo)
+        if (state != "expired" and not labels(p) & STOP and not (his and closes and closes <= design)
+                and (his or state == "occupied" or any(a["id"] == COPILOT for a in p["assignees"]))):
+            found.add(p["number"])
+    taken = design | named([p for p in pulls if p["number"] in found], repo)
     return found | {i["number"] for i in issues if "pull_request" not in i and i["number"] not in taken and not labels(i) & STOP
                     and not waiting(i) and any(a["id"] == COPILOT for a in i["assignees"]) and now - d.timestamp(i["updated_at"]) <= IDLE}
 

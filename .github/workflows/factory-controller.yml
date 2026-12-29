@@ -961,7 +961,7 @@ jobs:
                   reason = CONFLICT
               elif held is None and queue(repo, n, head) == "failed":
                   reason = QUEUE
-              elif not judging and any(a["id"] == COPILOT_ID for a in pr["assignees"]):
+              elif not judging and COPILOT_ID in {pr["user"]["id"], *(a["id"] for a in pr["assignees"])}:
                   reason = DIED  # Only if so, see below. Admission waits for a session that ends well, and nobody asks for another.
               else:
                   return
@@ -978,7 +978,7 @@ jobs:
               if reason == DIED:
                   work = max((e for e in timeline if e["event"].startswith("copilot_work_")), key=lambda e: e["created_at"], default={})
                   return hold(issue, comments, head, "session_failed", "Copilot's last session here failed, and the factory waits for one "
-                              "that ends well. Take Copilot off the assignees, then this goes on without it.") \
+                              "that ends well. Take Copilot off the assignees, then this goes on without it. If Copilot opened it, ask it here to finish.") \
                       if work.get("event") == "copilot_work_finished_failure" else None
               if not idea:
                   if reason == CONFLICT:
@@ -1049,8 +1049,10 @@ jobs:
               issue = f"{root}/issues/{n}"
               comments = api(issue + "/comments?per_page=100", paginate=True)
               retry = retry_text(api(issue + "/timeline?per_page=100", paginate=True), comments, owner, head)
-              ours = re.search(r"<!-- factory-watchdog:conflict:v1:([a-f0-9]{40}):([a-f0-9]{40}) -->\n\n<!-- factory-copilot-retry:", retry or "")
-              if retry and (design or ours and retry.startswith(conflict_text(n, ours[1], ours[2]) + "\n\n")):
+              if retry and not design:  # Its merge request again, never quoted: an older one may ask for a fix too.
+                  retry = (f"{conflict_text(n, head, api(f'{root}/commits/main')['sha'])}\n\n<!-- factory-copilot-retry:v1:{head} -->"
+                           if f"<!-- factory-watchdog:conflict:v1:{head}:" in retry else None)
+              if retry:
                   posted = credential(issue + "/comments", token, retry)
                   if posted["user"]["id"] != owner or posted["body"] != retry:
                       raise ValueError("Retry receipt not verified")

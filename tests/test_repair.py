@@ -382,6 +382,7 @@ class RepairTests(unittest.TestCase):
                 ("idea_stopped", "its idea #70 is closed or rejected", {"comments": reviewed(HEAD), "idea": {"labels": [{"name": "factory:rejected"}]}}),
                 ("session_failed", "Copilot's last session here failed", {"pr": mine | copilots, "timeline": FAILED_SESSION}),
                 ("session_failed", "Take Copilot off the assignees", {"pr": by_hand, "timeline": FAILED_SESSION}),
+                ("session_failed", "If Copilot opened it", {"pr": by_hand | {"user": {"id": 198982749, "type": "Bot"}, "assignees": []}, "timeline": FAILED_SESSION}),
                 ("idea_stopped", "its idea #70 is closed or rejected", {"check": red, "idea": {"state": "closed"}}),
                 ("queue", "failed in the merge queue, together with", {"queue": "failed"}),
                 ("by_hand", "the factory review asks for a fix, and this isn't the Mac builder's pull request", {"comments": reviewed(HEAD), "pr": by_hand}),
@@ -419,9 +420,10 @@ class RepairTests(unittest.TestCase):
         comments[:] = [{"user": OWNER, "body": "@copilot Fix the failing test.", "created_at": "2026-12-18T20:05:00Z", "updated_at": "x"}]
         pr["mergeable_state"] = "clean"
         self.assertEqual(len(wake()), 1)  # Any other request isn't repeated, and a red check gets none.
+        pr["mergeable_state"] = "dirty"
         joint = self.worker["conflict_text"](7, HEAD, "e" * 40, f"{self.worker['FIX']}x\n\n<!-- factory-review-fix:v1:{HEAD} -->")
         comments[0]["body"] = joint  # An old one that asks for both.
-        self.assertEqual(wake(), [joint])
+        self.assertEqual(wake(), [joint, f"{merge}\n\n<!-- factory-copilot-retry:v1:{HEAD} -->"])  # Only its merge again.
 
     def test_a_build_without_a_mac_starts_again_and_a_cancelled_one_never(self):
         # Owner 2026-12-28 (ADR 0026). Run shapes: 52284928193 (dropped after 15 minutes) and 52220434637 (he cancelled it).

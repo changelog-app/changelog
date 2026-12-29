@@ -122,7 +122,7 @@ class AssignmentTests(unittest.TestCase):
         self.assertEqual(has([task], [pull | {"assignees": [], "head": here | {"repo": None}}]), {1})  # A stranger's claims nothing.
         # Nor does a person's: Copilot's work goes on. One untouched for a day holds nobody back.
         self.assertEqual(has([task], [pull | {"assignees": [], "body": "Part of #1", "head": here | {"ref": "fix/x"}}]), {1})
-        self.assertEqual(has([task], [pull | {"labels": [{"name": "factory:parked"}]}]), set())
+        self.assertEqual(has([task], [pull | {"labels": [{"name": "factory:parked"}]}]), {1})  # Nor a stopped one.
         self.assertEqual(has([task | {"updated_at": "2026-01-01T00:00:00Z"}]), set())
         self.assertEqual(has([task | {"assignees": []}], [pull | {"head": here | {"ref": "fix/x"}}]), {2})
         self.assertEqual(has([task | {"assignees": []}], [pull | {"assignees": [], "head": here | {"ref": "fix/x"}}]), set())
