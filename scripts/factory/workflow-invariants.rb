@@ -29,6 +29,8 @@ module FactoryWorkflowInvariants
   BY_OWNER = ["github.actor_id == '49215128'", "github.triggering_actor == 'kivarsha'"].freeze
   DIAGNOSE = ".github/workflows/factory-diagnose.lock.yml"
   PROJECT = ".github/workflows/factory-project.yml"
+  # The one smaller checkout: all of the commit but the design mockups. Never where the private word list is: scans read it all.
+  LEAN = { "sparse-checkout" => "/*\n!/docs/design/mockups/", "sparse-checkout-cone-mode" => false }.freeze
   GH_AW = [PLANNER, REVIEW, DIAGNOSE].freeze
   PIN = %r{\A[a-z0-9_-]+/[a-z0-9_.-]+(?:/[a-z0-9_-]+)*@[0-9a-f]{40}\z}i
   REQUIRED = %w[ci-core ci-ios].freeze
@@ -334,7 +336,9 @@ module FactoryWorkflowInvariants
           refs = ["${{ github.sha }}"] if path == SUPABASE
           refs.concat([nil, "${{ github.sha }}"]) if planner && env == "factory"
           # gh-aw may narrow its config checkout (sparse); that never changes the ref.
-          keys = %w[ref persist-credentials fetch-depth path] + (planner ? %w[sparse-checkout sparse-checkout-cone-mode] : [])
+          lean = [CONTROLLER, PROJECT].include?(path) && !allowed.include?("FACTORY_PRIVACY_DENYLIST") &&
+            options.slice(*LEAN.keys) == LEAN && !options.key?("fetch-depth")
+          keys = %w[ref persist-credentials fetch-depth path] + (planner || lean ? LEAN.keys : [])
           raise ArgumentError, "untrusted checkout" unless refs.include?(options["ref"]) &&
             options["persist-credentials"] == false && (options.keys - keys).empty?
         elsif uses == "actions/download-artifact"

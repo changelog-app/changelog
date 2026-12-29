@@ -69,13 +69,11 @@ class AssignmentIsolationTests(unittest.TestCase):
                 if not search:  # Nobody waits for its result.
                     self.assertEqual((runs("assign"), runs("builder-restart")), (False, False))
 
-    def test_a_stalled_checkout_retries_within_the_shortest_job(self):
-        controller = load_workflow(WORKFLOWS / "factory-controller.yml")
-        limit, seconds = (int(controller["env"][f"GIT_HTTP_LOW_SPEED_{name}"]) for name in ("LIMIT", "TIME"))
-        self.assertGreater(min(limit, seconds), 0)  # Zero turns git's limit off.
-        shortest = min(job["timeout-minutes"] for job in controller["jobs"].values()
-                       if any(step.get("uses", "").startswith("actions/checkout@") for step in job["steps"]))
-        self.assertLess(3 * seconds + 2 * 20, shortest * 60)  # checkout: three tries, up to 20 s between them.
+    def test_only_the_privacy_scan_downloads_the_design_mockups(self):
+        jobs = load_workflow(WORKFLOWS / "factory-controller.yml")["jobs"]
+        full = {name: step["with"] for name, job in jobs.items() for step in job["steps"]
+                if step.get("uses", "").startswith("actions/checkout@") and "sparse-checkout" not in step["with"]}
+        self.assertEqual(full, {"privacy": {"ref": "main", "fetch-depth": 0, "persist-credentials": False}})
 
     def test_environment_jobs_skip_pull_request_events(self):
         # Closed-PR runs deploy from refs/pull/N/merge, which main-only environments reject.

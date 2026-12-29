@@ -436,6 +436,11 @@ class BuilderTests(unittest.TestCase):
         s["events"][1].append(said(t(7), "x\n\n<!-- factory-dropped:v1:900 -->"))
         f = flow.Flow(s, NOW)
         self.assertEqual((f.stage(1), f.step(1)[0]), ("Planned", "Planned, the factory checks when it can start"))
+        s["runs"].clear()  # A repair of `main` no Mac may start on.
+        s["events"][1].append(said(t(8), "No Mac starts on this.\n\n<!-- factory-repair-waits:v1:gone -->"))
+        self.assertEqual(flow.Flow(s, NOW).step(1), ("Stopped, needs a look by hand", flow.ts(t(8))))
+        s["events"][1].append(said(t(8, 1), "No Mac starts on this.\n\n<!-- factory-repair-waits:v1:moved -->"))
+        self.assertEqual(flow.Flow(s, NOW).step(1)[0], "Planned, the factory checks when it can start")
         s = built_on_a_mac(state="open") | {"pushed": {"mac-builder/1-900": None}}
         s["items"][2]["merged"] = None  # Closed: its branch is still there.
         self.assertEqual(flow.Flow(s, NOW).stage(1), "Planned")

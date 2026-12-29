@@ -443,7 +443,9 @@ scheduled runs currently unreliable. `wake` job defines sweep once
 edited) or dispatch. Sweep adds Dependabot triage, repair health and
 repair, decisions and stall notes. `autonomy` (upkeep) runs on sweeps and after completed push CI on `main` only; full
 suite and nightly wake nothing (Actions token), next sweep reads them. Closed PR: no `assignment-plan`, nothing starts
-then. Stalled checkout fetch: git gives up after 30 s, checkout retries. Pushes to `main` run
+then. Checkouts leave out `docs/design/mockups/` (79 of 82 MiB; on a slow connection up to 11 min, and passes run one at
+a time). Only `privacy` takes everything, history included. Same in Factory project. Rule: `LEAN` in
+`workflow-invariants.rb`. Pushes to `main` run
 only the privacy scan. No self-dispatch. Actions-token runs emit no
 `workflow_run`, so Factory Review (every run) and planner retries end with
 one controller dispatch (#213 stall); autonomy logs it as `bot_dispatch`,
@@ -645,11 +647,13 @@ only, verifier-checked shape, not evidence; read errors → no line). Same way,
 `python3 -m scripts.factory.shots NAME…` (#585: first green iPhone round
 without its four boards). Logged, never blocks: fixtures can be incomplete.
 Queue: FIFO; `factory:unblocker` jumps the line, no extra slot.
-Ideas the owner filed go to the Mac builder, never to Copilot (owner 2026-12-28, [ADR 0026](decisions/0026-mac-builder-pilot.md)): same queue and evidence, no
+Ideas the owner filed, and the App's repairs of a red `main` (owner 2026-12-29), go to the Mac builder, never to Copilot (owner 2026-12-28, [ADR 0026](decisions/0026-mac-builder-pilot.md)): same queue and evidence, no
 Copilot slot, only with variable `MAC_BUILDER_STARTS` = `on`, no open `factory:halt` and no earlier build (`assignment.had_build`). `assign` hands the number and
 `updated_at` to `builder-restart`, which starts it, or opens the PR of a build whose PR underneath has merged. `assignment.start_on` picks its base: newest `main`,
 or the one open builder PR in its way (`ready`: `ci-core` green, nothing stops it, one level). `standing` finds builds without a PR by their commit
-message, tells `builder-restart` which are dropped. The verifier refuses his idea for Copilot and anyone else's for the builder.
+message, tells `builder-restart` which are dropped. The verifier refuses these ideas for Copilot and all others for the builder. A repair starts only once
+`assignment.failing` proves it: App's own unedited text, plan, job still red on an error in an app or test file. `brief` asks it again. Else
+`builder-restart` says why on the idea, once per reason, and it waits for a person.
 No overlap (owner 2026-12-27, [ADR 0013](decisions/0013-factory-watchdog.md); `assignment.held`): plan names every file it
 changes, full path in backticks. First ready plain idea whose app paths (ci_paths `TRIGGERS`) miss all current work starts;
 none clear → nothing starts, log names each blocker (code can't see a file the plan forgot). Current work = open PR (its files plus its ideas' plans; local
@@ -1071,7 +1075,7 @@ upload or a lost Mac don't count),
 unseen; red only on a compile step, a finding opens no idea; idea titled "CodeQL build (Xcode 26.6)", Xcode
 26.6 compat only); superseded never-started jobs and CI infra (`guardrail_report.infra`) don't count. Controller `autonomy` (main CI wake or sweep) opens one App `factory:unblocker` fix idea naming the commits
 since the newest run where those jobs passed (owner 2026-12-20; exact shape verified; one open at a
-time, never twice per SHA) + one bot-log line; assignment takes it first.
+time, never twice per SHA) + one bot-log line; assignment takes it first, for the Mac builder ([ADR 0026](decisions/0026-mac-builder-pilot.md)).
 Owner 2026-12-18 Mac budget:
 `build` (Swift CodeQL + unsigned artifacts) and `qa-tour` run nightly on main tip: the controller's
 autonomy wake dispatches ci.yml once per UTC day (Actions cron is unreliable) and posts one bot-log line

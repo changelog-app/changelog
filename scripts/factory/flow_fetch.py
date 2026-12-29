@@ -39,7 +39,7 @@ ASK = re.compile(r"<!-- factory-(?:decision:v3|design-round:v1|design-ask:v1|dep
 RELAY = re.compile(r"(?i)\b(?:relay(?:ed|ing)?|on the owner's behalf|on behalf of the owner|owner (?:says|asked|decided))\b")
 ANSWER_KIND = re.compile(r"<!-- factory-answer:v1:[^>]*:(reaction|source|inbox):[1-9]\d*:")
 # Cache layout versions: older timeline, attempt and annotation files are read again.
-VERSION, TIMELINE = 2, 5
+VERSION, TIMELINE = 2, 6
 MENTION = re.compile(r"@copilot\b", re.I)
 # The factory's agents name their workflow and run in the comment they leave.
 AGENT = re.compile(r'<!-- gh-aw-execution: \{[^>]*"aw_workflow_id":"([a-z-]+)","run_id":"([1-9]\d*)"')
@@ -47,6 +47,7 @@ AGENT = re.compile(r'<!-- gh-aw-execution: \{[^>]*"aw_workflow_id":"([a-z-]+)","
 FACTS = {name: re.compile(rx) for name, rx in {
     "dropped": r"<!-- factory-dropped:v1:(\d+) -->", "no_mac": r"<!-- factory-no-mac:v1:(\d+) -->",
     "review": r"<!-- factory-(?:last-)?review-(requested|failed):v1:", "fix": r"\AFix round (\d) of 2 for ",
+    "repair": r"<!-- factory-repair-waits:v1:(\w+) -->",
     "final": r"<!-- (factory-review-hold):v1:", "held": r"<!-- factory-held:v1:[a-f0-9]{40}:(?!conflict)(\w+) -->",
     "parked": r"\AParked: [^\n]+\nResume when: (?:issue #(\d+) is completed|the owner answers)"}.items()}
 WEB_FLOW = "noreply@github.com"
@@ -276,8 +277,8 @@ def timelines(source, rows):
     def one(item):
         name = f"timeline/{item['n']}.json"
         cached = source.load(name, None)
-        # Version 4 lacks only what an open item waits for.
-        if cached and cached["updated"] == item["updated"] and cached.get("v") in (TIMELINE, item["state"] == "closed" and 4):
+        # Versions 4 and 5 lack only what an open item waits for.
+        if cached and cached["updated"] == item["updated"] and (cached.get("v") == TIMELINE or item["state"] == "closed" and cached.get("v") in (4, 5)):
             return item["n"], cached["events"]
         events = [event_facts(e) for e in source.pages(f"repos/{source.repo}/issues/{item['n']}/timeline")
                   if e.get("event") in KEEP]

@@ -244,8 +244,14 @@ at it.
   a new plan first. Close it as not planned, add the label `shelved` and reopen it.
 - `factory:halt` on any open issue or pull request stops all automatic starts.
 
-Copilot no longer builds the ideas you file, even while the variable is off. It still builds what the
-factory files for itself.
+When `main` breaks, the factory files an idea to repair it, and the Mac builder takes that one too,
+under the same variable. First the factory checks that the failed job is still failing and that it
+names an error in the app or its tests. If it can't show that, or if the repair needs a workflow,
+signing or the upload, no Mac starts. The idea stays open with a comment that says why, and someone
+has to look at it. Starting the builder by hand runs the same check.
+
+Copilot no longer builds the ideas you file, or these repairs, even while the variable is off. It
+still builds the other ideas the factory files for itself.
 
 Fix rounds can also start by themselves, at most two per pull request, while the variable
 `MAC_BUILDER_FIXES` is `on`. Any other value turns this off.

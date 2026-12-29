@@ -79,7 +79,8 @@ def flagged(root, job):
 def scans(root):
     """[(nightly CI run, {finding}, all read)] of the last SCANS Swift scans that gave a result, oldest first: a night that
     didn't get that far says nothing, a re-run doesn't hide the attempt before it. A finding = hash of its file and message, and
-    which of several alike it is; a red scan nobody can read is one too, and no proof that another is gone."""
+    which of several alike it is; a red scan nobody can read is one too, and no proof that another is gone.
+    One page of runs: about 8 days when the full suite runs every 2 h."""
     found = []
     for run in api(f"{root}/actions/workflows/ci.yml/runs?branch=main&event=workflow_dispatch&status=completed"
                    "&per_page=100")["workflow_runs"]:
@@ -205,6 +206,25 @@ def red_main(repo):
         if seen >= set(JOBS):
             return None
     return (*red, None) if red else None
+
+
+def newest(repo, jobs):
+    """{job: (its newest `main` CI run with a result, its row there, red)}. `red` is None when it failed for something `verdicts`
+    doesn't blame on the code, like signing: then an older compile error is over. Pushes and dispatches are listed apart: the
+    nightly build and the full suite run once or twice a day, behind dozens of pushes."""
+    root, found = f"repos/{repo}", {}
+    runs = [run for event in ("push", "workflow_dispatch") for run in api(
+        f"{root}/actions/workflows/ci.yml/runs?branch=main&event={event}&status=completed&per_page=30")["workflow_runs"]]
+    for run in sorted(runs, key=lambda run: run["id"], reverse=True):
+        if set(jobs) <= found.keys():
+            break
+        if (run["path"], run["head_branch"]) != (CI, "main") or not re.fullmatch(SHA, run["head_sha"]):
+            raise ValueError("Unexpected CI run")
+        rows = {job["name"]: job for job in api(f"{root}/actions/runs/{run['id']}/attempts/{run['run_attempt']}/jobs?per_page=100")["jobs"]
+                if job["name"] in jobs and job["name"] not in found and job["conclusion"] != "skipped"}
+        results = verdicts(root, run) if rows else {}
+        found |= {name: (run, job, results.get(name)) for name, job in rows.items() if name in results or job["conclusion"] == "failure"}
+    return found
 
 
 def open_red_main(repo):
