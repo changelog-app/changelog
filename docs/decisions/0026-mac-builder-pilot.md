@@ -9,6 +9,9 @@ Owner approved 2026-12-26 (from chat): pilot where a planned idea is built, test
 made mergeable by one agent on a free Mac. Planning, review and release stay.
 
 ## Decision
+- Owner, 2026-12-29, from chat: "The Mac builder makes all app changes. Copilot's cloud agent then only draws designs and resolves simple merge
+  conflicts. The factory files its own tickets only when `main` breaks." Done step by step: repairs of a red `main` first, see below. Copilot
+  keeps the factory's other ideas until a later step ends that.
 - `mac-builder.yml`: `workflow_dispatch`, `main`, owner's account only. No label, state or
   assignment.
 - Several ideas at once (owner 2026-12-28, from chat): no fixed number of runs, never two for one idea. A new one may start next to
@@ -127,7 +130,7 @@ made mergeable by one agent on a free Mac. Planning, review and release stay.
   with the newest version of the branch underneath; once that is merged and gone, `main`.
 - Goal (owner 2026-12-27, from chat): "everything can be done on the cloud, without this laptop". Starting the first build: by hand, or by itself, next point.
 - Planned ideas that start by themselves (owner 2026-12-28, from chat): an open idea he filed starts on the Mac builder with his token once it
-  is planned, has no open question and nothing stops it; oldest first. What the factory files for itself stays with Copilot. Price he
+  is planned, has no open question and nothing stops it; oldest first. Repairs of a red `main` too, next point; what else the factory files for itself stays with Copilot for now. Price he
   accepted: up to 5 h of a Mac and 3,000 credits per build before anyone looks. Off until the variable `MAC_BUILDER_STARTS` is `on`.
   - His ideas never go to Copilot, switch on or off, build failed or not. So `factory:parked` means "waits on a concrete condition" again; before,
     his ideas carried it to keep Copilot away. It stops the first start by itself, not a build that began or its PR: there the PR's own labels count.
@@ -145,6 +148,26 @@ made mergeable by one agent on a free Mac. Planning, review and release stay.
     Right before: no halt, idea unchanged since `assign` read it (`updated_at`, and how many issues block it, which doesn't move that), no start of it in the
     last hour, run list unchanged. From then on it is like a build he started: lost Mac → started again; a halt, a closed or edited idea
     doesn't end it, cancelling the run does.
+- Repairs of a red `main` (owner 2026-12-29, first point; details decided by factory). Idea the factory App filed because `main` is red → Mac
+  builder, never Copilot. Same plan, start, overlap rule for `factory:unblocker`, fix rounds, scans and review as his ideas. One rule,
+  `assignment.failing`, for the automatic choice, a start by hand, both looks of `brief` and each fix round. No Mac unless all of it holds:
+
+  | Proof | Else |
+  |---|---|
+  | Author = factory App by account ID, title and body exactly what `canary.red_body` writes, never edited (GitHub's `lastEditedAt`). App is not on the list of trusted authors | `changed`. A copy by anyone else: ignored as before |
+  | Idea ready by the rules for his (`eligible`): plan, no open question, no stop label, never with Copilot | `plan` |
+  | Newest result of the failed job on `main` is red, nightly build and full suite looked up apart from pushes | `gone` |
+  | That job ended as `failure` and names an error in an app or test file: annotation of a failed test, compiler error in its log. #757 = time limit → no | `unclear` |
+  | Plan names no workflow, factory, signing or upload file | `files` |
+  | Nothing merged since that run changed a file with an error or one the plan names | `moved`, until the job's next run |
+
+  Not started = stays open: one comment per reason on the idea (`builder-restart`), board says "Stopped, needs a look by hand". Person fixes it
+  or closes it; no way around the rule by hand. Fix round of a repair: only an edit or a job that passed again stops it.
+  Weak spots: `moved` compares files, so a fix merged elsewhere that no newer run has tested yet still looks red. So the brief says: can't see why it
+  fails → run the named test first; passes and no cause → `builder stuck`. Errors only Xcode 26.6 reports (nightly `build`) can't be
+  reproduced on the builder's Mac. Compiler crash without an error line (#736's first run) → `unclear`. Brief has the error lines, because the Mac
+  can't open GitHub; they come from `main`'s own run. Planner doesn't see them yet.
+  Screen proof = exactly the test that failed on `main`, last, also `testQuickLogEditor`, which the builder otherwise never runs.
 - Text: agent writes title and description (`pull-request.md`); code puts `Fixes #N` on top, `Part of #N` if a line starts with
   `Missing`. Text goes into one code block: GitHub resolves nothing there, so what checks and scans read is what people see. Fence is
   longer than any in the text; more than 9 backticks in a row are refused, because past 255 GitHub closes a fence from inside.

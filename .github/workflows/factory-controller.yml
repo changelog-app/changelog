@@ -151,7 +151,7 @@ jobs:
           FACTORY_OWNER_LOGIN: ${{ vars.FACTORY_OWNER_LOGIN || 'kivarsha' }}
           ALLOWED_AUTHORS: ${{ vars.FACTORY_ALLOWED_AUTHORS || format('[{0}]', toJSON(vars.FACTORY_OWNER_LOGIN || 'kivarsha')) }}
           ASSIGN_LIMIT: ${{ vars.FACTORY_MAX_IN_FLIGHT || '3' }}
-          # Owner 2026-12-28 (from chat): only `on` lets his planned ideas start on the Mac builder by themselves.
+          # Owner 2026-12-28 (from chat): only `on` lets his planned ideas, and repairs of a red `main`, start on the Mac builder by themselves.
           BUILDER_STARTS: ${{ vars.MAC_BUILDER_STARTS }}
         run: python3 -m scripts.factory.assignment
 

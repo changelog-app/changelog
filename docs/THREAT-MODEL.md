@@ -149,7 +149,11 @@ proof of enforcement.
   how many ideas a day. Worst case: someone who can file issues as him, or an idea he no longer wants, gets a build: up to 5 h of a Mac and 3,000 credits
   each, before anyone looks. Its PR still passes the same scans, review and checks. A deleted run counts as never built: the idea could start once more.
   To stop one: cancel its run, or close the idea before it starts. To stop all: `factory:halt`, or another value in the variable.
-  Same day, from chat: a build may start on another build's open PR before any review. New on the Mac: that PR's unreviewed code and title, public, from the
+  2026-12-29, from chat: repairs of a red `main` start the same way, though the factory App filed them. No new secret or permission, App not a trusted
+  author. `assignment.failing` proves each one before a Mac is used: App's account ID, its exact text, never edited, plan, job still red on `main` with
+  an error in an app or test file. New in the brief: those error lines, from a run of `main`'s own code, marked as data. Worst case: App key stolen,
+  or a merged test that prints misleading text while `main` is red → one unwanted build per idea, same limits, scans, review and checks as any.
+  2026-12-28, from chat: a build may start on another build's open PR before any review. New on the Mac: that PR's unreviewed code and title, public, from the
   builder itself, scanned at its push, `ci-core` green. No secret or permission added. Base, branch and what it stands on come from Linux jobs
   or main's code, never from the Mac. The build's own PR opens only after that merge. Its branch waits in between; text for the PR sits in the commit
   message, scanned before the push, checked and scanned again before it opens. Someone with write access could push another commit there: without the

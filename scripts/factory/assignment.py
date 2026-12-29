@@ -54,7 +54,7 @@ BY_HAND = (".github/", "scripts/factory/", "scripts/testflight*", "scripts/app-g
 BROKEN = re.compile(r"(?:^|[\s/])((?:%s)[\w+./-]+\.swift):(\d+)(?::\d+)?: error: (.*)" % "|".join(CODE))
 WAITS = {
     "changed": "its text is not the one the factory filed",
-    "plan": "it has no valid plan, an open question or a label that holds it",
+    "plan": "it is closed, or has no valid plan, an open question or a label that holds it",
     "gone": "the job that failed has passed on `main` since. Close it if nothing is left",
     "unclear": "the newest result of that job names no error in an app or test file, like a time limit, a lost Mac or a crash",
     "files": "its plan names a file that is not the builder's to repair: a workflow, the factory, signing or the upload",
