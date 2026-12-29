@@ -208,7 +208,8 @@ Never enter the token in an issue, variable or workflow input.
 This works from a phone browser. Open **Actions > Mac builder pilot > Run workflow**,
 type the number of a planned idea and leave the other fields empty.
 
-- If the idea has no pull request yet, the builder builds it on a free Mac and opens one.
+- If the idea has no pull request yet, the builder builds it on a free Mac and opens one. If `main`
+  has changed the same lines in the meantime, the pull request opens with a conflict and a fix round solves it.
 - If the builder's pull request is open, it fixes that one: the review's must-fix list,
   failed checks, your comments on it and conflicts with `main`. Write a comment first if you
   want something changed.
