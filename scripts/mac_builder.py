@@ -51,6 +51,7 @@ APP, SAVE, OUT, STATE = ROOT / "app", ROOT / "save", ROOT / "out", ROOT / "state
 DERIVED = ROOT.parent / "derived"
 TOOLS_AT = Path("/opt/mac-builder")
 SCRATCH = "QuickLogUITests/BuilderLook.swift"
+SHORT = "QATour/ShippedFlowsTests/testRedactedWidgetsHidePrivateSpeech"  # 1.2 min. All others there take over LIMIT or need their script.
 
 
 def sh(*args, check=True, quiet=False, **options):
@@ -595,8 +596,9 @@ def tree(proof):
     """What this proof tested: an edit of files it doesn't read leaves it valid. XcodeGen rewrites the project."""
     unread = () if proof == "lint" else ("*.md", "docs/readme", "docs/design/mockups", "scripts/screenshot-sets", *(
         ("QuickLogUITests", "QATour") if proof == "unit" else ("AppTests", "Packages/Core/Tests")))
+    whole = ("QATour", "QuickLogUITests", "project.yml") if proof == "build" else (".",)  # `build` proves the tours, made of these.
     sh("git", "add", "-AN", cwd=APP)
-    return hashlib.sha256(read("git", "diff", "--binary", "HEAD", "--", ".", *(f":(exclude){path}" for path in unread),
+    return hashlib.sha256(read("git", "diff", "--binary", "HEAD", "--", *whole, *(f":(exclude){path}" for path in unread),
                                ":(exclude)Changelog.xcodeproj", cwd=APP).encode()).hexdigest()
 
 
@@ -614,8 +616,11 @@ def xcodebuild(*args):
 
 
 def build(*only):
+    mark = tree("build")
     sh("xcodegen", "generate", "--quiet", cwd=APP)
     xcodebuild("-quiet", *only, "build-for-testing")
+    if not only:
+        passed(mark, "build")
 
 
 def first():
@@ -693,13 +698,24 @@ def unit(*names):
 
 
 def ui(*names):
-    # No name runs every test, a class hides a wrong one, the whole QA tour takes over LIMIT.
-    if not names or not all("/test" in name for name in names) or "QATour/QATourTests/testTour" in names:
-        raise SystemExit("error: name tests from scripts/screenshot-sets/, like QuickLogScreenshotTests/testTimeline, not the whole QA tour")
+    # No name runs every test, a class hides a wrong one.
+    if not names or not all("/test" in name for name in names):
+        raise SystemExit("error: name tests from scripts/screenshot-sets/, like QuickLogScreenshotTests/testTimeline")
+    if long := [name for name in names if name.startswith("QATour/") and name != SHORT]:
+        raise SystemExit(f"error: {', '.join(long)} can't finish here. Prove the change with this idea's own short test, like "
+                         f"QuickLogScreenshotTests/testTimeline. An edited tour only has to compile: `builder build`. Of QATour/ only {SHORT} runs here")
     prove([name if name.startswith("QATour/") else f"QuickLogUITests/{name}" for name in names], "ui")
 
 
+def allowed(paths):
+    """`push` refuses the whole change for one such file. `lint` looks too: it runs before the tests, `done` after them."""
+    if bad := [path for path in paths if refused(path)]:
+        raise SystemExit(f"error: a build may not change {', '.join(bad)}. Put it back: `git checkout HEAD -- FILE`, or delete it if it is new. "
+                         "If it needs a change, say so in the pull request")
+
+
 def lint():
+    allowed(changed())
     mark = tree("lint")
     sh("xcrun", "swift", "format", "lint", "--strict", "--recursive", "App", "Packages/Core/Sources", "Packages/Core/Tests",
        "QuickLogUITests", cwd=APP)
@@ -756,10 +772,12 @@ def written(folder, issue, pull):
 
 
 def done():
-    state, paths, marks = load(), changed(), {proof: tree(proof) for proof in ("lint", "unit", "ui")}
+    state, paths, marks = load(), changed(), {proof: tree(proof) for proof in ("lint", "unit", "ui", "build")}
+    allowed(paths)
     screens = ("QuickLogUITests/", "QATour/", "scripts/screenshot-sets/")  # A picture alone needs no unit test.
     needed = ["lint", *["unit"] * bool(state["merge"] or any(not path.startswith(screens) for path in paths)), *sorted(suites(paths)),
-              *["ui"] * any(path.startswith(("App/", "Shared/", "Widgets/", *screens[:2])) for path in paths)]
+              *["ui"] * any(path.startswith(("App/", "Shared/", "Widgets/", screens[0])) for path in paths),
+              *["build"] * any(path.startswith("QATour/") for path in paths)]  # Too long to run: it has to compile.
     retaken = state.get("pull") and state["passed"].get("ui") == marks["ui"]  # The review missed a picture: its test alone is the fix.
     missing = [name for name in needed if state["passed"].get(name) != marks.get(name, marks["unit"])] + ["a change"] * (not (paths or state["merge"] or retaken))
     if missing:

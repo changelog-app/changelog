@@ -131,8 +131,15 @@ class MacBuilderTests(unittest.TestCase):
                     command(*names)
                 return [name for name, mark in mac_builder.load()["passed"].items() if mark == "now"]
             with mock.patch.multiple(mac_builder, ROOT=root, STATE=root / "state.json"):
-                for names in ([], ["Timeline"], ["A", "A/testB"], ["A/testB", "QATour/QATourTests/testTour"]):
+                for names in ([], ["Timeline"], ["A", "A/testB"], ["A/testB", "QATour/QATourTests/testTour"],
+                              ["QATour/ShippedFlowsTests/testShippedFlows"], [f"{mac_builder.SHORT}()"], ["QATour/TabTitlesTour/testEvidence"]):
                     self.assertEqual((proven(mac_builder.ui, *names), ran), ([], []))
+                with self.assertRaisesRegex(SystemExit, "testShippedFlows can't finish here.*own short test.*builder build"):
+                    mac_builder.ui("A/testB", "QATour/ShippedFlowsTests/testShippedFlows")
+                self.assertEqual(proven(mac_builder.ui, mac_builder.SHORT), ["lint", "ui"])
+                self.assertIn(f"-only-testing:{mac_builder.SHORT}", ran)
+                self.assertIn(mac_builder.SHORT, json.loads((Path(__file__).parents[1] / "scripts/screenshot-sets/widget-redaction.json").read_text())["tests"])
+                self.assertEqual((proven(mac_builder.ui, "A/testB", changed=[".github/agent-qa/areas.json"]), ran), ([], []))  # #838
                 self.assertEqual(proven(mac_builder.ui, "A/testB", passedTests=0), ["lint"])
                 self.assertEqual(proven(mac_builder.ui, "A/testB"), ["lint", "ui"])
                 self.assertLess(ran.index("QuickLogUITests"), ran.index("swiftlint"))  # As in ci-core.
@@ -201,6 +208,12 @@ class MacBuilderTests(unittest.TestCase):
                     mac_builder.done()
                 self.assertEqual(result("new"), "done=false")
                 (root / "pull-request.md").write_text(f"{TITLE}\n\n{TEXT}\n")
+                for path in (".github/agent-qa/areas.json", "scripts/factory/flow.py", "App/.gitattributes"):  # As in `push`.
+                    changed.return_value = ["App/A.swift", path]
+                    with self.assertRaisesRegex(SystemExit, f"may not change {path}. Put it back"):
+                        mac_builder.done()
+                self.assertEqual(result("new"), "done=false")
+                changed.return_value = ["App/A.swift"]
                 mac_builder.done()
                 self.assertEqual(result("new"), "done=true")
                 self.assertEqual(result("edited after done"), "done=false")
@@ -238,9 +251,9 @@ class MacBuilderTests(unittest.TestCase):
                 for path, void in (("docs/PRODUCT.md", "lint"), ("docs/design/mockups/a.png", "lint"),
                                    ("docs/design/pebble-tokens.json", "lint, unit, ui"),  # The unit tests read it.
                                    ("README.md", "lint"), ("scripts/screenshot-sets/a.json", "lint"),
-                                   ("QuickLogUITests/A.swift", "lint, ui"), ("QATour/A.swift", "lint, ui"), ("AppTests/A.swift", "lint, unit"),
+                                   ("QuickLogUITests/A.swift", "lint, ui"), ("QATour/A.swift", "lint, ui, build"), ("AppTests/A.swift", "lint, unit"),
                                    ("Packages/Core/Tests/A.swift", "lint, unit"), ("App/A.swift", "lint, unit, ui")):
-                    mac_builder.update(issue="7", pull="", merge="", passed={proof: mac_builder.tree(proof) for proof in ("lint", "unit", "ui")})
+                    mac_builder.update(issue="7", pull="", merge="", passed={proof: mac_builder.tree(proof) for proof in ("lint", "unit", "ui", "build")})
                     mac_builder.done()
                     (app / path).parent.mkdir(parents=True, exist_ok=True)
                     (app / path).write_text("two")
@@ -253,6 +266,29 @@ class MacBuilderTests(unittest.TestCase):
                     mac_builder.update(merge=merge, passed={})
                     with self.assertRaisesRegex(SystemExit, f"current code: {missing}\\."):
                         mac_builder.done()
+
+    def test_an_edited_tour_only_has_to_compile(self):
+        with tempfile.TemporaryDirectory() as folder, contextlib.redirect_stdout(io.StringIO()):
+            root, app = Path(folder), Path(folder) / "app"
+            subprocess.run(["git", "init", "-q", app], check=True)
+            subprocess.run(["git", "-C", app, "-c", "user.name=t", "-c", "user.email=t@example.com", "commit", "-q", "--allow-empty", "-m", "base"], check=True)
+            (root / "pull-request.md").write_text(f"{TITLE}\n\n{TEXT}\n")
+            (app / "QATour").mkdir()
+            (app / "QATour/A.swift").write_text("one")
+
+            def sh(*command, **options):
+                if command[0] == "git":
+                    subprocess.run(command, check=True, **options)
+            with mock.patch.multiple(mac_builder, ROOT=root, APP=app, SAVE=root, STATE=root / "state.json", sh=sh):
+                mac_builder.update(issue="7", pull="", merge="", phone="phone", passed={"lint": mac_builder.tree("lint")})
+                mac_builder.build("-only-testing:A")  # Leaves the tours out.
+                with self.assertRaisesRegex(SystemExit, "current code: build\\."):
+                    mac_builder.done()
+                mac_builder.build()
+                mac_builder.done()
+                (app / "QATour/A.swift").write_text("two")
+                with self.assertRaisesRegex(SystemExit, "current code: lint, build\\."):
+                    mac_builder.done()
 
     def test_the_agent_sees_pictures_and_errors_or_else_how_a_failed_command_ended(self):
         noise = "error: the following command failed with exit code 0 but produced no further output"
@@ -285,7 +321,7 @@ class MacBuilderTests(unittest.TestCase):
                 path.mkdir(parents=True)
             (root / "state.json").write_text(json.dumps({"started": mac_builder.time.time(), "phone": "phone"}))
             for name, line in (("xcodegen", f'ls QuickLogUITests >> "{root}/order"; echo in >> "{root}/order"; sleep "${{SLOW:-1}}"; echo out >> "{root}/order"'),
-                               ("xcrun", ""), ("xcodebuild", f'if mkdir "{root}/once" 2>/dev/null; then exit 65; fi')):
+                               ("xcrun", ""), ("git", ""), ("xcodebuild", f'if mkdir "{root}/once" 2>/dev/null; then exit 65; fi')):
                 (Path(folder) / "bin" / name).write_text(f"#!/bin/bash\n{line}\n")
                 (Path(folder) / "bin" / name).chmod(0o755)
             env = os.environ | {"RUNNER_TEMP": folder, "PATH": f"{folder}/bin:{os.environ['PATH']}"}
@@ -335,7 +371,7 @@ class MacBuilderTests(unittest.TestCase):
                 if swiftlint is not None:
                     tool(root, "swiftlint", swiftlint)
                 with mock.patch.multiple(mac_builder, ROOT=root, APP=root, SAVE=root, STATE=root / "state.json"), \
-                        mock.patch.object(mac_builder, "tree", return_value="now"), mock.patch.dict(os.environ, {"PATH": folder}), \
+                        mock.patch.multiple(mac_builder, tree=lambda _: "now", changed=lambda: []), mock.patch.dict(os.environ, {"PATH": folder}), \
                         contextlib.redirect_stdout(io.StringIO()):
                     if swiftlint == 0:
                         mac_builder.lint()
