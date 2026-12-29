@@ -600,6 +600,15 @@ class UpcomingTests(unittest.TestCase):
         self.assertIn("No plan yet", second)
         self.assertNotIn("Text 2", second)
 
+    def test_without_a_plan_only_the_owners_and_the_factory_apps_text_reaches_the_planner(self):
+        users = ((self.OWNER, True), ({"login": "app", "id": upcoming.APP_ID}, True), (self.BOT, False), ({"login": "x", "id": 5}, False))
+        for n, (user, shown) in enumerate(users, 1):
+            self.idea(n, user=user)
+            with self.subTest(user=user), tempfile.TemporaryDirectory() as folder, \
+                    patch.object(upcoming, "comments", return_value=[]):
+                upcoming.page(REPO, self.issues[-1], [], None, Path(folder))
+                self.assertEqual(f"Text {n}" in (Path(folder) / f"{n}.md").read_text(), shown)
+
 
 @patch.dict(os.environ, {"GITHUB_REPOSITORY": REPO})
 class RecoveryTests(unittest.TestCase):

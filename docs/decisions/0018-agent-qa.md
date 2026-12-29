@@ -6,8 +6,8 @@ Status: Retired 2026-12-29. Accepted 2026-12-15 (owner request, coordinator rela
 Owner, 2026-12-29, from chat: remove the AI that taps through the app like a parent; he accepts that problems on
 screens the scripted tests don't cover are found later.
 
-- Why: factory cleanup. Paused since 2026-12-20 (drain); last run and judgment 2026-12-19 (#420, #421, #422). Five
-  ideas filed in all, none open.
+- Why: factory cleanup. Paused since 2026-12-20 (drain); last judgment 2026-12-19 (#420, #421, #422), last run
+  2026-12-20, cancelled. Five ideas filed in all, none open.
 - Gone: runner, judge, generated lock, coverage list and its test (nothing else read it), `factory:qa` intake,
   daily dispatch, roles `qa_agent` and `qa_judge`, both workflow permission rules, artifact `qa-tour-shipped-manifest`
   and the bot-log sentence on app-switcher privacy (its tour steps went with #802). An Actions-bot issue is never planned,

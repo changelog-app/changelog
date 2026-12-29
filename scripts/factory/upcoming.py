@@ -77,7 +77,7 @@ def page(repo, idea, after, pull, out):
     """Write the idea's file, and next to it the code of its pull request. Returns its line in the planner's prompt."""
     n, rows = idea["number"], comments(repo, idea["number"])
     plan = ([c for c in rows if (c.get("user") or {}).get("id") == BOT_ID and c["body"].startswith(PLAN_HEADER)] or [None])[-1]
-    trusted = is_owner(idea["user"]) or idea["user"]["id"] in (BOT_ID, APP_ID)
+    trusted = is_owner(idea["user"]) or idea["user"]["id"] == APP_ID
     text = OURS.sub("", plan["body"].removeprefix(PLAN_HEADER)).strip() if plan else idea["body"] or "" if trusted else ""
     parts = [f"# #{n}: {idea['title']}", "## Its plan" if plan else "## No plan yet. The idea itself", cut(text)]
     if said := [c["body"] for c in rows if is_owner(c.get("user") or {}) and (not plan or c["created_at"] > plan["created_at"])]:
