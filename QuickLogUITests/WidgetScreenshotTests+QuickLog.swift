@@ -147,10 +147,12 @@ extension WidgetScreenshotTests {
 
   private func visibleSlot(_ title: String, on springboard: XCUIApplication) throws -> XCUIElement {
     let field = editorSlot(title, on: springboard)
-    if title == "Button 5" {
-      for _ in 0..<2 where !field.waitForExistence(timeout: 2) || !field.isHittable {
-        springboard.scrollViews.containing(.staticText, identifier: "Button 1").firstMatch.swipeUp()
-      }
+    let first = title.hasPrefix("Button") ? "Button 1" : "Top left"
+    let editor = springboard.scrollViews.containing(.staticText, identifier: first).firstMatch
+    XCTAssertTrue(editor.waitForExistence(timeout: 30), "The editor never loaded its slots.")
+    // The widget's description fills the top of the editor, so the last slot of either size starts below the fold.
+    for _ in 0..<2 where !field.wait(for: \.isHittable, toEqual: true, timeout: 2) {
+      editor.swipeUp()
     }
     try requireVisible(field, title, on: springboard, family: "editor")
     return field
