@@ -854,7 +854,7 @@ annotation text), `flow.py` derives; both consumers share them.
   no merge), Merge queue, In CI (run in progress), Fixing (last round red, `factory:stalled`, or Copilot back on a red
   PR), Building, Built, waiting (Mac build pushed, no PR, not dropped), Planned, Design, Idea. Merged + lead time only with a merged link. Round = PR CI attempt whose run
   conclusion (per attempt; earlier attempts from the attempts API) is success or failure. Mac minutes = occupied:
-  `xcode-*`/`macos-*` jobs with a runner, PR + merge-group runs; unacquired jobs counted apart. TestFlight = merge's
+  `xcode-*`/`macos-*` jobs with a runner, Mac builds + PR + merge-group runs, same total in both views; unacquired jobs counted apart. TestFlight = merge's
   main push run (same SHA, else first push ≤10 min after); skipped = no app change; cancelled = next upload; build =
   run number. Canaries (`flow.CANARY`) out everywhere. Where time goes (filing → merge): first active of
   `flow.SEGMENTS`; upload to TestFlight reported apart. Before the build starts, Blocked (`blocked by` link to an issue
@@ -865,7 +865,13 @@ annotation text), `flow.py` derives; both consumers share them.
 - Mac builds (`Flow.builds`, runs of `mac-builder.yml` by title): building. Once an idea had one, `factory:parked` holds
   only up to the plan; no stall while a build runs or its PR is open (`Flow.in_hand`). Branch `mac-builder/<idea>-<run>`
   (not a fork's) links its PR, Project too. After the idea closed = replay: not that idea's, whatever its PR says; still
-  in Mac usage. Dashboard's Mac minutes include builds; Project reads build runs and the builder's branches for the stage, not their jobs.
+  in Mac usage.
+- "Right now" (`Flow.step`, in the record as `now`; open ideas only): what it waits for + who moves it on, same words on Project
+  and dashboard. First match: owner's answer, Mac build going on (its Mac job says if one is free; `Fix round k of 2` from the
+  factory's comment), hold, stuck, follow-up's PR, open PR (merge queue, Copilot, review asked and not answered, red, tests), build
+  waiting for the PR underneath (`Stands on` line of its commit), design, build over without a PR, open `blocked by`, line. Inputs
+  beyond the stage: `flow_fetch.FACTS`, markers of factory comments. Unsettled → "being checked" / "the factory checks". Display only. Known
+  gap: PR tests waiting for a Mac read "Being tested"; no event says when a CI job gets one.
 - Private org Project, pinned (`project_sync.NUMBER`; title or visibility wrong → stop): `factory-project.yml`, one
   concurrency group, never on push. Every run reads changes since the last successful run started, never its trigger:
   a replaced pending run loses nothing.
@@ -873,17 +879,17 @@ annotation text), `flow.py` derives; both consumers share them.
     the wake's jobs) starts it when a stage input moved at or after the newest sync start (no slack: a handled change
     never replays) and no sync waits; failed run → 10 min backoff; enabled, no halt. Stage inputs
     (`project_wake.changes`): stage issue events (labels in `project_wake.LABELS`, Copilot assignment, close, reopen,
-    merge, queue, draft, Copilot work), new issues and PRs, PR and merge-group CI runs and Mac builds of open planned
+    merge, queue, draft, Copilot work, `blocked by`), new issues and PRs, factory comments with one of `FACTS` or a review, PR and merge-group CI runs and Mac builds of open planned
     ideas started, re-run or finished. Mac build queued, started or over → `factory-project.yml` starts the update itself
     (`workflow_run`), no controller wake. Rows: changed items + same-repo closing and `Part of` links both ways,
-    two rounds (batch partners); current state; CI runs of open PRs only; writes Stage, Kind, dates; ≤`LIMIT` rows,
-    rest to the full run. No Project scan, CI history or costs.
+    two rounds (batch partners) + every open idea; current state; CI runs of open PRs, jobs of open ideas' unfinished or failed
+    Mac builds; writes Stage, Kind, dates, Right now; ≤`LIMIT` rows, rest to the full run. No Project scan, CI history or costs.
   - Full: `daily` = cron 13:07 UTC, else `project` once no full run succeeded since 13:00 UTC (retry ≤ hourly); a
     `daily` run stops if a full run already succeeded since 13:00 UTC, so cron + fallback never both scan a day.
     `full` = manual dispatch, always runs. Items: ideas, every PR, open `needs:decision` items. Order: asks → open or incomplete rows → terminal rows changed ≤26 h, pending uploads → history newest first
     (`HISTORY_SHARE` of cap). Per 10-item chunk: read, add, write; Stage written last; unreadable runs keep last-known metrics. Zero progress
   with backlog = red. Step summary: counts only. Errors log codes only. Views reconciled by name
-  (`updateProjectV2View`); roadmap dates + charts have no API.
+  (`updateProjectV2View`); one without "Right now" gets it after the title, his other columns stay; roadmap dates + charts have no API.
 - Recovery incidents. Each human-identity action (`flow.interventions`) gets a class (`flow.CLASSES`) from evidence:
   recovery (steering or commits on a held/red PR, unlabel of a bot hold, re-run of a failed attempt, manual dispatch
   (a server deploy only when the attempt before it had failed, a Mac build only when that idea's one before had, else
@@ -894,7 +900,7 @@ annotation text), `flow.py` derives; both consumers share them.
   factory comments end with a recognized `AUTOMATION` marker. Counted from 12-14 (old workflows dispatched as owner).
 - Local dashboard (`flow_dashboard.py` + `flow_front.py` + `flow_page.py`, Plotly pinned): renders locally, never
   committed. First screen (`flow_front.py`): pace vs week before, ideas shipped, hours per shipped idea in six groups,
-  open ideas at work; Days (local) or Hours (rolling 24 h). Rescues never green with missing reads, stuck work or no
+  every open idea with its "Right now" line (what only the owner can move, then what a person must restart, then closest to shipped); Days (local) or Hours (rolling 24 h). Rescues never green with missing reads, stuck work or no
   shipments; missing reads said outright, then no green hours and no claim where time went. Nothing shipped → no hours.
   Step start without an event → "–". Newest open PR stands for its idea. Rest under "All charts". There: last 7
   complete UTC days for tiles and charts, today shaded partial, data-read time, no green zero with missing reads,

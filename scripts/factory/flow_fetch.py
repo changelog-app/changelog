@@ -16,6 +16,7 @@ import time
 from urllib.parse import urlencode
 import zipfile
 
+from .assignment import STANDS
 from .canary import PART_LINE
 from .decisions import CUSTOM, RECEIPT
 from .flow import BUILDER, cause
@@ -38,10 +39,16 @@ ASK = re.compile(r"<!-- factory-(?:decision:v3|design-round:v1|design-ask:v1|dep
 RELAY = re.compile(r"(?i)\b(?:relay(?:ed|ing)?|on the owner's behalf|on behalf of the owner|owner (?:says|asked|decided))\b")
 ANSWER_KIND = re.compile(r"<!-- factory-answer:v1:[^>]*:(reaction|source|inbox):[1-9]\d*:")
 # Cache layout versions: older timeline, attempt and annotation files are read again.
-VERSION, TIMELINE = 2, 4
+VERSION, TIMELINE = 2, 5
 MENTION = re.compile(r"@copilot\b", re.I)
 # The factory's agents name their workflow and run in the comment they leave.
 AGENT = re.compile(r'<!-- gh-aw-execution: \{[^>]*"aw_workflow_id":"([a-z-]+)","run_id":"([1-9]\d*)"')
+# What the factory's own comments say about where an item stands (`Flow.step`): {fact: pattern}, the value from its group.
+FACTS = {name: re.compile(rx) for name, rx in {
+    "dropped": r"<!-- factory-dropped:v1:(\d+) -->", "no_mac": r"<!-- factory-no-mac:v1:(\d+) -->",
+    "review": r"<!-- factory-(?:last-)?review-(requested|failed):v1:", "fix": r"\AFix round (\d) of 2 for ",
+    "final": r"<!-- (factory-review-hold):v1:", "held": r"<!-- factory-held:v1:[a-f0-9]{40}:(?!conflict)(\w+) -->",
+    "parked": r"\AParked: [^\n]+\nResume when: (?:issue #(\d+) is completed|the owner answers)"}.items()}
 WEB_FLOW = "noreply@github.com"
 FMT = "%Y-%m-%dT%H:%M:%SZ"
 # Runs list answers at most 1000 rows per filtered query.
@@ -236,8 +243,9 @@ def event_facts(row):
         if answer and not out["human"]:
             kind = ANSWER_KIND.search(body)
             out.update(answer=kind[1] if kind else "custom", answered=answer[2] if answer.re is RECEIPT else answer[1])
-        if not out["human"] and (dropped := re.search(r"<!-- factory-dropped:v1:(\d+) -->", body)):  # Controller job `builder-restart`.
-            out["dropped"] = int(dropped[1])
+        for name, rx in FACTS.items() if not out["human"] else ():
+            if match := rx.search(body):
+                out[name] = int(match[1]) if (match[1] or "").isdigit() else match[1] or "answer"
         agent = None if out["human"] else AGENT.search(body)
         if agent:
             out["agent"] = [agent[1], int(agent[2])]
@@ -268,7 +276,8 @@ def timelines(source, rows):
     def one(item):
         name = f"timeline/{item['n']}.json"
         cached = source.load(name, None)
-        if cached and cached["updated"] == item["updated"] and cached.get("v") == TIMELINE:
+        # Version 4 lacks only what an open item waits for.
+        if cached and cached["updated"] == item["updated"] and cached.get("v") in (TIMELINE, item["state"] == "closed" and 4):
             return item["n"], cached["events"]
         events = [event_facts(e) for e in source.pages(f"repos/{source.repo}/issues/{item['n']}/timeline")
                   if e.get("event") in KEEP]
@@ -323,14 +332,18 @@ def runs(source, start, end, workflow=None):
 
 
 def builds(get, repo):
-    """The Mac builder's newest hundred runs, without reading every workflow."""
+    """The Mac builder's newest hundred runs: what moved lately. An idea's own may be older, see `runs`."""
     rows = get(f"repos/{repo}/actions/workflows/{Path(BUILDER).name}/runs?per_page=100")["workflow_runs"]
     return {row["id"]: run_facts(row) for row in rows}
 
 
 def pushed(get, repo):
-    """The Mac builder's branches. A merge deletes its own."""
-    return [row["ref"].removeprefix("refs/heads/") for row in get(f"repos/{repo}/git/matching-refs/heads/mac-builder/")]
+    """{the Mac builder's branches: the one each was built on top of, or None}. A merge deletes its own."""
+    out = {}
+    for row in get(f"repos/{repo}/git/matching-refs/heads/mac-builder/"):
+        stands = STANDS.fullmatch(get(f"repos/{repo}/commits/{row['object']['sha']}")["commit"]["message"].strip())
+        out[row["ref"].removeprefix("refs/heads/")] = stands and stands[2]
+    return out
 
 
 def job_facts(row, timed=False):

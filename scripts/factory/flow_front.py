@@ -7,6 +7,8 @@ read, so the last number is never half a day. Every window is [start, end); the 
 from datetime import datetime, time, timedelta, timezone
 import html as text
 
+from .flow import STAGES
+
 # Plain groups over `flow.SEGMENTS`, in stacking order.
 GROUPS = {"Planning and design": ("Planning", "Design"),
           "Waiting in line": ("Blocked", "On hold", "Seat wait", "Gate wait", "Merge queue"),
@@ -18,7 +20,7 @@ COLORS = dict(zip(GROUPS, ("#E0A04A", "#8A74AB", "#5B8CA3", "#A8693A", "#5E9479"
 LINE = {"Blocked by another idea": ("Blocked",), "On hold": ("On hold",), "Waiting for a slot": ("Seat wait",),
         "Waiting to test or merge": ("Gate wait", "Merge queue")}
 DAY, WEEK = timedelta(days=1), timedelta(days=7)
-BARS, LIMIT = 10, 8
+BARS = 10
 
 
 def esc(value):
@@ -72,11 +74,12 @@ def answers(m, tz=None):
     hours = [now - timedelta(hours=i) for i in range(48, -1, -1)]
     last, usual = len(merged(m, now - DAY, now)), len(merged(m, now - DAY - WEEK, now - DAY)) / 7
     rescues = [sum(1 for i in m["incidents"] if a <= i["start"] < a + DAY) for a in (now - DAY, now - 2 * DAY)]
-    steps = sorted(((r, *s) for r, s in m["steps"] if isinstance(s, tuple)), key=lambda s: (s[2] is None, s[2] or now))
+    # What only he can move first, then what a person has to start again, then closest to shipped, then longest in its step.
+    steps = sorted(((r, *r["now"]) for r in m["ideas"] if r["now"]), key=lambda s: (
+        " you" not in s[1], " needs " not in s[1], -STAGES.index(s[0]["stage"]), s[2] is None, s[2] or now))
     # Zero or fewer rescues isn't good news while reads are missing, something is stuck or nothing ships.
     doubts = [why for why, bad in (("something is stuck", m["stalls"] or m["stuck"]), ("nothing shipped", not last)) if bad]
     return {"last": last, "usual": usual, "rescues": rescues, "steps": steps, "doubts": doubts, "missing": m["missing"],
-            "line": sum(s == "line" for _, s in m["steps"]), "hold": sum(s == "hold" for _, s in m["steps"]),
             "days": view(m, now, [(d.isoformat(), midnight(d, tz), min(midnight(d + DAY, tz), now)) for d in days],
                          WEEK, "the week before"),
             "hours": view(m, now, [(h.astimezone(clock).strftime("%Y-%m-%dT%H:%M"), h - DAY, h) for h in hours], DAY,
@@ -198,14 +201,10 @@ def charts(p, name, v):
 
 
 def right_now(a, now):
-    """Open ideas at work, longest in their step first, at most LIMIT; the rest as counts."""
+    """Every open idea: what it waits for and who moves it on (`flow.Flow.step`), the same words as on the Project."""
     rows = "".join(f'<li><a href="{esc(r["url"])}">#{r["n"]}</a><span class="title">{esc(r["title"])}</span>'
-                   f'<span>{esc(step)}</span><b>{lasted(now, since)}</b></li>' for r, step, since in a["steps"][:LIMIT])
-    rows = rows or '<li class="none">Nothing is being worked on.</li>'
-    more = [f"{len(a['steps']) - LIMIT} more being worked on"] if len(a["steps"]) > LIMIT else []
-    more += [f"{a[k]} {words}" for k, words in (("line", "waiting in line"), ("hold", "on hold")) if a[k]]
-    return (f'<h2>Right now <span>{esc(", ".join(more))}</span></h2>'
-            f'<ul class="now">{rows}</ul>')
+                   f'<span>{esc(step)}</span><b>{lasted(now, since)}</b></li>' for r, step, since in a["steps"])
+    return f'<h2>Right now</h2><ul class="now">{rows or "<li class=none>No open ideas.</li>"}</ul>'
 
 
 def html(p):
@@ -234,9 +233,9 @@ padding:5px 0}.key ul li:not(:has(details)){padding:1px 0}
 .key summary{margin:0;color:inherit;font-weight:400}.key summary span:nth-of-type(2)::after{content:' ▸';color:var(--accent)}
 .key details[open] summary span:nth-of-type(2)::after{content:' ▾'}
 .key .delta{font-size:12px}
-main h2{font-size:15px;margin:12px 0 2px}main h2 span{color:var(--muted);font-weight:400;font-size:13px;margin-left:8px}
+main h2{font-size:15px;margin:12px 0 2px}
 .now{list-style:none;margin:0;padding:0;font-size:14px}
-.now li{display:grid;grid-template-columns:48px minmax(0,1fr) 260px 64px;gap:12px;padding:3px 0;border-top:1px solid var(--line)}
+.now li{display:grid;grid-template-columns:48px minmax(0,1fr) 350px 64px;gap:12px;padding:3px 0;border-top:1px solid var(--line)}
 .now li.none{display:block}
 .now a{color:var(--accent);font-weight:600;text-decoration:none}.now b{text-align:right}
 .now .title{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
