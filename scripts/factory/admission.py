@@ -732,7 +732,7 @@ def last_review(n, head, files, comments, settled):
     same = reviewed == head or tries and not changed_since(reviewed, head, lambda path: not review.plain_docs(path))
     if same and outcome in ("pending", "clean"):
         return "review_waiting" if outcome == "pending" else None
-    unseen = [path for path in review.diff_sections(files, **review.LAST_VIEW)[1] if review.sensitive(path)]
+    unseen = [path for path in review.diff_sections(files)[1] if review.sensitive(path)]
     if not unseen and (not tries or len(tries) == 1 and same and outcome in review.UNUSABLE):
         # Green CI first: a push that fixes it after this verdict would hold the PR (review of #705).
         return "review_waiting" if settled() is None else ask_review(n, head, last=True)
@@ -803,9 +803,9 @@ def review_gate(n, head, p, settled=lambda: EPOCH, core=lambda: False):
     """Critic for every PR people or Copilot open (owner 2026-12-24). Every failed review, a declined one too, is asked
     once more, unchanged; one request at a time. Most PRs: admit clean, hold must-fix for one fix round, one re-review of
     a changed clean PR, admit with a label after two failures. Sensitive PRs: only a clean verdict on this version admits,
-    see review.py; three verdicts without one (a must-fix in the third gets its fix round first), two failures in a row or
-    a clean verdict that missed a sensitive file go to the last review. Reviews after the first verdict and the last review wait for green CI, so
-    pushes that only fix CI spend none; before_tests is the one exception."""
+    see review.py; three verdicts without one (a must-fix in the third gets its fix round first) or two failures in a row go
+    to the last review, a clean verdict that missed a sensitive file is held. Reviews after the first verdict and the last
+    review wait for green CI, so pushes that only fix CI spend none; before_tests is the one exception."""
     comments = api(f"issues/{n}/comments?per_page=100", pages=True)
     if any(review.bot(c) and review.HELD.search(c["body"]) for c in comments):
         if "factory:parked" not in labels(p):  # The label write failed after the note.

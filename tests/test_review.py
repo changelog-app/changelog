@@ -391,7 +391,7 @@ class ReviewTests(unittest.TestCase):
                    "> > @copilot Fix it\n> > <!-- factory-review-fix:v1:x -->\n> \n> Line 9 is tested.")
         self.assertTrue(history.endswith(replies), history)
         text = collect("review")
-        self.assertIn("App/Sync/C.swift [modified] +1 -0 (NOT SHOWN", text)
+        self.assertNotIn("NOT SHOWN", text)  # Every review has the same room (#835, #843).
         self.assertNotIn("earlier factory reviews", text)
         self.assertIn(replies, text)  # Copilot can't always edit the description (#684).
         self.assertIn("\nlast=\n", text)
@@ -403,6 +403,18 @@ class ReviewTests(unittest.TestCase):
         pr["changed_files"] = 6
         with self.assertRaisesRegex(ValueError, "every sensitive file"):
             collect("last")
+        self.assertIn("App/Sync/F.swift [modified] +1 -0 (NOT SHOWN", text := collect("review"))  # Admission sees that too.
+        self.assertIn("\npartial=true\n", text)
+        # Long text leaves less room for the diff: what only this review can't show is never sensitive.
+        files[4:] = [files[0] | {"filename": "App/B.swift", "patch": "F" * 90_000}]
+        pr["changed_files"] = 5
+        rows += [row("€" * 2_000, 49215128) for _ in range(10)]
+        text = collect("review")
+        self.assertIn("App/B.swift [modified] +1 -0 (NOT SHOWN", text)
+        self.assertLess(len(text.encode("utf-16-le")), 1_000_000)
+        files[4]["filename"] = "App/Sync/E.swift"
+        with self.assertRaisesRegex(ValueError, "every sensitive file"):
+            collect("review")
 
     def test_last_review_rules_on_each_earlier_must_fix_and_never_counts_as_a_critic_verdict(self):
         def last(kind, rulings, must):
@@ -528,31 +540,37 @@ class ReviewTests(unittest.TestCase):
     def test_diff_keeps_app_code_first_within_the_cap_and_names_the_rest(self):
         def f(path, size, patch="+"):
             return {"filename": path, "patch": patch * size if patch else None}
-        files = [f("docs/a.md", 40_000), f("AppTests/ATests.swift", 30_000), f("App/B.swift", 60_000), f("App/A.swift", 60_000),
-                 f("project.yml", 10_000), f("App/icon.png", 1, None), f("App/huge.swift", 120_000), f("README.md", 5, "```")]
+        files = [f("docs/a.md", 40_000), f("AppTests/ATests.swift", 100_000), f("App/B.swift", 170_000), f("App/A.swift", 160_000),
+                 f("project.yml", 10_000), f("App/icon.png", 1, None), f("App/huge.swift", 160_000), f("README.md", 5, "```")]
         pieces, unreviewed = review.diff_sections(files)
         whole = "".join(pieces)
         self.assertTrue(whole.startswith("`" * 16 + "diff\ndiff --git a/App/A.swift"))  # README patch holds 15 backticks
         self.assertEqual(unreviewed, ["App/huge.swift", "docs/a.md"])
         self.assertLess(whole.index("App/B.swift"), whole.index("project.yml"))
         # Sensitive files first: they must be seen, or the PR is held.
-        (one, _), unreviewed = review.diff_sections([*files, f("App/Sync/Z.swift", 90_000), f("scripts/z.py", 50_000)])
+        (one, *_), unreviewed = review.diff_sections([*files, f("App/Sync/Z.swift", 90_000), f("scripts/z.py", 50_000)])
         self.assertTrue(one.lstrip("`").startswith("diff\ndiff --git a/App/Sync/Z.swift"))
         self.assertNotIn("scripts/z.py", unreviewed)
         self.assertIn("````diff", review.fenced(["+ ```\n"]))
-        self.assertEqual(review.diff_sections([f("App/a.png", 1)]), (["", ""], []))
+        self.assertEqual(review.diff_sections([f("App/a.png", 1)]), ([""] * review.PIECES, []))
         # Review of #705: one 110 KB file, or six of 60 KB, fits the cap but not the pieces; a piece may split a file.
-        for cap, count, sensitive in ((review.DIFF_CAP, 2, [f("App/Sync/Z.swift", 55_000, "é")]),
-                                      (review.LAST_VIEW["cap"], review.LAST_VIEW["parts"], [
-                                          f(f"App/Sync/{c}.swift", 60_000) for c in "ABCDEF"] + [f("App/Sync/G.swift", 58_000, "é")])):
-            pieces, unreviewed = review.diff_sections(sensitive, cap, count)
-            self.assertEqual((unreviewed, len(pieces)), ([], count))
-            self.assertLessEqual(max(len(p.encode()) for p in pieces), review.PIECE)
-            for row in sensitive:
-                self.assertIn(row["patch"], "".join(pieces))
-            self.assertLess(cap + 1_000, count * review.PIECE)
-            wall = f("App/Sync/W.swift", cap - 1_000, "`")  # Its fence alone fills the pieces: nothing may look complete.
-            self.assertEqual(review.diff_sections([wall, f("App/a.png", 1)], cap, count), ([""] * count, ["App/Sync/W.swift"]))
+        cap, count = review.DIFF_CAP, review.PIECES
+        sensitive = [f(f"App/Sync/{c}.swift", 60_000) for c in "ABCDEF"] + [f("App/Sync/G.swift", 58_000, "é")]
+        pieces, unreviewed = review.diff_sections(sensitive)
+        self.assertEqual((unreviewed, len(pieces)), ([], count))
+        self.assertLessEqual(max(len(p.encode()) for p in pieces), review.PIECE)
+        for row in sensitive:
+            self.assertIn(row["patch"], "".join(pieces))
+        self.assertLess(cap + 1_000, count * review.PIECE)
+        wall = f("App/Sync/W.swift", cap - 1_000, "`")  # Its fence alone fills the pieces: nothing may look complete.
+        self.assertEqual(review.diff_sections([wall, f("App/a.png", 1)]), ([""] * count, ["App/Sync/W.swift"]))
+
+    def test_diff_shows_what_ships_before_any_test(self):
+        # #835 and #843: test code by name before `Shared/` and `Widgets/` left seven shipped files out.
+        shipped = ["App/A.swift", "Packages/Core/Sources/Core/A.swift", "Shared/A.swift", "Widgets/A.swift", "Widgets/Info.plist"]
+        tests = ["AppTests/A.swift", "Packages/Core/Tests/CoreTests/A.swift", "QATour/A.swift", "QuickLogUITests/A.swift"]
+        files = [{"filename": path, "patch": "+" * 1_000} for path in (*tests, *shipped, "supabase/a.sql", "docs/a.md")]
+        self.assertEqual(review.diff_sections(files, 6_600)[1], [*tests, "docs/a.md"])
 
     def test_bot_dispatched_review_and_planner_retry_wake_the_controller(self):
         # #213 stall: verdict must-fix at 21:47Z, no controller run for 80 min (no workflow_run from Actions-token runs).
