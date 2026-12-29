@@ -3,18 +3,6 @@ import Foundation
 
 enum BackupStoreError: Error { case notReady }
 
-struct RestoredSnapshot: Sendable {
-  let history: JournalRead
-  let timeline: Timeline
-  let summary: Summary
-
-  init(_ history: JournalRead) {
-    self.history = history
-    timeline = Timeline(events: history.events)
-    summary = Summary(timeline: timeline)
-  }
-}
-
 extension QuickLogStore {
   enum Phase {
     case unloaded, working, ready, unavailable
@@ -155,7 +143,7 @@ extension QuickLogStore {
   ) -> (Int, RestoredSnapshot?) {
     // A later reload failure must not turn a verified write into a failed write.
     guard let history = try? journal.loadWithNewerEntries() else { return (count, nil) }
-    let snapshot = RestoredSnapshot(history)
+    let snapshot = RestoredSnapshot(history, journal: journal)
     publisher.publish(snapshot)
     if journal === CareJournal.shared { publisher.publishTimers(history.events) }
     return (count, snapshot)
@@ -164,7 +152,7 @@ extension QuickLogStore {
   static func snapshot(
     journal: isolated Journal, pending: [CareEvent], publisher: SnapshotPublisher?,
     pairedStops: [UUID: CareEvent] = [:]
-  ) throws -> JournalRead {
+  ) throws -> RestoredSnapshot {
     // One synchronized replay for the batch; publish only from this journal turn.
     let history = try journal.loadWithNewerEntries(recovering: pending.first)
     let events = history.events
@@ -177,11 +165,12 @@ extension QuickLogStore {
         _ = try pastFeedPresent(start: start, stop: stop, in: events)
       }
     }
+    let snapshot = RestoredSnapshot(history, journal: journal)
     if pending.isEmpty || pending.contains(where: events.contains) {
-      publisher?.publish(events, newerEntries: history.newerEntries)
+      publisher?.publish(snapshot)
       if journal === CareJournal.shared { publisher?.publishTimers(events) }
     }
-    return history
+    return snapshot
   }
 
   static func commitPastFeed(
@@ -192,7 +181,7 @@ extension QuickLogStore {
     if recovering {
       let history = try journal.loadWithNewerEntries(recovering: start)
       if try pastFeedPresent(start: start, stop: stop, in: history.events) {
-        let snapshot = RestoredSnapshot(history)
+        let snapshot = RestoredSnapshot(history, journal: journal)
         publisher.publish(snapshot)
         if journal === CareJournal.shared { publisher.publishTimers(history.events) }
         return (.saved, snapshot)
@@ -240,7 +229,7 @@ extension QuickLogStore {
 
   func syncStatus(for entryID: UUID) -> SyncStatus? {
     guard syncEnabled, session != nil || !isRunning(entryID) else { return nil }
-    let related = Timeline.observedIDs(for: entryID, in: events)
+    let related = observedIDs[entryID] ?? []
     if session == nil, let syncState {
       let pending = pendingForDisplay
       let eligible = related.filter {
@@ -255,7 +244,7 @@ extension QuickLogStore {
     var known = verifiedForSync.filter { syncState?.status(for: $0) != .synced }
     if session == nil, !known.isEmpty {
       for running in timeline.openSessions {
-        known.subtract(Timeline.observedIDs(for: running.id, in: events))
+        known.subtract(observedIDs[running.id] ?? [])
       }
     }
     return known.union(syncState?.pendingIDs ?? [])
@@ -319,12 +308,12 @@ extension QuickLogStore {
     _ event: CareEvent, after anchor: UUID?, expecting value: Entry?,
     journal: isolated Journal, publisher: SnapshotPublisher,
     removalWrite: RemovalGeneration.Write? = nil
-  ) async throws -> (JournalRead, CommitResult?) {
-    let history = try scopedSnapshot(
+  ) async throws -> (RestoredSnapshot, CommitResult?) {
+    let snapshot = try scopedSnapshot(
       journal: journal, pending: [event], publisher: publisher,
       removalWrite: removalWrite)
-    let events = history.events
-    if events.contains(event) { return (history, nil) }
+    let events = snapshot.history.events
+    if events.contains(event) { return (snapshot, nil) }
     let next = anchor.flatMap { id in events.lastIndex { $0.id == id } }.map { $0 + 1 } ?? 0
     let amountOwner: UUID?
     if case .pumpAmount(let target, _) = event.kind {
@@ -339,19 +328,19 @@ extension QuickLogStore {
     if events[next...].contains(where: {
       overtakes($0.kind, pending: event.kind, amountOwner: amountOwner)
     }) {
-      if case .correction = event.kind { return (history, .invalidEntry(.entryChanged)) }
+      if case .correction = event.kind { return (snapshot, .invalidEntry(.entryChanged)) }
       switch event.kind {
       case .nursingStop(let id):
-        if let session = Timeline(events: events).session(id), let end = session.end {
-          return (history, .alreadyStopped(by: session.endedBy, at: end))
+        if let session = snapshot.timeline.session(id), let end = session.end {
+          return (snapshot, .alreadyStopped(by: session.endedBy, at: end))
         }
       default: break
       }
-      return (history, .feedChanged)
+      return (snapshot, .feedChanged)
     }
     // Keep stale checks and append on the journal actor, including Shortcut writes.
     return (
-      history,
+      snapshot,
       await commitScoped(
         event, expecting: value, journal: journal, publisher: publisher, removalWrite: removalWrite)
     )

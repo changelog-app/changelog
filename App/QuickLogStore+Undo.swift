@@ -48,14 +48,14 @@ extension QuickLogStore {
   static func scopedSnapshot(
     journal: isolated Journal, pending: [CareEvent], publisher: SnapshotPublisher?,
     pairedStops: [UUID: CareEvent] = [:], removalWrite: RemovalGeneration.Write?
-  ) throws -> JournalRead {
-    func read() throws -> JournalRead {
+  ) throws -> RestoredSnapshot {
+    func read() throws -> RestoredSnapshot {
       try snapshot(
         journal: journal, pending: pending, publisher: publisher, pairedStops: pairedStops)
     }
     guard let removalWrite else { return try read() }
-    guard let history = try removalWrite.perform(read) else { throw StaleRemoval.logChanged }
-    return history
+    guard let snapshot = try removalWrite.perform(read) else { throw StaleRemoval.logChanged }
+    return snapshot
   }
 
   static func commitScoped(
@@ -90,7 +90,7 @@ extension QuickLogStore {
     guard let observations, case .correction(let target, .some, _) = event.kind else { return true }
     let events = try journal.load()
     let observed = Set(Timeline.observedIDs(for: target, in: events))
-    let current = Timeline(events: events).entries.first { $0.id == target }?.value
+    let current = journal.timeline(of: events).entries.first { $0.id == target }?.value
     return observed == observations && current == value
   }
 
@@ -289,7 +289,7 @@ extension QuickLogStore {
     let current = entries.first { $0.id == offer.entry.id }?.value
     let unseen =
       offer.edited != nil
-      && Set(Timeline.observedIDs(for: offer.entry.id, in: events)) != offer.observations
+      && Set(observedIDs[offer.entry.id] ?? []) != offer.observations
     if current != offer.edited || unseen { clearUndo() }
   }
 

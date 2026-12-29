@@ -3,6 +3,30 @@ import SwiftUI
 
 typealias JournalRead = (events: [CareEvent], newerEntries: NewerEntries)
 
+/// The log as the screens read it. Built on the journal actor: it takes long for a long log.
+struct RestoredSnapshot: Sendable {
+  var history: JournalRead
+  let timeline: Timeline
+  let summary: Summary
+  let observedIDs: [UUID: [UUID]]
+
+  init(reading journal: isolated Journal) throws {
+    self.init(try journal.loadWithNewerEntries(), journal: journal)
+  }
+
+  init(_ history: JournalRead, journal: isolated Journal) {
+    self.init(history, timeline: journal.timeline(of: history.events))
+  }
+
+  init(_ history: JournalRead, timeline: Timeline? = nil) {
+    self.history = history
+    let timeline = timeline ?? Timeline(events: history.events)
+    self.timeline = timeline
+    summary = Summary(timeline: timeline)
+    observedIDs = Timeline.observedIDs(in: history.events)
+  }
+}
+
 extension NewerEntries {
   var headline: String? {
     switch self {

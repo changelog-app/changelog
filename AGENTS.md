@@ -50,7 +50,8 @@ identifier; shared steps per screen: `QuickLogUITests/Screens.swift`. Screen fil
 own area, not of all that picture it. PR rounds run touched areas,
 after a passed round only those changed since (`ci_paths.since`), light + dark,
 one Mac (`ci_paths.shares`), main's full suite too; Mac builder PRs unit tests only
-(`ci_paths.built`); merge queue runs no iPhone job. Main full suite runs every area every 2 h, 12 h in drain mode
+(`ci_paths.built`), its Mac only the idea's own UI test and the widget boards: old
+UI tests it adapts run first on `main` (ADR 0025); merge queue runs no iPhone job. Main full suite runs every area every 2 h, 12 h in drain mode
 (#79 comment 7925401172).
 Amount control changes: set units in Settings. Check the visible unit and
 spoken amount; see [pump spec §9](docs/design/pump-addendum.md#9-amount-control-bottle-and-pump).

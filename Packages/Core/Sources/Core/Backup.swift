@@ -12,7 +12,7 @@ extension Journal {
   /// Never export a partial view of a journal written by a newer app.
   public func eventsForBackup() throws -> [CareEvent] {
     try prepareFile()
-    let history = try Self.replay(Data(contentsOf: url))
+    let history = try replayed(Data(contentsOf: url))
     guard history.skipped == 0 else { throw JournalError.unsupportedHistory }
     return history.events
   }
