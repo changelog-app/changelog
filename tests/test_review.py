@@ -81,7 +81,7 @@ class ReviewTests(unittest.TestCase):
     def test_verify_posts_both_shard_screenshot_urls_and_nothing_else(self, run, api, pull):
         api.return_value = {"user": {"id": review.BOT_ID}, "created_at": "t", "updated_at": "t",
                             "issue_url": "https://api.github.com/repos/o/r/issues/5", "body": body()}
-        for urls, ok in ((SHARD_URLS, True), (ALL_URLS, True), (ALL_URLS + " " + SCREENSHOTS_URL, False),
+        for urls, ok in ((SHARD_URLS, True), (ALL_URLS + " " + SCREENSHOTS_URL, True), (ALL_URLS + " and more", False),
                          (SCREENSHOTS_URL + " https://github.com/x/r/actions/runs/3/artifacts/7", False)):
             run.reset_mock()
             with self.subTest(urls=urls), patch.dict(os.environ, GITHUB_REPOSITORY="o/r", PR_NUMBER="5", HEAD_SHA=HEAD,
@@ -270,9 +270,11 @@ class ReviewTests(unittest.TestCase):
     def test_only_the_builders_pull_requests_get_the_narrower_must_fix_and_its_own_pictures(self):
         files = [{"filename": "App/Quick.swift", "status": "modified", "additions": 1, "deletions": 0, "patch": "+ let x = 1"}]
         runs = [{"id": n, "display_title": f"Mac builder pilot, idea {title}"} for n, title in (
-            (9, "770, newest version"), (8, "770"), (7, "77"), (6, "0770"), (5, "770, newest version"), (4, "770"))]
+            (11, "770, newest version"), (9, "0770"), (8, "770"), (7, "77"), (6, "770"), (5, "770, newest version"), (4, "770"))]
         zips, pr = {}, None
-        for own, names in ((90, ("today-light", "look-1", "read `this`")), (60, ("today-light", "today-dark")), (50, ())):
+        # #843: four runs, one without pictures. The review asked for three that only the first build had.
+        for own, names in ((110, ("today-light", "look-1", "read `this`")), (90, ("today-light", "today-dark")), (60, ()),
+                           (50, ("today-dark", "pump-light"))):
             with zipfile.ZipFile(blob := io.BytesIO(), "w") as archive:
                 for name in ("notes.md", *(f"pictures/{name}.png" for name in names)):
                     archive.writestr(name, f"{own} {name}")
@@ -282,7 +284,7 @@ class ReviewTests(unittest.TestCase):
                 return {"workflow_runs": runs}
             if "/actions/runs/" in path:
                 run = int(path.split("/actions/runs/")[1].split("/")[0])
-                self.assertIn(run, (9, 8, 6, 5))  # Neither another idea's nor one from before this branch.
+                self.assertIn(run, (11, 9, 8, 6, 5))  # Neither another idea's nor one from before this branch.
                 # 8: the agent gave up. The run is green, but nobody pushed what it pictured.
                 return {"jobs": [{"name": "build", "conclusion": "success"}, {"name": "push", "conclusion": "skipped" if run == 8 else "success"}],
                         "artifacts": [{"id": run * 10, "expired": False}]}
@@ -299,21 +301,23 @@ class ReviewTests(unittest.TestCase):
                     patch.object(review, "screenshot_status", return_value=None), \
                     patch.object(review, "design_shots", return_value=[("a.png", "b")]), \
                     patch.object(review, "fidelity", side_effect=lambda pairs, evidence, *_: str(
-                        evidence and review.artifact_pngs(evidence, {"today-light"}))):
+                        evidence and review.artifact_pngs(evidence, {"today-light", "today-dark", "pump-light"}))):
                 review.collect()
                 return Path(directory, "out").read_text()
         out = review_of("mac-builder/770-5")
         self.assertIn("\nbuilder=true\n", out)
-        self.assertIn("(found by the factory): taken by its Mac builder: look-1, today-light; before a later fix: today-dark, today-light; "
-                      "before a later fix: none\n", out)
-        urls = " ".join(f"https://github.com/o/r/actions/runs/{own // 10}/artifacts/{own}" for own in (90, 60, 50))
+        self.assertIn("(found by the factory): taken by its Mac builder: look-1, today-light; before a later fix: pump-light, today-dark\n", out)
+        urls = " ".join(f"https://github.com/o/r/actions/runs/{own // 10}/artifacts/{own}" for own in (110, 90, 50))
         self.assertTrue(out.endswith(f"\nscreenshots_url={urls}\n"))
-        self.assertIn(str({"today-light": b"90 pictures/today-light.png"}), out)  # Beside the mockup: the newest.
+        self.assertIn(str({"today-light": b"110 pictures/today-light.png", "today-dark": b"90 pictures/today-dark.png",
+                           "pump-light": b"50 pictures/pump-light.png"}), out)  # Beside the mockup: the newest of each.
+        zips[110] = zips[60]
+        self.assertIn("builder: none; before a later fix: pump-light, today-dark, today-light\n", review_of("mac-builder/770-5"))
         # No answer from GitHub fails the review. "none": no run pushed to this branch, or its artifacts are gone.
         for error in (subprocess.CalledProcessError(1, "gh"), review.GitHubOperationError("gh")):
             with self.assertRaises(type(error)):
                 review_of("mac-builder/770-5", download=Mock(side_effect=error))
-        self.assertIn("taken by its Mac builder: none\n", review_of("mac-builder/770-10"))
+        self.assertIn("taken by its Mac builder: none\n", review_of("mac-builder/770-12"))
         for other in ({"ref": "fix/mac-builder/770-1"}, {"ref": "mac-builder-770"}, {"ref": "copilot/mac-builder"},
                       {"ref": "mac-builder/770-5", "user": 7}):
             out = review_of(**other)
@@ -370,7 +374,7 @@ class ReviewTests(unittest.TestCase):
                                GITHUB_OUTPUT=str(Path(directory, "out"))), \
                     patch.object(review, "api", side_effect=lambda path, **_: pr if path.endswith("/pulls/5") else
                                  files if "/files" in path else rows), \
-                    patch.object(review, "builder_pictures", return_value=None), \
+                    patch.object(review, "builder_pictures", return_value={}), \
                     patch.object(review, "screenshot_status", return_value=None):
                 review.collect()
                 return Path(directory, "out").read_text()
