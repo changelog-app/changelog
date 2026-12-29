@@ -443,6 +443,17 @@ def builder_base(repo, number, allowed, given=""):
     return start_on(read, issue, None, issues, pulls, unrecorded(read, in_flight, read, issues, pulls, taken, allowed, stands), stands, given)
 
 
+def errors(repo, name, job):
+    """What failed in this job: ([file, line, text] of each error in an app or test file, the same as lines for a brief)."""
+    notes = [note for note in autonomy.api(f"repos/{repo}/check-runs/{job['id']}/annotations?per_page=50") if note["annotation_level"] == "failure"]
+    own = [(note["path"], note["start_line"], f"{note['title'] or ''} {note['message']}") for note in notes if hit(note["path"] or "", CODE)]
+    if not own:  # A failed test has an annotation (scripts/xcfail.py), a compiler error only its line in the log.
+        own = BROKEN.findall(autonomy.read("--allow-escape-sequences", f"repos/{repo}/actions/jobs/{job['id']}/logs"))
+    # Every name first: only the first seven have a line of their own (scripts/xcfail.py `report`).
+    lines = [f"- {name}: {note['message']}"[:4000] for note in notes if str(note["message"]).startswith("Tests failed: ")]
+    return own, lines + list(dict.fromkeys(f"- {name}, {path}:{line}: {' '.join(text.split())}"[:1500] for path, line, text in own))
+
+
 def failing(read, issue, allowed, base="main", fix=False):
     """(why no Mac may repair a red `main` for this idea (`red_idea`): a key of WAITS or "", what fails there). The one rule for a
     start by itself, by hand, both looks of the build and its fix rounds. Real = the App's own words, a plan, and the newest result
@@ -462,20 +473,21 @@ def failing(read, issue, allowed, base="main", fix=False):
     found = autonomy.newest(read.repo, jobs)
     if len(found) == len(jobs) and all(red is False for *_, red in found.values()):
         return "gone", ""
+    silent = {name for name in jobs if name not in found or found[name][2] is not False}
     for name, (run, job, red) in found.items():
         if red is False:
             continue
-        notes = [note for note in autonomy.api(f"repos/{read.repo}/check-runs/{job['id']}/annotations?per_page=50") if note["annotation_level"] == "failure"]
-        own = [(note["path"], note["start_line"], f"{note['title'] or ''} {note['message']}") for note in notes if hit(note["path"] or "", CODE)]
-        if not own:  # A failed test has an annotation (scripts/xcfail.py), a compiler error only its line in the log.
-            own = BROKEN.findall(autonomy.read("--allow-escape-sequences", f"repos/{read.repo}/actions/jobs/{job['id']}/logs"))
+        own, said = errors(read.repo, name, job)
         if not fix and (not red or job["conclusion"] != "failure" or not own):
             return "unclear", ""
         where |= {path for path, *_ in own}
         heads.add(run["head_sha"])
-        # Every name first: only the first seven have a line of their own (scripts/xcfail.py `report`).
-        lines += [f"- {name}: {note['message']}"[:4000] for note in notes if str(note["message"]).startswith("Tests failed: ")]
-        lines += dict.fromkeys(f"- {name}, {path}:{line}: {' '.join(text.split())}"[:1500] for path, line, text in own)
+        lines += said
+        silent -= {name} if re.search(r"\.test\w", "\n".join(said)) else set()
+    if fix and silent:  # Its newest run names no test, like one that hit its time limit or didn't compile: those the idea was filed for still count.
+        for job in autonomy.api(f"repos/{read.repo}/actions/runs/{main_red(issue)[1]}/jobs?per_page=100")["jobs"]:
+            if job["name"] in silent and job["conclusion"] == "failure":
+                lines += errors(read.repo, job["name"], job)[1]
     if not fix:
         named = plan_paths(read, n, plan)
         if not heads:
