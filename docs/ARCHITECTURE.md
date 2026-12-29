@@ -1022,8 +1022,8 @@ only until a PR's first red iOS round: stops (SIGINT; partial xcresult kept) at 
 retry, else 1) or once the sibling shard failed (`actions: read`), annotates `Fast fail: <test>`. Earlier red round = a
 failure artifact from another run (or attempt) of the branch (7 days). After it, and on main: every test and later test
 call runs, shard ends red, `xcfail.py report` annotates once per shard: `Tests failed: <all names>` + the first 7
-assertions (GitHub keeps 10 per step). Stops only at 5 failed tests per call (app crashing at launch) or a crashed
-xcodebuild, and says so.
+assertions (GitHub keeps 10 per step). Stops only at 5 failed tests per call (app crashing at launch; on main 20, or one and 95 min since the first call:
+one repair gets all, [ADR 0025](decisions/0025-ui-test-budget.md)) or a crashed xcodebuild, and says so.
 Lookup doubt → every test. Why (coordinator 2026-12-25, #679: four failures, one per 2–3 h round; Copilot can't run the
 app). 55 red rounds 12-20 to 12-25: fast fail saved ~2,640 Mac-min; ≤8 later rounds (680 Mac-min) failed on a test the
 round before never reached; first rounds saved 1,147 of it.

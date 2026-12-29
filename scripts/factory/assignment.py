@@ -465,15 +465,16 @@ def failing(read, issue, allowed, base="main", fix=False):
     for name, (run, job, red) in found.items():
         if red is False:
             continue
-        own = [(note["path"], note["start_line"], f"{note['title'] or ''} {note['message']}") for note in
-               autonomy.api(f"repos/{read.repo}/check-runs/{job['id']}/annotations?per_page=50")
-               if note["annotation_level"] == "failure" and hit(note["path"] or "", CODE)]
+        notes = [note for note in autonomy.api(f"repos/{read.repo}/check-runs/{job['id']}/annotations?per_page=50") if note["annotation_level"] == "failure"]
+        own = [(note["path"], note["start_line"], f"{note['title'] or ''} {note['message']}") for note in notes if hit(note["path"] or "", CODE)]
         if not own:  # A failed test has an annotation (scripts/xcfail.py), a compiler error only its line in the log.
             own = BROKEN.findall(autonomy.read("--allow-escape-sequences", f"repos/{read.repo}/actions/jobs/{job['id']}/logs"))
         if not fix and (not red or job["conclusion"] != "failure" or not own):
             return "unclear", ""
         where |= {path for path, *_ in own}
         heads.add(run["head_sha"])
+        # Every name first: only the first seven have a line of their own (scripts/xcfail.py `report`).
+        lines += [f"- {name}: {note['message']}"[:4000] for note in notes if str(note["message"]).startswith("Tests failed: ")]
         lines += dict.fromkeys(f"- {name}, {path}:{line}: {' '.join(text.split())}"[:1500] for path, line, text in own)
     if not fix:
         named = plan_paths(read, n, plan)
