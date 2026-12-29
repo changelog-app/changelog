@@ -1,4 +1,4 @@
-"""Weekly missed-wake drill, CodeQL and red-main fix ideas, nightly and QA dispatch (#153).
+"""Weekly missed-wake drill, CodeQL and red-main fix ideas, nightly dispatch (#153).
 
 Owner 2026-12-23: daily docs canary, weekly iOS canary and the #84 autonomy gate retired (the gate never passed: the
 coordinator writes as the owner). Real ideas are the proof; stall notes and red-main ideas catch regressions."""
@@ -17,7 +17,6 @@ from .canary import (APP_LOGIN, CODEQL, FILE, FINDING_LABEL, FOLLOWUP_LABEL, JOB
                      finding_title, main_red, red_body, red_title, self_fix)
 from . import guardrail_report, review, selffix
 from .. import ci_flow, ci_paths
-from . import qa_judge
 from .owner_identity import author, is_owner
 from .watchdog import BOT_ID, COPILOT_ID, LOG, api, read, timestamp, write_json
 
@@ -109,7 +108,7 @@ DRAIN = Path(".github/factory/drain.json")
 
 
 def drain():
-    """Owner drain 2026-12-19: QA tour, Agent QA and the iOS canary pause while `DRAIN` exists. Ends when no open
+    """Owner drain 2026-12-19: the QA tour pauses and the full suite runs every 12 h while `DRAIN` exists. Ends when no open
     idea is left but parked ones, or the coordinator says so: delete the file."""
     return json.loads(DRAIN.read_text()) if DRAIN.exists() else None
 
@@ -190,8 +189,9 @@ def red_main(repo):
 
 
 def newest(repo, jobs):
-    """{job: (its newest `main` CI run with a result, red)}. Pushes and dispatches are listed apart: the nightly build and the full
-    suite run once or twice a day, behind dozens of pushes."""
+    """{job: (its newest `main` CI run with a result, its row there, red)}. `red` is None when it failed for something `verdicts`
+    doesn't blame on the code, like signing: then an older compile error is over. Pushes and dispatches are listed apart: the
+    nightly build and the full suite run once or twice a day, behind dozens of pushes."""
     root, found = f"repos/{repo}", {}
     runs = [run for event in ("push", "workflow_dispatch") for run in api(
         f"{root}/actions/workflows/ci.yml/runs?branch=main&event={event}&status=completed&per_page=30")["workflow_runs"]]
@@ -200,9 +200,10 @@ def newest(repo, jobs):
             break
         if (run["path"], run["head_branch"]) != (CI, "main") or not re.fullmatch(SHA, run["head_sha"]):
             raise ValueError("Unexpected CI run")
-        for job, red in verdicts(root, run).items():
-            if job in jobs:
-                found.setdefault(job, (run, red))
+        rows = {job["name"]: job for job in api(f"{root}/actions/runs/{run['id']}/attempts/{run['run_attempt']}/jobs?per_page=100")["jobs"]
+                if job["name"] in jobs and job["name"] not in found and job["conclusion"] != "skipped"}
+        results = verdicts(root, run) if rows else {}
+        found |= {name: (run, job, results.get(name)) for name, job in rows.items() if name in results or job["conclusion"] == "failure"}
     return found
 
 
@@ -412,25 +413,6 @@ def dispatch_full(repo, now):
     return head
 
 
-def dispatch_agent_qa(repo, now):
-    """Sweep wake, once per UTC day: run Agent QA when App/ or Packages/ changed on main since the last run.
-    Event-driven one-shot (ADR 0018), not polling; its run dispatches the judge."""
-    if drain():
-        return "paused (owner drain)"
-    root = f"repos/{repo}"
-    runs = api(f"{root}/actions/workflows/agent-qa.yml/runs?branch=main&per_page=1")["workflow_runs"]
-    last = runs[0] if runs else None
-    if last and (last["created_at"][:10] == now.date().isoformat() or last["status"] != "completed"):
-        return None
-    head = api(f"{root}/commits/main")["sha"]
-    if last:
-        files = api(f"{root}/compare/{last['head_sha']}...{head}")["files"]
-        if not any(re.match(r"(?:App|Packages)/", f["filename"]) for f in files):
-            return None
-    write_json(f"{root}/actions/workflows/agent-qa.yml/dispatches", "POST", {"ref": "main"})
-    return head
-
-
 def dispatch_models(repo, now):
     """Owner 2026-12-17: always latest. Sweep wake, once per UTC day: the model resolver (factory-models.yml)."""
     root = f"repos/{repo}"
@@ -471,26 +453,8 @@ def nightly(repo, now, sweep):
     return "dispatched" if dispatched else "ok"
 
 
-# Coordinator 2026-12-19: app-switcher privacy left Agent QA (its tools cannot open the switcher). It counts only when
-# both light privacy steps passed in the shipped tour; skipped, uncovered or aborted steps never count.
-SWITCHER = {"privacy-today", "privacy-bottle"}
-
-
-def switcher(root, runs, fetch):
-    for done in runs:
-        found = [x for x in api(f"{root}/actions/runs/{done['id']}/artifacts?per_page=100")["artifacts"]
-                 if x["name"] == "qa-tour-shipped-manifest" and not x["expired"]]
-        if found:
-            with fetch(found[0]) as bundle:
-                steps = json.loads(bundle.read("manifest.json"))["steps"]
-            if {s["id"] for s in steps if s.get("mode") == "light" and s.get("status") == "passed"} >= SWITCHER:
-                return f"{done['updated_at'][:16]}Z (run {done['id']})"
-    return f"not in the last {len(runs)} nightly runs"
-
-
-def qa_age(repo, now, covered=qa_judge.covered, fetch=qa_judge.archive):
-    """Factory review 2026-12-18: green nightly runs overstated QA coverage (Agent QA reached 2 of 14 areas). One bot-log
-    line per UTC day: the last passing QA tour and Agent QA coverage age, oldest areas first."""
+def qa_age(repo, now):
+    """One bot-log line per UTC day: the last passing QA tour (factory review 2026-12-18)."""
     marker = f"<!-- factory-qa-age:v1:{now.date().isoformat()} -->"
     if any(marker in c["body"] for c in bot_comments(repo, LOG)):
         return "ok"
@@ -501,17 +465,12 @@ def qa_age(repo, now, covered=qa_judge.covered, fetch=qa_judge.archive):
         if any(job["name"] == "qa-tour" and job["conclusion"] == "success" for job in jobs):
             tour = f"{done['updated_at'][:16]}Z (run {done['id']})"
             break
-    listed = qa_judge.areas()
-    seen = covered(repo, {a["area"] for a in listed})
-    oldest = [f"{a['area']} ({seen.get(a['area'], ('never',))[0]})" for a in qa_judge.order(listed, seen)[:3]]
     paused = json.loads(Path(".github/factory/qa-tour.json").read_text())["paused"]
     # Coordinator 2026-12-19: nightly tour runs light and AX5 only; keep the gap visible daily.
     gap = (f" Tour modes {'/'.join(paused['modes'])} paused: {paused['why']} (#{paused['until']})." if paused["modes"] else "")
     held = drain()
     pause = f"QA paused (owner drain since {held['since']}). " if held else ""
-    post(repo, LOG, f"{pause}QA evidence: last passing QA tour {tour}.{gap} App switcher privacy (tour steps) last "
-                       f"passed {switcher(root, runs, fetch)}. Agent QA covered {len(seen)} of {len(listed)} "
-                       f"areas in {qa_judge.KEEP} days; oldest: {', '.join(oldest)}.\n\n{marker}")
+    post(repo, LOG, f"{pause}QA evidence: last passing QA tour {tour}.{gap}\n\n{marker}")
     return "posted"
 
 
@@ -608,11 +567,6 @@ def main(argv):
             print(f"Self-fix idea: {selffix.sweep(repo, now, api, lambda path: read('--allow-escape-sequences', path), app_write)}")
     except ERRORS:
         print("::warning::Self-fix check skipped.")
-    try:
-        if os.environ.get("SWEEP") == "true":
-            print(f"Agent QA dispatched at: {dispatch_agent_qa(repo, now)}")
-    except ERRORS:
-        print("::warning::Agent QA dispatch skipped.")
     try:
         if os.environ.get("SWEEP") == "true":
             print(f"Model resolver dispatched: {dispatch_models(repo, now)}")

@@ -326,8 +326,8 @@ def main():
                 or not labels & {"needs:decision", "decision:made"}
                 or "factory:parked" in labels and "needs:decision" not in labels):
             continue
-        # Same admission as assignment: allowlisted authors, verified canary and CodeQL ideas, and Agent QA judge
-        # ideas whose runs verify (#303 sat with needs:decision and no card).
+        # Same admission as assignment: allowlisted authors and verified factory ideas (#303 sat with needs:decision
+        # and no card).
         try:
             if admitted_issue(issue["user"]["login"], issue, frozenset(allowed), runs):
                 reconcile(repo, issue)

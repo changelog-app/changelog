@@ -451,16 +451,17 @@ class AssignmentTests(unittest.TestCase):
         entries[0]["body"] = entries[0]["body"].replace("verify", named, 1)
         entries[1] = comment(12, 2, "<!-- factory-input:v2:%s:%s -->" % revision(item))
         read.update({"issues/1": item, "issues?state=open&per_page=100": [item], "pulls?state=open&per_page=100": [], "graph:1": {"lastEditedAt": edited},
-                     "actions/runs/7/attempts/1/jobs": {"jobs": [{"id": 9, "name": "build", "conclusion": job}]},
-                     "check-runs/9/annotations": [{"annotation_level": "failure", "path": path, "start_line": 4, "title": "T.testA", "message": "failed"}
-                                                  for path in (".github", *notes)],
                      f"compare/{old}...main": {"status": status, "files": [{"filename": name} for name in moved]}})
-        step = [{"name": "Build unsigned iPhone app", "conclusion": "failure"}]
+        said = [{"annotation_level": "failure", "path": path, "start_line": 4, "title": "T.testA", "message": "failed"} for path in (".github", *notes)]
 
         def api(path):
             if "/runs?" in path:
                 return {"workflow_runs": runs if runs is not None else [ci_run(7, old)] if "event=workflow_dispatch" in path else []}
-            return {"jobs": [{"name": "build", "id": 9, "conclusion": "success" if "/runs/8/" in path else job, "steps": step}]}
+            if "/annotations" in path:
+                return said
+            end, step = {"8": ("success", ""), "9": ("failure", "Fail on Swift findings"), "6": ("skipped", "")}.get(
+                path.split("/")[5], (job, "Build unsigned iPhone app"))
+            return {"jobs": [{"name": "build", "id": 9, "conclusion": end, "steps": [{"name": step, "conclusion": end}]}]}
         self.enterContext(patch.object(autonomy, "api", side_effect=api))
         self.enterContext(patch.object(autonomy, "read", return_value=log))
         read.checks = {}
@@ -476,6 +477,7 @@ class AssignmentTests(unittest.TestCase):
         self.assertEqual(why(), ("", "- build, App/Today.swift:24: 'x' is inaccessible"))
         self.assertEqual(why(log="", notes=["QuickLogUITests/A.swift"]), ("", "- build, QuickLogUITests/A.swift:4: T.testA failed"))
         self.assertEqual(why(moved=["docs/PRODUCT.md", "App/Other.swift"])[0], "")
+        self.assertEqual(why(runs=[ci_run(6, "c" * 40), ci_run(7, "b" * 40)])[0], "")  # Didn't run in the newest one.
         self.assertEqual(why(status="behind")[0], "")  # Red again on a newer `main` while the build waited for its Mac.
         passed = [ci_run(8, "c" * 40), ci_run(7, "b" * 40)]
         user = {"id": 7, "login": "someone", "type": "User"}
@@ -485,6 +487,7 @@ class AssignmentTests(unittest.TestCase):
                 ("plan", {"labels": [{"name": a.UNBLOCKER}]}), ("plan", {"labels": [{"name": n} for n in (a.UNBLOCKER, "plan:posted", "factory:parked")]}),
                 ("plan", {"named": "Factory plan (v1)"}), ("gone", {"runs": passed}),
                 ("unclear", {"log": "** BUILD FAILED **"}), ("unclear", {"log": "tests/test_ci_ios.py:3: error: x"}), ("unclear", {"runs": []}),
+                ("unclear", {"runs": [ci_run(9, "c" * 40), ci_run(7, "b" * 40)]}),  # It compiled since, and failed at something else.
                 ("files", {"named": "`.github/workflows/ci.yml`"}), ("files", {"named": "`App/Trends.swift` `scripts/testflight-upload.sh`"}),
                 ("files", {"named": "`App/Changelog.entitlements`"}),
                 ("moved", {"moved": ["App/Today.swift"]}), ("moved", {"moved": ["App/Trends.swift"]}), ("moved", {"status": "diverged"}),
@@ -691,19 +694,20 @@ class AssignmentTests(unittest.TestCase):
         self.assertTrue(a.batched(read, issues[0], read["issues?state=open&per_page=100"]))
         self.assertFalse(a.batched(read, issues[0], issues))  # Host done: the idea re-enters FIFO.
 
-    def test_checkout_free_reader_binds_a_verified_judge_idea_run(self):
-        # #303 (23:14Z): a QA judge idea verifies through actions/runs reads; the reader rejected them as
+    def test_checkout_free_reader_binds_the_run_a_factory_idea_cites(self):
+        # #303 (23:14Z): such an idea verifies through an actions/runs read; the reader rejected it as
         # "invalid read path" and every assign failed with #303 at the FIFO head.
-        from tests import test_agent_qa as qa
+        from tests import test_selffix as fix
+        cited = "actions/runs/9"
         code = next(s["run"] for s in load_workflow(WORKFLOWS / "factory-controller.yml")["jobs"]["assign"]["steps"]
                     if s.get("id") == "verify")
         read, item, entries = fixture()
-        item |= {"user": qa.BOT, "title": "QA: Bottle in fl oz", "body": qa.body().replace(qa.REPO, REPO),
-                 "repository_url": f"https://api.github.com/repos/{REPO}", "created_at": "2026-12-16T10:05:00Z",
-                 "labels": item["labels"] + [{"name": "factory:qa"}]}
+        idea = fix.idea()
+        item |= {key: idea[key] for key in ("user", "title", "body")} | {"labels": item["labels"] + idea["labels"]}
         entries[1] = comment(12, 2, "<!-- factory-input:v2:%s:%s -->" % revision(item))
         read.update({"issues/1": item, "issues?state=open&per_page=100": [item], "pulls?state=open&per_page=100": [],
-                     a.BUILDER_RUNS: {"workflow_runs": []}, a.BUILDS: [], **{f"actions/runs/{n}": run for n, run in qa.RUNS.items()}})
+                     a.BUILDER_RUNS: {"workflow_runs": []}, a.BUILDS: [],
+                     cited: {"path": fix.s.CONTROLLER, "head_sha": fix.SHA_A, "conclusion": "failure"}})
 
         def gh(args, **kw):
             if args[0] == "ruby":
@@ -725,9 +729,9 @@ class AssignmentTests(unittest.TestCase):
         with patch("subprocess.check_output", side_effect=gh):
             grant = a.select(REPO, ALLOWED, 1)
             self.assertEqual((grant["number"], grant["role"]), (1, "implementer"))
-            self.assertIn(f"actions/runs/{qa.JUDGE_RUN}", grant["checks"])
+            self.assertIn(cited, grant["checks"])
             self.assertTrue(verify(grant))
-            read[f"actions/runs/{qa.JUDGE_RUN}"] = qa.RUNS[qa.JUDGE_RUN] | {"head_branch": "feature"}
+            read[cited] = read[cited] | {"conclusion": "success"}
             self.assertFalse(verify(grant))  # Run changed since selection: wait for the next wake.
 
     def test_checkout_free_reader_requires_current_complete_bound_evidence(self):

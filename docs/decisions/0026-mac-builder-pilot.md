@@ -100,7 +100,7 @@ made mergeable by one agent on a free Mac. Planning, review and release stay.
 - One pass, little Mac time (owner 2026-12-28, from chat). #823, #835 and #836 needed four fix rounds, each about 2 h with the wait for a Mac. So, details
   decided by factory: `Packages/Core` changed → `unit` adds every Core class, 65 s on the Mac (#835: a test nobody had named broke). `lint` runs each
   Python test that reads files a builder changes and passes on macOS; `builder done` wants it for the docs' last version too (#836: a ticked
-  `docs/PRODUCT.md` item without its QA area, red only on Linux). Agent names pictures for every place that looks different (#823, #835: entry editor).
+  `docs/PRODUCT.md` item without its QA area, red only on Linux; that check went with [ADR 0018](0018-agent-qa.md)). Agent names pictures for every place that looks different (#823, #835: entry editor).
   No check for that in `builder done`: by the picture lists' `paths` it would have asked for 3 of 4 areas in #823 and 7 of 11 in #835; the review
   wanted one in each. An edit voids only the proofs that read the file: a UI test's `ui`, a unit test's `unit`, texts, mockups and picture lists
   neither, `lint` always. A fix that only takes a picture needs no unit test. In #836 a new `minutes` value cost a second 14 min proof.
@@ -157,7 +157,7 @@ made mergeable by one agent on a free Mac. Planning, review and release stay.
   | Author = factory App by account ID, title and body exactly what `canary.red_body` writes, never edited (GitHub's `lastEditedAt`). App is not on the list of trusted authors | `changed`. A copy by anyone else: ignored as before |
   | Idea ready by the rules for his (`eligible`): plan, no open question, no stop label, never with Copilot | `plan` |
   | Newest result of the failed job on `main` is red, nightly build and full suite looked up apart from pushes | `gone` |
-  | That job ended as `failure` and names an error in an app or test file: annotation of a failed test, compiler error in its log. #757 = time limit → no | `unclear` |
+  | That job ended as `failure` and names an error in an app or test file: annotation of a failed test, compiler error in its log. #757 = time limit → no. Compiled since, then failed at signing → no | `unclear` |
   | Plan names no workflow, factory, signing or upload file | `files` |
   | Nothing merged since that run changed a file with an error or one the plan names | `moved`, until the job's next run |
 

@@ -306,6 +306,10 @@ extension QuickLogStore {
         qaFailNextStop = false
         return .notConfirmed
       }
+      if qaFailNextStop, case .correction(_, .growth?, _) = event.kind {
+        qaFailNextStop = false
+        return .notConfirmed
+      }
     #endif
     return await Self.commitScoped(
       event, expecting: entry, journal: journal, publisher: publisher, removalWrite: removalWrite)

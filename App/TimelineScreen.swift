@@ -58,10 +58,7 @@ struct TimelineScreen: View {
         switch sheet {
         case .picker: LogPicker(store: store) { self.sheet = .creation($0) }
         case .creation(let kind): LogDestination(store: store, kind: kind)
-        case .edit(let entry):
-          EntryEditor(store: store, entry: entry)
-            .presentationDetents([.large])
-            .presentationBackground(palette.background)
+        case .edit(let entry): EntryEditDestination(store: store, entry: entry)
         }
       }
   }

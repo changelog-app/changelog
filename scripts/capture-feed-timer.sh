@@ -6,7 +6,7 @@ set -euo pipefail
 source "$(dirname "${BASH_SOURCE[0]}")/app-group.sh"
 out="${RUNNER_TEMP:?}/feed-timer-shots"
 mkdir -p "$out"
-# Agent QA's idb (companion 1.7.8, fb-idb 1.7.7), installed while the app builds.
+# idb (companion 1.7.8, fb-idb 1.7.7), installed while the app builds.
 (export HOMEBREW_NO_AUTO_UPDATE=1 HOMEBREW_NO_INSTALL_CLEANUP=1
  brew tap facebook/fb && brew install --quiet facebook/fb/idb-companion && pipx install --quiet fb-idb==1.7.7) \
   > "$RUNNER_TEMP/idb-install.log" 2>&1 &
@@ -64,7 +64,7 @@ tour=$!
 # the tour asks for a launch outside the test manager, with its QA arguments, and attaches.
 while kill -0 "$tour" 2>/dev/null && [[ ! -e "$out/launch-request" ]]; do sleep 1; done
 if [[ -e "$out/launch-request" ]]; then
-  # Agent QA's path: install, then launch. Run 51385471486: launch alone failed (FBSOpenApplicationServiceErrorDomain
+  # Install, then launch. Run 51385471486: launch alone failed (FBSOpenApplicationServiceErrorDomain
   # 4, no app process), so on failure show whether the app is installed and what FrontBoard said.
   if xcrun simctl install "$udid" "$RUNNER_TEMP/derived/Build/Products/Debug-iphonesimulator/Changelog.app" &&
     xcrun simctl launch "$udid" com.kivarsha.changelog -AppleLanguages "(en)" -AppleLocale en_US -qaTimerCapture
@@ -101,7 +101,7 @@ xcrun --sdk iphonesimulator swiftc -O -swift-version 6 -D LOCK_PROOF \
   QATour/FeedTimerTour.swift "$(dirname "${BASH_SOURCE[0]}")/ocr-lines.swift"
 read_text() { xcrun simctl spawn "$udid" "$ocr" "$1"; }
 
-# XCUIDevice exposes Home but not Lock. Use Agent QA's idb hardware input to lock, then wake.
+# XCUIDevice exposes Home but not Lock. Use idb hardware input to lock, then wake.
 # No relaunch: a launch without -qaTimerCapture loads the real journal and FeedTimers.reconcile ends the
 # tour's activity (run 50544978071: Lock Screen empty after relaunch).
 idb ui button LOCK --udid "$udid"

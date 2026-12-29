@@ -22,6 +22,77 @@ struct SheetStepButton: View {
   }
 }
 
+/// A section label with an action, which moves to its own line when both don't fit.
+struct SheetHeading: View {
+  struct Action {
+    let title: String
+    var label: String?
+    let run: () -> Void
+  }
+
+  let title: String
+  let action: Action?
+  @Environment(\.pebblePalette) private var palette
+
+  var body: some View {
+    ViewThatFits(in: .horizontal) {
+      HStack(spacing: 8) {
+        SheetSectionLabel(title)
+        Spacer(minLength: 0)
+        button
+      }
+      VStack(alignment: .leading, spacing: 0) {
+        SheetSectionLabel(title)
+        button
+      }
+      .frame(maxWidth: .infinity, alignment: .leading)
+    }
+    .frame(minHeight: Pebble.Size.SheetHeading.minHeight)
+  }
+
+  @ViewBuilder private var button: some View {
+    if let action {
+      Button(action: action.run) {
+        Text(action.title).font(Pebble.TypeStyle.pillLabel)
+          .foregroundStyle(palette.logButtonGlyph)
+          .frame(minWidth: 44, minHeight: 44, alignment: .trailing)
+          .contentShape(Rectangle())
+      }
+      .buttonStyle(.plain)
+      .accessibilityLabel(action.label ?? action.title)
+    }
+  }
+}
+
+struct LogTimeStepButton: View {
+  let earlier: Bool
+  let disabled: Bool
+  let action: () -> Void
+  @Environment(\.dynamicTypeSize) private var typeSize
+  @Environment(\.accessibilityVoiceOverEnabled) private var voiceOver
+  private typealias Size = Pebble.Size.LogTimeStepper
+
+  var body: some View {
+    Button(action: action) {
+      let minutes = LogTimeOffset.stepMinutes.formatted()
+      Text(earlier ? "−\(minutes)" : "+\(minutes)")
+        .font(Pebble.TypeStyle.pillLabel)
+        .frame(
+          minWidth: Size.button, maxWidth: typeSize.isAccessibilitySize ? .infinity : nil,
+          minHeight: typeSize.isAccessibilitySize ? 64 : Size.button
+        )
+        .contentShape(Rectangle())
+    }
+    .buttonStyle(.plain)
+    .buttonRepeatBehavior(.enabled)
+    .disabled(disabled)
+    .opacity(disabled ? Size.disabledOpacity : 1)
+    .accessibilityLabel(earlier ? "5 minutes earlier" : "5 minutes later")
+    .accessibilityIdentifier(earlier ? "whenEarlier" : "whenLater")
+    .accessibilityHidden(voiceOver)
+  }
+}
+
 struct LogTimeStepper: View {
   enum Field: String {
     case when = "When"
@@ -72,12 +143,12 @@ struct LogTimeStepper: View {
   @Binding var selection: LogTimeSelection
   var duration: Int?
   var issue: (Date, Date, Date?) -> String? = { _, _, _ in nil }
+  var headingAction: SheetHeading.Action?
 
   @State private var picking = false
   @State private var wheelLimit: String?
   @Environment(\.calendar) private var calendar
   @Environment(\.dynamicTypeSize) private var typeSize
-  @Environment(\.accessibilityVoiceOverEnabled) private var voiceOver
   @Environment(\.pebblePalette) private var palette
   @ScaledMetric(relativeTo: .title) private var valueSize = Pebble.Size.LogTimeStepper.value
   private typealias Size = Pebble.Size.LogTimeStepper
@@ -90,15 +161,22 @@ struct LogTimeStepper: View {
       let reason = issue(current, now, nil) ?? wheelLimit ?? limit
 
       VStack(alignment: .leading, spacing: 8) {
-        SheetSectionLabel(field.rawValue.uppercased())
+        if let headingAction {
+          SheetHeading(title: field.rawValue.uppercased(), action: headingAction)
+            .padding(.bottom, -8)
+        } else {
+          SheetSectionLabel(field.rawValue.uppercased())
+        }
         let layout =
           typeSize.isAccessibilitySize
           ? AnyLayout(VStackLayout(spacing: 8)) : AnyLayout(HStackLayout(spacing: 6))
         layout {
           if typeSize.isAccessibilitySize { value(at: now, reason: reason) }
-          step(earlier: true, disabled: limit != nil)
+          LogTimeStepButton(earlier: true, disabled: limit != nil) { adjust(earlier: true) }
           if !typeSize.isAccessibilitySize { value(at: now, reason: reason) }
-          step(earlier: false, disabled: selection.offset(at: now).minutes == 0)
+          LogTimeStepButton(earlier: false, disabled: selection.offset(at: now).minutes == 0) {
+            adjust(earlier: false)
+          }
         }
         .padding(.horizontal, Size.padding)
         .padding(.vertical, typeSize.isAccessibilitySize ? 14 : 8)
@@ -150,28 +228,6 @@ struct LogTimeStepper: View {
       }
     }
     .accessibilityIdentifier("whenStepper")
-  }
-
-  private func step(earlier: Bool, disabled: Bool) -> some View {
-    Button {
-      adjust(earlier: earlier)
-    } label: {
-      let minutes = LogTimeOffset.stepMinutes.formatted()
-      Text(earlier ? "−\(minutes)" : "+\(minutes)")
-        .font(Pebble.TypeStyle.pillLabel)
-        .frame(
-          minWidth: Size.button, maxWidth: typeSize.isAccessibilitySize ? .infinity : nil,
-          minHeight: typeSize.isAccessibilitySize ? 64 : Size.button
-        )
-        .contentShape(Rectangle())
-    }
-    .buttonStyle(.plain)
-    .buttonRepeatBehavior(.enabled)
-    .disabled(disabled)
-    .opacity(disabled ? Size.disabledOpacity : 1)
-    .accessibilityLabel(earlier ? "5 minutes earlier" : "5 minutes later")
-    .accessibilityIdentifier(earlier ? "whenEarlier" : "whenLater")
-    .accessibilityHidden(voiceOver)
   }
 
   private func adjust(earlier: Bool) {

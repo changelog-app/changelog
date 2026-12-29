@@ -1180,13 +1180,14 @@ class JobsTests(unittest.TestCase):
 
     def test_tests_and_builds_still_going_are_read_with_the_rest(self):
         runs = [run(1, "x"), run(2, "x", status="in_progress", attempt=2), run(3, "main", "push", status="in_progress"),
-                run(4, "main", "workflow_dispatch", flow.BUILDER, status="in_progress")]
+                run(4, "main", "workflow_dispatch", flow.BUILDER, status="in_progress"),
+                run(5, "main", "workflow_dispatch", flow.AGENT_QA)]
         with patch.multiple(flow_fetch, items=lambda _: {}, timelines=lambda *_: {}, annotations=lambda *_: {}, pushed=lambda *_: [],
                             attempts=lambda _, rows: {r["id"]: [] for r in rows}, runs=lambda _, a, b, name=None: {
                                 r["id"]: r for r in runs if name in (None, "ci.yml") and (name is None or r["path"] == flow.CI)}), \
                 patch.object(flow_fetch, "jobs", side_effect=lambda _, rows: {r["id"]: [] for r in rows}):
             read = flow_fetch.snapshot(SimpleNamespace(get=None, repo="o/r"), NOW, NOW)
-        self.assertEqual((sorted(read["jobs"]), sorted(read["attempts"])), ([1, 2, 4], [2]))  # Its first try counts too.
+        self.assertEqual((sorted(read["jobs"]), sorted(read["attempts"])), ([1, 2, 4, 5], [2]))  # Its first try counts too; so do Agent QA's old runs.
 
     def test_jobs_kept_from_a_run_that_is_over_now_are_left_out(self):
         with tempfile.TemporaryDirectory() as folder:

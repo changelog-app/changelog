@@ -184,7 +184,8 @@ provider JWT through `apns_token_cache` (`supabase/migrations/`).
 Today, Timeline and Trends are the only tabs. Today's gear opens Settings.
 Today's Log button and Timeline's Add entry open the same six-kind picker.
 Log sheets save stepper offsets relative to the save tap and wheel picks at their chosen clock time.
-Growth and Note keep their date picker.
+Growth logs and edits in the same sheet; its Earlier date saves a fixed instant
+([addendum](design/growth-entry-addendum.md)). Note keeps its date picker.
 Account and Caregivers are its first rows. About holds diagnostics.
 [#345](https://github.com/changelog-app/changelog/issues/345) supersedes
 [#283 choice A](https://github.com/changelog-app/changelog/issues/283#issuecomment-7751821040).
@@ -374,7 +375,7 @@ The reader also measures the time: bold, at the right edge. iOS drops a weight s
 inside `Font.system(style, weight:)` there; in-app boards still show it (#568). The script launches the app with
 `simctl` when the tour asks (file handshake in the shots folder); the tour attaches. An app testmanagerd launches
 keeps its “Developer testing” assertion until the test ends and never suspends (#598).
-The host uses Agent QA’s `idb` lock button to lock and wake the same phone without unlocking it.
+The host uses `idb`'s lock button to lock and wake the same phone without unlocking it.
 SpringBoard exposes no accessibility tree for the Lock Screen card, so the host reads it like the Island:
 Vision OCR (`scripts/ocr-lines.swift`, built for and run inside the simulator: host Vision fails on CI).
 On the first activity the Lock Screen asks to allow Live Activities; the script taps Allow.
@@ -525,15 +526,15 @@ bound PR head's `quick-log-screenshots`, `quick-log-screenshots-screens` and
 `quick-log-screenshots-earlier` artifact URLs when available; Mac builder's PR: `mac-builder` artifacts.
 Models per role: `.github/factory/models.yml` (role → family → pinned version, ADR 0015).
 `factory-models.yml` (autonomy dispatch once per UTC day on a sweep wake; also after a failed
-planner, review, diagnose or QA judge run): `resolve` (env `factory`) lists and probes models,
+planner, review or diagnose run): `resolve` (env `factory`) lists and probes models,
 `build` (no secrets) runs `models.rb --set/--write` + `gh-aw compile`, `propose` (env
 `factory-write`) opens App PR `factory/models-*`. Admission authorizes it only with a
-github-actions receipt for its head and pin-only `.md`/`models.yml` lines; ci-core recompiles all
-four locks. A closed bump PR is not reopened for the same change set.
+github-actions receipt for its head and pin-only `.md`/`models.yml` lines; ci-core recompiles
+every lock. A closed bump PR is not reopened for the same change set.
 
 Owner asks live on the source issue (owner 2026-12-22: no Decisions hub; #79 closed, its comments stay as
 receipts). No ask @mentions the owner (owner 2026-12-23); `decisions.remind` posts one `@owner` reminder on an item
-whose `needs:decision` label event is ≥24 h old with no owner comment since (marker names the event, never repeated). For ideas assignment admits (allowlisted author, verified CodeQL/red-main/self-fix or Agent QA judge idea;
+whose `needs:decision` label event is ≥24 h old with no owner comment since (marker names the event, never repeated). For ideas assignment admits (allowlisted author, verified CodeQL/red-main/follow-up/self-fix idea;
 2026-12-17: #303 had none), `decisions` posts one card on the idea: the ask (no @mention), 1-4 lines of context (what is
 being built, why it needs him, what each option changes for people), options with a one-line tradeoff each, and a
 recommendation. Owner replies on the idea after the card (letter, `ok`/👍 recommendation, `no`/👎 hold, `?` pause, or
@@ -728,9 +729,9 @@ a removal (and on that marker) so admission judges it first. Dequeue without a
 merge group (e.g. merge conflict) → readmit only after a newer push. `Blocked:` handling:
 `AGENTS.md`.
 
-Handoff contracts (factory review 2026-12-18): `tests/test_handoff_contracts.py` replays real planner, review,
-QA judge outputs (`tests/handoff/`) and each prompt's output template through every verifier, controller code
-included (#384 titled plan, #378/#389 judge grant, decision receipts); a model or prompt change that drifts a
+Handoff contracts (factory review 2026-12-18): `tests/test_handoff_contracts.py` replays real planner and review
+outputs (`tests/handoff/`) and each prompt's output template through every verifier, controller code
+included (#384 titled plan, decision receipts); a model or prompt change that drifts a
 format fails ci-core.
 
 Held red (coordinator retro 2026-12-19): failed shards stopped outside their tests (setup or upload step, lost
@@ -831,7 +832,7 @@ dropped with isolation canary ([#168](https://github.com/changelog-app/changelog
 
 Owner 2026-12-22: #147 Factory status retired (closed; he didn't use it). No status body. Closed
 [#84](https://github.com/changelog-app/changelog/issues/84) is the bot log (`watchdog.LOG`): drill
-stages, daily nightly/QA/flakes lines, Agent QA judge summaries, main-run re-run notices and the weekly digest
+stages, daily nightly/QA/flakes lines, main-run re-run notices and the weekly digest
 (PRs stopped after two red CI rounds, merged guardrail changes, ruleset drift, token expiry date). Mac-min per PR:
 the board (`flow.mac_minutes`): within a run, a re-run's copied passed job counts once and shows no wait; other runs and
 no-runner attempts all count.
@@ -1079,16 +1080,16 @@ priority; planning and assignment re-read the cited run (still red at that head)
 completed fix reopens and parks that idea once; never refiled.
 Owner 2026-12-18 Mac budget:
 `build` (Swift CodeQL + unsigned artifacts) and `qa-tour` run nightly on main tip: the controller's
-Owner drain 2026-12-19: while `.github/factory/drain.json` exists, `release-gate` skips every qa-tour job,
-autonomy dispatches no Agent QA; CodeQL `build` and testflight still run. The nightly alarm
-needs only `build`; the bot-log QA line starts "QA paused (owner drain since …)". Delete the file when no open idea is
-left but parked ones, or on the coordinator's word.
 autonomy wake dispatches ci.yml once per UTC day (Actions cron is unreliable) and posts one bot-log line
 per day when `build` and `qa-tour` have not both passed in 26 h (a 60-min cancel or failure counts as missed); a sweep wake also posts
-one bot-log line a day: last passing QA tour, last run where shipped-tour steps `light:privacy-today` and `light:privacy-bottle` both passed (app-switcher privacy, artifact `qa-tour-shipped-manifest`; coordinator 2026-12-19; steps retired by #802, so reported as not passed until the factory line goes), and Agent QA coverage age, oldest areas first (factory review 2026-12-18); controller job `flakes` (sweep wake) posts one bot-log line per day of first-attempt
+one bot-log line a day: last passing QA tour (factory review 2026-12-18); controller job `flakes` (sweep wake) posts one bot-log line per day of first-attempt
 XCTest failures in ci-ios shards, retried or not, costliest sites first (factory review 2026-12-18); ubuntu `release-gate` skips one that already passed on a re-run.
-They were 881 + 542 Mac-min/day per push. Artifact
-proves compile only. Owner decision 2026-12-14: `testflight` job (CI, after
+They were 881 + 542 Mac-min/day per push.
+Owner drain 2026-12-19: while `.github/factory/drain.json` exists, `release-gate` skips every qa-tour job
+and the full suite runs every 12 h, not 2 h; CodeQL `build` and testflight still run. The nightly alarm
+needs only `build`; the bot-log QA line starts "QA paused (owner drain since …)". Delete the file when no open idea is
+left but parked ones, or on the coordinator's word.
+Artifact proves compile only. Owner decision 2026-12-14: `testflight` job (CI, after
 tested-tree proof, `main` push only, env `testflight`) archives unsigned, ad-hoc signs
 each bundle with its target entitlements, signs at
 export with cloud-managed Apple Distribution via App Store Connect API key
@@ -1101,7 +1102,7 @@ CI uploads that IPA for internal testing, build number = run number. altool app 
 + Xcode 27.2 (iOS 27 SDK; vars expression 4× unacquired 2026-12-14). Missing setting → `::error::` naming it, red; no
 readiness gate (2026-12-17: unset `ASC_APP_ID` skipped builds 1298–1341 green). Install: [owner setup](OWNER-SETUP.md#install-changelog-with-testflight).
 Xcode (owner decision 2026-12-17: iOS 27 only, iOS 27 SDK; uploads got ITMS-90725 on 26.5):
-every app-running macOS job (shards, `qa-tour`, `testflight`, Agent QA) runs on literal
+every app-running macOS job (shards, `qa-tour`, `testflight`) runs on literal
 `xcode-27` with `DEVELOPER_DIR` = Xcode 27.2; `scripts/require-xcode.sh` fails red when the
 pinned Xcode or its SDK major is missing, never the image default. Only `build` (Swift
 CodeQL) uses `macos-26` + Xcode 26.6. Simulator picks require an iOS 27 runtime.
@@ -1120,22 +1121,6 @@ Any number at once, one per idea (`assignment.ahead`: of two in each other's way
 two app source files shared with each piece of current work; until it ends, its idea counts as current work for assignment. One open builder PR in
 the way → builds on top of it, pushes only its branch; a later run without a Mac puts it on `main` and opens the PR (ADR 0026, table). Review: narrower
 must-fix on those branches.
-
-Agent QA ([ADR 0018](decisions/0018-agent-qa.md)): `agent-qa.yml` (dispatch,
-`main`, `xcode-27` + Xcode 27.2, env `factory`, read-only) runs one Copilot CLI session
-with `ios-simulator-mcp` against a fresh simulator: tired parent at 3 a.m. +
-partner. Sign the simulator build ad hoc. Verify App Group entitlements in
-the app and widget before install. Areas in `.github/agent-qa/areas.json` (every shipped PRODUCT
-item, test-pinned) least recently covered first. App switcher is not tested: it may show the log (#802, choice A). Artifacts `agent-qa` (14
-days): `report.json` verdict and `area` per flow, `report.md`, PNGs;
-`agent-qa-report` = `report.json` alone, the coverage history. Shell tool denied.
-Run dispatches gh-aw `factory-qa-judge`: at most 5 `factory:qa` ideas
-(structured fields; `needs redesign` flows too, owner 2026-12-22), one bot-log summary with `Last covered` per area. Verifier takes gh-aw's normalized body
-(spaced step list, `[url](url)` artifact link, `model:` in marker; #303, #353 sat unplanned 30 h). Recovery names the
-owner in `aw_context` for gh-aw's role gate (judge author github-actions has none; run 50023707175). Planner admits them only after API
-verification of judge + QA runs (planner recovery, FIFO). A redesign idea is planned like any other: designer
-rounds, or an owner ask only for a new product direction (owner 2026-12-22). Controller sweep wake dispatches Agent QA once per UTC day
-when `App/` or `Packages/` changed since the last run.
 
 QA tour: CI job `qa-tour` runs on the nightly main dispatch (backstop for PRs that skip
 `ci-ios-screens`), never

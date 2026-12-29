@@ -222,7 +222,7 @@ extension QATourTests {
 
   @MainActor
   func closeEditor() {
-    let titles = ["Edit entry", "Add measurement", "Edit measurement", "Add note", "Edit note"]
+    let titles = ["Edit entry", "Growth", "Edit measurement", "Add note", "Edit note"]
     let cancel = app.buttons["Cancel"].firstMatch
     if titles.contains(where: { app.navigationBars[$0].exists }), cancel.isHittable, cancel.isEnabled {
       cancel.tap()

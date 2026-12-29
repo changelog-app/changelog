@@ -102,13 +102,8 @@ proof of enforcement.
   2026-12-24, [#525](https://github.com/changelog-app/changelog/issues/525)). Owner accepts: no app end-to-end encryption; automatic server
   deploys after merge without review; quiet-week pause. Deltas below
   ([design §17](sync-design.md#17-threat-model-deltas)).
-- 2026-12-15: Agent QA ([ADR 0018](decisions/0018-agent-qa.md)). Owner
-  request; job `qa` in `agent-qa.yml` holds `COPILOT_GITHUB_TOKEN` (Copilot
-  Requests, read-only) on a macOS runner while an agent drives the
-  simulator. Shell tool denied, so the agent cannot read its environment;
-  dispatch on `main` only; no write token. Residual: Copilot request spend.
-  Judge ideas (`factory:qa`, coordinator decision) are auto-planned after API
-  verification of the judge and QA runs; their fields are model-written.
+- 2026-12-29: Agent QA removed ([ADR 0018](decisions/0018-agent-qa.md)). `COPILOT_GITHUB_TOKEN` on a macOS runner: only
+  the Mac builder below. No model-written issue is planned by itself anymore.
 - 2026-12-26: Mac builder pilot ([ADR 0026](decisions/0026-mac-builder-pilot.md)).
   Job `build` in `mac-builder.yml` (`main`, owner account only, read-only token) holds
   `COPILOT_GITHUB_TOKEN` on a macOS runner next to an agent with a shell. The CLI
@@ -433,7 +428,7 @@ larger blast radius; must be revocable.
 
 | Threat | Active control on `main` | Gap |
 | --- | --- | --- |
-| Prompt injection | [Planner](../.github/workflows/factory-planner.md) gates issue triggers by actor and author, with verified controller CodeQL finding, red-main and Agent QA judge ideas and a bounded retry path. Planner disables GitHub and bash tools. It also reads plans, owner comments and pull request code of ideas that land first: only plans the Actions bot posted, idea text from the owner or the factory, branches in this repository. Controller verifies decision receipts before assignment. | Allowlisted inputs and model output remain untrusted. A compromised account can still submit hostile input. |
+| Prompt injection | [Planner](../.github/workflows/factory-planner.md) gates issue triggers by actor and author, with verified controller CodeQL finding, red-main, follow-up and self-fix ideas and a bounded retry path. Planner disables GitHub and bash tools. It also reads plans, owner comments and pull request code of ideas that land first: only plans the Actions bot posted, idea text from the owner or the factory, branches in this repository. Controller verifies decision receipts before assignment. | Allowlisted inputs and model output remain untrusted. A compromised account can still submit hostile input. |
 | Spoofed checks and agent-edited workflows | [Controller](../.github/workflows/factory-controller.yml) runs privileged jobs on `main` without executing PR code or consuming upstream artifacts. [CI](../.github/workflows/ci.yml) runs workflow syntax and invariant checks and rejects `pull_request_target`. The weekly digest lists merged guardrail changes. | PR code can weaken its own CI checks or emit a same-name Actions check. Actions App identity does not identify the workflow. Restricting environments to `main` would not protect secrets from a malicious workflow already merged there. |
 | Secrets and untrusted PRs | `ci-core` runs redacted Gitleaks over the tested commit's history (each PR branch in its own run; #338: an all-branch scan let one branch fail every run). PR CI jobs use read-only permissions and do not reference secrets. Controller separates credentials as described above. | These are properties of the checked-in workflows, not guarantees about GitHub settings or future PR changes. Gitleaks does not replace a privacy or scope gate. |
 | PII leaks | On pushes to `main`, the [controller](../.github/workflows/factory-controller.yml) runs the [privacy scan](../scripts/factory/privacy_scan.py). It checks added lines, touched paths and commit messages against the denylist, for the push as a whole and for each of its commits, and checks author and committer emails for GitHub noreply addresses. It returns a hit flag without printing matches. | The privacy scan does not cover agent branches, PR diffs, issues or comments. No general PII detection. Content is public before the scan; a scan error does not trigger a revert. A revert restores the tree, not history, and cannot retract copies. |

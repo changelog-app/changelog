@@ -19,7 +19,7 @@ extension QATourTests {
   private var addMeasurement: XCUIElement { app.buttons["addMeasurement"] }
 
   @MainActor
-  private var inputPicker: XCUIElement { app.segmentedControls["measurementUnits"] }
+  private var inputPicker: XCUIElement { element("measurementUnits") }
 
   @MainActor
   private func metricGrowth() {
@@ -33,16 +33,17 @@ extension QATourTests {
       XCTAssertTrue(headline.label.hasPrefix("No readings"), headline.label)
     }
     captureEditor("measurement-editor", flow: "growth") {
-      try openEditor(addMeasurement, title: "Add measurement")
+      try openEditor(addMeasurement, title: "Growth")
       XCTAssertTrue(inputPicker.buttons["Metric"].isSelected)
-      try fill("measurementWeight", label: "Weight (kg)", with: "4.2")
+      try openRow("weight")
+      try fill("measurementWeight", label: "Weight", with: "4200")
     }
     step(
       "measurement-save", flow: "growth", restore: { self.closeEditor() },
       {
-        try saveEditor("Add measurement")
+        try saveEditor("Growth")
         assertSaved("Measurement saved")
-        try reveal(row("trendsRow", labeled: "Weight 4.2 kg"))
+        try reveal(row("trendsRow", labeled: "Weight 4.2 kilograms"))
       })
   }
 
@@ -63,16 +64,19 @@ extension QATourTests {
   private func imperialGrowth() {
     captureEditor("measurement-imperial-editor", flow: "growth") {
       try openTimelineLogPicker()
-      try openEditor(app.buttons["logPicker.growth"], title: "Add measurement")
+      try openEditor(app.buttons["logPicker.growth"], title: "Growth")
       XCTAssertTrue(inputPicker.buttons["Metric"].isSelected)
       try tap(inputPicker.buttons["Imperial"])
-      try fill("measurementWeight", label: "Weight (lb)", with: "21")
-      try fill("measurementLength", label: "Length (in)", with: "9.5")
+      try openRow("weight")
+      try fill("measurementPounds", label: "Pounds", with: "21")
+      try fill("measurementOunces", label: "Ounces", with: "0")
+      try openRow("length")
+      try fill("measurementLength", label: "Length", with: "9.5")
     }
     step(
       "measurement-imperial", flow: "growth", restore: { self.closeEditor() },
       {
-        try saveEditor("Add measurement")
+        try saveEditor("Growth")
         assertSaved("Measurement saved")
         try checkRows("timelineRow", metric: true)
       })
@@ -106,12 +110,12 @@ extension QATourTests {
 
   @MainActor
   private func checkInputDefault(_ units: String) throws {
-    try openEditor(addMeasurement, title: "Add measurement")
+    try openEditor(addMeasurement, title: "Growth")
     defer { closeEditor() }
     try require(inputPicker.buttons[units].isSelected, "Input picker did not default to \(units)")
     try tap(app.buttons["Cancel"])
     try require(
-      app.navigationBars["Add measurement"].waitForNonExistence(timeout: 10), "Editor did not close"
+      app.navigationBars["Growth"].waitForNonExistence(timeout: 10), "Editor did not close"
     )
   }
 
@@ -119,8 +123,8 @@ extension QATourTests {
   private func checkRows(_ id: String, metric: Bool) throws {
     let labels =
       metric
-      ? ["Weight 4.2 kg", "Weight 9.53 kg, Length 24.13 cm"]
-      : ["Weight 9.26 lb", "Weight 21 lb, Length 9.5 in"]
+      ? ["Weight 4.2 kilograms", "Weight 9.53 kilograms, Length 24.13 centimeters"]
+      : ["Weight 9 pounds 4.2 ounces", "Weight 21 pounds 0 ounces, Length 9.5 inches"]
     for label in labels { try reveal(row(id, labeled: label)) }
   }
 
@@ -231,6 +235,10 @@ extension QATourTests {
     try require(
       app.navigationBars[title].waitForNonExistence(timeout: 10), "\(title) did not close")
   }
+
+  /// The number is a field of its own only while its row is open.
+  @MainActor
+  private func openRow(_ kind: String) throws { try tap(element("growthRow.\(kind)")) }
 
   @MainActor
   private func fill(_ id: String, label: String? = nil, with value: String) throws {

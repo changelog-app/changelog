@@ -487,17 +487,17 @@ def failing(read, issue, allowed, base="main", fix=False):
             return "plan", ""
     jobs = RED.search(issue["body"])[3].split(",")
     found = autonomy.newest(read.repo, jobs)
-    if len(found) == len(jobs) and not any(red for _, red in found.values()):
+    if len(found) == len(jobs) and all(red is False for *_, red in found.values()):
         return "gone", ""
-    for name, (run, red) in found.items():
-        if not red:
+    for name, (run, job, red) in found.items():
+        if red is False:
             continue
-        job = next(j for j in read(f"actions/runs/{run['id']}/attempts/{run['run_attempt']}/jobs")["jobs"] if j["name"] == name)
-        own = [(note["path"], note["start_line"], f"{note['title']} {note['message']}") for note in read(f"check-runs/{job['id']}/annotations")
-               if note["annotation_level"] == "failure" and hit(note["path"], CODE)]
+        own = [(note["path"], note["start_line"], f"{note['title'] or ''} {note['message']}") for note in
+               autonomy.api(f"repos/{read.repo}/check-runs/{job['id']}/annotations?per_page=50")
+               if note["annotation_level"] == "failure" and hit(note["path"] or "", CODE)]
         if not own:  # A failed test has an annotation (scripts/xcfail.py), a compiler error only its line in the log.
             own = BROKEN.findall(autonomy.read("--allow-escape-sequences", f"repos/{read.repo}/actions/jobs/{job['id']}/logs"))
-        if not fix and (job["conclusion"] != "failure" or not own):
+        if not fix and (not red or job["conclusion"] != "failure" or not own):
             return "unclear", ""
         where |= {path for path, *_ in own}
         heads.add(run["head_sha"])

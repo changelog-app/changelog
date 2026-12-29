@@ -82,12 +82,15 @@ struct TrendsChart: View {
   /// Growth only.
   let points: [Point]
   let scale: TrendsScale
+  /// Pounds and ounces instead of a bare number.
+  var showsPounds = false
   let selected: Int?
   let text: TrendsText
   let select: (Int) -> Void
 
   @Environment(\.pebblePalette) private var palette
   @Environment(\.dynamicTypeSize) private var typeSize
+  @ScaledMetric(relativeTo: .footnote) private var dateWidth = Pebble.Size.Trends.dateWidth
   private typealias Size = Pebble.Size.Trends
   private var count: Int { period.days.count }
   private var stacked: Bool { typeSize.isAccessibilitySize }
@@ -187,7 +190,7 @@ struct TrendsChart: View {
 
   private func labels(dayWidth: CGFloat) -> some View {
     ZStack {
-      ForEach(labeledDays, id: \.self) { index in
+      ForEach(labeledDays(dayWidth: dayWidth), id: \.self) { index in
         let day = period.days[index]
         let number = text.calendar.component(.day, from: day).formatted()
         let active = stacked && index == selected
@@ -203,18 +206,20 @@ struct TrendsChart: View {
     }
   }
 
-  private var labeledDays: [Int] {
+  private func labeledDays(dayWidth: CGFloat) -> [Int] {
     guard period.span == .month else { return Array(0..<count) }
     let step = stacked ? 10 : 5
     let last = count - 1
-    return stride(from: 0, to: last, by: step).filter { last - $0 > step / 2 } + [last]
+    return stride(from: 0, to: last, by: step).filter {
+      last - $0 > step / 2 && CGFloat(last - $0) * dayWidth >= dateWidth
+    } + [last]
   }
 
   private var axis: some View {
     VStack(alignment: .trailing, spacing: 0) {
       ForEach(Array(scale.labels.enumerated()), id: \.offset) { index, label in
         if index > 0 { Spacer(minLength: 0) }
-        Text(hasValues ? label.formatted(.number.precision(.fractionLength(0...2))) : " ")
+        Text(hasValues ? tick(label) : " ")
           .font(Pebble.TypeStyle.trendsScale)
           .dynamicTypeSize(...DynamicTypeSize.xLarge)
           .lineLimit(1)
@@ -223,8 +228,15 @@ struct TrendsChart: View {
       }
     }
     .foregroundStyle(palette.textSecondary)
-    .frame(width: Size.axisWidth, height: Size.plotHeight + 18, alignment: .trailing)
+    .frame(
+      width: showsPounds ? Size.poundsAxisWidth : Size.axisWidth, height: Size.plotHeight + 18,
+      alignment: .trailing
+    )
     .offset(y: -9)
+  }
+
+  private func tick(_ value: Double) -> String {
+    showsPounds ? text.tick(value) : value.formatted(.number.precision(.fractionLength(0...2)))
   }
 
   private var hasValues: Bool { !points.isEmpty || columns.contains { $0.total > 0 } }

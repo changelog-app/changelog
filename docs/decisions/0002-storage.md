@@ -186,7 +186,7 @@ amends [choice A](https://github.com/changelog-app/changelog/issues/233#issuecom
 store weight in grams, length and head circumference in centimeters. Do not round on save.
 Settings alone changes the `growthUnits` display preference
 ([owner approval on #801](https://github.com/changelog-app/changelog/issues/801#issuecomment-8148159794)).
-Trends and Timeline use it for every measurement. The editor starts in those units; its picker changes input only.
+Trends and Timeline use it for every measurement. The Growth sheet starts in those units; its switch changes input only.
 
 [Recorded choice B on #377](https://github.com/changelog-app/changelog/issues/377#issuecomment-7805919887):
 run an explicit one-time local upgrade of existing measurements, including correction history.

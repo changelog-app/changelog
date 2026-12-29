@@ -87,7 +87,8 @@ struct NursingEditTests {
       let preview = try #require(store.failedNursingCorrection(failed))
       #expect(preview.shownValue == .nursing(start: replacement.date, end: end, side: .both))
       #expect(
-        failed.failedCorrectionTitle(in: .milliliters, projected: preview)
+        failed.failedCorrectionTitle(
+          in: .milliliters, growthUnits: .metric, projected: preview)
           == "Edit: Nursing, both sides, 19 minutes total. Left 11 minutes. Right 8 minutes.")
       let failedPick = CareEvent(
         kind: .correction(
@@ -97,7 +98,8 @@ struct NursingEditTests {
       #expect(picked.shownNursingSide == .right)
       #expect(picked.nursingSplit == nil)
       #expect(
-        failedPick.failedCorrectionTitle(in: .milliliters, projected: picked)
+        failedPick.failedCorrectionTitle(
+          in: .milliliters, growthUnits: .metric, projected: picked)
           == "Edit: Nursing, right, 19 minutes")
     }
   }

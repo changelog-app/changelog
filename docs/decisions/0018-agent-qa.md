@@ -1,6 +1,23 @@
 # Agent QA
 
-Status: Accepted (owner request 2026-12-15, coordinator relay)
+Status: Retired 2026-12-29. Accepted 2026-12-15 (owner request, coordinator relay).
+
+## Retired
+Owner, 2026-12-29, from chat: remove the AI that taps through the app like a parent; he accepts that problems on
+screens the scripted tests don't cover are found later.
+
+- Why: factory cleanup. Paused since 2026-12-20 (drain); last judgment 2026-12-19 (#420, #421, #422), last run
+  2026-12-20, cancelled. Five ideas filed in all, none open.
+- Gone: runner, judge, generated lock, coverage list and its test (nothing else read it), `factory:qa` intake,
+  daily dispatch, roles `qa_agent` and `qa_judge`, both workflow permission rules, artifact `qa-tour-shipped-manifest`
+  and the bot-log sentence on app-switcher privacy (its tour steps went with #802). An Actions-bot issue is never planned,
+  an old `factory:qa` one neither, reopened or not.
+- Stays: `QATour` and its nightly job, full suite (every 12 h while `.github/factory/drain.json` exists), release
+  checks, required checks, privacy scan. Drain still pauses the tour. Bot log keeps the last passing tour, daily.
+- History: dashboard keeps the seven runs' Mac minutes; label `factory:qa` stays on its five closed issues.
+- Way back: revert the removal PR.
+
+Below: as it was until then.
 
 ## Context
 Owner wants QA of all shipped functionality on GitHub, no laptop step.

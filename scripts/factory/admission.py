@@ -432,7 +432,7 @@ def local_idea(p):
 # Owner 2026-12-17: always latest. The factory App's model bump PR (factory-models.yml) changes pins only; ci-core
 # recompiles every lock from its .md, so a lock can't carry anything the pins don't produce.
 MODEL_FILES = {".github/factory/models.yml", *(f".github/workflows/factory-{w}.{ext}"
-               for w in ("planner", "review", "diagnose", "qa-judge") for ext in ("md", "lock.yml"))}
+               for w in ("planner", "review", "diagnose") for ext in ("md", "lock.yml"))}
 MODEL_LINE = re.compile(r"[-+](?:\s*model: |  (?:opus|sonnet|astra|sol): )[a-z0-9][a-z0-9.?=-]*")
 # factory-review.md picks one of two pins in one line; a bump replaces that line and only its versions.
 REVIEW_PINS = re.compile(r"(?m)^-(  model: \$\{\{ inputs\.mode == 'last' && 'gpt-)[\d.]+(-astra' \|\| 'claude-sonnet-)[\d.]+(' \}\})\n"

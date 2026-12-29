@@ -12,7 +12,6 @@ struct EntryDraft {
     case nursing = "Nursing"
     case pump = "Pump"
     case diaper = "Diaper"
-    case measurement = "Measurement"
     case note = "Note"
 
     static let careKinds: [Kind] = [.bottle, .nursing, .pump, .diaper]
@@ -39,7 +38,6 @@ struct EntryDraft {
   var hasDuration = false
   private var originalDuration: TimeInterval?
   var end: Date
-  var growth = GrowthDraft()
   var note = ""
 
   init(_ value: Entry) {
@@ -58,9 +56,7 @@ struct EntryDraft {
       self.side = side
       hasEnd = end != nil
       self.end = end ?? Date()
-    case .growth(_, let measurement):
-      kind = .measurement
-      growth = GrowthDraft(measurement)
+    case .growth: kind = .note  // Never shown: a measurement opens GrowthEntrySheet.
     case .note(_, let text):
       kind = .note
       note = text
@@ -145,7 +141,6 @@ struct EntryDraft {
       .bottle(date: date, amount: amountValidation.volume, milk: milk)
     case .diaper: .diaper(date: date, kind: diaper)
     case .nursing: .nursing(start: date, end: hasEnd ? end : nil, side: side)
-    case .measurement: .growth(date: date, measurement: growth.measurement)
     case .note: .note(date: date, text: NoteText.normalized(note) ?? "")
     case .pump: .pump(end: end, amount: amountValidation.volume, duration: duration)
     }

@@ -209,6 +209,8 @@
             CareEvent(date: fixedDate - Double($0 * 60), kind: .bottle(amount: nil))
           }
           try? seedFixture(in: directory, events: events)
+        } else if defaults.bool(forKey: "qaGrowthFixture") {
+          try? seedFixture(in: directory, events: QAGrowthFixture.events)
         } else if dayLineFixture {
           try? seedFixture(in: directory, events: dayLineEvents(now: fixedDate))
         }
