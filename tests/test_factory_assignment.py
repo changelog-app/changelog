@@ -225,7 +225,7 @@ class AssignmentTests(unittest.TestCase):
             read["pulls?state=open&per_page=100"] = [issue(10) | {"user": {"id": a.COPILOT}}]
             self.assertIsNone(a.select(REPO, ALLOWED, 1))
 
-    view, other = "App/QuickLogView.swift", "App/GrowthScreen.swift"
+    view, other = "App/QuickLogView.swift", "App/TrendsScreen.swift"
 
     def queue(self, *plans, pulls=(), runs=(), files=None):
         """Ready ideas 1, 2, … whose plans name these files, next to this current work."""
@@ -551,7 +551,7 @@ class AssignmentTests(unittest.TestCase):
             for bad in ({}, {"changed": []}, {"changed": ["docs/x.md"]}, {"gone": ["App/x.swift"]}, {"changed": ["App/x.swift"] * 11}):
                 with self.subTest(fresh=bad), self.assertRaises(ValueError):
                     verify(grant | {"fresh": bad})
-            self.assertTrue(verify(grant | {"shots": ["growth-light-idle"]}))
+            self.assertTrue(verify(grant | {"shots": ["trends-light-idle"]}))
             for bad in ([], ["Bad name"], ["a; b"], ["x"] * 17, "x"):
                 with self.subTest(shots=bad), self.assertRaises(ValueError):
                     verify(grant | {"shots": bad})
@@ -632,7 +632,7 @@ class AssignmentTests(unittest.TestCase):
         _, _, entries = fixture()
         text, data = entries[0]["body"].split("```json\n")
         data = json.loads(data.removesuffix("\n```")) | {"design_shots": {
-            f"docs/design/mockups/x/{i}.png": name for i, name in enumerate(("synthetic-board-light", "timeline-dark-7", "growth-light-1", "timeline-dark-9"))}}
+            f"docs/design/mockups/x/{i}.png": name for i, name in enumerate(("synthetic-board-light", "timeline-dark-7", "trends-lanes-light", "timeline-dark-9"))}}
         plan = {"body": f"{text}```json\n{json.dumps(data)}\n```"}
         with patch.object(a, "api", return_value=plan), patch.object(a, "freshness", return_value=None):
             grant = a.annotate(REPO, {"number": 7, "plan": 11, "model": "fixture-model"})

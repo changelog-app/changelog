@@ -1,5 +1,5 @@
 Changelog: native iPhone app, dependency-free domain core.
-Quick log, Timeline, Growth, imports and Siri use one app-private journal. Widgets read a separate
+Quick log, Timeline, Trends, imports and Siri use one app-private journal. Widgets read a separate
 [local care summary](decisions/0002-storage.md#widget-snapshot); they cannot read the journal.
 Quick log sends explicit starts, stops, diapers and bottle repeats to the app process. The app checks
 real mode, resolves open sessions by kind and uses the same verified commit as Siri.
@@ -119,8 +119,11 @@ toward the estimate. Today's [details sheet](design/feed-estimate-addendum.md)
 reads the counted starts, gaps, medians and fallback reason from that same result.
 Neither the explanation nor the learned state persists. The widget receives only
 `nextFeedAround`, computed at `generatedAt`.
-Growth filters the projection for measurements. New readings use grams and centimeters;
-Growth and Timeline share one display preference. The app runs the local
+Trends reads the same local projection. Core's `Trends` groups entries by local start day,
+once per change of entries, calendar or date, never on the minute tick; `TrendsPeriod` holds
+week and month bounds. Selecting a day reuses those values. Swift Charts supplies grid, scale
+and line. Nothing Trends computes is stored, logged or sent.
+New readings use grams and centimeters; Trends and Timeline share one display preference. The app runs the local
 [growth upgrade](decisions/0002-storage.md#growth-and-notes) before edits and
 keeps the original journal for seven days if rewritten. A journal-side receipt
 prevents later imports or sync deliveries from being rewritten on relaunch.
@@ -172,7 +175,7 @@ a temporary broadcast channel and a dummy authorization code.
 `supabase/functions/_shared/apns.ts` signs APNs requests. Isolates share one
 provider JWT through `apns_token_cache` (`supabase/migrations/`).
 
-Today, Timeline and Growth are the only tabs. Today's gear opens Settings.
+Today, Timeline and Trends are the only tabs. Today's gear opens Settings.
 Today's Log button and Timeline's Add entry open the same six-kind picker.
 Log sheets save stepper offsets relative to the save tap and wheel picks at their chosen clock time.
 Growth and Note keep their date picker.

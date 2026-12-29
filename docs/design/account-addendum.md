@@ -14,7 +14,7 @@ Mockups are in `mockups/account/`. Frame numbers below refer to `mockups/account
 - **Delete confirm button:** Stop colors (#382, card A).
 - **Erase switch:** reads "Also erase the journal on this iPhone". When it's on, the confirm button reads "Delete account and erase journal".
 - **Cancel** in the delete sheets stays a text button.
-- **Tabs** are Today, Timeline and Growth. Remove More.
+- **Tabs** are Today, Timeline and Trends. Remove More.
 
 ## 2. Settings
 

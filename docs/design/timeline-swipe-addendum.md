@@ -1,7 +1,7 @@
 # Pebble addendum: Timeline swipe to delete
 
 **Approved design: Delete alone.** [Factory judge, round 1, variant 1](https://github.com/changelog-app/changelog/pull/783#issuecomment-8125575791), [owner direction](https://github.com/changelog-app/changelog/issues/770#issuecomment-8125296144).
-Extends [Pebble](pebble-spec.md) and [Flat bands](flat-addendum.md). Timeline only. Growth stays unchanged.
+Extends [Pebble](pebble-spec.md) and [Flat bands](flat-addendum.md). Timeline only. Trends stays unchanged.
 
 ## A. Trailing action (§§3, 6, 8, 11)
 

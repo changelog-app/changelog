@@ -168,6 +168,7 @@ targets:
       - App/SyncConfig.swift
       - App/SyncClient.swift
       - App/TimelineRemoval.swift
+      - App/TrendsText.swift
       - App/UploadTime.swift
       - App/Sync
       - Shared/CareWidgetFile.swift

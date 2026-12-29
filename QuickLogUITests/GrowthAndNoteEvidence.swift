@@ -15,18 +15,16 @@ extension QuickLogScreenshotTests {
   @MainActor
   func seedEntries(_ app: XCUIApplication) {
     let tabs = app.tabBars.buttons
-    let growth = tabs["Growth"]
-    XCTAssertTrue(growth.wait(for: \.isHittable, toEqual: true, timeout: 10))
-    growth.tap()
-    XCTAssertTrue(app.navigationBars["Growth"].waitForExistence(timeout: 10))
-    let metric = app.segmentedControls["growthDisplayUnits"].buttons["Metric"]
-    XCTAssertTrue(metric.waitForExistence(timeout: 10))
-    if !metric.isSelected { metric.tap() }
+    let trends = tabs["Trends"]
+    XCTAssertTrue(trends.wait(for: \.isHittable, toEqual: true, timeout: 10))
+    trends.tap()
+    XCTAssertTrue(app.navigationBars["Trends"].waitForExistence(timeout: 10))
+    tapWhenEnabled(app.buttons["Growth"])
     for (label, units, weightValue, lengthValue) in [
       (Self.measurement, "Metric", "4.2", nil as String?),
       (Self.convertedMeasurement, "Imperial", "21", "9.5"),
     ] {
-      let measurement = row("growthRow", labeled: label, in: app)
+      let measurement = row("trendsRow", labeled: label, in: app)
       app.buttons["addMeasurement"].tap()
       let save = app.buttons["entrySave"]
       XCTAssertFalse(save.isEnabled)
@@ -165,8 +163,6 @@ extension QuickLogScreenshotTests {
         try shoot(app, scroll: scroll, named: "timeline-light-\(page)")
       }
     }
-
-    try captureGrowthEntries(app)
   }
 
   @MainActor
@@ -181,25 +177,5 @@ extension QuickLogScreenshotTests {
     try shoot(app, named: "timeline-edit-bottle-light")
     app.buttons["Cancel"].tap()
     XCTAssertTrue(editor.waitForNonExistence(timeout: 10))
-  }
-
-  @MainActor
-  private func captureGrowthEntries(_ app: XCUIApplication) throws {
-    app.tabBars.buttons["Growth"].tap()
-    XCTAssertTrue(app.navigationBars["Growth"].exists)
-    let measurement = row("growthRow", labeled: Self.convertedMeasurement, in: app)
-    XCTAssertTrue(measurement.waitForExistence(timeout: 10))
-    XCTAssertTrue(measurement.isHittable)
-    let picker = app.segmentedControls["growthDisplayUnits"]
-    XCTAssertTrue(picker.buttons["Metric"].isSelected)
-    try shoot(app, scroll: app.scrollViews.firstMatch, named: "growth-light-1")
-    XCTAssertTrue(row("growthRow", labeled: Self.measurement, in: app).isHittable)
-    picker.buttons["Imperial"].tap()
-    for label in ["Weight 9.26 lb", "Weight 21 lb, Length 9.5 in"] {
-      let entry = row("growthRow", labeled: label, in: app)
-      XCTAssertTrue(entry.waitForExistence(timeout: 10) && entry.isHittable, label)
-    }
-    try shoot(app, scroll: app.scrollViews.firstMatch, named: "growth-light-2")
-    picker.buttons["Metric"].tap()
   }
 }

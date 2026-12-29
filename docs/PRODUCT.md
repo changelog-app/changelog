@@ -17,6 +17,7 @@ beyond selected backend dependencies.
 - [x] Editable timeline with delete and undo: swipe an entry, or confirm in the editor ([owner choice A on #770](https://github.com/changelog-app/changelog/issues/770)).
 - [x] Next-feed estimate using a parent-set interval.
 - [x] Raw growth measurements in metric or imperial units. Free-text notes in Timeline.
+- [ ] Trends: feeding, diapers, pumping and growth by week or month, recorded values only ([design](design/trends-addendum.md)).
 - [ ] Two-caregiver sync.
 - [ ] Live Activity: partner's running feed on both Lock Screens.
 - [x] Pumping (timer or past entry, amount) and bottle milk type (breast milk / formula).
