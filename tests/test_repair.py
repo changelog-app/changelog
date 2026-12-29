@@ -252,7 +252,7 @@ class RepairTests(unittest.TestCase):
                       "head": PR["head"] | {"ref": "mac-builder/70-900"}}
         done = {"name": "ci-core", "app": {"id": 15368}, "head_sha": HEAD, "id": 5, "status": "completed", "conclusion": "success"}
         red, runs = done | {"conclusion": "failure"}, []
-        def rounds(comments=(), pr=clean, check=done, held=(), idea=(), builds=(), timeline=(), live=None, switch="on", fails=None, more=(), halted=(), checked=(7,), queue="clear"):
+        def rounds(comments=(), pr=clean, check=done, held=(), idea=(), builds=(), timeline=(), live=None, switch="on", fails=None, more=(), halted=(), checked=(7,), queue="clear", mac=((7, HEAD, "e" * 40, False),)):
             """(note, who was asked): `builder` with the idea's number, `copilot`, `repair` for a design, or nobody."""
             said, asked = [], []
             def api(path, **_):
@@ -284,7 +284,7 @@ class RepairTests(unittest.TestCase):
                                credential=credential, queue=lambda *_: queue,
                                repair=lambda *_: asked.append(("repair", "")), owner_id=lambda _: 17)
             env = {"COMMENT_TOKEN": "his", "GITHUB_REPOSITORY": REPO, "FACTORY_ALLOWED_AUTHORS": '["lead", "kivarsha"]', "BUILDER_FIXES": switch,
-                   "CHECKED": json.dumps([[n, HEAD, *held] for n in checked])}
+                   "CHECKED": json.dumps([[n, HEAD, *held] for n in checked]), "CONFLICTS": json.dumps(mac) if mac else ""}
             with tempfile.TemporaryDirectory() as folder, contextlib.redirect_stdout(io.StringIO()), \
                     patch.dict(os.environ, env | {"GITHUB_OUTPUT": f"{folder}/out"}):
                 self.worker["main"]()
@@ -325,6 +325,12 @@ class RepairTests(unittest.TestCase):
         self.assertEqual(rounds(reviewed(HEAD), pr=dirty)[1], build)  # That run merges `main` as well.
         self.assertEqual(rounds(pr=dirty, check=red)[1], build)
         self.assertEqual(rounds(pr=dirty)[1], [("copilot", self.worker["conflict_text"](7, HEAD, "e" * 40))])
+        # 2026-12-29: both changed an app source file (`repair.for_mac`), so someone has to run the app. For exactly this version.
+        said, asked = rounds(pr=dirty, mac=[[7, HEAD, "e" * 40, True]])
+        self.assertEqual((asked, "Fix round 1 of 2 for merge conflict: starting the Mac builder." in said), (build, True))
+        self.assertIn("switched off. Start the Mac builder by hand for #70.", rounds(pr=dirty, mac=[[7, HEAD, "e" * 40, True]], switch="")[0])
+        for moved in ([], [[7, old, "e" * 40, True]], [[8, HEAD, "e" * 40, True]], [[7, HEAD, "f" * 40, False]]):  # Next pass.
+            self.assertEqual(rounds(pr=dirty, mac=moved), ("", []))
         # Owner 2026-12-28: next to other builds, never twice for one idea. Copilot's merge needs no Mac.
         other, twin = ({"status": "in_progress", "display_title": f"Mac builder pilot, idea {n}"} for n in (170, "070, newest version"))
         self.assertEqual(rounds(pr=dirty, builds=[other, twin])[1][0][0], "copilot")
@@ -396,7 +402,8 @@ class RepairTests(unittest.TestCase):
                 told = {"comments": [*options.get("comments", ()), bot(said.removeprefix("body="))]}
                 self.assertEqual(rounds(**options | told), ("", []))
         design = ("repair", "")
-        self.assertEqual(rounds(pr=by_hand | {"mergeable_state": "dirty"}), ("", [design]))  # Only the merge: see `repair`.
+        for mac in ((), [[7, HEAD, "e" * 40, False]]):  # Only the merge: see `repair`. `stop` looks at the builder's alone.
+            self.assertEqual(rounds(pr=by_hand | {"mergeable_state": "dirty"}, mac=mac), ("", [design]))
         self.assertEqual(rounds(reviewed(HEAD), pr=by_hand | {"labels": DESIGN}), ("", [design]))
         self.assertEqual(rounds(reviewed(HEAD), pr=mine | copilots | {"labels": DESIGN})[1], build)  # The label alone makes no design.
 
@@ -481,7 +488,7 @@ class RepairTests(unittest.TestCase):
             with contextlib.redirect_stdout(log), patch.dict(os.environ, BUILD=build, DROPPED=dropped, WAITS=waits):
                 worker["main"]()
             told = len(said) - len(before)
-            self.assertEqual((len(re.findall("No Mac for #|Planned idea #|Build of #|waits for a person", log.getvalue())), log.getvalue().count("::warning::")), (len(made) + told, told * (not dropped and not waits)))
+            self.assertEqual((len(re.findall("No Mac for #|Planned idea #|Build of #|waits\\.", log.getvalue())), log.getvalue().count("::warning::")), (len(made) + told, told * (not dropped and not waits)))
             return made + ["told"] * told
         self.assertEqual(started(run()), [70])
         plain = "Mac builder pilot, idea {}"
@@ -1037,9 +1044,26 @@ class StopTests(unittest.TestCase):
         jobs = load_workflow(WORKFLOWS / "factory-controller.yml")["jobs"]
         self.assertEqual(jobs["repair"]["steps"][0]["env"]["CHECKED"], "${{ needs.stop.outputs.checked }}")
         self.assertEqual(jobs["stop"]["outputs"]["checked"], "${{ steps.stop.outputs.checked }}")
+        self.assertEqual(jobs["repair"]["steps"][0]["env"]["CONFLICTS"], "${{ needs.stop.outputs.conflicts }}")
+        self.assertEqual(jobs["stop"]["outputs"]["conflicts"], "${{ steps.stop.outputs.conflicts }}")
         # One start per pass: what `repair` started, `builder-restart` doesn't add to.
         self.assertEqual(jobs["repair"]["outputs"]["started"], "${{ steps.repair.outputs.started }}")
         self.assertIn("needs.repair.outputs.started != 'true'", jobs["builder-restart"]["if"])
+
+    def test_a_conflict_in_app_source_goes_to_the_mac_builder(self):
+        # 105 conflicts to 2026-12-26, all merged by Copilot: 24 of 48 rounds after one in app source were red, 11 of 37 with tests only.
+        from scripts.factory import repair
+        pull = PR | {"user": {"id": 368122559, "type": "Bot", "login": "app"}, "head": {"sha": HEAD, "ref": "mac-builder/70-900", "repo": REPOSITORY}}
+        def for_mac(files, wrong=(), state="dirty", **change):
+            request = lambda _, path: {"sha": BASE} if path == "commits/main" else {"mergeable_state": state}
+            with patch.object(repair.mac_builder, "history"), patch.object(repair.mac_builder, "merge", return_value=("t", files, ["CONFLICT"], list(wrong))):
+                return repair.for_mac(request, pull | change, REPO)
+        for files, options, solver in ((["docs/PRODUCT.md", "App/TodayScreen.swift"], {}, True), (["Packages/Core/Sources/Core/Summary.swift"], {}, True),
+                                       (["AppTests/A.swift", "QuickLogUITests/A.swift", "scripts/screenshot-sets/today.json"], {}, False),
+                                       (["App/A.swift"], {"wrong": [".github/workflows/ci.yml"]}, False)):  # The builder refuses that merge.
+            self.assertEqual(for_mac(files, **options), [7, HEAD, BASE, solver], files)
+        for options in ({"state": "clean"}, {"head": pull["head"] | {"ref": "copilot/x"}}):
+            self.assertIsNone(for_mac(["App/A.swift"], **options))
 
     def test_infra_red_reruns_once_then_one_issue_line_and_never_a_round_or_copilot(self):
         # Retro 2026-12-19: #428 spent 3 Copilot rounds on CI plumbing (simctl launch race, "Incompatible device",

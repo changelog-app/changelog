@@ -220,7 +220,9 @@ in line, so start it again later. GitHub runs at most five Mac jobs at a time, t
 included. The rest wait for a free Mac.
 
 There is one exception. If a single open pull request from the builder is in the way and its quick
-Linux checks have passed, the new build starts on top of it, before any review. You won't see a pull
+Linux checks have passed, the new build starts on top of it, together with everything on `main`,
+before any review. If that pull request conflicts with `main`, the idea waits until it has merged, and
+its line on the board says so. You won't see a pull
 request for the new one yet. The board shows the idea as **Built, waiting**, and its pull request opens
 by itself after the first one has merged, usually within minutes and without a Mac. If the first one is
 closed without a merge, the build on top is thrown away. The factory says so on the idea and builds it
@@ -249,7 +251,8 @@ has to look at it. Starting the builder by hand runs the same check.
 
 Copilot no longer builds anything for the app, even while the variable is off. It draws the designs,
 merges `main` into a pull request when a conflict is the only problem, and reviews major dependency
-updates. If the factory files a follow-up because an idea was delivered only in part, no builder picks
+updates. If the conflict is in the app's own code, the Mac builder solves it as a fix round, because
+someone has to run the app afterwards. If the factory files a follow-up because an idea was delivered only in part, no builder picks
 that up. A comment on it says so, and it waits until someone starts the rest by hand.
 
 Fix rounds can also start by themselves, at most two per pull request, while the variable

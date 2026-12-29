@@ -174,7 +174,7 @@ def pull_facts(row):
     # `fixes` from the body is a fallback; `closing_links` replaces it with GitHub's own same-repository links.
     base = (row.get("base") or {}).get("repo") or {}
     fork = (row["head"].get("repo", base) or {}).get("id") != base.get("id")
-    return {"head": row["head"]["ref"], "fork": fork, "merged": row.get("merged_at"), "draft": row.get("draft", False),
+    return {"head": row["head"]["ref"], "sha": row["head"].get("sha"), "fork": fork, "merged": row.get("merged_at"), "draft": row.get("draft", False),
             "merge_sha": row.get("merge_commit_sha"),
             "fixes": sorted({int(n) for n in CLOSES.findall(row.get("body") or "")}),
             "part": sorted({int(n) for n in PART_LINE.findall(row.get("body") or "")})}
@@ -208,7 +208,7 @@ def items(source, since=None):
     begun = stamp(datetime.now(timezone.utc) - timedelta(minutes=5))
     for row in source.pages("repos/" + source.repo + "/issues?" + urlencode(query)):
         known[row["number"]] = issue_facts(row) | {k: v for k, v in known.get(row["number"], {}).items()
-                                                   if k in ("head", "fork", "merged", "draft", "merge_sha", "fixes", "part")}
+                                                   if k in ("head", "sha", "fork", "merged", "draft", "merge_sha", "fixes", "part")}
     page, touched = 1, set()
     while True:
         batch = source.get(f"repos/{source.repo}/pulls?state=all&sort=updated&direction=desc&per_page=100&page={page}")

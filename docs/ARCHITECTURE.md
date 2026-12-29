@@ -738,7 +738,7 @@ ci-core and never parks (#684, #679 2026-12-25: parked before `stop` could diagn
 
 Repair (job `repair`): a design (`drawn`: branch `copilot/*` + label `factory:design`) gets every round from Copilot, as below.
 Everything else, `app_round`: Mac builder's PR → fix round on a Mac, two per PR; conflict its only problem → `@copilot` merges `main`,
-counts as a round. No round left, switched off (`MAC_BUILDER_FIXES`), ended without a new version for an hour, idea closed or
+in app source a fix round instead (`repair.for_mac`, git merges both in job `stop`); either counts as a round. No round left, switched off (`MAC_BUILDER_FIXES`), ended without a new version for an hour, idea closed or
 rejected, failed in the merge queue, or last Copilot session died → bot note `Held: …` once per version, with reason and way on
 (`factory-held:v1:<head>:<code>`; board: "Stopped, needs a look by hand" or "a fix by hand"). PR someone gave Copilot by hand: merge of `main` only, else held.
 A person's own PR: admission's notes.
@@ -1108,7 +1108,7 @@ per PR at most. Job `builder-restart` starts a build again that GitHub never gav
 the builder's own run its screens.
 Any number at once, one per idea (`assignment.ahead`: of two in each other's way the later one stops). Overlap check before it starts: at most
 two app source files shared with each piece of current work; until it ends, its idea counts as current work for assignment. One open builder PR in
-the way → builds on top of it, pushes only its branch; a later run without a Mac puts it on `main` and opens the PR (ADR 0026, table). Review: narrower
+the way → builds on top of it merged with `main` (in conflict: waits for its merge), pushes only its branch; a later run without a Mac puts it on `main` and opens the PR (ADR 0026, table). Review: narrower
 must-fix on those branches.
 
 QA tour: CI job `qa-tour` runs on the nightly main dispatch (backstop for PRs that skip
