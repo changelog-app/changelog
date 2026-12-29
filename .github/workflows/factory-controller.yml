@@ -16,6 +16,8 @@ on:
     - cron: '13,43 * * * *'
 
 permissions: {}
+# Checkouts leave out the design mockups: 79 of 82 MiB, minutes on a slow connection, and the next run waits for every job.
+# No job here opens one. `privacy` scans everything and keeps the full checkout.
 concurrency:
   # Each push gets its own privacy scan; a newer pending run must never cancel it.
   group: ${{ github.event_name == 'push' && format('factory-privacy-{0}', github.sha) || format('factory-controller-{0}', github.ref) }}
@@ -61,7 +63,7 @@ jobs:
     permissions: {contents: read, issues: write}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with: {ref: main, persist-credentials: false}
+        with: {ref: main, persist-credentials: false, sparse-checkout: "/*\n!/docs/design/mockups/", sparse-checkout-cone-mode: false}
       - id: token
         uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc # v3.4.0
         with:
@@ -104,7 +106,7 @@ jobs:
       sweep: ${{ steps.drill.outputs.sweep }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with: {ref: main, persist-credentials: false}
+        with: {ref: main, persist-credentials: false, sparse-checkout: "/*\n!/docs/design/mockups/", sparse-checkout-cone-mode: false}
       - id: drill
         env:
           GH_TOKEN: ${{ github.token }}
@@ -135,9 +137,7 @@ jobs:
       dropped: ${{ steps.select.outputs.dropped }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          ref: main
-          persist-credentials: false
+        with: {ref: main, persist-credentials: false, sparse-checkout: "/*\n!/docs/design/mockups/", sparse-checkout-cone-mode: false}
       - id: select
         env:
           GH_TOKEN: ${{ github.token }}
@@ -399,7 +399,7 @@ jobs:
       reasons: ${{ steps.admit.outputs.reasons }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with: {ref: main, persist-credentials: false}
+        with: {ref: main, persist-credentials: false, sparse-checkout: "/*\n!/docs/design/mockups/", sparse-checkout-cone-mode: false}
       - id: token
         uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc # v3.4.0
         with:
@@ -437,7 +437,7 @@ jobs:
     permissions: {actions: read, contents: read, pull-requests: write, issues: write}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with: {ref: main, persist-credentials: false}
+        with: {ref: main, persist-credentials: false, sparse-checkout: "/*\n!/docs/design/mockups/", sparse-checkout-cone-mode: false}
       - run: python3 -m scripts.factory.dependabot_policy
         env:
           GH_TOKEN: ${{ github.token }}
@@ -462,7 +462,7 @@ jobs:
       pull-requests: write
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with: {ref: main, persist-credentials: false}
+        with: {ref: main, persist-credentials: false, sparse-checkout: "/*\n!/docs/design/mockups/", sparse-checkout-cone-mode: false}
       - id: stop
         run: python3 -m scripts.factory.repair stop
         env:
@@ -484,7 +484,7 @@ jobs:
       issues: write
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with: {ref: main, persist-credentials: false}
+        with: {ref: main, persist-credentials: false, sparse-checkout: "/*\n!/docs/design/mockups/", sparse-checkout-cone-mode: false}
       - run: python3 -m scripts.factory.repair plan
         env:
           GH_TOKEN: ${{ github.token }}
@@ -1434,7 +1434,7 @@ jobs:
     permissions: {contents: read, issues: write, pull-requests: write}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with: {ref: main, persist-credentials: false}
+        with: {ref: main, persist-credentials: false, sparse-checkout: "/*\n!/docs/design/mockups/", sparse-checkout-cone-mode: false}
       - env:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
@@ -1459,7 +1459,7 @@ jobs:
       actions: ${{ steps.design.outputs.actions }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with: {ref: main, persist-credentials: false}
+        with: {ref: main, persist-credentials: false, sparse-checkout: "/*\n!/docs/design/mockups/", sparse-checkout-cone-mode: false}
       - id: design
         env:
           GH_TOKEN: ${{ github.token }}
@@ -1655,7 +1655,7 @@ jobs:
     permissions: {actions: read, contents: read, pull-requests: write, issues: write}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with: {ref: main, persist-credentials: false}
+        with: {ref: main, persist-credentials: false, sparse-checkout: "/*\n!/docs/design/mockups/", sparse-checkout-cone-mode: false}
       - env:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
@@ -1686,7 +1686,7 @@ jobs:
     permissions: {actions: write, checks: read, contents: read, issues: write, pull-requests: read}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with: {ref: main, persist-credentials: false}
+        with: {ref: main, persist-credentials: false, sparse-checkout: "/*\n!/docs/design/mockups/", sparse-checkout-cone-mode: false}
       - id: token
         uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc # v3.4.0
         with:
@@ -1717,7 +1717,7 @@ jobs:
     permissions: {actions: read, contents: read, issues: write}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with: {ref: main, persist-credentials: false}
+        with: {ref: main, persist-credentials: false, sparse-checkout: "/*\n!/docs/design/mockups/", sparse-checkout-cone-mode: false}
       - env:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
@@ -1736,7 +1736,7 @@ jobs:
     permissions: {actions: write, contents: read, issues: read, pull-requests: read}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with: {ref: main, persist-credentials: false}
+        with: {ref: main, persist-credentials: false, sparse-checkout: "/*\n!/docs/design/mockups/", sparse-checkout-cone-mode: false}
       - env:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}

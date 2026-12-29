@@ -69,6 +69,12 @@ class AssignmentIsolationTests(unittest.TestCase):
                 if not search:  # Nobody waits for its result.
                     self.assertEqual((runs("assign"), runs("builder-restart")), (False, False))
 
+    def test_only_the_privacy_scan_downloads_the_design_mockups(self):
+        jobs = load_workflow(WORKFLOWS / "factory-controller.yml")["jobs"]
+        full = {name: step["with"] for name, job in jobs.items() for step in job["steps"]
+                if step.get("uses", "").startswith("actions/checkout@") and "sparse-checkout" not in step["with"]}
+        self.assertEqual(full, {"privacy": {"ref": "main", "fetch-depth": 0, "persist-credentials": False}})
+
     def test_environment_jobs_skip_pull_request_events(self):
         # Closed-PR runs deploy from refs/pull/N/merge, which main-only environments reject.
         jobs = load_workflow(WORKFLOWS / "factory-controller.yml")["jobs"]

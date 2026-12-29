@@ -440,7 +440,9 @@ scheduled runs currently unreliable. `wake` job defines sweep once
 edited) or dispatch. Sweep adds Dependabot triage, repair health and
 repair, decisions and stall notes. `autonomy` (upkeep) runs on sweeps and after completed push CI on `main` only; full
 suite and nightly wake nothing (Actions token), next sweep reads them. Closed PR: no `assignment-plan`, nothing starts
-then. Pushes to `main` run
+then. Checkouts leave out `docs/design/mockups/` (79 of 82 MiB; on a slow connection up to 11 min, and passes run one at
+a time). Only `privacy` takes everything, history included. Same in Factory project. Rule: `LEAN` in
+`workflow-invariants.rb`. Pushes to `main` run
 only the privacy scan. No self-dispatch. Actions-token runs emit no
 `workflow_run`, so Factory Review (every run) and planner retries end with
 one controller dispatch (#213 stall); autonomy logs it as `bot_dispatch`,

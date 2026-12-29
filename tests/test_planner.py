@@ -285,6 +285,17 @@ class PlanTests(unittest.TestCase):
             with self.subTest(required=required, shots=shots), self.assertRaises(InvalidPlan) as error:
                 check_design(parse_plan(json.dumps(example() | {"design_shots": shots})), approved, required)
             self.assertEqual(error.exception.reason, PlanReason.DESIGN_SHOTS)
+        with tempfile.TemporaryDirectory() as root:  # The controller's checkout: on Git's list, picture left out.
+            subprocess.run(["git", "init", "-q", root], check=True)
+            (Path(root) / mockup).parent.mkdir(parents=True)
+            for name in (mockup, mockup.replace("light", "night")):
+                (Path(root) / name).touch()
+            subprocess.run(["git", "-C", root, "add", mockup], check=True)
+            (Path(root) / mockup).unlink()
+            check_design(plan, True, [mockup], root)
+            with self.assertRaises(InvalidPlan):
+                check_design(parse_plan(json.dumps(example() | {"design_shots": {mockup.replace("light", "night"): "a"}})),
+                             False, root=root)
 
     def test_rejects_duplicate_keys_and_large_or_malformed_output(self):
         for raw, reason in (('{"risk":"low","risk":"high"}', "bad_keys"),
