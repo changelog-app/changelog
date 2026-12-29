@@ -41,9 +41,9 @@ class Repo:
     """Fake GitHub: issue events newest first, issues newest first, CI runs, Mac builds, open planned ideas, sync runs;
     records dispatches."""
 
-    def __init__(self, events=(), issues=(), ci_runs=(), runs=(), halted=False, builds=(), planned=()):
+    def __init__(self, events=(), issues=(), ci_runs=(), runs=(), halted=False, builds=(), planned=(), comments=()):
         self.events, self.issues, self.ci_runs, self.runs = list(events), list(issues), list(ci_runs), list(runs)
-        self.builds, self.planned = list(builds), planned
+        self.builds, self.planned, self.comments = list(builds), planned, list(comments)
         self.halted, self.posts = halted, []
 
     def get(self, path):
@@ -52,6 +52,8 @@ class Repo:
         if path.startswith(f"repos/{REPO}/issues/events"):
             page = int(path.rsplit("page=", 1)[1])
             return self.events[100 * (page - 1):100 * page]
+        if path.startswith(f"repos/{REPO}/issues/comments?"):
+            return self.comments[:100]
         if "labels=plan%3Aposted&state=open" in path:
             return [{"number": n} for n in self.planned]
         if path.startswith(f"repos/{REPO}/issues?"):
@@ -81,6 +83,7 @@ class ChangesTests(unittest.TestCase):
     def test_stage_inputs_only(self):
         cases = [(event("labeled", "x", 1, label={"name": "plan:posted"}), True),
                  (event("labeled", "x", 1, label={"name": "factory:critic-pass"}), False),
+                 (event("unlabeled", "x", 1, label={"name": "factory:parked"}), True), (event("blocked_by_removed", "x", 1), True),
                  (event("assigned", "x", 1, assignee={"login": "Copilot"}), True),
                  (event("assigned", "x", 1, assignee={"login": "someone"}), False),
                  (event("added_to_merge_queue", "x", 1), True), (event("merged", "x", 1), True),
@@ -111,6 +114,18 @@ class ChangesTests(unittest.TestCase):
         self.assertEqual(sorted(changed), [5, 9, 12, 13, 14, 16])
         self.assertEqual(changed[12], "2026-12-23T14:40:00Z")
         self.assertTrue(complete)
+
+    def test_a_review_or_fix_round_changes_its_pr_and_talk_does_not(self):
+        def comment(n, body, when="2026-12-23T14:30:00Z", kind="Bot"):
+            return {"issue_url": f"https://api.github.com/repos/{REPO}/issues/{n}", "created_at": when, "body": body,
+                    "user": {"login": "x", "type": kind}}
+        review = '<!-- gh-aw-execution: {"aw_workflow_id":"factory-review","run_id":"5"} -->'
+        repo = Repo(comments=[
+            comment(1, "<!-- factory-review-requested:v1:a -->"), comment(2, review), comment(3, "Fix round 2 of 2 for x: y."),
+            comment(4, "A thought."), comment(5, "Fix round 2 of 2 for x: y.", kind="User"),
+            comment(6, review, "2026-12-23T13:59:00Z")])  # Only edited since.
+        changed, _ = pw.changes(repo.get, REPO, datetime(2026, 12, 23, 14, tzinfo=timezone.utc))
+        self.assertEqual(sorted(changed), [1, 2, 3])
 
     def test_mac_builds_queued_started_or_over_change_their_open_idea(self):
         before, at = "2026-12-23T12:00:00Z", "2026-12-23T14:30:00Z"

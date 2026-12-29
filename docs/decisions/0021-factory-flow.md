@@ -58,13 +58,28 @@ hold only up to the plan; no build or open PR in hand = still "on hold" now.
 Starting a build by hand = no rescue, unless that idea's build before failed.
 Mac wait includes jobs no Mac ever took. Planning and review times come from
 the run each plan and review comment names; a design request names none, there
-the planner run that started with the idea counts. Project reads build runs,
-not their jobs (owner 2026-12-28, from chat: card stayed in Planned): idea
+the planner run that started with the idea counts. On the Project an idea is
 Building from dispatch until the run is over, however it ends, then back until
-its PR is open. Exception (2026-12-28, ADR 0026): build pushed on top of another
+its PR is open (owner 2026-12-28, from chat: card stayed in Planned). Exception (2026-12-28, ADR 0026): build pushed on top of another
 PR = own stage "Built, waiting" until its PR opens or the factory's comment says
-dropped. Known from branches `mac-builder/*` without a PR. Mac minutes = PR and
-merge-queue runs.
+dropped. Known from branches `mac-builder/*` without a PR.
+
+Mac minutes = builds + PR and merge-queue runs, in both views. Amended
+2026-12-29 (owner, from chat: progress easy to follow in Project and
+dashboard): until then Project read build runs, not their jobs, so #799 showed
+46 there and 94 on the dashboard (48 building). Rule came with the Building
+stage, which needs no job; it saved reads. Two needs now: same total, and a run
+says `in_progress` during its Linux jobs too, so only its Mac job proves that a
+Mac was free. Cost: one read per build; update reads only open ideas' builds
+that aren't over or failed.
+
+"Right now" (owner 2026-12-29, from chat): each open idea says in one line what
+it waits for and who moves it on. One source, `Flow.step` in the shared record;
+Project field and dashboard show the same words. Fixed phrases + issue numbers,
+no title or comment text. Facts don't settle it → "being checked" or "the
+factory checks", never a guess. Display only: nothing starts, stops or
+selects on it. No label, no second tracker. Every update rewrites all open ideas:
+one closing changes what others wait for.
 
 Manual recovery is counted as incidents from evidence, not raw actions under
 a shared login (`flow.Incidents`).

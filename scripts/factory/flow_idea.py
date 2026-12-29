@@ -146,7 +146,7 @@ def story(f, n, logs):
     return {"n": n, "title": rec["title"], "url": rec["url"], "open": rec["open"], "start": told[0][0], "end": told[-1][1],
             "road": told, "sums": sums, "builds": list(made.values()), "rounds": rounds(f, rec["prs"]),
             "building": any(f.runs[rid]["status"] != "completed" for rid in made),
-            "unread": unread(f, made, logs),
+            "unread": unread(f, made, logs), "mac": (f.mac_minutes(n), sum(map(f.mac_minutes, rec["prs"]))),
             "by_hand": any(f.kind(p) == "Off-factory PR" for p in rec["prs"])}
 
 
@@ -343,6 +343,9 @@ def html(mine, base, other=None):
         f'<div><i class="swatch {tone}"></i><b>{lasted(kind(mine["sums"], k))}</b><span>{words}</span>'
         f'{change(kind(mine["sums"], k), kind(against["sums"], k), other, over)}</div>'
         for (k, words), tone in zip(KINDS, ("g2", "g4", "wait g1")))
+    built, tested = mine["mac"]
+    # The Project's "Mac minutes", in its unit.
+    busy = f'<p class="small">Macs worked on this idea for {built + tested} min: {built} building it, {tested} testing it.</p>' if any(mine["mac"]) else ""
     notes = []
     if not other:
         notes.append(f'"Typical before" is the average of the middle half of the {count(base["count"], "idea")} merged from '
@@ -356,7 +359,7 @@ def html(mine, base, other=None):
         notes.append("Some details of these Mac builds couldn't be read, so part of their tests counts as writing.")
     return (f'<h3><a href="{esc(mine["url"])}">#{mine["n"]}</a> {esc(mine["title"])}</h3>'
             f'<p class="big">{lasted(now)} <span>from idea to {"now, not merged yet" if mine["open"] else "merged"}</span> '
-            f'{change(now, was, other, over)}</p><div class="kinds">{numbers}</div>{road(mine, against, name)}'
+            f'{change(now, was, other, over)}</p><div class="kinds">{numbers}</div>{busy}{road(mine, against, name)}'
             f'<div class="heads" aria-hidden="true"><b>This idea</b><span>{"#" + str(other["n"]) if other else "Before"}</span></div>'
             f'{chapters(mine, against)}<p class="small">{" ".join(notes)}</p>')
 

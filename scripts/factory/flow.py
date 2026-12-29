@@ -94,6 +94,12 @@ def spans(events, on, off, now, **match):
     return out
 
 
+def refs(numbers):
+    """#1, #2 and #3"""
+    *rest, last = (f"#{n}" for n in sorted(numbers))
+    return f"{', '.join(rest)} and {last}" if rest else last
+
+
 def without(a, b, cuts):
     """The parts of [a, b) outside every span in `cuts`."""
     out = []
@@ -204,7 +210,7 @@ class Flow:
         """The branch of a Mac build that has no pull request yet: it opens once the one the build stands on has merged (ADR 0026)."""
         gone = {f"mac-builder/{n}-{e['dropped']}" for e in self.events.get(n, []) if e.get("dropped")}
         gone |= {self.items[p].get("head") for p in self.prs_of[n]}
-        return next((branch for branch in self.snap.get("pushed", []) if built_idea(branch) == n and branch not in gone), None)
+        return next((branch for branch in self.snap.get("pushed", {}) if built_idea(branch) == n and branch not in gone), None)
 
     def agent(self, n, name):
         """[(start, end)] of the factory's own agent runs that ended in a comment here, by workflow (`event_facts`)."""
@@ -359,6 +365,7 @@ class Flow:
             "rounds": len(rounds), "red": sum(r[2] == "red" for r in rounds),
             "mac": sum(self.mac_minutes(p) for p in {n, *prs}), "lead_h": hours(filed, merged_at), "prs": prs,
             "closed": ts(item["closed"]),
+            "now": self.step(n) if item["idea"] and item["state"] == "open" else None,
         }
 
     def blocked(self, n):
@@ -372,72 +379,169 @@ class Flow:
                 out += without(a, b, closed)
         return out
 
+    def blockers(self, n):
+        """What an open idea waits for before it starts: open `blocked by` issues and its own open design task. None = an issue
+        in another repository, whose state can't be seen here."""
+        on = {}
+        for e in sorted(self.events.get(n, []), key=lambda e: e["t"] or ""):
+            if e["e"] in ("blocked_by_added", "blocked_by_removed"):
+                on[e["blocker"]] = e["e"] == "blocked_by_added"
+        opened = lambda m: self.items.get(m, {}).get("state") == "open"
+        return ({m for m, still in on.items() if still and (m is None or opened(m))}
+                | {m for m, i in self.items.items() if i.get("design_for") == n and opened(m)})
+
+    def on_mac(self, n, pr, run):
+        """`step` while a Mac build isn't over. A run counts as `in_progress` during its Linux jobs too: only the Mac's own job says
+        that there is one."""
+        jobs, begun = self.jobs.get(run["id"]), ts(run["started"])
+        if jobs is None:
+            return "Mac build started, being checked", begun
+        fixes = sorted((ts(e["t"]), e["fix"]) for e in self.events.get(pr, []) if e.get("fix"))
+        # Started again without a Mac it is still that round. After a build that ended well it is one started by hand.
+        asked = fixes and fixes[-1][0] - CREATION
+        ours = fixes and asked <= ts(run["created"]) and not any(
+            r["conclusion"] == "success" and asked <= ts(r["created"]) < ts(run["created"]) for r in self.builds[n])
+        fix = f"Fix round {fixes[-1][1]} of 2, " if ours else "Fix started by hand, " if pr else ""
+        mac = next((j for j in jobs if is_mac(j) and j["attempt"] == run["attempt"]), None)
+        if mac and mac["conclusion"] in ("success", "skipped"):
+            return "Built, on its way to review", ts(mac["completed"])
+        if mac and mac["runner"] and not mac["conclusion"]:
+            return fix + "on a Mac now" if fix else "Being built on a Mac", ts(mac["started"])
+        return fix + "waits for a free Mac" if fix else "Waits for a free Mac", begun
+
+    def after_build(self, n):
+        """`step` once every Mac build is over and none left a pull request; None if the next one may still start by itself
+        (`assignment.had_build`, controller job `builder-restart`)."""
+        for run in reversed(self.builds.get(n, [])):
+            when, own = ts(run["updated"]), self.events.get(n, [])
+            if any(e.get("dropped") == run["id"] for e in own):
+                return None
+            if run["conclusion"] == "failure" and run["attempt"] == 1:
+                if run["id"] not in self.jobs:
+                    return "Mac build failed, being checked", when
+                macs = [j for j in self.jobs[run["id"]] if is_mac(j) and j["conclusion"] != "skipped"]
+                if not macs:
+                    continue  # Refused on Linux: it built nothing.
+                if not any(j["runner"] for j in macs):
+                    again = "newest version" in run["title"] and not any(e.get("no_mac") == run["id"] for e in own)
+                    return "Waits for a free Mac" if again else "Got no Mac, needs a restart by hand", when
+                if not any(name.startswith("Agent") for j in macs for name, *_ in j.get("steps", [])):
+                    return "Mac build failed early, being checked", when
+            return "Stopped, needs a restart by hand", when
+        return None
+
     def step(self, n):
-        """(what is happening, since) for an open idea being worked on; "line" while it waits for its turn (seat,
-        blocker, or a follow-up that carries the rest); "hold" under a label of IDEA_HOLDS. `since` is None when no
-        event says when the step began. The newest open PR stands for the idea, as in `stage`."""
+        """(what an open idea waits for and who moves it on, since when): the one line the Project and the dashboard show. Never a
+        guess: facts that don't settle it read "being checked" or "the factory checks". Display only, nothing may start or stop
+        on it. `since` is None when no event says when. The newest open PR stands for the idea, as in `stage`."""
         item, stage = self.items[n], self.stage(n)
         pr = max((p for p in self.prs_of[n] if self.items[p]["state"] == "open"), default=None)
-        rows = [n] if pr is None else [n, pr]
+        # A PR that closes a follow-up: that row shows the work.
+        other = pr and n not in self.items[pr].get("fixes", []) and self.items[pr].get("fixes")
+        rows = [n] if pr is None or other else [n, pr]
         labels = {label for m in rows for label in self.items[m]["labels"]}
+        live = [r for r in self.builds.get(n, []) if r["status"] != "completed"]
 
         def latest(kind, where=rows, **match):
             return max((ts(e["t"]) for m in where for e in self.events.get(m, []) if e["e"] == kind and all(
                 e.get(k) == v for k, v in match.items())), default=None)
 
-        def labeled(names, where=rows):
+        def labeled(names):
             """Start of the oldest of these labels still on: a label taken off again says nothing about now."""
-            return min((a for m in where for name in names for a, b in spans(
-                self.events.get(m, []), "labeled", {"unlabeled"}, self.now, label=name) if b == self.now), default=None)
-        if ASK in item["labels"]:
-            return "Waiting for you", labeled([ASK], [n])
-        build = (self.builds.get(n) or [None])[-1]
-        if build and build["status"] != "completed":
-            return ("Being built on a Mac" if build["status"] == "in_progress" else "Waiting for a Mac"), ts(build["started"])
-        holds = self.holds(n) if pr else set(IDEA_HOLDS)
-        if pr and self.items[pr].get("fixes") and n not in self.items[pr]["fixes"]:
-            # The PR closes a follow-up; that row shows the work.
-            return "hold" if set(item["labels"]) & holds else "line"
-        if ASK in labels:
-            return "Waiting for you", labeled([ASK])
-        if labels & holds:
-            return "hold"
+            return min((a for m in rows for a, b, _ in label_spans(self.events.get(m, []), names, self.now) if b == self.now),
+                       default=None)
+
+        def said(fact):
+            """(when, value) of the factory's newest comment with this fact (`flow_fetch.FACTS`)."""
+            return max(((ts(e["t"]), e[fact]) for m in rows for e in self.events.get(m, []) if e.get(fact)),
+                       key=lambda row: row[0], default=(None, None))
+        if ASK in item["labels"] or ASK in labels and not live:
+            return "Waits for your answer", labeled([ASK])
+        if live:
+            return self.on_mac(n, pr, live[-1])
+        if held := labels & (self.holds(n) if pr else set(IDEA_HOLDS)):
+            since, (told, needs) = labeled(held), said("parked")
+            if "factory:halt" in held:
+                return "Stopped until you lift it", since
+            if held == {"factory:parked"} and not said("final")[0]:
+                if told and since and told >= since:
+                    return (f"On hold until #{needs} is done" if needs != "answer" else "Waits for your answer"), since
+                newest = max((e for m in rows for e in self.events.get(m, []) if e["e"] == "labeled" and e["label"] in held),
+                             key=lambda e: e["t"], default={"human": False})
+                return "On hold until someone lifts it" if newest["human"] else "On hold, being checked", since
+            return "Stopped, needs a restart by hand", since
         if labels & set(STUCK):
-            return "Stuck, needs a manual look", labeled(STUCK)
+            return ("Stopped, needs a fix by hand" if pr else "Stopped, needs a restart by hand"), labeled(STUCK)
+        if other:
+            return "Waits for " + refs(other), ts(self.items[pr]["created"])
         if pr:
-            opened, rounds = ts(self.items[pr]["created"]), self.rounds(pr)
-            if stage == "Merge queue":
-                return "In the merge queue", latest("added_to_merge_queue")
-            if stage == "Fixing":
-                return "Fixing a failed test run", max((r[1] for r in rounds if r[2] == "red"), default=None)
-            stopped = max((t for t in (latest("copilot_work_finished"), latest("copilot_work_finished_failure")) if t),
-                          default=None)
-            if stage == "Building":
-                started = latest("copilot_work_started")
-                return ("Copilot stopped, no test run yet", stopped) if stopped and (not started or started < stopped) \
-                    else ("Being built", started or opened)
-            running = [ts(r.get("started") or r["created"]) for r in self.ci_runs[pr]
-                       if r["event"] == "pull_request" and r["status"] != "completed"]
-            if running:
-                return "Tests running", min(running)
-            if not rounds:
-                return "Waiting for tests", max(t for t in (opened, stopped, latest("reopened", [pr])) if t)
-            return ("Tests passed, still a draft" if self.items[pr].get("draft") else "Tests passed, waiting to merge",
-                    max(rounds[-1][1], stopped or opened))
+            return self.in_review(pr, stage, latest, said)
+        merged = max((ts(self.items[p]["merged"]) for p in self.prs_of[n] if self.items[p].get("merged")), default=None)
         if stage == "Building":
-            # Assigned again after an earlier part: being built. Not since: a follow-up carries the rest.
+            # Assigned again after an earlier part: being built. Not since: nobody has said yet who does the rest.
             assigned = latest("assigned", to=COPILOT)
             earlier = [ts(self.items[p]["closed"]) for p in self.prs_of[n]]
-            return ("Being built", assigned) if not earlier or assigned and max(earlier) < assigned else "line"
+            if not earlier or assigned and max(earlier) < assigned:
+                return "Being built by Copilot", assigned
         if stage == "Built, waiting":
-            return "Built, its pull request opens later", ts(build["updated"]) if build else None
+            under = self.snap["pushed"][self.waits(n)]
+            below = [i for i in self.items.values() if i["pr"] and i.get("head") == under and not i.get("fork")]
+            says = "opens for review next" if any(i.get("merged") for i in below) else \
+                f"waits for #{built_idea(under)} to merge" if any(i["state"] == "open" for i in below) else "being checked"
+            return "Built, " + says, ts(self.builds[n][-1]["updated"]) if self.builds.get(n) else None
         if stage == "Design":
             # One label hands over to the other: the design began with the first one, as in `segments`.
             return "Being designed", labeled(DESIGNING) and min(
                 ts(e["t"]) for e in self.events[n] if e["e"] == "labeled" and e["label"] in DESIGNING)
-        if stage == "Idea" and not any(i.get("design_for") == n and i["state"] == "open" for i in self.items.values()):
-            return "Being planned", max(ts(item["created"]), latest("reopened") or ts(item["created"]))
-        return "line"
+        if merged and merged > (latest("reopened") or ts(item["created"])):
+            return "Merged, the factory checks if anything is left", merged
+        if over := self.after_build(n):
+            return over
+        waits, begun = self.blockers(n), latest("reopened") or ts(item["created"])
+        if stage == "Idea" and not any(self.items.get(m, {}).get("design_for") == n for m in waits):
+            return "Being planned", begun
+        planned = latest("labeled", label="plan:posted")
+        if None in waits:
+            return "Waits for other work, being checked", planned
+        if waits:
+            drawn = len(waits) == 1 and self.items[min(waits)].get("design_for") == n
+            return ("Waits for its design, " if drawn else "Waits for ") + refs(waits), max(
+                (t for t in (planned, *(latest("blocked_by_added", blocker=m) for m in waits)) if t), default=None)
+        return "Planned, the factory checks when it can start", planned
+
+    def in_review(self, pr, stage, latest, said):
+        """`step` for the open PR that stands for an idea, with nothing stopping it."""
+        item, rounds = self.items[pr], self.rounds(pr)
+        opened, mac = ts(item["created"]), built_idea(item.get("head"))
+        started = latest("copilot_work_started")
+        stopped = max((t for t in (latest("copilot_work_finished"), latest("copilot_work_finished_failure")) if t), default=None)
+        (asked, state), (fixed, fix) = said("review"), said("fix")
+        read = max((ts(e["t"]) for e in self.events.get(pr, []) if (e.get("agent") or [None])[0] == REVIEW), default=None)
+        if stage == "Merge queue":
+            return "Being merged", latest("added_to_merge_queue")
+        if started and not (stopped and started <= stopped):
+            return ("Copilot is fixing it" if rounds else "Being built by Copilot"), started
+        moved = [ts(r["created"]) for r in self.builds.get(mac, [])] + [t for t in (started, latest("committed")) if t]
+        if fixed and max(moved, default=opened) < fixed - CREATION:
+            return f"Fix round {fix} of 2, being checked", fixed
+        if state == "requested" and not (read and read > asked):
+            return "In review", asked
+        if stage == "Fixing":
+            red = max((r[1] for r in rounds if r[2] == "red"), default=None)
+            return ("Stopped, needs a fix by hand" if mac and fix == 2 else "Tests failed, the factory checks what's next"), red
+        running = [ts(r.get("started") or r["created"]) for r in self.ci_runs[pr]
+                   if r["event"] == "pull_request" and r["status"] != "completed"]
+        if running:
+            return "Being tested", min(running)
+        if stage == "Building":
+            return ("Copilot stopped, the factory checks what's next", stopped) if stopped else ("Being built", opened)
+        since = max(t for t in (opened, stopped, latest("reopened", [pr]), rounds and rounds[-1][1]) if t)
+        if not rounds:
+            return "Waits for its tests to start", since
+        held, _ = said("held")
+        if held and held > (latest("committed") or opened):
+            return "Stopped, needs a look by hand", held
+        return "Tests passed, the factory checks if it can merge", since
 
     def planning(self, n):
         """[(start, end)] the planner worked on an idea: runs that ended in a plan, and the one that starts with every new

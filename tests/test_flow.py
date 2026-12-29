@@ -43,6 +43,11 @@ def item(n, pr=False, **kw):
     return base | kw
 
 
+def said(when, body, **kw):
+    """The factory's own comment, read as from GitHub."""
+    return event_facts({"event": "commented", "created_at": when, "user": {"login": "github-actions[bot]", "type": "Bot"}, "body": body}) | kw
+
+
 def ev(event, when, human=True, **kw):
     return {"e": event, "t": when, "by": "owner" if human else "bot", "human": human, "app": None} | kw
 
@@ -232,62 +237,98 @@ class StepTests(unittest.TestCase):
         ask = {1: [ev("labeled", t(8), human=False, label=flow.ASK)]}
         idea = item(1)
         for want, args in (
-                (("Fixing a failed test run", t(5)), dict(items=[idea, pr], runs=[ci(conclusion="failure")])),
-                (("Tests running", t(6)), dict(items=[idea, pr], runs=[ci(status="in_progress", conclusion=None, started=t(6))])),
-                (("Tests passed, waiting to merge", t(5)), dict(items=[idea, pr], runs=[ci()])),
-                (("Tests passed, still a draft", t(5)), dict(items=[idea, pr | {"draft": True}], runs=[ci()])),
-                (("Waiting for tests", t(2)), dict(items=[idea, pr])),
-                (("Waiting for tests", t(9)), dict(items=[idea, pr], events={2: [
+                (("Tests failed, the factory checks what's next", t(5)), dict(items=[idea, pr], runs=[ci(conclusion="failure")])),
+                (("Being tested", t(6)), dict(items=[idea, pr], runs=[ci(status="in_progress", conclusion=None, started=t(6))])),
+                (("Tests passed, the factory checks if it can merge", t(5)), dict(items=[idea, pr], runs=[ci()])),
+                (("In review", t(6)), dict(items=[idea, pr], runs=[ci()], events={2: [
+                    said(t(3), "<!-- factory-review-requested:v1:a -->"), said(t(4), "<!-- factory-review-failed:v1:a -->"),
+                    said(t(6), "<!-- factory-review-requested:v1:a -->")]})),
+                (("Tests passed, the factory checks if it can merge", t(5)), dict(items=[idea, pr], runs=[ci()], events={2: [
+                    said(t(3), "<!-- factory-review-requested:v1:a -->"), said(t(4), "Verdict: clean", agent=["factory-review", 1])]})),
+                (("Stopped, needs a look by hand", t(6)), dict(items=[idea, pr], runs=[ci()], events={2: [
+                    said(t(6), "Held: x\n\n<!-- factory-held:v1:" + "a" * 40 + ":partial_delivery -->")]})),
+                (("Copilot is fixing it", t(6)), dict(items=[idea, pr], runs=[ci()], events={2: [
+                    ev("copilot_work_started", t(6), human=False)]})),
+                (("Merged, the factory checks if anything is left", t(3)), dict(items=[
+                    item(1, labels=["plan:posted"]), item(2, pr=True, part=[1], merged=t(3), state="closed", closed=t(3))])),
+                (("Waits for its tests to start", t(2)), dict(items=[idea, pr])),
+                (("Waits for its tests to start", t(9)), dict(items=[idea, pr], events={2: [
                     ev("copilot_work_started", t(3), human=False), ev("copilot_work_finished", t(9), human=False)]})),
-                (("Copilot stopped, no test run yet", t(9)), dict(items=[idea, pr | {"draft": True}], events={2: [
+                (("Copilot stopped, the factory checks what's next", t(9)), dict(items=[idea, pr | {"draft": True}], events={2: [
                     ev("copilot_work_started", t(3), human=False), ev("copilot_work_finished_failure", t(9), human=False)]})),
-                (("Waiting for you", t(8)), dict(items=[idea, pr | {"labels": [flow.ASK, "factory:parked"]}], events={
+                (("Waits for your answer", t(8)), dict(items=[idea, pr | {"labels": [flow.ASK, "factory:parked"]}], events={
                     2: ask[1]})),
                 (("Being built", t(2)), dict(items=[idea, pr | {"draft": True}])),
-                (("In the merge queue", t(7)), dict(items=[idea, pr], runs=[ci()], events={
+                (("Being merged", t(7)), dict(items=[idea, pr], runs=[ci()], events={
                     2: [ev("added_to_merge_queue", t(7), human=False)]})),
-                (("Waiting for you", t(8)), dict(items=[item(1, labels=[flow.ASK, "factory:parked"])], events=ask)),
+                (("Waits for your answer", t(8)), dict(items=[item(1, labels=[flow.ASK, "factory:parked"])], events=ask)),
                 (("Being planned", t(1)), dict(items=[idea])),
                 (("Being planned", t(9)), dict(items=[idea], events={1: [ev("closed", t(3)), ev("reopened", t(9))]})),
                 (("Being designed", t(7)), dict(items=[item(1, labels=["design:iterating"])], events={
                     1: [ev("labeled", t(7), human=False, label="design:needed"),
                         ev("unlabeled", t(10), human=False, label="design:needed"),
                         ev("labeled", t(10), human=False, label="design:iterating")]})),
-                (("Being built", t(3)), dict(items=[item(1, assignees=["Copilot"])], events={
+                (("Being built by Copilot", t(3)), dict(items=[item(1, assignees=["Copilot"])], events={
                     1: [ev("assigned", t(3), to="Copilot")]}))):
             items = args.pop("items")
             with self.subTest(want=want):
                 self.assertEqual(self.step(1, *items, **args), (want[0], flow.ts(want[1])))
 
     def test_a_start_nobody_recorded_is_unknown(self):
-        for labels, want in ((["factory:stalled"], "Stuck, needs a manual look"), (["design:needed"], "Being designed"),
-                             (["factory:plan-failed"], "Stuck, needs a manual look"), ([flow.ASK], "Waiting for you")):
+        by_hand = "Stopped, needs a restart by hand"
+        for labels, want in ((["factory:stalled"], by_hand), (["design:needed"], "Being designed"),
+                             (["factory:plan-failed"], by_hand), ([flow.ASK], "Waits for your answer")):
             self.assertEqual(self.step(1, item(1, labels=labels)), (want, None))
             earlier = [ev("labeled", t(2), label=labels[0]), ev("unlabeled", t(3), label=labels[0])]  # Not this time's.
             self.assertEqual(self.step(1, item(1, labels=labels), events={1: earlier}), (want, None))
 
-    def test_waiting_and_held_ideas_are_not_work(self):
+    def says(self, *args, **kw):
+        return self.step(*args, **kw)[0]
+
+    def test_an_idea_names_what_it_waits_for(self):
         blocked, idea = {1: [ev("blocked_by_added", t(1), blocker=8)]}, item(1, labels=["design:approved"])
         self.assertEqual(self.step(1, idea, item(8), events=blocked)[0], "Being planned")  # Owner 2026-12-28.
-        self.assertEqual(self.step(1, idea, item(8, design_for=1), events=blocked), "line")  # Its own design isn't merged.
-        self.assertEqual(self.step(1, item(1, labels=["plan:posted"])), "line")
+        self.assertEqual(self.says(1, idea, item(8, design_for=1), events=blocked), "Waits for its design, #8")
+        checks, planned = "Planned, the factory checks when it can start", item(1, labels=["plan:posted"])
+        self.assertEqual(self.says(1, planned), checks)
+        links = {1: [ev("labeled", t(2), label="plan:posted"), ev("blocked_by_added", t(3), blocker=8),
+                     ev("blocked_by_added", t(4), blocker=9), ev("blocked_by_added", t(5), blocker=7), ev("blocked_by_removed", t(6), blocker=7)]}
+        waits = lambda **eight: self.step(1, planned, item(7), item(8, **eight), item(9), events=links)
+        self.assertEqual(waits(), ("Waits for #8 and #9", flow.ts(t(4))))
+        self.assertEqual(waits(state="closed", closed=t(7))[0], "Waits for #9")
+        # Another repository's issue: nobody here sees whether it is done.
+        self.assertEqual(self.says(1, planned, events={1: [ev("blocked_by_added", t(3), blocker=None)]}),
+                         "Waits for other work, being checked")
         follow_up = item(2, pr=True, fixes=[3], part=[1])
-        self.assertEqual(self.step(1, item(1), item(3), follow_up), "line")  # Row 3 shows the work.
-        self.assertEqual(self.step(1, item(1, labels=[flow.ASK]), item(3), follow_up)[0], "Waiting for you")
+        self.assertEqual(self.says(1, item(1), item(3), follow_up), "Waits for #3")  # Row 3 shows the work.
+        self.assertEqual(self.says(1, item(1, labels=[flow.ASK]), item(3), follow_up), "Waits for your answer")
+
+    def test_a_hold_says_who_lifts_it(self):
         for label in flow.IDEA_HOLDS:
-            self.assertEqual(self.step(1, item(1, labels=[label])), "hold", label)
-            self.assertEqual(self.step(1, item(1), item(2, pr=True, fixes=[1], draft=True, labels=[label])), "hold", label)
+            want = {"factory:halt": "Stopped until you lift it", "factory:parked": "On hold, being checked"}.get(
+                label, "Stopped, needs a restart by hand")
+            self.assertEqual(self.says(1, item(1, labels=[label])), want)
+            self.assertEqual(self.says(1, item(1), item(2, pr=True, fixes=[1], draft=True, labels=[label])), want)
+        parked = lambda *notes, human=False: self.says(1, item(1, labels=["factory:parked"]), events={
+            1: [ev("labeled", t(3), human=human, label="factory:parked"), *notes]})
+        note = "Parked: Storage comes first.\nResume when: {}.\n<!-- factory-parked:v1:5 -->"
+        self.assertEqual(parked(said(t(3), note.format("issue #12 is completed"))), "On hold until #12 is done")
+        self.assertEqual(parked(said(t(3), note.format("the owner answers plan comment 12"))), "Waits for your answer")
+        self.assertEqual(parked(said(t(2), note.format("issue #12 is completed"))), "On hold, being checked")  # An earlier hold's.
+        self.assertEqual(parked(human=True), "On hold until someone lifts it")
+        self.assertEqual(parked(said(t(4), "x <!-- factory-review-hold:v1:abc:verdicts -->")), "Stopped, needs a restart by hand")
 
     def test_the_newest_open_pr_stands_for_the_idea(self):
         old = item(2, pr=True, fixes=[1], labels=["factory:parked"])
         new = item(3, pr=True, fixes=[1], draft=True, created=t(4))
         events = {2: [ev("copilot_work_started", t(10), human=False)], 3: [ev("copilot_work_started", t(5), human=False)]}
-        self.assertEqual(self.step(1, item(1), old, new, events=events), ("Being built", flow.ts(t(5))))
+        self.assertEqual(self.step(1, item(1), old, new, events=events), ("Being built by Copilot", flow.ts(t(5))))
 
     def test_a_second_part_shows_as_work_once_it_is_assigned(self):
         first = item(2, pr=True, part=[1], merged=t(3), state="closed", closed=t(3))
         idea = item(1, assignees=["Copilot"])
-        for assigned, want in ((t(2), "line"), (t(4), ("Being built", flow.ts(t(4))))):
+        for assigned, want in ((t(2), ("Merged, the factory checks if anything is left", flow.ts(t(3)))),
+                               (t(4), ("Being built by Copilot", flow.ts(t(4))))):
             self.assertEqual(self.step(1, idea, first, events={1: [ev("assigned", assigned, to="Copilot")]}), want)
 
 
@@ -364,27 +405,73 @@ class BuilderTests(unittest.TestCase):
         s = built_on_a_mac(state="open")
         del s["runs"][901], s["items"][2]
         f = flow.Flow(s, NOW)
-        self.assertEqual((f.stage(1), f.step(1)), ("Planned", "hold"))
-        for status, says in (("queued", "Waiting for a Mac"), ("in_progress", "Being built on a Mac")):
-            s["runs"][900] |= {"status": status, "conclusion": None}
-            self.assertEqual((f.stage(1), f.step(1)), ("Building", (says, flow.ts(t(5, 15)))))
+        self.assertEqual((f.stage(1), f.step(1)[0]), ("Planned", "On hold until someone lifts it"))
+        # The run says `in_progress` during its Linux check too: only the Mac's own job tells.
+        for jobs, says, when in (([], "Waits for a free Mac", t(5, 15)), ([{"runner": False}], "Waits for a free Mac", t(5, 15)),
+                                 ([{"runner": True}], "Being built on a Mac", t(5, 25)), (None, "Mac build started, being checked", t(5, 15))):
+            s["runs"][900] |= {"status": "in_progress", "conclusion": None}
+            s["jobs"][900] = [s["jobs"][900][0], *(job(2, "build", None, 2, started=t(5, 25), completed=None, labels=["xcode-27"]) | j
+                                                  for j in jobs)] if jobs is not None else None
+            if jobs is None:
+                del s["jobs"][900]
+            self.assertEqual((f.stage(1), f.step(1)), ("Building", (says, flow.ts(when))))
         # Pushed without a pull request: it stands on another one (ADR 0026), until the factory says that it is dropped.
         s["runs"][900] |= {"status": "completed", "conclusion": "success", "updated": t(6)}
-        for pushed, when in ((["mac-builder/11-900"], None), (["mac-builder/1-900"], flow.ts(t(6)))):
+        for pushed, when in (({"mac-builder/11-900": None}, None), ({"mac-builder/1-900": "mac-builder/7-800"}, flow.ts(t(6)))):
             s["pushed"] = pushed
             self.assertEqual(flow.Flow(s, NOW).stage(1), "Built, waiting" if when else "Planned")
-        self.assertEqual(flow.Flow(s, NOW).step(1), "hold")  # It opens once nobody parks the idea.
+        self.assertEqual(flow.Flow(s, NOW).step(1)[0], "On hold until someone lifts it")  # It opens once nobody parks the idea.
         s["items"][1]["labels"].remove("factory:parked")
-        self.assertEqual(flow.Flow(s, NOW).step(1), ("Built, its pull request opens later", when))
-        said = {"event": "commented", "created_at": t(7), "user": {"login": "github-actions[bot]", "type": "Bot"}, "body": "x\n\n<!-- factory-dropped:v1:900 -->"}
-        s["events"][1].append(event_facts(said))
-        self.assertEqual(flow.Flow(s, NOW).stage(1), "Planned")
-        s = built_on_a_mac(state="open") | {"pushed": ["mac-builder/1-900"]}
+        for under, says in (({}, "waits for #7 to merge"), ({"merged": t(7), "state": "closed"}, "opens for review next"),
+                            ({"state": "closed"}, "being checked"), ({"head": "other"}, "being checked")):
+            s["items"][3] = item(3, pr=True, head="mac-builder/7-800") | under
+            self.assertEqual(flow.Flow(s, NOW).step(1), ("Built, " + says, when))
+        s["events"][1].append(said(t(7), "x\n\n<!-- factory-dropped:v1:900 -->"))
+        f = flow.Flow(s, NOW)
+        self.assertEqual((f.stage(1), f.step(1)[0]), ("Planned", "Planned, the factory checks when it can start"))
+        s = built_on_a_mac(state="open") | {"pushed": {"mac-builder/1-900": None}}
         s["items"][2]["merged"] = None  # Closed: its branch is still there.
         self.assertEqual(flow.Flow(s, NOW).stage(1), "Planned")
         s = built_on_a_mac(state="open")
         s["items"][2] |= {"state": "open", "merged": None, "closed": None}
-        self.assertEqual(flow.Flow(s, NOW).step(1), ("Tests passed, waiting to merge", flow.ts(t(8, 30))))
+        self.assertEqual(flow.Flow(s, NOW).step(1), ("Tests passed, the factory checks if it can merge", flow.ts(t(8, 30))))
+
+    def test_a_build_that_left_nothing_says_whether_the_factory_tries_again(self):
+        mac = lambda **kw: job(1, "build", "cancelled", created=t(5), started=t(5), completed=t(5, 15), labels=["xcode-27"], runner=False) | kw
+        agent = [["Agent", t(5, 5), t(5, 10)]]
+        for changed, jobs, want in (
+                ({}, [mac()], "Waits for a free Mac"),  # Nobody took it: it starts again by itself.
+                ({"title": "Mac builder pilot, idea 1"}, [mac()], "Got no Mac, needs a restart by hand"),
+                ({}, [mac(conclusion="skipped")], "Planned, the factory checks when it can start"),  # Refused on Linux.
+                ({}, [mac(conclusion="failure", runner=True)], "Mac build failed early, being checked"),
+                ({}, [mac(conclusion="failure", runner=True, steps=agent)], "Stopped, needs a restart by hand"),
+                ({}, None, "Mac build failed, being checked"),
+                ({"conclusion": "cancelled"}, None, "Stopped, needs a restart by hand"),
+                ({"conclusion": "success"}, None, "Stopped, needs a restart by hand")):
+            build = run(900, "main", "workflow_dispatch", flow.BUILDER, t(5), conclusion="failure",
+                        title="Mac builder pilot, idea 1, newest version") | changed
+            s = snap([item(1, labels=["plan:posted"])], {1: []}, [build], {} if jobs is None else {900: jobs})
+            with self.subTest(want=want):
+                self.assertEqual(flow.Flow(s, NOW).step(1)[0], want)
+            if want == "Waits for a free Mac":
+                s["events"][1] = [said(t(6), "GitHub had no free Mac.\n\n<!-- factory-no-mac:v1:900 -->")]
+                self.assertEqual(flow.Flow(s, NOW).step(1)[0], "Got no Mac, needs a restart by hand")
+
+    def test_a_fix_keeps_its_round_until_it_has_run(self):
+        def says(*starts, note="Fix round 1 of 2 for failed required checks: starting the Mac builder."):
+            s = built_on_a_mac(state="open")
+            s["items"][2] |= {"state": "open", "merged": None, "closed": None}
+            s["events"][2].append(said(t(10), note))
+            del s["runs"][901]
+            for i, conclusion in enumerate(starts):
+                s["runs"][901 + i] = s["runs"][900] | {"id": 901 + i, "attempt": 1, "created": t(10, i), "conclusion": conclusion,
+                                                       "status": "completed" if conclusion else "queued"}
+                s["jobs"][901 + i] = []
+            return flow.Flow(s, NOW).step(1)[0]
+        self.assertEqual(says(), "Fix round 1 of 2, being checked")
+        self.assertEqual(says(None), "Fix round 1 of 2, waits for a free Mac")
+        self.assertEqual(says("failure", None), "Fix round 1 of 2, waits for a free Mac")  # No Mac took the first start.
+        self.assertEqual(says("success", None), "Fix started by hand, waits for a free Mac")
 
     def test_a_parked_idea_is_no_stall_while_its_build_or_pr_is_open(self):
         s = built_on_a_mac(state="open")
@@ -447,9 +534,10 @@ class BuilderTests(unittest.TestCase):
     def test_the_first_build_starts_the_work_and_the_newest_says_what_goes_on(self):
         s = built_on_a_mac(state="open")
         del s["items"][2]
-        s["runs"][901] |= {"status": "queued", "conclusion": None}
+        s["runs"][901] |= {"status": "in_progress", "conclusion": None}
+        s["jobs"][901][0] |= {"conclusion": None, "completed": None}
         f = flow.Flow(s, NOW)
-        self.assertEqual((f.record(1)["build_started"], f.step(1)), (flow.ts(t(5)), ("Waiting for a Mac", flow.ts(t(11)))))
+        self.assertEqual((f.record(1)["build_started"], f.step(1)), (flow.ts(t(5)), ("Being built on a Mac", flow.ts(t(11)))))
 
 
 class IdeaTests(unittest.TestCase):
@@ -616,6 +704,7 @@ class IdeaTests(unittest.TestCase):
         self.assertIn("8h <span>from idea to merged</span>", page)
         self.assertEqual(re.findall(r"<b>([^<]+)</b><span>(working|testing|waiting)</span>", page),
                          [("1h 17min", "working"), ("1h 59min", "testing"), ("4h 44min", "waiting")])
+        self.assertIn("Macs worked on this idea for 125 min: 65 building it, 60 testing it.", page)
         self.assertIn("middle half of the 4 ideas merged", page)
         self.assertIn("1 build, 1h 7min. Before, a build took 2h on average.", page)
         self.assertIn("1 round, 1h 30min: ✓ 1 passed. Before: about 3 rounds, 1h 30min each.", page)
@@ -701,7 +790,7 @@ class FrontTests(unittest.TestCase):
     def model(self, hours_ago, seg="Seat wait", now=NOW, **changed):
         merged = [now - timedelta(hours=h) for h in hours_ago]
         return {"now": now, "days": [now.date() - timedelta(days=i) for i in range(20, -1, -1)], "incidents": [],
-                "missing": 0, "stalls": 0, "stuck": False, "steps": [], "shipped": [{"n": n, "merged": at} for n, at in enumerate(merged)],
+                "missing": 0, "stalls": 0, "stuck": False, "ideas": [], "shipped": [{"n": n, "merged": at} for n, at in enumerate(merged)],
                 "segments": {n: [(at - timedelta(hours=6), at - timedelta(hours=2), seg),
                                  (at - timedelta(hours=2), at, "CI running")] for n, at in enumerate(merged)}} | changed
 
@@ -740,18 +829,16 @@ class FrontTests(unittest.TestCase):
             for part in (flow_front.total(hours), flow_front.key(hours)):
                 self.assertEqual("delta good" in part, not missing)
 
-    def test_right_now_lists_the_longest_steps_and_counts_the_rest(self):
-        steps = [({"n": n, "title": f"<b>{n}", "url": "u"}, ("Tests running", NOW - timedelta(minutes=n * 30)))
-                 for n in range(1, 11)] + [({"n": 90}, "line"), ({"n": 91}, "line"), ({"n": 92}, "hold")]
-        a = self.answers([], steps=steps)
-        page = flow_front.right_now(a, NOW)
-        self.assertEqual(re.findall(r">#(\d+)<", page), ["10", "9", "8", "7", "6", "5", "4", "3"])
-        self.assertIn("2 more being worked on, 2 waiting in line, 1 on hold", page)
-        self.assertIn("&lt;b&gt;10</span><span>Tests running</span><b>5 h</b>", page)
-        self.assertIn("Nothing is being worked on", flow_front.right_now(a | {"steps": []}, NOW))
-        unknown = [({"n": 1, "title": "x", "url": "u"}, ("Waiting for you", None)), steps[0]]
-        page = flow_front.right_now(self.answers([], steps=unknown), NOW)
-        self.assertEqual(re.findall(r"<b>(.*?)</b>", page), ["30 min", "–"])
+    def test_right_now_lists_every_open_idea_what_needs_him_first(self):
+        idea = lambda n, stage, now, ask=False: {"n": n, "title": f"<b>{n}", "url": "u", "stage": stage, "ask": ask, "now": now}
+        ago = lambda minutes: NOW - timedelta(minutes=minutes)
+        ideas = [idea(1, "Planned", ("Waits for #8", ago(600))), idea(2, "In CI", ("Being tested", ago(30))), idea(3, "In CI", ("In review", ago(300))),
+                 idea(4, "Shipped", None), idea(5, "Idea", ("Waits for your answer", None), True), idea(6, "In CI", ("Being tested", None))]
+        page = flow_front.right_now(self.answers([], ideas=ideas), NOW)
+        self.assertEqual(re.findall(r">#(\d+)</a>", page), ["5", "3", "2", "6", "1"])
+        self.assertIn("&lt;b&gt;3</span><span>In review</span><b>5 h</b>", page)
+        self.assertEqual(re.findall(r"<b>(.*?)</b>", page), ["–", "5 h", "30 min", "–", "10 h"])
+        self.assertIn("No open ideas", flow_front.right_now(self.answers([]), NOW))
 
     def test_waiting_in_line_opens_to_its_parts(self):
         rows = flow_front.key(self.answers([1, 30], seg="Blocked")["days"])
@@ -821,7 +908,7 @@ class FrontTests(unittest.TestCase):
         s = snap([shipped, pr, stuck], {3: [ev("labeled", t(6), human=False, label=flow.ASK)]})
         html = flow_front.html(SpyPage(flow_dashboard.model(s, NOW)))
         self.assertIn("Faster: 1 idea shipped in the last 24 hours, 0 a day the week before.", html)
-        self.assertIn("<span>Waiting for you</span><b>6 h</b>", html)
+        self.assertIn("<span>Waits for your answer</span><b>6 h</b>", html)
         self.assertIn("but something is stuck", html)
 
     def test_the_timeline_leaves_out_what_no_pixel_shows(self):

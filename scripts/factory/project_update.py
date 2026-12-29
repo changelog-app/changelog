@@ -1,10 +1,11 @@
 """Event update of the org Project (ADR 0021; `FLOW_MODE=update`, started by the controller's `project` job or a Mac build).
 
 Rows: issues and PRs whose stage inputs changed since the last successful sync run started (`project_wake.changes`),
-plus their linked ideas, PRs and batch partners (same-repository closing references and `Part of` lines, both ways).
-Current state only: no Project scan, no CI history, job or cost reads; Mac builds, and CI runs only for open PRs. Writes
-Stage, Kind and dates; the daily full run keeps CI rounds, Mac minutes and TestFlight. Rows over LIMIT wait for the
-daily full run."""
+plus their linked ideas, PRs and batch partners (same-repository closing references and `Part of` lines, both ways), plus
+every open idea: what one waits for changes with the others. Current state only: no Project scan, no CI history or cost
+reads; Mac builds of the last weeks, jobs only of open ideas' builds that aren't over or failed, CI runs only for open
+PRs. Writes Stage, Kind, dates and "Right now"; the daily full run keeps CI rounds, Mac minutes and TestFlight. Rows over
+LIMIT wait for the daily full run."""
 
 from datetime import timedelta
 import json
@@ -52,10 +53,9 @@ def closed_by(source, numbers):
     return out
 
 
-def linked(source, seeds):
+def linked(source, seeds, known):
     """Facts for the seeds, the PRs closing seed issues, the issues seed PRs close, and one more round of each, so
-    an idea's stage sees every open PR and a batch PR's other ideas see theirs."""
-    known = {}
+    an idea's stage sees every open PR and a batch PR's other ideas see theirs. `known`: facts already read."""
 
     def facts(numbers):
         for n in sorted(set(numbers) - set(known)):
@@ -121,9 +121,9 @@ def ci_runs(source, item):
 
 
 def scope(known, changed):
-    """Rows to write, newest change first, then linked rows; in-scope only (no canaries)."""
+    """Rows to write, newest change first, then open ideas, then linked rows; in-scope only (no canaries)."""
     order = sorted(changed, key=lambda n: (changed[n], n), reverse=True)
-    order += sorted(set(known) - set(changed), reverse=True)
+    order += sorted(set(known) - set(changed), key=lambda n: (known[n]["idea"] and known[n]["state"] == "open", n), reverse=True)
     return [n for n in order if ps.in_scope(known[n])]
 
 
@@ -148,18 +148,24 @@ def update(repo, now, budget):
         return
     project = ps.ensure_project(repo.split("/")[0])
     fields = ps.ensure_fields(project["id"])
-    known = linked(source, list(changed))
+    # Every open issue: an idea may wait for any of them, and one that isn't here is closed.
+    known = {r["number"]: flow_fetch.issue_facts(r) for r in source.pages(f"repos/{repo}/issues?state=open")
+             if "pull_request" not in r}
+    ideas, pushed = {n for n, i in known.items() if i["idea"]}, flow_fetch.pushed(source.get, repo)
+    known = linked(source, {*changed, *ideas, *(flow.built_idea(under) for under in pushed.values() if under)}, known)
     rows = scope(known, changed)
     rows, left = rows[:LIMIT], rows[LIMIT:]
     base = flow.Flow({"items": known, "events": {}, "runs": {}, "jobs": {}}, now)
     # An idea's stage reads its open PRs' timelines and runs, even when the PR row itself waits.
     need = set(rows) | {p for n in rows for p in base.prs_of[n]}
     snap = {"items": known, "events": flow_fetch.timelines(source, [known[n] for n in sorted(need)]),
-            "runs": flow_fetch.builds(source.get, repo), "jobs": {}, "attempts": {}, "pushed": flow_fetch.pushed(source.get, repo)}
+            "runs": flow_fetch.runs(source, now - ps.BUILDS_BACK, now, "mac-builder.yml"), "jobs": {}, "attempts": {}, "pushed": pushed}
     for n in sorted(need):
         if known[n]["pr"] and known[n]["state"] == "open" and known[n].get("head"):
             snap["runs"].update(ci_runs(source, known[n]))
     f = flow.Flow(snap, now)
+    snap["jobs"].update(flow_fetch.jobs(source, [r for n in ideas for r in f.builds.get(n, [])
+                                                 if r["conclusion"] in (None, "failure")]))
     current = board_rows(project["id"], known, rows)
     rows = [n for n in rows if current.get(n, {}) is not None]
     new = ps.add_items(project["id"], {n: known[n]["node"] for n in rows if n not in current})
