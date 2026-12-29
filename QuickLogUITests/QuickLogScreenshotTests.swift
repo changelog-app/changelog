@@ -1,36 +1,15 @@
-import UIKit
 import XCTest
+import notify
 
 final class QuickLogScreenshotTests: EvidenceTestCase {
-  @MainActor
-  func baselineMeasurements(_ app: XCUIApplication) throws -> (
-    feedHeight: CGFloat, buttonWidth: CGFloat
-  ) {
-    let snapshot = try app.snapshot()
-    let feed = try XCTUnwrap(snapshotNode(snapshot) { $0.identifier == "runningFeed" })
-    let bottle = try XCTUnwrap(snapshotNode(snapshot) { $0.identifier == "logBottle" })
-    return (feed.frame.height, bottle.frame.width)
-  }
-
-  @MainActor
-  func testTimelineNoteCanBeEditedAndRemoved() throws {
-    // Kept banners: each save's banner stays until the next save replaces it, so slow simulators
-    // cannot miss the 4 s window (flake sweep 2026-12-17).
-    let app = try launchOnFreshSimulator(arguments: [
-      "-syntheticJournal", "-syntheticKeepSavedBanner",
-    ])
-    exerciseTimelineNote(app)
-  }
-
-  /// Only a real change of app state shows it: the log, its scroll position or a typed amount is gone after an unlock.
+  /// Only a real change of app state or text size shows it: the log, its scroll position or a typed amount is gone.
   @MainActor
   func testReturningKeepsContentAndScroll() throws {
     let app = try launchOnFreshSimulator(arguments: [
       "-qaJournal", UUID().uuidString, "-qaNow", "2026-12-15T15:00", "-qaDayLineFixture", "YES",
-      "-qaInAppTimersOnly",
+      "-qaInAppTimersOnly", "-qaTestDynamicType", "YES",
     ])
-    let row = app.buttons.matching(identifier: "timelineRow")
-      .matching(NSPredicate(format: "label BEGINSWITH %@", "Bottle, 75 milliliters")).firstMatch
+    let row = timelineRow("Bottle, 75 milliliters", in: app)
     XCTAssertTrue(app.timelineList.waitForExistence(timeout: 10))
     XCTAssertFalse(row.exists && row.isHittable, "The row must need scrolling")
     for _ in 0..<6 where !(row.exists && row.isHittable) {
@@ -66,7 +45,12 @@ final class QuickLogScreenshotTests: EvidenceTestCase {
     leaveAndReturn(to: app)
     XCTAssertTrue(amount.waitForExistence(timeout: 10))
     XCTAssertEqual(amount.value as? String, "75")
-    XCTAssertTrue(app.navigationBars["Bottle"].exists)
+
+    let size = "accessibility1"
+    notify_post("com.kivarsha.changelog.qa-text-size.\(size)")
+    XCTAssertTrue(element("qaProbe", in: app).waitForValue("size=\(size);"))
+    XCTAssertTrue(amount.waitForExistence(timeout: 10), "A new text size closed the drawer")
+    XCTAssertEqual(amount.value as? String, "75")
   }
 
   @MainActor
@@ -76,102 +60,5 @@ final class QuickLogScreenshotTests: EvidenceTestCase {
       app.wait(for: .runningBackground, timeout: 10) || app.state == .runningBackgroundSuspended)
     app.activate()
     XCTAssertTrue(app.wait(for: .runningForeground, timeout: 10))
-  }
-
-  @MainActor
-  func launchWithSyntheticJournal(extra: [String] = []) throws -> XCUIApplication {
-    // Its own journal: a pump another test logged adds entries below the banner, and the widget editor needs an
-    // empty default one.
-    let app = try launchOnFreshSimulator(
-      estimateEnabled: true,
-      arguments: ["-qaJournal", UUID().uuidString, "-qaInAppTimersOnly"] + extra)
-    XCTAssertTrue(app.buttons["logBottle"].waitForExistence(timeout: 10))
-    XCTAssertTrue(app.staticTexts["Nothing here yet. Your first entry starts the day."].exists)
-    XCTAssertEqual(
-      element("nextFeedEstimate", in: app).label, "Next feed estimate: after the first feed")
-    seedJournal(app)
-    seedEntries(app)
-    // Relaunch before capturing: the running session, switched side and records must survive.
-    app.terminate()
-    app.launch()
-    XCTAssertTrue(app.buttons["stopNursing"].waitForExistence(timeout: 10))
-    return app
-  }
-}
-
-extension QuickLogScreenshotTests {
-  /// The number of pages.
-  @MainActor
-  func captureJournal(_ app: XCUIApplication) throws -> Int {
-    XCTAssertTrue(app.buttons["stopNursing"].waitForExistence(timeout: 10))
-    XCTAssertTrue(app.navigationBars["Today"].exists || app.navigationBars["Tonight"].exists)
-    let feed = element("runningFeed", in: app)
-    let tree = try app.snapshot()
-    let runningFeed = try XCTUnwrap(snapshotNode(tree) { $0.identifier == "runningFeed" })
-    XCTAssertEqual(runningFeed.label, "Nursing, right side")
-    XCTAssertFalse((runningFeed.value as? String ?? "").isEmpty)
-    XCTAssertNil(snapshotNode(tree) { $0.identifier == "nextFeedEstimate" })
-    let diaper = element("lastDiaper", in: app)
-
-    let scroll = app.timelineList
-    let controls = ["logBottle", "stopNursing", "logDiaper", "logPump", "switchSide"].map {
-      app.buttons[$0]
-    }
-    var remaining = [feed, diaper] + controls
-    for page in 1...7 {
-      try shoot(app, scroll: scroll, named: "quick-log-light-\(page)")
-      remaining.removeAll { element in
-        guard element.exists else { return false }
-        let frame = element.frame
-        // A pinned dock sits outside the scrolling content. Check it against the window instead.
-        let bounds =
-          element.elementType == .button ? app.frame : scroll.frame.intersection(app.frame)
-        guard !frame.isEmpty && bounds.contains(frame) && element.isHittable else { return false }
-        if element.identifier == "lastDiaper" {
-          XCTAssertTrue(element.label.hasPrefix("Diaper, wet"))
-        }
-        return true
-      }
-      if remaining.isEmpty { return page }
-      // Start inside the records, not on the pinned controls.
-      let visible = min(1, (dockTop(app) - scroll.frame.minY) / scroll.frame.height)
-      drag(scroll, from: 0.85 * visible, to: 0.20 * visible)
-    }
-    XCTFail("Today did not show: \(remaining.map(\.debugDescription))")
-    return 7
-  }
-
-  @MainActor
-  func exerciseCorrections(_ app: XCUIApplication) {
-    let tabs = app.tabBars.buttons
-    let rows = app.buttons.matching(identifier: "timelineRow")
-    app.showEntries()
-    let wet = rows.matching(NSPredicate(format: "label == %@", "Diaper, wet")).firstMatch
-    XCTAssertTrue(wet.waitForExistence(timeout: 10))
-    wet.tap()
-    app.buttons["entryDiaperKind"].tap()
-    app.buttons["Dirty"].tap()
-    let save = app.buttons["entrySave"]
-    save.tap()
-    XCTAssertTrue(save.waitForNonExistence(timeout: 10))
-    let dirty = rows.matching(NSPredicate(format: "label == %@", "Diaper, dirty")).firstMatch
-    XCTAssertTrue(dirty.waitForExistence(timeout: 10))
-    tabs["Today"].tap()
-    XCTAssertTrue(
-      app.descendants(matching: .any).matching(identifier: "lastDiaper")
-        .matching(NSPredicate(format: "label BEGINSWITH %@", "Diaper, dirty")).firstMatch
-        .waitForExistence(timeout: 10))
-
-    let running = app.buttons["runningFeed"]
-    running.tap()
-    app.buttons["entryDelete"].tap()
-    app.buttons["Remove from timeline"].tap()
-    let undo = app.buttons["entryUndo"]
-    XCTAssertTrue(undo.waitForExistence(timeout: 10))
-    let stop = app.buttons["stopNursing"]
-    XCTAssertTrue(stop.waitForNonExistence(timeout: 10))
-    undo.tap()
-    XCTAssertTrue(stop.waitForExistence(timeout: 10))
-    XCTAssertEqual(element("runningFeed", in: app).label, "Nursing, right side")
   }
 }

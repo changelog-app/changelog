@@ -1,6 +1,6 @@
 {
   "area": "WidgetEditor",
-  "minutes": 5.3,
+  "minutes": 3.5,
   "tests": [
     "WidgetScreenshotTests/testQuickLogEditor"
   ],

@@ -1,9 +1,7 @@
 {
   "area": "MainOnly",
-  "minutes": 2.6,
+  "minutes": 1.5,
   "tests": [
-    "QuickLogScreenshotTests/testSheetsStayOpenAcrossDynamicTypeBoundary",
-    "QuickLogScreenshotTests/testTimelineNoteCanBeEditedAndRemoved",
     "QuickLogScreenshotTests/testReturningKeepsContentAndScroll"
   ]
 }

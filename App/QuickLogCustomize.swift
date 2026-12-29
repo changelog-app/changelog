@@ -276,14 +276,6 @@ private struct TimeShortcutsSettings: View {
         .accessibilityIdentifier("timeRingEnabled")
       }
     }
-    .onAppear {
-      #if DEBUG && targetEnvironment(simulator)
-        let capture = ProcessInfo.processInfo.arguments.contains("-qaCaptureCustomTime")
-        if QAHooks.enabled, capture, editing == nil {
-          editCustomMinutes(at: 0)
-        }
-      #endif
-    }
     .sheet(isPresented: $showsCustomMinutes) {
       NavigationStack {
         CustomizePage(title: "Custom time shortcut") {

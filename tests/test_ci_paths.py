@@ -91,7 +91,7 @@ class CiPathsTests(unittest.TestCase):
         test, screens = ci_paths.shares(ci_paths.areas(None))
         self.assertEqual(self.run_mode("skip", {}, **pr),  # API error: every area, as on main.
                          ["skip=false", f"test_areas={test}", f"screens_areas={screens}", "planned=", "layout=true"])
-        self.assertEqual({*test.split(","), *screens.split(",")}, ci_paths.areas(None) - {ci_paths.EVERY})
+        self.assertEqual({*test.split(","), *screens.split(",")} - {"none"}, ci_paths.areas(None) - {ci_paths.EVERY})
 
     @staticmethod
     def changed(*paths, **more):
@@ -101,8 +101,8 @@ class CiPathsTests(unittest.TestCase):
         # Owner 2026-12-25: 46 of 47 app PRs ran every area, two hours each.
         for paths, areas in (
                 (["App/ErasePhoneButton.swift"], {"Settings"}), (["App/AccountScreen.swift"], {"Account"}),
-                (["App/BackupMessages.swift"], {"BackupExport", "BackupRestore"}),
-                (["App/JournalSyncFeedback.swift"], {"OfflineSync"}), (["App/EstimateBox.swift"], {"Estimates", "Today"}),
+                (["App/BackupMessages.swift"], {"Backup"}),
+                (["App/JournalSyncFeedback.swift"], {"OfflineSync"}), (["App/EstimateBox.swift"], {"Today"}),
                 (["App/NewerEntriesNotice.swift", "App/EntryEditor.swift"], {"Timeline"}),
                 # A screen's file runs its own area, not every area that takes a picture of it (ADR 0025).
                 (["App/TimelineScreen.swift"], {"Timeline"}), (["App/CaregiversScreen.swift"], {"SharingSetup"}),
@@ -110,52 +110,43 @@ class CiPathsTests(unittest.TestCase):
                 (["App/RadialNew.swift"], {"Radial"}),
                 (["App/QuickLogView.swift"], {"FailedSave", "Today"}),
                 (["App/Assets.xcassets/glyph-mixed.imageset/glyph-mixed.svg"],
-                 {"LockWidgets", "LogSheets", "Today", "Widgets"}),
+                 {"LogSheets", "Today", "Widgets"}),
                 # Sync, services, Core and tests: no picture shows them.
                 (["App/SyncClient.swift", "App/Sync/SyncEventRecord.swift", "Packages/Core/Sources/Core/Journal.swift",
                   "AppTests/SettingsTests.swift", "QATour/PumpTour.swift", "project.yml", "docs/a.md",
                   "docs/design/pebble-tokens.json"], set()),
-                (["Widgets/CareTotalsStrip.swift"], {"LockWidgets", "Widgets"}), (["App/QANewBoard.swift"], {"Widgets"}),
+                (["Widgets/CareTotalsStrip.swift"], {"Widgets"}), (["App/QANewBoard.swift"], {"Widgets"}),
                 (["Packages/Core/Sources/Core/NewWidgetLayout.swift"], {"Widgets"}),
                 (["Widgets/QuickLogWidget.swift"], {"Widgets", "WidgetEditor"}),
-                (["Widgets/FeedTimerLiveActivity.swift"], {"LiveActivity", "Widgets"}),
-                (["App/QAHooks.swift"], {"LockWidgets", "Widgets"}),  # It draws their faces and only opens the Live Activity's board.
-                # Only the Live Activity draws these (#780), and the Lock Screen test draws nothing of Quick log's (#813).
-                (["Shared/FeedTimerAttributes.swift", "Shared/FeedTimerFaces.swift"], {"LiveActivity"}),
+                # One short test draws every widget and the Live Activity (ADR 0025).
+                (["Widgets/FeedTimerLiveActivity.swift", "Shared/FeedTimerFaces.swift", "App/QAHooks.swift"], {"Widgets"}),
                 (["Shared/CareWidgetFile.swift", "Widgets/QuickLogFace.swift", "App/QuickLogIntent.swift",
                   "Packages/Core/Sources/Core/QuickLogWidgetLayout.swift"], {"Widgets"}),
                 # The selector runs on Linux. ci.yml exports and uploads pictures: a short area with light and dark.
                 (["scripts/ci_paths.py", "tests/test_ci_paths.py"], set()),
-                ([".github/workflows/ci.yml", "scripts/ci_paths.py"], {"DayLine"}),
+                ([".github/workflows/ci.yml", "scripts/ci_paths.py"], {"FailedSave"}),
                 # Nobody claims these: a new screen, a removed file, the runner itself.
                 (["App/New.swift"], {"Today"}), (["App/Gone.swift"], {"Today"}), (["scripts/ci-ios.sh"], {"Today"}),
-                (["scripts/screenshot-sets/estimate.json"], {"Estimates"})):
+                (["scripts/screenshot-sets/radial.json"], {"Radial"})):
             with self.subTest(paths=paths):
                 self.assertEqual(ci_paths.areas(self.changed(*paths)), areas)
-        self.assertEqual(ci_paths.areas([{"filename": "docs/a.md", "previous_filename": "App/DayLine.swift"}]), {"DayLine"})
+        self.assertEqual(ci_paths.areas([{"filename": "docs/a.md", "previous_filename": "App/SavedReceipt.swift"}]), {"LogSheets"})
         # Whatever the widget target compiles shows on a widget or a Live Activity.
         for own in load_workflow(ROOT / "project.yml")["targets"]["ChangelogWidgets"]["sources"]:
             path = own["path"] if isinstance(own, dict) else own
             path += "" if path.endswith(".swift") else "/x"
-            self.assertTrue(ci_paths.areas(self.changed(path)) & {"Widgets", "LiveActivity"}, path)
-        # What the Lock Screen test doesn't draw. A new file has to be in its `paths` or here.
-        lock = ci_paths.registry()["lock-widgets.json"]["paths"]
-        self.assertEqual({p.name for folder in ("Shared", "Widgets") for p in (ROOT / folder).glob("*.swift")
-                          if not ci_paths.hit(f"{folder}/{p.name}", lock)},
-                         {"CareWidgetFile.swift", "ChangelogWidget.swift", "FeedTimerAttributes.swift", "FeedTimerFaces.swift",
-                          "FeedTimerLiveActivity.swift", "LogButtonDefaults.swift", "OpenQuickLogAppIntent.swift",
-                          "QuickLogFace.swift", "QuickLogWidget.swift", "WidgetCredentials.swift"})
+            self.assertIn("Widgets", ci_paths.areas(self.changed(path)), path)
         # A plan's mapped pictures are captured whatever the paths say.
-        plan = '"design_shots": {"docs/design/mockups/flat/app.png": "quick-log-light-idle", "x.png": "not-a-capture"}'
-        self.assertEqual(ci_paths.areas(self.changed("App/ErasePhoneButton.swift"), plan), {"Settings", "Timers"})
+        plan = '"design_shots": {"docs/design/mockups/flat/app.png": "log-sheets-light-pump", "x.png": "not-a-capture"}'
+        self.assertEqual(ci_paths.areas(self.changed("App/ErasePhoneButton.swift"), plan), {"LogSheets", "Settings"})
         self.assertEqual(ci_paths.areas([], "`timeline-dark-2` `save-failed-today-light-ax5-1`"), {"FailedSave", "Timeline"})
         self.assertEqual(ci_paths.areas([], "`widget-quick-log-edit-dark`"), {"WidgetEditor", "Widgets"})
 
-    def test_interrupted_erase_routes_to_settings_pair(self):
+    def test_erase_routes_to_settings_pair(self):
         self.assertEqual(ci_paths.areas(self.changed("App/PhoneErase.swift")), {"Settings"})
         for palette in ("light", "dark"):
             with self.subTest(palette=palette):
-                self.assertEqual(ci_paths.areas([], f"`settings-erase-interrupted-{palette}`"), {"Settings"})
+                self.assertEqual(ci_paths.areas([], f"`settings-erase-{palette}`"), {"Settings"})
 
     @staticmethod
     def edit(text, *lines, **more):
@@ -170,7 +161,7 @@ extension QuickLogScreenshotTests {
   static let wait = 10
 
   @MainActor
-  func testDayLine() throws {
+  func testRadialHold() throws {
     seed(
       "x")
   }
@@ -201,7 +192,7 @@ extension QuickLogScreenshotTests {
     let id = guarded("https://a.b", app.home())
   }
 
-  @MainActor internal func testTimers() throws { try seed("{", Box()) }
+  @MainActor internal func testBackup() throws { try seed("{", Box()) }
 
   func only() {}
 
@@ -219,22 +210,22 @@ extension XCUIApplication {
                                   (shared, text)):
                 (Path(directory) / name).parent.mkdir(exist_ok=True)
                 (Path(directory) / name).write_text(content)
-            sets = {key: own | {"minutes": 1 if own["area"] == "DayLine" else 9} for key, own in ci_paths.registry().items()}
+            sets = {key: own | {"minutes": 1 if own["area"] == "Radial" else 9} for key, own in ci_paths.registry().items()}
             areas = lambda **more: ci_paths.areas(self.changed(shared, **more), sets=sets)  # noqa: E731
             self.assertEqual(ci_paths.areas(self.changed("App/New.swift")), {"Today"})
             self.assertEqual(ci_paths.areas(self.changed("App/NewClient.swift")), set())
             # Its own test; a helper's area, through another helper too, the shortest of several; Today without a picture. A
             # line of no function, property or type says nothing.
-            both, every, today = {"DayLine"}, {"DayLine", "MainOnly", "Timers"}, {"Today"}
-            for code, found in (('"x")', {"DayLine"}), ("only()", {"MainOnly", "Today"}), ("static let wait", both),
-                                ("_ name: String", both), ("app(Self.wait", both), ("      b", both), ("a()", {"Timers"}),
-                                ("let id", {"Timers"}), ("func only", {"MainOnly", "Today"}), ("import XCTest", today),
-                                ("extension", today), ("setUp", both), ("func home", {"Timers"})):
+            both, every, today = {"Radial"}, {"Radial", "MainOnly", "Backup"}, {"Today"}
+            for code, found in (('"x")', {"Radial"}), ("only()", {"MainOnly", "Today"}), ("static let wait", both),
+                                ("_ name: String", both), ("app(Self.wait", both), ("      b", both), ("a()", {"Backup"}),
+                                ("let id", {"Backup"}), ("func only", {"MainOnly", "Today"}), ("import XCTest", today),
+                                ("extension", today), ("setUp", both), ("func home", {"Backup"})):
                 with self.subTest(code=code):
                     self.assertEqual(areas(**self.edit(text, at(code))), found)
-            self.assertEqual(areas(**self.edit(text, at('"x")'), at("only()"))), {"DayLine", "MainOnly"})
+            self.assertEqual(areas(**self.edit(text, at('"x")'), at("only()"))), {"Radial", "MainOnly"})
             # A chosen area that uses the shared helper is its try.
-            self.assertEqual(areas(**self.edit(text, at("a()"), at("_ name: String"))), {"Timers"})
+            self.assertEqual(areas(**self.edit(text, at("a()"), at("_ name: String"))), {"Backup"})
             # Only added or only removed lines: an attribute, a blank line in a string, a line between two functions.
             def one(sign, line):
                 kept = [f" {rows[n - 1]}" for n in (line - 1, line) if n != line or sign == "-"]
@@ -243,7 +234,7 @@ extension XCUIApplication {
                         "changes": 1}
             self.assertEqual(areas(**one("+", at("@available"))), {"MainOnly", "Today"})
             self.assertEqual(areas(**one("+", at("      b") - 1)), both)
-            self.assertEqual(areas(**one("-", at("@available"))), {"DayLine", "MainOnly"})
+            self.assertEqual(areas(**one("-", at("@available"))), {"Radial", "MainOnly"})
             gone = {"patch": "@@ -3,2 +3,1 @@\n-  override func tearDown() {}\n extension QuickLogScreenshotTests {", "changes": 1}
             self.assertEqual(len(areas(**gone)), 1)
             # No patch, one cut short in its changes or its context, or main moved the lines: everything in the file.
@@ -261,21 +252,21 @@ extension XCUIApplication {
                 for line in range(1, len(text.splitlines()) + 1):
                     self.assertTrue(ci_paths.areas(self.changed(path, **self.edit(text, line))) & pictures, (path, line))
         # Owner 2026-12-25, changed files only: a helper of several areas runs one of them, a helper of one area only that one.
-        for name, code, areas in (("CaregiverScreens", "func openCaregivers", {"OfflineSync", "SharingHealth", "SharingSetup"}),
-                                  ("LogSheetEvidence", "func revealLogSheetControl", {"FailedSave", "LogSheets"}),
+        for name, code, areas in (("Screens", "func openCaregivers", {"OfflineSync", "SharingSetup"}),
+                                  ("TodayLayoutEvidence", "func dockTop", {"FailedSave"}),
                                   ("SyntheticJournal", "func launchOnFreshSimulator", pictures),
                                   ("EvidenceTestCase", "override func record", pictures),
-                                  ("ConcurrentTimerScreens", "func captureFailedSave", {"FailedSave"}),
+                                  ("BackupScreens", "func run(", {"Backup"}),
                                   # #714: every `button.label` and `.tap()` counted as a use, so all 22 areas ran.
                                   # `XCTWaiter.wait(` counted too, so an edit of our `wait` tried an area that never calls it.
-                                  ("Waits", "func wait<Value", pictures - {"Practice"}),
+                                  ("Waits", "func waitForValue", pictures - {"Radial", "Timeline"}),
                                   ("HomeWidgetEvidence", "func label", {"WidgetEditor", "Widgets"}),
                                   ("HomeWidgetEvidence", "func tap(", {"WidgetEditor", "Widgets"})):
             path = f"QuickLogUITests/{name}.swift"
             text = (ROOT / path).read_text(encoding="utf-8")
             line = next(n for n, row in enumerate(text.splitlines(), 1) if code in row)
             # Beside two short areas that never use it. Not every list: an idea's own picture test may use it too, and be shorter.
-            sets = {key: own for key, own in ci_paths.registry().items() if own["area"] in {*areas, "DayLine", "Practice"}}
+            sets = {key: own for key, own in ci_paths.registry().items() if own["area"] in {*areas, "Radial", "Timeline"}}
             found = ci_paths.areas(self.changed(path, **self.edit(text, line)), sets=sets)
             self.assertLessEqual(found, areas, code)
             self.assertEqual(len(found - {"WidgetEditor"}), 1, code)  # The editor brings the boards.
@@ -283,14 +274,16 @@ extension XCUIApplication {
     def test_one_mac_unless_it_could_run_into_the_jobs_limit(self):
         for job in ("ci-ios-test", "ci-ios-screens"):  # Slow Macs took 1.5 times the planned minutes.
             self.assertLessEqual(1.5 * ci_paths.LIMIT, load_workflow(WORKFLOWS / "ci.yml")["jobs"][job]["timeout-minutes"])
-        self.assertNotIn("none", ci_paths.shares(ci_paths.areas(None)))  # Main's full suite needs both.
+        # Main's full suite too, since the old screen tests went (owner 2026-12-29). Longer lists take a second Mac by themselves.
+        self.assertEqual(self.run_mode("skip", {}, PR_NUMBER=""), [
+            "skip=false\ntest_areas={}\nscreens_areas={}\nplanned=\nlayout=true".format(
+                *ci_paths.shares(ci_paths.areas(None), setup=ci_paths.SETUP + ci_paths.SUITES))][0])
         sets = {n: {"area": n, "minutes": m} for n, m in (("A", 32), ("B", 26), ("C", 25), ("D", 1), (ci_paths.EVERY, 1.3))}
         self.assertEqual(ci_paths.shares({"A", "B"}, sets), ("A,B", "none"))  # 74.2
         self.assertEqual(ci_paths.shares({"A", "B", "D"}, sets), ("B,D", "A"))  # 75.2
         self.assertEqual(ci_paths.shares({"A", "B", "C", "D", ci_paths.EVERY}, sets), ("B,C", "A,D"))
         self.assertEqual(ci_paths.shares(set(), sets), ("none", "none"))
-        # The editor stays with the widget boards, which warm its simulator, and the Lock Screen's do too: widgets alone take
-        # no second Mac.
+        # The editor stays with the widget faces, which warm its simulator: widgets alone take no second Mac.
         sets = {n: {"area": n, "minutes": m} for n, m in (("Widgets", 30), ("LockWidgets", 9), ("WidgetEditor", 28), ("A", 6), ("B", 5))}
         self.assertEqual(ci_paths.shares({"Widgets", "LockWidgets", "WidgetEditor"}, sets), ("LockWidgets,WidgetEditor,Widgets", "none"))
         self.assertEqual(ci_paths.shares(set(sets), sets), ("A,B", "LockWidgets,WidgetEditor,Widgets"))
@@ -303,8 +296,8 @@ extension XCUIApplication {
         bot = {"id": ci_paths.BOT_ID}  # Anyone can comment on an issue; only the factory's plan counts.
         files = {"pulls/7/files": [self.changed("App/ErasePhoneButton.swift")], "pulls/7": [{"body": "- Fixes #5. The plan's two pictures.\n- Fixes #6\n"}],
                  "issues/5/comments": [[{"user": bot, "body": "timers"}, {"user": None, "body": "Factory plan (v1)"},
-                                        {"user": {"id": 1}, "body": "Factory plan (v1)\n`radial-pump-large-light`"},
-                                        {"user": bot, "body": "Factory plan (v1)\n`trends-lanes-dark` `timeline-dark-2`"}]]}
+                                        {"user": {"id": 1}, "body": "Factory plan (v1)\n`radial-bottle-large-light`"},
+                                        {"user": bot, "body": "Factory plan (v1)\n`timeline-swipe-dark` `timeline-dark-2`"}]]}
         self.assertEqual(self.run_mode("skip", files, **pr),
                          ["skip=false", "test_areas=Settings,Timeline", "screens_areas=none", "planned=timeline-dark-2", "layout=false"])
         with patch.object(ci_paths, "registry", side_effect=ValueError):  # Each job then runs its half of everything.
@@ -329,7 +322,7 @@ extension XCUIApplication {
             self.assertEqual(round_of(**first | case), [*units, "layout=true"], case)
         for case in ({"ref": "copilot/fix"}, {"ref": "fix/mac-builder/5-1"}, {"ref": "mac-builder/5"}, {"user": {"id": 5, "type": "User"}},
                      {"repo": "x/r"}, {"repo": None}):
-            self.assertEqual(round_of(**first | case)[1], "test_areas=LockWidgets,Timeline,Today,Widgets", case)
+            self.assertEqual(round_of(**first | case)[1], "test_areas=Timeline,Today,Widgets", case)
         # Nothing they draw changed since a passed round: not those either. No picture to hand on or to miss.
         with patch.object(ci_paths, "shots", return_value={}):
             self.assertEqual(round_of(**{
@@ -403,17 +396,17 @@ extension XCUIApplication {
         self.assertEqual([self.later_round(face, face, since)[1]["layout"] for since in ([], face)], ["false", "true"])
 
     def test_a_round_after_a_passed_one_reads_a_ui_test_edit_from_what_changed_since(self):
-        path = "QuickLogUITests/AreaScreenshotTests.swift"
+        path = "QuickLogUITests/WidgetScreenshotTests.swift"
         lines = (ROOT / path).read_text(encoding="utf-8").splitlines()
 
         def edit(test):
             at = next(n for n, line in enumerate(lines, 1) if f"func {test}()" in line) + 1
             return self.changed(path, changes=1, patch=f"@@ -{at},0 +{at},1 @@\n+{lines[at - 1]}")
+        editor, faces = edit("testQuickLogEditor"), edit("testWidgetBoards")
         # The passed version had changed both tests. Taking one change back edits that test again.
-        self.assertEqual(self.later_round(edit("testTimeline"), edit("testTimeline"), edit("testTimers"))[0], {"Timers"})
+        self.assertEqual(self.later_round(editor, editor, faces)[0], {"Widgets"})
         # `main` changed the other one: the file the pull request changed again doesn't hide that.
-        self.assertEqual(self.later_round(edit("testTimeline"), edit("testTimeline"), edit("testTimers"),
-                                          merged=edit("testTimeline"))[0], {"Timeline", "Timers"})
+        self.assertEqual(self.later_round(editor, editor, faces, merged=editor)[0], {"WidgetEditor", "Widgets"})
 
     def test_a_round_after_a_passed_one_takes_every_picture_the_review_would_miss(self):
         timeline = self.changed("App/TimelineScreen.swift")
@@ -424,7 +417,7 @@ extension XCUIApplication {
         self.assertEqual(self.later_round(widget, widget, [], had=had)[0], {"WidgetEditor", "Widgets"})  # They warm its simulator.
         # A plan that came after that round.
         had = [n for own in ci_paths.registry().values() if own["area"] != "Radial" for n in own.get("light", []) + own.get("dark", [])]
-        self.assertEqual(self.later_round(timeline, timeline, [], plan="`radial-pump-large-light`", had=had)[0], {"Radial"})
+        self.assertEqual(self.later_round(timeline, timeline, [], plan="`radial-bottle-large-light`", had=had)[0], {"Radial"})
         self.assertEqual(self.later_round(timeline, timeline, [], plan="`timeline-dark-2`")[0], {"Timeline"})
         # Core draws the screens the plan names, and no area claims it: retaken when app code changed, kept when it didn't.
         core, doc = self.changed("Packages/Core/Sources/Core/Feed.swift"), self.changed("docs/a.md")
@@ -689,7 +682,9 @@ class DebounceTests(unittest.TestCase):
         job = load_workflow(WORKFLOWS / "ci.yml")["jobs"]["paths"]
         step = job["steps"][-2]
         self.assertEqual(step["run"], "python3 -I scripts/ci_flow.py debounce")
-        self.assertEqual((job["if"], step["if"]), ("github.event_name == 'pull_request'", "steps.paths.outputs.skip != 'true'"))
+        self.assertEqual((job["if"], step["if"]), (
+            "github.event_name == 'pull_request' || (github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main' && "
+            "inputs.suite == 'full')", "github.event_name == 'pull_request' && steps.paths.outputs.skip != 'true'"))
         self.assertEqual(step["id"], "debounce")
         self.assertGreater(job["timeout-minutes"] * 60, ci_flow.QUIET + ci_flow.SESSION_CAP + ci_flow.CORE_CAP
                            + ci_flow.HOLD_CAP + 60)
@@ -860,7 +855,7 @@ class DebounceTests(unittest.TestCase):
         job = load_workflow(WORKFLOWS / "ci.yml")["jobs"]
         for shard in ("ci-ios-test", "ci-ios-screens"):
             self.assertIn("needs.paths.outputs.core != 'failed'", job[shard]["if"])
-        self.assertIn("needs.paths.outputs.screens_areas != 'none'", job["ci-ios-screens"]["if"])
+        self.assertEqual(job["ci-ios-screens"]["if"].count("needs.paths.outputs.screens_areas != 'none'"), 2)  # And on main.
         self.assertNotIn("screens", job["ci-ios-test"]["if"])
 
 

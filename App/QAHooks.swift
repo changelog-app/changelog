@@ -17,7 +17,6 @@
   /// Freeze the clock for face comparisons. The installed widget tests use the live timeline.
   struct QAWidgetFaces: View {
     let appearance: String
-    @Environment(\.legibilityWeight) private var legibilityWeight
     private var palette: PebblePalette { appearance == "light" ? .light : .dark }
     private var home: PebblePalette { appearance == "light" ? .clayLight : .clayDark }
     private let quickLog = UserDefaults.standard.bool(forKey: "qaQuickLogWidget")
@@ -26,26 +25,14 @@
     var body: some View {
       let updated = QAHooks.date(.now)
       Group {
-        if let board = UserDefaults.standard.string(forKey: "qaLiveActivity") {
-          QALiveActivity(board: board)
+        if UserDefaults.standard.string(forKey: "qaLiveActivity") != nil {
+          QALiveActivity()
         } else if UserDefaults.standard.bool(forKey: "qaLockWidgets") {
           QALockWidgetFaces(now: updated, light: appearance == "light")
         } else if let page = UserDefaults.standard.string(forKey: "qaQuickLogBoard") {
           QAQuickLogBoard(now: updated, light: appearance == "light", page: page)
-        } else if let board = UserDefaults.standard.string(forKey: "qaCareTimesBoard") {
-          QACareTimesBoard(now: updated, light: appearance == "light", state: board)
         } else if UserDefaults.standard.bool(forKey: "qaLockCareTimes") {
           lockTour(updated)
-        } else if UserDefaults.standard.bool(forKey: "qaWidgetPrivacy") {
-          VStack(spacing: 24) {
-            let idle = SyntheticWidget.idle.snapshot(now: updated)
-            let practice = SyntheticWidget.idle.snapshot(now: updated, practice: true)
-            lockFace(idle, updated, "idle")
-            lockFace(SyntheticWidget.running.snapshot(now: updated), updated, "running")
-            lockFace(practice, updated, "practice")
-            face(.ready(idle), updated, .systemSmall, "small")
-          }
-          .redacted(reason: .privacy)
         } else if let content = SyntheticSaveScenario.current?.widgetContent(now: updated) {
           VStack(spacing: 8) {
             face(content, updated, .systemSmall, "small")
@@ -58,10 +45,6 @@
           reference.practice(updated, palette: palette, home: home)
         }
       }
-      .environment(
-        \.legibilityWeight,
-        UserDefaults.standard.bool(forKey: "qaWidgetBoldText") ? .bold : legibilityWeight
-      )
       .preferredColorScheme(appearance == "light" ? .light : .dark)
     }
 
@@ -197,10 +180,7 @@
     static func makeStore() -> QuickLogStore {
       guard let journal, let directory else { return QuickLogStore(journal: CareJournal.shared) }
       if let fixedDate {
-        let splitState = defaults.string(forKey: "qaNursingSplitFixture")
-        if let fixture = splitState.flatMap(QANursingSplitFixture.init(rawValue:)) {
-          try? seedFixture(in: directory, events: fixture.events(now: fixedDate))
-        } else if let state = defaults.string(forKey: "qaNewerFixture") {
+        if let state = defaults.string(forKey: "qaNewerFixture") {
           let fixture = newerFixture(state, now: fixedDate)
           try? seedFixture(in: directory, events: fixture.events, extra: fixture.lines)
         } else if let state = defaults.string(forKey: "qaEstimateFixture") {
@@ -331,17 +311,6 @@
         return await LastFeedIntent().reply(env: environment)
       default:
         return nil
-      }
-    }
-  }
-
-  /// Lays the whole app out as on the smallest iPhone, 375 × 667 pt with a 20 pt status bar.
-  struct QASmallPhone: ViewModifier {
-    func body(content: Content) -> some View {
-      if QAHooks.enabled, UserDefaults.standard.bool(forKey: "qaSmallPhone") {
-        content.safeAreaPadding(.top, 20).frame(width: 375, height: 667)
-      } else {
-        content
       }
     }
   }

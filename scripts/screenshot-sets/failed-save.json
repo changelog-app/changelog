@@ -1,21 +1,18 @@
 {
   "area": "FailedSave",
-  "minutes": 2.5,
+  "minutes": 1.2,
   "tests": [
     "QuickLogScreenshotTests/testFailedSave"
   ],
   "paths": [
+    ".github/workflows/ci.yml",
     "App/QuickLogFeedback.swift",
     "App/QuickLogView.swift"
   ],
   "light": [
-    "quick-log-light-save-failed",
-    "save-failed-today-light-ax5-0",
     "save-failed-today-light-ax5-1"
   ],
   "dark": [
-    "quick-log-dark-save-failed",
-    "save-failed-today-dark-ax5-1",
-    "save-failed-today-dark-ax5-0"
+    "save-failed-today-dark-ax5-1"
   ]
 }

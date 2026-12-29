@@ -53,9 +53,6 @@ private struct LocalJournalRoot: View {
 
   private var journal: some View {
     PebbleRoot(runtime: .shared)
-      #if DEBUG && targetEnvironment(simulator)
-        .modifier(QASmallPhone())
-      #endif
       .task(id: scenePhase) {
         guard scenePhase == .active else { return }
         SnapshotPublisher.live.clearConfirmation()

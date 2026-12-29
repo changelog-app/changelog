@@ -18,8 +18,8 @@ import XCTest
       XCTAssertTrue(stopNursing.waitForExistence(timeout: Self.busyTimeout))
       logDiaper("Wet", in: app)
 
-      let retry = app.buttons["Retry saving the diaper"]
-      let discard = app.buttons["Discard the diaper"]
+      let retry = app.buttons["failureRetry"]
+      let discard = app.buttons["failureDiscard"]
       let scroll = app.timelineList
       reveal(retry, in: scroll, towardTop: false)
       assertActionable(discard)

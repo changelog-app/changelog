@@ -14,13 +14,13 @@ Every mockup sits in the real app, never a hand-drawn imitation.
 
 - Setup fetched `docs/design/mockups/baseline/` (gitignored): newest green
   `main` CI screenshots, synthetic data. Names like
-  `quick-log-light-idle.png`, `estimate-dark-learned.png`,
+  `main-top-light.png`, `main-trends-nursing-dark.png`,
   `log-sheets-light-bottle.png`, `timeline-light-1.png`,
   `settings-dark.png`. `SOURCE.json` = source run. Missing →
   `python3 scripts/design/baseline.py`.
 - Link `../../chrome.css` after `pebble.css`. Name the screenshot on
   `.phone`, path relative to `chrome.css` (same from any folder):
-  `<div class="phone" style="--real: url(baseline/quick-log-light-idle.png)">`.
+  `<div class="phone" style="--real: url(baseline/main-top-light.png)">`.
   [`chrome-example.html`](mockups/chrome-example.html) shows a sheet.
 - Change on an existing screen, sheet or overlay: `.real-full` backdrop of
   the closest real screen; draw only the new part. Sheet: `.dim`, `.sheet`

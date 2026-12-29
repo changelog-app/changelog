@@ -1,35 +1,43 @@
 {
   "area": "Today",
-  "minutes": 4.1,
+  "minutes": 2,
   "tests": [
-    "QuickLogScreenshotTests/testToday"
+    "QuickLogScreenshotTests/testMainScreen"
   ],
   "paths": [
     "App/Assets.xcassets/",
     "App/CareLog.swift",
+    "App/DayLine.swift",
+    "App/Estimate*.swift",
     "App/EstimateBox.swift",
     "App/FeedText.swift",
-    "App/NursingSplitDetail.swift",
+    "App/LastDiaperBand.swift",
+    "App/MainScreenRouting.swift",
     "App/Pebble/PebbleTokens.swift",
+    "App/PracticeLaunch.swift",
+    "App/QAEstimateFixture.swift",
+    "App/QALongLogFixture.swift",
     "App/QuickLogCards.swift",
     "App/QuickLogStore*.swift",
     "App/QuickLogView.swift",
+    "App/RunningFeedAccessory.swift",
+    "App/StopPlacement.swift",
+    "App/Trends*.swift",
     "Packages/Core/Sources/Core/DurationText.swift",
+    "Packages/Core/Sources/Core/Trends*.swift",
+    "Shared/CareDayLine.swift",
     "Shared/MinuteText.swift"
   ],
   "light": [
-    "quick-log-light-1",
-    "quick-log-light-2",
-    "quick-log-light-bottle-saved",
-    "quick-log-light-wet-diaper-saved",
-    "quick-log-light-radial-saved",
-    "quick-log-ax-nursing"
+    "main-top-light",
+    "main-top-nursing-light",
+    "main-far-nursing-light",
+    "main-trends-nursing-light"
   ],
   "dark": [
-    "quick-log-dark-1",
-    "quick-log-dark-2",
-    "quick-log-dark-bottle-saved",
-    "quick-log-dark-wet-diaper-saved",
-    "quick-log-dark-radial-saved"
+    "main-top-dark",
+    "main-top-nursing-dark",
+    "main-far-nursing-dark",
+    "main-trends-nursing-dark"
   ]
 }

@@ -1,10 +1,10 @@
 import XCTest
 
 extension XCUIApplication {
-  /// Saves from the open Diaper drawer. It opens on Mixed.
+  /// Saves from the open Diaper drawer. It opens on Mixed. `kind`: wet, dirty or mixed.
   @MainActor
   func saveDiaper(_ kind: String) {
-    let tile = buttons[kind]
+    let tile = buttons["diaperKind.\(kind.lowercased())"]
     reachInDrawer(tile)
     if !tile.isSelected { tile.tap() }
     leaveDrawer(with: buttons["saveDiaper"])
@@ -15,7 +15,7 @@ extension XCUIApplication {
   func startNursing(_ side: String?) {
     XCTAssertTrue(buttons["startNursing"].waitForExistence(timeout: 30), "Nursing did not open")
     for option in ["Left", "Right", "Both"] {
-      let tile = buttons[option]
+      let tile = buttons["nursingSide.\(option.lowercased())"]
       // A tap on the selected side clears it.
       guard tile.isSelected != (option == side) else { continue }
       if side != nil, option != side { continue }

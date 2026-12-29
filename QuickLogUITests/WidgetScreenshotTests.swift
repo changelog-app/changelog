@@ -2,210 +2,84 @@ import UIKit
 import XCTest
 
 final class WidgetScreenshotTests: EvidenceTestCase {
+  /// Pictures: designs start from the real faces, and only a running app draws them on a phone's screen. What the faces
+  /// say, fit and hide is unit tested (`WidgetFaceLayoutTests`, `CareWidgetRedactionTests`). Only here: the Live
+  /// Activity offers no working Stop or Switch.
   @MainActor
   func testWidgetBoards() throws {
     continueAfterFailure = false
     let app = XCUIApplication()
-    captureFixedFaces(in: app)
-    capturePrivacyFaces(in: app)
-    try captureQuickLogFaces(in: app)
-    addClayBoards()
+    for mode in ["light", "dark"] {
+      for state in ["idle", "running"] {
+        open(app, widgetFaceArguments(state, mode: mode))
+        for size in HomeSize.allCases {
+          let size = size.rawValue
+          attach("widget-\(size)", as: "widget-face-\(size)-\(state)-\(mode)", in: app)
+        }
+      }
+      open(app, lockWidgetArguments(mode: mode, composition: "gallery"))
+      attach("widget-lock-gallery", as: "widget-face-lock-gallery-\(mode)", in: app)
+      open(app, ["-qaLiveActivity", "lock", "-qaWidgetAppearance", mode])
+      attach("live-activity-board", as: "live-activity-lock-\(mode)", in: app)
+      for label in ["Stop nursing", "Switch side"] {
+        XCTAssertTrue(app.buttons[label].firstMatch.exists, "\(label) is no button")
+      }
+    }
   }
 
-  /// Faces from this run by state and mode, Care times small to large, then Quick log.
-  @MainActor var clayFaces: [String: [UIImage]] = [:]
+  @MainActor
+  private func open(_ app: XCUIApplication, _ arguments: [String]) {
+    app.terminate()
+    app.launchArguments =
+      ["-qaJournal", UUID().uuidString] + QuickLogScreenshotTests.english + arguments
+    app.launch()
+  }
 
-  /// The installed widget: iOS's own editor sets the button order, so no board can show it. Runs last and once: a
-  /// retry finds the widget already placed.
+  @MainActor
+  private func attach(_ id: String, as name: String, in app: XCUIApplication) {
+    let face = element(id, in: app)
+    XCTAssertTrue(face.waitForExistence(timeout: Self.busyTimeout), name)
+    let attachment = XCTAttachment(screenshot: face.screenshot())
+    attachment.name = name
+    attachment.lifetime = .keepAlways
+    add(attachment)
+  }
+
+  /// Only iOS's own editor and Home Screen show it: the installed widget has other buttons than the parent picked, or a
+  /// tap does nothing, logs twice or logs the wrong thing. Runs last and once: a retry finds the widget already placed.
   @MainActor
   func testQuickLogEditor() throws {
+    // The app's own journal: only that one reaches the installed widget.
     let app = try launchOnFreshSimulator()
-    let springboard = XCUIApplication(bundleIdentifier: "com.apple.springboard")
-    let empty = app.staticTexts[XCUIApplication.emptyLog]
-    XCTAssertTrue(empty.waitForExistence(timeout: Self.busyTimeout))
+    XCTAssertTrue(
+      app.staticTexts[XCUIApplication.emptyLog].waitForExistence(timeout: Self.busyTimeout))
     XCUIDevice.shared.press(.home)
+    let springboard = XCUIApplication(bundleIdentifier: "com.apple.springboard")
+    let widget = try installQuickLog(on: springboard)
+    let page = try homeWidgetPage(on: springboard)
 
+    // No bottle to repeat yet: the button opens the drawer.
+    tapWhenEnabled(widget.buttons["Log bottle"])
+    XCTAssertTrue(app.wait(for: .runningForeground, timeout: Self.busyTimeout))
+    let save = app.buttons["saveBottle"]
+    XCTAssertTrue(save.waitForExistence(timeout: Self.busyTimeout), "The first tap does nothing")
+    enterAmount("120", in: app)
+    tapWhenEnabled(save)
+    XCTAssertTrue(save.waitForNonExistence(timeout: Self.busyTimeout))
+    logDiaper("wet", in: app)
+    waitForBannerToClear(app)
+    app.showEntries()
     let rows = app.buttons.matching(identifier: "timelineRow")
-    var newest = ""
-    try captureInstalledQuickLog(on: springboard) { small in
-      let page = try homeWidgetPage(on: springboard)
-      let bottle = small.buttons["Log bottle"]
-      tapWhenEnabled(bottle)
-      XCTAssertTrue(app.wait(for: .runningForeground, timeout: Self.busyTimeout))
-      let save = app.buttons["saveBottle"]
-      XCTAssertTrue(save.waitForExistence(timeout: Self.busyTimeout))
-      tapWhenEnabled(app.buttons["Cancel"])
-      XCTAssertTrue(save.waitForNonExistence(timeout: Self.busyTimeout))
-      XCTAssertTrue(empty.waitForExistence(timeout: Self.busyTimeout))
-      XCUIDevice.shared.press(.home)
-      try showHomeWidgetPage(page, on: springboard)
-      XCTAssertTrue(bottle.waitForExistence(timeout: Self.busyTimeout))
-      XCTAssertFalse((bottle.value as? String ?? "").contains("Logged"))
+    let newest = rows.firstMatch.label
+    XCTAssertFalse(newest.hasPrefix("Bottle"), newest)
 
-      app.activate()
-      seedJournal(app)
-      tapWhenEnabled(app.buttons["stopNursing"])
-      assertSaved("Feed saved", in: app)
-      app.showEntries()
-      XCTAssertTrue(rows.firstMatch.waitForExistence(timeout: Self.busyTimeout))
-      newest = rows.firstMatch.label
-      XCTAssertFalse(newest.hasPrefix("Bottle"), newest)
-      XCUIDevice.shared.press(.home)
-      try showHomeWidgetPage(page, on: springboard)
-    }
-    // The widget's one tap saved one bottle: not lost, not doubled.
+    XCUIDevice.shared.press(.home)
+    try showHomeWidgetPage(page, on: springboard)
+    tapBottleOnce(on: widget)
     app.activate()
     let saved = XCTNSPredicateExpectation(
       predicate: NSPredicate(format: "label BEGINSWITH %@", "Bottle, 120"), object: rows.firstMatch)
     XCTAssertEqual(XCTWaiter.wait(for: [saved], timeout: Self.busyTimeout), .completed)
-    XCTAssertEqual(rows.element(boundBy: 1).label, newest)
-  }
-
-  /// In-app Lock Screen faces. Reports every mismatch at once (#509 met one per red round).
-  @MainActor
-  func testLockWidgetFaces() throws {
-    continueAfterFailure = false
-    let app = XCUIApplication()
-    try captureCareTimeHeads(in: app)
-    var mismatches: [String] = []
-    for (composition, mode) in [
-      ("gallery", "light"), ("gallery", "dark"),
-      ("probe", "light"), ("probe", "dark"),
-      ("rows", "light"), ("rows", "dark"),
-      ("placed", "light"), ("placed", "dark"), ("placed", "ax5"),
-    ] {
-      app.terminate()
-      app.launchArguments =
-        ["-qaJournal", UUID().uuidString, "-AppleLocale", "en_US", "-AppleLanguages", "(en)"]
-        + lockWidgetArguments(mode: mode, composition: composition)
-      if mode == "ax5" {
-        app.launchArguments += [
-          "-UIPreferredContentSizeCategoryName", "UICTContentSizeCategoryAccessibilityXXXL",
-        ]
-      }
-      app.launch()
-      let frame = element("widget-lock-\(composition)", in: app)
-      XCTAssertTrue(frame.waitForExistence(timeout: Self.busyTimeout))
-      for (state, label) in lockLabels(composition) {
-        let face = element(LockEstimateFixture.faceID(state), in: app)
-        let spoken = LockEstimateFixture.spokenLabels(in: face)
-        if spoken != [label] {
-          mismatches.append("\(composition)-\(mode)-\(state): \(spoken)")
-        }
-      }
-      if composition == "probe" { continue }
-      let attachment = XCTAttachment(screenshot: frame.screenshot())
-      attachment.name = "widget-face-lock-\(composition)-\(mode)"
-      attachment.lifetime = .keepAlways
-      add(attachment)
-    }
-    XCTAssertEqual(mismatches, [], "Each Lock Screen face must speak only its summary.")
-    assertLargeTotalsAtCap(in: app)
-    captureSmallHeroesAtCap(in: app)
-    captureLargeAfterMidnight(in: app)
-  }
-
-}
-
-extension WidgetScreenshotTests {
-  @MainActor
-  private func capturePrivacyFaces(in app: XCUIApplication) {
-    for mode in ["light", "dark"] {
-      app.terminate()
-      app.launchArguments =
-        ["-qaJournal", UUID().uuidString, "-AppleLocale", "en_US", "-AppleLanguages", "(en)"]
-        + widgetFaceArguments("idle", mode: mode) + ["-qaWidgetPrivacy", "YES"]
-      app.launch()
-      for state in ["idle", "running", "practice"] {
-        let face = element("widget-lock-\(state)", in: app)
-        XCTAssertTrue(face.waitForExistence(timeout: Self.busyTimeout))
-        let feed =
-          state == "running" ? "Feed in progress, 12 minutes" : "Last feed, 2 hours 5 minutes ago"
-        let times = "\(feed). Last diaper, 45 minutes ago."
-        let feeds = state == "running" ? 6 : 5
-        let history = "Last 12 hours: \(feeds) feeds and 5 diapers."
-        let expected = state == "practice" ? "Practice. \(times)" : "\(times) \(history)"
-        XCTAssertEqual(face.label, expected)
-        let attachment = XCTAttachment(screenshot: face.screenshot())
-        attachment.name = "widget-face-lock-\(state)-\(mode)"
-        attachment.lifetime = .keepAlways
-        add(attachment)
-      }
-      if mode == "light" {
-        let small = element("widget-small", in: app)
-        XCTAssertTrue(small.waitForExistence(timeout: Self.busyTimeout))
-        let attachment = XCTAttachment(screenshot: small.screenshot())
-        attachment.name = "widget-face-small-redacted-light"
-        attachment.lifetime = .keepAlways
-        add(attachment)
-      }
-      let redactedCases = [
-        (widgetFaceArguments("running", mode: mode), "face", [HomeSize.large]),
-        (quickLogFaceArguments(.running, mode: mode), "quick-log", [.small, .medium]),
-      ]
-      for (arguments, source, sizes) in redactedCases {
-        app.terminate()
-        app.launchArguments =
-          ["-qaJournal", UUID().uuidString, "-AppleLocale", "en_US", "-AppleLanguages", "(en)"]
-          + arguments + ["-qaWidgetHomePrivacy", "YES"]
-        app.launch()
-        for size in sizes {
-          let face = element("widget-\(size.rawValue)", in: app)
-          XCTAssertTrue(face.waitForExistence(timeout: Self.busyTimeout))
-          let attachment = XCTAttachment(screenshot: face.screenshot())
-          attachment.name = "widget-\(source)-\(size.rawValue)-redacted-\(mode)"
-          attachment.lifetime = .keepAlways
-          add(attachment)
-        }
-      }
-    }
-  }
-
-  @MainActor
-  private func captureFixedFaces(in app: XCUIApplication) {
-    for state in ["idle", "running", "dense"] {
-      for mode in ["light", "dark"] {
-        app.terminate()
-        app.launchArguments =
-          ["-qaJournal", UUID().uuidString, "-AppleLocale", "en_US", "-AppleLanguages", "(en)"]
-          + widgetFaceArguments(state, mode: mode)
-        app.launch()
-        let running = state == "running"
-        let sizes: [HomeSize] =
-          state == "dense" ? [mode == "light" ? .medium : .large] : HomeSize.allCases
-        for size in sizes {
-          let face = element("widget-\(size.rawValue)", in: app)
-          XCTAssertTrue(face.waitForExistence(timeout: Self.busyTimeout))
-          let labels = face.descendants(matching: .any).allElementsBoundByIndex.map(\.label)
-            .joined(separator: " ").split(whereSeparator: \.isWhitespace).joined(separator: " ")
-          for text in [
-            running ? "Nursing, left side" : "Last feed, bottle, 120 milliliters",
-            running ? "12 minutes elapsed" : "2 hours 5 minutes ago",
-            "Last diaper, wet, 45 minutes ago", "Last 12 hours",
-          ] {
-            XCTAssertTrue(labels.contains(text), "\(text) missing: \(labels)")
-          }
-          if size != .small {
-            XCTAssertTrue(labels.contains(running ? "2:29 PM" : "around 3:36 PM"), labels)
-          }
-          let summaries = face.descendants(matching: .any)
-            .matching(NSPredicate(format: "label == %@", "Last 12 hours"))
-          XCTAssertEqual(
-            summaries.count, 1,
-            summaries.allElementsBoundByIndex.map(\.debugDescription).joined(separator: "\n"))
-          let line = summaries.firstMatch
-          XCTAssertEqual(line.identifier, "widgetDayLine")
-          if state == "dense" {
-            XCTAssertTrue((line.value as? String)?.contains("8 feeds and 6 diapers") == true)
-          }
-          let shot = face.screenshot()
-          let attachment = XCTAttachment(screenshot: shot)
-          attachment.name = "widget-face-\(size.rawValue)-\(state)-\(mode)"
-          attachment.lifetime = .keepAlways
-          add(attachment)
-          clayFaces["\(state)-\(mode)", default: []].append(shot.image)
-        }
-      }
-    }
+    XCTAssertEqual(rows.element(boundBy: 1).label, newest, "One tap saved more than one bottle")
   }
 }

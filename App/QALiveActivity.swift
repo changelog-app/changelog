@@ -3,101 +3,38 @@
   import Core
   import SwiftUI
 
+  /// The setting and the Lock Screen's cards, as the app draws them.
   struct QALiveActivity: View {
     @Environment(\.colorScheme) private var scheme
-    let board: String
     private var palette: PebblePalette { scheme == .dark ? .dark : .light }
 
     var body: some View {
-      let nursing = sample(.nursing, minutes: 150)
       VStack(spacing: 12) {
-        if board == "lock" {
-          SettingsTray(title: "Customize") {
-            LiveActivitySetting(isOn: .constant(true))
-            LiveActivitySetting(isOn: .constant(false))
-          }
-          lock(nursing)
-          lock(sample(nil, minutes: 2))
-        } else if board.hasPrefix("sides") {
-          sides
-        } else {
-          island(nursing)
-          compact(nursing)
-          island(sample(.nursing, minutes: 150, side: .right, switched: true))
-          lock(nursing)
-            .dynamicTypeSize(.accessibility5)
+        SettingsTray(title: "Customize") {
+          LiveActivitySetting(isOn: .constant(true))
+          LiveActivitySetting(isOn: .constant(false))
         }
+        card(.nursing, minutes: 14, side: .left)
+        card(.nursing, minutes: 150, side: nil)
+        card(nil, minutes: 2, side: nil)
       }
       .padding(.horizontal, 12)
       .frame(maxWidth: .infinity, maxHeight: .infinity)
       .background(palette.background)
       .environment(\.pebblePalette, palette)
+      .accessibilityElement(children: .contain)
+      .accessibilityIdentifier("live-activity-board")
     }
 
-    @ViewBuilder private var sides: some View {
-      let left = sample(.nursing, minutes: 14, side: .left)
-      let right = sample(.nursing, minutes: 150, side: .right)
-      let both = sample(.nursing, minutes: 860, side: .both)
-      let none = sample(.nursing, minutes: 14)
-      if board == "sides-lock" {
-        lock(left)
-        lock(right)
-        lock(both)
-        lock(none)
-      } else if board == "sides-ax" {
-        Group {
-          lock(left).frame(maxHeight: 160)
-          lock(right).frame(maxHeight: 160)
-          lock(none).frame(maxHeight: 160)
-          island(right).frame(maxHeight: 151)
-        }
-        .dynamicTypeSize(.accessibility5)
-      } else {
-        island(left)
-        island(right)
-        island(none)
-        HStack {
-          compact(left)
-          compact(right)
-        }
-        compact(none)
-      }
-    }
-
-    private func sample(
-      _ kind: FeedTimerKind?, minutes: Int, side: Side? = nil, switched: Bool = false
-    ) -> FeedTimerFace {
+    private func card(_ kind: FeedTimerKind?, minutes: Int, side: Side?) -> some View {
       let start = Date.now.addingTimeInterval(-Double(minutes * 60 + 5))
       return FeedTimerFace(
-        sessionID: kind == .nursing
-          ? "00000000-0000-4000-8000-000000000001" : "00000000-0000-4000-8000-000000000002",
-        kind: kind,
+        sessionID: "00000000-0000-4000-8000-000000000001", kind: kind,
         state: .init(
-          startedAtMs: Int(start.timeIntervalSince1970 * 1_000), endedAtMs: nil, side: side),
-        switched: switched)
-    }
-
-    private func lock(_ face: FeedTimerFace) -> some View {
-      face.card(expanded: false)
-        .background(palette.surfaceRaised, in: RoundedRectangle(cornerRadius: 24))
-    }
-
-    private func island(_ face: FeedTimerFace) -> some View {
-      face.card(expanded: true)
-        .padding(14)
-        .background(.black, in: RoundedRectangle(cornerRadius: 32))
-    }
-
-    private func compact(_ face: FeedTimerFace) -> some View {
-      HStack {
-        HStack {
-          face.compactLeading
-          face.compactTrailing
-        }
-        .padding(8)
-        .background(.black, in: Capsule())
-        face.minimal.padding(8).background(.black, in: Circle())
-      }
+          startedAtMs: Int(start.timeIntervalSince1970 * 1_000), endedAtMs: nil, side: side)
+      )
+      .card(expanded: false)
+      .background(palette.surfaceRaised, in: RoundedRectangle(cornerRadius: 24))
     }
   }
 

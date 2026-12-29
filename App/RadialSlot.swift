@@ -37,6 +37,9 @@ enum RadialSlot {
     var lastUsed = false
     var limit: String?
 
+    /// How long ago: the outer ring's time, else the choice's own, which only Stop has.
+    func minutes(outer: Int?) -> Int { outer ?? minutes }
+
     func event(at now: Date, minutes override: Int? = nil) -> CareEvent {
       CareEvent(date: now.addingTimeInterval(-60 * Double(override ?? minutes)), kind: kind)
     }
