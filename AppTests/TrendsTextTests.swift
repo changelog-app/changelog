@@ -92,7 +92,7 @@ struct TrendsTextTests {
       return [line.value, line.detail]
     }
     #expect(headline(.metric, latest) == ["5.2 kg", "Latest weight · Nov 29"])
-    #expect(headline(.imperial, latest) == ["11.46 lb", "Latest weight · Nov 29"])
+    #expect(headline(.imperial, latest) == ["11 lb 7.4 oz", "Latest weight · Nov 29"])
     #expect(headline(.metric, nil) == ["No readings", "Weight · Oct 12"])
   }
 
@@ -169,5 +169,34 @@ struct TrendsTextTests {
         #expect(abs(label - line) < 0.0001)
       }
     }
+  }
+
+  @Test func imperialWeightScaleReadsInPoundsAndOunces() {
+    func ticks(_ ounces: [Double]) -> [String] {
+      TrendsScale.pounds(ounces.map { $0 / 16 }).labels.map(text(growth: .imperial).tick)
+    }
+    #expect(ticks([144.8, 146.4, 148.2]) == ["9 lb 6 oz", "9 lb 2 oz", "8 lb 14 oz"])
+    #expect(ticks([148.2]) == ["9 lb 8 oz", "9 lb 4 oz", "9 lb"])
+    #expect(ticks([140, 150]) == ["9 lb 8 oz", "9 lb", "8 lb 8 oz"])
+    #expect(ticks([112, 272]) == ["18 lb", "12 lb", "6 lb"])
+    #expect(ticks([2]) == ["8 oz", "4 oz", "0 lb"])
+  }
+
+  @Test func imperialWeightIsCompactOnScreenAndSpokenInFull() {
+    let entry = TimelineEntry(
+      id: UUID(),
+      value: .growth(
+        date: date(11, 29, 9),
+        measurement: GrowthMeasurement(weight: Weight(value: 9 + 4.2 / 16, unit: .pounds))))
+    let text = text(growth: .imperial)
+    let row = text.row(entry)
+    #expect(row.title == "Weight 9 lb 4.2 oz")
+    #expect(row.spoken == "Weight 9 pounds 4.2 ounces")
+    let trends = Trends(entries: [entry], calendar: calendar)
+    let day = calendar.startOfDay(for: date(11, 29))
+    let spoken = text.spokenDay(
+      day, category: .growth, values: trends.values(on: day),
+      growth: (.weight, trends.readings(.weight, on: day)), beforeFirstEntry: false)
+    #expect(spoken.contains("9 pounds 4.2 ounces"))
   }
 }

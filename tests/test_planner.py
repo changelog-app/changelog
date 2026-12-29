@@ -14,7 +14,7 @@ from scripts.factory import planner_followup as followup
 from scripts.factory import planner_recovery as recovery
 from scripts.factory import upcoming
 from scripts.factory.planner import (
-    OWNER_DECISIONS, InvalidPlan, PlanReason, admitted, check_plan, form_requires_decision, parse_comment, parse_plan,
+    OWNER_DECISIONS, InvalidPlan, PlanReason, admitted, admitted_issue, check_plan, form_requires_decision, parse_comment, parse_plan,
     sensitive_areas,
     recommendation_letter,
 )
@@ -63,7 +63,7 @@ class AdmissionTests(unittest.TestCase):
         self.assertIn("needs.pre_activation.outputs.activated == 'true'", dedupe["if"])
         self.assertTrue(jobs["activation"]["if"].strip().endswith("&& (needs.deduplicate.outputs.admit == 'true')"))
         self.assertEqual(dedupe["environment"], "factory")
-        # actions: read verifies Agent QA judge runs behind factory:qa ideas (ADR 0018).
+        # actions: read re-reads the failed run behind a self-fix idea (ADR 0024).
         self.assertEqual(dedupe["permissions"], {"actions": "read", "contents": "read", "issues": "read"})
         self.assertNotIn("COPILOT_GITHUB_TOKEN", json.dumps(dedupe))
 
@@ -74,6 +74,16 @@ class AdmissionTests(unittest.TestCase):
         self.assertFalse(admitted("kivarsha", "outsider", allowed))
         self.assertFalse(admitted("kivarsha", "kivarsha", frozenset()))
         self.assertFalse(admitted("kivarsha", "kivarsha", frozenset({"kivarsha", ""})))
+
+    def test_an_old_agent_qa_finding_is_never_planned_again(self):
+        from scripts.factory.canary import CONTEXT_BOT, planner_output
+
+        issue = {"user": {"login": "github-actions[bot]", "id": CONTEXT_BOT, "type": "Bot"}, "title": "QA: Bottle",
+                 "body": "### Problem", "labels": [{"name": "factory:qa"}]}
+        for actor in ("github-actions[bot]", "kivarsha"):
+            self.assertFalse(admitted_issue(actor, issue, frozenset({"kivarsha"}), lambda run: {}))
+        out = StringIO()
+        self.assertEqual((planner_output(issue, out, lambda run: {}), out.getvalue()), (1, ""))
 
 
 @patch.dict(os.environ, {"GITHUB_REPOSITORY": REPO})
@@ -600,6 +610,15 @@ class UpcomingTests(unittest.TestCase):
             self.assertNotIn(text, first)
         self.assertIn("No plan yet", second)
         self.assertNotIn("Text 2", second)
+
+    def test_without_a_plan_only_the_owners_and_the_factory_apps_text_reaches_the_planner(self):
+        users = ((self.OWNER, True), ({"login": "app", "id": upcoming.APP_ID}, True), (self.BOT, False), ({"login": "x", "id": 5}, False))
+        for n, (user, shown) in enumerate(users, 1):
+            self.idea(n, user=user)
+            with self.subTest(user=user), tempfile.TemporaryDirectory() as folder, \
+                    patch.object(upcoming, "comments", return_value=[]):
+                upcoming.page(REPO, self.issues[-1], [], None, Path(folder))
+                self.assertEqual(f"Text {n}" in (Path(folder) / f"{n}.md").read_text(), shown)
 
 
 @patch.dict(os.environ, {"GITHUB_REPOSITORY": REPO})

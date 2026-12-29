@@ -19,7 +19,7 @@ Extends [`pebble-spec.md`](pebble-spec.md), [`pump-addendum.md`](pump-addendum.m
 
 | # | Decision | Source |
 |---|---|---|
-| D1 | "Ago" times on diaper, bottle, nursing (finished feed), pumping, and the nursing timer start. Growth and notes keep their date picker | owner, chat 2026-12-19 |
+| D1 | "Ago" times on diaper, bottle, nursing (finished feed), pumping, and the nursing timer start. Notes keep their date picker. Growth: [Earlier date](growth-entry-addendum.md#d-earlier-date-1112-16) | owner, chat 2026-12-19 |
 | D2 | Radial time ring values 5, 15 and 30 min by default, from Settings › Time shortcuts (settings §8) | owner, chat 2026-12-19 |
 | D3 | Bottle and Pump ring: amount first, then time | owner, chat 2026-12-19 |
 | D4 | Bottle milk type: last used; fix with Edit from the banner. Not chosen: a milk-type ring | owner, chat 2026-12-19 |
@@ -228,7 +228,8 @@ Same shell as the amount stepper (pump §9). Sheet mockups predate D21 and still
 | Bottle (pump §8) | MILK, AMOUNT stepper, "Same as the last bottle" + "Clear" on one line, WHEN |
 | Nursing (new) | Segmented "Start timer" / "Past feed". Start: SIDE tiles (Left, Right, Both; none = no side), STARTED. Starts on "Start timer" with the next side: opposite of the last one used, none after Both, no side or no feed. Past: SIDE, DURATION row (pump §7), ENDED |
 | Pump (pump §7; button, "+" and widget) | AMOUNT, DURATION row, ENDED |
-| Growth, Note | Unchanged date picker (D1) |
+| Growth ([addendum](growth-entry-addendum.md)) | Metric / Imperial, WEIGHT, LENGTH, HEAD CIRCUMFERENCE, WHEN with Earlier date |
+| Note | Unchanged date picker (D1) |
 
 ### 4.3 Sized to content (D13)
 
@@ -304,8 +305,8 @@ The stacked rows (§15) drop hidden kinds; order unchanged. Pinned Stops follow 
 - **Picker:** a sheet sized to content (412), title "Log", leading close (`xmark`, "Cancel").
   - 3 × 2 raised tiles, 104 tall, radius 28, gap 12: Bottle, Diaper, Nursing / Pump, Growth, Note. Glyph 32 `logButtonGlyph` above `headline`.
   - Every kind, hidden or not (D11).
-  - Bottle → Bottle sheet; Diaper, Nursing, Pump → their sheets (4.2); Growth → `EntryEditor(creating: .measurement)`; Note → `EntryEditor(creating: .note)`.
-- **Timeline:** "Add entry" (`addEntry`) opens the same picker instead of its Add note / Add measurement menu.
+  - Bottle → Bottle sheet; Diaper, Nursing, Pump → their sheets (4.2); Growth → `GrowthEntrySheet`; Note → `EntryEditor(creatingNoteIn:)`.
+- **Timeline:** "Add entry" (`addEntry`) opens the same picker.
 - VoiceOver: "Log", hint "Choose what to log". Tiles read "Bottle", "Diaper", and so on.
 
 ## 7. Data each action writes

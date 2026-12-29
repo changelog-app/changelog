@@ -1,0 +1,21 @@
+{
+  "area": "GrowthEntry",
+  "minutes": 3,
+  "tests": [
+    "QuickLogScreenshotTests/testGrowthEntry"
+  ],
+  "paths": [
+    "App/Growth*.swift",
+    "App/QAGrowthFixture.swift"
+  ],
+  "light": [
+    "growth-entry-strips-light",
+    "growth-entry-details-light",
+    "growth-entry-places-light"
+  ],
+  "dark": [
+    "growth-entry-strips-dark",
+    "growth-entry-details-dark",
+    "growth-entry-places-dark"
+  ]
+}

@@ -84,7 +84,7 @@ jobs:
       mockups: ${{ steps.mockups.outputs.text }}
       ahead: ${{ steps.ahead.outputs.text }}
     permissions:
-      # actions: read = verify Agent QA judge runs behind factory:qa ideas.
+      # actions: read = re-read the failed run behind a self-fix idea.
       actions: read
       contents: read
       issues: read
@@ -159,7 +159,7 @@ jobs:
           include-hidden-files: true  # A pull request's changes under `.github`.
           if-no-files-found: error
           retention-days: 1
-      - name: Verify and supply the exact controller idea (CodeQL, red main or Agent QA finding)
+      - name: Verify and supply the exact controller idea (CodeQL, red main, follow-up or self-fix)
         id: canary
         if: >-
           steps.dedupe.outputs.admit == 'true' &&

@@ -9,6 +9,9 @@ extension Pebble.Size {
     static let swatch: CGFloat = 14
     static let plotHeight: CGFloat = 100
     static let axisWidth: CGFloat = 39
+    /// "8 lb 14 oz"
+    static let poundsAxisWidth: CGFloat = 86
+    static let dateWidth: CGFloat = 24
     static let dayLabelHeight: CGFloat = 30
     static let footnoteHeight: CGFloat = 26
     static let footerHeight: CGFloat = 54

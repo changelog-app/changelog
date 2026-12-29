@@ -59,7 +59,7 @@ extension QuickLogScreenshotTests {
 
     tapWhenEnabled(app.tabBars.buttons["Trends"])
     tapWhenEnabled(app.buttons["addMeasurement"])
-    try acrossSizeBoundary(in: app, retaining: app.navigationBars["Add measurement"])
+    try acrossSizeBoundary(in: app, retaining: app.navigationBars["Growth"])
     tapWhenEnabled(app.buttons["Cancel"])
 
     let tray = element("pinnedTray", in: app)

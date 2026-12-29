@@ -131,9 +131,9 @@ jobs:
             .github/workflows/*.lock.yml
           zizmor --offline .github/workflows
       - name: Verify the gh-aw locks
-        # All four: model bump PRs from the factory App auto-merge on this proof (owner 2026-12-17).
+        # All of them: model bump PRs from the factory App auto-merge on this proof (owner 2026-12-17).
         run: |
-          for workflow in factory-planner factory-review factory-diagnose factory-qa-judge; do
+          for workflow in factory-planner factory-review factory-diagnose; do
             gh-aw compile "$workflow" \
               --action-tag 8320375318b28229673a6b518c5208d774f7f30c \
               --no-check-update --no-logo --actionlint=false --zizmor=false
@@ -423,7 +423,7 @@ jobs:
     # testflight. Re-running a starved testflight also re-runs its dependents, so skip one that already passed in an
     # earlier attempt of this run (a failed one re-runs). Any API doubt runs both.
     # Owner 2026-12-18 Mac budget: Swift CodeQL `build` and `qa-tour` run nightly on main tip, dispatched once per UTC
-    # day by the controller's autonomy wake (Actions cron is unreliable); #147 line if none ran in 26 h. Main pushes
+    # day by the controller's autonomy wake (Actions cron is unreliable); #84 line if none passed in 26 h. Main pushes
     # keep testflight per merge. Was 881 + 542 Mac-min/day per push.
     needs: [testflight]
     if: ${{ !cancelled() && github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main' && inputs.suite != 'full' }}
@@ -666,14 +666,6 @@ jobs:
         with:
           name: qa-tour-shipped
           path: ${{ runner.temp }}/qa-tour
-          if-no-files-found: warn
-          retention-days: 14
-      # Coordinator 2026-12-19: #147 counts app-switcher privacy only from passed steps here (manifest only, KBs).
-      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        if: always()
-        with:
-          name: qa-tour-shipped-manifest
-          path: ${{ runner.temp }}/qa-tour/manifest.json
           if-no-files-found: warn
           retention-days: 14
       - name: Verify Release excludes QA hooks

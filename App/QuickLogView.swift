@@ -248,7 +248,7 @@ extension QuickLogView {
     case .entry(let kind): LogDestination(store: store, kind: kind)
     case .addAmount(let target, let entry):
       PumpEntrySheet(mode: .addAmount(targetID: target, entry: entry), store: store)
-    case .edit(let entry): EntryEditor(store: store, entry: entry)
+    case .edit(let entry): EntryEditDestination(store: store, entry: entry)
     case .settings(let focus): SettingsView(store: store, account: account, focusEstimate: focus)
     case .estimateDetails:
       if let summary = store.summary, canShowEstimateDetails {

@@ -169,6 +169,11 @@ struct PumpEntrySheet: View {
   }
 }
 
+extension EnvironmentValues {
+  /// Scrolls the content of a `LogSheet`.
+  @Entry var sheetScroll: ScrollViewProxy?
+}
+
 struct LogSheet<Content: View, Actions: View>: View {
   let title: String
   let store: QuickLogStore
@@ -198,17 +203,20 @@ struct LogSheet<Content: View, Actions: View>: View {
   var body: some View {
     NavigationStack {
       VStack(spacing: 0) {
-        ScrollView {
-          VStack(alignment: .leading, spacing: 24) { content() }
-            .frame(maxWidth: .infinity, alignment: .leading)
-            .padding(.horizontal, Pebble.Spacing.readingInset)
-            .padding(.top, 12)
-            .disabled(store.phase != .ready)
-            .onGeometryChange(
-              for: CGFloat.self, of: { $0.size.height }, action: { contentHeight = $0 })
+        ScrollViewReader { scroll in
+          ScrollView {
+            VStack(alignment: .leading, spacing: 24) { content() }
+              .frame(maxWidth: .infinity, alignment: .leading)
+              .padding(.horizontal, Pebble.Spacing.readingInset)
+              .padding(.top, 12)
+              .disabled(store.phase != .ready)
+              .environment(\.sheetScroll, scroll)
+              .onGeometryChange(
+                for: CGFloat.self, of: { $0.size.height }, action: { contentHeight = $0 })
+          }
+          .frame(maxHeight: fits ? contentHeight : .infinity)
+          .scrollDismissesKeyboard(.interactively)
         }
-        .frame(maxHeight: fits ? contentHeight : .infinity)
-        .scrollDismissesKeyboard(.interactively)
         if Actions.self != EmptyView.self {
           footer
             .fixedSize(horizontal: false, vertical: true)
