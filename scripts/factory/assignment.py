@@ -218,7 +218,7 @@ def copilots(issues, pulls, majors, repo):
         his = p["user"]["id"] == COPILOT or (p["head"]["repo"] or {}).get("full_name") == repo and p["head"]["ref"].startswith("copilot/")
         closes, state = {int(m) for m in FIXES.findall(p["body"] or "")}, majors.get(p["number"])
         if (state != "expired" and not labels(p) & STOP and not (his and closes and closes <= design)
-                and (his or state == "occupied" or any(a["id"] == COPILOT for a in p["assignees"]))):
+                and (his or state == "occupied" or not built(p) and any(a["id"] == COPILOT for a in p["assignees"]))):
             found.add(p["number"])
     taken = design | named([p for p in pulls if p["number"] in found], repo)
     return found | {i["number"] for i in issues if "pull_request" not in i and i["number"] not in taken and not labels(i) & STOP

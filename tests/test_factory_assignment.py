@@ -133,6 +133,8 @@ class AssignmentTests(unittest.TestCase):
         self.assertEqual(has([design]), set())
         self.assertEqual(has([design], [pull]), set())
         self.assertEqual(has([design], [pull | {"body": "Fixes #1\nFixes #3"}]), {2})
+        built = pull | {"user": {"id": 368122559, "login": "app"}, "head": here | {"ref": "mac-builder/1-900"}, "base": {"repo": {"full_name": REPO}}}
+        self.assertEqual(has([], [built]), set())  # The Mac builder's own: `local` counts that, whoever is assigned.
         major = issue(8) | {"user": {"id": 49699333}, "head": here | {"ref": "dependabot/x"}, "assignees": copilot}
         self.assertEqual([has([], [major], {8: state}) for state in ("occupied", "expired")], [{8}, set()])
 

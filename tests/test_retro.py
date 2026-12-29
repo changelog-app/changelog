@@ -158,7 +158,7 @@ class ReportTests(unittest.TestCase):
                 if "/pulls?state=closed" in path:
                     return list(closed)
                 return issues if "/issues?" in path else list(pulls)
-            with patch.dict(os.environ, FACTORY_ALLOWED_AUTHORS='["fixture"]', FACTORY_CONTROLS_ISSUE=""), \
+            with patch.dict(os.environ, FACTORY_ALLOWED_AUTHORS='["fixture", "kivarsha"]', FACTORY_CONTROLS_ISSUE=""), \
                     patch.object(retro, "api", side_effect=read), patch.object(retro, "write_json"), \
                     patch.object(retro.health_cards, "publish") as cards, patch.object(retro, "digest"), \
                     patch.object(retro, "expiry_ask"):
@@ -172,7 +172,12 @@ class ReportTests(unittest.TestCase):
         # #282: carded 1 min after #343 merged and let the next one start; the next wake assigned it 4 min later.
         def merged(minutes, **more):
             return pull(closed_at=(now - timedelta(minutes=minutes)).strftime("%Y-%m-%dT%H:%M:%SZ"), **more)
-        self.assertEqual(run(waiting, pulls=[pull()]), [3])
+        # Only one that still moves: not parked, stalled or untouched for a day (review of #864).
+        fresh, day = ((now - timedelta(hours=h)).strftime("%Y-%m-%dT%H:%M:%SZ") for h in (5, 25))
+        self.assertEqual(run(waiting, pulls=[pull(updated_at=fresh)]), [3, 50])
+        for label in ("factory:parked", "factory:halt", "factory:stalled"):
+            self.assertEqual(run(waiting, pulls=[pull(updated_at=fresh, labels=[{"name": label}])]), [2, 3], label)
+        self.assertEqual(run(waiting, pulls=[pull(updated_at=day)]), [2, 3, 50])
         self.assertEqual(run(waiting, closed=[merged(1)]), [3])
         self.assertEqual(run(waiting, closed=[merged(1, ref="infra/x")]), [2, 3])
         self.assertEqual(run(waiting, closed=[merged(241)]), [2, 3])  # Its turn for 4 h: a real stall.

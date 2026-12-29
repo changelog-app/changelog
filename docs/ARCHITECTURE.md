@@ -836,7 +836,7 @@ merged work; batch README updates in one PR with `humanizer`, manually: retro ha
 @mention (owner 2026-12-22; was a #147 line, before that a #79 card), for the oldest eligible item after four hours
 without progress; while that note is the item's last activity it is not noted again and the next oldest gets its
 turn; ideas with an open native `blocked_by` are skipped, planned ideas
-behind other builds (a Mac build runs, a builder PR is open or
+behind other builds (a Mac build runs, a moving builder PR is open or
 closed under four hours ago, so the next wake can start one) are skipped, and
 an idea with an open PR that closes it is measured by that PR.
 

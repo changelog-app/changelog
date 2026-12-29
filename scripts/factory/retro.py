@@ -14,7 +14,7 @@ from urllib.parse import urlencode
 from scripts.ci_paths import built
 from . import guardrail_report, health_cards
 
-from .assignment import BUILDER_RUNS, ahead, ideas
+from .assignment import BUILDER_RUNS, IDLE, ahead, ideas
 from .owner_identity import author
 from .watchdog import BOT_ID, LOG, GitHubOperationError, api, timestamp, write_json
 
@@ -69,7 +69,7 @@ def report(repo, now):
             if not pull and not item["assignees"]:
                 queued.add(item["number"])
             if pull:
-                building |= bool(built(item))
+                building |= bool(built(item)) and not holds and now - timestamp(stamp) <= IDLE
                 worked.update(int(n) for n in CLOSES.findall(item.get("body") or ""))
     # An idea with an open PR is measured by the PR's activity, not the issue's (#233 card, PR #252 busy to 20:41Z). Nor is one a
     # Mac builds, or that waits for its Mac: nothing moves the issue meanwhile.
