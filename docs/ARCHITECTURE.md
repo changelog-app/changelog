@@ -295,7 +295,7 @@ its own snapshot stays. A pump must not appear as a feed or, with this build on 
 widget push.
 
 PRs that touch widgets, Lock Screen faces or the Live Activity run the Widgets area (`scripts/screenshot-sets/widgets.json`),
-in-app boards only. `testWidgetBoards` takes pictures and checks nothing else: Home faces at a fixed 2:41 PM, idle and nursing,
+in-app boards only. `testWidgetBoards` takes pictures and checks one thing, that the card has its Stop and Switch buttons: Home faces at a fixed 2:41 PM, idle and nursing,
 the Lock Screen gallery, the Live Activity card. Unit tests check what faces say, fit and hide.
 SwiftUI still exposes leaf texts and images to XCUITest under a face's ignored children:
 hide each leaf, not just the container.

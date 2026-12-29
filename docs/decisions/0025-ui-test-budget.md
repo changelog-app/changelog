@@ -155,6 +155,7 @@ Nothing tests these since 2026-12-29: smallest iPhone; largest text outside the 
 text size change; rings of the other buttons and sizes; camera denied; wrong or expired invite code; small Quick log widget installed;
 Dynamic Island boards; day and week taps in Trends; the estimate's sheet on screen; Shortcuts pages in Settings; "Set side" menu of a feed
 without a side; growth date in the wheel; nursing stretches in the editor. Most values and texts behind them are unit tested.
+Unit tests alone now: end or leave that fails and leaves sharing on (`SettingsSyncExitTests`), camera purpose text (`test_invite_camera.py`).
 Nor, since before: an installed widget that doesn't refresh or keeps another journal's data (saved files are unit-tested on the Practice
 switch), Increase Contrast.
 No phone check for them ([owner 2026-12-27, from chat](https://github.com/changelog-app/changelog/pull/786#issuecomment-8133288048)).

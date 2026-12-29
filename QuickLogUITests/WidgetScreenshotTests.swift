@@ -4,7 +4,7 @@ import XCTest
 final class WidgetScreenshotTests: EvidenceTestCase {
   /// Pictures: designs start from the real faces, and only a running app draws them on a phone's screen. What the faces
   /// say, fit and hide is unit tested (`WidgetFaceLayoutTests`, `CareWidgetRedactionTests`). Only here: the Live
-  /// Activity offers no working Stop or Switch.
+  /// Activity's card lost its Stop or Switch button.
   @MainActor
   func testWidgetBoards() throws {
     continueAfterFailure = false

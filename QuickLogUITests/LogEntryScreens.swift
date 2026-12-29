@@ -34,9 +34,13 @@ extension QuickLogScreenshotTests {
     stopNursing(in: app)
     waitForBannerToClear(app)
     app.showEntries()
+    // Which sides it names depends on how fast this Mac was: under 10 seconds a side counts as a correction.
+    let timed = timelineRows("Nursing", in: app)
+      .matching(NSPredicate(format: "NOT label CONTAINS '10 minutes'"))
+    revealRow(timed.firstMatch, in: app)
+    XCTAssertEqual(timed.count, 1, "The feed with the timer")
     for text in [
-      "Nursing, both", "Quiet afternoon.", "4.2 kilograms", "90 milliliters", "wet",
-      "Nursing, 10 minutes",
+      "Quiet afternoon.", "4.2 kilograms", "90 milliliters", "wet", "Nursing, 10 minutes",
     ] {
       assertOneRow(text, in: app)
     }
