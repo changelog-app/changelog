@@ -183,6 +183,31 @@ extension QuickLogScreenshotTests {
     XCTAssertTrue(editor.waitForNonExistence(timeout: 10))
   }
 
+  /// A saved pump with every field. Runs after the other Timeline pictures: its row would move them.
+  @MainActor
+  func capturePumpEditor(_ app: XCUIApplication) throws {
+    tapWhenEnabled(app.tabBars.buttons["Today"])
+    tapWhenEnabled(app.buttons["logPump"])
+    enterAmount("90", in: app, field: "pumpAmount")
+    tapWhenEnabled(app.buttons["increaseDuration"])
+    tapWhenEnabled(app.buttons["savePump"])
+    assertSaved("Pump saved", in: app)
+    waitForBannerToClear(app)
+    tapWhenEnabled(app.tabBars.buttons["Timeline"])
+    let pump = app.buttons.matching(identifier: "timelineRow")
+      .matching(NSPredicate(format: "label BEGINSWITH %@", "Pump, 90 milliliters")).firstMatch
+    revealRow(pump, in: app)
+    pump.tap()
+    let editor = app.navigationBars["Edit entry"]
+    XCTAssertTrue(editor.waitForExistence(timeout: 10))
+    XCTAssertEqual(element("amountValue", in: app).value as? String, "90 milliliters")
+    XCTAssertEqual(app.switches["Include duration"].firstMatch.value as? String, "1")
+    XCTAssertFalse(app.switches["Pump has ended"].exists)
+    try shoot(app, named: "timeline-edit-pump-light")
+    app.buttons["Cancel"].tap()
+    XCTAssertTrue(editor.waitForNonExistence(timeout: 10))
+  }
+
   @MainActor
   private func captureGrowthEntries(_ app: XCUIApplication) throws {
     app.tabBars.buttons["Growth"].tap()

@@ -1,6 +1,6 @@
 {
   "area": "Timeline",
-  "minutes": 10,
+  "minutes": 11,
   "tests": [
     "QuickLogScreenshotTests/testTimeline"
   ],
@@ -22,6 +22,7 @@
   "light": [
     "timeline-light-1",
     "timeline-edit-bottle-light",
+    "timeline-edit-pump-light",
     "growth-light-1",
     "growth-light-2",
     "nursing-split-line-light",
@@ -34,6 +35,7 @@
   "dark": [
     "timeline-dark-1",
     "timeline-edit-bottle-dark",
+    "timeline-edit-pump-dark",
     "growth-dark-1",
     "growth-dark-2",
     "nursing-split-line-dark",

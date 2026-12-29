@@ -71,6 +71,7 @@ extension QuickLogScreenshotTests {
     exerciseCorrections(app)
     try captureEntries(app)
     try exerciseTimelineSwipe(app)
+    try capturePumpEditor(app)
     app.terminate()
     try captureNursingSplits()
   }
