@@ -79,7 +79,7 @@ def changes(get, repo, since):
     for r in new:
         add(r["number"], r["created_at"])
     complete &= len(new) < 100
-    told = get(f"repos/{repo}/issues/comments?" + urlencode({"since": s, "per_page": 100}))
+    told = get(f"repos/{repo}/issues/comments?" + urlencode({"since": s, "sort": "created", "direction": "desc", "per_page": 100}))
     for r in told:
         fact = flow_fetch.event_facts(r | {"event": "commented"})
         if r["created_at"] >= s and ("agent" in fact or fact.keys() & flow_fetch.FACTS.keys()):

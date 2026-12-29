@@ -74,9 +74,9 @@ def answers(m, tz=None):
     hours = [now - timedelta(hours=i) for i in range(48, -1, -1)]
     last, usual = len(merged(m, now - DAY, now)), len(merged(m, now - DAY - WEEK, now - DAY)) / 7
     rescues = [sum(1 for i in m["incidents"] if a <= i["start"] < a + DAY) for a in (now - DAY, now - 2 * DAY)]
-    # What he has to answer first, then what a person has to start again, then closest to shipped, then longest in its step.
+    # What only he can move first, then what a person has to start again, then closest to shipped, then longest in its step.
     steps = sorted(((r, *r["now"]) for r in m["ideas"] if r["now"]), key=lambda s: (
-        not s[0]["ask"], " needs " not in s[1], -STAGES.index(s[0]["stage"]), s[2] is None, s[2] or now))
+        " you" not in s[1], " needs " not in s[1], -STAGES.index(s[0]["stage"]), s[2] is None, s[2] or now))
     # Zero or fewer rescues isn't good news while reads are missing, something is stuck or nothing ships.
     doubts = [why for why, bad in (("something is stuck", m["stalls"] or m["stuck"]), ("nothing shipped", not last)) if bad]
     return {"last": last, "usual": usual, "rescues": rescues, "steps": steps, "doubts": doubts, "missing": m["missing"],

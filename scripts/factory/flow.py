@@ -403,9 +403,11 @@ class Flow:
             r["conclusion"] == "success" and asked <= ts(r["created"]) < ts(run["created"]) for r in self.builds[n])
         fix = f"Fix round {fixes[-1][1]} of 2, " if ours else "Fix started by hand, " if pr else ""
         mac = next((j for j in jobs if is_mac(j) and j["attempt"] == run["attempt"]), None)
-        if mac and mac["conclusion"] in ("success", "skipped"):
-            return "Built, on its way to review", ts(mac["completed"])
-        if mac and mac["runner"] and not mac["conclusion"]:
+        if mac and mac["conclusion"]:
+            # Only `push` says that there is a change: a refused, stuck or lost build ends here too, and one that was ready needs no Mac.
+            sent = any(j["name"] == "push" and j["attempt"] == run["attempt"] and j["conclusion"] in (None, "success") for j in jobs)
+            return "Built, on its way to review" if sent else "Mac build ended, being checked", ts(mac["completed"])
+        if mac and mac["runner"]:
             return fix + "on a Mac now" if fix else "Being built on a Mac", ts(mac["started"])
         return fix + "waits for a free Mac" if fix else "Waits for a free Mac", begun
 

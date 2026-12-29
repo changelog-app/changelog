@@ -406,9 +406,16 @@ class BuilderTests(unittest.TestCase):
         del s["runs"][901], s["items"][2]
         f = flow.Flow(s, NOW)
         self.assertEqual((f.stage(1), f.step(1)[0]), ("Planned", "On hold until someone lifts it"))
+        over, push = {"conclusion": "success", "completed": t(6)}, {"name": "push", "labels": ["ubuntu-24.04"], "conclusion": "success"}
         # The run says `in_progress` during its Linux check too: only the Mac's own job tells.
         for jobs, says, when in (([], "Waits for a free Mac", t(5, 15)), ([{"runner": False}], "Waits for a free Mac", t(5, 15)),
-                                 ([{"runner": True}], "Being built on a Mac", t(5, 25)), (None, "Mac build started, being checked", t(5, 15))):
+                                 ([{"runner": True}], "Being built on a Mac", t(5, 25)),
+                                 # The run goes on after its Mac job: with a change to push, or just until it ends.
+                                 ([over, {**push, "conclusion": None}], "Built, on its way to review", t(6)),
+                                 ([over, {**push, "conclusion": "skipped"}], "Mac build ended, being checked", t(6)),
+                                 ([over | {"conclusion": "skipped"}, push], "Built, on its way to review", t(6)),
+                                 *(([over | {"conclusion": end}], "Mac build ended, being checked", t(6)) for end in ("skipped", "failure", "cancelled")),
+                                 (None, "Mac build started, being checked", t(5, 15))):
             s["runs"][900] |= {"status": "in_progress", "conclusion": None}
             s["jobs"][900] = [s["jobs"][900][0], *(job(2, "build", None, 2, started=t(5, 25), completed=None, labels=["xcode-27"]) | j
                                                   for j in jobs)] if jobs is not None else None
@@ -830,14 +837,15 @@ class FrontTests(unittest.TestCase):
                 self.assertEqual("delta good" in part, not missing)
 
     def test_right_now_lists_every_open_idea_what_needs_him_first(self):
-        idea = lambda n, stage, now, ask=False: {"n": n, "title": f"<b>{n}", "url": "u", "stage": stage, "ask": ask, "now": now}
+        idea = lambda n, stage, now: {"n": n, "title": f"<b>{n}", "url": "u", "stage": stage, "now": now}
         ago = lambda minutes: NOW - timedelta(minutes=minutes)
         ideas = [idea(1, "Planned", ("Waits for #8", ago(600))), idea(2, "In CI", ("Being tested", ago(30))), idea(3, "In CI", ("In review", ago(300))),
-                 idea(4, "Shipped", None), idea(7, "Planned", ("Stopped, needs a restart by hand", ago(4))), idea(5, "Idea", ("Waits for your answer", None), True), idea(6, "In CI", ("Being tested", None))]
+                 idea(4, "Shipped", None), idea(7, "Planned", ("Stopped, needs a restart by hand", ago(4))),
+                 idea(8, "Planned", ("Stopped until you lift it", ago(3))), idea(5, "Idea", ("Waits for your answer", None)), idea(6, "In CI", ("Being tested", None))]
         page = flow_front.right_now(self.answers([], ideas=ideas), NOW)
-        self.assertEqual(re.findall(r">#(\d+)</a>", page), ["5", "7", "3", "2", "6", "1"])
+        self.assertEqual(re.findall(r">#(\d+)</a>", page), ["8", "5", "7", "3", "2", "6", "1"])
         self.assertIn("&lt;b&gt;3</span><span>In review</span><b>5 h</b>", page)
-        self.assertEqual(re.findall(r"<b>(.*?)</b>", page), ["–", "4 min", "5 h", "30 min", "–", "10 h"])
+        self.assertEqual(re.findall(r"<b>(.*?)</b>", page), ["3 min", "–", "4 min", "5 h", "30 min", "–", "10 h"])
         self.assertIn("No open ideas", flow_front.right_now(self.answers([]), NOW))
 
     def test_waiting_in_line_opens_to_its_parts(self):
