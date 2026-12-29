@@ -468,11 +468,14 @@ starts as one). Every idea right away (owner 2026-12-28, from chat): open native
 design task, open until the picked design merges. Plan = for the app as it will be: `deduplicate` (Linux, read-only) runs `scripts/factory/upcoming.py`: open
 blockers and theirs, ideas with an open Mac builder PR, older ideas with an unbuilt plan (no `STOP` label); never what waits for this idea. A
 file each in artifact `ahead`, at most 12, direct blockers first: plan without its JSON, owner comments after it, merged design; open PR: text, branch, its
-changed text files (300, 4 MB). What doesn't fit is named. No plan yet → idea's text, if owner's or factory's. Prompt gets the list only, agent opens the files. Read error → red, recovery retries. What the plan counts on
+changed text files (300, 4 MB). What doesn't fit is named. No plan yet → idea's text, if owner's or factory's. Prompt gets the list only, agent opens the files. In the
+prompt too (`upcoming.own`): owner's comments on the idea = decisions, whoever filed it, never anyone else's; for a red `main` the builder's error lines
+(`assignment.failing`) = data. Owner comments from up to 30 min before the plan also go to the builder (`mac_builder.PLANNING`): written while
+it was made. Read error → red, recovery retries. What the plan counts on
 goes under `### Assumes`, max five lines, bare file names (a full path = file the idea changes, `assignment.PATHS`); Mac builder checks them first
 ([ADR 0026](decisions/0026-mac-builder-pilot.md)). Existing plans stay, also when a blocker is planned later. Plan reviews architecture/simplicity,
 design/accessibility, security/privacy and tests. Inference token stays
-outside the gh-aw agent container. Verifier logs fixed reason codes, never
+outside the gh-aw agent container. Verifier logs fixed reason codes, a retry gets the code, for some with advice (`planner.ADVICE`), never
 rejected text, and deletes its own unverified plan. Security scan flags a plan → never posted (gh-aw
 `continue-on-error: false`; warn mode posted it and skipped `route`, #690 wedged 2 h 46 min); recovery drops any
 unusable plan comment. Both spend a retry. Max 2 retries per issue

@@ -92,7 +92,7 @@ sensitive PRs since #705, 3 went straight to it: #684 cleared, #699 and #718 hel
 smaller PR.
 Decided by factory (2026-12-26): no review, first to last, of a version that conflicts with `main`. Solving the conflict makes a
 new version, so the review is spent, and after the last one it means a hold (#741).
-The critic also sees `Decided by factory: …` comments on the idea after its plan, and those and his chat answers (` (from chat)`) on the PR itself. Decisions
+The critic also sees `Decided by factory: …` comments on the idea and the owner's own, before and after its plan (2026-12-29: the plan follows them, also against the issue text), and those and his chat answers (` (from chat)`) on the PR itself. Decisions
 settle what to build, never excuse a defect.
 Mac builder PRs ([owner 2026-12-27, from chat](https://github.com/changelog-app/changelog/pull/785#issuecomment-8132258441); [ADR 0026](0026-mac-builder-pilot.md)): head branch `mac-builder/*` in this
 repository → must-fix only for a real defect, a missing part of the idea (approved mockup included), a data or privacy risk,
