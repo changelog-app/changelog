@@ -16,6 +16,12 @@ on:
     - cron: '13,43 * * * *'
 
 permissions: {}
+env:
+  # A checkout's fetch sometimes stalls until the job's limit (Dec 26-29: 4 of 9,200, 13 more over 4 min; normal: 4 s).
+  # Git gives up after 30 s without data, then checkout tries again, up to three times.
+  # Checkouts only: the one other fetch (`admission.changed_since`) drops GIT_* and stops after 120 s by itself.
+  GIT_HTTP_LOW_SPEED_LIMIT: 1000
+  GIT_HTTP_LOW_SPEED_TIME: 30
 concurrency:
   # Each push gets its own privacy scan; a newer pending run must never cancel it.
   group: ${{ github.event_name == 'push' && format('factory-privacy-{0}', github.sha) || format('factory-controller-{0}', github.ref) }}
@@ -100,7 +106,7 @@ jobs:
     permissions: {contents: read, issues: write}
     outputs:
       proceed: ${{ steps.drill.outputs.proceed }}
-      # Sweep = backup wake (cron or owner heartbeat comment on closed #147) or manual dispatch. Defined once in autonomy.py.
+      # Sweep = backup wake (cron or owner heartbeat comment on closed #147) or any dispatch, mostly Factory Review's. Defined once in autonomy.py.
       sweep: ${{ steps.drill.outputs.sweep }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -116,11 +122,12 @@ jobs:
 
   assignment-plan:
     # After decisions: a receipt posted by the Actions token wakes nothing, so assign in this run (#205).
+    # Never for a closed pull request: `assign` and `builder-restart` don't run then.
     needs: [wake, decisions]
     if: >-
       !cancelled() && needs.wake.result == 'success' && needs.wake.outputs.proceed == 'true' &&
       github.ref == 'refs/heads/main' && vars.FACTORY_ASSIGN_ENABLED == 'true' &&
-      (github.event_name != 'pull_request' || github.event.pull_request.merged)
+      github.event_name != 'pull_request'
     runs-on: ubuntu-24.04
     timeout-minutes: 8
     permissions:
@@ -1666,17 +1673,22 @@ jobs:
         run: python3 -m scripts.factory.retro
 
   autonomy:
+    # Sweeps and a merge's finished CI only: of 642 other passes (Dec 26-29) two found something, 9 and 4 min before the next
+    # sweep. CI that this job dispatches wakes nothing (Actions token), so a sweep reads its result.
     needs: wake
     if: >-
       needs.wake.outputs.proceed == 'true' && github.ref == 'refs/heads/main' &&
       vars.FACTORY_PLANNER_ENABLED == 'true' && vars.FACTORY_ASSIGN_ENABLED == 'true' &&
-      github.event_name != 'pull_request'
+      github.event_name != 'pull_request' &&
+      (needs.wake.outputs.sweep == 'true' ||
+       (github.event_name == 'workflow_run' && github.event.workflow_run.path == '.github/workflows/ci.yml' &&
+        github.event.workflow_run.event == 'push' && github.event.workflow_run.head_branch == 'main'))
     environment: factory-write
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     concurrency: {group: factory-autonomy, cancel-in-progress: false}
     # checks: read = Swift CodeQL annotations of nightly `build` → CodeQL finding ideas.
-    # actions: write = daily Agent QA and nightly ci.yml dispatch on a sweep wake (ADR 0018; owner 2026-12-18).
+    # actions: write = dispatch the nightly and full CI suites, the model resolver and Agent QA (ADR 0018; owner 2026-12-18).
     permissions: {actions: write, checks: read, contents: read, issues: write, pull-requests: read}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
