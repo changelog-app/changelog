@@ -458,9 +458,9 @@ digest grant no assign, repair or merge authority.
 Planner runs for allowlisted authors, an exact controller CodeQL idea or a
 controller retry. Every idea right away (owner 2026-12-28, from chat): open native `blocked_by` holds the build only, except the idea's own
 design task, open until the picked design merges. Plan = for the app as it will be: `deduplicate` (Linux, read-only) runs `scripts/factory/upcoming.py`: open
-blockers and theirs, ideas with an open Mac builder PR, older ideas with an unbuilt plan (no `STOP` label); never what waits for this idea. At most 12, a
-file each in artifact `ahead`: plan without its JSON, owner comments after it, merged design; open PR: text, branch, its changed Swift and Markdown files.
-No plan yet → idea's text, if owner's or factory's. Prompt gets the list only, agent opens the files. Read error → red, recovery retries. What the plan counts on
+blockers and theirs, ideas with an open Mac builder PR, older ideas with an unbuilt plan (no `STOP` label); never what waits for this idea. A
+file each in artifact `ahead`, at most 12, direct blockers first: plan without its JSON, owner comments after it, merged design; open PR: text, branch, its
+changed text files (300, 4 MB). What doesn't fit is named. No plan yet → idea's text, if owner's or factory's. Prompt gets the list only, agent opens the files. Read error → red, recovery retries. What the plan counts on
 goes under `### Assumes`, max five lines, bare file names (a full path = file the idea changes, `assignment.PATHS`); Mac builder checks them first
 ([ADR 0026](decisions/0026-mac-builder-pilot.md)). Existing plans stay, also when a blocker is planned later. Plan reviews architecture/simplicity,
 design/accessibility, security/privacy and tests. Inference token stays

@@ -61,7 +61,7 @@ safe-outputs:
   add-comment:
     target: ${{ github.event.issue.number || inputs.issue_number }}
     max: 1
-timeout-minutes: 10
+timeout-minutes: 15  # Took up to 9.7 min before it also read what lands first.
 observability:
   otlp: false
 concurrency:
