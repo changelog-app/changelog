@@ -87,8 +87,8 @@ def plan_and_decisions(comments, until):
     if not plan:
         raise SystemExit("No published plan before that time.")
     since = (datetime.fromisoformat(plan[-1]["created_at"]) - PLANNING).isoformat()[:19]
-    return plan[-1]["body"], [c["body"] for c in seen if c["user"]["id"] == OWNER and not c["body"].startswith("/")
-                              and c["created_at"] > since]
+    decides = factory("factory.review").decides
+    return plan[-1]["body"], [c["body"] for c in seen if c["user"]["id"] == OWNER and c["created_at"] > since and decides(c["body"])]
 
 
 def branch(issue):

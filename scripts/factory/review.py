@@ -79,9 +79,11 @@ def bot(c):
     return (c.get("user") or {}).get("id") == BOT_ID and c["created_at"] == c["updated_at"]
 
 
-def decides(c):
-    """A comment of the owner's account on an idea: his word, or a factory call. Notes the coordinator signs are neither."""
-    return is_owner(c.get("user") or {}) and (c["body"].startswith("Decided by factory: ") or not COORDINATOR.search(c["body"]))
+def decides(text):
+    """A comment of the owner's account on an idea is his word or a factory call: one rule for planner, builder and critic. Neither: notes
+    the coordinator signs, commands, what the factory posts with his token. Whose account it is the caller checks first."""
+    return text.startswith("Decided by factory: ") or not (
+        COORDINATOR.search(text) or text.lstrip().startswith(("/", "@copilot")) or "<!-- factory-" in text)
 
 
 # One entry per issue; its text runs on over directly following lines, up to a blank one.
@@ -593,7 +595,7 @@ def collect():
         # there, by the bot or signed by the coordinator. Those before the plan went into it (`upcoming.own`), also against the issue.
         for c in rows if len(plans) == 1 else ():
             called = c["body"].startswith("Decided by factory: ")
-            if c["created_at"] == c["updated_at"] and (decides(c) or called and bot(c)):
+            if c["created_at"] == c["updated_at"] and (is_owner(c.get("user") or {}) and decides(c["body"]) or called and bot(c)):
                 when = "after" if c["created_at"] > plans[0]["created_at"] else "before"
                 decisions.append(f"{prefix}{'Factory decision' if called else 'Owner comment'} {when} the plan "
                                  f"({c['html_url']}):\n\n" + quoted(c["body"]))

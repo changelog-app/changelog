@@ -197,6 +197,7 @@ class ReviewTests(unittest.TestCase):
         decision = "Owner decision for #631: keep the chosen idle buttons in their usual order."
         rows = [row("kivarsha", "2026-12-23T08:00:00Z", "Keep the title.", n=4),  # The plan follows it, also against the issue.
                 row("someone", "2026-12-23T08:01:00Z", "Drop the title."),
+                row("kivarsha", "2026-12-23T08:02:00Z", "/replan"),
                 row(None, "2026-12-23T08:52:34Z", "Factory plan (v1)\nRedact."),
                 row("kivarsha", "2026-12-23T20:38:16Z", decision, n=8007997333),
                 row("someone", "2026-12-23T20:40:00Z", "Owner decision: show the timers."),

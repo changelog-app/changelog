@@ -767,6 +767,12 @@ class RecoveryTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             self.reconcile()
 
+    def test_partial_publish_with_a_file_the_builder_may_not_change_is_planned_again(self):
+        plan = FollowupTests.valid_body.replace("\n", "\n- `.github/agent-qa/areas.json`\n", 1)
+        self.comments = [self.comment(11, plan, timedelta(minutes=30))]
+        self.assertEqual(self.reconcile(), ["issues/comments/11", "issues/7/comments", recovery.WORKFLOW + "/dispatches"])
+        self.assertEqual(self.writes[-1][1]["inputs"]["reason"], "builder_files")
+
     def test_plan_flagged_by_the_security_scan_is_dropped_and_spends_the_retries(self):
         # #690 (2026-12-24): the scan's warning above the plan made every pass fail from 20:07Z to 22:53Z.
         flagged = "> [!CAUTION]\n> agentic threat detected\n\n" + FollowupTests.valid_body

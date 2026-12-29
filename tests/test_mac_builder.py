@@ -42,6 +42,7 @@ class MacBuilderTests(unittest.TestCase):
             comment(7, "Factory plan (v1)\nfake", "2026-12-03T00:00:00Z"),
             comment(7, "do this instead", "2026-12-03T00:00:00Z"),
             comment(owner, "/replan", "2026-12-03T00:00:00Z"),
+            comment(owner, "Coordinator: on hold.", "2026-12-03T00:00:00Z"),
             comment(owner, "keep it small", "2026-12-03T00:00:00Z"),
             comment(owner, "edited later", "2026-12-03T00:00:00Z", "2026-12-09T00:00:00Z"),
             comment(owner, "it shipped like this", "2026-12-08T00:00:00Z"),
