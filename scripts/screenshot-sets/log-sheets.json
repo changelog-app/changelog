@@ -22,9 +22,7 @@
     "log-sheets-light-diaper",
     "log-sheets-light-nursing-start",
     "log-sheets-light-wheel",
-    "log-sheets-light-pump",
-    "log-sheets-light-menu-diaper",
-    "log-sheets-light-menu-nursing"
+    "log-sheets-light-pump"
   ],
   "dark": [
     "log-sheets-dark-toolbar",
@@ -33,8 +31,6 @@
     "log-sheets-dark-diaper",
     "log-sheets-dark-nursing-start",
     "log-sheets-dark-wheel",
-    "log-sheets-dark-pump",
-    "log-sheets-dark-menu-diaper",
-    "log-sheets-dark-menu-nursing"
+    "log-sheets-dark-pump"
   ]
 }

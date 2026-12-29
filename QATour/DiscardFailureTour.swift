@@ -50,7 +50,7 @@ extension QATourTests {
   @MainActor
   private func logWetDiaper() {
     press(app.buttons["logDiaper"])
-    app.buttons["Wet"].tap()
+    app.saveDiaper("Wet")
   }
 
   /// Frame the banner before `step` takes its screenshot.

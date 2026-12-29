@@ -8,7 +8,7 @@ extension QATourTests {
     let setSide = app.buttons["switchSide"]
     step("nursing-no-side", flow: "nursing") {
       press(app.buttons["logNursing"])
-      app.buttons["No side"].tap()
+      app.startNursing(nil)
       XCTAssertTrue(stop.waitForExistence(timeout: 10), "Stop button missing after start")
       XCTAssertEqual(feed.label, "Nursing")
       XCTAssertEqual(setSide.label, "Set side")
@@ -26,7 +26,7 @@ extension QATourTests {
     })
     step("nursing-last-feed-short", flow: "nursing") {
       press(app.buttons["logNursing"])
-      app.buttons["Left"].tap()
+      app.startNursing("Left")
       XCTAssertTrue(stop.waitForExistence(timeout: 10))
       stopNursing()
       assertSaved("Feed saved")
@@ -47,7 +47,7 @@ extension QATourTests {
     let picker = app.buttons["switchSide"]
     step("timeline-set-side", flow: "nursing") {
       press(app.buttons["logNursing"])
-      app.buttons["No side"].tap()
+      app.startNursing(nil)
       XCTAssertTrue(app.buttons["stopNursing"].waitForExistence(timeout: 10))
       app.tabBars.buttons["Timeline"].tap()
       expectSidePill("Set side")

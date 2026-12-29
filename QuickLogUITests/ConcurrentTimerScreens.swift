@@ -15,8 +15,7 @@ extension QuickLogScreenshotTests {
 
     let feed = element("runningFeed", in: app)
     waitForBannerToClear(app)
-    tapWhenEnabled(app.buttons["logNursing"])
-    tapWhenEnabled(app.buttons["No side"])
+    startNursing(nil, in: app)
     XCTAssertTrue(feed.waitForExistence(timeout: Self.busyTimeout))
     XCTAssertTrue(app.buttons["logPump"].isHittable)
     let setSide = app.buttons["switchSide"]
@@ -51,19 +50,11 @@ extension QuickLogScreenshotTests {
       arguments: ["-syntheticJournal", "-syntheticSaveFailure", "diaper"])
     let start = app.buttons["logNursing"]
     XCTAssertTrue(start.wait(for: \.isHittable, toEqual: true, timeout: 10))
-    start.tap()
-    let left = app.buttons["Left"]
-    XCTAssertTrue(left.wait(for: \.isHittable, toEqual: true, timeout: Self.busyTimeout))
-    left.tap()
+    startNursing("Left", in: app)
 
     let stop = app.buttons["stopNursing"]
     XCTAssertTrue(stop.waitForExistence(timeout: 10))
-    let diaper = app.buttons["logDiaper"]
-    XCTAssertTrue(diaper.wait(for: \.isEnabled, toEqual: true, timeout: 10))
-    diaper.tap()
-    let wet = app.buttons["Wet"]
-    XCTAssertTrue(wet.wait(for: \.isHittable, toEqual: true, timeout: Self.busyTimeout))
-    wet.tap()
+    logDiaper("Wet", in: app)
 
     let retry = app.buttons["Retry saving the diaper"]
     XCTAssertTrue(retry.wait(for: \.isEnabled, toEqual: true, timeout: 10))
@@ -89,11 +80,11 @@ extension QuickLogScreenshotTests {
           UIContentSizeCategory.accessibilityExtraExtraExtraLarge.rawValue,
         ] + repeatFailure)
       if timers > 0 {
-        choose(app.buttons["Left"], from: app.buttons["logNursing"])
+        startNursing("Left", in: app)
         XCTAssertTrue(app.buttons["stopNursing"].waitForExistence(timeout: Self.busyTimeout))
       }
       if timers > 0 { waitForBannerToClear(app) }
-      submitDiaper(in: app)
+      submitDiaper("Wet", in: app)
 
       let warning = app.descendants(matching: .any)
         .matching(NSPredicate(format: "label BEGINSWITH %@", "Couldn't save the diaper"))
@@ -136,7 +127,7 @@ extension QuickLogScreenshotTests {
     XCTAssertFalse(wet.isHittable, "Test must start the second save below the failure banner")
     XCTAssertLessThan(wet.frame.maxY, try TodayLayout.settled(in: app).viewport.minY)
 
-    submitDiaper(in: app, kind: "Mixed")
+    submitDiaper("Mixed", in: app)
     XCTAssertTrue(mixed.wait(for: \.isHittable, toEqual: true, timeout: Self.busyTimeout))
     let viewport = try TodayLayout.settled(in: app).viewport
     XCTAssertTrue(viewport.insetBy(dx: -4, dy: -4).contains(mixed.frame))
@@ -145,19 +136,13 @@ extension QuickLogScreenshotTests {
   }
 
   @MainActor
-  private func submitDiaper(in app: XCUIApplication, kind: String? = nil) {
+  private func submitDiaper(_ kind: String, in app: XCUIApplication) {
     tapWhenEnabled(app.buttons["logAnything"])
     let diaper = app.buttons["logPicker.diaper"]
     revealLogSheetControl(
       diaper, in: app.scrollViews.containing(.button, identifier: "logPicker.bottle").firstMatch)
     tapWhenEnabled(diaper)
-    if let kind {
-      let tile = app.buttons[kind]
-      revealLogSheetControl(
-        tile, in: app.scrollViews.containing(.any, identifier: "whenStepper").firstMatch)
-      tapWhenEnabled(tile)
-    }
-    tapWhenEnabled(app.buttons["saveDiaper"])
+    app.saveDiaper(kind)
   }
 
   @MainActor
@@ -178,7 +163,7 @@ extension QuickLogScreenshotTests {
     enterAmount("90", in: app, field: "pumpAmount")
     try capture("pump-sheet")
     app.buttons["savePump"].tap()
-    assertSaved("Pump saved", in: app)
+    assertSaved("Pump saved, 90 mL", in: app)
 
     tapWhenEnabled(app.buttons["logAnything"])
     tapWhenEnabled(app.buttons["logPicker.pump"])

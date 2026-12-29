@@ -23,7 +23,6 @@ extension QuickLogScreenshotTests {
     try captureScreen("picker")
 
     try captureStandardLogSheets(app, captureScreen: captureScreen)
-    try captureLogMenus(app, captureScreen: captureScreen)
   }
 
   @MainActor
@@ -38,9 +37,13 @@ extension QuickLogScreenshotTests {
       ("pump", "pump"),
     ]
     for (kind, screen) in screens {
-      if kind != "bottle" { tapWhenEnabled(app.buttons["logAnything"]) }
-      tapWhenEnabled(app.buttons["logPicker.\(kind)"])
-      if kind == "diaper" { tapWhenEnabled(app.buttons["Mixed"]) }
+      switch kind {
+      case "bottle": tapWhenEnabled(app.buttons["logPicker.bottle"])
+      default: tapWhenEnabled(app.buttons["log\(kind.capitalized)"])
+      }
+      if kind == "diaper" {
+        XCTAssertTrue(app.buttons["Mixed"].wait(for: \.isSelected, toEqual: true, timeout: 10))
+      }
       if kind == "nursing" { tapWhenEnabled(app.buttons["Both"]) }
       revealLogSheetControl(when, in: sheet)
       if kind == "pump" { XCTAssertEqual(when.label, "Ended") }
@@ -51,30 +54,6 @@ extension QuickLogScreenshotTests {
         revealLogSheetControl(app.pickerWheels.firstMatch, in: sheet)
         try captureScreen("wheel")
       }
-      tapWhenEnabled(cancel)
-      XCTAssertTrue(cancel.waitForNonExistence(timeout: Self.busyTimeout))
-    }
-  }
-
-  @MainActor
-  private func captureLogMenus(
-    _ app: XCUIApplication, captureScreen: @MainActor (String) throws -> Void
-  ) throws {
-    for (kind, titles) in [
-      ("Diaper", ["Wet", "Dirty", "Mixed"]), ("Nursing", ["Left", "Right", "Both", "No side"]),
-    ] {
-      let button = app.buttons["log\(kind)"]
-      let earlier = app.buttons["Earlier…"]
-      for _ in 0..<3 {
-        if earlier.exists { break }
-        tapWhenEnabled(button)
-        if earlier.waitForExistence(timeout: 5) { break }
-      }
-      XCTAssertTrue(settled(earlier))
-      for title in titles { XCTAssertTrue(app.buttons[title].isHittable, title) }
-      try captureScreen("menu-\(kind.lowercased())")
-      tapWhenEnabled(earlier)
-      let cancel = app.buttons["Cancel"].firstMatch
       tapWhenEnabled(cancel)
       XCTAssertTrue(cancel.waitForNonExistence(timeout: Self.busyTimeout))
     }

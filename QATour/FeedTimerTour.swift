@@ -200,9 +200,7 @@ struct TimerReading {
       let start = app.buttons["logNursing"]
       XCTAssertTrue(start.wait(for: \.isHittable, toEqual: true, timeout: 30))
       start.tap()
-      let choice = app.buttons["Left"]
-      XCTAssertTrue(choice.waitForExistence(timeout: 10))
-      choice.tap()
+      app.startNursing("Left")
       allowTimerIfPrompted(on: board)
       XCTAssertTrue(app.buttons["stopNursing"].waitForExistence(timeout: 30))
       let active = app.staticTexts.matching(identifier: "qaTimerStatus")

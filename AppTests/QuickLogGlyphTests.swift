@@ -22,21 +22,6 @@ struct QuickLogGlyphTests {
     #expect(!mixed.filled(2, 17) && mixed.filled(21, 17))
   }
 
-  @Test func diaperAndNursingMenuActionsHaveImages() {
-    let diaper = QuickLogMenu.diaper(earlier: {}, log: { _ in })
-    let nursing = QuickLogMenu.nursing(earlier: {}, start: { _ in })
-    for (menu, titles) in [
-      (diaper, ["Wet", "Dirty", "Mixed", "Earlier…"]),
-      (nursing, ["Left", "Right", "Both", "No side", "Earlier…"]),
-    ] {
-      let actions = menu.children.flatMap { item in
-        ((item as? UIMenu)?.children ?? [item]).compactMap { $0 as? UIAction }
-      }
-      #expect(actions.map(\.title) == titles)
-      #expect(actions.allSatisfy { $0.image != nil })
-    }
-  }
-
   @MainActor
   private struct GlyphInk {
     private static let width = 24

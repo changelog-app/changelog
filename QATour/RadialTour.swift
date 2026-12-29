@@ -67,7 +67,7 @@ extension ShippedFlowsTests {
       try tour.press(app.buttons["Formula"])
       app.enterAmount("120")
       try tour.press(app.buttons["saveBottle"])
-      try tour.require(tour.banner("Bottle saved"))
+      try tour.require(tour.banner("Bottle saved, formula"))
 
       let before = Date()
       try dragRadial("logBottle", in: tour, radius: 120)
@@ -116,7 +116,7 @@ extension ShippedFlowsTests {
     }
     if mode != "light" { return }
     tour.step("radial-hub-cancel", flow: "radial") {
-      try tour.check(!tour.element("radialSavedBanner").exists, "Hub release saved an entry")
+      try tour.check(!tour.element("savedBanner").exists, "Hub release saved an entry")
       try tour.press(tour.tab("Timeline"))
       try tour.require(tour.app.staticTexts["No entries yet."])
       try tour.press(tour.tab("Today"))
@@ -155,7 +155,6 @@ extension ShippedFlowsTests {
       try tour.require(app.buttons["stopNursing"])
       try dragRadial("stopNursing", in: tour)
       try requireRadialBanner("Feed saved", detail: "under 1 minute", in: tour)
-      try tour.check(!tour.banner("Feed saved").exists, "Radial release also fired a plain stop")
       tour.preserveEvidence(audit: false)
       let detail = app.staticTexts
         .matching(
@@ -197,7 +196,7 @@ extension ShippedFlowsTests {
   private func requireRadialBanner(
     _ title: String, detail: String? = nil, in tour: QATour
   ) throws {
-    let banner = tour.app.staticTexts["radialSavedBanner"]
+    let banner = tour.app.staticTexts["savedBanner"]
     try tour.require(banner)
     try tour.check(
       banner.isHittable && banner.label == title, "Expected \(title); got \(banner.label)")

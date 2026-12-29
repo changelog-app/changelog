@@ -40,8 +40,8 @@ Row 2 states (default order):
 | Nursing | **Stop nursing** | Pump |
 
 Behavior:
-- **Nursing** keeps its menu (Left, Right, Both, No side).
-- **Pump** opens the Pump sheet at once (section 7), no menu. Long press opens its [ring](quick-log-addendum.md#32-rings-per-kind).
+- **Nursing** opens the Nursing sheet ([quick log §4.4](quick-log-addendum.md#44-taps-d19)).
+- **Pump** opens the Pump sheet at once (section 7). Long press opens its [ring](quick-log-addendum.md#32-rings-per-kind).
 - **Stop** ends nursing at the tap time (§16 rule, unchanged).
 - **Slot swap:** in light and dark, use a spring (0.35 s, damping 0.9) with an opacity transition per slot. Swap without animation with Reduce Motion, VoiceOver or Switch Control.
 - **VoiceOver order:** slot order, row by row (Bottle, Diaper, then the left and right slots by default). After a non-radial start saves, post `.layoutChanged` for the visible Stop once it joins a window. Pinning chooses the tray over the grid. Label: "Stop nursing", never just "Stop".
@@ -117,7 +117,7 @@ Shared: [quick-log §4.3](quick-log-addendum.md#43-sized-to-content-d13) governs
 - **DURATION:** Recessed row, radius 30, min height 68. Starts at "Not set". The first + sets 10 min. Step 1 min, range 1 to 90, with repeating 44 pt buttons.
 - **ENDED:** Use the [time stepper and inline wheel](quick-log-addendum.md#41-when-stepper-d8). Start time is end time minus duration.
 - **Primary:** "Log pump" (`stopFill` capsule, height 60, label `logButtonLabel` in `stopLabel`). It's enabled with or without an amount.
-- **On commit:** dismiss, show "Pump saved", and fire `.success`.
+- **On commit:** dismiss, show "Pump saved, 90 mL" with Undo and Edit on Today ([quick log §3.8](quick-log-addendum.md#38-after-a-save-on-today-banner-with-undo-and-edit)), "Pump saved" elsewhere, and fire `.success`.
 - Available while nursing runs.
 
 **Add amount mode**, title "Pump", for a saved pump without one (its row on Today or Timeline):
@@ -215,8 +215,6 @@ The editor accepts an unchanged legacy amount, even above the limit, so other fi
 | Selected milk option text on raised | 7:1 | 14.4 | 13.5 |
 | Unselected option text on recessed | 4.5:1 | 5.8 | 9.3 |
 | Selected chip text on `chipFill` | 4.5:1 | 6.6 | 7.5 |
-
-- **Menus:** Nursing and Diaper menus are system menus.
 
 ## 14. Notes for Core (suggestion, implementer's call)
 

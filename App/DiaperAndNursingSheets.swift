@@ -39,7 +39,7 @@ struct SheetPrimaryButton: View {
 struct DiaperEntrySheet: View {
   let store: QuickLogStore
   @Environment(\.dismiss) private var dismiss
-  @State private var kind: DiaperKind = .wet
+  @State private var kind: DiaperKind = .preselected
   @State private var selection = LogTimeSelection.now
 
   var body: some View {
@@ -76,6 +76,11 @@ struct NursingEntrySheet: View {
   @State private var minutes: Int? = 10
   @State private var startTime = LogTimeSelection.now
   @State private var endTime = LogTimeSelection.now
+
+  init(store: QuickLogStore) {
+    self.store = store
+    _side = State(initialValue: store.summary?.nextNursingSide)
+  }
 
   var body: some View {
     LogSheet(title: "Nursing", store: store, canCancel: true) {

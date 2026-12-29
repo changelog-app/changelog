@@ -30,8 +30,9 @@ final class QuickLogStore {
   private var retryAnchors: [UUID: UUID] = [:]
   private var pendingRadialMinutes: [UUID: Int] = [:]
   private var confirmedRadial: (id: UUID, minutes: Int)?
+  private var confirmedReceipt: SavedReceipt?
   private(set) var pastFeedStops: [UUID: CareEvent] = [:]
-  var timelinePumpPresented = false
+  var timelineSheet: TimelineSheet?
   let undoClock: RemovalUndoClock
   let removalGeneration = RemovalGeneration()
   @ObservationIgnored var removalEpoch: UInt = 0
@@ -119,6 +120,11 @@ final class QuickLogStore {
       phase = previousPhase
       throw error
     }
+  }
+
+  /// Set while the banner reports an entry logged just now.
+  var receipt: SavedReceipt? {
+    if case .saved = banner { confirmedReceipt } else { nil }
   }
 
   func radialMinutes(for id: UUID) -> Int? {
@@ -246,18 +252,24 @@ final class QuickLogStore {
 }
 
 extension QuickLogStore {
+  enum TimelineSheet: Identifiable {
+    case nursing, pump
+    var id: Self { self }
+  }
+
   func resetAfterErase() {
     expectedEntries.removeAll()
     retryAnchors.removeAll()
     pendingRadialMinutes.removeAll()
     confirmedRadial = nil
+    confirmedReceipt = nil
     pastFeedStops.removeAll()
     failures.removeAll()
     syncState = nil
     verifiedForSync.removeAll()
     recentSyncSaves.removeAll()
     catchUpFailed = false
-    timelinePumpPresented = false
+    timelineSheet = nil
     eraseGeneration = UUID()
     show(nil)
     project(([], .none))
@@ -349,6 +361,9 @@ extension QuickLogStore {
     }
     if offerUndo { updateUndo(for: event) }
     confirmedRadial = pendingRadialMinutes[event.id].map { (event.id, $0) }
+    confirmedReceipt = SavedReceipt(
+      event, end: pastFeedStops[event.id]?.date, radialMinutes: pendingRadialMinutes[event.id],
+      now: clock())
     forget(event.id)
     show(.saved(event), id: event.id)
     phase = .ready

@@ -103,7 +103,7 @@ final class QATourTests: TourCase {
       let stop = app.buttons["stopNursing"]
       if stop.exists { press(stop) }
       press(app.buttons["logNursing"])
-      app.buttons["Left"].tap()
+      app.startNursing("Left")
       XCTAssertTrue(stop.waitForExistence(timeout: 10), "Stop button missing after start")
       XCTAssertEqual(element("runningFeed").label, "Nursing, left side")
     }
@@ -139,7 +139,7 @@ final class QATourTests: TourCase {
     for kind in ["Wet", "Dirty", "Mixed"] {
       step("diaper-\(kind.lowercased())", flow: "diaper") {
         press(app.buttons["logDiaper"])
-        app.buttons[kind].tap()
+        app.saveDiaper(kind)
         assertSaved("\(kind) diaper saved")
         let last = element("lastDiaper").label
         XCTAssertTrue(last.hasPrefix("Diaper, \(kind.lowercased())"), last)
@@ -288,7 +288,7 @@ extension QATourTests {
       XCTAssertTrue(app.buttons["Breast milk"].isSelected, "Breast milk not selected")
       typeAmount("90")
       saveBottle()
-      assertSaved("Bottle saved")
+      assertSaved("Bottle saved, breast milk")
       let label = element("lastFeed").label
       XCTAssertTrue(label.lowercased().contains("breast milk"), label)
       openBottle()
@@ -304,7 +304,7 @@ extension QATourTests {
       XCTAssertTrue(app.buttons["savePump"].waitForExistence(timeout: 10), "Pump sheet did not open")
       app.enterAmount("90", field: "pumpAmount")
       app.buttons["savePump"].tap()
-      assertSaved("Pump saved")
+      assertSaved("Pump saved, 90 mL")
     })
   }
 }
