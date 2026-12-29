@@ -1,0 +1,28 @@
+{
+  "round": 1,
+  "changes": "Read across, then down. First board: untouched, all set, typing ounces, invalid input. Second: earlier date, edit, largest text and a narrow weight range in Trends. The real tab bar still says Growth in this baseline.",
+  "variants": [
+    {
+      "title": "Separate Bottle strips",
+      "images": ["strips-light.png", "details-light.png", "strips-dark.png", "details-dark.png"]
+    },
+    {
+      "title": "One measurement band with captions",
+      "images": ["banded-light.png", "details-light.png", "banded-dark.png", "details-dark.png"]
+    },
+    {
+      "title": "Labels inside each stepper",
+      "images": ["inside-light.png", "details-light.png", "inside-dark.png", "details-dark.png"]
+    }
+  ],
+  "baseline": {
+    "run": 52388083307,
+    "sha": "a680e883c3c6f2e2352cc00f6664b56d3acdcd08",
+    "created_at": "2026-12-28T21:20:58Z",
+    "images": 343
+  },
+  "recommend": {
+    "variant": 1,
+    "why": "Each reading has its own Bottle strip. Last reading and Clear sit above the number, leaving the full width for pounds and ounces. The controls stay put when a reading changes."
+  }
+}
