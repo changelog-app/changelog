@@ -1,0 +1,86 @@
+* { box-sizing: border-box }
+body { width: 402px; height: 874px; overflow: hidden }
+main {
+  display: grid; grid-template-columns: repeat(2, 402px); width: 804px;
+  transform: scale(.5); transform-origin: top left; background: var(--separator);
+}
+.phone { transform: scale(.98); border-radius: 28px; font-variant-numeric: tabular-nums }
+.light .phone { --real: url(baseline/quick-log-light-idle.png) }
+.dark .phone { --real: url(baseline/quick-log-dark-idle.png) }
+.light .edit { --real: url(baseline/timeline-light-1.png) }
+.dark .edit { --real: url(baseline/timeline-dark-1.png) }
+.sheet { --sheet-top: 108px }
+.sheet-body { padding: 0 24px }
+.units, h2, .step, .when, .keys, .actions {
+  display: flex; align-items: center; justify-content: space-between;
+}
+.units { height: 44px; font-size: 15px; font-weight: 650 }
+.units span { flex: 1; text-align: center; line-height: 36px }
+.units b {
+  display: inline-block; padding: 0 16px; background: var(--chip-fill);
+  color: var(--chip-glyph); border-radius: var(--radius-pill);
+}
+h2 { margin: 0; height: 48px; color: var(--text-secondary); font-size: 13px; letter-spacing: .6px }
+h2 span, .actions { color: var(--log-button-glyph); font-size: 16px; letter-spacing: normal; font-weight: 650 }
+.step, .when {
+  height: 84px; border-radius: var(--radius-strip); background: var(--surface-recessed);
+  padding: 0 12px; font-size: 44px; font-weight: 700; text-align: center;
+}
+.step::before, .step::after, .when::before, .when::after {
+  content: "−"; width: 56px; line-height: 56px; font-size: 30px; font-weight: 550; color: var(--text-primary);
+}
+.step::after { content: "+" }
+.when::before { content: "−5" }
+.when::after { content: "+5"; opacity: .38 }
+.when::before, .when::after { font-size: 17px; font-weight: 650 }
+.when { font-size: 28px }
+.when small, .step small { display: block; font-size: 15px; font-weight: 600; color: var(--text-secondary) }
+.step em { font-size: 20px; font-weight: 600; font-style: normal; color: var(--text-secondary) }
+.last, .empty { color: var(--text-secondary) }
+.empty { font-size: 26px; font-weight: 600 }
+.empty::before, .disabled { opacity: .38 }
+.save {
+  margin: 20px -8px 0; text-align: center; border-radius: var(--radius-log-button);
+  background: var(--stop-fill); color: var(--stop-label); font: 650 17px/58px var(--font-text);
+}
+.focus { border-bottom: 3px solid var(--run-bar); border-right: 2px solid var(--run-bar) }
+.error { margin-top: 8px; font-size: 16px; font-weight: 600; color: var(--destructive-text) }
+.typing .sheet { --sheet-top: 72px }
+.typing .save { position: absolute; bottom: 342px; left: 24px; right: 24px }
+.pad { position: absolute; bottom: 0; left: 0; right: 0; height: 326px; background: var(--surface-recessed) }
+.actions { padding: 0 24px; height: 48px; background: var(--sheet-background) }
+.keys { display: grid; grid-template-columns: repeat(3, 1fr); padding: 8px; gap: 7px }
+.keys span { font: 450 26px/52px var(--font-text); text-align: center; border-radius: 10px }
+.keys span:not(:nth-child(10), :last-child) { background: var(--surface-raised) }
+
+.past .when::after, .edit .when::after { opacity: 1 }
+.ax .sheet { --sheet-top: 64px }
+.ax .units { display: block; height: auto; font-size: 40px }
+.ax .units span { display: block; line-height: 64px }
+.ax h2 { height: auto; font-size: 34px; margin: 20px 0 }
+.ax h2 span { font-size: 38px }
+.ax .step { height: auto; padding: 16px; flex-wrap: wrap; font-size: 82px }
+.ax .step div { order: -1; width: 100% }
+.ax .step em { font-size: 44px }
+.ax .step::before, .ax .step::after { width: 48%; font-size: 52px; line-height: 84px }
+.ax .save { position: absolute; bottom: 36px; left: 24px; right: 24px; font: 650 42px/94px var(--font-rounded) }
+
+.sheet-title:empty::before { content: "Growth" }
+.units:empty::before { content: "Metric"; flex: 1; text-align: center }
+.units:empty::after {
+  content: "✓ Imperial"; flex: 1; text-align: center; background: var(--chip-fill);
+  color: var(--chip-glyph); border-radius: var(--radius-pill); line-height: 36px;
+}
+.date:empty::before { content: "WHEN" }
+.date:empty::after { content: "Earlier date"; font-size: 16px; letter-spacing: normal; color: var(--log-button-glyph) }
+.save:empty::before { content: "Log growth" }
+.empty div:empty::before { content: "Not set" }
+.actions::before { content: "Pounds" }
+.actions::after { content: "Done" }
+.typing:has(.error) .units { display: none }
+.typing:has(.error) .focus { border-right: none }
+.light .growth { --real: url(baseline/growth-light-1.png) }
+.dark .growth { --real: url(baseline/growth-dark-1.png) }
+.growth .plot { margin-right: 86px }
+.growth .scale { right: -86px }
+.growth .days { width: 268px }
