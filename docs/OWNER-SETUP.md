@@ -108,6 +108,12 @@ design. If the judge can't pick, the factory takes the designer's recommended
 variant and says why. Then reply `approved 2` (just `approved`
 if the round has one variant) or add the `design:approved` label.
 
+To pick a design yourself, add the `design:owner` label to its idea. The
+factory then picks nothing: every round comes to you with `needs:decision`, the
+variants next to each other and the designer's recommendation, and waits until
+you reply. The label also works after the factory has picked, until the design
+merges.
+
 Your reply always wins, as long as the design hasn't merged. Reply `approved
 3` to keep a different variant, or reply in your own words, for example
 "make the timer bigger", and the designer draws another round. There's no
@@ -120,7 +126,7 @@ There's no status issue to watch any more (Factory status, #147, closed on
 2026-12-22). The factory asks on the issue or pull request that needs you and
 adds the red `needs:decision` label, without mentioning you: questions on ideas,
 privacy alerts on the revert pull request or an issue of their own, Firebase upgrades on their pull
-request, design rounds that set a new direction or undo an approved design, on the idea, and a reminder issue two weeks before the
+request, design rounds that set a new direction, undo an approved design or belong to an idea labeled `design:owner`, on the idea, and a reminder issue two weeks before the
 assignment token expires. An ask still unanswered after a day gets one mention
 from the factory on that item, never more. If work stops moving for four hours, the factory
 leaves a note on that issue or pull request without mentioning you. Its own
