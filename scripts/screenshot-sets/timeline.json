@@ -8,7 +8,6 @@
     "App/EntryDraft.swift",
     "App/EntryEditor.swift",
     "App/EntryLogTitle.swift",
-    "App/Growth*.swift",
     "App/NursingSplitDetail.swift",
     "App/NursingStretchSection.swift",
     "App/QANursingSplitFixture.swift",

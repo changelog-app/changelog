@@ -114,10 +114,18 @@ struct TrendsText {
     }
   }
 
-  func reading(_ quantity: TrendsReading.Quantity) -> String {
+  /// A scale line in pounds. Empty parts are left out.
+  func tick(_ pounds: Double) -> String {
+    let ounces = Int((pounds * 16).rounded())
+    let parts = [(ounces / 16, "lb"), (ounces % 16, "oz")].filter { $0.0 > 0 }
+      .map { "\($0.0.formatted(.number.locale(locale).grouping(.never))) \($0.1)" }
+    return parts.isEmpty ? "0 lb" : parts.joined(separator: " ")
+  }
+
+  func reading(_ quantity: TrendsReading.Quantity, spoken: Bool = false) -> String {
     switch quantity {
-    case .weight(let weight): growthUnits.text(weight, locale: locale)
-    case .length(let length): growthUnits.text(length, locale: locale)
+    case .weight(let weight): growthUnits.text(weight, spoken: spoken, locale: locale)
+    case .length(let length): growthUnits.text(length, spoken: spoken, locale: locale)
     }
   }
 
@@ -137,12 +145,12 @@ struct TrendsText {
 
   func headline(
     _ category: TrendsCategory, values: TrendsValues, latest: TrendsReading?,
-    field: TrendsGrowthField, range: String
+    field: TrendsGrowthField, range: String, spoken: Bool = false
   ) -> (value: String, detail: String) {
     if category == .growth {
       guard let latest else { return ("No readings", "\(field.title) · \(range)") }
       return (
-        reading(latest.quantity),
+        reading(latest.quantity, spoken: spoken),
         "Latest \(field.title.lowercased()) · \(shortDate(latest.date))"
       )
     }
@@ -230,7 +238,7 @@ struct TrendsText {
         parts +=
           growth.readings.isEmpty
           ? ["No \(growth.field.title.lowercased()) reading"]
-          : growth.readings.map { "\(growth.field.title) \(reading($0.quantity))" }
+          : growth.readings.map { "\(growth.field.title) \(reading($0.quantity, spoken: true))" }
       }
       if let missing = missing(category, values: values) { parts.append(missing) }
     }
@@ -288,7 +296,10 @@ struct TrendsText {
         title: joined([name ?? "Nursing", split?.duration ?? length]), detail: detail,
         spoken: joined([spoken, side == nil ? detail : nil], by: ". "))
     case .diaper(_, let kind): return Row(title: kind.rawValue.capitalized, spoken: spoken)
-    case .growth, .note, .pumping: return Row(title: spoken, spoken: spoken)
+    case .growth:
+      return Row(
+        title: entry.shownLogTitle(in: volumeUnit, growthUnits: growthUnits), spoken: spoken)
+    case .note, .pumping: return Row(title: spoken, spoken: spoken)
     }
   }
 
@@ -298,45 +309,5 @@ struct TrendsText {
 
   private func joined(_ parts: [String?], by separator: String) -> String {
     parts.compactMap { $0 }.joined(separator: separator)
-  }
-}
-
-/// Bottom, middle and top line of the plot.
-struct TrendsScale: Equatable {
-  let bottom: Double
-  let middle: Double
-  let top: Double
-
-  /// From zero. `whole` keeps the middle line on a whole number.
-  static func columns(_ highest: Double, whole: Bool = false) -> Self {
-    let steps = whole ? [2.0, 4, 6, 8, 10, 20] : [1.0, 2, 3, 4, 5, 6, 8, 10]
-    let top = first(steps, from: whole ? 1 : 0.1) { $0 >= highest }
-    return Self(bottom: 0, middle: top / 2, top: top)
-  }
-
-  /// Around the readings, with room above and below.
-  static func line(_ values: [Double]) -> Self {
-    let low = values.min() ?? 0
-    let high = values.max() ?? 0
-    var bottom = 0.0
-    let step = first([1, 2, 3, 5], from: 0.1) { step in
-      let units = low / step
-      bottom = (units.rounded(.down) - (units - units.rounded(.down) < 0.001 ? 1 : 0)) * step
-      return bottom + 2 * step > high + step * 0.001
-    }
-    return Self(bottom: bottom, middle: bottom + step, top: bottom + 2 * step)
-  }
-
-  var labels: [Double] { [top, middle, bottom] }
-
-  private static func first(
-    _ steps: [Double], from unit: Double, where fits: (Double) -> Bool
-  ) -> Double {
-    var unit = unit
-    while unit < 1e300 {
-      if let step = steps.first(where: { fits($0 * unit) }) { return step * unit }
-      unit *= 10
-    }
-    return unit
   }
 }

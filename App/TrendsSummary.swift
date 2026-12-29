@@ -20,13 +20,13 @@ struct TrendsSummary: View {
   var body: some View {
     let values = trends.values(in: period)
     let readings = category == .growth ? trends.readings(field, in: period) : []
-    let headline = text.headline(
-      category, values: values, latest: readings.last, field: field,
-      range: text.range(period, now: now))
+    let headline = headline(values, latest: readings.last)
+    let spoken = self.headline(values, latest: readings.last, spoken: true)
     VStack(spacing: 0) {
       Text(headline.value).font(Pebble.TypeStyle.trendsValue)
         .lineLimit(stacked ? nil : 1)
         .minimumScaleFactor(0.6)
+        .accessibilityLabel(spoken.value)
       Text(headline.detail).font(Pebble.TypeStyle.trendsLabel)
         .foregroundStyle(palette.textSecondary)
     }
@@ -44,11 +44,19 @@ struct TrendsSummary: View {
       if category == .growth ? readings.isEmpty : values.entryCount(category) == 0 {
         empty
       } else {
-        chart(readings, headline: headline.value)
+        chart(readings, headline: spoken.value)
         footnote(values)
       }
     }
     .padding(.horizontal, Pebble.Spacing.readingInset)
+  }
+
+  private func headline(
+    _ values: TrendsValues, latest: TrendsReading?, spoken: Bool = false
+  ) -> (value: String, detail: String) {
+    text.headline(
+      category, values: values, latest: latest, field: field,
+      range: text.range(period, now: now), spoken: spoken)
   }
 
   @ViewBuilder private func key(_ values: TrendsValues) -> some View {
@@ -121,11 +129,11 @@ struct TrendsSummary: View {
     let points = readings.compactMap(point)
     let scale =
       category == .growth
-      ? TrendsScale.line(points.map(\.value))
+      ? (showsPounds ? TrendsScale.pounds : TrendsScale.line)(points.map(\.value))
       : TrendsScale.columns(columns.map(\.total).max() ?? 0, whole: category == .diapers)
     return TrendsChart(
       period: period, columns: category == .growth ? [] : columns, points: points, scale: scale,
-      selected: day.flatMap(period.days.firstIndex(of:)), text: text
+      showsPounds: showsPounds, selected: day.flatMap(period.days.firstIndex(of:)), text: text
     ) { index in
       let tapped = period.days[index]
       navigation.select(tapped == day ? nil : tapped, now: now, calendar: text.calendar)
@@ -145,6 +153,10 @@ struct TrendsSummary: View {
       }
     }
     .accessibilityIdentifier("trendsPlot")
+  }
+
+  private var showsPounds: Bool {
+    category == .growth && field == .weight && text.growthUnits == .imperial
   }
 
   /// At its time of day: two readings on one day stay in order.

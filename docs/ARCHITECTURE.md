@@ -183,7 +183,8 @@ provider JWT through `apns_token_cache` (`supabase/migrations/`).
 Today, Timeline and Trends are the only tabs. Today's gear opens Settings.
 Today's Log button and Timeline's Add entry open the same six-kind picker.
 Log sheets save stepper offsets relative to the save tap and wheel picks at their chosen clock time.
-Growth and Note keep their date picker.
+Growth logs and edits in the same sheet; its Earlier date saves a fixed instant
+([addendum](design/growth-entry-addendum.md)). Note keeps its date picker.
 Account and Caregivers are its first rows. About holds diagnostics.
 [#345](https://github.com/changelog-app/changelog/issues/345) supersedes
 [#283 choice A](https://github.com/changelog-app/changelog/issues/283#issuecomment-7751821040).

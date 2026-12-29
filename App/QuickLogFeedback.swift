@@ -114,10 +114,13 @@ private struct FailedSaveMessage: View {
   let discard: (() -> Void)?
   let retry: () -> Void
   @AppStorage("bottleVolumeUnit") private var unit = VolumeUnit.milliliters
+  @AppStorage("growthUnits") private var growthUnits: GrowthUnits = .metric
   @Environment(\.pebblePalette) private var palette
   @Environment(\.dynamicTypeSize) private var typeSize
 
-  private var detail: String { event.failureDetail(in: unit, entry: entry) }
+  private var detail: String {
+    event.failureDetail(in: unit, growthUnits: growthUnits, entry: entry)
+  }
   private var explanation: String { "\(detail). Your entry is kept on this screen." }
   private var title: some View { Text(event.failedTitle).font(Pebble.TypeStyle.bannerTitle) }
   private var message: some View {
@@ -291,7 +294,9 @@ extension CareEvent {
     }
   }
 
-  func failureDetail(in unit: VolumeUnit, entry: TimelineEntry? = nil) -> String {
+  func failureDetail(
+    in unit: VolumeUnit, growthUnits: GrowthUnits, entry: TimelineEntry? = nil
+  ) -> String {
     let operation =
       switch kind {
       case .bottle(let amount, let milk):
@@ -307,7 +312,9 @@ extension CareEvent {
       case .pump(let amount, let duration):
         Entry.pump(end: date, amount: amount, duration: duration).logTitle(in: unit, spoken: true)
       case .stopUndone: "Resume session"
-      case .correction: failedCorrectionTitle(in: unit, projected: entry) ?? "Edit entry"
+      case .correction:
+        failedCorrectionTitle(in: unit, growthUnits: growthUnits, projected: entry)
+          ?? "Edit entry"
       }
     let separator = operation.hasSuffix(".") ? " " : ", "
     return "\(operation)\(separator)\(date.formatted(date: .abbreviated, time: .shortened))"

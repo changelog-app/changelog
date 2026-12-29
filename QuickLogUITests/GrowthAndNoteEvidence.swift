@@ -3,13 +3,24 @@ import XCTest
 
 extension QuickLogScreenshotTests {
   static let note = "Quiet afternoon."
-  private static let measurement = "Weight 4.2 kg"
-  private static let convertedMeasurement = "Weight 9.53 kg, Length 24.13 cm"
+  private static let measurement = "Weight 4.2 kilograms"
+  private static let convertedMeasurement = "Weight 9.53 kilograms, Length 24.13 centimeters"
 
   @MainActor
   func row(_ id: String, labeled label: String, in app: XCUIApplication) -> XCUIElement {
     app.buttons.matching(identifier: id).matching(NSPredicate(format: "label == %@", label))
       .firstMatch
+  }
+
+  /// The number is a field of its own only while its row is open.
+  @MainActor
+  func typeGrowth(
+    _ text: String, into field: String, of kind: String, in app: XCUIApplication
+  ) {
+    let number = app.textFields[field]
+    if !number.exists { tapWhenEnabled(element("growthRow.\(kind)", in: app)) }
+    XCTAssertTrue(number.waitForExistence(timeout: 10), field)
+    typeFocused(text, into: number)
   }
 
   @MainActor
@@ -20,19 +31,23 @@ extension QuickLogScreenshotTests {
     trends.tap()
     XCTAssertTrue(app.navigationBars["Trends"].waitForExistence(timeout: 10))
     tapWhenEnabled(app.buttons["Growth"])
-    for (label, units, weightValue, lengthValue) in [
-      (Self.measurement, "Metric", "4.2", nil as String?),
-      (Self.convertedMeasurement, "Imperial", "21", "9.5"),
+    for (label, weightField, weightValue, lengthValue) in [
+      (Self.measurement, "measurementWeight", "4200", nil as String?),
+      (Self.convertedMeasurement, "measurementPounds", "21", "9.5"),
     ] {
       let measurement = row("trendsRow", labeled: label, in: app)
       app.buttons["addMeasurement"].tap()
       let save = app.buttons["entrySave"]
       XCTAssertFalse(save.isEnabled)
-      let choice = app.segmentedControls["measurementUnits"].buttons[units]
-      if !choice.isSelected { choice.tap() }
-      typeFocused(weightValue, into: app.textFields["measurementWeight"])
+      if weightField == "measurementPounds" { tapWhenEnabled(app.buttons["Imperial"]) }
+      typeGrowth(weightValue, into: weightField, of: "weight", in: app)
+      if weightField == "measurementPounds" {
+        // The last reading's 4.2 oz stay until typed over.
+        let delete = String(repeating: XCUIKeyboardKey.delete.rawValue, count: 3)
+        typeGrowth(delete + "0", into: "measurementOunces", of: "weight", in: app)
+      }
       if let lengthValue {
-        typeFocused(lengthValue, into: app.textFields["measurementLength"])
+        typeGrowth(lengthValue, into: "measurementLength", of: "length", in: app)
       }
       save.tap()
       XCTAssertTrue(measurement.waitForExistence(timeout: 10))

@@ -27,13 +27,13 @@ extension QuickLogScreenshotTests {
     assertTrends("Mon, Nov 30, 150 mL", in: app)
     try captureTrendsPanel("30 pumping sessions", in: app, into: &lanes)
     tapWhenEnabled(app.buttons["Growth"])
-    try captureTrendsPanel("5.2 kg", in: app, into: &lanes)
+    try captureTrendsPanel("5.2 kilograms", in: app, into: &lanes)
     tapWhenEnabled(app.buttons["Week"])
     tapWhenEnabled(app.buttons["Next week"])
     tapWhenEnabled(app.buttons["Pumping"])
     try captureTrendsPanel("Nov 2", in: app, headline: "trendsRange", into: &periods)
     tapWhenEnabled(app.buttons["Growth"])
-    try captureTrendsPanel("4.9 kg", in: app, into: &periods)
+    try captureTrendsPanel("4.9 kilograms", in: app, into: &periods)
     addTrendsBoards(lanes, named: "trends-lanes", panels: 4)
     addTrendsBoards(periods, named: "trends-periods", panels: 4)
   }
@@ -95,7 +95,7 @@ extension QuickLogScreenshotTests {
     XCTAssertTrue(app.navigationBars["Trends"].waitForExistence(timeout: Self.busyTimeout))
   }
 
-  /// The plot is one element and its frame includes the scale on the right, 39 pt.
+  /// The plot is one element and its frame includes the scale on the right, 39 pt. Not for a weight in pounds.
   @MainActor
   private func selectTrendsDay(
     _ index: Int, of days: Int, in app: XCUIApplication, scale: Bool = true
