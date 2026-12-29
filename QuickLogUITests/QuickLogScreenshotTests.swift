@@ -46,11 +46,13 @@ final class QuickLogScreenshotTests: EvidenceTestCase {
     XCTAssertTrue(amount.waitForExistence(timeout: 10))
     XCTAssertEqual(amount.value as? String, "75")
 
+    tapWhenEnabled(app.buttons["amountDone"])
     let size = "accessibility1"
     notify_post("com.kivarsha.changelog.qa-text-size.\(size)")
     XCTAssertTrue(element("qaProbe", in: app).waitForValue("size=\(size);"))
-    XCTAssertTrue(amount.waitForExistence(timeout: 10), "A new text size closed the drawer")
-    XCTAssertEqual(amount.value as? String, "75")
+    let kept = element("amountValue", in: app)
+    XCTAssertTrue(kept.waitForExistence(timeout: 10), "A new text size closed the drawer")
+    XCTAssertEqual(kept.value as? String, "75 milliliters")
   }
 
   @MainActor

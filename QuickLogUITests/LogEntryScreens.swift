@@ -34,10 +34,10 @@ extension QuickLogScreenshotTests {
     stopNursing(in: app)
     waitForBannerToClear(app)
     app.showEntries()
-    let feeds = timelineRows("Nursing", in: app)
-    revealRow(feeds.firstMatch, in: app)
-    XCTAssertEqual(feeds.count, 2, "One feed with the timer, one logged afterwards")
-    for text in ["Quiet afternoon.", "4.2 kilograms", "90 milliliters", "wet"] {
+    for text in [
+      "Nursing, both", "Quiet afternoon.", "4.2 kilograms", "90 milliliters", "wet",
+      "Nursing, 10 minutes",
+    ] {
       assertOneRow(text, in: app)
     }
     assertOneRow("120 milliliters, formula", in: app)

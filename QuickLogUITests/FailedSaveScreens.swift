@@ -31,6 +31,7 @@ extension QuickLogScreenshotTests {
     XCTAssertTrue(app.buttons["failureDiscard"].firstMatch.exists)
     try shoot(app, scroll: app.timelineList, named: "save-failed-today-light-ax5-1")
     for left in [1, 0] {
+      reach(retry.firstMatch, in: app.timelineList)
       tapWhenEnabled(retry.firstMatch)
       let done = XCTNSPredicateExpectation(
         predicate: NSPredicate(format: "count == %d", left), object: retry)
@@ -41,6 +42,7 @@ extension QuickLogScreenshotTests {
     for _ in 0..<8 where !saved.exists { drag(app.timelineList, from: 0.8, to: 0.3) }
     XCTAssertTrue(saved.exists, "Retry did not save the diaper")
   }
+
   @MainActor
   private func logFromPicker(_ kind: String, in app: XCUIApplication) {
     tapWhenEnabled(app.buttons["logAnything"])
