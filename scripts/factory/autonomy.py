@@ -14,12 +14,11 @@ import subprocess
 import sys
 from urllib.parse import quote
 
-from .canary import (APP_LOGIN, CODEQL, FOLLOWUP_LABEL, JOBS, PART_LINE, UNBLOCKER, followup, followup_body,
-                     followup_title, main_red, red_body, red_title)
-from . import guardrail_report, review
+from .canary import APP_LOGIN, CODEQL, JOBS, UNBLOCKER, main_red, red_body, red_title
+from . import guardrail_report, parts
 from .. import ci_flow, ci_paths
-from .owner_identity import author, is_owner
-from .watchdog import BOT_ID, COPILOT_ID, LOG, api, read, timestamp, write_json
+from .owner_identity import is_owner
+from .watchdog import BOT_ID, LOG, api, read, timestamp, write_json
 
 # Owner 2026-12-22: #147 Factory status retired; lines go to the bot log (LOG, #84). The owner's daily heartbeat
 # Automation still edits its comment on closed #147 (owner decision 2026-12-13, option A): wake only.
@@ -249,144 +248,6 @@ def open_red_main(repo):
     return issue["number"]
 
 
-# Merges before this shipped stay as they are (coordinator 2026-12-23: no historical issue changes).
-FOLLOWUP_SINCE, FOLLOWUP_MAX = "2026-12-23T09:00:00Z", 2
-
-
-COPILOT_APP = 1143301  # Copilot coding agent: its session events on a PR timeline.
-
-
-def copilot_built(root, pr):
-    """Copilot coding agent's PR: the bot author, or (#612, #613, #605: the owner's PR) Copilot assigned and
-    a Copilot session on the PR timeline. Another user's PR, or no session, never counts."""
-    user = pr.get("user") or {}
-    if user.get("id") == COPILOT_ID:
-        return True
-    user = user and author(pr)
-    if (user.get("type") != "User" or not is_owner(user)
-            or not any((a or {}).get("id") == COPILOT_ID for a in pr.get("assignees") or [])):
-        return False
-    return any(e.get("event") == "copilot_work_started" and (e.get("performed_via_github_app") or {}).get("id")
-               == COPILOT_APP for e in api(f"{root}/issues/{int(pr['number'])}/timeline?per_page=100", paginate=True))
-
-
-def followups(repo):
-    """A Copilot PR merged with only `Part of #N` on an idea Copilot was assigned (the host; batch partners re-enter
-    FIFO themselves) → one App follow-up idea per (N, PR), at most FOLLOWUP_MAX per idea, so the rest of the plan
-    still ships without reassigning #N (ADR 0013). A follow-up's own `Part of` continues its original idea
-    (coordinator 2026-12-23: #645 on #644, from #524): same cap, criteria and note there; the spent follow-up closes."""
-    root = f"repos/{repo}"
-    if api(f"{root}/issues?labels=factory%3Ahalt&state=open&per_page=1"):
-        return []
-    rows = api(f"{root}/issues?creator={quote(APP_LOGIN)}&labels={quote(FOLLOWUP_LABEL)}&state=all&per_page=100",
-               paginate=True)
-    links = {row["number"]: f for row in rows if (f := followup(row))}
-    known = list(links.values())
-    live = {n for row in rows if row.get("state") == "open" and (n := row["number"]) in links}
-
-    def origin(number):
-        for _ in range(len(links) + 1):
-            if number not in links:
-                return number
-            number = links[number][0]
-        return number
-    opened = []
-    for pr in api(f"{root}/pulls?state=closed&base=main&sort=updated&direction=desc&per_page=30"):
-        parts = sorted({int(m) for m in PART_LINE.findall(pr.get("body") or "")})
-        if (pr.get("merged_at") or "") < FOLLOWUP_SINCE or not parts or not copilot_built(root, pr):
-            continue
-        for number in sorted({origin(n) for n in parts}):
-            spent = {n for n in parts if n != number and origin(n) == number}
-            if (any(origin(k[0]) == number and k[1] == pr["number"] for k in known)
-                    or any(origin(links[n][0]) == number for n in live - spent)
-                    or sum(origin(k[0]) == number for k in known) >= FOLLOWUP_MAX):
-                continue
-            idea = api(f"{root}/issues/{number}")
-            if idea.get("state") != "open" or "pull_request" in idea or not any(
-                    e.get("event") == "assigned" and (e.get("assignee") or {}).get("id") == COPILOT_ID
-                    for e in api(f"{root}/issues/{number}/timeline?per_page=100", paginate=True)):
-                continue
-            if not any(label["name"] == FOLLOWUP_LABEL for label in api(f"{root}/labels?per_page=100", paginate=True)):
-                app_write("POST", f"{root}/labels", {"name": FOLLOWUP_LABEL, "color": "5319e7",
-                                                      "description": "Rest of a partly delivered idea"})
-            issue = app_write("POST", f"{root}/issues", {"title": followup_title(number, pr["number"]),
-                                                          "body": followup_body(number, pr["number"]),
-                                                          "labels": [FOLLOWUP_LABEL]})
-            if followup(issue) != (number, pr["number"]):
-                raise RuntimeError("Follow-up idea not verified")
-            known.append((number, pr["number"]))
-            links[issue["number"]] = (number, pr["number"])
-            closing, live = spent & live, live - spent | {issue["number"]}
-            opened.append(issue["number"])
-            for n in sorted(closing):  # One open follow-up per idea: the new one carries the rest.
-                write_json(f"{root}/issues/{n}/comments", "POST", {"body": (
-                    f"Partly delivered in #{pr['number']}. The rest of #{number} continues in #{issue['number']}, so "
-                    f"this follow-up closes.\n\n<!-- factory-followup-spent:v1:{n}:{issue['number']} -->")})
-                app_write("PATCH", f"{root}/issues/{n}", {"state": "closed", "state_reason": "not_planned"})
-            # The source says what happened (coordinator 2026-12-23: report missing scope on the source).
-            write_json(f"{root}/issues/{number}/comments", "POST", {"body": (
-                f"Partly delivered in #{pr['number']}; its factory review lists what was left. The rest continues in "
-                f"#{issue['number']}.\n\n<!-- factory-followup-note:v1:{number}:{pr['number']} -->")})
-    # Coordinator 2026-12-24: the original closes once its newest follow-up completed (#649 → #524, #643 → #596);
-    # nothing else closes it and its blocked ideas wait. Any doubt leaves it open.
-    newest = {origin(n): n for n in sorted(links)}
-    rows = {row["number"]: row for row in rows}
-    # Astra on #667: a merged partial without its own follow-up (past the cap, or skipped) leaves work unresolved.
-    # Every closed main PR back to FOLLOWUP_SINCE, newest update first (#670: one page missed position 31).
-    partials = []
-    for page in range(1, 11):
-        batch = api(f"{root}/pulls?state=closed&base=main&sort=updated&direction=desc&per_page=100&page={page}")
-        partials += [(pr["number"], parts) for pr in batch if (pr.get("merged_at") or "") >= FOLLOWUP_SINCE
-                     and (parts := sorted({int(m) for m in PART_LINE.findall(pr.get("body") or "")}))
-                     and copilot_built(root, pr)]
-        if len(batch) < 100 or (batch[-1].get("updated_at") or "") < FOLLOWUP_SINCE:
-            break
-    else:
-        return opened  # Not read back to FOLLOWUP_SINCE: no original closes.
-    unresolved = {origin(n) for p, parts in partials for n in parts
-                  if not any(origin(k[0]) == origin(n) and k[1] == p for k in known)}
-    def reopened(n, since=""):
-        return any(e.get("event") == "reopened" and e.get("created_at", "") >= since
-                   for e in api(f"{root}/issues/{n}/timeline?per_page=100", paginate=True))
-    for number, last in newest.items():
-        done = rows.get(last, {})
-        # Only an untouched spent follow-up (continued by a newer one, never reopened) may stay open.
-        if ((done.get("state"), done.get("state_reason")) != ("closed", "completed")
-                or number in unresolved or any(origin(n) == number and (
-                    n not in {k[0] for k in links.values()} or reopened(n)) for n in live)
-                or not (pr := completed_by(root, last, done.get("closed_at")))):
-            continue
-        idea, again = api(f"{root}/issues/{number}"), api(f"{root}/issues/{last}")  # Read right before closing.
-        if (idea.get("state") != "open" or "pull_request" in idea or {l["name"] for l in idea["labels"]} & ORIGIN_HOLDS
-                or (again.get("state"), again.get("state_reason"), again.get("closed_at"))
-                != ("closed", "completed", done["closed_at"])
-                or reopened(number, done["closed_at"])):
-            continue
-        # Close first: a closed original is never read again, so the note needs no marker.
-        app_write("PATCH", f"{root}/issues/{number}", {"state": "closed", "state_reason": "completed"})
-        write_json(f"{root}/issues/{number}/comments", "POST", {"body": f"Completed in #{last} (merged in #{pr})."})
-    return opened
-
-
-ORIGIN_HOLDS = {"factory:halt", "factory:parked", "factory:blocked", "blocked", "needs:decision",
-                "factory:stalled", "shelved"}
-
-
-def completed_by(root, number, closed_at):
-    """PR whose merge closed follow-up #number, if admission's reading of its merged head says complete: the newest
-    verdict for that head, its Delivery section, no partial-review marker (admission.delivery_gate)."""
-    shas = [e["commit_id"] for e in api(f"{root}/issues/{number}/timeline?per_page=100", paginate=True)
-            if e.get("event") == "closed" and e.get("commit_id") and e.get("created_at") == closed_at]
-    for pr in api(f"{root}/commits/{shas[-1]}/pulls") if shas else []:
-        head = pr["head"]["sha"]
-        comments = api(f"{root}/issues/{pr['number']}/comments?per_page=100", paginate=True) if pr.get("merged_at") else []
-        mine = [c for c in comments if (v := review.verdict(c)) and v[0] == head]
-        if (mine and not any(review.bot(c) and c["body"] == review.partial_mark(head, mine[-1]) for c in comments)
-                and (review.delivery(mine[-1]["body"]) or {}).get(number) == "complete"):
-            return pr["number"]
-    return None
-
-
 def main_ci(event, payload):
     """This wake is a completed `main` CI run: a push or a dispatch (full suite, nightly)."""
     done = payload.get("workflow_run") or {}
@@ -564,9 +425,9 @@ def main(argv):
     except ERRORS:
         print("::warning::Swift scan notices skipped.")
     try:
-        print(f"Follow-up ideas opened: {followups(repo)}")
+        print(f"Ideas told what a merged part left open: {parts.tell(repo)}")
     except ERRORS:
-        print("::warning::Follow-up ideas skipped.")
+        print("::warning::Merged parts skipped.")
     try:
         with open(os.environ["GITHUB_EVENT_PATH"], encoding="utf-8") as source:
             payload = json.load(source)

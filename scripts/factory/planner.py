@@ -122,12 +122,12 @@ def admitted(actor: str, author: str, allowed_logins: frozenset[str]) -> bool:
 
 
 def admitted_issue(actor: str, issue: dict, allowed_logins: frozenset[str]) -> bool:
-    """Allowlisted actor and author; the controller App on its exact red-main or follow-up idea."""
-    from .canary import APP_LOGIN, verified
+    """Allowlisted actor and author; the controller App on its exact red-main idea."""
+    from .canary import APP_LOGIN, main_red
 
     author = (issue.get("user") or {}).get("login")
     if actor == author == APP_LOGIN:
-        return verified(issue)
+        return main_red(issue) is not None
     return admitted(actor, author, allowed_logins)
 
 

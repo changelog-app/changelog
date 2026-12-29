@@ -17,7 +17,7 @@ on:
         type: string
         required: false
   roles: [admin, maintain, write]
-  bots: ['changelog-factory[bot]']  # A retry runs in the idea author's name (`planner.retry_context`): red main, follow-up.
+  bots: ['changelog-factory[bot]']  # A retry runs in the idea author's name (`planner.retry_context`): red main.
   status-comment: false
 if: >-
   vars.FACTORY_PLANNER_ENABLED == 'true' &&
@@ -155,7 +155,7 @@ jobs:
           include-hidden-files: true  # A pull request's changes under `.github`.
           if-no-files-found: error
           retention-days: 1
-      - name: Verify and supply the exact controller idea (red main or follow-up)
+      - name: Verify and supply the exact controller idea (red main)
         id: canary
         if: steps.dedupe.outputs.admit == 'true' && github.event_name == 'workflow_dispatch'
         env:

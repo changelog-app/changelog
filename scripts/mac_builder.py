@@ -131,6 +131,26 @@ def own_pull(repo, issue):
     return found[0] if found else None
 
 
+def earlier(repo, issue):
+    """The merged pull requests that already delivered a part of this idea, whoever made them (owner 2026-12-29, ADR 0023)."""
+    parts = factory("factory.parts")
+    return parts.merged(pages(f"issues/{issue}/timeline"), issue, repo, parts.planned(pages(f"issues/{issue}/comments")))
+
+
+def the_rest(repo, issue):
+    """What a build of an idea has to know once a part of it is merged."""
+    said, left = [], factory("factory.parts").left
+    for number in earlier(repo, issue):
+        pull = api(f"pulls/{number}")
+        _, missing, _ = left(pull, pages(f"issues/{number}/comments"), issue)
+        said += [f"## #{number}, {pull['title']}", "\n".join(f"- {line}" for line in missing) or "Nobody said what it left out."]
+    return said and [
+        "# A part of this idea is merged already", "Your checkout has it. Go through the plan against the code and build only what is missing. "
+        "Where the plan or its `Assumes` describes the app before that part, the code is right: that is no reason for `builder stuck`. Under each "
+        "pull request: what its review and its own text named as missing. It may be incomplete, or done since. A decision after the plan wins over it. "
+        "In your pull request, say under Change what of the plan was there before. If nothing is missing: `builder stuck` at once.", *said]
+
+
 def history(repo, folder, *commits):
     """git in a new repository with these commits and all before them. File contents come when something reads them."""
     folder.mkdir(parents=True, exist_ok=True)
@@ -284,6 +304,7 @@ def brief():
     plan, decisions = plan_and_decisions(pages(f"issues/{issue}/comments"), until)
     fixes, conflict = [], ""  # The commit of `main` this run merges: into a pull request only if git can't do it alone.
     ROOT.mkdir(parents=True, exist_ok=True)
+    rest = the_rest(repo, issue) if idea["state"] == "open" and until == "9999" and not late else []
     if pull or late or on:
         main = os.environ.get("MERGE") or api("commits/main")["sha"]
         git = history(repo, ROOT / "history", base, main)
@@ -315,7 +336,7 @@ def brief():
     (ROOT / "plan.md").write_text(plan)
     (ROOT / "brief.md").write_text("\n\n".join([
         f"# Idea #{issue}: {idea['title']}", idea["body"] or "", "# Approved plan", plan,
-        "# Decisions after the plan (they win over it)", *(decisions or ["None."]), *fails, *fixes]) + "\n")
+        "# Decisions after the plan (they win over it)", *(decisions or ["None."]), *rest, *fails, *fixes]) + "\n")
     print(f"Brief: issue #{issue}, its plan, {len(decisions)} decisions, from {base}.")
     with open(os.environ["GITHUB_OUTPUT"], "a") as out:
         print(f"base={base}\nnumber={pull['number'] if pull else ''}\nbranch={(pull or late)['head']['ref'] if pull or late else ''}\n"
@@ -896,6 +917,9 @@ def push():
     else:
         dates = os.environ["READ"], f"@{int(load(result / 'state.json')['ended'])} +0000"
     title, text = written(result, issue, number)
+    before = text and earlier(os.environ["GH_REPO"], issue)
+    if before:  # Its review sees only this change, so it can't confirm the whole idea: a person closes that (ADR 0023).
+        text = text[0], re.sub(r"\AFixes ", "Part of ", text[1])
     # The same commit when this job runs again: it may have been stopped between the push and its output for `open`.
     dated = os.environ | dict(zip(("GIT_AUTHOR_DATE", "GIT_COMMITTER_DATE"), dates))
     message = f"{title}\n\nRefs #{issue}"
@@ -947,7 +971,8 @@ def push():
         runs = " and ".join(f"[{n}]({remote}/actions/runs/{n})" for n in dict.fromkeys([name.split("-")[-1], run]))
         pull |= {"title": text[0], "body": text[1] + (
             f"\n\nBuilt by the Mac builder ([ADR 0026]({remote}/blob/main/docs/decisions/0026-mac-builder-pilot.md)), run {runs}. "
-            "Privacy scan and gitleaks passed on this change and this text before the push.")}
+            "Privacy scan and gitleaks passed on this change and this text before the push."
+            + f" Merged before, also only a part: {', '.join(f'#{n}' for n in before)}." * bool(before))}
     with open(os.environ["GITHUB_OUTPUT"], "a") as out:
         # Hex in pairs: the runner drops an output that holds a masked value, and it masks every line of the denylist, also the
         # base64 of its last letters. For a short name that is three letters, which base64 of any text can hold.

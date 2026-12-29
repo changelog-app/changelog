@@ -12,9 +12,8 @@ from urllib.parse import quote
 from scripts import ci_flow, ci_paths
 
 from . import design, diagnose, guardrail_report, health_cards, review
-from .canary import PART_LINE
 from .owner_identity import APP_ID, author, is_owner
-from .watchdog import FIXES, LINKS, newest
+from .watchdog import FIXES, LINKS, PART_LINE, newest
 
 
 holds = {"factory:halt", "factory:parked", "needs:decision", "factory:major-pending", "factory:rejected",
@@ -304,8 +303,8 @@ def drop_links(n, head, numbers, why):
                 f"Development; the factory re-checks on its next pass.\n\n{marker}")})
         return None
     issue_write(f"repos/{repo}/issues/{n}/comments", "POST", {"body": (
-        f"{refs} no longer {'closes' if len(numbers) == 1 else 'close'} on merge: {why} The idea stays open; anything left "
-        "becomes one follow-up idea after merge."
+        f"{refs} no longer {'closes' if len(numbers) == 1 else 'close'} on merge: {why} The idea stays open until "
+        "nothing is missing."
         f"\n\n<!-- factory-closing-demoted:v1:{head}:{','.join(str(m) for m in numbers)} -->")})
     return True
 

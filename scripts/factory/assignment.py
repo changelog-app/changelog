@@ -14,8 +14,8 @@ import re
 import subprocess
 
 from scripts.ci_paths import APP, COMPARE_CAP, built, hit, names, touches
-from scripts.factory import autonomy, decisions as d
-from scripts.factory.canary import FOLLOWUP, RED, main_red, red_idea
+from scripts.factory import autonomy, decisions as d, parts
+from scripts.factory.canary import RED, main_red, red_idea
 from scripts.factory.owner_identity import APP_ID, author, is_owner
 from scripts.factory.watchdog import FIXES, LINKS
 from scripts.factory.planner import admitted_issue, form_requires_decision, revision
@@ -55,9 +55,7 @@ WAITS = {
     "unclear": "the newest result of that job names no error in an app or test file, like a time limit, a lost Mac or a crash",
     "files": "its plan names a file that is not the builder's to repair: a workflow, the factory, signing or the upload",
     "moved": "`main` has changed the files in question since that job failed. Its next run tells whether it still fails"}
-# Nor on these: Copilot built them until 2026-12-29 (ADR 0026).
-REST = ("it is the rest of #{0}, which was merged only in part, and nothing builds that by itself. A person checks what #{0} still "
-        "misses and starts the Mac builder by hand with the number {0}, or closes this")
+# Nor on this: Copilot built it until 2026-12-29 (ADR 0026).
 AUTHOR = "the Mac builder takes only the owner's ideas and repairs of `main`. He files it again himself, or closes this"
 QUERY = "query($org:String!,$repo:String!,$n:Int!){repository(owner:$org,name:$repo){issue(number:$n){lastEditedAt}}}"
 
@@ -284,6 +282,11 @@ def had_build(read, issue, after=0):
                for j in read(f"actions/runs/{run['id']}/jobs")["jobs"]) for run in runs)
 
 
+def begun(read, number):
+    """A part of this idea has merged since its plan, whoever built it. A person starts the rest (owner 2026-12-29, ADR 0023)."""
+    return bool(parts.merged(read(f"issues/{number}/timeline?per_page=100"), number, read.repo, parts.planned(read.comments(number))))
+
+
 def standing(read, issues):
     """{open idea: its newest pushed build, if that one stands on another pull request}. `on`: that pull request. `dropped`: closed
     without a merge, for longer than REPLACED. `opened`: it has or had its own, so the usual rules apply to it."""
@@ -450,12 +453,10 @@ def left(issues, pulls, allowed, repo):
     """Planned ideas no builder takes: [number, key, why]. `builder-restart` says so once on each, for a person."""
     found, taken = [], named(pulls, repo)
     for i in issues:
-        app = i["user"].get("id") == APP_ID
         if ("pull_request" in i or "plan:posted" not in labels(i) or labels(i) & (STOP | DESIGN_HOLD | {"needs:decision"}) or i["number"] in taken
-                or is_owner(i["user"]) or red_idea(i) or not (app or i["user"]["login"] in allowed) or any(a["id"] == COPILOT for a in i["assignees"])):
+                or is_owner(i["user"]) or red_idea(i) or not (i["user"].get("id") == APP_ID or i["user"]["login"] in allowed) or any(a["id"] == COPILOT for a in i["assignees"])):
             continue
-        rest = app and FOLLOWUP.search(i["body"] or "")
-        found.append([i["number"], "rest", REST.format(rest[1])] if rest else [i["number"], "author", AUTHOR])
+        found.append([i["number"], "author", AUTHOR])
     return found
 
 
@@ -496,6 +497,8 @@ def select(repo, allowed):
                     own = stands.get(n)
                     if unrecorded(read, had_build, read, issue, own["run"] if own and not own["opened"] else 0) is not False:
                         why = "it had a Mac build, or nobody can tell. The next one starts by hand"
+                    elif not own and unrecorded(read, begun, read, n) is not False:
+                        why = "a part of it is merged, or nobody can tell. The rest starts by hand"
                     elif red_idea(issue) and (key := repairs.get(n, "unknown")):
                         why = WAITS.get(key, "nobody can tell what fails on `main`")
                 if why:

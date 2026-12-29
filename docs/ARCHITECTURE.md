@@ -463,7 +463,7 @@ digest grant no assign, repair or merge authority.
 
 ### Plan and decide
 
-Planner runs for allowlisted authors or a controller retry (a verified red-main or follow-up idea
+Planner runs for allowlisted authors or a controller retry (a verified red-main idea
 starts as one). Every idea right away (owner 2026-12-28, from chat): open native `blocked_by` holds the build only, except the idea's own
 design task, open until the picked design merges. Plan = for the app as it will be: `deduplicate` (Linux, read-only) runs `scripts/factory/upcoming.py`: open
 blockers and theirs, ideas with an open Mac builder PR, older ideas with an unbuilt plan (no `STOP` label); never what waits for this idea. A
@@ -537,7 +537,7 @@ every lock. A closed bump PR is not reopened for the same change set.
 
 Owner asks live on the source issue (owner 2026-12-22: no Decisions hub; #79 closed, its comments stay as
 receipts). No ask @mentions the owner (owner 2026-12-23); `decisions.remind` posts one `@owner` reminder on an item
-whose `needs:decision` label event is ≥24 h old with no owner comment since (marker names the event, never repeated). For ideas assignment admits (allowlisted author, verified red-main/follow-up idea;
+whose `needs:decision` label event is ≥24 h old with no owner comment since (marker names the event, never repeated). For ideas assignment admits (allowlisted author, verified red-main idea;
 2026-12-17: #303 had none), `decisions` posts one card on the idea: the ask (no @mention), 1-4 lines of context (what is
 being built, why it needs him, what each option changes for people), options with a one-line tradeoff each, and a
 recommendation. Owner replies on the idea after the card (letter, `ok`/👍 recommendation, `no`/👎 hold, `?` pause, or
@@ -645,7 +645,7 @@ or the one open builder PR in its way (`ready`: `ci-core` green, nothing stops i
 message, tells `builder-restart` which are dropped. The verifier refuses all other ideas. A repair starts only once
 `assignment.failing` proves it: App's own unedited text, plan, job still red on an error in an app or test file. `brief` asks it again. Else
 `builder-restart` says why on the idea, once per reason, and it waits for a person. Same for a planned idea no builder takes
-(`assignment.left`): a follow-up after a partial merge, an idea of another allowlisted author.
+(`assignment.left`): an idea of another allowlisted author.
 No overlap (owner 2026-12-27, [ADR 0013](decisions/0013-factory-watchdog.md); `assignment.held`): plan names every file it
 changes, full path in backticks. First ready idea that shares at most two app source files (`assignment.SOURCE`) with each piece of current work starts;
 none clear → nothing starts, log names each blocker (code can't see a file the plan forgot). Current work = open PR (its files plus its ideas' plans; local
@@ -677,14 +677,10 @@ through to this gate. `inconclusive`, unlisted or vague (#605: literal `Part of 
 a local PR's closer is held until its author edits it (code fail-open stays theirs). A Mac builder PR the App opened is the owner's
 local PR in every such rule (`owner_identity.author`). Ready local PR held for `closing_mismatch`,
 `batch_incomplete` or `partial_delivery`, or one a person gave Copilot → one note per head and reason with the way out (`admission.held_note`; #749 waited
-150 min in silence); the edit wakes the controller. After a Copilot PR (bot author, or owner's PR with Copilot assigned and a
-Copilot session on its timeline, #612) merges with `Part of #N` on an idea Copilot was assigned, `autonomy` files one App
-follow-up idea (`factory:followup`, exact shape; one open at a time, ≤2 per idea,
-merges from 2026-12-23 09:00Z) and notes it on #N, so the rest isn't lost. Planned, it waits for a person: nothing builds it (ADR 0026). Its planner input (`canary.planner_output`) adds #N's context as
-data, from unedited github-actions comments only: criteria as planned (`factory-input:v2` hash, else UNVERIFIED),
-newest plan, decision receipts, and the factory review of the PR's merged head; missing, cut or unreadable parts are
-named (#643, #644). `Part of` a follow-up continues its original idea: new follow-up and note there, same ≤2 cap per
-original idea (chain stops), spent follow-up closed not planned with a note; context walks to the original (#645 on #644).
+150 min in silence); the edit wakes the controller. After a merge with `Part of #N`
+the idea stays open and nothing is filed ([ADR 0023](decisions/0023-delivery-check.md)): `parts.tell` says once per part on #N what the review of the merged version and
+the PR itself name as missing. `assignment.begun` → no automatic start of the rest. A person starts the Mac builder on #N again; `mac_builder.the_rest`
+puts the merged parts and what they left out in its brief, `push` writes `Part of` on every later part, a person closes #N at the end.
 Issue with prior Copilot assignment never starts by itself; investigate stalls manually.
 Assignment live since [#29](https://github.com/changelog-app/changelog/pull/29).
 
@@ -864,8 +860,8 @@ annotation text), `flow.py` derives; both consumers share them.
   in Mac usage.
 - "Right now" (`Flow.step`, in the record as `now`; open ideas only): what it waits for + who moves it on, same words on Project
   and dashboard. First match: owner's answer, Mac build going on (its Mac job says if one is free; `Fix round k of 2` from the
-  factory's comment), hold, stuck, follow-up's PR, open PR (merge queue, Copilot, review asked and not answered, red, tests), build
-  waiting for the PR underneath (`Stands on` line of its commit), design, build over without a PR, open `blocked by`, line. Inputs
+  factory's comment), hold, stuck, open PR (merge queue, Copilot, review asked and not answered, red, tests), build
+  waiting for the PR underneath (`Stands on` line of its commit), design, merged part (`flow_fetch.FACTS` `part`: what its review said), build over without a PR, open `blocked by`, line. Inputs
   beyond the stage: `flow_fetch.FACTS`, markers of factory comments. Unsettled → "being checked" / "the factory checks". Display only. Known
   gap: PR tests waiting for a Mac read "Being tested"; no event says when a CI job gets one.
 - Private org Project, pinned (`project_sync.NUMBER`; title or visibility wrong → stop): `factory-project.yml`, one

@@ -1,6 +1,6 @@
 # Delivery check before an idea closes
 
-Status: Accepted
+Status: Accepted, amended 2026-12-29 (no follow-up ideas)
 
 ## Context
 Owner asked 2026-12-23 (coordinator relay) how the factory catches a PR that
@@ -37,23 +37,28 @@ the closing line it generates. Assignment never reassigns an idea (ADR 0013), so
 - Design task the bot bound a PR to: not checked here; pick and finalize request
   prove it (ADR 0020). Live closers must be exactly that task at ready and queue
   check, else hold.
-- After a `Part of` merge on a Copilot-assigned idea: one App follow-up idea
-  (one open at a time, ≤2 per idea) through normal planning; note on the source.
-  Nothing builds it since 2026-12-29: it says so and waits for a person ([ADR 0026](0026-mac-builder-pilot.md)), until the rest
-  stays visible on the original idea instead.
-  Copilot built the PR: bot author, or owner shown as author with Copilot
-  assigned and a Copilot session on its timeline (#612/#524). Its planner gets
-  the parent's verified criteria, plan, decision receipts and the merged head's
-  review as data; missing or cut parts are named (#643, #644). `Part of` a
-  follow-up continues the original idea under its cap; the spent follow-up
-  closes (#645 on #644, #524). The original closes, with a note, once its
-  newest follow-up closed completed by a merge whose merged head reads
-  `complete` the way admission reads it (newest verdict, Delivery, no partial
-  marker); another open follow-up (a spent one only if never reopened), a
-  merged `Part of` without its own follow-up, a hold or a reopen at or after that
-  close leaves it open (#649 → #524, #643 → #596).
+- After a `Part of` merge (owner, 2026-12-29, from chat: the factory files its own tickets only when `main` breaks. Price he accepted: someone
+  has to notice unfinished ideas): nothing is filed, idea stays open, ideas it blocks wait until it is closed. Whoever built the part. Details
+  decided by factory:
+
+  | Where | What |
+  |---|---|
+  | Comment on the idea, once per part (`parts.tell`, sweeps and `main` CI) | What the review of the merged version names after `partial` or `inconclusive`, else its must-fix list, plus the PR's own `Missing` line. Links, how to go on |
+  | "Right now" | "A part is missing, needs a start by hand". Review says `complete`: "Merged, close it by hand if nothing is missing" |
+  | Automatic start | None once a part merged after the plan (`assignment.begun`). Merged before it: went into the plan, usual rules |
+  | Start by hand, same idea, same plan | New build from `main`. Brief names merged parts and what they left out |
+  | PR of a later part | Always `Part of`: its review sees only that part's diff, so it can't confirm the whole idea (#780 on #775). Merges without a hold |
+  | End | A person closes the idea once nothing is missing |
+
+  Counts: merged PR by the owner, the App or Copilot with a line that starts with `Part of #N`. Nobody else's: its author could still edit words the
+  builder reads.
+- Verdict says what is missing after `partial` or `inconclusive`. For a `Part of` PR the critic no longer asks for a follow-up issue's
+  number (#780 got a must-fix for that). What counts as `complete`, a must-fix or ready to merge didn't change.
+- Before (2026-12-23 to 12-29): one App ticket per part of a Copilot idea, `factory:followup`, at most two per idea, a sweep that closed
+  the original once the last one was complete. Ten filed, six closed as not planned. All ten and their originals are closed. One opened again: no
+  plan, no build.
 
 ## Consequences
 Ideas close on evidence, not prose. Every new head costs one critic run before it
-can close an idea. Follow-ups cost a planning round. Inconclusive reviews and local
+can close an idea. A later part costs one start and one close by hand. Inconclusive reviews and local
 PR closers still need a person.

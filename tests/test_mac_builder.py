@@ -418,7 +418,7 @@ class MacBuilderTests(unittest.TestCase):
                     described(TEXT, title)
 
     def test_push_needs_allowed_files_and_two_clean_scans(self):
-        def pushed(*names, privacy="no such text", gitleaks="no such text", text=TEXT, content="new", runs=1, fixed=False, fix=None, there="base", live=None, later=None):
+        def pushed(*names, privacy="no such text", gitleaks="no such text", text=TEXT, content="new", runs=1, fixed=False, fix=None, there="base", live=None, later=None, parts=()):
             with tempfile.TemporaryDirectory() as folder:
                 root = Path(folder)
                 remote, work = root / "hub/owner/repo", root / "work"
@@ -468,7 +468,8 @@ class MacBuilderTests(unittest.TestCase):
                        "GITHUB_RUN_ID": "9", "GITHUB_OUTPUT": str(root / "output"), "FACTORY_PRIVACY_DENYLIST": privacy, "PATH": f"{root / 'bin'}:{os.environ['PATH']}", "GIT_CONFIG_COUNT": "1",
                        "GIT_CONFIG_KEY_0": f"url.{root}/hub/.insteadOf", "GIT_CONFIG_VALUE_0": "https://github.com/"}
                 with mock.patch.dict("os.environ", env), contextlib.redirect_stdout(io.StringIO()), \
-                        mock.patch.object(mac_builder, "api", lambda path: untouched(path) | (live or {}).get(int(path.split("/")[1]), {})):
+                        mock.patch.object(mac_builder, "api", lambda path: untouched(path) | (live or {}).get(int(path.split("/")[1]), {})), \
+                        mock.patch.object(mac_builder, "earlier", return_value=list(parts)):
                     try:
                         for again in range(runs):
                             if again and fixed:
@@ -490,6 +491,15 @@ class MacBuilderTests(unittest.TestCase):
                 return message
         seen = {}
         self.assertEqual(pushed("App/Größe.swift", "docs/a b.md"), f"{TITLE}\n\nRefs #722")
+        pull = lambda: json.loads(bytes.fromhex(seen["output"].split("pull=")[1]))["body"]
+        self.assertTrue(pull().startswith("Fixes #722\n"))
+        self.assertNotIn("Merged before", pull())
+        # Owner 2026-12-29 (ADR 0023): the review sees only this part, so it can't confirm the whole idea. A person closes it.
+        for text in (TEXT, f"{TEXT}\n\nMissing: the widget."):
+            pushed("App/A.swift", text=text, parts=[7])
+            self.assertTrue(pull().startswith("Part of #722\n\n```\n## Change"))
+            self.assertTrue(pull().endswith(" Merged before, also only a part: #7."))
+        pushed("App/Größe.swift", "docs/a b.md")
         # Both scans read the text too, and it never lands in the repository.
         self.assertIn("One button (Mixed) & no menu, `AppStorage` keeps it.", seen["words"])
         self.assertEqual((seen["gitleaks"], len(seen["gitleaks"].split())), (seen["privacy"], 1))
@@ -736,7 +746,7 @@ class MacBuilderTests(unittest.TestCase):
                     found = {"status": ("behind", "diverged")[ends]}
                 else:
                     found = ({"workflow_runs": []} if kind == "actions" else [{"filename": f"App/{name}.swift"} for name in "ABC"] if path.endswith("/files?per_page=100")
-                             else plans if "/comments?" in path else [idea | {"number": n} for n in (721, 722)] if path.startswith("issues?") else idea | {"number": int(rest)})
+                             else plans if "/comments?" in path else [] if "/timeline?" in path else [idea | {"number": n} for n in (721, 722)] if path.startswith("issues?") else idea | {"number": int(rest)})
                 return [found] if "--paginate" in args else found
 
             def run(name, number, **env):
@@ -953,14 +963,14 @@ class MacBuilderTests(unittest.TestCase):
         def brief(compare="behind", path=".github/workflows/mac-builder.yml", branch="main", author=mac_builder.OWNER, held=None, pulls=(), refs=(), made=(), runs=(), state="open", labels=(), **env):
             answers = {
                 "mac-builder.yml/runs": {"workflow_runs": runs},
-                "git/matching-refs/heads/mac-builder/722-9": refs, "pulls?state=all&head=o:mac-builder/722-9": made,
+                "git/matching-refs/heads/mac-builder/722-9": refs, "pulls?state=all&head=o:mac-builder/722-9": made, "timeline": [[]],
                 "pulls?state=open&base=main&": [pulls],
                 "compare": {"status": compare}, "actions": {"path": path, "head_branch": branch},
                 "issues/722": {"number": 722, "user": {"id": author}, "title": "Idea", "body": None, "state": state, "labels": [{"name": name} for name in labels]},
                 "comments": [[comment(mac_builder.BOT, "Factory plan (v1)\nplan", "2026-12-01T00:00:00Z")]]}
 
             def read(*args):
-                return json.dumps(next(answers[key] for key in ("comments", "compare", "mac-builder.yml/runs", "actions", "issues/722", *answers) if key in args[-1]))
+                return json.dumps(next(answers[key] for key in ("timeline", "comments", "compare", "mac-builder.yml/runs", "actions", "issues/722", *answers) if key in args[-1]))
             env = {"GH_REPO": "o/r", "ISSUE": "722", "BASE": "a" * 40, "MAIN": "b" * 40, "UNTIL": "", "RESUME": "5",
                    "GITHUB_RUN_ID": "9", "ALLOWED_AUTHORS": '["me"]'} | env
             with tempfile.TemporaryDirectory() as folder, mock.patch.object(mac_builder, "ROOT", Path(folder)), \
@@ -1020,6 +1030,43 @@ class MacBuilderTests(unittest.TestCase):
                 brief(runs=[mine, *others])
         self.assertNotIn("concurrency", load_workflow(WORKFLOWS / "mac-builder.yml"))  # A group lets a newer waiting run push out an older one.
 
+    def test_a_person_starts_the_rest_of_an_idea_after_a_part_of_it_merged(self):
+        # Owner 2026-12-29 (ADR 0023): on the same idea, with the same plan. All checks are the real ones.
+        head, bot = "d" * 40, mac_builder.BOT
+        idea = {"number": 722, "user": {"id": mac_builder.OWNER, "login": "kivarsha"}, "title": "Idea", "body": None, "state": "open", "labels": [{"name": "plan:posted"}],
+                "assignees": [], "html_url": "x", "created_at": "2026-12-01T00:00:00Z", "updated_at": "2026-12-03T00:00:00Z"}
+        plan = comment(bot, "Factory plan (v1)\n`App/A.swift`", "2026-12-01T00:00:00Z") | {"id": 1, "issue_url": "https://api.github.com/repos/o/r/issues/722"}
+        review = f"Factory review (v1) {head}\n\nVerdict: clean\n\nMust-fix:\n\n- none\n\nNits:\n\n- none\n\nDelivery:\n\n- #722: partial - the widget has no button\n"
+        ours = {"id": 5, "status": "completed", "conclusion": "success", "head_branch": "main", "display_title": "Mac builder pilot, idea 722, newest version",
+                "run_started_at": "2026-12-02T00:00:00Z"}
+
+        def brief(part="Part of #722", who=None, **change):
+            merged = {"number": 7, "title": "feat: one button", "body": part, "state": "closed", "head": {"sha": head, "ref": "mac-builder/722-5"}}
+            cross = {"event": "cross-referenced", "source": {"issue": merged | {"user": who or idea["user"], "repository": {"full_name": "o/r"}, "pull_request": {"merged_at": "2026-12-03T00:00:00Z"}}}}
+            answers = {"issues?": [idea | change], "issues/722": idea | change, "issues/722/comments": [plan], "issues/722/timeline": [cross],
+                       "issues/7/comments": [comment(bot, review, "2026-12-02T12:00:00Z") | {"html_url": "x"}], "pulls/7": merged, "commits/main": {"sha": "b" * 40},
+                       "compare/main...": {"status": "identical"}, mac_builder.factory("factory.assignment").BUILDER_RUNS: {"workflow_runs": [ours]}}
+
+            def answer(*args):
+                path = args[-1].removeprefix("repos/o/r/")
+                found = next((answers[key] for key in sorted(answers, key=len, reverse=True) if path.startswith(key)), [])
+                return [found] if "--paginate" in args else found
+            env = {"GH_REPO": "o/r", "ISSUE": "722", "BASE": "", "MAIN": "b" * 40, "UNTIL": "", "RESUME": "", "GITHUB_RUN_ID": "9", "ALLOWED_AUTHORS": '["kivarsha"]'}
+            with tempfile.TemporaryDirectory() as folder, mock.patch.object(mac_builder, "ROOT", Path(folder)), mock.patch.dict("os.environ", env | {"GITHUB_OUTPUT": f"{folder}/out"}), \
+                    mock.patch.object(mac_builder, "read", lambda *args: json.dumps(answer(*args))), mock.patch("scripts.factory.assignment.api", answer), \
+                    contextlib.redirect_stdout(io.StringIO()):
+                mac_builder.brief()
+                return Path(folder, "brief.md").read_text(), Path(folder, "out").read_text()
+        text, out = brief()
+        self.assertTrue(out.startswith("base=" + "b" * 40 + "\nnumber=\nbranch=\n"))  # A new build, from the newest `main`.
+        self.assertIn("App/A.swift", text)
+        self.assertIn("# A part of this idea is merged already", text)
+        self.assertIn("## #7, feat: one button\n\n- the widget has no button\n", text)
+        self.assertNotIn("is merged already", brief(part="Fixes #722")[0])  # Reopened: the usual new build.
+        self.assertNotIn("is merged already", brief(part="Part of #723")[0])
+        self.assertNotIn("is merged already", brief(who={"id": 9, "login": "someone"})[0])  # His words never reach the agent.
+        self.assertNotIn("is merged already", brief(state="closed")[0])  # A replay.
+
     def test_an_open_pull_request_is_fixed_from_the_factorys_review_and_the_owners_words_only(self):
         from scripts.factory import review
         now = datetime.now(timezone.utc)
@@ -1075,7 +1122,7 @@ class MacBuilderTests(unittest.TestCase):
                 live = pull | change
                 answers = {
                     "issues/722": {"number": 722, "user": {"id": owner}, "title": "Idea", "body": None, "state": "open", "labels": []} | dict(idea),
-                    "issues/722/comments": [[row("Factory plan (v1)\nplan", minutes=-400)]], "issues/8/comments": [comments],
+                    "issues/722/comments": [[row("Factory plan (v1)\nplan", minutes=-400)]], "issues/722/timeline": [[]], "issues/8/comments": [comments],
                     "issues/8/timeline": [timeline], "pulls/8/comments": [inline], "pulls/8/reviews": [reviews], "pulls/8": live,
                     "actions/workflows/mac-builder.yml/runs": {"workflow_runs": runs},
                     "pulls/8/commits": [commits], "commits/main": {"sha": git("rev-parse", "main")}, "pulls": [[p | change for p in pulls]]}

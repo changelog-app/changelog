@@ -249,8 +249,13 @@ has to look at it. Starting the builder by hand runs the same check.
 
 Copilot no longer builds anything for the app, even while the variable is off. It draws the designs,
 merges `main` into a pull request when a conflict is the only problem, and reviews major dependency
-updates. If the factory files a follow-up because an idea was delivered only in part, no builder picks
-that up. A comment on it says so, and it waits until someone starts the rest by hand.
+updates.
+
+Sometimes a merged pull request delivers only a part of an idea. The idea then stays open, and the
+board shows "A part is missing, needs a start by hand". A comment on the idea says what the review
+found missing. Someone has to notice it, because nothing builds the rest by itself. To go on, open
+Actions > Mac builder pilot, choose **Run workflow** and type only the idea's number. The next part
+doesn't close the idea either. Close it by hand once nothing is missing.
 
 Fix rounds can also start by themselves, at most two per pull request, while the variable
 `MAC_BUILDER_FIXES` is `on`. Any other value turns this off. When a pull request needs a fix and no

@@ -17,11 +17,10 @@ from urllib.parse import urlencode
 import zipfile
 
 from .assignment import STANDS
-from .canary import PART_LINE
 from .decisions import CUSTOM, RECEIPT
 from .flow import BUILDER, cause
 from .retro import CLOSES
-from .watchdog import GitHubOperationError
+from .watchdog import PART_LINE, GitHubOperationError
 
 CI = ".github/workflows/ci.yml"
 CONTROLLER = ".github/workflows/factory-controller.yml"
@@ -47,7 +46,7 @@ AGENT = re.compile(r'<!-- gh-aw-execution: \{[^>]*"aw_workflow_id":"([a-z-]+)","
 FACTS = {name: re.compile(rx) for name, rx in {
     "dropped": r"<!-- factory-dropped:v1:(\d+) -->", "no_mac": r"<!-- factory-no-mac:v1:(\d+) -->",
     "review": r"<!-- factory-(?:last-)?review-(requested|failed):v1:", "fix": r"\AFix round (\d) of 2 for ",
-    "repair": r"<!-- factory-repair-waits:v1:(\w+) -->",
+    "repair": r"<!-- factory-repair-waits:v1:(\w+) -->", "part": r"<!-- factory-part:v1:\d+:\d+:(\w+) -->",
     "final": r"<!-- (factory-review-hold):v1:", "held": r"<!-- factory-held:v1:[a-f0-9]{40}:(?!conflict)(\w+) -->",
     "parked": r"\AParked: [^\n]+\nResume when: (?:issue #(\d+) is completed|the owner answers)"}.items()}
 WEB_FLOW = "noreply@github.com"

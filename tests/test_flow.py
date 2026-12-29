@@ -235,7 +235,8 @@ class StepTests(unittest.TestCase):
         def ci(**kw):
             return run(10, pr["head"], created=t(4), updated=t(5), **kw)
         ask = {1: [ev("labeled", t(8), human=False, label=flow.ASK)]}
-        idea = item(1)
+        idea, planned = item(1), item(1, labels=["plan:posted"])
+        part, told = item(2, pr=True, part=[1], merged=t(3), state="closed", closed=t(3)), "x\n\n<!-- factory-part:v1:1:2:{} -->"
         for want, args in (
                 (("Tests failed, the factory checks what's next", t(5)), dict(items=[idea, pr], runs=[ci(conclusion="failure")])),
                 (("Being tested", t(6)), dict(items=[idea, pr], runs=[ci(status="in_progress", conclusion=None, started=t(6))])),
@@ -253,8 +254,13 @@ class StepTests(unittest.TestCase):
                     said(t(6), "Held: x\n\n<!-- factory-held:v1:" + "a" * 40 + ":fix_failed -->")]})),
                 (("Copilot is fixing it", t(6)), dict(items=[idea, pr], runs=[ci()], events={2: [
                     ev("copilot_work_started", t(6), human=False)]})),
-                (("Merged, the factory checks if anything is left", t(3)), dict(items=[
-                    item(1, labels=["plan:posted"]), item(2, pr=True, part=[1], merged=t(3), state="closed", closed=t(3))])),
+                (("A part is missing, needs a start by hand", t(3)), dict(items=[planned, part])),
+                (("A part is missing, needs a start by hand", t(3)), dict(items=[planned, part], events={1: [said(t(4), told.format("partial"))]})),
+                (("A part is missing, needs a start by hand", t(3)), dict(items=[planned], events={1: [said(t(3), told.format("unknown"))]})),
+                (("Merged, close it by hand if nothing is missing", t(3)), dict(items=[planned, part], events={1: [said(t(4), told.format("complete"))]})),
+                (("Planned, the factory checks when it can start", t(5)), dict(items=[planned, part], events={  # Went into the plan.
+                    1: [ev("labeled", t(5), human=False, label="plan:posted")]})),
+                (("Being planned", t(1)), dict(items=[idea, part])),
                 (("Waits for its tests to start", t(2)), dict(items=[idea, pr])),
                 (("Waits for its tests to start", t(9)), dict(items=[idea, pr], events={2: [
                     ev("copilot_work_started", t(3), human=False), ev("copilot_work_finished", t(9), human=False)]})),
@@ -303,9 +309,6 @@ class StepTests(unittest.TestCase):
         # Another repository's issue: nobody here sees whether it is done.
         self.assertEqual(self.says(1, planned, events={1: [ev("blocked_by_added", t(3), blocker=None)]}),
                          "Waits for other work, being checked")
-        follow_up = item(2, pr=True, fixes=[3], part=[1])
-        self.assertEqual(self.says(1, item(1), item(3), follow_up), "Waits for #3")  # Row 3 shows the work.
-        self.assertEqual(self.says(1, item(1, labels=[flow.ASK]), item(3), follow_up), "Waits for your answer")
 
     def test_a_hold_says_who_lifts_it(self):
         for label in flow.IDEA_HOLDS:
@@ -331,7 +334,7 @@ class StepTests(unittest.TestCase):
     def test_a_second_part_shows_as_work_once_it_is_assigned(self):
         first = item(2, pr=True, part=[1], merged=t(3), state="closed", closed=t(3))
         idea = item(1, assignees=["Copilot"])
-        for assigned, want in ((t(2), ("Merged, the factory checks if anything is left", flow.ts(t(3)))),
+        for assigned, want in ((t(2), ("A part is missing, needs a start by hand", flow.ts(t(3)))),
                                (t(4), ("Being built by Copilot", flow.ts(t(4))))):
             self.assertEqual(self.step(1, idea, first, events={1: [ev("assigned", assigned, to="Copilot")]}), want)
 
@@ -472,6 +475,12 @@ class BuilderTests(unittest.TestCase):
             if want == "Waits for a free Mac":
                 s["events"][1] = [said(t(6), "GitHub had no free Mac.\n\n<!-- factory-no-mac:v1:900 -->")]
                 self.assertEqual(flow.Flow(s, NOW).step(1)[0], "Got no Mac, needs a restart by hand")
+            # Started by hand after a merged part, it says the same. Started before, it is the build that made that part.
+            missing = "A part is missing, needs a start by hand"
+            for merged, says in ((t(3), missing if want.startswith("Planned") else want), (t(7), missing)):
+                s = snap([item(1, labels=["plan:posted"]), item(2, pr=True, part=[1], created=t(2), merged=merged, state="closed", closed=merged)], {}, [build],
+                         {} if jobs is None else {900: jobs})
+                self.assertEqual(flow.Flow(s, NOW).step(1)[0], says)
 
     def test_a_fix_keeps_its_round_until_it_has_run(self):
         def says(*starts, note="Fix round 1 of 2 for failed required checks: starting the Mac builder."):

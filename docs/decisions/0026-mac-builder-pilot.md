@@ -26,9 +26,10 @@ made mergeable by one agent on a free Mac. Planning, review and release stay.
     Copilot session there died (admission waits for one that ends well).
     Before, the PR stayed silent until the 4 h stall note, or went to Copilot once it was assigned there.
     Copilot assigned to a builder's PR (by hand, maybe by GitHub after a merge) changes nothing: the Mac builder makes the fixes.
-  - Follow-up idea after a partial merge, or an idea of another allowlisted author: planned as before, then one comment that nothing builds it, board
-    "Stopped, needs a look by hand". A person starts the builder on the original idea or closes it. No new route: a later step shows the rest
-    on the original idea and ends these tickets.
+  - Idea of another allowlisted author: planned as before, then one comment that nothing builds it, board "Stopped, needs a look by hand".
+  - Idea merged only in part: stays open, no ticket, a person starts the rest on the same idea ([ADR 0023](0023-delivery-check.md)). That start is
+    a new build from `main`; plan's `Assumes` is no reason for `builder stuck` where a merged part changed the app. If Copilot is still
+    assigned there: unassign it first, else `start` sees its work in progress for a day.
   - Someone can still give Copilot an issue by hand. It counts as current work until closed, taken back or untouched for 24 h, its PR like any other. The factory doesn't repair that PR.
   - Reader of old bundles in `assignment` deleted too: two issues ever had the marker (#346, #569), both done, no writer since 2026-12-23.
 - `mac-builder.yml`: `workflow_dispatch`, `main`, owner's account only. No label, state or
@@ -188,7 +189,7 @@ made mergeable by one agent on a free Mac. Planning, review and release stay.
   can't open GitHub; they come from `main`'s own run. Planner doesn't see them yet.
   Screen proof = exactly the test that failed on `main`, last, also `testQuickLogEditor`, which the builder otherwise never runs.
 - Text: agent writes title and description (`pull-request.md`); code puts `Fixes #N` on top, `Part of #N` if a line starts with
-  `Missing`. Text goes into one code block: GitHub resolves nothing there, so what checks and scans read is what people see. Fence is
+  `Missing` or an earlier part of the idea is merged. Text goes into one code block: GitHub resolves nothing there, so what checks and scans read is what people see. Fence is
   longer than any in the text; more than 9 backticks in a row are refused, because past 255 GitHub closes a fence from inside.
   Before, each review found a new way past, because Markdown shows other text than it holds
   ([#810](https://github.com/changelog-app/changelog/pull/810)). Plainer to read, on purpose. Refused all the same, for the factory's

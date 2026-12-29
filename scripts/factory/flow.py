@@ -411,10 +411,10 @@ class Flow:
             return fix + "on a Mac now" if fix else "Being built on a Mac", ts(mac["started"])
         return fix + "waits for a free Mac" if fix else "Waits for a free Mac", begun
 
-    def after_build(self, n):
-        """`step` once every Mac build is over and none left a pull request; None if the next one may still start by itself
-        (`assignment.had_build`, controller job `builder-restart`)."""
-        for run in reversed(self.builds.get(n, [])):
+    def after_build(self, n, since=None):
+        """`step` once every Mac build, started after `since`, is over and none left a pull request; None if there is none or the next
+        one may still start by itself (`assignment.had_build`, controller job `builder-restart`)."""
+        for run in reversed([r for r in self.builds.get(n, []) if not since or ts(r["created"]) > since]):
             when, own = ts(run["updated"]), self.events.get(n, [])
             if any(e.get("dropped") == run["id"] for e in own):
                 return None
@@ -438,9 +438,7 @@ class Flow:
         on it. `since` is None when no event says when. The newest open PR stands for the idea, as in `stage`."""
         item, stage = self.items[n], self.stage(n)
         pr = max((p for p in self.prs_of[n] if self.items[p]["state"] == "open"), default=None)
-        # A PR that closes a follow-up: that row shows the work.
-        other = pr and n not in self.items[pr].get("fixes", []) and self.items[pr].get("fixes")
-        rows = [n] if pr is None or other else [n, pr]
+        rows = [n] if pr is None else [n, pr]
         labels = {label for m in rows for label in self.items[m]["labels"]}
         live = [r for r in self.builds.get(n, []) if r["status"] != "completed"]
 
@@ -474,11 +472,10 @@ class Flow:
             return "Stopped, needs a restart by hand", since
         if labels & set(STUCK):
             return ("Stopped, needs a fix by hand" if pr else "Stopped, needs a restart by hand"), labeled(STUCK)
-        if other:
-            return "Waits for " + refs(other), ts(self.items[pr]["created"])
         if pr:
             return self.in_review(pr, stage, latest, said)
-        merged = max((ts(self.items[p]["merged"]) for p in self.prs_of[n] if self.items[p].get("merged")), default=None)
+        (part, state), planned = said("part"), latest("labeled", label="plan:posted")
+        merged = max((ts(self.items[p]["merged"]) for p in self.prs_of[n] if self.items[p].get("merged")), default=part)
         if stage == "Building":
             # Assigned again after an earlier part: being built. Not since: nobody has said yet who does the rest.
             assigned = latest("assigned", to=COPILOT)
@@ -495,8 +492,10 @@ class Flow:
             # One label hands over to the other: the design began with the first one, as in `segments`.
             return "Being designed", labeled(DESIGNING) and min(
                 ts(e["t"]) for e in self.events[n] if e["e"] == "labeled" and e["label"] in DESIGNING)
-        if merged and merged > (latest("reopened") or ts(item["created"])):
-            return "Merged, the factory checks if anything is left", merged
+        if merged and stage != "Idea" and merged > max(t for t in (latest("reopened"), planned, ts(item["created"])) if t):
+            whole = part and part >= merged and state == "complete"
+            return self.after_build(n, merged) or (
+                "Merged, close it by hand if nothing is missing" if whole else "A part is missing, needs a start by hand", merged)
         if over := self.after_build(n):
             return over
         told, why = said("repair")
@@ -505,7 +504,6 @@ class Flow:
         waits, begun = self.blockers(n), latest("reopened") or ts(item["created"])
         if stage == "Idea" and not any(self.items.get(m, {}).get("design_for") == n for m in waits):
             return "Being planned", begun
-        planned = latest("labeled", label="plan:posted")
         if None in waits:
             return "Waits for other work, being checked", planned
         if waits:
