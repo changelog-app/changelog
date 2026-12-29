@@ -284,7 +284,7 @@ extension ShippedFlowsTests {
   @MainActor
   private func logWetDiaper(_ tour: QATour) throws {
     try tour.press(tour.app.buttons["logDiaper"])
-    try tour.press(tour.app.buttons["Wet"])
+    tour.app.saveDiaper("Wet")
     try tour.require(tour.banner("Wet diaper saved"))
   }
 

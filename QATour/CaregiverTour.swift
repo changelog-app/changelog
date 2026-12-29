@@ -47,7 +47,7 @@ extension QATourTests {
     step("caregiver-sync-online-today", flow: "caregivers") {
       press(app.buttons["settingsDone"])
       press(app.buttons["logDiaper"])
-      press(app.buttons["Wet"])
+      app.saveDiaper("Wet")
       assertSaved("Wet diaper saved")
       XCTAssertFalse(app.buttons["offlineSync"].exists)
     }
@@ -101,7 +101,7 @@ extension QATourTests {
       press(app.buttons["settingsDone"])
       requireOfflineSyncIcon()
       press(app.buttons["logDiaper"])
-      press(app.buttons["Wet"])
+      app.saveDiaper("Wet")
       assertSaved("Wet diaper saved")
     }
     step("caregiver-sync-offline-timeline", flow: "caregivers") {

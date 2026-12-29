@@ -9,13 +9,9 @@ roles:
   planner: opus?effort=high
   plan_critic: astra
   threat_detection: astra
-  implementer: sol
-  implementer_sensitive: astra
   build_critic: sonnet
   # Coordinator 2026-12-24: last verdict on a sensitive PR the build critic could not clear. Another family and vendor.
   final_critic: astra
   dependabot: sol
-  qa_agent: sonnet
-  qa_judge: astra
   # Owner 2026-12-21: HTML design rounds on Linux before the builder (ADR 0020).
   designer: astra

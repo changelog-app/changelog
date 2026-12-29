@@ -23,12 +23,12 @@ For a new ADR, take the next number, name the file `NNNN-short-slug.md`, and add
 - [0015](0015-adversarial-review.md): Adversarial review
 - [0016](0016-design-language.md): Pebble design language and Daymark icon
 - [0017](0017-two-caregiver-sync-supabase.md): Two-caregiver sync on Supabase
-- [0018](0018-agent-qa.md): Agent QA
+- [0018](0018-agent-qa.md): Agent QA (retired 2026-12-29)
 - [0019](0019-journal-backup.md): Manual journal backup
 - [0020](0020-factory-designer.md): Factory designer
 - [0021](0021-factory-flow.md): Factory flow: Project and local dashboard
 - [0022](0022-owner-device-checks.md): Owner device checks (superseded by 0023)
 - [0023](0023-delivery-check.md): Delivery check before an idea closes
-- [0024](0024-factory-self-fix.md): Factory self-fix pilot
+- [0024](0024-factory-self-fix.md): Factory self-fix pilot (retired)
 - [0025](0025-ui-test-budget.md): UI test budget
 - [0026](0026-mac-builder-pilot.md): Mac builder pilot

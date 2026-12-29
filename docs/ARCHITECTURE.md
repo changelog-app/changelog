@@ -31,10 +31,12 @@ if any of Changelog, ChangelogWidgets, Core compiled no Swift file (invariant
 pinned). Traced build 1742 s cold → 1100–1367 s warm, same 16,850 baseline LoC; 17.9 min on 12-19 (50419238343).
 ~10k LoC later the runner stopped answering mid traced build twice (50740704693, 50755060764: cancel unacknowledged
 5 min, log lost): since 2026-12-21 2 compiles at a time (`-jobs 2`), a watchdog logs disk/swap each minute and stops
-the build under 3 GB free; step 55 min < job 75. Findings → controller
-(`autonomy` job, App token) opens one `factory:codeql` idea per rule + file
-(rule, file:line, short message; exact text verified) →
-planner → Copilot. Old Swift shadow never uploaded
+the build under 3 GB free; step 55 min < job 75. A finding opens no idea (owner 2026-12-29, [ADR 0010](decisions/0010-control-plane.md)):
+controller `autonomy.scan_notices` posts one bot-log line (#84) per finding, link to the red run, never rule, file or message. Marker = hash of
+file, message and position among equals, so a moved line is no news. Every pass reads the last seven scans that gave a result: a lost
+wake, a failed post, a night that didn't compile or a newer run on top only delays the line. Fixed and back → new line. Unreadable
+→ one line for the scan. GitHub annotates ten findings per step, the job log gives the rest. Red scan = `build` not passed, so the nightly alarm adds its line each day until it
+is green. Old Swift shadow never uploaded
 ([#32](https://github.com/changelog-app/changelog/issues/32)).
 
 ## App containers
@@ -77,7 +79,8 @@ state from one replay. `QuickLogStore` refreshes both even when catch-up
 adds only unsupported lines. The notice stays separate from delivery status.
 Today radial logs use `QuickLogStore.save` and the same verified commit as taps.
 Core computes ring geometry and checks timer start and stop times on the journal actor.
-Undo on an open radial start appends a removal correction.
+Today's saved banner is a `SavedReceipt`, picked by entry kind and fixed when the save confirms.
+Its Undo appends a removal correction for that entry ID, also for an open start; a stop gets `stopUndone`.
 Core verifies both bytes and decoded events before confirming a save. Stopping both
 timers atomically replaces the file with its complete prefix and two v2 stop lines.
 Logging a past feed uses the same atomic write for its start and stop.
@@ -379,7 +382,7 @@ The reader also measures the time: bold, at the right edge. iOS drops a weight s
 inside `Font.system(style, weight:)` there; in-app boards still show it (#568). The script launches the app with
 `simctl` when the tour asks (file handshake in the shots folder); the tour attaches. An app testmanagerd launches
 keeps its “Developer testing” assertion until the test ends and never suspends (#598).
-The host uses Agent QA’s `idb` lock button to lock and wake the same phone without unlocking it.
+The host uses `idb`'s lock button to lock and wake the same phone without unlocking it.
 SpringBoard exposes no accessibility tree for the Lock Screen card, so the host reads it like the Island:
 Vision OCR (`scripts/ocr-lines.swift`, built for and run inside the simulator: host Vision fails on CI).
 On the first activity the Lock Screen asks to allow Live Activities; the script taps Allow.
@@ -404,8 +407,8 @@ flowchart LR
     Plan --> Assign
     Plan --> Inbox[Decision]
     Inbox --> Assign
-    Assign --> Copilot
-    Copilot --> CI
+    Assign --> Mac[Mac builder]
+    Mac --> CI
     CI --> Merge[Auto-merge]
     Merge --> Build[Unsigned build]
     Build -. planned .-> Release[TestFlight]
@@ -414,9 +417,9 @@ flowchart LR
 | Workflow | Responsibility |
 | --- | --- |
 | `ci.yml` | Required `ci-core` + `ci-ios` (gate over macOS shards `ci-ios-test`, `ci-ios-screens`); Dependabot metadata hint; unsigned simulator and device artifacts from `main`. |
-| `copilot-setup-steps.yml` | Coding agent build environment; Chrome + SF fonts for HTML mockups (outside the checkout). |
+| `copilot-setup-steps.yml` | Copilot cloud agent's environment: designs, merges of `main`, major updates. Chrome + SF fonts for HTML mockups (outside the checkout). |
 | `factory-planner.md` | Plan an idea. gh-aw lock generated; `aw.json` = configuration. |
-| `factory-controller.yml` | Privacy scan, assignment, queue admission, decisions, design rounds, Dependabot triage, plan retry, repair, stall notes, digest, CodeQL, red-main and self-fix ideas, drill, Project sync dispatch. |
+| `factory-controller.yml` | Privacy scan, assignment, queue admission, decisions, design rounds, Dependabot triage, plan retry, repair, stall notes, digest, red-main ideas, Swift scan notices, drill, Project sync dispatch. |
 | `factory-ready.yml` | PR marked ready, or its title or text edited → wake the controller. Signal only, no permissions. |
 | `factory-project.yml` | Org Project sync: event updates from the controller and Mac builds, daily full run; stage, dates, CI rounds, Mac minutes ([flow metrics](#flow-metrics)). |
 
@@ -445,7 +448,9 @@ scheduled runs currently unreliable. `wake` job defines sweep once
 edited) or dispatch. Sweep adds Dependabot triage, repair health and
 repair, decisions and stall notes. `autonomy` (upkeep) runs on sweeps and after completed push CI on `main` only; full
 suite and nightly wake nothing (Actions token), next sweep reads them. Closed PR: no `assignment-plan`, nothing starts
-then. Stalled checkout fetch: git gives up after 30 s, checkout retries. Pushes to `main` run
+then. Checkouts leave out `docs/design/mockups/` (79 of 82 MiB; on a slow connection up to 11 min, and passes run one at
+a time). Only `privacy` takes everything, history included. Same in Factory project. Rule: `LEAN` in
+`workflow-invariants.rb`. Pushes to `main` run
 only the privacy scan. No self-dispatch. Actions-token runs emit no
 `workflow_run`, so Factory Review (every run) and planner retries end with
 one controller dispatch (#213 stall); autonomy logs it as `bot_dispatch`,
@@ -463,16 +468,19 @@ digest grant no assign, repair or merge authority.
 
 ### Plan and decide
 
-Planner runs for allowlisted authors, an exact controller CodeQL idea or a
-controller retry. Every idea right away (owner 2026-12-28, from chat): open native `blocked_by` holds the build only, except the idea's own
+Planner runs for allowlisted authors or a controller retry (a verified red-main idea
+starts as one). Every idea right away (owner 2026-12-28, from chat): open native `blocked_by` holds the build only, except the idea's own
 design task, open until the picked design merges. Plan = for the app as it will be: `deduplicate` (Linux, read-only) runs `scripts/factory/upcoming.py`: open
 blockers and theirs, ideas with an open Mac builder PR, older ideas with an unbuilt plan (no `STOP` label); never what waits for this idea. A
 file each in artifact `ahead`, at most 12, direct blockers first: plan without its JSON, owner comments after it, merged design; open PR: text, branch, its
-changed text files (300, 4 MB). What doesn't fit is named. No plan yet → idea's text, if owner's or factory's. Prompt gets the list only, agent opens the files. Read error → red, recovery retries. What the plan counts on
+changed text files (300, 4 MB). What doesn't fit is named. No plan yet → idea's text, if owner's or factory's. Prompt gets the list only, agent opens the files. In the
+prompt too (`upcoming.own`): owner's comments on the idea = decisions, whoever filed it, never anyone else's; for a red `main` the builder's error lines
+(`assignment.failing`) = data. Owner comments from up to 30 min before the plan also go to the builder (`mac_builder.PLANNING`): written while
+it was made. Read error → red, recovery retries. What the plan counts on
 goes under `### Assumes`, max five lines, bare file names (a full path = file the idea changes, `assignment.PATHS`); Mac builder checks them first
 ([ADR 0026](decisions/0026-mac-builder-pilot.md)). Existing plans stay, also when a blocker is planned later. Plan reviews architecture/simplicity,
 design/accessibility, security/privacy and tests. Inference token stays
-outside the gh-aw agent container. Verifier logs fixed reason codes, never
+outside the gh-aw agent container. Verifier logs fixed reason codes, a retry gets the code, for some with advice (`planner.ADVICE`), never
 rejected text, and deletes its own unverified plan. Security scan flags a plan → never posted (gh-aw
 `continue-on-error: false`; warn mode posted it and skipped `route`, #690 wedged 2 h 46 min); recovery drops any
 unusable plan comment. Both spend a retry. Max 2 retries per issue
@@ -500,7 +508,7 @@ first (3,000 = GitHub's cap). Only docs (not ADRs, sync-design, THREAT-MODEL)
 and no linked idea → no verdict. Repair holds a must-fix ≤45 min
 for this head's ci-core (owner 2026-12-18: not the iOS shards) and folds a red ci-core into that round; a red
 nudge waits ≤30 min for a pending verdict. Green head → admission links its screenshots;
-must-fix → one `@copilot` round via repair, or the local author's next head. No usable verdict (declined, malformed, none
+must-fix → design: one `@copilot` round via repair; Mac builder's PR: fix round; else the author's next head. No usable verdict (declined, malformed, none
 in 30 min) → same request once more, then admit + `factory:critic-skipped`. Every review,
 the last one too, shows up to 480 KB of diff (less when plan and comments are long: one job's outputs hold 1 MB): sensitive
 files, what ships, tests, other files, docs. More → verdict still counts, PR flagged `factory:critic-partial`.
@@ -513,32 +521,31 @@ note): only a clean verdict on its final version admits. A merge of main equal t
 temporary store; main's commits never count) or a docs-only push keeps it. Max three verdicts, counted from the note; reviews after the first verdict and the last review wait for green CI. One exception (owner
 request 2026-12-25, `admission.before_tests`): second review, first verdict must-fix, finished or ready version changed
 beyond merging main, ci-core green (Mac builder's PR: may still run, #823, `admission.core_passed`), nothing red, no `design_shots` → asked before the iPhone tests, its one retry too;
-doubt → after green. Copilot gets a round per must-fix verdict; it replies without a push (say, evidence for a
-description it can't edit, #684) → next review of the same version, replies included. Third verdict must-fix → its
+doubt → after green. Third verdict must-fix → its
 fix round too (`admission.third_round`, #699 and #718): last review judges the next version (pushed after the verdict, more
-than main merged; a push from while it ran doesn't count, Copilot is asked on that version), or the
-same one once the author replied (local: comment linking that verdict; one PR note says so) or after 4 h
+than main merged; a push from while it ran doesn't count), or the
+same one once the author replied (comment linking that verdict; one PR note says so) or after 4 h
 (`health_cards.STALL`; parked time not counted, #742). Three
 without a clean one, or two failed reviews in a row → one last review on
 that head: `factory-review` mode `last`, role `final_critic` (Astra), same room for the diff, every earlier must-fix (numbered `M1`…) and
 author replies included. It rules `real` / `not real` once per number, else the answer counts as failed (coordinator
 2026-12-24). Clean → admit. Else, or a later push beyond main or plain docs (same result seen during or after the review), or a
-sensitive file no review can show → `review_hold`: PR note + `factory:parked` (frees the seat). No push or person lifts
+sensitive file no review can show → `review_hold`: PR note + `factory:parked`. No push or person lifts
 it; way out = new, smaller PR. No critic review after the last one: what it didn't confirm as delivered stays unconfirmed.
 After verdict verification, the route job posts a separate comment with the
 bound PR head's `quick-log-screenshots`, `quick-log-screenshots-screens` and
 `quick-log-screenshots-earlier` artifact URLs when available; Mac builder's PR: `mac-builder` artifacts.
 Models per role: `.github/factory/models.yml` (role → family → pinned version, ADR 0015).
 `factory-models.yml` (autonomy dispatch once per UTC day on a sweep wake; also after a failed
-planner, review, diagnose or QA judge run): `resolve` (env `factory`) lists and probes models,
+planner, review or diagnose run): `resolve` (env `factory`) lists and probes models,
 `build` (no secrets) runs `models.rb --set/--write` + `gh-aw compile`, `propose` (env
 `factory-write`) opens App PR `factory/models-*`. Admission authorizes it only with a
-github-actions receipt for its head and pin-only `.md`/`models.yml` lines; ci-core recompiles all
-four locks. A closed bump PR is not reopened for the same change set.
+github-actions receipt for its head and pin-only `.md`/`models.yml` lines; ci-core recompiles
+every lock. A closed bump PR is not reopened for the same change set.
 
 Owner asks live on the source issue (owner 2026-12-22: no Decisions hub; #79 closed, its comments stay as
 receipts). No ask @mentions the owner (owner 2026-12-23); `decisions.remind` posts one `@owner` reminder on an item
-whose `needs:decision` label event is ≥24 h old with no owner comment since (marker names the event, never repeated). For ideas assignment admits (allowlisted author, verified CodeQL/red-main/self-fix or Agent QA judge idea;
+whose `needs:decision` label event is ≥24 h old with no owner comment since (marker names the event, never repeated). For ideas assignment admits (allowlisted author, verified red-main idea;
 2026-12-17: #303 had none), `decisions` posts one card on the idea: the ask (no @mention), 1-4 lines of context (what is
 being built, why it needs him, what each option changes for people), options with a one-line tradeoff each, and a
 recommendation. Owner replies on the idea after the card (letter, `ok`/👍 recommendation, `no`/👎 hold, `?` pause, or
@@ -550,7 +557,7 @@ item too: a privacy hit pings on its revert PR or issue, a Firebase major on its
 direction or a reversal (ADR 0020). Stall notes go on the stalled item, other factory health to the #84
 bot log, no @mention (owner 2026-12-22). Labels show status, never authorization
 ([receipt checks](THREAT-MODEL.md#credentials-and-admission)); kickoff names choice + receipt link. Checked
-Data or privacy / Money or billing boxes still require a decision pending #38; high risk alone does not (owner 2026-12-22). Authentication box alone: factory decides (owner 2026-12-22 23:50Z), implementer gets the `implementer_sensitive` model, never batched; plan critic, build critic and trusted checks unchanged. Owner classes
+Data or privacy / Money or billing boxes still require a decision pending #38; high risk alone does not (owner 2026-12-22). Authentication box alone: factory decides (owner 2026-12-22 23:50Z); plan critic, build critic and trusted checks unchanged. Owner classes
 (`decision_class`, owner 2026-12-22, narrowing 2026-12-15): `product` = brand-new product direction (never layout,
 visuals or UX), `privacy` (or where real data lives), `money` (or recurring cost), `health-wording`,
 `irreversible-data`, `rigor` (lowering checks, tests or review), `reversal` (undoing an owner answer or owner ADR).
@@ -573,7 +580,7 @@ Guide: [`docs/design/designer.md`](design/designer.md).
   `resume` defers the same way (route died mid-publish).
 - `design` job (no secret, `scripts/factory/design.py`): `design:needed` →
   bot task issue `factory:design` (names what lands before the idea, `upcoming.before`) + native `blocked_by` on the idea →
-  `design:iterating`; at most 2 open; no build seat (assignment `occupied`
+  `design:iterating`; at most 2 open; holds no build back (`assignment.copilots`
   skips the bot task and the Copilot PR closing it). Copilot session over and
   a new `r<N>/round.json` at head → round comment on the idea (thumbnails at
   head SHA, numbered variants, changes; no mention). Round 1 = exactly 3
@@ -638,31 +645,24 @@ Guide: [`docs/design/designer.md`](design/designer.md).
 ### Assign and merge
 
 Read-only preflight picks one candidate per run; checkout-free `assign` job
-re-reads every hashed input before one assignment or major review. Plan
-freshness (retro 2026-12-17; #343 step 5 named `ci.yml` after #333 moved the
-extract to `ci-ios.sh`): selector compares main at plan time with main now;
-plan paths changed or removed → one advisory line in the Copilot task (paths
-only, verifier-checked shape, not evidence; read errors → no line). Same way,
-`design_shots` names no set file on main lists → one advisory line plus the check the builder runs on Linux,
-`python3 -m scripts.factory.shots NAME…` (#585: first green iPhone round
-without its four boards). Logged, never blocks: fixtures can be incomplete.
-Queue: FIFO; `factory:unblocker` jumps the line, no extra slot.
-Ideas the owner filed go to the Mac builder, never to Copilot (owner 2026-12-28, [ADR 0026](decisions/0026-mac-builder-pilot.md)): same queue and evidence, no
-Copilot slot, only with variable `MAC_BUILDER_STARTS` = `on`, no open `factory:halt` and no earlier build (`assignment.had_build`). `assign` hands the number and
+re-reads every hashed input, then hands an idea to `builder-restart` or asks Copilot for one major review.
+Queue: FIFO; `factory:unblocker` jumps the line. A major review only while Copilot has nothing but designs.
+Mac builder makes all app changes (owner 2026-12-29, [ADR 0026](decisions/0026-mac-builder-pilot.md)): ideas the owner filed and the App's repairs of a red `main`, only with variable `MAC_BUILDER_STARTS` = `on`, no open `factory:halt` and no earlier build (`assignment.had_build`). `assign` hands the number and
 `updated_at` to `builder-restart`, which starts it, or opens the PR of a build whose PR underneath has merged. `assignment.start_on` picks its base: newest `main`,
 or the one open builder PR in its way (`ready`: `ci-core` green, nothing stops it, one level). `standing` finds builds without a PR by their commit
-message, tells `builder-restart` which are dropped. The verifier refuses his idea for Copilot and anyone else's for the builder.
+message, tells `builder-restart` which are dropped. The verifier refuses all other ideas. A repair starts only once
+`assignment.failing` proves it: App's own unedited text, plan, job still red on an error in an app or test file. `brief` asks it again. Else
+`builder-restart` says why on the idea, once per reason, and it waits for a person. Same for a planned idea no builder takes
+(`assignment.left`): an idea of another allowlisted author.
 No overlap (owner 2026-12-27, [ADR 0013](decisions/0013-factory-watchdog.md); `assignment.held`): plan names every file it
-changes, full path in backticks. First ready plain idea whose app paths (ci_paths `TRIGGERS`) miss all current work starts;
+changes, full path in backticks. First ready idea that shares at most two app source files (`assignment.SOURCE`) with each piece of current work starts;
 none clear → nothing starts, log names each blocker (code can't see a file the plan forgot). Current work = open PR (its files plus its ideas' plans; local
-sessions' PRs too, they take no slot), assigned idea without a PR, idea in a Mac build, waiting for its Mac or running, or built and waiting for its PR (its changed files). Plan without an app source
+sessions' PRs too), what someone gave Copilot by hand, a major update it reviews, idea in a Mac build, waiting for its Mac or running, or built and waiting for its PR (its changed files). Plan without an app source
 file (`ci_paths.APP`; tests alone don't count), or unreadable work → overlap while other app work runs. Not counted: `STOP` label, PR untouched for 24 h, forks, work known
-to change no app file. These let other ideas pass; an idea with an own open PR (not a fork's) never starts twice. Unblocker, major keep their place. Mac builder asks the same code first, may share two app source files (`assignment.SOURCE`). These reads stay out of the hashed grant evidence.
+to change no app file. These let other ideas pass; an idea with an own open PR (not a fork's) never starts twice. Unblocker, major keep their place. Mac builder asks the same code first. These reads stay out of the hashed grant evidence.
 One idea per build (owner decision 2026-12-23; bundling from 2026-12-16 ran
-twice and needed a person both times, #346, #602/#569): the verifier and the
-assign step refuse any `batch` field. An old owner marker (`factory-batch`)
-still holds its idea out of FIFO while the host is Copilot-assigned (#569 in
-#572), and admission still holds `batch_incomplete` until every open partner
+twice and needed a person both times, #346, #602/#569): the verifier
+refuses any other field. Admission still holds `batch_incomplete` until every open partner
 of a linked host has its own `Fixes`/`Part of` line, until old bundles finish. Delivery check (ADR 0023): the critic sees each linked or batched
 idea's plan, owner decision and source acceptance criteria (issue text still hashing
 to its `factory-input:v2` marker; else UNVERIFIED). Its verdict ends with `Delivery:` (text after a state is fine, #699; only a bare `complete` counts, else `inconclusive`)
@@ -684,24 +684,12 @@ head, hold stays. A hand-written `Part of #N` line on a Copilot PR drops the lin
 through to this gate. `inconclusive`, unlisted or vague (#605: literal `Part of #N`) → hold only;
 a local PR's closer is held until its author edits it (code fail-open stays theirs). A Mac builder PR the App opened is the owner's
 local PR in every such rule (`owner_identity.author`). Ready local PR held for `closing_mismatch`,
-`batch_incomplete` or `partial_delivery` → one note per head and reason with the way out (`admission.held_note`; #749 waited
-150 min in silence); the edit wakes the controller. Copilot PR still held leaves one bot marker per head
-(`factory-admission-blocker`); repair posts one owner `@copilot` round per head:
-match delivered scope to each accepted plan, `Fixes` only if complete, else `Part
-of` with what remains, description only (no commit, no Mac round). Still held after
-the session that followed it → one visible note (#587: Copilot can't edit its
-suffix); never released. After a Copilot PR (bot author, or owner's PR with Copilot assigned and a
-Copilot session on its timeline, #612) merges with `Part of #N` on an idea Copilot was assigned, `autonomy` files one App
-follow-up idea (`factory:followup`, exact shape; one open at a time, ≤2 per idea,
-merges from 2026-12-23 09:00Z) and notes it on #N, so the rest ships without reassigning #N (ADR 0013). Its planner input (`canary.planner_output`) adds #N's context as
-data, from unedited github-actions comments only: criteria as planned (`factory-input:v2` hash, else UNVERIFIED),
-newest plan, decision receipts, and the factory review of the PR's merged head; missing, cut or unreadable parts are
-named (#643, #644). `Part of` a follow-up continues its original idea: new follow-up and note there, same ≤2 cap per
-original idea (chain stops), spent follow-up closed not planned with a note; context walks to the original (#645 on #644).
-`FACTORY_MAX_IN_FLIGHT` (default 3) caps live Copilot PRs plus pending
-assignments; closed, parked, shelved, halted, rejected or blocked work and issues
-with an open native `blocked by` dependency hold no slot. Issue with prior
-Copilot assignment never reassigned; investigate stalls manually.
+`batch_incomplete` or `partial_delivery`, or one a person gave Copilot → one note per head and reason with the way out (`admission.held_note`; #749 waited
+150 min in silence); the edit wakes the controller. After a merge with `Part of #N`
+the idea stays open and nothing is filed ([ADR 0023](decisions/0023-delivery-check.md)): `parts.tell` says once per part on #N what the review of the merged version and
+the PR itself name as missing. `assignment.begun` → no automatic start of the rest. A person starts the Mac builder on #N again; `mac_builder.the_rest`
+puts the merged parts and what they left out in its brief, `push` writes `Part of` on every later part, a person closes #N at the end.
+Issue with prior Copilot assignment never starts by itself; investigate stalls manually.
 Assignment live since [#29](https://github.com/changelog-app/changelog/pull/29).
 
 `enable` admits a PR when required `ci-core` + `ci-ios` pass (`ci-ios`
@@ -731,16 +719,16 @@ a removal (and on that marker) so admission judges it first. Dequeue without a
 merge group (e.g. merge conflict) → readmit only after a newer push. `Blocked:` handling:
 `AGENTS.md`.
 
-Handoff contracts (factory review 2026-12-18): `tests/test_handoff_contracts.py` replays real planner, review,
-QA judge outputs (`tests/handoff/`) and each prompt's output template through every verifier, controller code
-included (#384 titled plan, #378/#389 judge grant, decision receipts); a model or prompt change that drifts a
+Handoff contracts (factory review 2026-12-18): `tests/test_handoff_contracts.py` replays real planner and review
+outputs (`tests/handoff/`) and each prompt's output template through every verifier, controller code
+included (#384 titled plan, decision receipts); a model or prompt change that drifts a
 format fails ci-core.
 
 Held red (coordinator retro 2026-12-19): failed shards stopped outside their tests (setup or upload step, lost
 runner, simulator host annotation) = infra; failed only in iOS tests at #414's costliest sites = flake. Coordinator
 2026-12-22: job cap hit after tests passed (no test's last attempt failed, ≥1 passed; #549, #553) = infra; shard
 fast-failed on its sibling follows the sibling (#552). Held →
-`stop` re-runs failed jobs once per head, repair skips `@copilot`, not a red round. Infra still red → open or append
+`stop` re-runs failed jobs once per head, repair starts no round, not a red round. Infra still red → open or append
 the `factory:ci-infra` issue; flake still red → normal round. Shared (coordinator 2026-12-23; #552, #553 stalled on
 `main`'s failure): every titled failing test of the PR run also failed in the red `main` run an open verified fix
 idea (`factory:unblocker`) tracks → held, no re-run (same merge commit), one PR note; once that idea closes as
@@ -748,6 +736,13 @@ completed, admission updates the branch once (`update-branch`, expected head) so
 
 `stop` judges finished CI runs, repair sees single jobs: while the head's run is open, repair asks only for a red
 ci-core and never parks (#684, #679 2026-12-25: parked before `stop` could diagnose or class the failure).
+
+Repair (job `repair`): a design (`drawn`: branch `copilot/*` + label `factory:design`) gets every round from Copilot, as below.
+Everything else, `app_round`: Mac builder's PR → fix round on a Mac, two per PR; conflict its only problem → `@copilot` merges `main`,
+in app source a fix round instead (`repair.for_mac`, git merges both in job `stop`); either counts as a round. No round left, switched off (`MAC_BUILDER_FIXES`), ended without a new version for an hour, idea closed or
+rejected, failed in the merge queue, or last Copilot session died → bot note `Held: …` once per version, with reason and way on
+(`factory-held:v1:<head>:<code>`; board: "Stopped, needs a look by hand" or "a fix by hand"). PR someone gave Copilot by hand: merge of `main` only, else held.
+A person's own PR: admission's notes.
 
 Repair request and diagnosis round quote every failed test of both shards (annotations; no exit codes or sibling stops),
 and say whether CI stopped early. A shard with both a machine message and a real failure = red round.
@@ -760,15 +755,14 @@ Repair: second red CI round → `stop` dispatches gh-aw `factory-diagnose`
 annotations, diff, repo at the head (no links, hidden files or pictures), all data, nothing from it runs (packed excerpts
 lost the decisive line: #296, #313, #409, #602, #679). Fix only in test code → says whether the shipped app has the fault (#733).
 Verified `Factory diagnosis (v1)` comment (Root cause, Fix, Check; any label ending and Markdown inside, `@` only in code: #684's exact
-fix sat in a code block and was deleted; `unknown` counts, it names what the agent lacks and Copilot has the code and
-the failure artifact, #679) → repair links it in one owner `@copilot` round with the failed jobs and artifact; that
-head gets no generic nudge. Failed or malformed diagnosis, or none within 30 min → asked again, also when it already
+fix sat in a code block and was deleted; `unknown` counts, it names what the agent lacks,
+#679) → on a design repair links it in one owner `@copilot` round with the failed jobs and artifact, and that
+head gets no generic nudge; on an app PR it is there for whoever fixes it. Failed or malformed diagnosis, or none within 30 min → asked again, also when it already
 stalled the PR (label drops first, so conflict repair can run) or repair parked it before `stop` saw the red head (#684).
 Fix worked, another test red on the new head → its own diagnosis (both heads' failure annotations must name tests, one of each earlier list now fixed; max 3 per PR;
 #679). Every named test still red or the third diagnosis failed →
 `factory:stalled` + PR notice, no @mention. Head whose failed checks are all Xcode compile failures (`** TEST BUILD
-FAILED **`; Copilot can't compile the app on Linux) = no red round, no stall; its first two nudges per PR spend no repair
-round (coordinator 2026-12-24: 4 of 6 red Mac runs on #679 and #684); still conflicting after 3 merge asks → one PR note. Not when every red run on that head (by run and attempt) started before its unedited repair park
+FAILED **`) = no red round, no stall; the builder's PR gets its fix round. Not when every red run on that head (by run and attempt) started before its unedited repair park
 and the diagnosis was asked after the park: same failure, one stop (#602 2026-12-24). Conflicting head (`dirty`, <3 conflict nudges): no diagnosis or stall; conflict
 repair first, merge = new head (coordinator 2026-12-18; #409 stalled on stale red). Bot stall or repair park clears itself (+ one PR note) once the head is green on CI
 finished after the hold: newer green head or green re-run (coordinator 2026-12-18; #313, #366
@@ -795,7 +789,7 @@ fresh suite). Owner-PAT
 nudge: one per head, two per PR (red CI incl. a job timeout, failed merge group);
 names failed jobs + first 5 failure annotations (≤700 chars each) + the run holding
 `ci-ios-failure`; round 2 adds "The previous attempt did not fix this failure.";
-never during an active session; then PR parked, slot freed;
+never during an active session; then PR parked;
 green + CLEAN new head (or DIRTY, conflict budget left) unparks itself next wake (a parked head pushed after the park
 still gets runner-starved jobs re-run, same gap, never a round; #605 2026-12-23); green = REST `clean`,
 or not dirty + `mergeable` + required CI passed (#296: green draft read not `clean` 11:35-11:44Z). Conflict: own budget, one nudge
@@ -834,7 +828,7 @@ dropped with isolation canary ([#168](https://github.com/changelog-app/changelog
 
 Owner 2026-12-22: #147 Factory status retired (closed; he didn't use it). No status body. Closed
 [#84](https://github.com/changelog-app/changelog/issues/84) is the bot log (`watchdog.LOG`): drill
-stages, daily nightly/QA/flakes lines, Agent QA judge summaries, main-run re-run notices and the weekly digest
+stages, daily nightly/QA/flakes lines, main-run re-run notices and the weekly digest
 (PRs stopped after two red CI rounds, merged guardrail changes, ruleset drift, token expiry date). Mac-min per PR:
 the board (`flow.mac_minutes`): within a run, a re-run's copied passed job counts once and shows no wait; other runs and
 no-runner attempts all count.
@@ -846,8 +840,8 @@ merged work; batch README updates in one PR with `humanizer`, manually: retro ha
 @mention (owner 2026-12-22; was a #147 line, before that a #79 card), for the oldest eligible item after four hours
 without progress; while that note is the item's last activity it is not noted again and the next oldest gets its
 turn; ideas with an open native `blocked_by` are skipped, planned ideas
-waiting for a Copilot seat (cap `FACTORY_MAX_IN_FLIGHT` full, or a Copilot PR
-closed under four hours ago, so the next wake can assign) are skipped, and
+behind other builds (a Mac build runs, a moving builder PR is open or
+closed under four hours ago, so the next wake can start one) are skipped, and
 an idea with an open PR that closes it is measured by that PR.
 
 ### Flow metrics
@@ -860,18 +854,24 @@ annotation text), `flow.py` derives; both consumers share them.
   no merge), Merge queue, In CI (run in progress), Fixing (last round red, `factory:stalled`, or Copilot back on a red
   PR), Building, Built, waiting (Mac build pushed, no PR, not dropped), Planned, Design, Idea. Merged + lead time only with a merged link. Round = PR CI attempt whose run
   conclusion (per attempt; earlier attempts from the attempts API) is success or failure. Mac minutes = occupied:
-  `xcode-*`/`macos-*` jobs with a runner, PR + merge-group runs; unacquired jobs counted apart. TestFlight = merge's
+  `xcode-*`/`macos-*` jobs with a runner, Mac builds + PR + merge-group runs, same total in both views; unacquired jobs counted apart. TestFlight = merge's
   main push run (same SHA, else first push ≤10 min after); skipped = no app change; cancelled = next upload; build =
   run number. Canaries (`flow.CANARY`) out everywhere. Where time goes (filing → merge): first active of
   `flow.SEGMENTS`; upload to TestFlight reported apart. Before the build starts, Blocked (`blocked by` link to an issue
-  open at that moment, same repo) and On hold (`flow.IDEA_HOLDS`) rank above Seat wait and Planning: no free seat would
+  open at that moment, same repo) and On hold (`flow.IDEA_HOLDS`) rank above Seat wait and Planning: no free turn would
   start the idea. Planner and review time = run named in their comment (`flow_fetch.AGENT`) to that comment; design
   request names none: filing to that label, if a planner run started with the idea and still ran. Design = a design label
   on, idea not held. Mac wait counts jobs no Mac took.
 - Mac builds (`Flow.builds`, runs of `mac-builder.yml` by title): building. Once an idea had one, `factory:parked` holds
   only up to the plan; no stall while a build runs or its PR is open (`Flow.in_hand`). Branch `mac-builder/<idea>-<run>`
   (not a fork's) links its PR, Project too. After the idea closed = replay: not that idea's, whatever its PR says; still
-  in Mac usage. Dashboard's Mac minutes include builds; Project reads build runs and the builder's branches for the stage, not their jobs.
+  in Mac usage.
+- "Right now" (`Flow.step`, in the record as `now`; open ideas only): what it waits for + who moves it on, same words on Project
+  and dashboard. First match: owner's answer, Mac build going on (its Mac job says if one is free; `Fix round k of 2` from the
+  factory's comment), hold, stuck, open PR (merge queue, Copilot, review asked and not answered, red, tests), build
+  waiting for the PR underneath (`Stands on` line of its commit), design, merged part (`flow_fetch.FACTS` `part`: what its review said), build over without a PR, open `blocked by`, line. Inputs
+  beyond the stage: `flow_fetch.FACTS`, markers of factory comments. Unsettled → "being checked" / "the factory checks". Display only. Known
+  gap: PR tests waiting for a Mac read "Being tested"; no event says when a CI job gets one.
 - Private org Project, pinned (`project_sync.NUMBER`; title or visibility wrong → stop): `factory-project.yml`, one
   concurrency group, never on push. Every run reads changes since the last successful run started, never its trigger:
   a replaced pending run loses nothing.
@@ -879,17 +879,17 @@ annotation text), `flow.py` derives; both consumers share them.
     the wake's jobs) starts it when a stage input moved at or after the newest sync start (no slack: a handled change
     never replays) and no sync waits; failed run → 10 min backoff; enabled, no halt. Stage inputs
     (`project_wake.changes`): stage issue events (labels in `project_wake.LABELS`, Copilot assignment, close, reopen,
-    merge, queue, draft, Copilot work), new issues and PRs, PR and merge-group CI runs and Mac builds of open planned
+    merge, queue, draft, Copilot work, `blocked by`), new issues and PRs, factory comments with one of `FACTS` or a review, PR and merge-group CI runs and Mac builds of open planned
     ideas started, re-run or finished. Mac build queued, started or over → `factory-project.yml` starts the update itself
     (`workflow_run`), no controller wake. Rows: changed items + same-repo closing and `Part of` links both ways,
-    two rounds (batch partners); current state; CI runs of open PRs only; writes Stage, Kind, dates; ≤`LIMIT` rows,
-    rest to the full run. No Project scan, CI history or costs.
+    two rounds (batch partners) + every open idea; current state; CI runs of open PRs, jobs of open ideas' unfinished or failed
+    Mac builds; writes Stage, Kind, dates, Right now; ≤`LIMIT` rows, rest to the full run. No Project scan, CI history or costs.
   - Full: `daily` = cron 13:07 UTC, else `project` once no full run succeeded since 13:00 UTC (retry ≤ hourly); a
     `daily` run stops if a full run already succeeded since 13:00 UTC, so cron + fallback never both scan a day.
     `full` = manual dispatch, always runs. Items: ideas, every PR, open `needs:decision` items. Order: asks → open or incomplete rows → terminal rows changed ≤26 h, pending uploads → history newest first
     (`HISTORY_SHARE` of cap). Per 10-item chunk: read, add, write; Stage written last; unreadable runs keep last-known metrics. Zero progress
   with backlog = red. Step summary: counts only. Errors log codes only. Views reconciled by name
-  (`updateProjectV2View`); roadmap dates + charts have no API.
+  (`updateProjectV2View`); one without "Right now" gets it after the title, his other columns stay; roadmap dates + charts have no API.
 - Recovery incidents. Each human-identity action (`flow.interventions`) gets a class (`flow.CLASSES`) from evidence:
   recovery (steering or commits on a held/red PR, unlabel of a bot hold, re-run of a failed attempt, manual dispatch
   (a server deploy only when the attempt before it had failed, a Mac build only when that idea's one before had, else
@@ -900,7 +900,7 @@ annotation text), `flow.py` derives; both consumers share them.
   factory comments end with a recognized `AUTOMATION` marker. Counted from 12-14 (old workflows dispatched as owner).
 - Local dashboard (`flow_dashboard.py` + `flow_front.py` + `flow_page.py`, Plotly pinned): renders locally, never
   committed. First screen (`flow_front.py`): pace vs week before, ideas shipped, hours per shipped idea in six groups,
-  open ideas at work; Days (local) or Hours (rolling 24 h). Rescues never green with missing reads, stuck work or no
+  every open idea with its "Right now" line (what only the owner can move, then what a person must restart, then closest to shipped); Days (local) or Hours (rolling 24 h). Rescues never green with missing reads, stuck work or no
   shipments; missing reads said outright, then no green hours and no claim where time went. Nothing shipped → no hours.
   Step start without an event → "–". Newest open PR stands for its idea. Rest under "All charts". There: last 7
   complete UTC days for tiles and charts, today shaded partial, data-read time, no green zero with missing reads,
@@ -1003,7 +1003,7 @@ no wait at all, not even for a later request or must-fix: no fix push can follow
 #631 bc3d5a87 waited 75 min, coordinator 2026-12-23); a round posted for this head waits as above. Sensitive PR: a round
 per must-fix, so the wait follows this head's own review: first, or second before the tests (see `before_tests` above; same
 limits, but its 10 min start with the wait, right after ci-core). Never for a later review, approved mockups, once the last
-review was asked, or for Copilot's finished reply without a push (`ci_flow.critic`, `waited`). Critic failed, timed out or never asked → start. Same checks on the final head.
+review was asked (`ci_flow.critic`, `waited`). Critic failed, timed out or never asked → start. Same checks on the final head.
 `supabase/`-only PRs skip ci-ios (not in TRIGGERS); `Packages/` runs it.
 Merge groups run no iPhone job (see the queue above). Main pushes run `ci-core` + `testflight` only. Full suite (every area, two Macs) = ci.yml dispatch
 `suite: full` (title "CI full suite") from the controller's autonomy wake (`autonomy.dispatch_full`, sweep or main CI
@@ -1064,28 +1064,22 @@ Red `main` CI (owner test-time plan A, coordinator 2026-12-19): newest verdict p
 only when the app didn't build, by its log (`autonomy.unbuilt`): the first build of two merged PRs together, owner 2026-12-26; signing, an Apple account, export,
 upload or a lost Mac don't count),
 `ci-ios-test`/`ci-ios-screens` (full-suite dispatch) and nightly CodeQL `build` (coordinator 2026-12-21: red 2 nights
-unseen; red only on a compile step, since findings open their own ideas; idea titled "CodeQL build (Xcode 26.6)", Xcode
+unseen; red only on a compile step, a finding opens no idea; idea titled "CodeQL build (Xcode 26.6)", Xcode
 26.6 compat only); superseded never-started jobs and CI infra (`guardrail_report.infra`) don't count. Controller `autonomy` (main CI wake or sweep) opens one App `factory:unblocker` fix idea naming the commits
 since the newest run where those jobs passed (owner 2026-12-20; exact shape verified; one open at a
-time, never twice per SHA) + one bot-log line; assignment takes it first.
-Self-fix pilot (owner 2026-12-23, ADR 0024; paused until 2027-01-10, `selffix.PAUSE`): each sweep, `selffix.sweep` files one App `factory:self-fix` idea per
-signature: a code-bug traceback in a report-only script on 3+ failed `main` controller runs in 6 h, or one xcfail
-`path:line` red at the heads of 2+ PRs that never touched its file, diagnosis exhausted on one. One open at a time, no
-priority; planning and assignment re-read the cited run (still red at that head). Admission holds `self_fix_scope`
-(one PR note per head) when the linked PR changes, renames or deletes a file outside the idea's list. Recurrence after a
-completed fix reopens and parks that idea once; never refiled.
+time, never twice per SHA) + one bot-log line; assignment takes it first, for the Mac builder ([ADR 0026](decisions/0026-mac-builder-pilot.md)).
 Owner 2026-12-18 Mac budget:
 `build` (Swift CodeQL + unsigned artifacts) and `qa-tour` run nightly on main tip: the controller's
-Owner drain 2026-12-19: while `.github/factory/drain.json` exists, `release-gate` skips every qa-tour job,
-autonomy dispatches no Agent QA; CodeQL `build` and testflight still run. The nightly alarm
-needs only `build`; the bot-log QA line starts "QA paused (owner drain since …)". Delete the file when no open idea is
-left but parked ones, or on the coordinator's word.
 autonomy wake dispatches ci.yml once per UTC day (Actions cron is unreliable) and posts one bot-log line
 per day when `build` and `qa-tour` have not both passed in 26 h (a 60-min cancel or failure counts as missed); a sweep wake also posts
-one bot-log line a day: last passing QA tour, last run where shipped-tour steps `light:privacy-today` and `light:privacy-bottle` both passed (app-switcher privacy, artifact `qa-tour-shipped-manifest`; coordinator 2026-12-19; steps retired by #802, so reported as not passed until the factory line goes), and Agent QA coverage age, oldest areas first (factory review 2026-12-18); controller job `flakes` (sweep wake) posts one bot-log line per day of first-attempt
+one bot-log line a day: last passing QA tour (factory review 2026-12-18); controller job `flakes` (sweep wake) posts one bot-log line per day of first-attempt
 XCTest failures in ci-ios shards, retried or not, costliest sites first (factory review 2026-12-18); ubuntu `release-gate` skips one that already passed on a re-run.
-They were 881 + 542 Mac-min/day per push. Artifact
-proves compile only. Owner decision 2026-12-14: `testflight` job (CI, after
+They were 881 + 542 Mac-min/day per push.
+Owner drain 2026-12-19: while `.github/factory/drain.json` exists, `release-gate` skips every qa-tour job
+and the full suite runs every 12 h, not 2 h; CodeQL `build` and testflight still run. The nightly alarm
+needs only `build`; the bot-log QA line starts "QA paused (owner drain since …)". Delete the file when no open idea is
+left but parked ones, or on the coordinator's word.
+Artifact proves compile only. Owner decision 2026-12-14: `testflight` job (CI, after
 tested-tree proof, `main` push only, env `testflight`) archives unsigned, ad-hoc signs
 each bundle with its target entitlements, signs at
 export with cloud-managed Apple Distribution via App Store Connect API key
@@ -1098,7 +1092,7 @@ CI uploads that IPA for internal testing, build number = run number. altool app 
 + Xcode 27.2 (iOS 27 SDK; vars expression 4× unacquired 2026-12-14). Missing setting → `::error::` naming it, red; no
 readiness gate (2026-12-17: unset `ASC_APP_ID` skipped builds 1298–1341 green). Install: [owner setup](OWNER-SETUP.md#install-changelog-with-testflight).
 Xcode (owner decision 2026-12-17: iOS 27 only, iOS 27 SDK; uploads got ITMS-90725 on 26.5):
-every app-running macOS job (shards, `qa-tour`, `testflight`, Agent QA) runs on literal
+every app-running macOS job (shards, `qa-tour`, `testflight`) runs on literal
 `xcode-27` with `DEVELOPER_DIR` = Xcode 27.2; `scripts/require-xcode.sh` fails red when the
 pinned Xcode or its SDK major is missing, never the image default. Only `build` (Swift
 CodeQL) uses `macos-26` + Xcode 26.6. Simulator picks require an iOS 27 runtime.
@@ -1107,32 +1101,16 @@ CodeQL) uses `macos-26` + Xcode 26.6. Simulator picks require an iOS 27 runtime.
 Mac builder pilot ([ADR 0026](decisions/0026-mac-builder-pilot.md)): `mac-builder.yml`, owner's account only, by hand or by the controller with his token. One agent
 builds a planned idea on a free Mac: first build while it writes, quick looks at the spot in question, then lint, the
 unit test classes it names and the idea's own screen test once at the end, Mac free. Can't be built as planned: stops with a report. Work saved every
-10 min, load and memory every minute. Linux jobs: `push` scans change and PR text, pushes `mac-builder/<issue>-<run>`; `open`
-opens the PR as the factory App. Started again with an open PR of its own: `start` (Linux) collects must-fix, failed checks, owner's
+10 min, load and memory every minute. Linux jobs: `push` scans change and PR text, pushes `mac-builder/<issue>-<run>`, also
+in conflict with `main` (then with `main`'s workflow files, or GitHub refuses it); `open` opens the PR as the factory App. Started again with an open PR of its own: `start` (Linux) collects must-fix, failed checks, owner's
 comments; the Mac fixes only those, a conflict with `main` in app files too; same branch, `open` closes and reopens for the checks. With variable `MAC_BUILDER_FIXES` = `on`, controller job `repair` starts such a run itself, twice
 per PR at most. Job `builder-restart` starts a build again that GitHub never gave a Mac; giving up, it comments on the idea. With
 `MAC_BUILDER_STARTS` = `on` it also starts his planned ideas, once each. At most one start per controller pass. The PR round proves unit tests,
 the builder's own run its screens.
 Any number at once, one per idea (`assignment.ahead`: of two in each other's way the later one stops). Overlap check before it starts: at most
 two app source files shared with each piece of current work; until it ends, its idea counts as current work for assignment. One open builder PR in
-the way → builds on top of it, pushes only its branch; a later run without a Mac puts it on `main` and opens the PR (ADR 0026, table). Review: narrower
+the way → builds on top of it merged with `main` (in conflict: waits for its merge), pushes only its branch; a later run without a Mac puts it on `main` and opens the PR (ADR 0026, table). Review: narrower
 must-fix on those branches.
-
-Agent QA ([ADR 0018](decisions/0018-agent-qa.md)): `agent-qa.yml` (dispatch,
-`main`, `xcode-27` + Xcode 27.2, env `factory`, read-only) runs one Copilot CLI session
-with `ios-simulator-mcp` against a fresh simulator: tired parent at 3 a.m. +
-partner. Sign the simulator build ad hoc. Verify App Group entitlements in
-the app and widget before install. Areas in `.github/agent-qa/areas.json` (every shipped PRODUCT
-item, test-pinned) least recently covered first. App switcher is not tested: it may show the log (#802, choice A). Artifacts `agent-qa` (14
-days): `report.json` verdict and `area` per flow, `report.md`, PNGs;
-`agent-qa-report` = `report.json` alone, the coverage history. Shell tool denied.
-Run dispatches gh-aw `factory-qa-judge`: at most 5 `factory:qa` ideas
-(structured fields; `needs redesign` flows too, owner 2026-12-22), one bot-log summary with `Last covered` per area. Verifier takes gh-aw's normalized body
-(spaced step list, `[url](url)` artifact link, `model:` in marker; #303, #353 sat unplanned 30 h). Recovery names the
-owner in `aw_context` for gh-aw's role gate (judge author github-actions has none; run 50023707175). Planner admits them only after API
-verification of judge + QA runs (planner recovery, FIFO). A redesign idea is planned like any other: designer
-rounds, or an owner ask only for a new product direction (owner 2026-12-22). Controller sweep wake dispatches Agent QA once per UTC day
-when `App/` or `Packages/` changed since the last run.
 
 QA tour: CI job `qa-tour` runs on the nightly main dispatch (backstop for PRs that skip
 `ci-ios-screens`), never

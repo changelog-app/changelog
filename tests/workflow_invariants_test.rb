@@ -305,20 +305,6 @@ class WorkflowInvariantsTest < Minitest::Test
     refute_empty check.call(other.merge("steps" => [release["steps"][pick], release["steps"][built]] + other["steps"][1..]), "ci-ios")
   end
 
-  def test_agent_qa_holds_copilot_token_only_in_main_dispatch_job
-    path = File.expand_path("../.github/workflows/agent-qa.yml", __dir__)
-    qa = YAML.safe_load(File.read(path), aliases: false).transform_keys { |key| key == true ? "on" : key }
-    job = qa["jobs"]["qa"]
-    check = ->(change, workflow = {}) { policy(qa.merge(workflow).merge("jobs" => { "qa" => job.merge(change) }), I::AGENT_QA) }
-    assert_empty check.call({})
-    refute_empty check.call({}, "on" => { "workflow_dispatch" => nil, "pull_request" => nil })
-    refute_empty check.call("if" => "true")
-    refute_empty check.call("permissions" => { "contents" => "write" })
-    refute_empty check.call("runs-on" => "self-hosted")
-    refute_empty check.call("steps" => job["steps"] + [{ "run" => "echo", "env" => { "T" => "${{ secrets.GH_AW_GITHUB_TOKEN }}" } }])
-    refute_empty check.call("steps" => job["steps"] + [{ "uses" => "actions/cache@#{SHA}" }])
-  end
-
   def test_builder_restart_holds_only_the_start_token_and_only_on_main
     path = File.expand_path("../#{I::CONTROLLER}", __dir__)
     flow = YAML.safe_load(File.read(path), aliases: false).transform_keys { |key| key == true ? "on" : key }
@@ -397,6 +383,26 @@ class WorkflowInvariantsTest < Minitest::Test
     w = { "on" => { "workflow_dispatch" => nil }, "permissions" => {}, "jobs" => { "activation" => job } }
     assert_empty policy(w, I::REVIEW)
     refute_empty policy(w, ".github/workflows/other.yml")
+  end
+
+  def test_only_the_mockups_may_stay_out_of_a_checkout_and_never_of_a_scan
+    lean = { "ref" => "main", "persist-credentials" => false, "sparse-checkout" => "/*\n!/docs/design/mockups/",
+             "sparse-checkout-cone-mode" => false }
+    check = lambda do |with, id = "probe"|
+      policy(workflow({ "if" => I::MAIN, "runs-on" => "ubuntu-24.04", "environment" => id == "privacy" ? "factory" : nil,
+                        "steps" => [{ "uses" => "actions/checkout@#{SHA}", "with" => with }] }.compact, id))
+    end
+    assert_empty check.call(lean)
+    assert_empty check.call(lean.except("sparse-checkout", "sparse-checkout-cone-mode"), "privacy")
+    assert_equal ["#{I::CONTROLLER}: untrusted checkout"], check.call(lean, "privacy")
+    [{ "ref" => "${{ github.head_ref }}" }, { "persist-credentials" => true }, { "sparse-checkout" => "/*\n!/scripts/" },
+     { "sparse-checkout-cone-mode" => true }, { "fetch-depth" => 0 }, { "filter" => "tree:0" }].each do |change|
+      assert_equal ["#{I::CONTROLLER}: untrusted checkout"], check.call(lean.merge(change)), change
+    end
+    assert_equal ["#{I::CONTROLLER}: untrusted checkout"], check.call(lean.except("sparse-checkout-cone-mode"))
+    other = { "runs-on" => "ubuntu-24.04", "environment" => "factory", "steps" => [{ "uses" => "actions/checkout@#{SHA}", "with" => lean }] }
+    assert_equal [".github/workflows/other.yml: untrusted checkout"],
+                 policy(workflow(other, "probe", "workflow_dispatch"), ".github/workflows/other.yml")
   end
 
   def test_generated_planner_can_only_receive_same_run_artifacts

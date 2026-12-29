@@ -198,8 +198,8 @@ new members and their Remove buttons.
 Today offers "Add note". Find Caregivers in Settings or via the
 [offline button](#offline-button). Show start time and record ages without row-level sync status. Records
 stay read-only except a pump missing its amount: tap it to add the amount.
-Bottle opens a sheet for volume and milk type. Diaper opens a Wet/Dirty/Mixed menu; Nursing also offers No
-side.
+Every log button opens its sheet; a running Nursing button stops the feed
+([quick log §4.4](quick-log-addendum.md#44-taps-d19)).
 
 Top to bottom inside a `ScrollView`, 16 pt side margins:
 
@@ -395,6 +395,7 @@ confirmation. Use the active Pebble palette throughout.
 - Leading icon `checkmark.circle`. Title, for example "Feed saved" (`bannerTitle`).
 - Report the local save only. No sync subtitle or follow-up confirmation.
 - Shown only after the local write commits. It dismisses after 4 seconds.
+- A new bottle, diaper, nursing start or stop, past feed or pump saved on Today shows a second line, Undo and Edit instead of the icon, for 8 seconds ([quick log §3.8](quick-log-addendum.md#38-after-a-save-on-today-banner-with-undo-and-edit)).
 - Announce the save title, for example "Feed saved".
 
 ### Failed banner
@@ -504,7 +505,7 @@ Voice: plain, short and calm. No exclamation marks. Never cute about the baby, a
 - Rows: "Diaper, wet" + "by Partner"; "Nursing, right, 14min" + "by you"; "Bottle, 90 mL" + "by Partner".
 
 **Banners**
-- Saved: "Feed saved", "Wet diaper saved", "Bottle saved".
+- Saved: "Feed saved", "Wet diaper saved", "Bottle saved". On Today with details: [quick log §11](quick-log-addendum.md#11-copy).
 - Failed: "Couldn't save the feed" / "Your entry is kept on this screen." / "Retry" / "Discard".
 
 **Empty states**
@@ -515,7 +516,7 @@ Voice: plain, short and calm. No exclamation marks. Never cute about the baby, a
 - Today's timer: "8m 42s". [Live Activities](live-activity-addendum.md#c-time-and-island):
   "14min" or "2h 30min".
 - Duration text uses whole minutes: "14min", "2h 5min" (owner chat, 2026-12-21).
-- Completed Nursing sessions, and pumps timed by older versions, below 60 seconds show "under 1 min" in entry titles; Nursing also in radial stop banners. At 60 seconds, show "1min".
+- Completed Nursing sessions, and pumps timed by older versions, below 60 seconds show "under 1 min" in entry titles; Nursing also in the banner after a stop on Today. At 60 seconds, show "1min".
 - Siri: "Nursing stopped. Under 1 minute." At 60 seconds, say "1 minute".
 - "Ago" values: "45min ago", "2h 5min ago", "just now" under 1 minute. VoiceOver speaks full units.
 - Clock times use the user's locale (`Date.FormatStyle`), for example "2:32 PM".

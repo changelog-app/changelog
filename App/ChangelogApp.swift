@@ -283,10 +283,11 @@ extension PebbleRoot {
 
   private func showSavedBanner() async {
     guard case .saved(let event) = store.banner else { return }
-    let minutes = store.radialMinutes(for: event.id)
+    let receipt = routing.page == .today ? store.receipt : nil
     if scenePhase == .active {
-      AccessibilityNotification.Announcement(store.savedAnnouncement(for: event, minutes: minutes))
-        .post()
+      AccessibilityNotification.Announcement(
+        receipt.map { AttributedString($0.announcement) } ?? store.savedAnnouncement(for: event)
+      ).post()
     }
     #if DEBUG && targetEnvironment(simulator)
       if SyntheticSaveScenario.current?.keepSavedBanner == true { return }
@@ -294,7 +295,7 @@ extension PebbleRoot {
     do {
       let delay: Duration =
         if case .nursingStop = event.kind { Pebble.undoAutoDismiss } else {
-          minutes == nil ? .seconds(4) : Pebble.undoAutoDismiss
+          receipt == nil ? .seconds(4) : Pebble.undoAutoDismiss
         }
       try await Task.sleep(for: delay)
       store.dismissSaved(event.id)

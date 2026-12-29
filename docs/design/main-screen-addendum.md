@@ -69,7 +69,8 @@ Use one feedback area above the accessory or tabs ([Pebble §§11, 14–16](pebb
   Keep the estimate's first-feed or off state and all configured actions. With entries but no feed, show “No feeds yet.”
 - Keep [Offline](sharing-addendum.md) beside Settings when shared sync is unavailable. It opens Caregivers.
   Keep local logging, unsent row indicators and newer-entry notices. Healthy sync stays silent.
-- Confirm local saves once for four seconds. On failure keep the entry, time, reason, Retry and Discard.
+- Confirm local saves once: a new entry for eight seconds with [Undo and Edit](quick-log-addendum.md#38-after-a-save-on-today-banner-with-undo-and-edit),
+  other saves for four. On failure keep the entry, time, reason, Retry and Discard.
   Reveal failures newest first without hiding Stop. Keep the reading anchor for return after resolution.
 - While scrolled, show “Entry removed from Timeline” and “Undo removal” for eight seconds in the footer.
   Scrolling never dismisses it. Restore the original row and focus on success. Keep Saving, failed reason and retry in place.

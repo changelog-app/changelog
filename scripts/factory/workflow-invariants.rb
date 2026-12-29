@@ -22,16 +22,16 @@ module FactoryWorkflowInvariants
   CONTROLLER = ".github/workflows/factory-controller.yml"
   PLANNER = ".github/workflows/factory-planner.lock.yml"
   REVIEW = ".github/workflows/factory-review.lock.yml"
-  AGENT_QA = ".github/workflows/agent-qa.yml"
   # Owner 2026-12-26 (ADR 0026), pilot by hand, owner's account only. The Mac never gets a write token.
   BUILDER = ".github/workflows/mac-builder.yml"
   TIMER = ".github/workflows/feed-timer.yml"
-  MACS = [CI, AGENT_QA, BUILDER, TIMER].freeze
+  MACS = [CI, BUILDER, TIMER].freeze
   BY_OWNER = ["github.actor_id == '49215128'", "github.triggering_actor == 'kivarsha'"].freeze
-  JUDGE = ".github/workflows/factory-qa-judge.lock.yml"
   DIAGNOSE = ".github/workflows/factory-diagnose.lock.yml"
   PROJECT = ".github/workflows/factory-project.yml"
-  GH_AW = [PLANNER, REVIEW, JUDGE, DIAGNOSE].freeze
+  # The one smaller checkout: all of the commit but the design mockups. Never where the private word list is: scans read it all.
+  LEAN = { "sparse-checkout" => "/*\n!/docs/design/mockups/", "sparse-checkout-cone-mode" => false }.freeze
+  GH_AW = [PLANNER, REVIEW, DIAGNOSE].freeze
   PIN = %r{\A[a-z0-9_-]+/[a-z0-9_.-]+(?:/[a-z0-9_-]+)*@[0-9a-f]{40}\z}i
   REQUIRED = %w[ci-core ci-ios].freeze
   MAIN = "github.ref == 'refs/heads/main'"
@@ -59,7 +59,6 @@ module FactoryWorkflowInvariants
     "supabase-deploy.yml" => { "deploy" => %w[supabase SUPABASE_ACCESS_TOKEN SUPABASE_DB_PASSWORD] },
     "supabase-sync-check.yml" => { "check" => %w[supabase SUPABASE_ACCESS_TOKEN] },
     "ci.yml" => { "testflight" => %w[testflight ASC_KEY_ID ASC_ISSUER_ID ASC_KEY_P8] },
-    "agent-qa.yml" => { "qa" => %w[factory COPILOT_GITHUB_TOKEN] },
     "mac-builder.yml" => {
       "build" => %w[factory COPILOT_GITHUB_TOKEN], "push" => %w[factory FACTORY_PRIVACY_DENYLIST],
       # Owner 2026-12-28 (from chat): the App opens the builder's pull requests, with a token for pull requests only.
@@ -94,12 +93,6 @@ module FactoryWorkflowInvariants
       "agent" => %w[factory GITHUB_TOKEN GH_AW_GITHUB_TOKEN GH_AW_GITHUB_MCP_SERVER_TOKEN COPILOT_GITHUB_TOKEN]
     },
     "factory-diagnose.lock.yml" => {
-      "pre_activation" => %w[factory GITHUB_TOKEN], "detection" => %w[factory COPILOT_GITHUB_TOKEN],
-      "conclusion" => %w[factory GITHUB_TOKEN GH_AW_GITHUB_TOKEN], "safe_outputs" => %w[factory GITHUB_TOKEN GH_AW_GITHUB_TOKEN],
-      "activation" => %w[factory GITHUB_TOKEN GH_AW_GITHUB_TOKEN GH_AW_GITHUB_MCP_SERVER_TOKEN COPILOT_GITHUB_TOKEN],
-      "agent" => %w[factory GITHUB_TOKEN GH_AW_GITHUB_TOKEN GH_AW_GITHUB_MCP_SERVER_TOKEN COPILOT_GITHUB_TOKEN]
-    },
-    "factory-qa-judge.lock.yml" => {
       "pre_activation" => %w[factory GITHUB_TOKEN], "detection" => %w[factory COPILOT_GITHUB_TOKEN],
       "conclusion" => %w[factory GITHUB_TOKEN GH_AW_GITHUB_TOKEN], "safe_outputs" => %w[factory GITHUB_TOKEN GH_AW_GITHUB_TOKEN],
       "activation" => %w[factory GITHUB_TOKEN GH_AW_GITHUB_TOKEN GH_AW_GITHUB_MCP_SERVER_TOKEN COPILOT_GITHUB_TOKEN],
@@ -232,7 +225,7 @@ module FactoryWorkflowInvariants
     end
     planner = GH_AW.include?(path)
     raise ArgumentError, "untrusted planner run" if planner && !(events.keys - %w[issues workflow_dispatch]).empty?
-    raise ArgumentError, "untrusted review run" if [REVIEW, JUDGE, DIAGNOSE].include?(path) && events.keys != ["workflow_dispatch"]
+    raise ArgumentError, "untrusted review run" if [REVIEW, DIAGNOSE].include?(path) && events.keys != ["workflow_dispatch"]
     if path == BUILDER
       raise ArgumentError, "untrusted Mac builder" unless events.keys == ["workflow_dispatch"] &&
         jobs.keys == %w[start build push open] && jobs.values.all? { |job| job.is_a?(Hash) && main_only?(job, *BY_OWNER) } &&
@@ -293,9 +286,6 @@ module FactoryWorkflowInvariants
       if path == CI
         raise ArgumentError, "TestFlight variables outside release steps" if testflight_vars?(release ? job.except("steps") : job)
       end
-      # Agent QA (owner request 2026-12-15): Copilot Requests token on the iOS runner; dispatch on main only, no writes.
-      release ||= path == AGENT_QA && id == "qa" && env == "factory" && writes.empty? && main_only?(job) &&
-        events.keys == ["workflow_dispatch"] && job["runs-on"] == "xcode-27"
       release ||= path == BUILDER && id == "build" && env == "factory" && job["runs-on"] == "xcode-27"
       if privileged
         raise ArgumentError, "untrusted execution environment" unless
@@ -333,7 +323,6 @@ module FactoryWorkflowInvariants
         if uses
           trusted_actions = ["actions/checkout"]
           trusted_actions << APP_TOKEN if scope == "factory-write"
-          trusted_actions << "actions/upload-artifact" if path == AGENT_QA
           trusted_actions += %w[actions/upload-artifact actions/download-artifact] if path == BUILDER && id != "open" # No file of the agent near the App key.
           trusted_actions += %w[actions/github-script] if path == BUILDER && id == "build"
           trusted_actions += %w[github/gh-aw/actions/setup actions/download-artifact actions/upload-artifact actions/setup-node actions/github-script] if planner
@@ -347,7 +336,9 @@ module FactoryWorkflowInvariants
           refs = ["${{ github.sha }}"] if path == SUPABASE
           refs.concat([nil, "${{ github.sha }}"]) if planner && env == "factory"
           # gh-aw may narrow its config checkout (sparse); that never changes the ref.
-          keys = %w[ref persist-credentials fetch-depth path] + (planner ? %w[sparse-checkout sparse-checkout-cone-mode] : [])
+          lean = [CONTROLLER, PROJECT].include?(path) && !allowed.include?("FACTORY_PRIVACY_DENYLIST") &&
+            options.slice(*LEAN.keys) == LEAN && !options.key?("fetch-depth")
+          keys = %w[ref persist-credentials fetch-depth path] + (planner || lean ? LEAN.keys : [])
           raise ArgumentError, "untrusted checkout" unless refs.include?(options["ref"]) &&
             options["persist-credentials"] == false && (options.keys - keys).empty?
         elsif uses == "actions/download-artifact"

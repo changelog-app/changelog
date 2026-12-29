@@ -22,11 +22,13 @@ another name. If one is wrong in a way that changes what people see or the chose
      entry editor. Take those the plan names too. The review sees only the pictures you take here, and one that is missing costs a whole
      fix run.
    - Get that test right with `builder look`, which can call the same capture functions. `builder ui` then runs it once, as the proof. If
-     it fails, fix it and run only that test again. An older screen test runs only if you had to edit it, also one in `QATour/`; the whole
-     QA tour never does.
+     it fails, fix it and run only that test again. An older screen test runs only if you had to edit it. Those in `QATour/` are too long:
+     edit them before the proof, then `builder build` once is enough. Only `QATour/ShippedFlowsTests/testRedactedWidgetsHidePrivateSpeech` is short.
    - For a widget run `WidgetScreenshotTests/testWidgetBoards`, not `testQuickLogEditor`: that one leaves a simulator that stays light, so
      it runs only on `main`, after the merge. The boards never open the widget's edit screen: for a change there also take that screen
      with `builder look`, opened as in `WidgetScreenshotTests+QuickLog.swift`, in light only.
+   - Exception: the brief has a heading `What fails on main`. Then the UI test named there is the proof, whichever it is, `testQuickLogEditor`
+     too. Run exactly that one, as your last screen test.
    - Those boards take the longest. If other screens need proof too, run them in a `builder ui` of their own. A command that hits its
      limit of 30 minutes keeps no picture, not even of its tests that passed: run only that command's tests again, split over two
      commands, and nothing that passed in another one. `builder done` can't tell that one of several `builder ui` is missing: call it
@@ -81,6 +83,8 @@ Rules:
 - This Mac has 7 GB of memory. Start nothing else that is heavy.
 - After each step, write what you did, decided and still have to do in `$ROOT/save/notes.md`, in a few lines. If this Mac dies,
   another one continues from that file and your code.
+- Never change a file in `.github/` or `scripts/factory/`, nor `.gitignore` or `.gitattributes`: one such file and the whole change is
+  refused. If one needs a change, say so in the pull request.
 - Don't commit, push or change git settings. Your working tree is the result.
 - Work only from this checkout. Do not look for this idea's pull requests, commits or solution anywhere, and do not contact
   GitHub or any other site.

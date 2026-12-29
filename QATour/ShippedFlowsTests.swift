@@ -115,7 +115,7 @@ extension ShippedFlowsTests {
     }
     tour.step("practice-save") {
       try tour.press(tour.app.buttons["logDiaper"])
-      try tour.press(tour.app.buttons["Mixed"])
+      tour.app.saveDiaper("Mixed")
       try tour.require(tour.banner("Mixed diaper saved"))
       try tour.require(rows.matching(NSPredicate(format: "label CONTAINS[c] %@", local)).firstMatch)
     }
@@ -148,17 +148,17 @@ extension ShippedFlowsTests {
     }
     tour.step("bottle-saved") {
       try tour.press(app.buttons["saveBottle"])
-      try tour.require(tour.banner("Bottle saved"))
+      try tour.require(tour.banner("Bottle saved, formula"))
     }
     tour.step("diaper-mixed-saved") {
       try tour.press(app.buttons["logDiaper"])
-      try tour.press(app.buttons["Mixed"])
+      app.saveDiaper("Mixed")
       try tour.require(tour.banner("Mixed diaper saved"))
     }
     let feed = tour.element("runningFeed")
     tour.step("nursing-no-side") {
       try tour.press(app.buttons["logNursing"])
-      try tour.press(app.buttons["No side"])
+      app.startNursing(nil)
       try tour.require(feed)
       try tour.check(feed.label == "Nursing", "Unexpected nursing side: \(feed.label)")
     }
@@ -170,7 +170,7 @@ extension ShippedFlowsTests {
       try tour.press(app.buttons["logPump"])
       app.enterAmount("90", field: "pumpAmount")
       try tour.press(app.buttons["savePump"])
-      try tour.require(tour.banner("Pump saved"))
+      try tour.require(tour.banner("Pump saved, 90 mL"))
     }
   }
 
@@ -185,7 +185,7 @@ extension ShippedFlowsTests {
       let stop = app.buttons["stopNursing"]
       if !stop.exists {
         try tour.press(app.buttons["logNursing"])
-        try tour.press(app.buttons["Left"])
+        app.startNursing("Left")
         try tour.require(stop)
       }
       if stop.exists {
@@ -214,7 +214,7 @@ extension ShippedFlowsTests {
     let dirty = tour.row("Diaper, dirty")
     tour.step("timeline-editor") {
       try tour.press(app.buttons["logDiaper"])
-      try tour.press(app.buttons["Wet"])
+      app.saveDiaper("Wet")
       try tour.require(tour.banner("Wet diaper saved"))
       tour.app.showEntries()
       try requireNewerNotice(tour)
@@ -257,7 +257,7 @@ extension ShippedFlowsTests {
     tour.step("feed-save-failed") {
       try tour.reveal([app.buttons["logNursing"]])
       try tour.press(app.buttons["logNursing"])
-      try tour.press(app.buttons["Left"])
+      app.startNursing("Left")
       try tour.require(stop)
       try tour.reveal([stop])
       try tour.press(stop)

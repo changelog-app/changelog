@@ -176,7 +176,7 @@ extension QuickLogScreenshotTests {
     enterAmount("90", in: app, field: "pumpAmount")
     tapWhenEnabled(app.buttons["increaseDuration"])
     tapWhenEnabled(app.buttons["savePump"])
-    assertSaved("Pump saved", in: app)
+    assertSaved("Pump saved, 90 mL", in: app)
     waitForBannerToClear(app)
     app.showEntries()
     let pump = app.buttons.matching(identifier: "timelineRow")

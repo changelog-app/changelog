@@ -1,7 +1,7 @@
 """Org Project sync (`factory-project.yml`): flow facts from `flow.py` into the Project "Development".
 
 Modes (`FLOW_MODE`). `update` (`project_update.py`): rows whose stage inputs changed since the last successful run
-started, after a controller wake or a Mac build. `full` (here, manual): open and recently changed rows plus
+started and all open ideas, after a controller wake or a Mac build. `full` (here, manual): open and recently changed rows plus
 history, CI rounds, Mac minutes and TestFlight. `daily` (cron or the controller fallback): `full` unless a full run
 already succeeded since the daily anchor (`project_wake.daily_done`). Reads issues, PRs and Actions with the factory App
 token and writes only Project items, field values, fields and views. History backfills newest first, `FLOW_CAP` items
@@ -29,7 +29,7 @@ FIELDS = [("Stage", "SINGLE_SELECT", flow.STAGES), ("Kind", "SINGLE_SELECT", flo
           ("Build started", "DATE", None), ("PR opened", "DATE", None), ("Merged", "DATE", None),
           ("On TestFlight", "DATE", None), ("Until", "DATE", None), ("CI rounds", "NUMBER", None),
           ("Red rounds", "NUMBER", None), ("Mac minutes", "NUMBER", None), ("Lead time (h)", "NUMBER", None),
-          ("TestFlight build", "TEXT", None), ("Shipped week", "ITERATION", None)]
+          ("TestFlight build", "TEXT", None), ("Shipped week", "ITERATION", None), ("Right now", "TEXT", None)]
 COLORS = {"Idea": "GRAY", "Design": "PINK", "Planned": "BLUE", "Building": "PURPLE", "Built, waiting": "PURPLE", "In CI": "YELLOW",
           "Fixing": "RED", "Merge queue": "ORANGE", "Shipped": "GREEN", "Shelved": "GRAY"}
 TERMINAL = {"Shipped", "Done, no PR", "Shelved"}
@@ -42,7 +42,11 @@ SUMMARY = os.environ.get("GITHUB_STEP_SUMMARY")
 # Terminal rows changed within a day plus slack: the daily full run reconciles what updates missed.
 RECENT = timedelta(hours=26)
 UPLOAD_WAIT = timedelta(hours=48)
+# Every Mac build of an idea counts, however long ago it was.
+BUILDS_BACK = timedelta(days=60)
 DAY = re.compile(r"\A\d{4}-\d{2}-\d{2}\Z")
+# Text the sync writes: a build number, or `Flow.step`'s own words with numbers. No title, link or comment text.
+WORDS = re.compile(r"\d{1,9}|[A-Z][A-Za-z,' ]*(?:#?\d{1,9}[A-Za-z,' ]*){0,20}")
 BATCH = 20
 # Seconds between write batches: stays clear of secondary rate limits during backfill.
 PAUSE = 1
@@ -138,13 +142,13 @@ def views(fields):
     pick = lambda *names: [fid[n] for n in names if n in fid]
     return [
         {"name": "Board", "layout": "board", "filter": "kind:Idea is:open", "vertical_group_by": pick("Stage"),
-         "visible_fields": pick("Title", "Labels", "Build started", "Red rounds")},
+         "visible_fields": pick("Title", "Right now", "Labels", "Build started", "Red rounds")},
         {"name": "Needs my decision", "layout": "table", "filter": 'is:open label:"needs:decision"',
-         "visible_fields": pick("Title", "Kind", "Stage", "Labels", "Filed"), "sort_by": [[fid["Filed"], "asc"]]},
+         "visible_fields": pick("Title", "Right now", "Kind", "Stage", "Labels", "Filed"), "sort_by": [[fid["Filed"], "asc"]]},
         {"name": "In flight", "layout": "table",
          "filter": 'kind:Idea is:open stage:Building,"Built, waiting","In CI",Fixing,"Merge queue"',
-         "group_by": pick("Stage"), "visible_fields": pick("Title", "Build started", "PR opened", "CI rounds",
-                                                           "Red rounds", "Mac minutes"),
+         "group_by": pick("Stage"), "visible_fields": pick("Title", "Right now", "Build started", "PR opened",
+                                                           "CI rounds", "Red rounds", "Mac minutes"),
          "sort_by": [[fid["Build started"], "asc"]]},
         {"name": "Shipped, last 7 days", "layout": "table", "filter": "kind:Idea stage:Shipped merged:>=@today-6d",
          "visible_fields": pick("Title", "Merged", "Lead time (h)", "CI rounds", "Red rounds", "Mac minutes",
@@ -158,18 +162,25 @@ def views(fields):
 
 
 def ensure_views(org, project, fields):
-    """Create missing views (REST); rename or refilter existing ones in place (GraphQL `updateProjectV2View`)."""
+    """Create missing views (REST); rename or refilter existing ones in place (GraphQL `updateProjectV2View`). An existing view
+    that lacks "Right now" gets it after the title; its other columns stay as he set them."""
     have = {v["name"]: v for v in graphql("query($p:ID!){node(id:$p){... on ProjectV2{views(first:50){nodes{"
-                                          "id name filter}}}}}", p=project["id"])["node"]["views"]["nodes"]}
+                                          "id name filter fields(first:50){nodes{... on ProjectV2FieldCommon{id}}}}}}}}",
+                                          p=project["id"])["node"]["views"]["nodes"]}
+    line = fields["Right now"]
     for view in views(fields):
         old = have.get(view["name"]) or have.get(view.get("was"))
         try:
             if old is None:
                 rest_post(f"orgs/{org}/projectsV2/{int(project['number'])}/views",
                           {k: v for k, v in view.items() if k != "was"})
-            elif (old["name"], old["filter"]) != (view["name"], view["filter"]):
-                graphql("mutation($v:ID!,$n:String!,$f:String!){updateProjectV2View(input:{viewId:$v,name:$n,"
-                        "filter:$f}){clientMutationId}}", v=old["id"], n=view["name"], f=view["filter"])
+                continue
+            shown = [f["id"] for f in old["fields"]["nodes"] if f]
+            want = {"viewId": old["id"], "name": view["name"], "filter": view["filter"]}
+            if line["databaseId"] in view.get("visible_fields", ()) and line["id"] not in shown:
+                want["configuration"] = {"visibleFieldIds": shown[:1] + [line["id"]] + shown[1:]}
+            if "configuration" in want or (old["name"], old["filter"]) != (view["name"], view["filter"]):
+                graphql("mutation($i:UpdateProjectV2ViewInput!){updateProjectV2View(input:$i){clientMutationId}}", i=want)
         except GitHubOperationError as error:
             # Views are convenience; field values still sync. The owner can fix a view by hand.
             print(f"::warning::Project view not set: {view['name']}: {error}")
@@ -282,14 +293,14 @@ def values(rec, fields, now):
             "Build started": day(rec["build_started"]), "PR opened": day(rec["pr_opened"]), "Merged": day(rec["merged"]),
             "On TestFlight": day(rec["testflight"]), "Until": day(until),
             "CI rounds": rec["rounds"] if has_pr else None, "Red rounds": rec["red"] if has_pr else None,
-            "Mac minutes": rec["mac"] if has_pr else None,
+            "Mac minutes": rec["mac"] if has_pr or rec["mac"] else None, "Right now": rec["now"] and rec["now"][0],
             "Lead time (h)": round(rec["lead_h"], 1) if rec["lead_h"] is not None else None,
             "TestFlight build": str(int(rec["build"])) if rec["build"] else None,
             "Shipped week": week_id(fields, rec["merged"]) if rec["stage"] == "Shipped" else None}
 
 
 def literal(kind, value, field):
-    """GraphQL value literal, validated: only dates, numbers, option and iteration IDs, and digit text get written."""
+    """GraphQL value literal, validated: only dates, numbers, option and iteration IDs, and WORDS get written."""
     if kind == "SINGLE_SELECT":
         option = next(o["id"] for o in field["options"] if o["name"] == value)
         return "singleSelectOptionId:" + json.dumps(option)
@@ -297,7 +308,7 @@ def literal(kind, value, field):
         return "date:" + json.dumps(value)
     if kind == "NUMBER" and isinstance(value, (int, float)) and math.isfinite(value):
         return f"number:{float(value)}"
-    if kind == "TEXT" and value.isdigit():
+    if kind == "TEXT" and WORDS.fullmatch(value):
         return "text:" + json.dumps(value)
     if kind == "ITERATION" and re.fullmatch(r"[A-Za-z0-9_-]{1,64}", value):
         return "iterationId:" + json.dumps(value)
@@ -348,16 +359,16 @@ def add_items(pid, nodes):
 
 
 def needed_runs(f, numbers):
-    """CI runs whose jobs the records need: each PR's own and merge-group runs, and for a merged PR its main push
-    run plus the next three (a newer pending upload cancels an older one)."""
+    """Runs whose jobs the records need: each PR's own and merge-group runs, for a merged PR its main push run plus the next
+    three (a newer pending upload cancels an older one), and an idea's Mac builds, the one still going too."""
     out = {}
     for p in numbers:
-        for r in f.ci_runs[p]:
+        for r in f.ci_runs.get(p, []) + f.builds.get(p, []):
             out[r["id"]] = r
         own = f.own_push(p)
         if own is not None:
             out.update((r["id"], r) for r in f.pushes()[own:own + 4])
-    return [r for r in out.values() if r["status"] == "completed"]
+    return [r for r in out.values() if r["status"] == "completed" or r["path"] == flow.BUILDER]
 
 
 def archive(pid, rows):
@@ -392,7 +403,8 @@ def sync(repo, now, cap, budget):
               for n in todo}
     prs = [n for n in set().union(*linked.values()) if known[n]["pr"]]
     # Not only with PRs: an idea has none while a Mac builds it.
-    snap = {"items": known, "events": {}, "runs": flow_fetch.builds(source.get, repo), "jobs": {}, "attempts": {}, "pushed": flow_fetch.pushed(source.get, repo)}
+    snap = {"items": known, "events": {}, "runs": flow_fetch.runs(source, now - BUILDS_BACK, now, "mac-builder.yml"), "jobs": {},
+            "attempts": {}, "pushed": flow_fetch.pushed(source.get, repo)}
     since = max(min((flow.ts(known[n]["created"]) for n in prs), default=now) - timedelta(hours=1),
                 now - timedelta(days=60))
     if prs:
@@ -403,7 +415,7 @@ def sync(repo, now, cap, budget):
     for i in range(0, len(todo), 10):
         chunk = todo[i:i + 10]
         need = sorted(set().union(*(linked[n] for n in chunk)) - set(snap["events"]))
-        wanted = needed_runs(runs_index, [p for n in chunk for p in linked[n] if known[p]["pr"]])
+        wanted = needed_runs(runs_index, [p for n in chunk for p in linked[n]])
         missing = [r for r in wanted if r["id"] not in snap["jobs"]]
         reruns = [r for r in wanted if r["attempt"] > 1 and r["id"] not in snap["attempts"]]
         # A jobs list over 100 rows takes a second page; a re-run reads one row per earlier attempt.
@@ -419,7 +431,7 @@ def sync(repo, now, cap, budget):
         ops = []
         for n in chunk:
             want = values(f.record(n), fields, now)
-            mine = {r["id"] for r in needed_runs(runs_index, [p for p in linked[n] if known[p]["pr"]])}
+            mine = {r["id"] for r in needed_runs(runs_index, linked[n])}
             if mine & unread:
                 # Keep the last known costs, rounds and upload rather than write numbers from partial reads.
                 for name in METRICS:

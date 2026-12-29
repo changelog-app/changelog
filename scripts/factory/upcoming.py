@@ -1,5 +1,6 @@
 """What lands before an idea (owner 2026-12-28): its plan and design are for the app as it will be then, not for `main` today.
 
+Also what the planner has to know about the idea itself: the owner's comments on it and, for a red `main`, what fails there.
 Material for the planner to read. Nothing here decides or starts anything.
 """
 
@@ -7,11 +8,14 @@ import json
 import os
 from pathlib import Path
 import re
+import secrets
 
-from scripts.factory.assignment import STOP
+from scripts.factory.assignment import STOP, WAITS, Reads, failing
+from scripts.factory.canary import red_idea
 from scripts.factory.design import TASK, comments, labels
 from scripts.factory.owner_identity import APP_ID, is_owner
 from scripts.factory.planner import PLAN_HEADER, ROOT
+from scripts.factory.review import decides
 from scripts.factory.watchdog import BOT_ID, LINKS, api, run
 
 
@@ -77,7 +81,7 @@ def page(repo, idea, after, pull, out):
     """Write the idea's file, and next to it the code of its pull request. Returns its line in the planner's prompt."""
     n, rows = idea["number"], comments(repo, idea["number"])
     plan = ([c for c in rows if (c.get("user") or {}).get("id") == BOT_ID and c["body"].startswith(PLAN_HEADER)] or [None])[-1]
-    trusted = is_owner(idea["user"]) or idea["user"]["id"] in (BOT_ID, APP_ID)
+    trusted = is_owner(idea["user"]) or idea["user"]["id"] == APP_ID
     text = OURS.sub("", plan["body"].removeprefix(PLAN_HEADER)).strip() if plan else idea["body"] or "" if trusted else ""
     parts = [f"# #{n}: {idea['title']}", "## Its plan" if plan else "## No plan yet. The idea itself", cut(text)]
     if said := [c["body"] for c in rows if is_owner(c.get("user") or {}) and (not plan or c["created_at"] > plan["created_at"])]:
@@ -96,6 +100,16 @@ def page(repo, idea, after, pull, out):
     return line
 
 
+def own(repo, idea):
+    """(the owner's comments on this idea, what fails on `main` if it is a repair of that). The builder reads only comments newer than
+    the plan, so the older ones have to be in it. The lines are those of the builder's brief, from the same rule: `fix`, because without
+    a plan there is no Mac to hold back yet. A public repository's annotations and logs need no right of their own."""
+    said = [f"{c['created_at']}:\n{c['body']}" for c in comments(repo, idea["number"])
+            if is_owner(c.get("user") or {}) and decides(c["body"])]
+    why, lines = failing(Reads(repo), idea, frozenset(), fix=True) if red_idea(idea) else ("", "Nothing, this idea is no repair.")
+    return cut("\n\n".join(said) or "None.", newest=True), cut(lines or f"No error line: {WAITS[why or 'unclear']}.")
+
+
 def main():
     repo, out = os.environ["GH_REPO"], Path(os.environ["RUNNER_TEMP"]) / "ahead"
     out.mkdir()
@@ -105,7 +119,10 @@ def main():
     text = "\n".join(f"{k}. {line}" for k, line in enumerate(found, 1)) or "Nothing."
     (out / "index.md").write_text(text + "\n", encoding="utf-8")  # The upload needs a file, also when nothing lands before.
     with open(os.environ["GITHUB_OUTPUT"], "a", encoding="utf-8") as output:
-        print(f"text<<EOF_AHEAD\n{text}\nEOF_AHEAD", file=output)
+        said, fails = own(repo, next(i for i in issues if i["number"] == int(os.environ["ISSUE_NUMBER"])))
+        for name, value in (("text", text), ("said", said), ("fails", fails)):
+            fence = "EOF_" + secrets.token_hex(16)
+            print(f"{name}<<{fence}\n{value}\n{fence}", file=output)
 
 
 if __name__ == "__main__":

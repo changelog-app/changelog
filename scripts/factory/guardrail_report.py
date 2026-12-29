@@ -26,8 +26,8 @@ NOTE_EVERY, RERUNS = 3, 50
 # GitHub ends a job past `timeout-minutes` as `cancelled` with this annotation (#301, #296, #300 sat 1-3 h silent).
 TIMEOUT = "has exceeded the maximum execution time"
 GAP = timedelta(minutes=5)
-# Retro 2026-12-19 (coordinator): #428 spent 3 Copilot rounds on capture plumbing. Copilot cannot fix a runner, a
-# simulator host or a setup step, and a known flake needs another machine, not a change. Either is held from Copilot,
+# Retro 2026-12-19 (coordinator): #428 spent 3 fix rounds on capture plumbing. A change can't fix a runner, a
+# simulator host or a setup step, and a known flake needs another machine. Either is held from repair,
 # re-run once, and never a red round; infra still red after that goes to one factory issue.
 # Coordinator 2026-12-22: a slow runner that hits the job cap after its tests passed is infra too (#549 parked on run
 # 50961821102, #553 run 50924527463). A shard that stopped only because its sibling failed first follows the sibling
@@ -198,8 +198,8 @@ def infra(request, run, log=None):
 
 
 def uncompiled(repo, head, log):
-    """Every failed check on this head is an Xcode compile failure (a fast fail on its sibling aside). Copilot can't
-    compile the app on Linux: #679 and #684 spent both repair rounds on compile errors before a first UI test ran."""
+    """Every failed check on this head is an Xcode compile failure (a fast fail on its sibling aside): no red round,
+    so it costs no diagnosis and no stall. #679 and #684 spent both on compile errors before a first UI test ran."""
     broken = [r for r, notes in diagnose.failures(repo, head)
               if not any(FAST_FAIL.search(str(n.get("message") or "")) for n in notes)]
     return bool(broken) and all(r["name"] != "ci-core" and UNCOMPILED.search(log(r["id"])) for r in broken)
@@ -257,11 +257,11 @@ def report_infra(request, n, head, why, run):
     issues = [i for i in pages(request, f"issues?state=open&labels={INFRA.replace(':', '%3A')}")
               if i["user"]["id"] == BOT and "pull_request" not in i]
     line = (f"#{n} CI at {head[:7]} is red outside its tests after one re-run: {why} "
-            f"(run {run['id']}, attempt {run['run_attempt']}). Held from Copilot.")
+            f"(run {run['id']}, attempt {run['run_attempt']}). No fix round.")
     if not issues:
         issue = request("POST", "issues", {"title": "CI infra failures", "labels": [INFRA], "body": (
-            "Red CI that Copilot cannot fix: setup steps, lost runners, simulator hosts. Each comment is one PR head "
-            "held from Copilot after one re-run. Fix the cause, then re-run that PR's failed jobs.")})
+            "Red CI that no fix round can fix: setup steps, lost runners, simulator hosts. Each comment is one PR head "
+            "held after one re-run. Fix the cause, then re-run that PR's failed jobs.")})
     else:
         issue = min(issues, key=lambda i: i["number"])
     if not any(_owned(c) and c["body"].endswith(marker) for c in pages(request, f"issues/{issue['number']}/comments")):
@@ -495,7 +495,7 @@ def reconcile_red(request, pr, repo, allowed, log=None):
             marker = f"<!-- factory-ci-shared:v1:{n}:{head}:{idea} -->"
             if not any(_owned(c) and c["body"].endswith(marker) for c in every):
                 request("POST", path, {"body": (
-                    f"CI red with the same failure as `main` (fix idea #{idea}), so Copilot isn't asked. Once that fix "
+                    f"CI red with the same failure as `main` (fix idea #{idea}), so no fix round starts. Once that fix "
                     f"merges, the factory updates this branch and CI runs again.\n\n{marker}")})
             return kind
         marker = f"<!-- factory-ci-held:v1:{n}:{head}:1 -->"
@@ -504,7 +504,7 @@ def reconcile_red(request, pr, repo, allowed, log=None):
                 return kind
             request("POST", f"actions/runs/{run['id']}/rerun-failed-jobs", {})
             request("POST", path, {"body": (
-                f"CI {kind} ({why}): re-ran failed jobs once instead of asking Copilot."
+                f"CI {kind} ({why}): re-ran failed jobs once instead of starting a fix round."
                 f"\n\n{marker}")})
         elif kind == "infra":
             report_infra(request, n, head, why, run)

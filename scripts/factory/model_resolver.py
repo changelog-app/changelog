@@ -13,7 +13,7 @@ import urllib.error
 import urllib.request
 
 API = "https://api.githubcopilot.com"
-WORKFLOWS = ("planner", "review", "diagnose", "qa-judge")
+WORKFLOWS = ("planner", "review", "diagnose")
 # The only files a model bump PR may touch (admission checks the same set).
 FILES = {".github/factory/models.yml", *(f".github/workflows/factory-{w}.{ext}" for w in WORKFLOWS for ext in ("md", "lock.yml"))}
 # Same families as scripts/factory/models.rb; versions compare numerically (6.3 > 6.2 > 6).

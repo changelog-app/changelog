@@ -32,7 +32,7 @@ extension QATour {
           preserveEvidence(audit: false)
           try press(app.buttons["stopNursing"])
           try require(self.banner("Feed saved"))
-          let undoStop = app.buttons["undoStop"]
+          let undoStop = app.buttons["bannerUndo"]
           try require(undoStop)
           try check(undoStop.isEnabled && undoStop.isHittable, "Feed Stop Undo is not actionable")
           try check(undo.isHittable && reason.isHittable, "Save hid the failed removal Undo")

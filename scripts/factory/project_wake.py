@@ -34,8 +34,9 @@ PAGES = 5
 # Stage, date and live-filter inputs (flow.stage, flow.record, the Needs views). Project item events stay out: the
 # sync's own writes never wake it again.
 EVENTS = {"closed", "reopened", "merged", "added_to_merge_queue", "removed_from_merge_queue", "ready_for_review",
-          "convert_to_draft", "copilot_work_started", "copilot_work_finished", "copilot_work_finished_failure"}
-LABELS = flow.DESIGNING | {"design:approved", "plan:posted", "factory:stalled", flow.ASK}
+          "convert_to_draft", "copilot_work_started", "copilot_work_finished", "copilot_work_finished_failure",
+          "blocked_by_added", "blocked_by_removed"}
+LABELS = flow.DESIGNING | {"design:approved", "plan:posted", flow.ASK, *flow.STUCK, *flow.IDEA_HOLDS}
 WAITING = {"queued", "pending", "waiting", "requested"}
 
 
@@ -54,8 +55,9 @@ def relevant(event):
 
 def changes(get, repo, since):
     """({number: latest change}, complete) for issues and PRs whose stage inputs moved at or after `since`: stage
-    events (repository issue events, newest first), new issues and PRs, CI runs of PRs and merge groups and Mac builds
-    of open planned ideas that started, re-ran or finished (job progress inside a run is no stage change).
+    events (repository issue events, newest first), new issues and PRs, factory comments that say where an item stands
+    (`flow_fetch.FACTS`, a review), CI runs of PRs and merge groups and Mac builds of open planned ideas that started,
+    re-ran or finished (job progress inside a run is no stage change).
     complete=False when a list ran past its page limit (the caller widens its read)."""
     s, out, complete = stamp(since), {}, True
 
@@ -77,6 +79,12 @@ def changes(get, repo, since):
     for r in new:
         add(r["number"], r["created_at"])
     complete &= len(new) < 100
+    told = get(f"repos/{repo}/issues/comments?" + urlencode({"since": s, "sort": "created", "direction": "desc", "per_page": 100}))
+    for r in told:
+        fact = flow_fetch.event_facts(r | {"event": "commented"})
+        if r["created_at"] >= s and ("agent" in fact or fact.keys() & flow_fetch.FACTS.keys()):
+            add(int(r["issue_url"].rsplit("/", 1)[1]), r["created_at"])
+    complete &= len(told) < 100
     runs = get(f"repos/{repo}/actions/workflows/ci.yml/runs?per_page=100")["workflow_runs"]
     for r in runs:
         moved = max(r["created_at"], r.get("run_started_at") or "", r["updated_at"] if r["status"] == "completed" else "")

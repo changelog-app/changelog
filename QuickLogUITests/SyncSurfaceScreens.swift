@@ -15,7 +15,7 @@ extension QuickLogScreenshotTests {
     tapWhenEnabled(app.navigationBars["Caregivers"].buttons.firstMatch)
     tapWhenEnabled(app.buttons["settingsDone"])
     assertSyncIcon(offline: true, in: app)
-    choose(app.buttons["Wet"], from: app.buttons["logDiaper"])
+    logDiaper("Wet", in: app)
     XCTAssertTrue(
       app.staticTexts.matching(identifier: "savedBanner")
         .matching(NSPredicate(format: "label == %@", "Wet diaper saved"))

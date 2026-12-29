@@ -17,17 +17,12 @@ extension EnvironmentValues {
 }
 
 struct RadialSlotControl: View {
-  enum Primary {
-    case menu(UIMenu)
-    case action(() -> Void)
-  }
-
   let slot: RadialSlot
   let store: QuickLogStore
   let face: SlotFace
   let label: String
   let id: String
-  let primary: Primary
+  let primary: () -> Void
   var hint: String?
   var focusStop: UUID?
   @Environment(\.radialInteraction) private var radial
@@ -101,7 +96,7 @@ struct RadialSlotControl: View {
 }
 
 private struct RadialMenuControl: UIViewRepresentable {
-  let primary: RadialSlotControl.Primary
+  let primary: () -> Void
   let label: String
   let id: String
   let hint: String?
@@ -126,7 +121,7 @@ private struct RadialMenuControl: UIViewRepresentable {
     hold.minimumPressDuration = 0.35
     hold.allowableMovement = 10
     hold.cancelsTouchesInView = true
-    if case .action = primary { hold.delaysTouchesBegan = true }
+    hold.delaysTouchesBegan = true
     hold.delegate = coordinator
     hold.addTarget(coordinator, action: #selector(Coordinator.held))
     button.addGestureRecognizer(hold)
@@ -138,16 +133,7 @@ private struct RadialMenuControl: UIViewRepresentable {
     context.coordinator.canHold = canHold
     button.clearance = clearance
     button.animatesReveal = animatesReveal
-    switch primary {
-    case .menu(let menu):
-      context.coordinator.primary = nil
-      button.menu = menu
-      button.opensMenu = true
-    case .action(let action):
-      context.coordinator.primary = action
-      if button.opensMenu { button.opensMenu = false }
-      if button.menu != nil { button.menu = nil }
-    }
+    context.coordinator.primary = primary
     button.highlightChanged = { pressed = $0 }
     if button.isEnabled != enabled { button.isEnabled = enabled }
     button.accessibilityLabel = label
@@ -168,23 +154,10 @@ private struct RadialMenuControl: UIViewRepresentable {
     var focus: ((UIButton) -> Void)?
     var clearance: ListClearance?
     var animatesReveal = true
-    var opensMenu = false {
-      didSet { showsMenuAsPrimaryAction = opensMenu }
-    }
 
     /// Partly behind a bar or the footer.
     var isCovered: Bool {
       clearance.map { !$0.isClear(convert(bounds, to: nil)) } ?? false
-    }
-
-    override func hitTest(_ point: CGPoint, with event: UIEvent?) -> UIView? {
-      let hit = super.hitTest(point, with: event)
-      if hit != nil, opensMenu {
-        let opens = !isCovered
-        showsMenuAsPrimaryAction = opens
-        isContextMenuInteractionEnabled = opens
-      }
-      return hit
     }
 
     func reveal() {
@@ -219,6 +192,10 @@ private struct RadialMenuControl: UIViewRepresentable {
     func scheduleFocus() {
       guard window != nil, !bounds.isEmpty, focus != nil else { return }
       Task { @MainActor [weak self] in
+        // A feed starts from its drawer: focus lands only once the drawer is gone.
+        while self?.window?.rootViewController?.presentedViewController != nil {
+          try? await Task.sleep(for: .milliseconds(100))
+        }
         guard let self, window != nil, !bounds.isEmpty, isEnabled else { return }
         var view: UIView? = self
         while let ancestor = view {
@@ -249,16 +226,12 @@ private struct RadialMenuControl: UIViewRepresentable {
       if !hold.recognizedCurrentTouch, opening.contains(hold.state) {
         // A hold judged from late, batched touches can change state twice in one delivery.
         hold.recognizedCurrentTouch = true
-        if button.menu != nil { button.isContextMenuInteractionEnabled = false }
         update?(.began, hold.origin, hold.origin, frame)
         if hold.state == .began { return }
       }
       update?(hold.state, hold.origin, hold.current, frame)
-      if button.menu != nil, hold.state == .ended || hold.state == .cancelled {
-        button.isContextMenuInteractionEnabled = true
-      }
       if hold.state == .cancelled, hold.lateTap {
-        // The hold timer ran while a tap's release was held back: perform the tap (action or menu).
+        // The hold timer ran while a tap's release was held back: perform the tap.
         hold.recognizedCurrentTouch = false
         button.performPrimaryAction()
       }
@@ -266,14 +239,6 @@ private struct RadialMenuControl: UIViewRepresentable {
 
     func gestureRecognizerShouldBegin(_ gestureRecognizer: UIGestureRecognizer) -> Bool {
       canHold && (hold.view as? Button)?.isCovered != true
-    }
-
-    func gestureRecognizer(
-      _ gestureRecognizer: UIGestureRecognizer,
-      shouldBeRequiredToFailBy otherGestureRecognizer: UIGestureRecognizer
-    ) -> Bool {
-      // Wait for the hold before opening UIButton's menu, not before scrolling.
-      otherGestureRecognizer.view === gestureRecognizer.view
     }
   }
 }

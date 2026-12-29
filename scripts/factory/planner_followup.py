@@ -7,8 +7,8 @@ import re
 import sys
 
 from scripts.factory.planner import (
-    ACTION_BOT_ID, InvalidPlan, PlanReason, admitted_issue, check_plan, form_requires_decision, parse_comment,
-    repository, retry_actor, retry_context, revision, sensitive_areas, verify_comment,
+    ACTION_BOT_ID, ADVICE, InvalidPlan, PlanReason, admitted_issue, check_files, check_plan, form_requires_decision, parse_comment,
+    repository, retry_context, revision, sensitive_areas, verify_comment,
 )
 from scripts.factory.planner_recovery import DESIGN_FIRST, defer_to_design, deferred, retry, verify_design
 from scripts.factory.watchdog import api, run, write_json
@@ -53,16 +53,13 @@ def check_retry():
     issue_number = int(os.environ["ISSUE_NUMBER"])
     inputs, actor = retry_input(event_payload(), issue_number)
     issue = live_issue(issue_number)
-    author = (issue.get("user") or {}).get("login")
-    if actor != author and actor == retry_actor(author):
-        actor = author  # Owner named only for gh-aw's role gate; admit on the author's own verification.
     allowed = json.loads(os.environ["FACTORY_ALLOWED_AUTHORS"])
     if (issue_number <= 0 or not isinstance(allowed, list)
-            or not admitted_issue(actor, issue, frozenset(allowed),
-                                  lambda run: api(f"repos/{repository()}/actions/runs/{int(run)}"))):
+            or not admitted_issue(actor, issue, frozenset(allowed))):
         raise ValueError("Invalid retry admission.")
     verify_revision(issue, (inputs["title_hash"], inputs["input_hash"]))
-    output(reason="" if inputs["reason"] == "missing_plan" else PlanReason(inputs["reason"]).value)
+    reason = "" if inputs["reason"] == "missing_plan" else PlanReason(inputs["reason"]).value
+    output(reason=ADVICE.get(reason, reason))
 
 
 def main():
@@ -88,6 +85,7 @@ def main():
             raise InvalidPlan(PlanReason.BAD_COMMENT)
         plan = parse_comment(comment.get("body"))
         check_plan(plan, sensitive)
+        check_files(issue, comment["body"])
         verify_design(repository(), issue, plan)
     except InvalidPlan as error:
         record_failure(error.reason)

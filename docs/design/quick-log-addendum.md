@@ -2,7 +2,8 @@
 
 Extends [`pebble-spec.md`](pebble-spec.md), [`pump-addendum.md`](pump-addendum.md) and [`settings-addendum.md`](settings-addendum.md). Section numbers (§) refer to `pebble-spec.md`; "pump §" and "settings §" to those addenda.
 - **Adds:** radial quick log on Today's log buttons (section 3), a WHEN stepper in log sheets (section 4), sheets sized to content (section 4.3), hidden log buttons (section 5), and a "+" log-anything picker (section 6).
-- **Unchanged:** a tap on any log button (Bottle and Pump sheets; Diaper, Nursing menus, plus "Earlier…"), Stop semantics (§16, pump §4), Timeline rows, widgets except section 5.4.
+- **Unchanged:** Stop semantics (§16, pump §4), Timeline rows, widgets except section 5.4.
+- **Taps:** every log button opens its sheet ([#831](https://github.com/changelog-app/changelog/issues/831), section 4.4).
 - **Not here:** the Settings pages (Log buttons, Time shortcuts) are in settings §7 and §8. Section 9 lists the values this design reads.
 
 **Status: confirmed by the owner 2026-12-19.** Ring T2 "Slim band", WHEN stepper, rows keep their place when a button is hidden, "+" in Today's toolbar. Decisions are in section 1.
@@ -36,7 +37,7 @@ Extends [`pebble-spec.md`](pebble-spec.md), [`pump-addendum.md`](pump-addendum.m
 | D16 | Long-press on a running Stop: the time ring only | coordinator call under owner delegation (#79, 2026-12-15) |
 | D17 | At least one log button stays shown (settings §7) | coordinator call under owner delegation (#79, 2026-12-15) |
 | D18 | Undo of an open start and the past-feed write are implementer checks (section 12, Q6 and Q7) | owner, chat 2026-12-19 |
-| D19 | Diaper and Nursing menus end with "Earlier…", which opens the sheet | owner, chat 2026-12-19 |
+| D19 | Diaper and Nursing taps open the sheet, no menu. Replaces menus ending with "Earlier…" (owner, chat 2026-12-19) | [#831](https://github.com/changelog-app/changelog/issues/831) |
 | D20 | Ring style **T2 "Slim band"**: 10 pt notched band, text-only segments ("Wet", "120", "15min"), the choice filled, no circles. Not chosen: T1 hairline, T3 text on arc. Comparison: `mockups/quick-log/radial-compare.png`. #655 aligns time labels with the readout. | owner, chat 2026-12-19 |
 | D21 | WHEN stepper: − moves earlier; + moves later. Replaces the original §4.1 mapping | owner, chat 2026-12-20 ([#493](https://github.com/changelog-app/changelog/issues/493)) |
 
@@ -53,7 +54,7 @@ One motion: press a log button on Today, hold, drag onto a segment of ring 1, op
 | Value | Spec |
 |---|---|
 | Hold | `UILongPressGestureRecognizer` on each `UIButton`: 0.35 s, 10 pt allowable movement before recognition |
-| Tap | Under 0.35 s: unchanged tap behaviour |
+| Tap | Under 0.35 s: opens the sheet; Stop stops |
 | Origin | The touch-down point, not the button centre |
 | Cancel (hub) | `d` < 34 |
 | Ring 1 zone | 34 ≤ `d` < 110 (labels at 66, band drawn 88–98) |
@@ -63,10 +64,8 @@ One motion: press a log button on Today, hold, drag onto a segment of ring 1, op
 | Commit | On release. The readout (section 3.7) says exactly what release does |
 | Off when | VoiceOver or Switch Control runs; the journal isn't `.ready`; the button is disabled |
 
-**Tap vs menu (Q9).** All slots use the shared `UIButton` hold control.
-Diaper and Nursing use `showsMenuAsPrimaryAction`; their menus wait for the
-hold to fail. Bottle, Pump and Stop use a primary action to open their sheet or
-stop the timer. A recognized hold cancels the tap. Button identifiers stay unchanged.
+**Tap.** All slots use the shared `UIButton` hold control. Its primary action
+opens the sheet or stops the timer. A recognized hold cancels the tap. Button identifiers stay unchanged.
 
 ### 3.2 Rings per kind
 
@@ -175,12 +174,14 @@ func point(_ o: CGPoint, _ r: CGFloat, _ deg: Double) -> CGPoint {
 - **Readout:** raised capsule, min 44 tall, centred, 14 above the top of the visible rings. Text only: `headline` "Wet diaper" + `textSecondary` " · 15min ago". AX sizes wrap, capped at AX3, and the readout goes under the rings when they open down.
 - **No finger marker** in the shipped UI; the finger covers the touch point.
 
-### 3.8 After release: banner with Undo and Edit
+### 3.8 After a save on Today: banner with Undo and Edit
 
+- Same banner after ring, sheet and Stop: bottle, diaper, nursing start and stop, past feed, pump. Chosen by entry kind, not by ring use.
+- Everything else keeps the plain line: edits, removals, side switches, pump amounts, growth, notes, and all saves shown on Trends. There a stop keeps its plain Undo.
 - Saved banner (§11), 8 s (as Undo stop, pump §4). Title + detail, then raised 44 pt capsules "Undo" and "Edit".
-- No storage wording (#446): "Wet diaper saved", "At 2:26 PM, 15 min ago".
-- **Undo:** removes the new entry (section 7). Stops keep `stopUndone`.
-- **Edit:** opens `EntryEditor(store:entry:)` for the new entry.
+- No storage wording (#446): "Wet diaper saved", "At 2:26 PM, 15min ago". "Ago" is fixed when the save confirms.
+- **Undo:** removes the new entry by its ID (section 7). Stops keep `stopUndone`: the feed runs again. A past feed goes as a whole.
+- **Edit:** opens `EntryEditor(store:entry:)` for the new entry; after a stop, its feed.
 - Announce once: "Wet diaper saved, 15 minutes ago." Don't move VoiceOver focus.
 - AX sizes stack the capsules under the text (existing banner rule).
 
@@ -223,9 +224,9 @@ Same shell as the amount stepper (pump §9). Sheet mockups predate D21 and still
 
 | Sheet | Content, top to bottom |
 |---|---|
-| Diaper (new) | KIND tiles (Wet, Dirty, Mixed; raised, 96 tall, radius 26, glyph 30), WHEN |
+| Diaper (new) | KIND tiles (Wet, Dirty, Mixed; raised, 96 tall, radius 26, glyph 30), WHEN. Starts on Mixed |
 | Bottle (pump §8) | MILK, AMOUNT stepper, "Same as the last bottle" + "Clear" on one line, WHEN |
-| Nursing (new) | Segmented "Start timer" / "Past feed". Start: SIDE tiles (Left, Right, Both; none = no side), STARTED. Past: SIDE, DURATION row (pump §7), ENDED |
+| Nursing (new) | Segmented "Start timer" / "Past feed". Start: SIDE tiles (Left, Right, Both; none = no side), STARTED. Starts on "Start timer" with the next side: opposite of the last one used, none after Both, no side or no feed. Past: SIDE, DURATION row (pump §7), ENDED |
 | Pump (pump §7; button, "+" and widget) | AMOUNT, DURATION row, ENDED |
 | Growth ([addendum](growth-entry-addendum.md)) | Metric / Imperial, WEIGHT, LENGTH, HEAD CIRCUMFERENCE, WHEN with Earlier date |
 | Note | Unchanged date picker (D1) |
@@ -238,15 +239,13 @@ Same shell as the amount stepper (pump §9). Sheet mockups predate D21 and still
 - **Grows:** the wheel opens (+194) or the content is taller than the screen allows (AX sizes): animate to the new height; at the cap use `.large`, scroll the content and pin the primary.
 - Motion: detent change `.spring(response: 0.35, dampingFraction: 0.9)`; Reduce Motion jump.
 
-### 4.4 Tap menus (D19)
+### 4.4 Taps (D19)
 
-<img src="mockups/quick-log/menu-diaper-light.png" width="170"> <img src="mockups/quick-log/menu-nursing-night.png" width="170">
-
-- Diaper menu: Wet, Dirty, Mixed, then a separated "Earlier…" (`clock.arrow.circlepath`) that opens the Diaper sheet.
-- Nursing menu: Left, Right, Both, No side, then "Earlier…" that opens the Nursing sheet on "Start timer".
-- Diaper tiles and menu actions share glyphs. Wet has a drop; Dirty has a dot; Mixed has a left dot and a right drop.
-- Nursing tiles, menu actions and Today's last-nursing row share glyphs. Left and Right fill their half; Both fills the circle; No side leaves it hollow. iOS places menu icons.
-- Pump has no menu (#807).
+- Tap a log button: its sheet opens, same one as from "+". No menus.
+- Running nursing: tap stops at once.
+- VoiceOver hint per button: "Opens the bottle drawer", "Opens the diaper drawer", "Opens the nursing drawer", "Opens the pump drawer".
+- Diaper tile glyphs: Wet has a drop; Dirty has a dot; Mixed has a left dot and a right drop.
+- Nursing tile glyphs: Left and Right fill their half; Both fills the circle; no side leaves it hollow.
 
 ## 5. Hidden log buttons
 
@@ -344,7 +343,7 @@ All saves go through `QuickLogStore.save(_:at:)` / `save(_ event:)`. No new `Car
     - Pump: "Log pump, 90 milliliters" per amount.
     - Stop nursing: "Stop, ended 5 minutes ago" per valid shortcut.
   - Radial phase: named actions include the same 5, 15 and 30 minute options.
-    The "Earlier…" menus and WHEN stepper belong to the sheets phase (§4).
+    Any other time: the WHEN stepper in the sheet (§4).
 - **Voice Control:** names unchanged. "Long press Diaper" opens the ring but can't drag; "Show actions" lists the actions above.
 - **WHEN stepper:** VoiceOver focuses one adjustable element. Label "When" ("Started", "Ended"), value "15 minutes ago, 2:26 PM". Swipe up for 5 min later; swipe down for 5 min earlier. Double-tap to open the wheel. A limit is read as a hint: "Earlier overlaps the feed that ended 3:04 AM". Outside VoiceOver, the buttons retain their directional labels: "5 minutes earlier" and "5 minutes later".
 - **Announcements** after commit: the banner text plus the time ("Wet diaper saved, 15 minutes ago").
@@ -433,7 +432,6 @@ Add with the implementation: `tests/test_pebble_tokens.py` requires the `color` 
 | Banner | "Wet diaper saved" / "At 2:26 PM, 15min ago"; "Bottle saved, formula" / "120 mL at 2:26 PM"; "Feed started" / "Left side, at 2:36 PM"; "Pump saved, 120 mL" / "Ended 2:26 PM"; "Feed saved" / "Ended 2:36 PM, 3min"; "Undo", "Edit" |
 | Stepper | "WHEN", "STARTED", "ENDED", "Now", "15min ago", "1h 5min ago", "2:26 PM", "Timer from 2:36 PM", "2:11 to 2:26 PM", "Earlier overlaps the feed that ended 3:04 AM.", "Earlier is before the 2:33 PM start." |
 | Sheets | "Diaper", "KIND", "Log diaper"; "Nursing", "Start timer", "Past feed", "SIDE", "Start nursing", "Log feed"; "Pump", "Log pump"; "Same as the last bottle", "Clear" |
-| Menus | "Earlier…" |
 | Picker | "Log", "Bottle", "Diaper", "Nursing", "Pump", "Growth", "Note" |
 | Today | No storage wording (#446). Idle card: "At 1:21 PM." |
 
@@ -448,7 +446,7 @@ Voice (§14): plain, no exclamation marks. "Ago" values follow §14 ("15min ago"
   tests check edge and centered holds for all six buttons at Large and XXXL
   in light and dark. Stop shots use backdated starts on the live clock.
 - **Tests:** placement is pure geometry. Unit-test 3.3 with the four default origins, one full-width origin and an AX origin. Hit testing: hub, each zone, the 106/114 hysteresis, the end slop. Layout: 5.1 for every hidden set and a custom order.
-- **Identifiers:** `radialSegment.<kind>.<value>` (`radialSegment.diaper.wet`, `radialSegment.time.15`), `radialReadout`, `whenStepper`, `whenEarlier`, `whenLater`, `menuEarlier`, `logAnything`, `logPicker.<kind>`, `bannerUndo`, `bannerEdit`.
+- **Identifiers:** `radialSegment.<kind>.<value>` (`radialSegment.diaper.wet`, `radialSegment.time.15`), `radialReadout`, `whenStepper`, `whenEarlier`, `whenLater`, `logAnything`, `logPicker.<kind>`, `savedBanner`, `bannerUndo`, `bannerEdit`.
 - **ADR:** none for the UI. D15 keeps ADR 0002 unchanged.
 
 ### Open questions (implementer checks)
@@ -457,7 +455,6 @@ Voice (§14): plain, no exclamation marks. "Ago" values follow §14 ("15min ago"
 |---|---|---|
 | Q6 | Undo an open radial start with `.correction(entryID:, replacement: nil)` | No new `CareEvent.Kind` |
 | Q7 | The past-feed sheet writes a start and a stop. Write both in one journal commit, so a failure never leaves an open feed | One commit |
-| Q9 | `UIButton` menu waits for the long-press recognizer (§3.1) | Keep tap items and identifiers |
 
 ## Files
 
@@ -471,6 +468,6 @@ All in `mockups/quick-log/`.
 | `radial-compare.png` | T1, T2, T3 side by side (D20) |
 | `sheets-{light,night}.png`, `sheets-stepper-states.png` | Sheets with the WHEN stepper; stepper states. Bottle and Pump predate the amount row's removal; Pump's start sheet is gone (#807) |
 | `sheet-diaper-{light,night}.png` | Diaper sheet, full size |
-| `menu-diaper-{light,night}.png`, `menu-nursing-{light,night}.png` | Menus with "Earlier…" |
+| `menu-diaper-{light,night}.png`, `menu-nursing-{light,night}.png` | History: menus with "Earlier…", gone since #831 |
 | `drawer-{light,night}.png`, `drawer-widget-{light,night}.png` | Hidden buttons; Quick log widget |
 | `plus-toolbar-{light,night}.png`, `plus-picker-{light,night}.png` | "+" in the toolbar; the picker |

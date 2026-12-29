@@ -94,21 +94,15 @@ proof of enforcement.
   (App and Core, read-only token). No Security tab upload: code scanning
   rejects advanced CodeQL while default setup is on. Any finding fails the
   job as annotation. PRs get no Swift scan (macOS capacity); findings show
-  after merge. Controller opens one App-authored `factory:codeql` idea per
-  rule + file; planner accepts only exact template text (rule, path, line,
-  message limited to plain characters, 200 max; no code excerpt).
+  after merge. Controller posts one bot-log line per finding: link to the public run,
+  no rule, file or message (owner 2026-12-29; until then a planned App idea per rule + file).
 - 2026-12-15: two-caregiver sync on Supabase Free
   ([ADR 0017](decisions/0017-two-caregiver-sync-supabase.md); real entries since
   2026-12-24, [#525](https://github.com/changelog-app/changelog/issues/525)). Owner accepts: no app end-to-end encryption; automatic server
   deploys after merge without review; quiet-week pause. Deltas below
   ([design §17](sync-design.md#17-threat-model-deltas)).
-- 2026-12-15: Agent QA ([ADR 0018](decisions/0018-agent-qa.md)). Owner
-  request; job `qa` in `agent-qa.yml` holds `COPILOT_GITHUB_TOKEN` (Copilot
-  Requests, read-only) on a macOS runner while an agent drives the
-  simulator. Shell tool denied, so the agent cannot read its environment;
-  dispatch on `main` only; no write token. Residual: Copilot request spend.
-  Judge ideas (`factory:qa`, coordinator decision) are auto-planned after API
-  verification of the judge and QA runs; their fields are model-written.
+- 2026-12-29: Agent QA removed ([ADR 0018](decisions/0018-agent-qa.md)). `COPILOT_GITHUB_TOKEN` on a macOS runner: only
+  the Mac builder below. No model-written issue is planned by itself anymore.
 - 2026-12-26: Mac builder pilot ([ADR 0026](decisions/0026-mac-builder-pilot.md)).
   Job `build` in `mac-builder.yml` (`main`, owner account only, read-only token) holds
   `COPILOT_GITHUB_TOKEN` on a macOS runner next to an agent with a shell. The CLI
@@ -144,12 +138,16 @@ proof of enforcement.
   comments on the idea: `issues: write` on GitHub's own token, this job only; his token still makes only the start call. Text is fixed,
   plus idea number, count, time and run ID. Worst case: a bug comments again and again or changes issues. Deleting the comment brings it back.
   Same day, from chat: planned ideas he filed may start by themselves. `builder-restart` makes the same start call with the same token, after `assign`
-  checked the same evidence as for Copilot. No new secret or permission; off unless variable `MAC_BUILDER_STARTS` is `on`. Limits: ideas filed by his
+  checked the evidence. No new secret or permission; off unless variable `MAC_BUILDER_STARTS` is `on`. Limits: ideas filed by his
   account only, plan and idea unedited, one per controller pass, one build by itself per idea, none under any open `factory:halt`. No limit on
   how many ideas a day. Worst case: someone who can file issues as him, or an idea he no longer wants, gets a build: up to 5 h of a Mac and 3,000 credits
   each, before anyone looks. Its PR still passes the same scans, review and checks. A deleted run counts as never built: the idea could start once more.
   To stop one: cancel its run, or close the idea before it starts. To stop all: `factory:halt`, or another value in the variable.
-  Same day, from chat: a build may start on another build's open PR before any review. New on the Mac: that PR's unreviewed code and title, public, from the
+  2026-12-29, from chat: repairs of a red `main` start the same way, though the factory App filed them. No new secret or permission, App not a trusted
+  author. `assignment.failing` proves each one before a Mac is used: App's account ID, its exact text, never edited, plan, job still red on `main` with
+  an error in an app or test file. New in the brief: those error lines, from a run of `main`'s own code, marked as data. Worst case: App key stolen,
+  or a merged test that prints misleading text while `main` is red → one unwanted build per idea, same limits, scans, review and checks as any.
+  2026-12-28, from chat: a build may start on another build's open PR before any review. New on the Mac: that PR's unreviewed code and title, public, from the
   builder itself, scanned at its push, `ci-core` green. No secret or permission added. Base, branch and what it stands on come from Linux jobs
   or main's code, never from the Mac. The build's own PR opens only after that merge. Its branch waits in between; text for the PR sits in the commit
   message, scanned before the push, checked and scanned again before it opens. Someone with write access could push another commit there: without the
@@ -342,6 +340,8 @@ Controller separates credentials by job. `assign`, `repair`, `builder-restart` a
 `factory-assign`; none checks out code. `design-relay` re-reads each input
 (bot design task, Copilot PR, owner comment, approval receipt, factory
 judge pick) before it assigns the designer or posts `@copilot` (ADR 0020).
+Since 2026-12-29 ([ADR 0026](decisions/0026-mac-builder-pilot.md)) `assign` gives Copilot no idea: its one write is the fixed request to review a major update. `repair`
+mentions `@copilot` on designs, and on other PRs only to merge `main`. Same token, fewer writes; no idea text or plan reaches the cloud agent from there.
 Judge pick only chooses among the round's variants; an injected round can
 steer the pick, never skip the build critic, CI or admission. `design`
 (no secret) holds `actions: write` only to dispatch the judge; `project`
@@ -407,7 +407,7 @@ controller writes receipts, after verified owner emoji on the card or an
 owner reply on the same source issue newer than the card (owner 2026-12-22:
 cards live on the idea; #79 hub closed). Free-text reply → quoted custom
 receipt (≤1000 chars, no HTML comments);
-assign tells Copilot to follow the owner's words.
+the Mac builder's brief carries the owner's words.
 Label or collapsed card alone cannot authorize. Reads and assignment not
 atomic: hold blocks next assignment, cannot cancel a started session.
 
@@ -429,7 +429,7 @@ larger blast radius; must be revocable.
 
 | Threat | Active control on `main` | Gap |
 | --- | --- | --- |
-| Prompt injection | [Planner](../.github/workflows/factory-planner.md) gates issue triggers by actor and author, with verified controller CodeQL finding, red-main and Agent QA judge ideas and a bounded retry path. Planner disables GitHub and bash tools. It also reads plans, owner comments and pull request code of ideas that land first: only plans the Actions bot posted, idea text from the owner or the factory, branches in this repository. Controller verifies decision receipts before assignment. | Allowlisted inputs and model output remain untrusted. A compromised account can still submit hostile input. |
+| Prompt injection | [Planner](../.github/workflows/factory-planner.md) gates issue triggers by actor and author, with verified controller red-main ideas and a bounded retry path. Planner disables GitHub and bash tools. It also reads plans, owner comments and pull request code of ideas that land first: only plans the Actions bot posted, idea text from the owner or the factory, branches in this repository. Of the idea itself: the owner's comments only, and error lines of `main`'s own CI runs, marked as data. Controller verifies decision receipts before assignment. | Allowlisted inputs and model output remain untrusted. A compromised account can still submit hostile input. |
 | Spoofed checks and agent-edited workflows | [Controller](../.github/workflows/factory-controller.yml) runs privileged jobs on `main` without executing PR code or consuming upstream artifacts. [CI](../.github/workflows/ci.yml) runs workflow syntax and invariant checks and rejects `pull_request_target`. The weekly digest lists merged guardrail changes. | PR code can weaken its own CI checks or emit a same-name Actions check. Actions App identity does not identify the workflow. Restricting environments to `main` would not protect secrets from a malicious workflow already merged there. |
 | Secrets and untrusted PRs | `ci-core` runs redacted Gitleaks over the tested commit's history (each PR branch in its own run; #338: an all-branch scan let one branch fail every run). PR CI jobs use read-only permissions and do not reference secrets. Controller separates credentials as described above. | These are properties of the checked-in workflows, not guarantees about GitHub settings or future PR changes. Gitleaks does not replace a privacy or scope gate. |
 | PII leaks | On pushes to `main`, the [controller](../.github/workflows/factory-controller.yml) runs the [privacy scan](../scripts/factory/privacy_scan.py). It checks added lines, touched paths and commit messages against the denylist, for the push as a whole and for each of its commits, and checks author and committer emails for GitHub noreply addresses. It returns a hit flag without printing matches. | The privacy scan does not cover agent branches, PR diffs, issues or comments. No general PII detection. Content is public before the scan; a scan error does not trigger a revert. A revert restores the tree, not history, and cannot retract copies. |
@@ -439,9 +439,9 @@ larger blast radius; must be revocable.
 
 Controller opens or reuses a PR restoring the pre-push tree. It applies
 `factory:halt` and `factory:privacy` to the revert PR, not the whole
-factory. Any open halt pauses fix and follow-up ideas, automatic Mac builder
+factory. Any open halt pauses repairs of a red `main`, automatic Mac builder
 starts, conflict fixes on the builder's PRs and most Project updates; merges
-and planned ideas for Copilot go on. The
+and Copilot's work on designs and major updates go on. The
 [card helper](../scripts/factory/health_cards.py) posts one generic
 `privacy check failed` card per push on the revert PR and labels it
 `needs:decision`; unanswered for a day → one mention. Owner reviews the revert.

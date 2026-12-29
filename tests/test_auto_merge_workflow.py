@@ -128,10 +128,15 @@ class AdmissionTests(unittest.TestCase):
         with patch.object(a, "issue_write", write), patch.object(a, "local_idea", return_value=True), \
                 patch.object(a, "green", return_value=True), patch.object(a, "finished", return_value=True), \
                 patch.object(a, "delivery_gate", return_value=([4], [], False)):
-            for change in ({"draft": True}, {"user": {"id": 198982749, "type": "Bot", "login": "Copilot"}}):
+            copilot = {"user": {"id": 198982749, "type": "Bot", "login": "Copilot"}}
+            for change in ({"draft": True}, copilot | {"labels": [{"name": "factory:design"}]}):
                 with patch.dict(self.p, change):
                     self.assertEqual(a.reconcile(7), f"closing_mismatch:{self.head}:{self.base}")
-            self.assertEqual(posted, [])  # A draft isn't waiting yet; Copilot can't act on a note.
+            self.assertEqual(posted, [])  # A draft isn't waiting yet; a design gets its rounds from Copilot.
+            with patch.dict(self.p, copilot | {"draft": True}):  # Handed to Copilot by hand: a person moves it on (ADR 0026).
+                self.assertEqual(a.reconcile(7), f"closing_mismatch:{self.head}:{self.base}")
+            self.assertEqual(len(posted), 1)
+            posted.clear(), self.comments.clear()
             for _ in range(2):
                 self.assertEqual(a.reconcile(7), f"closing_mismatch:{self.head}:{self.base}")
             self.p["body"] = "Fixes #4"
@@ -208,7 +213,7 @@ class AdmissionTests(unittest.TestCase):
         self.timelines[299], self.issue_comments[346] = [mention(346)], [owner_edited]
         self.q["mergeQueueEntry"] = None
         self.assertIsNone(a.reconcile(7))                                    # Edited marker binds nothing.
-        # Coordinator 2026-12-23 (#602 lacked #569): a Copilot PR records the gap once per head for repair's ask.
+        # Coordinator 2026-12-23 (#602 lacked #569): a Copilot PR says so too, once per head.
         posted = []
         def write(path, method, body):
             posted.append(body["body"])
@@ -218,7 +223,8 @@ class AdmissionTests(unittest.TestCase):
         with patch.object(a, "issue_write", write), patch.object(a, "finished", return_value=True):
             for _ in range(2):
                 self.assertEqual(a.reconcile(7), hold)
-        self.assertEqual(posted, [f"<!-- factory-admission-blocker:v1:{self.head}:batch_incomplete:346 -->"])
+        [note] = posted
+        self.assertTrue(note.startswith("Held: the description doesn't name #346") and note.endswith(a.HELD.format(self.head, "batch_incomplete")))
 
     def delivery(self, comments, body="Core gate.\n\n<!-- START COPILOT CODING AGENT SUFFIX -->\n\n- Fixes #596\n",
                  closes=((596, None),), commits=("Add Core gate",), managed=True, sweeps=1, linked=(),
@@ -310,24 +316,14 @@ class AdmissionTests(unittest.TestCase):
                                                       [self.head]))
             stale = [legacy, note(f"<!-- factory-delivery-recheck:v1:{self.head} -->", old)]
             self.assertEqual(self.delivery(stale)[2], [demoted])
-            # #587/#566: a commit message (or the builder's own text) still closes → no edit, visible blocker.
+            # #587/#566: a commit message (or the builder's own text) still closes → no edit, held with the way out.
+            last = a.HELD.format(self.head, "partial_delivery")
             for change in ({"commits": ("Fixes #596 core",)}, {"body": "Fixes #596\n" + demoted.replace("Part of", "Fixes")}):
                 reasons, posts, patches, _ = self.delivery([self.verdict("#596: partial")], **change)
-                self.assertEqual((reasons, patches), ([held], []))
-                self.assertEqual(posts, [f"<!-- factory-admission-blocker:v1:{self.head}:partial_delivery:596 -->"])
-            # Description round failed (#587: Copilot can't edit its suffix): a session after the ask → one note.
-            ask = dict(user={"login": "kivarsha"}, created_at="2026-12-23T06:00:00Z", updated_at="2026-12-23T06:00:00Z",
-                       body=f"@copilot …\n\n<!-- factory-blocker-fix:v1:{self.head}:partial_delivery -->")
-            session = {"performed_via_github_app": {"id": 1143301}}
-            self.timelines[7] = [session | {"event": "copilot_work_started", "created_at": "2026-12-23T06:01:00Z"},
-                                 session | {"event": "copilot_work_finished", "created_at": "2026-12-23T06:09:00Z"}]
-            reasons, posts, _, _ = self.delivery(self.comments + [ask], commits=("Fixes #596 core",), sweeps=2)
-            self.assertEqual((reasons, len(posts)), ([held, held], 1))
-            self.assertTrue(posts[0].endswith(f"<!-- factory-blocker-stuck:v1:{self.head}:partial_delivery -->"))
-            self.timelines.pop(7)
-            # #605/#573: literal `Part of #N` after its re-check wait → hold only, one marker, never an edit.
+                self.assertEqual((reasons, patches, [post.splitlines()[-1] for post in posts]), ([held], [], [last]))
+            # #605/#573: literal `Part of #N` after its re-check wait → hold only, one note, never an edit.
             vague = [self.verdict(bullet="The description says `Fixes #596`, not `Part of #N`."),
-                     note(f"<!-- factory-delivery-recheck:v1:{self.head} -->", old)]
+                     dict(user=bot, created_at=old, updated_at=old, body=f"<!-- factory-delivery-recheck:v1:{self.head} -->")]
             reasons, posts, patches, _ = self.delivery(vague, sweeps=2)
             self.assertEqual((reasons, patches, len(posts)), ([held, held], [], 1))
             # Inconclusive or unlisted → hold only.
@@ -460,10 +456,11 @@ class AdmissionTests(unittest.TestCase):
             # Another idea's link stays and still holds; so does a keyword that closes #596, whatever the line says.
             self.assertEqual(self.delivery([], body=body, closes=((596, None), (569, None)), linked=(596, 569))[0], [hold])
             self.assertEqual((self.unlinked, self.closes), ([596], [(569, None)]))
-            self.assertEqual(self.delivery([], body=body + "\n\nThis closes #596.")[:2], ([hold], []))
+            reasons, [note], *_ = self.delivery([], body=body + "\n\nThis closes #596.")
+            self.assertEqual((reasons, note.splitlines()[-1]), ([hold], a.HELD.format(self.head, "closing_mismatch")))
             # GitHub refuses: one note, still held. A person's own pull request keeps its links.
             reasons, posts, _, _ = self.delivery([], body=body, linked=(596,), refuse=True, sweeps=2)
-            self.assertEqual((reasons, len(posts), "refused to remove" in posts[0]), ([hold, hold], 1, True))
+            self.assertEqual((reasons, ["refused to remove" in post for post in posts]), ([hold, hold], [True, False]))  # And what holds it.
         with patch.dict(os.environ, FACTORY_OWNER_LOGIN="kivarsha"), patch.dict(
                 self.p, user={"id": 1, "type": "User", "login": "maintainer"}):
             self.assertEqual((self.delivery([], body=body, linked=(596,), managed=False)[0], self.unlinked), ([hold], []))
@@ -766,7 +763,9 @@ class AdmissionTests(unittest.TestCase):
             self.assertEqual(REVIEW_GATE(7, old, self.p), "review_fix")  # Same head: wait for the author.
             self.assertIsNone(REVIEW_GATE(7, new, self.p))  # Author pushed: admit, fail-open rules unchanged.
             copilot = self.p | {"user": {"id": 198982749, "type": "Bot", "login": "Copilot"}}
-            self.assertEqual(REVIEW_GATE(7, new, copilot), "review_fix")  # Copilot PRs keep the @copilot round.
+            self.assertIsNone(REVIEW_GATE(7, new, copilot))  # Nobody asks Copilot for that fix any more (ADR 0026).
+            design = copilot | {"labels": [{"name": "factory:design"}]}
+            self.assertEqual(REVIEW_GATE(7, new, design), "review_fix")  # A design keeps its @copilot round.
 
     def sensitive_pr(self, *files, body="", comments=(), changed=None):
         """(gate, rows, posted) for a PR over live-shaped comments: bot writes land in `rows`; `gate.lost` drops dispatches."""
@@ -942,33 +941,6 @@ class AdmissionTests(unittest.TestCase):
                 a.reconcile(7)
                 self.assertEqual((asked, self.writes), ([early], []))
             asked.clear()
-
-    def test_copilot_answer_without_a_push_goes_to_the_next_review(self):
-        # #684: both must-fix items were about the description, which Copilot can't edit. It posted the evidence as a
-        # reply and pushed nothing, so the PR waited for a new version that never came.
-        gate, rows, posted = self.sensitive_pr("App/BackupView.swift")
-        bot = {"id": 198982749, "type": "Bot", "login": "Copilot"}
-        def ask():
-            gate.add(f"@copilot Fix: https://github.com/{self.repo}/pull/7#issuecomment-{rows[-2]['id']}\n\n"
-                     f"<!-- factory-review-fix:v1:{self.head} -->", {"login": "maintainer", "id": 1})
-        gate(user=bot), gate.answer(self.verdict_text(self.head, "must-fix"))
-        self.assertEqual(gate(user=bot), "review_fix")
-        ask()
-        self.assertEqual(gate(user=bot), "review_fix")  # Its session may still push.
-        gate.add("Not mine.", {"login": "x", "id": 5})
-        self.assertEqual(gate(user=bot), "review_fix")
-        gate.add("The built app asks: \u201cScan the invite code\u201d.", bot)
-        self.assertEqual(gate(), "review_fix")  # A local author pushes.
-        self.assertEqual((gate(self.head, lambda: None, user=bot), len(posted)), ("review_waiting", 3))  # Green CI first.
-        self.assertEqual((gate(user=bot), posted[-1][1]["inputs"]["head_sha"]), ("review_waiting", self.head))
-        gate.answer(self.verdict_text(self.head, "must-fix"))
-        self.assertEqual(gate(user=bot), "review_fix")  # The old reply doesn't answer the new verdict.
-        ask(), gate.add("Same evidence.", bot)
-        self.assertEqual(gate(user=bot), "review_waiting")
-        gate.answer(self.verdict_text(self.head, "must-fix"))
-        self.assertEqual((gate(user=bot), posted[-1][0]), ("review_fix", "dispatches"))  # The third gets its round too; repair asks.
-        ask(), gate.add("Same evidence again.", bot)
-        self.assertEqual((gate(user=bot), posted[-1][1]["inputs"]["mode"]), ("review_waiting", "last"))
 
     def test_third_must_fix_gets_its_fix_round_before_the_last_review(self):
         # #699 and #718: the last review was asked a minute after the third must-fix, on the version it was about, and both

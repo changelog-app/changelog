@@ -16,7 +16,7 @@ extension QuickLogScreenshotTests {
     let app = try launchRadialFixture(clock: true)
     let bottle = app.buttons["logBottle"]
     let saveBottle = app.buttons["saveBottle"]
-    let banner = app.staticTexts["radialSavedBanner"]
+    let banner = app.staticTexts["savedBanner"]
     dragRadial(bottle, in: app, radius: 16)
     XCTAssertFalse(saveBottle.exists)
     XCTAssertFalse(banner.exists)
@@ -43,7 +43,7 @@ extension QuickLogScreenshotTests {
   @MainActor
   private func exerciseRadialNursing() throws {
     let app = try launchRadialFixture(clock: true)
-    let banner = app.staticTexts["radialSavedBanner"]
+    let banner = app.staticTexts["savedBanner"]
     dragRadial(app.buttons["logNursing"], in: app, radius: 120)
     waitForLabel(banner, "Feed started", in: app)
     let start = app.staticTexts.matching(
@@ -54,7 +54,7 @@ extension QuickLogScreenshotTests {
     XCTAssertTrue(stop.exists, "Releasing inside the hub must not activate Stop")
     // Stop sits just above mid-screen but below the middle of the safe area, so its ring opens up: 180 + 40.
     dragRadial(stop, in: app, radius: 66, degrees: 220)
-    let receipt = app.staticTexts.matching(identifier: "radialSavedBanner")
+    let receipt = app.staticTexts.matching(identifier: "savedBanner")
       .matching(NSPredicate(format: "label == %@", "Feed saved")).firstMatch
     XCTAssertTrue(
       receipt.waitForExistence(timeout: Self.busyTimeout), "Stop did not show a radial receipt")
@@ -71,20 +71,21 @@ extension QuickLogScreenshotTests {
   @MainActor
   func testStopNursingTapAfterRadialCancel() throws {
     let app = try launchRadialFixture(clock: false)
-    let start = app.buttons["logNursing"]
     let stop = app.buttons["stopNursing"]
     let running = element("runningFeed", in: app)
-    choose(app.buttons["Left"], from: start)
+    startNursing("Left", in: app)
     waitForLabel(running, "Nursing, left side", in: app)
     dragRadial(stop, in: app, radius: 16)
     XCTAssertTrue(stop.exists)
     XCTAssertTrue(running.exists)
-    XCTAssertFalse(app.staticTexts["radialSavedBanner"].exists)
+    let stopped = app.staticTexts.matching(identifier: "savedBanner")
+      .matching(NSPredicate(format: "label == %@", "Feed saved")).firstMatch
+    XCTAssertFalse(stopped.exists)
     tapWhenEnabled(stop)
     assertSaved("Feed saved", in: app)
     XCTAssertTrue(stop.waitForNonExistence(timeout: Self.busyTimeout))
 
-    choose(app.buttons["Right"], from: start)
+    startNursing("Right", in: app)
     waitForLabel(running, "Nursing, right side", in: app)
     tapWhenEnabled(stop)
     assertSaved("Feed saved", in: app)
@@ -116,7 +117,7 @@ extension QuickLogScreenshotTests {
     enterAmount("120", in: app)
     tapWhenEnabled(app.buttons["saveBottle"])
     XCTAssertTrue(app.buttons["saveBottle"].waitForNonExistence(timeout: Self.busyTimeout))
-    let banner = app.staticTexts["radialSavedBanner"]
+    let banner = app.staticTexts["savedBanner"]
     XCTAssertTrue(banner.waitForNonExistence(timeout: Self.busyTimeout))
 
     dragRadial(bottle, in: app, radius: 16)
@@ -152,7 +153,7 @@ extension QuickLogScreenshotTests {
 
       let log = app.buttons["logNursing"]
       for _ in 0..<3 where !log.isHittable { app.timelineList.swipeUp() }
-      choose(app.buttons["Both"], from: log)
+      startNursing("Both", in: app)
       let stop = app.buttons["stopNursing"].firstMatch
       XCTAssertTrue(stop.waitForExistence(timeout: Self.busyTimeout))
       XCTAssertTrue(stop.wait(for: \.isEnabled, toEqual: true, timeout: Self.busyTimeout))
@@ -202,7 +203,7 @@ extension QuickLogScreenshotTests {
     setRadialTextSize("large", in: app)
     dragRadial(app.buttons["logNursing"], in: app, radius: 120)
     try assertBackdatedTimer("runningFeed", in: app)
-    let banner = app.staticTexts["radialSavedBanner"]
+    let banner = app.staticTexts["savedBanner"]
     XCTAssertTrue(banner.waitForNonExistence(timeout: Self.busyTimeout))
     try captureRadialSlots([("stopNursing", "Stop nursing")], in: app)
   }
@@ -306,7 +307,7 @@ extension QuickLogScreenshotTests {
     XCTAssertGreaterThanOrEqual(clearance, 33, context)
     XCTAssertEqual(button.label, label)
     XCTAssertEqual(button.frame, frame)
-    XCTAssertFalse(app.staticTexts["radialSavedBanner"].exists)
+    XCTAssertFalse(app.staticTexts["savedBanner"].exists)
   }
 
   @MainActor

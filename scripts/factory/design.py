@@ -762,17 +762,13 @@ def reconcile(repo, allowed, model):
         except (KeyError, TypeError, ValueError, OSError, RuntimeError):
             print(f"::warning::Design round skipped for #{n}.")
     room = OPEN_MAX - len(tasks)
-
-    def runs(run_id):
-        return api(f"repos/{repo}/actions/runs/{int(run_id)}")
-
     for idea in sorted(ideas.values(), key=lambda i: (i["created_at"], i["number"])):
         if room <= 0:
             break
         if NEEDED not in labels(idea) or labels(idea) & STOPS or idea["number"] in tasks:
             continue
         try:
-            if not admitted_issue(idea["user"]["login"], idea, allowed, runs):
+            if not admitted_issue(idea["user"]["login"], idea, allowed):
                 continue
             actions.append(start(repo, idea, model, issues, pulls))
             room -= 1

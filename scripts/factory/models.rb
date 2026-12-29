@@ -6,8 +6,8 @@ require "yaml"
 # Roles pin a model family; `families` holds each family's pinned version (owner 2026-12-17: always latest; the
 # daily resolver bumps it). Workflows must match the resolved models.
 module FactoryModels
-  ROLES = %w[planner plan_critic threat_detection implementer implementer_sensitive build_critic final_critic dependabot qa_agent qa_judge designer].freeze
-  # Cross-family pairs: Opus plans, Astra attacks the plan; GPT builds, Sonnet critiques the build. No cheap tiers.
+  ROLES = %w[planner plan_critic threat_detection build_critic final_critic dependabot designer].freeze
+  # Cross-family pairs: Opus plans, Astra attacks the plan; Sonnet critiques the build. No cheap tiers.
   FAMILIES = {
     "opus" => /\Aclaude-opus-\d+(?:\.\d+)*\z/, "sonnet" => /\Aclaude-sonnet-\d+(?:\.\d+)*\z/,
     "astra" => /\Agpt-\d+(?:\.\d+)*-astra\z/, "sol" => /\Agpt-\d+(?:\.\d+)*-sol\z/
@@ -21,8 +21,7 @@ module FactoryModels
     "factory-planner.md" => { "planner" => "engine", "threat_detection" => "detector", "plan_critic" => "plan-critic" },
     "factory-review.md" => { "build_critic" => "engine", "final_critic" => "engine-last", "threat_detection" => "detector" },
     # Coordinator 2026-12-16: diagnose before stall uses the build critic's model.
-    "factory-diagnose.md" => { "build_critic" => "engine", "threat_detection" => "detector" },
-    "factory-qa-judge.md" => { "qa_judge" => "engine", "threat_detection" => "detector" }
+    "factory-diagnose.md" => { "build_critic" => "engine", "threat_detection" => "detector" }
   }.freeze
 
   def self.config(path)

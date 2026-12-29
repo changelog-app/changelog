@@ -24,19 +24,10 @@ extension QATourTests {
     if mode != .ax5 { captureWhenStates() }
     if mode == .ax5 { return }
     for kind in ["Diaper", "Nursing"] {
-      step("sheets-menu-\(kind.lowercased())", flow: "log-sheets", audit: false) {
+      step("sheets-button-\(kind.lowercased())", flow: "log-sheets", restore: cancelLogOverlay) {
         try tapLogControl(app.buttons["log\(kind)"])
-        let titles =
-          kind == "Diaper" ? ["Wet", "Dirty", "Mixed"] : ["Left", "Right", "Both", "No side"]
-        for title in titles {
-          try expect(app.buttons[title].waitForExistence(timeout: 10), "Missing \(title) action")
-        }
-      }
-      step("sheets-earlier-\(kind.lowercased())", flow: "log-sheets", restore: cancelLogOverlay) {
-        let earlier = app.buttons["menuEarlier"]
-        try tapLogControl(earlier.exists ? earlier : app.buttons["Earlier…"])
         let value = element("whenStepper")
-        try expect(value.waitForExistence(timeout: 10), "Earlier did not open the \(kind) sheet")
+        try expect(value.waitForExistence(timeout: 10), "The button did not open the \(kind) sheet")
         try expectTime(value, startsWith: "Now")
       }
     }
@@ -58,7 +49,7 @@ extension QATourTests {
   @MainActor
   private func saveBackdatedLogs() {
     let cases = [
-      ("Diaper", "Diaper, wet"), ("Bottle", "Bottle"), ("Pump", "Pump"),
+      ("Diaper", "Diaper, mixed"), ("Bottle", "Bottle"), ("Pump", "Pump"),
     ]
     for (kind, label) in cases {
       let arguments = logSheetArguments(at: "14:26:37")
@@ -71,7 +62,7 @@ extension QATourTests {
         if kind == "Diaper" {
           let saved = element("lastDiaper")
           try expect(
-            saved.wait(for: \.label, toEqual: "Diaper, wet, 15 minutes ago", timeout: 10),
+            saved.wait(for: \.label, toEqual: "Diaper, mixed, 15 minutes ago", timeout: 10),
             "Today did not read 15 minutes immediately")
         }
         try verifySavedTime("2:11 PM", label: label, arguments: arguments)

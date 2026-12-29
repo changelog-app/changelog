@@ -5,6 +5,7 @@ import json
 import os
 from pathlib import Path
 import re
+import subprocess
 from dataclasses import dataclass
 from enum import StrEnum
 
@@ -54,7 +55,14 @@ class PlanReason(StrEnum):
     RECOMMENDATION_LETTER = "recommendation_letter"
     PLANNER_DECIDES = "planner_decides"
     DESIGN_SHOTS = "design_shots"
+    BUILDER_FILES = "builder_files"
     VERIFICATION_ERROR = "verification_error"
+
+
+# What a retry tells the planner beyond the code.
+ADVICE = {PlanReason.BUILDER_FILES: (
+    "builder_files: the plan had a file in backticks that the Mac builder may not change, under .github/ or scripts/factory/ or a .git* file. "
+    "Take each one out. If the idea needs it, write the line By a person, with the path but no backticks")}
 
 
 class InvalidPlan(ValueError):
@@ -77,16 +85,6 @@ def verify_comment(comment, issue_number):
 
 def revision(issue):
     return tuple(hashlib.sha256(issue[key].encode("utf-8")).hexdigest() for key in ("title", "body"))
-
-
-def retry_actor(author):
-    """aw_context actor for a recovery dispatch. gh-aw's role gate checks it, and github-actions[bot] (the Agent QA
-    judge's issue author) has no repo role: name the owner, as the judge and diagnose dispatches do (#303, #353
-    skipped at pre_activation, run 50023707175). Admission still checks the author's judge and QA runs."""
-    from .canary import ACTIONS_LOGIN
-    from .owner_identity import owner_login
-
-    return owner_login() if author == ACTIONS_LOGIN else author
 
 
 def retry_context(issue_number, actor):
@@ -130,17 +128,13 @@ def admitted(actor: str, author: str, allowed_logins: frozenset[str]) -> bool:
     return actor.casefold() in allowed and author.casefold() in allowed
 
 
-def admitted_issue(actor: str, issue: dict, allowed_logins: frozenset[str], runs=None) -> bool:
-    """Allowlisted actor and author; the controller App on its exact canary, CodeQL or self-fix idea (a self-fix run
-    re-read through `runs(id)` when given); the Actions bot on an Agent QA judge idea whose runs verify through
-    `runs(id)` (judge ideas arrive only through planner recovery)."""
-    from .canary import ACTIONS_LOGIN, APP_LOGIN, verified
+def admitted_issue(actor: str, issue: dict, allowed_logins: frozenset[str]) -> bool:
+    """Allowlisted actor and author; the controller App on its exact red-main idea."""
+    from .canary import APP_LOGIN, main_red
 
     author = (issue.get("user") or {}).get("login")
     if actor == author == APP_LOGIN:
-        return verified(issue, runs)
-    if actor == author == ACTIONS_LOGIN:
-        return runs is not None and verified(issue, runs)
+        return main_red(issue) is not None
     return admitted(actor, author, allowed_logins)
 
 
@@ -294,11 +288,23 @@ def check_plan(plan, sensitive):
         raise InvalidPlan(PlanReason.DECISION_CONTEXT)
 
 
+def check_files(issue, body):
+    """Builder changes one file it may not → its whole build is refused at the end (#838: 110 min, every proof passed). In backticks =
+    the idea changes it (`assignment.PATHS`). A repair of a red `main` may name one: no Mac starts, a person does it (`assignment.failing`)."""
+    from scripts.mac_builder import refused
+    from .canary import red_idea
+
+    if not red_idea(issue) and any(refused(path) for path in re.findall(r"`([^`\s]+)`", body)):
+        raise InvalidPlan(PlanReason.BUILDER_FILES)
+
+
 def check_design(plan, approved, required=(), root=ROOT):
     """An idea with `design:approved` maps every approved mockup (`required`, from the design receipt) and any other
-    mockup it implements to a named PR screenshot; every mockup exists on main."""
+    mockup it implements to a named PR screenshot; every mockup exists on main: Git's list has it, also where the checkout
+    leaves the pictures out."""
     mapped = dict(plan.design_shots)
     if approved and (not mapped or not set(required) <= set(mapped)):
         raise InvalidPlan(PlanReason.DESIGN_SHOTS)
-    if any(not (root / path).is_file() for path in mapped):
+    if mapped and set(mapped) != set(subprocess.run(["git", "--literal-pathspecs", "ls-files", "-z", "--", *mapped], cwd=root,
+                                                    check=True, capture_output=True, text=True).stdout.split("\0")[:-1]):
         raise InvalidPlan(PlanReason.DESIGN_SHOTS)

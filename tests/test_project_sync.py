@@ -16,7 +16,7 @@ def rec(**kw):
     base = {"stage": "Shipped", "kind": "Idea", "filed": NOW - timedelta(days=2), "design_approved": None,
             "planned": NOW - timedelta(days=1, hours=20), "build_started": NOW - timedelta(days=1),
             "pr_opened": NOW - timedelta(hours=20), "merged": NOW - timedelta(hours=2), "testflight": None,
-            "build": None, "rounds": 3, "red": 1, "mac": 140, "lead_h": 46.04, "prs": [7], "closed": None}
+            "build": None, "rounds": 3, "red": 1, "mac": 140, "lead_h": 46.04, "prs": [7], "closed": None, "now": None}
     return base | kw
 
 
@@ -32,6 +32,8 @@ class ValuesTests(unittest.TestCase):
                           v["Shipped week"]), ("Shipped", "2026-12-20", "2026-12-20", 46.0, "2301", "it1"))
         v = ps.values(rec(stage="Planned", merged=None, lead_h=None, prs=[], rounds=0, red=0, mac=0), FIELDS, NOW)
         self.assertEqual((v["CI rounds"], v["Mac minutes"], v["Until"], v["Shipped week"]), (None, None, "2026-12-20", None))
+        building = ps.values(rec(stage="Building", merged=None, lead_h=None, prs=[], mac=48, now=("Waits for #8", NOW)), FIELDS, NOW)
+        self.assertEqual((building["Mac minutes"], building["Right now"], v["Right now"]), (48, "Waits for #8", None))
         shelved = ps.values(rec(stage="Shelved", merged=None, closed=NOW - timedelta(days=1)), FIELDS, NOW)
         self.assertEqual(shelved["Until"], "2026-12-19")
 
@@ -45,6 +47,12 @@ class ValuesTests(unittest.TestCase):
         self.assertIn('singleSelectOptionId:"O_Fixing"', ops[1])
         with self.assertRaises(ValueError):
             ps.changes("I_1", {"TestFlight build": "12 }){x}"}, {}, FIELDS)
+        says = lambda text: ps.changes("I_1", {"Right now": text}, {}, FIELDS)
+        self.assertIn('text:"Fix round 1 of 2, waits for a free Mac"', says("Fix round 1 of 2, waits for a free Mac")[0])
+        self.assertIn('text:"Waits for #7, #8 and #9"', says("Waits for #7, #8 and #9")[0])
+        for text in ("See https://example.test", "Waits for @someone", "Waits for <b>#8</b>", "waits", "Waits\nfor #8", 'Waits" for #8'):
+            with self.subTest(text=text), self.assertRaises(ValueError):
+                says(text)
 
     def test_writes_batch_updates_and_clears(self):
         ops = ps.changes("I_1", {"Stage": "Fixing", "Merged": None}, {"Merged": "2026-12-19"}, FIELDS) * 15
@@ -73,6 +81,23 @@ class GitHubTests(unittest.TestCase):
             self.assertEqual(ps.ensure_project("example")["number"], 1)
 
 
+class ViewTests(unittest.TestCase):
+    def test_a_view_he_arranged_gets_the_line_after_the_title_and_keeps_the_rest(self):
+        sent, line = [], FIELDS["Right now"]["id"]
+        specs = {v["name"]: v for v in ps.views(FIELDS)}
+        def view(name, *shown):
+            return {"id": f"V_{name}", "name": name, "filter": specs[name].get("filter"), "fields": {"nodes": [{"id": f} for f in shown]}}
+        have = [view(name, "F_title", "F_his") for name in specs if name != "Board"]
+        for board in (view("Board", "F_title", "F_his"), view("Board", "F_title", "F_his", line)):
+            sent.clear()
+            answer = {"node": {"views": {"nodes": [board, *have]}}}
+            with patch.object(ps, "graphql", side_effect=lambda query, **v: sent.append(v["i"]) if "i" in v else answer):
+                ps.ensure_views("example", {"id": "P", "number": 1}, FIELDS)
+            shown = {i["viewId"]: i["configuration"]["visibleFieldIds"] for i in sent}
+            self.assertEqual(shown.get("V_Board"), ["F_title", line, "F_his"] if line not in [f["id"] for f in board["fields"]["nodes"]] else None)
+            self.assertNotIn("V_Off-factory PRs", shown)
+
+
 class FullTests(unittest.TestCase):
     def test_a_new_stage_gets_its_column_where_it_belongs_and_the_others_keep_theirs(self):
         def field(name, kind, options):
@@ -89,20 +114,31 @@ class FullTests(unittest.TestCase):
         self.assertEqual(names[names.index("Building") + 1], "Built, waiting")
         self.assertEqual([o["name"] for o in change["singleSelectOptions"] if "id" not in o], ["Built, waiting"])
 
-    def test_a_mac_build_counts_before_the_idea_has_a_pr(self):
+    def test_a_mac_build_and_its_minutes_count_before_the_idea_has_a_pr(self):
         run = {"id": 9, "path": ".github/workflows/mac-builder.yml", "event": "workflow_dispatch", "run_attempt": 1,
                "run_number": 1, "head_sha": "a", "html_url": "https://example.test/run", "status": "in_progress",
                "display_title": "Mac builder pilot, idea 1", "created_at": "2026-12-20T11:00:00Z",
                "updated_at": "2026-12-20T11:30:00Z"}
         idea = item(1, node="N1", url="https://example.test/1", closed=None, assignees=[], labels=["plan:posted"])
+        early = run | {"id": 8, "status": "completed", "conclusion": "failure", "created_at": "2026-12-20T09:00:00Z"}
+        mac = {"id": 1, "name": "build", "labels": ["xcode-27"], "runner_name": "Mac", "created_at": "2026-12-20T09:00:00Z",
+               "started_at": "2026-12-20T09:00:00Z", "completed_at": "2026-12-20T09:48:00Z", "conclusion": "failure"}
+        jobs = {8: [mac], 9: [mac | {"started_at": "2026-12-20T11:10:00Z", "completed_at": None, "conclusion": None}]}
+        def get(_, path):
+            if "/jobs?" in path:
+                return {"jobs": jobs[int(path.split("/runs/")[1].split("/")[0])]}
+            return [] if "/matching-refs/" in path else {"total_count": 2, "workflow_runs": [run, early]}
         with patch.multiple(ps, ensure_project=lambda org: {"id": "P", "number": 1}, ensure_fields=lambda pid: FIELDS,
                             ensure_views=lambda *_: None, project_items=lambda *_: {}, report=lambda lines: None,
                             add_items=lambda pid, nodes: {1: "I1"}), \
                 patch.multiple(ps.flow_fetch, items=lambda source: {1: idea}, timelines=lambda source, rows: {1: []}), \
-                patch.object(ps.flow_fetch.Source, "get", lambda _, path: [] if "/matching-refs/" in path else {"workflow_runs": [run]}), \
+                patch.object(ps.flow_fetch.Source, "get", get), \
                 patch.object(ps, "write") as write:
             ps.sync("example/project", NOW, 10, 100)
-        self.assertIn('"O_Building"', write.call_args[0][1][-1])
+        ops = write.call_args[0][1]
+        self.assertIn('"O_Building"', ops[-1])
+        self.assertTrue(any("number:48.0" in op for op in ops))
+        self.assertTrue(any('text:"Being built on a Mac"' in op for op in ops))
 
 
 class SelectTests(unittest.TestCase):

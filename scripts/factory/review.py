@@ -48,7 +48,7 @@ SENSITIVE = (".github/*", "scripts/*", "tests/*", "supabase/*", "agents.md", "*/
                  "credential", "push")))
 PLAIN_PATH = re.compile(r"[\w./+-]{1,200}")
 # ci-core recompiles these from their prompts and fails on any difference.
-LOCKS = {f".github/workflows/factory-{name}.lock.yml" for name in ("planner", "review", "diagnose", "qa-judge")}
+LOCKS = {f".github/workflows/factory-{name}.lock.yml" for name in ("planner", "review", "diagnose")}
 EMPTY_BLOB = "e69de29bb2d1d6434b8b29ae775ad8c2e48c5391"
 BINDING_DOCS = ("docs/decisions/*", "docs/sync-design.md", "docs/threat-model.md")
 # Route posts this when the run ends without a usable verdict: admission acts now, not after WAIT (#223).
@@ -79,9 +79,23 @@ def bot(c):
     return (c.get("user") or {}).get("id") == BOT_ID and c["created_at"] == c["updated_at"]
 
 
+def decides(text):
+    """A comment of the owner's account on an idea is his word or a factory call: one rule for planner, builder and critic. Neither: notes
+    the coordinator signs, commands, what the factory posts with his token. Whose account it is the caller checks first."""
+    return text.startswith("Decided by factory: ") or not (
+        COORDINATOR.search(text) or text.lstrip().startswith(("/", "@copilot")) or "<!-- factory-" in text)
+
+
 # One entry per issue; its text runs on over directly following lines, up to a blank one.
 DELIVERY = re.compile(r"\nDelivery:\n+((?:- #[1-9]\d*: (?:complete|partial|inconclusive)\b[^\n]*(?:\n(?!- #)[^\n]*\S[^\n]*)*(?:\n\s*|$))+"
                       r"|- none[ \t]*(?:\n|$))")
+
+
+def entries(body):
+    """[(issue, state, text)] from a verdict's Delivery section, [] for `- none`, None without one."""
+    section = DELIVERY.search(body or "")
+    return section and [(int(n), state, text.strip()) for n, state, text in
+                        re.findall(r"(?m)^- #([1-9]\d*): (\w+)((?:.|\n(?!- #|[ \t]*(?:\n|$)))*)", section[1])]
 
 
 def delivery(body):
@@ -89,14 +103,13 @@ def delivery(body):
     needs evidence per criterion), {} for `- none` (no plan linked), else None: no section, or one issue given two
     different states. A state may carry text (#699: `partial — the two test gaps remain` was deleted as malformed), but
     only a bare `complete` counts: `complete, but X is untested` is `inconclusive`."""
-    section = DELIVERY.search(body or "")
-    if not section:
+    rows, found = entries(body), {}
+    if rows is None:
         return None
-    found = {}
-    for number, status, text in re.findall(r"(?m)^- #([1-9]\d*): (\w+)((?:.|\n(?!- #|[ \t]*(?:\n|$)))*)", section[1]):
-        if status == "complete" and text.strip():
+    for number, status, text in rows:
+        if status == "complete" and text:
             status = "inconclusive"
-        if found.setdefault(int(number), status) != status:
+        if found.setdefault(number, status) != status:
             return None
     return found
 
@@ -542,16 +555,10 @@ def history(thread, pr, last):
             + ("\n\n".join(map(quoted, replies[-10:])) or "none") + "\n\n")
 
 
-def answered(comments, answer, author=None):
-    """Copilot replied to the fix round for this verdict. If the version is still the same, the reply is the fix (#684).
-    `author`: a local PR's account ID; its reply links the verdict (#699), so a progress note ends no round."""
+def answered(comments, answer, author):
+    """The author answered this verdict with its link (#699) instead of a push. A progress note links none and ends no round."""
     link = re.compile(rf"#issuecomment-{answer['id']}\b")
-    if author is not None:
-        return any((c.get("user") or {}).get("id") == author and link.search(c["body"]) and "<!-- factory-" not in c["body"]
-                   for c in comments)
-    asked = [i for i, c in enumerate(comments) if is_owner(c.get("user") or {}) and FIX in c["body"]
-             and link.search(c["body"])]
-    return bool(asked) and any((c.get("user") or {}).get("id") == COPILOT_ID for c in comments[asked[-1] + 1:])
+    return any((c.get("user") or {}).get("id") == author and link.search(c["body"]) and "<!-- factory-" not in c["body"] for c in comments)
 
 
 def quoted(body):
@@ -590,14 +597,13 @@ def collect():
         receipts = [c["body"] for c in rows if bot(c) and c["body"].startswith(("Recorded your choice", "Recorded your answer"))]
         if receipts:
             decisions.append(prefix + receipts[-1].split("\n\n<!--", 1)[0][:2_000])
-        # #631 (coordinator 2026-12-24): the owner's own unedited comments on the idea after its plan decide too, and so
-        # do factory calls made there, by the bot or signed by the coordinator.
+        # #631 (coordinator 2026-12-24): the owner's own unedited comments on the idea decide too, and so do factory calls made
+        # there, by the bot or signed by the coordinator. Those before the plan went into it (`upcoming.own`), also against the issue.
         for c in rows if len(plans) == 1 else ():
-            mine = is_owner(c.get("user") or {})
-            called = (mine or bot(c)) and c["body"].startswith("Decided by factory: ")
-            if (c["created_at"] == c["updated_at"] and c["created_at"] > plans[0]["created_at"]
-                    and (called or mine and not COORDINATOR.search(c["body"]))):
-                decisions.append(f"{prefix}{'Factory decision' if called else 'Owner comment'} after the plan "
+            called = c["body"].startswith("Decided by factory: ")
+            if c["created_at"] == c["updated_at"] and (is_owner(c.get("user") or {}) and decides(c["body"]) or called and bot(c)):
+                when = "after" if c["created_at"] > plans[0]["created_at"] else "before"
+                decisions.append(f"{prefix}{'Factory decision' if called else 'Owner comment'} {when} the plan "
                                  f"({c['html_url']}):\n\n" + quoted(c["body"]))
     root = Path(__file__).resolve().parents[2]  # This checkout of main.
     plan = "\n\n".join(found) or ("No linked plan found. Judge the diff against the pull request description and these "

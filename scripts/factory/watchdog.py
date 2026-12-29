@@ -10,7 +10,7 @@ import time
 
 BOT_ID = 41898282
 # Bot log (owner 2026-12-22: #147 Factory status retired). Closed #84 (the old autonomy gate) keeps machine-read lines:
-# gate verdicts, drill stages, daily flakes, Agent QA judge summaries, coordinator notes. Nothing there needs the owner.
+# gate verdicts, drill stages, daily flakes, coordinator notes. Nothing there needs the owner.
 LOG = 84
 COPILOT_ID = 198982749
 DEPENDABOT_ID = 49699333
@@ -18,6 +18,8 @@ DEPENDABOT_ID = 49699333
 # (#749 waited on `Fixes #736. The plan's one-word fix.`).
 NAMES = r"(?im)^\s*(?:- )?(?:fix(?:es|ed)?|clos(?:e|es|ed)|resolv(?:e|es|ed)%s) +#([1-9]\d*)\b"
 FIXES, LINKS = re.compile(NAMES % ""), re.compile(NAMES % "|part of")
+PART = re.compile(r"(?im)^\s*(?:- )?part of +#([1-9]\d*)\b")
+PART_LINE = re.compile(r"(?im)^\s*(?:- )?part of +#([1-9]\d*)[. \t]*$")  # Nothing else on it.
 
 
 def timestamp(value):

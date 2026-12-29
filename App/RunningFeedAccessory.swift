@@ -32,7 +32,8 @@ struct RunningFeedAccessory: View {
 
   @ViewBuilder private func slots(_ summary: Summary) -> some View {
     if summary.openNursing != nil {
-      NursingSlot(store: store, accessory: true)
+      // Shown only while nursing: this slot is always Stop.
+      NursingSlot(store: store, accessory: true) {}
     }
     if includesSwitch, let open = summary.openNursing {
       NursingSwitchButton(current: summary.openSide) { side in

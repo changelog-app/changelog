@@ -38,7 +38,8 @@ extension QuickLogScreenshotTests {
     assertOneStop(in: app)
     try shoot(app, named: "main-trends-nursing-light")
     today.tap()
-    XCTAssertTrue(app.buttons["logBottle"].wait(for: \.isHittable, toEqual: true, timeout: 10))
+    XCTAssertTrue(
+      app.buttons["logBottle"].wait(for: \.isHittable, toEqual: true, timeout: Self.busyTimeout))
     drag(list, from: 0.7, to: 0.42)
     try shoot(app, named: "main-half-nursing-light")
 
@@ -59,7 +60,8 @@ extension QuickLogScreenshotTests {
 
     app.tabBars.buttons["Today"].tap()
     for id in Self.logButtons {
-      XCTAssertTrue(app.buttons[id].wait(for: \.isHittable, toEqual: true, timeout: 10), id)
+      XCTAssertTrue(
+        app.buttons[id].wait(for: \.isHittable, toEqual: true, timeout: Self.busyTimeout), id)
     }
     try shoot(app, named: "main-top-light")
     drag(app.timelineList, from: 0.7, to: 0.42)
@@ -131,7 +133,7 @@ extension QuickLogScreenshotTests {
   @MainActor
   private func assertOneStop(in app: XCUIApplication) {
     let stop = app.buttons.matching(identifier: "stopNursing")
-    XCTAssertTrue(stop.firstMatch.wait(for: \.isHittable, toEqual: true, timeout: 10))
+    XCTAssertTrue(stop.firstMatch.wait(for: \.isHittable, toEqual: true, timeout: Self.busyTimeout))
     XCTAssertEqual(stop.allElementsBoundByIndex.filter(\.isHittable).count, 1)
   }
 }

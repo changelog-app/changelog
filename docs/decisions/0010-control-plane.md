@@ -13,8 +13,10 @@ trusted checks (`factory/invariants|privacy|plan-scope|review`, App
 and Pages dashboard (pinned #147 Factory status replaced it; #147 itself retired 2026-12-22). 2026-12-15
 (#97 gap): Swift CodeQL returns inside CI job `build` (nightly on main tip since owner
 2026-12-18 Mac budget); any finding fails it. No upload (default setup, kept for actions, python, ruby,
-blocks advanced uploads). Controller opens one verified `factory:codeql`
-idea per rule + file (coordinator relay 2026-12-15). Owner 2026-12-15: factory/docs-only
+blocks advanced uploads). Owner, 2026-12-29, from chat: the Mac builder makes all app changes, and the factory files its own
+tickets only when `main` breaks; someone has to notice recurring failures. So a finding opens no idea (until then one
+`factory:codeql` idea per rule + file, coordinator relay 2026-12-15; none was ever filed). It still turns the scan red, and the
+controller posts one lasting bot-log line (#84) per finding with the run, without the finding's text (`autonomy.scan_notices`). Owner 2026-12-15: factory/docs-only
 PRs skip ci-ios (job `paths`, `scripts/ci_paths.py` `TRIGGERS`). Owner 2026-12-26 (chat, coordinator relay; changes his
 2026-12-20 call that merge groups compile): merge groups start no Mac job. 115 compiles since then found no failure and 47
 lost their Mac; app PRs queued 43 min on average, 10 without it. Accepted risk: two PRs that don't build together reach
@@ -66,7 +68,8 @@ arm a PR outside the App-controlled handoff.
 
 Bounded repair may use `GH_AW_AGENT_TOKEN` in `factory-assign` to post a
 fixed, head-bound repair request as the owner; bot mentions do not wake
-Copilot. That write runs from `main`: no checkout, artifact download or PR
+Copilot. Since 2026-12-29 only on designs, and the merge of `main` elsewhere
+([owner, from chat](https://github.com/changelog-app/changelog/pull/858#issuecomment-8184135414), [ADR 0026](0026-mac-builder-pilot.md)). That write runs from `main`: no checkout, artifact download or PR
 code. Reporting uses the Actions token. Same token, same environment starts
 `mac-builder.yml` ([ADR 0026](0026-mac-builder-pilot.md)): fix rounds in `repair`,
 lost builds and the owner's planned ideas in `builder-restart` (owner

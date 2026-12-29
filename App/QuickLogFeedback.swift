@@ -210,7 +210,7 @@ struct JournalFeedback: View {
   var showsFailures = false
   /// The height of the list with this footer.
   var room: CGFloat?
-  /// Offers Edit after a save from a ring.
+  /// Set on Today: a new entry is followed by its details with Undo and Edit.
   var edit: ((TimelineEntry) -> Void)?
   private static let failuresInFull = 2
   private static let failuresHeight: CGFloat = 260
@@ -275,18 +275,13 @@ struct JournalFeedback: View {
   @ViewBuilder private func banner(hiding removalID: UUID?) -> some View {
     if case .saved(let event) = store.banner, event.id == removalID {
       EmptyView()
-    } else if let edit, let receipt = radialReceipt {
+    } else if let edit, let receipt = store.receipt {
       RadialSavedBanner(receipt: receipt, store: store, room: roomAboveTray, edit: edit)
     } else if let banner = store.banner {
       QuickLogBanner(banner: banner, phase: store.phase, undoStop: undoNursingStop) {
         Task { await store.refresh() }
       }
     }
-  }
-
-  private var radialReceipt: RadialReceipt? {
-    guard case .saved(let event) = store.banner else { return nil }
-    return store.radialMinutes(for: event.id).map { RadialReceipt(event: event, minutes: $0) }
   }
 
   private var undoNursingStop: (() -> Void)? {

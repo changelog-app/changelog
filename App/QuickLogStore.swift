@@ -30,6 +30,7 @@ final class QuickLogStore {
   private var retryAnchors: [UUID: UUID] = [:]
   private var pendingRadialMinutes: [UUID: Int] = [:]
   private var confirmedRadial: (id: UUID, minutes: Int)?
+  private var confirmedReceipt: SavedReceipt?
   private(set) var pastFeedStops: [UUID: CareEvent] = [:]
   let undoClock: RemovalUndoClock
   let removalGeneration = RemovalGeneration()
@@ -118,6 +119,11 @@ final class QuickLogStore {
       phase = previousPhase
       throw error
     }
+  }
+
+  /// Set while the banner reports an entry logged just now.
+  var receipt: SavedReceipt? {
+    if case .saved = banner { confirmedReceipt } else { nil }
   }
 
   func radialMinutes(for id: UUID) -> Int? {
@@ -250,6 +256,7 @@ extension QuickLogStore {
     retryAnchors.removeAll()
     pendingRadialMinutes.removeAll()
     confirmedRadial = nil
+    confirmedReceipt = nil
     pastFeedStops.removeAll()
     failures.removeAll()
     syncState = nil
@@ -347,6 +354,9 @@ extension QuickLogStore {
     }
     if offerUndo { updateUndo(for: event) }
     confirmedRadial = pendingRadialMinutes[event.id].map { (event.id, $0) }
+    confirmedReceipt = SavedReceipt(
+      event, end: pastFeedStops[event.id]?.date, radialMinutes: pendingRadialMinutes[event.id],
+      now: clock())
     forget(event.id)
     show(.saved(event), id: event.id)
     phase = .ready

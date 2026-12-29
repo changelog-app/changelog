@@ -5,8 +5,8 @@ import json
 import re
 
 from scripts.factory.planner import (
-    ACTION_BOT_ID, check_design, PLAN_FAILED_LABEL, PLAN_FAILED_MARKER, InvalidPlan, PlanReason, admitted_issue, check_plan,
-    form_requires_decision, parse_comment, retry_actor, retry_context, revision, verify_comment,
+    ACTION_BOT_ID, check_design, PLAN_FAILED_LABEL, PLAN_FAILED_MARKER, InvalidPlan, PlanReason, admitted_issue, check_files, check_plan,
+    form_requires_decision, parse_comment, retry_context, revision, verify_comment,
 )
 
 
@@ -23,12 +23,12 @@ def bot(comment):
     return (comment.get("user") or {}).get("id") == ACTION_BOT_ID
 
 
-def eligible(issue, allowed, runs=None):
-    """Open, unassigned, unstopped idea from an allowlisted author (or the exact canary)."""
+def eligible(issue, allowed):
+    """Open, unassigned, unstopped idea from an allowlisted author (or the exact factory one)."""
     labels = {label["name"] for label in issue["labels"]}
     if "pull_request" in issue or issue["state"] != "open" or labels & STOPS or issue["assignees"]:
         return False
-    if not admitted_issue(issue["user"]["login"], issue, allowed, runs):
+    if not admitted_issue(issue["user"]["login"], issue, allowed):
         return False
     try:
         form_requires_decision(issue["body"])
@@ -58,7 +58,7 @@ def retry(repo, issue, comments, reason, write_json):
     write_json(f"{path}/comments", "POST", {"body": f"{PREFIX}{spent + 1}:{title}:{body} -->"})
     write_json(f"repos/{repo}/{WORKFLOW}/dispatches", "POST", {"ref": "main", "inputs": {
         "issue_number": str(number), "reason": reason, "title_hash": title, "input_hash": body,
-        "aw_context": json.dumps(retry_context(number, retry_actor(issue["user"]["login"]))),
+        "aw_context": json.dumps(retry_context(number, issue["user"]["login"])),
     }})
     return True
 
@@ -101,6 +101,7 @@ def resume(repo, issue, comments, plan_comment, write_json):
         verify_comment(plan_comment, number)
         plan = parse_comment(plan_comment["body"])
         check_plan(plan, form_requires_decision(issue["body"]))
+        check_files(issue, plan_comment["body"])
         verify_design(repo, issue, plan)
     except InvalidPlan as error:
         # It would fail every wake without a trace: drop it and spend the bounded retry. #690 (2026-12-24): the security
@@ -144,7 +145,7 @@ def reconcile(repo, issue, now, allowed, api, write_json):
     the planner's per-issue concurrency queues runs and its dedupe refuses a second plan."""
     if corrected(repo, issue, api, write_json):
         return
-    if not eligible(issue, allowed, lambda run: api(f"repos/{repo}/actions/runs/{int(run)}")):
+    if not eligible(issue, allowed):
         return
     number = issue["number"]
     comments = api(f"repos/{repo}/issues/{number}/comments?per_page=100", paginate=True)

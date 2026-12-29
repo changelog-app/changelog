@@ -14,7 +14,7 @@ from scripts.factory import planner_followup as followup
 from scripts.factory import planner_recovery as recovery
 from scripts.factory import upcoming
 from scripts.factory.planner import (
-    OWNER_DECISIONS, InvalidPlan, PlanReason, admitted, check_plan, form_requires_decision, parse_comment, parse_plan,
+    OWNER_DECISIONS, InvalidPlan, PlanReason, admitted, admitted_issue, check_plan, form_requires_decision, parse_comment, parse_plan,
     sensitive_areas,
     recommendation_letter,
 )
@@ -63,8 +63,7 @@ class AdmissionTests(unittest.TestCase):
         self.assertIn("needs.pre_activation.outputs.activated == 'true'", dedupe["if"])
         self.assertTrue(jobs["activation"]["if"].strip().endswith("&& (needs.deduplicate.outputs.admit == 'true')"))
         self.assertEqual(dedupe["environment"], "factory")
-        # actions: read verifies Agent QA judge runs behind factory:qa ideas (ADR 0018).
-        self.assertEqual(dedupe["permissions"], {"actions": "read", "contents": "read", "issues": "read"})
+        self.assertEqual(dedupe["permissions"], {"contents": "read", "issues": "read"})
         self.assertNotIn("COPILOT_GITHUB_TOKEN", json.dumps(dedupe))
 
     def test_both_identities_must_be_explicitly_allowed(self):
@@ -74,6 +73,16 @@ class AdmissionTests(unittest.TestCase):
         self.assertFalse(admitted("kivarsha", "outsider", allowed))
         self.assertFalse(admitted("kivarsha", "kivarsha", frozenset()))
         self.assertFalse(admitted("kivarsha", "kivarsha", frozenset({"kivarsha", ""})))
+
+    def test_an_old_agent_qa_finding_is_never_planned_again(self):
+        from scripts.factory.canary import CONTEXT_BOT, planner_output
+
+        issue = {"user": {"login": "github-actions[bot]", "id": CONTEXT_BOT, "type": "Bot"}, "title": "QA: Bottle",
+                 "body": "### Problem", "labels": [{"name": "factory:qa"}]}
+        for actor in ("github-actions[bot]", "kivarsha"):
+            self.assertFalse(admitted_issue(actor, issue, frozenset({"kivarsha"})))
+        out = StringIO()
+        self.assertEqual((planner_output(issue, out), out.getvalue()), (1, ""))
 
 
 @patch.dict(os.environ, {"GITHUB_REPOSITORY": REPO})
@@ -285,6 +294,17 @@ class PlanTests(unittest.TestCase):
             with self.subTest(required=required, shots=shots), self.assertRaises(InvalidPlan) as error:
                 check_design(parse_plan(json.dumps(example() | {"design_shots": shots})), approved, required)
             self.assertEqual(error.exception.reason, PlanReason.DESIGN_SHOTS)
+        with tempfile.TemporaryDirectory() as root:  # The controller's checkout: on Git's list, picture left out.
+            subprocess.run(["git", "init", "-q", root], check=True)
+            (Path(root) / mockup).parent.mkdir(parents=True)
+            for name in (mockup, mockup.replace("light", "night")):
+                (Path(root) / name).touch()
+            subprocess.run(["git", "-C", root, "add", mockup], check=True)
+            (Path(root) / mockup).unlink()
+            check_design(plan, True, [mockup], root)
+            with self.assertRaises(InvalidPlan):
+                check_design(parse_plan(json.dumps(example() | {"design_shots": {mockup.replace("light", "night"): "a"}})),
+                             False, root=root)
 
     def test_rejects_duplicate_keys_and_large_or_malformed_output(self):
         for raw, reason in (('{"risk":"low","risk":"high"}', "bad_keys"),
@@ -386,6 +406,25 @@ class FollowupTests(unittest.TestCase):
         self.assertEqual((result, summary, writes), (0, "", []))
         self.assertIn("decision_needed=false\n", output)
         self.assertIn("input_hash=", output)
+
+    def test_a_plan_with_a_file_the_builder_may_not_change_is_made_again(self):
+        # #798 named two; #838 changed one, and its finished build was refused after 110 minutes.
+        def plan(line):
+            return self.valid_body.replace("\n", f"\n{line}\n", 1)
+        for path in (".github/agent-qa/areas.json", ".github/mac-builder/prompt.md", "scripts/factory/flow.py", ".gitignore"):
+            with self.subTest(path):
+                writes = self.invoke(self.original_event, plan(f"- `App/Today.swift`, `{path}`"))[3]
+                self.assertEqual(writes[-1][1]["inputs"]["reason"], "builder_files")
+        retry = {"inputs": writes[-1][1]["inputs"], "sender": {"id": followup.ACTION_BOT_ID}}
+        output = self.invoke(retry, self.bad_body, preflight=True)[1]
+        self.assertIn("under .github/ or scripts/factory/", output)
+        self.assertEqual((output.count("\n"), "`" in output), (1, False))  # The prompt has it between backticks.
+        for line in ("- `App/Today.swift`, `scripts/screenshot-sets/today.json`",
+                     "By a person, in a separate pull request: .github/workflows/ci.yml, a longer limit."):
+            with self.subTest(line):
+                self.assertEqual(self.invoke(self.original_event, plan(line))[::3], (0, []))
+        # A repair of a red `main` that needs one goes to a person as a whole: `assignment.failing` reads it from the plan.
+        followup.check_files(self.issue | {"user": {"id": 368122559}, "body": "<!-- factory-main-red:"}, plan("`.github/workflows/ci.yml`"))
 
     def test_small_idea_leaves_the_critic_out_without_a_flag(self):
         def critic(line, plan=None, issue=None):
@@ -560,7 +599,7 @@ class UpcomingTests(unittest.TestCase):
                  ("supabase/migrations/1.sql", "added"), ("App/Huge.swift", "modified"),
                  ("App/Half.swift", "modified")))]}
         rows = {1: [said("Before the plan.", 1), said(plan + "\n\n> Generated by x", 2, self.BOT), said("Correction.", 3),
-                    said("Outsider.", 4, {"login": "someone", "id": 5})], 2: []}
+                    said("Outsider.", 4, {"login": "someone", "id": 5})], 2: [], 3: []}
         queries = []
         with tempfile.TemporaryDirectory() as folder, \
                 patch.object(upcoming, "comments", lambda repo, n: rows[n]), \
@@ -575,9 +614,10 @@ class UpcomingTests(unittest.TestCase):
             self.assertEqual((out / "9/App/New.swift").read_text(), "struct New {}")
             self.assertEqual((out / "9/supabase/migrations/1.sql").read_text(), "select 1;")
             self.assertEqual(len(list((out / "9").rglob("*.*"))), 2)
-            self.assertEqual((Path(folder) / "output").read_text(), (
-                "text<<EOF_AHEAD\n1. #1 Idea 1: `/tmp/gh-aw/ahead/1.md`. Open as #9 on branch `mac-builder/1-1`, its files: "
-                "`/tmp/gh-aw/ahead/9/`\n2. #2 Idea 2: `/tmp/gh-aw/ahead/2.md`\nEOF_AHEAD\n"))
+            self.assertEqual(re.sub(r"EOF_\w{32}", "EOF", (Path(folder) / "output").read_text()), (
+                "text<<EOF\n1. #1 Idea 1: `/tmp/gh-aw/ahead/1.md`. Open as #9 on branch `mac-builder/1-1`, its files: "
+                "`/tmp/gh-aw/ahead/9/`\n2. #2 Idea 2: `/tmp/gh-aw/ahead/2.md`\nEOF\n"
+                "said<<EOF\nNone.\nEOF\nfails<<EOF\nNothing, this idea is no repair.\nEOF\n"))
         self.assertEqual(len(queries), 1)
         self.assertNotIn("1" * 40, queries[0])
         for text in ("Plan 1.", "- [ ] Test:", "Correction.", "What it does.",
@@ -589,6 +629,36 @@ class UpcomingTests(unittest.TestCase):
             self.assertNotIn(text, first)
         self.assertIn("No plan yet", second)
         self.assertNotIn("Text 2", second)
+
+    def test_the_owners_comments_and_what_fails_on_main_reach_the_planner(self):
+        # #857: cause and fix stood on the idea before its plan. Neither the planner nor the builder saw them.
+        rows = [{"user": user, "body": body, "created_at": at} for user, body, at in (
+            (self.OWNER, "Cause: the text is too long.", "1"), ({"login": "someone", "id": 5}, "Do this instead.", "2"),
+            (self.BOT, "Bot line.", "3"), (None, "Deleted account.", "4"), (self.OWNER, "/replan", "5"),
+            (self.OWNER, "Posted for him. <!-- factory-x:v1 -->", "6"), (self.OWNER, "No longer parked.", "7"),
+            (self.OWNER, "Coordinator: on hold.", "8"))]
+        said = "1:\nCause: the text is too long.\n\n7:\nNo longer parked."
+        red, normal = {"number": 1, "user": {"id": upcoming.APP_ID}, "labels": [], "body": "<!-- factory-main-red:"}, {
+            "number": 1, "user": self.OWNER, "labels": [], "body": "<!-- factory-main-red:"}
+        with patch.object(upcoming, "comments", return_value=rows), patch.object(upcoming, "failing") as failing:
+            for idea, answer, fails in ((red, ("", "- ci-ios-screens, A.swift:4: testA failed"), "- ci-ios-screens, A.swift:4: testA failed"),
+                                        (red, ("", ""), f"No error line: {upcoming.WAITS['unclear']}."),
+                                        (red, ("gone", ""), f"No error line: {upcoming.WAITS['gone']}."),
+                                        (normal, None, "Nothing, this idea is no repair.")):
+                failing.reset_mock()
+                failing.return_value = answer
+                with self.subTest(answer=answer):
+                    self.assertEqual(upcoming.own(REPO, idea), (said, fails))
+                    self.assertEqual(failing.called, idea is red)
+
+    def test_without_a_plan_only_the_owners_and_the_factory_apps_text_reaches_the_planner(self):
+        users = ((self.OWNER, True), ({"login": "app", "id": upcoming.APP_ID}, True), (self.BOT, False), ({"login": "x", "id": 5}, False))
+        for n, (user, shown) in enumerate(users, 1):
+            self.idea(n, user=user)
+            with self.subTest(user=user), tempfile.TemporaryDirectory() as folder, \
+                    patch.object(upcoming, "comments", return_value=[]):
+                upcoming.page(REPO, self.issues[-1], [], None, Path(folder))
+                self.assertEqual(f"Text {n}" in (Path(folder) / f"{n}.md").read_text(), shown)
 
 
 @patch.dict(os.environ, {"GITHUB_REPOSITORY": REPO})
@@ -696,6 +766,12 @@ class RecoveryTests(unittest.TestCase):
         self.comments = [self.comment(11, FollowupTests.bad_body, timedelta(hours=1))] * 2
         with self.assertRaises(ValueError):
             self.reconcile()
+
+    def test_partial_publish_with_a_file_the_builder_may_not_change_is_planned_again(self):
+        plan = FollowupTests.valid_body.replace("\n", "\n- `.github/agent-qa/areas.json`\n", 1)
+        self.comments = [self.comment(11, plan, timedelta(minutes=30))]
+        self.assertEqual(self.reconcile(), ["issues/comments/11", "issues/7/comments", recovery.WORKFLOW + "/dispatches"])
+        self.assertEqual(self.writes[-1][1]["inputs"]["reason"], "builder_files")
 
     def test_plan_flagged_by_the_security_scan_is_dropped_and_spends_the_retries(self):
         # #690 (2026-12-24): the scan's warning above the plan made every pass fail from 20:07Z to 22:53Z.

@@ -41,15 +41,11 @@ rotate tokens.
    itself. Give it a 30-day expiry and replace `GH_AW_AGENT_TOKEN` in
    `factory-assign`. Note both tokens' expiry dates privately and renew them
    in time.
-8. `FACTORY_ASSIGN_ENABLED=true` turns on assignment and the repair
-   comments, which use the same token. The queue has three slots; set
-   `FACTORY_MAX_IN_FLIGHT` to another positive integer to change that. An
-   issue labeled `factory:unblocker` goes to the front of the queue without
-   an extra slot. Your own ideas take none: the [Mac builder](#start-the-mac-builder)
-   builds those. An idea that changes the same app files as current work
-   isn't assigned, so a slot can stay empty while the next idea waits. To hold an
-   issue back, mark it as blocked by another issue with GitHub's native
-   dependencies.
+8. `FACTORY_ASSIGN_ENABLED=true` turns on automatic starts, design rounds
+   and repairs, which use the same token. The [Mac builder](#start-the-mac-builder)
+   makes all app changes. An issue labeled `factory:unblocker` goes to the
+   front of the queue. To hold an issue back, mark it as blocked by another
+   issue with GitHub's native dependencies.
 9. Check that **Enable automations** is available for Agent Merge and that
    it can fix failed CI on a same-repository PR. Agent Merge doesn't merge
    PRs. Before you rely on agent commits, check authors and trailers on a
@@ -71,7 +67,8 @@ from a different family reviews the first one's work.
 | --- | --- |
 | Planning | Claude Opus, high reasoning |
 | Plan review | GPT Astra |
-| Building | GPT Sol (Astra for sensitive ideas) |
+| Building on a Mac | Claude Opus, set in `scripts/mac_builder.py` |
+| Designs | GPT Astra |
 | Build review | Claude Sonnet |
 | Safety scan of agent output | GPT Astra |
 
@@ -84,8 +81,8 @@ and says so on that pull request. To refuse a switch, close its pull request.
 The plan comment ends its header with a `Critic (plan-critic):` line saying
 what the review changed. Small ideas, one or two screens and nothing sensitive,
 get a short plan without that review, and the line says so. Every pull request gets a build review, posted as a
-"Factory review" comment. If it finds something that must change, Copilot or
-the author fixes it; small suggestions never hold the merge. A review that
+"Factory review" comment. If it finds something that must change, the Mac
+builder or the author fixes it, and Copilot fixes its designs; small suggestions never hold the merge. A review that
 fails or takes longer than 30 minutes is tried once more, then the work goes
 ahead with the `factory:critic-skipped` label.
 
@@ -165,7 +162,7 @@ is one filter away.
 
 Reply on the idea with the letter you want, or 👍 (or `ok`) for the
 recommendation. If no option fits, write your own answer in up to 1,000
-characters, and Copilot will follow it instead of the options. Until your
+characters, and the builder will follow it instead of the options. Until your
 answer is recorded, anything you write on that idea counts as your answer.
 Your reply wakes the controller right away. Reply `no` or 👎 to keep it on
 hold, or `?` to pause it while you ask your question there. Reactions on the
@@ -178,7 +175,7 @@ answer" with your words quoted), the question shows your choice and the date,
 and the label changes to `decision:made`. The answer is final. Editing an
 idea after its plan is posted doesn't re-plan it; open a new issue instead.
 To stop the work later, add `factory:rejected` or `factory:halt`, or close
-the issue. A label won't stop a Copilot session that has already started.
+the issue. A label won't stop a build that has already started: cancel its run.
 
 To put an idea away without losing it, shelve it: close it as not planned,
 add the `shelved` label and leave a note like "Shelved: waiting for a few
@@ -211,7 +208,8 @@ Never enter the token in an issue, variable or workflow input.
 This works from a phone browser. Open **Actions > Mac builder pilot > Run workflow**,
 type the number of a planned idea and leave the other fields empty.
 
-- If the idea has no pull request yet, the builder builds it on a free Mac and opens one.
+- If the idea has no pull request yet, the builder builds it on a free Mac and opens one. If `main`
+  has changed the same lines in the meantime, the pull request opens with a conflict and a fix round solves it.
 - If the builder's pull request is open, it fixes that one: the review's must-fix list,
   failed checks, your comments on it and conflicts with `main`. Write a comment first if you
   want something changed.
@@ -223,7 +221,9 @@ in line, so start it again later. GitHub runs at most five Mac jobs at a time, t
 included. The rest wait for a free Mac.
 
 There is one exception. If a single open pull request from the builder is in the way and its quick
-Linux checks have passed, the new build starts on top of it, before any review. You won't see a pull
+Linux checks have passed, the new build starts on top of it, together with everything on `main`,
+before any review. If that pull request conflicts with `main`, the idea waits until it has merged, and
+its line on the board says so. You won't see a pull
 request for the new one yet. The board shows the idea as **Built, waiting**, and its pull request opens
 by itself after the first one has merged, usually within minutes and without a Mac. If the first one is
 closed without a merge, the build on top is thrown away. The factory says so on the idea and builds it
@@ -244,11 +244,27 @@ at it.
   a new plan first. Close it as not planned, add the label `shelved` and reopen it.
 - `factory:halt` on any open issue or pull request stops all automatic starts.
 
-Copilot no longer builds the ideas you file, even while the variable is off. It still builds what the
-factory files for itself.
+When `main` breaks, the factory files an idea to repair it, and the Mac builder takes that one too,
+under the same variable. First the factory checks that the failed job is still failing and that it
+names an error in the app or its tests. If it can't show that, or if the repair needs a workflow,
+signing or the upload, no Mac starts. The idea stays open with a comment that says why, and someone
+has to look at it. Starting the builder by hand runs the same check.
+
+Copilot no longer builds anything for the app, even while the variable is off. It draws the designs,
+merges `main` into a pull request when a conflict is the only problem, and reviews major dependency
+updates. If the conflict is in the app's own code, the Mac builder solves it as a fix round, because
+someone has to run the app afterwards.
+
+Sometimes a merged pull request delivers only a part of an idea. The idea then stays open, and the
+board shows "A part is missing, needs a start by hand". A comment on the idea says what the review
+found missing. Someone has to notice it, because nothing builds the rest by itself. To go on, open
+Actions > Mac builder pilot, choose **Run workflow** and type only the idea's number. The next part
+doesn't close the idea either. Close it by hand once nothing is missing.
 
 Fix rounds can also start by themselves, at most two per pull request, while the variable
-`MAC_BUILDER_FIXES` is `on`. Any other value turns this off.
+`MAC_BUILDER_FIXES` is `on`. Any other value turns this off. When a pull request needs a fix and no
+round can start, the factory leaves a comment there that starts with "Held:" and says why and what to
+do next.
 
 If GitHub has no Mac for a build, the factory starts it again, up to five times within a day.
 That includes a fix round that started by itself, even if you have turned `MAC_BUILDER_FIXES`
@@ -267,7 +283,7 @@ The private Changelog Factory App (`changelog-factory`, bot
 secret `FACTORY_APP_PRIVATE_KEY` in `factory-write`. Don't give the App a
 ruleset bypass or use a personal access token for these writes. The merger
 asks for Contents, Pull requests and Workflows write plus Checks and Commit
-statuses read. CodeQL and red-main fix ideas ask for Issues write. The privacy revert
+statuses read. Red-main fix ideas ask for Issues write. The privacy revert
 asks for Contents, Pull requests and Issues write. The Mac builder asks for Pull requests
 write, only to open the pull requests of its own builds.
 

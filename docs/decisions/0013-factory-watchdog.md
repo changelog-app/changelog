@@ -37,8 +37,8 @@ Stall alert: after complete inventory, oldest eligible item with four hours
 of no observed progress (ties by number) gets one Decisions card per item
 and progress timestamp: number, UTC timestamp, what was checked. Exclude
 work awaiting owner decision, halted, parked, blocked (label or open native
-`blocked_by`), rejected, in a Mac build ([ADR 0026](0026-mac-builder-pilot.md)), or planned and unassigned while the Copilot seat cap is
-full (coordinator relay 2026-12-15, #261/#264). Keep
+`blocked_by`), rejected, in a Mac build ([ADR 0026](0026-mac-builder-pilot.md)), or planned and unassigned while other ideas are being
+built (coordinator relay 2026-12-15, #261/#264). Keep
 repair attempts, safety alerts and weekly digest separate. Decisions holds
 only owner decisions and incident cards (stall; autonomy-gate failure, retired
 2026-12-23, and privacy hit added later).
@@ -54,6 +54,10 @@ cancel pending auto-merge or dequeue. Failed dequeue → PR note,
 never resubmit that head, one repair within nudge budget. Intentional
 removal is not a failed check.
 
+Amended 2026-12-29 ([owner, from chat](https://github.com/changelog-app/changelog/pull/858#issuecomment-8184135414), [ADR 0026](0026-mac-builder-pilot.md)): Copilot repairs only its designs. The
+rounds, budgets and parking below are for those. An app PR gets a fix round on a Mac, `@copilot` only for a conflict that is
+its one problem, else a `Held:` note. No Copilot seats or cap any more.
+
 Repair job runs from `main` when assignment is enabled: owner credential in
 `factory-assign` only for the comment POST, read-only workflow token for
 PR state and check runs. Recheck open same-repository Copilot PR and
@@ -63,7 +67,7 @@ timeout (failure annotation "has exceeded the maximum execution time",
 steps ran) is a failed check and a red round; superseded cancels are not
 (coordinator relay 2026-12-16, #301/#296/#300 sat silent 1-3 h). Shared budget: fixed text
 once per head, max twice per PR. Next failing head → park PR
-(`factory:parked`, workflow token), slot frees, no owner ping. Parked PR whose head is green and CLEAN (REST `clean`, or not dirty,
+(`factory:parked`, workflow token), no owner ping. Parked PR whose head is green and CLEAN (REST `clean`, or not dirty,
 mergeable and required CI passed: #296) on a new push since the park
 (same head = its merge group failed; #301 looped), or DIRTY with conflict
 budget left, unparks itself on the next wake (`stop`; bot park label +
@@ -95,7 +99,7 @@ upload step, or its failure annotations name a lost runner or simulator host,
 or it hit its job cap after its tests passed (coordinator 2026-12-22; #549,
 #553); a shard that fast-failed on its sibling follows the sibling (infra);
 or every failed shard failed only in iOS tests at sites the #414
-bot-log line (#84; #147 until 2026-12-22) named costliest in 3 days (flake). Held → no `@copilot` round, not a
+bot-log line (#84; #147 until 2026-12-22) named costliest in 3 days (flake). Held → no fix round, not a
 red round; `stop` re-runs failed jobs once per head (PR marker). Infra still
 red → one line per head on the open `factory:ci-infra` issue (opened once).
 First red iOS round stops at its first failure, later ones list every failure (coordinator 2026-12-25). A PR
@@ -103,14 +107,13 @@ stalled on a cut list restarts once: branch updated, limits from zero (#679), ex
 Head's CI run still open → repair asks only for a red ci-core, never parks (`stop` judges first; #684, #679). Flake still red → normal red round. Second red round → one `factory-diagnose` run
 per PR (read-only gh-aw agent, safe-output comment, threat detection; owner choice in chat 2026-12-26, coordinator relay:
 same agent, but whole logs, UI trees, diff and files at the head instead of excerpts, after a shadow test on ten stuck items);
-repair links its verified diagnosis in one owner `@copilot` round. Failed
+repair links its verified diagnosis in one owner `@copilot` round (design; on an app PR it is for whoever fixes it). Failed
 diagnosis or none within 30 min → asked again, also for a PR it already
 stalled or repair parked. Fix worked but another test fails on the new head
 (#679) → its own diagnosis; with a full list, one of its tests fixed is enough. Max three per PR in all. No
 progress or the third failed →
 `factory:stalled` (final once newer than the request). Compile-only red head:
-no round or stall, two nudges per PR outside the repair budget (Copilot can't
-compile the app on Linux; coordinator 2026-12-24, #679/#684). Parks and stalls
+no round or stall (coordinator 2026-12-24, #679/#684); the builder's PR gets its fix round. Parks and stalls
 from before #311 get the same one diagnosis: a red repair-parked PR gets
 the request and stays parked until it is ready, then unparks for its
 round; a stall notice without a request drops the label and requests
@@ -120,11 +123,10 @@ ask on its source item (owner 2026-12-22, was #79 cards; coordinator 2026-12-15;
 measured: about 8 hand nudges on 12-15).
 
 No overlapping work ([owner 2026-12-27, from chat](https://github.com/changelog-app/changelog/pull/790#issuecomment-8135160214)):
-two ideas never change the same app files at once. 60 of 79 app PRs merged since 12-20 were open together
+two ideas don't change the same app files at once. 60 of 79 app PRs merged since 12-20 were open together
 with another on the same app source file, 29 got a conflict notice. Every plan names its files.
-Assignment starts the first ready idea clear of all current work, else none. The owner's
-ideas go to the Mac builder ([ADR 0026](0026-mac-builder-pilot.md)): same code, but may share two app source
-files with each piece of current work (owner 2026-12-28, from chat). Before: order only, all
+Assignment starts the first ready idea clear of all current work, else none. Clear = shares at most two app source
+files with each piece of it (owner 2026-12-28, from chat, [ADR 0026](0026-mac-builder-pilot.md)). Before: order only, all
 overlap → oldest started anyway. Plan without an app source file, or
 unreadable work = overlap while other app work runs.
 `factory:unblocker` keeps its priority. Weak spot: the plan's list. Plans of 71
@@ -174,7 +176,7 @@ its tests re-queues once per head, one that never got a runner every time; a hea
 failure waits, then gets one branch update when that fix merges
 (owner-approved plan 2026-12-23, coordinator relay); other reruns,
 stuck-session restarts and date-based
-unparking are manual. Stuck Copilot assignment: check session timeline,
+unparking are manual. Stuck Copilot session (design, major update): check session timeline,
 linked PRs and pushes. Allow one reassignment after 30 minutes without
 start, over 60 minutes running, or completion without output. Still stuck →
 park with reason and UTC retry date. Only verified stuck-session parks

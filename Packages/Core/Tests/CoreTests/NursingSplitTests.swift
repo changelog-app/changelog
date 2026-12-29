@@ -55,6 +55,19 @@ struct NursingSplitTests {
     #expect(Set(mark.keys) == ["date", "kind", "side"])
   }
 
+  @Test func nextSideIsOppositeTheLastOneUsed() {
+    func next(_ side: Side?, _ switches: [(Double, Side)] = []) -> Side? {
+      Summary(events: Feed(side, switches: switches, end: 600).events).nextNursingSide
+    }
+    #expect(next(.left) == .right)
+    #expect(next(.right) == .left)
+    #expect(next(.left, [(300, .right)]) == .left)
+    #expect(next(.left, [(200, .right), (400, .left)]) == .right)
+    #expect(next(.both) == nil)
+    #expect(next(nil) == nil)
+    #expect(Summary(events: []).nextNursingSide == nil)
+  }
+
   @Test func foldsShortStretchesWithoutLosingTime() throws {
     let first = Feed(.left, switches: [(9.999, .right)], end: 40)
     #expect(first.entry?.shownNursingSide == .right)

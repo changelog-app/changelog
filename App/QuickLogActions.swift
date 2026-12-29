@@ -83,31 +83,30 @@ struct QuickLogActions: View {
   private var bottle: some View {
     RadialSlotControl(
       slot: .bottle, store: store, face: SlotFace(title: "Bottle", glyph: "glyph-bottle"),
-      label: "Log bottle", id: "logBottle", primary: .action { showEntry(.bottle) })
+      label: "Log bottle", id: "logBottle", primary: { showEntry(.bottle) },
+      hint: "Opens the bottle drawer")
   }
 
   private var diaper: some View {
-    let face = SlotFace(title: "Diaper", glyph: "glyph-diaper")
-    return RadialSlotControl(
-      slot: .diaper, store: store, face: face, label: "Log diaper", id: "logDiaper",
-      primary: .menu(
-        QuickLogMenu.diaper(
-          earlier: { showEntry(.diaper) },
-          log: { kind in Task { _ = await store.save(.diaper(kind)) } })))
+    RadialSlotControl(
+      slot: .diaper, store: store, face: SlotFace(title: "Diaper", glyph: "glyph-diaper"),
+      label: "Log diaper", id: "logDiaper", primary: { showEntry(.diaper) },
+      hint: "Opens the diaper drawer")
   }
 
   @ViewBuilder private var nursing: some View {
     if typeSize.isAccessibilitySize {
-      NursingSlot(store: store, showEarlier: { showEntry(.nursing) })
+      NursingSlot(store: store) { showEntry(.nursing) }
     } else {
-      GridNursingSlot(store: store, showEarlier: { showEntry(.nursing) })
+      GridNursingSlot(store: store) { showEntry(.nursing) }
     }
   }
 
   private var pump: some View {
     RadialSlotControl(
       slot: .pump, store: store, face: SlotFace(title: "Pump", glyph: "glyph-pump"),
-      label: "Log pump", id: "logPump", primary: .action { showEntry(.pump) })
+      label: "Log pump", id: "logPump", primary: { showEntry(.pump) },
+      hint: "Opens the pump drawer")
   }
 }
 
@@ -163,7 +162,7 @@ struct NursingSwitchButton: View {
 struct NursingSlot: View {
   let store: QuickLogStore
   var accessory = false
-  var showEarlier: (() -> Void)?
+  let open: () -> Void
 
   @Environment(\.accessibilityReduceMotion) private var reduceMotion
   @Environment(\.accessibilityVoiceOverEnabled) private var voiceOver
@@ -179,19 +178,17 @@ struct NursingSlot: View {
           title: "Stop nursing", glyph: "glyph-nurse", stop: true, accessory: accessory)
         RadialSlotControl(
           slot: .stopNursing(running.id), store: store, face: face, label: "Stop nursing",
-          id: "stopNursing", primary: .action { save(.nursingStop(startID: running.id)) },
+          id: "stopNursing", primary: { stop(running.id) },
           hint: "Ends and saves the feed",
           focusStop: focusStop(for: running.id) ? running.id : nil
         )
         .transition(.opacity)
       } else {
-        let menu = QuickLogMenu.nursing(earlier: showEarlier) { side in
-          save(.nursingStart(side: side))
-        }
         RadialSlotControl(
           slot: .nursing, store: store,
           face: SlotFace(title: "Nursing", glyph: "glyph-nurse", accessory: accessory),
-          label: "Start nursing", id: "logNursing", primary: .menu(menu)
+          label: "Start nursing", id: "logNursing", primary: open,
+          hint: "Opens the nursing drawer"
         )
         .transition(.opacity)
       }
@@ -204,16 +201,16 @@ struct NursingSlot: View {
     return confirmed.id == id && store.radialMinutes(for: id) == nil
   }
 
-  private func save(_ kind: CareEvent.Kind) {
+  private func stop(_ id: UUID) {
     let tapTime = RadialSlot.now
-    Task { _ = await store.save(kind, at: tapTime) }
+    Task { _ = await store.save(.nursingStop(startID: id), at: tapTime) }
   }
 }
 
 /// The grid's Nursing or Stop nursing slot. An inert copy keeps its place while Stop is in the accessory.
 struct GridNursingSlot: View {
   let store: QuickLogStore
-  let showEarlier: () -> Void
+  let open: () -> Void
   @Environment(\.listClearance) private var clearance
   @State private var owner = UUID()
 
@@ -228,7 +225,7 @@ struct GridNursingSlot: View {
           .hiddenBehindRing()
           .accessibilityHidden(true)
       } else {
-        NursingSlot(store: store, showEarlier: showEarlier)
+        NursingSlot(store: store, open: open)
       }
     }
     .onGeometryChange(for: CGRect.self) {

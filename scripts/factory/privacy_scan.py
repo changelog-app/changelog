@@ -22,7 +22,7 @@ removed it, so it isn't in the current files. The older commit is still in the p
 
 Nothing was undone, because restoring the earlier files wouldn't take the text out of the history.
 
-While this issue is open, the factory pauses most of what it starts by itself: ideas for fixes and follow-ups, Mac builder \
+While this issue is open, the factory pauses most of what it starts by itself: repairs of a red `main`, Mac builder \
 runs, conflict fixes on the builder's pull requests and most updates of the project board. Pull requests still merge, and \
 Copilot still gets newly planned ideas.
 

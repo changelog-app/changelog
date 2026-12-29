@@ -49,37 +49,3 @@ struct QuickLogGlyph {
       }.withRenderingMode(.alwaysTemplate)
   }
 }
-
-@MainActor
-enum QuickLogMenu {
-  static func diaper(earlier: @escaping () -> Void, log: @escaping (DiaperKind) -> Void) -> UIMenu {
-    let actions: [UIMenuElement] = DiaperKind.allCases.map { kind in
-      UIAction(title: kind.rawValue.capitalized, image: QuickLogGlyph.diaper(kind).native) { _ in
-        log(kind)
-      }
-    }
-    return UIMenu(children: actions + [earlierMenu(action: earlier)])
-  }
-
-  static func nursing(earlier: (() -> Void)?, start: @escaping (Side?) -> Void) -> UIMenu {
-    let sides: [Side?] = Side.allCases.map(Optional.some) + [nil]
-    var actions: [UIMenuElement] = sides.map { side in
-      UIAction(
-        title: side?.rawValue.capitalized ?? "No side", image: QuickLogGlyph.nursing(side).native
-      ) { _ in start(side) }
-    }
-    if let earlier { actions.append(earlierMenu(action: earlier)) }
-    return UIMenu(children: actions)
-  }
-
-  private static func earlierMenu(action: @escaping () -> Void) -> UIMenu {
-    UIMenu(
-      options: .displayInline,
-      children: [
-        UIAction(
-          title: "Earlier…", image: UIImage(systemName: "clock.arrow.circlepath"),
-          identifier: UIAction.Identifier(rawValue: "menuEarlier")
-        ) { _ in action() }
-      ])
-  }
-}

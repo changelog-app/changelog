@@ -6,7 +6,7 @@ name: Factory models
 on:
   workflow_dispatch:
   workflow_run: # zizmor: ignore[dangerous-triggers] - signal only; checks out workflow_sha, never triggering code or artifacts.
-    workflows: [Factory Planner, Factory Review, Factory Diagnose, Factory Qa Judge]
+    workflows: [Factory Planner, Factory Review, Factory Diagnose]
     types: [completed]
 permissions: {}
 concurrency:
@@ -53,7 +53,7 @@ jobs:
           export PATH="$RUNNER_TEMP/ci-tools:$PATH"
           ruby scripts/factory/models.rb .github/factory/models.yml --set "$CHANGES"
           ruby scripts/factory/models.rb .github/factory/models.yml --write .
-          for workflow in factory-planner factory-review factory-diagnose factory-qa-judge; do
+          for workflow in factory-planner factory-review factory-diagnose; do
             gh-aw compile "$workflow" \
               --action-tag 8320375318b28229673a6b518c5208d774f7f30c \
               --no-check-update --no-logo --actionlint=false --zizmor=false

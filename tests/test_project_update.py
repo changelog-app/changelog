@@ -35,12 +35,12 @@ def ci_run(rid, branch, conclusion="failure", status="completed"):
             "html_url": "https://example.test/run", "display_title": "x"}
 
 
-class Source:
+class Source(flow_fetch.Source):
     """Fake reads: issues, pulls, CI runs by branch, Mac builds, the last successful sync run; counts calls."""
 
     def __init__(self, issues, pulls, runs, widen=(), builds=(), pushed=()):
-        self.repo, self.issues, self.pulls, self.runs, self.widen, self.calls, self.paths = REPO, issues, pulls, runs, \
-            widen, 0, []
+        super().__init__(REPO, workers=1)
+        self.issues, self.pulls, self.runs, self.widen, self.paths = issues, pulls, runs, widen, []
         self.builds, self.pushed = builds, pushed
 
     def get(self, path):
@@ -53,9 +53,16 @@ class Source:
             branch = re.search(r"branch=([^&]+)", path)[1].replace("%2F", "/")
             return {"workflow_runs": [r for r in self.runs if r["head_branch"] == branch]}
         if "workflows/mac-builder.yml/runs" in path:
-            return {"workflow_runs": self.builds}
+            return {"total_count": len(self.builds), "workflow_runs": self.builds}
+        if "/jobs?" in path:
+            return {"jobs": []}
+        if "/issues?state=open&per_page" in path:
+            return [i for i in self.issues.values() if i["state"] == "open"]
         if path.endswith("/git/matching-refs/heads/mac-builder/"):
-            return [{"ref": f"refs/heads/{branch}"} for branch in self.pushed]
+            return [{"ref": f"refs/heads/{branch}", "object": {"sha": under or "none"}} for branch, under in dict(self.pushed).items()]
+        if "/commits/" in path:
+            under = path.split("/commits/")[1]
+            return {"commit": {"message": "x" if under == "none" else f"feat: x\n\ny\n\nRefs #1\nStands on {under}"}}
         if match := re.fullmatch(rf"repos/{REPO}/issues/(\d+)", path):
             return self.issues[int(match[1])]
         if match := re.fullmatch(rf"repos/{REPO}/pulls/(\d+)", path):
@@ -129,12 +136,12 @@ class LinkedTests(unittest.TestCase):
         source = Missing({12: issue(12), 20: issue(20, pr=True), 21: issue(21, pr=True)}, {20: pull(20) | body}, [])
         with patch.object(pu, "closed_by", side_effect=lambda s, ns: {n: [] for n in ns}), \
                 patch.object(pu.flow_fetch, "closing_links", side_effect=lambda s, ns: {n: [] for n in ns}):
-            known = pu.linked(source, [20])
+            known = pu.linked(source, [20], {})
             self.assertEqual(sorted(known), [12, 20])
             self.assertEqual(flow.Flow({"items": known, "events": {}, "runs": {}, "jobs": {}}, NOW).prs_of[12], {20})
             source.status = 502  # A real read error still stops the run.
             with self.assertRaises(flow_fetch.GitHubOperationError):
-                pu.linked(source, [20])
+                pu.linked(source, [20], {})
 
 
 class UpdateTests(unittest.TestCase):
@@ -186,10 +193,23 @@ class UpdateTests(unittest.TestCase):
             self.assertEqual(stage(status), "O_Building")
         for conclusion in ("success", "failure", "cancelled"):
             self.assertEqual(stage("completed", conclusion), "O_Planned")
-        self.assertEqual(stage("completed", "success", pushed=["mac-builder/10-900"]), "O_Built, waiting")
-        self.assertEqual(stage("completed", "success", [20], ["mac-builder/10-900"]), "O_In CI")
+        self.assertEqual(stage("completed", "success", pushed={"mac-builder/10-900": None}), "O_Built, waiting")
+        self.assertEqual(stage("completed", "success", [20], {"mac-builder/10-900": None}), "O_In CI")
         # Closed before the build began: a replay.
         self.assertEqual(stage("in_progress", state="closed", reason="completed", closed="2026-12-23T12:00:00Z"), "O_Done, no PR")
+
+    def test_what_an_idea_waits_for_moves_when_the_other_one_closes(self):
+        def lines(**ten):
+            issues = {10: issue(10, **ten), 11: issue(11, labels=["plan:posted"]), 12: issue(12, labels=["plan:posted"])}
+            link = {"e": "blocked_by_added", "t": "2026-12-22T09:00:00Z", "blocker": 10}
+            # Only 10 changed. 12 was built on top of 10's pull request.
+            source = Source(issues, {}, [], pushed={"mac-builder/12-900": "mac-builder/10-800"})
+            source.issues[20], source.pulls[20] = issue(20, pr=True, **ten), pull(20, merged=ten.get("closed")) | {"head": {"ref": "mac-builder/10-800"}}
+            out, _, _ = self.run_update(source, {10: "2026-12-23T14:30:00Z"}, {}, {10: [20]}, timeline={11: [link]})
+            return {n: dict(out[f"NEW{n}"])["Right now"] for n in (11, 12)}
+        self.assertEqual(lines(), {11: "Waits for #10", 12: "Built, waits for #10 to merge"})
+        self.assertEqual(lines(state="closed", reason="completed", closed="2026-12-23T14:20:00Z"),
+                         {11: "Planned, the factory checks when it can start", 12: "Built, opens for review next"})
 
     def test_ci_change_updates_the_pr_its_batch_ideas_and_their_other_prs(self):
         # Batch PR 20 (open, red) closes ideas 10 and 11; idea 11 also has merged PR 21 (partial delivery).

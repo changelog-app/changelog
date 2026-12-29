@@ -55,7 +55,7 @@ extension QuickLogScreenshotTests {
       XCTAssertTrue(text.filter { !$0.isWhitespace }.contains("15minago"), text)
     }
 
-    choose(app.buttons["Wet"], from: button)
+    logDiaper("Wet", in: app)
     assertSaved("Wet diaper saved", in: app)
     try shoot(app, named: "quick-log-light-wet-diaper-saved")
     tapWhenEnabled(app.buttons["logBottle"])
