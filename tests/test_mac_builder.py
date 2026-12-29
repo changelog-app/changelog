@@ -120,7 +120,7 @@ class MacBuilderTests(unittest.TestCase):
                 (app / path).mkdir(parents=True)
             (app / "AppTests/Volumes.swift").write_text("@Suite(.serialized)\nstruct VolumeTests {\n}\n#if DEBUG\n  extension RingTests {\n// struct OldTests\n")
             (root / "look.swift").touch()
-            (app / "QuickLogUITests/A.swift").write_text("final class A: XCTestCase {\n  func testB() throws {\n")
+            (app / "QuickLogUITests/A.swift").write_text("final class A: XCTestCase {\n  func testB() throws {\n  }\n  func testQuickLogEditor() throws {\n")
             (app / "Packages/Core/Tests").mkdir(parents=True)
             (app / "Packages/Core/Tests/Sync.swift").write_text("struct SyncTests {\n}\n")
 
@@ -133,7 +133,7 @@ class MacBuilderTests(unittest.TestCase):
                     if command[0] == failing:
                         raise SystemExit(1)
                 with contextlib.suppress(SystemExit), contextlib.redirect_stdout(io.StringIO()), mock.patch.multiple(
-                        mac_builder, ROOT=root, APP=app, SAVE=root, sh=run, tree=lambda *_: "now", changed=lambda: changed, added=lambda: {"A/testB"},
+                        mac_builder, ROOT=root, APP=app, SAVE=root, sh=run, tree=lambda *_: "now", changed=lambda: changed, added=lambda: {"A/testB", "A/testQuickLogEditor"},
                         read=lambda *command, **_: "AppTests/Volumes.swift\nAppTests/Gone.swift\nPackages/Core/Tests/Sync.swift" if command[0] == "git" else json.dumps({"passedTests": 1} | counts)):
                     command(*names)
                 return [name for name, mark in mac_builder.load()["passed"].items() if mark == "now"]
@@ -144,6 +144,12 @@ class MacBuilderTests(unittest.TestCase):
                 self.assertEqual(proven(mac_builder.ui, "A/testB", passedTests=0), ["lint", "build"])
                 self.assertEqual(proven(mac_builder.ui, "QuickLogUITests/A/testB"), ["lint", "build", "ui", "A/testB"])  # Every other test compiles too.
                 self.assertLess(ran.index("QuickLogUITests"), ran.index("swiftlint"))  # As in ci-core.
+                self.assertNotIn("appearance", ran)
+                with mock.patch.object(mac_builder.time, "sleep"):  # #857: the Home Screen turns dark only once the simulator has been dark.
+                    self.assertIn("A/testQuickLogEditor", proven(mac_builder.ui, "A/testQuickLogEditor"))
+                self.assertEqual([ran[at + 1] for at, part in enumerate(ran) if part == "appearance"], ["dark", "light"])
+                self.assertLess(ran.index("appearance"), ran.index("test-without-building"))
+                proven(mac_builder.ui, "A/testB")
                 python = [part for part in ran if str(part).startswith("tests.")]
                 loader = unittest.TestLoader()
                 loader.loadTestsFromNames(python)
@@ -378,6 +384,9 @@ class MacBuilderTests(unittest.TestCase):
                     self.assertEqual((missing(), refused(boards, editor), missing()), ([boards], [editor], []))
                     write(QuickLogUITests__Own=swift("testOwn").replace("open", "start"))  # The boards don't read it.
                     self.assertEqual(missing(), ["Shots/testOwn", "build"])
+                    write(QuickLogUITests__Own=swift("testOwn"), QuickLogUITests__Shots=swift("testTimeline", "testToday", "testTrends", "testMore"))
+                    self.assertEqual(missing(), ["Shots/testMore", "Shots/testOwn", boards, "build"])  # Not in a file of its own.
+                    subprocess.run([*git, "checkout", "-q", "QuickLogUITests/Shots.swift"], check=True)
                     (app / "QuickLogUITests/Own.swift").unlink()
                     reset()
                     (app / "Shared/CareFace.swift").unlink(missing_ok=True)
@@ -442,6 +451,12 @@ class MacBuilderTests(unittest.TestCase):
                 write(Widgets__A="5")
                 mac_builder.update(failed=["SyncConfigTests/testUnit"], passed={})  # Only a unit test failed: no old screen test, the boards neither.
                 self.assertEqual((missing(), refused(boards)), (["look"], [boards]))
+
+    def test_the_full_suite_runs_no_tour_that_is_too_long_for_a_repair(self):
+        # A repair runs what failed there. The other tours take over 30 minutes, or need their script.
+        sets = (Path(__file__).parents[1] / "scripts/screenshot-sets").glob("*.json")
+        self.assertEqual({test for file in sets for test in json.loads(file.read_text())["tests"] if test.startswith("QATour/")},
+                         {"QATour/ShippedFlowsTests/testRedactedWidgetsHidePrivateSpeech"})
 
     def test_an_edited_tour_only_has_to_compile(self):
         with tempfile.TemporaryDirectory() as folder, contextlib.redirect_stdout(io.StringIO()):

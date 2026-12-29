@@ -849,9 +849,10 @@ def added():
 
 
 def shown(name):
-    """`tree` for one screen test: the idea's other tests, each in a file of its own, are no part of it."""
-    known = screen_tests()
-    return tree("ui", *sorted({known[own][2] for own in added()} - {known[name][2]} if name in known else ()))
+    """`tree` for one screen test: files with nothing but the idea's other tests are no part of it."""
+    known, own = screen_tests(), added()
+    return tree("ui", *sorted({known[new][2] for new in own} - {file for test, (_, _, file) in known.items() if test == name or test not in own})
+                if name in known else ())
 
 
 def draws_widgets(paths):
@@ -961,7 +962,8 @@ def done():
     app = any(path.startswith(("App/", "Shared/", "Widgets/")) for path in paths)
     screens = added() if app or any(path.startswith(TESTS[0]) for path in paths) else set()
     if "failed" in state:  # A repair of `main`: all that failed there, whatever it changed.
-        screens |= started().keys() & {*state["failed"]}  # Also one this run has dropped or renamed.
+        # Also one this run has dropped or renamed. Of QATour/ the full suite runs only the short redaction test.
+        screens |= started().keys() & {*state["failed"]}
     elif draws_widgets(paths):
         screens |= {BOARDS}
     if app and not screens and has.get("ui") != marks["ui"]:  # Nobody sees the change: only that the app still works.

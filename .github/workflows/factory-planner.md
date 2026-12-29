@@ -408,8 +408,8 @@ Authentication or authorization.
 Tests: ask for unit tests. Ask for a new UI test or `QATour/` step only with
 the serious failure nothing else can catch, named in one sentence. An idea's
 pictures need none: they go in a short UI test of their own (`AGENTS.md`).
-Existing UI tests run only on `main` after the merge: the builder adapts those the
-change makes wrong and can't run them, so no plan asks for a run. Only a repair of a
+The Mac builder adapts existing UI tests its change makes wrong and can't run them:
+`main` does after the merge, so no plan asks for a run. Only a repair of a
 red `main` runs them: every test that failed there, in one plan.
 Include in the test checklist: stop after two red CI rounds; the weekly
 retro must flag the stalled change.

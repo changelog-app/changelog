@@ -282,8 +282,8 @@ even when the plan or a repository rule asks for it: a missing test or
 `QATour/` step, a picture beyond that light and dark pair, a new UI test
 without a stated reason, scope beyond the plan. A missing test is a must-fix
 only when it leaves a real defect or a data, privacy or security risk
-uncovered: name that defect or risk. Older screen tests run only on `main`, after
-the merge: never ask for one to run, and one that was adapted but not run is no
+uncovered: name that defect or risk. The builder runs no older screen test, `main`
+does after the merge: never ask for one to run, and one that was adapted but not run is no
 gap. A missing picture comes from the idea's own test. Delivery follows the same split: a
 criterion whose only gap is a nit by this list counts as met, even when the
 criterion itself asks for that test, picture or step; a gap that is a must-fix
