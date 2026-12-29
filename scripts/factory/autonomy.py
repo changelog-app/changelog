@@ -3,6 +3,7 @@
 Owner 2026-12-23: daily docs canary, weekly iOS canary and the #84 autonomy gate retired (the gate never passed: the
 coordinator writes as the owner). Real ideas are the proof; stall notes and red-main ideas catch regressions."""
 
+from collections import Counter
 from datetime import datetime, timedelta, timezone
 import hashlib
 import json
@@ -60,33 +61,52 @@ FINDINGS_STEP, SCANS = "Fail on Swift findings", 7
 NOTICE = re.compile(r"<!-- factory-swift-finding:v1:([a-f0-9]{16}):([1-9]\d{0,15}) -->\Z")
 
 
+def flagged(root, job):
+    """What a red scan names: file and message of each finding. GitHub annotates ten errors of a step; the job's log has the rest,
+    without the file."""
+    said = [(note.get("path"), note.get("message")) for note in api(f"{root}/check-runs/{job['id']}/annotations?per_page=100")
+            if note.get("annotation_level") == "failure" and note.get("path") != ".github"]  # There: the exit code.
+    if len(said) >= 10:
+        try:
+            log = Counter(re.findall(r"(?m)##\[error\](swift/.*?)\s*$", read(
+                "--allow-escape-sequences", f"{root}/actions/jobs/{int(job['id'])}/logs")))
+            said += [("", text) for text in sorted((log - Counter(text for _, text in said)).elements())]
+        except ERRORS:
+            pass  # Next pass; the ten still count.
+    return said
+
+
 def scans(root):
-    """[(nightly CI run, {finding})] of the last SCANS nights whose Swift scan gave a result, oldest first. A finding = hash of
-    its file, rule and message, and which of several alike it is; a red scan whose annotations can't be read is one too."""
-    nights = [run for run in api(f"{root}/actions/workflows/ci.yml/runs?branch=main&event=workflow_dispatch&status=completed"
-                                 "&per_page=100")["workflow_runs"] if run.get("display_title") != FULL_TITLE][:SCANS]
+    """[(nightly CI run, {finding})] of the last SCANS Swift scans that gave a result, oldest first: a night that didn't get that far
+    says nothing, a re-run doesn't hide the attempt before it. A finding = hash of its file and message, and which of several
+    alike it is; a red scan nobody can read is one too."""
     found = []
-    for run in reversed(nights):
+    for run in api(f"{root}/actions/workflows/ci.yml/runs?branch=main&event=workflow_dispatch&status=completed"
+                   "&per_page=100")["workflow_runs"]:
         if (run["path"], run["head_branch"]) != (CI, "main"):
             raise ValueError("Unexpected CI run")
-        jobs = api(f"{root}/actions/runs/{run['id']}/attempts/{run['run_attempt']}/jobs?per_page=100")["jobs"]
-        for job in (job for job in jobs if job["name"] == CODEQL):
+        if len(found) == SCANS:
+            break
+        if run.get("display_title") == FULL_TITLE:  # Green or red, it scans nothing.
+            continue
+        if run.get("conclusion") == "success":  # No job read: every pass comes through here.
+            found.append((run["id"], set()))
+            continue
+        jobs = api(f"{root}/actions/runs/{run['id']}/jobs?filter=all&per_page=100")["jobs"]
+        for job in sorted((job for job in jobs if job["name"] == CODEQL), key=lambda job: job["id"], reverse=True):
             result = {step["name"]: step["conclusion"] for step in job["steps"]}.get(FINDINGS_STEP)
-            if result == "success":
-                found.append((run["id"], set()))
-            elif result == "failure":
-                said = [f"{note.get('path')}\n{note.get('message')}" for note in api(
-                    f"{root}/check-runs/{job['id']}/annotations?per_page=100")
-                    if note.get("annotation_level") == "failure" and note.get("path") != ".github"]  # There: the exit code.
-                found.append((run["id"], {hashlib.sha256(f"{said[:i].count(text)}\n{text}".encode()).hexdigest()[:16]
-                                          for i, text in enumerate(said or [""])}))
-    return found
+            if result in ("success", "failure"):
+                said = flagged(root, job) or [("", "")] if result == "failure" else []
+                found.append((run["id"], {hashlib.sha256(f"{said[:i].count(one)}\n{one}".encode()).hexdigest()[:16]
+                                          for i, one in enumerate(said)}))
+                break
+    return found[::-1]
 
 
 def scan_notices(repo):
     """Owner 2026-12-29 (ADR 0010): a Swift finding on `main` opens no idea. One bot-log line per finding, with the run and never
-    the finding's text; again only when a scan without it came between. Reads every night of the last week, so a lost wake, or a
-    newer run on top, only delays the line to the next wake."""
+    the finding's text; again only when a scan without it came between. Reads the last SCANS results, so a lost wake, a failed post
+    or a newer run on top only delays the line to the next wake."""
     nights, posted = scans(f"repos/{repo}"), []
     if not any(keys for _, keys in nights):
         return posted

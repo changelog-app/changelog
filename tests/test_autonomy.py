@@ -545,7 +545,7 @@ class FollowupContextTests(unittest.TestCase):
         self.assertEqual(run(issue=red), f"text<<EOF_CANARY\n{red['title']}\n\n{red['body']}\nEOF_CANARY\n")
 
 
-def flagged(message, path="App/QuickLogStore.swift", line=42):
+def error(message, path="App/QuickLogStore.swift", line=42):
     return {"annotation_level": "failure", "path": path, "start_line": line, "message": message}
 
 
@@ -554,16 +554,17 @@ class SwiftFindingTests(unittest.TestCase):
     path_rule, log_rule = "swift/path-injection: Synthetic `flow` reaches a file", "swift/cleartext-logging: Synthetic value logged"
 
     def setUp(self):
-        self.nights, self.log, self.down = [], [], False
+        self.nights, self.log, self.down, self.text = [], [], False, None
 
     def night(self, *said, step=None, title="CI", **change):
         """The next CI run on `main`, newest first as GitHub lists them. `said` = annotations of a red scan."""
         n = len(self.nights) + 1
         step = step or (a.FINDINGS_STEP, "failure" if said else "success")
         exit_code = {"annotation_level": "failure", "path": ".github", "start_line": 1, "message": "Process completed with exit code 1."}
-        self.nights.insert(0, (ci_run(n, SHA_A, display_title=title) | change, [
+        self.nights.insert(0, (ci_run(n, SHA_A, display_title=title, conclusion="success" if step[1] in ("success", "skipped") else "failure") | change, [
             {"name": "ci-core", "id": 1, "conclusion": "success", "steps": []},
-            {"name": "build", "id": n, "conclusion": step[1], "steps": [{"name": step[0], "conclusion": step[1]}]}], [*said, exit_code]))
+            {"name": "build", "id": n, "conclusion": step[1], "steps": [{"name": step[0], "conclusion": step[1]}]}], [*said[:10], exit_code]))
+        self.text = "\n".join(f"2026-12-29T01:28:32.5Z ##[error]{one['message']}" for one in [*said, exit_code])
         return n
 
     def wake(self):
@@ -572,7 +573,7 @@ class SwiftFindingTests(unittest.TestCase):
             if "/workflows/ci.yml/runs?" in path:
                 self.assertIn("branch=main&event=workflow_dispatch&status=completed&per_page=100", path)
                 return {"workflow_runs": [run for run, *_ in self.nights]}
-            if "/attempts/" in path:
+            if path.endswith("/jobs?filter=all&per_page=100"):
                 return {"jobs": next(jobs for run, jobs, _ in self.nights if f"/runs/{run['id']}/" in path)}
             if "/annotations" in path:
                 return next(said for run, _, said in self.nights if f"/check-runs/{run['id']}/" in path)
@@ -586,29 +587,31 @@ class SwiftFindingTests(unittest.TestCase):
                 raise RuntimeError("HTTP 502")
             self.log.append(note(body["body"]))
         with patch.object(a, "api", api), patch.object(a, "write_json", write), patch.dict(os.environ), \
+                patch.object(a, "read", side_effect=[self.text or RuntimeError("HTTP 410")] * 9), \
                 patch.object(a.subprocess, "run", side_effect=AssertionError("no write but the line")):
             os.environ.pop("CANARY_TOKEN", None)
             return a.scan_notices(REPO)
 
     def test_one_line_per_finding_with_the_run_and_without_its_text(self):
-        first = self.night(flagged(self.path_rule), flagged(self.log_rule, "Widgets/CareWidget.swift"))
+        first = self.night(error(self.path_rule), error(self.log_rule, "Widgets/CareWidget.swift"))
         self.assertEqual(self.wake(), [first, first])
         for line in self.log:
             self.assertIn(f"https://github.com/{REPO}/actions/runs/{first})", line["body"])
             for told in ("swift/", ".swift", "Synthetic", "42"):
                 self.assertNotIn(told, line["body"])
         self.assertEqual(self.wake(), [])
-        self.night(flagged(self.path_rule, line=57), flagged(self.log_rule, "Widgets/CareWidget.swift"))
+        self.night(title=a.FULL_TITLE, step=(a.FINDINGS_STEP, "skipped"))  # Green, but it didn't scan.
+        self.night(error(self.path_rule, line=57), error(self.log_rule, "Widgets/CareWidget.swift"))
         self.assertEqual(self.wake(), [])  # Another night, another line of the file: the same two.
-        twice = self.night(flagged(self.path_rule, line=57), flagged(self.path_rule, line=90),
-                           flagged(self.log_rule, "Widgets/CareWidget.swift"))
+        twice = self.night(error(self.path_rule, line=57), error(self.path_rule, line=90),
+                           error(self.log_rule, "Widgets/CareWidget.swift"))
         self.assertEqual(self.wake(), [twice])  # The same mistake a second time in that file.
 
     def test_a_lost_wake_or_a_failed_post_only_delays_the_line(self):
         self.night()
-        red = self.night(flagged(self.path_rule))
+        red = self.night(error(self.path_rule))
         # Nobody woke that night. Since then: the full suite, a night that didn't compile, one that lost its Mac.
-        self.night(title=a.FULL_TITLE, step=("Fail on Swift findings", "skipped"))
+        self.night(title=a.FULL_TITLE, step=(a.FINDINGS_STEP, "skipped"))
         self.night(step=("Build unsigned iPhone app", "failure"))
         self.night(step=("Set up job", "cancelled"))
         self.down = True
@@ -619,17 +622,42 @@ class SwiftFindingTests(unittest.TestCase):
         self.assertEqual(self.wake(), [])
         self.night()
         self.assertEqual(self.wake(), [])  # Fixed.
-        back = self.night(flagged(self.path_rule))
+        back = self.night(error(self.path_rule))
         self.assertEqual(self.wake(), [back])
 
     def test_a_finding_fixed_before_anyone_woke_is_told_too_and_an_unreadable_red_scan_counts_as_one(self):
-        red = self.night(flagged(self.path_rule))
+        red = self.night(error(self.path_rule))
         self.night()
         self.assertEqual(self.wake(), [red])
         blank = self.night(step=(a.FINDINGS_STEP, "failure"))  # GitHub lost the annotations.
         self.assertEqual(self.wake(), [blank])
         self.night(step=(a.FINDINGS_STEP, "failure"))
         self.assertEqual(self.wake(), [])
+
+    def test_more_findings_than_github_annotates_get_their_line_too(self):
+        first = self.night(*(error(self.path_rule, f"App/{n}.swift") for n in range(10)), error(self.log_rule), error(self.log_rule))
+        log, self.text = self.text, None
+        self.assertEqual(self.wake(), [first] * 10)  # The log can't be read yet.
+        self.text = log
+        self.assertEqual(self.wake(), [first] * 2)
+        self.assertEqual(self.wake(), [])
+
+    def test_a_week_that_never_got_to_scan_and_a_rerun_cut_short_hide_nothing(self):
+        def broken():
+            for _ in range(a.SCANS):
+                self.night(step=("Build unsigned iPhone app", "failure"))
+        red = self.night(error(self.path_rule))
+        rerun = {"name": "build", "id": 99, "conclusion": "cancelled", "steps": [{"name": "Set up job", "conclusion": "cancelled"}]}
+        self.nights[0][1].append(rerun)
+        broken()
+        self.assertEqual(self.wake(), [red])
+        self.night(conclusion="failure")  # The scan was clean, a tour failed.
+        broken()
+        back = self.night(error(self.path_rule))
+        self.assertEqual(self.wake(), [back])
+        for _ in range(2 * a.SCANS):  # Unfixed for weeks: still one line. The nightly alarm repeats itself.
+            self.night(error(self.path_rule))
+            self.assertEqual(self.wake(), [])
 
     def test_every_pass_looks_and_a_failed_look_does_not_stop_the_rest(self):
         def step(name, **how):

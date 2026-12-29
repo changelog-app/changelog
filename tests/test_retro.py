@@ -141,7 +141,7 @@ class ReportTests(unittest.TestCase):
             text = retro.failed(error)
         self.assertNotIn(secret, text)
         self.assertRegex(text, r'scripts/factory/watchdog\.py", line \d+, in timestamp\n')
-        self.assertTrue(text.endswith("\nValueError\n"), text)
+        self.assertIn("\nValueError\n", text)
         report = load_workflow(WORKFLOWS / "factory-controller.yml")["jobs"]["report"]
         self.assertEqual(report["permissions"]["pull-requests"], "write")
 

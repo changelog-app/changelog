@@ -33,9 +33,9 @@ pinned). Traced build 1742 s cold → 1100–1367 s warm, same 16,850 baseline L
 5 min, log lost): since 2026-12-21 2 compiles at a time (`-jobs 2`), a watchdog logs disk/swap each minute and stops
 the build under 3 GB free; step 55 min < job 75. A finding opens no idea (owner 2026-12-29, [ADR 0010](decisions/0010-control-plane.md)):
 controller `autonomy.scan_notices` posts one bot-log line (#84) per finding, link to the red run, never rule, file or message. Marker = hash of
-file, message and position among equals, so a moved line is no news. Every pass reads the last seven nights: a lost wake, a failed
-post or a newer run on top only delays the line. Fixed and back → new line. Annotations unreadable → one line for the scan. GitHub
-annotates at most ten findings per step; the job log lists all. Red scan = `build` not passed, so the nightly alarm adds its line each day until it
+file, message and position among equals, so a moved line is no news. Every pass reads the last seven scans that gave a result: a lost
+wake, a failed post, a night that didn't compile or a newer run on top only delays the line. Fixed and back → new line. Unreadable
+→ one line for the scan. GitHub annotates ten findings per step, the job log gives the rest. Red scan = `build` not passed, so the nightly alarm adds its line each day until it
 is green. Old Swift shadow never uploaded
 ([#32](https://github.com/changelog-app/changelog/issues/32)).
 
