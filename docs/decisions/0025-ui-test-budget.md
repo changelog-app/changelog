@@ -105,7 +105,10 @@ required jobs showed too. A picture it took while green (#598) shows the one fau
 it measures both since.
 
 ## Consequences
-Found late or by hand: an installed widget that doesn't refresh or keeps another
-journal's data (saved files are unit-tested on the Practice switch), AX5 layout outside
-the kept pictures, Increase Contrast, sheets that close on a text size change.
+Nothing tests these since 2026-12-29: smallest iPhone; largest text outside the failed-save walk; sheets other than Bottle that close on a
+text size change; rings of the other buttons and sizes; camera denied; wrong or expired invite code; small Quick log widget installed;
+Dynamic Island boards; day and week taps in Trends; the estimate's sheet on screen; Shortcuts pages in Settings; "Set side" menu of a feed
+without a side; growth date in the wheel; nursing stretches in the editor. Most values and texts behind them are unit tested.
+Nor, since before: an installed widget that doesn't refresh or keeps another journal's data (saved files are unit-tested on the Practice
+switch), Increase Contrast.
 No phone check for them ([owner 2026-12-27, from chat](https://github.com/changelog-app/changelog/pull/786#issuecomment-8133288048)).
