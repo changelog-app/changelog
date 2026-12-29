@@ -1,0 +1,34 @@
+{
+  "area": "AroundNow",
+  "minutes": 3.5,
+  "tests": [
+    "QuickLogScreenshotTests/testAroundNow"
+  ],
+  "paths": [
+    "App/QAAroundNowBoard.swift"
+  ],
+  "light": [
+    "around-now-first-light",
+    "around-now-app-light",
+    "around-now-details-light",
+    "around-now-ax5-light",
+    "around-now-ax5-line-light",
+    "around-now-threedays-light",
+    "around-now-long-light",
+    "around-now-band-light",
+    "around-now-settings-light",
+    "around-now-widgets-light"
+  ],
+  "dark": [
+    "around-now-first-dark",
+    "around-now-app-dark",
+    "around-now-details-dark",
+    "around-now-ax5-dark",
+    "around-now-ax5-line-dark",
+    "around-now-threedays-dark",
+    "around-now-long-dark",
+    "around-now-band-dark",
+    "around-now-settings-dark",
+    "around-now-widgets-dark"
+  ]
+}

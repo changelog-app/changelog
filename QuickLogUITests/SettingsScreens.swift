@@ -260,7 +260,7 @@ extension QuickLogScreenshotTests {
     XCTAssertTrue(interval.isHittable)
     XCTAssertEqual(
       interval.value as? String,
-      "Automatic. Estimates the next feed from the last 48 hours of feed logs.")
+      "Automatic. Estimates the next feed from the last 72 hours of feed logs.")
     try shoot(app, scroll: settings, named: "\(name)-settings")
   }
 

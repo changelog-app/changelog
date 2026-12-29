@@ -118,15 +118,18 @@ Summary reads that projection for last-logged times and `openSessions`; newest
 open per kind fills Today. Today and the widget publisher call the
 same Core estimate with the resolved summary, local preference, clock and calendar.
 Automatic groups bottle and completed nursing starts, then counts groups within
-48 hours of the newest group's first start. With fewer than five gaps, add the fallback to the
-latest ungrouped start. An overall median above 1.5× the fallback suggests
+72 hours of the newest group's first start. With fewer than six groups or three a day from the first to the
+newest group, add the fallback to the latest ungrouped start. An overall median above 1.5× the fallback suggests
 missed logs. Keep learning from the gaps only if the window has at least ten
-groups and at least three gaps starting from 06:00 to before 21:00 local
+groups, five a day, and at least three gaps starting from 06:00 to before 21:00 local
 whose median stays at or below that cutoff. Overnight gaps still count
 toward the estimate. Today's [details sheet](design/feed-estimate-addendum.md)
 reads the counted starts, gaps, medians and fallback reason from that same result.
 Neither the explanation nor the learned state persists. The widget receives only
 `nextFeedAround`, computed at `generatedAt`.
+Core's `EstimateStage` turns estimate, gap, latest start and clock into upcoming, now, or now with no
+feed since ([around-now addendum](design/around-now-addendum.md)). App reads it on the minute tick;
+widgets get the same rule from `nextFeedAround` and the entry's date. No timer, job or stored state.
 Trends reads the same local projection. Core's `Trends` groups entries by local start day,
 once per change of entries, calendar or date, never on the minute tick; `TrendsPeriod` holds
 week and month bounds. Selecting a day reuses those values. Swift Charts supplies grid, scale
@@ -263,7 +266,8 @@ On a clean iPhone simulator with the App Group available, add **Care times**.
 Check for “No entries yet.” Start synthetic nursing and log a diaper through Siri.
 Check both times without reopening Changelog. Elapsed times advance in whole minutes,
 even past 24 hours. The timeline supplies one entry per minute for 60 minutes and requests
-refresh then. If iOS is late, entries go on every 10 minutes up to 3 hours. More entries fail
+refresh then. If iOS is late, entries go on every 10 minutes up to 3 hours, plus one
+in the estimate's own minute, so “around now” starts on time. More entries fail
 on a Clear or Tinted Home Screen: iOS stores each one four times and drops the whole update
 past 10 MB. Large totals the 12 hours its line draws, so midnight changes nothing.
 

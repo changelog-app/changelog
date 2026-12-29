@@ -167,7 +167,7 @@ extension QuickLogView {
 
   fileprivate func estimateBox(_ summary: Summary) -> some View {
     EstimateBox(
-      copy: estimatePresentation.copy(for: summary, now: store.estimateNow),
+      copy: estimatePresentation.copy(for: summary, now: now),
       cardFocused: $estimateCardFocused,
       openSettings: { sheet = .settings(focusEstimate: true) },
       openDetails: {
@@ -193,7 +193,7 @@ extension QuickLogView {
     case .estimateDetails:
       if let summary = store.summary, canShowEstimateDetails {
         EstimateDetailsSheet(
-          copy: estimatePresentation.copy(for: summary, now: store.estimateNow), store: store
+          copy: estimatePresentation.copy(for: summary, now: now), store: store
         ) { sheet = .settings(focusEstimate: true) }
         #if DEBUG && targetEnvironment(simulator)
           .modifier(QAEstimateEnvironment())

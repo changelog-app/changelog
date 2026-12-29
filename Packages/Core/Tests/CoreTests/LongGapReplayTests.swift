@@ -81,11 +81,15 @@ struct LongGapReplayTests {
     return starts
   }
 
-  // #458 at c8045740. Replay starts are ordered, distinct and >= 30 min apart.
-  static func previous(_ starts: [Int]) -> (minutes: Double, fallback: Bool) {
+  // #458 at c8045740, which looked back 48 hours. Replay starts are ordered, distinct and >= 30 min apart.
+  static func previous(
+    _ starts: [Int], windowHours: Int = 48, feedsPerDay: Int = 0
+  ) -> (minutes: Double, fallback: Bool) {
     let anchor = starts.last!
-    let window = starts.filter { anchor - $0 <= 2880 }
-    guard window.count >= 6 else { return (180, true) }
+    let window = starts.filter { anchor - $0 <= windowHours * 60 }
+    let span = Double(anchor - window[0]) / 1440
+    let need = max(6, Int((Double(feedsPerDay) * span).rounded(.up)))
+    guard window.count >= need else { return (180, true) }
     func band(_ minute: Int) -> Int {
       switch minute / 60 % 24 {
       case 6..<17: 0
@@ -195,7 +199,11 @@ struct LongGapReplayTests {
             "\(name) n=\(truth.count) MAE/P90/within30%/fallback% \(current.metrics) "
               + "#458 \(old.metrics) fit \(fitted.metrics) "
               + String(format: "3h %.1f best %.1f", fixed[60], best))
-          if logging != .complete { #expect(current.mae <= old.mae + 3, "\(name)") }
+          // Owner, 2026-12-29: with 72 hours, this one case may be up to 7 minutes worse.
+          let accepted = age == .fourWeeks && changing && logging == .sparse
+          if logging != .complete {
+            #expect(current.mae <= old.mae + (accepted ? 7 : 3), "\(name)")
+          }
           for index in intervals.indices { pooled[index] += fixed[index] }
           automatic += current.mae
           oracle += best

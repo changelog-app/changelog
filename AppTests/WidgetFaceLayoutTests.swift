@@ -45,7 +45,10 @@ struct WidgetFaceLayoutTests {
         for standby in family == .accessoryRectangular ? [false] : [false, true] {
           // StandBy also hides sides, amounts and the estimate.
           let same =
-            standby ? ["no estimate", "fluid ounces", "nursing right", "nursing both"] : []
+            standby ? [
+                "no estimate", "around now", "around now since yesterday", "fluid ounces",
+                "nursing right", "nursing both",
+              ] : []
           for fixture in states() where !same.contains(fixture.name) {
             let face = CareWidgetFace(
               content: fixture.content, now: now, family: family,
@@ -176,7 +179,9 @@ struct WidgetFaceLayoutTests {
   @Test func detectsEveryMissingGraphicOnTheDayLine() throws {
     for family: WidgetFamily in [.systemMedium, .accessoryRectangular] {
       let proposal = try #require(sizes(family).first)
-      for (state, count) in [("nursing since 45 min", 9), ("idle", 8)] {
+      for (state, count) in [
+        ("nursing since 45 min", 9), ("idle", 8), ("around now", 7),
+      ] {
         let fixture = try #require(states().first { $0.name == state })
         let snapshot = try #require(fixture.content.snapshot)
         let reading = try WidgetTextLayout.read(
@@ -258,6 +263,8 @@ extension WidgetFaceLayoutTests {
       Fixture("nursing since 45 min", content([started, bottle, diaper])),
       Fixture("idle", content([bottle, diaper], interval: 180)),
       Fixture("no estimate", content([bottle, diaper])),
+      Fixture("around now", content([bottle, diaper], interval: 120)),
+      Fixture("around now since yesterday", content([old, diaper], interval: 120)),
       Fixture("dense", content([bottle] + dense)),
       Fixture("fluid ounces", content([bottle] + dense, unit: .fluidOunces)),
       Fixture("over twelve hours", content([old, diaper])),

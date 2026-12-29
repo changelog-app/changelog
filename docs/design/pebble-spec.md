@@ -238,9 +238,10 @@ The content scrolls under the log buttons. There are no other bottom controls on
 - **Estimate box**, after the record tray:
   - Dashed `estimateOutline`, 1.5 pt, dash [5, 4], radius 22, no fill.
   - Leading `clock` icon. Padding: 12 pt vertical, 16 pt horizontal. Icon gap: 12 pt.
-  - "Next feed estimate: around **5:15 PM**".
+  - "Next feed estimate: around **5:15 PM**". From that minute: "around **now**".
   - `estimateFootnote`: show the fallback while learning, then the recent-feed
     copy. Fixed intervals show "Every 2h 30min, from your setting."
+    Half a gap after the estimate: "No feed logged since 3:20 AM" ([around-now addendum](around-now-addendum.md)).
 
 ### Entries on Today, with a feed running
 
@@ -488,6 +489,8 @@ Voice: plain, short and calm. No exclamation marks. Never cute about the baby, a
 
 **Estimate**
 - "Next feed estimate: around 5:15 PM"
+- "Next feed estimate: around now"
+- "No feed logged since 3:20 AM"
 - "Using 3h as a fallback." (use the actual fallback)
 - "Based on recent feeds."
 - "Every 2h 30min, from your setting."
@@ -594,16 +597,16 @@ All text uses text styles. At accessibility sizes (`dynamicTypeSize.isAccessibil
 - **One running feed at a time.** A running feed stays on the phone that starts it. Share only the finished entry.
 - **Estimate:** hide during nursing. Fixed adds the chosen interval to the latest feed start.
   Automatic groups starts less than 30 minutes from each group's first start.
-  Use gaps within 48 hours of the newest group start. Stay in learning mode
-  with fewer than five gaps. If the overall median exceeds 1.5 times the fallback,
-  stay in learning mode unless the window has at least ten groups and at least
+  Use gaps within 72 hours of the newest group start. Stay in learning mode
+  with fewer than six groups or three a day, counted from the first to the newest one. If the overall median exceeds 1.5 times the fallback,
+  stay in learning mode unless the window has at least ten groups, five a day, and at least
   three gaps starting in the day or evening bands with a combined median
   at or below that cutoff.
   Add the fallback to the latest ungrouped start while learning. Otherwise add the median gap
   to the newest group start. With three or more gaps starting in the anchor's
   local band, weight that band's median twice and the overall median once.
-  Bands start at 06:00, 17:00 and 21:00. Keep "around" even after the time
-  passes. No countdown or notifications.
+  Bands start at 06:00, 17:00 and 21:00. Keep "around" after the time
+  passes, then "around now". No countdown or notifications.
 
 ## 17. Mockups
 

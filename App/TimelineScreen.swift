@@ -35,8 +35,7 @@ struct TimelineScreen<Header: View>: View {
             NewerEntriesNotice(store: store, timeline: true).padding(.bottom, gap)
             if !store.entries.isEmpty {
               let prediction = summary.nextFeedEstimate(
-                preference: preferences.estimatePreference, now: store.estimateNow,
-                calendar: calendar)
+                preference: preferences.estimatePreference, now: now, calendar: calendar)
               let days = TimelineDays.group(store.entries, now: now, calendar: calendar)
               ForEach(days) { day in
                 dayHeader(

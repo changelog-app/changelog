@@ -72,7 +72,7 @@ No midpoint split. Centre a lone status vertically.
 Default: 21 pt bold tabular digits, 16 pt statuses. Leave 5 pt before 13 pt secondary suffixes
 (“ago” and AM/PM) on the digit baseline. Keep each value intact.
 
-Keep the dashed `glyph-estimate` and clock before and after the estimate, even beyond the day line.
+Keep the dashed `glyph-estimate` always. Clock before the estimate, even beyond the day line; from its minute “around now” ([around-now addendum](around-now-addendum.md)).
 Never count down, change colour, notify or say “due”, “late” or “overdue” (§1 principle 7, #453).
 
 ## 5. Rectangular (`accessoryRectangular`, Care times)
@@ -93,7 +93,7 @@ Never count down, change colour, notify or say “due”, “late” or “overd
   - Diapers below: r 2.9, `.secondary`.
   - 1 pt stems, lift 3.2.
 - **Running:** a 4 pt bar from start to now; a `.primary` dot r 4.4 above the start.
-- **Estimate marker:** hollow circle r 3.6, 1.1 pt dashed [2, 1.6], dashed stem. Only inside the window; hidden while nursing.
+- **Estimate marker:** hollow circle r 3.6, 1.1 pt dashed [2, 1.6], dashed stem. Only inside the window; hidden while nursing. From its minute: ring 10 pt across around the now dot instead ([around-now addendum](around-now-addendum.md)).
 - **Now dot:** r 2.7. No labels.
 - **Clusters:** as widgets §4, threshold 0.9 × 6.6 pt.
 

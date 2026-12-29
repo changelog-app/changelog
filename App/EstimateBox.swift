@@ -53,6 +53,7 @@ struct EstimateBox: View {
 
   @Environment(\.pebblePalette) private var palette
   @Environment(\.colorSchemeContrast) private var contrast
+  @Environment(\.dynamicTypeSize) private var typeSize
 
   var body: some View {
     switch copy.result.estimate {
@@ -86,30 +87,55 @@ struct EstimateBox: View {
   }
 
   private func row(_ title: Text, detail: Text?) -> some View {
-    HStack(spacing: Pebble.Spacing.estimateIconGap) {
-      Image(systemName: "clock")
-        .font(.title2)
-        .foregroundStyle(
-          contrast == .increased ? palette.estimateOutline(for: contrast) : palette.logButtonGlyph
-        )
-        .accessibilityHidden(true)
-      VStack(alignment: .leading, spacing: 4) {
-        title.font(Pebble.TypeStyle.estimate)
-        if let detail {
-          detail.font(Pebble.TypeStyle.estimateFootnote)
-            .foregroundStyle(palette.textSecondary)
+    Group {
+      if typeSize.isAccessibilitySize {
+        VStack(alignment: .leading, spacing: 4) {
+          HStack {
+            clockGlyph
+            Spacer()
+            disclosure
+          }
+          lines(title, detail: detail)
+        }
+      } else {
+        HStack(spacing: Pebble.Spacing.estimateIconGap) {
+          clockGlyph
+          lines(title, detail: detail)
+          disclosure
         }
       }
-      .fixedSize(horizontal: false, vertical: true)
-      .frame(maxWidth: .infinity, alignment: .leading)
-      Image(systemName: "chevron.forward")
-        .font(Pebble.TypeStyle.pillLabel)
-        .foregroundStyle(palette.logButtonGlyph)
-        .accessibilityHidden(true)
     }
     .padding(.vertical, 4)
     .frame(minHeight: Pebble.Size.rowMinHeightToday)
     .contentShape(Rectangle())
     .accessibilityElement(children: .combine)
+  }
+
+  private var clockGlyph: some View {
+    Image(systemName: "clock")
+      .font(.title2)
+      .foregroundStyle(
+        contrast == .increased ? palette.estimateOutline(for: contrast) : palette.logButtonGlyph
+      )
+      .accessibilityHidden(true)
+  }
+
+  private var disclosure: some View {
+    Image(systemName: "chevron.forward")
+      .font(Pebble.TypeStyle.pillLabel)
+      .foregroundStyle(palette.logButtonGlyph)
+      .accessibilityHidden(true)
+  }
+
+  private func lines(_ title: Text, detail: Text?) -> some View {
+    VStack(alignment: .leading, spacing: 4) {
+      title.font(Pebble.TypeStyle.estimate)
+      if let detail {
+        detail.font(Pebble.TypeStyle.estimateFootnote)
+          .foregroundStyle(palette.textSecondary)
+      }
+    }
+    .fixedSize(horizontal: false, vertical: true)
+    .frame(maxWidth: .infinity, alignment: .leading)
   }
 }

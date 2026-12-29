@@ -6,15 +6,19 @@ extension Pebble {
     let width, height: CGFloat
     let feedChip, diaperChip: CGFloat
     let lift, labelHeight: CGFloat
+    let aroundNowRing: CGFloat
 
     var silhouette: Bool { feedChip < 15 }
 
     static let small = WidgetDayLine(
-      width: 132, height: 40, feedChip: 14, diaperChip: 13, lift: 3, labelHeight: 0)
+      width: 132, height: 40, feedChip: 14, diaperChip: 13, lift: 3, labelHeight: 0,
+      aroundNowRing: 12)
     static let medium = WidgetDayLine(
-      width: 318, height: 54, feedChip: 18, diaperChip: 16, lift: 4, labelHeight: 13)
+      width: 318, height: 54, feedChip: 18, diaperChip: 16, lift: 4, labelHeight: 13,
+      aroundNowRing: 17)
     static let large = WidgetDayLine(
-      width: 294, height: 104, feedChip: 22, diaperChip: 20, lift: 6, labelHeight: 13)
+      width: 294, height: 104, feedChip: 22, diaperChip: 20, lift: 6, labelHeight: 13,
+      aroundNowRing: 21)
     static let pastWidth: CGFloat = 2, futureWidth: CGFloat = 1.2
     static let futureDash: [CGFloat] = [2, 3]
     static let tickHeight: CGFloat = 5, tickWidth: CGFloat = 1.1
@@ -69,6 +73,7 @@ extension Pebble {
     let estimateWidth: CGFloat = 1.1
     let estimateDash: [CGFloat] = [2, 1.6]
     let nowRadius: CGFloat = 2.7
+    let aroundNowRing: CGFloat = 10
   }
 
   enum QuickLogWidget {

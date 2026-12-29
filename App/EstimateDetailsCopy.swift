@@ -13,12 +13,17 @@ struct EstimateDetailsCopy {
 
   var evidence: FeedEstimateExplanation { result.explanation }
 
+  var stage: EstimateStage { result.stage(now: now) }
+
   private var estimatedTime: String? {
     guard case .around(let date) = result.estimate else { return nil }
     return time(date)
   }
 
   var cardTitle: Text {
+    if stage != .upcoming {
+      return Text("Next feed estimate: around \(Text("now").bold())")
+    }
     if let estimatedTime {
       return Text("Next feed estimate: around \(Text(estimatedTime).bold())")
     }
@@ -31,6 +36,13 @@ struct EstimateDetailsCopy {
   }
 
   func footnote(spoken: Bool = false) -> Text? {
+    if case .noFeed(let since) = stage {
+      return Text("No feed logged since \(clock(since, spoken: spoken))")
+    }
+    return source(spoken: spoken)
+  }
+
+  private func source(spoken: Bool) -> Text? {
     switch result.basis {
     case .learned:
       Text("Based on recent feeds.")
@@ -144,11 +156,11 @@ struct EstimateDetailsCopy {
 
   private func failedCheck(spoken: Bool) -> String {
     switch evidence.learningReason {
-    case .tooFewFeeds:
+    case .tooFewFeeds(_, let need):
       String(
         localized:
           """
-          Automatic needs at least \(FeedEstimate.minimumFeedCount) feeds in \(FeedEstimate.windowHours) hours \
+          Automatic needs at least \(need) feeds in \(FeedEstimate.windowHours) hours \
           to estimate a gap from recent feeds.
           """)
     case .longGapsTooFewFeeds(let count, let need):

@@ -166,6 +166,12 @@ struct TimelineDayTests {
     #expect(model.estimate(.around(date(15, 0)), isCurrent: true) == nil)
     #expect(model.estimate(.running, isCurrent: true) == nil)
     #expect(model.estimate(.off, isCurrent: true) == nil)
+    let upcoming = model.estimateMarker(.around(inside), isCurrent: true, now: inside - 1)
+    #expect(upcoming == .time(inside))
+    #expect(model.estimateMarker(.around(inside), isCurrent: true, now: inside) == .now)
+    #expect(model.estimateMarker(.around(inside), isCurrent: false, now: inside) == nil)
+    let yesterday = NextFeedEstimate.around(date(13, 23))
+    #expect(model.estimateMarker(yesterday, isCurrent: true, now: date(14, 1)) == .now)
   }
 }
 

@@ -131,7 +131,7 @@ extension QuickLogScreenshotTests {
   private func assertEstimateDetailsStayOpen(in app: XCUIApplication) {
     let nav = app.navigationBars["Next feed estimate"]
     let standard = element("estimateGapStrip", in: app)
-    let large = app.staticTexts["Oldest to newest · 48 hours"]
+    let large = app.staticTexts["Oldest to newest · 72 hours"]
     XCTAssertTrue(standard.exists)
     notify_post("com.kivarsha.changelog.qa-text-size.accessibility1")
     XCTAssertTrue(large.waitForExistence(timeout: Self.busyTimeout))
@@ -146,7 +146,7 @@ extension QuickLogScreenshotTests {
     let heading = app.staticTexts.matching(
       NSPredicate(format: "label BEGINSWITH 'Why 2 hours' AND label ENDSWITH '30 minutes?'"))
     XCTAssertTrue(heading.firstMatch.exists)
-    XCTAssertTrue(app.staticTexts["4 feeds in 48 hours"].exists)
+    XCTAssertTrue(app.staticTexts["4 feeds in 72 hours"].exists)
     XCTAssertTrue(app.staticTexts["Feed starts today"].exists)
     let fallback = app.staticTexts.matching(
       NSPredicate(format: "label CONTAINS 'your last fixed interval of 2 hours'"))
