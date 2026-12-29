@@ -206,15 +206,15 @@ The automatic calculation is specified in #453, not here.
 Pushed from Customize. Inline title "Log buttons", system back button. Mockups: `mockups/settings/log-buttons-light.png`, `-night`, `-ax5`.
 
 1. **PREVIEW:** a recessed tray (radius 26, padding 14) with Today's buttons in miniature: capsules 44 tall, glyph 20, `pillLabel`, 10 gap, two columns, laid out as Today (quick-log addendum §5.1). Decorative: hidden from VoiceOver.
-2. **SHOWN ON TODAY:** one tray, one row per button in the user's order: Bottle, Diaper, Nursing, Pump by default. Each row: glyph chip, title, switch, reorder handle. A hidden row shows subtitle "Hidden" and its chip at 45% opacity; the title keeps full contrast.
-3. **Footnote:** "Hidden buttons also leave the Quick log widget. + in Today and Siri can still log them."
+2. **SHOWN ON TODAY:** one tray, one row per button in the user's order: Bottle, Diaper, Nursing, Pump, Growth by default. Growth starts off (#839). Each row: glyph chip, title, switch, reorder handle. A hidden row shows subtitle "Hidden" and its chip at 45% opacity; the title keeps full contrast.
+3. **Footnote:** "Growth never appears on the Quick log widget. Other buttons you hide leave it too. You can still log everything with +."
 
 Rules:
 - At least one button stays shown. Disable the last shown button's switch.
 - Erase this iPhone resets Log buttons, Time shortcuts and Bottle amount shortcuts to defaults.
 - Running nursing always shows its Stop in its slot, even if its button is hidden (pump addendum §2).
 - Reorder: drag the handle. Implementer's call between `List` with `.onMove` and a custom drag; keep the Pebble rows.
-- Today's grid: slots are pairs in the user's order. A hidden button's row partner spans its row; two or fewer shown sit in one row ([quick-log addendum](quick-log-addendum.md) §5.1, owner D9).
+- Today's grid: slots are pairs in the user's order. A hidden button's row partner spans its row; a fifth button spans the last row; hidden Growth takes no slot; two or fewer shown sit in one row ([quick-log addendum](quick-log-addendum.md) §5.1, owner D9).
 - **Amends pump addendum §2** ("each slot belongs to its session; nothing moves between slots"): slots follow the user's order. A Stop still replaces its own session's button in place, and nothing moves while a session runs.
 
 ## 8. Time shortcuts page
@@ -306,7 +306,7 @@ Test at AX5 on the smallest supported iPhone.
 | `versionFooter`, `diagnosticsAccount`, `copyDiagnostics` | About rows | Unchanged IDs; version is now a row |
 | `syncEnabled`, `diagnosticsSync`, `lastBackupShared` | Sync switch, About sync and backup rows | New |
 | `settingsLogButtons`, `settingsTimeShortcuts` | Customize rows | New |
-| `logButtonBottle`, `logButtonDiaper`, `logButtonNursing`, `logButtonPump` | Log buttons page rows | New |
+| `logButtonBottle`, `logButtonDiaper`, `logButtonNursing`, `logButtonPump`, `logButtonGrowth` | Log buttons page rows | New |
 | `timeShortcut1`, `timeShortcut2`, `timeShortcut3`, `timeRingEnabled` | Time shortcuts page | New |
 | `settingsBottleShortcuts`, `bottleShortcut1` … `bottleShortcut3`, `saveBottleShortcuts` | Bottle amount shortcuts row and editor | New |
 
@@ -343,7 +343,7 @@ No new colors. The switch reuses existing tokens (section 5). The implementation
 | Caregivers, no enrollment | “This iPhone only” |
 | Estimate | "Show next feed estimate", "Feed interval", "Automatic", "Estimates the next feed from the last 48 hours of feed logs." |
 | Customize | "Log buttons", "Time shortcuts", "5, 15, 30 min ago. Ring on." |
-| Log buttons page | "Preview", "Shown on Today", "Hidden", "Hidden buttons also leave the Quick log widget. + in Today and Siri can still log them." |
+| Log buttons page | "Preview", "Shown on Today", "Hidden", "Growth never appears on the Quick log widget. Other buttons you hide leave it too. You can still log everything with +." |
 | Time shortcuts page | "Shortcuts", "Shortcut 1", "5 min ago", "Used by the time ring. Sorted shortest first.", "Long-press", "Time ring", "Hold a log button to pick a time" |
 | About | "Version", "Account", "Sync" (problems only), "Last backup", "Copy diagnostics", "Copied" |
 
