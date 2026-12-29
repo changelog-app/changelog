@@ -157,7 +157,8 @@ extension QuickLogScreenshotTests {
     // simulator (run 49825215776: "Failed to get matching snapshot" for savedBanner).
     let bannerTop = try banner.snapshot().frame.minY
     XCTAssertTrue(estimate.isHittable)
-    XCTAssertEqual(estimate.frame.maxY, before.maxY, accuracy: 1)
+    // The free space above it gives way to the message.
+    XCTAssertLessThanOrEqual(estimate.frame.maxY, before.maxY + 1)
     XCTAssertLessThanOrEqual(estimate.frame.maxY, bannerTop)
     XCTAssertLessThanOrEqual(estimate.frame.maxY + 12, dockTop(app) + 1)
   }

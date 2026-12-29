@@ -146,7 +146,7 @@ Pebble's capsule and tray rules:
 | Log buttons | See pump addendum for grid dimensions. Scale Today log glyphs from 26 to 44 and Stop glyphs from 24 to 40. |
 | Switch pill | Min height 44, horizontal padding 16, glyph 17 → 28 with Dynamic Type, gap 7. |
 | Bottom accessory | height 60, capsule; inner padding 7; two buttons of height 46 with gap 8 |
-| Banner | min height 56; padding 8 top and bottom, 16 leading, 10 trailing; 16 above the log buttons |
+| Banner | min height 56; padding 8 top and bottom, 16 leading, 10 trailing; above the tab bar |
 | Nav buttons (top right) | 44 × 44 circle |
 | Minimum tap target | 44 × 44 everywhere |
 
@@ -393,8 +393,8 @@ confirmation. Use the active Pebble palette throughout.
 - If your SDK shows an empty accessory when there is no content, use `.safeAreaInset(edge: .bottom)` on those tab roots instead.
 
 ### Saved banner
-- A raised rounded rectangle (radius 22, min height 56), 16 above the log buttons.
-- Outside accessibility sizes, reserve the banner height plus the 16 pt gap in Today’s bottom inset whenever the journal summary is loaded. The empty slot is clear and hidden from VoiceOver. At accessibility sizes, the banner stays in the scroll flow.
+- A raised rounded rectangle (radius 22, min height 56), above the tab bar.
+- It sits in a footer under Today's list and takes room only while it shows. At the top of Today the free space above the estimate shrinks by that height, so the estimate and log buttons move up ([main screen §E](main-screen-addendum.md#e-fit-and-access)).
 - Leading icon `checkmark.circle`. Title, for example "Feed saved" (`bannerTitle`).
 - Report the local save only. No sync subtitle or follow-up confirmation.
 - Shown only after the local write commits. It dismisses after 4 seconds.

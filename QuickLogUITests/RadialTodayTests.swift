@@ -52,8 +52,8 @@ extension QuickLogScreenshotTests {
     let stop = app.buttons["stopNursing"]
     dragRadial(stop, in: app, radius: 16)
     XCTAssertTrue(stop.exists, "Releasing inside the hub must not activate Stop")
-    // Stop sits just above mid-screen but below the middle of the safe area, so its ring opens up: 180 + 40.
-    dragRadial(stop, in: app, radius: 66, degrees: 220)
+    // Stop sits at the bottom of the first screen, so its ring opens up.
+    dragRadial(stop, in: app, radius: 66, degrees: 40)
     let receipt = app.staticTexts.matching(identifier: "savedBanner")
       .matching(NSPredicate(format: "label == %@", "Feed saved")).firstMatch
     XCTAssertTrue(
