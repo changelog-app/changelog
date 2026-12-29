@@ -17,7 +17,8 @@ on:
 
 permissions: {}
 # Checkouts leave out the design mockups: 79 of 82 MiB, minutes on a slow connection, and the next run waits for every job.
-# No job here opens one. `privacy` scans everything and keeps the full checkout.
+# No job here opens one. `privacy` scans everything and keeps the full checkout. No fetch limit: the long ones were slow, not
+# stalled (run 52504092847: 654 s at about 130 KB/s, git's 30 s low-speed limit set and never reached).
 concurrency:
   # Each push gets its own privacy scan; a newer pending run must never cancel it.
   group: ${{ github.event_name == 'push' && format('factory-privacy-{0}', github.sha) || format('factory-controller-{0}', github.ref) }}
